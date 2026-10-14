@@ -177,6 +177,64 @@ These are engine limits for generated flow; trusted arbitrary JavaScript is not
 sandboxed. Original "every" conditions require a nonempty selection; selector
 resolution and quantifier behavior live centrally in the SDK.
 
+## Host-driven dialogue transactions
+
+`ScriptEngine.prepareDraft()` lets a trusted authority service stage original
+DLG effects and SCR continuations in the same transaction. It exposes four
+bounded operations: read a live attachment flag, write a flag, invoke a script,
+and enlist an already prepared reversible host participant. It does not expose
+the mutable snapshot. The synchronous capability expires when preparation
+finishes; a caught failing draft operation still rejects the candidate.
+
+```ts
+const dialogAttachment = { id: `${npcSourcePath}#9`, scriptId: dialogueScriptId }
+const transaction = engine.prepareDraft(draft => {
+  draft.setAttachmentFlag(dialogAttachment, 31, 1)
+  draft.enlist(preparedReactionChange)
+  draft.invoke({
+    scriptId: dialogueScriptId,
+    attachmentId: dialogAttachment.id,
+    attachmentPoint: 9,
+    entryLine: originalScriptEntry,
+    attacheeId: npcSourcePath,
+    triggererId: playerId,
+    playerId,
+  })
+}, { scriptId: dialogueScriptId, line: originalDialogueLine })
+transaction.commit()
+transaction.flushEffects()
+```
+
+The attachment identity includes its expected current script. Removed or
+replaced bindings reject the operation; flags and counters are never reset by
+re-registering the attachment. Each invocation receives fresh scratch locals
+and shares pending attachment/module state, timers, RNG and effects. All draft
+operations and script handlers consume the same execution budget.
+
+`ScriptHost.prepareDialogues(requests, draft)` receives the same active draft
+before its candidate is validated and sealed. It can stage the selected NPC
+line's LF/RE effects and session change together with the opening SCR hook.
+Existing hosts may ignore the second argument. Host preparation has no external
+effects; an enlisted participant provides `apply`, `rollback` and optional
+`publish`. Started participants roll back in reverse order, including a
+partially failing participant, and cleanup faults do not skip remaining undo.
+Reentrant preparation, commit, restore, registration and disposal are rejected
+through preparation, application, rollback and publication.
+
+Publish private pages/messages only through `publish` or the script presentation
+queue. Delivery runs once after successful commit. Publisher failures are
+reported through `reportPublicationError` (or logged), retained in detached
+`transaction.publicationErrors`, and cannot turn committed gameplay into a
+rollback or replayable failed choice. A newer commit invalidates an older
+unpublished transaction. Prepared snapshots and captured script contexts cannot
+alter the sealed candidate after preparation.
+
+This API supplies atomic execution machinery, not a party/reaction service.
+An integration that stages membership and then invokes SCR must also provide
+party reads from that pending ledger; the ordinary host's committed-party reads
+cannot stand in for it. Source DLG evaluation and live conversation integration
+are tracked in [dialogue and party coverage](ORIGINAL_DIALOGUE_AND_PARTY.md).
+
 ## Loading and authority
 
 A manifest identifies each namespaced script, realm, source hash, compiled hash

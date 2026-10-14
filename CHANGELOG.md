@@ -13,6 +13,25 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-14
 
+- Added an immutable original-dialogue AST and bounded Sogg expression/session
+  core with source-profile diagnostics, signed conditions, five-response
+  selection, once-per-visit NPC entry effects and explicit JO/UW success/refusal
+  continuations. Both supplied Sogg profiles and the source override compile;
+  private headless checks cover Charisma gates, wait/rejoin and dismissal flags.
+  Added revocable ScriptEngine drafts for live attachment LF writes, negative
+  SCR continuations and atomic reversible host participants. Opening SCR/NPC
+  entry effects share one candidate; stale/reentrant work rejects, cleanup
+  continues after rollback faults, and publication failures cannot replay a
+  committed choice. Actual SCR1644 checks pending LF31 routing and rollback
+  of unsupported wine destruction. Generated text/replies, reaction/met
+  services, live Talk/recruitment, follower AI/travel and party saves remain
+  unfinished. Validation: 1,255 Node tests, 114 UI cases / 985 assertions,
+  strict TS7 checks for 601 authored files and production builds pass.
+  Native original temple travel/save-load, owned travel and character creation
+  regressions pass without application errors or failed asset requests.
+  See [dialogue coverage](docs/ORIGINAL_DIALOGUE_AND_PARTY.md) and
+  [host transaction API](docs/SCRIPTING.md#host-driven-dialogue-transactions).
+
 - Added original Shrouded Hills/Panarii temple region conversion with exact
   coordinates, 8,192 ground cells (including 782 Facades), 601 statics and 56
   original mobile objects. Recover complete selected ownership and script

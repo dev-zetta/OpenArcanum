@@ -27,10 +27,13 @@ With compatible locally converted data, **Start local map** launches a private h
 Original SCR files now import into editable, named TypeScript functions through the [scripting SDK and workflow](docs/SCRIPTING.md). The local archive's 2,399 scripts compile with TS7; runtime support remains a bounded kernel. A verified Bates guard heartbeat runs on the server, and a separate owned scripted door exercises veto/default behavior, saved state, idle scheduling and dynamically loaded client messages. Retail-derived TS and symbol catalogs remain private local data.
 
 The [original dialogue and party foundations](docs/ORIGINAL_DIALOGUE_AND_PARTY.md)
-add a strict DLG parser, transactional SCR dialogue hooks, a mutable follower
-membership kernel and bounded sparse map regions at original coordinates.
-Original Sogg recruitment, conversation UI, cross-map follower AI and party
-checkpoint integration are still being connected.
+add a strict DLG parser, a data-only Sogg expression/session core, transactional
+SCR dialogue hooks, a mutable follower membership kernel and bounded sparse map
+regions at original coordinates. Live attachment flags and negative SCR
+continuations can share one reversible host transaction. Actual Sogg source
+checks cover selection and continuation planning; original conversation UI,
+recruitment, reaction services, cross-map follower AI and party checkpoints
+remain unfinished.
 
 The [original-region pipeline](docs/ORIGINAL_REGIONS.md) now stages real Shrouded
 Hills and Panarii temple sectors from original PRP/SEC/MOB/PRO records: 8,192

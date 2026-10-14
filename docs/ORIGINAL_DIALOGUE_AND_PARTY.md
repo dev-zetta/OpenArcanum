@@ -43,8 +43,91 @@ the DAT's no-wine replies continue to waiting-for-wine speech, while the ZIP's
 continue to drinking speech. They also differ in one IQ threshold and text.
 Imports must declare their profile and expose changes as reviewable candidates;
 the parser does not choose a preferred version or overwrite editable scripts.
-Readable TypeScript dialogue conversion and runtime expression coverage remain
-the next integration step.
+The server now has a bounded execution core for the original Sogg expression
+subset. Readable TypeScript dialogue conversion and live host integration remain
+subsequent work.
+
+## Dialogue execution core
+
+`server/dialogue/OriginalDialogueSyntax.ts` compiles a structural reader document
+to a deeply frozen, data-only AST. `OriginalDialogueRuntime.ts` selects responses
+and prepares session transitions. Neither module evaluates JavaScript strings,
+loads retail files or supplies convenient world-state defaults. Diagnostics
+retain the source profile/hash, original record ID, row brace position, field
+index and expression offset; the reader does not supply individual field spans.
+
+The supported conditions are CH, RE, LF, ME, IN, NI, RA, PA, WA and IA. Selection
+uses signed intelligence bounds, gender, comma-separated AND conditions and
+numeric source order, stopping after five accepted replies or the next NPC row.
+LF reads the live Dialog attachment's 32-bit flags; original NAME IDs remain
+distinct from prototype IDs. Inventory/follower, reaction, met-memory and area
+facts must be supplied explicitly by a reviewed authoritative host.
+
+Effects become named requests: reaction adjustment, attachment flags, join,
+wait, dismiss, unwait, following distance, combat, floating speech and NPC sheet.
+G/E/K/B remain typed host text/action requests. The core does not invent greeting
+text, admission results, barter, combat, wine consumption or a character-sheet
+capability. Unknown tokens, unsupported argument/control forms and unverified
+generated replies produce located errors. Structural token coverage is separate
+from host capability coverage and witnessed gameplay.
+
+NPC entry effects are staged once per visit, before the host supplies facts for
+the response scan. Refreshing an issued page cannot rerun them. Session
+generation/visit counters and selected source IDs bind each pending response;
+the host must compare these against its current private session. These counters
+are deterministic replay guards, not network credentials. JO/UW success uses its
+explicit success line. Refusal retains the ordinary continuation behind a
+host-generated acknowledgement and does not manufacture membership success.
+Floating speech, NPC sheet and barter require their declared host handoffs.
+
+`ScriptEngine.prepareDraft()` supplies the atomic script side of that adapter:
+LF writes and negative SCR continuations share the current attachment/candidate,
+and reversible reaction/party/session participants can join the commit. The
+opening SCR's `prepareDialogues` hook receives the same active draft so NPC entry
+effects need no recursive transaction. Private publication occurs after commit;
+delivery faults cannot roll back or replay a consumed choice. See the
+[host transaction contract](SCRIPTING.md#host-driven-dialogue-transactions).
+
+Local checks compile all 185 rows in each supplied Sogg profile and all 41
+override rows without copying retail text into public tests. A separate actual
+SCR1644 witness confirms pending slot9 LF31 selects entry217 and that its
+unsupported wine-destruction continuation rejects earlier staged state. These
+are headless controlled-input checks. Original Talk UI, complete reaction/met
+services, generated text, live recruitment, dynamic follower AI and party
+travel/save integration remain unfinished.
+
+The combined regression suite passes 1,255 Node tests, including 16 owned
+dialogue-core cases and 12 shared-draft cases. Strict TS7 checks cover 601
+authored source/declaration files; production builds compile 2,399 original
+SCR modules and six owned modules. UI validation passes 114 cases / 985
+assertions. These checks validate the declared core and existing gameplay,
+not a live original conversation. Native original temple travel/save-load,
+owned travel and character creation regressions also pass without application
+errors or failed asset requests; fresh-host original ownership restoration
+passes separately.
+
+## Reaction and meeting-memory boundary
+
+Read-only checks of 41 supplied-executable functions and four tables establish
+the next service's contract. Reaction reads combine stored NPC reaction with
+the PC's effective beauty/race term, reputation and PC reaction effects, after
+the hostility check and before the mind-control floor. The supplied executable
+applies those effects to the PC; the supplemental community source currently
+passes the NPC at that call. An original base reaction of 50 is insufficient as
+a runtime result. For the explicitly checked unchanged Human PC16086/Sogg
+profile, Beauty8 contributes -7 and the race term is zero, producing 43. New
+effects, reputation, hostility, fate or controller state require actual service
+support rather than missing-field defaults.
+
+Meeting memory uses ten parallel slots: slot0 is the current interlocutor and
+slots1..9 are persistent memories. Beginning dialogue preserves first-meeting
+checks; closing attempts to retain the PC and its stored reaction. Full memory
+evicts only a strictly weaker deviation from 50, with stable index tie-breaking;
+it does not use LRU or timestamps. Null identity slots may legitimately retain
+old reaction/time values. The verified timestamp stores a second within the
+original clock's minute, and the verified retention routines implement no
+cooldown or decay. These findings are source evidence for the next world-owned
+reaction/met ledger, not a claim that live conversations already use it.
 
 ## SCR dialogue hooks
 
@@ -143,7 +226,7 @@ The next playable acceptance must use actual Sogg and armor identities, original
 Shrouded Hills geometry and temple exits: CH8 refusal versus CH9 recruitment,
 capacity refusal, dismissal/rejoin, Follow across the temple transition, Wait
 remaining on its actual map, and fresh-host checkpoint restoration. It still
-needs a readable dialogue compiler, private server conversation sessions,
+needs readable dialogue source conversion, private server conversation sessions,
 reaction facts, mutable AI ownership, transactional follower placement and party
 save integration. Original dialogue macros and campaign-wide expression/effect
 coverage remain subsequent work.

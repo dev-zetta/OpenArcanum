@@ -1,0 +1,235 @@
+import type { ScriptDefinition, ScriptHost, ScriptInvocation, ScriptTransactionDraft, ServerScriptContext,
+  PreparedScriptParticipant } from '../dist-types/shared/scripting/ScriptApi'
+
+const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const { before, test } = require('node:test') as typeof import('node:test')
+const path = require('node:path') as typeof import('node:path')
+const Module = require('node:module') as typeof import('node:module')
+let Engine: typeof import('../dist-types/shared/scripting/ScriptEngine').default
+let api: typeof import('../dist-types/shared/scripting/ScriptApi')
+before(async () => {
+  const { build } = await import('esbuild'), root = path.resolve(__dirname, '../../..')
+  const result = await build({ stdin: { contents: "export {default as Engine} from './shared/scripting/ScriptEngine.ts'; export * as api from './shared/scripting/ScriptApi.ts';",
+    resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'script-draft-tests.ts' }, bundle: true,
+    platform: 'node', format: 'cjs', target: 'node24', write: false })
+  const compiled = new Module(__filename + '.bundle.cjs', module)
+  compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
+  compiled._compile(result.outputFiles[0].text, compiled.filename)
+  ;({ Engine, api } = compiled.exports)
+})
+const reference = { id: 'npc#9', scriptId: 'owned:dialogue' }
+const invocation = (entryLine = 11): ScriptInvocation => ({ scriptId: reference.scriptId, attachmentId: reference.id,
+  attachmentPoint: 9, triggererId: 'pc', attacheeId: 'npc', playerId: 'pc', entryLine })
+function fixture(entries: Record<number, (ctx: ServerScriptContext) => unknown> = {}, maximum = 1000) {
+  const definition = { id: reference.scriptId, name: 'Owned dialogue test', realm: 'server', entryPoints: { 0: () => api.flow.skipDefault(), ...entries } } as ScriptDefinition
+  const off = new Map<string, boolean>(), messages: string[] = [], faults: unknown[] = [], calls: string[] = []
+  const host: ScriptHost = {
+    getObject: id => ['npc', 'pc'].includes(id) ? { id, type: id === 'pc' ? 'Pc' : 'Npc' } : null,
+    isOff: id => off.get(id) ?? false,
+    prepareObjectWrites: writes => {
+      const before = new Map(off)
+      return { apply() { calls.push('objects.apply'); for (const write of writes) off.set(write.targetId, write.off) },
+        rollback() { calls.push('objects.rollback'); off.clear(); for (const [id, value] of before) off.set(id, value) } }
+    },
+    prepareDialogues: () => ({ apply() {}, rollback() {} }),
+    emitPresentation: effect => messages.push(effect.text),
+    reportPublicationError: error => faults.push(error),
+  }
+  const engine = new Engine({ host, maxSteps: maximum, seed: 123, resolver: {
+    contentIdentity: 'owned-dialogue-draft-v1', resolve: id => id === reference.scriptId ? definition : undefined,
+  } })
+  engine.registerAttachment(reference.id, { scriptId: reference.scriptId, flags: 2, counters: [1, 2, 3, 4], data: { kept: true } })
+  engine.registerAttachment('npc#31', { scriptId: reference.scriptId, flags: 4 })
+  return { engine, host, off, messages, faults, calls }
+}
+
+test('DLG LF31 and negative SCR entries use the same live attachment, with fresh invocation locals', () => {
+  const f = fixture({ 11: ctx => {
+    assert.equal(ctx.attachment.id, reference.id); assert.equal(ctx.source.line, 11)
+    assert.equal(ctx.triggerer.id, 'pc'); assert.equal(ctx.attachee.id, 'npc'); assert.equal(ctx.playerObject.id, 'pc')
+    assert.equal(ctx.attachment.flag(31).value, 1)
+    assert.equal(ctx.localNumber(0).value, 0); assert.equal(ctx.localObject(0).value, null)
+    ctx.localNumber(0).value = 91; ctx.localObject(0).value = ctx.attachee
+    ctx.shared.variable(0).value++; ctx.attachment.counter(2).value++
+    ctx.game.toggleOff(ctx.attachee, true); ctx.ui.message('private'); return api.flow.skipDefault()
+  } })
+  const before = f.engine.snapshot()
+  let social = 50
+  const transaction = f.engine.prepareDraft(draft => {
+    assert.equal(draft.attachmentFlag(reference, 31), 0)
+    draft.setAttachmentFlag(reference, 31, 1)
+    assert.equal(draft.invoke(invocation()), false); assert.equal(draft.invoke(invocation()), false)
+    draft.enlist({ apply() { social = 55 }, rollback() { social = 50 }, publish() { f.calls.push('private.page') } })
+    return false
+  }, { scriptId: 'owned:dialogue', line: 214, operation: 'lf' })
+  assert.deepEqual(f.engine.snapshot(), before); assert.equal(social, 50); assert.deepEqual(f.messages, [])
+  assert.equal(transaction.candidate.attachments[reference.id].flags, 0x80000002)
+  assert.equal(transaction.candidate.attachments['npc#31'].flags, 4)
+  transaction.commit(); assert.equal(social, 55); assert.equal(f.off.get('npc'), true)
+  assert.equal(f.engine.snapshot().shared.variables['owned:0'], 2)
+  assert.deepEqual(f.engine.binding(reference.id).counters, [1, 2, 5, 4])
+  transaction.flushEffects(); transaction.flushEffects()
+  assert.deepEqual(f.messages, ['private', 'private']); assert.equal(f.calls.at(-1), 'private.page')
+})
+
+test('an opening SCR and NPC entry effects share the active host dialogue draft and one commit', () => {
+  const f = fixture({ 0: ctx => { ctx.shared.variable(0).value = 7; ctx.game.startDialogue(60); return api.flow.skipDefault() } })
+  let reaction = 50, page = 0, captured: ScriptTransactionDraft
+  f.host.prepareDialogues = (requests, draft) => {
+    captured = draft; assert.equal(requests[0].entryLine, 60)
+    assert.equal(draft.attachmentFlag(reference, 1), 1)
+    draft.setAttachmentFlag(reference, 31, 1)
+    draft.enlist({ apply() { reaction += 5 }, rollback() { reaction -= 5 } })
+    return { apply() { page = 60 }, rollback() { page = 0 }, publish() { f.messages.push('dialogue page') } }
+  }
+  const before = f.engine.snapshot(), transaction = f.engine.prepare(invocation(0))
+  assert.deepEqual(f.engine.snapshot(), before); assert.equal(reaction, 50); assert.equal(page, 0)
+  assert.throws(() => captured.attachmentFlag(reference, 31), { code: 'EXPIRED_DRAFT' })
+  transaction.commit(); assert.equal(reaction, 55); assert.equal(page, 60)
+  assert.equal(f.engine.binding(reference.id).flags, 0x80000002)
+  transaction.rollback(); assert.equal(reaction, 50); assert.equal(page, 0); assert.deepEqual(f.engine.snapshot(), before)
+  assert.deepEqual(f.messages, [])
+})
+
+test('a caught draft SCR fault poisons all earlier flag, host, object, RNG, timer and presentation effects', () => {
+  const f = fixture({ 11: ctx => {
+    ctx.shared.variable(0).value++; ctx.game.toggleOff(ctx.attachee, true); ctx.game.random(1, 100)
+    ctx.game.schedule(reference.scriptId, 1); ctx.ui.message('discard'); return api.flow.skipDefault()
+  }, 12: ctx => { ctx.at(12); ctx.game.actions.getStoryState(ctx.localNumber(0)) } })
+  const before = f.engine.snapshot()
+  assert.throws(() => f.engine.prepareDraft(draft => {
+    draft.setAttachmentFlag(reference, 31, 1); draft.invoke(invocation(11))
+    draft.enlist({ apply() { throw new Error('must not apply') }, rollback() {} })
+    assert.throws(() => draft.invoke(invocation(12)), { code: 'UNSUPPORTED_OPERATION' })
+    assert.throws(() => draft.attachmentFlag(reference, 31), { code: 'UNSUPPORTED_OPERATION' })
+  }), error => {
+    const fault = error as Error & { code: string; source: { line: number } }
+    assert.equal(fault.code, 'UNSUPPORTED_OPERATION'); assert.equal(fault.source.line, 12); return true
+  })
+  assert.deepEqual(f.engine.snapshot(), before); assert.equal(f.off.size, 0); assert.deepEqual(f.messages, [])
+})
+
+test('removed, replaced, missing and invalid attachment references fail without changing saved headers', () => {
+  const f = fixture({ 11: ctx => { ctx.attachment.remove(); return api.flow.skipDefault() } })
+  const before = f.engine.snapshot()
+  for (const bad of [{ ...reference, scriptId: 'owned:stale' }, { ...reference, id: 'missing#9' }]) {
+    assert.throws(() => f.engine.prepareDraft(draft => { draft.attachmentFlag(bad, 1) }), { code: 'INVALID_ATTACHMENT' })
+  }
+  for (const [index, value] of [[32, 1], [31, 2], [-1, 0]]) {
+    assert.throws(() => f.engine.prepareDraft(draft => draft.setAttachmentFlag(reference, index, value as 0 | 1)), { code: 'INVALID_STATE' })
+  }
+  assert.throws(() => f.engine.prepareDraft(draft => {
+    draft.invoke(invocation()); draft.setAttachmentFlag(reference, 31, 1)
+  }), { code: 'INVALID_ATTACHMENT' })
+  assert.deepEqual(f.engine.snapshot(), before)
+})
+
+test('retained capabilities expire, Promise callbacks reject, and draft operations share the SCR budget', () => {
+  const f = fixture({}, 3)
+  let retained: ScriptTransactionDraft
+  const transaction = f.engine.prepareDraft(draft => { retained = draft; draft.setAttachmentFlag(reference, 31, 1) })
+  assert.throws(() => retained.setAttachmentFlag(reference, 31, 0), { code: 'EXPIRED_DRAFT' })
+  transaction.commit(); assert.equal(f.engine.binding(reference.id).flags, 0x80000002)
+  assert.throws(() => f.engine.prepareDraft((draft => { retained = draft; return Promise.resolve() }) as unknown as (draft: ScriptTransactionDraft) => void), { code: 'INVALID_FLOW' })
+  assert.throws(() => retained.invoke(invocation()), { code: 'EXPIRED_DRAFT' })
+  assert.throws(() => f.engine.prepareDraft(draft => {
+    draft.attachmentFlag(reference, 1); draft.invoke(invocation(0)); draft.setAttachmentFlag(reference, 31, 0)
+  }), { code: 'SCRIPT_BUDGET' })
+})
+
+test('clock, registration and restore invalidate previously prepared drafts', () => {
+  for (const change of ['clock', 'registration', 'restore']) {
+    const f = fixture(), stale = f.engine.prepareDraft(draft => draft.setAttachmentFlag(reference, 31, 1))
+    if (change === 'clock') f.engine.prepareAdvance(125).commit()
+    else if (change === 'restore') f.engine.prepareRestore(f.engine.snapshot()).commit()
+    else f.engine.registerAttachment('new#9', { scriptId: reference.scriptId })
+    assert.throws(() => stale.commit(), { code: 'STALE_TRANSACTION' })
+    assert.equal(f.engine.binding(reference.id).flags, 2)
+  }
+})
+
+test('partial host apply rolls back only started participants in reverse order despite cleanup faults', () => {
+  const f = fixture(), before = f.engine.snapshot(), order: string[] = []
+  let social = 50, member = false
+  const transaction = f.engine.prepareDraft(draft => {
+    draft.setAttachmentFlag(reference, 31, 1)
+    draft.enlist({ apply() { order.push('social.apply'); social = 55 }, rollback() { order.push('social.rollback'); social = 50 } })
+    draft.enlist({ apply() { order.push('party.apply'); member = true; throw new Error('application failed') },
+      rollback() { order.push('party.rollback'); member = false; throw new Error('cleanup failed') } })
+    draft.enlist({ apply() { order.push('unstarted.apply') }, rollback() { order.push('unstarted.rollback') } })
+  })
+  assert.throws(() => transaction.commit(), /application failed/)
+  assert.deepEqual(order, ['social.apply', 'party.apply', 'party.rollback', 'social.rollback'])
+  assert.equal(member, false); assert.equal(social, 50); assert.deepEqual(f.engine.snapshot(), before)
+  assert.equal(f.calls.at(-1), 'objects.rollback'); assert.throws(() => transaction.commit(), { code: 'STALE_TRANSACTION' })
+})
+
+test('committed host rollback restores the script even if an enlisted cleanup throws', () => {
+  const f = fixture(), before = f.engine.snapshot()
+  let social = 50
+  const transaction = f.engine.prepareDraft(draft => {
+    draft.setAttachmentFlag(reference, 31, 1)
+    draft.enlist({ apply() { social = 55 }, rollback() { social = 50; throw new Error('cleanup failed') } })
+  })
+  transaction.commit(); assert.throws(() => transaction.rollback(), /cleanup failed/)
+  assert.equal(social, 50); assert.deepEqual(f.engine.snapshot(), before); assert.equal(f.calls.at(-1), 'objects.rollback')
+})
+
+test('reentrant mutations are rejected in preparation, apply, rollback and publication', () => {
+  const f = fixture({ 0: ctx => { ctx.game.startDialogue(60); return api.flow.skipDefault() } }), phases: string[] = [], saved = f.engine.snapshot()
+  const other = f.engine.prepareDraft(() => {})
+  function check(phase: string) {
+    phases.push(phase)
+    for (const action of [() => f.engine.prepareDraft(() => {}), () => f.engine.prepareAdvance(0),
+      () => f.engine.prepareRestore(saved), () => f.engine.registerAttachment('bad#9', { scriptId: reference.scriptId }),
+      () => f.engine.dispose(), () => other.commit()]) assert.throws(action, { code: 'REENTRANT_TRANSACTION' })
+  }
+  f.host.prepareDialogues = () => { check('prepare'); return { apply() {}, rollback() {} } }
+  const transaction = f.engine.prepareDraft(draft => {
+    check('callback')
+    draft.invoke(invocation(0))
+    draft.enlist({ apply() { check('apply') }, rollback() { check('rollback') }, publish() { check('publish') } })
+  })
+  transaction.commit(); transaction.rollback()
+  const publish = f.engine.prepareDraft(draft => draft.enlist({ apply() { check('apply') }, rollback() {}, publish() { check('publish') } }))
+  publish.commit(); publish.flushEffects()
+  assert.deepEqual(phases, ['callback', 'prepare', 'apply', 'rollback', 'apply', 'publish'])
+  assert.deepEqual(f.engine.snapshot(), saved)
+})
+
+test('returned candidates, descriptors and retained script contexts cannot mutate a prepared transaction', () => {
+  let retained: ServerScriptContext
+  const f = fixture({ 11: ctx => { retained = ctx; ctx.shared.variable(0).value = 7; ctx.ui.message('original'); return api.flow.skipDefault() } })
+  let applied = 0
+  const participant: PreparedScriptParticipant = { apply() { applied++ }, rollback() {} }
+  const transaction = f.engine.prepareDraft(draft => { draft.invoke(invocation()); draft.enlist(participant) })
+  participant.apply = () => { throw new Error('mutated descriptor') }
+  retained.shared.variable(0).value = 99; retained.ui.message('late')
+  transaction.candidate.shared.variables['owned:0'] = 123
+  transaction.commit(); transaction.flushEffects()
+  assert.equal(applied, 1); assert.equal(f.engine.snapshot().shared.variables['owned:0'], 7)
+  assert.deepEqual(f.messages, ['original'])
+})
+
+test('publisher and reporter failures remain committed, observable and nonreplayable; later deliveries still run once', () => {
+  const f = fixture(), delivered: string[] = []
+  f.host.reportPublicationError = error => { f.faults.push(error); throw new Error('reporter failed') }
+  const transaction = f.engine.prepareDraft(draft => {
+    draft.setAttachmentFlag(reference, 31, 1)
+    draft.enlist({ apply() {}, rollback() {}, publish() { delivered.push('first'); throw new Error('send failed') } })
+    draft.enlist({ apply() {}, rollback() {}, publish() { delivered.push('second') } })
+  })
+  assert.throws(() => transaction.flushEffects(), { code: 'UNCOMMITTED_EFFECT' })
+  transaction.commit(); transaction.flushEffects(); transaction.flushEffects()
+  assert.deepEqual(delivered, ['first', 'second']); assert.equal(f.engine.binding(reference.id).flags, 0x80000002)
+  assert.deepEqual(transaction.publicationErrors, [{ code: 'PUBLICATION_FAILED', message: 'send failed' }])
+  assert.equal(f.faults.length, 1); assert.throws(() => transaction.rollback(), { code: 'STALE_TRANSACTION' })
+  assert.throws(() => transaction.commit(), { code: 'STALE_TRANSACTION' })
+})
+
+test('an unflushed older transaction cannot publish a stale page after a newer commit', () => {
+  const f = fixture(), delivered: number[] = []
+  const old = f.engine.prepareDraft(draft => draft.enlist({ apply() {}, rollback() {}, publish() { delivered.push(1) } }))
+  old.commit(); f.engine.prepareAdvance(125).commit()
+  assert.throws(() => old.flushEffects(), { code: 'STALE_TRANSACTION' }); assert.deepEqual(delivered, [])
+})

@@ -5,7 +5,9 @@ import { API_VERSION, type AttachmentContext, type DataSchema, type InvocationTa
   type ScriptDefinition, type ScriptFlow, type ScriptHost, type ScriptInvocation, type ScriptObject,
   type ScriptObjectWrite, type ScriptTravelWrite, type ScriptOperand, type ScriptPresentation, type ScriptResolver,
   type ScriptSymbols, type ScriptDialogueRequest, type ServerGameApi, type ServerHandler, type ServerScriptContext,
-  type SourceLocation, type StateNamespace } from './ScriptApi'
+  type SourceLocation, type StateNamespace, type PreparedScriptParticipant, type ScriptAttachmentReference,
+  type ScriptTransactionDraft } from './ScriptApi'
+export type { PreparedScriptParticipant, ScriptAttachmentReference, ScriptTransactionDraft } from './ScriptApi'
 
 export class ScriptError extends Error {
   constructor(readonly code: string, message: string, readonly source?: Readonly<SourceLocation>) {
@@ -36,6 +38,7 @@ export interface PreparedScriptTransaction {
   readonly objectWrites: readonly ScriptObjectWrite[]
   readonly teleportWrites?: readonly ScriptTravelWrite[]
   readonly dialogueRequests: readonly ScriptDialogueRequest[]
+  readonly publicationErrors: readonly Readonly<{ code: 'PUBLICATION_FAILED'; message: string }>[]
   commit(): void
   rollback(): void
   flushEffects(): void
@@ -52,7 +55,7 @@ export interface ScriptEngineOptions {
   initialFlags?: Readonly<Record<string, Readonly<Record<number, 0 | 1>>>>
 }
 interface PendingPresentation { effect: ScriptPresentation; recipientId?: string | null }
-interface Execution { candidate: ScriptSnapshot; effects: PendingPresentation[]; teleports: ScriptTravelWrite[]; dialogues: ScriptDialogueRequest[]; steps: number; depth: number; source: SourceLocation }
+interface Execution { candidate: ScriptSnapshot; effects: PendingPresentation[]; teleports: ScriptTravelWrite[]; dialogues: ScriptDialogueRequest[]; participants: PreparedScriptParticipant[]; steps: number; depth: number; source: SourceLocation }
 const own = (value: object, key: PropertyKey): boolean => Object.hasOwn(value, key)
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const unsafeKey = (key: string): boolean => ['__proto__', 'constructor', 'prototype'].includes(key)
@@ -67,6 +70,11 @@ const integer = (value: number, min = 0, max = Number.MAX_SAFE_INTEGER): number 
 }
 const int32 = (value: number): number => { integer(value, Number.MIN_SAFE_INTEGER); return value | 0 }
 const slot = (value: number, maximum: number): number => integer(value, 0, maximum)
+const captureParticipant = (participant: PreparedScriptParticipant): PreparedScriptParticipant => {
+  const apply = participant?.apply, rollback = participant?.rollback, publish = participant?.publish
+  if (typeof apply !== 'function' || typeof rollback !== 'function' || publish !== undefined && typeof publish !== 'function') throw new ScriptError('INVALID_EFFECT', 'Expected a reversible prepared host participant')
+  return Object.freeze({ apply: apply.bind(participant), rollback: rollback.bind(participant), ...(publish ? { publish: publish.bind(participant) } : {}) })
+}
 export function validateMessage(text: unknown, targetId?: unknown): asserts text is string {
   if (typeof text !== 'string' || !text.trim() || text.length > 4096 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text) ||
     (targetId !== undefined && (typeof targetId !== 'string' || !targetId || targetId.length > 1024))) throw new ScriptError('INVALID_EFFECT', 'Invalid script message')
@@ -130,6 +138,7 @@ export default class ScriptEngine {
   private state: ScriptSnapshot
   private revision = 0
   private disposed = false
+  private phase: 'idle' | 'preparing' | 'applying' | 'rolling-back' | 'publishing' = 'idle'
   private readonly baselineOff = new Map<string, boolean>()
   private readonly schemas = new Map<string, DataSchema>()
   readonly host: ScriptHost
@@ -155,6 +164,7 @@ export default class ScriptEngine {
   snapshot(): ScriptSnapshot { return structuredClone(this.state) }
   dispose(): void {
     if (this.disposed) return
+    this.assertIdle()
     this.disposed = true
     this.revision++
     this.state = { version: 1, contentIdentity: this.state.contentIdentity, clockMs: 0,
@@ -166,21 +176,28 @@ export default class ScriptEngine {
   private assertAlive(): void {
     if (this.disposed) throw new ScriptError('SCRIPT_DISPOSED', 'Script world has been disposed')
   }
+  private assertIdle(): void {
+    this.assertAlive()
+    if (this.phase !== 'idle') throw new ScriptError('REENTRANT_TRANSACTION', `Cannot change script transactions while ${this.phase}`)
+  }
   objects(): ReadonlyMap<string, boolean> { return new Map(Object.entries(this.state.off)) }
   binding(id: string): Readonly<AttachmentState> | undefined { const state = this.state.attachments[key(id)]; return state && structuredClone(state) }
   peekBinding(id: string): Readonly<AttachmentState> | undefined { return this.binding(id) }
   registerAttachment(id: string, binding: { scriptId: string; flags?: number; counters?: readonly number[]; data?: JsonObject }): void {
-    this.assertAlive()
-    key(id)
-    if (own(this.state.attachments, id)) throw new ScriptError('INVALID_STATE', 'Attachment identity already exists')
-    const definition = this.definition(binding.scriptId)
-    const data = structuredClone(binding.data ?? definition.attachmentSchema?.defaults ?? {})
-    this.validateData(data, definition.attachmentSchema)
-    const counters = [...(binding.counters ?? definition.template?.counters ?? [0, 0, 0, 0])]
-    if (counters.length !== 4) throw new ScriptError('INVALID_STATE', 'Attachments have four counters')
-    counters.forEach(value => integer(value, 0, 255))
-    this.state.attachments[id] = { scriptId: binding.scriptId, flags: integer(binding.flags ?? definition.template?.flags ?? 0, 0, 0xffffffff), counters, data }
-    this.revision++
+    this.assertIdle()
+    this.phase = 'preparing'
+    try {
+      key(id)
+      if (own(this.state.attachments, id)) throw new ScriptError('INVALID_STATE', 'Attachment identity already exists')
+      const definition = this.definition(binding.scriptId)
+      const data = structuredClone(binding.data ?? definition.attachmentSchema?.defaults ?? {})
+      this.validateData(data, definition.attachmentSchema)
+      const counters = [...(binding.counters ?? definition.template?.counters ?? [0, 0, 0, 0])]
+      if (counters.length !== 4) throw new ScriptError('INVALID_STATE', 'Attachments have four counters')
+      counters.forEach(value => integer(value, 0, 255))
+      this.state.attachments[id] = { scriptId: binding.scriptId, flags: integer(binding.flags ?? definition.template?.flags ?? 0, 0, 0xffffffff), counters, data }
+      this.revision++
+    } finally { this.phase = 'idle' }
   }
   private definition(id: string) {
     const definition = this.resolver.resolve(key(id), 'server')
@@ -250,14 +267,75 @@ export default class ScriptEngine {
   prepare(invocation: ScriptInvocation): PreparedScriptTransaction {
     return this.prepareSequence([invocation])
   }
+  private prepareExecution(source: SourceLocation, prepare: (execution: Execution, draft: ScriptTransactionDraft) => boolean | void): PreparedScriptTransaction {
+    this.assertIdle()
+    const expectedRevision = this.revision, previous = this.state
+    this.phase = 'preparing'
+    const execution: Execution = { candidate: this.snapshot(), effects: [], teleports: [], dialogues: [], participants: [], steps: 0, depth: 0, source: { ...source } }
+    const capability = this.createDraft(execution)
+    try {
+      const runDefault = prepare(execution, capability.draft)
+      capability.assertHealthy()
+      if (runDefault !== undefined && typeof runDefault !== 'boolean') throw new ScriptError('INVALID_FLOW', 'Script preparation must complete synchronously with a boolean or no result')
+      return this.transaction(execution, runDefault ?? false, capability, expectedRevision, previous)
+    } catch (error) { throw this.diagnostic(error, execution.source) }
+    finally { capability.revoke(); this.phase = 'idle' }
+  }
+  /** Dialogue effects and negative SCR continuations share one candidate. A
+   * thrown draft operation poisons it even if a driver accidentally catches the
+   * error. Capabilities cannot be retained and used by a later turn or promise. */
+  prepareDraft(prepare: (draft: ScriptTransactionDraft) => boolean | void,
+    source: SourceLocation = { scriptId: 'engine:draft', line: 0 }): PreparedScriptTransaction {
+    return this.prepareExecution(source, (_execution, draft) => {
+      if (typeof prepare !== 'function') throw new ScriptError('INVALID_INVOCATION', 'Expected a synchronous draft preparation')
+      key(source.scriptId); integer(source.line, 0, 2147483647)
+      return prepare(draft)
+    })
+  }
+  private createDraft(execution: Execution): { draft: ScriptTransactionDraft; assertHealthy(): void; revoke(): void } {
+    let active = true, fault: unknown, failed = false
+    const operation = <T>(action: () => T): T => {
+      if (!active) throw new ScriptError('EXPIRED_DRAFT', 'Script draft is no longer active')
+      if (failed) throw fault
+      try {
+        if (++execution.steps > this.maxSteps) throw new ScriptError('SCRIPT_BUDGET', 'Script instruction budget exceeded')
+        return action()
+      } catch (error) { failed = true; fault = this.diagnostic(error, execution.source); throw fault }
+    }
+    const attachment = (reference: ScriptAttachmentReference): AttachmentState => {
+      if (!record(reference) || typeof reference.id !== 'string' || typeof reference.scriptId !== 'string') throw new ScriptError('INVALID_ATTACHMENT', 'Expected a live attachment identity and script')
+      const binding = execution.candidate.attachments[key(reference.id)]
+      if (!binding?.scriptId || binding.scriptId !== key(reference.scriptId)) throw new ScriptError('INVALID_ATTACHMENT', 'Script binding changed or is missing')
+      return binding
+    }
+    const enlisted = new Set<PreparedScriptParticipant>()
+    const draft: ScriptTransactionDraft = Object.freeze({
+      attachmentFlag: (reference: ScriptAttachmentReference, index: number): 0 | 1 => operation(() => {
+        slot(index, 31); return ((attachment(reference).flags >>> index) & 1) as 0 | 1
+      }),
+      setAttachmentFlag: (reference: ScriptAttachmentReference, index: number, value: 0 | 1): void => operation(() => {
+        slot(index, 31); integer(value, 0, 1)
+        const binding = attachment(reference)
+        binding.flags = ((binding.flags & ~(1 << index)) | (value << index)) >>> 0
+      }),
+      invoke: (invocation: ScriptInvocation): boolean => operation(() => this.execute(this.invocation(invocation), execution)),
+      enlist: (participant: PreparedScriptParticipant): void => operation(() => {
+        if (enlisted.has(participant)) throw new ScriptError('INVALID_EFFECT', 'Host participant is already enlisted')
+        if (execution.participants.length >= 16) throw new ScriptError('SCRIPT_BUDGET', 'Too many host participants')
+        enlisted.add(participant)
+        execution.participants.push(captureParticipant(participant))
+      }),
+    })
+    return { draft, assertHealthy() { if (failed) throw fault }, revoke() { active = false } }
+  }
   /** Ordered hooks share a candidate and one transaction. A veto stops later
    * hooks; a fault discards every pending effect, including earlier hooks. */
   prepareSequence(invocations: readonly ScriptInvocation[]): PreparedScriptTransaction {
-    this.assertAlive()
+    this.assertIdle()
     if (!Array.isArray(invocations) || invocations.length < 1 || invocations.length > 16) throw new ScriptError('INVALID_INVOCATION', 'Expected 1–16 ordered script invocations')
     const first = invocations[0]
-    const execution: Execution = { candidate: this.snapshot(), effects: [], teleports: [], dialogues: [], steps: 0, depth: 0, source: { scriptId: first.scriptId, line: first.entryLine ?? 0 } }
-    try {
+    if (!record(first) || typeof first.scriptId !== 'string') throw new ScriptError('INVALID_INVOCATION', 'Expected a script invocation')
+    return this.prepareExecution({ scriptId: first.scriptId, line: typeof first.entryLine === 'number' ? first.entryLine : 0 }, execution => {
       let runDefault = true
       for (const [index, raw] of invocations.entries()) {
         let invocation = this.invocation(raw)
@@ -268,9 +346,8 @@ export default class ScriptEngine {
         }
         if (!this.execute(invocation, execution)) { runDefault = false; break }
       }
-      this.validateSnapshot(execution.candidate)
-      return this.transaction(execution.candidate, execution.effects, runDefault, execution.teleports, execution.dialogues)
-    } catch (error) { throw this.diagnostic(error, execution.source) }
+      return runDefault
+    })
   }
   private diagnostic(error: unknown, source: SourceLocation): ScriptError {
     return error instanceof ScriptError && error.source ? error : new ScriptError(error instanceof ScriptError ? error.code : 'SCRIPT_FAILED', error instanceof Error ? error.message : String(error), { ...source })
@@ -540,26 +617,26 @@ export default class ScriptEngine {
     finally { execution.depth-- }
   }
   prepareAdvance(elapsedMs: number): PreparedScriptTransaction {
-    this.assertAlive()
+    this.assertIdle()
     if (!Number.isFinite(elapsedMs) || elapsedMs < 0) throw new ScriptError('INVALID_CLOCK', 'Invalid elapsed game time')
-    const execution: Execution = { candidate: this.snapshot(), effects: [], teleports: [], dialogues: [], steps: 0, depth: 0, source: { scriptId: 'engine:clock', line: 0 } }
-    execution.candidate.clockMs += Math.round(Math.min(elapsedMs, 250) * 8)
-    let calls = 0
-    while (true) {
-      execution.candidate.scheduled.sort((a, b) => a.dueMs - b.dueMs || Number(a.id.slice(5)) - Number(b.id.slice(5)))
-      const call = execution.candidate.scheduled[0]
-      if (!call || call.dueMs > execution.candidate.clockMs) break
-      if (++calls > this.maxSteps) throw new ScriptError('SCRIPT_BUDGET', 'Scheduled call budget exceeded')
-      execution.candidate.scheduled.shift()
-      this.execute(this.invocation(call.invocation), execution)
-    }
-    this.validateSnapshot(execution.candidate)
-    return this.transaction(execution.candidate, execution.effects, false, execution.teleports, execution.dialogues)
+    return this.prepareExecution({ scriptId: 'engine:clock', line: 0 }, execution => {
+      execution.candidate.clockMs += Math.round(Math.min(elapsedMs, 250) * 8)
+      let calls = 0
+      while (true) {
+        execution.candidate.scheduled.sort((a, b) => a.dueMs - b.dueMs || Number(a.id.slice(5)) - Number(b.id.slice(5)))
+        const call = execution.candidate.scheduled[0]
+        if (!call || call.dueMs > execution.candidate.clockMs) break
+        if (++calls > this.maxSteps) throw new ScriptError('SCRIPT_BUDGET', 'Scheduled call budget exceeded')
+        execution.candidate.scheduled.shift()
+        this.execute(this.invocation(call.invocation), execution)
+      }
+    })
   }
   prepareRestore(document: unknown): PreparedScriptTransaction {
-    this.assertAlive()
-    this.validateSnapshot(document)
-    return this.transaction(structuredClone(document), [], false)
+    return this.prepareExecution({ scriptId: 'engine:restore', line: 0 }, execution => {
+      this.validateSnapshot(document)
+      execution.candidate = structuredClone(document)
+    })
   }
   private validateSnapshot(document: unknown): asserts document is ScriptSnapshot {
     validateJson(document)
@@ -603,8 +680,19 @@ export default class ScriptEngine {
       seen.add(call.id); integer(call.dueMs as number); this.invocation(call.invocation)
     }
   }
-  private transaction(candidate: ScriptSnapshot, effects: PendingPresentation[], runDefault: boolean, teleports: readonly ScriptTravelWrite[] = [], dialogues: readonly ScriptDialogueRequest[] = []): PreparedScriptTransaction {
-    const expectedRevision = this.revision, previous = this.state
+  private transaction(execution: Execution, runDefault: boolean,
+    capability: { draft: ScriptTransactionDraft; assertHealthy(): void; revoke(): void },
+    expectedRevision: number, previous: ScriptSnapshot): PreparedScriptTransaction {
+    // NPC entry effects must join the opening SCR's active candidate. Calling
+    // prepare() recursively from a session's apply() would lose those effects.
+    const dialogue = execution.dialogues.length ? this.host.prepareDialogues?.(structuredClone(execution.dialogues), capability.draft) : undefined
+    if (execution.dialogues.length && !dialogue) throw new ScriptError('UNSUPPORTED_OPERATION', 'Original dialogue is unavailable')
+    capability.assertHealthy(); capability.revoke()
+    this.validateSnapshot(execution.candidate)
+    // A handler may have retained a context/reference. Its later writes cannot
+    // change this already prepared candidate, requests or private messages.
+    const candidate = structuredClone(execution.candidate), effects = structuredClone(execution.effects)
+    const teleports = structuredClone(execution.teleports), dialogues = structuredClone(execution.dialogues)
     const writes: ScriptObjectWrite[] = []
     for (const id of new Set([...Object.keys(previous.off), ...Object.keys(candidate.off)])) {
       if (!this.baselineOff.has(id)) this.baselineOff.set(id, this.host.isOff(id))
@@ -614,44 +702,70 @@ export default class ScriptEngine {
     const host: PreparedHostWrites = this.host.prepareObjectWrites(writes)
     const travel = teleports.length ? this.host.prepareTeleports?.(teleports, writes) : undefined
     if (teleports.length && !travel) throw new ScriptError('UNSUPPORTED_OPERATION', 'World travel is unavailable')
-    const dialogue = dialogues.length ? this.host.prepareDialogues?.(structuredClone(dialogues)) : undefined
-    if (dialogues.length && !dialogue) throw new ScriptError('UNSUPPORTED_OPERATION', 'Original dialogue is unavailable')
+    const participants = [host, ...(travel ? [travel] : []), ...execution.participants, ...(dialogue ? [dialogue] : [])].map(captureParticipant)
+    const started: PreparedScriptParticipant[] = []
     const rollbackParticipants = (): { failed: boolean; error?: unknown } => {
       let failed = false, error: unknown
-      for (const participant of [dialogue, travel, host]) {
-        try { participant?.rollback() } catch (cause) { if (!failed) { failed = true; error = cause } }
+      for (const participant of [...started].reverse()) {
+        try { participant.rollback() } catch (cause) { if (!failed) { failed = true; error = cause } }
       }
       return { failed, error }
     }
     let status: 'prepared' | 'committed' | 'rolled-back' = 'prepared', flushed = false
+    const publicationErrors: { code: 'PUBLICATION_FAILED'; message: string }[] = []
     const transaction: PreparedScriptTransaction = {
       runDefault, candidate: structuredClone(candidate), objectWrites: structuredClone(writes), teleportWrites: structuredClone(teleports), dialogueRequests: structuredClone(dialogues),
+      get publicationErrors() { return Object.freeze(publicationErrors.map(error => Object.freeze({ ...error }))) },
       commit: () => {
-        this.assertAlive()
+        this.assertIdle()
         if (status !== 'prepared' || this.revision !== expectedRevision) throw new ScriptError('STALE_TRANSACTION', 'Script transaction is no longer current')
-        try { host.apply(); travel?.apply(); dialogue?.apply(); this.assertAlive() } catch (error) {
+        this.phase = 'applying'
+        try {
+          for (const participant of participants) { started.push(participant); participant.apply() }
+          this.state = structuredClone(candidate); this.revision++; status = 'committed'
+        } catch (error) {
+          this.phase = 'rolling-back'
           rollbackParticipants(); status = 'rolled-back' // Preserve the original application error; never retry partial host application.
           throw error
-        }
-        this.state = structuredClone(candidate); this.revision++; status = 'committed'
+        } finally { this.phase = 'idle' }
       },
       rollback: () => {
-        this.assertAlive()
+        this.assertIdle()
         if (flushed) throw new ScriptError('STALE_TRANSACTION', 'Published script effects cannot be rolled back')
         if (status === 'committed') {
           if (this.revision !== expectedRevision + 1) throw new ScriptError('STALE_TRANSACTION', 'A newer script transaction already committed')
-          const restored = rollbackParticipants()
-          this.state = previous; this.revision++; status = 'rolled-back'
-          if (restored.failed) throw restored.error
+          this.phase = 'rolling-back'
+          try {
+            const restored = rollbackParticipants()
+            this.state = previous; this.revision++; status = 'rolled-back'
+            if (restored.failed) throw restored.error
+          } finally { this.phase = 'idle' }
         }
         status = 'rolled-back'
       },
       flushEffects: () => {
-        this.assertAlive()
+        this.assertIdle()
         if (status !== 'committed') throw new ScriptError('UNCOMMITTED_EFFECT', 'Script effects require a committed transaction')
         if (flushed) return
+        if (this.revision !== expectedRevision + 1) throw new ScriptError('STALE_TRANSACTION', 'A newer script transaction already committed')
         flushed = true
-        for (const pending of effects) this.host.emitPresentation?.(structuredClone(pending.effect), pending.recipientId)
+        this.phase = 'publishing'
+        const publish = (action: () => void) => {
+          try { action() } catch (cause) {
+            const error = { code: 'PUBLICATION_FAILED' as const, message: cause instanceof Error ? cause.message : String(cause) }
+            publicationErrors.push(error)
+            // Delivery faults are observable, but do not turn a committed
+            // dialogue choice into a rollback or a replayable failed command.
+            try {
+              if (this.host.reportPublicationError) this.host.reportPublicationError(Object.freeze({ ...error }))
+              else console.error('Script publication failed:', error.message)
+            } catch { /* A failed reporter cannot prevent other deliveries. */ }
+          }
+        }
+        try {
+          for (const participant of participants) if (participant.publish) publish(() => participant.publish!())
+          for (const pending of effects) publish(() => this.host.emitPresentation?.(structuredClone(pending.effect), pending.recipientId))
+        } finally { this.phase = 'idle' }
       },
     }
     return transaction

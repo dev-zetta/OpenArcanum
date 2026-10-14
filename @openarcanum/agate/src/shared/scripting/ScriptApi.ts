@@ -148,6 +148,18 @@ export interface ScriptDialogueRequest {
 }
 /** Host checks that writes remain possible before returning an apply/rollback pair. */
 export interface PreparedHostWrites { apply(): void; rollback(): void }
+/** Authority-side participants prepare without side effects and publish only
+ * after the entire script/host transaction has committed. */
+export interface PreparedScriptParticipant extends PreparedHostWrites { publish?(): void }
+export interface ScriptAttachmentReference { readonly id: string; readonly scriptId: string }
+/** Revoked when synchronous preparation finishes. This is a trusted host API,
+ * never a client capability or a mutable script-snapshot reference. */
+export interface ScriptTransactionDraft {
+  attachmentFlag(binding: ScriptAttachmentReference, index: number): 0 | 1
+  setAttachmentFlag(binding: ScriptAttachmentReference, index: number, value: 0 | 1): void
+  invoke(invocation: ScriptInvocation): boolean
+  enlist(participant: PreparedScriptParticipant): void
+}
 export interface ScriptHost {
   getObject(id: string): ScriptObject | null
   isOff(id: string): boolean
@@ -160,8 +172,11 @@ export interface ScriptHost {
   prepareObjectWrites(writes: readonly ScriptObjectWrite[]): PreparedHostWrites
   prepareTeleports?(writes: readonly ScriptTravelWrite[], objectWrites: readonly ScriptObjectWrite[]): PreparedHostWrites
   /** Validate and stage session changes; no client event may escape apply(). */
-  prepareDialogues?(requests: readonly ScriptDialogueRequest[]): PreparedHostWrites
+  prepareDialogues?(requests: readonly ScriptDialogueRequest[], draft?: ScriptTransactionDraft): PreparedScriptParticipant
   emitPresentation?(effect: ScriptPresentation, recipientId?: string | null): void
+  /** Publication cannot undo committed gameplay. Report delivery failures
+   * separately so the owner must not retry a successfully consumed choice. */
+  reportPublicationError?(error: Readonly<{ code: 'PUBLICATION_FAILED'; message: string }>): void
 }
 export interface ScriptResolver {
   resolve(id: string, realm: ScriptRealm): ScriptDefinition | undefined
