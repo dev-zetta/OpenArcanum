@@ -8,6 +8,7 @@ import { exactKeys, integer, validPosition, position, samePosition, type Authori
 import { prepareOwnWrites } from './InventoryOwnership'
 import { findAiDoorPath } from './AiDoorPath'
 import { hasTileLineOfSight } from '../../shared/ai/LineOfSight'
+import type { PartySnapshot, PartyMemberState } from './PartyMembership'
 
 interface PerceptionProfile { targetIds: string[]; range: number; senseGameMs: number; lastSeenGameMs: number; investigateWaitGameMs: number }
 interface Sighting { targetId: string; position: Position; seenAtMs: number; expiresAtMs: number; generation: number }
@@ -40,7 +41,33 @@ interface Brain {
   followSearchOffset: number
   lastSeen: Sighting | null; visible: boolean; nextSenseMs: number; consumedGeneration: number; sightingGeneration: number
 }
-export interface AuthorityAiSnapshot { version: 4; clockMs: number; brains: Brain[] }
+/** Explicit engine policy, not a claim of original AI packet/nav timing parity. */
+export interface DynamicFollowerDefinition {
+  readonly objectId: string
+  readonly policy: 'engine-hybrid-follow-v1'
+  readonly home: Position
+  readonly label: string
+  readonly followDistance: number
+  readonly commandRange: number
+  readonly stepGameMs: number
+  readonly thinkGameMs: number
+  readonly switchMargin: number
+  readonly minCommitGameMs: number
+}
+export interface DynamicFollowerBinding { readonly objectId: string; readonly leaderId: string | null; readonly state: PartyMemberState }
+export interface AuthorityAiSnapshot { version: 4 | 5; clockMs: number; brains: Brain[]; dynamicFollowers?: readonly DynamicFollowerBinding[] }
+export interface PreparedFollowerBindings extends Transaction {
+  readonly before: readonly DynamicFollowerBinding[]
+  readonly candidate: readonly DynamicFollowerBinding[]
+  readonly changed: boolean
+}
+export interface PreparedFollowerTransfer extends Transaction {
+  readonly objectId: string
+  readonly entityId: string
+  readonly sourceHome: Readonly<Position>
+  readonly destination: Readonly<Position>
+}
+interface DynamicFollower { readonly definition: DynamicFollowerDefinition; readonly entity: AuthorityEntity; readonly homeMap: AuthorityMap }
 export interface PreparedAiRestore extends Transaction { positions: ReadonlyMap<string, Position>; reservations: readonly Position[]; segments: readonly { id: string; from: Position; to: Position }[]; pendingDoors: readonly { id: string; location: Position; actorId: string }[] }
 interface Facts { returning: boolean; distanceHome: number; ready: boolean; order: CompanionOrderKind; leaderAvailable: boolean; distanceLeader: number; investigation: boolean; fighting: boolean }
 interface TaskHost { move(): BehaviorStatus; strike(): BehaviorStatus; cancel(): void }
@@ -87,19 +114,36 @@ export default class AuthorityAi {
   private agents = new Map<string, Agent>()
   private clockMs = 0
   private disposed = false
+  private revision = 0
+  private readonly dynamicCatalog = new Map<string, DynamicFollower>()
+  private dynamicBindings = new Map<string, DynamicFollowerBinding>()
   private readonly leaders: ReadonlyMap<string, AuthorityEntity>
   private readonly reviewedBindings: ReadonlyMap<string, string>
   constructor(private readonly map: AuthorityMap, rules: unknown, leaders: ReadonlyMap<string, AuthorityEntity> = new Map(),
     private readonly isOpaque?: (x: number, y: number) => boolean, private readonly navigation?: AiDoorNavigation, reviewedBindings: ReadonlyMap<string, string> = new Map(),
-    private readonly combat?: AiCombatActions) {
+    private readonly combat?: AiCombatActions, dynamicFollowers: readonly DynamicFollowerDefinition[] = []) {
     this.leaders = new Map(leaders)
     this.reviewedBindings = new Map(reviewedBindings)
     for (const [objectId, profileId] of this.reviewedBindings) if (typeof objectId !== 'string' || !objectId.length ||
       typeof profileId !== 'string' || !profileId.length) invalid('reviewed profile binding')
     const objects = new Map(authorityEntities(map).filter(entity => entity.sourcePath).map(entity => [entity.sourcePath, entity]))
+    if (!Array.isArray(dynamicFollowers) || dynamicFollowers.length > 65536) invalid('dynamic follower catalog')
+    for (const raw of dynamicFollowers) {
+      if (!exactKeys(raw, ['objectId', 'policy', 'home', 'label', 'followDistance', 'commandRange', 'stepGameMs', 'thinkGameMs', 'switchMargin', 'minCommitGameMs']) ||
+        typeof raw.objectId !== 'string' || !raw.objectId.length || raw.objectId.length > 1024 || this.dynamicCatalog.has(raw.objectId) ||
+        raw.policy !== 'engine-hybrid-follow-v1' || !validPosition(raw.home) || typeof raw.label !== 'string' || !raw.label.trim() || raw.label.length > 80 || /[\x00-\x1f\x7f]/.test(raw.label) ||
+        !integer(raw.followDistance) || raw.followDistance < 1 || raw.followDistance > 3 || !integer(raw.commandRange) || raw.commandRange < 1 || raw.commandRange > 32 ||
+        ![raw.stepGameMs, raw.thinkGameMs, raw.minCommitGameMs].every(value => integer(value) && value >= 0 && value <= 600000) ||
+        (raw.stepGameMs as number) < 80 || (raw.stepGameMs as number) % 8 !== 0 || (raw.thinkGameMs as number) < 80 || typeof raw.switchMargin !== 'number' || !Number.isFinite(raw.switchMargin) || raw.switchMargin < 0 || raw.switchMargin > 1) invalid('dynamic follower definition')
+      const entity = objects.get(raw.objectId)
+      if (!entity || entity.base.type !== 'Npc' || !entity.npc || entity.base.flags.hasAny(['Inventory', 'Destroyed']) ||
+        !samePosition(position(entity), raw.home)) invalid('dynamic follower source identity/home')
+      const definition = Object.freeze({ ...raw, home: Object.freeze([...raw.home]) as unknown as Position }) as DynamicFollowerDefinition
+      this.dynamicCatalog.set(raw.objectId, { definition, entity, homeMap: entity.map })
+    }
     if (rules === null) {
       if (this.reviewedBindings.size || [...objects.values()].some(entity => entity.map === map && entity.npc?.aiProfile)) invalid('NPC opts into an absent profile catalog')
-      return
+      rules = { format: 'openarcanum-ai-profiles', version: 1, profiles: [] }
     }
     if (!exactKeys(rules, ['format', 'version', 'profiles']) || rules.format !== 'openarcanum-ai-profiles' || rules.version !== 1 ||
       !Array.isArray(rules.profiles) || rules.profiles.length > 128) invalid('profile catalog')
@@ -153,6 +197,20 @@ export default class AuthorityAi {
           movement: null, pendingDoor: null, nextThinkMs: 0, blockedUntilMs: 0, fault: null, order: { kind: 'patrol' }, followSearchOffset: 0,
           lastSeen: null, visible: false, nextSenseMs: 0, consumedGeneration: 0, sightingGeneration: 0 } })
     }
+    for (const [objectId, dynamic] of this.dynamicCatalog) {
+      if (dynamic.entity.map !== map) continue
+      this.dynamicBindings.set(objectId, Object.freeze({ objectId, leaderId: null, state: 'unaffiliated' }))
+      if (!this.agents.has(objectId)) {
+        if (dynamic.entity.npc?.aiProfile !== undefined) invalid('dynamic follower conflicts with unbound source AI')
+        const definition = dynamic.definition, profile: Profile = { id: 'engine:dynamic-follower', objectId, home: [...definition.home],
+          waypoints: [[...definition.home]], stepGameMs: definition.stepGameMs, waypointWaitGameMs: 0,
+          thinkGameMs: definition.thinkGameMs, leash: 1, switchMargin: definition.switchMargin, minCommitGameMs: definition.minCommitGameMs }
+        this.agents.set(objectId, { entity: dynamic.entity, profile, trees: trees(profile), evaluations: [], interruption: null,
+          brain: { id: objectId, location: position(dynamic.entity), waypointIndex: 0, selection: null, memory: createTreeMemory(), movement: null,
+            pendingDoor: null, nextThinkMs: 0, blockedUntilMs: 0, fault: null, order: { kind: 'patrol' }, followSearchOffset: 0,
+            lastSeen: null, visible: false, nextSenseMs: 0, consumedGeneration: 0, sightingGeneration: 0 } })
+      }
+    }
     for (const entity of objects.values()) if (entity.map === map && entity.npc?.aiProfile && !this.agents.has(entity.sourcePath)) invalid('unbound profile object')
     for (const [id, profileId] of this.reviewedBindings) if (this.agents.get(id)?.profile.id !== profileId) invalid('unbound reviewed profile')
     this.agents = new Map([...this.agents].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
@@ -164,7 +222,7 @@ export default class AuthorityAi {
       leader.base.type === 'Pc' && sameAuthorityWorld(this.map, leader.map) ? leader : null
   }
   private availableLeader(agent: Agent): AuthorityEntity | null {
-    const leader = agent.profile.companion && this.registeredLeader(agent.profile.companion.ownerId)
+    const companion = this.companion(agent), leader = companion && this.registeredLeader(companion.ownerId)
     return leader && leader.map === this.map && !leader.base.flags.hasAny(['Inventory', 'Destroyed']) && !(leader.scriptOff ?? leader.base.flags.has('Off')) ? leader : null
   }
   private perceptionTarget(agent: Agent, id: string): AuthorityEntity | null {
@@ -196,6 +254,8 @@ export default class AuthorityAi {
       generation: brain.sightingGeneration }
   }
   private profileBound(entity: AuthorityEntity, profile: Profile): boolean {
+    const dynamic = this.dynamicCatalog.get(profile.objectId)
+    if (profile.id === 'engine:dynamic-follower') return !!dynamic && dynamic.entity === entity && !!entity.npc && entity.npc.aiProfile === undefined
     const component = entity.npc?.aiProfile, reviewed = this.reviewedBindings.get(profile.objectId)
     return !!entity.npc && (component === profile.id || reviewed === profile.id) &&
       (component === undefined || component === profile.id) && (reviewed === undefined || reviewed === profile.id)
@@ -213,17 +273,19 @@ export default class AuthorityAi {
     return null
   }
   companionCandidates(actorId: string): CompanionCandidate[] {
-    return [...this.agents.values()].filter(agent => agent.profile.companion?.ownerId === actorId).map(agent => {
-      const companion = agent.profile.companion!, reason = this.unavailableReason(agent)
+    return [...this.agents.values()].filter(agent => this.companion(agent)?.ownerId === actorId &&
+      (!this.dynamicCatalog.has(agent.brain.id) || this.dynamicBindings.get(agent.brain.id)?.state === 'following')).map(agent => {
+      const companion = this.companion(agent)!, reason = this.unavailableReason(agent)
       return { id: agent.brain.id, label: companion.label, ownerId: companion.ownerId, order: agent.brain.order.kind,
         location: [...agent.brain.location], commandRange: companion.commandRange, available: reason === null, reason }
     })
   }
   /** The server validates role, fresh state, command range and script/dialogue gates first. */
   issueOrder(objectId: string, actorId: string, kind: CompanionOrderKind): Outcome<{ changed: boolean }> {
-    const agent = this.agents.get(objectId), companion = agent?.profile.companion
+    const agent = this.agents.get(objectId), companion = agent && this.companion(agent)
     if (!agent || !companion) return failure('UNKNOWN_COMPANION', 'This NPC does not accept companion orders')
     if (companion.ownerId !== actorId) return failure('FORBIDDEN', 'Only this companion\'s leader can give orders')
+    if (this.dynamicCatalog.has(objectId)) return failure('PARTY_TRANSITION_REQUIRED', 'Original followers accept orders through authoritative party transitions')
     if (!['patrol', 'follow', 'wait'].includes(kind)) return failure('INVALID_COMMAND', 'Unknown companion order')
     const reason = this.unavailableReason(agent)
     if (reason) return failure('COMPANION_UNAVAILABLE', reason)
@@ -234,7 +296,122 @@ export default class AuthorityAi {
     brain.blockedUntilMs = 0; brain.nextThinkMs = this.clockMs; brain.followSearchOffset = 0
     if (agent.profile.perception && kind === 'patrol') brain.nextSenseMs = this.clockMs
     agent.brain = brain
+    this.revision++
     return { changed: true }
+  }
+  private companion(agent: Agent, bindings = this.dynamicBindings): Profile['companion'] {
+    const dynamic = this.dynamicCatalog.get(agent.brain.id)
+    if (!dynamic) return agent.profile.companion
+    const binding = bindings.get(agent.brain.id)
+    return binding?.leaderId ? { ownerId: binding.leaderId, label: dynamic.definition.label,
+      followDistance: dynamic.definition.followDistance, commandRange: dynamic.definition.commandRange } : undefined
+  }
+  private followerRows(bindings = this.dynamicBindings): readonly DynamicFollowerBinding[] {
+    return Object.freeze([...bindings.values()].sort((a, b) => a.objectId < b.objectId ? -1 : a.objectId > b.objectId ? 1 : 0)
+      .map(row => Object.freeze({ ...row })))
+  }
+  private followersFromParty(party: PartySnapshot, objectIds: Iterable<string> = this.dynamicBindings.keys()): Map<string, DynamicFollowerBinding> {
+    if (!party || party.version !== 1 || !Array.isArray(party.members) || !Array.isArray(party.leaders) ||
+      new Set(party.members.map(row => row.id)).size !== party.members.length || new Set(party.leaders.map(row => row.id)).size !== party.leaders.length) invalid('dynamic party candidate')
+    const result = new Map<string, DynamicFollowerBinding>()
+    for (const objectId of objectIds) {
+      const member = party.members.find(row => row.id === objectId)
+      if (!member || !['unaffiliated', 'following', 'waiting'].includes(member.state) || typeof member.jilted !== 'boolean' ||
+        (member.state === 'unaffiliated' ? member.leaderId !== null : typeof member.leaderId !== 'string' || !this.registeredLeader(member.leaderId) || member.jilted)) invalid('dynamic party membership')
+      const occurrences = party.leaders.flatMap(row => {
+        if (!Array.isArray(row.followers) || new Set(row.followers).size !== row.followers.length) invalid('dynamic reciprocal follower array')
+        return row.followers.includes(objectId) ? [row.id] : []
+      })
+      if (member.state === 'following' ? occurrences.length !== 1 || occurrences[0] !== member.leaderId : occurrences.length !== 0) invalid('dynamic reciprocal party membership')
+      result.set(objectId, Object.freeze({ objectId, leaderId: member.leaderId, state: member.state }))
+    }
+    return result
+  }
+  /** PartyMembership has already validated the world candidate. This capability
+   * additionally checks exact local source registrations/reciprocal membership.
+   * It stages no placement, spawn, warp or original-home changes. */
+  prepareFollowers(partyCandidate: PartySnapshot): PreparedFollowerBindings {
+    if (this.disposed) invalid('disposed follower authority')
+    const bindings = this.followersFromParty(partyCandidate), before = this.followerRows(), candidate = this.followerRows(bindings)
+    const changed = JSON.stringify(before) !== JSON.stringify(candidate), brains = new Map<string, Brain>()
+    for (const [id, binding] of bindings) {
+      const oldBinding = this.dynamicBindings.get(id)!, agent = this.agents.get(id)!
+      if (!this.registeredAgent(agent)) invalid('dynamic follower live source identity')
+      if (binding.state === oldBinding.state && binding.leaderId === oldBinding.leaderId) continue
+      brains.set(id, { ...clone(agent.brain), selection: null, memory: createTreeMemory(), movement: null, pendingDoor: null,
+        order: binding.state === 'unaffiliated' ? { kind: 'patrol' } : { kind: binding.state === 'following' ? 'follow' : 'wait', leaderId: binding.leaderId! },
+        blockedUntilMs: 0, nextThinkMs: this.clockMs, followSearchOffset: 0 })
+    }
+    const transaction = this.bindingTransaction(bindings, brains)
+    return Object.freeze({ before, candidate, changed, ...transaction })
+  }
+  private bindingTransaction(bindings: Map<string, DynamicFollowerBinding>, brains: ReadonlyMap<string, Brain>): Transaction {
+    const expected = this.revision, oldBindings = this.dynamicBindings, oldBrains = new Map([...brains.keys()].map(id => [id, this.agents.get(id)!.brain]))
+    const oldInterruptions = new Map([...brains.keys()].map(id => [id, this.agents.get(id)!.interruption]))
+    let applied = false, appliedRevision = -1
+    return {
+      apply: () => {
+        if (this.disposed || applied || this.revision !== expected || this.dynamicBindings !== oldBindings ||
+          [...brains.keys()].some(id => !this.agents.has(id) || !this.registeredAgent(this.agents.get(id)!))) invalid('stale prepared follower transition')
+        this.dynamicBindings = bindings
+        for (const [id, brain] of brains) { this.agents.get(id)!.brain = clone(brain); this.agents.get(id)!.interruption = 'party-transition' }
+        this.revision++; appliedRevision = this.revision; applied = true
+      },
+      rollback: () => {
+        if (!applied) return
+        if (this.disposed || this.revision !== appliedRevision || this.dynamicBindings !== bindings) invalid('superseded follower rollback')
+        this.dynamicBindings = oldBindings
+        for (const [id, brain] of oldBrains) { this.agents.get(id)!.brain = brain; this.agents.get(id)!.interruption = oldInterruptions.get(id)! }
+        this.revision++; applied = false
+      },
+    }
+  }
+  /** Future world-travel participant, kept separate from placement. The caller
+   * must stage safe same-instance map/occupancy placement first in its authority
+   * transaction; apply verifies it. Navigation tasks/reservations cannot cross
+   * maps. Identity, immutable original home and the fault/counter brain remain.
+   * Authored patrol/perception migration requires a separately reviewed policy. */
+  prepareFollowerTransfer(objectId: string, target: AuthorityAi, destination: Position, partyCandidate: PartySnapshot, clockMs: number): PreparedFollowerTransfer {
+    const agent = this.agents.get(objectId), dynamic = this.dynamicCatalog.get(objectId), targetDynamic = target.dynamicCatalog.get(objectId)
+    if (this.disposed || target.disposed || target === this || target.map === this.map || !sameAuthorityWorld(this.map, target.map) ||
+      !agent || !dynamic || !targetDynamic || dynamic.entity !== targetDynamic.entity || dynamic.homeMap !== targetDynamic.homeMap ||
+      JSON.stringify(dynamic.definition) !== JSON.stringify(targetDynamic.definition) || !this.registeredAgent(agent) || target.agents.has(objectId) ||
+      this.dynamicBindings.get(objectId)?.state !== 'following' || agent.profile.id !== 'engine:dynamic-follower' ||
+      !validPosition(destination) || !target.inBounds(destination) || !target.map.getTile(...destination)?.type ||
+      target.map.isTileBlocked(...destination) || target.isReserved(destination) ||
+      !integer(clockMs) || clockMs < this.clockMs || clockMs < target.clockMs) invalid('follower transfer source/destination/policy')
+    const targetBinding = target.followersFromParty(partyCandidate, [objectId]).get(objectId)!
+    if (targetBinding.state !== 'following' || targetBinding.leaderId !== this.dynamicBindings.get(objectId)!.leaderId) invalid('follower transfer party candidate')
+    const targetPosition: Position = [...destination]
+    const brain: Brain = { ...clone(agent.brain), location: [...targetPosition], selection: null, memory: createTreeMemory(), movement: null, pendingDoor: null,
+      nextThinkMs: clockMs, blockedUntilMs: 0, followSearchOffset: 0 }
+    const transferred: Agent = { ...agent, brain, evaluations: [], interruption: 'world-transfer' }
+    const oldAgents = this.agents, oldTargetAgents = target.agents, oldBindings = this.dynamicBindings, oldTargetBindings = target.dynamicBindings
+    const sourceAgents = new Map(oldAgents); sourceAgents.delete(objectId)
+    const targetAgents = new Map([...oldTargetAgents, [objectId, transferred] as const].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
+    const bindings = new Map(oldBindings); bindings.delete(objectId)
+    const targetBindings = new Map(oldTargetBindings); targetBindings.set(objectId, targetBinding)
+    const sourceRevision = this.revision, targetRevision = target.revision, oldClock = this.clockMs, oldTargetClock = target.clockMs
+    let applied = false, appliedSourceRevision = -1, appliedTargetRevision = -1
+    const point = Object.freeze([...targetPosition]) as unknown as Readonly<Position>
+    return Object.freeze({ objectId, entityId: agent.entity.id, sourceHome: Object.freeze([...dynamic.definition.home]) as unknown as Readonly<Position>, destination: point,
+      apply: () => {
+        const entity = dynamic.entity, tile = target.map.getTile(...targetPosition)
+        if (this.disposed || target.disposed || applied || this.revision !== sourceRevision || target.revision !== targetRevision ||
+          this.agents !== oldAgents || target.agents !== oldTargetAgents || this.map.entityManager.entities.get(entity.id) !== entity ||
+          entity.sourcePath !== objectId || entity.map !== target.map || !samePosition(position(entity), targetPosition) ||
+          (tile?.Npc as Record<string, AuthorityEntity> | undefined)?.[entity.id] !== entity) invalid('stale or unplaced follower transfer')
+        this.agents = sourceAgents; target.agents = targetAgents; this.dynamicBindings = bindings; target.dynamicBindings = targetBindings
+        this.clockMs = clockMs; target.clockMs = clockMs; this.revision++; target.revision++
+        appliedSourceRevision = this.revision; appliedTargetRevision = target.revision; applied = true
+      },
+      rollback: () => {
+        if (!applied) return
+        if (this.disposed || target.disposed || this.revision !== appliedSourceRevision || target.revision !== appliedTargetRevision ||
+          this.agents !== sourceAgents || target.agents !== targetAgents) invalid('superseded follower transfer rollback')
+        this.agents = oldAgents; target.agents = oldTargetAgents; this.dynamicBindings = oldBindings; target.dynamicBindings = oldTargetBindings
+        this.clockMs = oldClock; target.clockMs = oldTargetClock; this.revision++; target.revision++; applied = false
+      } })
   }
   private facts(agent: Agent, brain: Brain, now: number): Facts {
     const leader = this.availableLeader(agent)
@@ -283,7 +460,7 @@ export default class AuthorityAi {
   }
   /** Spacing goals are transient. Stable intent identity is the leader ID, never its moving coordinates. */
   private followStep(agent: Agent, brain: Brain, leader: Position, playerReserved: Position | null): Position | null {
-    const spacing = agent.profile.companion!.followDistance, goals: Position[] = []
+    const spacing = this.companion(agent)!.followDistance, goals: Position[] = []
     for (let x = -spacing; x <= spacing; x++) {
       for (let y = -spacing; y <= spacing; y++) {
         if (Math.abs(x) + Math.abs(y) !== spacing) continue
@@ -361,7 +538,7 @@ export default class AuthorityAi {
       const context = { nowMs, facts: this.facts(agent, brain, nowMs), host: { move: (): BehaviorStatus => {
         const patrolling = brain.selection?.intentId === 'patrol', following = brain.selection?.intentId === 'follow', fighting = brain.selection?.intentId === 'fight', investigating = brain.selection?.intentId === 'investigate' || fighting, leader = following ? this.availableLeader(agent) : null
         if (this.combat?.busy(brain.id)) { cancel(); return 'running' }
-        const leaderPosition = leader && position(leader), spacing = profile.companion?.followDistance ?? 1
+        const leaderPosition = leader && position(leader), spacing = this.companion(agent)?.followDistance ?? 1
         const target = following ? null : this.target(agent, brain)
         if (following && (!leaderPosition || distance(brain.location, leaderPosition) <= spacing)) {
           cancel(); return leaderPosition ? 'success' : 'failure'
@@ -439,7 +616,8 @@ export default class AuthorityAi {
           brain.lastSeen = null; brain.visible = false
           if (brain.selection?.intentId === 'investigate') interrupt(reason)
         }
-        const allowed = brain.fault === null && this.registeredAgent(agent) && !entity.base.flags.hasAny(['Destroyed', 'Inventory', 'DontDraw']) &&
+        const allowed = (!this.dynamicCatalog.has(brain.id) || this.dynamicBindings.get(brain.id)?.state === 'following') &&
+          brain.fault === null && this.registeredAgent(agent) && !entity.base.flags.hasAny(['Destroyed', 'Inventory', 'DontDraw']) &&
           !(entity.scriptOff ?? entity.base.flags.has('Off')) && canRun(brain.id) && (!profile.combat || this.combat?.available(brain.id)) &&
           (brain.order.kind !== 'follow' || this.availableLeader(agent) !== null)
         if (!allowed) {
@@ -475,8 +653,8 @@ export default class AuthorityAi {
                 gates: [{ id: 'outside-post', reason: 'Patrol order and an outside post are required', allows: f => f.order === 'patrol' && f.ready && (f.distanceHome > profile.leash || (f.returning && f.distanceHome > 0)) }], considerations: score(0.95) },
               { intentId: 'patrol', targetKey: key(profile.waypoints[brain.waypointIndex]), target: profile.waypoints[brain.waypointIndex],
                 gates: [{ id: 'within-post', reason: 'Patrol order within post and ready navigation are required', allows: f => f.order === 'patrol' && f.ready && f.distanceHome <= profile.leash && !f.returning }], considerations: score(0.6) },
-              { intentId: 'follow', targetKey: `leader:${profile.companion?.ownerId ?? 'unavailable'}`, target: this.availableLeader(agent) ? position(this.availableLeader(agent)!) : brain.location,
-                gates: [{ id: 'leader-spacing', reason: 'A follow order and a distant available leader are required', allows: f => f.order === 'follow' && f.ready && f.leaderAvailable && f.distanceLeader > (profile.companion?.followDistance ?? 1) }], considerations: score(0.9) },
+              { intentId: 'follow', targetKey: `leader:${this.companion(agent)?.ownerId ?? 'unavailable'}`, target: this.availableLeader(agent) ? position(this.availableLeader(agent)!) : brain.location,
+                gates: [{ id: 'leader-spacing', reason: 'A follow order and a distant available leader are required', allows: f => f.order === 'follow' && f.ready && f.leaderAvailable && f.distanceLeader > (this.companion(agent)?.followDistance ?? 1) }], considerations: score(0.9) },
               { intentId: 'investigate', targetKey: brain.lastSeen ? sightingKey(brain.lastSeen) : 'sighting:unavailable', target: brain.lastSeen?.position ?? brain.location,
                 gates: [{ id: 'remembered-point', reason: 'A lost, unconsumed sighting within the home leash and a patrol order are required',
                   allows: f => f.order === 'patrol' && f.ready && f.investigation && f.distanceHome <= profile.leash && !f.returning }], considerations: score(0.85) },
@@ -496,6 +674,13 @@ export default class AuthorityAi {
             }
           }
         }
+        // A scripted door/combat callback may have committed a party transition
+        // or stopped this exact brain. Its transaction wins over this older
+        // working copy; never revive a canceled follow/Wait/door reservation.
+        if (agent.brain !== old || this.agents.get(brain.id) !== agent) {
+          changed ||= old.movement !== null || !samePosition(old.location, agent.brain.location)
+          continue
+        }
         // A removed or pooled instance may now own different coordinates and
         // occupancy. Cancel its old brain without writing through the stale binding.
         if (!doorActionProcessed && this.registeredAgent(agent)) this.placement(new Map([[brain.id, brain.location]])).apply()
@@ -512,6 +697,7 @@ export default class AuthorityAi {
         console.error(`AI stopped for ${brain.id}:`, agent.brain.fault)
       }
     }
+    this.revision++
     return changed
   }
   /** An interaction can stop its target immediately without ticking unrelated
@@ -526,6 +712,7 @@ export default class AuthorityAi {
       } }, reason)
     brain.selection = null; brain.memory = createTreeMemory(); brain.movement = null; brain.pendingDoor = null; brain.nextThinkMs = this.clockMs
     agent.brain = brain; agent.interruption = reason
+    this.revision++
     return moved
   }
   snapshots() {
@@ -536,10 +723,20 @@ export default class AuthorityAi {
   diagnostics() { return [...this.agents.values()].map(agent => ({ id: agent.brain.id, intent: clone(agent.brain.selection),
     task: clone(agent.brain.memory), scores: clone(agent.evaluations), interruption: agent.interruption, fault: agent.brain.fault,
     lastSeen: clone(agent.brain.lastSeen), visible: agent.brain.visible, nextSenseMs: agent.brain.nextSenseMs, consumedGeneration: agent.brain.consumedGeneration })) }
-  snapshot(): AuthorityAiSnapshot { return { version: 4, clockMs: this.clockMs, brains: [...this.agents.values()].map(agent => clone(agent.brain)) } }
-  prepareRestore(value: unknown, clockMs: number): PreparedAiRestore {
-    if (!exactKeys(value, ['version', 'clockMs', 'brains']) || value.version !== 4 || value.clockMs !== clockMs || !integer(clockMs) || clockMs < 0 ||
+  snapshot(): AuthorityAiSnapshot { return { version: this.dynamicCatalog.size ? 5 : 4, clockMs: this.clockMs, brains: [...this.agents.values()].map(agent => clone(agent.brain)),
+    ...(this.dynamicCatalog.size ? { dynamicFollowers: this.followerRows() } : {}) } }
+  prepareRestore(value: unknown, clockMs: number, candidateParty?: PartySnapshot): PreparedAiRestore {
+    const dynamic = this.dynamicCatalog.size > 0
+    if (!exactKeys(value, dynamic ? ['version', 'clockMs', 'brains', 'dynamicFollowers'] : ['version', 'clockMs', 'brains']) ||
+      value.version !== (dynamic ? 5 : 4) || value.clockMs !== clockMs || !integer(clockMs) || clockMs < 0 ||
       !Array.isArray(value.brains) || value.brains.length !== this.agents.size) invalid('checkpoint clock/catalog')
+    const bindings = dynamic ? this.followersFromParty(candidateParty!) : new Map<string, DynamicFollowerBinding>()
+    if (dynamic) {
+      const raw = value as Record<string, unknown>
+      if (!Array.isArray(raw.dynamicFollowers) || raw.dynamicFollowers.some(row => !exactKeys(row, ['objectId', 'leaderId', 'state'])) ||
+        JSON.stringify(raw.dynamicFollowers.map(row => ({ objectId: row.objectId, leaderId: row.leaderId, state: row.state }))) !==
+        JSON.stringify(this.followerRows(bindings))) invalid('checkpoint dynamic follower catalog/membership')
+    }
     const candidates = new Map<string, Brain>(), reservations: Position[] = []
     for (const raw of value.brains) {
       if (!exactKeys(raw, BRAIN_KEYS) || typeof raw.id !== 'string' || !this.agents.has(raw.id) || candidates.has(raw.id)) invalid('checkpoint brain identity')
@@ -547,12 +744,16 @@ export default class AuthorityAi {
       if (!this.registeredAgent(agent)) invalid('checkpoint NPC identity')
       if (!validPosition(raw.location) || !this.inBounds(raw.location) || !integer(raw.waypointIndex) || raw.waypointIndex < 0 || raw.waypointIndex >= profile.waypoints.length ||
         ![raw.nextThinkMs, raw.blockedUntilMs].every(time => integer(time) && time >= 0 && time <= clockMs + 600000) ||
-        !integer(raw.followSearchOffset) || raw.followSearchOffset < 0 || raw.followSearchOffset >= 4 * (profile.companion?.followDistance ?? 1) ||
+        !integer(raw.followSearchOffset) || raw.followSearchOffset < 0 || raw.followSearchOffset >= 4 * (this.companion(agent, bindings)?.followDistance ?? 1) ||
         (raw.fault !== null && (typeof raw.fault !== 'string' || raw.fault.length > 4096))) invalid('checkpoint brain data')
-      const order = this.validateOrder(agent, raw.order), selection = validateUtilitySelection(raw.selection, clockMs)
+      const order = this.validateOrder(agent, raw.order, bindings), selection = validateUtilitySelection(raw.selection, clockMs)
+      const binding = bindings.get(raw.id)
+      if (binding && (binding.state === 'unaffiliated' ? order.kind !== 'patrol' :
+        order.kind !== (binding.state === 'following' ? 'follow' : 'wait')) ||
+        (binding && binding.state !== 'following' && (selection !== null || raw.movement !== null || raw.pendingDoor !== null))) invalid('checkpoint inactive dynamic follower')
       const perception = this.validatePerception(agent, raw, clockMs)
       if (order.kind !== 'follow' && raw.followSearchOffset !== 0) invalid('checkpoint inactive follow search')
-      const expectedTarget = selection?.intentId === 'idle' ? 'self' : selection?.intentId === 'follow' ? `leader:${profile.companion?.ownerId}` :
+      const expectedTarget = selection?.intentId === 'idle' ? 'self' : selection?.intentId === 'follow' ? `leader:${this.companion(agent, bindings)?.ownerId}` :
         selection?.intentId === 'fight' ? `enemy:${profile.combat?.targetId}` :
         selection?.intentId === 'investigate' && perception.lastSeen ? sightingKey(perception.lastSeen) :
         key(selection?.intentId === 'patrol' ? profile.waypoints[raw.waypointIndex] : profile.home)
@@ -588,10 +789,20 @@ export default class AuthorityAi {
       candidates.set(raw.id, clone({ ...raw, selection, memory, order, ...perception }) as unknown as Brain)
     }
     const positions = new Map([...candidates].map(([id, brain]) => [id, brain.location]))
-    const placement = this.placement(positions), old = this.snapshot()
+    const placement = this.placement(positions), old = this.snapshot(), oldBindings = this.dynamicBindings, expected = this.revision
+    let applied = false, appliedRevision = -1
     return { positions, reservations, pendingDoors: [...candidates.values()].flatMap(brain => brain.pendingDoor ? [{ id: brain.pendingDoor.id, location: [...brain.pendingDoor.location] as Position, actorId: brain.id }] : []), segments: [...candidates.values()].flatMap(brain => brain.movement ? [{ id: brain.id, from: [...brain.movement.from] as Position, to: [...brain.movement.to] as Position }] : []),
-      apply: () => { placement.apply(); for (const [id, brain] of candidates) this.agents.get(id)!.brain = clone(brain); this.clockMs = clockMs },
-      rollback: () => { placement.rollback(); for (const brain of old.brains) this.agents.get(brain.id)!.brain = brain; this.clockMs = old.clockMs },
+      apply: () => {
+        if (this.disposed || applied || this.revision !== expected) invalid('stale prepared AI restore')
+        placement.apply(); for (const [id, brain] of candidates) this.agents.get(id)!.brain = clone(brain)
+        this.dynamicBindings = bindings; this.clockMs = clockMs; this.revision++; appliedRevision = this.revision; applied = true
+      },
+      rollback: () => {
+        if (!applied) return
+        if (this.disposed || this.revision !== appliedRevision) invalid('superseded AI restore rollback')
+        placement.rollback(); for (const brain of old.brains) this.agents.get(brain.id)!.brain = brain
+        this.dynamicBindings = oldBindings; this.clockMs = old.clockMs; this.revision++; applied = false
+      },
     }
   }
   private validatePerception(agent: Agent, raw: Record<string, unknown>, clockMs: number): Pick<Brain, 'lastSeen' | 'visible' | 'nextSenseMs' | 'consumedGeneration' | 'sightingGeneration'> {
@@ -614,11 +825,11 @@ export default class AuthorityAi {
     return { lastSeen, visible: raw.visible as boolean, nextSenseMs: raw.nextSenseMs as number,
       consumedGeneration: raw.consumedGeneration as number, sightingGeneration: raw.sightingGeneration as number }
   }
-  private validateOrder(agent: Agent, value: unknown): CompanionOrder {
+  private validateOrder(agent: Agent, value: unknown, bindings = this.dynamicBindings): CompanionOrder {
     if (exactKeys(value, ['kind']) && value.kind === 'patrol') return { kind: 'patrol' }
     if (!exactKeys(value, ['kind', 'leaderId']) || !['follow', 'wait'].includes(value.kind as string) || typeof value.leaderId !== 'string' ||
-      value.leaderId !== agent.profile.companion?.ownerId || !this.registeredLeader(value.leaderId)) invalid('checkpoint companion order')
+      value.leaderId !== this.companion(agent, bindings)?.ownerId || !this.registeredLeader(value.leaderId)) invalid('checkpoint companion order')
     return { kind: value.kind as 'follow' | 'wait', leaderId: value.leaderId }
   }
-  dispose() { this.disposed = true; this.agents.clear() }
+  dispose() { this.disposed = true; this.revision++; this.agents.clear(); this.dynamicBindings.clear() }
 }

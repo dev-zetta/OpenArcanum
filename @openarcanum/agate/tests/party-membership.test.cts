@@ -21,6 +21,37 @@ const actors: readonly PartyActorDefinition[] = [
   { id: 'pc-a', type: 'Pc' }, { id: 'pc-b', type: 'Pc' },
   { id: 'npc-a', type: 'Npc' }, { id: 'npc-b', type: 'Npc' }, { id: 'npc-c', type: 'Npc' }, { id: 'npc-d', type: 'Npc' },
 ]
+
+test('dialogue party draft exposes pending join/wait/rejoin to nested predicates and prepares once', () => {
+  const party = new Membership(actors), before = party.snapshot(), draft = party.draft()
+  assert.equal(draft.operate({ kind: 'join', npcId: 'npc-a', leaderId: 'pc-a', mode: 'normal', facts: facts() }), null)
+  assert.equal(draft.leaderId('npc-a'), 'pc-a'); assert.equal(draft.pcLeaderId('npc-a'), 'pc-a')
+  assert.equal(draft.countedFollowers('pc-a'), 1); assert.equal(party.leaderId('npc-a'), null)
+  assert.equal(draft.operate({ kind: 'wait', npcId: 'npc-a', facts: waiting() }), null)
+  assert.equal(draft.leaderId('npc-a'), 'pc-a'); assert.deepEqual(draft.activeFollowers('pc-a'), [])
+  assert.equal(draft.operate({ kind: 'unwait', npcId: 'npc-a', mode: 'normal', facts: facts() }), null)
+  const prepared = draft.prepare()
+  assert.deepEqual(followers(prepared.candidate), ['npc-a']); assert.throws(() => draft.leaderId('npc-a'), /expired draft/)
+  assert.strictEqual(party.snapshot(), before); prepared.apply(); assert.equal(party.leaderId('npc-a'), 'pc-a')
+  prepared.rollback(); assert.strictEqual(party.snapshot(), before)
+})
+
+test('party draft admission refusal preserves earlier pending changes and stale drafts cannot prepare', () => {
+  const party = new Membership(actors), draft = party.draft()
+  draft.operate({ kind: 'join', npcId: 'npc-a', leaderId: 'pc-a', mode: 'normal', facts: facts() })
+  const refused = draft.operate({ kind: 'join', npcId: 'npc-b', leaderId: 'pc-a', mode: 'normal', facts: facts({ baseMaxFollowers: 1 }) })
+  assert.equal(refused?.admissionCode, 5); assert.deepEqual(draft.activeFollowers('pc-a'), ['npc-a'])
+  const stale = party.draft(), prepared = draft.prepare(); prepared.apply()
+  assert.throws(() => stale.prepare(), /stale draft/)
+  assert.equal(party.leaderId('npc-b'), null)
+})
+
+test('caught invalid party operations poison the pending candidate without changing the world', () => {
+  const party = new Membership(actors), before = party.snapshot(), draft = party.draft()
+  draft.operate({ kind: 'join', npcId: 'npc-a', leaderId: 'pc-a', mode: 'normal', facts: facts() })
+  assert.throws(() => draft.operate({ kind: 'wait', npcId: 'npc-a', facts: waiting({ npcWaitIndex: -1 }) }), /waiting facts/)
+  assert.throws(() => draft.prepare(), /waiting facts/); assert.strictEqual(party.snapshot(), before)
+})
 function facts(overrides: Partial<PartySocialFacts> = {}): PartySocialFacts {
   return { leaderCharisma: 9, leaderAlignment: 0, leaderLevel: 1, baseMaxFollowers: 2, persuasionTraining: 0,
     npcAlignment: 100, npcLevel: 2, reaction: 16,

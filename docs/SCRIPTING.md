@@ -180,9 +180,9 @@ resolution and quantifier behavior live centrally in the SDK.
 ## Host-driven dialogue transactions
 
 `ScriptEngine.prepareDraft()` lets a trusted authority service stage original
-DLG effects and SCR continuations in the same transaction. It exposes four
+DLG effects and SCR continuations in the same transaction. It exposes five
 bounded operations: read a live attachment flag, write a flag, invoke a script,
-and enlist an already prepared reversible host participant. It does not expose
+draw from the saved world RNG, and enlist an already prepared reversible host participant. It does not expose
 the mutable snapshot. The synchronous capability expires when preparation
 finishes; a caught failing draft operation still rejects the candidate.
 

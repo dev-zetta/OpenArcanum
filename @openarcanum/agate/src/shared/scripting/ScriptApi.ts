@@ -157,6 +157,8 @@ export interface ScriptAttachmentReference { readonly id: string; readonly scrip
 export interface ScriptTransactionDraft {
   attachmentFlag(binding: ScriptAttachmentReference, index: number): 0 | 1
   setAttachmentFlag(binding: ScriptAttachmentReference, index: number, value: 0 | 1): void
+  /** Inclusive, saved world RNG; failed dialogue preparation discards it. */
+  random(minimum: number, maximum: number): number
   invoke(invocation: ScriptInvocation): boolean
   enlist(participant: PreparedScriptParticipant): void
 }

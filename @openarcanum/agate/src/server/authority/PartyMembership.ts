@@ -148,6 +148,18 @@ export interface PreparedPartyTransition extends Transaction {
 }
 export interface PartyFailure extends Failure { readonly admissionCode?: PartyAdmissionCode }
 export type PartyPreparation = PreparedPartyTransition | PartyFailure
+export interface PartyMembershipDraft {
+  snapshot(): PartySnapshot
+  member(id: string): PartyMember | null
+  leaderId(id: string): string | null
+  pcLeaderId(id: string): string | null
+  isJilted(id: string): boolean
+  activeFollowers(id: string): readonly string[]
+  countedFollowers(id: string): number
+  operate(operation: PartyOperation): PartyFailure | null
+  readonly effects: readonly PartyReactionEffect[]
+  prepare(): PreparedPartyTransition
+}
 type MutableMember = { -readonly [K in keyof PartyMember]: PartyMember[K] }
 interface Draft { leaders: Map<string, string[]>; members: Map<string, MutableMember> }
 const WAIT_DURATIONS_GAME_MS: readonly number[] = Object.freeze([0, 900000, 7200000, 86400000, 604800000, 2592000000])
@@ -180,7 +192,7 @@ export default class PartyMembership {
   leaderId(npcId: string): string | null { return this.member(npcId)?.leaderId ?? null }
   /** Unlike the raw immediate leader used by SCR, admission may resolve a PC
    * ancestor through an NPC leader chain (original critter_pc_leader_get). */
-  pcLeaderId(npcId: string): string | null { return this.pcAncestor(this.draft(this.state), this.leaderId(npcId)) }
+  pcLeaderId(npcId: string): string | null { return this.pcAncestor(this.mutable(this.state), this.leaderId(npcId)) }
   isJilted(npcId: string): boolean { return this.member(npcId)?.jilted ?? false }
   activeFollowers(leaderId: string): readonly string[] { return this.state.leaders.find(row => row.id === leaderId)?.followers ?? Object.freeze([]) }
   countedFollowers(leaderId: string): number { return this.activeFollowers(leaderId).filter(id => !this.member(id)!.forcedFollower).length }
@@ -191,7 +203,7 @@ export default class PartyMembership {
       .sort((a, b) => a.waitDeadlineGameMs! - b.waitDeadlineGameMs! || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map(row => row.id))
   }
   admission(npcId: string, leaderId: string, facts: PartySocialFacts, ignoreCapacity = false): PartyAdmissionCode {
-    const draft = this.draft(this.state), member = draft.members.get(npcId)
+    const draft = this.mutable(this.state), member = draft.members.get(npcId)
     if (!member || !this.actors.has(leaderId) || npcId === leaderId) invalid('admission identities')
     return this.admit(draft, member, leaderId, facts, ignoreCapacity)
   }
@@ -204,9 +216,41 @@ export default class PartyMembership {
   prepareJilt(npcId: string, facts: PartyJiltFacts): PartyPreparation { return this.prepareBatch([{ kind: 'jilt', npcId, facts }]) }
   /** Validation is complete before any prepared restore can become visible. */
   prepareRestore(value: unknown): PreparedPartyTransition { return this.transition(this.readSnapshot(value), []) }
+  /** Multiple DLG operations and nested SCR predicates see the same pending
+   * membership. The caller enlists prepare() once in its script transaction. */
+  draft(): PartyMembershipDraft {
+    const before = this.state, generation = this.generation, pending = this.mutable(before), effects: PartyReactionEffect[] = []
+    let open = true, count = 0, fault: unknown, failed = false
+    const check = () => {
+      if (!open) invalid('expired draft')
+      if (failed) throw fault
+      if (this.state !== before || this.generation !== generation) invalid('stale draft')
+    }
+    const snapshot = () => {
+      check()
+      return this.readSnapshot({ version: 1, leaders: this.ids.map(id => ({ id, followers: pending.leaders.get(id)! })),
+        members: this.npcIds.map(id => pending.members.get(id)!) })
+    }
+    const member = (id: string): PartyMember | null => snapshot().members.find(row => row.id === id) ?? null
+    const followers = (id: string): readonly string[] => snapshot().leaders.find(row => row.id === id)?.followers ?? Object.freeze([])
+    return Object.freeze({ snapshot, member, leaderId: (id: string) => member(id)?.leaderId ?? null,
+      pcLeaderId: (id: string) => { check(); return this.pcAncestor(pending, member(id)?.leaderId ?? null) },
+      isJilted: (id: string) => member(id)?.jilted ?? false, activeFollowers: followers,
+      countedFollowers: (id: string) => followers(id).filter(id => !member(id)!.forcedFollower).length,
+      get effects() { check(); return Object.freeze([...effects]) },
+      operate: (operation: PartyOperation) => {
+        check()
+        try {
+          if (++count > 256) invalid('draft operation budget')
+          return this.operation(pending, operation, effects)
+        } catch (error) { failed = true; fault = error; throw error }
+      },
+      prepare: () => { const candidate = snapshot(); open = false; return this.transition(candidate, effects, before, generation) },
+    })
+  }
   prepareBatch(operations: readonly PartyOperation[]): PartyPreparation {
     if (!Array.isArray(operations) || operations.length > 256) invalid('operation batch')
-    const draft = this.draft(this.state), effects: PartyReactionEffect[] = []
+    const draft = this.mutable(this.state), effects: PartyReactionEffect[] = []
     for (const operation of operations) {
       const rejected = this.operation(draft, operation, effects)
       if (rejected) return rejected
@@ -215,7 +259,7 @@ export default class PartyMembership {
       members: this.npcIds.map(id => draft.members.get(id)!) })
     return this.transition(candidate, effects)
   }
-  private draft(snapshot: PartySnapshot): Draft {
+  private mutable(snapshot: PartySnapshot): Draft {
     return { leaders: new Map(snapshot.leaders.map(row => [row.id, [...row.followers]])),
       members: new Map(snapshot.members.map(row => [row.id, { ...row }])) }
   }
@@ -301,8 +345,8 @@ export default class PartyMembership {
     } else invalid('operation kind')
     return null
   }
-  private transition(candidate: PartySnapshot, effects: readonly PartyReactionEffect[]): PreparedPartyTransition {
-    const before = this.state, generation = this.generation, changed = JSON.stringify(before) !== JSON.stringify(candidate)
+  private transition(candidate: PartySnapshot, effects: readonly PartyReactionEffect[], before = this.state, generation = this.generation): PreparedPartyTransition {
+    const changed = JSON.stringify(before) !== JSON.stringify(candidate)
     const after = changed ? candidate : before
     let applied = false, appliedGeneration = -1
     return Object.freeze({ before, candidate: after, changed, effects: Object.freeze([...effects]),

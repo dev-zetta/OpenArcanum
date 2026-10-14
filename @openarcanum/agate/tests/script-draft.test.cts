@@ -20,6 +20,19 @@ before(async () => {
 const reference = { id: 'npc#9', scriptId: 'owned:dialogue' }
 const invocation = (entryLine = 11): ScriptInvocation => ({ scriptId: reference.scriptId, attachmentId: reference.id,
   attachmentPoint: 9, triggererId: 'pc', attacheeId: 'npc', playerId: 'pc', entryLine })
+
+test('host-generated dialogue text uses the same saved RNG as SCR and faults discard every draw', () => {
+  const f = fixture({ 11: ctx => { ctx.shared.variable(0).value = ctx.game.random(0, 100); return api.flow.skipDefault() } })
+  const before = f.engine.snapshot(), numbers: number[] = []
+  const prepared = f.engine.prepareDraft(draft => { numbers.push(draft.random(0, 100)); draft.invoke(invocation()); numbers.push(draft.random(4, 4)) })
+  assert.equal(numbers[1], 4); assert.deepEqual(f.engine.snapshot(), before)
+  const again: number[] = []
+  f.engine.prepareDraft(draft => { again.push(draft.random(0, 100)); draft.invoke(invocation()); again.push(draft.random(4, 4)) })
+  assert.deepEqual(again, numbers); prepared.commit(); const accepted = f.engine.snapshot()
+  assert.notEqual(accepted.rng, before.rng)
+  assert.throws(() => f.engine.prepareDraft(draft => { draft.random(0, 100); draft.random(3, 2) }), { code: 'INVALID_STATE' })
+  assert.deepEqual(f.engine.snapshot(), accepted)
+})
 function fixture(entries: Record<number, (ctx: ServerScriptContext) => unknown> = {}, maximum = 1000) {
   const definition = { id: reference.scriptId, name: 'Owned dialogue test', realm: 'server', entryPoints: { 0: () => api.flow.skipDefault(), ...entries } } as ScriptDefinition
   const off = new Map<string, boolean>(), messages: string[] = [], faults: unknown[] = [], calls: string[] = []

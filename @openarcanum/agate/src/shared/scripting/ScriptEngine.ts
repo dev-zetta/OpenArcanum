@@ -318,6 +318,7 @@ export default class ScriptEngine {
         const binding = attachment(reference)
         binding.flags = ((binding.flags & ~(1 << index)) | (value << index)) >>> 0
       }),
+      random: (min: number, max: number): number => operation(() => this.random(execution.candidate, min, max)),
       invoke: (invocation: ScriptInvocation): boolean => operation(() => this.execute(this.invocation(invocation), execution)),
       enlist: (participant: PreparedScriptParticipant): void => operation(() => {
         if (enlisted.has(participant)) throw new ScriptError('INVALID_EFFECT', 'Host participant is already enlisted')
@@ -351,6 +352,11 @@ export default class ScriptEngine {
   }
   private diagnostic(error: unknown, source: SourceLocation): ScriptError {
     return error instanceof ScriptError && error.source ? error : new ScriptError(error instanceof ScriptError ? error.code : 'SCRIPT_FAILED', error instanceof Error ? error.message : String(error), { ...source })
+  }
+  private random(candidate: ScriptSnapshot, min: number, max: number): number {
+    integer(min, -2147483648, 2147483647); integer(max, min, 2147483647)
+    let value = candidate.rng; value ^= value << 13; value ^= value >>> 17; value ^= value << 5; candidate.rng = value >>> 0
+    return min + Math.floor((candidate.rng / 0x100000000) * (max - min + 1))
   }
   private execute(invocation: ScriptInvocation, execution: Execution): boolean {
     if (++execution.depth > this.maxCallDepth) throw new ScriptError('SCRIPT_BUDGET', 'Script call depth exceeded')
@@ -485,11 +491,7 @@ export default class ScriptEngine {
       },
       select, call: (scriptId, entryLine = 0, overrides) => { this.execute(this.invocation({ scriptId, entryLine, attachmentPoint: invocation.attachmentPoint, ...targets(overrides) }), execution) },
       schedule, cancelScheduled: id => { candidate.scheduled = candidate.scheduled.filter(call => call.id !== id) },
-      random: (min, max) => {
-        integer(min, -2147483648, 2147483647); integer(max, min, 2147483647)
-        let value = candidate.rng; value ^= value << 13; value ^= value >>> 17; value ^= value << 5; candidate.rng = value >>> 0
-        return min + Math.floor((candidate.rng / 0x100000000) * (max - min + 1))
-      },
+      random: (min, max) => this.random(candidate, min, max),
     }
     const attachmentContext: AttachmentContext = {
       id: invocation.attachmentId ?? '', data: binding.data,
