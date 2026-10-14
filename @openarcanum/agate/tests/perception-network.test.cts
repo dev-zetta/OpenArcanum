@@ -81,12 +81,12 @@ test('loopback perception uses closed-door/wall LOS and remembered points while 
   f.snapshots.forEach(assertPrivate); assertPrivate(f.server.getSnapshot())
   assert.deepEqual(Object.keys(f.server.getSnapshot().npcs[0]).sort(), ['id', 'location', 'movement'])
 })
-test('schema10 restores private perception without sensing through live state; pause and checkpoint IO freeze it', async t => {
+test('schema11 restores private perception without sensing through live state; pause and checkpoint IO freeze it', async t => {
   const f = await fixture(t)
   await f.action('use', { targetId: DOOR_ID }); f.tick()
   await f.action('use', { targetId: DOOR_ID }); f.tick(2)
   const checkpoint = f.server.createCheckpoint()
-  assert.equal(checkpoint.version, 10); assert.equal(checkpoint.ai.version, 3)
+  assert.equal(checkpoint.version, 11); assert.equal(checkpoint.ai.version, 4)
   assert.equal(checkpoint.ai.clockMs, checkpoint.scripts.engine.clockMs)
   assert.ok(checkpoint.ai.brains[0].lastSeen); assert.notEqual(checkpoint.ai.brains[0].movement, null)
   await f.command('pause')
@@ -111,6 +111,6 @@ test('schema10 restores private perception without sensing through live state; p
     assert.throws(() => f.server.validateCheckpoint(invalid), { code: 'CHECKPOINT_INVALID' })
     assert.deepEqual(f.server.ai.snapshot(), before)
   }
-  assert.throws(() => f.server.validateCheckpoint({ ...checkpoint, version: 9 }), { code: 'CHECKPOINT_INCOMPATIBLE' })
+  assert.throws(() => f.server.validateCheckpoint({ ...checkpoint, version: 10 }), { code: 'CHECKPOINT_INCOMPATIBLE' })
   f.tick(); assert.equal(f.brain().visible, false); assert.deepEqual(f.brain().lastSeen, checkpoint.ai.brains[0].lastSeen)
 })

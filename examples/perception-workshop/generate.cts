@@ -16,6 +16,7 @@ const PREFIX = `${MAP_ID}/Sector/0/0`
 const SENTINEL_ID = `${PREFIX}/Npc/owned-perception-sentinel.json`
 const DOOR_ID = `${PREFIX}/Portal/owned-perception-door.json`
 const SENTINEL_PROFILE = 'perception:sentinel'
+const SENTINEL_LABEL = 'Workshop sentinel'
 const PLAYER_START = [4, 5] as const
 const SENTINEL_HOME = [9, 5] as const
 const HIDE_LOCATION = [2, 8] as const
@@ -212,14 +213,18 @@ function buildFiles() {
   json(`${PREFIX}/Sector.json`, { tiles, lights: [], roof: [] })
   json(DOOR_ID, { Base: { prototype: 900102, location: [6, 5] } })
   json(SENTINEL_ID, { Base: { prototype: 900103, location: SENTINEL_HOME },
-    Npc: { aiProfile: SENTINEL_PROFILE } })
+    Npc: { aiProfile: SENTINEL_PROFILE, aiData: 0 } })
   for (let index = 0; index < WALL_IDS.length; index++) {
     json(WALL_IDS[index], { Base: { prototype: 900104, location: WALL_LOCATIONS[index] } })
   }
+  // This one-packet sample is authored here; retail packet tables remain private.
+  json('rules/AiPackets.json', { format: 'openarcanum-ai-packets', version: 1,
+    packets: [{ id: 0, canOpenDoors: true }] })
   json('rules/AiProfiles.json', { format: 'openarcanum-ai-profiles', version: 1,
     profiles: [{ id: SENTINEL_PROFILE, objectId: SENTINEL_ID, home: SENTINEL_HOME,
       waypoints: [SENTINEL_HOME], stepGameMs: 16000, waypointWaitGameMs: 8000,
       thinkGameMs: 1000, leash: 12, switchMargin: 0.15, minCommitGameMs: 2000,
+      companion: { ownerId: '0', label: SENTINEL_LABEL, followDistance: 2, commandRange: 32 },
       perception: { targetIds: ['0'], range: 8, senseGameMs: 1000,
         lastSeenGameMs: 96000, investigateWaitGameMs: 16000 } }] })
   const wallName = 'Wall/Perception/Panel/0/0'
@@ -260,7 +265,7 @@ async function generate(directory = __dirname) {
   return { directory, files: files.size, mapId: MAP_ID }
 }
 
-module.exports = { buildFiles, manifest, generate, MAP_ID, SENTINEL_ID, DOOR_ID, SENTINEL_PROFILE,
+module.exports = { buildFiles, manifest, generate, MAP_ID, SENTINEL_ID, DOOR_ID, SENTINEL_PROFILE, SENTINEL_LABEL,
   WALL_IDS, WALL_LOCATIONS, PLAYER_START, SENTINEL_HOME, HIDE_LOCATION, DIRECTIONS }
 if (require.main === module) generate().then(result => console.log(JSON.stringify(result)))
   .catch(error => { console.error(error.message); process.exitCode = 1 })

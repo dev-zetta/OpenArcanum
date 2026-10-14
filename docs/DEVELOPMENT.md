@@ -19,7 +19,7 @@ manual conversion and comparison scenarios.
 ## Editable game scripting
 
 The [scripting workflow](SCRIPTING.md) describes TS7 imports, non-overwriting reimports,
-scoped state, server/client modules and schema 10 / protocol 3 integration. The
+scoped state, server/client modules and schema 11 / protocol 3 integration. The
 owned workshop includes an executable scripted door; the local original profile
 enables the verified Bates guard heartbeat. Full campaign and DLG execution remain open.
 
@@ -88,16 +88,37 @@ remembered area, inspect and return; unseen player movement does not update
 memory. Long routes may outlast memory and return before arrival. All timing
 uses the paused 8× shared game clock.
 
-The deterministic module contains 98 files / 35 PNG sheets. Its focused content
+The deterministic module now contains 99 files / 35 PNG sheets. Its focused content
 checks cover exact regeneration, all 135 unchanged Inventory workshop outputs,
-headless loading, door/wall opacity, a safe bypass and cover. Automated tests and
-native Linux checks pass. Current checkpoints require schema 10, rules
-`movement-doors-ownership-attributes-weight-scripts-ai-perception-v14` and AI
-subdocument version 3; protocol 3 is unchanged. Sightings and remembered targets
+headless loading, door/wall opacity, a safe bypass and cover. The preceding
+perception delivery passed automated/native Linux checks with 98 generated
+files. The companion/door extension passes automated tests and native Linux checks. Current
+checkpoints require schema 11, rules
+`movement-doors-ownership-attributes-weight-scripts-ai-doors-v15` and AI
+subdocument version 4; protocol 3 is unchanged. Sightings and remembered targets
 stay on the authority. Public NPC poses still lack interest/visibility filtering.
 [AI policy](AI.md#owned-perception-and-investigation) distinguishes this owned
 foundation from unimplemented original Perception, facing, lighting, invisibility,
 prowling, hostility and combat.
+
+## NPC door traversal
+
+The existing Perception sentinel now explicitly uses authored AI packet 0 and
+owner-private companion orders. Follow and investigation can plan through an
+ordinary unlocked supported door, then open it through the shared server
+transaction while preserving real collision. Unlock slot 3 and Use slot 1 see
+NPC triggerer/extra identities; faults roll back both hooks and the default
+opening. Pending door work is separately saved and cleared with cancellation.
+Automated tests and native Linux checks pass.
+
+[AI documentation](AI.md#npc-door-traversal) specifies capability catalogs,
+planning/action boundaries and limits. Import the reviewed original projection
+with `npm run build:converter` followed by `node scripts/import-ai-packets.mts`.
+Original catalog/provenance/binary evidence remains ignored under `local-data/`;
+the import does not overwrite an edited catalog. The owned example has one
+independently authored permission entry, not the retail table. Original NPC
+lock bypass, party keys/keyrings, directional/timed access, magic/damage,
+windows, original route/agendas and combat remain unfinished.
 
 ## TypeScript
 
@@ -935,7 +956,7 @@ approach, allowing it to resume and complete normally.
 
 Save/load remains available while paused and idle; an unfinished movement still
 rejects checkpoint actions as busy. Pause/resume is also blocked during
-checkpoint IO. Pause is transient session policy, excluded from checkpoint schema 10:
+checkpoint IO. Pause is transient session policy, excluded from checkpoint schema 11:
 loading while paused retains pause, and a fresh host begins running. It does
 not change the existing save schema or content/rules identity. Acknowledgements
 and snapshots are reconciled independently of movement completion; superseded
@@ -1250,7 +1271,7 @@ including the player template and loose-file overlays. ZIP timestamps and
 client texture archives do not affect it. Loaded filenames are relative to the
 data root, so relocating identical data preserves identity. A different map,
 rules version or simulation-content identity is rejected. The current rules
-identity is `movement-doors-ownership-attributes-weight-scripts-ai-perception-v14`, using document schema version 10.
+identity is `movement-doors-ownership-attributes-weight-scripts-ai-doors-v15`, using document schema version 11.
 Protocol 3 replicates opted-in NPC poses; [AI integration](AI.md) describes its
 clock, cancellation and candidate-occupancy restore boundary.
 Only current development saves are supported; old-rule hashes, compatibility

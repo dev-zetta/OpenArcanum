@@ -3,7 +3,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import ScriptEngine, { type PreparedScriptTransaction, type ScriptSnapshot } from '../../shared/scripting/ScriptEngine'
 import NodeScriptLoader from '../../shared/scripting/NodeScriptLoader'
-import type { ScriptHost, ScriptObject, ScriptPresentation, ScriptResolver } from '../../shared/scripting/ScriptApi'
+import type { ScriptHost, ScriptObject, ScriptPresentation, ScriptResolver, ScriptInvocation } from '../../shared/scripting/ScriptApi'
 import { record, integer, exactKeys, type AuthorityMap, type AuthorityEntity } from './AuthorityTypes'
 import { prepareOwnWrites } from './InventoryOwnership'
 
@@ -48,7 +48,9 @@ export default class AuthorityScripts {
         if (!entity || entity.map !== map || entity.base.type !== 'Npc' || entity.base.flags.has('Destroyed')) throw new Error(`Unsupported script Off target: ${write.targetId}`)
         return [entity, 'scriptOff', write.off]
       })),
-      emitPresentation: effects,
+      emitPresentation: (effect, recipientId) => {
+        if (recipientId === undefined || recipientId === null || recipientId === player.id) effects(effect)
+      },
     }
     this.engine = new ScriptEngine({ host, resolver, symbols, initialFlags, seed: randomInt(1, 0x100000000) })
     this.contentIdentity = resolver.contentIdentity
@@ -114,6 +116,19 @@ export default class AuthorityScripts {
     if (!binding?.scriptId) return null
     return this.engine.prepare({ scriptId: binding.scriptId, attachmentId: id, attachmentPoint: 1,
       triggererId: playerId, attacheeId: objectId, playerId })
+  }
+  prepareNpcDoor(objectId: string, actor: AuthorityEntity): PreparedScriptTransaction | null {
+    // Stable NPC identity carries the triggerer and presentation audience.
+    // PC state remains type-checked; never impersonate the controlled player.
+    if (this.objects.get(actor.sourcePath) !== actor || actor.base.type !== 'Npc') throw new Error('Invalid NPC door actor')
+    const invocations: ScriptInvocation[] = []
+    for (const slot of [3, 1]) {
+      const id = attachmentId(objectId, slot), binding = this.engine.peekBinding(id)
+      if (!binding?.scriptId) continue
+      invocations.push({ scriptId: binding.scriptId, attachmentId: id, attachmentPoint: slot,
+        triggererId: actor.sourcePath, attacheeId: objectId, extraId: slot === 1 ? actor.sourcePath : null, playerId: actor.sourcePath })
+    }
+    return invocations.length ? this.engine.prepareSequence(invocations) : null
   }
   tick(elapsedMs: number, player: AuthorityEntity): boolean {
     if (this.tickFailure) return false

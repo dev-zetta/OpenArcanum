@@ -21,7 +21,7 @@ Original SCR files now import into editable, named TypeScript functions through 
 The first [hybrid NPC AI slice](docs/AI.md) uses Utility selection and small
 behavior trees for the owned patroller's return-to-post, patrol and waits.
 The server owns its movement, collision, cancellation and saved task progress.
-Protocol 3 and checkpoint schema 10 / rules v14 include opted-in NPC state.
+Protocol 3 and checkpoint schema 11 / rules v15 include opted-in NPC state.
 The same pre-owned patroller now accepts private owner-only Follow, Wait and
 Patrol orders, with saved order/spacing behavior. Companion validation passes automated and native Linux checks.
 Recruitment, original followers, combat and original AI fidelity remain ahead.
@@ -33,6 +33,11 @@ investigation after sight is lost. Run `npm run start:perception` without retail
 assets. The sentinel can search and return without reading an unseen player's
 new position. Automated tests and native Linux checks pass; original
 Perception, stealth and hostility remain unfinished.
+
+The sentinel now accepts owner-only Follow/Wait/Patrol orders and can open
+supported ordinary doors when its authored AI packet permits it. Unlock and
+Use hooks execute with NPC identities and transactional rollback. Current
+checkpoints use schema 11 / rules v15; automated tests and native Linux checks pass. See [NPC door traversal](docs/AI.md#npc-door-traversal).
 
 | Area | Present in the source | Work remaining |
 | --- | --- | --- |

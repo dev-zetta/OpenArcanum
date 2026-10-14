@@ -13,7 +13,9 @@ unfinished.
 The patrol and companion slices passed automated and native Linux validation.
 The separate [Perception workshop](../examples/perception-workshop/README.md) now
 adds sampled tile vision and last-seen investigation. Its automated tests and
-native Linux checks pass. [Architecture research](AI_RESEARCH.md) records the source comparison
+native Linux checks pass for that delivery. The new door-traversal extension
+adds an explicit AI packet capability and shared transactional NPC opening;
+automated tests and native Linux checks pass. [Architecture research](AI_RESEARCH.md) records the source comparison
 and rationale. This document describes the current code contract, rather than
 claiming original-game fidelity or a measured server population.
 
@@ -182,9 +184,9 @@ replacement or pool reuse cancels the old task and reservation without writing
 to the replacement's coordinates or tile occupancy. Restore rejects stale
 instance identities before preparing placement writes.
 
-The ownership declaration participates in content identity. Schema 10 stores
+The ownership declaration participates in content identity. Schema 11 stores
 the selected order and wait anchor separately from transient intent, segment
-and tree progress; the AI subdocument uses version 3. Restore validates them
+and tree progress; the AI subdocument uses version 4. Restore validates them
 against the current profile and world before applying any placement. This
 foundation does not implement recruitment, Charisma/alignment checks, leaving,
 party membership, equipment/XP sharing, cross-map following or combat commands.
@@ -236,17 +238,18 @@ a displaced sentinel then returns to its post. Follow and Wait orders retain
 priority over this patrol-mode investigation.
 
 The [Perception workshop](../examples/perception-workshop/README.md) supplies
-one stationary sentinel at `(9, 5)`, a wall/door screen at `x = 6`, and a second
+one initially stationary sentinel at `(9, 5)`, a wall/door screen at `x = 6`, and a second
 cover screen at `x = 3`. It samples every 1,000 game ms, remembers a sighting for
 96,000, and moves/inspects at 16,000. At the 8× clock these are nominally 125 ms,
 12 seconds and two seconds respectively. A long blocked-door bypass may outlast
-memory, producing a return before the search reaches its target. The module
-has no companion, guide quest or original script attachment; the Inventory
-workshop's 135 generated files remain unchanged.
+memory, producing a return before the search reaches its target. The sentinel also opts into owner-only companion orders and an authored
+packet-0 door capability. Its initial order remains Patrol at home. It has no
+guide quest or original script attachment; the Inventory workshop's 135
+generated files remain unchanged.
 
-The current persistence contract is checkpoint schema **10**, rules
-`movement-doors-ownership-attributes-weight-scripts-ai-perception-v14`, and AI
-subdocument version **3**. Sightings, generations and sensing deadlines share
+The current persistence contract is checkpoint schema **11**, rules
+`movement-doors-ownership-attributes-weight-scripts-ai-doors-v15`, and AI
+subdocument version **4**. Sightings, generations and sensing deadlines share
 the saved logical clock. Restore validates target identities, bounded times and
 memory against current profiles before applying placement. Diagnostics and saved
 AI memory remain server-side; ordinary snapshots expose NPC poses and movement
@@ -258,6 +261,92 @@ This does not implement original Perception/lighting/facing, invisibility,
 prowling, hearing, hostility, attack behavior, original script visibility
 conditions or campaign AI. Wine/Ghidra comparisons are required before treating
 any of those as recreated rules. Automated tests and native Linux checks pass; prior patrol/companion results below remain historical evidence.
+
+## NPC door traversal
+
+The optional `rules/AiPackets.json` catalog projects one reviewed original AI
+packet capability. Its exact version-1 keys are `format`, `version` and
+`packets`; each entry has only a unique nonnegative int32 `id` and boolean
+`canOpenDoors`. At most 4,096 entries are accepted. An instance's numeric
+`Npc.aiData` resolves through its loaded prototype/override; an absent catalog,
+missing packet or denied capability cannot open a closed door. Original data
+calls packet 0 the default, but the authority does not grant its permissions to
+unknown IDs. NPCs still require an explicit `Npc.aiProfile` to run autonomy.
+
+The owned sentinel declares `aiData: 0` and uses this authored sample:
+
+```json
+{
+  "format": "openarcanum-ai-packets",
+  "version": 1,
+  "packets": [{ "id": 0, "canOpenDoors": true }]
+}
+```
+
+[AiDoorPath](../@openarcanum/agate/src/server/authority/AiDoorPath.ts) performs a
+bounded, read-only path query. A potentially usable closed door is a cardinal
+edge, not a removal of actual collision. Planning neither opens it nor runs
+scripts. Void, blocked terrain, colocated walls/occupants and diagonals through
+closed-door corners remain blocked. The current query bounds its grid at 16,384
+cells and a returned route at 128 positions; these are deterministic input/work
+limits, not a population benchmark.
+
+[AiDoorActions](../@openarcanum/agate/src/server/authority/AiDoorActions.ts) owns the
+actual opening. A nearby eligible NPC rechecks packet permission, door identity,
+ordinary unlocked policy, actor state and current occupancy. It prepares
+**Unlock attachment 3, then Use attachment 1** in one script transaction.
+The triggerer is the acting NPC's stable source ID and the attachee is the door;
+Unlock has null extra, Use has the NPC as extra. The invocation retains the NPC
+identity instead of impersonating the controlled player. Implicit `ctx.player`
+state remains PC-only; NPC hooks can keep instance data in `ctx.attachment`.
+Presentation audience follows invocation provenance, separately from an object
+anchor in `targetId`, including nested calls and delayed effects. SkipDefault retains permitted
+script effects and suppresses opening. A fault rolls back the sequence and
+default pose change. Opening is idempotent; another NPC opening first cannot
+cause an accidental close. Permitted effects and opening publish through the
+ordinary mutation revision, so cached gameplay interactions must refresh.
+
+Every movement intent can use the same door action. A brain saves its pending
+door identity/location and intent target separately from movement. It replans
+before execution; cancellation, script/Off/dialogue gates and changed goals
+clear the pending action. It does not walk through a closed portal or reserve a
+movement segment through one. Schema 11 / AI state version 4 validates pending
+door work against the saved world before restoration; protocol 3 is unchanged.
+
+The original supplied executable's packet/can-open and attempt-open branches
+were checked statically against fixed CE source addresses `0x4AAA60`,
+`0x4AEB10` and `0x4AEB70`. The original animation path invokes Use with the same
+NPC triggerer/extra identities after Unlock permission. Source:
+[AI opening policy](https://github.com/dutch/arcanum-ce/blob/36cd712d135bfb76fa6d0ede6803d521a2b391f7/src/game/ai.c#L3725-L3790)
+and [door goal sequence](https://github.com/dutch/arcanum-ce/blob/36cd712d135bfb76fa6d0ede6803d521a2b391f7/src/game/anim.c#L592-L607).
+This static comparison is not an original-game runtime parity witness.
+Original autonomous-NPC lock bypass, AlwaysLocked/directional access, party
+keys/keyrings, jams, magic, damage, windows, animation and automatic closing
+remain outside this bounded ordinary unlocked-door slice.
+
+To import the reviewed permission projection privately:
+
+```sh
+npm run build:converter
+node scripts/import-ai-packets.mts
+```
+
+The CLI reads `local-data/unpacked_data.zip` / `rules/ai_params.mes`, validates all
+17 signed fields through the existing converter and writes only original ID and
+D17 permission to ignored `local-data/rules/AiPackets.json`. Its private report
+records archive/entry/output hashes. Identical reimports leave the catalog
+untouched. When existing output differs, a deterministic separate candidate
+preserves edited content for review. `--archive`, `--output` and `--report`
+override those paths. The local original sample has 41 packets, of which 39
+permit portals; the retail-derived catalog and binary evidence remain private.
+The catalog contributes to content identity; other original packet fields are
+not executed by this delivery.
+
+The existing Perception workshop now exposes **Workshop sentinel** in
+**Companions**, with Follow/Wait/Patrol, spacing 2 and range 32. Follow and
+remembered-point investigation can open its ordinary door; Patrol remains the
+initial home routine. The module has 99 generated files and the same 35 PNG
+sheets. Automated tests and native Linux checks pass.
 
 ## Script compatibility boundary
 
@@ -295,8 +384,8 @@ not constantly invalidate private inventory or dialogue views. Actions still
 recheck their actual range, target, possession and other current preconditions;
 this revision window is not permission to use stale gameplay facts.
 
-Checkpoint schema **10**, rules
-`movement-doors-ownership-attributes-weight-scripts-ai-perception-v14`, saves NPC positions,
+Checkpoint schema **11**, rules
+`movement-doors-ownership-attributes-weight-scripts-ai-doors-v15`, saves NPC positions,
 intent/target, waypoint progress, tree memory, movement segments, perception
 memory and due times alongside the shared script clock and existing script RNG/timers. The first AI
 slice uses stable ties and no random selection; it introduces no separate AI RNG.
@@ -321,7 +410,8 @@ retail NPCs remain outside this profile.
 Original AI packet conversion now validates 17 signed int32 fields and explicit
 0/1 portal permission. Tests compare all 41 locally supplied packets when the
 private archive is present. These repairs preserve data; they do not implement
-those packets' fleeing, recruitment, reaction, spell or portal behavior.
+those packets' fleeing, recruitment, reaction or spell behavior. The explicit
+D17 projection now supplies only the bounded door capability described above.
 
 Combat, original follower rules, original sight/hearing, stealth, faction/reaction rules,
 day/night schedules, multi-map agendas, general mod loading and measured MMO
@@ -399,3 +489,37 @@ application errors and failed requests; the renderer pixel check reports
 `glError: 0`. Private reports, screenshot and `verification-summary.json` are
 under `local-data/test-results/2026-10-14-perception/`. These checks establish the
 owned policy and listed slices, not original stealth, combat or campaign fidelity.
+
+
+## NPC door verification
+
+The October 14, 2026 extension passes **766 Node tests**, **94 native UI cases /
+804 assertions**, strict TypeScript 7 checks across **492 authored sources** and
+**2,399 private converted scripts**, and the production build. Supplemental
+component checks verify that pooled NPCs clear packet identities before reuse;
+an unconfigured NPC cannot inherit another instance's opening permission.
+
+The production `smoke:npc-doors` witness uses existing Follow/Wait controls and
+normal player movement in the same Perception map. It checks autonomous opening
+without a new player command, door art/collision before doorway entry, occupied
+close rejection, ordinary closing after the NPC clears the tile, paused
+checkpoint restoration, a new script epoch, reopening, safe crossing and
+observer convergence. The displayed door status follows authoritative changes
+without rewriting the stored player action response. The 99 generated module
+files reproduce exactly; all 135 Inventory workshop data files remain unchanged.
+
+Focused engine tests verify explicit packet denial and revocation, stale actor
+and door identities, pending-task cancellation/retargeting, competing NPCs,
+corner blocking, and restoration against saved rather than live actor Off
+state. Script tests verify Unlock-before-Use, fresh invocation locals, veto
+retention, whole-sequence fault rollback, shared limits, attachment changes,
+NPC identities, PC-only state, presentation recipients and idempotent commit/
+flush. Restoring completed work cannot replay its hooks.
+
+Native perception, companion, patrol, scripted-door, complete Workshop/Bates,
+desktop/lifecycle and renderer regressions pass. Application error and failed
+request lists are empty; the pixel check reports `glError: 0`. Reports,
+screenshot and `verification-summary.json` are private under
+`local-data/test-results/2026-10-14-npc-doors/`. Static original binary evidence
+supports the reviewed permission and hook branches; original lock exceptions,
+party keys, full animations and campaign parity still need reference witnesses.

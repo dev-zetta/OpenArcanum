@@ -7,7 +7,7 @@ const path = require('node:path') as typeof import('node:path')
 const zlib = require('node:zlib') as typeof import('node:zlib')
 const Module = require('node:module') as typeof import('node:module')
 const StreamZip = require('node-stream-zip') as typeof import('node-stream-zip')
-const { buildFiles, manifest, MAP_ID, SENTINEL_ID, DOOR_ID, SENTINEL_PROFILE, WALL_IDS,
+const { buildFiles, manifest, MAP_ID, SENTINEL_ID, DOOR_ID, SENTINEL_PROFILE, SENTINEL_LABEL, WALL_IDS,
   WALL_LOCATIONS, PLAYER_START, SENTINEL_HOME, HIDE_LOCATION, DIRECTIONS } = require('../../../examples/perception-workshop/generate.cts')
 const { buildFiles: inventoryFiles } = require('../../../examples/inventory-workshop/generate.cts')
 const root = path.resolve(__dirname, '../../..')
@@ -57,7 +57,7 @@ test('isolated perception module regenerates deterministically and leaves all 13
   const files = buildFiles(), second = buildFiles()
   const recorded = JSON.parse(await fs.readFile(path.join(directory, 'module.json'), 'utf8'))
   assert.deepEqual(recorded, manifest(files)); assert.equal(recorded.id, 'perception-workshop')
-  assert.equal(recorded.files.length, 98); assert.equal(new Set(recorded.files).size, 98)
+  assert.equal(recorded.files.length, 99); assert.equal(new Set(recorded.files).size, 99)
   assert.deepEqual(recorded.spawn, PLAYER_START)
   for (const [name, bytes] of files) {
     assert.equal(path.posix.normalize(name), name)
@@ -86,7 +86,7 @@ test('perception geometry separates wall and door sight tests from a reachable c
     Critter: { inventory: [], inventoryIndex: 0, inventorySource: 0 } })
   assert.deepEqual(readJson(files, DOOR_ID), { Base: { prototype: 900102, location: [6, 5] } })
   assert.deepEqual(readJson(files, SENTINEL_ID), { Base: { prototype: 900103, location: [9, 5] },
-    Npc: { aiProfile: SENTINEL_PROFILE } })
+    Npc: { aiProfile: SENTINEL_PROFILE, aiData: 0 } })
   assert.deepEqual(WALL_LOCATIONS, [[6, 2], [6, 3], [6, 4], [6, 6], [6, 7], [6, 8], [3, 6], [3, 7], [3, 8]])
   for (let i = 0; i < WALL_IDS.length; i++) assert.deepEqual(readJson(files, WALL_IDS[i]),
     { Base: { prototype: 900104, location: WALL_LOCATIONS[i] } })
@@ -97,16 +97,19 @@ test('perception geometry separates wall and door sight tests from a reachable c
     'only the owned sentinel instance opts in')
 })
 
-test('owned sentinel opts into sampled vision and last-seen investigation without companion or retail rules', () => {
+test('owned sentinel opts into sampled vision, owned companion orders and an authored door-capability packet', () => {
   const profile = readJson(buildFiles(), 'rules/AiProfiles.json')
   assert.deepEqual(profile, { format: 'openarcanum-ai-profiles', version: 1, profiles: [{
     id: 'perception:sentinel', objectId: SENTINEL_ID, home: [9, 5], waypoints: [[9, 5]],
     stepGameMs: 16000, waypointWaitGameMs: 8000, thinkGameMs: 1000, leash: 12,
     switchMargin: 0.15, minCommitGameMs: 2000,
+    companion: { ownerId: '0', label: 'Workshop sentinel', followDistance: 2, commandRange: 32 },
     perception: { targetIds: ['0'], range: 8, senseGameMs: 1000,
       lastSeenGameMs: 96000, investigateWaitGameMs: 16000 },
   }] })
-  assert.equal(Object.hasOwn(profile.profiles[0], 'companion'), false)
+  assert.equal(SENTINEL_LABEL, 'Workshop sentinel')
+  assert.deepEqual(readJson(buildFiles(), 'rules/AiPackets.json'), { format: 'openarcanum-ai-packets', version: 1,
+    packets: [{ id: 0, canOpenDoors: true }] })
 })
 
 test('owned catalogs archive the complete new map, prototypes and graphics with exact bytes', async () => {

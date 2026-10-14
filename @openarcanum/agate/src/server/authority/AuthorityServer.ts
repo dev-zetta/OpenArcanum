@@ -21,6 +21,8 @@ import AuthorityCompanions from './AuthorityCompanions'
 import { COMPANION_ORDERS, type CompanionOrderName } from '../../shared/ai/Companion'
 import AuthorityAi, { type PreparedAiRestore } from './AuthorityAi'
 import { isAuthorityTileOpaque } from './AuthorityPerception'
+import AiDoorActions from './AiDoorActions'
+import { loadAiDoorPermissions } from './AiPackets'
 import AuthorityScripts, { type PreparedAuthorityRestore } from './AuthorityScripts'
 import type { ScriptPresentation } from '../../shared/scripting/ScriptApi'
 import { createHash } from 'node:crypto'
@@ -182,6 +184,8 @@ export class AuthorityServer {
   declare player: ActorEntity
   declare companions: AuthorityCompanions
   declare ai: AuthorityAi
+  declare aiDoors: AiDoorActions
+  private aiActionsChanged = false
   declare scripts: AuthorityScripts
   declare scriptEpoch: number
   declare scriptSequence: number
@@ -304,8 +308,13 @@ export class AuthorityServer {
     this.scripts = await AuthorityScripts.load({ map: this.map, player: this.player, dataPath,
       manifestPath: this.options.scriptManifestPath, bindings: scriptBindings, descriptor: scriptModule,
       initialFlags: this.options.initialScriptFlags, effects: effect => this.scriptEffects.push(effect) })
+    const packets = loadAiDoorPermissions(await loadOptionalRules(this.assetLoader, dataPath, 'rules/AiPackets.json', 1024 * 1024))
+    this.aiDoors = new AiDoorActions(this.map, this.doors, this.scripts, packets, () => {
+      this.aiActionsChanged = true
+      this.conversations.invalidate()
+    })
     this.ai = new AuthorityAi(this.map, await loadOptionalRules(this.assetLoader, dataPath, 'rules/AiProfiles.json', 1024 * 1024),
-      new Map([[this.player.id, this.player]]), (x, y) => isAuthorityTileOpaque(this.map, this.doors, x, y))
+      new Map([[this.player.id, this.player]]), (x, y) => isAuthorityTileOpaque(this.map, this.doors, x, y), this.aiDoors)
     this.companions = new AuthorityCompanions(this.ai, this.player, { paused: () => this.paused,
       blocked: id => this.conversations.active?.targetId === id ? 'Finish the conversation before giving orders' :
         !this.scripts.canRunAi(id) ? 'This companion is controlled by a game script' : null })
@@ -495,6 +504,7 @@ export class AuthorityServer {
       // A committed Off/veto change cancels reservations before the command's
       // snapshot/checkpoint can expose stale autonomous movement.
       this.syncAi()
+      this.aiActionsChanged = false // This owner action already publishes a mutation.
       return { result: script && !script.runDefault ? { kind: 'script', targetId: pending.targetId, defaultAction: 'skip' } : defaultAction.result }
     } catch (error) {
       defaultAction.transaction.rollback()
@@ -722,14 +732,14 @@ export class AuthorityServer {
       this.ownership.validateCheckpointWeight(ownership, this.progression.carryCapacity())
     }
     catch (_) { throw checkpointError('CHECKPOINT_INVALID') }
-    return { format: CHECKPOINT_FORMAT, version: 10, rulesVersion: RULES_VERSION,
+    return { format: CHECKPOINT_FORMAT, version: 11, rulesVersion: RULES_VERSION,
       mapId: this.mapId, contentIdentity: this.contentIdentity, savedAt: new Date().toISOString(),
       actor: { id: ACTOR_ID, location: [this.player.base.location.x, this.player.base.location.y] },
       doors: this.doors.checkpointStates(), ownership, quests, character, scripts: this.scripts.snapshot(), ai: this.ai.snapshot() }
   }
 
   validateCheckpoint(document: unknown): CheckpointCandidate {
-    if (record(document) && document.format === CHECKPOINT_FORMAT && [1, 2, 3, 4, 5, 6, 7, 8, 9].includes(document.version as number)) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
+    if (record(document) && document.format === CHECKPOINT_FORMAT && [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(document.version as number)) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     if (!exactKeys(document, ['format', 'version', 'rulesVersion', 'mapId', 'contentIdentity', 'savedAt', 'actor', 'doors', 'ownership', 'quests', 'character', 'scripts', 'ai']) ||
         typeof document.savedAt !== 'string' || !Number.isFinite(Date.parse(document.savedAt)) ||
         new Date(document.savedAt).toISOString() !== document.savedAt ||
@@ -738,7 +748,7 @@ export class AuthorityServer {
         typeof document.contentIdentity !== 'string' || !/^[a-f0-9]{64}$/.test(document.contentIdentity)) {
       throw checkpointError('CHECKPOINT_INVALID')
     }
-    if (document.format !== CHECKPOINT_FORMAT || document.version !== 10 ||
+    if (document.format !== CHECKPOINT_FORMAT || document.version !== 11 ||
         document.rulesVersion !== RULES_VERSION || document.contentIdentity !== this.contentIdentity || document.mapId !== this.mapId) {
       throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     }
@@ -780,6 +790,15 @@ export class AuthorityServer {
         if (reserved.has(point.join(',')) || (point[0] === x && point[1] === y) ||
           this.checkpointLocationBlocked(point[0], point[1], doors.candidate, scripts!.transaction.candidate.off, ai!.positions)) throw checkpointError('CHECKPOINT_INVALID')
       }
+    }
+    for (const pending of ai!.pendingDoors) {
+      const actor = [...this.map.entityManager.entities.values()].find(entity => entity.sourcePath === pending.actorId)
+      const origin = ai!.positions.get(pending.actorId), door = this.doors.states.get(pending.id)
+      const disabled = actor && (scripts!.transaction.candidate.off[pending.actorId] ?? actor.base.flags.has('Off'))
+      if (!actor || !origin || disabled || !door || !doors.candidate.has(pending.id) ||
+        door.entity.base.location.x !== pending.location[0] || door.entity.base.location.y !== pending.location[1] ||
+        Math.abs(origin[0] - pending.location[0]) + Math.abs(origin[1] - pending.location[1]) !== 1 ||
+        !this.aiDoors.canRestorePending(actor, pending)) throw checkpointError('CHECKPOINT_INVALID')
     }
     return { location: new Location(document.actor.location), doors: doors.candidate, ownership, quests, progression, scripts: scripts!, ai: ai! }
   }
@@ -921,12 +940,25 @@ export class AuthorityServer {
     const movementFinished = wasMoving && !this.movement
     const changed = this.scripts?.tick(elapsed, this.player)
     const aiChanged = this.syncAi()
-    if (moved || changed || aiChanged || this.scriptEffects.length) this.publish(movementFinished || changed || this.scriptEffects.length > 0)
+    const actionsChanged = this.aiActionsChanged
+    this.aiActionsChanged = false
+    if (moved || changed || aiChanged || actionsChanged || this.scriptEffects.length) this.publish(movementFinished || changed || actionsChanged || this.scriptEffects.length > 0)
   }
 
   private syncAi(): boolean {
     const reserved = this.movement?.path[this.movement.index + 1] || null
-    return this.ai?.tick(this.scripts.clockMs, id => this.scripts.canRunAi(id) && this.conversations.active?.targetId !== id, reserved) || false
+    let changed = this.ai?.tick(this.scripts.clockMs, id => this.scripts.canRunAi(id) && this.conversations.active?.targetId !== id, reserved) || false
+    if (this.aiActionsChanged) {
+      // A later NPC hook may disable an earlier actor in the stable tick order.
+      // Cancel only affected actors, without recursively ticking the world.
+      for (const row of this.ai.snapshots()) {
+        const entity = [...this.map.entityManager.entities.values()].find(value => value.sourcePath === row.id)
+        if (!entity || (entity.scriptOff ?? entity.base.flags.has('Off')) || !this.scripts.canRunAi(row.id) || this.conversations.active?.targetId === row.id) {
+          changed = this.ai.cancel(row.id, 'door-script-gate') || changed
+        }
+      }
+    }
+    return changed
   }
 
   advanceMovement(now: number, publish = true): boolean {

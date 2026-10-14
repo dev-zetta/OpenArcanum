@@ -49,7 +49,8 @@ export interface ScriptEngineOptions {
   /** Trusted world bootstrap only; there is no client command for this. */
   initialFlags?: Readonly<Record<string, Readonly<Record<number, 0 | 1>>>>
 }
-interface Execution { candidate: ScriptSnapshot; effects: ScriptPresentation[]; steps: number; depth: number; source: SourceLocation }
+interface PendingPresentation { effect: ScriptPresentation; recipientId?: string | null }
+interface Execution { candidate: ScriptSnapshot; effects: PendingPresentation[]; steps: number; depth: number; source: SourceLocation }
 const own = (value: object, key: PropertyKey): boolean => Object.hasOwn(value, key)
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const unsafeKey = (key: string): boolean => ['__proto__', 'constructor', 'prototype'].includes(key)
@@ -245,10 +246,26 @@ export default class ScriptEngine {
     return Object.fromEntries(Object.entries(invocation).filter(([, value]) => value !== undefined)) as unknown as ScriptInvocation
   }
   prepare(invocation: ScriptInvocation): PreparedScriptTransaction {
+    return this.prepareSequence([invocation])
+  }
+  /** Ordered hooks share a candidate and one transaction. A veto stops later
+   * hooks; a fault discards every pending effect, including earlier hooks. */
+  prepareSequence(invocations: readonly ScriptInvocation[]): PreparedScriptTransaction {
     this.assertAlive()
-    const execution: Execution = { candidate: this.snapshot(), effects: [], steps: 0, depth: 0, source: { scriptId: invocation.scriptId, line: invocation.entryLine ?? 0 } }
+    if (!Array.isArray(invocations) || invocations.length < 1 || invocations.length > 16) throw new ScriptError('INVALID_INVOCATION', 'Expected 1–16 ordered script invocations')
+    const first = invocations[0]
+    const execution: Execution = { candidate: this.snapshot(), effects: [], steps: 0, depth: 0, source: { scriptId: first.scriptId, line: first.entryLine ?? 0 } }
     try {
-      const runDefault = this.execute(this.invocation(invocation), execution)
+      let runDefault = true
+      for (const [index, raw] of invocations.entries()) {
+        let invocation = this.invocation(raw)
+        if (index > 0 && invocation.attachmentId) {
+          const binding = execution.candidate.attachments[invocation.attachmentId]
+          if (!binding?.scriptId) continue
+          invocation = { ...invocation, scriptId: binding.scriptId }
+        }
+        if (!this.execute(invocation, execution)) { runDefault = false; break }
+      }
       this.validateSnapshot(execution.candidate)
       return this.transaction(execution.candidate, execution.effects, runDefault)
     } catch (error) { throw this.diagnostic(error, execution.source) }
@@ -372,7 +389,7 @@ export default class ScriptEngine {
         validateMessage(text, targetId)
         if (execution.effects.length >= 1000) throw new ScriptError('INVALID_EFFECT', 'Too many script messages')
         if (targetId !== undefined) this.object(targetId)
-        execution.effects.push({ type: 'message', text, ...(targetId ? { targetId } : {}) })
+        execution.effects.push({ effect: { type: 'message', text, ...(targetId ? { targetId } : {}) }, recipientId: invocation.playerId })
       } },
       at: (line, operation, opcode) => { integer(line, 0, 1000000); if (opcode !== undefined) integer(opcode); source.line = line; source.operation = operation; source.opcode = opcode; execution.source = { ...source } },
     }
@@ -533,7 +550,7 @@ export default class ScriptEngine {
       seen.add(call.id); integer(call.dueMs as number); this.invocation(call.invocation)
     }
   }
-  private transaction(candidate: ScriptSnapshot, effects: ScriptPresentation[], runDefault: boolean): PreparedScriptTransaction {
+  private transaction(candidate: ScriptSnapshot, effects: PendingPresentation[], runDefault: boolean): PreparedScriptTransaction {
     const expectedRevision = this.revision, previous = this.state
     const writes: ScriptObjectWrite[] = []
     for (const id of new Set([...Object.keys(previous.off), ...Object.keys(candidate.off)])) {
@@ -565,7 +582,7 @@ export default class ScriptEngine {
         if (status !== 'committed') throw new ScriptError('UNCOMMITTED_EFFECT', 'Script effects require a committed transaction')
         if (flushed) return
         flushed = true
-        for (const effect of effects) this.host.emitPresentation?.(structuredClone(effect))
+        for (const pending of effects) this.host.emitPresentation?.(structuredClone(pending.effect), pending.recipientId)
       },
     }
     return transaction

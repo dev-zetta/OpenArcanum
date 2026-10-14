@@ -13,6 +13,23 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-14
 
+- Added bounded NPC traversal of ordinary unlocked doors, using an explicit
+  original-packet D17 capability and shared server actions. Unlock then Use
+  execute with NPC triggerer/extra identities in one rollback-capable script
+  sequence; opening is idempotent and pending door work is saved/cancelled with
+  its intent. The existing Perception sentinel adds owner-private companion
+  orders and an authored packet-0 sample, growing the module to 99 files with
+  the same 35 PNG sheets. An import CLI preserves edited catalogs and records
+  private provenance for all 41 local original packets; original EXE branches
+  were checked statically. Schema 11 / rules v15 and AI state 4 replace the
+  prior perception contract; protocol 3 is unchanged. Automated tests and native Linux checks pass. Original lock bypass/party keys, agendas and combat
+  remain open. Validation: 766 Node tests, 94 native UI cases / 804 assertions,
+  strict TS7/production builds and native door, perception, companion, workshop,
+  Bates, scripting and renderer checks pass with zero application errors and
+  failed requests. The UI now reflects autonomous door changes while keeping
+  original action responses; pooled NPCs clear stale packet permission.
+  See [NPC doors](docs/AI.md#npc-door-traversal).
+
 - Added the isolated owned Perception workshop with conservative tile sight,
   wall/closed-door opacity and last-seen investigation after sampled sight is
   lost. The sentinel can search and return without tracking unseen movement;

@@ -2950,6 +2950,49 @@ test('authoritative NPC tile occupancy and interpolated animation have separate 
   assert.equal(sprite.stage, animations[0][1], 'idle retains the last direction')
 })
 
+test('autonomous door and NPC snapshots apply committed art before doorway occupancy without a player Use acknowledgement', async () => {
+  const { client, door, entity, sprite, pose, state, apply, frames } = movingNpcReplica()
+  entity.base.location.set([3, 2])
+  const occupied = new Map([['3,2', entity]])
+  let uses = 0
+  client.authority.use = async () => { uses++; throw new Error('Autonomous snapshots must not issue a player command') }
+  const traversals: number[][] = []
+  client.map.moveEntity = (actor, from, to) => {
+    if (actor !== entity) return
+    if (to.x === 4 && to.y === 2) assert.equal(door.portalOpen, true, 'the door commit must precede entry into its tile')
+    occupied.delete(`${from.x},${from.y}`); occupied.set(`${to.x},${to.y}`, actor)
+    traversals.push([to.x, to.y])
+  }
+  client.map.isTileBlocked = (x, y) => (x === 4 && y === 2 && !door.portalOpen) || occupied.has(`${x},${y}`)
+  const command = { id: 7, type: 'companion-order', status: 'completed' }
+  apply(state([pose([3, 2])], { revision: 2, mutationRevision: 2, lastCommand: command }))
+  await client.npcVisualReady
+  assert.equal(client.map.isTileBlocked(4, 2), true)
+  apply(state([pose([3, 2], { from: [3, 2], to: [4, 2], elapsedMs: 100, durationMs: 2000 })],
+    { revision: 3, mutationRevision: 3, open: true, lastCommand: command }))
+  await client.npcVisualReady
+  assert.equal(frames.at(-1), 6)
+  assert.equal(client.map.isTileBlocked(4, 2), false)
+  assert.deepEqual(traversals, [], 'interpolation does not commit doorway collision')
+  assert.equal(entity.visual.classes.current.animation, 'Walk')
+  apply(state([pose([4, 2])], { revision: 4, mutationRevision: 3, open: true, lastCommand: command }))
+  await client.npcVisualReady
+  assert.deepEqual(traversals, [[4, 2]])
+  assert.equal(client.map.isTileBlocked(4, 2), true, 'the open doorway now contains the authoritative NPC')
+  assert.equal(client.authorityState.actors[0].lastCommand.id, 7)
+  assert.equal(uses, 0)
+  apply(state([pose([3, 2])], { revision: 5, mutationRevision: 5, scriptEpoch: 2, open: false,
+    lastCommand: { id: 8, type: 'load', status: 'completed', result: { kind: 'load' } } }))
+  await client.npcVisualReady
+  assert.equal(frames.at(-1), 0)
+  assert.equal(door.portalOpen, false)
+  assert.equal(client.map.isTileBlocked(4, 2), true)
+  assert.deepEqual([entity.base.location.x, entity.base.location.y], [3, 2])
+  assert.deepEqual([sprite.iso.isoX, sprite.iso.isoY], [120, 80])
+  assert.equal(entity.visual.classes.current.animation, 'Stand')
+  assert.equal(uses, 0, 'restoring the closed portal cannot replay an NPC action as a player Use')
+})
+
 test('NPC pause freezes displayed movement and frames while preserving inherited Off and roof coverage', async () => {
   const { client, entity, sprite, positions, ticks, flags, pose, state, apply } = movingNpcReplica()
   apply(state([pose([8, 10], { from: [8, 10], to: [9, 10], elapsedMs: 200, durationMs: 500 })],

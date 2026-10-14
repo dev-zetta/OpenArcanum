@@ -337,7 +337,7 @@ test('a fresh host restores the transferred identity and reciprocal ownership wi
   assert.equal((await command(owner, 4, 'save')).ok, true)
   const filename = path.join(context.dataPath, 'saves/local-checkpoint.json')
   const document = JSON.parse(await fs.readFile(filename, 'utf8'))
-  assert.equal(document.version, 10)
+  assert.equal(document.version, 11)
   assert.ok(JSON.stringify(document).includes(TOKEN_ID), 'versioned checkpoint persists the unique item')
   assert.ok(JSON.stringify(document).includes(OWNER_ID), 'checkpoint persists its current owner')
   await context.server.stop()
@@ -382,8 +382,14 @@ test('socket take-put-take roundtrip preserves one identity and exposes put cont
   assertPrivate(committed)
   assert.deepEqual(liveOwnership(context.server).snapshot, { box: [{ id: TOKEN_ID, slot: 0 }], boxCount: 1,
     actor: [], actorCount: 0, parent: BOX_ID, itemLocation: 7 })
+  const mutationBeforeRead = context.server.mutationRevision
   const inventory = await command(owner, 5, 'inventory')
-  assert.equal(inventory.revision, returned.revision)
+  // Autonomous NPC poses may publish between two socket acknowledgements.
+  // A private read must preserve the interaction floor and accepted item view.
+  assert.ok(inventory.revision >= returned.revision)
+  assert.equal(context.server.mutationRevision, mutationBeforeRead)
+  assert.equal(context.server.currentRevision(returned.revision), true)
+  assert.equal(actor(context.server.getSnapshot()).lastCommand.id, 4)
   assert.deepEqual(inventory.result, { kind: 'inventory', ...inventoryView([]) })
   const reinspection = await command(owner, 6, 'inspect', { targetId: BOX_ID })
   assert.deepEqual(reinspection.result.items, [itemRow(0)])
@@ -486,7 +492,7 @@ test('a fresh host restores a saved put with an actor sparse hole and permits fu
     inventory: inventoryView([itemRow(1, DOOR_ID)]) })
   assert.equal((await command(owner, 6, 'save')).ok, true)
   const saved = JSON.parse(await fs.readFile(path.join(context.dataPath, 'saves/local-checkpoint.json'), 'utf8'))
-  assert.equal(saved.version, 10)
+  assert.equal(saved.version, 11)
   assert.deepEqual(saved.ownership.owners.find(value => value.id === OWNER_ID).items, [{ id: DOOR_ID, slot: 1 }])
   assert.deepEqual(saved.ownership.owners.find(value => value.id === BOX_ID).items, [{ id: TOKEN_ID, slot: 0 }])
   await context.server.stop()
@@ -546,8 +552,8 @@ test('take-all commits the server-ordered whole set privately in one revision an
   assert.equal(context.server.ownership.items.get(TOKEN_ID).entity, second)
   assert.equal((await command(owner, 4, 'save')).ok, true)
   const saved = JSON.parse(await fs.readFile(path.join(context.dataPath, 'saves/local-checkpoint.json'), 'utf8'))
-  assert.equal(saved.version, 10)
-  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-perception-v14')
+  assert.equal(saved.version, 11)
+  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-doors-v15')
   assert.deepEqual(saved.ownership.owners.find(value => value.id === OWNER_ID).items,
     [{ id: DOOR_ID, slot: 0 }, { id: TOKEN_ID, slot: 1 }])
   await context.server.stop()
@@ -805,7 +811,7 @@ test('a private held Key opens a reviewed locked door without unlocking or consu
     assert.equal(keyEntity.item.invLocation, 0)
     assert.equal((await command(owner, 21, 'save')).ok, true, 'an already open door remains savable after putting away its key')
     const saved = JSON.parse(await fs.readFile(path.join(context.dataPath, 'saves/local-checkpoint.json'), 'utf8'))
-    assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-perception-v14')
+    assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-doors-v15')
     assert.deepEqual(saved.doors.find(value => value.id === LOCKED_DOOR_ID), { id: LOCKED_DOOR_ID, open: true })
     assert.deepEqual(saved.ownership.owners.find(value => value.id === OWNER_ID).items, [])
     assert.deepEqual(saved.ownership.owners.find(value => value.id === KEY_BOX_ID).items, [{ id: KEY_ID, slot: 0 }])
@@ -938,7 +944,7 @@ test('reviewed locked container access requires a currently held Key for inspect
     assert.equal(context.server.ownership.items.get(PRIZE_ID).entity.item.parent, LOCKED_BOX_ID)
     assert.equal((await command(owner, 24, 'save')).ok, true, 'static eligibility preserves ownership after the authorizing key is put away')
     const saved = JSON.parse(await fs.readFile(path.join(context.dataPath, 'saves/local-checkpoint.json'), 'utf8'))
-    assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-perception-v14')
+    assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-doors-v15')
     assert.deepEqual(saved.ownership.owners.find(value => value.id === LOCKED_BOX_ID).items,
       [{ id: PRIZE_ID, slot: 0 }, { id: KEY_ID, slot: 1 }])
     assert.deepEqual(saved.ownership.owners.find(value => value.id === OWNER_ID).items, [])

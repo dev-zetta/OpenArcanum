@@ -108,6 +108,7 @@
     "archives/Gfx.zip",
     "archives/Perception workshop.zip",
     "archives/Prototypes.zip",
+    "rules/AiPackets.json",
     "rules/AiProfiles.json"
   ]
 }

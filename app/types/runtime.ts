@@ -52,6 +52,7 @@ export interface OperationState { status: string; message: string }
 export interface InteractionState extends OperationState {
   kind?: 'door' | 'container' | 'ground' | 'conversation'
   targetId: string
+  open?: boolean
   inspected?: boolean
   canTake?: boolean
   canPut?: boolean

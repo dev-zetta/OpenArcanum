@@ -1,5 +1,5 @@
 import type AuthorityAi from '../dist-types/server/authority/AuthorityAi'
-import type { AuthorityMap, AuthorityEntity, AuthorityTile, Position } from '../dist-types/server/authority/AuthorityTypes'
+import type { AuthorityMap, AuthorityEntity, AuthorityTile, Position, AiDoorNavigation } from '../dist-types/server/authority/AuthorityTypes'
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const { before, test } = require('node:test') as typeof import('node:test')
 const path = require('node:path') as typeof import('node:path')
@@ -248,7 +248,7 @@ test('script, dialogue and Off gates suspend execution while preserving an owned
 })
 test('saved follow and wait orders restore transactionally and validate the registered leader without consulting its live pose', () => {
   const f = fixture(), ai = f.create(); ai.issueOrder('npc-a', 'leader-a', 'follow'); tick(ai, 0); tick(ai, 40)
-  const saved = ai.snapshot(); assert.equal(saved.version, 3)
+  const saved = ai.snapshot(); assert.equal(saved.version, 4)
   f.moveLeader('leader-a', [2, 1])
   assert.doesNotThrow(() => ai.prepareRestore(saved, saved.clockMs), 'the root validates saved player pose, not this live pose')
   ai.issueOrder('npc-a', 'leader-a', 'wait')
@@ -278,4 +278,37 @@ test('hostile saved ownership, order, follow target and task identities reject b
   const ordinary = fixture({ companion: false }), autonomy = ordinary.create(), invalid = autonomy.snapshot()
   invalid.brains[0].order = { kind: 'follow', leaderId: 'leader-a' }
   assert.throws(() => autonomy.prepareRestore(invalid, 0), /companion order/)
+})
+
+test('follow revalidates a pending door against a moving leader and wait cancels only its own opening task', () => {
+  for (const change of ['retarget', 'spacing', 'wait', 'permission']) {
+    const f = fixture({ secondLeader: true }), actual = f.map.isTileBlocked.bind(f.map)
+    let closed = true, permitted = true, calls = 0
+    f.map.isTileBlocked = ((x: number, y: number) => actual(x, y) || (closed && x === 2 && y === 1)) as AuthorityMap['isTileBlocked']
+    const navigation: AiDoorNavigation = {
+      canPlan: (_actor, x, y) => permitted && x === 2 && y === 1,
+      findPath: (_actor, origin, target) => {
+        const result: Position[] = [[...origin]]; let [x, y] = origin
+        while (x !== target[0] || y !== target[1]) {
+          if (x !== target[0]) x += Math.sign(target[0] - x); else y += Math.sign(target[1] - y)
+          result.push([x, y]); if (result.length > 128) break
+        }
+        return result
+      },
+      doorAt: (_actor, x, y) => x === 2 && y === 1 ? { id: 'owned-door', location: [2, 1] } : null,
+      ensureOpen: () => { calls++; closed = false; return { opened: true } },
+    }
+    const ai = new Ai(f.map, f.rules, f.leaders, undefined, navigation)
+    ai.issueOrder('npc-a', 'leader-a', 'follow'); ai.issueOrder('npc-b', 'leader-b', 'follow'); tick(ai, 0)
+    assert.equal(brain(ai).pendingDoor.id, 'owned-door'); const other = structuredClone(brain(ai, 'npc-b'))
+    if (change === 'retarget') f.moveLeader('leader-a', [1, 10])
+    if (change === 'spacing') f.moveLeader('leader-a', [3, 1])
+    if (change === 'wait') { ai.issueOrder('npc-a', 'leader-a', 'wait'); assert.deepEqual(brain(ai, 'npc-b'), other) }
+    if (change === 'permission') permitted = false
+    tick(ai, 1)
+    assert.equal(calls, 0, change); assert.equal(brain(ai).pendingDoor, null, change)
+    assert.deepEqual(brain(ai).location, [1, 1]); assert.equal(brain(ai).movement, null)
+    assert.equal(ai.isReserved([2, 1]), false); assert.equal(closed, true)
+    assert.equal(brain(ai, 'npc-b').order.kind, 'follow')
+  }
 })

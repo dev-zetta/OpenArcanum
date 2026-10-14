@@ -133,6 +133,17 @@ class GameRender extends Component {
   @computed('doors', 'selectedDoorId')
   get selectedDoor() { return this.doors.find(door => door.id === this.selectedDoorId) }
 
+  @computed('interaction.targetId', 'interaction.status', 'interaction.open', 'interaction.message', 'selectedDoor.id', 'selectedDoor.open')
+  get doorStatusMessage() {
+    const interaction = this.interaction, door = this.selectedDoor
+    if (!interaction) return 'The character will approach the door before using it.'
+    if (interaction.status === 'completed' && interaction.targetId === door?.id &&
+        typeof interaction.open === 'boolean' && typeof door.open === 'boolean' && interaction.open !== door.open) {
+      return door.open ? 'Door is now open.' : 'Door is now closed.'
+    }
+    return interaction.message
+  }
+
   @computed('containers', 'selectedContainerId')
   get containerChoices() {
     return this.containers.map((container, index) => ({ ...container,

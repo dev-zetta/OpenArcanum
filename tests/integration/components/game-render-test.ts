@@ -249,6 +249,43 @@ module('Integration | Component | game-render', function(hooks) {
     assert.dom('[data-action="use-door"]').isNotDisabled()
   })
 
+  test('door status projects later world changes without rewriting completed, pending or rejected manual responses', async function(this: RenderingTestContext, assert) {
+    const commands: string[] = []
+    const { client } = provideInteractionClient(async (_client, targetId) => { commands.push(targetId) })
+    await render(hbs`<GameRender />`)
+    await click('[data-action="start-game"]')
+    const targetId = 'synthetic/door-a.json'
+    const closed = Object.freeze({ targetId, status: 'completed', open: false, message: 'Door closed.' })
+    const worldDoor = async (open: boolean) => {
+      client.authorityState.doors = client.authorityState.doors.map(door => door.id === targetId ? { ...door, open } : door)
+      client.events.emit('World:InteractionsUpdated', client.authorityState.doors)
+      await settled()
+    }
+    client.events.emit('Player:InteractionUpdated', closed)
+    await settled()
+    assert.dom('[data-interaction-status]').hasText('Door closed.')
+    await worldDoor(true)
+    assert.dom('#door-target option:checked').hasText('Door 1 — open')
+    assert.dom('[data-interaction-status]').hasText('Door is now open.', 'autonomous opening supersedes the historical status text')
+    assert.deepEqual(closed, { targetId, status: 'completed', open: false, message: 'Door closed.' }, 'the original acknowledgement remains unchanged')
+    const opened = Object.freeze({ targetId, status: 'completed', open: true, message: 'Door opened.' })
+    client.events.emit('Player:InteractionUpdated', opened)
+    await worldDoor(false)
+    assert.dom('[data-interaction-status]').hasText('Door is now closed.', 'the projection also handles a later closing')
+    assert.strictEqual(opened.open, true, 'the completed manual response is not rewritten')
+    client.events.emit('Player:InteractionUpdated', { targetId, status: 'pending', open: true, message: 'Using door…' })
+    await settled()
+    assert.dom('[data-interaction-status]').hasText('Using door…')
+    await worldDoor(true)
+    assert.dom('[data-interaction-status]').hasText('Using door…', 'world changes cannot fabricate completion for a pending request')
+    client.events.emit('Player:InteractionUpdated', { targetId, status: 'rejected', open: false, message: 'Cannot close a door while its tile is occupied' })
+    await settled()
+    assert.dom('[data-interaction-status]').hasText('Cannot close a door while its tile is occupied')
+    await worldDoor(false)
+    assert.dom('[data-interaction-status]').hasText('Cannot close a door while its tile is occupied', 'rejections retain the actual request explanation')
+    assert.deepEqual(commands, [], 'status projection never submits a Use command')
+  })
+
   test('private script messages survive Use completion, escape markup and clear with the script session', async function(this: RenderingTestContext, assert) {
     const text = 'The door script ran. <img src=x onerror=alert(1)>'
     const { client, listeners } = provideInteractionClient(async (replica, targetId) => {

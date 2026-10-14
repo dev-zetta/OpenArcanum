@@ -21,6 +21,12 @@
       "leash": 12,
       "switchMargin": 0.15,
       "minCommitGameMs": 2000,
+      "companion": {
+        "ownerId": "0",
+        "label": "Workshop sentinel",
+        "followDistance": 2,
+        "commandRange": 32
+      },
       "perception": {
         "targetIds": [
           "0"

@@ -37,12 +37,22 @@ The subsequent [owned perception slice](AI.md#owned-perception-and-investigation
 adds conservative tile rays, authoritative wall/door opacity, sampled sightings
 and remembered-position investigation after sampled visibility is lost. A
 separate [Perception workshop](../examples/perception-workshop/README.md)
-keeps the earlier Inventory workshop fixtures unchanged. The current contract
-is schema 10 / rules
+keeps the earlier Inventory workshop fixtures unchanged. Its delivery contract
+was schema 10 / rules
 `movement-doors-ownership-attributes-weight-scripts-ai-perception-v14`, AI state
 version 3 and protocol 3. Automated tests and native Linux checks pass. This
 owned policy does not establish original Perception, facing, lighting,
 invisibility, prowling, hostility or `objCanSee` compatibility.
+
+The next bounded extension reads original packet D17 permissions through
+`rules/AiPackets.json` and lets eligible opted-in NPCs open ordinary unlocked
+doors through shared authoritative actions. Static comparison with the supplied
+EXE confirmed the packet/can-open/attempt-open branches and Unlock/Use identity
+conventions. The current contract is schema 11 / rules
+`movement-doors-ownership-attributes-weight-scripts-ai-doors-v15`, AI state 4 and
+protocol 3. Automated tests and native Linux checks pass. Original lock bypass,
+party keys, waypoint/standpoint agendas and combat remain future work; see
+[NPC door traversal](AI.md#npc-door-traversal).
 
 **Recommended direction: Utility AI selects an intent and its target; small
 behavior trees execute that intent through authoritative game operations.**

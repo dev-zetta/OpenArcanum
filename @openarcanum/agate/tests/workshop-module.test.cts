@@ -204,12 +204,15 @@ test('owned ZIP catalogs contain exactly the readable prototypes, map records an
   }
 })
 
-test('pooled NPC components clear instance-only AI profile opt-in before reuse', () => {
+test('pooled NPC components clear instance-only AI profile and packet permissions before reuse', () => {
   const npc = new engine.Npc()
   npc.aiProfile = PATROLLER_PROFILE
+  npc.aiData = 0
   npc.init({ entity: {} })
   assert.equal(Object.hasOwn(npc, 'aiProfile'), false)
   assert.equal(npc.aiProfile, undefined)
+  assert.equal(Object.hasOwn(npc, 'aiData'), false)
+  assert.equal(npc.aiData, undefined, 'an unconfigured NPC cannot inherit another instance\'s door permission')
 })
 
 test('owned PNG atlases cover every declared frame, direction and animation with real artwork', () => {
@@ -313,7 +316,7 @@ test('the owned workshop loads headlessly and privately inspects its reciprocal 
   const checkpoint = JSON.parse(await fs.readFile(path.join(temporary, 'checkpoint.json'), 'utf8'))
   assert.deepEqual(checkpoint.actor.location, [5, 4])
   assert.deepEqual(checkpoint.doors, [{ id: DOOR_ID, open: false }, { id: LOCKED_DOOR_ID, open: false }, { id: SCRIPTED_DOOR_ID, open: false }])
-  assert.equal(checkpoint.version, 10)
+  assert.equal(checkpoint.version, 11)
   assert.deepEqual(checkpoint.ownership, { owners: [
     { id: '16086.json', inventoryIndex: 0, items: [] },
     { id: BALLAST_BOX_ID, inventoryIndex: 1, items: [{ id: BALLAST_ID, slot: 3 }] },
@@ -545,8 +548,8 @@ test('the authored ground pebble is conserved through pickup, actor-tile drop an
     'held location canonicalizes to its authored value')
   assert.equal((await first.request('save')).ok, true)
   const heldCheckpoint = JSON.parse(await fs.readFile(checkpointPath, 'utf8'))
-  assert.equal(heldCheckpoint.version, 10)
-  assert.equal(heldCheckpoint.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-perception-v14')
+  assert.equal(heldCheckpoint.version, 11)
+  assert.equal(heldCheckpoint.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-doors-v15')
   assert.deepEqual(heldCheckpoint.ownership.items.find(item => item.id === GROUND_ITEM_ID),
     { id: GROUND_ITEM_ID, parent: '16086.json', groundLocation: null })
   const location = [first.server.player.base.location.x, first.server.player.base.location.y]
@@ -639,8 +642,8 @@ test('the owned guide atomically awards its persistent quest experience only onc
   assert.deepEqual(first.character(), baseline, 'accepting and invalid replies award nothing')
   assert.equal((await first.request('save')).ok, true)
   const activeCheckpoint = JSON.parse(await fs.readFile(checkpointPath, 'utf8'))
-  assert.equal(activeCheckpoint.version, 10)
-  assert.equal(activeCheckpoint.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-perception-v14')
+  assert.equal(activeCheckpoint.version, 11)
+  assert.equal(activeCheckpoint.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-doors-v15')
   assert.deepEqual(activeCheckpoint.quests, [{ id: QUEST_ID, status: 'active' }])
   assert.deepEqual(activeCheckpoint.character, { ...PROGRESSION_BASELINE, history: [] })
   assert.equal((await first.request('load')).ok, true)
@@ -773,7 +776,7 @@ test('owned purchases spend the starting and quest-earned points once and restor
   assert.equal((await first.request('save')).ok, true)
   const activeSave = await fs.readFile(checkpointPath, 'utf8')
   const activeCheckpoint = JSON.parse(activeSave)
-  assert.equal(activeCheckpoint.version, 10)
+  assert.equal(activeCheckpoint.version, 11)
   assert.deepEqual(activeCheckpoint.character.history,
     initialPurchases.map(statId => ({ kind: 'attribute', statId })))
   assert.equal(activeCheckpoint.character.unspentPoints, 0)

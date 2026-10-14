@@ -81,7 +81,7 @@
       </button>
       {{#if this.selectedDoor.reason}}<p>{{this.selectedDoor.reason}}</p>{{/if}}
       <p role="status" aria-live="polite" aria-atomic="true" data-interaction-status={{this.interaction.status}}>
-        {{#if this.interaction}}{{this.interaction.message}}{{else}}The character will approach the door before using it.{{/if}}
+        {{this.doorStatusMessage}}
       </p>
     </section>
   {{/if}}

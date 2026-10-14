@@ -1,5 +1,5 @@
 import type AuthorityAi from '../dist-types/server/authority/AuthorityAi'
-import type { AuthorityMap, AuthorityEntity, AuthorityTile, Position } from '../dist-types/server/authority/AuthorityTypes'
+import type { AuthorityMap, AuthorityEntity, AuthorityTile, Position, AiDoorNavigation, Outcome } from '../dist-types/server/authority/AuthorityTypes'
 import type { AuthorityServer } from '../dist-types/server/authority/AuthorityServer'
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const { before, test } = require('node:test') as typeof import('node:test')
@@ -11,17 +11,18 @@ const { io } = require('socket.io-client') as typeof import('socket.io-client')
 const { MAP_ID, PATROLLER_ID, BOX_ID, TOKEN_ID, DOOR_ID, SCRIPTED_DOOR_ID } = require('../../../examples/inventory-workshop/generate.cts')
 const root = path.resolve(__dirname, '../../..')
 let Ai: typeof AuthorityAi
+let doorPath: typeof import('../dist-types/server/authority/AiDoorPath').findAiDoorPath
 let los: typeof import('../src/shared/ai/LineOfSight').hasTileLineOfSight
 let make: typeof import('../dist-types/server/authority/AuthorityServer').createAuthorityServer
 before(async () => {
   const { build } = await import('esbuild')
-  const result = await build({ stdin: { contents: "export {default as Ai} from './server/authority/AuthorityAi.ts'; export {createAuthorityServer} from './server/authority/AuthorityServer.ts'; export {hasTileLineOfSight as los} from './shared/ai/LineOfSight.ts';",
+  const result = await build({ stdin: { contents: "export {default as Ai} from './server/authority/AuthorityAi.ts'; export {createAuthorityServer} from './server/authority/AuthorityServer.ts'; export {findAiDoorPath as doorPath} from './server/authority/AiDoorPath.ts'; export {hasTileLineOfSight as los} from './shared/ai/LineOfSight.ts';",
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'authority-ai-tests.ts' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: { '.glsl': 'text' } })
   const compiled = new Module(__filename + '.bundle.cjs', module)
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
-  compiled._compile(result.outputFiles[0].text, compiled.filename); Ai = compiled.exports.Ai; make = compiled.exports.createAuthorityServer; los = compiled.exports.los
+  compiled._compile(result.outputFiles[0].text, compiled.filename); Ai = compiled.exports.Ai; make = compiled.exports.createAuthorityServer; los = compiled.exports.los; doorPath = compiled.exports.doorPath
 })
 function flags(initial: string[] = []) {
   const values = new Set(initial)
@@ -265,11 +266,11 @@ test('integrated pause/resume and checkpoint IO freeze NPC task time without cat
   assert.equal(f.server.ai.snapshot().clockMs, checkpointFrozen.clockMs + 80)
   assert.deepEqual(f.server.getSnapshot().npcs[0].location, [8, 10])
 })
-test('integrated schema10 checkpoints restore mid-step NPCs and reject collisions against restored poses', async t => {
+test('integrated schema11 checkpoints restore mid-step NPCs and reject collisions against restored poses', async t => {
   const f = await integrated(t); f.ticks(2)
   const saved = f.server.createCheckpoint()
-  assert.equal(saved.version, 10); assert.equal(saved.scripts.version, 2)
-  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-perception-v14')
+  assert.equal(saved.version, 11); assert.equal(saved.scripts.version, 2)
+  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-doors-v15')
   assert.equal(saved.ai.clockMs, saved.scripts.engine.clockMs); assert.notEqual(saved.ai.brains[0].movement, null)
   f.ticks(8); assert.notDeepEqual(f.server.ai.snapshot(), saved.ai)
   f.server.applyCheckpoint(f.server.validateCheckpoint(saved))
@@ -511,7 +512,7 @@ test('script and dialogue gates suppress sensing and investigation while Follow/
 
 test('perception and inspection checkpoints preserve deadlines and reject hostile knowledge before mutation', () => {
   const f = perceptionFixture(); at(f.ai, 0); f.hide(); f.moveTarget([12, 12]); at(f.ai, 80)
-  const saved = f.ai.snapshot(); assert.equal(saved.version, 3)
+  const saved = f.ai.snapshot(); assert.equal(saved.version, 4)
   at(f.ai, 160); const later = f.ai.snapshot(), prepared = f.ai.prepareRestore(saved, saved.clockMs)
   prepared.apply(); assert.deepEqual(f.ai.snapshot(), saved); prepared.rollback(); assert.deepEqual(f.ai.snapshot(), later)
   const restored = perceptionFixture(); restored.hide(); restored.moveTarget([1, 14])
@@ -533,4 +534,154 @@ test('perception and inspection checkpoints preserve deadlines and reject hostil
   second.ai.prepareRestore(waiting, waiting.clockMs).apply()
   at(second.ai, 479); assert.equal(second.ai.snapshot().brains[0].consumedGeneration, 0)
   at(second.ai, 480); assert.equal(second.ai.snapshot().brains[0].consumedGeneration, 1)
+})
+
+/** Closed-door collision is deliberately separate from terrain and from the
+ * host's current permission. The adapter cannot mutate either while planning. */
+function navigationFixture(two = false) {
+  const f = fixture([{ id: 'npc-a', location: [1, 1], profile: profile('npc-a', { waypoints: [[4, 1]] }) },
+    ...(two ? [{ id: 'npc-b', location: [2, 2] as Position, profile: profile('npc-b', { home: [2, 0], waypoints: [[2, 0]], leash: 1 }) }] : [])])
+  const originalBlocked = f.map.isTileBlocked.bind(f.map)
+  let closed = true, permitted = true, exists = true, calls = 0, result: Outcome<{ opened: boolean }> | null = null
+  let onOpen = () => {}
+  f.map.isTileBlocked = ((x: number, y: number) => originalBlocked(x, y) || (closed && x === 2 && y === 1)) as AuthorityMap['isTileBlocked']
+  for (let x = 0; x < 64; x++) for (let y = 0; y < 64; y++) if (y !== 1 && !(two && x === 2 && y <= 2)) f.getTile(x, y).blocked = true
+  const navigation: AiDoorNavigation = {
+    canPlan: (_actor, x, y) => exists && permitted && x === 2 && y === 1,
+    findPath: (actor, origin, target, canOpen) => doorPath(f.map, origin, target, (x, y) => canOpen && navigation.canPlan(actor, x, y)),
+    doorAt: (_actor, x, y) => exists && x === 2 && y === 1 ? { id: 'door-a', location: [2, 1] } : null,
+    ensureOpen: () => { calls++; onOpen(); if (result) return result; const opened = closed; closed = false; return { opened } },
+  }
+  return { ...f, navigation, create: () => new Ai(f.map, f.rules, new Map(), undefined, navigation), calls: () => calls,
+    isClosed: () => closed, open: () => { closed = false }, allow: (value: boolean) => { permitted = value },
+    removeDoor: () => { exists = false }, outcome: (value: typeof result) => { result = value }, onOpen: (callback: () => void) => { onOpen = callback } }
+}
+
+test('bounded door planning preserves collision and requires cardinal entry without cutting potential-door corners', () => {
+  const f = navigationFixture(), before = f.entities.get('npc-a').base.location
+  const path = doorPath(f.map, [1, 1], [5, 1], (x, y) => x === 2 && y === 1)
+  assert.deepEqual(path, [[1, 1], [2, 1], [3, 1], [4, 1], [5, 1]])
+  assert.deepEqual(doorPath(f.map, [1, 1], [5, 1], () => false), [])
+  assert.equal(f.isClosed(), true); assert.equal(f.calls(), 0); assert.equal(f.map.isTileBlocked(2, 1), true)
+  assert.equal(f.entities.get('npc-a').base.location, before)
+  const g = fixture([]), opaque = new Set(['2,1', '1,2'])
+  const actual = g.map.isTileBlocked.bind(g.map)
+  g.map.isTileBlocked = ((x: number, y: number) => actual(x, y) || opaque.has(`${x},${y}`)) as AuthorityMap['isTileBlocked']
+  const corner = doorPath(g.map, [1, 1], [2, 2], (x, y) => opaque.has(`${x},${y}`))
+  assert.equal(corner.length, 3); assert.equal(Math.abs(corner[1][0] - 1) + Math.abs(corner[1][1] - 1), 1)
+  assert.equal(Math.abs(corner[2][0] - corner[1][0]) + Math.abs(corner[2][1] - corner[1][1]), 1)
+  g.getTile(2, 2).blocked = true
+  assert.deepEqual(doorPath(g.map, [1, 1], [2, 2], () => true), [], 'permission cannot erase explicitly blocked terrain')
+  assert.deepEqual(doorPath(g.map, [1, 1], [64, 2], () => true), [])
+  const huge = { width: 100, height: 100, getTile: () => { throw Error('must reject bounds before allocation/query') } } as unknown as AuthorityMap
+  assert.deepEqual(doorPath(huge, [1, 1], [500, 500], () => true), [])
+})
+
+test('closed-door traversal stages a saved action, opens on a later tick, then moves through real collision', () => {
+  const f = navigationFixture(), ai = f.create()
+  at(ai, 0); const pending = ai.snapshot().brains[0].pendingDoor
+  assert.deepEqual(pending, { id: 'door-a', location: [2, 1], intentId: 'return-to-post', targetKey: '5,1' })
+  assert.equal(ai.snapshots()[0].movement, null); assert.equal(ai.isReserved([2, 1]), false); assert.equal(f.calls(), 0)
+  at(ai, 0); assert.equal(f.calls(), 0, 'same-clock synchronization is not a new action tick')
+  at(ai, 1); assert.equal(f.calls(), 1); assert.equal(f.isClosed(), false)
+  assert.deepEqual(ai.snapshots()[0].location, [1, 1]); assert.equal(ai.snapshot().brains[0].pendingDoor, null)
+  assert.equal(ai.snapshots()[0].movement, null, 'opening and locomotion do not share a tick')
+  at(ai, 2); assert.deepEqual(ai.snapshots()[0].movement.to, [2, 1])
+  at(ai, 82); assert.deepEqual(ai.snapshots()[0].location, [2, 1]); assert.equal(f.calls(), 1)
+  assert.equal(f.isClosed(), false); assert.equal(f.getTile(2, 1).Npc['npc-a'], f.entities.get('npc-a'))
+  assert.deepEqual(Object.keys(ai.snapshots()[0]).sort(), ['id', 'location', 'movement'])
+})
+
+test('pending door actions cancel on packet, script, instance and reservation changes before any hook', () => {
+  for (const gate of ['packet', 'script', 'Off', 'door', 'player-reservation']) {
+    const f = navigationFixture(), ai = f.create(); at(ai, 0)
+    if (gate === 'packet') f.allow(false)
+    if (gate === 'Off') (f.entities.get('npc-a').base.flags as ReturnType<typeof flags>).add('Off')
+    if (gate === 'door') f.removeDoor()
+    at(ai, 1, () => gate !== 'script', gate === 'player-reservation' ? [2, 1] : null)
+    assert.equal(f.calls(), 0, gate); assert.equal(ai.snapshot().brains[0].pendingDoor, null, gate)
+    assert.deepEqual(ai.snapshots()[0].location, [1, 1]); assert.equal(ai.snapshots()[0].movement, null)
+  }
+})
+
+test('door veto/fault backs off and hook disabling the actor never starts or commits movement', () => {
+  for (const code of ['SCRIPT_VETO', 'SCRIPT_FAULT']) {
+    const f = navigationFixture(), ai = f.create(); f.outcome({ code, message: 'Owned hook rejected opening' })
+    at(ai, 0); at(ai, 1)
+    assert.equal(f.calls(), 1); assert.equal(f.isClosed(), true); assert.equal(ai.snapshot().brains[0].pendingDoor, null)
+    assert.equal(ai.snapshot().brains[0].blockedUntilMs, 81); assert.equal(ai.diagnostics()[0].fault, null)
+    at(ai, 2); assert.equal(f.calls(), 1); assert.equal(ai.snapshots()[0].movement, null)
+  }
+  const f = navigationFixture(), ai = f.create()
+  f.onOpen(() => { f.entities.get('npc-a').scriptOff = true })
+  at(ai, 0); at(ai, 1)
+  assert.equal(f.isClosed(), false); assert.equal(ai.snapshots()[0].movement, null); assert.equal(ai.snapshot().brains[0].pendingDoor, null)
+  assert.deepEqual(ai.snapshots()[0].location, [1, 1]); assert.equal(ai.diagnostics()[0].interruption, 'authority-gate')
+  // Successful script/door effects remain committed even if occupancy has become
+  // unwritable. The action tick performs no unrelated placement transaction.
+  const safe = navigationFixture(), safeAi = safe.create(); at(safeAi, 0)
+  safe.onOpen(() => { Object.freeze(safe.getTile(1, 1)) }); at(safeAi, 1)
+  assert.equal(safe.isClosed(), false); assert.equal(safeAi.diagnostics()[0].fault, null)
+})
+
+test('pending-door checkpoints validate task identity without querying live actor or portal poses', () => {
+  const f = navigationFixture(), ai = f.create(); at(ai, 0); const saved = ai.snapshot()
+  assert.equal(saved.version, 4)
+  const restored = navigationFixture(), other = restored.create()
+  // The host owns candidate-world validation. A currently missing door cannot
+  // make this shape-only preparation inspect the wrong live world.
+  restored.removeDoor()
+  const prepared = other.prepareRestore(saved, saved.clockMs)
+  assert.deepEqual(prepared.pendingDoors, [{ id: 'door-a', location: [2, 1], actorId: 'npc-a' }])
+  prepared.apply(); assert.deepEqual(other.snapshot(), saved); prepared.rollback()
+  assert.equal(other.snapshot().brains[0].pendingDoor, null)
+  for (const mutate of [
+    value => { value.brains[0].pendingDoor.id = '' }, value => { value.brains[0].pendingDoor.location = [2, 2] },
+    value => { value.brains[0].pendingDoor.intentId = 'follow' }, value => { value.brains[0].pendingDoor.targetKey = 'other' },
+    value => { value.brains[0].pendingDoor.extra = true }, value => { value.brains[0].memory.active = {} },
+    value => { value.brains[0].movement = { from: [1, 1], to: [2, 1], startedAtMs: 0 } },
+  ]) {
+    const bad = structuredClone(saved); mutate(bad)
+    assert.throws(() => ai.prepareRestore(bad, saved.clockMs), /pending door/)
+    assert.deepEqual(ai.snapshot(), saved)
+  }
+  const reopened = navigationFixture(), resumed = reopened.create(); reopened.open()
+  resumed.prepareRestore(saved, saved.clockMs).apply(); at(resumed, 1)
+  assert.equal(reopened.calls(), 1); assert.equal(reopened.isClosed(), false)
+  assert.equal(resumed.snapshot().brains[0].pendingDoor, null); assert.equal(resumed.snapshots()[0].movement, null)
+  at(resumed, 2); assert.deepEqual(resumed.snapshots()[0].movement.to, [2, 1])
+})
+
+test('two NPCs approaching the same door never close it or claim one occupied crossing', () => {
+  const f = navigationFixture(true), ai = f.create()
+  at(ai, 0); assert.ok(ai.snapshot().brains.every(brain => brain.pendingDoor?.id === 'door-a'))
+  at(ai, 1); assert.equal(f.calls(), 2); assert.equal(f.isClosed(), false)
+  at(ai, 2); assert.equal(ai.isReserved([2, 1]), true)
+  assert.deepEqual(ai.snapshots().find(row => row.id === 'npc-a').movement.to, [2, 1])
+  assert.equal(ai.snapshots().find(row => row.id === 'npc-b').movement, null)
+  at(ai, 82); assert.deepEqual(ai.snapshots().find(row => row.id === 'npc-a').location, [2, 1])
+  assert.equal(ai.snapshots().find(row => row.id === 'npc-b').movement, null)
+  assert.equal(f.calls(), 2); assert.equal(f.isClosed(), false)
+})
+
+test('investigation uses the same staged door task toward remembered coordinates and expiry cancels it before opening', () => {
+  for (const expire of [false, true]) {
+    const f = perceptionFixture({ lastSeenGameMs: expire ? 160 : 2000 }), actual = f.map.isTileBlocked.bind(f.map)
+    let closed = true, calls = 0
+    f.map.isTileBlocked = ((x: number, y: number) => actual(x, y) || (closed && x === 6 && y === 5)) as AuthorityMap['isTileBlocked']
+    const navigation: AiDoorNavigation = {
+      canPlan: (_actor, x, y) => x === 6 && y === 5,
+      findPath: (_actor, origin, target) => f.map.pathFind.findPath({ x: origin[0], y: origin[1] } as never, { x: target[0], y: target[1] } as never).map(point => [point.x, point.y]),
+      doorAt: (_actor, x, y) => x === 6 && y === 5 ? { id: 'observed-door', location: [6, 5] } : null,
+      ensureOpen: () => { calls++; closed = false; return { opened: true } },
+    }
+    const ai = new Ai(f.map, f.rules, f.leaders, f.opacity, navigation)
+    at(ai, 0); f.hide(); f.moveTarget([12, 12]); at(ai, 80)
+    assert.equal(ai.snapshot().brains[0].pendingDoor.intentId, 'investigate')
+    assert.deepEqual(ai.snapshot().brains[0].lastSeen.position, [8, 5])
+    at(ai, expire ? 160 : 81)
+    assert.equal(calls, expire ? 0 : 1); assert.equal(ai.snapshot().brains[0].pendingDoor, null)
+    assert.equal(ai.snapshots()[0].movement, null); assert.deepEqual(ai.snapshots()[0].location, [5, 5])
+    if (expire) assert.equal(ai.snapshot().brains[0].lastSeen, null)
+  }
 })

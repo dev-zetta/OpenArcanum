@@ -10,7 +10,7 @@ export interface PortalComponent { flags: Flags; keyID: number; keyUseSupported?
 export interface ItemComponent { parent: string | null; invLocation: number; flags: Flags; groundTransferSupported?: boolean; magicTechComplexity?: number; descriptionUnknown?: number; weight?: number; magicWeightAdj?: number }
 export interface VisualFrame { type?: string; category?: string; subcat?: string; number?: number; display?: string; stage?: string | number; side?: number; frame?: number }
 export interface VisualComponent { getCurrent(): VisualFrame }
-export interface NpcComponent { aiProfile?: string; conversationSupported?: boolean; conversationId?: string }
+export interface NpcComponent { aiData?: number; aiProfile?: string; conversationSupported?: boolean; conversationId?: string }
 /** Components used by the authority's reviewed simulation policies. Optional
  * ECS components are refined before their records enter the authority ledger. */
 export interface AuthorityEntity {
@@ -57,6 +57,14 @@ export interface Failure { code: string; message: string }
 export type Outcome<T extends object> = (T & { code?: undefined; message?: undefined }) | Failure
 export type OwnWrite = [object: object, key: PropertyKey, value: unknown]
 export interface Transaction { apply(): void; rollback(): void }
+export interface AiDoorTarget { id: string; location: Position }
+/** Server-only navigation/action capabilities. Planning never changes collision. */
+export interface AiDoorNavigation {
+  canPlan(actor: AuthorityEntity, x: number, y: number): boolean
+  findPath(actor: AuthorityEntity, origin: Position, target: Position, canOpen: boolean): Position[]
+  doorAt(actor: AuthorityEntity, x: number, y: number): AiDoorTarget | null
+  ensureOpen(actor: AuthorityEntity, door: AiDoorTarget): Outcome<{ opened: boolean }>
+}
 export interface PendingUse { targetId: string; entity: AuthorityEntity; location: Position; expectedOpen?: boolean; signature?: string }
 export interface PreparedUse { path: Position[]; pending: PendingUse }
 export interface UseResult { result: { kind?: string; targetId: string; open?: boolean; defaultAction?: 'skip' | 'run' } }

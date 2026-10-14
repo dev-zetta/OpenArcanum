@@ -135,7 +135,7 @@ export interface ScriptHost {
   isNamed?(id: string, nameId: number): boolean
   select?(selector: number, invocation: ScriptInvocation): readonly ScriptObject[]
   prepareObjectWrites(writes: readonly ScriptObjectWrite[]): PreparedHostWrites
-  emitPresentation?(effect: ScriptPresentation): void
+  emitPresentation?(effect: ScriptPresentation, recipientId?: string | null): void
 }
 export interface ScriptResolver {
   resolve(id: string, realm: ScriptRealm): ScriptDefinition | undefined

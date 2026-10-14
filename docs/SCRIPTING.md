@@ -246,6 +246,6 @@ rendering, targeting and collision consult them without editing prototypes.
 For an explicitly opted-in [AI profile](AI.md), a live Heartbeat also controls
 default-AI permission: RunDefault permits, SkipDefault denies, and a removed
 slot permits reconsideration. Unsupported or faulting hooks fail closed.
-Schema 10 / rules v14 checkpoints retain those overrides, attachment removal,
+Schema 11 / rules v15 checkpoints retain those overrides, attachment removal,
 script stores and pending calls, validating restored collision against candidate
 state. Protocol 3 carries the public object changes and private presentation.

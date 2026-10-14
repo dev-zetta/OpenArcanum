@@ -3,7 +3,7 @@ import { compileBehaviorTree, createTreeMemory, tickBehaviorTree, abortBehaviorT
   evaluateUtility, selectUtility, validateUtilitySelection, type BehaviorTreeMemory, type CompiledBehaviorTree,
   type UtilitySelection, type UtilityEvaluation, type BehaviorStatus } from '../../shared/ai'
 import { exactKeys, integer, validPosition, position, samePosition, type AuthorityMap, type AuthorityEntity,
-  failure, type Outcome, type Position, type Transaction, type AuthorityTile } from './AuthorityTypes'
+  failure, type Outcome, type Position, type Transaction, type AuthorityTile, type AiDoorNavigation, type AiDoorTarget } from './AuthorityTypes'
 import { prepareOwnWrites } from './InventoryOwnership'
 import { hasTileLineOfSight } from '../../shared/ai/LineOfSight'
 
@@ -22,16 +22,17 @@ export interface CompanionCandidate {
   id: string; label: string; ownerId: string; order: CompanionOrderKind; location: Position;
   commandRange: number; available: boolean; reason: string | null
 }
+interface PendingDoor extends AiDoorTarget { intentId: string; targetKey: string }
 interface Segment { from: Position; to: Position; startedAtMs: number }
 interface Brain {
   id: string; location: Position; waypointIndex: number; selection: UtilitySelection | null;
-  memory: BehaviorTreeMemory; movement: Segment | null; nextThinkMs: number; blockedUntilMs: number; fault: string | null; order: CompanionOrder;
+  memory: BehaviorTreeMemory; movement: Segment | null; pendingDoor: PendingDoor | null; nextThinkMs: number; blockedUntilMs: number; fault: string | null; order: CompanionOrder;
   /** Continue a bounded failed spacing search instead of permanently starving later goals. */
   followSearchOffset: number
   lastSeen: Sighting | null; visible: boolean; nextSenseMs: number; consumedGeneration: number; sightingGeneration: number
 }
-export interface AuthorityAiSnapshot { version: 3; clockMs: number; brains: Brain[] }
-export interface PreparedAiRestore extends Transaction { positions: ReadonlyMap<string, Position>; reservations: readonly Position[]; segments: readonly { id: string; from: Position; to: Position }[] }
+export interface AuthorityAiSnapshot { version: 4; clockMs: number; brains: Brain[] }
+export interface PreparedAiRestore extends Transaction { positions: ReadonlyMap<string, Position>; reservations: readonly Position[]; segments: readonly { id: string; from: Position; to: Position }[]; pendingDoors: readonly { id: string; location: Position; actorId: string }[] }
 interface Facts { returning: boolean; distanceHome: number; ready: boolean; order: CompanionOrderKind; leaderAvailable: boolean; distanceLeader: number; investigation: boolean }
 interface TaskHost { move(): BehaviorStatus; cancel(): void }
 type Tree = CompiledBehaviorTree<Facts, TaskHost>
@@ -42,7 +43,7 @@ const key = (value: Position) => value.join(',')
 const clone = <T>(value: T): T => structuredClone(value)
 function invalid(message: string): never { throw new Error(`Invalid AI state: ${message}`) }
 const PROFILE_KEYS = ['id', 'objectId', 'home', 'waypoints', 'stepGameMs', 'waypointWaitGameMs', 'thinkGameMs', 'leash', 'switchMargin', 'minCommitGameMs'] as const
-const BRAIN_KEYS = ['id', 'location', 'waypointIndex', 'selection', 'memory', 'movement', 'nextThinkMs', 'blockedUntilMs', 'fault', 'order', 'followSearchOffset',
+const BRAIN_KEYS = ['id', 'location', 'waypointIndex', 'selection', 'memory', 'movement', 'pendingDoor', 'nextThinkMs', 'blockedUntilMs', 'fault', 'order', 'followSearchOffset',
   'lastSeen', 'visible', 'nextSenseMs', 'consumedGeneration', 'sightingGeneration'] as const
 const sightingKey = (sighting: Sighting) => `sighting:${sighting.targetId}:${sighting.generation}`
 
@@ -73,7 +74,7 @@ export default class AuthorityAi {
   private disposed = false
   private readonly leaders: ReadonlyMap<string, AuthorityEntity>
   constructor(private readonly map: AuthorityMap, rules: unknown, leaders: ReadonlyMap<string, AuthorityEntity> = new Map(),
-    private readonly isOpaque?: (x: number, y: number) => boolean) {
+    private readonly isOpaque?: (x: number, y: number) => boolean, private readonly navigation?: AiDoorNavigation) {
     this.leaders = new Map(leaders)
     const objects = new Map([...map.entityManager.entities.values()].filter(entity => entity.sourcePath).map(entity => [entity.sourcePath, entity]))
     if (rules === null) {
@@ -122,7 +123,7 @@ export default class AuthorityAi {
       ids.add(profile.id)
       this.agents.set(profile.objectId, { entity, profile, trees: trees(profile), evaluations: [], interruption: null,
         brain: { id: profile.objectId, location: position(entity), waypointIndex: 0, selection: null, memory: createTreeMemory(),
-          movement: null, nextThinkMs: 0, blockedUntilMs: 0, fault: null, order: { kind: 'patrol' }, followSearchOffset: 0,
+          movement: null, pendingDoor: null, nextThinkMs: 0, blockedUntilMs: 0, fault: null, order: { kind: 'patrol' }, followSearchOffset: 0,
           lastSeen: null, visible: false, nextSenseMs: 0, consumedGeneration: 0, sightingGeneration: 0 } })
     }
     for (const entity of objects.values()) if (entity.npc?.aiProfile && !this.agents.has(entity.sourcePath)) invalid('unbound profile object')
@@ -224,6 +225,18 @@ export default class AuthorityAi {
     }
     return false
   }
+  private route(agent: Agent, origin: Position, target: Position): Position[] {
+    return this.navigation ? this.navigation.findPath(agent.entity, origin, target, true) :
+      this.map.pathFind.findPath(new Location(origin), new Location(target)).map(point => [point.x, point.y])
+  }
+  /** Reservations remain hard collision even when the host permits a closed
+   * portal to appear in a plan. Opening never permits diagonal corner cutting. */
+  private planningBlocked(agent: Agent, brain: Brain, target: Position, playerReserved: Position | null): boolean {
+    if (!this.blocked(target, brain.location, brain.id, playerReserved)) return false
+    return !this.navigation || distance(target, brain.location) !== 1 || !this.inBounds(target) ||
+      this.isReserved(target, brain.id) || !!(playerReserved && samePosition(target, playerReserved)) ||
+      !this.navigation.canPlan(agent.entity, ...target)
+  }
   /** Spacing goals are transient. Stable intent identity is the leader ID, never its moving coordinates. */
   private followStep(agent: Agent, brain: Brain, leader: Position, playerReserved: Position | null): Position | null {
     const spacing = agent.profile.companion!.followDistance, goals: Position[] = []
@@ -239,11 +252,11 @@ export default class AuthorityAi {
     const start = goals.length ? brain.followSearchOffset % goals.length : 0, limit = Math.min(8, goals.length)
     for (let attempt = 0; attempt < limit; attempt++) {
       const goal = goals[(start + attempt) % goals.length]
-      const path = this.map.pathFind.findPath(new Location(brain.location), new Location(goal))
-      const next = path[1] && [path[1].x, path[1].y] as Position
+      const path = this.route(agent, brain.location, goal)
+      const next = path[1]
       if (next && path.length <= 128 && validPosition(next) &&
         Math.max(Math.abs(next[0] - brain.location[0]), Math.abs(next[1] - brain.location[1])) === 1 &&
-        distance(next, leader) >= spacing && !this.blocked(next, brain.location, brain.id, playerReserved)) {
+        distance(next, leader) >= spacing && !this.planningBlocked(agent, brain, next, playerReserved)) {
         brain.followSearchOffset = 0; return next
       }
     }
@@ -259,10 +272,10 @@ export default class AuthorityAi {
     for (const goal of goals) {
       if (!this.inBounds(goal) || distance(goal, agent.profile.home) > agent.profile.leash || this.map.isTileBlocked(...goal) ||
         this.isReserved(goal, brain.id) || (playerReserved && samePosition(goal, playerReserved))) continue
-      const path = this.map.pathFind.findPath(new Location(brain.location), new Location(goal)), next = path[1] && [path[1].x, path[1].y] as Position
+      const path = this.route(agent, brain.location, goal), next = path[1]
       if (next && path.length <= 128 && validPosition(next) && distance(next, agent.profile.home) <= agent.profile.leash &&
         Math.max(Math.abs(next[0] - brain.location[0]), Math.abs(next[1] - brain.location[1])) === 1 &&
-        !this.blocked(next, brain.location, brain.id, playerReserved)) return next
+        !this.planningBlocked(agent, brain, next, playerReserved)) return next
     }
     return null
   }
@@ -299,7 +312,8 @@ export default class AuthorityAi {
     let changed = false
     for (const agent of this.agents.values()) {
       const old = agent.brain, brain = clone(old), { profile, entity } = agent
-      const cancel = () => { brain.movement = null }
+      let doorActionProcessed = false
+      const cancel = () => { brain.movement = null; brain.pendingDoor = null }
       const context = { nowMs, facts: this.facts(agent, brain, nowMs), host: { move: (): BehaviorStatus => {
         const following = brain.selection?.intentId === 'follow', investigating = brain.selection?.intentId === 'investigate', leader = following ? this.availableLeader(agent) : null
         const leaderPosition = leader && position(leader), spacing = profile.companion?.followDistance ?? 1
@@ -323,13 +337,43 @@ export default class AuthorityAi {
           return leaderPosition ? (distance(brain.location, leaderPosition) <= spacing ? 'success' : 'running') :
             target && (samePosition(brain.location, target) || (investigating && distance(brain.location, target) <= 1)) ? 'success' : 'running'
         }
-        const path = target && !investigating ? this.map.pathFind.findPath(new Location(brain.location), new Location(target)) : []
+        const path = target && !investigating ? this.route(agent, brain.location, target) : []
         const next = leaderPosition ? this.followStep(agent, brain, leaderPosition, playerReserved) :
-          investigating && target ? this.investigationStep(agent, brain, target, playerReserved) : path[1] && [path[1].x, path[1].y] as Position
-        if (!next || path.length > 128 || Math.max(Math.abs(next[0] - brain.location[0]), Math.abs(next[1] - brain.location[1])) !== 1 || this.blocked(next, brain.location, brain.id, playerReserved)) {
-          brain.blockedUntilMs = nowMs + profile.thinkGameMs; agent.interruption = 'no-safe-route'; return 'failure'
+          investigating && target ? this.investigationStep(agent, brain, target, playerReserved) : path[1]
+        if (!next || path.length > 128 || !validPosition(next) || Math.max(Math.abs(next[0] - brain.location[0]), Math.abs(next[1] - brain.location[1])) !== 1 ||
+          this.planningBlocked(agent, brain, next, playerReserved)) {
+          cancel(); brain.blockedUntilMs = nowMs + profile.thinkGameMs; agent.interruption = 'no-safe-route'; return 'failure'
         }
-        brain.movement = { from: [...brain.location], to: next, startedAtMs: nowMs }; return 'running'
+        if (brain.pendingDoor) {
+          const pending = brain.pendingDoor, live = this.navigation?.doorAt(entity, ...pending.location)
+          // Replan against fresh follow goals/knowledge before using an old door.
+          if (!samePosition(next, pending.location) || !live || live.id !== pending.id || !samePosition(live.location, pending.location) ||
+            distance(brain.location, pending.location) !== 1 || brain.selection?.intentId !== pending.intentId || brain.selection.targetKey !== pending.targetKey) {
+            brain.pendingDoor = null; agent.interruption = 'door-route-changed'; return 'running'
+          }
+          // Same-clock interaction synchronization cannot execute a just-staged task.
+          if (!clockAdvanced) return 'running'
+          brain.pendingDoor = null; doorActionProcessed = true
+          const result = this.navigation!.ensureOpen(entity, live)
+          if (result.code) {
+            brain.blockedUntilMs = nowMs + profile.thinkGameMs; agent.interruption = `door:${result.code}`; return 'failure'
+          }
+          // Scripts may remove, disable or replace this NPC or its heartbeat.
+          if (!this.registeredAgent(agent) || entity.base.flags.hasAny(['Destroyed', 'Inventory']) ||
+            (entity.scriptOff ?? entity.base.flags.has('Off')) || !canRun(brain.id)) {
+            cancel(); agent.interruption = 'authority-gate'; return 'failure'
+          }
+          return 'running'
+        }
+        if (this.map.isTileBlocked(...next)) {
+          const door = this.navigation?.doorAt(entity, ...next)
+          if (!door || !brain.selection || distance(brain.location, next) !== 1 || !samePosition(door.location, next)) {
+            brain.blockedUntilMs = nowMs + profile.thinkGameMs; agent.interruption = 'no-safe-door'; return 'failure'
+          }
+          brain.pendingDoor = { ...clone(door), intentId: brain.selection.intentId, targetKey: brain.selection.targetKey }
+          return 'running'
+        }
+        brain.movement = { from: [...brain.location], to: [...next], startedAtMs: nowMs }; return 'running'
       }, cancel } }
       const interrupt = (reason: string) => {
         if (brain.selection) abortBehaviorTree(agent.trees.get(brain.selection.intentId)!, brain.memory, context, reason)
@@ -348,7 +392,7 @@ export default class AuthorityAi {
         if (!allowed) {
           if (brain.selection) abortBehaviorTree(agent.trees.get(brain.selection.intentId)!, brain.memory, context, 'authority-gate')
           brain.selection = null; brain.memory = createTreeMemory(); cancel(); brain.nextThinkMs = nowMs
-          if (old.selection || old.movement) agent.interruption = 'authority-gate'
+          if (old.selection || old.movement || old.pendingDoor) agent.interruption = 'authority-gate'
         } else {
           if (profile.perception && brain.order.kind === 'patrol' && nowMs >= brain.nextSenseMs) {
             const oldKey = brain.lastSeen ? sightingKey(brain.lastSeen) : null, oldVisible = brain.visible
@@ -388,14 +432,15 @@ export default class AuthorityAi {
         }
         // A removed or pooled instance may now own different coordinates and
         // occupancy. Cancel its old brain without writing through the stale binding.
-        if (this.registeredAgent(agent)) this.placement(new Map([[brain.id, brain.location]])).apply()
+        if (!doorActionProcessed && this.registeredAgent(agent)) this.placement(new Map([[brain.id, brain.location]])).apply()
         agent.brain = brain
         changed ||= (old.movement !== null && clockAdvanced) || !samePosition(old.location, brain.location) || JSON.stringify(old.movement) !== JSON.stringify(brain.movement)
       } catch (error) {
-        // Task callbacks only modify the working brain. A fault discards all
-        // staged effects, releases its reservation and stops this NPC safely.
+        // Navigation progress lives in the working brain. Door actions commit in
+        // the host transaction and skip placement; other faults discard staged
+        // motion, release its reservation and stop this NPC safely.
         const lastSeen = old.lastSeen && old.lastSeen.expiresAtMs > nowMs ? old.lastSeen : null
-        agent.brain = { ...old, lastSeen, visible: !!lastSeen && old.visible, selection: null, memory: createTreeMemory(), movement: null,
+        agent.brain = { ...old, lastSeen, visible: !!lastSeen && old.visible, selection: null, memory: createTreeMemory(), movement: null, pendingDoor: null,
           fault: (error instanceof Error ? error.message : String(error)).slice(0, 4096) }
         agent.interruption = 'fault'; changed ||= old.movement !== null
         console.error(`AI stopped for ${brain.id}:`, agent.brain.fault)
@@ -411,9 +456,9 @@ export default class AuthorityAi {
     const brain = clone(agent.brain), moved = brain.movement !== null
     if (brain.selection) abortBehaviorTree(agent.trees.get(brain.selection.intentId)!, brain.memory,
       { nowMs: this.clockMs, facts: this.facts(agent, brain, this.clockMs), host: {
-        move: () => 'failure', cancel: () => { brain.movement = null },
+        move: () => 'failure', cancel: () => { brain.movement = null; brain.pendingDoor = null },
       } }, reason)
-    brain.selection = null; brain.memory = createTreeMemory(); brain.movement = null; brain.nextThinkMs = this.clockMs
+    brain.selection = null; brain.memory = createTreeMemory(); brain.movement = null; brain.pendingDoor = null; brain.nextThinkMs = this.clockMs
     agent.brain = brain; agent.interruption = reason
     return moved
   }
@@ -425,9 +470,9 @@ export default class AuthorityAi {
   diagnostics() { return [...this.agents.values()].map(agent => ({ id: agent.brain.id, intent: clone(agent.brain.selection),
     task: clone(agent.brain.memory), scores: clone(agent.evaluations), interruption: agent.interruption, fault: agent.brain.fault,
     lastSeen: clone(agent.brain.lastSeen), visible: agent.brain.visible, nextSenseMs: agent.brain.nextSenseMs, consumedGeneration: agent.brain.consumedGeneration })) }
-  snapshot(): AuthorityAiSnapshot { return { version: 3, clockMs: this.clockMs, brains: [...this.agents.values()].map(agent => clone(agent.brain)) } }
+  snapshot(): AuthorityAiSnapshot { return { version: 4, clockMs: this.clockMs, brains: [...this.agents.values()].map(agent => clone(agent.brain)) } }
   prepareRestore(value: unknown, clockMs: number): PreparedAiRestore {
-    if (!exactKeys(value, ['version', 'clockMs', 'brains']) || value.version !== 3 || value.clockMs !== clockMs || !integer(clockMs) || clockMs < 0 ||
+    if (!exactKeys(value, ['version', 'clockMs', 'brains']) || value.version !== 4 || value.clockMs !== clockMs || !integer(clockMs) || clockMs < 0 ||
       !Array.isArray(value.brains) || value.brains.length !== this.agents.size) invalid('checkpoint clock/catalog')
     const candidates = new Map<string, Brain>(), reservations: Position[] = []
     for (const raw of value.brains) {
@@ -460,12 +505,21 @@ export default class AuthorityAi {
           (selection.intentId === 'investigate' && distance(segment.to, profile.home) > profile.leash)) invalid('checkpoint movement')
         reservations.push([...segment.to])
       }
-      if (raw.fault !== null && (selection || raw.movement)) invalid('faulted active brain')
+      if (raw.pendingDoor !== null) {
+        const pending = raw.pendingDoor
+        if (!this.navigation || !exactKeys(pending, ['id', 'location', 'intentId', 'targetKey']) ||
+          typeof pending.id !== 'string' || !pending.id.length || pending.id.length > 1024 || !validPosition(pending.location) || !this.inBounds(pending.location) ||
+          !selection || !['return-to-post', 'patrol', 'follow', 'investigate'].includes(selection.intentId) ||
+          pending.intentId !== selection.intentId || pending.targetKey !== selection.targetKey || distance(raw.location, pending.location) !== 1 || raw.movement !== null ||
+          !Object.keys(memory.active).some(id => id === 'return.move' || id === 'patrol.move' || id === 'follow.move' || id === 'investigate.move') ||
+          (selection.intentId === 'investigate' && distance(pending.location, profile.home) > profile.leash)) invalid('checkpoint pending door')
+      }
+      if (raw.fault !== null && (selection || raw.movement || raw.pendingDoor)) invalid('faulted active brain')
       candidates.set(raw.id, clone({ ...raw, selection, memory, order, ...perception }) as unknown as Brain)
     }
     const positions = new Map([...candidates].map(([id, brain]) => [id, brain.location]))
     const placement = this.placement(positions), old = this.snapshot()
-    return { positions, reservations, segments: [...candidates.values()].flatMap(brain => brain.movement ? [{ id: brain.id, from: [...brain.movement.from] as Position, to: [...brain.movement.to] as Position }] : []),
+    return { positions, reservations, pendingDoors: [...candidates.values()].flatMap(brain => brain.pendingDoor ? [{ id: brain.pendingDoor.id, location: [...brain.pendingDoor.location] as Position, actorId: brain.id }] : []), segments: [...candidates.values()].flatMap(brain => brain.movement ? [{ id: brain.id, from: [...brain.movement.from] as Position, to: [...brain.movement.to] as Position }] : []),
       apply: () => { placement.apply(); for (const [id, brain] of candidates) this.agents.get(id)!.brain = clone(brain); this.clockMs = clockMs },
       rollback: () => { placement.rollback(); for (const brain of old.brains) this.agents.get(brain.id)!.brain = brain; this.clockMs = old.clockMs },
     }
