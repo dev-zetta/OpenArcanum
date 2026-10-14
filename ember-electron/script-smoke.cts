@@ -107,7 +107,7 @@ async function runScriptSmoke(contents: WebContents, { timeout = 119000, testInp
   function saved() {
     check(checkpointPath && fs.existsSync(checkpointPath), 'The script smoke did not create its isolated checkpoint')
     const value = JSON.parse(fs.readFileSync(checkpointPath!, 'utf8'))
-    check(value.version === 14 && value.scripts?.engine?.version === 1, 'The saved checkpoint omitted versioned script state')
+    check(value.version === 15 && value.scripts?.engine?.version === 1, 'The saved checkpoint omitted versioned script state')
     return value.scripts
   }
   async function noReplay(epoch: number) {

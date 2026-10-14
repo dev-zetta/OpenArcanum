@@ -67,7 +67,9 @@
     "start:combat": "npm run build && node scripts/combat-launch.cts",
     "smoke:combat": "node scripts/combat-launch.cts --smoke-game --smoke-combat",
     "start:travel": "npm run build && node scripts/travel-launch.cts",
-    "smoke:travel": "node scripts/travel-launch.cts --smoke-game --smoke-travel"
+    "smoke:travel": "node scripts/travel-launch.cts --smoke-game --smoke-travel",
+    "start:creation": "npm run build && node scripts/creation-launch.cts",
+    "smoke:creation": "node scripts/creation-launch.cts --smoke-game --smoke-creation"
   },
   "devDependencies": {
     "@babel/core": "7.29.7",

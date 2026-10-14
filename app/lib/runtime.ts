@@ -27,14 +27,14 @@ export const utils = new Proxy<AGateRuntime['Utils']>({} as AGateRuntime['Utils'
 export function getDataStatus(configuration: RuntimeConfig = getRuntimeConfig(), requireNode: DesktopRequire | null | undefined = globalThis.requireNode): DataStatus {
   const dataPath = configuration.dataPath || './local-data'
   const moduleId = configuration.moduleId
-  const ownedModule = moduleId === 'inventory-workshop' || moduleId === 'perception-workshop' || moduleId === 'combat-workshop' || moduleId === 'travel-workshop'
+  const ownedModule = moduleId === 'inventory-workshop' || moduleId === 'perception-workshop' || moduleId === 'combat-workshop' || moduleId === 'travel-workshop' || moduleId === 'creation-workshop'
   if (moduleId && !ownedModule) {
     return { ready: false, dataPath, moduleId, ownedModule: false, message: `Unknown bundled module: ${moduleId}.` }
   }
   if (typeof requireNode !== 'function') {
     return { ready: false, dataPath, ownedModule,
-      moduleId, mapId: ownedModule ? (moduleId === 'perception-workshop' ? 'Perception workshop' : moduleId === 'combat-workshop' ? 'Combat workshop' : moduleId === 'travel-workshop' ? 'Travel camp' : 'Inventory workshop') : undefined,
-      message: ownedModule ? `Open the ${moduleId === 'perception-workshop' ? 'perception' : moduleId === 'combat-workshop' ? 'combat' : moduleId === 'travel-workshop' ? 'travel' : 'inventory'} workshop in the OpenArcanum desktop runtime.` :
+      moduleId, mapId: ownedModule ? (moduleId === 'perception-workshop' ? 'Perception workshop' : moduleId === 'combat-workshop' ? 'Combat workshop' : (moduleId === 'travel-workshop' || moduleId === 'creation-workshop') ? 'Travel camp' : 'Inventory workshop') : undefined,
+      message: ownedModule ? `Open the ${moduleId === 'perception-workshop' ? 'perception' : moduleId === 'combat-workshop' ? 'combat' : moduleId === 'creation-workshop' ? 'character creation' : moduleId === 'travel-workshop' ? 'travel' : 'inventory'} workshop in the OpenArcanum desktop runtime.` :
         'Open this application in the OpenArcanum desktop runtime to access local game data.' }
   }
   const fs = requireNode('node:fs')
@@ -66,12 +66,13 @@ export function getDataStatus(configuration: RuntimeConfig = getRuntimeConfig(),
 // manifest describes asset files; it cannot select paths, modules or scripts.
 function getWorkshopStatus(configuration: RuntimeConfig, fs: DataFileSystem, path: DataPaths): DataStatus {
   const dataPath = configuration.dataPath || ''
-  const moduleId = configuration.moduleId === 'perception-workshop' ? 'perception-workshop' : configuration.moduleId === 'combat-workshop' ? 'combat-workshop' : configuration.moduleId === 'travel-workshop' ? 'travel-workshop' : 'inventory-workshop'
-  const mapId = moduleId === 'perception-workshop' ? 'Perception workshop' : moduleId === 'combat-workshop' ? 'Combat workshop' : moduleId === 'travel-workshop' ? 'Travel camp' : 'Inventory workshop'
-  const label = moduleId === 'perception-workshop' ? 'perception workshop' : moduleId === 'combat-workshop' ? 'combat workshop' : moduleId === 'travel-workshop' ? 'travel workshop' : 'inventory workshop'
+  const moduleId = configuration.moduleId === 'perception-workshop' ? 'perception-workshop' : configuration.moduleId === 'combat-workshop' ? 'combat-workshop' : configuration.moduleId === 'creation-workshop' ? 'creation-workshop' : configuration.moduleId === 'travel-workshop' ? 'travel-workshop' : 'inventory-workshop'
+  const mapId = moduleId === 'perception-workshop' ? 'Perception workshop' : moduleId === 'combat-workshop' ? 'Combat workshop' : (moduleId === 'travel-workshop' || moduleId === 'creation-workshop') ? 'Travel camp' : 'Inventory workshop'
+  const label = moduleId === 'perception-workshop' ? 'perception workshop' : moduleId === 'combat-workshop' ? 'combat workshop' : moduleId === 'creation-workshop' ? 'character creation workshop' : moduleId === 'travel-workshop' ? 'travel workshop' : 'inventory workshop'
   const status = { dataPath, mapId, moduleId, ownedModule: true }
   const manifestPath = configuration.moduleManifestPath
-  const required = moduleId === 'travel-workshop' ? [
+  const required = (moduleId === 'travel-workshop' || moduleId === 'creation-workshop') ? [
+    ...(moduleId === 'creation-workshop' ? ['rules/Creation.json', 'Portraits/Owned-0-0.png', 'Gfx/2D/Critter/Human/Female/Coat/None/Unarmed/Stand/Meta.json'] : []),
     '16086.json', 'Travel camp/Map.json', 'Travel camp/Sector/0/0/Sector.json',
     'Travel expedition/Map.json', 'Travel expedition/Sector/0/0/Sector.json',
     'Travel camp/Sector/0/0/Container/owned-travel-armory.json',
@@ -123,7 +124,7 @@ function getWorkshopStatus(configuration: RuntimeConfig, fs: DataFileSystem, pat
     const value: unknown = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
     if (!isRecord(value) || value.format !== 'openarcanum-owned-module' || value.version !== 1 ||
         value.id !== moduleId || value.mapId !== mapId || value.data !== 'data' ||
-        !Array.isArray(value.files) || !value.files.length || value.files.length > 4096 ||
+        !Array.isArray(value.files) || !value.files.length || value.files.length > (moduleId === 'creation-workshop' ? 16384 : 4096) ||
         value.files.some((name: unknown) => typeof name !== 'string' || /[:\\\x00-\x1f]/.test(name) ||
           name.split('/').some(part => !part || part === '.' || part === '..') ||
           !/\.(?:json|png|gif|zip)$/.test(name)) || new Set(value.files).size !== value.files.length ||

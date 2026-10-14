@@ -31,6 +31,8 @@ import ClientNetwork from './network/ClientNetwork'
 import AuthorityClient from './network/AuthorityClient'
 import ConversationSession from './ConversationSession'
 import CharacterSession from './CharacterSession'
+import CreationSession from './CreationSession'
+import type { CreationBuild, CreationState } from './ClientCreationTypes'
 import Scene from './Scene'
 import World from './World'
 import Location from '../shared/Location'
@@ -91,6 +93,8 @@ export default class ClientEngine extends ClientNetwork {
   npcVisualReady: Promise<unknown> = Promise.resolve()
   private npcVisualEpoch = 0
   private companionSession?: CompanionSession
+  private creationSession?: CreationSession
+  creationState: CreationState | null = null
   private combatSession?: CombatSession
   private combatProjection?: CombatSnapshot
   private combatEntities = new Map<string, Entity>()
@@ -230,10 +234,8 @@ export default class ClientEngine extends ClientNetwork {
       await this.groundVisualReady
       await this.scriptVisualReady
       await this.npcVisualReady
-      await this.refreshInventory()
-      await this.refreshJournal()
-      await this.refreshCompanions()
-      if (this.authorityState.combat) await this.refreshCombat()
+      if (this.authorityState.creationRequired !== undefined) await this.refreshCreation()
+      if (!this.authorityState.creationRequired) await this.refreshCreatedCharacterPrivateViews()
       return this
     } catch (error) {
       this.authority.close()
@@ -315,6 +317,8 @@ export default class ClientEngine extends ClientNetwork {
     this.companionSession?.dispose()
     this.companionState = null
     this.combatSession?.dispose()
+    this.creationSession?.dispose()
+    this.creationState = null
     this.combatState = null
     for (const entity of this.combatEntities?.values() || []) delete entity.combatLife
     this.combatEntities?.clear(); this.combatPoseStarts?.clear(); this.combatProjection = undefined
@@ -446,6 +450,7 @@ export default class ClientEngine extends ClientNetwork {
         ...(this.inventoryState.equipment ? { equipment: structuredClone(this.inventoryState.equipment) } : {}),
         items: this.inventoryState.items?.map( (item)=>({...item}))}:null,
       equipment: this.inventoryState?.equipment ? structuredClone(this.inventoryState.equipment) : null,
+      creation: this.creationState ? structuredClone(this.creationState) : null,
       combat: this.combatState ? structuredClone(this.combatState) : null,
       combatPublic: this.combatProjection ? structuredClone(this.combatProjection) : null,
       travel: this.travelState ? structuredClone(this.travelState) : null,
@@ -579,6 +584,18 @@ export default class ClientEngine extends ClientNetwork {
     return this.characterSession
   }
 
+  private getCreationSession(): CreationSession { return this.creationSession ||= new CreationSession(this) }
+  refreshCreation() { return this.getCreationSession().refresh() }
+  previewCharacter(build: CreationBuild) { return this.getCreationSession().preview(build) }
+  createCharacter(build: CreationBuild) { return this.getCreationSession().create(build) }
+  async refreshCreatedCharacterPrivateViews(): Promise<void> {
+    if (this.authorityState.creationRequired) return
+    await this.refreshInventory()
+    await this.getConversationSession().fetchJournal()
+    await this.getCompanionSession().fetch()
+    if (this.authorityState.combat) await this.getCombatSession().fetch()
+  }
+
   refreshCharacter() { return this.getCharacterSession().refresh() }
   spendCharacterPoint(statId: string) { return this.getCharacterSession().buy(statId) }
   private getCompanionSession(): CompanionSession { return this.companionSession ||= new CompanionSession(this) }
@@ -668,6 +685,7 @@ export default class ClientEngine extends ClientNetwork {
         if (this.pendingMapSnapshot) continue
         this.scene.sortGroup(map.objectGroup)
         this.scene.setCameraLocation(this.player.base.location)
+        if (!this.authorityState.creationRequired) {
         await this.refreshInventory({ allowMapActivation: true })
         if (this.stopped || generation !== this.mapGeneration) return
         if (this.pendingMapSnapshot) continue
@@ -676,6 +694,7 @@ export default class ClientEngine extends ClientNetwork {
         await this.getCompanionSession().fetch()
         if (this.pendingMapSnapshot) continue
         if (this.authorityState.combat) await this.getCombatSession().fetch()
+        }
         if (this.stopped || generation !== this.mapGeneration) return
         } catch (error) {
           if (this.stopped || generation !== this.mapGeneration) return
@@ -830,9 +849,9 @@ export default class ClientEngine extends ClientNetwork {
     } finally { if (preparing) this.preparingMovement = false }
   }
 
-  readPrivateInventory(value: unknown, revision: number): InventoryState {
+  readPrivateInventory(value: unknown, revision: number, { receiptOnly = false } = {}): InventoryState {
     if (!isRecord(value) || value.ownerId !== this.player.sourcePath ||
-        !Number.isSafeInteger(revision) || (revision < (this.ownershipRevision || 0) || isSupersededRevision(this.authorityState, revision))) {
+        !Number.isSafeInteger(revision) || !receiptOnly && (revision < (this.ownershipRevision || 0) || isSupersededRevision(this.authorityState, revision))) {
       throw new Error('Local server supplied invalid private inventory')
     }
     const items = privateItems(value.items)
@@ -856,6 +875,7 @@ export default class ClientEngine extends ClientNetwork {
 
   async refreshInventory({ allowMapActivation = false } = {}): Promise<InventoryState | null | undefined> {
     if (!this.authority || !this.ready || !this.player || this.stopped) throw new Error('Local player is not ready')
+    if (this.authorityState.creationRequired) throw Object.assign(new Error('Create your character before beginning the game'), { code: 'CREATION_REQUIRED' })
     if (!allowMapActivation && (this.mapLoading || this.mapActivationPending)) throw Object.assign(new Error('A map is loading'), { code: 'BUSY' })
     if (this.inventoryRequest) return this.inventoryRequest.promise
     const request: InventoryRequest = { epoch: this.inventoryEpoch || 0 }
@@ -1154,8 +1174,10 @@ export default class ClientEngine extends ClientNetwork {
   }
 
   assertAuthorityCommandReady({ allowPaused = false, allowGroundRequest = false, allowConversationRequest = false,
-    allowCombatAction = false, allowUnable = false, allowCombatRequest = false } = {}) {
+    allowCombatAction = false, allowUnable = false, allowCombatRequest = false, allowCreation = false, allowCreationRequest = false } = {}) {
     if (!this.authority || !this.ready || !this.player || this.stopped) throw new Error('Local player is not ready')
+    if (this.authorityState.creationRequired && !allowCreation) throw Object.assign(new Error('Create your character before beginning the game'), { code: 'CREATION_REQUIRED' })
+    if (this.creationSession?.busy && !allowCreationRequest) throw Object.assign(new Error('A character creation request is in progress'), { code: 'BUSY' })
     if (this.mapLoading || this.mapActivationPending || this.travelRequest) throw Object.assign(new Error('A map transition is in progress'), { code: 'BUSY' })
     if (this.companionSession?.busy) throw Object.assign(new Error('A companion action is already in progress'), { code: 'BUSY' })
     if (this.combatSession?.busy && !allowCombatRequest) throw Object.assign(new Error('A combat request is already in progress'), { code: 'BUSY' })
@@ -1221,6 +1243,7 @@ export default class ClientEngine extends ClientNetwork {
     try {
       if (!this.authority || !this.ready || !this.player || this.stopped) throw new Error('Local player is not ready')
       if (this.mapLoading || this.mapActivationPending || this.travelRequest) throw Object.assign(new Error('A map transition is in progress'), { code: 'BUSY' })
+      if (this.authorityState.creationRequired || this.creationSession?.busy) throw Object.assign(new Error('Create your character before beginning the game'), { code: 'CREATION_REQUIRED' })
       if (typeof paused !== 'boolean') throw new Error('Pause state must be a boolean')
       if (this.pauseRequest || this.pausePending || this.checkpointRequest || this.checkpointPending || this.transferRequest || this.inventoryRequest || this.groundRequest || this.conversationRequest || this.journalRequest || this.characterRequest || this.companionSession?.busy || this.combatSession?.busy ||
           this.authorityState?.checkpoint?.busy) {
@@ -1293,7 +1316,7 @@ export default class ClientEngine extends ClientNetwork {
   async requestCheckpoint(action: 'save' | 'load') {
     let request: ActionRequest | undefined
     try {
-      this.assertAuthorityCommandReady({ allowPaused: true, allowCombatAction: true, allowUnable: true })
+      this.assertAuthorityCommandReady({ allowPaused: true, allowCombatAction: true, allowUnable: true, allowCreation: true })
       this.invalidateConversation()
       if (action === 'load') {
         this.clearContainerInspection()
@@ -1313,10 +1336,15 @@ export default class ClientEngine extends ClientNetwork {
         this.reconcileCheckpoint()
       })
       if (!this.ready || this.stopped) throw new Error('Client stopped during checkpoint completion')
-      if (action === 'load' && this.inventoryState) await this.refreshInventory()
-      if (action === 'load' && this.journalState) await this.getConversationSession().fetchJournal()
-      if (action === 'load' && this.companionSession) await this.companionSession.fetch()
-      if (action === 'load' && this.authorityState.combat) await this.getCombatSession().fetch()
+      if (action === 'load' && this.authorityState.creationRequired !== undefined) {
+        this.creationSession?.invalidate()
+        await this.getCreationSession().fetch()
+        if (!this.authorityState.creationRequired) await this.refreshCreatedCharacterPrivateViews()
+      }
+      if (action === 'load' && this.authorityState.creationRequired === undefined && this.inventoryState) await this.refreshInventory()
+      if (action === 'load' && this.authorityState.creationRequired === undefined && this.journalState) await this.getConversationSession().fetchJournal()
+      if (action === 'load' && this.authorityState.creationRequired === undefined && this.companionSession) await this.companionSession.fetch()
+      if (action === 'load' && this.authorityState.creationRequired === undefined && this.authorityState.combat) await this.getCombatSession().fetch()
       this.setCheckpointState(action, 'completed', action === 'save' ? 'Checkpoint saved.' : 'Checkpoint loaded.', completed.savedAt)
       return completed
     } catch (error) {
@@ -1738,6 +1766,7 @@ export default class ClientEngine extends ClientNetwork {
 
   applyAuthoritySnapshot(snapshot: AuthoritySnapshot) {
     if (this.stopped) return
+    if (snapshot.creationRequired !== undefined && typeof snapshot.creationRequired !== 'boolean' || this.authorityState?.creationRequired !== undefined && snapshot.creationRequired === undefined) throw new Error('Invalid authoritative creation phase')
     const travel = readTravelSnapshot(snapshot.travel, snapshot.mapId, snapshot.mapEpoch)
     if (this.ready && travel && snapshot.mapEpoch === this.activeMapEpoch && snapshot.mapId !== this.map.id) throw new Error('Authoritative map identity changed within its epoch')
     if (this.ready && this.map && travel && (this.mapLoading || snapshot.mapId !== this.map.id || snapshot.mapEpoch !== this.activeMapEpoch)) {
@@ -1788,7 +1817,7 @@ export default class ClientEngine extends ClientNetwork {
     this.getConversationSession().observe(snapshot, actor)
     this.getCharacterSession().observe(snapshot, actor)
     this.companionSession?.observe(snapshot)
-    if (combat) this.getCombatSession().observe(combat, snapshot)
+    if (combat && !snapshot.creationRequired) this.getCombatSession().observe(combat, snapshot)
     if (snapshot.pause &&( typeof snapshot.pause.supported !== 'boolean' || typeof snapshot.pause.paused !== 'boolean')) {
       throw new Error('Local server supplied an invalid pause state')
     }
@@ -1867,6 +1896,11 @@ export default class ClientEngine extends ClientNetwork {
     this.authorityVisualReady = (async()=>{
       do {
         const requested = this.authorityAnimation, signature = identity(), appearance = this.authorityAppearance
+        if (appearance?.body !== undefined) {
+          Object.defineProperty(visual, 'race', { value: appearance.body, writable: true, configurable: true, enumerable: true })
+          Object.defineProperty(visual, 'gender', { value: appearance.gender, writable: true, configurable: true, enumerable: true })
+          Object.defineProperty(visual, 'artIdentityVersion', { value: appearance.artIdentityVersion, writable: true, configurable: true, enumerable: true })
+        }
         if (appearance) for (const key of ['armor', 'variant', 'weapon', 'shield'] as const) {
           Object.defineProperty(visual, key, { value: appearance[key], writable: true, configurable: true, enumerable: true })
         }

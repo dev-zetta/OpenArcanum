@@ -1,3 +1,5 @@
+import { ATTRIBUTE_IDS, ATTRIBUTES, type AttributeId } from '../../../../@openarcanum/agate/src/shared/character/NeutralStats'
+import type { CreationBuild, CreationState } from '../../../types/runtime'
 import type { ScriptMessageState } from '../../../../@openarcanum/agate/src/client/ClientScriptTypes'
 import Component, { setComponentTemplate } from '@ember/component'
 import { service } from '@ember/service'
@@ -35,11 +37,14 @@ class GameRender extends Component {
   @computed('dataStatus.moduleId')
   get travelWorkshop() { return this.dataStatus.moduleId === 'travel-workshop' }
 
-  @computed('perceptionWorkshop', 'combatWorkshop', 'travelWorkshop')
-  get ownedWorkshopName() { return this.perceptionWorkshop ? 'Perception workshop' : this.combatWorkshop ? 'Combat workshop' : this.travelWorkshop ? 'Travel workshop' : 'Inventory workshop' }
+  @computed('dataStatus.moduleId')
+  get creationWorkshop() { return this.dataStatus.moduleId === 'creation-workshop' }
 
-  @computed('perceptionWorkshop', 'combatWorkshop', 'travelWorkshop')
-  get ownedWorkshopLabel() { return this.perceptionWorkshop ? 'perception workshop' : this.combatWorkshop ? 'combat workshop' : this.travelWorkshop ? 'travel workshop' : 'inventory workshop' }
+  @computed('perceptionWorkshop', 'combatWorkshop', 'travelWorkshop', 'creationWorkshop')
+  get ownedWorkshopName() { return this.perceptionWorkshop ? 'Perception workshop' : this.combatWorkshop ? 'Combat workshop' : this.travelWorkshop ? 'Travel workshop' : this.creationWorkshop ? 'Character creation workshop' : 'Inventory workshop' }
+
+  @computed('perceptionWorkshop', 'combatWorkshop', 'travelWorkshop', 'creationWorkshop')
+  get ownedWorkshopLabel() { return this.perceptionWorkshop ? 'perception workshop' : this.combatWorkshop ? 'combat workshop' : this.travelWorkshop ? 'travel workshop' : this.creationWorkshop ? 'character creation workshop' : 'inventory workshop' }
 
   @computed('running', 'starting', 'error')
   get runtimeState() {
@@ -75,6 +80,12 @@ class GameRender extends Component {
   conversationPending: { action: 'begin' | 'reply'; value: string } | null = null
   journal: JournalState | null = null
   journalPending: object | null = null
+  creation: CreationState | null = null
+  creationName = ''
+  creationChoiceId = ''
+  creationPortraitId = ''
+  creationAllocation = Object.fromEntries(ATTRIBUTE_IDS.map(id => [id, 0])) as CreationBuild['allocation']
+  creationPending: object | null = null
   character: CharacterState | null = null
   characterPending: object | null = null
   companions: CompanionState | null = null
@@ -86,6 +97,58 @@ class GameRender extends Component {
   travel: TravelState | null = null
   selectedTravelId = ''
   travelPending: object | null = null
+
+  @computed('creation', 'creationPending')
+  get creationRequired() { return this.creation?.supported === true && this.creation.required }
+
+  @computed('creation.status', 'creationPending')
+  get creationBusy() { return !!this.creationPending || this.creation?.status === 'pending' }
+
+  @computed('creation', 'creationChoiceId')
+  get creationChoices() { return this.creation?.supported ? this.creation.choices.map(choice => ({ ...choice, id: `${choice.race}:${choice.gender}`, selected: `${choice.race}:${choice.gender}` === this.creationChoiceId })) : [] }
+
+  @computed('creationChoices', 'creationChoiceId')
+  get selectedCreationChoice() { return this.creationChoices.find(choice => choice.id === this.creationChoiceId) }
+
+  @computed('selectedCreationChoice', 'creationPortraitId')
+  get creationPortraits() { return this.selectedCreationChoice?.portraits.map(portrait => ({ ...portrait, selected: portrait.id === this.creationPortraitId })) || [] }
+
+  @computed('creationPortraits', 'creationPortraitId')
+  get creationPortraitUrl() { const portrait = this.creationPortraits.find(portrait => portrait.id === this.creationPortraitId); return portrait ? getAGate()?.getAppUrl(portrait.path) : undefined }
+
+  @computed('creationAllocation')
+  get creationUnspent() { return 5 - ATTRIBUTE_IDS.reduce((sum, id) => sum + this.creationAllocation[id], 0) }
+
+  @computed('creationName', 'selectedCreationChoice', 'creationPortraitId', 'creationAllocation')
+  get creationBuild(): CreationBuild | null {
+    const choice = this.selectedCreationChoice, name = this.creationName.trim()
+    if (!choice || !name || name.length > 40 || /[\x00-\x1f\x7f]/.test(name) || !choice.portraits.some(portrait => portrait.id === this.creationPortraitId)) return null
+    return { name, race: choice.race, gender: choice.gender, portraitId: this.creationPortraitId, backgroundId: 0, allocation: { ...this.creationAllocation } }
+  }
+
+  @computed('creation.preview', 'creationBuild')
+  get creationPreview() { return this.creation?.preview && this.creationBuild && JSON.stringify(this.creation.preview.build) === JSON.stringify(this.creationBuild) ? this.creation.preview : null }
+
+  @computed('creationBusy', 'creationBuild')
+  get creationPreviewDisabled() { return this.creationBusy || !this.creationBuild }
+
+  @computed('creationBusy', 'creationPreview')
+  get creationAcceptDisabled() { return this.creationBusy || !this.creationPreview }
+
+  @computed('selectedCreationChoice', 'creationAllocation', 'creationUnspent', 'creationBusy', 'creationPreview')
+  get creationAttributes() { return ATTRIBUTE_IDS.map(id => ({ id, label: ATTRIBUTES.find(row => row.id === id)!.label,
+    base: this.selectedCreationChoice?.attributes[id], maximum: this.selectedCreationChoice?.maximums[id], allocated: this.creationAllocation[id],
+    effective: this.creationPreview?.attributes[id], increaseDisabled: this.creationBusy || this.creationUnspent <= 0 || !this.selectedCreationChoice || this.selectedCreationChoice.attributes[id] + this.creationAllocation[id] >= this.selectedCreationChoice.maximums[id],
+    decreaseDisabled: this.creationBusy || this.creationAllocation[id] <= 0 })) }
+
+  @computed('creationPreview')
+  get creationTraitSkills() {
+    const labels: Record<string, string> = { repair: 'Repair', firearms: 'Firearms', picklock: 'Pick locks', armtrap: 'Disarm traps', haggle: 'Haggle', prowling: 'Prowling', dodge: 'Dodge', melee: 'Melee' }
+    return Object.entries(this.creationPreview?.traits.skills || {}).map(([id, value]) => ({ id, label: labels[id] || id, value }))
+  }
+
+  @computed('checkpointBusy', 'creationBusy')
+  get creationLoadDisabled() { return this.checkpointBusy || this.creationBusy }
 
   @computed('travel.status', 'travelPending')
   get travelBusy() { return !!this.travelPending || this.travel?.status === 'loading' || this.travel?.status === 'pending' }
@@ -133,8 +196,8 @@ class GameRender extends Component {
   @computed('combatTargets', 'selectedCombatId')
   get selectedCombatTarget() { return this.combatTargets.find(target => target.id === this.selectedCombatId) }
 
-  @computed('checkpointBusy', 'interactionBusy', 'pauseBusy', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy', 'travelBusy')
-  get combatControlsBusy() { return this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy || this.travelBusy }
+  @computed('creationRequired', 'creationBusy', 'checkpointBusy', 'interactionBusy', 'pauseBusy', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy', 'travelBusy')
+  get combatControlsBusy() { return this.creationRequired || this.creationBusy || this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy || this.travelBusy }
 
   @computed('combatControlsBusy', 'combatUnable', 'combatActing', 'pause.paused', 'pause.moving', 'selectedCombatTarget.attackable')
   get attackDisabled() { return this.combatControlsBusy || this.combatUnable || this.combatActing || this.pause?.paused === true || this.pause?.moving === true || !this.selectedCombatTarget?.attackable }
@@ -191,8 +254,8 @@ class GameRender extends Component {
   @computed('characterValuesAvailable', 'character.attributes')
   get characterAttributes() { return this.character?.status === 'ready' && this.character.supported ? this.character.attributes || [] : [] }
 
-  @computed('checkpointBusy', 'interactionBusy', 'pauseBusy', 'pause.moving', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy', 'travelBusy')
-  get journalControlsBusy() { return this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.pause?.moving === true || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy || this.travelBusy }
+  @computed('creationRequired', 'creationBusy', 'checkpointBusy', 'interactionBusy', 'pauseBusy', 'pause.moving', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy', 'travelBusy')
+  get journalControlsBusy() { return this.creationRequired || this.creationBusy || this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.pause?.moving === true || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy || this.travelBusy }
 
   @computed('doors', 'selectedDoorId')
   get doorChoices() {
@@ -310,20 +373,21 @@ class GameRender extends Component {
   @computed('pause.status')
   get pauseBusy() { return this.pause?.status === 'pending' }
 
-  @computed('checkpointBusy', 'interactionBusy', 'pauseBusy', 'pause.paused', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy', 'combatUnable', 'combatActing', 'travelBusy')
-  get controlsBusy() { return this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.pause?.paused === true || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy || this.combatUnable || this.combatActing || this.travelBusy }
+  @computed('creationRequired', 'creationBusy', 'checkpointBusy', 'interactionBusy', 'pauseBusy', 'pause.paused', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy', 'combatUnable', 'combatActing', 'travelBusy')
+  get controlsBusy() { return this.creationRequired || this.creationBusy || this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.pause?.paused === true || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy || this.combatUnable || this.combatActing || this.travelBusy }
 
-  @computed('checkpointBusy', 'interactionBusy', 'pauseBusy', 'pause.moving', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy', 'travelBusy')
-  get checkpointControlsBusy() { return this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.pause?.moving === true || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy || this.travelBusy }
+  @computed('creationBusy', 'checkpointBusy', 'interactionBusy', 'pauseBusy', 'pause.moving', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy', 'travelBusy')
+  get checkpointControlsBusy() { return this.creationBusy || this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.pause?.moving === true || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy || this.travelBusy }
 
-  @computed('checkpointBusy', 'pauseBusy', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy', 'travelBusy')
-  get pauseControlsBusy() { return this.checkpointBusy || this.pauseBusy || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy || this.travelBusy }
+  @computed('creationRequired', 'creationBusy', 'checkpointBusy', 'pauseBusy', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy', 'travelBusy')
+  get pauseControlsBusy() { return this.creationRequired || this.creationBusy || this.checkpointBusy || this.pauseBusy || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy || this.travelBusy }
 
   dataStatus: DataStatus
   declare client: GameClient
   declare gameEngine: GameEngine
   declare startupAbort: AbortController
   declare stopLocalServer: (() => Promise<unknown> | undefined) | undefined
+  declare onBeforeUnload: (() => void) | undefined
   declare onWindowResize: (() => void) | undefined
   declare onRuntimeError: ((error: Error) => void) | undefined
   declare onInteractionsUpdated: (doors: ClientEvents['World:InteractionsUpdated']) => void
@@ -338,6 +402,7 @@ class GameRender extends Component {
   declare onConversationTargetsUpdated: (targets: ClientEvents['World:ConversationTargetsUpdated'] | undefined) => void
   declare onConversationUpdated: (conversation: ClientEvents['Player:ConversationUpdated']) => void
   declare onJournalUpdated: (journal: ClientEvents['Player:JournalUpdated']) => void
+  declare onCreationUpdated: (state: ClientEvents['Player:CreationUpdated']) => void
   declare onCharacterUpdated: (character: ClientEvents['Player:CharacterUpdated']) => void
   declare onCompanionsUpdated: (state: ClientEvents['Player:CompanionsUpdated']) => void
   declare onCombatUpdated: (state: ClientEvents['Player:CombatUpdated']) => void
@@ -360,7 +425,16 @@ class GameRender extends Component {
   async startGame() {
     if (this.starting || this.running || !this.dataStatus.ready) return
     this.setProperties({ starting: true, error: null })
-    this.startupAbort = new AbortController()
+    this.removeBeforeUnloadListener()
+    const startupAbort = this.startupAbort = new AbortController()
+    this.onBeforeUnload = () => {
+      startupAbort.abort()
+      // Close the replica before navigation invalidates its local host lease.
+      // Ember element teardown may run after that host has already exited.
+      const client = this.gameEngine?.client || this.client
+      client?.stop()
+    }
+    window.addEventListener('beforeunload', this.onBeforeUnload)
     const desktop = window.openArcanumDesktop
     const requestId = crypto.randomUUID()
     this.stopLocalServer = () => desktop?.stopLocalServer?.(requestId)
@@ -372,28 +446,29 @@ class GameRender extends Component {
       const canvas = this.element?.querySelector('canvas')
       if (!canvas) throw new Error('The game canvas is unavailable')
       if (!ownedModule) await loadGuiStylesheet(runtime.getAppUrl('gui/gui-images.css'))
-      if (this.isDestroying || this.isDestroyed) return
+      if (startupAbort.signal.aborted || this.isDestroying || this.isDestroyed) return
       if (!desktop?.startLocalServer) throw new Error('The desktop local server bridge is unavailable')
       const authoritySession = await desktop.startLocalServer(requestId)
-      if (this.isDestroying || this.isDestroyed) {
+      if (startupAbort.signal.aborted || this.isDestroying || this.isDestroyed) {
         await this.stopLocalServer?.()
         return
       }
       this.gameEngine = runtime.createEngine()
       this.client = await this.gameEngine.createClient(canvas, {
         standaloneMode: true,
-        ...(ownedModule ? { moduleId: this.dataStatus.moduleId === 'perception-workshop' ? 'perception-workshop' : this.dataStatus.moduleId === 'combat-workshop' ? 'combat-workshop' : this.dataStatus.moduleId === 'travel-workshop' ? 'travel-workshop' : 'inventory-workshop', authoredGui: false } : {}),
+        ...(ownedModule ? { moduleId: this.dataStatus.moduleId === 'perception-workshop' ? 'perception-workshop' : this.dataStatus.moduleId === 'combat-workshop' ? 'combat-workshop' : this.dataStatus.moduleId === 'travel-workshop' ? 'travel-workshop' : this.dataStatus.moduleId === 'creation-workshop' ? 'creation-workshop' : 'inventory-workshop', authoredGui: false } : {}),
         mapId: this.dataStatus.mapId,
         authoritySession,
         scriptManifestPath: desktop.config.scriptManifestPath,
-        signal: this.startupAbort.signal
+        signal: startupAbort.signal
       })
-      if (this.isDestroying || this.isDestroyed) {
+      if (startupAbort.signal.aborted || this.isDestroying || this.isDestroyed) {
         this.client.stop()
         await this.stopLocalServer?.()
         return
       }
       this.onRuntimeError = error => {
+        this.removeBeforeUnloadListener()
         this.removeInteractionListeners()
         if (!this.isDestroying && !this.isDestroyed) this.setProperties({ error: errorMessage(error), running: false })
         desktop?.stopLocalServer(requestId).catch(error => console.error('Local server shutdown failed', error))
@@ -487,6 +562,16 @@ class GameRender extends Component {
       this.onConversationTargetsUpdated(this.client.authorityState?.conversationTargets)
       if (this.client.conversationState) this.onConversationUpdated(this.client.conversationState)
       if (this.client.journalState) this.onJournalUpdated(this.client.journalState)
+      this.onCreationUpdated = state => {
+        if (this.isDestroying || this.isDestroyed) return
+        this.set('creation', state ? structuredClone(state) : null)
+        if (state?.supported && state.required && !this.creationChoices.some(choice => choice.id === this.creationChoiceId)) {
+          const choice = state.choices[0]
+          this.setProperties({ creationChoiceId: choice ? `${choice.race}:${choice.gender}` : '', creationPortraitId: choice?.portraits[0]?.id || '' })
+        }
+      }
+      this.client.events.on('Player:CreationUpdated', this.onCreationUpdated)
+      if (this.client.creationState) this.onCreationUpdated(this.client.creationState)
       this.onCharacterUpdated = character => {
         if (this.isDestroying || this.isDestroyed) return
         this.set('character', character || null)
@@ -529,14 +614,50 @@ class GameRender extends Component {
       this.onWindowResize = () => this.client.emitUI('window.resize')
       window.addEventListener('resize', this.onWindowResize)
     } catch (error) {
+      this.removeBeforeUnloadListener()
       this.gameEngine?.client?.stop()
       await this.stopLocalServer?.()?.catch(error => console.error('Local server shutdown failed', error))
-      if (this.isDestroying || this.isDestroyed) return
+      if (startupAbort.signal.aborted || this.isDestroying || this.isDestroyed) return
       console.error('Game startup failed', error)
       if (!this.isDestroying && !this.isDestroyed) this.set('error', errorMessage(error))
     } finally {
       if (!this.isDestroying && !this.isDestroyed) this.set('starting', false)
     }
+  }
+
+  @action
+  editCreationName(event: Event) { this.set('creationName', (event.target as HTMLInputElement).value) }
+
+  @action
+  selectCreationChoice(event: Event) {
+    const id = (event.target as HTMLSelectElement).value, choice = this.creationChoices.find(choice => choice.id === id)
+    if (!choice || this.creationBusy) return
+    this.setProperties({ creationChoiceId: id, creationPortraitId: choice.portraits[0]?.id || '', creationAllocation: Object.fromEntries(ATTRIBUTE_IDS.map(id => [id, 0])) as CreationBuild['allocation'] })
+  }
+
+  @action
+  selectCreationPortrait(event: Event) { this.set('creationPortraitId', (event.target as HTMLSelectElement).value) }
+
+  @action
+  adjustCreationAttribute(id: AttributeId, delta: number) {
+    const row = this.creationAttributes.find(row => row.id === id)
+    if (!row || delta === 1 && row.increaseDisabled || delta === -1 && row.decreaseDisabled || ![-1, 1].includes(delta)) return
+    this.set('creationAllocation', { ...this.creationAllocation, [id]: this.creationAllocation[id] + delta })
+  }
+
+  @action
+  async previewCharacter() { return this.submitCreation('preview') }
+
+  @action
+  async acceptCharacter() { return this.submitCreation('create') }
+
+  private async submitCreation(action: 'preview' | 'create') {
+    const build = this.creationBuild
+    if (!this.running || !build || (action === 'preview' ? this.creationPreviewDisabled : this.creationAcceptDisabled)) return
+    const request = {}; this.set('creationPending', request)
+    try { await (action === 'preview' ? this.client.previewCharacter(build) : this.client.createCharacter(build)) }
+    catch (error) { if (!this.isDestroying && !this.isDestroyed && this.running && this.creation) this.set('creation', { ...this.creation, status: 'rejected', message: errorMessage(error), preview: undefined }) }
+    finally { if (!this.isDestroying && !this.isDestroyed && this.creationPending === request) this.set('creationPending', null) }
   }
 
   @action
@@ -868,14 +989,21 @@ class GameRender extends Component {
     if (this.onConversationTargetsUpdated) this.client.events.off('World:ConversationTargetsUpdated', this.onConversationTargetsUpdated)
     if (this.onConversationUpdated) this.client.events.off('Player:ConversationUpdated', this.onConversationUpdated)
     if (this.onJournalUpdated) this.client.events.off('Player:JournalUpdated', this.onJournalUpdated)
+    if (this.onCreationUpdated) this.client.events.off('Player:CreationUpdated', this.onCreationUpdated)
     if (this.onCharacterUpdated) this.client.events.off('Player:CharacterUpdated', this.onCharacterUpdated)
     if (this.onCompanionsUpdated) this.client.events.off('Player:CompanionsUpdated', this.onCompanionsUpdated)
     if (this.onCombatUpdated) this.client.events.off('Player:CombatUpdated', this.onCombatUpdated)
     if (this.onTravelUpdated) this.client.events.off('World:TravelUpdated', this.onTravelUpdated)
   }
 
+  removeBeforeUnloadListener() {
+    if (this.onBeforeUnload) window.removeEventListener('beforeunload', this.onBeforeUnload)
+    this.onBeforeUnload = undefined
+  }
+
   willDestroyElement() {
     this.startupAbort?.abort()
+    this.removeBeforeUnloadListener()
     if (this.onWindowResize) window.removeEventListener('resize', this.onWindowResize)
     const client = this.client || this.gameEngine?.client
     this.removeInteractionListeners()

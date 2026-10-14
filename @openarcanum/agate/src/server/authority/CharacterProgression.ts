@@ -1,6 +1,9 @@
 import { exactKeys, integer, record, type ActorEntity, type OwnWrite } from './AuthorityTypes'
 import type { Attributes, AttributeId } from '../../shared/character/NeutralStats'
 import { ATTRIBUTES, ATTRIBUTE_IDS, validAttributes, copyAttributes, deriveNeutralStats } from '../../shared/character/NeutralStats'
+import { creationChoices, creationIdentity, creationMaximums, creationTraits, copyEffectiveAttributes, deriveCreatedStats,
+  effectiveCreationAttributes, previewCreation, rawCreationCaps, validEffectiveAttributes,
+  type CreationBuild, type CreationRules, type CreationView } from '../../shared/character/CharacterCreation'
 
 // Fixed reviewed xp_level.mes thresholds, levels 1 through 50. The level-51
 // sentinel is deliberately excluded: manual page 21 says level 50, while CE's
@@ -33,18 +36,21 @@ const validBaseline = (state: unknown): state is Baseline => exactKeys(state, ba
 const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ?
   Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical((value as Record<string, unknown>)[key])])) : value
 const equalField = (left: unknown, right: unknown) => typeof left === 'object' ? JSON.stringify(canonical(left)) === JSON.stringify(canonical(right)) : left === right
-const same = (left: ProgressionState, right: ProgressionState) => stateKeys.every(key => equalField(left[key], right[key]))
+const keysOf = (state: ProgressionState): (keyof ProgressionState)[] => [...stateKeys, ...(Object.hasOwn(state, 'creation') ? ['creation' as const] : [])]
+const same = (left: ProgressionState, right: ProgressionState) => keysOf(right).every(key => equalField(left[key], right[key]))
 const copyHistory = (history: readonly ProgressionEvent[]): ProgressionEvent[] => history.map(event => ({ ...event }))
 const copy = (state: ProgressionState): ProgressionState => ({ experiencePoints: state.experiencePoints, level: state.level, unspentPoints: state.unspentPoints,
-  attributes: copyAttributes(state.attributes), history: copyHistory(state.history) })
-const freezeState = (state: ProgressionState): ProgressionState => ({ ...state, attributes: Object.freeze(copyAttributes(state.attributes)),
+  attributes: copyEffectiveAttributes(state.attributes), history: copyHistory(state.history),
+  ...(Object.hasOwn(state, 'creation') ? { creation: state.creation ? { ...state.creation, allocation: { ...state.creation.allocation } } : null } : {}) })
+const freezeState = (state: ProgressionState): ProgressionState => ({ ...state, attributes: Object.freeze(copyEffectiveAttributes(state.attributes)),
+  ...(Object.hasOwn(state, 'creation') ? { creation: state.creation ? Object.freeze({ ...state.creation, allocation: Object.freeze({ ...state.creation.allocation }) }) : null } : {}),
   history: Object.freeze(copyHistory(state.history).map(event => Object.freeze(event))) })
 export const MAX_PROGRESSION_EVENTS = 256
 
 interface Counters { experiencePoints: number; level: number; unspentPoints: number }
 interface Baseline extends Counters { attributes: Attributes }
 export type ProgressionEvent = { kind: 'quest'; questId: string } | { kind: 'attribute'; statId: AttributeId } | { kind: 'encounter'; encounterId: string }
-export interface ProgressionState extends Baseline { history: readonly ProgressionEvent[] }
+export interface ProgressionState extends Baseline { history: readonly ProgressionEvent[]; creation?: CreationBuild | null }
 export interface QuestState { id: string; status: 'absent' | 'active' | 'completed' }
 export interface BoundQuest { definition: { rewardExperience?: number }; status: QuestState['status'] }
 const attributeId = (value: unknown): value is AttributeId => typeof value === 'string' && ATTRIBUTE_IDS.some(id => id === value)
@@ -63,7 +69,7 @@ export default class CharacterProgression {
   private encounterRewards: Readonly<Record<string, number>> = Object.freeze({})
   private encounterStates: () => readonly string[] = () => []
   private encountersBound = false
-  constructor(actor: ActorEntity, document: unknown = null) {
+  constructor(actor: ActorEntity, document: unknown = null, readonly creationRules: CreationRules | null = null) {
     this.actor = actor
     this.critter = actor.critter
     this.prototypeId = actor.base.prototype
@@ -79,7 +85,9 @@ export default class CharacterProgression {
     const baseline = record(document) && validBaseline(document.baseline) ? document.baseline : null
     this.baseline = this.supported && baseline ? Object.freeze({ ...baseline,
       attributes: Object.freeze(copyAttributes(baseline.attributes)) }) : null
-    this.state = this.baseline ? freezeState({ ...this.baseline, history: [] }) : null
+    if (creationRules && (!this.baseline || this.baseline.level !== 1 || this.baseline.experiencePoints !== 0 || this.baseline.unspentPoints !== 5 ||
+      ATTRIBUTE_IDS.some(id => this.baseline!.attributes[id] !== 8))) throw new Error('Creation requires the original level-one five-point raw baseline')
+    this.state = this.baseline ? freezeState({ ...this.baseline, history: [], ...(creationRules ? { creation: null } : {}) }) : null
     this.rewards = null
     this.questStates = null
   }
@@ -102,7 +110,7 @@ export default class CharacterProgression {
     this.encountersBound = true
   }
 
-  expected(quests: unknown, history: unknown = this.state?.history, encounters: unknown = this.encounterStates()): ProgressionState | null {
+  expected(quests: unknown, history: unknown = this.state?.history, encounters: unknown = this.encounterStates(), creation: unknown = this.state?.creation): ProgressionState | null {
     if (!this.rewards || !Array.isArray(quests) || quests.length !== Object.keys(this.rewards).length) throw failure()
     const seen = new Set<string>(), completed = new Set<string>()
     for (const row of quests) {
@@ -120,8 +128,16 @@ export default class CharacterProgression {
     }
     if (!Array.isArray(history) || history.length > MAX_PROGRESSION_EVENTS) throw failure()
     if (!this.baseline) throw failure()
-    const rewarded = new Set<string>(), rewardedEncounters = new Set<string>(), attributes = copyAttributes(this.baseline.attributes)
+    const preview = this.creationRules && creation !== null ? previewCreation(this.creationRules, creation) : null
+    if (this.creationRules && !preview && (history.length || completed.size || completedEncounters.size)) throw failure()
+    if (!this.creationRules && creation !== undefined) throw failure()
+    const rewarded = new Set<string>(), rewardedEncounters = new Set<string>()
+    const raw = preview ? Object.fromEntries(ATTRIBUTE_IDS.map(id => [id, 8 + preview.build.allocation[id]])) as Attributes : copyAttributes(this.baseline.attributes)
+    const attributes = preview ? { ...preview.attributes } : copyAttributes(this.baseline.attributes)
+    const caps = preview ? rawCreationCaps(preview.build.race, preview.build.gender) : Object.fromEntries(ATTRIBUTE_IDS.map(id => [id, 20])) as Attributes
+    const maximums = preview ? preview.maximums : caps
     let experience = this.baseline.experiencePoints, level = this.baseline.level, bank = this.baseline.unspentPoints
+    if (preview) bank = preview.unspentPoints
     for (const event of history) {
       if (record(event) && (event.kind === 'quest' || event.kind === 'encounter')) {
         let reward: number
@@ -142,41 +158,45 @@ export default class CharacterProgression {
         level = nextLevel
       } else if (record(event) && event.kind === 'attribute') {
         if (!exactKeys(event, ['kind', 'statId']) || !attributeId(event.statId) ||
-            attributes[event.statId] >= 20 || bank < 1) throw failure()
-        attributes[event.statId]++
+            raw[event.statId] >= caps[event.statId] || attributes[event.statId] >= maximums[event.statId] || bank < 1) throw failure()
+        raw[event.statId]++
+        attributes[event.statId] = preview ? effectiveCreationAttributes(preview.build.race, preview.build.gender, raw)[event.statId] : raw[event.statId]
         bank--
       } else throw failure()
     }
     if (rewarded.size !== completed.size || rewardedEncounters.size !== completedEncounters.size) throw failure()
-    return freezeState({ experiencePoints: experience, level, unspentPoints: bank, attributes, history: history as ProgressionEvent[] })
+    return freezeState({ experiencePoints: experience, level, unspentPoints: bank, attributes, history: history as ProgressionEvent[],
+      ...(this.creationRules ? { creation: preview?.build ?? null } : {}) })
   }
 
   validateCurrent() {
     const expected = this.expected(this.questStates?.(), this.state?.history)
     if (this.supported && (this.actor.sourcePath !== '16086.json' || this.actor.base.type !== 'Pc' ||
         this.actor.base.prototype !== this.prototypeId || this.actor.critter !== this.critter ||
-        this.critter.progressionSupported !== true || !exactKeys(this.state, stateKeys) ||
-        !validCounters(this.state) || !validAttributes(this.state!.attributes) || !expected || !same(this.state, expected))) throw failure()
+        this.critter.progressionSupported !== true || !exactKeys(this.state, this.creationRules ? [...stateKeys, 'creation'] : stateKeys) ||
+        !validCounters(this.state) || !(this.creationRules ? validEffectiveAttributes(this.state!.attributes) : validAttributes(this.state!.attributes)) || !expected || !same(this.state, expected))) throw failure()
     if (!this.supported && this.state !== null) throw failure()
     return expected
   }
 
   view() {
     this.validateCurrent()
-    if (!this.supported) return { kind: 'character', supported: false }
+    if (!this.supported) return { kind: 'character', supported: false } as { kind: 'character'; supported: false; experiencePoints?: never; level?: never; unspentPoints?: never; identity?: never; nextLevelExperience?: never; attributes?: never; derived?: never }
     const state = this.state!
+    const maximums = state.creation ? creationMaximums(state.creation.race, state.creation.gender) : null
     return { kind: 'character', supported: true, experiencePoints: state.experiencePoints, level: state.level, unspentPoints: state.unspentPoints,
+      ...(state.creation && this.creationRules ? { identity: creationIdentity(this.creationRules, state.creation) } : {}),
       nextLevelExperience: state.level === LEVEL_EXPERIENCE.length ? null : LEVEL_EXPERIENCE[state.level],
       attributes: ATTRIBUTES.map(({ id, label }) => {
-        const maximum = state.attributes[id] >= 20, affordable = state.unspentPoints >= 1
-        return { id, label, value: state.attributes[id], maximum: 20, pointCost: 1, canIncrease: !maximum && affordable,
+        const cap = maximums?.[id] ?? 20, maximum = state.attributes[id] >= cap, affordable = state.unspentPoints >= 1
+        return { id, label, value: state.attributes[id], maximum: cap, pointCost: 1, canIncrease: !this.creationRequired && !maximum && affordable,
           ...(maximum ? { reason: 'Attribute is at its maximum.' } : !affordable ? { reason: 'Not enough Character Points.' } : {}) }
-      }), derived: deriveNeutralStats(state.attributes, state.level) }
+      }), derived: this.derivedStats(state) }
   }
 
   writes(expected: ProgressionState): OwnWrite[] {
     const state = this.state!
-    return stateKeys.filter(key => !equalField(state[key], expected[key])).map(key => [state, key, expected[key]])
+    return keysOf(expected).filter(key => !equalField(state[key], expected[key])).map(key => [state, key, expected[key]])
   }
 
   transitionWrites(questId: string, status: 'active' | 'completed'): OwnWrite[] {
@@ -193,8 +213,10 @@ export default class CharacterProgression {
   purchaseWrites(statId: unknown): OwnWrite[] {
     this.validateCurrent()
     if (!this.supported) throw failure()
+    if (this.creationRequired) throw failure('CREATION_REQUIRED', 'Create a character before spending points in the world')
     if (!attributeId(statId)) throw failure('INVALID_COMMAND', 'Choose a supported base attribute')
-    if (this.state!.attributes[statId] >= 20) throw failure('ATTRIBUTE_AT_MAX', 'Attribute is at its maximum.')
+    const build = this.state!.creation, cap = build ? creationMaximums(build.race, build.gender)[statId] : 20
+    if (this.state!.attributes[statId] >= cap) throw failure('ATTRIBUTE_AT_MAX', 'Attribute is at its maximum.')
     if (this.state!.unspentPoints < 1) throw failure('INSUFFICIENT_POINTS', 'Not enough Character Points.')
     const history = [...copyHistory(this.state!.history), { kind: 'attribute', statId }]
     return this.writes(this.expected(this.questStates!(), history)!)
@@ -225,19 +247,20 @@ export default class CharacterProgression {
   /** Capacity is owned by the same verified character ledger as purchases. */
   carryCapacity(): number | null {
     const state = this.validateCurrent()
-    return state ? deriveNeutralStats(state.attributes, state.level).carryWeight : null
+    return state ? this.derivedStats(state).carryWeight : null
   }
 
   /** An infallible projection of the already committed character ledger. */
-  combatStats(): { attributes: Attributes; level: number } | null {
-    return this.state ? { attributes: copyAttributes(this.state.attributes), level: this.state.level } : null
+  combatStats(): ProgressionState | null {
+    return this.state ? copy(this.state) : null
   }
 
   checkpointCandidate(state: unknown, quests: unknown, encounters: unknown = this.encounterStates()): ProgressionState | null {
-    const expected = this.expected(quests, record(state) ? state.history : undefined, encounters)
+    const expected = this.expected(quests, record(state) ? state.history : undefined, encounters, record(state) ? state.creation : undefined)
     if (this.supported) {
       this.validateCurrent()
-      if (!exactKeys(state, stateKeys) || !validCounters(state) || !validAttributes(state.attributes) || !Array.isArray(state.history) || !expected || !same(state as ProgressionState, expected)) throw failure()
+      if (!exactKeys(state, this.creationRules ? [...stateKeys, 'creation'] : stateKeys) || !validCounters(state) ||
+        !(this.creationRules ? validEffectiveAttributes(state.attributes) : validAttributes(state.attributes)) || !Array.isArray(state.history) || !expected || !same(state as ProgressionState, expected)) throw failure()
       return expected
     }
     if (state !== null || expected !== null) throw failure()
@@ -246,12 +269,37 @@ export default class CharacterProgression {
 
   checkpointCarryCapacity(state: unknown, quests: unknown, encounters: unknown = this.encounterStates()): number | null {
     const candidate = this.checkpointCandidate(state, quests, encounters)
-    return candidate ? deriveNeutralStats(candidate.attributes, candidate.level).carryWeight : null
+    return candidate ? this.derivedStats(candidate).carryWeight : null
   }
 
   checkpointWrites(state: unknown, quests: unknown, encounters: unknown = this.encounterStates()): OwnWrite[] {
     const expected = this.checkpointCandidate(state, quests, encounters)
-    return expected ? stateKeys.map(key => [this.state!, key, expected[key]]) : []
+    return expected ? keysOf(expected).map(key => [this.state!, key, expected[key]]) : []
+  }
+
+  get creationRequired(): boolean { return this.creationRules !== null && this.state?.creation === null }
+  creationView(): CreationView {
+    this.validateCurrent()
+    return this.creationRules ? { kind: 'creation', supported: true, required: this.creationRequired,
+      choices: creationChoices(this.creationRules), identity: this.state?.creation ? creationIdentity(this.creationRules, this.state.creation) : null } : { kind: 'creation', supported: false }
+  }
+  previewCreation(build: unknown) {
+    this.validateCurrent()
+    if (!this.creationRules || !this.creationRequired) throw failure('CREATION_UNAVAILABLE', 'This character has already entered the world')
+    return previewCreation(this.creationRules, build)
+  }
+  creationWrites(build: unknown): OwnWrite[] {
+    const preview = this.previewCreation(build)
+    return this.writes(this.expected(this.questStates!(), [], [], preview.build)!)
+  }
+  derivedStats(state: Pick<ProgressionState, 'attributes' | 'level' | 'creation'>) {
+    return state.creation ? deriveCreatedStats(state.attributes, state.level) : deriveNeutralStats(state.attributes, state.level)
+  }
+  traits(state: ProgressionState | null = this.state) { return state?.creation ? creationTraits(state.creation.race, state.creation.gender, state.attributes) : null }
+  creationAppearance() {
+    const build = this.state?.creation
+    const appearance = build ? this.creationRules?.appearances.find(row => row.race === build.race && row.gender === build.gender) : null
+    return appearance ? { body: appearance.body, gender: appearance.artGender, artIdentityVersion: 1 as const } : undefined
   }
 
   clear() { this.state = null; this.rewards = null; this.questStates = null; this.encounterRewards = Object.freeze({}); this.encounterStates = () => [] }

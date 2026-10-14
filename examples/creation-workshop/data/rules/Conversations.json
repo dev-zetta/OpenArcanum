@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "quests": [
+    {
+      "id": "expedition-relic",
+      "title": "An expedition and a return",
+      "rewardExperience": 200,
+      "activeText": "Travel to the expedition, recover the relic and bring it back to the camp guide.",
+      "completedText": "The relic returned to camp. It remains yours."
+    }
+  ],
+  "conversations": [
+    {
+      "id": "travel-guide",
+      "targetId": "Travel camp/Sector/0/0/Npc/owned-travel-guide.mob.json",
+      "label": "Camp guide",
+      "questId": "expedition-relic",
+      "nodes": [
+        {
+          "id": "offer",
+          "text": "Our expedition lost contact with a guardian. Recover its relic and bring it back to camp.",
+          "options": [
+            {
+              "id": "accept",
+              "text": "I will return with the relic.",
+              "effect": "start"
+            },
+            {
+              "id": "leave",
+              "text": "Later.",
+              "effect": "close"
+            }
+          ]
+        },
+        {
+          "id": "active",
+          "text": "Have you brought the expedition relic back?",
+          "options": [
+            {
+              "id": "show",
+              "text": "Here is the relic.",
+              "effect": "complete",
+              "condition": {
+                "kind": "held-item",
+                "itemId": "Travel expedition/Sector/0/0/Generic/owned-travel-relic.json"
+              }
+            },
+            {
+              "id": "leave",
+              "text": "I am still looking.",
+              "effect": "close"
+            }
+          ]
+        },
+        {
+          "id": "completed",
+          "text": "Your expedition is complete. Keep the relic as proof of your return.",
+          "options": [
+            {
+              "id": "leave",
+              "text": "Goodbye.",
+              "effect": "close"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

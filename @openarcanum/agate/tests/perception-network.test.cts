@@ -87,7 +87,7 @@ test('schema11 restores private perception without sensing through live state; p
   await f.action('use', { targetId: DOOR_ID }); f.tick(2)
   const checkpoint = f.server.createCheckpoint()
   assert.ok('brains' in checkpoint.ai)
-  assert.equal(checkpoint.version, 14); assert.equal(checkpoint.ai.version, 4)
+  assert.equal(checkpoint.version, 15); assert.equal(checkpoint.ai.version, 4)
   assert.equal(checkpoint.ai.clockMs, checkpoint.scripts.engine.clockMs)
   assert.ok(checkpoint.ai.brains[0].lastSeen); assert.notEqual(checkpoint.ai.brains[0].movement, null)
   await f.command('pause')

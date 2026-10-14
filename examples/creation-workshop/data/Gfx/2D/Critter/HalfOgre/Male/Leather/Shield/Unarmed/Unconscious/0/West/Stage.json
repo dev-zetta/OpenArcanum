@@ -1,0 +1,72 @@
+{
+  "frames": {
+    "Critter/HalfOgre/Male/Leather/Shield/Unarmed/Unconscious/0/West/0": {
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 88
+      },
+      "center": {
+        "x": 32,
+        "y": 80
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 88
+      },
+      "trimmed": false
+    },
+    "Critter/HalfOgre/Male/Leather/Shield/Unarmed/Unconscious/0/West/1": {
+      "frame": {
+        "x": 64,
+        "y": 0,
+        "w": 64,
+        "h": 88
+      },
+      "center": {
+        "x": 32,
+        "y": 80
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 88
+      },
+      "trimmed": false
+    },
+    "Critter/HalfOgre/Male/Leather/Shield/Unarmed/Unconscious/0/West/2": {
+      "frame": {
+        "x": 128,
+        "y": 0,
+        "w": 64,
+        "h": 88
+      },
+      "center": {
+        "x": 32,
+        "y": 80
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 88
+      },
+      "trimmed": false
+    },
+    "Critter/HalfOgre/Male/Leather/Shield/Unarmed/Unconscious/0/West/3": {
+      "frame": {
+        "x": 192,
+        "y": 0,
+        "w": 64,
+        "h": 88
+      },
+      "center": {
+        "x": 32,
+        "y": 80
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 88
+      },
+      "trimmed": false
+    }
+  }
+}

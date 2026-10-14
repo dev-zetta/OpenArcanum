@@ -11,7 +11,8 @@
         <p>Equip your gear and draw your weapons before approaching the sparring opponent. Move beside an opponent, then attack or cancel before impact. Save a checkpoint before the fight; loading restores the encounter if you fall. All artwork and data are included.</p>
       {{else if this.travelWorkshop}}
         <p>Explore the camp and expedition. Walk onto an exit tile or choose an exit below to travel there. Your character, gear, quests and changes to each place persist. Checkpoints restore the whole expedition. All artwork and data are included.</p>
-      {{else}}<p>An original, bundled test room for movement, containers, keys, ground items and a guide with a small quest. Talk to the guide, accept the request and show the carried pebble. Try the armory to equip items and draw or stow your weapons. All artwork and data are included.</p>{{/if}}
+      {{else if this.creationWorkshop}}<p>Create an original race and gender combination, choose a portrait and allocate five Character Points. Continue with that character into the camp and expedition, retaining your identity, equipment, quests and world changes in checkpoints. All artwork and data are included.</p>
+    {{else}}<p>An original, bundled test room for movement, containers, keys, ground items and a guide with a small quest. Talk to the guide, accept the request and show the carried pebble. Try the armory to equip items and draw or stow your weapons. All artwork and data are included.</p>{{/if}}
     {{else}}
       <p>The engine and game interface are under active development. The supplied converted map, Bates Mansion Lev 2, can be tested locally. A playable campaign is not yet available.</p>
     {{/if}}
@@ -31,6 +32,75 @@
 {{/unless}}
 
 {{#if this.running}}
+  {{#if this.creationRequired}}
+    <div class="creation-overlay">
+      <section class="creation-panel" data-creation-panel aria-labelledby="creation-heading" aria-busy={{if this.creationBusy "true" "false"}}>
+        <h2 id="creation-heading">Create your character</h2>
+        <p>Choose a name, race, gender and portrait. Spend up to five Character Points; unused points remain available in the game.</p>
+        <div class="creation-identity">
+          <div>
+            <label for="creation-name">Name</label>
+            <input id="creation-name" type="text" maxlength="40" autocomplete="off" value={{this.creationName}} disabled={{this.creationBusy}} {{on "input" this.editCreationName}}>
+            <label for="creation-choice">Race and gender</label>
+            <select id="creation-choice" disabled={{this.creationBusy}} {{on "change" this.selectCreationChoice}}>
+              {{#each this.creationChoices as |choice|}}<option value={{choice.id}} selected={{choice.selected}}>{{choice.label}}</option>{{/each}}
+            </select>
+            <label for="creation-portrait">Portrait</label>
+            <select id="creation-portrait" disabled={{this.creationBusy}} {{on "change" this.selectCreationPortrait}}>
+              {{#each this.creationPortraits as |portrait|}}<option value={{portrait.id}} selected={{portrait.selected}}>{{portrait.label}}</option>{{/each}}
+            </select>
+            <p data-creation-age>Age: {{this.selectedCreationChoice.age}}</p><p>Background: No background</p>
+          </div>
+          {{#if this.creationPortraitUrl}}<img data-creation-portrait src={{this.creationPortraitUrl}} alt="Selected character portrait">{{/if}}
+        </div>
+        <p>Unspent Character Points: <strong data-creation-points>{{this.creationUnspent}}</strong></p>
+        <ul class="creation-attributes" data-creation-attributes>
+          {{#each this.creationAttributes as |attribute|}}
+            <li data-creation-stat={{attribute.id}}>
+              <span>{{attribute.label}} <small>Base {{attribute.base}} · Maximum {{attribute.maximum}}</small></span>
+              <div><button type="button" data-action="creation-decrease" data-stat-id={{attribute.id}} aria-label={{concat "Refund " attribute.label}} disabled={{attribute.decreaseDisabled}} {{on "click" (fn this.adjustCreationAttribute attribute.id -1)}}>−</button>
+              <strong data-creation-allocated>{{attribute.allocated}}</strong>
+              <button type="button" data-action="creation-increase" data-stat-id={{attribute.id}} aria-label={{concat "Allocate " attribute.label}} disabled={{attribute.increaseDisabled}} {{on "click" (fn this.adjustCreationAttribute attribute.id 1)}}>+</button>
+              {{#if this.creationPreview}}<span data-creation-effective>{{attribute.effective}}</span>{{/if}}</div>
+            </li>
+          {{/each}}
+        </ul>
+        {{#if this.creationPreview}}
+          <dl class="creation-derived" data-creation-preview>
+            <div><dt>Maximum health</dt><dd data-creation-derived="maxHealth">{{this.creationPreview.derived.maxHealth}}</dd></div>
+            <div><dt>Maximum fatigue</dt><dd data-creation-derived="maxFatigue">{{this.creationPreview.derived.maxFatigue}}</dd></div>
+            <div><dt>Carry capacity (stone)</dt><dd data-creation-derived="carryWeight">{{this.creationPreview.derived.carryWeight}}</dd></div>
+            <div><dt>Damage bonus</dt><dd data-creation-derived="damageBonus">{{this.creationPreview.derived.damageBonus}}</dd></div>
+            <div><dt>Speed</dt><dd data-creation-derived="speed">{{this.creationPreview.derived.speed}}</dd></div>
+            <div><dt>Armor class adjustment</dt><dd data-creation-derived="armorClassAdjustment">{{this.creationPreview.derived.armorClassAdjustment}}</dd></div>
+            <div><dt>Heal rate</dt><dd data-creation-derived="healRate">{{this.creationPreview.derived.healRate}}</dd></div>
+            <div><dt>Poison recovery</dt><dd data-creation-derived="poisonRecovery">{{this.creationPreview.derived.poisonRecovery}}</dd></div>
+            <div><dt>Reaction modifier</dt><dd data-creation-derived="reactionModifier">{{this.creationPreview.derived.reactionModifier}}</dd></div>
+            <div><dt>Maximum followers</dt><dd data-creation-derived="maxFollowers">{{this.creationPreview.derived.maxFollowers}}</dd></div>
+            <div><dt>Magic / technology aptitude</dt><dd data-creation-trait="magicTechAptitude">{{this.creationPreview.traits.magicTechAptitude}}</dd></div>
+            <div><dt>Normal resistance</dt><dd>{{this.creationPreview.traits.normalResistance}}</dd></div>
+            <div><dt>Poison resistance</dt><dd>{{this.creationPreview.traits.poisonResistance}}</dd></div>
+          </dl>
+          <details data-creation-traits>
+            <summary>Racial traits and skill modifiers</summary>
+            <dl class="creation-derived">
+              <div><dt>Critical hit chance adjustment</dt><dd data-creation-trait="criticalHitChance">{{this.creationPreview.traits.criticalHitChance}}</dd></div>
+              <div><dt>Bad reaction adjustment</dt><dd data-creation-trait="badReactionAdjustment">{{this.creationPreview.traits.badReactionAdjustment}}</dd></div>
+              {{#each this.creationTraitSkills as |skill|}}<div><dt>{{skill.label}} modifier</dt><dd data-creation-skill={{skill.id}}>{{skill.value}}</dd></div>{{/each}}
+            </dl>
+          </details>
+        {{/if}}
+        <div class="creation-actions">
+          <button type="button" data-action="preview-character" disabled={{this.creationPreviewDisabled}} {{on "click" this.previewCharacter}}>Preview character</button>
+          <button type="button" data-action="create-character" disabled={{this.creationAcceptDisabled}} {{on "click" this.acceptCharacter}}>Accept character and begin</button>
+          {{#if this.checkpointSupported}}<button type="button" data-action="load-creation-checkpoint" disabled={{this.creationLoadDisabled}} {{on "click" this.loadCheckpoint}}>Load checkpoint</button>{{/if}}
+        </div>
+        <p role="status" aria-live="polite" data-creation-status={{this.creation.status}}>{{this.creation.message}}</p>
+        {{#if this.checkpoint}}<p role="status" data-creation-checkpoint-status>{{this.checkpoint.message}}</p>{{/if}}
+      </section>
+    </div>
+  {{/if}}
+  {{#unless this.creationRequired}}
   {{#if this.mapLoading}}<div class="map-loading-overlay" role="status" aria-live="polite" data-map-loading>{{this.travel.message}}</div>{{/if}}
 
   {{#if this.error}}<p class="app-status" role="alert">The local map stopped with an error: {{this.error}}</p>{{/if}}
@@ -270,6 +340,7 @@
           <button type="button" data-action="refresh-character" disabled={{this.journalControlsBusy}} {{on "click" this.refreshCharacter}}>Refresh character</button>
           <p role="status" aria-live="polite" aria-atomic="true" data-character-status={{this.character.status}}>{{this.character.message}}</p>
           {{#if this.characterValuesAvailable}}
+            {{#if this.character.identity}}<p data-character-identity data-character-race={{this.character.identity.race}} data-character-gender={{this.character.identity.gender}}><strong data-character-name>{{this.character.identity.name}}</strong> · Age {{this.character.identity.age}}</p>{{/if}}
             <dl data-character-values>
               <div><dt>Experience</dt><dd data-character-experience data-character-xp>{{this.character.experiencePoints}}</dd></div>
               <div><dt>Level</dt><dd data-character-level>{{this.character.level}}</dd></div>
@@ -310,6 +381,7 @@
       {{/if}}
     </section>
   {{/if}}
+  {{/unless}}
 {{/if}}
 
 <div id="gui">

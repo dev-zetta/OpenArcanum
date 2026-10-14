@@ -1,3 +1,5 @@
+import type { CreationState, CreationBuild } from '../../@openarcanum/agate/src/client/ClientCreationTypes'
+export type { CreationState, CreationBuild }
 import type { ScriptMessageState } from '../../@openarcanum/agate/src/client/ClientScriptTypes'
 import type { CompanionState, CompanionOrder } from '../../@openarcanum/agate/src/client/ClientCompanionTypes'
 export type { CompanionState, CompanionOrder }
@@ -83,6 +85,7 @@ export interface ClientEvents {
   'Player:GroundUpdated': GroundState | null
   'Player:ConversationUpdated': ConversationState | null
   'Player:JournalUpdated': JournalState | null
+  'Player:CreationUpdated': CreationState | null
   'Player:CharacterUpdated': CharacterState | null
   'Player:CompanionsUpdated': CompanionState | null
   'Player:CombatUpdated': CombatState | null
@@ -119,6 +122,10 @@ export interface GameClient {
   groundState?: GroundState
   conversationState?: ConversationState
   journalState?: JournalState
+  creationState?: CreationState | null
+  refreshCreation(): Promise<unknown>
+  previewCharacter(build: CreationBuild): Promise<unknown>
+  createCharacter(build: CreationBuild): Promise<unknown>
   characterState?: CharacterState
   companionState?: CompanionState | null
   combatState?: CombatState | null
@@ -159,7 +166,7 @@ export interface GameEngine {
   database?: unknown
   createClient(canvas: HTMLCanvasElement, options: {
     standaloneMode: true
-    moduleId?: 'inventory-workshop' | 'perception-workshop' | 'combat-workshop' | 'travel-workshop'
+    moduleId?: 'inventory-workshop' | 'perception-workshop' | 'combat-workshop' | 'travel-workshop' | 'creation-workshop'
     authoredGui?: false
     mapId?: string
     authoritySession: LocalAuthoritySession

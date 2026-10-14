@@ -97,7 +97,7 @@ test('neutral previews match reviewed formulas, truncation, extraordinary bonuse
   assert.equal(derive(attributes({ dexterity: 19 }), 1).speed, 19)
   assert.equal(derive(attributes({ dexterity: 20 }), 1).speed, 25)
   assert.equal(derive(attributes({ constitution: 20 }), 1).healRate, 6)
-  assert.equal(derive(attributes({ constitution: 1 }), 1).healRate, 0)
+  assert.equal(derive(attributes({ constitution: 1 }), 1).healRate, 1)
   assert.equal(derive(attributes({ charisma: 1 }), 1).maxFollowers, 1)
   assert.equal(derive(attributes({ charisma: 3 }), 1).maxFollowers, 1)
   assert.equal(derive(attributes({ charisma: 4 }), 1).maxFollowers, 1)
@@ -110,7 +110,7 @@ test('neutral previews match reviewed formulas, truncation, extraordinary bonuse
   })
   assert.deepEqual(derive(Object.fromEntries(attributePairs.map(([id]) => [id, 1])), 1), {
     maxHealth: 9, maxFatigue: 9, carryWeight: 500, damageBonus: -4, armorClassAdjustment: -9,
-    speed: 1, healRate: 0, poisonRecovery: 1, reactionModifier: -65, maxFollowers: 1,
+    speed: 1, healRate: 1, poisonRecovery: 1, reactionModifier: -65, maxFollowers: 1,
   })
   for (const value of [{ ...attributes(), strength: 0 }, { ...attributes(), beauty: 21 }, { ...attributes(), speed: 8 }, []] as const) {
     assert.throws(() => derive(value, 1), /Invalid neutral human/)
@@ -279,8 +279,8 @@ test('schema8 restores purchases before and after rewards across restart, with d
   assert.equal(expected.unspentPoints, 4)
   assert.equal((await command('save')).ok, true)
   const bytes = await fs.readFile(checkpointPath, 'utf8'), document = JSON.parse(bytes)
-  assert.equal(document.version, 14)
-  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-v19')
+  assert.equal(document.version, 15)
+  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-v20')
   assert.deepEqual(document.character.history, [{ kind: 'attribute', statId: 'strength' }, { kind: 'quest', questId: QUEST_ID }, { kind: 'attribute', statId: 'willpower' }])
   assert.equal(Object.hasOwn(document.character, 'derived'), false)
   await server.stop()

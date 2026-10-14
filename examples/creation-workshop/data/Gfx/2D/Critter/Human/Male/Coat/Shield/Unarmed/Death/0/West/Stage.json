@@ -1,0 +1,89 @@
+{
+  "frames": {
+    "Critter/Human/Male/Coat/Shield/Unarmed/Death/0/West/0": {
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 88
+      },
+      "center": {
+        "x": 32,
+        "y": 80
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 88
+      },
+      "trimmed": false
+    },
+    "Critter/Human/Male/Coat/Shield/Unarmed/Death/0/West/1": {
+      "frame": {
+        "x": 64,
+        "y": 0,
+        "w": 64,
+        "h": 88
+      },
+      "center": {
+        "x": 32,
+        "y": 80
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 88
+      },
+      "trimmed": false
+    },
+    "Critter/Human/Male/Coat/Shield/Unarmed/Death/0/West/2": {
+      "frame": {
+        "x": 128,
+        "y": 0,
+        "w": 64,
+        "h": 88
+      },
+      "center": {
+        "x": 32,
+        "y": 80
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 88
+      },
+      "trimmed": false
+    },
+    "Critter/Human/Male/Coat/Shield/Unarmed/Death/0/West/3": {
+      "frame": {
+        "x": 192,
+        "y": 0,
+        "w": 64,
+        "h": 88
+      },
+      "center": {
+        "x": 32,
+        "y": 80
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 88
+      },
+      "trimmed": false
+    },
+    "Critter/Human/Male/Coat/Shield/Unarmed/Death/0/West/4": {
+      "frame": {
+        "x": 256,
+        "y": 0,
+        "w": 64,
+        "h": 88
+      },
+      "center": {
+        "x": 32,
+        "y": 80
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 88
+      },
+      "trimmed": false
+    }
+  }
+}

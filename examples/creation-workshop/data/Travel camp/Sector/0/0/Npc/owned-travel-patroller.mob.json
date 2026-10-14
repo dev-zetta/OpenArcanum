@@ -1,0 +1,13 @@
+{
+  "Base": {
+    "prototype": 903010,
+    "location": [
+      10,
+      9
+    ]
+  },
+  "Npc": {
+    "aiProfile": "travel:camp-patroller",
+    "aiData": 0
+  }
+}

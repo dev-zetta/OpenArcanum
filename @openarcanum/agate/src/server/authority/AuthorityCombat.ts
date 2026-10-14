@@ -1,3 +1,4 @@
+import { creationTraits, deriveCreatedStats, type CreationTraits } from '../../shared/character/CharacterCreation'
 import { deriveNeutralStats, type Attributes } from '../../shared/character/NeutralStats'
 import { armorClassDifficulty, criticalHitChance, criticalMissChance, dodgeEffectiveness, meleeDamageRange, meleeEffectiveness, meleeFrameDurationMs,
   resistedDamage, FATIGUE_RECOVERY_INTERVAL_MS, COMBAT_WEAPONS, type CombatAction, type CombatActorRule, type CombatActorState, type CombatLife,
@@ -15,7 +16,7 @@ export interface CombatRestore extends Transaction { completedEncounterIds: read
 interface BoundActor { entity: AuthorityEntity; rule: CombatActorRule; critter: AuthorityEntity['critter']; prototype: number; previousLife: PropertyDescriptor | undefined }
 interface Fighter {
   attributes: Attributes; level: number; armorClass: number; weapon?: EquipmentWeaponDefinition; strengthPenalty: number
-  maxHealth: number; maxFatigue: number; damageBonus: number; speed: number; healRate: number
+  maxHealth: number; maxFatigue: number; damageBonus: number; speed: number; healRate: number; traits?: CreationTraits
 }
 const failure = (code = 'COMBAT_UNAVAILABLE', message = 'Combat state could not be safely verified') => Object.assign(new Error(message), { code })
 const emptyTransaction = (): Transaction => ({ apply() {}, rollback() {} })
@@ -78,12 +79,13 @@ export default class AuthorityCombat {
     const attributes = rule.side === 'player' ? character?.attributes : rule.attributes
     const level = rule.side === 'player' ? character?.level : rule.level
     if (!attributes || level === undefined) throw failure()
-    const derived = deriveNeutralStats(attributes, level)
+    const derived = character?.creation ? deriveCreatedStats(attributes, level) : deriveNeutralStats(attributes, level)
+    const traits = character?.creation ? creationTraits(character.creation.race, character.creation.gender, attributes) : undefined
     if (rule.side === 'player') {
-      if (pure) return { ...derived, attributes, level, armorClass: 0, strengthPenalty: 0 }
+      if (pure) return { ...derived, attributes, level, armorClass: 0, strengthPenalty: 0, traits }
       const equipment = this.equipment.view()
       if (!equipment.supported) throw failure()
-      return { ...derived, attributes, level, armorClass: equipment.armorClass, weapon: equipment.combatMode ? equipment.weapon : undefined,
+      return { ...derived, attributes, level, traits, armorClass: equipment.armorClass, weapon: equipment.combatMode ? equipment.weapon : undefined,
         strengthPenalty: equipment.combatMode ? equipment.weapon?.strengthPenalty ?? 0 : 0 }
     }
     const effectiveMin = rule.weapon ? rule.weapon.minStrength + (!rule.weapon.fixedHandedness && !rule.weapon.twoHanded ? -2 : 0) : 0
@@ -213,13 +215,15 @@ export default class AuthorityCombat {
     if (!this.present(actor.id) || !this.present(target.id) || this.binding(actor.id).entity.map !== this.binding(target.id).entity.map || !this.active(actor, at) || !this.dependencies.canAttackActor(actor.id) || this.life(target) === 'dead' ||
       !near(position(this.binding(actor.id).entity), position(this.binding(target.id).entity))) return
     const attacker = this.fighter(actor.id), defender = this.fighter(target.id), rule = this.binding(actor.id).rule
-    const effectiveness = meleeEffectiveness(rule.meleeSkill, attacker.attributes.dexterity, attacker.attributes.intelligence)
+    const traits = attacker.traits
+    const effectiveness = meleeEffectiveness(Math.max(0, Math.min(20, rule.meleeSkill + (traits?.skills.melee ?? 0))), attacker.attributes.dexterity, attacker.attributes.intelligence)
     const difficulty = armorClassDifficulty(effectiveness, defender.armorClass) + attacker.strengthPenalty - (this.life(target) === 'unconscious' ? 50
       : target.stunUntilMs > at || target.knockdownUntilMs > at ? 30 : 0)
-    let hit = roll(state, 1, 100) + difficulty <= effectiveness, critical = roll(state, 1, 100) <= (hit ? criticalHitChance(effectiveness) : criticalMissChance(effectiveness))
+    let hit = roll(state, 1, 100) + difficulty <= effectiveness, critical = roll(state, 1, 100) <= (hit ? criticalHitChance(effectiveness) + (traits?.criticalHitChance ?? 0) : criticalMissChance(effectiveness))
     if (hit && this.active(target, at)) {
       const targetRule = this.binding(target.id).rule
-      const dodge = roll(state, 1, 100) <= dodgeEffectiveness(targetRule.dodgeSkill, defender.attributes.dexterity, defender.attributes.intelligence)
+      const targetTraits = defender.traits
+      const dodge = roll(state, 1, 100) <= dodgeEffectiveness(Math.max(0, Math.min(20, targetRule.dodgeSkill + (targetTraits?.skills.dodge ?? 0))), defender.attributes.dexterity, defender.attributes.intelligence)
       // Original skill invocations consume the separate critical roll even for
       // untrained Dodge; training-based critical counterattacks are unsupported.
       roll(state, 1, 100)
@@ -235,10 +239,12 @@ export default class AuthorityCombat {
     const bonus = critical ? this.criticalEffects(state, actor, victim, attacker, victimStats, at) : 0
     const normal = meleeDamageRange(attacker.weapon?.damage ?? [1, 5], attacker.damageBonus, !attacker.weapon)
     const fatigue = meleeDamageRange(attacker.weapon?.fatigue ?? [1, 5], attacker.damageBonus, !attacker.weapon)
-    let damage = resistedDamage(roll(state, normal[0], normal[1]), this.binding(victim.id).rule.normalResistance)
+    const victimRule = this.binding(victim.id).rule
+    const resistance = Math.min(95, victimRule.normalResistance + (victimStats.traits?.normalResistance ?? 0))
+    let damage = resistedDamage(roll(state, normal[0], normal[1]), resistance)
     damage += Math.trunc(damage * bonus / 100)
     victim.healthDamage = Math.min(100000000, victim.healthDamage + damage)
-    this.fatigueDamage(state, victim, resistedDamage(roll(state, fatigue[0], fatigue[1]), this.binding(victim.id).rule.normalResistance, true), at)
+    this.fatigueDamage(state, victim, resistedDamage(roll(state, fatigue[0], fatigue[1]), resistance, true), at)
     victim.hitUntilMs = at + 1600
     if (this.life(victim) !== 'conscious') { victim.action = null; victim.stunUntilMs = 0; victim.knockdownUntilMs = 0; victim.hitUntilMs = 0 }
     if (this.life(victim) === 'dead') victim.fatigueRecoveryAtMs = null

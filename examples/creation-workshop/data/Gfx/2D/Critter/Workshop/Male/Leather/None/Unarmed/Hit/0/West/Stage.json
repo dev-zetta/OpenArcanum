@@ -1,0 +1,55 @@
+{
+  "frames": {
+    "Critter/Workshop/Male/Leather/None/Unarmed/Hit/0/West/0": {
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 76
+      },
+      "center": {
+        "x": 24,
+        "y": 68
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 76
+      },
+      "trimmed": false
+    },
+    "Critter/Workshop/Male/Leather/None/Unarmed/Hit/0/West/1": {
+      "frame": {
+        "x": 48,
+        "y": 0,
+        "w": 48,
+        "h": 76
+      },
+      "center": {
+        "x": 24,
+        "y": 68
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 76
+      },
+      "trimmed": false
+    },
+    "Critter/Workshop/Male/Leather/None/Unarmed/Hit/0/West/2": {
+      "frame": {
+        "x": 96,
+        "y": 0,
+        "w": 48,
+        "h": 76
+      },
+      "center": {
+        "x": 24,
+        "y": 68
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 76
+      },
+      "trimmed": false
+    }
+  }
+}

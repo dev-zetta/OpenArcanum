@@ -1,0 +1,34 @@
+{
+  "Base": {
+    "type": "Scenery",
+    "prototype": 903008,
+    "flags": [
+      "NoBlock"
+    ],
+    "location": [
+      0,
+      0
+    ],
+    "offset": [
+      0,
+      0
+    ]
+  },
+  "Scenery": {
+    "flags": []
+  },
+  "Visual": {
+    "classes": {
+      "current": {
+        "type": "Scenery",
+        "category": "Travel",
+        "name": "Exit",
+        "stage": "North",
+        "frame": 0
+      }
+    },
+    "render": {
+      "flags": []
+    }
+  }
+}

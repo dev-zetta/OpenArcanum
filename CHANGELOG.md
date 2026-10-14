@@ -13,6 +13,27 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-14
 
+- Added authoritative character creation with the original eight races, twelve
+  legal race/gender combinations, five-point attribute allocation, names,
+  portraits, ages, raw/effective caps and racial/gender effects. The editor uses
+  server previews and accepts the build once on the existing actor; simulation
+  waits until acceptance or a checkpoint load. Racial Melee/Dodge/critical and
+  normal-resistance bonuses feed the encounter, and schema 15 / rules v20
+  checkpoints replay purchases from the accepted build. Added six complete owned
+  body families and a creation expedition with real inventory, combat and travel.
+  Executable evidence corrected supplemental-source Half-Elf Beauty/body and
+  age/heal minimums, including the existing neutral heal preview. Lost creation
+  acknowledgements reconcile through private reads without repeating acceptance.
+  Original backgrounds, starting money/items, skills, spells and technology
+  purchases remain unfinished. Fixed narrow inventory rows and synchronous
+  renderer shutdown before document reload. Validation: 1,103 Node tests,
+  114 UI cases / 985 assertions, strict TS7 and production builds pass. Two
+  contrasting native builds each complete 66 click/type inputs, actual document
+  reload and fresh-host restoration of identity, five real items, gear and 300 XP.
+  Native travel, Workshop, Bates, original stairs, renderer pixels, observer
+  privacy and lifecycle checks pass without gameplay errors or failed requests.
+  See [creation](docs/CHARACTER_CREATION.md).
+
 - Added same-session authoritative world travel and an owned camp/expedition
   scenario. Retains actor/item identities, shared ownership/equipment/quests,
   inactive-map AI, combat consequences and script timers. Tile exits and original

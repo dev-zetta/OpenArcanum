@@ -1,5 +1,7 @@
 # Owned attribute purchases and derived previews
 
+Creation-enabled worlds also apply [original racial/gender effects and reachable caps](CHARACTER_CREATION.md). The executable minimum heal rate is 1; this corrects the supplemental source table used by the preceding neutral preview.
+
 The [inventory workshop](../examples/inventory-workshop/README.md) lets the
 controlled actor permanently raise its eight base attributes. Each **+1** costs
 one unspent Character Point. Strength, Dexterity, Constitution, Beauty,
@@ -43,7 +45,7 @@ positive divisions below are equivalent to floor. Final stat bounds still apply.
 | `damageBonus` | `ST − 10`; divide negative results by 2; double at ST 20 | −1 |
 | `armorClassAdjustment` | `DX − 10`, bounded to −9–95 | −2 |
 | `speed` | `DX`, plus 5 at DX 20, bounded to 1–100 | 8 |
-| `healRate` | `(CN + 1) / 3`, bounded to 0–6 | 3 |
+| `healRate` | `(CN + 1) / 3`, bounded to 1–6 | 3 |
 | `poisonRecovery` | `CN`, bounded to 1–20 | 8 |
 | `reactionModifier` | Beauty lookup; BE 20 gives 100; bounded to −65–200 | −7 |
 | `maxFollowers` | `CH / 4`, bounded to 1–7 | 2 |

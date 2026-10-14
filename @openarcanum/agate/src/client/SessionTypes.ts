@@ -1,12 +1,13 @@
 import type { InventoryState } from './PrivateInventoryTypes'
 import type { AttributeId, DerivedNeutralStats } from '../shared/character/NeutralStats'
+import type { CharacterIdentity } from '../shared/character/CharacterCreation'
 import type { CombatSnapshot } from './ClientCombatTypes'
 
 export interface CharacterAttribute {
   id: AttributeId
   label: string
   value: number
-  maximum: 20
+  maximum: number
   pointCost: 1
   canIncrease: boolean
   reason?: string
@@ -15,6 +16,7 @@ export interface CharacterAttribute {
 export interface SupportedCharacterView {
   kind: 'character'
   supported: true
+  identity?: CharacterIdentity
   experiencePoints: number
   level: number
   unspentPoints: number

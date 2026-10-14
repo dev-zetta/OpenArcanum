@@ -1,0 +1,177 @@
+{
+  "format": "openarcanum-character-creation",
+  "version": 1,
+  "actorId": "16086.json",
+  "portraits": [
+    {
+      "id": "Owned-0-0",
+      "label": "Human woman",
+      "race": 0,
+      "gender": 0,
+      "path": "Portraits/Owned-0-0.png"
+    },
+    {
+      "id": "Owned-0-1",
+      "label": "Human man",
+      "race": 0,
+      "gender": 1,
+      "path": "Portraits/Owned-0-1.png"
+    },
+    {
+      "id": "Owned-1-1",
+      "label": "Dwarf man",
+      "race": 1,
+      "gender": 1,
+      "path": "Portraits/Owned-1-1.png"
+    },
+    {
+      "id": "Owned-2-0",
+      "label": "Elf woman",
+      "race": 2,
+      "gender": 0,
+      "path": "Portraits/Owned-2-0.png"
+    },
+    {
+      "id": "Owned-2-1",
+      "label": "Elf man",
+      "race": 2,
+      "gender": 1,
+      "path": "Portraits/Owned-2-1.png"
+    },
+    {
+      "id": "Owned-3-0",
+      "label": "Half Elf woman",
+      "race": 3,
+      "gender": 0,
+      "path": "Portraits/Owned-3-0.png"
+    },
+    {
+      "id": "Owned-3-1",
+      "label": "Half Elf man",
+      "race": 3,
+      "gender": 1,
+      "path": "Portraits/Owned-3-1.png"
+    },
+    {
+      "id": "Owned-4-1",
+      "label": "Gnome man",
+      "race": 4,
+      "gender": 1,
+      "path": "Portraits/Owned-4-1.png"
+    },
+    {
+      "id": "Owned-5-1",
+      "label": "Halfling man",
+      "race": 5,
+      "gender": 1,
+      "path": "Portraits/Owned-5-1.png"
+    },
+    {
+      "id": "Owned-6-0",
+      "label": "Half Orc woman",
+      "race": 6,
+      "gender": 0,
+      "path": "Portraits/Owned-6-0.png"
+    },
+    {
+      "id": "Owned-6-1",
+      "label": "Half Orc man",
+      "race": 6,
+      "gender": 1,
+      "path": "Portraits/Owned-6-1.png"
+    },
+    {
+      "id": "Owned-7-1",
+      "label": "Half Ogre man",
+      "race": 7,
+      "gender": 1,
+      "path": "Portraits/Owned-7-1.png"
+    }
+  ],
+  "appearances": [
+    {
+      "race": 0,
+      "gender": 0,
+      "body": "Human",
+      "artGender": "Female",
+      "artIdentityVersion": 1
+    },
+    {
+      "race": 0,
+      "gender": 1,
+      "body": "Human",
+      "artGender": "Male",
+      "artIdentityVersion": 1
+    },
+    {
+      "race": 1,
+      "gender": 1,
+      "body": "Dwarf",
+      "artGender": "Male",
+      "artIdentityVersion": 1
+    },
+    {
+      "race": 2,
+      "gender": 0,
+      "body": "Human",
+      "artGender": "Female",
+      "artIdentityVersion": 1
+    },
+    {
+      "race": 2,
+      "gender": 1,
+      "body": "Elf",
+      "artGender": "Male",
+      "artIdentityVersion": 1
+    },
+    {
+      "race": 3,
+      "gender": 0,
+      "body": "Human",
+      "artGender": "Female",
+      "artIdentityVersion": 1
+    },
+    {
+      "race": 3,
+      "gender": 1,
+      "body": "Elf",
+      "artGender": "Male",
+      "artIdentityVersion": 1
+    },
+    {
+      "race": 4,
+      "gender": 1,
+      "body": "Gnome",
+      "artGender": "Male",
+      "artIdentityVersion": 1
+    },
+    {
+      "race": 5,
+      "gender": 1,
+      "body": "Gnome",
+      "artGender": "Male",
+      "artIdentityVersion": 1
+    },
+    {
+      "race": 6,
+      "gender": 0,
+      "body": "Human",
+      "artGender": "Female",
+      "artIdentityVersion": 1
+    },
+    {
+      "race": 6,
+      "gender": 1,
+      "body": "Human",
+      "artGender": "Male",
+      "artIdentityVersion": 1
+    },
+    {
+      "race": 7,
+      "gender": 1,
+      "body": "HalfOgre",
+      "artGender": "Male",
+      "artIdentityVersion": 1
+    }
+  ]
+}

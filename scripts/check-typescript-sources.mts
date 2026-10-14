@@ -17,6 +17,7 @@ async function check(directory: string): Promise<void> {
     if (relative === '@openarcanum/agate/src/libs/PSON' ||
         relative === 'examples/inventory-workshop/data/scripts' ||
         relative === 'examples/travel-workshop/data/scripts' ||
+        relative === 'examples/creation-workshop/data/scripts' ||
         relative === '@openarcanum/agate/src/shared/entity/schemas/entity_generated.js') continue
     if (entry.isDirectory()) { await check(relative); continue }
     if (/\.[cm]?js$/.test(entry.name)) {

@@ -225,7 +225,7 @@ async function runEquipmentSmoke(contents: WebContents, { timeout = 79000, testI
     report.saved = await checkpoint('save')
     if (checkpointPath) {
       const document = JSON.parse(fs.readFileSync(checkpointPath, 'utf8'))
-      check(document.version === 14 && document.equipment?.combatMode === true &&
+      check(document.version === 15 && document.equipment?.combatMode === true &&
         document.equipment.slots.find(row => row.slot === 'weapon')?.itemId === AXE_ID &&
         document.equipment.slots.find(row => row.slot === 'torso')?.itemId === ARMOR_ID,
       'Checkpoint omitted the owned equipment ledger')

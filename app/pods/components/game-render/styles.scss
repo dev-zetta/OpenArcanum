@@ -45,6 +45,30 @@
   [role='status'] { min-height: 2.5em; }
 }
 
+.creation-overlay {
+  position: absolute; inset: 0; z-index: 12000; display: grid; place-items: center;
+  overflow: auto; padding: 1rem; background: rgba(15, 13, 10, 0.94); pointer-events: auto; text-shadow: none;
+}
+.creation-panel {
+  width: min(42rem, 100%); max-height: calc(100vh - 2rem); overflow-y: auto; padding: 1.2rem;
+  border: 1px solid #a38642; border-radius: 0.4rem; background: #231f1b;
+  h2 { font-size: 1.4rem; } p { margin: 0.5rem 0; }
+  label { display: block; } input, select, button { color: #fff; background: #332a21; border: 1px solid #a38642; border-radius: 0.2rem; min-height: 2.25rem; }
+  input, select { width: 100%; margin-bottom: 0.5rem; padding: 0.3rem; }
+  button:disabled, input:disabled, select:disabled { opacity: 0.5; }
+  .creation-identity { display: grid; grid-template-columns: 1fr auto; gap: 1.2rem; align-items: start; }
+  [data-creation-portrait] { width: 96px; height: 128px; object-fit: contain; image-rendering: pixelated; border: 1px solid #a38642; }
+  .creation-attributes { list-style: none; margin: 0.5rem 0; padding: 0; }
+  .creation-attributes li { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.3rem 0; border-bottom: 1px solid #554733; }
+  .creation-attributes small { display: block; font-size: 0.75rem; }
+  .creation-attributes li > div { display: flex; align-items: center; gap: 0.6rem; }
+  .creation-attributes button { min-width: 2.25rem; }
+  [data-creation-effective] { min-width: 1.5rem; color: #e6c477; }
+  .creation-derived { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.3rem; margin: 0.8rem 0; }
+  .creation-derived > div { display: flex; gap: 0.5rem; justify-content: space-between; }
+  .creation-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; } .creation-actions button { padding: 0.3rem 0.6rem; }
+}
+
 .map-loading-overlay {
   position: absolute; inset: 0; z-index: 11000; display: grid; place-items: center;
   background: rgba(15, 13, 10, 0.8); color: #f4e6bf; font-size: 1.2rem;
@@ -142,6 +166,18 @@
 
   [role='status'] { min-height: 1.4em; }
   li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+  [data-inventory-items] li {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 0.3rem 0.5rem;
+    margin-bottom: 0.75rem;
+
+    // Reserve the full first line for the item name in the narrow panel.
+    > span { flex: 0 0 100%; overflow-wrap: break-word; }
+    > small { min-width: 0; overflow-wrap: break-word; }
+    > button { flex: 0 0 auto; }
+  }
 }
 
 .ground-panel, .character-panel, .equipment-panel {

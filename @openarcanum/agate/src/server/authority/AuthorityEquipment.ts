@@ -1,6 +1,7 @@
 import { EQUIPMENT_SLOTS, EQUIPMENT_LOCATIONS, isEquipmentSlot, type EquipmentSlot, type ParsedEquipmentRules,
   type EquipmentItemDefinition, type EquipmentState, type EquipmentView, type EquipmentAppearance } from '../../shared/equipment/Equipment'
 import { validAttributes, type Attributes } from '../../shared/character/NeutralStats'
+import { validEffectiveAttributes } from '../../shared/character/CharacterCreation'
 import { sameAuthorityWorld, activeAuthorityMap } from './AuthorityWorldScope'
 import { exactKeys, record, type AuthorityMap, type AuthorityEntity, type ActorEntity, type Transaction } from './AuthorityTypes'
 import InventoryOwnership, { prepareOwnWrites, type InventoryItem, type ItemRecord } from './InventoryOwnership'
@@ -72,7 +73,7 @@ export default class AuthorityEquipment {
 
   private attributes(candidate?: ProgressionState | null): Attributes {
     const state = candidate === undefined ? this.progression.validateCurrent() : candidate
-    if (!state || !validAttributes(state.attributes)) throw failure('EQUIPMENT_UNAVAILABLE', 'Equipment requires a verified neutral character build')
+    if (!state || !(state.creation ? validEffectiveAttributes(state.attributes) : validAttributes(state.attributes))) throw failure('EQUIPMENT_UNAVAILABLE', 'Equipment requires a verified character build')
     return state.attributes
   }
   private validateBindings(): void {

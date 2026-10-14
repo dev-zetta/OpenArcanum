@@ -55,7 +55,7 @@ export function deriveNeutralStats(attributes: Attributes, level: number): Deriv
     damageBonus: clamp(rawDamage * (st >= 20 ? 2 : 1), -50, 50),
     armorClassAdjustment: clamp(dx - 10, -9, 95),
     speed: clamp(dx + (dx >= 20 ? 5 : 0), 1, 100),
-    healRate: clamp(trunc((cn + 1) / 3), 0, 6),
+    healRate: clamp(trunc((cn + 1) / 3), 1, 6),
     poisonRecovery: clamp(cn, 1, 20),
     reactionModifier: clamp(be >= 20 ? 2 * (5 * be - 50) : REACTION[be - 1]!, -65, 200),
     maxFollowers: clamp(trunc(ch / 4), 1, 7),

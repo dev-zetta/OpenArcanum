@@ -4,6 +4,7 @@ import type { AuthoritySession, AuthoritySnapshot, CommandAck, MovementAck, Join
 import { isRecord, isInteger, errorMessage } from '../SessionTypes'
 import { snapshotNpcs } from '../ClientNpcTypes'
 import type { CompanionOrder } from '../ClientCompanionTypes'
+import type { CreationBuild } from '../ClientCreationTypes'
 import type { EquipmentSlot } from '../PrivateInventoryTypes'
 import { readActorAppearance } from '../PrivateInventory'
 import { readCombatSnapshot } from '../ClientCombatTypes'
@@ -99,6 +100,7 @@ export default class AuthorityClient {
       }
       if (this.snapshot && snapshot.revision <= this.snapshot.revision) return
       if (this.snapshot && snapshot.mutationRevision < this.snapshot.mutationRevision) throw new Error('Authoritative mutation revision regressed')
+      if (snapshot.creationRequired !== undefined && typeof snapshot.creationRequired !== 'boolean' || this.snapshot?.creationRequired !== undefined && snapshot.creationRequired === undefined) throw new Error('Invalid authoritative creation phase')
       const npcs = snapshotNpcs(snapshot.npcs)
       const travel = readTravelSnapshot(snapshot.travel, typeof snapshot.mapId === 'string' ? snapshot.mapId : '', snapshot.mapEpoch)
       const scriptTargets = readScriptUseTargets(snapshot.scriptTargets)
@@ -212,6 +214,10 @@ export default class AuthorityClient {
   async companionOrder(actorId: string, targetId: string, order: CompanionOrder, expectedRevision: number) {
     return this.command(actorId, 'companion-order', { targetId, order, expectedRevision })
   }
+
+  async creation(actorId: string) { return this.command(actorId, 'creation', {}) }
+  async previewCharacter(actorId: string, build: CreationBuild) { return this.command(actorId, 'preview-character', { build }) }
+  async createCharacter(actorId: string, build: CreationBuild, expectedRevision: number) { return this.command(actorId, 'create-character', { build, expectedRevision }) }
 
   async character(actorId: string) { return this.command(actorId, 'character', {}) }
 

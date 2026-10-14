@@ -1,0 +1,72 @@
+{
+  "frames": {
+    "Critter/Human/Female/Leather/None/Axe/Unconscious/0/SouthWest/0": {
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 88
+      },
+      "center": {
+        "x": 32,
+        "y": 80
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 88
+      },
+      "trimmed": false
+    },
+    "Critter/Human/Female/Leather/None/Axe/Unconscious/0/SouthWest/1": {
+      "frame": {
+        "x": 64,
+        "y": 0,
+        "w": 64,
+        "h": 88
+      },
+      "center": {
+        "x": 32,
+        "y": 80
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 88
+      },
+      "trimmed": false
+    },
+    "Critter/Human/Female/Leather/None/Axe/Unconscious/0/SouthWest/2": {
+      "frame": {
+        "x": 128,
+        "y": 0,
+        "w": 64,
+        "h": 88
+      },
+      "center": {
+        "x": 32,
+        "y": 80
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 88
+      },
+      "trimmed": false
+    },
+    "Critter/Human/Female/Leather/None/Axe/Unconscious/0/SouthWest/3": {
+      "frame": {
+        "x": 192,
+        "y": 0,
+        "w": 64,
+        "h": 88
+      },
+      "center": {
+        "x": 32,
+        "y": 80
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 88
+      },
+      "trimmed": false
+    }
+  }
+}

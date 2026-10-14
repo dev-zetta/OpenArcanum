@@ -1,5 +1,6 @@
 // Progression is an owner-private server view. Neither the renderer nor the
 // interface calculates awards, level thresholds or banked Character Points.
+import { readCharacterIdentity } from './ClientCreationTypes'
 import { ATTRIBUTE_IDS, type AttributeId, type DerivedNeutralStats } from '../shared/character/NeutralStats'
 import { errorMessage, isInteger, isRecord, isSupersededRevision, type CharacterAttribute, type CharacterRequest,
   type CharacterState, type CharacterView, type SessionActor, type SessionClient, type SessionSnapshot } from './SessionTypes'
@@ -10,8 +11,24 @@ const exact = (value: unknown, keys: string[]): value is Record<string, unknown>
   Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))
 const derivedBounds: Record<keyof DerivedNeutralStats, readonly [number, number]> = {
   maxHealth: [9, 164], maxFatigue: [9, 164], carryWeight: [500, 10000], damageBonus: [-4, 20],
-  armorClassAdjustment: [-9, 10], speed: [1, 25], healRate: [0, 6], poisonRecovery: [1, 20],
+  armorClassAdjustment: [-9, 10], speed: [1, 25], healRate: [1, 6], poisonRecovery: [1, 20],
   reactionModifier: [-65, 100], maxFollowers: [1, 5],
+}
+const createdDerivedBounds: typeof derivedBounds = {
+  maxHealth: [9, 182], maxFatigue: [9, 182], carryWeight: [500, 10000], damageBonus: [-4, 32],
+  armorClassAdjustment: [-9, 16], speed: [1, 31], healRate: [1, 6], poisonRecovery: [1, 20],
+  reactionModifier: [-65, 160], maxFollowers: [1, 6],
+}
+export function readDerivedStats(value: unknown, created = false): DerivedNeutralStats {
+  const bounds = created ? createdDerivedBounds : derivedBounds
+  if (!exact(value, Object.keys(bounds))) throw invalid()
+  const derived = {} as DerivedNeutralStats
+  for (const key of Object.keys(bounds) as (keyof DerivedNeutralStats)[]) {
+    const [min, max] = bounds[key], stat = value[key]
+    if (!isInteger(stat) || stat < min || stat > max) throw invalid()
+    derived[key] = stat
+  }
+  return derived
 }
 const displayText = (value: unknown, limit: number): value is string => typeof value === 'string' &&
   value.trim().length > 0 && value.length <= limit && !/[\x00-\x1f\x7f]/.test(value)
@@ -24,7 +41,7 @@ export function readCharacterView(value: unknown): CharacterView {
     if (!exact(value, ['kind', 'supported'])) throw invalid()
     return { kind: 'character', supported: false }
   }
-  if (!exact(value, ['kind', 'supported', 'experiencePoints', 'level', 'unspentPoints', 'nextLevelExperience', 'attributes', 'derived']) ||
+  if (!exact(value, ['kind', 'supported', 'experiencePoints', 'level', 'unspentPoints', 'nextLevelExperience', 'attributes', 'derived', ...(Object.hasOwn(value, 'identity') ? ['identity'] : [])]) ||
       !isInteger(value.experiencePoints) || value.experiencePoints < 0 || value.experiencePoints > 1300000 ||
       !isInteger(value.level) || value.level < 1 || value.level > 50 ||
       !isInteger(value.unspentPoints) || value.unspentPoints < 0 || value.unspentPoints > 56 ||
@@ -37,25 +54,20 @@ export function readCharacterView(value: unknown): CharacterView {
   if (nextLevelExperience !== null && !isInteger(nextLevelExperience)) throw invalid()
   if (!Array.isArray(value.attributes) || value.attributes.length !== ATTRIBUTE_IDS.length ||
       !exact(value.derived, Object.keys(derivedBounds))) throw invalid()
+  const identity = Object.hasOwn(value, 'identity') ? readCharacterIdentity(value.identity) : undefined
   const byId = new Map<AttributeId, CharacterAttribute>()
   for (const candidate of value.attributes as unknown[]) {
     const keys = ['id', 'label', 'value', 'maximum', 'pointCost', 'canIncrease', ...(isRecord(candidate) && Object.hasOwn(candidate, 'reason') ? ['reason'] : [])]
     if (!exact(candidate, keys) || !attributeId(candidate.id) || byId.has(candidate.id) || !displayText(candidate.label, 64) ||
-        !isInteger(candidate.value) || candidate.value < 1 || candidate.value > 20 || candidate.maximum !== 20 || candidate.pointCost !== 1 ||
+        !isInteger(candidate.value) || candidate.value < 1 || candidate.value > (identity ? 26 : 20) || !isInteger(candidate.maximum) || candidate.maximum < 1 || candidate.maximum > (identity ? 26 : 20) || candidate.value > candidate.maximum || !identity && candidate.maximum !== 20 || candidate.pointCost !== 1 ||
         typeof candidate.canIncrease !== 'boolean' || (candidate.reason !== undefined && !displayText(candidate.reason, 256))) throw invalid()
-    byId.set(candidate.id, { id: candidate.id, label: candidate.label, value: candidate.value, maximum: 20,
+    byId.set(candidate.id, { id: candidate.id, label: candidate.label, value: candidate.value, maximum: candidate.maximum,
       pointCost: 1, canIncrease: candidate.canIncrease, ...(Object.hasOwn(candidate, 'reason') ? { reason: candidate.reason as string | undefined } : {}) })
   }
-  const derived = {} as DerivedNeutralStats
-  for (const key of Object.keys(derivedBounds) as (keyof DerivedNeutralStats)[]) {
-    const [min, max] = derivedBounds[key]
-    const stat = value.derived[key]
-    if (!isInteger(stat) || stat < min || stat > max) throw invalid()
-    derived[key] = stat
-  }
+  const derived = readDerivedStats(value.derived, !!identity)
   return { kind: 'character', supported: true, experiencePoints: value.experiencePoints,
     level: value.level, unspentPoints: value.unspentPoints, nextLevelExperience,
-    attributes: ATTRIBUTE_IDS.map(id => {
+    ...(identity ? { identity } : {}), attributes: ATTRIBUTE_IDS.map(id => {
       const attribute = byId.get(id)
       if (!attribute) throw invalid()
       return attribute
@@ -204,7 +216,7 @@ export default class CharacterSession {
     const state = c.characterState
     const before = readCharacterView({ kind: state.kind, supported: state.supported, experiencePoints: state.experiencePoints,
       level: state.level, unspentPoints: state.unspentPoints, nextLevelExperience: state.nextLevelExperience,
-      attributes: state.attributes, derived: state.derived })
+      attributes: state.attributes, derived: state.derived, ...(state.identity ? { identity: state.identity } : {}) })
     if (!before.supported) throw invalid()
     const selected = before.attributes.find(row => row.id === statId)
     if (!selected) throw Object.assign(new Error('Choose a supported base attribute'), { code: 'INVALID_ATTRIBUTE' })
@@ -222,7 +234,7 @@ export default class CharacterSession {
           !isRecord(response.result) || response.result.kind !== 'buy-attribute' || response.result.statId !== statId) throw invalid()
       const after = readCharacterView(response.result.character)
       if (!after.supported || after.experiencePoints !== before.experiencePoints || after.level !== before.level ||
-          after.nextLevelExperience !== before.nextLevelExperience || after.unspentPoints !== before.unspentPoints - selected.pointCost ||
+          JSON.stringify(after.identity) !== JSON.stringify(before.identity) || after.nextLevelExperience !== before.nextLevelExperience || after.unspentPoints !== before.unspentPoints - selected.pointCost ||
           before.attributes.some(row => {
             const changed = after.attributes.find(value => value.id === row.id)
             return !changed || changed.label !== row.label || changed.maximum !== row.maximum || changed.pointCost !== row.pointCost ||

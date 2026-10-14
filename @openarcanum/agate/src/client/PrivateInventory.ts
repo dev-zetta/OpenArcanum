@@ -90,7 +90,7 @@ export function readEquipmentView(value: unknown, items: readonly PrivateItem[])
     const pair = (input: unknown) => Array.isArray(input) && input.length === 2 && input.every(value => nonnegative(value) && value <= 10000) && input[0] <= input[1]
     if (!exact(weapon, keys) || weapon.itemId !== weaponSlot.itemId || typeof weapon.subtype !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(weapon.subtype) ||
         !nonnegative(weapon.minStrength) || weapon.minStrength > 100 || !isInteger(weapon.effectiveMinStrength) || weapon.effectiveMinStrength < -2 || weapon.effectiveMinStrength > 104 ||
-        !isInteger(weapon.effectiveStrength) || weapon.effectiveStrength < 1 || weapon.effectiveStrength > 20 ||
+        !isInteger(weapon.effectiveStrength) || weapon.effectiveStrength < 1 || weapon.effectiveStrength > 26 ||
         !nonnegative(weapon.strengthPenalty) || weapon.strengthPenalty !== 5 * Math.max(0, weapon.effectiveMinStrength - weapon.effectiveStrength) ||
         typeof weapon.twoHanded !== 'boolean' || typeof weapon.fixedHandedness !== 'boolean' || !pair(weapon.damage) || !pair(weapon.fatigue) ||
         !isInteger(weapon.speedFactor) || weapon.speedFactor < 1 || weapon.speedFactor > 1000) throw invalid()
@@ -101,10 +101,11 @@ export function readEquipmentView(value: unknown, items: readonly PrivateItem[])
 /** Public appearance contains only reviewed render selectors, never item IDs. */
 export function readActorAppearance(value: unknown): ActorAppearance | undefined {
   if (value === undefined) return undefined
-  if (!exact(value, ['armor', 'variant', 'weapon', 'shield']) || typeof value.armor !== 'string' ||
+  const body = isRecord(value) && Object.hasOwn(value, 'body')
+  if (!exact(value, ['armor', 'variant', 'weapon', 'shield', ...(body ? ['body', 'gender', 'artIdentityVersion'] : [])]) || typeof value.armor !== 'string' ||
       !['Underwear', 'Villager', 'Leather', 'ChainMail', 'PlateMail', 'Robe', 'PlateClassic', 'Barbarian', 'CityDweller', 'Coat'].includes(value.armor) ||
       !isInteger(value.variant) || value.variant < 0 || value.variant > 3 || typeof value.weapon !== 'string' ||
       !['Unarmed', 'Default', 'Dagger', 'Sword', 'Axe', 'Mace', 'Pistol', 'Longsword', 'Bow', 'TechGun', 'Staff'].includes(value.weapon) ||
-      typeof value.shield !== 'string' || !['None', 'Shield'].includes(value.shield)) throw new Error('Local server supplied invalid actor appearance')
-  return { armor: value.armor, variant: value.variant, weapon: value.weapon, shield: value.shield as ActorAppearance['shield'] }
+      typeof value.shield !== 'string' || !['None', 'Shield'].includes(value.shield) || body && (typeof value.body !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(value.body) || !['Male', 'Female'].includes(String(value.gender)) || value.artIdentityVersion !== 1)) throw new Error('Local server supplied invalid actor appearance')
+  return { armor: value.armor, variant: value.variant, weapon: value.weapon, shield: value.shield as ActorAppearance['shield'], ...(body ? { body: value.body as string, gender: value.gender as 'Male' | 'Female', artIdentityVersion: 1 as const } : {}) }
 }

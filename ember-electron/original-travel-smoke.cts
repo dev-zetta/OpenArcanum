@@ -33,6 +33,7 @@ async function runOriginalTravelSmoke(contents: WebContents, { timeout = 179000,
         width:sprite?.iso.texture?.frame?.width||0,height:sprite?.iso.texture?.frame?.height||0}};
       const targets=client?.authorityState?.scriptTargets||[];
       return {error:document.querySelector('[role="alert"]')?.textContent||game?.error||null,game,checkpoint:client?.checkpointState||null,
+        ui:{mapLoading:!!document.querySelector('[data-map-loading]'),checkpointBusy:document.querySelector('[data-checkpoint-panel]')?.getAttribute('aria-busy')==='true'},
         session:{pid:game?.authority?.serverPid,socketId:client?.authority?.socket?.id,connected:!!client?.authority?.socket?.connected},
         player:describe(client?.player),npcs:entities.filter(row=>row.base?.type==='Npc').map(describe),
         targets:targets.map(row=>({...row,art:describe(entities.find(entity=>entity.sourcePath===row.id))})),
@@ -48,7 +49,7 @@ async function runOriginalTravelSmoke(contents: WebContents, { timeout = 179000,
     while (Date.now() < end) { const state = await read(); check(!state.error, state.error); if (predicate(state)) return state; await delay(20) }
     throw new Error(message)
   }
-  const ready = (state: RendererValue) => state.game?.ready && state.game.frameCount > 2 && state.game.travel?.status === 'ready' && !state.game.player.moving && !state.player.loading &&
+  const ready = (state: RendererValue) => state.game?.ready && !state.ui.mapLoading && !state.ui.checkpointBusy && state.game.frameCount > 2 && state.game.travel?.status === 'ready' && !state.game.player.moving && !state.player.loading &&
     state.npcs.filter(row => row.mapId === state.game.map.id && !row.off && !row.hidden).every(row => row.rendered && !row.loading && row.width > 0 && row.height > 0)
   function continuity(state: RendererValue) {
     check(state.session.connected && state.session.pid === originalPid && state.session.socketId === originalSocket, 'Original travel restarted or reconnected the authority')
@@ -137,12 +138,15 @@ async function runOriginalTravelSmoke(contents: WebContents, { timeout = 179000,
     const retained = await read(); originalInventoryLocations = JSON.stringify(retained.references.map(row => [row.id, row.invLocation])); continuity(retained)
     report.level1 = await travel(LOWER, [92, 104]); report.saved = await checkpoint('save')
     const saved = JSON.parse(fs.readFileSync(checkpointPath!, 'utf8'))
-    check(saved.version === 14 && saved.mapId === LOWER && saved.ai?.version === 1 && saved.ai.maps?.length === 2, 'Original checkpoint omitted active map or the world schema')
+    check(saved.version === 15 && saved.mapId === LOWER && saved.ai?.version === 1 && saved.ai.maps?.length === 2, 'Original checkpoint omitted active map or the world schema')
     report.checkpoint = { version: saved.version, activeMapId: saved.mapId, worldMaps: saved.ai.maps.length, ownershipItems: saved.ownership.items.length }
     report.level2 = await travel(UPPER, [91, 99]); report.restored = await checkpoint('load')
     check(report.restored.game.map.id === LOWER && JSON.stringify(report.restored.game.player.location) === '[92,104]', 'Original world checkpoint restored the wrong map or tile')
     report.retainedPortableReferences = report.restored.references.length - 1
     report.stairInputKinds = report.inputs.filter(row => row.action === 'use-original-stair').map(row => row.kind)
+    await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
+    report.settled = await read()
+    check(ready(report.settled), 'Original world UI retained a loading overlay after its restored state settled')
     report.ok = true
   } catch (error) { report.error = error instanceof Error ? error.message : String(error); report.state = lastRead || await read().catch(() => null) }
   finally { await evaluate(`delete globalThis.__openArcanumOriginalTravelReferences`).catch(() => {}) }

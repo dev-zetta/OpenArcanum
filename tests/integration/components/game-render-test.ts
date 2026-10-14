@@ -1,3 +1,4 @@
+import { creationChoices, parseCreationRules, previewCreation, creationIdentity, type CreationBuild } from '../../../@openarcanum/agate/src/shared/character/CharacterCreation'
 import perceptionManifest from '../../../examples/perception-workshop/module.json'
 import type { RenderingTestContext } from '@ember/test-helpers'
 import { guiStore, installRuntime, fixtureRequire } from '../../helpers/gui-types'
@@ -7,7 +8,7 @@ import type GuiWidget from '../../../app/pods/components/gui-widget/component'
 import type { GuiSprite } from '../../../app/types/widgets'
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { render, click, clearRender, waitUntil, triggerEvent, settled } from '@ember/test-helpers'
+import { render, click, clearRender, waitUntil, triggerEvent, settled, fillIn } from '@ember/test-helpers'
 import { hbs } from 'ember-cli-htmlbars'
 
 module('Integration | Component | game-render', function(hooks) {
@@ -171,6 +172,38 @@ module('Integration | Component | game-render', function(hooks) {
     })
     return { client, listeners }
   }
+
+  test('document unload aborts startup and synchronously stops the client before component teardown', async function(this: RenderingTestContext, assert) {
+    const { client } = provideInteractionClient(async () => {})
+    const runtime = globalThis.AGate!
+    let signal!: AbortSignal
+    let stops = 0
+    client.stop = () => { stops++; assert.step('stop') }
+    installRuntime({
+      Utils: { loadScripts() {} }, getAppUrl: runtime.getAppUrl,
+      createEngine: () => ({ client,
+        async createClient(_canvas: HTMLCanvasElement, options: Parameters<import('../../../app/types/runtime').GameEngine['createClient']>[1]) {
+          signal = options.signal
+          signal.addEventListener('abort', () => assert.step('abort'), { once: true })
+          return client
+        }
+      })
+    })
+    await render(hbs`<GameRender />`)
+    window.dispatchEvent(new Event('beforeunload'))
+    assert.verifySteps([], 'the stopped component owns no unload listener')
+    await click('[data-action="start-game"]')
+    assert.false(signal.aborted)
+    window.dispatchEvent(new Event('beforeunload'))
+    assert.true(signal.aborted, 'navigation aborts the component-owned startup signal immediately')
+    assert.strictEqual(stops, 1, 'the running client closes before asynchronous component destruction')
+    assert.verifySteps(['abort', 'stop'], 'the unload listener aborts and closes synchronously')
+    await clearRender()
+    assert.verifySteps(['stop'], 'ordinary element teardown still stops the client')
+    window.dispatchEvent(new Event('beforeunload'))
+    assert.strictEqual(stops, 2, 'destruction removes the unload listener instead of retaining the old client')
+    assert.verifySteps([], 'later document unload cannot call the destroyed component')
+  })
 
   test('authored root windows register with the manager under the GameRender host and own their children', async function(this: RenderingTestContext, assert) {
     const fixture = provideInteractionClient(async () => {})
@@ -2437,4 +2470,115 @@ module('Integration | Component | game-render', function(hooks) {
       assert.dom('[data-action="use-door"]').hasText('Use selected door')
     }
   })
+  function provideCreationClient() {
+    const fixture = providePauseClient(async () => {}), combos = Array.from({ length: 8 }, (_, race) => [1, ...([0, 2, 3, 6].includes(race) ? [0] : [])].map(gender => ({ race, gender }))).flat()
+    const rules = parseCreationRules({ format: 'openarcanum-character-creation', version: 1, actorId: '16086.json',
+      portraits: combos.map(row => ({ ...row, id: `Portrait-${row.race}-${row.gender}`, label: 'Owned portrait', path: `Portraits/Portrait-${row.race}-${row.gender}.png` })),
+      appearances: combos.map(row => ({ ...row, body: 'Human', artGender: row.gender === 0 ? 'Female' : 'Male', artIdentityVersion: 1 })) })!
+    const runtime = globalThis.AGate!, getAppUrl = runtime.getAppUrl.bind(runtime)
+    const portraitImage = 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="88"><rect width="64" height="88" fill="#946b42"/><circle cx="32" cy="25" r="15" fill="#e3ba83"/></svg>')
+    runtime.getAppUrl = path => path.startsWith('Portraits/') ? portraitImage : getAppUrl(path)
+    fixture.client.authorityState.creationRequired = true
+    fixture.client.creationState = { kind: 'creation', supported: true, required: true, choices: creationChoices(rules), identity: null,
+      status: 'ready', revision: 1, message: 'Choose your character.' }
+    fixture.client.previewCharacter = async build => {
+      fixture.client.creationState = { ...fixture.client.creationState!, preview: previewCreation(rules, build), status: 'ready', message: 'Server preview ready.' }
+      fixture.client.events.emit('Player:CreationUpdated', fixture.client.creationState)
+    }
+    fixture.client.createCharacter = async build => {
+      fixture.client.authorityState.creationRequired = false
+      fixture.client.creationState = { kind: 'creation', supported: true, required: false, choices: creationChoices(rules), identity: creationIdentity(rules, build), status: 'ready', message: 'Character accepted.' }
+      fixture.client.events.emit('Player:CreationUpdated', fixture.client.creationState)
+    }
+    return { ...fixture, rules }
+  }
+
+  test('creation offers twelve actual catalog identities, refunds draft points and invalidates an old server preview', async function(this: RenderingTestContext, assert) {
+    const { client } = provideCreationClient(), calls: CreationBuild[] = [], original = client.previewCharacter!
+    client.previewCharacter = async build => { calls.push(structuredClone(build)); await original(build) }
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    assert.dom('[data-creation-panel]').exists(); assert.dom('#creation-choice option').exists({ count: 12 })
+    assert.dom('[data-action="use-door"]').doesNotExist('gameplay stays behind creation')
+    assert.dom('[data-action="preview-character"]').isDisabled('a real name is required')
+    assert.dom('[data-action="create-character"]').isDisabled('acceptance requires a server preview')
+    await fillIn('#creation-name', 'Ada')
+    this.element.querySelector<HTMLSelectElement>('#creation-choice')!.value = '0:0'
+    await triggerEvent('#creation-choice', 'change')
+    assert.dom('#creation-portrait').hasValue('Portrait-0-0'); assert.dom('[data-creation-stat="strength"]').includesText('Base 7')
+    await click('[data-action="creation-increase"][data-stat-id="strength"]')
+    assert.dom('[data-creation-points]').hasText('4')
+    await click('[data-action="creation-decrease"][data-stat-id="strength"]')
+    assert.dom('[data-creation-points]').hasText('5')
+    assert.dom('[data-action="creation-decrease"][data-stat-id="strength"]').isDisabled('race penalties cannot be refunded')
+    await click('[data-action="creation-increase"][data-stat-id="constitution"]')
+    await click('[data-action="preview-character"]')
+    assert.strictEqual(calls[0]!.gender, 0); assert.strictEqual(calls[0]!.backgroundId, 0); assert.strictEqual(calls[0]!.allocation.constitution, 1)
+    assert.dom('[data-creation-stat="constitution"] [data-creation-effective]').hasText('10')
+    assert.dom('[data-action="create-character"]').isNotDisabled()
+    await fillIn('#creation-name', 'Grace')
+    assert.dom('[data-creation-preview]').doesNotExist('changing the name invalidates the old preview')
+    assert.dom('[data-action="create-character"]').isDisabled()
+    this.element.querySelector<HTMLSelectElement>('#creation-choice')!.value = '7:1'
+    await triggerEvent('#creation-choice', 'change')
+    assert.dom('[data-creation-points]').hasText('5'); assert.dom('#creation-portrait').hasValue('Portrait-7-1')
+    assert.dom('[data-creation-stat="strength"]').includesText('Base 12')
+    await waitUntil(() => this.element.querySelector<HTMLImageElement>('[data-creation-portrait]')!.naturalWidth === 64)
+    assert.strictEqual(this.element.querySelector<HTMLImageElement>('[data-creation-portrait]')!.naturalHeight, 88, 'portrait uses a real decoded image fixture')
+    this.element.querySelector<HTMLSelectElement>('#creation-choice')!.value = '6:0'
+    await triggerEvent('#creation-choice', 'change'); await click('[data-action="preview-character"]')
+    await click('[data-creation-traits] summary')
+    assert.dom('[data-creation-skill="melee"]').hasText('2'); assert.dom('[data-creation-skill="dodge"]').hasText('2')
+    this.element.querySelector<HTMLSelectElement>('#creation-choice')!.value = '5:1'
+    await triggerEvent('#creation-choice', 'change'); await click('[data-action="preview-character"]')
+    assert.dom('[data-creation-trait="criticalHitChance"]').hasText('5')
+    assert.dom('[data-creation-skill="prowling"]').hasText('2'); assert.dom('[data-creation-skill="melee"]').doesNotExist('new server preview replaces the previous race skill modifiers')
+    this.element.querySelector<HTMLSelectElement>('#creation-choice')!.value = '4:1'
+    await triggerEvent('#creation-choice', 'change'); await click('[data-action="preview-character"]')
+    assert.dom('[data-creation-trait="badReactionAdjustment"]').hasText('10'); assert.dom('[data-creation-skill="haggle"]').hasText('2')
+  })
+
+  test('creation locks pending controls and waits for accepted server identity before exposing gameplay', async function(this: RenderingTestContext, assert) {
+    const { client } = provideCreationClient(); let finish!: () => void; let accepted: CreationBuild | undefined
+    const original = client.createCharacter!
+    client.createCharacter = build => { accepted = structuredClone(build); return new Promise<void>(resolve => { finish = () => { Promise.resolve(original(build)).then(() => resolve()) } }) }
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]'); await fillIn('#creation-name', 'Ada <img src=x>')
+    for (let i = 0; i < 5; i++) await click('[data-action="creation-increase"][data-stat-id="strength"]')
+    assert.dom('[data-creation-points]').hasText('0'); assert.dom('[data-action="creation-increase"]').isDisabled()
+    await click('[data-action="preview-character"]')
+    const clicking = click('[data-action="create-character"]'); await waitUntil(() => !!finish)
+    assert.strictEqual(accepted!.allocation.strength, 5)
+    assert.dom('#creation-name').isDisabled(); assert.dom('#creation-choice').isDisabled(); assert.dom('[data-action="create-character"]').isDisabled()
+    assert.dom('[data-creation-panel]').exists('a click cannot locally finalize identity')
+    assert.dom('[data-action="use-door"]').doesNotExist(); assert.dom('[data-action="load-creation-checkpoint"]').isDisabled()
+    finish(); await clicking; await settled()
+    assert.dom('[data-creation-panel]').doesNotExist(); assert.dom('[data-action="use-door"]').exists()
+  })
+
+  test('a rejected acceptance keeps the draft editable and displays escaped server errors', async function(this: RenderingTestContext, assert) {
+    const { client } = provideCreationClient(); client.createCharacter = async () => { throw new Error('Rejected <img src=x> draft') }
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]'); await fillIn('#creation-name', 'Ada'); await click('[data-action="preview-character"]'); await click('[data-action="create-character"]')
+    assert.dom('[data-creation-status]').hasAttribute('data-creation-status', 'rejected').hasText('Rejected <img src=x> draft')
+    assert.dom('[data-creation-panel] img:not([data-creation-portrait])').doesNotExist()
+    assert.dom('#creation-name').isNotDisabled(); assert.dom('[data-action="create-character"]').isDisabled('refresh the server preview after rejection')
+    assert.dom('[data-action="use-door"]').doesNotExist()
+  })
+
+  test('creation allows loading a saved identity and removes all listeners on teardown', async function(this: RenderingTestContext, assert) {
+    const { client, listeners, rules } = provideCreationClient(); let loads = 0
+    client.loadCheckpoint = async () => {
+      loads++; client.authorityState.creationRequired = false
+      const build: CreationBuild = { name: 'Saved Ada', race: 0, gender: 0, portraitId: 'Portrait-0-0', backgroundId: 0,
+        allocation: { strength: 0, dexterity: 0, constitution: 0, beauty: 0, intelligence: 0, perception: 0, willpower: 0, charisma: 0 } }
+      client.creationState = { kind: 'creation', supported: true, required: false, choices: creationChoices(rules), identity: creationIdentity(rules, build), status: 'ready', message: 'Loaded character.' }
+      client.events.emit('Player:CreationUpdated', client.creationState)
+      return { savedAt: '2026-10-14T12:00:00Z' }
+    }
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    assert.dom('[data-action="load-creation-checkpoint"]').isNotDisabled()
+    await click('[data-action="load-creation-checkpoint"]'); assert.strictEqual(loads, 1); assert.dom('[data-creation-panel]').doesNotExist()
+    const callback = [...listeners.get('Player:CreationUpdated')!][0]!
+    await clearRender(); assert.strictEqual(listeners.get('Player:CreationUpdated')!.size, 0)
+    callback({ ...client.creationState, required: true, identity: null }); await settled(); assert.dom('[data-creation-panel]').doesNotExist()
+  })
+
 })

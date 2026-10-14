@@ -1,0 +1,106 @@
+{
+  "frames": {
+    "Critter/Human/Female/Coat/None/Axe/Attack/0/North/0": {
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 88
+      },
+      "center": {
+        "x": 32,
+        "y": 80
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 88
+      },
+      "trimmed": false
+    },
+    "Critter/Human/Female/Coat/None/Axe/Attack/0/North/1": {
+      "frame": {
+        "x": 64,
+        "y": 0,
+        "w": 64,
+        "h": 88
+      },
+      "center": {
+        "x": 32,
+        "y": 80
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 88
+      },
+      "trimmed": false
+    },
+    "Critter/Human/Female/Coat/None/Axe/Attack/0/North/2": {
+      "frame": {
+        "x": 128,
+        "y": 0,
+        "w": 64,
+        "h": 88
+      },
+      "center": {
+        "x": 32,
+        "y": 80
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 88
+      },
+      "trimmed": false
+    },
+    "Critter/Human/Female/Coat/None/Axe/Attack/0/North/3": {
+      "frame": {
+        "x": 192,
+        "y": 0,
+        "w": 64,
+        "h": 88
+      },
+      "center": {
+        "x": 32,
+        "y": 80
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 88
+      },
+      "trimmed": false
+    },
+    "Critter/Human/Female/Coat/None/Axe/Attack/0/North/4": {
+      "frame": {
+        "x": 256,
+        "y": 0,
+        "w": 64,
+        "h": 88
+      },
+      "center": {
+        "x": 32,
+        "y": 80
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 88
+      },
+      "trimmed": false
+    },
+    "Critter/Human/Female/Coat/None/Axe/Attack/0/North/5": {
+      "frame": {
+        "x": 320,
+        "y": 0,
+        "w": 64,
+        "h": 88
+      },
+      "center": {
+        "x": 32,
+        "y": 80
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 88
+      },
+      "trimmed": false
+    }
+  }
+}

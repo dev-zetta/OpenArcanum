@@ -1,3 +1,4 @@
+import type { CreationState, CreationBuild } from '../../@openarcanum/agate/src/client/ClientCreationTypes'
 import type { CarryingState } from '../../@openarcanum/agate/src/shared/character/CarryWeight'
 import type { CompanionState, CompanionOrder } from '../../@openarcanum/agate/src/client/ClientCompanionTypes'
 import type { EquipmentSlot, EquipmentView } from '../../@openarcanum/agate/src/client/PrivateInventoryTypes'
@@ -35,6 +36,7 @@ export interface FixtureClient {
     pause?: { supported: boolean; paused: boolean; moving?: boolean }
     checkpoint?: { supported: boolean; busy: boolean }
     combat?: CombatSnapshot
+    creationRequired?: boolean
   }
   guiManager: { setRootWidget(): void; setMouseSprite(): void }
   emitUI(): void
@@ -43,6 +45,10 @@ export interface FixtureClient {
   inventoryState?: { status: string; known: boolean; ownerId: string; items: Partial<FixtureItem>[]; message: string; carrying?: CarryingState; equipment?: EquipmentView }
   conversationState?: { status: string; message: string; targetId?: string; revision?: number; speaker?: string; text?: string; options?: { id: string; text: string }[] }
   journalState?: { status: string; message: string; entries: { id?: string; title: string; text?: string; status?: string }[] }
+  creationState?: CreationState | null
+  refreshCreation?(): unknown
+  previewCharacter?(build: CreationBuild): unknown
+  createCharacter?(build: CreationBuild): unknown
   characterState?: FixtureCharacter
   companionState?: CompanionState | null
   combatState?: CombatState | null

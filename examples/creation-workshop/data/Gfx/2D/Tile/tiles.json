@@ -1,0 +1,56 @@
+{
+  "frames": {
+    "Tile/TravelCamp/TravelCamp/0/0/0/North/Sprite.gif": {
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 78,
+        "h": 40
+      },
+      "center": {
+        "x": 39,
+        "y": 39
+      },
+      "trimmed": false
+    },
+    "Tile/TravelCamp/TravelCamp/1/0/0/North/Sprite.gif": {
+      "frame": {
+        "x": 78,
+        "y": 0,
+        "w": 78,
+        "h": 40
+      },
+      "center": {
+        "x": 39,
+        "y": 39
+      },
+      "trimmed": false
+    },
+    "Tile/TravelExpedition/TravelExpedition/0/0/0/North/Sprite.gif": {
+      "frame": {
+        "x": 156,
+        "y": 0,
+        "w": 78,
+        "h": 40
+      },
+      "center": {
+        "x": 39,
+        "y": 39
+      },
+      "trimmed": false
+    },
+    "Tile/TravelExpedition/TravelExpedition/1/0/0/North/Sprite.gif": {
+      "frame": {
+        "x": 234,
+        "y": 0,
+        "w": 78,
+        "h": 40
+      },
+      "center": {
+        "x": 39,
+        "y": 39
+      },
+      "trimmed": false
+    }
+  }
+}
