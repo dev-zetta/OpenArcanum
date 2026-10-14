@@ -2199,4 +2199,80 @@ module('Integration | Component | game-render', function(hooks) {
     assert.strictEqual(document.querySelector('link[data-arcanum-gui-assets]'), null)
   })
 
+  function equipmentFixtureView(worn = false, combatMode = false): import('../../../app/types/runtime').EquipmentView {
+    const names = ['helmet', 'ring1', 'ring2', 'medallion', 'weapon', 'shield', 'torso', 'gauntlets', 'boots'] as const
+    return { supported: true, combatMode, armorClass: 0,
+      slots: names.map((slot, index) => ({ slot, location: 1000 + index, itemId: worn && slot === 'weapon' ? 'owned-axe' : null })),
+      ...(worn ? { weapon: { itemId: 'owned-axe', subtype: 'Axe', minStrength: 12, effectiveMinStrength: 12, effectiveStrength: 8,
+        strengthPenalty: 20, twoHanded: true, fixedHandedness: true, damage: [5, 10] as const, fatigue: [2, 5] as const, speedFactor: 8 } } : {}) }
+  }
+
+  test('equipment controls display nine original slots and wait for validated worn and stance views', async function(this: RenderingTestContext, assert) {
+    const axe: FixtureItem = { id: 'owned-axe', label: 'Workshop axe <img src=x>', type: 'Weapon', slot: 0, prototypeId: 900011, equipSlots: ['weapon'] }
+    const { client } = provideInventoryClient(async () => {}, { items: [axe] })
+    client.inventoryState!.equipment = equipmentFixtureView()
+    let finishEquip!: () => void
+    const calls: unknown[][] = []
+    client.equipInventoryItem = (id, slot) => {
+      calls.push(['equip', id, slot]); return new Promise<void>(resolve => { finishEquip = resolve })
+    }
+    client.unequipInventorySlot = async slot => { calls.push(['unequip', slot]) }
+    client.setCombatMode = async enabled => {
+      calls.push(['combat-mode', enabled]); client.inventoryState!.equipment = equipmentFixtureView(true, enabled)
+      client.events.emit('Player:InventoryUpdated', client.inventoryState)
+    }
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    assert.dom('[data-equipment-slot]').exists({ count: 9 })
+    assert.dom('[data-equipment-slot="weapon"]').hasAttribute('data-equipment-location', '1004')
+    assert.dom('[data-equipment-slot="torso"]').hasAttribute('data-equipment-location', '1006')
+    assert.dom('[data-equipped-weapon]').doesNotExist()
+    assert.dom('[data-action="equip-item"]').isNotDisabled('low Strength never disables equipping')
+    assert.dom('[data-inventory-items] img').doesNotExist('equipment labels remain escaped')
+    const clicking = click('[data-action="equip-item"]')
+    await waitUntil(() => !!finishEquip)
+    assert.dom('[data-action="equip-item"]').isDisabled()
+    assert.dom('[data-action="toggle-combat-mode"]').isDisabled()
+    assert.dom('[data-equipment-slot="weapon"]').includesText('Empty', 'the component never equips optimistically')
+    client.inventoryState!.items = [{ ...axe, equippedSlot: 'weapon' }]
+    client.inventoryState!.equipment = equipmentFixtureView(true)
+    client.events.emit('Player:InventoryUpdated', client.inventoryState); finishEquip(); await clicking; await settled()
+    assert.dom('[data-action="equip-item"]').doesNotExist()
+    assert.dom('[data-action="unequip-slot"][data-slot="weapon"]').exists()
+    assert.dom('[data-equipment-strength-penalty]').hasText('20')
+    assert.dom('[data-equipment-slot="weapon"]').includesText(axe.label)
+    await click('[data-action="toggle-combat-mode"]')
+    assert.dom('[data-action="toggle-combat-mode"]').hasAttribute('data-combat-mode', 'drawn').hasText('Stow weapons')
+    await click('[data-action="unequip-slot"][data-slot="weapon"]')
+    assert.deepEqual(calls, [['equip', axe.id, undefined], ['combat-mode', true], ['unequip', 'weapon']])
+  })
+
+  test('equipment metadata enables Weapon and Armor transfers while worn items cannot be put away', async function(this: RenderingTestContext, assert) {
+    const armor: FixtureItem = { id: 'owned-armor', label: 'Leather', type: 'Armor', slot: 0, prototypeId: 900013, equipSlots: ['torso'], equippedSlot: 'torso' }
+    const { client } = provideInventoryClient(async () => {}, { items: [armor], canPut: true })
+    client.useTarget = async targetId => client.events.emit('Player:InteractionUpdated', { targetId, kind: 'container', status: 'completed',
+      inspected: true, revision: 5, canTake: true, canPut: true, message: 'Inspected.', items: [
+        { id: 'known-weapon', label: 'Sword', type: 'Weapon', slot: 0, prototypeId: 900011, equipSlots: ['weapon'] },
+        { id: 'unknown-weapon', label: 'Unknown weapon', type: 'Weapon', slot: 1, prototypeId: 2011 }] })
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]'); await click('[data-action="inspect-container"]')
+    assert.dom('[data-action="take-item"][data-item-id="known-weapon"]').exists()
+    assert.dom('[data-action="take-item"][data-item-id="unknown-weapon"]').doesNotExist()
+    assert.dom('[data-action="put-item"][data-item-id="owned-armor"]').doesNotExist()
+    client.inventoryState!.items = [{ ...armor, equippedSlot: undefined }]; client.events.emit('Player:InventoryUpdated', client.inventoryState)
+    await settled()
+    assert.dom('[data-action="put-item"][data-item-id="owned-armor"]').exists()
+  })
+
+  test('late equipment completion cannot recreate a destroyed inventory panel', async function(this: RenderingTestContext, assert) {
+    const { client, listeners } = provideInventoryClient(async () => {}, { items: [{ id: 'owned-axe', label: 'Axe', type: 'Weapon', equipSlots: ['weapon'] }] })
+    client.inventoryState!.equipment = equipmentFixtureView()
+    let release!: () => void
+    client.equipInventoryItem = () => new Promise<void>(resolve => { release = resolve })
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    const callback = [...listeners.get('Player:InventoryUpdated')!][0]!, clicking = click('[data-action="equip-item"]')
+    await waitUntil(() => !!release); await clearRender()
+    assert.strictEqual(listeners.get('Player:InventoryUpdated')!.size, 0)
+    callback(client.inventoryState); release(); await clicking; await settled()
+    assert.dom('[data-equipment-panel]').doesNotExist()
+  })
+
 })

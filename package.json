@@ -61,6 +61,7 @@
     "smoke:palettes": "node scripts/electron-launch.cts --smoke-game --smoke-palettes",
     "smoke:critter-art": "node scripts/electron-launch.cts --smoke-game --smoke-critter-art",
     "smoke:art-trailers": "node scripts/electron-launch.cts --smoke-game --smoke-art-trailers",
+    "smoke:equipment": "node scripts/workshop-launch.cts --smoke-game --smoke-equipment",
     "smoke:monster-art": "node scripts/electron-launch.cts --smoke-game --smoke-monster-art"
   },
   "devDependencies": {

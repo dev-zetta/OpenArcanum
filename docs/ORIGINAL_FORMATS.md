@@ -15,6 +15,8 @@ original audit delivery added documentation/tooling. The subsequent ART reader
 and presentation work leaves assets and the historical C++ project unchanged;
 it does not implement a retail network/save codec.
 
+Equipment audit (October 14): all 251 converted Armor prototypes omit inventory-art coverage; the legacy converter omits weapon damage and armor resistance arrays. The [equipment implementation](EQUIPMENT.md) uses explicit owned declarations until source-correlated recovery restores these fields.
+
 ## Reference documents
 
 | Reference | Coverage |

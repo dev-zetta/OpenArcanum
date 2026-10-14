@@ -1,4 +1,5 @@
 import perceptionManifest from '../../../examples/perception-workshop/module.json'
+import inventoryManifest from '../../../examples/inventory-workshop/module.json'
 import { fixtureRequire } from '../../helpers/gui-types'
 import { module, test } from 'qunit'
 import { getDataStatus } from 'open-arcanum/lib/runtime'
@@ -98,6 +99,18 @@ module('Unit | local data readiness', function() {
     const fixture = workshopFixture()
     fixture.available.delete('/bundled/module.json')
     assert.false(getDataStatus(fixture.configuration, fixture.requireNode).ready)
+  })
+
+  test('the complete equipment workshop manifest fits the bounded readiness catalog', function(assert) {
+    const fixture = workshopFixture()
+    fixture.manifest.files = [...inventoryManifest.files]
+    for (const name of fixture.manifest.files) fixture.available.add(`/bundled/data/${name}`)
+    assert.true(fixture.manifest.files.length > 512, 'equipment variants exceed the former workshop limit')
+    assert.true(getDataStatus(fixture.configuration, fixture.requireNode).ready, 'the actual bundled module can start')
+    fixture.manifest.files = Array.from({ length: 4097 }, (_, index) => `oversized/${index}.json`)
+    fixture.checked.length = 0
+    assert.false(getDataStatus(fixture.configuration, fixture.requireNode).ready)
+    assert.deepEqual(fixture.checked, ['/bundled/module.json'], 'oversized catalogs are rejected before asset probes')
   })
 
   test('unknown modules fail before file access and the owned workshop still requires desktop access', function(assert) {

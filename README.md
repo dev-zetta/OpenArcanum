@@ -6,13 +6,15 @@ An independent engine reimplementation of **Arcanum: Of Steamworks and Magick Ob
 
 ## Current state
 
-The current Electron, Ember and PixiJS toolchain can run the bundled [inventory workshop](examples/inventory-workshop/README.md) without retail assets. Launch it with `npm run start:workshop`. The owned room includes an animated character, a stationary guide, a separate patroller, four crates and three doors, including an editable scripted door.
+The current Electron, Ember and PixiJS toolchain can run the bundled [inventory workshop](examples/inventory-workshop/README.md) without retail assets. Launch it with `npm run start:workshop`. The owned room includes an animated character, a stationary guide, a separate patroller, five crates and three doors, including an editable scripted door.
 
 Inspect the first crate to take or return its token. The second holds a standalone key for the locked door and third crate. Take the key, use the door and retrieve the **Workshop keepsake**. Put the key away and both locks require it again. Take All moves the entire supported set atomically; an unsupported item rejects the whole batch.
 
 Pick up the **Workshop pebble** at `(4, 7)` through its artwork or the Ground items panel. Talk to the **Workshop guide** at `(9, 8)`, accept **A closer look**, and show the carried pebble. Completion preserves it and grants **2,100 XP**, reaching **level 2** and granting one more Character Point.
 
-The actor starts with five points. In **Character**, increase any of the eight base attributes for one point per increment, up to 20. Spend the five starting points, finish the quest and spend its new point. Attributes, journal and progression survive checkpoints. The folded derived preview shows the neutral profile's calculated values, and carrying capacity is enforced for this profile. Combat, movement speed, other point purchases, equipment and stacks remain unfinished.
+The actor starts with five points. In **Character**, increase any of the eight base attributes for one point per increment, up to 20. Spend the five starting points, finish the quest and spend its new point. Attributes, journal and progression survive checkpoints. The folded derived preview shows the neutral profile's calculated values, and carrying capacity is enforced for this profile. Combat, movement speed, other point purchases and stacks remain unfinished.
+
+The new armory at `(2, 3)` holds a sword, a two-handed axe, leather armor and a shield. Take them, then equip, replace or unequip from **Your inventory**. **Draw weapons** changes the character's Stand/Walk appearance. The server computes armor class and the original low-Strength weapon penalty; low Strength permits equipping. Loadouts and stance survive checkpoints. See [equipment](docs/EQUIPMENT.md) for the authored profile and remaining retail rules.
 
 With compatible locally converted data, **Start local map** launches a private headless server and connects the desktop client to **Bates Mansion Lev 2**. The server validates click-to-walk commands against its own converted geometry and advances the controlled actor independently of rendering. Clicking a supported door makes the actor approach and toggle it; server snapshots update its collision and original open/closed artwork. **Save checkpoint** and **Load checkpoint** retain the actor's position and managed door states in one local slot. Supported containers can be approached and inspected using recovered original ownership; contents are sent privately to the controlling player. Floors, collision and objects align; recovered roofs hide above the indoor player, and static lighting uses original masks and ground-sampled character/prop colors while keeping fire effects bright. This small checkpoint is under active development; the original campaign remains unfinished.
 
@@ -21,7 +23,7 @@ Original SCR files now import into editable, named TypeScript functions through 
 The first [hybrid NPC AI slice](docs/AI.md) uses Utility selection and small
 behavior trees for the owned patroller's return-to-post, patrol and waits.
 The server owns its movement, collision, cancellation and saved task progress.
-Protocol 3 and checkpoint schema 11 / rules v16 include opted-in NPC state.
+Protocol 3 and checkpoint schema 12 / rules v17 include opted-in NPC state.
 The same pre-owned patroller now accepts private owner-only Follow, Wait and
 Patrol orders, with saved order/spacing behavior. Companion validation passes automated and native Linux checks.
 Recruitment, original followers, combat and original AI fidelity remain ahead.

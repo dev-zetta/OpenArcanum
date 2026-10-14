@@ -13,6 +13,21 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-14
 
+- Added authoritative mundane equipment: nine named original slots, private
+  equip/swap/unequip, original fixed/flexible handedness and low-Strength penalty,
+  worn armor class, drawn/stowed appearance and transactional schema 12 / rules
+  v17 persistence. The owned workshop armory has four conserved item instances
+  and distinct artwork across all Stand/Walk combinations. Ghidra confirms seven
+  original equipment routines; the prototype census identifies missing legacy
+  coverage/damage/resistance metadata for subsequent retail recovery. Equipment
+  bindings now preflight before ownership changes; public appearance projection
+  cannot fault after a transfer commits. Equipment actions refresh stale private
+  views after movement or pause. Validation: 970 Node tests, 98 UI cases / 830
+  assertions, strict TS7 checks, production builds and native equipment,
+  full Workshop/Bates gameplay, NPC doors, renderer pixels, save/load,
+  observer privacy and lifecycle checks pass. See
+  [equipment](docs/EQUIPMENT.md).
+
 - Added explicit original slot-zero palette fallback for reviewed sparse atlases,
   preserving requested selectors and physical palette inventories while caching
   the actual stored palette. Strict defaults, invalid-metadata rollback and

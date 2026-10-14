@@ -8,7 +8,8 @@ const { generate, MAP_ID, BOX_ID, TOKEN_ID, TOKEN_LABEL, DOOR_ID, LOCKED_DOOR_ID
 const root = path.resolve(__dirname, '../../..')
 const source = path.join(root, '@openarcanum/agate/src')
 const inventoryView = (items: Array<{ weight: number } & Record<string, unknown>> = [], capacity = 4000) => ({
-  ownerId: '16086.json', items, carrying: { supported: true, weight: items.reduce((total, item) => total + item.weight, 0),
+  ownerId: '16086.json', items, equipment: { supported: true, combatMode: false, armorClass: 0, slots:
+    ['helmet', 'ring1', 'ring2', 'medallion', 'weapon', 'shield', 'torso', 'gauntlets', 'boots'].map((slot, index) => ({ slot, location: 1000 + index, itemId: null })) }, carrying: { supported: true, weight: items.reduce((total, item) => total + item.weight, 0),
     capacity, encumbrance: 'none' } })
 let engine
 
@@ -271,7 +272,7 @@ test('ground marker and static artwork are immutable, and malformed initial floo
 })
 
 test('unknown actor ownership remains unknown with a public ground object and cannot pick up or forge its owner', async t => {
-  const { start } = await fixture(t, change => change('16086.json', data => { delete data.Critter.inventory; delete data.Critter.progressionSupported }))
+  const { start } = await fixture(t, change => change('16086.json', data => { delete data.Critter.inventory; delete data.Critter.progressionSupported; delete data.Critter.equipmentSupported }))
   const context = await start(), { server, use } = context
   assert.deepEqual(server.getSnapshot().groundItems, [groundRow()])
   use(GROUND_ITEM_ID)
@@ -291,8 +292,8 @@ test('checkpoint schema8 restores ground/held/container ownership, visibility, c
   assert.equal(transferGround(first, 'drop').ok, true)
   assert.equal((await first.command('save')).ok, true)
   const bytes = await fs.readFile(checkpointPath, 'utf8'), saved = JSON.parse(bytes)
-  assert.equal(saved.version, 11)
-  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-waypoints-v16')
+  assert.equal(saved.version, 12)
+  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-v17')
   assert.deepEqual(saved.ownership.items.find(row => row.id === GROUND_ITEM_ID), { id: GROUND_ITEM_ID, parent: null, groundLocation: [5, 5] })
   assert.equal(transferGround(first, 'pickup').ok, true)
   assert.equal((await first.command('load')).ok, true)

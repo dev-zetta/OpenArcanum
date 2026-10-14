@@ -14,7 +14,9 @@ import type Entity from '../shared/entity/Entity'
 import type { AuthoritySession, AuthoritySnapshot, PrivateItem, GroundItem, MovementCompletion, PendingMovement, OfflineMovement, InteractionState, ResponsePayload, InventoryState, ActionRequest, InventoryRequest, CheckpointPending, PausePending, ActionState, PauseState, CheckpointCompletion, PauseCompletion, InteractionTarget } from './ClientTypes'
 import type { CharacterState, CharacterRequest, ConversationState, ConversationRequest, JournalState, JournalRequest, SessionClient } from './SessionTypes'
 import { errorCode } from './ClientTypes'
-import { privateItems, readCarryingState } from './PrivateInventory'
+import { privateItems, readCarryingState, readEquipmentView, readActorAppearance } from './PrivateInventory'
+import type { EquipmentSlot, ActorAppearance } from './PrivateInventoryTypes'
+import { isEquipmentSlot } from '../shared/equipment/Equipment'
 import { isRecord, isInteger, isCurrentRevision, isSupersededRevision, errorMessage } from './SessionTypes'
 import type GameEngine from '../shared/GameEngine'
 import type GameMap from '../shared/map/GameMap'
@@ -125,6 +127,8 @@ export default class ClientEngine extends ClientNetwork {
   declare authorityReceivedAt: number
   declare ownershipCommandSignature: string
   declare authorityAnimation: string
+  private authorityAppearance?: ActorAppearance
+  private authorityVisualSignature?: string
   declare authorityVisualLoading: boolean
   declare authorityVisualReady: Promise<void> | undefined
   declare renderer: Renderer
@@ -389,7 +393,9 @@ export default class ClientEngine extends ClientNetwork {
         ...('derived' in this.characterState ? { derived: { ...this.characterState.derived } } : {}) } : null,
       inventory: this.inventoryState ? { ...this.inventoryState,
         ...(this.inventoryState.carrying ? { carrying: { ...this.inventoryState.carrying } } : {}),
+        ...(this.inventoryState.equipment ? { equipment: structuredClone(this.inventoryState.equipment) } : {}),
         items: this.inventoryState.items?.map( (item)=>({...item}))}:null,
+      equipment: this.inventoryState?.equipment ? structuredClone(this.inventoryState.equipment) : null,
       pause: this.pauseState ? { ...this.pauseState } : null,
       player: this.player ? { id: this.player.id, type: this.player.base.type,
         location: Location.transformToRaw(this.player.base.location),
@@ -621,7 +627,8 @@ export default class ClientEngine extends ClientNetwork {
     }
     const items = privateItems(value.items)
     const carrying = readCarryingState(value.carrying, items)
-    return { status: 'ready', known: true, ownerId: value.ownerId, items, carrying, revision,
+    const equipment = readEquipmentView(value.equipment, items)
+    return { status: 'ready', known: true, ownerId: value.ownerId, items, carrying, ...(equipment ? { equipment } : {}), revision,
       message: items.length ? 'Inventory loaded.' : 'Your inventory is empty.' }
   }
 
@@ -678,6 +685,88 @@ export default class ClientEngine extends ClientNetwork {
   takeAllItems(targetId: string) { return this.transferItem('take-all', targetId) }
 
   putItem(targetId: string, itemId: string) { return this.transferItem('put', targetId, itemId) }
+
+  equipInventoryItem(itemId: string, slot?: EquipmentSlot) { return this.changeEquipment('equip', itemId, slot) }
+  unequipInventorySlot(slot: EquipmentSlot) { return this.changeEquipment('unequip', undefined, slot) }
+  setCombatMode(enabled: boolean) { return this.changeEquipment('combat-mode', undefined, undefined, enabled) }
+
+  private async changeEquipment(action: 'equip' | 'unequip' | 'combat-mode', itemId?: string, requestedSlot?: EquipmentSlot, enabled?: boolean) {
+    let request: ActionRequest | undefined
+    try {
+      this.assertAuthorityCommandReady()
+      let before = this.inventoryState
+      // Movement, pause and checkpoint actions can advance the mutation floor
+      // without changing equipment. Refresh its private view before composing
+      // a new intention instead of leaving the player with unusable controls.
+      if (before?.known && before.status === 'ready' && before.equipment?.supported && !isCurrentRevision(this.authorityState, before.revision)) {
+        await this.refreshInventory()
+        this.assertAuthorityCommandReady()
+        before = this.inventoryState
+      }
+      const equipment = before?.equipment
+      if (!before?.known || before.status !== 'ready' || !equipment?.supported || !isCurrentRevision(this.authorityState, before.revision)) {
+        throw Object.assign(new Error('Refresh supported inventory before changing equipment'), { code: 'EQUIPMENT_UNAVAILABLE' })
+      }
+      const items = privateItems(before.items)
+      let slot = requestedSlot
+      if (action === 'equip') {
+        const item = items.find(row => row.id === itemId)
+        if (!item?.equipSlots?.length) throw Object.assign(new Error('This item cannot be equipped'), { code: 'UNSUPPORTED_ITEM' })
+        slot ??= item.equipSlots.find(candidate => equipment.slots.find(row => row.slot === candidate)?.itemId === null) ?? item.equipSlots[0]
+        if (!isEquipmentSlot(slot) || !item.equipSlots.includes(slot)) throw Object.assign(new Error('This item does not fit that slot'), { code: 'INVALID_EQUIPMENT_SLOT' })
+      } else if (action === 'unequip') {
+        if (!isEquipmentSlot(slot) || !equipment.slots.some(row => row.slot === slot && row.itemId !== null)) {
+          throw Object.assign(new Error('That equipment slot is empty'), { code: 'NOT_EQUIPPED' })
+        }
+      } else if (typeof enabled !== 'boolean') throw Object.assign(new Error('Combat mode requires an enabled state'), { code: 'INVALID_COMMAND' })
+      if (action === 'combat-mode' && equipment.combatMode === enabled) return before
+      const revision = this.authorityState.revision
+      request = { action, commandId: this.authority.nextId, epoch: this.inventoryEpoch || 0 }
+      this.transferRequest = request
+      this.invalidateConversation(); this.clearContainerInspection()
+      this.setInventoryState({ ...before, status: 'pending', message: action === 'equip' ? 'Equipping item…' : action === 'unequip' ? 'Removing equipment…' : 'Changing combat stance…' })
+      const response = await (action === 'equip' ? this.authority.equip(this.player.id, itemId!, slot!, revision) :
+        action === 'unequip' ? this.authority.unequip(this.player.id, slot!, revision) : this.authority.combatMode(this.player.id, enabled!, revision))
+      if (this.stopped || !this.ready || request.epoch !== (this.inventoryEpoch || 0)) throw new Error('Equipment action was superseded')
+      const result = response.result
+      if (response.status !== 'completed' || !Number.isSafeInteger(response.revision) || response.revision < revision || result?.kind !== action || !result.inventory) {
+        throw new Error('Local server supplied an invalid equipment action')
+      }
+      const after = this.readPrivateInventory(result.inventory, response.revision)
+      const unchanged = (rows: PrivateItem[]) => rows.map(({ equippedSlot: _worn, ...row }) => row)
+      if (!after.equipment?.supported || JSON.stringify(unchanged(after.items)) !== JSON.stringify(unchanged(items)) ||
+          JSON.stringify(after.carrying) !== JSON.stringify(before.carrying) ||
+          (action === 'equip' && after.equipment.slots.find(row => row.slot === slot)?.itemId !== itemId) ||
+          (action === 'unequip' && after.equipment.slots.find(row => row.slot === slot)?.itemId !== null) ||
+          (action === 'combat-mode' ? after.equipment.combatMode !== enabled : after.equipment.combatMode !== equipment.combatMode)) {
+        throw new Error('Local server supplied inconsistent equipment ownership or stance')
+      }
+      const deadline = performance.now() + 10000
+      while ((this.authorityState?.revision ?? -1) < response.revision) {
+        if (this.stopped || !this.ready || request.epoch !== (this.inventoryEpoch || 0)) throw new Error('Equipment action was superseded')
+        if (performance.now() >= deadline) throw new Error('Equipment snapshot did not arrive')
+        await new Promise(resolve => setTimeout(resolve, 10))
+      }
+      if (isSupersededRevision(this.authorityState, response.revision)) throw new Error('Equipment response was superseded by a world change')
+      const committed = this.authorityState.actors.find(actor => actor.id === this.player.id)?.lastCommand
+      if (committed?.id !== response.id || committed.status !== 'completed' || committed.result?.kind !== action) {
+        throw new Error('Equipment snapshot did not confirm the acknowledged command')
+      }
+      await this.authorityVisualReady
+      if (this.stopped || !this.ready || request.epoch !== (this.inventoryEpoch || 0) || isSupersededRevision(this.authorityState, response.revision)) throw new Error('Equipment action was superseded')
+      this.ownershipRevision = response.revision
+      const message = action === 'equip' ? 'Item equipped.' : action === 'unequip' ? 'Item unequipped.' : enabled ? 'Weapons drawn.' : 'Weapons stowed.'
+      this.setInventoryState({ ...after, message })
+      return this.inventoryState
+    } catch (error) {
+      if (request && !this.stopped && request.epoch === (this.inventoryEpoch || 0)) {
+        // Read after an uncertain acknowledgement; never resubmit an equip.
+        this.invalidateInventory('Checking equipment…')
+        await this.refreshInventory().catch(() => {})
+      }
+      throw error
+    } finally { if (this.transferRequest === request) this.transferRequest = null }
+  }
 
   setGroundState(action: string, status: string, message: string) {
     if (this.stopped) return
@@ -787,7 +876,8 @@ export default class ClientEngine extends ClientNetwork {
       // every item, including behavior flags that presentation cannot inspect.
       const selected = batch ? [...source].sort((a, b) => a.slot - b.slot || a.id.localeCompare(b.id)) : source.filter(item => item.id === itemId)
       if (batch && !selected.length) throw Object.assign(new Error('This container is empty'), { code: 'EMPTY_CONTAINER' })
-      if (!batch &&( !selected.length || !['Generic', 'Key'].includes(selected[0].type))) {
+      const transferable = (item: PrivateItem) => ['Generic', 'Key'].includes(item.type) || ['Weapon', 'Armor'].includes(item.type) && !!item.equipSlots?.length
+      if (!batch && (!selected.length || selected.some(item => !transferable(item) || item.equippedSlot !== undefined))) {
         throw Object.assign(new Error('Only a supported whole item can be transferred'), { code: 'UNSUPPORTED_ITEM' })
       }
       if (before.some(entry => containerBefore.some(other => other.id === entry.id))) {
@@ -805,7 +895,7 @@ export default class ClientEngine extends ClientNetwork {
       const result = response.result
       if (response.status !== 'completed' || !Number.isSafeInteger(response.revision) || response.revision <= inspected.revision ||
           result?.kind !== action || result.targetId !== targetId ||(
-           batch ? selected.some(item => !['Generic', 'Key'].includes(item.type)) || !Array.isArray(result.itemIds) ||
+           batch ? selected.some(item => !transferable(item)) || !Array.isArray(result.itemIds) ||
             JSON.stringify(result.itemIds) !== JSON.stringify(selected.map(item => item.id)) : result.itemId !== itemId) ||
           result.inventory?.ownerId !== this.player.sourcePath) throw new Error('Local server supplied an invalid item transfer')
       const remaining = privateItems(result.items), inventoryView = this.readPrivateInventory(result.inventory, response.revision)
@@ -1352,6 +1442,7 @@ export default class ClientEngine extends ClientNetwork {
         actor.location.length !== 2 || !actor.location.every(Number.isInteger)) {
       throw new Error('Local server supplied an invalid actor state')
     }
+    const appearance = readActorAppearance(actor.appearance)
     const npcs = snapshotNpcs(snapshot.npcs)
     const npcEntities = this.validateNpcEntities(npcs)
     if (snapshot.scriptObjects) this.applyScriptObjects(snapshot.scriptObjects)
@@ -1374,7 +1465,7 @@ export default class ClientEngine extends ClientNetwork {
     }
     if (actor.movement && this.interactionState?.inspected) this.clearContainerInspection()
     const ownershipCommand = actor.lastCommand
-    if (ownershipCommand?.status === 'completed' && ['load', 'take', 'take-all', 'put', 'pickup', 'drop', 'buy-attribute'].includes(ownershipCommand.type || '') &&
+    if (ownershipCommand?.status === 'completed' && ['load', 'take', 'take-all', 'put', 'pickup', 'drop', 'buy-attribute', 'equip', 'unequip', 'combat-mode'].includes(ownershipCommand.type || '') &&
         ownershipCommand.result?.kind === ownershipCommand.type) {
       const signature = `${ownershipCommand.type}:${ownershipCommand.id}`
       if (signature !== this.ownershipCommandSignature) {
@@ -1403,6 +1494,7 @@ export default class ClientEngine extends ClientNetwork {
       this.clearContainerInspection()
     }
     if (actor.movement) this.authorityLastPath = actor.movement.path
+    this.authorityAppearance = appearance
     this.queueAuthorityAnimation(actor.movement ? 'Walk' : 'Stand')
     this.updateAuthorityPresentation()
     this.reconcileCheckpoint()
@@ -1429,16 +1521,22 @@ export default class ClientEngine extends ClientNetwork {
     this.authorityAnimation = animation
     if (this.authorityVisualLoading) return
     const visual = this.player.visual.classes.current
-    if (visual.animation === animation && !visual.sprite.loading) return
+    const identity = () => JSON.stringify([this.authorityAnimation, this.authorityAppearance ?? null])
+    if (!visual.sprite.loading && (this.authorityVisualSignature === identity() ||
+        this.authorityVisualSignature === undefined && this.authorityAppearance === undefined && visual.animation === animation)) return
     this.authorityVisualLoading = true
     this.authorityVisualReady = (async()=>{
       do {
-        const requested = this.authorityAnimation
+        const requested = this.authorityAnimation, signature = identity(), appearance = this.authorityAppearance
+        if (appearance) for (const key of ['armor', 'variant', 'weapon', 'shield'] as const) {
+          Object.defineProperty(visual, key, { value: appearance[key], writable: true, configurable: true, enumerable: true })
+        }
         visual.animation = requested
         await visual.sprite.change(visual)
         if (this.stopped) return
         this.updateAuthorityPresentation()
-        if (requested === this.authorityAnimation) break
+        this.authorityVisualSignature = signature
+        if (signature === identity()) break
       } while (!this.stopped)
     })().finally(()=>{this.authorityVisualLoading=false})
     this.authorityVisualReady.catch(error => this.onRuntimeError(error))

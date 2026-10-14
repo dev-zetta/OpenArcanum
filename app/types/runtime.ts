@@ -2,6 +2,8 @@ import type { ScriptMessageState } from '../../@openarcanum/agate/src/client/Cli
 import type { CompanionState, CompanionOrder } from '../../@openarcanum/agate/src/client/ClientCompanionTypes'
 export type { CompanionState, CompanionOrder }
 import type { CarryingState } from '../../@openarcanum/agate/src/shared/character/CarryWeight'
+import type { EquipmentSlot, EquipmentView } from '../../@openarcanum/agate/src/client/PrivateInventoryTypes'
+export type { EquipmentSlot, EquipmentView }
 import type { CharacterAttribute, CharacterState, ConversationState, JournalState } from '../../@openarcanum/agate/src/client/SessionTypes'
 import type { DesktopBridge as FullDesktopBridge } from '../../ember-electron/desktop-contracts.cjs'
 export type { CharacterAttribute as AttributeRow, CharacterState, ConversationState, JournalState }
@@ -46,7 +48,7 @@ export type LocalAuthoritySession = Awaited<ReturnType<DesktopBridge['startLocal
 export interface DisplayTarget { id: string; label?: string; reason?: string }
 export interface DoorTarget extends DisplayTarget { open: boolean; locked?: boolean }
 export interface ContainerTarget extends DisplayTarget { locked?: boolean }
-export interface ItemRow extends DisplayTarget { label: string; quantity: number; type: string; canDrop?: boolean; weight?: number }
+export interface ItemRow extends DisplayTarget { label: string; quantity: number; type: string; canDrop?: boolean; weight?: number; equipSlots?: EquipmentSlot[]; equippedSlot?: EquipmentSlot }
 
 export interface OperationState { status: string; message: string }
 export interface InteractionState extends OperationState {
@@ -58,7 +60,7 @@ export interface InteractionState extends OperationState {
   canPut?: boolean
   items?: ItemRow[]
 }
-export interface InventoryState extends OperationState { known: boolean; items: ItemRow[]; carrying?: CarryingState }
+export interface InventoryState extends OperationState { known: boolean; items: ItemRow[]; carrying?: CarryingState; equipment?: EquipmentView }
 export interface GroundState extends OperationState { action?: 'drop' | 'pickup'; targetId?: string }
 export interface PauseState extends OperationState { paused?: boolean; supported?: boolean; moving?: boolean }
 export interface CheckpointState extends OperationState { action?: 'save' | 'load'; savedAt?: string }
@@ -115,6 +117,9 @@ export interface GameClient {
   takeAllItems(targetId: string): Promise<unknown>
   takeItem(targetId: string, itemId: string): Promise<unknown>
   putItem(targetId: string, itemId: string): Promise<unknown>
+  equipInventoryItem(itemId: string, slot?: EquipmentSlot): Promise<unknown>
+  unequipInventorySlot(slot: EquipmentSlot): Promise<unknown>
+  setCombatMode(enabled: boolean): Promise<unknown>
   pickupGroundItem(itemId: string): Promise<unknown>
   dropItem(itemId: string): Promise<unknown>
   beginConversation(targetId: string): Promise<unknown>

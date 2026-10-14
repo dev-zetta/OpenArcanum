@@ -8,7 +8,8 @@ const { generate, MAP_ID, BOX_ID, TOKEN_ID, TOKEN_LABEL, DOOR_ID, SCRIPTED_DOOR_
 const root = path.resolve(__dirname, '../../..')
 const source = path.join(root, '@openarcanum/agate/src')
 const inventoryView = (items: Array<{ weight: number } & Record<string, unknown>> = [], capacity = 4000) => ({
-  ownerId: '16086.json', items, carrying: { supported: true, weight: items.reduce((total, item) => total + item.weight, 0),
+  ownerId: '16086.json', items, equipment: { supported: true, combatMode: false, armorClass: 0, slots:
+    ['helmet', 'ring1', 'ring2', 'medallion', 'weapon', 'shield', 'torso', 'gauntlets', 'boots'].map((slot, index) => ({ slot, location: 1000 + index, itemId: null })) }, carrying: { supported: true, weight: items.reduce((total, item) => total + item.weight, 0),
     capacity, encumbrance: 'none' } })
 let engine
 
@@ -201,8 +202,8 @@ test('checkpoint v3 restores ownership, position and doors together and rejects 
   const saved = await command('save')
   assert.equal(saved.ok, true)
   const transferred = await server.checkpointStore.read()
-  assert.equal(transferred.version, 11)
-  assert.equal(transferred.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-waypoints-v16')
+  assert.equal(transferred.version, 12)
+  assert.equal(transferred.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-v17')
   assert.equal(transferred.ownership.items.find(row => row.id === TOKEN_ID).parent, '16086.json')
   const restoredOriginal = server.validateCheckpoint(original)
   server.applyCheckpoint(restoredOriginal)
@@ -295,7 +296,7 @@ test('checkpoint cannot fabricate a transfer from a locked source container', as
 
 test('unknown original actor inventory remains absent through save/load and cannot receive items', async t => {
   const { server, command, approach, take } = await fixture(t, change => change('16086.json',
-    data => { delete data.Critter.inventory; delete data.Critter.progressionSupported }))
+    data => { delete data.Critter.inventory; delete data.Critter.progressionSupported; delete data.Critter.equipmentSupported }))
   approach()
   assert.equal(command('inventory').code, 'INVENTORY_UNAVAILABLE')
   assert.equal(take().code, 'INVENTORY_UNAVAILABLE')

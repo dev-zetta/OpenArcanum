@@ -15,6 +15,22 @@
     {
       "id": "9009",
       "text": "Workshop ballast"
+    },
+    {
+      "id": "9011",
+      "text": "Workshop sword"
+    },
+    {
+      "id": "9012",
+      "text": "Workshop axe"
+    },
+    {
+      "id": "9013",
+      "text": "Workshop leather"
+    },
+    {
+      "id": "9014",
+      "text": "Workshop shield"
     }
   ]
 }

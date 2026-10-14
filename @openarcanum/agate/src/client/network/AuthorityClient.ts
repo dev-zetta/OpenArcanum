@@ -4,6 +4,8 @@ import type { AuthoritySession, AuthoritySnapshot, CommandAck, MovementAck, Join
 import { isRecord, isInteger, errorMessage } from '../SessionTypes'
 import { snapshotNpcs } from '../ClientNpcTypes'
 import type { CompanionOrder } from '../ClientCompanionTypes'
+import type { EquipmentSlot } from '../PrivateInventoryTypes'
+import { readActorAppearance } from '../PrivateInventory'
 import { io } from 'socket.io-client'
 
 // This connection carries intentions and server state. Rendering never writes
@@ -96,6 +98,10 @@ export default class AuthorityClient {
       if (this.snapshot && snapshot.revision <= this.snapshot.revision) return
       if (this.snapshot && snapshot.mutationRevision < this.snapshot.mutationRevision) throw new Error('Authoritative mutation revision regressed')
       const npcs = snapshotNpcs(snapshot.npcs)
+      for (const actor of snapshot.actors) {
+        if (!isRecord(actor)) throw new Error('Invalid authoritative actor')
+        readActorAppearance(actor.appearance)
+      }
       if (this.snapshot && snapshot.scriptEpoch < this.snapshot.scriptEpoch) throw new Error('Authoritative script epoch regressed')
       if (!this.snapshot || snapshot.scriptEpoch > this.snapshot.scriptEpoch) {
         this.presentationQueue.length = 0
@@ -148,6 +154,16 @@ export default class AuthorityClient {
   }
 
   async inventory(actorId: string) { return this.command(actorId, 'inventory', {}) }
+
+  async equip(actorId: string, itemId: string, slot: EquipmentSlot, expectedRevision: number) {
+    return this.command(actorId, 'equip', { itemId, slot, expectedRevision })
+  }
+  async unequip(actorId: string, slot: EquipmentSlot, expectedRevision: number) {
+    return this.command(actorId, 'unequip', { slot, expectedRevision })
+  }
+  async combatMode(actorId: string, enabled: boolean, expectedRevision: number) {
+    return this.command(actorId, 'combat-mode', { enabled, expectedRevision })
+  }
 
   async take(actorId: string, targetId: string, itemId: string, expectedRevision: number) {
     return this.command(actorId, 'take', { targetId, itemId, expectedRevision })

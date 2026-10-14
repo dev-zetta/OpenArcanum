@@ -269,8 +269,8 @@ test('integrated pause/resume and checkpoint IO freeze NPC task time without cat
 test('integrated schema11 checkpoints restore mid-step NPCs and reject collisions against restored poses', async t => {
   const f = await integrated(t); f.ticks(2)
   const saved = f.server.createCheckpoint()
-  assert.equal(saved.version, 11); assert.equal(saved.scripts.version, 2)
-  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-waypoints-v16')
+  assert.equal(saved.version, 12); assert.equal(saved.scripts.version, 2)
+  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-v17')
   assert.equal(saved.ai.clockMs, saved.scripts.engine.clockMs); assert.notEqual(saved.ai.brains[0].movement, null)
   f.ticks(8); assert.notDeepEqual(f.server.ai.snapshot(), saved.ai)
   f.server.applyCheckpoint(f.server.validateCheckpoint(saved))

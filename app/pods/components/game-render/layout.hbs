@@ -7,7 +7,7 @@
     {{#if this.dataStatus.ownedModule}}
       {{#if this.perceptionWorkshop}}
         <p>Open and close the door, then move behind cover to see how the sentinel remembers your last visible position. This is a noncombat test room. All artwork and data are included.</p>
-      {{else}}<p>An original, bundled test room for movement, containers, keys, ground items and a guide with a small quest. Talk to the guide, accept the request and show the carried pebble. All artwork and data are included. Equipment and the full campaign are still in development.</p>{{/if}}
+      {{else}}<p>An original, bundled test room for movement, containers, keys, ground items and a guide with a small quest. Talk to the guide, accept the request and show the carried pebble. Try the armory to equip items and draw or stow your weapons. All artwork and data are included.</p>{{/if}}
     {{else}}
       <p>The engine and game interface are under active development. The supplied converted map, Bates Mansion Lev 2, can be tested locally. A playable campaign is not yet available.</p>
     {{/if}}
@@ -88,7 +88,7 @@
   {{#if this.containers.length}}
     <section class="container-panel" aria-labelledby="container-heading" data-container-panel aria-busy={{if this.containerBusy "true" "false"}}>
       <h2 id="container-heading">Containers</h2>
-      <p>Inspect nearby contents. Take simple items and standalone keys, or put them in the selected container when your inventory is available. Supported locked containers require a matching key held in your inventory each time.</p>
+      <p>Inspect nearby contents. Take supported items and standalone keys, or put them in the selected container when your inventory is available. Unequip worn items before storing them. Supported locked containers require a matching key held in your inventory each time.</p>
       <label for="container-target">Choose a container</label>
       <select id="container-target" disabled={{this.controlsBusy}} {{on "change" this.selectContainer}}>
         {{#each this.containerChoices as |container|}}
@@ -173,10 +173,33 @@
           {{#if this.inventoryItems.length}}<ul>{{#each this.inventoryItems as |item|}}<li>
             <span>{{item.label}}</span>
             {{#if item.weightAvailable}}<small data-item-weight> — {{item.weight}} stone</small>{{/if}}
+            {{#if item.equippedLabel}}<small data-item-equipped>Worn: {{item.equippedLabel}}</small>{{/if}}
+            {{#if item.equipAvailable}}<button type="button" data-action="equip-item" data-item-id={{item.id}} aria-label={{concat "Equip " item.label}} disabled={{this.transferControlsBusy}} {{on "click" (fn this.equipItem item.id)}}>Equip</button>{{/if}}
             {{#if item.putAvailable}}<button type="button" data-action="put-item" data-item-id={{item.id}} aria-label={{concat "Put " item.label " in selected container"}} disabled={{this.transferControlsBusy}} {{on "click" (fn this.putInventoryItem item.id)}}>Put</button>{{/if}}
             {{#if item.dropAvailable}}<button type="button" data-action="drop-item" data-item-id={{item.id}} aria-label={{concat "Drop " item.label}} disabled={{this.transferControlsBusy}} {{on "click" (fn this.dropInventoryItem item.id)}}>Drop</button>{{/if}}
           </li>{{/each}}</ul>{{else}}<p>Your inventory is empty.</p>{{/if}}
         </div>
+      {{/if}}
+      {{#if this.equipment}}
+        <section class="equipment-panel" aria-labelledby="equipment-heading" data-equipment-panel aria-busy={{if this.inventoryBusy "true" "false"}}>
+          <h3 id="equipment-heading">Equipment</h3>
+          <button type="button" data-action="toggle-combat-mode" data-combat-mode={{if this.equipment.combatMode "drawn" "stowed"}} aria-pressed={{if this.equipment.combatMode "true" "false"}} disabled={{this.transferControlsBusy}} {{on "click" this.toggleCombatMode}}>{{if this.equipment.combatMode "Stow weapons" "Draw weapons"}}</button>
+          <p>Armor class: <strong data-equipment-armor-class>{{this.equipment.armorClass}}</strong></p>
+          <ul data-equipment-slots>{{#each this.equipmentSlots as |row|}}<li data-equipment-slot={{row.slot}} data-equipment-location={{row.location}} data-equipment-item-id={{row.itemId}}>
+            <span>{{row.label}}: {{row.itemLabel}}</span>
+            {{#if row.occupied}}<button type="button" data-action="unequip-slot" data-slot={{row.slot}} aria-label={{concat "Unequip " row.label}} disabled={{this.transferControlsBusy}} {{on "click" (fn this.unequipSlot row.slot)}}>Unequip</button>{{/if}}
+          </li>{{/each}}</ul>
+          {{#if this.equippedWeapon}}
+            <dl data-equipped-weapon>
+              <div><dt>Damage</dt><dd>{{this.equippedWeapon.damageLabel}}</dd></div>
+              <div><dt>Fatigue damage</dt><dd>{{this.equippedWeapon.fatigueLabel}}</dd></div>
+              <div><dt>Speed</dt><dd>{{this.equippedWeapon.speedFactor}}</dd></div>
+              <div><dt>Strength needed</dt><dd>{{this.equippedWeapon.effectiveMinStrength}}</dd></div>
+              <div><dt>Strength to hit penalty</dt><dd data-equipment-strength-penalty>{{this.equippedWeapon.strengthPenalty}}</dd></div>
+            </dl>
+          {{/if}}
+          <p>Equipment changes your appearance and the displayed combat stats. Attacks are still in development.</p>
+        </section>
       {{/if}}
       {{#if this.groundSupported}}
         <section class="ground-panel" aria-labelledby="ground-heading" data-ground-panel aria-busy={{if this.groundBusy "true" "false"}}>

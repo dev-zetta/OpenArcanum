@@ -1,11 +1,13 @@
 import type { CarryingState } from '../../@openarcanum/agate/src/shared/character/CarryWeight'
 import type { CompanionState, CompanionOrder } from '../../@openarcanum/agate/src/client/ClientCompanionTypes'
+import type { EquipmentSlot, EquipmentView } from '../../@openarcanum/agate/src/client/PrivateInventoryTypes'
 /** Mutable, deliberately partial replicas used to exercise the view in isolation.
  * Events accept unknown payloads so rejection and redaction tests can inject
  * incomplete/untrusted messages without pretending they passed wire validation. */
 export interface FixtureItem {
   id: string; label: string; type: string; slot?: number; prototypeId?: number; quantity?: number
   canDrop?: boolean; weight?: number; reason?: string; location?: number[]; kind?: string
+  equipSlots?: EquipmentSlot[]; equippedSlot?: EquipmentSlot
 }
 export interface FixtureTarget {
   id: string; label: string; kind?: string; open?: boolean; locked?: boolean; usable?: boolean; reason?: string
@@ -35,7 +37,7 @@ export interface FixtureClient {
   emitUI(): void
   stop(): void
   useTarget(targetId: string): unknown
-  inventoryState?: { status: string; known: boolean; ownerId: string; items: Partial<FixtureItem>[]; message: string; carrying?: CarryingState }
+  inventoryState?: { status: string; known: boolean; ownerId: string; items: Partial<FixtureItem>[]; message: string; carrying?: CarryingState; equipment?: EquipmentView }
   conversationState?: { status: string; message: string; targetId?: string; revision?: number; speaker?: string; text?: string; options?: { id: string; text: string }[] }
   journalState?: { status: string; message: string; entries: { id?: string; title: string; text?: string; status?: string }[] }
   characterState?: FixtureCharacter
@@ -46,6 +48,9 @@ export interface FixtureClient {
   loadCheckpoint?(): unknown
   takeItem?(targetId: string, itemId: string): unknown
   putItem?(targetId: string, itemId: string): unknown
+  equipInventoryItem?(itemId: string, slot?: EquipmentSlot): unknown
+  unequipInventorySlot?(slot: EquipmentSlot): unknown
+  setCombatMode?(enabled: boolean): unknown
   takeAllItems?(targetId: string): unknown
   pickupGroundItem?(targetId: string): unknown
   dropItem?(itemId: string): unknown

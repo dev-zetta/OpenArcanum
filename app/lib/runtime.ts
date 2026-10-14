@@ -103,7 +103,7 @@ function getWorkshopStatus(configuration: RuntimeConfig, fs: DataFileSystem, pat
     const value: unknown = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
     if (!isRecord(value) || value.format !== 'openarcanum-owned-module' || value.version !== 1 ||
         value.id !== moduleId || value.mapId !== mapId || value.data !== 'data' ||
-        !Array.isArray(value.files) || !value.files.length || value.files.length > 512 ||
+        !Array.isArray(value.files) || !value.files.length || value.files.length > 4096 ||
         value.files.some((name: unknown) => typeof name !== 'string' || /[:\\\x00-\x1f]/.test(name) ||
           name.split('/').some(part => !part || part === '.' || part === '..') ||
           !/\.(?:json|png|gif|zip)$/.test(name)) || new Set(value.files).size !== value.files.length ||

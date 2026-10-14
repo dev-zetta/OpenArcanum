@@ -53,7 +53,7 @@ function pngInfo(bytes) {
   return { width, height, pixels }
 }
 
-test('isolated perception module regenerates deterministically and leaves all 135 inventory outputs intact', async () => {
+test('isolated perception module regenerates deterministically and leaves inventory outputs intact', async () => {
   const files = buildFiles(), second = buildFiles()
   const recorded = JSON.parse(await fs.readFile(path.join(directory, 'module.json'), 'utf8'))
   assert.deepEqual(recorded, manifest(files)); assert.equal(recorded.id, 'perception-workshop')
@@ -65,11 +65,14 @@ test('isolated perception module regenerates deterministically and leaves all 13
     assert.deepEqual(second.get(name), bytes, `deterministic: ${name}`)
     assert.deepEqual(await fs.readFile(path.join(dataPath, name)), bytes, name)
   }
-  const original = inventoryFiles(); assert.equal(original.size, 135)
+  const original = inventoryFiles()
+  const inventoryManifest = JSON.parse(await fs.readFile(path.join(root, 'examples/inventory-workshop/module.json'), 'utf8'))
+  assert.equal(original.size, inventoryManifest.files.length)
   for (const [name, bytes] of original) {
     assert.deepEqual(await fs.readFile(path.join(root, 'examples/inventory-workshop/data', name)), bytes, name)
-    if (name.startsWith('Gfx/2D/Critter/Workshop/') || name.startsWith('Gfx/2D/Portal/Door/Workshop/0/') ||
+    if (/^Gfx\/2D\/Critter\/Workshop\/Male\/Coat\/None\/Unarmed\/(?:Stand|Walk)\//.test(name) || name.startsWith('Gfx/2D/Portal/Door/Workshop/0/') ||
       name.startsWith('Gfx/2D/Tile/')) assert.deepEqual(files.get(name), bytes, `shared owned asset: ${name}`)
+    else if (name.startsWith('Gfx/2D/Critter/Workshop/')) assert.equal(files.has(name), false, `equipment remains isolated: ${name}`)
   }
 })
 
@@ -93,6 +96,10 @@ test('perception geometry separates wall and door sight tests from a reachable c
   assert.deepEqual(HIDE_LOCATION, [2, 8])
   assert.equal(files.has('rules/ScriptBindings.json'), false)
   assert.equal(files.has('rules/Conversations.json'), false)
+  assert.equal(files.has('rules/Equipment.json'), false)
+  assert.equal(Object.hasOwn(readJson(files, '16086.json').Critter, 'equipmentSupported'), false)
+  assert.equal([...files.keys()].some(name => /^Prototypes\/(?:Weapon|Armor)\//.test(name)), false)
+  assert.equal([...files.keys()].some(name => name.includes('owned-workshop-armory')), false)
   assert.equal(readJson(files, 'Prototypes/Npc/900103.json').Npc.aiProfile, undefined,
     'only the owned sentinel instance opts in')
 })

@@ -16,7 +16,8 @@ const ground = location => ({ id: GROUND_ITEM_ID, kind: 'ground', label: GROUND_
 const pebble = slot => ({ id: GROUND_ITEM_ID, slot, label: GROUND_ITEM_LABEL, type: 'Generic', prototypeId: 900007, canDrop: true, weight: 1 })
 const token = slot => ({ id: TOKEN_ID, slot, label: TOKEN_LABEL, type: 'Generic', prototypeId: 900003, weight: 1 })
 const inventoryView = (items: Array<{ weight: number } & Record<string, unknown>> = [], capacity = 4000) => ({
-  ownerId: '16086.json', items, carrying: { supported: true, weight: items.reduce((total, item) => total + item.weight, 0),
+  ownerId: '16086.json', items, equipment: { supported: true, combatMode: false, armorClass: 0, slots:
+    ['helmet', 'ring1', 'ring2', 'medallion', 'weapon', 'shield', 'torso', 'gauntlets', 'boots'].map((slot, index) => ({ slot, location: 1000 + index, itemId: null })) }, carrying: { supported: true, weight: items.reduce((total, item) => total + item.weight, 0),
     capacity, encumbrance: 'none' } })
 let createAuthorityServer
 
@@ -171,8 +172,8 @@ test('socket ground pickup and drop conserve one identity across public floors, 
     const savedLocation = actor(context.server.getSnapshot()).location
     assert.equal((await command(owner, 15, 'save')).ok, true)
     const saved = JSON.parse(await fs.readFile(path.join(context.dataPath, 'saves/local-checkpoint.json'), 'utf8'))
-    assert.equal(saved.version, 11)
-    assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-waypoints-v16')
+    assert.equal(saved.version, 12)
+    assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-v17')
     assert.deepEqual(saved.ownership.items.find(item => item.id === GROUND_ITEM_ID),
       { id: GROUND_ITEM_ID, parent: null, groundLocation: savedLocation })
     assert.deepEqual(await fs.readFile(path.join(context.dataPath, GROUND_ITEM_ID)), bytes, 'world transfers do not rewrite authored assets')

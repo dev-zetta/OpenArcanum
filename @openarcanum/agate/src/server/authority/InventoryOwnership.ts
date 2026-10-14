@@ -2,6 +2,7 @@ import { failure as error, exactKeys, integer, validPosition, position, samePosi
 import type { ContainerPolicy } from './ContainerInteractions'
 import Location from '../../shared/Location'
 import { carryingState, type CarryingState } from '../../shared/character/CarryWeight'
+import type { EquipmentSlot, EquipmentView } from '../../shared/equipment/Equipment'
 
 const ITEM_TYPES = new Set(['Weapon', 'Ammo', 'Armor', 'Gold', 'Food', 'Scroll', 'Key', 'KeyRing', 'Keyring', 'Written', 'Generic'])
 const ITEM_LABELS: Record<string, string> = { Generic: 'Item', Written: 'Written item', KeyRing: 'Key ring', Keyring: 'Key ring' }
@@ -106,13 +107,13 @@ export function prepareOwnWrites(values: OwnWrite[]): Transaction {
   }
 }
 
-export interface InventoryItem { id: string; slot: number; label: string; type: string; prototypeId: number; quantity?: number; weight?: number }
+export interface InventoryItem { id: string; slot: number; label: string; type: string; prototypeId: number; quantity?: number; weight?: number; equipSlots?: EquipmentSlot[]; equippedSlot?: EquipmentSlot }
 interface OwnerRecord { entity: AuthorityEntity; component: InventoryComponent; entries: InventoryEntry[]; usableContainer: boolean; lockedKeyId?: number }
 export interface ItemRecord { entity: ItemEntity; initialOwner: string | null; initialSlot: number | null; type: string; prototypeId: number; invLocation: number; initialLocation: Position | null; identity: string; weightIdentity?: string; keyComponent?: AuthorityEntity['key']; quantity?: number; movable?: boolean; groundCapable?: boolean; visualComponent?: VisualComponent; itemComponent?: ItemComponent }
 export interface GroundItem { id: string; kind: string; label: string; type: string; prototypeId: number; location: Position }
-export interface ActorInventory { ownerId: string; items: InventoryItem[]; carrying?: CarryingState }
+export interface ActorInventory { ownerId: string; items: InventoryItem[]; carrying?: CarryingState; equipment?: EquipmentView }
 export interface ItemResult { kind: string; itemId?: string | null; itemIds?: string[]; targetId?: string; items?: InventoryItem[]; inventory?: ActorInventory; ground?: GroundItem }
-interface OwnershipOptions { canTakeFrom?: (entity: AuthorityEntity) => boolean; containerPolicy?: (entity: AuthorityEntity) => ContainerPolicy; canAccessContainer?: (entity: AuthorityEntity, actor: AuthorityEntity) => ContainerPolicy; getCarryCapacity?: () => number | null }
+interface OwnershipOptions { canTakeFrom?: (entity: AuthorityEntity) => boolean; containerPolicy?: (entity: AuthorityEntity) => ContainerPolicy; canAccessContainer?: (entity: AuthorityEntity, actor: AuthorityEntity) => ContainerPolicy; getCarryCapacity?: () => number | null; equipmentItems?: ReadonlySet<string>; isEquipped?: (id: string) => boolean }
 type Placement = [ItemRecord, Position, boolean]
 /** Immutable content universe plus whole Generic and standalone Key transfers. */
 export default class InventoryOwnership {
@@ -127,9 +128,13 @@ export default class InventoryOwnership {
   declare standaloneKeys: boolean
   declare movableCount: number
   declare getCarryCapacity: (() => number | null) | undefined
-  constructor(map: AuthorityMap, actor: ActorEntity, { canTakeFrom = () => false, containerPolicy, canAccessContainer, getCarryCapacity }: OwnershipOptions = {}) {
+  readonly equipmentItems: ReadonlySet<string>
+  readonly isEquipped: (id: string) => boolean
+  constructor(map: AuthorityMap, actor: ActorEntity, { canTakeFrom = () => false, containerPolicy, canAccessContainer, getCarryCapacity, equipmentItems, isEquipped }: OwnershipOptions = {}) {
     this.map = map; this.actor = actor
     this.getCarryCapacity = getCarryCapacity
+    this.equipmentItems = new Set(equipmentItems)
+    this.isEquipped = isEquipped || (() => false)
     // Structural content eligibility never depends on current possession.
     // Actual commands separately recheck access, including a currently held key.
     this.containerPolicy = containerPolicy || (entity => canTakeFrom(entity) ? { locked: false } :
@@ -202,7 +207,7 @@ export default class InventoryOwnership {
       // Capture before the progression service is bound; enforce this separate
       // identity only when a supported live/saved capacity is supplied.
       record.weightIdentity = weightIdentity(record.entity)
-      record.movable = actorKnown && (this.genericSupported(record.entity) ||
+      record.movable = actorKnown && (this.genericSupported(record.entity) || this.equipmentSupported(record.entity) ||
         (this.standaloneKeys && this.keySupported(record.entity))) &&
         (record.initialOwner === actor.sourcePath || this.owners.get(record.initialOwner!)?.usableContainer === true || record.initialOwner === null)
       record.groundCapable = this.groundSupported(record.entity)
@@ -238,7 +243,7 @@ export default class InventoryOwnership {
 
   private weightOf(id: string): number {
     const record = this.items.get(id), entity = record?.entity
-    if (!record || !entity || !['Generic', 'Key'].includes(entity.base.type) ||
+    if (!record || !entity || (!['Generic', 'Key'].includes(entity.base.type) && !this.equipmentSupported(entity)) ||
         record.weightIdentity !== weightIdentity(entity) || itemIdentity(entity) !== record.identity ||
         !integer(entity.item.weight) || entity.item.weight < 0 ||
         (entity.item.magicWeightAdj !== undefined && entity.item.magicWeightAdj !== 0)) {
@@ -287,6 +292,18 @@ export default class InventoryOwnership {
     return !!(item?.base?.type === 'Generic' && item.item &&
       Number.isSafeInteger(item.item.invLocation) && item.item.invLocation >= 0 &&
       item.item.flags && [...item.item.flags].length === 0)
+  }
+
+  /** Only explicitly bound mundane equipment joins the transfer universe.
+   * Omitted original coverage/damage metadata is never interpreted as zero. */
+  equipmentSupported(item: AuthorityEntity | undefined): item is ItemEntity {
+    return !!(item?.sourcePath && this.equipmentItems.has(item.sourcePath) &&
+      ['Weapon', 'Armor'].includes(item.base.type) && item.item &&
+      integer(item.item.invLocation) && item.item.invLocation >= 0 && item.item.invLocation < 1000 &&
+      item.item.flags && [...item.item.flags].length === 0 &&
+      integer(item.item.weight) && item.item.weight >= 0 &&
+      (item.item.magicWeightAdj === undefined || item.item.magicWeightAdj === 0) &&
+      item.item.magicTechComplexity === 0)
   }
 
   groundSupported(entity: AuthorityEntity): entity is ItemEntity {
@@ -430,7 +447,7 @@ export default class InventoryOwnership {
   }
 
   transferSupported(item: AuthorityEntity, actorItems: InventoryItem[]) {
-    return this.genericSupported(item) || (this.standaloneKeys && !hasKeyRing(actorItems) && this.keySupported(item))
+    return this.genericSupported(item) || this.equipmentSupported(item) || (this.standaloneKeys && !hasKeyRing(actorItems) && this.keySupported(item))
   }
 
   hasKey(actor: AuthorityEntity, lockId: unknown) {
@@ -496,7 +513,7 @@ export default class InventoryOwnership {
     for (const id of itemIds) {
       const baseline = this.items.get(id)
       if (!baseline?.movable || !this.transferSupported(baseline.entity, actor.items)) {
-        return error('UNSUPPORTED_ITEM', 'Only whole verified Generic items or standalone keys without keyring behavior can be transferred')
+        return error('UNSUPPORTED_ITEM', 'This whole item has no verified transfer rules')
       }
     }
     const entries = copyEntries(destinationComponent.inventory)
@@ -513,6 +530,7 @@ export default class InventoryOwnership {
     let transaction: Transaction | undefined
     try {
       this.validateCurrent()
+      if (!taking && itemIds.some(id => this.isEquipped(id))) return error('ITEM_EQUIPPED', 'Unequip the item before putting it in a container')
       const currentActor = this.actorInventory()
       if (currentActor.code !== undefined || itemIds.some(id => !this.transferSupported(this.items.get(id)!.entity, currentActor.items))) {
         throw new Error('Item transfer support changed')
@@ -638,7 +656,7 @@ export default class InventoryOwnership {
           const destination = this.owners.get(owner.id)!
           if ((original.initialOwner !== null && source !== this.actor && !this.canTakeFrom(source!)) ||
               (owner.id !== this.actor.sourcePath && (!destination.usableContainer || !this.canTakeFrom(destination.entity))) ||
-              !(this.genericSupported(original.entity) || (this.standaloneKeys && this.keySupported(original.entity)))) {
+              !(this.genericSupported(original.entity) || this.equipmentSupported(original.entity) || (this.standaloneKeys && this.keySupported(original.entity)))) {
             throw new Error('Unsupported ownership transfer')
           }
         }

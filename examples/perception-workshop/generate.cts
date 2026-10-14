@@ -185,7 +185,9 @@ function buildFiles() {
   const files = new Map<string, Buffer>()
   const json = (name: string, data: unknown) => files.set(name, Buffer.from(`${JSON.stringify(data, null, 2)}\n`))
   for (const [name, bytes] of buildInventoryFiles()) {
-    if (name.startsWith('Gfx/2D/Critter/Workshop/') || name.startsWith('Gfx/2D/Portal/Door/Workshop/0/') ||
+    // This fixture needs only the bare player's two movement poses. Keep the
+    // inventory workshop's optional gear and equipment catalog isolated there.
+    if (/^Gfx\/2D\/Critter\/Workshop\/Male\/Coat\/None\/Unarmed\/(?:Stand|Walk)\//.test(name) || name.startsWith('Gfx/2D/Portal/Door/Workshop/0/') ||
       name.startsWith('Gfx/2D/Tile/')) files.set(name, bytes)
   }
   const visual = (current: object) => ({ classes: { current }, render: { flags: [] } })

@@ -8,9 +8,12 @@ import template from './layout.hbs'
 import type Owner from '@ember/owner'
 import type { DataStatus, GameClient, GameEngine, ClientEvents, DoorTarget, ContainerTarget, ItemRow,
   DisplayTarget, InteractionState, CheckpointState, PauseState, InventoryState, GroundState,
-  ConversationState, JournalState, CharacterState, CompanionState, CompanionOrder } from '../../../types/runtime'
+  ConversationState, JournalState, CharacterState, CompanionState, CompanionOrder, EquipmentSlot } from '../../../types/runtime'
 
 const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error)
+const EQUIPMENT_LABELS: Record<EquipmentSlot, string> = { helmet: 'Helmet', ring1: 'Ring 1', ring2: 'Ring 2', medallion: 'Medallion',
+  weapon: 'Weapon', shield: 'Shield', torso: 'Body armor', gauntlets: 'Gauntlets', boots: 'Boots' }
+const transferableItem = (item: ItemRow) => ['Generic', 'Key'].includes(item.type) || ['Weapon', 'Armor'].includes(item.type) && !!item.equipSlots?.length
 // The authored GUI Store is a legacy Ember Data boundary. The renderer only
 // displays the queried records; it does not mutate or infer their attributes.
 interface GuiStore { query(type: 'gui-widget', query: { filter: { type: 'window' } }): PromiseLike<Iterable<unknown>> }
@@ -52,6 +55,7 @@ class GameRender extends Component {
   pause: PauseState | null = null
   pauseSupported = false
   inventory: InventoryState | null = null
+  equipmentPending: object | null = null
   transferPending: { kind: 'take' | 'take-all' | 'put'; targetId: string; itemId?: string } | null = null
   groundItems: ItemRow[] = []
   groundSupported = false
@@ -167,7 +171,7 @@ class GameRender extends Component {
   get containerItems() {
     return (this.containerInteraction?.items || []).map(item => ({ ...item,
       displayLabel: `${item.label}${item.quantity > 1 ? ` × ${item.quantity}` : ''}`,
-      takeAvailable: this.containerInteraction?.canTake === true && ['Generic', 'Key'].includes(item.type) }))
+      takeAvailable: this.containerInteraction?.canTake === true && transferableItem(item) }))
   }
 
   @computed('inventory.status', 'inventory.known', 'containerInteraction.status', 'containerInteraction.inspected',
@@ -192,16 +196,33 @@ class GameRender extends Component {
     return this.inventory?.known && this.inventory.status === 'ready' && this.inventory.carrying?.supported ? this.inventory.carrying : null
   }
 
-  @computed('inventory.items', 'inventory.known', 'canPutInSelectedContainer', 'carrying')
+  @computed('inventory.equipment', 'inventory.known')
+  get equipment() { return this.inventory?.known && this.inventory.equipment?.supported ? this.inventory.equipment : null }
+
+  @computed('equipment', 'inventory.items')
+  get equipmentSlots() {
+    return (this.equipment?.slots || []).map(row => ({ ...row, label: EQUIPMENT_LABELS[row.slot],
+      itemLabel: this.inventory?.items.find(item => item.id === row.itemId)?.label || 'Empty', occupied: row.itemId !== null }))
+  }
+
+  @computed('equipment.weapon')
+  get equippedWeapon() {
+    const weapon = this.equipment?.weapon
+    return weapon ? { ...weapon, damageLabel: weapon.damage.join('–'), fatigueLabel: weapon.fatigue.join('–') } : null
+  }
+
+  @computed('inventory.items', 'inventory.known', 'canPutInSelectedContainer', 'carrying', 'equipment')
   get inventoryItems() {
     return this.inventory?.known === true ? (this.inventory.items || []).map(item => ({ ...item,
-      putAvailable: this.canPutInSelectedContainer && ['Generic', 'Key'].includes(item.type),
+      putAvailable: this.canPutInSelectedContainer && transferableItem(item) && item.equippedSlot === undefined,
+      equipAvailable: !!this.equipment && !!item.equipSlots?.length && item.equippedSlot === undefined,
+      equippedLabel: item.equippedSlot ? EQUIPMENT_LABELS[item.equippedSlot] : null,
       dropAvailable: item.canDrop === true && item.type === 'Generic',
       weightAvailable: !!this.carrying && item.weight !== undefined })) : []
   }
 
-  @computed('inventory.status', 'transferPending', 'groundPending')
-  get inventoryBusy() { return this.inventory?.status === 'pending' || !!this.transferPending || !!this.groundPending }
+  @computed('inventory.status', 'transferPending', 'groundPending', 'equipmentPending')
+  get inventoryBusy() { return this.inventory?.status === 'pending' || !!this.transferPending || !!this.groundPending || !!this.equipmentPending }
 
   @computed('ground.status', 'groundPending')
   get groundBusy() { return this.ground?.status === 'pending' || !!this.groundPending }
@@ -350,7 +371,13 @@ class GameRender extends Component {
       this.client.events.on('Player:PauseUpdated', this.onPauseUpdated)
       this.onInventoryUpdated = inventory => {
         if (this.isDestroying || this.isDestroyed) return
-        this.set('inventory', inventory || null)
+        // Each event is a new view snapshot, even if a client reuses its
+        // object. Keeping that mutable reference leaves Ember's derived rows
+        // cached when equipment or carrying fields change in place.
+        this.set('inventory', inventory ? { ...inventory,
+          items: inventory.items.map(item => ({ ...item, ...(item.equipSlots ? { equipSlots: [...item.equipSlots] } : {}) })),
+          ...(inventory.carrying ? { carrying: { ...inventory.carrying } } : {}),
+          ...(inventory.equipment ? { equipment: structuredClone(inventory.equipment) } : {}) } : null)
       }
       this.client.events.on('Player:InventoryUpdated', this.onInventoryUpdated)
       if (this.client.inventoryState) this.onInventoryUpdated(this.client.inventoryState)
@@ -496,6 +523,32 @@ class GameRender extends Component {
   @action
   putInventoryItem(itemId: string) { return this.runItemTransfer('put', itemId) }
 
+  @action
+  equipItem(itemId: string) { return this.runEquipmentCommand('equip', itemId) }
+
+  @action
+  unequipSlot(slot: EquipmentSlot) { return this.runEquipmentCommand('unequip', undefined, slot) }
+
+  @action
+  toggleCombatMode() { return this.runEquipmentCommand('combat-mode') }
+
+  async runEquipmentCommand(action: 'equip' | 'unequip' | 'combat-mode', itemId?: string, slot?: EquipmentSlot) {
+    if (!this.running || this.transferControlsBusy || !this.equipment) return
+    if (action === 'equip' && !this.inventory?.items.some(item => item.id === itemId && item.equippedSlot === undefined && item.equipSlots?.length)) return
+    if (action === 'unequip' && !this.equipment.slots.some(row => row.slot === slot && row.itemId !== null)) return
+    const request = {}, enabled = !this.equipment.combatMode
+    this.set('equipmentPending', request)
+    try {
+      if (action === 'equip') await this.client.equipInventoryItem(itemId!)
+      else if (action === 'unequip') await this.client.unequipInventorySlot(slot!)
+      else await this.client.setCombatMode(enabled)
+    } catch (error) {
+      if (!this.isDestroying && !this.isDestroyed && this.running && this.inventory) this.set('inventory', { ...this.inventory, message: errorMessage(error) })
+    } finally {
+      if (!this.isDestroying && !this.isDestroyed && this.equipmentPending === request) this.set('equipmentPending', null)
+    }
+  }
+
   async runItemTransfer(kind: 'take' | 'take-all' | 'put', itemId?: string) {
     const interaction = this.containerInteraction
     const taking = kind !== 'put', batch = kind === 'take-all'
@@ -504,7 +557,7 @@ class GameRender extends Component {
       taking ? interaction?.canTake === true : this.canPutInSelectedContainer
     if (!this.running || this.transferControlsBusy || !supported || interaction?.inspected !== true ||
         interaction?.status !== 'completed' || interaction?.targetId !== this.selectedContainerId ||
-      !(batch ? (sourceItems?.length || 0) > 0 : sourceItems?.some(item => item.id === itemId && ['Generic', 'Key'].includes(item.type)))) return
+      !(batch ? (sourceItems?.length || 0) > 0 : sourceItems?.some(item => item.id === itemId && transferableItem(item) && item.equippedSlot === undefined))) return
     const request = { kind, targetId: interaction.targetId, itemId }
     this.set('transferPending', request)
     try {

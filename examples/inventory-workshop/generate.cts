@@ -27,6 +27,14 @@ const BALLAST_BOX_ID = `${PREFIX}/Container/owned-workshop-ballast-box.json`
 const BALLAST_ID = `${PREFIX}/Generic/owned-workshop-ballast.json`
 const BALLAST_LABEL = 'Workshop ballast'
 const BALLAST_WEIGHT = 4000
+const ARMORY_ID = `${PREFIX}/Container/owned-workshop-armory.json`
+const SWORD_ID = `${PREFIX}/Weapon/owned-workshop-sword.json`
+const AXE_ID = `${PREFIX}/Weapon/owned-workshop-axe.json`
+const LEATHER_ID = `${PREFIX}/Armor/owned-workshop-leather.json`
+const ARMOR_ID = LEATHER_ID
+const SHIELD_ID = `${PREFIX}/Armor/owned-workshop-shield.json`
+const EQUIPMENT_LABELS = Object.freeze({ sword: 'Workshop sword', axe: 'Workshop axe',
+  leather: 'Workshop leather', shield: 'Workshop shield' })
 const NPC_ID = `${PREFIX}/Npc/owned-workshop-guide.json`
 const NPC_LABEL = 'Workshop guide'
 const PATROLLER_ID = `${PREFIX}/Npc/owned-workshop-patroller.json`
@@ -178,7 +186,9 @@ function makeBallast() {
   return png(art)
 }
 
-function makeActor(direction: string, walking: boolean, guide = false, patroller = false) {
+function makeActor(direction: string, walking: boolean, guide = false, patroller = false,
+  equipment: { armor: 'Coat' | 'Leather'; weapon: 'Unarmed' | 'Sword' | 'Axe'; shield: 'None' | 'Shield' } =
+    { armor: 'Coat', weapon: 'Unarmed', shield: 'None' }) {
   const frames = walking ? 4 : 1
   const art = image(48 * frames, 76)
   for (let frame = 0; frame < frames; frame++) {
@@ -188,8 +198,9 @@ function makeActor(direction: string, walking: boolean, guide = false, patroller
     art.rectangle(x + 25 - stride, 56, 8, 12, 1)
     art.rectangle(x + 13 + stride, 65, 11, 4, 10)
     art.rectangle(x + 25 - stride, 65, 11, 4, 10)
-    art.polygon([[x + 12, 32], [x + 32, 29], [x + 39, 55], [x + 11, 59]], guide ? 8 : patroller ? 13 : 14)
-    art.polygon([[x + 23, 31], [x + 32, 29], [x + 39, 55], [x + 25, 57]], guide ? 9 : 12)
+    const leather = equipment.armor === 'Leather'
+    art.polygon([[x + 12, 32], [x + 32, 29], [x + 39, 55], [x + 11, 59]], guide ? 8 : patroller ? 13 : leather ? 9 : 14)
+    art.polygon([[x + 23, 31], [x + 32, 29], [x + 39, 55], [x + 25, 57]], guide ? 9 : leather ? 10 : 12)
     art.line(x + 24, 36, x + 25, 54, guide ? 15 : 8)
     art.rectangle(x + 12, 50, 24, 4, 10)
     art.rectangle(x + 23, 50, 5, 4, 8)
@@ -203,6 +214,27 @@ function makeActor(direction: string, walking: boolean, guide = false, patroller
       art.pixel(faceX - 3, 23, 1); art.pixel(faceX + 3, 23, 1)
       art.line(faceX - 2, 29, faceX + 2, 29, 10)
     } else art.rectangle(x + 16, 20, 16, 7, 10)
+    if (leather) {
+      art.line(x + 15, 34, x + 20, 48, 8)
+      art.rectangle(x + 29, 36, 5, 8, 9)
+    }
+    if (equipment.weapon === 'Sword') {
+      art.line(x + 41, 53, x + 44, 18, 7)
+      art.line(x + 42, 49, x + 45, 18, 15)
+      art.rectangle(x + 37, 46, 10, 3, 8)
+      art.line(x + 41, 49, x + 41, 57, 10)
+    } else if (equipment.weapon === 'Axe') {
+      art.line(x + 42, 58, x + 43, 14, 9)
+      art.line(x + 43, 58, x + 44, 14, 8)
+      art.polygon([[x + 43, 15], [x + 47, 12], [x + 47, 26], [x + 42, 23]], 7)
+      art.line(x + 47, 13, x + 47, 25, 15)
+    }
+    if (equipment.shield === 'Shield') {
+      art.ellipse(x + 9, 46, 8, 13, 10)
+      art.ellipse(x + 9, 46, 6, 11, 8)
+      art.line(x + 9, 36, x + 9, 56, 7)
+      art.ellipse(x + 9, 46, 2, 3, 15)
+    }
   }
   return png(art)
 }
@@ -268,6 +300,8 @@ function buildFiles() {
   json('mes/Description.json', { Description: [
     { id: '9003', text: TOKEN_LABEL }, { id: '9006', text: PRIZE_LABEL },
     { id: '9007', text: GROUND_ITEM_LABEL }, { id: '9009', text: BALLAST_LABEL },
+    { id: '9011', text: EQUIPMENT_LABELS.sword }, { id: '9012', text: EQUIPMENT_LABELS.axe },
+    { id: '9013', text: EQUIPMENT_LABELS.leather }, { id: '9014', text: EQUIPMENT_LABELS.shield },
   ] })
   json('Prototypes/Portal/900004.json', { Base: base('Portal', 900004),
     Portal: { flags: ['NeverLocked'], keyID: 0, lockDifficulty: 0 },
@@ -295,10 +329,29 @@ function buildFiles() {
     Critter: { flags: [], inventoryIndex: 0, inventorySource: 0 },
     Npc: { flags: [], waypoints: [] },
     Visual: visual({ ...critterVisual, race: 'WorkshopPatroller' }) })
+  for (const [prototype, description, type, weight] of [
+    [900011, 9011, 'Weapon', 50], [900012, 9012, 'Weapon', 80],
+    [900013, 9013, 'Armor', 100], [900014, 9014, 'Armor', 60],
+  ] as const) {
+    json(`Prototypes/${type}/${prototype}.json`, {
+      Base: { ...base(type, prototype, ['Inventory', 'NoBlock']), descIndex: description },
+      Item: { flags: [], weight, worth: 0, invLocation: 0, magicTechComplexity: 0 },
+      [type]: { flags: [] },
+    })
+  }
   json('16086.json', { Base: { prototype: 900001, location: [4, 4] },
-    Critter: { inventory: [], inventoryIndex: 0, inventorySource: 0, progressionSupported: true } })
+    Critter: { inventory: [], inventoryIndex: 0, inventorySource: 0, progressionSupported: true, equipmentSupported: true } })
   json('rules/Progression.json', { version: 2, actorId: '16086.json', profile: 'neutral-human',
     baseline: { ...PROGRESSION_BASELINE, attributes: { ...PROGRESSION_BASELINE.attributes } } })
+  json('rules/Equipment.json', { format: 'openarcanum-equipment', version: 1, actorId: '16086.json',
+    baseArmorClass: 0, items: [
+      { id: SWORD_ID, slots: ['weapon'], weapon: { subtype: 'Sword', minStrength: 8,
+        twoHanded: false, fixedHandedness: false, damage: [2, 6], fatigue: [1, 4], speedFactor: 10 } },
+      { id: AXE_ID, slots: ['weapon'], weapon: { subtype: 'Axe', minStrength: 12,
+        twoHanded: true, fixedHandedness: true, damage: [4, 9], fatigue: [2, 5], speedFactor: 10 } },
+      { id: LEATHER_ID, slots: ['torso'], armorClassAdjustment: 5, appearance: { armor: 'Leather', variant: 0 } },
+      { id: SHIELD_ID, slots: ['shield'], armorClassAdjustment: 3 },
+    ] })
   json(`${MAP_ID}/Map.json`, { width: 1, height: 1, startLocation: [4, 4] })
   const tiles = Array.from({ length: 64 }, () => Array.from({ length: 64 }, () => ({})))
   for (let x = 1; x <= 12; x++) for (let y = 1; y <= 10; y++) {
@@ -332,6 +385,11 @@ function buildFiles() {
     Container: { inventory: [{ id: BALLAST_ID, slot: 3 }], inventoryIndex: 1 } })
   json(BALLAST_ID, { Base: { prototype: 900009, location: [11, 2] },
     Item: { parent: BALLAST_BOX_ID, invLocation: 0 } })
+  const armoryItems = [SWORD_ID, AXE_ID, LEATHER_ID, SHIELD_ID]
+  json(ARMORY_ID, { Base: { prototype: 900002, location: [2, 3] },
+    Container: { inventory: armoryItems.map((id, index) => ({ id, slot: index * 2 + 1 })), inventoryIndex: 4 } })
+  armoryItems.forEach((id, index) => json(id, { Base: { prototype: 900011 + index, location: [2, 3] },
+    Item: { parent: ARMORY_ID, invLocation: 20 + index } }))
   json(NPC_ID, { Base: { prototype: 900008, location: [9, 8] } })
   json(PATROLLER_ID, { Base: { prototype: 900010, location: [8, 10] },
     Npc: { aiProfile: PATROLLER_PROFILE } })
@@ -371,11 +429,12 @@ function buildFiles() {
   sprite('Portal/Door/Workshop/0', makeDoor(), 7, 80, 104, [40, 88])
   sprite('Item/Workshop/Base/0/Ground', makePebble(), 1, 32, 24, [16, 19])
   sprite('Item/Workshop/Base/1/Ground', makeBallast(), 1, 40, 32, [20, 26])
-  for (const animation of ['Stand', 'Walk']) {
-    const name = `Critter/Workshop/Male/Coat/None/Unarmed/${animation}`
+  for (const armor of ['Coat', 'Leather'] as const) for (const weapon of ['Unarmed', 'Sword', 'Axe'] as const)
+    for (const shield of ['None', 'Shield'] as const) for (const animation of ['Stand', 'Walk']) {
+    const name = `Critter/Workshop/Male/${armor}/${shield}/${weapon}/${animation}`
     json(`Gfx/2D/${name}/Meta.json`, { frameRate: 5, animated: animation === 'Walk', imageExtension: 'png' })
     for (const direction of DIRECTIONS) {
-      files.set(`Gfx/2D/${name}/0/${direction}/Sprite.png`, makeActor(direction, animation === 'Walk'))
+      files.set(`Gfx/2D/${name}/0/${direction}/Sprite.png`, makeActor(direction, animation === 'Walk', false, false, { armor, weapon, shield }))
       json(`Gfx/2D/${name}/0/${direction}/Stage.json`, atlas(animation === 'Walk' ? 4 : 1,
         48, 76, [24, 68], `${name}/0/${direction}`))
     }
@@ -430,7 +489,8 @@ module.exports = { buildFiles, manifest, generate, MAP_ID, BOX_ID, TOKEN_ID, TOK
   KEY_BOX_ID, KEY_ID, LOCKED_DOOR_ID, LOCK_KEY_ID, LOCKED_BOX_ID, PRIZE_ID, PRIZE_LABEL,
   GROUND_ITEM_ID, GROUND_ITEM_LABEL, NPC_ID, NPC_LABEL, PATROLLER_ID, PATROLLER_PROFILE, PATROLLER_LABEL,
   PATROL_WAYPOINTS, CONVERSATION_ID, QUEST_ID, QUEST_TITLE,
-  QUEST_EXPERIENCE_REWARD, PROGRESSION_BASELINE, DIRECTIONS, BALLAST_BOX_ID, BALLAST_ID, BALLAST_LABEL, BALLAST_WEIGHT }
+  QUEST_EXPERIENCE_REWARD, PROGRESSION_BASELINE, DIRECTIONS, BALLAST_BOX_ID, BALLAST_ID, BALLAST_LABEL, BALLAST_WEIGHT,
+  ARMORY_ID, SWORD_ID, AXE_ID, ARMOR_ID, LEATHER_ID, SHIELD_ID, EQUIPMENT_LABELS }
 if (require.main === module) generate().then(result => console.log(JSON.stringify(result)))
   .catch(error => { console.error(error.message); process.exitCode = 1 })
 

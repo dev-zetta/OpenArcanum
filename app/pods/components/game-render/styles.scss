@@ -138,12 +138,22 @@
   li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 }
 
-.ground-panel, .character-panel {
+.ground-panel, .character-panel, .equipment-panel {
   margin-top: 0.8rem;
   padding-top: 0.65rem;
   border-top: 1px solid #a38642;
 
   h3 { font-size: 1rem; margin: 0 0 0.35rem; }
+}
+
+.equipment-panel {
+  dl { margin: 0.5rem 0; }
+  dl > div { display: flex; justify-content: space-between; gap: 0.5rem; margin: 0.25rem 0; }
+  dt { font-weight: normal; }
+  dd { margin: 0; font-variant-numeric: tabular-nums; }
+  [data-equipment-slots] { list-style: none; padding: 0; }
+  [data-equipment-slots] > li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin: 0.3rem 0; }
+  button { margin: 0.2rem 0; }
 }
 
 .character-panel {

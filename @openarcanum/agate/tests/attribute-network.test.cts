@@ -16,7 +16,8 @@ const ground = location => ({ id: GROUND_ITEM_ID, kind: 'ground', label: GROUND_
 const pebble = slot => ({ id: GROUND_ITEM_ID, slot, label: GROUND_ITEM_LABEL, type: 'Generic', prototypeId: 900007, canDrop: true, weight: 1 })
 const token = slot => ({ id: TOKEN_ID, slot, label: TOKEN_LABEL, type: 'Generic', prototypeId: 900003, weight: 1 })
 const inventoryView = (items: Array<{ weight: number } & Record<string, unknown>> = [], capacity = 4000) => ({
-  ownerId: '16086.json', items, carrying: { supported: true, weight: items.reduce((total, item) => total + item.weight, 0),
+  ownerId: '16086.json', items, equipment: { supported: true, combatMode: false, armorClass: 0, slots:
+    ['helmet', 'ring1', 'ring2', 'medallion', 'weapon', 'shield', 'torso', 'gauntlets', 'boots'].map((slot, index) => ({ slot, location: 1000 + index, itemId: null })) }, carrying: { supported: true, weight: items.reduce((total, item) => total + item.weight, 0),
     capacity, encumbrance: 'none' } })
 let createAuthorityServer
 
@@ -243,8 +244,8 @@ test('socket attribute purchases spend one point, preserve eight private attribu
     const saved = await send(context, owner, 'save')
     assert.equal(saved.ok, true, saved.message)
     const document = JSON.parse(await fs.readFile(context.server.checkpointStore.filename, 'utf8'))
-    assert.equal(document.version, 11)
-    assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-waypoints-v16')
+    assert.equal(document.version, 12)
+    assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-v17')
     assert.deepEqual(document.character.history, wanted.map(statId => ({ kind: 'attribute', statId })))
     assert.deepEqual(document.character.attributes, Object.fromEntries(ATTRIBUTE_IDS.map(id => [id, wanted.includes(id) ? 9 : 8])))
     const late = await context.connect('observer'); publicState((await join(late)).snapshot)
@@ -366,7 +367,7 @@ test('buy-attribute envelopes enforce authority, schema, pause, movement, checkp
 test('an unmarked actor cannot buy attributes from legacy raw stats', { timeout: 10000 }, async t => {
   const context = await setup(t, async dataPath => {
     const filename = path.join(dataPath, OWNER_ID), actor = JSON.parse(await fs.readFile(filename, 'utf8'))
-    delete actor.Critter.progressionSupported
+    delete actor.Critter.progressionSupported; delete actor.Critter.equipmentSupported
     actor.Critter.stats = { strength: 8, experiencePoints: 0, level: 1, unspentPoints: 56 }
     await fs.writeFile(filename, JSON.stringify(actor))
   })

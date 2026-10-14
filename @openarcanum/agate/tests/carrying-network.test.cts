@@ -38,6 +38,9 @@ async function fixture(t: TestContext) {
     const server = createServer({ dataPath, mapId: MAP_ID, checkpointPath, tickMs: 20 })
     hosts.push(server)
     const session = await server.start()
+    // This capacity/private-read scenario drives movement explicitly below.
+    // Unrelated NPC pose ticks must not race its unchanged-revision assertions.
+    clearInterval(server.timer); server.timer = null
     let nextId = 1
     async function connect(role: 'owner' | 'observer' = 'owner') {
       const socket = io(session.url, { transports: ['websocket'], reconnection: false, forceNew: true,

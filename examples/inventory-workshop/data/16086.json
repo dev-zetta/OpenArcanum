@@ -10,6 +10,7 @@
     "inventory": [],
     "inventoryIndex": 0,
     "inventorySource": 0,
-    "progressionSupported": true
+    "progressionSupported": true,
+    "equipmentSupported": true
   }
 }

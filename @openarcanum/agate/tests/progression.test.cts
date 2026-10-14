@@ -192,7 +192,7 @@ test('XP field preflight and partial-write/page failures rollback progression an
 test('unsupported original actor fields never opt into progression, and a promised XP reward cannot complete without support', async t => {
   const bogus = { experiencePoints: 999999, level: 50, unspentPoints: 55 }
   const { start } = await fixture(t, change => change('16086.json', data => {
-    delete data.Critter.progressionSupported; data.Critter.stats = { ...bogus }
+    delete data.Critter.progressionSupported; delete data.Critter.equipmentSupported; data.Critter.stats = { ...bogus }
   }))
   const context = await start(), { server, character, begin, carry, reply, command } = context
   assert.deepEqual(character().result, { kind: 'character', supported: false })
@@ -234,8 +234,8 @@ test('schema8 jointly validates XP, level, points and quest completion before an
   const context = await start(), { server, state, begin, carry, reply } = context
   begin(); reply(carry(), 'show')
   const before = state(), document = server.createCheckpoint()
-  assert.equal(document.version, 11)
-  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-waypoints-v16')
+  assert.equal(document.version, 12)
+  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-v17')
   assert.deepEqual(document.character, stateOf(advanced))
   for (const mutate of [
     value => { value.character.experiencePoints++ }, value => { value.character.level = 3 },
@@ -341,7 +341,7 @@ test('missing progression is safe only without the actor marker and omitted ques
   await t.test('unmarked zero reward', async child => {
     const { start } = await fixture(child, async (change, dataPath) => {
       await fs.rm(path.join(dataPath, 'rules/Progression.json'))
-      await change('16086.json', value => { delete value.Critter.progressionSupported })
+      await change('16086.json', value => { delete value.Critter.progressionSupported; delete value.Critter.equipmentSupported })
       await change('rules/Conversations.json', value => { delete value.quests[0].rewardExperience })
     })
     const context = await start(); context.begin()

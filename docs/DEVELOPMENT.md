@@ -1,5 +1,9 @@
 # Development status
 
+## Authoritative equipment
+
+The [equipment implementation](EQUIPMENT.md) adds the owned armory, all nine named slots, transactional equip/swap/unequip, worn armor class, original Strength penalties and server-selected Stand/Walk appearance. Checkpoints now use schema **12** / rules **v17**, protocol **3**. Run `npm run smoke:equipment -- --show --game-lifecycle`. Older schema/rules references below describe their dated validation deliveries.
+
 **Work in progress; active development resumed on October 11, 2026.**
 The application builds with a current toolchain and runs the bundled inventory
 workshop without original game assets. Compatible local converted data enables a Bates Mansion
