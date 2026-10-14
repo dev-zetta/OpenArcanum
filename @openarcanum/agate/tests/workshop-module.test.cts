@@ -14,7 +14,8 @@ const directory = path.join(root, 'examples/inventory-workshop')
 const dataPath = path.join(directory, 'data')
 const { buildFiles, manifest, MAP_ID, BOX_ID, TOKEN_ID, TOKEN_LABEL, DOOR_ID, SCRIPTED_DOOR_ID,
   KEY_BOX_ID, KEY_ID, LOCKED_DOOR_ID, LOCK_KEY_ID, LOCKED_BOX_ID, PRIZE_ID,
-  PRIZE_LABEL, GROUND_ITEM_ID, GROUND_ITEM_LABEL, NPC_ID, NPC_LABEL, CONVERSATION_ID,
+  PRIZE_LABEL, GROUND_ITEM_ID, GROUND_ITEM_LABEL, NPC_ID, NPC_LABEL, PATROLLER_ID, PATROLLER_PROFILE, PATROLLER_LABEL,
+  PATROL_WAYPOINTS, CONVERSATION_ID,
   QUEST_ID, QUEST_TITLE, QUEST_EXPERIENCE_REWARD, PROGRESSION_BASELINE,
   DIRECTIONS, BALLAST_BOX_ID, BALLAST_ID, BALLAST_LABEL, BALLAST_WEIGHT } = require('../../../examples/inventory-workshop/generate.cts')
 let engine
@@ -37,6 +38,7 @@ before(async () => {
       export { createAuthorityServer } from './server/authority/AuthorityServer.ts';
       export { default as GameMap } from './shared/map/GameMap.ts';
       export { default as GfxPathBuilder } from './shared/assets/GfxPathBuilder.ts';
+      export { default as Npc } from './shared/entity/components/Npc.ts';
     `, resolveDir: source, sourcefile: 'workshop-module-test-entry.js' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: { '.glsl': 'text' },
@@ -78,7 +80,7 @@ test('owned workshop source, metadata and generated archives reproduce exactly w
   assert.equal(recorded.format, 'openarcanum-owned-module')
   assert.equal(recorded.version, 1)
   assert.equal(recorded.mapId, MAP_ID)
-  assert.equal(recorded.files.length, 98)
+  assert.equal(recorded.files.length, 135)
   assert.equal(new Set(recorded.files).size, recorded.files.length)
   for (const [name, expected] of files) {
     assert.equal(path.posix.normalize(name), name)
@@ -157,6 +159,21 @@ test('owned workshop source, metadata and generated archives reproduce exactly w
   assert.deepEqual(guidePrototype.Npc, { flags: [], waypoints: [], conversationSupported: true,
     conversationId: CONVERSATION_ID })
   assert.deepEqual(JSON.parse(files.get(NPC_ID)), { Base: { prototype: 900008, location: [9, 8] } })
+  assert.deepEqual(JSON.parse(files.get(PATROLLER_ID)), { Base: { prototype: 900010, location: [8, 10] },
+    Npc: { aiProfile: PATROLLER_PROFILE } })
+  const patrollerPrototype = JSON.parse(files.get('Prototypes/Npc/900010.json'))
+  assert.equal(patrollerPrototype.Base.type, 'Npc')
+  assert.deepEqual(patrollerPrototype.Npc, { flags: [], waypoints: [] })
+  assert.equal(patrollerPrototype.Visual.classes.current.race, 'WorkshopPatroller')
+  assert.deepEqual(JSON.parse(files.get('rules/AiProfiles.json')), {
+    format: 'openarcanum-ai-profiles', version: 1,
+    profiles: [{ id: 'workshop:patroller', objectId: PATROLLER_ID, home: [12, 10],
+      waypoints: [[11, 10], [11, 9], [12, 9], [12, 10]], stepGameMs: 4000,
+      waypointWaitGameMs: 8000, thinkGameMs: 2000, leash: 3, switchMargin: 0.15, minCommitGameMs: 2000,
+      companion: { ownerId: '0', label: 'Workshop patroller', followDistance: 2, commandRange: 32 } }],
+  })
+  assert.equal(PATROLLER_LABEL, 'Workshop patroller')
+  assert.deepEqual(PATROL_WAYPOINTS, [[11, 10], [11, 9], [12, 9], [12, 10]])
   const conversations = JSON.parse(files.get('rules/Conversations.json'))
   assert.equal(conversations.version, 1)
   assert.deepEqual(conversations.quests.map(quest => [quest.id, quest.title]), [[QUEST_ID, QUEST_TITLE]])
@@ -187,6 +204,14 @@ test('owned ZIP catalogs contain exactly the readable prototypes, map records an
   }
 })
 
+test('pooled NPC components clear instance-only AI profile opt-in before reuse', () => {
+  const npc = new engine.Npc()
+  npc.aiProfile = PATROLLER_PROFILE
+  npc.init({ entity: {} })
+  assert.equal(Object.hasOwn(npc, 'aiProfile'), false)
+  assert.equal(npc.aiProfile, undefined)
+})
+
 test('owned PNG atlases cover every declared frame, direction and animation with real artwork', () => {
   const files = buildFiles()
   let sheets = 0
@@ -207,9 +232,9 @@ test('owned PNG atlases cover every declared frame, direction and animation with
     }
     sheets++
   }
-  assert.equal(sheets, 29)
-  for (const animation of ['Stand', 'Walk'] as const) {
-    const prefix = `Gfx/2D/Critter/Workshop/Male/Coat/None/Unarmed/${animation}`
+  assert.equal(sheets, 45)
+  for (const race of ['Workshop', 'WorkshopPatroller']) for (const animation of ['Stand', 'Walk'] as const) {
+    const prefix = `Gfx/2D/Critter/${race}/Male/Coat/None/Unarmed/${animation}`
     const metadata = JSON.parse(files.get(`${prefix}/Meta.json`))
     assert.equal(metadata.imageExtension, 'png')
     assert.equal(metadata.animated, animation === 'Walk')
@@ -218,9 +243,13 @@ test('owned PNG atlases cover every declared frame, direction and animation with
         animation === 'Walk' ? 4 : 1)
     }
   }
+  assert.notDeepEqual(files.get('Gfx/2D/Critter/WorkshopPatroller/Male/Coat/None/Unarmed/Stand/0/South/Sprite.png'),
+    files.get('Gfx/2D/Critter/Workshop/Male/Coat/None/Unarmed/Stand/0/South/Sprite.png'))
+  assert.notDeepEqual(files.get('Gfx/2D/Critter/WorkshopPatroller/Male/Coat/None/Unarmed/Stand/0/South/Sprite.png'),
+    files.get('Gfx/2D/Critter/WorkshopGuide/Male/Coat/None/Unarmed/Stand/0/South/Sprite.png'))
   for (const filename of ['Prototypes/Pc/900001.json', 'Prototypes/Container/900002.json',
     'Prototypes/Portal/900004.json', 'Prototypes/Generic/900007.json', 'Prototypes/Npc/900008.json',
-    'Prototypes/Generic/900009.json'] as const) {
+    'Prototypes/Generic/900009.json', 'Prototypes/Npc/900010.json'] as const) {
     const visual = JSON.parse(files.get(filename)).Visual.classes.current
     assert.ok(files.has(`Gfx/2D/${engine.GfxPathBuilder.build(visual)}/Meta.json`), filename)
   }
@@ -240,8 +269,16 @@ test('the owned workshop loads headlessly and privately inspects its reciprocal 
   await server.loadWorld()
   assert.equal(server.map.width, 1)
   assert.equal(server.map.height, 1)
-  assert.equal(server.world.entityManager.prototypes.size, 9)
+  assert.equal(server.world.entityManager.prototypes.size, 10)
   assert.equal(server.world.entityManager.systems.size, 0)
+  const patroller = [...server.world.entityManager.entities.values()].find(entity => entity.sourcePath === PATROLLER_ID)
+  const guide = [...server.world.entityManager.entities.values()].find(entity => entity.sourcePath === NPC_ID)
+  assert.equal(patroller.npc.aiProfile, PATROLLER_PROFILE, 'instance opt-in survives prototype loading')
+  assert.equal(Object.hasOwn(patroller.npc, 'aiProfile'), true)
+  assert.equal(guide.npc.aiProfile, undefined, 'the stationary guide does not opt into AI')
+  assert.ok(server.world.entityManager.prototypes.has('900010'))
+  assert.equal(server.world.entityManager.prototypes.get('900010').npc.aiProfile, undefined,
+    'the profile is owned by the patroller instance, not its shared prototype')
   assert.deepEqual([server.player.base.location.x, server.player.base.location.y], [4, 4])
   assert.deepEqual(server.player.critter.inventory, [])
   assert.equal(Object.hasOwn(server.player.critter, 'inventory'), true)
@@ -257,7 +294,7 @@ test('the owned workshop loads headlessly and privately inspects its reciprocal 
   assert.equal(server.map.isTileBlocked(12, 10), false)
   assert.equal(server.map.isTileBlocked(6, 4), true)
   const owner = { data: { joined: true, role: 'owner' } }
-  const request = (id, type, extra = {}) => ({ version: 2, id, actorId: '0', type, ...extra })
+  const request = (id, type, extra = {}) => ({ version: 3, id, actorId: '0', type, ...extra })
   const accepted = server.command(owner, request(1, 'use', { targetId: BOX_ID }))
   assert.equal(accepted.status, 'accepted')
   assert.deepEqual(accepted.path, [[4, 4], [5, 4]])
@@ -276,7 +313,7 @@ test('the owned workshop loads headlessly and privately inspects its reciprocal 
   const checkpoint = JSON.parse(await fs.readFile(path.join(temporary, 'checkpoint.json'), 'utf8'))
   assert.deepEqual(checkpoint.actor.location, [5, 4])
   assert.deepEqual(checkpoint.doors, [{ id: DOOR_ID, open: false }, { id: LOCKED_DOOR_ID, open: false }, { id: SCRIPTED_DOOR_ID, open: false }])
-  assert.equal(checkpoint.version, 7)
+  assert.equal(checkpoint.version, 9)
   assert.deepEqual(checkpoint.ownership, { owners: [
     { id: '16086.json', inventoryIndex: 0, items: [] },
     { id: BALLAST_BOX_ID, inventoryIndex: 1, items: [{ id: BALLAST_ID, slot: 3 }] },
@@ -300,7 +337,7 @@ test('the owned key must be taken before opening its authored door and is neithe
   const owner = { data: { joined: true, role: 'owner' } }
   let id = 0
   const request = (type, extra = {}) => server.command(owner,
-    { version: 2, id: ++id, actorId: '0', type, ...extra })
+    { version: 3, id: ++id, actorId: '0', type, ...extra })
   const approach = targetId => {
     const result = request('use', { targetId })
     assert.equal(result.ok, true)
@@ -356,7 +393,7 @@ test('the owned locked crate requires its held key for private access and conser
     await server.loadWorld()
     let id = 0
     const request = (type, extra = {}) => server.command({ data: { joined: true, role: 'owner' } },
-      { version: 2, id: ++id, actorId: '0', type, ...extra })
+      { version: 3, id: ++id, actorId: '0', type, ...extra })
     const approach = targetId => {
       assert.equal(request('use', { targetId }).ok, true)
       server.advanceMovement(performance.now() + 10000)
@@ -422,7 +459,7 @@ test('the ballast advertises Drop and preserves the same weighted identity throu
   await server.loadWorld()
   let id = 0
   const request = (type, extra = {}) => server.command({ data: { joined: true, role: 'owner' } },
-    { version: 2, id: ++id, actorId: '0', type, ...extra })
+    { version: 3, id: ++id, actorId: '0', type, ...extra })
   const ballast = server.ownership.items.get(BALLAST_ID).entity
   assert.equal(ballast.ground, false, 'the first Drop starts from a contained item that was never on the floor')
   assert.equal(request('use', { targetId: BALLAST_BOX_ID }).ok, true)
@@ -473,7 +510,7 @@ test('the authored ground pebble is conserved through pickup, actor-tile drop an
     await server.loadWorld()
     let id = 0
     const request = (type, extra = {}) => server.command({ data: { joined: true, role: 'owner' } },
-      { version: 2, id: ++id, actorId: '0', type, ...extra })
+      { version: 3, id: ++id, actorId: '0', type, ...extra })
     const pickup = () => request('pickup', { targetId: GROUND_ITEM_ID, expectedRevision: server.revision })
     const drop = () => request('drop', { itemId: GROUND_ITEM_ID, expectedRevision: server.revision })
     const ground = () => server.getSnapshot().groundItems
@@ -508,8 +545,8 @@ test('the authored ground pebble is conserved through pickup, actor-tile drop an
     'held location canonicalizes to its authored value')
   assert.equal((await first.request('save')).ok, true)
   const heldCheckpoint = JSON.parse(await fs.readFile(checkpointPath, 'utf8'))
-  assert.equal(heldCheckpoint.version, 7)
-  assert.equal(heldCheckpoint.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-v11')
+  assert.equal(heldCheckpoint.version, 9)
+  assert.equal(heldCheckpoint.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-companions-v13')
   assert.deepEqual(heldCheckpoint.ownership.items.find(item => item.id === GROUND_ITEM_ID),
     { id: GROUND_ITEM_ID, parent: '16086.json', groundLocation: null })
   const location = [first.server.player.base.location.x, first.server.player.base.location.y]
@@ -557,7 +594,7 @@ test('the owned guide atomically awards its persistent quest experience only onc
     const owner = { data: { joined: true, role: 'owner' } }
     let id = 0
     const request = (type, extra = {}) => server.command(owner,
-      { version: 2, id: ++id, actorId: '0', type, ...extra })
+      { version: 3, id: ++id, actorId: '0', type, ...extra })
     const approach = targetId => {
       assert.equal(request('use', { targetId }).ok, true)
       server.advanceMovement(performance.now() + 10000)
@@ -602,8 +639,8 @@ test('the owned guide atomically awards its persistent quest experience only onc
   assert.deepEqual(first.character(), baseline, 'accepting and invalid replies award nothing')
   assert.equal((await first.request('save')).ok, true)
   const activeCheckpoint = JSON.parse(await fs.readFile(checkpointPath, 'utf8'))
-  assert.equal(activeCheckpoint.version, 7)
-  assert.equal(activeCheckpoint.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-v11')
+  assert.equal(activeCheckpoint.version, 9)
+  assert.equal(activeCheckpoint.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-companions-v13')
   assert.deepEqual(activeCheckpoint.quests, [{ id: QUEST_ID, status: 'active' }])
   assert.deepEqual(activeCheckpoint.character, { ...PROGRESSION_BASELINE, history: [] })
   assert.equal((await first.request('load')).ok, true)
@@ -690,7 +727,7 @@ test('owned purchases spend the starting and quest-earned points once and restor
     const owner = { data: { joined: true, role: 'owner' } }
     let id = 0
     const request = (type, extra = {}) => server.command(owner,
-      { version: 2, id: ++id, actorId: '0', type, ...extra })
+      { version: 3, id: ++id, actorId: '0', type, ...extra })
     const approach = targetId => {
       assert.equal(request('use', { targetId }).ok, true)
       server.advanceMovement(performance.now() + 10000)
@@ -736,7 +773,7 @@ test('owned purchases spend the starting and quest-earned points once and restor
   assert.equal((await first.request('save')).ok, true)
   const activeSave = await fs.readFile(checkpointPath, 'utf8')
   const activeCheckpoint = JSON.parse(activeSave)
-  assert.equal(activeCheckpoint.version, 7)
+  assert.equal(activeCheckpoint.version, 9)
   assert.deepEqual(activeCheckpoint.character.history,
     initialPurchases.map(statId => ({ kind: 'attribute', statId })))
   assert.equal(activeCheckpoint.character.unspentPoints, 0)
@@ -823,7 +860,7 @@ test('the owned positive-XP quest cannot complete or load completed for an actor
   const owner = { data: { joined: true, role: 'owner' } }
   let id = 0
   const request = (type, extra = {}) => server.command(owner,
-    { version: 2, id: ++id, actorId: '0', type, ...extra })
+    { version: 3, id: ++id, actorId: '0', type, ...extra })
   const approach = targetId => {
     assert.equal(request('use', { targetId }).ok, true)
     server.advanceMovement(performance.now() + 10000)

@@ -416,6 +416,7 @@ export default class Scene {
    */
   async onNewDynamicEntity(entity: Entity) {
     await this.onNewEntity(entity)
+    if (this.client.stopped) return
 
     // const {location} = entity.base
     // const sector = entity.world.getSector(location.sectorX, location.sectorY)

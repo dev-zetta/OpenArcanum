@@ -4,13 +4,14 @@ import path from 'node:path'
 import ScriptEngine, { type PreparedScriptTransaction, type ScriptSnapshot } from '../../shared/scripting/ScriptEngine'
 import NodeScriptLoader from '../../shared/scripting/NodeScriptLoader'
 import type { ScriptHost, ScriptObject, ScriptPresentation, ScriptResolver } from '../../shared/scripting/ScriptApi'
-import { record, integer, type AuthorityMap, type AuthorityEntity } from './AuthorityTypes'
+import { record, integer, exactKeys, type AuthorityMap, type AuthorityEntity } from './AuthorityTypes'
 import { prepareOwnWrites } from './InventoryOwnership'
 
 interface Binding { scriptId: string | null; flags: number; counters: number[] }
+interface AiPermission { scriptId: string; allowed: boolean }
 interface Heartbeat { objectId: string; attachmentId: string; remainingMs: number }
-export interface AuthorityScriptSnapshot { version: 1; engine: ScriptSnapshot; heartbeats: Heartbeat[]; rng: number }
-export interface PreparedAuthorityRestore { transaction: PreparedScriptTransaction; heartbeats: Heartbeat[]; rng: number }
+export interface AuthorityScriptSnapshot { version: 2; engine: ScriptSnapshot; heartbeats: Heartbeat[]; rng: number; aiPermissions: Record<string, AiPermission> }
+export interface PreparedAuthorityRestore { transaction: PreparedScriptTransaction; heartbeats: Heartbeat[]; rng: number; aiPermissions: Record<string, AiPermission> }
 const attachmentId = (objectId: string, slot: number) => `${objectId}#${slot}`
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const emptyResolver: ScriptResolver = { contentIdentity: hash('openarcanum-no-scripts-v1'), resolve: () => undefined }
@@ -22,6 +23,8 @@ export default class AuthorityScripts {
   readonly bindings = new Map<string, Map<number, Binding>>()
   readonly inactiveHeartbeats: { objectId: string; scriptId: string }[] = []
   private heartbeats: Heartbeat[] = []
+  private readonly enabledHeartbeatScripts = new Set<string>()
+  private aiPermissions: Record<string, AiPermission> = {}
   private rng = randomInt(1, 0x100000000)
   private readonly objects = new Map<string, AuthorityEntity>()
   private tickFailure: Error | null = null
@@ -69,6 +72,7 @@ export default class AuthorityScripts {
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || bindings !== null) throw error }
     }
     const runtime = new AuthorityScripts(map, player, resolver, symbols, options.effects, options.initialFlags)
+    for (const id of enabledHeartbeats) runtime.enabledHeartbeatScripts.add(id)
     if (bindings === null) return runtime
     if (!record(bindings) || bindings.format !== 'openarcanum-script-bindings' || bindings.version !== 1 || !record(bindings.objects)) throw new Error('Invalid script bindings')
     for (const [objectId, slots] of Object.entries(bindings.objects)) {
@@ -84,7 +88,10 @@ export default class AuthorityScripts {
         entries.set(slot, structuredClone(binding))
         if (binding.scriptId !== null) runtime.engine.registerAttachment(attachmentId(objectId, slot), { ...binding, scriptId: binding.scriptId })
         if (slot === 19 && binding.scriptId !== null && entity.base.type === 'Npc') {
-          if (enabledHeartbeats.includes(binding.scriptId)) runtime.heartbeats.push({ objectId, attachmentId: attachmentId(objectId, slot), remainingMs: runtime.delay(entity, player) + runtime.random(0, 5000) })
+          if (enabledHeartbeats.includes(binding.scriptId)) {
+            runtime.heartbeats.push({ objectId, attachmentId: attachmentId(objectId, slot), remainingMs: runtime.delay(entity, player) + runtime.random(0, 5000) })
+            runtime.aiPermissions[objectId] = { scriptId: binding.scriptId, allowed: false }
+          }
           else runtime.inactiveHeartbeats.push({ objectId, scriptId: binding.scriptId })
         }
       }
@@ -113,6 +120,10 @@ export default class AuthorityScripts {
     const elapsed = Math.min(250, Math.max(0, elapsedMs))
     const prior = this.engine.snapshot()
     let changed = false
+    // Clock-only ticks are presentation progress. Script RNG, scheduled calls,
+    // scopes and attachment changes can affect the next action's preconditions.
+    const persistentChanged = () => JSON.stringify({ ...prior, clockMs: 0 }) !==
+      JSON.stringify({ ...this.engine.snapshot(), clockMs: 0 })
     try {
       const clock = this.engine.prepareAdvance(elapsed); clock.commit(); clock.flushEffects()
       changed = prior.scheduled.length !== this.engine.snapshot().scheduled.length || clock.objectWrites.length > 0
@@ -123,18 +134,19 @@ export default class AuthorityScripts {
         if (!entity) throw new Error('Heartbeat target disappeared')
         heartbeat.remainingMs = this.delay(entity, player)
         const binding = this.engine.peekBinding(heartbeat.attachmentId)
-        if (!binding?.scriptId || (entity.scriptOff ?? entity.base.flags.has('Off')) || entity.base.flags.has('Destroyed') || this.distance(entity, player) > 30) continue
+        if (!binding?.scriptId || !this.enabledHeartbeatScripts.has(binding.scriptId) || (entity.scriptOff ?? entity.base.flags.has('Off')) || entity.base.flags.has('Destroyed') || this.distance(entity, player) > 30) continue
         const transaction = this.engine.prepare({ scriptId: binding.scriptId, attachmentId: heartbeat.attachmentId,
           attachmentPoint: 19, triggererId: heartbeat.objectId, attacheeId: heartbeat.objectId, playerId: player.id })
         transaction.commit(); transaction.flushEffects(); changed ||= transaction.objectWrites.length > 0
+        this.aiPermissions[heartbeat.objectId] = { scriptId: binding.scriptId, allowed: transaction.runDefault }
       }
-      return changed
+      return changed || persistentChanged()
     } catch (error) {
       this.tickFailure = error instanceof Error ? error : new Error(String(error))
       console.error('Script scheduler stopped:', this.tickFailure.message)
       // Earlier invocations in this tick have already committed. Their Off
       // changes still need a public snapshot even if a later script faults.
-      return changed
+      return changed || persistentChanged()
     }
   }
   get fault(): Readonly<{ code: string; message: string }> | null {
@@ -142,9 +154,20 @@ export default class AuthorityScripts {
     const failure = this.tickFailure as Error & { code?: unknown }
     return { code: typeof failure.code === 'string' ? failure.code : 'SCRIPT_FAILED', message: failure.message }
   }
-  snapshot(): AuthorityScriptSnapshot { return { version: 1, engine: this.engine.snapshot(), heartbeats: structuredClone(this.heartbeats), rng: this.rng } }
+  get clockMs(): number { return this.engine.clockMs }
+  /** A registered heartbeat owns permission until its next successful result.
+   * Unsupported/faulting hooks fail closed; an empty/removed slot permits AI. */
+  canRunAi(objectId: string): boolean {
+    if (this.tickFailure) return false
+    const binding = this.engine.peekBinding(attachmentId(objectId, 19))
+    if (!binding?.scriptId) return true
+    const permission = this.aiPermissions[objectId]
+    return this.enabledHeartbeatScripts.has(binding.scriptId) && permission?.scriptId === binding.scriptId && permission.allowed
+  }
+  snapshot(): AuthorityScriptSnapshot { return { version: 2, engine: this.engine.snapshot(), heartbeats: structuredClone(this.heartbeats), rng: this.rng, aiPermissions: structuredClone(this.aiPermissions) } }
   prepareRestore(value: unknown): PreparedAuthorityRestore {
-    if (!record(value) || value.version !== 1 || !Array.isArray(value.heartbeats) || !integer(value.rng) || value.rng < 1 || value.rng > 0xffffffff || value.heartbeats.length !== this.heartbeats.length) throw new Error('Invalid script scheduler checkpoint')
+    if (!exactKeys(value, ['version', 'engine', 'heartbeats', 'rng', 'aiPermissions']) || value.version !== 2 || !record(value.aiPermissions) ||
+      Object.keys(value.aiPermissions).sort().join('\n') !== Object.keys(this.aiPermissions).sort().join('\n') || Object.values(value.aiPermissions).some(permission => !exactKeys(permission, ['scriptId', 'allowed']) || typeof permission.scriptId !== 'string' || !this.enabledHeartbeatScripts.has(permission.scriptId) || typeof permission.allowed !== 'boolean') || !Array.isArray(value.heartbeats) || !integer(value.rng) || value.rng < 1 || value.rng > 0xffffffff || value.heartbeats.length !== this.heartbeats.length) throw new Error('Invalid script scheduler checkpoint')
     const expected = new Set(this.heartbeats.map(row => row.attachmentId)), seen = new Set<string>()
     for (const raw of value.heartbeats) {
       if (!record(raw) || typeof raw.objectId !== 'string' || typeof raw.attachmentId !== 'string' || !expected.has(raw.attachmentId) || seen.has(raw.attachmentId) ||
@@ -162,11 +185,11 @@ export default class AuthorityScripts {
     const actualAttachments = Object.keys(transaction.candidate.attachments).sort()
     const initialAttachments = [...this.bindings].flatMap(([id, entries]) => [...entries].filter(([, binding]) => binding.scriptId !== null).map(([slot]) => attachmentId(id, slot))).sort()
     if (JSON.stringify(actualAttachments) !== JSON.stringify(initialAttachments)) throw new Error('Checkpoint attachment set changed')
-    return { transaction, heartbeats: structuredClone(value.heartbeats) as Heartbeat[], rng: value.rng }
+    return { transaction, heartbeats: structuredClone(value.heartbeats) as Heartbeat[], rng: value.rng, aiPermissions: structuredClone(value.aiPermissions) as Record<string, AiPermission> }
   }
   restore(prepared: PreparedAuthorityRestore) {
-    prepared.transaction.commit(); this.heartbeats = prepared.heartbeats; this.rng = prepared.rng; this.tickFailure = null
+    prepared.transaction.commit(); this.heartbeats = prepared.heartbeats; this.rng = prepared.rng; this.aiPermissions = prepared.aiPermissions; this.tickFailure = null
   }
   publicObjects() { return [...this.engine.objects()].sort(([a], [b]) => a.localeCompare(b)).map(([id, off]) => ({ id, off })) }
-  dispose() { this.engine.dispose(); this.heartbeats = []; this.bindings.clear(); this.objects.clear() }
+  dispose() { this.engine.dispose(); this.heartbeats = []; this.bindings.clear(); this.objects.clear(); this.enabledHeartbeatScripts.clear() }
 }

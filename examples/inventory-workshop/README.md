@@ -29,6 +29,25 @@ in owner-list slot `3`, with item UI location `0`. The actor still starts with
 an explicitly empty inventory. A loose pebble at `(4, 7)` supplies the separate
 ground-item witness, with no owner, owner-list slot or inventory flag initially.
 The stationary Workshop guide at `(9, 8)` offers the quest **A closer look**.
+A separate teal Workshop patroller starts at `(8, 10)` and opts into the authored
+`workshop:patroller` profile in `data/rules/AiProfiles.json`. Its home is `(12, 10)`;
+its patrol visits `(11, 10)`, `(11, 9)`, `(12, 9)` and `(12, 10)`. The authoritative
+Utility selector chooses return-to-post or patrol; small execution trees retain
+movement and waypoint waits. The guide remains stationary and keeps its existing
+conversation and script behavior. The patroller has distinct owned Stand/Walk
+artwork and no combat or original-game AI compatibility claim.
+
+The same patroller is now an explicitly authored companion owned by actor `0`;
+it still starts in patrol mode. Approach within its command range and use the
+companion controls to issue **Follow**, **Wait** or **Patrol**. Follow chooses
+reachable free spacing tiles near the owner. Wait cancels movement and holds the
+committed tile; Patrol resumes the post/waypoint routine. Orders and the wait
+position survive save/load independently of the current task. Off/script and
+dialogue gates suspend execution while retaining the order. The owner receives
+the private companion view; observers receive ordinary NPC poses only.
+This pre-owned example does not implement recruitment, Charisma/alignment
+restrictions, full parties, follower equipment, combat orders or original
+follower fidelity. Companion integration passes automated and native Linux checks.
 The independent crate at `(11, 2)` holds **Workshop ballast**, a 4,000-stone
 whole Generic item with its own procedural floor artwork. It leaves all existing
 crate contents and quest paths unchanged.
@@ -198,7 +217,7 @@ loader or a source of executable rules. `Map.json` declares the validated start
 location. The historical actor filename `16086.json` remains an engine adapter;
 its actual owned prototype is `900001`, with an explicitly empty inventory.
 
-The 98 generated files include readable JSON and PNG files alongside three
+The 135 generated files include readable JSON and PNG files alongside three
 deterministic ZIP catalogs. Existing asset enumeration uses these catalogs;
 loose files take precedence when loading their contents. Regenerate all outputs
 after editing the generator so the catalogs and manifest stay consistent.
@@ -209,8 +228,8 @@ convention while referring to frames in the actual `tiles.png` atlas.
 Module-specific runtime saves and reports belong under ignored `local-data/`,
 outside this checked-in example. Neither the example source nor generated
 archives should change when a session is played. The default manual slot is
-`local-data/saves/inventory-workshop.json`. Current checkpoints use schema 7
-and rules `movement-doors-ownership-attributes-weight-scripts-v11`; only this current contract is
-accepted. Startup does not auto-load the manual slot. Description text remains
+`local-data/saves/inventory-workshop.json`. Current checkpoints use schema 9
+and rules `movement-doors-ownership-attributes-weight-scripts-ai-companions-v13`; only this current contract is
+accepted. The local host/client use protocol 3. Startup does not auto-load the manual slot. Description text remains
 outside simulation identity. This is not complete original-game take-all
 behavior for retail loot, corpses, equipment or the full original weight rules.

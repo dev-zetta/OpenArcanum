@@ -2,6 +2,8 @@ import type { AuthorityPresentation } from '../ClientScriptTypes'
 import type { Socket } from 'socket.io-client'
 import type { AuthoritySession, AuthoritySnapshot, CommandAck, MovementAck, JoinAck } from '../ClientTypes'
 import { isRecord, isInteger, errorMessage } from '../SessionTypes'
+import { snapshotNpcs } from '../ClientNpcTypes'
+import type { CompanionOrder } from '../ClientCompanionTypes'
 import { io } from 'socket.io-client'
 
 // This connection carries intentions and server state. Rendering never writes
@@ -42,9 +44,9 @@ export default class AuthorityClient {
   }
 
   async connectAndJoin(): Promise<JoinAck> {
-    if (this.session.protocolVersion !== 2) throw new Error('Unsupported local server protocol')
+    if (this.session.protocolVersion !== 3) throw new Error('Unsupported local server protocol')
     this.socket = this.socketFactory(this.session.url, {
-      auth: { version: 2, token: this.session.token },
+      auth: { version: 3, token: this.session.token },
       transports: ['websocket'], autoConnect: false, reconnection: false, timeout: 10000
     })
     this.socket.on('authority:snapshot', snapshot => this.receiveSnapshot(snapshot))
@@ -60,8 +62,8 @@ export default class AuthorityClient {
         this.socket.once('connect_error', failed)
         this.socket.connect()
       }))
-      const joined: unknown = await this.wait(() => this.socket.timeout(10000).emitWithAck('authority:join', { version: 2 }))
-      if (!isRecord(joined) || !joined.ok || joined.version !== 2 || joined.role !== 'owner') {
+      const joined: unknown = await this.wait(() => this.socket.timeout(10000).emitWithAck('authority:join', { version: 3 }))
+      if (!isRecord(joined) || !joined.ok || joined.version !== 3 || joined.role !== 'owner') {
         throw new Error(isRecord(joined) && typeof joined.message === 'string' ? joined.message : 'Local server did not grant player ownership')
       }
       if (typeof joined.actorId !== 'string' || !joined.actorId ||
@@ -82,8 +84,9 @@ export default class AuthorityClient {
   receiveSnapshot(snapshot: unknown) {
     if (this.closed) return
     try {
-      if (!isRecord(snapshot) || snapshot.version !== 2 || !isInteger(snapshot.revision) ||
-          snapshot.revision < 0 || !Array.isArray(snapshot.actors) || !isInteger(snapshot.scriptEpoch) || snapshot.scriptEpoch < 1 ||
+      if (!isRecord(snapshot) || snapshot.version !== 3 || !isInteger(snapshot.revision) ||
+          snapshot.revision < 0 || !isInteger(snapshot.mutationRevision) || snapshot.mutationRevision < 0 || snapshot.mutationRevision > snapshot.revision ||
+          !Array.isArray(snapshot.actors) || !isInteger(snapshot.scriptEpoch) || snapshot.scriptEpoch < 1 ||
           !Array.isArray(snapshot.scriptObjects) || snapshot.scriptObjects.length > 4096 ||
           snapshot.scriptObjects.some((row: unknown) => !isRecord(row) || Object.keys(row).length !== 2 ||
             typeof row.id !== 'string' || !row.id || row.id.length > 1024 || typeof row.off !== 'boolean') ||
@@ -91,12 +94,14 @@ export default class AuthorityClient {
         throw new Error('Invalid authoritative world snapshot')
       }
       if (this.snapshot && snapshot.revision <= this.snapshot.revision) return
+      if (this.snapshot && snapshot.mutationRevision < this.snapshot.mutationRevision) throw new Error('Authoritative mutation revision regressed')
+      const npcs = snapshotNpcs(snapshot.npcs)
       if (this.snapshot && snapshot.scriptEpoch < this.snapshot.scriptEpoch) throw new Error('Authoritative script epoch regressed')
       if (!this.snapshot || snapshot.scriptEpoch > this.snapshot.scriptEpoch) {
         this.presentationQueue.length = 0
         this.presentationSequence = 0
       }
-      this.snapshot = snapshot as unknown as AuthoritySnapshot
+      this.snapshot = { ...snapshot, npcs } as unknown as AuthoritySnapshot
       this.onSnapshot(this.snapshot)
       this.flushPresentation()
     } catch (error) { this.fail(error instanceof Error ? error : new Error(errorMessage(error))) }
@@ -107,7 +112,7 @@ export default class AuthorityClient {
     try {
       const allowed = ['version', 'epoch', 'sequence', 'revision', 'type', 'text', ...(isRecord(value) && Object.hasOwn(value, 'targetId') ? ['targetId'] : [])]
       if (!isRecord(value) || Object.keys(value).length !== allowed.length || !allowed.every(key => Object.hasOwn(value, key)) ||
-          value.version !== 2 || value.type !== 'message' || !isInteger(value.epoch) || value.epoch < 1 ||
+          value.version !== 3 || value.type !== 'message' || !isInteger(value.epoch) || value.epoch < 1 ||
           !isInteger(value.sequence) || value.sequence < 1 || !isInteger(value.revision) || value.revision < 0 ||
           typeof value.text !== 'string' || !value.text.trim() || value.text.length > 4096 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value.text) ||
           (Object.hasOwn(value, 'targetId') && (typeof value.targetId !== 'string' || !value.targetId || value.targetId.length > 1024))) {
@@ -171,6 +176,10 @@ export default class AuthorityClient {
   }
 
   async journal(actorId: string) { return this.command(actorId, 'journal', {}) }
+  async companions(actorId: string) { return this.command(actorId, 'companions', {}) }
+  async companionOrder(actorId: string, targetId: string, order: CompanionOrder, expectedRevision: number) {
+    return this.command(actorId, 'companion-order', { targetId, order, expectedRevision })
+  }
 
   async character(actorId: string) { return this.command(actorId, 'character', {}) }
 
@@ -190,14 +199,14 @@ export default class AuthorityClient {
     if (this.closed || !this.socket?.connected) throw new Error('Local server is not connected')
     const id = this.nextId++
     const result: unknown = await this.wait(() => this.socket.timeout(10000).emitWithAck('authority:command', {
-      version: 2, id, actorId, type, ...intention
+      version: 3, id, actorId, type, ...intention
     }))
     if (!isRecord(result) || !result.ok) {
       const message = isRecord(result) ? result.message || result.reason : undefined
       const error = Object.assign(new Error(typeof message === 'string' ? message : 'The server rejected the action'), { code: isRecord(result) ? result.code : undefined })
       throw error
     }
-    if (result.version !== 2 || result.id !== id) throw new Error('Local server acknowledged a different command or protocol')
+    if (result.version !== 3 || result.id !== id) throw new Error('Local server acknowledged a different command or protocol')
     return result as unknown as CommandAck
   }
 

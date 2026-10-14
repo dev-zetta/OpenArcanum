@@ -1,4 +1,6 @@
 import type { ScriptMessageState } from '../../@openarcanum/agate/src/client/ClientScriptTypes'
+import type { CompanionState, CompanionOrder } from '../../@openarcanum/agate/src/client/ClientCompanionTypes'
+export type { CompanionState, CompanionOrder }
 import type { CarryingState } from '../../@openarcanum/agate/src/shared/character/CarryWeight'
 import type { CharacterAttribute, CharacterState, ConversationState, JournalState } from '../../@openarcanum/agate/src/client/SessionTypes'
 import type { DesktopBridge as FullDesktopBridge } from '../../ember-electron/desktop-contracts.cjs'
@@ -75,6 +77,7 @@ export interface ClientEvents {
   'Player:ConversationUpdated': ConversationState | null
   'Player:JournalUpdated': JournalState | null
   'Player:CharacterUpdated': CharacterState | null
+  'Player:CompanionsUpdated': CompanionState | null
 }
 
 export interface ClientEventBus {
@@ -104,6 +107,9 @@ export interface GameClient {
   conversationState?: ConversationState
   journalState?: JournalState
   characterState?: CharacterState
+  companionState?: CompanionState | null
+  refreshCompanions(): Promise<unknown>
+  orderCompanion(targetId: string, order: CompanionOrder): Promise<unknown>
   useTarget(targetId: string): Promise<unknown>
   takeAllItems(targetId: string): Promise<unknown>
   takeItem(targetId: string, itemId: string): Promise<unknown>

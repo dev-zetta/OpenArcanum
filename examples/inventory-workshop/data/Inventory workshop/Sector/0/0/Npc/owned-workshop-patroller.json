@@ -1,0 +1,12 @@
+{
+  "Base": {
+    "prototype": 900010,
+    "location": [
+      8,
+      10
+    ]
+  },
+  "Npc": {
+    "aiProfile": "workshop:patroller"
+  }
+}

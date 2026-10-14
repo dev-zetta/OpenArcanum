@@ -45,7 +45,7 @@ async function fixture(t, fault = false) {
   server.io = {close(callback:()=>void){callback()},to(room:string){return{emit(event:string,payload:unknown){messages.push({room,event,payload})}}}} as unknown as AuthorityServer['io']
   // No HTTP server is needed for deterministic command/tick tests.
   move(server,[10,5])
-  return {server,directory,messages,command(type:string,fields:object={}){return server.command(owner,{version:2,id:server.lastCommandId+1,actorId:'0',type,...fields})}}
+  return {server,directory,messages,command(type:string,fields:object={}){return server.command(owner,{version:3,id:server.lastCommandId+1,actorId:'0',type,...fields})}}
 }
 function move(server:AuthorityServer,coordinates:[number,number]) {
   const origin=new Location(server.player.base.location.x,server.player.base.location.y), target=new Location(coordinates)
@@ -86,7 +86,7 @@ test('checkpoints atomically retain script data, timers, Off and counters; resto
   const f=await fixture(t)
   await f.command('use',{targetId:SCRIPTED_DOOR_ID})
   const saved=f.server.createCheckpoint(),epoch=f.server.scriptEpoch
-  assert.equal(saved.version,7);assert.equal(saved.scripts.engine.scheduled.length,1)
+  assert.equal(saved.version,9);assert.equal(saved.scripts.engine.scheduled.length,1)
   await f.command('use',{targetId:SCRIPTED_DOOR_ID})
   f.server.applyCheckpoint(f.server.validateCheckpoint(saved))
   assert.equal(f.server.scriptEpoch,epoch+1);assert.equal(f.server.scriptSequence,0)
@@ -117,11 +117,11 @@ test('local original Bates heartbeat disables guards once, removes only heartbea
   const guardId='Bates Mansion Lev 2/Sector/1/1/Npc/83A4A3DE-E89C-4A33-9109-0D83E510A4CF.json'
   const guard=[...server.map.entityManager.entities.values()].find(entity=>entity.sourcePath===guardId)!
   const dialog=server.scripts.engine.binding(`${guardId}#9`)
-  for(let n=0;n<8;n++)server.scripts.tick(250,server.player)
+  for(let n=0;n<8;n++)server.advanceSimulation(server.scriptTickAt+250)
   assert.equal(guard.scriptOff,true);assert.equal(server.scripts.engine.binding(`${guardId}#19`)!.scriptId,'')
   assert.deepEqual(server.scripts.engine.binding(`${guardId}#9`),dialog)
   const saved=server.createCheckpoint();server.applyCheckpoint(server.validateCheckpoint(saved))
-  for(let n=0;n<8;n++)server.scripts.tick(250,server.player)
+  for(let n=0;n<8;n++)server.advanceSimulation(server.scriptTickAt+250)
   assert.equal(guard.scriptOff,true)
 })
 
@@ -181,4 +181,159 @@ test('later heartbeat faults preserve publication of earlier committed Off chang
     assert.equal(diagnostics.length, 1)
     assert.doesNotThrow(() => scripts.prepareRestore(scripts.snapshot()), 'a halted scheduler still produces a valid checkpoint')
   } finally { console.error = previous; scripts.dispose() }
+})
+
+test('reviewed heartbeat outcomes gate AI, survive restore, allow removed slots and fail closed on faults', async t => {
+  const f = await fixture(t)
+  const guide = [...f.server.map.entityManager.entities.values()].find(entity => entity.sourcePath === NPC_ID)!
+  const modes = ['run', 'skip', 'fault', 'inactive', 'empty']
+  for (const mode of modes) {
+    const id = `owned-heartbeat-${mode}`
+    f.server.map.entityManager.entities.set(id, { id, sourcePath: id, map: f.server.map,
+      base: { type: 'Npc', prototype: guide.base.prototype, location: guide.base.location, flags: guide.base.flags } })
+  }
+  const entries = []
+  for (const [id, code] of [
+    ['owned:run', "return {kind:'run-default'}"],
+    ['owned:skip', "const counter=ctx.attachment.counter(0); counter.value++; if(counter.value>=2)ctx.attachment.remove(); return {kind:'skip-default'}"],
+    ['owned:fault', "ctx.at(8);ctx.game.actions.getStoryState(ctx.localNumber(0)); return {kind:'run-default'}"],
+    ['owned:inactive', "return {kind:'run-default'}"],
+  ]) {
+    const stem = id.split(':')[1], source = `// owned heartbeat ${id}`, compiled = `module.exports={id:${JSON.stringify(id)},name:'Owned heartbeat gate',realm:'server',entryPoints:{0(ctx){${code}}}}`
+    await fs.writeFile(path.join(f.directory, 'scripts', `${stem}.ts`), source)
+    await fs.writeFile(path.join(f.directory, 'scripts', `${stem}.cjs`), compiled)
+    entries.push({ id, realm: 'server', source: `${stem}.ts`, compiled: `${stem}.cjs`, sourceSha256: digest(source), sha256: digest(compiled) })
+  }
+  const manifest = path.join(f.directory, 'scripts', 'owned-gate-manifest.json')
+  await fs.writeFile(manifest, JSON.stringify({ apiVersion: 1, scripts: entries }))
+  const binding = scriptId => ({ 19: { scriptId, flags: 0, counters: [0, 0, 0, 0] } })
+  const scripts = await Scripts.load({ map: f.server.map, player: f.server.player, dataPath: f.directory, manifestPath: manifest,
+    bindings: { format: 'openarcanum-script-bindings', version: 1, objects: Object.fromEntries(modes.map(mode => [
+      `owned-heartbeat-${mode}`, binding(mode === 'empty' ? null : `owned:${mode}`),
+    ])) }, descriptor: { format: 'openarcanum-script-module', version: 1, manifest: 'scripts/owned-gate-manifest.json',
+      heartbeatScripts: ['owned:run', 'owned:skip', 'owned:fault'] }, effects() {} })
+  t.after(() => scripts.dispose())
+  for (const mode of ['run', 'skip', 'fault', 'inactive']) assert.equal(scripts.canRunAi(`owned-heartbeat-${mode}`), false)
+  assert.equal(scripts.canRunAi('owned-heartbeat-empty'), true)
+  assert.equal(scripts.canRunAi('unattached-object'), true)
+  const due = scripts.snapshot()
+  assert.equal(due.version, 2)
+  for (const row of due.heartbeats) row.remainingMs = row.objectId.endsWith('fault') ? 10000 : 0
+  scripts.restore(scripts.prepareRestore(due)); scripts.tick(0, f.server.player)
+  assert.equal(scripts.canRunAi('owned-heartbeat-run'), true)
+  assert.equal(scripts.canRunAi('owned-heartbeat-skip'), false)
+  assert.equal(scripts.canRunAi('owned-heartbeat-inactive'), false)
+  const saved = scripts.snapshot()
+  assert.equal(saved.aiPermissions['owned-heartbeat-run'].allowed, true)
+  assert.equal(saved.aiPermissions['owned-heartbeat-skip'].allowed, false)
+  const missing = structuredClone(saved); delete missing.aiPermissions['owned-heartbeat-run']
+  assert.throws(() => scripts.prepareRestore(missing), /scheduler checkpoint/)
+  const malformed = structuredClone(saved); malformed.aiPermissions['owned-heartbeat-skip'].allowed = 'true' as unknown as boolean
+  assert.throws(() => scripts.prepareRestore(malformed), /scheduler checkpoint/)
+  const removing = structuredClone(saved)
+  removing.heartbeats.find(row => row.objectId.endsWith('skip')).remainingMs = 0
+  scripts.restore(scripts.prepareRestore(removing)); scripts.tick(0, f.server.player)
+  assert.equal(scripts.engine.binding('owned-heartbeat-skip#19').scriptId, '')
+  assert.equal(scripts.canRunAi('owned-heartbeat-skip'), true)
+  scripts.restore(scripts.prepareRestore(saved))
+  assert.equal(scripts.canRunAi('owned-heartbeat-skip'), false)
+  const fault = structuredClone(saved)
+  for (const row of fault.heartbeats) row.remainingMs = row.objectId.endsWith('fault') ? 0 : 10000
+  scripts.restore(scripts.prepareRestore(fault))
+  const errors: unknown[][] = [], prior = console.error
+  console.error = (...args: unknown[]) => { errors.push(args) }
+  try { scripts.tick(0, f.server.player); scripts.tick(250, f.server.player) } finally { console.error = prior }
+  assert.equal(errors.length, 1); assert.equal(scripts.fault.code, 'UNSUPPORTED_OPERATION')
+  for (const mode of modes) assert.equal(scripts.canRunAi(`owned-heartbeat-${mode}`), false)
+  assert.equal(scripts.canRunAi('unattached-object'), false)
+})
+
+test('shared-only heartbeat and equal-count delayed script mutations invalidate views while clock-only ticks do not', async t => {
+  const f = await fixture(t)
+  const scriptId = 'owned:persistent-change', source = '// Owned shared-state scheduler regression'
+  const compiled = `module.exports={id:${JSON.stringify(scriptId)},name:'Owned persistent mutation',realm:'server',entryPoints:{
+    0(ctx){ctx.shared.variable(0).value++;return {kind:'run-default'}},
+    10(ctx){ctx.shared.variable(1).value++;ctx.game.schedule(${JSON.stringify(scriptId)},8,10,{attacheeId:ctx.attachee.id});return {kind:'run-default'}},
+    20(ctx){ctx.game.schedule(${JSON.stringify(scriptId)},8,10,{attacheeId:ctx.attachee.id});return {kind:'run-default'}}}}`
+  await fs.writeFile(path.join(f.directory, 'scripts', 'persistent-change.ts'), source)
+  await fs.writeFile(path.join(f.directory, 'scripts', 'persistent-change.cjs'), compiled)
+  const manifest = path.join(f.directory, 'scripts', 'persistent-manifest.json')
+  await fs.writeFile(manifest, JSON.stringify({ apiVersion: 1, scripts: [{ id: scriptId, realm: 'server',
+    source: 'persistent-change.ts', compiled: 'persistent-change.cjs', sourceSha256: digest(source), sha256: digest(compiled) }] }))
+  const scripts = await Scripts.load({ map: f.server.map, player: f.server.player, dataPath: f.directory, manifestPath: manifest,
+    bindings: { format: 'openarcanum-script-bindings', version: 1, objects: { [NPC_ID]: {
+      19: { scriptId, flags: 0, counters: [0, 0, 0, 0] },
+    } } }, descriptor: { format: 'openarcanum-script-module', version: 1, manifest: 'scripts/persistent-manifest.json', heartbeatScripts: [scriptId] }, effects() {} })
+  const bootstrap = scripts.engine.prepare({ scriptId, entryLine: 20, attacheeId: NPC_ID, playerId: '0' })
+  bootstrap.commit()
+  const due = scripts.snapshot(); due.heartbeats[0].remainingMs = 0
+  scripts.restore(scripts.prepareRestore(due))
+  f.server.scripts.dispose(); f.server.scripts = scripts
+  const initialFloor = f.server.mutationRevision
+  f.server.advanceSimulation(f.server.scriptTickAt + 1)
+  assert.equal(scripts.snapshot().engine.shared.variables['owned:0'], 1)
+  assert.ok(f.server.mutationRevision > initialFloor)
+  assert.deepEqual(scripts.publicObjects(), []); assert.equal(f.messages.some(row => row.event === 'authority:presentation'), false)
+  const heartbeatFloor = f.server.mutationRevision, clock = scripts.clockMs
+  f.server.advanceSimulation(f.server.scriptTickAt + 1)
+  assert.equal(scripts.clockMs, clock + 8); assert.equal(f.server.mutationRevision, heartbeatFloor)
+  const timerOnly = scripts.snapshot(); timerOnly.heartbeats[0].remainingMs = 10000
+  scripts.restore(scripts.prepareRestore(timerOnly))
+  const view = await f.command('character'), pendingCount = scripts.snapshot().engine.scheduled.length
+  for (let index = 0; index < 4; index++) f.server.advanceSimulation(f.server.scriptTickAt + 250)
+  assert.equal(scripts.snapshot().engine.shared.variables['owned:0'], 1, 'heartbeat is not due again')
+  assert.equal(scripts.snapshot().engine.shared.variables['owned:1'], 1)
+  assert.equal(scripts.snapshot().engine.scheduled.length, pendingCount, 'the delayed call replaces itself without changing queue length')
+  assert.ok(f.server.mutationRevision > heartbeatFloor)
+  const stale = await f.command('buy-attribute', { statId: 'strength', expectedRevision: view.revision })
+  assert.equal(stale.ok, false); assert.ok('code' in stale); assert.equal(stale.code, 'STALE_REVISION')
+})
+
+test('heartbeat replacement cannot inherit another script permission and unreviewed code never runs automatically', async t => {
+  const f = await fixture(t), entries = []
+  for (const [id, code] of [
+    ['owned:original-hb', "const counter=ctx.attachment.counter(0);counter.value++;ctx.shared.variable(0).value++;if(counter.value>=2)ctx.attachment.replace('owned:unreviewed-hb');return {kind:'run-default'}"],
+    ['owned:unreviewed-hb', "ctx.shared.variable(1).value++;return {kind:'run-default'}"],
+    ['owned:reviewed-hb', "ctx.shared.variable(2).value++;return {kind:'run-default'}"],
+  ]) {
+    const stem = id.split(':')[1], source = `// Owned heartbeat replacement ${id}`
+    const compiled = `module.exports={id:${JSON.stringify(id)},name:'Owned replacement gate',realm:'server',entryPoints:{
+      0(ctx){${code}},30(ctx){ctx.attachment.replace('owned:reviewed-hb');return {kind:'run-default'}}}}`
+    await fs.writeFile(path.join(f.directory, 'scripts', `${stem}.ts`), source)
+    await fs.writeFile(path.join(f.directory, 'scripts', `${stem}.cjs`), compiled)
+    entries.push({ id, realm: 'server', source: `${stem}.ts`, compiled: `${stem}.cjs`, sourceSha256: digest(source), sha256: digest(compiled) })
+  }
+  const manifest = path.join(f.directory, 'scripts', 'replacement-manifest.json')
+  await fs.writeFile(manifest, JSON.stringify({ apiVersion: 1, scripts: entries }))
+  const scripts = await Scripts.load({ map: f.server.map, player: f.server.player, dataPath: f.directory, manifestPath: manifest,
+    bindings: { format: 'openarcanum-script-bindings', version: 1, objects: { [NPC_ID]: {
+      19: { scriptId: 'owned:original-hb', flags: 0, counters: [0, 0, 0, 0] },
+    } } }, descriptor: { format: 'openarcanum-script-module', version: 1, manifest: 'scripts/replacement-manifest.json',
+      heartbeatScripts: ['owned:original-hb', 'owned:reviewed-hb'] }, effects() {} })
+  t.after(() => scripts.dispose())
+  function heartbeat() {
+    const due = scripts.snapshot(); due.heartbeats[0].remainingMs = 0
+    scripts.restore(scripts.prepareRestore(due)); scripts.tick(0, f.server.player)
+  }
+  heartbeat()
+  assert.equal(scripts.canRunAi(NPC_ID), true)
+  assert.deepEqual(scripts.snapshot().aiPermissions[NPC_ID], { scriptId: 'owned:original-hb', allowed: true })
+  heartbeat()
+  assert.equal(scripts.engine.binding(`${NPC_ID}#19`).scriptId, 'owned:unreviewed-hb')
+  assert.equal(scripts.canRunAi(NPC_ID), false, 'RunDefault belonged to the old handler, not its replacement')
+  assert.equal(scripts.snapshot().engine.shared.variables['owned:0'], 2)
+  assert.doesNotThrow(() => scripts.prepareRestore(scripts.snapshot()))
+  heartbeat()
+  assert.equal(scripts.snapshot().engine.shared.variables['owned:1'] ?? 0, 0, 'unreviewed replacement must not execute')
+  assert.equal(scripts.canRunAi(NPC_ID), false)
+  const replace = scripts.engine.prepare({ scriptId: 'owned:unreviewed-hb', entryLine: 30,
+    attachmentId: `${NPC_ID}#19`, attachmentPoint: 19, attacheeId: NPC_ID, playerId: '0' })
+  replace.commit()
+  assert.equal(scripts.engine.binding(`${NPC_ID}#19`).scriptId, 'owned:reviewed-hb')
+  assert.equal(scripts.canRunAi(NPC_ID), false, 'reviewed code awaits its own successful heartbeat')
+  assert.doesNotThrow(() => scripts.prepareRestore(scripts.snapshot()))
+  heartbeat()
+  assert.equal(scripts.snapshot().engine.shared.variables['owned:2'], 1)
+  assert.equal(scripts.canRunAi(NPC_ID), true)
+  assert.deepEqual(scripts.snapshot().aiPermissions[NPC_ID], { scriptId: 'owned:reviewed-hb', allowed: true })
 })

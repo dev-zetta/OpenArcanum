@@ -19,11 +19,11 @@ manual conversion and comparison scenarios.
 ## Editable game scripting
 
 The [scripting workflow](SCRIPTING.md) describes TS7 imports, non-overwriting reimports,
-scoped state, server/client modules and schema 7 / protocol 2 integration. The
+scoped state, server/client modules and schema 9 / protocol 3 integration. The
 owned workshop includes an executable scripted door; the local original profile
 enables the verified Bates guard heartbeat. Full campaign and DLG execution remain open.
 
-The October 14 scripting delivery passes **635 Node tests**, **87 native UI tests /
+The October 14 scripting delivery, before the AI contract change, passed **635 Node tests**, **87 native UI tests /
 755 assertions**, and the TS7 production build across 459 authored source/declaration
 files plus all 2,399 private converted scripts. Native Bates and owned Workshop
 checks verify script effects, private presentation, idle callbacks and checkpoint
@@ -31,6 +31,52 @@ restoration. Full gameplay/lifecycle regressions also pass, including child-proc
 reaping and stale-session rejection. Reports are private under
 `local-data/test-results/2026-10-14-scripts/`. Original arithmetic evidence comes
 from static Ghidra inspection; corresponding reference-game input cases remain open.
+
+## Authoritative NPC AI
+
+[AI integration](AI.md) documents the Utility/behavior-tree kernel, authored
+profile schema and per-NPC server-owned movement/task state. The workshop adds
+a separate teal patroller; the guide's quest and scripted visibility remain
+separate. The previous patrol AI contract used protocol 3, checkpoint schema 8 and rules
+`movement-doors-ownership-attributes-weight-scripts-ai-v12`. NPC navigation shares
+the script game clock, respects heartbeat permission and active dialogue, and
+stores progress with candidate occupancy checks on restore. That October 14 patrol delivery
+passed **685 Node tests**, **87 native UI tests / 755 assertions**, strict TS7
+checks and the production build. Native AI, workshop/Bates gameplay, scripting,
+rendering and lifecycle checks pass with no application errors or failed requests.
+Evidence is under `local-data/test-results/2026-10-14-ai/`; the earlier scripting
+counts above describe their dated checkpoint. Original combat, perception, followers and
+campaign AI remain unfinished. [Research](AI_RESEARCH.md) records the rationale.
+
+Protocol 3 separates ordered snapshot `revision` from the
+`mutationRevision` floor. NPC pose/interpolation updates advance ordering without
+invalidating cached inventory/dialogue inspection; ordinary world, inventory,
+script and pause mutations advance the floor. Cached interaction revisions must
+fall within `[mutationRevision, revision]`. The server still rechecks current
+range, target and action-specific facts on use. This prevents autonomous NPC
+updates from making the UI continuously stale without weakening those checks.
+
+## Owned companion foundation
+
+The same workshop patroller now opts into owner-only Follow, Wait and Patrol
+orders. The guide's quest/scripts and the patroller's initial patrol remain
+unchanged. A private companion view supplies current order and action
+availability; requests cannot choose another leader or destination coordinates.
+Follow uses dynamic free spacing goals; Wait clears execution/reservations at
+the committed tile. Script/Off/dialogue gates retain the selected order while
+suspending its task. [AI documentation](AI.md#owned-companion-orders) describes
+the bounded contract.
+
+The current checkpoint is schema 9, rules
+`movement-doors-ownership-attributes-weight-scripts-ai-companions-v13`, with AI
+subdocument version 2. Protocol 3 is unchanged; the owner-private commands are
+additive. The companion delivery passes **712 Node tests**, **90 UI tests /
+773 assertions**, strict TS7/production builds and native companion, workshop,
+Bates, scripting, rendering and lifecycle checks. Reports are under
+`local-data/test-results/2026-10-14-companions/`. The 685 Node /
+87 UI / 755 assertion result above belongs to the previous patrol slice.
+Recruitment, Charisma/alignment, party XP/equipment, original follower fidelity
+and combat orders remain unfinished.
 
 ## TypeScript
 
@@ -812,13 +858,13 @@ selected map archives, honoring compatible loose-file overlays. It loads the
 map and controlled actor independently of client-provided data. The current
 checkpoint uses the server-defined Bates spawn `(92, 99)` and actor ID `0`.
 
-The Socket.IO protocol is version **1**:
+The Socket.IO protocol is version **3**:
 
-- Authenticate the connection with `{ version: 1, token }`, then send
-  `authority:join` with `{ version: 1 }`. The acknowledgement identifies the role,
+- Authenticate the connection with `{ version: 3, token }`, then send
+  `authority:join` with `{ version: 3 }`. The acknowledgement identifies the role,
   map, controlled actor, next command ID and current snapshot.
 - Send `authority:command` with
-  `{ version: 1, id: 1, actorId: '0', type: 'move', target: [93, 99] }`.
+  `{ version: 3, id: 1, actorId: '0', type: 'move', target: [93, 99] }`.
   The host accepts only the owning role and an increasing positive integer ID.
   Geometry, location, speed and a proposed path are not accepted from the client.
 - A door-use request has the same envelope with `type: 'use'` and
@@ -835,6 +881,9 @@ The Socket.IO protocol is version **1**:
   ID, server path, crossed waypoint index, elapsed time and fixed tile duration.
   The client interpolates sprite position between snapshots; its rendering clock
   cannot advance authoritative location. Completion is an explicit command state.
+- Snapshots include opted-in NPC poses in `npcs` and a `mutationRevision` floor.
+  NPC motion advances ordered `revision` while preserving otherwise current
+  private interaction views; commands revalidate their live preconditions.
 - Snapshots also include `doors`, with entry ID, location, open/locked/usable
   state, any unsupported reason and supported closed/open frame numbers. A
   completed use records `lastCommand.type: 'use'`, `targetId` and
@@ -849,8 +898,8 @@ read-only observers do not constitute playable multiplayer.
 
 ### Local pause and resume
 
-**Pause** and **Resume** in the **Local game** panel send owner-only version-1
-intentions `{ version: 1, id, actorId: '0', type: 'pause' | 'resume' }`. The host
+**Pause** and **Resume** in the **Local game** panel send owner-only version-3
+intentions `{ version: 3, id, actorId: '0', type: 'pause' | 'resume' }`. The host
 advertises `snapshot.pause = { supported, paused }`; configuration
 `{ "allowPause": false }` disables both actions. The local desktop host enables
 pause by default. Observers can see pause state but cannot control it.
@@ -865,7 +914,7 @@ approach, allowing it to resume and complete normally.
 
 Save/load remains available while paused and idle; an unfinished movement still
 rejects checkpoint actions as busy. Pause/resume is also blocked during
-checkpoint IO. Pause is transient session policy, excluded from checkpoint v1:
+checkpoint IO. Pause is transient session policy, excluded from checkpoint schema 9:
 loading while paused retains pause, and a fresh host begins running. It does
 not change the existing save schema or content/rules identity. Acknowledgements
 and snapshots are reconciled independently of movement completion; superseded
@@ -920,10 +969,10 @@ independent of `Item.invLocation`; explicit empty arrays distinguish known
 empty containers from missing conversion data.
 
 Click a container on the map or select it in **Containers** and choose **Inspect
-selected container**. A version-1 `use` intention with its canonical source path
+selected container**. A version-3 `use` intention with its canonical source path
 asks the authority to approach a cardinal neighbor. Completion exposes only
 `{ kind: 'container', targetId }` publicly. The client then sends a separate
-`{ version: 1, id, actorId: '0', type: 'inspect', targetId }` intention. The server
+`{ version: 3, id, actorId: '0', type: 'inspect', targetId }` intention. The server
 rechecks ownership, locks and range and returns the item rows only in the
 requesting owner's acknowledgement. Observers and later joins receive no item
 list, quantities, parent links or inventory counts in snapshots/lastCommand.
@@ -954,7 +1003,7 @@ and are available while paused and idle. They reject during movement/checkpoint
 IO. A committed external Take, Take All, Put or Load invalidates old private views; stop/load
 epochs prevent delayed responses from reviving discarded data.
 
-Take and Put send `{ version: 1, id, actorId: '0', type: 'take' | 'put', targetId, itemId,
+Take and Put send `{ version: 3, id, actorId: '0', type: 'take' | 'put', targetId, itemId,
 expectedRevision }`. The revision must match the fresh inspection. The server
 rechecks locks, range, reciprocal ownership, known actor metadata and the narrow
 supported whole Generic/standalone Key policy. Both commands name the container; Take
@@ -969,7 +1018,7 @@ replayed, unknown and unsupported requests reject explicitly. Standalone Key
 transfers require an actor without a keyring, a valid positive key ID, empty item
 flags and immutable key metadata. Keyring contents and merging are not inferred.
 
-Take All sends `{ version: 1, id, actorId: '0', type: 'take-all', targetId,
+Take All sends `{ version: 3, id, actorId: '0', type: 'take-all', targetId,
 expectedRevision }`, without client-selected item IDs. The server selects the
 complete nonempty container set in sparse slot/ID order. It validates every item
 and capacity for the complete batch, then replaces both owner lists/counts and
@@ -1155,7 +1204,7 @@ normal configuration. Save replaces that slot; load explicitly restores it.
 Starting a new host still begins at the development spawn. There is no automatic
 resume, autosave, shutdown save, slot browser or migration workflow.
 
-The version-6 `openarcanum-local-checkpoint` document contains the actor ID and
+The current version-9 `openarcanum-local-checkpoint` document contains the actor ID and
 integer position, the complete managed door set, the map ID, a save timestamp,
 the rules version, a content identity, verified ownership and a complete authored
 quest-state array and a character progression record (`null` for unsupported
@@ -1168,8 +1217,11 @@ objects. Placement, runtime ground state and tile registration restore in the
 same transaction as ownership, actor and doors. Absent
 original metadata remains unknown and untouched. It preserves the fixed item
 universe and supported whole-item transfers, without creating new instances.
-It does not save base/derived attributes, NPC simulation,
-original quests, effects, RNG, world time or active movement.
+It also saves script state/timers/RNG and the shared logical clock, plus opted-in
+NPC positions, movement segments, intentions and tree memory. Owned purchased
+attributes are saved; derived previews are recomputed. Original quests/effects,
+complete character rules, a full calendar and player movement in progress remain
+outside this checkpoint.
 This is a narrow persistence foundation, not a compatible original campaign save.
 
 The content identity hashes canonical JSON actually loaded by the authority,
@@ -1177,7 +1229,9 @@ including the player template and loose-file overlays. ZIP timestamps and
 client texture archives do not affect it. Loaded filenames are relative to the
 data root, so relocating identical data preserves identity. A different map,
 rules version or simulation-content identity is rejected. The current rules
-identity is `movement-doors-ownership-attributes-weight-v10`, using document schema version 6.
+identity is `movement-doors-ownership-attributes-weight-scripts-ai-companions-v13`, using document schema version 9.
+Protocol 3 replicates opted-in NPC poses; [AI integration](AI.md) describes its
+clock, cancellation and candidate-occupancy restore boundary.
 Only current development saves are supported; old-rule hashes, compatibility
 branches and migration paths are not maintained.
 
@@ -1205,7 +1259,7 @@ are preflighted before commit and rolled back together on failure. A fresh host 
 from this checkpoint; quantities/equipment and complete campaign state remain
 outside this format.
 
-Owners send the same version-1 command envelope with `type: 'save'` or
+Owners send the same version-3 command envelope with `type: 'save'` or
 `type: 'load'`; no path or proposed state is accepted from the rendering client.
 Observers cannot change or save the world. Commands are rejected while movement,
 an approach/use action or checkpoint IO is active. Other mutation requests also
@@ -1453,7 +1507,8 @@ recorded. The full historical FlatBuffers checkout/build is not distributed.
   edge fading and nonzero initial fill flags need further work. Static lighting
   remains an approximation with the boundaries listed above.
 - Historical NPC movement and combat scaffolding remains in source but is disabled
-  in this scene; it does not implement original AI or combat rules.
+  in this scene. The separate [owned AI slice](AI.md) opts in one patroller;
+  it does not implement original AI or combat rules.
 - Door use and container inspection support only the subsets described above.
   Standalone keys work with explicitly supported authored doors and containers;
   keyrings, lock picking, traps, scripts and original action timing

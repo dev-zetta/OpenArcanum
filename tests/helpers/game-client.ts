@@ -1,4 +1,5 @@
 import type { CarryingState } from '../../@openarcanum/agate/src/shared/character/CarryWeight'
+import type { CompanionState, CompanionOrder } from '../../@openarcanum/agate/src/client/ClientCompanionTypes'
 /** Mutable, deliberately partial replicas used to exercise the view in isolation.
  * Events accept unknown payloads so rejection and redaction tests can inject
  * incomplete/untrusted messages without pretending they passed wire validation. */
@@ -38,6 +39,9 @@ export interface FixtureClient {
   conversationState?: { status: string; message: string; targetId?: string; revision?: number; speaker?: string; text?: string; options?: { id: string; text: string }[] }
   journalState?: { status: string; message: string; entries: { id?: string; title: string; text?: string; status?: string }[] }
   characterState?: FixtureCharacter
+  companionState?: CompanionState | null
+  refreshCompanions?(): unknown
+  orderCompanion?(targetId: string, order: CompanionOrder): unknown
   saveCheckpoint?(): unknown
   loadCheckpoint?(): unknown
   takeItem?(targetId: string, itemId: string): unknown

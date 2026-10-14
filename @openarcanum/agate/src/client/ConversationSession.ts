@@ -1,7 +1,7 @@
 // Private dialogue pages are capabilities, not client-authored quest state.
 // This adapter never retries a reply after an uncertain acknowledgement.
 import { readCharacterView } from './CharacterSession'
-import { errorMessage, isInteger, isRecord, type CharacterView, type ConversationOption, type ConversationRequest,
+import { errorMessage, isInteger, isRecord, isCurrentRevision, isSupersededRevision, type CharacterView, type ConversationOption, type ConversationRequest,
   type ConversationState, type ConversationTarget, type JournalRequest, type JournalState, type QuestEntry,
   type SessionActor, type SessionClient, type SessionSnapshot } from './SessionTypes'
 export type { ConversationOption, ConversationState, ConversationTarget, JournalState, QuestEntry } from './SessionTypes'
@@ -113,13 +113,13 @@ export default class ConversationSession {
     // A talk first uses ordinary authoritative movement. That approach's
     // revisions belong to the pending request rather than to an open page.
     if (request?.phase !== 'approach' && !ownReply &&
-        snapshot.revision > (request?.revision ?? c.conversationState?.revision ?? Infinity)) this.invalidate()
+        snapshot.mutationRevision > (request?.revision ?? c.conversationState?.revision ?? Infinity)) this.invalidate()
     const command = actor.lastCommand
     if (command?.status === 'completed' && ['load', 'reply'].includes(command.type || '')) {
       const signature = `${command.type}:${command.id}`
       if (signature !== this.questCommandSignature) {
         this.questCommandSignature = signature
-        this.questRevision = snapshot.revision
+        this.questRevision = Math.max(this.questRevision, snapshot.mutationRevision)
         if (!ownReply && c.journalState) this.setJournal({ status: 'stale', message: 'Refresh the journal to see current quest state.', entries: [] })
       }
     }
@@ -156,7 +156,7 @@ export default class ConversationSession {
 
   accept(response: unknown, targetId: string, minimumRevision: number): ConversationState | null {
     const c = this.client, { view, revision } = page(response, targetId)
-    if (revision < minimumRevision || revision < (c.authorityState?.revision ?? 0)) {
+    if (revision < minimumRevision || isSupersededRevision(c.authorityState, revision)) {
       throw failure('Conversation was superseded; talk again', 'CONVERSATION_SUPERSEDED')
     }
     this.questRevision = Math.max(this.questRevision, revision)
@@ -174,7 +174,7 @@ export default class ConversationSession {
     const c = this.client
     c.assertAuthorityCommandReady()
     const state = c.conversationState
-    if (state?.status !== 'ready' || state.revision !== c.authorityState.revision || !state.options.some(option => option.id === optionId)) {
+    if (state?.status !== 'ready' || !isCurrentRevision(c.authorityState, state.revision) || !state.options.some(option => option.id === optionId)) {
       throw failure('Choose a current reply after talking to the speaker', 'STALE_CONVERSATION')
     }
     const request: ConversationRequest = { action: 'reply', phase: 'command', epoch: this.epoch, revision: state.revision, commandId: c.authority.nextId }
@@ -211,7 +211,8 @@ export default class ConversationSession {
       try {
         const response = await c.authority.journal(c.player.id)
         if (c.stopped || !c.ready) throw failure('Client stopped during journal request')
-        if (c.journalRequest !== request || (isRecord(response) && isInteger(response.revision) && response.revision < this.questRevision)) {
+        if (c.journalRequest !== request || (isRecord(response) && isInteger(response.revision) &&
+            (response.revision < this.questRevision || isSupersededRevision(c.authorityState, response.revision)))) {
           throw failure('Journal request was superseded', 'JOURNAL_SUPERSEDED')
         }
         if (!isRecord(response) || response.status !== 'completed' || !isInteger(response.revision) || response.revision < 0 ||

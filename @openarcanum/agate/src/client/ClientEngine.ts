@@ -2,6 +2,9 @@ import ClientScriptEngine from '../shared/scripting/ClientScriptEngine'
 import NodeScriptLoader from '../shared/scripting/NodeScriptLoader'
 import { defineScript, type ClientScriptDefinition, type ScriptPresentation } from '../shared/scripting/ScriptApi'
 import type { AuthorityPresentation, ScriptMessageState, ScriptObjectState } from './ClientScriptTypes'
+import { snapshotNpcs, type SnapshotNpc } from './ClientNpcTypes'
+import CompanionSession from './CompanionSession'
+import type { CompanionOrder, CompanionState } from './ClientCompanionTypes'
 import type { AssetDescriptor, AssetTarget } from '../shared/assets/AssetLoader'
 import type ClientMap from './Map'
 import type Visual from '../shared/entity/components/Visual'
@@ -12,7 +15,7 @@ import type { AuthoritySession, AuthoritySnapshot, PrivateItem, GroundItem, Move
 import type { CharacterState, CharacterRequest, ConversationState, ConversationRequest, JournalState, JournalRequest, SessionClient } from './SessionTypes'
 import { errorCode } from './ClientTypes'
 import { privateItems, readCarryingState } from './PrivateInventory'
-import { isRecord, isInteger, errorMessage } from './SessionTypes'
+import { isRecord, isInteger, isCurrentRevision, isSupersededRevision, errorMessage } from './SessionTypes'
 import type GameEngine from '../shared/GameEngine'
 import type GameMap from '../shared/map/GameMap'
 import type AssetLoader from '../shared/assets/AssetLoader';
@@ -25,6 +28,7 @@ import CharacterSession from './CharacterSession'
 import Scene from './Scene'
 import World from './World'
 import Location from '../shared/Location'
+import Sector from '../shared/map/Sector'
 import Manager from './Gui'
 import Renderer from './Renderer'
 import Utils from './Utils'
@@ -73,6 +77,14 @@ export default class ClientEngine extends ClientNetwork {
   scriptVisualReady: Promise<unknown> = Promise.resolve()
   private scriptSpriteLoads = new Map<Entity, Promise<unknown>>()
   private scriptSpriteState = new WeakMap<object, { visible: boolean; renderable: boolean; eventMode: Sprite['iso']['eventMode'] }>()
+  private npcPoses = new Map<string, SnapshotNpc>()
+  private npcEntities = new Map<string, Entity>()
+  private npcDirections = new Map<string, string>()
+  private npcSpriteLoads = new Map<Entity, Promise<void>>()
+  npcVisualReady: Promise<unknown> = Promise.resolve()
+  private npcVisualEpoch = 0
+  private companionSession?: CompanionSession
+  companionState: CompanionState | null = null
   declare ready: boolean
   declare runtimeError: string | null
   declare checkpointRequest: ActionRequest | null
@@ -191,8 +203,10 @@ export default class ClientEngine extends ClientNetwork {
       this.applyAuthoritySnapshot(this.authority.snapshot!)
       await this.groundVisualReady
       await this.scriptVisualReady
+      await this.npcVisualReady
       await this.refreshInventory()
       await this.refreshJournal()
+      await this.refreshCompanions()
       return this
     } catch (error) {
       this.authority.close()
@@ -250,9 +264,17 @@ export default class ClientEngine extends ClientNetwork {
     this.stopped = true
     this.ready = false
     this.scriptMessage = null
+    this.companionSession?.dispose()
+    this.companionState = null
     this.disposeClientScripts()
     this.scriptObjects?.clear()
     this.scriptSpriteLoads?.clear()
+    this.npcVisualEpoch = (this.npcVisualEpoch || 0) + 1
+    for (const entity of this.npcEntities?.values() || []) delete entity.authoritativeNpc
+    this.npcPoses?.clear()
+    this.npcEntities?.clear()
+    this.npcDirections?.clear()
+    this.npcSpriteLoads?.clear()
     this.events.emit('Player:ScriptMessage', null)
     this.conversationSession?.invalidate()
     this.conversationRequest = null
@@ -332,14 +354,16 @@ export default class ClientEngine extends ClientNetwork {
       lighting: this.scene?.lightLayer?.diagnostics || null,
       lightingAvailable: !!map?.lighting,
       authority: this.authority ? {
-        mode: 'local-server', protocolVersion: 2, connected: !!this.authority.socket?.connected,
+        mode: 'local-server', protocolVersion: 3, connected: !!this.authority.socket?.connected,
         serverPid: (this.options.authoritySession as AuthoritySession | undefined)?.pid || null,
         revision: this.authorityState?.revision ?? null,
+        mutationRevision: this.authorityState?.mutationRevision ?? null,
         serverTime: this.authorityState?.serverTime ?? null,
         doors: this.authorityState?.doors || [],
         containers: this.authorityState?.containers || [],
         groundItems: this.authorityState?.groundItems || [],
         conversationTargets: this.authorityState?.conversationTargets || [],
+        npcs: this.authorityState?.npcs || [],
         checkpoint: this.getCheckpointDevelopmentState(),
         pause: this.getPauseDevelopmentState(),
         actor: this.authorityState?.actors.find(actor => actor.id === this.player?.id) || null
@@ -347,7 +371,14 @@ export default class ClientEngine extends ClientNetwork {
       interaction,
       scriptMessage: this.scriptMessage ? { ...this.scriptMessage } : null,
       clientScriptState: this.scriptRuntime?.snapshot() || {},
+      companions: this.companionState ? { ...this.companionState, companions: this.companionState.companions.map(row => ({ ...row, actions: row.actions.map(action => ({ ...action })) })) } : null,
       scriptObjects: [...(this.scriptObjects || [])].map(([id, off]) => ({ id, off })),
+      npcs: [...(this.npcEntities?.entries() || [])].map(([id, entity]) => {
+        const sprite = entity.visual?.classes.current?.sprite
+        return { id, location: Location.transformToRaw(entity.base.location), animation: entity.visual?.classes.current?.animation,
+          direction: sprite?.stage, spritePosition: sprite ? [sprite.iso.isoX, sprite.iso.isoY] : null,
+          rendered: !!sprite?.iso.parent, visible: !!sprite?.iso.visible, off: entity.scriptOff ?? entity.base.flags.has('Off') }
+      }),
       ground: this.groundState ? { ...this.groundState } : null,
       conversation: this.conversationState ? { ...this.conversationState,
         options: this.conversationState.options?.map( (option)=>({...option}))}:null,
@@ -365,7 +396,7 @@ export default class ClientEngine extends ClientNetwork {
         spritePosition: sprite ? [sprite.iso.x, sprite.iso.y] : null,
         rendered: !!(sprite && sprite.iso.parent), moving: !!this.movement } : null,
       camera: center ? [center.x, center.y] : null,
-      unsupported: ['campaign', 'NPC AI', 'combat', 'remaining original dialogue/script/quest coverage', 'inventory rules',
+      unsupported: ['campaign', 'remaining NPC AI behaviors', 'combat', 'remaining original dialogue/script/quest coverage', 'inventory rules',
         'party', 'magic', 'campaign saves', 'network play', 'roof edge fading',
         'animated/dynamic lighting', 'wall light gradients', 'lighting shadows']
     }
@@ -482,6 +513,9 @@ export default class ClientEngine extends ClientNetwork {
 
   refreshCharacter() { return this.getCharacterSession().refresh() }
   spendCharacterPoint(statId: string) { return this.getCharacterSession().buy(statId) }
+  private getCompanionSession(): CompanionSession { return this.companionSession ||= new CompanionSession(this) }
+  refreshCompanions() { return this.getCompanionSession().refresh() }
+  orderCompanion(targetId: string, order: CompanionOrder) { return this.getCompanionSession().order(targetId, order) }
 
   clearContainerInspection() {
     if (this.interactionState?.kind !== 'container') return
@@ -493,7 +527,7 @@ export default class ClientEngine extends ClientNetwork {
     if (this.stopped) return
     const target = this.getInteractionTarget(targetId)
     const current = this.inventoryState?.known === true && this.inventoryState.status === 'ready' &&
-      Number.isSafeInteger(revision) && revision === this.authorityState?.revision
+      isCurrentRevision(this.authorityState, revision)
     this.interactionState = {
       targetId,
       kind: target?.kind ||( this.interactionState?.targetId === targetId ? this.interactionState?.kind : null) || 'door',
@@ -548,7 +582,7 @@ export default class ClientEngine extends ClientNetwork {
           throw Object.assign(new Error('The local game is paused'), { code: 'PAUSED' })
         }
         const result = inspection.result
-        if (Number.isSafeInteger(inspection.revision) && inspection.revision <( this.ownershipRevision || 0)) {
+        if (Number.isSafeInteger(inspection.revision) && (inspection.revision < (this.ownershipRevision || 0) || isSupersededRevision(this.authorityState, inspection.revision))) {
           throw Object.assign(new Error('Container inspection was superseded; inspect again'), { code: 'STALE_REVISION' })
         }
         if (inspection.status !== 'completed' || result?.kind !== 'container' || result.targetId !== targetId) {
@@ -582,7 +616,7 @@ export default class ClientEngine extends ClientNetwork {
 
   readPrivateInventory(value: unknown, revision: number): InventoryState {
     if (!isRecord(value) || value.ownerId !== this.player.sourcePath ||
-        !Number.isSafeInteger(revision) || revision < (this.ownershipRevision || 0)) {
+        !Number.isSafeInteger(revision) || (revision < (this.ownershipRevision || 0) || isSupersededRevision(this.authorityState, revision))) {
       throw new Error('Local server supplied invalid private inventory')
     }
     const items = privateItems(value.items)
@@ -619,10 +653,10 @@ export default class ClientEngine extends ClientNetwork {
         const result = response.result
         if (response.status !== 'completed' || !Number.isSafeInteger(response.revision) || response.revision < 0 ||
             result?.kind !== 'inventory' || typeof result.ownerId !== 'string' || !result.ownerId || result.ownerId !== this.player.sourcePath ||
-            response.revision <( this.ownershipRevision || 0)) throw new Error('Local server supplied invalid private inventory')
+            (response.revision < (this.ownershipRevision || 0) || isSupersededRevision(this.authorityState, response.revision))) throw new Error('Local server supplied invalid private inventory')
         const inventory = this.readPrivateInventory(result, response.revision)
         this.setInventoryState(inventory)
-        if (this.interactionState?.inspected && this.interactionState.revision === this.authorityState?.revision) {
+        if (this.interactionState?.inspected && isCurrentRevision(this.authorityState, this.interactionState.revision)) {
           this.interactionState = { ...this.interactionState, canTake: true, canPut: true }
           this.events.emit('Player:InteractionUpdated', this.interactionState)
         }
@@ -737,7 +771,7 @@ export default class ClientEngine extends ClientNetwork {
       this.invalidateConversation()
       const inspected = this.interactionState
       if (!inspected?.inspected || inspected.targetId !== targetId || !Number.isSafeInteger(inspected.revision) ||
-          inspected.revision !== this.authorityState?.revision) {
+          !isCurrentRevision(this.authorityState, inspected.revision)) {
         throw Object.assign(new Error('Inspect the container again before transferring an item'), { code: 'STALE_REVISION' })
       }
       if (!this.inventoryState?.known || this.inventoryState.status !== 'ready') {
@@ -816,6 +850,7 @@ export default class ClientEngine extends ClientNetwork {
 
   assertAuthorityCommandReady({ allowPaused = false, allowGroundRequest = false, allowConversationRequest = false } = {}) {
     if (!this.authority || !this.ready || !this.player || this.stopped) throw new Error('Local player is not ready')
+    if (this.companionSession?.busy) throw Object.assign(new Error('A companion action is already in progress'), { code: 'BUSY' })
     if (this.pauseRequest || this.pausePending) {
       throw Object.assign(new Error('A pause action is already in progress'), { code: 'BUSY' })
     }
@@ -873,7 +908,7 @@ export default class ClientEngine extends ClientNetwork {
     try {
       if (!this.authority || !this.ready || !this.player || this.stopped) throw new Error('Local player is not ready')
       if (typeof paused !== 'boolean') throw new Error('Pause state must be a boolean')
-      if (this.pauseRequest || this.pausePending || this.checkpointRequest || this.checkpointPending || this.transferRequest || this.inventoryRequest || this.groundRequest || this.conversationRequest || this.journalRequest || this.characterRequest ||
+      if (this.pauseRequest || this.pausePending || this.checkpointRequest || this.checkpointPending || this.transferRequest || this.inventoryRequest || this.groundRequest || this.conversationRequest || this.journalRequest || this.characterRequest || this.companionSession?.busy ||
           this.authorityState?.checkpoint?.busy) {
         throw Object.assign(new Error('Another session action is already in progress'), { code: 'BUSY' })
       }
@@ -966,6 +1001,7 @@ export default class ClientEngine extends ClientNetwork {
       if (!this.ready || this.stopped) throw new Error('Client stopped during checkpoint completion')
       if (action === 'load' && this.inventoryState) await this.refreshInventory()
       if (action === 'load' && this.journalState) await this.getConversationSession().fetchJournal()
+      if (action === 'load' && this.companionSession) await this.companionSession.fetch()
       this.setCheckpointState(action, 'completed', action === 'save' ? 'Checkpoint saved.' : 'Checkpoint loaded.', completed.savedAt)
       return completed
     } catch (error) {
@@ -993,7 +1029,7 @@ export default class ClientEngine extends ClientNetwork {
     } else if (command.status === 'completed' && command.result?.kind === pending.action &&
         typeof command.result.savedAt === 'string') {
       pending.finishing = true
-      Promise.all([this.authorityVisualReady, this.groundVisualReady]).then(() => {
+      Promise.all([this.authorityVisualReady, this.groundVisualReady, this.npcVisualReady, this.scriptVisualReady]).then(() => {
         if (this.checkpointPending !== pending || this.stopped) return
         this.checkpointPending = null
         pending.resolve({ commandId: pending.commandId, kind: pending.action, savedAt: command.result!.savedAt! })
@@ -1191,8 +1227,118 @@ export default class ClientEngine extends ClientNetwork {
     this.guiManager?.setEntityVisibility?.(entity, !off)
   }
 
+  private validateNpcEntities(rows: SnapshotNpc[]): Map<string, Entity> {
+    const entities = new Map<string, Entity>()
+    for (const row of rows) {
+      const matching = [...this.world.entityManager.entities.values()].filter(entity =>
+        entity.map === this.map && entity.base.type === 'Npc' && entity.sourcePath === row.id)
+      if (matching.length !== 1) throw new Error('Unknown authoritative NPC identity')
+      for (const position of [row.location, ...(row.movement ? [row.movement.from, row.movement.to] : [])]) {
+        if (position[0] >= this.map.width * Sector.Width || position[1] >= this.map.height * Sector.Height || !this.map.getTile(position[0], position[1])) {
+          throw new Error('Authoritative NPC position is outside the loaded map')
+        }
+      }
+      entities.set(row.id, matching[0])
+    }
+    return entities
+  }
+
+  private applyNpcPoses(rows: SnapshotNpc[], entities: Map<string, Entity>): void {
+    this.npcDirections ||= new Map()
+    this.npcSpriteLoads ||= new Map()
+    for (const [id, entity] of this.npcEntities || []) {
+      if (!entities.has(id)) delete entity.authoritativeNpc
+    }
+    this.npcEntities = entities
+    this.npcPoses = new Map(rows.map(row => [row.id, row]))
+    for (const row of rows) {
+      const entity = entities.get(row.id)!
+      entity.authoritativeNpc = true
+      const previous = entity.base.location, next = new Location(row.location)
+      if (!previous.equals(next)) {
+        this.map.moveEntity(entity, previous, next)
+        previous.set(row.location)
+      }
+      if (row.movement) this.npcDirections.set(row.id, String(Location.velocityToDirection(
+        Location.calculateVelocity(new Location(row.movement.from), new Location(row.movement.to)))))
+      this.queueNpcAnimation(entity)
+    }
+    this.npcVisualReady = this.waitNpcVisuals()
+    const epoch = this.npcVisualEpoch || 0
+    this.npcVisualReady.catch(error => { if (!this.stopped && epoch === (this.npcVisualEpoch || 0)) this.onRuntimeError(error) })
+    this.updateNpcPresentation()
+  }
+
+  private async waitNpcVisuals(): Promise<void> {
+    // A completed request can enqueue a replacement after a checkpoint epoch.
+    // Do not acknowledge the restored view until that replacement also loads.
+    while (!this.stopped && this.npcSpriteLoads.size) await Promise.all([...this.npcSpriteLoads.values()])
+  }
+
+  private queueNpcAnimation(entity: Entity): void {
+    if (!entity.visual || this.npcSpriteLoads.has(entity) || (entity.scriptOff ?? entity.base.flags.has('Off'))) return
+    const component = entity.visual
+    const epoch = this.npcVisualEpoch || 0
+    const task = (async () => {
+      if (!component.classes.current?.sprite) {
+        const pending = this.scriptSpriteLoads?.get(entity)
+        if (pending) await pending
+        else await this.scene.addEntity(entity, this.map.objectGroup)
+      }
+      while (!this.stopped && epoch === (this.npcVisualEpoch || 0) && this.npcEntities.get(entity.sourcePath) === entity) {
+        const row = this.npcPoses.get(entity.sourcePath)
+        const visual = component.classes.current, sprite = visual?.sprite
+        if (!row || !sprite) return
+        const animation = row.movement ? 'Walk' : 'Stand', stage = this.npcDirections.get(row.id) || String(visual.stage || 'SouthEast')
+        if (visual.animation === animation && String(visual.stage) === stage && !sprite.loading) break
+        visual.animation = animation
+        visual.stage = stage
+        await sprite.change(visual)
+      }
+      if (!this.stopped && epoch === (this.npcVisualEpoch || 0)) this.updateNpcPresentation()
+    })().catch(error => {
+      if (!this.stopped && epoch === (this.npcVisualEpoch || 0)) throw error
+    }).finally(() => {
+      if (this.npcSpriteLoads.get(entity) !== task) return
+      this.npcSpriteLoads.delete(entity)
+      // An epoch can change while an atlas is loading. Finish the old request,
+      // then reconcile the current pose without attaching an obsolete sprite.
+      if (!this.stopped && epoch !== (this.npcVisualEpoch || 0) && this.npcEntities.get(entity.sourcePath) === entity) this.queueNpcAnimation(entity)
+    })
+    this.npcSpriteLoads.set(entity, task)
+    task.catch(error => { if (!this.stopped && epoch === (this.npcVisualEpoch || 0)) this.onRuntimeError(error) })
+  }
+
+  updateNpcPresentation(elapsedMs = 0): void {
+    const paused = this.authorityState?.pause?.paused === true
+    for (const [id, row] of this.npcPoses || []) {
+      const entity = this.npcEntities.get(id), sprite = entity?.visual?.classes.current?.sprite
+      if (!entity || !sprite) continue
+      let x = row.location[0], y = row.location[1]
+      if (row.movement) {
+        const lag = paused ? 0 : Math.min(150, Math.max(0, performance.now() - this.authorityReceivedAt))
+        const fraction = Math.min(1, (row.movement.elapsedMs + lag) / row.movement.durationMs)
+        x += (row.movement.to[0] - row.movement.from[0]) * fraction
+        y += (row.movement.to[1] - row.movement.from[1]) * fraction
+      }
+      sprite.setPosition(x * 40 + (entity.base.offset?.x || 0), y * 40 + (entity.base.offset?.y || 0))
+      if (!paused && elapsedMs > 0 && !sprite.loading && !(entity.scriptOff ?? entity.base.flags.has('Off'))) sprite.update(elapsedMs)
+      const tile = this.map.getTile(entity.base.location.x, entity.base.location.y)
+      sprite.iso.visible = !(entity.scriptOff ?? entity.base.flags.has('Off')) && !entity.base.flags.hasAny(['Destroyed', 'Inventory']) &&
+        (tile?.outdoor !== false || !this.scene.roofLayer?.isCovered(entity.base.location, true))
+    }
+  }
+
   applyAuthoritySnapshot(snapshot: AuthoritySnapshot) {
+    if (this.stopped) return
     if (snapshot.scriptEpoch !== undefined && snapshot.scriptEpoch !== this.scriptEpoch) {
+      this.companionSession?.invalidate()
+      this.npcVisualEpoch = (this.npcVisualEpoch || 0) + 1
+      this.npcDirections?.clear()
+      if (this.interactionState && this.npcEntities?.has(this.interactionState.targetId)) {
+        this.interactionState = null
+        this.events.emit('Player:InteractionUpdated', null)
+      }
       this.scriptEpoch = snapshot.scriptEpoch
       this.initializeClientScripts()
       this.scriptMessage = null
@@ -1206,12 +1352,16 @@ export default class ClientEngine extends ClientNetwork {
         actor.location.length !== 2 || !actor.location.every(Number.isInteger)) {
       throw new Error('Local server supplied an invalid actor state')
     }
+    const npcs = snapshotNpcs(snapshot.npcs)
+    const npcEntities = this.validateNpcEntities(npcs)
     if (snapshot.scriptObjects) this.applyScriptObjects(snapshot.scriptObjects)
     this.applyAuthorityDoors(snapshot.doors || [])
     this.applyAuthorityContainers(snapshot.containers || [])
     this.applyAuthorityGroundItems(snapshot.groundItems || [])
+    this.applyNpcPoses(npcs, npcEntities)
     this.getConversationSession().observe(snapshot, actor)
     this.getCharacterSession().observe(snapshot, actor)
+    this.companionSession?.observe(snapshot)
     if (snapshot.pause &&( typeof snapshot.pause.supported !== 'boolean' || typeof snapshot.pause.paused !== 'boolean')) {
       throw new Error('Local server supplied an invalid pause state')
     }
@@ -1229,11 +1379,11 @@ export default class ClientEngine extends ClientNetwork {
       const signature = `${ownershipCommand.type}:${ownershipCommand.id}`
       if (signature !== this.ownershipCommandSignature) {
         this.ownershipCommandSignature = signature
-        this.ownershipRevision = snapshot.revision
-        if (this.interactionState?.inspected && (this.interactionState.revision ?? -1) < snapshot.revision) this.clearContainerInspection()
+        this.ownershipRevision = snapshot.mutationRevision
+        if (this.interactionState?.inspected && (this.interactionState.revision ?? -1) < snapshot.mutationRevision) this.clearContainerInspection()
         const ownTransfer = this.transferRequest?.commandId === ownershipCommand.id || this.characterRequest?.commandId === ownershipCommand.id
         const ownLoad = this.checkpointRequest?.action === 'load'
-        if (this.inventoryState && !ownTransfer && !ownLoad && (this.inventoryState.revision ?? -1) < snapshot.revision) {
+        if (this.inventoryState && !ownTransfer && !ownLoad && (this.inventoryState.revision ?? -1) < snapshot.mutationRevision) {
           this.invalidateInventory()
           this.refreshInventory().catch(() => {})
         }
@@ -1241,7 +1391,7 @@ export default class ClientEngine extends ClientNetwork {
     }
     if (this.interactionState?.inspected) {
       const canTake = this.inventoryState?.known === true && this.inventoryState.status === 'ready' &&
-        Number.isSafeInteger(this.interactionState.revision) && this.interactionState.revision === snapshot.revision
+        isCurrentRevision(snapshot, this.interactionState.revision)
       if (this.interactionState.canTake !== canTake || this.interactionState.canPut !== canTake) {
         this.interactionState = { ...this.interactionState, canTake, canPut: canTake }
         this.events.emit('Player:InteractionUpdated', this.interactionState)
@@ -1403,6 +1553,7 @@ export default class ClientEngine extends ClientNetwork {
         this.world.entityManager.update(state as number, dt!)
         this.world.stepCount++
       }
+      if (this.authority) this.updateNpcPresentation(Math.max(0, dt || 0))
       this.updateEntities()
       return
     }

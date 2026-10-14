@@ -66,5 +66,5 @@ and [authored ground pickup/drop](GROUND_ITEMS.md).
 The raw simulation fields remain part of the current content fingerprint;
 description text is presentation only. Development saves are disposable and no
 older-rule compatibility is maintained; the current checkpoint contract is
-schema 7 with `movement-doors-ownership-attributes-weight-scripts-v11`. Original Bates records and unknown
+schema 9 with `movement-doors-ownership-attributes-weight-scripts-ai-companions-v13`. Original Bates records and unknown
 controlled-actor inventory remain unchanged.

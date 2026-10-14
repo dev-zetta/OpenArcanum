@@ -49,6 +49,21 @@
   {{/if}}
   {{#if this.interactionStackAvailable}}
     <div class="interaction-stack" data-interaction-stack>
+  {{#if this.companions.companions.length}}
+    <section class="companion-panel" aria-labelledby="companion-heading" data-companion-panel aria-busy={{if this.companionBusy "true" "false"}}>
+      <h2 id="companion-heading">Companions</h2>
+      <label for="companion-target">Choose a companion</label>
+      <select id="companion-target" disabled={{this.companionBusy}} {{on "change" this.selectCompanion}}>
+        {{#each this.companionChoices as |row|}}<option value={{row.id}} selected={{row.selected}}>{{row.label}}</option>{{/each}}
+      </select>
+      <p data-companion-order={{this.selectedCompanion.order}}>{{this.companionOrderLabel}}</p>
+      {{#each this.companionActions as |action|}}
+        <button type="button" data-action="companion-order" data-order={{action.order}} disabled={{action.disabled}} title={{action.reason}} {{on "click" (fn this.orderCompanion action.order)}}>{{action.label}}</button>
+      {{/each}}
+      <button type="button" data-action="refresh-companions" disabled={{this.companionRefreshBusy}} {{on "click" this.refreshCompanions}}>Refresh companions</button>
+      <p role="status" aria-live="polite" aria-atomic="true" data-companion-status={{this.companions.status}}>{{this.companions.message}}</p>
+    </section>
+  {{/if}}
   {{#if this.doors.length}}
     <section class="interaction-panel" aria-labelledby="interaction-heading" data-interaction-panel>
       <h2 id="interaction-heading">Doors</h2>

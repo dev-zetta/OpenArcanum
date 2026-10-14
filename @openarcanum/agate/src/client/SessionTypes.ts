@@ -69,7 +69,8 @@ export interface ConversationRequest {
 export interface JournalRequest { revision: number; promise?: Promise<JournalState | null> }
 export interface ActorCommand { id: number; type?: string; status: string }
 export interface SessionActor { lastCommand?: ActorCommand | null }
-export interface SessionSnapshot { revision: number; conversationTargets?: unknown }
+export interface RevisionSnapshot { revision: number; mutationRevision: number }
+export interface SessionSnapshot extends RevisionSnapshot { conversationTargets?: unknown }
 
 /** Only the private command surface consumed by these sessions. Wire replies
  * remain unknown until the corresponding session has validated their shape. */
@@ -87,7 +88,7 @@ export interface SessionClient {
   ready: boolean
   player: { id: string }
   authority: SessionAuthority
-  authorityState: { revision: number; conversationTargets?: ConversationTarget[] }
+  authorityState: RevisionSnapshot & { conversationTargets?: ConversationTarget[] }
   events: { emit(event: string, value: unknown): unknown }
   inventoryState?: InventoryState | null
   readPrivateInventory?(value: unknown, revision: number): InventoryState
@@ -113,6 +114,16 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function isInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value)
+}
+
+/** Pose snapshots advance ordering without making unchanged private views stale. */
+export function isCurrentRevision(snapshot: RevisionSnapshot | undefined, revision: unknown): revision is number {
+  return !!snapshot && isInteger(revision) && revision >= snapshot.mutationRevision && revision <= snapshot.revision
+}
+
+/** A private ACK may precede its matching snapshot, but may never predate a mutation already seen. */
+export function isSupersededRevision(snapshot: RevisionSnapshot | undefined, revision: number): boolean {
+  return !!snapshot && revision < snapshot.mutationRevision
 }
 
 export function errorMessage(error: unknown): string {

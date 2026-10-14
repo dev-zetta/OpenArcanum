@@ -29,6 +29,10 @@ const BALLAST_LABEL = 'Workshop ballast'
 const BALLAST_WEIGHT = 4000
 const NPC_ID = `${PREFIX}/Npc/owned-workshop-guide.json`
 const NPC_LABEL = 'Workshop guide'
+const PATROLLER_ID = `${PREFIX}/Npc/owned-workshop-patroller.json`
+const PATROLLER_PROFILE = 'workshop:patroller'
+const PATROLLER_LABEL = 'Workshop patroller'
+const PATROL_WAYPOINTS = [[11, 10], [11, 9], [12, 9], [12, 10]]
 const CONVERSATION_ID = 'workshop-guide'
 const QUEST_ID = 'a-closer-look'
 const QUEST_TITLE = 'A closer look'
@@ -174,7 +178,7 @@ function makeBallast() {
   return png(art)
 }
 
-function makeActor(direction: string, walking: boolean, guide = false) {
+function makeActor(direction: string, walking: boolean, guide = false, patroller = false) {
   const frames = walking ? 4 : 1
   const art = image(48 * frames, 76)
   for (let frame = 0; frame < frames; frame++) {
@@ -184,16 +188,16 @@ function makeActor(direction: string, walking: boolean, guide = false) {
     art.rectangle(x + 25 - stride, 56, 8, 12, 1)
     art.rectangle(x + 13 + stride, 65, 11, 4, 10)
     art.rectangle(x + 25 - stride, 65, 11, 4, 10)
-    art.polygon([[x + 12, 32], [x + 32, 29], [x + 39, 55], [x + 11, 59]], guide ? 8 : 14)
+    art.polygon([[x + 12, 32], [x + 32, 29], [x + 39, 55], [x + 11, 59]], guide ? 8 : patroller ? 13 : 14)
     art.polygon([[x + 23, 31], [x + 32, 29], [x + 39, 55], [x + 25, 57]], guide ? 9 : 12)
     art.line(x + 24, 36, x + 25, 54, guide ? 15 : 8)
     art.rectangle(x + 12, 50, 24, 4, 10)
     art.rectangle(x + 23, 50, 5, 4, 8)
     art.polygon([[x + 12, 33], [x + 7, 41], [x + 9, 54], [x + 15, 53]], guide ? 9 : 12)
-    art.polygon([[x + 33, 32], [x + 41, 40], [x + 39, 53], [x + 33, 53]], guide ? 8 : 14)
+    art.polygon([[x + 33, 32], [x + 41, 40], [x + 39, 53], [x + 33, 53]], guide ? 8 : patroller ? 13 : 14)
     art.ellipse(x + 24, 23, 9, 11, 8)
     art.ellipse(x + 24, 16, 11, 4, 10)
-    art.rectangle(x + 15, 15, 18, 6, guide ? 3 : 9)
+    art.rectangle(x + 15, 15, 18, 6, guide ? 3 : patroller ? 7 : 9)
     const faceX = x + 24 + (direction.includes('East') ? 4 : direction.includes('West') ? -4 : 0)
     if (!direction.startsWith('North')) {
       art.pixel(faceX - 3, 23, 1); art.pixel(faceX + 3, 23, 1)
@@ -287,6 +291,10 @@ function buildFiles() {
       groundTransferSupported: true },
     Visual: visual({ type: 'Item', category: 'Workshop', subcat: 'Base', number: 1,
       display: 'Ground', stage: 'North', frame: 0 }) })
+  json('Prototypes/Npc/900010.json', { Base: base('Npc', 900010),
+    Critter: { flags: [], inventoryIndex: 0, inventorySource: 0 },
+    Npc: { flags: [], waypoints: [] },
+    Visual: visual({ ...critterVisual, race: 'WorkshopPatroller' }) })
   json('16086.json', { Base: { prototype: 900001, location: [4, 4] },
     Critter: { inventory: [], inventoryIndex: 0, inventorySource: 0, progressionSupported: true } })
   json('rules/Progression.json', { version: 2, actorId: '16086.json', profile: 'neutral-human',
@@ -325,6 +333,13 @@ function buildFiles() {
   json(BALLAST_ID, { Base: { prototype: 900009, location: [11, 2] },
     Item: { parent: BALLAST_BOX_ID, invLocation: 0 } })
   json(NPC_ID, { Base: { prototype: 900008, location: [9, 8] } })
+  json(PATROLLER_ID, { Base: { prototype: 900010, location: [8, 10] },
+    Npc: { aiProfile: PATROLLER_PROFILE } })
+  json('rules/AiProfiles.json', { format: 'openarcanum-ai-profiles', version: 1,
+    profiles: [{ id: PATROLLER_PROFILE, objectId: PATROLLER_ID, home: [12, 10],
+      waypoints: PATROL_WAYPOINTS, stepGameMs: 4000, waypointWaitGameMs: 8000,
+      thinkGameMs: 2000, leash: 3, switchMargin: 0.15, minCommitGameMs: 2000,
+      companion: { ownerId: '0', label: PATROLLER_LABEL, followDistance: 2, commandRange: 32 } }] })
   json('rules/Conversations.json', { version: 1,
     quests: [{ id: QUEST_ID, title: QUEST_TITLE, rewardExperience: QUEST_EXPERIENCE_REWARD,
       activeText: 'Find the loose workshop pebble and show it to the guide while carrying it.',
@@ -371,6 +386,15 @@ function buildFiles() {
     files.set(`Gfx/2D/${guideName}/0/${direction}/Sprite.png`, makeActor(direction, false, true))
     json(`Gfx/2D/${guideName}/0/${direction}/Stage.json`, atlas(1, 48, 76, [24, 68], `${guideName}/0/${direction}`))
   }
+  for (const animation of ['Stand', 'Walk']) {
+    const name = `Critter/WorkshopPatroller/Male/Coat/None/Unarmed/${animation}`
+    json(`Gfx/2D/${name}/Meta.json`, { frameRate: 5, animated: animation === 'Walk', imageExtension: 'png' })
+    for (const direction of DIRECTIONS) {
+      files.set(`Gfx/2D/${name}/0/${direction}/Sprite.png`, makeActor(direction, animation === 'Walk', false, true))
+      json(`Gfx/2D/${name}/0/${direction}/Stage.json`, atlas(animation === 'Walk' ? 4 : 1,
+        48, 76, [24, 68], `${name}/0/${direction}`))
+    }
+  }
   const sorted = [...files].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
   for (const [archive, prefix] of [['Prototypes.zip', 'Prototypes/'], [`${MAP_ID}.zip`, `${MAP_ID}/`], ['Gfx.zip', 'Gfx/']]) {
     files.set(`archives/${archive}`, zip(sorted.filter(([name]) => name.startsWith(prefix))))
@@ -404,7 +428,8 @@ async function generate(directory = __dirname) {
 
 module.exports = { buildFiles, manifest, generate, MAP_ID, BOX_ID, TOKEN_ID, TOKEN_LABEL, DOOR_ID, SCRIPTED_DOOR_ID,
   KEY_BOX_ID, KEY_ID, LOCKED_DOOR_ID, LOCK_KEY_ID, LOCKED_BOX_ID, PRIZE_ID, PRIZE_LABEL,
-  GROUND_ITEM_ID, GROUND_ITEM_LABEL, NPC_ID, NPC_LABEL, CONVERSATION_ID, QUEST_ID, QUEST_TITLE,
+  GROUND_ITEM_ID, GROUND_ITEM_LABEL, NPC_ID, NPC_LABEL, PATROLLER_ID, PATROLLER_PROFILE, PATROLLER_LABEL,
+  PATROL_WAYPOINTS, CONVERSATION_ID, QUEST_ID, QUEST_TITLE,
   QUEST_EXPERIENCE_REWARD, PROGRESSION_BASELINE, DIRECTIONS, BALLAST_BOX_ID, BALLAST_ID, BALLAST_LABEL, BALLAST_WEIGHT }
 if (require.main === module) generate().then(result => console.log(JSON.stringify(result)))
   .catch(error => { console.error(error.message); process.exitCode = 1 })

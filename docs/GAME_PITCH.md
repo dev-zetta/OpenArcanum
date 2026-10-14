@@ -53,6 +53,14 @@ future work.
 
 ## Where we stand
 
+The first [hybrid AI implementation](AI.md) adds an explicitly owned workshop
+patroller. Utility selects patrol, return-to-post or idle; small behavior trees
+retain navigation and waits. The authoritative server owns occupancy and task
+state, with protocol 3 and schema 9 / rules v13 persistence. The same pre-owned
+patroller adds private owner-only Follow, Wait and Patrol orders; companion
+validation passes automated and native Linux checks. Recruitment, original hostility/perception/followers and combat
+behavior remain unfinished.
+
 The [editable scripting foundation](SCRIPTING.md) now converts the local original
 archive to named TypeScript functions. The server executes the verified Bates
 guard heartbeat; an owned scripted door proves shared state, default-action
@@ -82,12 +90,13 @@ Private item labels now use [system descriptions with identification-aware
 fallback](ITEM_DISPLAY.md). Missing unknown text cannot reveal an identified
 name. The workshop explicitly names its token, keepsake and pebble; module-specific/key names,
 identification services and full examination remain unfinished.
-One manual checkpoint using schema 7 saves position, managed doors, supported
+One manual checkpoint using schema 9 saves position, managed doors, supported
 reciprocal item ownership, the owned quest journal and its XP/level/CP, purchased attributes and ordered history. Current rules
-`movement-doors-ownership-attributes-weight-scripts-v11` validate the known owners,
+`movement-doors-ownership-attributes-weight-scripts-ai-companions-v13` validate the known owners,
 complete item set, reachable sparse slots and consistent quest/progression states before applying
 a load, including legitimate holes left by Put; unknown original metadata remains untouched. Only the
-current schema 7/rules v11 contract is accepted. An authored key door can restore
+current schema 9/rules v13 contract is accepted. Opted-in NPC poses, intentions
+and execution progress share the saved script clock. An authored key door can restore
 an open pose after the key is put away when the fixed verified attainable key
 universe establishes that state.
 
@@ -101,7 +110,7 @@ lowest unused owner-list slot: crate `3` → actor `0` → crate `0` → actor `
 The same item's separate UI location remains `7`, its identity is stable and the
 token count stays one.
 
-The workshop's 89 generated files include a separate key crate at `(3, 7)`,
+The workshop's 135 generated files include a separate key crate at `(3, 7)`,
 a locked door at `(10, 6)` and a locked keepsake crate at `(6, 8)`. Take its
 standalone key `7001`, then use the door and retrieve the **Workshop keepsake**.
 The authority chooses a matching possessed key before approach and again on

@@ -1,0 +1,44 @@
+{
+  "format": "openarcanum-ai-profiles",
+  "version": 1,
+  "profiles": [
+    {
+      "id": "workshop:patroller",
+      "objectId": "Inventory workshop/Sector/0/0/Npc/owned-workshop-patroller.json",
+      "home": [
+        12,
+        10
+      ],
+      "waypoints": [
+        [
+          11,
+          10
+        ],
+        [
+          11,
+          9
+        ],
+        [
+          12,
+          9
+        ],
+        [
+          12,
+          10
+        ]
+      ],
+      "stepGameMs": 4000,
+      "waypointWaitGameMs": 8000,
+      "thinkGameMs": 2000,
+      "leash": 3,
+      "switchMargin": 0.15,
+      "minCommitGameMs": 2000,
+      "companion": {
+        "ownerId": "0",
+        "label": "Workshop patroller",
+        "followDistance": 2,
+        "commandRange": 32
+      }
+    }
+  ]
+}

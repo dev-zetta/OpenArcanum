@@ -148,6 +148,7 @@ export default class ScriptEngine {
       for (const [id, value] of Object.entries(flags)) this.state.shared.flags[`${moduleId}:${slot(Number(id), 65535)}`] = integer(value, 0, 1)
     }
   }
+  get clockMs(): number { return this.state.clockMs }
   snapshot(): ScriptSnapshot { return structuredClone(this.state) }
   dispose(): void {
     if (this.disposed) return

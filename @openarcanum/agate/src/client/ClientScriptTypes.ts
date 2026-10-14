@@ -1,5 +1,5 @@
 export interface AuthorityPresentation {
-  version: 2
+  version: 3
   epoch: number
   sequence: number
   revision: number

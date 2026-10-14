@@ -243,6 +243,9 @@ input/output tests for these arithmetic cases remain outstanding.
 Noncombat heartbeats use the reconstructed distance-based delay and initial
 jitter, with saved due time/RNG. Off overrides are owned by object instances;
 rendering, targeting and collision consult them without editing prototypes.
-Schema 7 / rules v11 checkpoints retain those overrides, attachment removal,
+For an explicitly opted-in [AI profile](AI.md), a live Heartbeat also controls
+default-AI permission: RunDefault permits, SkipDefault denies, and a removed
+slot permits reconsideration. Unsupported or faulting hooks fail closed.
+Schema 9 / rules v13 checkpoints retain those overrides, attachment removal,
 script stores and pending calls, validating restored collision against candidate
-state. Protocol 2 carries the public object changes and private presentation.
+state. Protocol 3 carries the public object changes and private presentation.

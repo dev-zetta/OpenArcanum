@@ -51,33 +51,38 @@ this.spellUse = {
   chanceOfCastingHealingSpellInCombat: [14]
 };
 this.minimumDistanceInCombat = stats[15];
-this.canOpenDoors = !!stats[16];
+this.canOpenDoors = stats[16] === 1;
 this.description = stats[17];
 */
 
 export = class AIBehaviour {
-  declare recordKey: string | number | undefined;
-  declare fleeWhenHealthBelowPercent: string | number | undefined;
-  declare fleeWhenSurroundedBy: string | number | undefined;
-  declare fleeWhenEnemyIsStrongerByLevels: string | number | undefined;
-  declare dontFleeWhenEnemyHealthBelowPercent: string | number | undefined;
-  declare fleeDistance: string | number | undefined;
-  declare followWhenHeroReactionBelow: string | number | undefined;
-  declare followWhenHeroAlignmentAbove: string | number | undefined;
-  declare followWhenHeroAlignmentBelow: string | number | undefined;
-  declare followWhenHeroLevelBelowNPCNotMoreThan: string | number | undefined;
-  declare nonAccidentalHitTolerated: string | number | undefined;
-  declare killOnSightWhenHeroReactionBelow: string | number | undefined;
-  declare killOnSightWhenAlignmentDifferenceNotMoreThan: string | number | undefined;
-  declare killOnSightWhenAlignmentLevelAboveWhichGoodAlignedFollowersWillNotAttack: string | number | undefined;
-  declare chanceOfCastingDefensiveSpell: string | number | undefined;
-  declare chanceOfCastingHealingSpellInCombat: string | number | undefined;
-  declare minimumDistanceInCombat: string | number | undefined;
+  declare recordKey: number;
+  declare fleeWhenHealthBelowPercent: number;
+  declare fleeWhenSurroundedBy: number;
+  declare fleeWhenEnemyIsStrongerByLevels: number;
+  declare dontFleeWhenEnemyHealthBelowPercent: number;
+  declare fleeDistance: number;
+  declare followWhenHeroReactionBelow: number;
+  declare followWhenHeroAlignmentAbove: number;
+  declare followWhenHeroAlignmentBelow: number;
+  declare followWhenHeroLevelBelowNPCNotMoreThan: number;
+  declare nonAccidentalHitTolerated: number;
+  declare killOnSightWhenHeroReactionBelow: number;
+  declare killOnSightWhenAlignmentDifferenceNotMoreThan: number;
+  declare killOnSightWhenAlignmentLevelAboveWhichGoodAlignedFollowersWillNotAttack: number;
+  declare chanceOfCastingDefensiveSpell: number;
+  declare chanceOfCastingHealingSpellInCombat: number;
+  declare minimumDistanceInCombat: number;
   declare canOpenDoors: boolean;
-  declare description: string | number | undefined;
+  declare description: string | undefined;
 
-  constructor(stats: (string | number | undefined)[]) {
-    this.recordKey = stats[18];
+  constructor(stats: readonly number[], recordKey: number, description?: string) {
+    if (stats.length !== 17 || Array.from(stats).some(value => !Number.isInteger(value) || value < -2147483648 || value > 2147483647)) {
+      throw new Error(`AI packet ${recordKey} requires exactly 17 signed 32-bit integer fields`);
+    }
+    if (!Number.isInteger(recordKey) || recordKey < 0 || recordKey > 2147483647) throw new Error('Invalid AI packet identity');
+    if (stats[16] !== 0 && stats[16] !== 1) throw new Error(`AI packet ${recordKey} door permission must be 0 or 1`);
+    this.recordKey = recordKey;
 
     this.fleeWhenHealthBelowPercent = stats[0];
     this.fleeWhenSurroundedBy = stats[1];
@@ -99,7 +104,7 @@ export = class AIBehaviour {
     this.chanceOfCastingHealingSpellInCombat = stats[14];
 
     this.minimumDistanceInCombat = stats[15];
-    this.canOpenDoors = !!stats[16];
-    this.description = stats[17];
+    this.canOpenDoors = stats[16] === 1;
+    this.description = description;
   }
 };

@@ -4,7 +4,9 @@ import WaypointList from '../WaypointList'
 import Waypoint from '../Waypoint'
 
 export default class Npc extends Component {
-  declare aiData: Record<string, unknown>
+  /** Original numeric AI packet reference; authored profiles use a separate ID. */
+  declare aiData: number
+  declare aiProfile?: string
   declare expWorth: number
   declare expPool: number
   declare waypointCurrent: number
@@ -35,6 +37,9 @@ export default class Npc extends Component {
   init(params: { entity: import("../Entity").default }) {
     super.init(params)
 
+    // Components are pooled. An instance-only profile must not opt the next
+    // occupant into AI when its data/prototype declares no profile.
+    delete this.aiProfile
     this.currentWaypoint = null
     //this.waypoints.clear
   }

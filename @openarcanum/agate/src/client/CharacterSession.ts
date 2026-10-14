@@ -1,7 +1,7 @@
 // Progression is an owner-private server view. Neither the renderer nor the
 // interface calculates awards, level thresholds or banked Character Points.
 import { ATTRIBUTE_IDS, type AttributeId, type DerivedNeutralStats } from '../shared/character/NeutralStats'
-import { errorMessage, isInteger, isRecord, type CharacterAttribute, type CharacterRequest,
+import { errorMessage, isInteger, isRecord, isSupersededRevision, type CharacterAttribute, type CharacterRequest,
   type CharacterState, type CharacterView, type SessionActor, type SessionClient, type SessionSnapshot } from './SessionTypes'
 export type { CharacterAttribute, CharacterState, CharacterView, SupportedCharacterView } from './SessionTypes'
 
@@ -77,7 +77,7 @@ export default class CharacterSession {
 
   apply(view: unknown, revision: unknown): CharacterState | null {
     const character = readCharacterView(view)
-    if (!isInteger(revision) || revision < this.revision) {
+    if (!isInteger(revision) || (revision < this.revision || isSupersededRevision(this.client.authorityState, revision))) {
       throw Object.assign(new Error('Character progression was superseded; refresh it'), { code: 'CHARACTER_SUPERSEDED' })
     }
     this.revision = revision
@@ -92,12 +92,12 @@ export default class CharacterSession {
     const signature = `${command.type}:${command.id}`
     if (signature === this.commandSignature) return
     this.commandSignature = signature
-    if (snapshot.revision <= this.revision) return
-    this.revision = snapshot.revision
+    if (snapshot.mutationRevision <= this.revision) return
+    this.revision = snapshot.mutationRevision
     const ownReply = command.type === 'reply' && this.client.conversationRequest?.commandId === command.id
     const ownPurchase = command.type === 'buy-attribute' && this.client.characterRequest?.commandId === command.id
     if (!ownReply && !ownPurchase && this.client.characterState) {
-      this.set({ status: 'stale', supported: false, revision: snapshot.revision,
+      this.set({ status: 'stale', supported: false, revision: snapshot.mutationRevision,
         message: 'Refresh character progression to see current values.' })
     }
   }

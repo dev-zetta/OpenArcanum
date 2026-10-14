@@ -10,7 +10,7 @@ export interface PortalComponent { flags: Flags; keyID: number; keyUseSupported?
 export interface ItemComponent { parent: string | null; invLocation: number; flags: Flags; groundTransferSupported?: boolean; magicTechComplexity?: number; descriptionUnknown?: number; weight?: number; magicWeightAdj?: number }
 export interface VisualFrame { type?: string; category?: string; subcat?: string; number?: number; display?: string; stage?: string | number; side?: number; frame?: number }
 export interface VisualComponent { getCurrent(): VisualFrame }
-export interface NpcComponent { conversationSupported?: boolean; conversationId?: string }
+export interface NpcComponent { aiProfile?: string; conversationSupported?: boolean; conversationId?: string }
 /** Components used by the authority's reviewed simulation policies. Optional
  * ECS components are refined before their records enter the authority ledger. */
 export interface AuthorityEntity {

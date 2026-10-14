@@ -8,7 +8,7 @@ import template from './layout.hbs'
 import type Owner from '@ember/owner'
 import type { DataStatus, GameClient, GameEngine, ClientEvents, DoorTarget, ContainerTarget, ItemRow,
   DisplayTarget, InteractionState, CheckpointState, PauseState, InventoryState, GroundState,
-  ConversationState, JournalState, CharacterState } from '../../../types/runtime'
+  ConversationState, JournalState, CharacterState, CompanionState, CompanionOrder } from '../../../types/runtime'
 
 const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error)
 // The authored GUI Store is a legacy Ember Data boundary. The renderer only
@@ -58,9 +58,34 @@ class GameRender extends Component {
   journalPending: object | null = null
   character: CharacterState | null = null
   characterPending: object | null = null
+  companions: CompanionState | null = null
+  selectedCompanionId = ''
+  companionPending: object | null = null
 
-  @computed('doors.length', 'containers.length', 'conversationSupported', 'journal')
-  get interactionStackAvailable() { return this.doors.length > 0 || this.containers.length > 0 || this.conversationSupported || !!this.journal }
+  @computed('companions.status', 'companionPending')
+  get companionBusy() { return this.companions?.status === 'pending' || !!this.companionPending }
+
+  @computed('companions.companions', 'selectedCompanionId')
+  get companionChoices() { return (this.companions?.companions || []).map(row => ({ id: row.id, label: row.label, selected: row.id === this.selectedCompanionId })) }
+
+  @computed('companions.companions', 'selectedCompanionId')
+  get selectedCompanion() { return this.companions?.companions.find(row => row.id === this.selectedCompanionId) }
+
+  @computed('selectedCompanion', 'companions.status', 'controlsBusy', 'pause.moving')
+  get companionActions() {
+    const labels: Record<CompanionOrder, string> = { follow: 'Follow me', wait: 'Wait here', patrol: 'Resume patrol' }
+    return (this.selectedCompanion?.actions || []).map(value => ({ ...value, label: labels[value.order],
+      disabled: this.controlsBusy || this.pause?.moving === true || this.companions?.status !== 'ready' || !value.available }))
+  }
+
+  @computed('selectedCompanion.order')
+  get companionOrderLabel() { return this.selectedCompanion?.order === 'follow' ? 'Following you' : this.selectedCompanion?.order === 'wait' ? 'Waiting here' : 'Patrolling' }
+
+  @computed('checkpointControlsBusy', 'companionBusy')
+  get companionRefreshBusy() { return this.checkpointControlsBusy || this.companionBusy }
+
+  @computed('doors.length', 'containers.length', 'conversationSupported', 'journal', 'companions.companions.length')
+  get interactionStackAvailable() { return this.doors.length > 0 || this.containers.length > 0 || this.conversationSupported || !!this.journal || !!this.companions?.companions.length }
 
   @computed('conversationTargets', 'selectedConversationId')
   get conversationChoices() {
@@ -86,8 +111,8 @@ class GameRender extends Component {
   @computed('characterValuesAvailable', 'character.attributes')
   get characterAttributes() { return this.character?.status === 'ready' && this.character.supported ? this.character.attributes || [] : [] }
 
-  @computed('checkpointBusy', 'interactionBusy', 'pauseBusy', 'pause.moving', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy')
-  get journalControlsBusy() { return this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.pause?.moving === true || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy }
+  @computed('checkpointBusy', 'interactionBusy', 'pauseBusy', 'pause.moving', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy')
+  get journalControlsBusy() { return this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.pause?.moving === true || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy }
 
   @computed('doors', 'selectedDoorId')
   get doorChoices() {
@@ -177,14 +202,14 @@ class GameRender extends Component {
   @computed('pause.status')
   get pauseBusy() { return this.pause?.status === 'pending' }
 
-  @computed('checkpointBusy', 'interactionBusy', 'pauseBusy', 'pause.paused', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy')
-  get controlsBusy() { return this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.pause?.paused === true || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy }
+  @computed('checkpointBusy', 'interactionBusy', 'pauseBusy', 'pause.paused', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy')
+  get controlsBusy() { return this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.pause?.paused === true || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy }
 
-  @computed('checkpointBusy', 'interactionBusy', 'pauseBusy', 'pause.moving', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy')
-  get checkpointControlsBusy() { return this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.pause?.moving === true || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy }
+  @computed('checkpointBusy', 'interactionBusy', 'pauseBusy', 'pause.moving', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy')
+  get checkpointControlsBusy() { return this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.pause?.moving === true || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy }
 
-  @computed('checkpointBusy', 'pauseBusy', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy')
-  get pauseControlsBusy() { return this.checkpointBusy || this.pauseBusy || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy }
+  @computed('checkpointBusy', 'pauseBusy', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy')
+  get pauseControlsBusy() { return this.checkpointBusy || this.pauseBusy || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy }
 
   dataStatus: DataStatus
   declare client: GameClient
@@ -206,6 +231,7 @@ class GameRender extends Component {
   declare onConversationUpdated: (conversation: ClientEvents['Player:ConversationUpdated']) => void
   declare onJournalUpdated: (journal: ClientEvents['Player:JournalUpdated']) => void
   declare onCharacterUpdated: (character: ClientEvents['Player:CharacterUpdated']) => void
+  declare onCompanionsUpdated: (state: ClientEvents['Player:CompanionsUpdated']) => void
 
   constructor(owner?: Owner) {
     super(owner)
@@ -351,6 +377,13 @@ class GameRender extends Component {
       }
       this.client.events.on('Player:CharacterUpdated', this.onCharacterUpdated)
       if (this.client.characterState) this.onCharacterUpdated(this.client.characterState)
+      this.onCompanionsUpdated = state => {
+        if (this.isDestroying || this.isDestroyed) return
+        this.set('companions', state || null)
+        if (!state?.companions.some(row => row.id === this.selectedCompanionId)) this.set('selectedCompanionId', state?.companions[0]?.id || '')
+      }
+      this.client.events.on('Player:CompanionsUpdated', this.onCompanionsUpdated)
+      if (this.client.companionState) this.onCompanionsUpdated(this.client.companionState)
       this.onPauseUpdated(this.client.pauseState || { ...this.client.authorityState?.pause,
         moving: !!this.client.authorityState?.actors?.find(actor => actor.id === this.client.player?.id)?.movement,
         status: 'idle', message: this.client.authorityState?.pause?.paused ? 'Local game paused.' : 'Local game running.' })
@@ -374,6 +407,29 @@ class GameRender extends Component {
     } finally {
       if (!this.isDestroying && !this.isDestroyed) this.set('starting', false)
     }
+  }
+
+  @action
+  selectCompanion(event: Event) { this.set('selectedCompanionId', (event.target as HTMLSelectElement).value) }
+
+  @action
+  async refreshCompanions() {
+    if (!this.running || this.companionRefreshBusy) return
+    const request = {}
+    this.set('companionPending', request)
+    try { await this.client.refreshCompanions() }
+    catch (error) { if (!this.isDestroying && !this.isDestroyed && this.running) this.set('companions', { ...this.companions, companions: this.companions?.companions || [], status: 'rejected', message: errorMessage(error) }) }
+    finally { if (!this.isDestroying && !this.isDestroyed && this.companionPending === request) this.set('companionPending', null) }
+  }
+
+  @action
+  async orderCompanion(order: CompanionOrder) {
+    if (!this.running || !this.selectedCompanionId || !this.companionActions.some(value => value.order === order && !value.disabled)) return
+    const request = {}
+    this.set('companionPending', request)
+    try { await this.client.orderCompanion(this.selectedCompanionId, order) }
+    catch (error) { if (!this.isDestroying && !this.isDestroyed && this.running) this.set('companions', { ...this.companions, companions: this.companions?.companions || [], status: 'rejected', message: errorMessage(error) }) }
+    finally { if (!this.isDestroying && !this.isDestroyed && this.companionPending === request) this.set('companionPending', null) }
   }
 
   @action
@@ -617,6 +673,7 @@ class GameRender extends Component {
     if (this.onConversationUpdated) this.client.events.off('Player:ConversationUpdated', this.onConversationUpdated)
     if (this.onJournalUpdated) this.client.events.off('Player:JournalUpdated', this.onJournalUpdated)
     if (this.onCharacterUpdated) this.client.events.off('Player:CharacterUpdated', this.onCharacterUpdated)
+    if (this.onCompanionsUpdated) this.client.events.off('Player:CompanionsUpdated', this.onCompanionsUpdated)
   }
 
   willDestroyElement() {

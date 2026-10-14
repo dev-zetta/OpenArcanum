@@ -41,6 +41,8 @@ export default class Entity extends GameObject {
   declare portalOpen: boolean
   /** Authoritative script state belongs to this instance, never its prototype. */
   declare scriptOff?: boolean
+  /** Client presentation is supplied by the authority, bypassing legacy AI visuals. */
+  declare authoritativeNpc?: boolean
   declare instanceData: Record<string, unknown>
   declare prototype: Prototype
   declare _update: { _totalUpdates: number; [key: string]: unknown }
@@ -139,6 +141,8 @@ export default class Entity extends GameObject {
    * @private
    */
   init(params: GameObjectParameters, data?: unknown) {
+    delete this.authoritativeNpc
+    delete this.scriptOff
     //this.id = null
     this.components.length = 0
     this.tags.length = 0

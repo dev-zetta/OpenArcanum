@@ -909,7 +909,7 @@ test('authority snapshots alone change occupancy; renderer time only moves the s
     client.applyAuthoritySnapshot(walking)
     return { id: 1, status: 'accepted', path }
   } }
-  const snapshot = (revision, location, movement, status) => ({ version: 2, revision, mapId: 'fixture', actors: [{
+  const snapshot = (revision, location, movement, status) => ({ version: 3, revision, mutationRevision: revision, mapId: 'fixture', npcs: [], actors: [{
     id: '0', location, movement, lastCommand: { id: 1, status }
   }] })
   const walking = snapshot(1, [2, 2], { commandId: 1, path, index: 0, elapsedMs: 500, durationMs: 1000 }, 'accepted')
@@ -946,8 +946,8 @@ function doorReplica() {
   client.map = { id: 'fixture',
     moveEntity: (_actor, from, to) => crossings.push([[from.x, from.y], [to.x, to.y]]) }
   client.authority = {}
-  const snapshot = ({ revision = 1, location = [2, 2], open = false, movement = null, lastCommand = null } = {}) => ({
-    version: 2, mapId: 'fixture', revision,
+  const snapshot = ({ revision = 1, mutationRevision = revision, location = [2, 2], open = false, movement = null, lastCommand = null } = {}) => ({
+    version: 3, mapId: 'fixture', revision, mutationRevision, npcs: [],
     doors: [{ id: door.sourcePath, kind: 'door', label: 'Door', location: [4, 2],
       open, locked: false, usable: true, closedFrame: 0, openFrame: 6 }],
     actors: [{ id: '0', location, movement, lastCommand }]
@@ -1544,9 +1544,9 @@ test('taking waits for private ownership acknowledgement and updates both views 
 test('stale inspections, unknown inventories, paused sessions and unsupported items cannot send Take', async () => {
   const { client, token, targetId, inspect } = inventoryReplica()
   client.authority.take = () => assert.fail('Invalid take reached transport')
-  client.authorityState.revision = 2
+  client.authorityState.revision = 2; client.authorityState.mutationRevision = 2
   await assert.rejects(client.takeItem(targetId, token.id), { code: 'STALE_REVISION' })
-  client.authorityState.revision = 1; inspect()
+  client.authorityState.revision = 1; client.authorityState.mutationRevision = 1; inspect()
   client.inventoryState.known = false
   await assert.rejects(client.takeItem(targetId, token.id), { code: 'INVENTORY_UNAVAILABLE' })
   client.inventoryState.known = true; inspect()
@@ -1709,7 +1709,7 @@ test('Put rejects stale or wrong-target inspection, unknown actor metadata and u
     const { client, targetId, token } = putReplica()
     client.authority.put = () => assert.fail('Invalid Put reached transport')
     let code
-    if (scenario === 'stale') { client.authorityState.revision = 2; code = 'STALE_REVISION' }
+    if (scenario === 'stale') { client.authorityState.revision = 2; client.authorityState.mutationRevision = 2; code = 'STALE_REVISION' }
     if (scenario === 'target') { client.interactionState.targetId = 'different-box'; code = 'STALE_REVISION' }
     if (scenario === 'unknown') { client.inventoryState.known = false; code = 'INVENTORY_UNAVAILABLE' }
     if (scenario === 'unsupported') { client.inventoryState.items[0].type = 'Gold'; code = 'UNSUPPORTED_ITEM' }
@@ -1811,7 +1811,7 @@ test('Take All cannot submit from an empty, stale, conflicting or unavailable pr
     client.authority.takeAll = () => assert.fail(`Invalid ${scenario} batch reached transport`)
     let code = 'BUSY'
     if (scenario === 'empty') { client.interactionState.items = []; code = 'EMPTY_CONTAINER' }
-    if (scenario === 'stale') { client.authorityState.revision = 2; code = 'STALE_REVISION' }
+    if (scenario === 'stale') { client.authorityState.revision = 2; client.authorityState.mutationRevision = 2; code = 'STALE_REVISION' }
     if (scenario === 'wrong-target') { client.interactionState.targetId = 'other'; code = 'STALE_REVISION' }
     if (scenario === 'unknown') { client.inventoryState.known = false; code = 'INVENTORY_UNAVAILABLE' }
     if (scenario === 'duplicate-owner') { client.inventoryState.items = [{ ...token, slot: 0 }]; code = 'INVENTORY_UNAVAILABLE' }
@@ -2760,7 +2760,7 @@ test('the authored client module handles private messages with local data and re
   const messages = []
   client.events.on('Player:ScriptMessage', message => messages.push(message))
   const snapshot = epoch => ({ scriptEpoch: epoch })
-  const packet = (epoch, sequence, text = 'Authored private message') => ({ version: 2, epoch, sequence, revision: 1, type: 'message', text, targetId: 'scripted-door' })
+  const packet = (epoch, sequence, text = 'Authored private message') => ({ version: 3, epoch, sequence, revision: 1, type: 'message', text, targetId: 'scripted-door' })
   client.applyAuthoritySnapshot(snapshot(1))
   assert.equal(client.scriptMessage, null, 'joining initializes local state without replaying a message')
   client.receiveScriptPresentation(packet(1, 1))
@@ -2902,4 +2902,207 @@ test('Off hides authored entity bubbles and restores their prior visibility with
   assert.equal(visible, true, 'a previously visible bubble returns once')
   manager.setEntityVisibility({ id: 'guide' }, true)
   assert.equal(shown, 1, 'later snapshots leave authored visibility decisions alone')
+})
+
+function movingNpcReplica() {
+  const replica = doorReplica(), { client, snapshot } = replica
+  client.authority.close = () => {}
+  const id = 'fixture/Sector/0/0/Npc/patroller.json', positions = [], animations = [], ticks = []
+  const sprite = { iso: { isoX: 320, isoY: 400, visible: true, renderable: true, eventMode: 'static', parent: {} },
+    frame: 0, loading: false, stage: 'SouthEast',
+    setPosition(x, y) { this.iso.isoX = x; this.iso.isoY = y; positions.push([x, y]) },
+    async change(visual) { this.stage = visual.stage; animations.push([visual.animation, visual.stage]) },
+    update(elapsed) { ticks.push(elapsed); this.frame++ } }
+  const flags = new engine.Flags()
+  const overlays: { scriptOff?: boolean; authoritativeNpc?: boolean } = {}
+  const entity = { ...overlays, id: 'patroller', sourcePath: id, map: client.map,
+    base: { type: 'Npc', location: new engine.Location(8, 10), offset: { x: 0, y: 0 }, flags },
+    visual: { classes: { current: { animation: 'Stand', stage: 'SouthEast', sprite } } } }
+  client.map.width = client.map.height = 1
+  client.map.getTile = (x, y) => x >= 0 && y >= 0 && x < 64 && y < 64 ? { outdoor: true } : undefined
+  client.world.entityManager.entities.set(entity.id, entity)
+  client.scene = { roofLayer: { isCovered: () => false }, stop() {} }
+  client.guiManager = { setEntityVisibility() {} }
+  client.initializeClientScripts = () => {}
+  const pose = (location = [8, 10], movement = null) => ({ id, location, movement })
+  const state = (npcs = [pose()], changes = {}) => ({ ...snapshot(changes), scriptEpoch: 1, scriptObjects: [], npcs, ...changes })
+  return { ...replica, entity, sprite, positions, animations, ticks, flags, pose, state, id }
+}
+
+test('authoritative NPC tile occupancy and interpolated animation have separate owners', async () => {
+  const { client, entity, sprite, positions, animations, ticks, pose, state, apply, crossings } = movingNpcReplica()
+  apply(state([pose([8, 10], { from: [8, 10], to: [9, 10], elapsedMs: 125, durationMs: 500 })]))
+  await client.npcVisualReady
+  assert.equal(entity.authoritativeNpc, true, 'legacy render and AI pose updates must be bypassed')
+  assert.equal(entity.visual.classes.current.animation, 'Walk')
+  assert.equal(animations.length, 1)
+  client.authorityReceivedAt = performance.now() - 100000
+  client.updateNpcPresentation(33)
+  assert.deepEqual([entity.base.location.x, entity.base.location.y], [8, 10])
+  assert.deepEqual(crossings, [], 'client elapsed time cannot move collision occupancy')
+  assert.deepEqual(positions.at(-1), [342, 400], 'interpolation caps extrapolation at 150 real milliseconds')
+  assert.deepEqual(ticks, [33])
+  apply(state([pose([9, 10])], { revision: 3 }))
+  await client.npcVisualReady
+  assert.deepEqual(crossings, [[[8, 10], [9, 10]]])
+  assert.deepEqual(positions.at(-1), [360, 400])
+  assert.equal(entity.visual.classes.current.animation, 'Stand')
+  assert.equal(sprite.stage, animations[0][1], 'idle retains the last direction')
+})
+
+test('NPC pause freezes displayed movement and frames while preserving inherited Off and roof coverage', async () => {
+  const { client, entity, sprite, positions, ticks, flags, pose, state, apply } = movingNpcReplica()
+  apply(state([pose([8, 10], { from: [8, 10], to: [9, 10], elapsedMs: 200, durationMs: 500 })],
+    { pause: { supported: true, paused: true } }))
+  await client.npcVisualReady
+  client.authorityReceivedAt = performance.now() - 600000
+  client.updateNpcPresentation(600000)
+  assert.deepEqual(positions.at(-1), [336, 400])
+  assert.deepEqual(ticks, [])
+  flags.add('Off')
+  client.updateNpcPresentation(1000)
+  assert.equal(sprite.iso.visible, false)
+  entity.scriptOff = false
+  client.updateNpcPresentation(0)
+  assert.equal(sprite.iso.visible, true, 'an explicit false overlay overrides the prototype flag')
+  assert.equal(flags.has('Off'), true)
+  client.scene.roofLayer.isCovered = () => true
+  client.map.getTile = () => ({ outdoor: false })
+  client.updateNpcPresentation(0)
+  assert.equal(sprite.iso.visible, false, 'moving NPC visibility respects the current roof cell')
+})
+
+test('NPC identity and map bounds are checked before any NPC occupancy change', () => {
+  const { client, entity, pose, state, crossings } = movingNpcReplica()
+  for (const npcs of [[{ ...pose(), id: 'unknown' }], [pose([64, 10])],
+    [pose([63, 10], { from: [63, 10], to: [64, 10], elapsedMs: 1, durationMs: 500 })]]) {
+    assert.throws(() => client.applyAuthoritySnapshot(state(npcs)), /NPC identity|outside the loaded map/)
+    assert.deepEqual(crossings, [])
+    assert.deepEqual([entity.base.location.x, entity.base.location.y], [8, 10])
+  }
+  entity.base.type = 'Scenery'
+  assert.throws(() => client.applyAuthoritySnapshot(state()), /NPC identity/)
+})
+
+test('loading a new epoch during an NPC atlas change reconciles the restored pose and teardown ignores late snapshots', async () => {
+  const { client, entity, sprite, pose, state, apply, id } = movingNpcReplica()
+  const loads = []
+  let release!: () => void
+  sprite.change = async visual => {
+    loads.push(visual.animation)
+    if (loads.length === 1) await new Promise<void>(resolve => { release = resolve })
+  }
+  apply(state([pose([8, 10], { from: [8, 10], to: [9, 10], elapsedMs: 20, durationMs: 500 })]))
+  const pending = client.npcVisualReady
+  client.interactionState = { targetId: id }
+  apply(state([pose([10, 10])], { revision: 3, scriptEpoch: 2 }))
+  assert.equal(client.interactionState, null, 'an old epoch cannot retain an NPC target')
+  release()
+  await pending
+  await Promise.resolve()
+  await client.npcVisualReady
+  assert.equal(entity.visual.classes.current.animation, 'Stand')
+  assert.deepEqual(loads, ['Walk', 'Stand'])
+  assert.deepEqual([sprite.iso.isoX, sprite.iso.isoY], [400, 400])
+  client.stop()
+  apply(state([pose([11, 10])], { revision: 4, scriptEpoch: 3 }))
+  assert.deepEqual([entity.base.location.x, entity.base.location.y], [10, 10])
+  assert.equal(entity.authoritativeNpc, undefined)
+})
+
+test('a failed obsolete NPC atlas request cannot fault a restored epoch or a stopped client', async () => {
+  for (const stopping of [false, true]) {
+    const { client, entity, sprite, pose, state, apply } = movingNpcReplica()
+    const errors = []
+    client.onRuntimeError = error => errors.push(error)
+    let reject!: (error: Error) => void
+    let requests = 0
+    sprite.change = async () => {
+      requests++
+      if (requests === 1) await new Promise<void>((_resolve, no) => { reject = no })
+    }
+    apply(state([pose([8, 10], { from: [8, 10], to: [9, 10], elapsedMs: 20, durationMs: 500 })]))
+    const pending = client.npcVisualReady
+    if (stopping) client.stop()
+    else apply(state([pose([10, 10])], { revision: 3, scriptEpoch: 2 }))
+    reject(new Error('obsolete artwork request'))
+    await pending
+    await client.npcVisualReady
+    assert.deepEqual(errors, [])
+    if (!stopping) {
+      assert.equal(entity.visual.classes.current.animation, 'Stand')
+      assert.equal(requests, 2, 'the restored pose waits for its replacement atlas')
+      assert.deepEqual([sprite.iso.isoX, sprite.iso.isoY], [400, 400])
+    }
+  }
+})
+
+test('motion-only revisions preserve private container capability and a later mutation still expires it', async () => {
+  const { client, targetId, token, snapshot, apply } = inventoryReplica()
+  apply(snapshot({ revision: 20, mutationRevision: 1 }))
+  assert.equal(client.interactionState.canTake, true)
+  assert.equal(client.interactionState.canPut, true)
+  client.authority.take = async (_actor, target, itemId, expectedRevision) => {
+    assert.deepEqual([target, itemId, expectedRevision], [targetId, token.id, 1], 'submit the still-current inspected capability')
+    return { id: 30, status: 'completed', revision: 21, result: { kind: 'take', targetId, itemId: token.id,
+      items: [], inventory: { ownerId: '16086.json', items: [{ ...token, slot: 0 }] } } }
+  }
+  await client.takeItem(targetId, token.id)
+  apply(snapshot({ revision: 30, mutationRevision: 21, lastCommand: { id: 30, type: 'take', status: 'completed', result: { kind: 'take', targetId } } }))
+  assert.equal(client.interactionState.canPut, true, 'interpolation after the committed ACK leaves the refreshed view usable')
+  apply(snapshot({ revision: 31, mutationRevision: 31, lastCommand: { id: 40, type: 'use', status: 'completed', result: { kind: 'door' } } }))
+  assert.equal(client.interactionState.canPut, false)
+  await assert.rejects(client.putItem(targetId, token.id), { code: 'STALE_REVISION' })
+})
+
+test('motion-only snapshots preserve dialogue choices and delayed private read acknowledgements', async () => {
+  const { client, targetId, response, apply } = conversationReplica()
+  await client.beginConversation(targetId)
+  const pageRevision = client.conversationState.revision
+  apply({ revision: 20, mutationRevision: pageRevision })
+  assert.equal(client.conversationState.status, 'ready')
+  client.authority.reply = async (_actor, _target, _token, _option, revision) => {
+    assert.equal(revision, pageRevision)
+    return response([], { closed: true })
+  }
+  await client.replyConversation('leave')
+  assert.equal(client.conversationState.status, 'closed')
+  let acknowledge!: (value: unknown) => void
+  client.authority.talk = () => new Promise(resolve => { acknowledge = resolve })
+  const talking = client.beginConversation(targetId)
+  while (!acknowledge) await Promise.resolve()
+  const old = response(), floor = client.authorityState.mutationRevision
+  apply({ revision: 40, mutationRevision: floor })
+  acknowledge(old)
+  await talking
+  assert.equal(client.conversationState.status, 'ready', 'an older ordered snapshot revision is usable above the mutation floor')
+})
+
+test('motion-only snapshots do not reject a pending private character or inventory read', async () => {
+  const { client, apply } = characterReplica()
+  let acknowledge!: (value: unknown) => void
+  client.authority.character = () => new Promise(resolve => { acknowledge = resolve })
+  const reading = client.refreshCharacter()
+  apply({ revision: 20, mutationRevision: 1 })
+  acknowledge({ status: 'completed', revision: 1, result: characterView() })
+  await reading
+  assert.equal(client.characterState.status, 'ready')
+  client.authority.inventory = async () => ({ status: 'completed', revision: 1, result: { kind: 'inventory', ownerId: '16086.json', items: [] } })
+  await client.refreshInventory()
+  assert.equal(client.inventoryState.known, true)
+  apply({ revision: 21, mutationRevision: 21 })
+  await assert.rejects(client.refreshInventory(), /invalid private inventory/)
+})
+
+test('pooled entities clear authoritative presentation and instance Off state before reuse', () => {
+  const manager = new engine.Manager({ options: { headless: true }, events: new EventEmitter() })
+  const first = manager.entityPool.aquire({})
+  first.authoritativeNpc = true
+  first.scriptOff = true
+  manager.entityPool.release(first)
+  const second = manager.entityPool.aquire({})
+  assert.equal(second, first, 'exercise reuse of the same pooled entity')
+  assert.equal(Object.hasOwn(second, 'authoritativeNpc'), false)
+  assert.equal(Object.hasOwn(second, 'scriptOff'), false)
+  manager.entityPool.release(second)
 })

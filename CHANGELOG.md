@@ -13,6 +13,28 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-14
 
+- Added the owned companion foundation on the existing Workshop patroller:
+  owner-private Follow, Wait and Patrol commands, dynamic free spacing goals,
+  immediate task/reservation cancellation and separately saved orders. Script,
+  Off and dialogue gates retain orders while suspending execution. Checkpoint
+  schema 9 / rules v13 and AI state version 2 replace the patrol save contract;
+  protocol 3 remains unchanged. Validation: 712 Node tests, 90 native UI tests /
+  773 assertions, strict TS7/production builds and native companion, workshop,
+  Bates, scripting, rendering and lifecycle checks pass. Recruitment,
+  Charisma/alignment, complete parties, original follower rules and combat orders
+  remain open. See [companion scope](docs/AI.md#owned-companion-orders).
+
+- Added the first authored hybrid AI slice: Utility selection with explicit
+  eligibility and commitment, plus small behavior trees with saved task progress.
+  A separate owned Workshop patroller supplies return-to-post, patrol and waits;
+  the authority owns tile reservations, collision and cancellation. Protocol 3,
+  schema 8 / rules v12 add opted-in NPC state. Fixed signed AI-packet parsing and
+  0/1 portal permissions, with a private audit of all 41 original packets.
+  Validation: 685 Node tests, 87 native UI tests / 755 assertions, strict TS7 and
+  production builds, plus native AI/workshop/Bates, scripting and lifecycle checks.
+  Original AI/combat fidelity remains open.
+  See [AI integration](docs/AI.md) and [architecture research](docs/AI_RESEARCH.md).
+
 - Added editable TypeScript SCR imports with named symbols, original entry lines,
   protected reimports and strict TS7 builds. The local archive converts 2,399
   scripts and indexes 709 dialogue files; retail-derived output remains private.

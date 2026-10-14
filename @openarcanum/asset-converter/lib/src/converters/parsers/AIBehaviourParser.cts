@@ -8,12 +8,12 @@ import AIBehaviour = require('../../classes/AIBehaviour.cjs');
 export = {
   parseAI: function (file: string, inputFolder: string) {
     const data = readerHelper.readFile(inputFolder + file + '.mes');
-    const records = readerHelper.readRecords(inputFolder + file + '.mes');
     if (data === null) {
       return null;
     }
-    return parseAIs(records);
-  }
+    return parseAIs(readerHelper.readRecords(inputFolder + file + '.mes'));
+  },
+  parseRecords: parseAIs,
 };
 
 function parseAIs(records: import("../../classes/Record.cjs")[]) {
@@ -27,9 +27,12 @@ function parseAIs(records: import("../../classes/Record.cjs")[]) {
 
 function parseAIBehaviours(records: import("../../classes/Record.cjs")[]) {
   const aiStatsObjects: AIBehaviour[] = [];
+  const identities = new Set<number>();
   records.forEach((record) => {
+    if (identities.has(record.key)) throw new Error(`Duplicate AI packet ${record.key}`);
+    identities.add(record.key);
     const AIStats = parseAIStatsFromRecord(record);
-    aiStatsObjects.push(new AIBehaviour(AIStats))
+    aiStatsObjects.push(new AIBehaviour(AIStats, record.key, record.comment))
   });
   return aiStatsObjects;
 }
@@ -40,13 +43,9 @@ function parseAIBehaviours(records: import("../../classes/Record.cjs")[]) {
 // **********************
 
 function parseAIStatsFromRecord(record: import("../../classes/Record.cjs")) {
-  const regex = /(\d+)/g;
-  const AIStats = [];
-  let regexExec;
-  for(let i = 0; (regexExec = regex.exec(record.value)) !== null; ++i){
-    AIStats.push(regexExec[0]);
+  const tokens = record.value.trim().split(/\s+/);
+  if (tokens.length !== 17 || tokens.some(token => !/^[+-]?\d+$/.test(token))) {
+    throw new Error(`AI packet ${record.key} requires exactly 17 signed integer fields`);
   }
-  AIStats.push(record.comment);
-  AIStats.push(record.key);
-  return AIStats;
+  return tokens.map(Number);
 }

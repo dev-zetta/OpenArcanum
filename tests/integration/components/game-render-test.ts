@@ -18,7 +18,7 @@ module('Integration | Component | game-render', function(hooks) {
   let serverStops: number
   let startedIds: string[]
   let stoppedIds: string[]
-  const authoritySession: import('../../../app/types/runtime').LocalAuthoritySession = { url: 'http://127.0.0.1:1234', token: 'fixture', observerToken: 'fixture-observer', protocolVersion: 2, pid: 123, mapId: 'Bates Mansion Lev 2' }
+  const authoritySession: import('../../../app/types/runtime').LocalAuthoritySession = { url: 'http://127.0.0.1:1234', token: 'fixture', observerToken: 'fixture-observer', protocolVersion: 3, pid: 123, mapId: 'Bates Mansion Lev 2' }
 
   hooks.beforeEach(function() {
     previousRequireNode = globalThis.requireNode
@@ -2069,6 +2069,72 @@ module('Integration | Component | game-render', function(hooks) {
     assert.dom('[data-carried-weight]').hasText('600')
     assert.dom('[data-carry-capacity]').hasText('4000')
     assert.deepEqual(client.inventoryState!.items, [item])
+  })
+
+  function companionView(order: 'follow' | 'wait' | 'patrol' = 'patrol') {
+    return { status: 'ready' as const, revision: 1, message: 'Choose an order for your companion.', companions: [{
+      id: 'owned/Npc/patroller.json', ownerId: '0', label: 'Workshop patroller', order,
+      actions: (['follow', 'wait', 'patrol'] as const).map(value => ({ order: value, available: value !== order,
+        reason: value === order ? 'This order is already active' : null })) }] }
+  }
+
+  test('companion controls display owned labels and wait for private order acknowledgement', async function(this: RenderingTestContext, assert) {
+    const { client } = provideInteractionClient(async () => {})
+    client.companionState = companionView()
+    client.refreshCompanions = async () => {}
+    let release!: () => void
+    client.orderCompanion = async (id, order) => {
+      assert.deepEqual([id, order], ['owned/Npc/patroller.json', 'follow'])
+      await new Promise<void>(resolve => { release = resolve })
+      client.companionState = companionView('follow'); client.events.emit('Player:CompanionsUpdated', client.companionState)
+    }
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    assert.dom('[data-companion-panel] select').hasText('Workshop patroller')
+    assert.dom('[data-companion-panel]').doesNotIncludeText('owned/Npc/patroller.json')
+    assert.dom('[data-companion-order]').hasText('Patrolling')
+    assert.dom('[data-order="patrol"]').isDisabled()
+    const clicked = click('[data-order="follow"]')
+    await waitUntil(() => !!release)
+    assert.dom('[data-companion-order]').hasText('Patrolling', 'there is no optimistic change of order')
+    assert.dom('[data-order="wait"]').isDisabled()
+    assert.dom('[data-action="use-door"]').isDisabled('an in-flight companion action blocks conflicting controls')
+    release(); await clicked
+    assert.dom('[data-companion-order]').hasText('Following you')
+    assert.dom('[data-order="follow"]').isDisabled()
+    assert.dom('[data-order="wait"]').isNotDisabled()
+  })
+
+  test('stale companion capabilities require refresh and unavailable orders retain server reasons', async function(this: RenderingTestContext, assert) {
+    const { client } = provideInteractionClient(async () => {})
+    client.companionState = { ...companionView(), status: 'stale', message: 'Refresh companions before giving another order.' }
+    client.orderCompanion = async () => { assert.ok(false, 'stale capabilities never send an order') }
+    client.refreshCompanions = async () => {
+      client.companionState = companionView()
+      client.companionState.companions[0]!.actions = client.companionState.companions[0]!.actions.map(value => ({ ...value, available: false, reason: 'Move closer to give an order' }))
+      client.events.emit('Player:CompanionsUpdated', client.companionState)
+    }
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    assert.dom('[data-order="follow"]').isDisabled()
+    assert.dom('[data-action="refresh-companions"]').isNotDisabled()
+    await click('[data-action="refresh-companions"]')
+    assert.dom('[data-companion-status]').hasAttribute('data-companion-status', 'ready')
+    assert.dom('[data-order="follow"]').isDisabled()
+    assert.dom('[data-order="follow"]').hasAttribute('title', 'Move closer to give an order')
+  })
+
+  test('companion listener and late order completion cannot revive a destroyed game panel', async function(this: RenderingTestContext, assert) {
+    const { client, listeners } = provideInteractionClient(async () => {})
+    client.companionState = companionView(); client.refreshCompanions = async () => {}
+    let release!: () => void
+    client.orderCompanion = () => new Promise<void>(resolve => { release = resolve })
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    const callback = [...listeners.get('Player:CompanionsUpdated')!][0]!
+    const clicked = click('[data-order="wait"]')
+    await waitUntil(() => !!release)
+    await clearRender()
+    assert.strictEqual(listeners.get('Player:CompanionsUpdated')!.size, 0)
+    callback(companionView('wait')); release(); await clicked; await settled()
+    assert.dom('[data-companion-panel]').doesNotExist()
   })
 
 })
