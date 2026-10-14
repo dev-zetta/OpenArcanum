@@ -58,7 +58,8 @@
     "smoke:original-ai": "node scripts/electron-launch.cts --smoke-game --smoke-original-ai",
     "smoke:art": "node scripts/electron-launch.cts --smoke-game --smoke-art",
     "smoke:palettes": "node scripts/electron-launch.cts --smoke-game --smoke-palettes",
-    "smoke:critter-art": "node scripts/electron-launch.cts --smoke-game --smoke-critter-art"
+    "smoke:critter-art": "node scripts/electron-launch.cts --smoke-game --smoke-critter-art",
+    "smoke:art-trailers": "node scripts/electron-launch.cts --smoke-game --smoke-art-trailers"
   },
   "devDependencies": {
     "@babel/core": "7.29.7",

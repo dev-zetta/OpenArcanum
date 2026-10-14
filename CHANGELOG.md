@@ -13,6 +13,22 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-14
 
+- Added opt-in opaque ART trailing-data preservation following the original
+  executable's declared-frame loading boundary. Strict defaults and normal
+  header/RLE/pixel bounds remain; imports keep exact trailer bytes separately in
+  the hashed artifact inventory and preserve edited output through candidates.
+  Corrected Explode's resolved gender against the original executable, retaining
+  Both/NoArmor filename selection. Confirmed that absent nonhuman female artwork
+  does not justify a generic Human-body repair. Added independent original pixel
+  comparisons and a presentation-only native trailer witness.
+  Validation: all 13,977 original ART records reconstruct byte-exact with opt-in
+  preservation; all 437 tail-bearing records export into 549 sheets unchanged
+  from strict-prefix pixels/metadata. 891 Node tests, TS7 checks and production
+  builds pass. Native trailer/Critter/palette/action-frame, Bates gameplay and
+  checkpoint, startup, renderer and lifecycle checks pass with no runtime errors
+  or failed resource requests.
+  See [opaque ART trailers](docs/ART_TRAILERS.md).
+
 - Added bounded original Critter ART-ID decoding with three-bit body selectors,
   separate requested/resolved fields, filename normalization and supplied
   missing-art masks. ID-based imports emit editable visual descriptors and

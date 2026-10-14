@@ -84,10 +84,24 @@ test('animation-specific weapon and shield rules preserve original branch orderi
   const stunned = critter.decodeCritterArtId(ownedId({ animation: 23, weapon: 3, shield: 1 }))
   assert.equal(stunned.visual.weapon, 'Default'); assert.equal(stunned.visual.shield, 'None')
   const explode = critter.decodeCritterArtId(ownedId({ body: 1, animation: 24, armor: 3, weapon: 3, shield: 1 }))
-  assert.deepEqual(explode.resolvedFields, { body: 1, gender: 0, armor: 0, shield: 0, weapon: 0, animation: 24 })
-  assert.equal(explode.normalization.missingArtIndex, 3, 'Lookup precedes Explode gender clearing')
+  assert.deepEqual(explode.resolvedFields, { body: 1, gender: 1, armor: 0, shield: 0, weapon: 0, animation: 24 })
+  assert.equal(explode.normalization.missingArtIndex, 3, 'Lookup precedes Explode gender normalization')
   assert.equal(explode.sourceEntry, 'art/critter/dfx/dfxxxxay.ART')
   assert.equal(explode.resourcePath, 'Critter/Dwarf/Both/NoArmor/None/Unarmed/Explode')
+})
+
+test('Explode uses original executable male resolved gender while its filename uses Both', () => {
+  // Original name_normalize_aid 0x41D660: bb01000000 (mov ebx,1),
+  // passed as constructor gender at 0x41D6BF. The supplemental C differs.
+  for (const gender of [0, 1]) {
+    const result = critter.decodeCritterArtId(ownedId({ body: 1, gender, animation: 24 }))
+    assert.equal(result.fields.gender, gender, 'Requested identity is retained')
+    assert.equal(result.normalization.missingArtIndex, 2 + gender)
+    assert.equal(result.resolvedFields.gender, 1)
+    assert.equal(result.visual.gender, 'Both')
+    assert.equal(result.visual.armor, 'NoArmor')
+    assert.equal(result.sourceEntry, 'art/critter/dfx/dfxxxxay.ART')
+  }
 })
 
 test('two-handed sword with a shield uses Sword only in the filename projection', () => {

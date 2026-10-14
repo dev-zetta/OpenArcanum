@@ -85,6 +85,18 @@ export interface ArtFrame {
   /** Exactly width*height palette indices; palette selection is separate. */
   indices: Uint8Array
 }
+export interface ArtDecodeOptions {
+  /** Keep unclassified bytes after the declared frame payload without assigning
+   * a meaning to them. Complete-record validation remains the default. */
+  trailingData?: 'reject' | 'preserve'
+}
+export interface ArtTrailer {
+  sourceOffset: number
+  byteLength: number
+  sha256: string
+  /** Exact opaque bytes in an owned copy; no format interpretation is implied. */
+  bytes: Uint8Array
+}
 export interface DecodedArt {
   sourceEntry: string
   sha256: string
@@ -95,6 +107,7 @@ export interface DecodedArt {
   /** Rotation-major, then frame order; only physically stored rotations. */
   frames: ArtFrame[]
   decodedBytes: number
+  trailer: ArtTrailer | null
 }
 interface Descriptor extends Omit<ArtFrame, 'sourcePayloadOffset' | 'encoding' | 'encodedPixels' | 'indices'> {
   pixelCount: number
@@ -103,10 +116,19 @@ interface Descriptor extends Omit<ArtFrame, 'sourcePayloadOffset' | 'encoding' |
 /** Decode a complete, 8-bpp ART record, retaining every palette and raw word.
  * Output owns a bounded copy of the input. Modifying the caller's input later
  * cannot mutate decoded data. Unknown format flags/bpp fail explicitly. */
-export function parseArt(input: Uint8Array, sourceEntry: string): DecodedArt {
+export function parseArt(input: Uint8Array, sourceEntry: string, options: ArtDecodeOptions = {}): DecodedArt {
   const fail = (code: ArtDecodeErrorCode, detail: string, offset: number, operation: string,
     extra: Partial<ArtErrorContext> = {}): never => {
     throw new ArtDecodeError(code, detail, { sourceEntry, offset, operation, ...extra })
+  }
+  if (options === null || typeof options !== 'object' || Array.isArray(options) ||
+    ![Object.prototype, null].includes(Object.getPrototypeOf(options)) ||
+    Reflect.ownKeys(options).some(key => key !== 'trailingData')) {
+    fail('ART_INVALID', 'Expected ART decode options with only a trailingData policy', 0, 'decode options')
+  }
+  const trailingData = options.trailingData
+  if (trailingData !== undefined && trailingData !== 'reject' && trailingData !== 'preserve') {
+    fail('ART_INVALID', 'Unknown trailingData policy', 0, 'decode options')
   }
   if (!(input instanceof Uint8Array)) fail('ART_INVALID', 'Expected byte input', 0, 'input')
   if (input.byteLength > ART_DECODE_LIMITS.maxFileBytes) fail('ART_LIMIT', 'Encoded ART exceeds file limit', 0, 'input')
@@ -153,7 +175,10 @@ export function parseArt(input: Uint8Array, sourceEntry: string): DecodedArt {
       hotspot: { x: bytes.readInt32LE(sourceHeaderOffset + 12), y: bytes.readInt32LE(sourceHeaderOffset + 16) },
       motion: { x: bytes.readInt32LE(sourceHeaderOffset + 20), y: bytes.readInt32LE(sourceHeaderOffset + 24) }, pixelCount })
   }
-  if (payloadOffset + storedBytes !== bytes.length) fail('ART_UNSUPPORTED', 'Unclassified trailing ART bytes', payloadOffset + storedBytes, 'record boundary')
+  const trailerOffset = payloadOffset + storedBytes
+  if (trailerOffset !== bytes.length && trailingData !== 'preserve') {
+    fail('ART_UNSUPPORTED', 'Unclassified trailing ART bytes', trailerOffset, 'record boundary')
+  }
 
   const palettes = slots.map((slot, ordinal): ArtPalette => {
     const sourceOffset = ART_HEADER_BYTES + ordinal * ART_PALETTE_BYTES
@@ -187,7 +212,13 @@ export function parseArt(input: Uint8Array, sourceEntry: string): DecodedArt {
     if (written !== pixelCount) error('ART_INVALID', 'RLE output does not fill frame pixel count', cursor)
     return { ...descriptor, sourcePayloadOffset, encoding: 'rle', encodedPixels, indices }
   })
-  return { sourceEntry, sha256: createHash('sha256').update(bytes).digest('hex'), byteLength: bytes.length, storedRotations, palettes, frames, decodedBytes,
+  // This opt-in records opaque data only after every declared frame has passed
+  // the normal decoder. It does not recognize a new ART extension or relax
+  // header, size, pixel, or RLE validation.
+  const trailerBytes = trailerOffset < bytes.length ? Buffer.from(bytes.subarray(trailerOffset)) : null
+  const trailer = trailerBytes === null ? null : { sourceOffset: trailerOffset, byteLength: trailerBytes.length,
+    sha256: createHash('sha256').update(trailerBytes).digest('hex'), bytes: trailerBytes }
+  return { sourceEntry, sha256: createHash('sha256').update(bytes).digest('hex'), byteLength: bytes.length, storedRotations, palettes, frames, decodedBytes, trailer,
     header: { rawWords, flags, fps: bytes.readInt32LE(4), bitsPerPixel: 8, palettePresenceWords: rawWords.slice(3, 7),
       actionFrame: bytes.readInt32LE(28), framesPerRotation, frameInfoWords: rawWords.slice(9, 17),
       rotationSizeWords: rawWords.slice(17, 25), frameDataWords: rawWords.slice(25, 33) } }

@@ -11,7 +11,7 @@ defect and adds original-ID import; other body/gender inconsistencies remain ope
 ## Binary reader
 
 [`BinaryArt.cts`](../@openarcanum/asset-converter/lib/src/art/BinaryArt.cts)
-exports `parseArt(input, sourceEntry)`, typed records, `ArtDecodeError` and
+exports `parseArt(input, sourceEntry, options?)`, typed records, `ArtDecodeError` and
 `ART_DECODE_LIMITS`. It is also available as `art` from the converter package's
 CommonJS entry point. The reader returns:
 
@@ -45,7 +45,9 @@ Otherwise, high-bit RLE controls copy literal index runs, and low-bit controls
 repeat the following index. Zero runs, truncation, excess/insufficient output,
 invalid dimensions/counts and allocation-limit violations fail with source,
 byte offset, operation and rotation/frame context. Unknown flags/bpp and
-unclassified trailing bytes fail explicitly as unsupported. No pointer-like
+unclassified trailing bytes fail explicitly as unsupported by default. Explicit
+opaque [trailing-data preservation](ART_TRAILERS.md) retains them separately
+without changing declared-frame validation. No pointer-like
 header word is dereferenced.
 
 | Bound | Maximum |
@@ -61,7 +63,7 @@ record boundary are checked before output-frame allocation. These are input
 limits, not measured rendering/population capacity or a promise to accept every
 historical ART variant.
 
-## Corpus verification and unsupported tails
+## Corpus verification and opaque tails
 
 A sequential private check used all **13,977** ART members of the local source
 archive. **13,540** passed exact-boundary decoding: **337,258 frames**, including
@@ -72,11 +74,11 @@ The reader was checked against real sparse palette slots `[0,2,3]` in
 The other **437** files have unclassified trailing bytes after their declared
 frame payloads. Their declared prefixes decode successfully, and their active
 rotation-size words agree with the frame sizes, but that does not establish
-what the tail means. The reader rejects the complete records as unsupported.
-It neither deletes those bytes nor calls those original files corrupt. The
-supplemental original-compatible loader stops after the declared data, which
-explains its tolerance without explaining the tail format. Supporting these
-files requires an explicit preservation/interpretation contract.
+what the tail means. Strict decoding continues to reject these records.
+Opt-in `trailingData: 'preserve'` retains exact bytes, offsets and hashes after
+normal frame validation. Both the original executable and supplemental loader
+stop after the declared data. This explains their tolerance without explaining
+the tail format; see the [preservation contract and evidence](ART_TRAILERS.md).
 
 The header scan also found 14 one-past-end action declarations. They remain
 metadata; an action frame outside the loaded frame range is never clamped into
@@ -84,6 +86,9 @@ a different frame. Original files and decoded proprietary data stay private.
 Reports and repeatable checks are under
 `local-data/research/original-headers/binary-art-corpus.json` and
 `check-binary-art.mts`.
+The later preservation census covers all 13,977 records and their exact source
+reconstruction, plus successful atlas export of all 437 tail-bearing files;
+see [ART_TRAILERS](ART_TRAILERS.md) for the separate results and limits.
 
 ## Inspect a local ART
 
@@ -103,7 +108,7 @@ This command inspects data and does not install or regenerate game assets.
 ## Palette atlas export and import
 
 [`ArtAtlas.cts`](../@openarcanum/asset-converter/lib/src/art/ArtAtlas.cts) exports
-`buildArtAtlases(input, sourceEntry, resourcePath)`; the converter package also
+`buildArtAtlases(input, sourceEntry, resourcePath, options?)`; the converter package also
 exposes it through `art.buildArtAtlases`. This pure function returns metadata and
 one indexed PNG/Stage pair per physically stored direction and present palette.
 It preserves original slot IDs, frame numbers, sizes, signed hotspots and motion.

@@ -109,6 +109,8 @@ The [ART reader, atlas importer and presentation work](docs/ART_IMPORT.md) adds 
 
 [Original Critter artwork identities](docs/CRITTER_ARTWORK.md) now support ID-based imports and a guarded repair for 37 male Elf prototype descriptors. Requested art fields remain separate from normalized render fields; gameplay race, modder overrides and the original female Elf fallback are preserved.
 
+[Opaque ART trailer preservation](docs/ART_TRAILERS.md) adds an explicit import option matching the original loader's declared-frame boundary. Extra bytes stay separately preserved and hashed; strict decoding remains the default.
+
 The [original format/header audit](docs/ORIGINAL_FORMATS.md) documents all 40 supplied enums, object and artwork layouts, prototype identities, multiplayer declarations and confirmed converter/runtime gaps.
 
 See [DEVELOPMENT](docs/DEVELOPMENT.md) for development instructions, [HISTORY](docs/HISTORY.md) for the project timeline, [CHANGELOG](CHANGELOG.md) for changes, and [AUTHORS](AUTHORS.md) for credits.

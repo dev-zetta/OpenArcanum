@@ -34,6 +34,19 @@ test('ART inspection retains identities and palette slots without exporting deco
   assert.deepEqual(await fs.readFile(f.file), f.bytes)
   assert.deepEqual(JSON.parse(await fs.readFile(output, 'utf8')), report)
 })
+test('ART inspection opt-in reports opaque trailer identity without exporting its bytes', async t => {
+  const f = await fixture(t), trailer = Buffer.from([0, 255, 2, 3, 4]), output = path.join(f.directory, 'report.json')
+  const bytes = Buffer.concat([f.bytes, trailer]); await fs.writeFile(f.file, bytes)
+  await assert.rejects(inspect({ file: f.file, json: output }), /Unclassified trailing/)
+  await assert.rejects(fs.stat(output), { code: 'ENOENT' })
+  const report = await inspect({ file: f.file, json: output, trailingData: 'preserve' })
+  assert.deepEqual(report.source.trailingData, { policy: 'preserve', sourceOffset: f.bytes.length, byteLength: trailer.length,
+    sha256: require('node:crypto').createHash('sha256').update(trailer).digest('hex') })
+  assert.equal(JSON.stringify(report).includes('"bytes"'), false)
+  assert.deepEqual(await fs.readFile(f.file), bytes)
+  assert.deepEqual(JSON.parse(await fs.readFile(output, 'utf8')), report)
+  await assert.rejects(inspect({ file: f.file, trailingData: 'ignore' as never }), /trailing|policy|option/i)
+})
 test('ART inspection rejects ambiguous sources and direct source replacement before writing', async t => {
   const f = await fixture(t)
   await assert.rejects(inspect({ file: f.file, archive: f.file, entry: 'bad' }), /Choose exactly/)

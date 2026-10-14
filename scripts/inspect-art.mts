@@ -11,7 +11,7 @@ const hash = (value: Uint8Array) => createHash('sha256').update(value).digest('h
 
 /** Inspect a complete ART without overwriting the source or exporting retail
  * pixels/palettes. The JSON keeps structural and source-identity evidence. */
-export async function inspectArt(options: { file?: string; archive?: string; entry?: string; json?: string }) {
+export async function inspectArt(options: { file?: string; archive?: string; entry?: string; json?: string; trailingData?: 'reject' | 'preserve' }) {
   if (options.file ? options.archive || options.entry : !options.archive || !options.entry) {
     throw new Error('Choose exactly --file ART or --archive ZIP --entry ART_MEMBER')
   }
@@ -32,9 +32,11 @@ export async function inspectArt(options: { file?: string; archive?: string; ent
   }
   const after = await fs.stat(filename)
   if (before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ino !== after.ino) throw new Error('ART source changed during inspection')
-  const decoded = parseArt(bytes, entry)
+  const decoded = parseArt(bytes, entry, { trailingData: options.trailingData })
   const report = { format: 'openarcanum-art-inspection', version: 1,
-    source: { filename, entry, sha256: decoded.sha256, byteLength: decoded.byteLength },
+    source: { filename, entry, sha256: decoded.sha256, byteLength: decoded.byteLength,
+      ...(decoded.trailer ? { trailingData: { policy: 'preserve' as const, sourceOffset: decoded.trailer.sourceOffset,
+        byteLength: decoded.trailer.byteLength, sha256: decoded.trailer.sha256 } } : {}) },
     header: decoded.header, storedRotations: decoded.storedRotations, decodedBytes: decoded.decodedBytes,
     palettes: decoded.palettes.map(palette => ({ slot: palette.slot, sourceOffset: palette.sourceOffset,
       colors: palette.words.length, sha256: hash(palette.bytes) })),
@@ -61,14 +63,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const args = process.argv.slice(2), options: Record<string, string> = {}
   for (let index = 0; index < args.length; index += 2) {
     const key = args[index]?.replace(/^--/, '')
-    if (!key || !['file', 'archive', 'entry', 'json'].includes(key) || !args[index + 1]) {
-      throw new Error('Usage: node scripts/inspect-art.mts (--file ART | --archive ZIP --entry ART_MEMBER) [--json REPORT]')
+    if (!key || !['file', 'archive', 'entry', 'json', 'trailing-data'].includes(key) || !args[index + 1] || options[key]) {
+      throw new Error('Usage: node scripts/inspect-art.mts (--file ART | --archive ZIP --entry ART_MEMBER) [--json REPORT] [--trailing-data reject|preserve]')
     }
     options[key] = args[index + 1]
   }
-  const report = await inspectArt(options)
+  const report = await inspectArt({ ...options, ...(options['trailing-data'] ? { trailingData: options['trailing-data'] } : {}) } as Parameters<typeof inspectArt>[0])
   console.log(JSON.stringify({ source: report.source, flags: report.header.flags, bitsPerPixel: report.header.bitsPerPixel,
     fps: report.header.fps, actionFrame: report.header.actionFrame, storedRotations: report.storedRotations,
     frames: report.frames.length, paletteSlots: report.palettes.map(palette => palette.slot), decodedBytes: report.decodedBytes,
-    report: options.json || null }, null, 2))
+    trailingData: report.source.trailingData || null, report: options.json || null }, null, 2))
 }

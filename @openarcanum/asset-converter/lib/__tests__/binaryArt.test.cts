@@ -37,7 +37,8 @@ function sourceBytes(decoded: DecodedArt): Buffer {
     return buffer
   }
   return Buffer.concat([words(decoded.header.rawWords), ...decoded.palettes.map(value => Buffer.from(value.bytes)),
-    ...decoded.frames.map(value => words(value.rawHeaderWords)), ...decoded.frames.map(value => Buffer.from(value.encodedPixels))])
+    ...decoded.frames.map(value => words(value.rawHeaderWords)), ...decoded.frames.map(value => Buffer.from(value.encodedPixels)),
+    ...(decoded.trailer === null ? [] : [Buffer.from(decoded.trailer.bytes)])])
 }
 function expectError(bytes: Buffer, code: import('../src/art/BinaryArt.cjs').ArtDecodeErrorCode, detail: RegExp) {
   assert.throws(() => art.parseArt(bytes, 'owned/broken.ART'), (error: unknown) => {
@@ -107,6 +108,85 @@ test('truncated headers, palettes, frame tables and payloads fail with contextua
   const bytes = ownedArt([rawFrame])
   for (const cut of [0, 131, 132, 1155, 1156, 1183, bytes.length - 1]) expectError(bytes.subarray(0, cut), 'ART_TRUNCATED', /Truncated/)
   expectError(Buffer.concat([bytes, Buffer.from([0])]), 'ART_UNSUPPORTED', /Unclassified trailing/)
+})
+
+test('opaque trailing data requires explicit preservation and round-trips with its exact boundary and digest', () => {
+  const prefix = ownedArt([{ width: 6, height: 1, payload: [0x82, 1, 2, 4, 7] }], [0, 2, 3])
+  const opaque = Buffer.from([0, 255, 128, 1, 0, 17, 99, 255]), bytes = Buffer.concat([prefix, opaque])
+  for (const options of [{}, { trailingData: 'reject' as const }]) {
+    assert.throws(() => art.parseArt(bytes, 'owned/opaque.ART', options), (error: unknown) => {
+      assert.ok(error instanceof art.ArtDecodeError)
+      assert.equal(error.code, 'ART_UNSUPPORTED'); assert.equal(error.context.offset, prefix.length)
+      assert.equal(error.context.operation, 'record boundary'); return true
+    })
+  }
+  const decoded = art.parseArt(bytes, 'owned/opaque.ART', { trailingData: 'preserve' })
+  assert.ok(decoded.trailer)
+  assert.equal(decoded.trailer.sourceOffset, prefix.length)
+  assert.equal(decoded.trailer.byteLength, opaque.length)
+  assert.equal(decoded.trailer.sha256, crypto.createHash('sha256').update(opaque).digest('hex'))
+  assert.deepEqual(Buffer.from(decoded.trailer.bytes), opaque)
+  assert.deepEqual(sourceBytes(decoded), bytes, 'Preserving unclassified bytes makes the entire record lossless')
+  assert.equal(decoded.sha256, crypto.createHash('sha256').update(bytes).digest('hex'))
+  assert.equal(decoded.byteLength, bytes.length)
+  const strictPrefix = art.parseArt(prefix, 'owned/prefix.ART')
+  assert.deepEqual(decoded.frames, strictPrefix.frames, 'No trailer bytes become frame pixels')
+  assert.deepEqual(decoded.palettes, strictPrefix.palettes)
+  bytes.fill(0)
+  assert.deepEqual(Buffer.from(decoded.trailer.bytes), opaque, 'Opaque output owns a copy independent of caller memory')
+  assert.deepEqual([...decoded.frames[0].indices], [1, 2, 7, 7, 7, 7])
+})
+
+test('preserve policy without a trailer has the same decoded result as strict mode', () => {
+  const bytes = ownedArt([rawFrame]), strict = art.parseArt(bytes, 'owned/no-trailer.ART')
+  assert.equal(strict.trailer, null)
+  assert.deepEqual(art.parseArt(bytes, 'owned/no-trailer.ART', { trailingData: 'preserve' }), strict)
+  assert.deepEqual(art.parseArt(bytes, 'owned/no-trailer.ART', { trailingData: 'reject' }), strict)
+  assert.deepEqual(art.parseArt(bytes, 'owned/no-trailer.ART', { trailingData: undefined }), strict)
+})
+
+test('invalid decode options and trailing-data policies reject explicitly', () => {
+  const bytes = ownedArt([rawFrame])
+  for (const options of [null, [], 1, 'preserve', () => {}, new Date(), { extra: true },
+    { trailingData: true }, { trailingData: null }, { trailingData: 'ignore' },
+    { [Symbol('trailingData')]: 'preserve' }, Object.create({ trailingData: 'preserve' })]) {
+    assert.throws(() => art.parseArt(bytes, 'owned/options.ART', options as import('../src/art/BinaryArt.cjs').ArtDecodeOptions),
+      (error: unknown) => {
+        assert.ok(error instanceof art.ArtDecodeError)
+        assert.equal(error.code, 'ART_INVALID'); assert.equal(error.context.operation, 'decode options')
+        return true
+      })
+  }
+})
+
+test('preservation never relaxes declared frame, RLE or allocation bounds', () => {
+  const malformed: [Buffer, import('../src/art/BinaryArt.cjs').ArtDecodeErrorCode, RegExp][] = [
+    [ownedArt([{ width: 3, height: 1, payload: [0, 5] }]), 'ART_INVALID', /Zero-length RLE/],
+    [ownedArt([{ width: 5, height: 1, payload: [0x83, 1] }]), 'ART_TRUNCATED', /literal/],
+    [ownedArt([{ width: 3, height: 1, payload: [3] }]), 'ART_TRUNCATED', /repeat/],
+    [ownedArt([{ width: 3, height: 1, payload: [4, 7] }]), 'ART_INVALID', /exceeds frame/],
+    [ownedArt([{ width: 3, height: 1, payload: [1, 7] }]), 'ART_INVALID', /does not fill/],
+    [ownedArt([{ width: 8192, height: 8192, payload: [1] }]), 'ART_LIMIT', /pixel count/],
+  ]
+  for (const [prefix, code, message] of malformed) {
+    assert.throws(() => art.parseArt(Buffer.concat([prefix, Buffer.from([255, 0, 99])]), 'owned/invalid-with-tail.ART',
+      { trailingData: 'preserve' }), (error: unknown) => {
+      assert.ok(error instanceof art.ArtDecodeError); assert.equal(error.code, code)
+      assert.match(error.message, message); return true
+    })
+  }
+  const truncated = ownedArt([rawFrame]); truncated.writeUInt32LE(0xffffffff, 132 + 1024 + 8)
+  assert.throws(() => art.parseArt(truncated, 'owned/stored-size.ART', { trailingData: 'preserve' }),
+    { code: 'ART_TRUNCATED' })
+  const unknownFlags = ownedArt([rawFrame]); unknownFlags.writeUInt32LE(0x80000001, 0)
+  assert.throws(() => art.parseArt(unknownFlags, 'owned/flags.ART', { trailingData: 'preserve' }),
+    { code: 'ART_UNSUPPORTED' })
+  const oversized = Buffer.allocUnsafe(art.ART_DECODE_LIMITS.maxFileBytes + 1)
+  assert.throws(() => art.parseArt(oversized, 'owned/oversized-with-tail.ART', { trailingData: 'preserve' }),
+    (error: unknown) => {
+      assert.ok(error instanceof art.ArtDecodeError); assert.equal(error.code, 'ART_LIMIT')
+      assert.equal(error.context.operation, 'input'); return true
+    })
 })
 
 test('zero runs, literal/repeat truncation, output overflow and incomplete RLE output reject', () => {

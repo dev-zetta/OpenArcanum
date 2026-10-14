@@ -1641,8 +1641,8 @@ refresh the reference. Normal builds do not read or redistribute those headers.
 
 ## ART inspection and presentation checks
 
-[ART_IMPORT](ART_IMPORT.md) documents the bounded binary decoder, rejected tail
-variants and playback callback contract. `npm run inspect:art -- --file FILE`
+[ART_IMPORT](ART_IMPORT.md) documents the bounded binary decoder, strict tail
+rejection and playback callback contract. `npm run inspect:art -- --file FILE`
 inspects a local ART; ZIP members use `--archive ZIP --entry MEMBER`. Add `--json`
 for an atomic metadata/hash report. `npm run smoke:art` checks the original
 converted effect and Attack sprites with private Bates data. Source assets and
@@ -1664,3 +1664,11 @@ producing narrow artwork corrections; explicit installation stays separate from
 builds. The local 37-prototype repair, PC prefix limitation, native
 `smoke:critter-art` fixture and rollback receipt are documented in
 [CRITTER_ARTWORK](CRITTER_ARTWORK.md).
+
+Both `inspect:art` and `import:art` accept `--trailing-data preserve` to retain
+opaque bytes beyond the declared frames. Imports write a separately hashed
+`OriginalTrailer.bin`; strict rejection is the default. All 13,977 local original
+ART records decode with this option and all 437 tail-bearing records export;
+their trailers remain uninterpreted. `smoke:art-trailers` checks independent
+original frame witnesses in isolated private data. See [ART_TRAILERS](ART_TRAILERS.md)
+for the original executable evidence, API and fixture command.

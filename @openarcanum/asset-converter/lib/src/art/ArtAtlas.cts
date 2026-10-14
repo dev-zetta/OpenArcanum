@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { crc32, deflateSync } from 'node:zlib'
-import { parseArt, type ArtFrame } from './BinaryArt.cjs'
+import { parseArt, type ArtDecodeOptions, type ArtFrame, type ArtTrailer } from './BinaryArt.cjs'
 
 export const ART_ATLAS_VERSION = 1
 export const ART_ATLAS_DIRECTIONS = ['North', 'NorthEast', 'East', 'SouthEast', 'South', 'SouthWest', 'West', 'NorthWest'] as const
@@ -41,11 +41,13 @@ export interface ArtAtlasSheet {
 }
 export interface ArtAtlasExport {
   source: { sourceEntry: string; sha256: string; byteLength: number; flags: number; bitsPerPixel: 8;
-    storedRotations: 1 | 8; framesPerRotation: number }
+    storedRotations: 1 | 8; framesPerRotation: number;
+    trailingData?: { policy: 'preserve'; sourceOffset: number; byteLength: number; sha256: string } }
   resourcePath: string
   meta: { frameRate: number; triggerFrame: number; animated: boolean; imageExtension: 'png'; paletteSlots: number[];
     frameCount: number; stageCount: number; sourceFlags: number }
   sheets: ArtAtlasSheet[]
+  trailer: ArtTrailer | null
 }
 interface Placement { x: number; y: number }
 interface Layout { width: number; height: number; placements: Placement[]; frames: ArtFrame[] }
@@ -63,7 +65,7 @@ function pngChunk(name: string, data: Uint8Array): Buffer {
  * opaque BGR words, regardless of the preserved source word's fourth byte.
  * Supplemental evidence: TIG art.c:1191,3283 and color.c:102-112; legacy
  * art_png_convert.cpp:98-102. Dynamic palette blending is not implemented. */
-export function buildArtAtlases(input: Uint8Array, sourceEntry: string, resourcePath: string): ArtAtlasExport {
+export function buildArtAtlases(input: Uint8Array, sourceEntry: string, resourcePath: string, options: ArtDecodeOptions = {}): ArtAtlasExport {
   const fail = (code: ArtAtlasErrorCode, detail: string, rotation?: number): never => {
     throw new ArtAtlasError(code, detail, { sourceEntry, resourcePath, ...(rotation === undefined ? {} : { rotation }) })
   }
@@ -71,7 +73,7 @@ export function buildArtAtlases(input: Uint8Array, sourceEntry: string, resource
     resourcePath.split('/').some(part => !part || part === '.' || part === '..')) {
     fail('ART_ATLAS_PATH', 'Resource path must be a bounded relative POSIX path')
   }
-  const decoded = parseArt(input, sourceEntry)
+  const decoded = parseArt(input, sourceEntry, options)
   if (decoded.header.fps < 0 || decoded.header.actionFrame < 0) {
     fail('ART_ATLAS_UNSUPPORTED', 'Negative playback metadata cannot be exported to the current sprite format')
   }
@@ -158,9 +160,11 @@ export function buildArtAtlases(input: Uint8Array, sourceEntry: string, resource
     }
   }
   return { source: { sourceEntry, sha256: decoded.sha256, byteLength: decoded.byteLength, flags: decoded.header.flags,
-    bitsPerPixel: 8, storedRotations: decoded.storedRotations, framesPerRotation: decoded.header.framesPerRotation },
+    bitsPerPixel: 8, storedRotations: decoded.storedRotations, framesPerRotation: decoded.header.framesPerRotation,
+    ...(decoded.trailer === null ? {} : { trailingData: { policy: 'preserve' as const, sourceOffset: decoded.trailer.sourceOffset,
+      byteLength: decoded.trailer.byteLength, sha256: decoded.trailer.sha256 } }) },
     resourcePath, meta: { frameRate: decoded.header.fps, triggerFrame: decoded.header.actionFrame,
       animated: (decoded.header.flags & 2) !== 0, imageExtension: 'png', paletteSlots: decoded.palettes.map(palette => palette.slot),
       frameCount: decoded.header.framesPerRotation, stageCount: decoded.storedRotations, sourceFlags: decoded.header.flags },
-    sheets: decoded.palettes.flatMap(palette => byPalette.get(palette.slot)!) }
+    sheets: decoded.palettes.flatMap(palette => byPalette.get(palette.slot)!), trailer: decoded.trailer }
 }

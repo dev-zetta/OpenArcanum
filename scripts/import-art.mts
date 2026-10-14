@@ -11,7 +11,7 @@ const { ART_DECODE_LIMITS } = require('../@openarcanum/asset-converter/dist/src/
 const { decodeCritterArtId, parseCritterMissingArtMask } = require('../@openarcanum/asset-converter/dist/src/art/CritterArtId.cjs') as typeof import('../@openarcanum/asset-converter/lib/src/art/CritterArtId.cjs')
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 const json = (value: unknown) => Buffer.from(`${JSON.stringify(value, null, 2)}\n`)
-export interface ImportArtOptions { file?: string; archive?: string; entry?: string; resource?: string; output: string; artId?: number }
+export interface ImportArtOptions { file?: string; archive?: string; entry?: string; resource?: string; output: string; artId?: number; trailingData?: 'reject' | 'preserve' }
 interface Comparison { missing: string[]; changed: string[]; extra: string[] }
 
 async function compare(directory: string, files: Map<string, Buffer>): Promise<Comparison | null> {
@@ -82,7 +82,7 @@ export async function importArt(options: ImportArtOptions) {
   }
   const after = await fs.stat(filename)
   if (before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ino !== after.ino) throw new Error('ART source changed during import')
-  const built = buildArtAtlases(bytes, entry, resource!)
+  const built = buildArtAtlases(bytes, entry, resource!, { trailingData: options.trailingData })
   if (identity && (!built.meta.paletteSlots.includes(identity.visual.variant) || identity.visual.frame >= built.meta.frameCount ||
     !built.sheets.some(sheet => sheet.direction === identity!.visual.stage))) throw new Error('Requested Critter palette, frame or direction is not stored by this ART')
   const files = new Map<string, Buffer>(), prefix = `Gfx/2D/${built.resourcePath}`
@@ -92,6 +92,9 @@ export async function importArt(options: ImportArtOptions) {
     files.set(`${stagePath}/Stage.json`, json(sheet.stage))
     files.set(`${stagePath}/Sprite.png`, Buffer.from(sheet.png))
   }
+  // Kept outside the runtime asset tree: preservation grants no interpretation
+  // or execution semantics to the bytes ignored by the original ART loader.
+  if (built.trailer) files.set('OriginalTrailer.bin', Buffer.from(built.trailer.bytes))
   if (identity) {
     files.set('Visual.json', json(identity.visual))
     files.set('ArtIdentity.json', json({ format: 'openarcanum-critter-art-identity', version: 1, ...identity, missingArt }))
@@ -151,12 +154,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const args = process.argv.slice(2), options: Record<string, string> = {}
   for (let index = 0; index < args.length; index += 2) {
     const key = args[index]?.replace(/^--/, '')
-    if (!key || !['file', 'archive', 'entry', 'resource', 'output', 'art-id'].includes(key) || !args[index + 1] || options[key]) throw new Error('Usage: import-art (--file ART --resource PATH | --archive ZIP --entry MEMBER --resource PATH | --archive ZIP --art-id ID) --output DIRECTORY')
+    if (!key || !['file', 'archive', 'entry', 'resource', 'output', 'art-id', 'trailing-data'].includes(key) || !args[index + 1] || options[key]) throw new Error('Usage: import-art (--file ART --resource PATH | --archive ZIP --entry MEMBER --resource PATH | --archive ZIP --art-id ID) --output DIRECTORY [--trailing-data reject|preserve]')
     options[key] = args[index + 1]
   }
   if (options['art-id'] && !/^(?:0x[\da-f]{1,8}|\d{1,10})$/i.test(options['art-id'])) throw new Error('ART ID must be unsigned decimal or hexadecimal')
-  const result = await importArt({ ...options, ...(options['art-id'] ? { artId: Number(options['art-id']) } : {}) } as unknown as ImportArtOptions)
+  const result = await importArt({ ...options, ...(options['art-id'] ? { artId: Number(options['art-id']) } : {}),
+    ...(options['trailing-data'] ? { trailingData: options['trailing-data'] } : {}) } as unknown as ImportArtOptions)
   console.log(JSON.stringify({ status: result.status, output: result.output, contentId: result.contentId,
     resourcePath: result.manifest.resourcePath, paletteSlots: result.manifest.paletteSlots,
-    files: result.manifest.files.length, comparison: result.comparison || null }, null, 2))
+    files: result.manifest.files.length, trailingData: result.manifest.source.trailingData || null, comparison: result.comparison || null }, null, 2))
 }

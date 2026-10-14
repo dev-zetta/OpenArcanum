@@ -121,6 +121,46 @@ test('fixed inputs produce byte-identical PNGs, frame placement and metadata', (
   assert.deepEqual([...bytes.subarray(0, 4)], [1, 0, 0, 0], 'Input is not modified')
 })
 
+test('opaque preserved trailers change source provenance but leave every atlas pixel and placement identical', () => {
+  const prefix = ownedArt(Array.from({ length: 8 }, (_, rotation) => ({ width: 6, height: 2,
+    payload: repeated(12, rotation + 1), hotspot: [-3, rotation], motion: [rotation, -2] })), [0, 2, 3], 2)
+  const opaque = Buffer.from([255, 0, 128, 55, 99, 0]), bytes = Buffer.concat([prefix, opaque])
+  const strict = atlas.buildArtAtlases(prefix, 'owned/opaque-atlas.ART', 'Critter/Owned/Opaque')
+  assert.equal(strict.trailer, null)
+  assert.equal(Object.hasOwn(strict.source, 'trailingData'), false)
+  assert.deepEqual(atlas.buildArtAtlases(prefix, 'owned/opaque-atlas.ART', 'Critter/Owned/Opaque',
+    { trailingData: 'preserve' }), strict, 'No-tail output does not gain preservation provenance')
+  assert.throws(() => atlas.buildArtAtlases(bytes, 'owned/opaque-atlas.ART', 'Critter/Owned/Opaque'),
+    { code: 'ART_UNSUPPORTED' })
+  const preserved = atlas.buildArtAtlases(bytes, 'owned/opaque-atlas.ART', 'Critter/Owned/Opaque',
+    { trailingData: 'preserve' })
+  assert.deepEqual(preserved.sheets, strict.sheets, 'All palette and rotation PNGs and frame maps remain byte-identical')
+  assert.deepEqual(preserved.meta, strict.meta)
+  assert.ok(preserved.trailer)
+  assert.deepEqual(preserved.source.trailingData, { policy: 'preserve', sourceOffset: prefix.length,
+    byteLength: opaque.length, sha256: crypto.createHash('sha256').update(opaque).digest('hex') })
+  assert.deepEqual(Buffer.from(preserved.trailer.bytes), opaque)
+  assert.equal(preserved.trailer.sourceOffset, prefix.length)
+  assert.equal(preserved.source.sha256, crypto.createHash('sha256').update(bytes).digest('hex'))
+  assert.equal(preserved.source.byteLength, bytes.length)
+  bytes.fill(0)
+  assert.deepEqual(Buffer.from(preserved.trailer.bytes), opaque)
+  assert.deepEqual(preserved.sheets, strict.sheets)
+})
+
+test('atlas preservation passes strict options and malformed pixel validation through to the decoder', () => {
+  const malformed = ownedArt([{ width: 6, height: 1, payload: Buffer.from([0x84, 1]) }])
+  assert.throws(() => atlas.buildArtAtlases(Buffer.concat([malformed, Buffer.from([2, 3, 4])]),
+    'owned/truncated-rle-with-tail.ART', 'Owned/Art', { trailingData: 'preserve' }), (error: unknown) => {
+    assert.ok(error instanceof binary.ArtDecodeError); assert.equal(error.code, 'ART_TRUNCATED')
+    assert.equal(error.context.operation, 'RLE pixels'); return true
+  })
+  const valid = ownedArt([{ width: 1, height: 1, payload: Buffer.from([1]) }])
+  assert.throws(() => atlas.buildArtAtlases(valid, 'owned/options.ART', 'Owned/Art',
+    { trailingData: 'ignore' } as unknown as import('../src/art/BinaryArt.cjs').ArtDecodeOptions),
+  { code: 'ART_INVALID' })
+})
+
 test('real rectangle packing avoids max-size uniform-cell explosion and leaves gutters transparent', () => {
   const frames = Array.from({ length: 200 }, () => [
     { width: 1000, height: 1, payload: repeated(1000, 3) },

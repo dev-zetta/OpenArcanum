@@ -54,6 +54,13 @@ packed-art-ID implementation. Reference-backed normalization and successful
 source-file/pixel witnesses are separate levels of evidence; every possible
 selector combination has not been witnessed in the original game.
 
+The original executable was also checked against the supplemental normalization
+code. For Explode, `0x41D660` sets resolved gender to Male (1), whereas the
+supplemental `name.c` sets Female (0). The decoder follows the executable here;
+the separate filename projection remains Both/NoArmor. Original branch ordering
+and all four missing-art lookup tables were checked independently. Private
+repeatable evidence is under `local-data/research/critter-normalization-2026-10-14/`.
+
 `parseCritterMissingArtMask(bytes, body, gender)` reads the known ten-mask prefix
 of `art/missing.dat`. Its first signed word is a source-file-count fingerprint,
 not a mask-array length. Monster/unique tails and fingerprint regeneration are
@@ -94,6 +101,12 @@ unchanged: 54 local Dwarf/Gnome/HalfOgre female descriptors have a separate old
 producer inconsistency, and corresponding female atlas families are absent.
 They are not repaired or reclassified by this delivery. Source availability is
 checked instead of inventing missing artwork.
+
+The later source census confirms that all 54 requested female source files are
+absent and their female missing-art masks are fully set. Original executable
+normalization maps only female Elf to Human; it does not justify a generic
+female-to-Human repair. The existing legacy Male projection is preserved pending
+investigation of original object-art initialization.
 
 ## Recover the verified male Elf metadata defect
 

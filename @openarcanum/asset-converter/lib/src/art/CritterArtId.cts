@@ -177,8 +177,10 @@ export function decodeCritterArtId(rawId: number, options: DecodeCritterArtIdOpt
     if (weapon !== beforeWeapon) changes.push('missing-art-weapon-fallback')
   }
   if (animation === 24) {
-    armor = 0; shield = 0; weapon = 0; gender = 0
-    changes.push('explode-clears-armor-shield-weapon-gender')
+    // Original executable 0x41D660 sets gender=1. The supplemental name.c
+    // currently differs here; filename gender is independently Both below.
+    armor = 0; shield = 0; weapon = 0; gender = 1
+    changes.push('explode-clears-armor-shield-weapon-uses-male-body')
   } else if (animation === 23) {
     weapon = 1; shield = 0; changes.push('stunned-uses-default-weapon-no-shield')
   } else if (weapon === 1 && (animation === 3 || animation === 5)) {

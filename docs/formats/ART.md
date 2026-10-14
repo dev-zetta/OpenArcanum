@@ -136,12 +136,18 @@ The following little-endian layout comes from `format_art.hpp`, the invoked conv
 | 132 | Variable | One 1,024-byte palette per present palette slot, in slot order |
 | Following palettes | `28 * rotations * frames` | Contiguous frame records |
 | Following frame records | Sum of stored sizes | Frame index-byte payloads in matching order |
+| Following declared payloads | Optional opaque bytes | Preserved only with explicit `trailingData: 'preserve'`; strict decoding rejects. No trailer format is claimed. |
 
 The pointer-like words are not followed as absolute file offsets by these readers. Their broader runtime meaning is not established by the header alone. The legacy converter counts present palette slots and renumbers them densely, losing original identities. The new reader preserves sparse slots, tested against a real `[0,2,3]` source and owned fixtures.
 
 Each demonstrated disk frame record has seven 32-bit words: unsigned width, unsigned height, unsigned stored byte size, signed hotspot X/Y, and signed movement offset X/Y. The public `TIG_Frame_Data` has only six words because it omits stored payload size; its offsets are consequently different.
 
 If stored size equals `width * height`, the converter treats the payload as raw palette indices. Otherwise it expands RLE: the low seven bits of a control byte are the run count; high bit set copies that many literal index bytes, otherwise the following index byte is repeated. The new bounded reader rejects truncation, zero runs, overflows and surplus/insufficient output. The initial five samples exercised compressed frames; the subsequent corpus check witnessed 712 raw frames. See [reader coverage and limits](../ART_IMPORT.md).
+
+The later opt-in preservation check covers all 13,977 source records and 2,059
+raw frames, retaining exact opaque trailers on 437 files. The original executable
+closes after declared data rather than requiring EOF. This does not relax frame
+decoding or establish the trailer's purpose; see [ART_TRAILERS](../ART_TRAILERS.md).
 
 Palette words in the samples use B,G,R,zero bytes, equivalently `0x00RRGGBB` in a little-endian 32-bit integer. The converter expands colors and makes **palette index 0 transparent**. Its RGB is not fixed: sampled index-0 values include `0x000000ff` and `0x000b0bd2`. `TIG_ART_TRANSPARENT_COLOR` declares green for internal video buffers; that constant must not replace the source index transparency rule. Palette recoloring and runtime palette callbacks remain separate features.
 
@@ -166,7 +172,7 @@ Static lighting uses recovered original mask images, signed hotspots, original R
 
 Normal converted resources use `Gfx/2D/<family-specific path>/<palette>/<direction>/Stage.json` and `Sprite.gif` (or explicitly marked PNG), plus `Meta.json`. The atlas's numeric trailing frame key selects an image rectangle. `center` carries signed ART hotspots and becomes the Pixi texture's default anchor; it is not atlas packing trim. `delta` carries per-frame motion and is retained in the metadata, but is not currently used as root motion. Rotated/trimmed atlas rectangles are atlas packing features, separate from ART rotation/stage selection.
 
-Most active graphics are inherited from the C++ conversion and recovered selectively by tools. The strict TS reader now preserves palettes/frame data, and an explicit importer generates bounded indexed PNG atlases with every present slot. Three reviewed resources have independent pixel verification; bulk migration is unfinished. The following records the original audit findings and their current status:
+Most active graphics are inherited from the C++ conversion and recovered selectively by tools. The strict TS reader now preserves palettes/frame data, and an explicit importer generates bounded indexed PNG atlases with every present slot. Reviewed resources have independent pixel verification; bulk migration is unfinished. The following records the original audit findings and their current status:
 
 | Priority | Finding and concrete evidence | Proposed correction / acceptance evidence |
 | --- | --- | --- |
