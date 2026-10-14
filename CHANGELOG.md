@@ -13,6 +13,18 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-14
 
+- Audited the five supplied original engine headers and added references for
+  objects, prototypes, artwork, multiplayer and the data pipeline. A restricted
+  TS7 utility resolves all 40 enums / 1,958 members and records macros, aliases,
+  gaps, sentinels and provenance; a separate C compiler checks the enum values.
+  Original/converted comparisons cover 1,423 prototype identities, reviewed
+  full object records and ART samples. Documented palette/action-frame/race
+  metadata and effect-path defects, legacy sparse-array and ownership/script
+  data loss, and remaining coverage. This is an audit delivery; gameplay and converted assets
+  are unchanged. Validation: 201 focused tests, strict TS7 checks and independent
+  C assertions for 1,958 enum members / 120 numeric macros pass.
+  See [original formats](docs/ORIGINAL_FORMATS.md).
+
 - Added an explicit original-waypoint adapter for the two reviewed Bates guards.
   It derives routes, original initial index and matching standpoints from loaded
   NPC data without editing assets. Executable-backed radius-three Chebyshev

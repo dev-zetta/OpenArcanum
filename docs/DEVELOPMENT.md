@@ -1627,3 +1627,13 @@ networking, persistence and operating budgets. See the roadmap's M0–M6 gates.
 - Static parsing/import inspection was performed on the first-party engine.
   A dormant invalid export and missing dormant imports remain in the recovered
   source. No complete campaign or performance benchmark was performed.
+
+
+## Original header and format audit
+
+[ORIGINAL_FORMATS](ORIGINAL_FORMATS.md) links the object, prototype, ART,
+multiplayer and pipeline references, the complete numeric enum catalog, and
+confirmed converter/runtime issues. `npm run audit:original-headers` reads the
+five private headers from `../original_source` by default. Pass explicit
+`--source`, `--json` and `--markdown` options to generate local evidence or
+refresh the reference. Normal builds do not read or redistribute those headers.

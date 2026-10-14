@@ -1,0 +1,32 @@
+# File families and the active data pipeline
+
+The supplied headers cover object/art APIs and multiplayer declarations. They
+are not a complete specification of all Arcanum resource files. This matrix
+identifies what was actually compared and where decoding occurs today.
+
+| Family | Original data | Current path | Audit result / limit |
+| --- | --- | --- | --- |
+| DAT archives | Container for original game resources | Earlier C++ `archive_dat.*`; current workflows use local extracted ZIPs | No DAT header/implementation was supplied or newly certified by this audit. The active game does not consume a retail DAT directly. |
+| PRO | Original version-119 prototype object, own numeric permanent identity and all applicable fields | Legacy C++ conversion to component JSON; reviewed TS inventory/script readers read original subsets | All 1,423 original identity/type headers match converted metadata; reviewed complete-record field schemas match. No general lossless TS PRO converter/writer. See [prototypes](PROTOTYPES.md) and [objects](OBJECTS.md). |
+| MOB | Original version-119 normal object with prototype reference, its own identity and explicit override masks | Legacy C++ conversion, then bounded TS ownership/script recovery | All 53 Bates standalone MOBs in each supplied archive decode exactly through the supported reader. Dropped data, unsupported kinds and generic sparse/reference defects remain documented. |
+| SEC | Sector wrapper around lights, tiles, roof cells, scripts and static object records | Historical conversion plus [roof/light recovery](../../@openarcanum/agate/tools/recover-sector-roofs.cts) and [static-script reader](../../@openarcanum/asset-converter/lib/src/scripts/SectorScriptBindings.cts) | Static types and current marker versions are bounded; source axes are reversed once at the conversion boundary. No sector header was supplied, so this is supplemental implementation/sample evidence. |
+| ART | Type-dependent packed art IDs refer to separate palette-index animation files | Legacy C++ GIF/JSON conversion, recovery tools and current Pixi atlas drawing | Five complete ART sample decodes establish the shown layout; palette/race/action-frame issues remain. The active TS package has no general binary ART importer. See [artwork](ART.md). |
+| SCR | Binary script instructions, arguments and control flow | [BinaryScript](../../@openarcanum/asset-converter/lib/src/scripts/BinaryScript.cts), editable TS conversion and server/client ScriptEngine | Existing local import covers 2,399 scripts and strict TS7 compilation. Parsing/conversion does not imply every operation works. These five headers do not define the SCR instruction format; [scripting](../SCRIPTING.md) describes separate evidence and supported execution. |
+| DLG | Dialogue lines and expressions | Dependency indexing and bounded owned dialogue runtime | 709 local dependencies are indexed; full original expressions/campaign dialogue execution remain unfinished. No DLG format declaration was supplied in this set. |
+| MES / rules | Text records, descriptions, flags and rule tables | [TS converter](../../@openarcanum/asset-converter/lib/src/converters/GlobalConverter.cts), named script symbols and strict reviewed rule loaders | Rule families have their own parsers. An AI packet is an `ai_params` record with 17 integers, not an original multiplayer packet. The five headers do not certify every rule table. |
+| Original differences/saves | Original object difference streams plus complete saved world state | No retail save codec; modern authority checkpoints instead | Object-difference APIs appear in Obj.h; disk details need implementation evidence. Current schema 11 / rules v16 / AI state 4 checkpoints are disposable modern engine files, not original save compatibility. |
+| Original network packets | C-tagged packets/unions with nested ABI dependencies and variable tails | No original codec; Socket.IO authority protocol 3 replaces it | Full enum reference is available; framing/packing/interoperability remain unverified. See [network](NETWORK.md). |
+| Converted JSON/ZIP/atlases | Component documents, indexed texture atlases and module/rule overlays | [AssetLoader](../../@openarcanum/agate/src/shared/assets/AssetLoader.ts), [Prototype](../../@openarcanum/agate/src/shared/entity/Prototype.ts), [Spritesheet](../../@openarcanum/agate/src/client/isometric/Spritesheet.ts) | Modern intermediate formats. A filename, enum string or successful load cannot prove the source field was preserved correctly. |
+
+Original values should enter an explicit import model before being normalized
+for gameplay. Preserve version, original object/type/field identity, source
+hash, record bounds, tagged references, sparse logical keys and unknown raw
+bits. Normalize coordinates and names at a single documented boundary. A
+runtime enum or JavaScript object layout is not a serialized-format definition.
+
+The present engine trusts locally compiled script modules, verifies their
+manifest/content identity, and exposes only approved authoritative gameplay
+operations. That execution policy is independent of whether the source binary
+was parsed successfully. Likewise, original packet declarations describe an
+older network design; co-op/MMORPG work should extend current typed intentions
+and world ownership rather than replicate arbitrary original field setters.

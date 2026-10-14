@@ -105,6 +105,8 @@ module-specific names, key names and complete examination remain unfinished.
 | `examples/inventory-workshop/` | Owned map, objects, generated artwork and deterministic module generator. |
 | `examples/perception-workshop/` | Isolated owned wall/door vision and last-seen investigation scenario. |
 
+The [original format/header audit](docs/ORIGINAL_FORMATS.md) documents all 40 supplied enums, object and artwork layouts, prototype identities, multiplayer declarations and confirmed converter/runtime gaps.
+
 See [DEVELOPMENT](docs/DEVELOPMENT.md) for development instructions, [HISTORY](docs/HISTORY.md) for the project timeline, [CHANGELOG](CHANGELOG.md) for changes, and [AUTHORS](AUTHORS.md) for credits.
 
 ## Development

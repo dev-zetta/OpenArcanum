@@ -48,6 +48,7 @@
     "import:scripts": "npm run build:converter && node scripts/import-game-scripts.mts",
     "typecheck:game-scripts": "tsc -p tsconfig.game-scripts.json",
     "verify:scripts": "npm run build:converter && node scripts/verify-game-scripts.mts",
+    "audit:original-headers": "node scripts/audit-original-headers.mts",
     "start:perception": "npm run build && node scripts/perception-launch.cts",
     "smoke:perception": "node scripts/perception-launch.cts --smoke-game --smoke-perception",
     "smoke:npc-doors": "node scripts/perception-launch.cts --smoke-game --smoke-npc-doors",
