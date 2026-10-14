@@ -136,3 +136,79 @@ test('numeric Critter import rejects missing context and unavailable presentatio
   await assert.rejects(runImport({ archive, artId: 0x2c002000, output: f.output }), /not stored/)
   await assert.rejects(fs.stat(f.output), { code: 'ENOENT' })
 })
+
+function ownedMonsterNames(): Buffer {
+  return Buffer.from(Array.from({ length: 32 }, (_, id) => `{${id}}{${id === 2 ? 'OwN2' : `owned${id}`}} // owned species\r\n`).join(''))
+}
+function ownedMonsterMissing(mask = 0): Buffer {
+  const bytes = Buffer.alloc(172); bytes.writeUInt32LE(1234); bytes.writeUInt32LE(mask, 44 + 2 * 4); return bytes
+}
+test('numeric Monster import uses private same-archive names and masks with case-insensitive source lookup', async t => {
+  const f = await fixture(t), archive = path.join(f.directory, 'source.zip'), names = ownedMonsterNames(), missing = ownedMonsterMissing(8)
+  const entry = 'Art/Monster/OWN2/own2uwxba.Art'
+  const source = ownedZip([['ART/MONSTER/MONSTER.MES', names], ['art/missing.dat', missing], [entry, f.bytes]])
+  await fs.writeFile(archive, source)
+  const options = { archive, artId: 0xc1000000, output: f.output }, result = await runImport(options)
+  assert.equal(result.status, 'created')
+  assert.equal(result.manifest.resourcePath, 'Monster/Orc/Underwear/None/Default/Stand')
+  assert.equal(result.manifest.source.sourceEntry, entry)
+  assert.equal(result.manifest.nameTable?.entry, 'ART/MONSTER/MONSTER.MES')
+  assert.equal(result.manifest.nameTable?.sha256, require('node:crypto').createHash('sha256').update(names).digest('hex'))
+  const identity = JSON.parse(await fs.readFile(path.join(f.output, 'ArtIdentity.json'), 'utf8'))
+  assert.equal(identity.format, 'openarcanum-monster-art-identity'); assert.equal(identity.fields.species, 2)
+  assert.equal(identity.fields.weapon, 0); assert.equal(identity.resolvedFields.weapon, 1)
+  assert.equal(identity.normalization.missingArt, 'provided-mask'); assert.equal(identity.missingArt.mask, 8)
+  assert.deepEqual(identity.nameTable, result.manifest.nameTable)
+  const visualFile = path.join(f.output, 'Visual.json'), visual = JSON.parse(await fs.readFile(visualFile, 'utf8'))
+  assert.equal(visual.type, 'Monster'); assert.equal(visual.name, 'Orc'); assert.equal(visual.weapon, 'Default')
+  assert.equal((await runImport(options)).status, 'unchanged')
+  visual.name = 'OwnedModdedOrc'; const edit = JSON.stringify(visual); await fs.writeFile(visualFile, edit)
+  const candidate = await runImport(options)
+  assert.equal(candidate.status, 'candidate'); assert.deepEqual(candidate.comparison?.changed, ['Visual.json'])
+  assert.equal(await fs.readFile(visualFile, 'utf8'), edit)
+  assert.deepEqual(await fs.readFile(archive), source)
+})
+test('numeric Monster import rejects missing, ambiguous or malformed name and mask context before publication', async t => {
+  const f = await fixture(t), archive = path.join(f.directory, 'source.zip'), names = ownedMonsterNames(), missing = ownedMonsterMissing()
+  const artEntry: [string, Buffer] = ['art/monster/OwN2/OwN2uwxaa.ART', f.bytes]
+  const cases: { entries: [string, Buffer][]; error: RegExp }[] = [
+    { entries: [['art/missing.dat', missing], artEntry], error: /monster.mes/ },
+    { entries: [['art/missing.dat', missing], ['art/monster/monster.mes', names], ['ART/monster/monster.MES', names], artEntry], error: /monster.mes/ },
+    { entries: [['art/missing.dat', Buffer.alloc(44)], ['art/monster/monster.mes', names], artEntry], error: /missing|mask|prefix/i },
+    { entries: [['art/missing.dat', missing], ['art/monster/monster.mes', Buffer.from('{0}{owned}')], artEntry], error: /32|missing|names|table/i },
+    { entries: [['art/missing.dat', missing], ['art/monster/monster.mes', names], artEntry, ['ART/MONSTER/OWN2/OWN2UWXAA.art', f.bytes]], error: /ambiguous/ },
+  ]
+  for (const example of cases) {
+    await fs.writeFile(archive, ownedZip(example.entries))
+    await assert.rejects(runImport({ archive, artId: 0xc1000000, output: f.output }), example.error)
+    await assert.rejects(fs.stat(f.output), { code: 'ENOENT' })
+  }
+})
+test('numeric Monster import validates selected palette, frame, direction and explicit identity constraints', async t => {
+  const f = await fixture(t), archive = path.join(f.directory, 'source.zip')
+  await fs.writeFile(archive, ownedZip([['art/missing.dat', ownedMonsterMissing()], ['art/monster/monster.mes', ownedMonsterNames()],
+    ['art/monster/OwN2/OwN2uwxaa.ART', f.bytes]]))
+  for (const artId of [0xc1000010, 0xc1004000, 0xc1002000]) {
+    await assert.rejects(runImport({ archive, artId, output: f.output }), /palette, frame or direction/)
+    await assert.rejects(fs.stat(f.output), { code: 'ENOENT' })
+  }
+  await assert.rejects(runImport({ archive, artId: 0xc1000000, output: f.output, entry: 'other.ART' }), /conflicts/)
+  await assert.rejects(runImport({ archive, artId: 0xc1000000, output: f.output, resource: 'Monster/Other' }), /conflicts/)
+  for (const artId of [-1, 2 ** 32, 1.5, NaN]) await assert.rejects(runImport({ archive, artId, output: f.output }), /unsigned 32-bit/)
+  await assert.rejects(runImport({ archive, artId: 0xd0000000, output: f.output }), /Unsupported numeric ART family/)
+})
+test('numeric Monster imports retain opaque trailers with explicit preservation and source-table provenance affects identity', async t => {
+  const f = await fixture(t), archive = path.join(f.directory, 'source.zip'), trailer = Buffer.from([255, 0, 12])
+  const write = (names: Buffer) => fs.writeFile(archive, ownedZip([['art/missing.dat', ownedMonsterMissing()], ['art/monster/monster.mes', names],
+    ['art/monster/OwN2/OwN2uwxaa.ART', Buffer.concat([f.bytes, trailer])]]))
+  await write(ownedMonsterNames())
+  const options = { archive, artId: 0xc1000000, output: f.output }
+  await assert.rejects(runImport(options), /Unclassified trailing/)
+  const first = await runImport({ ...options, trailingData: 'preserve' })
+  assert.deepEqual(await fs.readFile(path.join(f.output, 'OriginalTrailer.bin')), trailer)
+  await write(Buffer.concat([ownedMonsterNames(), Buffer.from('// owned provenance change\n')]))
+  const changed = await runImport({ ...options, trailingData: 'preserve' })
+  assert.equal(changed.status, 'candidate'); assert.notEqual(changed.contentId, first.contentId)
+  assert.equal(changed.manifest.source.sha256, first.manifest.source.sha256)
+  assert.notEqual(changed.manifest.nameTable?.sha256, first.manifest.nameTable?.sha256)
+})

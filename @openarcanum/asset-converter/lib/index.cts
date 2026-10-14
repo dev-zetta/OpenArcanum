@@ -4,5 +4,6 @@ import Executor = require('./src/GlobalConveterExecutor.cjs')
 import * as art from './src/art/BinaryArt.cjs'
 import * as atlases from './src/art/ArtAtlas.cjs'
 import * as critters from './src/art/CritterArtId.cjs'
+import * as monsters from './src/art/MonsterArtId.cjs'
 import * as artworkRecovery from './src/art/CritterArtworkRecovery.cjs'
-export = { executor: Executor, art: { ...art, ...atlases, ...critters, ...artworkRecovery } }
+export = { executor: Executor, art: { ...art, ...atlases, ...critters, ...monsters, ...artworkRecovery } }

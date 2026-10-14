@@ -1672,3 +1672,11 @@ ART records decode with this option and all 437 tail-bearing records export;
 their trailers remain uninterpreted. `smoke:art-trailers` checks independent
 original frame witnesses in isolated private data. See [ART_TRAILERS](ART_TRAILERS.md)
 for the original executable evidence, API and fixture command.
+
+Numeric `import:art -- --archive ZIP --art-id ID --output DIRECTORY` also accepts
+Monster IDs (type 12). It reads the same archive's `monster.mes` and missing-art
+prefix, retaining source-table hashes and original normalization evidence.
+`smoke:monster-art` checks independent AirElemental/LesserMummy pixel witnesses
+in isolated private data. Source identity coverage, ten absent requested palettes
+and remaining elemental prototype/atlas repair are documented in
+[MONSTER_ARTWORK](MONSTER_ARTWORK.md).

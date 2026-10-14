@@ -9,6 +9,7 @@ const StreamZip = require('node-stream-zip') as typeof import('node-stream-zip')
 const { buildArtAtlases } = require('../@openarcanum/asset-converter/dist/src/art/ArtAtlas.cjs') as typeof import('../@openarcanum/asset-converter/lib/src/art/ArtAtlas.cjs')
 const { ART_DECODE_LIMITS } = require('../@openarcanum/asset-converter/dist/src/art/BinaryArt.cjs') as typeof import('../@openarcanum/asset-converter/lib/src/art/BinaryArt.cjs')
 const { decodeCritterArtId, parseCritterMissingArtMask } = require('../@openarcanum/asset-converter/dist/src/art/CritterArtId.cjs') as typeof import('../@openarcanum/asset-converter/lib/src/art/CritterArtId.cjs')
+const { decodeMonsterArtId, parseMonsterArtNames, parseMonsterMissingArtMask } = require('../@openarcanum/asset-converter/dist/src/art/MonsterArtId.cjs') as typeof import('../@openarcanum/asset-converter/lib/src/art/MonsterArtId.cjs')
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 const json = (value: unknown) => Buffer.from(`${JSON.stringify(value, null, 2)}\n`)
 export interface ImportArtOptions { file?: string; archive?: string; entry?: string; resource?: string; output: string; artId?: number; trailingData?: 'reject' | 'preserve' }
@@ -46,13 +47,14 @@ const equal = (value: Comparison) => !value.missing.length && !value.changed.len
  * changed imports go to a separate candidate with a comparison report. */
 export async function importArt(options: ImportArtOptions) {
   const numeric = options.artId !== undefined
-  if (numeric ? options.file || !options.archive : options.file ? options.archive || options.entry : !options.archive || !options.entry) throw new Error('Choose --file ART, --archive ZIP --entry ART_MEMBER, or --archive ZIP --art-id CRITTER_ID')
+  if (numeric ? options.file || !options.archive : options.file ? options.archive || options.entry : !options.archive || !options.entry) throw new Error('Choose --file ART, --archive ZIP --entry ART_MEMBER, or --archive ZIP --art-id ID')
   if (!options.output || (!numeric && !options.resource)) throw new Error('ART import requires --output DIRECTORY and an explicit --resource or --art-id')
   const filename = path.resolve(options.file || options.archive!), before = await fs.stat(filename)
   if (!before.isFile()) throw new Error('ART source must be a regular file')
   let entry = options.entry || path.basename(filename), resource = options.resource
-  let identity: ReturnType<typeof decodeCritterArtId> | undefined
+  let identity: ReturnType<typeof decodeCritterArtId> | ReturnType<typeof decodeMonsterArtId> | undefined
   let missingArt: { entry: string; sha256: string; mask: number } | undefined
+  let nameTable: { entry: string; sha256: string } | undefined
   let bytes: Buffer
   if (options.file) {
     if (before.size > ART_DECODE_LIMITS.maxFileBytes) throw new Error('ART exceeds decoder file bound')
@@ -62,16 +64,32 @@ export async function importArt(options: ImportArtOptions) {
     try {
       const entries = await zip.entries()
       if (numeric) {
-        const candidate = decodeCritterArtId(options.artId!)
+        const rawId = options.artId!
+        if (!Number.isSafeInteger(rawId) || rawId < 0 || rawId > 0xffffffff) throw new Error('ART ID must be an unsigned 32-bit integer')
+        const family = rawId >>> 28
+        if (family !== 2 && family !== 12) throw new Error(`Unsupported numeric ART family ${family}; supported families are Critter (2) and Monster (12)`)
         const missingEntries = Object.keys(entries).filter(name => name.toLowerCase() === 'art/missing.dat')
-        if (missingEntries.length !== 1 || entries[missingEntries[0]].size > 1024 * 1024) throw new Error('Numeric Critter import requires one bounded art/missing.dat from the same archive')
-        const missingBytes = await zip.entryData(missingEntries[0]), index = candidate.normalization.missingArtIndex
-        const mask = parseCritterMissingArtMask(missingBytes, Math.floor(index / 2), index % 2)
-        identity = decodeCritterArtId(options.artId!, { missingArtMask: mask })
-        if (options.entry && options.entry.toLowerCase() !== identity.sourceEntry.toLowerCase()) throw new Error('Explicit entry conflicts with resolved Critter ART identity')
-        if (options.resource && options.resource !== identity.resourcePath) throw new Error('Explicit resource conflicts with resolved Critter ART identity')
+        if (missingEntries.length !== 1 || entries[missingEntries[0]].isDirectory || entries[missingEntries[0]].size > 1024 * 1024) throw new Error('Numeric ART import requires one bounded art/missing.dat from the same archive')
+        const missingBytes = await zip.entryData(missingEntries[0])
+        let mask: number
+        if (family === 2) {
+          const candidate = decodeCritterArtId(rawId), index = candidate.normalization.missingArtIndex
+          mask = parseCritterMissingArtMask(missingBytes, Math.floor(index / 2), index % 2)
+          identity = decodeCritterArtId(rawId, { missingArtMask: mask })
+        } else {
+          const namesEntries = Object.keys(entries).filter(name => name.toLowerCase() === 'art/monster/monster.mes')
+          if (namesEntries.length !== 1 || entries[namesEntries[0]].isDirectory || entries[namesEntries[0]].size > 1024 * 1024) throw new Error('Numeric Monster import requires one bounded art/monster/monster.mes from the same archive')
+          const namesBytes = await zip.entryData(namesEntries[0]), sourceNames = parseMonsterArtNames(namesBytes)
+          const candidate = decodeMonsterArtId(rawId, { sourceNames })
+          mask = parseMonsterMissingArtMask(missingBytes, candidate.normalization.missingArtIndex)
+          identity = decodeMonsterArtId(rawId, { sourceNames, missingArtMask: mask })
+          nameTable = { entry: namesEntries[0], sha256: hash(namesBytes) }
+        }
+        const familyName = family === 2 ? 'Critter' : 'Monster'
+        if (options.entry && options.entry.toLowerCase() !== identity.sourceEntry.toLowerCase()) throw new Error(`Explicit entry conflicts with resolved ${familyName} ART identity`)
+        if (options.resource && options.resource !== identity.resourcePath) throw new Error(`Explicit resource conflicts with resolved ${familyName} ART identity`)
         const matching = Object.keys(entries).filter(name => name.toLowerCase() === identity!.sourceEntry.toLowerCase())
-        if (matching.length !== 1) throw new Error(`Missing or ambiguous resolved Critter ART member: ${identity.sourceEntry}`)
+        if (matching.length !== 1) throw new Error(`Missing or ambiguous resolved ${familyName} ART member: ${identity.sourceEntry}`)
         entry = matching[0]; resource = identity.resourcePath
         missingArt = { entry: missingEntries[0], sha256: hash(missingBytes), mask }
       }
@@ -84,7 +102,7 @@ export async function importArt(options: ImportArtOptions) {
   if (before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ino !== after.ino) throw new Error('ART source changed during import')
   const built = buildArtAtlases(bytes, entry, resource!, { trailingData: options.trailingData })
   if (identity && (!built.meta.paletteSlots.includes(identity.visual.variant) || identity.visual.frame >= built.meta.frameCount ||
-    !built.sheets.some(sheet => sheet.direction === identity!.visual.stage))) throw new Error('Requested Critter palette, frame or direction is not stored by this ART')
+    !built.sheets.some(sheet => sheet.direction === identity!.visual.stage))) throw new Error(`Requested ${identity.visual.type} palette, frame or direction is not stored by this ART`)
   const files = new Map<string, Buffer>(), prefix = `Gfx/2D/${built.resourcePath}`
   files.set(`${prefix}/Meta.json`, json(built.meta))
   for (const sheet of built.sheets) {
@@ -97,13 +115,15 @@ export async function importArt(options: ImportArtOptions) {
   if (built.trailer) files.set('OriginalTrailer.bin', Buffer.from(built.trailer.bytes))
   if (identity) {
     files.set('Visual.json', json(identity.visual))
-    files.set('ArtIdentity.json', json({ format: 'openarcanum-critter-art-identity', version: 1, ...identity, missingArt }))
+    files.set('ArtIdentity.json', json({ format: identity.visual.type === 'Critter' ? 'openarcanum-critter-art-identity' : 'openarcanum-monster-art-identity',
+      version: 1, ...identity, missingArt, ...(nameTable ? { nameTable } : {}) }))
   }
   const inventory = [...files].map(([file, data]) => ({ path: file, byteLength: data.length, sha256: hash(data) }))
   const contentId = hash(json({ version: 1, source: built.source.sha256, resourcePath: built.resourcePath, files: inventory }))
   const manifest = { format: 'openarcanum-art-import', version: 1, contentId, resourcePath: built.resourcePath,
     source: { filename, ...built.source }, paletteSlots: built.meta.paletteSlots,
     ...(identity ? { originalArtId: identity.rawId, missingArt } : {}),
+    ...(nameTable ? { nameTable } : {}),
     colorPolicy: '8-bit indexed PNG; original RGB palette; index 0 transparent; other indices opaque', files: inventory }
   files.set('Import.json', json(manifest))
   return { ...await publishArtFiles(files, options.output, contentId), manifest }

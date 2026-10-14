@@ -13,6 +13,23 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-14
 
+- Added bounded Monster ART-ID decoding and numeric atlas imports, with separate
+  species/armor fields, original missing-art ordering and private same-archive
+  name-table provenance. Editable visuals use canonical runtime species names;
+  source aliases/case are preserved and edited imports create candidates.
+  Audited all 184 original Monster NPCs to exact EOF and verified their resolved
+  source identities. Reported ten absent requested palettes and twelve missing
+  legacy elemental atlas paths separately. Independent pixel checks cover 512
+  projections across 40 sheets; the native fixture renders selected AirElemental
+  and LesserMummy imports without adding authoritative actors.
+  Validation: 913 Node tests, TS7 checks and production builds pass; all 184
+  normalized identities match the independent census and 174 requested
+  presentations select stored data. Native Monster/trailer/Critter/palette,
+  action-frame, Bates gameplay/checkpoint, startup, renderer and lifecycle checks
+  pass without runtime errors or failed resource requests. Strengthened shared
+  palette/direction/atlas-key assertions pass their native reruns.
+  See [Monster artwork identities](docs/MONSTER_ARTWORK.md).
+
 - Added opt-in opaque ART trailing-data preservation following the original
   executable's declared-frame loading boundary. Strict defaults and normal
   header/RLE/pixel bounds remain; imports keep exact trailer bytes separately in

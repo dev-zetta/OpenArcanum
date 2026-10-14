@@ -7,6 +7,8 @@ named eye-candy paths. This extends the [original format audit](ORIGINAL_FORMATS
 Bulk resource migration and original recoloring remain unfinished. The subsequent
 [Critter identity work](CRITTER_ARTWORK.md) repairs the verified male Elf metadata
 defect and adds original-ID import; other body/gender inconsistencies remain open.
+The subsequent [Monster adapter](MONSTER_ARTWORK.md) adds its distinct packed
+species/armor fields, private source-name table and missing-art prefix.
 
 ## Binary reader
 

@@ -37,6 +37,18 @@ test('resolved Critter identity agrees with importer paths while preserving lega
   assert.equal(builder.build({ ...legacy, artIdentityVersion: 1 }), 'Critter/Dwarf/Female/Underwear/None/Unarmed/Stand')
   assert.throws(() => builder.build({ ...legacy, artIdentityVersion: 2 }), /identity version/)
 })
+test('resolved Monster identity uses canonical species names and filename selectors accepted by the renderer', () => {
+  const { decodeMonsterArtId } = require('../../asset-converter/dist/src/art/MonsterArtId.cjs') as typeof import('../../asset-converter/lib/src/art/MonsterArtId.cjs')
+  const sourceNames = Array.from({ length: 32 }, (_, id) => `owned${id}`)
+  for (let species = 0; species < 32; species++) {
+    for (const selectors of [0, 0x700000, 0x600, 0x80007]) {
+      const decoded = decodeMonsterArtId((0xc0000000 + species * 0x800000 + selectors) >>> 0, { sourceNames })
+      assert.equal(builder.build(decoded.visual), decoded.resourcePath)
+      const edited = { ...decoded.visual, name: 'OwnedSpeciesEdit' }
+      assert.equal(builder.build(edited), decoded.resourcePath.replace(decoded.visual.name, 'OwnedSpeciesEdit'))
+    }
+  }
+})
 test('local original named eye-candy paths resolve actual metadata and stage records in the converted archive',
   { skip: !fs.existsSync(path.resolve(__dirname, '../../../local-data/archives/Gfx.zip')) }, async () => {
     const StreamZip = require('node-stream-zip') as typeof import('node-stream-zip')
