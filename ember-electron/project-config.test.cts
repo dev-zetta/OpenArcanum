@@ -53,3 +53,17 @@ test('unknown bundled module names and path-like selections fail explicitly', ()
     withEnvironment({ OPENARCANUM_MODULE: moduleId }, () => assert.throws(projectConfig, /Unknown bundled module/))
   }
 })
+
+test('perception workshop selects its isolated reviewed assets without retail or script overrides', () => {
+  withEnvironment({ OPENARCANUM_MODULE: 'perception-workshop', OPENARCANUM_DATA_PATH: '/unrelated-retail',
+    OPENARCANUM_SCRIPT_MANIFEST: '/unrelated/scripts/manifest.json' }, () => {
+    const config = projectConfig()
+    assert.equal(config.moduleId, 'perception-workshop')
+    assert.equal(config.developmentMap, 'Perception workshop')
+    assert.equal(config.dataPath, path.join(root, 'examples/perception-workshop/data'))
+    assert.equal(config.moduleManifestPath, path.join(root, 'examples/perception-workshop/module.json'))
+    assert.equal(config.checkpointPath, path.join(root, 'local-data/saves/perception-workshop.json'))
+    assert.equal(config.scriptManifestPath, undefined, 'the owned perception example does not load retail or external scripts')
+    assert.equal(config.authoredGui, false)
+  })
+})

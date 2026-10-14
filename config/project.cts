@@ -6,17 +6,17 @@ const configured = require('../config.json') as import('../ember-electron/deskto
 
 module.exports = function projectConfig() {
   const moduleId = process.env.OPENARCANUM_MODULE
-  if (moduleId && moduleId !== 'inventory-workshop') throw new Error(`Unknown bundled module: ${moduleId}`)
-  if (moduleId === 'inventory-workshop') {
+  if (moduleId && moduleId !== 'inventory-workshop' && moduleId !== 'perception-workshop') throw new Error(`Unknown bundled module: ${moduleId}`)
+  if (moduleId === 'inventory-workshop' || moduleId === 'perception-workshop') {
     // This is one reviewed, bundled data module, not a path or script loader.
     return Object.assign({}, configured, {
       moduleId,
       authoredGui: false,
-      developmentMap: 'Inventory workshop',
-      moduleManifestPath: path.join(projectRoot, 'examples/inventory-workshop/module.json'),
-      dataPath: path.join(projectRoot, 'examples/inventory-workshop/data'),
-      checkpointPath: path.join(projectRoot, 'local-data/saves/inventory-workshop.json'),
-      scriptManifestPath: path.join(projectRoot, 'examples/inventory-workshop/data/scripts/manifest.json'),
+      developmentMap: moduleId === 'inventory-workshop' ? 'Inventory workshop' : 'Perception workshop',
+      moduleManifestPath: path.join(projectRoot, 'examples', moduleId, 'module.json'),
+      dataPath: path.join(projectRoot, 'examples', moduleId, 'data'),
+      checkpointPath: path.join(projectRoot, 'local-data/saves', `${moduleId}.json`),
+      scriptManifestPath: moduleId === 'inventory-workshop' ? path.join(projectRoot, 'examples/inventory-workshop/data/scripts/manifest.json') : undefined,
       scriptsPath: path.resolve(projectRoot, configured.scriptsPath)
     })
   }

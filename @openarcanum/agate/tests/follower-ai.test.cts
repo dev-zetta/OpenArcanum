@@ -248,7 +248,7 @@ test('script, dialogue and Off gates suspend execution while preserving an owned
 })
 test('saved follow and wait orders restore transactionally and validate the registered leader without consulting its live pose', () => {
   const f = fixture(), ai = f.create(); ai.issueOrder('npc-a', 'leader-a', 'follow'); tick(ai, 0); tick(ai, 40)
-  const saved = ai.snapshot(); assert.equal(saved.version, 2)
+  const saved = ai.snapshot(); assert.equal(saved.version, 3)
   f.moveLeader('leader-a', [2, 1])
   assert.doesNotThrow(() => ai.prepareRestore(saved, saved.clockMs), 'the root validates saved player pose, not this live pose')
   ai.issueOrder('npc-a', 'leader-a', 'wait')

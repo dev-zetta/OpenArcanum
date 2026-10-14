@@ -5,12 +5,15 @@ Utility chooses an eligible intent and target; a tree executes that intent
 through server-owned navigation. The owned workshop supplies patrol and
 return-to-post behavior. Combat and original campaign AI are unfinished.
 
-The next owned slice adds owner-only Follow, Wait and Patrol orders to the same
+The companion slice adds owner-only Follow, Wait and Patrol orders to the same
 patroller. Companion integration passes automated and native Linux checks. It is an authored
 pre-owned companion foundation; recruitment and original follower rules remain
 unfinished.
 
-The owned slice passes automated and native Linux validation. [Architecture research](AI_RESEARCH.md) records the source comparison
+The patrol and companion slices passed automated and native Linux validation.
+The separate [Perception workshop](../examples/perception-workshop/README.md) now
+adds sampled tile vision and last-seen investigation. Its automated tests and
+native Linux checks pass. [Architecture research](AI_RESEARCH.md) records the source comparison
 and rationale. This document describes the current code contract, rather than
 claiming original-game fidelity or a measured server population.
 
@@ -24,7 +27,8 @@ Historical ECS AI and combat demonstrations remain disabled.
 
 Each brain keeps a stable object ID, committed tile, waypoint index, selected
 intent/target, tree memory, next thinking deadline, navigation cooldown, active
-movement segment and fault state. Shared definitions describe behavior; mutable
+movement segment and fault state. Perception profiles also retain their next
+sample deadline, current visibility, last sighting and consumed generation. Shared definitions describe behavior; mutable
 progress belongs to that NPC in that world. It is not stored in module-wide
 script globals or process-global random state.
 
@@ -103,6 +107,7 @@ The workshop's owned profile is:
 | `thinkGameMs` | Integer game milliseconds in `[80, 600000]` between ordinary reconsiderations/retries. |
 | `leash` | Manhattan tile distance in `[1, 32]`. Initial placement may be outside the leash but must be within 32 tiles of home. |
 | `switchMargin` | Finite score difference in `[0, 1]` required to replace a still-eligible intention after its commitment period. |
+| `perception` | Optional owned sensing declaration with exact keys `targetIds`, `range`, `senseGameMs`, `lastSeenGameMs` and `investigateWaitGameMs`; see the policy below. |
 | `companion` | Optional authored ownership/control declaration with exact keys `ownerId`, `label`, `followDistance` and `commandRange`. The owner must be a registered server actor; labels are nonempty and at most 80 characters; spacing is an integer in `[1, 3]` and command range in `[1, 32]`. The workshop binds actor `0`, spacing 2 and command range 32. Ordinary patrol-only profiles omit it. |
 
 The catalog currently permits at most 128 profiles. This is an input bound,
@@ -177,12 +182,82 @@ replacement or pool reuse cancels the old task and reservation without writing
 to the replacement's coordinates or tile occupancy. Restore rejects stale
 instance identities before preparing placement writes.
 
-The ownership declaration participates in content identity. Schema 9 stores
+The ownership declaration participates in content identity. Schema 10 stores
 the selected order and wait anchor separately from transient intent, segment
-and tree progress; the AI subdocument uses version 2. Restore validates them
+and tree progress; the AI subdocument uses version 3. Restore validates them
 against the current profile and world before applying any placement. This
 foundation does not implement recruitment, Charisma/alignment checks, leaving,
 party membership, equipment/XP sharing, cross-map following or combat commands.
+
+## Owned perception and investigation
+
+[LineOfSight](../@openarcanum/agate/src/shared/ai/LineOfSight.ts) traces a bounded,
+conservative center-to-center tile ray. At exact corner crossings it checks both
+side tiles, preventing corner leaks. Its opacity provider is independent of
+movement blocking. [AuthorityPerception](../@openarcanum/agate/src/server/authority/AuthorityPerception.ts)
+treats missing or explicitly opaque terrain as opaque. Active walls occlude;
+Off, Destroyed and inventory-owned walls do not. Managed doors use their
+server-owned open pose; unknown portals or unsupported open-state artwork fail closed. Actors,
+containers and ordinary scenery do not occlude. `NoBlock` does not make a wall
+transparent. This is an owned policy, not original `objCanSee` semantics.
+
+An optional `perception` profile contains:
+
+```json
+{
+  "targetIds": ["0"],
+  "range": 8,
+  "senseGameMs": 1000,
+  "lastSeenGameMs": 96000,
+  "investigateWaitGameMs": 16000
+}
+```
+
+The target list contains 1–8 unique registered actor IDs, in authored evaluation
+order. Range is an integer Manhattan distance in `[1, 16]`; sensing intervals
+are integer game milliseconds in `[80, 60000]`, memory duration in `[80, 600000]`
+and inspection wait in `[0, 600000]`. Enabling this block also requires an
+explicit host opacity provider. It grants no client API for selecting targets
+or replacing sight results.
+
+Sampling records only the first currently visible eligible target's committed
+tile and logical time. A visible sample refreshes its expiry; a changed observed
+tile or target advances the sighting identity. Unseen movement cannot rewrite
+that remembered position. Investigation is eligible only after a sample loses
+sight, while the last sighting remains unconsumed, unexpired and within the home
+leash. The small execution tree navigates toward the remembered area and waits
+to inspect it. Collision, reservations and retries still apply. A completed
+inspection consumes that sighting, preventing an immediate repeated search.
+In this owned policy, reacquiring the same target on the same tile retains its
+generation, including consumption. A changed observed tile/target or an expired
+memory permits a new inspection; repeated same-point alert episodes are not yet modeled.
+Reacquisition, target invalidation or expiry interrupts an obsolete search;
+a displaced sentinel then returns to its post. Follow and Wait orders retain
+priority over this patrol-mode investigation.
+
+The [Perception workshop](../examples/perception-workshop/README.md) supplies
+one stationary sentinel at `(9, 5)`, a wall/door screen at `x = 6`, and a second
+cover screen at `x = 3`. It samples every 1,000 game ms, remembers a sighting for
+96,000, and moves/inspects at 16,000. At the 8× clock these are nominally 125 ms,
+12 seconds and two seconds respectively. A long blocked-door bypass may outlast
+memory, producing a return before the search reaches its target. The module
+has no companion, guide quest or original script attachment; the Inventory
+workshop's 135 generated files remain unchanged.
+
+The current persistence contract is checkpoint schema **10**, rules
+`movement-doors-ownership-attributes-weight-scripts-ai-perception-v14`, and AI
+subdocument version **3**. Sightings, generations and sensing deadlines share
+the saved logical clock. Restore validates target identities, bounded times and
+memory against current profiles before applying placement. Diagnostics and saved
+AI memory remain server-side; ordinary snapshots expose NPC poses and movement
+segments without sightings or remembered target coordinates. Public NPC
+replication is still not filtered by sight: this feature is NPC decision input,
+not client fog of war or interest management.
+
+This does not implement original Perception/lighting/facing, invisibility,
+prowling, hearing, hostility, attack behavior, original script visibility
+conditions or campaign AI. Wine/Ghidra comparisons are required before treating
+any of those as recreated rules. Automated tests and native Linux checks pass; prior patrol/companion results below remain historical evidence.
 
 ## Script compatibility boundary
 
@@ -220,10 +295,10 @@ not constantly invalidate private inventory or dialogue views. Actions still
 recheck their actual range, target, possession and other current preconditions;
 this revision window is not permission to use stale gameplay facts.
 
-Checkpoint schema **9**, rules
-`movement-doors-ownership-attributes-weight-scripts-ai-companions-v13`, saves NPC positions,
-intent/target, waypoint progress, tree memory, movement segments and due times
-alongside the shared script clock and existing script RNG/timers. The first AI
+Checkpoint schema **10**, rules
+`movement-doors-ownership-attributes-weight-scripts-ai-perception-v14`, saves NPC positions,
+intent/target, waypoint progress, tree memory, movement segments, perception
+memory and due times alongside the shared script clock and existing script RNG/timers. The first AI
 slice uses stable ties and no random selection; it introduces no separate AI RNG.
 Reservations derive from saved movement segments. Restoration checks matching
 clock/content, stable identities, current tree definitions, valid progress and
@@ -248,7 +323,7 @@ Original AI packet conversion now validates 17 signed int32 fields and explicit
 private archive is present. These repairs preserve data; they do not implement
 those packets' fleeing, recruitment, reaction, spell or portal behavior.
 
-Combat, original follower rules, sight/hearing, stealth, faction/reaction rules,
+Combat, original follower rules, original sight/hearing, stealth, faction/reaction rules,
 day/night schedules, multi-map agendas, general mod loading and measured MMO
 scalability remain unfinished. Original Wine/Ghidra behavior comparisons are
 still needed before claiming parity for any recreated AI rule.
@@ -298,3 +373,29 @@ node scripts/workshop-launch.cts --smoke-game --smoke-follow --show --game-lifec
 ```
 
 For normal play, run `npm run start:workshop` and use the **Companions** panel.
+
+
+## Perception verification
+
+The October 14, 2026 delivery passes **735 Node tests**, **93 native UI cases /
+793 assertions**, strict TypeScript 7 checks across **484 authored sources** and
+all **2,399 private converted scripts**, and the production build. All 98 owned
+Perception files regenerate exactly; all 135 Inventory workshop data files
+remain byte-identical.
+
+The production Electron witness uses ordinary door controls and movement. It
+checks initial closed-door occlusion, visible acquisition, loss-only movement
+toward a remembered point, hidden relocation without a new observation,
+pause/save/load with exact retained memory and segment progress, idle expiry,
+return to post, collision/occupancy, animation and observer convergence. The
+separate wall-only sight test is verified in the real headless content fixture.
+Kernel tests additionally cover corner/end-point rays, target ordering, world
+isolation, completed inspection/consumption, changed sightings, execution gates,
+route cooldown/leash and hostile checkpoint data.
+
+Native companion, patrol, scripted-door, complete Workshop/Bates, desktop
+startup/lifecycle and renderer regression checks also pass. Reports record zero
+application errors and failed requests; the renderer pixel check reports
+`glError: 0`. Private reports, screenshot and `verification-summary.json` are
+under `local-data/test-results/2026-10-14-perception/`. These checks establish the
+owned policy and listed slices, not original stealth, combat or campaign fidelity.

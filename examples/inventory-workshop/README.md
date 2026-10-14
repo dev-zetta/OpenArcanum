@@ -228,8 +228,8 @@ convention while referring to frames in the actual `tiles.png` atlas.
 Module-specific runtime saves and reports belong under ignored `local-data/`,
 outside this checked-in example. Neither the example source nor generated
 archives should change when a session is played. The default manual slot is
-`local-data/saves/inventory-workshop.json`. Current checkpoints use schema 9
-and rules `movement-doors-ownership-attributes-weight-scripts-ai-companions-v13`; only this current contract is
+`local-data/saves/inventory-workshop.json`. Current checkpoints use schema 10
+and rules `movement-doors-ownership-attributes-weight-scripts-ai-perception-v14`; only this current contract is
 accepted. The local host/client use protocol 3. Startup does not auto-load the manual slot. Description text remains
 outside simulation identity. This is not complete original-game take-all
 behavior for retail loot, corpses, equipment or the full original weight rules.

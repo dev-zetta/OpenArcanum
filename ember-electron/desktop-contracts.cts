@@ -8,7 +8,7 @@ export interface ProjectConfig {
   appProtocol: string
   client: { serverURL: string }
   server: { listenPort: number }
-  moduleId?: 'inventory-workshop'
+  moduleId?: 'inventory-workshop' | 'perception-workshop'
   authoredGui?: boolean
   developmentMap?: string
   moduleManifestPath?: string

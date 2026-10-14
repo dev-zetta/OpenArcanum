@@ -47,7 +47,9 @@
     "build:scripts": "npm run build:types && node scripts/build-script-modules.mts",
     "import:scripts": "npm run build:converter && node scripts/import-game-scripts.mts",
     "typecheck:game-scripts": "tsc -p tsconfig.game-scripts.json",
-    "verify:scripts": "npm run build:converter && node scripts/verify-game-scripts.mts"
+    "verify:scripts": "npm run build:converter && node scripts/verify-game-scripts.mts",
+    "start:perception": "npm run build && node scripts/perception-launch.cts",
+    "smoke:perception": "node scripts/perception-launch.cts --smoke-game --smoke-perception"
   },
   "devDependencies": {
     "@babel/core": "7.29.7",

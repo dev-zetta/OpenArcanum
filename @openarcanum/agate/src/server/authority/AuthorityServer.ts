@@ -20,6 +20,7 @@ import DoorInteractions from './DoorInteractions'
 import AuthorityCompanions from './AuthorityCompanions'
 import { COMPANION_ORDERS, type CompanionOrderName } from '../../shared/ai/Companion'
 import AuthorityAi, { type PreparedAiRestore } from './AuthorityAi'
+import { isAuthorityTileOpaque } from './AuthorityPerception'
 import AuthorityScripts, { type PreparedAuthorityRestore } from './AuthorityScripts'
 import type { ScriptPresentation } from '../../shared/scripting/ScriptApi'
 import { createHash } from 'node:crypto'
@@ -303,7 +304,8 @@ export class AuthorityServer {
     this.scripts = await AuthorityScripts.load({ map: this.map, player: this.player, dataPath,
       manifestPath: this.options.scriptManifestPath, bindings: scriptBindings, descriptor: scriptModule,
       initialFlags: this.options.initialScriptFlags, effects: effect => this.scriptEffects.push(effect) })
-    this.ai = new AuthorityAi(this.map, await loadOptionalRules(this.assetLoader, dataPath, 'rules/AiProfiles.json', 1024 * 1024), new Map([[this.player.id, this.player]]))
+    this.ai = new AuthorityAi(this.map, await loadOptionalRules(this.assetLoader, dataPath, 'rules/AiProfiles.json', 1024 * 1024),
+      new Map([[this.player.id, this.player]]), (x, y) => isAuthorityTileOpaque(this.map, this.doors, x, y))
     this.companions = new AuthorityCompanions(this.ai, this.player, { paused: () => this.paused,
       blocked: id => this.conversations.active?.targetId === id ? 'Finish the conversation before giving orders' :
         !this.scripts.canRunAi(id) ? 'This companion is controlled by a game script' : null })
@@ -720,14 +722,14 @@ export class AuthorityServer {
       this.ownership.validateCheckpointWeight(ownership, this.progression.carryCapacity())
     }
     catch (_) { throw checkpointError('CHECKPOINT_INVALID') }
-    return { format: CHECKPOINT_FORMAT, version: 9, rulesVersion: RULES_VERSION,
+    return { format: CHECKPOINT_FORMAT, version: 10, rulesVersion: RULES_VERSION,
       mapId: this.mapId, contentIdentity: this.contentIdentity, savedAt: new Date().toISOString(),
       actor: { id: ACTOR_ID, location: [this.player.base.location.x, this.player.base.location.y] },
       doors: this.doors.checkpointStates(), ownership, quests, character, scripts: this.scripts.snapshot(), ai: this.ai.snapshot() }
   }
 
   validateCheckpoint(document: unknown): CheckpointCandidate {
-    if (record(document) && document.format === CHECKPOINT_FORMAT && [1, 2, 3, 4, 5, 6, 7, 8].includes(document.version as number)) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
+    if (record(document) && document.format === CHECKPOINT_FORMAT && [1, 2, 3, 4, 5, 6, 7, 8, 9].includes(document.version as number)) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     if (!exactKeys(document, ['format', 'version', 'rulesVersion', 'mapId', 'contentIdentity', 'savedAt', 'actor', 'doors', 'ownership', 'quests', 'character', 'scripts', 'ai']) ||
         typeof document.savedAt !== 'string' || !Number.isFinite(Date.parse(document.savedAt)) ||
         new Date(document.savedAt).toISOString() !== document.savedAt ||
@@ -736,7 +738,7 @@ export class AuthorityServer {
         typeof document.contentIdentity !== 'string' || !/^[a-f0-9]{64}$/.test(document.contentIdentity)) {
       throw checkpointError('CHECKPOINT_INVALID')
     }
-    if (document.format !== CHECKPOINT_FORMAT || document.version !== 9 ||
+    if (document.format !== CHECKPOINT_FORMAT || document.version !== 10 ||
         document.rulesVersion !== RULES_VERSION || document.contentIdentity !== this.contentIdentity || document.mapId !== this.mapId) {
       throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     }

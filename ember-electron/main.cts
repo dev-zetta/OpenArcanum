@@ -18,6 +18,7 @@ interface RendererReport {
 interface SmokeResult extends RendererReport { ok?: boolean; error?: string; cleanupError?: string }
 interface SmokeOptions { timeout?: number; testInput?: boolean; moduleId?: string; checkpointPath?: string }
 interface SmokeModule {
+  runPerceptionSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
   runFollowSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
   runAiSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
   runScriptSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
@@ -43,13 +44,14 @@ const uiRoot = path.join(projectRoot, 'dist')
 const appUrl = 'serve://app/'
 const smoke = process.argv.includes('--smoke')
 const uiTest = process.argv.includes('--ui-test')
-// The current suite has 89 application cases plus Ember's onerror validation.
+// The current suite has 92 application cases plus Ember's onerror validation.
 // Missing test discovery must fail even when QUnit's own validation passes.
-const minimumUiTestCount = 90
+const minimumUiTestCount = 93
 const gameSmoke = process.argv.includes('--smoke-game')
 const scriptSmoke = gameSmoke && process.argv.includes('--smoke-scripts')
 const aiSmoke = gameSmoke && process.argv.includes('--smoke-ai')
 const followSmoke = gameSmoke && process.argv.includes('--smoke-follow')
+const perceptionSmoke = gameSmoke && (process.argv.includes('--smoke-perception') || config.moduleId === 'perception-workshop')
 const automated = smoke || uiTest || gameSmoke
 const loadUrl = uiTest ? `${appUrl}tests/index.html` : appUrl
 const option = (name: string): string | null => {
@@ -59,7 +61,7 @@ const option = (name: string): string | null => {
 }
 // The complete native Workshop loop includes serial travel, inventory, quest,
 // checkpoint and host-lifecycle checks and takes over two minutes at 30 FPS.
-const defaultTimeout = gameSmoke ? (scriptSmoke || aiSmoke || followSmoke ? 120000 : 180000) : uiTest ? 60000 : 15000
+const defaultTimeout = gameSmoke ? (scriptSmoke || aiSmoke || followSmoke || perceptionSmoke ? 120000 : 180000) : uiTest ? 60000 : 15000
 const configuredTimeout = Number(option('--game-smoke-timeout') || option('--ui-test-timeout') || option('--smoke-timeout') || defaultTimeout)
 const smokeTimeout = Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : defaultTimeout
 const smokeReport = option('--game-smoke-report') || option('--ui-test-report') || option('--smoke-report')
@@ -292,20 +294,20 @@ ipcMain.on('openarcanum:renderer-ready', (event, renderer: RendererReport) => {
     if (gameSmokeStarted) return
     gameSmokeStarted = true
     const workshop = config.moduleId === 'inventory-workshop'
-    const runGameSmoke = followSmoke ? smokeModule('follow').runFollowSmoke! : aiSmoke ? smokeModule('ai').runAiSmoke! : scriptSmoke ? smokeModule('script').runScriptSmoke! :
+    const runGameSmoke = perceptionSmoke ? smokeModule('perception').runPerceptionSmoke! : followSmoke ? smokeModule('follow').runFollowSmoke! : aiSmoke ? smokeModule('ai').runAiSmoke! : scriptSmoke ? smokeModule('script').runScriptSmoke! :
       workshop ? smokeModule('workshop').runWorkshopSmoke! : smokeModule('game').runGameSmoke!
     // Keep this owned window throughout asynchronous smoke checks.
     const smokeWindow = mainWindow
     if (process.argv.includes('--show')) mainWindow.focus()
     runGameSmoke(smokeWindow.webContents, { timeout: smokeTimeout - 1000, testInput: process.argv.includes('--show'),
-      ...(scriptSmoke || aiSmoke || followSmoke ? { moduleId: config.moduleId, checkpointPath: path.join(checkpointFixture!, 'checkpoint.json') } : {}) }).then(async result => {
-      if (!scriptSmoke && !aiSmoke && !followSmoke && !workshop && !result.error) {
+      ...(scriptSmoke || aiSmoke || followSmoke || perceptionSmoke ? { moduleId: config.moduleId, checkpointPath: path.join(checkpointFixture!, 'checkpoint.json') } : {}) }).then(async result => {
+      if (!scriptSmoke && !aiSmoke && !followSmoke && !perceptionSmoke && !workshop && !result.error) {
         const runDoorSmoke = smokeModule('door').runDoorSmoke!
         const doors = await runDoorSmoke(smokeWindow.webContents, { testInput: process.argv.includes('--show') })
         result.doors = doors
         if (!doors.ok) result.error = doors.error || 'Door interaction check failed'
       }
-      if (!scriptSmoke && !aiSmoke && !followSmoke && !workshop && !result.error) {
+      if (!scriptSmoke && !aiSmoke && !followSmoke && !perceptionSmoke && !workshop && !result.error) {
         const runCheckpointSmoke = smokeModule('checkpoint').runCheckpointSmoke!
         const checkpoint = await runCheckpointSmoke(smokeWindow.webContents, {
           testInput: process.argv.includes('--show')
@@ -313,7 +315,7 @@ ipcMain.on('openarcanum:renderer-ready', (event, renderer: RendererReport) => {
         result.checkpoint = checkpoint
         if (!checkpoint.ok) result.error = checkpoint.error || 'Checkpoint check failed'
       }
-      if (!scriptSmoke && !aiSmoke && !followSmoke && !workshop && !result.error) {
+      if (!scriptSmoke && !aiSmoke && !followSmoke && !perceptionSmoke && !workshop && !result.error) {
         const runContainerSmoke = smokeModule('container').runContainerSmoke!
         const containers = await runContainerSmoke(smokeWindow.webContents, {
           testInput: process.argv.includes('--show')
@@ -321,7 +323,7 @@ ipcMain.on('openarcanum:renderer-ready', (event, renderer: RendererReport) => {
         result.containers = containers
         if (!containers.ok) result.error = containers.error || 'Container inspection check failed'
       }
-      if (!scriptSmoke && !aiSmoke && !followSmoke && !workshop && !result.error) {
+      if (!scriptSmoke && !aiSmoke && !followSmoke && !perceptionSmoke && !workshop && !result.error) {
         const runPauseSmoke = smokeModule('pause').runPauseSmoke!
         const pause = await runPauseSmoke(smokeWindow.webContents, {
           testInput: process.argv.includes('--show')

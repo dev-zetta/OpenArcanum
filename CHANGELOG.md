@@ -13,6 +13,20 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-14
 
+- Added the isolated owned Perception workshop with conservative tile sight,
+  wall/closed-door opacity and last-seen investigation after sampled sight is
+  lost. The sentinel can search and return without tracking unseen movement;
+  bounded logical-clock memory, deadlines and sighting identity use checkpoint
+  schema 10 / rules v14 and AI state version 3. Protocol 3 remains unchanged.
+  The deterministic module contains 98 files and 35 procedural PNG sheets;
+  Inventory workshop outputs remain unchanged. Original Perception, stealth,
+  hostility and combat remain open.
+  Validation: 735 Node tests, 93 native UI cases / 793 assertions, strict TS7
+  and production builds, plus native perception, companion, patrol, workshop,
+  Bates, scripting, lifecycle and renderer checks pass with zero application
+  errors or failed requests.
+  See [owned perception](docs/AI.md#owned-perception-and-investigation).
+
 - Added the owned companion foundation on the existing Workshop patroller:
   owner-private Follow, Wait and Patrol commands, dynamic free spacing goals,
   immediate task/reservation cancellation and separately saved orders. Script,

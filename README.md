@@ -21,18 +21,25 @@ Original SCR files now import into editable, named TypeScript functions through 
 The first [hybrid NPC AI slice](docs/AI.md) uses Utility selection and small
 behavior trees for the owned patroller's return-to-post, patrol and waits.
 The server owns its movement, collision, cancellation and saved task progress.
-Protocol 3 and checkpoint schema 9 / rules v13 include opted-in NPC state.
+Protocol 3 and checkpoint schema 10 / rules v14 include opted-in NPC state.
 The same pre-owned patroller now accepts private owner-only Follow, Wait and
 Patrol orders, with saved order/spacing behavior. Companion validation passes automated and native Linux checks.
 Recruitment, original followers, combat and original AI fidelity remain ahead.
 [AI research](docs/AI_RESEARCH.md) explains the choice.
+
+The separate [Perception workshop](examples/perception-workshop/README.md) adds
+owned tile line of sight, wall/closed-door occlusion and remembered-position
+investigation after sight is lost. Run `npm run start:perception` without retail
+assets. The sentinel can search and return without reading an unseen player's
+new position. Automated tests and native Linux checks pass; original
+Perception, stealth and hostility remain unfinished.
 
 | Area | Present in the source | Work remaining |
 | --- | --- | --- |
 | Application and rendering | Nine Bates Mansion sectors, 386 map entities and a controlled actor; recovered roof visibility and static mask lighting | Roof edge fading, light animation/shadows and original wall gradients, other maps and full visual fidelity. |
 | User interface | Character, inventory, dialogue, map and other window code | Connect and test each interface against complete gameplay behavior. |
 | Assets | Conversion code, loaders and a reproducible owned workshop with generated artwork | Restore a documented, complete conversion pipeline and validate its output against original game data. |
-| Gameplay | Server-owned movement, pause/resume, door use, private inventory transfers, matching-key access, authored ground pickup/drop, one branching conversation, persistent quest journal, atomic XP/level rewards, eight base-attribute purchases and neutral derived previews; an opt-in patrol/return AI slice, private owned-companion Follow/Wait/Patrol orders and checkpoints for supported states | Original movement costs, complete lock rules, full original NPC AI, combat, complete original dialogue/quests/script coverage, character creation, other Character Point purchases, derived gameplay effects, equipment/stack/weight rules and complete campaign persistence. |
+| Gameplay | Server-owned movement, pause/resume, door use, private inventory transfers, matching-key access, authored ground pickup/drop, one branching conversation, persistent quest journal, atomic XP/level rewards, eight base-attribute purchases and neutral derived previews; an opt-in patrol/return AI slice, private owned-companion Follow/Wait/Patrol orders, an owned perception/investigation slice and checkpoints for supported states | Original movement costs, complete lock rules, full original NPC AI, combat, complete original dialogue/quests/script coverage, character creation, other Character Point purchases, derived gameplay effects, equipment/stack/weight rules and complete campaign persistence. |
 | Networking and tools | Versioned loopback commands/snapshots, actor ownership, replay rejection, read-only observers, an Electron-owned headless child and atomic local checkpoint storage | Multiple controlled players, campaign co-op, public hosting, complete lifecycle/platform validation and authoring workflows. |
 
 ## Direction
@@ -85,6 +92,7 @@ module-specific names, key names and complete examination remain unfinished.
 | `docs/` | Pitch, feature roadmap, reference workflow, development notes and history. |
 | `scripts/oracle/` | Source-only local Wine/Ghidra bootstrap, reference harness and manual conversion. |
 | `examples/inventory-workshop/` | Owned map, objects, generated artwork and deterministic module generator. |
+| `examples/perception-workshop/` | Isolated owned wall/door vision and last-seen investigation scenario. |
 
 See [DEVELOPMENT](docs/DEVELOPMENT.md) for development instructions, [HISTORY](docs/HISTORY.md) for the project timeline, [CHANGELOG](CHANGELOG.md) for changes, and [AUTHORS](AUTHORS.md) for credits.
 
@@ -97,7 +105,8 @@ npm ci
 npm run typecheck   # strict production checks plus separate fixture checks
 npm run build       # check types; build engine, UI, host, converter and GUI
 npm start           # rebuild and open Electron
-npm run start:workshop # rebuild and run the owned example; no retail assets
+npm run start:workshop # rebuild and run the owned inventory example; no retail assets
+npm run start:perception # rebuild and run the isolated owned perception scene
 # Or, after building:
 npm run start:built
 

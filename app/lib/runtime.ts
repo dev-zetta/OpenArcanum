@@ -27,13 +27,14 @@ export const utils = new Proxy<AGateRuntime['Utils']>({} as AGateRuntime['Utils'
 export function getDataStatus(configuration: RuntimeConfig = getRuntimeConfig(), requireNode: DesktopRequire | null | undefined = globalThis.requireNode): DataStatus {
   const dataPath = configuration.dataPath || './local-data'
   const moduleId = configuration.moduleId
-  const ownedModule = moduleId === 'inventory-workshop'
+  const ownedModule = moduleId === 'inventory-workshop' || moduleId === 'perception-workshop'
   if (moduleId && !ownedModule) {
     return { ready: false, dataPath, moduleId, ownedModule: false, message: `Unknown bundled module: ${moduleId}.` }
   }
   if (typeof requireNode !== 'function') {
     return { ready: false, dataPath, ownedModule,
-      message: ownedModule ? 'Open the inventory workshop in the OpenArcanum desktop runtime.' :
+      moduleId, mapId: ownedModule ? (moduleId === 'perception-workshop' ? 'Perception workshop' : 'Inventory workshop') : undefined,
+      message: ownedModule ? `Open the ${moduleId === 'perception-workshop' ? 'perception' : 'inventory'} workshop in the OpenArcanum desktop runtime.` :
         'Open this application in the OpenArcanum desktop runtime to access local game data.' }
   }
   const fs = requireNode('node:fs')
@@ -65,10 +66,23 @@ export function getDataStatus(configuration: RuntimeConfig = getRuntimeConfig(),
 // manifest describes asset files; it cannot select paths, modules or scripts.
 function getWorkshopStatus(configuration: RuntimeConfig, fs: DataFileSystem, path: DataPaths): DataStatus {
   const dataPath = configuration.dataPath || ''
-  const mapId = 'Inventory workshop'
-  const status = { dataPath, mapId, moduleId: 'inventory-workshop', ownedModule: true }
+  const moduleId = configuration.moduleId === 'perception-workshop' ? 'perception-workshop' : 'inventory-workshop'
+  const mapId = moduleId === 'perception-workshop' ? 'Perception workshop' : 'Inventory workshop'
+  const label = moduleId === 'perception-workshop' ? 'perception workshop' : 'inventory workshop'
+  const status = { dataPath, mapId, moduleId, ownedModule: true }
   const manifestPath = configuration.moduleManifestPath
-  const required = ['16086.json', `${mapId}/Map.json`, `${mapId}/Sector/0/0/Sector.json`,
+  const required = moduleId === 'perception-workshop' ? [
+    '16086.json', `${mapId}/Map.json`, `${mapId}/Sector/0/0/Sector.json`,
+    'Prototypes/Pc/900101.json', 'Prototypes/Portal/900102.json', 'Prototypes/Npc/900103.json', 'Prototypes/Wall/900104.json',
+    `${mapId}/Sector/0/0/Portal/owned-perception-door.json`, `${mapId}/Sector/0/0/Npc/owned-perception-sentinel.json`,
+    'rules/AiProfiles.json', 'Gfx/2D/Tile/tiles.json', 'Gfx/2D/Tile/tiles.png',
+    'Gfx/2D/Wall/Perception/Panel/0/0/Meta.json', 'Gfx/2D/Wall/Perception/Panel/0/0/0/North/Stage.json', 'Gfx/2D/Wall/Perception/Panel/0/0/0/North/Sprite.png',
+    'Gfx/2D/Portal/Door/Workshop/0/Meta.json', 'Gfx/2D/Portal/Door/Workshop/0/0/North/Stage.json', 'Gfx/2D/Portal/Door/Workshop/0/0/North/Sprite.png',
+    ...['Workshop', 'PerceptionSentinel'].flatMap(race => ['Stand', 'Walk'].flatMap(animation => {
+      const base = `Gfx/2D/Critter/${race}/Male/Coat/None/Unarmed/${animation}`
+      return [`${base}/Meta.json`, `${base}/0/South/Stage.json`, `${base}/0/South/Sprite.png`]
+    })), 'archives/Prototypes.zip', `archives/${mapId}.zip`, 'archives/Gfx.zip'
+  ] : ['16086.json', `${mapId}/Map.json`, `${mapId}/Sector/0/0/Sector.json`,
     'Prototypes/Pc/900001.json', 'Prototypes/Container/900002.json', 'Prototypes/Generic/900003.json',
     'Prototypes/Portal/900004.json', `${mapId}/Sector/0/0/Container/owned-workshop-box.json`,
     `${mapId}/Sector/0/0/Generic/owned-workshop-token.json`, `${mapId}/Sector/0/0/Portal/owned-workshop-door.json`,
@@ -88,7 +102,7 @@ function getWorkshopStatus(configuration: RuntimeConfig, fs: DataFileSystem, pat
         typeof manifestPath !== 'string' || !manifestPath || !fs.existsSync(manifestPath)) throw new Error('missing configuration')
     const value: unknown = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
     if (!isRecord(value) || value.format !== 'openarcanum-owned-module' || value.version !== 1 ||
-        value.id !== 'inventory-workshop' || value.mapId !== mapId || value.data !== 'data' ||
+        value.id !== moduleId || value.mapId !== mapId || value.data !== 'data' ||
         !Array.isArray(value.files) || !value.files.length || value.files.length > 512 ||
         value.files.some((name: unknown) => typeof name !== 'string' || /[:\\\x00-\x1f]/.test(name) ||
           name.split('/').some(part => !part || part === '.' || part === '..') ||
@@ -98,12 +112,12 @@ function getWorkshopStatus(configuration: RuntimeConfig, fs: DataFileSystem, pat
     }
     manifest = { files: value.files as string[] }
   } catch {
-    return { ...status, ready: false, message: 'The bundled inventory workshop manifest is missing or invalid.' }
+    return { ...status, ready: false, message: `The bundled ${label} manifest is missing or invalid.` }
   }
   const missing = manifest.files.filter(name => !fs.existsSync(path.join(dataPath, name)))
   return { ...status, ready: missing.length === 0,
     message: missing.length ? `Bundled workshop files are missing: ${missing.join(', ')}.` :
-      'The bundled inventory workshop is ready. No original game data is required.' }
+      `The bundled ${label} is ready. No original game data is required.` }
 }
 
 // GUI sprite metadata supplies frame geometry; the adjacent stylesheet holds

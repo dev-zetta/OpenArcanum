@@ -137,7 +137,7 @@ export interface GameEngine {
   database?: unknown
   createClient(canvas: HTMLCanvasElement, options: {
     standaloneMode: true
-    moduleId?: 'inventory-workshop'
+    moduleId?: 'inventory-workshop' | 'perception-workshop'
     authoredGui?: false
     mapId?: string
     authoritySession: LocalAuthoritySession

@@ -93,7 +93,7 @@ test('Wait immediately cancels a moving follower, checkpoints restore its owned 
   assert.deepEqual(f.server.getSnapshot().npcs[0].location, stoppedAt)
   assert.equal((await f.command('save')).ok, true)
   const saved = JSON.parse(await fs.readFile(path.join(f.directory, 'checkpoint.json'), 'utf8'))
-  assert.equal(saved.version, 9); assert.equal(saved.ai.version, 2)
+  assert.equal(saved.version, 10); assert.equal(saved.ai.version, 3)
   assert.deepEqual(saved.ai.brains[0].order, { kind: 'wait', leaderId: '0' })
   assert.equal((await f.order('patrol')).ok, true); f.tick(8)
   assert.notDeepEqual(f.server.getSnapshot().npcs[0].location, stoppedAt)
@@ -130,7 +130,7 @@ test('companion commands reject forged leaders, stale schemas, unknown NPCs, pau
   assert.equal((await f.command('companions')).code, 'BUSY'); assert.equal((await f.order('follow')).code, 'BUSY')
 })
 
-test('schema9 rejects forged companion owners/orders and older schema8 without changing the player or NPC state', async t => {
+test('schema10 rejects forged companion owners/orders and older schema9 without changing the player or NPC state', async t => {
   const f = await fixture(t); await f.order('follow'); f.tick(2)
   const saved = f.server.createCheckpoint(), before = f.server.ai.snapshot()
   for (const change of [
@@ -143,7 +143,7 @@ test('schema9 rejects forged companion owners/orders and older schema8 without c
     assert.throws(() => f.server.validateCheckpoint(document), { code: 'CHECKPOINT_INVALID' })
     assert.deepEqual(f.server.ai.snapshot(), before)
   }
-  assert.throws(() => f.server.validateCheckpoint({ ...saved, version: 8 }), { code: 'CHECKPOINT_INCOMPATIBLE' })
+  assert.throws(() => f.server.validateCheckpoint({ ...saved, version: 9 }), { code: 'CHECKPOINT_INCOMPATIBLE' })
 })
 
 test('a fresh authority restores a saved Follow order and mid-segment pose before resolving the restored leader', async t => {

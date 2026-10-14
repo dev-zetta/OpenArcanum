@@ -1,0 +1,14 @@
+{
+  "Base": {
+    "prototype": 900101,
+    "location": [
+      4,
+      5
+    ]
+  },
+  "Critter": {
+    "inventory": [],
+    "inventoryIndex": 0,
+    "inventorySource": 0
+  }
+}

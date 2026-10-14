@@ -1,0 +1,21 @@
+{
+  "frames": {
+    "Wall/Perception/Panel/0/0/0/North/0": {
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 80,
+        "h": 104
+      },
+      "center": {
+        "x": 40,
+        "y": 92
+      },
+      "sourceSize": {
+        "w": 80,
+        "h": 104
+      },
+      "trimmed": false
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "format": "openarcanum-ai-profiles",
+  "version": 1,
+  "profiles": [
+    {
+      "id": "perception:sentinel",
+      "objectId": "Perception workshop/Sector/0/0/Npc/owned-perception-sentinel.json",
+      "home": [
+        9,
+        5
+      ],
+      "waypoints": [
+        [
+          9,
+          5
+        ]
+      ],
+      "stepGameMs": 16000,
+      "waypointWaitGameMs": 8000,
+      "thinkGameMs": 1000,
+      "leash": 12,
+      "switchMargin": 0.15,
+      "minCommitGameMs": 2000,
+      "perception": {
+        "targetIds": [
+          "0"
+        ],
+        "range": 8,
+        "senseGameMs": 1000,
+        "lastSeenGameMs": 96000,
+        "investigateWaitGameMs": 16000
+      }
+    }
+  ]
+}

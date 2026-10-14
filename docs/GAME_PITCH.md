@@ -56,10 +56,17 @@ future work.
 The first [hybrid AI implementation](AI.md) adds an explicitly owned workshop
 patroller. Utility selects patrol, return-to-post or idle; small behavior trees
 retain navigation and waits. The authoritative server owns occupancy and task
-state, with protocol 3 and schema 9 / rules v13 persistence. The same pre-owned
+state, with protocol 3 and schema 10 / rules v14 persistence. The same pre-owned
 patroller adds private owner-only Follow, Wait and Patrol orders; companion
 validation passes automated and native Linux checks. Recruitment, original hostility/perception/followers and combat
 behavior remain unfinished.
+
+A separate [Perception workshop](../examples/perception-workshop/README.md) now
+adds owned tile vision: walls and closed doors occlude a sentinel, which remembers
+only a sampled observed tile and may investigate after sight is lost, then
+return home. This is a bounded server-side awareness foundation; automated tests
+and native Linux checks pass. Original Perception, facing, lighting,
+invisibility, prowling, hostility and combat still require reference witnesses.
 
 The [editable scripting foundation](SCRIPTING.md) now converts the local original
 archive to named TypeScript functions. The server executes the verified Bates
@@ -90,12 +97,12 @@ Private item labels now use [system descriptions with identification-aware
 fallback](ITEM_DISPLAY.md). Missing unknown text cannot reveal an identified
 name. The workshop explicitly names its token, keepsake and pebble; module-specific/key names,
 identification services and full examination remain unfinished.
-One manual checkpoint using schema 9 saves position, managed doors, supported
+One manual checkpoint using schema 10 saves position, managed doors, supported
 reciprocal item ownership, the owned quest journal and its XP/level/CP, purchased attributes and ordered history. Current rules
-`movement-doors-ownership-attributes-weight-scripts-ai-companions-v13` validate the known owners,
+`movement-doors-ownership-attributes-weight-scripts-ai-perception-v14` validate the known owners,
 complete item set, reachable sparse slots and consistent quest/progression states before applying
 a load, including legitimate holes left by Put; unknown original metadata remains untouched. Only the
-current schema 9/rules v13 contract is accepted. Opted-in NPC poses, intentions
+current schema 10/rules v14 contract is accepted. Opted-in NPC poses, intentions
 and execution progress share the saved script clock. An authored key door can restore
 an open pose after the key is put away when the fixed verified attainable key
 universe establishes that state.

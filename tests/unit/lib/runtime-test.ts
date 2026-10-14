@@ -1,3 +1,4 @@
+import perceptionManifest from '../../../examples/perception-workshop/module.json'
 import { fixtureRequire } from '../../helpers/gui-types'
 import { module, test } from 'qunit'
 import { getDataStatus } from 'open-arcanum/lib/runtime'
@@ -110,4 +111,37 @@ module('Unit | local data readiness', function() {
     assert.true(desktop.message.includes('desktop runtime'))
     assert.false(desktop.message.includes('local game data'))
   })
+  function perceptionFixture() {
+    const manifest = structuredClone(perceptionManifest)
+    const configuration = { moduleId: 'perception-workshop', developmentMap: 'Perception workshop',
+      dataPath: '/perception/data', moduleManifestPath: '/perception/module.json', scriptsPath: '/unrelated/retail-scripts' }
+    const available = new Set(['/perception/module.json', ...manifest.files.map(name => `/perception/data/${name}`)])
+    const checked: string[] = []
+    const requireNode = fixtureRequire(name => name === 'node:path' ? { join: (...parts: string[]) => parts.join('/') } : {
+      existsSync(file: string) { checked.push(file); return available.has(file) },
+      readFileSync: () => JSON.stringify(manifest), readdirSync() { throw new Error('Retail archive enumeration is forbidden for this fixture') }
+    })
+    return { manifest, configuration, available, checked, requireNode }
+  }
+
+  test('perception workshop validates its real isolated manifest and owned assets without retail scripts', function(assert) {
+    const fixture = perceptionFixture(), status = getDataStatus(fixture.configuration, fixture.requireNode)
+    assert.true(status.ready); assert.true(status.ownedModule)
+    assert.strictEqual(status.moduleId, 'perception-workshop'); assert.strictEqual(status.mapId, 'Perception workshop')
+    assert.true(status.message.includes('No original game data is required'))
+    assert.false(fixture.checked.some(path => path.includes('retail-scripts') || path.includes('gui-images') || path.includes('Inventory workshop')))
+    fixture.available.delete('/perception/data/Prototypes/Wall/900104.json')
+    const missing = getDataStatus(fixture.configuration, fixture.requireNode)
+    assert.false(missing.ready); assert.true(missing.message.includes('Prototypes/Wall/900104.json'))
+  })
+
+  test('perception selection rejects cross-module manifests and escaping asset lists before file probes', function(assert) {
+    for (const change of [(manifest: typeof perceptionManifest) => { manifest.id = 'inventory-workshop' },
+      (manifest: typeof perceptionManifest) => { manifest.files.push('../escape.json') }]) {
+      const fixture = perceptionFixture(); change(fixture.manifest)
+      assert.false(getDataStatus(fixture.configuration, fixture.requireNode).ready)
+      assert.deepEqual(fixture.checked, ['/perception/module.json'])
+    }
+  })
+
 })

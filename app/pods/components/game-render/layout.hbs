@@ -3,9 +3,11 @@
 
 {{#unless this.running}}
   <section class="app-status" aria-labelledby="startup-heading" data-runtime-status={{this.runtimeState}} data-assets-state={{if this.dataStatus.ready "available" "missing"}}>
-    <h1 id="startup-heading">{{if this.dataStatus.ownedModule "Inventory workshop" "OpenArcanum"}}</h1>
+    <h1 id="startup-heading">{{if this.dataStatus.ownedModule this.ownedWorkshopName "OpenArcanum"}}</h1>
     {{#if this.dataStatus.ownedModule}}
-      <p>An original, bundled test room for movement, containers, keys, ground items and a guide with a small quest. Talk to the guide, accept the request and show the carried pebble. All artwork and data are included. Equipment and the full campaign are still in development.</p>
+      {{#if this.perceptionWorkshop}}
+        <p>Open and close the door, then move behind cover to see how the sentinel remembers your last visible position. This is a noncombat test room. All artwork and data are included.</p>
+      {{else}}<p>An original, bundled test room for movement, containers, keys, ground items and a guide with a small quest. Talk to the guide, accept the request and show the carried pebble. All artwork and data are included. Equipment and the full campaign are still in development.</p>{{/if}}
     {{else}}
       <p>The engine and game interface are under active development. The supplied converted map, Bates Mansion Lev 2, can be tested locally. A playable campaign is not yet available.</p>
     {{/if}}
@@ -17,7 +19,7 @@
     <button type="button" class="btn btn-secondary" {{on "click" this.refreshDataStatus}}>{{if this.dataStatus.ownedModule "Check workshop files" "Check data again"}}</button>
     {{#if this.dataStatus.ready}}
       <button type="button" class="btn btn-primary" data-action="start-game" disabled={{this.starting}} {{on "click" this.startGame}}>
-        {{#if this.dataStatus.ownedModule}}{{if this.starting "Loading inventory workshop…" "Start inventory workshop"}}{{else}}{{if this.starting "Loading local map…" "Start local map"}}{{/if}}
+        {{#if this.dataStatus.ownedModule}}{{if this.starting "Loading" "Start"}} {{this.ownedWorkshopLabel}}{{if this.starting "…"}}{{else}}{{if this.starting "Loading local map…" "Start local map"}}{{/if}}
       </button>
     {{/if}}
     {{#if this.error}}<p role="alert">Startup failed: {{this.error}}</p>{{/if}}

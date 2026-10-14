@@ -1,0 +1,12 @@
+{
+  "Base": {
+    "prototype": 900103,
+    "location": [
+      9,
+      5
+    ]
+  },
+  "Npc": {
+    "aiProfile": "perception:sentinel"
+  }
+}

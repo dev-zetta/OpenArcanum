@@ -1,0 +1,32 @@
+{
+  "Base": {
+    "type": "Wall",
+    "prototype": 900104,
+    "flags": [],
+    "location": [
+      0,
+      0
+    ],
+    "offset": [
+      0,
+      0
+    ]
+  },
+  "Wall": {},
+  "Visual": {
+    "classes": {
+      "current": {
+        "type": "Wall",
+        "category": "Perception",
+        "part": "Panel",
+        "side": 0,
+        "version": 0,
+        "stage": "North",
+        "frame": 0
+      }
+    },
+    "render": {
+      "flags": []
+    }
+  }
+}

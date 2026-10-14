@@ -27,11 +27,22 @@ subsequent implementation. Combat, original followers, original perception,
 full script-event compatibility and campaign AI remain subsequent work.
 
 The next owned extension adds pre-owned companion Follow, Wait and Patrol
-orders, retaining the same patroller and guide. Its current contract is schema
+orders, retaining the same patroller and guide. Its delivery contract was schema
 9 / rules `movement-doors-ownership-attributes-weight-scripts-ai-companions-v13`
 with AI state version 2; protocol 3 gains additive owner-private commands.
-Automated and native Linux verification passes. Recruitment, Charisma/alignment,
+Automated tests and native Linux checks pass. Recruitment, Charisma/alignment,
 full-party, original follower and combat compatibility remain unfinished; see [companion scope](AI.md#owned-companion-orders).
+
+The subsequent [owned perception slice](AI.md#owned-perception-and-investigation)
+adds conservative tile rays, authoritative wall/door opacity, sampled sightings
+and remembered-position investigation after sampled visibility is lost. A
+separate [Perception workshop](../examples/perception-workshop/README.md)
+keeps the earlier Inventory workshop fixtures unchanged. The current contract
+is schema 10 / rules
+`movement-doors-ownership-attributes-weight-scripts-ai-perception-v14`, AI state
+version 3 and protocol 3. Automated tests and native Linux checks pass. This
+owned policy does not establish original Perception, facing, lighting,
+invisibility, prowling, hostility or `objCanSee` compatibility.
 
 **Recommended direction: Utility AI selects an intent and its target; small
 behavior trees execute that intent through authoritative game operations.**

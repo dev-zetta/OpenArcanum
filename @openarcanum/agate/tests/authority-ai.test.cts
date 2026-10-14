@@ -11,16 +11,17 @@ const { io } = require('socket.io-client') as typeof import('socket.io-client')
 const { MAP_ID, PATROLLER_ID, BOX_ID, TOKEN_ID, DOOR_ID, SCRIPTED_DOOR_ID } = require('../../../examples/inventory-workshop/generate.cts')
 const root = path.resolve(__dirname, '../../..')
 let Ai: typeof AuthorityAi
+let los: typeof import('../src/shared/ai/LineOfSight').hasTileLineOfSight
 let make: typeof import('../dist-types/server/authority/AuthorityServer').createAuthorityServer
 before(async () => {
   const { build } = await import('esbuild')
-  const result = await build({ stdin: { contents: "export {default as Ai} from './server/authority/AuthorityAi.ts'; export {createAuthorityServer} from './server/authority/AuthorityServer.ts';",
+  const result = await build({ stdin: { contents: "export {default as Ai} from './server/authority/AuthorityAi.ts'; export {createAuthorityServer} from './server/authority/AuthorityServer.ts'; export {hasTileLineOfSight as los} from './shared/ai/LineOfSight.ts';",
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'authority-ai-tests.ts' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: { '.glsl': 'text' } })
   const compiled = new Module(__filename + '.bundle.cjs', module)
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
-  compiled._compile(result.outputFiles[0].text, compiled.filename); Ai = compiled.exports.Ai; make = compiled.exports.createAuthorityServer
+  compiled._compile(result.outputFiles[0].text, compiled.filename); Ai = compiled.exports.Ai; make = compiled.exports.createAuthorityServer; los = compiled.exports.los
 })
 function flags(initial: string[] = []) {
   const values = new Set(initial)
@@ -264,11 +265,11 @@ test('integrated pause/resume and checkpoint IO freeze NPC task time without cat
   assert.equal(f.server.ai.snapshot().clockMs, checkpointFrozen.clockMs + 80)
   assert.deepEqual(f.server.getSnapshot().npcs[0].location, [8, 10])
 })
-test('integrated schema9 checkpoints restore mid-step NPCs and reject collisions against restored poses', async t => {
+test('integrated schema10 checkpoints restore mid-step NPCs and reject collisions against restored poses', async t => {
   const f = await integrated(t); f.ticks(2)
   const saved = f.server.createCheckpoint()
-  assert.equal(saved.version, 9); assert.equal(saved.scripts.version, 2)
-  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-companions-v13')
+  assert.equal(saved.version, 10); assert.equal(saved.scripts.version, 2)
+  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-perception-v14')
   assert.equal(saved.ai.clockMs, saved.scripts.engine.clockMs); assert.notEqual(saved.ai.brains[0].movement, null)
   f.ticks(8); assert.notDeepEqual(f.server.ai.snapshot(), saved.ai)
   f.server.applyCheckpoint(f.server.validateCheckpoint(saved))
@@ -349,4 +350,187 @@ test('loopback NPC pose revisions preserve a prior item view while inventory, do
   const beforePause = await request('character')
   assert.equal((await request('pause')).ok, true); assert.equal((await request('resume')).ok, true)
   assert.equal((await request('buy-attribute', { statId: 'strength', expectedRevision: beforePause.revision })).code, 'STALE_REVISION')
+})
+
+test('tile-center supercover LOS includes endpoints, blocks either diagonal corner and is symmetric', () => {
+  const clear = () => false
+  for (const end of [[4, 0], [0, 4], [4, 4], [4, 2], [-4, -2], [0, 0]] as Position[]) assert.equal(los([0, 0], end, clear), true)
+  for (const blocked of ['1,0', '0,1', '1,1', '2,2']) {
+    const opaque = (x: number, y: number) => `${x},${y}` === blocked
+    assert.equal(los([0, 0], [2, 2], opaque), false, blocked)
+    assert.equal(los([2, 2], [0, 0], opaque), false, blocked)
+  }
+  assert.equal(los([0, 0], [3, 0], (x, y) => x === 0 && y === 0), false, 'opaque origin')
+  assert.equal(los([0, 0], [3, 0], (x, y) => x === 3 && y === 0), false, 'opaque target or void endpoint')
+  assert.equal(los([0, 0], [3, 0], (x, y) => x === 1 && y === 1), true, 'unrelated cells do not occlude a straight ray')
+  for (const end of [[4, 1], [4, 2], [4, 3], [-3, 4]] as Position[]) {
+    const cells: string[] = [], reverse: string[] = []
+    los([0, 0], end, (x, y) => { cells.push(`${x},${y}`); return false })
+    los(end, [0, 0], (x, y) => { reverse.push(`${x},${y}`); return false })
+    assert.deepEqual([...new Set(cells)].sort(), [...new Set(reverse)].sort())
+  }
+  assert.throws(() => los([0.5, 0], [1, 1], clear), /integer tile/)
+  assert.throws(() => los([0, 0], [4097, 0], clear), /tile budget/)
+  assert.throws(() => los([0, 0], [1, 1], () => undefined as unknown as boolean), /boolean/)
+})
+
+interface PerceptionFixtureOptions {
+  targetIds?: string[]; lastSeenGameMs?: number; senseGameMs?: number; investigateWaitGameMs?: number;
+  thinkGameMs?: number; companion?: boolean; leash?: number; targetPosition?: Position
+}
+function perceptionFixture(options: PerceptionFixtureOptions = {}) {
+  const perception = { targetIds: options.targetIds ?? ['pc-a'], range: 16, senseGameMs: options.senseGameMs ?? 80,
+    lastSeenGameMs: options.lastSeenGameMs ?? 2000, investigateWaitGameMs: options.investigateWaitGameMs ?? 160 }
+  const authored = { ...profile('npc-a', { home: [5, 5], waypoints: [[5, 5]], waypointWaitGameMs: 0,
+    thinkGameMs: options.thinkGameMs ?? 80, minCommitGameMs: 0, leash: options.leash ?? 8 }), perception,
+    ...(options.companion ? { companion: { ownerId: 'pc-a', label: 'Owned observer', followDistance: 2, commandRange: 32 } } : {}) }
+  const f = fixture([{ id: 'npc-a', location: [5, 5], profile: authored }]), leaders = new Map<string, AuthorityEntity>()
+  const rules = { format: 'openarcanum-ai-profiles', version: 1, profiles: [authored] }
+  function addTarget(id: string, coordinates: Position) {
+    const entity = { id, sourcePath: id, map: f.map, base: { type: 'Pc', prototype: 2,
+      location: { x: coordinates[0], y: coordinates[1] }, flags: flags() } } as unknown as AuthorityEntity
+    f.entities.set(id, entity); leaders.set(id, entity)
+    const tile = f.getTile(...coordinates)!; if (!tile.Pc) tile.Pc = {}; tile.Pc[id] = entity
+    return entity
+  }
+  const target = addTarget('pc-a', options.targetPosition ?? [8, 5])
+  if (perception.targetIds.includes('pc-b')) addTarget('pc-b', [8, 6])
+  let hidden = false
+  const opacity = (x: number, y: number) => hidden || !f.getTile(x, y)?.type || f.getTile(x, y)?.opaque === true
+  const ai = new Ai(f.map, rules, leaders, opacity)
+  function moveTarget(coordinates: Position, id = 'pc-a') {
+    const entity = leaders.get(id)!, origin = f.getTile(entity.base.location.x, entity.base.location.y)!
+    delete origin.Pc[id]; entity.base.location.x = coordinates[0]; entity.base.location.y = coordinates[1]
+    const tile = f.getTile(...coordinates)!; if (!tile.Pc) tile.Pc = {}; tile.Pc[id] = entity
+  }
+  return { ...f, rules, leaders, target, ai, opacity, hide(value = true) { hidden = value }, moveTarget,
+    brain() { return ai.snapshot().brains[0] } }
+}
+
+test('perception profiles validate trusted target identities, exact fields and explicit opacity services', () => {
+  const f = perceptionFixture()
+  assert.throws(() => new Ai(f.map, f.rules, f.leaders), /opacity provider/)
+  for (const mutate of [
+    value => { value.profiles[0].perception.targetIds = [] }, value => { value.profiles[0].perception.targetIds = ['pc-a', 'pc-a'] },
+    value => { value.profiles[0].perception.targetIds = ['unknown'] }, value => { value.profiles[0].perception.targetIds = ['npc-a'] },
+    value => { value.profiles[0].perception.range = 17 }, value => { value.profiles[0].perception.senseGameMs = 79 },
+    value => { value.profiles[0].perception.lastSeenGameMs = 600001 }, value => { value.profiles[0].perception.investigateWaitGameMs = -1 },
+    value => { value.profiles[0].perception.extra = true },
+  ]) {
+    const bad = structuredClone(f.rules); mutate(bad)
+    assert.throws(() => new Ai(f.map, bad, f.leaders, f.opacity), /perception definition/)
+  }
+})
+
+test('samples retain hidden last-seen coordinates and refresh same-position TTL without changing generation', () => {
+  const f = perceptionFixture(); at(f.ai, 0)
+  assert.deepEqual(f.brain().lastSeen, { targetId: 'pc-a', position: [8, 5], seenAtMs: 0, expiresAtMs: 2000, generation: 1 })
+  assert.equal(f.brain().visible, true); assert.equal(f.brain().selection, null, 'seeing a player does not start pursuit')
+  at(f.ai, 80)
+  assert.equal(f.brain().lastSeen.generation, 1); assert.equal(f.brain().lastSeen.seenAtMs, 80); assert.equal(f.brain().lastSeen.expiresAtMs, 2080)
+  f.hide(); f.moveTarget([12, 12]); at(f.ai, 160)
+  assert.equal(f.brain().visible, false); assert.deepEqual(f.brain().lastSeen.position, [8, 5]); assert.equal(f.brain().lastSeen.seenAtMs, 80)
+  assert.equal(f.brain().selection.intentId, 'investigate'); assert.deepEqual(f.brain().movement.to, [6, 5])
+  f.moveTarget([1, 14]); at(f.ai, 240)
+  assert.deepEqual(f.brain().lastSeen.position, [8, 5]); assert.equal(f.brain().lastSeen.generation, 1)
+  assert.deepEqual(Object.keys(f.ai.snapshots()[0]).sort(), ['id', 'location', 'movement'])
+  assert.deepEqual(f.ai.diagnostics()[0].lastSeen, f.brain().lastSeen)
+})
+
+test('declared target order is deterministic and perception knowledge stays private to its world', () => {
+  const a = perceptionFixture({ targetIds: ['pc-b', 'pc-a'] }), b = perceptionFixture({ targetIds: ['pc-b', 'pc-a'] })
+  at(a.ai, 0); assert.equal(a.brain().lastSeen.targetId, 'pc-b')
+  assert.equal(b.brain().lastSeen, null); assert.equal(b.brain().sightingGeneration, 0)
+  a.ai.dispose(); assert.equal(at(a.ai, 80), false)
+  at(b.ai, 0); assert.equal(b.brain().lastSeen.targetId, 'pc-b')
+})
+
+test('a completed inspection consumes its sighting once and leaves a stable wait continuation until completion', () => {
+  const f = perceptionFixture(); at(f.ai, 0); f.hide(); f.moveTarget([12, 12])
+  for (const now of [80, 160, 240, 320]) at(f.ai, now)
+  assert.deepEqual(f.brain().location, [7, 5]); assert.deepEqual(f.brain().memory.active['investigate.inspect'], { kind: 'wait', startedAtMs: 320 })
+  at(f.ai, 399); assert.equal(f.brain().consumedGeneration, 0)
+  assert.deepEqual(f.brain().memory.active['investigate.inspect'], { kind: 'wait', startedAtMs: 320 })
+  at(f.ai, 480); assert.equal(f.brain().consumedGeneration, 1); assert.equal(f.brain().selection, null)
+  at(f.ai, 560); assert.notEqual(f.brain().selection?.intentId, 'investigate'); assert.equal(f.brain().lastSeen.generation, 1)
+  assert.equal(f.brain().consumedGeneration, 1)
+})
+
+test('a fresh observed point cancels an old inspection and the next loss replans using its new generation', () => {
+  const f = perceptionFixture(); at(f.ai, 0); f.hide(); f.moveTarget([12, 12])
+  for (const now of [80, 160, 240, 320]) at(f.ai, now)
+  const oldKey = f.brain().selection.targetKey
+  f.hide(false); f.moveTarget([8, 6]); at(f.ai, 400)
+  assert.equal(f.brain().lastSeen.generation, 2); assert.equal(f.brain().visible, true)
+  assert.equal(f.brain().memory.active['investigate.inspect'], undefined); assert.equal(f.brain().consumedGeneration, 0)
+  assert.notEqual(f.brain().selection?.intentId, 'investigate')
+  f.hide(); f.moveTarget([12, 12]); at(f.ai, 480)
+  assert.equal(f.brain().selection.intentId, 'investigate'); assert.notEqual(f.brain().selection.targetKey, oldKey)
+  assert.deepEqual(f.brain().lastSeen.position, [8, 6])
+})
+
+test('expiry and target removal cancel investigation independently of slow think cadence and a stationary clock pauses TTL', () => {
+  const f = perceptionFixture({ lastSeenGameMs: 160, thinkGameMs: 60000, investigateWaitGameMs: 600000, targetPosition: [6, 5] })
+  at(f.ai, 0); f.hide(); at(f.ai, 80)
+  assert.equal(f.brain().selection.intentId, 'investigate'); assert.deepEqual(f.brain().memory.active['investigate.inspect'], { kind: 'wait', startedAtMs: 80 })
+  at(f.ai, 159); const paused = f.ai.snapshot(); at(f.ai, 159); assert.deepEqual(f.ai.snapshot(), paused)
+  at(f.ai, 160); assert.equal(f.brain().lastSeen, null); assert.notEqual(f.brain().selection?.intentId, 'investigate')
+  assert.equal(f.brain().memory.active['investigate.inspect'], undefined); assert.equal(f.brain().consumedGeneration, 0)
+  const invalidated = perceptionFixture(); at(invalidated.ai, 0); invalidated.hide(); at(invalidated.ai, 80)
+  invalidated.entities.delete('pc-a'); at(invalidated.ai, 81)
+  assert.equal(invalidated.brain().lastSeen, null); assert.equal(invalidated.brain().movement, null)
+  assert.equal(invalidated.ai.isReserved([6, 5]), false)
+})
+
+test('blocked investigation routes respect cooldown and home leash without resetting knowledge or teleporting', () => {
+  const f = perceptionFixture(); at(f.ai, 0); f.hide(); f.moveTarget([12, 12])
+  let attempts = 0; f.map.pathFind.findPath = () => { attempts++; return [] }
+  at(f.ai, 80); assert.ok(attempts > 0 && attempts <= 5); const firstAttempts = attempts
+  assert.equal(f.brain().movement, null); assert.deepEqual(f.brain().location, [5, 5]); assert.equal(f.brain().blockedUntilMs, 160)
+  at(f.ai, 81); assert.equal(attempts, firstAttempts); assert.equal(f.brain().lastSeen.generation, 1)
+  at(f.ai, 160); assert.equal(attempts, firstAttempts, 'the running idle backoff completes at 161')
+  at(f.ai, 161); assert.ok(attempts > firstAttempts && attempts <= firstAttempts + 5)
+  const leashed = perceptionFixture({ leash: 2 }); at(leashed.ai, 0); leashed.hide(); at(leashed.ai, 80)
+  assert.deepEqual(leashed.brain().lastSeen.position, [8, 5]); assert.notEqual(leashed.brain().selection?.intentId, 'investigate')
+  assert.deepEqual(leashed.brain().location, [5, 5])
+})
+
+test('script and dialogue gates suppress sensing and investigation while Follow/Wait preserve knowledge until world-time expiry', () => {
+  const f = perceptionFixture({ companion: true }); at(f.ai, 0, () => false)
+  assert.equal(f.brain().lastSeen, null); assert.equal(f.brain().nextSenseMs, 0)
+  at(f.ai, 1); assert.equal(f.brain().lastSeen.seenAtMs, 1)
+  f.hide(); f.moveTarget([12, 12]); at(f.ai, 81); assert.equal(f.brain().selection.intentId, 'investigate')
+  at(f.ai, 82, () => false); assert.equal(f.brain().movement, null); assert.notEqual(f.brain().selection?.intentId, 'investigate')
+  assert.deepEqual(f.brain().lastSeen.position, [8, 5])
+  assert.equal(f.ai.issueOrder('npc-a', 'pc-a', 'follow').code, undefined); at(f.ai, 83)
+  assert.equal(f.brain().selection.intentId, 'follow'); assert.equal(f.brain().lastSeen.seenAtMs, 1)
+  assert.equal(f.ai.issueOrder('npc-a', 'pc-a', 'wait').code, undefined); at(f.ai, 2001)
+  assert.equal(f.brain().lastSeen, null); assert.deepEqual(f.brain().order, { kind: 'wait', leaderId: 'pc-a' })
+  assert.equal(f.brain().movement, null)
+})
+
+test('perception and inspection checkpoints preserve deadlines and reject hostile knowledge before mutation', () => {
+  const f = perceptionFixture(); at(f.ai, 0); f.hide(); f.moveTarget([12, 12]); at(f.ai, 80)
+  const saved = f.ai.snapshot(); assert.equal(saved.version, 3)
+  at(f.ai, 160); const later = f.ai.snapshot(), prepared = f.ai.prepareRestore(saved, saved.clockMs)
+  prepared.apply(); assert.deepEqual(f.ai.snapshot(), saved); prepared.rollback(); assert.deepEqual(f.ai.snapshot(), later)
+  const restored = perceptionFixture(); restored.hide(); restored.moveTarget([1, 14])
+  restored.ai.prepareRestore(saved, saved.clockMs).apply(); at(restored.ai, 160)
+  assert.deepEqual(restored.brain().lastSeen, later.brains[0].lastSeen); assert.deepEqual(restored.brain().location, [6, 5])
+  for (const mutate of [
+    value => { value.version = 2 }, value => { value.brains[0].visible = true }, value => { value.brains[0].visible = 'true' },
+    value => { value.brains[0].lastSeen.targetId = 'unknown' }, value => { value.brains[0].lastSeen.position = [64, 5] },
+    value => { value.brains[0].lastSeen.seenAtMs = 81 }, value => { value.brains[0].lastSeen.expiresAtMs++ },
+    value => { value.brains[0].lastSeen.generation++ }, value => { value.brains[0].sightingGeneration = 0 },
+    value => { value.brains[0].consumedGeneration = 1 }, value => { value.brains[0].nextSenseMs = 161 },
+    value => { value.brains[0].memory.active['investigate.inspect'] = { kind: 'wait', startedAtMs: 81 } },
+  ]) {
+    const invalid = structuredClone(saved); mutate(invalid)
+    assert.throws(() => f.ai.prepareRestore(invalid, saved.clockMs)); assert.deepEqual(f.ai.snapshot(), later)
+  }
+  for (const now of [240, 320]) at(restored.ai, now)
+  const waiting = restored.ai.snapshot(), second = perceptionFixture(); second.hide(); second.moveTarget([1, 14])
+  second.ai.prepareRestore(waiting, waiting.clockMs).apply()
+  at(second.ai, 479); assert.equal(second.ai.snapshot().brains[0].consumedGeneration, 0)
+  at(second.ai, 480); assert.equal(second.ai.snapshot().brains[0].consumedGeneration, 1)
 })

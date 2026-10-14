@@ -19,7 +19,7 @@ manual conversion and comparison scenarios.
 ## Editable game scripting
 
 The [scripting workflow](SCRIPTING.md) describes TS7 imports, non-overwriting reimports,
-scoped state, server/client modules and schema 9 / protocol 3 integration. The
+scoped state, server/client modules and schema 10 / protocol 3 integration. The
 owned workshop includes an executable scripted door; the local original profile
 enables the verified Bates guard heartbeat. Full campaign and DLG execution remain open.
 
@@ -67,16 +67,37 @@ the committed tile. Script/Off/dialogue gates retain the selected order while
 suspending its task. [AI documentation](AI.md#owned-companion-orders) describes
 the bounded contract.
 
-The current checkpoint is schema 9, rules
-`movement-doors-ownership-attributes-weight-scripts-ai-companions-v13`, with AI
-subdocument version 2. Protocol 3 is unchanged; the owner-private commands are
-additive. The companion delivery passes **712 Node tests**, **90 UI tests /
+The companion delivery used schema 9 / rules v13 and AI subdocument version 2;
+protocol 3 gained additive owner-private commands. That delivery passed
+**712 Node tests**, **90 UI tests /
 773 assertions**, strict TS7/production builds and native companion, workshop,
 Bates, scripting, rendering and lifecycle checks. Reports are under
 `local-data/test-results/2026-10-14-companions/`. The 685 Node /
 87 UI / 755 assertion result above belongs to the previous patrol slice.
 Recruitment, Charisma/alignment, party XP/equipment, original follower fidelity
 and combat orders remain unfinished.
+
+## Owned perception workshop
+
+The separate [Perception workshop](../examples/perception-workshop/README.md)
+adds a burgundy sentinel, wall/closed-door occlusion and a second cover screen.
+Run `npm run start:perception` without an original installation. The sentinel
+samples permitted actors through conservative tile rays, retaining a timed
+last-observed tile. Only after sampled sight is lost can it investigate that
+remembered area, inspect and return; unseen player movement does not update
+memory. Long routes may outlast memory and return before arrival. All timing
+uses the paused 8× shared game clock.
+
+The deterministic module contains 98 files / 35 PNG sheets. Its focused content
+checks cover exact regeneration, all 135 unchanged Inventory workshop outputs,
+headless loading, door/wall opacity, a safe bypass and cover. Automated tests and
+native Linux checks pass. Current checkpoints require schema 10, rules
+`movement-doors-ownership-attributes-weight-scripts-ai-perception-v14` and AI
+subdocument version 3; protocol 3 is unchanged. Sightings and remembered targets
+stay on the authority. Public NPC poses still lack interest/visibility filtering.
+[AI policy](AI.md#owned-perception-and-investigation) distinguishes this owned
+foundation from unimplemented original Perception, facing, lighting, invisibility,
+prowling, hostility and combat.
 
 ## TypeScript
 
@@ -96,7 +117,7 @@ authored GUI, recovery tools, build/launch tooling and tests has been migrated t
 | `tsconfig.converter.json` | Asset converter; emits `.cjs` files into its ignored `dist/` directory. |
 | `tsconfig.gui.json` | Authored GUI definitions and callback contracts; emits `.cjs` files and maps into ignored `@openarcanum/asset-db/compiled-scripts/`. |
 | `tsconfig.config.json`, `tsconfig.tooling.json` | Configuration sources, root build entry and native Node 24 build/launch scripts. |
-| `tsconfig.research.json`, `tsconfig.fixture-tools.json` | Original-data recovery tools and the deterministic owned Workshop generator. |
+| `tsconfig.research.json`, `tsconfig.fixture-tools.json` | Original-data recovery tools and deterministic owned Workshop generators. |
 
 Production configurations use `strict: true`. JSON, IPC and wire input is
 represented as `unknown` until the relevant runtime boundary validates it;
@@ -914,7 +935,7 @@ approach, allowing it to resume and complete normally.
 
 Save/load remains available while paused and idle; an unfinished movement still
 rejects checkpoint actions as busy. Pause/resume is also blocked during
-checkpoint IO. Pause is transient session policy, excluded from checkpoint schema 9:
+checkpoint IO. Pause is transient session policy, excluded from checkpoint schema 10:
 loading while paused retains pause, and a fresh host begins running. It does
 not change the existing save schema or content/rules identity. Acknowledgements
 and snapshots are reconciled independently of movement completion; superseded
@@ -1229,7 +1250,7 @@ including the player template and loose-file overlays. ZIP timestamps and
 client texture archives do not affect it. Loaded filenames are relative to the
 data root, so relocating identical data preserves identity. A different map,
 rules version or simulation-content identity is rejected. The current rules
-identity is `movement-doors-ownership-attributes-weight-scripts-ai-companions-v13`, using document schema version 9.
+identity is `movement-doors-ownership-attributes-weight-scripts-ai-perception-v14`, using document schema version 10.
 Protocol 3 replicates opted-in NPC poses; [AI integration](AI.md) describes its
 clock, cancellation and candidate-occupancy restore boundary.
 Only current development saves are supported; old-rule hashes, compatibility
@@ -1521,8 +1542,9 @@ recorded. The full historical FlatBuffers checkout/build is not distributed.
   persistent campaign state need implementation or substantial integration.
   The owned guide and XP/level/point ledger exercise a narrow supported subset.
 - GUI windows and metadata are not proof of the corresponding gameplay system.
-- Converter correctness needs real fixtures. AI numeric parsing currently drops
-  minus signs, and `!!"0"` produces an incorrect true door-opening flag.
+- Converter correctness needs real fixtures. AI packets now preserve signed
+  int32 values and explicit 0/1 door permission, with all 41 locally supplied
+  packets covered by a private audit; those parsed rules are not yet executed.
 - The historical converter omitted container/critter inventory lists and item parents.
   [Original MOB recovery](INVENTORY_RECOVERY.md) restores those links for Bates
   and enables private inspection. The owned workshop verifies whole Generic and

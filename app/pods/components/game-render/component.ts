@@ -23,6 +23,15 @@ class GameRender extends Component {
   classNameBindings = ['dataStatus.ownedModule:owned-workshop']
   attributeBindings = ['runtimeState:data-runtime-state']
 
+  @computed('dataStatus.moduleId')
+  get perceptionWorkshop() { return this.dataStatus.moduleId === 'perception-workshop' }
+
+  @computed('perceptionWorkshop')
+  get ownedWorkshopName() { return this.perceptionWorkshop ? 'Perception workshop' : 'Inventory workshop' }
+
+  @computed('perceptionWorkshop')
+  get ownedWorkshopLabel() { return this.perceptionWorkshop ? 'perception workshop' : 'inventory workshop' }
+
   @computed('running', 'starting', 'error')
   get runtimeState() {
     return this.starting ? 'starting' : this.error ? 'error' : this.running ? 'running' : 'ready'
@@ -272,7 +281,7 @@ class GameRender extends Component {
       this.gameEngine = runtime.createEngine()
       this.client = await this.gameEngine.createClient(canvas, {
         standaloneMode: true,
-        ...(ownedModule ? { moduleId: 'inventory-workshop', authoredGui: false } : {}),
+        ...(ownedModule ? { moduleId: this.dataStatus.moduleId === 'perception-workshop' ? 'perception-workshop' : 'inventory-workshop', authoredGui: false } : {}),
         mapId: this.dataStatus.mapId,
         authoritySession,
         scriptManifestPath: desktop.config.scriptManifestPath,

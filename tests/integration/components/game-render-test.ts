@@ -1,3 +1,4 @@
+import perceptionManifest from '../../../examples/perception-workshop/module.json'
 import type { RenderingTestContext } from '@ember/test-helpers'
 import { guiStore, installRuntime, fixtureRequire } from '../../helpers/gui-types'
 import type { AGateRuntime, DesktopRequire, DesktopBridge } from '../../../app/types/runtime'
@@ -2135,6 +2136,30 @@ module('Integration | Component | game-render', function(hooks) {
     assert.strictEqual(listeners.get('Player:CompanionsUpdated')!.size, 0)
     callback(companionView('wait')); release(); await clicked; await settled()
     assert.dom('[data-companion-panel]').doesNotExist()
+  })
+
+  test('perception workshop starts the selected owned map without inventory or retail GUI dependencies', async function(this: RenderingTestContext, assert) {
+    const { client } = provideInteractionClient(async () => {})
+    document.querySelector('link[data-arcanum-gui-assets]')?.remove()
+    const config = { moduleId: 'perception-workshop' as const, developmentMap: 'Perception workshop', authoredGui: false,
+      dataPath: '/perception/data', moduleManifestPath: '/perception/module.json', scriptsPath: '/unrelated/retail' }
+    Object.assign(globalThis.openArcanumDesktop!, { config })
+    const available = new Set(['/perception/module.json', ...perceptionManifest.files.map(name => `/perception/data/${name}`)])
+    globalThis.requireNode = fixtureRequire(name => name === 'node:path' ? { join: (...parts: string[]) => parts.join('/') } : {
+      existsSync: (file: string) => available.has(file), readFileSync: () => JSON.stringify(perceptionManifest) })
+    guiStore(this.owner).query = () => { throw new Error('The perception room has no retail widgets') }
+    installRuntime({ Utils: { loadScripts() {} }, createEngine: () => ({ client,
+      async createClient(_canvas: HTMLCanvasElement, options: Parameters<import('../../../app/types/runtime').GameEngine['createClient']>[1]) {
+        assert.strictEqual(options.moduleId, 'perception-workshop'); assert.strictEqual(options.mapId, 'Perception workshop')
+        assert.false(options.authoredGui); return client
+      } }) })
+    await render(hbs`<GameRender />`)
+    assert.dom('h1').hasText('Perception workshop')
+    assert.dom('.app-status').includesText('sentinel remembers your last visible position')
+    assert.dom('[data-action="start-game"]').hasText('Start perception workshop')
+    await click('[data-action="start-game"]')
+    assert.dom('[data-runtime-state]').hasAttribute('data-runtime-state', 'running')
+    assert.strictEqual(document.querySelector('link[data-arcanum-gui-assets]'), null)
   })
 
 })

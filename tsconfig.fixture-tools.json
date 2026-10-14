@@ -11,6 +11,7 @@
     "esModuleInterop": true
   },
   "include": [
-    "examples/inventory-workshop/generate.cts"
+    "examples/inventory-workshop/generate.cts",
+    "examples/perception-workshop/generate.cts"
   ]
 }
