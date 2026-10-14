@@ -5,13 +5,15 @@ Audited on 2026-10-14 against the five locally supplied headers in
 partially correct and deliberately incomplete.** Original object identities,
 reviewed field ordering, prototype inheritance and selected artwork paths match
 our samples. The historical converter also loses data and contains unsafe
-sparse-array logic; the current renderer loses palettes and ignores action-frame
-metadata. These are concrete issues to address before claiming general import
+sparse-array logic; the palette pipeline remains incomplete. Subsequent rendering work fixes named
+effect paths and consumes action-frame metadata; [ART_IMPORT](ART_IMPORT.md)
+describes the new bounded reader and current limits. These are concrete issues to address before claiming general import
 or campaign compatibility.
 
-The original headers and game data stay outside this source publication. This
-delivery adds documentation and an audit utility; it does not regenerate assets,
-change gameplay, repair the historical C++ project, or implement a retail codec.
+The original headers and game data stay outside this source publication. The
+original audit delivery added documentation/tooling. The subsequent ART reader
+and presentation work leaves assets and the historical C++ project unchanged;
+it does not implement a retail network/save codec.
 
 ## Reference documents
 
@@ -55,21 +57,22 @@ stays unknown. No new Wine gameplay or original multiplayer capture was used.
 | Prototype identity/type | **Verified envelope** | All 1,423 converted prototypes match original version-119 PRO identities and object kinds. Basic selectors and current descriptions remain separate; five unique NPCs reuse descriptions. This does not certify every payload field. |
 | Reviewed object field order | **Matching, bounded** | Eight supported MOB/PRO schemas match supplied Obj_Field order; markers are excluded. Fifty-three Bates MOBs in each of two local archives and selected full PROs decode to exact boundaries. Other kinds/contexts remain unsupported. |
 | Prototype defaults/overrides | **Matching model, partial representation** | Missing versus explicit empty overrides are retained in reviewed readers and TS proxies. Already discarded fields cannot be recovered by inheritance; this is not a lossless original object store. |
-| ART frame/palette layout | **Witnessed samples** | Five original ARTs decode all frame payloads to exact pixel counts/EOF. Signed hotspots, index-zero transparency and nine-frame/mirrored roofs agree with the supported pipeline. This is not exhaustive ART coverage. |
+| ART frame/palette layout | **Bounded reader added** | 13,540 original records decode exactly with all palette slots retained; 437 unclassified trailing-data variants reject explicitly. Atlas generation and runtime palette selection remain unfinished; see [reader coverage](ART_IMPORT.md). |
 | Palette selection | **Confirmed defect** | Legacy export selects palette 0 and the runtime forces variant 0. All 46,564 local atlas Stage.json entries use that directory despite four source palettes in sampled critters. |
-| Original action frame | **Confirmed defect** | Metadata is retained by conversion but the runtime sets triggerFrame to 1. Original and converted examples contain other values. Combat execution remains unfinished. |
+| Original action frame | **Presentation fixed** | Validated metadata now drives bounded per-playback notifications, including skipped/wrapped frames. Authoritative combat timing remains unfinished; see [current contract](ART_IMPORT.md). |
 | Historical Elf art metadata | **Confirmed decoder inconsistency** | Filename selection reads three race bits; legacy JSON uses a two-bit bitfield. Elf can become Human in metadata. Existing assets need an explicit audit/reimport. |
-| Eye-candy resource paths | **Confirmed generic-loader defect** | The runtime path omits the effect name, while converted resources use `EyeCandy/<effect>/<layer>/...`. Complete effect gameplay remains unfinished. |
+| Eye-candy resource paths | **Named paths fixed** | The generic loader now includes the effect name and validates the layer. Native original effect artwork is covered; complete effect gameplay remains unfinished. |
 | Historical sparse arrays | **Confirmed code defect** | Packed allocation is indexed by sparse logical slots and the bit mask resets every 31 entries. An owned 32-element vector reproduces misplacement. Current bounded TS readers use explicit keys; no new legacy crash was claimed. |
 | Original ownership/scripts | **Confirmed conversion loss, partially recovered** | Legacy JSON omits membership/parents and attachments. Current recovery repairs reviewed subsets; absence in historical JSON cannot mean empty inventory or no script. |
 | Runtime enums | **Intentional names, importer hazard** | npm `enum` values are powers of two, not original ordinals; some labels/categories are folded. Current binary readers use explicit ordinal maps. No active defect follows merely from different runtime values. |
 | Original multiplayer | **Not implemented** | Protocol 3 is a server-authoritative replacement. Original headers do not establish a safe retail wire codec or ABI. No protocol-3 defect was confirmed by the comparison. |
 | Complete file/gameplay coverage | **Unfinished** | General PRO/MOB/ART round trips, original differences/saves, remaining script operations, object families, combat and campaign state are outside the verified slices. |
 
-The priority is to build a strict lossless import layer with explicit original
-ordinals, tagged IDs, field types, sparse keys and unknown-bit preservation;
-then repair palette/race metadata, effect paths and action-frame consumption with real sample
-checks. Keep raw import data separate from the engine's reviewed playable
+The priority is to extend the bounded import layer with explicit original
+ordinals, tagged IDs, field types, sparse keys and unknown-bit preservation,
+then repair palette/race metadata and generate complete palette atlases with real
+sample checks. Effect paths and presentation action-frame consumption are now
+implemented. Keep raw import data separate from the engine's reviewed playable
 projection. A parser consuming bytes, an enum matching, and a gameplay feature
 working are three separate kinds of evidence.
 

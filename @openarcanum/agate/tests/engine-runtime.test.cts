@@ -700,6 +700,46 @@ test('sparse converted instances retain fields omitted by their prototype withou
   assert.equal(closed.portal.flags.has('NeverLocked'), true)
 })
 
+test('scene startup loads inherited prototype artwork without losing sparse visual identity or copying circular sprite references', async () => {
+  const { PIXI, Spritesheet, Sprite, Scene, Manager } = engine
+  const key = 'Portal/InheritedDoor/Workshop/0/0/North'
+  const source = new PIXI.TextureSource({ width: 1, height: 1 })
+  const sheet = new Spritesheet(source, { frames: {
+    [`${key}/0`]: { frame: { x: 0, y: 0, w: 1, h: 1 }, trimmed: false }
+  } })
+  const manager = new Manager({ options: { headless: true, standaloneMode: true }, events: new EventEmitter(),
+    assetLoader: { async loadJsonFile() { return {
+      Base: { type: 'Portal', prototype: 123, location: [0, 0], flags: [] },
+      Portal: { flags: ['NeverLocked'] },
+      Visual: { classes: { current: { type: 'Portal', category: 'InheritedDoor', name: 'Workshop', version: 0, stage: 'North', side: 3 } }, render: { flags: [] } }
+    } } } })
+  const scene = { isometric: {}, assetLoader: {
+    getCachedAsset: name => name === key ? { spritesheet: sheet } : undefined,
+    async loadJsonFile() { return { frameRate: 0 } },
+    async findDirs() { return new Map([['North', {}]]) }
+  } }
+  const previous = globalThis.AGate
+  globalThis.AGate = { getDataPath: value => value } as NonNullable<typeof globalThis.AGate>
+  let sprite
+  try {
+    await manager.loadPrototype('123', 'synthetic/inherited-door.json')
+    const entity = await manager.newEntity('inherited-door', { Base: { prototype: 123, location: [3, 4] } })
+    const visual = entity.visual.classes.current
+    assert.equal(visual.type, 'Portal'); assert.equal(Object.hasOwn(visual, 'type'), false)
+    await Scene.prototype.onNewEntity.call(scene, entity)
+    sprite = visual.sprite
+    assert.ok(sprite instanceof Sprite); assert.equal(visual.sprite.data, entity)
+    assert.equal(sprite.path, 'Portal/InheritedDoor/Workshop/0'); assert.equal(sprite.meta.side, 3)
+    assert.equal(sprite.iso.texture, sheet.getTextureByIndex(0))
+    assert.equal(sprite.meta.sprite, undefined, 'the captured artwork does not copy its circular engine reference')
+  } finally {
+    sprite?.iso.destroy()
+    for (const [name, texture] of Object.entries(sheet.textures) as [string, { destroy(): void }][]) { PIXI.Cache.remove(name); texture.destroy() }
+    source.destroy()
+    if (previous === undefined) delete globalThis.AGate; else globalThis.AGate = previous
+  }
+})
+
 test('recovered instance inventory distinguishes empty from unknown and preserves source links and slots', async () => {
   const manager = new engine.Manager({ options: { headless: true, standaloneMode: true }, events: new EventEmitter(),
     assetLoader: { async loadJsonFile(filename) { return filename.endsWith('container.json') ? {
@@ -762,7 +802,7 @@ test('changing a ten-frame Walk atlas to one-frame Stand keeps the actor texture
     const standing = sprite.change({ ...visual, animation: 'Stand' })
     // The scene keeps ticking while the replacement metadata/atlases load.
     sprite.update(450)
-    assert.equal(sprite.frame, 0)
+    assert.equal(sprite.frame, 9, 'the complete Walk presentation remains intact until Stand commits')
     assert.equal(sprite.iso.texture, lastWalkTexture)
     finishStandMeta({ frameRate: 10, animated: true })
     await standing

@@ -13,6 +13,20 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-14
 
+- Added a bounded 8-bpp ART reader retaining original header words, sparse
+  palette identities, encoded payloads, signed hotspots/motion and decoded
+  indices. Full local corpus checks accept 13,540 records exactly and reject
+  437 unclassified trailing-data variants explicitly. Corrected the historical
+  offset-8 label to bits per pixel. Added a metadata/hash inspection CLI without
+  changing source assets. Named eye-candy paths now resolve the effect directory;
+  Sprite consumes original converted action frames and commits replacement
+  assets atomically, cancelling stale playback callbacks/completions. Palette
+  atlas generation, Elf metadata repair and full effects/combat remain open.
+  Validation: 827 Node tests, 94 UI cases / 804 assertions, strict TS7 checks,
+  production builds and native artwork, AI, scripts, Workshop/Bates checkpoint,
+  renderer and lifecycle checks pass without runtime errors or failed requests.
+  See [ART decoding and presentation](docs/ART_IMPORT.md).
+
 - Audited the five supplied original engine headers and added references for
   objects, prototypes, artwork, multiplayer and the data pipeline. A restricted
   TS7 utility resolves all 40 enums / 1,958 members and records macros, aliases,

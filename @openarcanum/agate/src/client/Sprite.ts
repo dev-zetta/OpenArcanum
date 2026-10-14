@@ -4,7 +4,29 @@ import type { VisualClass } from '../shared/entity/components/Visual'
 import type { SpritesheetData, Point2Like } from './isometric/GeometryTypes'
 interface AtlasDescriptor extends AssetDescriptor { spritesheet?: Spritesheet; stageName?: string }
 interface Stage { name: string; spritesheet?: Spritesheet }
-interface SpriteMeta { frameRate: number; animated: boolean; imageExtension?: string }
+interface SpriteMeta { frameRate: number; animated?: boolean; triggerFrame?: number; imageExtension?: string }
+
+// Converted instances may inherit these values through Prototype's get trap;
+// spreading the descriptor would copy only its sparse instance overrides.
+// Capture the render contract by reading properties, without circular engine refs.
+function snapshotVisual(source: Record<string, unknown>): VisualClass {
+  const visual: VisualClass = {}
+  for (const key of ['type', 'name', 'category', 'subcat', 'number', 'race', 'gender', 'armor', 'shield', 'weapon',
+    'animation', 'version', 'side', 'stage', 'frame', 'rotation', 'part', 'display', 'layer', 'flipped']) {
+    const value = source[key]
+    if (value !== undefined) visual[key] = value
+  }
+  for (const key of ['start', 'end'] as const) {
+    const value = source[key]
+    if (value && typeof value === 'object') {
+      const transition = value as Record<string, unknown>
+      visual[key] = { category: transition.category, version: transition.version }
+    }
+  }
+  visual.stage ??= 'North'
+  return visual
+}
+import { spriteAnimationMetadata, advanceSpriteAnimation } from './SpriteAnimation'
 import type Scene from './Scene'
 export type Meta = {  }
 import Gfx from '../shared/enums/Gfx'
@@ -18,7 +40,7 @@ import Vec2 from '../shared/misc/Vec2'
 
 export default class Sprite {
   declare meta: VisualClass
-  declare portalStateFrame: number
+  declare portalStateFrame: number | undefined
 
   declare scene: Scene
   declare totalElapsed: number
@@ -27,7 +49,7 @@ export default class Sprite {
   declare frame: number
   declare frameKey: string
   declare frameRate: number
-  declare triggerFrame: number
+  declare triggerFrame: number | null
   declare path: string
   declare variant: number
   declare animated: boolean
@@ -37,7 +59,14 @@ export default class Sprite {
   declare data: unknown
   declare offset: Vec2
   declare iso: IsoSprite & { data: Sprite }
+  /** Current-playback presentation callback; load/change clears it synchronously.
+   * Never use this observer to authorize a gameplay action. */
   declare onTriggerFrame: (() => void) | undefined
+  private animationPosition = 0
+  private firstAnimationAdvance = false
+  private loadRevision = 0
+  private visualSource: VisualClass | null = null
+  private pendingDirection: string | null = null
 
 
                    // stage key
@@ -52,6 +81,8 @@ export default class Sprite {
     this.scene = scene
     this.totalElapsed = 0
     this.animated = false
+    this.frameRate = 0
+    this.triggerFrame = null
     this.loading = false
     this.frame = 0
 
@@ -187,7 +218,7 @@ export default class Sprite {
    * @returns {*}
    */
   get stage(): string {
-    return this.meta.stage as string
+    return this.meta?.stage as string
   }
 
   /**
@@ -195,7 +226,9 @@ export default class Sprite {
    * @param stage
    */
   set stage(stage: string) {
-    this.meta.stage = stage
+    if (this.meta) this.meta.stage = stage
+    this.pendingDirection = stage
+    if (this.visualSource) this.visualSource.stage = stage
   }
 
   /*get frame() {
@@ -211,115 +244,87 @@ export default class Sprite {
    * @returns {Promise<void>}
    * @param source
    */
-  async load(source: Record<string, unknown>): Promise<void> {
-    // Keep the last complete texture while metadata and direction atlases load.
-    // Advancing the old Walk sheet here could select an invalid Stand frame.
+  async load(source: Record<string, unknown>, initialFrame?: number): Promise<void> {
+    const revision = ++this.loadRevision
+    this.onTriggerFrame = undefined
+    this.pendingDirection = null
     this.loading = true
     try {
-      await this.loadFrames(source)
+      await this.loadFrames(source, revision, initialFrame)
+    } catch (error) {
+      if (revision === this.loadRevision) {
+        // A replacement observer belongs to that attempted playback, never to
+        // the previous asset retained when the replacement cannot be loaded.
+        this.onTriggerFrame = undefined
+        if (!this.iso.destroyed) throw error
+      }
     } finally {
-      this.loading = false
+      if (revision === this.loadRevision) this.loading = false
     }
   }
 
-  async loadFrames(source: Record<string, unknown>): Promise<void> {
-    let dataPath = AGate.getDataPath(`Gfx/2D`)
-
-    let path = ``
-    if (Utils.isObject(source)) {
-      if (Utils.isUndefined(source.type)) {
-        lle('Loading sprite data for undefined sprite type', source.type)
-        return
-      }
-
-      path = GfxPathBuilder.build(source)
-      if (!this.meta /*|| !(source instanceof Sprite)*/) {
-        this.meta = source
-      }
-
-      if (!Utils.isUndefined(source.frame)) {
-        this.frame = source.frame as number
-      }
+  async loadFrames(source: Record<string, unknown>, revision = this.loadRevision, initialFrame?: number): Promise<void> {
+    if (!Utils.isObject(source) || source.type === undefined) throw new Error('Sprite descriptor requires a type')
+    // Preserve the caller's live direction field through stage's setter while
+    // keeping the loaded asset's identity independent of later source changes.
+    const visual = snapshotVisual(source), type = Gfx.Types.get(visual.type as string), variant = 0
+    if (!type) throw new Error(`Unsupported sprite type: ${String(visual.type)}`)
+    const path = GfxPathBuilder.build(visual)
+    const current = () => revision === this.loadRevision && !this.iso.destroyed
+    let selectedFrame = initialFrame ?? visual.frame ?? 0
+    if (type === Gfx.Types.Portal && this.portalStateFrame !== undefined) selectedFrame = this.portalStateFrame
+    const stages: Record<string, Stage> = {}
+    let timing = { frameRate: 0, triggerFrame: null as number | null, animated: false }
+    let texture: ReturnType<Spritesheet['getTextureByIndex']>
+    if (type === Gfx.Types.Tile) {
+      const frameKey = `${path}/${variant}/${visual.stage}/Sprite.gif`
+      texture = this.getSpritesheetByKey('tiles')?.textures[frameKey] ?? null
+      if (!texture) throw new Error(`Missing tile atlas frame: ${frameKey}`)
     } else {
-      path = source as unknown as string
-    }
-
-    this.path = path // TODO: Prevents loading other files
-    this.variant = 0
-
-    if (Utils.isUndefined(this.stage)) {
-      this.stage = `North`
-    }
-
-    let { stageKey, frameKey } = this.generateKeys()
-
-    this.stageKey = stageKey
-    this.frameKey = frameKey
-
-    if (this.type === Gfx.Types.Tile) {
-      if (!this.getSpritesheetByKey('tiles')?.textures[this.frameKey]) {
-        throw new Error(`Missing tile atlas frame: ${this.frameKey}`)
+      const spritePath = `${AGate.getDataPath('Gfx/2D')}/${path}`
+      const raw = await this.assetLoader.loadJsonFile(`${spritePath}/Meta.json`) as SpriteMeta | null
+      if (!current()) return
+      if (!raw) throw new Error(`Missing converted sprite: ${spritePath}/Meta.json`)
+      // Validate extension before any image load, including malformed metadata.
+      const imageExtension = raw.imageExtension ?? (AGate.Const as { Sprite?: { DefaultExt?: string } })?.Sprite?.DefaultExt ?? 'gif'
+      if (!['gif', 'png'].includes(imageExtension)) throw new Error(`Unsupported sprite image extension: ${imageExtension}`)
+      const variantPath = `${spritePath}/${variant}`, keyPrefix = `${path}/${variant}`
+      const stageDirs = await this.assetLoader.findDirs(variantPath)
+      if (!current()) return
+      for (const [stageName] of stageDirs) {
+        const name = String(stageName), assetKey = `${keyPrefix}/${name}`
+        const spritesheet = this.getSpritesheetByKey(assetKey) ?? await this.loadSpritesheet(assetKey, {
+          texture: `${variantPath}/${name}/Sprite.${imageExtension}`, data: `${variantPath}/${name}/Stage.json`, stageName: name,
+        })
+        if (!current()) return
+        stages[name] = { name, spritesheet }
       }
-      return
+      // A live direction change during this same object's load remains visible;
+      // identity/animation still use the captured descriptor and loaded path.
+      if (this.pendingDirection !== null) visual.stage = this.pendingDirection
+      else if (source === this.visualSource && source.stage !== undefined) visual.stage = source.stage as string | number
+      const direction = type === Gfx.Types.Portal || type === Gfx.Types.Wall ? 'North' : String(visual.stage)
+      const sheet = stages[direction]?.spritesheet
+      if (!sheet) throw new Error(`Missing sprite direction: ${path}/${direction}`)
+      timing = spriteAnimationMetadata(raw, sheet.totalFrames)
+      // Door state may advance while metadata or atlases are pending. Commit
+      // the latest authoritative pose rather than the load's earlier capture.
+      if (type === Gfx.Types.Portal && this.portalStateFrame !== undefined) selectedFrame = this.portalStateFrame
+      if (!Number.isInteger(selectedFrame) || selectedFrame < 0 || selectedFrame >= sheet.totalFrames) throw new Error(`Invalid sprite frame: ${selectedFrame}`)
+      // Every direction may be selected later without another metadata load.
+      for (const stage of Object.values(stages)) spriteAnimationMetadata(raw, stage.spritesheet!.totalFrames)
+      texture = sheet.getTextureByIndex(selectedFrame)
+      if (!texture) throw new Error(`Missing sprite atlas frame: ${path}/${direction}/${selectedFrame}`)
     }
-    let spritePath = `${dataPath}/${this.path}`
-    //console.log(`Loading: ${spritePath}`);
-
-    let meta = await this.assetLoader.loadJsonFile(`${spritePath}/Meta.json`) as SpriteMeta | null
-    if (!meta) {
-      throw new Error(`Missing converted sprite: ${spritePath}/Meta.json`)
-    }
-
-    if (this.type === Gfx.Types.Tile) {
-      return // TODO; Hack
-    }
-
-    this.frameRate = meta.frameRate
-    this.triggerFrame = 1
-    this.animated = meta.animated
-    const imageExtension = meta.imageExtension ?? (AGate.Const as { Sprite?: { DefaultExt?: string } })?.Sprite?.DefaultExt ?? 'gif'
-    if (!['gif', 'png'].includes(imageExtension)) {
-      throw new Error(`Unsupported sprite image extension: ${imageExtension}`)
-    }
-
-    // if (this.animated) {
-    //   lle(`anim`, meta)
-    // }
-
-    let variantPath = `${spritePath}/${this.variant}`
-    let keyPrefix = `${this.path}/${this.variant}`
-
-    let stageDirs = await this.assetLoader.findDirs(variantPath)
-
-   // let promises = []
-
-    for (let [key, value] of stageDirs) {
-      let stageName = key as string // AGate.Utils.getLastDir(dir);
-      let assetKey = `${keyPrefix}/${stageName}`
-
-      const spritesheet = this.getSpritesheetByKey(assetKey)
-
-      this.stages[stageName] = {
-        name: stageName,
-        spritesheet
-      }
-
-      if (spritesheet) {
-        continue
-      }
-
-      let stagePath = `${variantPath}/${stageName}`
-      this.stages[stageName].spritesheet = await this.loadSpritesheet(assetKey, {
-        texture: `${stagePath}/Sprite.${imageExtension}`,
-        data: `${stagePath}/Stage.json`,
-        stageName
-      })
-    }
-
-    //return Promise.all(promises)
-    this.variants[this.variant] = this.stages
-    if (!this.spritesheet) throw new Error(`Missing sprite direction: ${this.path}/${this.stage}`)
-    this.setFrame(this.frame)
+    if (!current()) return
+    this.meta = visual; this.visualSource = source
+    if (this.pendingDirection !== null) this.visualSource.stage = this.pendingDirection
+    this.path = path; this.variant = variant; this.stages = stages; this.variants = [stages]
+    this.frameRate = timing.frameRate; this.triggerFrame = timing.triggerFrame; this.animated = timing.animated
+    if (type !== Gfx.Types.Portal) this.portalStateFrame = undefined
+    this.frame = selectedFrame; this.animationPosition = selectedFrame; this.totalElapsed = 0; this.firstAnimationAdvance = true
+    this.iso.texture = texture!
+    const keys = this.generateKeys(); this.stageKey = keys.stageKey; this.frameKey = keys.frameKey
   }
 
   /**
@@ -366,20 +371,15 @@ export default class Sprite {
    */
   setFrame(index: number) {
     const spritesheet = this.spritesheet
-    if (!spritesheet) {
-      //lle('no spritesheet', this.stage, this.stageKey)
-      return
-    }
-
-    // Generate key name
-    //let key = this.stageKey
-    //key = `${key}/${index}`
-
-    this.frame = index
-    //this.setFrameByKey(key)
-
-    let sprite = this.iso
-    sprite.texture = spritesheet.getTextureByIndex(this.frame)!
+    if (!spritesheet) return
+    if (!Number.isInteger(index) || index < 0 || index >= spritesheet.totalFrames) throw new Error(`Invalid sprite frame: ${index}`)
+    const texture = spritesheet.getTextureByIndex(index)
+    if (!texture) throw new Error(`Missing sprite frame texture: ${index}`)
+    // Authority presentation refreshes the same frame when direction changes.
+    // Repainting it must not repeatedly reset the animation's fractional clock.
+    if (index !== this.frame) { this.animationPosition = index; this.totalElapsed = 0; this.firstAnimationAdvance = false }
+    this.frame = index; this.iso.texture = texture
+    const keys = this.generateKeys(); this.stageKey = keys.stageKey; this.frameKey = keys.frameKey
   }
 
   // Door poses are committed server state, not a looping decoration animation.
@@ -418,8 +418,7 @@ export default class Sprite {
     //
     //this.stageKey = stageKey
 
-    this.setFrameByKey(this.frameKey)
-    //this.setFrame(0)
+    this.setFrame(this.frame)
   }
 
   /**
@@ -463,39 +462,19 @@ export default class Sprite {
    * @param speed
    */
   update(elapsed: number, speed: number = 1.0) {
-    if (this.loading) return
-    if (this.portalStateFrame !== undefined) return
+    if (this.loading || this.iso.destroyed || this.portalStateFrame !== undefined || !this.frameRate) return
     const spritesheet = this.spritesheet
-    if (!spritesheet || spritesheet.totalFrames <= 2) {
-      //this.setFrame(this.frame)
-      return
-    }
-
-    this.totalElapsed += elapsed
-
-    let frameTime = (this.frameRate / 1000.0) * speed
-    let frameIndex =
-      Math.floor(this.totalElapsed * frameTime) % spritesheet.totalFrames
-
-    if (this.frame !== frameIndex) {
-      if (!this.animated && frameIndex < this.frame) {
-        this.totalElapsed -= elapsed
-        return
-      }
-
-      const isTrigger =
-        this.frame < this.triggerFrame && frameIndex >= this.triggerFrame
-      if (isTrigger && this.onTriggerFrame) {
-        this.onTriggerFrame()
-      }
-
-      //this.setFrame(frameIndex)
-
-      this.frame = frameIndex
-
-      let sprite = this.iso
-      sprite.texture = spritesheet.getTextureByIndex(this.frame)!
-    }
+    if (!spritesheet) return
+    const next = advanceSpriteAnimation({ position: this.animationPosition, firstAdvance: this.firstAnimationAdvance },
+      { frameRate: this.frameRate, animated: this.animated, triggerFrame: this.triggerFrame }, spritesheet.totalFrames, elapsed, speed)
+    const texture = spritesheet.getTextureByIndex(next.frame)
+    if (!texture) throw new Error(`Missing sprite frame texture: ${next.frame}`)
+    this.animationPosition = next.position; this.firstAnimationAdvance = next.firstAdvance
+    this.totalElapsed = Math.min(Number.MAX_SAFE_INTEGER, this.totalElapsed + elapsed * speed)
+    this.frame = next.frame; this.iso.texture = texture
+    const keys = this.generateKeys(); this.stageKey = keys.stageKey; this.frameKey = keys.frameKey
+    // Commit presentation before invoking a callback that may seek/change/load.
+    if (next.triggered) this.onTriggerFrame?.()
   }
 
   /**
@@ -531,23 +510,7 @@ export default class Sprite {
    * @returns {Promise<void>}
    */
   async change(data: Record<string, unknown>) {
-    console.debug(`Changing sprite animation`, data.animation)
-
-    //lle(this.path, this.stages)
-    this.frame = 0
-    await this.load(data)
-
-    //lle(this.path, this.stages)
-
-    //this.frame = 0
-    this.totalElapsed = 0
-
-    //let { stageKey, frameKey } = this.generateKeys()
-
-    //console.log(`Changing to: ${key} - ${frame}`)
-
-    //const spritesheet = this.getSpritesheetByKey(this.stageKey)
-    //this.setSpritesheet(spritesheet)
+    await this.load(data, 0)
   }
 
   /**

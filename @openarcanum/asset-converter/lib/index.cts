@@ -1,4 +1,5 @@
 'use strict';
 
 import Executor = require('./src/GlobalConveterExecutor.cjs')
-export = { executor: Executor }
+import * as art from './src/art/BinaryArt.cjs'
+export = { executor: Executor, art }

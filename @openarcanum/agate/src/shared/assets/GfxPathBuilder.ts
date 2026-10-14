@@ -80,7 +80,14 @@ export default class GfxPathBuilder {
         base += `${data.name}/${data.shield}/${data.weapon}/${data.animation}`
         break
       case Gfx.Types.EyeCandy:
-        base += `${data.layer}`
+        if (!(typeof data.name === 'string' && data.name.trim().length > 0 && !/[\\/\x00-\x1f]/.test(data.name) && !['.', '..'].includes(data.name)) &&
+          !(typeof data.name === 'number' && Number.isSafeInteger(data.name) && data.name >= 0)) {
+          throw new Error('Eye-candy artwork requires a valid effect name')
+        }
+        if (!['Foreground', 'Background', 'Underlay'].includes(String(data.layer))) {
+          throw new Error(`Unsupported eye-candy layer: ${String(data.layer)}`)
+        }
+        base += `${data.name}/${data.layer}`
         break
     }
 
