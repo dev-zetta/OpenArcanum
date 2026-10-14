@@ -50,7 +50,7 @@ function selectPalette(visual: VisualClass, metadata: SpriteMeta | null, onlyZer
 function snapshotVisual(source: Record<string, unknown>): VisualClass {
   const visual: VisualClass = {}
   for (const key of ['type', 'name', 'category', 'subcat', 'number', 'race', 'gender', 'armor', 'shield', 'weapon',
-    'animation', 'version', 'side', 'stage', 'frame', 'rotation', 'part', 'display', 'layer', 'flipped', 'variant', 'palette']) {
+    'animation', 'version', 'side', 'stage', 'frame', 'rotation', 'part', 'display', 'layer', 'flipped', 'variant', 'palette', 'artIdentityVersion']) {
     const value = source[key]
     if (value !== undefined) visual[key] = value
   }

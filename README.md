@@ -107,6 +107,8 @@ module-specific names, key names and complete examination remain unfinished.
 
 The [ART reader, atlas importer and presentation work](docs/ART_IMPORT.md) adds palette-preserving binary decoding, bounded PNG export, declared palette selection, named eye-candy paths and metadata-driven presentation callbacks. Bulk asset migration and full effect/combat behavior remain unfinished.
 
+[Original Critter artwork identities](docs/CRITTER_ARTWORK.md) now support ID-based imports and a guarded repair for 37 male Elf prototype descriptors. Requested art fields remain separate from normalized render fields; gameplay race, modder overrides and the original female Elf fallback are preserved.
+
 The [original format/header audit](docs/ORIGINAL_FORMATS.md) documents all 40 supplied enums, object and artwork layouts, prototype identities, multiplayer declarations and confirmed converter/runtime gaps.
 
 See [DEVELOPMENT](docs/DEVELOPMENT.md) for development instructions, [HISTORY](docs/HISTORY.md) for the project timeline, [CHANGELOG](CHANGELOG.md) for changes, and [AUTHORS](AUTHORS.md) for credits.

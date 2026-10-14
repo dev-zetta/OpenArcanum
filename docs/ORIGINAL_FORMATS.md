@@ -60,7 +60,7 @@ stays unknown. No new Wine gameplay or original multiplayer capture was used.
 | ART frame/palette layout | **Bounded reader and atlas exporter added** | 13,540 original records decode exactly; 437 unclassified trailing-data variants reject explicitly. PNG export preserves palette slots/directions within explicit bounds. Exported colors/geometry are witnessed on three original resources; see [coverage](ART_IMPORT.md). |
 | Palette selection | **Implemented for declared atlases; migration pending** | New metadata declares original palette slots and the runtime validates/selects them with separate cache identities. Legacy exports still contain only palette 0; unconverted resources retain that display until reimported. Roof/tile integration remains separate. |
 | Original action frame | **Presentation fixed** | Validated metadata now drives bounded per-playback notifications, including skipped/wrapped frames. Authoritative combat timing remains unfinished; see [current contract](ART_IMPORT.md). |
-| Historical Elf art metadata | **Confirmed decoder inconsistency** | Filename selection reads three race bits; legacy JSON uses a two-bit bitfield. Elf can become Human in metadata. Existing assets need an explicit audit/reimport. |
+| Historical Elf art metadata | **37 male descriptors repaired locally** | A bounded original-ID resolver retains all three body bits and separates requested/resolved fields. Original-correlated repair changes only the artwork race on 36 NPCs and PC 16091; female Elf normalization remains Human female. Other body/gender producer inconsistencies remain open. See [scope and native evidence](CRITTER_ARTWORK.md). |
 | Eye-candy resource paths | **Named paths fixed** | The generic loader now includes the effect name and validates the layer. Native original effect artwork is covered; complete effect gameplay remains unfinished. |
 | Historical sparse arrays | **Confirmed code defect** | Packed allocation is indexed by sparse logical slots and the bit mask resets every 31 entries. An owned 32-element vector reproduces misplacement. Current bounded TS readers use explicit keys; no new legacy crash was claimed. |
 | Original ownership/scripts | **Confirmed conversion loss, partially recovered** | Legacy JSON omits membership/parents and attachments. Current recovery repairs reviewed subsets; absence in historical JSON cannot mean empty inventory or no script. |
@@ -70,8 +70,9 @@ stays unknown. No new Wine gameplay or original multiplayer capture was used.
 
 The priority is to extend the bounded import layer with explicit original
 ordinals, tagged IDs, field types, sparse keys and unknown-bit preservation,
-then repair race metadata and migrate remaining resources to complete palette
-atlases with reviewed mappings. Bounded atlas generation, declared palette
+then investigate remaining body/gender metadata and migrate resources to complete
+palette atlases with reviewed mappings. Original Critter-ID import, the verified
+male Elf repair, bounded atlas generation, declared palette
 selection, effect paths and presentation action-frame consumption are now
 implemented. Keep raw import data separate from the engine's reviewed playable
 projection. A parser consuming bytes, an enum matching, and a gameplay feature

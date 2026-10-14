@@ -51,12 +51,14 @@
     "audit:original-headers": "node scripts/audit-original-headers.mts",
     "inspect:art": "npm run build:converter && node scripts/inspect-art.mts",
     "import:art": "npm run build:converter && node scripts/import-art.mts",
+    "recover:critter-artwork": "npm run build:converter && node scripts/recover-critter-artwork.mts",
     "start:perception": "npm run build && node scripts/perception-launch.cts",
     "smoke:perception": "node scripts/perception-launch.cts --smoke-game --smoke-perception",
     "smoke:npc-doors": "node scripts/perception-launch.cts --smoke-game --smoke-npc-doors",
     "smoke:original-ai": "node scripts/electron-launch.cts --smoke-game --smoke-original-ai",
     "smoke:art": "node scripts/electron-launch.cts --smoke-game --smoke-art",
-    "smoke:palettes": "node scripts/electron-launch.cts --smoke-game --smoke-palettes"
+    "smoke:palettes": "node scripts/electron-launch.cts --smoke-game --smoke-palettes",
+    "smoke:critter-art": "node scripts/electron-launch.cts --smoke-game --smoke-critter-art"
   },
   "devDependencies": {
     "@babel/core": "7.29.7",

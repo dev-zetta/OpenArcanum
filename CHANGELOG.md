@@ -13,6 +13,22 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-14
 
+- Added bounded original Critter ART-ID decoding with three-bit body selectors,
+  separate requested/resolved fields, filename normalization and supplied
+  missing-art masks. ID-based imports emit editable visual descriptors and
+  provenance; normalized gender is an explicit renderer opt-in. Guarded recovery
+  correlates original PRO data and changes only the artwork race on 37 male Elf
+  prototypes, preserving gameplay stats, female fallback and edited descriptors.
+  Installed private loose overrides and a pixel-verified Elf Stand atlas without
+  replacing original archives. Native checks witness the ordinary prototype
+  manager, inherited Elf artwork and a preserved Human modder override.
+  Other body/gender producer inconsistencies remain open.
+  Validation: 880 Node tests, 94 UI cases / 804 assertions, TS7 checks,
+  production builds and all native gameplay/checkpoint/renderer/lifecycle checks
+  pass without runtime errors or failed resource requests. All 102 installed
+  private files match the rollback receipt.
+  See [Critter artwork identities and repair](docs/CRITTER_ARTWORK.md).
+
 - Added deterministic, bounded indexed PNG atlas export for all original palette
   slots and stored directions, preserving frame geometry and timing. Explicit
   imports keep provenance/output hashes, preserve edited output and create

@@ -1655,3 +1655,12 @@ reports. Importing and installing resources are separate steps; normal builds
 do neither. `smoke:palettes` uses an isolated private data root and source-derived
 pixel witness; see the [palette import contract](ART_IMPORT.md#palette-atlas-export-and-import)
 and [native fixture command](ART_IMPORT.md#verification).
+
+`import:art -- --archive ZIP --art-id ID --output DIRECTORY` resolves a bounded
+original Critter identity and reads that archive's `art/missing.dat`. It emits
+editable `Visual.json` and identity provenance alongside the atlas.
+`recover:critter-artwork` correlates original PROs and converted prototypes before
+producing narrow artwork corrections; explicit installation stays separate from
+builds. The local 37-prototype repair, PC prefix limitation, native
+`smoke:critter-art` fixture and rollback receipt are documented in
+[CRITTER_ARTWORK](CRITTER_ARTWORK.md).

@@ -26,6 +26,17 @@ test('invalid or absent effect names and unsupported layers fail before loading 
     assert.throws(() => builder.build({ type: 'EyeCandy', name: 'BoxDestroy', layer }), /eye-candy layer/)
   }
 })
+test('resolved Critter identity agrees with importer paths while preserving legacy nonhuman gender behavior', () => {
+  const { decodeCritterArtId } = require('../../asset-converter/dist/src/art/CritterArtId.cjs') as typeof import('../../asset-converter/lib/src/art/CritterArtId.cjs')
+  for (const id of [0x2c002000, 0x24002000, 0x29400000, 0x2a400000, 0x29000600]) {
+    const decoded = decodeCritterArtId(id)
+    assert.equal(builder.build(decoded.visual), decoded.resourcePath)
+  }
+  const legacy = { type: 'Critter', race: 'Dwarf', gender: 'Female', armor: 'Underwear', shield: 'None', weapon: 'Unarmed', animation: 'Stand' }
+  assert.equal(builder.build(legacy), 'Critter/Dwarf/Male/Underwear/None/Unarmed/Stand')
+  assert.equal(builder.build({ ...legacy, artIdentityVersion: 1 }), 'Critter/Dwarf/Female/Underwear/None/Unarmed/Stand')
+  assert.throws(() => builder.build({ ...legacy, artIdentityVersion: 2 }), /identity version/)
+})
 test('local original named eye-candy paths resolve actual metadata and stage records in the converted archive',
   { skip: !fs.existsSync(path.resolve(__dirname, '../../../local-data/archives/Gfx.zip')) }, async () => {
     const StreamZip = require('node-stream-zip') as typeof import('node-stream-zip')

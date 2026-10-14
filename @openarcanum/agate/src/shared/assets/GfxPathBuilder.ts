@@ -69,7 +69,10 @@ export default class GfxPathBuilder {
         base += `${data.name}` // ok
         break
       case Gfx.Types.Critter: {
-        let gender = data.race === `Human` ? data.gender : `Male`
+        if (data.artIdentityVersion !== undefined && data.artIdentityVersion !== 1) throw new Error('Unsupported resolved art identity version')
+        // Newly imported identities carry canonical filename gender, including
+        // shared Both art. Legacy nonhuman Female metadata is known lossy.
+        const gender = data.artIdentityVersion === 1 || data.race === `Human` ? data.gender : `Male`
         base += `${data.race}/${gender}/${data.armor}/${data.shield}/${data.weapon}/${data.animation}`
         break
       }

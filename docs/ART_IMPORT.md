@@ -4,8 +4,9 @@ The active converter has a bounded 8-bpp ART reader and deterministic PNG atlas
 generation for every stored palette and direction. The renderer selects declared
 original palette slots, consumes action-frame metadata and resolves complete
 named eye-candy paths. This extends the [original format audit](ORIGINAL_FORMATS.md).
-Bulk resource migration, original recoloring and the legacy Elf metadata issue
-remain unfinished.
+Bulk resource migration and original recoloring remain unfinished. The subsequent
+[Critter identity work](CRITTER_ARTWORK.md) repairs the verified male Elf metadata
+defect and adds original-ID import; other body/gender inconsistencies remain open.
 
 ## Binary reader
 
@@ -129,7 +130,10 @@ npm run import:art -- --archive local-data/unpacked_data.zip \
   --output local-data/art-imports/elf-attack
 ```
 
-Alternatively, supply `--file FILE.ART`. The output contains
+Alternatively, supply `--file FILE.ART`. Critter identities can use
+`--archive ZIP --art-id ID` to resolve the source and resource path with that
+archive's `missing.dat`; see [identity import](CRITTER_ARTWORK.md#import-directly-from-an-original-id).
+The output contains
 `Gfx/2D/<resource>/Meta.json`, `<slot>/<direction>/Stage.json` and `Sprite.png`,
 plus `Import.json` with source provenance, content identity and output hashes.
 The resource path is an explicit reviewed mapping. Reimporting the identical
@@ -220,17 +224,17 @@ loads the original BoxDestroy effect and Elf Attack artwork as presentation-only
 sprites, checks the metadata frame-7 callback, native pause/resume, replacement
 and cleanup. It sends no authoritative gameplay effects or actor movement.
 
-Validated on 2026-10-14: **849 Node tests**, **94 UI cases / 804 assertions**,
-the production build and all strict TS7 checks passed (512 authored files plus
-2,399 private script modules). Native palette/artwork checks, Bates patrols, NPC door traversal,
+Validated on 2026-10-14: **880 Node tests**, **94 UI cases / 804 assertions**,
+the production build and TS7 checks passed (520 authored files plus
+2,399 private script modules). Native Critter identity/palette/artwork checks, Bates patrols, NPC door traversal,
 perception, follow/wait, Workshop AI/scripts, Bates scripts, complete
 Workshop/Bates gameplay/checkpoints and desktop/session lifecycle checks passed.
 The native reports contain no runtime errors or failed resource requests;
 renderer pixel checks report `glError: 0`. The original `01162` door witness
 also passes both default-action outcomes. The artwork screenshot was inspected.
-Private reports/logs for the current delivery are under
-`local-data/test-results/2026-10-14-art-palettes/`; the preceding reader/presentation
-delivery is retained under `2026-10-14-art-presentation/`.
+Current private reports/logs are under
+`local-data/test-results/2026-10-14-critter-art/`; prior palette and reader evidence
+remains under `2026-10-14-art-palettes/` and `2026-10-14-art-presentation/`.
 
 Unconverted legacy resources still display slot 0. New declared resources can
 select their exported original slots. Private pixel verification covers all
@@ -239,6 +243,8 @@ Elf Axe Stand and a sparse `[0,2,3]` HalfOgre Stand: 88 PNG sheets independently
 decoded by Pillow. Source colors, transparency and signed geometry match, and
 all 120 Elf palette-0 frames also match the legacy GIFs at every opaque pixel.
 These three mappings do not establish general filename/art-ID coverage.
+The subsequent [Critter identity work](CRITTER_ARTWORK.md) adds 32 verified
+palette/direction projections for Elf Underwear Stand and a bounded ID resolver.
 
 The native `npm run smoke:palettes` scenario expects private exported resources
 and `Gfx/PaletteWitness.json` in its data root. The witness supplies source-derived
@@ -256,7 +262,7 @@ The fixture is isolated from the active local data and creates no game entities
 or authoritative effects. Native reports and pixel evidence stay private under
 `local-data/test-results/2026-10-14-art-palettes/`.
 
-Bulk import/mapping, Elf/body JSON repair, remaining original blit/effect behavior,
+Bulk import/mapping, remaining body/gender JSON repair, original blit/effect behavior,
 root motion, dynamic palettes and authoritative combat action timing remain
 separate work. Palette-only textures are presentation data and do not change
 authority save identity; import output hashes are their separate provenance.

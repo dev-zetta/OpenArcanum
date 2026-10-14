@@ -25,6 +25,9 @@ export interface VisualClass {
   /** Explicit original palette slot 0..3, overriding variant. Nonzero slots
    * require an atlas paletteSlots declaration; roofs/tiles currently use 0. */
   palette?: number
+  /** Resolved source-art projection. Explicit gender is honored; no fields are
+   * decoded or corrected at runtime. Legacy descriptors omit this marker. */
+  artIdentityVersion?: 1
   [key: string]: unknown
 }
 export interface VisualRender { alpha?: number; color?: string | number; scale?: string | number; flags: Flags }
