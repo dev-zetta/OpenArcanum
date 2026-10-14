@@ -1,5 +1,7 @@
 # Development status
 
+The [Travel workshop](../examples/travel-workshop/README.md) adds a persistent camp/expedition world within the same server and socket. Actor/items retain exact identities; carried gear, doors, quests, combat consequences, inactive-map AI and scripts/timers survive both directions and world checkpoints. Run `npm run start:travel` or `npm run smoke:travel -- --show --game-lifecycle`. Current checkpoints are schema **14** / rules **v19**; [travel](TRAVEL.md) documents authoring, original stair operands and the remaining campaign/streaming/follower gaps.
+
 ## Authoritative melee combat
 
 The [Combat workshop](../examples/combat-workshop/README.md) adds a server-owned real-time encounter, weapon/armor effects, HP/fatigue, active critical chances with explicit owned outcomes, Utility/BT pursuit and strikes, and once-only encounter XP. Pending attacks, RNG and AI restore together under schema **13** / rules **v18**, protocol **3**. Run `npm run start:combat` or `npm run smoke:combat -- --show --game-lifecycle`. Retail combat coverage remains incomplete; see [combat evidence and limits](COMBAT.md). Native Linux checks witness equipment, attack/cancel, exact pending-action replay, victory/death, once-only XP, observers and teardown. Unconscious recovery has kernel/UI coverage; this seeded native encounter did not produce it.
@@ -1700,3 +1702,47 @@ AirElemental weapon corrections with full NPC validation. Sixteen inherited
 prototype variants and Stand/Walk/restoration are covered by the current
 `smoke:monster-art` fixture. See [ELEMENTAL_ARTWORK](ELEMENTAL_ARTWORK.md) for
 reproducible commands, the required Air Walk alias, installation and rollback.
+
+
+## World travel validation on October 14, 2026
+
+The final full Node suite passes **1,056 tests**, with no failures, skips or
+cancellations. The UI suite passes **109 cases / 927 assertions**. Strict TS7
+checks and the production build include all 2,399 private converted scripts,
+plus the owned inventory and travel server/client modules.
+
+The native Travel workshop uses **56 genuine UI inputs**, preserves the same
+server PID/socket, player and five portable ECS instances, and finishes in Camp
+with exactly 300 XP. It witnesses original-state door/Off effects, a delayed
+message while away, active-only observer projections, guardian death, the relic
+quest, cross-map container transfer/drop/pickup and complete world checkpoint
+restoration. Ownership, doors, per-map AI, combat and scripts match the saved
+world exactly after load. Disconnect, reload, fresh-host and process cleanup are
+verified. The final travel report has no runtime errors or failed requests.
+
+Focused regressions cover delayed-teleport movement interruption, unsupported
+operation rollback, Scenery default suppression, blocked landings, cross-map
+attack denial, background patrol/door behavior, late checkpoint commit failure,
+stale private events/async loads and held ground-sprite cleanup. Combat deaths
+request a private progression refresh; XP is never predicted by the client.
+
+Original-data checks inspect 81 registry/PRP/JMP files and reconstruct all 45 jump
+records byte-exactly. Actual recovered Bates 01267/01266 Use attachments execute
+both directions headlessly and preserve world checkpoints. Private diagnostic
+inputs and reports stay under `local-data/research/travel-2026-10-14/` and
+`local-data/test-results/2026-10-14-travel/`; earlier diagnostic failures remain
+in separate attempt folders. See [travel](TRAVEL.md) and [map formats](formats/MAPS.md).
+
+The native private Bates world also passes: both actual stair sprites are
+clicked, 01267 reaches level 1 at `[92,104]`, 01266 returns to level 2 at `[91,99]`,
+and load restores the level-1 checkpoint. The same socket and all **58 original
+item instances** survive. Artwork/active roots, a late observer on the current
+map, disconnect/reload, fresh-host entry map and child reaping are checked, with
+no runtime errors or failed requests. A private single-rotation candle-stand
+correction is backed by source SEC/ART geometry and executable aliasing.
+
+This check also exposed and fixed stale source interaction UI that kept Save
+disabled after a scripted map switch. Two UI regressions cover map reset and
+ground/conversation replacement. Lifecycle verification now distinguishes the
+current map from the session's configured entry map. These are implementation
+witnesses; a Wine runtime comparison and complete retail travel remain open.

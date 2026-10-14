@@ -11,6 +11,7 @@
     }
   },
   "include": [
-    "examples/inventory-workshop/scripts/**/*.ts"
+    "examples/inventory-workshop/scripts/**/*.ts",
+    "examples/travel-workshop/scripts/**/*.ts"
   ]
 }

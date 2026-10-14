@@ -58,6 +58,9 @@ export default class Scene {
   declare camera: Camera
   declare isometric: Isometric
   declare iso: Projector
+  private activeMap?: GameMap
+  private mapRoofs = new Map<GameMap, RoofLayer>()
+  private renderedSectors = new WeakSet<Sector>()
 
 
   /**
@@ -339,6 +342,7 @@ export default class Scene {
     //this.player = this.add.sprite(center.x, center.y, 'pointer');
     //this.player.setDepth(1);
 
+    if (this.client.deferMapAttachment || this.client.map && this.client.map !== map) return
     this.setCameraLocation(map.getCenterLocation())
 
     this.mapReady = this.addMap(map)
@@ -415,6 +419,7 @@ export default class Scene {
    * @returns {Promise<void>}
    */
   async onNewDynamicEntity(entity: Entity) {
+    if (this.client.deferMapAttachment || entity.map && this.client.map && entity.map !== this.client.map) return
     await this.onNewEntity(entity)
     if (this.client.stopped) return
 
@@ -506,22 +511,31 @@ export default class Scene {
    */
   async addMap(map: GameMap) {
     lll(`Placing to scene: ${map.path}`)
+    this.mapRoofs ||= new Map(); this.renderedSectors ||= new WeakSet()
+    if (this.activeMap && this.activeMap !== map) this.retireMap(this.activeMap, this.client.player)
     if (this.lightLayer) this.lightLayer.destroy()
     this.lightLayer = null
-
-    let rootGroup = this.newGroup()
-    map.rootGroup = rootGroup
-    map.litGroup = this.newGroup(rootGroup)
-    map.tileGroup = this.newGroup(map.litGroup)
-    map.objectGroup = this.newGroup(map.litGroup)
-    this.roofLayer = new RoofLayer(this, map)
+    this.activeMap = map
+    if (!map.rootGroup || map.rootGroup.destroyed) {
+      map.rootGroup = this.newGroup()
+      map.litGroup = this.newGroup(map.rootGroup)
+      map.tileGroup = this.newGroup(map.litGroup)
+      map.objectGroup = this.newGroup(map.litGroup)
+      this.mapRoofs.set(map, new RoofLayer(this, map))
+    } else this.renderer.stage.addChild(map.rootGroup)
+    map.rootGroup.visible = true
+    map.rootGroup.eventMode = 'passive'
+    this.roofLayer = this.mapRoofs.get(map)!
+    this.roofLayer.lastLocation = null
 
     let sectors = map.getActiveSectors()
 
     let sortGroups = []
     for (let sector of sectors) {
+      if (this.renderedSectors.has(sector)) continue
       await this.addSector(sector, map.tileGroup, map.objectGroup)
       await this.roofLayer.addSector(sector as unknown as RoofSector)
+      this.renderedSectors.add(sector)
       sortGroups.push((sector as ClientSector).staticGroup)
     }
     await this.addMapLighting(map, sectors)
@@ -540,6 +554,19 @@ export default class Scene {
     //sortGroups(sortGroups)
 
     // map.rootGroup = rootGroup
+  }
+
+  /** Retain cached geometry and shared atlas textures for a later visit. */
+  retireMap(map: GameMap, player?: Entity): void {
+    player?.visual?.classes.current?.sprite?.iso.removeFromParent()
+    if (this.lightLayer) this.lightLayer.destroy()
+    this.lightLayer = null
+    if (map.rootGroup) {
+      map.rootGroup.visible = false
+      map.rootGroup.eventMode = 'none'
+      map.rootGroup.removeFromParent()
+    }
+    if (this.activeMap === map) this.activeMap = undefined
   }
 
   async addMapLighting(map: GameMap, sectors: Sector[]) {
@@ -729,11 +756,13 @@ export default class Scene {
    * @param target
    */
   async addEntity(entity: Entity, target: Container) {
+    const activeMap = this.client.map
     // Inventory objects carry the owner's world location. They are retained in
     // the ECS, but their ground graphics must not be displayed on the floor.
     if (entity.ground === false || (entity.scriptOff ?? entity.base.flags.has('Off')) || entity.base.flags.has('Destroyed') ||(
          entity.ground !== true && entity.base.flags.hasAny(['Inventory']))) return
     await this.onNewEntity(entity)
+    if (target.destroyed || this.client.stopped || this.client.map !== activeMap || entity.map && this.client.map && entity.map !== this.client.map) return
 
     let baseComponent = entity.base
     let location = baseComponent.location

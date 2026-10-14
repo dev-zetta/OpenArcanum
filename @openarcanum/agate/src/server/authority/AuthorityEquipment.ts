@@ -1,6 +1,7 @@
 import { EQUIPMENT_SLOTS, EQUIPMENT_LOCATIONS, isEquipmentSlot, type EquipmentSlot, type ParsedEquipmentRules,
   type EquipmentItemDefinition, type EquipmentState, type EquipmentView, type EquipmentAppearance } from '../../shared/equipment/Equipment'
 import { validAttributes, type Attributes } from '../../shared/character/NeutralStats'
+import { sameAuthorityWorld, activeAuthorityMap } from './AuthorityWorldScope'
 import { exactKeys, record, type AuthorityMap, type AuthorityEntity, type ActorEntity, type Transaction } from './AuthorityTypes'
 import InventoryOwnership, { prepareOwnWrites, type InventoryItem, type ItemRecord } from './InventoryOwnership'
 import CharacterProgression, { type ProgressionState } from './CharacterProgression'
@@ -36,14 +37,15 @@ export default class AuthorityEquipment {
   private readonly baseline: EquipmentAppearance | undefined
   private disposed = false
   readonly supported: boolean
-  constructor(private readonly map: AuthorityMap, private readonly ownership: InventoryOwnership,
+  private get map(): AuthorityMap { return activeAuthorityMap(this.bindingMap) }
+  constructor(private readonly bindingMap: AuthorityMap, private readonly ownership: InventoryOwnership,
     private readonly progression: CharacterProgression, private readonly rules: ParsedEquipmentRules | null) {
     this.actor = ownership.actor; this.actorPrototype = this.actor.base.prototype; this.critter = this.actor.critter; this.visual = this.actor.visual
     const optedIn = this.critter?.equipmentSupported === true
     this.supported = rules !== null && optedIn
     if (!rules && optedIn) throw failure('EQUIPMENT_UNAVAILABLE', 'Authored equipment requires its rules catalog')
     if (!rules || !optedIn) return
-    if ( this.actor.sourcePath !== rules.actorId || this.actor.map !== map || this.actor.base.type !== 'Pc' || progression.actor !== this.actor) {
+    if ( this.actor.sourcePath !== rules.actorId || !sameAuthorityWorld(this.bindingMap, this.actor.map) || this.actor.base.type !== 'Pc' || progression.actor !== this.actor) {
       throw failure('EQUIPMENT_UNAVAILABLE', 'Equipment requires the explicitly authored neutral actor')
     }
     this.attributes()
@@ -58,7 +60,7 @@ export default class AuthorityEquipment {
     this.baseline = Object.freeze({ armor: current.armor, variant: current.variant === undefined ? 0 : current.variant as number, weapon: 'Unarmed', shield: 'None' })
     for (const definition of rules.items) {
       const item = ownership.items.get(definition.id)
-      if (!item || !item.movable || !ownership.equipmentSupported(item.entity) || item.entity.map !== map ||
+      if (!item || !item.movable || !ownership.equipmentSupported(item.entity) || item.entity.map !== item.initialMap || !sameAuthorityWorld(this.bindingMap, item.entity.map) ||
         (definition.weapon ? item.type !== 'Weapon' : item.type !== 'Armor')) throw failure('EQUIPMENT_UNAVAILABLE', 'Equipment catalog item is absent, immovable or has an incompatible original type')
       const typed = item.entity as AuthorityEntity & { weapon?: unknown; armor?: unknown }
       this.definitions.set(definition.id, definition)
@@ -80,14 +82,14 @@ export default class AuthorityEquipment {
       return
     }
     if (!this.rules || this.actor.sourcePath !== this.rules.actorId || this.actor.base.type !== 'Pc' || this.actor.base.prototype !== this.actorPrototype ||
-      this.actor.critter !== this.critter || this.actor.visual !== this.visual || this.actor.map !== this.map ||
+      this.actor.critter !== this.critter || this.actor.visual !== this.visual || !sameAuthorityWorld(this.bindingMap, this.actor.map) ||
       this.map.entityManager.entities.get(this.actor.id) !== this.actor || this.critter?.equipmentSupported !== true) throw failure()
     const current = this.visual?.getCurrent() as Record<string, unknown> | undefined | null
     if (!current || current.armor !== this.baseline!.armor || (current.variant ?? 0) !== this.baseline!.variant || current.weapon !== 'Unarmed' || current.shield !== 'None') throw failure()
     for (const [id, bound] of this.bound) {
       const typed = bound.entity as AuthorityEntity & { weapon?: unknown; armor?: unknown }
       if (this.ownership.items.get(id) !== bound.record || bound.record.entity !== bound.entity || bound.entity.item !== bound.item ||
-        bound.entity.map !== this.map || bound.entity.sourcePath !== id || this.map.entityManager.entities.get(bound.entity.id) !== bound.entity ||
+        bound.entity.map !== bound.record.initialMap || !sameAuthorityWorld(this.bindingMap, bound.entity.map) || bound.entity.sourcePath !== id || this.map.entityManager.entities.get(bound.entity.id) !== bound.entity ||
         !bound.record.movable || !this.ownership.equipmentSupported(bound.entity) || typed.weapon !== bound.weapon || typed.armor !== bound.armor ||
         componentIdentity(bound.entity) !== bound.identity) throw failure('EQUIPMENT_UNAVAILABLE', 'Equipment content changed after binding')
     }

@@ -1,5 +1,6 @@
 import { failure as error, position, samePosition as same, near, type AuthorityEntity, type AuthorityMap, type DoorEntity, type ContainerEntity, type Position, type PendingUse, type PreparedUse, type UseResult, type Outcome, type Failure, type Transaction } from './AuthorityTypes'
 import Location from '../../shared/Location'
+import { authorityEntities, activeAuthorityMap, sameAuthorityWorld } from './AuthorityWorldScope'
 import { prepareOwnWrites } from './InventoryOwnership'
 
 const HIDDEN_FLAGS = ['DontDraw', 'Off', 'Destroyed', 'Inventory']
@@ -25,19 +26,20 @@ const flagsOf = (component: { flags?: Iterable<string> } | undefined) => [...(co
  * therefore requires an explicit authored keyUseSupported marker. Scripts,
  * timed locks, magic, jams and damage remain outside this slice.
  */
-interface DoorState { id: string; entity: DoorEntity; open: boolean; openFrame: number; closedFrame: number; artSupported: boolean; originalFlags: string[]; keyId: number; keyUseMarker?: boolean; initialOpen: boolean }
+interface DoorState { map: AuthorityMap; id: string; entity: DoorEntity; open: boolean; openFrame: number; closedFrame: number; artSupported: boolean; originalFlags: string[]; keyId: number; keyUseMarker?: boolean; initialOpen: boolean }
 interface DoorPolicy { locked: boolean; code?: string; message?: string }
 export default class DoorInteractions {
-  declare map: AuthorityMap
+  readonly bindingMap: AuthorityMap
+  get map(): AuthorityMap { return activeAuthorityMap(this.bindingMap) }
   declare canUseKey: (actor: AuthorityEntity, keyId: number) => boolean
   declare canEverUseKey: (keyId: number) => boolean
   declare states: Map<string, DoorState>
   constructor(map: AuthorityMap, { canUseKey = () => false, canEverUseKey = () => false }: { canUseKey?: (actor: AuthorityEntity, keyId: number) => boolean; canEverUseKey?: (keyId: number) => boolean } = {}) {
-    this.map = map
+    this.bindingMap = map
     this.canUseKey = canUseKey
     this.canEverUseKey = canEverUseKey
     this.states = new Map()
-    for (const entity of map.entityManager.entities.values()) {
+    for (const entity of authorityEntities(map)) {
       if (!this.isDoor(entity) || !entity.sourcePath) continue
       const visual = entity.visual.getCurrent()
       const side = visual.side ?? 0
@@ -46,7 +48,7 @@ export default class DoorInteractions {
       const stage = visual.stage ?? 0
       const frame = typeof stage === 'string' ? DIRECTIONS.indexOf(stage) : stage
       const artSupported = [0, 2, 4, 6].includes(rotation) && Number.isInteger(frame) && frame >= 0 && frame <= 6
-      const state: DoorState = { initialOpen: artSupported && frame !== 0, id: entity.sourcePath, entity, open: artSupported && frame !== 0,
+      const state: DoorState = { map: entity.map, initialOpen: artSupported && frame !== 0, id: entity.sourcePath, entity, open: artSupported && frame !== 0,
         openFrame, closedFrame: 0, artSupported, originalFlags: flagsOf(entity.portal),
         keyId: entity.portal.keyID, keyUseMarker: entity.portal.keyUseSupported }
       state.initialOpen = state.open
@@ -57,14 +59,14 @@ export default class DoorInteractions {
   }
 
   isDoor(entity: AuthorityEntity): entity is DoorEntity {
-    return !!(entity.map === this.map && entity.base?.type === 'Portal' && entity.portal &&
+    return !!(sameAuthorityWorld(this.bindingMap, entity.map) && entity.base?.type === 'Portal' && entity.portal &&
       entity.visual?.getCurrent()?.category === 'Door' &&
       !entity.base.flags.hasAny(HIDDEN_FLAGS))
   }
 
   present(state: DoorState) {
     return this.map.entityManager.entities.get(state.entity.id) === state.entity &&
-      state.entity.sourcePath === state.id && this.isDoor(state.entity)
+      state.entity.map === state.map && state.entity.sourcePath === state.id && this.isDoor(state.entity)
   }
 
   policy(state: DoorState): DoorPolicy {
@@ -94,7 +96,7 @@ export default class DoorInteractions {
   }
 
   snapshots() {
-    return [...this.states.values()].filter(state => this.present(state))
+    return [...this.states.values()].filter(state => state.entity.map === this.map && this.present(state))
       .sort((a, b) => a.id.localeCompare(b.id)).map(state => {
         const policy = this.policy(state)
         return { id: state.id, kind: 'door', label: 'Door', location: position(state.entity),
@@ -148,7 +150,7 @@ export default class DoorInteractions {
 
   prepare(targetId: string, actor: AuthorityEntity): Outcome<PreparedUse> {
     const state = this.states.get(targetId)
-    if (!state || !this.present(state)) return error('UNKNOWN_TARGET', 'No supported visible door has that converted entry id')
+    if (!state || actor.map !== this.map || state.entity.map !== actor.map || !this.present(state)) return error('UNKNOWN_TARGET', 'No supported visible door has that converted entry id')
     const policy = this.policy(state)
     if (policy.code) return error(policy.code, policy.message!)
     if (policy.locked && !state.open && !this.canUseKey(actor, state.keyId)) {
@@ -172,9 +174,9 @@ export default class DoorInteractions {
     return { path, pending: { targetId, entity: state.entity, location, expectedOpen: state.open } }
   }
 
-  prepareApply(pending: PendingUse, actor: AuthorityEntity): Outcome<UseResult & { transaction: Transaction }> {
+  prepareApply(pending: PendingUse, actor: AuthorityEntity, geometry: AuthorityMap = this.map): Outcome<UseResult & { transaction: Transaction }> {
     const state = this.states.get(pending.targetId)
-    if (!state || !this.present(state) || state.entity !== pending.entity ||
+    if (!state || !sameAuthorityWorld(this.bindingMap, geometry) || actor.map !== geometry || state.entity.map !== geometry || !this.present(state) || state.entity !== pending.entity ||
         !same(position(state.entity), pending.location) || state.open !== pending.expectedOpen) {
       return error('TARGET_CHANGED', 'Door changed or disappeared during the approach')
     }
@@ -191,7 +193,7 @@ export default class DoorInteractions {
       // Prevent closing through any live world object, including the controlled
       // actor. Tile terrain/walls stay owned by GameMap's collision policy.
       const occupied = [...this.map.entityManager.entities.values()].some(entity =>
-        entity !== state.entity && entity.map === this.map && entity.base &&
+        entity !== state.entity && entity.map === actor.map && entity.base &&
         !(entity.scriptOff ?? entity.base.flags.has('Off')) && !entity.base.flags.hasAny(['Destroyed', 'Inventory', 'NoBlock']) &&
         ['Pc', 'Npc', 'Scenery', 'Container', 'Portal'].includes(entity.base.type) &&
         same(position(entity), pending.location))

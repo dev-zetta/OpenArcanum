@@ -4,6 +4,7 @@ import type CharacterProgression from './CharacterProgression'
 import type { QuestState } from './CharacterProgression'
 import { randomBytes } from 'node:crypto'
 import Location from '../../shared/Location'
+import { authorityEntities, activeAuthorityMap, sameAuthorityWorld } from './AuthorityWorldScope'
 import { prepareOwnWrites } from './InventoryOwnership'
 import { MAX_QUEST_EXPERIENCE } from './CharacterProgression'
 
@@ -20,7 +21,7 @@ interface QuestDefinition { id: string; title: string; activeText: string; compl
 interface Quest { definition: Readonly<QuestDefinition>; status: QuestState['status']; completionAttainable?: boolean }
 interface DialogueOption { id: string; text: string; effect: 'close' | 'start' | 'complete'; condition?: Readonly<{ kind: 'held-item'; itemId: string }> }
 interface DialogueNode { id: Stage; text: string; options: readonly DialogueOption[] }
-interface ConversationTarget { id: string; entity: NpcEntity; npc: NpcEntity['npc']; prototypeId: number; marker?: boolean; conversationId: string; questId: string; label: string; nodes: Map<Stage, DialogueNode> }
+interface ConversationTarget { map: AuthorityMap; id: string; entity: NpcEntity; npc: NpcEntity['npc']; prototypeId: number; marker?: boolean; conversationId: string; questId: string; label: string; nodes: Map<Stage, DialogueNode> }
 interface ActiveConversation { conversationId: string; targetId: string; socket: object; actor: AuthorityEntity; nodeId: Stage; status: QuestState['status']; location: Position; options: Set<string> }
 export interface ReplyCommand { conversationId: string; targetId: string; optionId: string }
 export interface DialogueResult { kind: string; targetId: string; closed: boolean; conversationId?: string; nodeId?: Stage; speaker?: string; text?: string; options?: { id: string; text: string }[]; journal: ReturnType<ConversationInteractions['journal']>; character: ReturnType<CharacterProgression['view']> }
@@ -30,7 +31,8 @@ const stage = (value: unknown): value is Stage => typeof value === 'string' && S
  * XP rewards share the quest transaction; item rewards remain unsupported.
  * Dialogue sessions, character state and journal text stay owner-private. */
 export default class ConversationInteractions {
-  declare map: AuthorityMap
+  readonly bindingMap: AuthorityMap
+  get map(): AuthorityMap { return activeAuthorityMap(this.bindingMap) }
   declare ownership: InventoryOwnership
   declare targets: Map<string, ConversationTarget>
   declare quests: Map<string, Quest>
@@ -39,7 +41,7 @@ export default class ConversationInteractions {
   declare sessionPrefix: string
   declare progression: CharacterProgression | undefined
   constructor(map: AuthorityMap, ownership: InventoryOwnership, document: unknown = null, { progression }: { progression?: CharacterProgression } = {}) {
-    this.map = map
+    this.bindingMap = map
     this.ownership = ownership
     this.targets = new Map()
     this.quests = new Map()
@@ -52,7 +54,7 @@ export default class ConversationInteractions {
   }
 
   load(document: unknown) {
-    const entities = [...this.map.entityManager.entities.values()].filter(entity => entity.map === this.map)
+    const entities = authorityEntities(this.bindingMap)
     const marked = entities.filter(entity => entity.npc?.conversationSupported === true)
     if (document === null || document === undefined) {
       if (marked.length) throw new Error('Authored NPC conversation rules are missing')
@@ -110,7 +112,7 @@ export default class ConversationInteractions {
       const quest = this.quests.get(conversation.questId)!
       quest.completionAttainable = nodes.get('active')!.options.filter(option => option.effect === 'complete')
         .some(option => this.ownership.items.get(option.condition!.itemId)!.movable === true)
-      this.targets.set(conversation.targetId, { id: conversation.targetId, entity, npc: entity.npc,
+      this.targets.set(conversation.targetId, { map: entity.map, id: conversation.targetId, entity, npc: entity.npc,
         prototypeId: entity.base.prototype, marker: entity.npc.conversationSupported,
         conversationId: conversation.id, questId: conversation.questId, label: conversation.label, nodes })
       conversationIds.add(conversation.id); questIds.add(conversation.questId)
@@ -119,7 +121,7 @@ export default class ConversationInteractions {
   }
 
   isNpc(entity: AuthorityEntity): entity is NpcEntity {
-    return !!(entity?.map === this.map && entity.base?.type === 'Npc' && entity.npc && entity.critter &&
+    return !!(entity && sameAuthorityWorld(this.bindingMap, entity.map) && entity.base?.type === 'Npc' && entity.npc && entity.critter &&
       !entity.base.flags.hasAny(HIDDEN_FLAGS))
   }
 
@@ -131,13 +133,13 @@ export default class ConversationInteractions {
   }
 
   snapshots() {
-    return [...this.targets.values()].filter(state => this.present(state)).sort((a, b) => a.id.localeCompare(b.id))
+    return [...this.targets.values()].filter(state => state.entity.map === this.map && this.present(state)).sort((a, b) => a.id.localeCompare(b.id))
       .map(state => ({ id: state.id, kind: 'conversation', label: state.label, location: position(state.entity) }))
   }
 
   prepare(targetId: string, actor: AuthorityEntity): Outcome<PreparedUse> {
     const state = this.targets.get(targetId)
-    if (!state || !this.present(state)) return error('UNKNOWN_TARGET', 'No supported authored conversation target has that id')
+    if (!state || actor.map !== this.map || state.entity.map !== actor.map || !this.present(state)) return error('UNKNOWN_TARGET', 'No supported authored conversation target has that id')
     const location = position(state.entity), origin = position(actor)
     let path: Position[] | undefined
     if (near(origin, location)) path = [origin]
@@ -154,7 +156,7 @@ export default class ConversationInteractions {
 
   apply(pending: PendingUse, actor: AuthorityEntity): Outcome<UseResult> {
     const state = this.targets.get(pending.targetId)
-    if (!state || !this.present(state) || state.entity !== pending.entity || !same(position(state.entity), pending.location)) {
+    if (!state || actor.map !== this.map || state.entity.map !== actor.map || !this.present(state) || state.entity !== pending.entity || !same(position(state.entity), pending.location)) {
       return error('TARGET_CHANGED', 'Conversation target changed or disappeared during the approach')
     }
     if (!near(position(actor), pending.location)) return error('OUT_OF_RANGE', 'Actor must reach a cardinal neighbor of the conversation target')
@@ -163,7 +165,7 @@ export default class ConversationInteractions {
 
   target(targetId: string, actor: AuthorityEntity): Outcome<{ state: ConversationTarget }> {
     const state = this.targets.get(targetId)
-    if (!state || !this.present(state)) return error('UNKNOWN_TARGET', 'No supported authored conversation target has that id')
+    if (!state || actor.map !== this.map || state.entity.map !== actor.map || !this.present(state)) return error('UNKNOWN_TARGET', 'No supported authored conversation target has that id')
     if (!near(position(actor), position(state.entity))) return error('OUT_OF_RANGE', 'Actor must reach a cardinal neighbor of the conversation target')
     return { state }
   }

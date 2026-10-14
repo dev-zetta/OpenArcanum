@@ -1,0 +1,10 @@
+{
+  "format": "openarcanum-ai-packets",
+  "version": 1,
+  "packets": [
+    {
+      "id": 0,
+      "canOpenDoors": true
+    }
+  ]
+}

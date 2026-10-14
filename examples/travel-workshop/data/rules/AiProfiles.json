@@ -1,0 +1,76 @@
+{
+  "format": "openarcanum-ai-profiles",
+  "version": 1,
+  "profiles": [
+    {
+      "id": "travel:camp-patroller",
+      "objectId": "Travel camp/Sector/0/0/Npc/owned-travel-patroller.mob.json",
+      "home": [
+        10,
+        9
+      ],
+      "waypoints": [
+        [
+          10,
+          9
+        ],
+        [
+          11,
+          9
+        ],
+        [
+          11,
+          10
+        ],
+        [
+          10,
+          10
+        ]
+      ],
+      "stepGameMs": 4000,
+      "waypointWaitGameMs": 8000,
+      "thinkGameMs": 1000,
+      "leash": 3,
+      "switchMargin": 0.15,
+      "minCommitGameMs": 2000,
+      "companion": {
+        "ownerId": "0",
+        "label": "Camp patroller",
+        "followDistance": 2,
+        "commandRange": 32
+      }
+    },
+    {
+      "id": "travel:expedition-guardian",
+      "objectId": "Travel expedition/Sector/0/0/Npc/owned-travel-hostile.mob.json",
+      "home": [
+        9,
+        5
+      ],
+      "waypoints": [
+        [
+          9,
+          5
+        ]
+      ],
+      "stepGameMs": 4000,
+      "waypointWaitGameMs": 8000,
+      "thinkGameMs": 1000,
+      "leash": 12,
+      "switchMargin": 0.15,
+      "minCommitGameMs": 2000,
+      "combat": {
+        "targetId": "0"
+      },
+      "perception": {
+        "targetIds": [
+          "0"
+        ],
+        "range": 3,
+        "senseGameMs": 1000,
+        "lastSeenGameMs": 96000,
+        "investigateWaitGameMs": 16000
+      }
+    }
+  ]
+}

@@ -23,7 +23,7 @@ export default class AiDoorActions implements AiDoorNavigation {
   canRestorePending(actor: AuthorityEntity, target: AiDoorTarget): boolean {
     const state = this.doors.states.get(target.id)
     if (this.map.entityManager.entities.get(actor.id) !== actor || actor.map !== this.map || actor.base.type !== 'Npc' ||
-      !integer(actor.npc?.aiData) || this.packets.get(actor.npc.aiData) !== true || !state || !this.doors.present(state) ||
+      !integer(actor.npc?.aiData) || this.packets.get(actor.npc.aiData) !== true || !state || state.entity.map !== this.map || !this.doors.present(state) ||
       !samePosition(position(state.entity), target.location)) return false
     const policy = this.doors.policy(state)
     return !policy.code && !policy.locked
@@ -32,7 +32,7 @@ export default class AiDoorActions implements AiDoorNavigation {
     const tile = this.map.getTile(x, y)
     const portals = tile?.Portal
     if (!portals || typeof portals !== 'object') return null
-    const candidates = [...this.doors.states.values()].filter(state => this.doors.present(state) &&
+    const candidates = [...this.doors.states.values()].filter(state => state.entity.map === this.map && this.doors.present(state) &&
       state.entity.base.location.x === x && state.entity.base.location.y === y && portals[state.entity.id] === state.entity)
     if (candidates.length !== 1) return null
     return { id: candidates[0].id, location: [x, y] }
@@ -65,11 +65,11 @@ export default class AiDoorActions implements AiDoorNavigation {
   }
   ensureOpen(actor: AuthorityEntity, target: AiDoorTarget): Outcome<{ opened: boolean }> {
     const state = this.doors.states.get(target.id)
-    if (!state || !this.doors.present(state) || !samePosition(position(state.entity), target.location)) return failure('TARGET_CHANGED', 'NPC door target changed')
+    if (!state || state.entity.map !== this.map || !this.doors.present(state) || !samePosition(position(state.entity), target.location)) return failure('TARGET_CHANGED', 'NPC door target changed')
     if (!this.actorPresent(actor) || !near(position(actor), target.location) || samePosition(position(actor), target.location)) return failure('OUT_OF_RANGE', 'NPC must stand beside the door')
     if (!this.canPlan(actor, ...target.location)) return failure('DOOR_DENIED', 'NPC packet or door policy forbids opening')
     if (state.open) return { opened: false }
-    const prepared = this.doors.prepareApply({ targetId: state.id, entity: state.entity, location: target.location, expectedOpen: false }, actor)
+    const prepared = this.doors.prepareApply({ targetId: state.id, entity: state.entity, location: target.location, expectedOpen: false }, actor, this.map)
     if (prepared.code !== undefined) return prepared
     let hooks: ReturnType<AuthorityScripts['prepareNpcDoor']> = null
     try {

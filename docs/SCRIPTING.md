@@ -13,9 +13,9 @@ Structural conversion of all scripts does not mean the original campaign runs.
 | Coverage | Current evidence |
 | --- | --- |
 | Conversion | All 2,399 SCR modules strictly compile with TS7; 709 DLG files are indexed. |
-| Runtime operations | 17 named action APIs, three generated control-flow operations and seven condition APIs. The complete catalog describes 142 actions and 53 conditions. |
-| Static operation subset | 296 scripts contain only those operation names. Operand selectors, dependencies and original semantic fidelity still require validation. |
-| Witnessed behavior | Original 02894 guard heartbeats in the native Bates client, original 01162 through its recovered Caladon door attachment headlessly, and the owned scripted-door/client-message scenario. |
+| Runtime operations | 18 named action APIs, three generated control-flow operations and seven condition APIs. The complete catalog describes 142 actions and 53 conditions. |
+| Static operation subset | 565 scripts contain only those operation names. Operand selectors, dependencies and original semantic fidelity still require validation. |
+| Witnessed behavior | Original 02894 guard heartbeats in the native Bates client, original 01162 through its recovered Caladon door attachment headlessly, actual 01267/01266 Bates stair attachments in a headless two-map world, and the owned scripted-door/client-message scenario. |
 
 Run `npm run verify:scripts` for the private operation coverage and original 01162
 reports. These reports separate conversion, implemented operations and witnessed
@@ -221,12 +221,12 @@ The Bates recovery retains all 343 original static attachment tables in private
 evidence and correlates 84 interactive static objects plus 53 MOBs. Ten unmatched
 interactive records and unbound wall identities remain explicit; no wall script
 event is enabled. Its 31 portals have no original script attachment. Eight
-Scenery Use attachments are recovered but their travel operations are inactive.
+Scenery Use attachments are recovered. Selected Bates stair hooks execute in the private two-map travel world; other destinations remain undeclared.
 
 `rules/ScriptModule.json` selects a manifest and explicitly enabled original
 heartbeat scripts. The current retail profile enables 02894; recovered 01195 and
 other unsupported events stay outside that profile. Script 01162 is a genuine
-recovered headless door-gating witness. Scenery travel/use scripts, unlock
+recovered headless door-gating witness. Complete Scenery behavior, undeclared travel destinations, unlock
 scripts, original quests, DLG expressions, combat and full NPC AI are unfinished.
 
 The server advances script time while the actor is idle. Game time advances 8x
@@ -249,3 +249,14 @@ slot permits reconsideration. Unsupported or faulting hooks fail closed.
 Schema 11 / rules v16 checkpoints retain those overrides, attachment removal,
 script stores and pending calls, validating restored collision against candidate
 state. Protocol 3 carries the public object changes and private presentation.
+
+
+## World travel capability
+
+`ctx.game.teleport(target, mapId, [x, y])` stages controlled-player travel inside
+a declared world. The original `actions.teleport` API takes a MapList key and
+original X/Y operands. Both use the current transaction; later faults roll back
+travel with script state, Off changes and messages. Nested invocations retain
+the same world services, and delayed calls continue on the shared clock while
+the player is away. Client contexts have no teleport capability. See
+[world travel](TRAVEL.md) for schemas, authoring and original evidence.

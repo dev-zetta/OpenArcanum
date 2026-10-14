@@ -1,0 +1,18 @@
+{
+  "Base": {
+    "prototype": 903003,
+    "location": [
+      10,
+      3
+    ]
+  },
+  "Container": {
+    "inventory": [
+      {
+        "id": "Travel expedition/Sector/0/0/Generic/owned-travel-relic.json",
+        "slot": 3
+      }
+    ],
+    "inventoryIndex": 1
+  }
+}

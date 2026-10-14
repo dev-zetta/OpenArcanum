@@ -1,0 +1,13 @@
+{
+  "Base": {
+    "prototype": 903005,
+    "location": [
+      2,
+      3
+    ]
+  },
+  "Item": {
+    "parent": "Travel camp/Sector/0/0/Container/owned-travel-armory.json",
+    "invLocation": 21
+  }
+}

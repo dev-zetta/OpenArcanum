@@ -39,6 +39,10 @@ import AuthorityCombat from './AuthorityCombat'
 import { parseCombatRules } from '../../shared/combat/Combat'
 import { loadItemDisplayCatalog } from './ItemDisplayCatalog'
 import CheckpointStore from './CheckpointStore'
+import { parseTravelRules, type TravelRules } from '../../shared/travel/Travel'
+import { bindAuthorityWorld } from './AuthorityWorldScope'
+import AuthorityTravel, { prepareActorPlacement } from './AuthorityTravel'
+import ScriptUseInteractions from './ScriptUseInteractions'
 import { captureContentIdentity, CHECKPOINT_RULES_VERSION as RULES_VERSION } from './ContentIdentity'
 
 export const PROTOCOL_VERSION = 3
@@ -64,12 +68,12 @@ interface ArchiveTree extends Map<string, ArchiveTree | ArchiveEntry> {}
 interface GeometryArchive extends StreamZip { once(event: 'error', listener: (error: Error) => void): this; once(event: 'ready', listener: () => void): this }
 interface AuthorityAssetLoader { archives: GeometryArchive[]; archiveEntries: ArchiveTree; loadFile(filename: string): Promise<Buffer | undefined>; loadJsonFile(filename: string, ...args: unknown[]): Promise<unknown> }
 interface HeadlessEngine { options: { headless: true; standaloneMode: true }; assetLoader: AuthorityAssetLoader; events: EventEmitter }
-interface HeadlessWorld { init(options: object): Promise<void>; loadMap(mapId: string): Promise<AuthorityMap>; addPlayer(location: Location): Promise<ActorEntity>; entityManager: { systems: Map<string, unknown>; entities: Map<string, AuthorityEntity>; dynamicEntities: Map<string, AuthorityEntity> } }
+interface HeadlessWorld { init(options: object): Promise<void>; loadMap(mapId: string): Promise<AuthorityMap & { loadSector(x: number, y: number): Promise<unknown> }>; addPlayer(location: Location, map?: AuthorityMap): Promise<ActorEntity>; entityManager: { systems: Map<string, unknown>; entities: Map<string, AuthorityEntity>; dynamicEntities: Map<string, AuthorityEntity> } }
 // The headless host deliberately provides only the subset consumed by loading
 // converted geometry. No renderer, physics or legacy network engine is created.
 const HeadlessAssetLoader = AssetLoader as unknown as { new(): AuthorityAssetLoader }
 const HeadlessGameWorld = GameWorld as unknown as { new(engine: HeadlessEngine, options: { id: string }): HeadlessWorld }
-interface CommandBase { version: number; id: number; actorId: string }
+interface CommandBase { mapEpoch?: number; version: number; id: number; actorId: string }
 type TargetType = 'use' | 'inspect' | 'talk'
 type PlainType = 'combat' | 'companions' | 'inventory' | 'journal' | 'character' | 'save' | 'load' | 'pause' | 'resume'
 type TargetCommand = CommandBase & { type: TargetType; targetId: string }
@@ -83,12 +87,13 @@ type EquipmentCommand = CommandBase & ({ type: 'equip'; itemId: string; slot: Eq
   { type: 'unequip'; slot: EquipmentSlot; expectedRevision: number } | { type: 'combat-mode'; enabled: boolean; expectedRevision: number })
 type MoveCommand = CommandBase & { type: 'move'; target: Position }
 type CombatCommand = CommandBase & ({ type: 'attack'; targetId: string; expectedRevision: number } | { type: 'cancel-attack'; expectedRevision: number })
-type Command = TargetCommand | PlainCommand | TransferCommand | GroundCommand | ReplyCommand | AttributeCommand | CompanionOrderCommand | EquipmentCommand | MoveCommand | CombatCommand
+type TravelCommand = CommandBase & { type: 'travel'; targetId: string; expectedRevision: number }
+type Command = TravelCommand | TargetCommand | PlainCommand | TransferCommand | GroundCommand | ReplyCommand | AttributeCommand | CompanionOrderCommand | EquipmentCommand | MoveCommand | CombatCommand
 interface CommandSocket { data: { joined?: boolean; role?: string } }
 interface LastCommand { id?: number; type?: string; targetId?: string; status: string; code?: string; message?: string; result?: { kind?: string; targetId?: string; open?: boolean; savedAt?: string; defaultAction?: 'skip' | 'run' } }
-interface Movement { commandId: number; path: Position[]; index: number; elapsedMs: number; durationMs: number; startedAt: number; pendingUse?: PendingUse; pendingUseKind?: 'container' | 'ground' | 'conversation' | 'door' }
+interface Movement { commandId: number; path: Position[]; index: number; elapsedMs: number; durationMs: number; startedAt: number; pendingUse?: PendingUse; pendingUseKind?: 'container' | 'ground' | 'conversation' | 'door' | 'script'; pendingTravelId?: string }
 interface CheckpointStatus { supported: boolean; busy: boolean; lastAction?: string; savedAt?: string; error?: { code: string; message: string } }
-interface CheckpointCandidate { location: Location; doors: Map<string, boolean>; ownership: Transaction; quests: Transaction; progression: Transaction; equipment: Transaction; combat: ReturnType<AuthorityCombat['prepareRestore']>; scripts: PreparedAuthorityRestore; ai: PreparedAiRestore }
+interface CheckpointCandidate { map: AuthorityMap; aiWorld: Map<string, PreparedAiRestore>; location: Location; doors: Map<string, boolean>; ownership: Transaction; quests: Transaction; progression: Transaction; equipment: Transaction; combat: ReturnType<AuthorityCombat['prepareRestore']>; scripts: PreparedAuthorityRestore; ai: PreparedAiRestore }
 type CheckpointErrorCode = keyof typeof CHECKPOINT_ERRORS
 
 function checkpointError(code: CheckpointErrorCode, cause?: unknown) {
@@ -183,6 +188,13 @@ export class AuthorityServer {
   declare engine: HeadlessEngine
   declare world: HeadlessWorld
   declare map: AuthorityMap
+  readonly maps = new Map<string, AuthorityMap>()
+  readonly ais = new Map<string, AuthorityAi>()
+  readonly aiDoorServices = new Map<string, AiDoorActions>()
+  declare travelRules: TravelRules | null
+  declare travel: AuthorityTravel | null
+  declare scriptedUse: ScriptUseInteractions
+  mapEpoch = 1
   declare doors: DoorInteractions
   declare containers: ContainerInteractions
   declare ownership: InventoryOwnership
@@ -269,8 +281,16 @@ export class AuthorityServer {
     // needs prototypes and its own map only; loose recovered geometry still
     // takes precedence through AssetLoader.loadFile.
     this.assetLoader.archiveEntries = new Map()
-    for (const name of ['Prototypes.zip', `${this.mapId}.zip`]) {
+    for (const name of ['Prototypes.zip']) {
       const filename = path.join(dataPath, 'archives', name)
+      try { await fs.access(filename) } catch { continue }
+      await openGeometryArchive(this.assetLoader, filename)
+    }
+    this.travelRules = parseTravelRules(await loadOptionalRules(this.assetLoader, dataPath, 'rules/Travel.json', 1024 * 1024))
+    if (this.travelRules && this.mapId !== this.travelRules.entryMapId) throw new Error('Travel world must start at its declared entry map')
+    const mapIds = this.travelRules?.maps.map(row => row.id) || [this.mapId]
+    for (const id of mapIds) {
+      const filename = path.join(dataPath, 'archives', `${id}.zip`)
       try { await fs.access(filename) } catch { continue }
       await openGeometryArchive(this.assetLoader, filename)
     }
@@ -279,7 +299,18 @@ export class AuthorityServer {
       assetLoader: this.assetLoader, events }
     this.world = new HeadlessGameWorld(this.engine, { id: 'local-authority' })
     await this.world.init({})
-    this.map = await this.world.loadMap(this.mapId)
+    let sectorCount = 0
+    for (const id of mapIds) {
+      const map = await this.world.loadMap(id)
+      this.maps.set(id, map)
+      if (this.travelRules) {
+        sectorCount += map.width * map.height
+        if (sectorCount > 4096) throw new Error('Travel world exceeds the eager sector limit')
+        for (let y = 0; y < map.height; y++) for (let x = 0; x < map.width; x++) await map.loadSector(x, y)
+      }
+    }
+    this.map = this.maps.get(this.mapId)!
+    if (this.travelRules) bindAuthorityWorld(this.maps, this.map)
     this.doors = new DoorInteractions(this.map, {
       canUseKey: (actor, keyId) => this.ownership?.hasKey(actor, keyId) === true,
       canEverUseKey: keyId => this.ownership?.canEverUseKey(keyId) === true,
@@ -291,7 +322,7 @@ export class AuthorityServer {
     // Never let an actor's converted file move the authoritative spawn or let
     // a client select it. Fail closed if this checkpoint does not fit the map.
     if (this.map.isTileBlocked(spawn)) throw new Error(`Authoritative spawn is blocked or absent on ${this.mapId}`)
-    this.player = await this.world.addPlayer(spawn)
+    this.player = await this.world.addPlayer(spawn, this.map)
     if (this.player.id !== ACTOR_ID || !this.player.base) throw new Error('Authoritative actor failed to load')
     const containerPolicy = (entity: AuthorityEntity) => {
       const state = this.containers.states.get(entity.sourcePath)
@@ -320,7 +351,10 @@ export class AuthorityServer {
     const scriptModule = await loadOptionalRules(this.assetLoader, dataPath, 'rules/ScriptModule.json', 16384)
     this.scripts = await AuthorityScripts.load({ map: this.map, player: this.player, dataPath,
       manifestPath: this.options.scriptManifestPath, bindings: scriptBindings, descriptor: scriptModule,
-      initialFlags: this.options.initialScriptFlags, effects: effect => this.scriptEffects.push(effect) })
+      initialFlags: this.options.initialScriptFlags, prepareTeleports: (writes, objects) => {
+        if (!this.travel) throw new Error('Teleport requires a declared travel world')
+        return this.travel.prepareTeleports(writes, objects)
+      }, effects: effect => this.scriptEffects.push(effect) })
     this.combat = new AuthorityCombat(this.map, this.player, this.progression, this.equipment,
       parseCombatRules(await loadOptionalRules(this.assetLoader, dataPath, 'rules/Combat.json', 1024 * 1024)), {
         canAttackActor: id => id === ACTOR_ID ? !this.movement && !this.conversations.active :
@@ -329,29 +363,63 @@ export class AuthorityServer {
       })
     this.progression.bindEncounters(this.combat.encounterRewards, () => this.combat.completedEncounterIds)
     const packets = loadAiDoorPermissions(await loadOptionalRules(this.assetLoader, dataPath, 'rules/AiPackets.json', 1024 * 1024))
-    this.aiDoors = new AiDoorActions(this.map, this.doors, this.scripts, packets, () => {
-      this.aiActionsChanged = true
-      this.conversations.invalidate()
-    })
-    const waypointProfiles = prepareOriginalWaypointProfiles(this.map,
-      await loadOptionalRules(this.assetLoader, dataPath, 'rules/AiProfiles.json', 1024 * 1024),
-      await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalWaypointProfiles.json', 1024 * 1024))
-    this.ai = new AuthorityAi(this.map, waypointProfiles.rules,
-      new Map([[this.player.id, this.player]]), (x, y) => isAuthorityTileOpaque(this.map, this.doors, x, y), this.aiDoors, waypointProfiles.bindings, {
-        available: id => this.combat.publicView()?.actors.find(actor => actor.id === id)?.life === 'conscious',
-        busy: id => this.combat.isBusy(id),
-        strike: (id, targetId) => {
-          try { this.combat.attack(id, targetId).apply(); this.aiActionsChanged = true; return true }
-          catch (_) { return false }
-        },
+    const authoredAi = await loadOptionalRules(this.assetLoader, dataPath, 'rules/AiProfiles.json', 1024 * 1024)
+    const originalAi = await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalWaypointProfiles.json', 1024 * 1024)
+    for (const [id, map] of this.maps) {
+      const aiDoors = new AiDoorActions(map, this.doors, this.scripts, packets, () => {
+        this.aiActionsChanged = true; this.conversations.invalidate()
       })
-    this.companions = new AuthorityCompanions(this.ai, this.player, { paused: () => this.paused,
-      blocked: id => this.conversations.active?.targetId === id ? 'Finish the conversation before giving orders' :
-        !this.scripts.canRunAi(id) ? 'This companion is controlled by a game script' : null })
+      this.aiDoorServices.set(id, aiDoors)
+      let originalCatalog = originalAi
+      if (this.travelRules && record(originalAi) && Array.isArray(originalAi.bindings)) {
+        originalCatalog = { ...originalAi, bindings: originalAi.bindings.filter(row => record(row) &&
+          [...map.entityManager.entities.values()].some(entity => entity.sourcePath === row.objectId && entity.map === map)) }
+      }
+      const waypointProfiles = prepareOriginalWaypointProfiles(map, authoredAi, originalCatalog)
+      const ai = new AuthorityAi(map, waypointProfiles.rules, new Map([[this.player.id, this.player]]),
+        (x, y) => isAuthorityTileOpaque(map, this.doors, x, y), aiDoors, waypointProfiles.bindings, {
+          available: actorId => this.combat.isConscious(actorId),
+          busy: actorId => this.combat.isBusy(actorId),
+          strike: (actorId, targetId) => {
+            try { this.combat.attack(actorId, targetId).apply(); this.aiActionsChanged = true; return true }
+            catch (_) { return false }
+          },
+        })
+      this.ais.set(id, ai)
+    }
+    this.ai = this.ais.get(this.mapId)!
+    this.aiDoors = this.aiDoorServices.get(this.mapId)!
+    this.companions = this.companionsFor(this.ai)
+    this.scriptedUse = new ScriptUseInteractions(this.scripts)
+    this.travel = this.travelRules ? new AuthorityTravel(this.travelRules, this.maps, this.player, {
+      activeMap: () => this.map,
+      canTravel: () => this.combat.canAct(ACTOR_ID) && !this.combat.isBusy(ACTOR_ID),
+      blocked: (map, point, off) => this.checkpointLocationBlocked(point[0], point[1],
+        new Map([...this.doors.states].map(([id, state]) => [id, state.open])),
+        { ...Object.fromEntries([...this.map.entityManager.entities.values()].map(entity => [entity.sourcePath, entity.scriptOff ?? entity.base.flags.has('Off')])), ...off },
+        new Map(), undefined, {}, map) || this.ais.get(map.id!)!.isReserved(point),
+      activate: map => this.prepareActivation(map),
+    }) : null
     this.contentIdentity = createHash('sha256').update(capture.finish(this.mapId)).update(this.scripts.contentIdentity).digest('hex')
     // Names are private presentation only. Text edits must not invalidate an
     // otherwise compatible ownership checkpoint, and never hot-reload rules.
     this.itemDisplay = await loadItemDisplayCatalog(dataPath)
+  }
+
+  private companionsFor(ai: AuthorityAi) {
+    return new AuthorityCompanions(ai, this.player, { paused: () => this.paused,
+      blocked: id => this.conversations.active?.targetId === id ? 'Finish the conversation before giving orders' :
+        !this.scripts.canRunAi(id) ? 'This companion is controlled by a game script' : null })
+  }
+  private prepareActivation(map: AuthorityMap): Transaction {
+    const ai = this.ais.get(map.id!)!, aiDoors = this.aiDoorServices.get(map.id!)!
+    if (!ai || !aiDoors || !this.map.authorityWorld) throw new Error('Destination world services are absent')
+    return prepareOwnWrites([[this.map.authorityWorld, 'activeMap', map], [this, 'map', map], [this, 'mapId', map.id],
+      [this, 'ai', ai], [this, 'aiDoors', aiDoors], [this, 'companions', this.companionsFor(ai)],
+      [this, 'mapEpoch', this.mapEpoch + 1], [this, 'scriptEpoch', this.scriptEpoch + 1],
+      [this, 'scriptSequence', 0], [this, 'scriptEffects', []],
+      [this, 'lastCommand', this.movement ? { ...this.lastCommand, id: this.movement.commandId, status: 'interrupted',
+        code: 'MAP_CHANGED', message: 'World travel interrupted the previous approach' } : this.lastCommand], [this, 'movement', null]])
   }
 
   async start() {
@@ -435,6 +503,12 @@ export class AuthorityServer {
   }
 
   command(socket: CommandSocket, input: unknown) {
+    const result = this.dispatchCommand(socket, input)
+    const stamp = <T extends object>(value: T) => this.travel ? { ...value, mapId: this.mapId, mapEpoch: this.mapEpoch } : value
+    return result instanceof Promise ? result.then(stamp) : stamp(result)
+  }
+
+  private dispatchCommand(socket: CommandSocket, input: unknown) {
     const raw = record(input) ? input : {}
     if (this.stopped) return this.reject(raw.id, 'SERVER_STOPPED', 'The local server has stopped')
     if (!socket.data.joined) return this.reject(raw.id, 'NOT_JOINED', 'Join the local session before submitting a command')
@@ -442,6 +516,7 @@ export class AuthorityServer {
     if (socket.data.role !== 'owner' || raw.actorId !== ACTOR_ID) {
       return this.reject(raw.id, 'FORBIDDEN', 'This session cannot control that actor')
     }
+    const travel = raw.type === 'travel'
     const move = raw.type === 'move'
     const use = raw.type === 'use'
     const inspect = raw.type === 'inspect'
@@ -460,32 +535,33 @@ export class AuthorityServer {
     const combat = raw.type === 'combat', attack = raw.type === 'attack', cancelAttack = raw.type === 'cancel-attack', combatAction = attack || cancelAttack
     const checkpoint = raw.type === 'save' || raw.type === 'load'
     const pause = raw.type === 'pause' || raw.type === 'resume'
-    const allowed = ['version', 'id', 'actorId', 'type', ...(attack ? ['targetId', 'expectedRevision'] : cancelAttack ? ['expectedRevision'] : equip ? ['itemId', 'slot', 'expectedRevision'] : unequip ? ['slot', 'expectedRevision'] : combatMode ? ['enabled', 'expectedRevision'] : companionOrder ? ['targetId', 'order', 'expectedRevision'] : move ? ['target'] : drop ? ['itemId', 'expectedRevision'] : pickup ? ['targetId', 'expectedRevision'] : takeAll ? ['targetId', 'expectedRevision'] :
+    const allowed = ['version', 'id', 'actorId', 'type', ...(this.travel ? ['mapEpoch'] : []), ...(travel ? ['targetId', 'expectedRevision'] : attack ? ['targetId', 'expectedRevision'] : cancelAttack ? ['expectedRevision'] : equip ? ['itemId', 'slot', 'expectedRevision'] : unequip ? ['slot', 'expectedRevision'] : combatMode ? ['enabled', 'expectedRevision'] : companionOrder ? ['targetId', 'order', 'expectedRevision'] : move ? ['target'] : drop ? ['itemId', 'expectedRevision'] : pickup ? ['targetId', 'expectedRevision'] : takeAll ? ['targetId', 'expectedRevision'] :
       transfer ? ['targetId', 'itemId', 'expectedRevision'] :
       reply ? ['targetId', 'conversationId', 'optionId', 'expectedRevision'] : purchase ? ['statId', 'expectedRevision'] : use || inspect || talk ? ['targetId'] : [])]
-    if ((!move && !use && !inspect && !transfer && !groundTransfer && !inventory && !checkpoint && !pause && !talk && !reply && !journal && !character && !purchase && !companions && !companionOrder && !equipment && !combat && !combatAction) || !integer(raw.id) || raw.id < 1 ||
+    if ((!travel && !move && !use && !inspect && !transfer && !groundTransfer && !inventory && !checkpoint && !pause && !talk && !reply && !journal && !character && !purchase && !companions && !companionOrder && !equipment && !combat && !combatAction) || !integer(raw.id) || raw.id < 1 ||
         (move && (!Array.isArray(raw.target) || raw.target.length !== 2 ||
           !raw.target.every(Number.isSafeInteger))) ||
-        ((use || inspect || transfer || pickup || talk || reply || companionOrder || attack) && (typeof raw.targetId !== 'string' || !raw.targetId || raw.targetId.length > 1024)) ||
+        ((travel || use || inspect || transfer || pickup || talk || reply || companionOrder || attack) && (typeof raw.targetId !== 'string' || !raw.targetId || raw.targetId.length > 1024)) ||
         (reply && (typeof raw.conversationId !== 'string' || !raw.conversationId || raw.conversationId.length > 128 ||
           typeof raw.optionId !== 'string' || !raw.optionId || raw.optionId.length > 128 ||
           !integer(raw.expectedRevision) || raw.expectedRevision < 0)) ||
         (companionOrder && (!COMPANION_ORDERS.some(order => order === raw.order) || !integer(raw.expectedRevision) || raw.expectedRevision < 0)) ||
         (purchase && (!ATTRIBUTE_IDS.some(id => id === raw.statId) || !integer(raw.expectedRevision) || raw.expectedRevision < 0)) ||
-        ((equipment || combatAction) && (!integer(raw.expectedRevision) || raw.expectedRevision < 0)) ||
+        ((travel || equipment || combatAction) && (!integer(raw.expectedRevision) || raw.expectedRevision < 0)) ||
         ((equip || unequip) && !isEquipmentSlot(raw.slot)) ||
         (equip && (typeof raw.itemId !== 'string' || !raw.itemId || raw.itemId.length > 1024)) ||
         (combatMode && typeof raw.enabled !== 'boolean') ||
         (drop && (typeof raw.itemId !== 'string' || !raw.itemId || raw.itemId.length > 1024)) ||
         (groundTransfer && (!integer(raw.expectedRevision) || raw.expectedRevision < 0)) ||
         (transfer && ((!takeAll && (typeof raw.itemId !== 'string' || !raw.itemId || raw.itemId.length > 1024)) ||
-          !integer(raw.expectedRevision) || raw.expectedRevision < 0)) || !exactKeys(raw, allowed)) {
+          !integer(raw.expectedRevision) || raw.expectedRevision < 0)) || (this.travel && (!integer(raw.mapEpoch) || raw.mapEpoch < 1)) || !exactKeys(raw, allowed)) {
       return this.reject(raw.id, 'INVALID_COMMAND', 'Expected a supported intention with a positive integer id and its exact fields')
     }
     // The exact intention-specific fields above have now been validated.
     const command = raw as unknown as Command
     if (command.id <= this.lastCommandId) return this.reject(command.id, 'REPLAYED_COMMAND', 'Command id has already been consumed')
     this.lastCommandId = command.id
+    if (this.travel && command.mapEpoch !== this.mapEpoch) return this.reject(command.id, 'STALE_MAP', 'The active map changed; use the current map snapshot')
     if (this.checkpointBusy) return this.reject(command.id, 'BUSY', 'A checkpoint operation is already in progress')
     if (pause) return this.setPaused(command as PlainCommand)
     if (this.paused && !checkpoint && !inventory && !journal && !character && !companions && !combat) return this.reject(command.id, 'PAUSED', 'The local game is paused')
@@ -521,16 +597,38 @@ export class AuthorityServer {
     if (groundTransfer) return this.transferGroundItem(command as GroundCommand)
     if (transfer) return this.transferItem(command as TransferCommand)
     if (inspect) return this.inspectContainer(command as TargetCommand)
+    if (travel) return this.travelToExit(command as TravelCommand)
     if (use) return this.useTarget(command as TargetCommand)
-    const [x, y] = (command as MoveCommand).target
+    return this.beginMove(command, (command as MoveCommand).target)
+  }
+
+  private travelToExit(command: TravelCommand) {
+    if (!this.travel || !this.currentRevision(command.expectedRevision)) return this.reject(command.id,
+      this.travel ? 'STALE_REVISION' : 'TRAVEL_UNAVAILABLE', 'Refresh the active map before travelling')
+    const exit = this.travel.target(command.targetId)
+    if (!exit) return this.reject(command.id, 'UNKNOWN_TARGET', 'This exit is not on the active map')
+    return this.beginMove(command, [...exit.location], exit.id)
+  }
+  private activateExit(id: string) {
+    const exit = this.travel?.target(id)
+    if (!exit) throw new Error('Exit is no longer on this map')
+    this.travel!.prepareExit(exit).apply()
+    this.conversations.invalidate()
+    this.lastCommand = { id: this.lastCommand?.id, type: this.lastCommand?.type, status: 'completed', result: { kind: 'travel', targetId: id } }
+  }
+  private beginMove(command: CommandBase, target: Position, pendingTravelId?: string) {
+    const [x, y] = target
     if (x < 0 || y < 0 || x >= this.map.width * Sector.Width || y >= this.map.height * Sector.Height) {
       return this.reject(command.id, 'OUT_OF_BOUNDS', 'Destination is outside the map')
     }
     const origin = this.player.base.location
     if (x === origin.x && y === origin.y) {
+      if (pendingTravelId) {
+        try { this.activateExit(pendingTravelId) } catch (error) { return this.reject(command.id, 'TRAVEL_UNAVAILABLE', errorMessage(error)) }
+      }
       const result = { ok: true, version: PROTOCOL_VERSION, id: command.id, actorId: ACTOR_ID,
         status: 'completed', path: [[x, y]] }
-      this.lastCommand = { id: command.id, status: 'completed' }
+      this.lastCommand = { id: command.id, status: 'completed', ...(pendingTravelId ? { type: 'travel', targetId: pendingTravelId, result: { kind: 'travel', targetId: pendingTravelId } } : {}) }
       this.conversations?.invalidate()
       this.publish()
       return { ...result, revision: this.revision }
@@ -540,15 +638,26 @@ export class AuthorityServer {
       .map((point): Position => [point.x, point.y])
     if (path.length < 2) return this.reject(command.id, 'NO_PATH', 'No walkable path reaches the destination')
     this.movement = { commandId: command.id, path, index: 0, elapsedMs: 0,
-      durationMs: STEP_DURATION_MS, startedAt: performance.now() }
+      durationMs: STEP_DURATION_MS, startedAt: performance.now(), ...(pendingTravelId ? { pendingTravelId } : {}) }
     this.conversations?.invalidate()
-    this.lastCommand = { id: command.id, status: 'accepted' }
+    this.lastCommand = { id: command.id, status: 'accepted', ...(pendingTravelId ? { type: 'travel', targetId: pendingTravelId } : {}) }
     this.publish()
     return { ok: true, version: PROTOCOL_VERSION, id: command.id, actorId: ACTOR_ID,
       status: 'accepted', path: path.map(point => [...point]), revision: this.revision }
   }
 
-  private applyUse(interactions: DoorInteractions | ContainerInteractions | GroundInteractions | ConversationInteractions, pending: PendingUse): Outcome<UseResult> {
+  private applyUse(interactions: DoorInteractions | ContainerInteractions | GroundInteractions | ConversationInteractions | ScriptUseInteractions, pending: PendingUse): Outcome<UseResult> {
+    if (interactions === this.scriptedUse) {
+      if (!this.scriptedUse.validate(pending, this.player)) return { code: 'TARGET_CHANGED', message: 'Scripted object changed during the approach' }
+      let script: ReturnType<AuthorityScripts['prepareUse']> = null
+      try {
+        script = this.scripts.prepareUse(pending.targetId, this.player.id)
+        if (!script || script.runDefault) throw new Error('Default Scenery Use is not implemented; this hook must explicitly SkipDefault')
+        script.commit(); script.flushEffects(); this.syncAi(); this.aiActionsChanged = false
+        return { result: { kind: 'script', targetId: pending.targetId, defaultAction: 'skip' } }
+      } catch (error) { script?.rollback(); return { code: 'SCRIPT_FAULT', message: errorMessage(error) } }
+    }
+    if (interactions instanceof ScriptUseInteractions) return { code: 'SCRIPT_FAULT', message: 'Invalid script interaction binding' }
     if (interactions !== this.doors) return interactions.apply(pending, this.player)
     const defaultAction = this.doors.prepareApply(pending, this.player)
     if (defaultAction.code !== undefined) return defaultAction
@@ -571,7 +680,7 @@ export class AuthorityServer {
   }
 
   useTarget(command: TargetCommand) {
-    const interactions = this.doors.states.has(command.targetId) ? this.doors :
+    const interactions = this.doors.states.has(command.targetId) ? this.doors : this.scriptedUse?.has(command.targetId) ? this.scriptedUse :
       this.ownership.items.get(command.targetId)?.groundCapable ? this.ground :
         this.conversations?.targets.has(command.targetId) ? this.conversations : this.containers
     const prepared = interactions.prepare(command.targetId, this.player)
@@ -590,7 +699,7 @@ export class AuthorityServer {
     this.movement = { commandId: command.id, path, index: 0, elapsedMs: 0,
       durationMs: STEP_DURATION_MS, startedAt: performance.now(), pendingUse: pending,
       pendingUseKind: interactions === this.containers ? 'container' : interactions === this.ground ? 'ground' :
-        interactions === this.conversations ? 'conversation' : 'door' }
+        interactions === this.conversations ? 'conversation' : interactions === this.scriptedUse ? 'script' : 'door' }
     this.conversations?.invalidate()
     this.lastCommand = { ...record, status: 'accepted' }
     this.publish()
@@ -845,14 +954,14 @@ export class AuthorityServer {
       this.ownership.validateCheckpointWeight(ownership, this.progression.carryCapacity())
     }
     catch (error) { throw checkpointError('CHECKPOINT_INVALID', error) }
-    return { format: CHECKPOINT_FORMAT, version: 13, rulesVersion: RULES_VERSION,
+    return { format: CHECKPOINT_FORMAT, version: 14, rulesVersion: RULES_VERSION,
       mapId: this.mapId, contentIdentity: this.contentIdentity, savedAt: new Date().toISOString(),
       actor: { id: ACTOR_ID, location: [this.player.base.location.x, this.player.base.location.y] },
-      doors: this.doors.checkpointStates(), ownership, quests, character, equipment, combat, scripts: this.scripts.snapshot(), ai: this.ai.snapshot() }
+      doors: this.doors.checkpointStates(), ownership, quests, character, equipment, combat, scripts: this.scripts.snapshot(), ai: this.travel ? { version: 1, maps: [...this.ais].map(([mapId, ai]) => ({ mapId, state: ai.snapshot() })) } : this.ai.snapshot() }
   }
 
   validateCheckpoint(document: unknown): CheckpointCandidate {
-    if (record(document) && document.format === CHECKPOINT_FORMAT && integer(document.version) && document.version >= 1 && document.version < 13) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
+    if (record(document) && document.format === CHECKPOINT_FORMAT && integer(document.version) && document.version >= 1 && document.version < 14) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     if (!exactKeys(document, ['format', 'version', 'rulesVersion', 'mapId', 'contentIdentity', 'savedAt', 'actor', 'doors', 'ownership', 'quests', 'character', 'equipment', 'combat', 'scripts', 'ai']) ||
         typeof document.savedAt !== 'string' || !Number.isFinite(Date.parse(document.savedAt)) ||
         new Date(document.savedAt).toISOString() !== document.savedAt ||
@@ -861,26 +970,35 @@ export class AuthorityServer {
         typeof document.contentIdentity !== 'string' || !/^[a-f0-9]{64}$/.test(document.contentIdentity)) {
       throw checkpointError('CHECKPOINT_INVALID')
     }
-    if (document.format !== CHECKPOINT_FORMAT || document.version !== 13 ||
-        document.rulesVersion !== RULES_VERSION || document.contentIdentity !== this.contentIdentity || document.mapId !== this.mapId) {
+    if (document.format !== CHECKPOINT_FORMAT || document.version !== 14 ||
+        document.rulesVersion !== RULES_VERSION || document.contentIdentity !== this.contentIdentity || typeof document.mapId !== 'string' || !this.maps.has(document.mapId)) {
       throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     }
+    const candidateMap = this.maps.get(document.mapId as string)!
     const doors = this.doors.validateCheckpoint(document.doors)
     if (doors.code !== undefined) throw checkpointError('CHECKPOINT_INVALID')
     let ownership, quests, progression, equipment, combat, scripts, ai
+    const aiWorld = new Map<string, PreparedAiRestore>()
     try {
       scripts = this.scripts.prepareRestore(document.scripts)
-      ai = this.ai.prepareRestore(document.ai, scripts.transaction.candidate.clockMs)
+      if (this.travel) {
+        if (!exactKeys(document.ai, ['version', 'maps']) || document.ai.version !== 1 || !Array.isArray(document.ai.maps) || document.ai.maps.length !== this.ais.size) throw new Error('Invalid world AI checkpoint')
+        for (const row of document.ai.maps) {
+          if (!exactKeys(row, ['mapId', 'state']) || typeof row.mapId !== 'string' || !this.ais.has(row.mapId) || aiWorld.has(row.mapId)) throw new Error('Invalid world AI map')
+          aiWorld.set(row.mapId, this.ais.get(row.mapId)!.prepareRestore(row.state, scripts.transaction.candidate.clockMs))
+        }
+        ai = aiWorld.get(candidateMap.id!)!
+      } else { ai = this.ai.prepareRestore(document.ai, scripts.transaction.candidate.clockMs); aiWorld.set(this.mapId, ai) }
       ownership = this.ownership.validateCheckpoint(document.ownership)
       quests = this.conversations.validateCheckpoint(document.quests)
       const encounters = this.combat.checkpointEncounters(document.combat)
       const character = this.progression.checkpointCandidate(document.character, document.quests, encounters)
       const combatPositions = new Map<string, Position>([...this.map.entityManager.entities.values()]
         .filter(entity => entity.base.type === 'Npc').map(entity => [entity.sourcePath, [entity.base.location.x, entity.base.location.y]]))
-      for (const [id, point] of ai.positions) combatPositions.set(id, point)
+      for (const prepared of aiWorld.values()) for (const [id, point] of prepared.positions) combatPositions.set(id, point)
       combatPositions.set(ACTOR_ID, document.actor.location)
       combat = this.combat.prepareRestore(document.combat, scripts.transaction.candidate.clockMs,
-        combatPositions, character)
+        combatPositions, character, new Map([[ACTOR_ID, candidateMap]]))
       progression = prepareOwnWrites(this.progression.checkpointWrites(document.character, document.quests, encounters))
       equipment = this.equipment.prepareRestore(document.equipment, document.ownership,
         character)
@@ -889,58 +1007,64 @@ export class AuthorityServer {
     }
     catch (error) { throw checkpointError('CHECKPOINT_INVALID', error) }
     const [x, y] = document.actor.location
-    if (x < 0 || y < 0 || x >= this.map.width * Sector.Width || y >= this.map.height * Sector.Height ||
-        this.checkpointLocationBlocked(x, y, doors.candidate, scripts!.transaction.candidate.off, ai!.positions, undefined, combat!.lifeById)) throw checkpointError('CHECKPOINT_INVALID')
+    if (x < 0 || y < 0 || x >= candidateMap.width * Sector.Width || y >= candidateMap.height * Sector.Height ||
+        this.checkpointLocationBlocked(x, y, doors.candidate, scripts!.transaction.candidate.off, ai!.positions, undefined, combat!.lifeById, candidateMap)) throw checkpointError('CHECKPOINT_INVALID')
+    for (const [id, prepared] of aiWorld) this.validateAiPlacements(this.maps.get(id)!, prepared, scripts!, combat!, doors.candidate, candidateMap, document.actor.location)
+    return { map: candidateMap, aiWorld, location: new Location(document.actor.location), doors: doors.candidate, ownership, quests, progression, equipment: equipment!, combat: combat!, scripts: scripts!, ai: ai! }
+  }
+
+  private validateAiPlacements(map: AuthorityMap, ai: PreparedAiRestore, scripts: PreparedAuthorityRestore,
+    combat: ReturnType<AuthorityCombat['prepareRestore']>, doors: Map<string, boolean>, playerMap: AuthorityMap, playerPoint: Position) {
+    const [x, y] = playerPoint
     // Validate all NPC placements and reservations against the restored world,
     // including the restored player, rather than against their current poses.
     const occupied = new Set<string>()
-    for (const [id, point] of ai!.positions) {
-      const disabled = (scripts!.transaction.candidate.off[id] ?? [...this.map.entityManager.entities.values()].find(entity => entity.sourcePath === id)!.base.flags.has('Off')) ||
-        combat!.lifeById[id] === 'dead'
-      if ((!disabled && this.checkpointLocationBlocked(point[0], point[1], doors.candidate, scripts!.transaction.candidate.off, ai!.positions, id, combat!.lifeById)) ||
-        (!disabled && (point[0] === x && point[1] === y))) throw checkpointError('CHECKPOINT_INVALID')
+    for (const [id, point] of ai.positions) {
+      const disabled = (scripts.transaction.candidate.off[id] ?? [...map.entityManager.entities.values()].find(entity => entity.sourcePath === id)!.base.flags.has('Off')) ||
+        combat.lifeById[id] === 'dead'
+      if ((!disabled && this.checkpointLocationBlocked(point[0], point[1], doors, scripts.transaction.candidate.off, ai.positions, id, combat.lifeById, map)) ||
+        (!disabled && (map === playerMap && point[0] === x && point[1] === y))) throw checkpointError('CHECKPOINT_INVALID')
       if (!disabled) occupied.add(point.join(','))
     }
     const reserved = new Set<string>()
-    for (const point of ai!.reservations) {
-      if (reserved.has(point.join(',')) || occupied.has(point.join(',')) || (point[0] === x && point[1] === y) ||
-        this.checkpointLocationBlocked(point[0], point[1], doors.candidate, scripts!.transaction.candidate.off, ai!.positions, undefined, combat!.lifeById)) throw checkpointError('CHECKPOINT_INVALID')
+    for (const point of ai.reservations) {
+      if (reserved.has(point.join(',')) || occupied.has(point.join(',')) || (map === playerMap && point[0] === x && point[1] === y) ||
+        this.checkpointLocationBlocked(point[0], point[1], doors, scripts.transaction.candidate.off, ai.positions, undefined, combat.lifeById, map)) throw checkpointError('CHECKPOINT_INVALID')
       reserved.add(point.join(','))
     }
-    for (const segment of ai!.segments) {
+    for (const segment of ai.segments) {
       if (segment.from[0] === segment.to[0] || segment.from[1] === segment.to[1]) continue
       const corners: Position[] = [[segment.from[0], segment.to[1]], [segment.to[0], segment.from[1]]]
       for (const point of corners) {
-        if (reserved.has(point.join(',')) || (point[0] === x && point[1] === y) ||
-          this.checkpointLocationBlocked(point[0], point[1], doors.candidate, scripts!.transaction.candidate.off, ai!.positions, undefined, combat!.lifeById)) throw checkpointError('CHECKPOINT_INVALID')
+        if (reserved.has(point.join(',')) || (map === playerMap && point[0] === x && point[1] === y) ||
+          this.checkpointLocationBlocked(point[0], point[1], doors, scripts.transaction.candidate.off, ai.positions, undefined, combat.lifeById, map)) throw checkpointError('CHECKPOINT_INVALID')
       }
     }
-    for (const pending of ai!.pendingDoors) {
-      const actor = [...this.map.entityManager.entities.values()].find(entity => entity.sourcePath === pending.actorId)
-      const origin = ai!.positions.get(pending.actorId), door = this.doors.states.get(pending.id)
-      const disabled = actor && (scripts!.transaction.candidate.off[pending.actorId] ?? actor.base.flags.has('Off'))
-      if (!actor || !origin || disabled || !door || !doors.candidate.has(pending.id) ||
+    for (const pending of ai.pendingDoors) {
+      const actor = [...map.entityManager.entities.values()].find(entity => entity.sourcePath === pending.actorId)
+      const origin = ai.positions.get(pending.actorId), door = this.doors.states.get(pending.id)
+      const disabled = actor && (scripts.transaction.candidate.off[pending.actorId] ?? actor.base.flags.has('Off'))
+      if (!actor || !origin || disabled || !door || !doors.has(pending.id) ||
         door.entity.base.location.x !== pending.location[0] || door.entity.base.location.y !== pending.location[1] ||
         Math.abs(origin[0] - pending.location[0]) + Math.abs(origin[1] - pending.location[1]) !== 1 ||
-        !this.aiDoors.canRestorePending(actor, pending)) throw checkpointError('CHECKPOINT_INVALID')
+        !this.aiDoorServices.get(map.id!)!.canRestorePending(actor, pending)) throw checkpointError('CHECKPOINT_INVALID')
     }
-    for (const segment of ai!.segments) if (combat!.lifeById[segment.id] !== undefined && combat!.lifeById[segment.id] !== 'conscious') throw checkpointError('CHECKPOINT_INVALID')
-    return { location: new Location(document.actor.location), doors: doors.candidate, ownership, quests, progression, equipment: equipment!, combat: combat!, scripts: scripts!, ai: ai! }
+    for (const segment of ai.segments) if (combat.lifeById[segment.id] !== undefined && combat.lifeById[segment.id] !== 'conscious') throw checkpointError('CHECKPOINT_INVALID')
   }
 
   checkpointLocationBlocked(x: number, y: number, candidateDoors: Map<string, boolean>, candidateOff: Readonly<Record<string, boolean>>, candidateNpcs: ReadonlyMap<string, Position> = new Map(), exceptId?: string,
-    candidateLife: Readonly<Record<string, string>> = {}) {
-    const tile = this.map.getTile(x, y)
+    candidateLife: Readonly<Record<string, string>> = {}, geometry: AuthorityMap = this.map) {
+    const tile = geometry.getTile(x, y)
     if (!tile?.type || tile.blocked) return true
     // Inspect the candidate without editing live collision state or moving the
     // player temporarily. The current player occupancy is replaced on load.
     for (const entity of this.map.entityManager.entities.values()) {
       const candidatePosition = candidateNpcs.get(entity.sourcePath) || [entity.base.location.x, entity.base.location.y]
-      if (entity === this.player || entity.sourcePath === exceptId || entity.map !== this.map || !entity.base ||
+      if (entity === this.player || entity.sourcePath === exceptId || entity.map !== geometry || !entity.base ||
           candidatePosition[0] !== x || candidatePosition[1] !== y ||
           !['Wall', 'Portal', 'Npc', 'Pc', 'Scenery', 'Container'].includes(entity.base.type) ||
           entity.base.flags.hasAny(['Inventory', 'Destroyed']) || (candidateOff[entity.sourcePath] ?? entity.base.flags.has('Off')) ||
-          candidateLife[entity.sourcePath] === 'dead') continue
+          (candidateLife[entity.sourcePath] ?? entity.combatLife) === 'dead') continue
       const door = this.doors.states.get(entity.sourcePath)
       if (entity.base.type === 'Portal' && door?.artSupported && candidateDoors.has(door.id)) {
         if (candidateDoors.get(door.id)) continue
@@ -952,7 +1076,10 @@ export class AuthorityServer {
   }
 
   applyCheckpoint(candidate: CheckpointCandidate) {
+    if (this.travel) return this.applyWorldCheckpoint(candidate)
     const origin = new Location(this.player.base.location.x, this.player.base.location.y)
+    const sectorMap = this.map as AuthorityMap & { getSectorFromLocation?(location: Location): { entities: Map<string, AuthorityEntity> } | null | undefined }
+    const sourceSector = sectorMap.getSectorFromLocation?.(origin), targetSector = sectorMap.getSectorFromLocation?.(candidate.location)
     const sourceTile = this.map.getTile(origin.x, origin.y)
     const targetTile = this.map.getTile(candidate.location.x, candidate.location.y)
     const sourcePlayers = sourceTile?.Pc
@@ -1015,8 +1142,37 @@ export class AuthorityServer {
         sourcePlayers[ACTOR_ID] = this.player
         if (targetPlayers === undefined) delete targetTile!.Pc
         else delete targetPlayers[ACTOR_ID]
+        if (sourceSector && targetSector && sourceSector !== targetSector) { targetSector.entities.delete(ACTOR_ID); sourceSector.entities.set(ACTOR_ID, this.player) }
         this.player.base.location.set([origin.x, origin.y])
       }
+      throw checkpointError('CHECKPOINT_INVALID', error)
+    }
+  }
+
+  private applyWorldCheckpoint(candidate: CheckpointCandidate) {
+    let placement: Transaction, activation: Transaction, doors: Transaction
+    try {
+      placement = prepareActorPlacement(this.player, candidate.map, [candidate.location.x, candidate.location.y])
+      activation = this.prepareActivation(candidate.map)
+      const writes: OwnWrite[] = []
+      for (const [id, open] of candidate.doors) {
+        const state = this.doors.states.get(id)!
+        writes.push([state, 'open', open]); if (state.artSupported) writes.push([state.entity, 'portalOpen', open])
+      }
+      doors = prepareOwnWrites(writes)
+    } catch (error) { throw checkpointError('CHECKPOINT_INVALID', error) }
+    const ai = [...candidate.aiWorld.values()]
+    try {
+      placement.apply(); activation.apply(); candidate.ownership.apply(); doors.apply(); candidate.quests.apply()
+      candidate.progression.apply(); candidate.combat.apply(); candidate.equipment.apply()
+      for (const prepared of ai) prepared.apply()
+      this.scripts.restore(candidate.scripts)
+      this.scriptTickAt = performance.now()
+    } catch (error) {
+      candidate.scripts.transaction.rollback()
+      for (const prepared of ai.reverse()) prepared.rollback()
+      candidate.equipment.rollback(); candidate.combat.rollback(); candidate.progression.rollback()
+      candidate.quests.rollback(); doors.rollback(); candidate.ownership.rollback(); activation.rollback(); placement.rollback()
       throw checkpointError('CHECKPOINT_INVALID', error)
     }
   }
@@ -1095,15 +1251,18 @@ export class AuthorityServer {
   }
 
   private syncAi(): boolean {
-    const reserved = this.movement?.path[this.movement.index + 1] || null
-    let changed = this.ai?.tick(this.scripts.clockMs, id => this.scripts.canRunAi(id) && this.conversations.active?.targetId !== id && this.combat.canAct(id), reserved) || false
-    if (this.aiActionsChanged) {
-      // A later NPC hook may disable an earlier actor in the stable tick order.
-      // Cancel only affected actors, without recursively ticking the world.
-      for (const row of this.ai.snapshots()) {
+    let changed = false
+    const services = this.ais?.size ? this.ais : new Map([[this.mapId, this.ai]])
+    for (const [id, ai] of services) {
+      const reserved = id === this.mapId ? this.movement?.path[this.movement.index + 1] || null : null
+      changed = ai?.tick(this.scripts.clockMs, objectId => this.scripts.canRunAi(objectId) &&
+        this.conversations.active?.targetId !== objectId && this.combat.canAct(objectId), reserved) || changed
+    }
+    if (this.aiActionsChanged) for (const ai of services.values()) {
+      for (const row of ai.snapshots()) {
         const entity = [...this.map.entityManager.entities.values()].find(value => value.sourcePath === row.id)
         if (!entity || entity.base.flags.has('DontDraw') || (entity.scriptOff ?? entity.base.flags.has('Off')) || !this.scripts.canRunAi(row.id) || this.conversations.active?.targetId === row.id || !this.combat.canAct(row.id)) {
-          changed = this.ai.cancel(row.id, 'door-script-gate') || changed
+          changed = ai.cancel(row.id, 'door-script-gate') || changed
         }
       }
     }
@@ -1128,12 +1287,22 @@ export class AuthorityServer {
       this.map.moveEntity(this.player, origin, target)
       this.player.base.location.set([target.x, target.y])
       movement.index++
+      const exit = this.travel?.at([target.x, target.y])
+      if (exit) {
+        try { this.activateExit(exit.id) }
+        catch (error) {
+          this.movement = null
+          this.lastCommand = { ...this.lastCommand, id: movement.commandId, status: 'interrupted', code: 'TRAVEL_UNAVAILABLE', message: errorMessage(error) }
+        }
+        if (publish) this.publish()
+        return true
+      }
     }
     if (movement.index >= movement.path.length - 1) {
       this.movement = null
       if (movement.pendingUse) {
         const interactions = movement.pendingUseKind === 'container' ? this.containers : movement.pendingUseKind === 'ground' ? this.ground :
-          movement.pendingUseKind === 'conversation' ? this.conversations : this.doors
+          movement.pendingUseKind === 'conversation' ? this.conversations : movement.pendingUseKind === 'script' ? this.scriptedUse : this.doors
         const applied = this.applyUse(interactions, movement.pendingUse)
         this.lastCommand = applied.code !== undefined ? { ...this.lastCommand, status: 'interrupted',
           code: applied.code, message: applied.message } :
@@ -1153,7 +1322,7 @@ export class AuthorityServer {
       const entity = [...this.map.entityManager.entities.values()].find(value => value.sourcePath === actor.id)!
       npcs.push({ id: actor.id, location: [entity.base.location.x, entity.base.location.y], movement: null })
     }
-    return { version: PROTOCOL_VERSION, ...(combat ? { combat } : {}), scriptEpoch: this.scriptEpoch, scriptObjects: this.scripts?.publicObjects() || [], mapId: this.mapId, revision: this.revision, mutationRevision: this.mutationRevision,
+    return { version: PROTOCOL_VERSION, ...(this.travel ? { mapEpoch: this.mapEpoch, travel: this.travel.projection(), scriptTargets: this.scriptedUse.snapshots() } : {}), ...(combat ? { combat } : {}), scriptEpoch: this.scriptEpoch, scriptObjects: this.scripts?.publicObjects() || [], mapId: this.mapId, revision: this.revision, mutationRevision: this.mutationRevision,
       serverTime: Date.now(), npcs, pause: { supported: this.options.allowPause, paused: this.paused }, checkpoint: { ...this.checkpointState,
         ...(this.checkpointState.error ? { error: { ...this.checkpointState.error } } : {}) },
       doors: this.doors?.snapshots() || [], containers: this.containers?.snapshots() || [],
@@ -1200,7 +1369,8 @@ export class AuthorityServer {
         this.assetLoader.archiveEntries?.clear()
       }
       this.engine?.events.removeAllListeners()
-      this.ai?.dispose()
+      for (const ai of this.ais.values()) ai.dispose()
+      this.ais.clear(); this.aiDoorServices.clear(); this.maps.clear()
       this.scripts?.dispose()
       this.scriptEffects = []
       this.doors?.clear()

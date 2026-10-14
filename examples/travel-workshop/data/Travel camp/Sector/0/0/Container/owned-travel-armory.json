@@ -1,0 +1,30 @@
+{
+  "Base": {
+    "prototype": 903003,
+    "location": [
+      2,
+      3
+    ]
+  },
+  "Container": {
+    "inventory": [
+      {
+        "id": "Travel camp/Sector/0/0/Weapon/owned-travel-sword.json",
+        "slot": 1
+      },
+      {
+        "id": "Travel camp/Sector/0/0/Weapon/owned-travel-axe.json",
+        "slot": 3
+      },
+      {
+        "id": "Travel camp/Sector/0/0/Armor/owned-travel-leather.json",
+        "slot": 5
+      },
+      {
+        "id": "Travel camp/Sector/0/0/Armor/owned-travel-shield.json",
+        "slot": 7
+      }
+    ],
+    "inventoryIndex": 4
+  }
+}

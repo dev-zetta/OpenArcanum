@@ -247,8 +247,8 @@ test('quest XP, derived level and banked points stay private and restore togethe
     const savedComplete = await send(context, owner, 'save')
     assert.equal(savedComplete.ok, true, savedComplete.message)
     const document = JSON.parse(await fs.readFile(context.server.checkpointStore.filename, 'utf8'))
-    assert.equal(document.version, 13)
-    assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-v18')
+    assert.equal(document.version, 14)
+    assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-v19')
     assert.deepEqual(document.character, { experiencePoints: 2100, level: 2, unspentPoints: 6, attributes: baseAttributes(), history: [{ kind: 'quest', questId: QUEST_ID }] })
     assert.deepEqual(document.quests, [{ id: QUEST_ID, status: 'completed' }])
     const pages = [offered.result, active.result, first.talked.result, first.completed.result, terminal.result, second.completed.result]

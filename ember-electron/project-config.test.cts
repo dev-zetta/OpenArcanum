@@ -67,3 +67,18 @@ test('perception workshop selects its isolated reviewed assets without retail or
     assert.equal(config.authoredGui, false)
   })
 })
+
+
+test('travel workshop selects a reviewed two-map world and only its owned script manifest', () => {
+  withEnvironment({ OPENARCANUM_MODULE: 'travel-workshop', OPENARCANUM_DATA_PATH: '/unrelated-retail',
+    OPENARCANUM_SCRIPT_MANIFEST: '/unrelated/scripts/manifest.json' }, () => {
+    const config = projectConfig()
+    assert.equal(config.moduleId, 'travel-workshop')
+    assert.equal(config.developmentMap, 'Travel camp')
+    assert.equal(config.dataPath, path.join(root, 'examples/travel-workshop/data'))
+    assert.equal(config.moduleManifestPath, path.join(root, 'examples/travel-workshop/module.json'))
+    assert.equal(config.checkpointPath, path.join(root, 'local-data/saves/travel-workshop.json'))
+    assert.equal(config.scriptManifestPath, path.join(root, 'examples/travel-workshop/data/scripts/manifest.json'))
+    assert.equal(config.authoredGui, false)
+  })
+})

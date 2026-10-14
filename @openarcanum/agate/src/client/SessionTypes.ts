@@ -1,5 +1,6 @@
 import type { InventoryState } from './PrivateInventoryTypes'
 import type { AttributeId, DerivedNeutralStats } from '../shared/character/NeutralStats'
+import type { CombatSnapshot } from './ClientCombatTypes'
 
 export interface CharacterAttribute {
   id: AttributeId
@@ -70,7 +71,7 @@ export interface JournalRequest { revision: number; promise?: Promise<JournalSta
 export interface ActorCommand { id: number; type?: string; status: string }
 export interface SessionActor { lastCommand?: ActorCommand | null }
 export interface RevisionSnapshot { revision: number; mutationRevision: number }
-export interface SessionSnapshot extends RevisionSnapshot { conversationTargets?: unknown }
+export interface SessionSnapshot extends RevisionSnapshot { conversationTargets?: unknown; combat?: CombatSnapshot }
 
 /** Only the private command surface consumed by these sessions. Wire replies
  * remain unknown until the corresponding session has validated their shape. */

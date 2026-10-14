@@ -1,0 +1,21 @@
+{
+  "frames": {
+    "Scenery/Travel/Exit/0/North/0": {
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 40,
+        "h": 64
+      },
+      "center": {
+        "x": 20,
+        "y": 56
+      },
+      "sourceSize": {
+        "w": 40,
+        "h": 64
+      },
+      "trimmed": false
+    }
+  }
+}

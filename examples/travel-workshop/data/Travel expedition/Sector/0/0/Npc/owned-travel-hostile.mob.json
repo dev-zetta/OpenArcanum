@@ -1,0 +1,16 @@
+{
+  "Base": {
+    "prototype": 903002,
+    "location": [
+      9,
+      5
+    ]
+  },
+  "Critter": {
+    "combatSupported": true
+  },
+  "Npc": {
+    "aiProfile": "travel:expedition-guardian",
+    "aiData": 0
+  }
+}

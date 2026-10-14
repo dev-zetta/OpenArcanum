@@ -1,5 +1,11 @@
 # Authoritative NPC AI
 
+The [world-travel delivery](TRAVEL.md) retains one AI service per loaded map.
+Inactive-map patrols and reviewed door actions continue on the world clock;
+perception and combat require actors on the same actual map. Following a player
+across a map boundary remains open. Current world checkpoints are schema 14 /
+rules v19; earlier version references below describe preceding deliveries.
+
 The initial AI slice combines Utility selection with small behavior trees.
 Utility chooses an eligible intent and target; a tree executes that intent
 through server-owned navigation. The owned workshop supplies patrol and

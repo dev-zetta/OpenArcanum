@@ -1,0 +1,18 @@
+{
+  "format": "openarcanum-script-bindings",
+  "version": 1,
+  "objects": {
+    "Travel camp/Sector/0/0/Portal/owned-travel-scripted-door.json": {
+      "1": {
+        "scriptId": "travel:door",
+        "flags": 0,
+        "counters": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "format": "openarcanum-travel",
+  "version": 1,
+  "entryMapId": "Travel camp",
+  "maps": [
+    {
+      "id": "Travel camp",
+      "mapListId": 9001
+    },
+    {
+      "id": "Travel expedition",
+      "mapListId": 9002
+    }
+  ],
+  "exits": [
+    {
+      "id": "travel:camp-to-expedition",
+      "mapId": "Travel camp",
+      "location": [
+        11,
+        5
+      ],
+      "destinationMapId": "Travel expedition",
+      "destination": [
+        2,
+        5
+      ],
+      "activation": "tile",
+      "label": "Travel to expedition"
+    },
+    {
+      "id": "travel:expedition-to-camp",
+      "mapId": "Travel expedition",
+      "location": [
+        1,
+        5
+      ],
+      "destinationMapId": "Travel camp",
+      "destination": [
+        10,
+        5
+      ],
+      "activation": "tile",
+      "label": "Return to camp"
+    }
+  ]
+}

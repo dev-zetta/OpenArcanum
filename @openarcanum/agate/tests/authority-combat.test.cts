@@ -5,7 +5,7 @@ const Module = require('node:module') as typeof import('node:module')
 let api: any
 before(async () => {
   const root = path.resolve(__dirname, '../../..'), { build } = await import('esbuild')
-  const result = await build({ absWorkingDir: root, stdin: { contents: `export {default as AuthorityCombat} from './server/authority/AuthorityCombat'; export * from './shared/combat/Combat'; export {default as GameMap} from './shared/map/GameMap'; export {default as Entity} from './shared/entity/Entity';`,
+  const result = await build({ absWorkingDir: root, stdin: { contents: `export {default as AuthorityCombat} from './server/authority/AuthorityCombat'; export * from './server/authority/AuthorityWorldScope'; export * from './shared/combat/Combat'; export {default as GameMap} from './shared/map/GameMap'; export {default as Entity} from './shared/entity/Entity';`,
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'combat-tests.ts' }, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false })
   const compiled = new Module(__filename + '.bundle.cjs', module)
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
@@ -28,6 +28,10 @@ function fixture(options: any = {}) {
   const player: any = { id: '0', sourcePath: '16086.json', map, base: { type: 'Pc', prototype: 900001, location: { x: 3, y: 5 }, flags: flags() }, critter: { combatSupported: options.marked !== false } }
   const npc: any = { id: 'npc-runtime-id', sourcePath: npcId, map, base: { type: 'Npc', prototype: 900002, location: { x: 4, y: 5 }, flags: flags() }, critter: { combatSupported: options.marked !== false } }
   map.entityManager.entities.set(player.id, player); map.entityManager.entities.set(npc.id, npc)
+  const expedition = options.world ? { ...map, id: 'Expedition', width: 2, height: 1 } : null
+  if (expedition) map.id = 'Camp'
+  const scope = expedition ? api.bindAuthorityWorld(new Map([['Camp', map], ['Expedition', expedition]]), map) : null
+  if (options.npcAway) npc.map = expedition
   const character: any = { attributes: attributes(options.attributes), level: 1 }
   const progression: any = { actor: player, supported: true, validateCurrent: () => character, combatStats: () => character }
   const equipmentState: any = { supported: true, combatMode: true, armorClass: 0, ...(options.weapon ? { weapon: { ...options.weapon, strengthPenalty: options.strengthPenalty ?? 0 } } : {}) }
@@ -37,7 +41,8 @@ function fixture(options: any = {}) {
   const combat = new api.AuthorityCombat(map, player, progression, equipment, rules, dependencies)
   const applyTick = (clock: number) => { const result = combat.tick(clock); result.transaction.apply(); return result }
   const strike = (actorId = '0', targetId = npcId) => { const tx = combat.attack(actorId, targetId); tx.apply(); return tx }
-  return { map, player, npc, character, progression, equipment, equipmentState, combat, rewards, rewardLedger, applyTick, strike, raw }
+  const travel = (destination: any) => { player.map = destination; scope.activeMap = destination }
+  return { map, expedition, scope, travel, player, npc, character, progression, equipment, equipmentState, combat, rewards, rewardLedger, applyTick, strike, raw }
 }
 const stateActor = (state: any, id: string) => state.actors.find((actor: any) => actor.id === id)
 const publicActor = (combat: any, id: string) => combat.publicView().actors.find((actor: any) => actor.id === id)
@@ -190,4 +195,33 @@ test('an authoritative script or interaction gate revoked during windup suppress
   assert.equal(publicActor(f.combat, '0').health, 30)
   assert.equal(publicActor(f.combat, '0').fatigue, 30)
   assert.equal(publicActor(f.combat, npcId).action.resolved, true)
+})
+
+test('world combat keeps global actors and vitals while projections and attack reach select the active map', () => {
+  const f = fixture({ world: true, npcAway: true })
+  assert.equal(f.combat.has(npcId), true); assert.equal(f.combat.has('unknown'), false); assert.equal(f.combat.canAct('unknown'), true)
+  assert.equal(f.combat.isConscious(npcId), true); assert.equal(f.combat.isConscious('unknown'), false)
+  assert.deepEqual(f.combat.publicView().actors.map(row => row.id), ['0']); assert.deepEqual(f.combat.privateView().targets, [])
+  assert.equal(f.combat.privateView().outcome, 'ongoing'); assert.equal(f.combat.snapshot().actors.length, 2)
+  assert.throws(() => f.combat.attack('0', npcId), /current map/)
+  f.travel(f.expedition); assert.equal(f.combat.privateView().targets[0].attackable, true)
+  const prepared = f.combat.attack('0', npcId), baseline = f.combat.snapshot(); f.travel(f.map)
+  assert.throws(() => prepared.apply(), /inputs became stale/); assert.deepEqual(f.combat.snapshot(), baseline)
+  f.travel(f.expedition); f.strike(npcId, '0'); const rng = f.combat.snapshot().rngState, impact = publicActor(f.combat, npcId).action.impactAtMs
+  f.travel(f.map); f.applyTick(impact)
+  assert.equal(f.combat.snapshot().rngState, rng); assert.equal(publicActor(f.combat, '0').health, 30)
+  assert.equal(stateActor(f.combat.snapshot(), npcId).action.resolved, true)
+})
+
+test('inactive world fatigue recovery persists without leaking NPC projections and saved actions validate candidate map dimensions', () => {
+  const f = fixture({ world: true, npcAway: true })
+  restore(f, state => { const npc = stateActor(state, npcId); npc.fatigueDamage = 32; npc.fatigueRecoveryAtMs = 80000 })
+  assert.equal(f.npc.combatLife, 'unconscious'); assert.equal(f.combat.isConscious(npcId), false); assert.equal(f.applyTick(80000).changed, false)
+  assert.equal(f.npc.combatLife, 'conscious'); assert.equal(stateActor(f.combat.snapshot(), npcId).fatigueDamage, 29)
+  f.travel(f.expedition); f.strike(); const saved = f.combat.snapshot(); f.travel(f.map)
+  const positions = new Map([['0', [100, 5]], [npcId, [4, 5]]])
+  f.map.width = 1
+  assert.throws(() => f.combat.prepareRestore(saved, saved.clockMs, positions), /invalid positions/)
+  assert.doesNotThrow(() => f.combat.prepareRestore(saved, saved.clockMs, positions, undefined, new Map([['0', f.expedition], [npcId, f.expedition]])))
+  assert.throws(() => f.combat.prepareRestore(saved, saved.clockMs, positions, undefined, new Map([['0', { ...f.expedition, id: 'Foreign' }], [npcId, f.expedition]])), /invalid positions/)
 })

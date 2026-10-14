@@ -84,3 +84,5 @@ package.json.ember-try
 
 # Compiled owned script modules; editable TypeScript stays in examples/.../scripts.
 /examples/inventory-workshop/data/scripts/
+
+/examples/travel-workshop/data/scripts/

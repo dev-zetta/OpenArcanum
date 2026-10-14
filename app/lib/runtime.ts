@@ -27,14 +27,14 @@ export const utils = new Proxy<AGateRuntime['Utils']>({} as AGateRuntime['Utils'
 export function getDataStatus(configuration: RuntimeConfig = getRuntimeConfig(), requireNode: DesktopRequire | null | undefined = globalThis.requireNode): DataStatus {
   const dataPath = configuration.dataPath || './local-data'
   const moduleId = configuration.moduleId
-  const ownedModule = moduleId === 'inventory-workshop' || moduleId === 'perception-workshop' || moduleId === 'combat-workshop'
+  const ownedModule = moduleId === 'inventory-workshop' || moduleId === 'perception-workshop' || moduleId === 'combat-workshop' || moduleId === 'travel-workshop'
   if (moduleId && !ownedModule) {
     return { ready: false, dataPath, moduleId, ownedModule: false, message: `Unknown bundled module: ${moduleId}.` }
   }
   if (typeof requireNode !== 'function') {
     return { ready: false, dataPath, ownedModule,
-      moduleId, mapId: ownedModule ? (moduleId === 'perception-workshop' ? 'Perception workshop' : moduleId === 'combat-workshop' ? 'Combat workshop' : 'Inventory workshop') : undefined,
-      message: ownedModule ? `Open the ${moduleId === 'perception-workshop' ? 'perception' : moduleId === 'combat-workshop' ? 'combat' : 'inventory'} workshop in the OpenArcanum desktop runtime.` :
+      moduleId, mapId: ownedModule ? (moduleId === 'perception-workshop' ? 'Perception workshop' : moduleId === 'combat-workshop' ? 'Combat workshop' : moduleId === 'travel-workshop' ? 'Travel camp' : 'Inventory workshop') : undefined,
+      message: ownedModule ? `Open the ${moduleId === 'perception-workshop' ? 'perception' : moduleId === 'combat-workshop' ? 'combat' : moduleId === 'travel-workshop' ? 'travel' : 'inventory'} workshop in the OpenArcanum desktop runtime.` :
         'Open this application in the OpenArcanum desktop runtime to access local game data.' }
   }
   const fs = requireNode('node:fs')
@@ -66,12 +66,25 @@ export function getDataStatus(configuration: RuntimeConfig = getRuntimeConfig(),
 // manifest describes asset files; it cannot select paths, modules or scripts.
 function getWorkshopStatus(configuration: RuntimeConfig, fs: DataFileSystem, path: DataPaths): DataStatus {
   const dataPath = configuration.dataPath || ''
-  const moduleId = configuration.moduleId === 'perception-workshop' ? 'perception-workshop' : configuration.moduleId === 'combat-workshop' ? 'combat-workshop' : 'inventory-workshop'
-  const mapId = moduleId === 'perception-workshop' ? 'Perception workshop' : moduleId === 'combat-workshop' ? 'Combat workshop' : 'Inventory workshop'
-  const label = moduleId === 'perception-workshop' ? 'perception workshop' : moduleId === 'combat-workshop' ? 'combat workshop' : 'inventory workshop'
+  const moduleId = configuration.moduleId === 'perception-workshop' ? 'perception-workshop' : configuration.moduleId === 'combat-workshop' ? 'combat-workshop' : configuration.moduleId === 'travel-workshop' ? 'travel-workshop' : 'inventory-workshop'
+  const mapId = moduleId === 'perception-workshop' ? 'Perception workshop' : moduleId === 'combat-workshop' ? 'Combat workshop' : moduleId === 'travel-workshop' ? 'Travel camp' : 'Inventory workshop'
+  const label = moduleId === 'perception-workshop' ? 'perception workshop' : moduleId === 'combat-workshop' ? 'combat workshop' : moduleId === 'travel-workshop' ? 'travel workshop' : 'inventory workshop'
   const status = { dataPath, mapId, moduleId, ownedModule: true }
   const manifestPath = configuration.moduleManifestPath
-  const required = moduleId === 'combat-workshop' ? [
+  const required = moduleId === 'travel-workshop' ? [
+    '16086.json', 'Travel camp/Map.json', 'Travel camp/Sector/0/0/Sector.json',
+    'Travel expedition/Map.json', 'Travel expedition/Sector/0/0/Sector.json',
+    'Travel camp/Sector/0/0/Container/owned-travel-armory.json',
+    'Travel camp/Sector/0/0/Container/owned-travel-storage.json',
+    'Travel expedition/Sector/0/0/Container/owned-travel-relic-box.json',
+    'Travel expedition/Sector/0/0/Generic/owned-travel-relic.json',
+    'Travel camp/Sector/0/0/Npc/owned-travel-guide.mob.json',
+    'Travel expedition/Sector/0/0/Npc/owned-travel-hostile.mob.json',
+    'rules/Travel.json', 'rules/Combat.json', 'rules/Equipment.json', 'rules/Progression.json',
+    'rules/AiProfiles.json', 'rules/Conversations.json', 'rules/ScriptBindings.json', 'rules/ScriptModule.json',
+    'Gfx/2D/Tile/tiles.json', 'Gfx/2D/Tile/tiles.png',
+    'archives/Prototypes.zip', 'archives/Travel camp.zip', 'archives/Travel expedition.zip', 'archives/Gfx.zip'
+  ] : moduleId === 'combat-workshop' ? [
     '16086.json', `${mapId}/Map.json`, `${mapId}/Sector/0/0/Sector.json`,
     `${mapId}/Sector/0/0/Npc/owned-combat-sparring-partner.mob.json`,
     `${mapId}/Sector/0/0/Container/owned-combat-armory.json`,

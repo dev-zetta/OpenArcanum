@@ -1,4 +1,5 @@
 import Location from '../../shared/Location'
+import { authorityEntities, sameAuthorityWorld } from './AuthorityWorldScope'
 import { compileBehaviorTree, createTreeMemory, tickBehaviorTree, abortBehaviorTree, validateTreeMemory,
   evaluateUtility, selectUtility, validateUtilitySelection, type BehaviorTreeMemory, type CompiledBehaviorTree,
   type UtilitySelection, type UtilityEvaluation, type BehaviorStatus } from '../../shared/ai'
@@ -95,15 +96,18 @@ export default class AuthorityAi {
     this.reviewedBindings = new Map(reviewedBindings)
     for (const [objectId, profileId] of this.reviewedBindings) if (typeof objectId !== 'string' || !objectId.length ||
       typeof profileId !== 'string' || !profileId.length) invalid('reviewed profile binding')
-    const objects = new Map([...map.entityManager.entities.values()].filter(entity => entity.sourcePath).map(entity => [entity.sourcePath, entity]))
+    const objects = new Map(authorityEntities(map).filter(entity => entity.sourcePath).map(entity => [entity.sourcePath, entity]))
     if (rules === null) {
-      if (this.reviewedBindings.size || [...objects.values()].some(entity => entity.npc?.aiProfile)) invalid('NPC opts into an absent profile catalog')
+      if (this.reviewedBindings.size || [...objects.values()].some(entity => entity.map === map && entity.npc?.aiProfile)) invalid('NPC opts into an absent profile catalog')
       return
     }
     if (!exactKeys(rules, ['format', 'version', 'profiles']) || rules.format !== 'openarcanum-ai-profiles' || rules.version !== 1 ||
       !Array.isArray(rules.profiles) || rules.profiles.length > 128) invalid('profile catalog')
     const ids = new Set<string>()
     for (const raw of rules.profiles) {
+      const declaredObject = raw && typeof raw === 'object' && typeof raw.objectId === 'string' ? objects.get(raw.objectId) : null
+      // The catalog is world-wide; each service owns only its map's NPCs.
+      if (declaredObject && declaredObject.map !== map && sameAuthorityWorld(map, declaredObject.map)) continue
       const profileKeys = [...PROFILE_KEYS, ...['companion', 'perception', 'combat', 'waypointArrivalRadius', 'initialWaypointIndex'].filter(field => raw && typeof raw === 'object' && Object.hasOwn(raw, field))]
       if (!exactKeys(raw, profileKeys) || typeof raw.id !== 'string' || !/^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$/.test(raw.id) ||
         ids.has(raw.id) || typeof raw.objectId !== 'string' || this.agents.has(raw.objectId) || !validPosition(raw.home) ||
@@ -149,7 +153,7 @@ export default class AuthorityAi {
           movement: null, pendingDoor: null, nextThinkMs: 0, blockedUntilMs: 0, fault: null, order: { kind: 'patrol' }, followSearchOffset: 0,
           lastSeen: null, visible: false, nextSenseMs: 0, consumedGeneration: 0, sightingGeneration: 0 } })
     }
-    for (const entity of objects.values()) if (entity.npc?.aiProfile && !this.agents.has(entity.sourcePath)) invalid('unbound profile object')
+    for (const entity of objects.values()) if (entity.map === map && entity.npc?.aiProfile && !this.agents.has(entity.sourcePath)) invalid('unbound profile object')
     for (const [id, profileId] of this.reviewedBindings) if (this.agents.get(id)?.profile.id !== profileId) invalid('unbound reviewed profile')
     this.agents = new Map([...this.agents].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
   }
@@ -157,15 +161,15 @@ export default class AuthorityAi {
   private registeredLeader(id: string): AuthorityEntity | null {
     const leader = this.leaders.get(id)
     return leader && this.map.entityManager.entities.get(id) === leader && leader.id === id &&
-      leader.base.type === 'Pc' && leader.map === this.map ? leader : null
+      leader.base.type === 'Pc' && sameAuthorityWorld(this.map, leader.map) ? leader : null
   }
   private availableLeader(agent: Agent): AuthorityEntity | null {
     const leader = agent.profile.companion && this.registeredLeader(agent.profile.companion.ownerId)
-    return leader && !leader.base.flags.hasAny(['Inventory', 'Destroyed']) && !(leader.scriptOff ?? leader.base.flags.has('Off')) ? leader : null
+    return leader && leader.map === this.map && !leader.base.flags.hasAny(['Inventory', 'Destroyed']) && !(leader.scriptOff ?? leader.base.flags.has('Off')) ? leader : null
   }
   private perceptionTarget(agent: Agent, id: string): AuthorityEntity | null {
     const target = agent.profile.perception?.targetIds.includes(id) && this.registeredLeader(id)
-    return target && !target.base.flags.hasAny(['Inventory', 'Destroyed']) && !(target.scriptOff ?? target.base.flags.has('Off')) &&
+    return target && target.map === this.map && !target.base.flags.hasAny(['Inventory', 'Destroyed']) && !(target.scriptOff ?? target.base.flags.has('Off')) &&
       (!agent.profile.combat || this.combat?.available(id)) ? target : null
   }
   private sense(agent: Agent, brain: Brain, nowMs: number): void {

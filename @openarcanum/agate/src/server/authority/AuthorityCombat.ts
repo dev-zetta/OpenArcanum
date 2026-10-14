@@ -8,6 +8,7 @@ import { prepareOwnWrites } from './InventoryOwnership'
 import type CharacterProgression from './CharacterProgression'
 import type { ProgressionState } from './CharacterProgression'
 import type AuthorityEquipment from './AuthorityEquipment'
+import { authorityEntities, activeAuthorityMap, sameAuthorityWorld, authorityMapId } from './AuthorityWorldScope'
 
 export interface CombatDependencies { canAttackActor(id: string): boolean; rewardWrites(encounterIds: readonly string[]): OwnWrite[] }
 export interface CombatRestore extends Transaction { completedEncounterIds: readonly string[]; lifeById: Readonly<Record<string, CombatLife>> }
@@ -45,19 +46,20 @@ export default class AuthorityCombat {
   private state: CombatState | null = null
   private epoch = 1
   private disposed = false
-  constructor(private readonly map: AuthorityMap, private readonly player: ActorEntity, private readonly progression: CharacterProgression,
+  private get map(): AuthorityMap { return activeAuthorityMap(this.bindingMap) }
+  constructor(private readonly bindingMap: AuthorityMap, private readonly player: ActorEntity, private readonly progression: CharacterProgression,
     private readonly equipment: AuthorityEquipment, private readonly rules: CombatRules | null, private readonly dependencies: CombatDependencies) {
     this.encounterRewards = Object.freeze(Object.fromEntries((rules?.encounters ?? []).map(encounter => [encounter.id, encounter.experiencePoints])))
-    const optedIn = [...map.entityManager.entities.values()].filter(entity => entity.critter?.combatSupported === true)
+    const optedIn = authorityEntities(this.bindingMap).filter(entity => entity.critter?.combatSupported === true)
     this.supported = !!rules && player.critter?.combatSupported === true
     if (!rules && optedIn.length) throw failure('COMBAT_UNAVAILABLE', 'Authored combat requires its rules catalog')
     if (!this.supported) { if (optedIn.length) throw failure('COMBAT_UNAVAILABLE', 'Combat NPCs require the explicitly authored combat player'); return }
     if (player.id !== '0' || player.sourcePath !== rules!.actorId || player.base.type !== 'Pc' || progression.actor !== player || !progression.supported || !equipment.supported) throw failure()
     for (const rule of rules!.actors) {
-      const entity = rule.side === 'player' ? player : [...map.entityManager.entities.values()].find(value => value.sourcePath === rule.id)
-      if (!entity || this.bound.has(rule.id) || entity.map !== map || map.entityManager.entities.get(entity.id) !== entity || entity.critter?.combatSupported !== true ||
+      const entity = rule.side === 'player' ? player : authorityEntities(this.bindingMap).find(value => value.sourcePath === rule.id)
+      if (!entity || this.bound.has(rule.id) || !sameAuthorityWorld(this.bindingMap, entity.map) || this.bindingMap.entityManager.entities.get(entity.id) !== entity || entity.critter?.combatSupported !== true ||
         entity.base.type !== (rule.side === 'player' ? 'Pc' : 'Npc') || entity.base.flags.hasAny(['Destroyed', 'Inventory']) || (entity.scriptOff ?? entity.base.flags.has('Off')) ||
-        (rule.side === 'hostile' && [...map.entityManager.entities.values()].filter(value => value.sourcePath === rule.id).length !== 1)) throw failure('COMBAT_UNAVAILABLE', 'Combat actor is absent, duplicated or not an explicitly authored critter')
+        (rule.side === 'hostile' && authorityEntities(this.bindingMap).filter(value => value.sourcePath === rule.id).length !== 1)) throw failure('COMBAT_UNAVAILABLE', 'Combat actor is absent, duplicated or not an explicitly authored critter')
       const previousLife = Object.getOwnPropertyDescriptor(entity, 'combatLife')
       if (previousLife || !Object.isExtensible(entity)) throw failure('COMBAT_UNAVAILABLE', 'Combat life must belong to this session')
       this.bound.set(rule.id, { entity, rule, critter: entity.critter, prototype: entity.base.prototype, previousLife })
@@ -97,13 +99,13 @@ export default class AuthorityCombat {
   }
   private present(id: string): boolean {
     const entity = this.binding(id).entity
-    return entity.map === this.map && this.map.entityManager.entities.get(entity.id) === entity && !entity.base.flags.hasAny(['Destroyed', 'Inventory']) && !(entity.scriptOff ?? entity.base.flags.has('Off'))
+    return sameAuthorityWorld(this.bindingMap, entity.map) && this.bindingMap.entityManager.entities.get(entity.id) === entity && !entity.base.flags.hasAny(['Destroyed', 'Inventory']) && !(entity.scriptOff ?? entity.base.flags.has('Off'))
   }
   private validateBindings(): void {
     if (this.disposed) throw failure('COMBAT_UNAVAILABLE', 'Combat session has ended')
     if (!this.supported) { if (this.state !== null) throw failure(); return }
     for (const [id, bound] of this.bound) {
-      if (bound.entity.map !== this.map || this.map.entityManager.entities.get(bound.entity.id) !== bound.entity || bound.entity.critter !== bound.critter || bound.critter?.combatSupported !== true ||
+      if (!sameAuthorityWorld(this.bindingMap, bound.entity.map) || this.map.entityManager.entities.get(bound.entity.id) !== bound.entity || bound.entity.critter !== bound.critter || bound.critter?.combatSupported !== true ||
         bound.entity.base.prototype !== bound.prototype || (id === '0' ? bound.entity !== this.player || bound.entity.id !== '0' || bound.entity.sourcePath !== this.rules!.actorId || bound.entity.base.type !== 'Pc'
           : bound.entity.sourcePath !== id || bound.entity.base.type !== 'Npc')) throw failure('COMBAT_UNAVAILABLE', 'Combat content changed after binding')
     }
@@ -116,13 +118,15 @@ export default class AuthorityCombat {
     for (const row of this.state!.actors) if (this.binding(row.id).entity.combatLife !== this.life(row)) throw failure('COMBAT_UNAVAILABLE', 'Instance combat life changed outside its ledger')
   }
   private requireSupported(): void { this.validateCurrent(); if (!this.supported) throw failure('COMBAT_UNAVAILABLE', 'Combat is not supported for this world') }
+  has(id: string): boolean { return !this.disposed && this.supported && this.bound.has(id) }
+  isConscious(id: string): boolean { return this.has(id) && !!this.state && this.life(this.state.actors.find(actor => actor.id === id)!, undefined, true) === 'conscious' }
   canAct(id: string): boolean { return !this.disposed && (!this.supported || !this.bound.has(id) || (!!this.state && this.present(id) && this.active(this.state.actors.find(actor => actor.id === id)!, this.state.clockMs))) }
   alive(id: string): boolean { return !this.disposed && (!this.supported || !this.bound.has(id) || this.life(this.state!.actors.find(actor => actor.id === id)!, undefined, true) !== 'dead') }
   isBusy(id: string): boolean { return !this.disposed && !!this.state?.actors.find(actor => actor.id === id)?.action }
   private attackReason(actorId: string, targetId: string, state = this.state!): string | null {
     const actor = state.actors.find(value => value.id === actorId), target = state.actors.find(value => value.id === targetId)
     if (!actor || !target || actorId === targetId || this.binding(actorId).rule.side === this.binding(targetId).rule.side) return 'Choose a hostile combat actor.'
-    if (!this.present(actorId) || !this.present(targetId)) return 'This actor is unavailable.'
+    if (!this.present(actorId) || !this.present(targetId) || this.binding(actorId).entity.map !== this.binding(targetId).entity.map) return 'This actor is unavailable on the current map.'
     if (!this.active(actor, state.clockMs)) return 'This actor cannot act.'
     if (actor.action) return 'Finish the current attack first.'
     if (this.life(target) === 'dead') return 'This target is dead.'
@@ -140,7 +144,7 @@ export default class AuthorityCombat {
     }
     writes.push([this, 'state', freeze(candidate)], [this, 'epoch', nextEpoch])
     for (const row of candidate.actors) writes.push([this.binding(row.id).entity, 'combatLife', this.life(row, characterCandidate ?? rewardedCharacter)])
-    const expectedPositions = restore ? null : JSON.stringify([...this.bound].map(([id, bound]) => [id, position(bound.entity)]))
+    const expectedPositions = restore ? null : JSON.stringify([...this.bound].map(([id, bound]) => [id, authorityMapId(bound.entity.map), position(bound.entity)]))
     const expectedFighters = restore ? null : JSON.stringify([...this.bound.keys()].map(id => this.fighter(id)))
     const committed = writes.find(([object, key]) => object === this && key === 'state')![2]
     const write = prepareOwnWrites(writes); let applied = false
@@ -148,7 +152,7 @@ export default class AuthorityCombat {
       if (applied || this.state !== before || this.epoch !== beforeEpoch) throw failure('COMBAT_UNAVAILABLE', 'Prepared combat state became stale')
       if (restore) this.validateBindings(); else {
         this.validateCurrent()
-        if (JSON.stringify([...this.bound].map(([id, bound]) => [id, position(bound.entity)])) !== expectedPositions ||
+        if (JSON.stringify([...this.bound].map(([id, bound]) => [id, authorityMapId(bound.entity.map), position(bound.entity)])) !== expectedPositions ||
           JSON.stringify([...this.bound.keys()].map(id => this.fighter(id))) !== expectedFighters) throw failure('COMBAT_UNAVAILABLE', 'Prepared combat inputs became stale')
       }
       write.apply(); applied = true
@@ -206,7 +210,7 @@ export default class AuthorityCombat {
     const action = actor.action!
     action.resolved = true
     const target = state.actors.find(value => value.id === action.targetId)!
-    if (!this.present(actor.id) || !this.present(target.id) || !this.active(actor, at) || !this.dependencies.canAttackActor(actor.id) || this.life(target) === 'dead' ||
+    if (!this.present(actor.id) || !this.present(target.id) || this.binding(actor.id).entity.map !== this.binding(target.id).entity.map || !this.active(actor, at) || !this.dependencies.canAttackActor(actor.id) || this.life(target) === 'dead' ||
       !near(position(this.binding(actor.id).entity), position(this.binding(target.id).entity))) return
     const attacker = this.fighter(actor.id), defender = this.fighter(target.id), rule = this.binding(actor.id).rule
     const effectiveness = meleeEffectiveness(rule.meleeSkill, attacker.attributes.dexterity, attacker.attributes.intelligence)
@@ -280,15 +284,16 @@ export default class AuthorityCombat {
       pose: life === 'dead' ? 'Death' : life === 'unconscious' ? 'Unconscious' : actor.action ? 'Attack' : actor.stunUntilMs > state.clockMs || actor.knockdownUntilMs > state.clockMs || actor.hitUntilMs > state.clockMs ? 'Hit' : 'Stand',
       action: actor.action ? { ...actor.action } : null }
   }
-  private project(state: CombatState): CombatPublicView { return { epoch: this.epoch, clockMs: state.clockMs, actors: state.actors.map(actor => this.publicActor(actor, state)) } }
+  private project(state: CombatState): CombatPublicView { return { epoch: this.epoch, clockMs: state.clockMs, actors: state.actors.filter(actor => actor.id === '0' || this.binding(actor.id).entity.map === this.map).map(actor => this.publicActor(actor, state)) } }
   publicView(): CombatPublicView | undefined { return this.disposed || !this.supported || !this.state ? undefined : this.project(this.state) }
   privateView(): CombatPrivateView {
     this.validateCurrent()
     if (!this.supported) return { supported: false }
     const actor = this.state!.actors.find(value => value.id === '0')!, life = this.life(actor), action = actor.action
+    const activeHostiles = this.state!.actors.filter(row => row.id !== '0' && this.binding(row.id).entity.map === this.map)
     return { supported: true, actorId: '0', busy: !!action, canCancel: !!action && !action.resolved && action.impactAtMs > this.state!.clockMs,
-      outcome: life !== 'conscious' ? 'defeat' : this.state!.actors.filter(row => row.id !== '0').every(row => this.life(row) === 'dead') ? 'victory' : 'ongoing',
-      actor: this.publicActor(actor, this.state!), targets: this.rules!.actors.filter(rule => rule.side === 'hostile').map(rule => {
+      outcome: life !== 'conscious' ? 'defeat' : activeHostiles.length > 0 && activeHostiles.every(row => this.life(row) === 'dead') ? 'victory' : 'ongoing',
+      actor: this.publicActor(actor, this.state!), targets: this.rules!.actors.filter(rule => rule.side === 'hostile' && this.binding(rule.id).entity.map === this.map).map(rule => {
         const reason = this.attackReason('0', rule.id)
         return { id: rule.id, label: rule.label, attackable: reason === null, ...(reason ? { reason } : {}) }
       }) }
@@ -301,7 +306,7 @@ export default class AuthorityCombat {
     for (const id of snapshot.completedEncounterIds) { if (typeof id !== 'string' || seen.has(id) || !Object.hasOwn(this.encounterRewards, id)) throw failure(); seen.add(id) }
     return [...seen]
   }
-  private checkedState(raw: unknown, clockMs: number, candidate?: ProgressionState | null, positions?: ReadonlyMap<string, Position>): CombatState {
+  private checkedState(raw: unknown, clockMs: number, candidate?: ProgressionState | null, positions?: ReadonlyMap<string, Position>, candidateMaps?: ReadonlyMap<string, AuthorityMap>): CombatState {
     if (!exactKeys(raw, ['version', 'clockMs', 'rngState', 'nextActionId', 'actors', 'completedEncounterIds']) || raw.version !== 1 || raw.clockMs !== clockMs || !clock(raw.clockMs) || !uint(raw.rngState, 1) ||
       !integer(raw.nextActionId) || raw.nextActionId < 1 || !Array.isArray(raw.actors) || raw.actors.length !== this.bound.size) throw failure()
     const seen = new Set<string>(), actionIds = new Set<number>(), actors: CombatActorState[] = []
@@ -327,7 +332,8 @@ export default class AuthorityCombat {
         actionIds.add(value.id); action = { id: value.id, targetId: value.targetId, startedAtMs: value.startedAtMs, impactAtMs: value.impactAtMs, endsAtMs: value.endsAtMs, resolved: value.resolved }
         if (positions) {
           const from = positions.get(row.id), target = positions.get(action.targetId)
-          if (!from || !target || !from.every(integer) || !target.every(integer) || [...from, ...target].some(value => value < 0) || from[0] >= this.map.width * 64 || target[0] >= this.map.width * 64 || from[1] >= this.map.height * 64 || target[1] >= this.map.height * 64) throw failure('COMBAT_UNAVAILABLE', 'Saved attack actors have invalid positions')
+          const sourceMap = candidateMaps?.get(row.id) ?? this.binding(row.id).entity.map, targetMap = candidateMaps?.get(action.targetId) ?? this.binding(action.targetId).entity.map
+          if (!from || !target || !from.every(integer) || !target.every(integer) || [...from, ...target].some(value => value < 0) || from[0] >= sourceMap.width * 64 || target[0] >= targetMap.width * 64 || from[1] >= sourceMap.height * 64 || target[1] >= targetMap.height * 64 || !sameAuthorityWorld(this.bindingMap, sourceMap) || !sameAuthorityWorld(this.bindingMap, targetMap)) throw failure('COMBAT_UNAVAILABLE', 'Saved attack actors have invalid positions')
         }
       }
       const actor: CombatActorState = { id: row.id, healthDamage: row.healthDamage, fatigueDamage: row.fatigueDamage, fatigueRecoveryAtMs: row.fatigueRecoveryAtMs as number | null,
@@ -343,10 +349,10 @@ export default class AuthorityCombat {
     }
     return { version: 1, clockMs, rngState: raw.rngState, nextActionId: raw.nextActionId, actors: this.rules!.actors.map(rule => actors.find(actor => actor.id === rule.id)!), completedEncounterIds }
   }
-  prepareRestore(snapshot: unknown, clockMs: number, positions?: ReadonlyMap<string, Position>, characterCandidate?: ProgressionState | null): CombatRestore {
+  prepareRestore(snapshot: unknown, clockMs: number, positions?: ReadonlyMap<string, Position>, characterCandidate?: ProgressionState | null, candidateMaps?: ReadonlyMap<string, AuthorityMap>): CombatRestore {
     this.validateBindings()
     if (!this.supported) { if (snapshot !== null) throw failure(); return { ...emptyTransaction(), completedEncounterIds: [], lifeById: Object.freeze({}) } }
-    const candidate = this.checkedState(snapshot, clockMs, characterCandidate, positions)
+    const candidate = this.checkedState(snapshot, clockMs, characterCandidate, positions, candidateMaps)
     return { ...this.transaction(candidate, [], true, characterCandidate), completedEncounterIds: [...candidate.completedEncounterIds],
       lifeById: Object.freeze(Object.fromEntries(candidate.actors.map(actor => [actor.id, this.life(actor, characterCandidate)]))) }
   }

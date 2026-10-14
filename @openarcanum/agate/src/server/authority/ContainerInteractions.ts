@@ -1,5 +1,6 @@
 import { failure as error, position, samePosition as same, near, type AuthorityEntity, type AuthorityMap, type DoorEntity, type ContainerEntity, type Position, type PendingUse, type PreparedUse, type UseResult, type Outcome, type Failure } from './AuthorityTypes'
 import Location from '../../shared/Location'
+import { authorityEntities, activeAuthorityMap, sameAuthorityWorld } from './AuthorityWorldScope'
 import { validateOwnership } from './InventoryOwnership'
 
 const HIDDEN_FLAGS = ['DontDraw', 'Off', 'Destroyed', 'Inventory']
@@ -12,19 +13,20 @@ const SUPPORTED_FLAGS = new Set(['Locked', 'NeverLocked', 'AlwaysLocked', 'Locke
  * SAP_UNLOCK/SAP_USE run in the original. Their historical converted metadata
  * is incomplete, so key access requires an explicitly reviewed authored marker.
  */
-interface ContainerState { id: string; entity: ContainerEntity; keyId: number; keyUseMarker?: boolean }
+interface ContainerState { map: AuthorityMap; id: string; entity: ContainerEntity; keyId: number; keyUseMarker?: boolean }
 export interface ContainerPolicy { locked?: boolean; keyId?: number; items?: import('./InventoryOwnership').InventoryItem[]; signature?: string; code?: string; message?: string }
 export default class ContainerInteractions {
-  declare map: AuthorityMap
+  readonly bindingMap: AuthorityMap
+  get map(): AuthorityMap { return activeAuthorityMap(this.bindingMap) }
   declare canUseKey: (actor: AuthorityEntity, keyId: number) => boolean
   declare states: Map<string, ContainerState>
   constructor(map: AuthorityMap, { canUseKey = () => false }: { canUseKey?: (actor: AuthorityEntity, keyId: number) => boolean } = {}) {
-    this.map = map
+    this.bindingMap = map
     this.canUseKey = canUseKey
     this.states = new Map()
-    for (const entity of map.entityManager.entities.values()) {
+    for (const entity of authorityEntities(map)) {
       if (this.isContainer(entity) && entity.sourcePath) this.states.set(entity.sourcePath, {
-        id: entity.sourcePath, entity, keyId: entity.container.keyId,
+        map: entity.map, id: entity.sourcePath, entity, keyId: entity.container.keyId,
         keyUseMarker: entity.container.keyUseSupported,
       })
     }
@@ -33,13 +35,13 @@ export default class ContainerInteractions {
   isContainer(entity: AuthorityEntity): entity is ContainerEntity {
     // Many original containers use Scenery artwork (dressers/nightstands).
     // Gameplay type, not the artwork category, determines the interaction.
-    return !!(entity.map === this.map && entity.base?.type === 'Container' && entity.container &&
+    return !!(sameAuthorityWorld(this.bindingMap, entity.map) && entity.base?.type === 'Container' && entity.container &&
       !entity.base.flags.hasAny(HIDDEN_FLAGS))
   }
 
   present(state: ContainerState) {
     return this.map.entityManager.entities.get(state.entity.id) === state.entity &&
-      state.entity.sourcePath === state.id && this.isContainer(state.entity)
+      state.entity.map === state.map && state.entity.sourcePath === state.id && this.isContainer(state.entity)
   }
 
   policy(state: ContainerState): ContainerPolicy {
@@ -68,6 +70,7 @@ export default class ContainerInteractions {
   }
 
   access(state: ContainerState, actor: AuthorityEntity): ContainerPolicy {
+    if (actor.map !== this.map || state.entity.map !== actor.map || !this.present(state)) return error('UNKNOWN_TARGET', 'Container is not on the active map')
     const policy = this.policy(state)
     if (policy.code) return error(policy.code, policy.message!)
     if (policy.locked && !this.canUseKey(actor, state.keyId)) {
@@ -81,7 +84,7 @@ export default class ContainerInteractions {
   }
 
   snapshots() {
-    return [...this.states.values()].filter(state => this.present(state))
+    return [...this.states.values()].filter(state => state.entity.map === this.map && this.present(state))
       .sort((a, b) => a.id.localeCompare(b.id)).map(state => {
         const policy = this.policy(state)
         return { id: state.id, kind: 'container', label: 'Container', location: position(state.entity),
@@ -91,7 +94,7 @@ export default class ContainerInteractions {
 
   prepare(targetId: string, actor: AuthorityEntity): Outcome<PreparedUse> {
     const state = this.states.get(targetId)
-    if (!state || !this.present(state)) return error('UNKNOWN_TARGET', 'No visible container has that converted entry id')
+    if (!state || actor.map !== this.map || state.entity.map !== actor.map || !this.present(state)) return error('UNKNOWN_TARGET', 'No visible container has that converted entry id')
     const policy = this.access(state, actor)
     if (policy.code) return error(policy.code, policy.message!)
     const location = position(state.entity), origin = position(actor)
@@ -110,7 +113,7 @@ export default class ContainerInteractions {
 
   apply(pending: PendingUse, actor: AuthorityEntity): Outcome<UseResult> {
     const state = this.states.get(pending.targetId)
-    if (!state || !this.present(state) || state.entity !== pending.entity || !same(position(state.entity), pending.location)) {
+    if (!state || actor.map !== this.map || state.entity.map !== actor.map || !this.present(state) || state.entity !== pending.entity || !same(position(state.entity), pending.location)) {
       return error('TARGET_CHANGED', 'Container changed or disappeared during the approach')
     }
     const policy = this.access(state, actor)
@@ -122,7 +125,7 @@ export default class ContainerInteractions {
 
   inspect(targetId: string, actor: AuthorityEntity): Outcome<{ result: { kind: string; targetId: string; items: import('./InventoryOwnership').InventoryItem[] } }> {
     const state = this.states.get(targetId)
-    if (!state || !this.present(state)) return error('UNKNOWN_TARGET', 'No visible container has that converted entry id')
+    if (!state || actor.map !== this.map || state.entity.map !== actor.map || !this.present(state)) return error('UNKNOWN_TARGET', 'No visible container has that converted entry id')
     const policy = this.access(state, actor)
     if (policy.code) return error(policy.code, policy.message!)
     if (!near(position(actor), position(state.entity))) return error('OUT_OF_RANGE', 'Actor must reach a cardinal neighbor of the container')

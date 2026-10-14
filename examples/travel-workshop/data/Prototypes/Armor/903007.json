@@ -1,0 +1,29 @@
+{
+  "Base": {
+    "type": "Armor",
+    "prototype": 903007,
+    "flags": [
+      "Inventory",
+      "NoBlock"
+    ],
+    "location": [
+      0,
+      0
+    ],
+    "offset": [
+      0,
+      0
+    ],
+    "descIndex": 9307
+  },
+  "Item": {
+    "flags": [],
+    "weight": 60,
+    "worth": 0,
+    "invLocation": 0,
+    "magicTechComplexity": 0
+  },
+  "Armor": {
+    "flags": []
+  }
+}

@@ -124,9 +124,11 @@ export default class RoofLayer {
       tile.sprite.iso.visible = tile.outdoor !== false || !this.isCovered(tile.location)
     }
     for (const { entity, sprite } of this.objects.values()) {
+      if (entity.map && entity.map !== this.map) continue
       const position = entity.base.location
       const tile = this.map.getTile(position.x, position.y)
-      sprite.iso.visible = !(entity.scriptOff ?? entity.base.flags.has('Off')) && (tile?.outdoor !== false || !this.isCovered(position, true))
+      sprite.iso.visible = entity.ground !== false && !(entity.scriptOff ?? entity.base.flags.has('Off')) &&
+        !entity.base.flags.has('Inventory') && !entity.base.flags.has('Destroyed') && (tile?.outdoor !== false || !this.isCovered(position, true))
     }
   }
 

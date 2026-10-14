@@ -66,6 +66,11 @@ export default class CharacterSession {
   declare client: SessionClient
   revision = 0
   declare commandSignature?: string
+  private combatEpoch?: number
+  private combatLives = new Map<string, string>()
+  private combatRefreshRevision?: number
+  private combatRefreshTimer?: ReturnType<typeof setTimeout>
+  private combatRefreshGeneration = 0
 
   constructor(client: SessionClient) { this.client = client }
 
@@ -87,6 +92,7 @@ export default class CharacterSession {
   }
 
   observe(snapshot: SessionSnapshot, actor: SessionActor): void {
+    this.observeCombat(snapshot)
     const command = actor.lastCommand
     if (command?.status !== 'completed' || !['load', 'reply', 'buy-attribute'].includes(command.type || '')) return
     const signature = `${command.type}:${command.id}`
@@ -101,6 +107,64 @@ export default class CharacterSession {
         message: 'Refresh character progression to see current values.' })
     }
   }
+
+  private observeCombat(snapshot: SessionSnapshot): void {
+    const combat = snapshot.combat
+    if (!combat || combat.epoch !== this.combatEpoch) {
+      this.invalidateCombatObservation()
+      this.combatEpoch = combat?.epoch
+    }
+    if (!combat) return
+    let terminal = false
+    const lives = new Map<string, string>()
+    for (const row of combat.actors) {
+      const previous = this.combatLives.get(row.id)
+      if (row.id !== this.client.player.id && previous && previous !== 'dead' && row.life === 'dead') terminal = true
+      lives.set(row.id, row.life)
+    }
+    this.combatLives = lives
+    if (!terminal || this.client.characterState?.status === 'unavailable') return
+    this.combatRefreshRevision = Math.max(this.combatRefreshRevision ?? 0, snapshot.mutationRevision)
+    this.set({ status: 'stale', supported: false, message: 'Updating character progression after combat…' })
+    this.scheduleCombatRefresh()
+  }
+
+  /** A witnessed terminal life transition requests a private server view once.
+   * There is no experience prediction and no refresh on ordinary clock ticks. */
+  private scheduleCombatRefresh(attempt = 0): void {
+    if (this.combatRefreshTimer || this.combatRefreshRevision === undefined || this.client.stopped || attempt >= 100) return
+    const generation = this.combatRefreshGeneration
+    this.combatRefreshTimer = setTimeout(() => {
+      this.combatRefreshTimer = undefined
+      if (this.client.stopped || generation !== this.combatRefreshGeneration) return
+      if (this.client.characterState?.status === 'ready' && this.client.characterState.revision >= this.combatRefreshRevision!) {
+        this.combatRefreshRevision = undefined
+        return
+      }
+      const retry = (error: unknown) => {
+        if (generation !== this.combatRefreshGeneration || this.client.stopped) return
+        const code = isRecord(error) ? error.code : undefined
+        if (code === 'BUSY' || code === 'CHARACTER_SUPERSEDED' || code === 'STALE_MAP') this.scheduleCombatRefresh(attempt + 1)
+        else this.combatRefreshRevision = undefined
+      }
+      try {
+        this.refresh().then(() => {
+          if (generation !== this.combatRefreshGeneration) return
+          if (this.client.characterState?.status === 'unavailable' || this.client.characterState?.status === 'ready' &&
+              this.client.characterState.revision >= this.combatRefreshRevision!) this.combatRefreshRevision = undefined
+          else this.scheduleCombatRefresh(attempt + 1)
+        }, retry)
+      } catch (error) { retry(error) }
+    }, 25)
+  }
+
+  invalidateCombatObservation(): void {
+    this.combatRefreshGeneration++
+    clearTimeout(this.combatRefreshTimer); this.combatRefreshTimer = undefined
+    this.combatRefreshRevision = undefined; this.combatEpoch = undefined; this.combatLives.clear()
+  }
+
+  dispose(): void { this.invalidateCombatObservation() }
 
   async refresh(): Promise<CharacterState | null | undefined> {
     const c = this.client

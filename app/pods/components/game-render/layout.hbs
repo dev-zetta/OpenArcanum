@@ -9,6 +9,8 @@
         <p>Open and close the door, then move behind cover to see how the sentinel remembers your last visible position. This is a noncombat test room. All artwork and data are included.</p>
       {{else if this.combatWorkshop}}
         <p>Equip your gear and draw your weapons before approaching the sparring opponent. Move beside an opponent, then attack or cancel before impact. Save a checkpoint before the fight; loading restores the encounter if you fall. All artwork and data are included.</p>
+      {{else if this.travelWorkshop}}
+        <p>Explore the camp and expedition. Walk onto an exit tile or choose an exit below to travel there. Your character, gear, quests and changes to each place persist. Checkpoints restore the whole expedition. All artwork and data are included.</p>
       {{else}}<p>An original, bundled test room for movement, containers, keys, ground items and a guide with a small quest. Talk to the guide, accept the request and show the carried pebble. Try the armory to equip items and draw or stow your weapons. All artwork and data are included.</p>{{/if}}
     {{else}}
       <p>The engine and game interface are under active development. The supplied converted map, Bates Mansion Lev 2, can be tested locally. A playable campaign is not yet available.</p>
@@ -29,6 +31,8 @@
 {{/unless}}
 
 {{#if this.running}}
+  {{#if this.mapLoading}}<div class="map-loading-overlay" role="status" aria-live="polite" data-map-loading>{{this.travel.message}}</div>{{/if}}
+
   {{#if this.error}}<p class="app-status" role="alert">The local map stopped with an error: {{this.error}}</p>{{/if}}
   {{#if this.pauseSupported}}
     <section class="pause-panel" aria-labelledby="pause-heading" data-pause-panel aria-busy={{if this.pauseBusy "true" "false"}}>
@@ -53,6 +57,19 @@
   {{/if}}
   {{#if this.interactionStackAvailable}}
     <div class="interaction-stack" data-interaction-stack>
+  {{#if this.travel}}
+    <section class="travel-panel" aria-labelledby="travel-heading" data-travel-panel data-map-id={{this.travel.mapId}} data-map-epoch={{this.travel.mapEpoch}} aria-busy={{if this.travelBusy "true" "false"}}>
+      <h2 id="travel-heading">Exploration</h2><p data-current-map>{{this.travel.mapId}}</p>
+      {{#if this.travelChoices.length}}
+        <label for="travel-target">Choose an exit</label>
+        <select id="travel-target" disabled={{this.controlsBusy}} {{on "change" this.selectTravelTarget}}>
+          {{#each this.travelChoices as |target|}}<option value={{target.id}} selected={{target.selected}}>{{target.label}}</option>{{/each}}
+        </select>
+        <button type="button" data-action="travel-to-exit" disabled={{this.travelDisabled}} {{on "click" this.travelToExit}}>Travel through selected exit</button>
+      {{/if}}
+      <p role="status" aria-live="polite" aria-atomic="true" data-travel-status={{this.travel.status}}>{{this.travel.message}}</p>
+    </section>
+  {{/if}}
   {{#if this.combatAvailable}}
     <section class="combat-panel" aria-labelledby="combat-heading" data-combat-panel aria-busy={{if this.combatBusy "true" "false"}}>
       <h2 id="combat-heading">Combat</h2>

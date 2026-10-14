@@ -3,9 +3,10 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import ScriptEngine, { type PreparedScriptTransaction, type ScriptSnapshot } from '../../shared/scripting/ScriptEngine'
 import NodeScriptLoader from '../../shared/scripting/NodeScriptLoader'
-import type { ScriptHost, ScriptObject, ScriptPresentation, ScriptResolver, ScriptInvocation } from '../../shared/scripting/ScriptApi'
+import type { ScriptHost, ScriptObject, ScriptPresentation, ScriptResolver, ScriptInvocation, ScriptTravelWrite, ScriptObjectWrite, PreparedHostWrites } from '../../shared/scripting/ScriptApi'
 import { record, integer, exactKeys, type AuthorityMap, type AuthorityEntity } from './AuthorityTypes'
 import { prepareOwnWrites } from './InventoryOwnership'
+import { sameAuthorityWorld, activeAuthorityMap } from './AuthorityWorldScope'
 
 interface Binding { scriptId: string | null; flags: number; counters: number[] }
 interface AiPermission { scriptId: string; allowed: boolean }
@@ -20,6 +21,7 @@ const emptyResolver: ScriptResolver = { contentIdentity: hash('openarcanum-no-sc
 export default class AuthorityScripts {
   readonly engine: ScriptEngine
   readonly contentIdentity: string
+  private readonly bindingMap: AuthorityMap
   readonly bindings = new Map<string, Map<number, Binding>>()
   readonly inactiveHeartbeats: { objectId: string; scriptId: string }[] = []
   private heartbeats: Heartbeat[] = []
@@ -29,14 +31,16 @@ export default class AuthorityScripts {
   private readonly objects = new Map<string, AuthorityEntity>()
   private tickFailure: Error | null = null
   private constructor(map: AuthorityMap, player: AuthorityEntity, resolver: ScriptResolver,
-    symbols: ConstructorParameters<typeof ScriptEngine>[0]['symbols'], effects: (effect: ScriptPresentation) => void, initialFlags?: ConstructorParameters<typeof ScriptEngine>[0]['initialFlags']) {
+    symbols: ConstructorParameters<typeof ScriptEngine>[0]['symbols'], effects: (effect: ScriptPresentation) => void, initialFlags?: ConstructorParameters<typeof ScriptEngine>[0]['initialFlags'], prepareTeleports?: (writes: readonly ScriptTravelWrite[], objectWrites: readonly ScriptObjectWrite[]) => PreparedHostWrites) {
     for (const entity of map.entityManager.entities.values()) if (entity.sourcePath) this.objects.set(entity.sourcePath, entity)
     this.objects.set(player.id, player)
+    this.bindingMap = map
     const host: ScriptHost = {
+      ...(prepareTeleports ? { prepareTeleports } : {}),
       getObject: id => {
         const entity = this.objects.get(id)
-        if (!entity || entity.map !== map) return null
-        const value: ScriptObject = { id, type: entity.base.type, prototype: entity.base.prototype,
+        if (!entity || !sameAuthorityWorld(map, entity.map)) return null
+        const value: ScriptObject = { id, ...(entity.map.id ? { mapId: entity.map.id } : {}), type: entity.base.type, prototype: entity.base.prototype,
           location: [entity.base.location.x, entity.base.location.y] }
         return value
       },
@@ -45,7 +49,7 @@ export default class AuthorityScripts {
         const entity = this.objects.get(write.targetId)
         // This milestone implements instance Off state for NPCs, without
         // pretending inventory/portal destruction or PC removal are supported.
-        if (!entity || entity.map !== map || entity.base.type !== 'Npc' || entity.base.flags.has('Destroyed')) throw new Error(`Unsupported script Off target: ${write.targetId}`)
+        if (!entity || !sameAuthorityWorld(map, entity.map) || entity.base.type !== 'Npc' || entity.base.flags.has('Destroyed')) throw new Error(`Unsupported script Off target: ${write.targetId}`)
         return [entity, 'scriptOff', write.off]
       })),
       emitPresentation: (effect, recipientId) => {
@@ -56,7 +60,7 @@ export default class AuthorityScripts {
     this.contentIdentity = resolver.contentIdentity
   }
   static async load(options: { map: AuthorityMap; player: AuthorityEntity; dataPath: string; manifestPath?: string;
-    initialFlags?: ConstructorParameters<typeof ScriptEngine>[0]['initialFlags']; bindings: unknown; descriptor: unknown; effects(effect: ScriptPresentation): void }): Promise<AuthorityScripts> {
+    initialFlags?: ConstructorParameters<typeof ScriptEngine>[0]['initialFlags']; bindings: unknown; descriptor: unknown; effects(effect: ScriptPresentation): void; prepareTeleports?: (writes: readonly ScriptTravelWrite[], objectWrites: readonly ScriptObjectWrite[]) => PreparedHostWrites }): Promise<AuthorityScripts> {
     const { map, player, dataPath, bindings, descriptor } = options
     let manifestPath = options.manifestPath
     let enabledHeartbeats: string[] = []
@@ -73,7 +77,7 @@ export default class AuthorityScripts {
       try { await fs.access(manifestPath); const loader = new NodeScriptLoader(manifestPath, { realm: 'server' }); resolver = loader; symbols = loader.symbols }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || bindings !== null) throw error }
     }
-    const runtime = new AuthorityScripts(map, player, resolver, symbols, options.effects, options.initialFlags)
+    const runtime = new AuthorityScripts(map, player, resolver, symbols, options.effects, options.initialFlags, options.prepareTeleports)
     for (const id of enabledHeartbeats) runtime.enabledHeartbeatScripts.add(id)
     if (bindings === null) return runtime
     if (!record(bindings) || bindings.format !== 'openarcanum-script-bindings' || bindings.version !== 1 || !record(bindings.objects)) throw new Error('Invalid script bindings')
@@ -107,9 +111,12 @@ export default class AuthorityScripts {
     return min + this.rng % (max - min + 1)
   }
   private distance(entity: AuthorityEntity, player: AuthorityEntity) {
+    if (entity.map !== player.map) return Infinity
     return Math.max(Math.abs(entity.base.location.x - player.base.location.x), Math.abs(entity.base.location.y - player.base.location.y))
   }
   private delay(entity: AuthorityEntity, player: AuthorityEntity) { return Math.floor(4750 * Math.min(30, this.distance(entity, player)) / 30) + 250 }
+  hasUseHook(objectId: string): boolean { return !!this.engine.peekBinding(attachmentId(objectId, 1))?.scriptId }
+  useObjects(): AuthorityEntity[] { return [...this.objects.values()].filter(entity => entity.map === activeAuthorityMap(this.bindingMap) && entity.base.type === 'Scenery' && this.hasUseHook(entity.sourcePath) && !entity.base.flags.hasAny(['DontDraw', 'Destroyed', 'Inventory']) && !(entity.scriptOff ?? entity.base.flags.has('Off'))) }
   prepareUse(objectId: string, playerId: string): PreparedScriptTransaction | null {
     if (!this.bindings.get(objectId)?.get(1)?.scriptId) return null
     const id = attachmentId(objectId, 1), binding = this.engine.peekBinding(id)
@@ -141,7 +148,7 @@ export default class AuthorityScripts {
       JSON.stringify({ ...this.engine.snapshot(), clockMs: 0 })
     try {
       const clock = this.engine.prepareAdvance(elapsed); clock.commit(); clock.flushEffects()
-      changed = prior.scheduled.length !== this.engine.snapshot().scheduled.length || clock.objectWrites.length > 0
+      changed = prior.scheduled.length !== this.engine.snapshot().scheduled.length || clock.objectWrites.length > 0 || !!clock.teleportWrites?.length
       for (const heartbeat of this.heartbeats) {
         heartbeat.remainingMs -= Math.round(elapsed * 8)
         if (heartbeat.remainingMs > 0) continue
@@ -152,7 +159,7 @@ export default class AuthorityScripts {
         if (!binding?.scriptId || !this.enabledHeartbeatScripts.has(binding.scriptId) || (entity.scriptOff ?? entity.base.flags.has('Off')) || entity.base.flags.has('Destroyed') || this.distance(entity, player) > 30) continue
         const transaction = this.engine.prepare({ scriptId: binding.scriptId, attachmentId: heartbeat.attachmentId,
           attachmentPoint: 19, triggererId: heartbeat.objectId, attacheeId: heartbeat.objectId, playerId: player.id })
-        transaction.commit(); transaction.flushEffects(); changed ||= transaction.objectWrites.length > 0
+        transaction.commit(); transaction.flushEffects(); changed ||= transaction.objectWrites.length > 0 || !!transaction.teleportWrites?.length
         this.aiPermissions[heartbeat.objectId] = { scriptId: binding.scriptId, allowed: transaction.runDefault }
       }
       return changed || persistentChanged()
@@ -205,6 +212,6 @@ export default class AuthorityScripts {
   restore(prepared: PreparedAuthorityRestore) {
     prepared.transaction.commit(); this.heartbeats = prepared.heartbeats; this.rng = prepared.rng; this.aiPermissions = prepared.aiPermissions; this.tickFailure = null
   }
-  publicObjects() { return [...this.engine.objects()].sort(([a], [b]) => a.localeCompare(b)).map(([id, off]) => ({ id, off })) }
+  publicObjects() { return [...this.engine.objects()].filter(([id]) => this.objects.get(id)?.map === activeAuthorityMap(this.bindingMap)).sort(([a], [b]) => a.localeCompare(b)).map(([id, off]) => ({ id, off })) }
   dispose() { this.engine.dispose(); this.heartbeats = []; this.bindings.clear(); this.objects.clear(); this.enabledHeartbeatScripts.clear() }
 }

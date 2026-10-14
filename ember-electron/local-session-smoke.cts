@@ -43,7 +43,7 @@ async function runLocalSessionSmoke(contents, { timeout = 30000 } = {}) {
     throw new Error(`Timed out ${description}`)
   }
 
-  async function join(session, role) {
+  async function join(session, role, expectedMapId = session.mapId) {
     const socket = io(session.url, {
       auth: { version: 3, token: role === 'observer' ? session.observerToken : session.token },
       transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true,
@@ -61,7 +61,7 @@ async function runLocalSessionSmoke(contents, { timeout = 30000 } = {}) {
     }), `connecting the lifecycle ${role}`)
     const joined = await bounded(socket.timeout(5000).emitWithAck('authority:join', { version: 3 }),
       `joining the lifecycle ${role}`)
-    if (!joined?.ok || joined.version !== 3 || joined.role !== role || joined.mapId !== session.mapId ||
+    if (!joined?.ok || joined.version !== 3 || joined.role !== role || joined.mapId !== expectedMapId || joined.snapshot?.mapId !== expectedMapId ||
         !joined.snapshot?.actors?.some(actor => actor.id === joined.actorId)) {
       throw new Error(`The lifecycle ${role} did not join the expected authoritative map`)
     }
@@ -75,20 +75,20 @@ async function runLocalSessionSmoke(contents, { timeout = 30000 } = {}) {
       const client = globalThis.AGate?._engine?.client;
       return { host: await window.openArcanumDesktop.getLocalServerState(),
         connected: !!client?.getDevelopmentState().authority?.connected,
-        session: client?.options.authoritySession };
+        session: client?.options.authoritySession, activeMapId: client?.authorityState?.mapId };
     })()`, 'reading the running local session')
     if (original.host.state !== 'running' || !Number.isInteger(original.host.pid) ||
         original.host.pid <= 0 || !original.connected || original.session?.pid !== original.host.pid) {
       throw new Error('Lifecycle verification requires the running authoritative scene')
     }
-    const observer = await join(original.session, 'observer')
+    const observer = await join(original.session, 'observer', original.activeMapId)
     const replica = await evaluate(`(() => {
       const client = globalThis.AGate._engine.client;
       client.stop();
       return { stopped: client.stopped, connected: client.getDevelopmentState().authority.connected };
     })()`, 'disconnecting the old renderer replica')
     if (!replica.stopped || replica.connected) throw new Error('The old renderer replica did not disconnect')
-    report.original = { pid: original.host.pid, connectedBefore: original.connected,
+    report.original = { pid: original.host.pid, entryMapId: original.session.mapId, activeMapId: original.activeMapId, connectedBefore: original.connected,
       connectedAfter: replica.connected, observer: observer.joined }
 
     // Own a distinct bridge lease rather than accessing private Ember state.

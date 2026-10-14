@@ -7,6 +7,7 @@ import CompanionSession from './CompanionSession'
 import CombatSession from './CombatSession'
 import { readCombatSnapshot, combatAnimationFrame, type CombatActor, type CombatSnapshot, type CombatState } from './ClientCombatTypes'
 import { COMBAT_GAME_TIME_SCALE } from '../shared/combat/Combat'
+import { readTravelSnapshot, travelMapId, type TravelState } from './ClientTravelTypes'
 import type { CompanionOrder, CompanionState } from './ClientCompanionTypes'
 import type { AssetDescriptor, AssetTarget } from '../shared/assets/AssetLoader'
 import type ClientMap from './Map'
@@ -66,8 +67,9 @@ function groundItems(rows: unknown): GroundItem[] {
       throw new Error('Local server supplied invalid ground items')
     }
     ids.add(item.id)
+    if (item.mapId !== undefined && !travelMapId(item.mapId)) throw new Error('Local server supplied invalid ground item map')
     return { id: item.id, kind: 'ground', label: item.label, type: item.type,
-      prototypeId: item.prototypeId, location: [...item.location] as [number, number] }
+      prototypeId: item.prototypeId, location: [...item.location] as [number, number], ...(item.mapId === undefined ? {} : { mapId: item.mapId }) }
   })
 }
 
@@ -94,6 +96,17 @@ export default class ClientEngine extends ClientNetwork {
   private combatEntities = new Map<string, Entity>()
   private combatPoseStarts = new Map<string, { identity: string; clockMs: number; terminal?: boolean }>()
   private authorityCombatIdentity = ''
+  travelState: TravelState | null = null
+  mapLoading = false
+  deferMapAttachment = false
+  mapVisualReady: Promise<void> = Promise.resolve()
+  private mapGeneration = 0
+  private activeMapEpoch?: number
+  private pendingMapSnapshot?: AuthoritySnapshot
+  private mapActivationPending = false
+  private travelRequest?: { commandId: number }
+  private groundOrigins = new WeakMap<Entity, GameMap>()
+  private mapPresentationQueue: AuthorityPresentation[] = []
   combatState: CombatState | null = null
   companionState: CompanionState | null = null
   declare ready: boolean
@@ -235,13 +248,30 @@ export default class ClientEngine extends ClientNetwork {
     this.gameEngine.world = this.world
     await this.world.init({})
     this.assertStartupActive()
-    this.map = await this.world.loadMap(mapId) as ClientMap
-    this.assertStartupActive()
-    await this.scene.mapReady
+    const worldMaps = this.authorityState?.travel?.mapIds
+    if (worldMaps) {
+      this.deferMapAttachment = true
+      try {
+        let sectorCount = 0
+        for (const id of worldMaps) {
+          const map = await this.world.loadMap(id)
+          sectorCount += map.width * map.height
+          if (!Number.isSafeInteger(sectorCount) || sectorCount > 4096) throw new Error('Travel world exceeds the supported sector limit')
+          for (let x = 0; x < map.width; x++) for (let y = 0; y < map.height; y++) await map.loadSector(x, y)
+          this.assertStartupActive()
+        }
+        this.map = await this.world.loadMap(mapId, spawn ? new Location(spawn) : undefined) as ClientMap
+        await this.scene.addMap(this.map)
+      } finally { this.deferMapAttachment = false }
+    } else {
+      this.map = await this.world.loadMap(mapId) as ClientMap
+      this.assertStartupActive()
+      await this.scene.mapReady
+    }
     this.assertStartupActive()
     const location = spawn ? new Location(spawn) : this.map.getStartLocation()
     if (!this.authority && this.map.isTileBlocked(location)) throw new Error('Converted map start tile is blocked')
-    this.player = await this.world.addPlayer(location) as RenderedPlayer
+    this.player = await this.world.addPlayer(location, this.map) as RenderedPlayer
     this.assertStartupActive()
     await this.scene.addEntity(this.player, this.map.objectGroup)
     this.assertStartupActive()
@@ -250,6 +280,7 @@ export default class ClientEngine extends ClientNetwork {
     await this.world.start()
     this.assertStartupActive()
     this.ready = true
+    this.activeMapEpoch = this.authorityState?.mapEpoch
     await this.start()
     this.assertStartupActive()
     this.events.emit('Player:Joined', this.player)
@@ -277,6 +308,9 @@ export default class ClientEngine extends ClientNetwork {
   stop() {
     this.stopped = true
     this.ready = false
+    this.mapGeneration++; this.mapLoading = false; this.mapActivationPending = false
+    this.pendingMapSnapshot = undefined; this.travelRequest = undefined; this.travelState = null
+    if (this.mapPresentationQueue) this.mapPresentationQueue.length = 0
     this.scriptMessage = null
     this.companionSession?.dispose()
     this.companionState = null
@@ -295,6 +329,7 @@ export default class ClientEngine extends ClientNetwork {
     this.npcSpriteLoads?.clear()
     this.events.emit('Player:ScriptMessage', null)
     this.conversationSession?.invalidate()
+    this.characterSession?.dispose()
     this.conversationRequest = null
     this.journalRequest = null
     this.conversationState = null
@@ -352,7 +387,7 @@ export default class ClientEngine extends ClientNetwork {
     if (this.world) {
       for (const entity of this.world.entityManager.entities.values()) {
         const visual = entity.visual && entity.visual.classes.current
-        if (visual && visual.sprite && visual.sprite.iso.parent) renderedEntities++
+        if (entity.map === map && visual && visual.sprite && visual.sprite.iso.parent) renderedEntities++
         if (entity.sourceId) duplicateSourceIds.push(entity.sourceId)
       }
     }
@@ -376,6 +411,7 @@ export default class ClientEngine extends ClientNetwork {
         serverPid: (this.options.authoritySession as AuthoritySession | undefined)?.pid || null,
         revision: this.authorityState?.revision ?? null,
         mutationRevision: this.authorityState?.mutationRevision ?? null,
+        mapEpoch: this.authorityState?.mapEpoch ?? null,
         serverTime: this.authorityState?.serverTime ?? null,
         doors: this.authorityState?.doors || [],
         containers: this.authorityState?.containers || [],
@@ -412,6 +448,8 @@ export default class ClientEngine extends ClientNetwork {
       equipment: this.inventoryState?.equipment ? structuredClone(this.inventoryState.equipment) : null,
       combat: this.combatState ? structuredClone(this.combatState) : null,
       combatPublic: this.combatProjection ? structuredClone(this.combatProjection) : null,
+      travel: this.travelState ? structuredClone(this.travelState) : null,
+      maps: this.world ? [...this.world.maps.keys()] : [],
       pause: this.pauseState ? { ...this.pauseState } : null,
       player: this.player ? { id: this.player.id, type: this.player.base.type,
         location: Location.transformToRaw(this.player.base.location),
@@ -493,9 +531,16 @@ export default class ClientEngine extends ClientNetwork {
     this.invalidateConversation()
     this.clearContainerInspection()
     this.preparingMovement = true
+    const mapEpoch = this.activeMapEpoch
     try {
       const result = await this.authority.move(this.player.id, Location.transformToRaw(destination))
       if (!this.ready || this.stopped) throw new Error('Client stopped during movement request')
+      if (mapEpoch !== this.authorityState?.mapEpoch) {
+        await this.mapVisualReady
+        const completed = this.authorityState.actors.find(row => row.id === this.player.id)?.lastCommand
+        if (this.stopped || completed?.id !== result.id || completed.status !== 'completed') throw Object.assign(new Error('Movement response belongs to a departed map'), { code: 'STALE_MAP' })
+        return { commandId: result.id, path: result.path }
+      }
       this.authorityLastPath = result.path
       if (result.status === 'completed') {
         await this.authorityVisualReady
@@ -514,7 +559,8 @@ export default class ClientEngine extends ClientNetwork {
     return this.authorityState?.doors?.find(target => target.id === targetId) ||
       this.authorityState?.containers?.find(target => target.id === targetId) ||
       this.authorityState?.groundItems?.find(target => target.id === targetId) ||
-      this.authorityState?.conversationTargets?.find(target => target.id === targetId)
+      this.authorityState?.conversationTargets?.find(target => target.id === targetId) ||
+      this.authorityState?.scriptTargets?.find(target => target.id === targetId)
   }
 
   getConversationSession() {
@@ -542,6 +588,145 @@ export default class ClientEngine extends ClientNetwork {
   refreshCombat() { return this.getCombatSession().refresh() }
   attackTarget(targetId: string) { return this.getCombatSession().attack(targetId) }
   cancelAttack() { return this.getCombatSession().cancel() }
+
+  private publishTravel(status: TravelState['status'] = 'ready', message?: string): void {
+    const snapshot = this.authorityState
+    if (this.stopped || !snapshot?.travel || snapshot.mapEpoch === undefined) return
+    this.travelState = { ...structuredClone(snapshot.travel), mapId: snapshot.mapId, mapEpoch: snapshot.mapEpoch, status,
+      message: message || (status === 'loading' ? `Loading ${snapshot.mapId}…` : status === 'pending' ? 'Approaching the exit…' : `Exploring ${snapshot.mapId}.`) }
+    this.events.emit('World:TravelUpdated', this.travelState)
+  }
+
+  async travelToExit(targetId: string): Promise<{ commandId: number; mapId: string; mapEpoch: number }> {
+    this.assertAuthorityCommandReady()
+    if (!this.authorityState.travel?.targets.some(target => target.id === targetId)) throw Object.assign(new Error('Choose an advertised exit'), { code: 'UNKNOWN_EXIT' })
+    const request = { commandId: this.authority.nextId }, revision = this.authorityState.revision
+    this.travelRequest = request
+    this.invalidateConversation(); this.clearContainerInspection(); this.publishTravel('pending')
+    try {
+      const accepted = await this.authority.travel(this.player.id, targetId, revision)
+      if (this.stopped || this.travelRequest !== request || !['accepted', 'completed'].includes(accepted.status)) throw new Error('Travel request was superseded')
+      const deadline = performance.now() + 30000
+      while (!this.stopped && this.travelRequest === request) {
+        await this.mapVisualReady
+        const command = this.authorityState.actors.find(actor => actor.id === this.player.id)?.lastCommand
+        if (command?.id === accepted.id && command.type === 'travel') {
+          if (command.status === 'interrupted') throw Object.assign(new Error(command.message || 'Travel was interrupted'), { code: command.code })
+          if (command.status === 'completed') return { commandId: accepted.id, mapId: this.map.id, mapEpoch: this.authorityState.mapEpoch! }
+        }
+        if (performance.now() >= deadline) throw new Error('Travel completion did not arrive')
+        await new Promise(resolve => setTimeout(resolve, 10))
+      }
+      throw new Error('Travel request was superseded')
+    } catch (error) {
+      if (!this.stopped && this.travelRequest === request) this.publishTravel('rejected', errorMessage(error))
+      throw error
+    } finally {
+      if (this.travelRequest === request) {
+        this.travelRequest = undefined
+        if (!this.stopped && this.travelState?.status !== 'rejected') this.publishTravel()
+      }
+    }
+  }
+
+  /** Map objects and the controlled actor are cached in one World. Only active
+   * rendering and capabilities change at this boundary. */
+  private activateAuthorityMap(): void {
+    if (this.mapActivationPending) return
+    this.mapActivationPending = true
+    const generation = ++this.mapGeneration
+    this.mapVisualReady = (async () => {
+      while (this.pendingMapSnapshot) {
+        const requested = this.pendingMapSnapshot
+        try {
+        this.mapLoading = true
+        this.resetMapProjections()
+        this.publishTravel('loading')
+        this.scene.retireMap(this.map, this.player)
+        const actor = requested.actors.find(row => row.id === this.player.id)
+        if (!actor || !Array.isArray(actor.location) || actor.location.length !== 2 || !actor.location.every(Number.isSafeInteger)) throw new Error('Invalid map landing actor')
+        this.deferMapAttachment = true
+        let map: ClientMap
+        try { map = await this.world.loadMap(requested.mapId, new Location(actor.location)) as ClientMap }
+        finally { this.deferMapAttachment = false }
+        if (this.stopped || generation !== this.mapGeneration) return
+        if (this.pendingMapSnapshot.mapEpoch !== requested.mapEpoch || this.pendingMapSnapshot.mapId !== requested.mapId) continue
+        this.map = map
+        this.activeMapEpoch = requested.mapEpoch
+        this.world.placeEntity(this.player, map, new Location(actor.location))
+        await this.scene.addMap(map)
+        if (this.stopped || generation !== this.mapGeneration) return
+        await this.scene.addEntity(this.player, map.objectGroup)
+        if (this.stopped || generation !== this.mapGeneration) return
+        const latest = this.pendingMapSnapshot
+        if (latest.mapEpoch !== requested.mapEpoch || latest.mapId !== requested.mapId) continue
+        this.pendingMapSnapshot = undefined
+        this.mapLoading = false
+        this.applyCurrentAuthoritySnapshot(latest)
+        await Promise.all([this.authorityVisualReady, this.groundVisualReady, this.npcVisualReady, this.scriptVisualReady])
+        if (this.stopped || generation !== this.mapGeneration) return
+        if (this.pendingMapSnapshot) continue
+        this.scene.sortGroup(map.objectGroup)
+        this.scene.setCameraLocation(this.player.base.location)
+        await this.refreshInventory({ allowMapActivation: true })
+        if (this.stopped || generation !== this.mapGeneration) return
+        if (this.pendingMapSnapshot) continue
+        await this.getConversationSession().fetchJournal()
+        if (this.pendingMapSnapshot) continue
+        await this.getCompanionSession().fetch()
+        if (this.pendingMapSnapshot) continue
+        if (this.authorityState.combat) await this.getCombatSession().fetch()
+        if (this.stopped || generation !== this.mapGeneration) return
+        } catch (error) {
+          if (this.stopped || generation !== this.mapGeneration) return
+          if (this.pendingMapSnapshot && (this.pendingMapSnapshot.mapEpoch !== requested.mapEpoch || this.pendingMapSnapshot.mapId !== requested.mapId)) continue
+          throw error
+        }
+      }
+      this.mapActivationPending = false
+      this.publishTravel(this.travelRequest ? 'pending' : 'ready')
+      for (const event of this.mapPresentationQueue.splice(0)) this.receiveScriptPresentation(event)
+      this.reconcileCheckpoint()
+    })().catch(error => {
+      if (!this.stopped && generation === this.mapGeneration) {
+        this.mapLoading = false; this.mapActivationPending = false
+        this.publishTravel('rejected', `Unable to load the authoritative map: ${errorMessage(error)}`)
+        this.onRuntimeError(error)
+      }
+      throw error
+    })
+    this.mapVisualReady.catch(() => {})
+  }
+
+  private resetMapProjections(): void {
+    this.npcVisualEpoch = (this.npcVisualEpoch || 0) + 1
+    this.npcPoses.clear(); this.npcEntities.clear(); this.npcDirections.clear(); this.npcSpriteLoads.clear()
+    this.combatSession?.dispose(); this.combatSession = undefined
+    // The next public projection uses the previous combat epoch to restore
+    // terminal body poses and removes life overlays from omitted actors.
+    this.authorityCombatIdentity = ''
+    this.scriptSpriteLoads.clear(); this.scriptObjects.clear(); this.scriptMessage = null
+    this.companionSession?.invalidate(); this.conversationSession?.invalidate('You changed maps. Choose a speaker in this area.')
+    this.characterSession?.invalidateCombatObservation()
+    this.conversationRequest = null; this.journalRequest = null; this.characterRequest = null
+    this.inventoryRequest = null; this.transferRequest = null; this.groundRequest = null
+    this.inventoryEpoch = (this.inventoryEpoch || 0) + 1
+    this.inventoryState = null; this.groundState = null; this.interactionState = null
+    this.conversationState = null; this.journalState = null; this.characterState = null
+    this.authorityLastPath = null
+    if (this.movement) {
+      const command = this.authorityState.actors.find(row => row.id === this.player.id)?.lastCommand
+      if (!command || command.id !== this.movement.commandId || !['completed', 'interrupted'].includes(command.status)) {
+        this.movement.reject(Object.assign(new Error('Movement was superseded by a map transition'), { code: 'STALE_MAP' }))
+        this.movement = null; this.preparingMovement = false
+      }
+    }
+    this.authorityDoorSignature = ''; this.authorityContainerSignature = ''; this.authorityGroundSignature = ''
+    this.authorityVisualSignature = undefined
+    this.groundVisualReady = undefined; this.scriptVisualReady = Promise.resolve(); this.npcVisualReady = Promise.resolve()
+    for (const name of ['World:InteractionsUpdated', 'World:ContainersUpdated', 'World:GroundItemsUpdated', 'World:ConversationTargetsUpdated']) this.events.emit(name, [])
+    for (const name of ['Player:InteractionUpdated', 'Player:InventoryUpdated', 'Player:GroundUpdated', 'Player:ConversationUpdated', 'Player:JournalUpdated', 'Player:CharacterUpdated', 'Player:CombatUpdated', 'Player:ScriptMessage']) this.events.emit(name, null)
+  }
 
   clearContainerInspection() {
     if (this.interactionState?.kind !== 'container') return
@@ -572,21 +757,23 @@ export default class ClientEngine extends ClientNetwork {
 
   async useTarget(targetId: string, { groundAction = false, conversationAction = false } = {}) {
     let preparing = false
+    const mapEpoch = this.authorityState?.mapEpoch
     try {
       this.assertAuthorityCommandReady({ allowGroundRequest: groundAction, allowConversationRequest: conversationAction })
       if (!conversationAction) this.invalidateConversation()
       const container = this.getInteractionTarget(targetId)?.kind === 'container'
       const ground = this.getInteractionTarget(targetId)?.kind === 'ground'
       const conversation = this.getInteractionTarget(targetId)?.kind === 'conversation'
+      const scripted = this.getInteractionTarget(targetId)?.kind === 'script'
       this.preparingMovement = true
       preparing = true
-      this.setInteractionState(targetId, 'pending', container ? 'Inspecting container…' : ground ? 'Reaching item…' : conversation ? 'Reaching speaker…' : 'Using door…')
+      this.setInteractionState(targetId, 'pending', container ? 'Inspecting container…' : ground ? 'Reaching item…' : conversation ? 'Reaching speaker…' : scripted ? 'Using object…' : 'Using door…')
       const accepted = await this.authority.use(this.player.id, targetId)
       if (!this.ready || this.stopped) throw new Error('Client stopped during interaction request')
-      this.authorityLastPath = accepted.path
+      if (mapEpoch === this.authorityState?.mapEpoch) this.authorityLastPath = accepted.path
       let completed: MovementCompletion
       if (accepted.status === 'completed') {
-        await this.authorityVisualReady
+        await Promise.all([this.mapVisualReady, this.authorityVisualReady])
         completed = { path: accepted.path, commandId: accepted.id, result: accepted.result }
       } else {
         this.setInteractionState(targetId, 'approaching', container ? 'Approaching container…' : ground ? 'Approaching item…' : conversation ? 'Approaching speaker…' : 'Approaching door…')
@@ -598,6 +785,7 @@ export default class ClientEngine extends ClientNetwork {
         })
       }
       if (!this.ready || this.stopped) throw new Error('Client stopped during interaction completion')
+      if (mapEpoch !== this.authorityState?.mapEpoch) { await this.mapVisualReady; return completed }
       if (container) {
         if (completed.result?.kind !== 'container' || completed.result.targetId !== targetId) {
           throw new Error('Local server supplied an invalid container interaction')
@@ -632,10 +820,12 @@ export default class ClientEngine extends ClientNetwork {
         this.setInteractionState(targetId, 'completed', 'Item reached.', completed.result)
       } else if (completed.result?.kind === 'script' && completed.result.defaultAction === 'skip') {
         this.setInteractionState(targetId, 'completed', 'The script prevented the default action.', completed.result)
+      } else if (scripted) {
+        this.setInteractionState(targetId, 'completed', 'Object used.', completed.result)
       } else this.setInteractionState(targetId, 'completed', completed.result?.open ? 'Door opened.' : 'Door closed.', completed.result)
       return completed
     } catch (error) {
-      this.setInteractionState(targetId, 'rejected', errorMessage(error))
+      if (mapEpoch === this.authorityState?.mapEpoch) this.setInteractionState(targetId, 'rejected', errorMessage(error))
       throw error
     } finally { if (preparing) this.preparingMovement = false }
   }
@@ -664,8 +854,9 @@ export default class ClientEngine extends ClientNetwork {
     this.setInventoryState({ status: 'pending', known: false, items: [], message })
   }
 
-  async refreshInventory(): Promise<InventoryState | null | undefined> {
+  async refreshInventory({ allowMapActivation = false } = {}): Promise<InventoryState | null | undefined> {
     if (!this.authority || !this.ready || !this.player || this.stopped) throw new Error('Local player is not ready')
+    if (!allowMapActivation && (this.mapLoading || this.mapActivationPending)) throw Object.assign(new Error('A map is loading'), { code: 'BUSY' })
     if (this.inventoryRequest) return this.inventoryRequest.promise
     const request: InventoryRequest = { epoch: this.inventoryEpoch || 0 }
     this.inventoryRequest = request
@@ -800,6 +991,7 @@ export default class ClientEngine extends ClientNetwork {
 
   async transferGroundItem(action: 'pickup' | 'drop', itemId: string) {
     let request: ActionRequest | undefined
+    const mapGeneration = this.mapGeneration
     try {
       this.assertAuthorityCommandReady()
       if (!this.inventoryState?.known || this.inventoryState.status !== 'ready') {
@@ -860,11 +1052,12 @@ export default class ClientEngine extends ClientNetwork {
       return { commandId: response.id, revision: response.revision, result: { ...result,
         inventory: { ownerId: result.inventory!.ownerId, items: inventory, carrying: inventoryView.carrying } } }
     } catch (error) {
+      const currentRequest = !request || request.epoch === (this.inventoryEpoch || 0)
       if (request?.commandId && !this.stopped && request.epoch ===( this.inventoryEpoch || 0)) {
         this.invalidateInventory('Checking item ownership…')
         await this.refreshInventory().catch(() => {})
       }
-      if (!this.stopped &&( !this.groundRequest || this.groundRequest === request)) this.setGroundState(action, 'rejected', errorMessage(error))
+      if (!this.stopped && currentRequest && mapGeneration === this.mapGeneration &&( !this.groundRequest || this.groundRequest === request)) this.setGroundState(action, 'rejected', errorMessage(error))
       throw error
     } finally {
       if (this.transferRequest === request) this.transferRequest = null
@@ -874,6 +1067,7 @@ export default class ClientEngine extends ClientNetwork {
 
   async transferItem(action: 'take' | 'put' | 'take-all', targetId: string, itemId?: string) {
     let request: ActionRequest | undefined
+    const mapGeneration = this.mapGeneration
     try {
       if (!['take', 'take-all', 'put'].includes(action)) throw new Error('Unsupported item transfer')
       this.assertAuthorityCommandReady()
@@ -946,12 +1140,13 @@ export default class ClientEngine extends ClientNetwork {
       return { commandId: response.id, revision: response.revision, result: { ...result, items: remaining,
         inventory: { ownerId: result.inventory!.ownerId, items: inventory, carrying: inventoryView.carrying } } }
     } catch (error) {
+      const currentRequest = !request || request.epoch === (this.inventoryEpoch || 0)
       if (request && !this.stopped && request.epoch ===( this.inventoryEpoch || 0)) {
         // A timeout may hide a committed transfer. Re-read; never retry it.
         this.invalidateInventory('Checking item ownership…')
         await this.refreshInventory().catch(() => {})
       }
-      if (!this.stopped &&( !this.transferRequest || this.transferRequest === request)) {
+      if (!this.stopped && currentRequest && mapGeneration === this.mapGeneration &&( !this.transferRequest || this.transferRequest === request)) {
         this.setInteractionState(targetId, 'rejected', errorMessage(error))
       }
       throw error
@@ -961,6 +1156,7 @@ export default class ClientEngine extends ClientNetwork {
   assertAuthorityCommandReady({ allowPaused = false, allowGroundRequest = false, allowConversationRequest = false,
     allowCombatAction = false, allowUnable = false, allowCombatRequest = false } = {}) {
     if (!this.authority || !this.ready || !this.player || this.stopped) throw new Error('Local player is not ready')
+    if (this.mapLoading || this.mapActivationPending || this.travelRequest) throw Object.assign(new Error('A map transition is in progress'), { code: 'BUSY' })
     if (this.companionSession?.busy) throw Object.assign(new Error('A companion action is already in progress'), { code: 'BUSY' })
     if (this.combatSession?.busy && !allowCombatRequest) throw Object.assign(new Error('A combat request is already in progress'), { code: 'BUSY' })
     const combatActor = this.authorityState?.combat?.actors.find(row => row.id === this.player.id)
@@ -1024,6 +1220,7 @@ export default class ClientEngine extends ClientNetwork {
     let request: ActionRequest | undefined
     try {
       if (!this.authority || !this.ready || !this.player || this.stopped) throw new Error('Local player is not ready')
+      if (this.mapLoading || this.mapActivationPending || this.travelRequest) throw Object.assign(new Error('A map transition is in progress'), { code: 'BUSY' })
       if (typeof paused !== 'boolean') throw new Error('Pause state must be a boolean')
       if (this.pauseRequest || this.pausePending || this.checkpointRequest || this.checkpointPending || this.transferRequest || this.inventoryRequest || this.groundRequest || this.conversationRequest || this.journalRequest || this.characterRequest || this.companionSession?.busy || this.combatSession?.busy ||
           this.authorityState?.checkpoint?.busy) {
@@ -1138,7 +1335,7 @@ export default class ClientEngine extends ClientNetwork {
 
   reconcileCheckpoint() {
     const pending = this.checkpointPending
-    if (!pending || pending.finishing) return
+    if (!pending || pending.finishing || this.mapLoading || this.mapActivationPending) return
     const command = this.authorityState?.actors.find(actor => actor.id === this.player?.id)?.lastCommand
     if (command?.id !== pending.commandId || command.type !== pending.action) return
     if (command.status === 'interrupted') {
@@ -1158,7 +1355,7 @@ export default class ClientEngine extends ClientNetwork {
   applyAuthorityDoors(doors: InteractionTarget[]) {
     const entities = new Map()
     for (const entity of this.world.entityManager.entities.values()) {
-      if (entity.sourcePath) entities.set(entity.sourcePath, entity)
+      if (entity.sourcePath && entity.map === this.map) entities.set(entity.sourcePath, entity)
     }
     for (const door of doors) {
       const entity = entities.get(door.id)
@@ -1196,23 +1393,30 @@ export default class ClientEngine extends ClientNetwork {
       const entity = entities.get(item.id)
       if (!entity || entity.item?.groundTransferSupported !== true || entity.base.type !== 'Generic' ||
           entity.base.prototype !== item.prototypeId || !entity.base.flags.has('NoBlock') ||
+          (this.authorityState?.mapEpoch !== undefined && item.mapId !== this.map.id) ||
           !this.map.getTile(...item.location)) throw new Error('Local server ground item has no matching authored map object')
     }
     const visible = new Map(items.map(item => [item.id, item]))
-    const managed = [...entities.values()].filter(entity => entity.item?.groundTransferSupported === true && entity.base.type === 'Generic')
+    const managed = [...entities.values()].filter(entity => entity.item?.groundTransferSupported === true && entity.base.type === 'Generic' &&
+      (entity.map === this.map || visible.has(entity.sourcePath)))
+    this.groundOrigins ||= new WeakMap()
     for (const entity of managed) {
       if (!entity.groundInitialLocation) entity.groundInitialLocation = Location.transformToRaw(entity.base.location)
+      if (!this.groundOrigins.has(entity)) this.groundOrigins.set(entity, entity.map || this.map)
       const row = visible.get(entity.sourcePath)
       const location = row?.location || entity.groundInitialLocation
       const next = new Location(location)
-      if (!entity.base.location.equals(next)) {
-        this.map.moveEntity(entity, entity.base.location, next)
+      const targetMap = row ? this.map : this.groundOrigins.get(entity)!
+      if (entity.map !== targetMap) this.world.placeEntity(entity, targetMap, next)
+      else if (!entity.base.location.equals(next)) {
+        targetMap.moveEntity(entity, entity.base.location, next)
         entity.base.location.set(location)
       }
       entity.ground = !!row
       const sprite = entity.visual?.classes?.current?.sprite
       if (sprite) {
         sprite.iso.visible = entity.ground
+        if (!entity.ground) sprite.iso.removeFromParent()
         sprite.setPosition(location[0] * 40, location[1] * 40)
       }
     }
@@ -1221,22 +1425,24 @@ export default class ClientEngine extends ClientNetwork {
     if (!managed.length) return
     // Keep loaded artwork for later drops. Recheck the latest committed state
     // after an asynchronous first load so an older drop cannot revive a pickup.
+    const map = this.map, generation = this.mapGeneration
     this.groundVisualReady = Promise.resolve(this.groundVisualReady).then(async () => {
-      if (this.stopped) return
+      if (this.stopped || generation !== this.mapGeneration) return
       for (const entity of managed) {
-        if (entity.ground && !entity.visual?.classes?.current?.sprite?.iso.parent) {
-          await this.scene.addEntity(entity, this.map.objectGroup)
+        if (entity.ground && entity.map === map && entity.visual?.classes?.current?.sprite?.iso.parent !== map.objectGroup) {
+          await this.scene.addEntity(entity, map.objectGroup)
         }
-        if (this.stopped) return
+        if (this.stopped || generation !== this.mapGeneration) return
         const sprite = entity.visual?.classes?.current?.sprite
         if (sprite) {
           sprite.iso.visible = entity.ground === true
+          if (!entity.ground) sprite.iso.removeFromParent()
           sprite.setPosition(entity.base.location.x * 40, entity.base.location.y * 40)
         }
       }
-      this.scene.sortGroup(this.map.objectGroup)
+      this.scene.sortGroup(map.objectGroup)
     })
-    this.groundVisualReady.catch(error => this.onRuntimeError(error))
+    this.groundVisualReady.catch(error => { if (generation === this.mapGeneration) this.onRuntimeError(error) })
   }
 
   private disposeClientScripts(): void {
@@ -1280,6 +1486,12 @@ export default class ClientEngine extends ClientNetwork {
   }
 
   receiveScriptPresentation(event: AuthorityPresentation): void {
+    if (!this.stopped && (this.mapLoading || this.mapActivationPending)) {
+      if (event.epoch !== this.authorityState?.scriptEpoch) return
+      if (this.mapPresentationQueue.length >= 64) throw new Error('Too many presentation events during map loading')
+      this.mapPresentationQueue.push(event)
+      return
+    }
     if (this.stopped || event.epoch !== this.scriptEpoch) return
     if (!this.scriptRuntime) this.initializeClientScripts()
     this.scriptPacket = event
@@ -1289,6 +1501,7 @@ export default class ClientEngine extends ClientNetwork {
   }
 
   applyScriptObjects(rows: ScriptObjectState[]): void {
+    const map = this.map, generation = this.mapGeneration
     const states = new Map(rows.map(row => [row.id, row.off]))
     const entities = [...this.world.entityManager.entities.values()].filter(entity => entity.map === this.map && entity.base.type === 'Npc')
     for (const id of states.keys()) {
@@ -1305,8 +1518,8 @@ export default class ClientEngine extends ClientNetwork {
         this.scriptSpriteLoads ||= new Map()
         let pending = this.scriptSpriteLoads.get(entity)
         if (!pending) {
-          pending = this.scene.addEntity(entity, this.map.objectGroup).then(() => {
-            if (!this.stopped) this.updateScriptObjectVisibility(entity)
+          pending = this.scene.addEntity(entity, map.objectGroup).then(() => {
+            if (!this.stopped && generation === this.mapGeneration && entity.map === this.map) this.updateScriptObjectVisibility(entity)
           }).finally(() => { this.scriptSpriteLoads.delete(entity) })
           this.scriptSpriteLoads.set(entity, pending)
         }
@@ -1319,7 +1532,7 @@ export default class ClientEngine extends ClientNetwork {
       if (off && this.conversationState?.targetId === entity.sourcePath) this.invalidateConversation()
     }
     this.scriptVisualReady = Promise.all(loading)
-    this.scriptVisualReady.catch(error => this.onRuntimeError(error))
+    this.scriptVisualReady.catch(error => { if (generation === this.mapGeneration) this.onRuntimeError(error) })
   }
 
   private updateScriptObjectVisibility(entity: Entity): void {
@@ -1525,6 +1738,21 @@ export default class ClientEngine extends ClientNetwork {
 
   applyAuthoritySnapshot(snapshot: AuthoritySnapshot) {
     if (this.stopped) return
+    const travel = readTravelSnapshot(snapshot.travel, snapshot.mapId, snapshot.mapEpoch)
+    if (this.ready && travel && snapshot.mapEpoch === this.activeMapEpoch && snapshot.mapId !== this.map.id) throw new Error('Authoritative map identity changed within its epoch')
+    if (this.ready && this.map && travel && (this.mapLoading || snapshot.mapId !== this.map.id || snapshot.mapEpoch !== this.activeMapEpoch)) {
+      if (this.activeMapEpoch !== undefined && snapshot.mapEpoch! < this.activeMapEpoch) throw new Error('Authoritative map timeline regressed')
+      this.pendingMapSnapshot = snapshot
+      this.authorityState = snapshot
+      this.authorityReceivedAt = performance.now()
+      this.activateAuthorityMap()
+      return
+    }
+    this.applyCurrentAuthoritySnapshot(snapshot)
+  }
+
+  private applyCurrentAuthoritySnapshot(snapshot: AuthoritySnapshot) {
+    if (this.stopped) return
     if (snapshot.scriptEpoch !== undefined && snapshot.scriptEpoch !== this.scriptEpoch) {
       this.companionSession?.invalidate()
       this.npcVisualEpoch = (this.npcVisualEpoch || 0) + 1
@@ -1606,6 +1834,7 @@ export default class ClientEngine extends ClientNetwork {
     const ownCombat = combat?.actors.find(row => row.id === this.player.id)
     this.authorityCombatIdentity = ownCombat ? this.combatIdentity(ownCombat) : ''
     this.queueAuthorityAnimation(this.combatAnimation(ownCombat, !!actor.movement))
+    if (snapshot.travel) this.publishTravel(this.mapActivationPending ? 'loading' : this.travelRequest ? 'pending' : 'ready')
     this.updateAuthorityPresentation()
     this.reconcileCheckpoint()
     this.reconcilePause()
@@ -1631,7 +1860,7 @@ export default class ClientEngine extends ClientNetwork {
     this.authorityAnimation = animation
     if (this.authorityVisualLoading) return
     const visual = this.player.visual.classes.current
-    const identity = () => JSON.stringify([this.authorityAnimation, this.authorityAppearance ?? null, this.authorityCombatIdentity || ''])
+    const identity = () => JSON.stringify([this.authorityAnimation, this.authorityAppearance ?? null, this.authorityCombatIdentity || '', this.mapGeneration || 0])
     if (!visual.sprite.loading && (this.authorityVisualSignature === identity() ||
         this.authorityVisualSignature === undefined && this.authorityAppearance === undefined && visual.animation === animation)) return
     this.authorityVisualLoading = true
@@ -1653,6 +1882,7 @@ export default class ClientEngine extends ClientNetwork {
   }
 
   updateAuthorityPresentation() {
+    if (this.mapLoading) return
     const actor = this.authorityState?.actors.find(actor => actor.id === this.player?.id)
     if (!actor || !this.player) return
     const sprite = this.player.visual.classes.current.sprite
@@ -1758,7 +1988,7 @@ export default class ClientEngine extends ClientNetwork {
    */
   step(state: StepState | number, dt?: number, physicsOnly?: boolean) {
     if (this.options.standaloneMode === true) {
-      if (!this.ready || !this.world) return
+      if (!this.ready || !this.world || this.mapLoading) return
       this.advancePlayerMovement(dt!)
       if (!this.authorityState?.pause?.paused) {
         this.world.entityManager.update(state as number, dt!)

@@ -1,6 +1,7 @@
 import { failure as error, exactKeys, integer, validPosition, position, samePosition as same, type AuthorityEntity, type ActorEntity, type ItemEntity, type AuthorityMap, type AuthorityTile, type InventoryComponent, type InventoryEntry, type Position, type Outcome, type OwnWrite, type Transaction, type ItemComponent, type VisualComponent } from './AuthorityTypes'
 import type { ContainerPolicy } from './ContainerInteractions'
 import Location from '../../shared/Location'
+import { authorityEntities, authorityMaps, activeAuthorityMap, sameAuthorityWorld, authorityMapId } from './AuthorityWorldScope'
 import { carryingState, type CarryingState } from '../../shared/character/CarryWeight'
 import type { EquipmentSlot, EquipmentView } from '../../shared/equipment/Equipment'
 
@@ -9,7 +10,7 @@ const ITEM_LABELS: Record<string, string> = { Generic: 'Item', Written: 'Written
 const MAX_ITEMS = 1024
 const componentOf = (entity: AuthorityEntity): InventoryComponent | null | undefined => entity.base?.type === 'Container' ? entity.container :
   ['Pc', 'Npc'].includes(entity.base?.type) ? entity.critter : null
-const entitiesOf = (map: AuthorityMap) => [...map.entityManager.entities.values()].filter(entity => entity.map === map)
+const entitiesOf = authorityEntities
 const copyEntries = (entries: InventoryEntry[]) => entries.map(entry => ({ id: entry.id, slot: entry.slot }))
 const hasKeyRing = (items: InventoryItem[]) => items.some(item => item.type === 'KeyRing' || item.type === 'Keyring')
 const validKeyId = (value: unknown): value is number => integer(value) && value > 0 && value <= 2147483647
@@ -108,16 +109,18 @@ export function prepareOwnWrites(values: OwnWrite[]): Transaction {
 }
 
 export interface InventoryItem { id: string; slot: number; label: string; type: string; prototypeId: number; quantity?: number; weight?: number; equipSlots?: EquipmentSlot[]; equippedSlot?: EquipmentSlot }
-interface OwnerRecord { entity: AuthorityEntity; component: InventoryComponent; entries: InventoryEntry[]; usableContainer: boolean; lockedKeyId?: number }
-export interface ItemRecord { entity: ItemEntity; initialOwner: string | null; initialSlot: number | null; type: string; prototypeId: number; invLocation: number; initialLocation: Position | null; identity: string; weightIdentity?: string; keyComponent?: AuthorityEntity['key']; quantity?: number; movable?: boolean; groundCapable?: boolean; visualComponent?: VisualComponent; itemComponent?: ItemComponent }
-export interface GroundItem { id: string; kind: string; label: string; type: string; prototypeId: number; location: Position }
+interface OwnerRecord { initialMap: AuthorityMap; entity: AuthorityEntity; component: InventoryComponent; entries: InventoryEntry[]; usableContainer: boolean; lockedKeyId?: number }
+export interface ItemRecord { initialMap: AuthorityMap; entity: ItemEntity; initialOwner: string | null; initialSlot: number | null; type: string; prototypeId: number; invLocation: number; initialLocation: Position | null; identity: string; weightIdentity?: string; keyComponent?: AuthorityEntity['key']; quantity?: number; movable?: boolean; groundCapable?: boolean; visualComponent?: VisualComponent; itemComponent?: ItemComponent }
+export interface GroundItem { id: string; kind: string; label: string; type: string; prototypeId: number; location: Position; mapId?: string }
 export interface ActorInventory { ownerId: string; items: InventoryItem[]; carrying?: CarryingState; equipment?: EquipmentView }
 export interface ItemResult { kind: string; itemId?: string | null; itemIds?: string[]; targetId?: string; items?: InventoryItem[]; inventory?: ActorInventory; ground?: GroundItem }
 interface OwnershipOptions { canTakeFrom?: (entity: AuthorityEntity) => boolean; containerPolicy?: (entity: AuthorityEntity) => ContainerPolicy; canAccessContainer?: (entity: AuthorityEntity, actor: AuthorityEntity) => ContainerPolicy; getCarryCapacity?: () => number | null; equipmentItems?: ReadonlySet<string>; isEquipped?: (id: string) => boolean }
-type Placement = [ItemRecord, Position, boolean]
+type Placement = [ItemRecord, Position, boolean, AuthorityMap?]
 /** Immutable content universe plus whole Generic and standalone Key transfers. */
 export default class InventoryOwnership {
-  declare map: AuthorityMap
+  readonly bindingMap: AuthorityMap
+  get map(): AuthorityMap { return activeAuthorityMap(this.bindingMap) }
+  private get multipleMaps(): boolean { return authorityMaps(this.bindingMap).length > 1 }
   declare actor: ActorEntity
   declare containerPolicy: (entity: AuthorityEntity) => ContainerPolicy
   declare canTakeFrom: (entity: AuthorityEntity) => boolean
@@ -131,7 +134,7 @@ export default class InventoryOwnership {
   readonly equipmentItems: ReadonlySet<string>
   readonly isEquipped: (id: string) => boolean
   constructor(map: AuthorityMap, actor: ActorEntity, { canTakeFrom = () => false, containerPolicy, canAccessContainer, getCarryCapacity, equipmentItems, isEquipped }: OwnershipOptions = {}) {
-    this.map = map; this.actor = actor
+    this.bindingMap = map; this.actor = actor
     this.getCarryCapacity = getCarryCapacity
     this.equipmentItems = new Set(equipmentItems)
     this.isEquipped = isEquipped || (() => false)
@@ -151,12 +154,12 @@ export default class InventoryOwnership {
       if (validated.code !== undefined || this.owners.has(entity.sourcePath)) { this.invalidBaseline = true; continue }
       const policy = entity.base.type === 'Container' ? this.containerPolicy(entity) : null
       const usableContainer = !!policy && !policy.code && !policy.locked
-      this.owners.set(entity.sourcePath, { entity, component, entries: copyEntries(component.inventory), usableContainer,
+      this.owners.set(entity.sourcePath, { initialMap: entity.map, entity, component, entries: copyEntries(component.inventory), usableContainer,
         ...(policy && !policy.code && policy.locked ? { lockedKeyId: policy.keyId } : {}) })
       for (const row of validated.items) {
         const item = entitiesOf(map).find(candidate => candidate.sourcePath === row.id) as ItemEntity
         if (this.items.has(row.id)) { this.invalidBaseline = true; continue }
-        this.items.set(row.id, { entity: item, initialOwner: entity.sourcePath, initialSlot: row.slot,
+        this.items.set(row.id, { initialMap: item.map, entity: item, initialOwner: entity.sourcePath, initialSlot: row.slot,
           type: row.type, prototypeId: row.prototypeId, invLocation: item.item.invLocation,
           initialLocation: item.base.location ? position(item) : null,
           identity: itemIdentity(item), ...(row.type === 'Key' ? { keyComponent: item.key } : {}),
@@ -170,8 +173,8 @@ export default class InventoryOwnership {
           entity.base.flags.has('Inventory') || !this.groundSupported(entity)) continue
       if (!entity.sourcePath || this.items.has(entity.sourcePath) ||
           !Number.isSafeInteger(entity.base.prototype) || entity.base.prototype < 1 ||
-          !this.groundPositionValid(position(entity), entity.sourcePath)) { this.invalidBaseline = true; continue }
-      this.items.set(entity.sourcePath, { entity: entity as ItemEntity, initialOwner: null, initialSlot: null, type: entity.base.type,
+          !this.groundPositionValid(position(entity), entity.sourcePath, entity.map, false)) { this.invalidBaseline = true; continue }
+      this.items.set(entity.sourcePath, { initialMap: entity.map, entity: entity as ItemEntity, initialOwner: null, initialSlot: null, type: entity.base.type,
         prototypeId: entity.base.prototype, invLocation: entity.item.invLocation,
         initialLocation: position(entity), identity: itemIdentity(entity as ItemEntity) })
     }
@@ -316,17 +319,18 @@ export default class InventoryOwnership {
       entity.base.location && validPosition(position(entity)))
   }
 
-  groundPositionValid(location: unknown, ignoreGroundId: string | null = null): location is Position {
+  groundPositionValid(location: unknown, ignoreGroundId: string | null = null, map = this.map, avoidActors = true): location is Position {
     if (!validPosition(location)) return false
-    const [x, y] = location, tile = this.map.getTile?.(x, y)
+    const [x, y] = location, tile = map.getTile?.(x, y)
     if (x < 0 || y < 0 || !tile?.type || tile.blocked) return false
     // Items never block movement. Allow sharing the controlled actor's tile,
     // but do not place through walls, closed doors or other solid world props.
-    return !entitiesOf(this.map).some(entity => entity !== this.actor && entity.base?.location &&
+    return !entitiesOf(this.bindingMap).some(entity => entity.map === map && entity !== this.actor && entity.base?.location &&
+      (avoidActors || !['Pc', 'Npc'].includes(entity.base.type)) &&
       ['Wall', 'Portal', 'Pc', 'Npc', 'Scenery', 'Container'].includes(entity.base.type) &&
       same(position(entity), location) && !entity.base.flags.hasAny(['Inventory', 'Off', 'Destroyed']) &&
       (entity.base.type === 'Portal' || !entity.base.flags.has('NoBlock'))) &&
-      !entitiesOf(this.map).some(entity => entity.item && entity.sourcePath !== ignoreGroundId &&
+      !entitiesOf(this.bindingMap).some(entity => entity.map === map && entity.item && entity.sourcePath !== ignoreGroundId &&
         !this.items.has(entity.sourcePath) && !effectiveInventory(entity) &&
         !entity.base.flags.hasAny(['Off', 'Destroyed', 'DontDraw']) && same(position(entity), location))
   }
@@ -339,16 +343,16 @@ export default class InventoryOwnership {
   }
 
   groundItems(): GroundItem[] {
-    return [...this.items.values()].filter(record => record.groundCapable && record.entity.ground === true)
+    return [...this.items.values()].filter(record => record.groundCapable && record.entity.ground === true && record.entity.map === this.map)
       .sort((a, b) => a.entity.sourcePath.localeCompare(b.entity.sourcePath)).map(record => ({
         id: record.entity.sourcePath, kind: 'ground', label: 'Item', type: record.type,
-        prototypeId: record.prototypeId, location: position(record.entity),
+        prototypeId: record.prototypeId, location: position(record.entity), ...(this.multipleMaps ? { mapId: authorityMapId(record.entity.map)! } : {}),
       }))
   }
 
   groundTarget(targetId: string): Outcome<{ record: ItemRecord }> {
     const record = this.items.get(targetId)
-    if (!record?.groundCapable || record.entity.ground !== true || record.entity.item.parent !== null) {
+    if (!record?.groundCapable || record.entity.map !== this.map || record.entity.ground !== true || record.entity.item.parent !== null) {
       return error('UNKNOWN_TARGET', 'No supported ground item has that authored entry id')
     }
     try { this.validateCurrent() } catch { return error('UNSUPPORTED_ITEM', 'Ground item metadata changed') }
@@ -366,27 +370,29 @@ export default class InventoryOwnership {
       if (!types.has(type)) types.set(type, { ...((tile[type] as Record<string, AuthorityEntity>) || {}) })
       return types.get(type)!
     }
-    for (const [record, location, ground] of placements) {
-      const entity = record.entity, origin = position(entity)
-      const source = list(this.map.getTile(...origin), record.type)
+    for (const [record, location, ground, destinationMap] of placements) {
+      const entity = record.entity, origin = position(entity), targetMap = destinationMap ?? entity.map
+      if (!sameAuthorityWorld(this.bindingMap, targetMap) || !sameAuthorityWorld(this.bindingMap, entity.map)) throw new Error('Ground item map is outside this world')
+      const source = list(entity.map.getTile(...origin), record.type)
       if (source[entity.id] !== entity) throw new Error('Item source tile registration changed')
       delete source[entity.id]
-      const target = list(this.map.getTile(...location), record.type)
+      const target = list(targetMap.getTile(...location), record.type)
       if (target[entity.id] && target[entity.id] !== entity) throw new Error('Item destination tile registration changed')
       target[entity.id] = entity
-      values.push([entity.base, 'location', new Location(location)], [entity, 'ground', ground])
+      values.push([entity.base, 'location', new Location(location)], [entity, 'ground', ground], [entity, 'map', targetMap])
     }
     for (const [tile, types] of tiles) for (const [type, entries] of types) values.push([tile, type, entries])
   }
 
   drop(itemId: string): Outcome<{ result: ItemResult }> {
+    if (this.actor.map !== this.map) return error('INVENTORY_UNAVAILABLE', 'The controlled actor is not on the active map')
     const actor = this.actorInventory()
     if (actor.code !== undefined) return actor
     if (!actor.items.some(item => item.id === itemId)) return error('UNKNOWN_ITEM', 'The item is not owned by the controlled actor')
     if (!this.canDrop(itemId)) return error('UNSUPPORTED_ITEM', 'Only authored whole Generic ground items can be dropped')
     const location = position(this.actor)
     if (!this.groundPositionValid(location)) return error('BLOCKED', 'The actor tile cannot hold a ground item')
-    if (entitiesOf(this.map).some(entity => entity.item && !effectiveInventory(entity) &&
+    if (entitiesOf(this.map).some(entity => entity.map === this.map && entity.item && !effectiveInventory(entity) &&
         !entity.base.flags.hasAny(['Off', 'Destroyed', 'DontDraw']) && same(position(entity), location))) {
       return error('GROUND_OCCUPIED', 'Only one ground item per tile is supported')
     }
@@ -394,6 +400,7 @@ export default class InventoryOwnership {
   }
 
   pickup(targetId: string): Outcome<{ result: ItemResult }> {
+    if (this.actor.map !== this.map) return error('INVENTORY_UNAVAILABLE', 'The controlled actor is not on the active map')
     const actor = this.actorInventory()
     if (actor.code !== undefined) return actor
     const target = this.groundTarget(targetId)
@@ -426,7 +433,7 @@ export default class InventoryOwnership {
       }
       const values: OwnWrite[] = [[component, 'inventory', entries], [component, 'inventoryIndex', entries.length],
         [record.entity.item, 'parent', dropping ? null : this.actor.sourcePath]]
-      this.preparePlacements([[record, location, dropping]], values)
+      this.preparePlacements([[record, location, dropping, dropping ? this.map : record.initialMap]], values)
       transaction = prepareOwnWrites(values)
       transaction.apply()
       this.validateCurrent()
@@ -489,6 +496,7 @@ export default class InventoryOwnership {
   }
 
   transfer(container: AuthorityEntity, itemId: string | null, kind: 'take' | 'put' | 'take-all'): Outcome<{ result: ItemResult }> {
+    if (container.map !== this.map || this.actor.map !== container.map) return error('UNKNOWN_TARGET', 'The container is not on the active map')
     const actor = this.actorInventory()
     if (actor.code !== undefined) return actor
     const owned = validateOwnership(this.map, container)
@@ -568,7 +576,7 @@ export default class InventoryOwnership {
       }
     }
     for (const [id, owner] of this.owners) {
-      if (owner.entity.sourcePath !== id || this.map.entityManager.entities.get(owner.entity.id) !== owner.entity ||
+      if (owner.entity.sourcePath !== id || !sameAuthorityWorld(this.bindingMap, owner.entity.map) || (owner.entity.base.type === 'Container' && owner.entity.map !== owner.initialMap) || this.map.entityManager.entities.get(owner.entity.id) !== owner.entity ||
           componentOf(owner.entity) !== owner.component || validateOwnership(this.map, owner.entity).code) {
         throw new Error('Ownership content changed')
       }
@@ -581,7 +589,7 @@ export default class InventoryOwnership {
     for (const [id, record] of this.items) {
       const entity = record.entity
       const quantity = record.type === 'Gold' ? entity.gold?.quantity : record.type === 'Ammo' ? entity.ammo?.quantity : undefined
-      if (entity.sourcePath !== id || this.map.entityManager.entities.get(entity.id) !== entity ||
+      if (entity.sourcePath !== id || !sameAuthorityWorld(this.bindingMap, entity.map) || (!record.groundCapable && entity.map !== record.initialMap) || this.map.entityManager.entities.get(entity.id) !== entity ||
           entity.base.type !== record.type || entity.base.prototype !== record.prototypeId ||
           (record.type === 'Key' && entity.key !== record.keyComponent) ||
           (record.groundCapable && (entity.visual !== record.visualComponent || entity.item !== record.itemComponent ||
@@ -592,15 +600,15 @@ export default class InventoryOwnership {
       }
       if (record.groundCapable) {
         if (entity.ground) {
-          const tileKey = position(entity).join(',')
-          if (assigned.has(id) || entity.item.parent !== null || !this.groundPositionValid(position(entity)) || groundTiles.has(tileKey)) {
+          const tileKey = `${authorityMapId(entity.map) ?? ''}:${position(entity).join(',')}`
+          if (assigned.has(id) || entity.item.parent !== null || !this.groundPositionValid(position(entity), entity.sourcePath, entity.map, false) || groundTiles.has(tileKey)) {
             throw new Error('Ground ownership changed')
           }
           assigned.add(id); groundTiles.add(tileKey)
-        } else if (entity.item.parent === null || !same(position(entity), record.initialLocation!)) {
+        } else if (entity.item.parent === null || entity.map !== record.initialMap || !same(position(entity), record.initialLocation!)) {
           throw new Error('Held ground item placement changed')
         }
-        if ((this.map.getTile(...position(entity))?.[record.type] as Record<string, AuthorityEntity> | undefined)?.[entity.id] !== entity) {
+        if ((entity.map.getTile(...position(entity))?.[record.type] as Record<string, AuthorityEntity> | undefined)?.[entity.id] !== entity) {
           throw new Error('Ground item tile registration changed')
         }
       }
@@ -613,7 +621,8 @@ export default class InventoryOwnership {
     const ownership = { owners: [...this.owners].sort(([a], [b]) => a.localeCompare(b)).map(([id, state]) => ({ id,
       inventoryIndex: state.component.inventoryIndex, items: copyEntries(state.component.inventory).sort((a, b) => a.slot - b.slot || a.id.localeCompare(b.id)) })),
     items: [...this.items].sort(([a], [b]) => a.localeCompare(b)).map(([id, state]) => ({ id, parent: state.entity.item.parent,
-      groundLocation: state.groundCapable && state.entity.ground ? position(state.entity) : null })) }
+      groundLocation: state.groundCapable && state.entity.ground ? position(state.entity) : null,
+      ...(this.multipleMaps ? { groundMapId: state.groundCapable && state.entity.ground ? authorityMapId(state.entity.map) : null } : {}) })) }
     // A save must never bless a reciprocal but unsupported live transition.
     // Reuse the restore validator without applying its prepared transaction.
     this.validateCheckpoint(ownership)
@@ -687,20 +696,21 @@ export default class InventoryOwnership {
     }
     const groundTiles = new Set<string>(), placements: Placement[] = []
     for (const item of ownership.items) {
-      if (!exactKeys(item, ['id', 'parent', 'groundLocation']) || typeof item.id !== 'string' || !this.items.has(item.id) || items.has(item.id)) {
+      if (!exactKeys(item, ['id', 'parent', 'groundLocation', ...(this.multipleMaps ? ['groundMapId'] as const : [])]) || typeof item.id !== 'string' || !this.items.has(item.id) || items.has(item.id)) {
         throw new Error('Invalid reciprocal parent')
       }
       const record = this.items.get(item.id)!
+      const groundMap = this.multipleMaps ? typeof item.groundMapId === 'string' ? this.bindingMap.authorityWorld!.maps.get(item.groundMapId) : undefined : record.initialMap
       if (item.parent === null) {
-        if (!record.groundCapable || assigned.has(item.id) || !this.groundPositionValid(item.groundLocation) ||
-            (!record.movable && !(record.initialOwner === null && same(item.groundLocation, record.initialLocation!))) ||
-            groundTiles.has(item.groundLocation.join(','))) throw new Error('Invalid ground placement')
-        assigned.set(item.id, null); groundTiles.add(item.groundLocation.join(','))
-      } else if (typeof item.parent !== 'string' || !this.owners.has(item.parent) || assigned.get(item.id) !== item.parent || item.groundLocation !== null) {
+        if (!record.groundCapable || !groundMap || assigned.has(item.id) || !this.groundPositionValid(item.groundLocation, item.id, groundMap, false) ||
+            (!record.movable && !(record.initialOwner === null && groundMap === record.initialMap && same(item.groundLocation, record.initialLocation!))) ||
+            groundTiles.has(`${authorityMapId(groundMap) ?? ''}:${item.groundLocation.join(',')}`)) throw new Error('Invalid ground placement')
+        assigned.set(item.id, null); groundTiles.add(`${authorityMapId(groundMap!) ?? ''}:${item.groundLocation.join(',')}`)
+      } else if (typeof item.parent !== 'string' || !this.owners.has(item.parent) || assigned.get(item.id) !== item.parent || (item.groundLocation !== null || (this.multipleMaps && item.groundMapId !== null))) {
         throw new Error('Invalid reciprocal parent')
       }
       items.set(item.id, item.parent as string | null)
-      if (record.groundCapable) placements.push([record, item.parent === null ? item.groundLocation as Position : record.initialLocation!, item.parent === null])
+      if (record.groundCapable) placements.push([record, item.parent === null ? item.groundLocation as Position : record.initialLocation!, item.parent === null, item.parent === null ? groundMap! : record.initialMap])
     }
     if (assigned.size !== this.items.size) throw new Error('An item disappeared')
     const values: OwnWrite[] = []

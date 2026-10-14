@@ -134,12 +134,14 @@ test('autonomous opening publishes a world mutation without a player command and
     f.ticks(); const brain = f.server.ai.snapshot().brains[0]
     if (brain.pendingDoor) { pending = f.server.createCheckpoint(); break }
   }
-  assert.ok(pending); assert.equal(pending.version, 13); assert.equal(pending.ai.version, 4)
+  assert.ok('brains' in pending.ai)
+  assert.ok(pending); assert.equal(pending.version, 14); assert.equal(pending.ai.version, 4)
   assert.equal(f.door.open, false); assert.equal(f.server.lastCommandId, commandId)
   assert.equal(f.server.mutationRevision, initialFloor, 'approach poses do not expire unrelated views')
   f.ticks(); assert.equal(f.door.open, true); assert.ok(f.server.mutationRevision > initialFloor)
   assert.equal(f.server.lastCommandId, commandId)
   const done = f.server.createCheckpoint(), count = done.scripts.engine.attachments[`${DOOR_ID}#3`].counters[0]
+  assert.ok('brains' in done.ai)
   assert.equal(count, 1); assert.equal(done.ai.brains[0].pendingDoor, null)
   const disabled = f.server.scripts.engine.snapshot(); disabled.off[SENTINEL_ID] = true
   f.server.scripts.engine.prepareRestore(disabled).commit()

@@ -6,17 +6,17 @@ const configured = require('../config.json') as import('../ember-electron/deskto
 
 module.exports = function projectConfig() {
   const moduleId = process.env.OPENARCANUM_MODULE
-  if (moduleId && moduleId !== 'inventory-workshop' && moduleId !== 'perception-workshop' && moduleId !== 'combat-workshop') throw new Error(`Unknown bundled module: ${moduleId}`)
-  if (moduleId === 'inventory-workshop' || moduleId === 'perception-workshop' || moduleId === 'combat-workshop') {
+  if (moduleId && moduleId !== 'inventory-workshop' && moduleId !== 'perception-workshop' && moduleId !== 'combat-workshop' && moduleId !== 'travel-workshop') throw new Error(`Unknown bundled module: ${moduleId}`)
+  if (moduleId === 'inventory-workshop' || moduleId === 'perception-workshop' || moduleId === 'combat-workshop' || moduleId === 'travel-workshop') {
     // This is one reviewed, bundled data module, not a path or script loader.
     return Object.assign({}, configured, {
       moduleId,
       authoredGui: false,
-      developmentMap: moduleId === 'inventory-workshop' ? 'Inventory workshop' : moduleId === 'perception-workshop' ? 'Perception workshop' : 'Combat workshop',
+      developmentMap: moduleId === 'inventory-workshop' ? 'Inventory workshop' : moduleId === 'perception-workshop' ? 'Perception workshop' : moduleId === 'travel-workshop' ? 'Travel camp' : 'Combat workshop',
       moduleManifestPath: path.join(projectRoot, 'examples', moduleId, 'module.json'),
       dataPath: path.join(projectRoot, 'examples', moduleId, 'data'),
       checkpointPath: path.join(projectRoot, 'local-data/saves', `${moduleId}.json`),
-      scriptManifestPath: moduleId === 'inventory-workshop' ? path.join(projectRoot, 'examples/inventory-workshop/data/scripts/manifest.json') : undefined,
+      scriptManifestPath: moduleId === 'inventory-workshop' || moduleId === 'travel-workshop' ? path.join(projectRoot, 'examples', moduleId, 'data/scripts/manifest.json') : undefined,
       scriptsPath: path.resolve(projectRoot, configured.scriptsPath)
     })
   }

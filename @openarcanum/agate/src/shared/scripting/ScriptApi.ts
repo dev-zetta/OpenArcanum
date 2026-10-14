@@ -21,6 +21,7 @@ export interface ScriptObject {
   readonly type?: string
   readonly prototype?: number
   readonly location?: readonly [number, number]
+  readonly mapId?: string
 }
 export interface ObjectSelection { readonly kind: 'selection'; readonly selector: number; readonly objects: readonly ScriptObject[]; readonly any: boolean }
 export type ScriptOperand = number | boolean | string | null | ScriptObject | NumberReference | ObjectReference | ObjectSelection
@@ -54,6 +55,7 @@ export interface ServerGameApi {
   schedule(scriptId: string, delaySeconds: number, entryLine?: number, targets?: InvocationTargets): string
   cancelScheduled(callId: string): void
   random(min: number, max: number): number
+  teleport(target: ScriptObject, mapId: string, location: readonly [number, number]): void
 }
 export interface InvocationTargets { triggererId?: string | null; attacheeId?: string | null; extraId?: string | null; playerId?: string | null }
 export interface ServerScriptContext<Data extends JsonObject = JsonObject> {
@@ -127,6 +129,7 @@ export interface ScriptInvocation extends InvocationTargets {
 }
 export interface ScriptPresentation { type: 'message'; text: string; targetId?: string }
 export interface ScriptObjectWrite { targetId: string; off: boolean }
+export interface ScriptTravelWrite { targetId: string; mapId: string | number; location: readonly [number, number]; coordinates: 'runtime' | 'original' }
 /** Host checks that writes remain possible before returning an apply/rollback pair. */
 export interface PreparedHostWrites { apply(): void; rollback(): void }
 export interface ScriptHost {
@@ -135,6 +138,7 @@ export interface ScriptHost {
   isNamed?(id: string, nameId: number): boolean
   select?(selector: number, invocation: ScriptInvocation): readonly ScriptObject[]
   prepareObjectWrites(writes: readonly ScriptObjectWrite[]): PreparedHostWrites
+  prepareTeleports?(writes: readonly ScriptTravelWrite[], objectWrites: readonly ScriptObjectWrite[]): PreparedHostWrites
   emitPresentation?(effect: ScriptPresentation, recipientId?: string | null): void
 }
 export interface ScriptResolver {

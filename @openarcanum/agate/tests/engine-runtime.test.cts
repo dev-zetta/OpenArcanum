@@ -330,14 +330,19 @@ test('sector loading aligns original SEC grids with converted entity coordinates
   assert.deepEqual(converted.roof[0][1], { resource: 'roof-b' })
 
   map.loadEntities = async () => {}
-  const reloaded = await map.loadSector(1, 2)
+  assert.equal(await map.loadSector(1, 2), sector, 'a loaded sector retains its runtime instance and state')
+  const independentMap = new engine.GameMap({ gameEngine }, 'sample-map')
+  independentMap.path = map.path; independentMap.loadEntities = async () => {}
+  const reloaded = await independentMap.loadSector(1, 2)
   assert.equal(reloaded.getTile(3, 7).start.category, 'Wood')
   assert.equal(reloaded.getTile(3, 7).Npc, undefined)
   assert.equal(reloaded.getTile(3, 7).sprite, undefined)
   assert.equal(floor.Npc['fixture-npc'], occupant)
 
   converted.roof = [null, null]
-  assert.deepEqual((await map.loadSector(1, 2)).roofs, [null, null])
+  const legacyMap = new engine.GameMap({ gameEngine }, 'sample-map')
+  legacyMap.path = map.path; legacyMap.loadEntities = async () => {}
+  assert.deepEqual((await legacyMap.loadSector(1, 2)).roofs, [null, null])
 })
 
 test('non-square maps transpose sector bounds and preserve a path across original x sector boundaries', async () => {
@@ -997,7 +1002,7 @@ test('authority snapshots alone change occupancy; renderer time only moves the s
 function doorReplica() {
   const client = Object.create(engine.ClientEngine.prototype)
   const frames = [], crossings = []
-  const door = { sourcePath: 'fixture/Sector/0/0/Portal/door.json', portalOpen: false,
+  const door = { sourcePath: 'fixture/Sector/0/0/Portal/door.json', portalOpen: false, base: { type: 'Portal' },
     visual: { classes: { current: { sprite: { setPortalState: frame => frames.push(frame) } } } } }
   client.options = { standaloneMode: true }
   client.gameEngine = { events: new EventEmitter() }
@@ -1010,6 +1015,7 @@ function doorReplica() {
     } } } } }
   client.map = { id: 'fixture',
     moveEntity: (_actor, from, to) => crossings.push([[from.x, from.y], [to.x, to.y]]) }
+  Object.assign(door, { map: client.map })
   client.authority = {}
   const snapshot = ({ revision = 1, mutationRevision = revision, location = [2, 2], open = false, movement = null, lastCommand = null } = {}) => ({
     version: 3, mapId: 'fixture', revision, mutationRevision, npcs: [],
@@ -2055,12 +2061,17 @@ function groundReplica() {
   const positions = []
   const entity = { sourcePath: descriptor.id, item: { groundTransferSupported: true },
     base: { type: 'Generic', prototype: descriptor.prototypeId, flags, location: new engine.Location(descriptor.location) },
-    visual: { classes: { current: { sprite: { iso: { parent: {}, visible: true },
+    visual: { classes: { current: { sprite: { iso: { parent: {}, visible: true, removeFromParent() { this.parent = null } },
       setPosition: (x, y) => positions.push([x, y]) } } } } }
   client.world.entityManager.entities.set('pebble', entity)
   client.map.getTile = (x, y) => x >= 0 && y >= 0 && x < 64 && y < 64 ? {} : null
   client.map.objectGroup = {}
-  client.scene = { sortGroup() {}, stop() {}, async addEntity() { assert.fail('The existing sprite should be reused') } }
+  Object.assign(entity, { map: client.map })
+  entity.visual.classes.current.sprite.iso.parent = client.map.objectGroup
+  client.scene = { sortGroup() {}, stop() {}, async addEntity(value, target) {
+    assert.equal(value, entity, 'a later drop reattaches the same retained item instance')
+    value.visual.classes.current.sprite.iso.parent = target
+  } }
   const snapshot = (changes: {groundItems?: unknown; [field: string]: unknown} = {}) => ({ ...replica.snapshot(changes),
     groundItems: Object.hasOwn(changes, 'groundItems') ? changes.groundItems : [descriptor] })
   const apply = (changes = {}) => replica.apply(snapshot(changes))
@@ -2211,6 +2222,7 @@ test('a slow first ground sprite load cannot revive an item picked up by a newer
   resume()
   await client.groundVisualReady
   assert.equal(entity.visual.classes.current.sprite.iso.visible, false)
+  assert.equal(entity.visual.classes.current.sprite.iso.parent, null, 'a late ground load cannot leave a held sprite attached to the active root')
   assert.equal((entity as {ground?: boolean}).ground, false)
   assert.deepEqual(engine.Location.transformToRaw(entity.base.location), descriptor.location)
 })
@@ -2993,6 +3005,52 @@ function movingNpcReplica() {
   const state = (npcs = [pose()], changes = {}) => ({ ...snapshot(changes), scriptEpoch: 1, scriptObjects: [], npcs, ...changes })
   return { ...replica, entity, sprite, positions, animations, ticks, flags, pose, state, id }
 }
+
+test('a witnessed public combat death refreshes private experience once without predicting a reward or polling clock snapshots', async () => {
+  const { client, sprite, state, apply, id } = movingNpcReplica()
+  Object.assign(sprite, { meta: {} })
+  client.combatSession = { observe() {}, dispose() {}, busy: false }
+  const character = client.getCharacterSession()
+  character.apply(characterView(), 1)
+  const row = actorId => ({ id: actorId, life: 'conscious', health: 30, maxHealth: 30, fatigue: 30, maxFatigue: 30, pose: 'Stand', action: null })
+  const publicCombat = (dead = false, clockMs = 1000) => ({ epoch: 1, clockMs, actors: [row('0'),
+    { ...row(id), ...(dead ? { life: 'dead', health: -2, pose: 'Death' } : {}) }] })
+  apply(state(undefined, { revision: 2, combat: publicCombat() }))
+  assert.equal(client.characterState.experiencePoints, 0)
+  let reads = 0, answer!: (value: unknown) => void
+  client.authority.character = async () => { reads++; return new Promise(resolve => { answer = resolve }) }
+  apply(state(undefined, { revision: 3, combat: publicCombat(true, 2000) }))
+  assert.equal(client.characterState.supported, false, 'only a new private server read may supply the reward')
+  await new Promise(resolve => setTimeout(resolve, 40))
+  assert.equal(reads, 1); assert.equal(client.characterState.status, 'pending')
+  answer({ status: 'completed', revision: 3, result: characterView({ experiencePoints: 100 }) })
+  const deadline = performance.now() + 1000
+  while (client.characterState.status !== 'ready' && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5))
+  assert.equal(client.characterState.experiencePoints, 100)
+  apply(state(undefined, { revision: 4, mutationRevision: 3, combat: publicCombat(true, 3000) }))
+  apply(state(undefined, { revision: 5, mutationRevision: 3, combat: publicCombat(true, 4000) }))
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.equal(reads, 1, 'the same death and advancing public clock never duplicate the private read')
+  client.stop()
+})
+
+test('a queued combat reward refresh is discarded on restored combat epochs and client teardown', async () => {
+  for (const mode of ['restore', 'stop']) {
+    const { client, sprite, state, apply, id } = movingNpcReplica()
+    Object.assign(sprite, { meta: {} }); client.combatSession = { observe() {}, dispose() {}, busy: false }
+    client.getCharacterSession().apply(characterView(), 1)
+    const row = actorId => ({ id: actorId, life: 'conscious', health: 30, maxHealth: 30, fatigue: 30, maxFatigue: 30, pose: 'Stand', action: null })
+    const combat = { epoch: 1, clockMs: 1000, actors: [row('0'), row(id)] }
+    apply(state(undefined, { revision: 2, combat }))
+    let reads = 0; client.authority.character = async () => { reads++; return { status: 'completed', revision: 4, result: characterView({ experiencePoints: 100 }) } }
+    apply(state(undefined, { revision: 3, combat: { ...combat, clockMs: 2000, actors: [row('0'), { ...row(id), life: 'dead', health: -1, pose: 'Death' }] } }))
+    if (mode === 'stop') client.stop()
+    else apply(state(undefined, { revision: 4, combat: { ...combat, epoch: 2, clockMs: 0 } }))
+    await new Promise(resolve => setTimeout(resolve, 50))
+    assert.equal(reads, 0, `${mode} invalidates a queued old encounter refresh`)
+    client.stop()
+  }
+})
 
 test('authoritative NPC tile occupancy and interpolated animation have separate owners', async () => {
   const { client, entity, sprite, positions, animations, ticks, pose, state, apply, crossings } = movingNpcReplica()

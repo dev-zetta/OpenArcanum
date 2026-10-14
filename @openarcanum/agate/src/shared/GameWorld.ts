@@ -24,6 +24,7 @@ export default class GameWorld {
   declare entityManager: Manager
   declare aiSystem: AiSystem
   declare maps: Map<string, GameMap>
+  private mapLoads = new Map<string, Promise<GameMap>>()
   declare settings: { id?: string; [key: string]: unknown }
   declare stepCount: number
 
@@ -122,11 +123,22 @@ export default class GameWorld {
    * @param id
    * @returns {Promise<null>}
    */
-  async loadMap(id: string): Promise<GameMap | null | undefined> {
-    let path = AGate.getDataPath(id)
+  async loadMap(id: string, landing?: Location): Promise<GameMap> {
+    this.mapLoads ||= new Map()
+    const pending = this.mapLoads.get(id)
+    if (pending) {
+      const map = await pending
+      if (landing) await map.ensureLocationLoaded(landing)
+      return map
+    }
     const map = this.maps.get(id) || this.addMap({ id })
-    await map.load(path)
-    return map
+    if (map.isLoaded) {
+      if (landing) await map.ensureLocationLoaded(landing)
+      return map
+    }
+    const loading = map.load(AGate.getDataPath(id), landing).then(() => map)
+    this.mapLoads.set(id, loading)
+    try { return await loading } finally { if (this.mapLoads.get(id) === loading) this.mapLoads.delete(id) }
   }
 
   /**
@@ -167,7 +179,7 @@ export default class GameWorld {
    * @param location
    * @returns {Promise<Entity>}
    */
-  async addPlayer(location: Location): Promise<Entity> {
+  async addPlayer(location: Location, targetMap?: GameMap): Promise<Entity> {
     let player = await this.loadPlayer()
 
     if (location && player[`Base`]) {
@@ -182,13 +194,28 @@ export default class GameWorld {
     // Identity does not imply recovered inventory when that metadata is absent.
     entity.sourcePath = '16086.json'
 
-    const map = this.findMapByLocation(location)
+    const map = targetMap || this.findMapByLocation(location)
     if (!map) throw new Error('Player requires a loaded map')
     entity.map = map
     const sector = map.getSectorFromLocation(entity.base.location)
     if (!sector) throw new Error('Player start sector is not loaded')
     sector.addEntity(entity)
     return entity
+  }
+
+  /** Move the same instance between maps without cloning its components. */
+  placeEntity(entity: Entity, map: GameMap, location: Location): void {
+    const target = map.getSectorFromLocation(location)
+    if (!target || !map.getTile(location.x, location.y)) throw new Error('Entity destination sector is not loaded')
+    const previous = entity.map?.getSectorFromLocation(entity.base.location)
+    if (previous) {
+      const tile = previous.getTileFromLocation(entity.base.location)
+      if (tile) previous.removeEntityFromTile(tile, entity)
+      previous.entities.delete(entity.id)
+    }
+    entity.map = map
+    entity.base.location.set(Location.transformToRaw(location))
+    target.addEntity(entity)
   }
 
   /**

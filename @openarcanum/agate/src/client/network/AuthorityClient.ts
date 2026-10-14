@@ -7,6 +7,7 @@ import type { CompanionOrder } from '../ClientCompanionTypes'
 import type { EquipmentSlot } from '../PrivateInventoryTypes'
 import { readActorAppearance } from '../PrivateInventory'
 import { readCombatSnapshot } from '../ClientCombatTypes'
+import { readTravelSnapshot, readScriptUseTargets, travelMapId } from '../ClientTravelTypes'
 import { io } from 'socket.io-client'
 
 // This connection carries intentions and server state. Rendering never writes
@@ -99,9 +100,15 @@ export default class AuthorityClient {
       if (this.snapshot && snapshot.revision <= this.snapshot.revision) return
       if (this.snapshot && snapshot.mutationRevision < this.snapshot.mutationRevision) throw new Error('Authoritative mutation revision regressed')
       const npcs = snapshotNpcs(snapshot.npcs)
+      const travel = readTravelSnapshot(snapshot.travel, typeof snapshot.mapId === 'string' ? snapshot.mapId : '', snapshot.mapEpoch)
+      const scriptTargets = readScriptUseTargets(snapshot.scriptTargets)
+      const previousEpoch = this.snapshot?.mapEpoch
+      if (previousEpoch !== undefined && (!isInteger(snapshot.mapEpoch) || snapshot.mapEpoch < previousEpoch ||
+          snapshot.mapEpoch === previousEpoch && snapshot.mapId !== this.snapshot?.mapId)) throw new Error('Authoritative map timeline regressed')
+      if (this.snapshot?.travel && travel && JSON.stringify(this.snapshot.travel.mapIds) !== JSON.stringify(travel.mapIds)) throw new Error('Authoritative world registry changed')
       const combat = readCombatSnapshot(snapshot.combat)
       const previousCombat = this.snapshot?.combat
-      if (previousCombat && (!combat || combat.epoch < previousCombat.epoch ||
+      if (previousCombat && snapshot.mapEpoch === previousEpoch && (!combat || combat.epoch < previousCombat.epoch ||
           combat.epoch === previousCombat.epoch && combat.clockMs < previousCombat.clockMs)) throw new Error('Authoritative combat timeline regressed')
       for (const actor of snapshot.actors) {
         if (!isRecord(actor)) throw new Error('Invalid authoritative actor')
@@ -112,7 +119,7 @@ export default class AuthorityClient {
         this.presentationQueue.length = 0
         this.presentationSequence = 0
       }
-      this.snapshot = { ...snapshot, npcs, ...(combat ? { combat } : {}) } as unknown as AuthoritySnapshot
+      this.snapshot = { ...snapshot, npcs, ...(combat ? { combat } : {}), ...(travel ? { travel, scriptTargets } : {}) } as unknown as AuthoritySnapshot
       this.onSnapshot(this.snapshot)
       this.flushPresentation()
     } catch (error) { this.fail(error instanceof Error ? error : new Error(errorMessage(error))) }
@@ -159,6 +166,7 @@ export default class AuthorityClient {
   }
 
   async inventory(actorId: string) { return this.command(actorId, 'inventory', {}) }
+  async travel(actorId: string, targetId: string, expectedRevision: number) { return this.command(actorId, 'travel', { targetId, expectedRevision }) }
   async combat(actorId: string) { return this.command(actorId, 'combat', {}) }
   async attack(actorId: string, targetId: string, expectedRevision: number) { return this.command(actorId, 'attack', { targetId, expectedRevision }) }
   async cancelAttack(actorId: string, expectedRevision: number) { return this.command(actorId, 'cancel-attack', { expectedRevision }) }
@@ -222,8 +230,9 @@ export default class AuthorityClient {
   async command(actorId: string, type: string, intention: Record<string, unknown>): Promise<CommandAck> {
     if (this.closed || !this.socket?.connected) throw new Error('Local server is not connected')
     const id = this.nextId++
+    const mapEpoch = this.snapshot?.mapEpoch, mapId = this.snapshot?.mapId
     const result: unknown = await this.wait(() => this.socket.timeout(10000).emitWithAck('authority:command', {
-      version: 3, id, actorId, type, ...intention
+      version: 3, id, actorId, type, ...intention, ...(mapEpoch === undefined ? {} : { mapEpoch })
     }))
     if (!isRecord(result) || !result.ok) {
       const message = isRecord(result) ? result.message || result.reason : undefined
@@ -231,6 +240,11 @@ export default class AuthorityClient {
       throw error
     }
     if (result.version !== 3 || result.id !== id) throw new Error('Local server acknowledged a different command or protocol')
+    if (mapEpoch !== undefined && (!isInteger(result.mapEpoch) || result.mapEpoch < mapEpoch || !travelMapId(result.mapId) ||
+        result.mapEpoch === mapEpoch && result.mapId !== mapId)) throw new Error('Local server supplied invalid command map identity')
+    if (mapEpoch !== undefined && (this.snapshot?.mapEpoch ?? mapEpoch) > mapEpoch && !['travel', 'load', 'move', 'use'].includes(type)) {
+      throw Object.assign(new Error('Command response belongs to a departed map'), { code: 'STALE_MAP' })
+    }
     return result as unknown as CommandAck
   }
 

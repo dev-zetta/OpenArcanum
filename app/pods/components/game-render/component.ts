@@ -8,7 +8,7 @@ import template from './layout.hbs'
 import type Owner from '@ember/owner'
 import type { DataStatus, GameClient, GameEngine, ClientEvents, DoorTarget, ContainerTarget, ItemRow,
   DisplayTarget, InteractionState, CheckpointState, PauseState, InventoryState, GroundState,
-  ConversationState, JournalState, CharacterState, CompanionState, CompanionOrder, EquipmentSlot, CombatState } from '../../../types/runtime'
+  ConversationState, JournalState, CharacterState, CompanionState, CompanionOrder, EquipmentSlot, CombatState, TravelState } from '../../../types/runtime'
 
 const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error)
 const EQUIPMENT_LABELS: Record<EquipmentSlot, string> = { helmet: 'Helmet', ring1: 'Ring 1', ring2: 'Ring 2', medallion: 'Medallion',
@@ -32,11 +32,14 @@ class GameRender extends Component {
   @computed('dataStatus.moduleId')
   get combatWorkshop() { return this.dataStatus.moduleId === 'combat-workshop' }
 
-  @computed('perceptionWorkshop', 'combatWorkshop')
-  get ownedWorkshopName() { return this.perceptionWorkshop ? 'Perception workshop' : this.combatWorkshop ? 'Combat workshop' : 'Inventory workshop' }
+  @computed('dataStatus.moduleId')
+  get travelWorkshop() { return this.dataStatus.moduleId === 'travel-workshop' }
 
-  @computed('perceptionWorkshop', 'combatWorkshop')
-  get ownedWorkshopLabel() { return this.perceptionWorkshop ? 'perception workshop' : this.combatWorkshop ? 'combat workshop' : 'inventory workshop' }
+  @computed('perceptionWorkshop', 'combatWorkshop', 'travelWorkshop')
+  get ownedWorkshopName() { return this.perceptionWorkshop ? 'Perception workshop' : this.combatWorkshop ? 'Combat workshop' : this.travelWorkshop ? 'Travel workshop' : 'Inventory workshop' }
+
+  @computed('perceptionWorkshop', 'combatWorkshop', 'travelWorkshop')
+  get ownedWorkshopLabel() { return this.perceptionWorkshop ? 'perception workshop' : this.combatWorkshop ? 'combat workshop' : this.travelWorkshop ? 'travel workshop' : 'inventory workshop' }
 
   @computed('running', 'starting', 'error')
   get runtimeState() {
@@ -80,6 +83,21 @@ class GameRender extends Component {
   combat: CombatState | null = null
   selectedCombatId = ''
   combatPending: object | null = null
+  travel: TravelState | null = null
+  selectedTravelId = ''
+  travelPending: object | null = null
+
+  @computed('travel.status', 'travelPending')
+  get travelBusy() { return !!this.travelPending || this.travel?.status === 'loading' || this.travel?.status === 'pending' }
+
+  @computed('travel.status')
+  get mapLoading() { return this.travel?.status === 'loading' }
+
+  @computed('travel', 'selectedTravelId')
+  get travelChoices() { return (this.travel?.targets || []).map(target => ({ ...target, selected: target.id === this.selectedTravelId })) }
+
+  @computed('controlsBusy', 'pause.moving', 'selectedTravelId')
+  get travelDisabled() { return this.controlsBusy || this.pause?.moving === true || !this.selectedTravelId }
 
   @computed('combat.status', 'combatPending')
   get combatBusy() { return this.combat?.status === 'pending' || !!this.combatPending }
@@ -115,8 +133,8 @@ class GameRender extends Component {
   @computed('combatTargets', 'selectedCombatId')
   get selectedCombatTarget() { return this.combatTargets.find(target => target.id === this.selectedCombatId) }
 
-  @computed('checkpointBusy', 'interactionBusy', 'pauseBusy', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy')
-  get combatControlsBusy() { return this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy }
+  @computed('checkpointBusy', 'interactionBusy', 'pauseBusy', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy', 'travelBusy')
+  get combatControlsBusy() { return this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy || this.travelBusy }
 
   @computed('combatControlsBusy', 'combatUnable', 'combatActing', 'pause.paused', 'pause.moving', 'selectedCombatTarget.attackable')
   get attackDisabled() { return this.combatControlsBusy || this.combatUnable || this.combatActing || this.pause?.paused === true || this.pause?.moving === true || !this.selectedCombatTarget?.attackable }
@@ -146,8 +164,8 @@ class GameRender extends Component {
   @computed('checkpointControlsBusy', 'companionBusy')
   get companionRefreshBusy() { return this.checkpointControlsBusy || this.companionBusy }
 
-  @computed('doors.length', 'containers.length', 'conversationSupported', 'journal', 'companions.companions.length', 'combatAvailable')
-  get interactionStackAvailable() { return this.doors.length > 0 || this.containers.length > 0 || this.conversationSupported || !!this.journal || !!this.companions?.companions.length || this.combatAvailable }
+  @computed('doors.length', 'containers.length', 'conversationSupported', 'journal', 'companions.companions.length', 'combatAvailable', 'travel')
+  get interactionStackAvailable() { return this.doors.length > 0 || this.containers.length > 0 || this.conversationSupported || !!this.journal || !!this.companions?.companions.length || this.combatAvailable || !!this.travel }
 
   @computed('conversationTargets', 'selectedConversationId')
   get conversationChoices() {
@@ -173,8 +191,8 @@ class GameRender extends Component {
   @computed('characterValuesAvailable', 'character.attributes')
   get characterAttributes() { return this.character?.status === 'ready' && this.character.supported ? this.character.attributes || [] : [] }
 
-  @computed('checkpointBusy', 'interactionBusy', 'pauseBusy', 'pause.moving', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy')
-  get journalControlsBusy() { return this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.pause?.moving === true || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy }
+  @computed('checkpointBusy', 'interactionBusy', 'pauseBusy', 'pause.moving', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy', 'travelBusy')
+  get journalControlsBusy() { return this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.pause?.moving === true || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy || this.travelBusy }
 
   @computed('doors', 'selectedDoorId')
   get doorChoices() {
@@ -292,14 +310,14 @@ class GameRender extends Component {
   @computed('pause.status')
   get pauseBusy() { return this.pause?.status === 'pending' }
 
-  @computed('checkpointBusy', 'interactionBusy', 'pauseBusy', 'pause.paused', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy', 'combatUnable', 'combatActing')
-  get controlsBusy() { return this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.pause?.paused === true || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy || this.combatUnable || this.combatActing }
+  @computed('checkpointBusy', 'interactionBusy', 'pauseBusy', 'pause.paused', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy', 'combatUnable', 'combatActing', 'travelBusy')
+  get controlsBusy() { return this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.pause?.paused === true || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy || this.combatUnable || this.combatActing || this.travelBusy }
 
-  @computed('checkpointBusy', 'interactionBusy', 'pauseBusy', 'pause.moving', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy')
-  get checkpointControlsBusy() { return this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.pause?.moving === true || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy }
+  @computed('checkpointBusy', 'interactionBusy', 'pauseBusy', 'pause.moving', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy', 'travelBusy')
+  get checkpointControlsBusy() { return this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.pause?.moving === true || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy || this.travelBusy }
 
-  @computed('checkpointBusy', 'pauseBusy', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy')
-  get pauseControlsBusy() { return this.checkpointBusy || this.pauseBusy || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy }
+  @computed('checkpointBusy', 'pauseBusy', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy', 'travelBusy')
+  get pauseControlsBusy() { return this.checkpointBusy || this.pauseBusy || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy || this.travelBusy }
 
   dataStatus: DataStatus
   declare client: GameClient
@@ -323,6 +341,7 @@ class GameRender extends Component {
   declare onCharacterUpdated: (character: ClientEvents['Player:CharacterUpdated']) => void
   declare onCompanionsUpdated: (state: ClientEvents['Player:CompanionsUpdated']) => void
   declare onCombatUpdated: (state: ClientEvents['Player:CombatUpdated']) => void
+  declare onTravelUpdated: (state: ClientEvents['World:TravelUpdated']) => void
 
   constructor(owner?: Owner) {
     super(owner)
@@ -363,7 +382,7 @@ class GameRender extends Component {
       this.gameEngine = runtime.createEngine()
       this.client = await this.gameEngine.createClient(canvas, {
         standaloneMode: true,
-        ...(ownedModule ? { moduleId: this.dataStatus.moduleId === 'perception-workshop' ? 'perception-workshop' : this.dataStatus.moduleId === 'combat-workshop' ? 'combat-workshop' : 'inventory-workshop', authoredGui: false } : {}),
+        ...(ownedModule ? { moduleId: this.dataStatus.moduleId === 'perception-workshop' ? 'perception-workshop' : this.dataStatus.moduleId === 'combat-workshop' ? 'combat-workshop' : this.dataStatus.moduleId === 'travel-workshop' ? 'travel-workshop' : 'inventory-workshop', authoredGui: false } : {}),
         mapId: this.dataStatus.mapId,
         authoritySession,
         scriptManifestPath: desktop.config.scriptManifestPath,
@@ -387,12 +406,12 @@ class GameRender extends Component {
       }
       this.onInteractionUpdated = interaction => {
         if (this.isDestroying || this.isDestroyed) return
-        if (!interaction) { this.set('containerInteraction', null); return }
+        if (!interaction) { this.setProperties({ interaction: null, containerInteraction: null }); return }
         if (interaction.kind === 'container') {
-          this.setProperties({ containerInteraction: interaction, selectedContainerId: interaction.targetId })
+          this.setProperties({ interaction: null, containerInteraction: interaction, selectedContainerId: interaction.targetId })
         } else if (interaction.kind === 'ground' || interaction.kind === 'conversation') {
-          this.set('containerInteraction', null)
-        } else this.setProperties({ interaction, selectedDoorId: interaction.targetId, containerInteraction: null })
+          this.setProperties({ interaction: null, containerInteraction: null })
+        } else this.setProperties({ interaction, ...(interaction.kind === 'script' ? {} : { selectedDoorId: interaction.targetId }), containerInteraction: null })
       }
       this.onContainersUpdated = containers => {
         if (this.isDestroying || this.isDestroyed) return
@@ -488,6 +507,13 @@ class GameRender extends Component {
       }
       this.client.events.on('Player:CombatUpdated', this.onCombatUpdated)
       if (this.client.combatState) this.onCombatUpdated(this.client.combatState)
+      this.onTravelUpdated = state => {
+        if (this.isDestroying || this.isDestroyed) return
+        this.set('travel', state ? structuredClone(state) : null)
+        if (!state?.targets.some(target => target.id === this.selectedTravelId)) this.set('selectedTravelId', state?.targets[0]?.id || '')
+      }
+      this.client.events.on('World:TravelUpdated', this.onTravelUpdated)
+      if (this.client.travelState) this.onTravelUpdated(this.client.travelState)
       this.onPauseUpdated(this.client.pauseState || { ...this.client.authorityState?.pause,
         moving: !!this.client.authorityState?.actors?.find(actor => actor.id === this.client.player?.id)?.movement,
         status: 'idle', message: this.client.authorityState?.pause?.paused ? 'Local game paused.' : 'Local game running.' })
@@ -543,6 +569,19 @@ class GameRender extends Component {
 
   @action
   selectCombatTarget(event: Event) { this.set('selectedCombatId', (event.target as HTMLSelectElement).value) }
+
+  @action
+  selectTravelTarget(event: Event) { this.set('selectedTravelId', (event.target as HTMLSelectElement).value) }
+
+  @action
+  async travelToExit() {
+    if (!this.running || this.travelDisabled) return
+    const request = {}, targetId = this.selectedTravelId
+    this.set('travelPending', request)
+    try { await this.client.travelToExit(targetId) }
+    catch (error) { if (!this.isDestroying && !this.isDestroyed && this.running && this.travel) this.set('travel', { ...this.travel, status: 'rejected', message: errorMessage(error) }) }
+    finally { if (!this.isDestroying && !this.isDestroyed && this.travelPending === request) this.set('travelPending', null) }
+  }
 
   @action
   refreshCombat() { return this.runCombatCommand('refresh') }
@@ -832,6 +871,7 @@ class GameRender extends Component {
     if (this.onCharacterUpdated) this.client.events.off('Player:CharacterUpdated', this.onCharacterUpdated)
     if (this.onCompanionsUpdated) this.client.events.off('Player:CompanionsUpdated', this.onCompanionsUpdated)
     if (this.onCombatUpdated) this.client.events.off('Player:CombatUpdated', this.onCombatUpdated)
+    if (this.onTravelUpdated) this.client.events.off('World:TravelUpdated', this.onTravelUpdated)
   }
 
   willDestroyElement() {

@@ -56,6 +56,7 @@
     "start:perception": "npm run build && node scripts/perception-launch.cts",
     "smoke:perception": "node scripts/perception-launch.cts --smoke-game --smoke-perception",
     "smoke:npc-doors": "node scripts/perception-launch.cts --smoke-game --smoke-npc-doors",
+    "smoke:original-travel": "node scripts/electron-launch.cts --smoke-game --smoke-original-travel",
     "smoke:original-ai": "node scripts/electron-launch.cts --smoke-game --smoke-original-ai",
     "smoke:art": "node scripts/electron-launch.cts --smoke-game --smoke-art",
     "smoke:palettes": "node scripts/electron-launch.cts --smoke-game --smoke-palettes",
@@ -64,7 +65,9 @@
     "smoke:equipment": "node scripts/workshop-launch.cts --smoke-game --smoke-equipment",
     "smoke:monster-art": "node scripts/electron-launch.cts --smoke-game --smoke-monster-art",
     "start:combat": "npm run build && node scripts/combat-launch.cts",
-    "smoke:combat": "node scripts/combat-launch.cts --smoke-game --smoke-combat"
+    "smoke:combat": "node scripts/combat-launch.cts --smoke-game --smoke-combat",
+    "start:travel": "npm run build && node scripts/travel-launch.cts",
+    "smoke:travel": "node scripts/travel-launch.cts --smoke-game --smoke-travel"
   },
   "devDependencies": {
     "@babel/core": "7.29.7",

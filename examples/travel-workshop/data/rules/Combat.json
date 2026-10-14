@@ -1,0 +1,84 @@
+{
+  "format": "openarcanum-combat",
+  "version": 1,
+  "actorId": "16086.json",
+  "seed": 1095910209,
+  "actors": [
+    {
+      "id": "0",
+      "label": "Traveling adventurer",
+      "side": "player",
+      "meleeSkill": 12,
+      "dodgeSkill": 2,
+      "normalResistance": 0
+    },
+    {
+      "id": "Travel expedition/Sector/0/0/Npc/owned-travel-hostile.mob.json",
+      "label": "Expedition guardian",
+      "side": "hostile",
+      "meleeSkill": 8,
+      "dodgeSkill": 0,
+      "normalResistance": 0,
+      "armorClass": 0,
+      "attributes": {
+        "strength": 8,
+        "dexterity": 8,
+        "constitution": 8,
+        "beauty": 8,
+        "intelligence": 8,
+        "perception": 8,
+        "willpower": 8,
+        "charisma": 8
+      },
+      "level": 1
+    }
+  ],
+  "animations": [
+    {
+      "weapon": "Unarmed",
+      "frameCount": 6,
+      "actionFrame": 3
+    },
+    {
+      "weapon": "Sword",
+      "frameCount": 6,
+      "actionFrame": 3
+    },
+    {
+      "weapon": "Axe",
+      "frameCount": 6,
+      "actionFrame": 3
+    }
+  ],
+  "criticalEffects": {
+    "profile": "owned-mundane",
+    "damage": [
+      {
+        "chance": 10,
+        "percent": 200
+      },
+      {
+        "chance": 30,
+        "percent": 100
+      },
+      {
+        "chance": 60,
+        "percent": 50
+      }
+    ],
+    "stunChance": 5,
+    "stunDurationMs": 8000,
+    "knockdownChance": 5,
+    "knockdownDurationMs": 8000,
+    "knockoutChance": 5
+  },
+  "encounters": [
+    {
+      "id": "travel:expedition-guardian",
+      "hostileIds": [
+        "Travel expedition/Sector/0/0/Npc/owned-travel-hostile.mob.json"
+      ],
+      "experiencePoints": 100
+    }
+  ]
+}

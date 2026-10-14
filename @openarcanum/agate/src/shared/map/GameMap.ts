@@ -32,6 +32,8 @@ export default class GameMap {
   declare name: string
   declare width: number
   declare height: number
+  private loadedSectors = new Map<string, Sector>()
+  private sectorLoads = new Map<string, Promise<Sector>>()
 
 
   /**
@@ -116,7 +118,11 @@ export default class GameMap {
    * @param path
    * @returns {Promise<boolean>}
    */
-  async load(path: string): Promise<boolean> {
+  async load(path: string, landing?: Location): Promise<boolean> {
+    if (this.isLoaded) {
+      if (landing) await this.ensureLocationLoaded(landing)
+      return true
+    }
     this.path = path
     this.name = ``
     this.isLoading = true
@@ -157,7 +163,8 @@ export default class GameMap {
     await Promise.all(promises)
 */
 
-    const initialLocation = this.startLocation ? new Location(this.startLocation) : this.center
+    const initialLocation = landing || (this.startLocation ? new Location(this.startLocation) : this.center)
+    this.validateLocation(initialLocation)
     await this.sectors.load(initialLocation.sectorX, initialLocation.sectorY)
 
     this.isLoading = false
@@ -174,9 +181,30 @@ export default class GameMap {
    * @returns {Promise<void>}
    */
   async loadSector(x: number, y: number): Promise<Sector> {
-    let sector = new Sector(this)
-    await sector.load(this.getSectorPath(x, y), x, y)
-    return sector
+    this.loadedSectors ||= new Map(); this.sectorLoads ||= new Map()
+    const key = Sector.makeId(x, y), existing = this.loadedSectors.get(key)
+    if (existing) return existing
+    const pending = this.sectorLoads.get(key)
+    if (pending) return pending
+    const sector = new Sector(this), loading = sector.load(this.getSectorPath(x, y), x, y).then(() => {
+      this.loadedSectors.set(key, sector)
+      return sector
+    })
+    this.sectorLoads.set(key, loading)
+    try { return await loading } finally { if (this.sectorLoads.get(key) === loading) this.sectorLoads.delete(key) }
+  }
+
+  private validateLocation(location: Location): void {
+    if (!Number.isSafeInteger(location.x) || !Number.isSafeInteger(location.y) || location.x < 0 || location.y < 0 ||
+        location.x >= this.width * Sector.Width || location.y >= this.height * Sector.Height) throw new Error('Map landing is outside its bounds')
+  }
+
+  async ensureLocationLoaded(location: Location): Promise<void> {
+    this.validateLocation(location)
+    if (!this.getActiveSectors().some(sector => sector.x === location.sectorX && sector.y === location.sectorY)) {
+      await this.sectors.load(location.sectorX, location.sectorY)
+    }
+    if (!this.getTile(location.x, location.y)) throw new Error('Map landing requires a loaded tile')
   }
 
   /**
@@ -289,7 +317,7 @@ export default class GameMap {
    * @returns {*}
    */
   getSector(x: number, y: number): Sector | null | undefined {
-    return this.sectors.get(x, y)
+    return this.sectors.get(x, y) || this.loadedSectors?.get(Sector.makeId(x, y))
   }
 
   /**
@@ -515,6 +543,10 @@ export default class GameMap {
     if (!originTile || !targetTile) throw new Error('Movement requires loaded tiles')
     originSector.removeEntityFromTile(originTile, entity)
     targetSector.addEntityToTile(targetTile, entity)
+    if (originSector !== targetSector) {
+      originSector.entities.delete(entity.id)
+      targetSector.entities.set(entity.id, entity)
+    }
   }
 
 }

@@ -6,6 +6,8 @@ import type { EquipmentSlot, EquipmentView } from '../../@openarcanum/agate/src/
 export type { EquipmentSlot, EquipmentView }
 import type { CombatState, CombatSnapshot } from '../../@openarcanum/agate/src/client/ClientCombatTypes'
 export type { CombatState }
+import type { TravelState, TravelSnapshot } from '../../@openarcanum/agate/src/client/ClientTravelTypes'
+export type { TravelState }
 import type { CharacterAttribute, CharacterState, ConversationState, JournalState } from '../../@openarcanum/agate/src/client/SessionTypes'
 import type { DesktopBridge as FullDesktopBridge } from '../../ember-electron/desktop-contracts.cjs'
 export type { CharacterAttribute as AttributeRow, CharacterState, ConversationState, JournalState }
@@ -54,7 +56,7 @@ export interface ItemRow extends DisplayTarget { label: string; quantity: number
 
 export interface OperationState { status: string; message: string }
 export interface InteractionState extends OperationState {
-  kind?: 'door' | 'container' | 'ground' | 'conversation'
+  kind?: 'door' | 'container' | 'ground' | 'conversation' | 'script'
   targetId: string
   open?: boolean
   inspected?: boolean
@@ -84,6 +86,7 @@ export interface ClientEvents {
   'Player:CharacterUpdated': CharacterState | null
   'Player:CompanionsUpdated': CompanionState | null
   'Player:CombatUpdated': CombatState | null
+  'World:TravelUpdated': TravelState | null
 }
 
 export interface ClientEventBus {
@@ -104,6 +107,9 @@ export interface GameClient {
     pause?: { paused?: boolean; supported?: boolean }
     checkpoint?: { supported?: boolean }
     combat?: CombatSnapshot
+    travel?: TravelSnapshot
+    mapId?: string
+    mapEpoch?: number
     actors?: { id: string; movement?: unknown }[]
   }
   interactionState?: InteractionState
@@ -116,6 +122,8 @@ export interface GameClient {
   characterState?: CharacterState
   companionState?: CompanionState | null
   combatState?: CombatState | null
+  travelState?: TravelState | null
+  travelToExit(targetId: string): Promise<unknown>
   refreshCombat(): Promise<unknown>
   attackTarget(targetId: string): Promise<unknown>
   cancelAttack(): Promise<unknown>
@@ -151,7 +159,7 @@ export interface GameEngine {
   database?: unknown
   createClient(canvas: HTMLCanvasElement, options: {
     standaloneMode: true
-    moduleId?: 'inventory-workshop' | 'perception-workshop' | 'combat-workshop'
+    moduleId?: 'inventory-workshop' | 'perception-workshop' | 'combat-workshop' | 'travel-workshop'
     authoredGui?: false
     mapId?: string
     authoritySession: LocalAuthoritySession

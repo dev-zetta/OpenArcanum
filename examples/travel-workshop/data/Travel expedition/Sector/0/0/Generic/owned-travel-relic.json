@@ -1,0 +1,13 @@
+{
+  "Base": {
+    "prototype": 903009,
+    "location": [
+      10,
+      3
+    ]
+  },
+  "Item": {
+    "parent": "Travel expedition/Sector/0/0/Container/owned-travel-relic-box.json",
+    "invLocation": 37
+  }
+}

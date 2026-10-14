@@ -44,6 +44,8 @@ export interface AuthorityTile {
   [component: string]: string | boolean | Record<string, AuthorityEntity> | undefined
 }
 export interface AuthorityMap {
+  id?: string
+  authorityWorld?: AuthorityWorldScope
   width: number
   height: number
   entityManager: { entities: Map<string, AuthorityEntity> }
@@ -53,6 +55,10 @@ export interface AuthorityMap {
   isTileBlocked(x: number, y: number): boolean
   moveEntity(entity: AuthorityEntity, origin: Location, target: Location): void
   getStartLocation(): Location
+}
+export interface AuthorityWorldScope {
+  readonly maps: ReadonlyMap<string, AuthorityMap>
+  activeMap: AuthorityMap
 }
 export interface Failure { code: string; message: string }
 export type Outcome<T extends object> = (T & { code?: undefined; message?: undefined }) | Failure

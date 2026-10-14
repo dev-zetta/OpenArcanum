@@ -2345,4 +2345,96 @@ module('Integration | Component | game-render', function(hooks) {
     callback(client.combatState); finish(); await clicking; await settled()
     assert.dom('[data-combat-panel]').doesNotExist()
   })
+  function provideTravelClient() {
+    const fixture = providePauseClient(async () => {})
+    fixture.client.travelState = { status: 'ready', mapId: 'Travel camp', mapEpoch: 1, mapIds: ['Travel camp', 'Travel expedition'],
+      targets: [{ id: 'travel:camp-to-expedition', label: 'Travel <img src=x> to expedition', location: [11, 5], destinationMapId: 'Travel expedition' }],
+      message: 'Exploring Travel camp.' }
+    return fixture
+  }
+
+  test('travel controls display validated exits and wait for destination readiness without predicting a map change', async function(this: RenderingTestContext, assert) {
+    const { client } = provideTravelClient(), calls: string[] = []; let finish!: () => void
+    client.travelToExit = targetId => { calls.push(targetId); return new Promise<void>(resolve => { finish = resolve }) }
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    assert.dom('[data-travel-panel]').hasAttribute('data-map-id', 'Travel camp').hasAttribute('data-map-epoch', '1')
+    assert.dom('#travel-target').includesText('Travel <img src=x> to expedition')
+    assert.dom('[data-travel-panel] img').doesNotExist('route labels are escaped')
+    const clicking = click('[data-action="travel-to-exit"]'); await waitUntil(() => !!finish)
+    assert.deepEqual(calls, ['travel:camp-to-expedition'])
+    assert.dom('[data-current-map]').hasText('Travel camp', 'the interface does not optimistically change maps')
+    assert.dom('[data-action="travel-to-exit"]').isDisabled()
+    assert.dom('[data-action="save-checkpoint"]').isDisabled()
+    assert.dom('[data-action="toggle-pause"]').isDisabled()
+    client.travelState = { ...client.travelState!, mapId: 'Travel expedition', mapEpoch: 2, status: 'loading', message: 'Loading Travel expedition…', targets: [] }
+    client.events.emit('World:TravelUpdated', client.travelState); await settled()
+    assert.dom('[data-map-loading]').hasText('Loading Travel expedition…')
+    assert.dom('[data-action="use-door"]').isDisabled()
+    client.travelState = { ...client.travelState, status: 'ready', message: 'Exploring Travel expedition.',
+      targets: [{ id: 'travel:expedition-to-camp', label: 'Return to camp', location: [1, 5], destinationMapId: 'Travel camp' }] }
+    client.events.emit('World:TravelUpdated', client.travelState); finish(); await clicking; await settled()
+    assert.dom('[data-map-loading]').doesNotExist()
+    assert.dom('[data-travel-panel]').hasAttribute('data-map-id', 'Travel expedition').hasAttribute('data-map-epoch', '2')
+    assert.dom('#travel-target').hasValue('travel:expedition-to-camp')
+    assert.dom('[data-action="travel-to-exit"]').isNotDisabled()
+    assert.dom('[data-action="save-checkpoint"]').isNotDisabled()
+    assert.dom('[data-action="toggle-pause"]').isNotDisabled()
+  })
+
+  test('a rejected travel intention keeps the current map and displays its escaped error', async function(this: RenderingTestContext, assert) {
+    const { client } = provideTravelClient(); const message = 'No path <img src=x>'
+    client.travelToExit = async () => { throw new Error(message) }
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]'); await click('[data-action="travel-to-exit"]')
+    assert.dom('[data-travel-status]').hasAttribute('data-travel-status', 'rejected').hasText(message)
+    assert.dom('[data-travel-panel] img').doesNotExist()
+    assert.dom('[data-current-map]').hasText('Travel camp')
+    assert.dom('[data-action="travel-to-exit"]').isNotDisabled('a recoverable rejection permits another explicit intention')
+  })
+
+  test('travel teardown removes map subscriptions and ignores a late destination event and completion', async function(this: RenderingTestContext, assert) {
+    const { client, listeners } = provideTravelClient(); let finish!: () => void
+    client.travelToExit = () => new Promise<void>(resolve => { finish = resolve })
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    const callback = [...listeners.get('World:TravelUpdated')!][0]!, clicking = click('[data-action="travel-to-exit"]')
+    await waitUntil(() => !!finish); await clearRender()
+    assert.strictEqual(listeners.get('World:TravelUpdated')!.size, 0)
+    callback({ ...client.travelState, mapId: 'Travel expedition', mapEpoch: 2, status: 'ready' }); finish(); await clicking; await settled()
+    assert.dom('[data-travel-panel]').doesNotExist(); assert.dom('[data-map-loading]').doesNotExist()
+  })
+  test('map reset clears pending scripted and door interaction views before enabling destination checkpoint controls', async function(this: RenderingTestContext, assert) {
+    const { client } = provideTravelClient()
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    for (const kind of ['script', 'door', 'container']) {
+      client.events.emit('Player:InteractionUpdated', { kind, targetId: 'source/old-object.json', status: 'pending', message: 'Old object is still being used.' })
+      await settled()
+      assert.dom('[data-action="save-checkpoint"]').isDisabled(`${kind} approach initially blocks checkpoint input`)
+      client.events.emit('World:TravelUpdated', { ...client.travelState, status: 'loading', message: 'Loading the destination…' })
+      client.events.emit('Player:InteractionUpdated', null)
+      client.events.emit('World:InteractionsUpdated', [{ id: 'destination/door.json', label: 'Destination door', open: false, locked: false, usable: true }])
+      client.events.emit('World:ContainersUpdated', [{ id: 'destination/container.json', label: 'Destination container', locked: false, usable: true }])
+      client.events.emit('World:TravelUpdated', { ...client.travelState, status: 'ready', mapId: 'Travel expedition', mapEpoch: 2, message: 'Exploring Travel expedition.' })
+      await settled()
+      assert.dom('[data-action="save-checkpoint"]').isNotDisabled(`${kind} source capability cannot keep destination checkpoints busy`)
+      assert.dom('[data-action="load-checkpoint"]').isNotDisabled()
+      assert.dom('[data-action="use-door"]').hasText('Use selected door')
+      assert.dom('#door-target').hasValue('destination/door.json')
+      assert.dom('[data-interaction-panel]').doesNotIncludeText('Old object')
+      assert.dom('[data-container-panel]').doesNotIncludeText('Old object')
+      assert.dom('[data-map-loading]').doesNotExist()
+    }
+  })
+
+  test('ground and conversation interaction replacements clear a previous door approach', async function(this: RenderingTestContext, assert) {
+    const { client } = provideTravelClient()
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    for (const kind of ['ground', 'conversation']) {
+      client.events.emit('Player:InteractionUpdated', { kind: 'door', targetId: 'synthetic/door-a.json', status: 'pending', message: 'Old door approach' })
+      await settled(); assert.dom('[data-action="save-checkpoint"]').isDisabled()
+      client.events.emit('Player:InteractionUpdated', { kind, targetId: `destination/${kind}.json`, status: 'completed', message: 'Reached current target.' })
+      await settled()
+      assert.dom('[data-action="save-checkpoint"]').isNotDisabled(`${kind} replacement clears the old door busy flag`)
+      assert.dom('[data-interaction-panel]').doesNotIncludeText('Old door')
+      assert.dom('[data-action="use-door"]').hasText('Use selected door')
+    }
+  })
 })

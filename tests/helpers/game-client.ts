@@ -2,6 +2,7 @@ import type { CarryingState } from '../../@openarcanum/agate/src/shared/characte
 import type { CompanionState, CompanionOrder } from '../../@openarcanum/agate/src/client/ClientCompanionTypes'
 import type { EquipmentSlot, EquipmentView } from '../../@openarcanum/agate/src/client/PrivateInventoryTypes'
 import type { CombatState, CombatSnapshot } from '../../@openarcanum/agate/src/client/ClientCombatTypes'
+import type { TravelState } from '../../@openarcanum/agate/src/client/ClientTravelTypes'
 /** Mutable, deliberately partial replicas used to exercise the view in isolation.
  * Events accept unknown payloads so rejection and redaction tests can inject
  * incomplete/untrusted messages without pretending they passed wire validation. */
@@ -45,6 +46,8 @@ export interface FixtureClient {
   characterState?: FixtureCharacter
   companionState?: CompanionState | null
   combatState?: CombatState | null
+  travelState?: TravelState | null
+  travelToExit?(targetId: string): unknown
   refreshCombat?(): unknown
   attackTarget?(targetId: string): unknown
   cancelAttack?(): unknown

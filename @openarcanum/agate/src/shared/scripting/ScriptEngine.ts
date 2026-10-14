@@ -3,7 +3,7 @@ import { validateBoundData } from './TypedData'
 import { API_VERSION, type AttachmentContext, type DataSchema, type InvocationTargets, type JsonObject,
   type JsonValue, type NumberReference, type ObjectReference, type ObjectSelection, type PreparedHostWrites,
   type ScriptDefinition, type ScriptFlow, type ScriptHost, type ScriptInvocation, type ScriptObject,
-  type ScriptObjectWrite, type ScriptOperand, type ScriptPresentation, type ScriptResolver,
+  type ScriptObjectWrite, type ScriptTravelWrite, type ScriptOperand, type ScriptPresentation, type ScriptResolver,
   type ScriptSymbols, type ServerGameApi, type ServerHandler, type ServerScriptContext,
   type SourceLocation, type StateNamespace } from './ScriptApi'
 
@@ -34,6 +34,7 @@ export interface PreparedScriptTransaction {
   readonly runDefault: boolean
   readonly candidate: Readonly<ScriptSnapshot>
   readonly objectWrites: readonly ScriptObjectWrite[]
+  readonly teleportWrites?: readonly ScriptTravelWrite[]
   commit(): void
   rollback(): void
   flushEffects(): void
@@ -50,7 +51,7 @@ export interface ScriptEngineOptions {
   initialFlags?: Readonly<Record<string, Readonly<Record<number, 0 | 1>>>>
 }
 interface PendingPresentation { effect: ScriptPresentation; recipientId?: string | null }
-interface Execution { candidate: ScriptSnapshot; effects: PendingPresentation[]; steps: number; depth: number; source: SourceLocation }
+interface Execution { candidate: ScriptSnapshot; effects: PendingPresentation[]; teleports: ScriptTravelWrite[]; steps: number; depth: number; source: SourceLocation }
 const own = (value: object, key: PropertyKey): boolean => Object.hasOwn(value, key)
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const unsafeKey = (key: string): boolean => ['__proto__', 'constructor', 'prototype'].includes(key)
@@ -254,7 +255,7 @@ export default class ScriptEngine {
     this.assertAlive()
     if (!Array.isArray(invocations) || invocations.length < 1 || invocations.length > 16) throw new ScriptError('INVALID_INVOCATION', 'Expected 1–16 ordered script invocations')
     const first = invocations[0]
-    const execution: Execution = { candidate: this.snapshot(), effects: [], steps: 0, depth: 0, source: { scriptId: first.scriptId, line: first.entryLine ?? 0 } }
+    const execution: Execution = { candidate: this.snapshot(), effects: [], teleports: [], steps: 0, depth: 0, source: { scriptId: first.scriptId, line: first.entryLine ?? 0 } }
     try {
       let runDefault = true
       for (const [index, raw] of invocations.entries()) {
@@ -267,7 +268,7 @@ export default class ScriptEngine {
         if (!this.execute(invocation, execution)) { runDefault = false; break }
       }
       this.validateSnapshot(execution.candidate)
-      return this.transaction(execution.candidate, execution.effects, runDefault)
+      return this.transaction(execution.candidate, execution.effects, runDefault, execution.teleports)
     } catch (error) { throw this.diagnostic(error, execution.source) }
   }
   private diagnostic(error: unknown, source: SourceLocation): ScriptError {
@@ -337,6 +338,16 @@ export default class ScriptEngine {
       target.value = value
     }
     const targets = (overrides?: InvocationTargets): InvocationTargets => ({ ...currentTargets(), ...overrides })
+    const teleport = (target: ScriptObject, mapId: string | number, location: readonly [number, number], coordinates: ScriptTravelWrite['coordinates']): void => {
+      if (!this.host.prepareTeleports) throw new ScriptError('UNSUPPORTED_OPERATION', 'World travel is unavailable')
+      // Original teleport_do keeps the first pending local-PC request. The host
+      // supports that actor capability and validates the full candidate at commit.
+      if (execution.teleports.length) return
+      const resolved = requireObject(target)
+      if ((typeof mapId !== 'string' && !Number.isSafeInteger(mapId)) || !Array.isArray(location) || location.length !== 2 ||
+        !location.every(value => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff)) throw new ScriptError('INVALID_OPERAND', 'Invalid teleport destination')
+      execution.teleports.push({ targetId: resolved.id, mapId, location: [...location] as [number, number], coordinates })
+    }
     const off = (object: ScriptObject): boolean => own(candidate.off, object.id) ? candidate.off[object.id] : this.host.isOff(object.id)
     const toggleOff = (object: ScriptObject, value?: boolean): void => {
       const resolved = requireObject(object)
@@ -361,6 +372,7 @@ export default class ScriptEngine {
     const game: ServerGameApi = {
       actions: {} as ServerGameApi['actions'], conditions: {} as ServerGameApi['conditions'],
       toggleOff, isOff: object => off(requireObject(object)),
+      teleport: (target, mapId, location) => teleport(target, mapId, location, 'runtime'),
       isNamed: (object, nameId) => { if (!this.host.isNamed) throw new ScriptError('UNSUPPORTED_OPERATION', 'Object names are unavailable'); return this.host.isNamed(requireObject(object).id, integer(nameId)) },
       select, call: (scriptId, entryLine = 0, overrides) => { this.execute(this.invocation({ scriptId, entryLine, attachmentPoint: invocation.attachmentPoint, ...targets(overrides) }), execution) },
       schedule, cancelScheduled: id => { candidate.scheduled = candidate.scheduled.filter(call => call.id !== id) },
@@ -423,6 +435,7 @@ export default class ScriptEngine {
           ref.value = singleObject(args[1]); return
         }
         case 'toggleState': for (const object of objectSet(args[0])) toggleOff(object); return
+        case 'teleport': for (const object of objectSet(args[0])) teleport(object, number(args[1]), [number(args[2]), number(args[3])], 'original'); return
         case 'random': write(args[2], game.random(number(args[0]), number(args[1]))); return
         case 'callScript': {
           for (const triggerer of objectSet(args[2])) for (const attachee of objectSet(args[3])) game.call(`${moduleId}:${number(args[0])}`, number(args[1]), { triggererId: triggerer.id, attacheeId: attachee.id, extraId: null })
@@ -489,7 +502,7 @@ export default class ScriptEngine {
   prepareAdvance(elapsedMs: number): PreparedScriptTransaction {
     this.assertAlive()
     if (!Number.isFinite(elapsedMs) || elapsedMs < 0) throw new ScriptError('INVALID_CLOCK', 'Invalid elapsed game time')
-    const execution: Execution = { candidate: this.snapshot(), effects: [], steps: 0, depth: 0, source: { scriptId: 'engine:clock', line: 0 } }
+    const execution: Execution = { candidate: this.snapshot(), effects: [], teleports: [], steps: 0, depth: 0, source: { scriptId: 'engine:clock', line: 0 } }
     execution.candidate.clockMs += Math.round(Math.min(elapsedMs, 250) * 8)
     let calls = 0
     while (true) {
@@ -501,7 +514,7 @@ export default class ScriptEngine {
       this.execute(this.invocation(call.invocation), execution)
     }
     this.validateSnapshot(execution.candidate)
-    return this.transaction(execution.candidate, execution.effects, false)
+    return this.transaction(execution.candidate, execution.effects, false, execution.teleports)
   }
   prepareRestore(document: unknown): PreparedScriptTransaction {
     this.assertAlive()
@@ -550,7 +563,7 @@ export default class ScriptEngine {
       seen.add(call.id); integer(call.dueMs as number); this.invocation(call.invocation)
     }
   }
-  private transaction(candidate: ScriptSnapshot, effects: PendingPresentation[], runDefault: boolean): PreparedScriptTransaction {
+  private transaction(candidate: ScriptSnapshot, effects: PendingPresentation[], runDefault: boolean, teleports: readonly ScriptTravelWrite[] = []): PreparedScriptTransaction {
     const expectedRevision = this.revision, previous = this.state
     const writes: ScriptObjectWrite[] = []
     for (const id of new Set([...Object.keys(previous.off), ...Object.keys(candidate.off)])) {
@@ -559,13 +572,18 @@ export default class ScriptEngine {
       if (this.host.isOff(id) !== off) writes.push({ targetId: id, off })
     }
     const host: PreparedHostWrites = this.host.prepareObjectWrites(writes)
+    const travel = teleports.length ? this.host.prepareTeleports?.(teleports, writes) : undefined
+    if (teleports.length && !travel) throw new ScriptError('UNSUPPORTED_OPERATION', 'World travel is unavailable')
     let status: 'prepared' | 'committed' | 'rolled-back' = 'prepared', flushed = false
     const transaction: PreparedScriptTransaction = {
-      runDefault, candidate: structuredClone(candidate), objectWrites: structuredClone(writes),
+      runDefault, candidate: structuredClone(candidate), objectWrites: structuredClone(writes), teleportWrites: structuredClone(teleports),
       commit: () => {
         this.assertAlive()
         if (status !== 'prepared' || this.revision !== expectedRevision) throw new ScriptError('STALE_TRANSACTION', 'Script transaction is no longer current')
-        try { host.apply(); this.assertAlive() } catch (error) { try { host.rollback() } catch (_) { /* Preserve the original host error. */ } throw error }
+        try { host.apply(); travel?.apply(); this.assertAlive() } catch (error) {
+          try { travel?.rollback(); host.rollback() } catch (_) { /* Preserve the original host error. */ }
+          throw error
+        }
         this.state = structuredClone(candidate); this.revision++; status = 'committed'
       },
       rollback: () => {
@@ -573,7 +591,7 @@ export default class ScriptEngine {
         if (flushed) throw new ScriptError('STALE_TRANSACTION', 'Published script effects cannot be rolled back')
         if (status === 'committed') {
           if (this.revision !== expectedRevision + 1) throw new ScriptError('STALE_TRANSACTION', 'A newer script transaction already committed')
-          host.rollback(); this.state = previous; this.revision++
+          travel?.rollback(); host.rollback(); this.state = previous; this.revision++
         }
         status = 'rolled-back'
       },

@@ -13,6 +13,20 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-14
 
+- Added same-session authoritative world travel and an owned camp/expedition
+  scenario. Retains actor/item identities, shared ownership/equipment/quests,
+  inactive-map AI, combat consequences and script timers. Tile exits and original
+  numeric-map Scenery Use teleports commit transactionally; schema 14 / rules v19
+  saves restore both maps, and map epochs reject old intentions/private events.
+  The client caches maps and retires their display roots, preserves its socket,
+  detaches held ground sprites and refreshes progression after combat deaths.
+  Added executable-backed MapList/PRP/JMP readers, exact reconstruction of all
+  45 supplied jump records, and a private Bates stair round-trip/checkpoint
+  witness. Validation: 1,056 Node tests, 109 UI cases / 927 assertions, strict TS7,
+  production build, native original stair travel/save/load and native owned travel with 56 UI inputs, observers, exact world restoration and lifecycle
+  checks pass. Full campaign travel, streaming worlds and cross-map followers
+  remain open. See [travel](docs/TRAVEL.md) and [map formats](docs/formats/MAPS.md).
+
 - Added an opt-in authoritative real-time melee encounter and redistributable
   Combat workshop: mundane weapon/armor effects, original hit/Dodge/Strength/AC
   and critical chances, HP/fatigue, timed recovery, cancellation and an explicit
