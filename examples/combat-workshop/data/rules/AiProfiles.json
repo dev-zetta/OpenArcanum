@@ -1,0 +1,38 @@
+{
+  "format": "openarcanum-ai-profiles",
+  "version": 1,
+  "profiles": [
+    {
+      "id": "combat:sparring-partner",
+      "objectId": "Combat workshop/Sector/0/0/Npc/owned-combat-sparring-partner.mob.json",
+      "home": [
+        9,
+        5
+      ],
+      "waypoints": [
+        [
+          9,
+          5
+        ]
+      ],
+      "stepGameMs": 4000,
+      "waypointWaitGameMs": 8000,
+      "thinkGameMs": 1000,
+      "leash": 12,
+      "switchMargin": 0.15,
+      "minCommitGameMs": 2000,
+      "combat": {
+        "targetId": "0"
+      },
+      "perception": {
+        "targetIds": [
+          "0"
+        ],
+        "range": 3,
+        "senseGameMs": 1000,
+        "lastSeenGameMs": 96000,
+        "investigateWaitGameMs": 16000
+      }
+    }
+  ]
+}

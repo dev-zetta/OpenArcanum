@@ -4,6 +4,9 @@ import { defineScript, type ClientScriptDefinition, type ScriptPresentation } fr
 import type { AuthorityPresentation, ScriptMessageState, ScriptObjectState } from './ClientScriptTypes'
 import { snapshotNpcs, type SnapshotNpc } from './ClientNpcTypes'
 import CompanionSession from './CompanionSession'
+import CombatSession from './CombatSession'
+import { readCombatSnapshot, combatAnimationFrame, type CombatActor, type CombatSnapshot, type CombatState } from './ClientCombatTypes'
+import { COMBAT_GAME_TIME_SCALE } from '../shared/combat/Combat'
 import type { CompanionOrder, CompanionState } from './ClientCompanionTypes'
 import type { AssetDescriptor, AssetTarget } from '../shared/assets/AssetLoader'
 import type ClientMap from './Map'
@@ -86,6 +89,12 @@ export default class ClientEngine extends ClientNetwork {
   npcVisualReady: Promise<unknown> = Promise.resolve()
   private npcVisualEpoch = 0
   private companionSession?: CompanionSession
+  private combatSession?: CombatSession
+  private combatProjection?: CombatSnapshot
+  private combatEntities = new Map<string, Entity>()
+  private combatPoseStarts = new Map<string, { identity: string; clockMs: number; terminal?: boolean }>()
+  private authorityCombatIdentity = ''
+  combatState: CombatState | null = null
   companionState: CompanionState | null = null
   declare ready: boolean
   declare runtimeError: string | null
@@ -211,6 +220,7 @@ export default class ClientEngine extends ClientNetwork {
       await this.refreshInventory()
       await this.refreshJournal()
       await this.refreshCompanions()
+      if (this.authorityState.combat) await this.refreshCombat()
       return this
     } catch (error) {
       this.authority.close()
@@ -270,6 +280,10 @@ export default class ClientEngine extends ClientNetwork {
     this.scriptMessage = null
     this.companionSession?.dispose()
     this.companionState = null
+    this.combatSession?.dispose()
+    this.combatState = null
+    for (const entity of this.combatEntities?.values() || []) delete entity.combatLife
+    this.combatEntities?.clear(); this.combatPoseStarts?.clear(); this.combatProjection = undefined
     this.disposeClientScripts()
     this.scriptObjects?.clear()
     this.scriptSpriteLoads?.clear()
@@ -396,13 +410,15 @@ export default class ClientEngine extends ClientNetwork {
         ...(this.inventoryState.equipment ? { equipment: structuredClone(this.inventoryState.equipment) } : {}),
         items: this.inventoryState.items?.map( (item)=>({...item}))}:null,
       equipment: this.inventoryState?.equipment ? structuredClone(this.inventoryState.equipment) : null,
+      combat: this.combatState ? structuredClone(this.combatState) : null,
+      combatPublic: this.combatProjection ? structuredClone(this.combatProjection) : null,
       pause: this.pauseState ? { ...this.pauseState } : null,
       player: this.player ? { id: this.player.id, type: this.player.base.type,
         location: Location.transformToRaw(this.player.base.location),
         spritePosition: sprite ? [sprite.iso.x, sprite.iso.y] : null,
         rendered: !!(sprite && sprite.iso.parent), moving: !!this.movement } : null,
       camera: center ? [center.x, center.y] : null,
-      unsupported: ['campaign', 'remaining NPC AI behaviors', 'combat', 'remaining original dialogue/script/quest coverage', 'inventory rules',
+      unsupported: ['campaign', 'remaining NPC AI behaviors', 'remaining combat rules and encounters', 'remaining original dialogue/script/quest coverage', 'inventory rules',
         'party', 'magic', 'campaign saves', 'network play', 'roof edge fading',
         'animated/dynamic lighting', 'wall light gradients', 'lighting shadows']
     }
@@ -522,6 +538,10 @@ export default class ClientEngine extends ClientNetwork {
   private getCompanionSession(): CompanionSession { return this.companionSession ||= new CompanionSession(this) }
   refreshCompanions() { return this.getCompanionSession().refresh() }
   orderCompanion(targetId: string, order: CompanionOrder) { return this.getCompanionSession().order(targetId, order) }
+  private getCombatSession(): CombatSession { return this.combatSession ||= new CombatSession(this) }
+  refreshCombat() { return this.getCombatSession().refresh() }
+  attackTarget(targetId: string) { return this.getCombatSession().attack(targetId) }
+  cancelAttack() { return this.getCombatSession().cancel() }
 
   clearContainerInspection() {
     if (this.interactionState?.kind !== 'container') return
@@ -938,9 +958,16 @@ export default class ClientEngine extends ClientNetwork {
     } finally { if (this.transferRequest === request) this.transferRequest = null }
   }
 
-  assertAuthorityCommandReady({ allowPaused = false, allowGroundRequest = false, allowConversationRequest = false } = {}) {
+  assertAuthorityCommandReady({ allowPaused = false, allowGroundRequest = false, allowConversationRequest = false,
+    allowCombatAction = false, allowUnable = false, allowCombatRequest = false } = {}) {
     if (!this.authority || !this.ready || !this.player || this.stopped) throw new Error('Local player is not ready')
     if (this.companionSession?.busy) throw Object.assign(new Error('A companion action is already in progress'), { code: 'BUSY' })
+    if (this.combatSession?.busy && !allowCombatRequest) throw Object.assign(new Error('A combat request is already in progress'), { code: 'BUSY' })
+    const combatActor = this.authorityState?.combat?.actors.find(row => row.id === this.player.id)
+    if (!allowUnable && combatActor && combatActor.life !== 'conscious') throw Object.assign(new Error(combatActor.life === 'unconscious' ?
+      'Your character is unconscious. Wait for fatigue recovery or load a checkpoint.' : 'Your character has died. Load a checkpoint to continue.'),
+      { code: combatActor.life === 'dead' ? 'DEFEATED' : 'UNCONSCIOUS' })
+    if (!allowCombatAction && combatActor?.action) throw Object.assign(new Error('Your character is already attacking'), { code: 'BUSY' })
     if (this.pauseRequest || this.pausePending) {
       throw Object.assign(new Error('A pause action is already in progress'), { code: 'BUSY' })
     }
@@ -998,7 +1025,7 @@ export default class ClientEngine extends ClientNetwork {
     try {
       if (!this.authority || !this.ready || !this.player || this.stopped) throw new Error('Local player is not ready')
       if (typeof paused !== 'boolean') throw new Error('Pause state must be a boolean')
-      if (this.pauseRequest || this.pausePending || this.checkpointRequest || this.checkpointPending || this.transferRequest || this.inventoryRequest || this.groundRequest || this.conversationRequest || this.journalRequest || this.characterRequest || this.companionSession?.busy ||
+      if (this.pauseRequest || this.pausePending || this.checkpointRequest || this.checkpointPending || this.transferRequest || this.inventoryRequest || this.groundRequest || this.conversationRequest || this.journalRequest || this.characterRequest || this.companionSession?.busy || this.combatSession?.busy ||
           this.authorityState?.checkpoint?.busy) {
         throw Object.assign(new Error('Another session action is already in progress'), { code: 'BUSY' })
       }
@@ -1069,7 +1096,7 @@ export default class ClientEngine extends ClientNetwork {
   async requestCheckpoint(action: 'save' | 'load') {
     let request: ActionRequest | undefined
     try {
-      this.assertAuthorityCommandReady({ allowPaused: true })
+      this.assertAuthorityCommandReady({ allowPaused: true, allowCombatAction: true, allowUnable: true })
       this.invalidateConversation()
       if (action === 'load') {
         this.clearContainerInspection()
@@ -1092,6 +1119,7 @@ export default class ClientEngine extends ClientNetwork {
       if (action === 'load' && this.inventoryState) await this.refreshInventory()
       if (action === 'load' && this.journalState) await this.getConversationSession().fetchJournal()
       if (action === 'load' && this.companionSession) await this.companionSession.fetch()
+      if (action === 'load' && this.authorityState.combat) await this.getCombatSession().fetch()
       this.setCheckpointState(action, 'completed', action === 'save' ? 'Checkpoint saved.' : 'Checkpoint loaded.', completed.savedAt)
       return completed
     } catch (error) {
@@ -1333,6 +1361,79 @@ export default class ClientEngine extends ClientNetwork {
     return entities
   }
 
+  private validateCombatEntities(snapshot: CombatSnapshot | undefined): Map<string, Entity> {
+    const result = new Map<string, Entity>()
+    if (!snapshot) return result
+    if (this.combatProjection && (snapshot.epoch < this.combatProjection.epoch ||
+        snapshot.epoch === this.combatProjection.epoch && snapshot.clockMs < this.combatProjection.clockMs)) throw new Error('Authoritative combat timeline regressed')
+    if (!snapshot.actors.some(row => row.id === this.player.id)) throw new Error('Combat snapshot omitted the controlled actor')
+    for (const row of snapshot.actors) {
+      if (row.id === this.player.id) { result.set(row.id, this.player); continue }
+      const matching = [...this.world.entityManager.entities.values()].filter(entity => entity.map === this.map && entity.base.type === 'Npc' && entity.sourcePath === row.id)
+      if (matching.length !== 1) throw new Error('Unknown authoritative combat actor')
+      result.set(row.id, matching[0])
+    }
+    return result
+  }
+
+  private applyCombatProjection(snapshot: CombatSnapshot | undefined, entities: Map<string, Entity>): void {
+    this.combatPoseStarts ||= new Map()
+    const restored = !!this.combatProjection && !!snapshot && snapshot.epoch !== this.combatProjection.epoch
+    if (this.combatProjection && snapshot?.epoch !== this.combatProjection.epoch) {
+      this.combatPoseStarts.clear(); this.npcVisualEpoch = (this.npcVisualEpoch || 0) + 1
+    }
+    for (const [id, entity] of this.combatEntities || []) if (!entities.has(id)) delete entity.combatLife
+    this.combatProjection = snapshot; this.combatEntities = entities
+    if (!snapshot) return
+    for (const row of snapshot.actors) {
+      Object.defineProperty(entities.get(row.id)!, 'combatLife', { value: row.life, writable: true, configurable: true, enumerable: true })
+      const identity = this.combatIdentity(row), previous = this.combatPoseStarts.get(row.id)
+      if (previous?.identity !== identity) this.combatPoseStarts.set(row.id, { identity, clockMs: snapshot.clockMs,
+        ...(restored && row.life !== 'conscious' ? { terminal: true } : {}) })
+    }
+  }
+
+  private combatIdentity(actor: CombatActor): string {
+    return JSON.stringify([this.combatProjection?.epoch ?? 0, actor.pose, actor.life, actor.action?.id ?? null,
+      actor.pose === 'Hit' ? [actor.health, actor.fatigue] : null])
+  }
+
+  private combatAnimation(actor: CombatActor | undefined, moving: boolean): string {
+    return actor?.life === 'dead' ? 'Death' : actor?.life === 'unconscious' ? 'Unconscious' : actor && actor.pose !== 'Stand' ? actor.pose : moving ? 'Walk' : 'Stand'
+  }
+
+  private combatDirection(actor: CombatActor | undefined): string | undefined {
+    if (!actor?.action) return undefined
+    const origin = this.combatEntities?.get(actor.id)?.base.location, target = this.combatEntities?.get(actor.action.targetId)?.base.location
+    if (!origin || !target || origin.equals(target)) return undefined
+    return String(Location.velocityToDirection(Location.calculateVelocity(origin, target)))
+  }
+
+  /** Called after legacy world rendering so only server time chooses melee
+   * frames. Attack callbacks and animation clocks never apply damage. */
+  updateCombatPresentation(): void {
+    const snapshot = this.combatProjection
+    if (!snapshot || this.stopped) return
+    // Combat publishes transitions rather than every clock tick. Continue its
+    // presentation clock between snapshots, clamped to the announced action.
+    const lag = this.authorityState?.pause?.paused || this.authorityState?.checkpoint?.busy ? 0 : Math.max(0, performance.now() - this.authorityReceivedAt)
+    const clock = snapshot.clockMs + lag * COMBAT_GAME_TIME_SCALE
+    for (const actor of snapshot.actors) {
+      const entity = this.combatEntities.get(actor.id), visual = entity?.visual?.classes.current, sprite = visual?.sprite
+      if (!sprite || sprite.loading || sprite.totalFrames < 1 || visual?.animation !== this.combatAnimation(actor, false)) continue
+      const facing = this.combatDirection(actor)
+      if (facing) sprite.stage = facing
+      if (actor.pose === 'Attack' && actor.action) sprite.setFrame(combatAnimationFrame(actor.action, clock, sprite.totalFrames, sprite.triggerFrame))
+      else if (['Hit', 'Unconscious', 'Death'].includes(actor.pose) || actor.life !== 'conscious') {
+        const pose = this.combatPoseStarts.get(actor.id), started = pose?.clockMs ?? snapshot.clockMs
+        // A saved unconscious/dead body is already down. Restoring its final
+        // pose also works while paused, without replaying the fall or effects.
+        const frame = !pose?.terminal && sprite.frameRate > 0 ? Math.floor(Math.max(0, clock - started) * sprite.frameRate / (1000 * COMBAT_GAME_TIME_SCALE)) : sprite.totalFrames - 1
+        sprite.setFrame(Math.min(sprite.totalFrames - 1, frame))
+      }
+    }
+  }
+
   private applyNpcPoses(rows: SnapshotNpc[], entities: Map<string, Entity>): void {
     this.npcDirections ||= new Map()
     this.npcSpriteLoads ||= new Map()
@@ -1379,11 +1480,14 @@ export default class ClientEngine extends ClientNetwork {
         const row = this.npcPoses.get(entity.sourcePath)
         const visual = component.classes.current, sprite = visual?.sprite
         if (!row || !sprite) return
-        const animation = row.movement ? 'Walk' : 'Stand', stage = this.npcDirections.get(row.id) || String(visual.stage || 'SouthEast')
-        if (visual.animation === animation && String(visual.stage) === stage && !sprite.loading) break
+        const combat = this.combatProjection?.actors.find(actor => actor.id === row.id)
+        const animation = this.combatAnimation(combat, !!row.movement), stage = this.combatDirection(combat) || this.npcDirections.get(row.id) || String(visual.stage || 'SouthEast')
+        const poseIdentity = combat ? this.combatIdentity(combat) : ''
+        if (visual.animation === animation && String(visual.stage) === stage && (!combat || sprite.meta?.combatIdentity === poseIdentity) && !sprite.loading) break
         visual.animation = animation
         visual.stage = stage
         await sprite.change(visual)
+        if (combat && !this.stopped && epoch === (this.npcVisualEpoch || 0)) sprite.meta.combatIdentity = poseIdentity
       }
       if (!this.stopped && epoch === (this.npcVisualEpoch || 0)) this.updateNpcPresentation()
     })().catch(error => {
@@ -1443,16 +1547,20 @@ export default class ClientEngine extends ClientNetwork {
       throw new Error('Local server supplied an invalid actor state')
     }
     const appearance = readActorAppearance(actor.appearance)
+    const combat = readCombatSnapshot(snapshot.combat)
+    const combatEntities = this.validateCombatEntities(combat)
     const npcs = snapshotNpcs(snapshot.npcs)
     const npcEntities = this.validateNpcEntities(npcs)
     if (snapshot.scriptObjects) this.applyScriptObjects(snapshot.scriptObjects)
     this.applyAuthorityDoors(snapshot.doors || [])
     this.applyAuthorityContainers(snapshot.containers || [])
     this.applyAuthorityGroundItems(snapshot.groundItems || [])
+    this.applyCombatProjection(combat, combatEntities)
     this.applyNpcPoses(npcs, npcEntities)
     this.getConversationSession().observe(snapshot, actor)
     this.getCharacterSession().observe(snapshot, actor)
     this.companionSession?.observe(snapshot)
+    if (combat) this.getCombatSession().observe(combat, snapshot)
     if (snapshot.pause &&( typeof snapshot.pause.supported !== 'boolean' || typeof snapshot.pause.paused !== 'boolean')) {
       throw new Error('Local server supplied an invalid pause state')
     }
@@ -1495,7 +1603,9 @@ export default class ClientEngine extends ClientNetwork {
     }
     if (actor.movement) this.authorityLastPath = actor.movement.path
     this.authorityAppearance = appearance
-    this.queueAuthorityAnimation(actor.movement ? 'Walk' : 'Stand')
+    const ownCombat = combat?.actors.find(row => row.id === this.player.id)
+    this.authorityCombatIdentity = ownCombat ? this.combatIdentity(ownCombat) : ''
+    this.queueAuthorityAnimation(this.combatAnimation(ownCombat, !!actor.movement))
     this.updateAuthorityPresentation()
     this.reconcileCheckpoint()
     this.reconcilePause()
@@ -1521,7 +1631,7 @@ export default class ClientEngine extends ClientNetwork {
     this.authorityAnimation = animation
     if (this.authorityVisualLoading) return
     const visual = this.player.visual.classes.current
-    const identity = () => JSON.stringify([this.authorityAnimation, this.authorityAppearance ?? null])
+    const identity = () => JSON.stringify([this.authorityAnimation, this.authorityAppearance ?? null, this.authorityCombatIdentity || ''])
     if (!visual.sprite.loading && (this.authorityVisualSignature === identity() ||
         this.authorityVisualSignature === undefined && this.authorityAppearance === undefined && visual.animation === animation)) return
     this.authorityVisualLoading = true
@@ -1549,6 +1659,7 @@ export default class ClientEngine extends ClientNetwork {
     const movement = actor.movement
     let x = actor.location[0], y = actor.location[1]
     const path = movement?.path || this.authorityLastPath
+    const combat = this.combatProjection?.actors.find(row => row.id === this.player.id)
     if (path && path.length > 1) {
       const index = movement ? Math.min(movement.index, path.length - 2) : path.length - 2
       const previous = new Location(path[index]), next = new Location(path[index + 1])
@@ -1562,6 +1673,8 @@ export default class ClientEngine extends ClientNetwork {
         y = previous.y + (next.y - previous.y) * fraction
       }
     }
+    const facing = this.combatDirection(combat)
+    if (facing) sprite.stage = facing
     if (!sprite.loading) sprite.setFrame(sprite.frame)
     sprite.setPosition(x * 40, y * 40)
   }
@@ -1652,6 +1765,7 @@ export default class ClientEngine extends ClientNetwork {
         this.world.stepCount++
       }
       if (this.authority) this.updateNpcPresentation(Math.max(0, dt || 0))
+      if (this.authority) this.updateCombatPresentation()
       this.updateEntities()
       return
     }
@@ -1766,6 +1880,11 @@ export default class ClientEngine extends ClientNetwork {
     if (!gameObject) return
     if (isRecord(gameObject.data) && gameObject.data.scriptOff === true) return
     if (this.options.standaloneMode === true) {
+      const sourcePath = isRecord(gameObject.data) && typeof gameObject.data.sourcePath === 'string' ? gameObject.data.sourcePath : undefined
+      if (this.authority && sourcePath && this.combatState?.supported && this.combatState.targets.some(target => target.id === sourcePath)) {
+        this.attackTarget(sourcePath).catch(() => {})
+        return
+      }
       if (isRecord(gameObject.data) && ['Tile', 'Facade'].includes(gameObject.data.type as string)) {
         this.movePlayerTo(gameObject.data.location as Location | number[]).catch(error => {
           this.events.emit('Player:MovementRejected', errorMessage(error))

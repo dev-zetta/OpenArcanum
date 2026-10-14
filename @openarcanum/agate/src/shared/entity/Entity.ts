@@ -41,6 +41,8 @@ export default class Entity extends GameObject {
   declare portalOpen: boolean
   /** Authoritative script state belongs to this instance, never its prototype. */
   declare scriptOff?: boolean
+  /** Session-owned vitals projection; original flags and prototype data stay intact. */
+  declare combatLife?: import('../combat/Combat').CombatLife
   /** Client presentation is supplied by the authority, bypassing legacy AI visuals. */
   declare authoritativeNpc?: boolean
   declare instanceData: Record<string, unknown>
@@ -143,6 +145,7 @@ export default class Entity extends GameObject {
   init(params: GameObjectParameters, data?: unknown) {
     delete this.authoritativeNpc
     delete this.scriptOff
+    delete this.combatLife
     //this.id = null
     this.components.length = 0
     this.tags.length = 0

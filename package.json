@@ -62,7 +62,9 @@
     "smoke:critter-art": "node scripts/electron-launch.cts --smoke-game --smoke-critter-art",
     "smoke:art-trailers": "node scripts/electron-launch.cts --smoke-game --smoke-art-trailers",
     "smoke:equipment": "node scripts/workshop-launch.cts --smoke-game --smoke-equipment",
-    "smoke:monster-art": "node scripts/electron-launch.cts --smoke-game --smoke-monster-art"
+    "smoke:monster-art": "node scripts/electron-launch.cts --smoke-game --smoke-monster-art",
+    "start:combat": "npm run build && node scripts/combat-launch.cts",
+    "smoke:combat": "node scripts/combat-launch.cts --smoke-game --smoke-combat"
   },
   "devDependencies": {
     "@babel/core": "7.29.7",

@@ -43,7 +43,7 @@ export const MAX_PROGRESSION_EVENTS = 256
 
 interface Counters { experiencePoints: number; level: number; unspentPoints: number }
 interface Baseline extends Counters { attributes: Attributes }
-export type ProgressionEvent = { kind: 'quest'; questId: string } | { kind: 'attribute'; statId: AttributeId }
+export type ProgressionEvent = { kind: 'quest'; questId: string } | { kind: 'attribute'; statId: AttributeId } | { kind: 'encounter'; encounterId: string }
 export interface ProgressionState extends Baseline { history: readonly ProgressionEvent[] }
 export interface QuestState { id: string; status: 'absent' | 'active' | 'completed' }
 export interface BoundQuest { definition: { rewardExperience?: number }; status: QuestState['status'] }
@@ -60,6 +60,9 @@ export default class CharacterProgression {
   declare state: ProgressionState | null
   declare rewards: Readonly<Record<string, number>> | null
   declare questStates: (() => QuestState[]) | null
+  private encounterRewards: Readonly<Record<string, number>> = Object.freeze({})
+  private encounterStates: () => readonly string[] = () => []
+  private encountersBound = false
   constructor(actor: ActorEntity, document: unknown = null) {
     this.actor = actor
     this.critter = actor.critter
@@ -89,7 +92,17 @@ export default class CharacterProgression {
     this.questStates = () => [...quests].map(([id, quest]) => ({ id, status: quest.status }))
   }
 
-  expected(quests: unknown, history: unknown = this.state?.history): ProgressionState | null {
+  /** Rewards are fixed content; only the combat ledger may complete an encounter. */
+  bindEncounters(rewards: Readonly<Record<string, number>>, completed: () => readonly string[]) {
+    if (this.encountersBound || !record(rewards) || Object.keys(rewards).length > 128 || typeof completed !== 'function' ||
+      Object.entries(rewards).some(([id, amount]) => !/^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$/.test(id) ||
+        !integer(amount) || amount < 0 || amount > MAX_QUEST_EXPERIENCE)) throw failure()
+    this.encounterRewards = Object.freeze({ ...rewards })
+    this.encounterStates = completed
+    this.encountersBound = true
+  }
+
+  expected(quests: unknown, history: unknown = this.state?.history, encounters: unknown = this.encounterStates()): ProgressionState | null {
     if (!this.rewards || !Array.isArray(quests) || quests.length !== Object.keys(this.rewards).length) throw failure()
     const seen = new Set<string>(), completed = new Set<string>()
     for (const row of quests) {
@@ -98,25 +111,35 @@ export default class CharacterProgression {
       seen.add(row.id)
       if (row.status === 'completed') completed.add(row.id)
     }
+    if (!Array.isArray(encounters) || encounters.length > Object.keys(this.encounterRewards).length ||
+      encounters.some(id => typeof id !== 'string' || !Object.hasOwn(this.encounterRewards, id)) || new Set(encounters).size !== encounters.length) throw failure()
+    const completedEncounters = new Set<string>(encounters)
     if (!this.supported) {
-      if ([...completed].some(id => this.rewards![id] > 0)) throw failure()
+      if ([...completed].some(id => this.rewards![id] > 0) || [...completedEncounters].some(id => this.encounterRewards[id] > 0)) throw failure()
       return null
     }
     if (!Array.isArray(history) || history.length > MAX_PROGRESSION_EVENTS) throw failure()
     if (!this.baseline) throw failure()
-    const rewarded = new Set<string>(), attributes = copyAttributes(this.baseline.attributes)
+    const rewarded = new Set<string>(), rewardedEncounters = new Set<string>(), attributes = copyAttributes(this.baseline.attributes)
     let experience = this.baseline.experiencePoints, level = this.baseline.level, bank = this.baseline.unspentPoints
     for (const event of history) {
-      if (record(event) && event.kind === 'quest') {
-        if (!exactKeys(event, ['kind', 'questId']) || typeof event.questId !== 'string' || !Object.hasOwn(this.rewards, event.questId) ||
-            !completed.has(event.questId) || rewarded.has(event.questId)) throw failure()
-        experience = Math.min(MAX_EXPERIENCE, experience + this.rewards[event.questId])
+      if (record(event) && (event.kind === 'quest' || event.kind === 'encounter')) {
+        let reward: number
+        if (event.kind === 'quest') {
+          if (!exactKeys(event, ['kind', 'questId']) || typeof event.questId !== 'string' || !Object.hasOwn(this.rewards, event.questId) ||
+              !completed.has(event.questId) || rewarded.has(event.questId)) throw failure()
+          reward = this.rewards[event.questId]; rewarded.add(event.questId)
+        } else {
+          if (!exactKeys(event, ['kind', 'encounterId']) || typeof event.encounterId !== 'string' || !completedEncounters.has(event.encounterId) ||
+            rewardedEncounters.has(event.encounterId)) throw failure()
+          reward = this.encounterRewards[event.encounterId]; rewardedEncounters.add(event.encounterId)
+        }
+        experience = Math.min(MAX_EXPERIENCE, experience + reward)
         const nextLevel = levelFor(experience)
         // CE level.c 0x4A6980 grants one per gained level and one per fifth
         // level. Clamp the bank now, BEFORE later purchase events spend it.
         bank = Math.min(MAX_CHARACTER_POINTS, bank + nextLevel - level + Math.floor(nextLevel / 5) - Math.floor(level / 5))
         level = nextLevel
-        rewarded.add(event.questId)
       } else if (record(event) && event.kind === 'attribute') {
         if (!exactKeys(event, ['kind', 'statId']) || !attributeId(event.statId) ||
             attributes[event.statId] >= 20 || bank < 1) throw failure()
@@ -124,7 +147,7 @@ export default class CharacterProgression {
         bank--
       } else throw failure()
     }
-    if (rewarded.size !== completed.size) throw failure()
+    if (rewarded.size !== completed.size || rewardedEncounters.size !== completedEncounters.size) throw failure()
     return freezeState({ experiencePoints: experience, level, unspentPoints: bank, attributes, history: history as ProgressionEvent[] })
   }
 
@@ -177,6 +200,23 @@ export default class CharacterProgression {
     return this.writes(this.expected(this.questStates!(), history)!)
   }
 
+  encounterWrites(encounterId: string): OwnWrite[] {
+    return this.encounterWritesBatch([encounterId])
+  }
+
+  encounterWritesBatch(encounterIds: readonly string[]): OwnWrite[] {
+    this.validateCurrent()
+    const completed = this.encounterStates()
+    if (!Array.isArray(encounterIds) || !encounterIds.length || new Set(encounterIds).size !== encounterIds.length ||
+      encounterIds.some(id => !Object.hasOwn(this.encounterRewards, id) || completed.includes(id))) throw failure()
+    if (!this.supported) {
+      if (encounterIds.some(id => this.encounterRewards[id] !== 0)) throw failure()
+      return []
+    }
+    return this.writes(this.expected(this.questStates!(), [...copyHistory(this.state!.history), ...encounterIds.map(encounterId => ({ kind: 'encounter' as const, encounterId }))],
+      [...completed, ...encounterIds])!)
+  }
+
   checkpointState() {
     this.validateCurrent()
     return this.supported ? copy(this.state!) : null
@@ -188,8 +228,13 @@ export default class CharacterProgression {
     return state ? deriveNeutralStats(state.attributes, state.level).carryWeight : null
   }
 
-  checkpointCandidate(state: unknown, quests: unknown): ProgressionState | null {
-    const expected = this.expected(quests, record(state) ? state.history : undefined)
+  /** An infallible projection of the already committed character ledger. */
+  combatStats(): { attributes: Attributes; level: number } | null {
+    return this.state ? { attributes: copyAttributes(this.state.attributes), level: this.state.level } : null
+  }
+
+  checkpointCandidate(state: unknown, quests: unknown, encounters: unknown = this.encounterStates()): ProgressionState | null {
+    const expected = this.expected(quests, record(state) ? state.history : undefined, encounters)
     if (this.supported) {
       this.validateCurrent()
       if (!exactKeys(state, stateKeys) || !validCounters(state) || !validAttributes(state.attributes) || !Array.isArray(state.history) || !expected || !same(state as ProgressionState, expected)) throw failure()
@@ -199,15 +244,15 @@ export default class CharacterProgression {
     return null
   }
 
-  checkpointCarryCapacity(state: unknown, quests: unknown): number | null {
-    const candidate = this.checkpointCandidate(state, quests)
+  checkpointCarryCapacity(state: unknown, quests: unknown, encounters: unknown = this.encounterStates()): number | null {
+    const candidate = this.checkpointCandidate(state, quests, encounters)
     return candidate ? deriveNeutralStats(candidate.attributes, candidate.level).carryWeight : null
   }
 
-  checkpointWrites(state: unknown, quests: unknown): OwnWrite[] {
-    const expected = this.checkpointCandidate(state, quests)
+  checkpointWrites(state: unknown, quests: unknown, encounters: unknown = this.encounterStates()): OwnWrite[] {
+    const expected = this.checkpointCandidate(state, quests, encounters)
     return expected ? stateKeys.map(key => [this.state!, key, expected[key]]) : []
   }
 
-  clear() { this.state = null; this.rewards = null; this.questStates = null }
+  clear() { this.state = null; this.rewards = null; this.questStates = null; this.encounterRewards = Object.freeze({}); this.encounterStates = () => [] }
 }

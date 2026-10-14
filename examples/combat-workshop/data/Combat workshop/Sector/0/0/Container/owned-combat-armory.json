@@ -1,0 +1,30 @@
+{
+  "Base": {
+    "prototype": 901003,
+    "location": [
+      2,
+      3
+    ]
+  },
+  "Container": {
+    "inventory": [
+      {
+        "id": "Combat workshop/Sector/0/0/Weapon/owned-combat-sword.json",
+        "slot": 1
+      },
+      {
+        "id": "Combat workshop/Sector/0/0/Weapon/owned-combat-axe.json",
+        "slot": 3
+      },
+      {
+        "id": "Combat workshop/Sector/0/0/Armor/owned-combat-leather.json",
+        "slot": 5
+      },
+      {
+        "id": "Combat workshop/Sector/0/0/Armor/owned-combat-shield.json",
+        "slot": 7
+      }
+    ],
+    "inventoryIndex": 4
+  }
+}

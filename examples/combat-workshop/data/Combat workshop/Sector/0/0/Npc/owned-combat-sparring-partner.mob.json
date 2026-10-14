@@ -1,0 +1,16 @@
+{
+  "Base": {
+    "prototype": 901002,
+    "location": [
+      9,
+      5
+    ]
+  },
+  "Critter": {
+    "combatSupported": true
+  },
+  "Npc": {
+    "aiProfile": "combat:sparring-partner",
+    "aiData": 0
+  }
+}

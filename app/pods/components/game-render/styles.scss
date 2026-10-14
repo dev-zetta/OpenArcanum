@@ -14,7 +14,7 @@
   pointer-events: auto;
 }
 
-.interaction-panel, .checkpoint-panel, .container-panel, .pause-panel, .inventory-panel, .conversation-panel, .journal-panel, .companion-panel {
+.interaction-panel, .checkpoint-panel, .container-panel, .pause-panel, .inventory-panel, .conversation-panel, .journal-panel, .companion-panel, .combat-panel {
   position: absolute;
   top: 4rem;
   right: 1rem;
@@ -154,6 +154,13 @@
   [data-equipment-slots] { list-style: none; padding: 0; }
   [data-equipment-slots] > li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin: 0.3rem 0; }
   button { margin: 0.2rem 0; }
+}
+
+.combat-panel {
+  dl { margin: 0.5rem 0; }
+  dl > div { display: flex; justify-content: space-between; gap: 0.5rem; margin: 0.25rem 0; }
+  dd { margin: 0; font-variant-numeric: tabular-nums; }
+  [data-player-defeated] { border: 1px solid #b65c48; padding: 0.6rem; margin: 0.6rem 0; }
 }
 
 .character-panel {

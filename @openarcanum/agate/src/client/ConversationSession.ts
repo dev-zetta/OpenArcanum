@@ -199,7 +199,7 @@ export default class ConversationSession {
   async refreshJournal(): Promise<JournalState | null | undefined> {
     const c = this.client
     if (c.journalRequest) return c.journalRequest.promise
-    c.assertAuthorityCommandReady({ allowPaused: true })
+    c.assertAuthorityCommandReady({ allowPaused: true, allowCombatAction: true, allowUnable: true })
     return this.fetchJournal()
   }
 

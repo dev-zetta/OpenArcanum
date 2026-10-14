@@ -2275,4 +2275,74 @@ module('Integration | Component | game-render', function(hooks) {
     assert.dom('[data-equipment-panel]').doesNotExist()
   })
 
+  function provideCombatClient() {
+    const fixture = providePauseClient(async () => {})
+    const actor = { id: '0', life: 'conscious' as const, health: 25, maxHealth: 25, fatigue: 40, maxFatigue: 40, pose: 'Stand' as const, action: null }
+    fixture.client.combatState = { kind: 'combat', supported: true, actorId: '0', busy: false, canCancel: false,
+      outcome: 'ongoing', actor, targets: [{ id: 'owned-opponent', label: 'Partner <img src=x>', attackable: true }],
+      status: 'ready', revision: 4, message: 'Choose a nearby opponent to attack.' }
+    fixture.client.authorityState.combat = { epoch: 1, clockMs: 0, actors: [actor, { ...actor, id: 'owned-opponent' }] }
+    fixture.client.loadCheckpoint = async () => {}
+    fixture.client.refreshCombat = async () => {}
+    return fixture
+  }
+
+  test('combat controls wait for validated owner views and keep checkpoint and pause available during an attack', async function(this: RenderingTestContext, assert) {
+    const { client } = provideCombatClient(), calls: string[] = []
+    let finish!: () => void
+    client.attackTarget = targetId => { calls.push(targetId); return new Promise<void>(resolve => { finish = resolve }) }
+    client.cancelAttack = async () => { calls.push('cancel') }
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    assert.dom('[data-combat-health]').hasText('25')
+    assert.dom('[data-combat-fatigue]').hasText('40')
+    assert.dom('#combat-target').includesText('Partner <img src=x>')
+    assert.dom('[data-combat-panel] img').doesNotExist('target labels are escaped')
+    assert.dom('[data-action="cancel-attack"]').isDisabled()
+    const clicking = click('[data-action="attack-target"]'); await waitUntil(() => !!finish)
+    assert.deepEqual(calls, ['owned-opponent'])
+    assert.dom('[data-action="attack-target"]').isDisabled()
+    assert.dom('[data-combat-health]').hasText('25', 'requesting an attack never predicts damage')
+    if (!client.combatState?.supported) throw new Error('Expected supported fixture')
+    client.combatState = { ...client.combatState, busy: true, canCancel: true,
+      actor: { ...client.combatState.actor, pose: 'Attack', action: { id: 1, targetId: 'owned-opponent', startedAtMs: 0, impactAtMs: 1000, endsAtMs: 2000, resolved: false } } }
+    client.events.emit('Player:CombatUpdated', client.combatState); finish(); await clicking; await settled()
+    assert.dom('[data-action="attack-target"]').isDisabled('an active attack gates another intention')
+    assert.dom('[data-action="cancel-attack"]').isNotDisabled()
+    assert.dom('[data-action="save-checkpoint"]').isNotDisabled('mid-attack state is saveable')
+    assert.dom('[data-action="load-checkpoint"]').isNotDisabled()
+    assert.dom('[data-action="toggle-pause"]').isNotDisabled()
+    assert.dom('[data-action="use-door"]').isDisabled('ordinary gameplay is gated')
+    await click('[data-action="cancel-attack"]'); assert.deepEqual(calls, ['owned-opponent', 'cancel'])
+  })
+
+  test('unconscious and dead combat views preserve recovery and checkpoint controls while disabling gameplay', async function(this: RenderingTestContext, assert) {
+    const { client } = provideCombatClient(); let loads = 0
+    client.loadCheckpoint = async () => { loads++ }
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    if (!client.combatState?.supported) throw new Error('Expected supported fixture')
+    client.combatState = { ...client.combatState, outcome: 'defeat', actor: { ...client.combatState.actor, life: 'unconscious', pose: 'Unconscious', fatigue: -2 } }
+    client.events.emit('Player:CombatUpdated', client.combatState); await settled()
+    assert.dom('[data-player-defeated="unconscious"]').includesText('Wait for fatigue recovery')
+    assert.dom('[data-combat-fatigue]').hasText('-2')
+    assert.dom('[data-action="attack-target"]').isDisabled()
+    assert.dom('[data-action="use-door"]').isDisabled()
+    assert.dom('[data-action="toggle-pause"]').isNotDisabled()
+    assert.dom('[data-action="load-combat-checkpoint"]').isNotDisabled()
+    client.combatState = { ...client.combatState, actor: { ...client.combatState.actor, life: 'dead', pose: 'Death', health: -4 } }
+    client.events.emit('Player:CombatUpdated', client.combatState); await settled()
+    assert.dom('[data-player-defeated="dead"]').includesText('You have died')
+    assert.dom('[data-combat-health]').hasText('-4')
+    await click('[data-action="load-combat-checkpoint"]'); assert.strictEqual(loads, 1)
+  })
+
+  test('combat teardown removes owner subscriptions and ignores a late command completion', async function(this: RenderingTestContext, assert) {
+    const { client, listeners } = provideCombatClient(); let finish!: () => void
+    client.attackTarget = () => new Promise<void>(resolve => { finish = resolve })
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    const callback = [...listeners.get('Player:CombatUpdated')!][0]!, clicking = click('[data-action="attack-target"]')
+    await waitUntil(() => !!finish); await clearRender()
+    assert.strictEqual(listeners.get('Player:CombatUpdated')!.size, 0)
+    callback(client.combatState); finish(); await clicking; await settled()
+    assert.dom('[data-combat-panel]').doesNotExist()
+  })
 })

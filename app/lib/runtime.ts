@@ -27,14 +27,14 @@ export const utils = new Proxy<AGateRuntime['Utils']>({} as AGateRuntime['Utils'
 export function getDataStatus(configuration: RuntimeConfig = getRuntimeConfig(), requireNode: DesktopRequire | null | undefined = globalThis.requireNode): DataStatus {
   const dataPath = configuration.dataPath || './local-data'
   const moduleId = configuration.moduleId
-  const ownedModule = moduleId === 'inventory-workshop' || moduleId === 'perception-workshop'
+  const ownedModule = moduleId === 'inventory-workshop' || moduleId === 'perception-workshop' || moduleId === 'combat-workshop'
   if (moduleId && !ownedModule) {
     return { ready: false, dataPath, moduleId, ownedModule: false, message: `Unknown bundled module: ${moduleId}.` }
   }
   if (typeof requireNode !== 'function') {
     return { ready: false, dataPath, ownedModule,
-      moduleId, mapId: ownedModule ? (moduleId === 'perception-workshop' ? 'Perception workshop' : 'Inventory workshop') : undefined,
-      message: ownedModule ? `Open the ${moduleId === 'perception-workshop' ? 'perception' : 'inventory'} workshop in the OpenArcanum desktop runtime.` :
+      moduleId, mapId: ownedModule ? (moduleId === 'perception-workshop' ? 'Perception workshop' : moduleId === 'combat-workshop' ? 'Combat workshop' : 'Inventory workshop') : undefined,
+      message: ownedModule ? `Open the ${moduleId === 'perception-workshop' ? 'perception' : moduleId === 'combat-workshop' ? 'combat' : 'inventory'} workshop in the OpenArcanum desktop runtime.` :
         'Open this application in the OpenArcanum desktop runtime to access local game data.' }
   }
   const fs = requireNode('node:fs')
@@ -66,12 +66,19 @@ export function getDataStatus(configuration: RuntimeConfig = getRuntimeConfig(),
 // manifest describes asset files; it cannot select paths, modules or scripts.
 function getWorkshopStatus(configuration: RuntimeConfig, fs: DataFileSystem, path: DataPaths): DataStatus {
   const dataPath = configuration.dataPath || ''
-  const moduleId = configuration.moduleId === 'perception-workshop' ? 'perception-workshop' : 'inventory-workshop'
-  const mapId = moduleId === 'perception-workshop' ? 'Perception workshop' : 'Inventory workshop'
-  const label = moduleId === 'perception-workshop' ? 'perception workshop' : 'inventory workshop'
+  const moduleId = configuration.moduleId === 'perception-workshop' ? 'perception-workshop' : configuration.moduleId === 'combat-workshop' ? 'combat-workshop' : 'inventory-workshop'
+  const mapId = moduleId === 'perception-workshop' ? 'Perception workshop' : moduleId === 'combat-workshop' ? 'Combat workshop' : 'Inventory workshop'
+  const label = moduleId === 'perception-workshop' ? 'perception workshop' : moduleId === 'combat-workshop' ? 'combat workshop' : 'inventory workshop'
   const status = { dataPath, mapId, moduleId, ownedModule: true }
   const manifestPath = configuration.moduleManifestPath
-  const required = moduleId === 'perception-workshop' ? [
+  const required = moduleId === 'combat-workshop' ? [
+    '16086.json', `${mapId}/Map.json`, `${mapId}/Sector/0/0/Sector.json`,
+    `${mapId}/Sector/0/0/Npc/owned-combat-sparring-partner.mob.json`,
+    `${mapId}/Sector/0/0/Container/owned-combat-armory.json`,
+    'rules/Combat.json', 'rules/Equipment.json', 'rules/Progression.json', 'rules/AiProfiles.json',
+    'Gfx/2D/Tile/tiles.json', 'Gfx/2D/Tile/tiles.png',
+    'archives/Prototypes.zip', `archives/${mapId}.zip`, 'archives/Gfx.zip'
+  ] : moduleId === 'perception-workshop' ? [
     '16086.json', `${mapId}/Map.json`, `${mapId}/Sector/0/0/Sector.json`,
     'Prototypes/Pc/900101.json', 'Prototypes/Portal/900102.json', 'Prototypes/Npc/900103.json', 'Prototypes/Wall/900104.json',
     `${mapId}/Sector/0/0/Portal/owned-perception-door.json`, `${mapId}/Sector/0/0/Npc/owned-perception-sentinel.json`,

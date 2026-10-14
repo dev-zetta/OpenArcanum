@@ -1,6 +1,6 @@
 # OpenArcanum: a world of magick, machines and consequences
 
-Current equipment delivery: [authoritative armory and nine-slot ledger](EQUIPMENT.md). Checkpoints now require schema **12** and rules **v17**; earlier version references below describe preceding checkpoints. Combat, character creation and map transitions remain open M2 work.
+Current combat delivery: [authoritative real-time melee encounter](COMBAT.md), extending the [mundane equipment ledger](EQUIPMENT.md). Checkpoints now require schema **13** and rules **v18**; earlier version references below describe preceding deliveries. Retail combat systems, character creation and map transitions remain open M2 work.
 
 **Product vision and implementation proposal, October 13, 2026.** This describes the game we intend to build. Current development includes the [local Bates Mansion checkpoint](DEVELOPMENT.md) and an [owned inventory workshop](../examples/inventory-workshop/README.md). A finished campaign, co-op game and MMORPG service remain targets.
 

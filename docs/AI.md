@@ -3,7 +3,7 @@
 The initial AI slice combines Utility selection with small behavior trees.
 Utility chooses an eligible intent and target; a tree executes that intent
 through server-owned navigation. The owned workshop supplies patrol and
-return-to-post behavior. Combat and original campaign AI are unfinished.
+return-to-post behavior. The separate Combat workshop now adds pursuit/strike execution; full retail combat and original campaign AI remain unfinished.
 
 The companion slice adds owner-only Follow, Wait and Patrol orders to the same
 patroller. Companion integration passes automated and native Linux checks. It is an authored
@@ -593,3 +593,21 @@ route repositioning is also unfinished; this slice preserves loaded placements
 and begins walking after the reviewed heartbeat permits it. The executable
 comparison establishes the implemented arrival/index rule; native OpenArcanum
 checks do not constitute a Wine behavior comparison.
+
+## Owned combat pursuit and strikes
+
+A profile can opt into `combat: { targetId: "0" }` only when it also declares
+that target in its perception profile and the server supplies a combat
+capability. Utility gives a visible conscious enemy within the home leash
+priority over patrol. A small `fight` sequence approaches an unoccupied cardinal
+neighbor and requests a server strike. It waits while an attack is in progress.
+The movement placement must commit before the strike service checks range; an
+AI working-copy pose cannot authorize damage.
+
+Sight loss cancels pursuit and falls back to the existing timed last-sighting
+investigation. The AI never reads an unseen target's current tile to chase it.
+Life and script/dialogue gates stop navigation and release reservations. The
+combat service rechecks target availability and range at impact. Pending combat
+actions and AI tree memory restore together in schema 13 / rules v18. The
+authored workshop's hostility is explicit; this does not recreate original
+faction attitudes, aggression rules or party combat. See [combat](COMBAT.md).

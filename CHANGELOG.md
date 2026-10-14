@@ -13,6 +13,23 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-14
 
+- Added an opt-in authoritative real-time melee encounter and redistributable
+  Combat workshop: mundane weapon/armor effects, original hit/Dodge/Strength/AC
+  and critical chances, HP/fatigue, timed recovery, cancellation and an explicit
+  owned critical-outcome profile. Utility/BT opponents pursue sampled sightings
+  and request strikes through the same service. Owner-only controls and
+  directional Attack/Hit/Unconscious/Death art consume server state. Schema 13 /
+  rules v18 retain pending attacks, RNG, life and once-only encounter XP. Fixed
+  restoring the initial state after victory by applying encounter completion
+  before equipment revalidates progression; regression tests also cover corpse
+  placement, static NPCs, impact permission and movement gates. Byte-checked
+  original evidence confirms Dodge uses 2× skill and unconscious bodies remain
+  solid. Retail injuries, ranged/spell combat and campaign encounters remain
+  unfinished. Validation: 1,005 Node tests, 101 UI cases / 856 assertions,
+  strict TS7, production builds and native combat, equipment, complete Workshop/
+  Bates gameplay, NPC doors, renderer, observers and lifecycle checks pass.
+  See [combat](docs/COMBAT.md).
+
 - Added authoritative mundane equipment: nine named original slots, private
   equip/swap/unequip, original fixed/flexible handedness and low-Strength penalty,
   worn armor class, drawn/stowed appearance and transactional schema 12 / rules

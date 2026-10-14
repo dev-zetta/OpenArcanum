@@ -6,13 +6,13 @@ const configured = require('../config.json') as import('../ember-electron/deskto
 
 module.exports = function projectConfig() {
   const moduleId = process.env.OPENARCANUM_MODULE
-  if (moduleId && moduleId !== 'inventory-workshop' && moduleId !== 'perception-workshop') throw new Error(`Unknown bundled module: ${moduleId}`)
-  if (moduleId === 'inventory-workshop' || moduleId === 'perception-workshop') {
+  if (moduleId && moduleId !== 'inventory-workshop' && moduleId !== 'perception-workshop' && moduleId !== 'combat-workshop') throw new Error(`Unknown bundled module: ${moduleId}`)
+  if (moduleId === 'inventory-workshop' || moduleId === 'perception-workshop' || moduleId === 'combat-workshop') {
     // This is one reviewed, bundled data module, not a path or script loader.
     return Object.assign({}, configured, {
       moduleId,
       authoredGui: false,
-      developmentMap: moduleId === 'inventory-workshop' ? 'Inventory workshop' : 'Perception workshop',
+      developmentMap: moduleId === 'inventory-workshop' ? 'Inventory workshop' : moduleId === 'perception-workshop' ? 'Perception workshop' : 'Combat workshop',
       moduleManifestPath: path.join(projectRoot, 'examples', moduleId, 'module.json'),
       dataPath: path.join(projectRoot, 'examples', moduleId, 'data'),
       checkpointPath: path.join(projectRoot, 'local-data/saves', `${moduleId}.json`),

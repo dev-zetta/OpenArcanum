@@ -1,0 +1,68 @@
+{
+  "format": "openarcanum-equipment",
+  "version": 1,
+  "actorId": "16086.json",
+  "baseArmorClass": 0,
+  "items": [
+    {
+      "id": "Combat workshop/Sector/0/0/Weapon/owned-combat-sword.json",
+      "slots": [
+        "weapon"
+      ],
+      "weapon": {
+        "subtype": "Sword",
+        "minStrength": 8,
+        "twoHanded": false,
+        "fixedHandedness": false,
+        "damage": [
+          2,
+          6
+        ],
+        "fatigue": [
+          1,
+          4
+        ],
+        "speedFactor": 10
+      }
+    },
+    {
+      "id": "Combat workshop/Sector/0/0/Weapon/owned-combat-axe.json",
+      "slots": [
+        "weapon"
+      ],
+      "weapon": {
+        "subtype": "Axe",
+        "minStrength": 12,
+        "twoHanded": true,
+        "fixedHandedness": true,
+        "damage": [
+          4,
+          9
+        ],
+        "fatigue": [
+          2,
+          5
+        ],
+        "speedFactor": 10
+      }
+    },
+    {
+      "id": "Combat workshop/Sector/0/0/Armor/owned-combat-leather.json",
+      "slots": [
+        "torso"
+      ],
+      "armorClassAdjustment": 5,
+      "appearance": {
+        "armor": "Leather",
+        "variant": 0
+      }
+    },
+    {
+      "id": "Combat workshop/Sector/0/0/Armor/owned-combat-shield.json",
+      "slots": [
+        "shield"
+      ],
+      "armorClassAdjustment": 3
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "format": "openarcanum-combat",
+  "version": 1,
+  "actorId": "16086.json",
+  "seed": 1095910209,
+  "actors": [
+    {
+      "id": "0",
+      "label": "Workshop adventurer",
+      "side": "player",
+      "meleeSkill": 12,
+      "dodgeSkill": 2,
+      "normalResistance": 0
+    },
+    {
+      "id": "Combat workshop/Sector/0/0/Npc/owned-combat-sparring-partner.mob.json",
+      "label": "Workshop sparring partner",
+      "side": "hostile",
+      "meleeSkill": 8,
+      "dodgeSkill": 0,
+      "normalResistance": 0,
+      "armorClass": 0,
+      "attributes": {
+        "strength": 8,
+        "dexterity": 8,
+        "constitution": 8,
+        "beauty": 8,
+        "intelligence": 8,
+        "perception": 8,
+        "willpower": 8,
+        "charisma": 8
+      },
+      "level": 1
+    }
+  ],
+  "animations": [
+    {
+      "weapon": "Unarmed",
+      "frameCount": 6,
+      "actionFrame": 3
+    },
+    {
+      "weapon": "Sword",
+      "frameCount": 6,
+      "actionFrame": 3
+    },
+    {
+      "weapon": "Axe",
+      "frameCount": 6,
+      "actionFrame": 3
+    }
+  ],
+  "criticalEffects": {
+    "profile": "owned-mundane",
+    "damage": [
+      {
+        "chance": 10,
+        "percent": 200
+      },
+      {
+        "chance": 30,
+        "percent": 100
+      },
+      {
+        "chance": 60,
+        "percent": 50
+      }
+    ],
+    "stunChance": 5,
+    "stunDurationMs": 8000,
+    "knockdownChance": 5,
+    "knockdownDurationMs": 8000,
+    "knockoutChance": 5
+  },
+  "encounters": [
+    {
+      "id": "combat-workshop:sparring-partner",
+      "hostileIds": [
+        "Combat workshop/Sector/0/0/Npc/owned-combat-sparring-partner.mob.json"
+      ],
+      "experiencePoints": 100
+    }
+  ]
+}

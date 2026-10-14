@@ -269,8 +269,8 @@ test('integrated pause/resume and checkpoint IO freeze NPC task time without cat
 test('integrated schema11 checkpoints restore mid-step NPCs and reject collisions against restored poses', async t => {
   const f = await integrated(t); f.ticks(2)
   const saved = f.server.createCheckpoint()
-  assert.equal(saved.version, 12); assert.equal(saved.scripts.version, 2)
-  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-v17')
+  assert.equal(saved.version, 13); assert.equal(saved.scripts.version, 2)
+  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-v18')
   assert.equal(saved.ai.clockMs, saved.scripts.engine.clockMs); assert.notEqual(saved.ai.brains[0].movement, null)
   f.ticks(8); assert.notDeepEqual(f.server.ai.snapshot(), saved.ai)
   f.server.applyCheckpoint(f.server.validateCheckpoint(saved))
@@ -421,6 +421,35 @@ test('perception profiles validate trusted target identities, exact fields and e
     const bad = structuredClone(f.rules); mutate(bad)
     assert.throws(() => new Ai(f.map, bad, f.leaders, f.opacity), /perception definition/)
   }
+})
+
+test('combat utility pursues sampled sightings, strikes only after committed placement and stops at life gates', () => {
+  const f = perceptionFixture({ targetPosition: [8, 5] }), rules = structuredClone(f.rules) as typeof f.rules & { profiles: ({ combat?: { targetId: string } })[] }
+  rules.profiles[0].combat = { targetId: 'pc-a' }
+  let busy = false, conscious = true
+  const strikes: { actor: string; target: string; position: Position }[] = []
+  const combat = { available: () => conscious, busy: () => busy, strike: (actor: string, target: string) => {
+    const entity = f.entities.get(actor)!
+    strikes.push({ actor, target, position: [entity.base.location.x, entity.base.location.y] }); busy = true; return true
+  } }
+  assert.throws(() => new Ai(f.map, rules, f.leaders, f.opacity), /combat capability/)
+  const ai = new Ai(f.map, rules, f.leaders, f.opacity, undefined, new Map(), combat)
+  at(ai, 0); assert.equal(ai.diagnostics()[0].intent.intentId, 'fight')
+  for (const now of [80, 160, 240, 320]) at(ai, now)
+  assert.deepEqual(strikes, [{ actor: 'npc-a', target: 'pc-a', position: [7, 5] }])
+  assert.equal(ai.isReserved([8, 5]), false, 'enemy tile is never reserved')
+  at(ai, 400); at(ai, 480); assert.equal(strikes.length, 1, 'pending strike is not duplicated')
+  const saved = ai.snapshot()
+  ai.prepareRestore(saved, saved.clockMs).apply()
+  assert.equal(ai.snapshot().brains[0].selection?.intentId, 'fight')
+  f.hide(); f.moveTarget([12, 12]); at(ai, 560)
+  assert.equal(ai.snapshots()[0].movement, null, 'changing intent cannot move an NPC during an unresolved attack')
+  busy = false; at(ai, 640)
+  assert.equal(strikes.length, 1, 'hidden current position cannot create a strike')
+  assert.equal(ai.diagnostics()[0].intent?.intentId, 'investigate')
+  conscious = false; at(ai, 720)
+  assert.equal(ai.snapshot().brains[0].selection, null)
+  assert.equal(ai.snapshots()[0].movement, null)
 })
 
 test('samples retain hidden last-seen coordinates and refresh same-position TTL without changing generation', () => {

@@ -4,7 +4,7 @@ export type Position = [number, number]
 export interface Flags extends Iterable<string> { has(flag: string): boolean; hasAny(flags: string[]): boolean }
 export interface InventoryEntry { id: string; slot: number }
 export interface InventoryComponent { inventory: InventoryEntry[]; inventoryIndex: number; inventorySource: number }
-export interface CritterComponent extends InventoryComponent { progressionSupported?: boolean; equipmentSupported?: boolean }
+export interface CritterComponent extends InventoryComponent { progressionSupported?: boolean; equipmentSupported?: boolean; combatSupported?: boolean }
 export interface ContainerComponent extends InventoryComponent { flags: Flags; keyId: number; keyUseSupported?: boolean }
 export interface PortalComponent { flags: Flags; keyID: number; keyUseSupported?: boolean }
 export interface ItemComponent { parent: string | null; invLocation: number; flags: Flags; groundTransferSupported?: boolean; magicTechComplexity?: number; descriptionUnknown?: number; weight?: number; magicWeightAdj?: number }
@@ -30,6 +30,7 @@ export interface AuthorityEntity {
   ground?: boolean
   portalOpen?: boolean
   scriptOff?: boolean
+  combatLife?: import('../../shared/combat/Combat').CombatLife
 }
 export interface ItemEntity extends AuthorityEntity { item: ItemComponent }
 export interface ActorEntity extends AuthorityEntity { critter: CritterComponent }

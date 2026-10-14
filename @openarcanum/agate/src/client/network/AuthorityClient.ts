@@ -6,6 +6,7 @@ import { snapshotNpcs } from '../ClientNpcTypes'
 import type { CompanionOrder } from '../ClientCompanionTypes'
 import type { EquipmentSlot } from '../PrivateInventoryTypes'
 import { readActorAppearance } from '../PrivateInventory'
+import { readCombatSnapshot } from '../ClientCombatTypes'
 import { io } from 'socket.io-client'
 
 // This connection carries intentions and server state. Rendering never writes
@@ -98,6 +99,10 @@ export default class AuthorityClient {
       if (this.snapshot && snapshot.revision <= this.snapshot.revision) return
       if (this.snapshot && snapshot.mutationRevision < this.snapshot.mutationRevision) throw new Error('Authoritative mutation revision regressed')
       const npcs = snapshotNpcs(snapshot.npcs)
+      const combat = readCombatSnapshot(snapshot.combat)
+      const previousCombat = this.snapshot?.combat
+      if (previousCombat && (!combat || combat.epoch < previousCombat.epoch ||
+          combat.epoch === previousCombat.epoch && combat.clockMs < previousCombat.clockMs)) throw new Error('Authoritative combat timeline regressed')
       for (const actor of snapshot.actors) {
         if (!isRecord(actor)) throw new Error('Invalid authoritative actor')
         readActorAppearance(actor.appearance)
@@ -107,7 +112,7 @@ export default class AuthorityClient {
         this.presentationQueue.length = 0
         this.presentationSequence = 0
       }
-      this.snapshot = { ...snapshot, npcs } as unknown as AuthoritySnapshot
+      this.snapshot = { ...snapshot, npcs, ...(combat ? { combat } : {}) } as unknown as AuthoritySnapshot
       this.onSnapshot(this.snapshot)
       this.flushPresentation()
     } catch (error) { this.fail(error instanceof Error ? error : new Error(errorMessage(error))) }
@@ -154,6 +159,9 @@ export default class AuthorityClient {
   }
 
   async inventory(actorId: string) { return this.command(actorId, 'inventory', {}) }
+  async combat(actorId: string) { return this.command(actorId, 'combat', {}) }
+  async attack(actorId: string, targetId: string, expectedRevision: number) { return this.command(actorId, 'attack', { targetId, expectedRevision }) }
+  async cancelAttack(actorId: string, expectedRevision: number) { return this.command(actorId, 'cancel-attack', { expectedRevision }) }
 
   async equip(actorId: string, itemId: string, slot: EquipmentSlot, expectedRevision: number) {
     return this.command(actorId, 'equip', { itemId, slot, expectedRevision })

@@ -1,0 +1,17 @@
+{
+  "Base": {
+    "prototype": 901001,
+    "location": [
+      3,
+      5
+    ]
+  },
+  "Critter": {
+    "inventory": [],
+    "inventoryIndex": 0,
+    "inventorySource": 0,
+    "progressionSupported": true,
+    "equipmentSupported": true,
+    "combatSupported": true
+  }
+}

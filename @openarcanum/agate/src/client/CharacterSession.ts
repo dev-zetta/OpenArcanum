@@ -105,7 +105,7 @@ export default class CharacterSession {
   async refresh(): Promise<CharacterState | null | undefined> {
     const c = this.client
     if (c.characterRequest?.action === 'read') return c.characterRequest.promise
-    c.assertAuthorityCommandReady({ allowPaused: true })
+    c.assertAuthorityCommandReady({ allowPaused: true, allowCombatAction: true, allowUnable: true })
     return this.fetch()
   }
 

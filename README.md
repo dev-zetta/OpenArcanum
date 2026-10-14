@@ -12,9 +12,11 @@ Inspect the first crate to take or return its token. The second holds a standalo
 
 Pick up the **Workshop pebble** at `(4, 7)` through its artwork or the Ground items panel. Talk to the **Workshop guide** at `(9, 8)`, accept **A closer look**, and show the carried pebble. Completion preserves it and grants **2,100 XP**, reaching **level 2** and granting one more Character Point.
 
-The actor starts with five points. In **Character**, increase any of the eight base attributes for one point per increment, up to 20. Spend the five starting points, finish the quest and spend its new point. Attributes, journal and progression survive checkpoints. The folded derived preview shows the neutral profile's calculated values, and carrying capacity is enforced for this profile. Combat, movement speed, other point purchases and stacks remain unfinished.
+The actor starts with five points. In **Character**, increase any of the eight base attributes for one point per increment, up to 20. Spend the five starting points, finish the quest and spend its new point. Attributes, journal and progression survive checkpoints. The folded derived preview shows the neutral profile's calculated values, and carrying capacity is enforced for this profile. Retail combat coverage, movement speed, other point purchases and stacks remain unfinished.
 
 The new armory at `(2, 3)` holds a sword, a two-handed axe, leather armor and a shield. Take them, then equip, replace or unequip from **Your inventory**. **Draw weapons** changes the character's Stand/Walk appearance. The server computes armor class and the original low-Strength weapon penalty; low Strength permits equipping. Loadouts and stance survive checkpoints. See [equipment](docs/EQUIPMENT.md) for the authored profile and remaining retail rules.
+
+The separate [Combat workshop](examples/combat-workshop/README.md) runs with `npm run start:combat`. Equip the armory gear, draw a weapon, approach the opponent and attack from the Combat panel. The server resolves hits, Dodge, HP/fatigue, critical chances, recovery and once-only encounter XP; the hybrid AI pursues and strikes through the same service. Pause and checkpoints preserve pending attacks and RNG. Original formulas are combined with an explicitly owned critical-outcome profile; see [combat coverage and gaps](docs/COMBAT.md).
 
 With compatible locally converted data, **Start local map** launches a private headless server and connects the desktop client to **Bates Mansion Lev 2**. The server validates click-to-walk commands against its own converted geometry and advances the controlled actor independently of rendering. Clicking a supported door makes the actor approach and toggle it; server snapshots update its collision and original open/closed artwork. **Save checkpoint** and **Load checkpoint** retain the actor's position and managed door states in one local slot. Supported containers can be approached and inspected using recovered original ownership; contents are sent privately to the controlling player. Floors, collision and objects align; recovered roofs hide above the indoor player, and static lighting uses original masks and ground-sampled character/prop colors while keeping fire effects bright. This small checkpoint is under active development; the original campaign remains unfinished.
 
@@ -23,17 +25,17 @@ Original SCR files now import into editable, named TypeScript functions through 
 The first [hybrid NPC AI slice](docs/AI.md) uses Utility selection and small
 behavior trees for the owned patroller's return-to-post, patrol and waits.
 The server owns its movement, collision, cancellation and saved task progress.
-Protocol 3 and checkpoint schema 12 / rules v17 include opted-in NPC state.
+Protocol 3 and checkpoint schema 13 / rules v18 include opted-in NPC state.
 The same pre-owned patroller now accepts private owner-only Follow, Wait and
 Patrol orders, with saved order/spacing behavior. Companion validation passes automated and native Linux checks.
-Recruitment, original followers, combat and original AI fidelity remain ahead.
+Recruitment, original followers, full retail combat and original AI fidelity remain ahead.
 [AI research](docs/AI_RESEARCH.md) explains the choice.
 
 With the reviewed private waypoint catalog installed, the two original Bates
 guards now patrol their recovered routes, including blocked waypoint tiles
 with a three-tile arrival radius. Their original heartbeat still controls
 permission and house-purchase removal. See [original patrols](docs/AI.md#reviewed-original-waypoint-patrols).
-Full agendas, hostility and combat remain unfinished.
+Full original agendas, faction hostility and retail combat coverage remain unfinished.
 
 The separate [Perception workshop](examples/perception-workshop/README.md) adds
 owned tile line of sight, wall/closed-door occlusion and remembered-position
@@ -45,14 +47,14 @@ Perception, stealth and hostility remain unfinished.
 The sentinel now accepts owner-only Follow/Wait/Patrol orders and can open
 supported ordinary doors when its authored AI packet permits it. Unlock and
 Use hooks execute with NPC identities and transactional rollback. Current
-checkpoints use schema 11 / rules v16; automated tests and native Linux checks pass. See [NPC door traversal](docs/AI.md#npc-door-traversal).
+checkpoints use schema 13 / rules v18; automated tests and native Linux checks pass. See [NPC door traversal](docs/AI.md#npc-door-traversal).
 
 | Area | Present in the source | Work remaining |
 | --- | --- | --- |
 | Application and rendering | Nine Bates Mansion sectors, 386 map entities and a controlled actor; recovered roof visibility and static mask lighting | Roof edge fading, light animation/shadows and original wall gradients, other maps and full visual fidelity. |
 | User interface | Character, inventory, dialogue, map and other window code | Connect and test each interface against complete gameplay behavior. |
 | Assets | Conversion code, loaders and a reproducible owned workshop with generated artwork | Restore a documented, complete conversion pipeline and validate its output against original game data. |
-| Gameplay | Server-owned movement, pause/resume, door use, private inventory transfers, matching-key access, authored ground pickup/drop, one branching conversation, persistent quest journal, atomic XP/level rewards, eight base-attribute purchases and neutral derived previews; an opt-in patrol/return AI slice, private owned-companion Follow/Wait/Patrol orders, an owned perception/investigation slice and checkpoints for supported states | Original movement costs, complete lock rules, full original NPC AI, combat, complete original dialogue/quests/script coverage, character creation, other Character Point purchases, derived gameplay effects, equipment/stack/weight rules and complete campaign persistence. |
+| Gameplay | Server-owned movement, pause/resume, door use, private inventory transfers, matching-key access, authored ground pickup/drop, one branching conversation, persistent quest journal, atomic XP/level rewards, eight base-attribute purchases and neutral derived previews; an opt-in patrol/return AI slice, private owned-companion Follow/Wait/Patrol orders, an owned perception/investigation slice, an authoritative mundane melee encounter and checkpoints for supported states | Original movement costs, complete lock rules, full original NPC AI, remaining combat systems, complete original dialogue/quests/script coverage, character creation, other Character Point purchases, derived gameplay effects, equipment/stack/weight rules and complete campaign persistence. |
 | Networking and tools | Versioned loopback commands/snapshots, actor ownership, replay rejection, read-only observers, an Electron-owned headless child and atomic local checkpoint storage | Multiple controlled players, campaign co-op, public hosting, complete lifecycle/platform validation and authoring workflows. |
 
 ## Direction

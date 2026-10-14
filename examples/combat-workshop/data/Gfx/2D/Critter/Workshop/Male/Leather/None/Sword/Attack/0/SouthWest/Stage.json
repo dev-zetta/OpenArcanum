@@ -1,0 +1,106 @@
+{
+  "frames": {
+    "Critter/Workshop/Male/Leather/None/Sword/Attack/0/SouthWest/0": {
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 48,
+        "h": 76
+      },
+      "center": {
+        "x": 24,
+        "y": 68
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 76
+      },
+      "trimmed": false
+    },
+    "Critter/Workshop/Male/Leather/None/Sword/Attack/0/SouthWest/1": {
+      "frame": {
+        "x": 48,
+        "y": 0,
+        "w": 48,
+        "h": 76
+      },
+      "center": {
+        "x": 24,
+        "y": 68
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 76
+      },
+      "trimmed": false
+    },
+    "Critter/Workshop/Male/Leather/None/Sword/Attack/0/SouthWest/2": {
+      "frame": {
+        "x": 96,
+        "y": 0,
+        "w": 48,
+        "h": 76
+      },
+      "center": {
+        "x": 24,
+        "y": 68
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 76
+      },
+      "trimmed": false
+    },
+    "Critter/Workshop/Male/Leather/None/Sword/Attack/0/SouthWest/3": {
+      "frame": {
+        "x": 144,
+        "y": 0,
+        "w": 48,
+        "h": 76
+      },
+      "center": {
+        "x": 24,
+        "y": 68
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 76
+      },
+      "trimmed": false
+    },
+    "Critter/Workshop/Male/Leather/None/Sword/Attack/0/SouthWest/4": {
+      "frame": {
+        "x": 192,
+        "y": 0,
+        "w": 48,
+        "h": 76
+      },
+      "center": {
+        "x": 24,
+        "y": 68
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 76
+      },
+      "trimmed": false
+    },
+    "Critter/Workshop/Male/Leather/None/Sword/Attack/0/SouthWest/5": {
+      "frame": {
+        "x": 240,
+        "y": 0,
+        "w": 48,
+        "h": 76
+      },
+      "center": {
+        "x": 24,
+        "y": 68
+      },
+      "sourceSize": {
+        "w": 48,
+        "h": 76
+      },
+      "trimmed": false
+    }
+  }
+}

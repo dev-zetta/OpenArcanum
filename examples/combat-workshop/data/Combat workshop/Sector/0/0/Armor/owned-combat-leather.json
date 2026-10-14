@@ -1,0 +1,13 @@
+{
+  "Base": {
+    "prototype": 901006,
+    "location": [
+      2,
+      3
+    ]
+  },
+  "Item": {
+    "parent": "Combat workshop/Sector/0/0/Container/owned-combat-armory.json",
+    "invLocation": 22
+  }
+}

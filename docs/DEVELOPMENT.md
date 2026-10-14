@@ -1,8 +1,14 @@
 # Development status
 
+## Authoritative melee combat
+
+The [Combat workshop](../examples/combat-workshop/README.md) adds a server-owned real-time encounter, weapon/armor effects, HP/fatigue, active critical chances with explicit owned outcomes, Utility/BT pursuit and strikes, and once-only encounter XP. Pending attacks, RNG and AI restore together under schema **13** / rules **v18**, protocol **3**. Run `npm run start:combat` or `npm run smoke:combat -- --show --game-lifecycle`. Retail combat coverage remains incomplete; see [combat evidence and limits](COMBAT.md). Native Linux checks witness equipment, attack/cancel, exact pending-action replay, victory/death, once-only XP, observers and teardown. Unconscious recovery has kernel/UI coverage; this seeded native encounter did not produce it.
+
+The final combat tree passes **1,005 Node tests**, **101 UI cases / 856 assertions**, strict TS7 checks and production builds. Native combat, equipment, complete Workshop/Bates gameplay, NPC doors, renderer pixels, observers and host teardown pass. Application reports contain no runtime errors or failed resource requests. Private evidence and exact file hashes are under `local-data/test-results/2026-10-14-combat/`; earlier failing reports remain in dated pass folders for diagnostics.
+
 ## Authoritative equipment
 
-The [equipment implementation](EQUIPMENT.md) adds the owned armory, all nine named slots, transactional equip/swap/unequip, worn armor class, original Strength penalties and server-selected Stand/Walk appearance. Checkpoints now use schema **12** / rules **v17**, protocol **3**. Run `npm run smoke:equipment -- --show --game-lifecycle`. Older schema/rules references below describe their dated validation deliveries.
+The [equipment implementation](EQUIPMENT.md) adds the owned armory, all nine named slots, transactional equip/swap/unequip, worn armor class, original Strength penalties and server-selected Stand/Walk appearance. The equipment delivery used schema **12** / rules **v17**, protocol **3**; the combat extension above advances checkpoint rules. Run `npm run smoke:equipment -- --show --game-lifecycle`. Older schema/rules references below describe their dated validation deliveries.
 
 **Work in progress; active development resumed on October 11, 2026.**
 The application builds with a current toolchain and runs the bundled inventory

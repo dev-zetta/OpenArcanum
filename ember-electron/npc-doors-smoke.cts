@@ -164,7 +164,7 @@ async function runNpcDoorsSmoke(contents: WebContents, { timeout = 119000, testI
     check(checkpointPath && fs.existsSync(checkpointPath), 'NPC door smoke checkpoint is absent')
     const value = JSON.parse(fs.readFileSync(checkpointPath!, 'utf8'))
     const brain = value.ai?.brains?.find(row => row.id === SENTINEL_ID)
-    check(value.version === 12 && value.ai?.version === 4 && brain, 'Checkpoint omitted versioned NPC door state')
+    check(value.version === 13 && value.ai?.version === 4 && brain, 'Checkpoint omitted versioned NPC door state')
     return { clockMs: value.ai.clockMs, brain, door: value.doors.find(row => row.id === DOOR_ID) }
   }
   async function autonomousOpen(label: string) {

@@ -4,6 +4,8 @@ export type { CompanionState, CompanionOrder }
 import type { CarryingState } from '../../@openarcanum/agate/src/shared/character/CarryWeight'
 import type { EquipmentSlot, EquipmentView } from '../../@openarcanum/agate/src/client/PrivateInventoryTypes'
 export type { EquipmentSlot, EquipmentView }
+import type { CombatState, CombatSnapshot } from '../../@openarcanum/agate/src/client/ClientCombatTypes'
+export type { CombatState }
 import type { CharacterAttribute, CharacterState, ConversationState, JournalState } from '../../@openarcanum/agate/src/client/SessionTypes'
 import type { DesktopBridge as FullDesktopBridge } from '../../ember-electron/desktop-contracts.cjs'
 export type { CharacterAttribute as AttributeRow, CharacterState, ConversationState, JournalState }
@@ -81,6 +83,7 @@ export interface ClientEvents {
   'Player:JournalUpdated': JournalState | null
   'Player:CharacterUpdated': CharacterState | null
   'Player:CompanionsUpdated': CompanionState | null
+  'Player:CombatUpdated': CombatState | null
 }
 
 export interface ClientEventBus {
@@ -100,6 +103,7 @@ export interface GameClient {
     conversationTargets?: DisplayTarget[]
     pause?: { paused?: boolean; supported?: boolean }
     checkpoint?: { supported?: boolean }
+    combat?: CombatSnapshot
     actors?: { id: string; movement?: unknown }[]
   }
   interactionState?: InteractionState
@@ -111,6 +115,10 @@ export interface GameClient {
   journalState?: JournalState
   characterState?: CharacterState
   companionState?: CompanionState | null
+  combatState?: CombatState | null
+  refreshCombat(): Promise<unknown>
+  attackTarget(targetId: string): Promise<unknown>
+  cancelAttack(): Promise<unknown>
   refreshCompanions(): Promise<unknown>
   orderCompanion(targetId: string, order: CompanionOrder): Promise<unknown>
   useTarget(targetId: string): Promise<unknown>
@@ -143,7 +151,7 @@ export interface GameEngine {
   database?: unknown
   createClient(canvas: HTMLCanvasElement, options: {
     standaloneMode: true
-    moduleId?: 'inventory-workshop' | 'perception-workshop'
+    moduleId?: 'inventory-workshop' | 'perception-workshop' | 'combat-workshop'
     authoredGui?: false
     mapId?: string
     authoritySession: LocalAuthoritySession

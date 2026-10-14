@@ -122,6 +122,36 @@ test('character reads preserve revision, lastCommand and active conversation, an
   for (const key of ['character', 'experiencePoints', 'unspentPoints', 'nextLevelExperience'] as const) assert.equal(serialized.includes(key), false)
 })
 
+test('encounter rewards replay once against the combat ledger and preserve ordered purchases', () => {
+  const actor = { sourcePath: '16086.json', base: { type: 'Pc', prototype: 900001 }, critter: { progressionSupported: true } }
+  const make = () => {
+    const ledger = new engine.CharacterProgression(actor, { version: 2, actorId: '16086.json', profile: 'neutral-human', baseline })
+    ledger.bindQuests(new Map())
+    let completed: string[] = []
+    ledger.bindEncounters({ 'owned:sparring': 2100, 'owned:second': 2500 }, () => completed)
+    return { ledger, complete(id: string) { const writes = ledger.encounterWrites(id); completed = [...completed, id]; for (const [object, key, value] of writes) object[key] = value }, completed: () => completed }
+  }
+  const a = make(), b = make()
+  a.complete('owned:sparring')
+  assert.equal(a.ledger.view().experiencePoints, 2100)
+  assert.equal(a.ledger.view().level, 2)
+  assert.equal(b.ledger.view().experiencePoints, 0, 'a second world has independent completion')
+  assert.throws(() => a.ledger.encounterWrites('owned:sparring'), { code: 'PROGRESSION_UNAVAILABLE' })
+  assert.throws(() => a.ledger.encounterWrites('owned:unknown'), { code: 'PROGRESSION_UNAVAILABLE' })
+  for (const [object, key, value] of a.ledger.purchaseWrites('strength')) object[key] = value
+  a.complete('owned:second')
+  assert.equal(a.ledger.view().level, 3)
+  assert.equal(a.ledger.combatStats().attributes.strength, 9)
+  const saved = a.ledger.checkpointState()
+  assert.deepEqual(saved.history, [{ kind: 'encounter', encounterId: 'owned:sparring' }, { kind: 'attribute', statId: 'strength' }, { kind: 'encounter', encounterId: 'owned:second' }])
+  assert.deepEqual(b.ledger.checkpointCandidate(saved, [], a.completed()), saved)
+  assert.throws(() => b.ledger.checkpointCandidate(saved, [], []), { code: 'PROGRESSION_UNAVAILABLE' })
+  const duplicate = structuredClone(saved); duplicate.history.push({ kind: 'encounter', encounterId: 'owned:sparring' })
+  assert.throws(() => b.ledger.checkpointCandidate(duplicate, [], a.completed()), { code: 'PROGRESSION_UNAVAILABLE' })
+  const view = a.ledger.combatStats(); view.attributes.strength = 20
+  assert.equal(a.ledger.combatStats().attributes.strength, 9, 'projection cannot mutate committed attributes')
+})
+
 test('quest completion awards 2100 XP and one banked Character Point in one revision, with no inventory reward or repeat', async t => {
   const { start } = await fixture(t)
   const context = await start(), { server, begin, carry, reply, command, character } = context
@@ -234,8 +264,8 @@ test('schema8 jointly validates XP, level, points and quest completion before an
   const context = await start(), { server, state, begin, carry, reply } = context
   begin(); reply(carry(), 'show')
   const before = state(), document = server.createCheckpoint()
-  assert.equal(document.version, 12)
-  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-v17')
+  assert.equal(document.version, 13)
+  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-v18')
   assert.deepEqual(document.character, stateOf(advanced))
   for (const mutate of [
     value => { value.character.experiencePoints++ }, value => { value.character.level = 3 },

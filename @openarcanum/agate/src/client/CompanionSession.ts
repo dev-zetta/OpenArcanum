@@ -32,7 +32,7 @@ interface CompanionClient {
   companionState: CompanionState | null
   authority: { companions(actorId: string): Promise<unknown>; companionOrder(actorId: string, targetId: string, order: CompanionOrder, expectedRevision: number): Promise<unknown> }
   events: { emit(name: string, state: CompanionState | null): unknown }
-  assertAuthorityCommandReady(options?: { allowPaused?: boolean }): void
+  assertAuthorityCommandReady(options?: { allowPaused?: boolean; allowCombatAction?: boolean; allowUnable?: boolean }): void
 }
 interface Request { epoch: number; action: 'read' | 'order'; promise?: Promise<CompanionState | null> }
 
@@ -71,7 +71,7 @@ export default class CompanionSession {
   }
   refresh(): Promise<CompanionState | null> {
     if (this.pending?.action === 'read') return this.pending.promise!
-    this.client.assertAuthorityCommandReady({ allowPaused: true })
+    this.client.assertAuthorityCommandReady({ allowPaused: true, allowCombatAction: true, allowUnable: true })
     return this.fetch()
   }
   /** Used after a completed load while its outer checkpoint action is settling. */

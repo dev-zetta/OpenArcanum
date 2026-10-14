@@ -1,0 +1,43 @@
+{
+  "Base": {
+    "type": "Npc",
+    "prototype": 901002,
+    "flags": [],
+    "location": [
+      0,
+      0
+    ],
+    "offset": [
+      0,
+      0
+    ],
+    "descIndex": 9102
+  },
+  "Critter": {
+    "flags": [],
+    "inventoryIndex": 0,
+    "inventorySource": 0
+  },
+  "Npc": {
+    "flags": [],
+    "waypoints": []
+  },
+  "Visual": {
+    "classes": {
+      "current": {
+        "type": "Critter",
+        "race": "CombatPartner",
+        "gender": "Male",
+        "armor": "Coat",
+        "shield": "None",
+        "weapon": "Unarmed",
+        "animation": "Stand",
+        "stage": "South",
+        "frame": 0
+      }
+    },
+    "render": {
+      "flags": []
+    }
+  }
+}

@@ -101,7 +101,7 @@ export interface SessionClient {
   characterRequest: CharacterRequest | null
   conversationRequest: ConversationRequest | null
   journalRequest: JournalRequest | null
-  assertAuthorityCommandReady(options?: { allowPaused?: boolean }): void
+  assertAuthorityCommandReady(options?: { allowPaused?: boolean; allowCombatAction?: boolean; allowUnable?: boolean }): void
   invalidateConversation(): void
   clearContainerInspection(): void
   useTarget(targetId: string, options: { conversationAction: true }): Promise<unknown>
