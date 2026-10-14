@@ -13,6 +13,21 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-14
 
+- Added deterministic, bounded indexed PNG atlas export for all original palette
+  slots and stored directions, preserving frame geometry and timing. Explicit
+  imports keep provenance/output hashes, preserve edited output and create
+  separate comparison candidates. Sprite honors declared sparse palette IDs,
+  separates palette caches and accepts loose exported atlas directories.
+  Legacy resources retain slot 0 pending reimport; roof/tile palettes and Elf
+  metadata remain open. Independent Pillow checks match 600 palette/frame
+  combinations and 120 legacy GIF frames; native palette changes, source colors,
+  missing-slot rollback, pause and teardown pass in isolated private data.
+  Validation: 849 Node tests, 94 UI cases / 804 assertions, strict TS7 checks,
+  production builds and all native artwork, AI, scripts, Workshop/Bates gameplay,
+  checkpoint, renderer and lifecycle checks pass with no runtime errors or failed
+  resource requests.
+  See [palette import and rendering](docs/ART_IMPORT.md).
+
 - Added a bounded 8-bpp ART reader retaining original header words, sparse
   palette identities, encoded payloads, signed hotspots/motion and decoded
   indices. Full local corpus checks accept 13,540 records exactly and reject

@@ -15,16 +15,17 @@ before(async () => {
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(built.outputFiles[0].text, compiled.filename); api = compiled.exports
 })
-function fixture(t: import('node:test').TestContext, options: { count?: number; metadata?: object; type?: string } = {}) {
+function fixture(t: import('node:test').TestContext, options: { count?: number; metadata?: object; type?: string; loose?: boolean } = {}) {
   const prefix = `sprite-timing-${Math.random()}`, source = new api.PIXI.TextureSource({ width: 16, height: 1 }), sheets = new Map<string, InstanceType<typeof api.Spritesheet>>()
   const visual = { type: options.type ?? 'Critter', race: 'Human', gender: 'Male', armor: prefix,
-    shield: 'None', weapon: 'Unarmed', animation: 'Attack', stage: 'North', category: prefix, name: 'Door' }
+    shield: 'None', weapon: 'Unarmed', animation: 'Attack', stage: 'North', category: prefix, name: options.type === 'Roof' ? prefix : 'Door' }
   const metadata: Record<string, object | Promise<object>> = { Attack: options.metadata ?? { frameRate: 14, triggerFrame: 7 } }
-  const directory = (animation: string) => visual.type === 'Portal' ? `Portal/${prefix}/Door/undefined` : `Critter/Human/Male/${prefix}/None/Unarmed/${animation}`
-  function add(animation: string, count: number, meta: object | Promise<object>) {
+  const directory = (animation: string) => visual.type === 'Portal' ? `Portal/${prefix}/Door/undefined`
+    : visual.type === 'Roof' ? `Roof/${prefix}` : `Critter/Human/Male/${prefix}/None/Unarmed/${animation}`
+  function add(animation: string, count: number, meta: object | Promise<object>, palette = 0) {
     metadata[animation] = meta
     for (const direction of ['North', 'East']) {
-      const key = `${directory(animation)}/0/${direction}`, frames = {}
+      const key = `${directory(animation)}/${palette}/${direction}`, frames = {}
       for (let index = 0; index < count; index++) frames[`${key}/${index}`] = { frame: { x: index, y: 0, w: 1, h: 1 }, trimmed: false }
       const previous = sheets.get(key)
       if (previous) for (const [oldKey, texture] of Object.entries(previous.textures)) { api.PIXI.Cache.remove(oldKey); texture.destroy() }
@@ -32,10 +33,14 @@ function fixture(t: import('node:test').TestContext, options: { count?: number; 
     }
   }
   add('Attack', options.count ?? 10, metadata.Attack)
-  if (visual.type !== 'Portal') add('Stand', 1, { frameRate: 5, animated: false })
+  if (!['Portal', 'Roof'].includes(visual.type)) add('Stand', 1, { frameRate: 5, animated: false })
+  const directoryReads: string[] = []
   const scene = { isometric: {}, assetLoader: {
     loadJsonFile: async (filename: string) => metadata[Object.keys(metadata).find(name => filename.includes(`/${name}/`)) ?? 'Attack'],
-    findDirs: async () => new Map([['North', {}], ['East', {}]]),
+    findDirs: async (directory: string) => {
+      directoryReads.push(directory)
+      return options.loose ? [`${directory}/North`, `${directory}/East`] : new Map([['North', {}], ['East', {}]])
+    },
     getCachedAsset: (key: string) => sheets.has(key) ? { spritesheet: sheets.get(key) } : undefined,
   } }
   const previous = globalThis.AGate
@@ -47,7 +52,8 @@ function fixture(t: import('node:test').TestContext, options: { count?: number; 
     source.destroy()
     if (previous === undefined) delete globalThis.AGate; else globalThis.AGate = previous
   })
-  return { sprite, visual, metadata, add, sheets, texture: (animation: string, frame: number, direction = 'North') => sheets.get(`${directory(animation)}/0/${direction}`).getTextureByIndex(frame) }
+  return { sprite, visual, metadata, add, sheets, directoryReads,
+    texture: (animation: string, frame: number, direction = 'North', palette = 0) => sheets.get(`${directory(animation)}/${palette}/${direction}`).getTextureByIndex(frame) }
 }
 
 test('sprite metadata validates numbers while retaining original out-of-range action declarations and owned defaults', () => {
@@ -224,4 +230,112 @@ test('a direction update during the first pending load selects its real atlas an
   resolve({ frameRate: 14, triggerFrame: 7 }); await pending
   assert.equal(f.sprite.stage, 'East'); assert.equal(f.visual.stage, 'East')
   assert.equal(f.sprite.iso.texture, f.texture('Attack', 0, 'East'))
+})
+
+test('declared sparse palette IDs select their original atlas slots and explicit palette overrides the converted hint', async t => {
+  const meta = { frameRate: 14, triggerFrame: 7, paletteSlots: [0, 2, 3] }
+  const f = fixture(t, { metadata: meta }); f.add('Attack', 10, meta, 2); f.add('Attack', 10, meta, 3)
+  const visual = { ...f.visual, variant: 2 }
+  await f.sprite.load(visual)
+  assert.equal(f.sprite.variant, 2); assert.equal(f.sprite.meta.variant, 2)
+  assert.equal(f.sprite.iso.texture, f.texture('Attack', 0, 'North', 2))
+  assert.match(f.sprite.stageKey, /\/2\/North$/); assert.equal(f.sprite.variants[2], f.sprite.stages)
+  assert.equal(f.sprite.variants[0], undefined, 'the sparse original ID is not renumbered to zero')
+  f.sprite.stage = 'East'; f.sprite.setFrame(3)
+  assert.equal(f.sprite.iso.texture, f.texture('Attack', 3, 'East', 2)); assert.match(f.sprite.frameKey, /\/2\/East\/3$/)
+  await f.sprite.change({ ...visual, palette: 3 })
+  assert.equal(f.sprite.variant, 3); assert.equal(f.sprite.meta.variant, 2); assert.equal(f.sprite.meta.palette, 3)
+  assert.equal(f.sprite.iso.texture, f.texture('Attack', 0, 'East', 3))
+  assert.deepEqual(f.directoryReads.map(value => value.split('/').at(-1)), ['2', '3'])
+})
+
+test('legacy palette hints keep slot zero while an explicit unavailable palette rejects atomically', async t => {
+  const f = fixture(t); await f.sprite.load({ ...f.visual, variant: 3 }); f.sprite.setFrame(5)
+  assert.equal(f.sprite.variant, 0); assert.equal(f.sprite.meta.variant, 3)
+  assert.equal(f.sprite.iso.texture, f.texture('Attack', 5))
+  await assert.rejects(f.sprite.change({ ...f.visual, variant: 3, palette: 2 }), /requires declared paletteSlots/)
+  assert.equal(f.sprite.variant, 0); assert.equal(f.sprite.frame, 5); assert.equal(f.sprite.iso.texture, f.texture('Attack', 5))
+  await f.sprite.change({ ...f.visual, variant: 3, palette: 0 })
+  assert.equal(f.sprite.variant, 0); assert.equal(f.sprite.iso.texture, f.texture('Attack', 0))
+})
+
+test('declared palettes reject missing requested slots even when a cached legacy zero atlas exists', async t => {
+  const f = fixture(t); await f.sprite.load(f.visual); const texture = f.sprite.iso.texture
+  f.metadata.Attack = { frameRate: 14, triggerFrame: 7, paletteSlots: [2, 3] }
+  await assert.rejects(f.sprite.change(f.visual), /slot 0 is absent/)
+  await assert.rejects(f.sprite.change({ ...f.visual, palette: 1 }), /slot 1 is absent/)
+  assert.equal(f.sprite.iso.texture, texture); assert.equal(f.sprite.variant, 0)
+  assert.equal(f.directoryReads.length, 1, 'absent slots fail before any direction/image lookup')
+  f.add('Attack', 10, f.metadata.Attack, 2)
+  await f.sprite.change({ ...f.visual, variant: 2 })
+  assert.equal(f.sprite.variant, 2); assert.equal(f.sprite.iso.texture, f.texture('Attack', 0, 'North', 2))
+})
+
+test('invalid palette declarations and requests preserve the complete current presentation', async t => {
+  const f = fixture(t); await f.sprite.load(f.visual); f.sprite.setFrame(5)
+  const before = { frame: f.sprite.frame, texture: f.sprite.iso.texture, path: f.sprite.path, variant: f.sprite.variant }
+  for (const slots of [null, '0,2', [], [0, 0], [0, 4], [0, -1], [0, 1.5], [NaN], [Infinity], [false], [0, , 2]]) {
+    f.metadata.Attack = { frameRate: 14, triggerFrame: 7, paletteSlots: slots }
+    await assert.rejects(f.sprite.change(f.visual), /palette/)
+    assert.deepEqual({ frame: f.sprite.frame, texture: f.sprite.iso.texture, path: f.sprite.path, variant: f.sprite.variant }, before)
+  }
+  f.metadata.Attack = { frameRate: 14, triggerFrame: 7 }
+  for (const palette of [null, '0', -1, 4, 0.5, NaN, Infinity]) {
+    await assert.rejects(f.sprite.change({ ...f.visual, palette }), /Invalid sprite palette slot/)
+  }
+  f.metadata.Attack = { frameRate: 14, triggerFrame: 7, paletteSlots: [0, 2] }
+  for (const variant of [null, '2', -1, 4, 0.5, NaN, Infinity]) {
+    await assert.rejects(f.sprite.change({ ...f.visual, variant }), /Invalid sprite palette slot/)
+  }
+  assert.deepEqual({ frame: f.sprite.frame, texture: f.sprite.iso.texture, path: f.sprite.path, variant: f.sprite.variant }, before)
+})
+
+test('palette switches isolate caches and stale asynchronous palette completion cannot replace the latest slot', async t => {
+  const meta = { frameRate: 14, triggerFrame: 7, paletteSlots: [0, 2, 3] }
+  const f = fixture(t, { metadata: meta }); f.add('Attack', 10, meta, 2); f.add('Attack', 10, meta, 3)
+  await f.sprite.load(f.visual); f.sprite.update(499)
+  const old = { frame: f.sprite.frame, texture: f.sprite.iso.texture, variant: f.sprite.variant }
+  let resolve; f.metadata.Attack = new Promise(done => { resolve = done })
+  const pending = f.sprite.change({ ...f.visual, palette: 2 })
+  assert.deepEqual({ frame: f.sprite.frame, texture: f.sprite.iso.texture, variant: f.sprite.variant }, old)
+  f.metadata.Attack = meta; await f.sprite.change({ ...f.visual, palette: 3 })
+  const latest = f.sprite.iso.texture; assert.equal(latest, f.texture('Attack', 0, 'North', 3))
+  resolve(meta); await pending
+  assert.equal(f.sprite.iso.texture, latest); assert.equal(f.sprite.variant, 3)
+  await f.sprite.change({ ...f.visual, palette: 0 })
+  assert.equal(f.sprite.iso.texture, f.texture('Attack', 0)); assert.notEqual(f.sprite.iso.texture, latest)
+  await f.sprite.change({ ...f.visual, palette: 2 })
+  assert.equal(f.sprite.iso.texture, f.texture('Attack', 0, 'North', 2))
+  assert.notEqual(f.sprite.iso.texture, f.texture('Attack', 0)); assert.notEqual(f.sprite.iso.texture, latest)
+})
+
+test('changing portal palettes retains the latest authoritative open pose and never starts decoration playback', async t => {
+  const meta = { frameRate: 10, triggerFrame: 3, animated: true, paletteSlots: [0, 2] }
+  const f = fixture(t, { type: 'Portal', count: 7, metadata: meta }); f.add('Attack', 7, meta, 2)
+  await f.sprite.load(f.visual); f.sprite.setPortalState(0)
+  let resolve; f.metadata.Attack = new Promise(done => { resolve = done })
+  const pending = f.sprite.change({ ...f.visual, palette: 2 })
+  f.sprite.setPortalState(6); resolve(meta); await pending
+  assert.equal(f.sprite.variant, 2); assert.equal(f.sprite.portalStateFrame, 6); assert.equal(f.sprite.frame, 6)
+  assert.equal(f.sprite.iso.texture, f.texture('Attack', 6, 'North', 2)); assert.match(f.sprite.frameKey, /\/2\/North\/6$/)
+  let events = 0; f.sprite.onTriggerFrame = () => events++; f.sprite.update(10000)
+  assert.equal(f.sprite.frame, 6); assert.equal(events, 0)
+})
+
+test('roof flip bookkeeping remains on palette zero and rejects explicit nonzero palette selection', async t => {
+  const meta = { frameRate: 0, paletteSlots: [0, 2] }
+  const f = fixture(t, { type: 'Roof', metadata: meta }); await f.sprite.load({ ...f.visual, variant: 1, flipped: true })
+  assert.equal(f.sprite.variant, 0); assert.equal(f.sprite.meta.variant, 1); assert.equal(f.sprite.meta.flipped, true)
+  assert.equal(f.sprite.iso.texture, f.texture('Attack', 0))
+  await assert.rejects(f.sprite.change({ ...f.visual, palette: 2 }), /only palette slot 0/)
+  assert.equal(f.sprite.variant, 0); assert.equal(f.sprite.iso.texture, f.texture('Attack', 0))
+})
+
+test('loose exported palette atlases accept full directory paths instead of treating their first character as a stage', async t => {
+  const meta = { frameRate: 14, triggerFrame: 7, paletteSlots: [0, 2] }
+  const f = fixture(t, { metadata: meta, loose: true }); f.add('Attack', 10, meta, 2)
+  await f.sprite.load({ ...f.visual, palette: 2 })
+  assert.equal(f.sprite.variant, 2); assert.equal(f.sprite.iso.texture, f.texture('Attack', 0, 'North', 2))
+  f.sprite.stage = 'East'; f.sprite.setFrame(4)
+  assert.equal(f.sprite.iso.texture, f.texture('Attack', 4, 'East', 2))
 })

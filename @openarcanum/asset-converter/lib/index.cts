@@ -2,4 +2,5 @@
 
 import Executor = require('./src/GlobalConveterExecutor.cjs')
 import * as art from './src/art/BinaryArt.cjs'
-export = { executor: Executor, art }
+import * as atlases from './src/art/ArtAtlas.cjs'
+export = { executor: Executor, art: { ...art, ...atlases } }

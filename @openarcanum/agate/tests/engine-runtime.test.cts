@@ -700,9 +700,9 @@ test('sparse converted instances retain fields omitted by their prototype withou
   assert.equal(closed.portal.flags.has('NeverLocked'), true)
 })
 
-test('scene startup loads inherited prototype artwork without losing sparse visual identity or copying circular sprite references', async () => {
+test('scene startup loads inherited prototype artwork and palette identity without copying circular sprite references', async () => {
   const { PIXI, Spritesheet, Sprite, Scene, Manager } = engine
-  const key = 'Portal/InheritedDoor/Workshop/0/0/North'
+  const key = 'Portal/InheritedDoor/Workshop/0/2/North'
   const source = new PIXI.TextureSource({ width: 1, height: 1 })
   const sheet = new Spritesheet(source, { frames: {
     [`${key}/0`]: { frame: { x: 0, y: 0, w: 1, h: 1 }, trimmed: false }
@@ -711,11 +711,11 @@ test('scene startup loads inherited prototype artwork without losing sparse visu
     assetLoader: { async loadJsonFile() { return {
       Base: { type: 'Portal', prototype: 123, location: [0, 0], flags: [] },
       Portal: { flags: ['NeverLocked'] },
-      Visual: { classes: { current: { type: 'Portal', category: 'InheritedDoor', name: 'Workshop', version: 0, stage: 'North', side: 3 } }, render: { flags: [] } }
+      Visual: { classes: { current: { type: 'Portal', category: 'InheritedDoor', name: 'Workshop', version: 0, stage: 'North', side: 3, variant: 2 } }, render: { flags: [] } }
     } } } })
   const scene = { isometric: {}, assetLoader: {
     getCachedAsset: name => name === key ? { spritesheet: sheet } : undefined,
-    async loadJsonFile() { return { frameRate: 0 } },
+    async loadJsonFile() { return { frameRate: 0, paletteSlots: [0, 2, 3] } },
     async findDirs() { return new Map([['North', {}]]) }
   } }
   const previous = globalThis.AGate
@@ -730,6 +730,7 @@ test('scene startup loads inherited prototype artwork without losing sparse visu
     sprite = visual.sprite
     assert.ok(sprite instanceof Sprite); assert.equal(visual.sprite.data, entity)
     assert.equal(sprite.path, 'Portal/InheritedDoor/Workshop/0'); assert.equal(sprite.meta.side, 3)
+    assert.equal(Object.hasOwn(visual, 'variant'), false); assert.equal(sprite.variant, 2); assert.equal(sprite.meta.variant, 2)
     assert.equal(sprite.iso.texture, sheet.getTextureByIndex(0))
     assert.equal(sprite.meta.sprite, undefined, 'the captured artwork does not copy its circular engine reference')
   } finally {
@@ -737,6 +738,30 @@ test('scene startup loads inherited prototype artwork without losing sparse visu
     for (const [name, texture] of Object.entries(sheet.textures) as [string, { destroy(): void }][]) { PIXI.Cache.remove(name); texture.destroy() }
     source.destroy()
     if (previous === undefined) delete globalThis.AGate; else globalThis.AGate = previous
+  }
+})
+
+test('the legacy global tile atlas retains palette zero and rejects explicit nonzero palette requests', async () => {
+  const { PIXI, Spritesheet, Sprite } = engine
+  const source = new PIXI.TextureSource({ width: 1, height: 1 })
+  const key = 'Tile/PaletteGrass/Base/A/A/0/North/Sprite.gif'
+  const sheet = new Spritesheet(source, { frames: {
+    [key]: { frame: { x: 0, y: 0, w: 1, h: 1 }, trimmed: false }
+  } })
+  const sprite = new Sprite({ isometric: {}, assetLoader: { getCachedAsset: name => name === 'tiles' ? { spritesheet: sheet } : undefined } })
+  const visual = { type: 'Tile', start: { category: 'PaletteGrass', version: 'A' }, end: { category: 'Base', version: 'A' }, stage: 'North', variant: 2 }
+  try {
+    await sprite.load(visual)
+    assert.equal(sprite.variant, 0); assert.equal(sprite.meta.variant, 2); assert.equal(sprite.frameKey, key)
+    assert.equal(sprite.iso.texture, sheet.textures[key])
+    await assert.rejects(sprite.change({ ...visual, palette: 2 }), /only palette slot 0/)
+    assert.equal(sprite.variant, 0); assert.equal(sprite.iso.texture, sheet.textures[key])
+    await sprite.change({ ...visual, palette: 0 })
+    assert.equal(sprite.variant, 0); assert.equal(sprite.iso.texture, sheet.textures[key])
+  } finally {
+    sprite.iso.destroy()
+    for (const [name, texture] of Object.entries(sheet.textures) as [string, { destroy(): void }][]) { PIXI.Cache.remove(name); texture.destroy() }
+    source.destroy()
   }
 })
 

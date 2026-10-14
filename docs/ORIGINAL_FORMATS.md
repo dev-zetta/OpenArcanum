@@ -57,8 +57,8 @@ stays unknown. No new Wine gameplay or original multiplayer capture was used.
 | Prototype identity/type | **Verified envelope** | All 1,423 converted prototypes match original version-119 PRO identities and object kinds. Basic selectors and current descriptions remain separate; five unique NPCs reuse descriptions. This does not certify every payload field. |
 | Reviewed object field order | **Matching, bounded** | Eight supported MOB/PRO schemas match supplied Obj_Field order; markers are excluded. Fifty-three Bates MOBs in each of two local archives and selected full PROs decode to exact boundaries. Other kinds/contexts remain unsupported. |
 | Prototype defaults/overrides | **Matching model, partial representation** | Missing versus explicit empty overrides are retained in reviewed readers and TS proxies. Already discarded fields cannot be recovered by inheritance; this is not a lossless original object store. |
-| ART frame/palette layout | **Bounded reader added** | 13,540 original records decode exactly with all palette slots retained; 437 unclassified trailing-data variants reject explicitly. Atlas generation and runtime palette selection remain unfinished; see [reader coverage](ART_IMPORT.md). |
-| Palette selection | **Confirmed defect** | Legacy export selects palette 0 and the runtime forces variant 0. All 46,564 local atlas Stage.json entries use that directory despite four source palettes in sampled critters. |
+| ART frame/palette layout | **Bounded reader and atlas exporter added** | 13,540 original records decode exactly; 437 unclassified trailing-data variants reject explicitly. PNG export preserves palette slots/directions within explicit bounds. Exported colors/geometry are witnessed on three original resources; see [coverage](ART_IMPORT.md). |
+| Palette selection | **Implemented for declared atlases; migration pending** | New metadata declares original palette slots and the runtime validates/selects them with separate cache identities. Legacy exports still contain only palette 0; unconverted resources retain that display until reimported. Roof/tile integration remains separate. |
 | Original action frame | **Presentation fixed** | Validated metadata now drives bounded per-playback notifications, including skipped/wrapped frames. Authoritative combat timing remains unfinished; see [current contract](ART_IMPORT.md). |
 | Historical Elf art metadata | **Confirmed decoder inconsistency** | Filename selection reads three race bits; legacy JSON uses a two-bit bitfield. Elf can become Human in metadata. Existing assets need an explicit audit/reimport. |
 | Eye-candy resource paths | **Named paths fixed** | The generic loader now includes the effect name and validates the layer. Native original effect artwork is covered; complete effect gameplay remains unfinished. |
@@ -70,8 +70,9 @@ stays unknown. No new Wine gameplay or original multiplayer capture was used.
 
 The priority is to extend the bounded import layer with explicit original
 ordinals, tagged IDs, field types, sparse keys and unknown-bit preservation,
-then repair palette/race metadata and generate complete palette atlases with real
-sample checks. Effect paths and presentation action-frame consumption are now
+then repair race metadata and migrate remaining resources to complete palette
+atlases with reviewed mappings. Bounded atlas generation, declared palette
+selection, effect paths and presentation action-frame consumption are now
 implemented. Keep raw import data separate from the engine's reviewed playable
 projection. A parser consuming bytes, an enum matching, and a gameplay feature
 working are three separate kinds of evidence.

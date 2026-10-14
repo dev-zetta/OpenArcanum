@@ -4,7 +4,45 @@ import type { VisualClass } from '../shared/entity/components/Visual'
 import type { SpritesheetData, Point2Like } from './isometric/GeometryTypes'
 interface AtlasDescriptor extends AssetDescriptor { spritesheet?: Spritesheet; stageName?: string }
 interface Stage { name: string; spritesheet?: Spritesheet }
-interface SpriteMeta { frameRate: number; animated?: boolean; triggerFrame?: number; imageExtension?: string }
+interface SpriteMeta {
+  frameRate: number; animated?: boolean; triggerFrame?: number; imageExtension?: string
+  /** Original palette IDs, including sparse slots; omitted only for legacy atlases. */
+  paletteSlots?: readonly number[]
+}
+
+function paletteSlot(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 3) {
+    throw new Error(`Invalid sprite palette slot: ${String(value)}`)
+  }
+  return value
+}
+
+function selectPalette(visual: VisualClass, metadata: SpriteMeta | null, onlyZero = false): number {
+  const explicit = visual.palette === undefined ? undefined : paletteSlot(visual.palette)
+  const slots = metadata?.paletteSlots
+  if (slots !== undefined) {
+    if (!Array.isArray(slots) || !slots.length || slots.length > 4) throw new Error('Invalid sprite paletteSlots declaration')
+    const present = new Set(Array.from(slots, paletteSlot))
+    if (present.size !== slots.length) throw new Error('Duplicate sprite paletteSlots declaration')
+  }
+  // Roof's legacy variant also carries flip bookkeeping; tile sprites come
+  // from the existing global atlas. Neither opts into ordinary palette hints.
+  if (onlyZero) {
+    if (explicit !== undefined && explicit !== 0) throw new Error('This sprite supports only palette slot 0')
+    if (slots !== undefined && !slots.includes(0)) throw new Error('Sprite palette slot 0 is absent from paletteSlots')
+    return 0
+  }
+  if (slots === undefined) {
+    // Historical exports contain only palette 0 even when the converted entity
+    // hints at another slot. An explicit request must never silently fall back.
+    if (explicit !== undefined && explicit !== 0) throw new Error(`Sprite palette slot ${explicit} requires declared paletteSlots`)
+    return 0
+  }
+  const hint = visual.variant === undefined ? 0 : paletteSlot(visual.variant)
+  const selected = explicit ?? hint
+  if (!slots.includes(selected)) throw new Error(`Sprite palette slot ${selected} is absent from paletteSlots`)
+  return selected
+}
 
 // Converted instances may inherit these values through Prototype's get trap;
 // spreading the descriptor would copy only its sparse instance overrides.
@@ -12,7 +50,7 @@ interface SpriteMeta { frameRate: number; animated?: boolean; triggerFrame?: num
 function snapshotVisual(source: Record<string, unknown>): VisualClass {
   const visual: VisualClass = {}
   for (const key of ['type', 'name', 'category', 'subcat', 'number', 'race', 'gender', 'armor', 'shield', 'weapon',
-    'animation', 'version', 'side', 'stage', 'frame', 'rotation', 'part', 'display', 'layer', 'flipped']) {
+    'animation', 'version', 'side', 'stage', 'frame', 'rotation', 'part', 'display', 'layer', 'flipped', 'variant', 'palette']) {
     const value = source[key]
     if (value !== undefined) visual[key] = value
   }
@@ -267,9 +305,10 @@ export default class Sprite {
     if (!Utils.isObject(source) || source.type === undefined) throw new Error('Sprite descriptor requires a type')
     // Preserve the caller's live direction field through stage's setter while
     // keeping the loaded asset's identity independent of later source changes.
-    const visual = snapshotVisual(source), type = Gfx.Types.get(visual.type as string), variant = 0
+    const visual = snapshotVisual(source), type = Gfx.Types.get(visual.type as string)
     if (!type) throw new Error(`Unsupported sprite type: ${String(visual.type)}`)
     const path = GfxPathBuilder.build(visual)
+    let variant = 0
     const current = () => revision === this.loadRevision && !this.iso.destroyed
     let selectedFrame = initialFrame ?? visual.frame ?? 0
     if (type === Gfx.Types.Portal && this.portalStateFrame !== undefined) selectedFrame = this.portalStateFrame
@@ -277,6 +316,7 @@ export default class Sprite {
     let timing = { frameRate: 0, triggerFrame: null as number | null, animated: false }
     let texture: ReturnType<Spritesheet['getTextureByIndex']>
     if (type === Gfx.Types.Tile) {
+      variant = selectPalette(visual, null, true)
       const frameKey = `${path}/${variant}/${visual.stage}/Sprite.gif`
       texture = this.getSpritesheetByKey('tiles')?.textures[frameKey] ?? null
       if (!texture) throw new Error(`Missing tile atlas frame: ${frameKey}`)
@@ -288,10 +328,15 @@ export default class Sprite {
       // Validate extension before any image load, including malformed metadata.
       const imageExtension = raw.imageExtension ?? (AGate.Const as { Sprite?: { DefaultExt?: string } })?.Sprite?.DefaultExt ?? 'gif'
       if (!['gif', 'png'].includes(imageExtension)) throw new Error(`Unsupported sprite image extension: ${imageExtension}`)
+      variant = selectPalette(visual, raw, type === Gfx.Types.Roof)
       const variantPath = `${spritePath}/${variant}`, keyPrefix = `${path}/${variant}`
       const stageDirs = await this.assetLoader.findDirs(variantPath)
       if (!current()) return
-      for (const [stageName] of stageDirs) {
+      // ZIP listings are maps; loose exported atlases return directory paths.
+      const stageNames = Array.isArray(stageDirs)
+        ? stageDirs.map(directory => directory.replace(/\\/g, '/').replace(/\/+$/, '').split('/').at(-1)!)
+        : [...stageDirs.keys()]
+      for (const stageName of stageNames) {
         const name = String(stageName), assetKey = `${keyPrefix}/${name}`
         const spritesheet = this.getSpritesheetByKey(assetKey) ?? await this.loadSpritesheet(assetKey, {
           texture: `${variantPath}/${name}/Sprite.${imageExtension}`, data: `${variantPath}/${name}/Stage.json`, stageName: name,
@@ -319,7 +364,7 @@ export default class Sprite {
     if (!current()) return
     this.meta = visual; this.visualSource = source
     if (this.pendingDirection !== null) this.visualSource.stage = this.pendingDirection
-    this.path = path; this.variant = variant; this.stages = stages; this.variants = [stages]
+    this.path = path; this.variant = variant; this.stages = stages; this.variants = []; this.variants[variant] = stages
     this.frameRate = timing.frameRate; this.triggerFrame = timing.triggerFrame; this.animated = timing.animated
     if (type !== Gfx.Types.Portal) this.portalStateFrame = undefined
     this.frame = selectedFrame; this.animationPosition = selectedFrame; this.totalElapsed = 0; this.firstAnimationAdvance = true

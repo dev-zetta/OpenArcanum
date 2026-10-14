@@ -18,6 +18,13 @@ export interface VisualClass {
   stage?: string | number
   frame?: number
   rotation?: number
+  /** Historical converted palette hint. Legacy atlases still display slot 0;
+   * atlases declaring paletteSlots honor this original slot ID. Roof variant
+   * bookkeeping and the global tile atlas remain separate. */
+  variant?: number
+  /** Explicit original palette slot 0..3, overriding variant. Nonzero slots
+   * require an atlas paletteSlots declaration; roofs/tiles currently use 0. */
+  palette?: number
   [key: string]: unknown
 }
 export interface VisualRender { alpha?: number; color?: string | number; scale?: string | number; flags: Flags }
