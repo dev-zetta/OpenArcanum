@@ -244,7 +244,7 @@ test('socket attribute purchases spend one point, preserve eight private attribu
     assert.equal(saved.ok, true, saved.message)
     const document = JSON.parse(await fs.readFile(context.server.checkpointStore.filename, 'utf8'))
     assert.equal(document.version, 11)
-    assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-doors-v15')
+    assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-waypoints-v16')
     assert.deepEqual(document.character.history, wanted.map(statId => ({ kind: 'attribute', statId })))
     assert.deepEqual(document.character.attributes, Object.fromEntries(ATTRIBUTE_IDS.map(id => [id, wanted.includes(id) ? 9 : 8])))
     const late = await context.connect('observer'); publicState((await join(late)).snapshot)

@@ -72,5 +72,5 @@ node examples/perception-workshop/generate.cts
 Code, data and artwork are GPL-3.0-or-later. The manifest declares the complete
 owned file set. The launcher selects this fixed module; a general external mod
 loader remains future work. Current checkpoints use schema **11**, AI state
-version **4**, rules `movement-doors-ownership-attributes-weight-scripts-ai-doors-v15`
+version **4**, rules `movement-doors-ownership-attributes-weight-scripts-ai-waypoints-v16`
 and protocol **3**. Previous development saves are incompatible.

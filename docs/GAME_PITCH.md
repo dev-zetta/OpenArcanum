@@ -56,7 +56,7 @@ future work.
 The first [hybrid AI implementation](AI.md) adds an explicitly owned workshop
 patroller. Utility selects patrol, return-to-post or idle; small behavior trees
 retain navigation and waits. The authoritative server owns occupancy and task
-state, with protocol 3 and schema 11 / rules v15 persistence. The same pre-owned
+state, with protocol 3 and schema 11 / rules v16 persistence. The same pre-owned
 patroller adds private owner-only Follow, Wait and Patrol orders; companion
 validation passes automated and native Linux checks. Recruitment, original hostility/perception/followers and combat
 behavior remain unfinished.
@@ -105,10 +105,10 @@ name. The workshop explicitly names its token, keepsake and pebble; module-speci
 identification services and full examination remain unfinished.
 One manual checkpoint using schema 11 saves position, managed doors, supported
 reciprocal item ownership, the owned quest journal and its XP/level/CP, purchased attributes and ordered history. Current rules
-`movement-doors-ownership-attributes-weight-scripts-ai-doors-v15` validate the known owners,
+`movement-doors-ownership-attributes-weight-scripts-ai-waypoints-v16` validate the known owners,
 complete item set, reachable sparse slots and consistent quest/progression states before applying
 a load, including legitimate holes left by Put; unknown original metadata remains untouched. Only the
-current schema 11/rules v15 contract is accepted. Opted-in NPC poses, intentions
+current schema 11/rules v16 contract is accepted. Opted-in NPC poses, intentions
 and execution progress share the saved script clock. An authored key door can restore
 an open pose after the key is put away when the fixed verified attainable key
 universe establishes that state.
@@ -181,3 +181,7 @@ refunds and complete character advancement remain unfinished.
 This is the first local authority foundation: one controlled actor, a fixed development speed and read-only observer synchronization. It does not yet supply original world time, complete campaign saving, playable co-op or MMORPG operation. Original combat, complete dialogue/script coverage, campaign quests, full inventory rules, character progression, followers, travel and campaign persistence remain substantial implementation work. M2, the complete roleplaying slice, remains open. Only Linux has been exercised in the current validation. The next success is a complete authoritative roleplaying slice, followed by a shared session that proves the same consequences to two controlled clients.
 
 Manual links refer to the private local conversion and use physical PDF page numbers. That conversion and the original game's content are not part of the public source distribution. This pitch is an authored proposal; the [roadmap](FEATURE_ROADMAP.md) separates manual-derived baseline features from new product decisions.
+
+The first original NPC patrol adaptation opts in two reviewed Bates guards,
+preserving recovered route order and house-purchase heartbeat control. Original
+combat, sleep/calendar agendas and general campaign NPC coverage remain ahead.

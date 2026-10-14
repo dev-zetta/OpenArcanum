@@ -21,11 +21,17 @@ Original SCR files now import into editable, named TypeScript functions through 
 The first [hybrid NPC AI slice](docs/AI.md) uses Utility selection and small
 behavior trees for the owned patroller's return-to-post, patrol and waits.
 The server owns its movement, collision, cancellation and saved task progress.
-Protocol 3 and checkpoint schema 11 / rules v15 include opted-in NPC state.
+Protocol 3 and checkpoint schema 11 / rules v16 include opted-in NPC state.
 The same pre-owned patroller now accepts private owner-only Follow, Wait and
 Patrol orders, with saved order/spacing behavior. Companion validation passes automated and native Linux checks.
 Recruitment, original followers, combat and original AI fidelity remain ahead.
 [AI research](docs/AI_RESEARCH.md) explains the choice.
+
+With the reviewed private waypoint catalog installed, the two original Bates
+guards now patrol their recovered routes, including blocked waypoint tiles
+with a three-tile arrival radius. Their original heartbeat still controls
+permission and house-purchase removal. See [original patrols](docs/AI.md#reviewed-original-waypoint-patrols).
+Full agendas, hostility and combat remain unfinished.
 
 The separate [Perception workshop](examples/perception-workshop/README.md) adds
 owned tile line of sight, wall/closed-door occlusion and remembered-position
@@ -37,7 +43,7 @@ Perception, stealth and hostility remain unfinished.
 The sentinel now accepts owner-only Follow/Wait/Patrol orders and can open
 supported ordinary doors when its authored AI packet permits it. Unlock and
 Use hooks execute with NPC identities and transactional rollback. Current
-checkpoints use schema 11 / rules v15; automated tests and native Linux checks pass. See [NPC door traversal](docs/AI.md#npc-door-traversal).
+checkpoints use schema 11 / rules v16; automated tests and native Linux checks pass. See [NPC door traversal](docs/AI.md#npc-door-traversal).
 
 | Area | Present in the source | Work remaining |
 | --- | --- | --- |

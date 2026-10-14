@@ -53,7 +53,7 @@ load, stop and other invalidating actions discard the transient conversation;
 the client refreshes the private view instead of deciding a quest outcome.
 
 Current checkpoints use schema 11 and
-`movement-doors-ownership-attributes-weight-scripts-ai-doors-v15`. They restore the validated quest journal
+`movement-doors-ownership-attributes-weight-scripts-ai-waypoints-v16`. They restore the validated quest journal
 and its XP/level/unspent CP, attributes and ordered purchase/reward history
 with actor position, doors and supported ownership
 in one load. A reward inconsistent with the saved quest states rejects the load.

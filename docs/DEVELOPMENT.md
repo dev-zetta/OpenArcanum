@@ -94,12 +94,23 @@ headless loading, door/wall opacity, a safe bypass and cover. The preceding
 perception delivery passed automated/native Linux checks with 98 generated
 files. The companion/door extension passes automated tests and native Linux checks. Current
 checkpoints require schema 11, rules
-`movement-doors-ownership-attributes-weight-scripts-ai-doors-v15` and AI
+`movement-doors-ownership-attributes-weight-scripts-ai-waypoints-v16` and AI
 subdocument version 4; protocol 3 is unchanged. Sightings and remembered targets
 stay on the authority. Public NPC poses still lack interest/visibility filtering.
 [AI policy](AI.md#owned-perception-and-investigation) distinguishes this owned
 foundation from unimplemented original Perception, facing, lighting, invisibility,
 prowling, hostility and combat.
+
+## Reviewed original guard patrols
+
+The optional `rules/OriginalWaypointProfiles.json` catalog explicitly binds
+reviewed NPCs to their loaded original waypoint lists. No original AI is enabled
+merely by numeric AI packet or waypoint data. The local Bates catalog activates
+two guards; [AI documentation](AI.md#reviewed-original-waypoint-patrols) gives the
+schema, evidence and limits. Start the default local map to observe them, or run
+`npm run smoke:original-ai` for native movement/pause/checkpoint verification.
+Checkpoints remain schema 11 / AI state 4; rules v16 rejects old-rule files.
+Retail data, the local binding catalog and evidence remain private.
 
 ## NPC door traversal
 
@@ -1271,7 +1282,7 @@ including the player template and loose-file overlays. ZIP timestamps and
 client texture archives do not affect it. Loaded filenames are relative to the
 data root, so relocating identical data preserves identity. A different map,
 rules version or simulation-content identity is rejected. The current rules
-identity is `movement-doors-ownership-attributes-weight-scripts-ai-doors-v15`, using document schema version 11.
+identity is `movement-doors-ownership-attributes-weight-scripts-ai-waypoints-v16`, using document schema version 11.
 Protocol 3 replicates opted-in NPC poses; [AI integration](AI.md) describes its
 clock, cancellation and candidate-occupancy restore boundary.
 Only current development saves are supported; old-rule hashes, compatibility

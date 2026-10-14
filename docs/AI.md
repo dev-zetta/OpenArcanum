@@ -104,6 +104,7 @@ The workshop's owned profile is:
 | --- | --- |
 | `id`, `objectId` | Unique profile ID and unique known NPC source path; the instance opt-in must match. IDs use `module:name` with lowercase names. |
 | `home`, `waypoints` | Integer tile pairs on present, nonblocked terrain. There are 1–64 waypoints, each within the home leash. Dynamic occupants can still block a valid destination at runtime. |
+| `waypointArrivalRadius`, `initialWaypointIndex` | Optional integer radius in `[0, 3]` (Chebyshev), default 0, and initial route index, default 0. Exact authored routes keep their prior behavior. Nonzero-radius routes may have a blocked exact goal but require a present reachable approach tile within the home leash. |
 | `stepGameMs` | Integer game milliseconds per tile, 80–600,000, divisible by 8. |
 | `waypointWaitGameMs`, `minCommitGameMs` | Integer game milliseconds in `[0, 600000]`. |
 | `thinkGameMs` | Integer game milliseconds in `[80, 600000]` between ordinary reconsiderations/retries. |
@@ -140,7 +141,7 @@ releases its reservation and stops that NPC with a diagnostic. Navigation
 failure enters a bounded retry/cooldown path. Cancellation runs action cleanup
 and removes pending movement rather than retaining an invisible reservation.
 
-An NPC cannot continue while Off, Destroyed, inventory-owned, faulted, outside
+An NPC cannot continue while Off, DontDraw, Destroyed, inventory-owned, faulted, outside
 the current map or actively owned by the current conversation. These authority
 gates cancel its current tree and segment. A later permitted tick can reconsider
 nonfaulted behavior. Pool reuse clears instance-only `aiProfile` declarations,
@@ -248,7 +249,7 @@ guide quest or original script attachment; the Inventory workshop's 135
 generated files remain unchanged.
 
 The current persistence contract is checkpoint schema **11**, rules
-`movement-doors-ownership-attributes-weight-scripts-ai-doors-v15`, and AI
+`movement-doors-ownership-attributes-weight-scripts-ai-waypoints-v16`, and AI
 subdocument version **4**. Sightings, generations and sensing deadlines share
 the saved logical clock. Restore validates target identities, bounded times and
 memory against current profiles before applying placement. Diagnostics and saved
@@ -385,7 +386,7 @@ recheck their actual range, target, possession and other current preconditions;
 this revision window is not permission to use stale gameplay facts.
 
 Checkpoint schema **11**, rules
-`movement-doors-ownership-attributes-weight-scripts-ai-doors-v15`, saves NPC positions,
+`movement-doors-ownership-attributes-weight-scripts-ai-waypoints-v16`, saves NPC positions,
 intent/target, waypoint progress, tree memory, movement segments, perception
 memory and due times alongside the shared script clock and existing script RNG/timers. The first AI
 slice uses stable ties and no random selection; it introduces no separate AI RNG.
@@ -523,3 +524,72 @@ screenshot and `verification-summary.json` are private under
 `local-data/test-results/2026-10-14-npc-doors/`. Static original binary evidence
 supports the reviewed permission and hook branches; original lock exceptions,
 party keys, full animations and campaign parity still need reference witnesses.
+
+
+## Reviewed original waypoint patrols
+
+`rules/OriginalWaypointProfiles.json` is an optional private opt-in catalog.
+The adapter reads the loaded NPC's original waypoint list, current index and
+standpoints; it does not rewrite converted assets or assign `Npc.aiProfile`.
+An absent catalog activates no original NPCs. A binding names one known NPC,
+with modern engine pacing and a bounded home leash:
+
+```json
+{
+  "format": "openarcanum-original-waypoint-profiles",
+  "version": 1,
+  "bindings": [{
+    "id": "example:guard-route",
+    "objectId": "Example map/Sector/0/0/Npc/example-guard.json",
+    "stepGameMs": 1600,
+    "thinkGameMs": 800,
+    "leash": 32
+  }]
+}
+```
+
+The first adapter supports actors with both day and night waypoint flags,
+matching day/night standpoints and a current-map route. Unsupported schedules,
+cross-map travel, invalid indices and conflicting authored bindings reject
+loading. Original waypoint order and duplicate points are preserved. `Npc.wait`
+is follower wait/disband data and does not become a patrol dwell time.
+
+The supplied executable at `0x4ACBB0` advances the current index once, wrapping,
+when `location_dist` is at most three, then moves toward the next point with
+that radius. Executable `location_dist` at `0x4B96F0` returns Chebyshev distance.
+Radius patrols therefore advance at most once per reconsideration; they do not
+skip every nearby or duplicated point in a loop. A single bounded multi-goal
+search finds an approach tile inside the radius and home leash, preserving
+normal collision, corner and door checks. The saved logical target remains the
+original point, independently of the transient approach tile.
+
+The local reviewed catalog binds only Bates guards ending `E505FDB4` and
+`E505FDB5`, using their recovered three-point routes and heartbeat `2894`.
+The shared `pcBoughtBatesHouse` flag still turns them Off and removes their
+heartbeat; hard gates stop movement and release reservations. Route index,
+selected target, tree progress and fractional movement use the existing AI
+state version 4 / checkpoint schema 11. Rules v16 and loaded catalogs change
+content identity and reject previous-rule checkpoints; protocol 3 still
+publishes only poses. The 1,600 game-ms step / 800 game-ms reconsideration values
+are explicit development pacing, not recovered original speed.
+
+Run `npm run smoke:original-ai` for the native Linux guard scenario with private
+local data. Its checks cover idle movement, original walking artwork, tile
+occupancy, observer convergence, pause, save/load and continued patrol. Owned
+adapter/kernel tests run without retail content; local original integration
+checks require the private catalog and compiled scripts. Source/provenance,
+original MOB data and executable excerpts stay ignored in `local-data/`. The
+785-test Node regression run and 94 UI cases / 804 assertions pass; nine final
+focused waypoint cases cover the reviewed checkpoint wait-stage correction.
+Strict TS7/production builds and native original/owned patrol, door, perception,
+companion, scripting, Workshop/Bates, desktop and renderer checks pass. Native
+reports have no application errors or failed requests. All 497 authored TS
+sources/declarations and 2,399 private converted scripts compile.
+
+This delivery does not implement combat despite the guards' original hostility
+flags, full NPC calendars, sleep/waking, standpoints/bed wandering, cross-map
+travel, recruitment or original path/animation/speed parity. Original first-heartbeat
+route repositioning is also unfinished; this slice preserves loaded placements
+and begins walking after the reviewed heartbeat permits it. The executable
+comparison establishes the implemented arrival/index rule; native OpenArcanum
+checks do not constitute a Wine behavior comparison.

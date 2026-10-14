@@ -13,6 +13,22 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-14
 
+- Added an explicit original-waypoint adapter for the two reviewed Bates guards.
+  It derives routes, original initial index and matching standpoints from loaded
+  NPC data without editing assets. Executable-backed radius-three Chebyshev
+  arrival and single index advancement preserve duplicate points; a bounded
+  multi-goal path search supports blocked exact goal tiles. Heartbeat permissions
+  and house-purchase Off/removal remain authoritative. Rules v16 changes content
+  identity; schema 11 / AI state 4 / protocol 3 remain unchanged. Full calendars,
+  sleep, hostility, combat and original movement-speed parity remain unfinished.
+  Validation: the 785-test Node regression run, 94 UI cases / 804 assertions,
+  strict TS7 and production builds pass. Final checkpoint validation adds a
+  ninth focused waypoint case. Native original/owned patrol, door, perception,
+  companion, scripting, Workshop/Bates, desktop lifecycle and renderer checks
+  pass with zero application errors or failed requests.
+  See [original patrols](docs/AI.md#reviewed-original-waypoint-patrols).
+
+
 - Added bounded NPC traversal of ordinary unlocked doors, using an explicit
   original-packet D17 capability and shared server actions. Unlock then Use
   execute with NPC triggerer/extra identities in one rollback-capable script

@@ -85,7 +85,7 @@ keepsake, token and key retain stable IDs and reciprocal ownership; the actor
 still starts empty. No original game data is required.
 
 Current checkpoints use document schema 11 and rules
-`movement-doors-ownership-attributes-weight-scripts-ai-doors-v15`. They persist the same complete door poses and
+`movement-doors-ownership-attributes-weight-scripts-ai-waypoints-v16`. They persist the same complete door poses and
 supported reciprocal ownership. An open door can be saved after its key is put
 away: restore checks whether the immutable supported key universe could supply
 access, rather than requiring the current actor to hold it. Unsupported doors

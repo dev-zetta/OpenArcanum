@@ -61,7 +61,7 @@ export interface AiDoorTarget { id: string; location: Position }
 /** Server-only navigation/action capabilities. Planning never changes collision. */
 export interface AiDoorNavigation {
   canPlan(actor: AuthorityEntity, x: number, y: number): boolean
-  findPath(actor: AuthorityEntity, origin: Position, target: Position, canOpen: boolean): Position[]
+  findPath(actor: AuthorityEntity, origin: Position, target: Position, canOpen: boolean, arrivalRadius?: number, canTraverse?: (x: number, y: number) => boolean): Position[]
   doorAt(actor: AuthorityEntity, x: number, y: number): AiDoorTarget | null
   ensureOpen(actor: AuthorityEntity, door: AiDoorTarget): Outcome<{ opened: boolean }>
 }

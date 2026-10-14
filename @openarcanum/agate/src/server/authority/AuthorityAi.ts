@@ -5,6 +5,7 @@ import { compileBehaviorTree, createTreeMemory, tickBehaviorTree, abortBehaviorT
 import { exactKeys, integer, validPosition, position, samePosition, type AuthorityMap, type AuthorityEntity,
   failure, type Outcome, type Position, type Transaction, type AuthorityTile, type AiDoorNavigation, type AiDoorTarget } from './AuthorityTypes'
 import { prepareOwnWrites } from './InventoryOwnership'
+import { findAiDoorPath } from './AiDoorPath'
 import { hasTileLineOfSight } from '../../shared/ai/LineOfSight'
 
 interface PerceptionProfile { targetIds: string[]; range: number; senseGameMs: number; lastSeenGameMs: number; investigateWaitGameMs: number }
@@ -13,6 +14,7 @@ interface Sighting { targetId: string; position: Position; seenAtMs: number; exp
 interface Profile {
   id: string; objectId: string; home: Position; waypoints: Position[]; stepGameMs: number;
   waypointWaitGameMs: number; thinkGameMs: number; leash: number; switchMargin: number; minCommitGameMs: number
+  waypointArrivalRadius?: number; initialWaypointIndex?: number
   companion?: { ownerId: string; label: string; followDistance: number; commandRange: number }
   perception?: PerceptionProfile
 }
@@ -45,6 +47,10 @@ function invalid(message: string): never { throw new Error(`Invalid AI state: ${
 const PROFILE_KEYS = ['id', 'objectId', 'home', 'waypoints', 'stepGameMs', 'waypointWaitGameMs', 'thinkGameMs', 'leash', 'switchMargin', 'minCommitGameMs'] as const
 const BRAIN_KEYS = ['id', 'location', 'waypointIndex', 'selection', 'memory', 'movement', 'pendingDoor', 'nextThinkMs', 'blockedUntilMs', 'fault', 'order', 'followSearchOffset',
   'lastSeen', 'visible', 'nextSenseMs', 'consumedGeneration', 'sightingGeneration'] as const
+function patrolDwelling(memory: BehaviorTreeMemory): boolean {
+  const visit = memory.active['patrol.visit']
+  return !!memory.active['patrol.wait'] || (visit?.kind === 'sequence' && visit.cursor === 1)
+}
 const sightingKey = (sighting: Sighting) => `sighting:${sighting.targetId}:${sighting.generation}`
 
 function trees(profile: Profile): ReadonlyMap<string, Tree> {
@@ -73,19 +79,23 @@ export default class AuthorityAi {
   private clockMs = 0
   private disposed = false
   private readonly leaders: ReadonlyMap<string, AuthorityEntity>
+  private readonly reviewedBindings: ReadonlyMap<string, string>
   constructor(private readonly map: AuthorityMap, rules: unknown, leaders: ReadonlyMap<string, AuthorityEntity> = new Map(),
-    private readonly isOpaque?: (x: number, y: number) => boolean, private readonly navigation?: AiDoorNavigation) {
+    private readonly isOpaque?: (x: number, y: number) => boolean, private readonly navigation?: AiDoorNavigation, reviewedBindings: ReadonlyMap<string, string> = new Map()) {
     this.leaders = new Map(leaders)
+    this.reviewedBindings = new Map(reviewedBindings)
+    for (const [objectId, profileId] of this.reviewedBindings) if (typeof objectId !== 'string' || !objectId.length ||
+      typeof profileId !== 'string' || !profileId.length) invalid('reviewed profile binding')
     const objects = new Map([...map.entityManager.entities.values()].filter(entity => entity.sourcePath).map(entity => [entity.sourcePath, entity]))
     if (rules === null) {
-      if ([...objects.values()].some(entity => entity.npc?.aiProfile)) invalid('NPC opts into an absent profile catalog')
+      if (this.reviewedBindings.size || [...objects.values()].some(entity => entity.npc?.aiProfile)) invalid('NPC opts into an absent profile catalog')
       return
     }
     if (!exactKeys(rules, ['format', 'version', 'profiles']) || rules.format !== 'openarcanum-ai-profiles' || rules.version !== 1 ||
       !Array.isArray(rules.profiles) || rules.profiles.length > 128) invalid('profile catalog')
     const ids = new Set<string>()
     for (const raw of rules.profiles) {
-      const profileKeys = [...PROFILE_KEYS, ...['companion', 'perception'].filter(field => raw && typeof raw === 'object' && Object.hasOwn(raw, field))]
+      const profileKeys = [...PROFILE_KEYS, ...['companion', 'perception', 'waypointArrivalRadius', 'initialWaypointIndex'].filter(field => raw && typeof raw === 'object' && Object.hasOwn(raw, field))]
       if (!exactKeys(raw, profileKeys) || typeof raw.id !== 'string' || !/^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$/.test(raw.id) ||
         ids.has(raw.id) || typeof raw.objectId !== 'string' || this.agents.has(raw.objectId) || !validPosition(raw.home) ||
         !Array.isArray(raw.waypoints) || raw.waypoints.length < 1 || raw.waypoints.length > 64 || !raw.waypoints.every(validPosition) ||
@@ -93,6 +103,8 @@ export default class AuthorityAi {
         ((raw.stepGameMs as number) % 8) !== 0 || (raw.stepGameMs as number) < 80 || (raw.thinkGameMs as number) < 80 || !integer(raw.leash) || raw.leash < 1 || raw.leash > 32 ||
         typeof raw.switchMargin !== 'number' || !Number.isFinite(raw.switchMargin) || raw.switchMargin < 0 || raw.switchMargin > 1) invalid('profile definition')
       const profile = clone(raw) as unknown as Profile, entity = objects.get(profile.objectId)
+      if ((Object.hasOwn(raw, 'waypointArrivalRadius') && (!integer(profile.waypointArrivalRadius) || profile.waypointArrivalRadius < 0 || profile.waypointArrivalRadius > 3)) ||
+        (Object.hasOwn(raw, 'initialWaypointIndex') && (!integer(profile.initialWaypointIndex) || profile.initialWaypointIndex < 0 || profile.initialWaypointIndex >= profile.waypoints.length))) invalid('waypoint arrival or initial index')
       if (Object.hasOwn(raw, 'companion')) {
         const companion = raw.companion
         if (!exactKeys(companion, ['ownerId', 'label', 'followDistance', 'commandRange']) ||
@@ -114,19 +126,20 @@ export default class AuthorityAi {
           !integer(perception.investigateWaitGameMs) || perception.investigateWaitGameMs < 0 || perception.investigateWaitGameMs > 600000 ||
           typeof isOpaque !== 'function') invalid('perception definition or opacity provider')
       }
-      if (!entity || entity.map !== map || entity.base.type !== 'Npc' || entity.npc?.aiProfile !== profile.id ||
+      if (!entity || entity.map !== map || entity.base.type !== 'Npc' || !this.profileBound(entity, profile) ||
         entity.base.flags.hasAny(['Inventory', 'Destroyed']) || distance(position(entity), profile.home) > 32) invalid('profile object')
-      for (const target of [profile.home, ...profile.waypoints]) {
+      for (const [index, target] of [profile.home, ...profile.waypoints].entries()) {
         const tile = map.getTile(...target)
-        if (!this.inBounds(target) || !tile?.type || tile.blocked || distance(target, profile.home) > profile.leash) invalid('profile destination')
+        if (!this.inBounds(target) || !tile?.type || (tile.blocked && (index === 0 || !profile.waypointArrivalRadius)) || distance(target, profile.home) > profile.leash) invalid('profile destination')
       }
       ids.add(profile.id)
       this.agents.set(profile.objectId, { entity, profile, trees: trees(profile), evaluations: [], interruption: null,
-        brain: { id: profile.objectId, location: position(entity), waypointIndex: 0, selection: null, memory: createTreeMemory(),
+        brain: { id: profile.objectId, location: position(entity), waypointIndex: profile.initialWaypointIndex ?? 0, selection: null, memory: createTreeMemory(),
           movement: null, pendingDoor: null, nextThinkMs: 0, blockedUntilMs: 0, fault: null, order: { kind: 'patrol' }, followSearchOffset: 0,
           lastSeen: null, visible: false, nextSenseMs: 0, consumedGeneration: 0, sightingGeneration: 0 } })
     }
     for (const entity of objects.values()) if (entity.npc?.aiProfile && !this.agents.has(entity.sourcePath)) invalid('unbound profile object')
+    for (const [id, profileId] of this.reviewedBindings) if (this.agents.get(id)?.profile.id !== profileId) invalid('unbound reviewed profile')
     this.agents = new Map([...this.agents].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
   }
   private inBounds(value: Position) { return value[0] >= 0 && value[1] >= 0 && value[0] < this.map.width * 64 && value[1] < this.map.height * 64 }
@@ -166,14 +179,19 @@ export default class AuthorityAi {
     brain.lastSeen = { ...observation, seenAtMs: nowMs, expiresAtMs: nowMs + perception.lastSeenGameMs,
       generation: brain.sightingGeneration }
   }
+  private profileBound(entity: AuthorityEntity, profile: Profile): boolean {
+    const component = entity.npc?.aiProfile, reviewed = this.reviewedBindings.get(profile.objectId)
+    return !!entity.npc && (component === profile.id || reviewed === profile.id) &&
+      (component === undefined || component === profile.id) && (reviewed === undefined || reviewed === profile.id)
+  }
   private registeredAgent(agent: Agent): boolean {
     const entity = agent.entity
     return !this.disposed && this.map.entityManager.entities.get(entity.id) === entity && entity.sourcePath === agent.brain.id &&
-      entity.map === this.map && entity.base.type === 'Npc' && entity.npc?.aiProfile === agent.profile.id
+      entity.map === this.map && entity.base.type === 'Npc' && this.profileBound(entity, agent.profile)
   }
   private unavailableReason(agent: Agent): string | null {
     if (agent.brain.fault !== null) return 'The companion AI is halted'
-    if (!this.registeredAgent(agent) || agent.entity.base.flags.hasAny(['Destroyed', 'Inventory']) ||
+    if (!this.registeredAgent(agent) || agent.entity.base.flags.hasAny(['Destroyed', 'Inventory', 'DontDraw']) ||
       (agent.entity.scriptOff ?? agent.entity.base.flags.has('Off'))) return 'The companion is unavailable'
     if (!this.availableLeader(agent)) return 'The companion leader is unavailable'
     return null
@@ -225,9 +243,15 @@ export default class AuthorityAi {
     }
     return false
   }
-  private route(agent: Agent, origin: Position, target: Position): Position[] {
-    return this.navigation ? this.navigation.findPath(agent.entity, origin, target, true) :
-      this.map.pathFind.findPath(new Location(origin), new Location(target)).map(point => [point.x, point.y])
+  private patrolArrived(agent: Agent, brain: Pick<Brain, 'waypointIndex' | 'location'>, at = brain.location): boolean {
+    const target = agent.profile.waypoints[brain.waypointIndex]
+    return Math.max(Math.abs(at[0] - target[0]), Math.abs(at[1] - target[1])) <= (agent.profile.waypointArrivalRadius ?? 0)
+  }
+  private route(agent: Agent, origin: Position, target: Position, arrivalRadius = 0): Position[] {
+    const withinLeash = arrivalRadius > 0 ? (x: number, y: number) => distance([x, y], agent.profile.home) <= agent.profile.leash : undefined
+    if (this.navigation) return this.navigation.findPath(agent.entity, origin, target, true, arrivalRadius, withinLeash)
+    if (arrivalRadius > 0) return findAiDoorPath(this.map, origin, target, () => false, arrivalRadius, withinLeash)
+    return this.map.pathFind.findPath(new Location(origin), new Location(target)).map(point => [point.x, point.y])
   }
   /** Reservations remain hard collision even when the host permits a closed
    * portal to appear in a plan. Opening never permits diagonal corner cutting. */
@@ -315,13 +339,13 @@ export default class AuthorityAi {
       let doorActionProcessed = false
       const cancel = () => { brain.movement = null; brain.pendingDoor = null }
       const context = { nowMs, facts: this.facts(agent, brain, nowMs), host: { move: (): BehaviorStatus => {
-        const following = brain.selection?.intentId === 'follow', investigating = brain.selection?.intentId === 'investigate', leader = following ? this.availableLeader(agent) : null
+        const patrolling = brain.selection?.intentId === 'patrol', following = brain.selection?.intentId === 'follow', investigating = brain.selection?.intentId === 'investigate', leader = following ? this.availableLeader(agent) : null
         const leaderPosition = leader && position(leader), spacing = profile.companion?.followDistance ?? 1
         const target = following ? null : this.target(agent, brain)
         if (following && (!leaderPosition || distance(brain.location, leaderPosition) <= spacing)) {
           cancel(); return leaderPosition ? 'success' : 'failure'
         }
-        if (target && (samePosition(brain.location, target) || (investigating && distance(brain.location, target) <= 1))) { cancel(); return 'success' }
+        if (target && (patrolling ? this.patrolArrived(agent, brain) : samePosition(brain.location, target) || (investigating && distance(brain.location, target) <= 1))) { cancel(); return 'success' }
         if (brain.movement) {
           const segment = brain.movement
           if (leaderPosition && distance(segment.to, leaderPosition) < spacing) {
@@ -335,13 +359,13 @@ export default class AuthorityAi {
           if (following) brain.followSearchOffset = 0
           // Commit at most one tile per actor/tick; never catch up through a crowd.
           return leaderPosition ? (distance(brain.location, leaderPosition) <= spacing ? 'success' : 'running') :
-            target && (samePosition(brain.location, target) || (investigating && distance(brain.location, target) <= 1)) ? 'success' : 'running'
+            target && (patrolling ? this.patrolArrived(agent, brain) : samePosition(brain.location, target) || (investigating && distance(brain.location, target) <= 1)) ? 'success' : 'running'
         }
-        const path = target && !investigating ? this.route(agent, brain.location, target) : []
+        const path = target && !investigating ? this.route(agent, brain.location, target, patrolling ? profile.waypointArrivalRadius ?? 0 : 0) : []
         const next = leaderPosition ? this.followStep(agent, brain, leaderPosition, playerReserved) :
           investigating && target ? this.investigationStep(agent, brain, target, playerReserved) : path[1]
         if (!next || path.length > 128 || !validPosition(next) || Math.max(Math.abs(next[0] - brain.location[0]), Math.abs(next[1] - brain.location[1])) !== 1 ||
-          this.planningBlocked(agent, brain, next, playerReserved)) {
+          this.planningBlocked(agent, brain, next, playerReserved) || (patrolling && !!profile.waypointArrivalRadius && distance(next, profile.home) > profile.leash)) {
           cancel(); brain.blockedUntilMs = nowMs + profile.thinkGameMs; agent.interruption = 'no-safe-route'; return 'failure'
         }
         if (brain.pendingDoor) {
@@ -359,7 +383,7 @@ export default class AuthorityAi {
             brain.blockedUntilMs = nowMs + profile.thinkGameMs; agent.interruption = `door:${result.code}`; return 'failure'
           }
           // Scripts may remove, disable or replace this NPC or its heartbeat.
-          if (!this.registeredAgent(agent) || entity.base.flags.hasAny(['Destroyed', 'Inventory']) ||
+          if (!this.registeredAgent(agent) || entity.base.flags.hasAny(['Destroyed', 'Inventory', 'DontDraw']) ||
             (entity.scriptOff ?? entity.base.flags.has('Off')) || !canRun(brain.id)) {
             cancel(); agent.interruption = 'authority-gate'; return 'failure'
           }
@@ -386,7 +410,7 @@ export default class AuthorityAi {
           brain.lastSeen = null; brain.visible = false
           if (brain.selection?.intentId === 'investigate') interrupt(reason)
         }
-        const allowed = brain.fault === null && this.registeredAgent(agent) && !entity.base.flags.hasAny(['Destroyed', 'Inventory']) &&
+        const allowed = brain.fault === null && this.registeredAgent(agent) && !entity.base.flags.hasAny(['Destroyed', 'Inventory', 'DontDraw']) &&
           !(entity.scriptOff ?? entity.base.flags.has('Off')) && canRun(brain.id) &&
           (brain.order.kind !== 'follow' || this.availableLeader(agent) !== null)
         if (!allowed) {
@@ -403,6 +427,16 @@ export default class AuthorityAi {
           if (brain.selection?.intentId === 'investigate' && (!this.facts(agent, brain, nowMs).investigation ||
             !brain.lastSeen || brain.selection.targetKey !== sightingKey(brain.lastSeen))) interrupt('sighting-changed')
           if (nowMs >= brain.nextThinkMs || brain.selection === null) {
+            // Original waypoint reconsideration advances at most once, before
+            // choosing a new goal. Do not collapse duplicate/overlapping points
+            // or interrupt an authored dwell that is already in progress.
+            if (profile.waypointArrivalRadius && brain.order.kind === 'patrol' && nowMs >= brain.blockedUntilMs && distance(brain.location, profile.home) <= profile.leash &&
+              (!brain.selection || ['patrol', 'idle'].includes(brain.selection.intentId)) &&
+              !patrolDwelling(brain.memory) && this.patrolArrived(agent, brain)) {
+              if (brain.selection) abortBehaviorTree(agent.trees.get(brain.selection.intentId)!, brain.memory, context, 'waypoint-arrived')
+              brain.selection = null; brain.memory = createTreeMemory(); cancel()
+              brain.waypointIndex = (brain.waypointIndex + 1) % profile.waypoints.length
+            }
             const facts = this.facts(agent, brain, nowMs), score = (value: number) => [{ id: 'priority', weight: 1, score: () => value }]
             agent.evaluations = evaluateUtility<Facts, Position>([
               { intentId: 'return-to-post', targetKey: key(profile.home), target: profile.home,
@@ -424,7 +458,7 @@ export default class AuthorityAi {
             const intent = brain.selection.intentId
             const result = tickBehaviorTree(agent.trees.get(intent)!, brain.memory, context, { nodeBudget: 32 })
             if (result.status !== 'running') {
-              if (result.status === 'success' && intent === 'patrol' && samePosition(brain.location, profile.waypoints[brain.waypointIndex])) brain.waypointIndex = (brain.waypointIndex + 1) % profile.waypoints.length
+              if (result.status === 'success' && intent === 'patrol' && !profile.waypointArrivalRadius && samePosition(brain.location, profile.waypoints[brain.waypointIndex])) brain.waypointIndex = (brain.waypointIndex + 1) % profile.waypoints.length
               if (result.status === 'success' && intent === 'investigate' && brain.lastSeen) brain.consumedGeneration = brain.lastSeen.generation
               brain.selection = null; brain.memory = createTreeMemory(); cancel(); brain.nextThinkMs = nowMs + profile.thinkGameMs
             }
@@ -495,6 +529,7 @@ export default class AuthorityAi {
         distance(perception.lastSeen.position, profile.home) > profile.leash || distance(raw.location, profile.home) > profile.leash)) invalid('checkpoint investigation')
       const memory = selection ? validateTreeMemory(agent.trees.get(selection.intentId)!, raw.memory, clockMs) : validateTreeMemory(agent.trees.get('idle')!, raw.memory, clockMs)
       if (!selection && Object.keys(memory.active).length) invalid('orphaned task progress')
+      if (patrolDwelling(memory) && !this.patrolArrived(agent, { waypointIndex: raw.waypointIndex, location: raw.location })) invalid('checkpoint waypoint wait')
       if (raw.movement !== null) {
         const segment = raw.movement
         if (!exactKeys(segment, ['from', 'to', 'startedAtMs']) || !validPosition(segment.from) || !validPosition(segment.to) || !this.inBounds(segment.to) ||
@@ -502,7 +537,7 @@ export default class AuthorityAi {
           !integer(segment.startedAtMs) || segment.startedAtMs < 0 || segment.startedAtMs > clockMs || clockMs - segment.startedAtMs >= profile.stepGameMs ||
           !selection || !['return-to-post', 'patrol', 'follow', 'investigate'].includes(selection.intentId) ||
           !Object.keys(memory.active).some(id => id === 'return.move' || id === 'patrol.move' || id === 'follow.move' || id === 'investigate.move') ||
-          (selection.intentId === 'investigate' && distance(segment.to, profile.home) > profile.leash)) invalid('checkpoint movement')
+          ((selection.intentId === 'investigate' || (selection.intentId === 'patrol' && !!profile.waypointArrivalRadius)) && distance(segment.to, profile.home) > profile.leash)) invalid('checkpoint movement')
         reservations.push([...segment.to])
       }
       if (raw.pendingDoor !== null) {
@@ -512,7 +547,7 @@ export default class AuthorityAi {
           !selection || !['return-to-post', 'patrol', 'follow', 'investigate'].includes(selection.intentId) ||
           pending.intentId !== selection.intentId || pending.targetKey !== selection.targetKey || distance(raw.location, pending.location) !== 1 || raw.movement !== null ||
           !Object.keys(memory.active).some(id => id === 'return.move' || id === 'patrol.move' || id === 'follow.move' || id === 'investigate.move') ||
-          (selection.intentId === 'investigate' && distance(pending.location, profile.home) > profile.leash)) invalid('checkpoint pending door')
+          ((selection.intentId === 'investigate' || (selection.intentId === 'patrol' && !!profile.waypointArrivalRadius)) && distance(pending.location, profile.home) > profile.leash)) invalid('checkpoint pending door')
       }
       if (raw.fault !== null && (selection || raw.movement || raw.pendingDoor)) invalid('faulted active brain')
       candidates.set(raw.id, clone({ ...raw, selection, memory, order, ...perception }) as unknown as Brain)

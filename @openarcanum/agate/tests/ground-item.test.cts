@@ -292,7 +292,7 @@ test('checkpoint schema8 restores ground/held/container ownership, visibility, c
   assert.equal((await first.command('save')).ok, true)
   const bytes = await fs.readFile(checkpointPath, 'utf8'), saved = JSON.parse(bytes)
   assert.equal(saved.version, 11)
-  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-doors-v15')
+  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-waypoints-v16')
   assert.deepEqual(saved.ownership.items.find(row => row.id === GROUND_ITEM_ID), { id: GROUND_ITEM_ID, parent: null, groundLocation: [5, 5] })
   assert.equal(transferGround(first, 'pickup').ok, true)
   assert.equal((await first.command('load')).ok, true)

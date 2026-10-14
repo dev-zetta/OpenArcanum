@@ -48,11 +48,20 @@ The next bounded extension reads original packet D17 permissions through
 `rules/AiPackets.json` and lets eligible opted-in NPCs open ordinary unlocked
 doors through shared authoritative actions. Static comparison with the supplied
 EXE confirmed the packet/can-open/attempt-open branches and Unlock/Use identity
-conventions. The current contract is schema 11 / rules
+conventions. That delivery used schema 11 / rules
 `movement-doors-ownership-attributes-weight-scripts-ai-doors-v15`, AI state 4 and
 protocol 3. Automated tests and native Linux checks pass. Original lock bypass,
 party keys, waypoint/standpoint agendas and combat remain future work; see
 [NPC door traversal](AI.md#npc-door-traversal).
+
+The reviewed original waypoint extension now adapts two Bates guards without
+rewriting their assets. Supplied EXE bytes confirm a Chebyshev arrival radius of
+three and one index advance per check, including wrap and duplicate points.
+Both actors enable day and night routes; broader calendars remain unsupported.
+A bounded multi-goal search handles blocked exact waypoint tiles. Rules v16
+changes content identity while retaining schema 11 / AI state 4 / protocol 3.
+[Original patrol scope](AI.md#reviewed-original-waypoint-patrols) distinguishes
+this static evidence and native engine witness from original-game behavior parity.
 
 **Recommended direction: Utility AI selects an intent and its target; small
 behavior trees execute that intent through authoritative game operations.**

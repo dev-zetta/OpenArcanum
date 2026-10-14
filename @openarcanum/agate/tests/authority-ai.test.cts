@@ -109,7 +109,7 @@ test('idle-server updates return an NPC to its post, then patrol with saved tree
   assert.ok(ai.diagnostics()[0].scores.length > 0)
 })
 test('script, Off and destroyed hard gates cancel movement immediately and release reservations', () => {
-  for (const gate of ['script', 'Off', 'Destroyed']) {
+  for (const gate of ['script', 'Off', 'Destroyed', 'DontDraw']) {
     const f = fixture(), ai = f.create(), entity = f.entities.get('npc-a')!
     at(ai, 0); assert.equal(ai.isReserved([2, 1]), true)
     if (gate !== 'script') (entity.base.flags as ReturnType<typeof flags>).add(gate)
@@ -270,7 +270,7 @@ test('integrated schema11 checkpoints restore mid-step NPCs and reject collision
   const f = await integrated(t); f.ticks(2)
   const saved = f.server.createCheckpoint()
   assert.equal(saved.version, 11); assert.equal(saved.scripts.version, 2)
-  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-doors-v15')
+  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-waypoints-v16')
   assert.equal(saved.ai.clockMs, saved.scripts.engine.clockMs); assert.notEqual(saved.ai.brains[0].movement, null)
   f.ticks(8); assert.notDeepEqual(f.server.ai.snapshot(), saved.ai)
   f.server.applyCheckpoint(f.server.validateCheckpoint(saved))

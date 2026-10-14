@@ -79,7 +79,7 @@ responses and cannot supply a desired value or point cost. Character attributes
 and derived previews stay private to the owner.
 
 Current checkpoints use schema 11 and
-`movement-doors-ownership-attributes-weight-scripts-ai-doors-v15`. They persist the purchased attributes
+`movement-doors-ownership-attributes-weight-scripts-ai-waypoints-v16`. They persist the purchased attributes
 and an ordered history of completed-quest rewards and purchases. Loading replays that
 bounded history from the fixed baseline and requires its final attributes,
 budget, XP, level and quest states to match before restoring any world state.

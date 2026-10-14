@@ -50,7 +50,8 @@
     "verify:scripts": "npm run build:converter && node scripts/verify-game-scripts.mts",
     "start:perception": "npm run build && node scripts/perception-launch.cts",
     "smoke:perception": "node scripts/perception-launch.cts --smoke-game --smoke-perception",
-    "smoke:npc-doors": "node scripts/perception-launch.cts --smoke-game --smoke-npc-doors"
+    "smoke:npc-doors": "node scripts/perception-launch.cts --smoke-game --smoke-npc-doors",
+    "smoke:original-ai": "node scripts/electron-launch.cts --smoke-game --smoke-original-ai"
   },
   "devDependencies": {
     "@babel/core": "7.29.7",

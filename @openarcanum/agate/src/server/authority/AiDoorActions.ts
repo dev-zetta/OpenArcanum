@@ -60,8 +60,8 @@ export default class AiDoorActions implements AiDoorNavigation {
     }
     return true
   }
-  findPath(actor: AuthorityEntity, origin: Position, target: Position, canOpen: boolean): Position[] {
-    return findAiDoorPath(this.map, origin, target, (x, y) => canOpen && this.canPlan(actor, x, y))
+  findPath(actor: AuthorityEntity, origin: Position, target: Position, canOpen: boolean, arrivalRadius = 0, canTraverse?: (x: number, y: number) => boolean): Position[] {
+    return findAiDoorPath(this.map, origin, target, (x, y) => canOpen && this.canPlan(actor, x, y), arrivalRadius, canTraverse)
   }
   ensureOpen(actor: AuthorityEntity, target: AiDoorTarget): Outcome<{ opened: boolean }> {
     const state = this.doors.states.get(target.id)

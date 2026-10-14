@@ -23,6 +23,7 @@ import AuthorityAi, { type PreparedAiRestore } from './AuthorityAi'
 import { isAuthorityTileOpaque } from './AuthorityPerception'
 import AiDoorActions from './AiDoorActions'
 import { loadAiDoorPermissions } from './AiPackets'
+import { prepareOriginalWaypointProfiles } from './OriginalWaypointProfiles'
 import AuthorityScripts, { type PreparedAuthorityRestore } from './AuthorityScripts'
 import type { ScriptPresentation } from '../../shared/scripting/ScriptApi'
 import { createHash } from 'node:crypto'
@@ -313,8 +314,11 @@ export class AuthorityServer {
       this.aiActionsChanged = true
       this.conversations.invalidate()
     })
-    this.ai = new AuthorityAi(this.map, await loadOptionalRules(this.assetLoader, dataPath, 'rules/AiProfiles.json', 1024 * 1024),
-      new Map([[this.player.id, this.player]]), (x, y) => isAuthorityTileOpaque(this.map, this.doors, x, y), this.aiDoors)
+    const waypointProfiles = prepareOriginalWaypointProfiles(this.map,
+      await loadOptionalRules(this.assetLoader, dataPath, 'rules/AiProfiles.json', 1024 * 1024),
+      await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalWaypointProfiles.json', 1024 * 1024))
+    this.ai = new AuthorityAi(this.map, waypointProfiles.rules,
+      new Map([[this.player.id, this.player]]), (x, y) => isAuthorityTileOpaque(this.map, this.doors, x, y), this.aiDoors, waypointProfiles.bindings)
     this.companions = new AuthorityCompanions(this.ai, this.player, { paused: () => this.paused,
       blocked: id => this.conversations.active?.targetId === id ? 'Finish the conversation before giving orders' :
         !this.scripts.canRunAi(id) ? 'This companion is controlled by a game script' : null })
@@ -953,7 +957,7 @@ export class AuthorityServer {
       // Cancel only affected actors, without recursively ticking the world.
       for (const row of this.ai.snapshots()) {
         const entity = [...this.map.entityManager.entities.values()].find(value => value.sourcePath === row.id)
-        if (!entity || (entity.scriptOff ?? entity.base.flags.has('Off')) || !this.scripts.canRunAi(row.id) || this.conversations.active?.targetId === row.id) {
+        if (!entity || entity.base.flags.has('DontDraw') || (entity.scriptOff ?? entity.base.flags.has('Off')) || !this.scripts.canRunAi(row.id) || this.conversations.active?.targetId === row.id) {
           changed = this.ai.cancel(row.id, 'door-script-gate') || changed
         }
       }
