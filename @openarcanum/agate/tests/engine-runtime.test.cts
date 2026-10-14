@@ -26,8 +26,8 @@ before(async () => {
         export { default as GuiManager } from './client/Gui.ts';
         export { default as RoofLayer } from './client/RoofLayer.ts';
         export { default as Location } from './shared/Location.ts';
-        export { default as PathFind } from './shared/map/PathFind.ts';
-        export { default as GameMap } from './shared/map/GameMap.ts';
+        export { default as PathFind, MAX_PATHFINDING_TILES } from './shared/map/PathFind.ts';
+        export { default as GameMap, MAX_LOADED_SECTORS } from './shared/map/GameMap.ts';
         export { default as GameWorld } from './shared/GameWorld.ts';
         export { SectorGrid } from './shared/map/SectorGrid.ts';
         export { default as Sector } from './shared/map/Sector.ts';
@@ -308,6 +308,7 @@ test('sector loading aligns original SEC grids with converted entity coordinates
     return converted
   } } }
   const map = new engine.GameMap({ gameEngine }, 'sample-map')
+  map.width = 2; map.height = 3
   map.path = 'sample-map'
   const occupant = { id: 'fixture-npc', base: { type: 'Npc', location: new engine.Location(67, 135) } }
   map.loadEntities = async (_, sector) => sector.addEntity(occupant)
@@ -332,6 +333,7 @@ test('sector loading aligns original SEC grids with converted entity coordinates
   map.loadEntities = async () => {}
   assert.equal(await map.loadSector(1, 2), sector, 'a loaded sector retains its runtime instance and state')
   const independentMap = new engine.GameMap({ gameEngine }, 'sample-map')
+  independentMap.width = map.width; independentMap.height = map.height
   independentMap.path = map.path; independentMap.loadEntities = async () => {}
   const reloaded = await independentMap.loadSector(1, 2)
   assert.equal(reloaded.getTile(3, 7).start.category, 'Wood')
@@ -341,6 +343,7 @@ test('sector loading aligns original SEC grids with converted entity coordinates
 
   converted.roof = [null, null]
   const legacyMap = new engine.GameMap({ gameEngine }, 'sample-map')
+  legacyMap.width = map.width; legacyMap.height = map.height
   legacyMap.path = map.path; legacyMap.loadEntities = async () => {}
   assert.deepEqual((await legacyMap.loadSector(1, 2)).roofs, [null, null])
 })
@@ -397,6 +400,111 @@ test('pathfinding rejects blocked destinations, handles reverse routes, and does
   assert.ok(reverse.every(point => !blocked.has(`${point.x},${point.y}`)))
   assert.deepEqual(pathFind.findPath(location(1, 1), location(-1, 1)), [])
   assert.deepEqual(pathFind.findPath(location(1, 1), location(64, 1)), [])
+})
+
+function regionMapFixture(document, available = new Set(['1315/1409'])) {
+  const requested = []
+  const tiles = Array.from({ length: 64 }, (_, x) => Array.from({ length: 64 }, (_, y) => ({ type: 'Tile', resource: `${x},${y}` })))
+  const gameEngine = { events: new EventEmitter(), assetLoader: { async loadJsonFile(filename) {
+    requested.push(filename)
+    if (filename.endsWith('/Map.json')) return document
+    const coordinate = filename.match(/Sector\/(\d+\/\d+)\/Sector\.json$/)?.[1]
+    return available.has(coordinate) ? { tiles } : null
+  } } }
+  const map = new engine.GameMap({ gameEngine }, 'Arcanum1-024-fixed')
+  map.loadEntities = async () => {}
+  return { map, requested, tiles }
+}
+
+test('a finite original-coordinate region retains full map identity, absolute tiles and a bounded local route', async () => {
+  // These tiles are a geometry fixture at the researched source coordinates,
+  // not a replacement for the original SEC/MOB acceptance witness.
+  const document = { width: 2000, height: 2000, startLocation: [84191, 90239],
+    loadedSectorRegion: { x: 1315, y: 1409, width: 1, height: 1 } }
+  const { map, requested } = regionMapFixture(document)
+  await map.load('Arcanum1-024-fixed')
+  assert.equal(map.id, 'Arcanum1-024-fixed')
+  assert.deepEqual([map.width, map.height], [2000, 2000], 'the loaded rectangle does not relabel or shrink the original world')
+  assert.deepEqual(map.getLoadableSectorCoordinates(), [[1315, 1409]])
+  const activeSector = map.getSector(1315, 1409)
+  map.sectors.add(activeSector)
+  assert.equal(map.getSector(1315, 1409), activeSector)
+  assert.equal(map.sectors.sectors.length, 3, 'grid insertion uses local offsets rather than absolute world coordinates')
+  assert.deepEqual(map.getTileBounds(), { minX: 84160, minY: 90176, maxX: 84223, maxY: 90239 })
+  assert.deepEqual(engine.Location.transformToRaw(map.getStartLocation()), [84191, 90239])
+  assert.deepEqual(requested, ['Arcanum1-024-fixed/Map.json', 'Arcanum1-024-fixed/Sector/1315/1409/Sector.json'])
+  assert.deepEqual(engine.Location.transformToRaw(map.getTile(84191, 90239).location), [84191, 90239])
+  assert.equal(map.getTile(84191, 90239).resource, '31,63')
+  const route = map.pathFind.findPath(map.getStartLocation(), new engine.Location(84190, 90238))
+  assert.deepEqual(engine.Location.transformToRaw(route[0]), [84191, 90239])
+  assert.deepEqual(engine.Location.transformToRaw(route.at(-1)), [84190, 90238])
+  assert.ok(map.pathFind.grid.width <= 64 && map.pathFind.grid.height <= 64)
+  document.loadedSectorRegion.x = 0
+  document.startLocation[0] = 0
+  assert.deepEqual(map.getLoadableSectorCoordinates(), [[1315, 1409]], 'cached metadata cannot mutate the declared region')
+  assert.equal(map.getStartLocation().x, 84191)
+})
+
+test('region geometry rejects unloaded sectors, landings and routes before consulting stale sector caches', async () => {
+  const { map, requested } = regionMapFixture({ width: 2000, height: 2000, startLocation: [84191, 90239],
+    loadedSectorRegion: { x: 1315, y: 1409, width: 1, height: 1 } })
+  await map.load('Arcanum1-024-fixed')
+  const reads = requested.length
+  map.loadedSectors.set('1314x1409', { getTileFromLocation: () => ({ type: 'Tile' }) })
+  assert.equal(map.getSector(1314, 1409), null)
+  assert.equal(map.getTile(84159, 90239), null)
+  assert.equal(map.isTileBlocked(84159, 90239), true)
+  assert.equal(map.getTile(84191.5, 90239), null)
+  assert.equal(map.isTileBlocked(84191.5, 90239), true)
+  await assert.rejects(map.loadSector(1314, 1409), /outside the declared loaded map region/)
+  await assert.rejects(map.ensureLocationLoaded(new engine.Location(84159, 90239)), /outside the declared loaded region/)
+  assert.deepEqual(map.pathFind.findPath(new engine.Location(84159, 90239), map.getStartLocation()), [])
+  assert.deepEqual(map.pathFind.findPath(map.getStartLocation(), new engine.Location(84159, 90239)), [])
+  assert.equal(requested.length, reads, 'out-of-region requests never reach the asset loader')
+})
+
+test('declared region metadata rejects malformed, out-of-bounds and excessive areas before sector I/O', async () => {
+  for (const loadedSectorRegion of [null, [], {}, { x: 1315, y: 1409, width: 1 },
+    { x: 1315, y: 1409, width: 1, height: 1, extra: true },
+    { x: -1, y: 1409, width: 1, height: 1 }, { x: 1315.5, y: 1409, width: 1, height: 1 },
+    { x: 1315, y: 1409, width: 0, height: 1 }, { x: 2000, y: 1409, width: 1, height: 1 },
+    { x: 1315, y: 1409, width: 65, height: 64 }, { x: 1315, y: 1409, width: Number.MAX_SAFE_INTEGER, height: 1 }]) {
+    const { map, requested } = regionMapFixture({ width: 2000, height: 2000, startLocation: [84191, 90239], loadedSectorRegion })
+    await assert.rejects(map.load('Arcanum1-024-fixed'), /Invalid converted map loaded sector region/)
+    assert.equal(requested.length, 1)
+  }
+  const missingStart = regionMapFixture({ width: 2000, height: 2000, loadedSectorRegion: { x: 1315, y: 1409, width: 1, height: 1 } })
+  await assert.rejects(missingStart.map.load('Arcanum1-024-fixed'), /requires an explicit map start location/)
+  const outsideStart = regionMapFixture({ width: 2000, height: 2000, startLocation: [92, 99],
+    loadedSectorRegion: { x: 1315, y: 1409, width: 1, height: 1 } })
+  await assert.rejects(outsideStart.map.load('Arcanum1-024-fixed'), /Invalid converted map start location/)
+  assert.equal(outsideStart.requested.length, 1)
+})
+
+test('missing files inside a declared region remain hard errors and no terrain is synthesized', async () => {
+  const { map, requested } = regionMapFixture({ width: 2000, height: 2000, startLocation: [84191, 90239],
+    loadedSectorRegion: { x: 1315, y: 1409, width: 2, height: 1 } })
+  await assert.rejects(map.load('Arcanum1-024-fixed'), /Invalid or missing converted sector: Arcanum1-024-fixed\/Sector\/1316\/1409\/Sector.json/)
+  assert.ok(requested.includes('Arcanum1-024-fixed/Sector/1316/1409/Sector.json'))
+  assert.equal(map.getTile(84224, 90239), null)
+  assert.equal(map.isTileBlocked(84224, 90239), true)
+})
+
+test('eager coordinate enumeration and pathfinding reject oversized allocations before geometry queries', () => {
+  const map = new engine.GameMap({ gameEngine: {} }, 'large-original-world')
+  map.width = map.height = 2000
+  assert.throws(() => map.getLoadableSectorCoordinates(), /declare a bounded loadedSectorRegion/)
+  map.loadedSectorRegion = { x: 1315, y: 1409, width: 64, height: 64 }
+  assert.equal(map.getLoadableSectorCoordinates().length, engine.MAX_LOADED_SECTORS)
+  let queries = 0
+  const pathFind = new engine.PathFind({ width: 2000, height: 2000,
+    isTileBlocked() { queries++; throw new Error('A rejected path must not inspect geometry') } })
+  assert.deepEqual(pathFind.findPath(new engine.Location(1, 1), new engine.Location(90000, 90000)), [])
+  assert.equal(queries, 0)
+  assert.equal(pathFind.grid, undefined)
+  assert.equal(engine.MAX_PATHFINDING_TILES, 262144)
+  const absentOrigin = new engine.PathFind({ width: 1, height: 1, isTileBlocked: () => false, getTile: () => null })
+  assert.deepEqual(absentOrigin.findPath(new engine.Location(1, 1), new engine.Location(2, 2)), [], 'the actor cannot force absent origin terrain walkable')
 })
 
 test('scene retains typed black ground artwork and aligns its hotspot with the entity origin', async () => {

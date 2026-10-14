@@ -20,10 +20,19 @@ before(async () => {
   compiled._compile(result.outputFiles[0].text, compiled.filename); api = compiled.exports
 })
 const owner = { data: { joined: true, role: 'owner' } }
-async function fixture(t: import('node:test').TestContext, script?: string) {
+async function fixture(t: import('node:test').TestContext, script?: string, sparse = false) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'agate-world-travel-'))
   t.after(() => fs.rm(directory, { recursive: true, force: true }))
   await fs.cp(path.join(root, 'examples/travel-workshop/data'), directory, { recursive: true })
+  if (sparse) {
+    // Owned geometry in a deliberately large coordinate space verifies host
+    // allocation policy; this is not an original-map fidelity fixture.
+    const filename = path.join(directory, content.CAMP_MAP, 'Map.json')
+    const document = JSON.parse(await fs.readFile(filename, 'utf8'))
+    document.width = 2000; document.height = 2000
+    document.loadedSectorRegion = { x: 0, y: 0, width: 1, height: 1 }
+    await fs.writeFile(filename, JSON.stringify(document))
+  }
   if (script) {
     const manifestPath = path.join(directory, 'scripts/manifest.json'), manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'))
     const entry = manifest.scripts.find(row => row.id === 'travel:door')
@@ -51,6 +60,16 @@ test('travel descriptor rejects aliases, duplicate original IDs and malformed en
     value => value.maps[0].id = '../outside', value => value.entryMapId = 'absent', value => value.exits.push({ ...value.exits[0], id: 'travel:duplicate' })]) {
     const altered = structuredClone(rules); change(altered); assert.throws(() => api.parseTravelRules(altered))
   }
+})
+test('the authority eagerly loads the declared sparse region rather than four million world sectors', async t => {
+  const f = await fixture(t, undefined, true), s = f.server, camp = s.map
+  assert.equal(camp.id, content.CAMP_MAP); assert.equal(camp.width, 2000); assert.equal(camp.height, 2000)
+  assert.ok(camp.getTile(content.CAMP_EXIT_LOCATION[0], content.CAMP_EXIT_LOCATION[1])?.type)
+  assert.equal(camp.isTileBlocked(64, 0), true); assert.equal(camp.getTile(64, 0), null)
+  const identity = s.contentIdentity, player = s.player
+  await f.go(content.CAMP_EXIT_ID); await f.go(content.RETURN_EXIT_ID)
+  assert.equal(s.map, camp); assert.equal(s.player, player); assert.equal(s.contentIdentity, identity)
+  assert.deepEqual(position(s), content.CAMP_RETURN_LOCATION)
 })
 test('exit travel retains exact actor, item, manager and world service instances and rejects old-map intentions', async t => {
   const f = await fixture(t), s = f.server, actor = s.player, manager = s.world.entityManager, ownership = s.ownership,

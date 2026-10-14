@@ -4,6 +4,7 @@ export interface GridSector { id: string; x: number; y: number }
 export interface GridMap<Value extends GridSector = GridSector> {
   width: number
   height: number
+  isSectorInLoadedRegion?(x: number, y: number): boolean
   loadSector(x: number, y: number): Promise<Value | null | undefined>
 }
 interface GridCache<Value extends GridSector> {
@@ -48,7 +49,8 @@ export class SectorGrid<Value extends GridSector = GridSector> {
 
   add(sector: Value): void {
     const { x, y } = sector
-    this.sectors[y]![x] = sector
+    const xi = x - this.rangeTopLeft[0], yi = y - this.rangeTopLeft[1]
+    if (xi >= 0 && yi >= 0 && xi < SectorGrid.GridWidth && yi < SectorGrid.GridHeight) this.sectors[yi]![xi] = sector
     this.cache.add(sector)
   }
 
@@ -66,7 +68,7 @@ export class SectorGrid<Value extends GridSector = GridSector> {
     lll('Grid: Loading sectors', x, xc, y, yc)
     for (let col = y; col < yc; col++) {
       for (let row = x; row < xc; row++) {
-        const isOutside = col < 0 || row < 0 || row >= map.width || col >= map.height
+        const isOutside = col < 0 || row < 0 || row >= map.width || col >= map.height || map.isSectorInLoadedRegion?.(row, col) === false
         let sector: Value | null | undefined = null
         if (!isOutside) {
           sector = this.cache.get(row, col)

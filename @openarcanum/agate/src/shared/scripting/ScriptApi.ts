@@ -50,6 +50,11 @@ export interface ServerGameApi {
   toggleOff(target: ScriptObject, off?: boolean): void
   isOff(target: ScriptObject): boolean
   isNamed(target: ScriptObject, nameId: number): boolean
+  /** Retained leader includes a waiting follower; active travelling membership
+   * is a separate party concept. These are authoritative, read-only queries. */
+  leaderId(target: ScriptObject): string | null
+  isJilted(target: ScriptObject): boolean
+  startDialogue(entryLine: number): void
   select(selector: number, localIndex?: number): ObjectSelection
   call(scriptId: string, entryLine?: number, targets?: InvocationTargets): void
   schedule(scriptId: string, delaySeconds: number, entryLine?: number, targets?: InvocationTargets): string
@@ -130,15 +135,32 @@ export interface ScriptInvocation extends InvocationTargets {
 export interface ScriptPresentation { type: 'message'; text: string; targetId?: string }
 export interface ScriptObjectWrite { targetId: string; off: boolean }
 export interface ScriptTravelWrite { targetId: string; mapId: string | number; location: readonly [number, number]; coordinates: 'runtime' | 'original' }
+/** A private conversation request from a committed original Dialog attachment.
+ * Code identity and SCR instruction identity remain separate from the DLG line. */
+export interface ScriptDialogueRequest {
+  dialogueId: string
+  entryLine: number
+  npcId: string
+  playerId: string
+  source: SourceLocation
+  attachmentId?: string
+  attachmentPoint?: number
+}
 /** Host checks that writes remain possible before returning an apply/rollback pair. */
 export interface PreparedHostWrites { apply(): void; rollback(): void }
 export interface ScriptHost {
   getObject(id: string): ScriptObject | null
   isOff(id: string): boolean
   isNamed?(id: string, nameId: number): boolean
+  party?: {
+    leaderId(id: string): string | null
+    isJilted(id: string): boolean
+  }
   select?(selector: number, invocation: ScriptInvocation): readonly ScriptObject[]
   prepareObjectWrites(writes: readonly ScriptObjectWrite[]): PreparedHostWrites
   prepareTeleports?(writes: readonly ScriptTravelWrite[], objectWrites: readonly ScriptObjectWrite[]): PreparedHostWrites
+  /** Validate and stage session changes; no client event may escape apply(). */
+  prepareDialogues?(requests: readonly ScriptDialogueRequest[]): PreparedHostWrites
   emitPresentation?(effect: ScriptPresentation, recipientId?: string | null): void
 }
 export interface ScriptResolver {

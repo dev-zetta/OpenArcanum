@@ -37,6 +37,7 @@ import Scene from './Scene'
 import World from './World'
 import Location from '../shared/Location'
 import Sector from '../shared/map/Sector'
+import { MAX_LOADED_SECTORS } from '../shared/map/GameMap'
 import Manager from './Gui'
 import Renderer from './Renderer'
 import Utils from './Utils'
@@ -257,9 +258,10 @@ export default class ClientEngine extends ClientNetwork {
         let sectorCount = 0
         for (const id of worldMaps) {
           const map = await this.world.loadMap(id)
-          sectorCount += map.width * map.height
-          if (!Number.isSafeInteger(sectorCount) || sectorCount > 4096) throw new Error('Travel world exceeds the supported sector limit')
-          for (let x = 0; x < map.width; x++) for (let y = 0; y < map.height; y++) await map.loadSector(x, y)
+          const coordinates = map.getLoadableSectorCoordinates()
+          sectorCount += coordinates.length
+          if (sectorCount > MAX_LOADED_SECTORS) throw new Error('Travel world exceeds the supported sector limit')
+          for (const [x, y] of coordinates) await map.loadSector(x, y)
           this.assertStartupActive()
         }
         this.map = await this.world.loadMap(mapId, spawn ? new Location(spawn) : undefined) as ClientMap

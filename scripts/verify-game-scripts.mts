@@ -8,6 +8,12 @@ import type {ActionName, ConditionName} from '../@openarcanum/agate/src/shared/s
 const require = createRequire(import.meta.url)
 const Zip = require('node-stream-zip') as typeof import('node-stream-zip')
 const {parseSectorScriptBindings} = require('../@openarcanum/asset-converter/dist/src/scripts/SectorScriptBindings.cjs') as typeof import('../@openarcanum/asset-converter/lib/src/scripts/SectorScriptBindings.cjs')
+const {parseMobile} = require('../@openarcanum/agate/tools/recover-inventories.cts') as {
+  parseMobile(bytes: Uint8Array): { id: string; prototype: number; type: string; fields: Record<string, unknown> }
+}
+const {decodeScriptSlots} = require('../@openarcanum/agate/tools/recover-scripts.cts') as {
+  decodeScriptSlots(value: unknown, namespace?: string): Record<string, import('../@openarcanum/agate/tools/recover-scripts.cts').ScriptBinding>
+}
 
 const directory = path.resolve('local-data/scripts/arcanum/research')
 await fs.mkdir(directory, {recursive: true})
@@ -60,6 +66,43 @@ try {
     limitations: 'Headless actual-binding/default-gate witness. Caladon map rendering, Examine1161, and original prerequisites are not implemented by this test.'}
   const filename = path.join(directory, 'original-01162-witness.json')
   await fs.writeFile(filename, JSON.stringify(report, null, 2) + '\n')
+  const soggSourceEntry = 'Arcanum/maps/Arcanum1-024-fixed/G_AFD80937_0F1B_4C5D_A3F3_9D39E314F538.mob'
+  const soggBytes = await zip.entryData(soggSourceEntry), sogg = parseMobile(soggBytes)
+  assert.equal(sogg.id, 'AFD80937-0F1B-4C5D-A3F3-9D39E314F538'); assert.equal(sogg.prototype, 17256); assert.equal(sogg.type, 'Npc')
+  const dialogBinding = decodeScriptSlots(sogg.fields.SCRIPTS_IDX)['9']
+  assert.equal(dialogBinding?.scriptId, 'arcanum:1644')
+  const soggOutcomes: { name: string; dlgEntry: number; runDefault: boolean }[] = []
+  for (const input of [{ name: 'initial', leader: null, jilted: false, dismissed: false, expected: 1 },
+    { name: 'following', leader: 'pc', jilted: false, dismissed: false, expected: 79 },
+    { name: 'waiting-retained-leader', leader: 'pc', jilted: false, dismissed: true, expected: 79 },
+    { name: 'dismissed', leader: null, jilted: false, dismissed: true, expected: 217 },
+    { name: 'jilted', leader: null, jilted: true, dismissed: false, expected: 228 }]) {
+    const objects = new Map<string, ScriptObject>([['pc', { id: 'pc', type: 'Pc' }], [sogg.id, { id: sogg.id, type: sogg.type, prototype: sogg.prototype }]])
+    let session: readonly import('../@openarcanum/agate/src/shared/scripting/ScriptApi').ScriptDialogueRequest[] = []
+    const hookHost: ScriptHost = { getObject: id => objects.get(id) ?? null, isOff: () => false,
+      party: { leaderId: () => input.leader, isJilted: () => input.jilted },
+      prepareObjectWrites: writes => { assert.deepEqual(writes, []); return { apply() {}, rollback() {} } },
+      prepareDialogues: requests => {
+        const before = session
+        return { apply() { session = structuredClone(requests) }, rollback() { session = before } }
+      } }
+    const hookEngine = new ScriptEngine({ host: hookHost, resolver, symbols: resolver.symbols })
+    hookEngine.registerAttachment(`${sogg.id}#9`, { ...dialogBinding, scriptId: dialogBinding.scriptId!,
+      flags: input.dismissed ? (dialogBinding.flags | 0x80000000) >>> 0 : dialogBinding.flags })
+    const before = hookEngine.snapshot(), transaction = hookEngine.prepare({ scriptId: 'arcanum:1644',
+      attachmentId: `${sogg.id}#9`, attachmentPoint: 9, triggererId: 'pc', attacheeId: sogg.id, playerId: 'pc' })
+    assert.equal(transaction.runDefault, false); assert.equal(transaction.dialogueRequests[0]?.entryLine, input.expected)
+    assert.equal(session.length, 0); transaction.commit()
+    assert.equal(session[0]?.entryLine, input.expected); assert.equal(session[0]?.dialogueId, 'arcanum:1644')
+    assert.equal(session[0]?.npcId, sogg.id); assert.equal(session[0]?.playerId, 'pc')
+    transaction.rollback(); assert.equal(session.length, 0); assert.deepEqual(hookEngine.snapshot(), before)
+    soggOutcomes.push({ name: input.name, dlgEntry: input.expected, runDefault: transaction.runDefault })
+  }
+  await fs.writeFile(path.join(directory, 'original-01644-dialog-hook-witness.json'), JSON.stringify({ version: 1, verified: true,
+    sourceEntry: soggSourceEntry, sourceSha256: (await import('node:crypto')).createHash('sha256').update(soggBytes).digest('hex'),
+    originalId: sogg.id, prototype: sogg.prototype, attachmentSlot: 9, binding: dialogBinding,
+    moduleContentIdentity: resolver.contentIdentity, outcomes: soggOutcomes,
+    limitations: 'Actual MOB Dialog attachment and editable converted SCR1644, with explicitly controlled party/attachment inputs. DLG expressions, reaction, recruitment UI, NPC movement and Wine interaction are not exercised.' }, null, 2) + '\n')
   const probeHost: ScriptHost = {getObject: () => null, isOff: () => false, prepareObjectWrites: () => ({apply() {}, rollback() {}})}
   const supportedActions: string[] = [], supportedConditions: string[] = []
   for (const kind of ['action', 'condition'] as const) for (const name of kind === 'action' ? actionNames : conditionNames) {
@@ -96,5 +139,6 @@ try {
     scripts: perScript,
     limitations: 'Static operation membership plus SDK unsupported-operation probe. This does not prove original semantic fidelity, selector support, transitive dependency support, or playable campaign coverage.'}
   await fs.writeFile(path.join(directory, 'runtime-coverage.json'), JSON.stringify(coverage, null, 2) + '\n')
-  console.log(JSON.stringify({verified: true, report: filename, outcomes}, null, 2))
+  console.log(JSON.stringify({verified: true, report: filename, outcomes, soggDialogHook: soggOutcomes,
+    operationCoverage: { actions: supportedActions.length, conditions: supportedConditions.length, staticSubset: coverage.scriptsWithinCurrentOperationSubset }}, null, 2))
 } finally {await zip.close()}

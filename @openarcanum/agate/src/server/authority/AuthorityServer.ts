@@ -15,6 +15,7 @@ import GameWorld from '../../shared/GameWorld'
 import Location from '../../shared/Location'
 import Utils from '../../shared/misc/Utils'
 import Sector from '../../shared/map/Sector'
+import { MAX_LOADED_SECTORS } from '../../shared/map/GameMap'
 import StreamZip from 'node-stream-zip'
 import DoorInteractions from './DoorInteractions'
 import AuthorityCompanions from './AuthorityCompanions'
@@ -69,7 +70,7 @@ interface ArchiveTree extends Map<string, ArchiveTree | ArchiveEntry> {}
 interface GeometryArchive extends StreamZip { once(event: 'error', listener: (error: Error) => void): this; once(event: 'ready', listener: () => void): this }
 interface AuthorityAssetLoader { archives: GeometryArchive[]; archiveEntries: ArchiveTree; loadFile(filename: string): Promise<Buffer | undefined>; loadJsonFile(filename: string, ...args: unknown[]): Promise<unknown> }
 interface HeadlessEngine { options: { headless: true; standaloneMode: true }; assetLoader: AuthorityAssetLoader; events: EventEmitter }
-interface HeadlessWorld { init(options: object): Promise<void>; loadMap(mapId: string): Promise<AuthorityMap & { loadSector(x: number, y: number): Promise<unknown> }>; addPlayer(location: Location, map?: AuthorityMap): Promise<ActorEntity>; entityManager: { systems: Map<string, unknown>; entities: Map<string, AuthorityEntity>; dynamicEntities: Map<string, AuthorityEntity> } }
+interface HeadlessWorld { init(options: object): Promise<void>; loadMap(mapId: string): Promise<AuthorityMap & { loadSector(x: number, y: number): Promise<unknown>; getLoadableSectorCoordinates(): readonly (readonly [number, number])[] }>; addPlayer(location: Location, map?: AuthorityMap): Promise<ActorEntity>; entityManager: { systems: Map<string, unknown>; entities: Map<string, AuthorityEntity>; dynamicEntities: Map<string, AuthorityEntity> } }
 // The headless host deliberately provides only the subset consumed by loading
 // converted geometry. No renderer, physics or legacy network engine is created.
 const HeadlessAssetLoader = AssetLoader as unknown as { new(): AuthorityAssetLoader }
@@ -306,9 +307,10 @@ export class AuthorityServer {
       const map = await this.world.loadMap(id)
       this.maps.set(id, map)
       if (this.travelRules) {
-        sectorCount += map.width * map.height
-        if (sectorCount > 4096) throw new Error('Travel world exceeds the eager sector limit')
-        for (let y = 0; y < map.height; y++) for (let x = 0; x < map.width; x++) await map.loadSector(x, y)
+        const coordinates = map.getLoadableSectorCoordinates()
+        sectorCount += coordinates.length
+        if (sectorCount > MAX_LOADED_SECTORS) throw new Error('Travel world exceeds the loaded sector limit')
+        for (const [x, y] of coordinates) await map.loadSector(x, y)
       }
     }
     this.map = this.maps.get(this.mapId)!

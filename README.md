@@ -26,6 +26,12 @@ With compatible locally converted data, **Start local map** launches a private h
 
 Original SCR files now import into editable, named TypeScript functions through the [scripting SDK and workflow](docs/SCRIPTING.md). The local archive's 2,399 scripts compile with TS7; runtime support remains a bounded kernel. A verified Bates guard heartbeat runs on the server, and a separate owned scripted door exercises veto/default behavior, saved state, idle scheduling and dynamically loaded client messages. Retail-derived TS and symbol catalogs remain private local data.
 
+The next [original dialogue and party milestone](docs/ORIGINAL_DIALOGUE_AND_PARTY.md)
+adds a strict DLG parser, transactional SCR dialogue hooks, a mutable follower
+membership kernel and bounded sparse map regions at original coordinates.
+Original Sogg recruitment, conversation UI, cross-map follower AI and party
+checkpoint integration are still being connected.
+
 The first [hybrid NPC AI slice](docs/AI.md) uses Utility selection and small
 behavior trees for the owned patroller's return-to-post, patrol and waits.
 The server owns its movement, collision, cancellation and saved task progress.

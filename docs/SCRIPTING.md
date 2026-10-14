@@ -13,13 +13,16 @@ Structural conversion of all scripts does not mean the original campaign runs.
 | Coverage | Current evidence |
 | --- | --- |
 | Conversion | All 2,399 SCR modules strictly compile with TS7; 709 DLG files are indexed. |
-| Runtime operations | 18 named action APIs, three generated control-flow operations and seven condition APIs. The complete catalog describes 142 actions and 53 conditions. |
-| Static operation subset | 565 scripts contain only those operation names. Operand selectors, dependencies and original semantic fidelity still require validation. |
+| Runtime operations | 19 named action APIs, three generated control-flow operations and nine condition APIs, including opt-in host dialogue/party capabilities. The complete catalog describes 142 actions and 53 conditions. |
+| Static operation subset | 685 scripts contain only those operation names. Required host services, operand selectors, dependencies and original semantic fidelity still require validation. |
 | Witnessed behavior | Original 02894 guard heartbeats in the native Bates client, original 01162 through its recovered Caladon door attachment headlessly, actual 01267/01266 Bates stair attachments in a headless two-map world, and the owned scripted-door/client-message scenario. |
 
 Run `npm run verify:scripts` for the private operation coverage and original 01162
-reports. These reports separate conversion, implemented operations and witnessed
-behavior; the static subset is not a playability count.
+reports. It also executes converted SCR1644 through Sogg's actual recovered MOB
+Dialog attachment with controlled first/following/waiting/dismissed/jilted state
+and verifies DLG entry selection and rollback. This does not exercise the DLG
+conversation itself. These reports separate conversion, implemented operations
+and witnessed behavior; the static subset is not a playability count.
 
 ## Import, edit and build
 
@@ -260,3 +263,11 @@ travel with script state, Off changes and messages. Nested invocations retain
 the same world services, and delayed calls continue on the shared clock while
 the player is away. Client contexts have no teleport capability. See
 [world travel](TRAVEL.md) for schemas, authoring and original evidence.
+
+## Original dialogue hooks
+
+The opt-in server API now stages original Dialog requests with separate SCR
+source and DLG entry identities, and supports immediate-leader and jilted
+queries through an authoritative party service. Runtime sessions and readable
+DLG conversion remain in progress. See
+[original dialogue and party foundations](ORIGINAL_DIALOGUE_AND_PARTY.md).

@@ -13,6 +13,24 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-14
 
+- Added original dialogue and party foundations: a strict sequential DLG parser
+  with NPC speech/PC condition distinction and explicit source profiles; staged
+  SCR Dialog requests and immediate-leader/jilted predicates; an immutable,
+  transactional reciprocal party ledger with original admission, wait/rejoin,
+  dismissal and timeout rules. Added bounded sparse map regions that preserve
+  original dimensions/coordinates and cap sector/path allocation. Read-only
+  executable checks resolve Master capacity, extraordinary Charisma waiting,
+  attachment-header and recursive leader semantics. Both private Sogg dialogues
+  parse, ZIP/DAT gameplay differences remain explicit, and SCR1644 selects five
+  verified branches through its actual MOB attachment under controlled inputs.
+  Original conversation UI, reaction/AI integration, follower travel/checkpoints
+  and campaign dialogue remain unfinished. Validation: 1,152 Node tests, strict
+  TS7 checks for 581 authored sources, production builds and native creation,
+  owned travel and original Bates stairs pass. Native runs report no runtime
+  errors or failed requests; observer privacy, fresh-host creation restore and
+  child-process lifecycle checks pass. See
+  [dialogue and party coverage](docs/ORIGINAL_DIALOGUE_AND_PARTY.md).
+
 - Added authoritative character creation with the original eight races, twelve
   legal race/gender combinations, five-point attribute allocation, names,
   portraits, ages, raw/effective caps and racial/gender effects. The editor uses

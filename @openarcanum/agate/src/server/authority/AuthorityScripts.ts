@@ -31,12 +31,14 @@ export default class AuthorityScripts {
   private readonly objects = new Map<string, AuthorityEntity>()
   private tickFailure: Error | null = null
   private constructor(map: AuthorityMap, player: AuthorityEntity, resolver: ScriptResolver,
-    symbols: ConstructorParameters<typeof ScriptEngine>[0]['symbols'], effects: (effect: ScriptPresentation) => void, initialFlags?: ConstructorParameters<typeof ScriptEngine>[0]['initialFlags'], prepareTeleports?: (writes: readonly ScriptTravelWrite[], objectWrites: readonly ScriptObjectWrite[]) => PreparedHostWrites) {
+    symbols: ConstructorParameters<typeof ScriptEngine>[0]['symbols'], effects: (effect: ScriptPresentation) => void, initialFlags?: ConstructorParameters<typeof ScriptEngine>[0]['initialFlags'], prepareTeleports?: (writes: readonly ScriptTravelWrite[], objectWrites: readonly ScriptObjectWrite[]) => PreparedHostWrites,
+    dialogueServices: Pick<ScriptHost, 'party' | 'prepareDialogues'> = {}) {
     for (const entity of map.entityManager.entities.values()) if (entity.sourcePath) this.objects.set(entity.sourcePath, entity)
     this.objects.set(player.id, player)
     this.bindingMap = map
     const host: ScriptHost = {
       ...(prepareTeleports ? { prepareTeleports } : {}),
+      ...dialogueServices,
       getObject: id => {
         const entity = this.objects.get(id)
         if (!entity || !sameAuthorityWorld(map, entity.map)) return null
@@ -60,7 +62,8 @@ export default class AuthorityScripts {
     this.contentIdentity = resolver.contentIdentity
   }
   static async load(options: { map: AuthorityMap; player: AuthorityEntity; dataPath: string; manifestPath?: string;
-    initialFlags?: ConstructorParameters<typeof ScriptEngine>[0]['initialFlags']; bindings: unknown; descriptor: unknown; effects(effect: ScriptPresentation): void; prepareTeleports?: (writes: readonly ScriptTravelWrite[], objectWrites: readonly ScriptObjectWrite[]) => PreparedHostWrites }): Promise<AuthorityScripts> {
+    initialFlags?: ConstructorParameters<typeof ScriptEngine>[0]['initialFlags']; bindings: unknown; descriptor: unknown; effects(effect: ScriptPresentation): void; prepareTeleports?: (writes: readonly ScriptTravelWrite[], objectWrites: readonly ScriptObjectWrite[]) => PreparedHostWrites;
+    party?: ScriptHost['party']; prepareDialogues?: ScriptHost['prepareDialogues'] }): Promise<AuthorityScripts> {
     const { map, player, dataPath, bindings, descriptor } = options
     let manifestPath = options.manifestPath
     let enabledHeartbeats: string[] = []
@@ -77,7 +80,8 @@ export default class AuthorityScripts {
       try { await fs.access(manifestPath); const loader = new NodeScriptLoader(manifestPath, { realm: 'server' }); resolver = loader; symbols = loader.symbols }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || bindings !== null) throw error }
     }
-    const runtime = new AuthorityScripts(map, player, resolver, symbols, options.effects, options.initialFlags, options.prepareTeleports)
+    const runtime = new AuthorityScripts(map, player, resolver, symbols, options.effects, options.initialFlags, options.prepareTeleports,
+      { ...(options.party ? { party: options.party } : {}), ...(options.prepareDialogues ? { prepareDialogues: options.prepareDialogues } : {}) })
     for (const id of enabledHeartbeats) runtime.enabledHeartbeatScripts.add(id)
     if (bindings === null) return runtime
     if (!record(bindings) || bindings.format !== 'openarcanum-script-bindings' || bindings.version !== 1 || !record(bindings.objects)) throw new Error('Invalid script bindings')
@@ -116,6 +120,24 @@ export default class AuthorityScripts {
   }
   private delay(entity: AuthorityEntity, player: AuthorityEntity) { return Math.floor(4750 * Math.min(30, this.distance(entity, player)) / 30) + 250 }
   hasUseHook(objectId: string): boolean { return !!this.engine.peekBinding(attachmentId(objectId, 1))?.scriptId }
+  hasDialogHook(objectId: string): boolean { return !!this.engine.peekBinding(attachmentId(objectId, 9))?.scriptId }
+  dialogueObjects(): AuthorityEntity[] {
+    return [...this.objects.values()].filter(entity => entity.map === activeAuthorityMap(this.bindingMap) && entity.base.type === 'Npc' &&
+      this.hasDialogHook(entity.sourcePath) && !entity.base.flags.hasAny(['DontDraw', 'Destroyed', 'Inventory']) &&
+      !(entity.scriptOff ?? entity.base.flags.has('Off')))
+  }
+  /** Original SAP_DIALOG9 uses the live mutable attachment, including its saved
+   * flags/counters and removal, rather than resolving a prototype script anew. */
+  prepareDialog(objectId: string, playerId: string): PreparedScriptTransaction | null {
+    const npc = this.objects.get(objectId), player = this.objects.get(playerId)
+    if (!npc || !player || player.base.type !== 'Pc' || npc.base.type !== 'Npc' || npc.map !== player.map ||
+      npc.map !== activeAuthorityMap(this.bindingMap) || npc.base.flags.hasAny(['DontDraw', 'Destroyed', 'Inventory']) ||
+      (npc.scriptOff ?? npc.base.flags.has('Off'))) throw new Error('Dialogue objects are unavailable')
+    const id = attachmentId(objectId, 9), binding = this.engine.peekBinding(id)
+    if (!binding?.scriptId) return null
+    return this.engine.prepare({ scriptId: binding.scriptId, attachmentId: id, attachmentPoint: 9,
+      triggererId: playerId, attacheeId: objectId, playerId })
+  }
   useObjects(): AuthorityEntity[] { return [...this.objects.values()].filter(entity => entity.map === activeAuthorityMap(this.bindingMap) && entity.base.type === 'Scenery' && this.hasUseHook(entity.sourcePath) && !entity.base.flags.hasAny(['DontDraw', 'Destroyed', 'Inventory']) && !(entity.scriptOff ?? entity.base.flags.has('Off'))) }
   prepareUse(objectId: string, playerId: string): PreparedScriptTransaction | null {
     if (!this.bindings.get(objectId)?.get(1)?.scriptId) return null

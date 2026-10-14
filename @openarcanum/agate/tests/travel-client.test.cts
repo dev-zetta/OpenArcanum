@@ -100,7 +100,7 @@ test('sector identity survives grid-cache eviction and simultaneous requests do 
   let reads = 0
   const tiles = Array.from({ length: 64 }, () => Array.from({ length: 64 }, () => ({ type: 'Tile' })))
   const gameEngine = { events: new EventEmitter(), assetLoader: { async loadJsonFile() { reads++; return { tiles } } } }
-  const map = new engine.GameMap({ gameEngine }, camp); map.path = camp; map.loadEntities = async () => {}
+  const map = new engine.GameMap({ gameEngine }, camp); map.path = camp; map.width = map.height = 1; map.loadEntities = async () => {}
   const [first, second] = await Promise.all([map.loadSector(0, 0), map.loadSector(0, 0)])
   first.persistentFixture = 'changed'; map.sectors.clear()
   assert.equal(first, second); assert.equal(await map.loadSector(0, 0), first); assert.equal(map.getSector(0, 0), first)

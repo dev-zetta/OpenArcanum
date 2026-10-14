@@ -1,4 +1,8 @@
-export interface MapDocument { width: number; height: number; startLocation?: unknown; lighting?: unknown }
+/** Absolute runtime sector axes, matching converted Sector/<runtimeX>/<runtimeY>. */
+export interface LoadedSectorRegion { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+export interface MapTileBounds { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number }
+export const MAX_LOADED_SECTORS = 4096
+export interface MapDocument { width: number; height: number; startLocation?: unknown; lighting?: unknown; loadedSectorRegion?: unknown }
 import type GameEngine from '../GameEngine'
 import type AssetLoader from '../assets/AssetLoader'
 import type EventEmitter from '../misc/EventEmitter'
@@ -32,6 +36,7 @@ export default class GameMap {
   declare name: string
   declare width: number
   declare height: number
+  loadedSectorRegion: LoadedSectorRegion | null = null
   private loadedSectors = new Map<string, Sector>()
   private sectorLoads = new Map<string, Promise<Sector>>()
 
@@ -113,6 +118,34 @@ export default class GameMap {
     return `${this.path}/Sector/${x}/${y}`
   }
 
+  isSectorInLoadedRegion(x: number, y: number): boolean {
+    if (![x, y, this.width, this.height].every(Number.isSafeInteger) || this.width < 1 || this.height < 1 ||
+        x < 0 || y < 0 || x >= this.width || y >= this.height) return false
+    const region = this.loadedSectorRegion
+    return !region || x >= region.x && y >= region.y && x < region.x + region.width && y < region.y + region.height
+  }
+
+  /** Eager hosts and replicas enumerate this finite declaration, never world area. */
+  getLoadableSectorCoordinates(): readonly (readonly [number, number])[] {
+    const region = this.loadedSectorRegion || { x: 0, y: 0, width: this.width, height: this.height }
+    const count = region.width * region.height
+    if (!Number.isSafeInteger(count) || count < 1 || count > MAX_LOADED_SECTORS) {
+      throw new Error('Map exceeds the loaded sector limit; declare a bounded loadedSectorRegion')
+    }
+    const coordinates: [number, number][] = []
+    for (let y = region.y; y < region.y + region.height; y++) {
+      for (let x = region.x; x < region.x + region.width; x++) coordinates.push([x, y])
+    }
+    return coordinates
+  }
+
+  /** Inclusive absolute tile bounds; dimensions and source paths are never rebased. */
+  getTileBounds(): MapTileBounds {
+    const region = this.loadedSectorRegion || { x: 0, y: 0, width: this.width, height: this.height }
+    return { minX: region.x * Sector.Width, minY: region.y * Sector.Height,
+      maxX: (region.x + region.width) * Sector.Width - 1, maxY: (region.y + region.height) * Sector.Height - 1 }
+  }
+
   /**
    *
    * @param path
@@ -133,16 +166,35 @@ export default class GameMap {
     console.info(`Loading map: ${path}`)
     let data = await this.assetLoader.loadJsonFile(`${path}/Map.json`) as MapDocument | null
 
-    if (!data || !Number.isInteger(data.width) || !Number.isInteger(data.height) || data.width < 1 || data.height < 1) {
+    if (!data || !Number.isSafeInteger(data.width) || !Number.isSafeInteger(data.height) || data.width < 1 || data.height < 1 ||
+        !Number.isSafeInteger(data.width * Sector.Width) || !Number.isSafeInteger(data.height * Sector.Height)) {
       throw new Error(`Invalid or missing converted map: ${path}/Map.json`)
     }
     this.width = data.height
     this.height = data.width
+    this.loadedSectorRegion = null
+    if (Object.hasOwn(data, 'loadedSectorRegion')) {
+      const value = data.loadedSectorRegion
+      if (!value || typeof value !== 'object' || Array.isArray(value) ||
+          Object.keys(value).length !== 4 || !['x', 'y', 'width', 'height'].every(key => Object.hasOwn(value, key))) {
+        throw new Error(`Invalid converted map loaded sector region: ${path}/Map.json`)
+      }
+      const region = value as LoadedSectorRegion
+      if (![region.x, region.y, region.width, region.height].every(Number.isSafeInteger) ||
+          region.x < 0 || region.y < 0 || region.width < 1 || region.height < 1 ||
+          region.x + region.width > this.width || region.y + region.height > this.height ||
+          region.width * region.height > MAX_LOADED_SECTORS) {
+        throw new Error(`Invalid converted map loaded sector region: ${path}/Map.json`)
+      }
+      this.loadedSectorRegion = Object.freeze({ x: region.x, y: region.y, width: region.width, height: region.height })
+      if (!Object.hasOwn(data, 'startLocation')) throw new Error(`A loaded sector region requires an explicit map start location: ${path}/Map.json`)
+    }
     if (Object.hasOwn(data, 'startLocation')) {
       const location = data.startLocation
       if (!Array.isArray(location) || location.length !== 2 || !location.every(Number.isSafeInteger) ||
           location[0] < 0 || location[1] < 0 || location[0] >= this.width * Sector.Width ||
-          location[1] >= this.height * Sector.Height) {
+          location[1] >= this.height * Sector.Height ||
+          !this.isSectorInLoadedRegion(Math.floor(location[0] / Sector.Width), Math.floor(location[1] / Sector.Height))) {
         throw new Error(`Invalid converted map start location: ${path}/Map.json`)
       }
       this.startLocation = [...location] as [number, number]
@@ -181,6 +233,7 @@ export default class GameMap {
    * @returns {Promise<void>}
    */
   async loadSector(x: number, y: number): Promise<Sector> {
+    if (!this.isSectorInLoadedRegion(x, y)) throw new Error('Sector is outside the declared loaded map region')
     this.loadedSectors ||= new Map(); this.sectorLoads ||= new Map()
     const key = Sector.makeId(x, y), existing = this.loadedSectors.get(key)
     if (existing) return existing
@@ -197,6 +250,7 @@ export default class GameMap {
   private validateLocation(location: Location): void {
     if (!Number.isSafeInteger(location.x) || !Number.isSafeInteger(location.y) || location.x < 0 || location.y < 0 ||
         location.x >= this.width * Sector.Width || location.y >= this.height * Sector.Height) throw new Error('Map landing is outside its bounds')
+    if (!this.isSectorInLoadedRegion(location.sectorX, location.sectorY)) throw new Error('Map landing is outside the declared loaded region')
   }
 
   async ensureLocationLoaded(location: Location): Promise<void> {
@@ -276,6 +330,7 @@ export default class GameMap {
     if (!(location instanceof Location)) {
       location = new Location(location, y)
     }
+    if (!Number.isSafeInteger(location.x) || !Number.isSafeInteger(location.y) || location.x < 0 || location.y < 0) return true
 
     let sector = this.getSectorFromLocation(location)
     if (!sector) {
@@ -317,6 +372,7 @@ export default class GameMap {
    * @returns {*}
    */
   getSector(x: number, y: number): Sector | null | undefined {
+    if (!this.isSectorInLoadedRegion(x, y)) return null
     return this.sectors.get(x, y) || this.loadedSectors?.get(Sector.makeId(x, y))
   }
 
@@ -336,6 +392,7 @@ export default class GameMap {
    * @returns {*}
    */
   getTile(x: number, y: number): import("./Sector").Tile | null | undefined {
+    if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y) || x < 0 || y < 0) return null
     let location = new Location(x, y)
 
     let sector = this.getSectorFromLocation(location)
