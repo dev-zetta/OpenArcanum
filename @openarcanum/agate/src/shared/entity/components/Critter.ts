@@ -17,7 +17,7 @@ export default class Critter extends Component {
   declare animation: string
   declare hitChart: number
   declare inventoryIndex: number
-  declare inventorySource: string
+  declare inventorySource: number
   declare inventory: Array<{ id: string; slot: number }>
   declare descUnknown: number
   declare teleportDest: LocationRaw

@@ -99,7 +99,8 @@ export default class Prototype extends Entity {
           data[key] = previous.toPlainObject()
           Reflect.set(previous, '_originalData', data[key])
           Reflect.set(previous, '_propName', key)
-        } else if (isObject(value)) {
+        } else if (Array.isArray(value)) Reflect.set(target, key, structuredClone(value))
+        else if (isObject(value)) {
           const nested = isObject(previous) ? previous : {}
           Reflect.set(target, key, nested)
           Prototype.setPropertiesFromData(key, value, nested)
@@ -131,6 +132,16 @@ export default class Prototype extends Entity {
       const prototypeData = prototype._originalData || {}
       for (const key of new Set([...Object.keys(prototypeData), ...Object.keys(data)])) {
         let value = data[key]
+        // Ordinary JSON arrays replace a whole collection, including an
+        // explicit empty array. They are not sparse object-property overrides.
+        // Copy inherited arrays too, so inventories/key lists belong to an
+        // instance. Flags, locations and waypoint lists keep their set() API.
+        const inheritedValue = property(prototype, key)
+        if ((Array.isArray(value) || value === undefined && Array.isArray(property(prototypeData, key))) &&
+            !Prototype.isSetableObject(property(object, key)) && !Prototype.isSetableObject(inheritedValue)) {
+          Reflect.set(object, key, structuredClone(value === undefined ? property(prototypeData, key) : value))
+          continue
+        }
         if (value === undefined) {
           const inherited = property(prototype, key)
           if (Prototype.isSetableObject(inherited)) value = inherited._originalData || inherited.toPlainObject()
@@ -160,6 +171,12 @@ export default class Prototype extends Entity {
       },
       set(target, key, value: unknown) {
         const inherited = node(property(target, '_prototype'))
+        if (Array.isArray(value) && !Prototype.isSetableObject(property(target, key)) && !Prototype.isSetableObject(inherited && property(inherited, key))) {
+          const copy = structuredClone(value)
+          Prototype.dispatchPropertyChange(target, key, copy)
+          Reflect.set(target, key, copy)
+          return true
+        }
         if (isObject(value) && Prototype.isPrototypeProperty(key, inherited)) {
           const childPrototype = inherited && node(property(inherited, key))
           if (childPrototype) {

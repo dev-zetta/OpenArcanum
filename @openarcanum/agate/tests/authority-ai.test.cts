@@ -271,7 +271,7 @@ test('integrated schema11 checkpoints restore mid-step NPCs and reject collision
   const saved = f.server.createCheckpoint()
   assert.ok('brains' in saved.ai)
   assert.equal(saved.version, 15); assert.equal(saved.scripts.version, 2)
-  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-v20')
+  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-v21')
   assert.equal(saved.ai.clockMs, saved.scripts.engine.clockMs); assert.notEqual(saved.ai.brains[0].movement, null)
   f.ticks(8); assert.notDeepEqual(f.server.ai.snapshot(), saved.ai)
   f.server.applyCheckpoint(f.server.validateCheckpoint(saved))

@@ -265,7 +265,7 @@ test('schema8 jointly validates XP, level, points and quest completion before an
   begin(); reply(carry(), 'show')
   const before = state(), document = server.createCheckpoint()
   assert.equal(document.version, 15)
-  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-v20')
+  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-v21')
   assert.deepEqual(document.character, stateOf(advanced))
   for (const mutate of [
     value => { value.character.experiencePoints++ }, value => { value.character.level = 3 },

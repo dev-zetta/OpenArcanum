@@ -20,7 +20,11 @@ module.exports = function projectConfig() {
       scriptsPath: path.resolve(projectRoot, configured.scriptsPath)
     })
   }
+  const developmentMap = process.env.OPENARCANUM_DEVELOPMENT_MAP || configured.developmentMap
+  if (developmentMap && (developmentMap.length > 255 || /[/\\\x00-\x1f\x7f]/.test(developmentMap) ||
+      developmentMap.trim() !== developmentMap || developmentMap === '.' || developmentMap === '..')) throw new Error('Invalid development map name')
   return Object.assign({}, configured, {
+    developmentMap,
     dataPath: path.resolve(projectRoot, process.env.OPENARCANUM_DATA_PATH || configured.dataPath),
     scriptManifestPath: path.resolve(projectRoot, process.env.OPENARCANUM_SCRIPT_MANIFEST ||
       configured.scriptManifestPath || 'local-data/scripts/arcanum/dist/manifest.json'),

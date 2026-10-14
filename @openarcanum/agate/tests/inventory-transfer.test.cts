@@ -203,7 +203,7 @@ test('checkpoint v3 restores ownership, position and doors together and rejects 
   assert.equal(saved.ok, true)
   const transferred = await server.checkpointStore.read()
   assert.equal(transferred.version, 15)
-  assert.equal(transferred.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-v20')
+  assert.equal(transferred.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-v21')
   assert.equal(transferred.ownership.items.find(row => row.id === TOKEN_ID).parent, '16086.json')
   const restoredOriginal = server.validateCheckpoint(original)
   server.applyCheckpoint(restoredOriginal)

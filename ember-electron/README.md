@@ -84,6 +84,17 @@ the report file. A temporary Electron profile prevents the smoke check from
 depending on a developer's existing browser storage. `test-main.cts` remains a
 small compatibility entry point that enables this same smoke mode.
 
+`npm run smoke:original-region` is an optional local-original-data check for a
+verified Shrouded Hills sector and its Panarii temple. Select the private overlay
+with `OPENARCANUM_DATA_PATH`, its compiled script manifest with
+`OPENARCANUM_SCRIPT_MANIFEST`, and `OPENARCANUM_DEVELOPMENT_MAP=Arcanum1-024-fixed`.
+Append `-- --show --game-lifecycle --game-smoke-report=/tmp/original-region.json`
+for native input and host cleanup checks. It verifies 8,192 ground cells across
+the two maps, 782 Facades, 601 static objects, 56 mobile records, four held items
+outside loaded terrain, exact Sogg/armor identities, original entrance/return
+scripts and checkpoint continuity. It needs the separately validated converted
+overlay; it does not establish original dialogue, recruitment or campaign parity.
+
 ## Ember/QUnit tests
 
 `npm run test:ui` builds the development UI (including `tests/index.html`) and

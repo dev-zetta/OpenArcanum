@@ -1,6 +1,6 @@
 # OpenArcanum: a world of magick, machines and consequences
 
-Current creation delivery: [server-owned character creation](CHARACTER_CREATION.md), extending [world travel](TRAVEL.md), [melee combat](COMBAT.md) and [equipment](EQUIPMENT.md). Checkpoints require schema **15** and rules **v20**. Earlier version references below describe preceding deliveries. M2 remains open for original content parity, full creation inventory/backgrounds, recruitment and additional gameplay rules.
+Current creation delivery: [server-owned character creation](CHARACTER_CREATION.md), extending [world travel](TRAVEL.md), [melee combat](COMBAT.md) and [equipment](EQUIPMENT.md). Checkpoints require schema **15** and rules **v21**. Earlier version references below describe preceding deliveries. M2 remains open for original content parity, full creation inventory/backgrounds, recruitment and additional gameplay rules.
 
 **Product vision and implementation proposal, October 13, 2026.** This describes the game we intend to build. Current development includes the [local Bates Mansion checkpoint](DEVELOPMENT.md) and an [owned inventory workshop](../examples/inventory-workshop/README.md). A finished campaign, co-op game and MMORPG service remain targets.
 

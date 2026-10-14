@@ -13,6 +13,27 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-14
 
+- Added original Shrouded Hills/Panarii temple region conversion with exact
+  coordinates, 8,192 ground cells (including 782 Facades), 601 statics and 56
+  original mobile objects. Recover complete selected ownership and script
+  attachments; four held items load without inventing terrain at their stored
+  outside coordinates. Static null GUIDs receive traceable deterministic IDs.
+  Actual ART resolution covers static families and Critter/Monster/UniqueNpc,
+  recording original missing-art, rotation, palette and hotspot semantics.
+  Fixed standalone ground atlases, mirrored placement, Wall/Portal anchors,
+  same-tile Flat/UnderAll order, source door pose interpretation, bounded route
+  detours, ordinary array inheritance and failed entity/component allocation.
+  Checkpoints retain schema 15 and advance to rules v21. Independent conversion
+  reproduces all 3,002 generated files exactly; all 658 loaded identities match.
+  Actual authoritative SCR1321/1322 temple travel, same-instance save/load and
+  fresh-host ownership restore pass. Validation: 1,227 Node tests, 114 UI cases /
+  985 assertions, strict TS7 and production builds pass. Native original temple
+  travel/save/load uses five actual inputs, preserves 57 object references,
+  and finishes without runtime errors or failed requests; owned travel and
+  creation regressions also pass. Original conversations, recruitment,
+  complete ambient lighting and campaign simulation remain unfinished. See
+  [source region coverage](docs/ORIGINAL_REGIONS.md).
+
 - Added lossless version-119 readers and structural encoders for all 18 original
   object schemas and complete sequential sectors. Preserve sparse slots,
   explicit null/empty overrides, tagged identities, padding, source spans,

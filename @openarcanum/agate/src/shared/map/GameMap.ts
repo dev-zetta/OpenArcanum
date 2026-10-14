@@ -2,7 +2,8 @@
 export interface LoadedSectorRegion { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 export interface MapTileBounds { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number }
 export const MAX_LOADED_SECTORS = 4096
-export interface MapDocument { width: number; height: number; startLocation?: unknown; lighting?: unknown; loadedSectorRegion?: unknown }
+export interface MapDocument { width: number; height: number; startLocation?: unknown; lighting?: unknown; loadedSectorRegion?: unknown; nonSpatialEntities?: unknown }
+import { isAbsolute, relative } from 'node:path'
 import type GameEngine from '../GameEngine'
 import type AssetLoader from '../assets/AssetLoader'
 import type EventEmitter from '../misc/EventEmitter'
@@ -39,6 +40,8 @@ export default class GameMap {
   loadedSectorRegion: LoadedSectorRegion | null = null
   private loadedSectors = new Map<string, Sector>()
   private sectorLoads = new Map<string, Promise<Sector>>()
+  /** Held items retain their original coordinates without requiring terrain there. */
+  private nonSpatialEntities: readonly string[] = []
 
 
   /**
@@ -199,6 +202,7 @@ export default class GameMap {
       }
       this.startLocation = [...location] as [number, number]
     } else this.startLocation = null
+    this.nonSpatialEntities = this.validateNonSpatialDeclaration(data.nonSpatialEntities)
     this.lighting = data.lighting ? structuredClone(data.lighting) : null
     this.center = new Location([(this.width / 2) * 64, (this.height / 2) * 64])
 
@@ -218,6 +222,7 @@ export default class GameMap {
     const initialLocation = landing || (this.startLocation ? new Location(this.startLocation) : this.center)
     this.validateLocation(initialLocation)
     await this.sectors.load(initialLocation.sectorX, initialLocation.sectorY)
+    await this.loadNonSpatialInventory()
 
     this.isLoading = false
     this.isLoaded = true
@@ -303,8 +308,24 @@ export default class GameMap {
    * @returns {Promise<Entity>}
    */
   async loadEntity(path: string) {
+    const entity = await this.createEntity(path)
+    this.events.emit('Map:NewEntity', this, entity)
+    return entity
+  }
+
+  /** Loose files and archive entries must identify the same converted object. */
+  private entitySourcePath(filename: string): string {
+    const name = (isAbsolute(filename) ? relative(AGate.getAppPath(), filename) : filename).replaceAll('\\', '/').replace(/^\.\//, '')
+    if (!name || /[\\:\x00-\x1f\x7f]/.test(name) || name.split('/').some(part => !part || part === '.' || part === '..')) {
+      throw new Error('Converted entity resolved outside its data root')
+    }
+    return name
+  }
+
+  private async createEntity(path: string): Promise<Entity> {
     //AGate.Utils.logError(`Loading entity: ${path}`)
 
+    const sourcePath = this.entitySourcePath(path)
     let data = await this.assetLoader.loadJsonFile(`${path}`) as import("../GameWorld").RawEntityDocument
 
     let id = Utils.getFileBase(path)
@@ -312,11 +333,73 @@ export default class GameMap {
     entity.map = this
     // Runtime GUIDs can be renamed when two converted records share a basename.
     // The full converted entry identifies the same object on every replica.
-    entity.sourcePath = path.replaceAll('\\', '/').replace(/^\.\//, '')
-
-    this.events.emit('Map:NewEntity', this, entity)
-
+    entity.sourcePath = sourcePath
     return entity
+  }
+
+  private inventoryPath(path: string): { x: number; y: number } | null {
+    const parts = path.split('/')
+    if (parts.length !== 6 || parts[0] !== this.id || parts[1] !== 'Sector' || !/^(0|[1-9]\d*)$/.test(parts[2]) ||
+        !/^(0|[1-9]\d*)$/.test(parts[3]) || !parts[5].endsWith('.json') || parts.some(part => !part || part.trim() !== part || part === '.' || part === '..') ||
+        /[\\:\x00-\x1f\x7f]/.test(path)) return null
+    const x = Number(parts[2]), y = Number(parts[3])
+    return Number.isSafeInteger(x) && Number.isSafeInteger(y) && x < this.width && y < this.height ? { x, y } : null
+  }
+
+  private validateNonSpatialDeclaration(value: unknown): readonly string[] {
+    if (value === undefined) return []
+    const itemTypes = new Set(['Weapon', 'Ammo', 'Armor', 'Gold', 'Food', 'Scroll', 'Key', 'KeyRing', 'Written', 'Generic'])
+    if (!Array.isArray(value) || value.length > 1024 || new Set(value).size !== value.length || value.some(entry => {
+      if (typeof entry !== 'string' || entry.length > 1024) return true
+      const coordinates = this.inventoryPath(entry)
+      return !coordinates || !itemTypes.has(entry.split('/')[4]) || this.isSectorInLoadedRegion(coordinates.x, coordinates.y)
+    })) throw new Error('Invalid converted map nonspatial inventory declaration')
+    return Object.freeze([...value] as string[])
+  }
+
+  /** Only reciprocal held inventory may bypass spatial loading. A failed
+   * declaration is removed before Map:NewEntity can expose it to the client. */
+  private async loadNonSpatialInventory(): Promise<void> {
+    if (!this.nonSpatialEntities.length) return
+    const added: Entity[] = []
+    const invalid = (): never => { throw new Error('Invalid converted map nonspatial inventory ownership') }
+    try {
+      for (const sourcePath of this.nonSpatialEntities) {
+        if ([...this.entityManager.entities.values()].some(entity => entity.sourcePath === sourcePath)) invalid()
+        const entity = await this.createEntity(sourcePath)
+        added.push(entity)
+        const coordinates = this.inventoryPath(sourcePath)!, location = entity.base?.location, parent = entity.item?.parent
+        if (entity.sourceId || !entity.item || entity.base.type !== sourcePath.split('/')[4] || !entity.base.flags.has('Inventory') ||
+            !location || !Number.isSafeInteger(location.x) || !Number.isSafeInteger(location.y) || location.sectorX !== coordinates.x || location.sectorY !== coordinates.y ||
+            typeof parent !== 'string') invalid()
+        const ownerCoordinates = this.inventoryPath(parent!)
+        if (!ownerCoordinates || !['Pc', 'Npc', 'Container'].includes(parent!.split('/')[4]) ||
+            !this.isSectorInLoadedRegion(ownerCoordinates.x, ownerCoordinates.y)) invalid()
+        await this.loadSector(ownerCoordinates!.x, ownerCoordinates!.y)
+      }
+      const entities = [...this.entityManager.entities.values()].filter(entity => entity.map === this)
+      for (const entity of added) {
+        const owners = entities.filter(candidate => candidate.sourcePath === entity.item!.parent)
+        if (owners.length !== 1) invalid()
+        const owner = owners[0], component = owner.base.type === 'Container' ? owner.container : owner.critter
+        if (!component || !Object.hasOwn(component, 'inventory') || component.inventorySource !== 0 ||
+            !Array.isArray(component.inventory) || component.inventoryIndex !== component.inventory.length || component.inventory.length > 1024 ||
+            !owner.base.location || !this.isSectorInLoadedRegion(owner.base.location.sectorX, owner.base.location.sectorY)) invalid()
+        const entries = component!.inventory
+        if (entries.some(entry => !entry || typeof entry.id !== 'string' || !Number.isSafeInteger(entry.slot) || entry.slot < 0) ||
+            new Set(entries.map(entry => entry.id)).size !== entries.length || new Set(entries.map(entry => entry.slot)).size !== entries.length ||
+            entries.filter(entry => entry.id === entity.sourcePath).length !== 1) invalid()
+        const references = entities.flatMap(candidate => {
+          const inventory = candidate.base.type === 'Container' ? candidate.container?.inventory : candidate.critter?.inventory
+          return Array.isArray(inventory) ? inventory.filter(entry => entry?.id === entity.sourcePath).map(() => candidate) : []
+        })
+        if (references.length !== 1 || references[0] !== owner) invalid()
+      }
+      for (const entity of added) this.events.emit('Map:NewEntity', this, entity)
+    } catch (failure) {
+      for (const entity of added.reverse()) this.entityManager.removeEntity(entity)
+      throw failure
+    }
   }
 
   /**

@@ -18,6 +18,9 @@ import Written from './Written'
 import Generic from './Generic'
 import Trap from './Trap'
 import Pc from './Pc'
+import Food from './Food'
+import Scroll from './Scroll'
+import KeyRing from './KeyRing'
 
 const Components = {
   Wall,
@@ -30,10 +33,10 @@ const Components = {
   Ammo,
   Armor,
   Gold,
-  //Food,
-  //Scroll,
+  Food,
+  Scroll,
   Key,
-  //Keyring,
+  KeyRing,
   Written,
   Generic,
   Pc,

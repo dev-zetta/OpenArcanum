@@ -48,25 +48,36 @@ export default class PathFind {
 
     // Cover both directions and every boundary cell. Empty/unloaded tiles remain
     // blocked; an object click must never force a wall or void to be walkable.
-    const range = Math.max(8, Math.ceil(start.distanceTo(end) / 2))
-    const startX = Math.max(bounds.minX, Math.min(start.x, end.x) - range)
-    const startY = Math.max(bounds.minY, Math.min(start.y, end.y) - range)
-    const endX = Math.min(bounds.maxX, Math.max(start.x, end.x) + range)
-    const endY = Math.min(bounds.maxY, Math.max(start.y, end.y) + range)
-    const count = (endX - startX + 1) * (endY - startY + 1)
-    if (!Number.isSafeInteger(count) || count < 1 || count > MAX_PATHFINDING_TILES || map.isTileBlocked(end.x, end.y)) return []
-    // The actor can occupy its origin, but cannot make absent terrain walkable.
-    const origin = map.getTile?.(start.x, start.y)
-    if (map.getTile && (!origin?.type || origin.blocked)) return []
-    this.grid = new PF.Grid(endX - startX + 1, endY - startY + 1)
-    for (let y = startY; y <= endY; y++) {
-      for (let x = startX; x <= endX; x++) {
-        this.grid.setWalkableAt(x - startX, y - startY, !map.isTileBlocked(x, y))
+    let range = Math.max(8, Math.ceil(start.distanceTo(end) / 2))
+    let checkedEndpoints = false
+    for (;;) {
+      const startX = Math.max(bounds.minX, Math.min(start.x, end.x) - range)
+      const startY = Math.max(bounds.minY, Math.min(start.y, end.y) - range)
+      const endX = Math.min(bounds.maxX, Math.max(start.x, end.x) + range)
+      const endY = Math.min(bounds.maxY, Math.max(start.y, end.y) + range)
+      const count = (endX - startX + 1) * (endY - startY + 1)
+      if (!Number.isSafeInteger(count) || count < 1 || count > MAX_PATHFINDING_TILES) return []
+      if (!checkedEndpoints) {
+        if (map.isTileBlocked(end.x, end.y)) return []
+        // The actor can occupy its origin, but cannot make absent terrain walkable.
+        const origin = map.getTile?.(start.x, start.y)
+        if (map.getTile && (!origin?.type || origin.blocked)) return []
+        checkedEndpoints = true
       }
+      this.grid = new PF.Grid(endX - startX + 1, endY - startY + 1)
+      for (let y = startY; y <= endY; y++) {
+        for (let x = startX; x <= endX; x++) {
+          this.grid.setWalkableAt(x - startX, y - startY, !map.isTileBlocked(x, y))
+        }
+      }
+      this.grid.setWalkableAt(start.x - startX, start.y - startY, true)
+      const points = this.finder.findPath(start.x - startX, start.y - startY, end.x - startX, end.y - startY, this.grid)
+      if (points.length) return points.map(point => new Location(point[0] + startX, point[1] + startY))
+      if (startX === bounds.minX && startY === bounds.minY && endX === bounds.maxX && endY === bounds.maxY) return []
+      // A nearby destination can require a long real detour around a building.
+      // Widen the search before declaring no route, staying inside declared
+      // geometry and the same bounded allocation policy on every attempt.
+      range *= 2
     }
-    this.grid.setWalkableAt(start.x - startX, start.y - startY, true)
-    return this.finder.findPath(start.x - startX, start.y - startY,
-      end.x - startX, end.y - startY, this.grid)
-      .map(point => new Location(point[0] + startX, point[1] + startY))
   }
 }

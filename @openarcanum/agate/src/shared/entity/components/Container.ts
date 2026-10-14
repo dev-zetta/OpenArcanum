@@ -8,7 +8,7 @@ export default class Container extends Component {
   declare keyId: string
   declare notifyNpc: string
   declare inventoryIndex: number
-  declare inventorySource: string
+  declare inventorySource: number
   declare inventory: Array<{ id: string; slot: number }>
 
 

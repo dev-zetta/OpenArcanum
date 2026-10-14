@@ -1,4 +1,4 @@
-import { failure as error, position, samePosition as same, near, type AuthorityEntity, type AuthorityMap, type DoorEntity, type ContainerEntity, type Position, type PendingUse, type PreparedUse, type UseResult, type Outcome, type Failure, type Transaction } from './AuthorityTypes'
+import { failure as error, position, samePosition as same, near, type AuthorityEntity, type AuthorityMap, type DoorEntity, type ContainerEntity, type Position, type PendingUse, type PreparedUse, type UseResult, type Outcome, type Failure, type Transaction, type VisualFrame } from './AuthorityTypes'
 import Location from '../../shared/Location'
 import { authorityEntities, activeAuthorityMap, sameAuthorityWorld } from './AuthorityWorldScope'
 import { prepareOwnWrites } from './InventoryOwnership'
@@ -8,6 +8,17 @@ const DIRECTIONS = ['North', 'NorthEast', 'East', 'SouthEast', 'South', 'SouthWe
 const SUPPORTED_FLAGS = new Set(['Locked', 'NeverLocked', 'AlwaysLocked', 'LockedDay', 'LockedNight',
   'Jammed', 'MagicallyHeld', 'Busted', 'Sticky'])
 const flagsOf = (component: { flags?: Iterable<string> } | undefined) => [...(component?.flags || [])]
+/** Original Portal AID: family3, Window0/Door1 at bit10, requested rotation
+ * bits11..13 and logical frame14..18. Physical atlas direction may alias to
+ * North for single-rotation ART; it must not change door orientation/state.
+ * Source layout: supplied Art.h and original EXE0x504260 /0x4F08C0/0x4F0950. */
+function originalPortal(visual: VisualFrame): { door: boolean; rotation: number; frame: number } | null {
+  const raw = visual.rawId
+  if (visual.artIdentityVersion !== 1 || visual.type !== 'Portal' || typeof raw !== 'number' ||
+      !Number.isSafeInteger(raw) || raw < 0 || raw > 0xffffffff || raw >>> 28 !== 3) return null
+  const requestedRotation = raw >>> 11 & 7
+  return { door: (raw >>> 10 & 1) === 1, rotation: requestedRotation - requestedRotation % 2, frame: raw >>> 14 & 31 }
+}
 
 /**
  * A deliberately narrow, instance-owned door state. Converted Flags can be
@@ -42,11 +53,11 @@ export default class DoorInteractions {
     for (const entity of authorityEntities(map)) {
       if (!this.isDoor(entity) || !entity.sourcePath) continue
       const visual = entity.visual.getCurrent()
-      const side = visual.side ?? 0
-      const rotation = Number.isInteger(side) && side >= 0 && side <= 7 ? side - (side % 2) : -1
+      const original = originalPortal(visual), side = visual.side ?? 0
+      const rotation = original ? original.rotation : Number.isInteger(side) && side >= 0 && side <= 7 ? side - (side % 2) : -1
       const openFrame = rotation === 0 || rotation === 6 ? 6 : 3
       const stage = visual.stage ?? 0
-      const frame = typeof stage === 'string' ? DIRECTIONS.indexOf(stage) : stage
+      const frame = original ? original.frame : typeof stage === 'string' ? DIRECTIONS.indexOf(stage) : stage
       const artSupported = [0, 2, 4, 6].includes(rotation) && Number.isInteger(frame) && frame >= 0 && frame <= 6
       const state: DoorState = { map: entity.map, initialOpen: artSupported && frame !== 0, id: entity.sourcePath, entity, open: artSupported && frame !== 0,
         openFrame, closedFrame: 0, artSupported, originalFlags: flagsOf(entity.portal),
@@ -59,8 +70,9 @@ export default class DoorInteractions {
   }
 
   isDoor(entity: AuthorityEntity): entity is DoorEntity {
+    const visual = entity.visual?.getCurrent()
     return !!(sameAuthorityWorld(this.bindingMap, entity.map) && entity.base?.type === 'Portal' && entity.portal &&
-      entity.visual?.getCurrent()?.category === 'Door' &&
+      visual && (visual.artIdentityVersion === 1 ? originalPortal(visual)?.door : visual.category === 'Door') &&
       !entity.base.flags.hasAny(HIDDEN_FLAGS))
   }
 

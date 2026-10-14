@@ -37,6 +37,33 @@ import Vec2 from '../shared/misc/Vec2';
 const ShaderTest = `outline`
 const ShaderTest2 = `test`
 
+const sourceOrderedGroups = new WeakSet<Container>()
+/** Original sector_object_list0x4F20A0 puts Flat before non-Flat on the
+ * same tile, and Flat Scenery.UnderAll before other Flat objects. Preserve
+ * unrelated depth slots: this is not a new global floor/render layer. */
+function sortSameTileFlatObjects(group: Container): void {
+  const tiles = new Map<string, { index: number; child: Container; rank: number }[]>()
+  for (const [index, child] of group.children.entries()) {
+    const entity = (child as Container & { data?: { data?: Entity } }).data?.data
+    const location = entity?.base?.location
+    if (!location || !Number.isSafeInteger(location.x) || !Number.isSafeInteger(location.y)) continue
+    const flat = entity.base.flags.has('Flat')
+    const underAll = flat && entity.base.type === 'Scenery' && entity.scenery?.flags.has('UnderAll')
+    const key = `${location.x},${location.y}`, entries = tiles.get(key) || []
+    entries.push({ index, child, rank: underAll ? 0 : flat ? 1 : 2 }); tiles.set(key, entries)
+  }
+  for (const entries of tiles.values()) {
+    if (entries.length < 2 || entries.every(entry => entry.rank === entries[0]!.rank)) continue
+    const ordered = [...entries].sort((a, b) => a.rank - b.rank)
+    entries.forEach((entry, index) => {
+      const expected = ordered[index]!.child, current = group.children[entry.index]!
+      // Pixi's swap API invalidates cached render instructions without marking
+      // depth sorting dirty again or moving unrelated children out of slots.
+      if (current !== expected) group.swapChildren(current, expected)
+    })
+  }
+}
+
 export default class Scene {
   declare frameCount: number
   declare error: unknown
@@ -501,6 +528,13 @@ export default class Scene {
    * @param group
    */
   sortGroup(group: Container) {
+    if (!sourceOrderedGroups.has(group)) {
+      const depthSort = group.sortChildren
+      // Pixi may re-sort after any later zIndex change. Apply source tile order
+      // after every such sort, not only during the initial map insertion.
+      group.sortChildren = function () { depthSort.call(this); sortSameTileFlatObjects(this) }
+      sourceOrderedGroups.add(group)
+    }
     group.sortChildren()
   }
 
@@ -683,7 +717,7 @@ export default class Scene {
         // True void entries have no type; dropping these frames exposed the
         // canvas through the map's boundary and omitted original ground art.
         if (tile.type) {
-          tile.sprite = new Sprite(this)
+          tile.sprite = new Sprite(this, 'original-ground')
           await tile.sprite.load(tile as unknown as Record<string, unknown>)
           this.addSprite(tile.sprite, tileGroup,
             tile.location.x * Sector.TileWidthHalf,

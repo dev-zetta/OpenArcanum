@@ -295,7 +295,7 @@ test('checkpoint stores fixed quest states without dialogue tokens and restores 
   assert.equal((await command('save')).ok, true)
   const bytes = await fs.readFile(checkpointPath, 'utf8'), document = JSON.parse(bytes)
   assert.equal(document.version, 15)
-  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-v20')
+  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-v21')
   assert.deepEqual(document.quests, [{ id: QUEST_ID, status: 'completed' }])
   for (const value of ['conversationId', 'options', 'speaker', QUEST_TITLE] as const) assert.equal(bytes.includes(value), false, value)
   await server.stop()

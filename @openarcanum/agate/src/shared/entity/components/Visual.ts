@@ -28,6 +28,9 @@ export interface VisualClass {
   /** Resolved source-art projection. Explicit gender is honored; no fields are
    * decoded or corrected at runtime. Legacy descriptors omit this marker. */
   artIdentityVersion?: 1
+  /** Explicit converter-resolved source atlas. Restricted to Original/...;
+   * independent of lossy legacy resource-category spelling. */
+  resourcePath?: string
   [key: string]: unknown
 }
 export interface VisualRender { alpha?: number; color?: string | number; scale?: string | number; flags: Flags }

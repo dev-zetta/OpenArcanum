@@ -18,6 +18,9 @@ import type Trap from './components/Trap'
 import type Written from './components/Written'
 import type Spell from './components/Spell'
 import type Pc from './components/Pc'
+import type Food from './components/Food'
+import type Scroll from './components/Scroll'
+import type KeyRing from './components/KeyRing'
 import type Component from './components/Component'
 import type System from './System'
 import type Prototype from './Prototype'
@@ -68,6 +71,9 @@ export default class Entity extends GameObject {
   declare written?: Written
   declare spell?: Spell
   declare pc?: Pc
+  declare food?: Food
+  declare scroll?: Scroll
+  declare keyRing?: KeyRing
 
 
   declare manager: Manager
@@ -146,6 +152,8 @@ export default class Entity extends GameObject {
     delete this.authoritativeNpc
     delete this.scriptOff
     delete this.combatLife
+    Reflect.deleteProperty(this, 'sourceId')
+    Reflect.deleteProperty(this, 'sourcePath')
     //this.id = null
     this.components.length = 0
     this.tags.length = 0

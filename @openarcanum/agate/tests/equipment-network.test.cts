@@ -160,7 +160,7 @@ test('equipment checkpoints restore across fresh hosts and reject loadouts contr
   assert.equal((await f.command('save')).ok, true)
   const document = JSON.parse(await fs.readFile(context.checkpointPath, 'utf8'))
   assert.equal(document.version, 15)
-  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-v20')
+  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-v21')
   const equipment = f.server.equipment.view(), ownership = f.server.ownership.checkpointStates(), appearance = pose(f.server)
   await f.server.stop()
   const fresh = await context.start()

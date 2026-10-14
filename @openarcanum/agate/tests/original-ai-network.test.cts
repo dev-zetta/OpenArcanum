@@ -96,7 +96,7 @@ test('local Bates route progress and fractional movement round-trip while pause 
   assert.equal((await f.command('save')).ok, true)
   const saved = JSON.parse(await fs.readFile(path.join(f.directory, 'checkpoint.json'), 'utf8'))
   assert.equal(saved.version, 15); assert.equal(saved.ai.version, 4)
-  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-v20')
+  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-v21')
   assert.equal(saved.ai.clockMs, saved.scripts.engine.clockMs)
   f.tick(10); assert.deepEqual(f.server.ai.snapshot(), saved.ai)
   await f.command('resume')

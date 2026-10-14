@@ -57,6 +57,7 @@
     "smoke:perception": "node scripts/perception-launch.cts --smoke-game --smoke-perception",
     "smoke:npc-doors": "node scripts/perception-launch.cts --smoke-game --smoke-npc-doors",
     "smoke:original-travel": "node scripts/electron-launch.cts --smoke-game --smoke-original-travel",
+    "smoke:original-region": "node scripts/electron-launch.cts --smoke-game --smoke-original-region",
     "smoke:original-ai": "node scripts/electron-launch.cts --smoke-game --smoke-original-ai",
     "smoke:art": "node scripts/electron-launch.cts --smoke-game --smoke-art",
     "smoke:palettes": "node scripts/electron-launch.cts --smoke-game --smoke-palettes",

@@ -280,7 +280,7 @@ test('schema8 restores purchases before and after rewards across restart, with d
   assert.equal((await command('save')).ok, true)
   const bytes = await fs.readFile(checkpointPath, 'utf8'), document = JSON.parse(bytes)
   assert.equal(document.version, 15)
-  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-v20')
+  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-v21')
   assert.deepEqual(document.character.history, [{ kind: 'attribute', statId: 'strength' }, { kind: 'quest', questId: QUEST_ID }, { kind: 'attribute', statId: 'willpower' }])
   assert.equal(Object.hasOwn(document.character, 'derived'), false)
   await server.stop()

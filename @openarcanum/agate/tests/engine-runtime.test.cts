@@ -37,6 +37,7 @@ before(async () => {
         export { default as UID } from './shared/entity/UID.ts';
         export { default as ClientNetwork } from './client/network/ClientNetwork.ts';
         export { default as AssetLoader } from './shared/assets/AssetLoader.ts';
+        export { default as GfxPathBuilder } from './shared/assets/GfxPathBuilder.ts';
         export { default as SectorCache } from './shared/map/SectorCache.ts';
         export { default as Spritesheet } from './client/isometric/Spritesheet.ts';
         export { default as IsoSprite } from './client/isometric/Sprite.ts';
@@ -402,6 +403,21 @@ test('pathfinding rejects blocked destinations, handles reverse routes, and does
   assert.deepEqual(pathFind.findPath(location(1, 1), location(64, 1)), [])
 })
 
+test('a nearby original-coordinate destination can take a real detour beyond the initial search window', () => {
+  const bounds = { minX: 84160, minY: 90176, maxX: 84223, maxY: 90239 }
+  const blocked = (x: number, y: number) => x === 84166 && y < 90215
+  const map = { width: 2000, height: 2000, getTileBounds: () => bounds,
+    getTile: (x, y) => ({ type: 'Tile', blocked: blocked(x, y) }), isTileBlocked: blocked }
+  const pathFind = new engine.PathFind(map), start = new engine.Location(84165, 90196), end = new engine.Location(84167, 90196)
+  const route = pathFind.findPath(start, end).map(point => engine.Location.transformToRaw(point))
+  assert.deepEqual(route[0], [84165, 90196]); assert.deepEqual(route.at(-1), [84167, 90196])
+  assert.ok(route.some(([, y]) => y >= 90215), 'the route must go around the real wall rather than remove it')
+  assert.ok(route.every(([x, y]) => !blocked(x, y) && x >= bounds.minX && x <= bounds.maxX && y >= bounds.minY && y <= bounds.maxY))
+  assert.ok(pathFind.grid.width <= 64 && pathFind.grid.height <= 64)
+  const reverse = pathFind.findPath(end, start).map(point => engine.Location.transformToRaw(point))
+  assert.deepEqual(reverse[0], route.at(-1)); assert.deepEqual(reverse.at(-1), route[0])
+})
+
 function regionMapFixture(document, available = new Set(['1315/1409'])) {
   const requested = []
   const tiles = Array.from({ length: 64 }, (_, x) => Array.from({ length: 64 }, (_, y) => ({ type: 'Tile', resource: `${x},${y}` })))
@@ -507,6 +523,89 @@ test('eager coordinate enumeration and pathfinding reject oversized allocations 
   assert.deepEqual(absentOrigin.findPath(new engine.Location(1, 1), new engine.Location(2, 2)), [], 'the actor cannot force absent origin terrain walkable')
 })
 
+function nonSpatialMapFixture(change: (documents: Map<string, unknown>, document: Record<string, unknown>) => void = () => {}, loose = false) {
+  const ownerPath = 'Arcanum1-024-fixed/Sector/1315/1409/Npc/owned-actor.json'
+  const itemPath = 'Arcanum1-024-fixed/Sector/1315/1410/Weapon/owned-held.json'
+  const document = { width: 2000, height: 2000, startLocation: [84191, 90238],
+    loadedSectorRegion: { x: 1315, y: 1409, width: 1, height: 1 }, nonSpatialEntities: [itemPath] }
+  const documents = new Map<string, unknown>([
+    ['owner-prototype', { Base: { type: 'Npc', prototype: 1, location: [84191, 90238], flags: [] },
+      Critter: { inventory: [], inventorySource: 0, inventoryIndex: 0 }, Npc: {} }],
+    ['item-prototype', { Base: { type: 'Weapon', prototype: 2, location: [84201, 90248], flags: ['Inventory'] },
+      Item: { parent: ownerPath }, Weapon: {} }],
+    [ownerPath, { Base: { prototype: 1 }, Critter: { inventorySource: 0, inventoryIndex: 1, inventory: [{ id: itemPath, slot: 0 }] } }],
+    [itemPath, { Base: { prototype: 2 } }]
+  ])
+  change(documents, document)
+  const reads: string[] = [], published: string[] = []
+  const events = new EventEmitter(), gameEngine = { options: { headless: true, standaloneMode: true }, events, assetLoader: {
+    async loadJsonFile(filename: string) {
+      reads.push(filename)
+      if (filename.endsWith('/Map.json')) return document
+      if (filename.endsWith('/Sector.json')) return { tiles: Array.from({ length: 64 }, () => Array.from({ length: 64 }, () => ({ type: 'Tile' }))) }
+      return documents.get(filename.replace('/owned-nonspatial/', ''))
+    }
+  } }
+  const manager = new engine.Manager(gameEngine), map = new engine.GameMap({ gameEngine, entityManager: manager }, 'Arcanum1-024-fixed')
+  map.loadEntities = async (_path, target) => target.addEntity(await map.loadEntity(loose ? `/owned-nonspatial/${ownerPath}` : ownerPath))
+  events.on('Map:NewEntity', (_map, entity) => published.push(entity.sourcePath))
+  return { map, manager, documents, reads, published, ownerPath, itemPath,
+    async load() { await manager.loadPrototype('1', 'owner-prototype'); await manager.loadPrototype('2', 'item-prototype'); await map.load('Arcanum1-024-fixed') } }
+}
+
+test('reciprocal held inventory loads without terrain at its retained original location and keeps a canonical identity for loose files', async () => {
+  const previous = globalThis.AGate
+  globalThis.AGate = { getAppPath: value => `/owned-nonspatial/${value || ''}` } as NonNullable<typeof globalThis.AGate>
+  try {
+    const fixture = nonSpatialMapFixture(undefined, true)
+    await fixture.load()
+    const held = fixture.manager.entities.get('owned-held'), owner = fixture.manager.entities.get('owned-actor')
+    assert.equal(owner.sourcePath, fixture.ownerPath)
+    assert.equal(held.sourcePath, fixture.itemPath); assert.equal(held.map, fixture.map)
+    assert.deepEqual(engine.Location.transformToRaw(held.base.location), [84201, 90248])
+    assert.equal(held.item.parent, owner.sourcePath)
+    assert.deepEqual(owner.critter.inventory, [{ id: held.sourcePath, slot: 0 }])
+    assert.equal(fixture.map.getTile(84201, 90248), null)
+    assert.equal(fixture.map.getSector(1315, 1410), null)
+    assert.equal(fixture.map.getSector(1315, 1409).entities.has(held.id), false)
+    assert.deepEqual(fixture.published, [fixture.ownerPath, fixture.itemPath])
+    assert.equal(fixture.reads.some(filename => filename.includes('/1315/1410/Sector.json')), false)
+  } finally { if (previous === undefined) delete globalThis.AGate; else globalThis.AGate = previous }
+})
+
+test('nonspatial declarations reject malformed, duplicate, ground-sector and foreign paths before geometry I/O', async () => {
+  const item = 'Arcanum1-024-fixed/Sector/1315/1410/Weapon/owned-held.json'
+  for (const nonSpatialEntities of [null, {}, item, [item, item], ['../outside.json'], [item.replace('Arcanum1-024-fixed', 'other-map')],
+    [item.replace('/1410/', '/1409/')], [item.replace('/Weapon/', '/Npc/')], [item.replace('/1315/', '/2000/')], [item.replace('/Weapon/', '/Weapon/../')]]) {
+    const fixture = nonSpatialMapFixture((_documents, document) => { document.nonSpatialEntities = nonSpatialEntities })
+    await assert.rejects(fixture.load(), /Invalid converted map nonspatial inventory declaration/)
+    assert.equal(fixture.reads.some(filename => filename.endsWith('/Sector.json')), false)
+    assert.equal(fixture.manager.entities.size, 0)
+  }
+})
+
+test('nonspatial loading rejects unsupported ownership and removes failed items before publishing them', async () => {
+  const changes = [
+    (documents, ownerPath, itemPath) => { documents.get('item-prototype').Base.flags = [] },
+    (documents, ownerPath, itemPath) => { documents.get('item-prototype').Base.type = 'Gold' },
+    (documents, ownerPath, itemPath) => { documents.get('item-prototype').Base.location = [84191, 90238] },
+    (documents, ownerPath, itemPath) => { documents.get('item-prototype').Item.parent = null },
+    (documents, ownerPath, itemPath) => { documents.get('item-prototype').Item.parent = ownerPath.replace('/1409/', '/1410/') },
+    (documents, ownerPath, itemPath) => { documents.get(ownerPath).Critter.inventory = [] },
+    (documents, ownerPath, itemPath) => { documents.get(ownerPath).Critter.inventorySource = 1 },
+    (documents, ownerPath, itemPath) => { documents.get(ownerPath).Critter.inventory[0].slot = -1 },
+    (documents, ownerPath, itemPath) => { documents.get(ownerPath).Critter.inventory.push({ id: itemPath, slot: 1 }); documents.get(ownerPath).Critter.inventoryIndex = 2 }
+  ]
+  for (const change of changes) {
+    const fixture = nonSpatialMapFixture()
+    change(fixture.documents, fixture.ownerPath, fixture.itemPath)
+    await assert.rejects(fixture.load(), /Invalid converted map nonspatial inventory ownership/)
+    assert.deepEqual(fixture.published, [fixture.ownerPath])
+    assert.equal(fixture.manager.entities.size, 1)
+    assert.equal(fixture.manager.entities.has('owned-held'), false)
+  }
+})
+
 test('scene retains typed black ground artwork and aligns its hotspot with the entity origin', async () => {
   const previousLoad = engine.Sprite.prototype.load
   const previousLog = globalThis.lll
@@ -576,6 +675,59 @@ test('scene applies converted byte opacity to artwork including fully transparen
   entity.visual.render.alpha = 255
   await engine.Scene.prototype.addEntity.call(scene, entity, {})
   assert.equal(sprite.iso.alpha, 1)
+})
+
+test('same-tile flat and UnderAll source order survives final and later Pixi depth sorts without moving other tiles', () => {
+  const group = new engine.PIXI.Container()
+  group.sortableChildren = true
+  const child = (label, type, location, depth, flat = false, underAll = false) => {
+    const sprite = new engine.PIXI.Container()
+    sprite.label = label; sprite.zIndex = depth
+    const baseFlags = new engine.Flags(), sceneryFlags = new engine.Flags()
+    baseFlags.set(flat ? ['Flat'] : []); sceneryFlags.set(underAll ? ['UnderAll'] : [])
+    sprite.data = { data: { base: { type, location: new engine.Location(location), flags: baseFlags },
+      ...(type === 'Scenery' ? { scenery: { flags: sceneryFlags } } : {}) } }
+    return sprite
+  }
+  const actor = child('actor', 'Npc', [7, 11], 0)
+  const neighbor = child('other-tile', 'Scenery', [8, 11], 10)
+  const flat = child('flat', 'Scenery', [7, 11], 20, true)
+  const underAll = child('under-all', 'Scenery', [7, 11], 50, true, true)
+  group.addChild(actor, neighbor, flat, underAll)
+  try {
+    engine.Scene.prototype.sortGroup.call({}, group)
+    assert.deepEqual(group.children.map(sprite => sprite.label), ['under-all', 'other-tile', 'flat', 'actor'])
+    assert.equal(group.children[1], neighbor, 'unrelated depth slots are preserved')
+    actor.zIndex = -100
+    assert.equal(group.sortDirty, true)
+    group.sortChildren()
+    assert.deepEqual(group.children.map(sprite => sprite.label), ['under-all', 'other-tile', 'flat', 'actor'], 'renderer automatic sorting cannot undo source tile order')
+    assert.equal(group.sortDirty, false)
+  } finally { group.destroy({ children: true }) }
+})
+
+test('same-tile source ordering requires Flat for UnderAll and preserves ordinary object depth behavior', () => {
+  const group = new engine.PIXI.Container()
+  group.sortableChildren = true
+  const make = (label, depth, flags, sceneryFlags = []) => {
+    const sprite = new engine.PIXI.Container()
+    sprite.label = label; sprite.zIndex = depth
+    const baseBits = new engine.Flags(), sceneryBits = new engine.Flags()
+    baseBits.set(flags); sceneryBits.set(sceneryFlags)
+    sprite.data = { data: { base: { type: 'Scenery', location: new engine.Location(3, 5), flags: baseBits },
+      scenery: { flags: sceneryBits } } }
+    return sprite
+  }
+  const ordinary = make('ordinary', 20, []), flagged = make('under-all-without-flat', 10, [], ['UnderAll'])
+  group.addChild(ordinary, flagged)
+  try {
+    engine.Scene.prototype.sortGroup.call({}, group)
+    assert.deepEqual(group.children.map(sprite => sprite.label), ['under-all-without-flat', 'ordinary'])
+    ordinary.zIndex = 0; group.sortChildren()
+    assert.deepEqual(group.children.map(sprite => sprite.label), ['ordinary', 'under-all-without-flat'])
+    const flat = make('flat', 40, ['Flat']); group.addChild(flat); group.sortChildren()
+    assert.deepEqual(group.children.map(sprite => sprite.label), ['flat', 'ordinary', 'under-all-without-flat'])
+  } finally { group.destroy({ children: true }) }
 })
 
 test('original unlit and blend effects bypass lighting without leaving the object depth group', () => {
@@ -813,6 +965,53 @@ test('sparse converted instances retain fields omitted by their prototype withou
   assert.equal(closed.portal.flags.has('NeverLocked'), true)
 })
 
+test('failed entity creation releases partial components and never consumes an identity or pool entry', async () => {
+  const manager = new engine.Manager({ options: { headless: true }, events: new EventEmitter(), assetLoader: {
+    async loadJsonFile() { return { Base: { type: 'Npc', prototype: 123, location: [0, 0], flags: [] }, Npc: { standpointDay: [0, 0] } } }
+  } })
+  const initial = manager.entityPool.totalUsed()
+  await assert.rejects(manager.newEntity('missing', { Base: { prototype: 999 } }), /Missing converted prototype/)
+  assert.equal(manager.entityPool.totalUsed(), initial)
+  await manager.loadPrototype('123', 'owned-prototype')
+  const used = () => Object.fromEntries(Object.entries(manager.poolStats() as Record<string, { used: number }>).map(([key, value]) => [key, value.used]))
+  const components = used()
+  await assert.rejects(manager.newEntity('partial', { Base: { prototype: 123 }, Npc: { standpointDay: null } }))
+  assert.equal(manager.entityPool.totalUsed(), initial)
+  assert.equal(manager.entities.size, 0); assert.equal(manager.dynamicEntities.size, 0); assert.equal(manager.dirtyEntities.size, 0)
+  assert.deepEqual(used(), components)
+  const retry = await manager.newEntity('partial', { Base: { prototype: 123 }, Npc: { standpointDay: [3, 4] } })
+  assert.equal(retry.id, 'partial'); assert.deepEqual(engine.Location.transformToRaw(retry.npc.standpointDay), [3, 4])
+})
+
+test('original Food Scroll and KeyRing retain instance state without granting gameplay capabilities', async () => {
+  const prototypes = new Map([
+    ['1', { Base: { type: 'Food', prototype: 1, location: [0, 0], flags: ['Inventory'] }, Item: { weight: 2 }, Food: { flags: ['Spoiled'] } }],
+    ['2', { Base: { type: 'Scroll', prototype: 2, location: [0, 0], flags: ['Inventory'] }, Item: { spellManaStore: 40 }, Scroll: { flags: [] } }],
+    ['3', { Base: { type: 'KeyRing', prototype: 3, location: [0, 0], flags: ['Inventory'] }, Item: {}, KeyRing: { flags: [], keys: [{ slot: 7, keyId: 99 }] } }]
+  ])
+  const manager = new engine.Manager({ options: { headless: true, standaloneMode: true }, events: new EventEmitter(),
+    assetLoader: { async loadJsonFile(filename) { return prototypes.get(filename) } } })
+  for (const id of prototypes.keys()) await manager.loadPrototype(id, id)
+  const food = await manager.newEntity('owned-food', { Base: { prototype: 1 }, Food: { flags: [] } })
+  const scroll = await manager.newEntity('owned-scroll', { Base: { prototype: 2 } })
+  const ring = await manager.newEntity('owned-ring', { Base: { prototype: 3 }, KeyRing: { keys: [{ slot: 31, keyId: 100 }] } })
+  const sibling = await manager.newEntity('owned-ring-sibling', { Base: { prototype: 3 } })
+  const empty = await manager.newEntity('owned-ring-empty', { Base: { prototype: 3 }, KeyRing: { keys: [] } })
+  assert.equal(food.food.flags.has('Spoiled'), false); assert.equal(food.item.weight, 2)
+  assert.equal(scroll.item.spellManaStore, 40); assert.ok(scroll.scroll)
+  assert.deepEqual(ring.keyRing.keys, [{ slot: 31, keyId: 100 }]); assert.deepEqual(sibling.keyRing.keys, [{ slot: 7, keyId: 99 }])
+  assert.deepEqual(empty.keyRing.keys, [])
+  sibling.keyRing.keys[0].keyId = 101
+  assert.deepEqual(ring.keyRing.keys, [{ slot: 31, keyId: 100 }])
+  const inherited = await manager.newEntity('owned-ring-inherited', { Base: { prototype: 3 } })
+  assert.deepEqual(inherited.keyRing.keys, [{ slot: 7, keyId: 99 }], 'a sibling mutation cannot change the prototype')
+  ring.triggerUpdate = () => {}
+  ring.keyRing.keys = []
+  assert.deepEqual(ring.keyRing.keys, []); assert.deepEqual(inherited.keyRing.keys, [{ slot: 7, keyId: 99 }])
+  assert.equal(food.item.groundTransferSupported, undefined)
+  assert.equal(typeof scroll.scroll.cast, 'undefined'); assert.equal(typeof food.food.consume, 'undefined')
+})
+
 test('scene startup loads inherited prototype artwork and palette identity without copying circular sprite references', async () => {
   const { PIXI, Spritesheet, Sprite, Scene, Manager } = engine
   const key = 'Portal/InheritedDoor/Workshop/0/2/North'
@@ -875,6 +1074,216 @@ test('the legacy global tile atlas retains palette zero and rejects explicit non
     sprite.iso.destroy()
     for (const [name, texture] of Object.entries(sheet.textures) as [string, { destroy(): void }][]) { PIXI.Cache.remove(name); texture.destroy() }
     source.destroy()
+  }
+})
+
+test('resolved original tiles use their actual standalone atlas and declared palette without consulting the legacy global atlas', async () => {
+  const { PIXI, Spritesheet, Sprite } = engine
+  const source = new PIXI.TextureSource({ width: 2, height: 1 }), resourcePath = 'Original/tile/owned-floor'
+  const key = `${resourcePath}/2/North`, sheet = new Spritesheet(source, { frames: {
+    [`${key}/0`]: { frame: { x: 0, y: 0, w: 1, h: 1 }, trimmed: false },
+    [`${key}/1`]: { frame: { x: 1, y: 0, w: 1, h: 1 }, trimmed: false }
+  } })
+  const requests = [], visual = { type: 'Tile', artIdentityVersion: 1, resourcePath, palette: 2, stage: 'North', frame: 0 }
+  const sprite = new Sprite({ isometric: {}, assetLoader: {
+    getCachedAsset(name) { assert.notEqual(name, 'tiles'); return name === key ? { spritesheet: sheet } : undefined },
+    async loadJsonFile(filename) { requests.push(filename); return { frameRate: 0, paletteSlots: [0, 2], imageExtension: 'png', sourceFlags: 1, stageCount: 1 } },
+    async findDirs() { return ['North'] }
+  } })
+  const previous = globalThis.AGate
+  globalThis.AGate = { getDataPath: value => value } as NonNullable<typeof globalThis.AGate>
+  try {
+    await sprite.load(visual)
+    assert.equal(sprite.path, resourcePath); assert.equal(sprite.variant, 2); assert.equal(sprite.meta.resourcePath, resourcePath)
+    assert.deepEqual(requests, [`Gfx/2D/${resourcePath}/Meta.json`]); assert.equal(sprite.iso.texture, sheet.getTextureByIndex(0))
+    assert.deepEqual(sprite.generateKeys(), { stageKey: key, frameKey: `${key}/0` })
+    sprite.setFrame(1); assert.equal(sprite.iso.texture, sheet.getTextureByIndex(1))
+    await assert.rejects(sprite.change({ ...visual, palette: 1 }), /absent from paletteSlots/)
+    assert.equal(sprite.path, resourcePath); assert.equal(sprite.variant, 2)
+  } finally {
+    sprite.iso.destroy()
+    for (const [name, texture] of Object.entries(sheet.textures) as [string, { destroy(): void }][]) { PIXI.Cache.remove(name); texture.destroy() }
+    source.destroy(); if (previous === undefined) delete globalThis.AGate; else globalThis.AGate = previous
+  }
+})
+
+test('resolved original atlas paths require their explicit version and stay within their declared namespace', () => {
+  const valid = { type: 'Scenery', artIdentityVersion: 1, resourcePath: 'Original/scenery/owned-object' }
+  assert.equal(engine.GfxPathBuilder.build(valid), valid.resourcePath)
+  for (const resourcePath of ['', '/Original/scenery/a', 'Original/../a', 'Original//a', 'Original/a\\b',
+    'Original/a:b', 'Original/ a', 'Original/a\x00', 'Other/scenery/a']) {
+    assert.throws(() => engine.GfxPathBuilder.build({ ...valid, resourcePath }), /Invalid resolved original artwork/)
+  }
+  assert.throws(() => engine.GfxPathBuilder.build({ ...valid, artIdentityVersion: undefined }), /Invalid resolved original artwork/)
+})
+
+function originalSpriteAssets(resourcePath, directions = ['North'], palettes = [0], size = { w: 78, h: 40 }, center = { x: 39, y: 39 }, placement = 'object') {
+  const { PIXI, Spritesheet, Sprite } = engine
+  const source = new PIXI.TextureSource({ width: size.w, height: size.h }), sheets = new Map()
+  for (const palette of palettes) for (const direction of directions) {
+    const key = `${resourcePath}/${palette}/${direction}`
+    sheets.set(key, new Spritesheet(source, { frames: { [`${key}/0`]: {
+      frame: { x: 0, y: 0, w: size.w, h: size.h }, center, trimmed: false
+    } } }))
+  }
+  const metadata = mutableFixture({ frameRate: 0, paletteSlots: palettes, stageCount: directions.length, sourceFlags: directions.length === 1 ? 1 : 0, imageExtension: 'png' })
+  const scene = { isometric: { projector: { _transform: [1, .5],
+    project(position, offset) { return { x: position.x + offset.x, y: position.y + offset.y } },
+    projectXY(position) { return { x: position.x, y: position.y } } } }, assetLoader: {
+    getCachedAsset(key) { return sheets.has(key) ? { spritesheet: sheets.get(key) } : undefined },
+    async loadJsonFile() { return metadata }, async findDirs() { return directions }
+  } }
+  const sprite = new Sprite(scene, placement)
+  return { sprite, metadata, sheets, dispose() {
+    sprite.iso.destroy()
+    for (const sheet of sheets.values()) for (const [name, texture] of Object.entries(sheet.textures) as [string, { destroy(): void }][]) { PIXI.Cache.remove(name); texture.destroy() }
+    source.destroy()
+  } }
+}
+
+test('resolved original ground tiles keep the fixed tile_draw rectangle for both flips and repeated attachments', async () => {
+  const resourcePath = 'Original/tile/owned-mirror', assets = originalSpriteAssets(resourcePath, ['North'], [0], { w: 78, h: 40 }, { x: 39, y: 39 }, 'original-ground'), target = new engine.PIXI.Container()
+  const previous = globalThis.AGate
+  globalThis.AGate = { getDataPath: value => value } as NonNullable<typeof globalThis.AGate>
+  const offset = { x: 5, y: 19 } // Scene.addSector's source-ground offset.
+  try {
+    const visual = { type: 'Tile', artIdentityVersion: 1, resourcePath, palette: 0, stage: 'North', frame: 0, flipped: false }
+    await assets.sprite.load(visual); assets.sprite.addToScene(target, 100, 200, 0, offset)
+    assert.equal(assets.sprite.iso.getBounds().minX, 105 - 39)
+    assert.equal(assets.sprite.iso.getBounds().minY, 200 - 20)
+    await assets.sprite.load({ ...visual, flipped: true }); assets.sprite.addToScene(target, 100, 200, 0, offset)
+    assert.equal(assets.sprite.iso.scale.x, -1)
+    assert.equal(assets.sprite.iso.getBounds().minX, 105 - 39)
+    assert.equal(assets.sprite.iso.getBounds().minY, 200 - 20)
+    assets.sprite.addToScene(target, 100, 200, 0, offset)
+    assert.equal(assets.sprite.iso.scale.x, -1); assert.equal(assets.sprite.offset.x, 5)
+    assert.equal(assets.sprite.iso.getBounds().minX, 105 - 39)
+    assert.deepEqual(offset, { x: 5, y: 19 })
+  } finally {
+    assets.dispose(); target.destroy()
+    if (previous === undefined) delete globalThis.AGate; else globalThis.AGate = previous
+  }
+})
+
+test('resolved original ground Facades ignore ART hotspots on load and frame changes while ordinary Facade objects retain them', async () => {
+  const { PIXI, Spritesheet, Sprite } = engine
+  const resourcePath = 'Original/facade/owned-ground-origin', key = `${resourcePath}/0/North`
+  const source = new PIXI.TextureSource({ width: 156, height: 40 }), sheet = new Spritesheet(source, { frames: {
+    [`${key}/0`]: { frame: { x: 0, y: 0, w: 78, h: 40 }, center: { x: 30, y: 32 }, trimmed: false },
+    [`${key}/1`]: { frame: { x: 78, y: 0, w: 78, h: 40 }, center: { x: 12, y: 26 }, trimmed: false }
+  } })
+  const assets = originalSpriteAssets('Original/facade/owned-unused'), scene = assets.sprite.scene
+  scene.assetLoader.getCachedAsset = name => name === key ? { spritesheet: sheet } : undefined
+  const ground = new Sprite(scene, 'original-ground'), object = new Sprite(scene), target = new PIXI.Container()
+  const previous = globalThis.AGate
+  globalThis.AGate = { getDataPath: value => value } as NonNullable<typeof globalThis.AGate>
+  try {
+    const visual = { type: 'Facade', artIdentityVersion: 1, resourcePath, palette: 0, stage: 'North', frame: 0 }
+    await ground.load(visual); ground.addToScene(target, 100, 200, 0, { x: 0, y: 19 })
+    await object.load(visual); object.addToScene(target, 100, 200, 0, { x: 0, y: 19 })
+    assert.equal(ground.iso.getBounds().minX, 100 - 39); assert.equal(ground.iso.getBounds().minY, 200 - 20)
+    assert.equal(object.iso.getBounds().minX, 100 - 30); assert.equal(object.iso.getBounds().minY, 219 - 32)
+    ground.setFrame(1); object.setFrame(1)
+    assert.equal(ground.iso.getBounds().minX, 100 - 39); assert.equal(ground.iso.getBounds().minY, 200 - 20)
+    assert.equal(object.iso.getBounds().minX, 100 - 12); assert.equal(object.iso.getBounds().minY, 219 - 26)
+    ground.setFrame(0); ground.addToScene(target, 100, 200, 0, { x: 0, y: 19 })
+    assert.equal(ground.iso.getBounds().minX, 100 - 39); assert.equal(ground.iso.getBounds().minY, 200 - 20)
+    assert.deepEqual(sheet.data.frames[`${key}/0`].center, { x: 30, y: 32 }); assert.deepEqual(sheet.data.frames[`${key}/1`].center, { x: 12, y: 26 })
+  } finally {
+    ground.iso.destroy(); object.iso.destroy(); assets.dispose(); target.destroy()
+    for (const [name, texture] of Object.entries(sheet.textures) as [string, { destroy(): void }][]) { PIXI.Cache.remove(name); texture.destroy() }
+    source.destroy(); if (previous === undefined) delete globalThis.AGate; else globalThis.AGate = previous
+  }
+})
+
+test('resolved original Wall and Portal artwork uses explicit physical direction rather than the legacy North rule', async () => {
+  const directions = ['North', 'NorthEast', 'East', 'SouthEast', 'South', 'SouthWest', 'West', 'NorthWest']
+  const previous = globalThis.AGate
+  globalThis.AGate = { getDataPath: value => value } as NonNullable<typeof globalThis.AGate>
+  try {
+    for (const type of ['Wall', 'Portal']) {
+      const resourcePath = `Original/${type.toLowerCase()}/owned-direction`, assets = originalSpriteAssets(resourcePath, directions)
+      try {
+        await assets.sprite.load({ type, artIdentityVersion: 1, resourcePath, palette: 0, stage: 'East', rawId: ((type === 'Wall' ? 1 : 3) << 28) | 2 << 11 })
+        assert.equal(assets.sprite.iso.texture, assets.sheets.get(`${resourcePath}/0/East`).getTextureByIndex(0))
+        assert.equal(assets.sprite.generateKeys().stageKey, `${resourcePath}/0/East`)
+        assets.sprite.stage = 'South'; assets.sprite.setFrame(0)
+        assert.equal(assets.sprite.iso.texture, assets.sheets.get(`${resourcePath}/0/South`).getTextureByIndex(0))
+        assert.equal(assets.sprite.spritesheet, assets.sheets.get(`${resourcePath}/0/South`))
+      } finally { assets.dispose() }
+    }
+  } finally { if (previous === undefined) delete globalThis.AGate; else globalThis.AGate = previous }
+})
+
+test('resolved original single-rotation and dynamic single-stage artwork keeps requested direction and aliases physical North', async () => {
+  const previous = globalThis.AGate
+  globalThis.AGate = { getDataPath: value => value } as NonNullable<typeof globalThis.AGate>
+  const originalPath = 'Original/scenery/owned-one-stage', original = originalSpriteAssets(originalPath)
+  const dynamicVisual = { type: 'Critter', artIdentityVersion: 1, race: 'Human', gender: 'Male', armor: 'Underwear', shield: 'None', weapon: 'Unarmed', animation: 'Stand', palette: 2, variant: 2, stage: 'South' }
+  const dynamicPath = engine.GfxPathBuilder.build(dynamicVisual), dynamic = originalSpriteAssets(dynamicPath)
+  delete dynamic.metadata.sourceFlags; dynamic.metadata.paletteFallback = 'zero'
+  try {
+    await original.sprite.load({ type: 'Scenery', artIdentityVersion: 1, resourcePath: originalPath, palette: 0, stage: 'SouthEast' })
+    assert.equal(original.sprite.meta.stage, 'SouthEast'); assert.equal(original.sprite.generateKeys().stageKey, `${originalPath}/0/North`)
+    original.sprite.stage = 'West'; original.sprite.setFrame(0)
+    assert.equal(original.sprite.meta.stage, 'West'); assert.equal(original.sprite.spritesheet, original.sheets.get(`${originalPath}/0/North`))
+    await dynamic.sprite.load(dynamicVisual)
+    assert.equal(dynamic.sprite.meta.stage, 'South'); assert.equal(dynamic.sprite.meta.variant, 2)
+    assert.equal(dynamic.sprite.variant, 0); assert.equal(dynamic.sprite.generateKeys().stageKey, `${dynamicPath}/0/North`)
+    dynamic.sprite.stage = 'East'; dynamic.sprite.setFrame(0)
+    assert.equal(dynamic.sprite.meta.stage, 'East'); assert.equal(dynamic.sprite.spritesheet, dynamic.sheets.get(`${dynamicPath}/0/North`))
+  } finally {
+    original.dispose(); dynamic.dispose()
+    if (previous === undefined) delete globalThis.AGate; else globalThis.AGate = previous
+  }
+})
+
+test('resolved original Wall and Portal bounds use requested source rotation before mirroring a physically North atlas', async () => {
+  const previous = globalThis.AGate
+  globalThis.AGate = { getDataPath: value => value } as NonNullable<typeof globalThis.AGate>
+  try {
+    for (const type of ['Wall', 'Portal']) {
+      const resourcePath = `Original/${type.toLowerCase()}/owned-hotspot`, assets = originalSpriteAssets(resourcePath, ['North'], [0], { w: 78, h: 100 }, { x: 31, y: 86 })
+      const target = new engine.PIXI.Container(), offset = { x: 5, y: 7 }
+      try {
+        for (let rotation = 0; rotation < 8; rotation++) for (const flipped of [false, true]) {
+          const rawId = (((type === 'Wall' ? 1 : 3) << 28) | rotation << 11 | (flipped ? 1 : 0)) >>> 0
+          await assets.sprite.load({ type, artIdentityVersion: 1, resourcePath, rawId, palette: 0, stage: 'North', flipped })
+          assets.sprite.addToScene(target, 100, 200, 0, offset)
+          const shifted = rotation < 2 || rotation > 5, sourceHotX = 31 + (shifted ? -40 : 0), sourceHotY = 86 + (shifted ? 20 : 0)
+          const originalHotX = flipped ? 78 - sourceHotX - 2 : sourceHotX
+          assert.equal(assets.sprite.meta.rawId, rawId); assert.equal(assets.sprite.generateKeys().stageKey, `${resourcePath}/0/North`)
+          assert.equal(assets.sprite.iso.getBounds().minX, 105 - originalHotX, `${type} requested rotation${rotation}, flip${flipped}`)
+          assert.equal(assets.sprite.iso.getBounds().minY, 207 - sourceHotY)
+          assert.equal(assets.sprite.iso.scale.x, flipped ? -1 : 1)
+          assets.sprite.addToScene(target, 100, 200, 0, offset)
+          assert.equal(assets.sprite.iso.getBounds().minX, 105 - originalHotX, 'reattachment must not accumulate compensation or flip')
+        }
+        assert.deepEqual(offset, { x: 5, y: 7 })
+        await assert.rejects(assets.sprite.load({ type, artIdentityVersion: 1, resourcePath, palette: 0 }), /requires its matching rawId/)
+        await assert.rejects(assets.sprite.load({ type, artIdentityVersion: 1, resourcePath, palette: 0, rawId: 0x40000000 }), /requires its matching rawId/)
+      } finally { assets.dispose(); target.destroy() }
+    }
+  } finally { if (previous === undefined) delete globalThis.AGate; else globalThis.AGate = previous }
+})
+
+test('resolved original metadata rejects undeclared or contradictory presentation and unproved palette fallback', async () => {
+  const resourcePath = 'Original/roof/owned-palette', assets = originalSpriteAssets(resourcePath, ['North'], [0, 2])
+  const previous = globalThis.AGate
+  globalThis.AGate = { getDataPath: value => value } as NonNullable<typeof globalThis.AGate>
+  try {
+    const visual = { type: 'Roof', artIdentityVersion: 1, resourcePath, palette: 2, variant: 2, stage: 'North' }
+    await assets.sprite.load(visual); assert.equal(assets.sprite.variant, 2, 'resolved roofs use their proved physical palette')
+    assets.metadata.paletteFallback = 'zero'
+    await assert.rejects(assets.sprite.load({ ...visual, palette: 1 }), /absent from paletteSlots/)
+    assets.metadata.stageCount = 8
+    await assert.rejects(assets.sprite.load(visual), /stageCount disagrees/)
+    assets.metadata.stageCount = 1; delete assets.metadata.sourceFlags
+    await assert.rejects(assets.sprite.load(visual), /requires valid sourceFlags/)
+    assets.metadata.sourceFlags = 1; delete assets.metadata.paletteSlots
+    await assert.rejects(assets.sprite.load(visual), /requires declared paletteSlots/)
+  } finally {
+    assets.dispose(); if (previous === undefined) delete globalThis.AGate; else globalThis.AGate = previous
   }
 })
 
@@ -3373,10 +3782,14 @@ test('pooled entities clear authoritative presentation and instance Off state be
   const first = manager.entityPool.aquire({})
   first.authoritativeNpc = true
   first.scriptOff = true
+  first.sourceId = 'duplicate-retail-id'
+  first.sourcePath = 'previous-map/previous-item.json'
   manager.entityPool.release(first)
   const second = manager.entityPool.aquire({})
   assert.equal(second, first, 'exercise reuse of the same pooled entity')
   assert.equal(Object.hasOwn(second, 'authoritativeNpc'), false)
   assert.equal(Object.hasOwn(second, 'scriptOff'), false)
+  assert.equal(Object.hasOwn(second, 'sourceId'), false)
+  assert.equal(Object.hasOwn(second, 'sourcePath'), false)
   manager.entityPool.release(second)
 })

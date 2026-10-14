@@ -90,7 +90,14 @@ export default class Manager {
     const name = Entity.componentToName(Constructor)
     let pool = this.componentPools.get(name)
     if (!pool) { pool = new ObjectPool<Component>(Constructor); this.componentPools.set(name, pool) }
-    const component = entity.onAddComponent(name, data, pool.aquire({ entity }), prototype)
+    const allocated = pool.aquire({ entity })
+    let component: Component
+    try { component = entity.onAddComponent(name, data, allocated, prototype) }
+    catch (failure) {
+      entity.components.splice(entity.components.lastIndexOf(Constructor), 1)
+      pool.release(allocated)
+      throw failure
+    }
     entity.setComponent(name, component)
     if (!(entity instanceof Prototype)) entity.setDirty()
     for (const group of this.groups.values()) {
@@ -184,23 +191,34 @@ export default class Manager {
     await Promise.all(pending)
   }
   async newEntity(id: string, raw: unknown): Promise<Entity> {
-    const data = entityDocument(raw), entity = this.entityPool.aquire({})
+    const data = entityDocument(raw), prototypeId = data.Base?.prototype
+    const prototype = prototypeId ? this.prototypes.get(String(prototypeId)) : undefined
+    if (prototypeId && !prototype) throw new Error(`Missing converted prototype: ${prototypeId}`)
+    const entity = this.entityPool.aquire({})
     if (this.entities.has(id)) {
       console.warn(`Duplicate converted entity ID ${id}; retaining both records`)
       entity.sourceId = id
       do { id = `!${id}` } while (this.entities.has(id))
     }
     entity.id = id
-    const prototypeId = data.Base?.prototype
-    if (prototypeId) {
-      const prototype = this.prototypes.get(String(prototypeId))
-      if (!prototype) throw new Error(`Missing converted prototype: ${prototypeId}`)
-      prototype.extendEntity(entity, data)
+    try {
+      if (prototype) prototype.extendEntity(entity, data)
+      this.entities.set(entity.id, entity)
+      if (EntityUtils.isDynamic(entity)) this.dynamicEntities.set(entity.id, entity)
+      this.triggerEvent(Manager.ENTITY_CREATED, entity)
+      return entity
+    } catch (failure) {
+      // A failed setter can leave several components installed before the
+      // entity reaches the registry. Unwind those allocations as well.
+      try { this.removeAllComponentsFromEntity(entity) }
+      finally {
+        this.entities.delete(entity.id)
+        this.dynamicEntities.delete(entity.id)
+        this.removeEntityIfDirty(entity)
+        this.entityPool.release(entity)
+      }
+      throw failure
     }
-    this.entities.set(entity.id, entity)
-    if (EntityUtils.isDynamic(entity)) this.dynamicEntities.set(entity.id, entity)
-    this.triggerEvent(Manager.ENTITY_CREATED, entity)
-    return entity
   }
   static _groupKey(components: ComponentToken[]): string { return components.map(Entity.componentToName).sort().join('-') }
 }

@@ -1,0 +1,141 @@
+const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {test} = require('node:test') as typeof import('node:test')
+const projection = require(process.env.ORIGINAL_ENTITY_PROJECTION_TEST_MODULE || '../../dist/src/maps/OriginalEntityProjection.cjs') as typeof import('../src/maps/OriginalEntityProjection.cjs')
+const objects = require(process.env.ORIGINAL_OBJECT_TEST_MODULE || '../../dist/src/maps/OriginalObject.cjs') as typeof import('../src/maps/OriginalObject.cjs')
+import type {OriginalObjectRecord, OriginalFieldValue, OriginalObjectId, OriginalSparseArray} from '../src/maps/OriginalObject.cjs'
+
+const OWNER = '11111111-2222-4333-8444-555555555555', ITEM = '66666666-7777-4888-8999-AAAAAAAAAAAA'
+function id(kind: 'prototype' | 'blocked' | 'null' | 'guid', value?: number | string): OriginalObjectId {
+  const bytes = Buffer.alloc(24)
+  bytes.writeInt16LE(kind === 'prototype' ? 1 : kind === 'blocked' ? -1 : kind === 'guid' ? 2 : 0)
+  if (kind === 'prototype') bytes.writeUInt32LE(value as number, 8)
+  if (kind === 'guid') {
+    const parts = (value as string).split('-'); bytes.writeUInt32LE(parseInt(parts[0], 16), 8); bytes.writeUInt16LE(parseInt(parts[1], 16), 12); bytes.writeUInt16LE(parseInt(parts[2], 16), 14); Buffer.from(parts[3] + parts[4], 'hex').copy(bytes, 16)
+  }
+  return objects.decodeOriginalObjectId(bytes)
+}
+function sparse(size: number, entries: {slot: number; value: string | OriginalObjectId}[]): OriginalSparseArray {
+  const mask: number[] = []
+  for (const row of entries) {while (mask.length <= row.slot >>> 5) mask.push(0); mask[row.slot >>> 5] = (mask[row.slot >>> 5] | (1 << (row.slot & 31))) >>> 0}
+  return {kind: 'sparse-array', elementSize: size, serializedBitsetId: 7, mask, entries: entries.map(row => ({...row, bytes: typeof row.value === 'string' ? row.value : objects.encodeOriginalObjectId(row.value).toString('hex')}))}
+}
+function record(typeId: number, prototype: number, storage: 'prototype' | 'mobile' | 'static', fields: Record<string, OriginalFieldValue>, guid = OWNER): {record: OriginalObjectRecord; bytes: Buffer; sourceEntry: string} {
+  const schema = objects.ORIGINAL_OBJECT_SCHEMAS[typeId], allFields: Record<string, OriginalFieldValue> = {}
+  if (storage === 'prototype') for (const section of schema.sections) for (const field of section.fields) allFields[field.name] = field.storage === 'i' ? 0 : null
+  Object.assign(allFields, fields)
+  const sections = schema.sections.map(section => {
+    const mask = Array.from({length: Math.ceil(section.fields.length / 32)}, () => 0)
+    section.fields.forEach((field, bit) => {if (Object.hasOwn(allFields, field.name)) mask[bit >>> 5] = (mask[bit >>> 5] | (1 << (bit & 31))) >>> 0})
+    return {name: section.name, mask, source: {offset: 0, length: 0}}
+  })
+  const sourceEntry = storage === 'prototype' ? `owned/${prototype}.pro` : `owned/${guid}.${storage === 'static' ? 'sec-record' : 'mob'}`
+  const raw: OriginalObjectRecord = {format: 'openarcanum-original-object', storage, version: 119, sourceEntry, sourceSha256: '', source: {offset: 0, length: 0}, prototype, type: schema.name, typeId, prototypeId: storage === 'prototype' ? id('blocked') : id('prototype', prototype), serializedId: storage === 'prototype' ? id('prototype', prototype) : storage === 'static' ? id('null') : id('guid', guid), fieldCount: storage === 'prototype' ? null : Object.keys(allFields).length, sections, fields: allFields, fieldSpans: {}}
+  const bytes = objects.encodeOriginalObject(raw)
+  return {record: objects.parseOriginalObject(bytes, {storage, sourceEntry}), bytes, sourceEntry}
+}
+const art = (rawId: number) => ({type: 'Scenery', artIdentityVersion: 1, resourcePath: `Original/owned/${rawId}`, stage: 'North', frame: 0})
+const location = (x: number, y: number) => ({kind: 'int64' as const, low: y, high: x})
+function fixture(itemLocation: OriginalFieldValue = location(129, 193)) {
+  const npcPrototype = record(16, 17001, 'prototype', {CURRENT_AID: 0x20000000, LOCATION: null}), armorPrototype = record(7, 8001, 'prototype', {CURRENT_AID: 0x60000000, LOCATION: null})
+  const owner = record(16, 17001, 'mobile', {LOCATION: location(128, 192), FLAGS: 0, CRITTER_INVENTORY_NUM: 1, CRITTER_INVENTORY_LIST_IDX: sparse(24, [{slot: 7, value: id('guid', ITEM)}])})
+  const item = record(7, 8001, 'mobile', {LOCATION: itemLocation, FLAGS: 0x1000, ITEM_PARENT: id('guid', OWNER), ITEM_INV_LOCATION: 1006}, ITEM)
+  return {npcPrototype, armorPrototype, owner, item, prototypes: new Map([[17001, npcPrototype.record], [8001, armorPrototype.record]]), sources: [owner, item].map(row => ({sourceEntry: row.sourceEntry, bytes: row.bytes}))}
+}
+test('projection resolves own zero/null/empty overrides without mutating original prototypes or guessing art', () => {
+  const prototype = record(16, 17001, 'prototype', {CURRENT_AID: 0x20000000, FLAGS: 2, NAME: 123, NPC_STANDPOINT_DAY: location(5, 8), CRITTER_STAT_BASE_IDX: sparse(4, [{slot: 0, value: '09000000'}])})
+  const mobile = record(16, 17001, 'mobile', {LOCATION: location(128, 192), FLAGS: 0, NAME: 0, NPC_STANDPOINT_DAY: null, CRITTER_STAT_BASE_IDX: sparse(4, [])})
+  const before = JSON.stringify(prototype.record), calls: number[] = []
+  const result = projection.projectOriginalEntity(mobile.record, prototype.record, {mapName: 'Owned source', resolveArt: raw => {calls.push(raw); return art(raw)}})
+  assert.deepEqual(result.document.Base.location, [128, 192]); assert.equal(result.document.Base.nameIndex, 0); assert.deepEqual(result.document.Base.flags, [])
+  assert.deepEqual(result.document.Npc.standpointDay, [0, 0]); assert.equal((result.document.Critter.stats as Record<string, unknown>).strength, 0)
+  assert.deepEqual(calls, [0x20000000]); assert.equal(JSON.stringify(prototype.record), before)
+  assert.equal((result.provenance.effectiveFields as Record<string, unknown>).NPC_STANDPOINT_DAY, null)
+  assert.throws(() => projection.projectOriginalEntity(mobile.record, record(16, 17002, 'prototype', {}).record, {mapName: 'Owned', resolveArt: art}), /identity mismatch/)
+})
+test('flag projection preserves signed high bits and rejects unmodeled set bits', () => {
+  assert.deepEqual(projection.projectOriginalFlags('FLAGS', 0x1434), ['Flat', 'SeeThrough', 'ShootThrough', 'NoBlock', 'Inventory'])
+  assert.deepEqual(projection.projectOriginalFlags('CRITTER_FLAGS', -0x80000000), ['FatigueLimiting'])
+  assert.deepEqual(projection.projectOriginalFlags('SPELL_FLAGS', -0x80000000), ['HardenedHands'])
+  assert.deepEqual(projection.projectOriginalFlags('SCENERY_FLAGS', 0x201), ['NoAutoAnimate', 'UnderAll'])
+  assert.throws(() => projection.projectOriginalFlags('FLAGS', -0x80000000), /unknown set flag bits/)
+})
+test('null static identities derive from map, original sector and full ordinal with exact axis conversion', () => {
+  const prototype = record(3, 4001, 'prototype', {CURRENT_AID: 0x10000000}), object = record(3, 4001, 'static', {LOCATION: location(255, 130)})
+  const context = {sector: {x: 3, y: 2}, ordinal: 83}, options = {mapName: 'Original map', resolveArt: art, staticContext: context}
+  const result = projection.projectOriginalEntity(object.record, prototype.record, options)
+  assert.deepEqual(result.document.Base.location, [191, 194]); assert.match(result.id, /^static-[0-9a-f]{64}$/)
+  assert.equal(result.id, projection.originalEntityId(structuredClone(object.record), 'Original map', structuredClone(context)))
+  assert.notEqual(result.id, projection.originalEntityId(object.record, 'Original map', {...context, ordinal: 85}))
+  assert.notEqual(result.id, projection.originalEntityId(object.record, 'Other map', context))
+  assert.equal(result.relativePath, `Original map/Sector/2/3/Scenery/${result.id}.json`)
+})
+test('complete census precedes regional selection and retains every parse failure', () => {
+  const f = fixture(), sources = [...f.sources, {sourceEntry: 'owned/unloaded.mob', bytes: Buffer.from('invalid')}, {sourceEntry: 'owned/also-unloaded.mob', bytes: Buffer.alloc(0)}]
+  const census = projection.parseOriginalMobileCensus(sources, sources.map(row => row.sourceEntry))
+  assert.equal(census.report.inputCount, 4); assert.equal(census.report.parsedCount, 2); assert.equal(census.report.failures.length, 2); assert.equal(census.report.complete, false)
+  assert.throws(() => projection.planOriginalEntityRegion({mapName: 'Owned', loadedSectorRegion: {x: 2, y: 3, width: 1, height: 1}, census, prototypes: f.prototypes}), /incomplete mobile census/)
+  assert.equal(projection.parseOriginalMobileCensus(f.sources, ['missing.mob']).report.complete, false)
+})
+test('regional output preserves canonical reciprocal ownership, sparse slot and worn location, scripts and prototypes', () => {
+  const f = fixture(), script = Buffer.alloc(12); script.writeUInt32LE(0x80000001); script.set([1, 2, 3, 4], 4); script.writeInt32LE(23, 8)
+  f.owner = record(16, 17001, 'mobile', {...f.owner.record.fields, SCRIPTS_IDX: sparse(12, [{slot: 9, value: script.toString('hex')}])})
+  const sources = [f.item, f.owner].map(row => ({sourceEntry: row.sourceEntry, bytes: row.bytes})), options = {mapName: 'Owned', loadedSectorRegion: {x: 2, y: 3, width: 1, height: 1}, mobileSources: sources, expectedMobileEntries: sources.map(row => row.sourceEntry), prototypes: f.prototypes, resolveArt: art}
+  const result = projection.prepareOriginalEntityRegion(options), owner = result.entities.find(row => row.id === OWNER)!, item = result.entities.find(row => row.id === ITEM)!
+  assert.deepEqual(owner.document.Critter.inventory, [{id: item.relativePath, slot: 7}]); assert.equal(item.document.Item.parent, owner.relativePath); assert.equal(item.document.Item.invLocation, 1006)
+  assert.deepEqual(item.document.Base.location, [129, 193]); assert.deepEqual(result.bindings.objects[owner.relativePath]['9'], {scriptId: 'arcanum:23', flags: 0x80000001, counters: [1, 2, 3, 4]})
+  assert.deepEqual(result.prototypes.map(row => row.relativePath), ['Prototypes/Armor/8001.json', 'Prototypes/Npc/17001.json'])
+  assert.deepEqual(result.files, projection.prepareOriginalEntityRegion({...options, mobileSources: [...sources].reverse()}).files)
+})
+test('selected inventory outside geometry or without a location fails with an explicit closure report', () => {
+  for (const value of [location(192, 193), null]) {
+    const f = fixture(value), census = projection.parseOriginalMobileCensus(f.sources)
+    assert.throws(() => projection.planOriginalEntityRegion({mapName: 'Owned', loadedSectorRegion: {x: 2, y: 3, width: 1, height: 1}, census, prototypes: f.prototypes}), error => {
+      assert.ok(error instanceof projection.OriginalEntityProjectionError); assert.match(error.message, /unsupported geometry\/loading/)
+      assert.equal((error.report as {blockers: {id: string}[]}).blockers[0].id, ITEM); return true
+    })
+  }
+})
+test('missing and nonreciprocal inventory members cannot produce partial regional files', () => {
+  const f = fixture(), options = {mapName: 'Owned', loadedSectorRegion: {x: 2, y: 3, width: 1, height: 1}, prototypes: f.prototypes, resolveArt: art}
+  assert.throws(() => projection.prepareOriginalEntityRegion({...options, mobileSources: [f.sources[0]]}), /missing\/non-item inventory member/)
+  const badItem = record(7, 8001, 'mobile', {...f.item.record.fields, FLAGS: 0}, ITEM)
+  assert.throws(() => projection.prepareOriginalEntityRegion({...options, mobileSources: [f.sources[0], badItem]}), /nonreciprocal item ownership/)
+})
+test('unrelated ownership anomalies remain in the full audit without silently dropping a selected object', () => {
+  const f = fixture(), outside = record(7, 8001, 'mobile', {LOCATION: location(300, 300), FLAGS: 0x1000, ITEM_PARENT: null}, 'BBBBBBBB-CCCC-4DDD-8EEE-FFFFFFFFFFFF')
+  const census = projection.parseOriginalMobileCensus([...f.sources, outside]), plan = projection.planOriginalEntityRegion({mapName: 'Owned', loadedSectorRegion: {x: 2, y: 3, width: 1, height: 1}, census, prototypes: f.prototypes})
+  assert.equal(plan.mobiles.length, 3); assert.equal(plan.selected.length, 2)
+  assert.deepEqual(plan.report.ownershipIssues, [{id: 'BBBBBBBB-CCCC-4DDD-8EEE-FFFFFFFFFFFF', error: 'missing item parent'}]); assert.deepEqual(plan.report.selectedOwnershipIssues, [])
+})
+test('source Food, Scroll and KeyRing types remain exact and key ring sparse integer slots survive', () => {
+  for (const [typeId, flagsField] of [[9, 'FOOD_FLAGS'], [10, 'SCROLL_FLAGS'], [12, 'KEY_RING_FLAGS']] as const) {
+    const fields: Record<string, OriginalFieldValue> = {CURRENT_AID: 0x60000000, [flagsField]: 1}
+    if (typeId === 12) fields.KEY_RING_LIST_IDX = sparse(4, [{slot: 3, value: '2a000000'}, {slot: 32, value: 'f9ffffff'}])
+    const prototype = record(typeId, 9001 + typeId, 'prototype', fields), mobile = record(typeId, 9001 + typeId, 'mobile', {LOCATION: location(128, 192)})
+    const result = projection.projectOriginalEntity(mobile.record, prototype.record, {mapName: 'Owned', resolveArt: art})
+    assert.equal(result.document.Base.type, ['Food', 'Scroll', 'KeyRing'][[9, 10, 12].indexOf(typeId)])
+    if (typeId === 12) {assert.deepEqual(result.document.KeyRing.flags, ['PrimaryRing']); assert.deepEqual(result.document.KeyRing.keys, [{slot: 3, keyId: 42}, {slot: 32, keyId: -7}])}
+  }
+})
+test('projection refuses to compact source waypoint slots into a different runtime route', () => {
+  const prototype = record(16, 17001, 'prototype', {CURRENT_AID: 0x20000000}), mobile = record(16, 17001, 'mobile', {LOCATION: location(128, 192), NPC_WAYPOINTS_IDX: sparse(8, [{slot: 3, value: 'c000000080000000'}])})
+  assert.throws(() => projection.projectOriginalEntity(mobile.record, prototype.record, {mapName: 'Owned', resolveArt: art}), /cannot represent sparse source slots/)
+})
+test('explicit inventory-only output preserves outside stored coordinates and original path after reciprocal closure', () => {
+  const f = fixture(location(192, 193)), options = {mapName: 'Owned', loadedSectorRegion: {x: 2, y: 3, width: 1, height: 1}, mobileSources: f.sources, prototypes: f.prototypes, resolveArt: art}
+  assert.throws(() => projection.prepareOriginalEntityRegion(options), /unsupported geometry\/loading/)
+  const result = projection.prepareOriginalEntityRegion({...options, includeNonSpatialInventory: true}), item = result.entities.find(row => row.id === ITEM)!, owner = result.entities.find(row => row.id === OWNER)!
+  assert.equal(item.relativePath, `Owned/Sector/3/3/Armor/${ITEM}.json`); assert.deepEqual(item.document.Base.location, [192, 193])
+  assert.deepEqual(result.nonSpatialEntities, [item.relativePath]); assert.deepEqual(owner.document.Critter.inventory, [{id: item.relativePath, slot: 7}]); assert.equal(item.document.Item.parent, owner.relativePath)
+  assert.deepEqual(item.provenance.nonSpatialInventory, {ownerPath: owner.relativePath, preservesStoredLocation: true})
+  assert.deepEqual(result.report.blockers, [])
+})
+test('inventory-only opt-in rejects missing locations, outside owners and nonreciprocal children', () => {
+  const options = {mapName: 'Owned', loadedSectorRegion: {x: 2, y: 3, width: 1, height: 1}, resolveArt: art, includeNonSpatialInventory: true}
+  const missing = fixture(null)
+  assert.throws(() => projection.prepareOriginalEntityRegion({...options, mobileSources: missing.sources, prototypes: missing.prototypes}), /unsupported geometry\/loading/)
+  const outsideOwner = fixture(), owner = record(16, 17001, 'mobile', {...outsideOwner.owner.record.fields, LOCATION: location(192, 192)})
+  assert.throws(() => projection.prepareOriginalEntityRegion({...options, mobileSources: [owner, outsideOwner.item], prototypes: outsideOwner.prototypes}), /unsupported geometry\/loading/)
+  const bad = fixture(location(192, 193)), item = record(7, 8001, 'mobile', {...bad.item.record.fields, FLAGS: 0}, ITEM)
+  assert.throws(() => projection.prepareOriginalEntityRegion({...options, mobileSources: [bad.owner, item], prototypes: bad.prototypes}), /nonreciprocal item ownership/)
+})

@@ -18,7 +18,7 @@ The new armory at `(2, 3)` holds a sword, a two-handed axe, leather armor and a 
 
 The separate [Combat workshop](examples/combat-workshop/README.md) runs with `npm run start:combat`. Equip the armory gear, draw a weapon, approach the opponent and attack from the Combat panel. The server resolves hits, Dodge, HP/fatigue, critical chances, recovery and once-only encounter XP; the hybrid AI pursues and strikes through the same service. Pause and checkpoints preserve pending attacks and RNG. Original formulas are combined with an explicitly owned critical-outcome profile; see [combat coverage and gaps](docs/COMBAT.md).
 
-The [Travel workshop](examples/travel-workshop/README.md) runs with `npm run start:travel`. It connects camp and expedition in the same server/client session, retaining real actor/item instances, equipment, quests, combat consequences, timers and each map's AI. Return with the guardian's relic, move it into camp storage or drop it on either map, and restore a checkpoint across maps. Original Scenery Use scripts can stage verified numeric-map teleports. Current checkpoints require schema 15 / rules v20; see [travel coverage and remaining work](docs/TRAVEL.md).
+The [Travel workshop](examples/travel-workshop/README.md) runs with `npm run start:travel`. It connects camp and expedition in the same server/client session, retaining real actor/item instances, equipment, quests, combat consequences, timers and each map's AI. Return with the guardian's relic, move it into camp storage or drop it on either map, and restore a checkpoint across maps. Original Scenery Use scripts can stage verified numeric-map teleports. Current checkpoints require schema 15 / rules v21; see [travel coverage and remaining work](docs/TRAVEL.md).
 
 The [Character creation workshop](examples/creation-workshop/README.md) runs with `npm run start:creation`. Choose among the original eight races and twelve legal race/gender combinations, name your character, select an owned portrait and allocate up to five starting points. The server validates the build and supplies previews, then uses the accepted character for the same quest, equipment, combat and map-travel loop. Racial/gender effects, reachable attribute caps, name, portrait and purchases survive world checkpoints; six owned body families render the chosen physical identity. Backgrounds, starting money/items, skill/spell/technology purchases and original presets remain unfinished. See [creation rules and executable evidence](docs/CHARACTER_CREATION.md).
 
@@ -26,16 +26,25 @@ With compatible locally converted data, **Start local map** launches a private h
 
 Original SCR files now import into editable, named TypeScript functions through the [scripting SDK and workflow](docs/SCRIPTING.md). The local archive's 2,399 scripts compile with TS7; runtime support remains a bounded kernel. A verified Bates guard heartbeat runs on the server, and a separate owned scripted door exercises veto/default behavior, saved state, idle scheduling and dynamically loaded client messages. Retail-derived TS and symbol catalogs remain private local data.
 
-The next [original dialogue and party milestone](docs/ORIGINAL_DIALOGUE_AND_PARTY.md)
-adds a strict DLG parser, transactional SCR dialogue hooks, a mutable follower
+The [original dialogue and party foundations](docs/ORIGINAL_DIALOGUE_AND_PARTY.md)
+add a strict DLG parser, transactional SCR dialogue hooks, a mutable follower
 membership kernel and bounded sparse map regions at original coordinates.
 Original Sogg recruitment, conversation UI, cross-map follower AI and party
 checkpoint integration are still being connected.
 
+The [original-region pipeline](docs/ORIGINAL_REGIONS.md) now stages real Shrouded
+Hills and Panarii temple sectors from original PRP/SEC/MOB/PRO records: 8,192
+ground cells, 601 statics and 56 mobile objects with recovered ownership and
+script attachments. Exact source artwork replaces legacy path guesses, and
+inventory-only loading retains held items outside loaded terrain. Authoritative
+checks complete the original temple Use-script round trip and restore ownership
+through same-host and fresh-host checkpoints. Original recruitment and complete
+campaign simulation remain unfinished; generated retail content stays private.
+
 The first [hybrid NPC AI slice](docs/AI.md) uses Utility selection and small
 behavior trees for the owned patroller's return-to-post, patrol and waits.
 The server owns its movement, collision, cancellation and saved task progress.
-Protocol 3 and checkpoint schema 15 / rules v20 include opted-in NPC state.
+Protocol 3 and checkpoint schema 15 / rules v21 include opted-in NPC state.
 The same pre-owned patroller now accepts private owner-only Follow, Wait and
 Patrol orders, with saved order/spacing behavior. Companion validation passes automated and native Linux checks.
 Recruitment, original followers, full retail combat and original AI fidelity remain ahead.
@@ -57,7 +66,7 @@ Perception, stealth and hostility remain unfinished.
 The sentinel now accepts owner-only Follow/Wait/Patrol orders and can open
 supported ordinary doors when its authored AI packet permits it. Unlock and
 Use hooks execute with NPC identities and transactional rollback. Current
-checkpoints use schema 15 / rules v20; automated tests and native Linux checks pass. See [NPC door traversal](docs/AI.md#npc-door-traversal).
+checkpoints use schema 15 / rules v21; automated tests and native Linux checks pass. See [NPC door traversal](docs/AI.md#npc-door-traversal).
 
 | Area | Present in the source | Work remaining |
 | --- | --- | --- |

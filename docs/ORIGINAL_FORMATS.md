@@ -24,6 +24,7 @@ Equipment audit (October 14): all 251 converted Armor prototypes omit inventory-
 | [Complete numeric catalog](formats/ENUMERATIONS.md) | All 40 supplied enums / 1,958 members, including aliases, gaps, reserved values and sentinels; 127 object-like macros and five function-like macro names. |
 | [Objects](formats/OBJECTS.md) | Version-119 PRO/MOB/SEC object records, fields, masks, references, sparse arrays, inheritance, transient state and conversion gaps. |
 | [Lossless readers](formats/LOSSLESS_OBJECTS.md) | New complete 18-schema object and sequential SEC readers/encoders; byte-exact local verification and the boundary between structural coverage and runtime gameplay. |
+| [Original regions](ORIGINAL_REGIONS.md) | Source-backed ground/object/ART projection, reciprocal inventory-only loading, requested/physical artwork selection and original-map integration limits. |
 | [Prototypes](formats/PROTOTYPES.md) | Basic selectors versus permanent IDs/descriptions, all definition banks and the 1,423-prototype identity comparison. |
 | [Artwork](formats/ART.md) | Art IDs and ordered selectors, sampled ART disk layout/RLE, palettes, roof mirroring, atlases and rendering gaps. |
 | [Multiplayer](formats/NETWORK.md) | Original packet/subtype IDs and ABI limitations, variable payloads, status conventions, and the independent authority protocol. |

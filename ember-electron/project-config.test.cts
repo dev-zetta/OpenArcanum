@@ -54,6 +54,21 @@ test('unknown bundled module names and path-like selections fail explicitly', ()
   }
 })
 
+test('an explicit development map preserves its original name while bundled modules keep their own selection', () => {
+  const name = 'Shrouded Hills-Panarii Temple Lev 1'
+  withEnvironment({ OPENARCANUM_MODULE: undefined, OPENARCANUM_DEVELOPMENT_MAP: name }, () => {
+    assert.equal(projectConfig().developmentMap, name)
+  })
+  withEnvironment({ OPENARCANUM_MODULE: 'travel-workshop', OPENARCANUM_DEVELOPMENT_MAP: name }, () => {
+    assert.equal(projectConfig().developmentMap, 'Travel camp')
+  })
+  for (const name of ['../outside', '/absolute', '.', '..', ' map', 'map\n', 'map\\other']) {
+    withEnvironment({ OPENARCANUM_MODULE: undefined, OPENARCANUM_DEVELOPMENT_MAP: name }, () => {
+      assert.throws(projectConfig, /Invalid development map name/)
+    })
+  }
+})
+
 test('perception workshop selects its isolated reviewed assets without retail or script overrides', () => {
   withEnvironment({ OPENARCANUM_MODULE: 'perception-workshop', OPENARCANUM_DATA_PATH: '/unrelated-retail',
     OPENARCANUM_SCRIPT_MANIFEST: '/unrelated/scripts/manifest.json' }, () => {

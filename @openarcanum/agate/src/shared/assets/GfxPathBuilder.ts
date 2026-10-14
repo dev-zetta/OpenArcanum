@@ -39,6 +39,16 @@ export default class GfxPathBuilder {
       type = Gfx.Types.get(type)
     }
 
+    if (data.resourcePath !== undefined) {
+      const value = data.resourcePath
+      if (data.artIdentityVersion !== 1 || typeof value !== 'string' || value.length > 1024 ||
+          !value.startsWith('Original/') || /[\\:\x00-\x1f\x7f]/.test(value) ||
+          value.split('/').some(part => !part || part === '.' || part === '..' || part !== part.trim())) {
+        throw new Error('Invalid resolved original artwork resource path')
+      }
+      return value
+    }
+
     let base = `${type.key}/`
 
     switch (type) {
