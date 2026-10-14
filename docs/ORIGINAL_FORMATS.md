@@ -23,6 +23,7 @@ Equipment audit (October 14): all 251 converted Armor prototypes omit inventory-
 | --- | --- |
 | [Complete numeric catalog](formats/ENUMERATIONS.md) | All 40 supplied enums / 1,958 members, including aliases, gaps, reserved values and sentinels; 127 object-like macros and five function-like macro names. |
 | [Objects](formats/OBJECTS.md) | Version-119 PRO/MOB/SEC object records, fields, masks, references, sparse arrays, inheritance, transient state and conversion gaps. |
+| [Lossless readers](formats/LOSSLESS_OBJECTS.md) | New complete 18-schema object and sequential SEC readers/encoders; byte-exact local verification and the boundary between structural coverage and runtime gameplay. |
 | [Prototypes](formats/PROTOTYPES.md) | Basic selectors versus permanent IDs/descriptions, all definition banks and the 1,423-prototype identity comparison. |
 | [Artwork](formats/ART.md) | Art IDs and ordered selectors, sampled ART disk layout/RLE, palettes, roof mirroring, atlases and rendering gaps. |
 | [Multiplayer](formats/NETWORK.md) | Original packet/subtype IDs and ABI limitations, variable payloads, status conventions, and the independent authority protocol. |
@@ -57,7 +58,7 @@ stays unknown. No new Wine gameplay or original multiplayer capture was used.
 | --- | --- | --- |
 | Header enum arithmetic | **Verified for this set** | All 1,958 members resolved. A separate C11 compilation checks each value with `_Static_assert`, alongside all 120 resolved numeric macros; aliases and gaps survive. Numeric comments do not determine values. |
 | Prototype identity/type | **Verified envelope** | All 1,423 converted prototypes match original version-119 PRO identities and object kinds. Basic selectors and current descriptions remain separate; five unique NPCs reuse descriptions. This does not certify every payload field. |
-| Reviewed object field order | **Matching, bounded** | Eight supported MOB/PRO schemas match supplied Obj_Field order; markers are excluded. Fifty-three Bates MOBs in each of two local archives and selected full PROs decode to exact boundaries. Other kinds/contexts remain unsupported. |
+| Original object/sector layout | **New lossless bounded readers** | All 18 schemas match the supplied field order/storage map. Local verification reconstructs 1,427 PROs, 7,421 MOBs and ten SECs containing 2,749 statics byte for byte. This supersedes the earlier eight-schema reader scope; runtime projection remains separate. See [evidence and limits](formats/LOSSLESS_OBJECTS.md). |
 | Prototype defaults/overrides | **Matching model, partial representation** | Missing versus explicit empty overrides are retained in reviewed readers and TS proxies. Already discarded fields cannot be recovered by inheritance; this is not a lossless original object store. |
 | ART frame/palette layout | **Bounded reader and atlas exporter added** | 13,540 original records decode exactly; 437 opaque trailing-data variants require explicit preservation. Strict defaults remain. PNG export preserves palette slots/directions within explicit bounds. See [coverage](ART_IMPORT.md) and [original loader boundary](ART_TRAILERS.md). |
 | Palette selection | **Implemented for declared atlases; migration pending** | New metadata declares physical palette slots and optional verified slot-zero fallback, retaining requested selectors and caching the actual slot. Strict defaults remain. Legacy exports still contain only palette 0; unconverted resources retain that display until reimported. Roof/tile integration remains separate. See [fallback scope](ELEMENTAL_ARTWORK.md). |
@@ -69,7 +70,7 @@ stays unknown. No new Wine gameplay or original multiplayer capture was used.
 | Original ownership/scripts | **Confirmed conversion loss, partially recovered** | Legacy JSON omits membership/parents and attachments. Current recovery repairs reviewed subsets; absence in historical JSON cannot mean empty inventory or no script. |
 | Runtime enums | **Intentional names, importer hazard** | npm `enum` values are powers of two, not original ordinals; some labels/categories are folded. Current binary readers use explicit ordinal maps. No active defect follows merely from different runtime values. |
 | Original multiplayer | **Not implemented** | Protocol 3 is a server-authoritative replacement. Original headers do not establish a safe retail wire codec or ABI. No protocol-3 defect was confirmed by the comparison. |
-| Complete file/gameplay coverage | **Unfinished** | General PRO/MOB/ART round trips, original differences/saves, remaining script operations, object families, combat and campaign state are outside the verified slices. |
+| Complete file/gameplay coverage | **Unfinished** | The new structural PRO/MOB/SEC verification does not establish complete ART imports, original differences/saves, remaining script operations, runtime object behaviors, combat or campaign state. |
 
 The priority is to extend the bounded import layer with explicit original
 ordinals, tagged IDs, field types, sparse keys and unknown-bit preservation,

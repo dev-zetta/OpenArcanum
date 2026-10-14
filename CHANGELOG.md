@@ -13,6 +13,15 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-14
 
+- Added lossless version-119 readers and structural encoders for all 18 original
+  object schemas and complete sequential sectors. Preserve sparse slots,
+  explicit null/empty overrides, tagged identities, padding, source spans,
+  lights, ground/roof tables, blocking masks, metadata and scripts. Local
+  verification reconstructs 1,427 PROs, 7,421 MOBs and ten SECs with 2,749 statics
+  byte for byte; 14 owned reader/map checks pass. This is structural import
+  coverage; original-map rendering and gameplay acceptance remain separate.
+  See [reader contract](docs/formats/LOSSLESS_OBJECTS.md).
+
 - Added original dialogue and party foundations: a strict sequential DLG parser
   with NPC speech/PC condition distinction and explicit source profiles; staged
   SCR Dialog requests and immediate-leader/jilted predicates; an immutable,
