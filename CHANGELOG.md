@@ -13,6 +13,23 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-14
 
+- Added explicit original slot-zero palette fallback for reviewed sparse atlases,
+  preserving requested selectors and physical palette inventories while caching
+  the actual stored palette. Strict defaults, invalid-metadata rollback and
+  roof/tile restrictions remain. Guarded original-correlated recovery changes
+  only the weapon field on four AirElemental NPC prototypes. Installed nine
+  reviewed Stand/Walk resource paths, including the required Air Walk alias,
+  as 221 new private loose files with a rollback receipt; original archives and
+  modder edits remain preserved. Independent verification covers 1,344 exported
+  projections and all 184 Monster source identities. Native checks exercise
+  sixteen inherited prototypes through Stand/Walk/restoration and palette-cache
+  sharing/isolation. Validation: 944 Node tests, strict TS7 checks and production
+  builds pass. Native artwork, original patrols, complete Workshop/Bates
+  gameplay/checkpoints, renderer and lifecycle checks pass without runtime errors
+  or failed resource requests. All 221 installed hashes match their receipt;
+  three earlier strict imports retain their content identities.
+  See [elemental artwork recovery](docs/ELEMENTAL_ARTWORK.md).
+
 - Added bounded Monster ART-ID decoding and numeric atlas imports, with separate
   species/armor fields, original missing-art ordering and private same-archive
   name-table provenance. Editable visuals use canonical runtime species names;

@@ -52,6 +52,7 @@
     "inspect:art": "npm run build:converter && node scripts/inspect-art.mts",
     "import:art": "npm run build:converter && node scripts/import-art.mts",
     "recover:critter-artwork": "npm run build:converter && node scripts/recover-critter-artwork.mts",
+    "recover:monster-artwork": "npm run build:converter && node scripts/recover-monster-artwork.mts",
     "start:perception": "npm run build && node scripts/perception-launch.cts",
     "smoke:perception": "node scripts/perception-launch.cts --smoke-game --smoke-perception",
     "smoke:npc-doors": "node scripts/perception-launch.cts --smoke-game --smoke-npc-doors",

@@ -82,8 +82,10 @@ Numeric imports dispatch Critter (2) and Monster (12) explicitly. Monster import
 require exactly one bounded `art/monster/monster.mes` and `art/missing.dat` from
 the same archive, plus one matching resolved ART file. Source lookup ignores
 case, including the original uppercase elemental and other species directories.
-Conflicting explicit entry/resource names and unavailable stored palette,
-frame or direction selections reject before publication.
+Conflicting explicit entry/resource names and unavailable stored frame/direction
+selections reject before publication. Missing palettes reject by default; an
+explicit [slot-zero policy](ELEMENTAL_ARTWORK.md) can record and reproduce the
+original drawing fallback without changing requested identity.
 
 `Visual.json` contains ordinary editable `type`, `name`, armor/shield/weapon,
 animation, stage, frame and palette-variant fields. The renderer consumes these
@@ -106,17 +108,20 @@ The local original Monster archive has 514 ART files across 32 species. All
 All 184 decoded identities resolve to the same source files as the independent
 original-rule census. Of their requested presentations, 174 select physically
 stored frame/direction/palette data. Ten request absent palettes: nine elemental
-variants and DeathKnight prototype 28470's palette 3. Those imports reject;
-original runtime palette fallback needs its own verified implementation.
+variants and DeathKnight prototype 28470's palette 3. Strict imports reject
+those selections; the later [verified slot-zero policy](ELEMENTAL_ARTWORK.md)
+supports all ten through an explicit declaration, giving 184 supported source
+display selections without fabricating stored palettes.
 Six archived files use reserved animation/weapon selectors outside this bounded
 numeric decoder; counting files does not establish selector coverage.
 
 The audit found 172 existing canonical legacy atlas paths and twelve absent
 elemental paths. Legacy lowercasing loses the uppercase Fire/Water/Air source
 prefix during conversion. Four AirElemental legacy descriptors also retain
-no-weapon Stand rather than the verified missing-art Default fallback. These
-prototype/atlas repairs remain separate work; this delivery installs only an
-isolated presentation fixture and does not silently rewrite prototypes.
+no-weapon Stand rather than the verified missing-art Default fallback. The
+later [elemental recovery](ELEMENTAL_ARTWORK.md) installs the reviewed canonical
+Stand/Walk atlases and four guarded weapon-only prototype overrides, keeping
+modder edits and original archives intact. Bulk palette migration remains open.
 
 Independent Python/RLE and Pillow checks match all 512 palette/direction/frame
 projections across 40 exported PNG sheets: 384 LesserMummy projections and 128
@@ -131,8 +136,8 @@ OPENARCANUM_DATA_PATH=./local-data/test-results/2026-10-14-monster-art/data \
   npm run smoke:monster-art -- --show --game-lifecycle
 ```
 
-UniqueNpc, general Scenery/Container/Portal identity mapping, elemental legacy
-repair, missing-palette fallback, dynamic recoloring and combat remain open.
+UniqueNpc, general Scenery/Container/Portal identity mapping, bulk palette
+migration, dynamic recoloring and combat remain open.
 Native proof here concerns the isolated imported artwork, not an original
 Monster encounter, NPC AI change or campaign-completion claim.
 

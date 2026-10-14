@@ -113,6 +113,8 @@ The [ART reader, atlas importer and presentation work](docs/ART_IMPORT.md) adds 
 
 [Original Monster artwork imports](docs/MONSTER_ARTWORK.md) now decode the separate species/armor fields and use private source-name and missing-art tables. The 184-prototype audit separates valid source identities from missing palettes and legacy elemental atlas gaps.
 
+[Elemental artwork recovery](docs/ELEMENTAL_ARTWORK.md) supplies the missing canonical atlases, repairs four AirElemental weapon descriptors and explicitly reproduces the original palette-zero fallback. Sixteen prototype variants are checked through inherited Stand/Walk presentation.
+
 The [original format/header audit](docs/ORIGINAL_FORMATS.md) documents all 40 supplied enums, object and artwork layouts, prototype identities, multiplayer declarations and confirmed converter/runtime gaps.
 
 See [DEVELOPMENT](docs/DEVELOPMENT.md) for development instructions, [HISTORY](docs/HISTORY.md) for the project timeline, [CHANGELOG](CHANGELOG.md) for changes, and [AUTHORS](AUTHORS.md) for credits.

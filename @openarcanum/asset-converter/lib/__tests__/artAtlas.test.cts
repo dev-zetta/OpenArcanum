@@ -161,6 +161,58 @@ test('atlas preservation passes strict options and malformed pixel validation th
   { code: 'ART_INVALID' })
 })
 
+test('explicit missing-palette fallback records slot zero without duplicating sparse palette atlases', () => {
+  const bytes = ownedArt(Array.from({ length: 8 }, (_, rotation) => ({ width: 2, height: 1,
+    payload: Buffer.from([rotation, rotation + 1]) })), [0, 2, 3], 2)
+  const strict = atlas.buildArtAtlases(bytes, 'owned/sparse-fallback.ART', 'Critter/Owned/Sparse')
+  assert.equal(Object.hasOwn(strict.meta, 'paletteFallback'), false)
+  assert.deepEqual(atlas.buildArtAtlases(bytes, 'owned/sparse-fallback.ART', 'Critter/Owned/Sparse',
+    { missingPalette: 'reject' }), strict)
+  const projected = atlas.buildArtAtlases(bytes, 'owned/sparse-fallback.ART', 'Critter/Owned/Sparse',
+    { missingPalette: 'fallback-zero' })
+  assert.deepEqual(projected.meta, { ...strict.meta, paletteFallback: 'zero' })
+  assert.deepEqual(projected.source, strict.source)
+  assert.deepEqual(projected.sheets, strict.sheets, 'Fallback is metadata, never a copied or renumbered PNG')
+  assert.deepEqual(projected.meta.paletteSlots, [0, 2, 3])
+  assert.equal(projected.sheets.length, 24)
+  assert.equal(projected.sheets.some(sheet => sheet.paletteSlot === 1), false)
+})
+
+test('full-palette fallback is inert and sparse fallback never substitutes a nonzero first stored slot', () => {
+  const frame = { width: 1, height: 1, payload: Buffer.from([1]) }
+  const all = ownedArt([frame], [0, 1, 2, 3])
+  const strict = atlas.buildArtAtlases(all, 'owned/full-palettes.ART', 'Owned/Full')
+  assert.deepEqual(atlas.buildArtAtlases(all, 'owned/full-palettes.ART', 'Owned/Full',
+    { missingPalette: 'fallback-zero' }), strict)
+  for (const slots of [[2], [1, 2, 3]]) {
+    const sparse = ownedArt([frame], slots)
+    assert.deepEqual(atlas.buildArtAtlases(sparse, 'owned/no-zero.ART', 'Owned/NoZero').meta.paletteSlots, slots)
+    assert.throws(() => atlas.buildArtAtlases(sparse, 'owned/no-zero.ART', 'Owned/NoZero',
+      { missingPalette: 'fallback-zero' }), (error: unknown) => {
+      assert.ok(error instanceof atlas.ArtAtlasError); assert.equal(error.code, 'ART_ATLAS_UNSUPPORTED')
+      assert.match(error.message, /requires stored palette slot 0/); return true
+    })
+  }
+})
+
+test('atlas policies validate their bounded shape and forward only binary decode options', () => {
+  const prefix = ownedArt([{ width: 2, height: 1, payload: Buffer.from([1, 2]) }], [0, 3])
+  const bytes = Buffer.concat([prefix, Buffer.from([17, 99, 0])])
+  const result = atlas.buildArtAtlases(bytes, 'owned/both-policies.ART', 'Owned/Both',
+    { trailingData: 'preserve', missingPalette: 'fallback-zero' })
+  assert.equal(result.meta.paletteFallback, 'zero'); assert.equal(result.trailer?.sourceOffset, prefix.length)
+  assert.throws(() => binary.parseArt(prefix, 'owned/decoder-policy.ART',
+    { missingPalette: 'fallback-zero' } as unknown as import('../src/art/BinaryArt.cjs').ArtDecodeOptions),
+  { code: 'ART_INVALID' })
+  for (const options of [null, [], 1, 'fallback-zero', new Date(), { extra: true },
+    { missingPalette: null }, { missingPalette: true }, { missingPalette: 'first' },
+    { missingPalette: 'zero' }, { missingPalette: 'fallback-zero', trailingData: 'ignore' },
+    { [Symbol('missingPalette')]: 'fallback-zero' }, Object.create({ missingPalette: 'fallback-zero' })]) {
+    assert.throws(() => atlas.buildArtAtlases(prefix, 'owned/options.ART', 'Owned/Art',
+      options as import('../src/art/ArtAtlas.cjs').ArtAtlasOptions), { code: 'ART_INVALID' })
+  }
+})
+
 test('real rectangle packing avoids max-size uniform-cell explosion and leaves gutters transparent', () => {
   const frames = Array.from({ length: 200 }, () => [
     { width: 1000, height: 1, payload: repeated(1000, 3) },

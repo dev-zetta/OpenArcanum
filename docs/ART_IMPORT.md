@@ -9,6 +9,8 @@ Bulk resource migration and original recoloring remain unfinished. The subsequen
 defect and adds original-ID import; other body/gender inconsistencies remain open.
 The subsequent [Monster adapter](MONSTER_ARTWORK.md) adds its distinct packed
 species/armor fields, private source-name table and missing-art prefix.
+Reviewed [elemental recovery](ELEMENTAL_ARTWORK.md) adds an explicit original
+slot-zero palette policy, guarded metadata correction and canonical resources.
 
 ## Binary reader
 
@@ -110,7 +112,7 @@ This command inspects data and does not install or regenerate game assets.
 ## Palette atlas export and import
 
 [`ArtAtlas.cts`](../@openarcanum/asset-converter/lib/src/art/ArtAtlas.cts) exports
-`buildArtAtlases(input, sourceEntry, resourcePath, options?)`; the converter package also
+`buildArtAtlases(input, sourceEntry, resourcePath, options?: ArtAtlasOptions)`; the converter package also
 exposes it through `art.buildArtAtlases`. This pure function returns metadata and
 one indexed PNG/Stage pair per physically stored direction and present palette.
 It preserves original slot IDs, frame numbers, sizes, signed hotspots and motion.
@@ -159,7 +161,10 @@ directories. Normal builds do not regenerate or install them.
 New atlas metadata declares `paletteSlots`, a nonempty unique list of original
 integer slots 0–3. For ordinary sprites, `VisualClass.palette` explicitly selects
 a slot and overrides the inherited converted `variant` hint; the default is 0.
-An absent requested slot or invalid declaration rejects before loading its atlas.
+An absent requested slot rejects unless the atlas explicitly declares the
+verified `paletteFallback: 'zero'` policy. That declaration requires stored slot
+0; invalid declarations reject before loading an atlas. Requested visual fields
+stay intact while texture/cache identities use the resolved physical slot.
 Path/slot/direction cache identities isolate different palettes, while sprites
 using the same palette share textures. Palette replacement retains the existing
 atomic loading, callback and portal-pose contracts below.
@@ -172,6 +177,14 @@ contains only slot 0. Those resources still need reimporting. Roof `variant`
 bookkeeping and the global tile atlas remain separate and currently use slot 0;
 explicit nonzero palette selection for them is unsupported. This delivery does
 not claim that all original world appearances are repaired.
+
+`import:art -- --missing-palette fallback-zero` opts a reviewed sparse export
+into the original drawing behavior; strict rejection remains the default. It
+does not synthesize palette files. Numeric fallback imports retain the requested
+ID and record a requested/stored projection. The nine installed elemental and
+DeathKnight resources, four guarded AirElemental overrides, native inherited
+Stand/Walk checks and rollback receipt are documented in
+[ELEMENTAL_ARTWORK](ELEMENTAL_ARTWORK.md).
 
 Loose exported stage directories and archive stage maps are both accepted by
 Sprite. Exact loose metadata/images override archive files, but archive directory

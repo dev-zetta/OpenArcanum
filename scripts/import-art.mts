@@ -12,7 +12,7 @@ const { decodeCritterArtId, parseCritterMissingArtMask } = require('../@openarca
 const { decodeMonsterArtId, parseMonsterArtNames, parseMonsterMissingArtMask } = require('../@openarcanum/asset-converter/dist/src/art/MonsterArtId.cjs') as typeof import('../@openarcanum/asset-converter/lib/src/art/MonsterArtId.cjs')
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 const json = (value: unknown) => Buffer.from(`${JSON.stringify(value, null, 2)}\n`)
-export interface ImportArtOptions { file?: string; archive?: string; entry?: string; resource?: string; output: string; artId?: number; trailingData?: 'reject' | 'preserve' }
+export interface ImportArtOptions { file?: string; archive?: string; entry?: string; resource?: string; output: string; artId?: number; trailingData?: 'reject' | 'preserve'; missingPalette?: 'reject' | 'fallback-zero' }
 interface Comparison { missing: string[]; changed: string[]; extra: string[] }
 
 async function compare(directory: string, files: Map<string, Buffer>): Promise<Comparison | null> {
@@ -100,8 +100,10 @@ export async function importArt(options: ImportArtOptions) {
   }
   const after = await fs.stat(filename)
   if (before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ino !== after.ino) throw new Error('ART source changed during import')
-  const built = buildArtAtlases(bytes, entry, resource!, { trailingData: options.trailingData })
-  if (identity && (!built.meta.paletteSlots.includes(identity.visual.variant) || identity.visual.frame >= built.meta.frameCount ||
+  const built = buildArtAtlases(bytes, entry, resource!, { trailingData: options.trailingData, missingPalette: options.missingPalette })
+  const paletteProjection = identity && !built.meta.paletteSlots.includes(identity.visual.variant) && built.meta.paletteFallback === 'zero'
+    ? { requested: identity.visual.variant, stored: 0, policy: 'slot-zero' as const } : undefined
+  if (identity && ((!built.meta.paletteSlots.includes(identity.visual.variant) && !paletteProjection) || identity.visual.frame >= built.meta.frameCount ||
     !built.sheets.some(sheet => sheet.direction === identity!.visual.stage))) throw new Error(`Requested ${identity.visual.type} palette, frame or direction is not stored by this ART`)
   const files = new Map<string, Buffer>(), prefix = `Gfx/2D/${built.resourcePath}`
   files.set(`${prefix}/Meta.json`, json(built.meta))
@@ -116,7 +118,7 @@ export async function importArt(options: ImportArtOptions) {
   if (identity) {
     files.set('Visual.json', json(identity.visual))
     files.set('ArtIdentity.json', json({ format: identity.visual.type === 'Critter' ? 'openarcanum-critter-art-identity' : 'openarcanum-monster-art-identity',
-      version: 1, ...identity, missingArt, ...(nameTable ? { nameTable } : {}) }))
+      version: 1, ...identity, missingArt, ...(nameTable ? { nameTable } : {}), ...(paletteProjection ? { presentation: { palette: paletteProjection } } : {}) }))
   }
   const inventory = [...files].map(([file, data]) => ({ path: file, byteLength: data.length, sha256: hash(data) }))
   const contentId = hash(json({ version: 1, source: built.source.sha256, resourcePath: built.resourcePath, files: inventory }))
@@ -124,6 +126,8 @@ export async function importArt(options: ImportArtOptions) {
     source: { filename, ...built.source }, paletteSlots: built.meta.paletteSlots,
     ...(identity ? { originalArtId: identity.rawId, missingArt } : {}),
     ...(nameTable ? { nameTable } : {}),
+    ...(built.meta.paletteFallback ? { paletteFallback: built.meta.paletteFallback } : {}),
+    ...(paletteProjection ? { presentation: { palette: paletteProjection } } : {}),
     colorPolicy: '8-bit indexed PNG; original RGB palette; index 0 transparent; other indices opaque', files: inventory }
   files.set('Import.json', json(manifest))
   return { ...await publishArtFiles(files, options.output, contentId), manifest }
@@ -174,13 +178,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const args = process.argv.slice(2), options: Record<string, string> = {}
   for (let index = 0; index < args.length; index += 2) {
     const key = args[index]?.replace(/^--/, '')
-    if (!key || !['file', 'archive', 'entry', 'resource', 'output', 'art-id', 'trailing-data'].includes(key) || !args[index + 1] || options[key]) throw new Error('Usage: import-art (--file ART --resource PATH | --archive ZIP --entry MEMBER --resource PATH | --archive ZIP --art-id ID) --output DIRECTORY [--trailing-data reject|preserve]')
+    if (!key || !['file', 'archive', 'entry', 'resource', 'output', 'art-id', 'trailing-data', 'missing-palette'].includes(key) || !args[index + 1] || options[key]) throw new Error('Usage: import-art (--file ART --resource PATH | --archive ZIP --entry MEMBER --resource PATH | --archive ZIP --art-id ID) --output DIRECTORY [--trailing-data reject|preserve] [--missing-palette reject|fallback-zero]')
     options[key] = args[index + 1]
   }
   if (options['art-id'] && !/^(?:0x[\da-f]{1,8}|\d{1,10})$/i.test(options['art-id'])) throw new Error('ART ID must be unsigned decimal or hexadecimal')
   const result = await importArt({ ...options, ...(options['art-id'] ? { artId: Number(options['art-id']) } : {}),
-    ...(options['trailing-data'] ? { trailingData: options['trailing-data'] } : {}) } as unknown as ImportArtOptions)
+    ...(options['trailing-data'] ? { trailingData: options['trailing-data'] } : {}),
+    ...(options['missing-palette'] ? { missingPalette: options['missing-palette'] } : {}) } as unknown as ImportArtOptions)
   console.log(JSON.stringify({ status: result.status, output: result.output, contentId: result.contentId,
     resourcePath: result.manifest.resourcePath, paletteSlots: result.manifest.paletteSlots,
-    files: result.manifest.files.length, trailingData: result.manifest.source.trailingData || null, comparison: result.comparison || null }, null, 2))
+    files: result.manifest.files.length, trailingData: result.manifest.source.trailingData || null,
+    paletteFallback: result.manifest.paletteFallback || null, presentation: result.manifest.presentation || null,
+    comparison: result.comparison || null }, null, 2))
 }

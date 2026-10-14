@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { crc32, deflateSync } from 'node:zlib'
-import { parseArt, type ArtDecodeOptions, type ArtFrame, type ArtTrailer } from './BinaryArt.cjs'
+import { ArtDecodeError, parseArt, type ArtDecodeOptions, type ArtFrame, type ArtTrailer } from './BinaryArt.cjs'
 
 export const ART_ATLAS_VERSION = 1
 export const ART_ATLAS_DIRECTIONS = ['North', 'NorthEast', 'East', 'SouthEast', 'South', 'SouthWest', 'West', 'NorthWest'] as const
 export type ArtAtlasDirection = typeof ART_ATLAS_DIRECTIONS[number]
+export interface ArtAtlasOptions extends ArtDecodeOptions {
+  /** Explicit compatibility projection: an absent requested palette uses stored
+   * slot 0. Physical palette identities and PNG inventories remain unchanged. */
+  missingPalette?: 'reject' | 'fallback-zero'
+}
 export const ART_ATLAS_LIMITS = Object.freeze({
   maxCanvasDimension: 4096,
   maxCanvasPixels: 16 * 1024 * 1024,
@@ -45,7 +50,7 @@ export interface ArtAtlasExport {
     trailingData?: { policy: 'preserve'; sourceOffset: number; byteLength: number; sha256: string } }
   resourcePath: string
   meta: { frameRate: number; triggerFrame: number; animated: boolean; imageExtension: 'png'; paletteSlots: number[];
-    frameCount: number; stageCount: number; sourceFlags: number }
+    frameCount: number; stageCount: number; sourceFlags: number; paletteFallback?: 'zero' }
   sheets: ArtAtlasSheet[]
   trailer: ArtTrailer | null
 }
@@ -65,7 +70,7 @@ function pngChunk(name: string, data: Uint8Array): Buffer {
  * opaque BGR words, regardless of the preserved source word's fourth byte.
  * Supplemental evidence: TIG art.c:1191,3283 and color.c:102-112; legacy
  * art_png_convert.cpp:98-102. Dynamic palette blending is not implemented. */
-export function buildArtAtlases(input: Uint8Array, sourceEntry: string, resourcePath: string, options: ArtDecodeOptions = {}): ArtAtlasExport {
+export function buildArtAtlases(input: Uint8Array, sourceEntry: string, resourcePath: string, options: ArtAtlasOptions = {}): ArtAtlasExport {
   const fail = (code: ArtAtlasErrorCode, detail: string, rotation?: number): never => {
     throw new ArtAtlasError(code, detail, { sourceEntry, resourcePath, ...(rotation === undefined ? {} : { rotation }) })
   }
@@ -73,7 +78,25 @@ export function buildArtAtlases(input: Uint8Array, sourceEntry: string, resource
     resourcePath.split('/').some(part => !part || part === '.' || part === '..')) {
     fail('ART_ATLAS_PATH', 'Resource path must be a bounded relative POSIX path')
   }
-  const decoded = parseArt(input, sourceEntry, options)
+  // Atlas policy is separate from binary decoding. Validate every option before
+  // forwarding only the decoder's own recognized policy.
+  const invalidOptions = (detail: string): never => {
+    throw new ArtDecodeError('ART_INVALID', detail, { sourceEntry, offset: 0, operation: 'atlas options' })
+  }
+  if (options === null || typeof options !== 'object' || Array.isArray(options) ||
+    ![Object.prototype, null].includes(Object.getPrototypeOf(options)) ||
+    Reflect.ownKeys(options).some(key => key !== 'trailingData' && key !== 'missingPalette')) {
+    invalidOptions('Expected ART atlas options with only trailingData and missingPalette policies')
+  }
+  const missingPalette = options.missingPalette
+  if (missingPalette !== undefined && missingPalette !== 'reject' && missingPalette !== 'fallback-zero') {
+    invalidOptions('Unknown missingPalette policy')
+  }
+  const decoded = parseArt(input, sourceEntry, { trailingData: options.trailingData })
+  const paletteFallback = missingPalette === 'fallback-zero' && decoded.palettes.length < 4
+  if (paletteFallback && !decoded.palettes.some(palette => palette.slot === 0)) {
+    fail('ART_ATLAS_UNSUPPORTED', 'Palette fallback requires stored palette slot 0')
+  }
   if (decoded.header.fps < 0 || decoded.header.actionFrame < 0) {
     fail('ART_ATLAS_UNSUPPORTED', 'Negative playback metadata cannot be exported to the current sprite format')
   }
@@ -165,6 +188,7 @@ export function buildArtAtlases(input: Uint8Array, sourceEntry: string, resource
       byteLength: decoded.trailer.byteLength, sha256: decoded.trailer.sha256 } }) },
     resourcePath, meta: { frameRate: decoded.header.fps, triggerFrame: decoded.header.actionFrame,
       animated: (decoded.header.flags & 2) !== 0, imageExtension: 'png', paletteSlots: decoded.palettes.map(palette => palette.slot),
-      frameCount: decoded.header.framesPerRotation, stageCount: decoded.storedRotations, sourceFlags: decoded.header.flags },
+      frameCount: decoded.header.framesPerRotation, stageCount: decoded.storedRotations, sourceFlags: decoded.header.flags,
+      ...(paletteFallback ? { paletteFallback: 'zero' as const } : {}) },
     sheets: decoded.palettes.flatMap(palette => byPalette.get(palette.slot)!), trailer: decoded.trailer }
 }

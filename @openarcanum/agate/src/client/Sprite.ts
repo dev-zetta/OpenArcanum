@@ -8,6 +8,8 @@ interface SpriteMeta {
   frameRate: number; animated?: boolean; triggerFrame?: number; imageExtension?: string
   /** Original palette IDs, including sparse slots; omitted only for legacy atlases. */
   paletteSlots?: readonly number[]
+  /** Explicit ordinary-sprite projection for absent slots; requires declared 0. */
+  paletteFallback?: 'zero'
 }
 
 function paletteSlot(value: unknown): number {
@@ -25,6 +27,11 @@ function selectPalette(visual: VisualClass, metadata: SpriteMeta | null, onlyZer
     const present = new Set(Array.from(slots, paletteSlot))
     if (present.size !== slots.length) throw new Error('Duplicate sprite paletteSlots declaration')
   }
+  const fallback = metadata?.paletteFallback
+  if (fallback !== undefined) {
+    if (fallback !== 'zero') throw new Error('Invalid sprite paletteFallback declaration')
+    if (slots === undefined || !slots.includes(0)) throw new Error('Sprite paletteFallback requires declared palette slot 0')
+  }
   // Roof's legacy variant also carries flip bookkeeping; tile sprites come
   // from the existing global atlas. Neither opts into ordinary palette hints.
   if (onlyZero) {
@@ -40,7 +47,10 @@ function selectPalette(visual: VisualClass, metadata: SpriteMeta | null, onlyZer
   }
   const hint = visual.variant === undefined ? 0 : paletteSlot(visual.variant)
   const selected = explicit ?? hint
-  if (!slots.includes(selected)) throw new Error(`Sprite palette slot ${selected} is absent from paletteSlots`)
+  if (!slots.includes(selected)) {
+    if (fallback === 'zero') return 0
+    throw new Error(`Sprite palette slot ${selected} is absent from paletteSlots`)
+  }
   return selected
 }
 

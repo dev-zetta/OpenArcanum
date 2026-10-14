@@ -6,4 +6,5 @@ import * as atlases from './src/art/ArtAtlas.cjs'
 import * as critters from './src/art/CritterArtId.cjs'
 import * as monsters from './src/art/MonsterArtId.cjs'
 import * as artworkRecovery from './src/art/CritterArtworkRecovery.cjs'
-export = { executor: Executor, art: { ...art, ...atlases, ...critters, ...monsters, ...artworkRecovery } }
+import * as monsterArtworkRecovery from './src/art/MonsterArtworkRecovery.cjs'
+export = { executor: Executor, art: { ...art, ...atlases, ...critters, ...monsters, ...artworkRecovery, ...monsterArtworkRecovery } }

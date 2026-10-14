@@ -249,6 +249,82 @@ test('declared sparse palette IDs select their original atlas slots and explicit
   assert.deepEqual(f.directoryReads.map(value => value.split('/').at(-1)), ['2', '3'])
 })
 
+test('explicit sparse fallback resolves inherited hints and explicit requests to actual slot-zero cache identity', async t => {
+  const meta = { frameRate: 14, triggerFrame: 7, paletteSlots: [0, 2], paletteFallback: 'zero' }
+  const f = fixture(t, { metadata: meta }); f.add('Attack', 10, meta, 2)
+  const inherited = Object.create({ ...f.visual, variant: 1 })
+  assert.equal(Object.hasOwn(inherited, 'variant'), false)
+  await f.sprite.load(inherited)
+  const zeroSheet = f.sprite.stages.North.spritesheet
+  assert.equal(f.sprite.variant, 0); assert.equal(f.sprite.meta.variant, 1)
+  assert.equal(inherited.variant, 1, 'Palette projection never rewrites inherited descriptor identity')
+  assert.equal(f.sprite.iso.texture, f.texture('Attack', 0))
+  assert.match(f.sprite.stageKey, /\/0\/North$/); assert.match(f.sprite.frameKey, /\/0\/North\/0$/)
+  assert.equal(f.sprite.variants[0], f.sprite.stages); assert.equal(f.sprite.variants[1], undefined)
+  const explicit = { ...f.visual, variant: 2, palette: 3 }
+  await f.sprite.change(explicit)
+  assert.equal(f.sprite.variant, 0); assert.equal(f.sprite.meta.palette, 3); assert.equal(f.sprite.meta.variant, 2)
+  assert.equal(explicit.palette, 3); assert.equal(f.sprite.stages.North.spritesheet, zeroSheet)
+  assert.equal(f.sprite.variants[3], undefined)
+  await f.sprite.change({ ...f.visual, variant: 1, palette: 2 })
+  assert.equal(f.sprite.variant, 2, 'A present explicit request wins over an absent hint')
+  assert.equal(f.sprite.iso.texture, f.texture('Attack', 0, 'North', 2))
+  assert.notEqual(f.sprite.stages.North.spritesheet, zeroSheet)
+  await f.sprite.change({ ...f.visual, variant: 3 })
+  assert.equal(f.sprite.variant, 0); assert.equal(f.sprite.meta.variant, 3)
+  assert.equal(f.sprite.stages.North.spritesheet, zeroSheet)
+  f.sprite.stage = 'East'; f.sprite.setFrame(4)
+  assert.equal(f.sprite.iso.texture, f.texture('Attack', 4, 'East'))
+  assert.match(f.sprite.frameKey, /\/0\/East\/4$/)
+  assert.deepEqual(f.directoryReads.map(value => value.split('/').at(-1)), ['0', '0', '2', '0'])
+})
+
+test('sparse fallback requires a valid declared zero slot and invalid policies fail before cached atlas lookup', async t => {
+  const f = fixture(t); await f.sprite.load(f.visual); f.sprite.setFrame(5)
+  const presentation = () => ({ meta: f.sprite.meta, stages: f.sprite.stages, texture: f.sprite.iso.texture,
+    frame: f.sprite.frame, path: f.sprite.path, variant: f.sprite.variant, stageKey: f.sprite.stageKey,
+    frameKey: f.sprite.frameKey, frameRate: f.sprite.frameRate, triggerFrame: f.sprite.triggerFrame })
+  const before = presentation()
+  for (const metadata of [
+    { paletteFallback: 'zero' }, { paletteFallback: 'zero', paletteSlots: [2, 3] },
+    ...[null, false, 0, 'first', 'fallback-zero'].map(paletteFallback => ({ paletteFallback, paletteSlots: [0, 2] })),
+  ]) {
+    f.metadata.Attack = { frameRate: 14, triggerFrame: 7, ...metadata }
+    await assert.rejects(f.sprite.change({ ...f.visual, palette: 2 }), /paletteFallback/)
+    assert.deepEqual(presentation(), before)
+    assert.equal(f.sprite.loading, false)
+  }
+  assert.equal(f.directoryReads.length, 1, 'Invalid metadata never reaches a cached zero or requested atlas')
+})
+
+test('fallback metadata does not relax numeric palette validation or silently select absent slots without its declaration', async t => {
+  const meta = { frameRate: 14, triggerFrame: 7, paletteSlots: [0, 2], paletteFallback: 'zero' }
+  const f = fixture(t, { metadata: meta }); await f.sprite.load(f.visual)
+  const texture = f.sprite.iso.texture
+  for (const value of [null, '1', -1, 4, 0.5, NaN, Infinity]) {
+    await assert.rejects(f.sprite.change({ ...f.visual, palette: value }), /Invalid sprite palette slot/)
+    await assert.rejects(f.sprite.change({ ...f.visual, variant: value }), /Invalid sprite palette slot/)
+  }
+  f.metadata.Attack = { frameRate: 14, triggerFrame: 7, paletteSlots: [0, 2] }
+  await assert.rejects(f.sprite.change({ ...f.visual, palette: 1 }), /slot 1 is absent/)
+  await assert.rejects(f.sprite.change({ ...f.visual, variant: 3 }), /slot 3 is absent/)
+  assert.equal(f.sprite.iso.texture, texture); assert.equal(f.sprite.variant, 0)
+  assert.equal(f.directoryReads.length, 1)
+})
+
+test('stale fallback completion cannot replace a newer present palette', async t => {
+  const meta = { frameRate: 14, triggerFrame: 7, paletteSlots: [0, 2], paletteFallback: 'zero' }
+  const f = fixture(t, { metadata: meta }); f.add('Attack', 10, meta, 2); await f.sprite.load(f.visual)
+  let resolve; f.metadata.Attack = new Promise(done => { resolve = done })
+  const pending = f.sprite.change({ ...f.visual, palette: 3 })
+  f.metadata.Attack = meta; await f.sprite.change({ ...f.visual, palette: 2 })
+  const present = f.sprite.iso.texture
+  resolve(meta); await pending
+  assert.equal(f.sprite.variant, 2); assert.equal(f.sprite.meta.palette, 2)
+  assert.equal(f.sprite.iso.texture, present); assert.equal(present, f.texture('Attack', 0, 'North', 2))
+  assert.deepEqual(f.directoryReads.map(value => value.split('/').at(-1)), ['0', '2'])
+})
+
 test('legacy palette hints keep slot zero while an explicit unavailable palette rejects atomically', async t => {
   const f = fixture(t); await f.sprite.load({ ...f.visual, variant: 3 }); f.sprite.setFrame(5)
   assert.equal(f.sprite.variant, 0); assert.equal(f.sprite.meta.variant, 3)
@@ -323,12 +399,21 @@ test('changing portal palettes retains the latest authoritative open pose and ne
 })
 
 test('roof flip bookkeeping remains on palette zero and rejects explicit nonzero palette selection', async t => {
-  const meta = { frameRate: 0, paletteSlots: [0, 2] }
+  const meta = { frameRate: 0, paletteSlots: [0, 2], paletteFallback: 'zero' }
   const f = fixture(t, { type: 'Roof', metadata: meta }); await f.sprite.load({ ...f.visual, variant: 1, flipped: true })
   assert.equal(f.sprite.variant, 0); assert.equal(f.sprite.meta.variant, 1); assert.equal(f.sprite.meta.flipped, true)
   assert.equal(f.sprite.iso.texture, f.texture('Attack', 0))
   await assert.rejects(f.sprite.change({ ...f.visual, palette: 2 }), /only palette slot 0/)
+  await assert.rejects(f.sprite.change({ ...f.visual, palette: 3 }), /only palette slot 0/)
   assert.equal(f.sprite.variant, 0); assert.equal(f.sprite.iso.texture, f.texture('Attack', 0))
+})
+
+test('global tile atlas keeps its palette-zero restriction', async t => {
+  const f = fixture(t, { type: 'Tile' })
+  const tile = { ...f.visual, start: { category: 'Owned', version: 1 }, end: { category: 'Owned', version: 1 } }
+  await assert.rejects(f.sprite.load({ ...tile, palette: 2 }), /only palette slot 0/)
+  await assert.rejects(f.sprite.load({ ...tile, palette: 3 }), /only palette slot 0/)
+  assert.equal(f.directoryReads.length, 0)
 })
 
 test('loose exported palette atlases accept full directory paths instead of treating their first character as a stage', async t => {

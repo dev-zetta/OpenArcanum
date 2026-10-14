@@ -212,3 +212,38 @@ test('numeric Monster imports retain opaque trailers with explicit preservation 
   assert.equal(changed.manifest.source.sha256, first.manifest.source.sha256)
   assert.notEqual(changed.manifest.nameTable?.sha256, first.manifest.nameTable?.sha256)
 })
+
+test('explicit missing-palette fallback preserves the requested numeric identity and publishes only stored sheets', async t => {
+  const f = await fixture(t), archive = path.join(f.directory, 'source.zip')
+  await fs.writeFile(archive, ownedZip([['art/missing.dat', ownedMonsterMissing()], ['art/monster/monster.mes', ownedMonsterNames()],
+    ['art/monster/OwN2/OwN2uwxaa.ART', f.bytes]]))
+  const options = { archive, artId: 0xc1000010, output: f.output }
+  await assert.rejects(runImport(options), /palette, frame or direction/)
+  const imported = await runImport({ ...options, missingPalette: 'fallback-zero' })
+  assert.deepEqual(imported.manifest.paletteSlots, [0, 2]); assert.equal(imported.manifest.paletteFallback, 'zero')
+  const projection = { requested: 1, stored: 0, policy: 'slot-zero' }
+  assert.deepEqual(imported.manifest.presentation?.palette, projection)
+  const visual = JSON.parse(await fs.readFile(path.join(f.output, 'Visual.json'), 'utf8'))
+  const identity = JSON.parse(await fs.readFile(path.join(f.output, 'ArtIdentity.json'), 'utf8'))
+  assert.equal(visual.variant, 1); assert.equal(identity.fields.palette, 1)
+  assert.deepEqual(identity.presentation.palette, projection)
+  assert.deepEqual(imported.manifest.files.filter(file => file.path.endsWith('Sprite.png')).map(file => file.path), [
+    'Gfx/2D/Monster/Orc/Underwear/None/Unarmed/Stand/0/North/Sprite.png',
+    'Gfx/2D/Monster/Orc/Underwear/None/Unarmed/Stand/2/North/Sprite.png',
+  ])
+  assert.equal((await runImport({ ...options, missingPalette: 'fallback-zero' })).status, 'unchanged')
+  const present = await runImport({ ...options, artId: 0xc1000020, output: f.output + '-present', missingPalette: 'fallback-zero' })
+  assert.equal(present.manifest.presentation, undefined, 'A physically present requested slot is never replaced')
+})
+test('palette fallback is explicit, participates in artifact identity and rejects missing slot zero', async t => {
+  const f = await fixture(t), strict = await runImport(f)
+  const flagged = await runImport({ ...f, missingPalette: 'fallback-zero' })
+  assert.equal(flagged.status, 'candidate'); assert.notEqual(flagged.contentId, strict.contentId)
+  assert.equal(flagged.manifest.paletteFallback, 'zero'); assert.equal(strict.manifest.paletteFallback, undefined)
+  assert.deepEqual(flagged.manifest.files.filter(file => file.path.endsWith('Sprite.png')), strict.manifest.files.filter(file => file.path.endsWith('Sprite.png')))
+  await assert.rejects(runImport({ ...f, missingPalette: 'first-stored' as never }), /policy|option/i)
+  const noZero = Buffer.from(f.bytes); noZero.writeUInt32LE(0, 12); noZero.writeUInt32LE(1, 16)
+  await fs.writeFile(f.file, noZero)
+  await assert.rejects(runImport({ ...f, missingPalette: 'fallback-zero', output: f.output + '-nozero' }), /slot 0/)
+  await assert.rejects(fs.stat(f.output + '-nozero'), { code: 'ENOENT' })
+})

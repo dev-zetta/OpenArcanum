@@ -1678,5 +1678,15 @@ Monster IDs (type 12). It reads the same archive's `monster.mes` and missing-art
 prefix, retaining source-table hashes and original normalization evidence.
 `smoke:monster-art` checks independent AirElemental/LesserMummy pixel witnesses
 in isolated private data. Source identity coverage, ten absent requested palettes
-and remaining elemental prototype/atlas repair are documented in
+and the subsequent elemental prototype/atlas repair are documented in
 [MONSTER_ARTWORK](MONSTER_ARTWORK.md).
+
+`import:art` additionally accepts `--missing-palette fallback-zero` for reviewed
+source-compatible sparse atlases. Physical palettes remain explicit; the
+descriptor keeps its requested variant and the renderer uses stored slot zero
+only under that declaration. `recover:monster-artwork -- --original ZIP
+--converted ZIP --art ZIP --data ROOT --output DIRECTORY` prepares guarded
+AirElemental weapon corrections with full NPC validation. Sixteen inherited
+prototype variants and Stand/Walk/restoration are covered by the current
+`smoke:monster-art` fixture. See [ELEMENTAL_ARTWORK](ELEMENTAL_ARTWORK.md) for
+reproducible commands, the required Air Walk alias, installation and rollback.
