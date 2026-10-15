@@ -160,6 +160,10 @@ export interface ScriptAttachmentReference { readonly id: string; readonly scrip
 /** Revoked when synchronous preparation finishes. This is a trusted host API,
  * never a client capability or a mutable script-snapshot reference. */
 export interface ScriptTransactionDraft {
+  /** Run synchronous host orchestration inside the draft's fault boundary.
+   * Any escaped error poisons the draft even if the outer driver catches it.
+   * The capability is revoked with the rest of synchronous preparation. */
+  guard<T>(prepare: () => T): T
   /** Current staged binding, including a removal/replacement made by an earlier
    * nested hook. Never consult a live-only binding to choose the next hook. */
   attachmentBinding(id: string): Readonly<ScriptAttachmentReference> | null

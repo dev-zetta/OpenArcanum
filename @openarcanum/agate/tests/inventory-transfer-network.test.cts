@@ -533,10 +533,24 @@ test('take-all commits the server-ordered whole set privately in one revision an
   const inspected = await approachAndInspect(owner, 1, [itemRow(1, DOOR_ID), itemRow(3)])
   const first = context.server.ownership.items.get(DOOR_ID).entity
   const second = context.server.ownership.items.get(TOKEN_ID).entity
+  // Idle clock/AI snapshots can arrive after inspection and before the socket
+  // command. Count the synchronous batch's publications at its handler boundary.
+  const transfer = context.server.transferItem.bind(context.server)
+  const batches: { before: number; after: number; revision: number }[] = []
+  context.server.transferItem = value => {
+    const before = context.server.revision, result = transfer(value)
+    if (value.id === 3 && value.type === 'take-all') batches.push({ before, after: context.server.revision, revision: result.revision })
+    return result
+  }
+  context.server.publish(false)
   const taken = await takeAll(owner, 3, inspected.revision)
   assert.equal(taken.ok, true)
   assert.equal(taken.status, 'completed')
-  assert.equal(taken.revision, inspected.revision + 1, 'the entire batch publishes exactly once')
+  assert.equal(batches.length, 1)
+  assert.equal(batches[0].after, batches[0].before + 1, 'the entire batch publishes exactly once')
+  assert.equal(taken.revision, batches[0].before + 1)
+  assert.equal(taken.revision, batches[0].revision)
+  assert.ok(taken.revision > inspected.revision + 1, 'an unrelated snapshot does not reject the inspected ownership')
   assert.deepEqual(taken.result, { kind: 'take-all', targetId: BOX_ID, itemIds: [DOOR_ID, TOKEN_ID], items: [],
     inventory: inventoryView([itemRow(0, DOOR_ID), itemRow(1)]) })
   const publicState = await snapshotWhere(observer, snapshot => snapshot.revision === taken.revision)

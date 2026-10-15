@@ -13,6 +13,12 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-15
 
+- Add original barter pricing rules for identification/worth, Haggle, eligibility, retail markup, reaction and exact integer rounding, with explicit overflow rejection.
+- Add source-ordered whole-item and gold settlement kernels with typed draft capabilities, captured source quantities, fresh recipient resolution, retained exhaustion and normal created-Gold insertion. Runtime Gold allocation/checkpoints and playable merchant sessions remain unfinished.
+- Add a revocable synchronous ScriptDraft guard so caught orchestration faults cannot commit partial effects; consume rejected async preparation results. Correct an inventory publication regression to cover an interleaved idle snapshot deterministically.
+- Verify the supplied executable through 40 completed read-only Ghidra exports and retained byte/table witnesses. Document the actual Gaylin stock route, Gold cache semantics and remaining trade bindings without manufacturing original funds or stock.
+- Validation: all 1,655 Node tests, 116 rendered UI cases / 1,000 assertions, strict TS7 checks for 660 authored files and production builds pass, including all 2,399 local original script modules. Native workshop and original Sogg regressions pass without application errors or failed asset requests. These checks establish the kernels and existing gameplay; original purchases remain a separate acceptance milestone.
+
 - Add transactional scripted item destruction with live Destroy/RemoveItem hooks, immediate-owner NAME lookup, stable object identities and saved ownership tombstones. Preserve source timer behavior for targets destroyed before or after enqueue.
 - Add an editable owned workshop recycler and protocol 6 client lifecycle projection, including private inventory invalidation, cached artwork cleanup, epoch-bound restoration and shared actor/item sector placement. Checkpoints now require schema 19 / rules v25.
 - Verify the exact original wine through SCR1644 with its untouched NPC holder and same/fresh-host restoration. Normal wine acquisition and its playable PC dialogue route remain unfinished; broader equipment/stack and nonitem destruction remain explicit gaps.

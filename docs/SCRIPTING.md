@@ -179,6 +179,13 @@ resolution and quantifier behavior live centrally in the SDK.
 
 ## Host-driven dialogue transactions
 
+`draft.guard(() => ...)` encloses synchronous host orchestration in the same
+fault boundary as nested script operations. An escaped helper error poisons
+the entire draft even if an outer driver catches it. The guard rejects promises
+and is revoked after preparation. Effectful item/gold transfer adapters require
+this capability so their own validation faults cannot commit earlier effects;
+see [barter transaction boundaries](BARTER.md).
+
 `ScriptEngine.prepareDraft()` lets a trusted authority service stage original
 DLG effects and SCR continuations in the same transaction. It exposes five
 bounded operations: read a live attachment flag, write a flag, invoke a script,

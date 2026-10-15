@@ -115,7 +115,7 @@ assets, derived source tables and research exports remain private.
 
 ## Validation
 
-The final source tree passes 1,607 Node tests, 116 rendered UI cases with 1,000
+The item lifecycle delivery passed 1,607 Node tests, 116 rendered UI cases with 1,000
 assertions, strict TS7 checks and the production build, including compilation of
 all 2,399 local original scripts. Native workshop inputs cover ground no-op,
 pickup, consumption, live/consumed checkpoint restoration and repeated no-op;

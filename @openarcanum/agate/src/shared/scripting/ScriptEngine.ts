@@ -310,6 +310,18 @@ export default class ScriptEngine {
     }
     const enlisted = new Set<PreparedScriptParticipant>()
     const draft: ScriptTransactionDraft = Object.freeze({
+      guard: <T>(prepare: () => T): T => operation(() => {
+        if (typeof prepare !== 'function') throw new ScriptError('INVALID_INVOCATION', 'Expected synchronous host preparation')
+        const value = prepare()
+        if (value !== null && (typeof value === 'object' || typeof value === 'function') &&
+            typeof (value as { then?: unknown }).then === 'function') {
+          // The transaction rejects synchronously. Consume a later rejection
+          // too, so invalid async host code cannot become an unhandled error.
+          void Promise.resolve(value as unknown).catch(() => {})
+          throw new ScriptError('INVALID_INVOCATION', 'Host preparation cannot return a promise')
+        }
+        return value
+      }),
       attachmentBinding: (id: string): Readonly<ScriptAttachmentReference> | null => operation(() => {
         const identity = key(id), binding = execution.candidate.attachments[identity]
         return binding?.scriptId ? Object.freeze({ id: identity, scriptId: binding.scriptId }) : null

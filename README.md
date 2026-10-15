@@ -44,7 +44,7 @@ commit through the script transaction; idle wait expiry uses the saved clock.
 An actual-source headless witness covers recruitment, walking and same/fresh-host
 restoration with accelerated approaches and time. Native Linux acceptance also
 passes, including rendered source walking and private dialogue. The complete
-1,607-test regression suite, 116 UI cases and production build pass; focused
+1,655-test regression suite, 116 UI cases and production build pass; focused
 follow-up tests cover mixed-owner sessions and expired Close capabilities.
 Checkpoint restoration now places the player and opted-in NPCs atomically,
 preserving sector membership even when both restore across the same boundary
@@ -109,6 +109,10 @@ The renewed design is an **MMORPG-oriented, server-authoritative engine**. The f
 Read the [game pitch](docs/GAME_PITCH.md) and [feature roadmap](docs/FEATURE_ROADMAP.md) for the roleplaying promise, 47 feature families, current gaps and acceptance milestones. The local server controls one actor's movement and narrow door and inventory interactions. Take, Take All and Put require fresh private inspection, supported whole Generic/standalone Key behavior and explicitly known actor ownership. [Key-authorized doors and containers](docs/KEYS.md) check actual possession before approach and on arrival; container inspection and each transfer check again. Access preserves the key and lock flag. Key access requires an explicit authored support declaration because the historical converter discarded original script references. Original Bates locks and unknown actor inventory remain intact.
 
 [Scripted item destruction](docs/ITEM_LIFECYCLE.md) adds transactional Destroy/RemoveItem hooks, stable saved tombstones and an owned workshop recycler. Source wine is verified through a bounded kernel witness; its normal acquisition/dialogue route remains unfinished.
+
+[Original barter foundations](docs/BARTER.md) now implement verified pricing,
+ordered whole-item transfers and draft-scoped gold settlement. Runtime Gold
+allocation, persistence and private merchant sessions remain under development.
 
 Current schema 19 / rules v25 checkpoints store position, managed door poses, verified ownership, supported ground placement, authored quest status and consistent character progression, including inventory gaps and a key-opened door after the key is put away. They also include opted-in NPC poses/tasks, script state, RNG, logical timers and the original social party/reaction/flag ledger. Older schemas and rule versions reject; development-save migrations are not maintained. A fixed reachable-key chain constrains which locked-container contents can move. Complete character statistics, original NPC/campaign simulation, original quests and complete calendar state still need persistence. A fresh host starts at the development spawn until **Load checkpoint** is selected. Lock picking, keyrings, party key sharing, stacks, junk piles, decay and original item scripts remain unfinished. [Ground pickup and dropping](docs/GROUND_ITEMS.md) support the explicitly authored whole Generic pebble; the token, keepsake and key keep their prior rules. [Dialogue and quests](docs/DIALOGUE_QUESTS.md) cover the owned guide and bounded original Sogg slice. [Progression](docs/PROGRESSION.md) uses reviewed XP thresholds and level-up point awards. [Attribute purchases](docs/ATTRIBUTES.md) support declared character profiles; backgrounds, remaining equipment effects, other point purchases, remaining script operations, full rewards and co-op conversation remain ahead. Door poses switch directly to the committed frame; original opening animation, playable co-op and complete campaign saves remain ahead.
 
