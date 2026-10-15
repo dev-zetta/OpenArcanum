@@ -76,7 +76,7 @@ test('paused mid-attack checkpoints reproduce combat and AI state with no duplic
   assert.equal((await f.command('pause')).ok,true)
   const savedClock=f.server.scripts.clockMs;f.tick(3);assert.equal(f.server.scripts.clockMs,savedClock)
   assert.equal((await f.command('save')).ok,true)
-  const document=JSON.parse(await fs.readFile(f.checkpointPath,'utf8'));assert.equal(document.version, 21);assert.ok(document.combat.actors[0].action)
+  const document=JSON.parse(await fs.readFile(f.checkpointPath,'utf8'));assert.equal(document.version, 22);assert.ok(document.combat.actors[0].action)
   for(const mutate of [value=>{value.combat.rngState=-1},value=>{value.combat.actors[0].healthDamage=-1},value=>{value.combat.completedEncounterIds=['combat:forged']},value=>{value.combat.actors[0].action.impactAtMs=-1}]){
     const forged=structuredClone(document);mutate(forged);const before=JSON.stringify(f.server.createCheckpoint())
     assert.throws(()=>f.server.validateCheckpoint(forged),{code:'CHECKPOINT_INVALID'})

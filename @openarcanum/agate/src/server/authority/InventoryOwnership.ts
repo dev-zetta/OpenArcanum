@@ -7,6 +7,7 @@ import type { EquipmentSlot, EquipmentView } from '../../shared/equipment/Equipm
 import Flags from '../../shared/Flags'
 import type { ScriptTransactionDraft } from '../../shared/scripting/ScriptApi'
 import AuthoritySectorPlacement, { type SectorPlacementTransaction } from './AuthoritySectorPlacement'
+import type { OriginalStartingClothing } from './OriginalStartingInventory'
 
 const ITEM_TYPES = new Set(['Weapon', 'Ammo', 'Armor', 'Gold', 'Food', 'Scroll', 'Key', 'KeyRing', 'Keyring', 'Written', 'Generic'])
 const ITEM_LABELS: Record<string, string> = { Generic: 'Item', Written: 'Written item', KeyRing: 'Key ring', Keyring: 'Key ring' }
@@ -204,7 +205,7 @@ function withItemSectors(own: OwnershipTransaction, sector: SectorPlacementTrans
   }
 }
 
-export interface InventoryItem { id: string; slot: number; label: string; type: string; prototypeId: number; quantity?: number; weight?: number; equipSlots?: EquipmentSlot[]; equippedSlot?: EquipmentSlot }
+export interface InventoryItem { id: string; slot: number; label: string; type: string; prototypeId: number; quantity?: number; weight?: number; weightProfile?: 'original-starting-armor-v1'; equipSlots?: EquipmentSlot[]; equippedSlot?: EquipmentSlot }
 interface OwnerRecord { initialMap: AuthorityMap; entity: AuthorityEntity; component: InventoryComponent; entries: InventoryEntry[]; usableContainer: boolean; inventorySource: number; lockedKeyId?: number }
 export interface ItemRecord { initialMap: AuthorityMap; entity: ItemEntity; initialOwner: string | null; initialSlot: number | null; type: string; prototypeId: number; invLocation: number; initialLocation: Position | null; identity: string; weightIdentity?: string; keyComponent?: AuthorityEntity['key']; quantity?: number; movable?: boolean; groundCapable?: boolean; visualComponent?: VisualComponent; itemComponent?: ItemComponent; baseComponent?: AuthorityEntity['base']; initialBaseFlags?: string[]; initialOffset?: { x: number; y: number }; mutableGold?: boolean; dynamicGold?: boolean; goldComponent?: AuthorityEntity['gold'] }
 /** Prepared currency universe. Fixed authored records remain present; only
@@ -218,10 +219,18 @@ interface OwnershipCandidate { snapshot: OwnershipSnapshot; records: Map<string,
 export interface GroundItem { id: string; kind: string; label: string; type: string; prototypeId: number; location: Position; mapId?: string }
 export interface ActorInventory { ownerId: string; items: InventoryItem[]; carrying?: CarryingState; equipment?: EquipmentView }
 export interface ItemResult { kind: string; itemId?: string | null; itemIds?: string[]; targetId?: string; items?: InventoryItem[]; inventory?: ActorInventory; ground?: GroundItem }
-interface OwnershipOptions { canTakeFrom?: (entity: AuthorityEntity) => boolean; containerPolicy?: (entity: AuthorityEntity) => ContainerPolicy; canAccessContainer?: (entity: AuthorityEntity, actor: AuthorityEntity) => ContainerPolicy; getCarryCapacity?: () => number | null; equipmentItems?: ReadonlySet<string>; isEquipped?: (id: string) => boolean
+/** An exact source template and instance proof authorize weight only. They do
+ * not authorize equipping, appearance, destruction or ownership transfers. */
+export interface ReviewedCarriedArmor {
+  readonly id: string
+  readonly source: OriginalStartingClothing
+  review(entity: ItemEntity): boolean
+}
+export interface OwnershipOptions { canTakeFrom?: (entity: AuthorityEntity) => boolean; containerPolicy?: (entity: AuthorityEntity) => ContainerPolicy; canAccessContainer?: (entity: AuthorityEntity, actor: AuthorityEntity) => ContainerPolicy; getCarryCapacity?: () => number | null; equipmentItems?: ReadonlySet<string>; isEquipped?: (id: string) => boolean
   /** Reviewed source recipes are retained verbatim. Admission of the existing
    * reciprocal inventory does not grant container access or implement restock. */
   inventorySources?: ReadonlyMap<string, number>
+  readonly reviewedCarriedArmor?: readonly ReviewedCarriedArmor[]
 }
 type Placement = [ItemRecord, Position, boolean, AuthorityMap?, boolean?]
 /** Immutable content universe plus whole Generic and standalone Key transfers. */
@@ -253,8 +262,9 @@ export default class InventoryOwnership {
   private nativeGoldLocations = new Map<string, number>()
   private nativeGoldOwners = new Set<string>()
   private validateOriginalGrid?: (snapshot: Readonly<OwnershipSnapshot>, records: ReadonlyMap<string, ItemRecord>) => void
+  private readonly carriedArmor = new Map<string, () => number>()
   lifecycleRevision = 0
-  constructor(map: AuthorityMap, actor: ActorEntity, { canTakeFrom = () => false, containerPolicy, canAccessContainer, getCarryCapacity, equipmentItems, isEquipped, inventorySources = new Map() }: OwnershipOptions = {}) {
+  constructor(map: AuthorityMap, actor: ActorEntity, { canTakeFrom = () => false, containerPolicy, canAccessContainer, getCarryCapacity, equipmentItems, isEquipped, inventorySources = new Map(), reviewedCarriedArmor = [] }: OwnershipOptions = {}) {
     this.bindingMap = map; this.actor = actor
     this.getCarryCapacity = getCarryCapacity
     this.equipmentItems = new Set(equipmentItems)
@@ -352,6 +362,57 @@ export default class InventoryOwnership {
       if (record.movable) this.movableCount++
       this.fixedItems.set(record.entity.sourcePath, record)
     }
+    if (!Array.isArray(reviewedCarriedArmor)) throw new Error('Invalid reviewed carried Armor profiles')
+    for (const profile of reviewedCarriedArmor) this.bindCarriedArmor(profile)
+  }
+
+  private bindCarriedArmor(profile: ReviewedCarriedArmor): void {
+    const invalid: () => never = () => { throw new Error('Unsupported or changed reviewed carried Armor') }
+    if (!profile || typeof profile.id !== 'string' || !profile.id || this.carriedArmor.has(profile.id) || typeof profile.review !== 'function') invalid()
+    const id = profile.id, source = profile.source, fields = source?.fields, record = this.items.get(id), entity = record?.entity
+    if (!source || !Object.isFrozen(source) || !fields || !Object.isFrozen(fields) || source.format !== 'openarcanum-original-starting-clothing' || source.version !== 1 ||
+      ![8069, 8130].includes(source.prototypeId) || source.basicPrototypeId !== source.prototypeId - 20 || !/^[a-f0-9]{64}$/.test(source.sourceSha256) ||
+      fields.DESCRIPTION !== source.basicPrototypeId || fields.ARMOR_FLAGS !== (source.prototypeId === 8069 ? 10 : 2) || fields.SCRIPTS_IDX !== null || fields.ITEM_PARENT !== null || fields.ITEM_INV_LOCATION !== 0 ||
+      !integer(fields.ITEM_WEIGHT) || fields.ITEM_WEIGHT < 0 || fields.ITEM_WEIGHT > 0x7fffffff || !record || !entity || record.initialOwner !== this.actor.sourcePath || this.actor.sourcePath !== '16086.json' ||
+      entity.base.type !== 'Armor' || entity.base.prototype !== source.prototypeId || record.movable || this.equipmentItems.has(id) ||
+      !integer(record.invLocation) || record.invLocation < 0 || record.invLocation >= 120) invalid()
+    for (const key of ['SPELL_FLAGS', 'ITEM_FLAGS', 'ITEM_MAGIC_WEIGHT_ADJ', 'ITEM_MAGIC_TECH_COMPLEXITY', 'ITEM_MANA_STORE', 'ITEM_SPELL_MANA_STORE', 'ITEM_AI_ACTION',
+      'ARMOR_MAGIC_AC_ADJ', 'ARMOR_MAGIC_SILENT_MOVE_ADJ', 'ARMOR_UNARMED_BONUS_DAMAGE']) if (!Object.hasOwn(fields, key) || fields[key] !== 0) invalid()
+    for (const key of ['ITEM_SPELL_1', 'ITEM_SPELL_2', 'ITEM_SPELL_3', 'ITEM_SPELL_4', 'ITEM_SPELL_5']) if (fields[key] !== 10000) invalid()
+    const armor = (entity as ItemEntity & { armor?: { flags: import('./AuthorityTypes').Flags } & Record<string, unknown> }).armor
+    const base = entity.base, item = entity.item, spell = entity.spell, baseFlags = base.flags, itemFlags = item.flags, armorFlags = armor?.flags, spellFlags = spell?.flags
+    const resistance = armor?.resistanceAdjustment, magicResistance = armor?.magicResistanceAdjustment
+    const review = profile.review.bind(profile), weight = fields.ITEM_WEIGHT as number
+    const flagSets = [baseFlags, itemFlags, armorFlags, spellFlags].map(flag => (flag as { _set?: unknown } | undefined)?._set)
+    const scalarState = () => JSON.stringify([
+      ...['weight', 'magicWeightAdj', 'magicTechComplexity', 'manaStore', 'spellManaStore', 'aiAction', 'discipline'].map(key => (item as unknown as Record<string, unknown>)[key]),
+      ...['armorClassAdjustment', 'magicArmorClassAdjustment', 'silentMoveAdjustment', 'magicSilentMoveAdjustment', 'unarmedBonusDamage'].map(key => armor?.[key]),
+      ...[resistance, magicResistance].map(value => value && typeof value === 'object' ? ['damage', 'fire', 'electrical', 'poison', 'magic'].map(key => (value as Record<string, unknown>)[key]) : value),
+      ...[baseFlags, itemFlags, armorFlags, spellFlags].map(flag => flag ? [...flag] : null),
+    ])
+    if (!armor || !armorFlags || !spell || !spellFlags || item.weight !== weight || item.magicWeightAdj !== 0 || item.magicTechComplexity !== 0 ||
+      [...itemFlags].length || [...spellFlags].length || ['manaStore', 'spellManaStore', 'aiAction'].some(key => (item as unknown as Record<string, unknown>)[key] !== 0) ||
+      ['magicArmorClassAdjustment', 'magicSilentMoveAdjustment', 'unarmedBonusDamage'].some(key => armor[key] !== 0)) invalid()
+    const fingerprint = scalarState(), sourceFingerprint = JSON.stringify(source)
+    const stable = () => {
+      if (JSON.stringify(source) !== sourceFingerprint || this.items.get(id) !== record || record.entity !== entity || entity.sourcePath !== id || entity.base !== base || entity.item !== item || entity.spell !== spell ||
+        (entity as unknown as { armor: unknown }).armor !== armor || entity.base.type !== 'Armor' || entity.base.prototype !== source.prototypeId ||
+        armor.resistanceAdjustment !== resistance || armor.magicResistanceAdjustment !== magicResistance ||
+        base.flags !== baseFlags || item.flags !== itemFlags || armor.flags !== armorFlags || spell.flags !== spellFlags ||
+        [baseFlags, itemFlags, armorFlags, spellFlags].some((flag, index) => (flag as { _set?: unknown })._set !== flagSets[index]) ||
+        entity.item.parent !== this.actor.sourcePath || this.isEquipped(id) || entity.item.invLocation !== record.invLocation || scalarState() !== fingerprint) invalid()
+    }
+    const check = () => {
+      stable()
+      const accepted: unknown = review(entity)
+      if (accepted !== true) {
+        if (accepted && (typeof accepted === 'object' || typeof accepted === 'function') && typeof (accepted as { then?: unknown }).then === 'function') void Promise.resolve(accepted).catch(() => {})
+        invalid()
+      }
+      stable()
+      return weight
+    }
+    check(); this.carriedArmor.set(id, check)
   }
 
   /** Opt in only reviewed Gold. Its component identity stays fixed while the
@@ -483,6 +544,7 @@ export default class InventoryOwnership {
     }
     const destroyed = this.destroyed, content = JSON.stringify([...destroyed]), goldLocations = this.nativeGoldLocations, gridContent = JSON.stringify([...goldLocations])
     return () => {
+      for (const check of this.carriedArmor.values()) check()
       for (const row of fields) if (!sameDescriptor(Object.getOwnPropertyDescriptor(row.object, row.key), row.descriptor) ||
         (row.object as Record<PropertyKey, unknown>)[row.key] !== row.value) throw new Error('Selected ownership reference changed')
       for (const check of checks) check()
@@ -693,6 +755,8 @@ export default class InventoryOwnership {
     const record = universe?.records.get(id) ?? this.items.get(id), entity = record ? this.liveItem(record) : undefined
     if (record?.mutableGold && entity && entity.gold === record.goldComponent && this.goldReview?.(record.entity) &&
       itemIdentity(entity, { invLocation: record.invLocation, baseFlags: record.initialBaseFlags! }, true) === record.identity && weightIdentity(entity) === record.weightIdentity) return 0
+    const carriedArmor = this.carriedArmor.get(id)
+    if (carriedArmor) return carriedArmor()
     if (!record || !entity || (!['Generic', 'Key'].includes(entity.base.type) && !this.equipmentSupported(entity)) ||
         record.weightIdentity !== weightIdentity(entity) || itemIdentity(entity) !== record.identity ||
         !integer(entity.item.weight) || entity.item.weight < 0 ||
@@ -703,7 +767,12 @@ export default class InventoryOwnership {
   }
 
   private weightedItems(rows: readonly InventoryItem[]): InventoryItem[] {
-    return rows.map(row => ({ ...row, weight: this.weightOf(row.id) }))
+    return rows.map(({ weightProfile: _profile, ...row }) => ({ ...row, ...this.weightProjection(row.id) }))
+  }
+
+  private weightProjection(id: string): Pick<InventoryItem, 'weight' | 'weightProfile'> {
+    const weight = this.weightOf(id)
+    return { weight, ...(this.carriedArmor.has(id) ? { weightProfile: 'original-starting-armor-v1' as const } : {}) }
   }
 
   private totalWeight(rows: readonly { weight?: number }[]): number {
@@ -719,9 +788,9 @@ export default class InventoryOwnership {
   privateItems(rows: readonly InventoryItem[]): InventoryItem[] {
     let supported = false
     try { supported = this.carryCapacity() !== null } catch { /* An unavailable profile cannot establish a container item's effective weight. */ }
-    return rows.map(({ weight: _weight, ...row }) => {
+    return rows.map(({ weight: _weight, weightProfile: _profile, ...row }) => {
       if (supported) {
-        try { return { ...row, weight: this.weightOf(row.id) } } catch { /* Container-only unknown weight stays unknown. */ }
+        try { return { ...row, ...this.weightProjection(row.id) } } catch { /* Container-only unknown weight stays unknown. */ }
       }
       return row
     })
@@ -1042,6 +1111,7 @@ export default class InventoryOwnership {
 
   validateCurrent() {
     if (this.invalidBaseline) throw new Error('Ownership content is inconsistent')
+    for (const check of this.carriedArmor.values()) check()
     const checkWeight = this.carryCapacity() !== null
     const assigned = new Set<string>()
     for (const entity of entitiesOf(this.map)) {
@@ -1281,5 +1351,6 @@ export default class InventoryOwnership {
     this.owners.clear(); this.items.clear(); this.destroyed.clear(); this.destroyable.clear()
     this.destructionReview = undefined; this.destructionProfileBound = false
     this.nativeGoldLocations.clear(); this.nativeGoldOwners.clear(); this.originalGoldGrid = false; this.validateOriginalGrid = undefined
+    this.carriedArmor.clear()
   }
 }

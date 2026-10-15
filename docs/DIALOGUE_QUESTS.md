@@ -53,7 +53,7 @@ requests reject without a quest transition or item mutation. Movement, pause,
 load, stop and other invalidating actions discard the transient conversation;
 the client refreshes the private view instead of deciding a quest outcome.
 
-Current checkpoints use schema 21 and rules v27. They restore the validated quest journal
+Current checkpoints use schema 22 and rules v28. They restore the validated quest journal
 and its XP/level/unspent CP, attributes and ordered purchase/reward history
 with actor position, doors and supported ownership
 in one load. A reward inconsistent with the saved quest states rejects the load.
@@ -106,7 +106,7 @@ an owner-only authority command that commits encounter closure and reaction
 memory; hiding the panel cannot decide the result. Sessions are transient and
 cannot be replayed after invalidation or checkpoint load.
 
-Current schema 21 / rules v27 includes `originalSocial`: party membership, reaction slots
+Current schema 22 / rules v28 includes `originalSocial`: party membership, reaction slots
 and mutable source flags. It restores that state with character purchases,
 script clock/RNG/attachment flags and matching AI v6 follower state. Older
 development saves reject. Original conversations require an explicit bounded

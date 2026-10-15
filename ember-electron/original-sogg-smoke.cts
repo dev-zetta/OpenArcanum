@@ -20,10 +20,12 @@ const RETURN = staticPath(TEMPLE, 1, 1, 102)
  * intentions. Reads may inspect the replica/checkpoint, never edit its stats,
  * scripts, membership, NPC placement, saves or collision to make a test pass. */
 async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, testInput = false, moduleId, checkpointPath, screenshotPath }: Options = {}) {
+  const verifyStartup = process.argv.includes('--verify-original-startup')
   const started = Date.now(), report: Record<string, RendererValue> = { ok: false, scenario: 'original-sogg-social-world-travel', nativeInputRequested: testInput,
     inputs: [], limitations: 'Bounded original Sogg DLG/SCR, source FOLLOW/SO/SC ranges and reviewed ordinary-critter ART frame motion/cadence, plus SCR1321/1322 temple travel. Route selection, distinct safe arrivals, private dialogue freezing and retained runtime instances are modern engine policies. No complete dialogue/campaign, full original navigation or Wine runtime parity claim.' }
   const privacyErrors: string[] = [], observerSnapshots: RendererValue[] = [], walkingArtwork: RendererValue[] = [], runningArtwork: RendererValue[] = [], sourceMotion: RendererValue[] = []
   let observer: Socket | undefined, last: RendererValue, originalPid: number, originalSocket: string, expectedMap = MAIN
+  let starterIds: { gold: string; clothing: string } | undefined
   const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message) }
   async function evaluate(source: string): Promise<RendererValue> {
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -58,6 +60,7 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
         activeSpeakerIds:client?.authorityState?.conversationTargets?.map(row=>row.id),
         targets:client?.authorityState?.scriptTargets?.map(row=>({...row,mapId:entities.find(entity=>entity.sourcePath===row.id)?.map.id})),
         checkpoint:client?.checkpointState||null,ui:{mapLoading:!!document.querySelector('[data-map-loading]'),
+          inventoryText:[...document.querySelectorAll('[data-inventory-items] li span')].map(row=>row.textContent.trim()),
           checkpointBusy:document.querySelector('[data-checkpoint-panel]')?.getAttribute('aria-busy')==='true',commandReady,pauseReady,
           options:[...document.querySelectorAll('[data-option-id]')].map(row=>row.dataset.optionId)}}})()`)
     const npc = last?.npc, animation = npc?.pose?.sourcePose?.animation
@@ -141,6 +144,25 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
     await input('refresh-character', 'globalThis.AGate._engine.client.refreshCharacter()')
     return waitFor(state => idle(state) && state.game?.character?.status === 'ready', 'Private character view did not refresh')
   }
+  async function verifyStartingInventory(stage: string) {
+    if (!verifyStartup) return
+    // Inventory refresh has no dedicated UI button. This is a private read;
+    // all gameplay changes in this witness still use ordinary controls.
+    report.inputs.push({ action: 'refresh-inventory', kind: 'private-read' })
+    await evaluate('globalThis.AGate._engine.client.refreshInventory()')
+    const state = await waitFor(state => idle(state) && state.game.inventory?.status === 'ready', `Original starter inventory did not settle: ${stage}`)
+    const rows = state.game.inventory.items, gold = rows.find((row: RendererValue) => row.type === 'Gold'), clothing = rows.find((row: RendererValue) => row.type === 'Armor')
+    check(rows.length === 2 && gold?.prototypeId === 9076 && gold.quantity === 400 && gold.weight === 0 && gold.slot === 0 &&
+      clothing?.prototypeId === 8069 && clothing.weight === 40 && clothing.slot === 1 && clothing.equippedSlot === undefined && clothing.equipSlots === undefined &&
+      clothing.weightProfile === 'original-starting-armor-v1' && clothing.canDrop === undefined,
+      `Original starter quantities, list order or carried clothing changed: ${stage}`)
+    check(state.game.inventory.carrying?.supported && state.game.inventory.carrying.weight === 40 && state.game.inventory.carrying.capacity === 4000 &&
+      state.ui.inventoryText.some((text: string) => text.includes(gold.label) && text.includes('400')) && state.ui.inventoryText.some((text: string) => text.includes(clothing.label)),
+      `Original starter inventory text or source carrying weight is missing: ${stage}`)
+    if (starterIds) check(gold.id === starterIds.gold && clothing.id === starterIds.clothing, `Original starter identities changed: ${stage}`)
+    else starterIds = { gold: gold.id, clothing: clothing.id }
+    ;(report.startingInventory ||= []).push({ stage, inventory: state.game.inventory, text: state.ui.inventoryText })
+  }
   async function refreshCompanions() {
     // The empty companion pane has no Refresh button. This is a read-only
     // owner projection; all membership changes above still use dialogue UI.
@@ -155,7 +177,21 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
     return waitFor(state => (allowMoving ? ready(state) : idle(state)) && state.checkpoint?.status === 'completed' && state.game.authority.actor.lastCommand?.id > (before.game.authority.actor.lastCommand?.id || 0) &&
       state.game.authority.actor.lastCommand.type === action, `Original Sogg ${action} did not settle`, 90000)
   }
-  function saved() { check(checkpointPath, 'Original Sogg witness needs its isolated save slot'); return JSON.parse(fs.readFileSync(checkpointPath!, 'utf8')) }
+  function saved() {
+    check(checkpointPath, 'Original Sogg witness needs its isolated save slot')
+    const document = JSON.parse(fs.readFileSync(checkpointPath!, 'utf8'))
+    if (verifyStartup) {
+      const marker = document.originalStartup, owner = document.ownership.owners.find((row: RendererValue) => row.id === '16086.json')
+      check(document.version === 22 && marker?.phase === 'complete' && marker.goldId === starterIds?.gold && marker.clothingId === starterIds?.clothing &&
+        marker.clothingPrototypeId === 8069 && marker.rejectedClothingId === null && owner?.inventoryIndex === 2 &&
+        JSON.stringify(owner.items) === JSON.stringify([{ id: marker.goldId, slot: 0 }, { id: marker.clothingId, slot: 1 }]) &&
+        document.currency.quantities.find((row: RendererValue) => row.id === marker.goldId)?.quantity === 400 &&
+        document.currency.caches.find((row: RendererValue) => row.id === '16086.json')?.goldId === marker.goldId &&
+        document.ownership.items.find((row: RendererValue) => row.id === marker.goldId)?.inventoryLocation === 0,
+        'Checkpoint lost the original initializer marker, Gold grid or retained carried inventory')
+    }
+    return document
+  }
   function member(document: RendererValue) { return document.originalSocial?.party.members.find((row: RendererValue) => row.id === SOGG) }
   function savedBrain(document: RendererValue) {
     const rows = document.ai?.maps?.flatMap((row: RendererValue) => row.state.brains.filter((brain: RendererValue) => brain.id === SOGG))
@@ -163,7 +199,7 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
     return rows[0]
   }
   function assertWaiting(document: RendererValue) {
-    check(document.version === 21 && member(document)?.state === 'waiting' && member(document).leaderId === '0' &&
+    check(document.version === 22 && member(document)?.state === 'waiting' && member(document).leaderId === '0' &&
       document.originalSocial.party.leaders.find((row: RendererValue) => row.id === '0')?.followers.length === 0, 'Checkpoint lost retained waiting membership')
     check(document.originalSocial.reaction.npcs.find((row: RendererValue) => row.id === SOGG)?.slots[0]?.pcId === null, 'Checkpoint serialized an open private conversation')
     check((document.originalSocial.flags.find((row: RendererValue) => row.id === SOGG)?.npcFlags & 8) !== 0, 'Checkpoint lost the authoritative source Wait flag')
@@ -193,7 +229,7 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
   }
   function assertSavedPlacement(document: RendererValue, mapId: string, point: readonly number[]) {
     const partitions = document.ai?.maps?.filter((row: RendererValue) => row.state.brains.some((brain: RendererValue) => brain.id === SOGG))
-    check(document.version === 21 && document.ai?.version === 2 && partitions?.length === 1 && partitions[0].mapId === mapId &&
+    check(document.version === 22 && document.ai?.version === 2 && partitions?.length === 1 && partitions[0].mapId === mapId &&
       JSON.stringify(partitions[0].state.brains.find((brain: RendererValue) => brain.id === SOGG).location) === JSON.stringify(point),
       'Checkpoint lost the original dynamic NPC unique map partition or exact pose')
     const armor = document.ownership?.items?.find((row: RendererValue) => row.id === ARMOR), owner = document.ownership?.owners?.find((row: RendererValue) => row.id === SOGG)
@@ -307,11 +343,12 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
     return { goal, state }
   }
   function receive(snapshot: RendererValue) {
-    const forbidden = new Set(['conversationId', 'journal', 'originalSocial', 'party', 'reaction', 'offeredOptions', 'leaderId', 'unspentPoints', 'attributes'])
+    const forbidden = new Set(['conversationId', 'journal', 'originalSocial', 'originalStartup', 'currency', 'goldId', 'party', 'reaction', 'offeredOptions', 'leaderId', 'unspentPoints', 'attributes'])
     const inspect = (value: RendererValue) => { if (!value || typeof value !== 'object') return; for (const [key, child] of Object.entries(value)) {
       if (forbidden.has(key)) privacyErrors.push(`Observer received private field ${key}`); inspect(child)
     } }
     inspect(snapshot)
+    if (starterIds && [starterIds.gold, starterIds.clothing].some(id => JSON.stringify(snapshot).includes(id))) privacyErrors.push('Observer received a private original starting-item identity')
     const placements = snapshot.managedNpcs?.objects?.filter((row: RendererValue) => row.id === SOGG)
     if (snapshot.version !== 6 || snapshot.managedNpcs?.version !== 1 || placements?.length !== 1 ||
         Object.keys(placements[0]).sort().join(',') !== 'id,location,mapId' ||
@@ -364,6 +401,7 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
     report.initial = await waitFor(state => idle(state) && state.game.authority.conversationTargets.some((row: RendererValue) => row.id === SOGG), 'Private source Sogg region did not start', 90000)
     originalPid = report.initial.session.pid; originalSocket = report.initial.session.socketId
     await rememberInstances()
+    await verifyStartingInventory('initial fresh world')
     await observe(); await refreshCharacter(); check(attribute(await read(), 'charisma') === 8, 'Initial checked source CH must be8')
     report.firstTalk = await talk(1); await reply(2, 27); await reply(29, 41); await reply(43, 60)
     report.ch8Refusal = await reply(62, 76); await reply(78, null)
@@ -393,6 +431,7 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
     report.stayCloseFollow = await moveForFollow([84194, 90245], 2)
     report.templeFollowerTravel = await travel(TEMPLE, [83, 98], 1321, ENTRANCES, true)
     report.templeFollower = await refreshCompanions()
+    await verifyStartingInventory('temple travel')
     check(report.templeFollower.game.companions.companions.some((row: RendererValue) => row.id === SOGG && row.ownerId === '0' && row.order === 'follow'),
       'Original temple transfer lost source JO membership or private companion authority')
     await talk(79); await reply(82, 190); await reply(195, 211); report.waiting = await reply(212, null)
@@ -406,9 +445,11 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
     check(baseline.mapId === MAIN, 'Waiting follower checkpoint did not save the player on the separate main map')
     report.savedCheckpoint = baseline; continuity(report.saved)
     report.sameHostLoaded = await checkpoint('load'); await refreshCharacter(); await refreshCompanions(); continuity(await read())
+    await verifyStartingInventory('same-host checkpoint')
     check(attribute(await read(), 'charisma') === 9 && !(await read()).game.companions.companions.some((row: RendererValue) => row.id === SOGG), 'Same-host load lost purchased CH or waiting membership')
     const waitingFreshHost = await freshHostLoad('waiting-follower')
     report.freshInitial = waitingFreshHost.initial; report.freshLoaded = waitingFreshHost.loaded; report.freshRestored = waitingFreshHost.restored
+    await verifyStartingInventory('fresh-host waiting checkpoint')
     check(attribute(report.freshRestored, 'charisma') === 9 && report.freshRestored.game.character.unspentPoints === 4 &&
       report.freshRestored.game.map.id === MAIN && report.freshRestored.npc.mapId === TEMPLE && !report.freshRestored.npc.rendered &&
       JSON.stringify(report.freshRestored.npc.location) === JSON.stringify(waitingLocation) &&
@@ -429,6 +470,7 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
     check(member(report.finalCheckpoint)?.state === 'unaffiliated' && member(report.finalCheckpoint).leaderId === null, 'Final dismissed party ledger retained a leader')
     assertSavedPlacement(report.finalCheckpoint, TEMPLE, dismissedLocation)
     report.dismissedFreshHost = await freshHostLoad('dismissed-follower')
+    await verifyStartingInventory('fresh-host dismissed checkpoint')
     check(report.dismissedFreshHost.restored.game.map.id === MAIN && report.dismissedFreshHost.restored.npc.mapId === TEMPLE &&
       !report.dismissedFreshHost.restored.npc.rendered && JSON.stringify(report.dismissedFreshHost.restored.npc.location) === JSON.stringify(dismissedLocation) &&
       !report.dismissedFreshHost.restored.game.companions.companions.some((row: RendererValue) => row.id === SOGG),

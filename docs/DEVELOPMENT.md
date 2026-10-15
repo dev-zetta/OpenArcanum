@@ -1,18 +1,48 @@
 # Development status
 
-Current follower work uses protocol 6, checkpoint schema 21 / rules v27 and
+Current follower work uses protocol 6, checkpoint schema 22 / rules v28 and
 source AI state 6. [Original follower movement and orders](ORIGINAL_FOLLOWERS.md)
 covers Spread Out/Stay Close, recovered Walk/Run frame motion and saved native
 offsets. Other contracts and test counts below describe their dated deliveries.
 
-## Original inventory validation on October 15, 2026
+## Original starting inventory on October 15, 2026
+
+An explicit `rules/OriginalStartup.json` declaration now binds the reviewed
+default Human male/background 0 starting sequence to world loading. Source-checked
+templates create real 400 Gold and a carried, unworn suit before fixed ownership
+is captured. The private inventory accepts the suit's weight without granting
+equip, Drop or Put permissions. Only the source PC's Gold cache is managed.
+
+Checkpoint schema 22 / rules v28 stores immutable startup provenance separately
+from changing quantities and ownership. Map activation and load do not repeat
+grants. Startup cancellation rolls back unpublished objects and releases reserved
+IDs; source buffers are captured before asynchronous validation continues. Other
+creation profiles, backgrounds and positive Heal/Pick Locks tool branches remain
+unsupported. This profile cannot be combined with `rules/Creation.json`.
+
+The actual-source headless witness passes initial grants, Gold exhaustion and
+recreation, source grid placement, carrying weight, travel and same/fresh-host
+restoration. Native acceptance passes 93 inputs/read checks, including five
+starter-inventory checkpoints alongside Sogg dialogue, orders and source motion.
+Its report contains no application errors, failed asset requests or privacy
+errors, and confirms host cleanup. Production builds and strict TS7 checks pass
+for 687 authored source/declaration files, all 2,399 original scripts and eight
+owned modules. All **1,870 Node tests** pass, with no failures, skips or
+cancellations. The rendered UI suite was not rerun for this delivery.
+
+Private evidence is under `local-data/test-results/2026-10-15-original-startup/`.
+The preceding read-only Ghidra exports and source/ART witnesses establish the
+bounded operations; these checks do not establish Wine gameplay parity. The
+original candidate, startup fixture and protected original inputs remain unchanged.
+
+## Preceding inventory-grid delivery on October 15, 2026
 
 The reviewed native grid service distinguishes ordered inventory indices from
 icon cells, preserves Gold positions through same/fresh-host restoration and
 preflights coordinated rollback before any state rewinds. Original-source
 checks establish Gaylin's seven immediate items, live social inputs and the
-bounded default starting-inventory sequence. Production retail startup,
-generated NPC admission and private merchant purchases remain pending; see
+bounded default starting-inventory sequence. At that delivery, production retail
+startup, generated NPC admission and private merchant purchases remained pending; see
 [barter](BARTER.md) and [initialization](ORIGINAL_INITIALIZATION.md).
 
 The final full Node suite passes **1,788 tests**, with no failures, skips or
@@ -31,10 +61,8 @@ the bounded operations; they do not establish Wine gameplay parity. Protected
 original inputs remain unchanged. Earlier failed diagnostic attempts are retained
 alongside the final passing reports.
 
-The next runtime step is the explicit fresh-world PC adapter: create the reviewed
-Gold and carried clothing after player allocation, before fixed ownership is
-captured, and save the initialization marker without granting again on map
-activation or load. Gaylin requires a separate verified generator birth with
+The subsequent startup delivery above implements the explicit fresh-world PC
+adapter. Gaylin still requires a separate verified generator birth with
 seven child copies and complete cache/activation semantics before admission.
 
 The [Travel workshop](../examples/travel-workshop/README.md) adds a persistent camp/expedition world within the same server and socket. Actor/items retain exact identities; carried gear, doors, quests, combat consequences, inactive-map AI and scripts/timers survive both directions and world checkpoints. Run `npm run start:travel` or `npm run smoke:travel -- --show --game-lifecycle`. The earlier travel delivery used schema **14** / rules **v19**; [travel](TRAVEL.md) documents authoring, original stair operands and the remaining campaign/streaming/follower gaps.

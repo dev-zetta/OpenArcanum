@@ -14,7 +14,7 @@ before(async () => {
   compiled._compile(result.outputFiles[0].text, compiled.filename); api = compiled.exports
 })
 
-async function fixture(options: { pcGold?: number | null; merchantGold?: number | null; missingPcCache?: boolean; nullPcCache?: boolean; recipients?: string[]; ballastWeight?: number; merchantType?: 'Pc' | 'Npc'; sourceGrid?: boolean; ballastFootprint?: readonly [number, number]; denseGridBoundary?: boolean } = {}) {
+async function fixture(options: { pcGold?: number | null; merchantGold?: number | null; missingPcCache?: boolean; nullPcCache?: boolean; recipients?: string[]; ballastWeight?: number; merchantType?: 'Pc' | 'Npc'; sourceGrid?: boolean; ballastFootprint?: readonly [number, number]; denseGridBoundary?: boolean; cacheOwnerIds?: readonly string[]; approvedPileIds?: readonly string[]; beforeGoldBind?: (input: any) => void } = {}) {
   const pcQuantity = options.pcGold === undefined ? 10 : options.pcGold, merchantQuantity = options.merchantGold === undefined ? 4 : options.merchantGold
   const documents: Record<string, unknown> = {
     '9076': { Base: { type: 'Gold', prototype: 9076, nameIndex: 3200, location: [1, 1], offset: [0, 0], flags: ['Flat', 'NoBlock'] },
@@ -94,11 +94,14 @@ async function fixture(options: { pcGold?: number | null; merchantGold?: number 
       draft.enlist({ apply() { npcCheckWield = true }, rollback() { npcCheckWield = previous } })
     },
   }
-  gold = new api.AuthorityGold({ ownership, factory: manager, existingIds,
+  const goldOptions = { ownership, factory: manager, existingIds: options.approvedPileIds ?? existingIds,
     insertionProfile: options.sourceGrid ? 'original-grid-v1' : 'owned-single-cell-v1', ...(options.sourceGrid ? { originalGrid } : {}),
+    ...(options.cacheOwnerIds === undefined ? {} : { cacheOwnerIds: options.cacheOwnerIds }),
     recipientIds: options.recipients ?? ['16086.json', ...(options.merchantType === 'Npc' && !options.sourceGrid ? [] : ['merchant'])],
     template: { basicPrototypeId: 9056, prototypeId: 9076, raw: { Base: { prototype: 9076 } } }, lifecycle: () => lifecycle,
-    invokeHook: (point: number, id: string, triggerer: string, extra: string | null, draft: ScriptTransactionDraft) => invoke(point, id, triggerer, extra, draft) })
+    invokeHook: (point: number, id: string, triggerer: string, extra: string | null, draft: ScriptTransactionDraft) => invoke(point, id, triggerer, extra, draft) }
+  options.beforeGoldBind?.({ goldOptions, actor, merchant })
+  gold = new api.AuthorityGold(goldOptions)
   lifecycle = new api.AuthorityItemLifecycle({ ownership, reviewItem: (entity: any) => gold.reviewGold(entity),
     invokeHook: (point: number, id: string, triggerer: string, draft: ScriptTransactionDraft) => invoke(point, id, triggerer, null, draft), stageNpcCheckWield() {} })
   engine = new api.ScriptEngine({ resolver: { contentIdentity: 'owned-gold-v1', resolve: (id: string) => definitions.get(id) }, host: {
@@ -125,6 +128,73 @@ async function fixture(options: { pcGold?: number | null; merchantGold?: number 
     npcCheckWield: () => npcCheckWield,
     setHook(value: typeof onHook) { onHook = value }, poolUsed: () => Object.fromEntries(Object.entries(manager.poolStats()).map(([id, stat]) => [id, (stat as any).used])) }
 }
+
+test('an explicit PC cache partition preserves a real unmanaged NPC pile and scopes currency state', async () => {
+  const f = await fixture({ sourceGrid: true, merchantType: 'Npc', cacheOwnerIds: ['16086.json'], approvedPileIds: ['pc-gold'], recipients: ['16086.json'] })
+  const npcPile = f.manager.entities.get('merchant-gold'), component = npcPile.gold, cache = Object.getOwnPropertyDescriptor(f.merchant.critter, 'goldId'),
+    quantity = Object.getOwnPropertyDescriptor(component, 'quantity'), inventory = f.merchant.critter.inventory, flags = npcPile.base.flags
+  assert.equal(f.gold.amount('0'), 10)
+  assert.deepEqual(f.gold.checkpoint().caches, [{ id: '16086.json', goldId: 'pc-gold' }])
+  assert.deepEqual(f.gold.checkpoint().quantities, [{ id: 'pc-gold', quantity: 10 }])
+  assert.equal(f.ownership.items.get('merchant-gold').mutableGold, undefined)
+  assert.throws(() => f.gold.amount('merchant'), /cache is unknown/)
+  assert.throws(() => f.gold.amount('merchant-gold'), /no reviewed immediate inventory/)
+  const transaction = f.prepare(draft => f.gold.adjust('0', 3, draft, f.invocation)); transaction.commit()
+  assert.equal(f.gold.amount('0'), 13); assert.equal(f.merchant.critter.goldId, 'merchant-gold'); assert.equal(component.quantity, 4)
+  assert.equal(f.manager.entities.get('merchant-gold'), npcPile); assert.equal(npcPile.gold, component); assert.equal(npcPile.base.flags, flags)
+  assert.deepEqual(f.merchant.critter.inventory, inventory); assert.deepEqual(Object.getOwnPropertyDescriptor(f.merchant.critter, 'goldId'), cache)
+  assert.deepEqual(Object.getOwnPropertyDescriptor(component, 'quantity'), quantity)
+  transaction.rollback(); assert.equal(f.gold.amount('0'), 10); assert.equal(component.quantity, 4)
+})
+
+test('unmanaged cache faults discard prior staged PC currency effects, including a caught mutator fault', async () => {
+  const f = await fixture({ merchantType: 'Npc', cacheOwnerIds: ['16086.json'], approvedPileIds: ['pc-gold'], recipients: ['16086.json'] }), saved = f.save(), script = f.engine.snapshot()
+  assert.throws(() => f.prepare(draft => { f.gold.adjust('0', 2, draft, f.invocation); f.gold.amount('merchant', draft) }), /cache is unknown/)
+  assert.deepEqual(f.save(), saved); assert.deepEqual(f.engine.snapshot(), script)
+  assert.throws(() => f.prepare(draft => { f.gold.adjust('0', 2, draft, f.invocation); try { f.gold.adjust('merchant', 1, draft, f.invocation) } catch {} }), /cache is unknown/)
+  assert.deepEqual(f.save(), saved); assert.deepEqual(f.engine.snapshot(), script)
+})
+
+test('managed PC births restore on same and fresh worlds without rewriting unmanaged NPC cache or quantity', async () => {
+  const options = { sourceGrid: true, pcGold: null, merchantType: 'Npc' as const, cacheOwnerIds: ['16086.json'], approvedPileIds: [], recipients: ['16086.json'] }
+  const f = await fixture(options), initial = f.save(), npc = f.manager.entities.get('merchant-gold'), npcGold = npc.gold, npcFlags = npc.base.flags,
+    npcCache = Object.getOwnPropertyDescriptor(f.merchant.critter, 'goldId'), npcQuantity = Object.getOwnPropertyDescriptor(npc.gold, 'quantity')
+  const grant = f.prepare(draft => f.gold.adjust('0', 5, draft, f.invocation)); grant.commit()
+  const saved = f.save(), born = f.actor.critter.goldId
+  assert.deepEqual(saved.gold.quantities, [{ id: born, quantity: 5 }]); assert.deepEqual(saved.gold.caches, [{ id: '16086.json', goldId: born }])
+  assert.equal(saved.ownership.items.find((row: any) => row.id === 'merchant-gold').inventoryLocation, undefined)
+  const spend = f.prepare(draft => f.gold.adjust('0', -5, draft, f.invocation)); spend.commit(); f.restore(saved)
+  assert.deepEqual(f.save(), saved); assert.equal(f.manager.entities.get('merchant-gold'), npc); assert.equal(npc.gold, npcGold); assert.equal(npc.base.flags, npcFlags)
+  assert.deepEqual(Object.getOwnPropertyDescriptor(f.merchant.critter, 'goldId'), npcCache); assert.deepEqual(Object.getOwnPropertyDescriptor(npcGold, 'quantity'), npcQuantity)
+  const fresh = await fixture(options), freshNpc = fresh.manager.entities.get('merchant-gold'), freshGold = freshNpc.gold,
+    freshCache = Object.getOwnPropertyDescriptor(fresh.merchant.critter, 'goldId'), freshQuantity = Object.getOwnPropertyDescriptor(freshGold, 'quantity')
+  fresh.restore(saved); assert.deepEqual(fresh.save(), saved); assert.equal(fresh.manager.entities.get('merchant-gold'), freshNpc); assert.equal(freshNpc.gold, freshGold)
+  assert.deepEqual(Object.getOwnPropertyDescriptor(fresh.merchant.critter, 'goldId'), freshCache); assert.deepEqual(Object.getOwnPropertyDescriptor(freshGold, 'quantity'), freshQuantity)
+  f.restore(initial); assert.deepEqual(f.save(), initial); assert.equal(npc.gold.quantity, 4); assert.equal(f.merchant.critter.goldId, 'merchant-gold')
+})
+
+test('invalid explicit cache partitions reject before binding or making any initial pile mutable', async t => {
+  for (const kind of ['unknown', 'duplicate', 'missing-cache', 'omitted-recipient', 'omitted-initial-holder'] as const) await t.test(kind, async () => {
+    let input: any
+    const cacheOwnerIds = kind === 'unknown' ? ['absent'] : kind === 'duplicate' ? ['16086.json', '16086.json'] : ['16086.json']
+    await assert.rejects(fixture({ sourceGrid: true, merchantType: 'Npc', missingPcCache: kind === 'missing-cache', cacheOwnerIds,
+      recipients: kind === 'omitted-recipient' ? ['16086.json', 'merchant'] : ['16086.json'],
+      approvedPileIds: kind === 'omitted-initial-holder' ? ['pc-gold', 'merchant-gold'] : ['pc-gold'], beforeGoldBind(value) { input = value } }), /cache owner partition|outside the cache partition/)
+    assert.ok(input)
+    for (const record of input.goldOptions.ownership.items.values()) assert.equal((record as any).mutableGold, undefined)
+    if (kind === 'missing-cache') Object.defineProperty(input.actor.critter, 'goldId', { value: 'pc-gold', writable: true, configurable: true, enumerable: true })
+    const valid = new api.AuthorityGold({ ...input.goldOptions, cacheOwnerIds: ['16086.json'], recipientIds: ['16086.json'], existingIds: ['pc-gold'] })
+    assert.equal(valid.amount('0'), 10, 'a valid retry proves rejected options did not consume the ownership profile binding')
+    assert.equal(input.goldOptions.ownership.items.get('merchant-gold').mutableGold, undefined)
+  })
+})
+
+test('omitting cacheOwnerIds retains the existing owned all-cache behavior', async () => {
+  const f = await fixture({ merchantType: 'Npc' })
+  assert.equal(f.gold.amount('0'), 10); assert.equal(f.gold.amount('merchant'), 4)
+  assert.deepEqual(f.gold.checkpoint().caches.map((row: any) => row.id), ['16086.json', 'merchant'])
+  assert.deepEqual(f.gold.checkpoint().quantities.map((row: any) => row.id), ['merchant-gold', 'pc-gold'])
+})
 
 test('original Gold checkpoints keep dense list ordinals independent of grid cells and equipped slots', async () => {
   const options = { sourceGrid: true, pcGold: null, merchantGold: null, ballastWeight: 0, ballastFootprint: [1, 1] as const, denseGridBoundary: true }

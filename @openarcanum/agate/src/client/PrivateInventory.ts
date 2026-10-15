@@ -3,6 +3,13 @@ import { EQUIPMENT_SLOTS, EQUIPMENT_LOCATIONS, isEquipmentSlot } from '../shared
 import { calculateEncumbrance, type CarryingState } from '../shared/character/CarryWeight'
 import { isRecord, isInteger } from './SessionTypes'
 
+/** Owner-private weight admission does not confer equipment or item actions. */
+function originalStartingArmorWeight(item: { weightProfile?: unknown; type?: unknown; prototypeId?: unknown; weight?: unknown; quantity?: unknown; canDrop?: unknown; equipSlots?: unknown; equippedSlot?: unknown }): boolean {
+  return item.weightProfile === 'original-starting-armor-v1' && item.type === 'Armor' && [8069, 8130].includes(item.prototypeId as number) &&
+    isInteger(item.weight) && item.weight >= 0 && item.weight <= 0x7fffffff && item.quantity === undefined && item.canDrop === undefined &&
+    item.equipSlots === undefined && item.equippedSlot === undefined
+}
+
 export function privateItems(rows: unknown): PrivateItem[] {
   const ids = new Set<string>(), slots = new Set<number>()
   const invalid = () => new Error('Local server supplied invalid private inventory contents')
@@ -16,13 +23,15 @@ export function privateItems(rows: unknown): PrivateItem[] {
         (item.quantity !== undefined && (!isInteger(item.quantity) || item.quantity < 1 || item.type === 'Gold' && item.quantity > 0x7fffffff)) ||
         (item.canDrop !== undefined && (item.canDrop !== true || item.type !== 'Generic')) ||
         (item.weight !== undefined && (!isInteger(item.weight) || item.weight < 0)) ||
+        (item.weightProfile !== undefined && !originalStartingArmorWeight(item)) ||
         (item.equipSlots !== undefined && (!['Weapon', 'Armor'].includes(item.type) || !Array.isArray(item.equipSlots) ||
           !item.equipSlots.length || item.equipSlots.length > 9 || item.equipSlots.some(slot => !isEquipmentSlot(slot)) || new Set(item.equipSlots).size !== item.equipSlots.length)) ||
         (item.equippedSlot !== undefined && (!isEquipmentSlot(item.equippedSlot) || !Array.isArray(item.equipSlots) || !item.equipSlots.includes(item.equippedSlot)))) throw invalid()
     ids.add(item.id); slots.add(item.slot)
-    const { id, slot, label, type, prototypeId, quantity, canDrop, weight, equipSlots, equippedSlot } = item
+    const { id, slot, label, type, prototypeId, quantity, canDrop, weight, weightProfile, equipSlots, equippedSlot } = item
     return { id, slot, label, type, prototypeId, ...(quantity === undefined ? {} : { quantity }),
       ...(canDrop === true ? { canDrop: true } : {}), ...(weight === undefined ? {} : { weight }),
+      ...(weightProfile === undefined ? {} : { weightProfile: weightProfile as PrivateItem['weightProfile'] }),
       ...(equipSlots === undefined ? {} : { equipSlots: [...equipSlots as EquipmentSlot[]] }),
       ...(equippedSlot === undefined ? {} : { equippedSlot: equippedSlot as PrivateItem['equippedSlot'] }) }
   })
@@ -42,9 +51,9 @@ export function readCarryingState(value: unknown, items: readonly PrivateItem[])
   }
   if (Object.keys(value).length !== 4 || !['supported', 'weight', 'capacity', 'encumbrance'].every(key => Object.hasOwn(value, key)) ||
       !isInteger(value.weight) || value.weight < 0 || !isInteger(value.capacity) || value.capacity < 1 ||
-      items.some(item => item.weight === undefined || (item.type === 'Gold' ?
+      items.some(item => item.weight === undefined || item.weightProfile !== undefined && !originalStartingArmorWeight(item) || (item.type === 'Gold' ?
         item.prototypeId !== 9076 || item.weight !== 0 || !isInteger(item.quantity) || item.quantity < 1 || item.quantity > 0x7fffffff :
-        !(['Generic', 'Key'].includes(item.type) || ['Weapon', 'Armor'].includes(item.type) && !!item.equipSlots?.length) || item.quantity !== undefined))) throw invalid()
+        !(['Generic', 'Key'].includes(item.type) || ['Weapon', 'Armor'].includes(item.type) && !!item.equipSlots?.length || originalStartingArmorWeight(item)) || item.quantity !== undefined))) throw invalid()
   const total = items.reduce((sum, item) => sum + item.weight!, 0)
   if (!Number.isSafeInteger(total) || total !== value.weight ||
       calculateEncumbrance(value.weight, value.capacity) !== value.encumbrance) throw invalid()

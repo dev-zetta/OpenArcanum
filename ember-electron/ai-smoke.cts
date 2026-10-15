@@ -146,7 +146,7 @@ async function runAiSmoke(contents: WebContents, { timeout = 119000, testInput =
     const savedPose = report.saved.npc, savedEpoch = report.saved.epoch
     check(checkpointPath && fs.existsSync(checkpointPath), 'AI smoke did not create its isolated checkpoint')
     const checkpoint = JSON.parse(fs.readFileSync(checkpointPath!, 'utf8'))
-    check(checkpoint.version === 21 && checkpoint.ai?.version === 2 && checkpoint.ai.maps?.[0]?.state?.version === 4, 'Checkpoint omitted versioned authoritative AI state')
+    check(checkpoint.version === 22 && checkpoint.ai?.version === 2 && checkpoint.ai.maps?.[0]?.state?.version === 4, 'Checkpoint omitted versioned authoritative AI state')
     report.resumed = await action('resume')
     report.advanced = await waitFor(state => JSON.stringify(state.npc.location) !== JSON.stringify(savedPose.location), 'Resumed NPC never advanced beyond its saved tile')
     collision(report.advanced)

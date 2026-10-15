@@ -2,9 +2,9 @@
 
 The engine now has source-backed pricing, whole-item transfer and gold
 settlement kernels, plus real runtime Gold objects, cached character references,
-saved quantities and retained births. Native icon-grid insertion is now bound
-to the currency service through explicit reviewed host capabilities. Their host capabilities operate inside
-one authoritative script draft. A playable merchant session still requires the
+saved quantities and retained births. Native icon-grid insertion operates inside one authoritative script draft.
+Opt-in original startup now binds its reviewed default PC to that service,
+creating real Gold 400 and carried clothing before fixed ownership is captured. A playable merchant session still requires the
 bindings listed below; the existing `B:` dialogue handoff remains unavailable.
 
 Effectful orchestration requires a host guard bound to
@@ -128,8 +128,10 @@ repair null values. The converter preserves omitted and explicit null fields;
 explicit handles resolve through the original object/ownership graph. Invalid
 or contradictory references reject under the import policy.
 
-Checkpoint schema21/rules v27 stores currency births, quantities, cached handles
+Checkpoint schema22/rules v28 stores currency births, quantities, cached handles
 and an allocator alongside the sole ownership parent/list/tombstone partition.
+Its immutable `originalStartup` marker records opt-in initialization provenance;
+restoration validates it and never grants starting money or clothing again.
 An older checkpoint deactivates future births while retaining their entities.
 Replaying the same birth declaration reuses its identity; a different birth
 pose/map advances past the occupied ID. Fresh hosts reconstruct the candidate
@@ -144,10 +146,14 @@ the ordered inventory list while independently saving the native grid location;
 removal compacts list indices without moving surviving icons. Fresh-host restore
 validates saved icon positions against the candidate universe, including newly
 allocated Gold, before applying anything. Unsupported native host bindings have
-no one-cell fallback. The ordinary JSON Gold module loader still selects the
-owned profile; production retail bootstrap/session binding remains pending.
-Source Gold is weight0; quantities are never a second
-wallet balance. See the [owned currency workshop](../examples/economy-workshop/README.md).
+no one-cell fallback. The ordinary JSON Gold module loader retains the owned
+profile. `rules/OriginalStartup.json` selects the source grid for the reviewed
+Human male/background 0 startup PC, using source-checked templates and raw ART
+metadata. Only that PC cache is managed; unrelated original NPC caches/piles
+remain untouched and unavailable to this service. The carried starting suit
+has weight-only admission without equip, appearance or transfer permissions.
+Source Gold is weight0; quantities are never a second wallet balance. See the
+[owned currency workshop](../examples/economy-workshop/README.md).
 New Gold registration combined with a party AI transition in the same draft
 rejects until their participant ordering is coordinated. Quantity-only changes
 do not introduce a registry change. NPC births and original merchant placement
@@ -168,8 +174,10 @@ RNG can rewind. A stale reference in that group leaves the committed state intac
   services, original transfer hooks and trade reaction effects.
 - Add private server-owned trade sessions, stale-offer checks, atomic buying,
   observer privacy and explicit close-to-stored-dialogue continuation.
-- Connect the reviewed merchant profile, generator birth and complete fresh-game
-  [starting inventory sequence](ORIGINAL_INITIALIZATION.md) to the world host.
+- Bind the reviewed merchant profile and generator birth, including its full
+  original dialogue, to the world host. The default PC
+  [starting inventory binding](ORIGINAL_INITIALIZATION.md) is implemented;
+  other creation/background/tool grants remain pending.
 
 Gaylin's original barter dialogue and substitute stock contain an actual wine
 bottle. That stock is locked and trapped; ordinary container access stays
@@ -191,6 +199,10 @@ wine acquisition and its low-reaction dialogue page remain unfinished.
 
 ## Evidence
 
+The new actual-source headless startup witness passes real 400 Gold, carried
+clothing, source grid/weight checks and same/fresh-host restoration. Full-suite
+and native acceptance for this binding remain pending.
+
 Additional read-only exports and independent inventory ART witnesses are kept
 privately under `local-data/research/original-merchant-runtime-2026-10-15`.
 These establish format/arithmetic/source facts; they are not a native witnessed
@@ -206,10 +218,10 @@ shared ScriptEngine commit/rollback. They establish the declared kernels;
 original Wine trading parity and a playable purchase are separate acceptance
 requirements. Retail data and research exports stay private.
 
-The runtime currency delivery passes all 1,730 Node tests, strict TS7 checks
+The preceding runtime currency delivery passed all 1,730 Node tests, strict TS7 checks
 for 672 authored files, production builds and all 2,399 original script modules.
-Rendered UI validation passes 118 cases / 1,017 assertions. Native currency,
-workshop and original Sogg regressions pass without application errors or failed asset requests;
+That delivery passed 118 rendered UI cases / 1,017 assertions. Its native currency,
+workshop and original Sogg regressions passed without application errors or failed asset requests;
 currency checks include visible balances, retained exhaustion and exact
 same/fresh-host restoration. Six new read-only executable exports, 15 byte
 witnesses and the real guard's cached 37 Gold verify the cache/script boundary.

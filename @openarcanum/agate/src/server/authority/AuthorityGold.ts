@@ -20,6 +20,9 @@ interface AuthorityGoldCommonOptions {
   /** Explicit approved initial piles; no source inventory or funds are seeded. */
   readonly existingIds: readonly string[]
   readonly recipientIds: readonly string[]
+  /** Optional explicit managed critter-cache partition. Other original NPC
+   * caches remain untouched and cannot be queried through this service. */
+  readonly cacheOwnerIds?: readonly string[]
   readonly lifecycle: () => ScriptItemLifecycle
   invokeHook(point: 4 | 21 | 32, itemId: string, triggererId: string, extraId: string | null,
     draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): boolean
@@ -86,10 +89,16 @@ export default class AuthorityGold {
       !Array.isArray(options.recipientIds) || new Set(options.recipientIds).size !== options.recipientIds.length ||
       options.recipientIds.some(id => !(original ? ['Pc', 'Npc', 'Container'] : ['Pc', 'Container']).includes(this.ownership.owners.get(id)?.entity.base.type ?? '')) ||
       !Array.isArray(options.existingIds) || new Set(options.existingIds).size !== options.existingIds.length) fail('invalid reviewed Gold template/profile')
+    const cacheIds = options.cacheOwnerIds
+    if (cacheIds !== undefined && (!Array.isArray(cacheIds) || new Set(cacheIds).size !== cacheIds.length || cacheIds.some(id => {
+      const owner = this.ownership.owners.get(id)
+      return !owner || !['Pc', 'Npc'].includes(owner.entity.base.type) || !Object.hasOwn(owner.component, 'goldId')
+    }) || options.recipientIds.some(id => ['Pc', 'Npc'].includes(this.ownership.owners.get(id)!.entity.base.type) && !cacheIds.includes(id)))) fail('invalid explicit Gold cache owner partition')
     this.recipients = new Set(options.recipientIds)
     for (const id of options.existingIds) {
       objectId(id); const record = this.ownership.items.get(id)
       if (!record) fail('approved initial pile is missing')
+      if (cacheIds && record.initialOwner && ['Pc', 'Npc'].includes(this.ownership.owners.get(record.initialOwner)?.entity.base.type ?? '') && !cacheIds.includes(record.initialOwner)) fail('approved initial Gold holder is outside the cache partition')
       this.capture(record.entity); this.fixed.set(id, record)
     }
     this.ownership.bindGoldProfile(entity => this.reviewGold(entity), (id, holderId, draft) => {
@@ -99,7 +108,7 @@ export default class AuthorityGold {
     if (options.insertionProfile === 'original-grid-v1') this.ownership.bindOriginalGoldGrid(options.recipientIds, (snapshot, records) => {
       if (options.originalGrid.validateOwnership(snapshot, records) !== undefined) fail('original grid validation must finish synchronously')
     })
-    for (const [id, owner] of this.ownership.owners) if (['Pc', 'Npc'].includes(owner.entity.base.type) && Object.hasOwn(owner.component, 'goldId')) {
+    for (const [id, owner] of this.ownership.owners) if ((!cacheIds || cacheIds.includes(id)) && ['Pc', 'Npc'].includes(owner.entity.base.type) && Object.hasOwn(owner.component, 'goldId')) {
       this.cacheOwners.set(id, owner.entity)
     }
     this.validateCurrent()

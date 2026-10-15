@@ -62,9 +62,9 @@ test('a close capability is consumed once; command replay and fresh-ID reuse can
   assert.ok('result' in closed && closed.result && !Object.hasOwn(closed.result, 'options') && !Object.hasOwn(closed.result, 'conversationId'))
 })
 
-test('schema21 requires originalSocial and rejects unexpected social data without mutating an owned world', async t => {
+test('schema22 requires originalSocial and rejects unexpected social data without mutating an owned world', async t => {
   const f = await fixture(t), saved = f.server.createCheckpoint(), before = checkpointState(f.server)
-  assert.equal(saved.version, 21); assert.equal(saved.originalSocial, null)
+  assert.equal(saved.version, 22); assert.equal(saved.originalSocial, null)
   const missing = { ...saved } as Partial<typeof saved>; delete missing.originalSocial
   for (const candidate of [missing, { ...saved, originalSocial: {} }, { ...saved, originalSocial: { version: 1, party: {}, reaction: {}, flags: [] } }]) {
     assert.throws(() => f.server.validateCheckpoint(candidate), { code: 'CHECKPOINT_INVALID' }); assert.deepEqual(checkpointState(f.server), before)

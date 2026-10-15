@@ -37,12 +37,16 @@ import { loadOriginalConversationContent } from '../dialogue/OriginalConversatio
 import { authorityEntities } from './AuthorityWorldScope'
 import type { PreparedScriptParticipant } from '../../shared/scripting/ScriptApi'
 import CharacterProgression from './CharacterProgression'
-import { ATTRIBUTE_IDS } from '../../shared/character/NeutralStats'
+import { ATTRIBUTE_IDS, deriveNeutralStats } from '../../shared/character/NeutralStats'
 import { parseCreationRules } from '../../shared/character/CharacterCreation'
 import InventoryOwnership, { prepareOwnWrites, validateOwnership, keyMatchesLock } from './InventoryOwnership'
 import AuthorityItemLifecycle from './AuthorityItemLifecycle'
 import AuthorityGold from './AuthorityGold'
 import { parseGoldRules } from './GoldRules'
+import OriginalStartingInventory, { type PreparedOriginalStartingInventory } from './OriginalStartingInventory'
+import { loadOriginalStartup } from './OriginalStartup'
+import { createOriginalStartingInventoryEcsHost, originalStartingInventoryEcsItemMatches, type OriginalStartingInventoryEcsOptions } from './OriginalStartingInventoryEcs'
+import { originalStartupGoldGrid } from './OriginalStartupGoldGrid'
 import type Manager from '../../shared/entity/Manager'
 import AuthoritySectorPlacement from './AuthoritySectorPlacement'
 import { loadReviewedWineDestruction } from './ReviewedItemDestruction'
@@ -88,7 +92,7 @@ interface ArchiveTree extends Map<string, ArchiveTree | ArchiveEntry> {}
 interface GeometryArchive extends StreamZip { once(event: 'error', listener: (error: Error) => void): this; once(event: 'ready', listener: () => void): this }
 interface AuthorityAssetLoader { archives: GeometryArchive[]; archiveEntries: ArchiveTree; loadFile(filename: string): Promise<Buffer | undefined>; loadJsonFile(filename: string, ...args: unknown[]): Promise<unknown> }
 interface HeadlessEngine { options: { headless: true; standaloneMode: true }; assetLoader: AuthorityAssetLoader; events: EventEmitter }
-interface HeadlessWorld { init(options: object): Promise<void>; loadMap(mapId: string): Promise<AuthorityMap & { loadSector(x: number, y: number): Promise<unknown>; getLoadableSectorCoordinates(): readonly (readonly [number, number])[] }>; addPlayer(location: Location, map?: AuthorityMap): Promise<ActorEntity>; entityManager: Pick<Manager, 'stageEntity' | 'prepareStagedEntities'> & { systems: Map<string, unknown>; entities: Map<string, AuthorityEntity>; dynamicEntities: Map<string, AuthorityEntity> } }
+interface HeadlessWorld { init(options: object): Promise<void>; loadMap(mapId: string): Promise<AuthorityMap & { loadSector(x: number, y: number): Promise<unknown>; getLoadableSectorCoordinates(): readonly (readonly [number, number])[] }>; addPlayer(location: Location, map?: AuthorityMap): Promise<ActorEntity>; entityManager: Pick<Manager, 'stageEntity' | 'prepareStagedEntities' | 'loadPrototype' | 'prototypes'> & { systems: Map<string, unknown>; entities: Map<string, AuthorityEntity>; dynamicEntities: Map<string, AuthorityEntity> } }
 // The headless host deliberately provides only the subset consumed by loading
 // converted geometry. No renderer, physics or legacy network engine is created.
 const HeadlessAssetLoader = AssetLoader as unknown as { new(): AuthorityAssetLoader }
@@ -223,6 +227,10 @@ export class AuthorityServer {
   declare containers: ContainerInteractions
   declare ownership: InventoryOwnership
   gold: AuthorityGold | null = null
+  startingInventory: OriginalStartingInventory | null = null
+  private startingInventoryPending: PreparedOriginalStartingInventory | null = null
+  private loadingWorld: Promise<void> | null = null
+  private readonly startupAbort = new AbortController()
   declare items: AuthorityItemLifecycle
   declare ground: GroundInteractions
   declare progression: CharacterProgression
@@ -286,8 +294,15 @@ export class AuthorityServer {
     this.pausedAt = null
   }
 
-  async loadWorld() {
+  loadWorld(): Promise<void> {
+    if (this.loadingWorld || this.stopped) return Promise.reject(new Error('Authority world cannot be loaded twice or after stopping'))
+    this.loadingWorld = this.loadWorldContent()
+    return this.loadingWorld
+  }
+  private assertWorldLoading(): void { if (this.stopped) throw new Error('Authority world startup was cancelled') }
+  private async loadWorldContent() {
     const dataPath = await fs.realpath(this.options.dataPath)
+    this.assertWorldLoading()
     if (!(await fs.stat(dataPath)).isDirectory()) throw new Error('dataPath must be a directory')
     // Existing converted-data classes resolve through AGate. Keep the adapter
     // deliberately small: it neither creates a client nor opens a graphics API.
@@ -353,7 +368,38 @@ export class AuthorityServer {
     // a client select it. Fail closed if this checkpoint does not fit the map.
     if (this.map.isTileBlocked(spawn)) throw new Error(`Authoritative spawn is blocked or absent on ${this.mapId}`)
     this.player = await this.world.addPlayer(spawn, this.map)
+    this.assertWorldLoading()
     if (this.player.id !== ACTOR_ID || !this.player.base) throw new Error('Authoritative actor failed to load')
+    const sourceWorld = authorityEntities(this.map).map(entity => ({ sourcePath: entity.sourcePath, mapId: entity.map.id!, type: entity.base.type,
+      prototype: entity.base.prototype, role: entity === this.player ? 'controlled-prototype' as const : 'source' as const }))
+    // The exact original registry describes source instances before startup
+    // births. Validate both independent opt-ins against that same source world.
+    const originalContent = await loadOriginalConversationContent(await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalConversations.json', 1024 * 1024), {
+      readBytes: filename => this.assetLoader.loadFile(filename), readJson: filename => this.assetLoader.loadJsonFile(filename), world: sourceWorld,
+    })
+    const startup = await loadOriginalStartup(await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalStartup.json', 1024 * 1024), {
+      readBytes: filename => this.assetLoader.loadFile(filename), readJson: filename => this.assetLoader.loadJsonFile(filename), world: sourceWorld,
+    })
+    const creationRules = parseCreationRules(await loadOptionalRules(this.assetLoader, dataPath, 'rules/Creation.json', 1024 * 1024))
+    const progressionRules = await loadOptionalRules(this.assetLoader, dataPath, 'rules/Progression.json', 16384)
+    this.progression = new CharacterProgression(this.player, progressionRules, creationRules)
+    if (startup && creationRules) throw new Error('Original startup requires the reviewed default character; creation profiles need their own complete initialization sequence')
+    if (startup) {
+      if (!this.progression.supported || !this.progression.baseline || deriveNeutralStats(this.progression.baseline.attributes, this.progression.baseline.level).carryWeight !== startup.carryCapacity ||
+        this.progression.baseline.level !== 1 || this.progression.baseline.experiencePoints !== 0 || this.progression.baseline.unspentPoints !== 5 ||
+        ATTRIBUTE_IDS.some(id => this.progression.baseline!.attributes[id] !== 8)) throw new Error('Original startup requires the matching reviewed live default progression and carrying profile')
+      for (const name of ['gold', 'clothing', 'fallbackClothing'] as const) {
+        const id = String(startup.templates[name].prototypeId)
+        if (!this.world.entityManager.prototypes.has(id)) await this.world.entityManager.loadPrototype(id, startup.runtimePaths[name])
+        this.assertWorldLoading()
+      }
+      this.assertWorldLoading()
+      this.startingInventory = new OriginalStartingInventory(startup.content)
+      this.startingInventoryPending = this.startingInventory.prepare(createOriginalStartingInventoryEcsHost({ actor: this.player,
+        manager: this.world.entityManager as unknown as OriginalStartingInventoryEcsOptions['manager'], content: startup.content, templates: startup.templates, carryCapacity: startup.carryCapacity }))
+      this.startingInventoryPending.apply()
+    }
+    const starterMarker = this.startingInventory?.snapshot()
     const containerPolicy = (entity: AuthorityEntity) => {
       const state = this.containers.states.get(entity.sourcePath)
       return state && this.containers.present(state) ? this.containers.policy(state) :
@@ -362,6 +408,10 @@ export class AuthorityServer {
     const equipmentRules = parseEquipmentRules(await loadOptionalRules(this.assetLoader, dataPath, 'rules/Equipment.json', 1024 * 1024))
     this.ownership = new InventoryOwnership(this.map, this.player, { containerPolicy,
       equipmentItems: equipmentRules?.itemIds, isEquipped: id => this.equipment?.containsEquipped(id) === true,
+      ...(startup && starterMarker ? { reviewedCarriedArmor: [{ id: starterMarker.clothingId,
+        source: starterMarker.clothingPrototypeId === 8069 ? startup.content.clothing : startup.content.fallbackClothing,
+        review: entity => entity.sourcePath === starterMarker.clothingId && this.world.entityManager.entities.get(entity.id) === entity &&
+          originalStartingInventoryEcsItemMatches(entity, starterMarker.clothingPrototypeId === 8069 ? startup.templates.clothing : startup.templates.fallbackClothing) }] } : {}),
       ...(this.player.critter?.progressionSupported === true ? { getCarryCapacity: () => this.progression?.carryCapacity() ?? null } : {}),
       canAccessContainer: (entity, actor) => {
       const state = this.containers.states.get(entity.sourcePath)
@@ -371,23 +421,17 @@ export class AuthorityServer {
     this.ground = new GroundInteractions(this.map, this.ownership)
     // Authored declarative rules affect simulation and belong in the content
     // fingerprint. A missing optional file is safe only with no opted-in NPCs.
-    const progressionRules = await loadOptionalRules(this.assetLoader, dataPath, 'rules/Progression.json', 16384)
-    const creationRules = parseCreationRules(await loadOptionalRules(this.assetLoader, dataPath, 'rules/Creation.json', 1024 * 1024))
     if (creationRules) for (const portrait of creationRules.portraits) {
       const bytes = await this.assetLoader.loadFile(portrait.path)
       if (!bytes || bytes.length < 26 || bytes.length > 1024 * 1024 || !(bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) || bytes.subarray(0, 2).toString() === 'BM')) {
         throw new Error('Declared character portrait is missing or invalid')
       }
     }
-    this.progression = new CharacterProgression(this.player, progressionRules, creationRules)
     const conversationRules = await loadOptionalRules(this.assetLoader, dataPath, 'rules/Conversations.json', 1024 * 1024)
     this.conversations = new ConversationInteractions(this.map, this.ownership, conversationRules, { progression: this.progression })
+    if (startup && this.progression.carryCapacity() !== startup.carryCapacity) throw new Error('Original startup live carrying profile differs from its source baseline')
     this.equipment = new AuthorityEquipment(this.map, this.ownership, this.progression, equipmentRules)
     if (this.world.entityManager.systems.size !== 0) throw new Error('Headless host activated legacy systems')
-    const originalContent = await loadOriginalConversationContent(await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalConversations.json', 1024 * 1024), {
-      readBytes: filename => this.assetLoader.loadFile(filename), readJson: filename => this.assetLoader.loadJsonFile(filename),
-      world: authorityEntities(this.map).map(entity => ({ sourcePath: entity.sourcePath, mapId: entity.map.id!, type: entity.base.type, prototype: entity.base.prototype, role: entity === this.player ? 'controlled-prototype' as const : 'source' as const })),
-    })
     if (originalContent) this.originalSocial = new OriginalConversationState({ map: this.map, player: this.player, catalog: originalContent.catalog,
       progression: this.progression, targetIds: originalContent.definitions.map(row => row.id), clockMs: () => this.scripts.clockMs,
       areaId: entity => { const originalMapId = this.travelRules?.maps.find(row => row.id === entity.map.id)?.mapListId
@@ -408,6 +452,16 @@ export class AuthorityServer {
         this.originalSocial.stageNpcCheckWield(id, draft)
       } })
     const goldRules = parseGoldRules(await loadOptionalRules(this.assetLoader, dataPath, 'rules/Gold.json', 1024 * 1024))
+    if (startup && goldRules) throw new Error('Original startup and owned Gold module declarations cannot overlap')
+    if (startup && starterMarker) this.gold = new AuthorityGold({ ownership: this.ownership, factory: this.world.entityManager,
+      template: { basicPrototypeId: 9056, prototypeId: 9076, raw: startup.templates.gold.raw }, existingIds: [starterMarker.goldId],
+      insertionProfile: 'original-grid-v1', recipientIds: [this.player.sourcePath], cacheOwnerIds: [this.player.sourcePath],
+      originalGrid: originalStartupGoldGrid(startup, this.ownership, () => this.progression.carryCapacity()), lifecycle: () => this.items,
+      invokeHook: (point, itemId, triggererId, extraId, draft, invocation) => {
+        const attachmentId = `${itemId}#${point}`, binding = draft.attachmentBinding(attachmentId)
+        return binding ? draft.invoke({ scriptId: binding.scriptId, attachmentId, attachmentPoint: point,
+          triggererId, attacheeId: itemId, extraId, playerId: invocation.playerId ?? null }) : true
+      } })
     if (goldRules) this.gold = new AuthorityGold({ ownership: this.ownership, factory: this.world.entityManager,
       template: { basicPrototypeId: goldRules.basicPrototypeId, prototypeId: goldRules.prototypeId, raw: goldRules.template }, existingIds: goldRules.existingIds,
       insertionProfile: goldRules.insertionProfile, recipientIds: goldRules.recipientIds,
@@ -508,6 +562,11 @@ export class AuthorityServer {
     // Names are private presentation only. Text edits must not invalidate an
     // otherwise compatible ownership checkpoint, and never hot-reload rules.
     this.itemDisplay = await loadItemDisplayCatalog(dataPath)
+    this.assertWorldLoading()
+    // Notification is irreversible even if a local observer throws.
+    const startupPublication = this.startingInventoryPending
+    this.startingInventoryPending = null
+    startupPublication?.publish()
   }
 
   private get activeConversation() { return this.originalConversations?.active ?? this.conversations?.active ?? null }
@@ -626,6 +685,7 @@ export class AuthorityServer {
     if (this.started || this.stopped) throw new Error('Authority server cannot be started twice')
     try {
       await this.loadWorld()
+      this.assertWorldLoading()
       this.httpServer = http.createServer((_request, response) => {
         response.writeHead(404, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' })
         response.end('Not found\n')
@@ -647,12 +707,15 @@ export class AuthorityServer {
       })
       this.io.on('connection', socket => this.onConnection(socket))
       await new Promise<void>((resolve, reject) => {
-        this.httpServer.once('error', reject)
-        this.httpServer.listen(this.options.port, '127.0.0.1', () => {
-          this.httpServer.off('error', reject)
-          resolve()
-        })
+        const cleanup = () => { this.httpServer.off('error', failed); this.startupAbort.signal.removeEventListener('abort', cancelled) }
+        const failed = (error: Error) => { cleanup(); reject(error) }
+        const cancelled = () => failed(new Error('Authority listener startup was cancelled'))
+        this.httpServer.once('error', failed)
+        this.startupAbort.signal.addEventListener('abort', cancelled, { once: true })
+        if (this.startupAbort.signal.aborted) return cancelled()
+        this.httpServer.listen({ port: this.options.port, host: '127.0.0.1', signal: this.startupAbort.signal }, () => { cleanup(); resolve() })
       })
+      this.assertWorldLoading()
       this.started = true
       this.revision++
       this.mutationRevision = this.revision
@@ -1199,10 +1262,12 @@ export class AuthorityServer {
 
   createCheckpoint() {
     this.originalConversations?.invalidate()
-    let ownership, quests, character, equipment, combat, currency
+    let ownership, quests, character, equipment, combat, currency, originalStartup
     try {
       ownership = this.ownership.checkpointStates()
       currency = this.gold?.checkpoint() ?? null
+      originalStartup = this.startingInventory?.snapshot() ?? null
+      if (this.startingInventory) this.startingInventory.validateCheckpoint(originalStartup)
       quests = this.conversations.checkpointStates()
       character = this.progression.checkpointState()
       equipment = this.equipment.checkpointState()
@@ -1210,15 +1275,15 @@ export class AuthorityServer {
       this.ownership.validateCheckpointWeight(ownership, this.progression.carryCapacity())
     }
     catch (error) { throw checkpointError('CHECKPOINT_INVALID', error) }
-    return { format: CHECKPOINT_FORMAT, version: 21, rulesVersion: RULES_VERSION,
+    return { format: CHECKPOINT_FORMAT, version: 22, rulesVersion: RULES_VERSION,
       mapId: this.mapId, contentIdentity: this.contentIdentity, savedAt: new Date().toISOString(),
       actor: { id: ACTOR_ID, location: [this.player.base.location.x, this.player.base.location.y] },
-      doors: this.doors.checkpointStates(), ownership, currency, quests, character, equipment, combat, originalSocial: this.originalSocial?.snapshot() ?? null, scripts: this.scripts.snapshot(), ai: AuthorityAi.snapshotWorld(this.ais) }
+      doors: this.doors.checkpointStates(), ownership, currency, originalStartup, quests, character, equipment, combat, originalSocial: this.originalSocial?.snapshot() ?? null, scripts: this.scripts.snapshot(), ai: AuthorityAi.snapshotWorld(this.ais) }
   }
 
   validateCheckpoint(document: unknown): CheckpointCandidate {
-    if (record(document) && document.format === CHECKPOINT_FORMAT && integer(document.version) && document.version >= 1 && document.version < 21) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
-    if (!exactKeys(document, ['format', 'version', 'rulesVersion', 'mapId', 'contentIdentity', 'savedAt', 'actor', 'doors', 'ownership', 'currency', 'quests', 'character', 'equipment', 'combat', 'scripts', 'ai', 'originalSocial']) ||
+    if (record(document) && document.format === CHECKPOINT_FORMAT && integer(document.version) && document.version >= 1 && document.version < 22) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
+    if (!exactKeys(document, ['format', 'version', 'rulesVersion', 'mapId', 'contentIdentity', 'savedAt', 'actor', 'doors', 'ownership', 'currency', 'originalStartup', 'quests', 'character', 'equipment', 'combat', 'scripts', 'ai', 'originalSocial']) ||
         typeof document.savedAt !== 'string' || !Number.isFinite(Date.parse(document.savedAt)) ||
         new Date(document.savedAt).toISOString() !== document.savedAt ||
         !exactKeys(document.actor, ['id', 'location']) || document.actor.id !== ACTOR_ID ||
@@ -1226,7 +1291,7 @@ export class AuthorityServer {
         typeof document.contentIdentity !== 'string' || !/^[a-f0-9]{64}$/.test(document.contentIdentity)) {
       throw checkpointError('CHECKPOINT_INVALID')
     }
-    if (document.format !== CHECKPOINT_FORMAT || document.version !== 21 ||
+    if (document.format !== CHECKPOINT_FORMAT || document.version !== 22 ||
         document.rulesVersion !== RULES_VERSION || document.contentIdentity !== this.contentIdentity || typeof document.mapId !== 'string' || !this.maps.has(document.mapId)) {
       throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     }
@@ -1240,6 +1305,8 @@ export class AuthorityServer {
     const candidateNpcs = new Map<string, Position>()
     const sectors = new AuthoritySectorPlacement()
     try {
+      if (this.startingInventory) this.startingInventory.validateCheckpoint(document.originalStartup)
+      else if (document.originalStartup !== null) throw new Error('Unexpected original startup checkpoint')
       if (this.gold) gold = this.gold.prepareRestore(document.currency, document.ownership, sectors)
       else if (document.currency !== null) throw new Error('Unexpected currency checkpoint')
       ownership = gold?.ownership ?? this.ownership.validateCheckpoint(document.ownership, sectors)
@@ -1592,10 +1659,17 @@ export class AuthorityServer {
   stop() {
     if (this._stopPromise) return this._stopPromise
     this.stopped = true
+    this.startupAbort.abort()
     if (this.timer) clearInterval(this.timer)
     this.timer = null
     this.movement = null
     this._stopPromise = (async () => {
+      // A stopped load may still be awaiting a bounded local read. Let it
+      // reach its cancellation gate before tearing down its staged resources.
+      await this.loadingWorld?.catch(() => {})
+      let startupError: unknown
+      try { this.startingInventoryPending?.rollback() } catch (error) { startupError = error }
+      this.startingInventoryPending = null
       if (this.io) await new Promise<void>(resolve => this.io.close(() => resolve()))
       else if (this.httpServer?.listening) await new Promise<void>(resolve => this.httpServer.close(() => resolve()))
       if (this.assetLoader) {
@@ -1628,6 +1702,7 @@ export class AuthorityServer {
         if (this.previousErrorLog === undefined) delete globals.lle
         else globals.lle = this.previousErrorLog
       }
+      if (startupError) throw startupError
     })()
     return this._stopPromise
   }
