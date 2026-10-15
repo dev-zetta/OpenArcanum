@@ -95,7 +95,7 @@ test('authority AI opts in only explicitly bound NPC profiles and validates the 
 test('idle-server updates return an NPC to its post, then patrol with saved tree waits', () => {
   const f = fixture(), ai = f.create()
   assert.equal(at(ai, 0), true); assert.equal(ai.diagnostics()[0].intent.intentId, 'return-to-post')
-  assert.deepEqual(ai.snapshots()[0].movement, { from: [1, 1], to: [2, 1], elapsedMs: 0, durationMs: 10 })
+  assert.deepEqual(ai.snapshots()[0].movement, { from: [1, 1], to: [2, 1], elapsedMs: 0, durationMs: 10, mode: 'walk' })
   for (const time of [80, 160, 240, 320, 400, 480, 560]) at(ai, time)
   assert.deepEqual(ai.snapshots()[0].location, [5, 1]); assert.equal(ai.diagnostics()[0].intent, null)
   assert.equal(f.getTile(1, 1).Npc['npc-a'], undefined); assert.equal(f.getTile(5, 1).Npc['npc-a'], f.entities.get('npc-a'))
@@ -105,7 +105,7 @@ test('idle-server updates return an NPC to its post, then patrol with saved tree
   at(ai, 879); assert.equal(ai.snapshot().brains[0].waypointIndex, 0)
   at(ai, 880); assert.equal(ai.snapshot().brains[0].waypointIndex, 1)
   assert.equal(ai.snapshot().brains[0].memory.active['patrol.wait'], undefined)
-  assert.deepEqual(Object.keys(ai.snapshots()[0]).sort(), ['id', 'location', 'movement'])
+  assert.deepEqual(Object.keys(ai.snapshots()[0]).sort(), ['id', 'location', 'movement', 'sourcePose'])
   assert.ok(ai.diagnostics()[0].scores.length > 0)
 })
 test('script, Off and destroyed hard gates cancel movement immediately and release reservations', () => {
@@ -235,7 +235,7 @@ async function integrated(t: import('node:test').TestContext) {
   t.after(async () => { await server.stop(); await fs.rm(directory, { recursive: true, force: true }) })
   const owner = { data: { joined: true, role: 'owner' } }
   return { server, snapshots, directory, command(type: string, fields: object = {}) {
-    return server.command(owner, { version: 4, id: server.lastCommandId + 1, actorId: '0', type, ...fields })
+    return server.command(owner, { version: 5, id: server.lastCommandId + 1, actorId: '0', type, ...fields })
   }, ticks(count: number, elapsedMs = 250) {
     for (let index = 0; index < count; index++) server.advanceSimulation(server.scriptTickAt + elapsedMs)
   } }
@@ -248,7 +248,7 @@ test('integrated authority publishes autonomous NPC poses while the player remai
   const snapshot = f.server.getSnapshot(), patroller = snapshot.npcs.find(row => row.id === PATROLLER_ID)
   assert.deepEqual(snapshot.actors[0].location, before); assert.deepEqual(patroller.location, [9, 10])
   assert.ok(f.snapshots.length > 0); assert.equal(f.server.movement, null)
-  assert.deepEqual(Object.keys(patroller).sort(), ['id', 'location', 'movement'])
+  assert.deepEqual(Object.keys(patroller).sort(), ['id', 'location', 'movement', 'sourcePose'])
   for (const field of ['selection', 'scores', 'considerations', 'memory', 'waypointIndex', 'fault', 'nextThinkMs']) assert.equal(Object.hasOwn(patroller, field), false)
 })
 test('integrated pause/resume and checkpoint IO freeze NPC task time without catching up', async t => {
@@ -270,8 +270,8 @@ test('integrated schema11 checkpoints restore mid-step NPCs and reject collision
   const f = await integrated(t); f.ticks(2)
   const saved = f.server.createCheckpoint()
   assert.ok('maps' in saved.ai)
-  assert.equal(saved.version, 17); assert.equal(saved.ai.version, 2); assert.equal(saved.scripts.version, 2)
-  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v23')
+  assert.equal(saved.version, 18); assert.equal(saved.ai.version, 2); assert.equal(saved.scripts.version, 2)
+  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v24')
   assert.equal(saved.ai.maps[0].state.clockMs, saved.scripts.engine.clockMs); assert.notEqual(saved.ai.maps[0].state.brains[0].movement, null)
   f.ticks(8); assert.notDeepEqual(f.server.ai.snapshot(), saved.ai.maps[0].state)
   f.server.applyCheckpoint(f.server.validateCheckpoint(saved))
@@ -308,15 +308,15 @@ test('loopback NPC pose revisions preserve a prior item view while inventory, do
   let id = 0
   async function connect(role: 'owner' | 'observer') {
     const socket = io(session.url, { transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true,
-      auth: { version: 4, token: role === 'owner' ? session.ownerToken : session.observerToken } })
+      auth: { version: 5, token: role === 'owner' ? session.ownerToken : session.observerToken } })
     sockets.push(socket)
     await new Promise<void>((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject); socket.connect() })
-    assert.equal((await socket.timeout(3000).emitWithAck('authority:join', { version: 4 })).ok, true)
+    assert.equal((await socket.timeout(3000).emitWithAck('authority:join', { version: 5 })).ok, true)
     return socket
   }
   const owner = await connect('owner'), observer = await connect('observer')
   const request = (type: string, fields: object = {}) => owner.timeout(3000).emitWithAck('authority:command',
-    { version: 4, id: ++id, actorId: '0', type, ...fields })
+    { version: 5, id: ++id, actorId: '0', type, ...fields })
   async function use(targetId: string) {
     const result = await request('use', { targetId }); assert.equal(result.ok, true, result.message)
     if (server.movement) server.advanceMovement(server.movement.startedAt + 120000)
@@ -464,7 +464,7 @@ test('samples retain hidden last-seen coordinates and refresh same-position TTL 
   assert.equal(f.brain().selection.intentId, 'investigate'); assert.deepEqual(f.brain().movement.to, [6, 5])
   f.moveTarget([1, 14]); at(f.ai, 240)
   assert.deepEqual(f.brain().lastSeen.position, [8, 5]); assert.equal(f.brain().lastSeen.generation, 1)
-  assert.deepEqual(Object.keys(f.ai.snapshots()[0]).sort(), ['id', 'location', 'movement'])
+  assert.deepEqual(Object.keys(f.ai.snapshots()[0]).sort(), ['id', 'location', 'movement', 'sourcePose'])
   assert.deepEqual(f.ai.diagnostics()[0].lastSeen, f.brain().lastSeen)
 })
 
@@ -619,7 +619,7 @@ test('closed-door traversal stages a saved action, opens on a later tick, then m
   at(ai, 2); assert.deepEqual(ai.snapshots()[0].movement.to, [2, 1])
   at(ai, 82); assert.deepEqual(ai.snapshots()[0].location, [2, 1]); assert.equal(f.calls(), 1)
   assert.equal(f.isClosed(), false); assert.equal(f.getTile(2, 1).Npc['npc-a'], f.entities.get('npc-a'))
-  assert.deepEqual(Object.keys(ai.snapshots()[0]).sort(), ['id', 'location', 'movement'])
+  assert.deepEqual(Object.keys(ai.snapshots()[0]).sort(), ['id', 'location', 'movement', 'sourcePose'])
 })
 
 test('pending door actions cancel on packet, script, instance and reservation changes before any hook', () => {

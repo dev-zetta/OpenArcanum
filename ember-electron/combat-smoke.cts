@@ -147,11 +147,11 @@ async function runCombatSmoke(contents: WebContents, { timeout = 120000, testInp
   }
   async function observerReady() {
     const session = await evaluate('globalThis.AGate._engine.client.options.authoritySession')
-    observer = io(session.url, { auth: { version: 4, token: session.observerToken }, transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true, timeout: 5000 })
+    observer = io(session.url, { auth: { version: 5, token: session.observerToken }, transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true, timeout: 5000 })
     observer.on('authority:snapshot', receive)
     observer.on('authority:presentation', () => privacyErrors.push('Observer received a private presentation event'))
     await new Promise<void>((resolve, reject) => { observer!.once('connect', resolve); observer!.once('connect_error', reject); observer!.connect() })
-    const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 4 })
+    const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 5 })
     check(joined?.ok && joined.role === 'observer', 'Combat observer did not join')
     receive(joined.snapshot)
   }

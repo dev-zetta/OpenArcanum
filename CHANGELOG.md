@@ -13,13 +13,20 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-15
 
+- Implement original Sogg Follow acquisition, Spread Out and Stay Close with persistent flags, distinct one-shot goals, captured child range/gait/path, source retries and transactional scheduling.
+- Drive reviewed ordinary movement from all eight original Walk/Run ART frame deltas and integer speed cadence. Preserve logical crossing phases, sub-tile offsets, initial facing and frame deadlines; render exact announced frames through protocol 5.
+- Reproduce original Near floor/facade causes, typed first-blocker traversal, insertion rules and directional portal lock bypass. Run Unlock alone for permission and prevent stale placement after reentrant script effects.
+- Save pending/active source goals and native motion in AI state 6, checkpoint schema 18 / rules v24. Preserve the owned AI policy and reject older development saves.
+- Add source-backed follower documentation and retain executable/source-ART research privately. Full path-selection parity, spell/body families, follower combat and campaign coverage remain unfinished.
+- Validation: all 1,525 Node tests, 116 UI cases / 1,000 assertions, strict TS7 checks and production builds pass. Native Sogg checks cover 88 inputs, exact Walk/Run frames, 79 crossings and moving checkpoint restoration; the owned creation/combat/travel regression passes 68 inputs. Original inputs remain unchanged.
+
 - Integrate original Sogg dialogue/recruitment and persistent party/reaction/flag state with normal Character Point purchase and same-instance hybrid Follow/Wait. Batch player/NPC checkpoint placement atomically across sector boundaries.
 - Complete direct original follower travel through authored exits and SCR teleports, including same-map relocation, deterministic connected arrivals and pending recruitment/Wait/dismiss membership. Preserve untouched AI tasks and map clocks.
 - Store a complete unique dynamic NPC map partition in checkpoint schema 17 / rules v23. Restore following, waiting and dismissed migrants in a fresh host; protocol 4 projects public managed NPC IDs/maps/poses without party ownership.
 - Relocate retained client NPC instances and their tile/sector/sprite membership before map activation. Reject malformed rosters/projections before mutation and prevent inactive-map ghosts after fresh load.
 - Document read-only original executable transfer evidence, distinguishing modern retained-instance/formation/rollback policies from native behavior.
 
-- Validation: all 1,463 Node tests, 116 rendered UI cases / 1,000 assertions, the full TS7 production build and original-data/owned native gameplay checks pass. Retail assets and research artifacts remain private.
+- Preceding follower-travel validation: all 1,463 Node tests, 116 rendered UI cases / 1,000 assertions, the full TS7 production build and original-data/owned native gameplay checks pass. Retail assets and research artifacts remain private.
 
 ## 2026-10-14
 

@@ -47,7 +47,7 @@ async function fixture(t: import("node:test").TestContext, modify?) {
   await server.loadWorld()
   const owner = { data: { joined: true, role: 'owner' } }
   let nextId = 0
-  const command = (type, extra = {}) => server.command(owner, { version: 4, id: ++nextId, actorId: '0', type, ...extra })
+  const command = (type, extra = {}) => server.command(owner, { version: 5, id: ++nextId, actorId: '0', type, ...extra })
   const finish = () => server.advanceMovement(performance.now() + 120000)
   const approach = () => { const result = command('use', { targetId: BOX_ID }); finish(); return result }
   const take = () => command('take', { targetId: BOX_ID, itemId: TOKEN_ID, expectedRevision: server.revision })
@@ -202,8 +202,8 @@ test('checkpoint v3 restores ownership, position and doors together and rejects 
   const saved = await command('save')
   assert.equal(saved.ok, true)
   const transferred = await server.checkpointStore.read()
-  assert.equal(transferred.version, 17)
-  assert.equal(transferred.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v23')
+  assert.equal(transferred.version, 18)
+  assert.equal(transferred.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v24')
   assert.equal(transferred.ownership.items.find(row => row.id === TOKEN_ID).parent, '16086.json')
   const restoredOriginal = server.validateCheckpoint(original)
   server.applyCheckpoint(restoredOriginal)
@@ -509,7 +509,7 @@ test('Take All uses the strict server intention, publishes once and never replay
   assert.deepEqual(server.lastCommand.result, { kind: 'take-all', targetId: BOX_ID })
   assert.equal(JSON.stringify(server.getSnapshot()).includes(TOKEN_ID), false)
   const replay = server.command({ data: { joined: true, role: 'owner' } },
-    { version: 4, id: batch.id, actorId: '0', type: 'take-all', targetId: BOX_ID, expectedRevision: revision })
+    { version: 5, id: batch.id, actorId: '0', type: 'take-all', targetId: BOX_ID, expectedRevision: revision })
   assert.equal(replay.code, 'REPLAYED_COMMAND')
   assert.equal(command('take-all', { targetId: BOX_ID, expectedRevision: revision }).code, 'STALE_REVISION')
   assert.equal(command('take-all', { targetId: BOX_ID, expectedRevision: server.revision }).code, 'EMPTY_CONTAINER')

@@ -146,12 +146,19 @@ export default class AuthorityScripts {
     return this.engine.prepare({ scriptId: binding.scriptId, attachmentId: id, attachmentPoint: 1,
       triggererId: playerId, attacheeId: objectId, playerId })
   }
+  /** Near permission invokes Unlock without Use or changing portal open state. */
+  prepareNpcUnlock(objectId: string, actor: AuthorityEntity): PreparedScriptTransaction | null {
+    return this.prepareNpcPortalSlots(objectId, actor, [3])
+  }
   prepareNpcDoor(objectId: string, actor: AuthorityEntity): PreparedScriptTransaction | null {
+    return this.prepareNpcPortalSlots(objectId, actor, [3, 1])
+  }
+  private prepareNpcPortalSlots(objectId: string, actor: AuthorityEntity, slots: readonly number[]): PreparedScriptTransaction | null {
     // Stable NPC identity carries the triggerer and presentation audience.
     // PC state remains type-checked; never impersonate the controlled player.
     if (this.objects.get(actor.sourcePath) !== actor || actor.base.type !== 'Npc') throw new Error('Invalid NPC door actor')
     const invocations: ScriptInvocation[] = []
-    for (const slot of [3, 1]) {
+    for (const slot of slots) {
       const id = attachmentId(objectId, slot), binding = this.engine.peekBinding(id)
       if (!binding?.scriptId) continue
       invocations.push({ scriptId: binding.scriptId, attachmentId: id, attachmentPoint: slot,

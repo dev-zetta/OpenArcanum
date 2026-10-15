@@ -37,7 +37,7 @@ function fixture(t, mode = 'ready', options = {}) {
         process.send({
           type: 'ready',
           url: mode === 'invalid' ? 'http://192.0.2.1:1234' : 'http://127.0.0.1:12345',
-          protocolVersion: 4,
+          protocolVersion: 5,
           mapId: config.mapId
         })
         if (mode === 'later-exit') setTimeout(() => process.exit(9), 80)
@@ -86,7 +86,7 @@ test('starts one owned child, sends private configuration over IPC and stops it 
   const session = await first
   assert.equal(session.url, 'http://127.0.0.1:12345')
   assert.equal(session.mapId, 'Bates')
-  assert.equal(session.protocolVersion, 4)
+  assert.equal(session.protocolVersion, 5)
   assert.match(session.token, /^[a-f\d]{64}$/)
   assert.match(session.observerToken, /^[a-f\d]{64}$/)
   assert.notEqual(session.token, session.observerToken)

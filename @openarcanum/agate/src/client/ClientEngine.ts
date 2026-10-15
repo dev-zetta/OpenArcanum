@@ -8,6 +8,7 @@ import CompanionSession from './CompanionSession'
 import CombatSession from './CombatSession'
 import { readCombatSnapshot, combatAnimationFrame, type CombatActor, type CombatSnapshot, type CombatState } from './ClientCombatTypes'
 import { COMBAT_GAME_TIME_SCALE } from '../shared/combat/Combat'
+import { ORIGINAL_ART_DIRECTIONS } from '../shared/ai/OriginalLocomotion'
 import { readTravelSnapshot, travelMapId, type TravelState } from './ClientTravelTypes'
 import type { CompanionOrder, CompanionState } from './ClientCompanionTypes'
 import type { AssetDescriptor, AssetTarget } from '../shared/assets/AssetLoader'
@@ -426,7 +427,7 @@ export default class ClientEngine extends ClientNetwork {
       lighting: this.scene?.lightLayer?.diagnostics || null,
       lightingAvailable: !!map?.lighting,
       authority: this.authority ? {
-        mode: 'local-server', protocolVersion: 4, connected: !!this.authority.socket?.connected,
+        mode: 'local-server', protocolVersion: 5, connected: !!this.authority.socket?.connected,
         serverPid: (this.options.authoritySession as AuthoritySession | undefined)?.pid || null,
         revision: this.authorityState?.revision ?? null,
         mutationRevision: this.authorityState?.mutationRevision ?? null,
@@ -1763,8 +1764,8 @@ export default class ClientEngine extends ClientNetwork {
       actor.pose === 'Hit' ? [actor.health, actor.fatigue] : null])
   }
 
-  private combatAnimation(actor: CombatActor | undefined, moving: boolean): string {
-    return actor?.life === 'dead' ? 'Death' : actor?.life === 'unconscious' ? 'Unconscious' : actor && actor.pose !== 'Stand' ? actor.pose : moving ? 'Walk' : 'Stand'
+  private combatAnimation(actor: CombatActor | undefined, moving: boolean, mode: 'walk' | 'run' = 'walk'): string {
+    return actor?.life === 'dead' ? 'Death' : actor?.life === 'unconscious' ? 'Unconscious' : actor && actor.pose !== 'Stand' ? actor.pose : moving ? mode === 'run' ? 'Run' : 'Walk' : 'Stand'
   }
 
   private combatDirection(actor: CombatActor | undefined): string | undefined {
@@ -1817,6 +1818,7 @@ export default class ClientEngine extends ClientNetwork {
       }
       if (row.movement) this.npcDirections.set(row.id, String(Location.velocityToDirection(
         Location.calculateVelocity(new Location(row.movement.from), new Location(row.movement.to)))))
+      else if (row.sourcePose) this.npcDirections.set(row.id, ORIGINAL_ART_DIRECTIONS[row.sourcePose.direction])
       this.queueNpcAnimation(entity)
     }
     this.npcVisualReady = this.waitNpcVisuals()
@@ -1847,7 +1849,9 @@ export default class ClientEngine extends ClientNetwork {
         const visual = component.classes.current, sprite = visual?.sprite
         if (!row || !sprite) return
         const combat = this.combatProjection?.actors.find(actor => actor.id === row.id)
-        const animation = this.combatAnimation(combat, !!row.movement), stage = this.combatDirection(combat) || this.npcDirections.get(row.id) || String(visual.stage || 'SouthEast')
+        const gait = row.sourcePose?.animation?.mode ?? row.movement?.mode
+        const animation = this.combatAnimation(combat, row.sourcePose ? row.sourcePose.animation !== null : !!row.movement, gait)
+        const stage = this.combatDirection(combat) || (row.sourcePose ? ORIGINAL_ART_DIRECTIONS[row.sourcePose.direction] : this.npcDirections.get(row.id)) || String(visual.stage || 'SouthEast')
         const poseIdentity = combat ? this.combatIdentity(combat) : ''
         if (visual.animation === animation && String(visual.stage) === stage && (!combat || sprite.meta?.combatIdentity === poseIdentity) && !sprite.loading) break
         visual.animation = animation
@@ -1876,14 +1880,27 @@ export default class ClientEngine extends ClientNetwork {
       const entity = this.npcEntities.get(id), sprite = entity?.visual?.classes.current?.sprite
       if (!entity || !sprite) continue
       let x = row.location[0], y = row.location[1]
-      if (row.movement) {
+      if (row.sourcePose) {
+        // Sprite.iso.offset already contributes screen pixels during projection.
+        // Replace that authored offset with the exact server source offset,
+        // using inverse plane coordinates, rather than adding it twice.
+        const offset = sprite.iso.offset, dx = row.sourcePose.screenOffset[0] - (offset?.x || 0), dy = row.sourcePose.screenOffset[1] - (offset?.y || 0)
+        sprite.setPosition(x * 40 + dy + dx / 2, y * 40 + dy - dx / 2)
+        const animation = row.sourcePose.animation
+        if (!sprite.loading && animation && entity.visual!.classes.current.animation === (animation.mode === 'run' ? 'Run' : 'Walk')) {
+          if (animation.frame >= sprite.totalFrames) throw new Error('Authoritative source frame is outside the loaded NPC clip')
+          sprite.setFrame(animation.frame)
+        } else if (!sprite.loading && !animation && entity.visual!.classes.current.animation === 'Stand') sprite.setFrame(0)
+      } else if (row.movement) {
         const lag = paused ? 0 : Math.min(150, Math.max(0, performance.now() - this.authorityReceivedAt))
         const fraction = Math.min(1, (row.movement.elapsedMs + lag) / row.movement.durationMs)
         x += (row.movement.to[0] - row.movement.from[0]) * fraction
         y += (row.movement.to[1] - row.movement.from[1]) * fraction
       }
-      sprite.setPosition(x * 40 + (entity.base.offset?.x || 0), y * 40 + (entity.base.offset?.y || 0))
-      if (!paused && elapsedMs > 0 && !sprite.loading && !(entity.scriptOff ?? entity.base.flags.has('Off'))) sprite.update(elapsedMs)
+      if (!row.sourcePose) {
+        sprite.setPosition(x * 40 + (entity.base.offset?.x || 0), y * 40 + (entity.base.offset?.y || 0))
+        if (!paused && elapsedMs > 0 && !sprite.loading && !(entity.scriptOff ?? entity.base.flags.has('Off'))) sprite.update(elapsedMs)
+      }
       const tile = this.map.getTile(entity.base.location.x, entity.base.location.y)
       sprite.iso.visible = entity.map === this.map && !(entity.scriptOff ?? entity.base.flags.has('Off')) && !entity.base.flags.hasAny(['Destroyed', 'Inventory', 'DontDraw']) &&
         (tile?.outdoor !== false || !this.scene.roofLayer?.isCovered(entity.base.location, true))

@@ -107,7 +107,7 @@ async function runScriptSmoke(contents: WebContents, { timeout = 119000, testInp
   function saved() {
     check(checkpointPath && fs.existsSync(checkpointPath), 'The script smoke did not create its isolated checkpoint')
     const value = JSON.parse(fs.readFileSync(checkpointPath!, 'utf8'))
-    check(value.version === 17 && value.scripts?.engine?.version === 1, 'The saved checkpoint omitted versioned script state')
+    check(value.version === 18 && value.scripts?.engine?.version === 1, 'The saved checkpoint omitted versioned script state')
     return value.scripts
   }
   async function noReplay(epoch: number) {
@@ -122,15 +122,15 @@ async function runScriptSmoke(contents: WebContents, { timeout = 119000, testInp
   }
   async function connectObserver() {
     const session = await evaluate('globalThis.AGate._engine.client.options.authoritySession')
-    observer = io(session.url, { auth: { version: 4, token: session.observerToken }, transports: ['websocket'],
+    observer = io(session.url, { auth: { version: 5, token: session.observerToken }, transports: ['websocket'],
       reconnection: false, autoConnect: false, forceNew: true, timeout: 5000 })
     observer.on('authority:snapshot', value => { snapshots.push(value); if (snapshots.length > 256) snapshots.shift() })
     observer.on('authority:presentation', value => observerMessages.push(value))
     await bounded(new Promise<void>((resolve, reject) => {
       observer!.once('connect', resolve); observer!.once('connect_error', reject); observer!.connect()
     }))
-    const joined = await bounded(observer.timeout(5000).emitWithAck('authority:join', { version: 4 }))
-    check(joined?.ok && joined.version === 4 && joined.role === 'observer', 'The script smoke observer did not join')
+    const joined = await bounded(observer.timeout(5000).emitWithAck('authority:join', { version: 5 }))
+    check(joined?.ok && joined.version === 5 && joined.role === 'observer', 'The script smoke observer did not join')
     snapshots.push(joined.snapshot)
   }
   async function publicConvergence(state: RendererValue) {
@@ -154,7 +154,7 @@ async function runScriptSmoke(contents: WebContents, { timeout = 119000, testInp
     else await evaluate(`(() => { const button=document.querySelector('[data-action="start-game"]'); if(!button || button.disabled) throw new Error('Script smoke startup is unavailable'); button.click(); })()`)
     report.initial = await waitFor(state => state.status === 'running' && state.game?.ready && state.game?.running, 'Script smoke scene did not start')
     const initial = report.initial
-    check(initial.game.authority?.protocolVersion === 4 && initial.target && initial.scriptEpoch === 1, 'The script scene lacks its authoritative object or initial epoch')
+    check(initial.game.authority?.protocolVersion === 5 && initial.target && initial.scriptEpoch === 1, 'The script scene lacks its authoritative object or initial epoch')
     await connectObserver()
     if (owned) {
       check(initial.game.map.id === 'Inventory workshop' && !initial.target.off && initial.target.rendered && initial.target.visible &&

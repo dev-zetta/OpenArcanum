@@ -58,7 +58,7 @@ async function fixture(t: import('node:test').TestContext, hook?: Hooks, allowed
   const owner = { data: { joined: true, role: 'owner' } }
   return { server, actor, publications, door: server.doors.states.get(DOOR_ID)!,
     ticks(count = 1) { for (let i = 0; i < count; i++) server.advanceSimulation(server.scriptTickAt + 250) },
-    command(type: string, fields: object = {}) { return server.command(owner, { version: 4, id: server.lastCommandId + 1, actorId: '0', type, ...fields }) },
+    command(type: string, fields: object = {}) { return server.command(owner, { version: 5, id: server.lastCommandId + 1, actorId: '0', type, ...fields }) },
     besideDoor() { const state = server.ai.snapshot(); state.brains[0].location = [7, 5]; server.ai.prepareRestore(state, state.clockMs).apply() },
     open() { return server.aiDoors.ensureOpen(actor, { id: DOOR_ID, location: [6, 5] }) } }
 }
@@ -84,6 +84,22 @@ test('NPC opening runs Unlock then Use with NPC scope and identities, once; pres
   f.server.publish(); assert.equal(f.publications.some(row => row.event === 'authority:presentation'), false)
   assert.deepEqual(f.open(), { opened: false }); assert.deepEqual(f.server.scripts.snapshot(), saved)
   assert.equal(f.door.entity.portalOpen, true)
+})
+test('Near Unlock permission runs only slot3 and retains a veto without opening or running Use', async t => {
+  for (const hook of ['run','unlock-veto','use-veto','fault'] as const) {
+    const f=await fixture(t,hook),before=f.server.scripts.snapshot()
+    const prepared=f.server.scripts.prepareNpcUnlock(DOOR_ID,f.actor)!
+    assert.equal(prepared.runDefault,hook!=='unlock-veto');assert.deepEqual(f.server.scripts.snapshot(),before)
+    prepared.commit()
+    const state=f.server.scripts.snapshot().engine
+    assert.equal(state.shared.data.owned.value.order,'unlock');assert.equal(state.attachments[`${DOOR_ID}#3`].counters[0],1)
+    assert.equal(state.attachments[`${DOOR_ID}#1`].counters[0],0);assert.equal(f.door.open,false)
+    assert.equal(state.players[SENTINEL_ID],undefined);assert.equal(state.players['0'],undefined)
+    prepared.rollback();assert.deepEqual(f.server.scripts.snapshot(),before)
+    const completed=f.server.scripts.prepareNpcUnlock(DOOR_ID,f.actor)!;completed.commit();completed.flushEffects()
+    assert.equal(f.server.scripts.snapshot().engine.shared.data.owned.value.order,'unlock')
+    assert.throws(()=>completed.rollback(),/Published script effects/)
+  }
 })
 test('Unlock veto suppresses Use, Use veto retains both permitted effects, and either blocks opening', async t => {
   for (const hook of ['unlock-veto', 'use-veto'] as const) {
@@ -135,7 +151,7 @@ test('autonomous opening publishes a world mutation without a player command and
     if (brain.pendingDoor) { pending = f.server.createCheckpoint(); break }
   }
   assert.ok('maps' in pending.ai)
-  assert.ok(pending); assert.equal(pending.version, 17); assert.equal(pending.ai.version, 2); assert.equal(pending.ai.maps[0].state.version, 4)
+  assert.ok(pending); assert.equal(pending.version, 18); assert.equal(pending.ai.version, 2); assert.equal(pending.ai.maps[0].state.version, 4)
   assert.equal(f.door.open, false); assert.equal(f.server.lastCommandId, commandId)
   assert.equal(f.server.mutationRevision, initialFloor, 'approach poses do not expire unrelated views')
   f.ticks(); assert.equal(f.door.open, true); assert.ok(f.server.mutationRevision > initialFloor)

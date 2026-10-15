@@ -3,8 +3,8 @@
 The [world-travel delivery](TRAVEL.md) retains one AI service per loaded map.
 Inactive-map patrols and reviewed door actions continue on the world clock;
 perception and combat require actors on the same actual map. Following a player
-across declared map boundaries now retains its world partition and instance identity. Nested NPC-led follower AI and unconscious travel remain open. Current world checkpoints are schema 17 /
-rules v23; earlier version references below describe preceding deliveries.
+across declared map boundaries now retains its world partition and instance identity. Nested NPC-led follower AI and unconscious travel remain open. Current world checkpoints are schema 18 /
+rules v24; earlier version references below describe preceding deliveries.
 
 The initial AI slice combines Utility selection with small behavior trees.
 Utility chooses an eligible intent and target; a tree executes that intent
@@ -28,47 +28,33 @@ claiming original-game fidelity or a measured server population.
 ## Original Sogg follower slice
 
 The private [original social module](ORIGINAL_SOCIAL.md) connects source SCR
-1644, override 2102 and original DLG replies to party admission and this AI
-service. CH8 refuses; a normal Character Point purchase to CH9 enables the
-original `JO` reply. The existing source NPC registers with the explicit
-`engine-hybrid-follow-v1` policy, keeping the same entity and tile buckets.
-Wait stops Follow while retaining the leader; Unwait, dismissal and rejoining
-stage membership and AI changes in the same reversible script transaction.
-Direct companion orders cannot bypass that party transition.
+1644, override2102 and original DLG replies to admission and AI. CH8 refuses;
+a normal Character Point purchase to CH9 enables the source `JO` reply.
+The retained NPC uses the explicit `original-follow-v1` policy. Wait, Unwait,
+dismissal and rejoining stage membership and AI changes in one script transaction.
+Direct companion orders cannot bypass it.
 
-Source player Talk uses Chebyshev distance strictly below five tiles. During
-an active conversation, the NPC's ordinary navigation remains suspended.
-The private expanded source region includes the actual adjacent sector needed
-for Sogg's legal first step; no NPC or terrain is moved to manufacture a path.
-The policy uses the engine's existing collision, reservations and retries.
-The complete remaining player route has priority over new NPC steps: a faster
-follower cannot occupy a later route tile and interrupt an accepted player
-move. Reservations release as the route advances or ends; a conflicting
-uncommitted NPC step cancels without changing its pose. Original speed and
-movement behavior remain unfinished.
+[Original follower movement and orders](ORIGINAL_FOLLOWERS.md) documents
+Follow acquisition4/7, captured Near2/5, explicit Spread Out/Stay Close scheduling,
+typed original edge traversal and native ART frame/offset motion. Source Walk
+and Run use recovered clip deltas and reviewed ordinary speed cadence. The
+client renders announced source frames; authored NPCs retain their existing
+interpolated segments. Conversation suspension and player-route priority are
+explicit modern engine policies.
 
-Dynamic source followers use AI state **5**, validated against the candidate
-party ledger during schema **17 / rules v23** restoration. Ordinary authored
-profiles retain AI state **4**. The saved script clock drives waiting deadlines
-and idle jilt/reaction transitions; pause freezes it. Active direct-PC source followers now travel through exits and script teleports with one world AI partition transaction and safe connected arrivals. Waiting and dismissed migrants stay on their current maps and restore in fresh hosts. Spread Out, barter and NPC-sheet actions remain unsupported.
+Source followers use AI state6 under schema18/rules v24 and protocol5. The
+world wrapper remains2; ordinary authored profiles retain state4 and the earlier
+explicit hybrid follower policy retains5. Checkpoints include pending orders,
+accepted child paths, native frame deadlines, offsets and tile-crossed phases.
+The social ledger separately retains the spread flag, party and reaction memory.
 
-An actual-source headless witness passes normal recruitment, same-instance
-walking, Wait/Unwait, dismissal/rejoin and same/fresh-host waiting-state restore.
-It accelerates authoritative approaches and time. Native Linux acceptance also
-witnesses rendered source Walk artwork. AI placement commits tile occupancy,
-location and sector registration together; owned regressions and the source
-witness cover crossing the actual adjacent sector. The complete 1,425-test
-regression suite, 116 UI cases and production build pass, with focused follow-up
-tests for reviewed dialogue lifecycle fixes. These results do not establish
-original Wine movement timing, full follower, combat or campaign AI fidelity.
-
-Checkpoint restoration now places the player and all opted-in NPCs through one
-checked world batch. The AI's external-placement mode verifies target poses,
-tile membership and loaded sectors before applying brains; independent sector
-clones cannot overwrite another actor's registration. A batch follower-migration
-API also preserves untouched tasks and service clocks, but cross-map party
-orchestration and migrated-save/client support remain unfinished; see
-[travel groundwork](TRAVEL.md#atomic-placement-and-follower-transfer-groundwork).
+Direct-PC followers travel through exits and source teleports with safe connected
+arrivals. Waiting and dismissed migrants stay on their current maps and restore
+in fresh hosts. Placement, sector membership and rollback remain atomic;
+[travel](TRAVEL.md) records the source evidence and modern transfer policies.
+Other recruitment profiles, nested-party AI, unconscious travel, follower combat,
+barter, NPC sheets and full campaign AI remain unfinished. Static executable and
+source-motion checks do not establish Wine behavior or timing parity.
 
 ## Ownership and decision flow
 
@@ -437,7 +423,7 @@ not constantly invalidate private inventory or dialogue views. Actions still
 recheck their actual range, target, possession and other current preconditions;
 this revision window is not permission to use stale gameplay facts.
 
-Current checkpoint schema **17**, rules **v23**, saves NPC positions,
+Current checkpoint schema **18**, rules **v24**, saves NPC positions,
 intent/target, waypoint progress, tree memory, movement segments, perception
 memory and due times alongside the shared script clock and existing script RNG/timers. The first AI
 slice uses stable ties and no random selection; it introduces no separate AI RNG.

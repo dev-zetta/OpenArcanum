@@ -28,17 +28,17 @@ async function fixture(t: import('node:test').TestContext) {
   const session = await server.start(); clearInterval(server.timer); server.timer = null
   let id = 0
   async function connect(role: 'owner' | 'observer') {
-    const socket = io(session.url, { auth: { version: 4, token: role === 'owner' ? session.ownerToken : session.observerToken },
+    const socket = io(session.url, { auth: { version: 5, token: role === 'owner' ? session.ownerToken : session.observerToken },
       transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true })
     clients.push(socket)
     if (role === 'observer') socket.on('authority:snapshot', value => snapshots.push(value))
     await new Promise<void>((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject); socket.connect() })
-    assert.equal((await socket.timeout(3000).emitWithAck('authority:join', { version: 4 })).ok, true)
+    assert.equal((await socket.timeout(3000).emitWithAck('authority:join', { version: 5 })).ok, true)
     return socket
   }
   const owner = await connect('owner'), observer = await connect('observer')
   const command = (type: string, fields: object = {}, socket = owner) => socket.timeout(3000).emitWithAck('authority:command',
-    { version: 4, id: ++id, actorId: '0', type, ...fields })
+    { version: 5, id: ++id, actorId: '0', type, ...fields })
   const tick = (count = 1) => { for (let i = 0; i < count; i++) server.advanceSimulation(server.scriptTickAt + 250) }
   async function action(type: string, fields: object = {}) {
     const result = await command(type, fields); assert.equal(result.ok, true, result.message)
@@ -79,7 +79,7 @@ test('loopback perception uses closed-door/wall LOS and remembered points while 
   await new Promise(resolve => setImmediate(resolve))
   assert.ok(f.snapshots.length > 0)
   f.snapshots.forEach(assertPrivate); assertPrivate(f.server.getSnapshot())
-  assert.deepEqual(Object.keys(f.server.getSnapshot().npcs[0]).sort(), ['id', 'location', 'movement'])
+  assert.deepEqual(Object.keys(f.server.getSnapshot().npcs[0]).sort(), ['id', 'location', 'movement', 'sourcePose'])
 })
 test('schema11 restores private perception without sensing through live state; pause and checkpoint IO freeze it', async t => {
   const f = await fixture(t)
@@ -87,7 +87,7 @@ test('schema11 restores private perception without sensing through live state; p
   await f.action('use', { targetId: DOOR_ID }); f.tick(2)
   const checkpoint = f.server.createCheckpoint()
   assert.ok('maps' in checkpoint.ai)
-  assert.equal(checkpoint.version, 17); assert.equal(checkpoint.ai.version, 2); assert.equal(checkpoint.ai.maps[0].state.version, 4)
+  assert.equal(checkpoint.version, 18); assert.equal(checkpoint.ai.version, 2); assert.equal(checkpoint.ai.maps[0].state.version, 4)
   assert.equal(checkpoint.ai.maps[0].state.clockMs, checkpoint.scripts.engine.clockMs)
   assert.ok(checkpoint.ai.maps[0].state.brains[0].lastSeen); assert.notEqual(checkpoint.ai.maps[0].state.brains[0].movement, null)
   await f.command('pause')

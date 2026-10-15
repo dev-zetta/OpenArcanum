@@ -53,7 +53,7 @@ requests reject without a quest transition or item mutation. Movement, pause,
 load, stop and other invalidating actions discard the transient conversation;
 the client refreshes the private view instead of deciding a quest outcome.
 
-Current checkpoints use schema 17 and rules v23. They restore the validated quest journal
+Current checkpoints use schema 18 and rules v24. They restore the validated quest journal
 and its XP/level/unspent CP, attributes and ordered purchase/reward history
 with actor position, doors and supported ownership
 in one load. A reward inconsistent with the saved quest states rejects the load.
@@ -91,11 +91,11 @@ override and acknowledgement before the ordinary failure continuation.
 The subsequent source replies support Wait (`WA`), Unwait (`UW`), dismissal
 (`LV`) and rejoining (`JO`). Waiting retains the leader reference while stopping
 Follow. Dismissal and rejoining preserve the original attachment-local flags.
-The same NPC instance follows through the explicitly named hybrid AI policy;
+The same NPC instance follows through the explicit original-follow-v1 policy;
 no replacement Sogg is created. Wait deadlines use the saved game clock, and
 the idle scheduler applies due jilt/reaction transitions without requiring
-player movement. Pause freezes that clock. Full original movement timing and
-calendar behavior remain unfinished.
+player movement. Pause freezes that clock. The reviewed ordinary motion slice uses source ART frames; full calendar and
+other movement/effect families remain unfinished.
 
 Each page belongs to the authenticated owner socket, controlled actor, original
 NPC instance, map epoch and current turn/revision. Replies must have been offered
@@ -106,9 +106,9 @@ an owner-only authority command that commits encounter closure and reaction
 memory; hiding the panel cannot decide the result. Sessions are transient and
 cannot be replayed after invalidation or checkpoint load.
 
-Schema 17 / rules v23 adds `originalSocial`: party membership, reaction slots
+Schema 18 / rules v24 adds `originalSocial`: party membership, reaction slots
 and mutable source flags. It restores that state with character purchases,
-script clock/RNG/attachment flags and matching AI v5 follower state. Older
+script clock/RNG/attachment flags and matching AI v6 follower state. Older
 development saves reject. Original conversations require an explicit bounded
 `rules/OriginalConversations.json` descriptor; missing opt-in leaves owned
 modules unchanged. See [social source data and services](ORIGINAL_SOCIAL.md).
@@ -119,17 +119,18 @@ restore of waiting state, met memory and the purchased build. It accelerates
 authoritative approaches and the game clock. A separate native Linux run passes
 the same source recruitment/lifecycle path, rendered walking, private Close
 and fresh-host restoration without application errors or failed requests. The
-complete 1,463-test regression suite, 116 UI cases and production build pass,
+complete 1,525-test regression suite, 116 UI cases and production build pass,
 with regressions for mixed-owner exclusion and expired Close
 capabilities. Original Wine behavior parity remains unestablished.
 
 Direct original followers now cross declared maps through exits and script
 teleports, retaining identity and their complete saved world partition. Waiting
 and dismissed migrants stay on their current maps, including fresh-host/client
-loads. Safe separate arrivals and atomic rollback are modern engine policies. Spread Out (`SO`), barter (`B`),
-the NPC sheet (`CE`) and the wine branch's SCR item destruction are unsupported;
-those actions fault and roll back their staged effects. The existing Stay Close
-effect can clear the spread flag. Other NPC profiles, general reputation and
+loads. Safe separate arrivals and atomic rollback are modern engine policies.
+[Spread Out (`SO`) and Stay Close (`SC`)](ORIGINAL_FOLLOWERS.md) now stage source
+flags and one-shot requests separately, preserving accepted child movement.
+Barter (`B`), the NPC sheet (`CE`) and the wine branch's SCR item destruction
+remain unsupported; those actions fault and roll back staged effects. Other NPC profiles, general reputation and
 effect rules, full Persuasion behavior, campaign quests, party combat and co-op
 dialogue remain unfinished.
 

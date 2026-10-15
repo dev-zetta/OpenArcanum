@@ -45,7 +45,7 @@ async function fixture(t, fault = false) {
   server.io = {close(callback:()=>void){callback()},to(room:string){return{emit(event:string,payload:unknown){messages.push({room,event,payload})}}}} as unknown as AuthorityServer['io']
   // No HTTP server is needed for deterministic command/tick tests.
   move(server,[10,5])
-  return {server,directory,messages,command(type:string,fields:object={}){return server.command(owner,{version:4,id:server.lastCommandId+1,actorId:'0',type,...fields})}}
+  return {server,directory,messages,command(type:string,fields:object={}){return server.command(owner,{version:5,id:server.lastCommandId+1,actorId:'0',type,...fields})}}
 }
 function move(server:AuthorityServer,coordinates:[number,number]) {
   const origin=new Location(server.player.base.location.x,server.player.base.location.y), target=new Location(coordinates)
@@ -86,7 +86,7 @@ test('checkpoints atomically retain script data, timers, Off and counters; resto
   const f=await fixture(t)
   await f.command('use',{targetId:SCRIPTED_DOOR_ID})
   const saved=f.server.createCheckpoint(),epoch=f.server.scriptEpoch
-  assert.equal(saved.version, 17);assert.equal(saved.scripts.engine.scheduled.length,1)
+  assert.equal(saved.version, 18);assert.equal(saved.scripts.engine.scheduled.length,1)
   await f.command('use',{targetId:SCRIPTED_DOOR_ID})
   f.server.applyCheckpoint(f.server.validateCheckpoint(saved))
   assert.equal(f.server.scriptEpoch,epoch+1);assert.equal(f.server.scriptSequence,0)

@@ -24,13 +24,13 @@ async function fixture(t: import('node:test').TestContext, modify?: (dataPath: s
   const session=await server.start(); clearInterval(server.timer);server.timer=null
   const observed: unknown[]=[]
   async function connect(observer=false) {
-    const client=io(session.url,{auth:{version:4,token:observer?session.observerToken:session.ownerToken},transports:['websocket'],autoConnect:false,reconnection:false,forceNew:true});clients.push(client)
+    const client=io(session.url,{auth:{version:5,token:observer?session.observerToken:session.ownerToken},transports:['websocket'],autoConnect:false,reconnection:false,forceNew:true});clients.push(client)
     if(observer)client.on('authority:snapshot',value=>observed.push(value))
     await new Promise<void>((resolve,reject)=>{client.once('connect',resolve);client.once('connect_error',reject);client.connect()})
-    const joined=await client.timeout(3000).emitWithAck('authority:join',{version:4});assert.equal(joined.ok,true);return client
+    const joined=await client.timeout(3000).emitWithAck('authority:join',{version:5});assert.equal(joined.ok,true);return client
   }
   const owner=await connect(),observer=await connect(true);let id=0
-  const command=(type:string,fields:object={},client=owner)=>client.timeout(3000).emitWithAck('authority:command',{version:4,id:++id,actorId:'0',type,...fields})
+  const command=(type:string,fields:object={},client=owner)=>client.timeout(3000).emitWithAck('authority:command',{version:5,id:++id,actorId:'0',type,...fields})
   const change=(type:string,fields:object={},client=owner)=>command(type,{expectedRevision:server.revision,...fields},client)
   const move=async(target:number[])=>{const ack=await command('move',{target});assert.equal(ack.ok,true,ack.message);if(ack.status==='accepted')server.advanceMovement(performance.now()+120000)}
   const tick=(count=1)=>{for(let n=0;n<count;n++)server.advanceSimulation(server.scriptTickAt+100)}
@@ -76,7 +76,7 @@ test('paused mid-attack checkpoints reproduce combat and AI state with no duplic
   assert.equal((await f.command('pause')).ok,true)
   const savedClock=f.server.scripts.clockMs;f.tick(3);assert.equal(f.server.scripts.clockMs,savedClock)
   assert.equal((await f.command('save')).ok,true)
-  const document=JSON.parse(await fs.readFile(f.checkpointPath,'utf8'));assert.equal(document.version, 17);assert.ok(document.combat.actors[0].action)
+  const document=JSON.parse(await fs.readFile(f.checkpointPath,'utf8'));assert.equal(document.version, 18);assert.ok(document.combat.actors[0].action)
   for(const mutate of [value=>{value.combat.rngState=-1},value=>{value.combat.actors[0].healthDamage=-1},value=>{value.combat.completedEncounterIds=['combat:forged']},value=>{value.combat.actors[0].action.impactAtMs=-1}]){
     const forged=structuredClone(document);mutate(forged);const before=JSON.stringify(f.server.createCheckpoint())
     assert.throws(()=>f.server.validateCheckpoint(forged),{code:'CHECKPOINT_INVALID'})

@@ -1,6 +1,11 @@
 # Development status
 
-The [Travel workshop](../examples/travel-workshop/README.md) adds a persistent camp/expedition world within the same server and socket. Actor/items retain exact identities; carried gear, doors, quests, combat consequences, inactive-map AI and scripts/timers survive both directions and world checkpoints. Run `npm run start:travel` or `npm run smoke:travel -- --show --game-lifecycle`. Current checkpoints are schema **14** / rules **v19**; [travel](TRAVEL.md) documents authoring, original stair operands and the remaining campaign/streaming/follower gaps.
+Current follower work uses protocol 5, checkpoint schema 18 / rules v24 and
+source AI state 6. [Original follower movement and orders](ORIGINAL_FOLLOWERS.md)
+covers Spread Out/Stay Close, recovered Walk/Run frame motion and saved native
+offsets. Other contracts and test counts below describe their dated deliveries.
+
+The [Travel workshop](../examples/travel-workshop/README.md) adds a persistent camp/expedition world within the same server and socket. Actor/items retain exact identities; carried gear, doors, quests, combat consequences, inactive-map AI and scripts/timers survive both directions and world checkpoints. Run `npm run start:travel` or `npm run smoke:travel -- --show --game-lifecycle`. The earlier travel delivery used schema **14** / rules **v19**; [travel](TRAVEL.md) documents authoring, original stair operands and the remaining campaign/streaming/follower gaps.
 
 ## Authoritative melee combat
 

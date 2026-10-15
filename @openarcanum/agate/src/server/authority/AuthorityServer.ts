@@ -39,7 +39,7 @@ import type { PreparedScriptParticipant } from '../../shared/scripting/ScriptApi
 import CharacterProgression from './CharacterProgression'
 import { ATTRIBUTE_IDS } from '../../shared/character/NeutralStats'
 import { parseCreationRules } from '../../shared/character/CharacterCreation'
-import InventoryOwnership, { prepareOwnWrites } from './InventoryOwnership'
+import InventoryOwnership, { prepareOwnWrites, validateOwnership, keyMatchesLock } from './InventoryOwnership'
 import AuthorityEquipment from './AuthorityEquipment'
 import { parseEquipmentRules, isEquipmentSlot, type EquipmentSlot } from '../../shared/equipment/Equipment'
 import AuthorityCombat from './AuthorityCombat'
@@ -52,10 +52,14 @@ import { preparePartyPlacement, type PartyPlacementRow } from './AuthorityPartyP
 import AuthorityTravel from './AuthorityTravel'
 import { travellingFollowers, partyArrivalPositions } from './AuthorityPartyTravel'
 import type { PartySnapshot } from './PartyMembership'
+import type { OriginalFollowerOrder } from './OriginalFollowerPolicy'
+import { loadOriginalFollowerLocomotion } from './OriginalFollowerContent'
+import { createOriginalFollowerWorld, originalNearTileOutdoor } from './OriginalFollowerWorld'
+import { OriginalNearUnsupportedError, originalNearPortalAdjacent, originalNearPortalLockBypass, type OriginalNearPortalPermission } from './OriginalFollowerNear'
 import ScriptUseInteractions from './ScriptUseInteractions'
 import { captureContentIdentity, CHECKPOINT_RULES_VERSION as RULES_VERSION } from './ContentIdentity'
 
-export const PROTOCOL_VERSION = 4
+export const PROTOCOL_VERSION = 5
 export const DEFAULT_MAP = 'Bates Mansion Lev 2'
 const STEP_DURATION_MS = 1000
 const ACTOR_ID = '0'
@@ -106,7 +110,7 @@ interface LastCommand { id?: number; type?: string; targetId?: string; status: s
 interface Movement { commandId: number; path: Position[]; index: number; elapsedMs: number; durationMs: number; startedAt: number; pendingUse?: PendingUse; pendingUseKind?: 'container' | 'ground' | 'conversation' | 'original-conversation' | 'door' | 'script'; pendingTravelId?: string }
 interface CheckpointStatus { supported: boolean; busy: boolean; lastAction?: string; savedAt?: string; error?: { code: string; message: string } }
 interface CheckpointCandidate { social: readonly PreparedScriptParticipant[]; map: AuthorityMap; worldAi: PreparedWorldAiRestore; location: Location; doors: Map<string, boolean>; ownership: Transaction; quests: Transaction; progression: Transaction; equipment: Transaction; combat: ReturnType<AuthorityCombat['prepareRestore']>; scripts: PreparedAuthorityRestore }
-interface PartyAiDraft { party: PartySnapshot; relocations: readonly ManagedNpcPlacement[]; prepared?: PreparedWorldAiRestore }
+interface PartyAiDraft { party: PartySnapshot; orders: readonly OriginalFollowerOrder[]; relocations: readonly ManagedNpcPlacement[]; prepared?: PreparedWorldAiRestore }
 type CheckpointErrorCode = keyof typeof CHECKPOINT_ERRORS
 
 function checkpointError(code: CheckpointErrorCode, cause?: unknown) {
@@ -381,7 +385,7 @@ export class AuthorityServer {
         if (!originalMapId) throw new Error('Original dialogue requires its declared MapList binding')
         return originalContent.areas.areaOfObject(originalMapId, [entity.base.location.y, entity.base.location.x]).areaId },
       npcName: id => originalContent.names.npcName(id),
-      prepareFollowers: (party, script) => this.preparePartyDraft(party, script),
+      prepareFollowers: (party, script, orders) => this.preparePartyDraft(party, script, orders),
     })
     const scriptBindings = await loadOptionalRules(this.assetLoader, dataPath, 'rules/ScriptBindings.json', 4 * 1024 * 1024)
     const scriptModule = await loadOptionalRules(this.assetLoader, dataPath, 'rules/ScriptModule.json', 16384)
@@ -402,16 +406,23 @@ export class AuthorityServer {
         rewardWrites: ids => this.progression.encounterWritesBatch(ids),
       })
     this.progression.bindEncounters(this.combat.encounterRewards, () => this.combat.completedEncounterIds)
-    const packets = loadAiDoorPermissions(await loadOptionalRules(this.assetLoader, dataPath, 'rules/AiPackets.json', 1024 * 1024))
+    const packets = new Map(loadAiDoorPermissions(await loadOptionalRules(this.assetLoader, dataPath, 'rules/AiPackets.json', 1024 * 1024)))
+    for (const packet of originalContent?.catalog.aiPackets.rows || []) {
+      const canOpen = packet.values[16] !== 0
+      if (packet.values.length !== 17 || packets.has(packet.id) && packets.get(packet.id) !== canOpen) throw new Error('Original AI packet door permission disagrees with the module projection')
+      packets.set(packet.id, canOpen)
+    }
     const authoredAi = await loadOptionalRules(this.assetLoader, dataPath, 'rules/AiProfiles.json', 1024 * 1024)
     const originalAi = await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalWaypointProfiles.json', 1024 * 1024)
     // Every map receives the immutable world catalogue, including definitions
     // initially owned elsewhere. A migrated NPC keeps its original home.
-    const dynamicFollowers = originalContent?.definitions.map(row => {
+    const dynamicFollowers = await Promise.all(originalContent?.definitions.map(async row => {
       const entity = authorityEntities(this.map).find(entity => entity.sourcePath === row.id)!
-      return { objectId: row.id, policy: 'engine-hybrid-follow-v1' as const, home: [entity.base.location.x, entity.base.location.y] as Position, label: row.label,
-        followDistance: 1, commandRange: 16, stepGameMs: 1000, thinkGameMs: 250, switchMargin: 0.1, minCommitGameMs: 250 }
-    }) || []
+      return { objectId: row.id, policy: 'original-follow-v1' as const, home: [entity.base.location.x, entity.base.location.y] as Position, label: row.label,
+        locomotion: await loadOriginalFollowerLocomotion(originalContent!.catalog, entity, this.assetLoader),
+        commandRange: 16, stepGameMs: 1000, thinkGameMs: 250, switchMargin: 0.1, minCommitGameMs: 250 }
+    }) || [])
+    if (dynamicFollowers.length) this.options.tickMs = Math.min(this.options.tickMs, 25)
     for (const [id, map] of this.maps) {
       const aiDoors = new AiDoorActions(map, this.doors, this.scripts, packets, () => {
         this.aiActionsChanged = true; this.invalidateConversations()
@@ -431,7 +442,11 @@ export class AuthorityServer {
             try { this.combat.attack(actorId, targetId).apply(); this.aiActionsChanged = true; return true }
             catch (_) { return false }
           },
-        }, dynamicFollowers)
+        }, dynamicFollowers, originalContent ? createOriginalFollowerWorld(map, {
+          canOpen: actor => integer(actor.npc?.aiData) && packets.get(actor.npc.aiData) === true,
+          sourceOffset: entity => this.ais.get(map.id!)?.originalScreenOffset(entity.sourcePath) ?? null,
+          portalPermission: (actor, portal, rotation) => this.originalNearPortalPermission(actor, portal, rotation),
+        }) : undefined)
       this.ais.set(id, ai)
     }
     if (originalContent) this.originalConversations = new OriginalConversations({ map: this.map, scripts: this.scripts, world: this.originalSocial!,
@@ -458,16 +473,60 @@ export class AuthorityServer {
   }
 
   private get activeConversation() { return this.originalConversations?.active ?? this.conversations?.active ?? null }
-  private preparePartyDraft(party: PartySnapshot, draft: ScriptTransactionDraft): readonly PreparedScriptParticipant[] {
+  /** Original Near queries portal permission through Unlock only. Script
+   * effects commit even when the default permission is vetoed; opening and Use
+   * remain the later movement action. Unsupported lock families fail visibly. */
+  private originalNearPortalPermission(actor: AuthorityEntity, portal: AuthorityEntity, rotation: number): OriginalNearPortalPermission {
+    const state = this.doors.states.get(portal.sourcePath)
+    if (!state || state.entity !== portal || actor.map !== portal.map || !this.doors.present(state)) return 'unsupported'
+    // Native Busted exits before Unlock. Its damaged-art lifecycle is outside
+    // this reviewed policy; do not execute a hook for an unsupported branch.
+    if (portal.portal!.flags.has('Busted')) return 'unsupported'
+    const actorMap = actor.map, actorLocation: Position = [actor.base.location.x, actor.base.location.y]
+    let hooks: ReturnType<AuthorityScripts['prepareNpcUnlock']> = null
+    try {
+      hooks = this.scripts.prepareNpcUnlock(state.id, actor)
+      hooks?.commit()
+      if (hooks) { this.aiActionsChanged = true; this.invalidateConversations() }
+    } catch (error) {
+      hooks?.rollback()
+      throw new OriginalNearUnsupportedError(portal.sourcePath, `Unlock permission failed: ${errorMessage(error)}`)
+    }
+    try {
+      if ((hooks && !hooks.runDefault) || !this.scripts.canRunAi(actor.sourcePath) || actor.base.flags.hasAny(['Destroyed', 'Inventory']) ||
+        (actor.scriptOff ?? actor.base.flags.has('Off')) || actor.map !== actorMap || actor.base.location.x !== actorLocation[0] ||
+        actor.base.location.y !== actorLocation[1] || portal.map !== actorMap || !this.doors.present(state)) return 'deny'
+      const flags = [...portal.portal!.flags]
+      if (flags.some(flag => !['Locked', 'NeverLocked'].includes(flag))) return 'unsupported'
+      if (flags.includes('NeverLocked') || !flags.includes('Locked')) return 'allow'
+      if (!this.originalSocial) return 'unsupported'
+      const hasPcLeader = this.originalSocial.party.pcLeaderId(actor.sourcePath) !== null
+      if (!hasPcLeader) return 'allow'
+      const aid = portal.visual?.getCurrent().rawId
+      if (!integer(aid) || aid < 0 || aid > 0xffffffff || aid >>> 28 !== 3) return 'unsupported'
+      const portalRotation = aid >>> 11 & 7, adjacent = originalNearPortalAdjacent([portal.base.location.x, portal.base.location.y], portalRotation)
+      if (originalNearPortalLockBypass({ actorType: 'npc', hasPcLeader,
+        alwaysLocked: false, portalRotation, traversalRotation: rotation,
+        portalOutdoor: originalNearTileOutdoor(actor.map.getTile(portal.base.location.x, portal.base.location.y)),
+        adjacentOutdoor: originalNearTileOutdoor(actor.map.getTile(...adjacent)) })) return 'allow'
+      const inventory = validateOwnership(actor.map, actor)
+      if (inventory.code !== undefined) return 'unsupported'
+      if (inventory.items.some(item => ['KeyRing', 'Keyring'].includes(item.type))) return 'unsupported'
+      const items = new Map(authorityEntities(actor.map).map(entity => [entity.sourcePath, entity]))
+      if (inventory.items.some(item => item.type === 'Key' && keyMatchesLock(items.get(item.id)?.key?.keyId, portal.portal!.keyID))) return 'allow'
+      return 'deny'
+    } finally { hooks?.flushEffects() }
+  }
+  private preparePartyDraft(party: PartySnapshot, draft: ScriptTransactionDraft, orders: readonly OriginalFollowerOrder[] = []): readonly PreparedScriptParticipant[] {
     if (this.partyDrafts.has(draft)) throw new Error('Party effects already prepared in this draft')
-    const state: PartyAiDraft = { party: structuredClone(party), relocations: [] }
+    const state: PartyAiDraft = { party: structuredClone(party), orders: structuredClone(orders), relocations: [] }
     this.partyDrafts.set(draft, state)
     return [{ apply() { if (!state.prepared) throw new Error('Party AI draft was not sealed'); state.prepared.apply() },
       rollback() { state.prepared?.rollback() } }]
   }
   private finalizePartyDraft(draft: ScriptTransactionDraft): void {
     const state = this.partyDrafts.get(draft)
-    if (state) state.prepared = AuthorityAi.prepareWorldFollowers(this.ais, state.party, this.scripts.clockMs, state.relocations)
+    if (state) state.prepared = AuthorityAi.prepareWorldFollowers(this.ais, state.party, this.scripts.clockMs, state.relocations, state.orders)
   }
   private preparePartyTravel(map: AuthorityMap, point: Position, off: Readonly<Record<string, boolean>>, draft?: ScriptTransactionDraft): Transaction {
     const pending = draft ? this.partyDrafts.get(draft) : undefined
@@ -1111,14 +1170,14 @@ export class AuthorityServer {
       this.ownership.validateCheckpointWeight(ownership, this.progression.carryCapacity())
     }
     catch (error) { throw checkpointError('CHECKPOINT_INVALID', error) }
-    return { format: CHECKPOINT_FORMAT, version: 17, rulesVersion: RULES_VERSION,
+    return { format: CHECKPOINT_FORMAT, version: 18, rulesVersion: RULES_VERSION,
       mapId: this.mapId, contentIdentity: this.contentIdentity, savedAt: new Date().toISOString(),
       actor: { id: ACTOR_ID, location: [this.player.base.location.x, this.player.base.location.y] },
       doors: this.doors.checkpointStates(), ownership, quests, character, equipment, combat, originalSocial: this.originalSocial?.snapshot() ?? null, scripts: this.scripts.snapshot(), ai: AuthorityAi.snapshotWorld(this.ais) }
   }
 
   validateCheckpoint(document: unknown): CheckpointCandidate {
-    if (record(document) && document.format === CHECKPOINT_FORMAT && integer(document.version) && document.version >= 1 && document.version < 17) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
+    if (record(document) && document.format === CHECKPOINT_FORMAT && integer(document.version) && document.version >= 1 && document.version < 18) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     if (!exactKeys(document, ['format', 'version', 'rulesVersion', 'mapId', 'contentIdentity', 'savedAt', 'actor', 'doors', 'ownership', 'quests', 'character', 'equipment', 'combat', 'scripts', 'ai', 'originalSocial']) ||
         typeof document.savedAt !== 'string' || !Number.isFinite(Date.parse(document.savedAt)) ||
         new Date(document.savedAt).toISOString() !== document.savedAt ||
@@ -1127,7 +1186,7 @@ export class AuthorityServer {
         typeof document.contentIdentity !== 'string' || !/^[a-f0-9]{64}$/.test(document.contentIdentity)) {
       throw checkpointError('CHECKPOINT_INVALID')
     }
-    if (document.format !== CHECKPOINT_FORMAT || document.version !== 17 ||
+    if (document.format !== CHECKPOINT_FORMAT || document.version !== 18 ||
         document.rulesVersion !== RULES_VERSION || document.contentIdentity !== this.contentIdentity || typeof document.mapId !== 'string' || !this.maps.has(document.mapId)) {
       throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     }
@@ -1362,11 +1421,12 @@ export class AuthorityServer {
       changed = ai?.tick(this.scripts.clockMs, objectId => this.scripts.canRunAi(objectId) &&
         this.activeConversation?.targetId !== objectId && this.combat.canAct(objectId), reserved, route) || changed
     }
-    if (this.aiActionsChanged) for (const ai of services.values()) {
+    if (this.aiActionsChanged) for (const [mapId, ai] of services) {
+      const map = this.maps.get(mapId) ?? this.map
       for (const row of ai.snapshots()) {
-        const entity = [...this.map.entityManager.entities.values()].find(value => value.sourcePath === row.id)
+        const entity = [...map.entityManager.entities.values()].find(value => value.sourcePath === row.id)
         if (!entity || entity.base.flags.has('DontDraw') || (entity.scriptOff ?? entity.base.flags.has('Off')) || !this.scripts.canRunAi(row.id) || this.activeConversation?.targetId === row.id || !this.combat.canAct(row.id)) {
-          changed = ai.cancel(row.id, 'door-script-gate') || changed
+          changed = ai.cancel(row.id, this.activeConversation?.targetId === row.id ? 'conversation' : 'door-script-gate') || changed
         }
       }
     }
@@ -1424,7 +1484,7 @@ export class AuthorityServer {
     const npcs = this.ai?.snapshots() || []
     for (const actor of combat?.actors || []) if (actor.id !== ACTOR_ID && !npcs.some(row => row.id === actor.id)) {
       const entity = [...this.map.entityManager.entities.values()].find(value => value.sourcePath === actor.id)!
-      npcs.push({ id: actor.id, location: [entity.base.location.x, entity.base.location.y], movement: null })
+      npcs.push({ id: actor.id, location: [entity.base.location.x, entity.base.location.y], movement: null, sourcePose: null })
     }
     return { version: PROTOCOL_VERSION, ...(this.progression?.creationRules ? { creationRequired: this.progression.creationRequired } : {}), ...(this.travel ? { mapEpoch: this.mapEpoch, travel: this.travel.projection(), scriptTargets: this.scriptedUse.snapshots() } : {}), ...(combat ? { combat } : {}), scriptEpoch: this.scriptEpoch, scriptObjects: this.scripts?.publicObjects() || [], mapId: this.mapId, revision: this.revision, mutationRevision: this.mutationRevision,
       serverTime: Date.now(), npcs, managedNpcs: { version: 1, objects: this.stopped ? [] : AuthorityAi.managedNpcPlacements(this.ais) }, pause: { supported: this.options.allowPause, paused: this.paused }, checkpoint: { ...this.checkpointState,

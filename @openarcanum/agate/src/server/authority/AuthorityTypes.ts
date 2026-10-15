@@ -4,26 +4,28 @@ export type Position = [number, number]
 export interface Flags extends Iterable<string> { has(flag: string): boolean; hasAny(flags: string[]): boolean }
 export interface InventoryEntry { id: string; slot: number }
 export interface InventoryComponent { inventory: InventoryEntry[]; inventoryIndex: number; inventorySource: number }
-export interface CritterComponent extends InventoryComponent { progressionSupported?: boolean; equipmentSupported?: boolean; combatSupported?: boolean }
+export interface CritterComponent extends InventoryComponent { progressionSupported?: boolean; equipmentSupported?: boolean; combatSupported?: boolean; flags?: Flags }
 export interface ContainerComponent extends InventoryComponent { flags: Flags; keyId: number; keyUseSupported?: boolean }
 export interface PortalComponent { flags: Flags; keyID: number; keyUseSupported?: boolean }
 export interface ItemComponent { parent: string | null; invLocation: number; flags: Flags; groundTransferSupported?: boolean; magicTechComplexity?: number; descriptionUnknown?: number; weight?: number; magicWeightAdj?: number }
 export interface VisualFrame { type?: string; category?: string; subcat?: string; number?: number; display?: string; stage?: string | number; side?: number; frame?: number; armor?: string; variant?: number; weapon?: string; shield?: string; race?: string; gender?: string; artIdentityVersion?: 1; rawId?: number; rotation?: number }
 export interface VisualComponent { getCurrent(): VisualFrame }
-export interface NpcComponent { aiData?: number; aiProfile?: string; conversationSupported?: boolean; conversationId?: string }
+export interface NpcComponent { aiData?: number; aiProfile?: string; conversationSupported?: boolean; conversationId?: string; flags?: Flags }
 /** Components used by the authority's reviewed simulation policies. Optional
  * ECS components are refined before their records enter the authority ledger. */
 export interface AuthorityEntity {
   id: string
   sourcePath: string
   map: AuthorityMap
-  base: { type: string; prototype: number; location: Location; flags: Flags; descIndex?: number }
+  base: { type: string; prototype: number; location: Location; flags: Flags; descIndex?: number; offset?: { x: number; y: number }; health?: { points: number; adjustment: number; damage: number } }
   item?: ItemComponent
   critter?: CritterComponent
   container?: ContainerComponent
   portal?: PortalComponent
   visual?: VisualComponent
   npc?: NpcComponent
+  spell?: { flags: Flags }
+  scenery?: { flags: Flags }
   key?: { keyId: number }
   ammo?: { quantity: number }
   gold?: { quantity: number }

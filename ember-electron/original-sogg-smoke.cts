@@ -21,8 +21,8 @@ const RETURN = staticPath(TEMPLE, 1, 1, 102)
  * scripts, membership, NPC placement, saves or collision to make a test pass. */
 async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, testInput = false, moduleId, checkpointPath, screenshotPath }: Options = {}) {
   const started = Date.now(), report: Record<string, RendererValue> = { ok: false, scenario: 'original-sogg-social-world-travel', nativeInputRequested: testInput,
-    inputs: [], limitations: 'Bounded original Sogg DLG/SCR and SCR1321/1322 temple travel, checked neutral Human PC and explicit engine hybrid follow policy. Distinct safe arrivals and retained runtime instances are modern engine policies. No complete dialogue/campaign, original AI timing/navigation or Wine runtime parity claim.' }
-  const privacyErrors: string[] = [], observerSnapshots: RendererValue[] = [], walkingArtwork: RendererValue[] = []
+    inputs: [], limitations: 'Bounded original Sogg DLG/SCR, source FOLLOW/SO/SC ranges and reviewed ordinary-critter ART frame motion/cadence, plus SCR1321/1322 temple travel. Route selection, distinct safe arrivals, private dialogue freezing and retained runtime instances are modern engine policies. No complete dialogue/campaign, full original navigation or Wine runtime parity claim.' }
+  const privacyErrors: string[] = [], observerSnapshots: RendererValue[] = [], walkingArtwork: RendererValue[] = [], runningArtwork: RendererValue[] = [], sourceMotion: RendererValue[] = []
   let observer: Socket | undefined, last: RendererValue, originalPid: number, originalSocket: string, expectedMap = MAIN
   const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message) }
   async function evaluate(source: string): Promise<RendererValue> {
@@ -34,15 +34,19 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
   async function read() {
     last = await evaluate(`(()=>{const client=globalThis.AGate?._engine?.client,game=client?.ready?client.getDevelopmentState():null;
       const entities=client?.ready?[...client.world.entityManager.entities.values()]:[],entity=entities.find(row=>row.sourcePath===${JSON.stringify(SOGG)}),armor=entities.find(row=>row.sourcePath===${JSON.stringify(ARMOR)});
-      const sprite=entity?.visual?.classes?.current?.sprite,iso=sprite?.iso;
+      const sprite=entity?.visual?.classes?.current?.sprite,iso=sprite?.iso,pose=client?.authorityState?.npcs?.find(row=>row.id===${JSON.stringify(SOGG)});
+      const expected=pose?.sourcePose&&iso?.projector.project({x:pose.location[0]*40,y:pose.location[1]*40,z:iso.isoZ||0},{x:pose.sourcePose.screenOffset[0],y:pose.sourcePose.screenOffset[1]});
       const attached=node=>{for(;node;node=node.parent)if(node===client?.scene?.pixi?.stage)return true;return false};
-      const commandReady=(()=>{try{client.assertAuthorityCommandReady({allowPaused:true,allowCombatAction:true,allowUnable:true});return true}catch{return false}})();
+      let commandReady=false,pauseReady=false;try{client.assertAuthorityCommandReady({allowPaused:true,allowCombatAction:true,allowUnable:true});commandReady=pauseReady=true}
+      catch(error){pauseReady=error.code==='BUSY'&&error.message==='Player is already moving'}
       return{error:document.querySelector('[role="alert"]')?.textContent||game?.error||null,game,
         session:{pid:game?.authority?.serverPid,socketId:client?.authority?.socket?.id,connected:!!client?.authority?.socket?.connected},
         npc:entity?{id:entity.id,sourcePath:entity.sourcePath,prototype:entity.base.prototype,mapId:entity.map.id,
           location:[entity.base.location.x,entity.base.location.y],npcFlags:[...entity.npc.flags],critterFlags:[...entity.critter.flags],
           inventory:entity.critter.inventory.map(row=>({...row})),rendered:!!iso&&attached(iso),visible:!!iso?.visible,
-          loading:!!sprite?.loading,path:sprite?.path,width:iso?.texture?.frame?.width||0,height:iso?.texture?.frame?.height||0,
+          loading:!!sprite?.loading,path:sprite?.path,frame:sprite?.frame,direction:sprite?.stage,
+          screenPosition:iso?[iso.x,iso.y]:null,expectedScreenPosition:expected?[Math.round(expected.x),Math.round(expected.y)]:null,
+          pose,width:iso?.texture?.frame?.width||0,height:iso?.texture?.frame?.height||0,
           tileRegistered:entity.map.getTile(entity.base.location.x,entity.base.location.y)?.Npc?.[entity.id]===entity,
           sectorRegistered:entity.map.getSectorFromLocation(entity.base.location)?.entities.get(entity.id)===entity,
           sourceInstances:entities.filter(row=>row.sourcePath===${JSON.stringify(SOGG)}).length,
@@ -54,16 +58,28 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
         activeSpeakerIds:client?.authorityState?.conversationTargets?.map(row=>row.id),
         targets:client?.authorityState?.scriptTargets?.map(row=>({...row,mapId:entities.find(entity=>entity.sourcePath===row.id)?.map.id})),
         checkpoint:client?.checkpointState||null,ui:{mapLoading:!!document.querySelector('[data-map-loading]'),
-          checkpointBusy:document.querySelector('[data-checkpoint-panel]')?.getAttribute('aria-busy')==='true',commandReady,
+          checkpointBusy:document.querySelector('[data-checkpoint-panel]')?.getAttribute('aria-busy')==='true',commandReady,pauseReady,
           options:[...document.querySelectorAll('[data-option-id]')].map(row=>row.dataset.optionId)}}})()`)
-    if (last?.npc?.path?.endsWith('/Walk') && last.npc.rendered && last.npc.visible && !last.npc.loading && last.npc.width > 0 && last.npc.height > 0 && walkingArtwork.length < 8) {
-      walkingArtwork.push({ path: last.npc.path, location: [...last.npc.location], width: last.npc.width, height: last.npc.height, frame: last.game?.frameCount })
+    const npc = last?.npc, animation = npc?.pose?.sourcePose?.animation
+    if (npc?.rendered && npc.visible && !npc.loading && npc.width > 0 && npc.height > 0 && npc.pose?.sourcePose) {
+      check(npc.pose.movement === null && JSON.stringify(npc.pose.location) === JSON.stringify(npc.location), 'Source Sogg received competing tile interpolation or stale logical occupancy')
+      const matchedClip = npc.path?.endsWith(animation ? animation.mode === 'run' ? '/Run' : '/Walk' : '/Stand')
+      if (matchedClip) {
+        check(npc.frame === (animation?.frame || 0), 'Source Sogg artwork frame disagrees with its announced motion frame')
+        check(JSON.stringify(npc.screenPosition) === JSON.stringify(npc.expectedScreenPosition), 'Source Sogg screen position disagrees with its announced native offset')
+      }
+      const artwork = animation?.mode === 'walk' ? walkingArtwork : animation?.mode === 'run' ? runningArtwork : undefined
+      if (matchedClip && artwork && artwork.length < 16) artwork.push({ path: npc.path, location: [...npc.location], width: npc.width, height: npc.height,
+        frame: npc.frame, direction: npc.direction, sourcePose: npc.pose.sourcePose, screenPosition: npc.screenPosition })
     }
     return last
   }
-  const idle = (state: RendererValue) => state.game?.ready && state.session.connected && state.game.map.id === expectedMap &&
-    !state.ui.mapLoading && !state.ui.checkpointBusy && state.ui.commandReady && !state.game.player.moving && !!state.npc && !state.npc.loading &&
+  const ready = (state: RendererValue, allowMovingPause = false) => state.game?.ready && state.session.connected && state.game.map.id === expectedMap &&
+    !state.ui.mapLoading && !state.ui.checkpointBusy && (state.ui.commandReady || allowMovingPause && state.ui.pauseReady) && !!state.npc && !state.npc.loading &&
     (state.npc.mapId === state.game.map.id ? state.npc.rendered && state.npc.visible && state.npc.width > 0 && state.npc.height > 0 : !state.npc.rendered)
+  const idle = (state: RendererValue) => ready(state) && !state.game.player.moving
+  const sourceIdle = (state: RendererValue) => state.npc?.pose?.sourcePose?.animation === null
+  const separation = (state: RendererValue) => Math.max(...state.npc.location.map((value: number, axis: number) => Math.abs(value - state.game.player.location[axis])))
   const attribute = (state: RendererValue, id: string) => state.game?.character?.attributes?.find((row: RendererValue) => row.id === id)?.value
   async function waitFor(predicate: (state: RendererValue) => boolean, message: string, limit = 30000) {
     console.log(`OPENARCANUM_ORIGINAL_SOGG_STEP ${message}`)
@@ -110,9 +126,9 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
     await input('close-conversation', 'globalThis.AGate._engine.client.closeConversation()')
     return waitFor(state => idle(state) && state.game.conversation?.status === 'closed', 'Authoritative original Close did not acknowledge')
   }
-  async function pause(paused: boolean) {
+  async function pause(paused: boolean, allowMoving = false) {
     if ((await read()).game.authority.pause?.paused !== paused) await input('toggle-pause', `globalThis.AGate._engine.client.setPaused(${paused})`)
-    return waitFor(state => idle(state) && state.game.authority.pause?.paused === paused, 'Original Sogg pause did not settle')
+    return waitFor(state => (allowMoving ? ready(state, true) : idle(state)) && state.game.authority.pause?.paused === paused, 'Original Sogg pause did not settle')
   }
   async function refreshCharacter() {
     await input('refresh-character', 'globalThis.AGate._engine.client.refreshCharacter()')
@@ -126,16 +142,21 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
     else { report.inputs.push({ action: 'refresh-companions', kind: 'private-read' }); await evaluate('globalThis.AGate._engine.client.refreshCompanions()') }
     return waitFor(state => idle(state) && state.game?.companions?.status === 'ready', 'Private dynamic companion view did not refresh')
   }
-  async function checkpoint(action: 'save' | 'load') {
+  async function checkpoint(action: 'save' | 'load', allowMoving = false) {
     const before = await read()
     await input(action === 'save' ? 'save-checkpoint' : 'load-checkpoint', `globalThis.AGate._engine.client.${action === 'save' ? 'saveCheckpoint()' : 'loadCheckpoint()'}`)
-    return waitFor(state => idle(state) && state.checkpoint?.status === 'completed' && state.game.authority.actor.lastCommand?.id > (before.game.authority.actor.lastCommand?.id || 0) &&
+    return waitFor(state => (allowMoving ? ready(state) : idle(state)) && state.checkpoint?.status === 'completed' && state.game.authority.actor.lastCommand?.id > (before.game.authority.actor.lastCommand?.id || 0) &&
       state.game.authority.actor.lastCommand.type === action, `Original Sogg ${action} did not settle`, 90000)
   }
   function saved() { check(checkpointPath, 'Original Sogg witness needs its isolated save slot'); return JSON.parse(fs.readFileSync(checkpointPath!, 'utf8')) }
   function member(document: RendererValue) { return document.originalSocial?.party.members.find((row: RendererValue) => row.id === SOGG) }
+  function savedBrain(document: RendererValue) {
+    const rows = document.ai?.maps?.flatMap((row: RendererValue) => row.state.brains.filter((brain: RendererValue) => brain.id === SOGG))
+    check(rows?.length === 1, 'Source Sogg checkpoint requires exactly one authoritative brain')
+    return rows[0]
+  }
   function assertWaiting(document: RendererValue) {
-    check(document.version === 17 && member(document)?.state === 'waiting' && member(document).leaderId === '0' &&
+    check(document.version === 18 && member(document)?.state === 'waiting' && member(document).leaderId === '0' &&
       document.originalSocial.party.leaders.find((row: RendererValue) => row.id === '0')?.followers.length === 0, 'Checkpoint lost retained waiting membership')
     check(document.originalSocial.reaction.npcs.find((row: RendererValue) => row.id === SOGG)?.slots[0]?.pcId === null, 'Checkpoint serialized an open private conversation')
     check((document.originalSocial.flags.find((row: RendererValue) => row.id === SOGG)?.npcFlags & 8) !== 0, 'Checkpoint lost the authoritative source Wait flag')
@@ -165,7 +186,7 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
   }
   function assertSavedPlacement(document: RendererValue, mapId: string, point: readonly number[]) {
     const partitions = document.ai?.maps?.filter((row: RendererValue) => row.state.brains.some((brain: RendererValue) => brain.id === SOGG))
-    check(document.version === 17 && document.ai?.version === 2 && partitions?.length === 1 && partitions[0].mapId === mapId &&
+    check(document.version === 18 && document.ai?.version === 2 && partitions?.length === 1 && partitions[0].mapId === mapId &&
       JSON.stringify(partitions[0].state.brains.find((brain: RendererValue) => brain.id === SOGG).location) === JSON.stringify(point),
       'Checkpoint lost the original dynamic NPC unique map partition or exact pose')
     const armor = document.ownership?.items?.find((row: RendererValue) => row.id === ARMOR), owner = document.ownership?.owners?.find((row: RendererValue) => row.id === SOGG)
@@ -208,13 +229,42 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
       'Waiting or dismissed Sogg moved with a travelling player')
     return { source, following, state: arrived }
   }
-  async function moveForFollow(preferred: readonly [number, number] = [84194, 90237]) {
-    const before = await read()
+  async function sourceMovingCheckpoint() {
+    const mode = 'walk'
+    const moving = await waitFor(state => state.game?.ready && state.session.connected && state.game.map.id === expectedMap &&
+      !state.ui.mapLoading && !state.ui.checkpointBusy && state.ui.pauseReady && state.npc.pose?.sourcePose?.animation?.mode === mode &&
+      !state.game.player.moving, 'Source SO did not announce a native Walk frame with the PC idle', 30000)
+    const paused = await pause(true, true), pose = paused.npc.pose
+    check(pose?.sourcePose?.animation !== null, 'Native pause arrived after the source movement child finished')
+    await delay(175); const frozen = await read()
+    check(JSON.stringify(frozen.npc.pose) === JSON.stringify(pose) && frozen.npc.frame === paused.npc.frame &&
+      JSON.stringify(frozen.npc.screenPosition) === JSON.stringify(paused.npc.screenPosition), 'Paused wall time advanced the native source frame, tile or offset')
+    await checkpoint('save', true); const document = saved(), brain = savedBrain(document)
+    check(brain.originalFollow?.locomotion?.mode === mode && brain.movement === null &&
+      JSON.stringify(brain.location) === JSON.stringify(pose.location) && brain.originalFollow.locomotion.frame === pose.sourcePose.animation.frame &&
+      JSON.stringify(brain.originalFollow.locomotion.screenOffset) === JSON.stringify(pose.sourcePose.screenOffset),
+      'Moving source checkpoint lost exact native frame, offset, gait or logical tile')
+    const loaded = await checkpoint('load', true)
+    check(loaded.game.authority.pause.paused && JSON.stringify(loaded.npc.pose) === JSON.stringify(pose) && loaded.npc.frame === paused.npc.frame &&
+      JSON.stringify(loaded.npc.screenPosition) === JSON.stringify(paused.npc.screenPosition), 'Moving source checkpoint restore changed the accepted native pose')
+    await delay(175); const replayFrozen = await read()
+    check(JSON.stringify(replayFrozen.npc.pose) === JSON.stringify(pose), 'Restored source clock consumed paused wall time')
+    await checkpoint('save', true); const restored = savedBrain(saved())
+    check(JSON.stringify(restored.originalFollow) === JSON.stringify(brain.originalFollow), 'Moving source checkpoint replay changed its captured path, frame deadline or center phase')
+    await pause(false, true)
+    return { moving, paused, frozen, savedBrain: brain, loaded, replayFrozen, restoredBrain: restored }
+  }
+  async function moveForFollow(preferred: readonly [number, number] = [84194, 90237], nearRange: 2 | 5 = 2) {
+    const before = await read(), motionStart = sourceMotion.length
+    // Camera-only framing keeps the preferred source floor and starting actor
+    // inside one native view; all logical travel still uses ordinary input.
+    await evaluate(`(()=>{const client=globalThis.AGate._engine.client,p=client.player.base.location;client.scene.setCameraLocation(new p.constructor([Math.floor((p.x+${preferred[0]})/2),Math.floor((p.y+${preferred[1]})/2)]))})()`)
+    await delay(100)
     const goal = await evaluate(`(()=>{const client=globalThis.AGate._engine.client,p=client.player.base.location,npc=[...client.world.entityManager.entities.values()].find(row=>row.sourcePath===${JSON.stringify(SOGG)}),n=npc.base.location;
-      const candidates=[${JSON.stringify(preferred)}];for(let d=2;d<=5;d++)for(let dx=-d;dx<=d;dx++)for(const dy of [...new Set([d-Math.abs(dx),Math.abs(dx)-d])])candidates.push([p.x+dx,p.y+dy]);
+      const candidates=[${JSON.stringify(preferred)}];for(let d=${nearRange + 3};d<=12;d++)for(let dx=-d;dx<=d;dx++)for(let dy=-d;dy<=d;dy++)if(Math.max(Math.abs(dx),Math.abs(dy))===d)candidates.push([p.x+dx,p.y+dy]);
       for(const [x,y] of candidates){
-        const tile=client.map.getTile(x,y);if(!tile?.type||!tile.sprite||client.map.isTileBlocked(x,y)||Math.abs(x-n.x)+Math.abs(y-n.y)<4)continue;
-        const route=client.map.pathFind.findPath(p,new p.constructor([x,y]));if(route.length<2||route.length>16)continue;
+        const tile=client.map.getTile(x,y);if(!tile?.type||!tile.sprite||client.map.isTileBlocked(x,y)||Math.max(Math.abs(x-n.x),Math.abs(y-n.y))<=${nearRange + 2})continue;
+        const route=client.map.pathFind.findPath(p,new p.constructor([x,y]));if(route.length<2||route.length>48)continue;
         const b=tile.sprite.iso.getBounds(),canvas=document.querySelector('#render2d'),r=canvas.getBoundingClientRect(),s=client.scene.pixi.screen,boundary=new client.scene.pixi.renderer.events.rootBoundary.constructor(client.scene.pixi.stage);
         for(const fy of [.5,.35,.65])for(const fx of [.5,.35,.65]){const px=b.x+b.width*fx,py=b.y+b.height*fy;
           const screenX=Math.round(r.left+px*r.width/s.width),screenY=Math.round(r.top+py*r.height/s.height);
@@ -223,12 +273,31 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
       }return null})()`)
     check(goal, 'No ordinary reachable unobscured floor goal can witness Sogg follow in the bounded source region')
     if (testInput) { report.inputs.push({ action: 'move-for-follow', kind: 'native-floor', ...goal }); click(goal) }
-    else { report.inputs.push({ action: 'move-for-follow', kind: 'client-intention', tile: goal.tile }); await evaluate(`globalThis.AGate._engine.client.movePlayerTo(${JSON.stringify(goal.tile)})`) }
+    else { report.inputs.push({ action: 'move-for-follow', kind: 'client-intention', tile: goal.tile }); await evaluate(`(()=>{globalThis.AGate._engine.client.movePlayerTo(${JSON.stringify(goal.tile)}).catch(()=>{});return true})()`) }
     const moved = await waitFor(state => idle(state) && JSON.stringify(state.game.player.location) === JSON.stringify(goal.tile), 'Normal leader floor movement did not complete', 90000)
-    const followed = await waitFor(state => idle(state) && JSON.stringify(state.npc.location) !== JSON.stringify(before.npc.location) &&
-      Math.abs(state.npc.location[0] - state.game.player.location[0]) + Math.abs(state.npc.location[1] - state.game.player.location[1]) <= 1,
+    const followed = await waitFor(state => idle(state) && sourceIdle(state) && JSON.stringify(state.npc.location) !== JSON.stringify(before.npc.location) && separation(state) <= nearRange + 2,
       'Same original Sogg did not follow through source collision to its declared spacing', 30000)
-    return { goal: goal.tile, before: before.npc.location, moved, followed }
+    const childStops = sourceMotion.slice(motionStart).filter(row => row.mapId === expectedMap && row.stopped && row.stoppedMode === 'run' && row.distance <= nearRange)
+    check(childStops.length > 0, `Source FOLLOW never stopped its running child inside the captured near range${nearRange}`)
+    return { goal: goal.tile, nearRange, finalActivationRange: nearRange + 2, childStops, before: before.npc.location, moved, followed }
+  }
+  async function positionForSpread() {
+    const goal = await evaluate(`(()=>{const client=globalThis.AGate._engine.client,p=client.player.base.location,npc=[...client.world.entityManager.entities.values()].find(row=>row.sourcePath===${JSON.stringify(SOGG)}),n=npc.base.location;
+      for(const [dx,dy] of [[0,2],[2,0],[0,-2],[-2,0],[2,2],[2,-2],[-2,2],[-2,-2]]){
+        const x=n.x+dx,y=n.y+dy,target=[x-Math.sign(dx)*6,y-Math.sign(dy)*6],tile=client.map.getTile(x,y);
+        if(!tile?.type||!tile.sprite||client.map.isTileBlocked(x,y)||client.map.isTileBlocked(...target))continue;
+        const route=client.map.pathFind.findPath(p,new p.constructor([x,y])),separation=client.map.pathFind.findPath(n,new p.constructor(target));
+        if(route.length<2||route.length>24||separation.length<2||separation.length>24)continue;
+        const b=tile.sprite.iso.getBounds(),canvas=document.querySelector('#render2d'),r=canvas.getBoundingClientRect(),s=client.scene.pixi.screen,boundary=new client.scene.pixi.renderer.events.rootBoundary.constructor(client.scene.pixi.stage);
+        for(const fy of [.5,.35,.65])for(const fx of [.5,.35,.65]){const px=b.x+b.width*fx,py=b.y+b.height*fy,screenX=Math.round(r.left+px*r.width/s.width),screenY=Math.round(r.top+py*r.height/s.height);
+          if(px>=0&&py>=0&&px<s.width&&py<s.height&&boundary.hitTest(px,py)===tile.sprite.iso&&document.elementFromPoint(screenX,screenY)===canvas)return{tile:[x,y],separationTarget:target,x:screenX,y:screenY}}
+      }return null})()`)
+    check(goal, 'No normal reachable leader floor yields an open source SO separation path in this region')
+    if (testInput) { report.inputs.push({ action: 'position-for-spread', kind: 'native-floor', ...goal }); click(goal) }
+    else { report.inputs.push({ action: 'position-for-spread', kind: 'client-intention', ...goal }); await evaluate(`globalThis.AGate._engine.client.movePlayerTo(${JSON.stringify(goal.tile)})`) }
+    const state = await waitFor(state => idle(state) && sourceIdle(state) && JSON.stringify(state.game.player.location) === JSON.stringify(goal.tile), 'Ordinary leader positioning for source SO did not finish')
+    check(separation(state) < 3, 'Source SO requires the normally moved leader inside the strict spread separation range')
+    return { goal, state }
   }
   function receive(snapshot: RendererValue) {
     const forbidden = new Set(['conversationId', 'journal', 'originalSocial', 'party', 'reaction', 'offeredOptions', 'leaderId', 'unspentPoints', 'attributes'])
@@ -237,19 +306,30 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
     } }
     inspect(snapshot)
     const placements = snapshot.managedNpcs?.objects?.filter((row: RendererValue) => row.id === SOGG)
-    if (snapshot.version !== 4 || snapshot.managedNpcs?.version !== 1 || placements?.length !== 1 ||
+    if (snapshot.version !== 5 || snapshot.managedNpcs?.version !== 1 || placements?.length !== 1 ||
         Object.keys(placements[0]).sort().join(',') !== 'id,location,mapId' ||
         snapshot.npcs.some((row: RendererValue) => row.id === SOGG) !== (placements[0].mapId === snapshot.mapId)) {
       privacyErrors.push('Observer received an incomplete original NPC world placement or an inactive-map pose')
+    }
+    const npc = snapshot.npcs.find((row: RendererValue) => row.id === SOGG)
+    if (npc) {
+      if (Object.keys(npc).sort().join(',') !== 'id,location,movement,sourcePose' || npc.movement !== null || !npc.sourcePose) privacyErrors.push('Source Sogg observer pose has competing movement or missing native frame metadata')
+      const previous = sourceMotion.at(-1), identity = JSON.stringify(npc)
+      const leader = snapshot.actors.find((row: RendererValue) => row.id === '0'), distance = leader ? Math.max(...npc.location.map((value: number, axis: number) => Math.abs(value - leader.location[axis]))) : null
+      if (previous?.identity !== identity && sourceMotion.length < 3000) sourceMotion.push({ revision: snapshot.revision, serverTime: snapshot.serverTime, mapId: snapshot.mapId,
+        location: npc.location, leaderLocation: leader?.location, distance, sourcePose: npc.sourcePose, identity,
+        stopped: previous?.mapId === snapshot.mapId && !!previous?.sourcePose?.animation && npc.sourcePose?.animation === null,
+        stoppedMode: previous?.sourcePose?.animation?.mode || null,
+        crossing: !!previous && previous.mapId === snapshot.mapId && JSON.stringify(previous.location) !== JSON.stringify(npc.location) })
     }
     observerSnapshots.push(snapshot); if (observerSnapshots.length > 1000) observerSnapshots.shift()
   }
   async function observe() {
     const session = await evaluate('globalThis.AGate._engine.client.options.authoritySession')
-    observer = io(session.url, { auth: { version: 4, token: session.observerToken }, transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true, timeout: 5000 })
+    observer = io(session.url, { auth: { version: 5, token: session.observerToken }, transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true, timeout: 5000 })
     observer.on('authority:snapshot', receive); observer.on('authority:presentation', () => privacyErrors.push('Observer received private presentation'))
     await new Promise<void>((resolve, reject) => { observer!.once('connect', resolve); observer!.once('connect_error', reject); observer!.connect() })
-    const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 4 })
+    const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 5 })
     check(joined?.ok && joined.role === 'observer', 'Original Sogg observer did not join'); receive(joined.snapshot)
   }
   async function reload() {
@@ -284,10 +364,26 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
     report.purchased = await waitFor(state => attribute(state, 'charisma') === 9 && state.game.character.unspentPoints === 4, 'Normal CH9 purchase did not spend exactly one CP')
     await talk(1); await reply(3, 41); report.joined = await reply(44, 73); await reply(74, null)
     report.activeFollower = await refreshCompanions(); check(report.activeFollower.game.companions.companions.some((row: RendererValue) => row.id === SOGG && row.ownerId === '0' && row.order === 'follow'), 'Source JO did not grant private same-NPC follow capability')
-    report.follow = await moveForFollow()
-    report.crossSectorFollow = await moveForFollow([84194, 90242])
+    report.follow = await moveForFollow([84201, 90250])
+    report.crossSectorFollow = report.follow
     check(Math.floor(report.crossSectorFollow.followed.game.player.location[1] / 64) === 1410 &&
       Math.floor(report.crossSectorFollow.followed.npc.location[1] / 64) === 1410, 'Both original actors must reach the adjacent sector before checkpoint restoration'); continuity(report.follow.followed)
+    report.spreadPosition = await positionForSpread()
+    await talk(79); await reply(82, 190); report.spreadReply = await reply(191, null)
+    report.spreadMovingCheckpoint = await sourceMovingCheckpoint()
+    report.spreadOut = await waitFor(state => idle(state) && sourceIdle(state) && separation(state) >= 3 && separation(state) <= 6 &&
+      JSON.stringify(state.npc.location) !== JSON.stringify(report.spreadPosition.state.npc.location), 'Original DLG191 SO did not finish its source separation child', 30000)
+    await pause(true); await checkpoint('save'); report.spreadCheckpoint = saved()
+    check((report.spreadCheckpoint.originalSocial.flags.find((row: RendererValue) => row.id === SOGG)?.npcFlags & 0x10) !== 0,
+      'Original DLG191 SO did not persist the source AiSpreadOut flag')
+    await pause(false)
+    report.spreadFollow = await moveForFollow([84196, 90247], 5)
+    await talk(79); await reply(82, 190); report.stayCloseReply = await reply(193, null)
+    await pause(true); await checkpoint('save'); report.stayCloseCheckpoint = saved()
+    check((report.stayCloseCheckpoint.originalSocial.flags.find((row: RendererValue) => row.id === SOGG)?.npcFlags & 0x10) === 0,
+      'Original DLG193 SC did not clear the saved source AiSpreadOut flag')
+    await pause(false)
+    report.stayCloseFollow = await moveForFollow([84194, 90245], 2)
     report.templeFollowerTravel = await travel(TEMPLE, [83, 98], 1321, ENTRANCES, true)
     report.templeFollower = await refreshCompanions()
     check(report.templeFollower.game.companions.companions.some((row: RendererValue) => row.id === SOGG && row.ownerId === '0' && row.order === 'follow'),
@@ -338,11 +434,21 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
       'Returning to temple did not render the restored dismissed migrant')
     await pause(true)
     report.final = await read(); continuity(report.final); check(!privacyErrors.length, privacyErrors[0]); report.observerSnapshots = observerSnapshots.length; report.privacyErrors = privacyErrors
-    check(walkingArtwork.length > 0, 'Original Sogg movement did not render its resolved source Walk artwork'); report.walkingArtwork = walkingArtwork
+    check(walkingArtwork.length > 0, 'Original Sogg SO did not render its resolved source Walk artwork')
+    check(runningArtwork.length > 0, 'Original Sogg FOLLOW did not render its exact source Run artwork')
+    check(sourceMotion.some(row => row.crossing && row.sourcePose?.animation && row.sourcePose.screenOffset.some((value: number) => value !== 0)),
+      'Source logical crossing never retained a nonzero native frame offset')
+    report.walkingArtwork = walkingArtwork; report.runningArtwork = runningArtwork
+    report.sourceMotion = sourceMotion.map(({ identity: _identity, ...row }) => row)
     if (screenshotPath) { const file = path.resolve(screenshotPath); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, (await contents.capturePage()).toPNG()); report.screenshotPath = file }
     report.ok = true
   } catch (error) { report.error = error instanceof Error ? error.message : String(error); report.state = last || await read().catch(() => null); report.privacyErrors = privacyErrors }
-  finally { observer?.removeAllListeners(); observer?.disconnect(); await evaluate('delete globalThis.__openArcanumSoggReference;delete globalThis.__openArcanumSoggArmorReference').catch(() => {}) }
+  finally {
+    observer?.removeAllListeners(); observer?.disconnect()
+    report.walkingArtwork = walkingArtwork; report.runningArtwork = runningArtwork
+    report.sourceMotion = sourceMotion.map(({ identity: _identity, ...row }) => row)
+    await evaluate('delete globalThis.__openArcanumSoggReference;delete globalThis.__openArcanumSoggArmorReference').catch(() => {})
+  }
   return report
 }
 module.exports = { runOriginalSoggSmoke }

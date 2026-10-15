@@ -97,20 +97,23 @@ function stateFixture() {
   const progression = new Progression(player as any, {version: 2, actorId: '16086.json', profile: 'neutral-human', baseline: {experiencePoints: 0, level: 1, unspentPoints: 5, attributes}})
   progression.bindQuests(new Map()); progression.bindEncounters({}, () => [])
   let followerState: unknown = null
+  let orderBatches: readonly (readonly unknown[])[] = []
   const state = new State({map, player, catalog: f.catalog, progression, targetIds: [npcPath], clockMs: () => engine.clockMs,
-    areaId: () => 1, npcName: () => 'Owned speaker', prepareFollowers: candidate => {
-      const before = followerState; return [{apply() {followerState = candidate}, rollback() {followerState = before}}]
+    areaId: () => 1, npcName: () => 'Owned speaker', prepareFollowers: (candidate, _script, orders) => {
+      const before = followerState, previousOrders = orderBatches
+      return [{apply() {followerState = candidate; orderBatches = [...previousOrders, structuredClone(orders)]},
+        rollback() {followerState = before; orderBatches = previousOrders}}]
     }})
   const engine = new Engine({host: {getObject: id => id === '0' ? {id, type: 'Pc'} : id === npcPath ? {id, type: 'Npc'} : null,
     isOff: () => false, prepareObjectWrites: () => ({apply() {}, rollback() {}}), emitPresentation() {}},
     resolver: {contentIdentity: 'owned-source-social-state', resolve: () => undefined}})
   const transaction = (action: (draft: ReturnType<OriginalConversationState['draft']>, script: import('../dist-types/shared/scripting/ScriptApi').ScriptTransactionDraft) => void) =>
     engine.prepareDraft(script => {const draft = state.draft(player, script); action(draft, script); for (const participant of draft.prepare()) script.enlist(participant)})
-  return {...f, state, engine, progression, player, npc, entities, transaction, follower: () => followerState}
+  return {...f, state, engine, progression, player, npc, entities, transaction, follower: () => followerState, orders: () => orderBatches}
 }
 const diagnostic = {dialogueId: 1, sourceEntry: 'owned/test.dlg', sourceProfile: 'owned-social-v1', sourceSha256: 'a'.repeat(64),
   recordId: 1, source: {offset: 0, line: 1, column: 1}, fieldIndex: 6, fieldOffset: 0}
-const effect = (kind: 'join' | 'wait' | 'dismiss' | 'combat' | 'reaction-delta', delta = 0): DialogueEffect => kind === 'join' ?
+const effect = (kind: 'join' | 'wait' | 'dismiss' | 'combat' | 'reaction-delta' | 'spread-out' | 'stay-close', delta = 0): DialogueEffect => kind === 'join' ?
   {kind, ignoreCapacity: false, successLine: 2, diagnostic} : kind === 'reaction-delta' ? {kind, delta, diagnostic} : {kind, diagnostic}
 
 test('source social facts use normal purchased CH, keep computed reaction43 and recruit the same owned NPC', () => {
@@ -126,6 +129,69 @@ test('source social facts use normal purchased CH, keep computed reaction43 and 
   f.transaction(draft => {assert.equal(draft.facts(npcPath,0).charisma,9); assert.equal(draft.facts(npcPath,0).reaction,43)
     assert.deepEqual(draft.effect(npcPath,effect('join')),{kind:'admitted'}); assert.equal(draft.leaderId(npcPath),'0')}).commit()
   assert.equal(f.state.party.leaderId(npcPath),'0'); assert.strictEqual(f.entities.get(NPC),f.npc); assert.notDeepEqual(f.state.snapshot(),before)
+})
+
+test('SO stages its flag before one scheduling request and repeated SO cannot retry until SC clears it', () => {
+  const f = stateFixture(), flags = (f.npc.npc as any).flags
+  f.transaction(draft => draft.effect(npcPath, effect('join'))).commit()
+  const before = f.orders().length, pending = f.transaction(draft => draft.effect(npcPath, effect('spread-out')))
+  assert.equal(flags.has('AiSpreadOut'), false, 'preparation cannot change the live source flag')
+  assert.equal(f.orders().length, before)
+  pending.commit()
+  assert.equal(flags.has('AiSpreadOut'), true)
+  assert.deepEqual(f.orders().at(-1), [{id: npcPath, kind: 'spread-out', leaderId: '0'}])
+  f.transaction(draft => draft.effect(npcPath, effect('spread-out'))).commit()
+  assert.equal(f.orders().length, before + 1)
+  f.transaction(draft => draft.effect(npcPath, effect('stay-close'))).commit()
+  assert.equal(flags.has('AiSpreadOut'), false)
+  assert.equal(f.orders().length, before + 1, 'SC cannot replace or cancel a previously scheduled goal')
+  f.transaction(draft => draft.effect(npcPath, effect('spread-out'))).commit()
+  assert.equal(f.orders().length, before + 2)
+})
+
+test('source orders capture the leader at the effect, keep ordered requests and retain a failed no-leader flag', () => {
+  const f = stateFixture()
+  f.transaction(draft => {
+    draft.effect(npcPath, effect('spread-out'))
+    draft.effect(npcPath, effect('stay-close'))
+    draft.effect(npcPath, effect('join'))
+    draft.effect(npcPath, effect('spread-out'))
+  }).commit()
+  assert.deepEqual(f.orders().at(-1), [{id: npcPath, kind: 'spread-out', leaderId: null}, {id: npcPath, kind: 'spread-out', leaderId: '0'}])
+  assert.equal((f.npc.npc as any).flags.has('AiSpreadOut'), true)
+  const unaffiliated = stateFixture()
+  unaffiliated.transaction(draft => draft.effect(npcPath, effect('spread-out'))).commit()
+  assert.equal(unaffiliated.state.party.leaderId(npcPath), null)
+  assert.equal((unaffiliated.npc.npc as any).flags.has('AiSpreadOut'), true)
+  unaffiliated.transaction(draft => draft.effect(npcPath, effect('spread-out'))).commit()
+  assert.equal(unaffiliated.orders().length, 1)
+})
+
+test('late source-order faults roll back flag descriptors, requests, party state and world RNG together', () => {
+  const f = stateFixture(), before = f.state.snapshot(), scriptBefore = f.engine.snapshot(), flags = (f.npc.npc as any).flags._set
+  const pending = f.engine.prepareDraft(script => {
+    const draft = f.state.draft(f.player, script)
+    script.random(1, 100); draft.effect(npcPath, effect('join')); draft.effect(npcPath, effect('spread-out'))
+    for (const participant of draft.prepare()) script.enlist(participant)
+    script.enlist({apply() {throw new Error('Owned late order fault')}, rollback() {}})
+  })
+  assert.throws(() => pending.commit(), /Owned late order fault/)
+  assert.deepEqual(f.state.snapshot(), before); assert.deepEqual(f.engine.snapshot(), scriptBefore)
+  assert.strictEqual((f.npc.npc as any).flags._set, flags); assert.deepEqual(f.orders(), [])
+})
+
+test('the spread flag restores independently of a queued AI goal, including a failed scheduling attempt', () => {
+  const f = stateFixture(), clean = f.state.snapshot()
+  f.transaction(draft => draft.effect(npcPath, effect('spread-out'))).commit()
+  const saved = f.state.snapshot()
+  assert.equal(saved.flags[0]!.npcFlags & 16, 16)
+  for (const participant of f.state.prepareRestore(clean).participants) participant.apply()
+  assert.equal((f.npc.npc as any).flags.has('AiSpreadOut'), false)
+  const restored = f.state.prepareRestore(saved)
+  for (const participant of restored.participants) participant.apply()
+  assert.equal((f.npc.npc as any).flags.has('AiSpreadOut'), true)
+  for (const participant of [...restored.participants].reverse()) participant.rollback()
+  assert.deepEqual(f.state.snapshot(), clean)
 })
 
 test('social effects, membership flags, RE and follower participant roll back with a later authority fault', () => {

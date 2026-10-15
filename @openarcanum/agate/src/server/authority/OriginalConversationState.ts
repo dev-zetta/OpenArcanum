@@ -14,6 +14,7 @@ import { authorityEntities } from './AuthorityWorldScope'
 import { prepareOwnWrites, validateOwnership } from './InventoryOwnership'
 import type CharacterProgression from './CharacterProgression'
 import type ScriptEngine from '../../shared/scripting/ScriptEngine'
+import type { OriginalFollowerOrder } from './OriginalFollowerPolicy'
 
 interface SocialFlags { readonly id: string; readonly npcFlags: number; readonly critterFlags2: number }
 export interface OriginalConversationSnapshot {
@@ -25,10 +26,10 @@ interface Options {
   clockMs(): number
   areaId(entity: AuthorityEntity): number
   npcName(id: string): string
-  prepareFollowers(party: PartySnapshot, script: ScriptTransactionDraft): readonly PreparedScriptParticipant[]
+  prepareFollowers(party: PartySnapshot, script: ScriptTransactionDraft, orders: readonly OriginalFollowerOrder[]): readonly PreparedScriptParticipant[]
 }
 const NPC_MEMBERSHIP = 8 | 32 | 1024
-const NPC_MUTABLE = NPC_MEMBERSHIP | 65536
+const NPC_MUTABLE = NPC_MEMBERSHIP | 16 | 65536
 const CRITTER_MUTABLE = 0x01000000
 const npcBits = [[8, 'AiWaitHere'], [16, 'AiSpreadOut'], [32, 'Jilted'], [1024, 'ForcedFollower'], [65536, 'CheckLeader']] as const
 function unsupported(detail: string): never { throw new Error(`Unsupported original social state: ${detail}`) }
@@ -176,7 +177,7 @@ export default class OriginalConversationState implements OriginalConversationWo
     const writes = prepareOwnWrites([[this, 'flags', Object.freeze(flags)], ...this.flagWrites(flags)])
     return { party: party.candidate, participants: [party, reaction, writes] as readonly PreparedScriptParticipant[] }
   }
-  private prepareState(party: PartyMembershipDraft, reaction: OriginalReactionDraft, flags: { id: string; npcFlags: number; critterFlags2: number }[], script: ScriptTransactionDraft) {
+  private prepareState(party: PartyMembershipDraft, reaction: OriginalReactionDraft, flags: { id: string; npcFlags: number; critterFlags2: number }[], script: ScriptTransactionDraft, orders: readonly OriginalFollowerOrder[] = []) {
     const candidate = party.snapshot()
     for (const row of flags) {
       const member = candidate.members.find(member => member.id === row.id)!
@@ -184,7 +185,7 @@ export default class OriginalConversationState implements OriginalConversationWo
     }
     for (const effect of reaction.effects()) { const row = flags.find(row => row.id === effect.npcId)!; row.npcFlags = (row.npcFlags | effect.npcFlagsOr) >>> 0; row.critterFlags2 = (row.critterFlags2 | effect.critterFlags2Or) >>> 0 }
     const writes = prepareOwnWrites([[this, 'flags', Object.freeze(flags.map(row => Object.freeze(row)))], ...this.flagWrites(flags)])
-    const followers = JSON.stringify(candidate) === JSON.stringify(this.party.snapshot()) ? [] : this.options.prepareFollowers(candidate, script)
+    const followers = !orders.length && JSON.stringify(candidate) === JSON.stringify(this.party.snapshot()) ? [] : this.options.prepareFollowers(candidate, script, orders)
     return [party.prepare(), reaction.prepare(), writes, ...followers]
   }
   dueWaits(): readonly string[] { return this.party.dueWaits(this.options.clockMs()) }
@@ -211,6 +212,7 @@ export default class OriginalConversationState implements OriginalConversationWo
     if (actor !== this.options.player) unsupported('only the registered player may prepare a social transaction')
     const party = this.party.draft(), reaction = this.reaction.draft(), pcId = actor.id
     const flags = this.flags.map(row => ({ ...row }))
+    const orders: OriginalFollowerOrder[] = []
     let open = true
     const check = (id: string) => { if (!open || !this.targets.has(id)) unsupported('expired draft or unreviewed target'); this.npcStats(id); this.pcStats() }
     const facts = (id: string, dialogueFlags: number): OriginalDialogueFacts => {
@@ -253,11 +255,21 @@ export default class OriginalConversationState implements OriginalConversationWo
           return
         }
         if (effect.kind === 'stay-close') { const row = flags.find(row => row.id === id)!; row.npcFlags = (row.npcFlags & ~16) >>> 0; return }
+        if (effect.kind === 'spread-out') {
+          const row = flags.find(row => row.id === id)!
+          // Original SO sets the bit before asking the scheduler. A refused
+          // request retains it; repeating SO cannot retry until SC clears it.
+          if (!(row.npcFlags & 16)) {
+            row.npcFlags = (row.npcFlags | 16) >>> 0
+            orders.push(Object.freeze({ id, kind: 'spread-out', leaderId: party.leaderId(id) }))
+          }
+          return
+        }
         unsupported(`row${effect.diagnostic.recordId} operation ${effect.kind}`)
       },
       prepare: () => {
         if (!open) unsupported('expired draft')
-        const participants = this.prepareState(party, reaction, flags, script)
+        const participants = this.prepareState(party, reaction, flags, script, orders)
         open = false; return participants
       },
       discard: () => { open = false; reaction.discard() },

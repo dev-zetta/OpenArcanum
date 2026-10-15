@@ -18,7 +18,7 @@ The new armory at `(2, 3)` holds a sword, a two-handed axe, leather armor and a 
 
 The separate [Combat workshop](examples/combat-workshop/README.md) runs with `npm run start:combat`. Equip the armory gear, draw a weapon, approach the opponent and attack from the Combat panel. The server resolves hits, Dodge, HP/fatigue, critical chances, recovery and once-only encounter XP; the hybrid AI pursues and strikes through the same service. Pause and checkpoints preserve pending attacks and RNG. Original formulas are combined with an explicitly owned critical-outcome profile; see [combat coverage and gaps](docs/COMBAT.md).
 
-The [Travel workshop](examples/travel-workshop/README.md) runs with `npm run start:travel`. It connects camp and expedition in the same server/client session, retaining real actor/item instances, equipment, quests, combat consequences, timers and each map's AI. Return with the guardian's relic, move it into camp storage or drop it on either map, and restore a checkpoint across maps. Original Scenery Use scripts can stage verified numeric-map teleports. Current checkpoints require schema 17 / rules v23; see [travel coverage and remaining work](docs/TRAVEL.md).
+The [Travel workshop](examples/travel-workshop/README.md) runs with `npm run start:travel`. It connects camp and expedition in the same server/client session, retaining real actor/item instances, equipment, quests, combat consequences, timers and each map's AI. Return with the guardian's relic, move it into camp storage or drop it on either map, and restore a checkpoint across maps. Original Scenery Use scripts can stage verified numeric-map teleports. Current checkpoints require schema 18 / rules v24; see [travel coverage and remaining work](docs/TRAVEL.md).
 
 The [Character creation workshop](examples/creation-workshop/README.md) runs with `npm run start:creation`. Choose among the original eight races and twelve legal race/gender combinations, name your character, select an owned portrait and allocate up to five starting points. The server validates the build and supplies previews, then uses the accepted character for the same quest, equipment, combat and map-travel loop. Racial/gender effects, reachable attribute caps, name, portrait and purchases survive world checkpoints; six owned body families render the chosen physical identity. Backgrounds, starting money/items, skill/spell/technology purchases and original presets remain unfinished. See [creation rules and executable evidence](docs/CHARACTER_CREATION.md).
 
@@ -27,8 +27,8 @@ With compatible locally converted data, **Start local map** launches a private h
 Original Sogg can now accompany the player through Shrouded Hills temple stairs.
 Waiting or dismissed followers remain on their current map, including after a
 fresh server/client load. Transfers preserve instance and inventory identity,
-use safe connected arrivals, and roll back together on faults. Protocol 4 and
-schema 17 / rules v23 include the complete managed NPC world partition; see
+use safe connected arrivals, and roll back together on faults. Protocol 5 and
+schema 18 / rules v24 include the complete managed NPC world partition; see
 [travel and its remaining limits](docs/TRAVEL.md).
 
 Original SCR files now import into editable, named TypeScript functions through the [scripting SDK and workflow](docs/SCRIPTING.md). The local archive's 2,399 scripts compile with TS7; runtime support remains a bounded kernel. A verified Bates guard heartbeat runs on the server, and a separate owned scripted door exercises veto/default behavior, saved state, idle scheduling and dynamically loaded client messages. Retail-derived TS and symbol catalogs remain private local data.
@@ -39,18 +39,21 @@ with privately imported source SCR 1644, override 2102 and original DLG/MES text
 The source PC starts at Charisma 8; after Sogg refuses, an ordinary Character
 Point purchase raises it to 9 and enables the original recruitment reply.
 Wait, Unwait, dismissal and rejoining update authoritative membership, reaction
-memory and the same NPC's hybrid Follow behavior. Owner-only replies and Close
+memory and the same NPC's source Follow behavior. Owner-only replies and Close
 commit through the script transaction; idle wait expiry uses the saved clock.
 An actual-source headless witness covers recruitment, walking and same/fresh-host
 restoration with accelerated approaches and time. Native Linux acceptance also
 passes, including rendered source walking and private dialogue. The complete
-1,425-test regression suite, 116 UI cases and production build pass; focused
+1,525-test regression suite, 116 UI cases and production build pass; focused
 follow-up tests cover mixed-owner sessions and expired Close capabilities.
 Checkpoint restoration now places the player and opted-in NPCs atomically,
 preserving sector membership even when both restore across the same boundary
 and allowing validated nonblocking corpses; see [placement and transfer groundwork](docs/TRAVEL.md#atomic-placement-and-follower-transfer-groundwork).
-Follower travel, barter, the NPC sheet, spread-out orders, the wine script's item
-destruction and full campaign coverage remain unfinished.
+Original [Follow, Spread Out and Stay Close](docs/ORIGINAL_FOLLOWERS.md) now use
+explicit source scheduling and recovered Walk/Run frame motion. Pending goals,
+paths, frame deadlines and sub-tile offsets survive schema18/rules v24 checkpoints.
+Barter, the NPC sheet, follower combat, the wine script's item destruction and
+full campaign coverage remain unfinished.
 
 The [original-region pipeline](docs/ORIGINAL_REGIONS.md) stages real Shrouded
 Hills and Panarii temple sectors from original PRP/SEC/MOB/PRO records, retaining
@@ -64,10 +67,10 @@ Complete campaign simulation remains unfinished; generated retail content stays 
 The first [hybrid NPC AI slice](docs/AI.md) uses Utility selection and small
 behavior trees for the owned patroller's return-to-post, patrol and waits.
 The server owns its movement, collision, cancellation and saved task progress.
-Protocol 4 and checkpoint schema 17 / rules v23 include opted-in NPC state.
+Protocol 5 and checkpoint schema 18 / rules v24 include opted-in NPC state.
 The same pre-owned patroller now accepts private owner-only Follow, Wait and
 Patrol orders, with saved order/spacing behavior. Companion validation passes automated and native Linux checks.
-The bounded original Sogg recruitment slice uses AI state v5; full follower
+The bounded original Sogg recruitment and source-motion slice uses AI state v6; full follower
 behavior, retail combat and original AI fidelity remain ahead.
 [AI research](docs/AI_RESEARCH.md) explains the choice.
 
@@ -87,7 +90,7 @@ Perception, stealth and hostility remain unfinished.
 The sentinel now accepts owner-only Follow/Wait/Patrol orders and can open
 supported ordinary doors when its authored AI packet permits it. Unlock and
 Use hooks execute with NPC identities and transactional rollback. Current
-checkpoints use schema 17 / rules v23. The preceding NPC door delivery passed
+checkpoints use schema 18 / rules v24. The preceding NPC door delivery passed
 automated and native Linux checks; see [NPC door traversal](docs/AI.md#npc-door-traversal).
 
 | Area | Present in the source | Work remaining |
@@ -104,7 +107,7 @@ The renewed design is an **MMORPG-oriented, server-authoritative engine**. The f
 
 Read the [game pitch](docs/GAME_PITCH.md) and [feature roadmap](docs/FEATURE_ROADMAP.md) for the roleplaying promise, 47 feature families, current gaps and acceptance milestones. The local server controls one actor's movement and narrow door and inventory interactions. Take, Take All and Put require fresh private inspection, supported whole Generic/standalone Key behavior and explicitly known actor ownership. [Key-authorized doors and containers](docs/KEYS.md) check actual possession before approach and on arrival; container inspection and each transfer check again. Access preserves the key and lock flag. Key access requires an explicit authored support declaration because the historical converter discarded original script references. Original Bates locks and unknown actor inventory remain intact.
 
-Current schema 17 / rules v23 checkpoints store position, managed door poses, verified ownership, supported ground placement, authored quest status and consistent character progression, including inventory gaps and a key-opened door after the key is put away. They also include opted-in NPC poses/tasks, script state, RNG, logical timers and the original social party/reaction/flag ledger. Older schemas and rule versions reject; development-save migrations are not maintained. A fixed reachable-key chain constrains which locked-container contents can move. Complete character statistics, original NPC/campaign simulation, original quests and complete calendar state still need persistence. A fresh host starts at the development spawn until **Load checkpoint** is selected. Lock picking, keyrings, party key sharing, stacks, junk piles, decay and original item scripts remain unfinished. [Ground pickup and dropping](docs/GROUND_ITEMS.md) support the explicitly authored whole Generic pebble; the token, keepsake and key keep their prior rules. [Dialogue and quests](docs/DIALOGUE_QUESTS.md) cover the owned guide and bounded original Sogg slice. [Progression](docs/PROGRESSION.md) uses reviewed XP thresholds and level-up point awards. [Attribute purchases](docs/ATTRIBUTES.md) support declared character profiles; backgrounds, remaining equipment effects, other point purchases, remaining script operations, full rewards and co-op conversation remain ahead. Door poses switch directly to the committed frame; original opening animation, playable co-op and complete campaign saves remain ahead.
+Current schema 18 / rules v24 checkpoints store position, managed door poses, verified ownership, supported ground placement, authored quest status and consistent character progression, including inventory gaps and a key-opened door after the key is put away. They also include opted-in NPC poses/tasks, script state, RNG, logical timers and the original social party/reaction/flag ledger. Older schemas and rule versions reject; development-save migrations are not maintained. A fixed reachable-key chain constrains which locked-container contents can move. Complete character statistics, original NPC/campaign simulation, original quests and complete calendar state still need persistence. A fresh host starts at the development spawn until **Load checkpoint** is selected. Lock picking, keyrings, party key sharing, stacks, junk piles, decay and original item scripts remain unfinished. [Ground pickup and dropping](docs/GROUND_ITEMS.md) support the explicitly authored whole Generic pebble; the token, keepsake and key keep their prior rules. [Dialogue and quests](docs/DIALOGUE_QUESTS.md) cover the owned guide and bounded original Sogg slice. [Progression](docs/PROGRESSION.md) uses reviewed XP thresholds and level-up point awards. [Attribute purchases](docs/ATTRIBUTES.md) support declared character profiles; backgrounds, remaining equipment effects, other point purchases, remaining script operations, full rewards and co-op conversation remain ahead. Door poses switch directly to the committed frame; original opening animation, playable co-op and complete campaign saves remain ahead.
 
 The owned neutral-human character now has [server-enforced carrying capacity](docs/WEIGHT.md). An empty Strength-8 actor can carry the 4,000-stone Workshop ballast; taking another stone rejects atomically. A Strength purchase raises capacity to 4,500. Private inventory shows weight and encumbrance; Take, Take All and Pickup enforce the limit, and checkpoints validate it against the saved build. Original encumbrance speed/fatigue effects remain ahead.
 

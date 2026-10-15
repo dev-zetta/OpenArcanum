@@ -84,9 +84,9 @@ function fixture() {
     async addMap(map) { map.rootGroup.visible = true; stage.addChild(map.rootGroup) },
     async addEntity(entity, target) { const sprite = entity.visual?.classes.current?.sprite; if (sprite) target.addChild(sprite.iso) },
     sortGroup() {}, setCameraLocation() {} }
-  const snapshot = (revision = 1, activeMap = home, roster = projection(), epoch = activeMap === home ? 1 : 2): any => ({ version: 4, revision, mutationRevision: revision,
+  const snapshot = (revision = 1, activeMap = home, roster = projection(), epoch = activeMap === home ? 1 : 2): any => ({ version: 5, revision, mutationRevision: revision,
     mapId: activeMap, mapEpoch: epoch, travel: { mapIds: [home, temple], targets: [] }, scriptEpoch: epoch,
-    managedNpcs: roster, scriptObjects: [], npcs: roster.objects.filter(row => row.mapId === activeMap).map(row => ({ id: row.id, location: [...row.location], movement: null })),
+    managedNpcs: roster, scriptObjects: [], npcs: roster.objects.filter(row => row.mapId === activeMap).map(row => ({ id: row.id, location: [...row.location], movement: null, sourcePose: null })),
     actors: [{ id: '0', location: [2, 5], movement: null, lastCommand: null }], pause: { supported: true, paused: false } })
   client.authorityState = snapshot()
   for (const name of ['World:ConversationTargetsUpdated', 'Player:ScriptMessage', 'World:TravelUpdated']) events.on(name, value => publications.push([name, value]))

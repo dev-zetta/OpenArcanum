@@ -23,7 +23,7 @@ Scenery with a recovered Use attachment is now an interaction target, allowing o
 
 One reciprocal world ownership ledger covers the declared maps. A real item can be carried from one map into a container on another. Supported portable Generic objects can be dropped and picked up on either map; their original source ID, prototype and `invLocation` remain fixed while their current ground map changes. Invisible held objects retain their authored home geometry. Public item projections include only the active floor objects; the requesting owner receives inventory contents privately.
 
-Checkpoints require **schema 17** and rules **v23**. `mapId` identifies the saved active map. Door, ownership, quest, equipment, progression, combat, script and opted-in `originalSocial` records cover the whole world. Multi-map ownership rows include `groundMapId` (null when held); AI state is always `{version: 2, maps: [{mapId, state}]}`, including single-map worlds. Dynamic original followers use AI v5, while ordinary authored AI retains v4. Candidate geometry, NPC positions, reservations, restored Off/life state, party/reaction/flag agreement and actor placement are checked before a synchronous commit. Earlier schemas and rule versions are incompatible.
+Checkpoints require **schema 18** and rules **v24**. `mapId` identifies the saved active map. Door, ownership, quest, equipment, progression, combat, script and opted-in `originalSocial` records cover the whole world. Multi-map ownership rows include `groundMapId` (null when held); AI state is always `{version: 2, maps: [{mapId, state}]}`, including single-map worlds. Dynamic original followers use AI v6, while ordinary authored AI retains v4. Candidate geometry, NPC positions, reservations, restored Off/life state, party/reaction/flag agreement and actor placement are checked before a synchronous commit. Earlier schemas and rule versions are incompatible.
 
 Protocol is **4**. Travel-world snapshots add `mapEpoch`, the fixed map registry and active exit/Scenery targets. Every travel-world command includes the current epoch; stale-map intentions consume their command ID and fail with `STALE_MAP`. Travel and checkpoint load rotate map and script epochs, clearing stale private capabilities and presentation events. Every snapshot includes a complete `managedNpcs` v1 roster containing only stable object IDs, current map IDs and poses; party ownership and dialogue remain private.
 
@@ -63,7 +63,7 @@ This fixes separately prepared sector-map clones losing the player's membership
 when both the PC and Sogg restore across the same sector boundary. The actual
 original-region witness saves both actors in the adjacent sector and verifies
 fresh-host reciprocal registration, waiting state and character purchases.
-Schema 17 / rules v23 adds a complete world AI partition. Restoring can assign an existing dynamic NPC to a different map before its service registry is committed.
+Schema 18 / rules v24 adds a complete world AI partition. Restoring can assign an existing dynamic NPC to a different map before its service registry is committed.
 
 `AuthorityAi.prepareFollowerTransfers` adds a batch registry transaction for
 several existing followers, including same-map relocation. It captures each
@@ -98,17 +98,17 @@ Our retained instances, separate safe arrivals, fixed invisible held coordinates
 and complete rollback are explicit modern engine policies. Original arrival
 scripts/AI timing and Wine behavior parity remain unverified. The current live
 profile supports direct followers of the controlled PC; nested NPC-led party AI,
-unconscious follower waiting during transfer, Spread Out, follower combat and
+unconscious follower waiting during transfer, follower combat and
 other recruitment profiles remain future work.
 
 ## Follower delivery validation
 
-The complete Node regression suite passes **1,463 tests**. New owned cases
+The complete Node regression suite passes **1,525 tests**. New owned cases
 cover multiple travellers, waiting subtrees, connected/blocked arrivals,
 pending join/Wait/dismiss plus teleport, same-map relocation, exact rollback,
 replay/cancellation, malformed world partitions, migrated pending-door restore,
 stale projection rejection and inactive-map rendering. TS7 7.0.2 checks all
-632 authored source/declaration files and compiles all 2,399 private retail
+644 authored source/declaration files and compiles all 2,399 private retail
 scripts; the rendered UI suite passes 116 cases / 1,000 assertions.
 
 The private source host witness exercises normal CH8 refusal and CH9 purchase,

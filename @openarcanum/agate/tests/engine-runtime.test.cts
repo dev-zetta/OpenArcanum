@@ -1496,7 +1496,7 @@ test('authority snapshots alone change occupancy; renderer time only moves the s
     client.applyAuthoritySnapshot(walking)
     return { id: 1, status: 'accepted', path }
   } }
-  const snapshot = (revision, location, movement, status) => ({ version: 4, revision, mutationRevision: revision, mapId: 'fixture', managedNpcs: { version: 1, objects: [] }, npcs: [], actors: [{
+  const snapshot = (revision, location, movement, status) => ({ version: 5, revision, mutationRevision: revision, mapId: 'fixture', managedNpcs: { version: 1, objects: [] }, npcs: [], actors: [{
     id: '0', location, movement, lastCommand: { id: 1, status }
   }] })
   const walking = snapshot(1, [2, 2], { commandId: 1, path, index: 0, elapsedMs: 500, durationMs: 1000 }, 'accepted')
@@ -1535,7 +1535,7 @@ function doorReplica() {
   Object.assign(door, { map: client.map })
   client.authority = {}
   const snapshot = ({ revision = 1, mutationRevision = revision, location = [2, 2], open = false, movement = null, lastCommand = null } = {}) => ({
-    version: 4, mapId: 'fixture', revision, mutationRevision, managedNpcs: { version: 1, objects: [] }, npcs: [],
+    version: 5, mapId: 'fixture', revision, mutationRevision, managedNpcs: { version: 1, objects: [] }, npcs: [],
     doors: [{ id: door.sourcePath, kind: 'door', label: 'Door', location: [4, 2],
       open, locked: false, usable: true, closedFrame: 0, openFrame: 6 }],
     actors: [{ id: '0', location, movement, lastCommand }]
@@ -3354,7 +3354,7 @@ test('the authored client module handles private messages with local data and re
   const messages = []
   client.events.on('Player:ScriptMessage', message => messages.push(message))
   const snapshot = epoch => ({ scriptEpoch: epoch, managedNpcs: { version: 1, objects: [] } })
-  const packet = (epoch, sequence, text = 'Authored private message') => ({ version: 4, epoch, sequence, revision: 1, type: 'message', text, targetId: 'scripted-door' })
+  const packet = (epoch, sequence, text = 'Authored private message') => ({ version: 5, epoch, sequence, revision: 1, type: 'message', text, targetId: 'scripted-door' })
   client.applyAuthoritySnapshot(snapshot(1))
   assert.equal(client.scriptMessage, null, 'joining initializes local state without replaying a message')
   client.receiveScriptPresentation(packet(1, 1))
@@ -3518,7 +3518,7 @@ function movingNpcReplica() {
   client.scene = { roofLayer: { isCovered: () => false }, stop() {} }
   client.guiManager = { setEntityVisibility() {} }
   client.initializeClientScripts = () => {}
-  const pose = (location = [8, 10], movement = null) => ({ id, location, movement })
+  const pose = (location = [8, 10], movement = null) => ({ id, location, movement, sourcePose: null })
   const state = (npcs = [pose()], changes = {}) => ({ ...snapshot(changes), scriptEpoch: 1, scriptObjects: [], npcs, ...changes })
   return { ...replica, entity, sprite, positions, animations, ticks, flags, pose, state, id }
 }
@@ -3571,7 +3571,7 @@ test('a queued combat reward refresh is discarded on restored combat epochs and 
 
 test('authoritative NPC tile occupancy and interpolated animation have separate owners', async () => {
   const { client, entity, sprite, positions, animations, ticks, pose, state, apply, crossings } = movingNpcReplica()
-  apply(state([pose([8, 10], { from: [8, 10], to: [9, 10], elapsedMs: 125, durationMs: 500 })]))
+  apply(state([pose([8, 10], { from: [8, 10], to: [9, 10], elapsedMs: 125, durationMs: 500, mode: 'walk' })]))
   await client.npcVisualReady
   assert.equal(entity.authoritativeNpc, true, 'legacy render and AI pose updates must be bypassed')
   assert.equal(entity.visual.classes.current.animation, 'Walk')
@@ -3608,7 +3608,7 @@ test('autonomous door and NPC snapshots apply committed art before doorway occup
   apply(state([pose([3, 2])], { revision: 2, mutationRevision: 2, lastCommand: command }))
   await client.npcVisualReady
   assert.equal(client.map.isTileBlocked(4, 2), true)
-  apply(state([pose([3, 2], { from: [3, 2], to: [4, 2], elapsedMs: 100, durationMs: 2000 })],
+  apply(state([pose([3, 2], { from: [3, 2], to: [4, 2], elapsedMs: 100, durationMs: 2000, mode: 'walk' })],
     { revision: 3, mutationRevision: 3, open: true, lastCommand: command }))
   await client.npcVisualReady
   assert.equal(frames.at(-1), 6)
@@ -3635,7 +3635,7 @@ test('autonomous door and NPC snapshots apply committed art before doorway occup
 
 test('NPC pause freezes displayed movement and frames while preserving inherited Off and roof coverage', async () => {
   const { client, entity, sprite, positions, ticks, flags, pose, state, apply } = movingNpcReplica()
-  apply(state([pose([8, 10], { from: [8, 10], to: [9, 10], elapsedMs: 200, durationMs: 500 })],
+  apply(state([pose([8, 10], { from: [8, 10], to: [9, 10], elapsedMs: 200, durationMs: 500, mode: 'walk' })],
     { pause: { supported: true, paused: true } }))
   await client.npcVisualReady
   client.authorityReceivedAt = performance.now() - 600000
@@ -3658,7 +3658,7 @@ test('NPC pause freezes displayed movement and frames while preserving inherited
 test('NPC identity and map bounds are checked before any NPC occupancy change', () => {
   const { client, entity, pose, state, crossings } = movingNpcReplica()
   for (const npcs of [[{ ...pose(), id: 'unknown' }], [pose([64, 10])],
-    [pose([63, 10], { from: [63, 10], to: [64, 10], elapsedMs: 1, durationMs: 500 })]]) {
+    [pose([63, 10], { from: [63, 10], to: [64, 10], elapsedMs: 1, durationMs: 500, mode: 'walk' })]]) {
     assert.throws(() => client.applyAuthoritySnapshot(state(npcs)), /NPC identity|outside the loaded map/)
     assert.deepEqual(crossings, [])
     assert.deepEqual([entity.base.location.x, entity.base.location.y], [8, 10])
@@ -3675,7 +3675,7 @@ test('loading a new epoch during an NPC atlas change reconciles the restored pos
     loads.push(visual.animation)
     if (loads.length === 1) await new Promise<void>(resolve => { release = resolve })
   }
-  apply(state([pose([8, 10], { from: [8, 10], to: [9, 10], elapsedMs: 20, durationMs: 500 })]))
+  apply(state([pose([8, 10], { from: [8, 10], to: [9, 10], elapsedMs: 20, durationMs: 500, mode: 'walk' })]))
   const pending = client.npcVisualReady
   client.interactionState = { targetId: id }
   apply(state([pose([10, 10])], { revision: 3, scriptEpoch: 2 }))
@@ -3704,7 +3704,7 @@ test('a failed obsolete NPC atlas request cannot fault a restored epoch or a sto
       requests++
       if (requests === 1) await new Promise<void>((_resolve, no) => { reject = no })
     }
-    apply(state([pose([8, 10], { from: [8, 10], to: [9, 10], elapsedMs: 20, durationMs: 500 })]))
+    apply(state([pose([8, 10], { from: [8, 10], to: [9, 10], elapsedMs: 20, durationMs: 500, mode: 'walk' })]))
     const pending = client.npcVisualReady
     if (stopping) client.stop()
     else apply(state([pose([10, 10])], { revision: 3, scriptEpoch: 2 }))

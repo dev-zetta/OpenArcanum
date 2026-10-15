@@ -82,15 +82,15 @@ async function runNpcDoorsSmoke(contents: WebContents, { timeout = 119000, testI
   }
   async function connectObserver() {
     const session = await evaluate('globalThis.AGate._engine.client.options.authoritySession')
-    observer = io(session.url, { auth: { version: 4, token: session.observerToken }, transports: ['websocket'],
+    observer = io(session.url, { auth: { version: 5, token: session.observerToken }, transports: ['websocket'],
       reconnection: false, autoConnect: false, forceNew: true, timeout: 5000 })
     observer.on('authority:snapshot', value => { snapshots.push(value); if (snapshots.length > 512) snapshots.shift() })
     observer.on('authority:presentation', value => privateMessages.push(value))
     await bounded(new Promise<void>((resolve, reject) => {
       observer!.once('connect', resolve); observer!.once('connect_error', reject); observer!.connect()
     }))
-    const joined = await bounded(observer.timeout(5000).emitWithAck('authority:join', { version: 4 }))
-    check(joined?.ok && joined.version === 4 && joined.role === 'observer', 'AI observer failed to join')
+    const joined = await bounded(observer.timeout(5000).emitWithAck('authority:join', { version: 5 }))
+    check(joined?.ok && joined.version === 5 && joined.role === 'observer', 'AI observer failed to join')
     snapshots.push(joined.snapshot)
   }
   async function convergence(state: RendererValue) {
@@ -164,7 +164,7 @@ async function runNpcDoorsSmoke(contents: WebContents, { timeout = 119000, testI
     check(checkpointPath && fs.existsSync(checkpointPath), 'NPC door smoke checkpoint is absent')
     const value = JSON.parse(fs.readFileSync(checkpointPath!, 'utf8'))
     const brain = value.ai?.maps?.[0]?.state?.brains?.find(row => row.id === SENTINEL_ID)
-    check(value.version === 17 && value.ai?.version === 2 && value.ai.maps?.[0]?.state?.version === 4 && brain, 'Checkpoint omitted versioned NPC door state')
+    check(value.version === 18 && value.ai?.version === 2 && value.ai.maps?.[0]?.state?.version === 4 && brain, 'Checkpoint omitted versioned NPC door state')
     return { clockMs: value.ai.maps[0].state.clockMs, brain, door: value.doors.find(row => row.id === DOOR_ID) }
   }
   async function autonomousOpen(label: string) {
