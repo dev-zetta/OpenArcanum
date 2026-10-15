@@ -185,7 +185,16 @@ protected. The merchant's Elf/Human racial reaction adjustment differs from
 Sogg's reviewed pair, and his original effects/generator flags need their own
 profile. Its effective MOB overrides the prototype's empty inventory with seven
 immediate items. A real birth must duplicate those objects and reparent their
-list entries; the cached Ammo handle also needs the original post-copy policy.
+list entries. Read-only executable tracing now establishes the copy-stage
+cached Ammo policy: the generic field copier duplicates the handle value
+unchanged, while recursive inventory copying replaces and reparents the seven
+list entries. The resulting Arrow cache still targets the seed's original Ammo,
+not the copied Ammo. Gaylin's inventory source is zero, so the refresh gate returns
+before clearing or regenerating inventory and does not repair the cache. A future
+birth adapter must preserve this distinction instead of inferring a remap from
+the copied list. His verified same-tile birth location has no original tile Use
+script. These facts do not constitute a complete world-initialization or live
+generator implementation.
 A generated Gaylin copy clears Off/Invulnerable, gains Dynamic and
 Generated, keeps the substitute-stock handle and receives birth-location day/
 night standpoints. The hidden seed must remain unchanged. Opening original
@@ -199,9 +208,20 @@ wine acquisition and its low-reaction dialogue page remain unfinished.
 
 ## Evidence
 
-The new actual-source headless startup witness passes real 400 Gold, carried
-clothing, source grid/weight checks and same/fresh-host restoration. Full-suite
-and native acceptance for this binding remain pending.
+The actual-source headless startup witness passes real 400 Gold, carried
+clothing, source grid/weight checks and same/fresh-host restoration. All 1,870
+Node tests, strict TS7 checks for 687 authored files and production builds pass.
+Native acceptance passes 93 inputs/read checks, including five starter-inventory
+checkpoints and Sogg dialogue/orders, source motion, travel and same/fresh-host
+restoration. Application errors, failed asset requests and privacy errors are
+empty; host cleanup passes. The rendered UI suite was not rerun for this delivery.
+
+A subsequent 16 completed read-only exports trace typed field copying, source-zero
+refresh gating, AI registration and birth-tile script lookup. Fixed executable
+bytes support the cache policy above. Original MOB/SEC checks establish the exact
+birth tile and a byte-exact sector roundtrip retaining all 24 tile-script records;
+no script is attached to the seed tile. This remains static source evidence, with live NPC
+birth, other initialization callbacks and merchant purchases still to implement.
 
 Additional read-only exports and independent inventory ART witnesses are kept
 privately under `local-data/research/original-merchant-runtime-2026-10-15`.

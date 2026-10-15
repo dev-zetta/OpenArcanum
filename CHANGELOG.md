@@ -13,6 +13,8 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-15
 
+- Resolve the original Gaylin generator's copy-stage Ammo-cache policy through 16 additional completed read-only executable exports: copy the original cached handle unchanged while separately cloning/reparenting the seven inventory children. Verify the source-zero refresh gate and absence of a Use script at the exact seed birth tile. Record these prerequisites without claiming a live generated merchant or purchase.
+
 - Bind the reviewed original default Human male/background 0 starting sequence to fresh-world loading through a hashed source opt-in. Create real 400 Gold and a carried, unworn suit before fixed ownership capture, with native inventory grid positions and a PC-only Gold cache partition. Other creation/background/tool branches and general clothing equipment remain unfinished.
 - Add an owner-private weight-only Armor capability without granting equip, Drop or Put permissions. Capture source bytes across asynchronous reads, roll back unpublished startup objects on cancellation and preserve notification errors after publication.
 - Save immutable startup provenance separately from changing currency/ownership in schema 22 / rules v28, protocol 6. Validate it before restore allocations; travel and load do not repeat grants.
