@@ -21,6 +21,11 @@ export default class Critter extends Component {
   declare inventory: Array<{ id: string; slot: number }>
   /** Original CRITTER_GOLD cached object handle. Null differs from unavailable. */
   declare goldId?: string | null
+  /** Literal original cached handles; these need not belong to this critter. */
+  declare arrowsId?: string | null
+  declare bulletsId?: string | null
+  declare powerCellsId?: string | null
+  declare fuelId?: string | null
   declare descUnknown: number
   declare teleportDest: LocationRaw
   declare teleportMap: string
@@ -42,6 +47,10 @@ export default class Critter extends Component {
 
   init(params: { entity: import("../Entity").default }) {
     super.init(params)
+    delete this.arrowsId
+    delete this.bulletsId
+    delete this.powerCellsId
+    delete this.fuelId
 
     this.movementPath.clear()
     this.aiState.clear()

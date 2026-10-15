@@ -39,3 +39,13 @@ graph into `Critter.goldId`. The original load postprocess resolves stored
 references without scanning inventory to rebuild a null cache. Contradictory,
 missing, destroyed or foreign cached targets reject under the stricter import
 policy. See [currency evidence and runtime scope](../BARTER.md).
+
+The same census now retains `CRITTER_ARROWS`, `CRITTER_BULLETS`,
+`CRITTER_POWER_CELLS` and `CRITTER_FUEL` as `Critter.arrowsId`, `bulletsId`,
+`powerCellsId` and `fuelId`. `NPC_SUBSTITUTE_INVENTORY` becomes
+`Npc.substituteInventoryId`. Absent and explicit null values remain distinct;
+nonnull references require retained Ammo/Container targets and loaded geometry.
+These references do not imply ownership. In particular, a native generated NPC
+can retain its seed's Ammo handle while owning a separately copied Ammo child.
+Neither the converter nor the copy service remaps that handle by assumption;
+see [original generators](../ORIGINAL_GENERATORS.md).

@@ -170,6 +170,9 @@ RNG can rewind. A stale reference in that group leaves the committed state intac
 
 ## Runtime work still required
 
+- Connect the [generator, ECS-copy and client presentation foundations](ORIGINAL_GENERATORS.md)
+  to authoritative scheduling, retained birth/ownership ledgers and live sessions.
+  Their isolated tests and actual-source copy witness do not admit a live merchant.
 - Bind effective item weight, footprint, effects, current reaction and Haggle
   services, original transfer hooks and trade reaction effects.
 - Add private server-owned trade sessions, stale-offer checks, atomic buying,
@@ -190,9 +193,8 @@ cached Ammo policy: the generic field copier duplicates the handle value
 unchanged, while recursive inventory copying replaces and reparents the seven
 list entries. The resulting Arrow cache still targets the seed's original Ammo,
 not the copied Ammo. Gaylin's inventory source is zero, so the refresh gate returns
-before clearing or regenerating inventory and does not repair the cache. A future
-birth adapter must preserve this distinction instead of inferring a remap from
-the copied list. His verified same-tile birth location has no original tile Use
+before clearing or regenerating inventory and does not repair the cache. The copy
+adapter preserves this distinction; future world admission must retain it. His verified same-tile birth location has no original tile Use
 script. These facts do not constitute a complete world-initialization or live
 generator implementation.
 A generated Gaylin copy clears Off/Invulnerable, gains Dynamic and
@@ -209,12 +211,17 @@ wine acquisition and its low-reaction dialogue page remain unfinished.
 ## Evidence
 
 The actual-source headless startup witness passes real 400 Gold, carried
-clothing, source grid/weight checks and same/fresh-host restoration. All 1,870
-Node tests, strict TS7 checks for 687 authored files and production builds pass.
+clothing, source grid/weight checks and same/fresh-host restoration. The separate
+actual-source ECS-copy witness passes the exact eight-object graph, source cache
+and child placement, publication, rollback/pool cleanup and fresh identities.
+All 1,946 Node tests, strict TS7 checks for 693 authored files and production
+builds pass.
 Native acceptance passes 93 inputs/read checks, including five starter-inventory
 checkpoints and Sogg dialogue/orders, source motion, travel and same/fresh-host
 restoration. Application errors, failed asset requests and privacy errors are
-empty; host cleanup passes. The rendered UI suite was not rerun for this delivery.
+empty; host cleanup passes. Rendered UI regression passes 118 cases / 1,017
+assertions. The native run covers the existing Sogg/startup slice; it does not
+establish a live generated merchant.
 
 A subsequent 16 completed read-only exports trace typed field copying, source-zero
 refresh gating, AI registration and birth-tile script lookup. Fixed executable
@@ -222,6 +229,9 @@ bytes support the cache policy above. Original MOB/SEC checks establish the exac
 birth tile and a byte-exact sector roundtrip retaining all 24 tile-script records;
 no script is attached to the seed tile. This remains static source evidence, with live NPC
 birth, other initialization callbacks and merchant purchases still to implement.
+A further 13 completed read-only exports establish the bounded birth
+initialization order and tile metadata path; the copy adapter implements that
+reviewed branch without claiming world admission.
 
 Additional read-only exports and independent inventory ART witnesses are kept
 privately under `local-data/research/original-merchant-runtime-2026-10-15`.

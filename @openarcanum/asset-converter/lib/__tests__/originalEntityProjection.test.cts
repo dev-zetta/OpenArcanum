@@ -237,3 +237,102 @@ test('a critter cannot cache another owner\'s reciprocal Gold even when all obje
     CRITTER_INVENTORY_LIST_IDX: sparse(24, [{slot: 0, value: id('guid', ITEM)}])}, OTHER)
   assert.throws(() => prepareGold(f, [f.owner, other, f.gold]), /nonreciprocal CRITTER_GOLD cache/)
 })
+
+const RETAINED = [
+  ['CRITTER_ARROWS', 'Critter', 'arrowsId'], ['CRITTER_BULLETS', 'Critter', 'bulletsId'],
+  ['CRITTER_POWER_CELLS', 'Critter', 'powerCellsId'], ['CRITTER_FUEL', 'Critter', 'fuelId'],
+  ['NPC_SUBSTITUTE_INVENTORY', 'Npc', 'substituteInventoryId'],
+] as const
+const STOCK = 'BBBBBBBB-CCCC-4DDD-8EEE-FFFFFFFFFFFF', COPY = 'CCCCCCCC-DDDD-4EEE-8FFF-111111111111', COPIED_AMMO = 'DDDDDDDD-EEEE-4FFF-8111-222222222222'
+function referenceFixture(type: 15 | 16 = 16) {
+  const ownerPrototype = record(type, type === 15 ? 16001 : 17001, 'prototype', {CURRENT_AID: 0x20000000}),
+    ammoPrototype = record(6, 7058, 'prototype', {CURRENT_AID: 0x60000001}), stockPrototype = record(2, 3045, 'prototype', {CURRENT_AID: 0x70000000})
+  const fields: Record<string, OriginalFieldValue> = {LOCATION: location(128, 192), FLAGS: 0,
+    CRITTER_INVENTORY_NUM: 0, CRITTER_INVENTORY_LIST_IDX: null}
+  for (const [field] of RETAINED) if (type === 16 || field !== 'NPC_SUBSTITUTE_INVENTORY') fields[field] = id('guid', field === 'NPC_SUBSTITUTE_INVENTORY' ? STOCK : ITEM)
+  const owner = record(type, ownerPrototype.record.prototype, 'mobile', fields)
+  const ammo = record(6, 7058, 'mobile', {LOCATION: location(129, 193), FLAGS: 0, ITEM_PARENT: null, AMMO_QUANTITY: 20}, ITEM)
+  const stock = record(2, 3045, 'mobile', {LOCATION: location(130, 193), FLAGS: 0, CONTAINER_INVENTORY_NUM: 0,
+    CONTAINER_INVENTORY_LIST_IDX: null, CONTAINER_INVENTORY_SOURCE: 5}, STOCK)
+  return {ownerPrototype, ammoPrototype, stockPrototype, owner, ammo, stock,
+    prototypes: new Map([[ownerPrototype.record.prototype, ownerPrototype.record], [7058, ammoPrototype.record], [3045, stockPrototype.record]])}
+}
+function prepareReferences(f: ReturnType<typeof referenceFixture>, rows = [f.owner, f.ammo, f.stock], extra: {includeNonSpatialInventory?: boolean; loadedSectorRegion?: {x: number; y: number; width: number; height: number}} = {}) {
+  return projection.prepareOriginalEntityRegion({mapName: 'Owned', loadedSectorRegion: {x: 2, y: 3, width: 1, height: 1},
+    mobileSources: rows.map(row => ({sourceEntry: row.sourceEntry, bytes: row.bytes})), prototypes: f.prototypes, resolveArt: art, ...extra})
+}
+test('PC/NPC Ammo caches and NPC substitute stock resolve literal source identities without scanning ownership', () => {
+  for (const type of [15, 16] as const) {
+    const f = referenceFixture(type), before = JSON.stringify([...f.prototypes]), result = prepareReferences(f)
+    const owner = result.entities.find(row => row.id === OWNER)!, ammo = result.entities.find(row => row.id === ITEM)!, stock = result.entities.find(row => row.id === STOCK)!
+    for (const [field, component, property] of RETAINED) if (type === 16 || field !== 'NPC_SUBSTITUTE_INVENTORY') {
+      assert.equal(owner.document[component][property], field === 'NPC_SUBSTITUTE_INVENTORY' ? stock.relativePath : ammo.relativePath)
+    }
+    assert.deepEqual(owner.document.Critter.inventory, []); assert.equal(ammo.document.Item.parent, null)
+    assert.equal(stock.document.Container.inventorySource, 5); assert.equal(JSON.stringify([...f.prototypes]), before)
+    assert.deepEqual(result.files, prepareReferences(f, [f.stock, f.ammo, f.owner]).files)
+  }
+})
+test('all retained handle aliases preserve absent, pointer-null and ObjectID-null states in standalone projection', () => {
+  const f = referenceFixture()
+  for (const [field, component, property] of RETAINED) {
+    const mobileFields = {...f.owner.record.fields}, prototypeFields = {...f.ownerPrototype.record.fields}
+    delete mobileFields[field]; delete prototypeFields[field]
+    const absent = projection.projectOriginalEntity({...f.owner.record, fields: mobileFields}, {...f.ownerPrototype.record, fields: prototypeFields}, {mapName: 'Owned', resolveArt: art})
+    assert.equal(Object.hasOwn(absent.document[component], property), false, field)
+    for (const empty of [null, id('null')]) {
+      const result = projection.projectOriginalEntity({...f.owner.record, fields: {...mobileFields, [field]: empty}}, f.ownerPrototype.record, {mapName: 'Owned', resolveArt: art})
+      assert.equal(result.document[component][property], null, field)
+    }
+    const unresolved = projection.projectOriginalEntity(f.owner.record, f.ownerPrototype.record, {mapName: 'Owned', resolveArt: art})
+    assert.equal(Object.hasOwn(unresolved.document[component], property), false, field)
+    assert.deepEqual((unresolved.provenance.effectiveFields as Record<string, unknown>)[field], f.owner.record.fields[field])
+  }
+})
+test('retained handle aliases inherit exact prototype references and own nulls override without repairing caches', () => {
+  for (const [field, component, property] of RETAINED) {
+    const f = referenceFixture(), target = field === 'NPC_SUBSTITUTE_INVENTORY' ? STOCK : ITEM
+    f.ownerPrototype = record(16, 17001, 'prototype', {CURRENT_AID: 0x20000000, [field]: id('guid', target)})
+    f.prototypes.set(17001, f.ownerPrototype.record)
+    const fields = {...f.owner.record.fields}; delete fields[field]; f.owner = record(16, 17001, 'mobile', fields)
+    let result = prepareReferences(f), owner = result.entities.find(row => row.id === OWNER)!
+    assert.equal(owner.document[component][property], result.entities.find(row => row.id === target)!.relativePath, field)
+    f.owner = record(16, 17001, 'mobile', {...fields, [field]: null}); result = prepareReferences(f); owner = result.entities.find(row => row.id === OWNER)!
+    assert.equal(owner.document[component][property], null, field)
+  }
+})
+test('a generated NPC cache can retain seed-owned Ammo while its copied inventory contains a different child', () => {
+  const f = referenceFixture()
+  f.owner = record(16, 17001, 'mobile', {...f.owner.record.fields, CRITTER_INVENTORY_NUM: 1,
+    CRITTER_INVENTORY_LIST_IDX: sparse(24, [{slot: 0, value: id('guid', ITEM)}])})
+  f.ammo = record(6, 7058, 'mobile', {...f.ammo.record.fields, FLAGS: 0x1000, ITEM_PARENT: id('guid', OWNER)}, ITEM)
+  const copied = record(16, 17001, 'mobile', {LOCATION: location(131, 193), FLAGS: 0, CRITTER_ARROWS: id('guid', ITEM), CRITTER_INVENTORY_NUM: 1,
+    CRITTER_INVENTORY_LIST_IDX: sparse(24, [{slot: 0, value: id('guid', COPIED_AMMO)}])}, COPY)
+  const child = record(6, 7058, 'mobile', {...f.ammo.record.fields, ITEM_PARENT: id('guid', COPY)}, COPIED_AMMO)
+  const result = prepareReferences(f, [copied, f.owner, child, f.ammo, f.stock]), generated = result.entities.find(row => row.id === COPY)!
+  const seedAmmo = result.entities.find(row => row.id === ITEM)!, copiedAmmo = result.entities.find(row => row.id === COPIED_AMMO)!
+  assert.equal(generated.document.Critter.arrowsId, seedAmmo.relativePath)
+  assert.deepEqual(generated.document.Critter.inventory, [{id: copiedAmmo.relativePath, slot: 0}])
+  assert.notEqual(generated.document.Critter.arrowsId, copiedAmmo.relativePath); assert.equal(seedAmmo.document.Item.parent, result.entities.find(row => row.id === OWNER)!.relativePath)
+})
+test('reference closure retains exact outside stock/Ammo coordinates and requires their loaded geometry', () => {
+  const f = referenceFixture(); f.stock = record(2, 3045, 'mobile', {...f.stock.record.fields, LOCATION: location(192, 193)}, STOCK)
+  assert.throws(() => prepareReferences(f, undefined, {includeNonSpatialInventory: true}), /unsupported geometry\/loading/)
+  const result = prepareReferences(f, undefined, {loadedSectorRegion: {x: 2, y: 3, width: 2, height: 1}}), owner = result.entities.find(row => row.id === OWNER)!
+  assert.equal(owner.document.Npc.substituteInventoryId, `Owned/Sector/3/3/Container/${STOCK}.json`)
+  assert.deepEqual(result.entities.find(row => row.id === STOCK)!.document.Base.location, [192, 193])
+  f.ammo = record(6, 7058, 'mobile', {...f.ammo.record.fields, LOCATION: location(192, 193)}, ITEM)
+  assert.throws(() => prepareReferences(f, undefined, {includeNonSpatialInventory: true}), /unsupported geometry\/loading/)
+})
+test('retained references reject missing/wrong-type targets and unsupported ObjectIDs without substituting live objects', () => {
+  for (const [field] of RETAINED) {
+    const missing = referenceFixture(); missing.owner = record(16, 17001, 'mobile', {...missing.owner.record.fields, [field]: id('guid', COPY)})
+    assert.throws(() => prepareReferences(missing), new RegExp(`missing/non-.* ${field} reference`))
+    const wrong = referenceFixture(); wrong.owner = record(16, 17001, 'mobile', {...wrong.owner.record.fields, [field]: id('guid', field === 'NPC_SUBSTITUTE_INVENTORY' ? ITEM : STOCK)})
+    assert.throws(() => prepareReferences(wrong), new RegExp(`missing/non-.* ${field} reference`))
+    for (const invalid of [id('prototype', 7058), id('blocked')]) {
+      const f = referenceFixture(); f.owner = record(16, 17001, 'mobile', {...f.owner.record.fields, [field]: invalid})
+      assert.throws(() => prepareReferences(f), new RegExp(`invalid ${field} reference identity`))
+    }
+  }
+})

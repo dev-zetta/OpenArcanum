@@ -35,6 +35,8 @@ export interface ManagedNpcPlacementDraft {
   relocated: ReadonlySet<Entity>
   /** Private candidate registries shared by the item projection in one commit. */
   sectorEntities: ReadonlyMap<Sector, Map<string, Entity>>
+  /** Shared with generated-NPC presentation candidates in the same packet. */
+  npcBuckets: ReadonlyMap<Tile, Record<string, Entity>>
   apply(): void
   rollback(): void
 }
@@ -88,7 +90,10 @@ export function prepareManagedNpcPlacements(
     if (originMap === map && originLocation.equals(targetLocation)) continue
     changed.add(entity)
     if (originMap !== map) relocated.add(entity)
-    if (originTile !== targetTile) { delete bucket(originTile)[entity.id]; bucket(targetTile)[entity.id] = entity }
+    if (originTile !== targetTile) {
+      delete bucket(originTile)[entity.id]
+      Object.defineProperty(bucket(targetTile), entity.id, { value: entity, writable: true, configurable: true, enumerable: true })
+    }
     if (originSector !== targetSector) { sectorEntities(originSector).delete(entity.id); sectorEntities(targetSector).set(entity.id, entity) }
     writes.push([entity, 'map', map], [originLocation, 'x', row.location[0]], [originLocation, 'y', row.location[1]])
   }
@@ -116,7 +121,7 @@ export function prepareManagedNpcPlacements(
     }
     applied = false
   }
-  return { roster, maps, objects: projection.objects, changed, relocated, sectorEntities: sectors,
+  return { roster, maps, objects: projection.objects, changed, relocated, sectorEntities: sectors, npcBuckets: buckets,
     apply() {
       if (applied) invalid('placement already applied')
       if ([...identities, ...beforePoses, ...beforeCollections].some(guard => !guard())) invalid('placement draft superseded collection')

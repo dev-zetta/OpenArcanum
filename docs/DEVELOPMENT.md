@@ -5,6 +5,40 @@ source AI state 6. [Original follower movement and orders](ORIGINAL_FOLLOWERS.md
 covers Spread Out/Stay Close, recovered Walk/Run frame motion and saved native
 offsets. Other contracts and test counts below describe their dated deliveries.
 
+## Original generator foundations on October 15, 2026
+
+The [generator foundations](ORIGINAL_GENERATORS.md) add native packed-field
+decoding, day/night/visibility/count gates and game-time deadlines; a reversible
+real eight-object ECS copy; and sanitized, hash-verified client birth replicas.
+The converter retains cached Ammo and shared substitute-stock references without
+inventing a reciprocal copied-child cache. Original source checks confirm exact
+child coordinates, signed offsets, worn locations, shared references and array
+independence. Runtime world admission remains unfinished: these services still
+need scheduler, ownership/attachment/AI, save and ClientEngine/protocol wiring.
+
+The frozen tree passes strict TS7 checks for **693 authored source/declaration
+files**, production builds, all **2,399 original scripts** and eight owned modules.
+Rendered UI regression passes **118 tests / 1,017 assertions**, with no application
+errors or failed requests. All **1,946 Node tests** pass with no failures, skips
+or cancellations. Native Sogg/startup regression passes all **93 inputs/read
+checks**, including five starter-inventory stages, source motion, travel,
+same/fresh-host restoration, observer privacy and host cleanup. Its application
+errors and failed asset requests are empty. The original-source headless copy
+witness passes complete publication, rollback/pool cleanup, released identities
+and deterministic fresh-manager copies; it is separate from live network or
+rendered generated-NPC acceptance.
+
+The first native attempt stalled on Wayland before its first input; its failed
+report is preserved. The passing run uses the private Xvfb display with
+`WAYLAND_DISPLAY` unset and `--ozone-platform=x11`, retaining native mouse input.
+Chromium/Xvfb driver diagnostics remain separate from application errors.
+
+Private evidence is under
+`local-data/test-results/2026-10-15-original-generator-foundation/` and
+`local-data/original-gaylin-generator-2026-10-15/`. Protected originals and both
+source fixtures remain unchanged. World saves still use schema 22 / rules v28 /
+protocol 6 because generator admission has not changed their contract.
+
 ## Original starting inventory on October 15, 2026
 
 An explicit `rules/OriginalStartup.json` declaration now binds the reviewed

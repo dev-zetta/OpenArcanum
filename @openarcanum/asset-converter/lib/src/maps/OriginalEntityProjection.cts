@@ -27,6 +27,14 @@ const own = (value: object, key: string) => Object.hasOwn(value, key)
 const ITEM_TYPES = new Set(['Weapon', 'Ammo', 'Armor', 'Gold', 'Food', 'Scroll', 'Key', 'KeyRing', 'Written', 'Generic'])
 const RUNTIME_TYPES = new Set(['Wall', 'Portal', 'Container', 'Scenery', 'Projectile', 'Weapon', 'Ammo', 'Armor', 'Gold', 'Food', 'Scroll', 'Key', 'KeyRing', 'Written', 'Generic', 'Pc', 'Npc', 'Trap'])
 type Fields = Readonly<Record<string, OriginalFieldValue>>
+const RETAINED_REFERENCES = [
+  {field: 'CRITTER_ARROWS', component: 'Critter', property: 'arrowsId', targetType: 'Ammo'},
+  {field: 'CRITTER_BULLETS', component: 'Critter', property: 'bulletsId', targetType: 'Ammo'},
+  {field: 'CRITTER_POWER_CELLS', component: 'Critter', property: 'powerCellsId', targetType: 'Ammo'},
+  {field: 'CRITTER_FUEL', component: 'Critter', property: 'fuelId', targetType: 'Ammo'},
+  {field: 'NPC_SUBSTITUTE_INVENTORY', component: 'Npc', property: 'substituteInventoryId', targetType: 'Container'},
+] as const
+type RetainedReferenceField = typeof RETAINED_REFERENCES[number]['field']
 const ownerPrefix = (type: string) => type === 'Container' ? 'CONTAINER' : type === 'Npc' || type === 'Pc' ? 'CRITTER' : null
 function mapName(name: string): void {if (!name || /[/\\\x00-\x1f]/.test(name) || name === '.' || name === '..') fail('invalid original map name')}
 function staticContext(context: OriginalStaticContext): void {
@@ -53,6 +61,15 @@ function goldCacheId(fields: Fields): string | null | undefined {
   const value = fields.CRITTER_GOLD
   if (value === null || typeof value === 'object' && value?.kind === 'null') return null
   if (!value || typeof value !== 'object' || value.kind !== 'guid' || typeof value.id !== 'string') fail('invalid CRITTER_GOLD cache identity')
+  return (value as {id: string}).id
+}
+/** Cached Ammo and substitute-stock handles are independent references. A
+ * copied NPC can legitimately retain a seed-owned Ammo target. */
+function retainedReferenceId(fields: Fields, field: RetainedReferenceField): string | null | undefined {
+  if (!own(fields, field)) return undefined
+  const value = fields[field]
+  if (value === null || typeof value === 'object' && value?.kind === 'null') return null
+  if (!value || typeof value !== 'object' || value.kind !== 'guid' || typeof value.id !== 'string') fail(`invalid ${field} reference identity`)
   return (value as {id: string}).id
 }
 export function resolveOriginalEntityFields(record: OriginalObjectRecord, prototype: OriginalObjectRecord): Fields {
@@ -185,6 +202,8 @@ export function projectOriginalEntity(record: OriginalObjectRecord, prototype: O
   // Null is a reviewed source state. A nonnull cache needs the complete census,
   // just as inventory/parent relationships do; its raw ID stays in provenance.
   if ((record.type === 'Pc' || record.type === 'Npc') && goldCacheId(fields) === null) component(document, 'Critter').goldId = null
+  for (const reference of RETAINED_REFERENCES) if ((reference.component === 'Critter' ? record.type === 'Pc' || record.type === 'Npc' : record.type === 'Npc') &&
+    retainedReferenceId(fields, reference.field) === null) component(document, reference.component)[reference.property] = null
   fillNested(document, fields, 'Weapon', 'magic', {WEAPON_MAGIC_HIT_ADJ: 'hitAdjustment', WEAPON_MAGIC_SPEED_ADJ: 'speedAdjustment', WEAPON_MAGIC_RANGE_ADJ: 'rangeAdjustment', WEAPON_MAGIC_MIN_STRENGTH_ADJ: 'minStrengthAdjustment', WEAPON_MAGIC_CRIT_HIT_CHANCE: 'criticalHitChance', WEAPON_MAGIC_CRIT_HIT_EFFECT: 'criticalHitEffect', WEAPON_MAGIC_CRIT_MISS_CHANCE: 'criticalMissChance', WEAPON_MAGIC_CRIT_MISS_EFFECT: 'criticalMissEffect'})
   for (const [field, name, key, names] of [
     ['RESISTANCE_IDX', 'Base', 'resistance', ['damage', 'fire', 'electrical', 'poison', 'magic']],
@@ -246,7 +265,7 @@ export function parseOriginalMobileCensus(sources: readonly OriginalEntitySource
   return {records, report: {inputCount: sources.length, parsedCount: records.length, complete: failures.length === 0, failures}}
 }
 
-interface PlannedMobile {record: OriginalObjectRecord; prototype: OriginalObjectRecord; fields: Fields; id: string; location: readonly [number, number] | null; relativePath: string | null; parentId: string | null; inventory: {id: string; slot: number}[]; goldCacheId?: string | null}
+interface PlannedMobile {record: OriginalObjectRecord; prototype: OriginalObjectRecord; fields: Fields; id: string; location: readonly [number, number] | null; relativePath: string | null; parentId: string | null; inventory: {id: string; slot: number}[]; goldCacheId?: string | null; references?: Partial<Record<RetainedReferenceField, string | null>>}
 export interface OriginalEntityRegionPlan {readonly mobiles: readonly PlannedMobile[]; readonly selected: readonly PlannedMobile[]; readonly nonSpatialEntities: readonly string[]; readonly report: Readonly<Record<string, unknown>>}
 /** Validate the complete original ownership graph before taking its regional
  * closure. No stored coordinate is repaired or borrowed from an owner. */
@@ -305,10 +324,25 @@ export function planOriginalEntityRegion(options: {mapName: string; loadedSector
       else if (gold.parentId !== mobile.id || membership.get(cachedId) !== mobile.id || !mobile.inventory.some(row => row.id === cachedId)) issue(mobile.id, 'nonreciprocal CRITTER_GOLD cache', cachedId)
     } catch (error) {issue(mobile.id, error instanceof Error ? error.message : String(error))}
   }
+  for (const mobile of byId.values()) for (const reference of RETAINED_REFERENCES) {
+    if (!(reference.component === 'Critter' ? mobile.record.type === 'Pc' || mobile.record.type === 'Npc' : mobile.record.type === 'Npc')) continue
+    try {
+      const targetId = retainedReferenceId(mobile.fields, reference.field)
+      if (targetId === undefined) continue
+      const references = mobile.references ??= {}
+      references[reference.field] = targetId
+      if (targetId === null) continue
+      const target = byId.get(targetId)
+      if (!target || target.record.type !== reference.targetType) issue(mobile.id, `missing/non-${reference.targetType} ${reference.field} reference`, targetId)
+      // Do not require immediate ownership or infer a replacement from the
+      // inventory: native generator copying preserves external cache targets.
+    } catch (error) {issue(mobile.id, error instanceof Error ? error.message : String(error))}
+  }
   const selected = new Set([...byId.values()].filter(mobile => inRegion(mobile.location)).map(mobile => mobile.id)), spatialCount = selected.size, queue = [...selected]
   for (let index = 0; index < queue.length; index++) {
     const mobile = byId.get(queue[index])!
-    for (const id of [...mobile.inventory.map(row => row.id), ...(mobile.parentId ? [mobile.parentId] : [])]) if (byId.has(id) && !selected.has(id)) {selected.add(id); queue.push(id)}
+    for (const id of [...mobile.inventory.map(row => row.id), ...(mobile.parentId ? [mobile.parentId] : []),
+      ...Object.values(mobile.references ?? {}).filter((id): id is string => typeof id === 'string')]) if (byId.has(id) && !selected.has(id)) {selected.add(id); queue.push(id)}
   }
   const rows = [...selected].sort(compare).map(id => byId.get(id)!), outside = rows.filter(mobile => !inRegion(mobile.location))
   const nonSpatialInventory = options.includeNonSpatialInventory === true ? outside.filter(mobile => mobile.location !== null && ITEM_TYPES.has(mobile.record.type) && mobile.parentId !== null && membership.get(mobile.id) === mobile.parentId && inRegion(byId.get(mobile.parentId)?.location || null)) : []
@@ -328,6 +362,10 @@ export function prepareOriginalEntityRegion(options: {mapName: string; loadedSec
     const projected = projectOriginalEntity(mobile.record, mobile.prototype, options), prefix = ownerPrefix(mobile.record.type)
     if (prefix) component(projected.document, prefix === 'CRITTER' ? 'Critter' : 'Container').inventory = mobile.inventory.map(row => ({id: plan.mobiles.find(item => item.id === row.id)!.relativePath!, slot: row.slot}))
     if (own(mobile, 'goldCacheId')) component(projected.document, 'Critter').goldId = mobile.goldCacheId === null ? null : plan.mobiles.find(row => row.id === mobile.goldCacheId)!.relativePath!
+    for (const reference of RETAINED_REFERENCES) if (mobile.references && own(mobile.references, reference.field)) {
+      const id = mobile.references[reference.field]
+      component(projected.document, reference.component)[reference.property] = id === null ? null : plan.mobiles.find(row => row.id === id)!.relativePath!
+    }
     if (ITEM_TYPES.has(mobile.record.type)) component(projected.document, 'Item').parent = mobile.parentId ? plan.mobiles.find(row => row.id === mobile.parentId)!.relativePath : null
     entities.push(plan.nonSpatialEntities.includes(projected.relativePath) ? {...projected, provenance: {...projected.provenance, nonSpatialInventory: {ownerPath: component(projected.document, 'Item').parent, preservesStoredLocation: true}}} : projected)
   }

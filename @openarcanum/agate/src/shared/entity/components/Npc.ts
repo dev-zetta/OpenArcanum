@@ -7,6 +7,8 @@ export default class Npc extends Component {
   /** Original numeric AI packet reference; authored profiles use a separate ID. */
   declare aiData?: number
   declare aiProfile?: string
+  /** Original shared substitute-stock handle, independent of owned inventory. */
+  declare substituteInventoryId?: string | null
   declare expWorth: number
   declare expPool: number
   declare waypointCurrent: number
@@ -41,6 +43,7 @@ export default class Npc extends Component {
     // occupant into AI when its data/prototype declares no profile.
     delete this.aiProfile
     delete this.aiData
+    delete this.substituteInventoryId
     this.currentWaypoint = null
     //this.waypoints.clear
   }

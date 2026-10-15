@@ -4,13 +4,13 @@ export type Position = [number, number]
 export interface Flags extends Iterable<string> { has(flag: string): boolean; hasAny(flags: string[]): boolean }
 export interface InventoryEntry { id: string; slot: number }
 export interface InventoryComponent { inventory: InventoryEntry[]; inventoryIndex: number; inventorySource: number }
-export interface CritterComponent extends InventoryComponent { goldId?: string | null; progressionSupported?: boolean; equipmentSupported?: boolean; combatSupported?: boolean; flags?: Flags }
+export interface CritterComponent extends InventoryComponent { goldId?: string | null; arrowsId?: string | null; bulletsId?: string | null; powerCellsId?: string | null; fuelId?: string | null; progressionSupported?: boolean; equipmentSupported?: boolean; combatSupported?: boolean; flags?: Flags }
 export interface ContainerComponent extends InventoryComponent { flags: Flags; keyId: number; keyUseSupported?: boolean }
 export interface PortalComponent { flags: Flags; keyID: number; keyUseSupported?: boolean }
 export interface ItemComponent { parent: string | null; invLocation: number; flags: Flags; groundTransferSupported?: boolean; magicTechComplexity?: number; descriptionUnknown?: number; weight?: number; magicWeightAdj?: number }
 export interface VisualFrame { type?: string; category?: string; subcat?: string; number?: number; display?: string; stage?: string | number; side?: number; frame?: number; armor?: string; variant?: number; weapon?: string; shield?: string; race?: string; gender?: string; artIdentityVersion?: 1; rawId?: number; rotation?: number }
 export interface VisualComponent { getCurrent(): VisualFrame }
-export interface NpcComponent { aiData?: number; aiProfile?: string; conversationSupported?: boolean; conversationId?: string; flags?: Flags }
+export interface NpcComponent { aiData?: number; aiProfile?: string; substituteInventoryId?: string | null; conversationSupported?: boolean; conversationId?: string; flags?: Flags }
 /** Components used by the authority's reviewed simulation policies. Optional
  * ECS components are refined before their records enter the authority ledger. */
 export interface AuthorityEntity {

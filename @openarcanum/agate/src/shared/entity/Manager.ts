@@ -12,7 +12,7 @@ import EntityUtils from './Utils'
 import Systems from './systems'
 import ObjectPool from './ObjectPool'
 import Messenger from './Messenger'
-import { entityDocument } from './EntityData'
+import { entityDocument, isRecord } from './EntityData'
 
 type ComponentToken = ComponentConstructor | string
 interface EntityGroup { components: ComponentToken[]; entities: Entity[] }
@@ -29,6 +29,7 @@ export interface StagedEntityRegistration {
   publish(): void
 }
 interface StagedEntityRecord {
+  readonly kind: 'authority' | 'npc-presentation'
   readonly id: string
   readonly entity: Entity
   readonly prototypeId: string
@@ -77,6 +78,7 @@ export default class Manager {
   private readonly stagedEntities = new WeakMap<Entity, StagedEntityRecord>()
   private readonly stagedAllocations = new WeakMap<StagedEntityAllocation, StagedEntityRecord>()
   private readonly stagedIds = new Map<string, StagedEntityRecord>()
+  private readonly presentationPools = new WeakMap<Component, ObjectPool<Component>>()
 
   constructor(gameEngine: GameEngine) {
     this.gameEngine = gameEngine
@@ -135,11 +137,22 @@ export default class Manager {
     const Constructor = this.resolveComponent(token)
     entity.components.push(Constructor)
     const name = Entity.componentToName(Constructor)
-    let pool = this.componentPools.get(name)
-    if (!pool) { pool = new ObjectPool<Component>(Constructor); this.componentPools.set(name, pool) }
+    const presentation = staged?.kind === 'npc-presentation', poolKey = presentation ? `presentation:${name}` : name
+    let pool = this.componentPools.get(poolKey)
+    if (!pool) { pool = new ObjectPool<Component>(Constructor); this.componentPools.set(poolKey, pool) }
     const allocated = pool.aquire({ entity })
     let component: Component
-    try { component = entity.onAddComponent(name, data, allocated, prototype) }
+    try {
+      if (presentation) {
+        // These pools never contain prototype proxies. Reset nested locations,
+        // flags and render state as well as scalar fields before reuse.
+        for (const key of Reflect.ownKeys(allocated)) if (!Reflect.deleteProperty(allocated, key)) throw new Error('Presentation component has an immutable stale field')
+        Object.assign(allocated, new Constructor(), { entity })
+        Prototype.setPropertiesFromData(name, data, allocated)
+        component = allocated
+        this.presentationPools.set(component, pool)
+      } else component = entity.onAddComponent(name, data, allocated, prototype)
+    }
     catch (failure) {
       entity.components.splice(entity.components.lastIndexOf(Constructor), 1)
       pool.release(allocated)
@@ -171,7 +184,7 @@ export default class Manager {
     entity.components.splice(index, 1)
     const component = Reflect.get(entity, name) as Component | undefined
     Reflect.deleteProperty(entity, name)
-    if (component) this.componentPools.get(name)?.release(component)
+    if (component) (this.presentationPools.get(component) ?? this.componentPools.get(name))?.release(component)
     entity.setDirty()
   }
   queryComponents(components: ComponentToken[]): Entity[] { return (this.groups.get(Manager._groupKey(components)) || this._indexGroup(components)).entities }
@@ -277,13 +290,35 @@ export default class Manager {
     const record = this.stagedEntities.get(entity)
     return record && record.state !== 'published' && record.state !== 'disposed' ? record : undefined
   }
-  private assertStagingHost(): void {
-    if (this.gameEngine.options.headless !== true || this.systems.size !== 0) throw new Error('Staged entity allocation requires a headless manager without legacy systems')
+  private assertStagingHost(kind: StagedEntityRecord['kind'] = 'authority'): void {
+    if (kind === 'npc-presentation') {
+      if (this.gameEngine.options.headless === true || this.gameEngine.options.standaloneMode !== true ||
+          this.systems.size !== 1 || !this.systems.has('Render')) throw new Error('NPC presentation staging requires a standalone rendering manager')
+    } else if (this.gameEngine.options.headless !== true || this.systems.size !== 0) throw new Error('Staged entity allocation requires a headless manager without legacy systems')
   }
   /** Construct real pooled components without exposing the allocation to any
    * ECS query, dirty registry or event observer. The prototype is already loaded. */
   stageEntity(id: string, raw: unknown): StagedEntityAllocation {
-    this.assertStagingHost()
+    return this.stageAllocation(id, raw, 'authority')
+  }
+  /** Client replicas contain only public Base/Visual data. In particular, a
+   * loaded NPC prototype must not supply omitted Critter/Npc components. */
+  stageNpcPresentation(id: string, raw: unknown): StagedEntityAllocation {
+    const data = entityDocument(raw)
+    if (Object.keys(data).length !== 2 || !Object.hasOwn(data, 'Base') || !Object.hasOwn(data, 'Visual') ||
+        data.Base?.type !== 'Npc' || !isRecord(data.Visual)) throw new Error('NPC presentation requires only Base and Visual components')
+    const base = data.Base, visual = data.Visual
+    const keys = (value: Record<string, unknown>, allowed: readonly string[]) => Object.keys(value).every(key => allowed.includes(key))
+    if (!keys(base, ['type', 'prototype', 'flags', 'location', 'offset', 'nameIndex', 'descIndex', 'material', 'soundEffect', 'category']) ||
+        !keys(visual, ['classes', 'render', 'light']) || !isRecord(visual.classes) || !keys(visual.classes, ['current']) ||
+        !isRecord(visual.classes.current) || !keys(visual.classes.current, ['type', 'iso', 'name', 'category', 'subcat', 'number', 'race', 'gender',
+          'armor', 'shield', 'weapon', 'animation', 'version', 'side', 'stage', 'frame', 'rotation', 'variant', 'palette', 'artIdentityVersion', 'resourcePath', 'rawId']) ||
+        !isRecord(visual.render) || !keys(visual.render, ['flags', 'alpha', 'color', 'scale']) ||
+        visual.light !== undefined && (!isRecord(visual.light) || !keys(visual.light, ['flags', 'color', 'radius']))) throw new Error('NPC presentation contains non-public fields')
+    return this.stageAllocation(id, raw, 'npc-presentation')
+  }
+  private stageAllocation(id: string, raw: unknown, kind: StagedEntityRecord['kind']): StagedEntityAllocation {
+    this.assertStagingHost(kind)
     if (typeof id !== 'string' || !id || id.length > 1024 || id.trim() !== id || /[\x00-\x1f\x7f]/.test(id) ||
         this.entities.has(id) || this.dynamicEntities.has(id) || this.dirtyEntities.has(id) || this.stagedIds.has(id)) throw new Error('Invalid or duplicate staged entity ID')
     const data = entityDocument(structuredClone(raw)), prototypeId = data.Base?.prototype
@@ -300,7 +335,7 @@ export default class Manager {
       }
       delete entity.state.targetEntity; delete entity.state.nearbyEntities
     } catch (error) { this.entityPool.release(entity); throw error }
-    const record: StagedEntityRecord = { id, entity, prototypeId: String(prototypeId), prototype,
+    const record: StagedEntityRecord = { kind, id, entity, prototypeId: String(prototypeId), prototype,
       triggerUpdate: Object.getOwnPropertyDescriptor(entity, 'triggerUpdate'), allocation: null!, state: 'staged', constructing: true, ownedComponents: [] }
     const allocation: StagedEntityAllocation = Object.freeze({ entity, dispose: () => this.disposeStagedEntity(record) })
     record.allocation = allocation
@@ -308,7 +343,14 @@ export default class Manager {
     // Prototype-backed assignments normally send Object:Update directly through
     // Entity.triggerUpdate. Keep those notifications private until publication.
     Object.defineProperty(entity, 'triggerUpdate', { value: () => {}, writable: true, configurable: true })
-    try { prototype.extendEntity(entity, data); record.constructing = false; return allocation }
+    try {
+      if (kind === 'npc-presentation') {
+        entity.authoritativeNpc = true
+        entity.addComponent(Components.Base, data.Base!)
+        entity.addComponent(Components.Visual, data.Visual as Record<string, unknown>)
+      } else prototype.extendEntity(entity, data)
+      record.constructing = false; return allocation
+    }
     catch (error) { record.constructing = false; this.disposeStagedEntity(record); throw error }
   }
   private restoreStagedUpdate(record: StagedEntityRecord): void {
@@ -323,7 +365,7 @@ export default class Manager {
     for (const { name } of record.ownedComponents) if (Object.getOwnPropertyDescriptor(record.entity, name)?.configurable === false) throw new Error('Staged component cannot be disposed')
     for (const { name, component } of [...record.ownedComponents].reverse()) {
       Reflect.deleteProperty(record.entity, name)
-      this.componentPools.get(name)!.release(component)
+      ;(this.presentationPools.get(component) ?? this.componentPools.get(name))!.release(component)
     }
     record.entity.components.length = 0
     this.restoreStagedUpdate(record)
@@ -335,13 +377,16 @@ export default class Manager {
   /** One registration participant for every birth in a surrounding authority
    * transaction. No notifications escape until publish(), after its commit. */
   prepareStagedEntities(allocations: readonly StagedEntityAllocation[]): StagedEntityRegistration {
-    this.assertStagingHost()
     if (!Array.isArray(allocations) || allocations.length > 4096 || new Set(allocations).size !== allocations.length) throw new Error('Invalid staged entity batch')
     const records = allocations.map(allocation => {
       const record = this.stagedAllocations.get(allocation)
       if (!record || record.allocation !== allocation || record.state !== 'staged' || record.registration) throw new Error('Invalid or consumed staged entity allocation')
       return record
     })
+    // Empty batches keep the original authority-only contract. A client with
+    // no births does not need a registration participant.
+    if (!records.length) this.assertStagingHost()
+    for (const record of records) this.assertStagingHost(record.kind)
     const writes: RegistrationWrite[] = [], beforeGuards: (() => boolean)[] = [], afterGuards: (() => boolean)[] = []
     const write = (owner: object, key: PropertyKey, value: unknown) => {
       const before = Object.getOwnPropertyDescriptor(owner, key)
@@ -369,7 +414,7 @@ export default class Manager {
       sourcePath: record.entity.sourcePath, base: record.entity.base, type: record.entity.base.type, prototype: record.entity.base.prototype }))
     let applied = false, finished = false, published = false
     const check = (after: boolean) => {
-      this.assertStagingHost()
+      for (const record of records) this.assertStagingHost(record.kind)
       for (const identity of identities) {
         const { record, constructors, components, base, sourcePath, type, prototype } = identity, entity = record.entity
         if (record.state !== (after ? 'applied' : 'staged') || this.stagedIds.get(record.id) !== record || entity.id !== record.id || entity.manager !== this ||

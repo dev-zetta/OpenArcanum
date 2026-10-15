@@ -11,14 +11,18 @@ creates real 400 Gold and a carried suit from source-checked templates/raw ART
 metadata before fixed ownership capture. Only its PC cache is managed; the
 immutable startup marker prevents regrant. This path rejects `rules/Creation.json`.
 Other creation/background/tool branches, generated Gaylin admission and
-private purchase sessions remain open. The actual-source headless startup
-witness, all 1,870 Node tests, strict TS7 checks for 687 authored files and
-production builds pass. Native acceptance passes 93 inputs/read checks for five
+private purchase sessions remain open. [Generator foundations](ORIGINAL_GENERATORS.md)
+now provide original policy/state, a real eight-object copy transaction and
+sanitized client replicas; live scheduler/ledger/save/protocol admission is still
+required. Actual-source headless startup and ECS-copy witnesses, all 1,946
+Node tests, strict TS7 checks for 693 authored files and production builds pass.
+Native acceptance passes 93 inputs/read checks for five
 starter-inventory checkpoints, Sogg dialogue/orders, movement, travel and
 same/fresh-host restoration, with no application errors or failed asset requests;
 observer privacy and host cleanup pass. Current saves require schema 22 and
-rules v28; older development saves reject. The rendered UI suite was not rerun
-for this delivery.
+rules v28; older development saves reject. Rendered UI regression passes
+118 cases / 1,017 assertions. These native checks cover the existing Sogg/startup
+slice; live generated-NPC rendering remains pending.
 
 The preceding social delivery added [live original Sogg dialogue and recruitment](DIALOGUE_QUESTS.md#original-sogg-conversation), using the [source social catalog and services](ORIGINAL_SOCIAL.md), ordinary Character Point purchases and same-instance hybrid follower AI. An actual-source headless witness passes CH8 refusal, CH9 purchase, join/Wait/Unwait/dismiss/rejoin and same/fresh-host restore with accelerated approaches/time. Native Linux acceptance, the complete 1,463-test regression suite, 116 UI cases and production build pass; regressions cover reviewed dialogue lifecycle fixes. Checkpoints require schema **22** and rules **v28**, including `originalSocial`; older saves reject. Earlier version references below describe preceding deliveries. M2 remains open for full creation, other NPCs and original campaign parity. Direct original followers now travel through declared map exits/SCR teleports; waiting/dismissed migrants restore on their current maps. See [travel](TRAVEL.md) for verified scope and remaining nested-party/lifecycle limits.
 

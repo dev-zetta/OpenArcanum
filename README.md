@@ -122,14 +122,17 @@ checkpoint restoration. [Barter pricing and settlement](docs/BARTER.md) have
 source-backed kernels and a reviewed native inventory-grid service. The live
 default-PC startup binding is implemented; generated merchant admission and
 private purchase sessions remain unfinished. Current checkpoints require
-schema 22 / rules v28. The actual-source headless startup witness, all **1,870 Node
-tests**, strict TS7 checks for **687 authored files** and production builds pass,
+schema 22 / rules v28. [Original generator foundations](docs/ORIGINAL_GENERATORS.md)
+now cover source policy, real eight-object copying and sanitized client replicas;
+live scheduler/save/protocol admission remains unfinished. The current
+actual-source headless startup and ECS-copy witnesses, all **1,946 Node
+tests**, strict TS7 checks for **693 authored files** and production builds pass,
 including every original script module. Native acceptance passes **93 inputs/read
 checks**, including five starter-inventory checkpoints, Sogg dialogue/orders,
 travel, exact moving animation restoration, observer privacy and host cleanup,
-with no application errors or failed asset requests. The preceding currency
-delivery also passed 118 rendered UI cases / 1,017 assertions and the workshop
-regression.
+with no application errors or failed asset requests. Rendered UI regression
+passes **118 cases / 1,017 assertions**. The preceding currency delivery also
+passed the workshop regression.
 
 ## Direction
 
