@@ -1,10 +1,19 @@
 # Original NPC generators
 
-The generator policy, real ECS copy transaction and client presentation
-foundation are implemented and tested separately. **Live authority admission is
-not wired yet.** Current world checkpoints and protocol remain schema 22 /
-rules v28 / protocol 6. The new generator's version 1 state is not part of those
-world saves, and no generated merchant appears through the normal client yet.
+The authority now composes generator state, real eight-object copies, ownership,
+script attachments and a public client roster. Current checkpoints use schema
+23 / rules v29; protocol 7 requires `generatedNpcs` on every snapshot. Worlds
+without a reviewed source opt-in send empty template and object arrays.
+
+**Retail activation remains disabled.** The expanded source map currently stops
+at ART key 9194 when using the older unpacked MES layer. Read-only inspection
+confirms the installed `arcanum1.dat` supplies that key and both actual ART files.
+Seven relevant metadata files differ between the supplied layers; rebuilding the
+private map with explicitly bound installed VFS metadata remains pending. Generic native first-AI processing is
+also unfinished: the coordinator preserves its deadline and reports
+`UNSUPPORTED_ORIGINAL_AI` when reached, causing an orderly authority shutdown.
+It does not silently replace this behavior with idle or follower AI. No rendered
+retail generator birth, complete merchant dialogue or playable purchase is claimed.
 
 ## Source behavior
 
@@ -81,9 +90,10 @@ and sector maps, preventing one projection from overwriting the other's moves.
 The caller commits static placement, generated placement and item placement as
 one accepted snapshot, then publishes. Rejected births dispose their allocations.
 
-ClientEngine still needs protocol integration, candidate identity validation,
-sprite reconciliation, travel and published-session teardown. Unit tests of this
-foundation do not establish rendered acceptance or a live network birth.
+ClientEngine now integrates the mandatory roster, validates identities against
+the complete candidate registry before acceptance, reconciles sprites through
+travel and waits for pending atlas work before returning pooled components.
+Unit tests do not establish rendered retail acceptance or Wine parity.
 
 ## Evidence and next integration
 
@@ -97,12 +107,23 @@ empty lights and the Wading result. Read-only executable exports establish the
 corresponding copy, scheduling and initialization branches. These checks do not
 establish Wine gameplay parity or a live original merchant.
 
-Next, bind the source opt-in and expanded catalog to the authoritative scheduler,
-prepare ownership/attachment/AI services against candidate births, save the
-retained graph and timers together, and connect the public projection to
-ClientEngine. Then witness native visibility, pause/idle activation, same/fresh
-host restoration and observer privacy. Merchant dialogue and guarded purchases
-remain a subsequent gameplay acceptance step; see [barter](BARTER.md).
+The optional `rules/OriginalGenerators.json` descriptor requires hashed original
+MOB/PRO/SEC/MES/ART inputs plus complete independently checked runtime aliases.
+The authority reparses those bytes with the same native readers as the converter.
+It verifies actual loaded source entities and hashes only the public Base/Visual
+template. A hash alone does not authorize a source or expand capabilities.
+
+The current server's approved interest policy is one fixed 1280×900 screen region
+following the controlled actor; observers share it. Its source rectangle uses the
+verified original ART frame and hotspot. This explicit multiplayer policy is not
+a claim that arbitrary client camera viewports match the original game. Idle ticks
+consume the saved, pause-aware script clock. Source day and night gates are both
+enabled in this reviewed profile.
+
+Next, resolve the missing source ART through original lookup behavior, implement
+native generic first-AI processing and witness retail visibility, pause/idle
+activation, same/fresh-host restore and observer privacy. Merchant dialogue and
+guarded purchases remain subsequent acceptance steps; see [barter](BARTER.md).
 
 ## World admission boundary
 
@@ -113,7 +134,8 @@ and heartbeat rosters, AI brains and social/conversation speakers also use
 construction-time catalogs. Registering the copied ECS objects alone cannot make
 that graph usable or restorable.
 
-Introduce retained birth records separately from active placement. Prepare the
+`AuthorityNpcBirths` keeps retained birth records separately from active placement.
+It prepares the
 new NPC, its seven items, reciprocal ownership, attachment state, initial AI
 schedule and generator counters against the same candidate registry before any
 participant publishes. Snapshot validation must use that registry throughout,
@@ -135,8 +157,11 @@ runtime-to-source name resolution. Reconstructing the social/conversation servic
 after a birth would reset existing party and reaction state. Original dialogue,
 stock/Gold/grid handling and the trade continuation require their own acceptance.
 
-Only after those services accept and restore the same graph should world saves
-and the network protocol include it. Client acceptance must merge candidate
+World saves include `originalGenerators: null` without the opt-in, or the kernel
+and retained declarations with it. NPC and Gold restores share one Manager
+registration candidate, ownership universe and sector draft. The reviewed AI
+registry capability validates the graph without granting it a speculative brain.
+Client acceptance merges candidate
 static/generated NPC placements before validating combat/script identities,
 then reconcile sprites, travel and teardown. Do not bootstrap an eager visible
 Gaylin or reinterpret the hidden seed as a live speaker to bypass the original

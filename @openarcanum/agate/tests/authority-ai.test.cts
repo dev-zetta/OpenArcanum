@@ -235,7 +235,7 @@ async function integrated(t: import('node:test').TestContext) {
   t.after(async () => { await server.stop(); await fs.rm(directory, { recursive: true, force: true }) })
   const owner = { data: { joined: true, role: 'owner' } }
   return { server, snapshots, directory, command(type: string, fields: object = {}) {
-    return server.command(owner, { version: 6, id: server.lastCommandId + 1, actorId: '0', type, ...fields })
+    return server.command(owner, { version: 7, id: server.lastCommandId + 1, actorId: '0', type, ...fields })
   }, ticks(count: number, elapsedMs = 250) {
     for (let index = 0; index < count; index++) server.advanceSimulation(server.scriptTickAt + elapsedMs)
   } }
@@ -270,8 +270,8 @@ test('integrated schema11 checkpoints restore mid-step NPCs and reject collision
   const f = await integrated(t); f.ticks(2)
   const saved = f.server.createCheckpoint()
   assert.ok('maps' in saved.ai)
-  assert.equal(saved.version, 22); assert.equal(saved.ai.version, 2); assert.equal(saved.scripts.version, 2)
-  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v28')
+  assert.equal(saved.version, 23); assert.equal(saved.ai.version, 2); assert.equal(saved.scripts.version, 2)
+  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-v29')
   assert.equal(saved.ai.maps[0].state.clockMs, saved.scripts.engine.clockMs); assert.notEqual(saved.ai.maps[0].state.brains[0].movement, null)
   f.ticks(8); assert.notDeepEqual(f.server.ai.snapshot(), saved.ai.maps[0].state)
   f.server.applyCheckpoint(f.server.validateCheckpoint(saved))
@@ -308,15 +308,15 @@ test('loopback NPC pose revisions preserve a prior item view while inventory, do
   let id = 0
   async function connect(role: 'owner' | 'observer') {
     const socket = io(session.url, { transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true,
-      auth: { version: 6, token: role === 'owner' ? session.ownerToken : session.observerToken } })
+      auth: { version: 7, token: role === 'owner' ? session.ownerToken : session.observerToken } })
     sockets.push(socket)
     await new Promise<void>((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject); socket.connect() })
-    assert.equal((await socket.timeout(3000).emitWithAck('authority:join', { version: 6 })).ok, true)
+    assert.equal((await socket.timeout(3000).emitWithAck('authority:join', { version: 7 })).ok, true)
     return socket
   }
   const owner = await connect('owner'), observer = await connect('observer')
   const request = (type: string, fields: object = {}) => owner.timeout(3000).emitWithAck('authority:command',
-    { version: 6, id: ++id, actorId: '0', type, ...fields })
+    { version: 7, id: ++id, actorId: '0', type, ...fields })
   async function use(targetId: string) {
     const result = await request('use', { targetId }); assert.equal(result.ok, true, result.message)
     if (server.movement) server.advanceMovement(server.movement.startedAt + 120000)

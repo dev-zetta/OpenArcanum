@@ -106,10 +106,10 @@ unverified. See [original follower coverage](ORIGINAL_FOLLOWERS.md).
 
 Idle scheduling checks waiting deadlines against the saved script clock and
 commits due jilt/reaction/flag transitions. Pause freezes that clock; there is
-no offline catch-up. Current world checkpoints require **schema 22 / rules
+no offline catch-up. Current world checkpoints require **schema 23 / rules
 v28**, including `originalSocial` with party, reaction and mutable source flags.
 The full rules ID is
-`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v28`.
+`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-v29`.
 Restore validates source/content identity, ledger agreement, closed encounter
 slots, AI membership and placement before commit. Older schemas/rules reject;
 transient conversation pages are reopened after load.

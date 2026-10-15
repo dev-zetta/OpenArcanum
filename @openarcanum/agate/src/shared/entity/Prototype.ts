@@ -1,7 +1,7 @@
 import type Manager from './Manager'
 import type { GameObjectOptions } from '../serialize/GameObject'
 import Components from './components'
-import Entity from './Entity'
+import Entity, { type ComponentConstructor } from './Entity'
 import Component from './components/Component'
 import Utils from '../misc/Utils'
 import { entityDocument, isRecord, type RawEntityDocument } from './EntityData'
@@ -26,6 +26,19 @@ function componentClass(name: string) { return Object.prototype.hasOwnProperty.c
 
 export default class Prototype extends Entity {
   constructor(manager: Manager, options: GameObjectOptions = {}) { super(manager, options) }
+  /** Pools may contain the last instance proxy. Reset its target before init()
+   * assigns a new owner: old handlers/parent links must not publish bootstrap
+   * writes or retain omitted fields and observers across prototypes. */
+  static resetPooledComponent(component: Component, Constructor: ComponentConstructor): Component {
+    const target = (proxyTargets.get(component) || component) as Component
+    if (!proxyTargets.has(component) && !Object.hasOwn(target, 'entity') && !Object.hasOwn(target, '_originalData')) return target
+    const keys = Reflect.ownKeys(target)
+    if (!Object.isExtensible(target) || keys.some(key => Object.getOwnPropertyDescriptor(target, key)?.configurable !== true)) throw new Error('Pooled component has immutable stale state')
+    const defaults = new Constructor()
+    for (const key of keys) Reflect.deleteProperty(target, key)
+    Object.defineProperties(target, Object.getOwnPropertyDescriptors(defaults))
+    return target
+  }
   onAddComponent(name: string, data: Record<string, unknown>, component: Component, _prototype?: Prototype | null): Component {
     Prototype.setPropertiesFromData(name, data, component)
     return component

@@ -1,4 +1,6 @@
 import Location from '../../shared/Location'
+import type Entity from '../../shared/entity/Entity'
+import type { StagedOriginalNpcCopy } from './OriginalNpcCopyEcs'
 import { authorityEntities, sameAuthorityWorld } from './AuthorityWorldScope'
 import { compileBehaviorTree, createTreeMemory, tickBehaviorTree, abortBehaviorTree, validateTreeMemory,
   evaluateUtility, selectUtility, validateUtilitySelection, type BehaviorTreeMemory, type CompiledBehaviorTree,
@@ -105,6 +107,42 @@ export interface PreparedAiRestore extends Transaction, AiRestoreMetadata {}
 export interface PreparedWorldAiRestore extends Transaction {
   readonly byMap: ReadonlyMap<string, AiRestoreMetadata>
   readonly dynamicPlacements: readonly ManagedNpcPlacement[]
+}
+declare const generatedRegistryBrand: unique symbol
+/** Trusted source-coordinator capability; never reconstructed from a save or
+ * supplied by a client. It admits a registry, not an invented NPC AI policy. */
+export interface ReviewedGeneratedAiRegistry {
+  readonly entityRegistry: ReadonlyMap<string, Entity>
+  readonly [generatedRegistryBrand]: true
+}
+interface GeneratedRegistryProof {
+  readonly registry: ReadonlyMap<string, Entity>
+  readonly entries: readonly (readonly [string, Entity])[]
+  readonly members: readonly { readonly entity: Entity; readonly id: string; readonly type: string; readonly prototype: number }[]
+  readonly graphs: readonly { readonly graph: Pick<StagedOriginalNpcCopy, 'objects' | 'assertLineage'>; readonly objects: readonly Entity[]; readonly lineage: (registry: ReadonlyMap<string, Entity>) => void }[]
+}
+const generatedRegistries = new WeakMap<ReviewedGeneratedAiRegistry, GeneratedRegistryProof>()
+/** Capture reviewed staged/retained graph lineage. All structural admission
+ * checks run before invoking the captured source callbacks during preparation. */
+export function reviewGeneratedAiRegistry(entityRegistry: ReadonlyMap<string, Entity>, graphs: readonly Pick<StagedOriginalNpcCopy, 'objects' | 'assertLineage'>[]): ReviewedGeneratedAiRegistry {
+  if (!(entityRegistry instanceof Map) || !Array.isArray(graphs) || graphs.length > 4096) invalid('generated registry capability')
+  const kinds = ['Npc', 'Armor', 'Weapon', 'Food', 'Food', 'Scroll', 'Scroll', 'Ammo'], prototypes = [17139, 8159, 6117, 10079, 10079, 11079, 11106, 7058]
+  const members: GeneratedRegistryProof['members'][number][] = [], captured: GeneratedRegistryProof['graphs'][number][] = [], seen = new Set<string>()
+  for (const graph of graphs) {
+    if (!graph || !Array.isArray(graph.objects) || graph.objects.length !== 8 || typeof graph.assertLineage !== 'function') invalid('generated graph declaration')
+    const objects = [...graph.objects], npcId = objects[0]?.id
+    if (typeof npcId !== 'string' || !npcId || npcId.length > 900 || /[\x00-\x1f\x7f]/.test(npcId)) invalid('generated graph identity')
+    for (const [index, entity] of objects.entries()) {
+      const id = index === 0 ? npcId : `${npcId}#child:${index - 1}`
+      if (!entity || entity.id !== id || entity.sourcePath !== id || seen.has(id) || entityRegistry.get(id) !== entity ||
+        entity.base?.type !== kinds[index] || entity.base.prototype !== prototypes[index]) invalid('generated graph member identity/type/prototype')
+      seen.add(id); members.push({ entity, id, type: kinds[index]!, prototype: prototypes[index]! })
+    }
+    captured.push({ graph, objects, lineage: graph.assertLineage.bind(graph) })
+  }
+  const capability = Object.freeze({ entityRegistry }) as unknown as ReviewedGeneratedAiRegistry
+  generatedRegistries.set(capability, { registry: entityRegistry, entries: [...entityRegistry], members, graphs: captured })
+  return capability
 }
 interface Facts { returning: boolean; distanceHome: number; ready: boolean; order: CompanionOrderKind; leaderAvailable: boolean; distanceLeader: number; investigation: boolean; fighting: boolean }
 interface TaskHost { move(): BehaviorStatus; strike(): BehaviorStatus; cancel(): void }
@@ -1180,7 +1218,7 @@ export default class AuthorityAi {
   /** Validate the complete saved partition before placement or live service
    * mutation. The host owns candidate collision and common PC/NPC placement. */
   static prepareWorldRestore(services: ReadonlyMap<string, AuthorityAi>, value: unknown, clockMs: number, partyCandidate?: PartySnapshot,
-    registeredGold?: ReadonlyMap<string, AuthorityEntity>): PreparedWorldAiRestore {
+    registeredGold?: ReadonlyMap<string, AuthorityEntity>, generatedRegistry?: ReviewedGeneratedAiRegistry): PreparedWorldAiRestore {
     const view = AuthorityAi.worldView(services)
     if (!exactKeys(value, ['version', 'maps']) || value.version !== 2 || !Array.isArray(value.maps) || value.maps.length !== view.rows.length ||
       !integer(clockMs) || clockMs < 0) invalid('world AI checkpoint envelope')
@@ -1189,7 +1227,7 @@ export default class AuthorityAi {
       if (!exactKeys(row, ['mapId', 'state']) || typeof row.mapId !== 'string' || !services.has(row.mapId) || states.has(row.mapId)) invalid('world AI checkpoint map')
       states.set(row.mapId, clone(row.state))
     }
-    return AuthorityAi.prepareWorldCandidate(services, view, states, partyCandidate, new Map(view.rows.map(({ mapId }) => [mapId, clockMs])), false, new Map(), registeredGold)
+    return AuthorityAi.prepareWorldCandidate(services, view, states, partyCandidate, new Map(view.rows.map(({ mapId }) => [mapId, clockMs])), false, new Map(), registeredGold, generatedRegistry)
   }
   /** A shared script draft can JO/WA/LV and teleport in the same transaction.
    * Rebind the final world partition once; preserve idle maps' clocks and every
@@ -1262,15 +1300,39 @@ export default class AuthorityAi {
   }
   private static prepareWorldCandidate(services: ReadonlyMap<string, AuthorityAi>, view: WorldAiView, states: ReadonlyMap<string, unknown>,
     partyCandidate: PartySnapshot | undefined, clocks: ReadonlyMap<string, number>, preserve: boolean, seeds: ReadonlyMap<string, Agent> = new Map(),
-    registeredGold?: ReadonlyMap<string, AuthorityEntity>): PreparedWorldAiRestore {
+    registeredGold?: ReadonlyMap<string, AuthorityEntity>, generatedRegistry?: ReviewedGeneratedAiRegistry): PreparedWorldAiRestore {
     const registryManager = view.rows[0].service.map.entityManager, originalRegistry = registryManager.entities
-    if (registeredGold) {
-      const original = [...originalRegistry], next = [...registeredGold]
-      if (!(registeredGold instanceof Map) || next.length < original.length ||
+    const generated = generatedRegistry && generatedRegistries.get(generatedRegistry)
+    if (generatedRegistry && (!generated || generatedRegistry.entityRegistry !== generated.registry || registeredGold && registeredGold !== generated.registry as unknown)) invalid('unreviewed or mismatched generated registry capability')
+    const pendingRegistry = generated ? generated.registry as unknown as ReadonlyMap<string, AuthorityEntity> : registeredGold
+    const original = [...originalRegistry], next = pendingRegistry ? [...pendingRegistry] : original, reviewedIds = new Set(generated?.members.map(row => row.id))
+    const checkRegistry = () => {
+      if (!pendingRegistry) return
+      if (!(pendingRegistry instanceof Map) || next.length < original.length ||
+        originalRegistry.size !== original.length || [...originalRegistry].some(([id, entity], index) => original[index]?.[0] !== id || original[index]?.[1] !== entity) ||
+        pendingRegistry.size !== next.length || [...pendingRegistry].some(([id, entity], index) => next[index]?.[0] !== id || next[index]?.[1] !== entity) ||
         original.some(([id, entity], index) => next[index]?.[0] !== id || next[index]?.[1] !== entity) ||
         next.slice(original.length).some(([id, entity]) => originalRegistry.has(id) || entity.id !== id || entity.sourcePath !== id ||
-          entity.base.type !== 'Gold' || entity.base.prototype !== 9076 || !sameAuthorityWorld(view.rows[0].service.map, entity.map))) invalid('world AI pending Gold registry')
+          !sameAuthorityWorld(view.rows[0].service.map, entity.map) || (!reviewedIds.has(id) && (entity.base.type !== 'Gold' || entity.base.prototype !== 9076)))) invalid(generated ? 'world AI pending generated registry' : 'world AI pending Gold registry')
+      if (generated) {
+        if (next.length !== generated.entries.length || next.some(([id, entity], index) => generated.entries[index]?.[0] !== id || generated.entries[index]?.[1] !== entity as unknown)) invalid('generated capability registry changed')
+        for (const member of generated.members) if (pendingRegistry.get(member.id) !== member.entity as unknown || member.entity.id !== member.id || member.entity.sourcePath !== member.id ||
+          member.entity.base.type !== member.type || member.entity.base.prototype !== member.prototype || !sameAuthorityWorld(view.rows[0].service.map, member.entity.map as unknown as AuthorityMap)) invalid('generated registry member changed')
+        for (const row of generated.graphs) if (row.graph.objects.length !== row.objects.length || row.graph.objects.some((entity, index) => entity !== row.objects[index])) invalid('generated registry graph changed')
+      }
     }
+    const checkGenerated = () => {
+      checkRegistry()
+      for (const row of generated?.graphs ?? []) {
+        const result: unknown = row.lineage(generated!.registry)
+        if (result !== undefined) {
+          if (result && (typeof result === 'object' || typeof result === 'function') && typeof (result as { then?: unknown }).then === 'function') void Promise.resolve(result).catch(() => {})
+          invalid('generated lineage validation must complete synchronously')
+        }
+      }
+      checkRegistry()
+    }
+    checkGenerated()
     const assigned = new Set<string>(), byMap = new Map<string, AiRestoreMetadata>()
     const plans = view.rows.map(({ mapId, service }) => {
       const state = states.get(mapId)
@@ -1320,7 +1382,7 @@ export default class AuthorityAi {
     const captureMap = (value: ReadonlyMap<unknown, unknown>) => maps.push({ value, entries: [...value] })
     captureMap(services)
     captureMap(originalRegistry)
-    if (registeredGold) captureMap(registeredGold)
+    if (pendingRegistry) captureMap(pendingRegistry)
     const agentStates = [...view.agents].map(([id, { service, agent }]) => ({ id, service, agent, brain: agent.brain, contents: JSON.stringify(agent.brain),
       profile: JSON.stringify(agent.profile), entity: agent.entity, source: service.map, origin: position(agent.entity), location: agent.entity.base.location }))
     const agentStateById = new Map(agentStates.map(row => [row.id, row]))
@@ -1385,10 +1447,11 @@ export default class AuthorityAi {
     const afterBrains = plans.flatMap(plan => [...plan.candidateAgents.values()].map(agent => ({ agent, brain: agent.brain, contents: JSON.stringify(agent.brain),
       evaluations: agent.evaluations, interruption: agent.interruption })))
     const preflight = (after: boolean) => {
+      checkGenerated()
       for (const field of fields) {
-        const goldRegistry = registeredGold && field.object === registryManager && field.key === 'entities'
-        const value = goldRegistry ? registeredGold : field.value
-        const descriptor = goldRegistry && field.descriptor ? { ...field.descriptor, value } : field.descriptor
+        const candidateRegistry = pendingRegistry && field.object === registryManager && field.key === 'entities'
+        const value = candidateRegistry ? pendingRegistry : field.value
+        const descriptor = candidateRegistry && field.descriptor ? { ...field.descriptor, value } : field.descriptor
         if ((field.object as Record<PropertyKey, unknown>)[field.key] !== value ||
           !descriptorEqual(Object.getOwnPropertyDescriptor(field.object, field.key), descriptor)) invalid('stale world AI instance identity')
       }

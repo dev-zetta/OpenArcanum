@@ -42,6 +42,9 @@ import { parseCreationRules } from '../../shared/character/CharacterCreation'
 import InventoryOwnership, { prepareOwnWrites, validateOwnership, keyMatchesLock } from './InventoryOwnership'
 import AuthorityItemLifecycle from './AuthorityItemLifecycle'
 import AuthorityGold from './AuthorityGold'
+import AuthorityNpcBirths, { type PreparedNpcBirthResources, type PreparedNpcBirthWorld } from './AuthorityNpcBirths'
+import { loadOriginalGenerators, matchesOriginalGeneratorDocument } from './OriginalGenerators'
+import type { OriginalGeneratorContext } from './OriginalGenerator'
 import { parseGoldRules } from './GoldRules'
 import OriginalStartingInventory, { type PreparedOriginalStartingInventory } from './OriginalStartingInventory'
 import { loadOriginalStartup } from './OriginalStartup'
@@ -69,7 +72,7 @@ import { OriginalNearUnsupportedError, originalNearPortalAdjacent, originalNearP
 import ScriptUseInteractions from './ScriptUseInteractions'
 import { captureContentIdentity, CHECKPOINT_RULES_VERSION as RULES_VERSION } from './ContentIdentity'
 
-export const PROTOCOL_VERSION = 6
+export const PROTOCOL_VERSION = 7
 export const DEFAULT_MAP = 'Bates Mansion Lev 2'
 const STEP_DURATION_MS = 1000
 const ACTOR_ID = '0'
@@ -119,7 +122,7 @@ interface CommandSocket { data: { joined?: boolean; role?: string } }
 interface LastCommand { id?: number; type?: string; targetId?: string; status: string; code?: string; message?: string; result?: { kind?: string; targetId?: string; open?: boolean; savedAt?: string; defaultAction?: 'skip' | 'run' } }
 interface Movement { commandId: number; path: Position[]; index: number; elapsedMs: number; durationMs: number; startedAt: number; pendingUse?: PendingUse; pendingUseKind?: 'container' | 'ground' | 'conversation' | 'original-conversation' | 'door' | 'script'; pendingTravelId?: string }
 interface CheckpointStatus { supported: boolean; busy: boolean; lastAction?: string; savedAt?: string; error?: { code: string; message: string } }
-interface CheckpointCandidate { sectors: AuthoritySectorPlacement; social: readonly PreparedScriptParticipant[]; map: AuthorityMap; worldAi: PreparedWorldAiRestore; location: Location; doors: Map<string, boolean>; ownership: Transaction; gold?: ReturnType<AuthorityGold['prepareRestore']>; quests: Transaction; progression: Transaction; equipment: Transaction; combat: ReturnType<AuthorityCombat['prepareRestore']>; scripts: PreparedAuthorityRestore }
+interface CheckpointCandidate { registration?: ReturnType<Manager['prepareStagedEntities']>; npcBirths?: PreparedNpcBirthWorld; npcResources?: PreparedNpcBirthResources; sectors: AuthoritySectorPlacement; social: readonly PreparedScriptParticipant[]; map: AuthorityMap; worldAi: PreparedWorldAiRestore; location: Location; doors: Map<string, boolean>; ownership: Transaction; gold?: ReturnType<AuthorityGold['prepareRestore']>; quests: Transaction; progression: Transaction; equipment: Transaction; combat: ReturnType<AuthorityCombat['prepareRestore']>; scripts: PreparedAuthorityRestore }
 interface PartyAiDraft { party: PartySnapshot; orders: readonly OriginalFollowerOrder[]; relocations: readonly ManagedNpcPlacement[]; prepared?: PreparedWorldAiRestore }
 type CheckpointErrorCode = keyof typeof CHECKPOINT_ERRORS
 
@@ -227,6 +230,8 @@ export class AuthorityServer {
   declare containers: ContainerInteractions
   declare ownership: InventoryOwnership
   gold: AuthorityGold | null = null
+  npcBirths: AuthorityNpcBirths | null = null
+  private generatorContext: ((clockGameMs: number) => OriginalGeneratorContext) | null = null
   startingInventory: OriginalStartingInventory | null = null
   private startingInventoryPending: PreparedOriginalStartingInventory | null = null
   private loadingWorld: Promise<void> | null = null
@@ -380,6 +385,10 @@ export class AuthorityServer {
     const startup = await loadOriginalStartup(await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalStartup.json', 1024 * 1024), {
       readBytes: filename => this.assetLoader.loadFile(filename), readJson: filename => this.assetLoader.loadJsonFile(filename), world: sourceWorld,
     })
+    const generatorContent = await loadOriginalGenerators(await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalGenerators.json', 1024 * 1024), {
+      readBytes: filename => this.assetLoader.loadFile(filename), readJson: filename => this.assetLoader.loadJsonFile(filename), world: sourceWorld,
+      entities: new Map(authorityEntities(this.map).map(entity => [entity.sourcePath, entity])),
+    })
     const creationRules = parseCreationRules(await loadOptionalRules(this.assetLoader, dataPath, 'rules/Creation.json', 1024 * 1024))
     const progressionRules = await loadOptionalRules(this.assetLoader, dataPath, 'rules/Progression.json', 16384)
     this.progression = new CharacterProgression(this.player, progressionRules, creationRules)
@@ -407,6 +416,12 @@ export class AuthorityServer {
     }
     const equipmentRules = parseEquipmentRules(await loadOptionalRules(this.assetLoader, dataPath, 'rules/Equipment.json', 1024 * 1024))
     this.ownership = new InventoryOwnership(this.map, this.player, { containerPolicy,
+      ...(generatorContent ? { reviewedUnlistedItems: generatorContent.reviewedUnlistedItems.map(member => {
+        const entity = authorityEntities(this.map).find(entity => entity.sourcePath === member.sourceId)!
+        const owner = authorityEntities(this.map).find(entity => entity.sourcePath === member.ownerId)!
+        return { entity: entity as import('./AuthorityTypes').ItemEntity, owner,
+          review: () => matchesOriginalGeneratorDocument(entity, member.raw) && this.world.entityManager.entities.get(entity.id) === entity }
+      }) } : {}),
       equipmentItems: equipmentRules?.itemIds, isEquipped: id => this.equipment?.containsEquipped(id) === true,
       ...(startup && starterMarker ? { reviewedCarriedArmor: [{ id: starterMarker.clothingId,
         source: starterMarker.clothingPrototypeId === 8069 ? startup.content.clothing : startup.content.fallbackClothing,
@@ -491,6 +506,30 @@ export class AuthorityServer {
       }, finalizeDraft: draft => {
         this.gold?.finalizeDraft(draft); this.ownership.finalizeDraft(draft); this.originalSocial?.finalizeDraft(draft); this.finalizePartyDraft(draft)
       }, effects: effect => this.scriptEffects.push(effect) })
+    if (generatorContent) {
+      const members = generatorContent.sourceIds.map(id => authorityEntities(this.map).find(entity => entity.sourcePath === id)!)
+      const map = this.maps.get(generatorContent.mapId)!
+      const [x, y] = generatorContent.definition.location
+      this.npcBirths = new AuthorityNpcBirths({ content: generatorContent, map,
+        manager: this.world.entityManager as unknown as import('./OriginalNpcCopyEcs').OriginalNpcCopyEcsOptions['manager'],
+        npc: members[0]!, children: members.slice(1), ownership: this.ownership, scripts: this.scripts,
+        clockGameMs: this.scripts.clockMs, nearestDistance: this.player.map === map ? Math.max(Math.abs(this.player.base.location.x - x), Math.abs(this.player.base.location.y - y)) : null,
+        reviewSource: () => members.every((entity, index) => this.world.entityManager.entities.get(entity.id) === entity &&
+          matchesOriginalGeneratorDocument(entity, index ? generatorContent.copySource.children[index - 1]!.raw : generatorContent.copySource.npc.raw)),
+      })
+      const sourceScreen = new Location(x, y).worldToScreen(), frame = generatorContent.artFrame
+      const sourceRect = { x: sourceScreen.x - frame.hotspot[0], y: sourceScreen.y - frame.hotspot[1], width: frame.width, height: frame.height }
+      // This server approves one fixed 1280x900 interest region following the
+      // controlled actor. Observers share it; client camera coordinates grant
+      // no ability to force native off-screen births. Both day/night bits are
+      // enabled in this reviewed source profile, so the gate is time-neutral.
+      this.generatorContext = clockGameMs => {
+        const nearby = this.player.map === map, center = this.player.base.location.worldToScreen()
+        return { clockGameMs, nearestDistance: nearby ? Math.max(Math.abs(this.player.base.location.x - x), Math.abs(this.player.base.location.y - y)) : null,
+          day: true, generatorDisabled: false, sourceRect,
+          viewports: nearby ? [{ x: center.x - 640, y: center.y - 450, width: 1280, height: 900 }] : [], visibility: 'approved-interest-regions-v1' }
+      }
+    }
     this.combat = new AuthorityCombat(this.map, this.player, this.progression, this.equipment,
       parseCombatRules(await loadOptionalRules(this.assetLoader, dataPath, 'rules/Combat.json', 1024 * 1024)), {
         canAttackActor: id => id === ACTOR_ID ? !this.movement && !this.activeConversation :
@@ -558,7 +597,7 @@ export class AuthorityServer {
       activate: map => this.prepareActivation(map),
       preparePartyTravel: (map, point, off, draft) => this.preparePartyTravel(map, point, off, draft),
     }) : null
-    this.contentIdentity = createHash('sha256').update(capture.finish(this.mapId)).update(this.scripts.contentIdentity).digest('hex')
+    this.contentIdentity = createHash('sha256').update(capture.finish(this.mapId)).update(this.scripts.contentIdentity).update(generatorContent?.identity ?? '').digest('hex')
     // Names are private presentation only. Text edits must not invalidate an
     // otherwise compatible ownership checkpoint, and never hot-reload rules.
     this.itemDisplay = await loadItemDisplayCatalog(dataPath)
@@ -1262,11 +1301,12 @@ export class AuthorityServer {
 
   createCheckpoint() {
     this.originalConversations?.invalidate()
-    let ownership, quests, character, equipment, combat, currency, originalStartup
+    let ownership, quests, character, equipment, combat, currency, originalStartup, originalGenerators
     try {
       ownership = this.ownership.checkpointStates()
       currency = this.gold?.checkpoint() ?? null
       originalStartup = this.startingInventory?.snapshot() ?? null
+      originalGenerators = this.npcBirths?.snapshot() ?? null
       if (this.startingInventory) this.startingInventory.validateCheckpoint(originalStartup)
       quests = this.conversations.checkpointStates()
       character = this.progression.checkpointState()
@@ -1275,15 +1315,15 @@ export class AuthorityServer {
       this.ownership.validateCheckpointWeight(ownership, this.progression.carryCapacity())
     }
     catch (error) { throw checkpointError('CHECKPOINT_INVALID', error) }
-    return { format: CHECKPOINT_FORMAT, version: 22, rulesVersion: RULES_VERSION,
+    return { format: CHECKPOINT_FORMAT, version: 23, rulesVersion: RULES_VERSION,
       mapId: this.mapId, contentIdentity: this.contentIdentity, savedAt: new Date().toISOString(),
       actor: { id: ACTOR_ID, location: [this.player.base.location.x, this.player.base.location.y] },
-      doors: this.doors.checkpointStates(), ownership, currency, originalStartup, quests, character, equipment, combat, originalSocial: this.originalSocial?.snapshot() ?? null, scripts: this.scripts.snapshot(), ai: AuthorityAi.snapshotWorld(this.ais) }
+      doors: this.doors.checkpointStates(), ownership, currency, originalStartup, originalGenerators, quests, character, equipment, combat, originalSocial: this.originalSocial?.snapshot() ?? null, scripts: this.scripts.snapshot(), ai: AuthorityAi.snapshotWorld(this.ais) }
   }
 
   validateCheckpoint(document: unknown): CheckpointCandidate {
-    if (record(document) && document.format === CHECKPOINT_FORMAT && integer(document.version) && document.version >= 1 && document.version < 22) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
-    if (!exactKeys(document, ['format', 'version', 'rulesVersion', 'mapId', 'contentIdentity', 'savedAt', 'actor', 'doors', 'ownership', 'currency', 'originalStartup', 'quests', 'character', 'equipment', 'combat', 'scripts', 'ai', 'originalSocial']) ||
+    if (record(document) && document.format === CHECKPOINT_FORMAT && integer(document.version) && document.version >= 1 && document.version < 23) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
+    if (!exactKeys(document, ['format', 'version', 'rulesVersion', 'mapId', 'contentIdentity', 'savedAt', 'actor', 'doors', 'ownership', 'currency', 'originalStartup', 'originalGenerators', 'quests', 'character', 'equipment', 'combat', 'scripts', 'ai', 'originalSocial']) ||
         typeof document.savedAt !== 'string' || !Number.isFinite(Date.parse(document.savedAt)) ||
         new Date(document.savedAt).toISOString() !== document.savedAt ||
         !exactKeys(document.actor, ['id', 'location']) || document.actor.id !== ACTOR_ID ||
@@ -1291,7 +1331,7 @@ export class AuthorityServer {
         typeof document.contentIdentity !== 'string' || !/^[a-f0-9]{64}$/.test(document.contentIdentity)) {
       throw checkpointError('CHECKPOINT_INVALID')
     }
-    if (document.format !== CHECKPOINT_FORMAT || document.version !== 22 ||
+    if (document.format !== CHECKPOINT_FORMAT || document.version !== 23 ||
         document.rulesVersion !== RULES_VERSION || document.contentIdentity !== this.contentIdentity || typeof document.mapId !== 'string' || !this.maps.has(document.mapId)) {
       throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     }
@@ -1299,6 +1339,8 @@ export class AuthorityServer {
     const doors = this.doors.validateCheckpoint(document.doors)
     if (doors.code !== undefined) throw checkpointError('CHECKPOINT_INVALID')
     let ownership, quests, progression, equipment, combat, scripts, worldAi, gold: ReturnType<AuthorityGold['prepareRestore']> | undefined
+    let npcResources: PreparedNpcBirthResources | undefined, npcBirths: PreparedNpcBirthWorld | undefined, registration: ReturnType<Manager['prepareStagedEntities']> | undefined
+    let goldResources: ReturnType<AuthorityGold['stageRestore']> | undefined
     let social: readonly PreparedScriptParticipant[] = []
     let candidateParty: ReturnType<OriginalConversationState['snapshot']>['party'] | undefined
     const candidateNpcMaps = new Map<string, AuthorityMap | null>()
@@ -1307,13 +1349,25 @@ export class AuthorityServer {
     try {
       if (this.startingInventory) this.startingInventory.validateCheckpoint(document.originalStartup)
       else if (document.originalStartup !== null) throw new Error('Unexpected original startup checkpoint')
-      if (this.gold) gold = this.gold.prepareRestore(document.currency, document.ownership, sectors)
-      else if (document.currency !== null) throw new Error('Unexpected currency checkpoint')
-      ownership = gold?.ownership ?? this.ownership.validateCheckpoint(document.ownership, sectors)
+      if (this.npcBirths) {
+        if (!record(document.scripts) || !record(document.scripts.engine) || !integer(document.scripts.engine.clockMs)) throw new Error('Missing generator game clock')
+        npcResources = this.npcBirths.stageRestore(document.originalGenerators, document.scripts.engine.clockMs)
+        if (this.gold) goldResources = this.gold.stageRestore(document.currency, document.ownership)
+        else if (document.currency !== null) throw new Error('Unexpected currency checkpoint')
+        registration = this.world.entityManager.prepareStagedEntities([...npcResources.allocations, ...(goldResources?.allocations ?? [])])
+        npcBirths = npcResources.prepare(registration, sectors)
+        if (goldResources) gold = goldResources.prepare(sectors, npcBirths.universe, registration)
+      } else {
+        if (document.originalGenerators !== null) throw new Error('Unexpected original generator checkpoint')
+        if (this.gold) gold = this.gold.prepareRestore(document.currency, document.ownership, sectors)
+        else if (document.currency !== null) throw new Error('Unexpected currency checkpoint')
+      }
+      const universe = gold?.universe ?? npcBirths?.universe
+      ownership = gold?.ownership ?? this.ownership.validateCheckpoint(document.ownership, sectors, universe)
       scripts = this.scripts.prepareRestore(document.scripts, gold ? id => {
         const candidate = gold!.getObject(id)
         return candidate === undefined ? this.scripts.engine.host.getObject(id) : candidate
-      } : undefined)
+      } : undefined, npcBirths?.scripts)
       if (this.originalSocial) {
         const rows = (document.ownership as ReturnType<InventoryOwnership['checkpointStates']>).destroyed
         const removedNpcHolders = new Set(rows.map(row => (gold?.universe.records ?? this.ownership.items).get(row.id)?.initialOwner).filter((id): id is string => !!id && this.ownership.owners.get(id)?.entity.base.type === 'Npc'))
@@ -1323,7 +1377,7 @@ export class AuthorityServer {
       // The headless facade refines real ECS entities into the reviewed
       // authority shapes; the Gold service has validated this exact universe.
       const registeredGold = gold?.registration.entityRegistry as unknown as ReadonlyMap<string, AuthorityEntity> | undefined
-      worldAi = AuthorityAi.prepareWorldRestore(this.ais, document.ai, scripts.transaction.candidate.clockMs, candidateParty, registeredGold)
+      worldAi = AuthorityAi.prepareWorldRestore(this.ais, document.ai, scripts.transaction.candidate.clockMs, candidateParty, npcBirths ? undefined : registeredGold, npcBirths?.aiRegistry)
       for (const [mapId, prepared] of worldAi.byMap) for (const [id, point] of prepared.positions) {
         candidateNpcs.set(id, point); candidateNpcMaps.set(id, this.maps.get(mapId)!)
       }
@@ -1338,36 +1392,38 @@ export class AuthorityServer {
         combatPositions, character, new Map([[ACTOR_ID, candidateMap], ...[...candidateNpcMaps].map(([id, map]) => [id, map!] as const)]))
       progression = prepareOwnWrites(this.progression.checkpointWrites(document.character, document.quests, encounters))
       equipment = this.equipment.prepareRestore(document.equipment, document.ownership,
-        character, gold?.universe)
+        character, gold?.universe ?? npcBirths?.universe)
       this.ownership.validateCheckpointWeight(document.ownership,
-        this.progression.checkpointCarryCapacity(document.character, document.quests, encounters), gold?.universe)
+        this.progression.checkpointCarryCapacity(document.character, document.quests, encounters), gold?.universe ?? npcBirths?.universe)
       const [x, y] = document.actor.location
       if (x < 0 || y < 0 || x >= candidateMap.width * Sector.Width || y >= candidateMap.height * Sector.Height ||
-          this.checkpointLocationBlocked(x, y, doors.candidate, scripts.transaction.candidate.off, candidateNpcs, undefined, combat.lifeById, candidateMap, candidateNpcMaps)) throw checkpointError('CHECKPOINT_INVALID')
-      for (const [id, prepared] of worldAi.byMap) this.validateAiPlacements(this.maps.get(id)!, prepared, scripts, combat, doors.candidate, candidateMap, document.actor.location, candidateNpcs, candidateNpcMaps)
+          this.checkpointLocationBlocked(x, y, doors.candidate, { ...scripts.transaction.candidate.off, ...npcBirths?.off }, candidateNpcs, undefined, combat.lifeById, candidateMap, candidateNpcMaps, npcBirths?.entities as unknown as ReadonlyMap<string, AuthorityEntity>)) throw checkpointError('CHECKPOINT_INVALID')
+      for (const [id, prepared] of worldAi.byMap) this.validateAiPlacements(this.maps.get(id)!, prepared, scripts, combat, doors.candidate, candidateMap, document.actor.location, candidateNpcs, candidateNpcMaps, npcBirths?.entities as unknown as ReadonlyMap<string, AuthorityEntity>, npcBirths?.off)
     }
-    catch (error) { scripts?.transaction.rollback(); gold?.discard(); throw checkpointError('CHECKPOINT_INVALID', error) }
-    return { sectors, social, map: candidateMap, worldAi: worldAi!, location: new Location(document.actor.location), doors: doors.candidate, ownership, ...(gold ? { gold } : {}), quests, progression, equipment: equipment!, combat: combat!, scripts: scripts! }
+    catch (error) { scripts?.transaction.rollback(); gold?.discard(); goldResources?.discard(); npcResources?.discard(); throw checkpointError('CHECKPOINT_INVALID', error) }
+    return { sectors, social, ...(registration ? { registration } : {}), ...(npcBirths ? { npcBirths, npcResources } : {}), map: candidateMap, worldAi: worldAi!, location: new Location(document.actor.location), doors: doors.candidate, ownership, ...(gold ? { gold } : {}), quests, progression, equipment: equipment!, combat: combat!, scripts: scripts! }
   }
 
   private validateAiPlacements(map: AuthorityMap, ai: AiRestoreMetadata, scripts: PreparedAuthorityRestore,
     combat: ReturnType<AuthorityCombat['prepareRestore']>, doors: Map<string, boolean>, playerMap: AuthorityMap, playerPoint: Position,
-    candidateNpcs: ReadonlyMap<string, Position>, candidateMaps: ReadonlyMap<string, AuthorityMap | null>) {
+    candidateNpcs: ReadonlyMap<string, Position>, candidateMaps: ReadonlyMap<string, AuthorityMap | null>,
+    candidateRegistry: ReadonlyMap<string, AuthorityEntity> = this.map.entityManager.entities, generatedOff: Readonly<Record<string, boolean>> = {}) {
+    const candidateOff = { ...scripts.transaction.candidate.off, ...generatedOff }
     const [x, y] = playerPoint
     // Validate all NPC placements and reservations against the restored world,
     // including the restored player, rather than against their current poses.
     const occupied = new Set<string>()
     for (const [id, point] of ai.positions) {
-      const disabled = (scripts.transaction.candidate.off[id] ?? [...map.entityManager.entities.values()].find(entity => entity.sourcePath === id)!.base.flags.has('Off')) ||
+      const disabled = (candidateOff[id] ?? [...candidateRegistry.values()].find(entity => entity.sourcePath === id)!.base.flags.has('Off')) ||
         combat.lifeById[id] === 'dead'
-      if ((!disabled && this.checkpointLocationBlocked(point[0], point[1], doors, scripts.transaction.candidate.off, candidateNpcs, id, combat.lifeById, map, candidateMaps)) ||
+      if ((!disabled && this.checkpointLocationBlocked(point[0], point[1], doors, candidateOff, candidateNpcs, id, combat.lifeById, map, candidateMaps, candidateRegistry)) ||
         (!disabled && (map === playerMap && point[0] === x && point[1] === y))) throw checkpointError('CHECKPOINT_INVALID')
       if (!disabled) occupied.add(point.join(','))
     }
     const reserved = new Set<string>()
     for (const point of ai.reservations) {
       if (reserved.has(point.join(',')) || occupied.has(point.join(',')) || (map === playerMap && point[0] === x && point[1] === y) ||
-        this.checkpointLocationBlocked(point[0], point[1], doors, scripts.transaction.candidate.off, candidateNpcs, undefined, combat.lifeById, map, candidateMaps)) throw checkpointError('CHECKPOINT_INVALID')
+        this.checkpointLocationBlocked(point[0], point[1], doors, candidateOff, candidateNpcs, undefined, combat.lifeById, map, candidateMaps, candidateRegistry)) throw checkpointError('CHECKPOINT_INVALID')
       reserved.add(point.join(','))
     }
     for (const segment of ai.segments) {
@@ -1375,13 +1431,13 @@ export class AuthorityServer {
       const corners: Position[] = [[segment.from[0], segment.to[1]], [segment.to[0], segment.from[1]]]
       for (const point of corners) {
         if (reserved.has(point.join(',')) || (map === playerMap && point[0] === x && point[1] === y) ||
-          this.checkpointLocationBlocked(point[0], point[1], doors, scripts.transaction.candidate.off, candidateNpcs, undefined, combat.lifeById, map, candidateMaps)) throw checkpointError('CHECKPOINT_INVALID')
+          this.checkpointLocationBlocked(point[0], point[1], doors, candidateOff, candidateNpcs, undefined, combat.lifeById, map, candidateMaps, candidateRegistry)) throw checkpointError('CHECKPOINT_INVALID')
       }
     }
     for (const pending of ai.pendingDoors) {
-      const actor = [...map.entityManager.entities.values()].find(entity => entity.sourcePath === pending.actorId)
+      const actor = [...candidateRegistry.values()].find(entity => entity.sourcePath === pending.actorId)
       const origin = ai.positions.get(pending.actorId), door = this.doors.states.get(pending.id)
-      const disabled = actor && (scripts.transaction.candidate.off[pending.actorId] ?? actor.base.flags.has('Off'))
+      const disabled = actor && (candidateOff[pending.actorId] ?? actor.base.flags.has('Off'))
       if (!actor || (candidateMaps.get(pending.actorId) ?? actor.map) !== map || !origin || disabled || !door || !doors.has(pending.id) ||
         door.entity.base.location.x !== pending.location[0] || door.entity.base.location.y !== pending.location[1] ||
         Math.abs(origin[0] - pending.location[0]) + Math.abs(origin[1] - pending.location[1]) !== 1 ||
@@ -1391,12 +1447,12 @@ export class AuthorityServer {
   }
 
   checkpointLocationBlocked(x: number, y: number, candidateDoors: Map<string, boolean>, candidateOff: Readonly<Record<string, boolean>>, candidateNpcs: ReadonlyMap<string, Position> = new Map(), exceptId?: string,
-    candidateLife: Readonly<Record<string, string>> = {}, geometry: AuthorityMap = this.map, candidateMaps: ReadonlyMap<string, AuthorityMap | null> = new Map()) {
+    candidateLife: Readonly<Record<string, string>> = {}, geometry: AuthorityMap = this.map, candidateMaps: ReadonlyMap<string, AuthorityMap | null> = new Map(), candidateRegistry: ReadonlyMap<string, AuthorityEntity> = this.map.entityManager.entities) {
     const tile = geometry.getTile(x, y)
     if (!tile?.type || tile.blocked) return true
     // Inspect the candidate without editing live collision state or moving the
     // player temporarily. The current player occupancy is replaced on load.
-    for (const entity of this.map.entityManager.entities.values()) {
+    for (const entity of candidateRegistry.values()) {
       const candidatePosition = candidateNpcs.get(entity.sourcePath) || [entity.base.location.x, entity.base.location.y]
       if (entity === this.player || entity.sourcePath === exceptId || (candidateMaps.has(entity.sourcePath) ? candidateMaps.get(entity.sourcePath) : entity.map) !== geometry || !entity.base ||
           candidatePosition[0] !== x || candidatePosition[1] !== y ||
@@ -1439,27 +1495,28 @@ export class AuthorityServer {
       }
       doors = prepareOwnWrites(writes)
       sectors = candidate.sectors.prepare()
-    } catch (error) { candidate.scripts.transaction.rollback(); candidate.gold?.discard(); throw checkpointError('CHECKPOINT_INVALID', error) }
+    } catch (error) { candidate.scripts.transaction.rollback(); candidate.gold?.discard(); candidate.npcResources?.discard(); throw checkpointError('CHECKPOINT_INVALID', error) }
     try {
-      placement.apply(); activation.apply(); candidate.gold?.registration.apply(); candidate.ownership.apply(); sectors.apply(); candidate.gold?.currency.apply(); doors.apply(); candidate.quests.apply()
+      placement.apply(); activation.apply(); (candidate.registration ?? candidate.gold?.registration)?.apply(); candidate.ownership.apply(); sectors.apply(); candidate.npcBirths?.apply(); candidate.gold?.currency.apply(); doors.apply(); candidate.quests.apply()
       candidate.progression.apply(); candidate.combat.apply(); candidate.equipment.apply()
       for (const participant of candidate.social) participant.apply()
       candidate.worldAi.apply()
       this.scripts.restore(candidate.scripts)
       sectors.preflight(true)
+      candidate.npcBirths?.assertApplied()
       this.scriptTickAt = performance.now()
     } catch (error) {
       this.scripts.rollbackRestore(candidate.scripts)
       candidate.worldAi.rollback()
       for (const participant of [...candidate.social].reverse()) participant.rollback()
       candidate.equipment.rollback(); candidate.combat.rollback(); candidate.progression.rollback()
-      candidate.quests.rollback(); doors.rollback(); candidate.gold?.currency.rollback(); sectors.rollback(); candidate.ownership.rollback(); candidate.gold?.registration.rollback(); candidate.gold?.discard(); activation.rollback(); placement.rollback()
+      candidate.quests.rollback(); doors.rollback(); candidate.gold?.currency.rollback(); candidate.npcBirths?.rollback(); sectors.rollback(); candidate.ownership.rollback(); (candidate.registration ?? candidate.gold?.registration)?.rollback(); candidate.gold?.discard(); candidate.npcResources?.discard(); activation.rollback(); placement.rollback()
       throw checkpointError('CHECKPOINT_INVALID', error)
     }
     // Notifications follow the complete world commit. Delivery cannot turn a
     // successful checkpoint into a replayable partial restore.
-    try { candidate.gold?.registration.publish() }
-    catch (error) { console.error('Gold restore publication failed:', errorMessage(error)) }
+    try { candidate.npcBirths?.publish?.(); (candidate.registration ?? candidate.gold?.registration)?.publish() }
+    catch (error) { console.error('World restore publication failed:', errorMessage(error)) }
     finally { candidate.gold?.discard() }
   }
 
@@ -1515,6 +1572,8 @@ export class AuthorityServer {
     const movementFinished = wasMoving && !this.movement
     const priorItemLifecycle = this.ownership.lifecycleRevision
     let changed = this.scripts?.tick(elapsed, this.player)
+    try { if (this.npcBirths && this.generatorContext) changed = this.npcBirths.tick(this.generatorContext(this.scripts.clockMs)) || changed }
+    catch (error) { console.error('Authoritative original generator halted:', errorMessage(error)); void this.stop(); return }
     changed ||= this.ownership.lifecycleRevision !== priorItemLifecycle
     let combatTick: ReturnType<AuthorityCombat['tick']> | undefined
     try {
@@ -1617,7 +1676,7 @@ export class AuthorityServer {
       npcs.push({ id: actor.id, location: [entity.base.location.x, entity.base.location.y], movement: null, sourcePose: null })
     }
     return { version: PROTOCOL_VERSION, ...(this.progression?.creationRules ? { creationRequired: this.progression.creationRequired } : {}), ...(this.travel ? { mapEpoch: this.mapEpoch, travel: this.travel.projection() } : {}), ...(combat ? { combat } : {}), scriptTargets: this.scriptedUse?.snapshots() || [], scriptEpoch: this.scriptEpoch, scriptObjects: this.scripts?.publicObjects() || [], itemLifecycle: { version: 1, objects: this.ownership?.publicObjects() || [] }, mapId: this.mapId, revision: this.revision, mutationRevision: this.mutationRevision,
-      serverTime: Date.now(), npcs, managedNpcs: { version: 1, objects: this.stopped ? [] : AuthorityAi.managedNpcPlacements(this.ais) }, pause: { supported: this.options.allowPause, paused: this.paused }, checkpoint: { ...this.checkpointState,
+      serverTime: Date.now(), npcs, generatedNpcs: this.stopped ? { version: 1, templates: [], objects: [] } : this.npcBirths?.projection() ?? { version: 1, templates: [], objects: [] }, managedNpcs: { version: 1, objects: this.stopped ? [] : AuthorityAi.managedNpcPlacements(this.ais) }, pause: { supported: this.options.allowPause, paused: this.paused }, checkpoint: { ...this.checkpointState,
         ...(this.checkpointState.error ? { error: { ...this.checkpointState.error } } : {}) },
       doors: this.doors?.snapshots() || [], containers: this.containers?.snapshots() || [],
       conversationTargets: [...(this.conversations?.snapshots() || []), ...(this.originalConversations?.snapshots() || [])],
@@ -1680,6 +1739,7 @@ export class AuthorityServer {
       this.engine?.events.removeAllListeners()
       for (const ai of this.ais.values()) ai.dispose()
       this.ais.clear(); this.aiDoorServices.clear(); this.maps.clear()
+      this.npcBirths?.dispose(); this.npcBirths = null
       this.scripts?.dispose()
       this.scriptEffects = []
       this.doors?.clear()

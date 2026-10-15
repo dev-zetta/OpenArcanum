@@ -4,6 +4,8 @@ import { defineScript, type ClientScriptDefinition, type ScriptPresentation } fr
 import type { AuthorityPresentation, AuthorityInventoryInvalidation, ScriptMessageState, ScriptObjectState } from './ClientScriptTypes'
 import { snapshotNpcs, type SnapshotNpc } from './ClientNpcTypes'
 import { readManagedNpcSnapshot, prepareManagedNpcPlacements, type ManagedNpcRoster, type ManagedNpcPlacementDraft } from './ClientManagedNpcs'
+import { readGeneratedNpcSnapshot, validateGeneratedNpcTimeline, captureGeneratedNpcTemplates, emptyGeneratedNpcTemplates, prepareGeneratedNpcs,
+  type GeneratedNpcTemplates, type GeneratedNpcRoster, type GeneratedNpcProjection } from './ClientGeneratedNpcs'
 import { readItemLifecycleSnapshot, prepareItemLifecycleProjection, type ItemLifecycleRoster, type ItemLifecycleDraft, type LegacyGroundRoster } from './ClientItemLifecycle'
 import CompanionSession from './CompanionSession'
 import CombatSession from './CombatSession'
@@ -60,6 +62,11 @@ const defaultPresentation = defineScript({ apiVersion: 1, id: 'openarcanum:prese
 })
 
 type RenderedPlayer = Entity & { visual: Visual & { classes: Record<string, VisualClass> & { current: VisualClass & { sprite: Sprite } } } }
+interface NpcWorldCandidate {
+  managed: ManagedNpcPlacementDraft; generated: GeneratedNpcProjection; lifecycle: ItemLifecycleDraft
+  entityRegistry: ReadonlyMap<string, Entity>; maps: ReadonlyMap<string, GameMap>
+  objects: readonly { id: string; mapId: string; location: [number, number] }[]
+}
 
 
 function groundItems(rows: unknown): GroundItem[] {
@@ -97,6 +104,11 @@ export default class ClientEngine extends ClientNetwork {
   npcVisualReady: Promise<unknown> = Promise.resolve()
   private npcVisualEpoch = 0
   private managedNpcRoster?: ManagedNpcRoster
+  private generatedNpcRoster?: GeneratedNpcRoster
+  private generatedNpcTemplates?: GeneratedNpcTemplates
+  private generatedNpcTemplateSignature?: string
+  private generatedNpcLoads = new Set<Promise<unknown>>()
+  generatedNpcTeardown: Promise<void> = Promise.resolve()
   private itemLifecycleRoster?: ItemLifecycleRoster
   private legacyGroundRoster?: LegacyGroundRoster
   private itemSpriteState = new WeakMap<object, { renderable: boolean; eventMode: Sprite['iso']['eventMode'] }>()
@@ -228,20 +240,25 @@ export default class ClientEngine extends ClientNetwork {
   }
 
   async startLocalAuthority(mapId: string, session: AuthoritySession) {
-    this.authority = new AuthorityClient(session, {
-      onSnapshot: snapshot => this.applyAuthoritySnapshot(snapshot),
+    if (this.authority) throw new Error('This client already owns a local authority session')
+    const authority: AuthorityClient = new AuthorityClient(session, {
+      onSnapshot: snapshot => { if (this.authority === authority) this.applyAuthoritySnapshot(snapshot) },
       onPresentation: event => this.receiveScriptPresentation(event),
       onInventoryInvalidated: event => this.receiveInventoryInvalidated(event),
       onError: error => this.onRuntimeError(error)
     })
+    this.authority = authority
     try {
-      const joined = await this.authority.start()
+      const joined = await authority.start()
+      this.assertStartupActive()
+      if (this.authority !== authority) throw new Error('Local authority startup was superseded')
       if (joined.mapId !== mapId) throw new Error('Local server loaded a different map')
-      const actor = this.authority.snapshot!.actors.find(actor => actor.id === joined.actorId)
+      const actor = authority.snapshot!.actors.find(actor => actor.id === joined.actorId)
       if (!actor) throw new Error('Local server did not provide the controlled actor')
       await this.startOffline(mapId, actor.location)
+      if (this.authority !== authority) throw new Error('Local authority startup was superseded')
       if (this.player.id !== joined.actorId) throw new Error('Controlled actor identity differs from the server')
-      this.applyAuthoritySnapshot(this.authority.snapshot!)
+      this.applyAuthoritySnapshot(authority.snapshot!)
       await this.groundVisualReady
       await this.scriptVisualReady
       await this.npcVisualReady
@@ -249,7 +266,8 @@ export default class ClientEngine extends ClientNetwork {
       if (!this.authorityState.creationRequired) await this.refreshCreatedCharacterPrivateViews()
       return this
     } catch (error) {
-      this.authority.close()
+      authority.close()
+      if (this.authority === authority && this.generatedNpcRoster?.size) this.stop()
       throw error
     }
   }
@@ -278,8 +296,8 @@ export default class ClientEngine extends ClientNetwork {
         // A fresh checkpoint may leave a waiting or dismissed follower on an
         // inactive map. Relocate the original instance before rendering its
         // authored home sector, so it cannot appear there for even one frame.
-        if (this.authorityState) this.applyInitialManagedNpcs(this.authorityState)
-        await this.scene.addMap(this.map)
+        if (this.authorityState) { await this.initializeGeneratedNpcTemplates(this.authorityState); this.applyInitialManagedNpcs(this.authorityState) }
+        await this.trackGeneratedWorldLoad(this.scene.addMap(this.map))
       } finally { this.deferMapAttachment = false }
     } else {
       this.deferMapAttachment = !!this.authorityState
@@ -287,8 +305,9 @@ export default class ClientEngine extends ClientNetwork {
       finally { this.deferMapAttachment = false }
       this.assertStartupActive()
       if (this.authorityState) {
+        await this.initializeGeneratedNpcTemplates(this.authorityState)
         this.applyInitialManagedNpcs(this.authorityState)
-        await this.scene.addMap(this.map)
+        await this.trackGeneratedWorldLoad(this.scene.addMap(this.map))
       } else await this.scene.mapReady
     }
     this.assertStartupActive()
@@ -312,6 +331,20 @@ export default class ClientEngine extends ClientNetwork {
 
   assertStartupActive() {
     if (this.stopped) throw new Error('Client stopped during startup')
+  }
+
+  private async initializeGeneratedNpcTemplates(snapshot: AuthoritySnapshot): Promise<void> {
+    const declaration = readGeneratedNpcSnapshot(snapshot.generatedNpcs), signature = JSON.stringify(declaration.templates)
+    const world = this.world, manager = world.entityManager
+    const rows = declaration.templates.map(row => {
+      const matching = [...manager.entities.values()].filter(entity => entity.sourcePath === row.sourceId && entity.base.type === 'Npc')
+      if (matching.length !== 1) throw new Error('Generated NPC template has no unique local source')
+      return { ...row, entity: matching[0]! }
+    })
+    const templates = await captureGeneratedNpcTemplates(rows)
+    this.assertStartupActive()
+    if (this.world !== world || this.world.entityManager !== manager || signature !== JSON.stringify(this.authorityState.generatedNpcs.templates)) throw new Error('Generated NPC template initialization was superseded')
+    this.generatedNpcTemplates = templates; this.generatedNpcTemplateSignature = signature
   }
 
   onRuntimeError(failure: unknown) {
@@ -345,14 +378,16 @@ export default class ClientEngine extends ClientNetwork {
     this.combatEntities?.clear(); this.combatPoseStarts?.clear(); this.combatProjection = undefined; this.combatMapId = undefined
     this.disposeClientScripts()
     this.scriptObjects?.clear()
+    this.retireGeneratedNpcReplicas()
     this.scriptSpriteLoads?.clear()
     this.npcVisualEpoch = (this.npcVisualEpoch || 0) + 1
-    for (const entity of this.npcEntities?.values() || []) delete entity.authoritativeNpc
+    for (const entity of this.npcEntities?.values() || []) if (!this.generatedNpcRoster?.has(entity.sourcePath)) delete entity.authoritativeNpc
     this.npcPoses?.clear()
     this.npcEntities?.clear()
     this.npcDirections?.clear()
     this.npcSpriteLoads?.clear()
     this.managedNpcRoster = undefined
+    this.generatedNpcRoster = undefined; this.generatedNpcTemplates = undefined; this.generatedNpcTemplateSignature = undefined
     this.itemLifecycleRoster = undefined
     this.legacyGroundRoster = undefined
     this.events.emit('Player:ScriptMessage', null)
@@ -389,6 +424,47 @@ export default class ClientEngine extends ClientNetwork {
       this.movement.reject(new Error('Client stopped during movement'))
       this.movement = null
     }
+  }
+
+  private hideGeneratedNpcVisual(visual: Entity['visual']): void {
+    for (const sprite of new Set(Object.values(visual?.classes || {}).map(value => value.sprite))) if (sprite) {
+      sprite.iso.visible = false; sprite.iso.renderable = false; sprite.iso.eventMode = 'none'; sprite.iso.removeFromParent()
+    }
+  }
+
+  private retireGeneratedNpcReplicas(): void {
+    const roster = this.generatedNpcRoster, manager = this.world?.entityManager
+    if (!roster?.size || !manager) return
+    const pending = [...this.generatedNpcLoads || [], ...this.npcSpriteLoads?.values() || [], ...this.scriptSpriteLoads?.values() || []]
+    const retained = [...roster.values()]
+    for (const { entity, visual } of retained) { entity.scriptOff = true; this.hideGeneratedNpcVisual(visual); this.guiManager?.setEntityVisibility?.(entity, false) }
+    // An atlas loader can still hold its original pooled Visual. Retire that
+    // request before returning the components, then detach any late sprite.
+    const task = Promise.allSettled(pending).then(() => {
+      for (const { entity, base, visual, location } of retained) {
+        this.hideGeneratedNpcVisual(visual)
+        if (manager.entities.get(entity.id) !== entity || entity.base !== base || entity.visual !== visual || base.location !== location) continue
+        const tile = entity.map?.getTile(location.x, location.y), sector = entity.map?.getSectorFromLocation(location)
+        const bucket = tile?.Npc as Record<string, Entity> | undefined
+        if (bucket && Object.hasOwn(bucket, entity.id) && bucket[entity.id] === entity) Reflect.deleteProperty(bucket, entity.id)
+        if (sector?.entities.get(entity.id) === entity) sector.entities.delete(entity.id)
+        manager.removeEntity(entity)
+      }
+    })
+    this.generatedNpcTeardown = Promise.all([this.generatedNpcTeardown, task]).then(() => {})
+    this.generatedNpcTeardown.catch(error => console.error(error))
+  }
+
+  private trackGeneratedNpcLoad(entity: Entity, task: Promise<unknown>): void {
+    if (!this.generatedNpcRoster?.has(entity.sourcePath)) return
+    this.trackGeneratedWorldLoad(task)
+  }
+
+  private trackGeneratedWorldLoad<T>(task: Promise<T>): Promise<T> {
+    this.generatedNpcLoads ||= new Set()
+    this.generatedNpcLoads.add(task)
+    task.then(() => this.generatedNpcLoads.delete(task), () => this.generatedNpcLoads.delete(task))
+    return task
   }
 
   getDevelopmentState() {
@@ -436,7 +512,7 @@ export default class ClientEngine extends ClientNetwork {
       lighting: this.scene?.lightLayer?.diagnostics || null,
       lightingAvailable: !!map?.lighting,
       authority: this.authority ? {
-        mode: 'local-server', protocolVersion: 6, connected: !!this.authority.socket?.connected,
+        mode: 'local-server', protocolVersion: 7, connected: !!this.authority.socket?.connected,
         serverPid: (this.options.authoritySession as AuthoritySession | undefined)?.pid || null,
         revision: this.authorityState?.revision ?? null,
         mutationRevision: this.authorityState?.mutationRevision ?? null,
@@ -447,6 +523,7 @@ export default class ClientEngine extends ClientNetwork {
         groundItems: this.authorityState?.groundItems || [],
         conversationTargets: this.authorityState?.conversationTargets || [],
         npcs: this.authorityState?.npcs || [],
+        generatedNpcs: this.authorityState?.generatedNpcs || { version: 1, templates: [], objects: [] },
         checkpoint: this.getCheckpointDevelopmentState(),
         pause: this.getPauseDevelopmentState(),
         actor: this.authorityState?.actors.find(actor => actor.id === this.player?.id) || null
@@ -705,7 +782,7 @@ export default class ClientEngine extends ClientNetwork {
         this.map = map
         this.activeMapEpoch = requested.mapEpoch
         this.world.placeEntity(this.player, map, new Location(actor.location))
-        await this.scene.addMap(map)
+        await this.trackGeneratedWorldLoad(this.scene.addMap(map))
         if (this.stopped || generation !== this.mapGeneration) return
         this.reconcileManagedNpcSprites()
         this.reconcileItemLifecycleSprites()
@@ -1621,18 +1698,21 @@ export default class ClientEngine extends ClientNetwork {
     const loading: Promise<unknown>[] = []
     for (const entity of entities) {
       if (states.has(entity.sourcePath)) entity.scriptOff = states.get(entity.sourcePath)!
-      else delete entity.scriptOff
+      else if (!this.generatedNpcRoster?.has(entity.sourcePath)) delete entity.scriptOff
       const off = entity.scriptOff ?? entity.base.flags.has('Off')
       const sprites = new Set(Object.values(entity.visual?.classes || {}).map(value => value.sprite).filter((value): value is Sprite => !!value))
       if (!off && !sprites.size && entity.visual) {
         this.scriptSpriteLoads ||= new Map()
         let pending = this.scriptSpriteLoads.get(entity)
         if (!pending) {
-          pending = this.scene.addEntity(entity, map.objectGroup).then(() => {
+          const component = entity.visual
+          const generated = this.generatedNpcRoster?.get(entity.sourcePath)?.entity === entity
+          const task = this.scene.addEntity(entity, map.objectGroup).then(() => {
+            if (this.stopped) { if (generated) this.hideGeneratedNpcVisual(component); return }
             this.reconcileManagedNpcSprites(entity)
             if (!this.stopped && generation === this.mapGeneration && entity.map === this.map) this.updateScriptObjectVisibility(entity)
-          }).finally(() => { this.scriptSpriteLoads.delete(entity) })
-          this.scriptSpriteLoads.set(entity, pending)
+          }).finally(() => { if (this.scriptSpriteLoads.get(entity) === task) this.scriptSpriteLoads.delete(entity) })
+          pending = task; this.scriptSpriteLoads.set(entity, task); this.trackGeneratedNpcLoad(entity, task)
         }
         loading.push(pending)
       } else this.updateScriptObjectVisibility(entity)
@@ -1669,6 +1749,30 @@ export default class ClientEngine extends ClientNetwork {
     this.guiManager?.setEntityVisibility?.(entity, !off)
   }
 
+  private prepareNpcWorld(snapshot: AuthoritySnapshot, map: GameMap): NpcWorldCandidate {
+    const worldMaps = this.world.maps || new Map([[map.id, map]])
+    const managed = prepareManagedNpcPlacements(readManagedNpcSnapshot(snapshot.managedNpcs),
+      this.world.entityManager.entities.values(), worldMaps, this.managedNpcRoster)
+    const declaration = readGeneratedNpcSnapshot(snapshot.generatedNpcs)
+    if (declaration.objects.some(row => managed.roster.has(row.id))) throw new Error('Generated NPC also appeared in the static roster')
+    if (!this.generatedNpcTemplates) {
+      if (declaration.templates.length) throw new Error('Generated NPC templates have not been verified')
+      this.generatedNpcTemplates = emptyGeneratedNpcTemplates(); this.generatedNpcTemplateSignature = '[]'
+    }
+    if (JSON.stringify(declaration.templates) !== this.generatedNpcTemplateSignature) throw new Error('Generated NPC template declarations changed')
+    const generated = prepareGeneratedNpcs(declaration, this.world.entityManager, worldMaps, this.generatedNpcTemplates,
+      { pinned: this.generatedNpcRoster, sectorEntities: managed.sectorEntities, npcBuckets: managed.npcBuckets })
+    try {
+      const maps = new Map([...managed.maps, ...generated.maps])
+      const objects = [...managed.objects, ...declaration.objects.map(({ id, mapId, location }) => ({ id, mapId, location }))]
+      const lifecycle = prepareItemLifecycleProjection(readItemLifecycleSnapshot(snapshot.itemLifecycle), generated.entityRegistry.values(), worldMaps,
+        { activeMapId: map.id, groundItems: groundItems(snapshot.groundItems || []), epoch: snapshot.scriptEpoch,
+          previousEpoch: this.authorityState?.scriptEpoch, previousObjects: this.authorityState?.itemLifecycle?.objects,
+          pinned: this.itemLifecycleRoster, legacy: this.legacyGroundRoster, sectorEntities: generated.sectorEntities })
+      return { managed, generated, lifecycle, entityRegistry: generated.entityRegistry, maps, objects }
+    } catch (error) { generated.discard(); throw error }
+  }
+
   private prepareAuthorityNpcProjection(snapshot: AuthoritySnapshot) {
     const map = this.world.maps?.get(snapshot.mapId) || (snapshot.mapId === this.map.id ? this.map : undefined)
     const actor = snapshot.actors.find(row => row.id === this.player.id)
@@ -1679,29 +1783,23 @@ export default class ClientEngine extends ClientNetwork {
     if (actor.location.some(coordinate => coordinate < 0) || typeof map.getTile === 'function' && !map.getTile(...actor.location) ||
         typeof map.getSectorFromLocation === 'function' && !map.getSectorFromLocation(new Location(actor.location))) throw new Error('Local server actor is outside loaded geometry')
     if (snapshot.pause && (typeof snapshot.pause.supported !== 'boolean' || typeof snapshot.pause.paused !== 'boolean')) throw new Error('Local server supplied an invalid pause state')
-    const managed = prepareManagedNpcPlacements(readManagedNpcSnapshot(snapshot.managedNpcs),
-      this.world.entityManager.entities.values(), this.world.maps || new Map([[map.id, map]]), this.managedNpcRoster)
-    const lifecycle = this.prepareItemLifecycle(snapshot, map, managed)
-    const npcs = snapshotNpcs(snapshot.npcs), npcEntities = this.validateNpcEntities(npcs, map, managed)
-    const combat = readCombatSnapshot(snapshot.combat)
-    const combatEntities = this.validateCombatEntities(combat, map, managed, map === this.map && snapshot.mapEpoch === this.activeMapEpoch)
-    this.validateSnapshotObjects(snapshot, map, managed)
-    return { managed, lifecycle, npcs, npcEntities, combat, combatEntities }
+    const candidate = this.prepareNpcWorld(snapshot, map)
+    try {
+      const npcs = snapshotNpcs(snapshot.npcs), npcEntities = this.validateNpcEntities(npcs, map, candidate)
+      const combat = readCombatSnapshot(snapshot.combat)
+      const combatEntities = this.validateCombatEntities(combat, map, candidate, map === this.map && snapshot.mapEpoch === this.activeMapEpoch)
+      this.validateSnapshotObjects(snapshot, map, candidate)
+      return { ...candidate, npcs, npcEntities, combat, combatEntities }
+    } catch (error) { candidate.generated.discard(); throw error }
   }
 
-  private prepareItemLifecycle(snapshot: AuthoritySnapshot, map: GameMap, managed: ManagedNpcPlacementDraft): ItemLifecycleDraft {
-    return prepareItemLifecycleProjection(readItemLifecycleSnapshot(snapshot.itemLifecycle), this.world.entityManager.entities.values(),
-      this.world.maps || new Map([[map.id, map]]), { activeMapId: map.id, groundItems: groundItems(snapshot.groundItems || []),
-        epoch: snapshot.scriptEpoch, previousEpoch: this.authorityState?.scriptEpoch, previousObjects: this.authorityState?.itemLifecycle?.objects,
-        pinned: this.itemLifecycleRoster, legacy: this.legacyGroundRoster, sectorEntities: managed.sectorEntities })
-  }
-
-  private validateSnapshotObjects(snapshot: AuthoritySnapshot, map: GameMap, managed: ManagedNpcPlacementDraft): void {
-    const entities = [...this.world.entityManager.entities.values()]
+  private validateSnapshotObjects(snapshot: AuthoritySnapshot, map: GameMap, managed: NpcWorldCandidate): void {
+    const entities = [...managed.entityRegistry.values()], generated = new Map(snapshot.generatedNpcs.objects.map(row => [row.id, row]))
     for (const row of snapshot.scriptObjects || []) {
       if (entities.filter(entity => (managed.maps.get(entity.sourcePath) || entity.map) === map && entity.base.type === 'Npc' && entity.sourcePath === row.id).length !== 1) {
         throw new Error('Unknown authoritative script object')
       }
+      if (generated.has(row.id) && generated.get(row.id)!.off !== row.off) throw new Error('Generated NPC script visibility disagrees with its retained state')
     }
     for (const row of snapshot.doors || []) {
       if (!entities.some(entity => entity.map === map && entity.sourcePath === row.id)) throw new Error('Local server door has no matching map object')
@@ -1714,6 +1812,12 @@ export default class ClientEngine extends ClientNetwork {
         throw new Error('Local server ground item has no matching authored map object')
       }
     }
+    for (const target of snapshot.scriptTargets || []) {
+      const matching = entities.filter(entity => (managed.maps.get(entity.sourcePath) || entity.map) === map && entity.sourcePath === target.id)
+      const placement = managed.objects.find(row => row.id === target.id), entity = matching[0]
+      if (matching.length !== 1 || !entity || generated.get(target.id)?.off ||
+          JSON.stringify(target.location) !== JSON.stringify(placement?.location || [entity.base.location.x, entity.base.location.y])) throw new Error('Unknown authoritative script target')
+    }
     // ConversationSession.targets also publishes UI events. Validate its wire
     // shape here without publishing a capability from an unaccepted packet.
     const targets = snapshot.conversationTargets || [], ids = new Set<string>()
@@ -1723,6 +1827,8 @@ export default class ClientEngine extends ClientNetwork {
       if (!isRecord(row) || !text(row.id, 1024) || ids.has(row.id) || row.kind !== 'conversation' || !text(row.label, 128) ||
           !Array.isArray(row.location) || row.location.length !== 2 || !isInteger(row.location[0]) || !isInteger(row.location[1])) throw new Error('Local server supplied invalid conversation targets')
       ids.add(row.id)
+      const birth = generated.get(row.id)
+      if (birth && (birth.off || birth.mapId !== map.id || JSON.stringify(birth.location) !== JSON.stringify(row.location))) throw new Error('Generated NPC conversation target disagrees with its retained state')
     }
   }
 
@@ -1730,32 +1836,40 @@ export default class ClientEngine extends ClientNetwork {
    * their sectors to the scene. Validate the full roster and active identities
    * in that state so restored inactive-map followers never flash at home. */
   private applyInitialManagedNpcs(snapshot: AuthoritySnapshot): void {
-    const managed = prepareManagedNpcPlacements(readManagedNpcSnapshot(snapshot.managedNpcs),
-      this.world.entityManager.entities.values(), this.world.maps, this.managedNpcRoster)
-    const lifecycle = this.prepareItemLifecycle(snapshot, this.map, managed)
-    this.validateNpcEntities(snapshotNpcs(snapshot.npcs), this.map, managed)
-    const combat = readCombatSnapshot(snapshot.combat)
-    for (const row of combat?.actors || []) {
-      if (snapshot.actors.some(actor => actor.id === row.id)) continue
-      const matching = [...this.world.entityManager.entities.values()].filter(entity =>
-        entity.sourcePath === row.id && entity.base.type === 'Npc' && (managed.maps.get(row.id) || entity.map) === this.map)
-      if (matching.length !== 1) throw new Error('Unknown authoritative combat actor')
-    }
-    this.validateSnapshotObjects(snapshot, this.map, managed)
-    this.commitAuthorityWorldProjection(managed, lifecycle)
+    const candidate = this.prepareNpcWorld(snapshot, this.map)
+    try {
+      this.validateNpcEntities(snapshotNpcs(snapshot.npcs), this.map, candidate)
+      const combat = readCombatSnapshot(snapshot.combat)
+      for (const row of combat?.actors || []) {
+        if (snapshot.actors.some(actor => actor.id === row.id)) continue
+        const matching = [...candidate.entityRegistry.values()].filter(entity =>
+          entity.sourcePath === row.id && entity.base.type === 'Npc' && (candidate.maps.get(row.id) || entity.map) === this.map)
+        if (matching.length !== 1) throw new Error('Unknown authoritative combat actor')
+      }
+      this.validateSnapshotObjects(snapshot, this.map, candidate)
+    } catch (error) { candidate.generated.discard(); throw error }
+    this.commitAuthorityWorldProjection(candidate)
   }
 
-  private commitAuthorityWorldProjection(prepared: ManagedNpcPlacementDraft, lifecycle: ItemLifecycleDraft): void {
-    let applied = false
-    try { prepared.apply(); applied = true; lifecycle.apply() }
-    catch (error) { if (applied) prepared.rollback(); throw error }
-    this.managedNpcRoster ||= prepared.roster
+  private commitAuthorityWorldProjection(candidate: NpcWorldCandidate): void {
+    const { managed: prepared, generated, lifecycle } = candidate
+    let applied = false, birthsApplied = false
+    try { prepared.apply(); applied = true; generated.apply(); birthsApplied = true; lifecycle.apply() }
+    catch (error) {
+      if (birthsApplied) generated.preflightRollback()
+      if (birthsApplied) generated.rollback()
+      if (applied) prepared.rollback()
+      generated.discard(); throw error
+    }
+    this.managedNpcRoster ||= prepared.roster; this.generatedNpcRoster = generated.roster
     this.itemLifecycleRoster ||= lifecycle.roster
     this.legacyGroundRoster = lifecycle.legacyRoster
-    if (prepared.relocated.size) {
+    if (prepared.relocated.size || generated.relocated.size || generated.changed.size) {
       this.npcVisualEpoch = (this.npcVisualEpoch || 0) + 1
       for (const entity of prepared.relocated) this.npcDirections?.delete(entity.sourcePath)
+      for (const entity of generated.relocated) this.npcDirections?.delete(entity.sourcePath)
     }
+    generated.publish()
     this.reconcileManagedNpcSprites()
     this.reconcileItemLifecycleSprites()
   }
@@ -1793,13 +1907,14 @@ export default class ClientEngine extends ClientNetwork {
    * atlas promise can finish at any time; always attach using current placement,
    * never the map captured by that promise. Inactive sprites stay hidden. */
   private reconcileManagedNpcSprites(only?: Entity): void {
-    for (const { entity } of this.managedNpcRoster?.values() || []) {
+    for (const { entity } of [...this.managedNpcRoster?.values() || [], ...this.generatedNpcRoster?.values() || []]) {
       if (only && only !== entity) continue
       const map = entity.map as ClientMap, current = entity.visual?.classes.current?.sprite
       const active = !this.stopped && entity.map === this.map && !this.mapLoading
+      const generatedOff = this.generatedNpcRoster?.has(entity.sourcePath) && entity.scriptOff === true
       for (const sprite of new Set(Object.values(entity.visual?.classes || {}).map(visual => visual.sprite))) {
         if (!sprite) continue
-        if (sprite !== current || this.stopped || !map.objectGroup || map.objectGroup.destroyed) sprite.iso.removeFromParent()
+        if (sprite !== current || this.stopped || generatedOff || !map.objectGroup || map.objectGroup.destroyed) sprite.iso.removeFromParent()
         else if (sprite.iso.parent !== map.objectGroup) map.objectGroup.addChild(sprite.iso)
         if (active && sprite === current) this.scene.roofLayer?.trackEntity?.(entity, sprite)
         if (!active || !this.npcPoses?.has(entity.sourcePath)) sprite.setPosition(entity.base.location.x * 40 + (entity.base.offset?.x || 0), entity.base.location.y * 40 + (entity.base.offset?.y || 0))
@@ -1811,10 +1926,10 @@ export default class ClientEngine extends ClientNetwork {
     }
   }
 
-  private validateNpcEntities(rows: SnapshotNpc[], map: GameMap = this.map, managed?: ManagedNpcPlacementDraft): Map<string, Entity> {
+  private validateNpcEntities(rows: SnapshotNpc[], map: GameMap = this.map, managed?: NpcWorldCandidate): Map<string, Entity> {
     const entities = new Map<string, Entity>()
     for (const row of rows) {
-      const matching = [...this.world.entityManager.entities.values()].filter(entity =>
+      const matching = [...(managed?.entityRegistry || this.world.entityManager.entities).values()].filter(entity =>
         (managed?.maps.get(entity.sourcePath) || entity.map) === map && entity.base.type === 'Npc' && entity.sourcePath === row.id)
       if (matching.length !== 1) throw new Error('Unknown authoritative NPC identity')
       for (const position of [row.location, ...(row.movement ? [row.movement.from, row.movement.to] : [])]) {
@@ -1829,7 +1944,7 @@ export default class ClientEngine extends ClientNetwork {
     return entities
   }
 
-  private validateCombatEntities(snapshot: CombatSnapshot | undefined, map: GameMap = this.map, managed?: ManagedNpcPlacementDraft, sameTimeline = true): Map<string, Entity> {
+  private validateCombatEntities(snapshot: CombatSnapshot | undefined, map: GameMap = this.map, managed?: NpcWorldCandidate, sameTimeline = true): Map<string, Entity> {
     const result = new Map<string, Entity>()
     if (!snapshot) return result
     if (sameTimeline && (this.combatMapId === undefined || this.combatMapId === map.id) && this.combatProjection && (snapshot.epoch < this.combatProjection.epoch ||
@@ -1837,7 +1952,7 @@ export default class ClientEngine extends ClientNetwork {
     if (!snapshot.actors.some(row => row.id === this.player.id)) throw new Error('Combat snapshot omitted the controlled actor')
     for (const row of snapshot.actors) {
       if (row.id === this.player.id) { result.set(row.id, this.player); continue }
-      const matching = [...this.world.entityManager.entities.values()].filter(entity => (managed?.maps.get(entity.sourcePath) || entity.map) === map && entity.base.type === 'Npc' && entity.sourcePath === row.id)
+      const matching = [...(managed?.entityRegistry || this.world.entityManager.entities).values()].filter(entity => (managed?.maps.get(entity.sourcePath) || entity.map) === map && entity.base.type === 'Npc' && entity.sourcePath === row.id)
       if (matching.length !== 1) throw new Error('Unknown authoritative combat actor')
       result.set(row.id, matching[0])
     }
@@ -1907,7 +2022,7 @@ export default class ClientEngine extends ClientNetwork {
     this.npcDirections ||= new Map()
     this.npcSpriteLoads ||= new Map()
     for (const [id, entity] of this.npcEntities || []) {
-      if (!entities.has(id)) delete entity.authoritativeNpc
+      if (!entities.has(id) && !this.generatedNpcRoster?.has(id)) delete entity.authoritativeNpc
     }
     this.npcEntities = entities
     this.npcPoses = new Map(rows.map(row => [row.id, row]))
@@ -1939,6 +2054,7 @@ export default class ClientEngine extends ClientNetwork {
   private queueNpcAnimation(entity: Entity): void {
     if (!entity.visual || this.npcSpriteLoads.has(entity) || (entity.scriptOff ?? entity.base.flags.has('Off'))) return
     const component = entity.visual
+    const generated = this.generatedNpcRoster?.get(entity.sourcePath)?.entity === entity
     const epoch = this.npcVisualEpoch || 0
     const task = (async () => {
       if (!component.classes.current?.sprite) {
@@ -1946,7 +2062,8 @@ export default class ClientEngine extends ClientNetwork {
         if (pending) await pending
         else await this.scene.addEntity(entity, this.map.objectGroup)
       }
-      this.reconcileManagedNpcSprites(entity)
+      if (this.stopped && generated) this.hideGeneratedNpcVisual(component)
+      else this.reconcileManagedNpcSprites(entity)
       while (!this.stopped && epoch === (this.npcVisualEpoch || 0) && this.npcEntities.get(entity.sourcePath) === entity) {
         const row = this.npcPoses.get(entity.sourcePath)
         const visual = component.classes.current, sprite = visual?.sprite
@@ -1966,7 +2083,8 @@ export default class ClientEngine extends ClientNetwork {
     })().catch(error => {
       if (!this.stopped && epoch === (this.npcVisualEpoch || 0)) throw error
     }).finally(() => {
-      this.reconcileManagedNpcSprites(entity)
+      if (this.stopped && generated) this.hideGeneratedNpcVisual(component)
+      else this.reconcileManagedNpcSprites(entity)
       if (this.npcSpriteLoads.get(entity) !== task) return
       this.npcSpriteLoads.delete(entity)
       // An epoch can change while an atlas is loading. Finish the old request,
@@ -1974,6 +2092,7 @@ export default class ClientEngine extends ClientNetwork {
       if (!this.stopped && epoch !== (this.npcVisualEpoch || 0) && this.npcEntities.get(entity.sourcePath) === entity) this.queueNpcAnimation(entity)
     })
     this.npcSpriteLoads.set(entity, task)
+    this.trackGeneratedNpcLoad(entity, task)
     task.catch(error => { if (!this.stopped && epoch === (this.npcVisualEpoch || 0)) this.onRuntimeError(error) })
   }
 
@@ -2013,6 +2132,8 @@ export default class ClientEngine extends ClientNetwork {
   applyAuthoritySnapshot(snapshot: AuthoritySnapshot) {
     if (this.stopped) return
     readManagedNpcSnapshot(snapshot.managedNpcs)
+    const generated = readGeneratedNpcSnapshot(snapshot.generatedNpcs)
+    validateGeneratedNpcTimeline(generated, this.authorityState?.generatedNpcs)
     readItemLifecycleSnapshot(snapshot.itemLifecycle)
     if (snapshot.creationRequired !== undefined && typeof snapshot.creationRequired !== 'boolean' || this.authorityState?.creationRequired !== undefined && snapshot.creationRequired === undefined) throw new Error('Invalid authoritative creation phase')
     const travel = readTravelSnapshot(snapshot.travel, snapshot.mapId, snapshot.mapEpoch)
@@ -2022,7 +2143,7 @@ export default class ClientEngine extends ClientNetwork {
     if (this.ready && this.map && travel && (this.mapLoading || snapshot.mapId !== this.map.id || snapshot.mapEpoch !== this.activeMapEpoch)) {
       if (this.activeMapEpoch !== undefined && snapshot.mapEpoch! < this.activeMapEpoch) throw new Error('Authoritative map timeline regressed')
       const prepared = this.prepareAuthorityNpcProjection(snapshot)
-      this.commitAuthorityWorldProjection(prepared.managed, prepared.lifecycle)
+      this.commitAuthorityWorldProjection(prepared)
       this.pendingMapSnapshot = snapshot
       this.authorityState = snapshot
       this.authorityReceivedAt = performance.now()
@@ -2037,7 +2158,7 @@ export default class ClientEngine extends ClientNetwork {
     // Resolve active NPC/combat identities against the proposed complete world
     // placement, before changing any entity map, script epoch or renderer state.
     const prepared = this.ready && this.player && this.map ? this.prepareAuthorityNpcProjection(snapshot) : undefined
-    if (prepared) this.commitAuthorityWorldProjection(prepared.managed, prepared.lifecycle)
+    if (prepared) this.commitAuthorityWorldProjection(prepared)
     if (snapshot.scriptEpoch !== undefined && snapshot.scriptEpoch !== this.scriptEpoch) {
       this.companionSession?.invalidate()
       this.npcVisualEpoch = (this.npcVisualEpoch || 0) + 1
@@ -2056,7 +2177,7 @@ export default class ClientEngine extends ClientNetwork {
     if (!this.ready || !this.player || !this.map) return
     if (this.inventoryState?.status === 'ready' && this.inventoryState.known &&
         this.inventoryState.items.some(item => snapshot.itemLifecycle.objects.some(row => row.id === item.id && row.destroyed))) {
-      this.receiveInventoryInvalidated({ version: 6, epoch: snapshot.scriptEpoch, revision: snapshot.mutationRevision })
+      this.receiveInventoryInvalidated({ version: 7, epoch: snapshot.scriptEpoch, revision: snapshot.mutationRevision })
     }
     const actor = snapshot.actors.find(actor => actor.id === this.player.id)
     if (!actor || snapshot.mapId !== this.map.id || !Array.isArray(actor.location) ||

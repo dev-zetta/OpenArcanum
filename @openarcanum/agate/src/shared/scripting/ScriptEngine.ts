@@ -40,8 +40,25 @@ export interface PreparedScriptTransaction {
   readonly dialogueRequests: readonly ScriptDialogueRequest[]
   readonly publicationErrors: readonly Readonly<{ code: 'PUBLICATION_FAILED'; message: string }>[]
   commit(): void
+  preflightRollback(): void
   rollback(): void
   flushEffects(): void
+}
+/** Trusted world registration, never exposed to an executable script draft. */
+export interface ScriptAttachmentRegistration {
+  readonly id: string
+  readonly binding: { readonly scriptId: string; readonly flags: number; readonly counters: readonly number[] }
+}
+export interface ScriptAttachmentUniverseOptions {
+  readonly restoreSnapshot?: unknown
+  readonly restoreObject?: (id: string) => ScriptObject | null
+  /** Removed retained objects are made inactive by the enclosing world transaction. */
+  readonly inactiveObjectIds?: readonly string[]
+  /** Newly active NPCs may retain an older Off override across a rewind. */
+  readonly activatedObjectIds?: readonly string[]
+  /** Trusted source Off values for exactly the activated identities. Retained
+   * inactive objects may be hidden by the host without a script override. */
+  readonly activationOff?: Readonly<Record<string, boolean>>
 }
 export interface ScriptEngineOptions {
   host: ScriptHost
@@ -55,7 +72,7 @@ export interface ScriptEngineOptions {
   initialFlags?: Readonly<Record<string, Readonly<Record<number, 0 | 1>>>>
 }
 interface PendingPresentation { effect: ScriptPresentation; recipientId?: string | null }
-interface Execution { candidate: ScriptSnapshot; effects: PendingPresentation[]; teleports: ScriptTravelWrite[]; dialogues: ScriptDialogueRequest[]; participants: PreparedScriptParticipant[]; steps: number; depth: number; source: SourceLocation; draft?: ScriptTransactionDraft; restoreObject?: (id: string) => ScriptObject | null; operation?: <T>(action: () => T) => T }
+interface Execution { candidate: ScriptSnapshot; effects: PendingPresentation[]; teleports: ScriptTravelWrite[]; dialogues: ScriptDialogueRequest[]; participants: PreparedScriptParticipant[]; steps: number; depth: number; source: SourceLocation; draft?: ScriptTransactionDraft; restoreObject?: (id: string) => ScriptObject | null; attachmentIds?: ReadonlySet<string>; inactiveObjectIds?: ReadonlySet<string>; activatedObjectIds?: ReadonlySet<string>; activationOff?: ReadonlyMap<string, boolean>; operation?: <T>(action: () => T) => T }
 const own = (value: object, key: PropertyKey): boolean => Object.hasOwn(value, key)
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const unsafeKey = (key: string): boolean => ['__proto__', 'constructor', 'prototype'].includes(key)
@@ -149,6 +166,7 @@ export default class ScriptEngine {
   private readonly baselineOff = new Map<string, boolean>()
   private readonly schemas = new Map<string, DataSchema>()
   private readonly pendingDiscards = new Set<() => void>()
+  private registeredAttachments = new Map<string, ScriptAttachmentRegistration['binding']>()
   readonly host: ScriptHost
   readonly resolver: ScriptResolver
   private readonly symbols: ScriptSymbols
@@ -181,6 +199,7 @@ export default class ScriptEngine {
       rng: 1, nextCall: 1, shared: namespace(), players: {}, attachments: {}, data: {}, off: {}, scheduled: [] }
     this.baselineOff.clear()
     this.schemas.clear()
+    this.registeredAttachments.clear()
     this.resolver.dispose?.()
   }
   private assertAlive(): void {
@@ -208,6 +227,64 @@ export default class ScriptEngine {
       this.state.attachments[id] = { scriptId: binding.scriptId, flags: integer(binding.flags ?? definition.template?.flags ?? 0, 0, 0xffffffff), counters, data }
       this.revision++
     } finally { this.phase = 'idle' }
+  }
+  /** Replace only the registered dynamic partition. Fixed bootstrap attachments
+   * remain exact. Existing mutable counters/data/removals survive normal births. */
+  prepareAttachmentUniverse(rows: readonly ScriptAttachmentRegistration[], options: ScriptAttachmentUniverseOptions = {}): PreparedScriptTransaction {
+    this.assertIdle()
+    const previous = this.registeredAttachments, previousContents = JSON.stringify([...previous]), next = new Map<string, ScriptAttachmentRegistration['binding']>()
+    if (!Array.isArray(rows) || rows.length > 65536) throw new ScriptError('INVALID_STATE', 'Invalid attachment registration set')
+    validateJson(rows as unknown)
+    const fixed = Object.keys(this.state.attachments).filter(id => !previous.has(id)), ids = new Set(fixed)
+    for (const row of rows) {
+      if (!record(row) || typeof row.id !== 'string' || !record(row.binding) || typeof row.binding.flags !== 'number' || Object.keys(row).sort().join(',') !== 'binding,id' ||
+        Object.keys(row.binding).sort().join(',') !== 'counters,flags,scriptId') throw new ScriptError('INVALID_STATE', 'Invalid attachment registration')
+      const id = key(row.id)
+      if (ids.has(id) || typeof row.binding.scriptId !== 'string' || !Array.isArray(row.binding.counters) || row.binding.counters.length !== 4) throw new ScriptError('INVALID_STATE', 'Duplicate or invalid attachment registration')
+      const binding = { scriptId: key(row.binding.scriptId), flags: integer(row.binding.flags, 0, 0xffffffff), counters: row.binding.counters.map(value => integer(value, 0, 255)) }
+      if (previous.has(id) && JSON.stringify(previous.get(id)) !== JSON.stringify(binding)) throw new ScriptError('INVALID_STATE', 'Registered attachment source changed')
+      next.set(id, binding); ids.add(id)
+    }
+    const nextContents = JSON.stringify([...next]), inactive = new Set((options.inactiveObjectIds ?? []).map(key))
+    const activatedIds = options.activatedObjectIds ?? []
+    if (!Array.isArray(activatedIds)) throw new ScriptError('INVALID_STATE', 'Invalid activated object identities')
+    const activated = new Set(activatedIds.map(key)), activationOff = new Map<string, boolean>()
+    if (activated.size !== activatedIds.length) throw new ScriptError('INVALID_STATE', 'Duplicate activated object identity')
+    if ([...activated].some(id => inactive.has(id))) throw new ScriptError('INVALID_STATE', 'An object cannot be active and inactive')
+    if (options.activationOff !== undefined) {
+      if (!record(options.activationOff) || Reflect.ownKeys(options.activationOff).length !== activated.size) throw new ScriptError('INVALID_STATE', 'Invalid activation Off baselines')
+      for (const id of Reflect.ownKeys(options.activationOff)) {
+        const descriptor = Object.getOwnPropertyDescriptor(options.activationOff, id)!
+        if (typeof id !== 'string' || !activated.has(id) || !own(descriptor, 'value') || typeof descriptor.value !== 'boolean') throw new ScriptError('INVALID_STATE', 'Invalid activation Off baseline')
+        activationOff.set(id, descriptor.value)
+      }
+    }
+    const guard = (after: boolean) => {
+      if (this.registeredAttachments !== (after ? next : previous) || JSON.stringify([...previous]) !== previousContents || JSON.stringify([...next]) !== nextContents) throw new ScriptError('STALE_TRANSACTION', 'Attachment registration was superseded')
+    }
+    return this.prepareExecution({ scriptId: 'engine:registration', line: 0 }, execution => {
+      execution.attachmentIds = ids; execution.restoreObject = options.restoreObject; execution.inactiveObjectIds = inactive; execution.activatedObjectIds = activated; execution.activationOff = activationOff
+      const attachments: Record<string, AttachmentState> = {}
+      for (const id of fixed) attachments[id] = execution.candidate.attachments[id]
+      for (const [id, binding] of next) {
+        const definition = this.definition(binding.scriptId)
+        attachments[id] = previous.has(id) ? execution.candidate.attachments[id] : { scriptId: binding.scriptId, flags: binding.flags,
+          counters: [...binding.counters], data: structuredClone(definition.attachmentSchema?.defaults ?? {}) }
+        if (!previous.has(id)) this.validateData(attachments[id].data, definition.attachmentSchema)
+      }
+      if (Object.hasOwn(options, 'restoreSnapshot')) execution.candidate = structuredClone(options.restoreSnapshot) as ScriptSnapshot
+      else {
+        if ([...previous.keys()].some(id => !next.has(id))) throw new ScriptError('INVALID_STATE', 'Removing registered attachments requires a checkpoint candidate')
+        execution.candidate.attachments = attachments
+      }
+      this.validateSnapshot(execution.candidate, options.restoreObject, undefined, ids)
+      let applied = false, finished = false
+      execution.participants.push({
+        apply: () => { if (applied || finished) throw new ScriptError('STALE_TRANSACTION', 'Attachment registration was already used'); guard(false); this.registeredAttachments = next; applied = true },
+        preflightRollback: () => { if (applied) guard(true) },
+        rollback: () => { if (applied) { guard(true); this.registeredAttachments = previous; applied = false }; finished = true },
+      })
+    })
   }
   private definition(id: string) {
     const definition = this.resolver.resolve(key(id), 'server')
@@ -742,12 +819,12 @@ export default class ScriptEngine {
       execution.candidate = structuredClone(document)
     })
   }
-  private validateSnapshot(document: unknown, restoreObject?: (id: string) => ScriptObject | null, draft?: ScriptTransactionDraft): asserts document is ScriptSnapshot {
+  private validateSnapshot(document: unknown, restoreObject?: (id: string) => ScriptObject | null, draft?: ScriptTransactionDraft, attachmentIds?: ReadonlySet<string>): asserts document is ScriptSnapshot {
     validateJson(document)
     if (!record(document) || Object.keys(document).sort().join(',') !== ['version', 'contentIdentity', 'clockMs', 'rng', 'nextCall', 'shared', 'players', 'attachments', 'data', 'off', 'scheduled'].sort().join(',') || document.version !== 1 || document.contentIdentity !== this.resolver.contentIdentity || !record(document.shared) ||
       !record(document.players) || !record(document.attachments) || !record(document.data) || !record(document.off) || !Array.isArray(document.scheduled)) throw new ScriptError('INVALID_SNAPSHOT', 'Invalid or incompatible script checkpoint')
     integer(document.clockMs as number); integer(document.rng as number, 1, 0xffffffff); integer(document.nextCall as number, 1)
-    if (Object.keys(document.attachments).sort().join('\0') !== Object.keys(this.state.attachments).sort().join('\0')) throw new ScriptError('INVALID_SNAPSHOT', 'Script checkpoint attachment identities differ from this world')
+    if (Object.keys(document.attachments).sort().join('\0') !== [...(attachmentIds ?? Object.keys(this.state.attachments))].sort().join('\0')) throw new ScriptError('INVALID_SNAPSHOT', 'Script checkpoint attachment identities differ from this world')
     const validateStore = (store: unknown, scope: 'shared' | 'player'): void => {
       if (!record(store) || !record(store.variables) || !record(store.flags) || !record(store.data)) throw new ScriptError('INVALID_SNAPSHOT', 'Invalid script namespace')
       for (const [isFlag, entries] of [[false, store.variables], [true, store.flags]] as const) for (const [id, value] of Object.entries(entries)) {
@@ -793,14 +870,15 @@ export default class ScriptEngine {
     if (execution.dialogues.length && !dialogue) throw new ScriptError('UNSUPPORTED_OPERATION', 'Original dialogue is unavailable')
     if (dialogue) execution.participants.push(captureParticipant(dialogue))
     capability.assertHealthy(); capability.revoke()
-    this.validateSnapshot(execution.candidate, execution.restoreObject, capability.draft)
+    this.validateSnapshot(execution.candidate, execution.restoreObject, capability.draft, execution.attachmentIds)
     // A handler may have retained a context/reference. Its later writes cannot
     // change this already prepared candidate, requests or private messages.
     const candidate = structuredClone(execution.candidate), effects = structuredClone(execution.effects)
     const teleports = structuredClone(execution.teleports), dialogues = structuredClone(execution.dialogues)
     const writes: ScriptObjectWrite[] = []
-    for (const id of new Set([...Object.keys(previous.off), ...Object.keys(candidate.off)])) {
-      if (!this.baselineOff.has(id)) this.baselineOff.set(id, this.host.isOff(id))
+    for (const id of new Set([...Object.keys(previous.off), ...Object.keys(candidate.off), ...(execution.activatedObjectIds ?? [])])) {
+      if (execution.inactiveObjectIds?.has(id)) continue
+      if (!this.baselineOff.has(id)) this.baselineOff.set(id, execution.activationOff?.get(id) ?? this.host.isOff(id))
       const off = own(candidate.off, id) ? candidate.off[id] : this.baselineOff.get(id)!
       if (this.host.isOff(id) !== off) writes.push({ targetId: id, off })
     }
@@ -826,6 +904,20 @@ export default class ScriptEngine {
     const transaction: PreparedScriptTransaction = {
       runDefault, candidate: structuredClone(candidate), objectWrites: structuredClone(writes), teleportWrites: structuredClone(teleports), dialogueRequests: structuredClone(dialogues),
       get publicationErrors() { return Object.freeze(publicationErrors.map(error => Object.freeze({ ...error }))) },
+      preflightRollback: () => {
+        this.assertIdle()
+        if (flushed || status !== 'committed' || this.revision !== expectedRevision + 1) throw new ScriptError('STALE_TRANSACTION', 'Script transaction is no longer reversible')
+        this.phase = 'rolling-back'
+        try {
+          for (const participant of [...started].reverse()) {
+            const result: unknown = participant.preflightRollback?.()
+            if (result !== undefined) {
+              if (result && (typeof result === 'object' || typeof result === 'function') && typeof (result as { then?: unknown }).then === 'function') void Promise.resolve(result).catch(() => {})
+              throw new ScriptError('INVALID_EFFECT', 'Rollback preflight must finish synchronously without a return value')
+            }
+          }
+        } finally { this.phase = 'idle' }
+      },
       commit: () => {
         this.assertIdle()
         if (status !== 'prepared' || this.revision !== expectedRevision) {

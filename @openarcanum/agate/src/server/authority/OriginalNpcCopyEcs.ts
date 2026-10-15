@@ -7,6 +7,7 @@ import type { RawEntityDocument } from '../../shared/entity/EntityData'
 import AuthoritySectorPlacement from './AuthoritySectorPlacement'
 import { prepareExactWrites } from './InventoryOwnership'
 import type { AuthorityEntity, AuthorityMap, OwnWrite, Position } from './AuthorityTypes'
+import { sameAuthorityWorld } from './AuthorityWorldScope'
 
 export interface OriginalCopiedScriptSlot {
   readonly scriptId: string | null
@@ -45,6 +46,8 @@ export interface OriginalNpcCopyEcsOptions {
 export interface PreparedOriginalNpcCopy {
   readonly npc: Entity
   readonly children: readonly Entity[]
+  /** Exact Manager candidate shared by ownership, scripts and AI validation. */
+  readonly entityRegistry: ReadonlyMap<string, Entity>
   readonly sourceCopies: ReadonlyMap<string, string>
   readonly attachments: readonly Readonly<{ objectId: string; slots: Readonly<Record<string, OriginalCopiedScriptSlot>> }>[]
   preflightRollback(): void
@@ -53,6 +56,23 @@ export interface PreparedOriginalNpcCopy {
   publish(): void
   discard(): void
   assertApplied(): void
+}
+/** Real reserved ECS objects; registration and spatial candidates belong to
+ * the enclosing world transaction, shared with any simultaneous Gold births. */
+export interface StagedOriginalNpcCopy {
+  readonly allocations: readonly StagedEntityAllocation[]
+  readonly objects: readonly Entity[]
+  readonly npc: Entity
+  readonly children: readonly Entity[]
+  readonly sourceCopies: ReadonlyMap<string, string>
+  readonly attachments: readonly Readonly<{ objectId: string; slots: Readonly<Record<string, OriginalCopiedScriptSlot>> }>[]
+  assertSource(): void
+  assertInitial(): void
+  /** Stable lineage, permitting later gameplay changes to flags, pose,
+   * quantities and ownership. This is not an initial-document assertion. */
+  assertLineage(entityRegistry?: ReadonlyMap<string, Entity>): void
+  /** Only after the common registration has rolled back, or before apply. */
+  discard(): void
 }
 const kinds = ['Armor', 'Weapon', 'Food', 'Food', 'Scroll', 'Scroll', 'Ammo'] as const
 const prototypes = [8159, 6117, 10079, 10079, 11079, 11106, 7058] as const
@@ -120,12 +140,16 @@ function matches(actual: unknown, expected: unknown): boolean {
 function matchesDocument(entity: Entity | AuthorityEntity, raw: RawEntityDocument): boolean {
   const components = (entity as unknown as Entity).components
   if (!Array.isArray(components) || !same(components.map(token => token.componentName || token.name).sort(), Object.keys(raw).sort())) return false
+  if (!matchesCapabilities(entity, raw)) return false
+  return Object.entries(raw).every(([name, value]) => matches(Reflect.get(entity, name[0]!.toLowerCase() + name.slice(1)), value))
+}
+function matchesCapabilities(entity: Entity | AuthorityEntity, raw: RawEntityDocument): boolean {
   for (const [name, keys] of Object.entries({ Critter: ['progressionSupported', 'equipmentSupported', 'combatSupported'],
     Npc: ['aiProfile', 'conversationSupported', 'conversationId'], Item: ['groundTransferSupported'] })) {
     const target = Reflect.get(entity, name[0]!.toLowerCase() + name.slice(1)), expected = raw[name]
     if (target && keys.some(key => Reflect.get(target, key) !== undefined && (!record(expected) || !Object.hasOwn(expected, key)))) return false
   }
-  return Object.entries(raw).every(([name, value]) => matches(Reflect.get(entity, name[0]!.toLowerCase() + name.slice(1)), value))
+  return true
 }
 /** A resolved document cannot silently acquire prototype-only capabilities.
  * Runtime methods/transient fields are outside _originalData and stay valid. */
@@ -137,10 +161,9 @@ function coversPrototype(expected: unknown, inherited: unknown): boolean {
   return Object.entries(inherited).every(([key, value]) => Object.hasOwn(expected, key) && coversPrototype(expected[key], value))
 }
 
-/** Stages the actual eight-object graph. No equipment/insert scripts run:
- * native406010 copies the list and parent fields directly. Host attachment,
- * AI and ownership participants compose around this before publication. */
-export function prepareOriginalNpcCopyEcs(options: OriginalNpcCopyEcsOptions): PreparedOriginalNpcCopy {
+/** Copy only. Native406010 copies the inventory list and parents directly;
+ * no registration, tile/sector planning, equipment or insert hooks occur. */
+export function stageOriginalNpcCopyEcs(options: OriginalNpcCopyEcsOptions): StagedOriginalNpcCopy {
   const { map, manager } = options
   if (!id(options.id) || !sha(options.source.identity) || options.children.length !== 7 || typeof options.reviewSource !== 'function' || typeof options.birthTileWading !== 'boolean') fail('invalid copy request')
   const source = captureOriginalNpcCopySource(options.source), copyId = options.id, wading = options.birthTileWading, review = options.reviewSource
@@ -161,11 +184,16 @@ export function prepareOriginalNpcCopyEcs(options: OriginalNpcCopyEcsOptions): P
         !matchesDocument(entity, member.raw)) fail('source closure was superseded')
     }
   }
-  const checkSource = () => { checkSourceClosure(); if (review() !== true) fail('source initialization review failed'); checkSourceClosure() }
+  const checkSource = () => {
+    checkSourceClosure()
+    const verdict: unknown = review()
+    if (verdict && (typeof verdict === 'object' || typeof verdict === 'function') && typeof (verdict as { then?: unknown }).then === 'function') void Promise.resolve(verdict).catch(() => {})
+    if (verdict !== true) fail('source initialization review failed')
+    checkSourceClosure()
+  }
   checkSource()
-  const allocations: StagedEntityAllocation[] = [], sectors = new AuthoritySectorPlacement(), buckets = new Map<object, Map<string, Record<string, AuthorityEntity>>>()
-  const geometry: (() => boolean)[] = []
-  let state: 'prepared' | 'applied' | 'finished' | 'published' = 'prepared', discarded = false
+  const allocations: StagedEntityAllocation[] = []
+  let discarded = false
   try {
     const documents = members.map((member, index) => {
       const raw = structuredClone(member.raw), base = component(raw, 'Base')
@@ -183,6 +211,58 @@ export function prepareOriginalNpcCopyEcs(options: OriginalNpcCopyEcsOptions): P
       const allocation = manager.stageEntity(sourceCopies.get(members[index]!.sourceId)!, raw), entity = allocation.entity
       allocations.push(allocation); entity.sourcePath = entity.id; entity.map = map as unknown as Entity['map']
       if (!matchesDocument(entity, raw)) fail('staged copy differs from its source projection')
+    }
+    const objects = allocations.map(row => row.entity), identities = objects.map((entity, index) => ({ entity,
+      id: sourceCopies.get(members[index]!.sourceId)!, base: entity.base, type: entity.base.type, prototypeId: entity.base.prototype,
+      prototype: manager.prototypes.get(String(entity.base.prototype)), tokens: [...entity.components],
+      components: Object.keys(documents[index]!).map(name => [name, Reflect.get(entity, name[0]!.toLowerCase() + name.slice(1))] as const) }))
+    const initial = () => {
+      if (discarded) fail('staged graph was disposed')
+      checkSource()
+      for (let index = 0; index < objects.length; index++) if (objects[index]!.id !== identities[index]!.id || objects[index]!.map !== map as unknown ||
+        objects[index]!.sourcePath !== identities[index]!.id || !matchesDocument(objects[index]!, documents[index]!)) fail('copy graph was superseded')
+    }
+    initial()
+    return Object.freeze({ allocations: Object.freeze([...allocations]), objects: Object.freeze(objects), npc: objects[0]!, children: Object.freeze(objects.slice(1)),
+      sourceCopies: new Map(sourceCopies), attachments: freeze(members.map(member => ({ objectId: sourceCopies.get(member.sourceId)!, slots: structuredClone(member.slots) }))),
+      assertSource: checkSource, assertInitial: initial,
+      assertLineage(registry: ReadonlyMap<string, Entity> = manager.entities) {
+        if (discarded || !(registry instanceof Map)) fail('invalid retained graph registry')
+        for (const [index, guard] of identities.entries()) {
+          const { entity } = guard, raw = documents[index]!, prototype = manager.prototypes.get(String(guard.prototypeId))
+          if (registry.get(guard.id) !== entity || entity.id !== guard.id || entity.sourcePath !== guard.id || entity.base !== guard.base ||
+            entity.base.type !== guard.type || entity.base.prototype !== guard.prototypeId || !sameAuthorityWorld(map, entity.map as unknown as AuthorityMap) ||
+            prototype !== guard.prototype || !prototype || !matchesCapabilities(entity, raw) || entity.components.length !== guard.tokens.length ||
+            prototype.components.some(token => !Object.hasOwn(raw, token.componentName || token.name)) ||
+            entity.components.some((token, index) => token !== guard.tokens[index]) ||
+            guard.components.some(([name, component]) => Reflect.get(entity, name[0]!.toLowerCase() + name.slice(1)) !== component) ||
+            Object.keys(raw).some(name => !coversPrototype(raw[name], Reflect.get(Reflect.get(prototype, name[0]!.toLowerCase() + name.slice(1)) || {}, '_originalData')))) fail('retained graph lineage was superseded')
+        }
+      },
+      discard() {
+        if (discarded) return
+        if (objects.some(entity => manager.entities.get(entity.id) === entity)) fail('registered copies must roll back before disposal')
+        const errors: unknown[] = []
+        for (const allocation of [...allocations].reverse()) try { allocation.dispose() } catch (error) { errors.push(error) }
+        if (errors.length) throw new AggregateError(errors, 'Original NPC copy disposal failed')
+        discarded = true
+      },
+    })
+  } catch (error) {
+    for (const allocation of [...allocations].reverse()) allocation.dispose()
+    throw error
+  }
+}
+
+/** Convenience wrapper for a standalone birth. Coordinated restores instead
+ * stage graphs first and share one Manager batch and spatial candidate. */
+export function prepareOriginalNpcCopyEcs(options: OriginalNpcCopyEcsOptions): PreparedOriginalNpcCopy {
+  const { map, manager } = options, staged = stageOriginalNpcCopyEcs(options)
+  const entities = staged.objects, sectors = new AuthoritySectorPlacement(), buckets = new Map<object, Map<string, Record<string, AuthorityEntity>>>()
+  const geometry: (() => boolean)[] = []
+  let state: 'prepared' | 'applied' | 'finished' | 'published' = 'prepared', discarded = false
+  try {
+    for (const entity of entities) {
       const point: Position = [entity.base.location.x, entity.base.location.y], lookup = map.getTile, tile = lookup.call(map, ...point)
       if (!tile) fail('copied source location has no loaded tile')
       geometry.push(() => map.getTile === lookup && lookup.call(map, ...point) === tile)
@@ -200,12 +280,10 @@ export function prepareOriginalNpcCopyEcs(options: OriginalNpcCopyEcsOptions): P
       if (Object.hasOwn(bucket, entity.id)) fail('copied identity already belongs to a tile')
       Object.defineProperty(bucket, entity.id, { value: entity as unknown as AuthorityEntity, writable: true, configurable: true, enumerable: true })
     }
-    const entities = allocations.map(row => row.entity), registration = manager.prepareStagedEntities(allocations), placement = sectors.prepare()
+    const registration = manager.prepareStagedEntities(staged.allocations), placement = sectors.prepare()
     const checkCopies = () => {
-      checkSource()
+      staged.assertInitial()
       if (geometry.some(check => !check())) fail('copied source tile geometry was superseded')
-      for (let index = 0; index < entities.length; index++) if (entities[index]!.map !== map as unknown || entities[index]!.sourcePath !== sourceCopies.get(members[index]!.sourceId) ||
-        !matchesDocument(entities[index]!, documents[index]!)) fail('copy graph was superseded')
     }
     const values: OwnWrite[] = []
     for (const [tile, types] of buckets) for (const [type, value] of types) values.push([tile, type, value])
@@ -214,11 +292,11 @@ export function prepareOriginalNpcCopyEcs(options: OriginalNpcCopyEcsOptions): P
     const discard = () => {
       if (discarded) return
       if (state === 'applied' || state === 'published') fail('registered copies must roll back before disposal')
-      for (const allocation of [...allocations].reverse()) allocation.dispose()
+      staged.discard()
       discarded = true
     }
-    return { npc: entities[0]!, children: Object.freeze(entities.slice(1)), sourceCopies: new Map(sourceCopies),
-      attachments: freeze(members.map(member => ({ objectId: sourceCopies.get(member.sourceId)!, slots: structuredClone(member.slots) }))),
+    return { npc: staged.npc, children: staged.children, entityRegistry: registration.entityRegistry, sourceCopies: staged.sourceCopies,
+      attachments: staged.attachments,
       preflightRollback() { if (state !== 'applied') fail('copy is not reversible'); preflight() },
       apply() {
         if (state !== 'prepared' || discarded) fail('copy transaction was already consumed')
@@ -241,7 +319,7 @@ export function prepareOriginalNpcCopyEcs(options: OriginalNpcCopyEcsOptions): P
           (map.getTile(entity.base.location.x, entity.base.location.y)?.[entity.base.type] as Record<string, unknown> | undefined)?.[entity.id] !== entity) fail('committed copy registration/placement mismatch')
       } }
   } catch (error) {
-    if (state === 'prepared') for (const allocation of [...allocations].reverse()) allocation.dispose()
+    if (state === 'prepared') staged.discard()
     throw error
   }
 }

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const sourceRoots = ['app', 'tests', 'config', 'scripts', 'types', 'ember-electron', 'examples',
   '@openarcanum/agate/src', '@openarcanum/agate/tests', '@openarcanum/agate/tools',
-  '@openarcanum/asset-converter/lib', '@openarcanum/asset-db/scripts']
+  '@openarcanum/original-formats/src', '@openarcanum/asset-converter/lib', '@openarcanum/asset-db/scripts']
 const generatedConfigs = new Set(['targets', 'project', 'flexi', 'environment', 'ember-intl'])
 const violations: string[] = []
 let sources = 0

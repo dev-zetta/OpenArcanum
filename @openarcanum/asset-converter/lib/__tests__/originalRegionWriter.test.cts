@@ -118,6 +118,31 @@ test('writer emits explicit held inventory outside geometry at its original sour
   assert.deepEqual(document(output, itemPath).Base.location, [70, 270]); assert.equal(document(output, itemPath).Item.parent, ownerPath); assert.equal(document(output, itemPath).Item.invLocation, 1006)
   assert.deepEqual(document(output, ownerPath).Critter.inventory, [{id: itemPath, slot: 3}])
 })
+test('writer forwards exact reviewed unlisted item evidence without repairing source inventory or stored fields', () => {
+  const options = fixture()
+  const owner = object(16, 17001, 'mobile', {LOCATION: location(140, 268), CURRENT_AID: 0x20000000, CRITTER_INVENTORY_NUM: 0, CRITTER_INVENTORY_LIST_IDX: null})
+  const item = object(7, 8001, 'mobile', {LOCATION: location(141, 269), CURRENT_AID: 0x60000000, FLAGS: 0x1434,
+    OFFSET_X: -2, OFFSET_Y: -3, ITEM_PARENT: objectId('guid', OWNER), ITEM_INV_LOCATION: 1006}, ITEM)
+  const prototypes = new Map(options.prototypes)
+  prototypes.set(17001, object(16, 17001, 'prototype', {CURRENT_AID: 0x20000000}).record)
+  prototypes.set(8001, object(7, 8001, 'prototype', {CURRENT_AID: 0x60000000}).record)
+  const source = {...options, prototypes, mobileSources: [item, owner], expectedMobileEntries: [owner.sourceEntry, item.sourceEntry]}
+  const before = source.mobileSources.map(row => Buffer.from(row.bytes))
+  assert.throws(() => writer.prepareOriginalRegion(source), /nonreciprocal item ownership/)
+  const declaration = {itemId: ITEM, ownerId: OWNER, sourceSha256: item.record.sourceSha256}
+  const output = writer.prepareOriginalRegion({...source, reviewedUnlistedItems: [declaration]})
+  const itemPath = `${MAP}/Sector/2/4/Armor/${ITEM}.json`, ownerPath = `${MAP}/Sector/2/4/Npc/${OWNER}.json`
+  assert.deepEqual(document(output, ownerPath).Critter.inventory, [])
+  assert.equal(document(output, ownerPath).Critter.inventoryIndex, 0)
+  assert.deepEqual(document(output, itemPath).Base.location, [141, 269])
+  assert.deepEqual(document(output, itemPath).Base.offset, [-2, -3])
+  assert.ok(document(output, itemPath).Base.flags.includes('Inventory'))
+  assert.equal(document(output, itemPath).Item.parent, ownerPath)
+  assert.equal(document(output, itemPath).Item.invLocation, 1006)
+  assert.deepEqual(output.entities.report.reviewedUnlistedItems, [declaration])
+  assert.deepEqual(source.mobileSources.map(row => row.bytes), before)
+  assert.throws(() => writer.prepareOriginalRegion({...source, reviewedUnlistedItems: [{...declaration, sourceSha256: '0'.repeat(64)}]}), /reviewed unlisted inventory source mismatch/)
+})
 test('writer output is deterministic across source enumeration and fails incomplete mobile census', () => {
   const options = fixture(), two = {...options, loadedSectorRegion: {x: 1, y: 4, width: 2, height: 1}, startLocation: [74, 266] as const, sectorSources: [sector(2, 4), sector(1, 4)]}
   const first = writer.prepareOriginalRegion(two), second = writer.prepareOriginalRegion({...two, sectorSources: [...two.sectorSources].reverse()})

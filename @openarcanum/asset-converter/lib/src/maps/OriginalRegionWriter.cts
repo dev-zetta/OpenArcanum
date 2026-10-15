@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto'
 import {parseOriginalMapProperties, type OriginalMapList} from './OriginalMap.cjs'
 import {parseOriginalSector, type OriginalSector} from './OriginalSector.cjs'
 import type {OriginalObjectRecord} from './OriginalObject.cjs'
-import {prepareOriginalEntityRegion, type OriginalEntitySource, type OriginalEntityRegion} from './OriginalEntityProjection.cjs'
+import {prepareOriginalEntityRegion, type OriginalEntitySource, type OriginalEntityRegion, type ReviewedUnlistedOriginalItem} from './OriginalEntityProjection.cjs'
 import {resolveOriginalGroundArt, type OriginalGroundProjection, type OriginalTileNames, type OriginalFacadeNames} from './OriginalGroundArt.cjs'
 
 export interface OriginalRegionArtResolution {
@@ -22,6 +22,9 @@ export interface OriginalRegionOptions {
   readonly mobileSources: readonly OriginalEntitySource[]
   readonly expectedMobileEntries: readonly string[]
   readonly prototypes: ReadonlyMap<number, OriginalObjectRecord>
+  /** Explicit source-bound exceptions preserve unlisted items without granting
+   * reciprocal inventory membership or changing their stored state. */
+  readonly reviewedUnlistedItems?: readonly ReviewedUnlistedOriginalItem[]
   readonly loadedSectorRegion: OriginalEntityRegion
   /** Explicit development placement. Original MapList starting point is retained
    * independently in provenance and is never moved into a convenient sector. */
@@ -94,6 +97,7 @@ export function prepareOriginalRegion(options: OriginalRegionOptions): OriginalR
   }
   const entityOutput = prepareOriginalEntityRegion({mapName, loadedSectorRegion: region, mobileSources: options.mobileSources,
     expectedMobileEntries: options.expectedMobileEntries, prototypes: options.prototypes, includeNonSpatialInventory: true,
+    reviewedUnlistedItems: options.reviewedUnlistedItems,
     statics: sectors.flatMap(sector => sector.objects.map(record => ({record, context: {sector: sector.sector, ordinal: record.ordinal}}))),
     resolveArt: rawId => rememberArt(rawId, options.resolveArt(rawId))})
   for (const file of entityOutput.files) add(file.relativePath, Buffer.from(file.contents))

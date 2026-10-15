@@ -8,6 +8,7 @@ before(async () => {
   const root = path.resolve(__dirname, '../../..'), { build } = await import('esbuild')
   const result = await build({ stdin: { contents: `export { default as Manager } from './shared/entity/Manager';
     export * from './server/authority/OriginalNpcCopyEcs';
+    export {default as Ai,reviewGeneratedAiRegistry} from './server/authority/AuthorityAi';
     export {default as OriginalGenerator} from './server/authority/OriginalGenerator';`, resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-npc-copy.ts' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false, external: ['electron', 'workerpool'] })
   const compiled = new Module(__filename + '.bundle.cjs', module); compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
@@ -53,9 +54,11 @@ async function world() {
   }
   const notifications: any[] = [], used = () => Object.fromEntries(Object.entries(manager.poolStats()).map(([key, value]: any) => [key, value.used]))
   manager.messenger.listenTo(api.Manager.ENTITY_CREATED, (entity: any) => notifications.push(entity))
-  const prepare = (extra: any = {}) => api.prepareOriginalNpcCopyEcs({ source: captured, map, manager, npc: entities[0], children: entities.slice(1),
+  const options = (extra: any = {}) => ({ source: captured, map, manager, npc: entities[0], children: entities.slice(1),
     id: 'authority:generated:owned:1', birthTileWading: false, reviewSource: () => true, ...extra })
-  return { input, captured, manager, map, entities, tiles, sectors, notifications, prepare, used }
+  const prepare = (extra: any = {}) => api.prepareOriginalNpcCopyEcs(options(extra))
+  const stage = (extra: any = {}) => api.stageOriginalNpcCopyEcs(options(extra))
+  return { input, captured, manager, map, entities, tiles, sectors, notifications, prepare, stage, used, documents }
 }
 
 test('source capture owns every array and slot, and recapture retains the same content identity', () => {
@@ -245,4 +248,177 @@ test('a failed composed birth validation rolls back both generator state and act
     return { apply: () => copy.apply(), rollback: () => copy.rollback(), discard: () => copy.discard(), assertApplied: () => copy.assertApplied() }
   } })
   retry.apply(); retry.rollback(); assert.deepEqual(service.snapshot(), state); assert.deepEqual(w.used(), pools)
+})
+
+test('copy staging neither reads spatial services nor prepares a Manager registration', async () => {
+  const w = await world(), registry = w.manager.entities, pools = w.used(), groups = w.manager.groups, dynamic = w.manager.dynamicEntities
+  const groupMembers = [...groups].map(([id, group]: any) => [id, group.entities.map((entity: any) => entity.id)]), dirty = [...w.manager.dirtyEntities]
+  w.map.getTile = () => { throw new Error('staging read geometry') }
+  w.map.getSectorFromLocation = () => { throw new Error('staging read sector') }
+  w.manager.prepareStagedEntities = () => { throw new Error('staging prepared registration') }
+  const graph = w.stage(); graph.assertSource(); graph.assertInitial()
+  assert.equal(graph.allocations.length, 8); assert.equal(graph.objects[0], graph.npc); assert.equal(graph.objects[7], graph.children[6])
+  assert.equal(w.manager.entities, registry); assert.equal(w.manager.groups, groups); assert.equal(w.manager.dynamicEntities, dynamic); assert.equal(w.notifications.length, 0)
+  assert.deepEqual([...groups].map(([id, group]: any) => [id, group.entities.map((entity: any) => entity.id)]), groupMembers); assert.deepEqual([...w.manager.dirtyEntities], dirty)
+  assert.ok(Object.isFrozen(graph)); assert.ok(Object.isFrozen(graph.objects)); assert.ok(Object.isFrozen(graph.allocations)); assert.ok(Object.isFrozen(graph.attachments))
+  assert.throws(() => graph.assertLineage(), /lineage/)
+  const candidate = new Map([...registry, ...graph.objects.map((entity: any) => [entity.id, entity])]); graph.assertLineage(candidate)
+  graph.discard(); graph.discard(); assert.deepEqual(w.used(), pools); assert.throws(() => graph.assertInitial(), /disposed/)
+})
+
+test('a staged NPC graph and Gold share one real Manager batch without ancestor-map replacement', async () => {
+  const w = await world(), goldRaw = { Base: { type: 'Gold', prototype: 9076, location: [11, 17], offset: [0, 0], flags: ['Inventory', 'Dynamic'] },
+    Item: { parent: null, invLocation: 0, flags: [] }, Gold: { quantity: 25 } }
+  w.documents.set('9076', goldRaw); await w.manager.loadPrototype('9076', '9076')
+  const pools = w.used(), original = w.manager.entities, graph = w.stage(), gold = w.manager.stageEntity('authority:gold:owned:1', goldRaw)
+  gold.entity.sourcePath = gold.entity.id; gold.entity.map = w.map
+  const batch = w.manager.prepareStagedEntities([...graph.allocations, gold]); graph.assertInitial(); graph.assertLineage(batch.entityRegistry)
+  assert.equal(w.manager.entities, original); assert.equal(w.notifications.length, 0); batch.apply(); graph.assertLineage()
+  assert.equal(w.manager.entities, batch.entityRegistry); assert.equal(w.manager.entities.size, 17)
+  assert.equal(w.map.getTile(11, 17).Npc[graph.npc.id], undefined, 'the common host owns spatial placement')
+  assert.throws(() => graph.discard(), /roll back/); assert.equal(graph.npc.components.length > 0, true)
+  batch.preflight(); batch.rollback(); graph.discard(); gold.dispose()
+  assert.equal(w.manager.entities, original); assert.deepEqual(w.used(), pools); assert.equal(w.notifications.length, 0)
+  const again = w.stage(), nextGold = w.manager.stageEntity('authority:gold:owned:1', goldRaw); nextGold.entity.map = w.map; nextGold.entity.sourcePath = nextGold.entity.id
+  const committed = w.manager.prepareStagedEntities([...again.allocations, nextGold])
+  w.manager.messenger.listenTo(api.Manager.ENTITY_CREATED, () => { assert.equal(w.manager.entities, committed.entityRegistry); assert.equal(w.manager.entities.size, 17); again.assertLineage() })
+  committed.apply(); committed.publish(); assert.equal(w.notifications.length, 9); assert.throws(() => again.discard(), /roll back/)
+})
+
+test('stable staged lineage allows authoritative mutable state while initial checks remain exact', async () => {
+  const w = await world(), graph = w.stage(), batch = w.manager.prepareStagedEntities(graph.allocations)
+  batch.apply(); graph.assertInitial(); graph.assertSource()
+  graph.npc.base.flags.add('Off'); graph.npc.base.location.set([9, 13]); graph.npc.scriptOff = true
+  graph.npc.critter.inventory = graph.npc.critter.inventory.slice(1); graph.npc.critter.inventoryIndex = 6
+  graph.children[0].item.parent = null; graph.children[0].item.invLocation = 17; graph.children[6].ammo.quantity = 3
+  graph.assertLineage(); graph.assertSource(); assert.throws(() => graph.assertInitial(), /copy graph/)
+  assert.equal(graph.npc.critter.arrowsId, w.input.children[6].sourceId, 'lineage does not repair the original copied cache')
+  batch.rollback(); graph.discard()
+})
+
+for (const [label, change] of [
+  ['component identity', (graph: any) => { graph.children[2].item = Object.create(graph.children[2].item) }],
+  ['canonical source identity', (graph: any) => { graph.children[0].sourcePath = 'private-other-item' }],
+  ['prototype identity', (graph: any) => { graph.npc.base.prototype = 17140 }],
+  ['runtime capability', (graph: any) => { graph.npc.npc.conversationSupported = true }],
+] as const) test(`staged lineage rejects a replaced ${label}`, async () => {
+  const w = await world(), graph = w.stage(), candidate = new Map([...w.manager.entities, ...graph.objects.map((entity: any) => [entity.id, entity])])
+  change(graph); assert.throws(() => graph.assertLineage(candidate), /lineage/); graph.discard(); assert.equal(w.notifications.length, 0)
+})
+
+test('staged lineage rejects omitted or substituted members before a common registry applies', async () => {
+  const w = await world(), graph = w.stage(), candidate = new Map([...w.manager.entities, ...graph.objects.map((entity: any) => [entity.id, entity])])
+  const child = graph.children[4]; candidate.delete(child.id); assert.throws(() => graph.assertLineage(candidate), /lineage/)
+  candidate.set(child.id, w.entities[5]); assert.throws(() => graph.assertLineage(candidate), /lineage/)
+  candidate.set(child.id, child); graph.assertLineage(candidate); graph.discard()
+})
+
+test('partially registered graph disposal rejects before releasing any remaining reserved child', async () => {
+  const w = await world(), pools = w.used(), graph = w.stage(), batch = w.manager.prepareStagedEntities([graph.allocations[0]])
+  batch.apply(); const occupied = w.used(); assert.throws(() => graph.discard(), /roll back/); assert.deepEqual(w.used(), occupied)
+  assert.equal(graph.children.every((child: any) => child.components.length > 0), true)
+  batch.rollback(); graph.discard(); assert.deepEqual(w.used(), pools); assert.equal(w.notifications.length, 0)
+})
+
+test('late staged source validation faults and partial allocation collisions release every uncommitted object', async () => {
+  const w = await world(), pools = w.used(), graph = w.stage()
+  const parent = w.entities[3].item.parent; w.entities[3].item.parent = 'wrong'
+  assert.throws(() => graph.assertSource(), /source closure/); assert.throws(() => graph.assertInitial(), /source closure/)
+  graph.discard(); w.entities[3].item.parent = parent; assert.deepEqual(w.used(), pools)
+  const occupiedId = 'authority:generated:owned:1#child:3'; w.manager.entities.set(occupiedId, w.entities[4])
+  assert.throws(() => w.stage(), /already exists|duplicate|already reserved/i); w.manager.entities.delete(occupiedId)
+  assert.deepEqual(w.used(), pools); assert.equal(w.notifications.length, 0)
+})
+
+async function aiWorld(w: Awaited<ReturnType<typeof world>>) {
+  const raw = { Base: { type: 'Npc', prototype: 19000, location: [5, 5], offset: [0, 0], flags: [] },
+    Critter: { inventory: [], inventoryIndex: 0, inventorySource: 0, flags: [] }, Npc: { flags: [], aiProfile: 'owned:patrol' } }
+  w.documents.set('19000', raw); await w.manager.loadPrototype('19000', '19000')
+  const actor = await w.manager.newEntity('owned-patrol', raw); actor.sourcePath = 'Owned/patrol'; actor.map = w.map
+  const tile = { type: 'floor', Npc: { [actor.id]: actor } }; w.tiles.set('5,5', tile); w.sectors.get('0,0').entities.set(actor.id, actor)
+  const ai = new api.Ai(w.map, { format: 'openarcanum-ai-profiles', version: 1, profiles: [{ id: 'owned:patrol', objectId: actor.sourcePath,
+    home: [5, 5], waypoints: [[5, 5]], stepGameMs: 80, waypointWaitGameMs: 80, thinkGameMs: 80, leash: 4, switchMargin: 0.1, minCommitGameMs: 80 }] })
+  const services = new Map([['Owned', ai]]), saved = api.Ai.snapshotWorld(services)
+  w.notifications.length = 0 // The owned patrol is fixture setup, before birth observation.
+  return { ai, services, saved, actor }
+}
+async function stageGold(w: Awaited<ReturnType<typeof world>>) {
+  const raw = { Base: { type: 'Gold', prototype: 9076, location: [11, 17], offset: [0, 0], flags: ['Inventory', 'Dynamic'] },
+    Item: { parent: null, invLocation: 0, flags: [] }, Gold: { quantity: 25 } }
+  w.documents.set('9076', raw); await w.manager.loadPrototype('9076', '9076')
+  const gold = w.manager.stageEntity('authority:gold:owned:1', raw); gold.entity.sourcePath = gold.entity.id; gold.entity.map = w.map; return gold
+}
+
+test('AI reviewed combined-registry capability accepts a real staged NPC/Gold batch without inventing brains', async () => {
+  const w = await world(), f = await aiWorld(w), graph = w.stage(), gold = await stageGold(w)
+  const batch = w.manager.prepareStagedEntities([...graph.allocations, gold]), registry = batch.entityRegistry
+  const capability = api.reviewGeneratedAiRegistry(registry, [graph]), plan = api.Ai.prepareWorldRestore(f.services, f.saved, 0, undefined, undefined, capability)
+  assert.equal(capability.entityRegistry, registry); assert.ok(Object.isFrozen(capability)); assert.equal(plan.byMap.get('Owned').positions.size, 1)
+  batch.apply(); plan.apply(); assert.deepEqual(api.Ai.snapshotWorld(f.services), f.saved); assert.deepEqual(api.Ai.managedNpcPlacements(f.services), [])
+  assert.equal(f.ai.snapshots().some((row: any) => row.id === graph.npc.id), false)
+  plan.rollback(); batch.rollback(); graph.discard(); gold.dispose(); assert.equal(w.notifications.length, 0)
+})
+
+test('AI retains strict legacy Gold-only registry checks without a generated capability', async () => {
+  const w = await world(), f = await aiWorld(w), gold = await stageGold(w), graph = w.stage(), combined = w.manager.prepareStagedEntities(graph.allocations)
+  assert.throws(() => api.Ai.prepareWorldRestore(f.services, f.saved, 0, undefined, combined.entityRegistry), /pending Gold registry/)
+  combined.rollback(); graph.discard()
+  const goldBatch = w.manager.prepareStagedEntities([gold]), plan = api.Ai.prepareWorldRestore(f.services, f.saved, 0, undefined, goldBatch.entityRegistry)
+  goldBatch.apply(); plan.apply(); plan.rollback(); goldBatch.rollback(); gold.dispose(); assert.equal(w.notifications.length, 0)
+})
+
+test('AI rejects forged or alternate-Map generated capabilities before changing service state', async () => {
+  const w = await world(), f = await aiWorld(w), graph = w.stage(), batch = w.manager.prepareStagedEntities(graph.allocations), registry = batch.entityRegistry
+  const capability = api.reviewGeneratedAiRegistry(registry, [graph]), before = api.Ai.snapshotWorld(f.services)
+  assert.throws(() => api.Ai.prepareWorldRestore(f.services, f.saved, 0, undefined, undefined, { entityRegistry: registry }), /unreviewed/)
+  assert.throws(() => api.Ai.prepareWorldRestore(f.services, f.saved, 0, undefined, new Map(registry), capability), /mismatched/)
+  assert.deepEqual(api.Ai.snapshotWorld(f.services), before); graph.discard()
+})
+test('AI registry capability pins complete Map contents at capture before checkpoint preparation', async () => {
+  const w = await world(), f = await aiWorld(w), graph = w.stage(), batch = w.manager.prepareStagedEntities(graph.allocations)
+  const capability = api.reviewGeneratedAiRegistry(batch.entityRegistry, [graph]), gold = await stageGold(w)
+  batch.entityRegistry.set(gold.entity.id, gold.entity)
+  assert.throws(() => api.Ai.prepareWorldRestore(f.services, f.saved, 0, undefined, undefined, capability), /capability registry changed/)
+  batch.entityRegistry.delete(gold.entity.id); graph.discard(); gold.dispose()
+})
+
+test('AI structural admission rejects duplicate/malformed graph members without invoking a callback', async () => {
+  const w = await world(), f = await aiWorld(w), graph = w.stage(), registry = new Map([...w.manager.entities, ...graph.objects.map((entity: any) => [entity.id, entity])])
+  let callbacks = 0
+  const proof = { objects: graph.objects, assertLineage() { callbacks++; graph.assertLineage(registry) } }
+  assert.throws(() => api.reviewGeneratedAiRegistry(registry, [proof, proof]), /member identity/); assert.equal(callbacks, 0)
+  const malformed = { objects: [...graph.objects], assertLineage: proof.assertLineage }; [malformed.objects[1], malformed.objects[2]] = [malformed.objects[2], malformed.objects[1]]
+  assert.throws(() => api.reviewGeneratedAiRegistry(registry, [malformed]), /member identity/); assert.equal(callbacks, 0)
+  registry.set('unreviewed-item', { id: 'unreviewed-item', sourcePath: 'unreviewed-item', map: w.map, base: { type: 'Food', prototype: 10079 } })
+  const capability = api.reviewGeneratedAiRegistry(registry, [proof])
+  assert.throws(() => api.Ai.prepareWorldRestore(f.services, f.saved, 0, undefined, undefined, capability), /pending generated registry/); assert.equal(callbacks, 0)
+  registry.delete('unreviewed-item'); graph.discard()
+})
+
+test('AI reviewed registry captures lineage callbacks and supports already retained mutable graphs', async () => {
+  const w = await world(), f = await aiWorld(w), graph = w.stage(), batch = w.manager.prepareStagedEntities(graph.allocations)
+  batch.apply(); batch.publish(); graph.npc.base.flags.add('Off'); graph.npc.scriptOff = true; graph.children[6].ammo.quantity = 3
+  let checked = 0
+  const proof = { objects: graph.objects, assertLineage(registry: any) { checked++; graph.assertLineage(registry) } }
+  const capability = api.reviewGeneratedAiRegistry(w.manager.entities, [proof]); proof.assertLineage = () => { throw new Error('replaced callback ran') }
+  const plan = api.Ai.prepareWorldRestore(f.services, f.saved, 0, undefined, undefined, capability)
+  plan.apply(); plan.rollback(); assert.ok(checked >= 3); assert.deepEqual(api.Ai.snapshotWorld(f.services), f.saved)
+})
+
+test('AI generated lineage failure during apply leaves every preexisting brain untouched', async () => {
+  const w = await world(), f = await aiWorld(w), graph = w.stage(), batch = w.manager.prepareStagedEntities(graph.allocations); let fail = false
+  const capability = api.reviewGeneratedAiRegistry(batch.entityRegistry, [{ objects: graph.objects, assertLineage(registry: any) { graph.assertLineage(registry); if (fail) throw new Error('late source lineage fault') } }])
+  const plan = api.Ai.prepareWorldRestore(f.services, f.saved, 0, undefined, undefined, capability), before = api.Ai.snapshotWorld(f.services)
+  batch.apply(); fail = true; assert.throws(() => plan.apply(), /late source lineage/); assert.deepEqual(api.Ai.snapshotWorld(f.services), before)
+  batch.rollback(); graph.discard()
+})
+
+for (const mutation of ['detached-original', 'final-map', 'generated-component'] as const) test(`AI rollback rejects ${mutation} supersession before brain restoration`, async () => {
+  const w = await world(), f = await aiWorld(w), oldRegistry = w.manager.entities, graph = w.stage(), batch = w.manager.prepareStagedEntities(graph.allocations)
+  const capability = api.reviewGeneratedAiRegistry(batch.entityRegistry, [graph]), saved = structuredClone(f.saved); saved.maps[0].state.clockMs = 8
+  const plan = api.Ai.prepareWorldRestore(f.services, saved, 8, undefined, undefined, capability); batch.apply(); plan.apply(); const after = api.Ai.snapshotWorld(f.services)
+  if (mutation === 'detached-original') oldRegistry.set('newer', f.actor)
+  if (mutation === 'final-map') batch.entityRegistry.set('newer', f.actor)
+  if (mutation === 'generated-component') graph.children[0].item = Object.create(graph.children[0].item)
+  assert.throws(() => plan.rollback(), /registry|lineage/); assert.deepEqual(api.Ai.snapshotWorld(f.services), after)
 })

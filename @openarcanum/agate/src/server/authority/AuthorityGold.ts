@@ -49,6 +49,14 @@ export interface PreparedGoldRestore {
   /** Release only newly staged/unregistered resources after rejection. */
   discard(): void
 }
+/** Allocations remain unpublished until the host builds one complete registry
+ * for NPC and Gold births. Ownership is validated only against that final universe. */
+export interface PreparedGoldRestoreResources {
+  readonly allocations: readonly StagedEntityAllocation[]
+  prepare(sectors: AuthoritySectorPlacement, baseUniverse?: GoldOwnershipUniverse,
+    registration?: PreparedGoldRestore['registration']): PreparedGoldRestore
+  discard(): void
+}
 interface BirthRecord { readonly declaration: GoldBirth; readonly record: ItemRecord; readonly allocation?: StagedEntityAllocation }
 interface Proof { readonly base: ItemEntity['base']; readonly item: ItemEntity['item']; readonly gold: NonNullable<ItemEntity['gold']>; readonly spell: ItemEntity['spell']; readonly itemFlags: object; readonly flags: string; readonly fields: string; readonly baseFlags: string }
 interface Candidate {
@@ -394,6 +402,13 @@ export default class AuthorityGold {
   }
 
   prepareRestore(value: unknown, ownershipValue: unknown, sectors: AuthoritySectorPlacement): PreparedGoldRestore {
+    const resources = this.stageRestore(value, ownershipValue)
+    try { return resources.prepare(sectors) } catch (error) { resources.discard(); throw error }
+  }
+
+  /** Prepare allocations first; a world restore can include NPC owners/items
+   * and Gold in the same Manager batch before validating any ownership. */
+  stageRestore(value: unknown, ownershipValue: unknown): PreparedGoldRestoreResources {
     this.validateCurrent()
     if (!exactKeys(ownershipValue, ['owners', 'items', 'destroyed']) || !Array.isArray(ownershipValue.owners) || !Array.isArray(ownershipValue.items) || !Array.isArray(ownershipValue.destroyed)) fail('invalid ownership checkpoint')
     const ownership = ownershipValue as unknown as OwnershipSnapshot
@@ -423,17 +438,6 @@ export default class AuthorityGold {
         }
       }
       const records = new Map([...this.fixed, ...[...births].map(([id, birth]) => [id, birth.record] as const)]), quantities = new Map<string, number>(), caches = new Map<string, string | null>()
-      for (const [id] of births) {
-        const item = ownership.items.find(row => row?.id === id)
-        if (!item) fail('born Gold is omitted from ownership')
-        if (item.parent !== null) {
-          const owner = this.ownership.owners.get(item.parent), type = owner?.entity.base.type
-          const entries = ownership.owners.find(row => row?.id === item.parent)?.items
-          const entry = Array.isArray(entries) ? entries.find(row => row?.id === id) : undefined
-          if (!this.recipients.has(item.parent) || !(this.options.insertionProfile === 'original-grid-v1' ? ['Pc', 'Npc', 'Container'] : ['Pc', 'Container']).includes(type ?? '') || !entry || !integer(entry.slot) ||
-            entry.slot < 0 || entry.slot >= (this.options.insertionProfile === 'original-grid-v1' ? 1024 : type === 'Container' ? 960 : 120)) fail('born Gold ownership has no reachable declared insertion slot')
-        }
-      }
       for (const row of value.quantities) {
         if (!exactKeys(row, ['id', 'quantity']) || typeof row.id !== 'string' || !records.has(row.id) || quantities.has(row.id)) fail('invalid Gold quantity set')
         quantity(row.quantity)
@@ -450,17 +454,43 @@ export default class AuthorityGold {
         caches.set(row.id, row.goldId as string | null)
       }
       if (caches.size !== this.cacheOwners.size) fail('omitted Gold cache owner')
-      const universe: GoldOwnershipUniverse = { records: new Map([...this.ownership.items].filter(([, record]) => !record.dynamicGold).concat([...births].map(([id, birth]) => [id, birth.record] as [string, ItemRecord]))), retained: new Map([...retained].map(([id, birth]) => [id, birth.record])) }
       const state = { quantities, caches, births, retained, allocator: value.allocator }
       const changed = JSON.stringify({ quantities: [...quantities], caches: [...caches], births: [...births.keys()] }) !== JSON.stringify({ quantities: [...this.records()].map(([id, record]) => [id, record.entity.gold!.quantity]), caches: [...this.cacheOwners].map(([id]) => [id, this.cacheValue(id)]), births: [...this.births.keys()] })
-      return { universe, registration: allocations.length ? this.options.factory.prepareStagedEntities(allocations) : noRegistration(),
-        ownership: this.ownership.validateCheckpoint(ownership, sectors, universe, changed), currency: this.currencyTransaction(state), discard,
-        getObject: id => {
-          const record = records.get(id)
-          if (!record) return retained.has(id) ? null : undefined
-          const destroyed = ownership.destroyed.find(row => row.id === id)
-          return Object.freeze({ id, type: 'Gold', prototype: 9076, location: [...(destroyed?.location ?? record.initialLocation!)] as Position,
-            mapId: destroyed?.mapId ?? authorityMapId(record.initialMap)! })
+      let consumed = false
+      const getObject: PreparedGoldRestore['getObject'] = id => {
+        const record = records.get(id)
+        if (!record) return retained.has(id) ? null : undefined
+        const destroyed = ownership.destroyed.find(row => row.id === id)
+        return Object.freeze({ id, type: 'Gold', prototype: 9076, location: [...(destroyed?.location ?? record.initialLocation!)] as Position,
+          mapId: destroyed?.mapId ?? authorityMapId(record.initialMap)! })
+      }
+      return { allocations: Object.freeze([...allocations]), discard: () => { consumed = true; discard() },
+        prepare: (sectors, baseUniverse, registration) => {
+          if (consumed) fail('restore resources were already consumed')
+          consumed = true
+          try {
+            this.validateCurrent()
+            for (const [id] of births) {
+              const item = ownership.items.find(row => row?.id === id)
+              if (!item) fail('born Gold is omitted from ownership')
+              if (item.parent !== null) {
+                const owner = (baseUniverse?.owners ?? this.ownership.owners).get(item.parent), type = owner?.entity.base.type
+                const entries = ownership.owners.find(row => row?.id === item.parent)?.items
+                const entry = Array.isArray(entries) ? entries.find(row => row?.id === id) : undefined
+                if (!this.recipients.has(item.parent) || !(this.options.insertionProfile === 'original-grid-v1' ? ['Pc', 'Npc', 'Container'] : ['Pc', 'Container']).includes(type ?? '') || !entry || !integer(entry.slot) ||
+                  entry.slot < 0 || entry.slot >= (this.options.insertionProfile === 'original-grid-v1' ? 1024 : type === 'Container' ? 960 : 120)) fail('born Gold ownership has no reachable declared insertion slot')
+              }
+            }
+            const baseRecords = baseUniverse?.records ?? this.ownership.items
+            const universe: GoldOwnershipUniverse = { ...(baseUniverse?.owners ? { owners: baseUniverse.owners } : {}),
+              ...(baseUniverse?.generated ? { generated: baseUniverse.generated } : {}),
+              records: new Map([...baseRecords].filter(([, record]) => !record.dynamicGold).concat([...births].map(([id, birth]) => [id, birth.record] as [string, ItemRecord]))),
+              retained: new Map([...[...(baseUniverse?.retained ?? new Map())].filter(([, record]) => !record.dynamicGold), ...[...retained].map(([id, birth]) => [id, birth.record] as [string, ItemRecord])]) }
+            const candidateRegistration = registration ?? (allocations.length ? this.options.factory.prepareStagedEntities(allocations) : noRegistration())
+            return { universe, registration: candidateRegistration,
+              ownership: this.ownership.validateCheckpoint(ownership, sectors, universe, changed), currency: this.currencyTransaction(state), discard,
+              getObject }
+          } catch (error) { discard(); throw error }
         } }
     } catch (error) { discard(); throw error }
   }

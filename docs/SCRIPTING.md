@@ -332,7 +332,7 @@ default-AI permission: RunDefault permits, SkipDefault denies, and a removed
 slot permits reconsideration. Unsupported or faulting hooks fail closed.
 Schema 11 / rules v16 checkpoints retain those overrides, attachment removal,
 script stores and pending calls, validating restored collision against candidate
-state. Protocol 6 carries the public object changes and private presentation.
+state. Protocol 7 carries the public object changes and private presentation.
 
 
 ## World travel capability

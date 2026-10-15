@@ -33,7 +33,8 @@
     "socket.io-msgpack-parser": "3.0.2",
     "uuid": "14.0.3",
     "workerpool": "10.0.3",
-    "xorshift": "1.2.0"
+    "xorshift": "1.2.0",
+    "@openarcanum/original-formats": "1.0.0"
   },
   "source": "src/AGate.ts",
   "types": "dist-types/AGate.d.ts",

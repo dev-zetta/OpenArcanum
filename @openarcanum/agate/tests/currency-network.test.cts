@@ -9,7 +9,7 @@ const crypto = require('node:crypto') as typeof import('node:crypto')
 const Module = require('node:module') as typeof import('node:module')
 const { io } = require('socket.io-client') as typeof import('socket.io-client')
 const { generate, MAP_ID, CASHIER_ID, BOX_ID } = require('../../../examples/economy-workshop/generate.cts')
-const root = path.resolve(__dirname, '../../..'), version = 6
+const root = path.resolve(__dirname, '../../..'), version = 7
 let make: typeof import('../dist-types/server/authority/AuthorityServer').createAuthorityServer
 before(async () => {
   const { build } = await import('esbuild')
@@ -64,7 +64,8 @@ async function load(client: Client, dataPath: string, value: unknown) {
 
 test('real cashier creates/transfers/spends Gold, publishes only private quantities and restores same/fresh ECS identities', { timeout: 45000 }, async t => {
   const f = await fixture(t), owner = await f.connect(), observer = await f.connect('observer'), initial = f.server.createCheckpoint()
-  assert.equal(initial.version, 22); assert.equal(initial.currency!.allocator, 1); assert.deepEqual(await goldRows(owner), [])
+  assert.equal(initial.version, 23); assert.equal(initial.currency!.allocator, 1); assert.deepEqual(await goldRows(owner), [])
+  assert.equal(initial.originalGenerators, null)
   await use(owner); assert.equal(f.server.gold!.amount('0'), 37)
   const first = piles(f.server)[0]!, components = { base: first.base, item: first.item, gold: first.gold }
   assert.deepEqual((await goldRows(owner)).map((row: any) => row.quantity), [37]); assert.equal((await inventory(owner)).carrying.weight, 0)

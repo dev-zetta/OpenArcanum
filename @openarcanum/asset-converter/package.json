@@ -17,10 +17,11 @@
     "tool"
   ],
   "dependencies": {
-    "iconv-lite": "0.7.3"
+    "iconv-lite": "0.7.3",
+    "@openarcanum/original-formats": "1.0.0"
   },
   "scripts": {
-    "build": "tsc -p ../../tsconfig.converter.json",
+    "build": "npm run build --workspace @openarcanum/original-formats && tsc -p ../../tsconfig.converter.json",
     "start": "npm run build && node dist/start.cjs",
     "test": "npm run build && node --test lib/__tests__/*.test.cts"
   },

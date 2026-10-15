@@ -1,5 +1,5 @@
 export interface AuthorityPresentation {
-  version: 6
+  version: 7
   epoch: number
   sequence: number
   revision: number
@@ -9,7 +9,7 @@ export interface AuthorityPresentation {
 }
 /** Owner-only notification. Item identities remain in private query responses. */
 export interface AuthorityInventoryInvalidation {
-  version: 6
+  version: 7
   epoch: number
   revision: number
 }

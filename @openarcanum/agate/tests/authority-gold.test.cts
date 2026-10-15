@@ -14,7 +14,7 @@ before(async () => {
   compiled._compile(result.outputFiles[0].text, compiled.filename); api = compiled.exports
 })
 
-async function fixture(options: { pcGold?: number | null; merchantGold?: number | null; missingPcCache?: boolean; nullPcCache?: boolean; recipients?: string[]; ballastWeight?: number; merchantType?: 'Pc' | 'Npc'; sourceGrid?: boolean; ballastFootprint?: readonly [number, number]; denseGridBoundary?: boolean; cacheOwnerIds?: readonly string[]; approvedPileIds?: readonly string[]; beforeGoldBind?: (input: any) => void } = {}) {
+async function fixture(options: { extraDocuments?: Record<string, unknown>; pcGold?: number | null; merchantGold?: number | null; missingPcCache?: boolean; nullPcCache?: boolean; recipients?: string[]; ballastWeight?: number; merchantType?: 'Pc' | 'Npc'; sourceGrid?: boolean; ballastFootprint?: readonly [number, number]; denseGridBoundary?: boolean; cacheOwnerIds?: readonly string[]; approvedPileIds?: readonly string[]; beforeGoldBind?: (input: any) => void } = {}) {
   const pcQuantity = options.pcGold === undefined ? 10 : options.pcGold, merchantQuantity = options.merchantGold === undefined ? 4 : options.merchantGold
   const documents: Record<string, unknown> = {
     '9076': { Base: { type: 'Gold', prototype: 9076, nameIndex: 3200, location: [1, 1], offset: [0, 0], flags: ['Flat', 'NoBlock'] },
@@ -23,6 +23,7 @@ async function fixture(options: { pcGold?: number | null; merchantGold?: number 
     '17000': { Base: { type: options.merchantType ?? 'Pc', prototype: 17000, location: [8, 8], offset: [0, 0], flags: [] }, Critter: { inventory: [], inventoryIndex: 0, inventorySource: 0, flags: [] } },
     '900001': { Base: { type: 'Generic', prototype: 900001, location: [2, 3], offset: [0, 0], flags: ['Inventory'] }, Item: { parent: '16086.json', invLocation: 0, flags: [], weight: options.ballastWeight ?? 0, magicWeightAdj: 0 } },
   }
+  Object.assign(documents, options.extraDocuments)
   const events = new EventEmitter(), notifications: string[] = []
   const manager = new api.Manager({ options: { headless: true }, events, assetLoader: { async loadJsonFile(id: string) { return structuredClone(documents[id]) } } })
   for (const id of Object.keys(documents)) await manager.loadPrototype(id, id)
@@ -528,4 +529,69 @@ test('a null source cache with an existing matching pile rejects unsupported mer
     findMatchingStack() { calls.push('stack'); throw new Error('weight must reject first') } })
   assert.throws(() => heavy.prepare(draft => heavy.gold.adjust('0', 5, draft, heavy.invocation)), /insertion was vetoed/)
   assert.deepEqual(calls, [], 'source stack rejection cannot replace the preceding native carry check')
+})
+
+
+function generatedRestoreDocuments() {
+  const documents: Record<string, unknown> = { '17139': { Base: { type: 'Npc', prototype: 17139, location: [11, 7], offset: [0, 0], flags: ['Dynamic'] },
+    Critter: { inventory: [], inventoryIndex: 0, inventorySource: 0, flags: [], goldId: null }, Npc: { flags: ['Generated', 'CheckWield'] } } }
+  for (const [index, type] of ['Armor', 'Weapon', 'Food', 'Food', 'Scroll', 'Scroll', 'Ammo'].entries()) {
+    const prototype = [8159, 6117, 10079, 10079, 11079, 11106, 7058][index]!
+    documents[String(prototype)] = { Base: { type, prototype, location: [11 + index, 7], offset: [0, 0], flags: ['Dynamic', 'Inventory', 'NoBlock'] },
+      Item: { parent: null, invLocation: [1006, 1004, 0, 1, 2, 4, 6][index], flags: [], weight: 0 },
+      [type]: { ...(type === 'Ammo' ? { quantity: 20 } : {}), flags: [] } }
+  }
+  return documents
+}
+function stageGeneratedRestoreGraph(f: any, id = 'authority:generator:owned:1') {
+  const prototypes = [8159, 6117, 10079, 10079, 11079, 11106, 7058], slots = [1006, 1004, 0, 1, 2, 4, 6]
+  const entries = prototypes.map((_, slot) => ({ id: `${id}#child:${slot}`, slot }))
+  const npc = f.manager.stageEntity(id, { Base: { prototype: 17139 }, Critter: { inventory: entries, inventoryIndex: 7 } })
+  const children = prototypes.map((prototype, slot) => f.manager.stageEntity(entries[slot]!.id,
+    { Base: { prototype }, Item: { parent: id, invLocation: slots[slot] } }))
+  const allocations = [npc, ...children]
+  for (const allocation of allocations) { allocation.entity.sourcePath = allocation.entity.id; allocation.entity.map = f.map }
+  const input = { owner: npc.entity, items: children.map(allocation => allocation.entity), active: true, review: () => true }
+  return { input, allocations, entries }
+}
+
+test('one fresh restore registry admits a generated owner/seven items and a new Gold birth before any ownership publishes', async () => {
+  const source = await fixture({ pcGold: null, merchantGold: null })
+  source.prepare(draft => source.gold.adjust('0', 5, draft, source.invocation)).commit()
+  const saved = source.save(), f = await fixture({ pcGold: null, merchantGold: null, extraDocuments: generatedRestoreDocuments() })
+  const pools = f.poolUsed(), registry = f.manager.entities, original = f.save(), graph = stageGeneratedRestoreGraph(f)
+  const ownership = structuredClone(saved.ownership)
+  ownership.owners.push({ id: graph.input.owner.id, inventoryIndex: 7, items: graph.entries })
+  ownership.items.push(...graph.input.items.map((item: any) => ({ id: item.id, parent: graph.input.owner.id, groundLocation: null })))
+  const resources = f.gold.stageRestore(saved.gold, ownership)
+  assert.equal(resources.allocations.length, 1); assert.equal(f.manager.entities, registry); assert.deepEqual(f.save(), original)
+  const registration = f.manager.prepareStagedEntities([...graph.allocations, ...resources.allocations])
+  const universe = f.ownership.prepareGeneratedUniverse([graph.input], registration.entityRegistry)
+  const sectors = new api.AuthoritySectorPlacement()
+  for (const allocation of graph.allocations) {
+    const entity = allocation.entity; sectors.at(f.map, [entity.base.location.x, entity.base.location.y]).next.set(entity.id, entity)
+  }
+  const prepared = resources.prepare(sectors, universe, registration), sector = sectors.prepare()
+  assert.equal(prepared.universe.owners, universe.owners); assert.equal(prepared.universe.generated, universe.generated)
+  assert.equal(f.notifications.length, 0); assert.equal(f.manager.entities, registry)
+  registration.apply(); prepared.ownership.apply(); sector.apply(); prepared.currency.apply()
+  f.gold.validateCurrent(); f.ownership.validateCurrent()
+  assert.equal(f.gold.amount('0'), 5); assert.equal(f.ownership.owners.get(graph.input.owner.id).entity, graph.input.owner)
+  assert.equal(f.ownership.items.size, 8); assert.equal(f.notifications.length, 0)
+  assert.equal(f.map.getSectorFromLocation(graph.input.owner.base.location).entities.get(graph.input.owner.id), graph.input.owner)
+  assert.throws(() => resources.prepare(new api.AuthoritySectorPlacement()), /already consumed/)
+  prepared.currency.preflight(true); sector.preflight(true); prepared.ownership.preflight(true); registration.preflight()
+  prepared.currency.rollback(); sector.rollback(); prepared.ownership.rollback(); registration.rollback(); prepared.discard()
+  for (const allocation of [...graph.allocations].reverse()) allocation.dispose()
+  assert.equal(f.manager.entities, registry); assert.deepEqual(f.save(), original); assert.deepEqual(f.poolUsed(), pools); assert.equal(f.notifications.length, 0)
+})
+
+test('discarded staged Gold restore resources cannot register a later birth or consume its retained allocator', async () => {
+  const source = await fixture({ pcGold: null, merchantGold: null })
+  source.prepare(draft => source.gold.adjust('0', 5, draft, source.invocation)).commit()
+  const saved = source.save(), fresh = await fixture({ pcGold: null, merchantGold: null }), pools = fresh.poolUsed(), baseline = fresh.save()
+  const resources = fresh.gold.stageRestore(saved.gold, saved.ownership)
+  resources.discard(); assert.deepEqual(fresh.poolUsed(), pools); assert.deepEqual(fresh.save(), baseline)
+  assert.throws(() => resources.prepare(new api.AuthoritySectorPlacement()), /already consumed/)
+  fresh.restore(saved); assert.equal(fresh.gold.amount('0'), 5)
 })

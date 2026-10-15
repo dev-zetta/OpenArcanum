@@ -54,7 +54,7 @@ async function fixture() {
   const text = api.generatedNpcTemplateText(seed), templateHash = digest(text)
   const templates = await api.captureGeneratedNpcTemplates([{ sourceId, templateHash, entity: seed }])
   const row = (overrides: any = {}) => ({ id: bornId, sourceId, templateHash, mapId: home, location: [4, 5], off: false, ...overrides })
-  const snapshot = (overrides: any = {}) => ({ version: 1, objects: [row(overrides)] })
+  const snapshot = (overrides: any = {}) => ({ version: 1, templates: [{ sourceId, templateHash }], objects: [row(overrides)] })
   const prepare = (overrides: any = {}, options: any = {}) => api.prepareGeneratedNpcs(snapshot(overrides), manager, maps, templates, options)
   return { manager, seed, raw, source, destination, maps, templates, text, templateHash, row, snapshot, prepare, notices, updates }
 }
@@ -63,7 +63,7 @@ test('generated birth wire shape is mandatory, copied, bounded and contains no p
   const f = await fixture(), raw = f.snapshot(), parsed = api.readGeneratedNpcSnapshot(raw)
   raw.objects[0].location[0] = 99; raw.objects.pop()
   assert.deepEqual(parsed.objects[0].location, [4, 5])
-  assert.deepEqual(api.readGeneratedNpcSnapshot({ version: 1, objects: [] }), { version: 1, objects: [] })
+  assert.deepEqual(api.readGeneratedNpcSnapshot({ version: 1, templates: [], objects: [] }), { version: 1, templates: [], objects: [] })
   for (const value of [undefined, null, { version: 2, objects: [] }, { version: 1, objects: [], inventory: [] },
     { version: 1, objects: [f.row(), f.row()] }, f.snapshot({ id: sourceId }), f.snapshot({ id: ' bad ' }), f.snapshot({ id: 'bad\u0000id' }),
     f.snapshot({ templateHash: 'A'.repeat(64) }), f.snapshot({ off: 0 }), f.snapshot({ location: [-1, 2] }), f.snapshot({ location: [Infinity, 2] }),
@@ -178,12 +178,12 @@ test('cold checkpoint restore constructs off births at the restored destination 
 })
 test('new retained births append without replacing earlier objects; omissions and template reassignment fail closed', async () => {
   const f = await fixture(), first = f.prepare(); first.apply(); first.publish()
-  const next = { version: 1, objects: [f.row(), f.row({ id: 'runtime/Npc/owned-generator/2', location: [5, 5] })] }
+  const next = { version: 1, templates: f.snapshot().templates, objects: [f.row(), f.row({ id: 'runtime/Npc/owned-generator/2', location: [5, 5] })] }
   const tx = api.prepareGeneratedNpcs(next, f.manager, f.maps, f.templates, { pinned: first.roster }); tx.apply(); tx.publish()
   assert.equal(tx.births.length, 1); assert.equal(tx.roster.get(bornId).entity, first.roster.get(bornId).entity)
   const used = totalUsed(f.manager), registry = f.manager.entities
   for (const rows of [[], [f.row()], [f.row({ templateHash: 'e'.repeat(64) }), next.objects[1]], [f.row({ sourceId: 'unknown-source' }), next.objects[1]]]) {
-    assert.throws(() => api.prepareGeneratedNpcs({ version: 1, objects: rows }, f.manager, f.maps, f.templates, { pinned: tx.roster }), /generated NPC/)
+    assert.throws(() => api.prepareGeneratedNpcs({ version: 1, templates: f.snapshot().templates, objects: rows }, f.manager, f.maps, f.templates, { pinned: tx.roster }), /generated NPC/)
     assert.equal(f.manager.entities, registry); assert.equal(totalUsed(f.manager), used)
   }
 })
@@ -196,7 +196,7 @@ test('missing geometry, source aliases, duplicate IDs and invalid later births r
     if (mode === 'collision') rows[0].id = f.seed.id
     if (mode === 'template') rows[0].templateHash = 'e'.repeat(64)
     if (mode === 'later') rows.push(f.row({ id: 'second', mapId: 'not-loaded' }))
-    assert.throws(() => api.prepareGeneratedNpcs({ version: 1, objects: rows }, f.manager, f.maps, f.templates), /generated NPC|duplicate/)
+    assert.throws(() => api.prepareGeneratedNpcs({ version: 1, templates: f.snapshot().templates, objects: rows }, f.manager, f.maps, f.templates), /generated NPC|duplicate/)
     assert.equal(f.manager.entities, registry); assert.equal(totalUsed(f.manager), used); assert.deepEqual(f.notices, [])
     assert.equal(f.source.getSectorFromLocation(f.seed.base.location).entities.size, 1)
   }

@@ -14,7 +14,7 @@
     "url": "https://github.com/dev-zetta/OpenArcanum.git"
   },
   "scripts": {
-    "build:engine": "node scripts/build-engine.mts",
+    "build:engine": "npm run build:formats && node scripts/build-engine.mts",
     "build:ui": "npm run build:config && vite build",
     "build": "npm run typecheck && npm run build:engine && npm run build:ui && npm run build:desktop && npm run build:converter && npm run build:gui && npm run build:scripts",
     "start": "npm run build && node scripts/electron-launch.cts",
@@ -29,20 +29,20 @@
     "smoke:renderer": "node @openarcanum/agate/tests/renderer-smoke.cts",
     "test:ui": "npm run build:engine && npm run build:desktop && npm run build:gui && npm run build:ui -- --mode development && node scripts/electron-launch.cts --ui-test",
     "build:desktop": "tsc -p tsconfig.electron.json",
-    "typecheck:engine": "tsc -p tsconfig.engine.json",
+    "typecheck:engine": "npm run build:formats && tsc -p tsconfig.engine.json",
     "typecheck:ui": "tsc -p tsconfig.app.json",
     "typecheck:desktop": "tsc -p tsconfig.electron.json --noEmit",
-    "typecheck": "npm run check:typescript-sources && npm run typecheck:engine && npm run typecheck:ui && npm run typecheck:desktop && npm run typecheck:converter && npm run typecheck:tests && npm run typecheck:gui && npm run typecheck:research && npm run typecheck:fixture-tools && npm run typecheck:tooling && npm run typecheck:game-scripts",
+    "typecheck": "npm run check:typescript-sources && npm run typecheck:formats && npm run typecheck:engine && npm run typecheck:ui && npm run typecheck:desktop && npm run typecheck:converter && npm run typecheck:tests && npm run typecheck:gui && npm run typecheck:research && npm run typecheck:fixture-tools && npm run typecheck:tooling && npm run typecheck:game-scripts",
     "pretest": "npm run build:config && npm run build:desktop && npm run build:converter && npm run build:gui && npm run build:engine && npm run build:scripts",
     "build:config": "tsc -p tsconfig.config.json && node scripts/prepare-config.mts",
-    "build:converter": "tsc -p tsconfig.converter.json",
-    "typecheck:converter": "tsc -p tsconfig.converter.json --noEmit",
+    "build:converter": "npm run build:formats && tsc -p tsconfig.converter.json",
+    "typecheck:converter": "npm run build:formats && tsc -p tsconfig.converter.json --noEmit",
     "typecheck:tests": "npm run build:types && npm run build:converter && tsc -p tsconfig.tests.json && tsc -p tsconfig.browser-fixtures.json",
     "build:gui": "tsc -p tsconfig.gui.json",
     "typecheck:gui": "tsc -p tsconfig.gui.json --noEmit",
     "typecheck:research": "tsc -p tsconfig.research.json",
     "typecheck:fixture-tools": "tsc -p tsconfig.fixture-tools.json",
-    "build:types": "tsc -p tsconfig.engine-types.json",
+    "build:types": "npm run build:formats && tsc -p tsconfig.engine-types.json",
     "typecheck:tooling": "tsc -p tsconfig.tooling.json && tsc -p tsconfig.config.json --noEmit",
     "check:typescript-sources": "node scripts/check-typescript-sources.mts",
     "build:scripts": "npm run build:types && node scripts/build-script-modules.mts",
@@ -71,7 +71,9 @@
     "start:travel": "npm run build && node scripts/travel-launch.cts",
     "smoke:travel": "node scripts/travel-launch.cts --smoke-game --smoke-travel",
     "start:creation": "npm run build && node scripts/creation-launch.cts",
-    "smoke:creation": "node scripts/creation-launch.cts --smoke-game --smoke-creation"
+    "smoke:creation": "node scripts/creation-launch.cts --smoke-game --smoke-creation",
+    "build:formats": "tsc -p tsconfig.formats.json",
+    "typecheck:formats": "tsc -p tsconfig.formats.json --noEmit"
   },
   "devDependencies": {
     "@babel/core": "7.29.7",
@@ -137,7 +139,8 @@
   "main": "dist-electron/main.cjs",
   "workspaces": [
     "@openarcanum/agate",
-    "@openarcanum/asset-converter"
+    "@openarcanum/asset-converter",
+    "@openarcanum/original-formats"
   ],
   "exports": {
     "./tests/*": "./tests/*",

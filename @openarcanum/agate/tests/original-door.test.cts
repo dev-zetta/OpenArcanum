@@ -65,7 +65,7 @@ async function hostFixture(t: import('node:test').TestContext, sourceDoor = true
   const server = engine.createAuthorityServer({dataPath: directory, mapId: MAP_ID, checkpointPath: path.join(directory, 'save.json')}); await server.loadWorld()
   server.io = {close(done: () => void) {done()}, to() {return {emit() {}}}} as unknown as AuthorityServer['io']
   t.after(async () => {await server.stop(); await fs.rm(directory, {recursive: true, force: true})})
-  const command = (type: 'use' | 'save' | 'load', fields: object = {}) => server.command({data: {joined: true, role: 'owner'}}, {version: 6, id: server.lastCommandId + 1, actorId: '0', type, ...fields})
+  const command = (type: 'use' | 'save' | 'load', fields: object = {}) => server.command({data: {joined: true, role: 'owner'}}, {version: 7, id: server.lastCommandId + 1, actorId: '0', type, ...fields})
   return {server, command}
 }
 test('real authoritative Use runs a recovered hook once and opens/closes an original descriptor with correct pose', async t => {

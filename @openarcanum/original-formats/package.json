@@ -1,0 +1,34 @@
+{
+  "name": "@openarcanum/original-formats",
+  "version": "1.0.0",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "description": "Shared bounded original Arcanum binary readers and source projections",
+  "main": "dist/index.cjs",
+  "types": "dist/index.d.cts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.cts",
+      "default": "./dist/index.cjs"
+    },
+    "./maps/*": {
+      "types": "./dist/maps/*.d.cts",
+      "default": "./dist/maps/*.cjs"
+    },
+    "./art/*": {
+      "types": "./dist/art/*.d.cts",
+      "default": "./dist/art/*.cjs"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "build": "tsc -p ../../tsconfig.formats.json",
+    "typecheck": "tsc -p ../../tsconfig.formats.json --noEmit"
+  },
+  "engines": {
+    "node": ">=24.11.0 <25"
+  }
+}

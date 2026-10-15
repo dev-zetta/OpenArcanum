@@ -87,7 +87,7 @@ async function runOriginalAiSmoke(contents: WebContents, { timeout = 79000, test
     `The ${kind} original patrol control did not complete`)
   }
   function receive(snapshot: RendererValue) {
-    if (!snapshot || snapshot.version !== 6 || !Array.isArray(snapshot.npcs) || snapshot.npcs.length !== GUARD_IDS.length ||
+    if (!snapshot || snapshot.version !== 7 || !Array.isArray(snapshot.npcs) || snapshot.npcs.length !== GUARD_IDS.length ||
       snapshot.npcs.some(row => !GUARD_IDS.includes(row.id) || Object.keys(row).sort().join(',') !== 'id,location,movement')) {
       privacyErrors.push('The observer received a different original patrol identity or public pose contract')
     }
@@ -99,12 +99,12 @@ async function runOriginalAiSmoke(contents: WebContents, { timeout = 79000, test
   }
   async function connectObserver() {
     const session = await evaluate('globalThis.AGate._engine.client.options.authoritySession')
-    observer = io(session.url,{auth:{version:6,token:session.observerToken},transports:['websocket'],reconnection:false,autoConnect:false,forceNew:true,timeout:5000})
+    observer = io(session.url,{auth:{version:7,token:session.observerToken},transports:['websocket'],reconnection:false,autoConnect:false,forceNew:true,timeout:5000})
     observer.on('authority:snapshot',receive)
     observer.on('authority:presentation',()=>privacyErrors.push('An observer received a private presentation'))
     await bounded(new Promise<void>((resolve,reject)=>{observer!.once('connect',resolve);observer!.once('connect_error',reject);observer!.connect()}))
-    const joined = await bounded(observer.timeout(5000).emitWithAck('authority:join',{version:6}))
-    check(joined?.ok && joined.version===6 && joined.role==='observer','Original patrol observer failed to join')
+    const joined = await bounded(observer.timeout(5000).emitWithAck('authority:join',{version:7}))
+    check(joined?.ok && joined.version===7 && joined.role==='observer','Original patrol observer failed to join')
     receive(joined.snapshot)
   }
   async function convergence(state: RendererValue) {
@@ -133,7 +133,7 @@ async function runOriginalAiSmoke(contents: WebContents, { timeout = 79000, test
   function saved() {
     check(checkpointPath && fs.existsSync(checkpointPath),'The original patrol witness omitted its isolated checkpoint')
     const value=JSON.parse(fs.readFileSync(checkpointPath!,'utf8'))
-    check(value.version=== 22 && value.ai?.version === 2 && value.ai.maps?.[0]?.state?.version===4 && value.ai.maps[0].state.clockMs===value.scripts?.engine?.clockMs && value.ai.maps[0].state.brains.length===2,
+    check(value.version=== 23 && value.ai?.version === 2 && value.ai.maps?.[0]?.state?.version===4 && value.ai.maps[0].state.clockMs===value.scripts?.engine?.clockMs && value.ai.maps[0].state.brains.length===2,
       'The saved original patrol omitted the common game clock or current schemas')
     const brains=GUARD_IDS.map(id=>value.ai.maps[0].state.brains.find(brain=>brain.id===id))
     check(brains.every(brain=>brain && Number.isInteger(brain.waypointIndex) && brain.waypointIndex>=0 && brain.waypointIndex<3 && brain.fault===null),
@@ -147,7 +147,7 @@ async function runOriginalAiSmoke(contents: WebContents, { timeout = 79000, test
     else await evaluate(`document.querySelector('[data-action="start-game"]').click()`)
     report.initial=await waitFor(state=>state.status==='running' && state.ready && state.authority?.npcs.length===2 && state.guards.every(guard=>guard.npc && guard.pose?.rendered),
       'The default Bates map did not bind both original waypoint guards')
-    check(report.initial.map.id==='Bates Mansion Lev 2' && report.initial.authority.protocolVersion===6,'Original patrol loaded a different map or protocol')
+    check(report.initial.map.id==='Bates Mansion Lev 2' && report.initial.authority.protocolVersion===7,'Original patrol loaded a different map or protocol')
     await evaluate(`(()=>{const client=globalThis.AGate._engine.client;client.scene.setCameraLocation(new (client.player.base.location.constructor)([92,89]));})()`)
     await connectObserver()
     const commandId=report.initial.authority.actor.lastCommand?.id || 0, frames=report.initial.frameCount

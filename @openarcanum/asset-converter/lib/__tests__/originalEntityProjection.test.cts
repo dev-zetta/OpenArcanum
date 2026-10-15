@@ -336,3 +336,37 @@ test('retained references reject missing/wrong-type targets and unsupported Obje
     }
   }
 })
+
+test('explicit unlisted source inventory preserves the object and raw parent/flags without adding an owner list entry', () => {
+  const f = fixture(), owner = record(16, 17001, 'mobile', {...f.owner.record.fields, CRITTER_INVENTORY_NUM: 0, CRITTER_INVENTORY_LIST_IDX: sparse(24, [])})
+  const options = {mapName: 'Owned orphan', loadedSectorRegion: {x: 2, y: 3, width: 1, height: 1}, mobileSources: [owner, f.item], prototypes: f.prototypes, resolveArt: art}
+  assert.throws(() => projection.prepareOriginalEntityRegion(options), /nonreciprocal/)
+  const declared = {itemId: ITEM, ownerId: OWNER, sourceSha256: f.item.record.sourceSha256}
+  const result = projection.prepareOriginalEntityRegion({...options, reviewedUnlistedItems: [declared]})
+  const item = result.entities.find(row => row.id === ITEM)!, holder = result.entities.find(row => row.id === OWNER)!
+  assert.equal(result.entities.length, 2); assert.deepEqual(holder.document.Critter.inventory, [])
+  assert.equal(item.document.Item.parent, holder.relativePath); assert.equal(item.document.Item.invLocation, 1006)
+  assert.deepEqual(item.document.Base.location, [129, 193]); assert.deepEqual(item.document.Base.flags, ['Inventory'])
+  assert.deepEqual(item.provenance.unlistedInventory, {ownerPath: holder.relativePath, sourceSha256: declared.sourceSha256, preservesStoredState: true})
+  assert.deepEqual((result.report as any).reviewedUnlistedItems, [declared])
+})
+test('unlisted declarations reject changed bytes, wrong parent, listed items, missing source and duplicate declarations', () => {
+  const f = fixture(), owner = record(16, 17001, 'mobile', {...f.owner.record.fields, CRITTER_INVENTORY_NUM: 0, CRITTER_INVENTORY_LIST_IDX: sparse(24, [])})
+  const decl = {itemId: ITEM, ownerId: OWNER, sourceSha256: f.item.record.sourceSha256}, options = {mapName: 'Owned orphan', loadedSectorRegion: {x: 2, y: 3, width: 1, height: 1}, mobileSources: [owner, f.item], prototypes: f.prototypes, resolveArt: art}
+  for (const declarations of [[{...decl, sourceSha256: 'f'.repeat(64)}], [{...decl, ownerId: ITEM}], [{...decl, itemId: 'absent'}], [decl, decl]]) {
+    assert.throws(() => projection.prepareOriginalEntityRegion({...options, reviewedUnlistedItems: declarations}), /unlisted inventory/)
+  }
+  assert.throws(() => projection.prepareOriginalEntityRegion({...options, mobileSources: [f.owner, f.item], reviewedUnlistedItems: [decl]}), /source mismatch/)
+  const changed = record(7, 8001, 'mobile', {...f.item.record.fields, FLAGS: 0}, ITEM)
+  assert.throws(() => projection.prepareOriginalEntityRegion({...options, mobileSources: [owner, changed], reviewedUnlistedItems: [{...decl, sourceSha256: changed.record.sourceSha256}]}), /source mismatch/)
+})
+test('reviewing one orphan does not bless a second unreviewed orphan or mutate source facts during artwork callbacks', () => {
+  const f = fixture(), owner = record(16, 17001, 'mobile', {...f.owner.record.fields, CRITTER_INVENTORY_NUM: 0, CRITTER_INVENTORY_LIST_IDX: sparse(24, [])})
+  const declared = {itemId: ITEM, ownerId: OWNER, sourceSha256: f.item.record.sourceSha256}, other = record(7, 8001, 'mobile', {...f.item.record.fields}, 'BBBBBBBB-CCCC-4DDD-8EEE-FFFFFFFFFFFF')
+  const options = {mapName: 'Owned orphan', loadedSectorRegion: {x: 2, y: 3, width: 1, height: 1}, mobileSources: [owner, f.item], prototypes: f.prototypes, resolveArt: art, reviewedUnlistedItems: [declared]}
+  assert.throws(() => projection.prepareOriginalEntityRegion({...options, mobileSources: [...options.mobileSources, other]}), /nonreciprocal/)
+  const before = JSON.stringify([owner.record, f.item.record]), sourceHash = declared.sourceSha256
+  const result = projection.prepareOriginalEntityRegion({...options, resolveArt: raw => {declared.sourceSha256 = 'e'.repeat(64); return art(raw)}})
+  assert.equal((result.entities.find(row => row.id === ITEM)!.provenance.unlistedInventory as any).sourceSha256, sourceHash)
+  assert.equal(JSON.stringify([owner.record, f.item.record]), before)
+})

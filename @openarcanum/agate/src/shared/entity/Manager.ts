@@ -140,14 +140,14 @@ export default class Manager {
     const presentation = staged?.kind === 'npc-presentation', poolKey = presentation ? `presentation:${name}` : name
     let pool = this.componentPools.get(poolKey)
     if (!pool) { pool = new ObjectPool<Component>(Constructor); this.componentPools.set(poolKey, pool) }
-    const allocated = pool.aquire({ entity })
+    let allocated: Component | undefined
     let component: Component
     try {
+      const last = pool.freeList.length - 1
+      if (last >= 0) pool.freeList[last] = Prototype.resetPooledComponent(pool.freeList[last]!, Constructor)
+      allocated = pool.aquire({ entity })
       if (presentation) {
-        // These pools never contain prototype proxies. Reset nested locations,
-        // flags and render state as well as scalar fields before reuse.
-        for (const key of Reflect.ownKeys(allocated)) if (!Reflect.deleteProperty(allocated, key)) throw new Error('Presentation component has an immutable stale field')
-        Object.assign(allocated, new Constructor(), { entity })
+        // Reuse was reset before acquisition, including nested render state.
         Prototype.setPropertiesFromData(name, data, allocated)
         component = allocated
         this.presentationPools.set(component, pool)
@@ -155,7 +155,7 @@ export default class Manager {
     }
     catch (failure) {
       entity.components.splice(entity.components.lastIndexOf(Constructor), 1)
-      pool.release(allocated)
+      if (allocated) pool.release(allocated)
       throw failure
     }
     entity.setComponent(name, component)

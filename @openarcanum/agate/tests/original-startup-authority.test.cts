@@ -48,11 +48,11 @@ async function setup(t: import('node:test').TestContext, mutate?: (files: Map<st
   const create = () => { const server = api.createAuthorityServer({ dataPath: directory, mapId: MAP_ID, tickMs: 1000 }); servers.push(server); return server }
   t.after(async () => { for (const socket of sockets) socket.disconnect(); for (const server of servers.reverse()) await server.stop(); await fs.rm(directory, { recursive: true, force: true }) })
   const connect = async (session: any, role: 'owner' | 'observer') => {
-    const socket = io(session.url, { auth: { version: 6, token: role === 'owner' ? session.ownerToken : session.observerToken }, transports: ['websocket'], forceNew: true, reconnection: false, autoConnect: false })
+    const socket = io(session.url, { auth: { version: 7, token: role === 'owner' ? session.ownerToken : session.observerToken }, transports: ['websocket'], forceNew: true, reconnection: false, autoConnect: false })
     sockets.push(socket)
     const snapshots: any[] = []; socket.on('authority:snapshot', snapshot => snapshots.push(snapshot))
     await new Promise<void>((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject); socket.connect() })
-    const joined = await socket.timeout(3000).emitWithAck('authority:join', { version: 6 }); assert.equal(joined.ok, true)
+    const joined = await socket.timeout(3000).emitWithAck('authority:join', { version: 7 }); assert.equal(joined.ok, true)
     return { socket, snapshots, joined }
   }
   return { directory, files, create, connect }
@@ -95,10 +95,11 @@ function assertStarter(server: any) {
   return { marker, gold, suit }
 }
 
-test('real authority startup preloads reviewed prototypes, captures native grid/cache/weight and schema22 once before fixed ownership', async t => {
+test('real authority startup preloads reviewed prototypes, captures native grid/cache/weight and schema23 once before fixed ownership', async t => {
   const f = await setup(t), server = f.create(); await server.loadWorld()
   const { marker, gold, suit } = assertStarter(server), saved = checkpoint(server), registry = server.world.entityManager.entities
-  assert.equal(saved.version, 22); assert.ok(saved.rulesVersion.endsWith('-v28')); assert.deepEqual(saved.originalStartup, marker)
+  assert.equal(saved.version, 23); assert.ok(saved.rulesVersion.endsWith('-v29')); assert.deepEqual(saved.originalStartup, marker)
+  assert.equal(saved.originalGenerators, null)
   assert.equal(saved.currency.births.length, 0, 'starter Gold belongs to the fixed initial universe')
   await assert.rejects(server.loadWorld(), /twice/)
   for (let count = 0; count < 3; count++) { server.getSnapshot(); server.scripts.tick(0, server.player); server.applyCheckpoint(server.validateCheckpoint({ ...saved, savedAt: new Date().toISOString() })) }
@@ -147,7 +148,7 @@ test('malformed startup provenance and overlapping candidate Gold grids reject b
 })
 test('source currency insertion reads current authoritative carrying capacity after a legitimate attribute purchase', async t => {
   const f = await setup(t), server = f.create(); await server.loadWorld(); assertStarter(server)
-  const purchased = server.buyAttribute({ version: 6, id: 1, actorId: '0', type: 'buy-attribute', statId: 'strength', expectedRevision: server.revision })
+  const purchased = server.buyAttribute({ version: 7, id: 1, actorId: '0', type: 'buy-attribute', statId: 'strength', expectedRevision: server.revision })
   assert.equal(purchased.ok, true, purchased.message); assert.equal(purchased.result.inventory.carrying.capacity, 4500)
   assertClientInventory(purchased.result.inventory, server.startingInventory.snapshot(), 400, 4500)
   adjust(server, -400)
@@ -173,7 +174,7 @@ test('unsupported live progression and overlapping owned currency opt-ins fail c
 test('owner inventory is private on real sockets and public snapshots expose neither startup marker nor held currency identities', { timeout: 8000 }, async t => {
   const f = await setup(t), server = f.create(), session = await server.start(), { marker } = assertStarter(server)
   const owner = await f.connect(session, 'owner'), observer = await f.connect(session, 'observer')
-  const envelope = { version: 6, id: 1, actorId: '0', type: 'inventory' }
+  const envelope = { version: 7, id: 1, actorId: '0', type: 'inventory' }
   const inventory = await owner.socket.timeout(3000).emitWithAck('authority:command', envelope)
   assert.equal(inventory.ok, true, inventory.message); assert.equal(inventory.result.items.find(row => row.id === marker.goldId).quantity, 400)
   assert.equal(inventory.result.carrying.weight, 40); assert.equal(inventory.result.carrying.capacity, 4000)

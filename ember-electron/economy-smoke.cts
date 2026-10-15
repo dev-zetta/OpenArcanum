@@ -143,7 +143,7 @@ async function runEconomySmoke(contents: WebContents, { timeout = 179000, testIn
   function saved(): RendererValue {
     check(checkpointPath && fs.existsSync(checkpointPath), 'The economy check did not create its isolated checkpoint')
     const value = JSON.parse(fs.readFileSync(checkpointPath!, 'utf8'))
-    check(value.version === 22 && value.currency?.version === 1 && Array.isArray(value.currency.births) &&
+    check(value.version === 23 && value.currency?.version === 1 && Array.isArray(value.currency.births) &&
       Array.isArray(value.ownership?.destroyed), 'Checkpoint omitted versioned real Gold and item lifecycle state')
     return value
   }
@@ -167,7 +167,7 @@ async function runEconomySmoke(contents: WebContents, { timeout = 179000, testIn
     report.initial = await waitFor(state => state.status === 'running' && state.game?.ready && state.game.running &&
       state.game.inventory?.status === 'ready' && state.session.connected && state.cashier?.kind === 'script', 'Owned economy workshop did not start')
     check(report.initial.game.map.id === MAP_ID && report.initial.actorSource === '16086.json' &&
-      report.initial.game.authority.protocolVersion === 6, 'Economy scenario did not start the expected private authority')
+      report.initial.game.authority.protocolVersion === 7, 'Economy scenario did not start the expected private authority')
     gold(report.initial, 0)
     const pid = report.initial.session.pid, socket = report.initial.session.socketId
     report.granted = await station('Cashier granted 37 workshop Gold.', 37)

@@ -128,7 +128,7 @@ repair null values. The converter preserves omitted and explicit null fields;
 explicit handles resolve through the original object/ownership graph. Invalid
 or contradictory references reject under the import policy.
 
-Checkpoint schema22/rules v28 stores currency births, quantities, cached handles
+Checkpoint schema23/rules v29 stores currency births, quantities, cached handles
 and an allocator alongside the sole ownership parent/list/tombstone partition.
 Its immutable `originalStartup` marker records opt-in initialization provenance;
 restoration validates it and never grants starting money or clothing again.
@@ -170,9 +170,11 @@ RNG can rewind. A stale reference in that group leaves the committed state intac
 
 ## Runtime work still required
 
-- Connect the [generator, ECS-copy and client presentation foundations](ORIGINAL_GENERATORS.md)
-  to authoritative scheduling, retained birth/ownership ledgers and live sessions.
-  Their isolated tests and actual-source copy witness do not admit a live merchant.
+- Complete the [generator integration](ORIGINAL_GENERATORS.md) by resolving the
+  expanded source map's installed VFS metadata binding and implementing generic native
+  first-AI processing. Transactional births, retained ownership, scripts, saves
+  and client replicas are wired, but the retail opt-in remains disabled and
+  reaching its first-AI deadline explicitly faults. No live merchant is admitted.
 - Bind effective item weight, footprint, effects, current reaction and Haggle
   services, original transfer hooks and trade reaction effects.
 - Add private server-owned trade sessions, stale-offer checks, atomic buying,

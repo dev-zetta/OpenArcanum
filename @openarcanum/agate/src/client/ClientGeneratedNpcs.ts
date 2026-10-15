@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type Entity from '../shared/entity/Entity'
+import { generatedNpcTemplateDocument, generatedNpcTemplateText, type GeneratedNpcTemplateDocument } from '../shared/entity/GeneratedNpcPresentation'
+export { generatedNpcTemplateDocument, generatedNpcTemplateText, type GeneratedNpcTemplateDocument } from '../shared/entity/GeneratedNpcPresentation'
 import type Manager from '../shared/entity/Manager'
 import type { StagedEntityAllocation, StagedEntityRegistration } from '../shared/entity/Manager'
 import type GameMap from '../shared/map/GameMap'
@@ -15,19 +17,13 @@ import { captureProjectionCollection } from './ClientProjectionCollections'
 export interface GeneratedNpcObject {
   id: string; sourceId: string; templateHash: string; mapId: string; location: [number, number]; off: boolean
 }
-export interface GeneratedNpcSnapshot { version: 1; objects: GeneratedNpcObject[] }
+export interface GeneratedNpcTemplateDeclaration { sourceId: string; templateHash: string }
+export interface GeneratedNpcSnapshot { version: 1; templates: GeneratedNpcTemplateDeclaration[]; objects: GeneratedNpcObject[] }
 export interface GeneratedNpcIdentity {
   readonly entity: Entity; readonly base: Entity['base']; readonly visual: NonNullable<Entity['visual']>
   readonly location: Location; readonly sourceId: string; readonly templateHash: string
 }
 export type GeneratedNpcRoster = ReadonlyMap<string, GeneratedNpcIdentity>
-type Scalar = string | number
-export interface GeneratedNpcTemplateDocument {
-  Base: { type: 'Npc'; prototype: number; flags: string[]; location: [number, number]; offset: [number, number];
-    nameIndex?: number; descIndex?: number; material?: number; soundEffect?: number; category?: Scalar }
-  Visual: { classes: { current: Record<string, Scalar | { x: number; y: number; z: number }> }; render: { flags: string[]; alpha?: number; color?: Scalar; scale?: Scalar };
-    light?: { flags?: string[]; color?: Scalar; radius?: number } }
-}
 export interface GeneratedNpcTemplate {
   readonly sourceId: string; readonly templateHash: string; readonly document: GeneratedNpcTemplateDocument
 }
@@ -43,11 +39,18 @@ const exact = (value: unknown, keys: readonly string[]): value is Record<string,
 function invalid(detail: string): never { throw new Error(`Invalid authoritative generated NPC ${detail}`) }
 
 export function readGeneratedNpcSnapshot(value: unknown): GeneratedNpcSnapshot {
-  if (!exact(value, ['version', 'objects']) || value.version !== 1 || !Array.isArray(value.objects) || value.objects.length > 4096) invalid('birth roster')
+  if (!exact(value, ['version', 'templates', 'objects']) || value.version !== 1 || !Array.isArray(value.templates) || value.templates.length > 4096 ||
+      !Array.isArray(value.objects) || value.objects.length > 4096) invalid('birth roster')
+  const declarations = new Map<string, string>()
+  const templates = value.templates.map(row => {
+    if (!exact(row, ['sourceId', 'templateHash']) || !id(row.sourceId) || !hash(row.templateHash) || declarations.has(row.sourceId)) invalid('template declaration')
+    declarations.set(row.sourceId, row.templateHash)
+    return { sourceId: row.sourceId, templateHash: row.templateHash }
+  })
   const ids = new Set<string>()
-  return { version: 1, objects: value.objects.map(row => {
+  return { version: 1, templates, objects: value.objects.map(row => {
     if (!exact(row, ['id', 'sourceId', 'templateHash', 'mapId', 'location', 'off']) || !id(row.id) || !id(row.sourceId) ||
-        row.id === row.sourceId || ids.has(row.id) || !hash(row.templateHash) || !travelMapId(row.mapId) || typeof row.off !== 'boolean' ||
+        declarations.has(row.id) || ids.has(row.id) || declarations.get(row.sourceId) !== row.templateHash || !hash(row.templateHash) || !travelMapId(row.mapId) || typeof row.off !== 'boolean' ||
         !Array.isArray(row.location) || row.location.length !== 2 || !row.location.every(n => isInteger(n) && n >= 0)) invalid('birth')
     ids.add(row.id)
     return { id: row.id, sourceId: row.sourceId, templateHash: row.templateHash, mapId: row.mapId,
@@ -55,54 +58,18 @@ export function readGeneratedNpcSnapshot(value: unknown): GeneratedNpcSnapshot {
   }) }
 }
 
-function flags(value: unknown): string[] {
-  const set = isRecord(value) ? value._set : undefined
-  if (!(set instanceof Set) || set.size > 128 || [...set].some(flag => typeof flag !== 'string' || !flag || flag.length > 128)) invalid('template flags')
-  return [...set as Set<string>].sort()
-}
-function scalar(value: unknown): value is Scalar {
-  return typeof value === 'number' && Number.isFinite(value) || typeof value === 'string' && value.length <= 1024 && !/[\x00-\x1f\x7f]/.test(value)
-}
-function copyScalars(source: object, target: Record<string, Scalar>, keys: readonly string[]): void {
-  for (const key of keys) {
-    const value: unknown = Reflect.get(source, key)
-    if (value === undefined) continue
-    if (!scalar(value)) invalid(`template ${key}`)
-    target[key] = value
+/** Templates and birth lineage are fixed for this client session. Rewinds
+ * retain prior IDs, hiding objects through off rather than deleting identity. */
+export function validateGeneratedNpcTimeline(next: GeneratedNpcSnapshot, previous?: GeneratedNpcSnapshot): void {
+  if (!previous) return
+  if (JSON.stringify(next.templates) !== JSON.stringify(previous.templates)) invalid('template declarations changed')
+  const current = new Map(next.objects.map(row => [row.id, row]))
+  for (const row of previous.objects) {
+    const value = current.get(row.id)
+    if (!value || value.sourceId !== row.sourceId || value.templateHash !== row.templateHash) invalid('retained birth changed or omitted')
   }
 }
-/** Deterministic public template text is hashed by both peers. No generic
- * serialization of a source component/proxy is allowed here: that would expose
- * its inventory, caches, reactions, attachment state or prototype references. */
-export function generatedNpcTemplateDocument(source: Entity): GeneratedNpcTemplateDocument {
-  const base = source.base, visual = source.visual, current = visual?.classes?.current
-  if (!base || base.type !== 'Npc' || !Number.isInteger(base.prototype) || base.prototype < 1 || !current || !isRecord(current)) invalid('source template')
-  const sourceFlags = flags(base.flags)
-  if (sourceFlags.includes('Inventory') || sourceFlags.includes('Destroyed')) invalid('source template flags')
-  const document: GeneratedNpcTemplateDocument = { Base: { type: 'Npc', prototype: base.prototype,
-    flags: [...new Set([...sourceFlags.filter(flag => flag !== 'Off' && flag !== 'Invulnerable'), 'Dynamic'])].sort(),
-    location: [0, 0], offset: [0, 0] }, Visual: { classes: { current: {} }, render: { flags: flags(visual!.render.flags) } } }
-  copyScalars(base, document.Base as unknown as Record<string, Scalar>, ['nameIndex', 'descIndex', 'material', 'soundEffect', 'category'])
-  copyScalars(current, document.Visual.classes.current as Record<string, Scalar>, ['type', 'name', 'category', 'subcat', 'number', 'race', 'gender',
-    'armor', 'shield', 'weapon', 'animation', 'version', 'side', 'stage', 'frame', 'rotation', 'variant', 'palette', 'artIdentityVersion', 'resourcePath', 'rawId'])
-  if (current.iso !== undefined) {
-    if (!exact(current.iso, ['x', 'y', 'z']) || ![current.iso.x, current.iso.y, current.iso.z].every(n => typeof n === 'number' && Number.isFinite(n))) invalid('template iso position')
-    document.Visual.classes.current.iso = { x: current.iso.x as number, y: current.iso.y as number, z: current.iso.z as number }
-  }
-  if (!document.Visual.classes.current.type || !Object.keys(document.Visual.classes.current).some(key => key === 'resourcePath' || key === 'race' || key === 'name')) invalid('template artwork')
-  copyScalars(visual!.render, document.Visual.render as unknown as Record<string, Scalar>, ['alpha', 'color', 'scale'])
-  if (visual!.light) {
-    const light: NonNullable<GeneratedNpcTemplateDocument['Visual']['light']> = {}
-    copyScalars(visual!.light, light as Record<string, Scalar>, ['color', 'radius'])
-    if (visual!.light.flags !== undefined) {
-      if (!Array.isArray(visual!.light.flags) || visual!.light.flags.some(flag => typeof flag !== 'string')) invalid('template light flags')
-      light.flags = [...visual!.light.flags]
-    }
-    document.Visual.light = light
-  }
-  return document
-}
-export const generatedNpcTemplateText = (source: Entity): string => JSON.stringify(generatedNpcTemplateDocument(source))
+
 function freezeTree<T>(value: T): T {
   if (value && typeof value === 'object') { for (const child of Object.values(value)) freezeTree(child); Object.freeze(value) }
   return value
@@ -120,14 +87,24 @@ export async function captureGeneratedNpcTemplates(rows: readonly { sourceId: st
     const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
     const actual = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('')
     if (actual !== row.templateHash) invalid('template hash')
-    const base = source.base, visual = source.visual
-    const valid = () => source.manager.entities.get(source.id) === source && source.sourcePath === row.sourceId && source.base === base && source.visual === visual && generatedNpcTemplateText(source) === text
+    const base = source.base, visual = source.visual, current = visual?.classes.current, flags = base.flags, flagSet = flags._set
+    const flagGuard = captureProjectionCollection(flagSet)!
+    const valid = () => source.manager.entities.get(source.id) === source && source.sourcePath === row.sourceId && source.base === base &&
+      base.flags === flags && flags._set === flagSet && flagGuard() && source.visual === visual && visual?.classes.current === current && generatedNpcTemplateText(source) === text
     if (!valid()) invalid('template changed during capture')
     result.set(row.sourceId, Object.freeze({ sourceId: row.sourceId, templateHash: actual, document: freezeTree(document), source, valid }))
   }
   // The public view deliberately excludes the source Entity/private fields.
   const view = new Map<string, GeneratedNpcTemplate>([...result].map(([key, row]) => [key, Object.freeze({ sourceId: key, templateHash: row.templateHash, document: row.document })]))
   capturedTemplates.set(view, result)
+  return view
+}
+
+/** Empty worlds require no asynchronous source lookup and gain no ability to
+ * admit an undeclared template later. */
+export function emptyGeneratedNpcTemplates(): GeneratedNpcTemplates {
+  const view = new Map<string, GeneratedNpcTemplate>()
+  capturedTemplates.set(view, new Map())
   return view
 }
 
@@ -168,6 +145,7 @@ export function prepareGeneratedNpcs(
 ): GeneratedNpcProjection {
   const projection = readGeneratedNpcSnapshot(input), captured = capturedTemplates.get(templates)
   if (!captured || templates.size !== captured.size || [...captured].some(([key, row]) => templates.get(key)?.sourceId !== key || templates.get(key)?.document !== row.document || templates.get(key)?.templateHash !== row.templateHash || !row.valid())) invalid('unreviewed or changed templates')
+  if (projection.templates.length !== templates.size || projection.templates.some(row => templates.get(row.sourceId)?.templateHash !== row.templateHash)) invalid('unverified template declarations')
   if (options.pinned && !capturedRosters.get(options.pinned)?.()) invalid('unreviewed or changed retained roster')
   const ids = new Set(projection.objects.map(row => row.id))
   if ([...options.pinned?.keys() || []].some(key => !ids.has(key))) invalid('retained birth omitted')

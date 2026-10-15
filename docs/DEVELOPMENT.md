@@ -1,9 +1,46 @@
 # Development status
 
-Current follower work uses protocol 6, checkpoint schema 22 / rules v28 and
-source AI state 6. [Original follower movement and orders](ORIGINAL_FOLLOWERS.md)
-covers Spread Out/Stay Close, recovered Walk/Run frame motion and saved native
-offsets. Other contracts and test counts below describe their dated deliveries.
+Current worlds use protocol 7 and checkpoint schema 23 / rules v29. Original
+followers retain AI state 6; authored AI retains state 4. Earlier receipts and
+version references below belong to their dated source trees.
+
+## Generator world integration on October 15, 2026
+
+[Generator integration](ORIGINAL_GENERATORS.md) now composes real NPC/item copies,
+retained ownership, dynamic script attachments and AI registry validation in one
+world transaction. Fresh restore stages NPC and Gold allocations before building
+one Manager registry. Rewind preserves future object identities outside active
+ownership and script sets. ClientEngine validates the public roster, source
+hashes and combined placement before acceptance, and defers pool reuse until
+atlas tasks settle.
+
+A strict shared TS7 format workspace lets source admission independently reparse
+original MOB/PRO/SEC/ART inputs. The private expanded map currently fails at ART
+key9194 for Generic prototype15174. The installed `arcanum1.dat` contains the
+correct key and ART files; seven relevant metadata files differ from the older
+unpacked archive. Rebuilding with explicit installed VFS metadata is next.
+The failure remains preserved; no fallback
+asset or changed source list was published. Original packed runtime mobiles also
+contain the unlisted item found in the archive; source quarantine preserves its
+raw parent/Inventory/position fields without inserting it into the seven-item
+copy or granting transfer rights.
+
+The retail opt-in remains disabled. Native first-AI equipment and idle processing,
+full merchant dialogue and private purchases remain unfinished. The new
+coordinator retains the initial deadline and reports an explicit unsupported
+processor fault at that deadline. Strict TS7 checks pass for 711 authored source/declaration files, production
+builds compile all 2,399 original scripts and eight owned modules, and rendered
+UI regression passes 118 tests / 1,017 assertions with no application errors or
+failed requests. The full Node attempt passed 2,032 of 2,054 cases; all 22 failures
+were outdated expected rules labels. After correcting those labels, all 327 cases
+in the 18 affected fixture files pass. Earlier failed logs are preserved.
+
+Native Sogg/startup regression passes 93 inputs/read checks and five inventory
+stages, including source movement, travel, same/fresh-host restore, observer
+privacy and host cleanup. It has no application errors or failed requests. This
+checks the existing playable slice; retail generated-NPC rendering and Wine
+parity remain open. Evidence is under
+`local-data/test-results/2026-10-15-generator-world-integration/`.
 
 ## Original generator foundations on October 15, 2026
 

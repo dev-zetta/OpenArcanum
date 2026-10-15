@@ -307,8 +307,8 @@ for the primary-source evidence and exact boundary.
 
 ## Historical narrow transfer and checkpoint contract (October 12, 2026)
 
-This section records the October 12 delivery. Current checkpoints require schema22 and
-`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v28`; older formats reject.
+This section records the October 12 delivery. Current checkpoints require schema23 and
+`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-v29`; older formats reject.
 
 The server accepts whole Generic/standalone-Key Take/Put between a verified
 controlled-actor inventory and known containers with validated reciprocal

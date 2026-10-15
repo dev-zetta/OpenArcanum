@@ -41,7 +41,7 @@ async function fixture(t: import('node:test').TestContext, questExperience?: num
     const events: { room: string; event: string; payload: unknown }[] = []
     server.io = { close(done) { done() }, to(room: string) { return { emit(event: string, payload: unknown) { events.push({ room, event, payload }) } } } } as AuthorityServer['io']
     const command = (type: string, fields: object = {}, socket = owner): any => server.command(socket, {
-      version: 6, id: server.lastCommandId + 1, actorId: '0', mapEpoch: server.mapEpoch, type, ...fields })
+      version: 7, id: server.lastCommandId + 1, actorId: '0', mapEpoch: server.mapEpoch, type, ...fields })
     const finish = () => { if (server.movement) server.advanceMovement(server.movement.startedAt + 120000) }
     const use = (targetId: string) => { const result = command('use', { targetId }); assert.equal(result.ok, true, JSON.stringify(result)); finish(); assert.equal(server.lastCommand?.status, 'completed') }
     const go = (targetId: string) => { const result = command('travel', { targetId, expectedRevision: server.revision }); assert.equal(result.ok, true, JSON.stringify(result)); finish(); assert.equal(server.lastCommand?.status, 'completed') }
@@ -148,7 +148,7 @@ test('quest awards and ordered purchases reach racial caps above20 and replay wi
 test('schema15 checkpoints restore the same accepted identity on a fresh host and roll back a later apply failure', async t => {
   const fixtureState = await fixture(t), f = await fixtureState.start(), s = f.server, actor = s.player
   assert.equal((await f.create(draft(2, 0, { name: 'Mira', allocation: allocation({ willpower: 2, dexterity: 3 }) }))).ok, true)
-  const saved = s.createCheckpoint(), identity = s.progression.creationView(); assert.equal(saved.version, 22)
+  const saved = s.createCheckpoint(), identity = s.progression.creationView(); assert.equal(saved.version, 23)
   assert.equal((await f.command('save')).ok, true)
   assert.equal((await f.command('buy-attribute', { statId: 'strength', expectedRevision: s.revision })).ok, false, 'all five starting points were allocated')
   const pending: any = structuredClone(saved); pending.character.creation = null; pending.character.attributes = Object.fromEntries(Object.keys(pending.character.attributes).map(id => [id, 8])); pending.character.unspentPoints = 5

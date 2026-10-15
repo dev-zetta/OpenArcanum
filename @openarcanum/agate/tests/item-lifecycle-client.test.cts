@@ -56,8 +56,8 @@ function fixture() {
     retireMap(map){map.rootGroup.removeFromParent()},async addMap(map){stage.addChild(map.rootGroup)},
     async addEntity(e,target){target.addChild(e.visual.classes.current.sprite.iso)}}
   stage.addChild(home.rootGroup)
-  const snapshot=(revision=1,objects=lifecycle().objects,mapId=HOME,epoch=1,scriptEpoch=epoch):any=>({version:6,revision,mutationRevision:revision,mapId,mapEpoch:epoch,scriptEpoch,
-    travel:{mapIds:[HOME,AWAY],targets:[]},scriptObjects:[],itemLifecycle:lifecycle(objects),
+  const snapshot=(revision=1,objects=lifecycle().objects,mapId=HOME,epoch=1,scriptEpoch=epoch):any=>({version:7,revision,mutationRevision:revision,mapId,mapEpoch:epoch,scriptEpoch,
+    travel:{mapIds:[HOME,AWAY],targets:[]},scriptObjects:[],generatedNpcs:{version:1,templates:[],objects:[]},itemLifecycle:lifecycle(objects),
     managedNpcs:{version:1,objects:[{id:NPC,mapId,location:[6,2]}]},npcs:[{id:NPC,location:[6,2],movement:null,sourcePose:null}],
     groundItems:objects.filter(x=>!x.destroyed&&x.mapId===mapId).map(x=>({id:x.id,mapId,location:x.location,prototypeId:900007,type:'Generic',kind:'ground',label:'Owned pebble'})),
     actors:[{id:'0',location:[2,2],movement:null,lastCommand:null}],pause:{supported:true,paused:false}})
@@ -132,7 +132,7 @@ test('owner-only invalidation refreshes a privately held item absent from the pu
   const {reads,reply}=privateInventoryReads(f),next=f.snapshot(2);next.actors[0].lastCommand={id:10,type:'use',status:'completed',result:{kind:'script',defaultAction:'skip'}}
   await f.accept(next);assert.equal(f.client.inventoryState.known,true,'Use alone cannot infer which private inventory changed')
   f.client.interactionState={targetId:'box',kind:'container',inspected:true,revision:1,items:[privateInventoryItem()]}
-  f.client.receiveInventoryInvalidated({version:6,epoch:1,revision:2})
+  f.client.receiveInventoryInvalidated({version:7,epoch:1,revision:2})
   assert.equal(reads.length,1);assert.equal(f.client.inventoryState.known,false);assert.deepEqual(f.client.inventoryState.items,[])
   assert.equal(f.client.interactionState,null);assert.equal(f.client.ownershipRevision,2)
   assert.equal(f.client.itemLifecycleRoster.has(PRIVATE),false);assert.equal(JSON.stringify(next).includes(PRIVATE),false)
@@ -143,35 +143,35 @@ test('owner-only invalidation refreshes a privately held item absent from the pu
 test('private destruction supersedes an old inventory read and consumes its late held-item result',async()=>{
   const f=fixture();await f.accept(f.snapshot());f.client.inventoryState=readyInventory();const {reads,reply}=privateInventoryReads(f)
   const old=f.client.refreshInventory(),rejected=assert.rejects(old,/superseded/)
-  await f.accept(f.snapshot(2));f.client.receiveInventoryInvalidated({version:6,epoch:1,revision:2})
+  await f.accept(f.snapshot(2));f.client.receiveInventoryInvalidated({version:7,epoch:1,revision:2})
   assert.equal(reads.length,2);const current=f.client.inventoryRequest.promise
   reply(0,1,[privateInventoryItem()]);await rejected
   assert.equal(f.client.inventoryState.status,'pending');assert.equal(f.client.inventoryState.known,false)
   reply(1,2);await current;assert.deepEqual(f.client.inventoryState.items,[])
-  for(const event of [{version:6,epoch:1,revision:2},{version:6,epoch:1,revision:1},{version:6,epoch:2,revision:2},{version:6,epoch:1,revision:3}])f.client.receiveInventoryInvalidated(event)
+  for(const event of [{version:7,epoch:1,revision:2},{version:7,epoch:1,revision:1},{version:7,epoch:2,revision:2},{version:7,epoch:1,revision:3}])f.client.receiveInventoryInvalidated(event)
   assert.equal(reads.length,2,'duplicate, old, wrong-epoch and uncommitted events cannot trigger reads')
 })
 test('public tombstone and private invalidation share the same current inventory refresh',async()=>{
   const f=fixture();await f.accept(f.snapshot());f.client.inventoryState=readyInventory(FIRST);const {reads,reply}=privateInventoryReads(f)
   await f.accept(f.snapshot(2,[row(FIRST,HOME,[4,2],true),row(SECOND,HOME,[5,2])]))
   const current=f.client.inventoryRequest.promise;assert.equal(reads.length,1);assert.equal(f.client.inventoryRequest.revision,2)
-  f.client.receiveInventoryInvalidated({version:6,epoch:1,revision:2});assert.equal(reads.length,1)
+  f.client.receiveInventoryInvalidated({version:7,epoch:1,revision:2});assert.equal(reads.length,1)
   reply(0,2);await current;assert.deepEqual(f.client.inventoryState.items,[])
 })
 test('load and map activation defer private inventory rereads to their existing completion flow',async()=>{
   for(const mode of ['mapLoading','mapActivationPending','load']){
     const f=fixture();await f.accept(f.snapshot());f.client.inventoryState=readyInventory();const {reads,reply}=privateInventoryReads(f)
     await f.accept(f.snapshot(2));if(mode==='load')f.client.checkpointRequest={action:'load'};else f.client[mode]=true
-    f.client.receiveInventoryInvalidated({version:6,epoch:1,revision:2})
+    f.client.receiveInventoryInvalidated({version:7,epoch:1,revision:2})
     assert.equal(reads.length,0);assert.equal(f.client.inventoryState.known,false);assert.equal(f.client.ownershipRevision,2)
     if(mode==='load')f.client.checkpointRequest=null;else f.client[mode]=false
     const refreshed=f.client.refreshInventory();reply(0,2);await refreshed;assert.equal(f.client.inventoryState.revision,2)
-    f.client.stopped=true;f.client.receiveInventoryInvalidated({version:6,epoch:1,revision:2});assert.equal(reads.length,1)
+    f.client.stopped=true;f.client.receiveInventoryInvalidated({version:7,epoch:1,revision:2});assert.equal(reads.length,1)
   }
 })
 test('private invalidation reuses a sufficiently new read and cannot revive inventory after teardown',async()=>{
   const f=fixture();await f.accept(f.snapshot());await f.accept(f.snapshot(2));f.client.inventoryState=readyInventory();const {reads,reply}=privateInventoryReads(f)
-  const current=f.client.refreshInventory();f.client.receiveInventoryInvalidated({version:6,epoch:1,revision:2})
+  const current=f.client.refreshInventory();f.client.receiveInventoryInvalidated({version:7,epoch:1,revision:2})
   assert.equal(reads.length,1,'read started after the mutation is already current')
   f.client.stopped=true;const rejected=assert.rejects(current,/Client stopped/);reply(0,2);await rejected
   assert.equal(f.client.inventoryState.known,false);assert.deepEqual(f.client.inventoryState.items,[])
@@ -218,12 +218,12 @@ test('Scene rechecks item destruction after loading artwork before attaching any
   assert.equal(target.children.length,0)
 })
 test('wire copies lifecycle metadata and rejects private fields or stale epochs before presentation',()=>{
-  const f=fixture(),accepted=[],errors=[],wire=new api.AuthorityClient({protocolVersion:6},{onSnapshot:x=>accepted.push(x),onError:x=>errors.push(x)})
+  const f=fixture(),accepted=[],errors=[],wire=new api.AuthorityClient({protocolVersion:7},{onSnapshot:x=>accepted.push(x),onError:x=>errors.push(x)})
   const data=f.snapshot();wire.receiveSnapshot(data);data.itemLifecycle.objects[0].location[0]=99;assert.deepEqual(wire.snapshot.itemLifecycle.objects[0].location,[4,2])
   const bad=f.snapshot(2);bad.itemLifecycle.objects[0].ownerId='0';wire.receiveSnapshot(bad);assert.equal(errors.length,1);assert.equal(accepted.length,1);wire.close()
 })
 test('single-map script capabilities are validated, copied and targetable without a travel registry',()=>{
-  const f=fixture(),accepted=[],wire=new api.AuthorityClient({protocolVersion:6},{onSnapshot:x=>accepted.push(x),onError:e=>assert.fail(e.message)})
+  const f=fixture(),accepted=[],wire=new api.AuthorityClient({protocolVersion:7},{onSnapshot:x=>accepted.push(x),onError:e=>assert.fail(e.message)})
   const data=f.snapshot();delete data.travel;delete data.mapEpoch
   data.scriptTargets=[{id:'owned-recycler',kind:'script',label:'Recycle',location:[6,7],usable:true}]
   wire.receiveSnapshot(data);data.scriptTargets[0].location[0]=99

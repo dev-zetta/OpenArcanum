@@ -15,9 +15,9 @@ before(async () => {
 })
 const gold = (quantity = 37) => ({ id: 'authority:gold:1', slot: 0, label: 'Gold', type: 'Gold', prototypeId: 9076, quantity, weight: 0 })
 const carrying = (weight = 0, capacity = 4000) => ({ supported: true, weight, capacity, encumbrance: 'none' })
-const snapshot = (revision = 1) => ({ version: 6, revision, mutationRevision: revision, scriptEpoch: 1, mapId: 'Owned Gold room',
+const snapshot = (revision = 1) => ({ version: 7, revision, mutationRevision: revision, scriptEpoch: 1, mapId: 'Owned Gold room',
   actors: [{ id: '0', location: [2, 2] }], scriptObjects: [], scriptTargets: [], npcs: [],
-  managedNpcs: { version: 1, objects: [] }, itemLifecycle: { version: 1, objects: [] } })
+  managedNpcs: { version: 1, objects: [] }, generatedNpcs: { version: 1, templates: [], objects: [] }, itemLifecycle: { version: 1, objects: [] } })
 
 test('reviewed real Gold quantities37,25,4 carry zero weight beside ordinary whole items', () => {
   for (const quantity of [37, 25, 4, 0x7fffffff]) {
@@ -58,7 +58,7 @@ class GoldSocket extends EventEmitter {
   connect() { queueMicrotask(() => { this.connected = true; this.emit('connect') }) }
   timeout() { return this }
   emitWithAck(event: string, payload: unknown) {
-    if (event === 'authority:join') return Promise.resolve({ ok: true, version: 6, role: 'owner', actorId: '0', nextCommandId: 1, snapshot: snapshot() })
+    if (event === 'authority:join') return Promise.resolve({ ok: true, version: 7, role: 'owner', actorId: '0', nextCommandId: 1, snapshot: snapshot() })
     return new Promise(resolve => this.requests.push({ payload, resolve }))
   }
   disconnect() { this.connected = false; this.emit('disconnect', 'io client disconnect') }
@@ -67,7 +67,7 @@ async function clientFixture(t: import('node:test').TestContext) {
   const socket = new GoldSocket(), errors: Error[] = [], updates: any[] = [], client = Object.create(api.ClientEngine.prototype)
   client.gameEngine = { events: new EventEmitter() }; client.gameEngine.events.on('Player:InventoryUpdated', state => updates.push(state))
   client.ready = true; client.stopped = false; client.player = { id: '0', sourcePath: '16086.json' }; client.inventoryEpoch = 0; client.ownershipRevision = 0
-  const wire = new api.AuthorityClient({ protocolVersion: 6, url: 'http://127.0.0.1:1', token: 'owned-test' }, {
+  const wire = new api.AuthorityClient({ protocolVersion: 7, url: 'http://127.0.0.1:1', token: 'owned-test' }, {
     onSnapshot(value: unknown) { client.authorityState = value }, onInventoryInvalidated(value: unknown) { client.receiveInventoryInvalidated(value) },
     onError(error: Error) { errors.push(error) }, socketFactory() { return socket } })
   client.authority = wire
@@ -75,7 +75,7 @@ async function clientFixture(t: import('node:test').TestContext) {
   await wire.start()
   const reply = (index: number, revision: number, quantity: number) => {
     const request = socket.requests[index]
-    request.resolve({ ok: true, version: 6, id: request.payload.id, actorId: '0', status: 'completed', revision,
+    request.resolve({ ok: true, version: 7, id: request.payload.id, actorId: '0', status: 'completed', revision,
       result: { kind: 'inventory', ownerId: '16086.json', items: [gold(quantity)], carrying: carrying() } })
   }
   return { client, wire, socket, errors, updates, reply }
@@ -85,16 +85,16 @@ test('real AuthorityClient acknowledgements refresh cached Gold37→25→4 throu
   const f = await clientFixture(t), initial = f.client.refreshInventory(); f.reply(0, 1, 37); await initial
   assert.equal(f.client.inventoryState.status, 'ready'); assert.equal(f.client.inventoryState.items[0].quantity, 37)
   for (const [revision, quantity] of [[2, 25], [3, 4]]) {
-    f.socket.emit('authority:inventory-invalidated', { version: 6, epoch: 1, revision })
+    f.socket.emit('authority:inventory-invalidated', { version: 7, epoch: 1, revision })
     assert.equal(f.client.inventoryState.known, true, 'a future private event waits for its committed snapshot')
     f.socket.emit('authority:snapshot', snapshot(revision))
     assert.equal(f.client.inventoryState.known, false); assert.deepEqual(f.client.inventoryState.items, [])
-    assert.deepEqual(f.socket.requests[revision - 1].payload, { version: 6, id: revision, actorId: '0', type: 'inventory' })
+    assert.deepEqual(f.socket.requests[revision - 1].payload, { version: 7, id: revision, actorId: '0', type: 'inventory' })
     const refresh = f.client.inventoryRequest.promise; f.reply(revision - 1, revision, quantity); await refresh
     assert.equal(f.client.inventoryState.status, 'ready'); assert.equal(f.client.inventoryState.items[0].quantity, quantity)
     assert.deepEqual(f.client.inventoryState.carrying, carrying()); assert.equal(f.client.inventoryState.revision, revision)
-    f.socket.emit('authority:inventory-invalidated', { version: 6, epoch: 1, revision })
-    f.socket.emit('authority:inventory-invalidated', { version: 6, epoch: 0 + 2, revision })
+    f.socket.emit('authority:inventory-invalidated', { version: 7, epoch: 1, revision })
+    f.socket.emit('authority:inventory-invalidated', { version: 7, epoch: 0 + 2, revision })
     assert.equal(f.socket.requests.length, revision, 'replayed and other-epoch events do not refresh again')
   }
   assert.deepEqual(f.errors, [])
