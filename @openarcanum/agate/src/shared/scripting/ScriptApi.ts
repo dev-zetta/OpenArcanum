@@ -164,6 +164,9 @@ export interface PreparedHostWrites { apply(): void; rollback(): void }
 /** Authority-side participants prepare without side effects and publish only
  * after the entire script/host transaction has committed. */
 export interface PreparedScriptParticipant extends PreparedHostWrites {
+  /** Read-only synchronous check before an explicit committed rollback. All
+   * participants are checked before any host or ScriptEngine state rewinds. */
+  preflightRollback?(): void
   publish?(): void
   /** Release resources reserved during preparation, after rollback if applied.
    * Idempotent; never mutate committed gameplay or publish notifications. */

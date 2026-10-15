@@ -8,13 +8,13 @@ const Module = require('node:module') as typeof import('node:module') & { _nodeM
 let api: any
 before(async () => {
   const { build } = await import('esbuild'), root = path.resolve(__dirname, '../../..')
-  const result = await build({ stdin: { contents: "export {default as AuthorityGold} from './server/authority/AuthorityGold';export {default as InventoryOwnership} from './server/authority/InventoryOwnership';export {default as AuthorityItemLifecycle} from './server/authority/AuthorityItemLifecycle';export {default as AuthoritySectorPlacement} from './server/authority/AuthoritySectorPlacement';export {default as Manager} from './shared/entity/Manager';export {default as ScriptEngine} from './shared/scripting/ScriptEngine';export {flow} from './shared/scripting/ScriptApi';export {default as Location} from './shared/Location';",
+  const result = await build({ stdin: { contents: "export {default as AuthorityGold} from './server/authority/AuthorityGold';export {default as InventoryOwnership} from './server/authority/InventoryOwnership';export {default as AuthorityItemLifecycle} from './server/authority/AuthorityItemLifecycle';export {default as AuthoritySectorPlacement} from './server/authority/AuthoritySectorPlacement';export * from './server/trade/OriginalInventoryGrid';export {default as Manager} from './shared/entity/Manager';export {default as ScriptEngine} from './shared/scripting/ScriptEngine';export {flow} from './shared/scripting/ScriptApi';export {default as Location} from './shared/Location';",
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-authority-gold.ts' }, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false, external: ['electron', 'workerpool'] })
   const compiled = new Module(__filename + '.bundle.cjs', module) as InstanceType<typeof Module> & { _compile(source: string, file: string): void }; compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(result.outputFiles[0].text, compiled.filename); api = compiled.exports
 })
 
-async function fixture(options: { pcGold?: number | null; merchantGold?: number | null; missingPcCache?: boolean; recipients?: string[]; ballastWeight?: number; merchantType?: 'Pc' | 'Npc' } = {}) {
+async function fixture(options: { pcGold?: number | null; merchantGold?: number | null; missingPcCache?: boolean; nullPcCache?: boolean; recipients?: string[]; ballastWeight?: number; merchantType?: 'Pc' | 'Npc'; sourceGrid?: boolean; ballastFootprint?: readonly [number, number]; denseGridBoundary?: boolean } = {}) {
   const pcQuantity = options.pcGold === undefined ? 10 : options.pcGold, merchantQuantity = options.merchantGold === undefined ? 4 : options.merchantGold
   const documents: Record<string, unknown> = {
     '9076': { Base: { type: 'Gold', prototype: 9076, nameIndex: 3200, location: [1, 1], offset: [0, 0], flags: ['Flat', 'NoBlock'] },
@@ -36,27 +36,67 @@ async function fixture(options: { pcGold?: number | null; merchantGold?: number 
     const tile = map.getTile(entity.base.location.x, entity.base.location.y); (tile[entity.base.type] ||= {})[entity.id] = entity
     map.getSectorFromLocation(entity.base.location).entities.set(entity.id, entity); return entity
   }
-  const pcEntries = pcQuantity === null ? [] : [{ id: 'pc-gold', slot: 2 }], merchantEntries = merchantQuantity === null ? [] : [{ id: 'merchant-gold', slot: 3 }]
-  if (options.ballastWeight !== undefined) pcEntries.push({ id: 'ballast', slot: 0 })
+  const pcEntries = pcQuantity === null ? [] : [{ id: 'pc-gold', slot: options.sourceGrid ? 0 : 2 }], merchantEntries = merchantQuantity === null ? [] : [{ id: 'merchant-gold', slot: options.sourceGrid ? 0 : 3 }]
+  if (options.ballastWeight !== undefined) pcEntries.push({ id: 'ballast', slot: options.sourceGrid ? pcEntries.length : 0 })
+  if (options.denseGridBoundary) for (let index = 1; index < 120; index++) pcEntries.push({ id: `ballast-${index}`, slot: index })
   const actor = register(await manager.newEntity('0', { Base: { prototype: 16086 }, Critter: { inventory: pcEntries, inventoryIndex: pcEntries.length, inventorySource: 0,
-    ...(!options.missingPcCache ? { goldId: pcQuantity === null ? null : 'pc-gold' } : {}) } }), '16086.json')
+    ...(!options.missingPcCache ? { goldId: pcQuantity === null || options.nullPcCache ? null : 'pc-gold' } : {}) } }), '16086.json')
   const merchant = register(await manager.newEntity('merchant', { Base: { prototype: 17000 }, Critter: { inventory: merchantEntries, inventoryIndex: merchantEntries.length, inventorySource: 0,
     goldId: merchantQuantity === null ? null : 'merchant-gold' } }), 'merchant')
   const existingIds: string[] = []
-  if (options.ballastWeight !== undefined) register(await manager.newEntity('ballast', { Base: { prototype: 900001 }, Item: { parent: '16086.json' } }), 'ballast')
+  if (options.denseGridBoundary) for (let index = 1; index < 120; index++) register(await manager.newEntity(`ballast-${index}`, {
+    Base: { prototype: 900001 }, Item: { parent: '16086.json', invLocation: index < 118 ? index : 1000 + index - 118 },
+  }), `ballast-${index}`)
+  if (options.ballastWeight !== undefined) register(await manager.newEntity('ballast', { Base: { prototype: 900001 }, Item: { parent: '16086.json',
+    ...(options.sourceGrid ? { invLocation: pcQuantity === null ? 0 : 2 } : {}) } }), 'ballast')
   for (const [id, owner, amount] of [['pc-gold', '16086.json', pcQuantity], ['merchant-gold', 'merchant', merchantQuantity]] as const) if (amount !== null) {
     register(await manager.newEntity(id, { Base: { prototype: 9076, flags: ['Flat', 'NoBlock', 'Inventory'], location: [2, 2] }, Item: { parent: owner, invLocation: 0 }, Gold: { quantity: amount } }), id); existingIds.push(id)
   }
   const ownership = new api.InventoryOwnership(map, actor, { getCarryCapacity: () => 1 })
-  const hooks: any[] = [], definitions = new Map<string, any>()
+  const hooks: any[] = [], definitions = new Map<string, any>(), gridValidations: any[] = [], maintenanceCalls: any[] = []
+  let npcCheckWield = false
   let lifecycle: any, gold: any, engine: any
   let onHook: (point: number, id: string, draft: ScriptTransactionDraft) => boolean = () => true
   const invocation: ScriptInvocation = { scriptId: 'owned:gold', playerId: '0', triggererId: '0' }
   const invoke = (point: number, id: string, triggerer: string, extra: string | null, draft: ScriptTransactionDraft) => {
     hooks.push({ point, id, triggerer, extra, amount: point === 28 ? gold.amount(triggerer, draft) : undefined }); return onHook(point, id, draft)
   }
+  const shape = (record: any) => {
+    if (record.type === 'Gold') return { columns: 2, rows: 1 }
+    if (record.entity.sourcePath === 'ballast' || options.denseGridBoundary && record.entity.sourcePath.startsWith('ballast-')) return { columns: options.ballastFootprint?.[0] ?? 2, rows: options.ballastFootprint?.[1] ?? 2 }
+    throw new Error('Unreviewed synthetic inventory icon')
+  }
+  const originalGrid = {
+    insertionHost(itemId: string, recipientId: string, draft: ScriptTransactionDraft) {
+      const entries = () => ownership.ownedEntries(recipientId, draft)
+      return { itemId, itemType: 'Gold', holderType: ownership.owners.get(recipientId).entity.base.type,
+        keyRingPresent() { throw new Error('Gold must not query a key ring') },
+        readCurrentWeight: () => entries().reduce((sum: number, entry: any) => {
+          const view = ownership.itemView(entry.id, draft); return sum + (view.entity.base.type === 'Gold' ? 0 : view.entity.item.weight)
+        }, 0), readIncomingWeight: () => 0, readCarryCapacity: () => 1,
+        readMagicTechComplexity: () => ownership.itemView(itemId, draft).entity.item.magicTechComplexity,
+        readBackgroundId() { throw new Error('Ordinary Gold must not query a background') },
+        findMatchingStack: () => entries().find((entry: any) => entry.id !== itemId && ownership.itemView(entry.id, draft).entity.base.type === 'Gold')?.id ?? null,
+        readEntries: () => entries().map((entry: any) => ({ id: entry.id, inventoryLocation: ownership.itemView(entry.id, draft).invLocation,
+          footprint: () => shape({ entity: ownership.itemView(entry.id, draft).entity, type: ownership.itemView(entry.id, draft).entity.base.type }) })),
+        readIncomingFootprint: () => ({ columns: 2, rows: 1 }) }
+    },
+    validateOwnership(snapshot: any, records: ReadonlyMap<string, any>) {
+      gridValidations.push(snapshot.owners.map((owner: any) => ({ id: owner.id, items: owner.items.map((entry: any) => ({ id: entry.id,
+        location: records.get(entry.id).mutableGold ? snapshot.items.find((item: any) => item.id === entry.id).inventoryLocation : records.get(entry.id).invLocation })) })))
+      for (const owner of snapshot.owners) api.buildOriginalInventoryOccupancy(ownership.owners.get(owner.id).entity.base.type,
+        owner.items.map((entry: any) => ({ id: entry.id, inventoryLocation: records.get(entry.id).mutableGold ?
+          snapshot.items.find((item: any) => item.id === entry.id).inventoryLocation : records.get(entry.id).invLocation,
+        footprint: () => shape(records.get(entry.id)) })))
+    },
+    stageNpcCheckWield(holderId: string, draft: ScriptTransactionDraft, call: Readonly<ScriptInvocation>) {
+      maintenanceCalls.push({ holderId, draft, invocation: call }); const previous = npcCheckWield
+      draft.enlist({ apply() { npcCheckWield = true }, rollback() { npcCheckWield = previous } })
+    },
+  }
   gold = new api.AuthorityGold({ ownership, factory: manager, existingIds,
-    insertionProfile: 'owned-single-cell-v1', recipientIds: options.recipients ?? ['16086.json', ...(options.merchantType === 'Npc' ? [] : ['merchant'])],
+    insertionProfile: options.sourceGrid ? 'original-grid-v1' : 'owned-single-cell-v1', ...(options.sourceGrid ? { originalGrid } : {}),
+    recipientIds: options.recipients ?? ['16086.json', ...(options.merchantType === 'Npc' && !options.sourceGrid ? [] : ['merchant'])],
     template: { basicPrototypeId: 9056, prototypeId: 9076, raw: { Base: { prototype: 9076 } } }, lifecycle: () => lifecycle,
     invokeHook: (point: number, id: string, triggerer: string, extra: string | null, draft: ScriptTransactionDraft) => invoke(point, id, triggerer, extra, draft) })
   lifecycle = new api.AuthorityItemLifecycle({ ownership, reviewItem: (entity: any) => gold.reviewGold(entity),
@@ -81,9 +121,63 @@ async function fixture(options: { pcGold?: number | null; merchantGold?: number 
     } catch (error) { prepared.currency.rollback(); sector.rollback(); prepared.ownership.rollback(); prepared.registration.rollback(); prepared.discard(); throw error }
     return prepared
   }
-  return { manager, map, actor, merchant, ownership, gold, lifecycle, engine, hooks, invocation, notifications, prepare, save, restore,
+  return { manager, map, actor, merchant, ownership, gold, lifecycle, engine, definitions, hooks, invocation, notifications, prepare, save, restore, originalGrid, gridValidations, maintenanceCalls,
+    npcCheckWield: () => npcCheckWield,
     setHook(value: typeof onHook) { onHook = value }, poolUsed: () => Object.fromEntries(Object.entries(manager.poolStats()).map(([id, stat]) => [id, (stat as any).used])) }
 }
+
+test('original Gold checkpoints keep dense list ordinals independent of grid cells and equipped slots', async () => {
+  const options = { sourceGrid: true, pcGold: null, merchantGold: null, ballastWeight: 0, ballastFootprint: [1, 1] as const, denseGridBoundary: true }
+  const f = await fixture(options), before = f.save()
+  const grant = f.prepare(draft => f.gold.adjust('0', 5, draft, f.invocation)); grant.commit()
+  const pile = f.manager.entities.get('authority:gold:1'), saved = f.save()
+  assert.equal(pile.item.invLocation, 118)
+  assert.deepEqual(f.actor.critter.inventory.at(-1), { id: pile.sourcePath, slot: 120 })
+  assert.equal(f.actor.critter.inventory.length, 121)
+  f.restore(saved); assert.deepEqual(f.save(), saved)
+  const fresh = await fixture(options); fresh.restore(saved)
+  assert.deepEqual(fresh.save(), saved); assert.equal(fresh.manager.entities.get(pile.sourcePath).item.invLocation, 118)
+  f.restore(before); assert.deepEqual(f.save(), before)
+})
+
+test('superseded Gold rollback preflights the whole group before changing currency, ownership or script state', async t => {
+  for (const kind of ['inventory', 'registry', 'sector', 'detached-registry', 'quantity'] as const) await t.test(kind, async () => {
+    const f = await fixture({ sourceGrid: true, pcGold: null }), oldRegistry = f.manager.entities
+    let earlierState = 0
+    f.definitions.set('owned:gold-shared', { id: 'owned:gold-shared', name: 'owned:gold-shared', realm: 'server', entryPoints: {
+      0: (ctx: any) => { ctx.shared.variable(9).value = 41; return api.flow.runDefault() },
+    } })
+    const tx = f.prepare(draft => {
+      draft.invoke({ ...f.invocation, scriptId: 'owned:gold-shared' }); draft.random(1, 1000)
+      draft.enlist({ apply() { earlierState = 1 }, rollback() { earlierState = 0 } })
+      f.gold.adjust('0', 5, draft, f.invocation)
+    })
+    tx.commit()
+    const pile = f.manager.entities.get('authority:gold:1'), sector = f.map.getSectorFromLocation(pile.base.location)
+    if (kind === 'inventory') f.actor.critter.inventory = f.actor.critter.inventory.map((row: any) => ({ ...row }))
+    if (kind === 'registry') f.manager.entities = new Map(f.manager.entities)
+    if (kind === 'sector') sector.entities = new Map(sector.entities)
+    if (kind === 'detached-registry') oldRegistry.delete(f.actor.id)
+    if (kind === 'quantity') pile.gold.quantity = 6
+    f.gold.validateCurrent()
+    const committed = f.save(), script = f.engine.snapshot(), inventory = f.actor.critter.inventory, registry = f.manager.entities,
+      sectorEntries = sector.entities, items = f.ownership.items, goldComponent = pile.gold, descriptor = Object.getOwnPropertyDescriptor(pile.gold, 'quantity')
+    assert.throws(() => tx.rollback(), /superseded|changed/)
+    assert.deepEqual(f.save(), committed); assert.deepEqual(f.engine.snapshot(), script); assert.equal(earlierState, 1)
+    assert.equal(f.actor.critter.inventory, inventory); assert.equal(f.manager.entities, registry); assert.equal(sector.entities, sectorEntries)
+    assert.equal(f.ownership.items, items); assert.equal(pile.gold, goldComponent); assert.deepEqual(Object.getOwnPropertyDescriptor(pile.gold, 'quantity'), descriptor)
+    assert.equal(f.actor.critter.goldId, pile.sourcePath); assert.equal(f.gold.checkpoint().allocator, 2)
+  })
+})
+
+test('published Gold registration rejects rollback without rewinding any committed participant', async () => {
+  const f = await fixture({ pcGold: null }), tx = f.prepare(draft => f.gold.adjust('0', 5, draft, f.invocation))
+  tx.commit(); tx.flushEffects()
+  const saved = f.save(), script = f.engine.snapshot(), registry = f.manager.entities, inventory = f.actor.critter.inventory
+  assert.throws(() => tx.rollback(), /Published/)
+  assert.deepEqual(f.save(), saved); assert.deepEqual(f.engine.snapshot(), script)
+  assert.equal(f.manager.entities, registry); assert.equal(f.actor.critter.inventory, inventory); assert.equal(f.gold.amount('0'), 5)
+})
 
 test('real proxy-backed Gold uses explicit cached handles, zero weight and private quantity rows without a scalar wallet', async () => {
   const f = await fixture(); assert.equal(f.gold.amount('0'), 10); assert.equal(f.gold.amount('merchant'), 4)
@@ -274,4 +368,94 @@ test('pending registration introspection distinguishes quantity edits and retain
   }); grant.commit(); grant.flushEffects(); f.restore(old)
   const replay = f.prepare(draft => { f.gold.adjust('0', 3, draft, f.invocation); assert.equal(f.gold.hasPendingRegistrations(draft), false) }); replay.commit()
   const partial = f.prepare(draft => { f.gold.adjust('0', -1, draft, f.invocation); assert.equal(f.gold.hasPendingRegistrations(draft), false) }); partial.commit()
+})
+
+test('original Gold insertion keeps a two-cell grid position separate from appended list index', async () => {
+  const f = await fixture({ sourceGrid: true, pcGold: null, merchantGold: null, ballastWeight: 0 }), before = f.save(), entries = f.actor.critter.inventory
+  const tx = f.prepare(draft => {
+    f.gold.adjust('0', 9, draft, f.invocation)
+    assert.equal(f.ownership.itemView('authority:gold:1', draft).invLocation, 2, 'two-by-two held object occupies the first two columns')
+    assert.deepEqual(f.ownership.ownedEntries('16086.json', draft), [{ id: 'ballast', slot: 0 }, { id: 'authority:gold:1', slot: 1 }])
+  })
+  assert.equal(f.actor.critter.inventory, entries)
+  tx.commit()
+  const pile = f.manager.entities.get('authority:gold:1')
+  assert.equal(pile.item.invLocation, 2); assert.equal(f.actor.critter.inventory[1].slot, 1)
+  assert.equal(f.save().ownership.items.find((item: any) => item.id === pile.sourcePath).inventoryLocation, 2)
+  tx.rollback(); assert.equal(f.actor.critter.inventory, entries); assert.deepEqual(f.save(), before)
+})
+
+test('original Gold restores validate saved candidate footprints before applying live or fresh state', async () => {
+  const f = await fixture({ sourceGrid: true, pcGold: null, merchantGold: null, ballastWeight: 0 })
+  const grant = f.prepare(draft => f.gold.adjust('0', 9, draft, f.invocation)); grant.commit()
+  const saved = f.save(), forged = structuredClone(saved)
+  forged.ownership.items.find((item: any) => item.id === 'authority:gold:1').inventoryLocation = 1
+  const before = f.save(), registry = f.manager.entities, refs = f.actor.critter.inventory, pools = f.poolUsed()
+  assert.throws(() => f.restore(forged), /footprints overlap/)
+  assert.equal(f.manager.entities, registry); assert.equal(f.actor.critter.inventory, refs); assert.deepEqual(f.save(), before); assert.deepEqual(f.poolUsed(), pools)
+  const fresh = await fixture({ sourceGrid: true, pcGold: null, merchantGold: null, ballastWeight: 0 }), freshPools = fresh.poolUsed()
+  assert.throws(() => fresh.restore(forged), /footprints overlap/)
+  assert.deepEqual(fresh.poolUsed(), freshPools); assert.equal(fresh.manager.entities.has('authority:gold:1'), false)
+  assert.ok(fresh.gridValidations.some(rows => rows.find((owner: any) => owner.id === '16086.json')?.items.some((item: any) => item.id === 'authority:gold:1' && item.location === 1)),
+    'validator sees the rejected saved position even though the fresh live world has no pile')
+  fresh.restore(saved); assert.equal(fresh.gold.amount('0'), 9); assert.equal(fresh.manager.entities.get('authority:gold:1').item.invLocation, 2)
+  assert.deepEqual(fresh.save(), saved)
+})
+
+test('native full-pile removal compacts list indices while preserving surviving original grid locations', async () => {
+  const f = await fixture({ sourceGrid: true, merchantType: 'Npc', merchantGold: null, ballastWeight: 0 }), entries = f.actor.critter.inventory, before = f.save()
+  f.setHook((point, id, draft) => {
+    if (point === 21 && id === 'authority:gold:1') {
+      assert.equal(f.ownership.itemView(id, draft).parent, 'merchant')
+      assert.equal(f.gold.amount('merchant', draft), 10)
+      assert.equal(f.maintenanceCalls.length, 1, 'NPC maintenance is staged before InsertItem21')
+      assert.equal(f.npcCheckWield(), false, 'maintenance is not eagerly applied')
+    }
+    return true
+  })
+  const tx = f.prepare(draft => f.gold.transfer('0', 'merchant', 10, draft, f.invocation)); tx.commit()
+  assert.deepEqual(f.actor.critter.inventory, [{ id: 'ballast', slot: 0 }])
+  assert.equal(f.manager.entities.get('ballast').item.invLocation, 2)
+  assert.equal(f.ownership.itemView('pc-gold').invLocation, -1)
+  assert.equal(f.manager.entities.get('authority:gold:1').item.invLocation, 0)
+  assert.equal(f.merchant.critter.inventory[0].slot, 0); assert.equal(f.npcCheckWield(), true)
+  assert.equal(f.maintenanceCalls[0].holderId, 'merchant'); assert.equal(f.maintenanceCalls[0].invocation, f.invocation)
+  const saved = f.save(); assert.equal(saved.ownership.items.find((item: any) => item.id === 'pc-gold').inventoryLocation, -1)
+  const fresh = await fixture({ sourceGrid: true, merchantType: 'Npc', merchantGold: null, ballastWeight: 0 }); fresh.restore(saved)
+  assert.deepEqual(fresh.save(), saved, 'source NPC births and compacted player ownership survive fresh restore')
+  tx.rollback(); assert.equal(f.actor.critter.inventory, entries); assert.equal(f.npcCheckWield(), false); assert.deepEqual(f.save(), before)
+})
+
+test('original Gold no-room and existing overweight failures discard allocations without owned row fallback', async () => {
+  const f = await fixture({ sourceGrid: true, pcGold: null, merchantGold: null, ballastWeight: 0, ballastFootprint: [10, 12] }), before = f.save(), pools = f.poolUsed()
+  assert.throws(() => f.prepare(draft => f.gold.adjust('0', 5, draft, f.invocation)), /insertion was vetoed/)
+  assert.deepEqual(f.save(), before); assert.deepEqual(f.poolUsed(), pools)
+  const heavy = await fixture({ sourceGrid: true, pcGold: null, merchantGold: null, ballastWeight: 2 }), initial = heavy.gold.checkpoint(), refs = heavy.actor.critter.inventory
+  assert.throws(() => heavy.prepare(draft => heavy.gold.adjust('0', 5, draft, heavy.invocation)), /insertion was vetoed/)
+  assert.deepEqual(heavy.gold.checkpoint(), initial); assert.equal(heavy.actor.critter.inventory, refs)
+})
+
+test('original Gold validates callback identity and requires synchronous staged NPC maintenance', async () => {
+  const f = await fixture({ sourceGrid: true, pcGold: null, merchantGold: null }), before = f.save(), original = f.originalGrid.insertionHost
+  f.originalGrid.insertionHost = (id, recipient, draft) => ({ ...original(id, recipient, draft), itemId: 'wrong-object' })
+  assert.throws(() => f.prepare(draft => f.gold.adjust('0', 5, draft, f.invocation)), /source identity changed/)
+  assert.deepEqual(f.save(), before)
+  const npc = await fixture({ sourceGrid: true, merchantType: 'Npc', merchantGold: null }), npcBefore = npc.save(), pools = npc.poolUsed()
+  npc.originalGrid.stageNpcCheckWield = (() => Promise.resolve()) as unknown as typeof npc.originalGrid.stageNpcCheckWield
+  assert.throws(() => npc.prepare(draft => { try { npc.gold.transfer('0', 'merchant', 10, draft, npc.invocation) } catch {} }), /maintenance must finish synchronously/)
+  assert.deepEqual(npc.save(), npcBefore); assert.deepEqual(npc.poolUsed(), pools)
+})
+
+test('a null source cache with an existing matching pile rejects unsupported merge without duplicating funds', async () => {
+  const f = await fixture({ sourceGrid: true, pcGold: 10, nullPcCache: true, merchantGold: null }), before = f.save(), pools = f.poolUsed()
+  assert.equal(f.gold.amount('0'), 0); assert.equal(f.gold.amount('pc-gold'), 10)
+  assert.throws(() => f.prepare(draft => { try { f.gold.adjust('0', 5, draft, f.invocation) } catch {} }), /matching Gold stack requires reviewed native merge/)
+  assert.deepEqual(f.save(), before); assert.deepEqual(f.poolUsed(), pools)
+  assert.equal(f.actor.critter.goldId, null); assert.equal(f.manager.entities.has('authority:gold:1'), false)
+  const heavy = await fixture({ sourceGrid: true, pcGold: 10, nullPcCache: true, merchantGold: null, ballastWeight: 2 })
+  const source = heavy.originalGrid.insertionHost, calls: string[] = []
+  heavy.originalGrid.insertionHost = (id, recipient, draft) => ({ ...source(id, recipient, draft),
+    findMatchingStack() { calls.push('stack'); throw new Error('weight must reject first') } })
+  assert.throws(() => heavy.prepare(draft => heavy.gold.adjust('0', 5, draft, heavy.invocation)), /insertion was vetoed/)
+  assert.deepEqual(calls, [], 'source stack rejection cannot replace the preceding native carry check')
 })

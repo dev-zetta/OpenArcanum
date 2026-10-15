@@ -71,9 +71,9 @@ const integer = (value: number, min = 0, max = Number.MAX_SAFE_INTEGER): number 
 const int32 = (value: number): number => { integer(value, Number.MIN_SAFE_INTEGER); return value | 0 }
 const slot = (value: number, maximum: number): number => integer(value, 0, maximum)
 const captureParticipant = (participant: PreparedScriptParticipant): PreparedScriptParticipant => {
-  const apply = participant?.apply, rollback = participant?.rollback, publish = participant?.publish, discard = participant?.discard
-  if (typeof apply !== 'function' || typeof rollback !== 'function' || publish !== undefined && typeof publish !== 'function' || discard !== undefined && typeof discard !== 'function') throw new ScriptError('INVALID_EFFECT', 'Expected a reversible prepared host participant')
-  return Object.freeze({ apply: apply.bind(participant), rollback: rollback.bind(participant), ...(publish ? { publish: publish.bind(participant) } : {}), ...(discard ? { discard: discard.bind(participant) } : {}) })
+  const apply = participant?.apply, rollback = participant?.rollback, publish = participant?.publish, discard = participant?.discard, preflightRollback = participant?.preflightRollback
+  if (typeof apply !== 'function' || typeof rollback !== 'function' || publish !== undefined && typeof publish !== 'function' || discard !== undefined && typeof discard !== 'function' || preflightRollback !== undefined && typeof preflightRollback !== 'function') throw new ScriptError('INVALID_EFFECT', 'Expected a reversible prepared host participant')
+  return Object.freeze({ apply: apply.bind(participant), rollback: rollback.bind(participant), ...(preflightRollback ? { preflightRollback: preflightRollback.bind(participant) } : {}), ...(publish ? { publish: publish.bind(participant) } : {}), ...(discard ? { discard: discard.bind(participant) } : {}) })
 }
 function discardParticipants(participants: readonly PreparedScriptParticipant[]): { failed: boolean; error?: unknown } {
   let failed = false, error: unknown
@@ -851,6 +851,13 @@ export default class ScriptEngine {
           if (this.revision !== expectedRevision + 1) throw new ScriptError('STALE_TRANSACTION', 'A newer script transaction already committed')
           this.phase = 'rolling-back'
           try {
+            for (const participant of [...started].reverse()) {
+              const result: unknown = participant.preflightRollback?.()
+              if (result !== undefined) {
+                if (result && (typeof result === 'object' || typeof result === 'function') && typeof (result as { then?: unknown }).then === 'function') void Promise.resolve(result).catch(() => {})
+                throw new ScriptError('INVALID_EFFECT', 'Rollback preflight must finish synchronously without a return value')
+              }
+            }
             const restored = rollbackParticipants()
             this.state = previous; this.revision++; status = 'rolled-back'
             discard()

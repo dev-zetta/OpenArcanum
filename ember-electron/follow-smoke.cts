@@ -181,7 +181,7 @@ async function runFollowSmoke(contents: WebContents, { timeout = 119000, testInp
     check(checkpointPath && fs.existsSync(checkpointPath), 'Companion smoke checkpoint is absent')
     const checkpoint = JSON.parse(fs.readFileSync(checkpointPath!, 'utf8'))
     const savedBrain = checkpoint.ai?.maps?.[0]?.state?.brains?.find(value => value.id === PATROLLER_ID)
-    check(checkpoint.version === 20 && checkpoint.ai?.version === 2 && checkpoint.ai.maps?.[0]?.state?.version === 4 && savedBrain?.order?.kind === 'follow' && savedBrain.order.leaderId === '0',
+    check(checkpoint.version === 21 && checkpoint.ai?.version === 2 && checkpoint.ai.maps?.[0]?.state?.version === 4 && savedBrain?.order?.kind === 'follow' && savedBrain.order.leaderId === '0',
       'Checkpoint omitted the stable owner-bound follower order and leader identity')
     await delay(700)
     report.paused = await read()

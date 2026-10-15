@@ -34,7 +34,7 @@ export class OriginalDialogueRuntimeError extends Error {
 }
 type Located<Value> = Readonly<Value & { readonly diagnostic: DialogueDiagnostic }>
 export type DialogueCondition = Located<
-  { kind: 'charisma' | 'reaction'; comparison: 'at-least' | 'at-most'; value: number } |
+  { kind: 'charisma' | 'reaction' | 'magic-aptitude' | 'tech-aptitude'; comparison: 'at-least' | 'at-most'; value: number } |
   { kind: 'local-flag'; flag: number; value: 0 | 1 } |
   { kind: 'met' | 'waiting'; value: boolean } |
   { kind: 'inventory-name'; scope: 'pc-and-followers' | 'npc-and-substitute'; nameId: number; present: boolean } |
@@ -107,9 +107,10 @@ function flag(values: number[], diagnostic: DialogueDiagnostic): { flag: number;
 function conditions(text: string, diagnostic: DialogueDiagnostic): readonly DialogueCondition[] {
   return freezeDialogue(operations(text, diagnostic).map(({ token, args: text, diagnostic }): DialogueCondition => {
     if (token === 'lf') return { kind: 'local-flag', ...flag(args(text, 2, diagnostic), diagnostic), diagnostic }
-    if (!['ch', 're', 'me', 'wa', 'in', 'ni', 'ra', 'pa', 'ia'].includes(token)) return dialogueFailure('UNSUPPORTED_TOKEN', `Unsupported condition ${token.toUpperCase()}`, diagnostic)
+    if (!['ch', 're', 'ma', 'ta', 'me', 'wa', 'in', 'ni', 'ra', 'pa', 'ia'].includes(token)) return dialogueFailure('UNSUPPORTED_TOKEN', `Unsupported condition ${token.toUpperCase()}`, diagnostic)
     const value = args(text, 1, diagnostic)[0]!
     if (token === 'ch' || token === 're') return { kind: token === 'ch' ? 'charisma' : 'reaction', comparison: value < 0 ? 'at-most' : 'at-least', value: Math.abs(value), diagnostic }
+    if (token === 'ma' || token === 'ta') return { kind: token === 'ma' ? 'magic-aptitude' : 'tech-aptitude', comparison: value < 0 ? 'at-most' : 'at-least', value: Math.abs(value), diagnostic }
     if (token === 'me' || token === 'wa') {
       if (value !== 0 && value !== 1) return dialogueFailure('UNSUPPORTED_ARGUMENT', `${token.toUpperCase()} supports only the verified boolean0/1 form`, diagnostic)
       return { kind: token === 'me' ? 'met' : 'waiting', value: value === 1, diagnostic }

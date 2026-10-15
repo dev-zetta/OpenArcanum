@@ -84,6 +84,25 @@ test('CH/RE signed inclusive bounds and LF31/ME/WA gates preserve original value
   assert.deepEqual(selected({ charisma: 9, reaction: 21 }), [])
 })
 
+test('MA/TA use inclusive signed effective aptitude gates, including the original neutral barter interval', () => {
+  const program = compile([npc(1), pc(2, 'ma 69'), pc(3, 'ta 69'), pc(4, 'ta -69, ma -69'), pc(5, 'ma 0, ta 0')])
+  const selected = (aptitude: number) => runtime.selectOriginalDialogueResponses(program, 1, facts({ magicTechAptitude: aptitude })).map(row => row.id)
+  assert.deepEqual(selected(70), [2])
+  assert.deepEqual(selected(69), [2, 4])
+  assert.deepEqual(selected(-70), [3])
+  assert.deepEqual(selected(-69), [3, 4])
+  assert.deepEqual(selected(0), [4, 5])
+  assert.deepEqual(selected(68), [4])
+  assert.deepEqual(selected(-68), [4])
+  assert.throws(() => runtime.selectOriginalDialogueResponses(program, 1, facts()), code('INVALID_FACTS', 2, 4))
+  assert.throws(() => runtime.selectOriginalDialogueResponses(program, 1, facts({ magicTechAptitude: NaN })), code('INVALID_FACTS', 2, 4))
+  // Revalidate the same original threshold at acceptance, after the host's
+  // effect draft, rather than trusting a previously issued option.
+  const { ready } = opened(program, 1, facts({ magicTechAptitude: 69 }))
+  assert.throws(() => runtime.prepareOriginalDialogueReply(program, ready.candidate, runtime.originalDialogueToken(ready.candidate), 4,
+    facts({ magicTechAptitude: 70 })), code('STALE_SESSION', 4))
+})
+
 test('inventory signed scopes use NAMEs, party excludes mind control, race adds one and area zero is inverse', () => {
   const program = compile([npc(1), pc(2, 'in 44, ni -44'), pc(3, 'in -45, ni 45'), pc(4, 'pa -46'), pc(5, 'ra 8, ia 1'), pc(6, 'ra -8, ia 0')])
   assert.deepEqual(runtime.selectOriginalDialogueResponses(program, 1, facts({ pcAndFollowerItemNames: [44], npcAndSubstituteItemNames: [45],

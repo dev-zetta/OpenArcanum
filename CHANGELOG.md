@@ -13,6 +13,12 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-15
 
+- Implement native inventory icon footprints, 10-column grids, source-ordered insertion checks and corrected Ammo quantity/weight arithmetic. Connect reviewed grid capabilities to runtime Gold, including NPC maintenance, dense list compaction, transactional grid positions and fresh-host restore validation. Checkpoints now require schema 21 / rules v27; protocol remains 6.
+- Retain explicitly reviewed source inventory recipes without unlocking stock or granting free container transfers. Add source-backed Gaylin effects, live reaction/Haggle inputs and guarded generated-speaker lineage, plus inclusive original MA/TA dialogue gates.
+- Recover the complete bounded default starting-inventory sequence: 400 Gold and clothing prototype 8069, verified source ART permission, fallback handling and a saved initialization marker. The actual world bootstrap and generator birth/presentation still need binding; full Gaylin training/quest dialogue and playable purchases remain unfinished.
+- Preflight coordinated rollback before restoring Gold, ownership, registry or ScriptEngine state. Add regressions for stale references, dense inventory lists beyond the grid-cell count and an interleaved presentation snapshot. Keep the native Sogg checkpoint check independent of transient artwork-loading readiness.
+- Validate all 1,788 Node tests, strict TS7 checks for 678 authored files, production builds and all 2,399 original script modules. Native economy and Sogg checks pass 13 and 88 inputs respectively, including exact moving-frame restoration, observer privacy and host cleanup, with no application errors or failed asset requests. Original inputs remain unchanged; 49 completed read-only Ghidra exports and byte/source witnesses support the new kernels.
+
 - Bind Gold to real retained ECS objects, authoritative inventory ownership, scoped cached references and editable TypeScript APIs. Implement original hasGold2/adjustGold35 semantics, signed overflow faults and private quantity invalidation.
 - Add staged entity allocation/registration and explicit transaction resource disposal so failed preparation, stale candidates and unused restores release IDs/pool reservations without publishing partial objects.
 - Save currency births, quantities, caches and allocator state in schema20/rules v26. Restore the candidate item universe through equipment, carrying weight, timer-target and AI registry validation; retain inactive future births and exact replay identities.

@@ -11,6 +11,9 @@ export interface OriginalDialogueFacts {
   readonly intelligence: number
   readonly gender: 0 | 1
   readonly charisma: number
+  /** Effective original stat16. Required only for MA/TA gates; absence never
+   * implies neutral aptitude. TA compares its negation, not technology points. */
+  readonly magicTechAptitude?: number
   readonly reaction: number
   readonly dialogueFlags: number
   readonly met: boolean
@@ -69,6 +72,11 @@ function condition(value: DialogueCondition, state: OriginalDialogueFacts): bool
   switch (value.kind) {
     case 'charisma': case 'reaction': {
       const actual = value.kind === 'charisma' ? state.charisma : state.reaction
+      return value.comparison === 'at-least' ? actual >= value.value : actual <= value.value
+    }
+    case 'magic-aptitude': case 'tech-aptitude': {
+      if (!dialogueInteger(state.magicTechAptitude)) return dialogueFailure('INVALID_FACTS', 'MA/TA requires reviewed effective original stat16', value.diagnostic)
+      const actual = value.kind === 'magic-aptitude' ? state.magicTechAptitude : -state.magicTechAptitude
       return value.comparison === 'at-least' ? actual >= value.value : actual <= value.value
     }
     case 'local-flag': return ((state.dialogueFlags >>> value.flag) & 1) === value.value

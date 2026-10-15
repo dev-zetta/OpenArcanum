@@ -211,13 +211,37 @@ test('socket attribute purchases spend one point, preserve eight private attribu
     publicState(first.snapshot)
     const initial = await readView(context, owner)
     assert.deepEqual(initial.result, baseline())
+    // An animation/AI pose can publish after a private character read. Inject
+    // that presentation at the socket handler boundary so the test always
+    // exercises the accepted revision range, independent of timer timing.
+    const purchase = context.server.buyAttribute.bind(context.server)
+    const revisionState = () => ({ revision: context.server.revision, mutationRevision: context.server.mutationRevision })
+    const commits: Array<{ before: ReturnType<typeof revisionState>; presentation: ReturnType<typeof revisionState>;
+      after: ReturnType<typeof revisionState> }> = []
+    const purchaseId = context.nextId
+    context.server.buyAttribute = value => {
+      if (value.id !== purchaseId) return purchase(value)
+      const before = revisionState()
+      context.server.publish(false)
+      const presentation = revisionState(), result = purchase(value)
+      commits.push({ before, presentation, after: revisionState() })
+      return result
+    }
     const purchased = await buy(context, owner, 'strength', initial.revision)
     assert.equal(purchased.ok, true, purchased.message)
     const strength = { ...baseline(), unspentPoints: 4,
       attributes: rows().map(row => row.id === 'strength' ? { ...row, value: 9 } : row),
       derived: { ...baseDerived(), maxHealth: 32, carryWeight: 4500, damageBonus: 0 } }
     assert.deepEqual(purchased.result, { kind: 'buy-attribute', statId: 'strength', character: strength, inventory: inventoryView([], 4500) })
-    assert.equal(purchased.revision, initial.revision + 1)
+    assert.equal(commits.length, 1)
+    const [commit] = commits
+    assert.equal(commit.presentation.revision, commit.before.revision + 1)
+    assert.equal(commit.presentation.mutationRevision, commit.before.mutationRevision, 'presentation leaves the mutation floor unchanged')
+    assert.ok(initial.revision >= commit.presentation.mutationRevision && initial.revision < commit.presentation.revision,
+      'the private view remains valid across the interleaved presentation')
+    assert.equal(commit.after.revision, commit.presentation.revision + 1, 'one attribute purchase publishes one mutation')
+    assert.equal(purchased.revision, commit.after.revision)
+    assert.equal(commit.after.mutationRevision, purchased.revision, 'the purchase advances the mutation floor to its own publication')
     assert.deepEqual(actor(context.server.getSnapshot()).lastCommand,
       { id: purchased.id, type: 'buy-attribute', status: 'completed', result: { kind: 'buy-attribute' } })
     const wanted = ['strength', 'dexterity', 'constitution', 'beauty', 'intelligence']
@@ -244,8 +268,8 @@ test('socket attribute purchases spend one point, preserve eight private attribu
     const saved = await send(context, owner, 'save')
     assert.equal(saved.ok, true, saved.message)
     const document = JSON.parse(await fs.readFile(context.server.checkpointStore.filename, 'utf8'))
-    assert.equal(document.version, 20)
-    assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v26')
+    assert.equal(document.version, 21)
+    assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v27')
     assert.deepEqual(document.character.history, wanted.map(statId => ({ kind: 'attribute', statId })))
     assert.deepEqual(document.character.attributes, Object.fromEntries(ATTRIBUTE_IDS.map(id => [id, wanted.includes(id) ? 9 : 8])))
     const late = await context.connect('observer'); publicState((await join(late)).snapshot)

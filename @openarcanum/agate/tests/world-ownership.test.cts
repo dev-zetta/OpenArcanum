@@ -78,6 +78,35 @@ test('world ownership and equipment survive active-map switches without rebuildi
   assert.equal(f.ownership.put(f.campCrate, f.token.sourcePath).code, 'UNKNOWN_TARGET', 'matching numeric coordinates cannot reach another map')
   f.travel(f.camp); assert.equal(f.ownership.put(f.campCrate, f.token.sourcePath).code, undefined); f.ownership.validateCurrent()
 })
+
+test('reviewed inventory recipes retain source identity and do not grant access to locked stock', () => {
+  const f = fixture(), stock = f.campCrate
+  stock.container.inventorySource = 5
+  stock.container.flags = flags(['Locked'])
+  const before = structuredClone(stock.container.inventory)
+  const absent = new api.InventoryOwnership(f.camp, f.actor)
+  assert.throws(() => absent.validateCurrent(), /inconsistent/)
+  assert.throws(() => new api.InventoryOwnership(f.camp, f.actor, { inventorySources: new Map([['absent.json', 5]]) }), /absent or inconsistent/)
+  assert.throws(() => new api.InventoryOwnership(f.camp, f.actor, { inventorySources: new Map([[stock.sourcePath, 6]]) }), /absent or inconsistent/)
+  const reviewed = new api.InventoryOwnership(f.camp, f.actor, {
+    inventorySources: new Map([[stock.sourcePath, 5]]), containerPolicy: () => ({ locked: true }),
+    canAccessContainer: () => ({ code: 'LOCKED', message: 'Source stock remains locked' }),
+  })
+  reviewed.validateCurrent()
+  const saved = reviewed.checkpointStates()
+  assert.equal(stock.container.inventorySource, 5)
+  assert.deepEqual(stock.container.inventory, before)
+  assert.equal(stock.container.flags.has('Locked'), true)
+  assert.equal(reviewed.take(stock, f.token.sourcePath).code, 'UNSUPPORTED_CONTAINER')
+  const changed = structuredClone(saved), owner = changed.owners.find((row: any) => row.id === stock.sourcePath)
+  owner.items = owner.items.filter((row: any) => row.id !== f.token.sourcePath); owner.inventoryIndex--
+  changed.owners.find((row: any) => row.id === f.actor.sourcePath).items.push({ id: f.token.sourcePath, slot: 0 })
+  changed.owners.find((row: any) => row.id === f.actor.sourcePath).inventoryIndex++
+  changed.items.find((row: any) => row.id === f.token.sourcePath).parent = f.actor.sourcePath
+  assert.throws(() => reviewed.validateCheckpoint(changed), /Immovable item changed/)
+  stock.container.inventorySource = 0
+  assert.throws(() => reviewed.validateCurrent(), /Ownership content changed/)
+})
 test('door/container/conversation projections select active geometry while global checkpoints retain every map', () => {
   const f = fixture()
   assert.deepEqual(f.doors.snapshots().map(row => row.id), [f.campDoor.sourcePath]); assert.deepEqual(f.containers.snapshots().map(row => row.id), [f.campCrate.sourcePath])

@@ -235,6 +235,48 @@ the local inputs. It records source and archive hashes, all 106 MOB entry
 hashes/EOF checks, the selected PROs, eight schema comparisons and a safe owned
 legacy-array index reproduction. It contains no original binary payloads.
 
+## NPC generator fields: later executable verification
+
+The header identifies `obj_f_npc_generator_data` (301 / `0x12D`), but does not
+declare its bit layout. Read-only original executable exports `0x4BA500` and
+`0x4BA620` verify this packed unsigned 32-bit value:
+
+| Bits | Value |
+| --- | --- |
+| 0–6 | Current total generated |
+| 7–13 | Maximum total |
+| 14–18 | Maximum concurrent |
+| 19–26 | Generator ID, indexing a 256-entry runtime table |
+| 27–31 | Generator flags |
+
+Decoded flag masks 1/2 permit day/night generation; 4 suppresses generation while
+the source rectangle intersects the screen; 8 permits all missing concurrent
+objects in one attempt; 16 ignores the total limit. Current concurrent count is
+stored separately in runtime-table bits 0–4; bit `0x80` disables that generator.
+NPC flag bits 21–23 select the timer rate. The verified rate3 entry is one hour
+of game time. This table is world state, not another object-field array.
+
+`0x4BA790` checks capacity, disabled/day/night/screen policy and total limits
+before requesting copies. For maximum-concurrent1, `0x4BA910` copies at the seed
+location without its random-displacement branch. Copy initialization
+`0x442260` adds Dynamic; `0x4BA720` clears Generator, Off and Invulnerable on the
+copy; the generator then adds Generated. The original seed stays intact.
+`0x4421A0` replaces the copy's day/night standpoints with its birth location.
+
+MOB overrides must be applied **before** deciding what to copy. The observed
+Gaylin MOB has seven immediate items even though its PRO defaults are empty.
+`0x406010` recursively duplicates immediate inventory objects and rewrites
+their parent handles. The substitute-stock reference is outside that list and
+is retained. Cached Ammo and other copied references require their actual
+post-initialization rules; they must not be cleared or repaired by assumption.
+The public merchant profile now validates this effective seven-item source
+closure. General generator scheduling, child allocation, script attachment
+copies, saved birth state and client presentation remain integration work.
+
+Private evidence is retained under
+`local-data/research/original-merchant-runtime-2026-10-15`. These facts extend the
+original header audit; they do not constitute a witnessed playable generator.
+
 ## Verified gaps and proposed corrections
 
 These are audit results, not changes made in this delivery. Priorities describe

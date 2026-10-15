@@ -2,7 +2,8 @@
 
 The engine now has source-backed pricing, whole-item transfer and gold
 settlement kernels, plus real runtime Gold objects, cached character references,
-saved quantities and retained births. Their host capabilities operate inside
+saved quantities and retained births. Native icon-grid insertion is now bound
+to the currency service through explicit reviewed host capabilities. Their host capabilities operate inside
 one authoritative script draft. A playable merchant session still requires the
 bindings listed below; the existing `B:` dialogue handoff remains unavailable.
 
@@ -53,9 +54,26 @@ events only when the item is currently ineligible for decay; an eligible ground
 item retains its existing timer. The original held path includes
 a NoDrop check absent from one inspected community implementation.
 
-Equipment, explicit slot overrides, stacks, weight effects, grid footprint and
+Equipment, explicit slot overrides, stack merging, weight effects and
 broader item maintenance need their complete source policies. These kernels
 cannot make unsupported items transferable by calling eager Take/Put methods.
+
+`OriginalInventoryGrid.ts` implements the original default insertion checks and
+rectangle search. Critters have 10 columns by 12 rows; containers have 10 by 96.
+Inventory ART dimensions round up in 32-pixel cells. Equipment locations
+1000–1008 and hotkeys 2000–2009 do not occupy grid cells. The builder retains
+ordered-list index + 1 in occupied cells and scans rows, then columns, for the
+first complete free rectangle. List indices and grid locations are separate.
+
+Permission reads run in source order: key-ring/weight checks, Technophobia,
+Gold/Ammo stack matching, then icon space. Source Ammo weight multiplies the
+adjusted unit weight by quantity **before** division by four. This corrects the
+different arithmetic found in the inspected community implementation. Native
+signed overflow, missing ART and malformed overlapping/out-of-bounds layouts
+reject explicitly. The original missing-ART 1×1 fallback is not certified here.
+
+The supplied inventory artwork verifies Gold as 2×1 cells and wine as 1×3.
+Ground artwork is a different field and cannot supply these dimensions.
 
 ## Gold and settlement
 
@@ -110,7 +128,7 @@ repair null values. The converter preserves omitted and explicit null fields;
 explicit handles resolve through the original object/ownership graph. Invalid
 or contradictory references reject under the import policy.
 
-Checkpoint schema20/rules v26 stores currency births, quantities, cached handles
+Checkpoint schema21/rules v27 stores currency births, quantities, cached handles
 and an allocator alongside the sole ownership parent/list/tombstone partition.
 An older checkpoint deactivates future births while retaining their entities.
 Replaying the same birth declaration reuses its identity; a different birth
@@ -118,16 +136,31 @@ pose/map advances past the occupied ID. Fresh hosts reconstruct the candidate
 universe before validating ownership, equipment, carrying weight, script timer
 targets and AI registry identity. Old development saves reject.
 
-Creation currently requires an explicit `owned-single-cell-v1` insertion
-profile and declared PC/container recipient IDs. This modern owned module policy uses list
-cells and checks supported carrying capacity; it does not certify original
-icon footprints or inventory-grid placement. Original merchant creation needs
-that separate binding. Source Gold is weight0; quantities are never a second
+The `owned-single-cell-v1` insertion profile retains its declared PC/container
+recipient policy for owned modules. `original-grid-v1` additionally requires
+live source insertion capabilities, complete candidate-layout validation and
+central NPC CheckWield staging. It can admit reviewed NPC recipients. It appends
+the ordered inventory list while independently saving the native grid location;
+removal compacts list indices without moving surviving icons. Fresh-host restore
+validates saved icon positions against the candidate universe, including newly
+allocated Gold, before applying anything. Unsupported native host bindings have
+no one-cell fallback. The ordinary JSON Gold module loader still selects the
+owned profile; production retail bootstrap/session binding remains pending.
+Source Gold is weight0; quantities are never a second
 wallet balance. See the [owned currency workshop](../examples/economy-workshop/README.md).
 New Gold registration combined with a party AI transition in the same draft
 rejects until their participant ordering is coordinated. Quantity-only changes
 do not introduce a registry change. NPC births and original merchant placement
 remain outside the owned insertion profile.
+
+If a critter cache is null while a matching Gold stack already exists, the
+native merge path remains unsupported and rejects at its original lookup point.
+It never appends a duplicate pile or repairs the cache by assumption. Equipped
+and hotkey entries count toward ordered-list indices without consuming grid
+cells, so native restore checks those limits independently. Rollback preflights
+the complete registration/ownership/currency group before undoing any member;
+ScriptEngine performs all declared rollback preflights before shared state or
+RNG can rewind. A stale reference in that group leaves the committed state intact.
 
 ## Runtime work still required
 
@@ -135,17 +168,34 @@ remain outside the owned insertion profile.
   services, original transfer hooks and trade reaction effects.
 - Add private server-owned trade sessions, stale-offer checks, atomic buying,
   observer privacy and explicit close-to-stored-dialogue continuation.
-- Add a reviewed merchant region/profile and legitimate starting/acquired
-  player funds. Normal character creation's original economy remains pending.
+- Connect the reviewed merchant profile, generator birth and complete fresh-game
+  [starting inventory sequence](ORIGINAL_INITIALIZATION.md) to the world host.
 
 Gaylin's original barter dialogue and substitute stock contain an actual wine
 bottle. That stock is locked and trapped; ordinary container access stays
 protected. The merchant's Elf/Human racial reaction adjustment differs from
 Sogg's reviewed pair, and his original effects/generator flags need their own
-profile. The stock wine needs a separate lifecycle review. Full playable Sogg
+profile. Its effective MOB overrides the prototype's empty inventory with seven
+immediate items. A real birth must duplicate those objects and reparent their
+list entries; the cached Ammo handle also needs the original post-copy policy.
+A generated Gaylin copy clears Off/Invulnerable, gains Dynamic and
+Generated, keeps the substitute-stock handle and receives birth-location day/
+night standpoints. The hidden seed must remain unchanged. Opening original
+barter first transfers the stock's Gold into the NPC and identifies stock when
+the NPC has no PC leader; it does not unlock the trapped container. Full source
+Gaylin dialogue also contains unimplemented training/quest families, so the
+verified MA/TA aptitude gates alone do not make its complete conversation
+playable. MA reads effective original stat16, TA its negation; both use inclusive
+signed thresholds. The stock wine needs a separate lifecycle review. Full playable Sogg
 wine acquisition and its low-reaction dialogue page remain unfinished.
 
 ## Evidence
+
+Additional read-only exports and independent inventory ART witnesses are kept
+privately under `local-data/research/original-merchant-runtime-2026-10-15`.
+These establish format/arithmetic/source facts; they are not a native witnessed
+merchant-purchase result. Tests distinguish those facts from host integration
+and remaining gameplay.
 
 The supplied executable, source headers and data are retained unchanged.
 Private research is under

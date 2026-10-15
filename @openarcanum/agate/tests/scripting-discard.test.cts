@@ -150,6 +150,35 @@ test('discard callbacks are captured at enlist and cannot be swapped after prepa
   transaction.rollback(); assert.equal(reservation.state.discards, 1); assert.equal(reservation.state.reserved, false)
 })
 
+test('captured rollback preflights reject before any host, shared state or RNG rewinds and permit a later valid rollback', () => {
+  const f = fixture(), first = f.resource('first'), last = f.resource('last'), before = f.engine.snapshot()
+  let stale = true
+  first.participant.preflightRollback = function () { assert.equal(this, first.participant); if (stale) throw new Error('superseded host state') }
+  last.participant.preflightRollback = () => { f.log.push('last:preflight') }
+  const transaction = f.engine.prepareDraft(draft => { draft.enlist(first.participant); draft.enlist(last.participant); f.invoke(draft) })
+  transaction.commit(); const committed = f.engine.snapshot()
+  first.participant.preflightRollback = () => {} // Replacing it cannot bypass the captured check.
+  assert.throws(() => transaction.rollback(), /superseded host state/)
+  assert.deepEqual(f.engine.snapshot(), committed)
+  for (const resource of [first, last]) { assert.equal(resource.state.rollbacks, 0); assert.equal(resource.state.discards, 0); assert.equal(resource.state.applied, true) }
+  assert.deepEqual(f.effects, [])
+  stale = false; transaction.rollback()
+  assert.deepEqual(f.engine.snapshot(), before)
+  assert.equal(first.state.rollbacks, 1); assert.equal(last.state.rollbacks, 1)
+})
+
+test('nonvoid and asynchronous rollback preflights reject without mutation or unhandled promise rejection', async () => {
+  for (const result of [7, Promise.resolve(), Promise.reject(new Error('invalid async preflight'))]) {
+    const f = fixture(), resource = f.resource('checked')
+    resource.participant.preflightRollback = () => result as never
+    const transaction = f.engine.prepareDraft(draft => { draft.enlist(resource.participant); f.invoke(draft) }); transaction.commit()
+    const committed = f.engine.snapshot()
+    assert.throws(() => transaction.rollback(), { code: 'INVALID_EFFECT' })
+    assert.deepEqual(f.engine.snapshot(), committed); assert.equal(resource.state.rollbacks, 0); assert.equal(resource.state.discards, 0)
+  }
+  await new Promise(resolve => setImmediate(resolve))
+})
+
 test('candidate restore resolves saved Gold timer identities before real world registration and executes only after registration', () => {
   const f = fixture(), gold = { id: 'runtime/Gold/1', type: 'Gold', prototype: 9076 } as ScriptObject, saved = f.engine.snapshot()
   saved.nextCall = 2; saved.scheduled = [{ id: 'call:1', dueMs: 8, invocation: { scriptId: 'discard:owned', entryLine: 1, triggererId: gold.id, attacheeId: 'npc', playerId: 'pc' } }]

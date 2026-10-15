@@ -80,8 +80,8 @@ without changing either the attribute or CP. The client displays committed
 responses and cannot supply a desired value or point cost. Character attributes
 and derived previews stay private to the owner.
 
-Current checkpoints use schema 11 and
-`movement-doors-ownership-attributes-weight-scripts-ai-waypoints-v16`. They persist the purchased attributes
+Current checkpoints use schema 21 and
+`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v27`. They persist the purchased attributes
 and an ordered history of completed-quest rewards and purchases. Loading replays that
 bounded history from the fixed baseline and requires its final attributes,
 budget, XP, level and quest states to match before restoring any world state.

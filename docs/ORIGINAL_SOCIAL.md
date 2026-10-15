@@ -95,19 +95,21 @@ pending membership. Waiting retains its leader reference. Original IDs,
 forced membership, jilt state and deadlines stay separate from NPC objects.
 
 `AuthorityAi` registers the existing Sogg instance with the explicitly named
-`engine-hybrid-follow-v1` policy. Prepared party changes enable Follow, Wait or
+`original-follow-v1` policy. Prepared party changes enable Follow, Wait or
 inactive membership atomically. Inactive registrations do not patrol, and
-direct orders cannot bypass a required party transition. Dynamic followers
-use AI schema 5 and require matching candidate party state on restore;
-ordinary authored AI retains schema 4. This is engine hybrid navigation, not
-original movement/animation timing parity.
+direct orders cannot bypass a required party transition. Source followers
+use AI state 6 and require matching candidate party state on restore;
+ordinary authored AI retains state 4, and the earlier explicit
+`engine-hybrid-follow-v1` policy retains state 5. The source policy uses reviewed
+Walk/Run frame motion; full original navigation and Wine timing parity remain
+unverified. See [original follower coverage](ORIGINAL_FOLLOWERS.md).
 
 Idle scheduling checks waiting deadlines against the saved script clock and
 commits due jilt/reaction/flag transitions. Pause freezes that clock; there is
-no offline catch-up. Current world checkpoints require **schema 20 / rules
-v26**, including `originalSocial` with party, reaction and mutable source flags.
+no offline catch-up. Current world checkpoints require **schema 21 / rules
+v27**, including `originalSocial` with party, reaction and mutable source flags.
 The full rules ID is
-`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v26`.
+`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v27`.
 Restore validates source/content identity, ledger agreement, closed encounter
 slots, AI membership and placement before commit. Older schemas/rules reject;
 transient conversation pages are reopened after load.

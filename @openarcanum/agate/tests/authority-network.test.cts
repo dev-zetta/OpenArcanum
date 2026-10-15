@@ -649,8 +649,8 @@ test('owner saves and restores actor occupancy and open door collision while obs
   const bytes = await fs.readFile(filename, 'utf8')
   const document = JSON.parse(bytes)
   assert.equal(document.format, 'openarcanum-local-checkpoint')
-  assert.equal(document.version, 20)
-  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v26')
+  assert.equal(document.version, 21)
+  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v27')
   assert.match(document.contentIdentity, /^[a-f0-9]{64}$/)
   assert.deepEqual(document.actor, { id: '0', location: [94, 99] })
   assert.deepEqual(document.doors, [{ id: doorId('front'), open: true }])
@@ -762,6 +762,7 @@ test('checkpoint load rejects malformed, incomplete, incompatible and blocked ca
     ['rules mismatch', value => { value.rulesVersion = 'future-rules' }, 'CHECKPOINT_INCOMPATIBLE'],
     ['version mismatch', value => { value.version = saved.version + 1 }, 'CHECKPOINT_INCOMPATIBLE'],
     ['previous AI schema', value => { value.version = 10 }, 'CHECKPOINT_INCOMPATIBLE'],
+    ['previous currency schema', value => { value.version = 20 }, 'CHECKPOINT_INCOMPATIBLE'],
   ] as const
   let id = 3
   for (const [name, change, code = 'CHECKPOINT_INVALID'] of cases) {

@@ -117,10 +117,17 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
     return waitFor(state => idle(state) && state.game.conversation?.status === 'ready' && state.game.conversation.targetId === SOGG &&
       state.game.conversation.nodeId === String(line), `${message} (${line})`, 90000)
   }
-  async function reply(id: number, line: number | null) {
+  async function reply(id: number, line: number | null, allowSourceArtworkLoading = false) {
+    check(!allowSourceArtworkLoading || id === 191 && line === null, 'Artwork-loading acknowledgement is restricted to the one-shot source SO reply')
     const before = await read(); check(before.game.conversation?.status === 'ready' && before.game.conversation.options.some((row: RendererValue) => row.id === String(id)), `Source Sogg response${id} was not offered`)
     await input('reply-conversation', `globalThis.AGate._engine.client.replyConversation(${JSON.stringify(String(id))})`, String(id))
-    return line === null ? waitFor(state => idle(state) && state.game.conversation?.status === 'closed', `Source Sogg reply${id} did not close`) : page(line, `Source Sogg reply${id} did not continue`)
+    // SO can finish while its first Walk clip loads. Acknowledge the private
+    // close from authority readiness, then pause its actual moving pose; the
+    // existing pause/checkpoint checks still require loaded, rendered artwork.
+    const closed = (state: RendererValue) => (allowSourceArtworkLoading ? state.game?.ready && state.session.connected &&
+      state.game.map.id === expectedMap && !state.ui.mapLoading && !state.ui.checkpointBusy && state.ui.commandReady &&
+      !state.game.player.moving && state.npc?.mapId === expectedMap : idle(state)) && state.game.conversation?.status === 'closed'
+    return line === null ? waitFor(closed, `Source Sogg reply${id} did not close`) : page(line, `Source Sogg reply${id} did not continue`)
   }
   async function close() {
     await input('close-conversation', 'globalThis.AGate._engine.client.closeConversation()')
@@ -156,7 +163,7 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
     return rows[0]
   }
   function assertWaiting(document: RendererValue) {
-    check(document.version === 20 && member(document)?.state === 'waiting' && member(document).leaderId === '0' &&
+    check(document.version === 21 && member(document)?.state === 'waiting' && member(document).leaderId === '0' &&
       document.originalSocial.party.leaders.find((row: RendererValue) => row.id === '0')?.followers.length === 0, 'Checkpoint lost retained waiting membership')
     check(document.originalSocial.reaction.npcs.find((row: RendererValue) => row.id === SOGG)?.slots[0]?.pcId === null, 'Checkpoint serialized an open private conversation')
     check((document.originalSocial.flags.find((row: RendererValue) => row.id === SOGG)?.npcFlags & 8) !== 0, 'Checkpoint lost the authoritative source Wait flag')
@@ -186,7 +193,7 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
   }
   function assertSavedPlacement(document: RendererValue, mapId: string, point: readonly number[]) {
     const partitions = document.ai?.maps?.filter((row: RendererValue) => row.state.brains.some((brain: RendererValue) => brain.id === SOGG))
-    check(document.version === 20 && document.ai?.version === 2 && partitions?.length === 1 && partitions[0].mapId === mapId &&
+    check(document.version === 21 && document.ai?.version === 2 && partitions?.length === 1 && partitions[0].mapId === mapId &&
       JSON.stringify(partitions[0].state.brains.find((brain: RendererValue) => brain.id === SOGG).location) === JSON.stringify(point),
       'Checkpoint lost the original dynamic NPC unique map partition or exact pose')
     const armor = document.ownership?.items?.find((row: RendererValue) => row.id === ARMOR), owner = document.ownership?.owners?.find((row: RendererValue) => row.id === SOGG)
@@ -369,7 +376,7 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
     check(Math.floor(report.crossSectorFollow.followed.game.player.location[1] / 64) === 1410 &&
       Math.floor(report.crossSectorFollow.followed.npc.location[1] / 64) === 1410, 'Both original actors must reach the adjacent sector before checkpoint restoration'); continuity(report.follow.followed)
     report.spreadPosition = await positionForSpread()
-    await talk(79); await reply(82, 190); report.spreadReply = await reply(191, null)
+    await talk(79); await reply(82, 190); report.spreadReply = await reply(191, null, true)
     report.spreadMovingCheckpoint = await sourceMovingCheckpoint()
     report.spreadOut = await waitFor(state => idle(state) && sourceIdle(state) && separation(state) >= 3 && separation(state) <= 6 &&
       JSON.stringify(state.npc.location) !== JSON.stringify(report.spreadPosition.state.npc.location), 'Original DLG191 SO did not finish its source separation child', 30000)

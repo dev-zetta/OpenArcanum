@@ -15,6 +15,8 @@ import { prepareOwnWrites, validateOwnership } from './InventoryOwnership'
 import type CharacterProgression from './CharacterProgression'
 import type ScriptEngine from '../../shared/scripting/ScriptEngine'
 import type { OriginalFollowerOrder } from './OriginalFollowerPolicy'
+import { reviewOriginalGaylin, originalMerchantBuyerFacts, type OriginalGeneratedSpeakerBinding, type OriginalMerchantBarterFacts,
+  type ReviewedOriginalMerchant } from '../dialogue/OriginalMerchantProfile'
 
 interface SocialFlags { readonly id: string; readonly npcFlags: number; readonly critterFlags2: number }
 interface PendingFlags {
@@ -28,6 +30,13 @@ export interface OriginalConversationSnapshot {
 interface Options {
   readonly map: AuthorityMap; readonly player: AuthorityEntity; readonly catalog: OriginalSocialCatalog
   readonly progression: CharacterProgression; readonly targetIds: readonly string[]
+  readonly generatedSpeakers?: readonly OriginalGeneratedSpeakerBinding[]
+  validateGeneratedSpeaker?(binding: OriginalGeneratedSpeakerBinding, entity: AuthorityEntity): boolean
+  readonly merchantDifficulty?: 0 | 1 | 2
+  readonly originalLocalPc?: boolean
+  /** Effective original stat16, including the current loaded sector's
+   * aptitude adjustment. Required when source dialogue uses MA/TA. */
+  originalMagicTechAptitude?(entity: AuthorityEntity): number
   clockMs(): number
   areaId(entity: AuthorityEntity): number
   npcName(id: string): string
@@ -55,25 +64,49 @@ export default class OriginalConversationState implements OriginalConversationWo
   private readonly entities: ReadonlyMap<string, AuthorityEntity>
   private readonly identities: ReadonlyMap<string, { entity: AuthorityEntity; sourcePath: string; base: AuthorityEntity['base']; prototype: number; type: string; npc: AuthorityEntity['npc']; critter: AuthorityEntity['critter']; npcFlags: unknown; critterFlags: unknown }>
   private readonly reviewed: ReadonlyMap<string, Readonly<Record<number, number>>>
+  private readonly sourceById: ReadonlyMap<string, string>
+  private readonly generated: ReadonlyMap<string, OriginalGeneratedSpeakerBinding>
+  private readonly merchants: ReadonlyMap<string, ReviewedOriginalMerchant>
   private readonly targets: ReadonlySet<string>
   constructor(private readonly options: Options) {
     const { catalog, player } = options
+    const generated = options.generatedSpeakers ?? []
+    if (!Array.isArray(generated) || generated.length > catalog.actors.length || generated.length && !options.validateGeneratedSpeaker) unsupported('explicit generated speaker lineage validator is required')
+    const declarations = generated.map(binding => {
+      if (!exactKeys(binding, ['sourcePath', 'id', 'kind']) || binding.kind !== 'source-generator-copy-v1' || typeof binding.sourcePath !== 'string' ||
+        typeof binding.id !== 'string' || !binding.id || binding.id === binding.sourcePath || binding.id === player.id || catalog.actors.some(actor => actor.sourcePath === binding.id)) unsupported('generated speaker declaration')
+      reviewOriginalGaylin(catalog, binding.sourcePath)
+      return Object.freeze({ sourcePath: binding.sourcePath as string, id: binding.id as string, kind: 'source-generator-copy-v1' as const })
+    })
+    if (new Set(declarations.map(row => row.id)).size !== declarations.length || new Set(declarations.map(row => row.sourcePath)).size !== declarations.length) unsupported('duplicate generated speaker binding')
+    this.generated = new Map(declarations.map(row => [row.id, row]))
+    const generatedSources = new Map(declarations.map(row => [row.sourcePath, row]))
     this.entities = new Map(authorityEntities(options.map).map(entity => [entity === player ? player.id : entity.sourcePath, entity]))
     this.identities = new Map([...this.entities].map(([id, entity]) => [id, { entity, sourcePath: entity.sourcePath, base: entity.base, prototype: entity.base.prototype, type: entity.base.type, npc: entity.npc, critter: entity.critter,
       npcFlags: (entity.npc as { flags?: unknown } | undefined)?.flags, critterFlags: (entity.critter as { flags?: unknown } | undefined)?.flags }]))
     if (player.id !== '0' || player.sourcePath !== '16086.json' || !options.progression.supported || options.progression.creationRules) unsupported('explicit neutral player progression is required')
-    const bindings = catalog.actors.map(actor => ({ sourcePath: actor.sourcePath, id: actor.sourcePath === player.sourcePath ? player.id : actor.sourcePath }))
+    const bindings = catalog.actors.map(actor => ({ sourcePath: actor.sourcePath, id: actor.sourcePath === player.sourcePath ? player.id : generatedSources.get(actor.sourcePath)?.id ?? actor.sourcePath }))
+    this.sourceById = new Map(bindings.map(row => [row.id, row.sourcePath]))
+    this.merchants = new Map(declarations.map(row => [row.id, reviewOriginalGaylin(catalog, row.sourcePath)]))
     const initial = initialOriginalSocialState(catalog, bindings)
     this.party = new PartyMembership(initial.partyActors, initial.party)
     this.reaction = new OriginalReaction(initial.reactionActors, initial.reaction)
     this.initialParty = this.party.snapshot(); this.initialReaction = this.reaction.snapshot()
-    this.flags = Object.freeze(catalog.actors.filter(actor => actor.type === 'Npc').map(actor => Object.freeze({ id: actor.sourcePath,
-      npcFlags: originalSocialInt(actor, 'NPC_FLAGS') >>> 0, critterFlags2: originalSocialInt(actor, 'CRITTER_FLAGS2') >>> 0 })).sort((a, b) => a.id.localeCompare(b.id)))
+    this.flags = Object.freeze(catalog.actors.filter(actor => actor.type === 'Npc').map(actor => {
+      const id = generatedSources.get(actor.sourcePath)?.id ?? actor.sourcePath
+      return Object.freeze({ id, npcFlags: this.merchants.get(id)?.copiedNpcFlags ?? originalSocialInt(actor, 'NPC_FLAGS') >>> 0,
+        critterFlags2: originalSocialInt(actor, 'CRITTER_FLAGS2') >>> 0 })
+    }).sort((a, b) => a.id.localeCompare(b.id)))
     this.targets = new Set(options.targetIds)
     if (!this.targets.size || this.targets.size !== options.targetIds.length) unsupported('distinct reviewed dialogue targets are required')
-    this.reviewed = new Map([player.sourcePath, ...this.targets].map(id => [id, deriveReviewedOriginalOrdinaryStats(catalog, id).stats]))
+    this.reviewed = new Map([player.sourcePath, ...this.targets].map(id => [id, this.merchants.get(id)?.stats ?? deriveReviewedOriginalOrdinaryStats(catalog, id).stats]))
     for (const id of this.targets) {
-      const entity = this.entity(id), source = originalSocialActor(catalog, id)
+      const entity = this.entity(id), source = this.source(id)
+      if (this.merchants.has(id)) {
+        if (entity.base.prototype !== source.prototype || entity.base.flags.has('Off') || entity.base.flags.has('Invulnerable') ||
+          !entity.base.flags.has('Dynamic') || !entity.npc?.flags?.has('Generated') || entity.npc.flags.has('Generator')) unsupported('unreviewed generated speaker flags')
+        continue
+      }
       if (source.prototype !== 17256 || source.type !== 'Npc' || entity.base.prototype !== source.prototype ||
         originalSocialReference(source, 'NPC_SUBSTITUTE_INVENTORY') !== null || originalSocialInt(source, 'NPC_AI_DATA') !== 31 ||
         originalSocialInt(source, 'HP_DAMAGE') !== 0 || originalSocialInt(source, 'CRITTER_FATIGUE_DAMAGE') !== 0) unsupported('unreviewed speaker lifecycle or substituted inventory')
@@ -87,9 +120,11 @@ export default class OriginalConversationState implements OriginalConversationWo
     if (!identity || !entity || entity.map.entityManager.entities.get(entity.id) !== entity || entity.sourcePath !== identity.sourcePath ||
       entity.base !== identity.base || entity.base.prototype !== identity.prototype || entity.base.type !== identity.type || entity.npc !== identity.npc || entity.critter !== identity.critter ||
       (entity.npc as { flags?: unknown } | undefined)?.flags !== identity.npcFlags || (entity.critter as { flags?: unknown } | undefined)?.flags !== identity.critterFlags) unsupported(`registered instance or component changed: ${id}`)
+    const binding = this.generated.get(id)
+    if (binding && this.options.validateGeneratedSpeaker?.(binding, entity) !== true) unsupported(`generated speaker lineage changed: ${id}`)
     return entity
   }
-  private source(id: string) { return originalSocialActor(this.options.catalog, id === this.options.player.id ? this.options.player.sourcePath : id) }
+  private source(id: string) { return originalSocialActor(this.options.catalog, this.sourceById.get(id) ?? id) }
   private validatePlayer() {
     this.entity(this.options.player.id)
     const source = this.source(this.options.player.id), view = originalSocialActorView(this.options.catalog, source.sourcePath)
@@ -108,14 +143,19 @@ export default class OriginalConversationState implements OriginalConversationWo
     return result
   }
   private npcStats(id: string) { return this.reviewed.get(id) ?? unsupported(`no reviewed effective stats for ${id}`) }
+  private magicTechAptitude(): number {
+    const value = this.options.originalMagicTechAptitude?.(this.options.player)
+    if (!integer(value) || value < -100 || value > 100) unsupported('reviewed effective original stat16 is required')
+    return value
+  }
   private clock() { return { clockMilliseconds: this.options.clockMs() % 0x100000000 } }
   private reactionFacts(id: string): OriginalReactionFacts {
-    const pc = this.pcStats(), view = originalSocialActorView(this.options.catalog, id)
+    const pc = this.pcStats(), view = originalSocialActorView(this.options.catalog, this.source(id).sourcePath)
     if (view.controller.kind !== 'not-mind-controlled' || originalSocialArray(this.source(id), 'NPC_SHIT_LIST_IDX', 24) !== null || view.flags.spell !== 0) unsupported('controller or hostility effects')
     const npc = this.npcStats(id)
-    if (npc[27] !== 7 || pc[27] !== 0) unsupported('unreviewed racial reaction pair')
+    if (pc[27] !== 0 || npc[27] !== (this.merchants.has(id) ? 2 : 7)) unsupported('unreviewed racial reaction pair')
     return { effectiveBeauty: pc[3]!, beautyExtraordinary: pc[3]! >= 20, beautyReactionModifier: pc[14]!,
-      pcReactionModifierEffects: 'identity', npcRaceIndex: 7, pcRaceIndex: 0, raceAdjustment: 0, reputationAdjustment: 0,
+      pcReactionModifierEffects: 'identity', npcRaceIndex: npc[27]!, pcRaceIndex: 0, raceAdjustment: this.merchants.has(id) ? -10 : 0, reputationAdjustment: 0,
       npcAloof: false, npcMonstrous: false, hostile: false, mindControllerId: null, pcReactionEffects: 'identity', flags: 0 }
   }
   private adjustFacts(id: string, party: PartyMembershipDraft) {
@@ -190,6 +230,17 @@ export default class OriginalConversationState implements OriginalConversationWo
     } }
   }
   leaderId(id: string) { return this.party.leaderId(id) }
+  /** Live source-derived buyer and seller inputs; this does not authorize
+   * stock access, funds, a purchase, or a private trade session. */
+  barterFacts(id: string): OriginalMerchantBarterFacts {
+    const merchant = this.merchants.get(id)
+    if (!merchant || !this.targets.has(id) || ![0, 1, 2].includes(this.options.merchantDifficulty!) || typeof this.options.originalLocalPc !== 'boolean') unsupported('explicit reviewed merchant/difficulty/local-PC facts')
+    this.entity(id)
+    return originalMerchantBuyerFacts(this.options.catalog, this.options.player.sourcePath, this.pcStats(), {
+      difficulty: this.options.merchantDifficulty!, isLocalPc: this.options.originalLocalPc!, retailPriceMultiplier: merchant.retailPriceMultiplier,
+      effectiveReaction: this.reaction.reaction(id, this.options.player.id, this.reactionFacts(id)),
+    })
+  }
   isJilted(id: string) { return this.party.isJilted(id) }
   private flagCandidate(script: ScriptTransactionDraft): PendingFlags {
     let state = this.pendingFlags.get(script)
@@ -290,14 +341,16 @@ export default class OriginalConversationState implements OriginalConversationWo
     const facts = (id: string, dialogueFlags: number): OriginalDialogueFacts => {
       check(id); const pc = this.pcStats(), followers = this.followers(party)
       return { intelligence: pc[4]!, gender: pc[26] as 0 | 1, charisma: pc[7]!, reaction: reaction.reaction(id, pcId, this.reactionFacts(id)),
+        ...(this.options.originalMagicTechAptitude ? { magicTechAptitude: this.magicTechAptitude() } : {}),
         dialogueFlags, met: reaction.met(id, pcId), waiting: party.member(id)!.state === 'waiting', raceIndex: pc[27]!, areaId: this.options.areaId(this.entity(id)),
-        pcAndFollowerItemNames: [pcId, ...followers].flatMap(follower => this.inventoryNames(follower, script)), npcAndSubstituteItemNames: this.inventoryNames(id, script),
+        pcAndFollowerItemNames: [pcId, ...followers].flatMap(follower => this.inventoryNames(follower, script)),
+        npcAndSubstituteItemNames: [id, ...(this.merchants.has(id) ? [this.merchants.get(id)!.substituteId] : [])].flatMap(owner => this.inventoryNames(owner, script)),
         activeFollowers: followers.map(follower => ({ nameId: originalSocialInt(this.source(follower), 'NAME'), mindControlled: false })) }
     }
     const greeting = (id: string): OriginalDialogueGreetingFacts => {
       check(id); const pc = this.pcStats(), npc = this.npcStats(id), pcSource = this.validatePlayer(), name = pcSource.fields.PC_PLAYER_NAME
       if (!name || typeof name !== 'object' || !('kind' in name) || name.kind !== 'string') unsupported('PC_PLAYER_NAME')
-      const view = originalSocialActorView(this.options.catalog, id)
+      const view = originalSocialActorView(this.options.catalog, this.source(id).sourcePath)
       const bad = this.followers(party).some(follower => { const source = this.source(follower), spell = originalSocialInt(source, 'SPELL_FLAGS'), npcFlags = flags.find(row => row.id === follower)!.npcFlags
         return !!(spell & 0x4000) && !(npcFlags & 0x8000) && !(originalSocialInt(source, 'CRITTER_FLAGS') & 8) && !(originalSocialInt(source, 'FLAGS') & 0x102) })
       return { pcGender: pc[26] as 0 | 1, npcGender: npc[26] as 0 | 1, pcDumb: pc[4]! < 5, npcDumb: npc[4]! < 5,

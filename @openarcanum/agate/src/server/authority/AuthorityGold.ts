@@ -5,31 +5,43 @@ import type Manager from '../../shared/entity/Manager'
 import type Entity from '../../shared/entity/Entity'
 import { stageOriginalGoldTransfer, type OriginalGoldPile } from '../trade/OriginalGoldTransfer'
 import { transferOriginalWholeItem } from '../trade/OriginalWholeItemTransfer'
-import InventoryOwnership, { prepareExactWrites, type ItemRecord, type OwnershipSnapshot, type GoldOwnershipUniverse } from './InventoryOwnership'
+import { checkOriginalInventoryInsertion, type OriginalInventoryInsertHost } from '../trade/OriginalInventoryGrid'
+import InventoryOwnership, { prepareExactWrites, type ItemRecord, type OwnershipSnapshot, type GoldOwnershipUniverse, type OwnershipTransaction } from './InventoryOwnership'
 import AuthoritySectorPlacement from './AuthoritySectorPlacement'
 import { authorityMapId, authorityMaps, sameAuthorityWorld } from './AuthorityWorldScope'
 import { exactKeys, integer, position, validPosition, type AuthorityEntity, type ItemEntity, type OwnWrite, type Position, type Transaction } from './AuthorityTypes'
 
 export interface GoldBirth { readonly id: string; readonly sequence: number; readonly prototypeId: 9076; readonly mapId: string; readonly location: Position }
 export interface GoldSnapshot { version: 1; allocator: number; births: GoldBirth[]; quantities: { id: string; quantity: number }[]; caches: { id: string; goldId: string | null }[] }
-export interface AuthorityGoldOptions {
+interface AuthorityGoldCommonOptions {
   readonly ownership: InventoryOwnership
   readonly factory: Pick<Manager, 'stageEntity' | 'prepareStagedEntities'>
   readonly template: { readonly basicPrototypeId: 9056; readonly prototypeId: 9076; readonly raw: unknown }
   /** Explicit approved initial piles; no source inventory or funds are seeded. */
   readonly existingIds: readonly string[]
-  /** Explicit modern owned list-cell policy, not native icon/grid placement. */
-  readonly insertionProfile: 'owned-single-cell-v1'
   readonly recipientIds: readonly string[]
   readonly lifecycle: () => ScriptItemLifecycle
   invokeHook(point: 4 | 21 | 32, itemId: string, triggererId: string, extraId: string | null,
     draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): boolean
 }
+export interface OriginalGoldGridHost {
+  /** Resolve source-backed, lazy reads against this same draft. */
+  insertionHost(itemId: string, recipientId: string, draft: ScriptTransactionDraft): OriginalInventoryInsertHost
+  /** Validate the complete restored/live candidate, not the live objects in
+   * place of saved inventory locations. Must finish synchronously. */
+  validateOwnership(snapshot: Readonly<OwnershipSnapshot>, records: ReadonlyMap<string, ItemRecord>): void
+  /** Native NPC_FLAGS CheckWield is staged by the central social participant. */
+  stageNpcCheckWield(holderId: string, draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): void
+}
+export type AuthorityGoldOptions = AuthorityGoldCommonOptions & (
+  Readonly<{ insertionProfile: 'owned-single-cell-v1'; originalGrid?: never }> |
+  Readonly<{ insertionProfile: 'original-grid-v1'; originalGrid: OriginalGoldGridHost }>
+)
 export interface PreparedGoldRestore {
   readonly universe: GoldOwnershipUniverse
   readonly registration: StagedEntityRegistration | (Transaction & { readonly entityRegistry?: ReadonlyMap<string, Entity>; publish(): void; preflight(): void })
-  readonly ownership: Transaction
-  readonly currency: Transaction
+  readonly ownership: OwnershipTransaction
+  readonly currency: OwnershipTransaction
   getObject(id: string): ScriptObject | null | undefined
   /** Release only newly staged/unregistered resources after rejection. */
   discard(): void
@@ -38,7 +50,7 @@ interface BirthRecord { readonly declaration: GoldBirth; readonly record: ItemRe
 interface Proof { readonly base: ItemEntity['base']; readonly item: ItemEntity['item']; readonly gold: NonNullable<ItemEntity['gold']>; readonly spell: ItemEntity['spell']; readonly itemFlags: object; readonly flags: string; readonly fields: string; readonly baseFlags: string }
 interface Candidate {
   quantities: Map<string, number>; caches: Map<string, string | null>; births: Map<string, BirthRecord>; retained: Map<string, BirthRecord>; allocator: number
-  allocations: StagedEntityAllocation[]; ownership: Transaction; registration?: PreparedGoldRestore['registration']; currency?: Transaction; sealed: boolean; applied: boolean
+  allocations: StagedEntityAllocation[]; ownership: OwnershipTransaction; registration?: PreparedGoldRestore['registration']; currency?: OwnershipTransaction; sealed: boolean; applied: boolean
 }
 const MAX = 0x7fffffff, MAX_BIRTHS = 65536
 function fail(message: string): never { throw Object.assign(new Error(`Original Gold: ${message}`), { code: 'UNSUPPORTED_OPERATION' }) }
@@ -67,9 +79,12 @@ export default class AuthorityGold {
   private allocator = 1
   constructor(private readonly options: AuthorityGoldOptions) {
     this.ownership = options.ownership
+    const original = options.insertionProfile === 'original-grid-v1'
     if (options.template.basicPrototypeId !== 9056 || options.template.prototypeId !== 9076 ||
-      options.insertionProfile !== 'owned-single-cell-v1' || !Array.isArray(options.recipientIds) ||
-      new Set(options.recipientIds).size !== options.recipientIds.length || options.recipientIds.some(id => !['Pc', 'Container'].includes(this.ownership.owners.get(id)?.entity.base.type ?? '')) ||
+      !original && options.insertionProfile !== 'owned-single-cell-v1' ||
+      original && (!options.originalGrid || typeof options.originalGrid.insertionHost !== 'function' || typeof options.originalGrid.validateOwnership !== 'function' || typeof options.originalGrid.stageNpcCheckWield !== 'function') ||
+      !Array.isArray(options.recipientIds) || new Set(options.recipientIds).size !== options.recipientIds.length ||
+      options.recipientIds.some(id => !(original ? ['Pc', 'Npc', 'Container'] : ['Pc', 'Container']).includes(this.ownership.owners.get(id)?.entity.base.type ?? '')) ||
       !Array.isArray(options.existingIds) || new Set(options.existingIds).size !== options.existingIds.length) fail('invalid reviewed Gold template/profile')
     this.recipients = new Set(options.recipientIds)
     for (const id of options.existingIds) {
@@ -80,6 +95,9 @@ export default class AuthorityGold {
     this.ownership.bindGoldProfile(entity => this.reviewGold(entity), (id, holderId, draft) => {
       const candidate = this.candidate(draft)
       if (holderId && candidate.caches.get(holderId) === id) candidate.caches.set(holderId, null)
+    })
+    if (options.insertionProfile === 'original-grid-v1') this.ownership.bindOriginalGoldGrid(options.recipientIds, (snapshot, records) => {
+      if (options.originalGrid.validateOwnership(snapshot, records) !== undefined) fail('original grid validation must finish synchronously')
     })
     for (const [id, owner] of this.ownership.owners) if (['Pc', 'Npc'].includes(owner.entity.base.type) && Object.hasOwn(owner.component, 'goldId')) {
       this.cacheOwners.set(id, owner.entity)
@@ -164,15 +182,34 @@ export default class AuthorityGold {
     this.candidates.set(draft, candidate)
     this.pending.add(candidate)
     const pending = candidate
+    let registrationApplied = false, ownershipApplied = false, currencyApplied = false
+    const preflightRollback = () => {
+      if (!registrationApplied && !ownershipApplied && !currencyApplied) return
+      // Check the entire coordinated group before restoring any reference.
+      // Otherwise a superseded inventory/registry could reject only after the
+      // independent quantity, cache or allocator writes had already rewound.
+      pending.registration!.preflight()
+      if (currencyApplied) pending.currency!.preflight(true)
+      if (ownershipApplied) pending.ownership.preflight(true)
+    }
+    const rollback = () => {
+      if (!registrationApplied && !ownershipApplied && !currencyApplied) return
+      preflightRollback()
+      if (currencyApplied) { pending.currency!.rollback(); currencyApplied = false }
+      if (ownershipApplied) { pending.ownership.rollback(); ownershipApplied = false }
+      if (registrationApplied) { pending.registration!.rollback(); registrationApplied = false }
+      pending.applied = false
+    }
     draft.enlist({ apply: () => {
       if (!pending.sealed || !pending.currency || !pending.registration) fail('currency draft not finalized')
       pending.registration.preflight()
-      try { pending.registration.apply(); pending.ownership.apply(); pending.currency.apply(); pending.applied = true; this.validateCurrent() }
-      catch (error) { pending.currency.rollback(); pending.ownership.rollback(); pending.registration.rollback(); throw error }
-    }, rollback: () => {
-      if (!pending.applied) return
-      pending.currency!.rollback(); pending.ownership.rollback(); pending.registration!.rollback(); pending.applied = false
-    }, publish: () => { pending.registration?.publish(); this.pending.delete(pending) }, discard: () => this.discard(pending) })
+      try {
+        pending.registration.apply(); registrationApplied = true
+        pending.ownership.apply(); ownershipApplied = true
+        pending.currency.apply(); currencyApplied = true
+        this.validateCurrent(); pending.applied = true
+      } catch (error) { rollback(); throw error }
+    }, rollback, preflightRollback, publish: () => { pending.registration?.publish(); this.pending.delete(pending) }, discard: () => this.discard(pending) })
     return candidate
   }
 
@@ -226,6 +263,21 @@ export default class AuthorityGold {
       checkInsert: (_item, recipient) => {
         const owner = this.ownership.owners.get(recipient)
         if (!owner || !this.recipients.has(recipient)) return { code: 2 }
+        if (this.options.insertionProfile === 'original-grid-v1') {
+          const source = this.options.originalGrid.insertionHost(id, recipient, draft)
+          if (!source || source.itemId !== id || source.itemType !== 'Gold' || source.holderType !== owner.entity.base.type) fail('original Gold insertion source identity changed')
+          return checkOriginalInventoryInsertion({ itemId: source.itemId, itemType: source.itemType, holderType: source.holderType,
+            keyRingPresent: () => source.keyRingPresent(), readCurrentWeight: () => source.readCurrentWeight(),
+            readIncomingWeight: () => source.readIncomingWeight(), readCarryCapacity: () => source.readCarryCapacity(),
+            readMagicTechComplexity: () => source.readMagicTechComplexity(), readBackgroundId: () => source.readBackgroundId(),
+            findMatchingStack: () => {
+              // A null CRITTER_GOLD cache must not hide an existing matching
+              // inventory pile. Native merges and destroys the incoming object;
+              // that low-level lifecycle path is outside this insertion host.
+              if (source.findMatchingStack() !== null) fail('matching Gold stack requires reviewed native merge')
+              return null
+            }, readEntries: () => source.readEntries(), readIncomingFootprint: () => source.readIncomingFootprint() })
+        }
         const code = this.ownership.goldInsertionCode(recipient, draft)
         if (code) return { code }
         const entries = this.ownership.ownedEntries(recipient, draft), used = new Set(entries.map(row => row.slot)), limit = owner.entity.base.type === 'Container' ? 960 : 120
@@ -237,8 +289,12 @@ export default class AuthorityGold {
       remove: () => fail('unexpected held Gold removal'), pickup() {},
       insert: (item, recipient, slot) => {
         if (this.selected(recipient, draft)) fail('new Gold requires reviewed normal stack merge before insertion')
-        this.ownership.stageGoldTransfer(item, recipient, slot, draft)
+        if (this.options.insertionProfile === 'original-grid-v1') {
+          this.ownership.stageGoldTransfer(item, recipient, this.ownership.ownedEntries(recipient, draft).length, draft, slot)
+        } else this.ownership.stageGoldTransfer(item, recipient, slot, draft)
         if (this.cacheOwners.has(recipient)) candidate.caches.set(recipient, item)
+        if (this.options.insertionProfile === 'original-grid-v1' && this.ownership.owners.get(recipient)?.entity.base.type === 'Npc' &&
+          this.options.originalGrid.stageNpcCheckWield(recipient, draft, invocation) !== undefined) fail('NPC insertion maintenance must finish synchronously')
         const result = this.options.invokeHook(21, item, recipient, null, draft, invocation)
         if (typeof result !== 'boolean') fail('InsertItem21 returned asynchronously')
       }, cancelDecay() {}, scheduleDecay() {} }, record.entity.sourcePath, ownerId)
@@ -291,7 +347,7 @@ export default class AuthorityGold {
     candidate.sealed = true
   }
 
-  private currencyTransaction(candidate: Pick<Candidate, 'quantities' | 'caches' | 'births' | 'retained' | 'allocator'>): Transaction {
+  private currencyTransaction(candidate: Pick<Candidate, 'quantities' | 'caches' | 'births' | 'retained' | 'allocator'>): OwnershipTransaction {
     const writes: OwnWrite[] = [], records = this.records(candidate as Candidate)
     const identities = [...records].map(([id, record]) => ({ id, record, ecsId: record.entity.id }))
     const owners = [...this.cacheOwners].map(([id, entity]) => ({ id, entity, component: entity.critter }))
@@ -365,8 +421,8 @@ export default class AuthorityGold {
           const owner = this.ownership.owners.get(item.parent), type = owner?.entity.base.type
           const entries = ownership.owners.find(row => row?.id === item.parent)?.items
           const entry = Array.isArray(entries) ? entries.find(row => row?.id === id) : undefined
-          if (!this.recipients.has(item.parent) || !['Pc', 'Container'].includes(type ?? '') || !entry || !integer(entry.slot) ||
-            entry.slot < 0 || entry.slot >= (type === 'Pc' ? 120 : 960)) fail('born Gold ownership has no reachable declared insertion slot')
+          if (!this.recipients.has(item.parent) || !(this.options.insertionProfile === 'original-grid-v1' ? ['Pc', 'Npc', 'Container'] : ['Pc', 'Container']).includes(type ?? '') || !entry || !integer(entry.slot) ||
+            entry.slot < 0 || entry.slot >= (this.options.insertionProfile === 'original-grid-v1' ? 1024 : type === 'Container' ? 960 : 120)) fail('born Gold ownership has no reachable declared insertion slot')
         }
       }
       for (const row of value.quantities) {
