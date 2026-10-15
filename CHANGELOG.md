@@ -13,6 +13,14 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-15
 
+- Bind Gold to real retained ECS objects, authoritative inventory ownership, scoped cached references and editable TypeScript APIs. Implement original hasGold2/adjustGold35 semantics, signed overflow faults and private quantity invalidation.
+- Add staged entity allocation/registration and explicit transaction resource disposal so failed preparation, stale candidates and unused restores release IDs/pool reservations without publishing partial objects.
+- Save currency births, quantities, caches and allocator state in schema20/rules v26. Restore the candidate item universe through equipment, carrying weight, timer-target and AI registry validation; retain inactive future births and exact replay identities.
+- Recover original Gold cache handles through the converter's ownership graph, preserving null/omitted values. Verify original loader/script behavior with read-only Ghidra exports and unchanged-input witnesses.
+- Add an owned currency workshop with grants, transfers, full-pile spending and recreation. Creation uses an explicit scoped modern single-cell policy; original grid binding, legitimate starting funds and playable merchant sessions remain unfinished.
+- Validate all 1,730 Node tests, 118 rendered UI cases / 1,017 assertions, strict TS7 checks for 672 authored files and production builds, including all 2,399 local original scripts. Native currency and workshop regressions pass; currency preserves exact quantities/identities through a fresh authority session. Review fixes cover unapproved recipients/slots, live zero quantities, partial entity cleanup and client Gold carrying metadata.
+- Recheck the original Sogg slice through 88 native inputs for dialogue, orders, source motion, travel and same/fresh-host restoration. Currency, workshop and Sogg runs report zero application errors or failed asset requests and pass host cleanup. Original files remain unchanged.
+
 - Add original barter pricing rules for identification/worth, Haggle, eligibility, retail markup, reaction and exact integer rounding, with explicit overflow rejection.
 - Add source-ordered whole-item and gold settlement kernels with typed draft capabilities, captured source quantities, fresh recipient resolution, retained exhaustion and normal created-Gold insertion. Runtime Gold allocation/checkpoints and playable merchant sessions remain unfinished.
 - Add a revocable synchronous ScriptDraft guard so caught orchestration faults cannot commit partial effects; consume rejected async preparation results. Correct an inventory publication regression to cover an interleaved idle snapshot deterministically.

@@ -54,6 +54,16 @@ test('unknown bundled module names and path-like selections fail explicitly', ()
   }
 })
 
+test('currency workshop uses only its generated owned module and disables retail GUI loading', () => {
+  withEnvironment({ OPENARCANUM_MODULE: 'economy-workshop', OPENARCANUM_DATA_PATH: '/unrelated-retail', OPENARCANUM_SCRIPT_MANIFEST: '/unrelated/scripts/manifest.json' }, () => {
+    const config = projectConfig(), directory = path.join(root, 'local-data/owned-economy-workshop')
+    assert.equal(config.moduleId, 'economy-workshop'); assert.equal(config.developmentMap, 'Inventory workshop')
+    assert.equal(config.dataPath, path.join(directory, 'data')); assert.equal(config.moduleManifestPath, path.join(directory, 'module.json'))
+    assert.equal(config.scriptManifestPath, path.join(directory, 'data/scripts/manifest.json')); assert.equal(config.authoredGui, false)
+    assert.equal(config.checkpointPath, path.join(root, 'local-data/saves/economy-workshop.json'))
+  })
+})
+
 test('an explicit development map preserves its original name while bundled modules keep their own selection', () => {
   const name = 'Shrouded Hills-Panarii Temple Lev 1'
   withEnvironment({ OPENARCANUM_MODULE: undefined, OPENARCANUM_DEVELOPMENT_MAP: name }, () => {

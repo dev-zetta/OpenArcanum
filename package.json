@@ -20,6 +20,7 @@
     "start": "npm run build && node scripts/electron-launch.cts",
     "start:built": "node scripts/electron-launch.cts",
     "start:workshop": "npm run build && node scripts/workshop-launch.cts",
+    "start:economy": "npm run build && node scripts/economy-launch.cts",
     "smoke": "node scripts/electron-launch.cts --smoke",
     "smoke:game": "node scripts/electron-launch.cts --smoke-game",
     "smoke:workshop": "node scripts/workshop-launch.cts --smoke-game",

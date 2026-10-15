@@ -55,7 +55,7 @@ export interface ScriptEngineOptions {
   initialFlags?: Readonly<Record<string, Readonly<Record<number, 0 | 1>>>>
 }
 interface PendingPresentation { effect: ScriptPresentation; recipientId?: string | null }
-interface Execution { candidate: ScriptSnapshot; effects: PendingPresentation[]; teleports: ScriptTravelWrite[]; dialogues: ScriptDialogueRequest[]; participants: PreparedScriptParticipant[]; steps: number; depth: number; source: SourceLocation; draft?: ScriptTransactionDraft; operation?: <T>(action: () => T) => T }
+interface Execution { candidate: ScriptSnapshot; effects: PendingPresentation[]; teleports: ScriptTravelWrite[]; dialogues: ScriptDialogueRequest[]; participants: PreparedScriptParticipant[]; steps: number; depth: number; source: SourceLocation; draft?: ScriptTransactionDraft; restoreObject?: (id: string) => ScriptObject | null; operation?: <T>(action: () => T) => T }
 const own = (value: object, key: PropertyKey): boolean => Object.hasOwn(value, key)
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const unsafeKey = (key: string): boolean => ['__proto__', 'constructor', 'prototype'].includes(key)
@@ -71,9 +71,16 @@ const integer = (value: number, min = 0, max = Number.MAX_SAFE_INTEGER): number 
 const int32 = (value: number): number => { integer(value, Number.MIN_SAFE_INTEGER); return value | 0 }
 const slot = (value: number, maximum: number): number => integer(value, 0, maximum)
 const captureParticipant = (participant: PreparedScriptParticipant): PreparedScriptParticipant => {
-  const apply = participant?.apply, rollback = participant?.rollback, publish = participant?.publish
-  if (typeof apply !== 'function' || typeof rollback !== 'function' || publish !== undefined && typeof publish !== 'function') throw new ScriptError('INVALID_EFFECT', 'Expected a reversible prepared host participant')
-  return Object.freeze({ apply: apply.bind(participant), rollback: rollback.bind(participant), ...(publish ? { publish: publish.bind(participant) } : {}) })
+  const apply = participant?.apply, rollback = participant?.rollback, publish = participant?.publish, discard = participant?.discard
+  if (typeof apply !== 'function' || typeof rollback !== 'function' || publish !== undefined && typeof publish !== 'function' || discard !== undefined && typeof discard !== 'function') throw new ScriptError('INVALID_EFFECT', 'Expected a reversible prepared host participant')
+  return Object.freeze({ apply: apply.bind(participant), rollback: rollback.bind(participant), ...(publish ? { publish: publish.bind(participant) } : {}), ...(discard ? { discard: discard.bind(participant) } : {}) })
+}
+function discardParticipants(participants: readonly PreparedScriptParticipant[]): { failed: boolean; error?: unknown } {
+  let failed = false, error: unknown
+  for (const participant of [...participants].reverse()) {
+    try { participant.discard?.() } catch (cause) { if (!failed) { failed = true; error = cause } }
+  }
+  return { failed, error }
 }
 export function validateMessage(text: unknown, targetId?: unknown): asserts text is string {
   if (typeof text !== 'string' || !text.trim() || text.length > 4096 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text) ||
@@ -141,6 +148,7 @@ export default class ScriptEngine {
   private phase: 'idle' | 'preparing' | 'applying' | 'rolling-back' | 'publishing' = 'idle'
   private readonly baselineOff = new Map<string, boolean>()
   private readonly schemas = new Map<string, DataSchema>()
+  private readonly pendingDiscards = new Set<() => void>()
   readonly host: ScriptHost
   readonly resolver: ScriptResolver
   private readonly symbols: ScriptSymbols
@@ -165,6 +173,8 @@ export default class ScriptEngine {
   dispose(): void {
     if (this.disposed) return
     this.assertIdle()
+    for (const discard of this.pendingDiscards) discard()
+    this.pendingDiscards.clear()
     this.disposed = true
     this.revision++
     this.state = { version: 1, contentIdentity: this.state.contentIdentity, clockMs: 0,
@@ -245,14 +255,14 @@ export default class ScriptEngine {
       variable: id => reference(false, id), flag: id => reference(true, id),
       variables: aliases(false, symbols.variables), flags: aliases(true, symbols.flags) }
   }
-  private object(id?: string | null, draft?: ScriptTransactionDraft): ScriptObject | null {
+  private object(id?: string | null, draft?: ScriptTransactionDraft, restoreObject?: (id: string) => ScriptObject | null): ScriptObject | null {
     if (id === undefined || id === null) return null
-    const object = this.host.getObject(key(id), draft)
+    const object = restoreObject ? restoreObject(key(id)) : this.host.getObject(key(id), draft)
     if (!object || object.id !== id) throw new ScriptError('OBJECT_NOT_FOUND', `Script target ${id} is unavailable`)
     const copy = { ...object, ...(object.location ? { location: Object.freeze([...object.location]) as readonly [number, number] } : {}) }
     return Object.freeze(copy)
   }
-  private invocation(raw: unknown, draft?: ScriptTransactionDraft): ScriptInvocation {
+  private invocation(raw: unknown, draft?: ScriptTransactionDraft, restoreObject?: (id: string) => ScriptObject | null): ScriptInvocation {
     if (!record(raw) || typeof raw.scriptId !== 'string' ||
       Object.keys(raw).some(name => !['scriptId', 'entryLine', 'attachmentId', 'attachmentPoint', 'triggererId', 'attacheeId', 'extraId', 'playerId'].includes(name)) ||
       [raw.triggererId, raw.attacheeId, raw.extraId, raw.playerId].some(value => value !== undefined && value !== null && typeof value !== 'string') ||
@@ -261,7 +271,7 @@ export default class ScriptEngine {
     this.definition(invocation.scriptId); integer(invocation.entryLine ?? 0, 0, 1000000)
     if (invocation.attachmentId !== undefined) key(invocation.attachmentId)
     if (invocation.attachmentPoint !== undefined) integer(invocation.attachmentPoint, 0, 35)
-    for (const id of [invocation.triggererId, invocation.attacheeId, invocation.extraId, invocation.playerId]) this.object(id, draft)
+    for (const id of [invocation.triggererId, invocation.attacheeId, invocation.extraId, invocation.playerId]) this.object(id, draft, restoreObject)
     return Object.fromEntries(Object.entries(invocation).filter(([, value]) => value !== undefined)) as unknown as ScriptInvocation
   }
   prepare(invocation: ScriptInvocation): PreparedScriptTransaction {
@@ -278,7 +288,7 @@ export default class ScriptEngine {
       capability.assertHealthy()
       if (runDefault !== undefined && typeof runDefault !== 'boolean') throw new ScriptError('INVALID_FLOW', 'Script preparation must complete synchronously with a boolean or no result')
       return this.transaction(execution, runDefault ?? false, capability, expectedRevision, previous)
-    } catch (error) { throw this.diagnostic(error, execution.source) }
+    } catch (error) { discardParticipants(execution.participants); throw this.diagnostic(error, execution.source) }
     finally { capability.revoke(); this.phase = 'idle' }
   }
   /** Dialogue effects and negative SCR continuations share one candidate. A
@@ -469,7 +479,8 @@ export default class ScriptEngine {
       // Capability checks apply to the requested target even for equal-valued
       // writes. Preparing is side-effect free; the real transaction applies the
       // eventual changed writes only after the entire script succeeds.
-      this.host.prepareObjectWrites([{ targetId: resolved.id, off: next }])
+      const probe = captureParticipant(this.host.prepareObjectWrites([{ targetId: resolved.id, off: next }]))
+      probe.discard?.()
       if (!this.baselineOff.has(resolved.id)) this.baselineOff.set(resolved.id, this.host.isOff(resolved.id))
       candidate.off[resolved.id] = next
     }
@@ -505,9 +516,32 @@ export default class ScriptEngine {
       if (!this.host.items || typeof this.host.items.destroyNamed !== 'function') throw new ScriptError('UNSUPPORTED_OPERATION', 'Named item destruction is unavailable')
       if (this.host.items.destroyNamed(nameId, owner.id, execution.draft!, lifecycleInvocation) !== undefined) throw new ScriptError('INVALID_EFFECT', 'Named item destruction must finish synchronously without a result')
     })
+    const goldAmount = (value: ScriptOperand | undefined): number => lifecycle(() => {
+      const target = requireObject(value)
+      if (!this.host.currency) throw new ScriptError('UNSUPPORTED_OPERATION', 'Gold inventory is unavailable')
+      return integer(this.host.currency.amount(target.id, execution.draft), 0, 2147483647)
+    })
+    const adjustGold = (value: ScriptOperand | undefined, delta: number): void => lifecycle(() => {
+      integer(delta, -2147483648, 2147483647)
+      const target = singleObject(value)
+      if (!target || delta === 0) return
+      if (delta === -2147483648) throw new ScriptError('ARITHMETIC_OVERFLOW', 'Gold debit exceeds the signed 32-bit range')
+      if (!this.host.currency) throw new ScriptError('UNSUPPORTED_OPERATION', 'Gold inventory is unavailable')
+      if (this.host.currency.adjust(target.id, delta, execution.draft!, lifecycleInvocation) !== undefined) throw new ScriptError('INVALID_EFFECT', 'Gold adjustment must finish synchronously without a result')
+    })
     const game: ServerGameApi = {
       actions: {} as ServerGameApi['actions'], conditions: {} as ServerGameApi['conditions'],
       destroy, destroyItemNamed: (name, owner) => destroyNamed(name, owner, true),
+      goldAmount,
+      hasGold: (target, amount) => lifecycle(() => { integer(amount, -2147483648, 2147483647); return target !== null && goldAmount(target) >= amount }),
+      adjustGold,
+      transferGold: (from, to, amount) => lifecycle(() => {
+        integer(amount, 0, 2147483647)
+        const payer = requireObject(from), recipient = requireObject(to)
+        if (amount === 0) return
+        if (!this.host.currency) throw new ScriptError('UNSUPPORTED_OPERATION', 'Gold inventory is unavailable')
+        if (this.host.currency.transfer(payer.id, recipient.id, amount, execution.draft!, lifecycleInvocation) !== undefined) throw new ScriptError('INVALID_EFFECT', 'Gold transfer must finish synchronously without a result')
+      }),
       isDestroyed: target => lifecycle(() => {
         const resolved = singleObject(target)
         if (!resolved) return false
@@ -585,6 +619,7 @@ export default class ScriptEngine {
         case 'doNothing': return
         case 'destroy': return destroy(args[0])
         case 'destroyItemNamed': return destroyNamed(args[0], args[1])
+        case 'adjustGold': return lifecycle(() => adjustGold(args[0], number(args[1])))
         case 'dialog': return game.startDialogue(number(args[0]))
         case 'removeThisScript': return attachmentContext.remove()
         case 'changeThisScriptToScript': return attachmentContext.replace(`${moduleId}:${number(args[0])}`)
@@ -638,9 +673,10 @@ export default class ScriptEngine {
         }
         case 'objIsSwitchedOff':
         case 'objIsNamed':
+        case 'hasGold':
         case 'objJilted': {
           const set = objectSet(args[0]), count = set.filter(object => name === 'objIsSwitchedOff' ? off(object) :
-            name === 'objJilted' ? game.isJilted(object) : game.isNamed(object, number(args[1]))).length
+            name === 'objJilted' ? game.isJilted(object) : name === 'hasGold' ? goldAmount(object) >= number(args[1]) : game.isNamed(object, number(args[1]))).length
           const any = args[0] && typeof args[0] === 'object' && 'kind' in args[0] && args[0].kind === 'selection' && args[0].any
           return count > 0 && (any || count === set.length)
         }
@@ -699,13 +735,14 @@ export default class ScriptEngine {
       }
     })
   }
-  prepareRestore(document: unknown): PreparedScriptTransaction {
+  prepareRestore(document: unknown, restoreObject?: (id: string) => ScriptObject | null): PreparedScriptTransaction {
     return this.prepareExecution({ scriptId: 'engine:restore', line: 0 }, execution => {
-      this.validateSnapshot(document)
+      this.validateSnapshot(document, restoreObject)
+      execution.restoreObject = restoreObject
       execution.candidate = structuredClone(document)
     })
   }
-  private validateSnapshot(document: unknown): asserts document is ScriptSnapshot {
+  private validateSnapshot(document: unknown, restoreObject?: (id: string) => ScriptObject | null, draft?: ScriptTransactionDraft): asserts document is ScriptSnapshot {
     validateJson(document)
     if (!record(document) || Object.keys(document).sort().join(',') !== ['version', 'contentIdentity', 'clockMs', 'rng', 'nextCall', 'shared', 'players', 'attachments', 'data', 'off', 'scheduled'].sort().join(',') || document.version !== 1 || document.contentIdentity !== this.resolver.contentIdentity || !record(document.shared) ||
       !record(document.players) || !record(document.attachments) || !record(document.data) || !record(document.off) || !Array.isArray(document.scheduled)) throw new ScriptError('INVALID_SNAPSHOT', 'Invalid or incompatible script checkpoint')
@@ -726,7 +763,7 @@ export default class ScriptEngine {
     for (const id of Object.keys(document.data)) this.definition(id)
     validateStore(document.shared, 'shared')
     for (const [id, store] of Object.entries(document.players)) {
-      if (this.object(id)?.type !== 'Pc') throw new ScriptError('INVALID_SNAPSHOT', 'PC state belongs to a non-PC object')
+      if (this.object(id, draft, restoreObject)?.type !== 'Pc') throw new ScriptError('INVALID_SNAPSHOT', 'PC state belongs to a non-PC object')
       validateStore(store, 'player')
     }
     for (const [id, data] of Object.entries(document.data)) {
@@ -739,12 +776,12 @@ export default class ScriptEngine {
       const definition = attachment.scriptId ? this.definition(attachment.scriptId) : undefined
       integer(attachment.flags as number, 0, 0xffffffff); attachment.counters.forEach(value => integer(value as number, 0, 255)); this.validateData(attachment.data, definition?.attachmentSchema)
     }
-    for (const [id, off] of Object.entries(document.off)) { this.object(id); if (typeof off !== 'boolean') throw new ScriptError('INVALID_SNAPSHOT', 'Invalid object Off state') }
+    for (const [id, off] of Object.entries(document.off)) { this.object(id, draft, restoreObject); if (typeof off !== 'boolean') throw new ScriptError('INVALID_SNAPSHOT', 'Invalid object Off state') }
     const seen = new Set<string>()
     if (document.scheduled.length > 4096) throw new ScriptError('INVALID_SNAPSHOT', 'Too many scheduled calls')
     for (const call of document.scheduled) {
       if (!record(call) || typeof call.id !== 'string' || !/^call:[1-9][0-9]*$/.test(call.id) || seen.has(call.id) || Number(call.id.slice(5)) >= (document.nextCall as number)) throw new ScriptError('INVALID_SNAPSHOT', 'Invalid scheduled call identity')
-      seen.add(call.id); integer(call.dueMs as number); this.invocation(call.invocation)
+      seen.add(call.id); integer(call.dueMs as number); this.invocation(call.invocation, draft, restoreObject)
     }
   }
   private transaction(execution: Execution, runDefault: boolean,
@@ -754,8 +791,9 @@ export default class ScriptEngine {
     // prepare() recursively from a session's apply() would lose those effects.
     const dialogue = execution.dialogues.length ? this.host.prepareDialogues?.(structuredClone(execution.dialogues), capability.draft) : undefined
     if (execution.dialogues.length && !dialogue) throw new ScriptError('UNSUPPORTED_OPERATION', 'Original dialogue is unavailable')
+    if (dialogue) execution.participants.push(captureParticipant(dialogue))
     capability.assertHealthy(); capability.revoke()
-    this.validateSnapshot(execution.candidate)
+    this.validateSnapshot(execution.candidate, execution.restoreObject, capability.draft)
     // A handler may have retained a context/reference. Its later writes cannot
     // change this already prepared candidate, requests or private messages.
     const candidate = structuredClone(execution.candidate), effects = structuredClone(execution.effects)
@@ -766,11 +804,13 @@ export default class ScriptEngine {
       const off = own(candidate.off, id) ? candidate.off[id] : this.baselineOff.get(id)!
       if (this.host.isOff(id) !== off) writes.push({ targetId: id, off })
     }
-    const host: PreparedHostWrites = this.host.prepareObjectWrites(writes)
+    const host = captureParticipant(this.host.prepareObjectWrites(writes))
+    execution.participants.unshift(host)
     const travel = teleports.length ? this.host.prepareTeleports?.(teleports, writes, capability.draft) : undefined
+    if (travel) execution.participants.splice(1, 0, captureParticipant(travel))
     if (teleports.length && !travel) throw new ScriptError('UNSUPPORTED_OPERATION', 'World travel is unavailable')
     this.host.finalizeDraft?.(capability.draft)
-    const participants = [host, ...(travel ? [travel] : []), ...execution.participants, ...(dialogue ? [dialogue] : [])].map(captureParticipant)
+    const participants = execution.participants.map(captureParticipant)
     const started: PreparedScriptParticipant[] = []
     const rollbackParticipants = (): { failed: boolean; error?: unknown } => {
       let failed = false, error: unknown
@@ -780,20 +820,27 @@ export default class ScriptEngine {
       return { failed, error }
     }
     let status: 'prepared' | 'committed' | 'rolled-back' = 'prepared', flushed = false
+    const discard = () => { discardParticipants(participants); this.pendingDiscards.delete(discard) }
+    this.pendingDiscards.add(discard)
     const publicationErrors: { code: 'PUBLICATION_FAILED'; message: string }[] = []
     const transaction: PreparedScriptTransaction = {
       runDefault, candidate: structuredClone(candidate), objectWrites: structuredClone(writes), teleportWrites: structuredClone(teleports), dialogueRequests: structuredClone(dialogues),
       get publicationErrors() { return Object.freeze(publicationErrors.map(error => Object.freeze({ ...error }))) },
       commit: () => {
         this.assertIdle()
-        if (status !== 'prepared' || this.revision !== expectedRevision) throw new ScriptError('STALE_TRANSACTION', 'Script transaction is no longer current')
+        if (status !== 'prepared' || this.revision !== expectedRevision) {
+          if (status === 'prepared') { status = 'rolled-back'; discard() }
+          throw new ScriptError('STALE_TRANSACTION', 'Script transaction is no longer current')
+        }
         this.phase = 'applying'
         try {
           for (const participant of participants) { started.push(participant); participant.apply() }
           this.state = structuredClone(candidate); this.revision++; status = 'committed'
+          this.pendingDiscards.delete(discard)
         } catch (error) {
           this.phase = 'rolling-back'
           rollbackParticipants(); status = 'rolled-back' // Preserve the original application error; never retry partial host application.
+          discard()
           throw error
         } finally { this.phase = 'idle' }
       },
@@ -806,9 +853,11 @@ export default class ScriptEngine {
           try {
             const restored = rollbackParticipants()
             this.state = previous; this.revision++; status = 'rolled-back'
+            discard()
             if (restored.failed) throw restored.error
           } finally { this.phase = 'idle' }
         }
+        if (status === 'prepared') discard()
         status = 'rolled-back'
       },
       flushEffects: () => {

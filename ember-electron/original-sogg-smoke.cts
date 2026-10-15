@@ -156,7 +156,7 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
     return rows[0]
   }
   function assertWaiting(document: RendererValue) {
-    check(document.version === 19 && member(document)?.state === 'waiting' && member(document).leaderId === '0' &&
+    check(document.version === 20 && member(document)?.state === 'waiting' && member(document).leaderId === '0' &&
       document.originalSocial.party.leaders.find((row: RendererValue) => row.id === '0')?.followers.length === 0, 'Checkpoint lost retained waiting membership')
     check(document.originalSocial.reaction.npcs.find((row: RendererValue) => row.id === SOGG)?.slots[0]?.pcId === null, 'Checkpoint serialized an open private conversation')
     check((document.originalSocial.flags.find((row: RendererValue) => row.id === SOGG)?.npcFlags & 8) !== 0, 'Checkpoint lost the authoritative source Wait flag')
@@ -186,7 +186,7 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
   }
   function assertSavedPlacement(document: RendererValue, mapId: string, point: readonly number[]) {
     const partitions = document.ai?.maps?.filter((row: RendererValue) => row.state.brains.some((brain: RendererValue) => brain.id === SOGG))
-    check(document.version === 19 && document.ai?.version === 2 && partitions?.length === 1 && partitions[0].mapId === mapId &&
+    check(document.version === 20 && document.ai?.version === 2 && partitions?.length === 1 && partitions[0].mapId === mapId &&
       JSON.stringify(partitions[0].state.brains.find((brain: RendererValue) => brain.id === SOGG).location) === JSON.stringify(point),
       'Checkpoint lost the original dynamic NPC unique map partition or exact pose')
     const armor = document.ownership?.items?.find((row: RendererValue) => row.id === ARMOR), owner = document.ownership?.owners?.find((row: RendererValue) => row.id === SOGG)

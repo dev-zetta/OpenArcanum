@@ -16,6 +16,45 @@ import { entityDocument } from './EntityData'
 
 type ComponentToken = ComponentConstructor | string
 interface EntityGroup { components: ComponentToken[]; entities: Entity[] }
+export interface StagedEntityAllocation { readonly entity: Entity; dispose(): void }
+export interface StagedEntityRegistration {
+  readonly entities: readonly Entity[]
+  /** Exact registry installed by apply(), for other participants' preflight. */
+  readonly entityRegistry: ReadonlyMap<string, Entity>
+  apply(): void
+  rollback(): void
+  /** Check the complete current registration before a surrounding commit. */
+  preflight(): void
+  /** Irreversible notification, called only after the surrounding commit. */
+  publish(): void
+}
+interface StagedEntityRecord {
+  readonly id: string
+  readonly entity: Entity
+  readonly prototypeId: string
+  readonly prototype: Prototype
+  readonly triggerUpdate: PropertyDescriptor | undefined
+  allocation: StagedEntityAllocation
+  state: 'staged' | 'applied' | 'published' | 'disposed'
+  constructing: boolean
+  readonly ownedComponents: { name: string; component: Component }[]
+  registration?: object
+}
+interface RegistrationWrite { owner: object; key: PropertyKey; before: PropertyDescriptor; after: PropertyDescriptor }
+const sameDescriptor = (left: PropertyDescriptor | undefined, right: PropertyDescriptor | undefined): boolean =>
+  !!left && !!right && left.value === right.value && left.get === right.get && left.set === right.set &&
+  left.writable === right.writable && left.configurable === right.configurable && left.enumerable === right.enumerable
+function mapGuard<K, V>(map: Map<K, V>): () => boolean {
+  const entries = [...map]
+  return () => map.size === entries.length && [...map].every(([key, value], index) => key === entries[index][0] && value === entries[index][1])
+}
+function arrayGuard(array: readonly unknown[]): () => boolean {
+  const keys = Reflect.ownKeys(array), descriptors = keys.map(key => Object.getOwnPropertyDescriptor(array, key))
+  return () => {
+    const current = Reflect.ownKeys(array)
+    return current.length === keys.length && current.every((key, index) => key === keys[index] && sameDescriptor(Object.getOwnPropertyDescriptor(array, key), descriptors[index]))
+  }
+}
 
 export default class Manager {
   static ENTITY_CREATED = 'Manager#ENTITY_CREATED'
@@ -35,6 +74,9 @@ export default class Manager {
   tags = new Map<string, Map<string, Entity>>()
   groups = new Map<string, EntityGroup>()
   dynamicEntities = new Map<string, Entity>()
+  private readonly stagedEntities = new WeakMap<Entity, StagedEntityRecord>()
+  private readonly stagedAllocations = new WeakMap<StagedEntityAllocation, StagedEntityRecord>()
+  private readonly stagedIds = new Map<string, StagedEntityRecord>()
 
   constructor(gameEngine: GameEngine) {
     this.gameEngine = gameEngine
@@ -52,6 +94,7 @@ export default class Manager {
   getDynamicEntities(): Map<string, Entity> { return this.dynamicEntities }
   getDynamicEntity(id: string): Entity | undefined { return this.dynamicEntities.get(id) }
   removeEntity(candidate: Entity | null | undefined): void {
+    if (candidate && this.unpublished(candidate)) throw new Error('Cannot remove an unpublished staged entity')
     const entity = candidate && this.entities.get(candidate.id)
     if (!entity) throw new Error('Tried to remove entity not in list')
     this.removeAllComponentsFromEntity(entity)
@@ -67,6 +110,7 @@ export default class Manager {
   removeEntityById(id: string): Entity | null { const entity = this.getEntityById(id); if (!entity) return null; this.removeEntity(entity); return entity }
   removeEntityIfDirty(entity: Entity | null | undefined): void { if (entity) this.dirtyEntities.delete(entity.id) }
   addTagToEntity(entity: Entity, tag: string): void {
+    if (this.unpublished(entity)) throw new Error('Staged entity tags are sealed')
     let entities = this.tags.get(tag)
     if (!entities) { entities = new Map(); this.tags.set(tag, entities) }
     if (entities.has(entity.id)) return
@@ -74,6 +118,7 @@ export default class Manager {
     entity.tags.push(tag)
   }
   removeTagFromEntity(entity: Entity, tag: string): void {
+    if (this.unpublished(entity)) throw new Error('Staged entity tags are sealed')
     if (!this.tags.get(tag)?.delete(entity.id)) return
     const index = entity.tags.indexOf(tag)
     if (index !== -1) entity.tags.splice(index, 1)
@@ -85,6 +130,8 @@ export default class Manager {
     return Constructor
   }
   addComponentToEntity(entity: Entity, token: ComponentToken, data: Record<string, unknown>, prototype?: Prototype | null): Component {
+    const staged = this.unpublished(entity)
+    if (staged && !staged.constructing) throw new Error('Staged entity components are sealed')
     const Constructor = this.resolveComponent(token)
     entity.components.push(Constructor)
     const name = Entity.componentToName(Constructor)
@@ -99,6 +146,7 @@ export default class Manager {
       throw failure
     }
     entity.setComponent(name, component)
+    if (staged) { staged.ownedComponents.push({ name, component }); return component }
     if (!(entity instanceof Prototype)) entity.setDirty()
     for (const group of this.groups.values()) {
       if (group.components.some(candidate => Entity.componentToName(candidate) === name) && entity.hasAllComponents(group.components) && !group.entities.includes(entity)) group.entities.push(entity)
@@ -108,6 +156,8 @@ export default class Manager {
   }
   removeAllComponentsFromEntity(entity: Entity): void { for (const component of [...entity.components].reverse()) this.removeComponentFromEntity(entity, component) }
   removeComponentFromEntity(entity: Entity, token: ComponentToken): void {
+    const staged = this.unpublished(entity)
+    if (staged) throw new Error('Staged entity components are sealed')
     const name = Entity.componentToName(token)
     const index = entity.components.findIndex(candidate => Entity.componentToName(candidate) === name)
     if (index === -1) return
@@ -138,8 +188,11 @@ export default class Manager {
     this.groups.set(key, group)
     return group
   }
-  triggerEvent(event: string, entity?: unknown, option?: unknown): void { this.messenger.trigger(event, entity, option) }
-  addDirtyEntity(entity: Entity): void { this.dirtyEntities.set(entity.id, entity) }
+  triggerEvent(event: string, entity?: unknown, option?: unknown): void {
+    if (entity && typeof entity === 'object' && this.unpublished(entity as Entity)) return
+    this.messenger.trigger(event, entity, option)
+  }
+  addDirtyEntity(entity: Entity): void { if (!this.unpublished(entity)) this.dirtyEntities.set(entity.id, entity) }
   addSystem(system: System): void {
     this.systems.set(system.constructor.name, system)
     for (const entity of this.entities.values()) if (system.test(entity)) system.addEntity(entity)
@@ -219,6 +272,159 @@ export default class Manager {
       }
       throw failure
     }
+  }
+  private unpublished(entity: Entity): StagedEntityRecord | undefined {
+    const record = this.stagedEntities.get(entity)
+    return record && record.state !== 'published' && record.state !== 'disposed' ? record : undefined
+  }
+  private assertStagingHost(): void {
+    if (this.gameEngine.options.headless !== true || this.systems.size !== 0) throw new Error('Staged entity allocation requires a headless manager without legacy systems')
+  }
+  /** Construct real pooled components without exposing the allocation to any
+   * ECS query, dirty registry or event observer. The prototype is already loaded. */
+  stageEntity(id: string, raw: unknown): StagedEntityAllocation {
+    this.assertStagingHost()
+    if (typeof id !== 'string' || !id || id.length > 1024 || id.trim() !== id || /[\x00-\x1f\x7f]/.test(id) ||
+        this.entities.has(id) || this.dynamicEntities.has(id) || this.dirtyEntities.has(id) || this.stagedIds.has(id)) throw new Error('Invalid or duplicate staged entity ID')
+    const data = entityDocument(structuredClone(raw)), prototypeId = data.Base?.prototype
+    const prototype = prototypeId === undefined ? undefined : this.prototypes.get(String(prototypeId))
+    if (!prototype || prototype.manager !== this) throw new Error(`Missing loaded staged prototype: ${prototypeId}`)
+    const entity = this.entityPool.aquire({})
+    entity.id = id
+    // Entity pools may retain ordinary non-component instance fields. A staged
+    // birth starts without another object's map, source identity or update log.
+    const retained = new Set(['manager', 'id', 'components', 'tags', 'systems', 'systemsDirty', 'state'])
+    try {
+      for (const key of Reflect.ownKeys(entity)) if (typeof key !== 'string' || !retained.has(key)) {
+        if (!Reflect.deleteProperty(entity, key)) throw new Error('Pooled entity has an immutable stale field')
+      }
+      delete entity.state.targetEntity; delete entity.state.nearbyEntities
+    } catch (error) { this.entityPool.release(entity); throw error }
+    const record: StagedEntityRecord = { id, entity, prototypeId: String(prototypeId), prototype,
+      triggerUpdate: Object.getOwnPropertyDescriptor(entity, 'triggerUpdate'), allocation: null!, state: 'staged', constructing: true, ownedComponents: [] }
+    const allocation: StagedEntityAllocation = Object.freeze({ entity, dispose: () => this.disposeStagedEntity(record) })
+    record.allocation = allocation
+    this.stagedEntities.set(entity, record); this.stagedAllocations.set(allocation, record); this.stagedIds.set(id, record)
+    // Prototype-backed assignments normally send Object:Update directly through
+    // Entity.triggerUpdate. Keep those notifications private until publication.
+    Object.defineProperty(entity, 'triggerUpdate', { value: () => {}, writable: true, configurable: true })
+    try { prototype.extendEntity(entity, data); record.constructing = false; return allocation }
+    catch (error) { record.constructing = false; this.disposeStagedEntity(record); throw error }
+  }
+  private restoreStagedUpdate(record: StagedEntityRecord): void {
+    if (record.triggerUpdate) Object.defineProperty(record.entity, 'triggerUpdate', record.triggerUpdate)
+    else Reflect.deleteProperty(record.entity, 'triggerUpdate')
+  }
+  private disposeStagedEntity(record: StagedEntityRecord): void {
+    if (record.state === 'disposed') return
+    if (record.state !== 'staged' || this.entities.get(record.id) === record.entity) throw new Error('Only uncommitted staged entities may be disposed')
+    // Release exactly the components this allocation acquired, even when a
+    // rejected caller replaced an exposed component reference or constructor list.
+    for (const { name } of record.ownedComponents) if (Object.getOwnPropertyDescriptor(record.entity, name)?.configurable === false) throw new Error('Staged component cannot be disposed')
+    for (const { name, component } of [...record.ownedComponents].reverse()) {
+      Reflect.deleteProperty(record.entity, name)
+      this.componentPools.get(name)!.release(component)
+    }
+    record.entity.components.length = 0
+    this.restoreStagedUpdate(record)
+    this.stagedEntities.delete(record.entity)
+    if (this.stagedIds.get(record.id) === record) this.stagedIds.delete(record.id)
+    record.state = 'disposed'
+    this.entityPool.release(record.entity)
+  }
+  /** One registration participant for every birth in a surrounding authority
+   * transaction. No notifications escape until publish(), after its commit. */
+  prepareStagedEntities(allocations: readonly StagedEntityAllocation[]): StagedEntityRegistration {
+    this.assertStagingHost()
+    if (!Array.isArray(allocations) || allocations.length > 4096 || new Set(allocations).size !== allocations.length) throw new Error('Invalid staged entity batch')
+    const records = allocations.map(allocation => {
+      const record = this.stagedAllocations.get(allocation)
+      if (!record || record.allocation !== allocation || record.state !== 'staged' || record.registration) throw new Error('Invalid or consumed staged entity allocation')
+      return record
+    })
+    const writes: RegistrationWrite[] = [], beforeGuards: (() => boolean)[] = [], afterGuards: (() => boolean)[] = []
+    const write = (owner: object, key: PropertyKey, value: unknown) => {
+      const before = Object.getOwnPropertyDescriptor(owner, key)
+      if (!before || !Object.hasOwn(before, 'value') || !before.writable) throw new Error('Staged registration requires writable own fields')
+      writes.push({ owner, key, before, after: { ...before, value } })
+    }
+    const entities = new Map(this.entities), dynamic = new Map(this.dynamicEntities), dirty = new Map(this.dirtyEntities)
+    for (const record of records) {
+      if (entities.has(record.id) || dynamic.has(record.id) || dirty.has(record.id)) throw new Error('Duplicate staged registration ID')
+      entities.set(record.id, record.entity); dirty.set(record.id, record.entity)
+      if (EntityUtils.isDynamic(record.entity)) dynamic.set(record.id, record.entity)
+      write(record.entity, 'systemsDirty', true)
+    }
+    write(this, 'entities', entities); write(this, 'dynamicEntities', dynamic); write(this, 'dirtyEntities', dirty)
+    const groups = this.groups
+    const groupRegistry = () => this.groups === groups
+    beforeGuards.push(mapGuard(this.entities), mapGuard(this.dynamicEntities), mapGuard(this.dirtyEntities), mapGuard(groups), groupRegistry)
+    afterGuards.push(mapGuard(entities), mapGuard(dynamic), mapGuard(dirty), mapGuard(groups), groupRegistry)
+    for (const group of this.groups.values()) {
+      const members = [...group.entities, ...records.map(record => record.entity).filter(entity => entity.hasAllComponents(group.components))]
+      write(group, 'entities', members)
+      beforeGuards.push(arrayGuard(group.entities), arrayGuard(group.components)); afterGuards.push(arrayGuard(members), arrayGuard(group.components))
+    }
+    const identities = records.map(record => ({ record, constructors: [...record.entity.components], components: record.entity.components.map(token => Reflect.get(record.entity, Entity.componentToName(token))),
+      sourcePath: record.entity.sourcePath, base: record.entity.base, type: record.entity.base.type, prototype: record.entity.base.prototype }))
+    let applied = false, finished = false, published = false
+    const check = (after: boolean) => {
+      this.assertStagingHost()
+      for (const identity of identities) {
+        const { record, constructors, components, base, sourcePath, type, prototype } = identity, entity = record.entity
+        if (record.state !== (after ? 'applied' : 'staged') || this.stagedIds.get(record.id) !== record || entity.id !== record.id || entity.manager !== this ||
+            entity.sourcePath !== sourcePath || entity.base !== base || base.type !== type || base.prototype !== prototype || this.prototypes.get(record.prototypeId) !== record.prototype ||
+            entity.components.length !== constructors.length || entity.components.some((token, index) => token !== constructors[index] || Reflect.get(entity, Entity.componentToName(token)) !== components[index]) ||
+            entity.tags.length || entity.systems.length) throw new Error('Staged entity identity was superseded')
+      }
+      for (const item of writes) if (!sameDescriptor(Object.getOwnPropertyDescriptor(item.owner, item.key), after ? item.after : item.before)) throw new Error('Staged registration was superseded')
+      // Detached originals are checked too: rollback must not overwrite newer
+      // in-place edits made through an earlier registry/query reference.
+      if (beforeGuards.some(guard => !guard()) || afterGuards.some(guard => !guard())) throw new Error('Staged registration collections were superseded')
+    }
+    const registration: StagedEntityRegistration = {
+      entities: Object.freeze(records.map(record => record.entity)),
+      entityRegistry: entities,
+      preflight: () => { if (finished) throw new Error('Staged registration is finished'); check(applied) },
+      apply: () => {
+        if (finished || applied) throw new Error('Staged registration cannot be replayed')
+        let count = 0
+        try {
+          check(false)
+          for (const item of writes) { Object.defineProperty(item.owner, item.key, item.after); count++ }
+          for (const record of records) record.state = 'applied'
+          applied = true
+        } catch (error) {
+          for (const item of writes.slice(0, count).reverse()) Object.defineProperty(item.owner, item.key, item.before)
+          finished = true; throw error
+        }
+      },
+      rollback: () => {
+        if (published) throw new Error('Published staged registration cannot be rolled back')
+        if (!applied) { finished = true; return }
+        check(true)
+        for (const item of [...writes].reverse()) Object.defineProperty(item.owner, item.key, item.before)
+        for (const record of records) record.state = 'staged'
+        applied = false; finished = true
+      },
+      publish: () => {
+        if (finished || !applied) throw new Error('Only an applied staged registration may be published once')
+        check(true)
+        // Observers can throw; registration is already committed and must never
+        // become reversible after any notification has escaped.
+        finished = true; published = true
+        for (const record of records) {
+          record.state = 'published'; this.restoreStagedUpdate(record)
+          this.stagedEntities.delete(record.entity); this.stagedIds.delete(record.id)
+        }
+        for (const record of records) {
+          for (const token of record.entity.components) this.triggerEvent(Manager.COMPONENT_ADDED, record.entity, token)
+          this.triggerEvent(Manager.ENTITY_CREATED, record.entity)
+        }
+      }
+    }
+    for (const record of records) record.registration = registration
+    return registration
   }
   static _groupKey(components: ComponentToken[]): string { return components.map(Entity.componentToName).sort().join('-') }
 }

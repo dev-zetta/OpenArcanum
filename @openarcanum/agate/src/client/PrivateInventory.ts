@@ -13,7 +13,7 @@ export function privateItems(rows: unknown): PrivateItem[] {
         typeof item.label !== 'string' || !item.label || item.label.length > 128 ||
         typeof item.type !== 'string' || !item.type || item.type.length > 32 ||
         !isInteger(item.prototypeId) || item.prototypeId < 1 ||
-        (item.quantity !== undefined && (!isInteger(item.quantity) || item.quantity < 1)) ||
+        (item.quantity !== undefined && (!isInteger(item.quantity) || item.quantity < 1 || item.type === 'Gold' && item.quantity > 0x7fffffff)) ||
         (item.canDrop !== undefined && (item.canDrop !== true || item.type !== 'Generic')) ||
         (item.weight !== undefined && (!isInteger(item.weight) || item.weight < 0)) ||
         (item.equipSlots !== undefined && (!['Weapon', 'Armor'].includes(item.type) || !Array.isArray(item.equipSlots) ||
@@ -42,8 +42,9 @@ export function readCarryingState(value: unknown, items: readonly PrivateItem[])
   }
   if (Object.keys(value).length !== 4 || !['supported', 'weight', 'capacity', 'encumbrance'].every(key => Object.hasOwn(value, key)) ||
       !isInteger(value.weight) || value.weight < 0 || !isInteger(value.capacity) || value.capacity < 1 ||
-      items.some(item => item.weight === undefined || !(['Generic', 'Key'].includes(item.type) ||
-        ['Weapon', 'Armor'].includes(item.type) && !!item.equipSlots?.length) || item.quantity !== undefined)) throw invalid()
+      items.some(item => item.weight === undefined || (item.type === 'Gold' ?
+        item.prototypeId !== 9076 || item.weight !== 0 || !isInteger(item.quantity) || item.quantity < 1 || item.quantity > 0x7fffffff :
+        !(['Generic', 'Key'].includes(item.type) || ['Weapon', 'Armor'].includes(item.type) && !!item.equipSlots?.length) || item.quantity !== undefined))) throw invalid()
   const total = items.reduce((sum, item) => sum + item.weight!, 0)
   if (!Number.isSafeInteger(total) || total !== value.weight ||
       calculateEncumbrance(value.weight, value.capacity) !== value.encumbrance) throw invalid()

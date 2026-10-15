@@ -347,6 +347,7 @@ class GameRender extends Component {
   @computed('inventory.items', 'inventory.known', 'canPutInSelectedContainer', 'carrying', 'equipment')
   get inventoryItems() {
     return this.inventory?.known === true ? (this.inventory.items || []).map(item => ({ ...item,
+      displayLabel: `${item.label}${item.quantity > 1 ? ` × ${item.quantity}` : ''}`,
       putAvailable: this.canPutInSelectedContainer && transferableItem(item) && item.equippedSlot === undefined,
       equipAvailable: !!this.equipment && !!item.equipSlots?.length && item.equippedSlot === undefined,
       equippedLabel: item.equippedSlot ? EQUIPMENT_LABELS[item.equippedSlot] : null,

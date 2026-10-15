@@ -292,7 +292,7 @@
         {{else}}<p data-carrying-unavailable>Carrying capacity is unavailable for these converted items.</p>{{/if}}
         <div data-inventory-items>
           {{#if this.inventoryItems.length}}<ul>{{#each this.inventoryItems as |item|}}<li>
-            <span>{{item.label}}</span>
+            <span>{{item.displayLabel}}</span>
             {{#if item.weightAvailable}}<small data-item-weight> — {{item.weight}} stone</small>{{/if}}
             {{#if item.equippedLabel}}<small data-item-equipped>Worn: {{item.equippedLabel}}</small>{{/if}}
             {{#if item.equipAvailable}}<button type="button" data-action="equip-item" data-item-id={{item.id}} aria-label={{concat "Equip " item.label}} disabled={{this.transferControlsBusy}} {{on "click" (fn this.equipItem item.id)}}>Equip</button>{{/if}}

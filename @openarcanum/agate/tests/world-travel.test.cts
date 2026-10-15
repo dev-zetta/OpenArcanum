@@ -101,7 +101,7 @@ test('script scheduler and inactive-map patrol keep their world state across an 
   assert.equal(guide.scriptOff, true); assert.equal(s.scripts.snapshot().engine.scheduled.length, 1)
   await f.go(content.CAMP_EXIT_ID)
   const saved = s.createCheckpoint(), epoch = s.mapEpoch
-  assert.equal(saved.version, 19); assert.equal(saved.mapId, content.EXPEDITION_MAP)
+  assert.equal(saved.version, 20); assert.equal(saved.mapId, content.EXPEDITION_MAP)
   assert.equal(saved.ai.version, 2); assert.ok('maps' in saved.ai); assert.equal(saved.ai.maps.length, 2)
   const initialPatrol = JSON.stringify(s.ais.get(content.CAMP_MAP)!.snapshot()), now = s.scriptTickAt
   for (let tick = 1; tick <= 20; tick++) s.advanceSimulation(now + tick * 250)

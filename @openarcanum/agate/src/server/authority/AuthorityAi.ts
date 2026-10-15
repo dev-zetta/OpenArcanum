@@ -1179,7 +1179,8 @@ export default class AuthorityAi {
   }
   /** Validate the complete saved partition before placement or live service
    * mutation. The host owns candidate collision and common PC/NPC placement. */
-  static prepareWorldRestore(services: ReadonlyMap<string, AuthorityAi>, value: unknown, clockMs: number, partyCandidate?: PartySnapshot): PreparedWorldAiRestore {
+  static prepareWorldRestore(services: ReadonlyMap<string, AuthorityAi>, value: unknown, clockMs: number, partyCandidate?: PartySnapshot,
+    registeredGold?: ReadonlyMap<string, AuthorityEntity>): PreparedWorldAiRestore {
     const view = AuthorityAi.worldView(services)
     if (!exactKeys(value, ['version', 'maps']) || value.version !== 2 || !Array.isArray(value.maps) || value.maps.length !== view.rows.length ||
       !integer(clockMs) || clockMs < 0) invalid('world AI checkpoint envelope')
@@ -1188,7 +1189,7 @@ export default class AuthorityAi {
       if (!exactKeys(row, ['mapId', 'state']) || typeof row.mapId !== 'string' || !services.has(row.mapId) || states.has(row.mapId)) invalid('world AI checkpoint map')
       states.set(row.mapId, clone(row.state))
     }
-    return AuthorityAi.prepareWorldCandidate(services, view, states, partyCandidate, new Map(view.rows.map(({ mapId }) => [mapId, clockMs])), false)
+    return AuthorityAi.prepareWorldCandidate(services, view, states, partyCandidate, new Map(view.rows.map(({ mapId }) => [mapId, clockMs])), false, new Map(), registeredGold)
   }
   /** A shared script draft can JO/WA/LV and teleport in the same transaction.
    * Rebind the final world partition once; preserve idle maps' clocks and every
@@ -1260,7 +1261,16 @@ export default class AuthorityAi {
     return AuthorityAi.prepareWorldCandidate(services, view, states, partyCandidate, new Map(view.rows.map(({ mapId, service }) => [mapId, service.clockMs])), true, seeds)
   }
   private static prepareWorldCandidate(services: ReadonlyMap<string, AuthorityAi>, view: WorldAiView, states: ReadonlyMap<string, unknown>,
-    partyCandidate: PartySnapshot | undefined, clocks: ReadonlyMap<string, number>, preserve: boolean, seeds: ReadonlyMap<string, Agent> = new Map()): PreparedWorldAiRestore {
+    partyCandidate: PartySnapshot | undefined, clocks: ReadonlyMap<string, number>, preserve: boolean, seeds: ReadonlyMap<string, Agent> = new Map(),
+    registeredGold?: ReadonlyMap<string, AuthorityEntity>): PreparedWorldAiRestore {
+    const registryManager = view.rows[0].service.map.entityManager, originalRegistry = registryManager.entities
+    if (registeredGold) {
+      const original = [...originalRegistry], next = [...registeredGold]
+      if (!(registeredGold instanceof Map) || next.length < original.length ||
+        original.some(([id, entity], index) => next[index]?.[0] !== id || next[index]?.[1] !== entity) ||
+        next.slice(original.length).some(([id, entity]) => originalRegistry.has(id) || entity.id !== id || entity.sourcePath !== id ||
+          entity.base.type !== 'Gold' || entity.base.prototype !== 9076 || !sameAuthorityWorld(view.rows[0].service.map, entity.map))) invalid('world AI pending Gold registry')
+    }
     const assigned = new Set<string>(), byMap = new Map<string, AiRestoreMetadata>()
     const plans = view.rows.map(({ mapId, service }) => {
       const state = states.get(mapId)
@@ -1309,6 +1319,8 @@ export default class AuthorityAi {
     const maps: { value: ReadonlyMap<unknown, unknown>; entries: readonly (readonly [unknown, unknown])[] }[] = []
     const captureMap = (value: ReadonlyMap<unknown, unknown>) => maps.push({ value, entries: [...value] })
     captureMap(services)
+    captureMap(originalRegistry)
+    if (registeredGold) captureMap(registeredGold)
     const agentStates = [...view.agents].map(([id, { service, agent }]) => ({ id, service, agent, brain: agent.brain, contents: JSON.stringify(agent.brain),
       profile: JSON.stringify(agent.profile), entity: agent.entity, source: service.map, origin: position(agent.entity), location: agent.entity.base.location }))
     const agentStateById = new Map(agentStates.map(row => [row.id, row]))
@@ -1373,8 +1385,13 @@ export default class AuthorityAi {
     const afterBrains = plans.flatMap(plan => [...plan.candidateAgents.values()].map(agent => ({ agent, brain: agent.brain, contents: JSON.stringify(agent.brain),
       evaluations: agent.evaluations, interruption: agent.interruption })))
     const preflight = (after: boolean) => {
-      for (const field of fields) if ((field.object as Record<PropertyKey, unknown>)[field.key] !== field.value ||
-        !descriptorEqual(Object.getOwnPropertyDescriptor(field.object, field.key), field.descriptor)) invalid('stale world AI instance identity')
+      for (const field of fields) {
+        const goldRegistry = registeredGold && field.object === registryManager && field.key === 'entities'
+        const value = goldRegistry ? registeredGold : field.value
+        const descriptor = goldRegistry && field.descriptor ? { ...field.descriptor, value } : field.descriptor
+        if ((field.object as Record<PropertyKey, unknown>)[field.key] !== value ||
+          !descriptorEqual(Object.getOwnPropertyDescriptor(field.object, field.key), descriptor)) invalid('stale world AI instance identity')
+      }
       for (const field of stateFields) {
         const expected = after && field.plan.changed ? { value: field.next, writable: true, configurable: true, enumerable: field.previous?.enumerable ?? true } : field.previous
         if (!descriptorEqual(Object.getOwnPropertyDescriptor(field.plan.service, field.key), expected)) invalid('stale world AI service descriptor')

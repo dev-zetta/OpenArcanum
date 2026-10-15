@@ -13,8 +13,8 @@ Structural conversion of all scripts does not mean the original campaign runs.
 | Coverage | Current evidence |
 | --- | --- |
 | Conversion | All 2,399 SCR modules strictly compile with TS7; 709 DLG files are indexed. |
-| Runtime operations | 19 named action APIs, three generated control-flow operations and nine condition APIs, including opt-in host dialogue/party capabilities. The complete catalog describes 142 actions and 53 conditions. |
-| Static operation subset | 685 scripts contain only those operation names. Required host services, operand selectors, dependencies and original semantic fidelity still require validation. |
+| Runtime operations | 22 named action APIs, three generated control-flow operations and ten condition APIs, including opt-in host dialogue/party/currency capabilities. The complete catalog describes 142 actions and 53 conditions. |
+| Static operation subset | 712 scripts contain only those operation names. Required host services, operand selectors, dependencies and original semantic fidelity still require validation. |
 | Witnessed behavior | Original 02894 guard heartbeats in the native Bates client, original 01162 through its recovered Caladon door attachment headlessly, actual 01267/01266 Bates stair attachments in a headless two-map world, and the owned scripted-door/client-message scenario. |
 
 Run `npm run verify:scripts` for the private operation coverage and original 01162
@@ -223,7 +223,11 @@ before its candidate is validated and sealed. It can stage the selected NPC
 line's LF/RE effects and session change together with the opening SCR hook.
 Existing hosts may ignore the second argument. Host preparation has no external
 effects; an enlisted participant provides `apply`, `rollback` and optional
-`publish`. Started participants roll back in reverse order, including a
+`publish` and `discard`. `discard` releases uncommitted reservations without
+publishing or undoing committed gameplay. It runs on preparation failure,
+unused/stale transaction cancellation, failed application after rollback and
+world disposal. A committed transaction retains its resources until explicitly
+rolled back or the world tears down. Started participants roll back in reverse order, including a
 partially failing participant, and cleanup faults do not skip remaining undo.
 Reentrant preparation, commit, restore, registration and disposal are rejected
 through preparation, application, rollback and publication.
@@ -235,6 +239,18 @@ reported through `reportPublicationError` (or logged), retained in detached
 rollback or replayable failed choice. A newer commit invalidates an older
 unpublished transaction. Prepared snapshots and captured script contexts cannot
 alter the sealed candidate after preparation.
+
+## Gold API
+
+Server contexts expose `goldAmount(object)`, `hasGold(objectOrNull, amount)`,
+`adjustGold(objectOrNull, signedDelta)` and `transferGold(from, to, amount)`.
+Reads observe pending quantities and caches in the same draft. Gold remains a
+real inventory object; there is no scalar wallet. Original condition2 and
+action35 use the same host currency service. Null hasGold selections are false;
+nonempty quantified selection and signed inclusive comparisons are preserved.
+Null/zero adjustments do nothing, unsupported hosts or arithmetic overflow
+fault the entire draft. Clients receive approved private inventory projections.
+See [currency behavior and remaining barter work](BARTER.md#runtime-currency).
 
 This API supplies atomic execution machinery, not a party/reaction service.
 An integration that stages membership and then invokes SCR must also provide

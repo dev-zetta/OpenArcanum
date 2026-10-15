@@ -491,7 +491,7 @@ async function generate(directory = __dirname) {
   return { directory, files: files.size, mapId: MAP_ID }
 }
 
-module.exports = { buildFiles, manifest, generate, MAP_ID, BOX_ID, TOKEN_ID, TOKEN_LABEL, DOOR_ID, SCRIPTED_DOOR_ID,
+module.exports = { buildFiles, manifest, generate, zip, MAP_ID, BOX_ID, TOKEN_ID, TOKEN_LABEL, DOOR_ID, SCRIPTED_DOOR_ID,
   KEY_BOX_ID, KEY_ID, LOCKED_DOOR_ID, LOCK_KEY_ID, LOCKED_BOX_ID, PRIZE_ID, PRIZE_LABEL,
   GROUND_ITEM_ID, GROUND_ITEM_LABEL, RECYCLER_ID, NPC_ID, NPC_LABEL, PATROLLER_ID, PATROLLER_PROFILE, PATROLLER_LABEL,
   PATROL_WAYPOINTS, CONVERSATION_ID, QUEST_ID, QUEST_TITLE,

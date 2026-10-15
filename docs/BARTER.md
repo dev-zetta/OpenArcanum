@@ -1,9 +1,10 @@
 # Original barter implementation
 
 The engine now has source-backed pricing, whole-item transfer and gold
-settlement kernels. Their host capabilities operate inside one authoritative
-script draft. A playable merchant session still requires the runtime bindings
-listed below; the existing `B:` dialogue handoff remains unavailable.
+settlement kernels, plus real runtime Gold objects, cached character references,
+saved quantities and retained births. Their host capabilities operate inside
+one authoritative script draft. A playable merchant session still requires the
+bindings listed below; the existing `B:` dialogue handoff remains unavailable.
 
 Effectful orchestration requires a host guard bound to
 `ScriptTransactionDraft.guard`. This revocable synchronous boundary poisons the
@@ -85,15 +86,51 @@ must bind that whole sequence to one rollbackable transaction and publish
 private views only after success. Client commands carry server-issued offers,
 not prices or resulting balances.
 
+## Runtime currency
+
+`AuthorityGold` binds the kernels to real ECS Gold components and the same
+ownership ledger used by inventory and item destruction. Allocation reserves
+an entity without registration, dirty entries or notifications. Registration,
+ownership, quantities and cache changes commit together; creation events and
+private inventory invalidation follow the commit. Preparation faults and unused
+transactions dispose reserved objects and release their IDs and pool entries.
+
+Original `hasGold` condition2 compares signed quantities inclusively. Its
+any/every selectors require a nonempty matching set. `adjustGold` action35
+selects one object: a positive delta grants, a negative delta removes, and a
+null target or zero adjustment does nothing. An insufficient original-script
+debit leaves the pile unchanged. Negating INT32_MIN and overflowing credit are
+explicit faults. Readable scripts use `goldAmount`, `hasGold`, `adjustGold` and
+`transferGold`; all observe the current draft. Direct queries of a destroyed
+Gold object retain its positive source quantity, while its former owner's
+cleared cache reports zero.
+
+The original loader resolves stored cache IDs without scanning inventory to
+repair null values. The converter preserves omitted and explicit null fields;
+explicit handles resolve through the original object/ownership graph. Invalid
+or contradictory references reject under the import policy.
+
+Checkpoint schema20/rules v26 stores currency births, quantities, cached handles
+and an allocator alongside the sole ownership parent/list/tombstone partition.
+An older checkpoint deactivates future births while retaining their entities.
+Replaying the same birth declaration reuses its identity; a different birth
+pose/map advances past the occupied ID. Fresh hosts reconstruct the candidate
+universe before validating ownership, equipment, carrying weight, script timer
+targets and AI registry identity. Old development saves reject.
+
+Creation currently requires an explicit `owned-single-cell-v1` insertion
+profile and declared PC/container recipient IDs. This modern owned module policy uses list
+cells and checks supported carrying capacity; it does not certify original
+icon footprints or inventory-grid placement. Original merchant creation needs
+that separate binding. Source Gold is weight0; quantities are never a second
+wallet balance. See the [owned currency workshop](../examples/economy-workshop/README.md).
+New Gold registration combined with a party AI transition in the same draft
+rejects until their participant ordering is coordinated. Quantity-only changes
+do not introduce a registry change. NPC births and original merchant placement
+remain outside the owned insertion profile.
+
 ## Runtime work still required
 
-- Stage real Gold allocation/registration without publishing a partial entity.
-  Preserve spent instances and stable IDs through live/consumed checkpoint
-  restoration; include allocator state and mutable quantities.
-- Recover critter Gold cache references through the original GUID/ownership
-  graph. Preserve omitted/null distinctions and reject contradictory caches.
-- Extend the complete ownership universe for retained runtime Gold objects,
-  narrow mutable quantity rules, cache/parent/list consistency and saved births.
 - Bind effective item weight, footprint, effects, current reaction and Haggle
   services, original transfer hooks and trade reaction effects.
 - Add private server-owned trade sessions, stale-offer checks, atomic buying,
@@ -119,7 +156,15 @@ shared ScriptEngine commit/rollback. They establish the declared kernels;
 original Wine trading parity and a playable purchase are separate acceptance
 requirements. Retail data and research exports stay private.
 
-Final validation passes all 1,655 Node tests, including 48 new barter/guard
+The runtime currency delivery passes all 1,730 Node tests, strict TS7 checks
+for 672 authored files, production builds and all 2,399 original script modules.
+Rendered UI validation passes 118 cases / 1,017 assertions. Native currency,
+workshop and original Sogg regressions pass without application errors or failed asset requests;
+currency checks include visible balances, retained exhaustion and exact
+same/fresh-host restoration. Six new read-only executable exports, 15 byte
+witnesses and the real guard's cached 37 Gold verify the cache/script boundary.
+
+The preceding kernel delivery passed all 1,655 Node tests, including 48 new barter/guard
 cases, strict TS7 checks for 660 authored files and the production build with
 all 2,399 original script modules. The 116 rendered UI cases / 1,000 assertions
 and native workshop/Sogg regressions also pass without application errors or

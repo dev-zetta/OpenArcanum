@@ -34,7 +34,7 @@ export default class AuthorityScripts {
   private readonly restores = new WeakMap<PreparedAuthorityRestore, { status: 'prepared' | 'restored' | 'rolled-back'; metadata: PreparedAuthorityMetadata }>()
   private constructor(map: AuthorityMap, player: AuthorityEntity, resolver: ScriptResolver,
     symbols: ConstructorParameters<typeof ScriptEngine>[0]['symbols'], effects: (effect: ScriptPresentation) => void, initialFlags?: ConstructorParameters<typeof ScriptEngine>[0]['initialFlags'], prepareTeleports?: ScriptHost['prepareTeleports'],
-    dialogueServices: Pick<ScriptHost, 'party' | 'prepareDialogues' | 'finalizeDraft' | 'items'> & { itemObject?: (id: string, draft?: import('../../shared/scripting/ScriptApi').ScriptTransactionDraft) => ScriptObject | null } = {}) {
+    dialogueServices: Pick<ScriptHost, 'party' | 'prepareDialogues' | 'finalizeDraft' | 'items' | 'currency'> & { itemObject?: (id: string, draft?: import('../../shared/scripting/ScriptApi').ScriptTransactionDraft) => ScriptObject | null } = {}) {
     for (const entity of map.entityManager.entities.values()) if (entity.sourcePath) this.objects.set(entity.sourcePath, entity)
     this.objects.set(player.id, player)
     this.bindingMap = map
@@ -68,7 +68,7 @@ export default class AuthorityScripts {
   static async load(options: { map: AuthorityMap; player: AuthorityEntity; dataPath: string; manifestPath?: string;
     initialFlags?: ConstructorParameters<typeof ScriptEngine>[0]['initialFlags']; bindings: unknown; descriptor: unknown; effects(effect: ScriptPresentation): void; prepareTeleports?: ScriptHost['prepareTeleports'];
     party?: ScriptHost['party']; prepareDialogues?: ScriptHost['prepareDialogues']; finalizeDraft?: ScriptHost['finalizeDraft'];
-    items?: ScriptHost['items']; itemObject?: (id: string, draft?: import('../../shared/scripting/ScriptApi').ScriptTransactionDraft) => ScriptObject | null }): Promise<AuthorityScripts> {
+    items?: ScriptHost['items']; currency?: ScriptHost['currency']; itemObject?: (id: string, draft?: import('../../shared/scripting/ScriptApi').ScriptTransactionDraft) => ScriptObject | null }): Promise<AuthorityScripts> {
     const { map, player, dataPath, bindings, descriptor } = options
     let manifestPath = options.manifestPath
     let enabledHeartbeats: string[] = []
@@ -87,7 +87,7 @@ export default class AuthorityScripts {
     }
     const runtime = new AuthorityScripts(map, player, resolver, symbols, options.effects, options.initialFlags, options.prepareTeleports,
       { ...(options.party ? { party: options.party } : {}), ...(options.prepareDialogues ? { prepareDialogues: options.prepareDialogues } : {}), ...(options.finalizeDraft ? { finalizeDraft: options.finalizeDraft } : {}),
-        ...(options.items ? { items: options.items } : {}), ...(options.itemObject ? { itemObject: options.itemObject } : {}) })
+        ...(options.items ? { items: options.items } : {}), ...(options.currency ? { currency: options.currency } : {}), ...(options.itemObject ? { itemObject: options.itemObject } : {}) })
     for (const id of enabledHeartbeats) runtime.enabledHeartbeatScripts.add(id)
     if (bindings === null) return runtime
     if (!record(bindings) || bindings.format !== 'openarcanum-script-bindings' || bindings.version !== 1 || !record(bindings.objects)) throw new Error('Invalid script bindings')
@@ -222,7 +222,7 @@ export default class AuthorityScripts {
     return this.enabledHeartbeatScripts.has(binding.scriptId) && permission?.scriptId === binding.scriptId && permission.allowed
   }
   snapshot(): AuthorityScriptSnapshot { return { version: 2, engine: this.engine.snapshot(), heartbeats: structuredClone(this.heartbeats), rng: this.rng, aiPermissions: structuredClone(this.aiPermissions) } }
-  prepareRestore(value: unknown): PreparedAuthorityRestore {
+  prepareRestore(value: unknown, restoreObject?: (id: string) => ScriptObject | null): PreparedAuthorityRestore {
     if (!exactKeys(value, ['version', 'engine', 'heartbeats', 'rng', 'aiPermissions']) || value.version !== 2 || !record(value.aiPermissions) ||
       Object.keys(value.aiPermissions).sort().join('\n') !== Object.keys(this.aiPermissions).sort().join('\n') || Object.values(value.aiPermissions).some(permission => !exactKeys(permission, ['scriptId', 'allowed']) || typeof permission.scriptId !== 'string' || !this.enabledHeartbeatScripts.has(permission.scriptId) || typeof permission.allowed !== 'boolean') || !Array.isArray(value.heartbeats) || !integer(value.rng) || value.rng < 1 || value.rng > 0xffffffff || value.heartbeats.length !== this.heartbeats.length) throw new Error('Invalid script scheduler checkpoint')
     const expected = new Set(this.heartbeats.map(row => row.attachmentId)), seen = new Set<string>()
@@ -231,7 +231,8 @@ export default class AuthorityScripts {
         !this.heartbeats.some(row => row.attachmentId === raw.attachmentId && row.objectId === raw.objectId) || !integer(raw.remainingMs) || raw.remainingMs < 0 || raw.remainingMs > 10000) throw new Error('Invalid heartbeat checkpoint')
       seen.add(raw.attachmentId)
     }
-    const transaction = this.engine.prepareRestore(value.engine)
+    const transaction = this.engine.prepareRestore(value.engine, restoreObject)
+    try {
     // Validate every saved override, including equal-valued ones which do not
     // produce a host write. A false Portal override must not bypass the NPC-only
     // capability boundary merely because the live Portal is already not Off.
@@ -274,6 +275,7 @@ export default class AuthorityScripts {
     const prepared = { transaction, heartbeats, rng: value.rng, aiPermissions, metadata }
     this.restores.set(prepared, { status: 'prepared', metadata })
     return prepared
+    } catch (error) { transaction.rollback(); throw error }
   }
   restore(prepared: PreparedAuthorityRestore) {
     const state = this.restores.get(prepared)

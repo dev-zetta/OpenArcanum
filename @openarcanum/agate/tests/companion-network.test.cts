@@ -93,7 +93,7 @@ test('Wait immediately cancels a moving follower, checkpoints restore its owned 
   assert.deepEqual(f.server.getSnapshot().npcs[0].location, stoppedAt)
   assert.equal((await f.command('save')).ok, true)
   const saved = JSON.parse(await fs.readFile(path.join(f.directory, 'checkpoint.json'), 'utf8'))
-  assert.equal(saved.version, 19); assert.equal(saved.ai.version, 2); assert.equal(saved.ai.maps[0].state.version, 4)
+  assert.equal(saved.version, 20); assert.equal(saved.ai.version, 2); assert.equal(saved.ai.maps[0].state.version, 4)
   assert.deepEqual(saved.ai.maps[0].state.brains[0].order, { kind: 'wait', leaderId: '0' })
   assert.equal((await f.order('patrol')).ok, true); f.tick(8)
   assert.notDeepEqual(f.server.getSnapshot().npcs[0].location, stoppedAt)

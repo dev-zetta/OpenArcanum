@@ -59,6 +59,22 @@ module('Unit | local data readiness', function() {
     assert.false(missing.message.includes('client/gui'), 'existing authored scripts are not reported missing')
   })
 
+  test('currency workshop validates its declared owned assets without retail GUI files', function(assert) {
+    const fixture = workshopFixture(), extras = ['rules/Gold.json', 'rules/ScriptBindings.json', 'rules/ScriptModule.json',
+      'Prototypes/Gold/9076.json', 'Inventory workshop/Sector/0/0/Scenery/owned-workshop-recycler.json']
+    fixture.manifest.id = 'economy-workshop'; fixture.configuration.moduleId = 'economy-workshop'
+    fixture.manifest.files.push(...extras)
+    for (const name of extras) fixture.available.add(`/bundled/data/${name}`)
+    const status = getDataStatus(fixture.configuration, fixture.requireNode)
+    assert.true(status.ready); assert.true(status.ownedModule); assert.strictEqual(status.moduleId, 'economy-workshop')
+    assert.true(status.message.includes('currency workshop'))
+    assert.false(fixture.checked.some(name => name.includes('gui-images') || name.includes('client/gui') || name.includes('Gfx-tiles')))
+    fixture.available.delete('/bundled/data/rules/Gold.json')
+    assert.false(getDataStatus(fixture.configuration, fixture.requireNode).ready, 'missing opt-in rules cannot present a ready cashier')
+    fixture.manifest.files = fixture.manifest.files.filter(name => name !== 'Prototypes/Gold/9076.json')
+    assert.false(getDataStatus(fixture.configuration, fixture.requireNode).ready, 'currency prototype is required by the manifest')
+  })
+
   test('bundled workshop readiness uses owned manifest assets without retail GUI or game data', function(assert) {
     const fixture = workshopFixture()
     const status = getDataStatus(fixture.configuration, fixture.requireNode)

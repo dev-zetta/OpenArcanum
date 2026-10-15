@@ -52,6 +52,14 @@ export interface ServerGameApi {
   destroy(target: ScriptObject | null): void
   destroyItemNamed(nameId: number, owner: ScriptObject | null): void
   isDestroyed(target: ScriptObject | null): boolean
+  /** Gold is an inventory object. Reads and changes observe the current draft;
+   * no independent wallet balance is maintained. */
+  goldAmount(target: ScriptObject): number
+  hasGold(target: ScriptObject | null, amount: number): boolean
+  /** Signed original adjustment: positive grants, negative removes. Null and
+   * zero are no-ops; arithmetic overflow faults the enclosing transaction. */
+  adjustGold(target: ScriptObject | null, delta: number): void
+  transferGold(from: ScriptObject, to: ScriptObject, amount: number): void
   toggleOff(target: ScriptObject, off?: boolean): void
   isOff(target: ScriptObject): boolean
   isNamed(target: ScriptObject, nameId: number): boolean
@@ -155,7 +163,12 @@ export interface ScriptDialogueRequest {
 export interface PreparedHostWrites { apply(): void; rollback(): void }
 /** Authority-side participants prepare without side effects and publish only
  * after the entire script/host transaction has committed. */
-export interface PreparedScriptParticipant extends PreparedHostWrites { publish?(): void }
+export interface PreparedScriptParticipant extends PreparedHostWrites {
+  publish?(): void
+  /** Release resources reserved during preparation, after rollback if applied.
+   * Idempotent; never mutate committed gameplay or publish notifications. */
+  discard?(): void
+}
 export interface ScriptAttachmentReference { readonly id: string; readonly scriptId: string }
 /** Revoked when synchronous preparation finishes. This is a trusted host API,
  * never a client capability or a mutable script-snapshot reference. */
@@ -179,12 +192,18 @@ export interface ScriptItemLifecycle {
   destroyNamed(nameId: number, ownerId: string | null, draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): void
   isDestroyed(id: string, draft?: ScriptTransactionDraft): boolean
 }
+export interface ScriptCurrency {
+  amount(targetId: string, draft?: ScriptTransactionDraft): number
+  adjust(targetId: string, delta: number, draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): void
+  transfer(fromId: string, toId: string, amount: number, draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): void
+}
 export interface ScriptHost {
   /** Identity remains registered after destruction; draft reads expose staged
    * pose/lifecycle changes to nested hooks without mutating the live world. */
   getObject(id: string, draft?: ScriptTransactionDraft): ScriptObject | null
   /** Ownership/lifecycle service is the sole persistent destruction truth. */
   items?: ScriptItemLifecycle
+  currency?: ScriptCurrency
   isOff(id: string): boolean
   isNamed?(id: string, nameId: number): boolean
   party?: {

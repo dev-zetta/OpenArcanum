@@ -729,6 +729,31 @@ module('Integration | Component | game-render', function(hooks) {
     return { ...fixture, ownedItem, weapon }
   }
 
+  test('inventory quantities follow private updates without exposing IDs or granting Gold transfer controls', async function(this: RenderingTestContext, assert) {
+    const label = 'Workshop Gold <img src=x onerror=alert(1)>'
+    const gold = { id: 'private-gold-pile', slot: 0, label, type: 'Gold', prototypeId: 9076, quantity: 37 }
+    const { client } = provideInventoryClient(async () => {}, { items: [gold,
+      { id: 'ordinary-item', slot: 1, label: 'Token', type: 'Generic', prototypeId: 900003 },
+      { id: 'single-pile', slot: 2, label: 'Single Gold', type: 'Gold', prototypeId: 9076, quantity: 1 }
+    ] })
+    await render(hbs`<GameRender />`)
+    await click('[data-action="start-game"]')
+    assert.dom('[data-inventory-items] li:first-child span').hasText(`${label} × 37`)
+    assert.dom('[data-inventory-items] li:nth-child(2) span').hasText('Token', 'an absent quantity has no inferred balance')
+    assert.dom('[data-inventory-items] li:nth-child(3) span').hasText('Single Gold', 'one item needs no multiplier')
+    assert.dom('[data-inventory-items] img').doesNotExist('private labels remain escaped')
+    assert.dom('[data-inventory-items]').doesNotIncludeText('private-gold-pile')
+    assert.dom('[data-inventory-items]').doesNotIncludeText('9076')
+    assert.dom('[data-action="put-item"]').doesNotExist('quantity display grants no ordinary Gold transfer capability')
+    assert.dom('[data-action="drop-item"]').doesNotExist()
+    for (const quantity of [25, 4]) {
+      client.events.emit('Player:InventoryUpdated', { status: 'ready', known: true, ownerId: '16086.json',
+        items: [{ ...gold, quantity }], message: 'Inventory ready.' })
+      await settled()
+      assert.dom('[data-inventory-items] li span').hasText(`${label} × ${quantity}`, 'the committed private quantity replaces the old value')
+    }
+  })
+
   function provideTakeAllClient(takeAll: TargetAction, { known = true, contents = [
     { id: 'private-batch-a', slot: 3, label: 'Item A', type: 'Generic', prototypeId: 900003 },
     { id: 'private-batch-b', slot: 7, label: 'Item B', type: 'Generic', prototypeId: 900003 }

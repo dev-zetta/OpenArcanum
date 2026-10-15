@@ -104,10 +104,10 @@ original movement/animation timing parity.
 
 Idle scheduling checks waiting deadlines against the saved script clock and
 commits due jilt/reaction/flag transitions. Pause freezes that clock; there is
-no offline catch-up. Current world checkpoints require **schema 19 / rules
-v23**, adding `originalSocial` with party, reaction and mutable source flags.
+no offline catch-up. Current world checkpoints require **schema 20 / rules
+v26**, including `originalSocial` with party, reaction and mutable source flags.
 The full rules ID is
-`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v25`.
+`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v26`.
 Restore validates source/content identity, ledger agreement, closed encounter
 slots, AI membership and placement before commit. Older schemas/rules reject;
 transient conversation pages are reopened after load.

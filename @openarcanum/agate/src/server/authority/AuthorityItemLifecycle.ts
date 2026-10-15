@@ -67,7 +67,7 @@ export default class AuthorityItemLifecycle implements ScriptItemLifecycle {
       const allowed = this.options.invokeHook(2, id, id, draft, invocation)
       if (typeof allowed !== 'boolean') throw new Error('Item destruction hooks must complete synchronously with a default decision')
       if (!allowed) return
-      if (!this.ownership.canDestroy(id)) unsupported(id)
+      if (!this.ownership.canDestroy(id, draft)) unsupported(id)
       // A nested permitted hook can destroy another item. Resolve the current
       // candidate parent only after the veto point, exactly as the source does.
       if (this.ownership.isDestroyed(id, draft)) return

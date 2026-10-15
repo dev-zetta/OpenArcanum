@@ -139,3 +139,101 @@ test('inventory-only opt-in rejects missing locations, outside owners and nonrec
   const bad = fixture(location(192, 193)), item = record(7, 8001, 'mobile', {...bad.item.record.fields, FLAGS: 0}, ITEM)
   assert.throws(() => projection.prepareOriginalEntityRegion({...options, mobileSources: [bad.owner, item], prototypes: bad.prototypes}), /nonreciprocal item ownership/)
 })
+
+function goldFixture(type: 15 | 16 = 16, itemLocation: OriginalFieldValue = location(129, 193)) {
+  const ownerPrototype = record(type, type === 15 ? 16001 : 17001, 'prototype', {CURRENT_AID: 0x20000000}),
+    goldPrototype = record(8, 9076, 'prototype', {CURRENT_AID: 0x60000000, GOLD_QUANTITY: 1})
+  const owner = record(type, ownerPrototype.record.prototype, 'mobile', {LOCATION: location(128, 192), FLAGS: 0,
+    CRITTER_INVENTORY_NUM: 1, CRITTER_INVENTORY_LIST_IDX: sparse(24, [{slot: 0, value: id('guid', ITEM)}]), CRITTER_GOLD: id('guid', ITEM)})
+  const gold = record(8, 9076, 'mobile', {LOCATION: itemLocation, FLAGS: 0x1000, ITEM_PARENT: id('guid', OWNER), ITEM_INV_LOCATION: 17, GOLD_QUANTITY: 23}, ITEM)
+  const prototypes = new Map([[ownerPrototype.record.prototype, ownerPrototype.record], [9076, goldPrototype.record]])
+  return {ownerPrototype, goldPrototype, owner, gold, prototypes}
+}
+function prepareGold(f: ReturnType<typeof goldFixture>, sources = [f.owner, f.gold], extra: {includeNonSpatialInventory?: boolean} = {}) {
+  return projection.prepareOriginalEntityRegion({mapName: 'Owned', loadedSectorRegion: {x: 2, y: 3, width: 1, height: 1},
+    mobileSources: sources.map(row => ({sourceEntry: row.sourceEntry, bytes: row.bytes})), prototypes: f.prototypes, resolveArt: art, ...extra})
+}
+test('PC and NPC cached Gold resolves the exact retained source path with reciprocal inventory', () => {
+  for (const type of [15, 16] as const) {
+    const f = goldFixture(type), before = JSON.stringify(f.ownerPrototype.record), result = prepareGold(f)
+    const owner = result.entities.find(row => row.id === OWNER)!, gold = result.entities.find(row => row.id === ITEM)!
+    assert.equal(owner.document.Critter.goldId, gold.relativePath)
+    assert.equal(gold.document.Item.parent, owner.relativePath); assert.equal(gold.document.Gold.quantity, 23)
+    assert.deepEqual(owner.document.Critter.inventory, [{id: gold.relativePath, slot: 0}])
+    assert.equal(JSON.stringify(f.ownerPrototype.record), before)
+    assert.deepEqual(result.files, prepareGold(f, [f.gold, f.owner]).files)
+  }
+})
+test('Gold cache selection is independent of inventory order and never sums multiple held piles', () => {
+  const f = goldFixture(), SECOND = 'BBBBBBBB-CCCC-4DDD-8EEE-FFFFFFFFFFFF'
+  const second = record(8, 9076, 'mobile', {...f.gold.record.fields, GOLD_QUANTITY: 91}, SECOND)
+  f.owner = record(16, 17001, 'mobile', {...f.owner.record.fields, CRITTER_INVENTORY_NUM: 2,
+    CRITTER_INVENTORY_LIST_IDX: sparse(24, [{slot: 0, value: id('guid', SECOND)}, {slot: 1, value: id('guid', ITEM)}])})
+  const result = prepareGold(f, [f.owner, second, f.gold]), owner = result.entities.find(row => row.id === OWNER)!
+  const selected = result.entities.find(row => row.id === ITEM)!, other = result.entities.find(row => row.id === SECOND)!
+  assert.equal(owner.document.Critter.goldId, selected.relativePath)
+  assert.deepEqual(owner.document.Critter.inventory, [{id: other.relativePath, slot: 0}, {id: selected.relativePath, slot: 1}])
+  assert.equal(selected.document.Gold.quantity, 23); assert.equal(other.document.Gold.quantity, 91)
+})
+test('explicit pointer-null or ObjectID-null Gold cache stays null despite a held Gold item', () => {
+  for (const empty of [null, id('null')]) {
+    const f = goldFixture()
+    f.owner = record(16, 17001, 'mobile', {...f.owner.record.fields, CRITTER_GOLD: empty})
+    const result = prepareGold(f), owner = result.entities.find(row => row.id === OWNER)!
+    assert.strictEqual(owner.document.Critter.goldId, null)
+    assert.equal((owner.document.Critter.inventory as unknown[]).length, 1)
+  }
+})
+test('own null overrides an inherited Gold cache while an omitted mobile field inherits its exact reference', () => {
+  const f = goldFixture()
+  f.ownerPrototype = record(16, 17001, 'prototype', {CURRENT_AID: 0x20000000, CRITTER_GOLD: id('guid', ITEM)})
+  f.prototypes.set(17001, f.ownerPrototype.record)
+  const {CRITTER_GOLD: _cached, ...fields} = f.owner.record.fields
+  f.owner = record(16, 17001, 'mobile', fields)
+  let result = prepareGold(f), owner = result.entities.find(row => row.id === OWNER)!
+  assert.equal(owner.document.Critter.goldId, result.entities.find(row => row.id === ITEM)!.relativePath)
+  f.owner = record(16, 17001, 'mobile', {...fields, CRITTER_GOLD: null})
+  result = prepareGold(f); owner = result.entities.find(row => row.id === OWNER)!
+  assert.strictEqual(owner.document.Critter.goldId, null)
+})
+test('standalone projection retains unresolved cache provenance and distinguishes absent from explicit null', () => {
+  const f = goldFixture()
+  const direct = projection.projectOriginalEntity(f.owner.record, f.ownerPrototype.record, {mapName: 'Owned', resolveArt: art})
+  assert.equal(Object.hasOwn(direct.document.Critter, 'goldId'), false)
+  assert.deepEqual((direct.provenance.effectiveFields as Record<string, unknown>).CRITTER_GOLD, id('guid', ITEM))
+  const {CRITTER_GOLD: _prototypeCache, ...prototypeFields} = f.ownerPrototype.record.fields
+  const {CRITTER_GOLD: _mobileCache, ...mobileFields} = f.owner.record.fields
+  const absent = projection.projectOriginalEntity({...f.owner.record, fields: mobileFields}, {...f.ownerPrototype.record, fields: prototypeFields}, {mapName: 'Owned', resolveArt: art})
+  assert.equal(Object.hasOwn(absent.document.Critter, 'goldId'), false)
+  const empty = projection.projectOriginalEntity({...f.owner.record, fields: {...mobileFields, CRITTER_GOLD: null}}, f.ownerPrototype.record, {mapName: 'Owned', resolveArt: art})
+  assert.strictEqual(empty.document.Critter.goldId, null)
+})
+test('cached Gold preserves its stored nonspatial inventory path instead of borrowing owner coordinates', () => {
+  const f = goldFixture(16, location(192, 193)), result = prepareGold(f, [f.owner, f.gold], {includeNonSpatialInventory: true})
+  const owner = result.entities.find(row => row.id === OWNER)!, gold = result.entities.find(row => row.id === ITEM)!
+  assert.equal(owner.document.Critter.goldId, `Owned/Sector/3/3/Gold/${ITEM}.json`)
+  assert.deepEqual(gold.document.Base.location, [192, 193]); assert.deepEqual(result.nonSpatialEntities, [gold.relativePath])
+})
+test('selected caches reject unresolved, non-Gold, destroyed and unsupported identities without repairing them', () => {
+  const missing = goldFixture()
+  missing.owner = record(16, 17001, 'mobile', {...missing.owner.record.fields, CRITTER_GOLD: id('guid', 'BBBBBBBB-CCCC-4DDD-8EEE-FFFFFFFFFFFF')})
+  assert.throws(() => prepareGold(missing), /missing\/non-Gold CRITTER_GOLD cache/)
+  const nonGold = fixture(), owner = record(16, 17001, 'mobile', {...nonGold.owner.record.fields, CRITTER_GOLD: id('guid', ITEM)})
+  assert.throws(() => projection.prepareOriginalEntityRegion({mapName: 'Owned', loadedSectorRegion: {x: 2, y: 3, width: 1, height: 1},
+    mobileSources: [owner, nonGold.item], prototypes: nonGold.prototypes, resolveArt: art}), /missing\/non-Gold CRITTER_GOLD cache/)
+  const destroyed = goldFixture()
+  destroyed.gold = record(8, 9076, 'mobile', {...destroyed.gold.record.fields, FLAGS: 0x1001}, ITEM)
+  assert.throws(() => prepareGold(destroyed), /destroyed CRITTER_GOLD cache/)
+  for (const value of [id('prototype', 9076), id('blocked')]) {
+    const invalid = goldFixture(); invalid.owner = record(16, 17001, 'mobile', {...invalid.owner.record.fields, CRITTER_GOLD: value})
+    assert.throws(() => prepareGold(invalid), /invalid CRITTER_GOLD cache identity/)
+  }
+})
+test('a critter cannot cache another owner\'s reciprocal Gold even when all objects are loaded', () => {
+  const f = goldFixture(), OTHER = 'BBBBBBBB-CCCC-4DDD-8EEE-FFFFFFFFFFFF'
+  f.owner = record(16, 17001, 'mobile', {...f.owner.record.fields, CRITTER_INVENTORY_NUM: 0, CRITTER_INVENTORY_LIST_IDX: null})
+  f.gold = record(8, 9076, 'mobile', {...f.gold.record.fields, ITEM_PARENT: id('guid', OTHER)}, ITEM)
+  const other = record(16, 17001, 'mobile', {LOCATION: location(130, 193), FLAGS: 0, CRITTER_INVENTORY_NUM: 1,
+    CRITTER_INVENTORY_LIST_IDX: sparse(24, [{slot: 0, value: id('guid', ITEM)}])}, OTHER)
+  assert.throws(() => prepareGold(f, [f.owner, other, f.gold]), /nonreciprocal CRITTER_GOLD cache/)
+})

@@ -19,6 +19,8 @@ export default class Critter extends Component {
   declare inventoryIndex: number
   declare inventorySource: number
   declare inventory: Array<{ id: string; slot: number }>
+  /** Original CRITTER_GOLD cached object handle. Null differs from unavailable. */
+  declare goldId?: string | null
   declare descUnknown: number
   declare teleportDest: LocationRaw
   declare teleportMap: string

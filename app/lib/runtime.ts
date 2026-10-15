@@ -27,7 +27,7 @@ export const utils = new Proxy<AGateRuntime['Utils']>({} as AGateRuntime['Utils'
 export function getDataStatus(configuration: RuntimeConfig = getRuntimeConfig(), requireNode: DesktopRequire | null | undefined = globalThis.requireNode): DataStatus {
   const dataPath = configuration.dataPath || './local-data'
   const moduleId = configuration.moduleId
-  const ownedModule = moduleId === 'inventory-workshop' || moduleId === 'perception-workshop' || moduleId === 'combat-workshop' || moduleId === 'travel-workshop' || moduleId === 'creation-workshop'
+  const ownedModule = moduleId === 'inventory-workshop' || moduleId === 'perception-workshop' || moduleId === 'combat-workshop' || moduleId === 'travel-workshop' || moduleId === 'creation-workshop' || moduleId === 'economy-workshop'
   if (moduleId && !ownedModule) {
     return { ready: false, dataPath, moduleId, ownedModule: false, message: `Unknown bundled module: ${moduleId}.` }
   }
@@ -66,9 +66,9 @@ export function getDataStatus(configuration: RuntimeConfig = getRuntimeConfig(),
 // manifest describes asset files; it cannot select paths, modules or scripts.
 function getWorkshopStatus(configuration: RuntimeConfig, fs: DataFileSystem, path: DataPaths): DataStatus {
   const dataPath = configuration.dataPath || ''
-  const moduleId = configuration.moduleId === 'perception-workshop' ? 'perception-workshop' : configuration.moduleId === 'combat-workshop' ? 'combat-workshop' : configuration.moduleId === 'creation-workshop' ? 'creation-workshop' : configuration.moduleId === 'travel-workshop' ? 'travel-workshop' : 'inventory-workshop'
+  const moduleId = configuration.moduleId === 'economy-workshop' ? 'economy-workshop' : configuration.moduleId === 'perception-workshop' ? 'perception-workshop' : configuration.moduleId === 'combat-workshop' ? 'combat-workshop' : configuration.moduleId === 'creation-workshop' ? 'creation-workshop' : configuration.moduleId === 'travel-workshop' ? 'travel-workshop' : 'inventory-workshop'
   const mapId = moduleId === 'perception-workshop' ? 'Perception workshop' : moduleId === 'combat-workshop' ? 'Combat workshop' : (moduleId === 'travel-workshop' || moduleId === 'creation-workshop') ? 'Travel camp' : 'Inventory workshop'
-  const label = moduleId === 'perception-workshop' ? 'perception workshop' : moduleId === 'combat-workshop' ? 'combat workshop' : moduleId === 'creation-workshop' ? 'character creation workshop' : moduleId === 'travel-workshop' ? 'travel workshop' : 'inventory workshop'
+  const label = moduleId === 'economy-workshop' ? 'currency workshop' : moduleId === 'perception-workshop' ? 'perception workshop' : moduleId === 'combat-workshop' ? 'combat workshop' : moduleId === 'creation-workshop' ? 'character creation workshop' : moduleId === 'travel-workshop' ? 'travel workshop' : 'inventory workshop'
   const status = { dataPath, mapId, moduleId, ownedModule: true }
   const manifestPath = configuration.moduleManifestPath
   const required = (moduleId === 'travel-workshop' || moduleId === 'creation-workshop') ? [
@@ -118,6 +118,8 @@ function getWorkshopStatus(configuration: RuntimeConfig, fs: DataFileSystem, pat
     }),
     'archives/Prototypes.zip', `archives/${mapId}.zip`, 'archives/Gfx.zip']
   let manifest: { files: string[] }
+  if (moduleId === 'economy-workshop') required.push('rules/Gold.json', 'rules/ScriptBindings.json', 'rules/ScriptModule.json',
+    'Prototypes/Gold/9076.json', `${mapId}/Sector/0/0/Scenery/owned-workshop-recycler.json`)
   try {
     if (typeof dataPath !== 'string' || !dataPath || configuration.developmentMap !== mapId ||
         typeof manifestPath !== 'string' || !manifestPath || !fs.existsSync(manifestPath)) throw new Error('missing configuration')

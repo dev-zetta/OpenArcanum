@@ -15,8 +15,8 @@ identifies what was actually compared and where decoding occurs today.
 | SCR | Binary script instructions, arguments and control flow | [BinaryScript](../../@openarcanum/asset-converter/lib/src/scripts/BinaryScript.cts), editable TS conversion and server/client ScriptEngine | Existing local import covers 2,399 scripts and strict TS7 compilation. Parsing/conversion does not imply every operation works. These five headers do not define the SCR instruction format; [scripting](../SCRIPTING.md) describes separate evidence and supported execution. |
 | DLG | Dialogue lines and expressions | Dependency indexing and bounded owned dialogue runtime | 709 local dependencies are indexed; full original expressions/campaign dialogue execution remain unfinished. No DLG format declaration was supplied in this set. |
 | MES / rules | Text records, descriptions, flags and rule tables | [TS converter](../../@openarcanum/asset-converter/lib/src/converters/GlobalConverter.cts), named script symbols and strict reviewed rule loaders | Rule families have their own parsers. An AI packet is an `ai_params` record with 17 integers, not an original multiplayer packet. The five headers do not certify every rule table. |
-| Original differences/saves | Original object difference streams plus complete saved world state | No retail save codec; modern authority checkpoints instead | Object-difference APIs appear in Obj.h; disk details need implementation evidence. Current schema 14 / rules v19 / per-map AI state 4 checkpoints are disposable modern engine files, not original save compatibility. |
-| Original network packets | C-tagged packets/unions with nested ABI dependencies and variable tails | No original codec; Socket.IO authority protocol 3 replaces it | Full enum reference is available; framing/packing/interoperability remain unverified. See [network](NETWORK.md). |
+| Original differences/saves | Original object difference streams plus complete saved world state | No retail save codec; modern authority checkpoints instead | Object-difference APIs appear in Obj.h; disk details need implementation evidence. Current schema20/rules v26 checkpoints include currency births/quantities/caches and world AI wrapper2 (original6/authored4). They are disposable modern engine files, not original save compatibility. |
+| Original network packets | C-tagged packets/unions with nested ABI dependencies and variable tails | No original codec; Socket.IO authority protocol6 replaces it | Full enum reference is available; framing/packing/interoperability remain unverified. See [network](NETWORK.md). |
 | Converted JSON/ZIP/atlases | Component documents, indexed texture atlases and module/rule overlays | [AssetLoader](../../@openarcanum/agate/src/shared/assets/AssetLoader.ts), [Prototype](../../@openarcanum/agate/src/shared/entity/Prototype.ts), [Spritesheet](../../@openarcanum/agate/src/client/isometric/Spritesheet.ts) | Modern intermediate formats. A filename, enum string or successful load cannot prove the source field was preserved correctly. |
 
 Original values should enter an explicit import model before being normalized
@@ -31,3 +31,11 @@ operations. That execution policy is independent of whether the source binary
 was parsed successfully. Likewise, original packet declarations describe an
 older network design; co-op/MMORPG work should extend current typed intentions
 and world ownership rather than replicate arbitrary original field setters.
+
+Original `CRITTER_GOLD` is a cached object handle, distinct from the integer
+quantity on a Gold object. Full-region projection preserves absent versus
+explicit null values and resolves nonnull GUIDs through the original ownership
+graph into `Critter.goldId`. The original load postprocess resolves stored
+references without scanning inventory to rebuild a null cache. Contradictory,
+missing, destroyed or foreign cached targets reject under the stricter import
+policy. See [currency evidence and runtime scope](../BARTER.md).

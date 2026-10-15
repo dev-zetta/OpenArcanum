@@ -45,6 +45,16 @@ function packedLocation(value: OriginalFieldValue | undefined, field: string): r
   if (![packed.low, packed.high].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff)) fail(`invalid packed coordinates ${field}`)
   return [packed.high, packed.low]
 }
+/** Native CRITTER_GOLD is an independent cached handle, not an inventory sum.
+ * Load postprocessing resolves its stored identity without filling a null
+ * cache. The regional relationship pass resolves GUIDs to retained paths. */
+function goldCacheId(fields: Fields): string | null | undefined {
+  if (!own(fields, 'CRITTER_GOLD')) return undefined
+  const value = fields.CRITTER_GOLD
+  if (value === null || typeof value === 'object' && value?.kind === 'null') return null
+  if (!value || typeof value !== 'object' || value.kind !== 'guid' || typeof value.id !== 'string') fail('invalid CRITTER_GOLD cache identity')
+  return (value as {id: string}).id
+}
 export function resolveOriginalEntityFields(record: OriginalObjectRecord, prototype: OriginalObjectRecord): Fields {
   if (prototype.storage !== 'prototype' || record.prototype !== prototype.prototype || record.typeId !== prototype.typeId || record.type !== prototype.type) fail('instance/prototype identity mismatch')
   // Own-key spread preserves present zero/null/empty arrays; never use truthiness.
@@ -172,6 +182,9 @@ export function projectOriginalEntity(record: OriginalObjectRecord, prototype: O
   }
   fillNested(document, fields, 'Base', 'health', {HP_PTS: 'points', HP_ADJ: 'adjustment', HP_DAMAGE: 'damage'})
   fillNested(document, fields, 'Critter', 'fatigue', {CRITTER_FATIGUE_PTS: 'points', CRITTER_FATIGUE_ADJ: 'adjustment', CRITTER_FATIGUE_DAMAGE: 'damage'})
+  // Null is a reviewed source state. A nonnull cache needs the complete census,
+  // just as inventory/parent relationships do; its raw ID stays in provenance.
+  if ((record.type === 'Pc' || record.type === 'Npc') && goldCacheId(fields) === null) component(document, 'Critter').goldId = null
   fillNested(document, fields, 'Weapon', 'magic', {WEAPON_MAGIC_HIT_ADJ: 'hitAdjustment', WEAPON_MAGIC_SPEED_ADJ: 'speedAdjustment', WEAPON_MAGIC_RANGE_ADJ: 'rangeAdjustment', WEAPON_MAGIC_MIN_STRENGTH_ADJ: 'minStrengthAdjustment', WEAPON_MAGIC_CRIT_HIT_CHANCE: 'criticalHitChance', WEAPON_MAGIC_CRIT_HIT_EFFECT: 'criticalHitEffect', WEAPON_MAGIC_CRIT_MISS_CHANCE: 'criticalMissChance', WEAPON_MAGIC_CRIT_MISS_EFFECT: 'criticalMissEffect'})
   for (const [field, name, key, names] of [
     ['RESISTANCE_IDX', 'Base', 'resistance', ['damage', 'fire', 'electrical', 'poison', 'magic']],
@@ -233,7 +246,7 @@ export function parseOriginalMobileCensus(sources: readonly OriginalEntitySource
   return {records, report: {inputCount: sources.length, parsedCount: records.length, complete: failures.length === 0, failures}}
 }
 
-interface PlannedMobile {record: OriginalObjectRecord; prototype: OriginalObjectRecord; fields: Fields; id: string; location: readonly [number, number] | null; relativePath: string | null; parentId: string | null; inventory: {id: string; slot: number}[]}
+interface PlannedMobile {record: OriginalObjectRecord; prototype: OriginalObjectRecord; fields: Fields; id: string; location: readonly [number, number] | null; relativePath: string | null; parentId: string | null; inventory: {id: string; slot: number}[]; goldCacheId?: string | null}
 export interface OriginalEntityRegionPlan {readonly mobiles: readonly PlannedMobile[]; readonly selected: readonly PlannedMobile[]; readonly nonSpatialEntities: readonly string[]; readonly report: Readonly<Record<string, unknown>>}
 /** Validate the complete original ownership graph before taking its regional
  * closure. No stored coordinate is repaired or borrowed from an owner. */
@@ -278,6 +291,20 @@ export function planOriginalEntityRegion(options: {mapName: string; loadedSector
       mobile.parentId = parentId
     }
   }
+  for (const mobile of byId.values()) if (mobile.record.type === 'Pc' || mobile.record.type === 'Npc') {
+    try {
+      const cachedId = goldCacheId(mobile.fields)
+      if (cachedId === undefined) continue
+      mobile.goldCacheId = cachedId
+      if (cachedId === null) continue // Never infer a cache from held Gold.
+      const gold = byId.get(cachedId)
+      // Native unresolved IDs become null on load. This converter instead
+      // rejects an invalid selected cache, preserving honest import coverage.
+      if (!gold || gold.record.type !== 'Gold') issue(mobile.id, 'missing/non-Gold CRITTER_GOLD cache', cachedId)
+      else if ((number(gold.fields.FLAGS, 'FLAGS') & 1) !== 0) issue(mobile.id, 'destroyed CRITTER_GOLD cache', cachedId)
+      else if (gold.parentId !== mobile.id || membership.get(cachedId) !== mobile.id || !mobile.inventory.some(row => row.id === cachedId)) issue(mobile.id, 'nonreciprocal CRITTER_GOLD cache', cachedId)
+    } catch (error) {issue(mobile.id, error instanceof Error ? error.message : String(error))}
+  }
   const selected = new Set([...byId.values()].filter(mobile => inRegion(mobile.location)).map(mobile => mobile.id)), spatialCount = selected.size, queue = [...selected]
   for (let index = 0; index < queue.length; index++) {
     const mobile = byId.get(queue[index])!
@@ -288,7 +315,7 @@ export function planOriginalEntityRegion(options: {mapName: string; loadedSector
   const nonSpatialIds = new Set(nonSpatialInventory.map(mobile => mobile.id)), nonSpatialEntities = nonSpatialInventory.map(mobile => mobile.relativePath!).sort(compare)
   const blockers = outside.filter(mobile => !nonSpatialIds.has(mobile.id)).map(mobile => ({id: mobile.id, sourceEntry: mobile.record.sourceEntry, location: mobile.location, parentId: mobile.parentId, reason: mobile.location ? 'inventory closure requires unloaded stored geometry' : 'inventory closure requires a nonspatial loading design'}))
   const selectedOwnershipIssues = ownershipIssues.filter(row => selected.has(row.id) || row.relatedId !== undefined && selected.has(row.relatedId))
-  const report = {mapName: options.mapName, census: options.census.report, loadedSectorRegion: {...region}, spatialCount, closureCount: rows.length, nonspatialCount: [...byId.values()].filter(row => !row.location).length, ownershipIssues, selectedOwnershipIssues, blockers, nonSpatialEntities, selected: rows.map(row => ({id: row.id, type: row.record.type, prototype: row.record.prototype, sourceEntry: row.record.sourceEntry, location: row.location, relativePath: row.relativePath, parentId: row.parentId, inventory: row.inventory, nonSpatialInventory: nonSpatialIds.has(row.id)}))}
+  const report = {mapName: options.mapName, census: options.census.report, loadedSectorRegion: {...region}, spatialCount, closureCount: rows.length, nonspatialCount: [...byId.values()].filter(row => !row.location).length, ownershipIssues, selectedOwnershipIssues, blockers, nonSpatialEntities, selected: rows.map(row => ({id: row.id, type: row.record.type, prototype: row.record.prototype, sourceEntry: row.record.sourceEntry, location: row.location, relativePath: row.relativePath, parentId: row.parentId, inventory: row.inventory, ...(own(row, 'goldCacheId') ? {goldCacheId: row.goldCacheId} : {}), nonSpatialInventory: nonSpatialIds.has(row.id)}))}
   if (selectedOwnershipIssues.length) throw new OriginalEntityProjectionError(`selected ownership invalid: ${selectedOwnershipIssues.map(row => row.error).join('; ')}`, report)
   if (blockers.length) throw new OriginalEntityProjectionError('selected inventory closure requires unsupported geometry/loading', report)
   return {mobiles: [...byId.values()], selected: rows, nonSpatialEntities, report}
@@ -300,6 +327,7 @@ export function prepareOriginalEntityRegion(options: {mapName: string; loadedSec
   for (const mobile of plan.selected) {
     const projected = projectOriginalEntity(mobile.record, mobile.prototype, options), prefix = ownerPrefix(mobile.record.type)
     if (prefix) component(projected.document, prefix === 'CRITTER' ? 'Critter' : 'Container').inventory = mobile.inventory.map(row => ({id: plan.mobiles.find(item => item.id === row.id)!.relativePath!, slot: row.slot}))
+    if (own(mobile, 'goldCacheId')) component(projected.document, 'Critter').goldId = mobile.goldCacheId === null ? null : plan.mobiles.find(row => row.id === mobile.goldCacheId)!.relativePath!
     if (ITEM_TYPES.has(mobile.record.type)) component(projected.document, 'Item').parent = mobile.parentId ? plan.mobiles.find(row => row.id === mobile.parentId)!.relativePath : null
     entities.push(plan.nonSpatialEntities.includes(projected.relativePath) ? {...projected, provenance: {...projected.provenance, nonSpatialInventory: {ownerPath: component(projected.document, 'Item').parent, preservesStoredLocation: true}}} : projected)
   }

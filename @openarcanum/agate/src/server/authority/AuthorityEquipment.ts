@@ -4,7 +4,7 @@ import { validAttributes, type Attributes } from '../../shared/character/Neutral
 import { validEffectiveAttributes } from '../../shared/character/CharacterCreation'
 import { sameAuthorityWorld, activeAuthorityMap } from './AuthorityWorldScope'
 import { exactKeys, record, type AuthorityMap, type AuthorityEntity, type ActorEntity, type Transaction } from './AuthorityTypes'
-import InventoryOwnership, { prepareOwnWrites, type InventoryItem, type ItemRecord } from './InventoryOwnership'
+import InventoryOwnership, { prepareOwnWrites, type InventoryItem, type ItemRecord, type GoldOwnershipUniverse } from './InventoryOwnership'
 import CharacterProgression, { type ProgressionState } from './CharacterProgression'
 
 const failure = (code = 'EQUIPMENT_UNAVAILABLE', message = 'Equipment state could not be safely verified') => Object.assign(new Error(message), { code })
@@ -199,13 +199,13 @@ export default class AuthorityEquipment {
   }
   clear(): void { this.disposed = true; this.state = null; this.definitions.clear(); this.bound.clear() }
   checkpointState(): EquipmentState | null { this.validateCurrent(); return this.state ? copy(this.state) : null }
-  prepareRestore(state: unknown, ownershipDocument: unknown, characterCandidate: ProgressionState | null): Transaction {
+  prepareRestore(state: unknown, ownershipDocument: unknown, characterCandidate: ProgressionState | null, goldUniverse?: GoldOwnershipUniverse): Transaction {
     this.validateBindings()
     if (!this.supported) { if (state !== null) throw failure(); return { apply() {}, rollback() {} } }
     this.attributes(characterCandidate)
     // Ownership's full validator establishes its complete item/owner universe,
     // reachability and reciprocal links without applying pending writes.
-    this.ownership.validateCheckpoint(ownershipDocument)
+    this.ownership.validateCheckpoint(ownershipDocument, undefined, goldUniverse)
     if (!record(ownershipDocument) || !Array.isArray(ownershipDocument.owners) || !Array.isArray(ownershipDocument.items)) throw failure()
     const actor = ownershipDocument.owners.find(row => record(row) && row.id === this.actor.sourcePath)
     if (!record(actor) || !Array.isArray(actor.items)) throw failure()

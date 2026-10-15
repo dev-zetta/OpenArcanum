@@ -4,7 +4,7 @@ export type Position = [number, number]
 export interface Flags extends Iterable<string> { has(flag: string): boolean; hasAny(flags: string[]): boolean }
 export interface InventoryEntry { id: string; slot: number }
 export interface InventoryComponent { inventory: InventoryEntry[]; inventoryIndex: number; inventorySource: number }
-export interface CritterComponent extends InventoryComponent { progressionSupported?: boolean; equipmentSupported?: boolean; combatSupported?: boolean; flags?: Flags }
+export interface CritterComponent extends InventoryComponent { goldId?: string | null; progressionSupported?: boolean; equipmentSupported?: boolean; combatSupported?: boolean; flags?: Flags }
 export interface ContainerComponent extends InventoryComponent { flags: Flags; keyId: number; keyUseSupported?: boolean }
 export interface PortalComponent { flags: Flags; keyID: number; keyUseSupported?: boolean }
 export interface ItemComponent { parent: string | null; invLocation: number; flags: Flags; groundTransferSupported?: boolean; magicTechComplexity?: number; descriptionUnknown?: number; weight?: number; magicWeightAdj?: number }

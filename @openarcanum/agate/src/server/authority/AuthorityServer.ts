@@ -41,6 +41,9 @@ import { ATTRIBUTE_IDS } from '../../shared/character/NeutralStats'
 import { parseCreationRules } from '../../shared/character/CharacterCreation'
 import InventoryOwnership, { prepareOwnWrites, validateOwnership, keyMatchesLock } from './InventoryOwnership'
 import AuthorityItemLifecycle from './AuthorityItemLifecycle'
+import AuthorityGold from './AuthorityGold'
+import { parseGoldRules } from './GoldRules'
+import type Manager from '../../shared/entity/Manager'
 import AuthoritySectorPlacement from './AuthoritySectorPlacement'
 import { loadReviewedWineDestruction } from './ReviewedItemDestruction'
 import AuthorityEquipment from './AuthorityEquipment'
@@ -85,7 +88,7 @@ interface ArchiveTree extends Map<string, ArchiveTree | ArchiveEntry> {}
 interface GeometryArchive extends StreamZip { once(event: 'error', listener: (error: Error) => void): this; once(event: 'ready', listener: () => void): this }
 interface AuthorityAssetLoader { archives: GeometryArchive[]; archiveEntries: ArchiveTree; loadFile(filename: string): Promise<Buffer | undefined>; loadJsonFile(filename: string, ...args: unknown[]): Promise<unknown> }
 interface HeadlessEngine { options: { headless: true; standaloneMode: true }; assetLoader: AuthorityAssetLoader; events: EventEmitter }
-interface HeadlessWorld { init(options: object): Promise<void>; loadMap(mapId: string): Promise<AuthorityMap & { loadSector(x: number, y: number): Promise<unknown>; getLoadableSectorCoordinates(): readonly (readonly [number, number])[] }>; addPlayer(location: Location, map?: AuthorityMap): Promise<ActorEntity>; entityManager: { systems: Map<string, unknown>; entities: Map<string, AuthorityEntity>; dynamicEntities: Map<string, AuthorityEntity> } }
+interface HeadlessWorld { init(options: object): Promise<void>; loadMap(mapId: string): Promise<AuthorityMap & { loadSector(x: number, y: number): Promise<unknown>; getLoadableSectorCoordinates(): readonly (readonly [number, number])[] }>; addPlayer(location: Location, map?: AuthorityMap): Promise<ActorEntity>; entityManager: Pick<Manager, 'stageEntity' | 'prepareStagedEntities'> & { systems: Map<string, unknown>; entities: Map<string, AuthorityEntity>; dynamicEntities: Map<string, AuthorityEntity> } }
 // The headless host deliberately provides only the subset consumed by loading
 // converted geometry. No renderer, physics or legacy network engine is created.
 const HeadlessAssetLoader = AssetLoader as unknown as { new(): AuthorityAssetLoader }
@@ -112,7 +115,7 @@ interface CommandSocket { data: { joined?: boolean; role?: string } }
 interface LastCommand { id?: number; type?: string; targetId?: string; status: string; code?: string; message?: string; result?: { kind?: string; targetId?: string; open?: boolean; savedAt?: string; defaultAction?: 'skip' | 'run' } }
 interface Movement { commandId: number; path: Position[]; index: number; elapsedMs: number; durationMs: number; startedAt: number; pendingUse?: PendingUse; pendingUseKind?: 'container' | 'ground' | 'conversation' | 'original-conversation' | 'door' | 'script'; pendingTravelId?: string }
 interface CheckpointStatus { supported: boolean; busy: boolean; lastAction?: string; savedAt?: string; error?: { code: string; message: string } }
-interface CheckpointCandidate { sectors: AuthoritySectorPlacement; social: readonly PreparedScriptParticipant[]; map: AuthorityMap; worldAi: PreparedWorldAiRestore; location: Location; doors: Map<string, boolean>; ownership: Transaction; quests: Transaction; progression: Transaction; equipment: Transaction; combat: ReturnType<AuthorityCombat['prepareRestore']>; scripts: PreparedAuthorityRestore }
+interface CheckpointCandidate { sectors: AuthoritySectorPlacement; social: readonly PreparedScriptParticipant[]; map: AuthorityMap; worldAi: PreparedWorldAiRestore; location: Location; doors: Map<string, boolean>; ownership: Transaction; gold?: ReturnType<AuthorityGold['prepareRestore']>; quests: Transaction; progression: Transaction; equipment: Transaction; combat: ReturnType<AuthorityCombat['prepareRestore']>; scripts: PreparedAuthorityRestore }
 interface PartyAiDraft { party: PartySnapshot; orders: readonly OriginalFollowerOrder[]; relocations: readonly ManagedNpcPlacement[]; prepared?: PreparedWorldAiRestore }
 type CheckpointErrorCode = keyof typeof CHECKPOINT_ERRORS
 
@@ -219,6 +222,7 @@ export class AuthorityServer {
   declare doors: DoorInteractions
   declare containers: ContainerInteractions
   declare ownership: InventoryOwnership
+  gold: AuthorityGold | null = null
   declare items: AuthorityItemLifecycle
   declare ground: GroundInteractions
   declare progression: CharacterProgression
@@ -394,7 +398,7 @@ export class AuthorityServer {
       prepareFollowers: (party, script, orders) => this.preparePartyDraft(party, script, orders),
     })
     const reviewWine = originalContent ? await loadReviewedWineDestruction(this.ownership, dataPath, this.assetLoader) : undefined
-    this.items = new AuthorityItemLifecycle({ ownership: this.ownership, reviewItem: reviewWine,
+    this.items = new AuthorityItemLifecycle({ ownership: this.ownership, reviewItem: entity => reviewWine?.(entity) === true || this.gold?.reviewGold(entity) === true,
       invokeHook: (point, itemId, triggererId, draft, invocation) => {
         const attachmentId = `${itemId}#${point}`, binding = draft.attachmentBinding(attachmentId)
         return binding ? draft.invoke({ scriptId: binding.scriptId, attachmentId, attachmentPoint: point,
@@ -403,12 +407,22 @@ export class AuthorityServer {
         if (!this.originalSocial) throw new Error('NPC inventory maintenance requires a reviewed source social profile')
         this.originalSocial.stageNpcCheckWield(id, draft)
       } })
+    const goldRules = parseGoldRules(await loadOptionalRules(this.assetLoader, dataPath, 'rules/Gold.json', 1024 * 1024))
+    if (goldRules) this.gold = new AuthorityGold({ ownership: this.ownership, factory: this.world.entityManager,
+      template: { basicPrototypeId: goldRules.basicPrototypeId, prototypeId: goldRules.prototypeId, raw: goldRules.template }, existingIds: goldRules.existingIds,
+      insertionProfile: goldRules.insertionProfile, recipientIds: goldRules.recipientIds,
+      lifecycle: () => this.items,
+      invokeHook: (point, itemId, triggererId, extraId, draft, invocation) => {
+        const attachmentId = `${itemId}#${point}`, binding = draft.attachmentBinding(attachmentId)
+        return binding ? draft.invoke({ scriptId: binding.scriptId, attachmentId, attachmentPoint: point,
+          triggererId, attacheeId: itemId, extraId, playerId: invocation.playerId ?? null }) : true
+      } })
     const scriptBindings = await loadOptionalRules(this.assetLoader, dataPath, 'rules/ScriptBindings.json', 4 * 1024 * 1024)
     const scriptModule = await loadOptionalRules(this.assetLoader, dataPath, 'rules/ScriptModule.json', 16384)
     this.scripts = await AuthorityScripts.load({ map: this.map, player: this.player, dataPath,
       manifestPath: this.options.scriptManifestPath, bindings: scriptBindings, descriptor: scriptModule,
       initialFlags: this.options.initialScriptFlags,
-      items: this.items, itemObject: (id, draft) => {
+      items: this.items, ...(this.gold ? { currency: this.gold } : {}), itemObject: (id, draft) => {
         const view = this.ownership.itemView(id, draft)
         return view ? { id, type: view.entity.base.type, prototype: view.entity.base.prototype,
           ...(view.map.id ? { mapId: view.map.id } : {}), location: view.location } : null
@@ -421,7 +435,7 @@ export class AuthorityServer {
         if (writes.length && draft && this.ownership.hasPendingItemLifecycle(draft)) throw new Error('Teleport and item destruction in one script transaction require a reviewed placement policy')
         return this.travel.prepareTeleports(writes, objects, draft)
       }, finalizeDraft: draft => {
-        this.ownership.finalizeDraft(draft); this.originalSocial?.finalizeDraft(draft); this.finalizePartyDraft(draft)
+        this.gold?.finalizeDraft(draft); this.ownership.finalizeDraft(draft); this.originalSocial?.finalizeDraft(draft); this.finalizePartyDraft(draft)
       }, effects: effect => this.scriptEffects.push(effect) })
     this.combat = new AuthorityCombat(this.map, this.player, this.progression, this.equipment,
       parseCombatRules(await loadOptionalRules(this.assetLoader, dataPath, 'rules/Combat.json', 1024 * 1024)), {
@@ -550,6 +564,7 @@ export class AuthorityServer {
   }
   private finalizePartyDraft(draft: ScriptTransactionDraft): void {
     const state = this.partyDrafts.get(draft)
+    if (state && this.gold?.hasPendingRegistrations(draft)) throw Object.assign(new Error('Gold creation and party AI changes in one draft require a coordinated registration policy'), { code: 'UNSUPPORTED_OPERATION' })
     if (state) state.prepared = AuthorityAi.prepareWorldFollowers(this.ais, state.party, this.scripts.clockMs, state.relocations, state.orders)
   }
   private preparePartyTravel(map: AuthorityMap, point: Position, off: Readonly<Record<string, boolean>>, draft?: ScriptTransactionDraft): Transaction {
@@ -1184,9 +1199,10 @@ export class AuthorityServer {
 
   createCheckpoint() {
     this.originalConversations?.invalidate()
-    let ownership, quests, character, equipment, combat
+    let ownership, quests, character, equipment, combat, currency
     try {
       ownership = this.ownership.checkpointStates()
+      currency = this.gold?.checkpoint() ?? null
       quests = this.conversations.checkpointStates()
       character = this.progression.checkpointState()
       equipment = this.equipment.checkpointState()
@@ -1194,15 +1210,15 @@ export class AuthorityServer {
       this.ownership.validateCheckpointWeight(ownership, this.progression.carryCapacity())
     }
     catch (error) { throw checkpointError('CHECKPOINT_INVALID', error) }
-    return { format: CHECKPOINT_FORMAT, version: 19, rulesVersion: RULES_VERSION,
+    return { format: CHECKPOINT_FORMAT, version: 20, rulesVersion: RULES_VERSION,
       mapId: this.mapId, contentIdentity: this.contentIdentity, savedAt: new Date().toISOString(),
       actor: { id: ACTOR_ID, location: [this.player.base.location.x, this.player.base.location.y] },
-      doors: this.doors.checkpointStates(), ownership, quests, character, equipment, combat, originalSocial: this.originalSocial?.snapshot() ?? null, scripts: this.scripts.snapshot(), ai: AuthorityAi.snapshotWorld(this.ais) }
+      doors: this.doors.checkpointStates(), ownership, currency, quests, character, equipment, combat, originalSocial: this.originalSocial?.snapshot() ?? null, scripts: this.scripts.snapshot(), ai: AuthorityAi.snapshotWorld(this.ais) }
   }
 
   validateCheckpoint(document: unknown): CheckpointCandidate {
-    if (record(document) && document.format === CHECKPOINT_FORMAT && integer(document.version) && document.version >= 1 && document.version < 19) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
-    if (!exactKeys(document, ['format', 'version', 'rulesVersion', 'mapId', 'contentIdentity', 'savedAt', 'actor', 'doors', 'ownership', 'quests', 'character', 'equipment', 'combat', 'scripts', 'ai', 'originalSocial']) ||
+    if (record(document) && document.format === CHECKPOINT_FORMAT && integer(document.version) && document.version >= 1 && document.version < 20) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
+    if (!exactKeys(document, ['format', 'version', 'rulesVersion', 'mapId', 'contentIdentity', 'savedAt', 'actor', 'doors', 'ownership', 'currency', 'quests', 'character', 'equipment', 'combat', 'scripts', 'ai', 'originalSocial']) ||
         typeof document.savedAt !== 'string' || !Number.isFinite(Date.parse(document.savedAt)) ||
         new Date(document.savedAt).toISOString() !== document.savedAt ||
         !exactKeys(document.actor, ['id', 'location']) || document.actor.id !== ACTOR_ID ||
@@ -1210,29 +1226,37 @@ export class AuthorityServer {
         typeof document.contentIdentity !== 'string' || !/^[a-f0-9]{64}$/.test(document.contentIdentity)) {
       throw checkpointError('CHECKPOINT_INVALID')
     }
-    if (document.format !== CHECKPOINT_FORMAT || document.version !== 19 ||
+    if (document.format !== CHECKPOINT_FORMAT || document.version !== 20 ||
         document.rulesVersion !== RULES_VERSION || document.contentIdentity !== this.contentIdentity || typeof document.mapId !== 'string' || !this.maps.has(document.mapId)) {
       throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     }
     const candidateMap = this.maps.get(document.mapId as string)!
     const doors = this.doors.validateCheckpoint(document.doors)
     if (doors.code !== undefined) throw checkpointError('CHECKPOINT_INVALID')
-    let ownership, quests, progression, equipment, combat, scripts, worldAi
+    let ownership, quests, progression, equipment, combat, scripts, worldAi, gold: ReturnType<AuthorityGold['prepareRestore']> | undefined
     let social: readonly PreparedScriptParticipant[] = []
     let candidateParty: ReturnType<OriginalConversationState['snapshot']>['party'] | undefined
     const candidateNpcMaps = new Map<string, AuthorityMap | null>()
     const candidateNpcs = new Map<string, Position>()
     const sectors = new AuthoritySectorPlacement()
     try {
-      scripts = this.scripts.prepareRestore(document.scripts)
-      ownership = this.ownership.validateCheckpoint(document.ownership, sectors)
+      if (this.gold) gold = this.gold.prepareRestore(document.currency, document.ownership, sectors)
+      else if (document.currency !== null) throw new Error('Unexpected currency checkpoint')
+      ownership = gold?.ownership ?? this.ownership.validateCheckpoint(document.ownership, sectors)
+      scripts = this.scripts.prepareRestore(document.scripts, gold ? id => {
+        const candidate = gold!.getObject(id)
+        return candidate === undefined ? this.scripts.engine.host.getObject(id) : candidate
+      } : undefined)
       if (this.originalSocial) {
         const rows = (document.ownership as ReturnType<InventoryOwnership['checkpointStates']>).destroyed
-        const removedNpcHolders = new Set(rows.map(row => this.ownership.items.get(row.id)!.initialOwner).filter((id): id is string => !!id && this.ownership.owners.get(id)?.entity.base.type === 'Npc'))
+        const removedNpcHolders = new Set(rows.map(row => (gold?.universe.records ?? this.ownership.items).get(row.id)?.initialOwner).filter((id): id is string => !!id && this.ownership.owners.get(id)?.entity.base.type === 'Npc'))
         const prepared = this.originalSocial.prepareRestore(document.originalSocial, this.originalSocial.checkpointCheckWield(removedNpcHolders)); social = prepared.participants; candidateParty = prepared.party
       }
       else if (document.originalSocial !== null) throw new Error('Unexpected original social checkpoint')
-      worldAi = AuthorityAi.prepareWorldRestore(this.ais, document.ai, scripts.transaction.candidate.clockMs, candidateParty)
+      // The headless facade refines real ECS entities into the reviewed
+      // authority shapes; the Gold service has validated this exact universe.
+      const registeredGold = gold?.registration.entityRegistry as unknown as ReadonlyMap<string, AuthorityEntity> | undefined
+      worldAi = AuthorityAi.prepareWorldRestore(this.ais, document.ai, scripts.transaction.candidate.clockMs, candidateParty, registeredGold)
       for (const [mapId, prepared] of worldAi.byMap) for (const [id, point] of prepared.positions) {
         candidateNpcs.set(id, point); candidateNpcMaps.set(id, this.maps.get(mapId)!)
       }
@@ -1247,16 +1271,16 @@ export class AuthorityServer {
         combatPositions, character, new Map([[ACTOR_ID, candidateMap], ...[...candidateNpcMaps].map(([id, map]) => [id, map!] as const)]))
       progression = prepareOwnWrites(this.progression.checkpointWrites(document.character, document.quests, encounters))
       equipment = this.equipment.prepareRestore(document.equipment, document.ownership,
-        character)
+        character, gold?.universe)
       this.ownership.validateCheckpointWeight(document.ownership,
-        this.progression.checkpointCarryCapacity(document.character, document.quests, encounters))
+        this.progression.checkpointCarryCapacity(document.character, document.quests, encounters), gold?.universe)
+      const [x, y] = document.actor.location
+      if (x < 0 || y < 0 || x >= candidateMap.width * Sector.Width || y >= candidateMap.height * Sector.Height ||
+          this.checkpointLocationBlocked(x, y, doors.candidate, scripts.transaction.candidate.off, candidateNpcs, undefined, combat.lifeById, candidateMap, candidateNpcMaps)) throw checkpointError('CHECKPOINT_INVALID')
+      for (const [id, prepared] of worldAi.byMap) this.validateAiPlacements(this.maps.get(id)!, prepared, scripts, combat, doors.candidate, candidateMap, document.actor.location, candidateNpcs, candidateNpcMaps)
     }
-    catch (error) { throw checkpointError('CHECKPOINT_INVALID', error) }
-    const [x, y] = document.actor.location
-    if (x < 0 || y < 0 || x >= candidateMap.width * Sector.Width || y >= candidateMap.height * Sector.Height ||
-        this.checkpointLocationBlocked(x, y, doors.candidate, scripts!.transaction.candidate.off, candidateNpcs, undefined, combat!.lifeById, candidateMap, candidateNpcMaps)) throw checkpointError('CHECKPOINT_INVALID')
-    for (const [id, prepared] of worldAi!.byMap) this.validateAiPlacements(this.maps.get(id)!, prepared, scripts!, combat!, doors.candidate, candidateMap, document.actor.location, candidateNpcs, candidateNpcMaps)
-    return { sectors, social, map: candidateMap, worldAi: worldAi!, location: new Location(document.actor.location), doors: doors.candidate, ownership, quests, progression, equipment: equipment!, combat: combat!, scripts: scripts! }
+    catch (error) { scripts?.transaction.rollback(); gold?.discard(); throw checkpointError('CHECKPOINT_INVALID', error) }
+    return { sectors, social, map: candidateMap, worldAi: worldAi!, location: new Location(document.actor.location), doors: doors.candidate, ownership, ...(gold ? { gold } : {}), quests, progression, equipment: equipment!, combat: combat!, scripts: scripts! }
   }
 
   private validateAiPlacements(map: AuthorityMap, ai: AiRestoreMetadata, scripts: PreparedAuthorityRestore,
@@ -1348,9 +1372,9 @@ export class AuthorityServer {
       }
       doors = prepareOwnWrites(writes)
       sectors = candidate.sectors.prepare()
-    } catch (error) { throw checkpointError('CHECKPOINT_INVALID', error) }
+    } catch (error) { candidate.scripts.transaction.rollback(); candidate.gold?.discard(); throw checkpointError('CHECKPOINT_INVALID', error) }
     try {
-      placement.apply(); activation.apply(); candidate.ownership.apply(); sectors.apply(); doors.apply(); candidate.quests.apply()
+      placement.apply(); activation.apply(); candidate.gold?.registration.apply(); candidate.ownership.apply(); sectors.apply(); candidate.gold?.currency.apply(); doors.apply(); candidate.quests.apply()
       candidate.progression.apply(); candidate.combat.apply(); candidate.equipment.apply()
       for (const participant of candidate.social) participant.apply()
       candidate.worldAi.apply()
@@ -1362,9 +1386,14 @@ export class AuthorityServer {
       candidate.worldAi.rollback()
       for (const participant of [...candidate.social].reverse()) participant.rollback()
       candidate.equipment.rollback(); candidate.combat.rollback(); candidate.progression.rollback()
-      candidate.quests.rollback(); doors.rollback(); sectors.rollback(); candidate.ownership.rollback(); activation.rollback(); placement.rollback()
+      candidate.quests.rollback(); doors.rollback(); candidate.gold?.currency.rollback(); sectors.rollback(); candidate.ownership.rollback(); candidate.gold?.registration.rollback(); candidate.gold?.discard(); activation.rollback(); placement.rollback()
       throw checkpointError('CHECKPOINT_INVALID', error)
     }
+    // Notifications follow the complete world commit. Delivery cannot turn a
+    // successful checkpoint into a replayable partial restore.
+    try { candidate.gold?.registration.publish() }
+    catch (error) { console.error('Gold restore publication failed:', errorMessage(error)) }
+    finally { candidate.gold?.discard() }
   }
 
   async checkpoint(command: PlainCommand) {
@@ -1586,6 +1615,7 @@ export class AuthorityServer {
       this.combat?.clear()
       this.progression?.clear()
       this.equipment?.clear()
+      this.gold?.clear(); this.gold = null
       this.ownership?.clear()
       this.itemDisplay = null
       this.world?.entityManager.entities.clear()

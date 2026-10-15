@@ -12,6 +12,7 @@
   },
   "include": [
     "examples/inventory-workshop/generate.cts",
+    "examples/economy-workshop/generate.cts",
     "examples/perception-workshop/generate.cts",
     "examples/combat-workshop/generate.cts",
     "examples/travel-workshop/generate.cts",
