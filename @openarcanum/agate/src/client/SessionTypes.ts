@@ -63,7 +63,7 @@ export type ConversationState =
       conversationId: string; nodeId: string; speaker: string; text: string })
   | (ConversationDetails & { status: 'pending' | 'closed' | 'stale' | 'rejected' })
 export interface ConversationRequest {
-  action: 'talk' | 'reply'
+  action: 'talk' | 'reply' | 'close'
   phase: 'approach' | 'command'
   epoch: number
   revision?: number
@@ -83,6 +83,7 @@ export interface SessionAuthority {
   buyAttribute(actorId: string, statId: string, revision: number): Promise<unknown>
   talk(actorId: string, targetId: string): Promise<unknown>
   reply(actorId: string, targetId: string, conversationId: string, optionId: string, revision: number): Promise<unknown>
+  closeConversation(actorId: string, targetId: string, conversationId: string): Promise<unknown>
   journal(actorId: string): Promise<unknown>
 }
 

@@ -31,6 +31,11 @@ import { createHash } from 'node:crypto'
 import ContainerInteractions from './ContainerInteractions'
 import GroundInteractions from './GroundInteractions'
 import ConversationInteractions from './ConversationInteractions'
+import OriginalConversations from './OriginalConversations'
+import OriginalConversationState from './OriginalConversationState'
+import { loadOriginalConversationContent } from '../dialogue/OriginalConversationContent'
+import { authorityEntities } from './AuthorityWorldScope'
+import type { PreparedScriptParticipant } from '../../shared/scripting/ScriptApi'
 import CharacterProgression from './CharacterProgression'
 import { ATTRIBUTE_IDS } from '../../shared/character/NeutralStats'
 import { parseCreationRules } from '../../shared/character/CharacterCreation'
@@ -82,6 +87,7 @@ type TargetCommand = CommandBase & { type: TargetType; targetId: string }
 type PlainCommand = CommandBase & { type: PlainType }
 type TransferCommand = CommandBase & ({ type: 'take' | 'put'; targetId: string; itemId: string; expectedRevision: number } | { type: 'take-all'; targetId: string; expectedRevision: number })
 type GroundCommand = CommandBase & ({ type: 'drop'; itemId: string; expectedRevision: number } | { type: 'pickup'; targetId: string; expectedRevision: number })
+type CloseConversationCommand = CommandBase & { type: 'close-conversation'; targetId: string; conversationId: string }
 type ReplyCommand = CommandBase & { type: 'reply'; targetId: string; conversationId: string; optionId: string; expectedRevision: number }
 type AttributeCommand = CommandBase & { type: 'buy-attribute'; statId: AttributeId; expectedRevision: number }
 type CreationCommand = CommandBase & ({ type: 'preview-character'; build: unknown } | { type: 'create-character'; build: unknown; expectedRevision: number })
@@ -91,12 +97,12 @@ type EquipmentCommand = CommandBase & ({ type: 'equip'; itemId: string; slot: Eq
 type MoveCommand = CommandBase & { type: 'move'; target: Position }
 type CombatCommand = CommandBase & ({ type: 'attack'; targetId: string; expectedRevision: number } | { type: 'cancel-attack'; expectedRevision: number })
 type TravelCommand = CommandBase & { type: 'travel'; targetId: string; expectedRevision: number }
-type Command = CreationCommand | TravelCommand | TargetCommand | PlainCommand | TransferCommand | GroundCommand | ReplyCommand | AttributeCommand | CompanionOrderCommand | EquipmentCommand | MoveCommand | CombatCommand
+type Command = CreationCommand | TravelCommand | TargetCommand | PlainCommand | TransferCommand | GroundCommand | ReplyCommand | CloseConversationCommand | AttributeCommand | CompanionOrderCommand | EquipmentCommand | MoveCommand | CombatCommand
 interface CommandSocket { data: { joined?: boolean; role?: string } }
 interface LastCommand { id?: number; type?: string; targetId?: string; status: string; code?: string; message?: string; result?: { kind?: string; targetId?: string; open?: boolean; savedAt?: string; defaultAction?: 'skip' | 'run' } }
-interface Movement { commandId: number; path: Position[]; index: number; elapsedMs: number; durationMs: number; startedAt: number; pendingUse?: PendingUse; pendingUseKind?: 'container' | 'ground' | 'conversation' | 'door' | 'script'; pendingTravelId?: string }
+interface Movement { commandId: number; path: Position[]; index: number; elapsedMs: number; durationMs: number; startedAt: number; pendingUse?: PendingUse; pendingUseKind?: 'container' | 'ground' | 'conversation' | 'original-conversation' | 'door' | 'script'; pendingTravelId?: string }
 interface CheckpointStatus { supported: boolean; busy: boolean; lastAction?: string; savedAt?: string; error?: { code: string; message: string } }
-interface CheckpointCandidate { map: AuthorityMap; aiWorld: Map<string, PreparedAiRestore>; location: Location; doors: Map<string, boolean>; ownership: Transaction; quests: Transaction; progression: Transaction; equipment: Transaction; combat: ReturnType<AuthorityCombat['prepareRestore']>; scripts: PreparedAuthorityRestore; ai: PreparedAiRestore }
+interface CheckpointCandidate { social: readonly PreparedScriptParticipant[]; map: AuthorityMap; aiWorld: Map<string, PreparedAiRestore>; location: Location; doors: Map<string, boolean>; ownership: Transaction; quests: Transaction; progression: Transaction; equipment: Transaction; combat: ReturnType<AuthorityCombat['prepareRestore']>; scripts: PreparedAuthorityRestore; ai: PreparedAiRestore }
 type CheckpointErrorCode = keyof typeof CHECKPOINT_ERRORS
 
 function checkpointError(code: CheckpointErrorCode, cause?: unknown) {
@@ -204,6 +210,8 @@ export class AuthorityServer {
   declare ground: GroundInteractions
   declare progression: CharacterProgression
   declare conversations: ConversationInteractions
+  originalConversations: OriginalConversations | null = null
+  originalSocial: OriginalConversationState | null = null
   declare player: ActorEntity
   declare companions: AuthorityCompanions
   declare ai: AuthorityAi
@@ -358,18 +366,35 @@ export class AuthorityServer {
     this.conversations = new ConversationInteractions(this.map, this.ownership, conversationRules, { progression: this.progression })
     this.equipment = new AuthorityEquipment(this.map, this.ownership, this.progression, equipmentRules)
     if (this.world.entityManager.systems.size !== 0) throw new Error('Headless host activated legacy systems')
+    const originalContent = await loadOriginalConversationContent(await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalConversations.json', 1024 * 1024), {
+      readBytes: filename => this.assetLoader.loadFile(filename), readJson: filename => this.assetLoader.loadJsonFile(filename),
+      world: authorityEntities(this.map).map(entity => ({ sourcePath: entity.sourcePath, mapId: entity.map.id!, type: entity.base.type, prototype: entity.base.prototype, role: entity === this.player ? 'controlled-prototype' as const : 'source' as const })),
+    })
+    if (originalContent) this.originalSocial = new OriginalConversationState({ map: this.map, player: this.player, catalog: originalContent.catalog,
+      progression: this.progression, targetIds: originalContent.definitions.map(row => row.id), clockMs: () => this.scripts.clockMs,
+      areaId: entity => { const originalMapId = this.travelRules?.maps.find(row => row.id === entity.map.id)?.mapListId
+        if (!originalMapId) throw new Error('Original dialogue requires its declared MapList binding')
+        return originalContent.areas.areaOfObject(originalMapId, [entity.base.location.y, entity.base.location.x]).areaId },
+      npcName: id => originalContent.names.npcName(id),
+      prepareFollowers: party => [...this.ais.values()].filter(ai => ai.snapshot().version === 5).map(ai => ai.prepareFollowers(party)),
+    })
     const scriptBindings = await loadOptionalRules(this.assetLoader, dataPath, 'rules/ScriptBindings.json', 4 * 1024 * 1024)
     const scriptModule = await loadOptionalRules(this.assetLoader, dataPath, 'rules/ScriptModule.json', 16384)
     this.scripts = await AuthorityScripts.load({ map: this.map, player: this.player, dataPath,
       manifestPath: this.options.scriptManifestPath, bindings: scriptBindings, descriptor: scriptModule,
-      initialFlags: this.options.initialScriptFlags, prepareTeleports: (writes, objects) => {
+      initialFlags: this.options.initialScriptFlags,
+      ...(originalContent ? { party: { leaderId: (id: string) => this.originalConversations ? this.originalConversations.leaderId(id) : this.originalSocial!.leaderId(id),
+        isJilted: (id: string) => this.originalConversations ? this.originalConversations.isJilted(id) : this.originalSocial!.isJilted(id) },
+        prepareDialogues: (requests, draft) => { if (!this.originalConversations || !draft) throw new Error('Original dialogue service is unavailable'); return this.originalConversations.prepareDialogues(requests, draft) } } : {}),
+      prepareTeleports: (writes, objects) => {
         if (!this.travel) throw new Error('Teleport requires a declared travel world')
+        if (this.originalSocial?.party.activeFollowers(ACTOR_ID).length) throw new Error('Follower travel is not implemented for this original party yet')
         return this.travel.prepareTeleports(writes, objects)
       }, effects: effect => this.scriptEffects.push(effect) })
     this.combat = new AuthorityCombat(this.map, this.player, this.progression, this.equipment,
       parseCombatRules(await loadOptionalRules(this.assetLoader, dataPath, 'rules/Combat.json', 1024 * 1024)), {
-        canAttackActor: id => id === ACTOR_ID ? !this.movement && !this.conversations.active :
-          this.scripts.canRunAi(id) && this.conversations.active?.targetId !== id,
+        canAttackActor: id => id === ACTOR_ID ? !this.movement && !this.activeConversation :
+          this.scripts.canRunAi(id) && this.activeConversation?.targetId !== id,
         rewardWrites: ids => this.progression.encounterWritesBatch(ids),
       })
     this.progression.bindEncounters(this.combat.encounterRewards, () => this.combat.completedEncounterIds)
@@ -378,7 +403,7 @@ export class AuthorityServer {
     const originalAi = await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalWaypointProfiles.json', 1024 * 1024)
     for (const [id, map] of this.maps) {
       const aiDoors = new AiDoorActions(map, this.doors, this.scripts, packets, () => {
-        this.aiActionsChanged = true; this.conversations.invalidate()
+        this.aiActionsChanged = true; this.invalidateConversations()
       })
       this.aiDoorServices.set(id, aiDoors)
       let originalCatalog = originalAi
@@ -395,9 +420,16 @@ export class AuthorityServer {
             try { this.combat.attack(actorId, targetId).apply(); this.aiActionsChanged = true; return true }
             catch (_) { return false }
           },
-        })
+        }, originalContent?.definitions.filter(row => [...map.entityManager.entities.values()].some(entity => entity.sourcePath === row.id && entity.map === map)).map(row => {
+          const entity = [...map.entityManager.entities.values()].find(entity => entity.sourcePath === row.id)!
+          return { objectId: row.id, policy: 'engine-hybrid-follow-v1' as const, home: [entity.base.location.x, entity.base.location.y] as Position, label: row.label,
+            followDistance: 1, commandRange: 16, stepGameMs: 1000, thinkGameMs: 250, switchMargin: 0.1, minCommitGameMs: 250 }
+        }) || [])
       this.ais.set(id, ai)
     }
+    if (originalContent) this.originalConversations = new OriginalConversations({ map: this.map, scripts: this.scripts, world: this.originalSocial!,
+      definitions: originalContent.definitions, programs: originalContent.programs, text: originalContent.text,
+      mapEpoch: () => this.mapEpoch, mutationRevision: () => this.mutationRevision })
     this.ai = this.ais.get(this.mapId)!
     this.aiDoors = this.aiDoorServices.get(this.mapId)!
     this.companions = this.companionsFor(this.ai)
@@ -417,9 +449,15 @@ export class AuthorityServer {
     this.itemDisplay = await loadItemDisplayCatalog(dataPath)
   }
 
+  private get activeConversation() { return this.originalConversations?.active ?? this.conversations?.active ?? null }
+  private invalidateConversations(socket?: object) {
+    this.conversations?.invalidate(socket)
+    return this.originalConversations?.invalidate(socket) ?? false
+  }
+
   private companionsFor(ai: AuthorityAi) {
     return new AuthorityCompanions(ai, this.player, { paused: () => this.paused,
-      blocked: id => this.conversations.active?.targetId === id ? 'Finish the conversation before giving orders' :
+      blocked: id => this.activeConversation?.targetId === id ? 'Finish the conversation before giving orders' :
         !this.scripts.canRunAi(id) ? 'This companion is controlled by a game script' : null })
   }
   private prepareActivation(map: AuthorityMap): Transaction {
@@ -481,7 +519,7 @@ export class AuthorityServer {
 
   onConnection(socket: Socket) {
     socket.data.joined = false
-    socket.on('disconnect', () => this.conversations?.invalidate(socket))
+    socket.on('disconnect', () => this.invalidateConversations(socket))
     socket.on('authority:join', (request: unknown, acknowledge: unknown) => {
       if (typeof acknowledge !== 'function') return
       if (!record(request) || request.version !== PROTOCOL_VERSION) {
@@ -538,7 +576,7 @@ export class AuthorityServer {
     const drop = raw.type === 'drop', pickup = raw.type === 'pickup', groundTransfer = drop || pickup
     const companions = raw.type === 'companions', companionOrder = raw.type === 'companion-order'
     const inventory = raw.type === 'inventory'
-    const talk = raw.type === 'talk', reply = raw.type === 'reply', journal = raw.type === 'journal'
+    const talk = raw.type === 'talk', reply = raw.type === 'reply', closeConversation = raw.type === 'close-conversation', journal = raw.type === 'journal'
     const character = raw.type === 'character'
     const creation = raw.type === 'creation', previewCharacter = raw.type === 'preview-character', createCharacter = raw.type === 'create-character'
     const creationIntention = creation || previewCharacter || createCharacter
@@ -550,11 +588,12 @@ export class AuthorityServer {
     const pause = raw.type === 'pause' || raw.type === 'resume'
     const allowed = ['version', 'id', 'actorId', 'type', ...(this.travel ? ['mapEpoch'] : []), ...(travel ? ['targetId', 'expectedRevision'] : attack ? ['targetId', 'expectedRevision'] : cancelAttack ? ['expectedRevision'] : equip ? ['itemId', 'slot', 'expectedRevision'] : unequip ? ['slot', 'expectedRevision'] : combatMode ? ['enabled', 'expectedRevision'] : companionOrder ? ['targetId', 'order', 'expectedRevision'] : move ? ['target'] : drop ? ['itemId', 'expectedRevision'] : pickup ? ['targetId', 'expectedRevision'] : takeAll ? ['targetId', 'expectedRevision'] :
       transfer ? ['targetId', 'itemId', 'expectedRevision'] :
-      reply ? ['targetId', 'conversationId', 'optionId', 'expectedRevision'] : purchase ? ['statId', 'expectedRevision'] : createCharacter ? ['build', 'expectedRevision'] : previewCharacter ? ['build'] : use || inspect || talk ? ['targetId'] : [])]
-    if ((!creationIntention && !travel && !move && !use && !inspect && !transfer && !groundTransfer && !inventory && !checkpoint && !pause && !talk && !reply && !journal && !character && !purchase && !companions && !companionOrder && !equipment && !combat && !combatAction) || !integer(raw.id) || raw.id < 1 ||
+      closeConversation ? ['targetId', 'conversationId'] : reply ? ['targetId', 'conversationId', 'optionId', 'expectedRevision'] : purchase ? ['statId', 'expectedRevision'] : createCharacter ? ['build', 'expectedRevision'] : previewCharacter ? ['build'] : use || inspect || talk ? ['targetId'] : [])]
+    if ((!creationIntention && !travel && !move && !use && !inspect && !transfer && !groundTransfer && !inventory && !checkpoint && !pause && !talk && !reply && !closeConversation && !journal && !character && !purchase && !companions && !companionOrder && !equipment && !combat && !combatAction) || !integer(raw.id) || raw.id < 1 ||
         (move && (!Array.isArray(raw.target) || raw.target.length !== 2 ||
           !raw.target.every(Number.isSafeInteger))) ||
-        ((travel || use || inspect || transfer || pickup || talk || reply || companionOrder || attack) && (typeof raw.targetId !== 'string' || !raw.targetId || raw.targetId.length > 1024)) ||
+        ((travel || use || inspect || transfer || pickup || talk || reply || closeConversation || companionOrder || attack) && (typeof raw.targetId !== 'string' || !raw.targetId || raw.targetId.length > 1024)) ||
+        (closeConversation && (typeof raw.conversationId !== 'string' || !raw.conversationId || raw.conversationId.length > 128)) ||
         (reply && (typeof raw.conversationId !== 'string' || !raw.conversationId || raw.conversationId.length > 128 ||
           typeof raw.optionId !== 'string' || !raw.optionId || raw.optionId.length > 128 ||
           !integer(raw.expectedRevision) || raw.expectedRevision < 0)) ||
@@ -580,9 +619,9 @@ export class AuthorityServer {
     if (this.progression.creationRequired && !creationIntention && !character && command.type !== 'load') return this.reject(command.id, 'CREATION_REQUIRED', 'Create a character before entering the world')
     if (creationIntention) return this.characterCreation(command as CreationCommand | PlainCommand)
     if (pause) return this.setPaused(command as PlainCommand)
-    if (this.paused && !checkpoint && !inventory && !journal && !character && !companions && !combat) return this.reject(command.id, 'PAUSED', 'The local game is paused')
+    if (this.paused && !closeConversation && !checkpoint && !inventory && !journal && !character && !companions && !combat) return this.reject(command.id, 'PAUSED', 'The local game is paused')
     if (this.movement) return this.reject(command.id, 'BUSY', 'The actor is already moving')
-    if (!checkpoint && !inventory && !journal && !character && !companions && !combat && !combatAction && this.combat &&
+    if (!closeConversation && !checkpoint && !inventory && !journal && !character && !companions && !combat && !combatAction && this.combat &&
       (!this.combat.canAct(ACTOR_ID) || this.combat.isBusy(ACTOR_ID))) return this.reject(command.id, 'COMBAT_BUSY', 'The actor cannot do that during this combat action')
     // A successful mutation must also be projectable. Validate immutable gear
     // bindings before committing ownership, script, pose or companion changes;
@@ -599,6 +638,13 @@ export class AuthorityServer {
         }
       }
     }
+    // Closing is a separate lifecycle action and must succeed before another
+    // intention mutates character/ownership/placement. A close fault therefore
+    // cannot leave an applied purchase behind an unacknowledged command.
+    if (!talk && !reply && !closeConversation && !character && !inventory && !journal && !companions && !combat) {
+      try { this.originalConversations?.invalidate() }
+      catch (error) { return this.reject(command.id, 'ORIGINAL_DIALOGUE_FAULT', errorMessage(error)) }
+    }
     if (checkpoint) return this.checkpoint(command as PlainCommand)
     if (combat) return this.inspectCombat(command)
     if (combatAction) return this.changeCombat(command as CombatCommand)
@@ -609,7 +655,7 @@ export class AuthorityServer {
     if (character) return this.inspectCharacter(command)
     if (purchase) return this.buyAttribute(command as AttributeCommand)
     if (equipment) return this.changeEquipment(command as EquipmentCommand)
-    if (talk || reply) return this.converse(socket, command as TargetCommand | ReplyCommand)
+    if (talk || reply || closeConversation) return this.converse(socket, command as TargetCommand | ReplyCommand | CloseConversationCommand)
     if (groundTransfer) return this.transferGroundItem(command as GroundCommand)
     if (transfer) return this.transferItem(command as TransferCommand)
     if (inspect) return this.inspectContainer(command as TargetCommand)
@@ -628,8 +674,9 @@ export class AuthorityServer {
   private activateExit(id: string) {
     const exit = this.travel?.target(id)
     if (!exit) throw new Error('Exit is no longer on this map')
+    if (this.originalSocial?.party.activeFollowers(ACTOR_ID).length) throw new Error('Follower travel is not implemented for this original party yet')
     this.travel!.prepareExit(exit).apply()
-    this.conversations.invalidate()
+    this.invalidateConversations()
     this.lastCommand = { id: this.lastCommand?.id, type: this.lastCommand?.type, status: 'completed', result: { kind: 'travel', targetId: id } }
   }
   private beginMove(command: CommandBase, target: Position, pendingTravelId?: string) {
@@ -645,7 +692,7 @@ export class AuthorityServer {
       const result = { ok: true, version: PROTOCOL_VERSION, id: command.id, actorId: ACTOR_ID,
         status: 'completed', path: [[x, y]] }
       this.lastCommand = { id: command.id, status: 'completed', ...(pendingTravelId ? { type: 'travel', targetId: pendingTravelId, result: { kind: 'travel', targetId: pendingTravelId } } : {}) }
-      this.conversations?.invalidate()
+      this.invalidateConversations()
       this.publish()
       return { ...result, revision: this.revision }
     }
@@ -655,14 +702,14 @@ export class AuthorityServer {
     if (path.length < 2) return this.reject(command.id, 'NO_PATH', 'No walkable path reaches the destination')
     this.movement = { commandId: command.id, path, index: 0, elapsedMs: 0,
       durationMs: STEP_DURATION_MS, startedAt: performance.now(), ...(pendingTravelId ? { pendingTravelId } : {}) }
-    this.conversations?.invalidate()
+    this.invalidateConversations()
     this.lastCommand = { id: command.id, status: 'accepted', ...(pendingTravelId ? { type: 'travel', targetId: pendingTravelId } : {}) }
     this.publish()
     return { ok: true, version: PROTOCOL_VERSION, id: command.id, actorId: ACTOR_ID,
       status: 'accepted', path: path.map(point => [...point]), revision: this.revision }
   }
 
-  private applyUse(interactions: DoorInteractions | ContainerInteractions | GroundInteractions | ConversationInteractions | ScriptUseInteractions, pending: PendingUse): Outcome<UseResult> {
+  private applyUse(interactions: DoorInteractions | ContainerInteractions | GroundInteractions | ConversationInteractions | OriginalConversations | ScriptUseInteractions, pending: PendingUse): Outcome<UseResult> {
     if (interactions === this.scriptedUse) {
       if (!this.scriptedUse.validate(pending, this.player)) return { code: 'TARGET_CHANGED', message: 'Scripted object changed during the approach' }
       let script: ReturnType<AuthorityScripts['prepareUse']> = null
@@ -698,7 +745,7 @@ export class AuthorityServer {
   useTarget(command: TargetCommand) {
     const interactions = this.doors.states.has(command.targetId) ? this.doors : this.scriptedUse?.has(command.targetId) ? this.scriptedUse :
       this.ownership.items.get(command.targetId)?.groundCapable ? this.ground :
-        this.conversations?.targets.has(command.targetId) ? this.conversations : this.containers
+        this.conversations?.targets.has(command.targetId) ? this.conversations : this.originalConversations?.targets.has(command.targetId) ? this.originalConversations : this.containers
     const prepared = interactions.prepare(command.targetId, this.player)
     if (prepared.code !== undefined) return this.reject(command.id, prepared.code, prepared.message)
     const { path, pending } = prepared
@@ -706,7 +753,7 @@ export class AuthorityServer {
     if (path.length === 1) {
       const applied = this.applyUse(interactions, pending)
       if (applied.code !== undefined) return this.reject(command.id, applied.code, applied.message)
-      this.conversations?.invalidate()
+      this.invalidateConversations()
       this.lastCommand = { ...record, status: 'completed', result: applied.result }
       this.publish()
       return { ok: true, version: PROTOCOL_VERSION, id: command.id, actorId: ACTOR_ID,
@@ -715,8 +762,8 @@ export class AuthorityServer {
     this.movement = { commandId: command.id, path, index: 0, elapsedMs: 0,
       durationMs: STEP_DURATION_MS, startedAt: performance.now(), pendingUse: pending,
       pendingUseKind: interactions === this.containers ? 'container' : interactions === this.ground ? 'ground' :
-        interactions === this.conversations ? 'conversation' : interactions === this.scriptedUse ? 'script' : 'door' }
-    this.conversations?.invalidate()
+        interactions === this.conversations ? 'conversation' : interactions === this.originalConversations ? 'original-conversation' : interactions === this.scriptedUse ? 'script' : 'door' }
+    this.invalidateConversations()
     this.lastCommand = { ...record, status: 'accepted' }
     this.publish()
     return { ok: true, version: PROTOCOL_VERSION, id: command.id, actorId: ACTOR_ID,
@@ -729,7 +776,7 @@ export class AuthorityServer {
     // Contents travel only in this owner's acknowledgement. Public snapshots,
     // including later joins and observers, retain a summary without item data.
     const summary = { kind: 'container', targetId: command.targetId }
-    this.conversations?.invalidate()
+    this.invalidateConversations()
     this.lastCommand = { id: command.id, type: 'inspect', targetId: command.targetId, status: 'completed', result: summary }
     this.publish()
     return { ok: true, version: PROTOCOL_VERSION, id: command.id, actorId: ACTOR_ID,
@@ -773,7 +820,7 @@ export class AuthorityServer {
       const allowed = ['COMBAT_UNAVAILABLE', 'ATTACK_UNAVAILABLE', 'CANNOT_CANCEL_ATTACK', 'UNKNOWN_COMBAT_ACTOR', 'UNSUPPORTED_COMBAT_WEAPON']
       return this.reject(command.id, typeof code === 'string' && allowed.includes(code) ? code : 'COMBAT_UNAVAILABLE', errorMessage(error))
     }
-    this.conversations.invalidate()
+    this.invalidateConversations()
     this.lastCommand = { id: command.id, type: command.type, status: 'completed', result: { kind: 'combat' } }
     this.publish()
     return { ok: true, version: PROTOCOL_VERSION, id: command.id, actorId: ACTOR_ID, status: 'completed', result, revision: this.revision }
@@ -795,7 +842,7 @@ export class AuthorityServer {
       const code = allowed.includes(String(errorCode(failure))) ? String(errorCode(failure)) : 'EQUIPMENT_UNAVAILABLE'
       return this.reject(command.id, code, code === 'EQUIPMENT_UNAVAILABLE' ? 'Equipment could not be changed safely' : errorMessage(failure))
     }
-    this.conversations.invalidate()
+    this.invalidateConversations()
     this.lastCommand = { id: command.id, type: command.type, status: 'completed', result: { kind: command.type } }
     this.publish()
     return { ok: true, version: PROTOCOL_VERSION, id: command.id, actorId: ACTOR_ID, status: 'completed', result, revision: this.revision }
@@ -806,7 +853,7 @@ export class AuthorityServer {
     const ordered = this.companions.order(command.targetId, command.order)
     if (ordered.code !== undefined) return this.reject(command.id, ordered.code, ordered.message)
     if (ordered.changed) {
-      this.conversations.invalidate()
+      this.invalidateConversations()
       // Companion identity, leader and selected order remain owner-private.
       this.lastCommand = { id: command.id, type: command.type, status: 'completed', result: { kind: 'companion-order' } }
       this.publish()
@@ -846,7 +893,7 @@ export class AuthorityServer {
       const owned = this.ownership.actorInventory()
       if (owned.code !== undefined) throw Object.assign(new Error(owned.message), { code: owned.code })
       const inventory = this.privateItemResult({ kind: 'inventory', ...owned })
-      this.conversations.invalidate()
+      this.invalidateConversations()
       this.lastCommand = { id: command.id, type: 'create-character', status: 'completed', result: { kind: 'create-character' } }
       this.scriptTickAt = performance.now()
       this.publish()
@@ -861,6 +908,7 @@ export class AuthorityServer {
   }
 
   buyAttribute(command: AttributeCommand) {
+    try { this.originalConversations?.invalidate() } catch (error) { return this.reject(command.id, 'ORIGINAL_DIALOGUE_FAULT', errorMessage(error)) }
     if (!this.currentRevision(command.expectedRevision)) {
       return this.reject(command.id, 'STALE_REVISION', 'The character view changed; refresh it before purchasing')
     }
@@ -881,7 +929,7 @@ export class AuthorityServer {
         code === 'ATTRIBUTE_AT_MAX' ? 'Attribute is at its maximum.' : code === 'INVENTORY_UNAVAILABLE' ?
           'Carried item weights could not be safely verified.' : 'Character progression could not be safely updated')
     }
-    this.conversations.invalidate()
+    this.invalidateConversations()
     // Attribute choices, balances and derived values stay in the owner's ACK.
     this.lastCommand = { id: command.id, type: 'buy-attribute', status: 'completed', result: { kind: 'buy-attribute' } }
     this.publish()
@@ -889,28 +937,37 @@ export class AuthorityServer {
       result: { kind: 'buy-attribute', statId: command.statId, character, inventory }, revision: this.revision }
   }
 
-  converse(socket: CommandSocket, command: TargetCommand | ReplyCommand) {
+  converse(socket: CommandSocket, command: TargetCommand | ReplyCommand | CloseConversationCommand) {
     if (command.type === 'reply' && !this.currentRevision(command.expectedRevision)) {
       return this.reject(command.id, 'STALE_REVISION', 'The world changed; speak to the NPC again')
     }
+    const source = this.originalConversations?.targets.has(command.targetId) ? this.originalConversations : null
     let outcome
     try {
-      outcome = command.type === 'talk' ? this.conversations.talk(command.targetId, socket, this.player) :
-        this.conversations.reply(command as ReplyCommand, socket, this.player)
+      if (command.type === 'talk') {
+        if (source && this.conversations.active && this.conversations.active.socket !== socket) return this.reject(command.id, 'CONVERSATION_BUSY', 'Another owner session is speaking to this NPC')
+        if (!source) {
+          if (this.originalConversations?.active && this.originalConversations.active.socket !== socket) return this.reject(command.id, 'CONVERSATION_BUSY', 'Another owner session is speaking to this NPC')
+          this.originalConversations?.invalidate(socket)
+        }
+      }
+      const service = source ?? this.conversations
+      outcome = command.type === 'talk' ? service.talk(command.targetId, socket, this.player) :
+        command.type === 'close-conversation' ? service.closeConversation(command, socket, this.player) : service.reply(command as ReplyCommand, socket, this.player)
     } catch (_) {
-      this.conversations.invalidate()
       return this.reject(command.id, 'QUEST_UNAVAILABLE', 'The conversation could not be safely read')
     }
     if (outcome.code !== undefined) return this.reject(command.id, outcome.code, outcome.message)
-    const aiChanged = this.ai.cancel(this.conversations.active?.targetId, 'conversation')
+    if (source && command.type === 'talk') this.conversations.invalidate()
+    const aiChanged = this.ai.cancel(this.activeConversation?.targetId, 'conversation')
     if (outcome.changed) {
-      // A reply's effects and held-item conditions remain owner-private. Public
-      // completion cannot reveal the journal, choices or inventory possession.
-      this.lastCommand = { id: command.id, type: 'reply', status: 'completed', result: { kind: 'reply' } }
+      this.lastCommand = { id: command.id, type: command.type, status: 'completed', result: { kind: command.type } }
       this.publish()
     } else if (aiChanged) this.publish(false)
+    source?.recordRevision(this.mutationRevision)
+    const result = source ? { ...outcome.result, journal: this.conversations.journal(), character: this.progression.view(), kind: 'conversation' } : outcome.result
     return { ok: true, version: PROTOCOL_VERSION, id: command.id, actorId: ACTOR_ID,
-      status: 'completed', result: outcome.result, revision: this.revision }
+      status: 'completed', result, revision: this.revision }
   }
 
   privateItemResult<T extends ItemResult>(result: T): T {
@@ -937,7 +994,7 @@ export class AuthorityServer {
     }
     const transferred = command.type === 'drop' ? this.ownership.drop(command.itemId) : this.ownership.pickup(command.targetId)
     if (transferred.code !== undefined) return this.reject(command.id, transferred.code, transferred.message)
-    this.conversations?.invalidate()
+    this.invalidateConversations()
     // A picked-up identity stops being public in the same committed snapshot.
     // Drop reveals only the item that now visibly exists on the floor.
     this.lastCommand = { id: command.id, type: command.type, status: 'completed',
@@ -956,7 +1013,7 @@ export class AuthorityServer {
     const state = this.containers.states.get(command.targetId)!
     const transferred = command.type === 'take-all' ? this.ownership.takeAll(state.entity) : this.ownership[command.type](state.entity, command.itemId)
     if (transferred.code !== undefined) return this.reject(command.id, transferred.code, transferred.message)
-    this.conversations?.invalidate()
+    this.invalidateConversations()
     // Item ids, counts and contents never enter public state or late joins.
     this.lastCommand = { id: command.id, type: command.type, targetId: command.targetId, status: 'completed',
       result: { kind: command.type, targetId: command.targetId } }
@@ -967,7 +1024,7 @@ export class AuthorityServer {
 
   setPaused(command: PlainCommand) {
     if (!this.options.allowPause) return this.reject(command.id, 'PAUSE_UNAVAILABLE', 'This host does not allow pausing')
-    this.conversations?.invalidate()
+    this.invalidateConversations()
     const paused = command.type === 'pause'
     if (paused !== this.paused) {
       const now = performance.now()
@@ -991,6 +1048,7 @@ export class AuthorityServer {
   }
 
   createCheckpoint() {
+    this.originalConversations?.invalidate()
     let ownership, quests, character, equipment, combat
     try {
       ownership = this.ownership.checkpointStates()
@@ -1001,15 +1059,15 @@ export class AuthorityServer {
       this.ownership.validateCheckpointWeight(ownership, this.progression.carryCapacity())
     }
     catch (error) { throw checkpointError('CHECKPOINT_INVALID', error) }
-    return { format: CHECKPOINT_FORMAT, version: 15, rulesVersion: RULES_VERSION,
+    return { format: CHECKPOINT_FORMAT, version: 16, rulesVersion: RULES_VERSION,
       mapId: this.mapId, contentIdentity: this.contentIdentity, savedAt: new Date().toISOString(),
       actor: { id: ACTOR_ID, location: [this.player.base.location.x, this.player.base.location.y] },
-      doors: this.doors.checkpointStates(), ownership, quests, character, equipment, combat, scripts: this.scripts.snapshot(), ai: this.travel ? { version: 1, maps: [...this.ais].map(([mapId, ai]) => ({ mapId, state: ai.snapshot() })) } : this.ai.snapshot() }
+      doors: this.doors.checkpointStates(), ownership, quests, character, equipment, combat, originalSocial: this.originalSocial?.snapshot() ?? null, scripts: this.scripts.snapshot(), ai: this.travel ? { version: 1, maps: [...this.ais].map(([mapId, ai]) => ({ mapId, state: ai.snapshot() })) } : this.ai.snapshot() }
   }
 
   validateCheckpoint(document: unknown): CheckpointCandidate {
-    if (record(document) && document.format === CHECKPOINT_FORMAT && integer(document.version) && document.version >= 1 && document.version < 15) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
-    if (!exactKeys(document, ['format', 'version', 'rulesVersion', 'mapId', 'contentIdentity', 'savedAt', 'actor', 'doors', 'ownership', 'quests', 'character', 'equipment', 'combat', 'scripts', 'ai']) ||
+    if (record(document) && document.format === CHECKPOINT_FORMAT && integer(document.version) && document.version >= 1 && document.version < 16) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
+    if (!exactKeys(document, ['format', 'version', 'rulesVersion', 'mapId', 'contentIdentity', 'savedAt', 'actor', 'doors', 'ownership', 'quests', 'character', 'equipment', 'combat', 'scripts', 'ai', 'originalSocial']) ||
         typeof document.savedAt !== 'string' || !Number.isFinite(Date.parse(document.savedAt)) ||
         new Date(document.savedAt).toISOString() !== document.savedAt ||
         !exactKeys(document.actor, ['id', 'location']) || document.actor.id !== ACTOR_ID ||
@@ -1017,7 +1075,7 @@ export class AuthorityServer {
         typeof document.contentIdentity !== 'string' || !/^[a-f0-9]{64}$/.test(document.contentIdentity)) {
       throw checkpointError('CHECKPOINT_INVALID')
     }
-    if (document.format !== CHECKPOINT_FORMAT || document.version !== 15 ||
+    if (document.format !== CHECKPOINT_FORMAT || document.version !== 16 ||
         document.rulesVersion !== RULES_VERSION || document.contentIdentity !== this.contentIdentity || typeof document.mapId !== 'string' || !this.maps.has(document.mapId)) {
       throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     }
@@ -1025,17 +1083,21 @@ export class AuthorityServer {
     const doors = this.doors.validateCheckpoint(document.doors)
     if (doors.code !== undefined) throw checkpointError('CHECKPOINT_INVALID')
     let ownership, quests, progression, equipment, combat, scripts, ai
+    let social: readonly PreparedScriptParticipant[] = []
+    let candidateParty: ReturnType<OriginalConversationState['snapshot']>['party'] | undefined
     const aiWorld = new Map<string, PreparedAiRestore>()
     try {
       scripts = this.scripts.prepareRestore(document.scripts)
+      if (this.originalSocial) { const prepared = this.originalSocial.prepareRestore(document.originalSocial); social = prepared.participants; candidateParty = prepared.party }
+      else if (document.originalSocial !== null) throw new Error('Unexpected original social checkpoint')
       if (this.travel) {
         if (!exactKeys(document.ai, ['version', 'maps']) || document.ai.version !== 1 || !Array.isArray(document.ai.maps) || document.ai.maps.length !== this.ais.size) throw new Error('Invalid world AI checkpoint')
         for (const row of document.ai.maps) {
           if (!exactKeys(row, ['mapId', 'state']) || typeof row.mapId !== 'string' || !this.ais.has(row.mapId) || aiWorld.has(row.mapId)) throw new Error('Invalid world AI map')
-          aiWorld.set(row.mapId, this.ais.get(row.mapId)!.prepareRestore(row.state, scripts.transaction.candidate.clockMs))
+          aiWorld.set(row.mapId, this.ais.get(row.mapId)!.prepareRestore(row.state, scripts.transaction.candidate.clockMs, candidateParty))
         }
         ai = aiWorld.get(candidateMap.id!)!
-      } else { ai = this.ai.prepareRestore(document.ai, scripts.transaction.candidate.clockMs); aiWorld.set(this.mapId, ai) }
+      } else { ai = this.ai.prepareRestore(document.ai, scripts.transaction.candidate.clockMs, candidateParty); aiWorld.set(this.mapId, ai) }
       ownership = this.ownership.validateCheckpoint(document.ownership)
       quests = this.conversations.validateCheckpoint(document.quests)
       const encounters = this.combat.checkpointEncounters(document.combat)
@@ -1057,7 +1119,7 @@ export class AuthorityServer {
     if (x < 0 || y < 0 || x >= candidateMap.width * Sector.Width || y >= candidateMap.height * Sector.Height ||
         this.checkpointLocationBlocked(x, y, doors.candidate, scripts!.transaction.candidate.off, ai!.positions, undefined, combat!.lifeById, candidateMap)) throw checkpointError('CHECKPOINT_INVALID')
     for (const [id, prepared] of aiWorld) this.validateAiPlacements(this.maps.get(id)!, prepared, scripts!, combat!, doors.candidate, candidateMap, document.actor.location)
-    return { map: candidateMap, aiWorld, location: new Location(document.actor.location), doors: doors.candidate, ownership, quests, progression, equipment: equipment!, combat: combat!, scripts: scripts!, ai: ai! }
+    return { social, map: candidateMap, aiWorld, location: new Location(document.actor.location), doors: doors.candidate, ownership, quests, progression, equipment: equipment!, combat: combat!, scripts: scripts!, ai: ai! }
   }
 
   private validateAiPlacements(map: AuthorityMap, ai: PreparedAiRestore, scripts: PreparedAuthorityRestore,
@@ -1169,6 +1231,7 @@ export class AuthorityServer {
       // history must already agree with the restored encounter-completion ledger.
       candidate.combat.apply()
       candidate.equipment.apply()
+      for (const participant of candidate.social) participant.apply()
       candidate.ai.apply()
       this.scripts.restore(candidate.scripts)
       this.scriptEpoch++
@@ -1176,7 +1239,9 @@ export class AuthorityServer {
       this.scriptEffects = []
       this.scriptTickAt = performance.now()
     } catch (error) {
+      candidate.scripts.transaction.rollback()
       candidate.ai.rollback()
+      for (const participant of [...candidate.social].reverse()) participant.rollback()
       candidate.equipment.rollback()
       candidate.combat.rollback()
       candidate.progression.rollback()
@@ -1212,12 +1277,14 @@ export class AuthorityServer {
     try {
       placement.apply(); activation.apply(); candidate.ownership.apply(); doors.apply(); candidate.quests.apply()
       candidate.progression.apply(); candidate.combat.apply(); candidate.equipment.apply()
+      for (const participant of candidate.social) participant.apply()
       for (const prepared of ai) prepared.apply()
       this.scripts.restore(candidate.scripts)
       this.scriptTickAt = performance.now()
     } catch (error) {
       candidate.scripts.transaction.rollback()
       for (const prepared of ai.reverse()) prepared.rollback()
+      for (const participant of [...candidate.social].reverse()) participant.rollback()
       candidate.equipment.rollback(); candidate.combat.rollback(); candidate.progression.rollback()
       candidate.quests.rollback(); doors.rollback(); candidate.ownership.rollback(); activation.rollback(); placement.rollback()
       throw checkpointError('CHECKPOINT_INVALID', error)
@@ -1226,7 +1293,7 @@ export class AuthorityServer {
 
   async checkpoint(command: PlainCommand) {
     const kind = command.type
-    this.conversations?.invalidate()
+    this.invalidateConversations()
     this.checkpointBusy = true
     this.checkpointState = { supported: true, busy: true, lastAction: kind,
       ...(this.checkpointState.savedAt ? { savedAt: this.checkpointState.savedAt } : {}) }
@@ -1274,7 +1341,7 @@ export class AuthorityServer {
     const wasMoving = !!this.movement
     const moved = this.advanceMovement(now, false)
     const movementFinished = wasMoving && !this.movement
-    const changed = this.scripts?.tick(elapsed, this.player)
+    let changed = this.scripts?.tick(elapsed, this.player)
     let combatTick: ReturnType<AuthorityCombat['tick']> | undefined
     try {
       combatTick = this.combat?.tick(this.scripts.clockMs)
@@ -1291,6 +1358,10 @@ export class AuthorityServer {
       this.lastCommand = { id: this.movement.commandId, status: 'interrupted', code: 'COMBAT_INCAPACITATED', message: 'Combat interrupted movement' }
       this.movement = null
     }
+    if (this.originalSocial?.dueWaits().length) {
+      try { this.invalidateConversations(); if (this.originalSocial.expireWaits(this.scripts.engine)) changed = true }
+      catch (error) { console.error('Authoritative original party halted:', errorMessage(error)); void this.stop(); return }
+    }
     const aiChanged = this.syncAi()
     const actionsChanged = this.aiActionsChanged
     this.aiActionsChanged = false
@@ -1301,14 +1372,15 @@ export class AuthorityServer {
     let changed = false
     const services = this.ais?.size ? this.ais : new Map([[this.mapId, this.ai]])
     for (const [id, ai] of services) {
-      const reserved = id === this.mapId ? this.movement?.path[this.movement.index + 1] || null : null
+      const route = id === this.mapId && this.movement ? this.movement.path.slice(this.movement.index + 1) : []
+      const reserved = route[0] || null
       changed = ai?.tick(this.scripts.clockMs, objectId => this.scripts.canRunAi(objectId) &&
-        this.conversations.active?.targetId !== objectId && this.combat.canAct(objectId), reserved) || changed
+        this.activeConversation?.targetId !== objectId && this.combat.canAct(objectId), reserved, route) || changed
     }
     if (this.aiActionsChanged) for (const ai of services.values()) {
       for (const row of ai.snapshots()) {
         const entity = [...this.map.entityManager.entities.values()].find(value => value.sourcePath === row.id)
-        if (!entity || entity.base.flags.has('DontDraw') || (entity.scriptOff ?? entity.base.flags.has('Off')) || !this.scripts.canRunAi(row.id) || this.conversations.active?.targetId === row.id || !this.combat.canAct(row.id)) {
+        if (!entity || entity.base.flags.has('DontDraw') || (entity.scriptOff ?? entity.base.flags.has('Off')) || !this.scripts.canRunAi(row.id) || this.activeConversation?.targetId === row.id || !this.combat.canAct(row.id)) {
           changed = ai.cancel(row.id, 'door-script-gate') || changed
         }
       }
@@ -1349,7 +1421,7 @@ export class AuthorityServer {
       this.movement = null
       if (movement.pendingUse) {
         const interactions = movement.pendingUseKind === 'container' ? this.containers : movement.pendingUseKind === 'ground' ? this.ground :
-          movement.pendingUseKind === 'conversation' ? this.conversations : movement.pendingUseKind === 'script' ? this.scriptedUse : this.doors
+          movement.pendingUseKind === 'conversation' ? this.conversations : movement.pendingUseKind === 'original-conversation' ? this.originalConversations! : movement.pendingUseKind === 'script' ? this.scriptedUse : this.doors
         const applied = this.applyUse(interactions, movement.pendingUse)
         this.lastCommand = applied.code !== undefined ? { ...this.lastCommand, status: 'interrupted',
           code: applied.code, message: applied.message } :
@@ -1373,7 +1445,7 @@ export class AuthorityServer {
       serverTime: Date.now(), npcs, pause: { supported: this.options.allowPause, paused: this.paused }, checkpoint: { ...this.checkpointState,
         ...(this.checkpointState.error ? { error: { ...this.checkpointState.error } } : {}) },
       doors: this.doors?.snapshots() || [], containers: this.containers?.snapshots() || [],
-      conversationTargets: this.conversations?.snapshots() || [],
+      conversationTargets: [...(this.conversations?.snapshots() || []), ...(this.originalConversations?.snapshots() || [])],
       groundItems: this.ownership?.groundItems().map(row => this.groundDescriptor(row)) || [], actors: [{ id: ACTOR_ID,
         ...(this.equipment?.appearance() || this.progression?.creationAppearance() ? { appearance: { ...this.equipment?.appearance(), ...this.progression?.creationAppearance() } } : {}),
         location: [this.player.base.location.x, this.player.base.location.y],
@@ -1422,6 +1494,7 @@ export class AuthorityServer {
       this.scriptEffects = []
       this.doors?.clear()
       this.containers?.clear()
+      this.originalConversations?.dispose()
       this.conversations?.clear()
       this.combat?.clear()
       this.progression?.clear()

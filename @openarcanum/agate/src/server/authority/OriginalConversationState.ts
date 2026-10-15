@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { ATTRIBUTE_IDS, deriveNeutralStats } from '../../shared/character/NeutralStats'
+import type { ScriptTransactionDraft, PreparedScriptParticipant } from '../../shared/scripting/ScriptApi'
+import type { DialogueEffect } from '../dialogue/OriginalDialogueSyntax'
+import type { DialogueAdmissionOutcome, OriginalDialogueFacts } from '../dialogue/OriginalDialogueRuntime'
+import type { OriginalDialogueGreetingFacts } from '../dialogue/OriginalDialogueText'
+import { deriveReviewedOriginalOrdinaryStats, initialOriginalSocialState, originalSocialActor, originalSocialActorView, originalSocialArray,
+  originalSocialInt, originalSocialReference, originalSourcePersuasionTraining, type OriginalSocialCatalog } from '../dialogue/OriginalSocialCatalog'
+import type { OriginalConversationWorld, OriginalConversationWorldDraft } from './OriginalConversations'
+import PartyMembership, { type PartyMembershipDraft, type PartySnapshot, type PartySocialFacts } from './PartyMembership'
+import OriginalReaction, { type OriginalReactionDraft, type OriginalReactionSnapshot, type OriginalReactionFacts } from './OriginalReaction'
+import { exactKeys, integer, position, type AuthorityEntity, type AuthorityMap, type OwnWrite } from './AuthorityTypes'
+import { authorityEntities } from './AuthorityWorldScope'
+import { prepareOwnWrites, validateOwnership } from './InventoryOwnership'
+import type CharacterProgression from './CharacterProgression'
+import type ScriptEngine from '../../shared/scripting/ScriptEngine'
+
+interface SocialFlags { readonly id: string; readonly npcFlags: number; readonly critterFlags2: number }
+export interface OriginalConversationSnapshot {
+  readonly version: 1; readonly party: PartySnapshot; readonly reaction: OriginalReactionSnapshot; readonly flags: readonly SocialFlags[]
+}
+interface Options {
+  readonly map: AuthorityMap; readonly player: AuthorityEntity; readonly catalog: OriginalSocialCatalog
+  readonly progression: CharacterProgression; readonly targetIds: readonly string[]
+  clockMs(): number
+  areaId(entity: AuthorityEntity): number
+  npcName(id: string): string
+  prepareFollowers(party: PartySnapshot): readonly PreparedScriptParticipant[]
+}
+const NPC_MEMBERSHIP = 8 | 32 | 1024
+const NPC_MUTABLE = NPC_MEMBERSHIP | 65536
+const CRITTER_MUTABLE = 0x01000000
+const npcBits = [[8, 'AiWaitHere'], [16, 'AiSpreadOut'], [32, 'Jilted'], [1024, 'ForcedFollower'], [65536, 'CheckLeader']] as const
+function unsupported(detail: string): never { throw new Error(`Unsupported original social state: ${detail}`) }
+const u32 = (value: unknown): value is number => integer(value) && value >= 0 && value <= 0xffffffff
+
+/** World-owned source state. The first live profile deliberately supports the
+ * original neutral Human template and Sogg, rather than treating unimplemented
+ * spells, reputations, backgrounds or inventory substitution as neutral facts. */
+export default class OriginalConversationState implements OriginalConversationWorld {
+  readonly party: PartyMembership
+  readonly reaction: OriginalReaction
+  private flags: readonly SocialFlags[]
+  private readonly initialParty: PartySnapshot
+  private readonly initialReaction: OriginalReactionSnapshot
+  private readonly entities: ReadonlyMap<string, AuthorityEntity>
+  private readonly identities: ReadonlyMap<string, { entity: AuthorityEntity; sourcePath: string; base: AuthorityEntity['base']; prototype: number; type: string; npc: AuthorityEntity['npc']; critter: AuthorityEntity['critter']; npcFlags: unknown; critterFlags: unknown }>
+  private readonly reviewed: ReadonlyMap<string, Readonly<Record<number, number>>>
+  private readonly targets: ReadonlySet<string>
+  constructor(private readonly options: Options) {
+    const { catalog, player } = options
+    this.entities = new Map(authorityEntities(options.map).map(entity => [entity === player ? player.id : entity.sourcePath, entity]))
+    this.identities = new Map([...this.entities].map(([id, entity]) => [id, { entity, sourcePath: entity.sourcePath, base: entity.base, prototype: entity.base.prototype, type: entity.base.type, npc: entity.npc, critter: entity.critter,
+      npcFlags: (entity.npc as { flags?: unknown } | undefined)?.flags, critterFlags: (entity.critter as { flags?: unknown } | undefined)?.flags }]))
+    if (player.id !== '0' || player.sourcePath !== '16086.json' || !options.progression.supported || options.progression.creationRules) unsupported('explicit neutral player progression is required')
+    const bindings = catalog.actors.map(actor => ({ sourcePath: actor.sourcePath, id: actor.sourcePath === player.sourcePath ? player.id : actor.sourcePath }))
+    const initial = initialOriginalSocialState(catalog, bindings)
+    this.party = new PartyMembership(initial.partyActors, initial.party)
+    this.reaction = new OriginalReaction(initial.reactionActors, initial.reaction)
+    this.initialParty = this.party.snapshot(); this.initialReaction = this.reaction.snapshot()
+    this.flags = Object.freeze(catalog.actors.filter(actor => actor.type === 'Npc').map(actor => Object.freeze({ id: actor.sourcePath,
+      npcFlags: originalSocialInt(actor, 'NPC_FLAGS') >>> 0, critterFlags2: originalSocialInt(actor, 'CRITTER_FLAGS2') >>> 0 })).sort((a, b) => a.id.localeCompare(b.id)))
+    this.targets = new Set(options.targetIds)
+    if (!this.targets.size || this.targets.size !== options.targetIds.length) unsupported('distinct reviewed dialogue targets are required')
+    this.reviewed = new Map([player.sourcePath, ...this.targets].map(id => [id, deriveReviewedOriginalOrdinaryStats(catalog, id).stats]))
+    for (const id of this.targets) {
+      const entity = this.entity(id), source = originalSocialActor(catalog, id)
+      if (source.prototype !== 17256 || source.type !== 'Npc' || entity.base.prototype !== source.prototype ||
+        originalSocialReference(source, 'NPC_SUBSTITUTE_INVENTORY') !== null || originalSocialInt(source, 'NPC_AI_DATA') !== 31 ||
+        originalSocialInt(source, 'HP_DAMAGE') !== 0 || originalSocialInt(source, 'CRITTER_FATIGUE_DAMAGE') !== 0) unsupported('unreviewed speaker lifecycle or substituted inventory')
+    }
+    this.validatePlayer()
+    // Validate the writable flag projection without changing any instance.
+    this.flagWrites(this.flags)
+  }
+  private entity(id: string): AuthorityEntity {
+    const identity = this.identities.get(id), entity = identity?.entity
+    if (!identity || !entity || entity.map.entityManager.entities.get(entity.id) !== entity || entity.sourcePath !== identity.sourcePath ||
+      entity.base !== identity.base || entity.base.prototype !== identity.prototype || entity.base.type !== identity.type || entity.npc !== identity.npc || entity.critter !== identity.critter ||
+      (entity.npc as { flags?: unknown } | undefined)?.flags !== identity.npcFlags || (entity.critter as { flags?: unknown } | undefined)?.flags !== identity.critterFlags) unsupported(`registered instance or component changed: ${id}`)
+    return entity
+  }
+  private source(id: string) { return originalSocialActor(this.options.catalog, id === this.options.player.id ? this.options.player.sourcePath : id) }
+  private validatePlayer() {
+    this.entity(this.options.player.id)
+    const source = this.source(this.options.player.id), view = originalSocialActorView(this.options.catalog, source.sourcePath)
+    if (view.type !== 'Pc' || originalSocialInt(source, 'PC_BACKGROUND') !== 0 || view.flags.spell !== 0 || originalSocialInt(source, 'PC_FLAGS_FATE') !== 0 ||
+      originalSocialArray(source, 'PC_REPUTATION_IDX') !== null || originalSocialArray(source, 'PC_REPUTATION_TS_IDX', 8) !== null || originalSocialInt(source, 'HP_DAMAGE') !== 0 ||
+      originalSocialInt(source, 'CRITTER_FATIGUE_DAMAGE') !== 0 || this.options.player.visual?.getCurrent().armor !== 'Underwear') unsupported('unreviewed player effects, reputation, life or attire')
+    return source
+  }
+  private pcStats(): Readonly<Record<number, number>> {
+    this.validatePlayer()
+    const state = this.options.progression.state
+    if (!state || state.creation) unsupported('neutral progression ledger is unavailable')
+    const derived = deriveNeutralStats(state.attributes, state.level), result = { ...this.reviewed.get(this.options.player.sourcePath)! }
+    for (let index = 0; index < ATTRIBUTE_IDS.length; index++) result[index] = state.attributes[ATTRIBUTE_IDS[index]!]
+    result[17] = state.level; result[14] = derived.reactionModifier; result[15] = derived.maxFollowers
+    return result
+  }
+  private npcStats(id: string) { return this.reviewed.get(id) ?? unsupported(`no reviewed effective stats for ${id}`) }
+  private clock() { return { clockMilliseconds: this.options.clockMs() % 0x100000000 } }
+  private reactionFacts(id: string): OriginalReactionFacts {
+    const pc = this.pcStats(), view = originalSocialActorView(this.options.catalog, id)
+    if (view.controller.kind !== 'not-mind-controlled' || originalSocialArray(this.source(id), 'NPC_SHIT_LIST_IDX', 24) !== null || view.flags.spell !== 0) unsupported('controller or hostility effects')
+    const npc = this.npcStats(id)
+    if (npc[27] !== 7 || pc[27] !== 0) unsupported('unreviewed racial reaction pair')
+    return { effectiveBeauty: pc[3]!, beautyExtraordinary: pc[3]! >= 20, beautyReactionModifier: pc[14]!,
+      pcReactionModifierEffects: 'identity', npcRaceIndex: 7, pcRaceIndex: 0, raceAdjustment: 0, reputationAdjustment: 0,
+      npcAloof: false, npcMonstrous: false, hostile: false, mindControllerId: null, pcReactionEffects: 'identity', flags: 0 }
+  }
+  private adjustFacts(id: string, party: PartyMembershipDraft) {
+    return { ...this.clock(), pcAdjustmentEffects: 'identity' as const, mindControllerId: null,
+      pcExtraordinaryCharisma: this.pcStats()[7]! >= 20, pcLeaderId: party.pcLeaderId(id), immediateLeaderId: party.leaderId(id) }
+  }
+  private admission(id: string, party: PartyMembershipDraft, reaction: OriginalReactionDraft): PartySocialFacts {
+    const source = this.source(id), pc = this.pcStats(), npc = this.npcStats(id)
+    const values = this.options.catalog.aiPackets.rows.find(row => row.id === originalSocialInt(source, 'NPC_AI_DATA'))?.values
+    if (!values || values.length !== 17 || party.leaderId(id) !== null && party.leaderId(id) !== this.options.player.id) unsupported('competing leader or AI packet')
+    return { leaderCharisma: pc[7]!, leaderAlignment: pc[19]!, leaderLevel: pc[17]!, baseMaxFollowers: pc[15]!,
+      persuasionTraining: originalSourcePersuasionTraining(this.validatePlayer()), npcAlignment: npc[19]!, npcLevel: npc[17]!,
+      reaction: reaction.reaction(id, this.options.player.id, this.reactionFacts(id)),
+      packet: { reactionThreshold: values[5]!, tooGoodTolerance: values[6]!, tooBadTolerance: values[7]!, joinLevelOffset: values[8]! },
+      existingLeaderCharisma: party.leaderId(id) === null ? null : pc[7]!, mindControlled: false, controllerId: null }
+  }
+  private inventoryNames(id: string): readonly number[] {
+    const entity = this.entity(id), ownership = validateOwnership(this.options.map, entity)
+    if (ownership.code !== undefined) unsupported(ownership.message)
+    return ownership.items.map(item => {
+      const value = this.entity(item.id).base as (AuthorityEntity['base'] & { nameIndex?: number }) | undefined
+      if (!integer(value?.nameIndex) || value.nameIndex < 0) unsupported('inventory NAME is not retained')
+      return value.nameIndex
+    })
+  }
+  private followers(party: PartyMembershipDraft): readonly string[] {
+    const result: string[] = [], visit = (id: string) => { for (const follower of party.activeFollowers(id)) { result.push(follower); visit(follower) } }
+    visit(this.options.player.id); return result
+  }
+  private flagWrites(flags: readonly SocialFlags[]): OwnWrite[] {
+    const values: OwnWrite[] = []
+    for (const row of flags) {
+      const entity = this.entity(row.id), npc = entity.npc as (NonNullable<AuthorityEntity['npc']> & { flags?: object & Iterable<string> }) | undefined
+      const critter = entity.critter as (NonNullable<AuthorityEntity['critter']> & { flags?: object & Iterable<string> }) | undefined
+      if (!npc?.flags || !critter?.flags || !('_set' in npc.flags) || !('_set' in critter.flags)) unsupported(`instance flags for ${row.id}`)
+      const npcSet = new Set(npc.flags), critterSet = new Set(critter.flags)
+      for (const [bit, name] of npcBits) row.npcFlags & bit ? npcSet.add(name) : npcSet.delete(name)
+      row.critterFlags2 & CRITTER_MUTABLE ? critterSet.add('CheckReactionBad') : critterSet.delete('CheckReactionBad')
+      values.push([npc.flags, '_set', npcSet], [critter.flags, '_set', critterSet])
+    }
+    return values
+  }
+  leaderId(id: string) { return this.party.leaderId(id) }
+  isJilted(id: string) { return this.party.isJilted(id) }
+  snapshot(): OriginalConversationSnapshot { return { version: 1, party: this.party.snapshot(), reaction: this.reaction.snapshot(), flags: this.flags } }
+  prepareRestore(value: unknown) {
+    if (!exactKeys(value, ['version', 'party', 'reaction', 'flags']) || value.version !== 1 || !Array.isArray(value.flags) || value.flags.length !== this.flags.length) unsupported('checkpoint shape')
+    const party = this.party.prepareRestore(value.party), reaction = this.reaction.prepareRestore(value.reaction)
+    // Unreviewed actors cannot acquire synthetic saved memberships or timers
+    // which the live host has no capability to simulate on the next idle tick.
+    for (const member of party.candidate.members) {
+      if (!this.targets.has(member.id) && JSON.stringify(member) !== JSON.stringify(this.initialParty.members.find(row => row.id === member.id))) unsupported('checkpoint mutates an unreviewed party actor')
+      if (this.targets.has(member.id) && member.leaderId !== null && member.leaderId !== this.options.player.id) unsupported('checkpoint has an unreviewed follower leader')
+    }
+    for (const leader of party.candidate.leaders) if (leader.id !== this.options.player.id && JSON.stringify(leader) !== JSON.stringify(this.initialParty.leaders.find(row => row.id === leader.id))) unsupported('checkpoint mutates an unreviewed follower list')
+    for (const npc of reaction.candidate.npcs) if (!this.targets.has(npc.id) && JSON.stringify(npc) !== JSON.stringify(this.initialReaction.npcs.find(row => row.id === npc.id))) unsupported('checkpoint mutates unreviewed reaction memory')
+
+    const flags: SocialFlags[] = value.flags.map((row: unknown, index: number) => {
+      const baseline = this.flags[index]!
+      if (!exactKeys(row, ['id', 'npcFlags', 'critterFlags2']) || row.id !== baseline.id || !u32(row.npcFlags) || !u32(row.critterFlags2) ||
+        ((row.npcFlags ^ baseline.npcFlags) & ~(this.targets.has(baseline.id) ? NPC_MUTABLE : 0)) !== 0 || ((row.critterFlags2 ^ baseline.critterFlags2) & ~(this.targets.has(baseline.id) ? CRITTER_MUTABLE : 0)) !== 0) unsupported('checkpoint flag profile')
+      const member = party.candidate.members.find(member => member.id === row.id)!
+      if (!!(row.npcFlags & 8) !== (member.state === 'waiting') || !!(row.npcFlags & 32) !== member.jilted || !!(row.npcFlags & 1024) !== member.forcedFollower) unsupported('checkpoint party/flag disagreement')
+      return Object.freeze({ id: row.id as string, npcFlags: row.npcFlags, critterFlags2: row.critterFlags2 })
+    })
+    if (reaction.candidate.npcs.some(row => row.slots[0]!.pcId !== null)) unsupported('checkpoint contains an unclosed private conversation')
+    const writes = prepareOwnWrites([[this, 'flags', Object.freeze(flags)], ...this.flagWrites(flags)])
+    return { party: party.candidate, participants: [party, reaction, writes] as readonly PreparedScriptParticipant[] }
+  }
+  private prepareState(party: PartyMembershipDraft, reaction: OriginalReactionDraft, flags: { id: string; npcFlags: number; critterFlags2: number }[]) {
+    const candidate = party.snapshot()
+    for (const row of flags) {
+      const member = candidate.members.find(member => member.id === row.id)!
+      row.npcFlags = ((row.npcFlags & ~NPC_MEMBERSHIP) | (member.state === 'waiting' ? 8 : 0) | (member.jilted ? 32 : 0) | (member.forcedFollower ? 1024 : 0)) >>> 0
+    }
+    for (const effect of reaction.effects()) { const row = flags.find(row => row.id === effect.npcId)!; row.npcFlags = (row.npcFlags | effect.npcFlagsOr) >>> 0; row.critterFlags2 = (row.critterFlags2 | effect.critterFlags2Or) >>> 0 }
+    const writes = prepareOwnWrites([[this, 'flags', Object.freeze(flags.map(row => Object.freeze(row)))], ...this.flagWrites(flags)])
+    const followers = JSON.stringify(candidate) === JSON.stringify(this.party.snapshot()) ? [] : this.options.prepareFollowers(candidate)
+    return [party.prepare(), reaction.prepare(), writes, ...followers]
+  }
+  dueWaits(): readonly string[] { return this.party.dueWaits(this.options.clockMs()) }
+  /** The authority invokes this after advancing its saved game clock, even
+   * when no actor moves. Paused hosts never advance that clock. */
+  expireWaits(engine: ScriptEngine): boolean {
+    const due = this.dueWaits()
+    if (!due.length) return false
+    const party = this.party.draft(), reaction = this.reaction.draft()
+    try {
+      const transaction = engine.prepareDraft(script => {
+        for (const id of due) {
+          if (!this.targets.has(id)) unsupported('unreviewed waiting actor')
+          const failure = party.operate({ kind: 'jilt', npcId: id, facts: { nowGameMs: this.options.clockMs(), leaderCharisma: this.pcStats()[7]!, racialCharismaMaximum: 20 } })
+          if (failure) unsupported(failure.message)
+        }
+        for (const effect of party.effects) reaction.adjust(effect.npcId, effect.leaderId, effect.delta, this.adjustFacts(effect.npcId, party))
+        for (const participant of this.prepareState(party, reaction, this.flags.map(row => ({ ...row })))) script.enlist(participant)
+      }, { scriptId: 'engine:original-party', line: 0, operation: 'expireWaits' })
+      transaction.commit(); transaction.flushEffects(); return true
+    } catch (error) { reaction.discard(); throw error }
+  }
+  draft(actor: AuthorityEntity, _script: ScriptTransactionDraft): OriginalConversationWorldDraft {
+    if (actor !== this.options.player) unsupported('only the registered player may prepare a social transaction')
+    const party = this.party.draft(), reaction = this.reaction.draft(), pcId = actor.id
+    const flags = this.flags.map(row => ({ ...row }))
+    let open = true
+    const check = (id: string) => { if (!open || !this.targets.has(id)) unsupported('expired draft or unreviewed target'); this.npcStats(id); this.pcStats() }
+    const facts = (id: string, dialogueFlags: number): OriginalDialogueFacts => {
+      check(id); const pc = this.pcStats(), followers = this.followers(party)
+      return { intelligence: pc[4]!, gender: pc[26] as 0 | 1, charisma: pc[7]!, reaction: reaction.reaction(id, pcId, this.reactionFacts(id)),
+        dialogueFlags, met: reaction.met(id, pcId), waiting: party.member(id)!.state === 'waiting', raceIndex: pc[27]!, areaId: this.options.areaId(this.entity(id)),
+        pcAndFollowerItemNames: [pcId, ...followers].flatMap(follower => this.inventoryNames(follower)), npcAndSubstituteItemNames: this.inventoryNames(id),
+        activeFollowers: followers.map(follower => ({ nameId: originalSocialInt(this.source(follower), 'NAME'), mindControlled: false })) }
+    }
+    const greeting = (id: string): OriginalDialogueGreetingFacts => {
+      check(id); const pc = this.pcStats(), npc = this.npcStats(id), pcSource = this.validatePlayer(), name = pcSource.fields.PC_PLAYER_NAME
+      if (!name || typeof name !== 'object' || !('kind' in name) || name.kind !== 'string') unsupported('PC_PLAYER_NAME')
+      const view = originalSocialActorView(this.options.catalog, id)
+      const bad = this.followers(party).some(follower => { const source = this.source(follower), spell = originalSocialInt(source, 'SPELL_FLAGS'), npcFlags = flags.find(row => row.id === follower)!.npcFlags
+        return !!(spell & 0x4000) && !(npcFlags & 0x8000) && !(originalSocialInt(source, 'CRITTER_FLAGS') & 8) && !(originalSocialInt(source, 'FLAGS') & 0x102) })
+      return { pcGender: pc[26] as 0 | 1, npcGender: npc[26] as 0 | 1, pcDumb: pc[4]! < 5, npcDumb: npc[4]! < 5,
+        npcSocialClass: originalSocialInt(this.source(id), 'NPC_SOCIAL_CLASS'), pcRace: pc[27]!, npcRace: npc[27]!, pcName: name.text, npcName: this.options.npcName(id),
+        npcDead: false, npcSurrendered: false, pcBadAssociates: bad, pcSpellFlags: 0, pcCurrentAid: originalSocialInt(pcSource, 'CURRENT_AID') >>> 0,
+        reaction: reaction.reaction(id, pcId, this.reactionFacts(id)), metBefore: reaction.met(id, pcId), reputation: 'none' }
+    }
+    const result: OriginalConversationWorldDraft = { begin: id => { check(id); reaction.begin(id, pcId, { ...this.clock(), forceGoodReaction: false }) },
+      close: id => { if (!open || !this.targets.has(id)) unsupported('expired close draft'); reaction.close(id, pcId, this.clock()) }, facts, greeting,
+      leaderId: id => { if (!open) unsupported('expired draft'); return party.leaderId(id) }, isJilted: id => { if (!open) unsupported('expired draft'); return party.isJilted(id) },
+      effect: (id: string, effect: DialogueEffect): DialogueAdmissionOutcome | void => {
+        check(id)
+        if (effect.kind === 'reaction-delta') { reaction.adjust(id, pcId, effect.delta, this.adjustFacts(id, party)); return }
+        if (effect.kind === 'join' || effect.kind === 'unwait') {
+          const mode = effect.ignoreCapacity ? 'dialogue-ignore-capacity' as const : 'normal' as const
+          const failure = party.operate(effect.kind === 'join' ? { kind: 'join', npcId: id, leaderId: pcId, mode, facts: this.admission(id, party, reaction) } :
+            { kind: 'unwait', npcId: id, mode, facts: this.admission(id, party, reaction) })
+          if (!failure) return { kind: 'admitted' }
+          if (failure.code !== 'PARTY_ADMISSION_REFUSED' || !failure.admissionCode) unsupported(failure.message)
+          return { kind: 'refused', code: failure.admissionCode as 1 | 2 | 3 | 4 | 5 | 6 | 7 }
+        }
+        if (effect.kind === 'wait' || effect.kind === 'dismiss') {
+          const failure = party.operate(effect.kind === 'dismiss' ? { kind: 'dismiss', npcId: id, force: true } : { kind: 'wait', npcId: id,
+            facts: { nowGameMs: this.options.clockMs(), npcWaitIndex: originalSocialInt(this.source(id), 'NPC_WAIT'), leaderExtraordinaryCharisma: this.pcStats()[7]! >= 20,
+              persuasionTraining: originalSourcePersuasionTraining(this.validatePlayer()), mindControlled: false } })
+          if (failure) unsupported(failure.message)
+          return
+        }
+        if (effect.kind === 'stay-close') { const row = flags.find(row => row.id === id)!; row.npcFlags = (row.npcFlags & ~16) >>> 0; return }
+        unsupported(`row${effect.diagnostic.recordId} operation ${effect.kind}`)
+      },
+      prepare: () => {
+        if (!open) unsupported('expired draft')
+        const participants = this.prepareState(party, reaction, flags)
+        open = false; return participants
+      },
+      discard: () => { open = false; reaction.discard() },
+    }
+    let failed = false, fault: unknown
+    const protect = <A extends unknown[], R>(operation: (...args: A) => R) => (...args: A): R => {
+      if (!open) unsupported('expired draft')
+      if (failed) throw fault
+      try { return operation(...args) } catch (error) { failed = true; fault = error; throw error }
+    }
+    return Object.freeze({ begin: protect(result.begin), close: protect(result.close), facts: protect(result.facts), greeting: protect(result.greeting),
+      effect: protect(result.effect), leaderId: protect(result.leaderId), isJilted: protect(result.isJilted), prepare: protect(result.prepare), discard: result.discard })
+  }
+}

@@ -147,7 +147,7 @@ export interface GameClient {
   dropItem(itemId: string): Promise<unknown>
   beginConversation(targetId: string): Promise<unknown>
   replyConversation(optionId: string): Promise<unknown>
-  closeConversation(): void
+  closeConversation(): Promise<unknown>
   refreshJournal(): Promise<unknown>
   refreshCharacter(): Promise<unknown>
   spendCharacterPoint(statId: string): Promise<unknown>

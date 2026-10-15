@@ -72,7 +72,7 @@ export interface FixtureClient {
   beginConversation?(targetId: string): unknown
   replyConversation?(optionId: string): unknown
   refreshJournal?(): unknown
-  closeConversation?(): void
+  closeConversation?(): unknown
   refreshCharacter?(...args: unknown[]): unknown
   spendCharacterPoint?(...args: unknown[]): unknown
   setPaused?(paused: boolean): unknown

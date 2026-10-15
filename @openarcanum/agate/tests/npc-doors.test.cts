@@ -135,7 +135,7 @@ test('autonomous opening publishes a world mutation without a player command and
     if (brain.pendingDoor) { pending = f.server.createCheckpoint(); break }
   }
   assert.ok('brains' in pending.ai)
-  assert.ok(pending); assert.equal(pending.version, 15); assert.equal(pending.ai.version, 4)
+  assert.ok(pending); assert.equal(pending.version, 16); assert.equal(pending.ai.version, 4)
   assert.equal(f.door.open, false); assert.equal(f.server.lastCommandId, commandId)
   assert.equal(f.server.mutationRevision, initialFloor, 'approach poses do not expire unrelated views')
   f.ticks(); assert.equal(f.door.open, true); assert.ok(f.server.mutationRevision > initialFloor)

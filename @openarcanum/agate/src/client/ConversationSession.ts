@@ -58,6 +58,9 @@ export default class ConversationSession {
   questRevision = 0
   declare targetSignature?: string
   declare questCommandSignature?: string
+  /** Retain the last issued private capability even when a mutation makes its
+   * replies stale. Close still needs the exact owner/session token. */
+  private capability: { targetId: string; conversationId: string; revision: number } | null = null
 
   constructor(client: SessionClient) { this.client = client }
 
@@ -81,10 +84,46 @@ export default class ConversationSession {
     }
   }
 
-  close(): void {
-    if (this.client.conversationRequest) throw failure('A conversation action is already in progress', 'BUSY')
-    this.epoch++
-    this.setConversation({ status: 'closed', message: 'Conversation closed.', options: [] })
+  close(): Promise<ConversationState | null> {
+    const c = this.client
+    if (c.conversationRequest) throw failure('A conversation action is already in progress', 'BUSY')
+    const capability = c.conversationState ? this.capability : null
+    if (!capability) {
+      this.capability = null; this.epoch++
+      this.setConversation({ status: 'closed', message: 'Conversation closed.', options: [] })
+      return Promise.resolve(c.conversationState)
+    }
+    c.assertAuthorityCommandReady({ allowPaused: true, allowCombatAction: true, allowUnable: true })
+    const request: ConversationRequest = { action: 'close', phase: 'command', epoch: this.epoch,
+      revision: capability.revision, commandId: c.authority.nextId }
+    c.conversationRequest = request
+    this.setConversation({ status: 'pending', targetId: capability.targetId, speaker: c.conversationState?.speaker,
+      message: 'Closing conversation…', options: [] })
+    return (async () => {
+      try {
+        const response = await c.authority.closeConversation(c.player.id, capability.targetId, capability.conversationId)
+        this.active(request)
+        if (!page(response, capability.targetId).view.closed) throw failure('Local server did not confirm conversation closure')
+        return this.accept(response, capability.targetId, capability.revision)
+      } catch (error: unknown) {
+        if (!c.stopped && c.conversationRequest === request && this.capability === capability &&
+            isRecord(error) && error.code === 'CONVERSATION_EXPIRED') {
+          // The authority has consumed this exact turn already. Dismiss only
+          // its local panel; an expiry supplies no journal or character data.
+          this.capability = null; this.epoch++
+          this.setConversation({ status: 'closed', targetId: capability.targetId, message: 'Conversation closed.', options: [] })
+          return c.conversationState
+        }
+        if (!c.stopped && request.epoch === this.epoch) {
+          this.invalidate()
+          this.setConversation({ status: 'rejected', targetId: capability.targetId,
+            message: `${errorMessage(error)} Conversation closure was not confirmed.`, options: [] })
+        }
+        // An uncertain close may already have committed meeting memory. Never
+        // replay it automatically or present an optimistic completed state.
+        throw error
+      } finally { if (c.conversationRequest === request) c.conversationRequest = null }
+    })()
   }
 
   targets(snapshot: SessionSnapshot): ConversationTarget[] {
@@ -109,18 +148,19 @@ export default class ConversationSession {
   observe(snapshot: SessionSnapshot, actor: SessionActor): void {
     this.targets(snapshot)
     const c = this.client, request = c.conversationRequest
-    const ownReply = request?.action === 'reply' && request.commandId === actor.lastCommand?.id && actor.lastCommand?.type === 'reply'
+    const commandType = request?.action === 'close' ? 'close-conversation' : request?.action
+    const ownCommand = request?.phase === 'command' && request.commandId === actor.lastCommand?.id && actor.lastCommand?.type === commandType
     // A talk first uses ordinary authoritative movement. That approach's
     // revisions belong to the pending request rather than to an open page.
-    if (request?.phase !== 'approach' && !ownReply &&
+    if (request?.phase !== 'approach' && !ownCommand &&
         snapshot.mutationRevision > (request?.revision ?? c.conversationState?.revision ?? Infinity)) this.invalidate()
     const command = actor.lastCommand
-    if (command?.status === 'completed' && ['load', 'reply'].includes(command.type || '')) {
+    if (command?.status === 'completed' && ['load', 'talk', 'reply', 'close-conversation'].includes(command.type || '')) {
       const signature = `${command.type}:${command.id}`
       if (signature !== this.questCommandSignature) {
         this.questCommandSignature = signature
         this.questRevision = Math.max(this.questRevision, snapshot.mutationRevision)
-        if (!ownReply && c.journalState) this.setJournal({ status: 'stale', message: 'Refresh the journal to see current quest state.', entries: [] })
+        if (!ownCommand && c.journalState) this.setJournal({ status: 'stale', message: 'Refresh the journal to see current quest state.', entries: [] })
       }
     }
   }
@@ -160,6 +200,7 @@ export default class ConversationSession {
       throw failure('Conversation was superseded; talk again', 'CONVERSATION_SUPERSEDED')
     }
     this.questRevision = Math.max(this.questRevision, revision)
+    this.capability = view.closed ? null : { targetId, conversationId: view.conversationId, revision }
     c.getCharacterSession().apply(view.character, revision)
     this.setJournal({ status: 'ready', entries: view.entries, revision,
       message: view.entries.length ? 'Journal loaded.' : 'No quests recorded.' })

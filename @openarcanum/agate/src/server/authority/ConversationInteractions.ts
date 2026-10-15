@@ -24,6 +24,7 @@ interface DialogueNode { id: Stage; text: string; options: readonly DialogueOpti
 interface ConversationTarget { map: AuthorityMap; id: string; entity: NpcEntity; npc: NpcEntity['npc']; prototypeId: number; marker?: boolean; conversationId: string; questId: string; label: string; nodes: Map<Stage, DialogueNode> }
 interface ActiveConversation { conversationId: string; targetId: string; socket: object; actor: AuthorityEntity; nodeId: Stage; status: QuestState['status']; location: Position; options: Set<string> }
 export interface ReplyCommand { conversationId: string; targetId: string; optionId: string }
+export interface CloseConversationCommand { conversationId: string; targetId: string }
 export interface DialogueResult { kind: string; targetId: string; closed: boolean; conversationId?: string; nodeId?: Stage; speaker?: string; text?: string; options?: { id: string; text: string }[]; journal: ReturnType<ConversationInteractions['journal']>; character: ReturnType<CharacterProgression['view']> }
 const stage = (value: unknown): value is Stage => typeof value === 'string' && STAGES.some(stage => stage === value)
 /** A deliberately finite authored conversation format, separate from original
@@ -208,6 +209,19 @@ export default class ConversationInteractions {
     const target = this.target(targetId, actor)
     if (target.code !== undefined) return target
     return { result: this.issue(target.state, socket, actor) }
+  }
+
+  /** Closing consumes the private turn capability. It has no quest effects and
+   * does not require a still-current reply revision or the NPC's current range;
+   * an owner must be able to release its own session after it becomes stale. */
+  closeConversation(command: CloseConversationCommand, socket: object, actor: AuthorityEntity): Outcome<{ result: DialogueResult; changed?: boolean }> {
+    const session = this.active
+    if (!session || session.conversationId !== command.conversationId || session.targetId !== command.targetId ||
+      session.socket !== socket || session.actor !== actor) return error('CONVERSATION_EXPIRED', 'This conversation turn is no longer active; speak to the NPC again')
+    const result: DialogueResult = { kind: 'conversation', targetId: session.targetId, closed: true, journal: this.journal(),
+      character: this.progression?.view() || { kind: 'character', supported: false } }
+    this.invalidate(socket)
+    return { changed: false, result }
   }
 
   reply(command: ReplyCommand, socket: object, actor: AuthorityEntity): Outcome<{ result: DialogueResult; changed?: boolean }> {

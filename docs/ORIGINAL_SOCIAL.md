@@ -1,52 +1,149 @@
 # Original social state and dialogue services
 
-The source adapters preserve object IDs, field presence, sparse arrays, source
-spans and input hashes. They recover the world actor registry, AI packets,
-effect rows, leader/follower references and ten reaction-memory slots without
-turning absent schema fields into neutral defaults. Runtime PC `0` has an
-explicit binding to the original `16086.json` template.
+The current development slice connects the original Sogg Dialogue hook, DLG
+text, social facts, party transitions and hybrid follower AI to the authority.
+It is an explicit private-content opt-in. The owned Workshop guide keeps its
+existing conversation and quest behavior. Full campaign dialogue, social rules
+and follower travel remain unfinished.
+
+## Source catalog and loading
+
+`OriginalSocialCatalog` resolves complete original PRO fields and present MOB
+overrides before projecting social facts. It preserves object IDs, field
+presence, null/empty/sparse arrays, source spans and input hashes. The actor
+registry retains packed skills/training, effects and causes, leader/follower
+references, reaction arrays, AI packets, flags, wait, social class, name IDs and
+CURRENT_AID. Missing whole fields must inherit the prototype; they never become
+invented neutral values. Source array access is interpreted only after that
+resolution, with the original null/hole behavior explicitly reviewed.
+
+Runtime PC `0` is explicitly bound to the original `16086.json` template. The
+supported player profile is neutral Human male, source effect 64, no background
+or reputation, and the reviewed initial attire/effect/life state. Ordinary
+attribute purchases come from the live progression ledger. Sogg's source
+effects 82/71 have a narrowly reviewed additive stat projection; other actors'
+effect rows remain preserved data and do not gain general effect execution.
+
+`rules/OriginalConversations.json` identifies the module profile, exact social
+descriptor, text/names/areas paths, canonical script/program IDs and reviewed
+NPC targets. Each program declaration has `scriptId`, `path`, `sourceProfile`
+and `sourceSha256`. `OriginalConversationContent` checks the raw social SHA and
+complete loaded-world identities, then compiles structural DLG documents and
+creates the text/name/area readers. Each source retains its own profile and
+hash; the aggregate module profile does not relabel mixed source archives.
+Loaded content contributes to world checkpoint identity. No compiled converter
+or arbitrary text execution is required at runtime.
+
+Original NPC names use their exact DESCRIPTION IDs. Verified
+`description_get` at `0x4D4210` selects system `mes/description.mes` below 30000
+and module `mes/gamedesc.mes` otherwise, without subtracting the threshold.
+Sogg's DESCRIPTION 30263 resolves through the module table. Original
+PC_PLAYER_NAME remains source metadata; an accepted authority character name
+takes precedence.
+
+## Conversation, reaction and text
+
+`OriginalConversations` invokes Dialogue attachment 9 (`arcanum:1644`) and
+uses attachment 31 (`arcanum:2102`) for Sogg's original overrides. The immutable
+DLG parser/evaluator retains numeric row order and exact source diagnostics;
+it filters at most five source replies without executing expression strings.
+Original player Talk uses strict Chebyshev distance below five tiles, verified
+against supplied-executable functions `0x42AE10`, `0x4AFBB0` and `0x4B96F0`.
+This differs from the owned guide's retained cardinal reach rule.
+
+Private pages bind the socket, controlled actor, NPC instance, source program,
+map epoch and current turn/revision. Entry effects run once per accepted visit.
+Replies recheck source conditions against pending facts. Attachment-local
+flags, nested SCR invocations, party/reaction changes, session state, AI changes
+and RNG share one revocable script draft and prepared commit. Unsupported
+effects poison the transaction and roll back staged changes. Normal admission
+refusal instead displays its original override/acknowledgement and follows the
+ordinary failure continuation.
+
+**Close** is an authoritative owner-only command. It commits encounter closure
+and reaction memory before discarding the private page. Invalidating actions
+also close the active encounter through the service. Clients cannot mark met
+state by hiding a panel, supply reaction results or replay old choices.
 
 `OriginalReaction` owns one immutable ledger per world. Slot zero belongs to
 the current encounter; slots one through nine establish whether the NPC has
 met the PC. Begin, adjustment and close run in reversible drafts. Retention
-uses the original distance from reaction 50; it is not a last-used cache.
-Beauty, racial reaction, reputation and effect facts require reviewed inputs.
-The caller explicitly projects its authority clock to the original DWORD
-timestamp representation; this does not establish original calendar parity.
+uses the original distance from reaction 50. Beauty, race, reputation and effect
+facts require reviewed inputs. For the constrained source PC/Sogg profile,
+source base reaction 50 plus the PC's Beauty-8 modifier of -7 and the reviewed
+zero race/reputation terms yields initial reaction 43; 50 is not a runtime
+neutral default. The authority projects its saved clock to the original DWORD
+timestamp representation without claiming original calendar parity.
 
-`OriginalDialogueText` resolves declared private MES data and original dialogue
+`OriginalDialogueText` resolves declared private MES data and original DLG
 overrides. Gender, dumbness, social class, reaction, attire and reputation are
-explicit facts. Original CURRENT_AID controls the clothing branch. Overrides
-retain their original text-copy behavior, and random selection uses the saved
-script RNG. Unsupported or missing source text reports a fault. Proprietary
-text and generated catalogs remain private.
+explicit facts. Original CURRENT_AID controls the clothing branch; generated
+selection consumes saved script RNG. Missing or unsupported source text faults.
+`OriginalAreas` uses original MapList IDs and coordinates: explicit map areas
+take precedence, while start-map area zero uses the nearest area origin and
+matching nonzero SEC townmap metadata. Missing sector evidence is a fault.
+The authority explicitly transposes runtime coordinates. Proprietary text,
+generated catalogs and executable evidence remain private.
 
-`OriginalAreas` uses original MapList identities and coordinates. Explicit map
-areas take precedence; the start map's area-zero case uses the nearest area
-origin and matching nonzero sector townmap metadata. Missing sector evidence
-is distinct from a declared zero. The authority must explicitly transpose
-runtime coordinates rather than infer areas from map names.
+## Party, AI and checkpoints
 
-`PartyMembership.draft()` lets ordered dialogue effects read pending membership
-before one prepared transition commits. Admission refusal is a normal outcome;
-invalid operations poison the draft. Original IDs, temporary waiting leaders,
-forced membership, jilt state and deadlines remain separate from NPC objects.
+The live source path begins with Sogg's CH8 refusal. One ordinary Character
+Point purchase raises Charisma to 9 and leaves four points; the original `JO`
+reply then uses reviewed admission gates. Wait (`WA`), Unwait (`UW`), dismissal
+(`LV`) and rejoining (`JO`) use `PartyMembership.draft()` so later effects read
+pending membership. Waiting retains its leader reference. Original IDs,
+forced membership, jilt state and deadlines stay separate from NPC objects.
 
-`AuthorityAi` can register an existing original NPC with the explicitly named
-`engine-hybrid-follow-v1` policy. A prepared party transition enables Follow,
-Wait or inactive membership on the same instance. Inactive registrations do
-not patrol. Dynamic follower checkpoints use AI schema 5 and require the
-matching candidate party; ordinary authored AI retains schema 4. Direct orders
-cannot bypass a required party transition.
+`AuthorityAi` registers the existing Sogg instance with the explicitly named
+`engine-hybrid-follow-v1` policy. Prepared party changes enable Follow, Wait or
+inactive membership atomically. Inactive registrations do not patrol, and
+direct orders cannot bypass a required party transition. Dynamic followers
+use AI schema 5 and require matching candidate party state on restore;
+ordinary authored AI retains schema 4. This is engine hybrid navigation, not
+original movement/animation timing parity.
 
-The staged transfer API preserves identity and cancels old navigation, but
-does not perform placement or establish cross-map checkpoint orchestration.
-Follower travel, original movement timing, full reputation/effect simulation,
-party combat and campaign-wide dialogue coverage remain unfinished.
+Idle scheduling checks waiting deadlines against the saved script clock and
+commits due jilt/reaction/flag transitions. Pause freezes that clock; there is
+no offline catch-up. Current world checkpoints require **schema 16 / rules
+v22**, adding `originalSocial` with party, reaction and mutable source flags.
+The full rules ID is
+`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v22`.
+Restore validates source/content identity, ledger agreement, closed encounter
+slots, AI membership and placement before commit. Older schemas/rules reject;
+transient conversation pages are reopened after load.
 
-The social, area, text, reaction, party-draft and RNG kernels have 101 focused
-owned tests. Local supplied-content witnesses additionally check the recovered
-658-object/20-actor registry, Sogg's effective stats and reaction, original
-generated text and area identity. These checks do not claim live recruitment
-or reference-game gameplay parity; host integration has its own acceptance
-requirements.
+Active original followers block both authored exits and script teleports before
+map transfer. The transfer API preserves identity and cancels old navigation,
+but cross-map follower placement and checkpoint orchestration are unfinished.
+Spread Out (`SO`), barter (`B`), the NPC sheet (`CE`) and the wine branch's SCR
+item destruction fault with transaction rollback. Stay Close can clear the
+spread flag. General reputation/effects, other NPC profiles, follower combat,
+inventory/equipment commands and campaign-wide dialogue remain unfinished.
+
+## Validation scope
+
+Owned tests cover the data readers, pure kernels, transaction boundaries and
+source range policy without retail payloads. The private expanded candidate
+retains 1,184 source identities and 29 PC/NPC social records. An actual-source
+headless witness passes CH8 refusal, the normal CH9 purchase, source recruitment,
+real same-instance walking, Wait/Unwait, dismissal/rejoin and same/fresh-host
+restoration of waiting state, met memory and CH9/four remaining points.
+That witness accelerates authoritative approaches and the game clock. It checks
+sector registration at every step across both loaded main-map sectors.
+A native timing failure additionally exposed a follower entering the later
+part of an accepted player route. Full-route reservations fix that race; owned
+deterministic and socket-level regressions check safe yielding and resumption.
+
+Native Linux acceptance passes the source refusal/purchase/recruitment path,
+rendered Walk artwork, Wait/Unwait, private Close, dismissal and fresh-host
+restoration. Saved social state and the purchased character match after a
+fresh application/host load. An observer sees no private dialogue payloads.
+The final native Sogg and character-creation runs report no application
+errors or failed requests; the latter also exercises the owned travel loop.
+The earlier standalone travel witness remains a separate baseline. The complete 1,387-test regression suite, 116 UI
+cases / 1,000 assertions and production build pass. Regressions
+cover mixed-owner conversation exclusion and definitive expired Close tokens;
+uncertain acknowledgements remain failures without automatic replay.
+Private reports are under `local-data/test-results/2026-10-14-live-sogg/`.
+These checks do not establish original Wine behavior parity or other campaign
+paths.

@@ -1,0 +1,285 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { randomBytes } from 'node:crypto'
+import Location from '../../shared/Location'
+import type { ScriptDialogueRequest, ScriptTransactionDraft, PreparedScriptParticipant } from '../../shared/scripting/ScriptApi'
+import type { DialogueEffect, OriginalDialogueProgram, DialogueTarget } from '../dialogue/OriginalDialogueSyntax'
+import { beginOriginalDialogueEntry, completeOriginalDialogueEntry, createOriginalDialogueSession, originalDialogueToken,
+  prepareOriginalDialogueReply, resolveOriginalDialogueReply, acknowledgeOriginalDialogueRefusal, selectOriginalDialogueResponses,
+  type OriginalDialogueSessionState, type OriginalDialogueFacts, type DialogueAdmissionOutcome } from '../dialogue/OriginalDialogueRuntime'
+import type { OriginalDialogueGreetingFacts, OriginalDialogueTextResolver } from '../dialogue/OriginalDialogueText'
+import type AuthorityScripts from './AuthorityScripts'
+import { originalTalkInRange } from '../dialogue/OriginalDialogueRange'
+import { failure, position, samePosition, errorMessage, type AuthorityEntity, type AuthorityMap, type Outcome,
+  type PendingUse, type PreparedUse, type UseResult } from './AuthorityTypes'
+import { activeAuthorityMap, sameAuthorityWorld } from './AuthorityWorldScope'
+
+/** These facts/effects are supplied by the world-owned source social service.
+ * Text/session orchestration never substitutes missing stats or memberships. */
+export interface OriginalConversationWorldDraft {
+  begin(npcId: string): void
+  close(npcId: string): void
+  facts(npcId: string, flags: number): OriginalDialogueFacts
+  greeting(npcId: string): OriginalDialogueGreetingFacts
+  effect(npcId: string, effect: DialogueEffect): DialogueAdmissionOutcome | void
+  leaderId(id: string): string | null
+  isJilted(id: string): boolean
+  prepare(): readonly PreparedScriptParticipant[]
+  discard(): void
+}
+export interface OriginalConversationWorld {
+  draft(actor: AuthorityEntity, script: ScriptTransactionDraft): OriginalConversationWorldDraft
+  leaderId(id: string): string | null
+  isJilted(id: string): boolean
+}
+export interface OriginalConversationDefinition { readonly id: string; readonly label: string; readonly scriptId: string }
+export interface OriginalConversationPage {
+  kind: 'conversation'; targetId: string; closed: boolean
+  conversationId?: string; nodeId?: string; speaker?: string; text?: string; options?: { id: string; text: string }[]
+}
+interface Target extends OriginalConversationDefinition { readonly entity: AuthorityEntity; readonly prototype: number }
+interface Active {
+  readonly conversationId: string; readonly targetId: string; readonly socket: object; readonly actor: AuthorityEntity
+  readonly target: Target; readonly location: [number, number]; readonly actorLocation: [number, number]
+  readonly mapEpoch: number; readonly scriptId: string; readonly program: OriginalDialogueProgram
+  readonly state: OriginalDialogueSessionState
+  readonly mode: 'source' | 'generated-close' | 'refusal'
+  readonly page: OriginalConversationPage
+  readonly offered: ReadonlySet<string>
+  revision: number
+}
+interface Preparation {
+  readonly socket: object; readonly actor: AuthorityEntity; readonly target: Target; readonly script: ScriptTransactionDraft
+  readonly effects: OriginalConversationWorldDraft
+  next: Active | null; page: OriginalConversationPage | null; opened: boolean; finalized: boolean
+}
+interface Options {
+  readonly map: AuthorityMap; readonly scripts: AuthorityScripts; readonly world: OriginalConversationWorld
+  readonly definitions: readonly OriginalConversationDefinition[]
+  readonly programs: ReadonlyMap<string, OriginalDialogueProgram>; readonly text: OriginalDialogueTextResolver
+  mapEpoch(): number
+  mutationRevision(): number
+}
+function unsupported(detail: string): never { throw Object.assign(new Error(`Original dialogue: ${detail}`), { code: 'ORIGINAL_DIALOGUE_UNSUPPORTED' }) }
+const validText = (text: unknown, limit: number): text is string => typeof text === 'string' && text.trim().length > 0 && text.length <= limit && !/[\x00-\x08\x0b-\x1f\x7f]/.test(text)
+
+/** A private, socket-owned conversation service over real source attachments.
+ * All script/social/session effects prepare before a single commit. */
+export default class OriginalConversations {
+  readonly targets = new Map<string, Target>()
+  active: Active | null = null
+  private generation = 0
+  private turn = 0
+  private readonly prefix = randomBytes(16).toString('hex')
+  private preparing: Preparation | null = null
+  constructor(private readonly options: Options) {
+    if (options.definitions.length > 64) throw new Error('Too many original conversation bindings')
+    const objects = new Map([...options.map.entityManager.entities.values()].map(entity => [entity.sourcePath, entity]))
+    for (const definition of options.definitions) {
+      const entity = objects.get(definition.id), program = options.programs.get(definition.scriptId)
+      if (!validText(definition.id, 1024) || !validText(definition.label, 128) || this.targets.has(definition.id) || !entity ||
+        entity.base.type !== 'Npc' || !entity.npc || !entity.critter || !program ||
+        options.scripts.engine.peekBinding(`${definition.id}#9`)?.scriptId !== definition.scriptId) throw new Error('Invalid original conversation binding')
+      this.targets.set(definition.id, Object.freeze({ ...definition, entity, prototype: entity.base.prototype }))
+    }
+  }
+  private present(target: Target): boolean {
+    const entity = target.entity
+    return sameAuthorityWorld(this.options.map, entity.map) && entity.map === activeAuthorityMap(this.options.map) &&
+      entity.map.entityManager.entities.get(entity.id) === entity && entity.base.type === 'Npc' && entity.sourcePath === target.id &&
+      entity.base.prototype === target.prototype && !entity.base.flags.hasAny(['Destroyed', 'Inventory', 'DontDraw']) &&
+      !(entity.scriptOff ?? entity.base.flags.has('Off')) && (!entity.combatLife || entity.combatLife === 'conscious') &&
+      this.options.scripts.engine.peekBinding(`${target.id}#9`)?.scriptId === target.scriptId
+  }
+  snapshots() {
+    return [...this.targets.values()].filter(target => this.present(target)).sort((a, b) => a.id.localeCompare(b.id))
+      .map(target => ({ id: target.id, kind: 'conversation' as const, label: target.label, location: position(target.entity) }))
+  }
+  prepare(id: string, actor: AuthorityEntity): Outcome<PreparedUse> {
+    const target = this.targets.get(id)
+    if (!target || !this.present(target) || actor.base.type !== 'Pc' || actor.map !== target.entity.map) return failure('UNKNOWN_TARGET', 'No available original conversation has that identity')
+    const location = position(target.entity), origin = position(actor)
+    let path: [number, number][] | undefined = originalTalkInRange('Pc', origin, location) ? [origin] : undefined
+    if (!path) for (let x = location[0] - 4; x <= location[0] + 4; x++) for (let y = location[1] - 4; y <= location[1] + 4; y++) {
+      if (x < 0 || y < 0) continue
+      const route = actor.map.pathFind.findPath(actor.base.location, new Location([x, y])).map(point => [point.x, point.y] as [number, number])
+      if (route.length && (!path || route.length < path.length)) path = route
+    }
+    return path ? { path, pending: { targetId: id, entity: target.entity, location } } : failure('NO_PATH', 'No walkable path reaches the original player Talk range')
+  }
+  apply(pending: PendingUse, actor: AuthorityEntity): Outcome<UseResult> {
+    const target = this.targets.get(pending.targetId)
+    if (!target || target.entity !== pending.entity || !this.present(target) || !samePosition(position(target.entity), pending.location) || actor.map !== target.entity.map) return failure('TARGET_CHANGED', 'Original speaker changed during the approach')
+    return originalTalkInRange('Pc', position(actor), pending.location) ? { result: { kind: 'conversation', targetId: target.id } } : failure('OUT_OF_RANGE', 'Reach the original player Talk range')
+  }
+  leaderId(id: string): string | null { return this.preparing ? this.preparing.effects.leaderId(id) : this.options.world.leaderId(id) }
+  isJilted(id: string): boolean { return this.preparing ? this.preparing.effects.isJilted(id) : this.options.world.isJilted(id) }
+  /** The server stamps the private capability after publishing its mutation. */
+  recordRevision(revision: number) { if (this.active) this.active.revision = revision }
+  private target(id: string, actor: AuthorityEntity): Target {
+    const target = this.targets.get(id)
+    if (!target || !this.present(target) || actor.base.type !== 'Pc' || actor.map !== target.entity.map || !originalTalkInRange('Pc', position(actor), position(target.entity))) unsupported('speaker/player is unavailable or out of range')
+    return target
+  }
+  private binding(context: Preparation) { return { id: `${context.target.id}#9`, scriptId: context.target.scriptId } }
+  private facts(context: Preparation): OriginalDialogueFacts {
+    let flags = 0
+    for (let index = 0; index < 32; index++) flags = (flags | (context.script.attachmentFlag(this.binding(context), index) << index)) >>> 0
+    return context.effects.facts(context.target.id, flags)
+  }
+  private override(context: Preparation): OriginalDialogueProgram | null {
+    const binding = this.options.scripts.engine.peekBinding(`${context.target.id}#31`)
+    if (!binding?.scriptId) return null
+    return this.options.programs.get(binding.scriptId) ?? unsupported(`override ${binding.scriptId} has no reviewed source program`)
+  }
+  private effect(context: Preparation, effects: readonly DialogueEffect[]): DialogueAdmissionOutcome | undefined {
+    let admission: DialogueAdmissionOutcome | undefined
+    for (const effect of effects) {
+      if (effect.kind === 'local-flag') context.script.setAttachmentFlag(this.binding(context), effect.flag, effect.value)
+      else {
+        const outcome = context.effects.effect(context.target.id, effect)
+        if (effect.kind === 'join' || effect.kind === 'unwait') {
+          if (!outcome) unsupported(`no admission outcome for row${effect.diagnostic.recordId} ${effect.kind}`)
+          admission = outcome
+        }
+      }
+    }
+    return admission
+  }
+  private issue(context: Preparation, state: OriginalDialogueSessionState, mode: Active['mode'], speech: string, options: { id: string; text: string }[]) {
+    if (!validText(speech, 2048) || !options.length || options.length > 5 || options.some(option => !validText(option.text, 512))) unsupported('source page exceeds supported private UI bounds')
+    const conversationId = `${this.prefix}-${++this.turn}`
+    const page: OriginalConversationPage = { kind: 'conversation', targetId: context.target.id, closed: false, conversationId,
+      nodeId: String(state.npcLine), speaker: context.target.label, text: speech, options }
+    context.next = { conversationId, targetId: context.target.id, socket: context.socket, actor: context.actor, target: context.target,
+      location: position(context.target.entity), actorLocation: position(context.actor), mapEpoch: this.options.mapEpoch(), scriptId: context.target.scriptId,
+      program: this.options.programs.get(context.target.scriptId)!, state, mode, page: structuredClone(page), offered: new Set(options.map(option => option.id)),
+      revision: this.options.mutationRevision() }
+    context.page = page
+  }
+  private close(context: Preparation) {
+    context.effects.close(context.target.id); context.next = null
+    context.page = { kind: 'conversation', targetId: context.target.id, closed: true }
+  }
+  private enter(context: Preparation, state: OriginalDialogueSessionState, line: number) {
+    const program = this.options.programs.get(context.target.scriptId)!, entry = beginOriginalDialogueEntry(program, state, line)
+    this.effect(context, entry.effects)
+    const greeting = context.effects.greeting(context.target.id), random = (min: number, max: number) => context.script.random(min, max)
+    const speech = this.options.text.npc(entry.npc, greeting, this.override(context), random)
+    if (speech.closed) { this.close(context); return }
+    const facts = this.facts(context), replies = selectOriginalDialogueResponses(program, line, facts)
+    if (!replies.length) {
+      const reply = this.options.text.generatedPc('close', greeting, random)
+      this.issue(context, entry.candidate, 'generated-close', speech.text, [{ id: 'generated:close', text: reply.text }]); return
+    }
+    const ready = completeOriginalDialogueEntry(program, entry.candidate, entry.acceptance, facts)
+    const options = ready.page.options.map(row => ({ id: String(row.id), text: this.options.text.pc(row, greeting, random,
+      { following: context.effects.leaderId(context.target.id) === context.actor.id }).text }))
+    this.issue(context, ready.candidate, 'source', speech.text, options)
+  }
+  private continuation(context: Preparation, state: OriginalDialogueSessionState, target: DialogueTarget) {
+    if (target.kind === 'close') this.close(context)
+    else if (target.kind === 'dialogue-line') this.enter(context, state, target.line)
+    else {
+      context.script.invoke({ scriptId: context.target.scriptId, attachmentId: `${context.target.id}#9`, attachmentPoint: 9,
+        entryLine: target.entryLine, triggererId: context.actor.id, attacheeId: context.target.id, playerId: context.actor.id })
+      // Its source dialog() request is consumed by prepareDialogues below.
+    }
+  }
+  /** Called only from the engine's active prepare phase, never from apply(). */
+  prepareDialogues(requests: readonly ScriptDialogueRequest[], script: ScriptTransactionDraft): PreparedScriptParticipant {
+    const context = this.preparing
+    if (!context || context.script !== script || requests.length !== 1 || context.opened) unsupported('unexpected or recursive source dialogue request')
+    const request = requests[0]!
+    if (request.npcId !== context.target.id || request.playerId !== context.actor.id || request.dialogueId !== context.target.scriptId ||
+      request.attachmentId !== `${context.target.id}#9` || request.attachmentPoint !== 9) unsupported('source dialogue request changed identity')
+    context.opened = true
+    this.enter(context, createOriginalDialogueSession(context.next?.program ?? this.options.programs.get(context.target.scriptId)!), request.entryLine)
+    return this.finalize(context)
+  }
+  private finalize(context: Preparation): PreparedScriptParticipant {
+    if (context.finalized || !context.page) unsupported('dialogue has no completed source page')
+    context.finalized = true
+    for (const participant of context.effects.prepare()) context.script.enlist(participant)
+    const before = this.active, generation = this.generation, next = context.next
+    let applied = false
+    return { apply: () => {
+      if (applied || this.active !== before || this.generation !== generation) unsupported('conversation changed during preparation')
+      this.active = next; this.generation++; applied = true
+    }, rollback: () => {
+      if (!applied) return
+      if (this.active !== next || this.generation !== generation + 1) unsupported('conversation rollback was superseded')
+      this.active = before; this.generation++; applied = false
+    } }
+  }
+  private execute(socket: object, actor: AuthorityEntity, target: Target, run: (context: Preparation) => void): Outcome<{ result: OriginalConversationPage; changed: true }> {
+    if (this.preparing) return failure('CONVERSATION_BUSY', 'Another original conversation is being prepared')
+    if (this.active && this.active.socket !== socket) return failure('CONVERSATION_BUSY', 'Another owner session is speaking to this NPC')
+    let context: Preparation | undefined
+    try {
+      const transaction = this.options.scripts.engine.prepareDraft(script => {
+        context = { socket, actor, target, script, effects: this.options.world.draft(actor, script), next: this.active,
+          page: null, opened: false, finalized: false }
+        this.preparing = context; run(context)
+        // SCR dialog requests finish preparation through prepareDialogues.
+        if (context.page) script.enlist(this.finalize(context))
+      }, { scriptId: target.scriptId, line: this.active?.state.npcLine ?? 0, operation: 'originalDialogue' })
+      if (!context?.finalized || !context.page) unsupported('source hook did not select a completed dialogue')
+      this.preparing = null
+      transaction.commit(); transaction.flushEffects()
+      return { result: context.page, changed: true }
+    } catch (error) { context?.effects.discard(); return failure('ORIGINAL_DIALOGUE_FAULT', errorMessage(error)) }
+    finally { this.preparing = null }
+  }
+  talk(id: string, socket: object, actor: AuthorityEntity): Outcome<{ result: OriginalConversationPage; changed: true }> {
+    let target: Target
+    try { target = this.target(id, actor) } catch (error) { return failure('UNKNOWN_TARGET', errorMessage(error)) }
+    return this.execute(socket, actor, target, context => {
+      if (this.active) context.effects.close(this.active.targetId)
+      context.effects.begin(target.id)
+      context.next = null
+      context.script.invoke({ scriptId: target.scriptId, attachmentId: `${target.id}#9`, attachmentPoint: 9,
+        triggererId: actor.id, attacheeId: target.id, playerId: actor.id })
+    })
+  }
+  reply(command: { targetId: string; conversationId: string; optionId: string }, socket: object, actor: AuthorityEntity): Outcome<{ result: OriginalConversationPage; changed: true }> {
+    const active = this.active
+    if (!active || active.socket !== socket || active.actor !== actor || active.targetId !== command.targetId || active.conversationId !== command.conversationId ||
+      active.mapEpoch !== this.options.mapEpoch() || active.revision !== this.options.mutationRevision()) return failure('CONVERSATION_EXPIRED', 'This original dialogue turn is no longer current')
+    if (!active.offered.has(command.optionId)) return failure('INVALID_OPTION', 'That source response was not offered')
+    try {
+      if (this.target(command.targetId, actor) !== active.target || !samePosition(position(actor), active.actorLocation) || !samePosition(position(active.target.entity), active.location)) unsupported('speaker or player moved')
+    } catch (error) { return failure('TARGET_CHANGED', errorMessage(error)) }
+    return this.execute(socket, actor, active.target, context => {
+      if (active.mode === 'generated-close') { this.close(context); return }
+      if (active.mode === 'refusal') {
+        const acknowledged = acknowledgeOriginalDialogueRefusal(active.program, active.state, originalDialogueToken(active.state))
+        this.continuation(context, acknowledged.candidate, acknowledged.continuation.kind === 'target' ? acknowledged.continuation.target : unsupported('invalid refusal continuation')); return
+      }
+      const plan = prepareOriginalDialogueReply(active.program, active.state, originalDialogueToken(active.state), Number(command.optionId), this.facts(context))
+      const admission = this.effect(context, plan.effects), resolved = resolveOriginalDialogueReply(active.program, plan.candidate, plan, admission)
+      if (resolved.continuation.kind === 'target') this.continuation(context, resolved.candidate, resolved.continuation.target)
+      else if (resolved.continuation.kind === 'admission-refused') {
+        const facts = context.effects.greeting(active.targetId), random = (min: number, max: number) => context.script.random(min, max)
+        const speech = this.options.text.refusal(resolved.continuation.code, facts, this.override(context), random)
+        const acknowledgement = this.options.text.generatedPc('acknowledge', facts, random)
+        this.issue(context, resolved.candidate, 'refusal', speech.text, [{ id: 'generated:acknowledge', text: acknowledgement.text }])
+      } else unsupported(`row${plan.option.id} host action ${resolved.continuation.action} is unavailable`)
+    })
+  }
+  closeConversation(command: { targetId: string; conversationId: string }, socket: object, actor: AuthorityEntity): Outcome<{ result: OriginalConversationPage; changed: true }> {
+    const active = this.active
+    if (!active || active.socket !== socket || active.actor !== actor || active.targetId !== command.targetId || active.conversationId !== command.conversationId) return failure('CONVERSATION_EXPIRED', 'This original dialogue is no longer active')
+    return this.execute(socket, actor, active.target, context => this.close(context))
+  }
+  invalidate(socket?: object): boolean {
+    const active = this.active
+    if (!active || socket && active.socket !== socket) return false
+    const closed = this.closeConversation({ targetId: active.targetId, conversationId: active.conversationId }, active.socket, active.actor)
+    if (closed.code !== undefined) throw new Error(closed.message)
+    return true
+  }
+  clear() { this.invalidate(); this.targets.clear() }
+  /** The entire world is being discarded; revoke private capabilities without
+   * opening a new script transaction after the simulation has been disposed. */
+  dispose() { this.active = null; this.generation++; this.targets.clear() }
+}

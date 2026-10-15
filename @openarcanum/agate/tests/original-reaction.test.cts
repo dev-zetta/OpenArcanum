@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type OriginalReaction from '../src/server/authority/OriginalReaction'
+import type OriginalReaction from '../dist-types/server/authority/OriginalReaction'
 import type { OriginalReactionActor, OriginalReactionFacts, OriginalReactionAdjustFacts, OriginalReactionSnapshot,
-  OriginalReactionClock, OriginalReactionDraft } from '../src/server/authority/OriginalReaction'
+  OriginalReactionClock, OriginalReactionDraft } from '../dist-types/server/authority/OriginalReaction'
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const { before, test } = require('node:test') as typeof import('node:test')
 const path = require('node:path') as typeof import('node:path')
 const Module = require('node:module') as typeof import('node:module') & { _nodeModulePaths(root: string): string[] }
 let Ledger: typeof OriginalReaction
-let second: typeof import('../src/server/authority/OriginalReaction')['originalReactionClockSecond']
+let second: typeof import('../dist-types/server/authority/OriginalReaction')['originalReactionClockSecond']
 before(async () => {
   const { build } = await import('esbuild'), root = path.resolve(__dirname, '../../..')
   const result = await build({ entryPoints: [path.join(root, '@openarcanum/agate/src/server/authority/OriginalReaction.ts')],

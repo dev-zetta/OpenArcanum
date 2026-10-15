@@ -73,6 +73,8 @@ interface Facts { returning: boolean; distanceHome: number; ready: boolean; orde
 interface TaskHost { move(): BehaviorStatus; strike(): BehaviorStatus; cancel(): void }
 type Tree = CompiledBehaviorTree<Facts, TaskHost>
 interface Agent { entity: AuthorityEntity; profile: Profile; brain: Brain; trees: ReadonlyMap<string, Tree>; evaluations: UtilityEvaluation<Position>[]; interruption: string | null }
+interface PlacementSector { entities: Map<string, AuthorityEntity> }
+interface PlacementMap extends AuthorityMap { getSectorFromLocation?(location: Location): PlacementSector | null | undefined }
 const GAME_TIME_SCALE = 8
 const distance = (a: Position, b: Position) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1])
 const key = (value: Position) => value.join(',')
@@ -275,7 +277,7 @@ export default class AuthorityAi {
   companionCandidates(actorId: string): CompanionCandidate[] {
     return [...this.agents.values()].filter(agent => this.companion(agent)?.ownerId === actorId &&
       (!this.dynamicCatalog.has(agent.brain.id) || this.dynamicBindings.get(agent.brain.id)?.state === 'following')).map(agent => {
-      const companion = this.companion(agent)!, reason = this.unavailableReason(agent)
+      const companion = this.companion(agent)!, reason = this.unavailableReason(agent) ?? (this.dynamicCatalog.has(agent.brain.id) ? 'Speak to this follower to give orders' : null)
       return { id: agent.brain.id, label: companion.label, ownerId: companion.ownerId, order: agent.brain.order.kind,
         location: [...agent.brain.location], commandRange: companion.commandRange, available: reason === null, reason }
     })
@@ -285,7 +287,7 @@ export default class AuthorityAi {
     const agent = this.agents.get(objectId), companion = agent && this.companion(agent)
     if (!agent || !companion) return failure('UNKNOWN_COMPANION', 'This NPC does not accept companion orders')
     if (companion.ownerId !== actorId) return failure('FORBIDDEN', 'Only this companion\'s leader can give orders')
-    if (this.dynamicCatalog.has(objectId)) return failure('PARTY_TRANSITION_REQUIRED', 'Original followers accept orders through authoritative party transitions')
+    if (this.dynamicCatalog.has(objectId)) return failure('PARTY_TRANSITION_REQUIRED', 'Speak to this follower to give orders')
     if (!['patrol', 'follow', 'wait'].includes(kind)) return failure('INVALID_COMMAND', 'Unknown companion order')
     const reason = this.unavailableReason(agent)
     if (reason) return failure('COMPANION_UNAVAILABLE', reason)
@@ -432,11 +434,11 @@ export default class AuthorityAi {
   isReserved(target: Position, exceptId?: string): boolean {
     return [...this.agents.values()].some(agent => agent.entity.sourcePath !== exceptId && !!agent.brain.movement && samePosition(agent.brain.movement.to, target))
   }
-  private blocked(target: Position, origin: Position, id: string, playerReserved: Position | null): boolean {
-    if (!this.inBounds(target) || this.map.isTileBlocked(...target) || this.isReserved(target, id) || (playerReserved && samePosition(target, playerReserved))) return true
+  private blocked(target: Position, origin: Position, id: string, playerReserved: ReadonlySet<string>): boolean {
+    if (!this.inBounds(target) || this.map.isTileBlocked(...target) || this.isReserved(target, id) || playerReserved.has(key(target))) return true
     // A diagonal must not cut through either orthogonal obstacle/reservation.
     if (target[0] !== origin[0] && target[1] !== origin[1]) {
-      return [[origin[0], target[1]], [target[0], origin[1]]].some(point => this.map.isTileBlocked(point[0], point[1]) || this.isReserved(point as Position, id) || (playerReserved && samePosition(point as Position, playerReserved)))
+      return [[origin[0], target[1]], [target[0], origin[1]]].some(point => this.map.isTileBlocked(point[0], point[1]) || this.isReserved(point as Position, id) || playerReserved.has(key(point as Position)))
     }
     return false
   }
@@ -452,21 +454,21 @@ export default class AuthorityAi {
   }
   /** Reservations remain hard collision even when the host permits a closed
    * portal to appear in a plan. Opening never permits diagonal corner cutting. */
-  private planningBlocked(agent: Agent, brain: Brain, target: Position, playerReserved: Position | null): boolean {
+  private planningBlocked(agent: Agent, brain: Brain, target: Position, playerReserved: ReadonlySet<string>): boolean {
     if (!this.blocked(target, brain.location, brain.id, playerReserved)) return false
     return !this.navigation || distance(target, brain.location) !== 1 || !this.inBounds(target) ||
-      this.isReserved(target, brain.id) || !!(playerReserved && samePosition(target, playerReserved)) ||
+      this.isReserved(target, brain.id) || playerReserved.has(key(target)) ||
       !this.navigation.canPlan(agent.entity, ...target)
   }
   /** Spacing goals are transient. Stable intent identity is the leader ID, never its moving coordinates. */
-  private followStep(agent: Agent, brain: Brain, leader: Position, playerReserved: Position | null): Position | null {
+  private followStep(agent: Agent, brain: Brain, leader: Position, playerReserved: ReadonlySet<string>): Position | null {
     const spacing = this.companion(agent)!.followDistance, goals: Position[] = []
     for (let x = -spacing; x <= spacing; x++) {
       for (let y = -spacing; y <= spacing; y++) {
         if (Math.abs(x) + Math.abs(y) !== spacing) continue
         const goal: Position = [leader[0] + x, leader[1] + y]
         if (this.inBounds(goal) && !this.map.isTileBlocked(...goal) && !this.isReserved(goal, brain.id) &&
-          !(playerReserved && samePosition(goal, playerReserved))) goals.push(goal)
+          !playerReserved.has(key(goal))) goals.push(goal)
       }
     }
     goals.sort((a, b) => distance(brain.location, a) - distance(brain.location, b) || a[0] - b[0] || a[1] - b[1])
@@ -486,13 +488,13 @@ export default class AuthorityAi {
   }
   /** Investigation navigates only to an observed point. Occupied points may be
    * inspected from a cardinal neighbor; no current hidden target pose is queried. */
-  private investigationStep(agent: Agent, brain: Brain, remembered: Position, playerReserved: Position | null): Position | null {
+  private investigationStep(agent: Agent, brain: Brain, remembered: Position, playerReserved: ReadonlySet<string>): Position | null {
     const goals: Position[] = [[...remembered], [remembered[0] - 1, remembered[1]], [remembered[0], remembered[1] - 1],
       [remembered[0], remembered[1] + 1], [remembered[0] + 1, remembered[1]]]
     goals.sort((a, b) => distance(brain.location, a) - distance(brain.location, b) || a[0] - b[0] || a[1] - b[1])
     for (const goal of goals) {
       if (!this.inBounds(goal) || distance(goal, agent.profile.home) > agent.profile.leash || this.map.isTileBlocked(...goal) ||
-        this.isReserved(goal, brain.id) || (playerReserved && samePosition(goal, playerReserved))) continue
+        this.isReserved(goal, brain.id) || playerReserved.has(key(goal))) continue
       const path = this.route(agent, brain.location, goal), next = path[1]
       if (next && path.length <= 128 && validPosition(next) && distance(next, agent.profile.home) <= agent.profile.leash &&
         Math.max(Math.abs(next[0] - brain.location[0]), Math.abs(next[1] - brain.location[1])) === 1 &&
@@ -500,11 +502,16 @@ export default class AuthorityAi {
     }
     return null
   }
-  /** Occupancy and location writes are preflighted and committed together. The
+  /** Occupancy, sector membership and location writes commit together. The
    * headless authority has no renderer sector callbacks or legacy AI systems. */
   private placement(states: ReadonlyMap<string, Position>): Transaction {
     const buckets = new Map<AuthorityTile, Record<string, AuthorityEntity>>()
+    const sectors = new Map<PlacementSector, Map<string, AuthorityEntity>>()
     const writes: Parameters<typeof prepareOwnWrites>[0] = []
+    const sectorEntities = (sector: PlacementSector) => {
+      if (!sectors.has(sector)) sectors.set(sector, new Map(sector.entities))
+      return sectors.get(sector)!
+    }
     const bucket = (tile: AuthorityTile) => {
       if (!buckets.has(tile)) {
         const current = tile.Npc
@@ -515,6 +522,18 @@ export default class AuthorityAi {
     }
     for (const [id, target] of states) {
       const entity = this.agents.get(id)!.entity, origin = position(entity)
+      const map = this.map as PlacementMap
+      if (map.getSectorFromLocation !== undefined) {
+        if (typeof map.getSectorFromLocation !== 'function') invalid('NPC sector registry')
+        const sourceSector = map.getSectorFromLocation(new Location(origin)), targetSector = map.getSectorFromLocation(new Location(target))
+        if (!sourceSector || !targetSector || !(sourceSector.entities instanceof Map) || !(targetSector.entities instanceof Map) ||
+          sourceSector.entities.get(entity.id) !== entity) invalid('NPC source sector membership')
+        if (sourceSector !== targetSector) {
+          if (targetSector.entities.has(entity.id)) invalid('NPC destination sector membership')
+          sectorEntities(sourceSector).delete(entity.id)
+          sectorEntities(targetSector).set(entity.id, entity)
+        }
+      }
       if (samePosition(origin, target)) continue
       const sourceTile = this.map.getTile(...origin), targetTile = this.map.getTile(...target)
       if (!sourceTile || !targetTile || bucket(sourceTile)[entity.id] !== entity) invalid('NPC source occupancy')
@@ -523,9 +542,15 @@ export default class AuthorityAi {
       writes.push([entity.base.location, 'x', target[0]], [entity.base.location, 'y', target[1]])
     }
     for (const [tile, values] of buckets) writes.push([tile, 'Npc', values])
+    for (const [sector, entities] of sectors) writes.push([sector, 'entities', entities])
     return prepareOwnWrites(writes)
   }
-  tick(nowMs: number, canRun: (id: string) => boolean, playerReserved: Position | null): boolean {
+  tick(nowMs: number, canRun: (id: string) => boolean, playerReserved: Position | null, playerRoute: readonly Position[] = []): boolean {
+    if (!Array.isArray(playerRoute) || !playerRoute.every(validPosition) || (playerReserved !== null && !validPosition(playerReserved))) invalid('player route reservations')
+    // The whole accepted player route has priority over new NPC steps. Protecting
+    // only its next tile lets a faster follower occupy a later tile and stop it.
+    const reservations = new Set(playerRoute.map(key))
+    if (playerReserved) reservations.add(key(playerReserved))
     if (this.disposed) return false
     if (!integer(nowMs) || nowMs < this.clockMs) invalid('clock moved backwards')
     const clockAdvanced = nowMs > this.clockMs
@@ -549,7 +574,7 @@ export default class AuthorityAi {
           if (leaderPosition && distance(segment.to, leaderPosition) < spacing) {
             cancel(); brain.blockedUntilMs = nowMs + profile.thinkGameMs; agent.interruption = 'leader-approached'; return 'failure'
           }
-          if (this.blocked(segment.to, brain.location, brain.id, playerReserved)) {
+          if (this.blocked(segment.to, brain.location, brain.id, reservations)) {
             cancel(); brain.blockedUntilMs = nowMs + profile.thinkGameMs; agent.interruption = 'route-blocked'; return 'failure'
           }
           if (nowMs - segment.startedAtMs < profile.stepGameMs) return 'running'
@@ -560,10 +585,10 @@ export default class AuthorityAi {
             target && (patrolling ? this.patrolArrived(agent, brain) : samePosition(brain.location, target) || (investigating && distance(brain.location, target) <= 1)) ? 'success' : 'running'
         }
         const path = target && !investigating ? this.route(agent, brain.location, target, patrolling ? profile.waypointArrivalRadius ?? 0 : 0) : []
-        const next = leaderPosition ? this.followStep(agent, brain, leaderPosition, playerReserved) :
-          investigating && target ? this.investigationStep(agent, brain, target, playerReserved) : path[1]
+        const next = leaderPosition ? this.followStep(agent, brain, leaderPosition, reservations) :
+          investigating && target ? this.investigationStep(agent, brain, target, reservations) : path[1]
         if (!next || path.length > 128 || !validPosition(next) || Math.max(Math.abs(next[0] - brain.location[0]), Math.abs(next[1] - brain.location[1])) !== 1 ||
-          this.planningBlocked(agent, brain, next, playerReserved) || (patrolling && !!profile.waypointArrivalRadius && distance(next, profile.home) > profile.leash)) {
+          this.planningBlocked(agent, brain, next, reservations) || (patrolling && !!profile.waypointArrivalRadius && distance(next, profile.home) > profile.leash)) {
           cancel(); brain.blockedUntilMs = nowMs + profile.thinkGameMs; agent.interruption = 'no-safe-route'; return 'failure'
         }
         if (brain.pendingDoor) {

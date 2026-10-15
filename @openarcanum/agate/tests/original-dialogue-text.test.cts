@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type * as Text from '../src/server/dialogue/OriginalDialogueText'
-import type * as Syntax from '../src/server/dialogue/OriginalDialogueSyntax'
+import type * as Text from '../dist-types/server/dialogue/OriginalDialogueText'
+import type * as Syntax from '../dist-types/server/dialogue/OriginalDialogueSyntax'
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const { before, test } = require('node:test') as typeof import('node:test')
 const path = require('node:path') as typeof import('node:path')

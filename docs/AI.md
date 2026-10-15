@@ -3,8 +3,8 @@
 The [world-travel delivery](TRAVEL.md) retains one AI service per loaded map.
 Inactive-map patrols and reviewed door actions continue on the world clock;
 perception and combat require actors on the same actual map. Following a player
-across a map boundary remains open. Current world checkpoints are schema 14 /
-rules v19; earlier version references below describe preceding deliveries.
+across a map boundary remains open. Current world checkpoints are schema 16 /
+rules v22; earlier version references below describe preceding deliveries.
 
 The initial AI slice combines Utility selection with small behavior trees.
 Utility chooses an eligible intent and target; a tree executes that intent
@@ -13,8 +13,8 @@ return-to-post behavior. The separate Combat workshop now adds pursuit/strike ex
 
 The companion slice adds owner-only Follow, Wait and Patrol orders to the same
 patroller. Companion integration passes automated and native Linux checks. It is an authored
-pre-owned companion foundation; recruitment and original follower rules remain
-unfinished.
+pre-owned companion foundation. The separate original Sogg slice below adds
+bounded source recruitment; full original follower rules remain unfinished.
 
 The patrol and companion slices passed automated and native Linux validation.
 The separate [Perception workshop](../examples/perception-workshop/README.md) now
@@ -24,6 +24,45 @@ adds an explicit AI packet capability and shared transactional NPC opening;
 automated tests and native Linux checks pass. [Architecture research](AI_RESEARCH.md) records the source comparison
 and rationale. This document describes the current code contract, rather than
 claiming original-game fidelity or a measured server population.
+
+## Original Sogg follower slice
+
+The private [original social module](ORIGINAL_SOCIAL.md) connects source SCR
+1644, override 2102 and original DLG replies to party admission and this AI
+service. CH8 refuses; a normal Character Point purchase to CH9 enables the
+original `JO` reply. The existing source NPC registers with the explicit
+`engine-hybrid-follow-v1` policy, keeping the same entity and tile buckets.
+Wait stops Follow while retaining the leader; Unwait, dismissal and rejoining
+stage membership and AI changes in the same reversible script transaction.
+Direct companion orders cannot bypass that party transition.
+
+Source player Talk uses Chebyshev distance strictly below five tiles. During
+an active conversation, the NPC's ordinary navigation remains suspended.
+The private expanded source region includes the actual adjacent sector needed
+for Sogg's legal first step; no NPC or terrain is moved to manufacture a path.
+The policy uses the engine's existing collision, reservations and retries.
+The complete remaining player route has priority over new NPC steps: a faster
+follower cannot occupy a later route tile and interrupt an accepted player
+move. Reservations release as the route advances or ends; a conflicting
+uncommitted NPC step cancels without changing its pose. Original speed and
+movement behavior remain unfinished.
+
+Dynamic source followers use AI state **5**, validated against the candidate
+party ledger during schema **16 / rules v22** restoration. Ordinary authored
+profiles retain AI state **4**. The saved script clock drives waiting deadlines
+and idle jilt/reaction transitions; pause freezes it. Active source followers
+block map exits and script teleports because follower transfer placement is
+not implemented. Spread Out, barter and NPC-sheet actions remain unsupported.
+
+An actual-source headless witness passes normal recruitment, same-instance
+walking, Wait/Unwait, dismissal/rejoin and same/fresh-host waiting-state restore.
+It accelerates authoritative approaches and time. Native Linux acceptance also
+witnesses rendered source Walk artwork. AI placement commits tile occupancy,
+location and sector registration together; owned regressions and the source
+witness cover crossing the actual adjacent sector. The complete 1,387-test
+regression suite, 116 UI cases and production build pass, with focused follow-up
+tests for reviewed dialogue lifecycle fixes. These results do not establish
+original Wine movement timing, full follower, combat or campaign AI fidelity.
 
 ## Ownership and decision flow
 
@@ -254,7 +293,7 @@ packet-0 door capability. Its initial order remains Patrol at home. It has no
 guide quest or original script attachment; the Inventory workshop's 135
 generated files remain unchanged.
 
-The current persistence contract is checkpoint schema **11**, rules
+The preceding perception delivery used checkpoint schema **11**, rules
 `movement-doors-ownership-attributes-weight-scripts-ai-waypoints-v16`, and AI
 subdocument version **4**. Sightings, generations and sensing deadlines share
 the saved logical clock. Restore validates target identities, bounded times and
@@ -278,7 +317,8 @@ packet capability. Its exact version-1 keys are `format`, `version` and
 `Npc.aiData` resolves through its loaded prototype/override; an absent catalog,
 missing packet or denied capability cannot open a closed door. Original data
 calls packet 0 the default, but the authority does not grant its permissions to
-unknown IDs. NPCs still require an explicit `Npc.aiProfile` to run autonomy.
+unknown IDs. Autonomy requires an explicit authored profile or reviewed dynamic
+source-follower binding; a numeric packet alone never opts an NPC in.
 
 The owned sentinel declares `aiData: 0` and uses this authored sample:
 
@@ -391,8 +431,7 @@ not constantly invalidate private inventory or dialogue views. Actions still
 recheck their actual range, target, possession and other current preconditions;
 this revision window is not permission to use stale gameplay facts.
 
-Checkpoint schema **11**, rules
-`movement-doors-ownership-attributes-weight-scripts-ai-waypoints-v16`, saves NPC positions,
+Current checkpoint schema **16**, rules **v22**, saves NPC positions,
 intent/target, waypoint progress, tree memory, movement segments, perception
 memory and due times alongside the shared script clock and existing script RNG/timers. The first AI
 slice uses stable ties and no random selection; it introduces no separate AI RNG.
@@ -420,7 +459,7 @@ private archive is present. These repairs preserve data; they do not implement
 those packets' fleeing, recruitment, reaction or spell behavior. The explicit
 D17 projection now supplies only the bounded door capability described above.
 
-Combat, original follower rules, original sight/hearing, stealth, faction/reaction rules,
+Full combat and follower rules, original sight/hearing, stealth, faction/reaction rules,
 day/night schedules, multi-map agendas, general mod loading and measured MMO
 scalability remain unfinished. Original Wine/Ghidra behavior comparisons are
 still needed before claiming parity for any recreated AI rule.

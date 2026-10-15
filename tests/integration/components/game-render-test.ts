@@ -1489,9 +1489,9 @@ module('Integration | Component | game-render', function(hooks) {
     assert.dom('[data-runtime-state]').hasAttribute('data-runtime-state', 'error')
   })
 
-  function provideConversationClient({ begin = async () => {}, reply = async () => {}, refresh = async () => {},
+  function provideConversationClient({ begin = async () => {}, reply = async () => {}, refresh = async () => {}, close,
     conversation = { status: 'closed', message: 'Choose a character to talk.' },
-    journal = { status: 'ready', message: 'Journal ready.', entries: [] }, known = true }: { begin?: TargetAction; reply?: TargetAction; refresh?: ClientAction; conversation?: FixtureClient['conversationState']; journal?: FixtureClient['journalState']; known?: boolean } = {}) {
+    journal = { status: 'ready', message: 'Journal ready.', entries: [] }, known = true }: { begin?: TargetAction; reply?: TargetAction; refresh?: ClientAction; close?: ClientAction; conversation?: FixtureClient['conversationState']; journal?: FixtureClient['journalState']; known?: boolean } = {}) {
     const fixture = provideGroundClient({ known })
     const target = { id: 'synthetic/workshop-guide.json', kind: 'conversation', label: 'Workshop guide',
       location: [9, 8], text: 'Never display public dialogue text', options: [{ id: 'untrusted', text: 'Never display public options' }] }
@@ -1501,10 +1501,49 @@ module('Integration | Component | game-render', function(hooks) {
     fixture.client.beginConversation = targetId => begin(fixture.client, targetId)
     fixture.client.replyConversation = optionId => reply(fixture.client, optionId)
     fixture.client.refreshJournal = () => refresh(fixture.client)
-    fixture.client.closeConversation = () => fixture.client.events.emit('Player:ConversationUpdated',
+    fixture.client.closeConversation = () => close ? close(fixture.client) : fixture.client.events.emit('Player:ConversationUpdated',
       { status: 'closed', message: 'Conversation closed.' })
     return { ...fixture, target }
   }
+
+  test('Close waits for its private confirmation, disables duplicate actions and preserves journal progress', async function(this: RenderingTestContext, assert) {
+    let finish!: () => void, calls = 0
+    provideConversationClient({ conversation: { status: 'ready', targetId: 'synthetic/workshop-guide.json', speaker: 'Guide',
+      text: 'Owned private line.', message: 'Choose a reply.', options: [{ id: 'leave', text: 'Goodbye.' }] },
+    journal: { status: 'ready', message: 'Journal ready.', entries: [{ id: 'owned-progress', title: 'Owned quest', text: 'Owned progress', status: 'active' }] },
+    close(replica) {
+      calls++
+      return new Promise<void>(resolve => { finish = () => {
+        replica.events.emit('Player:ConversationUpdated', { status: 'closed', message: 'Conversation closed.' }); resolve()
+      } })
+    } })
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    await click('[data-action="close-conversation"]')
+    assert.strictEqual(calls, 1); assert.dom('[data-conversation-status]').hasText('Closing conversation…')
+    assert.dom('[data-action="close-conversation"]').isDisabled(); assert.dom('[data-action="reply-conversation"]').doesNotExist()
+    assert.dom('[data-action="save-checkpoint"]').isDisabled()
+    assert.dom('[data-quest-id="owned-progress"]').hasAttribute('data-quest-status', 'active')
+    finish(); await waitUntil(() => this.element.querySelector('[data-conversation-status]')?.textContent?.trim() === 'Conversation closed.')
+    assert.dom('[data-conversation-content]').doesNotExist(); assert.dom('[data-action="close-conversation"]').doesNotExist()
+    assert.dom('[data-quest-id="owned-progress"]').hasAttribute('data-quest-status', 'active')
+  })
+
+  test('stale conversation Close remains available, rejects uncertainty and ignores late teardown results', async function(this: RenderingTestContext, assert) {
+    let fail!: (reason: unknown) => void
+    const { client, listeners } = provideConversationClient({ conversation: { status: 'stale', targetId: 'synthetic/workshop-guide.json',
+      speaker: 'Guide', message: 'Replies are stale.', options: [] },
+    close: () => new Promise<void>((_resolve, reject) => { fail = reject }) })
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    assert.dom('[data-conversation-content]').doesNotExist(); assert.dom('[data-action="close-conversation"]').isNotDisabled()
+    await click('[data-action="close-conversation"]')
+    fail(new Error('Close ACK timed out'))
+    await waitUntil(() => this.element.querySelector('[data-conversation-status]')?.textContent?.includes('Close ACK timed out'))
+    assert.dom('[data-action="reply-conversation"]').doesNotExist(); assert.dom('[data-action="close-conversation"]').isNotDisabled()
+    await click('[data-action="close-conversation"]'); await clearRender()
+    assert.strictEqual(listeners.get('Player:ConversationUpdated')!.size, 0)
+    client.events.emit('Player:ConversationUpdated', { status: 'closed', message: 'Late close' }); fail(new Error('Late Close ACK'))
+    await Promise.resolve(); assert.dom('[data-conversation-panel]').doesNotExist()
+  })
 
   test('Conversation and Journal use private events without optimistic quest progress or public choices', async function(this: RenderingTestContext, assert) {
     const calls: unknown[] = []

@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type AuthorityAi from '../src/server/authority/AuthorityAi'
-import type PartyMembership from '../src/server/authority/PartyMembership'
-import type { DynamicFollowerDefinition } from '../src/server/authority/AuthorityAi'
-import type { PartyOperation, PartySnapshot } from '../src/server/authority/PartyMembership'
-import type { AuthorityMap, AuthorityEntity, AuthorityTile, Position, AiDoorNavigation } from '../src/server/authority/AuthorityTypes'
+import type AuthorityAi from '../dist-types/server/authority/AuthorityAi'
+import type PartyMembership from '../dist-types/server/authority/PartyMembership'
+import type { DynamicFollowerDefinition } from '../dist-types/server/authority/AuthorityAi'
+import type { PartyOperation, PartySnapshot } from '../dist-types/server/authority/PartyMembership'
+import type { AuthorityMap, AuthorityEntity, AuthorityTile, Position, AiDoorNavigation } from '../dist-types/server/authority/AuthorityTypes'
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const { before, test } = require('node:test') as typeof import('node:test')
 const path = require('node:path') as typeof import('node:path')
 const Module = require('node:module') as typeof import('node:module') & { _nodeModulePaths(root: string): string[] }
 let Ai: typeof AuthorityAi, Membership: typeof PartyMembership
-let bindWorld: typeof import('../src/server/authority/AuthorityWorldScope')['bindAuthorityWorld']
+let bindWorld: typeof import('../dist-types/server/authority/AuthorityWorldScope')['bindAuthorityWorld']
 before(async () => {
   const { build } = await import('esbuild'), root = path.resolve(__dirname, '../../..')
   const result = await build({ stdin: { contents: "export {default as Ai} from './server/authority/AuthorityAi'; export {default as Membership} from './server/authority/PartyMembership'; export {bindAuthorityWorld} from './server/authority/AuthorityWorldScope';",
@@ -162,6 +162,29 @@ test('dynamic pending doors are canceled by Wait and a scripted door party trans
     assert.deepEqual(brain(ai).location, [1, 1]); assert.deepEqual(ai.companionCandidates('0'), [])
     advance(ai, 400, 160); assert.equal(opened, duringOpening ? 1 : 0)
   }
+})
+
+test('a follower yields to later cells in the accepted player route, then resumes after the route clears', () => {
+  const f = fixture(), ai = f.create(); partyChange(f, ai, [join()])
+  const route: Position[] = [[9, 1], [8, 1], [7, 1], [6, 1], [5, 1], [4, 1], [3, 1]]
+  for (let now = 0; now <= 800; now += 80) {
+    ai.tick(now, () => true, route[0]!, route)
+    const state = brain(ai)
+    assert.ok(!route.some(point => point.join(',') === state.location.join(',')))
+    assert.ok(!state.movement || !route.some(point => point.join(',') === state.movement!.to.join(',')))
+  }
+  assert.deepEqual(brain(ai).location, [2, 1], 'The follower may use a safe tile outside the route')
+  for (let now = 880; now <= 1600; now += 80) ai.tick(now, () => true, null)
+  assert.ok(brain(ai).location[0] > 2, 'A completed or canceled player route releases its reservations')
+})
+
+test('new player route reservations cancel an uncommitted follower step without moving its instance', () => {
+  const f = fixture(), ai = f.create(); partyChange(f, ai, [join()]); ai.tick(0, () => true, null)
+  assert.deepEqual(brain(ai).movement!.to, [2, 1])
+  ai.tick(80, () => true, [9, 1], [[9, 1], [2, 1]])
+  assert.deepEqual(brain(ai).location, [1, 1]); assert.equal(brain(ai).movement, null)
+  assert.equal(ai.isReserved([2, 1]), false); assert.strictEqual(occupants(f.map.getTile(1, 1)!)[f.npc.id], f.npc)
+  assert.equal(occupants(f.map.getTile(2, 1)!)?.[f.npc.id], undefined)
 })
 
 test('dynamic binding transaction rollback restores tasks, reservation and diagnostics; stale candidates reject', () => {

@@ -209,6 +209,10 @@ export default class AuthorityClient {
     return this.command(actorId, 'reply', { targetId, conversationId, optionId, expectedRevision })
   }
 
+  async closeConversation(actorId: string, targetId: string, conversationId: string) {
+    return this.command(actorId, 'close-conversation', { targetId, conversationId })
+  }
+
   async journal(actorId: string) { return this.command(actorId, 'journal', {}) }
   async companions(actorId: string) { return this.command(actorId, 'companions', {}) }
   async companionOrder(actorId: string, targetId: string, order: CompanionOrder, expectedRevision: number) {

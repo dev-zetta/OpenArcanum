@@ -255,8 +255,10 @@
               <button type="button" data-action="reply-conversation" data-option-id={{option.id}} disabled={{this.controlsBusy}} {{on "click" (fn this.replyConversation option.id)}}>{{option.text}}</button>
             </li>{{/each}}</ul>
           {{/if}}
-          <button type="button" data-action="close-conversation" disabled={{this.conversationBusy}} {{on "click" this.closeConversation}}>Close conversation</button>
         </div>
+      {{/if}}
+      {{#if this.conversationCanClose}}
+        <button type="button" data-action="close-conversation" disabled={{this.conversationBusy}} {{on "click" this.closeConversation}}>Close conversation</button>
       {{/if}}
     </section>
   {{/if}}

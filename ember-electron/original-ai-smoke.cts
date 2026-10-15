@@ -133,7 +133,7 @@ async function runOriginalAiSmoke(contents: WebContents, { timeout = 79000, test
   function saved() {
     check(checkpointPath && fs.existsSync(checkpointPath),'The original patrol witness omitted its isolated checkpoint')
     const value=JSON.parse(fs.readFileSync(checkpointPath!,'utf8'))
-    check(value.version=== 15 && value.ai?.version===4 && value.ai.clockMs===value.scripts?.engine?.clockMs && value.ai.brains.length===2,
+    check(value.version=== 16 && value.ai?.version===4 && value.ai.clockMs===value.scripts?.engine?.clockMs && value.ai.brains.length===2,
       'The saved original patrol omitted the common game clock or current schemas')
     const brains=GUARD_IDS.map(id=>value.ai.brains.find(brain=>brain.id===id))
     check(brains.every(brain=>brain && Number.isInteger(brain.waypointIndex) && brain.waypointIndex>=0 && brain.waypointIndex<3 && brain.fault===null),

@@ -23,11 +23,20 @@ Scenery with a recovered Use attachment is now an interaction target, allowing o
 
 One reciprocal world ownership ledger covers the declared maps. A real item can be carried from one map into a container on another. Supported portable Generic objects can be dropped and picked up on either map; their original source ID, prototype and `invLocation` remain fixed while their current ground map changes. Invisible held objects retain their authored home geometry. Public item projections include only the active floor objects; the requesting owner receives inventory contents privately.
 
-Checkpoints require **schema 14** and rules **v19**. `mapId` identifies the saved active map. Door, ownership, quest, equipment, progression, combat and script records cover the whole world. Multi-map ownership rows include `groundMapId` (null when held); AI state is `{version: 1, maps: [{mapId, state}]}`. Candidate geometry, NPC positions, reservations, restored Off/life state and actor placement are checked before a synchronous commit. Earlier saves are incompatible.
+Checkpoints require **schema 16** and rules **v22**. `mapId` identifies the saved active map. Door, ownership, quest, equipment, progression, combat, script and opted-in `originalSocial` records cover the whole world. Multi-map ownership rows include `groundMapId` (null when held); AI state is `{version: 1, maps: [{mapId, state}]}`. Dynamic original followers use AI v5, while ordinary authored AI retains v4. Candidate geometry, NPC positions, reservations, restored Off/life state, party/reaction/flag agreement and actor placement are checked before a synchronous commit. Earlier schemas and rule versions are incompatible.
 
 Protocol remains **3**. Travel-world snapshots add `mapEpoch`, the fixed map registry and active exit/Scenery targets. Every travel-world command includes the current epoch; stale-map intentions consume their command ID and fail with `STALE_MAP`. Travel and checkpoint load rotate map and script epochs, clearing stale private capabilities and presentation events. Single-map protocol shapes remain unchanged.
 
 The client caches declared maps and objects, moves the same actor, retires old render roots/lights/roofs and rebuilds active presentation. Texture/prototype caches and the socket remain shared. Inputs are locked while the destination is being activated. Asynchronous sprite/private-read results are checked against the current generation and epoch.
+
+The [live original Sogg slice](DIALOGUE_QUESTS.md#original-sogg-conversation)
+supports local recruitment and same-map Follow/Wait, but active original
+followers currently block travel. Both authored exits and original script
+teleports reject before committing map, inventory, social or AI changes.
+Follower placement, cross-map Follow and restoration across a follower transfer
+remain unfinished; an existing follower is never silently left behind or
+replaced. The owned Travel workshop's player/item transitions retain their
+existing behavior.
 
 ## Original evidence and limits
 

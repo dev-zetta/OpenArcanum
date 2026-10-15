@@ -575,10 +575,17 @@ export default class ClientEngine extends ClientNetwork {
     return this.conversationSession
   }
 
-  beginConversation(targetId: string) { return this.getConversationSession().begin(targetId) }
-  replyConversation(optionId: string) { return this.getConversationSession().reply(optionId) }
+  private async conversationWithCompanions(action: Promise<ConversationState | null>) {
+    const page = await action
+    // Recruitment may create the first companion; refresh its private view even
+    // when there was no existing panel. Read failure cannot retry a committed reply.
+    if (!this.stopped && this.ready) await this.getCompanionSession().fetch().catch(() => undefined)
+    return page
+  }
+  beginConversation(targetId: string) { return this.conversationWithCompanions(this.getConversationSession().begin(targetId)) }
+  replyConversation(optionId: string) { return this.conversationWithCompanions(this.getConversationSession().reply(optionId)) }
   refreshJournal() { return this.getConversationSession().refreshJournal() }
-  closeConversation() { return this.getConversationSession().close() }
+  closeConversation() { return this.conversationWithCompanions(this.getConversationSession().close()) }
   invalidateConversation(message?: string) { this.conversationSession?.invalidate(message) }
 
   getCharacterSession() {

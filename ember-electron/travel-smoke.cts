@@ -337,7 +337,7 @@ async function runTravelSmoke(contents: WebContents, { timeout = 240000, testInp
     await inspect(RELIC_BOX_ID, 0)
     await pause(true); report.worldSaved = await checkpoint('save')
     report.worldCheckpoint = saved()
-    check(report.worldCheckpoint.version === 15 && report.worldCheckpoint.mapId === EXPEDITION_MAP &&
+    check(report.worldCheckpoint.version === 16 && report.worldCheckpoint.mapId === EXPEDITION_MAP &&
       report.worldCheckpoint.ai.version === 1 && report.worldCheckpoint.ai.maps.length === 2 &&
       report.worldCheckpoint.combat.completedEncounterIds.includes(ENCOUNTER_ID) &&
       report.worldCheckpoint.character.experiencePoints === EXPERIENCE_REWARD + QUEST_EXPERIENCE_REWARD,

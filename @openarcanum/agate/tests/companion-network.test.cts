@@ -93,7 +93,7 @@ test('Wait immediately cancels a moving follower, checkpoints restore its owned 
   assert.deepEqual(f.server.getSnapshot().npcs[0].location, stoppedAt)
   assert.equal((await f.command('save')).ok, true)
   const saved = JSON.parse(await fs.readFile(path.join(f.directory, 'checkpoint.json'), 'utf8'))
-  assert.equal(saved.version, 15); assert.equal(saved.ai.version, 4)
+  assert.equal(saved.version, 16); assert.equal(saved.ai.version, 4)
   assert.deepEqual(saved.ai.brains[0].order, { kind: 'wait', leaderId: '0' })
   assert.equal((await f.order('patrol')).ok, true); f.tick(8)
   assert.notDeepEqual(f.server.getSnapshot().npcs[0].location, stoppedAt)
@@ -103,6 +103,23 @@ test('Wait immediately cancels a moving follower, checkpoints restore its owned 
   assert.deepEqual(f.server.getSnapshot().npcs[0].location, stoppedAt)
   assert.equal((await f.order('patrol')).ok, true); f.tick(24)
   assert.ok(distance(f.server.getSnapshot().npcs[0].location, [12, 10]) <= 3)
+})
+
+test('a faster companion cannot occupy the remaining route of an accepted player move', async t => {
+  const f = await fixture(t)
+  assert.equal((await f.order('follow')).ok, true)
+  const moving = await f.command('move', { target: [12, 4] }); assert.equal(moving.ok, true, moving.message)
+  for (let index = 0; f.server.movement && index < 60; index++) {
+    const movement = f.server.movement!, remaining = movement.path.slice(movement.index + 1)
+    f.tick(1, 250)
+    const follower = f.server.ai.snapshot().brains[0]!
+    assert.ok(!follower.movement || !remaining.some(point => point.join(',') === follower.movement!.to.join(',')))
+  }
+  assert.equal(f.server.movement, null)
+  assert.equal(f.server.lastCommand?.status, 'completed', f.server.lastCommand?.message)
+  assert.deepEqual(f.server.getSnapshot().actors[0].location, [12, 4])
+  f.tick(24)
+  assert.ok(distance(f.server.getSnapshot().npcs[0].location, [12, 4]) <= 2)
 })
 
 test('companion commands reject forged leaders, stale schemas, unknown NPCs, pause, movement, IO, range and script ownership without mutating orders', async t => {

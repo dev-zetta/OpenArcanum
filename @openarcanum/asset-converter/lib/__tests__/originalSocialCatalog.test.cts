@@ -2,7 +2,7 @@
 // Owned original-format numeric fixtures; no original object bytes or narrative.
 import type * as Converter from '../src/maps/OriginalSocialCatalog.cjs'
 import type * as Objects from '../src/maps/OriginalObject.cjs'
-import type * as Runtime from '../../../agate/src/server/dialogue/OriginalSocialCatalog'
+import type * as Runtime from '../../../agate/dist-types/server/dialogue/OriginalSocialCatalog'
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const {before, test} = require('node:test') as typeof import('node:test')
 const path = require('node:path') as typeof import('node:path'), Module = require('node:module') as typeof import('node:module'), crypto = require('node:crypto') as typeof import('node:crypto')

@@ -77,7 +77,7 @@ class GameRender extends Component {
   conversationSupported = false
   selectedConversationId = ''
   conversation: ConversationState | null = null
-  conversationPending: { action: 'begin' | 'reply'; value: string } | null = null
+  conversationPending: { action: 'begin' | 'reply' | 'close'; value: string } | null = null
   journal: JournalState | null = null
   journalPending: object | null = null
   creation: CreationState | null = null
@@ -238,6 +238,9 @@ class GameRender extends Component {
 
   @computed('conversation.status')
   get conversationReady() { return this.conversation?.status === 'ready' }
+
+  @computed('conversation.status', 'conversation.targetId')
+  get conversationCanClose() { return !!this.conversation?.targetId && this.conversation.status !== 'closed' }
 
   @computed('conversation.status', 'conversationPending')
   get conversationBusy() { return this.conversation?.status === 'pending' || !!this.conversationPending }
@@ -885,9 +888,17 @@ class GameRender extends Component {
   }
 
   @action
-  closeConversation() {
+  async closeConversation() {
     if (!this.running || this.conversationBusy) return
-    this.client.closeConversation()
+    const request = { action: 'close' as const, value: this.conversation?.targetId || '' }
+    this.setProperties({ conversationPending: request, conversation: { ...this.conversation, options: [], status: 'pending', message: 'Closing conversation…' } })
+    try { await this.client.closeConversation() }
+    catch (error) {
+      if (!this.isDestroying && !this.isDestroyed && this.running) this.set('conversation', {
+        ...this.conversation, status: 'rejected', message: errorMessage(error), options: [] })
+    } finally {
+      if (!this.isDestroying && !this.isDestroyed && this.conversationPending === request) this.set('conversationPending', null)
+    }
   }
 
   @action

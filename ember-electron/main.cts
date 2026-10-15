@@ -21,6 +21,7 @@ interface SmokeModule {
   runCreationSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
   runOriginalTravelSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
   runOriginalRegionSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
+  runOriginalSoggSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
   runTravelSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
   runCombatSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
   runEquipmentSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
@@ -59,13 +60,14 @@ const smoke = process.argv.includes('--smoke')
 const uiTest = process.argv.includes('--ui-test')
 // The current suite has 113 application cases plus Ember's onerror validation.
 // Missing test discovery must fail even when QUnit's own validation passes.
-const minimumUiTestCount = 114
+const minimumUiTestCount = 116
 const gameSmoke = process.argv.includes('--smoke-game')
 const scriptSmoke = gameSmoke && process.argv.includes('--smoke-scripts')
 const aiSmoke = gameSmoke && process.argv.includes('--smoke-ai')
 const originalAiSmoke = gameSmoke && process.argv.includes('--smoke-original-ai')
 const originalTravelSmoke = gameSmoke && process.argv.includes('--smoke-original-travel')
 const originalRegionSmoke = gameSmoke && process.argv.includes('--smoke-original-region')
+const originalSoggSmoke = gameSmoke && process.argv.includes('--smoke-original-sogg')
 const artSmoke = gameSmoke && process.argv.includes('--smoke-art')
 const paletteSmoke = gameSmoke && process.argv.includes('--smoke-palettes')
 const critterArtSmoke = gameSmoke && process.argv.includes('--smoke-critter-art')
@@ -87,7 +89,7 @@ const option = (name: string): string | null => {
 }
 // The complete native Workshop loop includes serial travel, inventory, quest,
 // checkpoint and host-lifecycle checks and takes over two minutes at 30 FPS.
-const defaultTimeout = gameSmoke ? (originalRegionSmoke ? 240000 : originalTravelSmoke ? 180000 : creationSmoke ? 300000 : travelSmoke ? 240000 : artSmoke || paletteSmoke || critterArtSmoke || artTrailerSmoke || monsterArtSmoke ? 60000 : originalAiSmoke ? 80000 : scriptSmoke || aiSmoke || followSmoke || perceptionSmoke || npcDoorsSmoke || equipmentSmoke || combatSmoke ? 120000 : 180000) : uiTest ? 60000 : 15000
+const defaultTimeout = gameSmoke ? (originalSoggSmoke ? 360000 : originalRegionSmoke ? 240000 : originalTravelSmoke ? 180000 : creationSmoke ? 300000 : travelSmoke ? 240000 : artSmoke || paletteSmoke || critterArtSmoke || artTrailerSmoke || monsterArtSmoke ? 60000 : originalAiSmoke ? 80000 : scriptSmoke || aiSmoke || followSmoke || perceptionSmoke || npcDoorsSmoke || equipmentSmoke || combatSmoke ? 120000 : 180000) : uiTest ? 60000 : 15000
 const configuredTimeout = Number(option('--game-smoke-timeout') || option('--ui-test-timeout') || option('--smoke-timeout') || defaultTimeout)
 const smokeTimeout = Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : defaultTimeout
 const smokeReport = option('--game-smoke-report') || option('--ui-test-report') || option('--smoke-report')
@@ -320,21 +322,21 @@ ipcMain.on('openarcanum:renderer-ready', (event, renderer: RendererReport) => {
     if (gameSmokeStarted) return
     gameSmokeStarted = true
     const workshop = config.moduleId === 'inventory-workshop'
-    const runGameSmoke = originalRegionSmoke ? smokeModule('original-region').runOriginalRegionSmoke! : creationSmoke ? smokeModule('creation').runCreationSmoke! : originalTravelSmoke ? smokeModule('original-travel').runOriginalTravelSmoke! : travelSmoke ? smokeModule('travel').runTravelSmoke! : combatSmoke ? smokeModule('combat').runCombatSmoke! : equipmentSmoke ? smokeModule('equipment').runEquipmentSmoke! : monsterArtSmoke ? smokeModule('art-trailer').runMonsterArtSmoke! : artTrailerSmoke ? smokeModule('art-trailer').runArtTrailerSmoke! : critterArtSmoke ? smokeModule('critter-art').runCritterArtSmoke! : paletteSmoke ? smokeModule('palette').runPaletteSmoke! : artSmoke ? smokeModule('art').runArtSmoke! : originalAiSmoke ? smokeModule('original-ai').runOriginalAiSmoke! : npcDoorsSmoke ? smokeModule('npc-doors').runNpcDoorsSmoke! : perceptionSmoke ? smokeModule('perception').runPerceptionSmoke! : followSmoke ? smokeModule('follow').runFollowSmoke! : aiSmoke ? smokeModule('ai').runAiSmoke! : scriptSmoke ? smokeModule('script').runScriptSmoke! :
+    const runGameSmoke = originalSoggSmoke ? smokeModule('original-sogg').runOriginalSoggSmoke! : originalRegionSmoke ? smokeModule('original-region').runOriginalRegionSmoke! : creationSmoke ? smokeModule('creation').runCreationSmoke! : originalTravelSmoke ? smokeModule('original-travel').runOriginalTravelSmoke! : travelSmoke ? smokeModule('travel').runTravelSmoke! : combatSmoke ? smokeModule('combat').runCombatSmoke! : equipmentSmoke ? smokeModule('equipment').runEquipmentSmoke! : monsterArtSmoke ? smokeModule('art-trailer').runMonsterArtSmoke! : artTrailerSmoke ? smokeModule('art-trailer').runArtTrailerSmoke! : critterArtSmoke ? smokeModule('critter-art').runCritterArtSmoke! : paletteSmoke ? smokeModule('palette').runPaletteSmoke! : artSmoke ? smokeModule('art').runArtSmoke! : originalAiSmoke ? smokeModule('original-ai').runOriginalAiSmoke! : npcDoorsSmoke ? smokeModule('npc-doors').runNpcDoorsSmoke! : perceptionSmoke ? smokeModule('perception').runPerceptionSmoke! : followSmoke ? smokeModule('follow').runFollowSmoke! : aiSmoke ? smokeModule('ai').runAiSmoke! : scriptSmoke ? smokeModule('script').runScriptSmoke! :
       workshop ? smokeModule('workshop').runWorkshopSmoke! : smokeModule('game').runGameSmoke!
     // Keep this owned window throughout asynchronous smoke checks.
     const smokeWindow = mainWindow
     if (process.argv.includes('--show')) mainWindow.focus()
     runGameSmoke(smokeWindow.webContents, { timeout: smokeTimeout - 1000, testInput: process.argv.includes('--show'),
-      ...((originalRegionSmoke || artSmoke || paletteSmoke || critterArtSmoke || artTrailerSmoke || monsterArtSmoke) && option('--game-screenshot') ? { screenshotPath: option('--game-screenshot')! } : {}),
-      ...(originalRegionSmoke || creationSmoke || originalTravelSmoke || travelSmoke || combatSmoke || equipmentSmoke || scriptSmoke || aiSmoke || originalAiSmoke || artSmoke || paletteSmoke || critterArtSmoke || artTrailerSmoke || monsterArtSmoke || followSmoke || perceptionSmoke || npcDoorsSmoke ? { moduleId: config.moduleId, checkpointPath: path.join(checkpointFixture!, 'checkpoint.json') } : {}) }).then(async result => {
-      if (!originalRegionSmoke && !creationSmoke && !originalTravelSmoke && !travelSmoke && !combatSmoke && !equipmentSmoke && !scriptSmoke && !aiSmoke && !originalAiSmoke && !artSmoke && !paletteSmoke && !critterArtSmoke && !artTrailerSmoke && !monsterArtSmoke && !followSmoke && !perceptionSmoke && !npcDoorsSmoke && !workshop && !result.error) {
+      ...((originalSoggSmoke || originalRegionSmoke || artSmoke || paletteSmoke || critterArtSmoke || artTrailerSmoke || monsterArtSmoke) && option('--game-screenshot') ? { screenshotPath: option('--game-screenshot')! } : {}),
+      ...(originalSoggSmoke || originalRegionSmoke || creationSmoke || originalTravelSmoke || travelSmoke || combatSmoke || equipmentSmoke || scriptSmoke || aiSmoke || originalAiSmoke || artSmoke || paletteSmoke || critterArtSmoke || artTrailerSmoke || monsterArtSmoke || followSmoke || perceptionSmoke || npcDoorsSmoke ? { moduleId: config.moduleId, checkpointPath: path.join(checkpointFixture!, 'checkpoint.json') } : {}) }).then(async result => {
+      if (!originalSoggSmoke && !originalRegionSmoke && !creationSmoke && !originalTravelSmoke && !travelSmoke && !combatSmoke && !equipmentSmoke && !scriptSmoke && !aiSmoke && !originalAiSmoke && !artSmoke && !paletteSmoke && !critterArtSmoke && !artTrailerSmoke && !monsterArtSmoke && !followSmoke && !perceptionSmoke && !npcDoorsSmoke && !workshop && !result.error) {
         const runDoorSmoke = smokeModule('door').runDoorSmoke!
         const doors = await runDoorSmoke(smokeWindow.webContents, { testInput: process.argv.includes('--show') })
         result.doors = doors
         if (!doors.ok) result.error = doors.error || 'Door interaction check failed'
       }
-      if (!originalRegionSmoke && !creationSmoke && !originalTravelSmoke && !travelSmoke && !combatSmoke && !equipmentSmoke && !scriptSmoke && !aiSmoke && !originalAiSmoke && !artSmoke && !paletteSmoke && !critterArtSmoke && !artTrailerSmoke && !monsterArtSmoke && !followSmoke && !perceptionSmoke && !npcDoorsSmoke && !workshop && !result.error) {
+      if (!originalSoggSmoke && !originalRegionSmoke && !creationSmoke && !originalTravelSmoke && !travelSmoke && !combatSmoke && !equipmentSmoke && !scriptSmoke && !aiSmoke && !originalAiSmoke && !artSmoke && !paletteSmoke && !critterArtSmoke && !artTrailerSmoke && !monsterArtSmoke && !followSmoke && !perceptionSmoke && !npcDoorsSmoke && !workshop && !result.error) {
         const runCheckpointSmoke = smokeModule('checkpoint').runCheckpointSmoke!
         const checkpoint = await runCheckpointSmoke(smokeWindow.webContents, {
           testInput: process.argv.includes('--show')
@@ -342,7 +344,7 @@ ipcMain.on('openarcanum:renderer-ready', (event, renderer: RendererReport) => {
         result.checkpoint = checkpoint
         if (!checkpoint.ok) result.error = checkpoint.error || 'Checkpoint check failed'
       }
-      if (!originalRegionSmoke && !creationSmoke && !originalTravelSmoke && !travelSmoke && !combatSmoke && !equipmentSmoke && !scriptSmoke && !aiSmoke && !originalAiSmoke && !artSmoke && !paletteSmoke && !critterArtSmoke && !artTrailerSmoke && !monsterArtSmoke && !followSmoke && !perceptionSmoke && !npcDoorsSmoke && !workshop && !result.error) {
+      if (!originalSoggSmoke && !originalRegionSmoke && !creationSmoke && !originalTravelSmoke && !travelSmoke && !combatSmoke && !equipmentSmoke && !scriptSmoke && !aiSmoke && !originalAiSmoke && !artSmoke && !paletteSmoke && !critterArtSmoke && !artTrailerSmoke && !monsterArtSmoke && !followSmoke && !perceptionSmoke && !npcDoorsSmoke && !workshop && !result.error) {
         const runContainerSmoke = smokeModule('container').runContainerSmoke!
         const containers = await runContainerSmoke(smokeWindow.webContents, {
           testInput: process.argv.includes('--show')
@@ -350,7 +352,7 @@ ipcMain.on('openarcanum:renderer-ready', (event, renderer: RendererReport) => {
         result.containers = containers
         if (!containers.ok) result.error = containers.error || 'Container inspection check failed'
       }
-      if (!originalRegionSmoke && !creationSmoke && !originalTravelSmoke && !travelSmoke && !combatSmoke && !equipmentSmoke && !scriptSmoke && !aiSmoke && !originalAiSmoke && !artSmoke && !paletteSmoke && !critterArtSmoke && !artTrailerSmoke && !monsterArtSmoke && !followSmoke && !perceptionSmoke && !npcDoorsSmoke && !workshop && !result.error) {
+      if (!originalSoggSmoke && !originalRegionSmoke && !creationSmoke && !originalTravelSmoke && !travelSmoke && !combatSmoke && !equipmentSmoke && !scriptSmoke && !aiSmoke && !originalAiSmoke && !artSmoke && !paletteSmoke && !critterArtSmoke && !artTrailerSmoke && !monsterArtSmoke && !followSmoke && !perceptionSmoke && !npcDoorsSmoke && !workshop && !result.error) {
         const runPauseSmoke = smokeModule('pause').runPauseSmoke!
         const pause = await runPauseSmoke(smokeWindow.webContents, {
           testInput: process.argv.includes('--show')

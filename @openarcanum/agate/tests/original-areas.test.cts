@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type * as Areas from '../src/server/dialogue/OriginalAreas'
+import type * as Areas from '../dist-types/server/dialogue/OriginalAreas'
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const { before, test } = require('node:test') as typeof import('node:test')
 const path = require('node:path') as typeof import('node:path')
