@@ -93,7 +93,7 @@ for (const [race, gender] of [[6, 0], [7, 1]] as const) test(`created ${race}:${
   const final = s.progression.view(); assert.equal(final.experiencePoints, 300); assert.deepEqual(final.identity, identity)
   assert.deepEqual(final.attributes, accepted.attributes); assert.deepEqual(final.derived, accepted.derived)
   assert.equal((await f.command('pause')).ok, true); assert.equal((await f.command('save')).ok, true)
-  const saved = s.createCheckpoint(); assert.equal(saved.version, 23)
+  const saved = s.createCheckpoint(); assert.equal(saved.version, 24)
   assert.equal((await f.command('resume')).ok, true); await f.go(content.CAMP_EXIT_ID)
   const loaded = await f.command('load'); assert.equal(loaded.ok, true, loaded.message)
   assert.equal(s.mapId, content.CAMP_MAP); assert.deepEqual(s.progression.view(), final)

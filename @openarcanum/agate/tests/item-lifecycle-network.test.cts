@@ -14,7 +14,7 @@ const { MAP_ID, RECYCLER_ID, GROUND_ITEM_ID, GROUND_ITEM_LABEL, BOX_ID,
 
 const root = path.resolve(__dirname, '../../..')
 const version = 7
-const rulesVersion = 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-v29'
+const rulesVersion = 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-v30'
 // Socket payloads are deliberately inspected as untrusted wire values rather
 // than borrowing the server's private checkpoint or inventory implementation.
 type Wire = any
@@ -203,7 +203,7 @@ function preservedObject(server: AuthorityServer, expected: ItemEntity, destroye
 async function save(client: Client, dataPath: string): Promise<Wire> {
   const result = await command(client, 'save'); assert.equal(result.ok, true, result.message)
   const value = JSON.parse(await fs.readFile(path.join(dataPath, 'saves/local-checkpoint.json'), 'utf8'))
-  assert.equal(value.version, 23); assert.equal(value.rulesVersion, rulesVersion)
+  assert.equal(value.version, 24); assert.equal(value.rulesVersion, rulesVersion)
   assert.equal(Object.hasOwn(value.scripts.engine, 'destroyed'), false, 'ownership alone persists tombstones')
   return value
 }

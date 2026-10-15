@@ -413,6 +413,11 @@ export default class ScriptEngine {
         const identity = key(id), binding = execution.candidate.attachments[identity]
         return binding?.scriptId ? Object.freeze({ id: identity, scriptId: binding.scriptId }) : null
       }),
+      objectIsOff: (id: string): boolean => operation(() => {
+        const identity = key(id)
+        if (!this.object(identity, draft)) throw new ScriptError('INVALID_OBJECT', `Unknown object: ${identity}`)
+        return own(execution.candidate.off, identity) ? execution.candidate.off[identity] : this.host.isOff(identity)
+      }),
       attachmentFlag: (reference: ScriptAttachmentReference, index: number): 0 | 1 => operation(() => {
         slot(index, 31); return ((attachment(reference).flags >>> index) & 1) as 0 | 1
       }),

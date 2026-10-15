@@ -183,6 +183,8 @@ export interface ScriptTransactionDraft {
   /** Current staged binding, including a removal/replacement made by an earlier
    * nested hook. Never consult a live-only binding to choose the next hook. */
   attachmentBinding(id: string): Readonly<ScriptAttachmentReference> | null
+  /** Authoritative Off projection, including writes by earlier nested hooks. */
+  objectIsOff(id: string): boolean
   attachmentFlag(binding: ScriptAttachmentReference, index: number): 0 | 1
   setAttachmentFlag(binding: ScriptAttachmentReference, index: number, value: 0 | 1): void
   /** Inclusive, saved world RNG; failed dialogue preparation discards it. */

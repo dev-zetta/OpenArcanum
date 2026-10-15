@@ -68,8 +68,8 @@ full original item insertion policy remain unfinished.
 
 ## Persistence and verification
 
-Current schema 23 checkpoints use
-`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-v29`. Carrying totals are recomputed
+Current schema 24 checkpoints use
+`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-v30`. Carrying totals are recomputed
 from the validated item ownership and restored character attributes, not saved
 as an independent client-provided balance. Only the current rules contract is
 accepted.

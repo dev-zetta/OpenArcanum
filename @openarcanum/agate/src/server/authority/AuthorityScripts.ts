@@ -287,12 +287,28 @@ export default class AuthorityScripts {
     if (registryBefore.some(([id, entity]) => candidateRegistry.get(id) !== entity)) throw new Error('Generated registration replaced a retained entity')
     const values: OwnWrite[] = [[this, 'objects', objects], [this, 'bindings', bindings], [this, 'generatedObjects', generated]]
     const writes = prepareOwnWrites(values), fields = values.map(([object, key, next]) => ({ object, key, next, descriptor: Object.getOwnPropertyDescriptor(object, key), previous: Reflect.get(object, key) }))
-    const mapContents = (value: ReadonlyMap<unknown, unknown>) => JSON.stringify([...value].map(([id, entry]) => [id, entry instanceof Map ? [...entry] : typeof entry === 'string' ? entry : null]))
-    const maps = [this.objects, objects, this.bindings, bindings, this.generatedObjects, generated].map(value => ({ value, entries: [...value], contents: mapContents(value) }))
+    type OrderedEntries = readonly (readonly [unknown, unknown])[]
+    const mapContents = (entries: OrderedEntries) => JSON.stringify(entries.map(([id, entry]) => [id, entry instanceof Map ? [...entry] : typeof entry === 'string' ? entry : null]))
+    const maps = [this.objects, objects, this.bindings, bindings, this.generatedObjects, generated].map(value => {
+      const entries = [...value]
+      return { value, entries, contents: mapContents(entries) }
+    })
     const checkMaps = () => {
-      for (const row of maps) if (row.value.size !== row.entries.length || row.entries.some(([id, value], index) => [...row.value][index]?.[0] !== id || row.value.get(id as never) !== value) || mapContents(row.value) !== row.contents) throw new Error('Generated script metadata contents changed')
-      if (registry.size !== registryBefore.length || registryBefore.some(([id, value], index) => [...registry][index]?.[0] !== id || registry.get(id) !== value) ||
-        candidateRegistry.size !== registryAfter.length || registryAfter.some(([id, value], index) => [...candidateRegistry][index]?.[0] !== id || candidateRegistry.get(id) !== value) || identities.some(check => !check())) throw new Error('Generated script registry or object identity changed')
+      // Re-snapshot on every preflight, including detached prior registries.
+      // One current ordered snapshot per Map avoids quadratic repeated spreads.
+      const snapshots = new Map<ReadonlyMap<unknown, unknown>, OrderedEntries>()
+      const entriesOf = (value: ReadonlyMap<unknown, unknown>): OrderedEntries => {
+        let entries = snapshots.get(value)
+        if (!entries) { entries = [...value]; snapshots.set(value, entries) }
+        return entries
+      }
+      const matches = (value: ReadonlyMap<unknown, unknown>, expected: OrderedEntries) => {
+        const entries = entriesOf(value)
+        return value.size === expected.length && entries.length === expected.length && expected.every(([id, entry], index) =>
+          entries[index]![0] === id && entries[index]![1] === entry && value.get(id) === entry)
+      }
+      for (const row of maps) if (!matches(row.value, row.entries) || mapContents(entriesOf(row.value)) !== row.contents) throw new Error('Generated script metadata contents changed')
+      if (!matches(registry, registryBefore) || !matches(candidateRegistry, registryAfter) || identities.some(check => !check())) throw new Error('Generated script registry or object identity changed')
     }
     const equal = (a: PropertyDescriptor | undefined, b: PropertyDescriptor | undefined) => a === undefined || b === undefined ? a === b :
       a.value === b.value && a.get === b.get && a.set === b.set && a.writable === b.writable && a.configurable === b.configurable && a.enumerable === b.enumerable

@@ -18,8 +18,9 @@ before(async () => {
   const bundle = await build({stdin: {contents: "export {createAuthorityServer} from './server/authority/AuthorityServer.ts'; export {default as Location} from './shared/Location.ts'; export {default as Scripts} from './server/authority/AuthorityScripts.ts';",
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'authority-script-tests.ts'}, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron','workerpool'], loader: {'.glsl':'text'} })
-  const compiled = new Module(__filename + '.bundle.cjs', module); compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
-  compiled._compile(bundle.outputFiles[0].text, compiled.filename)
+  const compiled = new Module(__filename + '.bundle.cjs', module); compiled.filename = __filename + '.bundle.cjs'; compiled.paths = (Module as unknown as { _nodeModulePaths(directory: string): string[] })._nodeModulePaths(root)
+  const execute = compiled as unknown as { _compile(source: string, filename: string): void }
+  execute._compile(bundle.outputFiles[0].text, compiled.filename)
   make = compiled.exports.createAuthorityServer; Location = compiled.exports.Location; Scripts = compiled.exports.Scripts
 })
 const digest = (value: string | Buffer) => crypto.createHash('sha256').update(value).digest('hex')
@@ -86,7 +87,7 @@ test('checkpoints atomically retain script data, timers, Off and counters; resto
   const f=await fixture(t)
   await f.command('use',{targetId:SCRIPTED_DOOR_ID})
   const saved=f.server.createCheckpoint(),epoch=f.server.scriptEpoch
-  assert.equal(saved.version, 23);assert.equal(saved.scripts.engine.scheduled.length,1)
+  assert.equal(saved.version, 24);assert.equal(saved.scripts.engine.scheduled.length,1)
   await f.command('use',{targetId:SCRIPTED_DOOR_ID})
   f.server.applyCheckpoint(f.server.validateCheckpoint(saved))
   assert.equal(f.server.scriptEpoch,epoch+1);assert.equal(f.server.scriptSequence,0)
@@ -442,4 +443,68 @@ test('restore metadata checks writability during preparation without blessing a 
   Object.defineProperty(f.state, 'rng', { value: f.state.rng, configurable: false, writable: false, enumerable: true })
   assert.throws(() => f.scripts.prepareRestore(f.candidate), /not writable/)
   assert.deepEqual(f.scripts.snapshot(), before)
+})
+
+// Independently authored complete eight-object graphs isolate registry guards
+// from retail data, runtime file hashing, game timing and transport timeouts.
+class ScriptRegistryMap<K, V> extends Map<K, V> {
+  iterationPasses = 0
+  override [Symbol.iterator]() { this.iterationPasses++; return super[Symbol.iterator]() }
+}
+function scriptRegistryFixture(t: import('node:test').TestContext, fixedCount = 2) {
+  type Entity = import('../dist-types/server/authority/AuthorityTypes').AuthorityEntity
+  type MapType = import('../dist-types/server/authority/AuthorityTypes').AuthorityMap
+  const manager = { entities: new ScriptRegistryMap<string, Entity>() }, map = { id: 'Owned registry', entityManager: manager } as unknown as MapType
+  const entity = (id: string, type: string, parent?: string): Entity => ({ id, sourcePath: id, map,
+    base: { type, prototype: type === 'Npc' ? 17139 : 1, location: { x: 7, y: 13 }, flags: { has: () => false, hasAny: () => false } },
+    ...(['Pc', 'Npc'].includes(type) ? { critter: { inventory: [], inventoryIndex: 0 } } : { item: { parent } }),
+  }) as unknown as Entity
+  const player = entity('0', 'Pc'); manager.entities.set(player.id, player)
+  for (let index = 0; index < fixedCount; index++) { const fixed = entity(`fixed-${index}`, 'Scenery'); manager.entities.set(fixed.id, fixed) }
+  const resolver: import('../dist-types/shared/scripting/ScriptApi').ScriptResolver = { contentIdentity: digest('owned-linear-script-registry'), resolve: () => undefined }
+  const scripts = Reflect.construct(Scripts as unknown as Function, [map, player, resolver, undefined, () => { throw new Error('No hooks or presentation belong to registry validation') }]) as import('../dist-types/server/authority/AuthorityScripts').default
+  for (let index = 0; index < fixedCount; index++) scripts.bindings.set(`fixed-${index}`, new Map([[1, { scriptId: null, flags: 0, counters: [0, 0, 0, 0] }]]))
+  const npc = entity('owned-generated', 'Npc'), objects = [npc, ...['Armor', 'Weapon', 'Food', 'Food', 'Scroll', 'Scroll', 'Ammo'].map((kind, index) => entity(`owned-generated#child:${index}`, kind, npc.id))]
+  const prior = manager.entities, registry = new ScriptRegistryMap(manager.entities)
+  for (const object of objects) registry.set(object.id, object)
+  const input: import('../dist-types/server/authority/AuthorityScripts').GeneratedScriptObjects = { objects, entityRegistry: registry,
+    attachments: objects.map(object => ({ objectId: object.id, slots: { '10': { scriptId: null, flags: 0, counters: [0, 0, 0, 0] } } })) }
+  t.after(() => scripts.dispose())
+  return { manager, scripts, input, prior, registry, entity }
+}
+for (const target of ['prior', 'candidate'] as const) for (const change of ['insert', 'reorder', 'replace'] as const) {
+  test(`generated script preflight rejects ${change} in ${target} registry before any commit`, t => {
+    const f = scriptRegistryFixture(t), before = f.scripts.snapshot(), bindings = f.scripts.bindings, prepared = f.scripts.prepareGeneratedRegistration(f.input)
+    f.manager.entities = f.registry
+    const registry = target === 'prior' ? f.prior : f.registry
+    if (change === 'insert') registry.set('unrelated', f.entity('unrelated', 'Scenery'))
+    if (change === 'reorder') { const [id, value] = registry.entries().next().value!; registry.delete(id); registry.set(id, value) }
+    if (change === 'replace') registry.set('fixed-0', { ...registry.get('fixed-0')! })
+    assert.throws(() => prepared.apply(), /Generated script registry or object identity changed/)
+    assert.equal(f.scripts.bindings, bindings); assert.deepEqual(f.scripts.snapshot(), before)
+  })
+}
+test('generated script guards retain nested binding counters and detached-registry rollback checks', t => {
+  const nested = scriptRegistryFixture(t), before = nested.scripts.snapshot(), prepare = nested.scripts.prepareGeneratedRegistration(nested.input)
+  nested.manager.entities = nested.registry; nested.scripts.bindings.get('fixed-0')!.get(1)!.counters[0] = 7
+  assert.throws(() => prepare.apply(), /metadata contents changed/); assert.deepEqual(nested.scripts.snapshot(), before)
+  const f = scriptRegistryFixture(t), prepared = f.scripts.prepareGeneratedRegistration(f.input)
+  f.manager.entities = f.registry; prepared.apply(); const committed = f.scripts.snapshot(), bindings = f.scripts.bindings
+  f.prior.set('unrelated-late', f.entity('unrelated-late', 'Scenery'))
+  assert.throws(() => prepared.rollback(), /Generated script registry or object identity changed/)
+  assert.equal(f.scripts.bindings, bindings); assert.deepEqual(f.scripts.snapshot(), committed)
+})
+test('large generated script registry uses one current ordered iteration per registry in every preflight', t => {
+  const f = scriptRegistryFixture(t, 2048)
+  f.prior.iterationPasses = 0; f.registry.iterationPasses = 0
+  const prepared = f.scripts.prepareGeneratedRegistration(f.input)
+  assert.ok(f.prior.iterationPasses <= 2, 'capture plus initial preflight must stay linear')
+  assert.ok(f.registry.iterationPasses <= 2)
+  f.manager.entities = f.registry; prepared.apply()
+  for (let round = 0; round < 2; round++) {
+    f.prior.iterationPasses = 0; f.registry.iterationPasses = 0; prepared.preflightRollback()
+    assert.ok(f.prior.iterationPasses <= 1, 'detached previous Map must use at most one fresh ordered pass')
+    assert.ok(f.registry.iterationPasses <= 1, 'current Map must use at most one fresh ordered pass')
+  }
+  prepared.rollback(); assert.equal(f.scripts.bindings.has('owned-generated'), false)
 })

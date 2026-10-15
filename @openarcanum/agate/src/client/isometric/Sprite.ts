@@ -107,6 +107,18 @@ export default class IsoSprite extends PIXI.Sprite {
     super()
     this.isometric = isometric
     this.type = Isometric.ISOSPRITE
+    // Authoritative replicas can receive a logical pose and be reparented
+    // while their atlas is still loading, before Scene.addEntity attaches them.
+    // Placement belongs to this sprite's lifetime, independently of texture or
+    // display-tree initialization in addToContainer.
+    this._isoPosition = new Point3()
+    this.offset = new Point2()
+    this.snap = 0
+    this._depth = 0
+    this._depthChanged = true
+    this._isoPositionChanged = true
+    this._isoBoundsChanged = true
+    this._isoBounds = new Cube()
   }
 
   setFrameImage(spritesheet: Spritesheet, key: string) {

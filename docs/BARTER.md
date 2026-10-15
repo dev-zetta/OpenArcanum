@@ -128,7 +128,7 @@ repair null values. The converter preserves omitted and explicit null fields;
 explicit handles resolve through the original object/ownership graph. Invalid
 or contradictory references reject under the import policy.
 
-Checkpoint schema23/rules v29 stores currency births, quantities, cached handles
+Checkpoint schema24/rules v30 stores currency births, quantities, cached handles
 and an allocator alongside the sole ownership parent/list/tombstone partition.
 Its immutable `originalStartup` marker records opt-in initialization provenance;
 restoration validates it and never grants starting money or clothing again.
@@ -170,19 +170,27 @@ RNG can rewind. A stale reference in that group leaves the committed state intac
 
 ## Runtime work still required
 
-- Complete the [generator integration](ORIGINAL_GENERATORS.md) by resolving the
-  expanded source map's installed VFS metadata binding and implementing generic native
-  first-AI processing. Transactional births, retained ownership, scripts, saves
-  and client replicas are wired, but the retail opt-in remains disabled and
-  reaching its first-AI deadline explicitly faults. No live merchant is admitted.
+- Extend the [bounded generator/native AI integration](ORIGINAL_GENERATORS.md#bounded-native-npc-ai)
+  beyond its passed headless/native birth and restoration checks. Complete the
+  current-source near-route witness and ordinary interior entry/visible-frame
+  acceptance. Unsupported native branches still fault explicitly; the generated
+  NPC is not yet a complete merchant conversation/trade participant.
 - Bind effective item weight, footprint, effects, current reaction and Haggle
   services, original transfer hooks and trade reaction effects.
 - Add private server-owned trade sessions, stale-offer checks, atomic buying,
   observer privacy and explicit close-to-stored-dialogue continuation.
-- Bind the reviewed merchant profile and generator birth, including its full
-  original dialogue, to the world host. The default PC
-  [starting inventory binding](ORIGINAL_INITIALIZATION.md) is implemented;
+- Bind the reviewed merchant profile and full original dialogue to the generated
+  NPC. Its birth/retained world integration and the default PC
+  [starting inventory binding](ORIGINAL_INITIALIZATION.md) are implemented;
   other creation/background/tool grants remain pending.
+
+The expanded private fixture's 13 recipe-owning containers are admitted through
+`rules/OriginalInventorySources.json` only after source-byte, inherited-field,
+runtime-alias and loaded-instance checks. Recipe IDs, original locks/scripts and
+existing stock remain intact. This is preservation, not recipe execution,
+merchant stock refresh or transfer permission; it does not make locked wine
+available through ordinary Take/Put. The [module calendar](ORIGINAL_GENERATORS.md#saved-module-calendar)
+is likewise a saved source-time prerequisite, not a completed merchant AI.
 
 Gaylin's original barter dialogue and substitute stock contain an actual wine
 bottle. That stock is locked and trapped; ordinary container access stays
@@ -212,16 +220,31 @@ wine acquisition and its low-reaction dialogue page remain unfinished.
 
 ## Evidence
 
-The actual-source headless startup witness passes real 400 Gold, carried
+The current-source headless generator receipt passes natural birth, distant AI
+recurrence, pause/RNG/calendar freeze and retained same/fresh-host restoration,
+with real 400 Gold and a carried starter suit. All 341 source inputs match and
+18,380 private fixture files remain unchanged. The earlier near-route receipt
+remains partial after its later private pause-baseline assertion failure.
+
+Final native acceptance passes 95 inputs, 812 observer snapshots, four restores
+and exact moving/waiting/dismissed AI/calendar state, with no application,
+asset-request or privacy errors and a stopped host. Its four load acknowledgements
+take 1.53–1.60 seconds. The 94 final focused cases and strict production build pass;
+the 118-case UI baseline remains passing. Source atlas attachment and roof occlusion
+are verified; a visible frame awaits ordinary interior entry. No private merchant
+session, purchase or original Wine trading parity is claimed. See the
+[precise verification scope](ORIGINAL_GENERATORS.md#current-verification-scope).
+
+The preceding copy/starting-inventory delivery's actual-source headless witness passed real 400 Gold, carried
 clothing, source grid/weight checks and same/fresh-host restoration. The separate
 actual-source ECS-copy witness passes the exact eight-object graph, source cache
 and child placement, publication, rollback/pool cleanup and fresh identities.
-All 1,946 Node tests, strict TS7 checks for 693 authored files and production
-builds pass.
-Native acceptance passes 93 inputs/read checks, including five starter-inventory
+Its 1,946 Node tests, strict TS7 checks for 693 authored files and production
+builds passed.
+Native acceptance passed 93 inputs/read checks, including five starter-inventory
 checkpoints and Sogg dialogue/orders, source motion, travel and same/fresh-host
 restoration. Application errors, failed asset requests and privacy errors are
-empty; host cleanup passes. Rendered UI regression passes 118 cases / 1,017
+empty; host cleanup passed. Rendered UI regression passed 118 cases / 1,017
 assertions. The native run covers the existing Sogg/startup slice; it does not
 establish a live generated merchant.
 

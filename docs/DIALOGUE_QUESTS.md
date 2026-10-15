@@ -53,7 +53,7 @@ requests reject without a quest transition or item mutation. Movement, pause,
 load, stop and other invalidating actions discard the transient conversation;
 the client refreshes the private view instead of deciding a quest outcome.
 
-Current checkpoints use schema 23 and rules v29. They restore the validated quest journal
+Current checkpoints use schema 24 and rules v30. They restore the validated quest journal
 and its XP/level/unspent CP, attributes and ordered purchase/reward history
 with actor position, doors and supported ownership
 in one load. A reward inconsistent with the saved quest states rejects the load.
@@ -94,8 +94,10 @@ Follow. Dismissal and rejoining preserve the original attachment-local flags.
 The same NPC instance follows through the explicit original-follow-v1 policy;
 no replacement Sogg is created. Wait deadlines use the saved game clock, and
 the idle scheduler applies due jilt/reaction transitions without requiring
-player movement. Pause freezes that clock. The reviewed ordinary motion slice uses source ART frames; full calendar and
-other movement/effect families remain unfinished.
+player movement. Pause freezes that clock. The reviewed ordinary motion slice
+uses source ART frames. A separate opt-in module calendar now saves the original
+time origin and raw DateTime; complete NPC agendas and other movement/effect
+families remain unfinished.
 
 Each page belongs to the authenticated owner socket, controlled actor, original
 NPC instance, map epoch and current turn/revision. Replies must have been offered
@@ -106,7 +108,7 @@ an owner-only authority command that commits encounter closure and reaction
 memory; hiding the panel cannot decide the result. Sessions are transient and
 cannot be replayed after invalidation or checkpoint load.
 
-Current schema 23 / rules v29 includes `originalSocial`: party membership, reaction slots
+Current schema 24 / rules v30 includes `originalSocial`: party membership, reaction slots
 and mutable source flags. It restores that state with character purchases,
 script clock/RNG/attachment flags and matching AI v6 follower state. Older
 development saves reject. Original conversations require an explicit bounded

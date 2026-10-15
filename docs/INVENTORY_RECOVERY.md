@@ -8,6 +8,31 @@ ownership checkpoint;
 complete original inventory rules remain unfinished. Original and converted
 game data remain private in ignored local storage.
 
+## Current source admission and overlays
+
+The expanded private source map preserves 13 containers with nonzero inventory
+recipe IDs through `rules/OriginalInventorySources.json`. Admission checks hashed
+MOB/PRO bytes, complete inherited facts, projected Base/Container fields, native
+forward-list order and actual loaded instances. The declaration must cover every
+loaded source container with a nonzero recipe. It preserves existing identities,
+lock/script fields and contents; it does not execute recipes, generate or refresh
+stock, clear recipe IDs or grant ordinary transfers. The merchant path still
+needs its complete [barter transaction](BARTER.md).
+
+Asset discovery now merges immediate archive and loose-file children. Exact
+names deduplicate in deterministic order, with loose content winning at the same
+path. File extensions match without case sensitivity; directory filters reset a
+reused global RegExp for each name. Returned paths load through the same loader,
+including an archive-only child inside a loose-overlaid directory. Absolute paths
+inside the data root normalize for archive fallback; outside paths do not alias
+archive members. Missing directories return an empty list; other filesystem
+errors reject. Callers traverse directories explicitly rather than relying on
+recursive file discovery. Nine real ZIP/disk regressions cover this contract.
+
+Source selection stays explicit: archive-editor MOB records and installed VFS
+MES/ART metadata retain separate provenance. A newer metadata layer is not proof
+that the archive's object records match the installed packed records byte for byte.
+
 ## What the converter omitted
 
 In `Source/Converter/agate/arcanum/entity/specific/entity_container.cpp`,
@@ -307,8 +332,8 @@ for the primary-source evidence and exact boundary.
 
 ## Historical narrow transfer and checkpoint contract (October 12, 2026)
 
-This section records the October 12 delivery. Current checkpoints require schema23 and
-`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-v29`; older formats reject.
+This section records the October 12 delivery. Current checkpoints require schema24 and
+`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-v30`; older formats reject.
 
 The server accepts whole Generic/standalone-Key Take/Put between a verified
 controlled-actor inventory and known containers with validated reciprocal

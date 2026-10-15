@@ -95,10 +95,10 @@ function assertStarter(server: any) {
   return { marker, gold, suit }
 }
 
-test('real authority startup preloads reviewed prototypes, captures native grid/cache/weight and schema23 once before fixed ownership', async t => {
+test('real authority startup preloads reviewed prototypes, captures native grid/cache/weight and schema24 once before fixed ownership', async t => {
   const f = await setup(t), server = f.create(); await server.loadWorld()
   const { marker, gold, suit } = assertStarter(server), saved = checkpoint(server), registry = server.world.entityManager.entities
-  assert.equal(saved.version, 23); assert.ok(saved.rulesVersion.endsWith('-v29')); assert.deepEqual(saved.originalStartup, marker)
+  assert.equal(saved.version, 24); assert.ok(saved.rulesVersion.endsWith('-calendar-v30')); assert.deepEqual(saved.originalStartup, marker)
   assert.equal(saved.originalGenerators, null)
   assert.equal(saved.currency.births.length, 0, 'starter Gold belongs to the fixed initial universe')
   await assert.rejects(server.loadWorld(), /twice/)

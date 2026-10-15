@@ -12,6 +12,20 @@ species/armor fields, private source-name table and missing-art prefix.
 Reviewed [elemental recovery](ELEMENTAL_ARTWORK.md) adds an explicit original
 slot-zero palette policy, guarded metadata correction and canonical resources.
 
+## Source lookup layers and overlays
+
+An unpacked archive and an installed game's VFS can contain different MES/art
+lookup metadata. The expanded private source map now binds the installed layer's
+actual files and hashes explicitly while retaining archive-editor MOB provenance
+as a separate profile. Resource lookup success is not proof that those object
+records reproduce installed packed MOBs byte for byte. Original data and private
+lookup tables remain outside the public repository.
+
+Runtime discovery merges immediate loose and ZIP children, with exact-path loose
+overrides and loadable paths for archive-only members of a mixed directory.
+The [overlay contract](INVENTORY_RECOVERY.md#current-source-admission-and-overlays)
+defines deterministic ordering, extension/directory filters and error handling.
+
 ## Binary reader
 
 [`BinaryArt.cts`](../@openarcanum/asset-converter/lib/src/art/BinaryArt.cts)

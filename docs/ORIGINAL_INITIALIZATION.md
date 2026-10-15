@@ -45,21 +45,21 @@ backgrounds, nonempty initial inventories and positive Heal/Pick Locks tool
 branches reject rather than silently omit their grants. Full creation UI,
 original presets and broader initialization remain pending.
 
-Schema **23** / rules **v29** saves include an immutable `originalStartup`
+Schema **24** / rules **v30** saves include an immutable `originalStartup`
 marker with content and generated-object identities, or `null` without this
 opt-in. Currency and ownership separately store the changing balances,
 placements and tombstones. Save/load validates the marker; map activation
 does not run initialization. Neither repeats the grants. A fresh host constructs the same source baseline once
 before restoring the saved ledgers. Older development saves reject.
 
-The actual-source headless startup witness passes real Gold/clothing creation,
+The preceding starting-inventory delivery's actual-source headless witness passed real Gold/clothing creation,
 source grid placement, carrying weight, spending and same/fresh-host restore.
-All 1,870 Node tests, strict TS7 checks for 687 authored files and production
-builds pass, including all 2,399 original scripts and eight owned modules. Native
-acceptance passes 93 inputs/read checks, with five starter-inventory checkpoints,
+Its 1,870 Node tests, strict TS7 checks for 687 authored files and production
+builds passed, including all 2,399 original scripts and eight owned modules. Native
+acceptance passed 93 inputs/read checks, with five starter-inventory checkpoints,
 Sogg dialogue/orders, source motion, travel and same/fresh-host restoration.
 Application errors, failed asset requests and privacy errors are empty; host
-cleanup passes. The rendered UI suite was not rerun for this delivery. These
+cleanup passed. The rendered UI suite was not rerun for that delivery. These
 checks do not establish Wine gameplay parity. Original source files and research
 remain private. Generated Gaylin
 presentation, complete merchant dialogue, trade sessions and legitimate wine

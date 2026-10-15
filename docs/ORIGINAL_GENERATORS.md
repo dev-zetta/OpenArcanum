@@ -2,18 +2,59 @@
 
 The authority now composes generator state, real eight-object copies, ownership,
 script attachments and a public client roster. Current checkpoints use schema
-23 / rules v29; protocol 7 requires `generatedNpcs` on every snapshot. Worlds
+24 / rules v30; protocol 7 requires `generatedNpcs` on every snapshot. Worlds
 without a reviewed source opt-in send empty template and object arrays.
 
-**Retail activation remains disabled.** The expanded source map currently stops
-at ART key 9194 when using the older unpacked MES layer. Read-only inspection
-confirms the installed `arcanum1.dat` supplies that key and both actual ART files.
-Seven relevant metadata files differ between the supplied layers; rebuilding the
-private map with explicitly bound installed VFS metadata remains pending. Generic native first-AI processing is
-also unfinished: the coordinator preserves its deadline and reports
-`UNSUPPORTED_ORIGINAL_AI` when reached, causing an orderly authority shutdown.
-It does not silently replace this behavior with idle or follower AI. No rendered
-retail generator birth, complete merchant dialogue or playable purchase is claimed.
+**Status: October 16, 2026. The reviewed opt-in passes bounded native acceptance.** The expanded
+private map binds installed VFS metadata separately from the archive-editor MOB
+profile. Current-source headless checks pass natural birth, distant AI callbacks, pause and
+retained restoration, including the timer/dialogue fix. The later linear
+restore-preflight fix passes focused tests, current-source profiling, refreshed
+headless checks and the strict production build. Native restoration/privacy checks pass.
+Unsupported branches report a fault rather than substitute invented idle or
+follower behavior. No visible interior frame, complete merchant
+dialogue or playable purchase is claimed.
+
+## Source layers and preserved recipes
+
+`archive-editor-mob-v1` identifies the source object records. Installed DAT/MES/
+ART lookup metadata is a separate input layer, with its own captured bytes and
+hashes. Binding that layer resolves resources absent from the older unpacked
+metadata; it does not make archive MOBs byte-identical to packed runtime records.
+The private intake retains the known differences and provenance instead of
+silently mixing the profiles or rewriting original records.
+
+The expanded private fixture declares 13 nonzero recipe-owning containers through
+`rules/OriginalInventorySources.json`. The loader reparses MOB/PRO bytes and
+checks complete inherited facts, runtime Base/Container aliases, list order and
+the loaded source registry. Every loaded source container with a nonzero recipe
+must be declared. This preserves recipe identities and existing stock only: it
+does not execute recipes, refresh stock, unlock containers or authorize transfers.
+See [inventory admission and overlays](INVENTORY_RECOVERY.md#current-source-admission-and-overlays).
+
+## Saved module calendar
+
+The optional `rules/OriginalCalendar.json` binds hashed `rules/gameinit.mes`
+source bytes. The reviewed profile requires the actual module's year 1885 and
+starting hour 15, rather than using the executable's pre-module 10 a.m. value or
+assuming midnight. A generator opt-in requires this calendar.
+
+The calendar follows the existing saved ScriptEngine clock. That clock already
+applies the engine's 8× time scale and elapsed cap; calendar advancement adds its
+delta once. Pause and checkpoint IO freeze it, and reads never advance time.
+The original hour is the millisecond quotient modulo 24; the day predicate is
+06:00 inclusive to 18:00 exclusive. NPC standpoint checks at hours 6 and 21 are
+separate rules, not a sleep/calendar agenda implementation.
+
+Native DateTime adds unsigned day/millisecond words and normalizes only when the
+millisecond word is **strictly greater than 86,400,000**. Exact midnight can retain
+that value rather than zero, depending on prior tick boundaries. Checkpoint
+schema 24 therefore saves both raw words, content identity and elapsed game time
+as `originalCalendar`, or `null` without the opt-in. Restore checks conservation
+against the source origin and commits the calendar with scripts and world state.
+Pure arithmetic helpers preserve native wrapping; world advancement rejects
+overflow instead of losing elapsed time. Broader calendar effects, rest and NPC
+agendas remain unfinished.
 
 ## Source behavior
 
@@ -73,6 +114,138 @@ reference, preserving omitted versus explicit null fields. Census closure checks
 resolve their real paths and target types. An Ammo cache can legitimately target
 an object outside the copied inventory; conversion does not repair that target.
 
+## Bounded native NPC AI
+
+`OriginalNpcAi` and `AuthorityOriginalNpcAi` implement the reviewed peaceful
+Gaylin-copy branch. They remain separate from original Sogg FOLLOW and the
+authored Utility/behavior-tree controller. The source path consumes native
+event 10 with parameter 0: it skips FirstHeartbeat10 and the additional
+0–5,000 scheduling jitter. Heartbeat19 runs with the NPC as both attachee and triggerer;
+the controlled player remains its private audience. The default decision and
+lifecycle are read after the hook, including its staged Off changes.
+
+When CheckWield/CheckWeapon is set, an eligible callback proves the existing
+reviewed armor/bow selection stays unchanged before clearing the corresponding
+maintenance bits. The original Arrow cache still targets the seed's Ammo, not
+the copied pile. The native getter reads that cached handle directly; it does
+not scan the NPC's inventory or repair the cache. This branch does not authorize
+new equipment selection, effects, inventory mutation or appearance changes.
+
+The null-waypoint standpoint branch checks distance on **every processed
+callback**, including when WaypointsBed is already set. The bed search runs only
+on that bit's first clear-to-set transition. At hours 6 and 21, the native
+1–1,000 throttle precedes the standpoint check; a failed draw still continues
+the later idle/item-search branch. The host proves the reviewed no-movement,
+no-bed result; movement, sleeping or waking would require another native policy.
+
+The remaining supported path proves healthy/nonhostile state, no auto-animation
+and no overlap requiring PleaseMove. The native 1–100 pickup draw is preserved.
+If it selects a search, the host proves no goal can result from the bounded
+ground-item search or basic-prototype 3023 container fallback. The native radius
+clamps effective Perception minus five to 1–10; the reviewed profile uses 10.
+Unknown actors, ground items, beds, goals or effects fault instead of being
+silently ignored. Far callbacks use an explicit loaded-region server policy,
+prove native priority-four interruption is a no-op and retain their recurrence.
+Off or otherwise gated NPCs do not simply lose their scheduled event.
+
+Heartbeat effects, mutable NPC flags, callback count, next deadline and RNG draws
+share one revocable ScriptDraft and reversible commit. Deadlines use the saved
+game clock and the native distance-based 250–5,000 game-ms interval. The engine's
+saved deterministic RNG supplies original draw ranges/order; original RNG stream
+parity is not claimed. No second timer or wall-clock catch-up is introduced.
+
+The kernel exposes a read-only `schedulingOnly` classification solely for a
+verified distant callback with no Heartbeat and unchanged NPC flags. The world
+still commits and saves its new callback count/deadline, but does not advance the
+dialogue mutation revision for that private timer progress. All near callbacks
+and births remain mutations; the flag is not an adapter-supplied opt-out.
+
+`originalGenerators` now uses nested snapshot version 2, retaining each birth's
+private AI snapshot alongside its active state. Rewind resets a retained future
+copy to its birth AI/flag baseline and hides it. Rebirth reuses the same objects
+with the new branch's birth time and first deadline. Fresh-host restore validates
+these states against the same ownership/script registry and schema 24 calendar.
+AI state, inventory, caches and script bindings remain absent from the public
+generated-NPC roster.
+
+The host additionally checks the pristine reviewed NPC/item projection, allowing
+only explicitly modeled flag/Off changes. Current race, gender, statistics,
+effects, cache handles, standpoints and geometry cannot drift into an assumed
+source profile. Query guards capture positive and negative world facts, ordered
+registry identities, relevant physical/lifecycle/navigation/party state and
+staged Off outcomes. Late insertion or movement invalidates preparation; guards
+after preparation do not reuse the revoked ScriptDraft. The verification scope
+below distinguishes current headless/bounded native checks from the earlier
+partial near route and deferred interior visibility.
+
+## Current verification scope
+
+The private `gaylin-natural-ai-current-guards-attempt7.json` receipt passes against
+all 341 current source inputs, including the scheduling-only and linear metadata
+preflight fixes. An ordinary idle
+tick births the real eight-object copy at 5,000 game-ms; its distant callback runs
+at 10,000: the count advances from zero to one and the next deadline from 10,000
+to 15,000, while public revision, mutation revision and shared RNG remain unchanged.
+Pause at 12,000 freezes RNG and calendar, and retained rewind/reactivation plus
+same/fresh-host schema 24 / calendar-v30 restoration pass. Copied children remain
+absent from the public roster. The PC has real 400 Gold, carried suit 8069 and
+weight/capacity 40/4,000; all 18,380 fixture files remain unchanged. This accelerated
+headless witness does not exercise sockets, native rendering, Wine or purchases.
+
+The preserved `gaylin-natural-ai-final-attempt4.json` is separate partial evidence:
+an ordinary 90-node walk reaches `(84132, 90237)` and records 144 callbacks with
+NPC flags `0x700202`, then a private assertion compares pause state to a baseline
+captured before its acknowledgement and fails. Its host predates the later
+PC reaction guard, which is not reached at that distance of 25, and the subsequent
+scheduling-only fix. The route/callback
+observations remain useful, but this failed receipt is not complete current-host
+near-route or pause acceptance.
+
+The final strict production build checks 721 authored TS7 files, 2,399 original
+scripts and eight owned modules. All 94 final focused cases pass. The full
+2,112-case Node suite passed before the final timer/restore fixes, which the
+focused rerun covers; the 118-case UI baseline remains passing.
+
+Native `original-generator-sogg-x11-attempt6.report.json` passes both the Sogg and
+generator scenarios: five generator stages, four restores, eight preserved saved
+checkpoint copies, 95 inputs and 812 observer snapshots. Application errors,
+failed asset requests and privacy errors are empty; the child host stops with no
+remaining PID. Saved AI/calendar/game-clock pairs match exactly for moving Sogg
+(001/002), fresh-host waiting (005/006) and fresh-host dismissal (007/008), retaining
+callback counts 65, 171 and 190. All 166 observed commands resolve. The four actual
+load acknowledgements take 1,564.2, 1,533.1, 1,584.2 and 1,599.7 ms; the largest
+synchronous snapshot callback takes 12.2 ms, with no dropped timing events/errors.
+
+The exact 35×74 source atlas is loaded and attached at South/frame 0/palette 2.
+The roof correctly hides it from the outdoor player. A **visible interior frame
+is deferred until ordinary interior entry**; complete merchant dialogue/trading
+and original Wine parity remain open.
+
+Failed native receipts 1–5 remain preserved. They distinguish the fixed startup
+sprite-position and timer/dialogue defects, the incorrect through-roof visibility
+oracle, the restore-preflight delay and the last harness's Pause-after-Load ordering.
+The final harness uses ordinary Pause **before** fresh-host Load, preserving the
+exact comparisons; it does not suppress legitimate time advancement or extend
+client timeouts.
+
+The restore profile isolates a separate actual-source saved checkpoint with
+unaffiliated, nonmoving Sogg; it is not the failed moving-Sogg native load. It
+identifies quadratic repeated Map spreads in generated-script metadata guards.
+The fix takes one fresh ordered snapshot per Map on every preflight, retaining
+size/order/value identity, nested binding contents, detached prior/candidate
+registries and descriptor checks. All 46 focused script/dynamic regressions and
+strict engine/test TS7 checks pass. Private `profile-attempt3.json` matches all
+341 current source inputs and leaves all 18,380 fixture files unchanged:
+
+| Restore of the same source checkpoint | Before | After | After validation / apply |
+| --- | --- | --- | --- |
+| Fresh host | 10,551.7 ms | 1,727.0 ms | 1,683.8 / 43.2 ms |
+| Warm host | 10,600.6 ms | 1,720.7 ms | 1,682.7 / 37.9 ms |
+
+These are headless measurements without network or rendering overhead. Client
+timeouts, retries, acknowledgements and engine behavior are unchanged. The
+refreshed headless run, final production build and bounded native run above pass.
+
 ## Client presentation foundation
 
 `ClientGeneratedNpcs` validates a complete retained birth roster containing
@@ -120,9 +293,8 @@ a claim that arbitrary client camera viewports match the original game. Idle tic
 consume the saved, pause-aware script clock. Source day and night gates are both
 enabled in this reviewed profile.
 
-Next, resolve the missing source ART through original lookup behavior, implement
-native generic first-AI processing and witness retail visibility, pause/idle
-activation, same/fresh-host restore and observer privacy. Merchant dialogue and
+Next, complete the current-source near-route witness and observe interior
+visibility through ordinary entry. Merchant dialogue and
 guarded purchases remain subsequent acceptance steps; see [barter](BARTER.md).
 
 ## World admission boundary

@@ -143,7 +143,7 @@ async function runEconomySmoke(contents: WebContents, { timeout = 179000, testIn
   function saved(): RendererValue {
     check(checkpointPath && fs.existsSync(checkpointPath), 'The economy check did not create its isolated checkpoint')
     const value = JSON.parse(fs.readFileSync(checkpointPath!, 'utf8'))
-    check(value.version === 23 && value.currency?.version === 1 && Array.isArray(value.currency.births) &&
+    check(value.version === 24 && value.currency?.version === 1 && Array.isArray(value.currency.births) &&
       Array.isArray(value.ownership?.destroyed), 'Checkpoint omitted versioned real Gold and item lifecycle state')
     return value
   }

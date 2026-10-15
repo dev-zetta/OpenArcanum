@@ -5,8 +5,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import mime from 'mime-types'
 import StreamZip from 'node-stream-zip'
-interface Finder { fileSync(pattern: RegExp, directory: string): string[]; dirSync(pattern: RegExp, directory: string): string[] }
-const find = require('find') as Finder
 export interface AssetDescriptor {
   key: string
   type: string
@@ -341,8 +339,17 @@ export default class AssetLoader {
       }
     }
 
-    // No, then load from zip archives
-    let result = this.findInArchives(Array.isArray(src) ? src[0] : src)
+    // Enumeration can return absolute loose directories whose remaining
+    // children still live in a ZIP. Resolve those paths back into the same
+    // virtual namespace, without admitting paths outside this app's assets.
+    const appRoot = path.resolve(AGate.getAppPath(''))
+    let result: ReturnType<AssetLoader['findInArchives']> = null
+    for (const candidate of Array.isArray(src) ? src : [src]) {
+      const relative = path.isAbsolute(candidate) ? path.relative(appRoot, candidate) : candidate
+      if (path.isAbsolute(relative) || relative === '..' || relative.startsWith(`..${path.sep}`)) continue
+      result = this.findInArchives(relative.replaceAll('\\', '/'))
+      if (result && !(result instanceof Map)) break
+    }
 
     if (result && !(result instanceof Map)) {
       //console.log(`Loaded file from zip: ${src}`);
@@ -587,50 +594,40 @@ export default class AssetLoader {
    * @returns {Promise<void>}
    */
   async findFiles(dir: string, ext: string): Promise<string[] | ArchiveDirectory> {
-    let regExp = new RegExp(`\.${ext}`, `i`)
-    return new Promise<string[] | ArchiveDirectory>((resolve) => {
-      let entries = this.findInArchives(dir, regExp)
-      if (entries) {
-        resolve(entries)
-        return
-      }
-
-      let path = AGate.getAppPath(dir)
-      let list = find.fileSync(regExp, path)
-      /*for (let i = 0; i < list.length; i++) {
-        list[i] = list[i].substring(path.length)
-      }*/
-
-      resolve(list)
-    })
+    const suffix = '.' + ext.replace(/^\./, '').toLowerCase()
+    return this.listAssetPaths(dir, false, name => name.toLowerCase().endsWith(suffix))
   }
 
-  /**
-   *
-   * @param dir
-   * @param pattern
-   * @returns {Promise<void>}
-   */
-  async findDirs(dir: string, pattern?: RegExp | null): Promise<string[] | ArchiveDirectory> {
-    return new Promise<string[] | ArchiveDirectory>((resolve) => {
-      if (!pattern) {
-        pattern = new RegExp(`^[^.]+$`, `i`)
+  /** Loose overlays and archive-only entries share one discovered namespace.
+   * Returning loadable paths avoids pretending a loose file is a ZIP record.
+   * loadFile already gives loose content precedence for an identical path. */
+  async findDirs(dir: string, pattern: RegExp | null = null): Promise<string[] | ArchiveDirectory> {
+    const filter = pattern ?? /^[^.]+$/i
+    return this.listAssetPaths(dir, true, name => { filter.lastIndex = 0; return filter.test(name) })
+  }
+
+  private async listAssetPaths(dir: string, directories: boolean, matches: (name: string) => boolean): Promise<string[]> {
+    const diskRoot = path.resolve(AGate.getAppPath(dir)), appRoot = path.resolve(AGate.getAppPath(''))
+    const relative = path.relative(appRoot, diskRoot)
+    const virtual = path.isAbsolute(dir) ? relative.replaceAll(path.sep, '/') : dir.replaceAll('\\', '/').replace(/\/+$/, '')
+    const archiveRoot = virtual === '..' || virtual.startsWith('../') || path.isAbsolute(virtual) ? null : this.findInArchives(virtual)
+    const output = new Map<string, string>()
+    if (archiveRoot instanceof Map) {
+      // Archive discovery historically exposes immediate children. Recursive
+      // callers enumerate each directory explicitly, as with loose content.
+      for (const [name, entry] of archiveRoot) if ((entry instanceof Map) === directories && matches(name)) {
+        const logical = `${virtual}/${name}`
+        output.set(name, logical)
       }
-
-      let entries = this.findInArchives(dir, pattern)
-      if (entries) {
-        resolve(entries)
-        return
-      }
-
-      let path = AGate.getAppPath(dir)
-      let list = find.dirSync(pattern, path)
-      /*for (let i = 0; i < list.length; i++) {
-        list[i] = list[i].substring(path.length)
-      }*/
-
-      resolve(list)
-    })
+    }
+    let disk: fs.Dirent[]
+    try { disk = await fs.promises.readdir(diskRoot, { withFileTypes: true }) }
+    catch (error) {
+      if (!['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
+      disk = []
+    }
+    for (const entry of disk) if ((directories ? entry.isDirectory() : entry.isFile()) && matches(entry.name)) output.set(entry.name, path.join(diskRoot, entry.name))
+    return [...output].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, value]) => value)
   }
 
   /**

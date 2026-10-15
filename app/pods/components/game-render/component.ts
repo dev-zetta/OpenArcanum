@@ -623,6 +623,7 @@ class GameRender extends Component {
       await this.stopLocalServer?.()?.catch(error => console.error('Local server shutdown failed', error))
       if (startupAbort.signal.aborted || this.isDestroying || this.isDestroyed) return
       console.error('Game startup failed', error)
+      if (error instanceof Error && error.stack) console.debug('Game startup stack', error.stack)
       if (!this.isDestroying && !this.isDestroyed) this.set('error', errorMessage(error))
     } finally {
       if (!this.isDestroying && !this.isDestroyed) this.set('starting', false)

@@ -3,8 +3,28 @@
 The [world-travel delivery](TRAVEL.md) retains one AI service per loaded map.
 Inactive-map patrols and reviewed door actions continue on the world clock;
 perception and combat require actors on the same actual map. Following a player
-across declared map boundaries now retains its world partition and instance identity. Nested NPC-led follower AI and unconscious travel remain open. Current world checkpoints are schema 23 /
-rules v29; earlier version references below describe preceding deliveries.
+across declared map boundaries now retains its world partition and instance identity. Nested NPC-led follower AI and unconscious travel remain open. Current world checkpoints are schema 24 /
+rules v30; earlier version references below describe preceding deliveries.
+
+A separate [native event10 NPC kernel/world adapter](ORIGINAL_GENERATORS.md#bounded-native-npc-ai)
+now implements the reviewed peaceful generated-Gaylin branch, with shared draft
+RNG, native recurring deadlines and retained snapshot v2. It does not replace
+Sogg FOLLOW or the authored Utility/BT policies described here. Strict source and
+world guards fault on unsupported physical behavior. Actual-source headless
+checks pass natural birth, distant recurrence, pause and retained restoration;
+the earlier near-route receipt is partial. [Verification scope](ORIGINAL_GENERATORS.md#current-verification-scope)
+separates the passed bounded native run from deferred interior visibility.
+Only a kernel-classified distant callback with no Heartbeat and unchanged flags
+is scheduling-only: its deadline/count still save, but unrelated dialogue stays
+current. All near callbacks and births remain mutations. The post-fix headless
+receipt matches 341 current source inputs and confirms distant timer progress
+leaves both revisions and RNG unchanged. All 94 final focused cases and the strict
+production build pass. Linear metadata preflights preserve the guards and reduce
+the separately profiled source restore from about 10.6 to 1.7 seconds. The final
+native generator/Sogg run passes four restores with exact saved AI/calendar
+state, owner/observer privacy and host cleanup. The source atlas attaches with
+correct roof occlusion; a visible interior frame, full merchant dialogue/trading
+and Wine parity remain open.
 
 The initial AI slice combines Utility selection with small behavior trees.
 Utility chooses an eligible intent and target; a tree executes that intent
@@ -42,7 +62,7 @@ client renders announced source frames; authored NPCs retain their existing
 interpolated segments. Conversation suspension and player-route priority are
 explicit modern engine policies.
 
-Source followers use AI state6 under schema23/rules v29 and protocol7. The
+Source followers use AI state6 under schema24/rules v30 and protocol7. The
 world wrapper remains2; ordinary authored profiles retain state4 and the earlier
 explicit hybrid follower policy retains5. Checkpoints include pending orders,
 accepted child paths, native frame deadlines, offsets and tile-crossed phases.
@@ -162,8 +182,10 @@ AI consumes the same logical game clock as
 250 ms elapsed cap, and freezes during local pause and checkpoint IO. There is
 no offline catch-up. The profile's 4,000 game ms tile duration is therefore
 nominally 500 real ms; its 8,000 game ms waypoint wait is nominally one real
-second. The player movement clock remains a separate development rule. This
-does not implement the original calendar, speeds, fatigue costs or rest.
+second. The player movement clock remains a separate development rule. The
+optional [source module calendar](ORIGINAL_GENERATORS.md#saved-module-calendar)
+now follows this same saved game clock; the authored AI profile does not thereby
+gain original speeds, fatigue costs, sleep agendas or rest.
 
 Navigation reserves its next destination tile, validates collision again before
 arrival and respects another NPC's reservation and the player's next movement
@@ -423,7 +445,7 @@ not constantly invalidate private inventory or dialogue views. Actions still
 recheck their actual range, target, possession and other current preconditions;
 this revision window is not permission to use stale gameplay facts.
 
-Current checkpoint schema **23**, rules **v29**, saves NPC positions,
+Current checkpoint schema **24**, rules **v30**, saves NPC positions,
 intent/target, waypoint progress, tree memory, movement segments, perception
 memory and due times alongside the shared script clock and existing script RNG/timers. The first AI
 slice uses stable ties and no random selection; it introduces no separate AI RNG.

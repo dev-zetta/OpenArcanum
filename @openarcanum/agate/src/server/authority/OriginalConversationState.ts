@@ -230,6 +230,23 @@ export default class OriginalConversationState implements OriginalConversationWo
     } }
   }
   leaderId(id: string) { return this.party.leaderId(id) }
+  /** Read-only reaction for a new retained generator copy. These copies cannot
+   * yet acquire dialogue/reaction memory: source arrays must be null and the
+   * caller must review the current copy lineage. Register a real reaction
+   * ledger before extending this API to conversations or memory writes. */
+  unmetGeneratedNpcReaction(sourcePath: string, id: string, reviewLineage: () => boolean): number {
+    if (id === sourcePath || this.entities.has(id) || typeof reviewLineage !== 'function' || reviewLineage() !== true) unsupported('unreviewed new generated reaction identity')
+    const merchant = reviewOriginalGaylin(this.options.catalog, sourcePath), source = originalSocialActor(this.options.catalog, sourcePath)
+    const view = originalSocialActorView(this.options.catalog, sourcePath), pc = this.pcStats()
+    if (view.controller.kind !== 'not-mind-controlled' || view.flags.spell !== 0 || pc[27] !== 0 || merchant.stats[27] !== 2 ||
+      originalSocialArray(source, 'NPC_SHIT_LIST_IDX', 24) !== null ||
+      originalSocialArray(source, 'NPC_REACTION_PC_IDX', 24) !== null || originalSocialArray(source, 'NPC_REACTION_LEVEL_IDX') !== null || originalSocialArray(source, 'NPC_REACTION_TIME_IDX') !== null) unsupported('generated reaction requires blank reviewed memory and effects')
+    const reaction = new OriginalReaction([{ id: this.options.player.id, type: 'Pc' }, { id, type: 'Npc', baseReaction: originalSocialInt(source, 'NPC_REACTION_BASE') }])
+    return reaction.reaction(id, this.options.player.id, { effectiveBeauty: pc[3]!, beautyExtraordinary: pc[3]! >= 20,
+      beautyReactionModifier: pc[14]!, pcReactionModifierEffects: 'identity', npcRaceIndex: 2, pcRaceIndex: 0,
+      raceAdjustment: -10, reputationAdjustment: 0, npcAloof: false, npcMonstrous: false, hostile: false,
+      mindControllerId: null, pcReactionEffects: 'identity', flags: 0 })
+  }
   /** Live source-derived buyer and seller inputs; this does not authorize
    * stock access, funds, a purchase, or a private trade session. */
   barterFacts(id: string): OriginalMerchantBarterFacts {

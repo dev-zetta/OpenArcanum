@@ -115,7 +115,7 @@ async function runPerceptionSmoke(contents: WebContents, { timeout = 119000, tes
     check(checkpointPath && fs.existsSync(checkpointPath), 'Perception smoke checkpoint is absent')
     const checkpoint = JSON.parse(fs.readFileSync(checkpointPath!, 'utf8'))
     const brain = checkpoint.ai?.maps?.[0]?.state?.brains?.find(value => value.id === SENTINEL_ID)
-    check(checkpoint.version === 23 && checkpoint.ai?.version === 2 && checkpoint.ai.maps?.[0]?.state?.version === 4 && brain, 'The checkpoint omitted versioned perception state')
+    check(checkpoint.version === 24 && checkpoint.ai?.version === 2 && checkpoint.ai.maps?.[0]?.state?.version === 4 && brain, 'The checkpoint omitted versioned perception state')
     return { clockMs: checkpoint.ai.maps[0].state.clockMs, brain }
   }
   async function useDoor(open: boolean) {

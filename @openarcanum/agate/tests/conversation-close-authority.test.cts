@@ -62,9 +62,9 @@ test('a close capability is consumed once; command replay and fresh-ID reuse can
   assert.ok('result' in closed && closed.result && !Object.hasOwn(closed.result, 'options') && !Object.hasOwn(closed.result, 'conversationId'))
 })
 
-test('schema23 requires originalSocial and rejects unexpected social data without mutating an owned world', async t => {
+test('schema24 requires originalSocial and rejects unexpected social data without mutating an owned world', async t => {
   const f = await fixture(t), saved = f.server.createCheckpoint(), before = checkpointState(f.server)
-  assert.equal(saved.version, 23); assert.equal(saved.originalSocial, null)
+  assert.equal(saved.version, 24); assert.equal(saved.originalSocial, null)
   const missing = { ...saved } as Partial<typeof saved>; delete missing.originalSocial
   for (const candidate of [missing, { ...saved, originalSocial: {} }, { ...saved, originalSocial: { version: 1, party: {}, reaction: {}, flags: [] } }]) {
     assert.throws(() => f.server.validateCheckpoint(candidate), { code: 'CHECKPOINT_INVALID' }); assert.deepEqual(checkpointState(f.server), before)
@@ -114,4 +114,34 @@ test('an owned conversation prevents a foreign socket from starting source Talk 
   assert.strictEqual(f.server.conversations.active, active); assert.equal(talks, 0)
   assert.equal(f.server.originalConversations.active, null); assert.equal(f.server.revision, revision)
   assert.equal((await f.close()).ok, true)
+})
+
+test('saved NPC scheduling keeps an issued reply usable while world mutations still reject stale replies', async t => {
+  for (const worldMutation of [false, true]) {
+    const f = await fixture(t), active = f.server.conversations.active, revision = f.server.revision
+    const floor = f.server.mutationRevision, clock = f.server.scripts.clockMs
+    let callbacks = 0
+    // The coordinator tests exercise the real source-reviewed far callback.
+    // This owned adapter tests its mutation result at the server/interaction
+    // boundary without importing retail actors or bypassing the revision guard.
+    Reflect.set(f.server, 'npcBirths', {
+      tick() { callbacks++; return worldMutation },
+      projection() { return { version: 1, templates: [], objects: [] } },
+      dispose() {},
+    })
+    Reflect.set(f.server, 'generatorContext', () => ({}))
+    f.server.advanceSimulation(f.server.scriptTickAt + 250)
+    assert.equal(callbacks, 1)
+    assert.ok(f.server.scripts.clockMs > clock, 'the authoritative clock continues during dialogue')
+    assert.strictEqual(f.server.conversations.active, active)
+    assert.equal(f.server.mutationRevision, worldMutation ? f.server.revision : floor)
+    if (worldMutation) assert.ok(f.server.mutationRevision > floor)
+    const reply = await f.command('reply', { targetId: NPC_ID, conversationId: f.page.conversationId,
+      optionId: 'accept', expectedRevision: revision })
+    if (worldMutation) {
+      assert.equal('code' in reply && reply.code, 'STALE_REVISION')
+    } else {
+      assert.equal(reply.ok, true, 'timer bookkeeping must not expire a valid private page')
+    }
+  }
 })

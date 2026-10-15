@@ -67,7 +67,7 @@ slice, and original Bates data stays unchanged.
 
 ## Persistence
 
-Current checkpoints use schema 23 and `movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-v29`. Every item
+Current checkpoints use schema 24 and `movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-v30`. Every item
 record has `id`, reciprocal `parent` and `groundLocation`: a supported floor
 item has a validated tile tuple and null parent, while held or container-owned
 items have a null ground location. Validation conserves the exact item universe,

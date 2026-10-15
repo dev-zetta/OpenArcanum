@@ -11,6 +11,7 @@ interface Options { timeout?: number; testInput?: boolean; moduleId?: string; ch
 const MAIN = 'Arcanum1-024-fixed', TEMPLE = 'Shrouded Hills-Panarii Temple Lev 1'
 const SOGG = `${MAIN}/Sector/1315/1409/Npc/AFD80937-0F1B-4C5D-A3F3-9D39E314F538.json`
 const ARMOR = `${MAIN}/Sector/1315/1409/Armor/56C65B90-73B2-11D4-8F1D-00A0CC6511C6.json`
+const GAYLIN_SEED = `${MAIN}/Sector/1314/1409/Npc/E15F5BEB-54BF-4531-82DA-84DA2BC623FC.json`
 const staticPath = (map: string, x: number, y: number, ordinal: number) =>
   `${map}/Sector/${y}/${x}/Scenery/static-${createHash('sha256').update(JSON.stringify([map, x, y, ordinal])).digest('hex')}.json`
 const ENTRANCES = [83, 85].map(ordinal => staticPath(MAIN, 1409, 1315, ordinal))
@@ -21,11 +22,16 @@ const RETURN = staticPath(TEMPLE, 1, 1, 102)
  * scripts, membership, NPC placement, saves or collision to make a test pass. */
 async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, testInput = false, moduleId, checkpointPath, screenshotPath }: Options = {}) {
   const verifyStartup = process.argv.includes('--verify-original-startup')
+  const verifyGenerator = process.argv.includes('--verify-original-generator')
   const started = Date.now(), report: Record<string, RendererValue> = { ok: false, scenario: 'original-sogg-social-world-travel', nativeInputRequested: testInput,
     inputs: [], limitations: 'Bounded original Sogg DLG/SCR, source FOLLOW/SO/SC ranges and reviewed ordinary-critter ART frame motion/cadence, plus SCR1321/1322 temple travel. Route selection, distinct safe arrivals, private dialogue freezing and retained runtime instances are modern engine policies. No complete dialogue/campaign, full original navigation or Wine runtime parity claim.' }
   const privacyErrors: string[] = [], observerSnapshots: RendererValue[] = [], walkingArtwork: RendererValue[] = [], runningArtwork: RendererValue[] = [], sourceMotion: RendererValue[] = []
   let observer: Socket | undefined, last: RendererValue, originalPid: number, originalSocket: string, expectedMap = MAIN
   let starterIds: { gold: string; clothing: string } | undefined
+  let generatedIdentity: { id: string; sourceId: string; templateHash: string } | undefined
+  let generatorSource: RendererValue, generatorCheckpoint: RendererValue
+  const authorityTrace: RendererValue[] = [], timingErrors: string[] = []
+  let checkpointCopySequence = 0, droppedAuthorityTimings = 0
   const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message) }
   async function evaluate(source: string): Promise<RendererValue> {
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -33,12 +39,96 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
       timer = setTimeout(() => reject(new Error('Original Sogg witness exceeded its time limit')), Math.max(1, started + timeout - Date.now()))
     })]) } finally { clearTimeout(timer) }
   }
+  // Optional diagnostics observe the actual transport and callback boundaries;
+  // they preserve the command's original Promise, result and rejection.
+  async function installAuthorityTiming() {
+    if (!verifyGenerator) return
+    const installed = await evaluate(`(()=>{const authority=globalThis.AGate?._engine?.client?.authority;
+      if(!authority||typeof authority.command!=='function'||typeof authority.onSnapshot!=='function')return false;
+      const previous=globalThis.__openArcanumSoggAuthorityTiming;
+      if(previous?.authority===authority)return true;
+      const diagnostic={authority,trace:[],dropped:0,sequence:0,commandDescriptor:Object.getOwnPropertyDescriptor(authority,'command'),
+        snapshotDescriptor:Object.getOwnPropertyDescriptor(authority,'onSnapshot'),originalCommand:authority.command,originalSnapshot:authority.onSnapshot};
+      const record=row=>{try{if(diagnostic.trace.length<50000)diagnostic.trace.push({sequence:++diagnostic.sequence,...row});else diagnostic.dropped++}catch{}};
+      const identity=self=>({hostPid:${originalPid},socketId:typeof self.socket?.id==='string'?self.socket.id:null,
+        revision:self.snapshot?.revision??null,mapId:self.snapshot?.mapId??null,mapEpoch:self.snapshot?.mapEpoch??null,scriptEpoch:self.snapshot?.scriptEpoch??null});
+      const errorFields=error=>({message:typeof error?.message==='string'?error.message:String(error),code:typeof error?.code==='string'?error.code:null});
+      diagnostic.commandWrapper=function(...args){const start=performance.now(),startedAt=Date.now(),commandId=this.nextId,
+        actorId=typeof args[0]==='string'?args[0]:null,type=typeof args[1]==='string'?args[1]:null,initial=identity(this);
+        record({event:'command-start',commandId,actorId,type,startedAt,...initial});
+        const completed=(status,value)=>{try{record({event:'command-end',commandId,actorId,type,startedAt,endedAt:Date.now(),durationMs:performance.now()-start,status,
+          ...identity(this),...(status==='resolved'?{ackId:value?.id??null,ackMapId:value?.mapId??null,ackMapEpoch:value?.mapEpoch??null}:errorFields(value))})}catch{}};
+        try{const result=Reflect.apply(diagnostic.originalCommand,this,args);result.then(value=>completed('resolved',value),error=>completed('rejected',error));return result}
+        catch(error){completed('threw',error);throw error}};
+      diagnostic.snapshotWrapper=function(...args){const start=performance.now(),startedAt=Date.now(),snapshot=args[0],
+        actor=snapshot?.actors?.find(row=>row.id===authority.actorId),terminal=actor?.lastCommand;
+        let failure=null;
+        try{return Reflect.apply(diagnostic.originalSnapshot,this,args)}catch(error){failure=errorFields(error);throw error}
+        finally{record({event:'snapshot-callback',hostPid:${originalPid},socketId:authority.socket?.id??null,startedAt,endedAt:Date.now(),durationMs:performance.now()-start,
+          revision:snapshot?.revision??null,mutationRevision:snapshot?.mutationRevision??null,mapId:snapshot?.mapId??null,mapEpoch:snapshot?.mapEpoch??null,scriptEpoch:snapshot?.scriptEpoch??null,
+          checkpointBusy:snapshot?.checkpoint?.busy??null,terminal:terminal?{id:terminal.id,type:terminal.type,status:terminal.status,
+            kind:terminal.result?.kind??null,savedAt:terminal.result?.savedAt??null}:null,error:failure})}};
+      authority.command=diagnostic.commandWrapper;authority.onSnapshot=diagnostic.snapshotWrapper;
+      globalThis.__openArcanumSoggAuthorityTiming=diagnostic;return true})()`)
+    check(installed, 'Original generator authority timing did not attach to the actual client')
+  }
+  async function collectAuthorityTiming(restore = false) {
+    if (!verifyGenerator) return
+    try {
+      const collected = await evaluate(`(()=>{const diagnostic=globalThis.__openArcanumSoggAuthorityTiming;if(!diagnostic)return null;
+        const result={trace:diagnostic.trace.splice(0),dropped:diagnostic.dropped};diagnostic.dropped=0;
+        if(${restore}){const authority=diagnostic.authority;
+          if(authority.command===diagnostic.commandWrapper){if(diagnostic.commandDescriptor)Object.defineProperty(authority,'command',diagnostic.commandDescriptor);else delete authority.command}
+          if(authority.onSnapshot===diagnostic.snapshotWrapper){if(diagnostic.snapshotDescriptor)Object.defineProperty(authority,'onSnapshot',diagnostic.snapshotDescriptor);else delete authority.onSnapshot}
+          delete globalThis.__openArcanumSoggAuthorityTiming}return result})()`)
+      if (collected) { authorityTrace.push(...collected.trace); droppedAuthorityTimings += collected.dropped }
+    } catch (error) { timingErrors.push(error instanceof Error ? error.message : String(error)) }
+  }
+  function preserveCheckpoint() {
+    if (!verifyGenerator) return
+    check(checkpointPath && screenshotPath, 'Original generator diagnostics need a private report sibling for checkpoints')
+    const bytes = fs.readFileSync(checkpointPath!), prefix = path.resolve(screenshotPath!.replace(/\.png$/i, ''))
+    if (process.env.OPENARCANUM_DATA_PATH) {
+      const relative = path.relative(path.resolve(process.env.OPENARCANUM_DATA_PATH), prefix)
+      check(path.isAbsolute(relative) || relative.startsWith(`..${path.sep}`), 'Checkpoint diagnostics must stay outside the source fixture')
+    }
+    fs.mkdirSync(path.dirname(prefix), { recursive: true })
+    let file: string
+    for (;;) {
+      file = `${prefix}.checkpoint-${String(++checkpointCopySequence).padStart(3, '0')}.json`
+      try { fs.writeFileSync(file, bytes, { flag: 'wx' }); break }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error }
+    }
+    ;(report.originalGenerator.savedCheckpointFiles ||= []).push({ path: file, sha256: createHash('sha256').update(bytes).digest('hex'), byteLength: bytes.length })
+  }
   async function read() {
     last = await evaluate(`(()=>{const client=globalThis.AGate?._engine?.client,game=client?.ready?client.getDevelopmentState():null;
       const entities=client?.ready?[...client.world.entityManager.entities.values()]:[],entity=entities.find(row=>row.sourcePath===${JSON.stringify(SOGG)}),armor=entities.find(row=>row.sourcePath===${JSON.stringify(ARMOR)});
       const sprite=entity?.visual?.classes?.current?.sprite,iso=sprite?.iso,pose=client?.authorityState?.npcs?.find(row=>row.id===${JSON.stringify(SOGG)});
       const expected=pose?.sourcePose&&iso?.projector.project({x:pose.location[0]*40,y:pose.location[1]*40,z:iso.isoZ||0},{x:pose.sourcePose.screenOffset[0],y:pose.sourcePose.screenOffset[1]});
       const attached=node=>{for(;node;node=node.parent)if(node===client?.scene?.pixi?.stage)return true;return false};
+      const generatedNpcs=${verifyGenerator}?client?.authorityState?.generatedNpcs:null;
+      const generated=generatedNpcs?.objects.map(row=>{const entity=entities.find(entity=>entity.sourcePath===row.id),sprite=entity?.visual?.classes?.current?.sprite,iso=sprite?.iso,
+        template=client?.generatedNpcTemplates?.get(row.sourceId),source=entities.find(entity=>entity.sourcePath===row.sourceId),current=entity?.visual?.classes?.current,
+        bounds=iso?.getBounds(),screen=client?.scene?.pixi?.screen,tile=entity?.map?.getTile(entity.base.location.x,entity.base.location.y),
+        active=!!entity&&entity.map===client.map&&!client.stopped&&!client.mapLoading,off=entity?.scriptOff??entity?.base.flags.has('Off'),
+        visibilityBlocked=!!entity?.base.flags.hasAny(['Destroyed','Inventory','DontDraw']),roofCovered=active&&tile?.outdoor===false&&!!client?.scene?.roofLayer?.isCovered(entity.base.location,true),
+        expectedVisible=active&&!off&&!visibilityBlocked&&!roofCovered;
+        return{id:row.id,sourceId:row.sourceId,templateHash:row.templateHash,instances:entities.filter(entity=>entity.sourcePath===row.id).length,
+          entity:entity?{id:entity.id,sourcePath:entity.sourcePath,type:entity.base.type,prototype:entity.base.prototype,mapId:entity.map.id,
+            location:[entity.base.location.x,entity.base.location.y],components:entity.components.map(type=>type.componentName||type.name).sort(),
+            hasPrototype:!!entity.prototype,off:entity.scriptOff??entity.base.flags.has('Off'),privateComponents:['npc','critter','item','container','spell'].filter(key=>!!entity[key]),
+            same:!globalThis.__openArcanumGeneratedNpcReference||globalThis.__openArcanumGeneratedNpcReference===entity,
+            tileRegistered:entity.map.getTile(entity.base.location.x,entity.base.location.y)?.Npc?.[entity.id]===entity,
+            sectorRegistered:entity.map.getSectorFromLocation(entity.base.location)?.entities.get(entity.id)===entity,
+            rendered:!!iso&&attached(iso),visible:!!iso?.visible,loading:!!sprite?.loading,path:sprite?.path,frame:sprite?.frame,direction:sprite?.stage,
+            active,tileOutdoor:tile?.outdoor,roofCovered,visibilityBlocked,expectedVisible,
+            onScreen:!!bounds&&!!screen&&bounds.width>0&&bounds.height>0&&bounds.x+bounds.width>0&&bounds.y+bounds.height>0&&bounds.x<screen.width&&bounds.y<screen.height,
+            palette:sprite?.variant,width:iso?.texture?.frame?.width||0,height:iso?.texture?.frame?.height||0,
+            art:current?Object.fromEntries(['type','artIdentityVersion','resourcePath','rawId','race','gender','armor','shield','weapon','animation','stage','frame','variant','palette'].filter(key=>current[key]!==undefined).map(key=>[key,current[key]])):null}:null,
+          template:template?{sourceId:template.sourceId,templateHash:template.templateHash,document:template.document}:null,
+          sourceOff:source?.base.flags.has('Off'),sourceRendered:attached(source?.visual?.classes?.current?.sprite?.iso),
+          privateChildReplica:entities.some(entity=>entity.id.startsWith(row.id+'#child:')||entity.sourcePath?.startsWith(row.id+'#child:'))}})||null;
       let commandReady=false,pauseReady=false;try{client.assertAuthorityCommandReady({allowPaused:true,allowCombatAction:true,allowUnable:true});commandReady=pauseReady=true}
       catch(error){pauseReady=error.code==='BUSY'&&error.message==='Player is already moving'}
       return{error:document.querySelector('[role="alert"]')?.textContent||game?.error||null,game,
@@ -57,6 +147,7 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
           parent:armor.item.parent,invLocation:armor.item.invLocation,inventoryFlag:armor.base.flags.has('Inventory'),hasSprite:!!armor.visual?.classes?.current?.sprite,
           same:!globalThis.__openArcanumSoggArmorReference||globalThis.__openArcanumSoggArmorReference===armor}:null,
         managedNpcs:client?.authorityState?.managedNpcs,activeNpcIds:client?.authorityState?.npcs?.map(row=>row.id),
+        generatedNpcs,generated,scriptObjectIds:${verifyGenerator}?[...client?.scriptObjects?.keys()||[]]:null,
         activeSpeakerIds:client?.authorityState?.conversationTargets?.map(row=>row.id),
         targets:client?.authorityState?.scriptTargets?.map(row=>({...row,mapId:entities.find(entity=>entity.sourcePath===row.id)?.map.id})),
         checkpoint:client?.checkpointState||null,ui:{mapLoading:!!document.querySelector('[data-map-loading]'),
@@ -144,7 +235,116 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
     await input('refresh-character', 'globalThis.AGate._engine.client.refreshCharacter()')
     return waitFor(state => idle(state) && state.game?.character?.status === 'ready', 'Private character view did not refresh')
   }
+  function captureGeneratorSource() {
+    const dataPath = process.env.OPENARCANUM_DATA_PATH
+    check(dataPath, 'Original generator witness requires its explicit frozen private data directory')
+    const root = path.resolve(dataPath!), readFile = (relative: string) => {
+      check(typeof relative === 'string' && relative.length > 0 && !relative.includes('\\') && !relative.split('/').some(part => !part || part === '.' || part === '..'), 'Invalid generator proof path')
+      const file = path.resolve(root, relative); check(file.startsWith(`${root}${path.sep}`), 'Generator proof escaped the private data directory')
+      return fs.readFileSync(file)
+    }
+    const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
+    const descriptorBytes = readFile('rules/OriginalGenerators.json'), descriptor = JSON.parse(descriptorBytes.toString('utf8'))
+    check(descriptor.format === 'openarcanum-original-generators' && descriptor.version === 1 && descriptor.profile === 'source-gaylin-generator-copy-v1' &&
+      descriptor.mapId === MAIN && descriptor.seed.sourceId === GAYLIN_SEED && descriptor.children.length === 7, 'Original generator proof is not the exact reviewed Gaylin closure')
+    const verified = (file: RendererValue) => { const bytes = readFile(file.path); check(digest(bytes) === file.sha256, 'Original generator source proof hash changed'); return bytes }
+    verified(descriptor.seed.source)
+    const facts = JSON.parse(verified(descriptor.seed.facts).toString('utf8')), runtime = JSON.parse(verified(descriptor.seed.runtime).toString('utf8'))
+    const current = runtime.Visual?.classes?.current, rawId = facts.effectiveFields?.CURRENT_AID >>> 0
+    check(runtime.Base?.prototype === 17139 && rawId === 0x24802020 && current?.type === 'Critter' && current.artIdentityVersion === 1 &&
+      current.race === 'Human' && current.gender === 'Female' && current.armor === 'CityDweller' && current.shield === 'None' &&
+      current.weapon === 'Unarmed' && current.animation === 'Stand' && current.stage === 'South' && current.frame === 0 && current.variant === 2,
+      'Original generator proof lost its source-normalized Stand artwork')
+    const art = descriptor.visualSources.arts.find((row: RendererValue) => row.rawId === rawId)
+    check(art?.sourceEntry === 'art/critter/hmf/hmfcdxaa.ART', 'Original generator source Stand ART is missing'); verified(art.file)
+    const clipPath = ['Critter', current.race, current.gender, current.armor, current.shield, current.weapon, current.animation].join('/')
+    const stageBytes = readFile(`Gfx/2D/${clipPath}/${current.variant}/${current.stage}/Stage.json`), stage = JSON.parse(stageBytes.toString('utf8'))
+    const frame = stage.frames?.[`${clipPath}/${current.variant}/${current.stage}/${current.frame}`]
+    check(frame?.frame?.w > 0 && frame.frame.h > 0 && frame.trimmed === false, 'Original generator source atlas frame is missing')
+    generatorSource = { sourceId: descriptor.seed.sourceId, descriptorSha256: digest(descriptorBytes), sourceSha256: descriptor.seed.source.sha256,
+      runtimeSha256: descriptor.seed.runtime.sha256, art: { rawId, sourceEntry: art.sourceEntry, sha256: art.file.sha256 },
+      clipPath, direction: current.stage, frame: current.frame, palette: current.variant, width: frame.frame.w, height: frame.frame.h, atlasSha256: digest(stageBytes) }
+    report.originalGenerator = { requested: true, source: generatorSource, stages: [], checkpoints: [], restores: [],
+      limitations: 'The camera only changes client presentation. Births and event10 callbacks use the authoritative source scheduler/interest policy. This tour witnesses saved peaceful/far recurrence, the attached exact source Stand atlas and correct roof occlusion. Visible NPC frame acceptance is deferred until ordinary interior entry when the shop roof covers Gaylin. The tour does not move the PC near Gaylin or claim completed barter.' }
+  }
+  function assertGeneratedNpc(state: RendererValue, stage: string) {
+    const roster = state.generatedNpcs, row = roster?.objects?.[0], replica = state.generated?.[0], entity = replica?.entity, template = replica?.template
+    check(roster?.version === 1 && roster.templates?.length === 1 && roster.objects?.length === 1 && state.generated?.length === 1 &&
+      row?.sourceId === GAYLIN_SEED && row.mapId === MAIN && !row.off && JSON.stringify(row.location) === '[84107,90215]' &&
+      Object.keys(row).sort().join(',') === 'id,location,mapId,off,sourceId,templateHash' &&
+      roster.templates[0].sourceId === row.sourceId && roster.templates[0].templateHash === row.templateHash,
+      `Original generator must retain exactly one approved public birth: ${stage}`)
+    check(template?.sourceId === row.sourceId && template.templateHash === row.templateHash && /^[a-f0-9]{64}$/.test(row.templateHash) &&
+      createHash('sha256').update(JSON.stringify(template.document)).digest('hex') === row.templateHash,
+      `Original generated presentation disagrees with the captured source hash: ${stage}`)
+    check(replica.instances === 1 && entity?.id === row.id && entity.sourcePath === row.id && entity.type === 'Npc' && entity.prototype === 17139 &&
+      entity.mapId === row.mapId && JSON.stringify(entity.location) === JSON.stringify(row.location) && entity.off === false && entity.same &&
+      JSON.stringify(entity.components) === '["Base","Visual"]' && !entity.hasPrototype && entity.privateComponents.length === 0 &&
+      entity.tileRegistered && entity.sectorRegistered && replica.sourceOff && !replica.sourceRendered && !replica.privateChildReplica,
+      `Original generated client graph lost identity/placement or acquired private source components: ${stage}`)
+    check(!entity.loading && entity.path === generatorSource.clipPath && entity.direction === generatorSource.direction && entity.frame === generatorSource.frame &&
+      entity.palette === generatorSource.palette && entity.width === generatorSource.width && entity.height === generatorSource.height &&
+      entity.art.artIdentityVersion === 1 && entity.art.animation === 'Stand', `Original generated NPC lost its exact retained source Stand atlas/frame: ${stage}`)
+    check(!entity.visibilityBlocked && entity.visible === entity.expectedVisible && entity.active === (state.game.map.id === MAIN) &&
+      (!entity.active || entity.rendered) && (!entity.roofCovered || entity.tileOutdoor === false && !entity.visible),
+      `Original generated NPC visibility disagrees with active-map/source flags/roof occlusion: ${stage}`)
+    check(!JSON.stringify({ roster, active: state.activeNpcIds, speakers: state.activeSpeakerIds, targets: state.targets, scripts: state.scriptObjectIds,
+      ground: state.game.authority.groundItems }).includes(`${row.id}#child:`), `Original generated child identity leaked into the client public view: ${stage}`)
+    if (generatedIdentity) check(row.id === generatedIdentity.id && row.sourceId === generatedIdentity.sourceId && row.templateHash === generatedIdentity.templateHash,
+      `Original generated birth identity/hash changed across travel or host restore: ${stage}`)
+    else generatedIdentity = { id: row.id, sourceId: row.sourceId, templateHash: row.templateHash }
+    if (state.game.map.id !== MAIN) check(!entity.rendered && !state.activeNpcIds.includes(row.id) && !state.activeSpeakerIds.includes(row.id),
+      `Inactive original generated NPC acquired an active-map sprite/target: ${stage}`)
+    return { stage, roster, replica }
+  }
+  async function verifyGeneratedNpc(stage: string) {
+    const state = await waitFor(state => { const entity = state.generated?.[0]?.entity; return idle(state) && state.generatedNpcs?.objects?.length === 1 &&
+      !!entity && !entity.loading && entity.width > 0 && entity.height > 0 && (!entity.active || entity.rendered) },
+      `Original generator did not publish its real scheduled birth: ${stage}`, 30000)
+    report.originalGenerator.stages.push(assertGeneratedNpc(state, stage))
+    await evaluate(`(()=>{const client=globalThis.AGate._engine.client;globalThis.__openArcanumGeneratedNpcReference||=[...client.world.entityManager.entities.values()].find(row=>row.sourcePath===${JSON.stringify(generatedIdentity!.id)})})()`)
+    if (stage !== 'initial fresh world') return
+    report.inputs.push({ action: 'camera-original-generated-npc', kind: 'presentation-only', id: generatedIdentity!.id })
+    try {
+      await evaluate(`(()=>{const client=globalThis.AGate._engine.client,entity=[...client.world.entityManager.entities.values()].find(row=>row.sourcePath===${JSON.stringify(generatedIdentity!.id)});
+        if(!entity||entity.map!==client.map)throw new Error('Generated NPC camera target is not on the active map');client.scene.setCameraLocation(entity.base.location)})()`)
+      const rendered = await waitFor(state => { const entity = state.generated?.[0]?.entity; return !!entity && entity.rendered && entity.visible === entity.expectedVisible &&
+        (entity.roofCovered || entity.expectedVisible && entity.onScreen) && !entity.loading && entity.width > 0 && entity.height > 0 },
+        'Original generated NPC Stand atlas or source roof visibility did not settle', 30000)
+      const entity = rendered.generated[0].entity
+      check(entity.path === generatorSource.clipPath && entity.direction === generatorSource.direction && entity.frame === generatorSource.frame &&
+        entity.palette === generatorSource.palette && entity.width === generatorSource.width && entity.height === generatorSource.height &&
+        entity.art.artIdentityVersion === 1 && entity.art.animation === 'Stand', 'Original generated NPC did not retain the exact source Stand frame/palette/bounds')
+      report.originalGenerator.render = { ...assertGeneratedNpc(rendered, 'source Stand atlas and roof camera witness'),
+        atlasAcceptance: 'accepted', visibleFrameAcceptance: entity.roofCovered ? 'deferred-until-ordinary-interior-entry' : 'witnessed',
+        screenshotScope: entity.roofCovered ? 'Shop exterior with correctly roof-occluded NPC; exact attached Stand atlas verified from renderer state.' : 'Visible source Stand frame after camera-only pan.' }
+      const file = path.resolve(screenshotPath ? screenshotPath.replace(/\.png$/i, '') + '.generator.png' : checkpointPath! + '.generator.png')
+      fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, (await contents.capturePage()).toPNG()); report.originalGenerator.screenshotPath = file
+    } finally {
+      report.inputs.push({ action: 'camera-return-to-player', kind: 'presentation-only' })
+      await evaluate('(()=>{const client=globalThis.AGate._engine.client;client.scene.setCameraLocation(client.player.base.location)})()')
+    }
+  }
+  function assertGeneratedCheckpoint(document: RendererValue) {
+    const world = document.originalGenerators, calendar = document.originalCalendar, clock = document.scripts?.engine?.clockMs,
+      retained = world?.retained?.[0], birth = retained?.birth, ai = retained?.ai
+    check(world?.version === 2 && world.retained?.length === 1 && world.generator?.births?.length === 1 && world.generator.concurrent === 1 &&
+      retained.active && birth.id === generatedIdentity?.id && birth.sourceId === GAYLIN_SEED && birth.mapId === MAIN && JSON.stringify(birth.location) === '[84107,90215]' &&
+      JSON.stringify(world.generator.births[0]) === JSON.stringify(birth), 'Checkpoint lost the exact active retained original generator birth')
+    const delays = new Set(Array.from({ length: 31 }, (_, distance) => 250 + Math.floor(4750 * distance / 30)))
+    check(Number.isSafeInteger(clock) && clock >= 0 && ai?.version === 1 && ai.objectId === birth.id && ai.sourceId === birth.sourceId &&
+      ai.profile === 'source-gaylin79-330-66' && /^[a-f0-9]{64}$/.test(ai.contentIdentity) && ai.contentIdentity === world.generator.contentIdentity &&
+      Number.isSafeInteger(ai.callbacks) && ai.callbacks >= 0 &&
+      Number.isSafeInteger(ai.clockGameMs) && ai.clockGameMs >= birth.createdAtGameMs && ai.clockGameMs <= clock &&
+      Number.isSafeInteger(ai.nextDueGameMs) && delays.has(ai.nextDueGameMs - ai.clockGameMs) && [0x700042, 0x700202].includes(ai.npcFlags) &&
+      (ai.callbacks !== 0 || ai.nextDueGameMs === birth.initialAiDueGameMs), 'Checkpoint lost the native event10 callback/flags/deadline state')
+    check(calendar?.version === 1 && calendar.clockGameMs === clock && /^[a-f0-9]{64}$/.test(calendar.contentIdentity) &&
+      Number.isSafeInteger(calendar.days) && calendar.days >= 0 && Number.isSafeInteger(calendar.milliseconds) && calendar.milliseconds >= 0 && calendar.milliseconds <= 86400000 &&
+      BigInt(calendar.days) * 86400000n + BigInt(calendar.milliseconds) === 54000000n + BigInt(clock), 'Checkpoint original calendar disagrees with the saved elapsed game clock')
+    return { clockGameMs: clock, birth, ai, calendar }
+  }
   async function verifyStartingInventory(stage: string) {
+    if (verifyGenerator) await verifyGeneratedNpc(stage)
     if (!verifyStartup) return
     // Inventory refresh has no dedicated UI button. This is a private read;
     // all gameplay changes in this witness still use ordinary controls.
@@ -173,16 +373,35 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
   }
   async function checkpoint(action: 'save' | 'load', allowMoving = false) {
     const before = await read()
+    const restoring = verifyGenerator && action === 'load' ? saved() : null
     await input(action === 'save' ? 'save-checkpoint' : 'load-checkpoint', `globalThis.AGate._engine.client.${action === 'save' ? 'saveCheckpoint()' : 'loadCheckpoint()'}`)
-    return waitFor(state => (allowMoving ? ready(state) : idle(state)) && state.checkpoint?.status === 'completed' && state.game.authority.actor.lastCommand?.id > (before.game.authority.actor.lastCommand?.id || 0) &&
+    const state = await waitFor(state => (allowMoving ? ready(state) : idle(state)) && state.checkpoint?.status === 'completed' && state.game.authority.actor.lastCommand?.id > (before.game.authority.actor.lastCommand?.id || 0) &&
       state.game.authority.actor.lastCommand.type === action, `Original Sogg ${action} did not settle`, 90000)
+    if (action === 'save') preserveCheckpoint()
+    if (verifyGenerator) {
+      if (restoring) {
+        assertGeneratedNpc(state, 'checkpoint load')
+        generatorCheckpoint = { originalGenerators: restoring.originalGenerators, originalCalendar: restoring.originalCalendar, clockGameMs: restoring.scripts.engine.clockMs }
+        report.originalGenerator.restores.push({ ...assertGeneratedCheckpoint(restoring), roster: state.generatedNpcs, pid: state.session.pid })
+      } else {
+        const document = saved(), witness = assertGeneratedCheckpoint(document)
+        if (generatorCheckpoint) {
+          check(JSON.stringify(document.originalGenerators) === JSON.stringify(generatorCheckpoint.originalGenerators) &&
+            JSON.stringify(document.originalCalendar) === JSON.stringify(generatorCheckpoint.originalCalendar) && document.scripts.engine.clockMs === generatorCheckpoint.clockGameMs,
+            'Paused original generated AI/calendar changed after same/fresh-host checkpoint restore')
+          generatorCheckpoint = undefined
+        }
+        report.originalGenerator.checkpoints.push(witness)
+      }
+    }
+    return state
   }
   function saved() {
     check(checkpointPath, 'Original Sogg witness needs its isolated save slot')
     const document = JSON.parse(fs.readFileSync(checkpointPath!, 'utf8'))
     if (verifyStartup) {
       const marker = document.originalStartup, owner = document.ownership.owners.find((row: RendererValue) => row.id === '16086.json')
-      check(document.version === 23 && marker?.phase === 'complete' && marker.goldId === starterIds?.gold && marker.clothingId === starterIds?.clothing &&
+      check(document.version === 24 && marker?.phase === 'complete' && marker.goldId === starterIds?.gold && marker.clothingId === starterIds?.clothing &&
         marker.clothingPrototypeId === 8069 && marker.rejectedClothingId === null && owner?.inventoryIndex === 2 &&
         JSON.stringify(owner.items) === JSON.stringify([{ id: marker.goldId, slot: 0 }, { id: marker.clothingId, slot: 1 }]) &&
         document.currency.quantities.find((row: RendererValue) => row.id === marker.goldId)?.quantity === 400 &&
@@ -190,6 +409,7 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
         document.ownership.items.find((row: RendererValue) => row.id === marker.goldId)?.inventoryLocation === 0,
         'Checkpoint lost the original initializer marker, Gold grid or retained carried inventory')
     }
+    if (verifyGenerator) assertGeneratedCheckpoint(document)
     return document
   }
   function member(document: RendererValue) { return document.originalSocial?.party.members.find((row: RendererValue) => row.id === SOGG) }
@@ -199,7 +419,7 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
     return rows[0]
   }
   function assertWaiting(document: RendererValue) {
-    check(document.version === 23 && member(document)?.state === 'waiting' && member(document).leaderId === '0' &&
+    check(document.version === 24 && member(document)?.state === 'waiting' && member(document).leaderId === '0' &&
       document.originalSocial.party.leaders.find((row: RendererValue) => row.id === '0')?.followers.length === 0, 'Checkpoint lost retained waiting membership')
     check(document.originalSocial.reaction.npcs.find((row: RendererValue) => row.id === SOGG)?.slots[0]?.pcId === null, 'Checkpoint serialized an open private conversation')
     check((document.originalSocial.flags.find((row: RendererValue) => row.id === SOGG)?.npcFlags & 8) !== 0, 'Checkpoint lost the authoritative source Wait flag')
@@ -225,11 +445,12 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
     await evaluate(`(()=>{const rows=[...globalThis.AGate._engine.client.world.entityManager.entities.values()];
       globalThis.__openArcanumSoggReference=rows.find(row=>row.sourcePath===${JSON.stringify(SOGG)});
       globalThis.__openArcanumSoggArmorReference=rows.find(row=>row.sourcePath===${JSON.stringify(ARMOR)});
+      if(${verifyGenerator})globalThis.__openArcanumGeneratedNpcReference=rows.find(row=>row.sourcePath===${JSON.stringify(generatedIdentity?.id || '')});
       return !!globalThis.__openArcanumSoggReference&&!!globalThis.__openArcanumSoggArmorReference})()`)
   }
   function assertSavedPlacement(document: RendererValue, mapId: string, point: readonly number[]) {
     const partitions = document.ai?.maps?.filter((row: RendererValue) => row.state.brains.some((brain: RendererValue) => brain.id === SOGG))
-    check(document.version === 23 && document.ai?.version === 2 && partitions?.length === 1 && partitions[0].mapId === mapId &&
+    check(document.version === 24 && document.ai?.version === 2 && partitions?.length === 1 && partitions[0].mapId === mapId &&
       JSON.stringify(partitions[0].state.brains.find((brain: RendererValue) => brain.id === SOGG).location) === JSON.stringify(point),
       'Checkpoint lost the original dynamic NPC unique map partition or exact pose')
     const armor = document.ownership?.items?.find((row: RendererValue) => row.id === ARMOR), owner = document.ownership?.owners?.find((row: RendererValue) => row.id === SOGG)
@@ -349,6 +570,14 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
     } }
     inspect(snapshot)
     if (starterIds && [starterIds.gold, starterIds.clothing].some(id => JSON.stringify(snapshot).includes(id))) privacyErrors.push('Observer received a private original starting-item identity')
+    if (verifyGenerator) {
+      const roster = snapshot.generatedNpcs, row = roster?.objects?.[0]
+      if (roster?.version !== 1 || roster.templates?.length !== 1 || roster.templates[0].sourceId !== GAYLIN_SEED ||
+        roster.templates[0].templateHash !== generatedIdentity?.templateHash || !Array.isArray(roster.objects) || roster.objects.length > 1 ||
+        row && (row.id !== generatedIdentity?.id || row.sourceId !== GAYLIN_SEED || row.templateHash !== generatedIdentity?.templateHash ||
+          Object.keys(row).sort().join(',') !== 'id,location,mapId,off,sourceId,templateHash')) privacyErrors.push('Observer received an unreviewed original generated NPC roster')
+      if (generatedIdentity && JSON.stringify(snapshot).includes(`${generatedIdentity.id}#child:`)) privacyErrors.push('Observer received a private generated inventory child identity')
+    }
     const placements = snapshot.managedNpcs?.objects?.filter((row: RendererValue) => row.id === SOGG)
     if (snapshot.version !== 7 || snapshot.managedNpcs?.version !== 1 || placements?.length !== 1 ||
         Object.keys(placements[0]).sort().join(',') !== 'id,location,mapId' ||
@@ -377,6 +606,7 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
     check(joined?.ok && joined.role === 'observer', 'Original Sogg observer did not join'); receive(joined.snapshot)
   }
   async function reload() {
+    await collectAuthorityTiming()
     let listener: (() => void) | undefined, timer: ReturnType<typeof setTimeout> | undefined
     const loaded = new Promise<void>((resolve, reject) => { listener = () => resolve(); contents.once('did-finish-load', listener)
       timer = setTimeout(() => reject(new Error('Fresh original Sogg document did not load')), Math.min(30000, Math.max(1, started + timeout - Date.now()))) })
@@ -390,16 +620,20 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
       `Reload did not create a fresh ${label} source host`, 90000)
     check(initial.npc.mapId === MAIN && initial.npc.rendered, 'Fresh startup silently loaded or misplaced the original authored Sogg')
     originalPid = initial.session.pid; originalSocket = initial.session.socketId
+    await installAuthorityTiming()
     await rememberInstances(); await observe()
-    const loaded = await checkpoint('load'); await pause(true); await refreshCharacter(); await refreshCompanions()
+    await pause(true)
+    const loaded = await checkpoint('load'); await refreshCharacter(); await refreshCompanions()
     const restored = await read(); continuity(restored)
     return { initial, loaded, restored }
   }
   try {
     check(!moduleId && checkpointPath, 'Original Sogg smoke requires a declared private source default and isolated checkpoint')
+    if (verifyGenerator) captureGeneratorSource()
     await input('start-game', `document.querySelector('[data-action="start-game"]').click()`)
     report.initial = await waitFor(state => idle(state) && state.game.authority.conversationTargets.some((row: RendererValue) => row.id === SOGG), 'Private source Sogg region did not start', 90000)
     originalPid = report.initial.session.pid; originalSocket = report.initial.session.socketId
+    await installAuthorityTiming()
     await rememberInstances()
     await verifyStartingInventory('initial fresh world')
     await observe(); await refreshCharacter(); check(attribute(await read(), 'charisma') === 8, 'Initial checked source CH must be8')
@@ -489,14 +723,23 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
       'Source logical crossing never retained a nonzero native frame offset')
     report.walkingArtwork = walkingArtwork; report.runningArtwork = runningArtwork
     report.sourceMotion = sourceMotion.map(({ identity: _identity, ...row }) => row)
+    if (verifyGenerator) {
+      check(report.originalGenerator.stages.length === 5 && report.originalGenerator.checkpoints.some((row: RendererValue) => row.ai.callbacks > 0) &&
+        report.originalGenerator.restores.length >= 3 && report.originalGenerator.render && report.originalGenerator.screenshotPath,
+        'Original generator witness did not cover all five stages, native AI recurrence, restores and attached source atlas/roof visibility')
+      report.originalGenerator.ok = true
+    }
     if (screenshotPath) { const file = path.resolve(screenshotPath); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, (await contents.capturePage()).toPNG()); report.screenshotPath = file }
     report.ok = true
   } catch (error) { report.error = error instanceof Error ? error.message : String(error); report.state = last || await read().catch(() => null); report.privacyErrors = privacyErrors }
   finally {
+    await collectAuthorityTiming(true)
+    if (verifyGenerator && report.originalGenerator) report.originalGenerator.authorityTiming = { trace: authorityTrace, dropped: droppedAuthorityTimings, errors: timingErrors,
+      scope: 'Observed actual authority.command Promise settlement and synchronous onSnapshot callbacks. No command payloads, private responses or transport deadlines are modified.' }
     observer?.removeAllListeners(); observer?.disconnect()
     report.walkingArtwork = walkingArtwork; report.runningArtwork = runningArtwork
     report.sourceMotion = sourceMotion.map(({ identity: _identity, ...row }) => row)
-    await evaluate('delete globalThis.__openArcanumSoggReference;delete globalThis.__openArcanumSoggArmorReference').catch(() => {})
+    await evaluate('delete globalThis.__openArcanumSoggReference;delete globalThis.__openArcanumSoggArmorReference;delete globalThis.__openArcanumGeneratedNpcReference').catch(() => {})
   }
   return report
 }
