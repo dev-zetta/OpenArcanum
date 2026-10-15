@@ -37,8 +37,11 @@ commit through the script transaction; idle wait expiry uses the saved clock.
 An actual-source headless witness covers recruitment, walking and same/fresh-host
 restoration with accelerated approaches and time. Native Linux acceptance also
 passes, including rendered source walking and private dialogue. The complete
-1,387-test regression suite, 116 UI cases and production build pass; focused
+1,425-test regression suite, 116 UI cases and production build pass; focused
 follow-up tests cover mixed-owner sessions and expired Close capabilities.
+Checkpoint restoration now places the player and opted-in NPCs atomically,
+preserving sector membership even when both restore across the same boundary
+and allowing validated nonblocking corpses; see [placement and transfer groundwork](docs/TRAVEL.md#atomic-placement-and-follower-transfer-groundwork).
 Follower travel, barter, the NPC sheet, spread-out orders, the wine script's item
 destruction and full campaign coverage remain unfinished.
 

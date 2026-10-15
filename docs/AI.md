@@ -51,18 +51,26 @@ Dynamic source followers use AI state **5**, validated against the candidate
 party ledger during schema **16 / rules v22** restoration. Ordinary authored
 profiles retain AI state **4**. The saved script clock drives waiting deadlines
 and idle jilt/reaction transitions; pause freezes it. Active source followers
-block map exits and script teleports because follower transfer placement is
-not implemented. Spread Out, barter and NPC-sheet actions remain unsupported.
+block map exits and script teleports because complete follower transfer
+orchestration is not implemented. Spread Out, barter and NPC-sheet actions remain unsupported.
 
 An actual-source headless witness passes normal recruitment, same-instance
 walking, Wait/Unwait, dismissal/rejoin and same/fresh-host waiting-state restore.
 It accelerates authoritative approaches and time. Native Linux acceptance also
 witnesses rendered source Walk artwork. AI placement commits tile occupancy,
 location and sector registration together; owned regressions and the source
-witness cover crossing the actual adjacent sector. The complete 1,387-test
+witness cover crossing the actual adjacent sector. The complete 1,425-test
 regression suite, 116 UI cases and production build pass, with focused follow-up
 tests for reviewed dialogue lifecycle fixes. These results do not establish
 original Wine movement timing, full follower, combat or campaign AI fidelity.
+
+Checkpoint restoration now places the player and all opted-in NPCs through one
+checked world batch. The AI's external-placement mode verifies target poses,
+tile membership and loaded sectors before applying brains; independent sector
+clones cannot overwrite another actor's registration. A batch follower-migration
+API also preserves untouched tasks and service clocks, but cross-map party
+orchestration and migrated-save/client support remain unfinished; see
+[travel groundwork](TRAVEL.md#atomic-placement-and-follower-transfer-groundwork).
 
 ## Ownership and decision flow
 

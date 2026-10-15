@@ -129,10 +129,10 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 359000, t
     check(state.session.pid === originalPid && state.session.socketId === originalSocket && state.npc.same, 'Original Sogg client session or retained source instance changed')
     check(state.npc.sourcePath === SOGG && state.npc.prototype === 17256 && state.npc.inventory.length === 1, 'Original Sogg identity or held source armor changed')
   }
-  async function moveForFollow() {
+  async function moveForFollow(preferred: readonly [number, number] = [84194, 90237]) {
     const before = await read()
     const goal = await evaluate(`(()=>{const client=globalThis.AGate._engine.client,p=client.player.base.location,npc=[...client.world.entityManager.entities.values()].find(row=>row.sourcePath===${JSON.stringify(SOGG)}),n=npc.base.location;
-      const candidates=[[84194,90237]];for(let d=2;d<=5;d++)for(let dx=-d;dx<=d;dx++)for(const dy of [...new Set([d-Math.abs(dx),Math.abs(dx)-d])])candidates.push([p.x+dx,p.y+dy]);
+      const candidates=[${JSON.stringify(preferred)}];for(let d=2;d<=5;d++)for(let dx=-d;dx<=d;dx++)for(const dy of [...new Set([d-Math.abs(dx),Math.abs(dx)-d])])candidates.push([p.x+dx,p.y+dy]);
       for(const [x,y] of candidates){
         const tile=client.map.getTile(x,y);if(!tile?.type||!tile.sprite||client.map.isTileBlocked(x,y)||Math.abs(x-n.x)+Math.abs(y-n.y)<4)continue;
         const route=client.map.pathFind.findPath(p,new p.constructor([x,y]));if(route.length<2||route.length>16)continue;
@@ -185,7 +185,10 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 359000, t
     report.purchased = await waitFor(state => attribute(state, 'charisma') === 9 && state.game.character.unspentPoints === 4, 'Normal CH9 purchase did not spend exactly one CP')
     await talk(1); await reply(3, 41); report.joined = await reply(44, 73); await reply(74, null)
     report.activeFollower = await refreshCompanions(); check(report.activeFollower.game.companions.companions.some((row: RendererValue) => row.id === SOGG && row.ownerId === '0' && row.order === 'follow'), 'Source JO did not grant private same-NPC follow capability')
-    report.follow = await moveForFollow(); continuity(report.follow.followed)
+    report.follow = await moveForFollow()
+    report.crossSectorFollow = await moveForFollow([84194, 90242])
+    check(Math.floor(report.crossSectorFollow.followed.game.player.location[1] / 64) === 1410 &&
+      Math.floor(report.crossSectorFollow.followed.npc.location[1] / 64) === 1410, 'Both original actors must reach the adjacent sector before checkpoint restoration'); continuity(report.follow.followed)
     await talk(79); await reply(82, 190); await reply(195, 211); report.waiting = await reply(212, null)
     report.waiting = await refreshCompanions(); check(!report.waiting.game.companions.companions.some((row: RendererValue) => row.id === SOGG), 'Source Wait left an active follower')
     const waitingLocation = report.waiting.npc.location; await delay(1200)

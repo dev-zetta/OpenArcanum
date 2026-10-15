@@ -1,32 +1,13 @@
-import Location from '../../shared/Location'
 import type { TravelProjection, TravelRules, TravelExitDefinition } from '../../shared/travel/Travel'
 import type { ScriptObjectWrite, ScriptTravelWrite } from '../../shared/scripting/ScriptApi'
-import { failure, position, samePosition, type ActorEntity, type AuthorityMap, type OwnWrite, type Position, type Transaction } from './AuthorityTypes'
-import { prepareOwnWrites } from './InventoryOwnership'
+import { failure, position, samePosition, type ActorEntity, type AuthorityMap, type Position, type Transaction } from './AuthorityTypes'
+import { preparePartyPlacement } from './AuthorityPartyPlacement'
 
 function unavailable(message: string): never { throw Object.assign(new Error(message), { code: 'TRAVEL_UNAVAILABLE' }) }
-interface SectorRegistry { entities: Map<string, unknown> }
-interface PlacementMap extends AuthorityMap { getSectorFromLocation?(location: Location): SectorRegistry | null | undefined }
-/** Stage occupancy, sector membership and the same actor's location without
- * emitting legacy renderer hooks in the middle of an authoritative commit. */
+/** Single-actor travel uses the same checked placement primitive as world
+ * restoration and future party transfers, without legacy event callbacks. */
 export function prepareActorPlacement(actor: ActorEntity, destination: AuthorityMap, point: Position): Transaction {
-  const source = actor.map, origin = position(actor), sourceTile = source.getTile(...origin), targetTile = destination.getTile(...point)
-  if (!sourceTile?.Pc || sourceTile.Pc[actor.id] !== actor || !targetTile?.type) unavailable('Actor occupancy or destination geometry changed')
-  if (source === destination && samePosition(origin, point)) return { apply() {}, rollback() {} }
-  if (targetTile.Pc?.[actor.id]) unavailable('Actor already occupies the destination')
-  const sourcePlayers = { ...sourceTile.Pc }; delete sourcePlayers[actor.id]
-  const targetPlayers = { ...targetTile.Pc, [actor.id]: actor }
-  const writes: OwnWrite[] = [[sourceTile, 'Pc', sourcePlayers], [targetTile, 'Pc', targetPlayers],
-    [actor, 'map', destination], [actor.base.location, 'x', point[0]], [actor.base.location, 'y', point[1]]]
-  const sourceSector = (source as PlacementMap).getSectorFromLocation?.(new Location(origin))
-  const targetSector = (destination as PlacementMap).getSectorFromLocation?.(new Location(point))
-  if (sourceSector && targetSector && sourceSector !== targetSector) {
-    if (sourceSector.entities.get(actor.id) !== actor || targetSector.entities.has(actor.id)) unavailable('Actor sector membership changed')
-    const from = new Map(sourceSector.entities), to = new Map(targetSector.entities)
-    from.delete(actor.id); to.set(actor.id, actor)
-    writes.push([sourceSector, 'entities', from], [targetSector, 'entities', to])
-  }
-  return prepareOwnWrites(writes)
+  return preparePartyPlacement([{ entity: actor, destination, position: point }])
 }
 interface Options {
   activeMap(): AuthorityMap

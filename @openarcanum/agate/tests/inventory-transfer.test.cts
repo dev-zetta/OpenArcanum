@@ -265,14 +265,14 @@ test('loading preflights immutable inventory fields before moving actor or chang
   assert.deepEqual(state(), before)
 })
 
-test('load rolls back placement and ownership if a synchronous placement hook throws', async t => {
+test('load rolls back atomic placement and ownership if a later ownership participant throws', async t => {
   const { server, approach, take, state } = await fixture(t)
   const original = server.createCheckpoint()
   approach(); assert.equal(take().ok, true)
   original.actor.location = [4, 5]; original.doors[0].open = true
   const before = state(), candidate = server.validateCheckpoint(original)
-  const move = server.map.moveEntity.bind(server.map)
-  server.map.moveEntity = (...args) => { move(...args); throw new Error('Synthetic sector event failure') }
+  const apply = candidate.ownership.apply.bind(candidate.ownership)
+  candidate.ownership.apply = () => { apply(); throw new Error('Synthetic ownership participant failure') }
   assert.throws(() => server.applyCheckpoint(candidate), { code: 'CHECKPOINT_INVALID' })
   assert.deepEqual(state(), before)
   assert.equal(server.map.getTile(5, 4).Pc['0'], server.player)

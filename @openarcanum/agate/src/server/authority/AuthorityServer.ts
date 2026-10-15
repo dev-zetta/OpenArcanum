@@ -48,7 +48,8 @@ import { loadItemDisplayCatalog } from './ItemDisplayCatalog'
 import CheckpointStore from './CheckpointStore'
 import { parseTravelRules, type TravelRules } from '../../shared/travel/Travel'
 import { bindAuthorityWorld } from './AuthorityWorldScope'
-import AuthorityTravel, { prepareActorPlacement } from './AuthorityTravel'
+import { preparePartyPlacement, type PartyPlacementRow } from './AuthorityPartyPlacement'
+import AuthorityTravel from './AuthorityTravel'
 import ScriptUseInteractions from './ScriptUseInteractions'
 import { captureContentIdentity, CHECKPOINT_RULES_VERSION as RULES_VERSION } from './ContentIdentity'
 
@@ -1094,10 +1095,10 @@ export class AuthorityServer {
         if (!exactKeys(document.ai, ['version', 'maps']) || document.ai.version !== 1 || !Array.isArray(document.ai.maps) || document.ai.maps.length !== this.ais.size) throw new Error('Invalid world AI checkpoint')
         for (const row of document.ai.maps) {
           if (!exactKeys(row, ['mapId', 'state']) || typeof row.mapId !== 'string' || !this.ais.has(row.mapId) || aiWorld.has(row.mapId)) throw new Error('Invalid world AI map')
-          aiWorld.set(row.mapId, this.ais.get(row.mapId)!.prepareRestore(row.state, scripts.transaction.candidate.clockMs, candidateParty))
+          aiWorld.set(row.mapId, this.ais.get(row.mapId)!.prepareRestore(row.state, scripts.transaction.candidate.clockMs, candidateParty, 'external'))
         }
         ai = aiWorld.get(candidateMap.id!)!
-      } else { ai = this.ai.prepareRestore(document.ai, scripts.transaction.candidate.clockMs, candidateParty); aiWorld.set(this.mapId, ai) }
+      } else { ai = this.ai.prepareRestore(document.ai, scripts.transaction.candidate.clockMs, candidateParty, 'external'); aiWorld.set(this.mapId, ai) }
       ownership = this.ownership.validateCheckpoint(document.ownership)
       quests = this.conversations.validateCheckpoint(document.quests)
       const encounters = this.combat.checkpointEncounters(document.combat)
@@ -1184,88 +1185,24 @@ export class AuthorityServer {
     return false
   }
 
-  applyCheckpoint(candidate: CheckpointCandidate) {
-    if (this.travel) return this.applyWorldCheckpoint(candidate)
-    const origin = new Location(this.player.base.location.x, this.player.base.location.y)
-    const sectorMap = this.map as AuthorityMap & { getSectorFromLocation?(location: Location): { entities: Map<string, AuthorityEntity> } | null | undefined }
-    const sourceSector = sectorMap.getSectorFromLocation?.(origin), targetSector = sectorMap.getSectorFromLocation?.(candidate.location)
-    const sourceTile = this.map.getTile(origin.x, origin.y)
-    const targetTile = this.map.getTile(candidate.location.x, candidate.location.y)
-    const sourcePlayers = sourceTile?.Pc
-    if (!sourcePlayers || sourcePlayers[ACTOR_ID] !== this.player) throw checkpointError('CHECKPOINT_INVALID')
-    let doors
-    try {
-      const values: OwnWrite[] = []
-      for (const [id, open] of candidate.doors) {
-        const state = this.doors.states.get(id)!
-        values.push([state, 'open', open])
-        if (state.artSupported) values.push([state.entity, 'portalOpen', open])
-      }
-      doors = prepareOwnWrites(values)
-    } catch (_) { throw checkpointError('CHECKPOINT_INVALID') }
-    let targetPlayers
-    if (!origin.equals(candidate.location)) {
-      targetPlayers = targetTile?.Pc
-      // Legacy movement deletes the old tile entry before inserting the new
-      // one. Preflight both writes before committing any door or actor state.
-      const targetDescriptor = targetTile && Object.getOwnPropertyDescriptor(targetTile, 'Pc')
-      if (!Object.isExtensible(sourcePlayers) || Object.getOwnPropertyDescriptor(sourcePlayers, ACTOR_ID)?.configurable !== true ||
-          !targetTile || (targetPlayers !== undefined &&
-            (!targetPlayers || typeof targetPlayers !== 'object' || Array.isArray(targetPlayers) ||
-              !Object.isExtensible(targetPlayers) || Object.hasOwn(targetPlayers, ACTOR_ID))) ||
-          (targetPlayers === undefined && (!Object.isExtensible(targetTile) ||
-            (targetDescriptor && (!targetDescriptor.writable || !targetDescriptor.configurable))))) {
-        throw checkpointError('CHECKPOINT_INVALID')
-      }
-    }
-    try {
-      if (!origin.equals(candidate.location)) {
-        this.map.moveEntity(this.player, origin, candidate.location)
-        this.player.base.location.set([candidate.location.x, candidate.location.y])
-      }
-      candidate.ownership.apply()
-      doors.apply()
-      candidate.quests.apply()
-      candidate.progression.apply()
-      // Ownership's equipment preflight reads carrying capacity. Its character
-      // history must already agree with the restored encounter-completion ledger.
-      candidate.combat.apply()
-      candidate.equipment.apply()
-      for (const participant of candidate.social) participant.apply()
-      candidate.ai.apply()
-      this.scripts.restore(candidate.scripts)
-      this.scriptEpoch++
-      this.scriptSequence = 0
-      this.scriptEffects = []
-      this.scriptTickAt = performance.now()
-    } catch (error) {
-      candidate.scripts.transaction.rollback()
-      candidate.ai.rollback()
-      for (const participant of [...candidate.social].reverse()) participant.rollback()
-      candidate.equipment.rollback()
-      candidate.combat.rollback()
-      candidate.progression.rollback()
-      candidate.quests.rollback()
-      doors.rollback()
-      candidate.ownership.rollback()
-      if (!origin.equals(candidate.location)) {
-        // Sector event hooks can throw synchronously. Restore just this actor's
-        // occupancy without emitting another hook or exposing a partial load.
-        sourcePlayers[ACTOR_ID] = this.player
-        if (targetPlayers === undefined) delete targetTile!.Pc
-        else delete targetPlayers[ACTOR_ID]
-        if (sourceSector && targetSector && sourceSector !== targetSector) { targetSector.entities.delete(ACTOR_ID); sourceSector.entities.set(ACTOR_ID, this.player) }
-        this.player.base.location.set([origin.x, origin.y])
-      }
-      throw checkpointError('CHECKPOINT_INVALID', error)
-    }
-  }
+  applyCheckpoint(candidate: CheckpointCandidate) { return this.applyWorldCheckpoint(candidate) }
 
   private applyWorldCheckpoint(candidate: CheckpointCandidate) {
     let placement: Transaction, activation: Transaction, doors: Transaction
     try {
-      placement = prepareActorPlacement(this.player, candidate.map, [candidate.location.x, candidate.location.y])
-      activation = this.prepareActivation(candidate.map)
+      const rows: PartyPlacementRow[] = [{ entity: this.player, destination: candidate.map, position: [candidate.location.x, candidate.location.y] }]
+      const entities = new Map([...this.map.entityManager.entities.values()].map(entity => [entity.sourcePath, entity]))
+      for (const [mapId, prepared] of candidate.aiWorld) for (const [id, point] of prepared.positions) {
+        const entity = entities.get(id), map = this.maps.get(mapId)
+        if (!entity || !map || entity.map !== map || entity.base.type !== 'Npc') throw new Error('Checkpoint NPC placement identity changed')
+        rows.push({ entity, destination: map, position: [...point] })
+      }
+      // PC and NPC restoration must share sector-map candidates. Independently
+      // prepared clones can otherwise overwrite another actor's membership.
+      placement = preparePartyPlacement(rows, 'validated-overlap')
+      activation = this.travel ? this.prepareActivation(candidate.map) : prepareOwnWrites([
+        [this, 'scriptEpoch', this.scriptEpoch + 1], [this, 'scriptSequence', 0], [this, 'scriptEffects', []], [this, 'movement', null],
+      ])
       const writes: OwnWrite[] = []
       for (const [id, open] of candidate.doors) {
         const state = this.doors.states.get(id)!

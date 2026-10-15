@@ -857,7 +857,7 @@ test('load refuses symlink checkpoints and late IO completion cannot mutate a st
   assert.equal(context.server.revision, revision)
 })
 
-test('checkpoint placement preflight and synchronous movement failure leave actor occupancy and doors unchanged', { timeout: 10000 }, async t => {
+test('checkpoint placement preflight preserves state and committed loads avoid legacy movement hooks', { timeout: 10000 }, async t => {
   const context = await setup(t, { doors: [{ name: 'front', location: [94, 99] }] })
   const owner = await context.connect({ version: 3, token: context.connection.ownerToken })
   await join(owner)
@@ -876,18 +876,10 @@ test('checkpoint placement preflight and synchronous movement failure leave acto
   assert.deepEqual(actor(context.server.getSnapshot()), actor(original))
   assert.equal(target.Pc?.['0'], undefined)
   source.Pc['0'] = context.server.player
-  const move = context.server.map.moveEntity.bind(context.server.map)
-  context.server.map.moveEntity = (...args) => {
-    move(...args)
-    throw new Error('A movement hook failed after changing occupancy')
-  }
-  rejection(await checkpoint(owner, 3, 'load'), 'CHECKPOINT_INVALID', 3)
-  assert.deepEqual(context.server.getSnapshot().doors, original.doors)
-  assert.deepEqual(actor(context.server.getSnapshot()), actor(original))
-  assert.equal(source.Pc['0'], context.server.player)
-  assert.equal(target.Pc?.['0'], undefined)
-  context.server.map.moveEntity = move
-  assert.equal((await checkpoint(owner, 4, 'load')).ok, true, 'the same valid checkpoint loads after the failed hook is removed')
+  let hooks = 0
+  context.server.map.moveEntity = () => { hooks++; throw new Error('Checkpoint placement must not call legacy movement hooks') }
+  assert.equal((await checkpoint(owner, 3, 'load')).ok, true)
+  assert.equal(hooks, 0)
   assert.equal(source.Pc['0'], undefined)
   assert.equal(target.Pc['0'], context.server.player)
   assert.equal(context.server.doors.states.get(doorId('front')).open, true)

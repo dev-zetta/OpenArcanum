@@ -67,6 +67,20 @@ export interface PreparedFollowerTransfer extends Transaction {
   readonly sourceHome: Readonly<Position>
   readonly destination: Readonly<Position>
 }
+export interface FollowerTransferRequest {
+  readonly source: AuthorityAi
+  readonly target: AuthorityAi
+  readonly objectId: string
+  readonly destination: Readonly<Position>
+}
+export interface FollowerTransferResult {
+  readonly objectId: string
+  readonly entityId: string
+  readonly sourceHome: Readonly<Position>
+  readonly sourceLocation: Readonly<Position>
+  readonly destination: Readonly<Position>
+}
+export interface PreparedFollowerTransferBatch extends Transaction { readonly transfers: readonly FollowerTransferResult[] }
 interface DynamicFollower { readonly definition: DynamicFollowerDefinition; readonly entity: AuthorityEntity; readonly homeMap: AuthorityMap }
 export interface PreparedAiRestore extends Transaction { positions: ReadonlyMap<string, Position>; reservations: readonly Position[]; segments: readonly { id: string; from: Position; to: Position }[]; pendingDoors: readonly { id: string; location: Position; actorId: string }[] }
 interface Facts { returning: boolean; distanceHome: number; ready: boolean; order: CompanionOrderKind; leaderAvailable: boolean; distanceLeader: number; investigation: boolean; fighting: boolean }
@@ -368,51 +382,149 @@ export default class AuthorityAi {
       },
     }
   }
-  /** Future world-travel participant, kept separate from placement. The caller
-   * must stage safe same-instance map/occupancy placement first in its authority
-   * transaction; apply verifies it. Navigation tasks/reservations cannot cross
-   * maps. Identity, immutable original home and the fault/counter brain remain.
-   * Authored patrol/perception migration requires a separately reviewed policy. */
+  /** One-row compatibility wrapper; the batch owns all service revisions. */
   prepareFollowerTransfer(objectId: string, target: AuthorityAi, destination: Position, partyCandidate: PartySnapshot, clockMs: number): PreparedFollowerTransfer {
-    const agent = this.agents.get(objectId), dynamic = this.dynamicCatalog.get(objectId), targetDynamic = target.dynamicCatalog.get(objectId)
-    if (this.disposed || target.disposed || target === this || target.map === this.map || !sameAuthorityWorld(this.map, target.map) ||
-      !agent || !dynamic || !targetDynamic || dynamic.entity !== targetDynamic.entity || dynamic.homeMap !== targetDynamic.homeMap ||
-      JSON.stringify(dynamic.definition) !== JSON.stringify(targetDynamic.definition) || !this.registeredAgent(agent) || target.agents.has(objectId) ||
-      this.dynamicBindings.get(objectId)?.state !== 'following' || agent.profile.id !== 'engine:dynamic-follower' ||
-      !validPosition(destination) || !target.inBounds(destination) || !target.map.getTile(...destination)?.type ||
-      target.map.isTileBlocked(...destination) || target.isReserved(destination) ||
-      !integer(clockMs) || clockMs < this.clockMs || clockMs < target.clockMs) invalid('follower transfer source/destination/policy')
-    const targetBinding = target.followersFromParty(partyCandidate, [objectId]).get(objectId)!
-    if (targetBinding.state !== 'following' || targetBinding.leaderId !== this.dynamicBindings.get(objectId)!.leaderId) invalid('follower transfer party candidate')
-    const targetPosition: Position = [...destination]
-    const brain: Brain = { ...clone(agent.brain), location: [...targetPosition], selection: null, memory: createTreeMemory(), movement: null, pendingDoor: null,
-      nextThinkMs: clockMs, blockedUntilMs: 0, followSearchOffset: 0 }
-    const transferred: Agent = { ...agent, brain, evaluations: [], interruption: 'world-transfer' }
-    const oldAgents = this.agents, oldTargetAgents = target.agents, oldBindings = this.dynamicBindings, oldTargetBindings = target.dynamicBindings
-    const sourceAgents = new Map(oldAgents); sourceAgents.delete(objectId)
-    const targetAgents = new Map([...oldTargetAgents, [objectId, transferred] as const].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
-    const bindings = new Map(oldBindings); bindings.delete(objectId)
-    const targetBindings = new Map(oldTargetBindings); targetBindings.set(objectId, targetBinding)
-    const sourceRevision = this.revision, targetRevision = target.revision, oldClock = this.clockMs, oldTargetClock = target.clockMs
-    let applied = false, appliedSourceRevision = -1, appliedTargetRevision = -1
-    const point = Object.freeze([...targetPosition]) as unknown as Readonly<Position>
-    return Object.freeze({ objectId, entityId: agent.entity.id, sourceHome: Object.freeze([...dynamic.definition.home]) as unknown as Readonly<Position>, destination: point,
+    const batch = AuthorityAi.prepareFollowerTransfers([{ source: this, target, objectId, destination }], partyCandidate, clockMs), row = batch.transfers[0]!
+    return Object.freeze({ objectId: row.objectId, entityId: row.entityId, sourceHome: row.sourceHome, destination: row.destination,
+      apply: () => batch.apply(), rollback: () => batch.rollback() })
+  }
+  /** Registry migration only. The world host must first commit the safe,
+   * same-instance placement participant. This supports same-map relocation;
+   * complete formation, party restore and client replication remain host work. */
+  static prepareFollowerTransfers(requests: readonly FollowerTransferRequest[], partyCandidate: PartySnapshot, clockMs: number): PreparedFollowerTransferBatch {
+    if (!Array.isArray(requests) || requests.length < 1 || requests.length > 65536 || !integer(clockMs) || clockMs < 0) invalid('follower transfer batch')
+    const rows = requests.map(raw => {
+      if (!exactKeys(raw, ['source', 'target', 'objectId', 'destination']) || !(raw.source instanceof AuthorityAi) || !(raw.target instanceof AuthorityAi) ||
+        typeof raw.objectId !== 'string' || !raw.objectId.length || !validPosition(raw.destination)) invalid('follower transfer request')
+      return { source: raw.source, target: raw.target, objectId: raw.objectId, destination: [...raw.destination] as Position }
+    }).sort((a, b) => a.objectId < b.objectId ? -1 : a.objectId > b.objectId ? 1 : 0)
+    if (new Set(rows.map(row => row.objectId)).size !== rows.length) invalid('duplicate follower transfer identity')
+    const services = [...new Set(rows.flatMap(row => [row.source, row.target]))], worldMap = rows[0]!.source.map
+    const mapServices = new Map<AuthorityMap, AuthorityAi>()
+    for (const service of services) {
+      if (service.disposed || !sameAuthorityWorld(worldMap, service.map) || clockMs < service.clockMs || clockMs > service.clockMs + 600000 ||
+        !Number.isSafeInteger(service.revision + 2) || (mapServices.has(service.map) && mapServices.get(service.map) !== service)) invalid('follower transfer world/services/clock')
+      mapServices.set(service.map, service)
+    }
+    const states = services.map(service => ({ service, revision: service.revision, clock: service.clockMs,
+      agents: service.agents, bindings: service.dynamicBindings, catalog: service.dynamicCatalog,
+      manager: service.map.entityManager, entities: service.map.entityManager.entities, world: service.map.authorityWorld,
+      candidateAgents: new Map(service.agents), candidateBindings: new Map(service.dynamicBindings) }))
+    const stateByService = new Map(states.map(state => [state.service, state]))
+    const sector = (map: AuthorityMap, point: Position): PlacementSector | null => {
+      const method = (map as PlacementMap).getSectorFromLocation
+      if (method === undefined) return null
+      if (typeof method !== 'function') invalid('follower transfer sector registry')
+      const result = method.call(map, new Location(point))
+      if (!result || !(result.entities instanceof Map)) invalid('follower transfer unloaded sector')
+      return result
+    }
+    const definitionKey = (definition: DynamicFollowerDefinition) => JSON.stringify([definition.objectId, definition.policy, definition.home,
+      definition.label, definition.followDistance, definition.commandRange, definition.stepGameMs, definition.thinkGameMs, definition.switchMargin, definition.minCommitGameMs])
+    const plans = rows.map(row => {
+      const { source, target, objectId, destination } = row, agent = source.agents.get(objectId)
+      const dynamic = source.dynamicCatalog.get(objectId), targetDynamic = target.dynamicCatalog.get(objectId)
+      if (!agent || !dynamic || !targetDynamic || dynamic.entity !== targetDynamic.entity || dynamic.homeMap !== targetDynamic.homeMap ||
+        definitionKey(dynamic.definition) !== definitionKey(targetDynamic.definition) || !source.registeredAgent(agent) || dynamic.entity.base.flags.hasAny(['Destroyed', 'Inventory']) ||
+        (source !== target && (target.agents.has(objectId) || target.dynamicBindings.has(objectId))) ||
+        source.dynamicBindings.get(objectId)?.state !== 'following' || agent.profile.id !== 'engine:dynamic-follower' || !target.inBounds(destination)) invalid('follower transfer source/destination/policy')
+      const binding = target.followersFromParty(partyCandidate, [objectId]).get(objectId)!
+      if (binding.state !== 'following' || binding.leaderId !== source.dynamicBindings.get(objectId)!.leaderId) invalid('follower transfer party candidate')
+      const entity = dynamic.entity, origin = position(entity), sourceTile = source.map.getTile(...origin), targetTile = target.map.getTile(...destination)
+      if (!sourceTile?.type || !targetTile || (sourceTile.Npc as Record<string, AuthorityEntity> | undefined)?.[entity.id] !== entity) invalid('follower transfer source occupancy')
+      const sourceSector = sector(source.map, origin), targetSector = sector(target.map, destination)
+      if (!!sourceSector !== !!targetSector || sourceSector && sourceSector.entities.get(entity.id) !== entity ||
+        targetSector && targetSector !== sourceSector && targetSector.entities.has(entity.id)) invalid('follower transfer sector membership')
+      const leader = target.registeredLeader(binding.leaderId!)
+      if (!leader || source.registeredLeader(binding.leaderId!) !== leader) invalid('follower transfer leader identity')
+      return { ...row, agent, originalAgent: agent, dynamic, targetDynamic, binding, entity, origin, sourceTile, targetTile, sourceSector, targetSector, leader,
+        entityId: entity.id, base: entity.base, npc: entity.npc, critter: entity.critter, baseFlags: entity.base.flags,
+        npcFlags: (entity.npc as { flags?: unknown } | undefined)?.flags, critterFlags: (entity.critter as { flags?: unknown } | undefined)?.flags,
+        prototype: entity.base.prototype }
+    })
+    const destinations = new Map<AuthorityMap, Set<string>>(), moving = new Set(plans.map(plan => plan.entity))
+    const blocked = (map: AuthorityMap, point: Position): boolean => {
+      const tile = map.getTile(...point)
+      if (!tile?.type || tile.blocked) return true
+      for (const type of ['Wall', 'Portal', 'Npc', 'Pc', 'Scenery', 'Container']) {
+        const bucket = tile[type]
+        if (bucket === undefined) continue
+        if (!bucket || typeof bucket !== 'object' || Array.isArray(bucket)) invalid('follower transfer occupancy bucket')
+        for (const entity of Object.values(bucket)) {
+          if (moving.has(entity)) continue
+          if (!entity?.base?.flags) invalid('follower transfer obstacle identity')
+          if ((entity.scriptOff ?? entity.base.flags.has('Off')) || entity.base.flags.hasAny(['Inventory', 'Destroyed']) || entity.combatLife === 'dead') continue
+          if (entity.base.type === 'Portal' && typeof entity.portalOpen === 'boolean') { if (!entity.portalOpen) return true; continue }
+          if (!entity.base.flags.has('NoBlock')) return true
+        }
+      }
+      return false
+    }
+    const reserved = (service: AuthorityAi, point: Position) => [...service.agents.values()].some(agent => !moving.has(agent.entity) &&
+      !!agent.brain.movement && samePosition(agent.brain.movement.to, point))
+    for (const plan of plans) {
+      const { source, target, objectId, destination, agent, binding } = plan
+      if (!destinations.has(target.map)) destinations.set(target.map, new Set())
+      if (destinations.get(target.map)!.has(key(destination))) invalid('duplicate follower transfer destination')
+      destinations.get(target.map)!.add(key(destination))
+      if (blocked(target.map, destination) || reserved(target, destination)) invalid('follower transfer blocked destination')
+      const state = stateByService.get(source)!; state.candidateAgents.delete(objectId); state.candidateBindings.delete(objectId)
+      const brain: Brain = { ...clone(agent.brain), location: [...destination], selection: null, memory: createTreeMemory(), movement: null, pendingDoor: null,
+        nextThinkMs: clockMs, blockedUntilMs: 0, followSearchOffset: 0 }
+      plan.agent = { ...agent, brain, evaluations: [], interruption: source === target ? 'world-relocation' : 'world-transfer' }
+    }
+    for (const plan of plans) {
+      const state = stateByService.get(plan.target)!
+      if (state.candidateAgents.has(plan.objectId) || state.candidateBindings.has(plan.objectId)) invalid('follower transfer candidate ownership')
+      state.candidateAgents.set(plan.objectId, plan.agent); state.candidateBindings.set(plan.objectId, plan.binding)
+    }
+    for (const state of states) {
+      state.candidateAgents = new Map([...state.candidateAgents].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
+      state.candidateBindings = new Map([...state.candidateBindings].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
+    }
+    const values: Parameters<typeof prepareOwnWrites>[0] = []
+    for (const state of states) values.push([state.service, 'agents', state.candidateAgents],
+      [state.service, 'dynamicBindings', state.candidateBindings], [state.service, 'revision', state.revision + 1])
+    const writes = prepareOwnWrites(values)
+    const identityValid = (plan: typeof plans[number]) => {
+      const { entity } = plan
+      return entity.id === plan.entityId && entity.sourcePath === plan.objectId && entity.base === plan.base && entity.base.type === 'Npc' && !entity.base.flags.hasAny(['Destroyed', 'Inventory']) &&
+        entity.base.prototype === plan.prototype && entity.npc === plan.npc && entity.critter === plan.critter && entity.base.flags === plan.baseFlags &&
+        (entity.npc as { flags?: unknown } | undefined)?.flags === plan.npcFlags && (entity.critter as { flags?: unknown } | undefined)?.flags === plan.critterFlags &&
+        plan.source.map.entityManager.entities.get(plan.entityId) === entity && plan.target.registeredLeader(plan.binding.leaderId!) === plan.leader &&
+        plan.source.agents.get(plan.objectId) === plan.originalAgent && plan.target.profileBound(entity, plan.originalAgent.profile) &&
+        plan.source.dynamicCatalog.get(plan.objectId) === plan.dynamic && plan.target.dynamicCatalog.get(plan.objectId) === plan.targetDynamic
+    }
+    const transfers = Object.freeze(plans.map(plan => Object.freeze({ objectId: plan.objectId, entityId: plan.entityId,
+      sourceHome: Object.freeze([...plan.dynamic.definition.home]) as unknown as Readonly<Position>,
+      sourceLocation: Object.freeze([...plan.origin]) as unknown as Readonly<Position>, destination: Object.freeze([...plan.destination]) as unknown as Readonly<Position> })))
+    let applied = false
+    return Object.freeze({ transfers,
       apply: () => {
-        const entity = dynamic.entity, tile = target.map.getTile(...targetPosition)
-        if (this.disposed || target.disposed || applied || this.revision !== sourceRevision || target.revision !== targetRevision ||
-          this.agents !== oldAgents || target.agents !== oldTargetAgents || this.map.entityManager.entities.get(entity.id) !== entity ||
-          entity.sourcePath !== objectId || entity.map !== target.map || !samePosition(position(entity), targetPosition) ||
-          (tile?.Npc as Record<string, AuthorityEntity> | undefined)?.[entity.id] !== entity) invalid('stale or unplaced follower transfer')
-        this.agents = sourceAgents; target.agents = targetAgents; this.dynamicBindings = bindings; target.dynamicBindings = targetBindings
-        this.clockMs = clockMs; target.clockMs = clockMs; this.revision++; target.revision++
-        appliedSourceRevision = this.revision; appliedTargetRevision = target.revision; applied = true
+        if (applied || states.some(state => state.service.disposed || state.service.revision !== state.revision || state.service.clockMs !== state.clock ||
+          state.service.agents !== state.agents || state.service.dynamicBindings !== state.bindings || state.service.dynamicCatalog !== state.catalog ||
+          state.service.map.entityManager !== state.manager || state.service.map.entityManager.entities !== state.entities || state.service.map.authorityWorld !== state.world)) invalid('stale prepared follower transfer batch')
+        for (const plan of plans) {
+          const { entity, target, destination, sourceTile, targetTile, sourceSector, targetSector } = plan
+          if (!identityValid(plan) || entity.map !== target.map || !target.inBounds(destination) || !samePosition(position(entity), destination) ||
+            plan.source.map.getTile(...plan.origin) !== sourceTile || target.map.getTile(...destination) !== targetTile ||
+            (targetTile.Npc as Record<string, AuthorityEntity> | undefined)?.[plan.entityId] !== entity || blocked(target.map, destination) || reserved(target, destination) ||
+            (sourceTile !== targetTile && (sourceTile.Npc as Record<string, AuthorityEntity> | undefined)?.[plan.entityId] !== undefined) ||
+            sector(target.map, destination) !== targetSector || sector(plan.source.map, plan.origin) !== sourceSector ||
+            (targetSector && targetSector.entities.get(plan.entityId) !== entity) || (sourceSector && sourceSector !== targetSector && sourceSector.entities.has(plan.entityId))) invalid('stale or unplaced follower transfer batch')
+        }
+        // Preflight every service again before any registry or revision changes.
+        prepareOwnWrites(values)
+        writes.apply(); applied = true
       },
       rollback: () => {
         if (!applied) return
-        if (this.disposed || target.disposed || this.revision !== appliedSourceRevision || target.revision !== appliedTargetRevision ||
-          this.agents !== sourceAgents || target.agents !== targetAgents) invalid('superseded follower transfer rollback')
-        this.agents = oldAgents; target.agents = oldTargetAgents; this.dynamicBindings = oldBindings; target.dynamicBindings = oldTargetBindings
-        this.clockMs = oldClock; target.clockMs = oldTargetClock; this.revision++; target.revision++; applied = false
+        if (states.some(state => state.service.disposed || state.service.revision !== state.revision + 1 || state.service.clockMs !== state.clock ||
+          state.service.agents !== state.candidateAgents || state.service.dynamicBindings !== state.candidateBindings)) invalid('superseded follower transfer batch rollback')
+        prepareOwnWrites(values)
+        writes.rollback()
+        for (const state of states) state.service.revision = state.revision + 2
+        applied = false
       } })
   }
   private facts(agent: Agent, brain: Brain, now: number): Facts {
@@ -750,7 +862,8 @@ export default class AuthorityAi {
     lastSeen: clone(agent.brain.lastSeen), visible: agent.brain.visible, nextSenseMs: agent.brain.nextSenseMs, consumedGeneration: agent.brain.consumedGeneration })) }
   snapshot(): AuthorityAiSnapshot { return { version: this.dynamicCatalog.size ? 5 : 4, clockMs: this.clockMs, brains: [...this.agents.values()].map(agent => clone(agent.brain)),
     ...(this.dynamicCatalog.size ? { dynamicFollowers: this.followerRows() } : {}) } }
-  prepareRestore(value: unknown, clockMs: number, candidateParty?: PartySnapshot): PreparedAiRestore {
+  prepareRestore(value: unknown, clockMs: number, candidateParty?: PartySnapshot, mode: 'local' | 'external' = 'local'): PreparedAiRestore {
+    if (mode !== 'local' && mode !== 'external') invalid('checkpoint placement mode')
     const dynamic = this.dynamicCatalog.size > 0
     if (!exactKeys(value, dynamic ? ['version', 'clockMs', 'brains', 'dynamicFollowers'] : ['version', 'clockMs', 'brains']) ||
       value.version !== (dynamic ? 5 : 4) || value.clockMs !== clockMs || !integer(clockMs) || clockMs < 0 ||
@@ -814,11 +927,27 @@ export default class AuthorityAi {
       candidates.set(raw.id, clone({ ...raw, selection, memory, order, ...perception }) as unknown as Brain)
     }
     const positions = new Map([...candidates].map(([id, brain]) => [id, brain.location]))
-    const placement = this.placement(positions), old = this.snapshot(), oldBindings = this.dynamicBindings, expected = this.revision
+    const placement = mode === 'local' ? this.placement(positions) : { apply() {}, rollback() {} }
+    const external = [...positions].map(([id, point]) => {
+      const agent = this.agents.get(id)!, entity = agent.entity
+      return { id, point: [...point] as Position, agent, entity, entityId: entity.id, base: entity.base, prototype: entity.base.prototype, npc: entity.npc, critter: entity.critter }
+    })
+    const old = this.snapshot(), oldBindings = this.dynamicBindings, expected = this.revision
     let applied = false, appliedRevision = -1
     return { positions, reservations, pendingDoors: [...candidates.values()].flatMap(brain => brain.pendingDoor ? [{ id: brain.pendingDoor.id, location: [...brain.pendingDoor.location] as Position, actorId: brain.id }] : []), segments: [...candidates.values()].flatMap(brain => brain.movement ? [{ id: brain.id, from: [...brain.movement.from] as Position, to: [...brain.movement.to] as Position }] : []),
       apply: () => {
         if (this.disposed || applied || this.revision !== expected) invalid('stale prepared AI restore')
+        if (mode === 'external') for (const row of external) {
+          const { entity } = row, tile = this.map.getTile(...row.point), map = this.map as PlacementMap
+          if (this.agents.get(row.id) !== row.agent || !this.registeredAgent(row.agent) || entity.id !== row.entityId || entity.base !== row.base ||
+            entity.base.prototype !== row.prototype || entity.npc !== row.npc || entity.critter !== row.critter || !samePosition(position(entity), row.point) ||
+            !tile?.type || (tile.Npc as Record<string, AuthorityEntity> | undefined)?.[row.entityId] !== entity) invalid('unplaced external AI restore')
+          if (map.getSectorFromLocation !== undefined) {
+            if (typeof map.getSectorFromLocation !== 'function') invalid('external AI restore sector registry')
+            const sector = map.getSectorFromLocation(new Location(row.point))
+            if (!sector || !(sector.entities instanceof Map) || sector.entities.get(row.entityId) !== entity) invalid('external AI restore sector membership')
+          }
+        }
         placement.apply(); for (const [id, brain] of candidates) this.agents.get(id)!.brain = clone(brain)
         this.dynamicBindings = bindings; this.clockMs = clockMs; this.revision++; appliedRevision = this.revision; applied = true
       },

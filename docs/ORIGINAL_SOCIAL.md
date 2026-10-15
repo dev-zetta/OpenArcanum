@@ -112,6 +112,11 @@ Restore validates source/content identity, ledger agreement, closed encounter
 slots, AI membership and placement before commit. Older schemas/rules reject;
 transient conversation pages are reopened after load.
 
+The player and opted-in NPCs restore through one checked placement batch. A
+source-region regression now saves both the PC and Sogg in the adjacent sector
+and verifies reciprocal sector membership after a fresh-host load; separate
+PC/NPC sector-map candidates previously overwrote the PC's registration.
+
 Active original followers block both authored exits and script teleports before
 map transfer. The transfer API preserves identity and cancels old navigation,
 but cross-map follower placement and checkpoint orchestration are unfinished.
@@ -140,10 +145,16 @@ restoration. Saved social state and the purchased character match after a
 fresh application/host load. An observer sees no private dialogue payloads.
 The final native Sogg and character-creation runs report no application
 errors or failed requests; the latter also exercises the owned travel loop.
-The earlier standalone travel witness remains a separate baseline. The complete 1,387-test regression suite, 116 UI
+The earlier standalone travel witness remains a separate baseline. The complete 1,425-test regression suite, 116 UI
 cases / 1,000 assertions and production build pass. Regressions
 cover mixed-owner conversation exclusion and definitive expired Close tokens;
 uncertain acknowledgements remain failures without automatic replay.
 Private reports are under `local-data/test-results/2026-10-14-live-sogg/`.
+The subsequent atomic-placement delivery is verified under
+`local-data/test-results/2026-10-15-party-placement/`: 1,425 tests, a production
+build, a native 53-input source Sogg flow across the sector boundary, and the
+native creation/combat/travel loop pass. The 116 rendered UI cases retain their
+preceding witness with unchanged client/UI source. Corpse/Off overlap, multiple
+followers, stale transactions and late rollback have owned regressions.
 These checks do not establish original Wine behavior parity or other campaign
 paths.

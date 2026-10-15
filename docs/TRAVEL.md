@@ -33,10 +33,38 @@ The [live original Sogg slice](DIALOGUE_QUESTS.md#original-sogg-conversation)
 supports local recruitment and same-map Follow/Wait, but active original
 followers currently block travel. Both authored exits and original script
 teleports reject before committing map, inventory, social or AI changes.
-Follower placement, cross-map Follow and restoration across a follower transfer
+Arrival formation, cross-map Follow and restoration across a follower transfer
 remain unfinished; an existing follower is never silently left behind or
 replaced. The owned Travel workshop's player/item transitions retain their
 existing behavior.
+
+## Atomic placement and follower transfer groundwork
+
+`preparePartyPlacement` stages the same PC/NPC instances, their map/coordinates,
+tile buckets and sector registries together. It clones each affected registry
+once, removes all origins before adding destinations, and preserves unrelated
+entries and exact rollback descriptors. Preparation, apply and rollback reject
+stale identities or changed registry contents; no legacy movement/event hooks
+run during the commit. Formation and candidate collision remain host policy. Distinct destinations
+are the default; validated checkpoints explicitly permit overlapping
+nonblocking corpses/Off actors after authoritative collision/life validation.
+
+All checkpoint loads now use one such batch for the player and opted-in NPCs.
+AI restores validate the externally placed instances before changing brains.
+This fixes separately prepared sector-map clones losing the player's membership
+when both the PC and Sogg restore across the same sector boundary. The actual
+original-region witness saves both actors in the adjacent sector and verifies
+fresh-host reciprocal registration, waiting state and character purchases.
+No checkpoint layout changed; schema 16 / rules v22 remain current.
+
+`AuthorityAi.prepareFollowerTransfers` adds a batch registry transaction for
+several existing followers, including same-map relocation. It captures each
+participating service once, cancels transferred navigation, preserves immutable
+home/identity and untouched tasks, and leaves service clocks for the normal tick.
+The single-follower API delegates to it. These are internal foundations:
+world-wide catalog wiring, safe arrival formation, migrated save partitions and
+client relocation still need implementation. Active-follower travel guards
+remain enabled.
 
 ## Original evidence and limits
 

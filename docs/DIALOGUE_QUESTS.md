@@ -119,7 +119,7 @@ restore of waiting state, met memory and the purchased build. It accelerates
 authoritative approaches and the game clock. A separate native Linux run passes
 the same source recruitment/lifecycle path, rendered walking, private Close
 and fresh-host restoration without application errors or failed requests. The
-complete 1,387-test regression suite, 116 UI cases and production build pass,
+complete 1,425-test regression suite, 116 UI cases and production build pass,
 with regressions for mixed-owner exclusion and expired Close
 capabilities. Original Wine behavior parity remains unestablished.
 
