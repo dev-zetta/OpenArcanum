@@ -33,19 +33,19 @@ async function fixture(t: import('node:test').TestContext) {
     clearInterval(server.timer); server.timer = null
     const observed: unknown[] = []
     async function connect(role: 'owner' | 'observer') {
-      const client = io(session.url, { auth: { version: 5, token: role === 'owner' ? session.ownerToken : session.observerToken },
+      const client = io(session.url, { auth: { version: 6, token: role === 'owner' ? session.ownerToken : session.observerToken },
         transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true })
       clients.push(client)
       if (role === 'observer') client.on('authority:snapshot', value => observed.push(value))
       await new Promise<void>((resolve, reject) => { client.once('connect', resolve); client.once('connect_error', reject); client.connect() })
-      const joined = await client.timeout(3000).emitWithAck('authority:join', { version: 5 })
+      const joined = await client.timeout(3000).emitWithAck('authority:join', { version: 6 })
       assert.equal(joined.ok, true)
       return client
     }
     const owner = await connect('owner'), observer = await connect('observer')
     let id = 0
     const command = (type: string, fields: object = {}, client = owner) => client.timeout(3000).emitWithAck('authority:command',
-      { version: 5, id: ++id, actorId: '0', type, ...fields })
+      { version: 6, id: ++id, actorId: '0', type, ...fields })
     const change = (type: string, fields: object = {}, client = owner) => command(type, { expectedRevision: server.revision, ...fields }, client)
     const approach = async () => {
       const result = await command('use', { targetId: ARMORY_ID })
@@ -159,8 +159,8 @@ test('equipment checkpoints restore across fresh hosts and reject loadouts contr
   await f.change('combat-mode', { enabled: true })
   assert.equal((await f.command('save')).ok, true)
   const document = JSON.parse(await fs.readFile(context.checkpointPath, 'utf8'))
-  assert.equal(document.version, 18)
-  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v24')
+  assert.equal(document.version, 19)
+  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v25')
   const equipment = f.server.equipment.view(), ownership = f.server.ownership.checkpointStates(), appearance = pose(f.server)
   await f.server.stop()
   const fresh = await context.start()

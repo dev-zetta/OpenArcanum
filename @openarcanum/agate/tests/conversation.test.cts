@@ -47,7 +47,7 @@ async function fixture(t: import("node:test").TestContext, modify?) {
     await server.loadWorld()
     const owner = { data: { joined: true, role: 'owner' } }
     const command = (type, extra = {}, socket = owner) => server.command(socket, {
-      version: 5, id: server.lastCommandId + 1, actorId: '0', type, ...extra,
+      version: 6, id: server.lastCommandId + 1, actorId: '0', type, ...extra,
     })
     const finish = () => server.advanceMovement(performance.now() + 120000)
     const use = targetId => {
@@ -139,7 +139,7 @@ test('accept and currently held pebble completion each commit once without consu
   const completedRevision = server.revision
   assert.equal(reply(page, 'show').code, 'CONVERSATION_EXPIRED')
   assert.equal(server.revision, completedRevision)
-  const publicState = JSON.stringify(server.getSnapshot())
+  const publicState = JSON.stringify({ ...server.getSnapshot(), itemLifecycle: undefined })
   for (const privateValue of [GROUND_ITEM_ID, QUEST_ID, QUEST_TITLE, page.text, 'completedText', 'journal', 'options', 'conversationId'] as const) {
     assert.equal(publicState.includes(privateValue), false, privateValue)
   }
@@ -294,8 +294,8 @@ test('checkpoint stores fixed quest states without dialogue tokens and restores 
   const completed = journal()
   assert.equal((await command('save')).ok, true)
   const bytes = await fs.readFile(checkpointPath, 'utf8'), document = JSON.parse(bytes)
-  assert.equal(document.version, 18)
-  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v24')
+  assert.equal(document.version, 19)
+  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v25')
   assert.deepEqual(document.quests, [{ id: QUEST_ID, status: 'completed' }])
   for (const value of ['conversationId', 'options', 'speaker', QUEST_TITLE] as const) assert.equal(bytes.includes(value), false, value)
   await server.stop()

@@ -52,7 +52,7 @@ async function setup(t: import("node:test").TestContext, mutate?) {
     servers.push(server)
     const session = await server.start()
     async function connect(role = 'owner') {
-      const socket = io(session.url, { auth: { version: 5, token: role === 'owner' ? session.ownerToken : session.observerToken },
+      const socket = io(session.url, { auth: { version: 6, token: role === 'owner' ? session.ownerToken : session.observerToken },
         transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true, timeout: 2000 })
       const client = { socket, snapshots: [] }
       clients.push(client)
@@ -67,9 +67,9 @@ async function setup(t: import("node:test").TestContext, mutate?) {
   return { dataPath, start, ...(await start()) }
 }
 
-const join = client => client.socket.timeout(3000).emitWithAck('authority:join', { version: 5 })
+const join = client => client.socket.timeout(3000).emitWithAck('authority:join', { version: 6 })
 const command = (client, id, type, data = {}) => client.socket.timeout(3000).emitWithAck('authority:command',
-  { version: 5, id, actorId: '0', type, ...data })
+  { version: 6, id, actorId: '0', type, ...data })
 const pickup = (client, id, revision, changes = {}) => command(client, id, 'pickup',
   { targetId: GROUND_ITEM_ID, expectedRevision: revision, ...changes })
 const drop = (client, id, revision, changes = {}) => command(client, id, 'drop',
@@ -78,7 +78,7 @@ const actor = snapshot => snapshot.actors.find(value => value.id === '0')
 function rejection(result, code: string, id?: number) {
   assert.equal(result.ok, false)
   assert.equal(result.code, code)
-  assert.equal(result.version, 5)
+  assert.equal(result.version, 6)
   if (id !== undefined) assert.equal(result.id, id)
   assert.ok(Number.isSafeInteger(result.revision))
   assert.equal(typeof result.message, 'string')
@@ -98,7 +98,7 @@ function publicState(snapshot) {
     assert.equal(value.includes(`"${key}":`), false, `public state exposed ${key}`)
   }
   if (!snapshot.groundItems.length) {
-    assert.equal(value.includes(GROUND_ITEM_ID), false, 'a held pebble identity is absent even from public completion summaries')
+    assert.equal(JSON.stringify({ ...snapshot, itemLifecycle: undefined }).includes(GROUND_ITEM_ID), false, 'a held pebble identity is absent even from public completion summaries')
     assert.equal(value.includes(GROUND_ITEM_LABEL), false, 'a held pebble name is absent from public state')
   }
 }
@@ -172,8 +172,8 @@ test('socket ground pickup and drop conserve one identity across public floors, 
     const savedLocation = actor(context.server.getSnapshot()).location
     assert.equal((await command(owner, 15, 'save')).ok, true)
     const saved = JSON.parse(await fs.readFile(path.join(context.dataPath, 'saves/local-checkpoint.json'), 'utf8'))
-    assert.equal(saved.version, 18)
-    assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v24')
+    assert.equal(saved.version, 19)
+    assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v25')
     assert.deepEqual(saved.ownership.items.find(item => item.id === GROUND_ITEM_ID),
       { id: GROUND_ITEM_ID, parent: null, groundLocation: savedLocation })
     assert.deepEqual(await fs.readFile(path.join(context.dataPath, GROUND_ITEM_ID)), bytes, 'world transfers do not rewrite authored assets')

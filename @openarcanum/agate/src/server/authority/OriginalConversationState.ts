@@ -17,6 +17,11 @@ import type ScriptEngine from '../../shared/scripting/ScriptEngine'
 import type { OriginalFollowerOrder } from './OriginalFollowerPolicy'
 
 interface SocialFlags { readonly id: string; readonly npcFlags: number; readonly critterFlags2: number }
+interface PendingFlags {
+  readonly before: readonly SocialFlags[]
+  readonly flags: { id: string; npcFlags: number; critterFlags2: number }[]
+  prepared?: PreparedScriptParticipant
+}
 export interface OriginalConversationSnapshot {
   readonly version: 1; readonly party: PartySnapshot; readonly reaction: OriginalReactionSnapshot; readonly flags: readonly SocialFlags[]
 }
@@ -26,12 +31,14 @@ interface Options {
   clockMs(): number
   areaId(entity: AuthorityEntity): number
   npcName(id: string): string
+  inventoryNames?(id: string, script?: ScriptTransactionDraft): readonly number[]
   prepareFollowers(party: PartySnapshot, script: ScriptTransactionDraft, orders: readonly OriginalFollowerOrder[]): readonly PreparedScriptParticipant[]
 }
 const NPC_MEMBERSHIP = 8 | 32 | 1024
+const NPC_CHECK_WIELD = 64
 const NPC_MUTABLE = NPC_MEMBERSHIP | 16 | 65536
 const CRITTER_MUTABLE = 0x01000000
-const npcBits = [[8, 'AiWaitHere'], [16, 'AiSpreadOut'], [32, 'Jilted'], [1024, 'ForcedFollower'], [65536, 'CheckLeader']] as const
+const npcBits = [[8, 'AiWaitHere'], [16, 'AiSpreadOut'], [32, 'Jilted'], [64, 'CheckWield'], [1024, 'ForcedFollower'], [65536, 'CheckLeader']] as const
 function unsupported(detail: string): never { throw new Error(`Unsupported original social state: ${detail}`) }
 const u32 = (value: unknown): value is number => integer(value) && value >= 0 && value <= 0xffffffff
 
@@ -42,6 +49,7 @@ export default class OriginalConversationState implements OriginalConversationWo
   readonly party: PartyMembership
   readonly reaction: OriginalReaction
   private flags: readonly SocialFlags[]
+  private readonly pendingFlags = new WeakMap<ScriptTransactionDraft, PendingFlags>()
   private readonly initialParty: PartySnapshot
   private readonly initialReaction: OriginalReactionSnapshot
   private readonly entities: ReadonlyMap<string, AuthorityEntity>
@@ -124,7 +132,8 @@ export default class OriginalConversationState implements OriginalConversationWo
       packet: { reactionThreshold: values[5]!, tooGoodTolerance: values[6]!, tooBadTolerance: values[7]!, joinLevelOffset: values[8]! },
       existingLeaderCharisma: party.leaderId(id) === null ? null : pc[7]!, mindControlled: false, controllerId: null }
   }
-  private inventoryNames(id: string): readonly number[] {
+  private inventoryNames(id: string, script?: ScriptTransactionDraft): readonly number[] {
+    if (this.options.inventoryNames) return this.options.inventoryNames(id, script)
     const entity = this.entity(id), ownership = validateOwnership(this.options.map, entity)
     if (ownership.code !== undefined) unsupported(ownership.message)
     return ownership.items.map(item => {
@@ -150,10 +159,72 @@ export default class OriginalConversationState implements OriginalConversationWo
     }
     return values
   }
+  private prepareFlagWrites(flags: readonly SocialFlags[]): PreparedScriptParticipant {
+    const values: OwnWrite[] = [[this, 'flags', flags], ...this.flagWrites(flags)]
+    const writes = values.map(([object, key, value]) => ({ object, key, value,
+      previous: Object.getOwnPropertyDescriptor(object, key), before: (object as Record<PropertyKey, unknown>)[key] }))
+    const sets = new Map<Set<unknown>, readonly unknown[]>()
+    for (const row of writes) for (const value of [row.before, row.value]) if (value instanceof Set && !sets.has(value)) sets.set(value, [...value])
+    const transaction = prepareOwnWrites(values)
+    const descriptorEquals = (a: PropertyDescriptor | undefined, b: PropertyDescriptor | undefined) => a === undefined || b === undefined ? a === b :
+      a.value === b.value && a.get === b.get && a.set === b.set && a.writable === b.writable && a.configurable === b.configurable && a.enumerable === b.enumerable
+    const check = (after: boolean) => {
+      for (const row of flags) this.entity(row.id)
+      for (const row of writes) {
+        const expected = after ? { value: row.value, writable: true, configurable: true, enumerable: row.previous?.enumerable ?? true } : row.previous
+        if (!descriptorEquals(Object.getOwnPropertyDescriptor(row.object, row.key), expected) ||
+          (row.object as Record<PropertyKey, unknown>)[row.key] !== (after ? row.value : row.before)) unsupported('superseded instance flag transaction')
+      }
+      for (const [set, entries] of sets) {
+        const actual = [...set]
+        if (actual.length !== entries.length || actual.some((value, index) => value !== entries[index])) unsupported('mutated instance flag contents')
+      }
+    }
+    let applied = false, finished = false
+    return { apply: () => {
+      if (applied || finished) unsupported('replayed instance flag transaction')
+      check(false); transaction.apply(); applied = true
+    }, rollback: () => {
+      if (!applied) { finished = true; return }
+      check(true); transaction.rollback(); applied = false; finished = true
+    } }
+  }
   leaderId(id: string) { return this.party.leaderId(id) }
   isJilted(id: string) { return this.party.isJilted(id) }
+  private flagCandidate(script: ScriptTransactionDraft): PendingFlags {
+    let state = this.pendingFlags.get(script)
+    if (state) {
+      if (state.prepared) unsupported('sealed flag draft')
+      return state
+    }
+    state = { before: this.flags, flags: this.flags.map(row => ({ ...row })) }
+    this.pendingFlags.set(script, state)
+    const pending = state
+    script.enlist({ apply: () => {
+      if (!pending.prepared || this.flags !== pending.before) unsupported('unsealed or superseded flag draft')
+      pending.prepared.apply()
+    }, rollback: () => pending.prepared?.rollback() })
+    return state
+  }
+  /** Inventory removal and dialogue effects share one instance flag write.
+   * Preparing two independent _set replacements would lose one of the bits. */
+  stageNpcCheckWield(id: string, script: ScriptTransactionDraft): void {
+    if (this.entity(id).base.type !== 'Npc') unsupported('CheckWield requires an NPC holder')
+    const row = this.flagCandidate(script).flags.find(row => row.id === id)
+    if (!row) unsupported('unregistered CheckWield holder')
+    row.npcFlags = (row.npcFlags | NPC_CHECK_WIELD) >>> 0
+  }
+  finalizeDraft(script: ScriptTransactionDraft): void {
+    const state = this.pendingFlags.get(script)
+    if (!state) return
+    if (state.prepared || this.flags !== state.before) unsupported('superseded flag preparation')
+    state.prepared = this.prepareFlagWrites(Object.freeze(state.flags.map(row => Object.freeze({ ...row }))))
+  }
+  checkpointCheckWield(removedNpcHolders: ReadonlySet<string>): ReadonlyMap<string, boolean> {
+    return new Map(this.flags.map(row => [row.id, !!(originalSocialInt(this.source(row.id), 'NPC_FLAGS') & NPC_CHECK_WIELD) || removedNpcHolders.has(row.id)]))
+  }
   snapshot(): OriginalConversationSnapshot { return { version: 1, party: this.party.snapshot(), reaction: this.reaction.snapshot(), flags: this.flags } }
-  prepareRestore(value: unknown) {
+  prepareRestore(value: unknown, checkWield?: ReadonlyMap<string, boolean>) {
     if (!exactKeys(value, ['version', 'party', 'reaction', 'flags']) || value.version !== 1 || !Array.isArray(value.flags) || value.flags.length !== this.flags.length) unsupported('checkpoint shape')
     const party = this.party.prepareRestore(value.party), reaction = this.reaction.prepareRestore(value.reaction)
     // Unreviewed actors cannot acquire synthetic saved memberships or timers
@@ -168,13 +239,14 @@ export default class OriginalConversationState implements OriginalConversationWo
     const flags: SocialFlags[] = value.flags.map((row: unknown, index: number) => {
       const baseline = this.flags[index]!
       if (!exactKeys(row, ['id', 'npcFlags', 'critterFlags2']) || row.id !== baseline.id || !u32(row.npcFlags) || !u32(row.critterFlags2) ||
-        ((row.npcFlags ^ baseline.npcFlags) & ~(this.targets.has(baseline.id) ? NPC_MUTABLE : 0)) !== 0 || ((row.critterFlags2 ^ baseline.critterFlags2) & ~(this.targets.has(baseline.id) ? CRITTER_MUTABLE : 0)) !== 0) unsupported('checkpoint flag profile')
+        ((row.npcFlags ^ baseline.npcFlags) & ~((this.targets.has(baseline.id) ? NPC_MUTABLE : 0) | (checkWield?.has(baseline.id) ? NPC_CHECK_WIELD : 0))) !== 0 || ((row.critterFlags2 ^ baseline.critterFlags2) & ~(this.targets.has(baseline.id) ? CRITTER_MUTABLE : 0)) !== 0) unsupported('checkpoint flag profile')
+      if (checkWield?.has(baseline.id) && !!(row.npcFlags & NPC_CHECK_WIELD) !== checkWield.get(baseline.id)) unsupported('checkpoint inventory/CheckWield disagreement')
       const member = party.candidate.members.find(member => member.id === row.id)!
       if (!!(row.npcFlags & 8) !== (member.state === 'waiting') || !!(row.npcFlags & 32) !== member.jilted || !!(row.npcFlags & 1024) !== member.forcedFollower) unsupported('checkpoint party/flag disagreement')
       return Object.freeze({ id: row.id as string, npcFlags: row.npcFlags, critterFlags2: row.critterFlags2 })
     })
     if (reaction.candidate.npcs.some(row => row.slots[0]!.pcId !== null)) unsupported('checkpoint contains an unclosed private conversation')
-    const writes = prepareOwnWrites([[this, 'flags', Object.freeze(flags)], ...this.flagWrites(flags)])
+    const writes = this.prepareFlagWrites(Object.freeze(flags))
     return { party: party.candidate, participants: [party, reaction, writes] as readonly PreparedScriptParticipant[] }
   }
   private prepareState(party: PartyMembershipDraft, reaction: OriginalReactionDraft, flags: { id: string; npcFlags: number; critterFlags2: number }[], script: ScriptTransactionDraft, orders: readonly OriginalFollowerOrder[] = []) {
@@ -184,9 +256,9 @@ export default class OriginalConversationState implements OriginalConversationWo
       row.npcFlags = ((row.npcFlags & ~NPC_MEMBERSHIP) | (member.state === 'waiting' ? 8 : 0) | (member.jilted ? 32 : 0) | (member.forcedFollower ? 1024 : 0)) >>> 0
     }
     for (const effect of reaction.effects()) { const row = flags.find(row => row.id === effect.npcId)!; row.npcFlags = (row.npcFlags | effect.npcFlagsOr) >>> 0; row.critterFlags2 = (row.critterFlags2 | effect.critterFlags2Or) >>> 0 }
-    const writes = prepareOwnWrites([[this, 'flags', Object.freeze(flags.map(row => Object.freeze(row)))], ...this.flagWrites(flags)])
+    if (flags !== this.flagCandidate(script).flags) unsupported('unshared flag candidate')
     const followers = !orders.length && JSON.stringify(candidate) === JSON.stringify(this.party.snapshot()) ? [] : this.options.prepareFollowers(candidate, script, orders)
-    return [party.prepare(), reaction.prepare(), writes, ...followers]
+    return [party.prepare(), reaction.prepare(), ...followers]
   }
   dueWaits(): readonly string[] { return this.party.dueWaits(this.options.clockMs()) }
   /** The authority invokes this after advancing its saved game clock, even
@@ -203,7 +275,7 @@ export default class OriginalConversationState implements OriginalConversationWo
           if (failure) unsupported(failure.message)
         }
         for (const effect of party.effects) reaction.adjust(effect.npcId, effect.leaderId, effect.delta, this.adjustFacts(effect.npcId, party))
-        for (const participant of this.prepareState(party, reaction, this.flags.map(row => ({ ...row })), script)) script.enlist(participant)
+        for (const participant of this.prepareState(party, reaction, this.flagCandidate(script).flags, script)) script.enlist(participant)
       }, { scriptId: 'engine:original-party', line: 0, operation: 'expireWaits' })
       transaction.commit(); transaction.flushEffects(); return true
     } catch (error) { reaction.discard(); throw error }
@@ -211,7 +283,7 @@ export default class OriginalConversationState implements OriginalConversationWo
   draft(actor: AuthorityEntity, script: ScriptTransactionDraft): OriginalConversationWorldDraft {
     if (actor !== this.options.player) unsupported('only the registered player may prepare a social transaction')
     const party = this.party.draft(), reaction = this.reaction.draft(), pcId = actor.id
-    const flags = this.flags.map(row => ({ ...row }))
+    const flags = this.flagCandidate(script).flags
     const orders: OriginalFollowerOrder[] = []
     let open = true
     const check = (id: string) => { if (!open || !this.targets.has(id)) unsupported('expired draft or unreviewed target'); this.npcStats(id); this.pcStats() }
@@ -219,7 +291,7 @@ export default class OriginalConversationState implements OriginalConversationWo
       check(id); const pc = this.pcStats(), followers = this.followers(party)
       return { intelligence: pc[4]!, gender: pc[26] as 0 | 1, charisma: pc[7]!, reaction: reaction.reaction(id, pcId, this.reactionFacts(id)),
         dialogueFlags, met: reaction.met(id, pcId), waiting: party.member(id)!.state === 'waiting', raceIndex: pc[27]!, areaId: this.options.areaId(this.entity(id)),
-        pcAndFollowerItemNames: [pcId, ...followers].flatMap(follower => this.inventoryNames(follower)), npcAndSubstituteItemNames: this.inventoryNames(id),
+        pcAndFollowerItemNames: [pcId, ...followers].flatMap(follower => this.inventoryNames(follower, script)), npcAndSubstituteItemNames: this.inventoryNames(id, script),
         activeFollowers: followers.map(follower => ({ nameId: originalSocialInt(this.source(follower), 'NAME'), mindControlled: false })) }
     }
     const greeting = (id: string): OriginalDialogueGreetingFacts => {

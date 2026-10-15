@@ -47,6 +47,11 @@ export interface PresentationApi {
 export interface ServerGameApi {
   readonly actions: { readonly [Name in ActionName]: (...args: ScriptOperand[]) => void }
   readonly conditions: { readonly [Name in ConditionName]: (...args: ScriptOperand[]) => boolean }
+  /** High-level object lifecycle; the host stages inventory and tombstones in
+   * the same script transaction. A null target/owner is a no-op. */
+  destroy(target: ScriptObject | null): void
+  destroyItemNamed(nameId: number, owner: ScriptObject | null): void
+  isDestroyed(target: ScriptObject | null): boolean
   toggleOff(target: ScriptObject, off?: boolean): void
   isOff(target: ScriptObject): boolean
   isNamed(target: ScriptObject, nameId: number): boolean
@@ -155,6 +160,9 @@ export interface ScriptAttachmentReference { readonly id: string; readonly scrip
 /** Revoked when synchronous preparation finishes. This is a trusted host API,
  * never a client capability or a mutable script-snapshot reference. */
 export interface ScriptTransactionDraft {
+  /** Current staged binding, including a removal/replacement made by an earlier
+   * nested hook. Never consult a live-only binding to choose the next hook. */
+  attachmentBinding(id: string): Readonly<ScriptAttachmentReference> | null
   attachmentFlag(binding: ScriptAttachmentReference, index: number): 0 | 1
   setAttachmentFlag(binding: ScriptAttachmentReference, index: number, value: 0 | 1): void
   /** Inclusive, saved world RNG; failed dialogue preparation discards it. */
@@ -162,8 +170,17 @@ export interface ScriptTransactionDraft {
   invoke(invocation: ScriptInvocation): boolean
   enlist(participant: PreparedScriptParticipant): void
 }
+export interface ScriptItemLifecycle {
+  destroy(targetId: string | null, draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): void
+  destroyNamed(nameId: number, ownerId: string | null, draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): void
+  isDestroyed(id: string, draft?: ScriptTransactionDraft): boolean
+}
 export interface ScriptHost {
-  getObject(id: string): ScriptObject | null
+  /** Identity remains registered after destruction; draft reads expose staged
+   * pose/lifecycle changes to nested hooks without mutating the live world. */
+  getObject(id: string, draft?: ScriptTransactionDraft): ScriptObject | null
+  /** Ownership/lifecycle service is the sole persistent destruction truth. */
+  items?: ScriptItemLifecycle
   isOff(id: string): boolean
   isNamed?(id: string, nameId: number): boolean
   party?: {

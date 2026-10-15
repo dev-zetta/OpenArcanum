@@ -10,15 +10,16 @@ let Ai: typeof AuthorityAi
 let create: typeof import('../dist-types/server/authority/AuthorityServer')['createAuthorityServer']
 let bind: typeof import('../dist-types/server/authority/AuthorityWorldScope')['bindAuthorityWorld']
 let prepareWrites: typeof import('../dist-types/server/authority/InventoryOwnership')['prepareOwnWrites']
+let Sectors: typeof import('../dist-types/server/authority/AuthoritySectorPlacement')['default']
 before(async () => {
   const root = path.resolve(__dirname, '../../..'), { build } = await import('esbuild')
-  const result = await build({ stdin: { contents: "export {createAuthorityServer as create} from './server/authority/AuthorityServer'; export {default as Ai} from './server/authority/AuthorityAi'; export {bindAuthorityWorld as bind} from './server/authority/AuthorityWorldScope'; export {prepareOwnWrites as prepareWrites} from './server/authority/InventoryOwnership';",
+  const result = await build({ stdin: { contents: "export {createAuthorityServer as create} from './server/authority/AuthorityServer'; export {default as Ai} from './server/authority/AuthorityAi'; export {bindAuthorityWorld as bind} from './server/authority/AuthorityWorldScope'; export {prepareOwnWrites as prepareWrites} from './server/authority/InventoryOwnership'; export {default as Sectors} from './server/authority/AuthoritySectorPlacement';",
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'checkpoint-party-placement.ts' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false })
   const compiled = new Module(__filename + '.bundle.cjs', module) as InstanceType<typeof Module> & { _compile(source: string, file: string): void }
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(result.outputFiles[0]!.text, compiled.filename)
-  Ai = compiled.exports.Ai; create = compiled.exports.create; bind = compiled.exports.bind; prepareWrites = compiled.exports.prepareWrites
+  Ai = compiled.exports.Ai; create = compiled.exports.create; bind = compiled.exports.bind; prepareWrites = compiled.exports.prepareWrites; Sectors = compiled.exports.Sectors
 })
 type Candidate = Parameters<AuthorityServer['applyCheckpoint']>[0]
 interface Sector { entities: Map<string, AuthorityEntity> }
@@ -84,7 +85,7 @@ function fixture(world: boolean, scriptFault = false) {
   Object.assign(server, { map: home.map, player: pc, ai: ais[0], aiDoors: doorServices[0], companions: oldCompanions,
     travel: world ? {} : null, doors: { states: new Map() }, scriptEpoch: 4, scriptSequence: 9, scriptEffects: oldEffects,
     mapEpoch: 3, scriptTickAt: 123, movement, lastCommand: { id: 17, type: 'move', status: 'accepted' },
-    scripts: { restore(prepared: Candidate['scripts']) { prepared.transaction.commit() } },
+    scripts: { restore(prepared: Candidate['scripts']) { prepared.transaction.commit() }, rollbackRestore(prepared: Candidate['scripts']) { prepared.transaction.rollback() } },
   })
   for (const [index, selected] of geometries.entries()) {
     server.maps.set(selected.map.id!, selected.map); server.ais.set(selected.map.id!, ais[index]!)
@@ -95,7 +96,7 @@ function fixture(world: boolean, scriptFault = false) {
   }, 80)
   const destination = away ?? home
   const transaction = (key: string): Transaction => prepareWrites([[ledger, key, { key, state: 'restored' }]])
-  const candidate = { map: destination.map, worldAi, location: { x: 64, y: 5 }, doors: new Map(),
+  const candidate = { sectors: new Sectors(), map: destination.map, worldAi, location: { x: 64, y: 5 }, doors: new Map(),
     ownership: transaction('ownership'), quests: transaction('quests'), progression: transaction('progression'), combat: transaction('combat'),
     equipment: transaction('equipment'), social: [transaction('social')], scripts: { transaction: scriptTransaction },
   } as unknown as Candidate

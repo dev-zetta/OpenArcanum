@@ -58,7 +58,7 @@ async function fixture(t: import('node:test').TestContext, hook?: Hooks, allowed
   const owner = { data: { joined: true, role: 'owner' } }
   return { server, actor, publications, door: server.doors.states.get(DOOR_ID)!,
     ticks(count = 1) { for (let i = 0; i < count; i++) server.advanceSimulation(server.scriptTickAt + 250) },
-    command(type: string, fields: object = {}) { return server.command(owner, { version: 5, id: server.lastCommandId + 1, actorId: '0', type, ...fields }) },
+    command(type: string, fields: object = {}) { return server.command(owner, { version: 6, id: server.lastCommandId + 1, actorId: '0', type, ...fields }) },
     besideDoor() { const state = server.ai.snapshot(); state.brains[0].location = [7, 5]; server.ai.prepareRestore(state, state.clockMs).apply() },
     open() { return server.aiDoors.ensureOpen(actor, { id: DOOR_ID, location: [6, 5] }) } }
 }
@@ -151,7 +151,7 @@ test('autonomous opening publishes a world mutation without a player command and
     if (brain.pendingDoor) { pending = f.server.createCheckpoint(); break }
   }
   assert.ok('maps' in pending.ai)
-  assert.ok(pending); assert.equal(pending.version, 18); assert.equal(pending.ai.version, 2); assert.equal(pending.ai.maps[0].state.version, 4)
+  assert.ok(pending); assert.equal(pending.version, 19); assert.equal(pending.ai.version, 2); assert.equal(pending.ai.maps[0].state.version, 4)
   assert.equal(f.door.open, false); assert.equal(f.server.lastCommandId, commandId)
   assert.equal(f.server.mutationRevision, initialFloor, 'approach poses do not expire unrelated views')
   f.ticks(); assert.equal(f.door.open, true); assert.ok(f.server.mutationRevision > initialFloor)

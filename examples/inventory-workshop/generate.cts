@@ -23,6 +23,7 @@ const PRIZE_ID = `${PREFIX}/Generic/owned-workshop-prize.json`
 const PRIZE_LABEL = 'Workshop keepsake'
 const GROUND_ITEM_ID = `${PREFIX}/Generic/owned-workshop-pebble.json`
 const GROUND_ITEM_LABEL = 'Workshop pebble'
+const RECYCLER_ID = `${PREFIX}/Scenery/owned-workshop-recycler.json`
 const BALLAST_BOX_ID = `${PREFIX}/Container/owned-workshop-ballast-box.json`
 const BALLAST_ID = `${PREFIX}/Generic/owned-workshop-ballast.json`
 const BALLAST_LABEL = 'Workshop ballast'
@@ -287,7 +288,8 @@ function buildFiles() {
   const files = new Map<string, Buffer>()
   const json = (name: string, data: unknown) => files.set(name, Buffer.from(`${JSON.stringify(data, null, 2)}\n`))
   const visual = (current: object) => ({ classes: { current }, render: { flags: [] } })
-  const base = (type: string, prototype: number, flags: string[] = []) => ({ type, prototype, flags, location: [0, 0], offset: [0, 0] })
+  const base = (type: string, prototype: number, flags: string[] = []) => ({ type, prototype, flags, location: [0, 0], offset: [0, 0],
+    ...(['Generic', 'Key', 'Weapon', 'Armor'].includes(type) ? { nameIndex: prototype } : {}) })
   const critterVisual = { type: 'Critter', race: 'Workshop', gender: 'Male', armor: 'Coat',
     shield: 'None', weapon: 'Unarmed', animation: 'Stand', stage: 'South', frame: 0 }
   json('Prototypes/Pc/900001.json', { Base: base('Pc', 900001),
@@ -311,7 +313,7 @@ function buildFiles() {
     Key: { keyId: LOCK_KEY_ID } })
   json('Prototypes/Generic/900006.json', { Base: { ...base('Generic', 900006, ['Inventory', 'NoBlock']), descIndex: 9006 },
     Item: { flags: [], weight: 1, worth: 0, invLocation: 0, magicTechComplexity: 0 } })
-  json('Prototypes/Generic/900007.json', { Base: { ...base('Generic', 900007, ['NoBlock']), descIndex: 9007 },
+  json('Prototypes/Generic/900007.json', { Base: { ...base('Generic', 900007, ['NoBlock']), descIndex: 9007, nameIndex: 9007 },
     Item: { flags: [], weight: 1, worth: 0, invLocation: 0, magicTechComplexity: 0,
       groundTransferSupported: true },
     Visual: visual({ type: 'Item', category: 'Workshop', subcat: 'Base', number: 0,
@@ -364,9 +366,13 @@ function buildFiles() {
   json(TOKEN_ID, { Base: { prototype: 900003, location: [6, 4] }, Item: { parent: BOX_ID, invLocation: 7 } })
   json(DOOR_ID, { Base: { prototype: 900004, location: [8, 4] } })
   json(SCRIPTED_DOOR_ID, { Base: { prototype: 900004, location: [11, 5] } })
+  json('Prototypes/Scenery/900015.json', { Base: base('Scenery', 900015, ['NoBlock']),
+    Scenery: { flags: [] }, Visual: visual({ type: 'Container', category: 'Workshop', name: 'Box', stage: 'North', frame: 0 }) })
+  json(RECYCLER_ID, { Base: { prototype: 900015, location: [6, 7] } })
   json('rules/ScriptModule.json', { format: 'openarcanum-script-module', version: 1, manifest: 'scripts/manifest.json' })
   json('rules/ScriptBindings.json', { format: 'openarcanum-script-bindings', version: 1, objects: {
-    [SCRIPTED_DOOR_ID]: { 1: { scriptId: 'workshop:door', flags: 0, counters: [0, 0, 0, 0] } }
+    [SCRIPTED_DOOR_ID]: { 1: { scriptId: 'workshop:door', flags: 0, counters: [0, 0, 0, 0] } },
+    [RECYCLER_ID]: { 1: { scriptId: 'lifecycle:recycler', flags: 0, counters: [0, 0, 0, 0] } }
   } })
   json(KEY_BOX_ID, { Base: { prototype: 900002, location: [3, 7] },
     Container: { inventory: [{ id: KEY_ID, slot: 3 }], inventoryIndex: 1 } })
@@ -487,7 +493,7 @@ async function generate(directory = __dirname) {
 
 module.exports = { buildFiles, manifest, generate, MAP_ID, BOX_ID, TOKEN_ID, TOKEN_LABEL, DOOR_ID, SCRIPTED_DOOR_ID,
   KEY_BOX_ID, KEY_ID, LOCKED_DOOR_ID, LOCK_KEY_ID, LOCKED_BOX_ID, PRIZE_ID, PRIZE_LABEL,
-  GROUND_ITEM_ID, GROUND_ITEM_LABEL, NPC_ID, NPC_LABEL, PATROLLER_ID, PATROLLER_PROFILE, PATROLLER_LABEL,
+  GROUND_ITEM_ID, GROUND_ITEM_LABEL, RECYCLER_ID, NPC_ID, NPC_LABEL, PATROLLER_ID, PATROLLER_PROFILE, PATROLLER_LABEL,
   PATROL_WAYPOINTS, CONVERSATION_ID, QUEST_ID, QUEST_TITLE,
   QUEST_EXPERIENCE_REWARD, PROGRESSION_BASELINE, DIRECTIONS, BALLAST_BOX_ID, BALLAST_ID, BALLAST_LABEL, BALLAST_WEIGHT,
   ARMORY_ID, SWORD_ID, AXE_ID, ARMOR_ID, LEATHER_ID, SHIELD_ID, EQUIPMENT_LABELS }

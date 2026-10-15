@@ -54,13 +54,13 @@ function fixture() {
 }
 
 test('close transport submits the exact owner capability intention, without a reply revision or option', async () => {
-  const client = new Client({ protocolVersion: 5 } as any, { onSnapshot() {}, onError() {} })
+  const client = new Client({ protocolVersion: 6 } as any, { onSnapshot() {}, onError() {} })
   const sent: unknown[] = []
   client.socket = { connected: true, timeout: () => ({ emitWithAck: async (name: string, intention: Record<string, unknown>) => {
-    sent.push({ name, intention }); return { ok: true, version: 5, id: intention.id, status: 'completed' }
+    sent.push({ name, intention }); return { ok: true, version: 6, id: intention.id, status: 'completed' }
   } }) } as any
   await client.closeConversation('0', TARGET, 'owned-cap-1')
-  assert.deepEqual(sent, [{ name: 'authority:command', intention: { version: 5, id: 1, actorId: '0', type: 'close-conversation', targetId: TARGET, conversationId: 'owned-cap-1' } }])
+  assert.deepEqual(sent, [{ name: 'authority:command', intention: { version: 6, id: 1, actorId: '0', type: 'close-conversation', targetId: TARGET, conversationId: 'owned-cap-1' } }])
 })
 
 test('own Talk mutation before its private ACK does not supersede entry effects or invent a page', async () => {

@@ -203,8 +203,8 @@ test('teardown while the independent creation read is pending ignores its late a
 
 test('creation opt-in cannot disappear or become malformed in a later snapshot before rendering applies it', () => {
   for (const mode of ['missing', 'malformed']) {
-    const errors = [], accepted = [], client = new engine.AuthorityClient({ protocolVersion: 5 }, { onSnapshot: row => accepted.push(row), onError: error => errors.push(error) })
-    const first = { version: 5, revision: 1, mutationRevision: 1, mapId: 'Travel camp', scriptEpoch: 1, scriptObjects: [], managedNpcs: { version: 1, objects: [] }, npcs: [], actors: [{ id: '0' }], creationRequired: true }
+    const errors = [], accepted = [], client = new engine.AuthorityClient({ protocolVersion: 6 }, { onSnapshot: row => accepted.push(row), onError: error => errors.push(error) })
+    const first = { version: 6, revision: 1, mutationRevision: 1, mapId: 'Travel camp', scriptEpoch: 1, scriptObjects: [], itemLifecycle: { version: 1, objects: [] }, managedNpcs: { version: 1, objects: [] }, npcs: [], actors: [{ id: '0' }], creationRequired: true }
     client.receiveSnapshot(first); assert.equal(accepted.length, 1)
     const next: Omit<typeof first, 'creationRequired'> & { creationRequired?: unknown } = { ...first, revision: 2 }; if (mode === 'missing') delete next.creationRequired; else next.creationRequired = 'yes'
     client.receiveSnapshot(next); assert.equal(accepted.length, 1); assert.equal(client.snapshot, accepted[0]); assert.match(errors[0].message, /creation phase/)

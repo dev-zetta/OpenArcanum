@@ -4,7 +4,7 @@ import type {WebContents} from 'electron'
 const { setTimeout: delay } = require('node:timers/promises') as typeof import('node:timers/promises')
 const { io } = require('socket.io-client') as typeof import('socket.io-client')
 const { TOKEN_LABEL, KEY_BOX_ID, KEY_ID, LOCKED_DOOR_ID, LOCKED_BOX_ID, PRIZE_ID, PRIZE_LABEL,
-  GROUND_ITEM_ID, GROUND_ITEM_LABEL, NPC_ID, QUEST_ID, QUEST_TITLE,
+  GROUND_ITEM_ID, GROUND_ITEM_LABEL, RECYCLER_ID, NPC_ID, QUEST_ID, QUEST_TITLE,
   QUEST_EXPERIENCE_REWARD, BALLAST_BOX_ID, BALLAST_ID, BALLAST_LABEL, BALLAST_WEIGHT } = require('../examples/inventory-workshop/generate.cts')
 const MAP = 'Inventory workshop'
 const BOX = `${MAP}/Sector/0/0/Container/owned-workshop-box.json`
@@ -40,6 +40,16 @@ async function runWorkshopSmoke(contents, { timeout = 60000, testInput = false }
       legacyStats: client?.player?.critter?.stats ?? null,
       characterPending: !!client?.characterRequest,
       nextCommandId: client?.authority?.nextId,
+      itemLifecycle: client?.authorityState?.itemLifecycle,
+      itemReplica: (()=>{
+        const e=client?.ready&&[...client.world.entityManager.entities.values()].find(row=>row.sourcePath===${JSON.stringify(GROUND_ITEM_ID)}),sprite=e?.visual?.classes.current?.sprite;
+        return e?{id:e.sourcePath,mapId:e.map.id,location:[e.base.location.x,e.base.location.y],destroyed:e.base.flags.has('Destroyed'),off:e.base.flags.has('Off'),ground:e.ground,
+          visible:!!sprite?.iso.visible,attached:!!sprite?.iso.parent,eventMode:sprite?.iso.eventMode,
+          tileRegistered:e.map.getTile(e.base.location.x,e.base.location.y)?.Generic?.[e.id]===e,
+          sectorRegistered:e.map.getSectorFromLocation(e.base.location)?.entities.get(e.id)===e,
+          instances:[...client.world.entityManager.entities.values()].filter(row=>row.sourcePath===e.sourcePath).length,
+          same:!globalThis.__workshopLifecycleItem||globalThis.__workshopLifecycleItem===e}:null;
+      })(),
       visibleCharacter: {
         experience: document.querySelector('[data-character-xp]')?.textContent,
         level: document.querySelector('[data-character-level]')?.textContent,
@@ -138,6 +148,7 @@ async function runWorkshopSmoke(contents, { timeout = 60000, testInput = false }
           JSON.stringify(snapshot.groundItems) === JSON.stringify(state.game.authority.groundItems) &&
           JSON.stringify(snapshot.conversationTargets) === JSON.stringify(state.game.authority.conversationTargets),
         'Workshop owner and observer disagree about public door or container state')
+        check(JSON.stringify(snapshot.itemLifecycle) === JSON.stringify(state.itemLifecycle), 'Workshop owner and observer disagree about public item lifecycle')
         return { revision: snapshot.revision, contentsAbsent: true, publicTargetsAgree: true }
       }
       await delay(20)
@@ -159,13 +170,13 @@ async function runWorkshopSmoke(contents, { timeout = 60000, testInput = false }
       JSON.stringify(initial.game.player.location) === '[4,4]' && initial.game.inventory?.known === true && initial.game.inventory.items.length === 0,
     'Workshop startup did not use its own spawn, explicit actor ownership, graphics and GUI mode')
     const session = await evaluate('globalThis.AGate._engine.client.options.authoritySession')
-    observer = io(session.url, { auth: { version: 5, token: session.observerToken },
+    observer = io(session.url, { auth: { version: 6, token: session.observerToken },
       transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true, timeout: 5000 })
     observer.on('authority:snapshot', snapshot => snapshots.push(snapshot))
     await new Promise<void>((resolve, reject) => {
       observer.once('connect', resolve); observer.once('connect_error', reject); observer.connect()
     })
-    const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 5 })
+    const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 6 })
     check(joined?.ok && joined.role === 'observer', 'Workshop observer did not join')
     snapshots.push(joined.snapshot)
 
@@ -288,7 +299,7 @@ async function runWorkshopSmoke(contents, { timeout = 60000, testInput = false }
     check(report.groundPicked.game.inventory.items[0].canDrop === true, 'Picked-up item lost its authored Drop capability')
     report.groundPicked.observer = await matchObserver(report.groundPicked)
     const heldSnapshot = snapshots.find(row => row.revision === report.groundPicked.game.authority.revision)
-    check(!JSON.stringify(heldSnapshot).includes(GROUND_ITEM_ID) && !JSON.stringify(heldSnapshot).includes(GROUND_ITEM_LABEL),
+    check(!JSON.stringify({ ...heldSnapshot, itemLifecycle: undefined }).includes(GROUND_ITEM_ID) && !JSON.stringify(heldSnapshot).includes(GROUND_ITEM_LABEL),
       'Pickup left the newly held item in public completion state')
     if (testInput) {
       report.groundDropButton = await button('drop-item', GROUND_ITEM_ID)
@@ -869,13 +880,67 @@ async function runWorkshopSmoke(contents, { timeout = 60000, testInput = false }
     check(report.baseline.game.inventory.items.length === 1 && report.baseline.game.inventory.items[0].id === TOKEN &&
       report.baseline.game.authority.groundItems[0]?.id === GROUND_ITEM_ID && quest(report.baseline)?.status === 'completed',
     'Dialogue scenario did not restore workshop ownership baseline and terminal quest')
+
+    // Keep the earlier baseline receipt. This separate loop uses ordinary
+    // station artwork, pickup controls and the one isolated checkpoint slot.
+    report.itemLifecycle = { initial: await read(), inputs: [] }
+    await evaluate(`(()=>{const c=globalThis.AGate._engine.client;globalThis.__workshopLifecycleItem=[...c.world.entityManager.entities.values()].find(e=>e.sourcePath===${JSON.stringify(GROUND_ITEM_ID)})})()`)
+    const life = state => state.itemLifecycle?.objects.find(row => row.id === GROUND_ITEM_ID)
+    const consumed = state => life(state)?.destroyed === true && state.itemReplica?.destroyed && !state.itemReplica.off &&
+      !state.itemReplica.ground && !state.itemReplica.attached && !state.itemReplica.visible && !state.itemReplica.tileRegistered && !state.itemReplica.sectorRegistered &&
+      state.game.inventory?.status === 'ready' && !state.game.inventory.items.some(row => row.id === GROUND_ITEM_ID) &&
+      !state.game.authority.groundItems.some(row => row.id === GROUND_ITEM_ID)
+    const station = async expected => {
+      const before = await read()
+      if (testInput) {
+        const point = await evaluate(`(()=>{const c=globalThis.AGate._engine.client,e=[...c.world.entityManager.entities.values()].find(row=>row.sourcePath===${JSON.stringify(RECYCLER_ID)}),sprite=e?.visual?.classes.current?.sprite?.iso;
+          if(!sprite||!c.getInteractionTarget(${JSON.stringify(RECYCLER_ID)}))return null;c.scene.setCameraLocation(e.base.location);c.scene.pixi.renderer.render(c.scene.pixi.stage);
+          const b=sprite.getBounds(),canvas=document.querySelector('#render2d').getBoundingClientRect(),screen=c.scene.pixi.screen,boundary=new c.scene.pixi.renderer.events.rootBoundary.constructor(c.scene.pixi.stage);
+          for(let y=Math.ceil(b.y);y<b.y+b.height;y+=2)for(let x=Math.ceil(b.x);x<b.x+b.width;x+=2){let hit=boundary.hitTest(x,y),matches=false;for(;hit;hit=hit.parent)if(hit===sprite){matches=true;break}
+            const p={x:Math.round(canvas.left+x*canvas.width/screen.width),y:Math.round(canvas.top+y*canvas.height/screen.height)};
+            if(matches&&document.elementFromPoint(p.x,p.y)?.id==='render2d')return p}return null})()`)
+        check(point, 'Recycler artwork has no unobscured native hit point')
+        report.itemLifecycle.inputs.push({ action: 'use-recycler', kind: 'native-sprite', ...point })
+        contents.sendInputEvent({ type: 'mouseMove', ...point });contents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point });contents.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...point })
+      } else { report.itemLifecycle.inputs.push({ action: 'use-recycler', kind: 'client-intention' });await use(RECYCLER_ID) }
+      return waitFor(state=>state.game.authority.actor.lastCommand?.status==='completed'&&state.game.authority.actor.lastCommand.id>(before.game.authority.actor.lastCommand?.id||0)&&
+        state.game.scriptMessage?.targetId===RECYCLER_ID&&state.game.scriptMessage.text.startsWith(expected), 'Recycler did not complete its authoritative script and private message')
+    }
+    const lifecycleCheckpoint = async action => {
+      const before = await read()
+      if (testInput) { const point=await button(action==='save'?'save-checkpoint':'load-checkpoint');report.itemLifecycle.inputs.push({action,kind:'native-button',...point}) }
+      else await evaluate(`globalThis.AGate._engine.client.${action==='save'?'saveCheckpoint':'loadCheckpoint'}()`)
+      return waitFor(state=>state.game.authority.actor.lastCommand?.type===action&&state.game.authority.actor.lastCommand.status==='completed'&&
+        state.game.authority.actor.lastCommand.id>(before.game.authority.actor.lastCommand?.id||0)&&state.game.inventory?.status==='ready'&&state.game.authority.checkpoint.busy===false,
+      `Recycler ${action} did not settle with refreshed private ownership`)
+    }
+    report.itemLifecycle.groundNoop = await station('Pick up the nearby workshop pebble')
+    check(life(report.itemLifecycle.groundNoop)?.destroyed===false&&report.itemLifecycle.groundNoop.groundRendered.some(row=>row.id===GROUND_ITEM_ID&&row.visible), 'Ground-only NAME lookup consumed an unowned pebble')
+    report.itemLifecycle.aliveSaved = await lifecycleCheckpoint('save')
+    report.itemLifecycle.picked = await pickupPebble()
+    await station('The station recycled your pebble')
+    report.itemLifecycle.consumed = await waitFor(consumed, 'Recycling left an inventory, target, sprite or spatial ghost')
+    report.itemLifecycle.consumed.observer = await matchObserver(report.itemLifecycle.consumed)
+    await lifecycleCheckpoint('load')
+    report.itemLifecycle.aliveRestored = await waitFor(state=>life(state)?.destroyed===false&&!state.itemReplica.destroyed&&state.itemReplica.ground&&state.itemReplica.attached&&
+      state.groundRendered.some(row=>row.id===GROUND_ITEM_ID&&row.visible)&&!state.game.inventory.items.some(row=>row.id===GROUND_ITEM_ID), 'Earlier live checkpoint did not restore the same ground instance')
+    await pickupPebble();await station('The station recycled your pebble');await waitFor(consumed, 'Second normal recycling did not consume the restored instance')
+    report.itemLifecycle.consumedSaved = await lifecycleCheckpoint('save')
+    await lifecycleCheckpoint('load');report.itemLifecycle.consumedRestored = await waitFor(consumed, 'Consumed checkpoint resurrected an item or lost its tombstone')
+    report.itemLifecycle.idempotent = await station('The pebble has already been recycled')
+    report.itemLifecycle.final = await read();report.itemLifecycle.final.observer = await matchObserver(report.itemLifecycle.final)
+    check(consumed(report.itemLifecycle.final)&&report.itemLifecycle.final.itemReplica.same&&report.itemLifecycle.final.itemReplica.instances===1&&
+      report.itemLifecycle.final.game.authority.serverPid===report.itemLifecycle.initial.game.authority.serverPid&&quest(report.itemLifecycle.final)?.status==='completed'&&
+      report.itemLifecycle.final.game.inventory.items.length===1&&report.itemLifecycle.final.game.inventory.items[0].id===TOKEN,
+      'Recycler altered the host, retained identity, terminal quest or unrelated private token')
+    report.itemLifecycle.scope = 'One native checkpoint slot: save live; consume; load live; consume again; save consumed; load consumed. No save-file edits or private held IDs in lifecycle.'
     for (const snapshot of snapshots) privateBoundary(snapshot)
     report.ok = true
   } catch (error) {
     report.error = `Workshop check failed: ${error instanceof Error ? error.message : String(error)}`
     if (lastRead) report.lastState = lastRead
   }
-  finally { observer?.removeAllListeners(); observer?.disconnect() }
+  finally { observer?.removeAllListeners(); observer?.disconnect();await evaluate('delete globalThis.__workshopLifecycleItem').catch(()=>{}) }
   report.elapsedMs = Date.now() - started
   return report
 }

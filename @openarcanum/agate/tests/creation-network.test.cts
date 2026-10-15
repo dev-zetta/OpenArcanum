@@ -25,17 +25,17 @@ async function fixture(t: import('node:test').TestContext) {
   t.after(async () => { clients.forEach(client => client.disconnect()); await server.stop(); await fs.rm(directory, { recursive: true, force: true }) })
   const session = await server.start(); clearInterval(server.timer!); server.timer = null
   async function connect(observer = false) {
-    const socket = io(session.url, { auth: { version: 5, token: observer ? session.observerToken : session.ownerToken }, transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true })
+    const socket = io(session.url, { auth: { version: 6, token: observer ? session.observerToken : session.ownerToken }, transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true })
     clients.push(socket)
     if (observer) { socket.on('authority:snapshot', snapshot => observed.push(snapshot)); socket.on('authority:presentation', event => privateEvents.push(event)) }
     await new Promise<void>((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject); socket.connect() })
-    const joined = await socket.timeout(3000).emitWithAck('authority:join', { version: 5 }); assert.equal(joined.ok, true)
+    const joined = await socket.timeout(3000).emitWithAck('authority:join', { version: 6 }); assert.equal(joined.ok, true)
     if (observer) observed.push(joined.snapshot)
     return socket
   }
   const owner = await connect(), observer = await connect(true); let nextId = 0
   const command = (type: string, fields: object = {}, client = owner) => client.timeout(3000).emitWithAck('authority:command', {
-    version: 5, id: ++nextId, actorId: '0', mapEpoch: server.mapEpoch, type, ...fields })
+    version: 6, id: ++nextId, actorId: '0', mapEpoch: server.mapEpoch, type, ...fields })
   const change = (type: string, fields: object = {}, client = owner) => command(type, { expectedRevision: server.revision, ...fields }, client)
   const finish = () => { if (server.movement) server.advanceMovement(server.movement.startedAt + 120000) }
   const use = async (id: string) => { const result = await command('use', { targetId: id }); assert.equal(result.ok, true, result.message); finish() }
@@ -93,7 +93,7 @@ for (const [race, gender] of [[6, 0], [7, 1]] as const) test(`created ${race}:${
   const final = s.progression.view(); assert.equal(final.experiencePoints, 300); assert.deepEqual(final.identity, identity)
   assert.deepEqual(final.attributes, accepted.attributes); assert.deepEqual(final.derived, accepted.derived)
   assert.equal((await f.command('pause')).ok, true); assert.equal((await f.command('save')).ok, true)
-  const saved = s.createCheckpoint(); assert.equal(saved.version, 18)
+  const saved = s.createCheckpoint(); assert.equal(saved.version, 19)
   assert.equal((await f.command('resume')).ok, true); await f.go(content.CAMP_EXIT_ID)
   const loaded = await f.command('load'); assert.equal(loaded.ok, true, loaded.message)
   assert.equal(s.mapId, content.CAMP_MAP); assert.deepEqual(s.progression.view(), final)

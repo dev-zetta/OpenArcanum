@@ -1,10 +1,12 @@
 # Original dialogue and party foundations
 
-This milestone prepares original Sogg Mead Mug recruitment and travel between
-Shrouded Hills and its Panarii temple. It adds tested converter/runtime kernels;
-**original conversations and recruitable followers are not connected to the
-gameplay UI yet**. The existing owned guide and pre-owned companion retain their
-current behavior. No original recruitment interaction under Wine is claimed.
+This document records the original dialogue/party foundation delivery and its
+validation scope. Subsequent work connects the bounded
+[live Sogg conversation](ORIGINAL_SOCIAL.md),
+[source follower orders](ORIGINAL_FOLLOWERS.md),
+[party travel](TRAVEL.md) and [item lifecycle](ITEM_LIFECYCLE.md).
+The counts and missing integrations in the historical validation section below
+describe that earlier foundation. No Wine recruitment parity is claimed.
 
 ## Original DLG conversion boundary
 
@@ -88,10 +90,10 @@ effects need no recursive transaction. Private publication occurs after commit;
 delivery faults cannot roll back or replay a consumed choice. See the
 [host transaction contract](SCRIPTING.md#host-driven-dialogue-transactions).
 
-Local checks compile all 185 rows in each supplied Sogg profile and all 41
+The foundation checks compiled all 185 rows in each supplied Sogg profile and all 41
 override rows without copying retail text into public tests. A separate actual
-SCR1644 witness confirms pending slot9 LF31 selects entry217 and that its
-unsupported wine-destruction continuation rejects earlier staged state. These
+SCR1644 witness confirmed pending slot9 LF31 selects entry217 and that the then
+unsupported wine-destruction continuation rejected earlier staged state. These
 are headless controlled-input checks. Original Talk UI, complete reaction/met
 services, generated text, live recruitment, dynamic follower AI and party
 travel/save integration remain unfinished.

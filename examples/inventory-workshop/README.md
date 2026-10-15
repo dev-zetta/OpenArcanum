@@ -1,5 +1,12 @@
 # Inventory workshop
 
+The recycler at **[6,7]** demonstrates [scripted item destruction](../../docs/ITEM_LIFECYCLE.md).
+Pick up the nearby workshop pebble, then Use the station. Its
+[editable TypeScript](scripts/recycler.ts) searches the player's inventory by
+NAME, consumes the item transactionally and sends a private message. Save before
+using it to try restoring the same item identity from an earlier checkpoint.
+Using the station while the pebble is on the floor leaves it in place.
+
 A small owned test module for OpenArcanum. Its map, character, guide, crates, doors and
 artwork are authored by the deterministic [generator](generate.cts), using only
 Node built-ins. No original game data, artwork or installation is required.

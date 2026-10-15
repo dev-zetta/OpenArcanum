@@ -13,6 +13,18 @@
           0
         ]
       }
+    },
+    "Inventory workshop/Sector/0/0/Scenery/owned-workshop-recycler.json": {
+      "1": {
+        "scriptId": "lifecycle:recycler",
+        "flags": 0,
+        "counters": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
     }
   }
 }

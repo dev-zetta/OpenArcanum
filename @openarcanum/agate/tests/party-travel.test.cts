@@ -16,6 +16,7 @@ before(async () => {
     "export {default as Ai} from './server/authority/AuthorityAi'",
     "export {default as Membership} from './server/authority/PartyMembership'",
     "export {default as Travel} from './server/authority/AuthorityTravel'",
+    "export {default as Sectors} from './server/authority/AuthoritySectorPlacement'",
     "export {travellingFollowers,partyArrivalPositions} from './server/authority/AuthorityPartyTravel'",
     "export {bindAuthorityWorld as bind} from './server/authority/AuthorityWorldScope'",
     "export {prepareOwnWrites as writes} from './server/authority/InventoryOwnership'",
@@ -116,7 +117,7 @@ function fixture(initial: readonly PartyOperation[] = [join(FIRST), join(SECOND)
       finalizeDraft: draft => server.finalizePartyDraft(draft), emitPresentation: effect => emitted.push(effect.text),
     } })
   engine.registerAttachment(BINDING, { scriptId: SCRIPT })
-  server.scripts = { engine, get clockMs() { return engine.clockMs }, canRunAi() { return true }, restore(prepared) { prepared.transaction.commit() } }
+  server.scripts = { engine, get clockMs() { return engine.clockMs }, canRunAi() { return true }, restore(prepared) { prepared.transaction.commit() }, rollbackRestore(prepared) { prepared.transaction.rollback() } }
   const invoke = { scriptId: SCRIPT, attachmentId: BINDING, entryLine: 0, playerId: '0', triggererId: '0', attacheeId: FIRST }
   function change(operations: readonly PartyOperation[]) {
     const membership = party.prepareBatch(operations); assert.ok('candidate' in membership)
@@ -227,7 +228,7 @@ test('fresh-host checkpoint application restores waiting and dismissed migrants 
   const fresh = fixture(), social = fresh.party.prepareRestore(savedParty)
   const worldAi = runtime.Ai.prepareWorldRestore(fresh.ais, savedAi, savedEngine.clockMs, savedParty)
   const scriptTransaction = fresh.engine.prepareRestore(savedEngine)
-  fresh.server.applyCheckpoint({ map: fresh.home.map, worldAi, location: { x: 70, y: 20 }, doors: new Map(),
+  fresh.server.applyCheckpoint({ sectors: new runtime.Sectors(), map: fresh.home.map, worldAi, location: { x: 70, y: 20 }, doors: new Map(),
     ownership: noOp(), quests: noOp(), progression: noOp(), combat: noOp(), equipment: noOp(), social: [social], scripts: { transaction: scriptTransaction } })
   assert.equal(fresh.pc.map, fresh.home.map); assert.deepEqual(coordinate(fresh.pc), [70, 20])
   for (const id of [FIRST, SECOND]) {

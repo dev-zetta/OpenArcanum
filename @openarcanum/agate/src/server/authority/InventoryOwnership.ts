@@ -4,6 +4,9 @@ import Location from '../../shared/Location'
 import { authorityEntities, authorityMaps, activeAuthorityMap, sameAuthorityWorld, authorityMapId } from './AuthorityWorldScope'
 import { carryingState, type CarryingState } from '../../shared/character/CarryWeight'
 import type { EquipmentSlot, EquipmentView } from '../../shared/equipment/Equipment'
+import Flags from '../../shared/Flags'
+import type { ScriptTransactionDraft } from '../../shared/scripting/ScriptApi'
+import AuthoritySectorPlacement, { type SectorPlacementTransaction } from './AuthoritySectorPlacement'
 
 const ITEM_TYPES = new Set(['Weapon', 'Ammo', 'Armor', 'Gold', 'Food', 'Scroll', 'Key', 'KeyRing', 'Keyring', 'Written', 'Generic'])
 const ITEM_LABELS: Record<string, string> = { Generic: 'Item', Written: 'Written item', KeyRing: 'Key ring', Keyring: 'Key ring' }
@@ -14,14 +17,14 @@ const entitiesOf = authorityEntities
 const copyEntries = (entries: InventoryEntry[]) => entries.map(entry => ({ id: entry.id, slot: entry.slot }))
 const hasKeyRing = (items: InventoryItem[]) => items.some(item => item.type === 'KeyRing' || item.type === 'Keyring')
 const validKeyId = (value: unknown): value is number => integer(value) && value > 0 && value <= 2147483647
-const effectiveInventory = (entity: AuthorityEntity) => entity.item?.groundTransferSupported === true && entity.base.type === 'Generic' &&
-  typeof entity.ground === 'boolean' ? !entity.ground : entity.base.flags.has('Inventory')
+const effectiveInventory = (entity: AuthorityEntity) => !entity.base.flags.has('Destroyed') && (entity.item?.groundTransferSupported === true && entity.base.type === 'Generic' &&
+  typeof entity.ground === 'boolean' ? !entity.ground : entity.base.flags.has('Inventory'))
 const groundVisualIdentity = (entity: AuthorityEntity) => {
   const visual = entity.visual?.getCurrent()
   return visual && Object.fromEntries((['type', 'category', 'subcat', 'number', 'display', 'stage', 'frame'] as const).map(key => [key, visual[key]]))
 }
-const itemIdentity = (entity: ItemEntity) => JSON.stringify({ type: entity.base.type, prototypeId: entity.base.prototype,
-  invLocation: entity.item.invLocation, flags: [...entity.item.flags], baseFlags: [...entity.base.flags],
+const itemIdentity = (entity: ItemEntity, original?: { invLocation: number; baseFlags: readonly string[] }) => JSON.stringify({ type: entity.base.type, prototypeId: entity.base.prototype,
+  invLocation: original ? original.invLocation : entity.item.invLocation, flags: [...entity.item.flags], baseFlags: original ? original.baseFlags : [...entity.base.flags],
   groundTransferSupported: entity.item.groundTransferSupported,
   ...(entity.item.groundTransferSupported === true ? { groundVisual: groundVisualIdentity(entity) } : {}),
   ...(entity.base.type === 'Key' ? { keyId: entity.key?.keyId } : {}),
@@ -108,9 +111,104 @@ export function prepareOwnWrites(values: OwnWrite[]): Transaction {
   }
 }
 
+const sameDescriptor = (a: PropertyDescriptor | undefined, b: PropertyDescriptor | undefined) => a === undefined || b === undefined ? a === b :
+  a.value === b.value && a.get === b.get && a.set === b.set && a.writable === b.writable && a.configurable === b.configurable && a.enumerable === b.enumerable
+/** Both directions preflight the whole write set. A superseded rollback must
+ * fail before restoring even one stale reference. Original and replacement
+ * arrays/buckets remain immutable for the lifetime of the transaction. */
+function prepareExactWrites(values: OwnWrite[], baseline: () => void, invariant: () => void): Transaction & { preflight(after: boolean): void } {
+  const objects = new Map<object, Map<PropertyKey, unknown>>()
+  const writes = values.map(([object, key, value]) => {
+    let keys = objects.get(object)
+    if (!keys) objects.set(object, keys = new Map())
+    if (keys.has(key)) throw new Error('Duplicate ownership write')
+    keys.set(key, value)
+    const previous = Object.getOwnPropertyDescriptor(object, key), previousValue = (object as Record<PropertyKey, unknown>)[key]
+    if (previous && (!Object.hasOwn(previous, 'value') || !previous.writable || !previous.configurable) || !previous && !Object.isExtensible(object)) throw new Error('Ownership state is not writable')
+    const next = { value, writable: true, configurable: true, enumerable: previous?.enumerable ?? true }
+    return { object, key, previous, previousValue, next }
+  })
+  const contents: (() => void)[] = []
+  const captured = new Set<object>()
+  const capture = (value: unknown) => {
+    if (!value || typeof value !== 'object' || captured.has(value)) return
+    captured.add(value)
+    if (value instanceof Location) {
+      const x = value.x, y = value.y
+      contents.push(() => { if (value.x !== x || value.y !== y) throw new Error('Ownership coordinates changed') })
+      return
+    }
+    if (value instanceof Map) {
+      const entries = [...value]
+      contents.push(() => { const current = [...value]; if (current.length !== entries.length || current.some(([key, row], index) => key !== entries[index][0] || row !== entries[index][1])) throw new Error('Ownership lifecycle contents changed') })
+      for (const [, row] of entries) { capture(row); if (row && typeof row === 'object' && 'location' in row) capture(row.location) }
+      return
+    }
+    if (Array.isArray(value) || Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null) {
+      const descriptors = new Map(Reflect.ownKeys(value).map(key => [key, Object.getOwnPropertyDescriptor(value, key)!]))
+      const prototype = Object.getPrototypeOf(value)
+      contents.push(() => { if (Object.getPrototypeOf(value) !== prototype || Reflect.ownKeys(value).length !== descriptors.size ||
+        [...descriptors].some(([key, descriptor]) => !sameDescriptor(Object.getOwnPropertyDescriptor(value, key), descriptor))) throw new Error('Ownership contents changed') })
+      if (Array.isArray(value)) for (const row of value) capture(row)
+    }
+    if (value instanceof Flags) {
+      const set = value._set, flags = [...value]
+      contents.push(() => { if (value._set !== set || JSON.stringify([...value]) !== JSON.stringify(flags)) throw new Error('Ownership flags changed') })
+    }
+  }
+  for (const write of writes) { capture(write.previousValue); capture(write.next.value) }
+  let applied = false
+  const check = (after: boolean) => {
+    for (const write of writes) if (!sameDescriptor(Object.getOwnPropertyDescriptor(write.object, write.key), after ? write.next : write.previous) ||
+      (write.object as Record<PropertyKey, unknown>)[write.key] !== (after ? write.next.value : write.previousValue)) throw new Error('Ownership transaction was superseded')
+    for (const content of contents) content()
+  }
+  return {
+    preflight(after) { if (after) invariant(); else baseline(); check(after) },
+    apply() {
+      if (applied) throw new Error('Ownership transaction already applied')
+      baseline(); check(false)
+      let count = 0
+      try { for (const write of writes) { Object.defineProperty(write.object, write.key, write.next); count++ }; applied = true }
+      catch (error) { for (let index = count - 1; index >= 0; index--) { const write = writes[index]; if (write.previous) Object.defineProperty(write.object, write.key, write.previous); else delete (write.object as Record<PropertyKey, unknown>)[write.key] }; throw error }
+    },
+    rollback() {
+      if (!applied) return
+      invariant()
+      check(true)
+      for (const write of [...writes].reverse()) if (write.previous) Object.defineProperty(write.object, write.key, write.previous); else delete (write.object as Record<PropertyKey, unknown>)[write.key]
+      applied = false
+    }
+  }
+}
+
+function copyFlags(values: readonly string[]): Flags { const flags = new Flags(); flags.add([...values]); return flags }
+
+function withItemSectors(own: Transaction & { preflight(after: boolean): void }, sector: SectorPlacementTransaction): Transaction {
+  let ownApplied = false, sectorApplied = false
+  return {
+    apply() {
+      own.preflight(false); sector.preflight(false)
+      try { own.apply(); ownApplied = true; sector.apply(); sectorApplied = true }
+      catch (error) { if (sectorApplied) sector.rollback(); if (ownApplied) own.rollback(); ownApplied = sectorApplied = false; throw error }
+    },
+    rollback() {
+      if (!ownApplied) return
+      own.preflight(true); if (sectorApplied) sector.preflight(true)
+      if (sectorApplied) sector.rollback()
+      own.rollback(); ownApplied = sectorApplied = false
+    }
+  }
+}
+
 export interface InventoryItem { id: string; slot: number; label: string; type: string; prototypeId: number; quantity?: number; weight?: number; equipSlots?: EquipmentSlot[]; equippedSlot?: EquipmentSlot }
 interface OwnerRecord { initialMap: AuthorityMap; entity: AuthorityEntity; component: InventoryComponent; entries: InventoryEntry[]; usableContainer: boolean; lockedKeyId?: number }
-export interface ItemRecord { initialMap: AuthorityMap; entity: ItemEntity; initialOwner: string | null; initialSlot: number | null; type: string; prototypeId: number; invLocation: number; initialLocation: Position | null; identity: string; weightIdentity?: string; keyComponent?: AuthorityEntity['key']; quantity?: number; movable?: boolean; groundCapable?: boolean; visualComponent?: VisualComponent; itemComponent?: ItemComponent }
+export interface ItemRecord { initialMap: AuthorityMap; entity: ItemEntity; initialOwner: string | null; initialSlot: number | null; type: string; prototypeId: number; invLocation: number; initialLocation: Position | null; identity: string; weightIdentity?: string; keyComponent?: AuthorityEntity['key']; quantity?: number; movable?: boolean; groundCapable?: boolean; visualComponent?: VisualComponent; itemComponent?: ItemComponent; baseComponent?: AuthorityEntity['base']; initialBaseFlags?: string[]; initialOffset?: { x: number; y: number } }
+export interface DestroyedItemState { id: string; location: Position; mapId?: string }
+export interface OwnershipSnapshot { owners: { id: string; inventoryIndex: number; items: InventoryEntry[] }[]; items: { id: string; parent: string | null; groundLocation: Position | null; groundMapId?: string | null }[]; destroyed: DestroyedItemState[] }
+export interface OwnershipItemView { readonly entity: ItemEntity; readonly parent: string | null; readonly invLocation: number; readonly location: Position; readonly map: AuthorityMap; readonly destroyed: boolean }
+export interface DestructionDrop { readonly holder: AuthorityEntity | null; readonly holderId: string | null; readonly location: Position; readonly map: AuthorityMap }
+interface OwnershipCandidate { snapshot: OwnershipSnapshot; removed: Map<string, DestructionDrop>; checkBaseline(): void; sealed: boolean; transaction?: Transaction }
 export interface GroundItem { id: string; kind: string; label: string; type: string; prototypeId: number; location: Position; mapId?: string }
 export interface ActorInventory { ownerId: string; items: InventoryItem[]; carrying?: CarryingState; equipment?: EquipmentView }
 export interface ItemResult { kind: string; itemId?: string | null; itemIds?: string[]; targetId?: string; items?: InventoryItem[]; inventory?: ActorInventory; ground?: GroundItem }
@@ -133,6 +231,12 @@ export default class InventoryOwnership {
   declare getCarryCapacity: (() => number | null) | undefined
   readonly equipmentItems: ReadonlySet<string>
   readonly isEquipped: (id: string) => boolean
+  private destroyed = new Map<string, DestroyedItemState>()
+  private readonly candidates = new WeakMap<ScriptTransactionDraft, OwnershipCandidate>()
+  private readonly destroyable = new Set<string>()
+  private destructionReview?: (entity: ItemEntity) => boolean
+  private destructionProfileBound = false
+  lifecycleRevision = 0
   constructor(map: AuthorityMap, actor: ActorEntity, { canTakeFrom = () => false, containerPolicy, canAccessContainer, getCarryCapacity, equipmentItems, isEquipped }: OwnershipOptions = {}) {
     this.bindingMap = map; this.actor = actor
     this.getCarryCapacity = getCarryCapacity
@@ -207,6 +311,10 @@ export default class InventoryOwnership {
     }
     this.movableCount = 0
     for (const record of this.items.values()) {
+      record.baseComponent = record.entity.base
+      record.itemComponent = record.entity.item
+      record.initialBaseFlags = [...record.entity.base.flags]
+      record.initialOffset = record.entity.base.offset ? { x: record.entity.base.offset.x, y: record.entity.base.offset.y } : undefined
       // Capture before the progression service is bound; enforce this separate
       // identity only when a supported live/saved capacity is supplied.
       record.weightIdentity = weightIdentity(record.entity)
@@ -221,6 +329,211 @@ export default class InventoryOwnership {
       }
       if (record.movable) this.movableCount++
     }
+  }
+
+  private rawSnapshot(): OwnershipSnapshot {
+    return { owners: [...this.owners].sort(([a], [b]) => a.localeCompare(b)).map(([id, state]) => ({ id,
+      inventoryIndex: state.component.inventoryIndex, items: copyEntries(state.component.inventory) })),
+    items: [...this.items].sort(([a], [b]) => a.localeCompare(b)).map(([id, state]) => ({ id, parent: state.entity.item.parent,
+      groundLocation: !this.destroyed.has(id) && state.groundCapable && state.entity.ground ? position(state.entity) : null,
+      ...(this.multipleMaps ? { groundMapId: !this.destroyed.has(id) && state.groundCapable && state.entity.ground ? authorityMapId(state.entity.map) : null } : {}) })),
+    destroyed: [...this.destroyed.values()].sort((a, b) => a.id.localeCompare(b.id)).map(row => ({ ...row, location: [...row.location] })) }
+  }
+
+  /** Capture the exact live selection before hooks run, including array identity
+   * and surviving list order. Preparing a later candidate cannot bless a stale
+   * earlier selection merely because the new arrays contain the same IDs. */
+  private baselineCheck(): () => void {
+    this.validateCurrent()
+    const fields: { object: object; key: PropertyKey; descriptor: PropertyDescriptor | undefined; value: unknown }[] = []
+    const checks: (() => void)[] = []
+    const field = (object: object, key: PropertyKey) => fields.push({ object, key, descriptor: Object.getOwnPropertyDescriptor(object, key), value: (object as Record<PropertyKey, unknown>)[key] })
+    for (const owner of this.owners.values()) {
+      field(owner.entity, 'critter'); field(owner.entity, 'container')
+      field(owner.component, 'inventory'); field(owner.component, 'inventoryIndex'); field(owner.component, 'inventorySource')
+      const entries = owner.component.inventory, content = JSON.stringify(entries)
+      checks.push(() => { if (JSON.stringify(entries) !== content) throw new Error('Selected owner contents changed') })
+    }
+    for (const record of this.items.values()) {
+      const entity = record.entity
+      for (const key of ['id', 'sourcePath', 'map', 'base', 'item', 'visual', 'key', 'ground'] as const) field(entity, key)
+      for (const key of ['type', 'prototype', 'nameIndex', 'flags', 'location', 'offset'] as const) field(entity.base, key)
+      for (const key of ['parent', 'invLocation', 'flags'] as const) field(entity.item, key)
+      const location = entity.base.location, point = location ? position(entity) : null, offset = entity.base.offset, flags = JSON.stringify([...entity.base.flags])
+      const item = itemIdentity(entity), weight = weightIdentity(entity), offsets = offset ? [offset.x, offset.y] : null
+      checks.push(() => { if (itemIdentity(entity) !== item || weightIdentity(entity) !== weight || JSON.stringify([...entity.base.flags]) !== flags ||
+        point && (!same(position(entity), point)) || offset && (offset.x !== offsets![0] || offset.y !== offsets![1]) ||
+        entity.map.entityManager.entities.get(entity.id) !== entity || this.destroyable.has(entity.sourcePath) && !this.canDestroy(entity.sourcePath)) throw new Error('Selected item metadata changed') })
+      if (point) {
+        const tile = entity.map.getTile(...point), bucket = tile?.[record.type]
+        if (tile) field(tile, record.type)
+        const object = bucket && typeof bucket === 'object' ? bucket : null
+        const content = object ? Object.getOwnPropertyDescriptors(object) : null
+        checks.push(() => { if (entity.map.getTile(...point) !== tile || content && (!object || Reflect.ownKeys(object).length !== Reflect.ownKeys(content).length ||
+          Reflect.ownKeys(content).some(key => !sameDescriptor(Object.getOwnPropertyDescriptor(object, key), content[key as keyof typeof content])))) throw new Error('Selected item registration changed') })
+      }
+    }
+    const destroyed = this.destroyed, content = JSON.stringify([...destroyed])
+    return () => {
+      for (const row of fields) if (!sameDescriptor(Object.getOwnPropertyDescriptor(row.object, row.key), row.descriptor) ||
+        (row.object as Record<PropertyKey, unknown>)[row.key] !== row.value) throw new Error('Selected ownership reference changed')
+      for (const check of checks) check()
+      if (this.destroyed !== destroyed || JSON.stringify([...destroyed]) !== content) throw new Error('Selected lifecycle changed')
+    }
+  }
+
+  private candidate(draft: ScriptTransactionDraft): OwnershipCandidate {
+    let candidate = this.candidates.get(draft)
+    if (candidate) {
+      if (candidate.sealed) throw new Error('Item lifecycle draft is sealed')
+      return candidate
+    }
+    candidate = { snapshot: this.rawSnapshot(), removed: new Map(), checkBaseline: this.baselineCheck(), sealed: false }
+    this.candidates.set(draft, candidate)
+    const pending = candidate
+    draft.enlist({ apply: () => { if (!pending.sealed || !pending.transaction) throw new Error('Item lifecycle draft was not finalized'); pending.checkBaseline(); pending.transaction.apply() },
+      rollback: () => pending.transaction?.rollback() })
+    return candidate
+  }
+
+  beginItemLifecycle(draft: ScriptTransactionDraft): void { this.candidate(draft) }
+
+  finalizeDraft(draft: ScriptTransactionDraft): void {
+    const candidate = this.candidates.get(draft)
+    if (!candidate || candidate.sealed) return
+    if (candidate.removed.size) throw new Error('Incomplete item destruction')
+    candidate.checkBaseline()
+    candidate.transaction = JSON.stringify(candidate.snapshot) === JSON.stringify(this.rawSnapshot()) ?
+      { apply: () => candidate.checkBaseline(), rollback() {} } : this.validateCheckpoint(candidate.snapshot)
+    candidate.sealed = true
+  }
+
+  isDestroyed(id: string, draft?: ScriptTransactionDraft): boolean {
+    return draft && this.candidates.has(draft) ? this.candidates.get(draft)!.snapshot.destroyed.some(row => row.id === id) : this.destroyed.has(id)
+  }
+
+  /** Bind one reviewed profile before serving commands or restoring saves.
+   * An unsupported first NAME match must fault rather than fall through. */
+  bindDestructionProfile(review: (entity: ItemEntity) => boolean): void {
+    if (this.destroyed.size || this.destructionProfileBound) throw new Error('Item destruction profile is already bound')
+    this.destructionProfileBound = true
+    this.destructionReview = review
+    // Missing or inconsistent recovered ownership must disable this optional
+    // capability, not prevent unrelated movement/rendering from loading.
+    // Inventory commands, saves and actual lifecycle mutations still validate
+    // the ledger and fail closed at their own boundary.
+    if (this.invalidBaseline) return
+    this.validateCurrent()
+    for (const [id, record] of this.items) if (review(record.entity)) this.destroyable.add(id)
+  }
+
+  canDestroy(id: string): boolean { const record = this.items.get(id); return !!record && this.destroyable.has(id) && this.destructionReview?.(record.entity) === true }
+
+  private liveTransferSupported(record: ItemRecord): boolean {
+    const entity = this.liveItem(record)
+    return this.genericSupported(entity) || this.equipmentSupported(entity) || this.standaloneKeys && this.keySupported(entity)
+  }
+
+  private liveItem(record: ItemRecord): ItemEntity {
+    if (!this.destroyed.has(record.entity.sourcePath)) return record.entity
+    // Legacy component proxies resolve inherited prototype fields through
+    // property reads. Spreading them would erase type/weight/visual metadata.
+    const entity = Object.create(record.entity) as ItemEntity
+    const base = Object.create(record.entity.base) as ItemEntity['base'], item = Object.create(record.entity.item) as ItemEntity['item']
+    Object.defineProperty(base, 'flags', { value: copyFlags(record.initialBaseFlags!), configurable: true })
+    Object.defineProperty(item, 'invLocation', { value: record.invLocation, configurable: true })
+    Object.defineProperty(entity, 'base', { value: base, configurable: true })
+    Object.defineProperty(entity, 'item', { value: item, configurable: true })
+    return entity
+  }
+
+  pendingDestructionHolders(draft: ScriptTransactionDraft): readonly string[] {
+    const candidate = this.candidates.get(draft)
+    if (!candidate) return []
+    return [...new Set([...candidate.removed.values()].map(drop => drop.holderId).concat(candidate.snapshot.destroyed.filter(row => !this.destroyed.has(row.id)).map(row => {
+      const parent = this.items.get(row.id)!.entity.item.parent
+      return parent === this.actor.sourcePath ? this.actor.id : parent
+    })).filter((id): id is string => id !== null))]
+  }
+
+  hasPendingItemLifecycle(draft: ScriptTransactionDraft): boolean {
+    const candidate = this.candidates.get(draft)
+    return !!candidate && (candidate.removed.size > 0 || JSON.stringify(candidate.snapshot.destroyed) !== JSON.stringify(this.rawSnapshot().destroyed))
+  }
+
+  itemView(id: string, draft?: ScriptTransactionDraft): OwnershipItemView | null {
+    const record = this.items.get(id)
+    if (!record) return null
+    const candidate = draft ? this.candidates.get(draft) : undefined, row = candidate?.snapshot.items.find(item => item.id === id)
+    const destroyed = candidate ? candidate.snapshot.destroyed.find(item => item.id === id) : this.destroyed.get(id)
+    const mapId = destroyed?.mapId ?? row?.groundMapId
+    const map = mapId ? this.bindingMap.authorityWorld?.maps.get(mapId) ?? record.entity.map : destroyed ? record.initialMap : row?.groundLocation ? record.entity.map : record.entity.map
+    const location = destroyed?.location ?? row?.groundLocation ?? position(record.entity)
+    return { entity: record.entity, parent: row ? row.parent : record.entity.item.parent,
+      invLocation: destroyed || candidate?.removed.has(id) ? -1 : record.entity.item.invLocation,
+      location: [...location], map, destroyed: !!destroyed }
+  }
+
+  inventoryNames(ownerId: string | null, draft?: ScriptTransactionDraft): readonly number[] {
+    if (!ownerId) return []
+    if (ownerId === this.actor.id) ownerId = this.actor.sourcePath
+    const owner = this.owners.get(ownerId)
+    if (!owner) return []
+    const candidate = draft ? this.candidates.get(draft) : undefined
+    const entries = candidate?.snapshot.owners.find(row => row.id === ownerId)?.items ?? owner.component.inventory
+    return entries.map(entry => {
+      const name = (this.items.get(entry.id)!.entity.base as AuthorityEntity['base'] & { nameIndex?: number }).nameIndex
+      if (!integer(name) || name < 0) throw new Error('Inventory NAME is unavailable')
+      return name
+    })
+  }
+
+  findNamedOwnedItem(ownerId: string | null, nameId: number, draft?: ScriptTransactionDraft): string | null {
+    if (!integer(nameId) || nameId < -2147483648 || nameId > 2147483647) throw new Error('Invalid item NAME')
+    if (ownerId === this.actor.id) ownerId = this.actor.sourcePath
+    if (!ownerId || !this.owners.has(ownerId)) return null
+    const owner = this.owners.get(ownerId)!, candidate = draft ? this.candidates.get(draft) : undefined
+    const entries = candidate?.snapshot.owners.find(row => row.id === ownerId)?.items ?? owner.component.inventory
+    for (const entry of entries) {
+      const name = (this.items.get(entry.id)!.entity.base as AuthorityEntity['base'] & { nameIndex?: number }).nameIndex
+      if (!integer(name) || name < -2147483648 || name > 2147483647) throw new Error('Inventory NAME is unavailable')
+      if (name === nameId) return entry.id
+    }
+    return null
+  }
+
+  removeForDestruction(id: string, draft: ScriptTransactionDraft): DestructionDrop {
+    const candidate = this.candidate(draft), view = this.itemView(id, draft)
+    if (!view || view.destroyed || !this.canDestroy(id) || candidate.removed.has(id)) throw new Error('Item destruction is unavailable or reentrant')
+    const owner = view.parent === null ? undefined : this.owners.get(view.parent)
+    if (view.parent !== null && !owner) throw new Error('Unknown item holder')
+    const drop: DestructionDrop = Object.freeze({ holder: owner?.entity ?? null, holderId: owner ? owner.entity === this.actor ? this.actor.id : owner.entity.sourcePath : null,
+      location: Object.freeze(owner ? position(owner.entity) : view.location) as unknown as Position, map: owner?.entity.map ?? view.map })
+    if (!drop.map.getTile(...drop.location)?.type) throw new Error('Item destruction drop geometry is unavailable')
+    if (owner) {
+      const row = candidate.snapshot.owners.find(row => row.id === view.parent)!
+      if (row.items.filter(entry => entry.id === id).length !== 1) throw new Error('Item removal is not reciprocal')
+      row.items = row.items.filter(entry => entry.id !== id); row.inventoryIndex = row.items.length
+    }
+    const row = candidate.snapshot.items.find(row => row.id === id)!
+    row.parent = null; row.groundLocation = null
+    if (this.multipleMaps) row.groundMapId = null
+    candidate.removed.set(id, drop)
+    return drop
+  }
+
+  finishDestruction(id: string, drop: DestructionDrop, draft: ScriptTransactionDraft): void {
+    const candidate = this.candidate(draft)
+    if (candidate.removed.get(id) !== drop) throw new Error('Item destruction continuation changed')
+    candidate.snapshot.destroyed.push({ id, location: [...drop.location], ...(this.multipleMaps ? { mapId: authorityMapId(drop.map)! } : {}) })
+    candidate.removed.delete(id)
+  }
+
+  publicObjects(draft?: ScriptTransactionDraft): { id: string; mapId: string; location: Position; destroyed: boolean }[] {
+    return [...this.items].filter(([, record]) => record.groundCapable && record.initialOwner === null).sort(([a], [b]) => a.localeCompare(b)).map(([id]) => {
+      const view = this.itemView(id, draft)!
+      return { id, mapId: authorityMapId(view.map)!, location: view.location, destroyed: view.destroyed }
+    })
   }
 
   actorInventory(): Outcome<ActorInventory> {
@@ -245,7 +558,7 @@ export default class InventoryOwnership {
   }
 
   private weightOf(id: string): number {
-    const record = this.items.get(id), entity = record?.entity
+    const record = this.items.get(id), entity = record ? this.liveItem(record) : undefined
     if (!record || !entity || (!['Generic', 'Key'].includes(entity.base.type) && !this.equipmentSupported(entity)) ||
         record.weightIdentity !== weightIdentity(entity) || itemIdentity(entity) !== record.identity ||
         !integer(entity.item.weight) || entity.item.weight < 0 ||
@@ -384,6 +697,17 @@ export default class InventoryOwnership {
     for (const [tile, types] of tiles) for (const [type, entries] of types) values.push([tile, type, entries])
   }
 
+  private stagePlacementSectors(placements: Placement[], sectors: AuthoritySectorPlacement): void {
+    for (const [record, target, , targetMap] of placements) {
+      const source = record.entity.map, destination = targetMap ?? source
+      const sourceLookup = (source as AuthorityMap & { getSectorFromLocation?: unknown }).getSectorFromLocation
+      const targetLookup = (destination as AuthorityMap & { getSectorFromLocation?: unknown }).getSectorFromLocation
+      // Minimal owned unit maps predate loaded sector registries. Real maps
+      // always supply both; mixed availability cannot bypass membership.
+      if (sourceLookup !== undefined || targetLookup !== undefined) sectors.stage(record.entity, source, position(record.entity), destination, target)
+    }
+  }
+
   drop(itemId: string): Outcome<{ result: ItemResult }> {
     if (this.actor.map !== this.map) return error('INVENTORY_UNAVAILABLE', 'The controlled actor is not on the active map')
     const actor = this.actorInventory()
@@ -433,8 +757,10 @@ export default class InventoryOwnership {
       }
       const values: OwnWrite[] = [[component, 'inventory', entries], [component, 'inventoryIndex', entries.length],
         [record.entity.item, 'parent', dropping ? null : this.actor.sourcePath]]
-      this.preparePlacements([[record, location, dropping, dropping ? this.map : record.initialMap]], values)
-      transaction = prepareOwnWrites(values)
+      const placements: Placement[] = [[record, location, dropping, dropping ? this.map : record.initialMap]]
+      const baseline = this.baselineCheck(), sectors = new AuthoritySectorPlacement()
+      this.preparePlacements(placements, values); this.stagePlacementSectors(placements, sectors)
+      transaction = withItemSectors(prepareExactWrites(values, baseline, () => this.validateCurrent()), sectors.prepare())
       transaction.apply()
       this.validateCurrent()
       const inventory = this.actorInventory()
@@ -587,16 +913,29 @@ export default class InventoryOwnership {
     }
     const groundTiles = new Set()
     for (const [id, record] of this.items) {
-      const entity = record.entity
+      const entity = record.entity, tombstone = this.destroyed.get(id)
       const quantity = record.type === 'Gold' ? entity.gold?.quantity : record.type === 'Ammo' ? entity.ammo?.quantity : undefined
-      if (entity.sourcePath !== id || !sameAuthorityWorld(this.bindingMap, entity.map) || (!record.groundCapable && entity.map !== record.initialMap) || this.map.entityManager.entities.get(entity.id) !== entity ||
+      const identity = tombstone ? itemIdentity(entity, { invLocation: record.invLocation, baseFlags: record.initialBaseFlags! }) : itemIdentity(entity)
+      if (entity.sourcePath !== id || !sameAuthorityWorld(this.bindingMap, entity.map) || (!tombstone && !record.groundCapable && entity.map !== record.initialMap) || this.map.entityManager.entities.get(entity.id) !== entity ||
+          entity.base !== record.baseComponent || entity.item !== record.itemComponent ||
           entity.base.type !== record.type || entity.base.prototype !== record.prototypeId ||
           (record.type === 'Key' && entity.key !== record.keyComponent) ||
           (record.groundCapable && (entity.visual !== record.visualComponent || entity.item !== record.itemComponent ||
-            !this.groundSupported(entity) || typeof entity.ground !== 'boolean')) ||
-          entity.item.invLocation !== record.invLocation || quantity !== record.quantity || itemIdentity(entity) !== record.identity ||
+            (!tombstone && !this.groundSupported(entity)) || typeof entity.ground !== 'boolean')) ||
+          entity.item.invLocation !== (tombstone ? -1 : record.invLocation) || quantity !== record.quantity || identity !== record.identity ||
           (checkWeight && weightIdentity(entity) !== record.weightIdentity)) {
         throw new Error('Item content changed')
+      }
+      if (tombstone) {
+        if (!this.canDestroy(id)) throw new Error('Destroyed item profile changed')
+        const flags = record.initialBaseFlags!.filter(flag => flag !== 'Inventory')
+        if (!flags.includes('Destroyed')) flags.push('Destroyed')
+        if (assigned.has(id) || entity.item.parent !== null || effectiveInventory(entity) || entity.ground === true ||
+          !same(position(entity), tombstone.location) || (this.multipleMaps && authorityMapId(entity.map) !== tombstone.mapId) ||
+          JSON.stringify([...entity.base.flags]) !== JSON.stringify(flags) || entity.base.offset?.x !== 0 || entity.base.offset?.y !== 0 ||
+          (entity.map.getTile(...position(entity))?.[record.type] as Record<string, AuthorityEntity> | undefined)?.[entity.id] !== entity) throw new Error('Destroyed item state changed')
+        assigned.add(id)
+        continue
       }
       if (record.groundCapable) {
         if (entity.ground) {
@@ -613,16 +952,12 @@ export default class InventoryOwnership {
         }
       }
     }
-    if (assigned.size !== this.items.size) throw new Error('Item universe changed')
+    if (assigned.size !== this.items.size || [...this.destroyed.keys()].some(id => !this.items.has(id))) throw new Error('Item universe changed')
   }
 
   checkpointStates() {
     this.validateCurrent()
-    const ownership = { owners: [...this.owners].sort(([a], [b]) => a.localeCompare(b)).map(([id, state]) => ({ id,
-      inventoryIndex: state.component.inventoryIndex, items: copyEntries(state.component.inventory).sort((a, b) => a.slot - b.slot || a.id.localeCompare(b.id)) })),
-    items: [...this.items].sort(([a], [b]) => a.localeCompare(b)).map(([id, state]) => ({ id, parent: state.entity.item.parent,
-      groundLocation: state.groundCapable && state.entity.ground ? position(state.entity) : null,
-      ...(this.multipleMaps ? { groundMapId: state.groundCapable && state.entity.ground ? authorityMapId(state.entity.map) : null } : {}) })) }
+    const ownership = this.rawSnapshot()
     // A save must never bless a reciprocal but unsupported live transition.
     // Reuse the restore validator without applying its prepared transaction.
     this.validateCheckpoint(ownership)
@@ -644,10 +979,19 @@ export default class InventoryOwnership {
     if (weight > capacity) throw new Error('Saved actor inventory exceeds saved carrying capacity')
   }
 
-  validateCheckpoint(ownership: unknown): Transaction {
+  validateCheckpoint(ownership: unknown, sharedSectors?: AuthoritySectorPlacement): Transaction {
     this.validateCurrent()
-    if (!exactKeys(ownership, ['owners', 'items']) || !Array.isArray(ownership.owners) || !Array.isArray(ownership.items) ||
+    const baseline = this.baselineCheck()
+    if (!exactKeys(ownership, ['owners', 'items', 'destroyed']) || !Array.isArray(ownership.owners) || !Array.isArray(ownership.items) || !Array.isArray(ownership.destroyed) ||
         ownership.owners.length !== this.owners.size || ownership.items.length !== this.items.size) throw new Error('Invalid ownership set')
+    const destroyed = new Map<string, DestroyedItemState>()
+    for (const row of ownership.destroyed) {
+      if (!exactKeys(row, ['id', 'location', ...(this.multipleMaps ? ['mapId'] as const : [])]) || typeof row.id !== 'string' ||
+        !this.items.has(row.id) || !this.canDestroy(row.id) || destroyed.has(row.id) || !validPosition(row.location)) throw new Error('Invalid destroyed item')
+      const map = this.multipleMaps && typeof row.mapId === 'string' ? this.bindingMap.authorityWorld?.maps.get(row.mapId) : this.items.get(row.id)!.initialMap
+      if (!map || this.multipleMaps && typeof row.mapId !== 'string' || !map.getTile(...row.location)?.type) throw new Error('Invalid destroyed item placement')
+      destroyed.set(row.id, { id: row.id, location: [...row.location], ...(this.multipleMaps ? { mapId: row.mapId as string } : {}) })
+    }
     const owners = new Map<string, InventoryEntry[]>(), items = new Map<string, string | null>(), assigned = new Map<string, string | null>()
     for (const owner of ownership.owners) {
       if (!exactKeys(owner, ['id', 'inventoryIndex', 'items']) || typeof owner.id !== 'string' || !this.owners.has(owner.id) || owners.has(owner.id) ||
@@ -655,7 +999,7 @@ export default class InventoryOwnership {
           owner.inventoryIndex !== owner.items.length) throw new Error('Invalid owner inventory')
       const slots = new Set<number>()
       for (const entry of owner.items) {
-        if (!exactKeys(entry, ['id', 'slot']) || typeof entry.id !== 'string' || !this.items.has(entry.id) || assigned.has(entry.id) ||
+        if (!exactKeys(entry, ['id', 'slot']) || typeof entry.id !== 'string' || !this.items.has(entry.id) || destroyed.has(entry.id) || assigned.has(entry.id) ||
             !integer(entry.slot) || entry.slot < 0 || slots.has(entry.slot)) throw new Error('Invalid inventory entry')
         const original = this.items.get(entry.id)!
         if (!original.movable) {
@@ -665,12 +1009,18 @@ export default class InventoryOwnership {
           const destination = this.owners.get(owner.id)!
           if ((original.initialOwner !== null && source !== this.actor && !this.canTakeFrom(source!)) ||
               (owner.id !== this.actor.sourcePath && (!destination.usableContainer || !this.canTakeFrom(destination.entity))) ||
-              !(this.genericSupported(original.entity) || this.equipmentSupported(original.entity) || (this.standaloneKeys && this.keySupported(original.entity)))) {
+              !this.liveTransferSupported(original)) {
             throw new Error('Unsupported ownership transfer')
           }
         }
         assigned.set(entry.id, owner.id); slots.add(entry.slot)
       }
+      // First NAME selection uses the ordered immediate inventory, not the
+      // presentation's slot sort. Removal may compact that list but cannot
+      // reverse surviving immovable source entries (notably NPC inventories).
+      const expectedOrder = this.owners.get(owner.id)!.entries.filter(entry => !this.items.get(entry.id)!.movable && !destroyed.has(entry.id)).map(entry => entry.id)
+      const candidateOrder = (owner.items as InventoryEntry[]).filter(entry => !this.items.get(entry.id)!.movable).map(entry => entry.id)
+      if (expectedOrder.length !== candidateOrder.length || expectedOrder.some((id, index) => id !== candidateOrder[index])) throw new Error('Immovable inventory order changed')
       owners.set(owner.id, copyEntries(owner.items as InventoryEntry[]))
     }
     {
@@ -701,7 +1051,11 @@ export default class InventoryOwnership {
       }
       const record = this.items.get(item.id)!
       const groundMap = this.multipleMaps ? typeof item.groundMapId === 'string' ? this.bindingMap.authorityWorld!.maps.get(item.groundMapId) : undefined : record.initialMap
-      if (item.parent === null) {
+      const tombstone = destroyed.get(item.id)
+      if (tombstone) {
+        if (item.parent !== null || item.groundLocation !== null || this.multipleMaps && item.groundMapId !== null || assigned.has(item.id)) throw new Error('Destroyed item has live ownership')
+        assigned.set(item.id, null)
+      } else if (item.parent === null) {
         if (!record.groundCapable || !groundMap || assigned.has(item.id) || !this.groundPositionValid(item.groundLocation, item.id, groundMap, false) ||
             (!record.movable && !(record.initialOwner === null && groundMap === record.initialMap && same(item.groundLocation, record.initialLocation!))) ||
             groundTiles.has(`${authorityMapId(groundMap) ?? ''}:${item.groundLocation.join(',')}`)) throw new Error('Invalid ground placement')
@@ -710,7 +1064,13 @@ export default class InventoryOwnership {
         throw new Error('Invalid reciprocal parent')
       }
       items.set(item.id, item.parent as string | null)
-      if (record.groundCapable) placements.push([record, item.parent === null ? item.groundLocation as Position : record.initialLocation!, item.parent === null, item.parent === null ? groundMap! : record.initialMap])
+      if (tombstone) {
+        const map = this.multipleMaps ? this.bindingMap.authorityWorld!.maps.get(tombstone.mapId!)! : record.initialMap
+        placements.push([record, tombstone.location, false, map])
+      } else if (record.groundCapable || this.destroyed.has(item.id)) {
+        if (!record.initialLocation && item.parent !== null) throw new Error('Item initial placement is unavailable')
+        placements.push([record, item.parent === null ? item.groundLocation as Position : record.initialLocation!, item.parent === null, item.parent === null ? groundMap! : record.initialMap])
+      }
     }
     if (assigned.size !== this.items.size) throw new Error('An item disappeared')
     const values: OwnWrite[] = []
@@ -718,10 +1078,29 @@ export default class InventoryOwnership {
       const component = this.owners.get(id)!.component
       values.push([component, 'inventory', entries], [component, 'inventoryIndex', entries.length])
     }
-    for (const [id, parent] of items) values.push([this.items.get(id)!.entity.item, 'parent', parent])
+    for (const [id, parent] of items) {
+      const record = this.items.get(id)!, entity = record.entity
+      values.push([entity.item, 'parent', parent])
+      if (destroyed.has(id) || this.destroyed.has(id)) {
+        const flags = record.initialBaseFlags!.filter(flag => flag !== 'Inventory')
+        if (destroyed.has(id) && !flags.includes('Destroyed')) flags.push('Destroyed')
+        values.push([entity.item, 'invLocation', destroyed.has(id) ? -1 : record.invLocation],
+          [entity.base, 'flags', copyFlags(destroyed.has(id) ? flags : record.initialBaseFlags!)],
+          [entity.base, 'offset', destroyed.has(id) ? { x: 0, y: 0 } : record.initialOffset ? { ...record.initialOffset } : undefined])
+      }
+    }
     this.preparePlacements(placements, values)
-    return prepareOwnWrites(values)
+    const sectors = sharedSectors ?? new AuthoritySectorPlacement()
+    this.stagePlacementSectors(placements, sectors)
+    const changed = JSON.stringify([...destroyed.values()].sort((a, b) => a.id.localeCompare(b.id))) !== JSON.stringify([...this.destroyed.values()].sort((a, b) => a.id.localeCompare(b.id)))
+    values.push([this, 'destroyed', destroyed], [this, 'lifecycleRevision', this.lifecycleRevision + (changed ? 1 : 0)])
+    const own = prepareExactWrites(values, baseline, () => this.validateCurrent())
+    if (sharedSectors) return own
+    return withItemSectors(own, sectors.prepare())
   }
 
-  clear() { this.owners.clear(); this.items.clear() }
+  clear() {
+    this.owners.clear(); this.items.clear(); this.destroyed.clear(); this.destroyable.clear()
+    this.destructionReview = undefined; this.destructionProfileBound = false
+  }
 }

@@ -45,7 +45,7 @@ async function fixture(t, fault = false) {
   server.io = {close(callback:()=>void){callback()},to(room:string){return{emit(event:string,payload:unknown){messages.push({room,event,payload})}}}} as unknown as AuthorityServer['io']
   // No HTTP server is needed for deterministic command/tick tests.
   move(server,[10,5])
-  return {server,directory,messages,command(type:string,fields:object={}){return server.command(owner,{version:5,id:server.lastCommandId+1,actorId:'0',type,...fields})}}
+  return {server,directory,messages,command(type:string,fields:object={}){return server.command(owner,{version:6,id:server.lastCommandId+1,actorId:'0',type,...fields})}}
 }
 function move(server:AuthorityServer,coordinates:[number,number]) {
   const origin=new Location(server.player.base.location.x,server.player.base.location.y), target=new Location(coordinates)
@@ -86,7 +86,7 @@ test('checkpoints atomically retain script data, timers, Off and counters; resto
   const f=await fixture(t)
   await f.command('use',{targetId:SCRIPTED_DOOR_ID})
   const saved=f.server.createCheckpoint(),epoch=f.server.scriptEpoch
-  assert.equal(saved.version, 18);assert.equal(saved.scripts.engine.scheduled.length,1)
+  assert.equal(saved.version, 19);assert.equal(saved.scripts.engine.scheduled.length,1)
   await f.command('use',{targetId:SCRIPTED_DOOR_ID})
   f.server.applyCheckpoint(f.server.validateCheckpoint(saved))
   assert.equal(f.server.scriptEpoch,epoch+1);assert.equal(f.server.scriptSequence,0)
@@ -336,4 +336,110 @@ test('heartbeat replacement cannot inherit another script permission and unrevie
   assert.equal(scripts.snapshot().engine.shared.variables['owned:2'], 1)
   assert.equal(scripts.canRunAi(NPC_ID), true)
   assert.deepEqual(scripts.snapshot().aiPermissions[NPC_ID], { scriptId: 'owned:reviewed-hb', allowed: true })
+})
+
+type SchedulerInternals = {
+  heartbeats: { objectId: string; attachmentId: string; remainingMs: number }[]
+  aiPermissions: Record<string, { scriptId: string; allowed: boolean }>
+  rng: number
+  tickFailure: Error | null
+}
+async function haltedRestoreFixture(t: import('node:test').TestContext) {
+  const f = await fixture(t), id = 'owned:restore-heartbeat'
+  const source = '// Owned scheduler rollback witness'
+  const compiled = `module.exports={id:'${id}',name:'Owned scheduler rollback witness',realm:'server',entryPoints:{0(ctx){ctx.at(7);ctx.game.actions.getStoryState(ctx.localNumber(0));}}}`
+  await fs.writeFile(path.join(f.directory, 'scripts/restore-heartbeat.ts'), source)
+  await fs.writeFile(path.join(f.directory, 'scripts/restore-heartbeat.cjs'), compiled)
+  const manifest = path.join(f.directory, 'scripts/restore-heartbeat-manifest.json')
+  await fs.writeFile(manifest, JSON.stringify({ apiVersion: 1, scripts: [{ id, realm: 'server',
+    source: 'restore-heartbeat.ts', compiled: 'restore-heartbeat.cjs', sourceSha256: digest(source), sha256: digest(compiled) }] }))
+  const scripts = await Scripts.load({ map: f.server.map, player: f.server.player, dataPath: f.directory, manifestPath: manifest,
+    bindings: { format: 'openarcanum-script-bindings', version: 1, objects: { [NPC_ID]: {
+      19: { scriptId: id, flags: 0, counters: [0, 0, 0, 0] },
+    } } }, descriptor: { format: 'openarcanum-script-module', version: 1,
+      manifest: 'scripts/restore-heartbeat-manifest.json', heartbeatScripts: [id] }, effects() {} })
+  f.server.scripts.dispose(); f.server.scripts = scripts
+  const due = scripts.snapshot(); due.heartbeats[0].remainingMs = 0
+  scripts.restore(scripts.prepareRestore(due))
+  const prior = console.error
+  console.error = () => {}
+  try { scripts.tick(0, f.server.player) } finally { console.error = prior }
+  assert.equal(scripts.fault?.code, 'UNSUPPORTED_OPERATION')
+  const state = scripts as unknown as SchedulerInternals
+  const candidate = scripts.snapshot()
+  candidate.heartbeats[0].remainingMs = 777
+  candidate.rng = state.rng === 1 ? 2 : 1
+  candidate.aiPermissions[NPC_ID].allowed = true
+  return { ...f, scripts, state, candidate }
+}
+
+test('checkpoint scheduler metadata restores exact references after the final sector participant fails', async t => {
+  const f = await haltedRestoreFixture(t), before = f.scripts.snapshot()
+  const keys = ['heartbeats', 'rng', 'aiPermissions', 'tickFailure'] as const
+  const descriptors = keys.map(key => Object.getOwnPropertyDescriptor(f.state, key))
+  const oldHeartbeat = f.state.heartbeats[0], oldPermission = f.state.aiPermissions[NPC_ID], oldFailure = f.state.tickFailure
+  const checkpoint = f.server.createCheckpoint(); checkpoint.scripts = f.candidate
+  const candidate = f.server.validateCheckpoint(checkpoint)
+  const prepare = candidate.sectors.prepare.bind(candidate.sectors)
+  let witnessedRestoredMetadata = false
+  candidate.sectors.prepare = () => {
+    const sector = prepare()
+    return { ...sector, preflight(after) {
+      if (after) {
+        witnessedRestoredMetadata = f.state.tickFailure === null && f.state.rng === f.candidate.rng && f.state.aiPermissions[NPC_ID].allowed
+        throw new Error('Owned final sector restore failure')
+      }
+      sector.preflight(after)
+    } }
+  }
+  assert.throws(() => f.server.applyCheckpoint(candidate), { code: 'CHECKPOINT_INVALID' })
+  assert.equal(witnessedRestoredMetadata, true)
+  assert.deepEqual(f.scripts.snapshot(), before)
+  for (const [index, key] of keys.entries()) assert.deepEqual(Object.getOwnPropertyDescriptor(f.state, key), descriptors[index], key)
+  assert.equal(f.state.heartbeats[0], oldHeartbeat); assert.equal(f.state.aiPermissions[NPC_ID], oldPermission)
+  assert.equal(f.state.tickFailure, oldFailure)
+  assert.equal(f.scripts.canRunAi(NPC_ID), false, 'the original halted diagnostic still gates AI')
+  assert.equal(f.messages.some(row => row.event === 'authority:presentation'), false)
+})
+
+test('restore metadata application faults roll back engine, saved clocks, permissions and the halted diagnostic', async t => {
+  const f = await haltedRestoreFixture(t), before = f.scripts.snapshot(), failure = f.state.tickFailure
+  const heartbeats = f.state.heartbeats, permissions = f.state.aiPermissions
+  const prepared = f.scripts.prepareRestore(f.candidate)
+  const metadata = (prepared as unknown as { metadata: { apply(): void } }).metadata
+  const apply = metadata.apply.bind(metadata)
+  metadata.apply = () => { apply(); throw new Error('Owned late metadata application failure') }
+  assert.throws(() => f.scripts.restore(prepared), /Owned late metadata application failure/)
+  assert.deepEqual(f.scripts.snapshot(), before)
+  assert.equal(f.state.heartbeats, heartbeats); assert.equal(f.state.aiPermissions, permissions); assert.equal(f.state.tickFailure, failure)
+  assert.throws(() => f.scripts.restore(prepared), /already used/)
+  const rollback = f.scripts as unknown as { rollbackRestore(value: unknown): void }
+  assert.doesNotThrow(() => rollback.rollbackRestore(prepared))
+})
+
+test('restore metadata rejects stale content and superseded rollback before changing engine or newer scheduler state', async t => {
+  const f = await haltedRestoreFixture(t), before = f.scripts.snapshot()
+  const stale = f.scripts.prepareRestore(f.candidate)
+  f.state.heartbeats[0].remainingMs--
+  const current = f.scripts.snapshot()
+  assert.throws(() => f.scripts.restore(stale), /metadata contents changed/)
+  assert.deepEqual(f.scripts.snapshot(), current)
+  f.state.heartbeats[0].remainingMs++
+  assert.deepEqual(f.scripts.snapshot(), before)
+
+  const restored = f.scripts.prepareRestore(f.candidate)
+  f.scripts.restore(restored)
+  const candidateHeartbeats = f.state.heartbeats, candidatePermissions = f.state.aiPermissions
+  const later = f.scripts.engine.prepareAdvance(0); later.commit()
+  const newer = f.scripts.snapshot(), rollback = f.scripts as unknown as { rollbackRestore(value: unknown): void }
+  assert.throws(() => rollback.rollbackRestore(restored), { code: 'STALE_TRANSACTION' })
+  assert.deepEqual(f.scripts.snapshot(), newer)
+  assert.equal(f.state.heartbeats, candidateHeartbeats); assert.equal(f.state.aiPermissions, candidatePermissions)
+})
+
+test('restore metadata checks writability during preparation without blessing a partial engine candidate', async t => {
+  const f = await haltedRestoreFixture(t), before = f.scripts.snapshot()
+  Object.defineProperty(f.state, 'rng', { value: f.state.rng, configurable: false, writable: false, enumerable: true })
+  assert.throws(() => f.scripts.prepareRestore(f.candidate), /not writable/)
+  assert.deepEqual(f.scripts.snapshot(), before)
 })

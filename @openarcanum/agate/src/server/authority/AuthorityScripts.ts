@@ -4,7 +4,7 @@ import path from 'node:path'
 import ScriptEngine, { type PreparedScriptTransaction, type ScriptSnapshot } from '../../shared/scripting/ScriptEngine'
 import NodeScriptLoader from '../../shared/scripting/NodeScriptLoader'
 import type { ScriptHost, ScriptObject, ScriptPresentation, ScriptResolver, ScriptInvocation, ScriptTravelWrite, ScriptObjectWrite, PreparedHostWrites } from '../../shared/scripting/ScriptApi'
-import { record, integer, exactKeys, type AuthorityMap, type AuthorityEntity } from './AuthorityTypes'
+import { record, integer, exactKeys, type AuthorityMap, type AuthorityEntity, type OwnWrite, type Transaction } from './AuthorityTypes'
 import { prepareOwnWrites } from './InventoryOwnership'
 import { sameAuthorityWorld, activeAuthorityMap } from './AuthorityWorldScope'
 
@@ -12,7 +12,8 @@ interface Binding { scriptId: string | null; flags: number; counters: number[] }
 interface AiPermission { scriptId: string; allowed: boolean }
 interface Heartbeat { objectId: string; attachmentId: string; remainingMs: number }
 export interface AuthorityScriptSnapshot { version: 2; engine: ScriptSnapshot; heartbeats: Heartbeat[]; rng: number; aiPermissions: Record<string, AiPermission> }
-export interface PreparedAuthorityRestore { transaction: PreparedScriptTransaction; heartbeats: Heartbeat[]; rng: number; aiPermissions: Record<string, AiPermission> }
+export interface PreparedAuthorityMetadata extends Transaction { preflight(after: boolean): void }
+export interface PreparedAuthorityRestore { transaction: PreparedScriptTransaction; heartbeats: Heartbeat[]; rng: number; aiPermissions: Record<string, AiPermission>; metadata: PreparedAuthorityMetadata }
 const attachmentId = (objectId: string, slot: number) => `${objectId}#${slot}`
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const emptyResolver: ScriptResolver = { contentIdentity: hash('openarcanum-no-scripts-v1'), resolve: () => undefined }
@@ -30,16 +31,19 @@ export default class AuthorityScripts {
   private rng = randomInt(1, 0x100000000)
   private readonly objects = new Map<string, AuthorityEntity>()
   private tickFailure: Error | null = null
+  private readonly restores = new WeakMap<PreparedAuthorityRestore, { status: 'prepared' | 'restored' | 'rolled-back'; metadata: PreparedAuthorityMetadata }>()
   private constructor(map: AuthorityMap, player: AuthorityEntity, resolver: ScriptResolver,
     symbols: ConstructorParameters<typeof ScriptEngine>[0]['symbols'], effects: (effect: ScriptPresentation) => void, initialFlags?: ConstructorParameters<typeof ScriptEngine>[0]['initialFlags'], prepareTeleports?: ScriptHost['prepareTeleports'],
-    dialogueServices: Pick<ScriptHost, 'party' | 'prepareDialogues' | 'finalizeDraft'> = {}) {
+    dialogueServices: Pick<ScriptHost, 'party' | 'prepareDialogues' | 'finalizeDraft' | 'items'> & { itemObject?: (id: string, draft?: import('../../shared/scripting/ScriptApi').ScriptTransactionDraft) => ScriptObject | null } = {}) {
     for (const entity of map.entityManager.entities.values()) if (entity.sourcePath) this.objects.set(entity.sourcePath, entity)
     this.objects.set(player.id, player)
     this.bindingMap = map
     const host: ScriptHost = {
       ...(prepareTeleports ? { prepareTeleports } : {}),
       ...dialogueServices,
-      getObject: id => {
+      getObject: (id, draft) => {
+        const item = dialogueServices.itemObject?.(id, draft)
+        if (item) return item
         const entity = this.objects.get(id)
         if (!entity || !sameAuthorityWorld(map, entity.map)) return null
         const value: ScriptObject = { id, ...(entity.map.id ? { mapId: entity.map.id } : {}), type: entity.base.type, prototype: entity.base.prototype,
@@ -63,7 +67,8 @@ export default class AuthorityScripts {
   }
   static async load(options: { map: AuthorityMap; player: AuthorityEntity; dataPath: string; manifestPath?: string;
     initialFlags?: ConstructorParameters<typeof ScriptEngine>[0]['initialFlags']; bindings: unknown; descriptor: unknown; effects(effect: ScriptPresentation): void; prepareTeleports?: ScriptHost['prepareTeleports'];
-    party?: ScriptHost['party']; prepareDialogues?: ScriptHost['prepareDialogues']; finalizeDraft?: ScriptHost['finalizeDraft'] }): Promise<AuthorityScripts> {
+    party?: ScriptHost['party']; prepareDialogues?: ScriptHost['prepareDialogues']; finalizeDraft?: ScriptHost['finalizeDraft'];
+    items?: ScriptHost['items']; itemObject?: (id: string, draft?: import('../../shared/scripting/ScriptApi').ScriptTransactionDraft) => ScriptObject | null }): Promise<AuthorityScripts> {
     const { map, player, dataPath, bindings, descriptor } = options
     let manifestPath = options.manifestPath
     let enabledHeartbeats: string[] = []
@@ -81,7 +86,8 @@ export default class AuthorityScripts {
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || bindings !== null) throw error }
     }
     const runtime = new AuthorityScripts(map, player, resolver, symbols, options.effects, options.initialFlags, options.prepareTeleports,
-      { ...(options.party ? { party: options.party } : {}), ...(options.prepareDialogues ? { prepareDialogues: options.prepareDialogues } : {}), ...(options.finalizeDraft ? { finalizeDraft: options.finalizeDraft } : {}) })
+      { ...(options.party ? { party: options.party } : {}), ...(options.prepareDialogues ? { prepareDialogues: options.prepareDialogues } : {}), ...(options.finalizeDraft ? { finalizeDraft: options.finalizeDraft } : {}),
+        ...(options.items ? { items: options.items } : {}), ...(options.itemObject ? { itemObject: options.itemObject } : {}) })
     for (const id of enabledHeartbeats) runtime.enabledHeartbeatScripts.add(id)
     if (bindings === null) return runtime
     if (!record(bindings) || bindings.format !== 'openarcanum-script-bindings' || bindings.version !== 1 || !record(bindings.objects)) throw new Error('Invalid script bindings')
@@ -236,10 +242,60 @@ export default class AuthorityScripts {
     const actualAttachments = Object.keys(transaction.candidate.attachments).sort()
     const initialAttachments = [...this.bindings].flatMap(([id, entries]) => [...entries].filter(([, binding]) => binding.scriptId !== null).map(([slot]) => attachmentId(id, slot))).sort()
     if (JSON.stringify(actualAttachments) !== JSON.stringify(initialAttachments)) throw new Error('Checkpoint attachment set changed')
-    return { transaction, heartbeats: structuredClone(value.heartbeats) as Heartbeat[], rng: value.rng, aiPermissions: structuredClone(value.aiPermissions) as Record<string, AiPermission> }
+    const heartbeats = structuredClone(value.heartbeats) as Heartbeat[], aiPermissions = structuredClone(value.aiPermissions) as Record<string, AiPermission>
+    const values: OwnWrite[] = [[this, 'heartbeats', heartbeats], [this, 'rng', value.rng], [this, 'aiPermissions', aiPermissions], [this, 'tickFailure', null]]
+    const fields = values.map(([object, key, next]) => ({ object, key, next,
+      descriptor: Object.getOwnPropertyDescriptor(object, key), previous: (object as Record<PropertyKey, unknown>)[key] }))
+    const previousHeartbeats = this.heartbeats, previousPermissions = this.aiPermissions
+    const previousContents = JSON.stringify([previousHeartbeats, previousPermissions]), nextContents = JSON.stringify([heartbeats, aiPermissions])
+    const writes = prepareOwnWrites(values)
+    const descriptorEquals = (a: PropertyDescriptor | undefined, b: PropertyDescriptor | undefined): boolean => a === undefined || b === undefined ? a === b :
+      a.value === b.value && a.get === b.get && a.set === b.set && a.writable === b.writable && a.configurable === b.configurable && a.enumerable === b.enumerable
+    let applied = false, finished = false
+    const metadata: PreparedAuthorityMetadata = {
+      preflight: after => {
+        if (JSON.stringify([previousHeartbeats, previousPermissions]) !== previousContents || JSON.stringify([heartbeats, aiPermissions]) !== nextContents) throw new Error('Script scheduler metadata contents changed')
+        for (const field of fields) {
+          const expected = after ? { value: field.next, writable: true, configurable: true, enumerable: field.descriptor?.enumerable ?? true } : field.descriptor
+          if (!descriptorEquals(Object.getOwnPropertyDescriptor(field.object, field.key), expected) ||
+            (field.object as Record<PropertyKey, unknown>)[field.key] !== (after ? field.next : field.previous)) throw new Error('Script scheduler metadata was superseded')
+        }
+      },
+      apply: () => {
+        if (applied || finished) throw new Error('Script scheduler metadata transaction was already used')
+        metadata.preflight(false); writes.apply(); applied = true
+      },
+      rollback: () => {
+        if (applied) { metadata.preflight(true); writes.rollback(); applied = false }
+        finished = true
+      },
+    }
+    metadata.preflight(false)
+    const prepared = { transaction, heartbeats, rng: value.rng, aiPermissions, metadata }
+    this.restores.set(prepared, { status: 'prepared', metadata })
+    return prepared
   }
   restore(prepared: PreparedAuthorityRestore) {
-    prepared.transaction.commit(); this.heartbeats = prepared.heartbeats; this.rng = prepared.rng; this.aiPermissions = prepared.aiPermissions; this.tickFailure = null
+    const state = this.restores.get(prepared)
+    if (!state || state.status !== 'prepared' || prepared.metadata !== state.metadata) throw new Error('Script scheduler restore was already used or belongs to another world')
+    state.metadata.preflight(false)
+    try {
+      prepared.transaction.commit(); state.metadata.apply(); state.status = 'restored'
+    } catch (error) {
+      try { state.metadata.rollback() } finally { prepared.transaction.rollback(); state.status = 'rolled-back' }
+      throw error
+    }
+  }
+  /** Combined world rollback must restore the scheduler's clocks/permissions
+   * and halted diagnostic together with its ScriptEngine candidate. */
+  rollbackRestore(prepared: PreparedAuthorityRestore): void {
+    const state = this.restores.get(prepared)
+    if (!state || prepared.metadata !== state.metadata) throw new Error('Script scheduler restore belongs to another world')
+    if (state.status === 'rolled-back') return
+    if (state.status === 'restored') state.metadata.preflight(true)
+    // The engine checks its revision before changing anything. A newer script
+    // commit must not let this rollback restore older scheduler references.
+    prepared.transaction.rollback(); state.metadata.rollback(); state.status = 'rolled-back'
   }
   publicObjects() { return [...this.engine.objects()].filter(([id]) => this.objects.get(id)?.map === activeAuthorityMap(this.bindingMap)).sort(([a], [b]) => a.localeCompare(b)).map(([id, off]) => ({ id, off })) }
   dispose() { this.engine.dispose(); this.heartbeats = []; this.bindings.clear(); this.objects.clear(); this.enabledHeartbeatScripts.clear() }

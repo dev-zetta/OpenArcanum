@@ -105,7 +105,7 @@ function stateFixture() {
         rollback() {followerState = before; orderBatches = previousOrders}}]
     }})
   const engine = new Engine({host: {getObject: id => id === '0' ? {id, type: 'Pc'} : id === npcPath ? {id, type: 'Npc'} : null,
-    isOff: () => false, prepareObjectWrites: () => ({apply() {}, rollback() {}}), emitPresentation() {}},
+    isOff: () => false, prepareObjectWrites: () => ({apply() {}, rollback() {}}), finalizeDraft: draft => state.finalizeDraft(draft), emitPresentation() {}},
     resolver: {contentIdentity: 'owned-source-social-state', resolve: () => undefined}})
   const transaction = (action: (draft: ReturnType<OriginalConversationState['draft']>, script: import('../dist-types/shared/scripting/ScriptApi').ScriptTransactionDraft) => void) =>
     engine.prepareDraft(script => {const draft = state.draft(player, script); action(draft, script); for (const participant of draft.prepare()) script.enlist(participant)})
@@ -115,6 +115,41 @@ const diagnostic = {dialogueId: 1, sourceEntry: 'owned/test.dlg', sourceProfile:
   recordId: 1, source: {offset: 0, line: 1, column: 1}, fieldIndex: 6, fieldOffset: 0}
 const effect = (kind: 'join' | 'wait' | 'dismiss' | 'combat' | 'reaction-delta' | 'spread-out' | 'stay-close', delta = 0): DialogueEffect => kind === 'join' ?
   {kind, ignoreCapacity: false, successLine: 2, diagnostic} : kind === 'reaction-delta' ? {kind, delta, diagnostic} : {kind, diagnostic}
+
+test('item maintenance and dialogue flags share one candidate even after social participants prepare', () => {
+  const f = stateFixture(), before = f.state.snapshot(), originalSet = (f.npc.npc as any).flags._set
+  const transaction = f.engine.prepareDraft(script => {
+    const social = f.state.draft(f.player, script)
+    social.effect(npcPath, effect('spread-out'))
+    for (const participant of social.prepare()) script.enlist(participant)
+    f.state.stageNpcCheckWield(npcPath, script)
+  })
+  assert.strictEqual((f.npc.npc as any).flags._set, originalSet)
+  transaction.commit()
+  assert.equal(f.state.snapshot().flags[0]!.npcFlags & (16 | 64), 16 | 64)
+  assert.equal((f.npc.npc as any).flags.has('AiSpreadOut'), true)
+  assert.equal((f.npc.npc as any).flags.has('CheckWield'), true)
+  assert.throws(() => f.state.prepareRestore(f.state.snapshot(), new Map([[npcPath, false]])), /CheckWield/)
+  const restore = f.state.prepareRestore(before, new Map([[npcPath, false]]))
+  for (const participant of restore.participants) participant.apply()
+  assert.equal((f.npc.npc as any).flags.has('CheckWield'), false)
+  for (const participant of [...restore.participants].reverse()) participant.rollback()
+  assert.equal((f.npc.npc as any).flags.has('CheckWield'), true)
+})
+
+test('a late failure rolls back merged item maintenance and social flag references', () => {
+  const f = stateFixture(), before = f.state.snapshot(), originalSet = (f.npc.npc as any).flags._set
+  const transaction = f.engine.prepareDraft(script => {
+    f.state.stageNpcCheckWield(npcPath, script)
+    const social = f.state.draft(f.player, script)
+    social.effect(npcPath, effect('spread-out'))
+    for (const participant of social.prepare()) script.enlist(participant)
+    script.enlist({apply() {throw new Error('late item failure')}, rollback() {}})
+  })
+  assert.throws(() => transaction.commit(), /late item failure/)
+  assert.deepEqual(f.state.snapshot(), before)
+  assert.strictEqual((f.npc.npc as any).flags._set, originalSet)
+})
 
 test('source social facts use normal purchased CH, keep computed reaction43 and recruit the same owned NPC', () => {
   const f = stateFixture(), before = f.state.snapshot(), transaction = f.transaction(draft => {

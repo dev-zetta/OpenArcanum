@@ -13,6 +13,12 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-15
 
+- Add transactional scripted item destruction with live Destroy/RemoveItem hooks, immediate-owner NAME lookup, stable object identities and saved ownership tombstones. Preserve source timer behavior for targets destroyed before or after enqueue.
+- Add an editable owned workshop recycler and protocol 6 client lifecycle projection, including private inventory invalidation, cached artwork cleanup, epoch-bound restoration and shared actor/item sector placement. Checkpoints now require schema 19 / rules v25.
+- Verify the exact original wine through SCR1644 with its untouched NPC holder and same/fresh-host restoration. Normal wine acquisition and its playable PC dialogue route remain unfinished; broader equipment/stack and nonitem destruction remain explicit gaps.
+- Harden rollback against superseded collection contents and restore scheduler metadata together with ScriptEngine state. Generated retail source and primary executable research remain private.
+- Validation: all 1,607 Node tests, 116 rendered UI cases / 1,000 assertions, strict TS7 checks and production builds pass, including all 2,399 local original script modules. Native workshop consumption/save/load and original Sogg follower regressions pass without application errors or failed asset requests. Primary executable witnesses and original inputs verify unchanged.
+
 - Implement original Sogg Follow acquisition, Spread Out and Stay Close with persistent flags, distinct one-shot goals, captured child range/gait/path, source retries and transactional scheduling.
 - Drive reviewed ordinary movement from all eight original Walk/Run ART frame deltas and integer speed cadence. Preserve logical crossing phases, sub-tile offsets, initial facing and frame deadlines; render exact announced frames through protocol 5.
 - Reproduce original Near floor/facade causes, typed first-blocker traversal, insertion rules and directional portal lock bypass. Run Unlock alone for permission and prevent stale placement after reentrant script effects.

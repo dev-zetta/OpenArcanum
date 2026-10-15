@@ -1478,6 +1478,7 @@ test('a delayed frame finishing a corner faces the final segment before standing
 
 test('authority snapshots alone change occupancy; renderer time only moves the sprite', async () => {
   const client = Object.create(engine.ClientEngine.prototype)
+  client.options = {}
   const positions = [], crossings = []
   const sprite = { async change() {}, setPosition: (x, y) => positions.push([x, y]), setFrame() {} }
   client.ready = true
@@ -1496,7 +1497,7 @@ test('authority snapshots alone change occupancy; renderer time only moves the s
     client.applyAuthoritySnapshot(walking)
     return { id: 1, status: 'accepted', path }
   } }
-  const snapshot = (revision, location, movement, status) => ({ version: 5, revision, mutationRevision: revision, mapId: 'fixture', managedNpcs: { version: 1, objects: [] }, npcs: [], actors: [{
+  const snapshot = (revision, location, movement, status) => ({ version: 6, scriptEpoch: 1, revision, mutationRevision: revision, mapId: 'fixture', itemLifecycle: { version: 1, objects: [] }, managedNpcs: { version: 1, objects: [] }, npcs: [], actors: [{
     id: '0', location, movement, lastCommand: { id: 1, status }
   }] })
   const walking = snapshot(1, [2, 2], { commandId: 1, path, index: 0, elapsedMs: 500, durationMs: 1000 }, 'accepted')
@@ -1516,7 +1517,7 @@ test('authority snapshots alone change occupancy; renderer time only moves the s
   assert.equal(client.movement, null)
 })
 
-function doorReplica() {
+function doorReplica({ initialize = true } = {}) {
   const client = Object.create(engine.ClientEngine.prototype)
   const frames = [], crossings = []
   const door = { sourcePath: 'fixture/Sector/0/0/Portal/door.json', portalOpen: false, base: { type: 'Portal' },
@@ -1535,13 +1536,13 @@ function doorReplica() {
   Object.assign(door, { map: client.map })
   client.authority = {}
   const snapshot = ({ revision = 1, mutationRevision = revision, location = [2, 2], open = false, movement = null, lastCommand = null } = {}) => ({
-    version: 5, mapId: 'fixture', revision, mutationRevision, managedNpcs: { version: 1, objects: [] }, npcs: [],
+    version: 6, scriptEpoch: 1, mapId: 'fixture', revision, mutationRevision, itemLifecycle: { version: 1, objects: [] }, managedNpcs: { version: 1, objects: [] }, npcs: [],
     doors: [{ id: door.sourcePath, kind: 'door', label: 'Door', location: [4, 2],
       open, locked: false, usable: true, closedFrame: 0, openFrame: 6 }],
     actors: [{ id: '0', location, movement, lastCommand }]
   })
   const apply = state => { client.authority.snapshot = state; client.applyAuthoritySnapshot(state) }
-  apply(snapshot())
+  if (initialize) apply(snapshot())
   return { client, door, frames, crossings, snapshot, apply }
 }
 
@@ -1643,12 +1644,12 @@ test('a locked door rejection is an interaction status and leaves the player rea
   assert.equal(client.preparingMovement, false)
 })
 
-function containerReplica() {
-  const replica = doorReplica()
+function containerReplica(options: { initialize?: boolean } = {}) {
+  const replica = doorReplica(options)
   const targetId = 'fixture/Sector/0/0/Container/dresser.json'
   const descriptor = { id: targetId, kind: 'container', label: 'Container', location: [4, 2], locked: false, usable: true }
   const snapshot = (changes = {}) => ({ ...replica.snapshot(changes), containers: [descriptor] })
-  replica.apply(snapshot())
+  if (options.initialize !== false) replica.apply(snapshot())
   return { ...replica, targetId, snapshot }
 }
 
@@ -1840,7 +1841,7 @@ test('snapshots during replica asset loading are cached until its player sprite 
   client.ready = false
   client.player = { id: '0' }
   client.map = { id: 'fixture' }
-  const snapshot = { managedNpcs: { version: 1, objects: [] }, actors: [{ id: '0', location: [2, 2] }] }
+  const snapshot = { itemLifecycle: { version: 1, objects: [] }, managedNpcs: { version: 1, objects: [] }, actors: [{ id: '0', location: [2, 2] }] }
   client.applyAuthoritySnapshot(snapshot)
   assert.equal(client.authorityState, snapshot)
 })
@@ -2089,8 +2090,8 @@ test('sprite metadata selects a real PNG atlas and rejects unsupported file exte
   }
 })
 
-function inventoryReplica() {
-  const replica = containerReplica()
+function inventoryReplica(options: { initialize?: boolean } = {}) {
+  const replica = containerReplica(options)
   const { client, targetId } = replica
   client.player.sourcePath = '16086.json'
   client.inventoryEpoch = 0
@@ -2568,7 +2569,7 @@ test('Take All accepts the complete supported mixed Generic and Key batch withou
 })
 
 function groundReplica() {
-  const replica = inventoryReplica()
+  const replica = inventoryReplica({ initialize: false })
   const { client } = replica
   const descriptor = { id: 'fixture/Generic/pebble.json', kind: 'ground', label: 'Workshop pebble', type: 'Generic',
     prototypeId: 900007, location: [2, 3] }
@@ -2576,21 +2577,32 @@ function groundReplica() {
     prototypeId: descriptor.prototypeId, canDrop: true }
   const flags = new engine.Flags(); flags.add('NoBlock')
   const positions = []
-  const entity = { sourcePath: descriptor.id, item: { groundTransferSupported: true },
+  const entity = { id: 'pebble', sourcePath: descriptor.id, item: { groundTransferSupported: true },
     base: { type: 'Generic', prototype: descriptor.prototypeId, flags, location: new engine.Location(descriptor.location) },
     visual: { classes: { current: { sprite: { iso: { parent: {}, visible: true, removeFromParent() { this.parent = null } },
       setPosition: (x, y) => positions.push([x, y]) } } } } }
   client.world.entityManager.entities.set('pebble', entity)
-  client.map.getTile = (x, y) => x >= 0 && y >= 0 && x < 64 && y < 64 ? {} : null
-  client.map.objectGroup = {}
+  const tiles = new Map(), sector = { entities: new Map() }
+  client.map.width = client.map.height = 1
+  client.map.getTile = (x, y) => {
+    if (x < 0 || y < 0 || x >= 64 || y >= 64) return null
+    const key = `${x},${y}`; if (!tiles.has(key)) tiles.set(key, {})
+    return tiles.get(key)
+  }
+  client.map.getSectorFromLocation = () => sector
+  client.map.getTile(2, 3).Generic = { pebble: entity }; sector.entities.set('pebble', entity)
+  client.map.objectGroup = { addChild(iso) { iso.parent = this } }
   Object.assign(entity, { map: client.map })
   entity.visual.classes.current.sprite.iso.parent = client.map.objectGroup
   client.scene = { sortGroup() {}, stop() {}, async addEntity(value, target) {
     assert.equal(value, entity, 'a later drop reattaches the same retained item instance')
     value.visual.classes.current.sprite.iso.parent = target
   } }
-  const snapshot = (changes: {groundItems?: unknown; [field: string]: unknown} = {}) => ({ ...replica.snapshot(changes),
-    groundItems: Object.hasOwn(changes, 'groundItems') ? changes.groundItems : [descriptor] })
+  const snapshot = (changes: {groundItems?: unknown; [field: string]: unknown} = {}) => {
+    const rows = Object.hasOwn(changes, 'groundItems') ? changes.groundItems as any[] : [descriptor]
+    return { ...replica.snapshot(changes), groundItems: rows,
+      itemLifecycle: { version: 1, objects: [{ id: descriptor.id, mapId: 'fixture', location: rows.find(row => row.id === descriptor.id)?.location || descriptor.location, destroyed: false }] } }
+  }
   const apply = (changes = {}) => replica.apply(snapshot(changes))
   apply()
   client.authority.use = async (_actor, targetId) => {
@@ -2722,20 +2734,23 @@ test('ground rendering rejects duplicate or unmatched descriptors before changin
 })
 
 test('a slow first ground sprite load cannot revive an item picked up by a newer snapshot', async () => {
-  const { client, descriptor, entity } = groundReplica()
+  const { client, descriptor, entity, apply } = groundReplica()
   await client.groundVisualReady
-  entity.visual.classes.current.sprite.iso.parent = null
+  const sprite = entity.visual.classes.current.sprite
+  sprite.iso.parent = null
+  delete entity.visual.classes.current.sprite
   let resume, started
   const loading = new Promise(resolve => { started = resolve })
   client.scene.addEntity = async () => {
     started()
     await new Promise(resolve => { resume = resolve })
+    entity.visual.classes.current.sprite = sprite
     entity.visual.classes.current.sprite.iso.parent = {}
     entity.visual.classes.current.sprite.iso.visible = true
   }
-  client.applyAuthorityGroundItems([{ ...descriptor, location: [3, 3] }])
+  apply({ revision: 2, groundItems: [{ ...descriptor, location: [3, 3] }] })
   await loading
-  client.applyAuthorityGroundItems([])
+  apply({ revision: 3, groundItems: [] })
   resume()
   await client.groundVisualReady
   assert.equal(entity.visual.classes.current.sprite.iso.visible, false)
@@ -3353,8 +3368,8 @@ test('the authored client module handles private messages with local data and re
   client.gameEngine = { events: new EventEmitter() }
   const messages = []
   client.events.on('Player:ScriptMessage', message => messages.push(message))
-  const snapshot = epoch => ({ scriptEpoch: epoch, managedNpcs: { version: 1, objects: [] } })
-  const packet = (epoch, sequence, text = 'Authored private message') => ({ version: 5, epoch, sequence, revision: 1, type: 'message', text, targetId: 'scripted-door' })
+  const snapshot = epoch => ({ scriptEpoch: epoch, itemLifecycle: { version: 1, objects: [] }, managedNpcs: { version: 1, objects: [] } })
+  const packet = (epoch, sequence, text = 'Authored private message') => ({ version: 6, epoch, sequence, revision: 1, type: 'message', text, targetId: 'scripted-door' })
   client.applyAuthoritySnapshot(snapshot(1))
   assert.equal(client.scriptMessage, null, 'joining initializes local state without replaying a message')
   client.receiveScriptPresentation(packet(1, 1))

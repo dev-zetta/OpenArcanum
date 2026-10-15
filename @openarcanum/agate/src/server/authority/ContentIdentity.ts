@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 
-export const CHECKPOINT_RULES_VERSION = 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v24'
+export const CHECKPOINT_RULES_VERSION = 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v25'
 
 interface JsonLoader { loadJsonFile(filename: string, ...args: unknown[]): Promise<unknown> }
 

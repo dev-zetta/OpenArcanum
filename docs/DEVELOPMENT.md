@@ -1,6 +1,6 @@
 # Development status
 
-Current follower work uses protocol 5, checkpoint schema 18 / rules v24 and
+Current follower work uses protocol 6, checkpoint schema 19 / rules v25 and
 source AI state 6. [Original follower movement and orders](ORIGINAL_FOLLOWERS.md)
 covers Spread Out/Stay Close, recovered Walk/Run frame motion and saved native
 offsets. Other contracts and test counts below describe their dated deliveries.

@@ -48,7 +48,7 @@ The client renders the announced frame and screen offset. It does not extrapolat
 source collision or advance native frames independently. Idle source poses use
 Stand; original idle/fidget selection is outside this slice.
 
-Protocol 5 NPC rows always contain `id`, `location`, `movement` and `sourcePose`.
+Protocol 6 NPC rows always contain `id`, `location`, `movement` and `sourcePose`.
 An ordinary authored NPC uses `sourcePose:null` and its existing movement segment,
 with an explicit `mode`. Source-policy NPCs use `movement:null` and:
 
@@ -90,7 +90,7 @@ combat or campaign coverage.
 
 ## Persistence and evidence
 
-Checkpoint schema 18 / rules v24 stores source AI state 6: accepted requests,
+Checkpoint schema 19 / rules v25 stores source AI state 6: accepted requests,
 goal/child state, path index, frame deadline, offset and crossed phase. The world
 AI wrapper remains version 2; ordinary authored profiles retain AI state 4, and
 the earlier explicit hybrid follower policy retains state 5. Source membership

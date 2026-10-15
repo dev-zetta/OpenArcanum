@@ -52,7 +52,7 @@ async function setup(t: import("node:test").TestContext, mutate?) {
     servers.push(server)
     const session = await server.start()
     async function connect(role = 'owner') {
-      const socket = io(session.url, { auth: { version: 5, token: role === 'owner' ? session.ownerToken : session.observerToken },
+      const socket = io(session.url, { auth: { version: 6, token: role === 'owner' ? session.ownerToken : session.observerToken },
         transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true, timeout: 2000 })
       const client = { socket, snapshots: [] }
       clients.push(client)
@@ -67,9 +67,9 @@ async function setup(t: import("node:test").TestContext, mutate?) {
   return { dataPath, start, ...(await start()) }
 }
 
-function join(client) { return client.socket.timeout(3000).emitWithAck('authority:join', { version: 5 }) }
+function join(client) { return client.socket.timeout(3000).emitWithAck('authority:join', { version: 6 }) }
 function command(client, id, type, data = {}) {
-  return client.socket.timeout(3000).emitWithAck('authority:command', { version: 5, id, actorId: '0', type, ...data })
+  return client.socket.timeout(3000).emitWithAck('authority:command', { version: 6, id, actorId: '0', type, ...data })
 }
 function take(client, id, revision, changes = {}) {
   return command(client, id, 'take', { targetId: BOX_ID, itemId: TOKEN_ID, expectedRevision: revision, ...changes })
@@ -82,7 +82,7 @@ function takeAll(client, id, revision, changes = {}) {
 }
 function rejection(response, code: string, id?: number) {
   assert.equal(response.ok, false)
-  assert.equal(response.version, 5)
+  assert.equal(response.version, 6)
   assert.equal(response.code, code)
   if (id !== undefined) assert.equal(response.id, id)
   assert.ok(Number.isSafeInteger(response.revision))
@@ -338,7 +338,7 @@ test('a fresh host restores the transferred identity and reciprocal ownership wi
   assert.equal((await command(owner, 4, 'save')).ok, true)
   const filename = path.join(context.dataPath, 'saves/local-checkpoint.json')
   const document = JSON.parse(await fs.readFile(filename, 'utf8'))
-  assert.equal(document.version, 18)
+  assert.equal(document.version, 19)
   assert.ok(JSON.stringify(document).includes(TOKEN_ID), 'versioned checkpoint persists the unique item')
   assert.ok(JSON.stringify(document).includes(OWNER_ID), 'checkpoint persists its current owner')
   await context.server.stop()
@@ -493,7 +493,7 @@ test('a fresh host restores a saved put with an actor sparse hole and permits fu
     inventory: inventoryView([itemRow(1, DOOR_ID)]) })
   assert.equal((await command(owner, 6, 'save')).ok, true)
   const saved = JSON.parse(await fs.readFile(path.join(context.dataPath, 'saves/local-checkpoint.json'), 'utf8'))
-  assert.equal(saved.version, 18)
+  assert.equal(saved.version, 19)
   assert.deepEqual(saved.ownership.owners.find(value => value.id === OWNER_ID).items, [{ id: DOOR_ID, slot: 1 }])
   assert.deepEqual(saved.ownership.owners.find(value => value.id === BOX_ID).items, [{ id: TOKEN_ID, slot: 0 }])
   await context.server.stop()
@@ -553,8 +553,8 @@ test('take-all commits the server-ordered whole set privately in one revision an
   assert.equal(context.server.ownership.items.get(TOKEN_ID).entity, second)
   assert.equal((await command(owner, 4, 'save')).ok, true)
   const saved = JSON.parse(await fs.readFile(path.join(context.dataPath, 'saves/local-checkpoint.json'), 'utf8'))
-  assert.equal(saved.version, 18)
-  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v24')
+  assert.equal(saved.version, 19)
+  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v25')
   assert.deepEqual(saved.ownership.owners.find(value => value.id === OWNER_ID).items,
     [{ id: DOOR_ID, slot: 0 }, { id: TOKEN_ID, slot: 1 }])
   await context.server.stop()
@@ -812,7 +812,7 @@ test('a private held Key opens a reviewed locked door without unlocking or consu
     assert.equal(keyEntity.item.invLocation, 0)
     assert.equal((await command(owner, 21, 'save')).ok, true, 'an already open door remains savable after putting away its key')
     const saved = JSON.parse(await fs.readFile(path.join(context.dataPath, 'saves/local-checkpoint.json'), 'utf8'))
-    assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v24')
+    assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v25')
     assert.deepEqual(saved.doors.find(value => value.id === LOCKED_DOOR_ID), { id: LOCKED_DOOR_ID, open: true })
     assert.deepEqual(saved.ownership.owners.find(value => value.id === OWNER_ID).items, [])
     assert.deepEqual(saved.ownership.owners.find(value => value.id === KEY_BOX_ID).items, [{ id: KEY_ID, slot: 0 }])
@@ -945,7 +945,7 @@ test('reviewed locked container access requires a currently held Key for inspect
     assert.equal(context.server.ownership.items.get(PRIZE_ID).entity.item.parent, LOCKED_BOX_ID)
     assert.equal((await command(owner, 24, 'save')).ok, true, 'static eligibility preserves ownership after the authorizing key is put away')
     const saved = JSON.parse(await fs.readFile(path.join(context.dataPath, 'saves/local-checkpoint.json'), 'utf8'))
-    assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v24')
+    assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v25')
     assert.deepEqual(saved.ownership.owners.find(value => value.id === LOCKED_BOX_ID).items,
       [{ id: PRIZE_ID, slot: 0 }, { id: KEY_ID, slot: 1 }])
     assert.deepEqual(saved.ownership.owners.find(value => value.id === OWNER_ID).items, [])

@@ -793,9 +793,12 @@ export default class Scene {
     const activeMap = this.client.map
     // Inventory objects carry the owner's world location. They are retained in
     // the ECS, but their ground graphics must not be displayed on the floor.
-    if (entity.ground === false || (entity.scriptOff ?? entity.base.flags.has('Off')) || entity.base.flags.has('Destroyed') ||(
-         entity.ground !== true && entity.base.flags.hasAny(['Inventory']))) return
+    const excluded = () => entity.ground === false || (entity.scriptOff ?? entity.base.flags.has('Off')) || entity.base.flags.has('Destroyed') ||
+      entity.ground !== true && entity.base.flags.has('Inventory')
+    if (excluded()) return
     await this.onNewEntity(entity)
+    // A newer authoritative lifecycle can arrive while artwork is loading.
+    if (excluded()) return
     if (target.destroyed || this.client.stopped || this.client.map !== activeMap || entity.map && this.client.map && entity.map !== this.client.map) return
 
     let baseComponent = entity.base

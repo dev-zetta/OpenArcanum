@@ -5,6 +5,7 @@ import type { Tile } from '../shared/map/Sector'
 import Location from '../shared/Location'
 import { isRecord, isInteger } from './SessionTypes'
 import { travelMapId } from './ClientTravelTypes'
+import { captureProjectionCollection } from './ClientProjectionCollections'
 
 export interface ManagedNpcPlacement { id: string; mapId: string; location: [number, number] }
 /** Complete public placement only; follower ownership and orders stay private. */
@@ -32,6 +33,8 @@ export interface ManagedNpcPlacementDraft {
   objects: readonly ManagedNpcPlacement[]
   changed: ReadonlySet<Entity>
   relocated: ReadonlySet<Entity>
+  /** Private candidate registries shared by the item projection in one commit. */
+  sectorEntities: ReadonlyMap<Sector, Map<string, Entity>>
   apply(): void
   rollback(): void
 }
@@ -48,6 +51,7 @@ export function prepareManagedNpcPlacements(
   function invalid(detail: string): never { throw new Error(`Invalid authoritative managed NPC ${detail}`) }
   const all = [...entities], roster = new Map<string, ManagedNpcIdentity>(), maps = new Map<string, GameMap>()
   const changed = new Set<Entity>(), relocated = new Set<Entity>(), buckets = new Map<Tile, Record<string, Entity>>(), sectors = new Map<Sector, Map<string, Entity>>()
+  const identities: (() => boolean)[] = [], beforePoses: (() => boolean)[] = [], afterPoses: (() => boolean)[] = []
   const writes: [object, PropertyKey, unknown][] = []
   const bucket = (tile: Tile) => {
     if (!buckets.has(tile)) {
@@ -77,6 +81,10 @@ export function prepareManagedNpcPlacements(
     if (originSector !== targetSector && targetSector.entities.has(entity.id)) invalid('duplicate sector membership')
     if (originTile !== targetTile && Object.hasOwn(bucket(targetTile), entity.id)) invalid('duplicate tile membership')
     roster.set(row.id, { entity, base: entity.base, location: originLocation }); maps.set(row.id, map)
+    const base = entity.base, originX = originLocation.x, originY = originLocation.y
+    identities.push(() => entity.sourcePath === row.id && entity.base === base && entity.base.location === originLocation)
+    beforePoses.push(() => entity.map === originMap && originLocation.x === originX && originLocation.y === originY)
+    afterPoses.push(() => entity.map === map && originLocation.x === row.location[0] && originLocation.y === row.location[1])
     if (originMap === map && originLocation.equals(targetLocation)) continue
     changed.add(entity)
     if (originMap !== map) relocated.add(entity)
@@ -91,24 +99,36 @@ export function prepareManagedNpcPlacements(
     if (before ? !('value' in before) || !before.writable : !Object.isExtensible(object) || key in object) invalid('non-writable placement')
     return { object, key, before, after: before ? { ...before, value } : { value, writable: true, configurable: true, enumerable: true } }
   })
-  let applied = false
-  const rollback = () => {
+  const beforeCollections = prepared.map(write => captureProjectionCollection(write.before?.value, write.key === 'Npc')).filter((guard): guard is () => boolean => !!guard)
+  let afterCollections: (() => boolean)[] = [], applied = false
+  const rollback = (partial = false) => {
     if (!applied) return
+    if (!partial) {
+      if ([...identities, ...afterPoses, ...beforeCollections, ...afterCollections].some(guard => !guard())) invalid('rollback superseded collection')
+      for (const write of prepared) {
+        const current = Object.getOwnPropertyDescriptor(write.object, write.key)
+        if (!current || current.value !== write.after.value || current.writable !== write.after.writable || current.configurable !== write.after.configurable || current.enumerable !== write.after.enumerable) invalid('rollback superseded')
+      }
+    }
     for (const write of [...prepared].reverse()) {
       if (write.before) Object.defineProperty(write.object, write.key, write.before)
       else Reflect.deleteProperty(write.object, write.key)
     }
     applied = false
   }
-  return { roster, maps, objects: projection.objects, changed, relocated,
+  return { roster, maps, objects: projection.objects, changed, relocated, sectorEntities: sectors,
     apply() {
       if (applied) invalid('placement already applied')
+      if ([...identities, ...beforePoses, ...beforeCollections].some(guard => !guard())) invalid('placement draft superseded collection')
       for (const write of prepared) {
         const current = Object.getOwnPropertyDescriptor(write.object, write.key), before = write.before
         if (before ? !current || current.value !== before.value || current.writable !== before.writable || current.configurable !== before.configurable || current.enumerable !== before.enumerable : current !== undefined) invalid('placement draft superseded')
       }
+      // Item preparation can extend shared candidate sector registries. Capture
+      // their final contents only when the complete batch is ready to apply.
+      afterCollections = prepared.map(write => captureProjectionCollection(write.after.value, write.key === 'Npc')).filter((guard): guard is () => boolean => !!guard)
       applied = true
       try { for (const write of prepared) Object.defineProperty(write.object, write.key, write.after) }
-      catch (error) { rollback(); throw error }
+      catch (error) { rollback(true); throw error }
     }, rollback }
 }

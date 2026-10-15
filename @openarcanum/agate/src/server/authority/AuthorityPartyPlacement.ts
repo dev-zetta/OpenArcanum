@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Location from '../../shared/Location'
 import { validPosition, type AuthorityEntity, type AuthorityMap, type AuthorityTile, type Position, type Transaction } from './AuthorityTypes'
+import type AuthoritySectorPlacement from './AuthoritySectorPlacement'
 
 export interface PartyPlacementRow { entity: AuthorityEntity; destination: AuthorityMap; position: Position }
 export type PartyPlacementDestinationPolicy = 'distinct' | 'validated-overlap'
@@ -43,7 +44,7 @@ function mapEntriesEqual<K, V>(map: Map<K, V>, entries: readonly (readonly [K, V
  * it never calls legacy move/sector/event hooks. Inputs are copied immediately.
  * The explicit overlap mode is for callers that already validated checkpoint
  * collision against candidate Off/life state; ordinary travel stays distinct. */
-export function preparePartyPlacement(input: readonly PartyPlacementRow[], destinationPolicy: PartyPlacementDestinationPolicy = 'distinct'): Transaction {
+export function preparePartyPlacement(input: readonly PartyPlacementRow[], destinationPolicy: PartyPlacementDestinationPolicy = 'distinct', sharedSectors?: AuthoritySectorPlacement): Transaction {
   if (destinationPolicy !== 'distinct' && destinationPolicy !== 'validated-overlap') unavailable('Invalid party destination policy')
   if (!Array.isArray(input) || !input.length || input.length > MAX_PARTY_PLACEMENT) unavailable('Invalid party placement batch')
   const fields = new Map<object, Map<PropertyKey, Field>>()
@@ -115,9 +116,11 @@ export function preparePartyPlacement(input: readonly PartyPlacementRow[], desti
     let staged = sectors.get(sector)
     if (staged && staged.map !== map) unavailable('Party placement sector belongs to two maps')
     if (!staged) {
-      const previous = capture(sector, 'entities').value as Map<string, AuthorityEntity>
+      const external = sharedSectors?.at(map, point)
+      if (external && external.sector !== sector) unavailable('Shared party sector identity changed')
+      const previous = external?.previous ?? capture(sector, 'entities').value as Map<string, AuthorityEntity>
       const entries = [...Map.prototype.entries.call(previous)] as [string, AuthorityEntity][]
-      staged = { sector, map, previous, entries, next: new Map(entries), changed: false }
+      staged = { sector, map, previous, entries, next: external?.next ?? new Map(entries), changed: false }
       sectors.set(sector, staged)
     }
     return staged
@@ -210,7 +213,7 @@ export function preparePartyPlacement(input: readonly PartyPlacementRow[], desti
     outputBuckets.push({ object: output, prototype: bucket.prototype, descriptors: new Map(bucket.descriptors) })
     stage(bucket.tile, bucket.type, output)
   }
-  for (const sector of sectors.values()) if (sector.changed) stage(sector.sector, 'entities', sector.next)
+  for (const sector of sectors.values()) if (sector.changed && !sharedSectors) stage(sector.sector, 'entities', sector.next)
   const allFields = [...fields.values()].flatMap(keys => [...keys.values()]), writes = allFields.filter(field => field.next)
   const check = (after: boolean) => {
     // Preflight every descriptor and registry before the first write. Detached

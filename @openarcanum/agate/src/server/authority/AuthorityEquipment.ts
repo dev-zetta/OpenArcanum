@@ -162,7 +162,11 @@ export default class AuthorityEquipment {
     if (typeof combatMode !== 'boolean') throw failure('EQUIPMENT_UNAVAILABLE', 'Combat mode must be a boolean')
     return this.transaction({ ...copy(this.state!), combatMode })
   }
-  isEquipped(id: string): boolean { this.validateCurrent(); return !!this.state?.slots.some(row => row.itemId === id) }
+  /** Internal ownership capability: reading the committed slot ledger must
+   * not recursively invoke ownership validation while it checks tombstones.
+   * Public equipment actions still validate the full bound state first. */
+  containsEquipped(id: string): boolean { return !!this.state?.slots.some(row => row.itemId === id) }
+  isEquipped(id: string): boolean { this.validateCurrent(); return this.containsEquipped(id) }
   annotate(rows: InventoryItem[]): (InventoryItem & { equipSlots?: EquipmentSlot[]; equippedSlot?: EquipmentSlot })[] {
     this.validateCurrent()
     return rows.map(row => {

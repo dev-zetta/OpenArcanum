@@ -104,10 +104,10 @@ original movement/animation timing parity.
 
 Idle scheduling checks waiting deadlines against the saved script clock and
 commits due jilt/reaction/flag transitions. Pause freezes that clock; there is
-no offline catch-up. Current world checkpoints require **schema 18 / rules
+no offline catch-up. Current world checkpoints require **schema 19 / rules
 v23**, adding `originalSocial` with party, reaction and mutable source flags.
 The full rules ID is
-`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v24`.
+`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v25`.
 Restore validates source/content identity, ledger agreement, closed encounter
 slots, AI membership and placement before commit. Older schemas/rules reject;
 transient conversation pages are reopened after load.
@@ -123,9 +123,12 @@ migrants retain their current map through fresh-host checkpoints and client
 restoration. One pending social/script transaction uses final membership; safe
 connected separate arrivals and complete rollback are modern engine policies.
 See [world travel](TRAVEL.md) for source evidence and the direct-PC-follower scope.
-Spread Out (`SO`), barter (`B`), the NPC sheet (`CE`) and the wine branch's SCR
-item destruction fault with transaction rollback. Stay Close can clear the
-spread flag. General reputation/effects, other NPC profiles, follower combat,
+Spread Out (`SO`) and Stay Close now use the reviewed
+[original follower scheduling](ORIGINAL_FOLLOWERS.md). Bounded wine destruction
+has a separate [transactional lifecycle](ITEM_LIFECYCLE.md); legitimate
+acquisition and the full playable wine dialogue route remain unfinished.
+Barter (`B`) and the NPC sheet (`CE`) still fault with transaction rollback.
+General reputation/effects, other NPC profiles, follower combat,
 inventory/equipment commands and campaign-wide dialogue remain unfinished.
 
 ## Validation scope

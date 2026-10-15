@@ -22,7 +22,7 @@ async function fixture(t: import('node:test').TestContext) {
   t.after(async () => { await server.stop(); await fs.rm(directory, { recursive: true, force: true }) })
   await server.loadWorld()
   const owner = { data: { joined: true, role: 'owner' } }, otherOwner = { data: { joined: true, role: 'owner' } }, observer = { data: { joined: true, role: 'observer' } }
-  const command = (type: string, extra: Record<string, unknown> = {}, socket = owner) => server.command(socket, { version: 5, id: server.lastCommandId + 1, actorId: '0', type, ...extra })
+  const command = (type: string, extra: Record<string, unknown> = {}, socket = owner) => server.command(socket, { version: 6, id: server.lastCommandId + 1, actorId: '0', type, ...extra })
   const approach = await command('use', { targetId: NPC_ID }); assert.equal(approach.ok, true)
   if ('status' in approach && approach.status === 'accepted') server.advanceMovement(performance.now() + 120000)
   const opened = await command('talk', { targetId: NPC_ID }); assert.equal(opened.ok, true)
@@ -62,9 +62,9 @@ test('a close capability is consumed once; command replay and fresh-ID reuse can
   assert.ok('result' in closed && closed.result && !Object.hasOwn(closed.result, 'options') && !Object.hasOwn(closed.result, 'conversationId'))
 })
 
-test('schema18 requires originalSocial and rejects unexpected social data without mutating an owned world', async t => {
+test('schema19 requires originalSocial and rejects unexpected social data without mutating an owned world', async t => {
   const f = await fixture(t), saved = f.server.createCheckpoint(), before = checkpointState(f.server)
-  assert.equal(saved.version, 18); assert.equal(saved.originalSocial, null)
+  assert.equal(saved.version, 19); assert.equal(saved.originalSocial, null)
   const missing = { ...saved } as Partial<typeof saved>; delete missing.originalSocial
   for (const candidate of [missing, { ...saved, originalSocial: {} }, { ...saved, originalSocial: { version: 1, party: {}, reaction: {}, flags: [] } }]) {
     assert.throws(() => f.server.validateCheckpoint(candidate), { code: 'CHECKPOINT_INVALID' }); assert.deepEqual(checkpointState(f.server), before)

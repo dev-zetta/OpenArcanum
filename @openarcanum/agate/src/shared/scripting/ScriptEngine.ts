@@ -55,7 +55,7 @@ export interface ScriptEngineOptions {
   initialFlags?: Readonly<Record<string, Readonly<Record<number, 0 | 1>>>>
 }
 interface PendingPresentation { effect: ScriptPresentation; recipientId?: string | null }
-interface Execution { candidate: ScriptSnapshot; effects: PendingPresentation[]; teleports: ScriptTravelWrite[]; dialogues: ScriptDialogueRequest[]; participants: PreparedScriptParticipant[]; steps: number; depth: number; source: SourceLocation }
+interface Execution { candidate: ScriptSnapshot; effects: PendingPresentation[]; teleports: ScriptTravelWrite[]; dialogues: ScriptDialogueRequest[]; participants: PreparedScriptParticipant[]; steps: number; depth: number; source: SourceLocation; draft?: ScriptTransactionDraft; operation?: <T>(action: () => T) => T }
 const own = (value: object, key: PropertyKey): boolean => Object.hasOwn(value, key)
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const unsafeKey = (key: string): boolean => ['__proto__', 'constructor', 'prototype'].includes(key)
@@ -245,14 +245,14 @@ export default class ScriptEngine {
       variable: id => reference(false, id), flag: id => reference(true, id),
       variables: aliases(false, symbols.variables), flags: aliases(true, symbols.flags) }
   }
-  private object(id?: string | null): ScriptObject | null {
+  private object(id?: string | null, draft?: ScriptTransactionDraft): ScriptObject | null {
     if (id === undefined || id === null) return null
-    const object = this.host.getObject(key(id))
+    const object = this.host.getObject(key(id), draft)
     if (!object || object.id !== id) throw new ScriptError('OBJECT_NOT_FOUND', `Script target ${id} is unavailable`)
     const copy = { ...object, ...(object.location ? { location: Object.freeze([...object.location]) as readonly [number, number] } : {}) }
     return Object.freeze(copy)
   }
-  private invocation(raw: unknown): ScriptInvocation {
+  private invocation(raw: unknown, draft?: ScriptTransactionDraft): ScriptInvocation {
     if (!record(raw) || typeof raw.scriptId !== 'string' ||
       Object.keys(raw).some(name => !['scriptId', 'entryLine', 'attachmentId', 'attachmentPoint', 'triggererId', 'attacheeId', 'extraId', 'playerId'].includes(name)) ||
       [raw.triggererId, raw.attacheeId, raw.extraId, raw.playerId].some(value => value !== undefined && value !== null && typeof value !== 'string') ||
@@ -261,7 +261,7 @@ export default class ScriptEngine {
     this.definition(invocation.scriptId); integer(invocation.entryLine ?? 0, 0, 1000000)
     if (invocation.attachmentId !== undefined) key(invocation.attachmentId)
     if (invocation.attachmentPoint !== undefined) integer(invocation.attachmentPoint, 0, 35)
-    for (const id of [invocation.triggererId, invocation.attacheeId, invocation.extraId, invocation.playerId]) this.object(id)
+    for (const id of [invocation.triggererId, invocation.attacheeId, invocation.extraId, invocation.playerId]) this.object(id, draft)
     return Object.fromEntries(Object.entries(invocation).filter(([, value]) => value !== undefined)) as unknown as ScriptInvocation
   }
   prepare(invocation: ScriptInvocation): PreparedScriptTransaction {
@@ -310,6 +310,10 @@ export default class ScriptEngine {
     }
     const enlisted = new Set<PreparedScriptParticipant>()
     const draft: ScriptTransactionDraft = Object.freeze({
+      attachmentBinding: (id: string): Readonly<ScriptAttachmentReference> | null => operation(() => {
+        const identity = key(id), binding = execution.candidate.attachments[identity]
+        return binding?.scriptId ? Object.freeze({ id: identity, scriptId: binding.scriptId }) : null
+      }),
       attachmentFlag: (reference: ScriptAttachmentReference, index: number): 0 | 1 => operation(() => {
         slot(index, 31); return ((attachment(reference).flags >>> index) & 1) as 0 | 1
       }),
@@ -319,7 +323,7 @@ export default class ScriptEngine {
         binding.flags = ((binding.flags & ~(1 << index)) | (value << index)) >>> 0
       }),
       random: (min: number, max: number): number => operation(() => this.random(execution.candidate, min, max)),
-      invoke: (invocation: ScriptInvocation): boolean => operation(() => this.execute(this.invocation(invocation), execution)),
+      invoke: (invocation: ScriptInvocation): boolean => operation(() => this.execute(this.invocation(invocation, draft), execution)),
       enlist: (participant: PreparedScriptParticipant): void => operation(() => {
         if (enlisted.has(participant)) throw new ScriptError('INVALID_EFFECT', 'Host participant is already enlisted')
         if (execution.participants.length >= 16) throw new ScriptError('SCRIPT_BUDGET', 'Too many host participants')
@@ -327,6 +331,7 @@ export default class ScriptEngine {
         execution.participants.push(captureParticipant(participant))
       }),
     })
+    execution.draft = draft; execution.operation = operation
     return { draft, assertHealthy() { if (failed) throw fault }, revoke() { active = false } }
   }
   /** Ordered hooks share a candidate and one transaction. A veto stops later
@@ -339,7 +344,7 @@ export default class ScriptEngine {
     return this.prepareExecution({ scriptId: first.scriptId, line: typeof first.entryLine === 'number' ? first.entryLine : 0 }, execution => {
       let runDefault = true
       for (const [index, raw] of invocations.entries()) {
-        let invocation = this.invocation(raw)
+        let invocation = this.invocation(raw, execution.draft)
         if (index > 0 && invocation.attachmentId) {
           const binding = execution.candidate.attachments[invocation.attachmentId]
           if (!binding?.scriptId) continue
@@ -357,6 +362,18 @@ export default class ScriptEngine {
     integer(min, -2147483648, 2147483647); integer(max, min, 2147483647)
     let value = candidate.rng; value ^= value << 13; value ^= value >>> 17; value ^= value << 5; candidate.rng = value >>> 0
     return min + Math.floor((candidate.rng / 0x100000000) * (max - min + 1))
+  }
+  /** Original Script time-events retain triggerer/attachee identities only.
+   * A tombstone present at enqueue becomes null; a retained identity destroyed
+   * later suppresses that due callback. Immediate object views stay valid. */
+  private scheduledTargetDestroyed(id: string | null | undefined, execution: Execution): boolean {
+    if (id === undefined || id === null || !this.host.items) return false
+    return execution.operation!(() => {
+      if (typeof this.host.items!.isDestroyed !== 'function') throw new ScriptError('UNSUPPORTED_OPERATION', 'Scheduled object destruction state is unavailable')
+      const destroyed = this.host.items!.isDestroyed(key(id), execution.draft)
+      if (typeof destroyed !== 'boolean') throw new ScriptError('INVALID_STATE', 'Invalid scheduled object destruction state')
+      return destroyed
+    })
   }
   private execute(invocation: ScriptInvocation, execution: Execution): boolean {
     if (++execution.depth > this.maxCallDepth) throw new ScriptError('SCRIPT_BUDGET', 'Script call depth exceeded')
@@ -380,7 +397,7 @@ export default class ScriptEngine {
     const currentTargets = (): InvocationTargets => ({ triggererId: invocation.triggererId, attacheeId: invocation.attacheeId, extraId: invocation.extraId, playerId: invocation.playerId })
     const playerState = (id?: string | null): StateNamespace => {
       if (!id) throw new ScriptError('PLAYER_REQUIRED', 'Script requires an explicit player object')
-      if (this.object(id)?.type !== 'Pc') throw new ScriptError('PLAYER_REQUIRED', 'PC variables require a PC object')
+      if (this.object(id, execution.draft)?.type !== 'Pc') throw new ScriptError('PLAYER_REQUIRED', 'PC variables require a PC object')
       if (!own(candidate.players, id)) candidate.players[id] = namespace()
       return this.stateNamespace(candidate.players[id], moduleId, this.playerSymbols, 'player')
     }
@@ -394,7 +411,7 @@ export default class ScriptEngine {
       else if (selector === 21) values = context.playerObject ? [context.playerObject] : []
       else {
         if (!this.host.select) throw new ScriptError('UNSUPPORTED_SELECTOR', `Object selector ${selector} is unavailable`)
-        values = this.host.select(selector, invocation).map(object => this.object(object.id)!)
+        values = this.host.select(selector, invocation).map(object => this.object(object.id, execution.draft)!)
       }
       return Object.freeze({ kind: 'selection', selector, objects: Object.freeze([...values]), any: [3, 5, 7, 9, 14, 16, 18, 20, 23].includes(selector) })
     }
@@ -406,11 +423,11 @@ export default class ScriptEngine {
     const singleObject = (value: ScriptOperand | undefined): ScriptObject | null => {
       if (value === null) return null
       if (value && typeof value === 'object') {
-        if ('id' in value) return this.object(value.id)
-        if ('kind' in value && value.kind === 'object-reference') return value.value && this.object(value.value.id)
+        if ('id' in value) return this.object(value.id, execution.draft)
+        if ('kind' in value && value.kind === 'object-reference') return value.value && this.object(value.value.id, execution.draft)
         if ('kind' in value && value.kind === 'selection') {
           if (value.objects.length > 1) throw new ScriptError('INVALID_OPERAND', 'Expected one object, not a quantified set')
-          return value.objects[0] ?? null
+          return value.objects[0] ? this.object(value.objects[0].id, execution.draft) : null
         }
       }
       throw new ScriptError('INVALID_OPERAND', 'Expected an object operand')
@@ -447,14 +464,46 @@ export default class ScriptEngine {
     const schedule = (scriptId: string, delaySeconds: number, entryLine = 0, overrides?: InvocationTargets, attachmentPoint = invocation.attachmentPoint): string => {
       if (!Number.isFinite(delaySeconds) || delaySeconds < 0 || delaySeconds > 315360000) throw new ScriptError('INVALID_TIMER', 'Invalid script delay')
       if (candidate.scheduled.length >= 4096) throw new ScriptError('SCRIPT_BUDGET', 'Too many scheduled calls')
-      const call = this.invocation({ scriptId, entryLine, attachmentPoint, ...targets(overrides) })
+      execution.source = { ...source }
+      const scheduledTargets = targets(overrides)
+      if (this.scheduledTargetDestroyed(scheduledTargets.triggererId, execution)) scheduledTargets.triggererId = null
+      if (this.scheduledTargetDestroyed(scheduledTargets.attacheeId, execution)) scheduledTargets.attacheeId = null
+      const call = this.invocation({ scriptId, entryLine, attachmentPoint, ...scheduledTargets }, execution.draft)
       const dueMs = candidate.clockMs + Math.round(delaySeconds * 1000)
       integer(dueMs)
       const id = `call:${candidate.nextCall++}`
       candidate.scheduled.push({ id, dueMs, invocation: call }); return id
     }
+    const lifecycleInvocation = Object.freeze({ ...invocation })
+    const lifecycle = <T>(action: () => T): T => {
+      const callerSource = { ...source }; execution.source = callerSource
+      return execution.operation!(() => {
+        try { return action() } finally { execution.source = callerSource }
+      })
+    }
+    const destroy = (value: ScriptOperand | undefined): void => lifecycle(() => {
+      const target = singleObject(value)
+      if (!target) return
+      if (!this.host.items || typeof this.host.items.destroy !== 'function') throw new ScriptError('UNSUPPORTED_OPERATION', 'Object destruction is unavailable')
+      if (this.host.items.destroy(target.id, execution.draft!, lifecycleInvocation) !== undefined) throw new ScriptError('INVALID_EFFECT', 'Object destruction must finish synchronously without a result')
+    })
+    const destroyNamed = (name: ScriptOperand | undefined, value: ScriptOperand | undefined, strictName = false): void => lifecycle(() => {
+      const nameId = strictName ? integer(name as number, -2147483648, 2147483647) : number(name), owner = singleObject(value)
+      if (!owner) return
+      if (!this.host.items || typeof this.host.items.destroyNamed !== 'function') throw new ScriptError('UNSUPPORTED_OPERATION', 'Named item destruction is unavailable')
+      if (this.host.items.destroyNamed(nameId, owner.id, execution.draft!, lifecycleInvocation) !== undefined) throw new ScriptError('INVALID_EFFECT', 'Named item destruction must finish synchronously without a result')
+    })
     const game: ServerGameApi = {
       actions: {} as ServerGameApi['actions'], conditions: {} as ServerGameApi['conditions'],
+      destroy, destroyItemNamed: (name, owner) => destroyNamed(name, owner, true),
+      isDestroyed: target => lifecycle(() => {
+        const resolved = singleObject(target)
+        if (!resolved) return false
+        if (!this.host.items || typeof this.host.items.isDestroyed !== 'function') throw new ScriptError('UNSUPPORTED_OPERATION', 'Object destruction state is unavailable')
+        const destroyed = this.host.items.isDestroyed(resolved.id, execution.draft)
+        if (typeof destroyed !== 'boolean') throw new ScriptError('INVALID_STATE', 'Invalid object destruction state')
+        return destroyed
+      }),
       toggleOff, isOff: object => off(requireObject(object)),
       teleport: (target, mapId, location) => teleport(target, mapId, location, 'runtime'),
       isNamed: (object, nameId) => { if (!this.host.isNamed) throw new ScriptError('UNSUPPORTED_OPERATION', 'Object names are unavailable'); return this.host.isNamed(requireObject(object).id, integer(nameId)) },
@@ -463,7 +512,7 @@ export default class ScriptEngine {
         if (target.type !== 'Npc') return null
         if (!this.host.party) throw new ScriptError('UNSUPPORTED_OPERATION', 'Party membership is unavailable')
         const leaderId = this.host.party.leaderId(target.id)
-        const leader = leaderId === null ? null : this.object(leaderId)
+        const leader = leaderId === null ? null : this.object(leaderId, execution.draft)
         if (leaderId !== null && leader?.type !== 'Pc' && leader?.type !== 'Npc') throw new ScriptError('INVALID_STATE', 'NPC leader is not a registered critter')
         return leaderId
       },
@@ -478,9 +527,9 @@ export default class ScriptEngine {
       startDialogue: entryLine => {
         // Original action4 skips presentation for non-PC triggerers. A missing
         // supported host for a PC is a fault rather than an invisible success.
-        const player = this.object(invocation.triggererId)
+        const player = this.object(invocation.triggererId, execution.draft)
         if (player?.type !== 'Pc') return
-        const npc = this.object(invocation.attacheeId)
+        const npc = this.object(invocation.attacheeId, execution.draft)
         if (!npc || npc.type !== 'Npc') throw new ScriptError('UNSUPPORTED_OPERATION', 'This dialogue requires an NPC speaker')
         if (!this.host.prepareDialogues) throw new ScriptError('UNSUPPORTED_OPERATION', 'Original dialogue is unavailable')
         if (execution.dialogues.length) throw new ScriptError('INVALID_EFFECT', 'Only one conversation may be opened per transaction')
@@ -489,7 +538,7 @@ export default class ScriptEngine {
           ...(invocation.attachmentId === undefined ? {} : { attachmentId: invocation.attachmentId }),
           ...(invocation.attachmentPoint === undefined ? {} : { attachmentPoint: invocation.attachmentPoint }) })
       },
-      select, call: (scriptId, entryLine = 0, overrides) => { this.execute(this.invocation({ scriptId, entryLine, attachmentPoint: invocation.attachmentPoint, ...targets(overrides) }), execution) },
+      select, call: (scriptId, entryLine = 0, overrides) => { this.execute(this.invocation({ scriptId, entryLine, attachmentPoint: invocation.attachmentPoint, ...targets(overrides) }, execution.draft), execution) },
       schedule, cancelScheduled: id => { candidate.scheduled = candidate.scheduled.filter(call => call.id !== id) },
       random: (min, max) => this.random(candidate, min, max),
     }
@@ -504,14 +553,14 @@ export default class ScriptEngine {
       shared: this.stateNamespace(candidate.shared, moduleId, this.symbols, 'shared'),
       get player() { return playerState(invocation.playerId) },
       attachment: attachmentContext, data: this.data(candidate.data, definition.id, definition.dataSchema),
-      triggerer: this.object(invocation.triggererId), attachee: this.object(invocation.attacheeId), extra: this.object(invocation.extraId), playerObject: this.object(invocation.playerId),
+      triggerer: this.object(invocation.triggererId, execution.draft), attachee: this.object(invocation.attacheeId, execution.draft), extra: this.object(invocation.extraId, execution.draft), playerObject: this.object(invocation.playerId, execution.draft),
       locals: { numbers: numberRefs, objects: objectRefs }, localNumber: index => numberRefs[slot(index, 9)], localObject: index => objectRefs[slot(index, 9)],
       playerState: selector => { const values = select(selector); if (values.objects.length !== 1) throw new ScriptError('PLAYER_REQUIRED', 'PC state requires exactly one selected object'); return playerState(values.objects[0].id) },
       number: value => number(value), object: value => singleObject(value), game,
       ui: { message: (text, targetId = invocation.playerId ?? undefined) => {
         validateMessage(text, targetId)
         if (execution.effects.length >= 1000) throw new ScriptError('INVALID_EFFECT', 'Too many script messages')
-        if (targetId !== undefined) this.object(targetId)
+        if (targetId !== undefined) this.object(targetId, execution.draft)
         execution.effects.push({ effect: { type: 'message', text, ...(targetId ? { targetId } : {}) }, recipientId: invocation.playerId })
       } },
       at: (line, operation, opcode) => { integer(line, 0, 1000000); if (opcode !== undefined) integer(opcode); source.line = line; source.operation = operation; source.opcode = opcode; execution.source = { ...source } },
@@ -522,6 +571,8 @@ export default class ScriptEngine {
       context.at(source.line, name, actionNames.indexOf(name))
       switch (name) {
         case 'doNothing': return
+        case 'destroy': return destroy(args[0])
+        case 'destroyItemNamed': return destroyNamed(args[0], args[1])
         case 'dialog': return game.startDialogue(number(args[0]))
         case 'removeThisScript': return attachmentContext.remove()
         case 'changeThisScriptToScript': return attachmentContext.replace(`${moduleId}:${number(args[0])}`)
@@ -630,7 +681,9 @@ export default class ScriptEngine {
         if (!call || call.dueMs > execution.candidate.clockMs) break
         if (++calls > this.maxSteps) throw new ScriptError('SCRIPT_BUDGET', 'Scheduled call budget exceeded')
         execution.candidate.scheduled.shift()
-        this.execute(this.invocation(call.invocation), execution)
+        execution.source = { scriptId: 'engine:clock', line: 0, operation: 'scheduled-object-validation' }
+        if (this.scheduledTargetDestroyed(call.invocation.triggererId, execution) || this.scheduledTargetDestroyed(call.invocation.attacheeId, execution)) continue
+        this.execute(this.invocation(call.invocation, execution.draft), execution)
       }
     })
   }
