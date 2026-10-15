@@ -172,7 +172,10 @@ export interface ScriptHost {
   }
   select?(selector: number, invocation: ScriptInvocation): readonly ScriptObject[]
   prepareObjectWrites(writes: readonly ScriptObjectWrite[]): PreparedHostWrites
-  prepareTeleports?(writes: readonly ScriptTravelWrite[], objectWrites: readonly ScriptObjectWrite[]): PreparedHostWrites
+  prepareTeleports?(writes: readonly ScriptTravelWrite[], objectWrites: readonly ScriptObjectWrite[], draft?: ScriptTransactionDraft): PreparedHostWrites
+  /** Seal host participants after pending social effects and travel have been
+   * prepared. The revoked draft is only an identity at this point. */
+  finalizeDraft?(draft: ScriptTransactionDraft): void
   /** Validate and stage session changes; no client event may escape apply(). */
   prepareDialogues?(requests: readonly ScriptDialogueRequest[], draft?: ScriptTransactionDraft): PreparedScriptParticipant
   emitPresentation?(effect: ScriptPresentation, recipientId?: string | null): void

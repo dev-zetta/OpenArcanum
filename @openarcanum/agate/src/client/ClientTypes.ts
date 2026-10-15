@@ -1,5 +1,6 @@
 import type { ScriptObjectState } from './ClientScriptTypes'
 import type { SnapshotNpc } from './ClientNpcTypes'
+import type { ManagedNpcSnapshot } from './ClientManagedNpcs'
 import type { CombatSnapshot } from './ClientCombatTypes'
 import type { TravelSnapshot, ScriptUseTarget } from './ClientTravelTypes'
 import type { PrivateItem, InventoryState, ActorAppearance } from './PrivateInventoryTypes'
@@ -12,7 +13,7 @@ export interface InteractionTarget { id: string; kind: string; label: string; lo
 export interface PublicCommand { id: number; type?: string; status: string; code?: string; message?: string; result?: ResponsePayload }
 export interface SnapshotMovement { commandId: number; path: Position[]; index: number; elapsedMs: number; durationMs: number; progress: number }
 export interface SnapshotActor { id: string; location: Position; movement?: SnapshotMovement | null; lastCommand?: PublicCommand | null; appearance?: ActorAppearance }
-export interface AuthoritySnapshot { version: number; revision: number; mutationRevision: number; mapId: string; mapEpoch?: number; creationRequired?: boolean; travel?: TravelSnapshot; scriptTargets?: ScriptUseTarget[]; scriptEpoch: number; scriptObjects: ScriptObjectState[]; npcs: SnapshotNpc[]; combat?: CombatSnapshot; serverTime?: number; actors: SnapshotActor[]; doors?: InteractionTarget[]; containers?: InteractionTarget[]; groundItems?: GroundItem[]; conversationTargets?: import('./SessionTypes').ConversationTarget[]; pause?: { supported: boolean; paused: boolean }; checkpoint?: { supported: boolean; busy: boolean; lastAction?: string; savedAt?: string; error?: { code?: string; message: string } } }
+export interface AuthoritySnapshot { version: number; revision: number; mutationRevision: number; mapId: string; mapEpoch?: number; creationRequired?: boolean; travel?: TravelSnapshot; scriptTargets?: ScriptUseTarget[]; scriptEpoch: number; scriptObjects: ScriptObjectState[]; managedNpcs: ManagedNpcSnapshot; npcs: SnapshotNpc[]; combat?: CombatSnapshot; serverTime?: number; actors: SnapshotActor[]; doors?: InteractionTarget[]; containers?: InteractionTarget[]; groundItems?: GroundItem[]; conversationTargets?: import('./SessionTypes').ConversationTarget[]; pause?: { supported: boolean; paused: boolean }; checkpoint?: { supported: boolean; busy: boolean; lastAction?: string; savedAt?: string; error?: { code?: string; message: string } } }
 export interface ResponsePayload { kind: string; defaultAction?: 'skip' | 'run'; targetId?: string; itemId?: string; itemIds?: string[]; items?: unknown; carrying?: unknown; ownerId?: string; inventory?: { ownerId: string; items: unknown; carrying?: unknown }; ground?: unknown; open?: boolean; paused?: boolean; savedAt?: string; character?: unknown }
 export interface CommandAck { ok: true; version: number; id: number; actorId: string; status: string; revision: number; mapId?: string; mapEpoch?: number; targetId?: string; path?: Position[]; result?: ResponsePayload }
 export interface MovementAck extends CommandAck { path: Position[] }

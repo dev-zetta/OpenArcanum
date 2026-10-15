@@ -11,6 +11,16 @@ converter's unmerged GlobalConverter history is included. Asset-database entries
 document historical work whose retail-derived payloads are excluded from this
 source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
+## 2026-10-15
+
+- Integrate original Sogg dialogue/recruitment and persistent party/reaction/flag state with normal Character Point purchase and same-instance hybrid Follow/Wait. Batch player/NPC checkpoint placement atomically across sector boundaries.
+- Complete direct original follower travel through authored exits and SCR teleports, including same-map relocation, deterministic connected arrivals and pending recruitment/Wait/dismiss membership. Preserve untouched AI tasks and map clocks.
+- Store a complete unique dynamic NPC map partition in checkpoint schema 17 / rules v23. Restore following, waiting and dismissed migrants in a fresh host; protocol 4 projects public managed NPC IDs/maps/poses without party ownership.
+- Relocate retained client NPC instances and their tile/sector/sprite membership before map activation. Reject malformed rosters/projections before mutation and prevent inactive-map ghosts after fresh load.
+- Document read-only original executable transfer evidence, distinguishing modern retained-instance/formation/rollback policies from native behavior.
+
+- Validation: all 1,463 Node tests, 116 rendered UI cases / 1,000 assertions, the full TS7 production build and original-data/owned native gameplay checks pass. Retail assets and research artifacts remain private.
+
 ## 2026-10-14
 
 - Added an immutable original-dialogue AST and bounded Sogg expression/session

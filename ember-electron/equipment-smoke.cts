@@ -127,11 +127,11 @@ async function runEquipmentSmoke(contents: WebContents, { timeout = 79000, testI
   }
   async function observerReady() {
     const session = await evaluate('globalThis.AGate._engine.client.options.authoritySession')
-    observer = io(session.url, { auth: { version: 3, token: session.observerToken }, transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true, timeout: 5000 })
+    observer = io(session.url, { auth: { version: 4, token: session.observerToken }, transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true, timeout: 5000 })
     observer.on('authority:snapshot', receive)
     observer.on('authority:presentation', () => privacyErrors.push('Observer received private script presentation'))
     await new Promise<void>((resolve, reject) => { observer!.once('connect', resolve); observer!.once('connect_error', reject); observer!.connect() })
-    const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 3 })
+    const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 4 })
     check(joined?.ok && joined.role === 'observer', 'Equipment observer did not join')
     receive(joined.snapshot)
   }
@@ -225,7 +225,7 @@ async function runEquipmentSmoke(contents: WebContents, { timeout = 79000, testI
     report.saved = await checkpoint('save')
     if (checkpointPath) {
       const document = JSON.parse(fs.readFileSync(checkpointPath, 'utf8'))
-      check(document.version === 16 && document.equipment?.combatMode === true &&
+      check(document.version === 17 && document.equipment?.combatMode === true &&
         document.equipment.slots.find(row => row.slot === 'weapon')?.itemId === AXE_ID &&
         document.equipment.slots.find(row => row.slot === 'torso')?.itemId === ARMOR_ID,
       'Checkpoint omitted the owned equipment ledger')

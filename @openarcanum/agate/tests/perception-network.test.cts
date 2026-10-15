@@ -28,17 +28,17 @@ async function fixture(t: import('node:test').TestContext) {
   const session = await server.start(); clearInterval(server.timer); server.timer = null
   let id = 0
   async function connect(role: 'owner' | 'observer') {
-    const socket = io(session.url, { auth: { version: 3, token: role === 'owner' ? session.ownerToken : session.observerToken },
+    const socket = io(session.url, { auth: { version: 4, token: role === 'owner' ? session.ownerToken : session.observerToken },
       transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true })
     clients.push(socket)
     if (role === 'observer') socket.on('authority:snapshot', value => snapshots.push(value))
     await new Promise<void>((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject); socket.connect() })
-    assert.equal((await socket.timeout(3000).emitWithAck('authority:join', { version: 3 })).ok, true)
+    assert.equal((await socket.timeout(3000).emitWithAck('authority:join', { version: 4 })).ok, true)
     return socket
   }
   const owner = await connect('owner'), observer = await connect('observer')
   const command = (type: string, fields: object = {}, socket = owner) => socket.timeout(3000).emitWithAck('authority:command',
-    { version: 3, id: ++id, actorId: '0', type, ...fields })
+    { version: 4, id: ++id, actorId: '0', type, ...fields })
   const tick = (count = 1) => { for (let i = 0; i < count; i++) server.advanceSimulation(server.scriptTickAt + 250) }
   async function action(type: string, fields: object = {}) {
     const result = await command(type, fields); assert.equal(result.ok, true, result.message)
@@ -86,10 +86,10 @@ test('schema11 restores private perception without sensing through live state; p
   await f.action('use', { targetId: DOOR_ID }); f.tick()
   await f.action('use', { targetId: DOOR_ID }); f.tick(2)
   const checkpoint = f.server.createCheckpoint()
-  assert.ok('brains' in checkpoint.ai)
-  assert.equal(checkpoint.version, 16); assert.equal(checkpoint.ai.version, 4)
-  assert.equal(checkpoint.ai.clockMs, checkpoint.scripts.engine.clockMs)
-  assert.ok(checkpoint.ai.brains[0].lastSeen); assert.notEqual(checkpoint.ai.brains[0].movement, null)
+  assert.ok('maps' in checkpoint.ai)
+  assert.equal(checkpoint.version, 17); assert.equal(checkpoint.ai.version, 2); assert.equal(checkpoint.ai.maps[0].state.version, 4)
+  assert.equal(checkpoint.ai.maps[0].state.clockMs, checkpoint.scripts.engine.clockMs)
+  assert.ok(checkpoint.ai.maps[0].state.brains[0].lastSeen); assert.notEqual(checkpoint.ai.maps[0].state.brains[0].movement, null)
   await f.command('pause')
   const frozen = f.server.ai.snapshot(); f.tick(80); assert.deepEqual(f.server.ai.snapshot(), frozen)
   await f.command('resume')
@@ -97,21 +97,21 @@ test('schema11 restores private perception without sensing through live state; p
   await f.action('use', { targetId: DOOR_ID }); f.tick(3)
   assert.equal(f.brain().visible, true)
   f.server.applyCheckpoint(f.server.validateCheckpoint(checkpoint))
-  assert.deepEqual(f.server.ai.snapshot(), checkpoint.ai)
+  assert.deepEqual(f.server.ai.snapshot(), checkpoint.ai.maps[0].state)
   assert.equal(f.server.doors.states.get(DOOR_ID)!.open, false, 'restored closed door controls the next sample')
   const before = f.server.ai.snapshot()
   for (const change of [
-    value => { value.ai.brains[0].lastSeen.targetId = 'unregistered-player' },
-    value => { value.ai.brains[0].lastSeen.position = [999, 999] },
-    value => { value.ai.brains[0].lastSeen.expiresAtMs++ },
-    value => { value.ai.brains[0].visible = true },
-    value => { value.ai.brains[0].sightingGeneration = -1 },
-    value => { value.ai.brains[0].nextSenseMs = -1 },
+    value => { value.ai.maps[0].state.brains[0].lastSeen.targetId = 'unregistered-player' },
+    value => { value.ai.maps[0].state.brains[0].lastSeen.position = [999, 999] },
+    value => { value.ai.maps[0].state.brains[0].lastSeen.expiresAtMs++ },
+    value => { value.ai.maps[0].state.brains[0].visible = true },
+    value => { value.ai.maps[0].state.brains[0].sightingGeneration = -1 },
+    value => { value.ai.maps[0].state.brains[0].nextSenseMs = -1 },
   ]) {
     const invalid = structuredClone(checkpoint); change(invalid)
     assert.throws(() => f.server.validateCheckpoint(invalid), { code: 'CHECKPOINT_INVALID' })
     assert.deepEqual(f.server.ai.snapshot(), before)
   }
   assert.throws(() => f.server.validateCheckpoint({ ...checkpoint, version: 10 }), { code: 'CHECKPOINT_INCOMPATIBLE' })
-  f.tick(); assert.equal(f.brain().visible, false); assert.deepEqual(f.brain().lastSeen, checkpoint.ai.brains[0].lastSeen)
+  f.tick(); assert.equal(f.brain().visible, false); assert.deepEqual(f.brain().lastSeen, checkpoint.ai.maps[0].state.brains[0].lastSeen)
 })

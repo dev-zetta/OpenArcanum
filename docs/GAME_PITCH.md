@@ -58,10 +58,9 @@ future work.
 The first [hybrid AI implementation](AI.md) adds an explicitly owned workshop
 patroller. Utility selects patrol, return-to-post or idle; small behavior trees
 retain navigation and waits. The authoritative server owns occupancy and task
-state, with protocol 3 and schema 11 / rules v16 persistence. The same pre-owned
+state, now persisted through protocol 4 and schema 17 / rules v23 world checkpoints. The same pre-owned
 patroller adds private owner-only Follow, Wait and Patrol orders; companion
-validation passes automated and native Linux checks. Recruitment, original hostility/perception/followers and combat
-behavior remain unfinished.
+validation passes automated and native Linux checks. The bounded original Sogg profile now supports source recruitment, Follow/Wait, dismissal, temple travel and fresh-host/client restoration on the correct map. Other recruitment profiles, original hostility/perception and full follower combat behavior remain unfinished.
 
 A separate [Perception workshop](../examples/perception-workshop/README.md) now
 adds owned tile vision: walls and closed doors occlude a sentinel, which remembers

@@ -32,18 +32,18 @@ async function fixture(t: import('node:test').TestContext, boughtHouse = false) 
   const session = await server.start(); clearInterval(server.timer); server.timer = null
   let id = 0
   async function connect(role: 'owner' | 'observer') {
-    const socket = io(session.url, { auth: { version: 3, token: role === 'owner' ? session.ownerToken : session.observerToken },
+    const socket = io(session.url, { auth: { version: 4, token: role === 'owner' ? session.ownerToken : session.observerToken },
       transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true })
     clients.push(socket)
     if (role === 'observer') socket.on('authority:snapshot', value => snapshots.push(value))
     await new Promise<void>((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject); socket.connect() })
-    const joined = await socket.timeout(3000).emitWithAck('authority:join', { version: 3 })
+    const joined = await socket.timeout(3000).emitWithAck('authority:join', { version: 4 })
     assert.equal(joined.ok, true)
     return socket
   }
   const owner = await connect('owner'), observer = await connect('observer')
   const command = (type: string, socket = owner) => socket.timeout(3000).emitWithAck('authority:command',
-    { version: 3, id: ++id, actorId: '0', type })
+    { version: 4, id: ++id, actorId: '0', type })
   const tick = (count = 1) => { for (let i = 0; i < count; i++) server.advanceSimulation(server.scriptTickAt + 250) }
   const brains = () => server.ai.snapshot().brains
   return { server, directory, snapshots, observer, command, tick, brains }
@@ -95,25 +95,25 @@ test('local Bates route progress and fractional movement round-trip while pause 
   assert.equal((await f.command('save', f.observer)).code, 'FORBIDDEN')
   assert.equal((await f.command('save')).ok, true)
   const saved = JSON.parse(await fs.readFile(path.join(f.directory, 'checkpoint.json'), 'utf8'))
-  assert.equal(saved.version, 16); assert.equal(saved.ai.version, 4)
-  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v22')
-  assert.equal(saved.ai.clockMs, saved.scripts.engine.clockMs)
-  f.tick(10); assert.deepEqual(f.server.ai.snapshot(), saved.ai)
+  assert.equal(saved.version, 17); assert.equal(saved.ai.version, 2); assert.equal(saved.ai.maps[0].state.version, 4)
+  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v23')
+  assert.equal(saved.ai.maps[0].state.clockMs, saved.scripts.engine.clockMs)
+  f.tick(10); assert.deepEqual(f.server.ai.snapshot(), saved.ai.maps[0].state)
   await f.command('resume')
   f.server.checkpointBusy = true; const before = f.server.ai.snapshot(); f.tick(10)
   assert.deepEqual(f.server.ai.snapshot(), before); f.server.checkpointBusy = false
-  f.tick(15); assert.notDeepEqual(f.server.ai.snapshot(), saved.ai)
+  f.tick(15); assert.notDeepEqual(f.server.ai.snapshot(), saved.ai.maps[0].state)
   await f.command('pause')
   assert.equal((await f.command('load')).ok, true)
-  assert.deepEqual(f.server.ai.snapshot(), saved.ai)
-  f.tick(5); assert.deepEqual(f.server.ai.snapshot(), saved.ai)
+  assert.deepEqual(f.server.ai.snapshot(), saved.ai.maps[0].state)
+  f.tick(5); assert.deepEqual(f.server.ai.snapshot(), saved.ai.maps[0].state)
   const incompatible = { ...saved, rulesVersion: 'movement-doors-ownership-attributes-weight-scripts-ai-doors-v15' }
   assert.throws(() => f.server.validateCheckpoint(incompatible), { code: 'CHECKPOINT_INCOMPATIBLE' })
-  const invalid = structuredClone(saved); invalid.ai.brains[0].waypointIndex = 3
+  const invalid = structuredClone(saved); invalid.ai.maps[0].state.brains[0].waypointIndex = 3
   assert.throws(() => f.server.validateCheckpoint(invalid), { code: 'CHECKPOINT_INVALID' })
-  assert.deepEqual(f.server.ai.snapshot(), saved.ai)
+  assert.deepEqual(f.server.ai.snapshot(), saved.ai.maps[0].state)
   await f.command('resume'); f.tick(5)
-  assert.notDeepEqual(f.server.ai.snapshot(), saved.ai)
+  assert.notDeepEqual(f.server.ai.snapshot(), saved.ai.maps[0].state)
 })
 
 test('original house-purchase heartbeat disables reviewed patrols, clears reservations and remains saved', { skip: !available }, async t => {

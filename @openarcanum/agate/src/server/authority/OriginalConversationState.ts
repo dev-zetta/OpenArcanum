@@ -25,7 +25,7 @@ interface Options {
   clockMs(): number
   areaId(entity: AuthorityEntity): number
   npcName(id: string): string
-  prepareFollowers(party: PartySnapshot): readonly PreparedScriptParticipant[]
+  prepareFollowers(party: PartySnapshot, script: ScriptTransactionDraft): readonly PreparedScriptParticipant[]
 }
 const NPC_MEMBERSHIP = 8 | 32 | 1024
 const NPC_MUTABLE = NPC_MEMBERSHIP | 65536
@@ -176,7 +176,7 @@ export default class OriginalConversationState implements OriginalConversationWo
     const writes = prepareOwnWrites([[this, 'flags', Object.freeze(flags)], ...this.flagWrites(flags)])
     return { party: party.candidate, participants: [party, reaction, writes] as readonly PreparedScriptParticipant[] }
   }
-  private prepareState(party: PartyMembershipDraft, reaction: OriginalReactionDraft, flags: { id: string; npcFlags: number; critterFlags2: number }[]) {
+  private prepareState(party: PartyMembershipDraft, reaction: OriginalReactionDraft, flags: { id: string; npcFlags: number; critterFlags2: number }[], script: ScriptTransactionDraft) {
     const candidate = party.snapshot()
     for (const row of flags) {
       const member = candidate.members.find(member => member.id === row.id)!
@@ -184,7 +184,7 @@ export default class OriginalConversationState implements OriginalConversationWo
     }
     for (const effect of reaction.effects()) { const row = flags.find(row => row.id === effect.npcId)!; row.npcFlags = (row.npcFlags | effect.npcFlagsOr) >>> 0; row.critterFlags2 = (row.critterFlags2 | effect.critterFlags2Or) >>> 0 }
     const writes = prepareOwnWrites([[this, 'flags', Object.freeze(flags.map(row => Object.freeze(row)))], ...this.flagWrites(flags)])
-    const followers = JSON.stringify(candidate) === JSON.stringify(this.party.snapshot()) ? [] : this.options.prepareFollowers(candidate)
+    const followers = JSON.stringify(candidate) === JSON.stringify(this.party.snapshot()) ? [] : this.options.prepareFollowers(candidate, script)
     return [party.prepare(), reaction.prepare(), writes, ...followers]
   }
   dueWaits(): readonly string[] { return this.party.dueWaits(this.options.clockMs()) }
@@ -202,12 +202,12 @@ export default class OriginalConversationState implements OriginalConversationWo
           if (failure) unsupported(failure.message)
         }
         for (const effect of party.effects) reaction.adjust(effect.npcId, effect.leaderId, effect.delta, this.adjustFacts(effect.npcId, party))
-        for (const participant of this.prepareState(party, reaction, this.flags.map(row => ({ ...row })))) script.enlist(participant)
+        for (const participant of this.prepareState(party, reaction, this.flags.map(row => ({ ...row })), script)) script.enlist(participant)
       }, { scriptId: 'engine:original-party', line: 0, operation: 'expireWaits' })
       transaction.commit(); transaction.flushEffects(); return true
     } catch (error) { reaction.discard(); throw error }
   }
-  draft(actor: AuthorityEntity, _script: ScriptTransactionDraft): OriginalConversationWorldDraft {
+  draft(actor: AuthorityEntity, script: ScriptTransactionDraft): OriginalConversationWorldDraft {
     if (actor !== this.options.player) unsupported('only the registered player may prepare a social transaction')
     const party = this.party.draft(), reaction = this.reaction.draft(), pcId = actor.id
     const flags = this.flags.map(row => ({ ...row }))
@@ -257,7 +257,7 @@ export default class OriginalConversationState implements OriginalConversationWo
       },
       prepare: () => {
         if (!open) unsupported('expired draft')
-        const participants = this.prepareState(party, reaction, flags)
+        const participants = this.prepareState(party, reaction, flags, script)
         open = false; return participants
       },
       discard: () => { open = false; reaction.discard() },

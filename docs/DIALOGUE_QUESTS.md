@@ -53,7 +53,7 @@ requests reject without a quest transition or item mutation. Movement, pause,
 load, stop and other invalidating actions discard the transient conversation;
 the client refreshes the private view instead of deciding a quest outcome.
 
-Current checkpoints use schema 16 and rules v22. They restore the validated quest journal
+Current checkpoints use schema 17 and rules v23. They restore the validated quest journal
 and its XP/level/unspent CP, attributes and ordered purchase/reward history
 with actor position, doors and supported ownership
 in one load. A reward inconsistent with the saved quest states rejects the load.
@@ -106,7 +106,7 @@ an owner-only authority command that commits encounter closure and reaction
 memory; hiding the panel cannot decide the result. Sessions are transient and
 cannot be replayed after invalidation or checkpoint load.
 
-Schema 16 / rules v22 adds `originalSocial`: party membership, reaction slots
+Schema 17 / rules v23 adds `originalSocial`: party membership, reaction slots
 and mutable source flags. It restores that state with character purchases,
 script clock/RNG/attachment flags and matching AI v5 follower state. Older
 development saves reject. Original conversations require an explicit bounded
@@ -119,12 +119,14 @@ restore of waiting state, met memory and the purchased build. It accelerates
 authoritative approaches and the game clock. A separate native Linux run passes
 the same source recruitment/lifecycle path, rendered walking, private Close
 and fresh-host restoration without application errors or failed requests. The
-complete 1,425-test regression suite, 116 UI cases and production build pass,
+complete 1,463-test regression suite, 116 UI cases and production build pass,
 with regressions for mixed-owner exclusion and expired Close
 capabilities. Original Wine behavior parity remains unestablished.
 
-Active original followers cannot cross maps: both exit and script-teleport
-paths reject before committing a transfer. Spread Out (`SO`), barter (`B`),
+Direct original followers now cross declared maps through exits and script
+teleports, retaining identity and their complete saved world partition. Waiting
+and dismissed migrants stay on their current maps, including fresh-host/client
+loads. Safe separate arrivals and atomic rollback are modern engine policies. Spread Out (`SO`), barter (`B`),
 the NPC sheet (`CE`) and the wine branch's SCR item destruction are unsupported;
 those actions fault and roll back their staged effects. The existing Stay Close
 effect can clear the spread flag. Other NPC profiles, general reputation and

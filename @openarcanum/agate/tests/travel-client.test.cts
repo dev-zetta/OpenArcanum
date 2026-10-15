@@ -24,8 +24,8 @@ before(async () => {
 })
 const camp = 'Travel camp', expedition = 'Travel expedition', exit = 'travel:camp-to-expedition'
 const projection = () => ({ mapIds: [camp, expedition], targets: [{ id: exit, label: 'Travel to expedition', location: [11, 5], destinationMapId: expedition }] })
-const snapshot = (revision = 1, mapId = camp, mapEpoch = 1) => ({ version: 3, revision, mutationRevision: revision, mapId, mapEpoch,
-  travel: projection(), scriptEpoch: mapEpoch, scriptObjects: [], npcs: [], actors: [{ id: '0', location: [2, 5], movement: null, lastCommand: null }] })
+const snapshot = (revision = 1, mapId = camp, mapEpoch = 1) => ({ version: 4, revision, mutationRevision: revision, mapId, mapEpoch,
+  travel: projection(), scriptEpoch: mapEpoch, scriptObjects: [], managedNpcs: { version: 1, objects: [] }, npcs: [], actors: [{ id: '0', location: [2, 5], movement: null, lastCommand: null }] })
 const deferred = () => { let resolve!: (value?: unknown) => void; const promise = new Promise(yes => { resolve = yes }); return { promise, resolve } }
 const tick = () => new Promise(resolve => setTimeout(resolve, 15))
 
@@ -54,7 +54,7 @@ test('scripted object targets are explicit server capabilities with no client sc
 
 test('map epoch wire validation accepts a real boundary and rejects mismatched or regressing map identities', () => {
   for (const mode of ['valid', 'same-epoch', 'old-epoch', 'registry']) {
-    const received = [], errors = [], wire = new engine.AuthorityClient({ protocolVersion: 3 }, { onSnapshot: value => received.push(value), onError: error => errors.push(error) })
+    const received = [], errors = [], wire = new engine.AuthorityClient({ protocolVersion: 4 }, { onSnapshot: value => received.push(value), onError: error => errors.push(error) })
     wire.receiveSnapshot(snapshot())
     const next = snapshot(2, expedition, 2)
     if (mode === 'same-epoch') next.mapEpoch = 1
@@ -68,17 +68,17 @@ test('map epoch wire validation accepts a real boundary and rejects mismatched o
 })
 
 test('all world commands carry their captured map epoch and stale private acknowledgements cannot cross it', async () => {
-  const sent = [], wire = new engine.AuthorityClient({ protocolVersion: 3 }, { onSnapshot() {}, onError() {} })
+  const sent = [], wire = new engine.AuthorityClient({ protocolVersion: 4 }, { onSnapshot() {}, onError() {} })
   wire.nextId = 10; wire.snapshot = snapshot()
   wire.socket = { connected: true, timeout() { return this }, async emitWithAck(_name, value) {
     sent.push(value)
     if (value.type === 'inventory') wire.snapshot = snapshot(3, expedition, 2)
-    return { ok: true, version: 3, id: value.id, actorId: '0', status: 'completed', revision: 2, mapId: camp, mapEpoch: 1 }
+    return { ok: true, version: 4, id: value.id, actorId: '0', status: 'completed', revision: 2, mapId: camp, mapEpoch: 1 }
   }, removeAllListeners() {}, disconnect() {} }
   await wire.travel('0', exit, 1)
   await assert.rejects(wire.inventory('0'), { code: 'STALE_MAP' })
-  assert.deepEqual(sent, [{ version: 3, id: 10, actorId: '0', type: 'travel', targetId: exit, expectedRevision: 1, mapEpoch: 1 },
-    { version: 3, id: 11, actorId: '0', type: 'inventory', mapEpoch: 1 }])
+  assert.deepEqual(sent, [{ version: 4, id: 10, actorId: '0', type: 'travel', targetId: exit, expectedRevision: 1, mapEpoch: 1 },
+    { version: 4, id: 11, actorId: '0', type: 'inventory', mapEpoch: 1 }])
   wire.close()
 })
 

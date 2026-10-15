@@ -89,7 +89,7 @@ const option = (name: string): string | null => {
 }
 // The complete native Workshop loop includes serial travel, inventory, quest,
 // checkpoint and host-lifecycle checks and takes over two minutes at 30 FPS.
-const defaultTimeout = gameSmoke ? (originalSoggSmoke ? 360000 : originalRegionSmoke ? 240000 : originalTravelSmoke ? 180000 : creationSmoke ? 300000 : travelSmoke ? 240000 : artSmoke || paletteSmoke || critterArtSmoke || artTrailerSmoke || monsterArtSmoke ? 60000 : originalAiSmoke ? 80000 : scriptSmoke || aiSmoke || followSmoke || perceptionSmoke || npcDoorsSmoke || equipmentSmoke || combatSmoke ? 120000 : 180000) : uiTest ? 60000 : 15000
+const defaultTimeout = gameSmoke ? (originalSoggSmoke ? 540000 : originalRegionSmoke ? 240000 : originalTravelSmoke ? 180000 : creationSmoke ? 300000 : travelSmoke ? 240000 : artSmoke || paletteSmoke || critterArtSmoke || artTrailerSmoke || monsterArtSmoke ? 60000 : originalAiSmoke ? 80000 : scriptSmoke || aiSmoke || followSmoke || perceptionSmoke || npcDoorsSmoke || equipmentSmoke || combatSmoke ? 120000 : 180000) : uiTest ? 60000 : 15000
 const configuredTimeout = Number(option('--game-smoke-timeout') || option('--ui-test-timeout') || option('--smoke-timeout') || defaultTimeout)
 const smokeTimeout = Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : defaultTimeout
 const smokeReport = option('--game-smoke-report') || option('--ui-test-report') || option('--smoke-report')

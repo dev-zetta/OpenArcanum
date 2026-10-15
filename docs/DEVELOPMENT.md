@@ -925,11 +925,11 @@ checkpoint uses the server-defined Bates spawn `(92, 99)` and actor ID `0`.
 
 The Socket.IO protocol is version **3**:
 
-- Authenticate the connection with `{ version: 3, token }`, then send
-  `authority:join` with `{ version: 3 }`. The acknowledgement identifies the role,
+- Authenticate the connection with `{ version: 4, token }`, then send
+  `authority:join` with `{ version: 4 }`. The acknowledgement identifies the role,
   map, controlled actor, next command ID and current snapshot.
 - Send `authority:command` with
-  `{ version: 3, id: 1, actorId: '0', type: 'move', target: [93, 99] }`.
+  `{ version: 4, id: 1, actorId: '0', type: 'move', target: [93, 99] }`.
   The host accepts only the owning role and an increasing positive integer ID.
   Geometry, location, speed and a proposed path are not accepted from the client.
 - A door-use request has the same envelope with `type: 'use'` and
@@ -964,7 +964,7 @@ read-only observers do not constitute playable multiplayer.
 ### Local pause and resume
 
 **Pause** and **Resume** in the **Local game** panel send owner-only version-3
-intentions `{ version: 3, id, actorId: '0', type: 'pause' | 'resume' }`. The host
+intentions `{ version: 4, id, actorId: '0', type: 'pause' | 'resume' }`. The host
 advertises `snapshot.pause = { supported, paused }`; configuration
 `{ "allowPause": false }` disables both actions. The local desktop host enables
 pause by default. Observers can see pause state but cannot control it.
@@ -1037,7 +1037,7 @@ Click a container on the map or select it in **Containers** and choose **Inspect
 selected container**. A version-3 `use` intention with its canonical source path
 asks the authority to approach a cardinal neighbor. Completion exposes only
 `{ kind: 'container', targetId }` publicly. The client then sends a separate
-`{ version: 3, id, actorId: '0', type: 'inspect', targetId }` intention. The server
+`{ version: 4, id, actorId: '0', type: 'inspect', targetId }` intention. The server
 rechecks ownership, locks and range and returns the item rows only in the
 requesting owner's acknowledgement. Observers and later joins receive no item
 list, quantities, parent links or inventory counts in snapshots/lastCommand.
@@ -1068,7 +1068,7 @@ and are available while paused and idle. They reject during movement/checkpoint
 IO. A committed external Take, Take All, Put or Load invalidates old private views; stop/load
 epochs prevent delayed responses from reviving discarded data.
 
-Take and Put send `{ version: 3, id, actorId: '0', type: 'take' | 'put', targetId, itemId,
+Take and Put send `{ version: 4, id, actorId: '0', type: 'take' | 'put', targetId, itemId,
 expectedRevision }`. The revision must match the fresh inspection. The server
 rechecks locks, range, reciprocal ownership, known actor metadata and the narrow
 supported whole Generic/standalone Key policy. Both commands name the container; Take
@@ -1083,7 +1083,7 @@ replayed, unknown and unsupported requests reject explicitly. Standalone Key
 transfers require an actor without a keyring, a valid positive key ID, empty item
 flags and immutable key metadata. Keyring contents and merging are not inferred.
 
-Take All sends `{ version: 3, id, actorId: '0', type: 'take-all', targetId,
+Take All sends `{ version: 4, id, actorId: '0', type: 'take-all', targetId,
 expectedRevision }`, without client-selected item IDs. The server selects the
 complete nonempty container set in sparse slot/ID order. It validates every item
 and capacity for the complete batch, then replaces both owner lists/counts and

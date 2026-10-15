@@ -3,6 +3,7 @@ import type { Socket } from 'socket.io-client'
 import type { AuthoritySession, AuthoritySnapshot, CommandAck, MovementAck, JoinAck } from '../ClientTypes'
 import { isRecord, isInteger, errorMessage } from '../SessionTypes'
 import { snapshotNpcs } from '../ClientNpcTypes'
+import { readManagedNpcSnapshot } from '../ClientManagedNpcs'
 import type { CompanionOrder } from '../ClientCompanionTypes'
 import type { CreationBuild } from '../ClientCreationTypes'
 import type { EquipmentSlot } from '../PrivateInventoryTypes'
@@ -49,9 +50,9 @@ export default class AuthorityClient {
   }
 
   async connectAndJoin(): Promise<JoinAck> {
-    if (this.session.protocolVersion !== 3) throw new Error('Unsupported local server protocol')
+    if (this.session.protocolVersion !== 4) throw new Error('Unsupported local server protocol')
     this.socket = this.socketFactory(this.session.url, {
-      auth: { version: 3, token: this.session.token },
+      auth: { version: 4, token: this.session.token },
       transports: ['websocket'], autoConnect: false, reconnection: false, timeout: 10000
     })
     this.socket.on('authority:snapshot', snapshot => this.receiveSnapshot(snapshot))
@@ -67,8 +68,8 @@ export default class AuthorityClient {
         this.socket.once('connect_error', failed)
         this.socket.connect()
       }))
-      const joined: unknown = await this.wait(() => this.socket.timeout(10000).emitWithAck('authority:join', { version: 3 }))
-      if (!isRecord(joined) || !joined.ok || joined.version !== 3 || joined.role !== 'owner') {
+      const joined: unknown = await this.wait(() => this.socket.timeout(10000).emitWithAck('authority:join', { version: 4 }))
+      if (!isRecord(joined) || !joined.ok || joined.version !== 4 || joined.role !== 'owner') {
         throw new Error(isRecord(joined) && typeof joined.message === 'string' ? joined.message : 'Local server did not grant player ownership')
       }
       if (typeof joined.actorId !== 'string' || !joined.actorId ||
@@ -89,7 +90,7 @@ export default class AuthorityClient {
   receiveSnapshot(snapshot: unknown) {
     if (this.closed) return
     try {
-      if (!isRecord(snapshot) || snapshot.version !== 3 || !isInteger(snapshot.revision) ||
+      if (!isRecord(snapshot) || snapshot.version !== 4 || !isInteger(snapshot.revision) ||
           snapshot.revision < 0 || !isInteger(snapshot.mutationRevision) || snapshot.mutationRevision < 0 || snapshot.mutationRevision > snapshot.revision ||
           !Array.isArray(snapshot.actors) || !isInteger(snapshot.scriptEpoch) || snapshot.scriptEpoch < 1 ||
           !Array.isArray(snapshot.scriptObjects) || snapshot.scriptObjects.length > 4096 ||
@@ -101,6 +102,7 @@ export default class AuthorityClient {
       if (this.snapshot && snapshot.revision <= this.snapshot.revision) return
       if (this.snapshot && snapshot.mutationRevision < this.snapshot.mutationRevision) throw new Error('Authoritative mutation revision regressed')
       if (snapshot.creationRequired !== undefined && typeof snapshot.creationRequired !== 'boolean' || this.snapshot?.creationRequired !== undefined && snapshot.creationRequired === undefined) throw new Error('Invalid authoritative creation phase')
+      const managedNpcs = readManagedNpcSnapshot(snapshot.managedNpcs)
       const npcs = snapshotNpcs(snapshot.npcs)
       const travel = readTravelSnapshot(snapshot.travel, typeof snapshot.mapId === 'string' ? snapshot.mapId : '', snapshot.mapEpoch)
       const scriptTargets = readScriptUseTargets(snapshot.scriptTargets)
@@ -121,7 +123,7 @@ export default class AuthorityClient {
         this.presentationQueue.length = 0
         this.presentationSequence = 0
       }
-      this.snapshot = { ...snapshot, npcs, ...(combat ? { combat } : {}), ...(travel ? { travel, scriptTargets } : {}) } as unknown as AuthoritySnapshot
+      this.snapshot = { ...snapshot, managedNpcs, npcs, ...(combat ? { combat } : {}), ...(travel ? { travel, scriptTargets } : {}) } as unknown as AuthoritySnapshot
       this.onSnapshot(this.snapshot)
       this.flushPresentation()
     } catch (error) { this.fail(error instanceof Error ? error : new Error(errorMessage(error))) }
@@ -132,7 +134,7 @@ export default class AuthorityClient {
     try {
       const allowed = ['version', 'epoch', 'sequence', 'revision', 'type', 'text', ...(isRecord(value) && Object.hasOwn(value, 'targetId') ? ['targetId'] : [])]
       if (!isRecord(value) || Object.keys(value).length !== allowed.length || !allowed.every(key => Object.hasOwn(value, key)) ||
-          value.version !== 3 || value.type !== 'message' || !isInteger(value.epoch) || value.epoch < 1 ||
+          value.version !== 4 || value.type !== 'message' || !isInteger(value.epoch) || value.epoch < 1 ||
           !isInteger(value.sequence) || value.sequence < 1 || !isInteger(value.revision) || value.revision < 0 ||
           typeof value.text !== 'string' || !value.text.trim() || value.text.length > 4096 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value.text) ||
           (Object.hasOwn(value, 'targetId') && (typeof value.targetId !== 'string' || !value.targetId || value.targetId.length > 1024))) {
@@ -242,14 +244,14 @@ export default class AuthorityClient {
     const id = this.nextId++
     const mapEpoch = this.snapshot?.mapEpoch, mapId = this.snapshot?.mapId
     const result: unknown = await this.wait(() => this.socket.timeout(10000).emitWithAck('authority:command', {
-      version: 3, id, actorId, type, ...intention, ...(mapEpoch === undefined ? {} : { mapEpoch })
+      version: 4, id, actorId, type, ...intention, ...(mapEpoch === undefined ? {} : { mapEpoch })
     }))
     if (!isRecord(result) || !result.ok) {
       const message = isRecord(result) ? result.message || result.reason : undefined
       const error = Object.assign(new Error(typeof message === 'string' ? message : 'The server rejected the action'), { code: isRecord(result) ? result.code : undefined })
       throw error
     }
-    if (result.version !== 3 || result.id !== id) throw new Error('Local server acknowledged a different command or protocol')
+    if (result.version !== 4 || result.id !== id) throw new Error('Local server acknowledged a different command or protocol')
     if (mapEpoch !== undefined && (!isInteger(result.mapEpoch) || result.mapEpoch < mapEpoch || !travelMapId(result.mapId) ||
         result.mapEpoch === mapEpoch && result.mapId !== mapId)) throw new Error('Local server supplied invalid command map identity')
     if (mapEpoch !== undefined && (this.snapshot?.mapEpoch ?? mapEpoch) > mapEpoch && !['travel', 'load', 'move', 'use'].includes(type)) {

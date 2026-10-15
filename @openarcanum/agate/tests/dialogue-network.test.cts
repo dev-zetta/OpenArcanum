@@ -48,7 +48,7 @@ async function setup(t: import("node:test").TestContext, mutate?) {
     servers.push(server)
     const session = await server.start()
     async function connect(role = 'owner') {
-      const socket = io(session.url, { auth: { version: 3, token: role === 'owner' ? session.ownerToken : session.observerToken },
+      const socket = io(session.url, { auth: { version: 4, token: role === 'owner' ? session.ownerToken : session.observerToken },
         transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true, timeout: 2000 })
       const client = { socket, snapshots: [] }
       clients.push(client)
@@ -63,18 +63,25 @@ async function setup(t: import("node:test").TestContext, mutate?) {
   return { dataPath, start, nextId: 1, ...(await start()) }
 }
 
-const join = client => client.socket.timeout(3000).emitWithAck('authority:join', { version: 3 })
+const join = client => client.socket.timeout(3000).emitWithAck('authority:join', { version: 4 })
 const command = (client, id, type, data = {}) => client.socket.timeout(3000).emitWithAck('authority:command',
-  { version: 3, id, actorId: '0', type, ...data })
+  { version: 4, id, actorId: '0', type, ...data })
 const pickup = (client, id, revision, changes = {}) => command(client, id, 'pickup',
   { targetId: GROUND_ITEM_ID, expectedRevision: revision, ...changes })
 const drop = (client, id, revision, changes = {}) => command(client, id, 'drop',
   { itemId: GROUND_ITEM_ID, expectedRevision: revision, ...changes })
 const actor = snapshot => snapshot.actors.find(value => value.id === '0')
+function privateWorldUnchanged(server, before, acknowledgement) {
+  const after = server.getSnapshot()
+  assert.equal(after.mutationRevision, before.mutationRevision, 'private dialogue reads and closes must not publish a world mutation')
+  assert.deepEqual(actor(after).lastCommand, actor(before).lastCommand, 'private dialogue reads and closes preserve the last gameplay command')
+  assert.ok(acknowledgement.revision >= before.revision, 'private acknowledgements cannot regress the observed world timeline')
+  assert.ok(after.revision >= acknowledgement.revision, 'private acknowledgements cannot invent a future world revision')
+}
 function rejection(result, code: string, id?: number) {
   assert.equal(result.ok, false)
   assert.equal(result.code, code)
-  assert.equal(result.version, 3)
+  assert.equal(result.version, 4)
   if (id !== undefined) assert.equal(result.id, id)
   assert.ok(Number.isSafeInteger(result.revision))
   assert.equal(typeof result.message, 'string')
@@ -159,23 +166,21 @@ test('socket dialogue keeps lines and journal private while a held-pebble quest 
     const initial = await join(owner); await join(observer)
     publicState(initial.snapshot)
     const bytes = await fs.readFile(path.join(context.dataPath, GROUND_ITEM_ID))
-    const initialRevision = context.server.revision
-    const initialCommand = actor(context.server.getSnapshot()).lastCommand
+    const initialState = context.server.getSnapshot()
     const empty = await send(context, owner, 'journal')
     assert.equal(empty.ok, true, empty.message)
     assert.equal(empty.result.kind, 'journal')
     journal({ entries: empty.result.entries })
-    assert.equal(context.server.revision, initialRevision, 'private journal reads do not publish a world revision')
-    assert.deepEqual(actor(context.server.getSnapshot()).lastCommand, initialCommand)
+    privateWorldUnchanged(context.server, initialState, empty)
     rejection(await send(context, owner, 'talk', { targetId: NPC_ID }), 'OUT_OF_RANGE')
     const reached = await approach(context, owner, NPC_ID)
     assert.deepEqual(reached.result, { kind: 'conversation', targetId: NPC_ID })
+    const beforeTalk = context.server.getSnapshot()
     const offered = await send(context, owner, 'talk', { targetId: NPC_ID })
     assert.equal(offered.ok, true, offered.message)
     page(offered.result, 'offer', ['accept', 'leave'])
     journal(offered.result.journal)
-    assert.equal(offered.revision, reached.revision)
-    assert.equal(context.server.revision, reached.revision, 'talk reads preserve approach completion and revision')
+    privateWorldUnchanged(context.server, beforeTalk, offered)
     assert.equal(actor(context.server.getSnapshot()).lastCommand.id, reached.id)
     const active = await reply(context, owner, offered.result, 'accept', offered.revision)
     assert.equal(active.ok, true, active.message)
@@ -187,10 +192,11 @@ test('socket dialogue keeps lines and journal private while a held-pebble quest 
     rejection(await reply(context, owner, offered.result, 'accept', offered.revision), 'STALE_REVISION')
     rejection(await reply(context, owner, offered.result, 'accept', active.revision), 'CONVERSATION_EXPIRED')
     rejection(await reply(context, owner, active.result, 'show', active.revision), 'INVALID_OPTION')
+    const beforeClose = context.server.getSnapshot()
     const left = await reply(context, owner, active.result, 'leave', active.revision)
     assert.equal(left.ok, true, left.message)
     assert.deepEqual(left.result, { kind: 'conversation', targetId: NPC_ID, closed: true, journal: active.result.journal, character: active.result.character })
-    assert.equal(left.revision, active.revision, 'closing a page does not publish or change quest state')
+    privateWorldUnchanged(context.server, beforeClose, left)
     rejection(await reply(context, owner, active.result, 'leave', active.revision), 'CONVERSATION_EXPIRED')
 
     await approach(context, owner, GROUND_ITEM_ID)
@@ -219,8 +225,8 @@ test('socket dialogue keeps lines and journal private while a held-pebble quest 
     const saved = await send(context, owner, 'save')
     assert.equal(saved.ok, true, saved.message)
     const document = JSON.parse(await fs.readFile(context.server.checkpointStore.filename, 'utf8'))
-    assert.equal(document.version, 16)
-    assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v22')
+    assert.equal(document.version, 17)
+    assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v23')
     assert.deepEqual(document.quests, [{ id: QUEST_ID, status: 'completed' }])
     const late = await context.connect('observer'); const lateJoin = await join(late)
     publicState(lateJoin.snapshot, [offered.result, active.result, carrying.result, completed.result])
@@ -265,12 +271,13 @@ test('socket-bound conversation turns prevent another owner and racing replies f
     const winner = results.find(result => result.ok)
     page(winner.result, 'active', ['leave'])
     const winningClient = results[0].ok ? first : second
+    const beforePrivateReads = context.server.getSnapshot()
     const read = await send(context, winningClient, 'inventory')
     assert.equal(read.ok, true, read.message)
     const journalRead = await send(context, winningClient, 'journal')
     const closed = await reply(context, winningClient, winner.result, 'leave', journalRead.revision)
     assert.equal(closed.ok, true, closed.message)
-    assert.equal(closed.revision, winner.revision, 'private inventory and journal reads preserve the active turn')
+    privateWorldUnchanged(context.server, beforePrivateReads, closed)
     const abandoned = await send(context, winningClient, 'talk', { targetId: NPC_ID })
     const lastId = context.nextId
     winningClient.socket.disconnect()
@@ -290,7 +297,7 @@ test('dialogue socket intentions enforce exact shape, owner, range, pause, busy,
       ['reply', { targetId: NPC_ID, conversationId: 'forged', optionId: 'accept', expectedRevision: context.server.revision }]] as const) {
       rejection(await send(context, observer, type, data), 'FORBIDDEN')
     }
-    rejection(await send(context, owner, 'talk', { targetId: NPC_ID, version: 4 }), 'VERSION_MISMATCH')
+    rejection(await send(context, owner, 'talk', { targetId: NPC_ID, version: 3 }), 'VERSION_MISMATCH')
     rejection(await send(context, owner, 'talk', { targetId: NPC_ID, actorId: 'another' }), 'FORBIDDEN')
     for (const data of [{}, { targetId: 3 }, { targetId: NPC_ID, expectedRevision: 0 }, { targetId: NPC_ID, options: [] }] as const) {
       rejection(await send(context, owner, 'talk', data), 'INVALID_COMMAND')

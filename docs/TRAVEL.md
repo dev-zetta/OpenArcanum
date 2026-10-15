@@ -15,7 +15,7 @@ ctx.game.teleport(ctx.triggerer!, 'Travel expedition', [2, 5]);
 return flow.skipDefault();
 ```
 
-Original SCR `teleport` uses a numeric MapList key and original coordinates. The compatibility adapter resolves that key and reverses original coordinates once. MapList key 4998 (the original operand producing map -1) requests the current map. Missing maps, blocked landings and unsupported targets fault before the transaction commits. Only the controlled player is supported in this first slice. The first pending teleport wins, following the original local-PC pending-request behavior.
+Original SCR `teleport` uses a numeric MapList key and original coordinates. The compatibility adapter resolves that key and reverses original coordinates once. MapList key 4998 (the original operand producing map -1) requests the current map. Missing maps, blocked landings and unsupported targets fault before the transaction commits. The controlled player and its supported active original followers travel together. The first pending teleport wins, following the original local-PC pending-request behavior.
 
 Scenery with a recovered Use attachment is now an interaction target, allowing original stairs to run their script. This slice requires explicit `SkipDefault` for Scenery, since a generic retail Scenery default action has not been implemented. A later unsupported operation discards the staged teleport, Off writes, state changes and messages together.
 
@@ -23,20 +23,28 @@ Scenery with a recovered Use attachment is now an interaction target, allowing o
 
 One reciprocal world ownership ledger covers the declared maps. A real item can be carried from one map into a container on another. Supported portable Generic objects can be dropped and picked up on either map; their original source ID, prototype and `invLocation` remain fixed while their current ground map changes. Invisible held objects retain their authored home geometry. Public item projections include only the active floor objects; the requesting owner receives inventory contents privately.
 
-Checkpoints require **schema 16** and rules **v22**. `mapId` identifies the saved active map. Door, ownership, quest, equipment, progression, combat, script and opted-in `originalSocial` records cover the whole world. Multi-map ownership rows include `groundMapId` (null when held); AI state is `{version: 1, maps: [{mapId, state}]}`. Dynamic original followers use AI v5, while ordinary authored AI retains v4. Candidate geometry, NPC positions, reservations, restored Off/life state, party/reaction/flag agreement and actor placement are checked before a synchronous commit. Earlier schemas and rule versions are incompatible.
+Checkpoints require **schema 17** and rules **v23**. `mapId` identifies the saved active map. Door, ownership, quest, equipment, progression, combat, script and opted-in `originalSocial` records cover the whole world. Multi-map ownership rows include `groundMapId` (null when held); AI state is always `{version: 2, maps: [{mapId, state}]}`, including single-map worlds. Dynamic original followers use AI v5, while ordinary authored AI retains v4. Candidate geometry, NPC positions, reservations, restored Off/life state, party/reaction/flag agreement and actor placement are checked before a synchronous commit. Earlier schemas and rule versions are incompatible.
 
-Protocol remains **3**. Travel-world snapshots add `mapEpoch`, the fixed map registry and active exit/Scenery targets. Every travel-world command includes the current epoch; stale-map intentions consume their command ID and fail with `STALE_MAP`. Travel and checkpoint load rotate map and script epochs, clearing stale private capabilities and presentation events. Single-map protocol shapes remain unchanged.
+Protocol is **4**. Travel-world snapshots add `mapEpoch`, the fixed map registry and active exit/Scenery targets. Every travel-world command includes the current epoch; stale-map intentions consume their command ID and fail with `STALE_MAP`. Travel and checkpoint load rotate map and script epochs, clearing stale private capabilities and presentation events. Every snapshot includes a complete `managedNpcs` v1 roster containing only stable object IDs, current map IDs and poses; party ownership and dialogue remain private.
 
 The client caches declared maps and objects, moves the same actor, retires old render roots/lights/roofs and rebuilds active presentation. Texture/prototype caches and the socket remain shared. Inputs are locked while the destination is being activated. Asynchronous sprite/private-read results are checked against the current generation and epoch.
 
 The [live original Sogg slice](DIALOGUE_QUESTS.md#original-sogg-conversation)
-supports local recruitment and same-map Follow/Wait, but active original
-followers currently block travel. Both authored exits and original script
-teleports reject before committing map, inventory, social or AI changes.
-Arrival formation, cross-map Follow and restoration across a follower transfer
-remain unfinished; an existing follower is never silently left behind or
-replaced. The owned Travel workshop's player/item transitions retain their
-existing behavior.
+now travels through original temple stairs while retaining the same NPC,
+components, source identity and held armor. Following members travel; waiting
+members and their subtrees stay behind. Recruitment/Wait/dismiss effects and a
+script teleport in one draft use the final pending membership, with one AI
+registry transaction. Same-map teleports also place the whole active party and
+cancel its old navigation.
+
+Arrivals use a deterministic bounded cardinal search from the player's landing,
+reserving a distinct connected walkable tile for each supported follower. The
+whole transition fails if any arrival is unavailable. Collision includes pending
+Off writes, other NPCs, closed doors and foreign movement reservations; departing
+party occupancy and reservations are excluded. Waiting/dismissed migrants retain
+their current map across save/load and fresh clients. The replica validates the
+complete roster and all active projections before relocating its retained
+instances, including tile/sector registries and sprite parents.
 
 ## Atomic placement and follower transfer groundwork
 
@@ -55,16 +63,17 @@ This fixes separately prepared sector-map clones losing the player's membership
 when both the PC and Sogg restore across the same sector boundary. The actual
 original-region witness saves both actors in the adjacent sector and verifies
 fresh-host reciprocal registration, waiting state and character purchases.
-No checkpoint layout changed; schema 16 / rules v22 remain current.
+Schema 17 / rules v23 adds a complete world AI partition. Restoring can assign an existing dynamic NPC to a different map before its service registry is committed.
 
 `AuthorityAi.prepareFollowerTransfers` adds a batch registry transaction for
 several existing followers, including same-map relocation. It captures each
 participating service once, cancels transferred navigation, preserves immutable
 home/identity and untouched tasks, and leaves service clocks for the normal tick.
-The single-follower API delegates to it. These are internal foundations:
-world-wide catalog wiring, safe arrival formation, migrated save partitions and
-client relocation still need implementation. Active-follower travel guards
-remain enabled.
+The single-follower API delegates to it. World restore and pending social/travel
+transactions validate a complete unique NPC partition, then place the PC and NPCs
+in one batch before atomically changing all affected AI services. Authored AI
+remains pinned to its original map; dynamic NPCs can remain elsewhere after Wait
+or dismissal. Untouched tasks and per-map clocks survive ordinary travel.
 
 ## Original evidence and limits
 
@@ -77,3 +86,37 @@ Read-only inspection of the supplied original executable and module data establi
 - Original teleport processing also moves inventory and followers, changes map resources and notifies events. The retained world ledger covers supported owned inventory; complete retail follower placement and recursive inventory transport have not been reproduced.
 
 This is a bounded, eagerly loaded local world (up to 64 declared maps and 4,096 sectors), not a streaming MMORPG world service. Overland travel/time, random encounters, map discovery, whole-campaign attachments/dialogue, followers crossing maps, NPC teleportation, destination search and full retail teleport flags/fades remain open. Original evidence for a binary layout or operand does not establish end-to-end campaign compatibility.
+
+Follower-transfer inspection of the supplied executable (private read-only
+Ghidra evidence under `local-data/research/follower-travel-2026-10-15/teleport-primary/`)
+verified 22 functions and 25 instruction witnesses. Native transfer recursively
+selects active followers, excludes waiting subtrees and first waits direct
+unconscious followers. Cross-map transfer serializes stable ObjectIDs into new
+runtime allocations and gives transferred objects, including held inventory,
+one shared arrival coordinate. No distinct formation search was recovered.
+Our retained instances, separate safe arrivals, fixed invisible held coordinates
+and complete rollback are explicit modern engine policies. Original arrival
+scripts/AI timing and Wine behavior parity remain unverified. The current live
+profile supports direct followers of the controlled PC; nested NPC-led party AI,
+unconscious follower waiting during transfer, Spread Out, follower combat and
+other recruitment profiles remain future work.
+
+## Follower delivery validation
+
+The complete Node regression suite passes **1,463 tests**. New owned cases
+cover multiple travellers, waiting subtrees, connected/blocked arrivals,
+pending join/Wait/dismiss plus teleport, same-map relocation, exact rollback,
+replay/cancellation, malformed world partitions, migrated pending-door restore,
+stale projection rejection and inactive-map rendering. TS7 7.0.2 checks all
+632 authored source/declaration files and compiles all 2,399 private retail
+scripts; the rendered UI suite passes 116 cases / 1,000 assertions.
+
+The private source host witness exercises normal CH8 refusal and CH9 purchase,
+recruitment, original SCR1321/1322 temple travel, fresh following restore,
+Wait/alone return, fresh inactive waiting restore, Unwait/dismissal and fresh
+inactive dismissed restore with original held armor ownership unchanged.
+The native Linux witness uses the real stairs sprites and ordinary controls,
+checks retained rendering/sector membership and verifies both fresh restores
+without application errors, failed resource requests or privacy violations.
+The owned creation/combat/inventory/travel/checkpoint scenario also passes.
+Evidence remains private under `local-data/test-results/2026-10-15-follower-travel/`.

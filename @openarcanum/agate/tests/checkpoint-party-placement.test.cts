@@ -90,10 +90,12 @@ function fixture(world: boolean, scriptFault = false) {
     server.maps.set(selected.map.id!, selected.map); server.ais.set(selected.map.id!, ais[index]!)
     server.aiDoorServices.set(selected.map.id!, doorServices[index] as unknown as AuthorityServer['aiDoors'])
   }
-  const aiWorld = new Map(geometries.map((selected, index) => [selected.map.id!, ais[index]!.prepareRestore(saved[index]!, 80, undefined, 'external')]))
+  const worldAi = Ai.prepareWorldRestore(server.ais, { version: 2,
+    maps: geometries.map((selected, index) => ({ mapId: selected.map.id!, state: saved[index]! })),
+  }, 80)
   const destination = away ?? home
   const transaction = (key: string): Transaction => prepareWrites([[ledger, key, { key, state: 'restored' }]])
-  const candidate = { map: destination.map, aiWorld, ai: aiWorld.get(destination.map.id!)!, location: { x: 64, y: 5 }, doors: new Map(),
+  const candidate = { map: destination.map, worldAi, location: { x: 64, y: 5 }, doors: new Map(),
     ownership: transaction('ownership'), quests: transaction('quests'), progression: transaction('progression'), combat: transaction('combat'),
     equipment: transaction('equipment'), social: [transaction('social')], scripts: { transaction: scriptTransaction },
   } as unknown as Candidate

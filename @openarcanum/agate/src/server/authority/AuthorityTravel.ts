@@ -1,5 +1,5 @@
 import type { TravelProjection, TravelRules, TravelExitDefinition } from '../../shared/travel/Travel'
-import type { ScriptObjectWrite, ScriptTravelWrite } from '../../shared/scripting/ScriptApi'
+import type { ScriptObjectWrite, ScriptTravelWrite, ScriptTransactionDraft } from '../../shared/scripting/ScriptApi'
 import { failure, position, samePosition, type ActorEntity, type AuthorityMap, type Position, type Transaction } from './AuthorityTypes'
 import { preparePartyPlacement } from './AuthorityPartyPlacement'
 
@@ -14,6 +14,7 @@ interface Options {
   blocked(map: AuthorityMap, point: Position, pendingOff: Readonly<Record<string, boolean>>): boolean
   activate(map: AuthorityMap): Transaction
   canTravel(): boolean
+  preparePartyTravel?(map: AuthorityMap, point: Position, pendingOff: Readonly<Record<string, boolean>>, draft?: ScriptTransactionDraft): Transaction
 }
 /** Declared map identities resolve original numeric MapList keys exactly once.
  * Geometry and all world services remain loaded throughout the session. */
@@ -44,19 +45,28 @@ export default class AuthorityTravel {
     if (this.target(exit.id) !== exit || !samePosition(position(this.actor), exit.location as Position)) unavailable('Reach this exit tile before travelling')
     return this.prepare({ targetId: this.actor.id, mapId: exit.destinationMapId, location: exit.destination, coordinates: 'runtime' }, {})
   }
-  prepareTeleports(writes: readonly ScriptTravelWrite[], objectWrites: readonly ScriptObjectWrite[]): Transaction {
+  prepareTeleports(writes: readonly ScriptTravelWrite[], objectWrites: readonly ScriptObjectWrite[], draft?: ScriptTransactionDraft): Transaction {
     if (writes.length !== 1) unavailable('Only one controlled-actor teleport is supported per script transaction')
-    return this.prepare(writes[0], Object.fromEntries(objectWrites.map(row => [row.targetId, row.off])))
+    return this.prepare(writes[0], Object.fromEntries(objectWrites.map(row => [row.targetId, row.off])), draft)
   }
-  private prepare(write: ScriptTravelWrite, pendingOff: Readonly<Record<string, boolean>>): Transaction {
+  private prepare(write: ScriptTravelWrite, pendingOff: Readonly<Record<string, boolean>>, draft?: ScriptTransactionDraft): Transaction {
     if (write.targetId !== this.actor.id || this.actor.map !== this.options.activeMap() || !this.options.canTravel()) unavailable('Only the available controlled actor can currently travel')
     const id = typeof write.mapId === 'number' ? write.mapId === 4998 ? this.options.activeMap().id :
       this.rules.maps.find(row => row.mapListId === write.mapId)?.id : write.mapId
     const map = id ? this.maps.get(id) : undefined
     const point: Position = write.coordinates === 'original' ? [write.location[1], write.location[0]] : [...write.location]
-    if (!map || this.options.blocked(map, point, pendingOff)) unavailable('Travel destination is unavailable or blocked')
+    if (!map) unavailable('Travel destination is unavailable')
+    if (this.options.preparePartyTravel) return this.options.preparePartyTravel(map, point, pendingOff, draft)
+    if (this.options.blocked(map, point, pendingOff)) unavailable('Travel destination is unavailable or blocked')
     const placement = prepareActorPlacement(this.actor, map, point), activation = this.options.activate(map)
-    return { apply() { try { placement.apply(); activation.apply() } catch (error) { activation.rollback(); placement.rollback(); throw error } },
-      rollback() { activation.rollback(); placement.rollback() } }
+    let applied = false, finished = false
+    return { apply() {
+      if (applied || finished) unavailable('Stale or replayed travel transaction')
+      try { placement.apply(); activation.apply(); applied = true }
+      catch (error) { finished = true; activation.rollback(); placement.rollback(); throw error }
+    }, rollback() {
+      if (!applied) { finished = true; return }
+      activation.rollback(); placement.rollback(); applied = false; finished = true
+    } }
   }
 }

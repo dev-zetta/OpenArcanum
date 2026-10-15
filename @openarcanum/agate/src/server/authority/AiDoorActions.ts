@@ -3,6 +3,7 @@ import type AuthorityScripts from './AuthorityScripts'
 import { failure, position, samePosition, near, integer, type AuthorityMap, type AuthorityEntity, type AiDoorTarget,
   type Outcome, type Position, type AiDoorNavigation } from './AuthorityTypes'
 import { findAiDoorPath } from './AiDoorPath'
+import { sameAuthorityWorld } from './AuthorityWorldScope'
 
 /** One synchronous server action shared by every autonomous movement intent.
  * Permission and route planning never edit a portal. Unlock/Use hooks and the
@@ -20,9 +21,9 @@ export default class AiDoorActions implements AiDoorNavigation {
   }
   /** Candidate validation must not use the live actor's Off bit or occupants:
    * both are replaced by the world checkpoint before the pending action runs. */
-  canRestorePending(actor: AuthorityEntity, target: AiDoorTarget): boolean {
+  canRestorePending(actor: AuthorityEntity, target: AiDoorTarget, candidateMap: AuthorityMap = actor.map): boolean {
     const state = this.doors.states.get(target.id)
-    if (this.map.entityManager.entities.get(actor.id) !== actor || actor.map !== this.map || actor.base.type !== 'Npc' ||
+    if (this.map.entityManager.entities.get(actor.id) !== actor || candidateMap !== this.map || !sameAuthorityWorld(this.map, actor.map) || actor.base.type !== 'Npc' ||
       !integer(actor.npc?.aiData) || this.packets.get(actor.npc.aiData) !== true || !state || state.entity.map !== this.map || !this.doors.present(state) ||
       !samePosition(position(state.entity), target.location)) return false
     const policy = this.doors.policy(state)

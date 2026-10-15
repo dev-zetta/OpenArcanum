@@ -20,7 +20,7 @@ module('Integration | Component | game-render', function(hooks) {
   let serverStops: number
   let startedIds: string[]
   let stoppedIds: string[]
-  const authoritySession: import('../../../app/types/runtime').LocalAuthoritySession = { url: 'http://127.0.0.1:1234', token: 'fixture', observerToken: 'fixture-observer', protocolVersion: 3, pid: 123, mapId: 'Bates Mansion Lev 2' }
+  const authoritySession: import('../../../app/types/runtime').LocalAuthoritySession = { url: 'http://127.0.0.1:1234', token: 'fixture', observerToken: 'fixture-observer', protocolVersion: 4, pid: 123, mapId: 'Bates Mansion Lev 2' }
 
   hooks.beforeEach(function() {
     previousRequireNode = globalThis.requireNode

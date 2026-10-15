@@ -3,6 +3,7 @@ import NodeScriptLoader from '../shared/scripting/NodeScriptLoader'
 import { defineScript, type ClientScriptDefinition, type ScriptPresentation } from '../shared/scripting/ScriptApi'
 import type { AuthorityPresentation, ScriptMessageState, ScriptObjectState } from './ClientScriptTypes'
 import { snapshotNpcs, type SnapshotNpc } from './ClientNpcTypes'
+import { readManagedNpcSnapshot, prepareManagedNpcPlacements, type ManagedNpcRoster, type ManagedNpcPlacementDraft } from './ClientManagedNpcs'
 import CompanionSession from './CompanionSession'
 import CombatSession from './CombatSession'
 import { readCombatSnapshot, combatAnimationFrame, type CombatActor, type CombatSnapshot, type CombatState } from './ClientCombatTypes'
@@ -93,11 +94,13 @@ export default class ClientEngine extends ClientNetwork {
   private npcSpriteLoads = new Map<Entity, Promise<void>>()
   npcVisualReady: Promise<unknown> = Promise.resolve()
   private npcVisualEpoch = 0
+  private managedNpcRoster?: ManagedNpcRoster
   private companionSession?: CompanionSession
   private creationSession?: CreationSession
   creationState: CreationState | null = null
   private combatSession?: CombatSession
   private combatProjection?: CombatSnapshot
+  private combatMapId?: string
   private combatEntities = new Map<string, Entity>()
   private combatPoseStarts = new Map<string, { identity: string; clockMs: number; terminal?: boolean }>()
   private authorityCombatIdentity = ''
@@ -265,12 +268,21 @@ export default class ClientEngine extends ClientNetwork {
           this.assertStartupActive()
         }
         this.map = await this.world.loadMap(mapId, spawn ? new Location(spawn) : undefined) as ClientMap
+        // A fresh checkpoint may leave a waiting or dismissed follower on an
+        // inactive map. Relocate the original instance before rendering its
+        // authored home sector, so it cannot appear there for even one frame.
+        if (this.authorityState) this.applyInitialManagedNpcs(this.authorityState)
         await this.scene.addMap(this.map)
       } finally { this.deferMapAttachment = false }
     } else {
-      this.map = await this.world.loadMap(mapId) as ClientMap
+      this.deferMapAttachment = !!this.authorityState
+      try { this.map = await this.world.loadMap(mapId) as ClientMap }
+      finally { this.deferMapAttachment = false }
       this.assertStartupActive()
-      await this.scene.mapReady
+      if (this.authorityState) {
+        this.applyInitialManagedNpcs(this.authorityState)
+        await this.scene.addMap(this.map)
+      } else await this.scene.mapReady
     }
     this.assertStartupActive()
     const location = spawn ? new Location(spawn) : this.map.getStartLocation()
@@ -323,7 +335,7 @@ export default class ClientEngine extends ClientNetwork {
     this.creationState = null
     this.combatState = null
     for (const entity of this.combatEntities?.values() || []) delete entity.combatLife
-    this.combatEntities?.clear(); this.combatPoseStarts?.clear(); this.combatProjection = undefined
+    this.combatEntities?.clear(); this.combatPoseStarts?.clear(); this.combatProjection = undefined; this.combatMapId = undefined
     this.disposeClientScripts()
     this.scriptObjects?.clear()
     this.scriptSpriteLoads?.clear()
@@ -333,6 +345,7 @@ export default class ClientEngine extends ClientNetwork {
     this.npcEntities?.clear()
     this.npcDirections?.clear()
     this.npcSpriteLoads?.clear()
+    this.managedNpcRoster = undefined
     this.events.emit('Player:ScriptMessage', null)
     this.conversationSession?.invalidate()
     this.characterSession?.dispose()
@@ -413,7 +426,7 @@ export default class ClientEngine extends ClientNetwork {
       lighting: this.scene?.lightLayer?.diagnostics || null,
       lightingAvailable: !!map?.lighting,
       authority: this.authority ? {
-        mode: 'local-server', protocolVersion: 3, connected: !!this.authority.socket?.connected,
+        mode: 'local-server', protocolVersion: 4, connected: !!this.authority.socket?.connected,
         serverPid: (this.options.authoritySession as AuthoritySession | undefined)?.pid || null,
         revision: this.authorityState?.revision ?? null,
         mutationRevision: this.authorityState?.mutationRevision ?? null,
@@ -682,6 +695,7 @@ export default class ClientEngine extends ClientNetwork {
         this.world.placeEntity(this.player, map, new Location(actor.location))
         await this.scene.addMap(map)
         if (this.stopped || generation !== this.mapGeneration) return
+        this.reconcileManagedNpcSprites()
         await this.scene.addEntity(this.player, map.objectGroup)
         if (this.stopped || generation !== this.mapGeneration) return
         const latest = this.pendingMapSnapshot
@@ -1556,6 +1570,7 @@ export default class ClientEngine extends ClientNetwork {
         let pending = this.scriptSpriteLoads.get(entity)
         if (!pending) {
           pending = this.scene.addEntity(entity, map.objectGroup).then(() => {
+            this.reconcileManagedNpcSprites(entity)
             if (!this.stopped && generation === this.mapGeneration && entity.map === this.map) this.updateScriptObjectVisibility(entity)
           }).finally(() => { this.scriptSpriteLoads.delete(entity) })
           this.scriptSpriteLoads.set(entity, pending)
@@ -1595,31 +1610,130 @@ export default class ClientEngine extends ClientNetwork {
     this.guiManager?.setEntityVisibility?.(entity, !off)
   }
 
-  private validateNpcEntities(rows: SnapshotNpc[]): Map<string, Entity> {
+  private prepareAuthorityNpcProjection(snapshot: AuthoritySnapshot) {
+    const map = this.world.maps?.get(snapshot.mapId) || (snapshot.mapId === this.map.id ? this.map : undefined)
+    const actor = snapshot.actors.find(row => row.id === this.player.id)
+    if (!map || !actor || !Array.isArray(actor.location) || actor.location.length !== 2 || !actor.location.every(Number.isSafeInteger)) {
+      throw new Error('Local server supplied an invalid actor state')
+    }
+    readActorAppearance(actor.appearance)
+    if (snapshot.pause && (typeof snapshot.pause.supported !== 'boolean' || typeof snapshot.pause.paused !== 'boolean')) throw new Error('Local server supplied an invalid pause state')
+    const managed = prepareManagedNpcPlacements(readManagedNpcSnapshot(snapshot.managedNpcs),
+      this.world.entityManager.entities.values(), this.world.maps || new Map([[map.id, map]]), this.managedNpcRoster)
+    const npcs = snapshotNpcs(snapshot.npcs), npcEntities = this.validateNpcEntities(npcs, map, managed)
+    const combat = readCombatSnapshot(snapshot.combat)
+    const combatEntities = this.validateCombatEntities(combat, map, managed, map === this.map && snapshot.mapEpoch === this.activeMapEpoch)
+    this.validateSnapshotObjects(snapshot, map, managed)
+    return { managed, npcs, npcEntities, combat, combatEntities }
+  }
+
+  private validateSnapshotObjects(snapshot: AuthoritySnapshot, map: GameMap, managed: ManagedNpcPlacementDraft): void {
+    const entities = [...this.world.entityManager.entities.values()]
+    for (const row of snapshot.scriptObjects || []) {
+      if (entities.filter(entity => (managed.maps.get(entity.sourcePath) || entity.map) === map && entity.base.type === 'Npc' && entity.sourcePath === row.id).length !== 1) {
+        throw new Error('Unknown authoritative script object')
+      }
+    }
+    for (const row of snapshot.doors || []) {
+      if (!entities.some(entity => entity.map === map && entity.sourcePath === row.id)) throw new Error('Local server door has no matching map object')
+    }
+    for (const item of groundItems(snapshot.groundItems || [])) {
+      const matching = entities.filter(entity => entity.sourcePath === item.id), entity = matching[0]
+      if (matching.length !== 1 || !entity || entity.item?.groundTransferSupported !== true || entity.base.type !== 'Generic' ||
+          entity.base.prototype !== item.prototypeId || !entity.base.flags.has('NoBlock') ||
+          (snapshot.mapEpoch !== undefined && item.mapId !== map.id) || !map.getTile(...item.location)) {
+        throw new Error('Local server ground item has no matching authored map object')
+      }
+    }
+    // ConversationSession.targets also publishes UI events. Validate its wire
+    // shape here without publishing a capability from an unaccepted packet.
+    const targets = snapshot.conversationTargets || [], ids = new Set<string>()
+    const text = (value: unknown, limit: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= limit && !/[\x00-\x08\x0b-\x1f\x7f]/.test(value)
+    if (!Array.isArray(targets) || targets.length > 64) throw new Error('Local server supplied invalid conversation targets')
+    for (const row of targets) {
+      if (!isRecord(row) || !text(row.id, 1024) || ids.has(row.id) || row.kind !== 'conversation' || !text(row.label, 128) ||
+          !Array.isArray(row.location) || row.location.length !== 2 || !isInteger(row.location[0]) || !isInteger(row.location[1])) throw new Error('Local server supplied invalid conversation targets')
+      ids.add(row.id)
+    }
+  }
+
+  /** Startup has loaded every declared travel map, but has not exposed any of
+   * their sectors to the scene. Validate the full roster and active identities
+   * in that state so restored inactive-map followers never flash at home. */
+  private applyInitialManagedNpcs(snapshot: AuthoritySnapshot): void {
+    const managed = prepareManagedNpcPlacements(readManagedNpcSnapshot(snapshot.managedNpcs),
+      this.world.entityManager.entities.values(), this.world.maps, this.managedNpcRoster)
+    this.validateNpcEntities(snapshotNpcs(snapshot.npcs), this.map, managed)
+    const combat = readCombatSnapshot(snapshot.combat)
+    for (const row of combat?.actors || []) {
+      if (snapshot.actors.some(actor => actor.id === row.id)) continue
+      const matching = [...this.world.entityManager.entities.values()].filter(entity =>
+        entity.sourcePath === row.id && entity.base.type === 'Npc' && (managed.maps.get(row.id) || entity.map) === this.map)
+      if (matching.length !== 1) throw new Error('Unknown authoritative combat actor')
+    }
+    this.validateSnapshotObjects(snapshot, this.map, managed)
+    this.commitManagedNpcs(managed)
+  }
+
+  private commitManagedNpcs(prepared: ManagedNpcPlacementDraft): void {
+    prepared.apply()
+    this.managedNpcRoster ||= prepared.roster
+    if (prepared.relocated.size) {
+      this.npcVisualEpoch = (this.npcVisualEpoch || 0) + 1
+      for (const entity of prepared.relocated) this.npcDirections?.delete(entity.sourcePath)
+    }
+    this.reconcileManagedNpcSprites()
+  }
+
+  /** Cached artwork belongs to the same NPC instance across maps. An older
+   * atlas promise can finish at any time; always attach using current placement,
+   * never the map captured by that promise. Inactive sprites stay hidden. */
+  private reconcileManagedNpcSprites(only?: Entity): void {
+    for (const { entity } of this.managedNpcRoster?.values() || []) {
+      if (only && only !== entity) continue
+      const map = entity.map as ClientMap, current = entity.visual?.classes.current?.sprite
+      const active = !this.stopped && entity.map === this.map && !this.mapLoading
+      for (const sprite of new Set(Object.values(entity.visual?.classes || {}).map(visual => visual.sprite))) {
+        if (!sprite) continue
+        if (sprite !== current || this.stopped || !map.objectGroup || map.objectGroup.destroyed) sprite.iso.removeFromParent()
+        else if (sprite.iso.parent !== map.objectGroup) map.objectGroup.addChild(sprite.iso)
+        if (active && sprite === current) this.scene.roofLayer?.trackEntity?.(entity, sprite)
+        if (!active || !this.npcPoses?.has(entity.sourcePath)) sprite.setPosition(entity.base.location.x * 40 + (entity.base.offset?.x || 0), entity.base.location.y * 40 + (entity.base.offset?.y || 0))
+        const tile = map.getTile(entity.base.location.x, entity.base.location.y)
+        sprite.iso.visible = active && sprite === current && !(entity.scriptOff ?? entity.base.flags.has('Off')) &&
+          !entity.base.flags.hasAny(['Destroyed', 'Inventory', 'DontDraw']) &&
+          (tile?.outdoor !== false || !this.scene.roofLayer?.isCovered(entity.base.location, true))
+      }
+    }
+  }
+
+  private validateNpcEntities(rows: SnapshotNpc[], map: GameMap = this.map, managed?: ManagedNpcPlacementDraft): Map<string, Entity> {
     const entities = new Map<string, Entity>()
     for (const row of rows) {
       const matching = [...this.world.entityManager.entities.values()].filter(entity =>
-        entity.map === this.map && entity.base.type === 'Npc' && entity.sourcePath === row.id)
+        (managed?.maps.get(entity.sourcePath) || entity.map) === map && entity.base.type === 'Npc' && entity.sourcePath === row.id)
       if (matching.length !== 1) throw new Error('Unknown authoritative NPC identity')
       for (const position of [row.location, ...(row.movement ? [row.movement.from, row.movement.to] : [])]) {
-        if (position[0] >= this.map.width * Sector.Width || position[1] >= this.map.height * Sector.Height || !this.map.getTile(position[0], position[1])) {
+        if (position[0] >= map.width * Sector.Width || position[1] >= map.height * Sector.Height || !map.getTile(position[0], position[1])) {
           throw new Error('Authoritative NPC position is outside the loaded map')
         }
       }
+      const placement = managed?.objects.find(placement => placement.id === row.id)
+      if (placement && (row.location[0] !== placement.location[0] || row.location[1] !== placement.location[1])) throw new Error('Authoritative NPC pose disagrees with world placement')
       entities.set(row.id, matching[0])
     }
     return entities
   }
 
-  private validateCombatEntities(snapshot: CombatSnapshot | undefined): Map<string, Entity> {
+  private validateCombatEntities(snapshot: CombatSnapshot | undefined, map: GameMap = this.map, managed?: ManagedNpcPlacementDraft, sameTimeline = true): Map<string, Entity> {
     const result = new Map<string, Entity>()
     if (!snapshot) return result
-    if (this.combatProjection && (snapshot.epoch < this.combatProjection.epoch ||
+    if (sameTimeline && (this.combatMapId === undefined || this.combatMapId === map.id) && this.combatProjection && (snapshot.epoch < this.combatProjection.epoch ||
         snapshot.epoch === this.combatProjection.epoch && snapshot.clockMs < this.combatProjection.clockMs)) throw new Error('Authoritative combat timeline regressed')
     if (!snapshot.actors.some(row => row.id === this.player.id)) throw new Error('Combat snapshot omitted the controlled actor')
     for (const row of snapshot.actors) {
       if (row.id === this.player.id) { result.set(row.id, this.player); continue }
-      const matching = [...this.world.entityManager.entities.values()].filter(entity => entity.map === this.map && entity.base.type === 'Npc' && entity.sourcePath === row.id)
+      const matching = [...this.world.entityManager.entities.values()].filter(entity => (managed?.maps.get(entity.sourcePath) || entity.map) === map && entity.base.type === 'Npc' && entity.sourcePath === row.id)
       if (matching.length !== 1) throw new Error('Unknown authoritative combat actor')
       result.set(row.id, matching[0])
     }
@@ -1628,12 +1742,13 @@ export default class ClientEngine extends ClientNetwork {
 
   private applyCombatProjection(snapshot: CombatSnapshot | undefined, entities: Map<string, Entity>): void {
     this.combatPoseStarts ||= new Map()
-    const restored = !!this.combatProjection && !!snapshot && snapshot.epoch !== this.combatProjection.epoch
-    if (this.combatProjection && snapshot?.epoch !== this.combatProjection.epoch) {
+    const changedMap = this.combatMapId !== undefined && this.combatMapId !== this.map?.id
+    const restored = !!this.combatProjection && !!snapshot && (changedMap || snapshot.epoch !== this.combatProjection.epoch)
+    if (this.combatProjection && (changedMap || snapshot?.epoch !== this.combatProjection.epoch)) {
       this.combatPoseStarts.clear(); this.npcVisualEpoch = (this.npcVisualEpoch || 0) + 1
     }
     for (const [id, entity] of this.combatEntities || []) if (!entities.has(id)) delete entity.combatLife
-    this.combatProjection = snapshot; this.combatEntities = entities
+    this.combatProjection = snapshot; this.combatEntities = entities; this.combatMapId = this.map?.id
     if (!snapshot) return
     for (const row of snapshot.actors) {
       Object.defineProperty(entities.get(row.id)!, 'combatLife', { value: row.life, writable: true, configurable: true, enumerable: true })
@@ -1726,6 +1841,7 @@ export default class ClientEngine extends ClientNetwork {
         if (pending) await pending
         else await this.scene.addEntity(entity, this.map.objectGroup)
       }
+      this.reconcileManagedNpcSprites(entity)
       while (!this.stopped && epoch === (this.npcVisualEpoch || 0) && this.npcEntities.get(entity.sourcePath) === entity) {
         const row = this.npcPoses.get(entity.sourcePath)
         const visual = component.classes.current, sprite = visual?.sprite
@@ -1743,6 +1859,7 @@ export default class ClientEngine extends ClientNetwork {
     })().catch(error => {
       if (!this.stopped && epoch === (this.npcVisualEpoch || 0)) throw error
     }).finally(() => {
+      this.reconcileManagedNpcSprites(entity)
       if (this.npcSpriteLoads.get(entity) !== task) return
       this.npcSpriteLoads.delete(entity)
       // An epoch can change while an atlas is loading. Finish the old request,
@@ -1768,18 +1885,22 @@ export default class ClientEngine extends ClientNetwork {
       sprite.setPosition(x * 40 + (entity.base.offset?.x || 0), y * 40 + (entity.base.offset?.y || 0))
       if (!paused && elapsedMs > 0 && !sprite.loading && !(entity.scriptOff ?? entity.base.flags.has('Off'))) sprite.update(elapsedMs)
       const tile = this.map.getTile(entity.base.location.x, entity.base.location.y)
-      sprite.iso.visible = !(entity.scriptOff ?? entity.base.flags.has('Off')) && !entity.base.flags.hasAny(['Destroyed', 'Inventory']) &&
+      sprite.iso.visible = entity.map === this.map && !(entity.scriptOff ?? entity.base.flags.has('Off')) && !entity.base.flags.hasAny(['Destroyed', 'Inventory', 'DontDraw']) &&
         (tile?.outdoor !== false || !this.scene.roofLayer?.isCovered(entity.base.location, true))
     }
   }
 
   applyAuthoritySnapshot(snapshot: AuthoritySnapshot) {
     if (this.stopped) return
+    readManagedNpcSnapshot(snapshot.managedNpcs)
     if (snapshot.creationRequired !== undefined && typeof snapshot.creationRequired !== 'boolean' || this.authorityState?.creationRequired !== undefined && snapshot.creationRequired === undefined) throw new Error('Invalid authoritative creation phase')
     const travel = readTravelSnapshot(snapshot.travel, snapshot.mapId, snapshot.mapEpoch)
+    if (this.ready && travel && snapshot.mapEpoch! < Math.max(this.activeMapEpoch || 0, this.pendingMapSnapshot?.mapEpoch || 0)) throw new Error('Authoritative map timeline regressed')
     if (this.ready && travel && snapshot.mapEpoch === this.activeMapEpoch && snapshot.mapId !== this.map.id) throw new Error('Authoritative map identity changed within its epoch')
     if (this.ready && this.map && travel && (this.mapLoading || snapshot.mapId !== this.map.id || snapshot.mapEpoch !== this.activeMapEpoch)) {
       if (this.activeMapEpoch !== undefined && snapshot.mapEpoch! < this.activeMapEpoch) throw new Error('Authoritative map timeline regressed')
+      const prepared = this.prepareAuthorityNpcProjection(snapshot)
+      this.commitManagedNpcs(prepared.managed)
       this.pendingMapSnapshot = snapshot
       this.authorityState = snapshot
       this.authorityReceivedAt = performance.now()
@@ -1791,6 +1912,9 @@ export default class ClientEngine extends ClientNetwork {
 
   private applyCurrentAuthoritySnapshot(snapshot: AuthoritySnapshot) {
     if (this.stopped) return
+    // Resolve active NPC/combat identities against the proposed complete world
+    // placement, before changing any entity map, script epoch or renderer state.
+    const prepared = this.ready && this.player && this.map ? this.prepareAuthorityNpcProjection(snapshot) : undefined
     if (snapshot.scriptEpoch !== undefined && snapshot.scriptEpoch !== this.scriptEpoch) {
       this.companionSession?.invalidate()
       this.npcVisualEpoch = (this.npcVisualEpoch || 0) + 1
@@ -1813,16 +1937,15 @@ export default class ClientEngine extends ClientNetwork {
       throw new Error('Local server supplied an invalid actor state')
     }
     const appearance = readActorAppearance(actor.appearance)
-    const combat = readCombatSnapshot(snapshot.combat)
-    const combatEntities = this.validateCombatEntities(combat)
-    const npcs = snapshotNpcs(snapshot.npcs)
-    const npcEntities = this.validateNpcEntities(npcs)
+    const { managed, combat, combatEntities, npcs, npcEntities } = prepared!
+    this.commitManagedNpcs(managed)
     if (snapshot.scriptObjects) this.applyScriptObjects(snapshot.scriptObjects)
     this.applyAuthorityDoors(snapshot.doors || [])
     this.applyAuthorityContainers(snapshot.containers || [])
     this.applyAuthorityGroundItems(snapshot.groundItems || [])
     this.applyCombatProjection(combat, combatEntities)
     this.applyNpcPoses(npcs, npcEntities)
+    this.reconcileManagedNpcSprites()
     this.getConversationSession().observe(snapshot, actor)
     this.getCharacterSession().observe(snapshot, actor)
     this.companionSession?.observe(snapshot)

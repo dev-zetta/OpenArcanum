@@ -29,7 +29,7 @@ async function fixture(t: import('node:test').TestContext) {
   clearInterval(server.timer); server.timer = null
   let id = 0
   async function connect(role: 'owner' | 'observer') {
-    const socket = io(session.url, { auth: { version: 3, token: role === 'owner' ? session.ownerToken : session.observerToken },
+    const socket = io(session.url, { auth: { version: 4, token: role === 'owner' ? session.ownerToken : session.observerToken },
       transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true })
     clients.push(socket)
     if (role === 'observer') {
@@ -37,12 +37,12 @@ async function fixture(t: import('node:test').TestContext) {
       socket.on('authority:presentation', value => presentations.push(value))
     }
     await new Promise<void>((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject); socket.connect() })
-    const joined = await socket.timeout(3000).emitWithAck('authority:join', { version: 3 })
+    const joined = await socket.timeout(3000).emitWithAck('authority:join', { version: 4 })
     assert.equal(joined.ok, true); return socket
   }
   const owner = await connect('owner'), observer = await connect('observer')
   const command = (type: string, fields: object = {}, socket = owner) => socket.timeout(3000).emitWithAck('authority:command',
-    { version: 3, id: ++id, actorId: '0', type, ...fields })
+    { version: 4, id: ++id, actorId: '0', type, ...fields })
   const tick = (count: number, elapsed = 250) => {
     for (let index = 0; index < count; index++) server.advanceSimulation(server.scriptTickAt + elapsed)
   }
@@ -93,8 +93,8 @@ test('Wait immediately cancels a moving follower, checkpoints restore its owned 
   assert.deepEqual(f.server.getSnapshot().npcs[0].location, stoppedAt)
   assert.equal((await f.command('save')).ok, true)
   const saved = JSON.parse(await fs.readFile(path.join(f.directory, 'checkpoint.json'), 'utf8'))
-  assert.equal(saved.version, 16); assert.equal(saved.ai.version, 4)
-  assert.deepEqual(saved.ai.brains[0].order, { kind: 'wait', leaderId: '0' })
+  assert.equal(saved.version, 17); assert.equal(saved.ai.version, 2); assert.equal(saved.ai.maps[0].state.version, 4)
+  assert.deepEqual(saved.ai.maps[0].state.brains[0].order, { kind: 'wait', leaderId: '0' })
   assert.equal((await f.order('patrol')).ok, true); f.tick(8)
   assert.notDeepEqual(f.server.getSnapshot().npcs[0].location, stoppedAt)
   assert.equal((await f.command('load')).ok, true)
@@ -151,9 +151,9 @@ test('schema11 rejects forged companion owners/orders and older schema10 without
   const f = await fixture(t); await f.order('follow'); f.tick(2)
   const saved = f.server.createCheckpoint(), before = f.server.ai.snapshot()
   for (const change of [
-    value => { value.ai.brains[0].order.leaderId = 'other-player' },
-    value => { value.ai.brains[0].order.kind = 'attack' },
-    value => { value.ai.brains[0].order.location = [12, 10] },
+    value => { value.ai.maps[0].state.brains[0].order.leaderId = 'other-player' },
+    value => { value.ai.maps[0].state.brains[0].order.kind = 'attack' },
+    value => { value.ai.maps[0].state.brains[0].order.location = [12, 10] },
     value => { value.ai.version = 1 },
   ]) {
     const document = structuredClone(saved); change(document)
@@ -174,11 +174,11 @@ test('a fresh authority restores a saved Follow order and mid-segment pose befor
     await fresh.loadWorld()
     assert.equal(fresh.ai.snapshot().brains[0].order.kind, 'patrol', 'fresh startup does not silently load a save')
     const owner = { data: { joined: true, role: 'owner' } }
-    const restored = await fresh.command(owner, { version: 3, id: 1, actorId: '0', type: 'load' })
+    const restored = await fresh.command(owner, { version: 4, id: 1, actorId: '0', type: 'load' })
     assert.equal(restored.ok, true)
     assert.deepEqual(fresh.ai.snapshot(), saved)
     assert.deepEqual(fresh.getSnapshot().actors[0].location, actor)
-    const view = await fresh.command(owner, { version: 3, id: 2, actorId: '0', type: 'companions' })
+    const view = await fresh.command(owner, { version: 4, id: 2, actorId: '0', type: 'companions' })
     assert.equal(view.ok, true); assert.equal(privateRow(view).order, 'follow')
     for (let index = 0; index < 64 && distance(fresh.getSnapshot().npcs[0].location, fresh.getSnapshot().actors[0].location) > 2; index++) fresh.advanceSimulation(fresh.scriptTickAt + 250)
     assert.ok(distance(fresh.getSnapshot().npcs[0].location, fresh.getSnapshot().actors[0].location) <= 2)

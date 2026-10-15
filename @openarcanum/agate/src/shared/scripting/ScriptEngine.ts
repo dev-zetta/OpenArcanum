@@ -702,8 +702,9 @@ export default class ScriptEngine {
       if (this.host.isOff(id) !== off) writes.push({ targetId: id, off })
     }
     const host: PreparedHostWrites = this.host.prepareObjectWrites(writes)
-    const travel = teleports.length ? this.host.prepareTeleports?.(teleports, writes) : undefined
+    const travel = teleports.length ? this.host.prepareTeleports?.(teleports, writes, capability.draft) : undefined
     if (teleports.length && !travel) throw new ScriptError('UNSUPPORTED_OPERATION', 'World travel is unavailable')
+    this.host.finalizeDraft?.(capability.draft)
     const participants = [host, ...(travel ? [travel] : []), ...execution.participants, ...(dialogue ? [dialogue] : [])].map(captureParticipant)
     const started: PreparedScriptParticipant[] = []
     const rollbackParticipants = (): { failed: boolean; error?: unknown } => {

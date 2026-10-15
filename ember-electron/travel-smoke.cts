@@ -221,11 +221,11 @@ async function runTravelSmoke(contents: WebContents, { timeout = 240000, testInp
   }
   async function observerReady() {
     const session = await evaluate('globalThis.AGate._engine.client.options.authoritySession')
-    observer = io(session.url, { auth: { version: 3, token: session.observerToken }, transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true, timeout: 5000 })
+    observer = io(session.url, { auth: { version: 4, token: session.observerToken }, transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true, timeout: 5000 })
     observer.on('authority:snapshot', receive)
     observer.on('authority:presentation', () => privacyErrors.push('Observer received a private script presentation'))
     await new Promise<void>((resolve, reject) => { observer!.once('connect', resolve); observer!.once('connect_error', reject); observer!.connect() })
-    const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 3 })
+    const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 4 })
     check(joined?.ok && joined.role === 'observer', 'Travel observer did not join'); receive(joined.snapshot)
   }
   async function converge(state: RendererValue) {
@@ -337,8 +337,8 @@ async function runTravelSmoke(contents: WebContents, { timeout = 240000, testInp
     await inspect(RELIC_BOX_ID, 0)
     await pause(true); report.worldSaved = await checkpoint('save')
     report.worldCheckpoint = saved()
-    check(report.worldCheckpoint.version === 16 && report.worldCheckpoint.mapId === EXPEDITION_MAP &&
-      report.worldCheckpoint.ai.version === 1 && report.worldCheckpoint.ai.maps.length === 2 &&
+    check(report.worldCheckpoint.version === 17 && report.worldCheckpoint.mapId === EXPEDITION_MAP &&
+      report.worldCheckpoint.ai.version === 2 && report.worldCheckpoint.ai.maps.length === 2 &&
       report.worldCheckpoint.combat.completedEncounterIds.includes(ENCOUNTER_ID) &&
       report.worldCheckpoint.character.experiencePoints === EXPERIENCE_REWARD + QUEST_EXPERIENCE_REWARD,
       'World checkpoint omitted active-map, NPC-world, combat or progression state')

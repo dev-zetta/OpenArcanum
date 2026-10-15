@@ -8,7 +8,7 @@ export interface LocalSessionDescriptor {
   url: string
   token: string
   observerToken: string
-  protocolVersion: 3
+  protocolVersion: 4
   pid: number | undefined
   mapId: string
 }
@@ -237,7 +237,7 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
       try { if (typeof message.url === 'string') url = new URL(message.url) } catch (_) { /* Invalid readiness is handled below. */ }
       if (!url || url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || Number(url.port) <= 0 ||
           url.username || url.password || url.search || url.hash || url.pathname !== '/' ||
-          message.protocolVersion !== 3 || message.mapId !== this.mapId) {
+          message.protocolVersion !== 4 || message.mapId !== this.mapId) {
         this._failStartup(run, this._error('Local server sent invalid readiness information'))
         return
       }
@@ -247,7 +247,7 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
         url: url.origin,
         token: ownerToken,
         observerToken,
-        protocolVersion: 3,
+        protocolVersion: 4,
         pid: child.pid,
         mapId: this.mapId
       }

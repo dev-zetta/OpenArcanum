@@ -235,7 +235,7 @@ async function integrated(t: import('node:test').TestContext) {
   t.after(async () => { await server.stop(); await fs.rm(directory, { recursive: true, force: true }) })
   const owner = { data: { joined: true, role: 'owner' } }
   return { server, snapshots, directory, command(type: string, fields: object = {}) {
-    return server.command(owner, { version: 3, id: server.lastCommandId + 1, actorId: '0', type, ...fields })
+    return server.command(owner, { version: 4, id: server.lastCommandId + 1, actorId: '0', type, ...fields })
   }, ticks(count: number, elapsedMs = 250) {
     for (let index = 0; index < count; index++) server.advanceSimulation(server.scriptTickAt + elapsedMs)
   } }
@@ -269,27 +269,27 @@ test('integrated pause/resume and checkpoint IO freeze NPC task time without cat
 test('integrated schema11 checkpoints restore mid-step NPCs and reject collisions against restored poses', async t => {
   const f = await integrated(t); f.ticks(2)
   const saved = f.server.createCheckpoint()
-  assert.ok('brains' in saved.ai)
-  assert.equal(saved.version, 16); assert.equal(saved.scripts.version, 2)
-  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v22')
-  assert.equal(saved.ai.clockMs, saved.scripts.engine.clockMs); assert.notEqual(saved.ai.brains[0].movement, null)
-  f.ticks(8); assert.notDeepEqual(f.server.ai.snapshot(), saved.ai)
+  assert.ok('maps' in saved.ai)
+  assert.equal(saved.version, 17); assert.equal(saved.ai.version, 2); assert.equal(saved.scripts.version, 2)
+  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v23')
+  assert.equal(saved.ai.maps[0].state.clockMs, saved.scripts.engine.clockMs); assert.notEqual(saved.ai.maps[0].state.brains[0].movement, null)
+  f.ticks(8); assert.notDeepEqual(f.server.ai.snapshot(), saved.ai.maps[0].state)
   f.server.applyCheckpoint(f.server.validateCheckpoint(saved))
-  assert.deepEqual(f.server.ai.snapshot(), saved.ai); assert.equal(f.server.ai.isReserved([9, 10]), true)
+  assert.deepEqual(f.server.ai.snapshot(), saved.ai.maps[0].state); assert.equal(f.server.ai.isReserved([9, 10]), true)
   const before = f.server.createCheckpoint()
   for (const mutate of [
-    document => { document.actor.location = [...document.ai.brains[0].location] },
-    document => { document.actor.location = [...document.ai.brains[0].movement.to] },
-    document => { document.ai.brains[0].movement.to = [9, 9]; document.actor.location = [9, 10] },
-    document => { document.ai.brains[0].movement.to = [9, 9]; document.actor.location = [8, 9] },
-    document => { document.ai.brains[0].location = [6, 5]; document.ai.brains[0].movement.from = [6, 5]; document.ai.brains[0].movement.to = [7, 4] },
-    document => { document.ai.brains[0].location = [6, 4]; document.ai.brains[0].movement = null; document.ai.brains[0].selection = null; document.ai.brains[0].memory.active = {} },
-    document => { document.ai.clockMs++ },
-    document => { document.ai.brains[0].memory.active.deleted = { kind: 'action', state: null } },
+    document => { document.actor.location = [...document.ai.maps[0].state.brains[0].location] },
+    document => { document.actor.location = [...document.ai.maps[0].state.brains[0].movement.to] },
+    document => { document.ai.maps[0].state.brains[0].movement.to = [9, 9]; document.actor.location = [9, 10] },
+    document => { document.ai.maps[0].state.brains[0].movement.to = [9, 9]; document.actor.location = [8, 9] },
+    document => { document.ai.maps[0].state.brains[0].location = [6, 5]; document.ai.maps[0].state.brains[0].movement.from = [6, 5]; document.ai.maps[0].state.brains[0].movement.to = [7, 4] },
+    document => { document.ai.maps[0].state.brains[0].location = [6, 4]; document.ai.maps[0].state.brains[0].movement = null; document.ai.maps[0].state.brains[0].selection = null; document.ai.maps[0].state.brains[0].memory.active = {} },
+    document => { document.ai.maps[0].state.clockMs++ },
+    document => { document.ai.maps[0].state.brains[0].memory.active.deleted = { kind: 'action', state: null } },
   ]) {
     const invalid = structuredClone(before); mutate(invalid)
     assert.throws(() => f.server.validateCheckpoint(invalid), { code: 'CHECKPOINT_INVALID' })
-    assert.deepEqual(f.server.ai.snapshot(), before.ai)
+    assert.deepEqual(f.server.ai.snapshot(), before.ai.maps[0].state)
     assert.deepEqual(f.server.getSnapshot().actors[0].location, before.actor.location)
   }
   f.ticks(1)
@@ -308,15 +308,15 @@ test('loopback NPC pose revisions preserve a prior item view while inventory, do
   let id = 0
   async function connect(role: 'owner' | 'observer') {
     const socket = io(session.url, { transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true,
-      auth: { version: 3, token: role === 'owner' ? session.ownerToken : session.observerToken } })
+      auth: { version: 4, token: role === 'owner' ? session.ownerToken : session.observerToken } })
     sockets.push(socket)
     await new Promise<void>((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject); socket.connect() })
-    assert.equal((await socket.timeout(3000).emitWithAck('authority:join', { version: 3 })).ok, true)
+    assert.equal((await socket.timeout(3000).emitWithAck('authority:join', { version: 4 })).ok, true)
     return socket
   }
   const owner = await connect('owner'), observer = await connect('observer')
   const request = (type: string, fields: object = {}) => owner.timeout(3000).emitWithAck('authority:command',
-    { version: 3, id: ++id, actorId: '0', type, ...fields })
+    { version: 4, id: ++id, actorId: '0', type, ...fields })
   async function use(targetId: string) {
     const result = await request('use', { targetId }); assert.equal(result.ok, true, result.message)
     if (server.movement) server.advanceMovement(server.movement.startedAt + 120000)

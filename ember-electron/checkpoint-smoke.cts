@@ -53,7 +53,7 @@ async function runCheckpointSmoke(contents, { testInput = false, timeout = 45000
       if (snapshot) {
         const actor = snapshot.actors.find(actor => actor.id === state.authority.actor.id)
         const door = snapshot.doors?.find(door => door.id === TARGET)
-        check(snapshot.version === 3 && snapshot.mapId === 'Bates Mansion Lev 2' &&
+        check(snapshot.version === 4 && snapshot.mapId === 'Bates Mansion Lev 2' &&
           snapshot.serverTime === state.authority.serverTime &&
           JSON.stringify(actor) === JSON.stringify(state.authority.actor) &&
           JSON.stringify(door) === JSON.stringify(state.door) &&
@@ -137,7 +137,7 @@ async function runCheckpointSmoke(contents, { testInput = false, timeout = 45000
     verifyScene(report.initial, [93, 99], false)
     const session = await evaluate('globalThis.AGate._engine.client.options.authoritySession')
     observer = io(session.url, {
-      auth: { version: 3, token: session.observerToken },
+      auth: { version: 4, token: session.observerToken },
       transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true, timeout: 5000
     })
     observer.on('authority:snapshot', snapshot => {
@@ -151,8 +151,8 @@ async function runCheckpointSmoke(contents, { testInput = false, timeout = 45000
       observer.once('connect_error', failed)
       observer.connect()
     })
-    const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 3 })
-    check(joined?.ok && joined.role === 'observer' && joined.version === 3 && joined.mapId === 'Bates Mansion Lev 2',
+    const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 4 })
+    check(joined?.ok && joined.role === 'observer' && joined.version === 4 && joined.mapId === 'Bates Mansion Lev 2',
       'The checkpoint observer did not join the same local map')
     snapshots.push(joined.snapshot)
 

@@ -1496,7 +1496,7 @@ test('authority snapshots alone change occupancy; renderer time only moves the s
     client.applyAuthoritySnapshot(walking)
     return { id: 1, status: 'accepted', path }
   } }
-  const snapshot = (revision, location, movement, status) => ({ version: 3, revision, mutationRevision: revision, mapId: 'fixture', npcs: [], actors: [{
+  const snapshot = (revision, location, movement, status) => ({ version: 4, revision, mutationRevision: revision, mapId: 'fixture', managedNpcs: { version: 1, objects: [] }, npcs: [], actors: [{
     id: '0', location, movement, lastCommand: { id: 1, status }
   }] })
   const walking = snapshot(1, [2, 2], { commandId: 1, path, index: 0, elapsedMs: 500, durationMs: 1000 }, 'accepted')
@@ -1535,7 +1535,7 @@ function doorReplica() {
   Object.assign(door, { map: client.map })
   client.authority = {}
   const snapshot = ({ revision = 1, mutationRevision = revision, location = [2, 2], open = false, movement = null, lastCommand = null } = {}) => ({
-    version: 3, mapId: 'fixture', revision, mutationRevision, npcs: [],
+    version: 4, mapId: 'fixture', revision, mutationRevision, managedNpcs: { version: 1, objects: [] }, npcs: [],
     doors: [{ id: door.sourcePath, kind: 'door', label: 'Door', location: [4, 2],
       open, locked: false, usable: true, closedFrame: 0, openFrame: 6 }],
     actors: [{ id: '0', location, movement, lastCommand }]
@@ -1840,7 +1840,7 @@ test('snapshots during replica asset loading are cached until its player sprite 
   client.ready = false
   client.player = { id: '0' }
   client.map = { id: 'fixture' }
-  const snapshot = { actors: [{ id: '0', location: [2, 2] }] }
+  const snapshot = { managedNpcs: { version: 1, objects: [] }, actors: [{ id: '0', location: [2, 2] }] }
   client.applyAuthoritySnapshot(snapshot)
   assert.equal(client.authorityState, snapshot)
 })
@@ -3353,8 +3353,8 @@ test('the authored client module handles private messages with local data and re
   client.gameEngine = { events: new EventEmitter() }
   const messages = []
   client.events.on('Player:ScriptMessage', message => messages.push(message))
-  const snapshot = epoch => ({ scriptEpoch: epoch })
-  const packet = (epoch, sequence, text = 'Authored private message') => ({ version: 3, epoch, sequence, revision: 1, type: 'message', text, targetId: 'scripted-door' })
+  const snapshot = epoch => ({ scriptEpoch: epoch, managedNpcs: { version: 1, objects: [] } })
+  const packet = (epoch, sequence, text = 'Authored private message') => ({ version: 4, epoch, sequence, revision: 1, type: 'message', text, targetId: 'scripted-door' })
   client.applyAuthoritySnapshot(snapshot(1))
   assert.equal(client.scriptMessage, null, 'joining initializes local state without replaying a message')
   client.receiveScriptPresentation(packet(1, 1))

@@ -3,8 +3,8 @@
 The [world-travel delivery](TRAVEL.md) retains one AI service per loaded map.
 Inactive-map patrols and reviewed door actions continue on the world clock;
 perception and combat require actors on the same actual map. Following a player
-across a map boundary remains open. Current world checkpoints are schema 16 /
-rules v22; earlier version references below describe preceding deliveries.
+across declared map boundaries now retains its world partition and instance identity. Nested NPC-led follower AI and unconscious travel remain open. Current world checkpoints are schema 17 /
+rules v23; earlier version references below describe preceding deliveries.
 
 The initial AI slice combines Utility selection with small behavior trees.
 Utility chooses an eligible intent and target; a tree executes that intent
@@ -48,11 +48,9 @@ uncommitted NPC step cancels without changing its pose. Original speed and
 movement behavior remain unfinished.
 
 Dynamic source followers use AI state **5**, validated against the candidate
-party ledger during schema **16 / rules v22** restoration. Ordinary authored
+party ledger during schema **17 / rules v23** restoration. Ordinary authored
 profiles retain AI state **4**. The saved script clock drives waiting deadlines
-and idle jilt/reaction transitions; pause freezes it. Active source followers
-block map exits and script teleports because complete follower transfer
-orchestration is not implemented. Spread Out, barter and NPC-sheet actions remain unsupported.
+and idle jilt/reaction transitions; pause freezes it. Active direct-PC source followers now travel through exits and script teleports with one world AI partition transaction and safe connected arrivals. Waiting and dismissed migrants stay on their current maps and restore in fresh hosts. Spread Out, barter and NPC-sheet actions remain unsupported.
 
 An actual-source headless witness passes normal recruitment, same-instance
 walking, Wait/Unwait, dismissal/rejoin and same/fresh-host waiting-state restore.
@@ -439,7 +437,7 @@ not constantly invalidate private inventory or dialogue views. Actions still
 recheck their actual range, target, possession and other current preconditions;
 this revision window is not permission to use stale gameplay facts.
 
-Current checkpoint schema **16**, rules **v22**, saves NPC positions,
+Current checkpoint schema **17**, rules **v23**, saves NPC positions,
 intent/target, waypoint progress, tree memory, movement segments, perception
 memory and due times alongside the shared script clock and existing script RNG/timers. The first AI
 slice uses stable ties and no random selection; it introduces no separate AI RNG.

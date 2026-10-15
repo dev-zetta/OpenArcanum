@@ -4,7 +4,7 @@ The current development slice connects the original Sogg Dialogue hook, DLG
 text, social facts, party transitions and hybrid follower AI to the authority.
 It is an explicit private-content opt-in. The owned Workshop guide keeps its
 existing conversation and quest behavior. Full campaign dialogue, social rules
-and follower travel remain unfinished.
+and full follower AI remain unfinished.
 
 ## Source catalog and loading
 
@@ -104,10 +104,10 @@ original movement/animation timing parity.
 
 Idle scheduling checks waiting deadlines against the saved script clock and
 commits due jilt/reaction/flag transitions. Pause freezes that clock; there is
-no offline catch-up. Current world checkpoints require **schema 16 / rules
-v22**, adding `originalSocial` with party, reaction and mutable source flags.
+no offline catch-up. Current world checkpoints require **schema 17 / rules
+v23**, adding `originalSocial` with party, reaction and mutable source flags.
 The full rules ID is
-`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v22`.
+`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-v23`.
 Restore validates source/content identity, ledger agreement, closed encounter
 slots, AI membership and placement before commit. Older schemas/rules reject;
 transient conversation pages are reopened after load.
@@ -117,9 +117,12 @@ source-region regression now saves both the PC and Sogg in the adjacent sector
 and verifies reciprocal sector membership after a fresh-host load; separate
 PC/NPC sector-map candidates previously overwrote the PC's registration.
 
-Active original followers block both authored exits and script teleports before
-map transfer. The transfer API preserves identity and cancels old navigation,
-but cross-map follower placement and checkpoint orchestration are unfinished.
+Active original followers now travel with the controlled PC through authored
+exits and script teleports, including same-map relocation. Waiting/dismissed
+migrants retain their current map through fresh-host checkpoints and client
+restoration. One pending social/script transaction uses final membership; safe
+connected separate arrivals and complete rollback are modern engine policies.
+See [world travel](TRAVEL.md) for source evidence and the direct-PC-follower scope.
 Spread Out (`SO`), barter (`B`), the NPC sheet (`CE`) and the wine branch's SCR
 item destruction fault with transaction rollback. Stay Close can clear the
 spread flag. General reputation/effects, other NPC profiles, follower combat,

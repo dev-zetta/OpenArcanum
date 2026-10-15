@@ -20,13 +20,13 @@ import StreamZip from 'node-stream-zip'
 import DoorInteractions from './DoorInteractions'
 import AuthorityCompanions from './AuthorityCompanions'
 import { COMPANION_ORDERS, type CompanionOrderName } from '../../shared/ai/Companion'
-import AuthorityAi, { type PreparedAiRestore } from './AuthorityAi'
+import AuthorityAi, { type AiRestoreMetadata, type PreparedWorldAiRestore, type ManagedNpcPlacement } from './AuthorityAi'
 import { isAuthorityTileOpaque } from './AuthorityPerception'
 import AiDoorActions from './AiDoorActions'
 import { loadAiDoorPermissions } from './AiPackets'
 import { prepareOriginalWaypointProfiles } from './OriginalWaypointProfiles'
 import AuthorityScripts, { type PreparedAuthorityRestore } from './AuthorityScripts'
-import type { ScriptPresentation } from '../../shared/scripting/ScriptApi'
+import type { ScriptPresentation, ScriptTransactionDraft } from '../../shared/scripting/ScriptApi'
 import { createHash } from 'node:crypto'
 import ContainerInteractions from './ContainerInteractions'
 import GroundInteractions from './GroundInteractions'
@@ -50,10 +50,12 @@ import { parseTravelRules, type TravelRules } from '../../shared/travel/Travel'
 import { bindAuthorityWorld } from './AuthorityWorldScope'
 import { preparePartyPlacement, type PartyPlacementRow } from './AuthorityPartyPlacement'
 import AuthorityTravel from './AuthorityTravel'
+import { travellingFollowers, partyArrivalPositions } from './AuthorityPartyTravel'
+import type { PartySnapshot } from './PartyMembership'
 import ScriptUseInteractions from './ScriptUseInteractions'
 import { captureContentIdentity, CHECKPOINT_RULES_VERSION as RULES_VERSION } from './ContentIdentity'
 
-export const PROTOCOL_VERSION = 3
+export const PROTOCOL_VERSION = 4
 export const DEFAULT_MAP = 'Bates Mansion Lev 2'
 const STEP_DURATION_MS = 1000
 const ACTOR_ID = '0'
@@ -103,7 +105,8 @@ interface CommandSocket { data: { joined?: boolean; role?: string } }
 interface LastCommand { id?: number; type?: string; targetId?: string; status: string; code?: string; message?: string; result?: { kind?: string; targetId?: string; open?: boolean; savedAt?: string; defaultAction?: 'skip' | 'run' } }
 interface Movement { commandId: number; path: Position[]; index: number; elapsedMs: number; durationMs: number; startedAt: number; pendingUse?: PendingUse; pendingUseKind?: 'container' | 'ground' | 'conversation' | 'original-conversation' | 'door' | 'script'; pendingTravelId?: string }
 interface CheckpointStatus { supported: boolean; busy: boolean; lastAction?: string; savedAt?: string; error?: { code: string; message: string } }
-interface CheckpointCandidate { social: readonly PreparedScriptParticipant[]; map: AuthorityMap; aiWorld: Map<string, PreparedAiRestore>; location: Location; doors: Map<string, boolean>; ownership: Transaction; quests: Transaction; progression: Transaction; equipment: Transaction; combat: ReturnType<AuthorityCombat['prepareRestore']>; scripts: PreparedAuthorityRestore; ai: PreparedAiRestore }
+interface CheckpointCandidate { social: readonly PreparedScriptParticipant[]; map: AuthorityMap; worldAi: PreparedWorldAiRestore; location: Location; doors: Map<string, boolean>; ownership: Transaction; quests: Transaction; progression: Transaction; equipment: Transaction; combat: ReturnType<AuthorityCombat['prepareRestore']>; scripts: PreparedAuthorityRestore }
+interface PartyAiDraft { party: PartySnapshot; relocations: readonly ManagedNpcPlacement[]; prepared?: PreparedWorldAiRestore }
 type CheckpointErrorCode = keyof typeof CHECKPOINT_ERRORS
 
 function checkpointError(code: CheckpointErrorCode, cause?: unknown) {
@@ -201,6 +204,7 @@ export class AuthorityServer {
   readonly maps = new Map<string, AuthorityMap>()
   readonly ais = new Map<string, AuthorityAi>()
   readonly aiDoorServices = new Map<string, AiDoorActions>()
+  private readonly partyDrafts = new WeakMap<ScriptTransactionDraft, PartyAiDraft>()
   declare travelRules: TravelRules | null
   declare travel: AuthorityTravel | null
   declare scriptedUse: ScriptUseInteractions
@@ -377,7 +381,7 @@ export class AuthorityServer {
         if (!originalMapId) throw new Error('Original dialogue requires its declared MapList binding')
         return originalContent.areas.areaOfObject(originalMapId, [entity.base.location.y, entity.base.location.x]).areaId },
       npcName: id => originalContent.names.npcName(id),
-      prepareFollowers: party => [...this.ais.values()].filter(ai => ai.snapshot().version === 5).map(ai => ai.prepareFollowers(party)),
+      prepareFollowers: (party, script) => this.preparePartyDraft(party, script),
     })
     const scriptBindings = await loadOptionalRules(this.assetLoader, dataPath, 'rules/ScriptBindings.json', 4 * 1024 * 1024)
     const scriptModule = await loadOptionalRules(this.assetLoader, dataPath, 'rules/ScriptModule.json', 16384)
@@ -387,11 +391,10 @@ export class AuthorityServer {
       ...(originalContent ? { party: { leaderId: (id: string) => this.originalConversations ? this.originalConversations.leaderId(id) : this.originalSocial!.leaderId(id),
         isJilted: (id: string) => this.originalConversations ? this.originalConversations.isJilted(id) : this.originalSocial!.isJilted(id) },
         prepareDialogues: (requests, draft) => { if (!this.originalConversations || !draft) throw new Error('Original dialogue service is unavailable'); return this.originalConversations.prepareDialogues(requests, draft) } } : {}),
-      prepareTeleports: (writes, objects) => {
+      prepareTeleports: (writes, objects, draft) => {
         if (!this.travel) throw new Error('Teleport requires a declared travel world')
-        if (this.originalSocial?.party.activeFollowers(ACTOR_ID).length) throw new Error('Follower travel is not implemented for this original party yet')
-        return this.travel.prepareTeleports(writes, objects)
-      }, effects: effect => this.scriptEffects.push(effect) })
+        return this.travel.prepareTeleports(writes, objects, draft)
+      }, finalizeDraft: draft => this.finalizePartyDraft(draft), effects: effect => this.scriptEffects.push(effect) })
     this.combat = new AuthorityCombat(this.map, this.player, this.progression, this.equipment,
       parseCombatRules(await loadOptionalRules(this.assetLoader, dataPath, 'rules/Combat.json', 1024 * 1024)), {
         canAttackActor: id => id === ACTOR_ID ? !this.movement && !this.activeConversation :
@@ -402,6 +405,13 @@ export class AuthorityServer {
     const packets = loadAiDoorPermissions(await loadOptionalRules(this.assetLoader, dataPath, 'rules/AiPackets.json', 1024 * 1024))
     const authoredAi = await loadOptionalRules(this.assetLoader, dataPath, 'rules/AiProfiles.json', 1024 * 1024)
     const originalAi = await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalWaypointProfiles.json', 1024 * 1024)
+    // Every map receives the immutable world catalogue, including definitions
+    // initially owned elsewhere. A migrated NPC keeps its original home.
+    const dynamicFollowers = originalContent?.definitions.map(row => {
+      const entity = authorityEntities(this.map).find(entity => entity.sourcePath === row.id)!
+      return { objectId: row.id, policy: 'engine-hybrid-follow-v1' as const, home: [entity.base.location.x, entity.base.location.y] as Position, label: row.label,
+        followDistance: 1, commandRange: 16, stepGameMs: 1000, thinkGameMs: 250, switchMargin: 0.1, minCommitGameMs: 250 }
+    }) || []
     for (const [id, map] of this.maps) {
       const aiDoors = new AiDoorActions(map, this.doors, this.scripts, packets, () => {
         this.aiActionsChanged = true; this.invalidateConversations()
@@ -421,11 +431,7 @@ export class AuthorityServer {
             try { this.combat.attack(actorId, targetId).apply(); this.aiActionsChanged = true; return true }
             catch (_) { return false }
           },
-        }, originalContent?.definitions.filter(row => [...map.entityManager.entities.values()].some(entity => entity.sourcePath === row.id && entity.map === map)).map(row => {
-          const entity = [...map.entityManager.entities.values()].find(entity => entity.sourcePath === row.id)!
-          return { objectId: row.id, policy: 'engine-hybrid-follow-v1' as const, home: [entity.base.location.x, entity.base.location.y] as Position, label: row.label,
-            followDistance: 1, commandRange: 16, stepGameMs: 1000, thinkGameMs: 250, switchMargin: 0.1, minCommitGameMs: 250 }
-        }) || [])
+        }, dynamicFollowers)
       this.ais.set(id, ai)
     }
     if (originalContent) this.originalConversations = new OriginalConversations({ map: this.map, scripts: this.scripts, world: this.originalSocial!,
@@ -443,6 +449,7 @@ export class AuthorityServer {
         { ...Object.fromEntries([...this.map.entityManager.entities.values()].map(entity => [entity.sourcePath, entity.scriptOff ?? entity.base.flags.has('Off')])), ...off },
         new Map(), undefined, {}, map) || this.ais.get(map.id!)!.isReserved(point),
       activate: map => this.prepareActivation(map),
+      preparePartyTravel: (map, point, off, draft) => this.preparePartyTravel(map, point, off, draft),
     }) : null
     this.contentIdentity = createHash('sha256').update(capture.finish(this.mapId)).update(this.scripts.contentIdentity).digest('hex')
     // Names are private presentation only. Text edits must not invalidate an
@@ -451,6 +458,51 @@ export class AuthorityServer {
   }
 
   private get activeConversation() { return this.originalConversations?.active ?? this.conversations?.active ?? null }
+  private preparePartyDraft(party: PartySnapshot, draft: ScriptTransactionDraft): readonly PreparedScriptParticipant[] {
+    if (this.partyDrafts.has(draft)) throw new Error('Party effects already prepared in this draft')
+    const state: PartyAiDraft = { party: structuredClone(party), relocations: [] }
+    this.partyDrafts.set(draft, state)
+    return [{ apply() { if (!state.prepared) throw new Error('Party AI draft was not sealed'); state.prepared.apply() },
+      rollback() { state.prepared?.rollback() } }]
+  }
+  private finalizePartyDraft(draft: ScriptTransactionDraft): void {
+    const state = this.partyDrafts.get(draft)
+    if (state) state.prepared = AuthorityAi.prepareWorldFollowers(this.ais, state.party, this.scripts.clockMs, state.relocations)
+  }
+  private preparePartyTravel(map: AuthorityMap, point: Position, off: Readonly<Record<string, boolean>>, draft?: ScriptTransactionDraft): Transaction {
+    const pending = draft ? this.partyDrafts.get(draft) : undefined
+    const party = pending?.party ?? this.originalSocial?.party.snapshot()
+    const ids = party ? travellingFollowers(party, ACTOR_ID) : []
+    const entities = new Map(authorityEntities(this.map).map(entity => [entity.sourcePath, entity]))
+    const excluded = new Set(ids)
+    const candidateMaps = new Map<string, AuthorityMap | null>(ids.map(id => [id, null]))
+    for (const id of ids) {
+      const entity = entities.get(id)
+      if (!entity || entity.map !== this.map || entity.base.type !== 'Npc' || (this.combat.has(id) && !this.combat.isConscious(id))) throw new Error('Party member cannot use this travel transition')
+    }
+    const doors = new Map([...this.doors.states].map(([id, state]) => [id, state.open]))
+    const pendingOff = { ...Object.fromEntries(authorityEntities(this.map).map(entity => [entity.sourcePath, entity.scriptOff ?? entity.base.flags.has('Off')])), ...off }
+    const arrivals = partyArrivalPositions(point, ids, target =>
+      this.checkpointLocationBlocked(...target, doors, pendingOff, new Map(), undefined, {}, map, candidateMaps) ||
+      this.ais.get(map.id!)!.isReserved(target, undefined, excluded))
+    const relocations = [...arrivals].map(([id, location]) => ({ id, mapId: map.id!, location }))
+    const placement = preparePartyPlacement([{ entity: this.player, destination: map, position: point },
+      ...relocations.map(row => ({ entity: entities.get(row.id)!, destination: map, position: row.location }))])
+    const activation = this.prepareActivation(map)
+    // Social effects enlist one AI participant. Seal it after the teleport
+    // contributes its relocations, rather than preparing conflicting registries.
+    if (pending) pending.relocations = relocations
+    const ai = !pending && party ? AuthorityAi.prepareWorldFollowers(this.ais, party, this.scripts.clockMs, relocations) : undefined
+    let applied = false, finished = false
+    return { apply() {
+      if (applied || finished) throw new Error('Stale or replayed party travel transaction')
+      try { placement.apply(); activation.apply(); ai?.apply(); applied = true }
+      catch (error) { finished = true; ai?.rollback(); activation.rollback(); placement.rollback(); throw error }
+    }, rollback() {
+      if (!applied) { finished = true; return }
+      ai?.rollback(); activation.rollback(); placement.rollback(); applied = false; finished = true
+    } }
+  }
   private invalidateConversations(socket?: object) {
     this.conversations?.invalidate(socket)
     return this.originalConversations?.invalidate(socket) ?? false
@@ -675,7 +727,6 @@ export class AuthorityServer {
   private activateExit(id: string) {
     const exit = this.travel?.target(id)
     if (!exit) throw new Error('Exit is no longer on this map')
-    if (this.originalSocial?.party.activeFollowers(ACTOR_ID).length) throw new Error('Follower travel is not implemented for this original party yet')
     this.travel!.prepareExit(exit).apply()
     this.invalidateConversations()
     this.lastCommand = { id: this.lastCommand?.id, type: this.lastCommand?.type, status: 'completed', result: { kind: 'travel', targetId: id } }
@@ -1060,14 +1111,14 @@ export class AuthorityServer {
       this.ownership.validateCheckpointWeight(ownership, this.progression.carryCapacity())
     }
     catch (error) { throw checkpointError('CHECKPOINT_INVALID', error) }
-    return { format: CHECKPOINT_FORMAT, version: 16, rulesVersion: RULES_VERSION,
+    return { format: CHECKPOINT_FORMAT, version: 17, rulesVersion: RULES_VERSION,
       mapId: this.mapId, contentIdentity: this.contentIdentity, savedAt: new Date().toISOString(),
       actor: { id: ACTOR_ID, location: [this.player.base.location.x, this.player.base.location.y] },
-      doors: this.doors.checkpointStates(), ownership, quests, character, equipment, combat, originalSocial: this.originalSocial?.snapshot() ?? null, scripts: this.scripts.snapshot(), ai: this.travel ? { version: 1, maps: [...this.ais].map(([mapId, ai]) => ({ mapId, state: ai.snapshot() })) } : this.ai.snapshot() }
+      doors: this.doors.checkpointStates(), ownership, quests, character, equipment, combat, originalSocial: this.originalSocial?.snapshot() ?? null, scripts: this.scripts.snapshot(), ai: AuthorityAi.snapshotWorld(this.ais) }
   }
 
   validateCheckpoint(document: unknown): CheckpointCandidate {
-    if (record(document) && document.format === CHECKPOINT_FORMAT && integer(document.version) && document.version >= 1 && document.version < 16) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
+    if (record(document) && document.format === CHECKPOINT_FORMAT && integer(document.version) && document.version >= 1 && document.version < 17) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     if (!exactKeys(document, ['format', 'version', 'rulesVersion', 'mapId', 'contentIdentity', 'savedAt', 'actor', 'doors', 'ownership', 'quests', 'character', 'equipment', 'combat', 'scripts', 'ai', 'originalSocial']) ||
         typeof document.savedAt !== 'string' || !Number.isFinite(Date.parse(document.savedAt)) ||
         new Date(document.savedAt).toISOString() !== document.savedAt ||
@@ -1076,39 +1127,36 @@ export class AuthorityServer {
         typeof document.contentIdentity !== 'string' || !/^[a-f0-9]{64}$/.test(document.contentIdentity)) {
       throw checkpointError('CHECKPOINT_INVALID')
     }
-    if (document.format !== CHECKPOINT_FORMAT || document.version !== 16 ||
+    if (document.format !== CHECKPOINT_FORMAT || document.version !== 17 ||
         document.rulesVersion !== RULES_VERSION || document.contentIdentity !== this.contentIdentity || typeof document.mapId !== 'string' || !this.maps.has(document.mapId)) {
       throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     }
     const candidateMap = this.maps.get(document.mapId as string)!
     const doors = this.doors.validateCheckpoint(document.doors)
     if (doors.code !== undefined) throw checkpointError('CHECKPOINT_INVALID')
-    let ownership, quests, progression, equipment, combat, scripts, ai
+    let ownership, quests, progression, equipment, combat, scripts, worldAi
     let social: readonly PreparedScriptParticipant[] = []
     let candidateParty: ReturnType<OriginalConversationState['snapshot']>['party'] | undefined
-    const aiWorld = new Map<string, PreparedAiRestore>()
+    const candidateNpcMaps = new Map<string, AuthorityMap | null>()
+    const candidateNpcs = new Map<string, Position>()
     try {
       scripts = this.scripts.prepareRestore(document.scripts)
       if (this.originalSocial) { const prepared = this.originalSocial.prepareRestore(document.originalSocial); social = prepared.participants; candidateParty = prepared.party }
       else if (document.originalSocial !== null) throw new Error('Unexpected original social checkpoint')
-      if (this.travel) {
-        if (!exactKeys(document.ai, ['version', 'maps']) || document.ai.version !== 1 || !Array.isArray(document.ai.maps) || document.ai.maps.length !== this.ais.size) throw new Error('Invalid world AI checkpoint')
-        for (const row of document.ai.maps) {
-          if (!exactKeys(row, ['mapId', 'state']) || typeof row.mapId !== 'string' || !this.ais.has(row.mapId) || aiWorld.has(row.mapId)) throw new Error('Invalid world AI map')
-          aiWorld.set(row.mapId, this.ais.get(row.mapId)!.prepareRestore(row.state, scripts.transaction.candidate.clockMs, candidateParty, 'external'))
-        }
-        ai = aiWorld.get(candidateMap.id!)!
-      } else { ai = this.ai.prepareRestore(document.ai, scripts.transaction.candidate.clockMs, candidateParty, 'external'); aiWorld.set(this.mapId, ai) }
+      worldAi = AuthorityAi.prepareWorldRestore(this.ais, document.ai, scripts.transaction.candidate.clockMs, candidateParty)
+      for (const [mapId, prepared] of worldAi.byMap) for (const [id, point] of prepared.positions) {
+        candidateNpcs.set(id, point); candidateNpcMaps.set(id, this.maps.get(mapId)!)
+      }
       ownership = this.ownership.validateCheckpoint(document.ownership)
       quests = this.conversations.validateCheckpoint(document.quests)
       const encounters = this.combat.checkpointEncounters(document.combat)
       const character = this.progression.checkpointCandidate(document.character, document.quests, encounters)
       const combatPositions = new Map<string, Position>([...this.map.entityManager.entities.values()]
         .filter(entity => entity.base.type === 'Npc').map(entity => [entity.sourcePath, [entity.base.location.x, entity.base.location.y]]))
-      for (const prepared of aiWorld.values()) for (const [id, point] of prepared.positions) combatPositions.set(id, point)
+      for (const [id, point] of candidateNpcs) combatPositions.set(id, point)
       combatPositions.set(ACTOR_ID, document.actor.location)
       combat = this.combat.prepareRestore(document.combat, scripts.transaction.candidate.clockMs,
-        combatPositions, character, new Map([[ACTOR_ID, candidateMap]]))
+        combatPositions, character, new Map([[ACTOR_ID, candidateMap], ...[...candidateNpcMaps].map(([id, map]) => [id, map!] as const)]))
       progression = prepareOwnWrites(this.progression.checkpointWrites(document.character, document.quests, encounters))
       equipment = this.equipment.prepareRestore(document.equipment, document.ownership,
         character)
@@ -1118,13 +1166,14 @@ export class AuthorityServer {
     catch (error) { throw checkpointError('CHECKPOINT_INVALID', error) }
     const [x, y] = document.actor.location
     if (x < 0 || y < 0 || x >= candidateMap.width * Sector.Width || y >= candidateMap.height * Sector.Height ||
-        this.checkpointLocationBlocked(x, y, doors.candidate, scripts!.transaction.candidate.off, ai!.positions, undefined, combat!.lifeById, candidateMap)) throw checkpointError('CHECKPOINT_INVALID')
-    for (const [id, prepared] of aiWorld) this.validateAiPlacements(this.maps.get(id)!, prepared, scripts!, combat!, doors.candidate, candidateMap, document.actor.location)
-    return { social, map: candidateMap, aiWorld, location: new Location(document.actor.location), doors: doors.candidate, ownership, quests, progression, equipment: equipment!, combat: combat!, scripts: scripts!, ai: ai! }
+        this.checkpointLocationBlocked(x, y, doors.candidate, scripts!.transaction.candidate.off, candidateNpcs, undefined, combat!.lifeById, candidateMap, candidateNpcMaps)) throw checkpointError('CHECKPOINT_INVALID')
+    for (const [id, prepared] of worldAi!.byMap) this.validateAiPlacements(this.maps.get(id)!, prepared, scripts!, combat!, doors.candidate, candidateMap, document.actor.location, candidateNpcs, candidateNpcMaps)
+    return { social, map: candidateMap, worldAi: worldAi!, location: new Location(document.actor.location), doors: doors.candidate, ownership, quests, progression, equipment: equipment!, combat: combat!, scripts: scripts! }
   }
 
-  private validateAiPlacements(map: AuthorityMap, ai: PreparedAiRestore, scripts: PreparedAuthorityRestore,
-    combat: ReturnType<AuthorityCombat['prepareRestore']>, doors: Map<string, boolean>, playerMap: AuthorityMap, playerPoint: Position) {
+  private validateAiPlacements(map: AuthorityMap, ai: AiRestoreMetadata, scripts: PreparedAuthorityRestore,
+    combat: ReturnType<AuthorityCombat['prepareRestore']>, doors: Map<string, boolean>, playerMap: AuthorityMap, playerPoint: Position,
+    candidateNpcs: ReadonlyMap<string, Position>, candidateMaps: ReadonlyMap<string, AuthorityMap | null>) {
     const [x, y] = playerPoint
     // Validate all NPC placements and reservations against the restored world,
     // including the restored player, rather than against their current poses.
@@ -1132,14 +1181,14 @@ export class AuthorityServer {
     for (const [id, point] of ai.positions) {
       const disabled = (scripts.transaction.candidate.off[id] ?? [...map.entityManager.entities.values()].find(entity => entity.sourcePath === id)!.base.flags.has('Off')) ||
         combat.lifeById[id] === 'dead'
-      if ((!disabled && this.checkpointLocationBlocked(point[0], point[1], doors, scripts.transaction.candidate.off, ai.positions, id, combat.lifeById, map)) ||
+      if ((!disabled && this.checkpointLocationBlocked(point[0], point[1], doors, scripts.transaction.candidate.off, candidateNpcs, id, combat.lifeById, map, candidateMaps)) ||
         (!disabled && (map === playerMap && point[0] === x && point[1] === y))) throw checkpointError('CHECKPOINT_INVALID')
       if (!disabled) occupied.add(point.join(','))
     }
     const reserved = new Set<string>()
     for (const point of ai.reservations) {
       if (reserved.has(point.join(',')) || occupied.has(point.join(',')) || (map === playerMap && point[0] === x && point[1] === y) ||
-        this.checkpointLocationBlocked(point[0], point[1], doors, scripts.transaction.candidate.off, ai.positions, undefined, combat.lifeById, map)) throw checkpointError('CHECKPOINT_INVALID')
+        this.checkpointLocationBlocked(point[0], point[1], doors, scripts.transaction.candidate.off, candidateNpcs, undefined, combat.lifeById, map, candidateMaps)) throw checkpointError('CHECKPOINT_INVALID')
       reserved.add(point.join(','))
     }
     for (const segment of ai.segments) {
@@ -1147,30 +1196,30 @@ export class AuthorityServer {
       const corners: Position[] = [[segment.from[0], segment.to[1]], [segment.to[0], segment.from[1]]]
       for (const point of corners) {
         if (reserved.has(point.join(',')) || (map === playerMap && point[0] === x && point[1] === y) ||
-          this.checkpointLocationBlocked(point[0], point[1], doors, scripts.transaction.candidate.off, ai.positions, undefined, combat.lifeById, map)) throw checkpointError('CHECKPOINT_INVALID')
+          this.checkpointLocationBlocked(point[0], point[1], doors, scripts.transaction.candidate.off, candidateNpcs, undefined, combat.lifeById, map, candidateMaps)) throw checkpointError('CHECKPOINT_INVALID')
       }
     }
     for (const pending of ai.pendingDoors) {
       const actor = [...map.entityManager.entities.values()].find(entity => entity.sourcePath === pending.actorId)
       const origin = ai.positions.get(pending.actorId), door = this.doors.states.get(pending.id)
       const disabled = actor && (scripts.transaction.candidate.off[pending.actorId] ?? actor.base.flags.has('Off'))
-      if (!actor || !origin || disabled || !door || !doors.has(pending.id) ||
+      if (!actor || (candidateMaps.get(pending.actorId) ?? actor.map) !== map || !origin || disabled || !door || !doors.has(pending.id) ||
         door.entity.base.location.x !== pending.location[0] || door.entity.base.location.y !== pending.location[1] ||
         Math.abs(origin[0] - pending.location[0]) + Math.abs(origin[1] - pending.location[1]) !== 1 ||
-        !this.aiDoorServices.get(map.id!)!.canRestorePending(actor, pending)) throw checkpointError('CHECKPOINT_INVALID')
+        !this.aiDoorServices.get(map.id!)!.canRestorePending(actor, pending, candidateMaps.get(pending.actorId) ?? actor.map)) throw checkpointError('CHECKPOINT_INVALID')
     }
     for (const segment of ai.segments) if (combat.lifeById[segment.id] !== undefined && combat.lifeById[segment.id] !== 'conscious') throw checkpointError('CHECKPOINT_INVALID')
   }
 
   checkpointLocationBlocked(x: number, y: number, candidateDoors: Map<string, boolean>, candidateOff: Readonly<Record<string, boolean>>, candidateNpcs: ReadonlyMap<string, Position> = new Map(), exceptId?: string,
-    candidateLife: Readonly<Record<string, string>> = {}, geometry: AuthorityMap = this.map) {
+    candidateLife: Readonly<Record<string, string>> = {}, geometry: AuthorityMap = this.map, candidateMaps: ReadonlyMap<string, AuthorityMap | null> = new Map()) {
     const tile = geometry.getTile(x, y)
     if (!tile?.type || tile.blocked) return true
     // Inspect the candidate without editing live collision state or moving the
     // player temporarily. The current player occupancy is replaced on load.
     for (const entity of this.map.entityManager.entities.values()) {
       const candidatePosition = candidateNpcs.get(entity.sourcePath) || [entity.base.location.x, entity.base.location.y]
-      if (entity === this.player || entity.sourcePath === exceptId || entity.map !== geometry || !entity.base ||
+      if (entity === this.player || entity.sourcePath === exceptId || (candidateMaps.has(entity.sourcePath) ? candidateMaps.get(entity.sourcePath) : entity.map) !== geometry || !entity.base ||
           candidatePosition[0] !== x || candidatePosition[1] !== y ||
           !['Wall', 'Portal', 'Npc', 'Pc', 'Scenery', 'Container'].includes(entity.base.type) ||
           entity.base.flags.hasAny(['Inventory', 'Destroyed']) || (candidateOff[entity.sourcePath] ?? entity.base.flags.has('Off')) ||
@@ -1192,9 +1241,9 @@ export class AuthorityServer {
     try {
       const rows: PartyPlacementRow[] = [{ entity: this.player, destination: candidate.map, position: [candidate.location.x, candidate.location.y] }]
       const entities = new Map([...this.map.entityManager.entities.values()].map(entity => [entity.sourcePath, entity]))
-      for (const [mapId, prepared] of candidate.aiWorld) for (const [id, point] of prepared.positions) {
+      for (const [mapId, prepared] of candidate.worldAi.byMap) for (const [id, point] of prepared.positions) {
         const entity = entities.get(id), map = this.maps.get(mapId)
-        if (!entity || !map || entity.map !== map || entity.base.type !== 'Npc') throw new Error('Checkpoint NPC placement identity changed')
+        if (!entity || !map || entity.base.type !== 'Npc') throw new Error('Checkpoint NPC placement identity changed')
         rows.push({ entity, destination: map, position: [...point] })
       }
       // PC and NPC restoration must share sector-map candidates. Independently
@@ -1210,17 +1259,16 @@ export class AuthorityServer {
       }
       doors = prepareOwnWrites(writes)
     } catch (error) { throw checkpointError('CHECKPOINT_INVALID', error) }
-    const ai = [...candidate.aiWorld.values()]
     try {
       placement.apply(); activation.apply(); candidate.ownership.apply(); doors.apply(); candidate.quests.apply()
       candidate.progression.apply(); candidate.combat.apply(); candidate.equipment.apply()
       for (const participant of candidate.social) participant.apply()
-      for (const prepared of ai) prepared.apply()
+      candidate.worldAi.apply()
       this.scripts.restore(candidate.scripts)
       this.scriptTickAt = performance.now()
     } catch (error) {
       candidate.scripts.transaction.rollback()
-      for (const prepared of ai.reverse()) prepared.rollback()
+      candidate.worldAi.rollback()
       for (const participant of [...candidate.social].reverse()) participant.rollback()
       candidate.equipment.rollback(); candidate.combat.rollback(); candidate.progression.rollback()
       candidate.quests.rollback(); doors.rollback(); candidate.ownership.rollback(); activation.rollback(); placement.rollback()
@@ -1379,7 +1427,7 @@ export class AuthorityServer {
       npcs.push({ id: actor.id, location: [entity.base.location.x, entity.base.location.y], movement: null })
     }
     return { version: PROTOCOL_VERSION, ...(this.progression?.creationRules ? { creationRequired: this.progression.creationRequired } : {}), ...(this.travel ? { mapEpoch: this.mapEpoch, travel: this.travel.projection(), scriptTargets: this.scriptedUse.snapshots() } : {}), ...(combat ? { combat } : {}), scriptEpoch: this.scriptEpoch, scriptObjects: this.scripts?.publicObjects() || [], mapId: this.mapId, revision: this.revision, mutationRevision: this.mutationRevision,
-      serverTime: Date.now(), npcs, pause: { supported: this.options.allowPause, paused: this.paused }, checkpoint: { ...this.checkpointState,
+      serverTime: Date.now(), npcs, managedNpcs: { version: 1, objects: this.stopped ? [] : AuthorityAi.managedNpcPlacements(this.ais) }, pause: { supported: this.options.allowPause, paused: this.paused }, checkpoint: { ...this.checkpointState,
         ...(this.checkpointState.error ? { error: { ...this.checkpointState.error } } : {}) },
       doors: this.doors?.snapshots() || [], containers: this.containers?.snapshots() || [],
       conversationTargets: [...(this.conversations?.snapshots() || []), ...(this.originalConversations?.snapshots() || [])],

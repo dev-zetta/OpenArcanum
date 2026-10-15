@@ -56,6 +56,9 @@ export interface DynamicFollowerDefinition {
 }
 export interface DynamicFollowerBinding { readonly objectId: string; readonly leaderId: string | null; readonly state: PartyMemberState }
 export interface AuthorityAiSnapshot { version: 4 | 5; clockMs: number; brains: Brain[]; dynamicFollowers?: readonly DynamicFollowerBinding[] }
+export interface AuthorityAiWorldSnapshot { version: 2; maps: { mapId: string; state: AuthorityAiSnapshot }[] }
+/** Canonical source identities and public poses only, without party state. */
+export interface ManagedNpcPlacement { readonly id: string; readonly mapId: string; readonly location: Position }
 export interface PreparedFollowerBindings extends Transaction {
   readonly before: readonly DynamicFollowerBinding[]
   readonly candidate: readonly DynamicFollowerBinding[]
@@ -82,11 +85,21 @@ export interface FollowerTransferResult {
 }
 export interface PreparedFollowerTransferBatch extends Transaction { readonly transfers: readonly FollowerTransferResult[] }
 interface DynamicFollower { readonly definition: DynamicFollowerDefinition; readonly entity: AuthorityEntity; readonly homeMap: AuthorityMap }
-export interface PreparedAiRestore extends Transaction { positions: ReadonlyMap<string, Position>; reservations: readonly Position[]; segments: readonly { id: string; from: Position; to: Position }[]; pendingDoors: readonly { id: string; location: Position; actorId: string }[] }
+export interface AiRestoreMetadata { positions: ReadonlyMap<string, Position>; reservations: readonly Position[]; segments: readonly { id: string; from: Position; to: Position }[]; pendingDoors: readonly { id: string; location: Position; actorId: string }[] }
+export interface PreparedAiRestore extends Transaction, AiRestoreMetadata {}
+export interface PreparedWorldAiRestore extends Transaction {
+  readonly byMap: ReadonlyMap<string, AiRestoreMetadata>
+  readonly dynamicPlacements: readonly ManagedNpcPlacement[]
+}
 interface Facts { returning: boolean; distanceHome: number; ready: boolean; order: CompanionOrderKind; leaderAvailable: boolean; distanceLeader: number; investigation: boolean; fighting: boolean }
 interface TaskHost { move(): BehaviorStatus; strike(): BehaviorStatus; cancel(): void }
 type Tree = CompiledBehaviorTree<Facts, TaskHost>
 interface Agent { entity: AuthorityEntity; profile: Profile; brain: Brain; trees: ReadonlyMap<string, Tree>; evaluations: UtilityEvaluation<Position>[]; interruption: string | null }
+interface WorldAiView {
+  rows: readonly { mapId: string; service: AuthorityAi }[]
+  agents: ReadonlyMap<string, { service: AuthorityAi; agent: Agent }>
+  dynamic: ReadonlyMap<string, DynamicFollower>
+}
 interface PlacementSector { entities: Map<string, AuthorityEntity> }
 interface PlacementMap extends AuthorityMap { getSectorFromLocation?(location: Location): PlacementSector | null | undefined }
 const GAME_TIME_SCALE = 8
@@ -102,6 +115,9 @@ function patrolDwelling(memory: BehaviorTreeMemory): boolean {
   return !!memory.active['patrol.wait'] || (visit?.kind === 'sequence' && visit.cursor === 1)
 }
 const sightingKey = (sighting: Sighting) => `sighting:${sighting.targetId}:${sighting.generation}`
+const definitionKey = (definition: DynamicFollowerDefinition) => JSON.stringify([definition.objectId, definition.policy, definition.home,
+  definition.label, definition.followDistance, definition.commandRange, definition.stepGameMs, definition.thinkGameMs, definition.switchMargin, definition.minCommitGameMs])
+const sorted = <T>(values: Iterable<readonly [string, T]>): Map<string, T> => new Map([...values].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
 
 function trees(profile: Profile): ReadonlyMap<string, Tree> {
   const movement = (id: string) => ({ kind: 'action' as const, id,
@@ -543,8 +559,9 @@ export default class AuthorityAi {
       brain.selection?.intentId === 'investigate' && brain.lastSeen ? brain.lastSeen.position :
       brain.selection?.intentId === 'patrol' ? agent.profile.waypoints[brain.waypointIndex] : brain.location
   }
-  isReserved(target: Position, exceptId?: string): boolean {
-    return [...this.agents.values()].some(agent => agent.entity.sourcePath !== exceptId && !!agent.brain.movement && samePosition(agent.brain.movement.to, target))
+  isReserved(target: Position, exceptId?: string, exceptIds?: ReadonlySet<string>): boolean {
+    return [...this.agents.values()].some(agent => agent.entity.sourcePath !== exceptId && !exceptIds?.has(agent.entity.sourcePath) &&
+      !!agent.brain.movement && samePosition(agent.brain.movement.to, target))
   }
   private blocked(target: Position, origin: Position, id: string, playerReserved: ReadonlySet<string>): boolean {
     if (!this.inBounds(target) || this.map.isTileBlocked(...target) || this.isReserved(target, id) || playerReserved.has(key(target))) return true
@@ -862,13 +879,283 @@ export default class AuthorityAi {
     lastSeen: clone(agent.brain.lastSeen), visible: agent.brain.visible, nextSenseMs: agent.brain.nextSenseMs, consumedGeneration: agent.brain.consumedGeneration })) }
   snapshot(): AuthorityAiSnapshot { return { version: this.dynamicCatalog.size ? 5 : 4, clockMs: this.clockMs, brains: [...this.agents.values()].map(agent => clone(agent.brain)),
     ...(this.dynamicCatalog.size ? { dynamicFollowers: this.followerRows() } : {}) } }
-  prepareRestore(value: unknown, clockMs: number, candidateParty?: PartySnapshot, mode: 'local' | 'external' = 'local'): PreparedAiRestore {
-    if (mode !== 'local' && mode !== 'external') invalid('checkpoint placement mode')
+  /** A world-wide catalog has one live owner per object, including dismissed or
+   * waiting migrants. Authored agents remain local to their original service. */
+  private static worldView(services: ReadonlyMap<string, AuthorityAi>): WorldAiView {
+    if (!(services instanceof Map) || services.size < 1 || services.size > 64) invalid('world AI services')
+    const rows = [...sorted(services)].map(([mapId, service]) => ({ mapId, service }))
+    const first = rows[0]!.service
+    if (!(first instanceof AuthorityAi)) invalid('world AI service identity')
+    const world = first.map.authorityWorld, manager = first.map.entityManager
+    const maps = new Set<AuthorityMap>(), instances = new Set<AuthorityAi>()
+    const dynamic = first.dynamicCatalog, agents = new Map<string, { service: AuthorityAi; agent: Agent }>()
+    if (world ? !(world.maps instanceof Map) || world.maps.size !== rows.length : rows.length !== 1) invalid('world AI map coverage')
+    for (const { mapId, service } of rows) {
+      if (typeof mapId !== 'string' || !mapId.length || mapId.length > 1024 || !(service instanceof AuthorityAi) || service.disposed ||
+        service.map.id !== mapId || service.map.authorityWorld !== world || service.map.entityManager !== manager ||
+        maps.has(service.map) || instances.has(service) || (world && world.maps.get(mapId) !== service.map) ||
+        !integer(service.clockMs) || service.clockMs < 0 || !integer(service.revision) || service.revision < 0 ||
+        service.dynamicCatalog.size !== dynamic.size) invalid('world AI map/service registry')
+      maps.add(service.map); instances.add(service)
+      for (const [id, expected] of dynamic) {
+        const current = service.dynamicCatalog.get(id)
+        if (!current || current.entity !== expected.entity || current.homeMap !== expected.homeMap ||
+          definitionKey(current.definition) !== definitionKey(expected.definition)) invalid('world AI dynamic catalog mismatch')
+      }
+      for (const [id, agent] of service.agents) {
+        const entity = agent.entity, point = position(entity), tile = service.map.getTile(...point)
+        if (agents.has(id) || id !== agent.brain.id || id !== agent.profile.objectId || !service.registeredAgent(agent) ||
+          !validPosition(point) || !samePosition(point, agent.brain.location) || !service.inBounds(point) ||
+          !tile?.type || (tile.Npc as Record<string, AuthorityEntity> | undefined)?.[entity.id] !== entity) invalid('world AI agent partition/placement')
+        const lookup = (service.map as PlacementMap).getSectorFromLocation
+        if (lookup !== undefined) {
+          if (typeof lookup !== 'function') invalid('world AI sector lookup')
+          const sector = lookup.call(service.map, new Location(point))
+          if (!sector || !(sector.entities instanceof Map) || sector.entities.get(entity.id) !== entity) invalid('world AI sector membership')
+        }
+        const binding = service.dynamicBindings.get(id)
+        if (service.dynamicCatalog.has(id)) {
+          if (!binding || !exactKeys(binding, ['objectId', 'leaderId', 'state']) || binding.objectId !== id ||
+            !['unaffiliated', 'following', 'waiting'].includes(binding.state) ||
+            (binding.state === 'unaffiliated' ? binding.leaderId !== null || agent.brain.order.kind !== 'patrol' :
+              typeof binding.leaderId !== 'string' || !service.registeredLeader(binding.leaderId) ||
+              agent.brain.order.kind !== (binding.state === 'following' ? 'follow' : 'wait') ||
+              (agent.brain.order as { leaderId?: string }).leaderId !== binding.leaderId)) invalid('world AI local dynamic membership')
+        } else if (binding) invalid('world AI unexpected dynamic membership')
+        agents.set(id, { service, agent })
+      }
+      if ([...service.dynamicBindings.keys()].some(id => !service.agents.has(id) || !service.dynamicCatalog.has(id))) invalid('world AI orphaned dynamic membership')
+    }
+    if (agents.size > 65536 || [...dynamic].some(([id, row]) => agents.get(id)?.agent.entity !== row.entity)) invalid('world AI incomplete dynamic partition')
+    return { rows, agents: sorted(agents), dynamic: sorted(dynamic) }
+  }
+  static snapshotWorld(services: ReadonlyMap<string, AuthorityAi>): AuthorityAiWorldSnapshot {
+    const view = AuthorityAi.worldView(services)
+    return { version: 2, maps: view.rows.map(({ mapId, service }) => ({ mapId, state: service.snapshot() })) }
+  }
+  static managedNpcPlacements(services: ReadonlyMap<string, AuthorityAi>): readonly ManagedNpcPlacement[] {
+    const view = AuthorityAi.worldView(services)
+    return Object.freeze([...view.dynamic.keys()].map(id => {
+      const { service, agent } = view.agents.get(id)!
+      return Object.freeze({ id, mapId: service.map.id!, location: Object.freeze([...agent.brain.location]) as unknown as Position })
+    }))
+  }
+  /** Validate the complete saved partition before placement or live service
+   * mutation. The host owns candidate collision and common PC/NPC placement. */
+  static prepareWorldRestore(services: ReadonlyMap<string, AuthorityAi>, value: unknown, clockMs: number, partyCandidate?: PartySnapshot): PreparedWorldAiRestore {
+    const view = AuthorityAi.worldView(services)
+    if (!exactKeys(value, ['version', 'maps']) || value.version !== 2 || !Array.isArray(value.maps) || value.maps.length !== view.rows.length ||
+      !integer(clockMs) || clockMs < 0) invalid('world AI checkpoint envelope')
+    const states = new Map<string, unknown>()
+    for (const row of value.maps) {
+      if (!exactKeys(row, ['mapId', 'state']) || typeof row.mapId !== 'string' || !services.has(row.mapId) || states.has(row.mapId)) invalid('world AI checkpoint map')
+      states.set(row.mapId, clone(row.state))
+    }
+    return AuthorityAi.prepareWorldCandidate(services, view, states, partyCandidate, new Map(view.rows.map(({ mapId }) => [mapId, clockMs])), false)
+  }
+  /** A shared script draft can JO/WA/LV and teleport in the same transaction.
+   * Rebind the final world partition once; preserve idle maps' clocks and every
+   * untouched task. Relocation requires following in the final party candidate. */
+  static prepareWorldFollowers(services: ReadonlyMap<string, AuthorityAi>, partyCandidate: PartySnapshot, clockMs: number,
+    relocations: readonly ManagedNpcPlacement[] = []): PreparedWorldAiRestore {
+    const view = AuthorityAi.worldView(services)
+    if (!integer(clockMs) || clockMs < 0 || !Array.isArray(relocations) || relocations.length > 65536 ||
+      view.rows.some(({ service }) => clockMs < service.clockMs || clockMs > service.clockMs + 600000)) invalid('world follower transition clock/relocations')
+    const moves = new Map<string, ManagedNpcPlacement>()
+    for (const raw of relocations) {
+      if (!exactKeys(raw, ['id', 'mapId', 'location']) || typeof raw.id !== 'string' || !view.dynamic.has(raw.id) || moves.has(raw.id) ||
+        typeof raw.mapId !== 'string' || !services.has(raw.mapId) || !validPosition(raw.location)) invalid('world follower relocation')
+      const source = view.agents.get(raw.id)!, target = services.get(raw.mapId)!
+      if (source.agent.profile.id !== 'engine:dynamic-follower' || !target.inBounds(raw.location) || !target.map.getTile(...raw.location)?.type) invalid('world follower relocation policy/geometry')
+      moves.set(raw.id, Object.freeze({ id: raw.id, mapId: raw.mapId, location: Object.freeze([...raw.location]) as unknown as Position }))
+    }
+    const states = new Map<string, AuthorityAiSnapshot>(), seeds = new Map<string, Agent>()
+    for (const { mapId, service } of view.rows) states.set(mapId, { version: service.dynamicCatalog.size ? 5 : 4, clockMs: service.clockMs, brains: [],
+      ...(service.dynamicCatalog.size ? { dynamicFollowers: [] } : {}) })
+    for (const [id, { service, agent }] of view.agents) {
+      const move = moves.get(id), target = move ? services.get(move.mapId)! : service
+      const binding = view.dynamic.has(id) ? target.followersFromParty(partyCandidate, [id]).get(id)! : undefined
+      if (move && binding?.state !== 'following') invalid('world follower relocation requires final following membership')
+      const previous = service.dynamicBindings.get(id), changed = !!binding && (binding.state !== previous?.state || binding.leaderId !== previous?.leaderId)
+      let candidate = agent
+      if (changed || move) {
+        const brain: Brain = { ...clone(agent.brain), location: move ? [...move.location] : [...agent.brain.location], selection: null, memory: createTreeMemory(),
+          movement: null, pendingDoor: null, nextThinkMs: clockMs, blockedUntilMs: 0, followSearchOffset: 0,
+          order: binding!.state === 'unaffiliated' ? { kind: 'patrol' } : { kind: binding!.state === 'following' ? 'follow' : 'wait', leaderId: binding!.leaderId! } }
+        candidate = { ...agent, brain, evaluations: [], interruption: move ? 'world-transfer' : 'party-transition' }
+      }
+      seeds.set(id, candidate)
+      const state = states.get(target.map.id!)!
+      state.brains.push(candidate.brain)
+      if (binding) (state.dynamicFollowers as DynamicFollowerBinding[]).push(binding)
+    }
+    return AuthorityAi.prepareWorldCandidate(services, view, states, partyCandidate, new Map(view.rows.map(({ mapId, service }) => [mapId, service.clockMs])), true, seeds)
+  }
+  private static prepareWorldCandidate(services: ReadonlyMap<string, AuthorityAi>, view: WorldAiView, states: ReadonlyMap<string, unknown>,
+    partyCandidate: PartySnapshot | undefined, clocks: ReadonlyMap<string, number>, preserve: boolean, seeds: ReadonlyMap<string, Agent> = new Map()): PreparedWorldAiRestore {
+    const assigned = new Set<string>(), byMap = new Map<string, AiRestoreMetadata>()
+    const plans = view.rows.map(({ mapId, service }) => {
+      const state = states.get(mapId)
+      if (!state || typeof state !== 'object' || !Array.isArray((state as AuthorityAiSnapshot).brains)) invalid('world AI checkpoint state')
+      const owned = new Map<string, Agent>()
+      for (const raw of (state as AuthorityAiSnapshot).brains) {
+        if (!raw || typeof raw.id !== 'string' || assigned.has(raw.id) || !view.agents.has(raw.id)) invalid('world AI checkpoint brain partition')
+        const source = view.agents.get(raw.id)!
+        if (source.service !== service && (!view.dynamic.has(raw.id) || source.agent.profile.id !== 'engine:dynamic-follower')) invalid('world AI authored brain migration')
+        if (!service.profileBound(source.agent.entity, source.agent.profile)) invalid('world AI candidate profile binding')
+        assigned.add(raw.id); owned.set(raw.id, seeds.get(raw.id) ?? source.agent)
+      }
+      const validated = service.restoreCandidate(state, clocks.get(mapId)!, partyCandidate, owned,
+        [...owned.keys()].filter(id => view.dynamic.has(id)), false)
+      let candidateAgents = sorted([...validated.candidates].map(([id, brain]) => {
+        const seed = owned.get(id)!, original = view.agents.get(id)!.agent
+        return [id, preserve && seed === original ? original : { ...seed, brain, evaluations: [], interruption: preserve ? seed.interruption : 'checkpoint-restore' }] as const
+      }))
+      let candidateBindings = sorted(validated.bindings)
+      if (preserve && candidateAgents.size === service.agents.size && [...candidateAgents].every(([id, agent]) => service.agents.get(id) === agent)) candidateAgents = service.agents
+      if (preserve && JSON.stringify(service.followerRows(candidateBindings)) === JSON.stringify(service.followerRows())) candidateBindings = service.dynamicBindings
+      const metadata: AiRestoreMetadata = Object.freeze({
+        positions: new Map([...sorted(validated.positions)].map(([id, point]) => [id, Object.freeze([...point]) as unknown as Position])),
+        reservations: Object.freeze(validated.reservations.map(point => Object.freeze([...point]) as unknown as Position)),
+        segments: Object.freeze([...validated.candidates.values()].flatMap(brain => brain.movement ? [Object.freeze({ id: brain.id,
+          from: Object.freeze([...brain.movement.from]) as unknown as Position, to: Object.freeze([...brain.movement.to]) as unknown as Position })] : [])),
+        pendingDoors: Object.freeze([...validated.candidates.values()].flatMap(brain => brain.pendingDoor ? [Object.freeze({ id: brain.pendingDoor.id,
+          location: Object.freeze([...brain.pendingDoor.location]) as unknown as Position, actorId: brain.id })] : [])),
+      })
+      byMap.set(mapId, metadata)
+      const changed = candidateAgents !== service.agents || candidateBindings !== service.dynamicBindings || clocks.get(mapId) !== service.clockMs
+      if (!Number.isSafeInteger(service.revision + 2)) invalid('world AI revision overflow')
+      return { mapId, service, agents: service.agents, bindings: service.dynamicBindings, revision: service.revision, clock: service.clockMs,
+        candidateAgents, candidateBindings, candidateClock: clocks.get(mapId)!, changed }
+    })
+    if (assigned.size !== view.agents.size) invalid('world AI omitted brain/dynamic identity')
+    const dynamicPlacements = Object.freeze([...view.dynamic.keys()].map(id => {
+      const owner = plans.find(plan => plan.candidateAgents.has(id))!
+      return Object.freeze({ id, mapId: owner.mapId, location: Object.freeze([...owner.candidateAgents.get(id)!.brain.location]) as unknown as Position })
+    }))
+    // Capture immutable ECS/service identities. The host may change only poses,
+    // tile buckets and sector Maps before apply; no registry is edited eagerly.
+    const fields: { object: object; key: PropertyKey; value: unknown; descriptor: PropertyDescriptor | undefined }[] = []
+    const capture = (object: object, keys: readonly PropertyKey[]) => {
+      for (const key of keys) fields.push({ object, key, value: (object as Record<PropertyKey, unknown>)[key], descriptor: Object.getOwnPropertyDescriptor(object, key) })
+    }
+    const maps: { value: ReadonlyMap<unknown, unknown>; entries: readonly (readonly [unknown, unknown])[] }[] = []
+    const captureMap = (value: ReadonlyMap<unknown, unknown>) => maps.push({ value, entries: [...value] })
+    captureMap(services)
+    const agentStates = [...view.agents].map(([id, { service, agent }]) => ({ id, service, agent, brain: agent.brain, contents: JSON.stringify(agent.brain),
+      profile: JSON.stringify(agent.profile), entity: agent.entity, source: service.map, origin: position(agent.entity), location: agent.entity.base.location }))
+    const agentStateById = new Map(agentStates.map(row => [row.id, row]))
+    for (const { service } of view.rows) {
+      capture(service, ['map', 'dynamicCatalog', 'leaders', 'reviewedBindings', 'disposed'])
+      capture(service.map, ['id', 'width', 'height', 'entityManager', 'authorityWorld', 'getTile', 'getSectorFromLocation'])
+      capture(service.map.entityManager, ['entities'])
+      captureMap(service.dynamicCatalog); captureMap(service.leaders); captureMap(service.reviewedBindings)
+      if (service.map.authorityWorld) { capture(service.map.authorityWorld, ['maps']); captureMap(service.map.authorityWorld.maps) }
+      for (const dynamic of service.dynamicCatalog.values()) { capture(dynamic, ['definition', 'entity', 'homeMap']) }
+    }
+    for (const row of agentStates) {
+      const entity = row.entity
+      capture(row.agent, ['entity', 'profile', 'trees', 'brain', 'evaluations', 'interruption'])
+      capture(entity, ['id', 'sourcePath', 'base', 'npc', 'critter'])
+      capture(entity.base, ['type', 'prototype', 'flags', 'location'])
+      if (entity.npc) capture(entity.npc, ['aiProfile', 'flags'])
+      if (entity.critter) capture(entity.critter, ['flags'])
+    }
+    const leaders = new Map<string, AuthorityEntity>()
+    for (const plan of plans) for (const binding of plan.candidateBindings.values()) if (binding.leaderId) {
+      const leader = plan.service.registeredLeader(binding.leaderId)
+      if (!leader || leaders.has(binding.leaderId) && leaders.get(binding.leaderId) !== leader) invalid('world AI leader identity')
+      leaders.set(binding.leaderId, leader)
+    }
+    for (const leader of leaders.values()) { capture(leader, ['id', 'sourcePath', 'base', 'critter']); capture(leader.base, ['type', 'prototype', 'flags']) }
+    const sectorAt = (map: AuthorityMap, point: Position): PlacementSector | null => {
+      const lookup = (map as PlacementMap).getSectorFromLocation
+      if (lookup === undefined) return null
+      if (typeof lookup !== 'function') invalid('world AI sector registry')
+      const sector = lookup.call(map, new Location(point))
+      if (!sector || !(sector.entities instanceof Map)) invalid('world AI unloaded sector')
+      return sector
+    }
+    const placements = plans.flatMap(plan => [...plan.candidateAgents].map(([id, agent]) => {
+      const old = agentStateById.get(id)!, point = [...agent.brain.location] as Position
+      const sourceTile = old.source.getTile(...old.origin), targetTile = plan.service.map.getTile(...point)
+      if (!sourceTile?.type || !targetTile?.type || !plan.service.inBounds(point)) invalid('world AI candidate loaded placement')
+      capture(sourceTile, ['type']); capture(targetTile, ['type'])
+      const sourceSector = sectorAt(old.source, old.origin), targetSector = sectorAt(plan.service.map, point)
+      if (!!sourceSector !== !!targetSector) invalid('world AI mixed sector registries')
+      return { ...old, target: plan.service, point, sourceTile, targetTile, sourceSector, targetSector, candidate: agent }
+    }))
+    const values: Parameters<typeof prepareOwnWrites>[0] = []
+    for (const plan of plans) if (plan.changed) values.push([plan.service, 'agents', plan.candidateAgents], [plan.service, 'dynamicBindings', plan.candidateBindings],
+      [plan.service, 'clockMs', plan.candidateClock], [plan.service, 'revision', plan.revision + 1])
+    const transaction = prepareOwnWrites(values)
+    const stateFields = plans.flatMap(plan => (['agents', 'dynamicBindings', 'clockMs', 'revision'] as const).map(key => ({
+      plan, key, previous: Object.getOwnPropertyDescriptor(plan.service, key),
+      value: key === 'agents' ? plan.agents : key === 'dynamicBindings' ? plan.bindings : key === 'clockMs' ? plan.clock : plan.revision,
+      next: key === 'agents' ? plan.candidateAgents : key === 'dynamicBindings' ? plan.candidateBindings : key === 'clockMs' ? plan.candidateClock : plan.revision + 1,
+    })))
+    const descriptorEqual = (a: PropertyDescriptor | undefined, b: PropertyDescriptor | undefined) => a === undefined || b === undefined ? a === b :
+      a.value === b.value && a.get === b.get && a.set === b.set && a.writable === b.writable && a.enumerable === b.enumerable && a.configurable === b.configurable
+    const mapEqual = (value: ReadonlyMap<unknown, unknown>, expected: readonly (readonly [unknown, unknown])[]) => {
+      const actual = [...value]
+      return actual.length === expected.length && actual.every(([key, entry], index) => key === expected[index][0] && entry === expected[index][1])
+    }
+    const beforeMaps = plans.flatMap(plan => [{ value: plan.agents, entries: [...plan.agents] }, { value: plan.bindings, entries: [...plan.bindings] }])
+    const afterMaps = plans.flatMap(plan => [{ value: plan.candidateAgents, entries: [...plan.candidateAgents] }, { value: plan.candidateBindings, entries: [...plan.candidateBindings] }])
+    const afterBrains = plans.flatMap(plan => [...plan.candidateAgents.values()].map(agent => ({ agent, brain: agent.brain, contents: JSON.stringify(agent.brain),
+      evaluations: agent.evaluations, interruption: agent.interruption })))
+    const preflight = (after: boolean) => {
+      for (const field of fields) if ((field.object as Record<PropertyKey, unknown>)[field.key] !== field.value ||
+        !descriptorEqual(Object.getOwnPropertyDescriptor(field.object, field.key), field.descriptor)) invalid('stale world AI instance identity')
+      for (const field of stateFields) {
+        const expected = after && field.plan.changed ? { value: field.next, writable: true, configurable: true, enumerable: field.previous?.enumerable ?? true } : field.previous
+        if (!descriptorEqual(Object.getOwnPropertyDescriptor(field.plan.service, field.key), expected)) invalid('stale world AI service descriptor')
+      }
+      for (const plan of plans) if (plan.service.disposed || plan.service.revision !== (after && plan.changed ? plan.revision + 1 : plan.revision) ||
+        plan.service.clockMs !== (after ? plan.candidateClock : plan.clock) || plan.service.agents !== (after ? plan.candidateAgents : plan.agents) ||
+        plan.service.dynamicBindings !== (after ? plan.candidateBindings : plan.bindings)) invalid(after ? 'superseded world AI rollback' : 'stale world AI candidate')
+      for (const row of [...maps, ...beforeMaps, ...(after ? afterMaps : [])]) if (!mapEqual(row.value, row.entries)) invalid('stale world AI registry contents')
+      for (const row of agentStates) if (row.agent.brain !== row.brain || JSON.stringify(row.agent.brain) !== row.contents || JSON.stringify(row.agent.profile) !== row.profile) invalid('stale world AI source brain/profile')
+      if (after) for (const row of afterBrains) if (row.agent.brain !== row.brain || JSON.stringify(row.agent.brain) !== row.contents ||
+        row.agent.evaluations !== row.evaluations || row.agent.interruption !== row.interruption) invalid('superseded world AI brain rollback')
+      for (const row of placements) {
+        const entity = row.entity, map = row.target.map
+        if (map.entityManager.entities.get(entity.id) !== entity || entity.map !== map || entity.base.location !== row.location || !samePosition(position(entity), row.point) ||
+          row.source.getTile(...row.origin) !== row.sourceTile || map.getTile(...row.point) !== row.targetTile || !row.targetTile.type ||
+          (row.targetTile.Npc as Record<string, AuthorityEntity> | undefined)?.[entity.id] !== entity ||
+          row.sourceTile !== row.targetTile && (row.sourceTile.Npc as Record<string, AuthorityEntity> | undefined)?.[entity.id] !== undefined ||
+          sectorAt(row.source, row.origin) !== row.sourceSector || sectorAt(map, row.point) !== row.targetSector ||
+          row.targetSector && row.targetSector.entities.get(entity.id) !== entity ||
+          row.sourceSector && row.sourceSector !== row.targetSector && row.sourceSector.entities.has(entity.id)) invalid('unplaced world AI candidate')
+      }
+      for (const plan of plans) for (const binding of plan.candidateBindings.values()) if (binding.leaderId &&
+        plan.service.registeredLeader(binding.leaderId) !== leaders.get(binding.leaderId)) invalid('stale world AI leader')
+      // Inventory/ECS proxy descriptors can be locked after preparation. Validate
+      // all writable service fields together before the first registry change.
+      prepareOwnWrites(values)
+    }
+    let applied = false, finished = false
+    return Object.freeze({ byMap, dynamicPlacements,
+      apply: () => {
+        if (applied || finished) invalid('stale/replayed world AI transaction')
+        preflight(false)
+        transaction.apply(); applied = true
+      },
+      rollback: () => {
+        if (!applied) return
+        preflight(true); transaction.rollback()
+        for (const plan of plans) if (plan.changed) plan.service.revision = plan.revision + 2
+        applied = false; finished = true
+      },
+    })
+  }
+  private restoreCandidate(value: unknown, clockMs: number, candidateParty: PartySnapshot | undefined,
+    agents: ReadonlyMap<string, Agent> = this.agents, dynamicIds: Iterable<string> = this.dynamicBindings.keys(), requireLive = true) {
     const dynamic = this.dynamicCatalog.size > 0
     if (!exactKeys(value, dynamic ? ['version', 'clockMs', 'brains', 'dynamicFollowers'] : ['version', 'clockMs', 'brains']) ||
       value.version !== (dynamic ? 5 : 4) || value.clockMs !== clockMs || !integer(clockMs) || clockMs < 0 ||
-      !Array.isArray(value.brains) || value.brains.length !== this.agents.size) invalid('checkpoint clock/catalog')
-    const bindings = dynamic ? this.followersFromParty(candidateParty!) : new Map<string, DynamicFollowerBinding>()
+      !Array.isArray(value.brains) || value.brains.length !== agents.size) invalid('checkpoint clock/catalog')
+    const bindings = dynamic ? this.followersFromParty(candidateParty!, dynamicIds) : new Map<string, DynamicFollowerBinding>()
     if (dynamic) {
       const raw = value as Record<string, unknown>
       if (!Array.isArray(raw.dynamicFollowers) || raw.dynamicFollowers.some(row => !exactKeys(row, ['objectId', 'leaderId', 'state'])) ||
@@ -877,9 +1164,9 @@ export default class AuthorityAi {
     }
     const candidates = new Map<string, Brain>(), reservations: Position[] = []
     for (const raw of value.brains) {
-      if (!exactKeys(raw, BRAIN_KEYS) || typeof raw.id !== 'string' || !this.agents.has(raw.id) || candidates.has(raw.id)) invalid('checkpoint brain identity')
-      const agent = this.agents.get(raw.id)!, profile = agent.profile
-      if (!this.registeredAgent(agent)) invalid('checkpoint NPC identity')
+      if (!exactKeys(raw, BRAIN_KEYS) || typeof raw.id !== 'string' || !agents.has(raw.id) || candidates.has(raw.id)) invalid('checkpoint brain identity')
+      const agent = agents.get(raw.id)!, profile = agent.profile
+      if (requireLive && !this.registeredAgent(agent)) invalid('checkpoint NPC identity')
       if (!validPosition(raw.location) || !this.inBounds(raw.location) || !integer(raw.waypointIndex) || raw.waypointIndex < 0 || raw.waypointIndex >= profile.waypoints.length ||
         ![raw.nextThinkMs, raw.blockedUntilMs].every(time => integer(time) && time >= 0 && time <= clockMs + 600000) ||
         !integer(raw.followSearchOffset) || raw.followSearchOffset < 0 || raw.followSearchOffset >= 4 * (this.companion(agent, bindings)?.followDistance ?? 1) ||
@@ -927,6 +1214,11 @@ export default class AuthorityAi {
       candidates.set(raw.id, clone({ ...raw, selection, memory, order, ...perception }) as unknown as Brain)
     }
     const positions = new Map([...candidates].map(([id, brain]) => [id, brain.location]))
+    return { candidates, bindings, positions, reservations }
+  }
+  prepareRestore(value: unknown, clockMs: number, candidateParty?: PartySnapshot, mode: 'local' | 'external' = 'local'): PreparedAiRestore {
+    if (mode !== 'local' && mode !== 'external') invalid('checkpoint placement mode')
+    const { candidates, bindings, positions, reservations } = this.restoreCandidate(value, clockMs, candidateParty)
     const placement = mode === 'local' ? this.placement(positions) : { apply() {}, rollback() {} }
     const external = [...positions].map(([id, point]) => {
       const agent = this.agents.get(id)!, entity = agent.entity

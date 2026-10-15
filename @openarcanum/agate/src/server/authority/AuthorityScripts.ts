@@ -31,8 +31,8 @@ export default class AuthorityScripts {
   private readonly objects = new Map<string, AuthorityEntity>()
   private tickFailure: Error | null = null
   private constructor(map: AuthorityMap, player: AuthorityEntity, resolver: ScriptResolver,
-    symbols: ConstructorParameters<typeof ScriptEngine>[0]['symbols'], effects: (effect: ScriptPresentation) => void, initialFlags?: ConstructorParameters<typeof ScriptEngine>[0]['initialFlags'], prepareTeleports?: (writes: readonly ScriptTravelWrite[], objectWrites: readonly ScriptObjectWrite[]) => PreparedHostWrites,
-    dialogueServices: Pick<ScriptHost, 'party' | 'prepareDialogues'> = {}) {
+    symbols: ConstructorParameters<typeof ScriptEngine>[0]['symbols'], effects: (effect: ScriptPresentation) => void, initialFlags?: ConstructorParameters<typeof ScriptEngine>[0]['initialFlags'], prepareTeleports?: ScriptHost['prepareTeleports'],
+    dialogueServices: Pick<ScriptHost, 'party' | 'prepareDialogues' | 'finalizeDraft'> = {}) {
     for (const entity of map.entityManager.entities.values()) if (entity.sourcePath) this.objects.set(entity.sourcePath, entity)
     this.objects.set(player.id, player)
     this.bindingMap = map
@@ -62,8 +62,8 @@ export default class AuthorityScripts {
     this.contentIdentity = resolver.contentIdentity
   }
   static async load(options: { map: AuthorityMap; player: AuthorityEntity; dataPath: string; manifestPath?: string;
-    initialFlags?: ConstructorParameters<typeof ScriptEngine>[0]['initialFlags']; bindings: unknown; descriptor: unknown; effects(effect: ScriptPresentation): void; prepareTeleports?: (writes: readonly ScriptTravelWrite[], objectWrites: readonly ScriptObjectWrite[]) => PreparedHostWrites;
-    party?: ScriptHost['party']; prepareDialogues?: ScriptHost['prepareDialogues'] }): Promise<AuthorityScripts> {
+    initialFlags?: ConstructorParameters<typeof ScriptEngine>[0]['initialFlags']; bindings: unknown; descriptor: unknown; effects(effect: ScriptPresentation): void; prepareTeleports?: ScriptHost['prepareTeleports'];
+    party?: ScriptHost['party']; prepareDialogues?: ScriptHost['prepareDialogues']; finalizeDraft?: ScriptHost['finalizeDraft'] }): Promise<AuthorityScripts> {
     const { map, player, dataPath, bindings, descriptor } = options
     let manifestPath = options.manifestPath
     let enabledHeartbeats: string[] = []
@@ -81,7 +81,7 @@ export default class AuthorityScripts {
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || bindings !== null) throw error }
     }
     const runtime = new AuthorityScripts(map, player, resolver, symbols, options.effects, options.initialFlags, options.prepareTeleports,
-      { ...(options.party ? { party: options.party } : {}), ...(options.prepareDialogues ? { prepareDialogues: options.prepareDialogues } : {}) })
+      { ...(options.party ? { party: options.party } : {}), ...(options.prepareDialogues ? { prepareDialogues: options.prepareDialogues } : {}), ...(options.finalizeDraft ? { finalizeDraft: options.finalizeDraft } : {}) })
     for (const id of enabledHeartbeats) runtime.enabledHeartbeatScripts.add(id)
     if (bindings === null) return runtime
     if (!record(bindings) || bindings.format !== 'openarcanum-script-bindings' || bindings.version !== 1 || !record(bindings.objects)) throw new Error('Invalid script bindings')

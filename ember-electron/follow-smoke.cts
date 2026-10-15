@@ -78,15 +78,15 @@ async function runFollowSmoke(contents: WebContents, { timeout = 119000, testInp
   }
   async function connectObserver() {
     const session = await evaluate('globalThis.AGate._engine.client.options.authoritySession')
-    observer = io(session.url, { auth: { version: 3, token: session.observerToken }, transports: ['websocket'],
+    observer = io(session.url, { auth: { version: 4, token: session.observerToken }, transports: ['websocket'],
       reconnection: false, autoConnect: false, forceNew: true, timeout: 5000 })
     observer.on('authority:snapshot', value => { snapshots.push(value); if (snapshots.length > 512) snapshots.shift() })
     observer.on('authority:presentation', value => privateMessages.push(value))
     await bounded(new Promise<void>((resolve, reject) => {
       observer!.once('connect', resolve); observer!.once('connect_error', reject); observer!.connect()
     }))
-    const joined = await bounded(observer.timeout(5000).emitWithAck('authority:join', { version: 3 }))
-    check(joined?.ok && joined.version === 3 && joined.role === 'observer', 'AI observer failed to join')
+    const joined = await bounded(observer.timeout(5000).emitWithAck('authority:join', { version: 4 }))
+    check(joined?.ok && joined.version === 4 && joined.role === 'observer', 'AI observer failed to join')
     snapshots.push(joined.snapshot)
   }
   async function convergence(state: RendererValue) {
@@ -180,8 +180,8 @@ async function runFollowSmoke(contents: WebContents, { timeout = 119000, testInp
     report.saved = await action('save')
     check(checkpointPath && fs.existsSync(checkpointPath), 'Companion smoke checkpoint is absent')
     const checkpoint = JSON.parse(fs.readFileSync(checkpointPath!, 'utf8'))
-    const savedBrain = checkpoint.ai?.brains?.find(value => value.id === PATROLLER_ID)
-    check(checkpoint.version === 16 && checkpoint.ai.version === 4 && savedBrain?.order?.kind === 'follow' && savedBrain.order.leaderId === '0',
+    const savedBrain = checkpoint.ai?.maps?.[0]?.state?.brains?.find(value => value.id === PATROLLER_ID)
+    check(checkpoint.version === 17 && checkpoint.ai?.version === 2 && checkpoint.ai.maps?.[0]?.state?.version === 4 && savedBrain?.order?.kind === 'follow' && savedBrain.order.leaderId === '0',
       'Checkpoint omitted the stable owner-bound follower order and leader identity')
     await delay(700)
     report.paused = await read()
