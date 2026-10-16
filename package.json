@@ -14,6 +14,7 @@
     "url": "https://github.com/dev-zetta/OpenArcanum.git"
   },
   "scripts": {
+    "local": "node scripts/with-local-tmp.mts",
     "build:engine": "npm run build:formats && node scripts/build-engine.mts",
     "build:ui": "npm run build:config && vite build",
     "build": "npm run typecheck && npm run build:engine && npm run build:ui && npm run build:desktop && npm run build:converter && npm run build:gui && npm run build:scripts",

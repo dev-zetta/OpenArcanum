@@ -21,7 +21,7 @@ spec.loader.exec_module(oracle)
 
 class OracleComparisonTests(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory(prefix='openarcanum-oracle-test-', dir='/tmp')
+        temporary = tempfile.TemporaryDirectory(prefix='openarcanum-oracle-test-')
         self.addCleanup(temporary.cleanup)
         self.directory = Path(temporary.name)
         self.enterContext(patch.object(oracle, 'STATE', self.directory / 'state'))
@@ -174,7 +174,7 @@ class OracleProcessIdentityTests(unittest.TestCase):
 
 class OracleLifecycleTests(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory(prefix='openarcanum-oracle-test-', dir='/tmp')
+        temporary = tempfile.TemporaryDirectory(prefix='openarcanum-oracle-test-')
         self.addCleanup(temporary.cleanup)
         self.directory = Path(temporary.name)
         for name, path in [('STATE', self.directory / 'state'),

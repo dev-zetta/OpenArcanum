@@ -11,6 +11,8 @@ _dist/
 _public/
 electron-out/
 tmp/
+# Disk-backed process scratch, separate from Ember's build tmp directory.
+/local-tmp/
 coverage/
 .sass-cache/
 .cache/

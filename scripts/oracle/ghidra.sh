@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 oracle_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+if [[ "${OPENARCANUM_LOCAL_TMP_ROOT:-}" != "$oracle_root/local-tmp" || "${TMPDIR:-}" != "$oracle_root/local-tmp/scratch" ]]; then
+  exec node "$oracle_root/scripts/with-local-tmp.mts" bash "$oracle_root/scripts/oracle/ghidra.sh" "$@"
+fi
 readarray -t oracle_tools < <(python3 - "$oracle_root" <<'PY'
 import json, pathlib, sys
 root = pathlib.Path(sys.argv[1]) / 'local-data/tools'

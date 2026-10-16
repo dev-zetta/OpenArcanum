@@ -269,6 +269,11 @@ See [DEVELOPMENT](docs/DEVELOPMENT.md) for development instructions, [HISTORY](d
 
 ## Development
 
+Use `npm run local -- <command>` for disk-backed scratch instead of the host's
+RAM-backed `/tmp`, for example `npm run local -- npm run build` or
+`npm run local -- npm test`. The ignored `local-tmp/` folder is separate from
+Ember's build `tmp/`; see [temporary-file setup](docs/DEVELOPMENT.md#disk-backed-temporary-files).
+
 Use **Node.js 24.11 or newer in the Node 24 LTS line** and npm 11 or newer. The root lockfile covers the application, AGate and converter npm workspaces; separate installs inside the packages are unnecessary.
 
 ```sh

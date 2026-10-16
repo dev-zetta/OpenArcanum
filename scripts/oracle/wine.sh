@@ -2,6 +2,12 @@
 # Project-local Fedora Wine (new WoW64); never changes the system installation.
 set -euo pipefail
 project_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+if [[ "${OPENARCANUM_LOCAL_TMP_ROOT:-}" != "$project_dir/local-tmp" || "${TMPDIR:-}" != "$project_dir/local-tmp/scratch" ]]; then
+  exec node "$project_dir/scripts/with-local-tmp.mts" bash "$project_dir/scripts/oracle/wine.sh" "$@"
+fi
+# Windows children need a DOS path; Wine's Unix scratch still uses TMPDIR.
+export TMP="Z:${TMPDIR//\//\\}"
+export TEMP="$TMP"
 tool_dir="$project_dir/local-data/tools/wine"
 native_dir="$tool_dir/root/usr/lib64/wine-wow64/wine"
 if [[ ! -x "$tool_dir/root/usr/bin/wine64" ]]; then
