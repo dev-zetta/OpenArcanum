@@ -242,3 +242,26 @@ test('an explicit native null item-PRO parent alias is accepted without normaliz
     await assert.rejects(g.load(), /complete prototype projection differs/, kind)
   }
 })
+test('canonical source IDs and runtime basename IDs are pinned separately through exact Manager registrations', async () => {
+  const split = (f: Awaited<ReturnType<typeof fixture>>) => {
+    const registry = new Map<string, AuthorityEntity>()
+    for (const [sourceId, entity] of f.reader.entities) { entity.id = path.basename(sourceId, '.json'); registry.set(entity.id, entity) }
+    for (const entity of f.reader.entities.values()) entity.map.entityManager.entities = registry
+    return registry
+  }
+  const f = await fixture(), registry = split(f), first = f.descriptor.stockItems[0], entity = f.reader.entities.get(first.sourceId)!
+  assert.notEqual(entity.id, first.sourceId); assert.equal(registry.get(entity.id), entity)
+  const result = await f.load(); assert.equal(result.fixedItems[0]!.sourceId, first.sourceId); assert.equal(result.initialStockGold.quantity, 1143)
+  const wrong = await fixture(), wrongRegistry = split(wrong), wrongSourceId = wrong.descriptor.stockItems[0].sourceId, target = wrong.reader.entities.get(wrongSourceId)!
+  wrongRegistry.set(target.id, { ...target } as AuthorityEntity)
+  await assert.rejects(wrong.load(), error => error instanceof Error && error.message.includes(wrongSourceId) && /exact runtime registration/.test(error.message))
+  const stale = await fixture(); split(stale)
+  const originalRead = stale.reader.readJson, last = stale.descriptor.stockItems[27], old = stale.reader.entities.get(stale.descriptor.stockItems[0].sourceId)!
+  stale.reader.readJson = async filename => { const value = await originalRead(filename); if (filename === last.runtime.path) old.id = 'replaced-runtime-id'; return value }
+  await assert.rejects(stale.load(), /registry or aliases changed during capture/)
+  for (const id of ['', 'x'.repeat(1025), ' leading-space', 'control\nid', 42]) {
+    const invalid = await fixture(), invalidSourceId = invalid.descriptor.stockItems[0].sourceId, target = invalid.reader.entities.get(invalidSourceId)!
+    Reflect.set(target, 'id', id)
+    await assert.rejects(invalid.load(), error => error instanceof Error && error.message.includes(invalidSourceId) && /loaded source object/.test(error.message))
+  }
+})

@@ -13,7 +13,7 @@ now adds transactional story, quests, rumors, areas, training and quest XP, with
 strict source admission and saved reward receipts. The full unchanged Gaylin
 dialogue compiles all 191 rows. Training, healing and story service trees now run through required transactional host capabilities; the original merchant still needs full runtime admission. Saved, source-approved item identification and explicit NPC Gold-recipient enrollment are implemented.
 Current-source headless checks pass natural NPC birth, distant AI callbacks and retained
-restoration. All **2,288 Node tests** and the strict production build pass.
+restoration. Strict TS7 builds and regression checks pass.
 Native generator/Sogg and rendered UI acceptance are recorded separately below. Interior merchant visibility and trading remain unfinished.
 
 The current Electron, Ember and PixiJS toolchain can run the bundled [inventory workshop](examples/inventory-workshop/README.md) without retail assets. Launch it with `npm run start:workshop`. The owned room includes an animated character, a stationary guide, a separate patroller, five crates and three doors, including an editable scripted door.
@@ -63,6 +63,14 @@ Prepared copied-dialogue target registration is implemented, while Gaylin's full
 training, quest, healing and trading program still needs capability admission.
 The [original trade-reaction kernel](docs/ORIGINAL_TRADE_REACTION.md) preserves
 source thresholds and arithmetic without creating a purchase session.
+
+An explicit [`rules/OriginalMerchantInventory.json`
+binding](docs/ORIGINAL_MERCHANT_OPEN.md) now checks all 28 stock items and seven
+copied NPC items against native bytes, complete runtime documents and original
+inventory ART. The real authority-world check preserves the locked stock,
+1,143-Gold source pile, PC funds and existing ownership; source content stays
+private. This supplies immutable host facts. Full shop admission, non-Gold grid
+state, refresh, private trade sessions and purchases remain unfinished.
 
 Source opt-ins now bind the [module calendar](docs/ORIGINAL_GENERATORS.md#saved-module-calendar)
 to the original 1885/3 p.m. origin and the single saved game clock. Schema 27 /

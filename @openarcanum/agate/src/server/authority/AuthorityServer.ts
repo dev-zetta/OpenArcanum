@@ -48,6 +48,7 @@ import AuthorityNpcBirths, { type PreparedNpcBirthResources, type PreparedNpcBir
 import AuthorityOriginalNpcAi from './AuthorityOriginalNpcAi'
 import { loadOriginalGenerators, matchesOriginalGeneratorDocument } from './OriginalGenerators'
 import { loadOriginalInventorySources } from './OriginalInventorySources'
+import { loadOriginalMerchantInventory, type OriginalMerchantInventoryContent } from './OriginalMerchantInventoryContent'
 import type { OriginalGeneratorContext } from './OriginalGenerator'
 import OriginalCalendar, { loadOriginalCalendar, type PreparedOriginalCalendar } from './OriginalCalendar'
 import { parseGoldRules } from './GoldRules'
@@ -250,6 +251,8 @@ export class AuthorityServer {
   originalSocial: OriginalConversationState | null = null
   originalCampaign: OriginalCampaignState | null = null
   private originalCampaignContent: OriginalCampaignDefinition | null = null
+  private merchantInventoryContent: OriginalMerchantInventoryContent | null = null
+  get originalMerchantInventoryContent(): OriginalMerchantInventoryContent | null { return this.merchantInventoryContent }
   declare player: ActorEntity
   declare companions: AuthorityCompanions
   declare ai: AuthorityAi
@@ -401,6 +404,19 @@ export class AuthorityServer {
       readBytes: filename => this.assetLoader.loadFile(filename), readJson: filename => this.assetLoader.loadJsonFile(filename), world: sourceWorld,
       entities: new Map(authorityEntities(this.map).map(entity => [entity.sourcePath, entity])),
     })
+    const merchantInventoryDocument = await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalMerchantInventory.json', 1024 * 1024)
+    if (merchantInventoryDocument !== null && merchantInventoryDocument !== undefined) {
+      if (!generatorContent) throw new Error('Original merchant inventory requires its reviewed generator source')
+      // Capture before startup births or mutable inventory services. Loading
+      // these facts grants no access to stock and admits no dialogue target.
+      const content = await loadOriginalMerchantInventory(merchantInventoryDocument, {
+        readBytes: filename => this.assetLoader.loadFile(filename), readJson: filename => this.assetLoader.loadJsonFile(filename), world: sourceWorld,
+        entities: new Map(authorityEntities(this.map).map(entity => [entity.sourcePath, entity])), generator: generatorContent, inventorySources,
+      })
+      if (!content) throw new Error('Declared original merchant inventory did not load')
+      this.assertWorldLoading()
+      this.merchantInventoryContent = content
+    }
     const calendarContent = await loadOriginalCalendar(await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalCalendar.json', 16384), {
       readBytes: filename => this.assetLoader.loadFile(filename),
     })
@@ -1849,6 +1865,7 @@ export class AuthorityServer {
   stop() {
     if (this._stopPromise) return this._stopPromise
     this.stopped = true
+    this.merchantInventoryContent = null
     this.startupAbort.abort()
     if (this.timer) clearInterval(this.timer)
     this.timer = null

@@ -158,10 +158,12 @@ export async function loadOriginalMerchantInventory(value: unknown, reader: Orig
   const reviewed: (() => boolean)[] = [], usedItems = new Set<string>()
   const inspectLoaded = (id: string, raw: RawEntityDocument, source: OriginalObjectRecord) => {
     const entry = byPath.get(id), entity = entities.get(id)
-    check(entry?.role === 'source' && entry.mapId === d.mapId && entry.type === source.type && entry.prototype === source.prototype && entity && entity.id === id && entity.sourcePath === id && entity.map.id === d.mapId && matchesOriginalGeneratorDocument(entity, raw), 'loaded source object differs')
+    check(entry?.role === 'source' && entry.mapId === d.mapId && entry.type === source.type && entry.prototype === source.prototype && entity && typeof entity.id === 'string' && entity.id.length > 0 && entity.id.length <= 1024 && entity.id.trim() === entity.id && !/[\x00-\x1f\x7f]/.test(entity.id) && entity.sourcePath === id && entity.map.id === d.mapId && matchesOriginalGeneratorDocument(entity, raw), `loaded source object ${id} differs`)
     const map = entity.map, manager = map.entityManager, registry = manager.entities, prototype = entity.prototype, components = entity.components, tokens = [...components]
+    const runtimeId = entity.id
+    check(registry instanceof Map && registry.get(runtimeId) === entity, `loaded source object ${id} has no exact runtime registration`)
     const refs = Object.keys(raw).map(name => { const key = name[0]!.toLowerCase() + name.slice(1), value = Reflect.get(entity, key); return { key, value, proto: value && typeof value === 'object' ? Object.getPrototypeOf(value) : null } })
-    reviewed.push(() => entities.get(id) === entity && entity.id === id && entity.sourcePath === id && entity.map === map && map.id === d.mapId && map.entityManager === manager && manager.entities === registry && registry.get(id) === entity && entity.prototype === prototype &&
+    reviewed.push(() => entities.get(id) === entity && entity.id === runtimeId && entity.sourcePath === id && entity.map === map && map.id === d.mapId && map.entityManager === manager && manager.entities === registry && registry.get(runtimeId) === entity && entity.prototype === prototype &&
       entity.components === components && components.length === tokens.length && components.every((v: unknown, i: number) => v === tokens[i]) && refs.every(row => Reflect.get(entity, row.key) === row.value && (!row.value || typeof row.value !== 'object' || Object.getPrototypeOf(row.value) === row.proto)) && matchesOriginalGeneratorDocument(entity, raw))
   }
   const readObject = async (row: OriginalGeneratorMemberDocument, format: string, ownerId: string | null, slot: number): Promise<{ source: OriginalObjectRecord; fields: Readonly<Record<string, OriginalFieldValue>>; raw: RawEntityDocument; slots: OriginalNpcCopyMember['slots'] }> => {

@@ -21,9 +21,17 @@ required synchronous host capabilities in one `ScriptTransactionDraft.guard`:
 The source basis is `00572510`, `00572640`, `005727B0`, `004643D0`,
 `005761D0`, `004670A0` and `004640C0`. Immediate leader and recursive PC leader
 are separate source predicates. Stock refresh checks its native eligibility
-before canceling matching type22 events and drawing12–24 game hours; a rejected
-gate must not consume that RNG draw. The callback owns saved event identities
-and the original multiplayer time adjustment.
+before canceling matching type22 events and requesting a random delay with
+12–24 game-hour bounds; a rejected gate must not consume that RNG draw. The
+callback owns saved event identities and the original multiplayer adjustment.
+
+Those requested bounds do not establish a uniform native delay. Fixed-byte
+checks of `004CEF00`/`004CEF50` show that this executable's sampler returns only
+15 bits. The resulting stock delay is 43,200,000–43,232,767 milliseconds, before
+the multiplayer right shift. Equal random bounds consume no native draw. The
+current ScriptEngine uses a different saved PRNG; exact native random-stream
+and stock-timer integration remain pending. Kernel tests preserve requested
+bounds and call order and do not claim native PRNG parity.
 
 The kernel provides no ownership, currency, repair, refresh or identification
 ledger. The host must bind real services, reviewed source facts and exact
@@ -75,3 +83,11 @@ complete converted documents, attachments and selected original ART frames.
 It retains footprint, weight, effects, ordered-list and barter facts without
 granting access to the locked substitute container. This intake and the kernels
 above are prerequisites; production merchant admission remains separate work.
+`AuthorityServer` loads an explicit `rules/OriginalMerchantInventory.json`
+against real source instances before startup births. The captured definition
+is read-only host content and its hashed inputs join content identity. Missing
+generator provenance or invalid declared inputs abort world loading. It adds
+no public stock metadata, trade permissions or dialogue target.
+Source lookup uses the canonical converted `sourcePath`. The real Manager
+registry uses each captured runtime `entity.id`, which can differ from that
+path; both identities and their exact instance references remain guarded.
