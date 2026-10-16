@@ -3,6 +3,10 @@ export { defineDataKeys, schemaFromDataKeys, bindDataStore } from './TypedData'
 export type { DataKeyDeclaration, DataKeyDefinitions, DeclaredData, TypedDataStore } from './TypedData'
 
 export const API_VERSION = 1 as const
+export type { ScriptRandomProfile } from './OriginalRandom'
+/** Trusted saved native events, separate from executable SCR invocations. */
+export interface ScriptHostEvent { readonly kind: 'original-stock-refresh'; readonly nativeType: 22; readonly holderId: string | null }
+export type ScriptHostEventKind = ScriptHostEvent['kind']
 export type ScriptRealm = 'server' | 'client'
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
 export interface JsonObject { [key: string]: JsonValue }
@@ -86,6 +90,7 @@ export interface ServerGameApi {
   select(selector: number, localIndex?: number): ObjectSelection
   call(scriptId: string, entryLine?: number, targets?: InvocationTargets): void
   schedule(scriptId: string, delaySeconds: number, entryLine?: number, targets?: InvocationTargets): string
+  /** Cancels only an executable SCR callback, never a trusted host event. */
   cancelScheduled(callId: string): void
   random(min: number, max: number): number
   teleport(target: ScriptObject, mapId: string, location: readonly [number, number]): void
@@ -199,6 +204,10 @@ export interface ScriptTransactionDraft {
    * scheduled or nested hook. Live engine/calendar snapshots may lag it until
    * commit. This read is revoked with every other draft capability. */
   gameClockMs(): number
+  /** Delay is already in authoritative game milliseconds; no extra time scale. */
+  enqueueHostEvent(event: ScriptHostEvent, delayGameMs: number): string
+  /** Remove all matching typed events, preserving every other holder/kind. */
+  cancelHostEvents(kind: ScriptHostEventKind, holderId: string): number
   /** Current staged binding, including a removal/replacement made by an earlier
    * nested hook. Never consult a live-only binding to choose the next hook. */
   attachmentBinding(id: string): Readonly<ScriptAttachmentReference> | null
@@ -244,6 +253,8 @@ export interface ScriptHost {
   items?: ScriptItemLifecycle
   currency?: ScriptCurrency
   campaign?: ScriptCampaign
+  /** Synchronous, trusted dispatch within the same due-event transaction. */
+  dispatchHostEvent?(event: Readonly<ScriptHostEvent>, draft: ScriptTransactionDraft): void
   isOff(id: string): boolean
   isNamed?(id: string, nameId: number): boolean
   party?: {

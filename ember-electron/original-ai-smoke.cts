@@ -2,6 +2,8 @@ import type { WebContents } from 'electron'
 import type { Socket } from 'socket.io-client'
 'use strict'
 
+const { isDeepStrictEqual } = require('node:util') as typeof import('node:util')
+
 const fs = require('node:fs') as typeof import('node:fs')
 const { setTimeout: delay } = require('node:timers/promises') as typeof import('node:timers/promises')
 const { io } = require('socket.io-client') as typeof import('socket.io-client')
@@ -88,7 +90,7 @@ async function runOriginalAiSmoke(contents: WebContents, { timeout = 79000, test
   }
   function receive(snapshot: RendererValue) {
     if (!snapshot || snapshot.version !== 7 || !Array.isArray(snapshot.npcs) || snapshot.npcs.length !== GUARD_IDS.length ||
-      snapshot.npcs.some(row => !GUARD_IDS.includes(row.id) || Object.keys(row).sort().join(',') !== 'id,location,movement')) {
+      snapshot.npcs.some(row => !GUARD_IDS.includes(row.id) || Object.keys(row).sort().join(',') !== 'id,location,movement,sourcePose' || row.sourcePose !== null)) {
       privacyErrors.push('The observer received a different original patrol identity or public pose contract')
     }
     if (/"(?:intent|selection|scores|score|blackboard|behavior|rng|program|tree|shared|players|scheduled|waypointIndex|memory|nextThinkMs|blockedUntilMs|lastSeen|visible|nextSenseMs|seenAtMs|expiresAtMs|generation|consumedGeneration|sightingGeneration|companions|ownerId|leaderId|order|actions|pendingDoor)"\s*:/.test(JSON.stringify(snapshot))) {
@@ -113,8 +115,14 @@ async function runOriginalAiSmoke(contents: WebContents, { timeout = 79000, test
       check(privacyErrors.length===0,privacyErrors[0])
       const snapshot=snapshots.find(value=>value.revision===state.authority.revision)
       if(snapshot){
+        // Client validation normalizes movement field order. Compare values
+        // and exact keys across the two public records independently of order.
+        if(snapshot.scriptEpoch!==state.epoch || snapshot.mutationRevision!==state.authority.mutationRevision || !isDeepStrictEqual(snapshot.npcs,state.authority.npcs)) {
+          report.convergenceMismatch={ observer:snapshot, owner:{revision:state.authority.revision,scriptEpoch:state.epoch,
+            mutationRevision:state.authority.mutationRevision,npcs:state.authority.npcs} }
+        }
         check(snapshot.scriptEpoch===state.epoch && snapshot.mutationRevision===state.authority.mutationRevision &&
-          JSON.stringify(snapshot.npcs)===JSON.stringify(state.authority.npcs),'Owner and observer disagree on the original guards\' committed poses')
+          isDeepStrictEqual(snapshot.npcs,state.authority.npcs),'Owner and observer disagree on the original guards\' committed poses')
         return snapshot
       }
       await delay(20)
@@ -133,7 +141,7 @@ async function runOriginalAiSmoke(contents: WebContents, { timeout = 79000, test
   function saved() {
     check(checkpointPath && fs.existsSync(checkpointPath),'The original patrol witness omitted its isolated checkpoint')
     const value=JSON.parse(fs.readFileSync(checkpointPath!,'utf8'))
-    check(value.version=== 27 && value.ai?.version === 2 && value.ai.maps?.[0]?.state?.version===4 && value.ai.maps[0].state.clockMs===value.scripts?.engine?.clockMs && value.ai.maps[0].state.brains.length===2,
+    check(value.version=== 28 && value.ai?.version === 2 && value.ai.maps?.[0]?.state?.version===4 && value.ai.maps[0].state.clockMs===value.scripts?.engine?.clockMs && value.ai.maps[0].state.brains.length===2,
       'The saved original patrol omitted the common game clock or current schemas')
     const brains=GUARD_IDS.map(id=>value.ai.maps[0].state.brains.find(brain=>brain.id===id))
     check(brains.every(brain=>brain && Number.isInteger(brain.waypointIndex) && brain.waypointIndex>=0 && brain.waypointIndex<3 && brain.fault===null),

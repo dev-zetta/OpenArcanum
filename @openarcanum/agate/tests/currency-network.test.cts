@@ -64,7 +64,7 @@ async function load(client: Client, dataPath: string, value: unknown) {
 
 test('real cashier creates/transfers/spends Gold, publishes only private quantities and restores same/fresh ECS identities', { timeout: 45000 }, async t => {
   const f = await fixture(t), owner = await f.connect(), observer = await f.connect('observer'), initial = f.server.createCheckpoint()
-  assert.equal(initial.version, 27); assert.equal(initial.currency!.allocator, 1); assert.deepEqual(await goldRows(owner), [])
+  assert.equal(initial.version, 28); assert.equal(initial.currency!.allocator, 1); assert.deepEqual(await goldRows(owner), [])
   assert.equal(initial.originalGenerators, null)
   await use(owner); assert.equal(f.server.gold!.amount('0'), 37)
   const first = piles(f.server)[0]!, components = { base: first.base, item: first.item, gold: first.gold }
@@ -97,7 +97,9 @@ test('real cashier creates/transfers/spends Gold, publishes only private quantit
   assert.equal((await load(freshOwner, f.dataPath, scheduled)).ok, true)
   assert.equal(fresh.server.gold!.amount('0'), 4); assert.equal(fresh.server.gold!.amount(BOX_ID), 12)
   assert.deepEqual(fresh.server.createCheckpoint().currency, scheduled.currency)
-  assert.equal(fresh.server.scripts.engine.snapshot().scheduled[0].invocation.extraId, second.sourcePath)
+  const restoredCall = fresh.server.scripts.engine.snapshot().scheduled[0]
+  assert.ok(restoredCall.invocation)
+  assert.equal(restoredCall.invocation.extraId, second.sourcePath)
 })
 
 test('failed script creation releases reserved ECS IDs and pools so a later attempt can retry', { timeout: 30000 }, async t => {

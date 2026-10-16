@@ -148,7 +148,7 @@ test('quest awards and ordered purchases reach racial caps above20 and replay wi
 test('schema15 checkpoints restore the same accepted identity on a fresh host and roll back a later apply failure', async t => {
   const fixtureState = await fixture(t), f = await fixtureState.start(), s = f.server, actor = s.player
   assert.equal((await f.create(draft(2, 0, { name: 'Mira', allocation: allocation({ willpower: 2, dexterity: 3 }) }))).ok, true)
-  const saved = s.createCheckpoint(), identity = s.progression.creationView(); assert.equal(saved.version, 27)
+  const saved = s.createCheckpoint(), identity = s.progression.creationView(); assert.equal(saved.version, 28)
   assert.equal((await f.command('save')).ok, true)
   assert.equal((await f.command('buy-attribute', { statId: 'strength', expectedRevision: s.revision })).ok, false, 'all five starting points were allocated')
   const pending: any = structuredClone(saved); pending.character.creation = null; pending.character.attributes = Object.fromEntries(Object.keys(pending.character.attributes).map(id => [id, 8])); pending.character.unspentPoints = 5

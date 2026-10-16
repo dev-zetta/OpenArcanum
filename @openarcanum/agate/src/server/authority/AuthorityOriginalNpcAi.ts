@@ -5,7 +5,7 @@ import { matchesOriginalGeneratorDocument, type OriginalGeneratorsContent } from
 import type AuthorityScripts from './AuthorityScripts'
 import type OriginalCalendar from './OriginalCalendar'
 import type InventoryOwnership from './InventoryOwnership'
-import type { AuthorityEntity, AuthorityMap } from './AuthorityTypes'
+import type { AuthorityEntity, AuthorityMap, InventoryEntry } from './AuthorityTypes'
 import { authorityEntities, activeAuthorityMap } from './AuthorityWorldScope'
 import { position as at } from './AuthorityTypes'
 import { originalSocialActor, originalSocialInt, originalSocialActorView, type OriginalSocialCatalog } from '../dialogue/OriginalSocialCatalog'
@@ -31,6 +31,9 @@ export interface AuthorityOriginalNpcAiOptions {
   /** Actual current reaction, including saved memory/current PC stats. Must
    * support a draft-free commit preflight after the script draft is revoked. */
   pcReaction(graph: StagedOriginalNpcCopy, draft?: ScriptTransactionDraft): number
+  /** The source inventory adapter proves the unchanged seven selected items
+   * plus a currency-ledger-owned Gold tail/cache, including pending drafts. */
+  copiedInventory?(graph: StagedOriginalNpcCopy, draft?: ScriptTransactionDraft): { readonly inventory: readonly InventoryEntry[]; readonly goldId: string | null }
 }
 const npcBits = new Map<string, number>([['WaypointsDay', 2], ['CheckWield', 0x40], ['CheckWeapon', 0x80], ['WaypointsBed', 0x200],
   ['Generated', 0x100000], ['GeneratorRate1', 0x200000], ['GeneratorRate2', 0x400000]])
@@ -131,7 +134,9 @@ export default class AuthorityOriginalNpcAi {
       readRuntime: () => { const result = this.runtime(graph, draft); runtimeInputs = inputs(); return result },
       assertCheckWieldUnchanged: () => {
         const held = this.options.ownership.ownedEntries(entity.sourcePath, draft)
-        check(held.length === 7 && graph.children.length === 7, 'check-wield', 'native selected inventory changed')
+        if (this.options.copiedInventory) this.options.copiedInventory(graph, draft)
+        check((this.options.copiedInventory ? held.length >= 7 && held.length <= 8 : held.length === 7) && graph.children.length === 7,
+          'check-wield', 'native selected inventory changed')
         for (const [index, child] of graph.children.entries()) {
           const view = this.options.ownership.itemView(child.sourcePath, draft), raw = this.options.content.copySource.children[index]!.raw.Item as Record<string, unknown>
           check(view && held[index]?.id === child.sourcePath && held[index]?.slot === index && view.parent === entity.sourcePath && view.invLocation === raw.invLocation &&
@@ -142,6 +147,8 @@ export default class AuthorityOriginalNpcAi {
           // Only the central ownership ledger can authorize the Identified
           // projection. Every other source field remains byte/profile checked.
           sourceItem.flags = [...(child as unknown as import('./AuthorityTypes').ItemEntity).item.flags]
+          check(this.options.ownership.itemInventoryLocationForIdentity(child as unknown as import('./AuthorityTypes').ItemEntity) === raw.invLocation,
+            'check-wield', 'item grid source differs')
           check(matchesOriginalGeneratorDocument(child as unknown as AuthorityEntity, expected), 'check-wield', 'item permission/magic/broken/spell/wearable state differs from reviewed selected item')
           permissions.push(() => matchesOriginalGeneratorDocument(child as unknown as AuthorityEntity, expected))
           witness(child as unknown as AuthorityEntity)
@@ -209,11 +216,15 @@ export default class AuthorityOriginalNpcAi {
     }
   }
   private pristine(graph: StagedOriginalNpcCopy): void {
-    const entity = this.entity(graph), expected = structuredClone(this.options.content.copySource.npc.raw), base = expected.Base as { flags: string[]; location: [number,number] }, npc = expected.Npc as { flags: string[]; standpointDay: [number,number]; standpointNight: [number,number] }, critter = expected.Critter as { inventory: {id:string;slot:number}[] }
+    const entity = this.entity(graph), expected = structuredClone(this.options.content.copySource.npc.raw), base = expected.Base as { flags: string[]; location: [number,number] }, npc = expected.Npc as { flags: string[]; standpointDay: [number,number]; standpointNight: [number,number] }, critter = expected.Critter as { inventory: {id:string;slot:number}[]; inventoryIndex: number; goldId: string | null }
     base.flags = [...new Set([...base.flags.filter(flag => !['Off','Invulnerable','Wading'].includes(flag)), 'Dynamic', ...(this.options.content.birthTileWading ? ['Wading'] : [])])]
     npc.flags = flags(entity.npc); npcFlags(entity)
     npc.standpointDay = [...base.location]; npc.standpointNight = [...base.location]
     critter.inventory = graph.children.map((child,slot)=>({id:child.sourcePath,slot}))
+    if (this.options.copiedInventory) {
+      const inventory = this.options.copiedInventory(graph)
+      critter.inventory = inventory.inventory.map(row => ({ ...row })); critter.inventoryIndex = inventory.inventory.length; critter.goldId = inventory.goldId
+    }
     check(matchesOriginalGeneratorDocument(entity, expected), 'source-profile', 'copied race/gender/stats/pose/effects/cache/standpoint/component aliases no longer match reviewed source')
   }
   private physical(entity: AuthorityEntity, includeNpcFlags = false): string {

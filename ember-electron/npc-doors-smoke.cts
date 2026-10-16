@@ -2,6 +2,8 @@ import type { WebContents } from 'electron'
 import type { Socket } from 'socket.io-client'
 'use strict'
 
+const { isDeepStrictEqual } = require('node:util') as typeof import('node:util')
+
 const fs = require('node:fs') as typeof import('node:fs')
 const { setTimeout: delay } = require('node:timers/promises') as typeof import('node:timers/promises')
 const { io } = require('socket.io-client') as typeof import('socket.io-client')
@@ -98,7 +100,7 @@ async function runNpcDoorsSmoke(contents: WebContents, { timeout = 119000, testI
     while (Date.now() < until) {
       const snapshot = snapshots.find(value => value.revision === state.game.authority.revision)
       if (snapshot) {
-        check(JSON.stringify(snapshot.npcs) === JSON.stringify(state.game.authority.npcs) && snapshot.scriptEpoch === state.epoch &&
+        check(isDeepStrictEqual(snapshot.npcs, state.game.authority.npcs) && snapshot.scriptEpoch === state.epoch &&
           snapshot.mutationRevision === state.game.authority.mutationRevision && JSON.stringify(snapshot.doors)===JSON.stringify(state.game.authority.doors),
           'Owner rendering and observer disagree on public NPC poses')
         check(privateMessages.length === 0 && !/"(?:intent|scores|score|blackboard|behavior|rng|program|tree|shared|players|scheduled|lastSeen|visible|nextSenseMs|seenAtMs|expiresAtMs|generation|consumedGeneration|sightingGeneration|companions|ownerId|leaderId|order|actions|pendingDoor)"\s*:/.test(JSON.stringify(snapshot)),
@@ -164,7 +166,7 @@ async function runNpcDoorsSmoke(contents: WebContents, { timeout = 119000, testI
     check(checkpointPath && fs.existsSync(checkpointPath), 'NPC door smoke checkpoint is absent')
     const value = JSON.parse(fs.readFileSync(checkpointPath!, 'utf8'))
     const brain = value.ai?.maps?.[0]?.state?.brains?.find(row => row.id === SENTINEL_ID)
-    check(value.version === 27 && value.ai?.version === 2 && value.ai.maps?.[0]?.state?.version === 4 && brain, 'Checkpoint omitted versioned NPC door state')
+    check(value.version === 28 && value.ai?.version === 2 && value.ai.maps?.[0]?.state?.version === 4 && brain, 'Checkpoint omitted versioned NPC door state')
     return { clockMs: value.ai.maps[0].state.clockMs, brain, door: value.doors.find(row => row.id === DOOR_ID) }
   }
   async function autonomousOpen(label: string) {

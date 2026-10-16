@@ -49,7 +49,9 @@ export default class AuthorityScripts {
   private readonly restores = new WeakMap<PreparedAuthorityRestore, { status: 'prepared' | 'restored' | 'rolled-back'; metadata: PreparedAuthorityMetadata }>()
   private constructor(map: AuthorityMap, player: AuthorityEntity, resolver: ScriptResolver,
     symbols: ConstructorParameters<typeof ScriptEngine>[0]['symbols'], effects: (effect: ScriptPresentation) => void, initialFlags?: ConstructorParameters<typeof ScriptEngine>[0]['initialFlags'], prepareTeleports?: ScriptHost['prepareTeleports'],
-    dialogueServices: Pick<ScriptHost, 'party' | 'prepareDialogues' | 'finalizeDraft' | 'items' | 'currency' | 'campaign'> & { itemObject?: (id: string, draft?: import('../../shared/scripting/ScriptApi').ScriptTransactionDraft) => ScriptObject | null } = {}) {
+    dialogueServices: Pick<ScriptHost, 'party' | 'prepareDialogues' | 'finalizeDraft' | 'items' | 'currency' | 'campaign' | 'dispatchHostEvent'> & {
+      randomProfile?: ConstructorParameters<typeof ScriptEngine>[0]['randomProfile']
+      itemObject?: (id: string, draft?: import('../../shared/scripting/ScriptApi').ScriptTransactionDraft) => ScriptObject | null } = {}) {
     for (const entity of map.entityManager.entities.values()) if (entity.sourcePath) this.objects.set(entity.sourcePath, entity)
     this.objects.set(player.id, player)
     for (const entry of this.objects) this.fixedObjects.set(...entry)
@@ -87,12 +89,14 @@ export default class AuthorityScripts {
         if (recipientId === undefined || recipientId === null || recipientId === player.id) effects(effect)
       },
     }
-    this.engine = new ScriptEngine({ host, resolver, symbols, initialFlags, seed: randomInt(1, 0x100000000) })
+    this.engine = new ScriptEngine({ host, resolver, symbols, initialFlags, randomProfile: dialogueServices.randomProfile,
+      seed: randomInt(dialogueServices.randomProfile === 'original-lcg15-v1' ? 0 : 1, 0x100000000) })
     this.contentIdentity = resolver.contentIdentity
   }
   static async load(options: { map: AuthorityMap; player: AuthorityEntity; dataPath: string; manifestPath?: string;
     initialFlags?: ConstructorParameters<typeof ScriptEngine>[0]['initialFlags']; bindings: unknown; descriptor: unknown; effects(effect: ScriptPresentation): void; prepareTeleports?: ScriptHost['prepareTeleports'];
     party?: ScriptHost['party']; prepareDialogues?: ScriptHost['prepareDialogues']; finalizeDraft?: ScriptHost['finalizeDraft'];
+    randomProfile?: ConstructorParameters<typeof ScriptEngine>[0]['randomProfile']; dispatchHostEvent?: ScriptHost['dispatchHostEvent'];
     items?: ScriptHost['items']; currency?: ScriptHost['currency']; campaign?: ScriptHost['campaign']; itemObject?: (id: string, draft?: import('../../shared/scripting/ScriptApi').ScriptTransactionDraft) => ScriptObject | null }): Promise<AuthorityScripts> {
     const { map, player, dataPath, bindings, descriptor } = options
     let manifestPath = options.manifestPath
@@ -112,7 +116,8 @@ export default class AuthorityScripts {
     }
     const runtime = new AuthorityScripts(map, player, resolver, symbols, options.effects, options.initialFlags, options.prepareTeleports,
       { ...(options.party ? { party: options.party } : {}), ...(options.prepareDialogues ? { prepareDialogues: options.prepareDialogues } : {}), ...(options.finalizeDraft ? { finalizeDraft: options.finalizeDraft } : {}),
-        ...(options.items ? { items: options.items } : {}), ...(options.currency ? { currency: options.currency } : {}), ...(options.campaign ? { campaign: options.campaign } : {}), ...(options.itemObject ? { itemObject: options.itemObject } : {}) })
+        ...(options.items ? { items: options.items } : {}), ...(options.currency ? { currency: options.currency } : {}), ...(options.campaign ? { campaign: options.campaign } : {}), ...(options.itemObject ? { itemObject: options.itemObject } : {}),
+        ...(options.randomProfile ? { randomProfile: options.randomProfile } : {}), ...(options.dispatchHostEvent ? { dispatchHostEvent: options.dispatchHostEvent } : {}) })
     for (const id of enabledHeartbeats) runtime.enabledHeartbeatScripts.add(id)
     if (bindings === null) return runtime
     if (!record(bindings) || bindings.format !== 'openarcanum-script-bindings' || bindings.version !== 1 || !record(bindings.objects)) throw new Error('Invalid script bindings')

@@ -8,7 +8,7 @@ import { reviewGeneratedAiRegistry } from './AuthorityAi'
 import AuthoritySectorPlacement from './AuthoritySectorPlacement'
 import type AuthorityScripts from './AuthorityScripts'
 import type { GeneratedScriptObjects } from './AuthorityScripts'
-import InventoryOwnership, { prepareExactWrites, type GeneratedOwnershipUniverse } from './InventoryOwnership'
+import InventoryOwnership, { prepareExactWrites, type GeneratedOwnershipUniverse, type GoldOwnershipUniverse, type OwnerRecord } from './InventoryOwnership'
 import type { AuthorityEntity, AuthorityMap, OwnWrite } from './AuthorityTypes'
 import { exactKeys, integer, position } from './AuthorityTypes'
 import type { OriginalGeneratorsContent } from './OriginalGenerators'
@@ -17,6 +17,30 @@ import type OriginalConversationState from './OriginalConversationState'
 import type { OriginalSocialGeneratedUniverse } from './OriginalConversationState'
 
 interface RetainedBirth { readonly birth: OriginalGeneratorBirth; readonly graph: StagedOriginalNpcCopy; readonly active: boolean; readonly ai: OriginalNpcAi | null }
+export interface OriginalNpcSourceMember {
+  readonly sourceId: string
+  readonly ownerId: string
+  readonly graph: StagedOriginalNpcCopy
+  readonly role: 'npc' | 'item'
+  readonly active: boolean
+}
+interface SourceGraphWitness {
+  readonly graph: StagedOriginalNpcCopy
+  readonly copies: StagedOriginalNpcCopy['sourceCopies']
+  readonly objects: StagedOriginalNpcCopy['objects']
+  readonly children: StagedOriginalNpcCopy['children']
+  readonly mapping: readonly (readonly [string, string])[]
+  readonly members: readonly { readonly entity: Entity; readonly sourceId: string; readonly role: 'npc' | 'item' }[]
+  readonly ownerId: string
+}
+interface SourceMemberScope {
+  readonly rows: ReadonlyMap<string, RetainedBirth>
+  registry: ReadonlyMap<string, Entity> | null
+  registryRows: readonly (readonly [string, Entity])[] | null
+  universe: GeneratedOwnershipUniverse | null
+  ownerRows: readonly (readonly [string, OwnerRecord])[] | null
+  state: 'pending' | 'published' | 'revoked'
+}
 export interface NpcBirthSnapshot {
   readonly version: 3
   readonly generator: OriginalGeneratorSnapshot
@@ -72,6 +96,10 @@ export default class AuthorityNpcBirths {
   private closed = false
   private pending = false
   private cancelPending: (() => void) | null = null
+  private readonly sourceGraphs = new WeakMap<StagedOriginalNpcCopy, SourceGraphWitness>()
+  private readonly sourceUniverses = new WeakMap<object, SourceMemberScope>()
+  private pendingSourceScope: SourceMemberScope | null = null
+  private publishedSourceScope: SourceMemberScope | null = null
   constructor(private readonly options: NpcBirthOptions) {
     if (options.map.id !== options.content.definition.mapId || options.npc.sourcePath !== options.content.copySource.npc.sourceId ||
       !/^[a-f0-9]{64}$/.test(options.content.templateHash)) fail('source/world identity')
@@ -87,6 +115,84 @@ export default class AuthorityNpcBirths {
       objects: [...this.retained.values()].map(({ graph, active }) => ({ id: graph.npc.sourcePath, sourceId: this.options.npc.sourcePath,
         templateHash: this.options.content.templateHash, mapId: graph.npc.map.id!, location: position(graph.npc as unknown as AuthorityEntity),
         off: !active || (graph.npc.scriptOff ?? graph.npc.base.flags.has('Off')) })) }
+  }
+  /** Read-only lineage metadata, never an inventory or recipient permission.
+   * Reviewers must query again during preflight; a retained result cannot
+   * approve a disposed/reused pool allocation. Pending children are visible
+   * before ownership captures identification. Recipient reviewers must also
+   * require active ownership in their exact candidate universe. */
+  sourceMember(entity: AuthorityEntity, candidateUniverse?: GoldOwnershipUniverse): OriginalNpcSourceMember | null {
+    if (this.closed) return null
+    let rows: ReadonlyMap<string, RetainedBirth>, scope: SourceMemberScope | null = null
+    if (candidateUniverse !== undefined) {
+      const token = candidateUniverse?.generated
+      scope = token && typeof token === 'object' ? this.sourceUniverses.get(token) ?? null : null
+      if (!scope || scope.state === 'revoked' || !scope.universe || candidateUniverse.owners !== scope.universe.owners ||
+        scope.state === 'pending' && this.pendingSourceScope !== scope ||
+        scope.state === 'published' && (this.publishedSourceScope !== scope || this.retained !== scope.rows)) fail('unreviewed or expired source member universe')
+      this.checkSourceScope(scope)
+      rows = scope.rows
+    } else {
+      // A prepared rewind must not change a live object's current admission.
+      // Fresh unregistered objects fall through to this preparation's scope.
+      const currentScope = this.publishedSourceScope?.rows === this.retained ? this.publishedSourceScope :
+        this.pendingSourceScope?.rows === this.retained ? this.pendingSourceScope : null
+      if (currentScope) this.checkSourceScope(currentScope)
+      const live = this.findSourceMember(entity, this.retained, currentScope)
+      if (live) return live
+      scope = this.pendingSourceScope
+      if (!scope || scope.state !== 'pending') return null
+      this.checkSourceScope(scope)
+      rows = scope.rows
+    }
+    return this.findSourceMember(entity, rows, scope)
+  }
+  private pinSourceGraph(graph: StagedOriginalNpcCopy): void {
+    if (this.sourceGraphs.has(graph)) return
+    const sources = [this.options.content.copySource.npc, ...this.options.content.copySource.children], objects = graph.objects,
+      mapping = [...graph.sourceCopies]
+    if (sources.length !== 8 || objects.length !== 8 || graph.children.length !== 7 || graph.npc !== objects[0] ||
+      graph.children.some((child, index) => child !== objects[index + 1]) || !(graph.sourceCopies instanceof Map) || mapping.length !== sources.length ||
+      mapping.some(([sourceId, id], index) => sourceId !== sources[index]!.sourceId || id !== objects[index]!.id || objects[index]!.sourcePath !== id)) fail('source copy mapping differs from exact staged members')
+    graph.assertInitial()
+    this.sourceGraphs.set(graph, { graph, copies: graph.sourceCopies, objects, children: graph.children, mapping: Object.freeze(mapping.map(row => Object.freeze(row))),
+      members: Object.freeze(objects.map((object, index) => Object.freeze({ entity: object, sourceId: sources[index]!.sourceId, role: index ? 'item' as const : 'npc' as const }))),
+      ownerId: graph.npc.sourcePath })
+  }
+  private checkSourceScope(scope: SourceMemberScope): void {
+    const unchanged = <K, V>(map: ReadonlyMap<K, V>, expected: readonly (readonly [K, V])[]) => {
+      const actual = [...map]
+      return actual.length === expected.length && actual.every(([key, value], index) => key === expected[index]![0] && value === expected[index]![1])
+    }
+    if (scope.state === 'revoked' || scope.registry && (!scope.registryRows || !unchanged(scope.registry, scope.registryRows)) ||
+      scope.universe && (!scope.ownerRows || !unchanged(scope.universe.owners, scope.ownerRows))) fail('source member scope was superseded')
+  }
+  private findSourceMember(entity: AuthorityEntity, rows: ReadonlyMap<string, RetainedBirth>, scope: SourceMemberScope | null): OriginalNpcSourceMember | null {
+    for (const row of rows.values()) {
+      const proof = this.sourceGraphs.get(row.graph)
+      if (!proof) fail('source graph has no coordinator witness')
+      const member = proof.members.find(member => member.entity === entity as unknown)
+      if (!member) continue
+      const mapping = [...row.graph.sourceCopies]
+      if (row.graph.sourceCopies !== proof.copies || row.graph.objects !== proof.objects || row.graph.children !== proof.children ||
+        row.graph.objects.length !== 8 || row.graph.children.length !== 7 || mapping.length !== proof.mapping.length || mapping.some(([sourceId, id], index) =>
+        sourceId !== proof.mapping[index]![0] || id !== proof.mapping[index]![1]) || row.graph.npc.sourcePath !== proof.ownerId ||
+        row.graph.objects.some((object, index) => object !== proof.members[index]!.entity) || row.graph.npc !== proof.members[0]!.entity ||
+        row.graph.children.some((child, index) => child !== proof.members[index + 1]!.entity)) fail('source member mapping was superseded')
+      row.graph.assertSource()
+      const liveRegistry = this.options.manager.entities
+      if (scope?.state === 'pending') {
+        if (scope.registry) row.graph.assertLineage(scope.registry)
+        else if (liveRegistry.get(row.graph.npc.id) === row.graph.npc) row.graph.assertLineage(liveRegistry)
+        else row.graph.assertInitial()
+      } else row.graph.assertLineage(liveRegistry)
+      if (scope?.state === 'published' || scope?.rows === this.retained && scope.universe) {
+        const owner = this.options.ownership.owners.get(proof.ownerId), expected = scope.universe!.owners.get(proof.ownerId)
+        if (row.active ? owner !== expected || owner?.entity !== row.graph.npc as unknown : owner !== undefined) fail('current source owner partition changed')
+      }
+      return Object.freeze({ sourceId: member.sourceId, ownerId: proof.ownerId, graph: row.graph, role: member.role, active: row.active })
+    }
+    return null
   }
   /** No elapsed-time approximation: consume the saved script game clock.
    * Return observable changes, not private far-AI deadline/count bookkeeping.
@@ -176,6 +282,8 @@ export default class AuthorityNpcBirths {
     if (this.closed) return
     this.cancelPending?.()
     this.generator.dispose(); for (const row of this.retained.values()) row.ai?.dispose(); this.closed = true
+    if (this.publishedSourceScope) this.publishedSourceScope.state = 'revoked'
+    this.publishedSourceScope = null
   }
   private createAi(birth: OriginalGeneratorBirth): OriginalNpcAi | null {
     return this.options.originalAi ? new OriginalNpcAi({ contentIdentity: this.options.content.definition.contentIdentity,
@@ -202,9 +310,15 @@ export default class AuthorityNpcBirths {
     const active = new Set(generator.births.map(row => row.id))
     this.pending = true
     let consumed = false, discarded = false, worldApplied = false
+    const sourceScope: SourceMemberScope = { rows: next, registry: null, registryRows: null, universe: null, ownerRows: null, state: 'pending' }
+    this.pendingSourceScope = sourceScope
     const discard = () => {
       if (discarded) return
       if (worldApplied) fail('roll back an applied world before disposing its resources')
+      // Revoke lookup approval before releasing any object to Manager pools,
+      // including when a later disposal itself reports an error.
+      sourceScope.state = 'revoked'
+      if (this.pendingSourceScope === sourceScope) this.pendingSourceScope = null
       for (const ai of stagedAi) ai.dispose()
       for (const graph of [...staged].reverse()) graph.discard()
       discarded = true; this.pending = false; this.cancelPending = null
@@ -224,6 +338,7 @@ export default class AuthorityNpcBirths {
           graph = stageOriginalNpcCopyEcs({ ...this.options, source: this.options.content.copySource, id: birth.id,
             birthTileWading: this.options.content.birthTileWading })
           staged.push(graph); allocations.push(...graph.allocations)
+          this.pinSourceGraph(graph)
         }
         const ai = this.createAi(birth)
         if (ai) {
@@ -247,12 +362,16 @@ export default class AuthorityNpcBirths {
           if (consumed || discarded) fail('resources already consumed')
           consumed = true
           const registry = registration.entityRegistry
-          const check = () => { if (discarded) fail('disposed resources'); for (const row of next.values()) row.graph.assertLineage(registry); for (const graph of staged) graph.assertSource() }
+          sourceScope.registry = registry; sourceScope.registryRows = [...registry]
+          const check = () => { if (discarded) fail('disposed resources'); this.checkSourceScope(sourceScope)
+            for (const row of next.values()) row.graph.assertLineage(registry); for (const graph of staged) graph.assertSource() }
           check()
           const universe = this.options.ownership.prepareGeneratedUniverse([...next.values()].map(row => ({
             owner: row.graph.npc as unknown as AuthorityEntity, items: row.graph.children as unknown as import('./AuthorityTypes').ItemEntity[], active: row.active,
             review: () => { row.graph.assertLineage(this.options.manager.entities.has(row.graph.npc.id) ? this.options.manager.entities as ReadonlyMap<string, Entity> : registry); return true },
           })), registry as unknown as ReadonlyMap<string, AuthorityEntity>)
+          sourceScope.universe = universe; sourceScope.ownerRows = [...universe.owners]
+          this.sourceUniverses.set(universe.generated, sourceScope)
           const writes: OwnWrite[] = [[this, 'retained', next]]
           const buckets = new Map<object, Map<string, Record<string, AuthorityEntity>>>()
           for (const graph of staged) for (const entity of graph.objects) {
@@ -288,6 +407,8 @@ export default class AuthorityNpcBirths {
             preflightRollback: () => { if (!applied || published) fail('world is not reversible'); preflight() },
             rollback: () => { if (published) fail('published world cannot roll back'); if (applied) { preflight(); metadata.rollback(); applied = false; worldApplied = false } },
             publish: () => { if (!applied || published) fail('world is not committed'); preflight(); published = true; this.pending = false; this.cancelPending = null
+              sourceScope.state = 'published'; this.publishedSourceScope = sourceScope
+              if (this.pendingSourceScope === sourceScope) this.pendingSourceScope = null
               for (const row of previous.values()) row.ai?.dispose() },
             assertApplied: () => { if (!applied || this.retained !== next || this.options.manager.entities !== registry) fail('incomplete world birth'); preflight(); check() },
             discard: () => { if (applied) fail('unreverted world'); discard() },

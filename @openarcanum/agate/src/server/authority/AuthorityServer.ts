@@ -49,6 +49,8 @@ import AuthorityOriginalNpcAi from './AuthorityOriginalNpcAi'
 import { loadOriginalGenerators, matchesOriginalGeneratorDocument } from './OriginalGenerators'
 import { loadOriginalInventorySources } from './OriginalInventorySources'
 import { loadOriginalMerchantInventory, type OriginalMerchantInventoryContent } from './OriginalMerchantInventoryContent'
+import OriginalMerchantInventoryHost from './OriginalMerchantInventoryHost'
+import { reviewOriginalGaylin } from '../dialogue/OriginalMerchantProfile'
 import type { OriginalGeneratorContext } from './OriginalGenerator'
 import OriginalCalendar, { loadOriginalCalendar, type PreparedOriginalCalendar } from './OriginalCalendar'
 import { parseGoldRules } from './GoldRules'
@@ -252,6 +254,7 @@ export class AuthorityServer {
   originalCampaign: OriginalCampaignState | null = null
   private originalCampaignContent: OriginalCampaignDefinition | null = null
   private merchantInventoryContent: OriginalMerchantInventoryContent | null = null
+  private merchantInventoryHost: OriginalMerchantInventoryHost | null = null
   get originalMerchantInventoryContent(): OriginalMerchantInventoryContent | null { return this.merchantInventoryContent }
   declare player: ActorEntity
   declare companions: AuthorityCompanions
@@ -518,10 +521,34 @@ export class AuthorityServer {
       } })
     const goldRules = parseGoldRules(await loadOptionalRules(this.assetLoader, dataPath, 'rules/Gold.json', 1024 * 1024))
     if (startup && goldRules) throw new Error('Original startup and owned Gold module declarations cannot overlap')
+    if (this.merchantInventoryContent) {
+      if (!startup || !starterMarker || !generatorContent || !originalContent || !this.originalSocial) throw new Error('Original merchant runtime requires startup, generator and social source services')
+      const profile = reviewOriginalGaylin(originalContent.catalog, this.merchantInventoryContent.sourceNpcId)
+      const sourceStats = (generatorContent.copySource.npc.raw.Critter as { stats: Record<string, unknown> }).stats
+      this.merchantInventoryHost = new OriginalMerchantInventoryHost({ content: this.merchantInventoryContent, generator: generatorContent, startup,
+        ownership: this.ownership, gold: () => this.gold ?? null, sourceMember: (entity, universe) => this.npcBirths?.sourceMember(entity, universe) ?? null,
+        pcCarryCapacity: () => this.progression.carryCapacity(), npcCarryCapacity: entity => {
+          const stats = Reflect.get(entity.critter!, 'stats') as Record<string, unknown>
+          if (!stats || !Object.entries(sourceStats).every(([key, value]) => Reflect.get(stats, key) === value) || entity.spell && [...entity.spell.flags].length ||
+            ['effectIds', 'effectCauses'].some(key => Reflect.has(entity.critter!, key)) || profile.stats[0] !== 8) {
+            throw new Error('Original merchant carrying requires unchanged reviewed stats and source effects 79/330/66')
+          }
+          // Native carry-weight clamp for verified effective ST 8, including
+          // the source racial/gender/effect modifiers (raw converted ST is 10).
+          return 4000
+        }, stageNpcCheckWield: (id, draft) => this.originalSocial!.stageNpcCheckWield(id, draft),
+      })
+      this.ownership.bindIdentificationProfile(entity => this.merchantInventoryHost!.identificationSource(entity))
+      this.ownership.bindOriginalItemGrid(entity => this.merchantInventoryHost!.itemGridSource(entity),
+        (snapshot, records) => this.merchantInventoryHost!.validateOwnership(snapshot, records))
+    }
     if (startup && starterMarker) this.gold = new AuthorityGold({ ownership: this.ownership, factory: this.world.entityManager,
-      template: { basicPrototypeId: 9056, prototypeId: 9076, raw: startup.templates.gold.raw }, existingIds: [starterMarker.goldId],
+      template: { basicPrototypeId: 9056, prototypeId: 9076, raw: startup.templates.gold.raw }, existingIds: [starterMarker.goldId,
+        ...(this.merchantInventoryContent ? [this.merchantInventoryContent.initialStockGold.sourceId] : [])],
       insertionProfile: 'original-grid-v1', recipientIds: [this.player.sourcePath], cacheOwnerIds: [this.player.sourcePath],
-      originalGrid: originalStartupGoldGrid(startup, this.ownership, () => this.progression.carryCapacity()), lifecycle: () => this.items,
+      originalGrid: this.merchantInventoryHost?.originalGrid ?? originalStartupGoldGrid(startup, this.ownership, () => this.progression.carryCapacity()),
+      ...(this.merchantInventoryHost ? { reviewAdditionalRecipient: (entity: AuthorityEntity, universe?: import('./InventoryOwnership').GoldOwnershipUniverse) => this.merchantInventoryHost!.reviewAdditionalRecipient(entity, universe) } : {}),
+      lifecycle: () => this.items,
       invokeHook: (point, itemId, triggererId, extraId, draft, invocation) => {
         const attachmentId = `${itemId}#${point}`, binding = draft.attachmentBinding(attachmentId)
         return binding ? draft.invoke({ scriptId: binding.scriptId, attachmentId, attachmentPoint: point,
@@ -541,6 +568,7 @@ export class AuthorityServer {
     this.scripts = await AuthorityScripts.load({ map: this.map, player: this.player, dataPath,
       manifestPath: this.options.scriptManifestPath, bindings: scriptBindings, descriptor: scriptModule,
       initialFlags: this.options.initialScriptFlags,
+      ...(this.merchantInventoryHost ? { randomProfile: 'original-lcg15-v1' as const } : {}),
       items: this.items, ...(this.gold ? { currency: this.gold } : {}), itemObject: (id, draft) => {
         const view = this.ownership.itemView(id, draft)
         return view ? { id, type: view.entity.base.type, prototype: view.entity.base.prototype,
@@ -578,6 +606,8 @@ export class AuthorityServer {
         readNpcFlags: (graph, draft) => this.originalSocial!.readFlags(graph.npc.sourcePath, draft).npcFlags,
         stageNpcFlags: (graph, before, after, draft) => this.originalSocial!.stageNativeAiFlags(graph.npc.sourcePath, before, after, draft),
         pcReaction: graph => this.originalSocial!.generatedNpcReaction(graph.npc.sourcePath),
+        ...(this.merchantInventoryHost ? { copiedInventory: (graph: import('./OriginalNpcCopyEcs').StagedOriginalNpcCopy, draft?: ScriptTransactionDraft) =>
+          this.merchantInventoryHost!.assertCopiedInventory(graph, draft) } : {}),
       })
       this.npcBirths = new AuthorityNpcBirths({ content: generatorContent, map,
         manager: this.world.entityManager as unknown as import('./OriginalNpcCopyEcs').OriginalNpcCopyEcsOptions['manager'],
@@ -1438,14 +1468,14 @@ export class AuthorityServer {
       this.ownership.validateCheckpointWeight(ownership, this.progression.carryCapacity())
     }
     catch (error) { throw checkpointError('CHECKPOINT_INVALID', error) }
-    return { format: CHECKPOINT_FORMAT, version: 27, rulesVersion: RULES_VERSION,
+    return { format: CHECKPOINT_FORMAT, version: 28, rulesVersion: RULES_VERSION,
       mapId: this.mapId, contentIdentity: this.contentIdentity, savedAt: new Date().toISOString(),
       actor: { id: ACTOR_ID, location: [this.player.base.location.x, this.player.base.location.y] },
       doors: this.doors.checkpointStates(), ownership, currency, originalStartup, originalGenerators, originalCalendar: this.calendar?.snapshot() ?? null, originalCampaign: this.originalCampaign?.snapshot() ?? null, quests, character, equipment, combat, originalSocial: this.originalSocial?.snapshot() ?? null, scripts: this.scripts.snapshot(), ai: AuthorityAi.snapshotWorld(this.ais) }
   }
 
   validateCheckpoint(document: unknown): CheckpointCandidate {
-    if (record(document) && document.format === CHECKPOINT_FORMAT && integer(document.version) && document.version >= 1 && document.version < 27) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
+    if (record(document) && document.format === CHECKPOINT_FORMAT && integer(document.version) && document.version >= 1 && document.version < 28) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     if (!exactKeys(document, ['format', 'version', 'rulesVersion', 'mapId', 'contentIdentity', 'savedAt', 'actor', 'doors', 'ownership', 'currency', 'originalStartup', 'originalGenerators', 'originalCalendar', 'originalCampaign', 'quests', 'character', 'equipment', 'combat', 'scripts', 'ai', 'originalSocial']) ||
         typeof document.savedAt !== 'string' || !Number.isFinite(Date.parse(document.savedAt)) ||
         new Date(document.savedAt).toISOString() !== document.savedAt ||
@@ -1454,7 +1484,7 @@ export class AuthorityServer {
         typeof document.contentIdentity !== 'string' || !/^[a-f0-9]{64}$/.test(document.contentIdentity)) {
       throw checkpointError('CHECKPOINT_INVALID')
     }
-    if (document.format !== CHECKPOINT_FORMAT || document.version !== 27 ||
+    if (document.format !== CHECKPOINT_FORMAT || document.version !== 28 ||
         document.rulesVersion !== RULES_VERSION || document.contentIdentity !== this.contentIdentity || typeof document.mapId !== 'string' || !this.maps.has(document.mapId)) {
       throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     }
@@ -1866,6 +1896,7 @@ export class AuthorityServer {
     if (this._stopPromise) return this._stopPromise
     this.stopped = true
     this.merchantInventoryContent = null
+    this.merchantInventoryHost = null
     this.startupAbort.abort()
     if (this.timer) clearInterval(this.timer)
     this.timer = null

@@ -1,12 +1,13 @@
 import { actionNames, conditionNames, type ActionName, type ConditionName } from './OperationCatalog'
 import { validateBoundData } from './TypedData'
+import { originalRandomBetween, type ScriptRandomProfile } from './OriginalRandom'
 import { API_VERSION, type AttachmentContext, type DataSchema, type InvocationTargets, type JsonObject,
   type JsonValue, type NumberReference, type ObjectReference, type ObjectSelection, type PreparedHostWrites,
   type ScriptDefinition, type ScriptFlow, type ScriptHost, type ScriptInvocation, type ScriptObject,
   type ScriptObjectWrite, type ScriptTravelWrite, type ScriptOperand, type ScriptPresentation, type ScriptResolver,
   type ScriptSymbols, type ScriptDialogueRequest, type ServerGameApi, type ServerHandler, type ServerScriptContext,
   type SourceLocation, type StateNamespace, type PreparedScriptParticipant, type ScriptAttachmentReference,
-  type ScriptTransactionDraft } from './ScriptApi'
+  type ScriptTransactionDraft, type ScriptHostEvent, type ScriptHostEventKind } from './ScriptApi'
 export type { PreparedScriptParticipant, ScriptAttachmentReference, ScriptTransactionDraft } from './ScriptApi'
 
 export class ScriptError extends Error {
@@ -18,9 +19,12 @@ export class ScriptError extends Error {
 export interface ScriptDataState { version: number; value: JsonObject }
 export interface NamespaceState { variables: Record<string, number>; flags: Record<string, number>; data: Record<string, ScriptDataState> }
 export interface AttachmentState { scriptId: string; flags: number; counters: number[]; data: JsonObject }
-export interface ScheduledScriptCall { id: string; dueMs: number; invocation: ScriptInvocation }
+export interface ScheduledScriptCall { id: string; dueMs: number; invocation: ScriptInvocation; event?: never }
+export interface ScheduledHostEvent { id: string; dueMs: number; event: ScriptHostEvent; invocation?: never }
+export type ScheduledScriptEvent = ScheduledScriptCall | ScheduledHostEvent
 export interface ScriptSnapshot {
-  version: 1
+  version: 2
+  randomProfile: ScriptRandomProfile
   contentIdentity: string
   clockMs: number
   rng: number
@@ -30,7 +34,7 @@ export interface ScriptSnapshot {
   attachments: Record<string, AttachmentState>
   data: Record<string, ScriptDataState>
   off: Record<string, boolean>
-  scheduled: ScheduledScriptCall[]
+  scheduled: ScheduledScriptEvent[]
 }
 export interface PreparedScriptTransaction {
   readonly runDefault: boolean
@@ -66,6 +70,8 @@ export interface ScriptEngineOptions {
   symbols?: ScriptSymbols
   playerSymbols?: ScriptSymbols
   seed?: number
+  /** Explicit source-world opt-in. Default authored worlds retain xorshift. */
+  randomProfile?: ScriptRandomProfile
   maxSteps?: number
   maxCallDepth?: number
   /** Trusted world bootstrap only; there is no client command for this. */
@@ -173,13 +179,16 @@ export default class ScriptEngine {
   private readonly playerSymbols: ScriptSymbols
   private readonly maxSteps: number
   private readonly maxCallDepth: number
+  readonly randomProfile: ScriptRandomProfile
   constructor(options: ScriptEngineOptions) {
     this.host = options.host; this.resolver = options.resolver
     this.symbols = options.symbols || {}; this.playerSymbols = options.playerSymbols || {}
     this.maxSteps = integer(options.maxSteps ?? 1000, 1, 100000)
     this.maxCallDepth = integer(options.maxCallDepth ?? 32, 1, 128)
-    this.state = { version: 1, contentIdentity: options.resolver.contentIdentity, clockMs: 0,
-      rng: integer(options.seed ?? 0x6d2b79f5, 1, 0xffffffff), nextCall: 1,
+    this.randomProfile = options.randomProfile === undefined ? 'xorshift32-v1' : options.randomProfile
+    if (!['xorshift32-v1', 'original-lcg15-v1'].includes(this.randomProfile)) throw new ScriptError('INVALID_STATE', 'Unknown script random profile')
+    this.state = { version: 2, randomProfile: this.randomProfile, contentIdentity: options.resolver.contentIdentity, clockMs: 0,
+      rng: integer(options.seed ?? 0x6d2b79f5, this.randomProfile === 'original-lcg15-v1' ? 0 : 1, 0xffffffff), nextCall: 1,
       shared: namespace(), players: {}, attachments: {}, data: {}, off: {}, scheduled: [] }
     for (const [moduleId, flags] of Object.entries(options.initialFlags ?? {})) {
       if (!/^[a-z][a-z0-9_-]*$/.test(moduleId)) throw new ScriptError('INVALID_STATE', 'Invalid module identity')
@@ -195,7 +204,7 @@ export default class ScriptEngine {
     this.pendingDiscards.clear()
     this.disposed = true
     this.revision++
-    this.state = { version: 1, contentIdentity: this.state.contentIdentity, clockMs: 0,
+    this.state = { version: 2, randomProfile: this.randomProfile, contentIdentity: this.state.contentIdentity, clockMs: 0,
       rng: 1, nextCall: 1, shared: namespace(), players: {}, attachments: {}, data: {}, off: {}, scheduled: [] }
     this.baselineOff.clear()
     this.schemas.clear()
@@ -410,6 +419,18 @@ export default class ScriptEngine {
         return value
       }),
       gameClockMs: (): number => operation(() => execution.candidate.clockMs),
+      enqueueHostEvent: (event: ScriptHostEvent, delayGameMs: number): string => operation(() => {
+        integer(delayGameMs); const value = this.hostEvent(event, draft, execution.restoreObject, execution)
+        const { id, dueMs } = this.nextScheduled(execution.candidate, delayGameMs)
+        execution.candidate.scheduled.push({ id, dueMs, event: value }); return id
+      }),
+      cancelHostEvents: (kind: ScriptHostEventKind, holderId: string): number => operation(() => {
+        if (kind !== 'original-stock-refresh') throw new ScriptError('INVALID_TIMER', 'Unknown host event kind')
+        key(holderId)
+        const before = execution.candidate.scheduled.length
+        execution.candidate.scheduled = execution.candidate.scheduled.filter(call => !(call.event !== undefined && call.event.kind === kind && call.event.holderId === holderId))
+        return before - execution.candidate.scheduled.length
+      }),
       attachmentBinding: (id: string): Readonly<ScriptAttachmentReference> | null => operation(() => {
         const identity = key(id), binding = execution.candidate.attachments[identity]
         return binding?.scriptId ? Object.freeze({ id: identity, scriptId: binding.scriptId }) : null
@@ -464,9 +485,27 @@ export default class ScriptEngine {
     return error instanceof ScriptError && error.source ? error : new ScriptError(error instanceof ScriptError ? error.code : 'SCRIPT_FAILED', error instanceof Error ? error.message : String(error), { ...source })
   }
   private random(candidate: ScriptSnapshot, min: number, max: number): number {
+    if (this.randomProfile === 'original-lcg15-v1') { const result = originalRandomBetween(candidate.rng, min, max); candidate.rng = result.seed; return result.value }
     integer(min, -2147483648, 2147483647); integer(max, min, 2147483647)
     let value = candidate.rng; value ^= value << 13; value ^= value >>> 17; value ^= value << 5; candidate.rng = value >>> 0
     return min + Math.floor((candidate.rng / 0x100000000) * (max - min + 1))
+  }
+  private hostEvent(raw: unknown, draft?: ScriptTransactionDraft, restoreObject?: (id: string) => ScriptObject | null, enqueueExecution?: Execution): { kind: 'original-stock-refresh'; nativeType: 22; holderId: string | null } {
+    validateJson(raw)
+    if (!record(raw) || Reflect.ownKeys(raw).length !== 3 || !['kind', 'nativeType', 'holderId'].every(name => own(raw, name)) ||
+      raw.kind !== 'original-stock-refresh' || raw.nativeType !== 22 || raw.holderId !== null && typeof raw.holderId !== 'string') throw new ScriptError('INVALID_TIMER', 'Invalid typed host event')
+    // At enqueue a lifecycle tombstone becomes null before ordinary lookup,
+    // which may already hide the destroyed holder.
+    const holderId = enqueueExecution && this.scheduledTargetDestroyed(raw.holderId as string | null, enqueueExecution) ? null : raw.holderId as string | null
+    const holder = holderId === null ? null : this.object(holderId, draft, restoreObject)
+    if (holder && holder.type !== 'Npc' && holder.type !== 'Container') throw new ScriptError('INVALID_TIMER', 'Stock refresh target must be an NPC or Container')
+    return { kind: 'original-stock-refresh', nativeType: 22, holderId }
+  }
+  private nextScheduled(candidate: ScriptSnapshot, delayGameMs: number): { id: string; dueMs: number } {
+    if (candidate.scheduled.length >= 4096) throw new ScriptError('SCRIPT_BUDGET', 'Too many scheduled calls')
+    integer(delayGameMs); integer(candidate.nextCall, 1, Number.MAX_SAFE_INTEGER - 1)
+    const dueMs = integer(candidate.clockMs + delayGameMs), id = `call:${candidate.nextCall++}`
+    return { id, dueMs }
   }
   /** Original Script time-events retain triggerer/attachee identities only.
    * A tombstone present at enqueue becomes null; a retained identity destroyed
@@ -569,15 +608,12 @@ export default class ScriptEngine {
     }
     const schedule = (scriptId: string, delaySeconds: number, entryLine = 0, overrides?: InvocationTargets, attachmentPoint = invocation.attachmentPoint): string => {
       if (!Number.isFinite(delaySeconds) || delaySeconds < 0 || delaySeconds > 315360000) throw new ScriptError('INVALID_TIMER', 'Invalid script delay')
-      if (candidate.scheduled.length >= 4096) throw new ScriptError('SCRIPT_BUDGET', 'Too many scheduled calls')
       execution.source = { ...source }
       const scheduledTargets = targets(overrides)
       if (this.scheduledTargetDestroyed(scheduledTargets.triggererId, execution)) scheduledTargets.triggererId = null
       if (this.scheduledTargetDestroyed(scheduledTargets.attacheeId, execution)) scheduledTargets.attacheeId = null
       const call = this.invocation({ scriptId, entryLine, attachmentPoint, ...scheduledTargets }, execution.draft)
-      const dueMs = candidate.clockMs + Math.round(delaySeconds * 1000)
-      integer(dueMs)
-      const id = `call:${candidate.nextCall++}`
+      const { id, dueMs } = this.nextScheduled(candidate, Math.round(delaySeconds * 1000))
       candidate.scheduled.push({ id, dueMs, invocation: call }); return id
     }
     const lifecycleInvocation = Object.freeze({ ...invocation })
@@ -730,7 +766,12 @@ export default class ScriptEngine {
           ...(invocation.attachmentPoint === undefined ? {} : { attachmentPoint: invocation.attachmentPoint }) })
       },
       select, call: (scriptId, entryLine = 0, overrides) => { this.execute(this.invocation({ scriptId, entryLine, attachmentPoint: invocation.attachmentPoint, ...targets(overrides) }, execution.draft), execution) },
-      schedule, cancelScheduled: id => { candidate.scheduled = candidate.scheduled.filter(call => call.id !== id) },
+      schedule, cancelScheduled: id => {
+        // Executable scripts can cancel SCR callbacks only. The shared call:N
+        // sequence must not grant access to trusted native events by guessing
+        // an adjacent ID.
+        candidate.scheduled = candidate.scheduled.filter(call => !(call.invocation !== undefined && call.id === id))
+      },
       random: (min, max) => this.random(candidate, min, max),
     }
     const attachmentContext: AttachmentContext = {
@@ -871,7 +912,7 @@ export default class ScriptEngine {
     this.assertIdle()
     if (!Number.isFinite(elapsedMs) || elapsedMs < 0) throw new ScriptError('INVALID_CLOCK', 'Invalid elapsed game time')
     return this.prepareExecution({ scriptId: 'engine:clock', line: 0 }, execution => {
-      execution.candidate.clockMs += Math.round(Math.min(elapsedMs, 250) * 8)
+      execution.candidate.clockMs = integer(execution.candidate.clockMs + Math.round(Math.min(elapsedMs, 250) * 8))
       let calls = 0
       while (true) {
         execution.candidate.scheduled.sort((a, b) => a.dueMs - b.dueMs || Number(a.id.slice(5)) - Number(b.id.slice(5)))
@@ -880,8 +921,24 @@ export default class ScriptEngine {
         if (++calls > this.maxSteps) throw new ScriptError('SCRIPT_BUDGET', 'Scheduled call budget exceeded')
         execution.candidate.scheduled.shift()
         execution.source = { scriptId: 'engine:clock', line: 0, operation: 'scheduled-object-validation' }
-        if (this.scheduledTargetDestroyed(call.invocation.triggererId, execution) || this.scheduledTargetDestroyed(call.invocation.attacheeId, execution)) continue
-        this.execute(this.invocation(call.invocation, execution.draft), execution)
+        if (call.event !== undefined) {
+          // A destroyed object may already be hidden from ordinary object
+          // lookup. Consume its saved timer using the lifecycle tombstone.
+          if (call.event.holderId === null || this.scheduledTargetDestroyed(call.event.holderId, execution)) continue
+          const event = this.hostEvent(call.event, execution.draft, execution.restoreObject)
+          execution.source = { scriptId: 'engine:clock', line: 0, operation: 'host-event:original-stock-refresh' }
+          execution.draft!.guard(() => {
+            if (typeof this.host.dispatchHostEvent !== 'function') throw new ScriptError('UNSUPPORTED_OPERATION', 'Original stock refresh dispatch is unavailable')
+            const result: unknown = this.host.dispatchHostEvent(Object.freeze(event), execution.draft!)
+            if (result !== undefined) {
+              if (result && (typeof result === 'object' || typeof result === 'function') && typeof (result as { then?: unknown }).then === 'function') void Promise.resolve(result).catch(() => {})
+              throw new ScriptError('INVALID_EFFECT', 'Host event dispatch must finish synchronously without a return value')
+            }
+          })
+        } else {
+          if (this.scheduledTargetDestroyed(call.invocation.triggererId, execution) || this.scheduledTargetDestroyed(call.invocation.attacheeId, execution)) continue
+          this.execute(this.invocation(call.invocation, execution.draft), execution)
+        }
       }
     })
   }
@@ -894,9 +951,9 @@ export default class ScriptEngine {
   }
   private validateSnapshot(document: unknown, restoreObject?: (id: string) => ScriptObject | null, draft?: ScriptTransactionDraft, attachmentIds?: ReadonlySet<string>): asserts document is ScriptSnapshot {
     validateJson(document)
-    if (!record(document) || Object.keys(document).sort().join(',') !== ['version', 'contentIdentity', 'clockMs', 'rng', 'nextCall', 'shared', 'players', 'attachments', 'data', 'off', 'scheduled'].sort().join(',') || document.version !== 1 || document.contentIdentity !== this.resolver.contentIdentity || !record(document.shared) ||
+    if (!record(document) || Object.keys(document).sort().join(',') !== ['version', 'randomProfile', 'contentIdentity', 'clockMs', 'rng', 'nextCall', 'shared', 'players', 'attachments', 'data', 'off', 'scheduled'].sort().join(',') || document.version !== 2 || document.randomProfile !== this.randomProfile || document.contentIdentity !== this.resolver.contentIdentity || !record(document.shared) ||
       !record(document.players) || !record(document.attachments) || !record(document.data) || !record(document.off) || !Array.isArray(document.scheduled)) throw new ScriptError('INVALID_SNAPSHOT', 'Invalid or incompatible script checkpoint')
-    integer(document.clockMs as number); integer(document.rng as number, 1, 0xffffffff); integer(document.nextCall as number, 1)
+    integer(document.clockMs as number); integer(document.rng as number, this.randomProfile === 'original-lcg15-v1' ? 0 : 1, 0xffffffff); integer(document.nextCall as number, 1)
     if (Object.keys(document.attachments).sort().join('\0') !== [...(attachmentIds ?? Object.keys(this.state.attachments))].sort().join('\0')) throw new ScriptError('INVALID_SNAPSHOT', 'Script checkpoint attachment identities differ from this world')
     const validateStore = (store: unknown, scope: 'shared' | 'player'): void => {
       if (!record(store) || !record(store.variables) || !record(store.flags) || !record(store.data)) throw new ScriptError('INVALID_SNAPSHOT', 'Invalid script namespace')
@@ -931,7 +988,10 @@ export default class ScriptEngine {
     if (document.scheduled.length > 4096) throw new ScriptError('INVALID_SNAPSHOT', 'Too many scheduled calls')
     for (const call of document.scheduled) {
       if (!record(call) || typeof call.id !== 'string' || !/^call:[1-9][0-9]*$/.test(call.id) || seen.has(call.id) || Number(call.id.slice(5)) >= (document.nextCall as number)) throw new ScriptError('INVALID_SNAPSHOT', 'Invalid scheduled call identity')
-      seen.add(call.id); integer(call.dueMs as number); this.invocation(call.invocation, draft, restoreObject)
+      seen.add(call.id); integer(call.dueMs as number)
+      if (Reflect.ownKeys(call).length === 3 && ['dueMs', 'event', 'id'].every(name => own(call, name))) this.hostEvent(call.event, draft, restoreObject)
+      else if (Reflect.ownKeys(call).length === 3 && ['dueMs', 'id', 'invocation'].every(name => own(call, name))) this.invocation(call.invocation, draft, restoreObject)
+      else throw new ScriptError('INVALID_SNAPSHOT', 'Invalid scheduled event shape')
     }
   }
   private transaction(execution: Execution, runDefault: boolean,

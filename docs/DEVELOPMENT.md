@@ -1,8 +1,78 @@
 # Development status
 
-Current worlds use protocol 7 and checkpoint schema 26 / rules v32. Original
+## Disk-backed temporary files
+
+Use the ignored `local-tmp/` directory for scratch and transient logs. On the
+development Linux host, `/tmp` is RAM-backed; the project directory is on disk.
+Keep this separate from Ember's existing build `tmp/` directory.
+
+```sh
+npm run local -- npm test
+npm run local -- npm run build
+npm run local -- python3 scripts/oracle/test_oracle.py
+node scripts/with-local-tmp.mts --print-temp
+```
+
+The launcher sets `TMPDIR`, `TMP`, `TEMP` and Java's `java.io.tmpdir`, including
+for child processes. The Wine and Ghidra launchers select it automatically.
+Store transient output under `local-tmp/logs/`; durable evidence stays under
+`local-data/`. Run heavy builds, full suites, Electron and Ghidra one at a time.
+
+The launcher also caps Node heaps at 2 GiB. On Linux it requires `prlimit`
+(util-linux) and limits each descendant's writable anonymous allocations to
+8 GiB, with core dumps disabled. This also covers native buffers outside the
+JavaScript heap; it is a per-process bound, not an aggregate job limit. Inspect
+an allocation failure before increasing limits or rerunning a stalled job.
+These limits do not change the already-running ChatGPT desktop application's
+environment or memory settings.
+
+Current worlds use protocol 7 and checkpoint schema 28 / rules v34. Original
 followers retain AI state 6; authored AI retains state 4. Earlier receipts and
 version references below belong to their dated source trees.
+
+## Merchant inventory runtime on October 16, 2026
+
+The source-backed merchant runtime now binds recovered inventory ART footprints,
+original item grid locations and identification to the central ownership ledger.
+NPC metadata comes from the coordinator's exact retained source-copy graph;
+prototype numbers and generated-looking handles cannot grant those permissions.
+The seven copied equipment/items stay selected in source order while a lazily
+enrolled native Gold cache can hold a separately created Gold pile.
+
+The private real-world witness transfers the stock container's original 1,143
+Gold to the copied merchant, identifies its inventory and stock, and arranges
+stock icons without changing list order, locks or traps. Native AI's selected-item
+checks still validate the bow, armor and external original Ammo cache. Same-world,
+fresh-world and prebirth rewind/replay checks preserve grid positions,
+identification and cached currency. The PC retains its original 400 Gold.
+Source items with zero magic weight adjustment use the verified native zero
+result even with nonneutral complexity; nonzero adjustments still require the
+full aptitude service. Evidence is under
+`local-data/test-results/2026-10-16-merchant-runtime/`.
+
+Script snapshots are version 2, with an explicit RNG profile and a typed saved
+host-event queue sharing script ordering, game time and transactions. This
+merchant source world opts into the original LCG; owned modules retain their
+xorshift profile. Destroyed host-event targets become null without resolving an
+already-hidden object. Stock regeneration and its native event dispatcher,
+full Gaylin dialogue, private merchant UI and purchases remain unfinished.
+This witness does not establish Wine or rendered merchant parity.
+
+The interrupted source-member test had a fixture registration error. Rendering
+its failed cyclic Entity assertion caused runaway memory use. The fixture now
+uses one combined registration batch and bounded scalar identity assertions;
+all 11 source-member cases pass individually at about 105 MiB peak RSS. The
+launcher limits described above remain enabled. Durable diagnostics are under
+`local-data/test-results/2026-10-16-memory-diagnostic/`.
+
+Verification includes strict TS7 checks for 757 authored source/declaration files,
+the production build with 2,399 original scripts and eight owned modules, a full
+2,453-case Node run, and 50 smoke-helper runtime/syntax checks. The rendered suite
+passes 118 tests / 1,017 assertions with no application errors or failed requests.
+The visible native Bates patrol check passes animation, collision, fractional
+pause, route save/load, observer agreement and host teardown. Its observer check
+now compares exact public records structurally, and `.cts` helper loading is
+tested through the native CommonJS loader. Production UI output is restored.
 
 ## Generator world integration on October 15, 2026
 

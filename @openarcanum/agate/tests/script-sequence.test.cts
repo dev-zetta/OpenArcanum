@@ -88,7 +88,10 @@ test('Unlock then Use share pending state, RNG, timers and Off but receive fresh
   assert.equal(transaction.candidate.shared.flags['test:6'], 1)
   assert.equal(transaction.candidate.attachments['door#3'].counters[0], 1)
   assert.equal(transaction.candidate.attachments['door#1'].counters[0], 2)
-  assert.deepEqual(transaction.candidate.scheduled.map(row => [row.id, row.dueMs, row.invocation.attachmentPoint, row.invocation.extraId]),
+  assert.deepEqual(transaction.candidate.scheduled.map(row => {
+    assert.ok(row.invocation)
+    return [row.id, row.dueMs, row.invocation.attachmentPoint, row.invocation.extraId]
+  }),
     [['call:1', 2000, 3, null], ['call:2', 3000, 1, 'npc']])
   assert.notEqual(transaction.candidate.rng, baseline.rng)
   transaction.commit(); assert.equal(f.writes.applied, 1); assert.equal(f.off.get('other-npc'), true)

@@ -242,7 +242,9 @@ test('schedule before destruction retains identities through checkpoints and con
       ctx.game.schedule('life:callback', 1, 0, { [field]: 'wine' }); ctx.game.destroy(ctx.extra); return flow.runDefault()
     }), callback = script('life:callback', ctx => { ctx.shared.variable(8).value++; return flow.runDefault() })
     const first = fixture([definition, callback]); first.invoke('life:seed').commit(); const saved = first.engine.snapshot()
-    assert.equal(saved.scheduled[0].invocation[field], 'wine')
+    const savedCall = saved.scheduled[0]
+    assert.ok(savedCall.invocation)
+    assert.equal(savedCall.invocation[field], 'wine')
     const fresh = fixture([definition, callback]); fresh.invoke('life:seed').commit(); fresh.engine.prepareRestore(saved).commit()
     fresh.engine.prepareAdvance(125).commit(); assert.deepEqual(fresh.engine.snapshot().scheduled, []); assert.equal(fresh.engine.snapshot().shared.variables['life:8'], undefined)
     assert.equal(fresh.rows.get('wine')!.destroyed, true)
@@ -259,7 +261,9 @@ test('destruction before enqueue normalizes only native triggerer/attachee to nu
     ctx.shared.variable(8).value++; return flow.runDefault()
   })
   const first = fixture([definition, callback]); first.invoke('life:seed').commit(); const saved = first.engine.snapshot()
-  assert.deepEqual(saved.scheduled[0].invocation, { scriptId: 'life:callback', entryLine: 0, triggererId: null, attacheeId: null, extraId: 'wine', playerId: 'wine' })
+  const savedCall = saved.scheduled[0]
+  assert.ok(savedCall.invocation)
+  assert.deepEqual(savedCall.invocation, { scriptId: 'life:callback', entryLine: 0, triggererId: null, attacheeId: null, extraId: 'wine', playerId: 'wine' })
   const fresh = fixture([definition, callback]); fresh.invoke('life:seed').commit(); fresh.engine.prepareRestore(saved).commit()
   fresh.engine.prepareAdvance(125).commit(); assert.equal(fresh.engine.snapshot().shared.variables['life:8'], 1); assert.deepEqual(fresh.engine.snapshot().scheduled, [])
 })

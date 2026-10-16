@@ -2,6 +2,8 @@ import type { WebContents } from 'electron'
 import type { Socket } from 'socket.io-client'
 'use strict'
 
+const { isDeepStrictEqual } = require('node:util') as typeof import('node:util')
+
 const fs = require('node:fs') as typeof import('node:fs')
 const { setTimeout: delay } = require('node:timers/promises') as typeof import('node:timers/promises')
 const { io } = require('socket.io-client') as typeof import('socket.io-client')
@@ -94,7 +96,7 @@ async function runFollowSmoke(contents: WebContents, { timeout = 119000, testInp
     while (Date.now() < until) {
       const snapshot = snapshots.find(value => value.revision === state.game.authority.revision)
       if (snapshot) {
-        check(JSON.stringify(snapshot.npcs) === JSON.stringify(state.game.authority.npcs) && snapshot.scriptEpoch === state.epoch &&
+        check(isDeepStrictEqual(snapshot.npcs, state.game.authority.npcs) && snapshot.scriptEpoch === state.epoch &&
           snapshot.mutationRevision === state.game.authority.mutationRevision,
           'Owner rendering and observer disagree on public NPC poses')
         check(privateMessages.length === 0 && !/"(?:intent|scores|score|blackboard|behavior|rng|program|tree|shared|players|scheduled)"\s*:/.test(JSON.stringify(snapshot)),
@@ -181,7 +183,7 @@ async function runFollowSmoke(contents: WebContents, { timeout = 119000, testInp
     check(checkpointPath && fs.existsSync(checkpointPath), 'Companion smoke checkpoint is absent')
     const checkpoint = JSON.parse(fs.readFileSync(checkpointPath!, 'utf8'))
     const savedBrain = checkpoint.ai?.maps?.[0]?.state?.brains?.find(value => value.id === PATROLLER_ID)
-    check(checkpoint.version === 27 && checkpoint.ai?.version === 2 && checkpoint.ai.maps?.[0]?.state?.version === 4 && savedBrain?.order?.kind === 'follow' && savedBrain.order.leaderId === '0',
+    check(checkpoint.version === 28 && checkpoint.ai?.version === 2 && checkpoint.ai.maps?.[0]?.state?.version === 4 && savedBrain?.order?.kind === 'follow' && savedBrain.order.leaderId === '0',
       'Checkpoint omitted the stable owner-bound follower order and leader identity')
     await delay(700)
     report.paused = await read()

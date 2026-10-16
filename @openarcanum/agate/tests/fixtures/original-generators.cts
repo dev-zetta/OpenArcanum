@@ -27,7 +27,7 @@ function native(type: string, id: number, sourceEntry: string, storage: 'prototy
     type, typeId: schema.typeId, prototypeId: storage === 'prototype' ? oid(-1) : oid(1, id), serializedId: storage === 'prototype' ? oid(1, id) : oid(2, guid), fieldCount: storage === 'prototype' ? null : Object.keys(full).length, sections, fields: full, fieldSpans: {} }
   const bytes = formats.encodeOriginalObject(input), record = formats.parseOriginalObject(bytes, { storage, sourceEntry }); return { bytes, record }
 }
-function originalGeneratorFixture(api: any) {
+function originalGeneratorFixture(api: any, options: { runtimeInventoryProfile?: boolean } = {}) {
   const files = new Map<string, Buffer>(), entities = new Map<string, any>(), world: any[] = [], jsonReads: string[] = [], byteReads: string[] = []
   const put = (path: string, input: unknown): any => { const bytes = Buffer.isBuffer(input) ? Buffer.from(input) : Buffer.from(JSON.stringify(input)); files.set(path, bytes); return { path, sha256: hash(bytes) } }
   const prototypeIds = [17139, 8159, 6117, 10079, 11079, 11106, 7058], types = ['Npc', 'Armor', 'Weapon', 'Food', 'Scroll', 'Scroll', 'Ammo'], childProtos = [8159, 6117, 10079, 10079, 11079, 11106, 7058]
@@ -43,7 +43,8 @@ function originalGeneratorFixture(api: any) {
   }
   const resolveArt = (id: number) => visuals.get(id >>> 0), proto = new Map<number, any>(), prototypes: any[] = []
   const makePrototype = (id: number, type: string) => {
-    const source = native(type, id, `owned/${id}.pro`, 'prototype', { CURRENT_AID: type === 'Npc' ? 603987968 : 0x60000000, ITEM_INV_AID: 0x60001000 })
+    const source = native(type, id, `owned/${id}.pro`, 'prototype', { CURRENT_AID: type === 'Npc' ? 603987968 : 0x60000000, ITEM_INV_AID: 0x60001000,
+      ...(options.runtimeInventoryProfile && type === 'Ammo' ? { ITEM_WEIGHT: 4 } : {}) })
     const projected = formats.projectOriginalEntity(source.record, source.record, { mapName: mapId, prototype: true, resolveArt }); proto.set(id, source.record)
     const descriptor = { prototypeId: id, source: put(`source/${id}.pro`, source.bytes), facts: put(`facts/${id}.json`, source.record), runtime: put(`Prototypes/${type}/${id}.json`, projected.document) }; return descriptor
   }
@@ -70,7 +71,9 @@ function originalGeneratorFixture(api: any) {
   const location = { kind: 'int64', low: 12, high: 10 }
   makeMember(0, 17139, 'Npc', { CURRENT_AID: 612376608, LOCATION: location, FLAGS: 0x404032, NPC_FLAGS: 6815810, NPC_GENERATOR_DATA: -1200603008, CRITTER_AUTO_LEVEL_SCHEME: 92, CRITTER_INVENTORY_NUM: 7, CRITTER_INVENTORY_SOURCE: 0,
     CRITTER_INVENTORY_LIST_IDX: sparse(24, childProtos.map((_, slot) => ({ slot, bytes: formats.encodeOriginalObjectId(oid(2, ids[slot + 1]!)) }))), CRITTER_ARROWS: oid(2, ids[7]!), NPC_SUBSTITUTE_INVENTORY: oid(2, ids[9]!), SCRIPTS_IDX: sparse(12, [{ slot: 9, bytes: script }, { slot: 35, bytes: removed }]) })
-  for (const [slot, id] of childProtos.entries()) makeMember(slot + 1, id, types[prototypeIds.indexOf(id)]!, { LOCATION: location, FLAGS: 0x1434, ITEM_PARENT: oid(2, ids[0]!), ITEM_INV_LOCATION: slot === 0 ? 1006 : slot === 1 ? 1004 : slot - 2 })
+  for (const [slot, id] of childProtos.entries()) makeMember(slot + 1, id, types[prototypeIds.indexOf(id)]!, { LOCATION: location, FLAGS: 0x1434, ITEM_PARENT: oid(2, ids[0]!),
+    ITEM_INV_LOCATION: slot === 0 ? 1006 : slot === 1 ? 1004 : (slot - 2) * (options.runtimeInventoryProfile ? 2 : 1),
+    ...(options.runtimeInventoryProfile && slot === 6 ? { AMMO_QUANTITY: 20 } : {}) })
   const quarantinePrototype = makePrototype(6049, 'Weapon'), quarantine = makeMember(8, 6049, 'Weapon', { LOCATION: location, FLAGS: 0x1434, ITEM_PARENT: oid(2, ids[0]!), ITEM_INV_LOCATION: 1004 })
   world.push({ sourcePath: stockId, mapId, type: 'Container', prototype: 1000, role: 'source' })
   const sector = Buffer.concat([Buffer.alloc(4), Buffer.alloc(4096 * 4), Buffer.from([1, 0, 0, 0]), Buffer.from([4, 0, 0xaa, 0]), Buffer.alloc(4 + 12 + 24 + 512 + 4)])

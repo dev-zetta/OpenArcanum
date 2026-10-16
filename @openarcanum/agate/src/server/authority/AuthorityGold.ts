@@ -191,6 +191,15 @@ export default class AuthorityGold {
     return this.selected(id, draft)?.quantity ?? 0
   }
 
+  /** Read an explicitly enrolled critter cache without enrolling a recipient
+   * or repairing a missing handle by searching its inventory. */
+  recipientPile(id: string, draft?: ScriptTransactionDraft): OriginalGoldPile | null | undefined {
+    objectId(id); id = this.ownerId(id)
+    const candidate = draft ? this.candidates.get(draft) : undefined
+    if (!(candidate?.cacheOwners ?? this.cacheOwners).has(id)) return undefined
+    return this.selected(id, draft)
+  }
+
   /** Undefined means unrelated content; retained inactive births are hidden
    * from host object lookup while their stable instances remain allocated. */
   isActive(id: string, draft?: ScriptTransactionDraft): boolean | undefined {

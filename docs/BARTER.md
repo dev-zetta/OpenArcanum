@@ -128,7 +128,7 @@ repair null values. The converter preserves omitted and explicit null fields;
 explicit handles resolve through the original object/ownership graph. Invalid
 or contradictory references reject under the import policy.
 
-Checkpoint schema27/rules v33 stores currency births, quantities, cached handles
+Checkpoint schema28/rules v34 stores currency births, quantities, cached handles
 and an allocator alongside the sole ownership parent/list/tombstone partition.
 Its immutable `originalStartup` marker records opt-in initialization provenance;
 restoration validates it and never grants starting money or clothing again.
@@ -152,7 +152,7 @@ Human male/background 0 startup PC, using source-checked templates and raw ART
 metadata. That startup binding manages only the PC cache. The currency kernel
 also supports explicit, source-attested lazy NPC enrollment through
 `stageRecipient`; reads never enroll unrelated NPCs. A production merchant
-binding still needs the full reviewed inventory/grid profile. The carried starting suit
+binding can opt into the source inventory/grid profile described below. The carried starting suit
 has weight-only admission without equip, appearance or transfer permissions.
 Source Gold is weight0; quantities are never a second wallet balance. See the
 [owned currency workshop](../examples/economy-workshop/README.md).
@@ -170,6 +170,27 @@ the complete registration/ownership/currency group before undoing any member;
 ScriptEngine performs all declared rollback preflights before shared state or
 RNG can rewind. A stale reference in that group leaves the committed state intact.
 
+## Source merchant inventory binding
+
+`rules/OriginalMerchantInventory.json` opts into the recovered stock and copied
+item definitions. Its runtime host binds the 28 fixed stock allocations and seven
+exact copied children to source ART footprints, original icon positions and item
+flags. The original seven selected NPC items stay in order; one separately born
+native Gold pile can extend that inventory through an explicitly enrolled cache.
+Identification and ordinary stock arrangement share the central ownership writer.
+Worn/hotkey positions keep their original identities. Source field changes reject
+both stale apply and rollback before other state or RNG rewinds.
+
+The original-source headless authority witness sweeps all 1,143 stock Gold to the
+copied merchant, identifies current merchant/stock items, arranges stock, checks
+native AI's bow/armor/external Ammo selection and restores same/fresh/prebirth
+checkpoints. Locks, traps, owner-list order and the PC's 400 Gold stay intact.
+Native zero magic-weight adjustment is verified, including nonneutral complexity;
+nonzero adjustments need the full aptitude service. This is no permission to move
+arbitrary source stock or change the seven selected NPC items, and does not admit
+the full merchant dialogue or purchase UI. Evidence is in
+`local-data/test-results/2026-10-16-merchant-runtime/`.
+
 ## Runtime work still required
 
 - Extend the [bounded generator/native AI integration](ORIGINAL_GENERATORS.md#bounded-native-npc-ai)
@@ -177,8 +198,10 @@ RNG can rewind. A stale reference in that group leaves the committed state intac
   current-source near-route witness and ordinary interior entry/visible-frame
   acceptance. Unsupported native branches still fault explicitly; the generated
   NPC is not yet a complete merchant conversation/trade participant.
-- Bind effective item weight, footprint, effects, current reaction and Haggle
-  services, original transfer hooks and trade reaction effects.
+- Extend the recovered footprint and zero-adjustment weight profile with full
+  aptitude/effects, current reaction and Haggle services, original transfer hooks
+  and trade reaction effects. Implement native item transfer beyond the approved
+  Gold sweep, including changes to selected NPC equipment.
 - Bind the [source merchant opening/close kernel](ORIGINAL_MERCHANT_OPEN.md),
   private server-owned trade sessions, stale-offer checks, atomic buying and
   observer privacy. Native shop close returns to the world; it does not resume

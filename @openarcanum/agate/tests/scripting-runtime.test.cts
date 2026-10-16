@@ -357,6 +357,7 @@ test('original delayed calls use fresh template state and SAP_USE while authored
   f.engine.registerAttachment('door:heartbeat', { scriptId: 'test:heartbeat-timer', counters: [99, 0, 0, 0] })
   f.invoke('test:heartbeat-timer', { attachmentId: 'door:heartbeat', attachmentPoint: 19, extraId: 'npc' }).commit()
   const queue = f.engine.snapshot().scheduled
+  assert.ok('invocation' in queue[0]); assert.ok('invocation' in queue[1])
   assert.equal(queue[0].invocation.attachmentPoint, 1); assert.equal(queue[0].invocation.extraId, null)
   assert.equal(queue[0].invocation.attachmentId, undefined)
   assert.equal(queue[1].invocation.attachmentPoint, 19); assert.equal(queue[1].invocation.extraId, 'npc')

@@ -2,6 +2,8 @@ import type { WebContents } from 'electron'
 import type { Socket } from 'socket.io-client'
 'use strict'
 
+const { isDeepStrictEqual } = require('node:util') as typeof import('node:util')
+
 const fs = require('node:fs') as typeof import('node:fs')
 const { setTimeout: delay } = require('node:timers/promises') as typeof import('node:timers/promises')
 const { io } = require('socket.io-client') as typeof import('socket.io-client')
@@ -94,7 +96,7 @@ async function runAiSmoke(contents: WebContents, { timeout = 119000, testInput =
     while (Date.now() < until) {
       const snapshot = snapshots.find(value => value.revision === state.game.authority.revision)
       if (snapshot) {
-        check(JSON.stringify(snapshot.npcs) === JSON.stringify(state.game.authority.npcs) && snapshot.scriptEpoch === state.epoch &&
+        check(isDeepStrictEqual(snapshot.npcs, state.game.authority.npcs) && snapshot.scriptEpoch === state.epoch &&
           snapshot.mutationRevision === state.game.authority.mutationRevision,
           'Owner rendering and observer disagree on public NPC poses')
         check(privateMessages.length === 0 && !/"(?:intent|scores|score|blackboard|behavior|rng|program|tree|shared|players|scheduled)"\s*:/.test(JSON.stringify(snapshot)),
@@ -146,7 +148,7 @@ async function runAiSmoke(contents: WebContents, { timeout = 119000, testInput =
     const savedPose = report.saved.npc, savedEpoch = report.saved.epoch
     check(checkpointPath && fs.existsSync(checkpointPath), 'AI smoke did not create its isolated checkpoint')
     const checkpoint = JSON.parse(fs.readFileSync(checkpointPath!, 'utf8'))
-    check(checkpoint.version === 27 && checkpoint.ai?.version === 2 && checkpoint.ai.maps?.[0]?.state?.version === 4, 'Checkpoint omitted versioned authoritative AI state')
+    check(checkpoint.version === 28 && checkpoint.ai?.version === 2 && checkpoint.ai.maps?.[0]?.state?.version === 4, 'Checkpoint omitted versioned authoritative AI state')
     report.resumed = await action('resume')
     report.advanced = await waitFor(state => JSON.stringify(state.npc.location) !== JSON.stringify(savedPose.location), 'Resumed NPC never advanced beyond its saved tile')
     collision(report.advanced)

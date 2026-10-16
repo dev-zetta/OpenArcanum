@@ -8,6 +8,11 @@ const {parse} = require('@babel/parser') as typeof import('@babel/parser')
 const {VISITOR_KEYS} = require('@babel/types') as typeof import('@babel/types')
 
 for (const name of fs.readdirSync(__dirname).filter(name => name.endsWith('-smoke.cts'))) {
+  test(`${name} loads through the native CommonJS TypeScript loader`, () => {
+    // main.cts requires these source files directly. A successful desktop
+    // compilation does not prove that native .cts loading accepts value imports.
+    assert.doesNotThrow(() => require(path.join(__dirname, name)))
+  })
   test(`${name} sends JavaScript syntax to the renderer`, () => {
     const ast = parse(fs.readFileSync(path.join(__dirname, name), 'utf8'), {
       sourceType: 'unambiguous', plugins: ['typescript']
