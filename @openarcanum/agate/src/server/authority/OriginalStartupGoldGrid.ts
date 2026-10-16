@@ -14,7 +14,7 @@ export function originalStartupGoldGrid(startup: OriginalStartupContent, ownersh
   const unsupported = (detail: string): never => { throw new Error(`Original startup Gold grid: ${detail}`) }
   const shape = (entity: ItemEntity) => {
     const template = entity.base.prototype === 9076 ? templates.gold : entity.base.prototype === 8069 ? templates.clothing : entity.base.prototype === 8130 ? templates.fallbackClothing : undefined
-    if (!template || !originalStartingInventoryEcsItemMatches(entity, template)) return unsupported('item has no reviewed source footprint')
+    if (!template || !originalStartingInventoryEcsItemMatches(entity, template, ownership.itemFlagsForIdentity(entity))) return unsupported('item has no reviewed source footprint')
     return template.footprint
   }
   const weight = (entity: ItemEntity) => {

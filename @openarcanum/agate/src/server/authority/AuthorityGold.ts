@@ -23,6 +23,11 @@ interface AuthorityGoldCommonOptions {
   /** Optional explicit managed critter-cache partition. Other original NPC
    * caches remain untouched and cannot be queried through this service. */
   readonly cacheOwnerIds?: readonly string[]
+  /** Explicit source-lineage attestation for lazy generated NPC enrollment.
+   * The optional universe is the complete prepared checkpoint ownership set.
+   * This callback must finish synchronously and prove original null Gold cache;
+   * it must not repair, scan inventories, or mutate authoritative state. */
+  reviewAdditionalRecipient?(entity: AuthorityEntity, candidateUniverse?: GoldOwnershipUniverse): void
   readonly lifecycle: () => ScriptItemLifecycle
   invokeHook(point: 4 | 21 | 32, itemId: string, triggererId: string, extraId: string | null,
     draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): boolean
@@ -59,7 +64,9 @@ export interface PreparedGoldRestoreResources {
 }
 interface BirthRecord { readonly declaration: GoldBirth; readonly record: ItemRecord; readonly allocation?: StagedEntityAllocation }
 interface Proof { readonly base: ItemEntity['base']; readonly item: ItemEntity['item']; readonly gold: NonNullable<ItemEntity['gold']>; readonly spell: ItemEntity['spell']; readonly itemFlags: object; readonly flags: string; readonly fields: string; readonly baseFlags: string }
+interface RecipientProof { readonly entity: AuthorityEntity; readonly id: string; readonly ecsId: string; readonly base: AuthorityEntity['base']; readonly prototype: number; readonly critter: AuthorityEntity['critter']; readonly npc: AuthorityEntity['npc'] }
 interface Candidate {
+  recipients: ReadonlySet<string>; cacheOwners: ReadonlyMap<string, AuthorityEntity>; recipientUniverse?: GoldOwnershipUniverse; recipientChecks: (() => void)[]
   quantities: Map<string, number>; caches: Map<string, string | null>; births: Map<string, BirthRecord>; retained: Map<string, BirthRecord>; allocator: number
   allocations: StagedEntityAllocation[]; ownership: OwnershipTransaction; registration?: PreparedGoldRestore['registration']; currency?: OwnershipTransaction; sealed: boolean; applied: boolean
 }
@@ -80,8 +87,11 @@ export default class AuthorityGold {
   readonly ownership: InventoryOwnership
   private readonly proofs = new Map<ItemEntity, Proof>()
   private readonly fixed = new Map<string, ItemRecord>()
-  private readonly cacheOwners = new Map<string, AuthorityEntity>()
-  private readonly recipients: ReadonlySet<string>
+  private cacheOwners: ReadonlyMap<string, AuthorityEntity> = new Map()
+  private recipients: ReadonlySet<string>
+  private readonly fixedCacheOwners = new Map<string, AuthorityEntity>()
+  private readonly fixedRecipients: ReadonlySet<string>
+  private readonly recipientProofs = new WeakMap<AuthorityEntity, RecipientProof>()
   private readonly candidates = new WeakMap<ScriptTransactionDraft, Candidate>()
   private readonly pending = new Set<Candidate>()
   private readonly restoreDiscards = new Set<() => void>()
@@ -102,7 +112,9 @@ export default class AuthorityGold {
       const owner = this.ownership.owners.get(id)
       return !owner || !['Pc', 'Npc'].includes(owner.entity.base.type) || !Object.hasOwn(owner.component, 'goldId')
     }) || options.recipientIds.some(id => ['Pc', 'Npc'].includes(this.ownership.owners.get(id)!.entity.base.type) && !cacheIds.includes(id)))) fail('invalid explicit Gold cache owner partition')
+    if (options.reviewAdditionalRecipient !== undefined && (!original || typeof options.reviewAdditionalRecipient !== 'function' || cacheIds === undefined)) fail('additional recipient review requires an explicit original cache partition')
     this.recipients = new Set(options.recipientIds)
+    this.fixedRecipients = this.recipients
     for (const id of options.existingIds) {
       objectId(id); const record = this.ownership.items.get(id)
       if (!record) fail('approved initial pile is missing')
@@ -117,26 +129,27 @@ export default class AuthorityGold {
       if (options.originalGrid.validateOwnership(snapshot, records) !== undefined) fail('original grid validation must finish synchronously')
     })
     for (const [id, owner] of this.ownership.owners) if ((!cacheIds || cacheIds.includes(id)) && ['Pc', 'Npc'].includes(owner.entity.base.type) && Object.hasOwn(owner.component, 'goldId')) {
-      this.cacheOwners.set(id, owner.entity)
+      this.fixedCacheOwners.set(id, owner.entity)
     }
+    this.cacheOwners = new Map(this.fixedCacheOwners)
     this.validateCurrent()
   }
 
   private capture(entity: ItemEntity): void {
-    if (entity.base.type !== 'Gold' || entity.base.prototype !== 9076 || !entity.gold || !entity.item.flags || [...entity.item.flags].length ||
+    if (entity.base.type !== 'Gold' || entity.base.prototype !== 9076 || !entity.gold || !entity.item.flags || this.ownership.itemFlagsForIdentity(entity).length ||
       (entity.item.magicTechComplexity !== undefined && entity.item.magicTechComplexity !== 0) ||
       (entity.item.magicWeightAdj !== undefined && entity.item.magicWeightAdj !== 0) ||
       ['manaStore', 'spellManaStore', 'aiAction', 'discipline'].some(key => { const value = (entity.item as unknown as Record<string, unknown>)[key]; return value !== undefined && value !== 0 }) ||
       entity.spell && [...entity.spell.flags].length) fail('unreviewed Gold component/effects')
     quantity(entity.gold.quantity)
     this.proofs.set(entity, { base: entity.base, item: entity.item, gold: entity.gold, spell: entity.spell, itemFlags: entity.item.flags,
-      flags: JSON.stringify([...entity.item.flags]), fields: fields(entity), baseFlags: JSON.stringify([...entity.base.flags].filter(flag => !['Inventory', 'Destroyed'].includes(flag))) })
+      flags: JSON.stringify(this.ownership.itemFlagsForIdentity(entity)), fields: fields(entity), baseFlags: JSON.stringify([...entity.base.flags].filter(flag => !['Inventory', 'Destroyed'].includes(flag))) })
   }
 
   reviewGold(entity: ItemEntity): boolean {
     const proof = this.proofs.get(entity)
     return !!proof && entity.base === proof.base && entity.item === proof.item && entity.gold === proof.gold && entity.spell === proof.spell &&
-      entity.item.flags === proof.itemFlags && JSON.stringify([...entity.item.flags]) === proof.flags && fields(entity) === proof.fields &&
+      entity.item.flags === proof.itemFlags && JSON.stringify(this.ownership.itemFlagsForIdentity(entity)) === proof.flags && fields(entity) === proof.fields &&
       JSON.stringify([...entity.base.flags].filter(flag => !['Inventory', 'Destroyed'].includes(flag))) === proof.baseFlags
   }
 
@@ -161,7 +174,7 @@ export default class AuthorityGold {
       const first = this.ownership.ownedEntries(id, draft).find(row => this.ownership.itemView(row.id, draft)?.entity.base.type === 'Gold' && this.ownership.itemView(row.id, draft)?.entity.base.prototype === 9076)
       pileId = first?.id ?? null
     } else {
-      if (!this.cacheOwners.has(id)) fail('critter Gold cache is unknown')
+      if (!(candidate?.cacheOwners ?? this.cacheOwners).has(id)) fail('critter Gold cache is unknown')
       pileId = this.cacheValue(id, candidate)
     }
     if (pileId === null) return null
@@ -189,11 +202,64 @@ export default class AuthorityGold {
 
   hasPendingRegistrations(draft: ScriptTransactionDraft): boolean { return !!this.candidates.get(draft)?.allocations.length }
 
+  private reviewRecipient(entity: AuthorityEntity, universe?: GoldOwnershipUniverse): RecipientProof {
+    const owners = universe?.owners ?? this.ownership.owners
+    if (!this.options.reviewAdditionalRecipient || this.options.insertionProfile !== 'original-grid-v1' ||
+      entity.base.type !== 'Npc' || !entity.npc || !entity.critter || entity.sourcePath !== entity.id ||
+      owners.get(entity.sourcePath)?.entity !== entity || owners.get(entity.sourcePath)?.component !== entity.critter ||
+      !sameAuthorityWorld(this.ownership.bindingMap, entity.map) || !Object.hasOwn(entity.critter, 'goldId')) fail('unreviewed additional Gold recipient')
+    const reviewed: unknown = this.options.reviewAdditionalRecipient(entity, universe)
+    if (reviewed !== undefined) {
+      if (reviewed && (typeof reviewed === 'object' || typeof reviewed === 'function') && typeof (reviewed as { then?: unknown }).then === 'function') void Promise.resolve(reviewed).catch(() => {})
+      fail('recipient review must finish synchronously')
+    }
+    let proof = this.recipientProofs.get(entity)
+    if (!proof) {
+      proof = { entity, id: entity.sourcePath, ecsId: entity.id, base: entity.base, prototype: entity.base.prototype, critter: entity.critter, npc: entity.npc }
+      this.recipientProofs.set(entity, proof)
+    }
+    this.checkRecipient(proof)
+    return proof
+  }
+
+  private checkRecipient(proof: RecipientProof): void {
+    const entity = proof.entity
+    if (entity.id !== proof.ecsId || entity.sourcePath !== proof.id || entity.base !== proof.base || entity.base.prototype !== proof.prototype ||
+      entity.base.type !== 'Npc' || entity.critter !== proof.critter || entity.npc !== proof.npc || !Object.hasOwn(entity.critter!, 'goldId')) fail('additional Gold recipient identity changed')
+  }
+
+  /** Enrollment is explicit and lazy. A source null cache never acquires funds
+   * by scanning inventory, and ordinary currency reads cannot grant access. */
+  stageRecipient(id: string, draft: ScriptTransactionDraft): void {
+    draft.guard(() => {
+      objectId(id); id = this.ownerId(id)
+      const candidate = this.candidate(draft)
+      if (candidate.recipients.has(id) && candidate.cacheOwners.has(id)) {
+        if (!this.fixedCacheOwners.has(id)) this.reviewRecipient(candidate.cacheOwners.get(id)!)
+        return
+      }
+      const entity = this.ownership.owners.get(id)?.entity
+      if (!entity || entity.map.entityManager.entities.get(entity.id) !== entity) fail('additional Gold recipient is not a registered active owner')
+      this.reviewRecipient(entity)
+      if (entity.critter!.goldId !== null) fail('additional Gold recipient must start with an exact null cache')
+      candidate.recipients = new Set([...candidate.recipients, id])
+      candidate.cacheOwners = new Map([...candidate.cacheOwners, [id, entity]])
+      candidate.caches.set(id, null)
+      const map = entity.map, registry = map.entityManager.entities, location = entity.base.location, at = position(entity), offset = entity.base.offset,
+        offsets = offset ? [offset.x, offset.y] : null
+      candidate.recipientChecks.push(() => {
+        if (entity.map !== map || map.entityManager.entities !== registry || registry.get(entity.id) !== entity || entity.base.location !== location ||
+          position(entity).some((value, index) => value !== at[index]) || entity.base.offset !== offset || offset && (offset.x !== offsets![0] || offset.y !== offsets![1])) fail('additional Gold recipient pose/registry changed')
+      })
+      this.ownership.stageOriginalGoldRecipient(id, draft)
+    })
+  }
+
   private candidate(draft: ScriptTransactionDraft): Candidate {
     let candidate = this.candidates.get(draft)
     if (candidate) { if (candidate.sealed) fail('currency draft sealed'); return candidate }
     this.validateCurrent()
-    candidate = { quantities: new Map([...this.records()].map(([id, record]) => [id, record.entity.gold!.quantity])),
+    candidate = { recipients: new Set(this.recipients), cacheOwners: new Map(this.cacheOwners), recipientChecks: [], quantities: new Map([...this.records()].map(([id, record]) => [id, record.entity.gold!.quantity])),
       caches: new Map([...this.cacheOwners].map(([id]) => [id, this.cacheValue(id)])), births: new Map(this.births), retained: new Map(this.retained), allocator: this.allocator,
       allocations: [], ownership: this.ownership.coordinateGoldDraft(draft), sealed: false, applied: false }
     this.candidates.set(draft, candidate)
@@ -219,6 +285,7 @@ export default class AuthorityGold {
     }
     draft.enlist({ apply: () => {
       if (!pending.sealed || !pending.currency || !pending.registration) fail('currency draft not finalized')
+      for (const check of pending.recipientChecks) check()
       pending.registration.preflight()
       try {
         pending.registration.apply(); registrationApplied = true
@@ -239,7 +306,7 @@ export default class AuthorityGold {
 
   private create(amount: number, ownerId: string, draft: ScriptTransactionDraft): string {
     quantity(amount); const candidate = this.candidate(draft), owner = this.ownership.owners.get(ownerId)
-    if (!owner || !this.recipients.has(ownerId) || candidate.births.size >= MAX_BIRTHS) fail('Gold recipient has no declared owned insertion profile or birth limit is unavailable')
+    if (!owner || !candidate.recipients.has(ownerId) || candidate.births.size >= MAX_BIRTHS) fail('Gold recipient has no declared owned insertion profile or birth limit is unavailable')
     const map = owner.entity.map, location = position(owner.entity), mapId = authorityMapId(map)
     if (!mapId || !map.getTile(...location)?.type) fail('Gold recipient geometry unavailable')
     // Exact replay of an older allocator reuses the retained instance only
@@ -279,7 +346,7 @@ export default class AuthorityGold {
       checkRemove: () => fail('created Gold unexpectedly became held before Get'),
       checkInsert: (_item, recipient) => {
         const owner = this.ownership.owners.get(recipient)
-        if (!owner || !this.recipients.has(recipient)) return { code: 2 }
+        if (!owner || !candidate.recipients.has(recipient)) return { code: 2 }
         if (this.options.insertionProfile === 'original-grid-v1') {
           const source = this.options.originalGrid.insertionHost(id, recipient, draft)
           if (!source || source.itemId !== id || source.itemType !== 'Gold' || source.holderType !== owner.entity.base.type) fail('original Gold insertion source identity changed')
@@ -309,7 +376,7 @@ export default class AuthorityGold {
         if (this.options.insertionProfile === 'original-grid-v1') {
           this.ownership.stageGoldTransfer(item, recipient, this.ownership.ownedEntries(recipient, draft).length, draft, slot)
         } else this.ownership.stageGoldTransfer(item, recipient, slot, draft)
-        if (this.cacheOwners.has(recipient)) candidate.caches.set(recipient, item)
+        if (candidate.cacheOwners.has(recipient)) candidate.caches.set(recipient, item)
         if (this.options.insertionProfile === 'original-grid-v1' && this.ownership.owners.get(recipient)?.entity.base.type === 'Npc' &&
           this.options.originalGrid.stageNpcCheckWield(recipient, draft, invocation) !== undefined) fail('NPC insertion maintenance must finish synchronously')
         const result = this.options.invokeHook(21, item, recipient, null, draft, invocation)
@@ -356,27 +423,43 @@ export default class AuthorityGold {
   finalizeDraft(draft: ScriptTransactionDraft): void {
     const candidate = this.candidates.get(draft)
     if (!candidate || candidate.sealed) return
+    for (const check of candidate.recipientChecks) check()
     const changed = [...candidate.quantities].some(([id, value]) => this.records().get(id)?.entity.gold?.quantity !== value) ||
-      [...candidate.caches].some(([id, value]) => this.cacheValue(id) !== value) || candidate.births.size !== this.births.size
+      [...candidate.caches].some(([id, value]) => !this.cacheOwners.has(id) || this.cacheValue(id) !== value) || candidate.births.size !== this.births.size
     if (changed) this.ownership.markGoldInventoryChanged(draft)
     candidate.registration = candidate.allocations.length ? this.options.factory.prepareStagedEntities(candidate.allocations) : noRegistration()
     candidate.currency = this.currencyTransaction(candidate)
     candidate.sealed = true
   }
 
-  private currencyTransaction(candidate: Pick<Candidate, 'quantities' | 'caches' | 'births' | 'retained' | 'allocator'>): OwnershipTransaction {
+  private currencyTransaction(candidate: Pick<Candidate, 'quantities' | 'caches' | 'births' | 'retained' | 'allocator' | 'recipients' | 'cacheOwners' | 'recipientUniverse'>): OwnershipTransaction {
     const writes: OwnWrite[] = [], records = this.records(candidate as Candidate)
     const identities = [...records].map(([id, record]) => ({ id, record, ecsId: record.entity.id }))
-    const owners = [...this.cacheOwners].map(([id, entity]) => ({ id, entity, component: entity.critter }))
+    const allOwners = new Map([...this.cacheOwners, ...candidate.cacheOwners])
+    const owners = [...allOwners].map(([id, entity]) => ({ id, entity, base: entity.base, prototype: entity.base.prototype, ecsId: entity.id, component: entity.critter, npc: entity.npc }))
     for (const [id, value] of candidate.quantities) { const record = records.get(id); if (!record || !this.reviewGold(record.entity)) fail('unknown Gold quantity'); quantity(value); writes.push([record.entity.gold!, 'quantity', value]) }
-    for (const [id, value] of candidate.caches) { const owner = this.cacheOwners.get(id); if (!owner?.critter) fail('unknown Gold cache owner'); writes.push([owner.critter, 'goldId', value]) }
-    writes.push([this, 'births', candidate.births], [this, 'retained', candidate.retained], [this, 'allocator', candidate.allocator])
+    for (const [id, owner] of allOwners) {
+      if (!owner.critter) fail('unknown Gold cache owner')
+      writes.push([owner.critter, 'goldId', candidate.caches.get(id) ?? null])
+    }
+    writes.push([this, 'births', candidate.births], [this, 'retained', candidate.retained], [this, 'allocator', candidate.allocator],
+      [this, 'recipients', candidate.recipients], [this, 'cacheOwners', candidate.cacheOwners])
+    const checkOwners = () => {
+      for (const { id, entity, base, prototype, ecsId, component, npc } of owners) {
+        if (entity.id !== ecsId || entity.sourcePath !== id || entity.base !== base || entity.base.prototype !== prototype || entity.critter !== component || entity.npc !== npc ||
+          !sameAuthorityWorld(this.ownership.bindingMap, entity.map) || entity.map.entityManager.entities.get(ecsId) !== entity) fail('Gold cache owner identity changed')
+        if (candidate.cacheOwners.has(id) && this.ownership.owners.get(id)?.component !== component) fail('Gold cache owner is not in the active ownership partition')
+        if (!this.fixedCacheOwners.has(id)) {
+          this.checkRecipient(this.recipientProofs.get(entity) ?? fail('missing additional recipient proof'))
+          if (candidate.cacheOwners.has(id)) this.reviewRecipient(entity, candidate.recipientUniverse)
+        }
+      }
+    }
     return prepareExactWrites(writes, () => {
       for (const { id, record, ecsId } of identities) if (!this.reviewGold(record.entity) || record.entity.id !== ecsId || record.entity.sourcePath !== id ||
         !sameAuthorityWorld(this.ownership.bindingMap, record.entity.map) || record.entity.map.entityManager.entities.get(ecsId) !== record.entity) fail('Gold component identity changed')
-      for (const { id, entity, component } of owners) if (entity.critter !== component || this.ownership.owners.get(id)?.component !== component ||
-        entity.map.entityManager.entities.get(entity.id) !== entity) fail('Gold cache owner identity changed')
-    }, () => this.validateCurrent())
+      checkOwners()
+    }, () => { checkOwners(); this.validateCurrent() })
   }
 
   validateCurrent(): void {
@@ -385,7 +468,10 @@ export default class AuthorityGold {
       if (!this.reviewGold(record.entity) || this.ownership.items.get(id) !== record || record.entity.map.entityManager.entities.get(record.entity.id) !== record.entity) fail('Gold instance identity changed')
       quantity(record.entity.gold!.quantity)
     }
-    for (const id of this.cacheOwners.keys()) this.selected(id)
+    for (const [id, entity] of this.cacheOwners) {
+      if (!this.fixedCacheOwners.has(id)) { this.checkRecipient(this.recipientProofs.get(entity) ?? fail('missing additional recipient proof')); this.reviewRecipient(entity) }
+      this.selected(id)
+    }
     for (const [id, birth] of this.retained) if (!this.births.has(id)) {
       const entity = birth.record.entity as ItemEntity & { authorityGoldActive?: boolean }
       if (!this.reviewGold(entity) || entity.sourcePath !== id || entity.map.entityManager.entities.get(entity.id) !== entity ||
@@ -446,15 +532,15 @@ export default class AuthorityGold {
       }
       if (quantities.size !== records.size) fail('omitted Gold quantity')
       for (const row of value.caches) {
-        if (!exactKeys(row, ['id', 'goldId']) || typeof row.id !== 'string' || !this.cacheOwners.has(row.id) || caches.has(row.id)) fail('invalid Gold cache set')
+        if (!exactKeys(row, ['id', 'goldId']) || typeof row.id !== 'string' || caches.has(row.id)) fail('invalid Gold cache set')
+        objectId(row.id)
         if (row.goldId !== null) {
           if (typeof row.goldId !== 'string' || !records.has(row.goldId) || ownership.destroyed.some(item => item.id === row.goldId) ||
             ownership.items.find(item => item.id === row.goldId)?.parent !== row.id || ownership.owners.find(owner => owner.id === row.id)?.items.filter(item => item.id === row.goldId).length !== 1) fail('saved cached Gold is not reciprocally owned')
         }
         caches.set(row.id, row.goldId as string | null)
       }
-      if (caches.size !== this.cacheOwners.size) fail('omitted Gold cache owner')
-      const state = { quantities, caches, births, retained, allocator: value.allocator }
+      if ([...this.fixedCacheOwners.keys()].some(id => !caches.has(id))) fail('omitted Gold cache owner')
       const changed = JSON.stringify({ quantities: [...quantities], caches: [...caches], births: [...births.keys()] }) !== JSON.stringify({ quantities: [...this.records()].map(([id, record]) => [id, record.entity.gold!.quantity]), caches: [...this.cacheOwners].map(([id]) => [id, this.cacheValue(id)]), births: [...this.births.keys()] })
       let consumed = false
       const getObject: PreparedGoldRestore['getObject'] = id => {
@@ -470,6 +556,17 @@ export default class AuthorityGold {
           consumed = true
           try {
             this.validateCurrent()
+            const cacheOwners = new Map(this.fixedCacheOwners), recipients = new Set(this.fixedRecipients)
+            for (const id of caches.keys()) if (!this.fixedCacheOwners.has(id)) {
+              const entity = (baseUniverse?.owners ?? this.ownership.owners).get(id)?.entity
+              if (!entity) fail('saved additional Gold recipient is not an active owner')
+              this.reviewRecipient(entity, baseUniverse)
+              // A fresh/pending source copy must still expose its initial null
+              // cache. Existing enrolled copies may currently own another pile.
+              if (!this.cacheOwners.has(id) && entity.critter!.goldId !== null) fail('saved additional recipient has an unreviewed existing cache')
+              cacheOwners.set(id, entity); recipients.add(id)
+            }
+            const state = { quantities, caches, births, retained, allocator: value.allocator as number, cacheOwners, recipients, recipientUniverse: baseUniverse }
             for (const [id] of births) {
               const item = ownership.items.find(row => row?.id === id)
               if (!item) fail('born Gold is omitted from ownership')
@@ -477,12 +574,12 @@ export default class AuthorityGold {
                 const owner = (baseUniverse?.owners ?? this.ownership.owners).get(item.parent), type = owner?.entity.base.type
                 const entries = ownership.owners.find(row => row?.id === item.parent)?.items
                 const entry = Array.isArray(entries) ? entries.find(row => row?.id === id) : undefined
-                if (!this.recipients.has(item.parent) || !(this.options.insertionProfile === 'original-grid-v1' ? ['Pc', 'Npc', 'Container'] : ['Pc', 'Container']).includes(type ?? '') || !entry || !integer(entry.slot) ||
+                if (!recipients.has(item.parent) || !(this.options.insertionProfile === 'original-grid-v1' ? ['Pc', 'Npc', 'Container'] : ['Pc', 'Container']).includes(type ?? '') || !entry || !integer(entry.slot) ||
                   entry.slot < 0 || entry.slot >= (this.options.insertionProfile === 'original-grid-v1' ? 1024 : type === 'Container' ? 960 : 120)) fail('born Gold ownership has no reachable declared insertion slot')
               }
             }
             const baseRecords = baseUniverse?.records ?? this.ownership.items
-            const universe: GoldOwnershipUniverse = { ...(baseUniverse?.owners ? { owners: baseUniverse.owners } : {}),
+            const universe: GoldOwnershipUniverse = { ...(this.options.insertionProfile === 'original-grid-v1' ? { originalGoldRecipients: recipients } : {}), ...(baseUniverse?.owners ? { owners: baseUniverse.owners } : {}),
               ...(baseUniverse?.generated ? { generated: baseUniverse.generated } : {}),
               records: new Map([...baseRecords].filter(([, record]) => !record.dynamicGold).concat([...births].map(([id, birth]) => [id, birth.record] as [string, ItemRecord]))),
               retained: new Map([...[...(baseUniverse?.retained ?? new Map())].filter(([, record]) => !record.dynamicGold), ...[...retained].map(([id, birth]) => [id, birth.record] as [string, ItemRecord])]) }
@@ -498,6 +595,6 @@ export default class AuthorityGold {
   clear(): void {
     for (const candidate of this.pending) this.discard(candidate)
     for (const discard of this.restoreDiscards) discard()
-    this.proofs.clear(); this.fixed.clear(); this.cacheOwners.clear(); this.births.clear(); this.retained.clear()
+    this.proofs.clear(); this.fixed.clear(); this.cacheOwners = new Map(); this.recipients = new Set(); this.births.clear(); this.retained.clear()
   }
 }

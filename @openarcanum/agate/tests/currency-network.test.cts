@@ -64,7 +64,7 @@ async function load(client: Client, dataPath: string, value: unknown) {
 
 test('real cashier creates/transfers/spends Gold, publishes only private quantities and restores same/fresh ECS identities', { timeout: 45000 }, async t => {
   const f = await fixture(t), owner = await f.connect(), observer = await f.connect('observer'), initial = f.server.createCheckpoint()
-  assert.equal(initial.version, 26); assert.equal(initial.currency!.allocator, 1); assert.deepEqual(await goldRows(owner), [])
+  assert.equal(initial.version, 27); assert.equal(initial.currency!.allocator, 1); assert.deepEqual(await goldRows(owner), [])
   assert.equal(initial.originalGenerators, null)
   await use(owner); assert.equal(f.server.gold!.amount('0'), 37)
   const first = piles(f.server)[0]!, components = { base: first.base, item: first.item, gold: first.gold }

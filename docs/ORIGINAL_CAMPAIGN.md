@@ -90,9 +90,12 @@ propagation, death-dependent reward policy and multiplayer XP sharing need
 further implementation. Unsupported branches fault rather than granting a
 neutral result. The host rejects saves that invent those unsupported changes.
 
-The full Gaylin target is still withheld: merchant opening, identified inventory,
-party money/item transfers, generated training/healing/story service trees,
-stock refresh, combat/speech exits and lifecycle gates are not yet all admitted.
+The full Gaylin target is still withheld. [Generated training/healing/story
+service pages](ORIGINAL_DIALOGUE_SERVICES.md), saved approved identification,
+explicit NPC Gold enrollment and the [merchant opening
+kernel](ORIGINAL_MERCHANT_OPEN.md) are implemented. Their complete runtime
+bindings, party money/item transfers, stock refresh, combat/speech exits and
+lifecycle gates are not yet all admitted.
 The separate [inventory arrangement kernel](ORIGINAL_INVENTORY_ARRANGEMENT.md)
 implements original ordering and packing but does not itself open a shop.
 

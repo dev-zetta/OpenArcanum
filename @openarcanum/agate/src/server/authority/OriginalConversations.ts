@@ -5,9 +5,11 @@ import type { ScriptDialogueRequest, ScriptTransactionDraft, PreparedScriptParti
 import type { DialogueEffect, OriginalDialogueProgram, DialogueTarget } from '../dialogue/OriginalDialogueSyntax'
 import { beginOriginalDialogueEntry, completeOriginalDialogueEntry, createOriginalDialogueSession, originalDialogueToken,
   prepareOriginalDialogueReply, resolveOriginalDialogueReply, acknowledgeOriginalDialogueRefusal, selectOriginalDialogueResponses,
-  evaluateOriginalDialogueExpertTraining,
+  evaluateOriginalDialogueExpertTraining, resumeOriginalDialogueHostAction,
   type OriginalDialogueSessionState, type OriginalDialogueFacts, type DialogueAdmissionOutcome, type DialogueReplyOutcome } from '../dialogue/OriginalDialogueRuntime'
 import type { OriginalDialogueGreetingFacts, OriginalDialogueTextResolver } from '../dialogue/OriginalDialogueText'
+import { beginOriginalDialogueService, chooseOriginalDialogueService, type OriginalDialogueServiceHost,
+  type OriginalDialogueServiceState, type OriginalDialogueServiceResult } from '../dialogue/OriginalDialogueService'
 import type AuthorityScripts from './AuthorityScripts'
 import { originalTalkInRange } from '../dialogue/OriginalDialogueRange'
 import { failure, position, samePosition, errorMessage, type AuthorityEntity, type AuthorityMap, type Outcome,
@@ -17,6 +19,7 @@ import { prepareExactWrites } from './InventoryOwnership'
 
 /** These facts/effects are supplied by the world-owned source social service.
  * Text/session orchestration never substitutes missing stats or memberships. */
+export type OriginalConversationServiceCapabilities = Omit<OriginalDialogueServiceHost, 'guard' | 'text'>
 export interface OriginalConversationWorldDraft {
   begin(npcId: string): void
   close(npcId: string): void
@@ -25,6 +28,9 @@ export interface OriginalConversationWorldDraft {
   effect(npcId: string, effect: DialogueEffect): DialogueAdmissionOutcome | void
   leaderId(id: string): string | null
   isJilted(id: string): boolean
+  /** Fresh capabilities over this exact draft and player/NPC pair. The
+   * conversation service supplies its own text resolver and fault guard. */
+  serviceHost?(npcId: string): OriginalConversationServiceCapabilities
   prepare(): readonly PreparedScriptParticipant[]
   discard(): void
 }
@@ -51,7 +57,8 @@ interface Active {
   readonly target: Target; readonly location: [number, number]; readonly actorLocation: [number, number]
   readonly mapEpoch: number; readonly scriptId: string; readonly program: OriginalDialogueProgram
   readonly state: OriginalDialogueSessionState
-  readonly mode: 'source' | 'generated-close' | 'refusal'
+  readonly mode: 'source' | 'generated-close' | 'refusal' | 'service'
+  readonly service?: OriginalDialogueServiceState
   readonly page: OriginalConversationPage
   readonly offered: ReadonlySet<string>
   revision: number
@@ -223,14 +230,14 @@ export default class OriginalConversations {
     }
     return admission
   }
-  private issue(context: Preparation, state: OriginalDialogueSessionState, mode: Active['mode'], speech: string, options: { id: string; text: string }[]) {
+  private issue(context: Preparation, state: OriginalDialogueSessionState, mode: Active['mode'], speech: string, options: { id: string; text: string }[], service?: OriginalDialogueServiceState) {
     if (!validText(speech, 2048) || !options.length || options.length > 5 || options.some(option => !validText(option.text, 512))) unsupported('source page exceeds supported private UI bounds')
     const conversationId = `${this.prefix}-${++this.turn}`
     const page: OriginalConversationPage = { kind: 'conversation', targetId: context.target.id, closed: false, conversationId,
       nodeId: String(state.npcLine), speaker: context.target.label, text: speech, options }
     context.next = { conversationId, targetId: context.target.id, socket: context.socket, actor: context.actor, target: context.target,
       location: position(context.target.entity), actorLocation: position(context.actor), mapEpoch: this.options.mapEpoch(), scriptId: context.target.scriptId,
-      program: this.options.programs.get(context.target.scriptId)!, state, mode, page: structuredClone(page), offered: new Set(options.map(option => option.id)),
+      program: this.options.programs.get(context.target.scriptId)!, state, mode, ...(service ? { service } : {}), page: structuredClone(page), offered: new Set(options.map(option => option.id)),
       revision: this.options.mutationRevision() }
     context.page = page
   }
@@ -262,6 +269,43 @@ export default class OriginalConversations {
         entryLine: target.entryLine, triggererId: context.actor.id, attacheeId: context.target.id, playerId: context.actor.id })
       // Its source dialog() request is consumed by prepareDialogues below.
     }
+  }
+  private serviceHost(context: Preparation): OriginalDialogueServiceHost {
+    return context.script.guard(() => {
+      const factory = context.effects.serviceHost
+      if (typeof factory !== 'function') unsupported('authoritative T/H/C serviceHost is unavailable')
+      const supplied = factory.call(context.effects, context.target.id)
+      if (supplied && (typeof supplied === 'object' || typeof supplied === 'function') && typeof Reflect.get(supplied, 'then') === 'function') {
+        void Promise.resolve(supplied).catch(() => {}); unsupported('serviceHost must finish synchronously')
+      }
+      if (!supplied || typeof supplied !== 'object') unsupported('serviceHost did not provide authoritative capabilities')
+      const names = ['basicSkillName', 'spellName', 'pcTraining', 'setPcTraining', 'npcHealingCollege', 'healingSupplementary',
+        'healingPermission', 'npcHealingLevel', 'npcHealingTraining', 'npcIsImmediatePcFollower', 'npcHasPcLeader',
+        'effectiveReaction', 'pcGold', 'transferFee', 'queueHealingSkill', 'queueHealingSpell', 'storyState'] as const
+      const captured = {} as OriginalConversationServiceCapabilities
+      for (const name of names) {
+        const method = supplied[name]
+        if (typeof method !== 'function') unsupported(`serviceHost requires authoritative ${name}`)
+        Object.defineProperty(captured, name, { value: method.bind(supplied), enumerable: true })
+      }
+      return Object.freeze({ ...captured, guard: <T>(prepare: () => T) => context.script.guard(prepare),
+        text: (request: Parameters<OriginalDialogueServiceHost['text']>[0]) => {
+          const facts = context.effects.greeting(context.target.id)
+          return this.options.text.service(request, facts, this.override(context), (minimum, maximum) => context.script.random(minimum, maximum))
+        } })
+    })
+  }
+  private serviceResult(context: Preparation, state: OriginalDialogueSessionState, result: OriginalDialogueServiceResult) {
+    if (result.kind === 'page') {
+      this.issue(context, state, 'service', result.page.speech.text, result.page.options.map(option => ({ ...option })), result.state)
+      return
+    }
+    const resumed = resumeOriginalDialogueHostAction(this.options.programs.get(context.target.scriptId)!, state, originalDialogueToken(state))
+    if (resumed.continuation.kind !== 'target') unsupported('service did not retain an ordinary source continuation')
+    const target = resumed.continuation.target, selected = result.target
+    if (target.kind !== selected.kind || target.kind === 'dialogue-line' && (selected.kind !== 'dialogue-line' || target.line !== selected.line) ||
+      target.kind === 'script-entry' && (selected.kind !== 'script-entry' || target.entryLine !== selected.entryLine)) unsupported('service changed its source continuation')
+    this.continuation(context, resumed.candidate, target)
   }
   /** Called only from the engine's active prepare phase, never from apply(). */
   prepareDialogues(requests: readonly ScriptDialogueRequest[], script: ScriptTransactionDraft): PreparedScriptParticipant {
@@ -329,6 +373,10 @@ export default class OriginalConversations {
     } catch (error) { return failure('TARGET_CHANGED', errorMessage(error)) }
     return this.execute(socket, actor, active.target, context => {
       if (active.mode === 'generated-close') { this.close(context); return }
+      if (active.mode === 'service') {
+        if (!active.service) unsupported('missing retained private service cursor')
+        this.serviceResult(context, active.state, chooseOriginalDialogueService(active.service, command.optionId, this.serviceHost(context))); return
+      }
       if (active.mode === 'refusal') {
         const acknowledged = acknowledgeOriginalDialogueRefusal(active.program, active.state, originalDialogueToken(active.state))
         this.continuation(context, acknowledged.candidate, acknowledged.continuation.kind === 'target' ? acknowledged.continuation.target : unsupported('invalid refusal continuation')); return
@@ -342,6 +390,9 @@ export default class OriginalConversations {
           this.options.text.expertTrainingRefusal(resolved.continuation.reason, facts, this.override(context), random)
         const acknowledgement = this.options.text.generatedPc('acknowledge', facts, random)
         this.issue(context, resolved.candidate, 'refusal', speech.text, [{ id: 'generated:acknowledge', text: acknowledgement.text }])
+      } else if (resolved.continuation.action === 'training' || resolved.continuation.action === 'healing' || resolved.continuation.action === 'story') {
+        const action = resolved.continuation.action === 'training' ? { action: 'training' as const, skillIds: resolved.continuation.skillIds } : { action: resolved.continuation.action }
+        this.serviceResult(context, resolved.candidate, beginOriginalDialogueService(action, resolved.continuation.ordinaryContinuation, this.serviceHost(context)))
       } else unsupported(`row${plan.option.id} host action ${resolved.continuation.action} is unavailable`)
     })
   }

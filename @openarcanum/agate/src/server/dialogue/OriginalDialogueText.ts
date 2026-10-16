@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { type DialogueNpcRow, type DialoguePcRow, type OriginalDialogueProgram } from './OriginalDialogueSyntax'
+import type { OriginalServiceTextRequest } from './OriginalDialogueService'
 
 /** Converted private MES data is supplied by the authority content loader. The
  * source hashes identify the original bytes; the enclosing JSON is separately
@@ -66,6 +67,8 @@ export interface OriginalDialogueTextResolver {
   generatedPc(kind: 'close' | 'acknowledge' | 'return', facts: OriginalDialogueTextFacts, random: OriginalDialogueTextRandom): ResolvedOriginalDialogueText
   refusal(code: 1 | 2 | 3 | 4 | 5 | 6 | 7, facts: OriginalDialogueTextFacts, override: OriginalDialogueProgram | null, random: OriginalDialogueTextRandom): ResolvedOriginalDialogueText
   expertTrainingRefusal(reason: 'insufficient-skill' | 'not-apprentice', facts: OriginalDialogueTextFacts, override: OriginalDialogueProgram | null, random: OriginalDialogueTextRandom): ResolvedOriginalDialogueText
+  /** Native generated T/H/C pages share checked MES/override inputs and RNG. */
+  service(request: OriginalServiceTextRequest, facts: OriginalDialogueTextFacts, override: OriginalDialogueProgram | null, random: OriginalDialogueTextRandom): ResolvedOriginalDialogueText
 }
 const fail = (code: OriginalDialogueTextErrorCode, message: string): never => { throw new OriginalDialogueTextError(code, message) }
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -115,6 +118,20 @@ function speechId(value: string, scriptId: number): number {
 function result(value: string, speech: number, provenance: OriginalDialogueTextProvenance, closed = false): ResolvedOriginalDialogueText {
   if (!text(value) || !value.trim()) return fail('UNSUPPORTED_TEXT', 'Original text is empty or exceeds the private text limit')
   return Object.freeze({ text: value, speechId: speech, closed, provenance: Object.freeze({ ...provenance, ...(provenance.range ? { range: Object.freeze([...provenance.range]) as readonly [number, number] } : {}) }) })
+}
+/** Source418A40/419A00/419AC0 each passes one printf argument. Preserve%%
+ * and an unused argument, but reject extra/unsupported native varargs reads. */
+function formatServiceText(resolved: ResolvedOriginalDialogueText, conversion: 'd' | 's', argument: number | string): ResolvedOriginalDialogueText {
+  let formatted = '', used = false
+  for (let index = 0; index < resolved.text.length; index++) {
+    const character = resolved.text[index]!
+    if (character !== '%') { formatted += character; continue }
+    const next = resolved.text[++index]
+    if (next === '%') { formatted += '%'; continue }
+    if (next !== conversion || used) return fail('UNSUPPORTED_TEXT', 'Generated service text requires a reviewed single-argument format')
+    formatted += String(argument); used = true
+  }
+  return result(formatted, resolved.speechId, resolved.provenance)
 }
 /** The executable selects start+random(0,count-1), not a random existing ID.
  * Missing/sparse ranges therefore fail explicitly instead of inventing text. */
@@ -211,6 +228,45 @@ export function createOriginalDialogueTextResolver(document: OriginalDialogueTex
     return pcGeneric(start, start + 99, facts, random)
   }
   const resolver: OriginalDialogueTextResolver = { greeting, generatedPc,
+    service(request, facts, program, random) {
+      validateFacts(facts)
+      if (!request || typeof request !== 'object') return fail('UNSUPPORTED_TEXT', 'Expected a typed original service text request')
+      switch (request.kind) {
+        case 'npc-class':
+          if (![2000, 3000, 4000, 5000, 6000, 14000, 15000].includes(request.base)) return fail('UNSUPPORTED_TEXT', 'Unknown source service NPC class')
+          return npcClass(request.base, facts, program, random)
+        case 'npc-price':
+          if (request.base !== 1000 || !integer(request.amount)) return fail('INVALID_TEXT_FACTS', 'Service price requires a reviewed nonnegative signed amount')
+          return formatServiceText(npcClass(1000, facts, program, random), 'd', request.amount)
+        case 'npc-story': {
+          if (!integer(request.storyState, 0, 0x7fffffff - 10000)) return fail('INVALID_TEXT_FACTS', 'Service story requires a representable original override identity')
+          const custom = override(program, 10000 + request.storyState, facts)
+          if (custom) return custom
+          const id = request.storyState * 100 + facts.npcRace
+          if (!integer(id)) return fail('INVALID_TEXT_FACTS', 'Service story MES identity exceeds native signed arithmetic')
+          const table = tables.get(`mes/${directed('gd_sto', facts)}.mes`)
+          if (!table || !table.entries.has(id)) return fail('MISSING_GENERATED_TEXT', `Missing exact original story row ${id}`)
+          // Source1A440 performs no choice RNG for its exact story row.
+          return result(substitute(table.entries.get(id)!, facts), -1, { kind: 'mes', sourceEntry: table.sourceEntry,
+            sourceProfile: profile, sourceSha256: table.sha256, recordId: id })
+        }
+        case 'pc-class': {
+          if (request.base !== 1000) return fail('UNSUPPORTED_TEXT', 'Unknown source service PC class')
+          const start = 1000 + facts.npcSocialClass * 50
+          return mes(`${facts.pcDumb ? 'gd_cls_dumb' : 'gd_cls'}_pc2${facts.npcGender === 1 ? 'm' : 'f'}`, start, start + 49, facts, random)
+        }
+        case 'pc-generic':
+          if (![1, 100, 600, 800, 1100, 1200].includes(request.start) || request.end !== (request.start === 1 ? 99 : request.start + 99)) return fail('UNSUPPORTED_TEXT', 'Unknown source service PC range')
+          return pcGeneric(request.start, request.end, facts, random)
+        case 'pc-skill':
+          if (request.start !== 900 || request.end !== 999 || request.skillId !== 10 || !text(request.skillName) || !request.skillName.trim()) return fail('INVALID_TEXT_FACTS', 'A reviewed Healing skill name is required')
+          return formatServiceText(pcGeneric(900, 999, facts, random), 's', request.skillName)
+        case 'pc-spell':
+          if (request.start !== 1000 || request.end !== 1099 || ![60, 61, 62, 64].includes(request.spellId) || !text(request.spellName) || !request.spellName.trim()) return fail('INVALID_TEXT_FACTS', 'A reviewed healing spell name is required')
+          return formatServiceText(pcGeneric(1000, 1099, facts, random), 's', request.spellName)
+        default: return fail('UNSUPPORTED_TEXT', 'Unknown original service text request')
+      }
+    },
     npc(row, facts, program, random) {
       validateFacts(facts)
       if (row.kind !== 'npc') return fail('UNSUPPORTED_TEXT', 'Expected an original NPC row')

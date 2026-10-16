@@ -137,6 +137,11 @@ export default class AuthorityOriginalNpcAi {
           check(view && held[index]?.id === child.sourcePath && held[index]?.slot === index && view.parent === entity.sourcePath && view.invLocation === raw.invLocation &&
             !view.destroyed && !this.options.ownership.isDestroyed(child.sourcePath, draft), 'check-wield', 'selected worn/held item changed')
           const expected = structuredClone(this.options.content.copySource.children[index]!.raw); (expected.Base as { flags: string[] }).flags = [...new Set([...(expected.Base as { flags: string[] }).flags, 'Dynamic'])]; (expected.Item as { parent: string }).parent = entity.sourcePath
+          const sourceItem = expected.Item as { flags: string[] }
+          check(same(this.options.ownership.itemFlagsForIdentity(child as unknown as import('./AuthorityTypes').ItemEntity), sourceItem.flags), 'check-wield', 'item identification source differs')
+          // Only the central ownership ledger can authorize the Identified
+          // projection. Every other source field remains byte/profile checked.
+          sourceItem.flags = [...(child as unknown as import('./AuthorityTypes').ItemEntity).item.flags]
           check(matchesOriginalGeneratorDocument(child as unknown as AuthorityEntity, expected), 'check-wield', 'item permission/magic/broken/spell/wearable state differs from reviewed selected item')
           permissions.push(() => matchesOriginalGeneratorDocument(child as unknown as AuthorityEntity, expected))
           witness(child as unknown as AuthorityEntity)

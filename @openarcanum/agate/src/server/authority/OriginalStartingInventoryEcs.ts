@@ -115,7 +115,7 @@ function matches(raw: unknown, live: unknown): boolean {
 }
 /** Shape review for subsequent source grid/carrying bindings. The caller also
  * pins retained instance/component identity and permitted mutable placement. */
-export function originalStartingInventoryEcsItemMatches(entity: AuthorityEntity, template: CapturedOriginalStartingInventoryEcsTemplate): boolean {
+export function originalStartingInventoryEcsItemMatches(entity: AuthorityEntity, template: CapturedOriginalStartingInventoryEcsTemplate, sourceItemFlags?: readonly string[]): boolean {
   if (!entity.item || entity.base.type !== (template.prototypeId === 9076 ? 'Gold' : 'Armor') || entity.base.prototype !== template.prototypeId) return false
   const components = (entity as unknown as Entity).components
   if (!Array.isArray(components) || !same(components.map(Entity.componentToName).sort(), Object.keys(template.raw).map(name => name[0]!.toLowerCase() + name.slice(1)).sort())) return false
@@ -125,7 +125,7 @@ export function originalStartingInventoryEcsItemMatches(entity: AuthorityEntity,
     if (!live || typeof live !== 'object') return false
     for (const [key, value] of Object.entries(raw)) {
       if (name === 'Base' && ['location', 'offset', 'flags'].includes(key) || name === 'Item' && ['parent', 'invLocation'].includes(key) || name === 'Gold' && key === 'quantity') continue
-      if (!matches(value, Reflect.get(live, key))) return false
+      if (!matches(value, name === 'Item' && key === 'flags' && sourceItemFlags !== undefined ? sourceItemFlags : Reflect.get(live, key))) return false
     }
   }
   return same([...entity.base.flags].filter(flag => !['Inventory', 'Destroyed'].includes(flag)), SOURCE_BASE_FLAGS) &&

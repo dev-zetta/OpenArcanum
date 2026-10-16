@@ -128,7 +128,7 @@ repair null values. The converter preserves omitted and explicit null fields;
 explicit handles resolve through the original object/ownership graph. Invalid
 or contradictory references reject under the import policy.
 
-Checkpoint schema25/rules v32 stores currency births, quantities, cached handles
+Checkpoint schema27/rules v33 stores currency births, quantities, cached handles
 and an allocator alongside the sole ownership parent/list/tombstone partition.
 Its immutable `originalStartup` marker records opt-in initialization provenance;
 restoration validates it and never grants starting money or clothing again.
@@ -149,8 +149,10 @@ allocated Gold, before applying anything. Unsupported native host bindings have
 no one-cell fallback. The ordinary JSON Gold module loader retains the owned
 profile. `rules/OriginalStartup.json` selects the source grid for the reviewed
 Human male/background 0 startup PC, using source-checked templates and raw ART
-metadata. Only that PC cache is managed; unrelated original NPC caches/piles
-remain untouched and unavailable to this service. The carried starting suit
+metadata. That startup binding manages only the PC cache. The currency kernel
+also supports explicit, source-attested lazy NPC enrollment through
+`stageRecipient`; reads never enroll unrelated NPCs. A production merchant
+binding still needs the full reviewed inventory/grid profile. The carried starting suit
 has weight-only admission without equip, appearance or transfer permissions.
 Source Gold is weight0; quantities are never a second wallet balance. See the
 [owned currency workshop](../examples/economy-workshop/README.md).
@@ -177,8 +179,10 @@ RNG can rewind. A stale reference in that group leaves the committed state intac
   NPC is not yet a complete merchant conversation/trade participant.
 - Bind effective item weight, footprint, effects, current reaction and Haggle
   services, original transfer hooks and trade reaction effects.
-- Add private server-owned trade sessions, stale-offer checks, atomic buying,
-  observer privacy and explicit close-to-stored-dialogue continuation.
+- Bind the [source merchant opening/close kernel](ORIGINAL_MERCHANT_OPEN.md),
+  private server-owned trade sessions, stale-offer checks, atomic buying and
+  observer privacy. Native shop close returns to the world; it does not resume
+  the stored dialogue continuation automatically.
 - Bind the reviewed merchant profile and full original dialogue to the generated
   NPC. Its birth/retained world integration and the default PC
   [starting inventory binding](ORIGINAL_INITIALIZATION.md) are implemented;

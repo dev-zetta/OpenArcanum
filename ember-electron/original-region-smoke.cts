@@ -162,7 +162,7 @@ async function runOriginalRegionSmoke(contents: WebContents, { timeout = 239000,
     report.temple = await travel(TEMPLE, [83, 98], 1321, ENTRANCES)
     report.saved = await checkpoint('save')
     const saved = JSON.parse(fs.readFileSync(checkpointPath!, 'utf8'))
-    check(saved.version === 26 && saved.mapId === TEMPLE && saved.ai?.version === 2 && saved.ai.maps?.length === 2, 'Original region checkpoint omitted active map or world schema')
+    check(saved.version === 27 && saved.mapId === TEMPLE && saved.ai?.version === 2 && saved.ai.maps?.length === 2, 'Original region checkpoint omitted active map or world schema')
     const savedArmor = saved.ownership?.items?.find(row => row.id === ARMOR), savedSogg = saved.ownership?.owners?.find(row => row.id === SOGG)
     check(savedArmor?.parent === SOGG && savedArmor.groundLocation === null && savedArmor.groundMapId === null &&
       savedSogg?.inventoryIndex === 1 && savedSogg.items?.length === 1 && savedSogg.items[0].id === ARMOR && savedSogg.items[0].slot === 0,

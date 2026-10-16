@@ -8,6 +8,7 @@ import Flags from '../../shared/Flags'
 import type { ScriptTransactionDraft } from '../../shared/scripting/ScriptApi'
 import AuthoritySectorPlacement, { type SectorPlacementTransaction } from './AuthoritySectorPlacement'
 import type { OriginalStartingClothing } from './OriginalStartingInventory'
+import { captureOriginalItemIdentification, originalItemIdentificationFlags, validateOriginalItemIdentification, type OriginalItemIdentificationProfile } from './OriginalItemIdentification'
 
 const ITEM_TYPES = new Set(['Weapon', 'Ammo', 'Armor', 'Gold', 'Food', 'Scroll', 'Key', 'KeyRing', 'Keyring', 'Written', 'Generic'])
 const ITEM_LABELS: Record<string, string> = { Generic: 'Item', Written: 'Written item', KeyRing: 'Key ring', Keyring: 'Key ring' }
@@ -24,8 +25,8 @@ const groundVisualIdentity = (entity: AuthorityEntity) => {
   const visual = entity.visual?.getCurrent()
   return visual && Object.fromEntries((['type', 'category', 'subcat', 'number', 'display', 'stage', 'frame'] as const).map(key => [key, visual[key]]))
 }
-const itemIdentity = (entity: ItemEntity, original?: { invLocation: number; baseFlags: readonly string[] }, mutableGold = false) => JSON.stringify({ type: entity.base.type, prototypeId: entity.base.prototype,
-  invLocation: original ? original.invLocation : entity.item.invLocation, flags: [...entity.item.flags], baseFlags: original ? original.baseFlags : [...entity.base.flags],
+const fixedItemIdentity = (entity: ItemEntity, original?: { invLocation: number; baseFlags: readonly string[] }, mutableGold = false, itemFlags: readonly string[] = [...entity.item.flags]) => JSON.stringify({ type: entity.base.type, prototypeId: entity.base.prototype,
+  invLocation: original ? original.invLocation : entity.item.invLocation, flags: itemFlags, baseFlags: original ? original.baseFlags : [...entity.base.flags],
   groundTransferSupported: entity.item.groundTransferSupported,
   ...(entity.item.groundTransferSupported === true ? { groundVisual: groundVisualIdentity(entity) } : {}),
   ...(entity.base.type === 'Key' ? { keyId: entity.key?.keyId } : {}),
@@ -164,6 +165,12 @@ export function prepareExactWrites(values: OwnWrite[], baseline: () => void, inv
       for (const [, row] of entries) { capture(row); if (row && typeof row === 'object' && 'location' in row) capture(row.location) }
       return
     }
+    if (value instanceof Set) {
+      const entries = [...value]
+      contents.push(() => { const current = [...value]; if (current.length !== entries.length || current.some((entry, index) => !Object.is(entry, entries[index]))) throw new Error('Ownership set contents changed') })
+      for (const entry of entries) capture(entry)
+      return
+    }
     if (Array.isArray(value) || Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null) {
       const descriptors = new Map(Reflect.ownKeys(value).map(key => [key, Object.getOwnPropertyDescriptor(value, key)!]))
       const prototype = Object.getPrototypeOf(value)
@@ -226,7 +233,7 @@ function withItemSectors(own: OwnershipTransaction, sector: SectorPlacementTrans
 
 export interface InventoryItem { id: string; slot: number; label: string; type: string; prototypeId: number; quantity?: number; weight?: number; weightProfile?: 'original-starting-armor-v1'; equipSlots?: EquipmentSlot[]; equippedSlot?: EquipmentSlot }
 export interface OwnerRecord { initialMap: AuthorityMap; entity: AuthorityEntity; component: InventoryComponent; entries: InventoryEntry[]; usableContainer: boolean; inventorySource: number; lockedKeyId?: number }
-export interface ItemRecord { initialMap: AuthorityMap; entity: ItemEntity; initialOwner: string | null; initialSlot: number | null; type: string; prototypeId: number; invLocation: number; initialLocation: Position | null; identity: string; weightIdentity?: string; keyComponent?: AuthorityEntity['key']; quantity?: number; movable?: boolean; groundCapable?: boolean; visualComponent?: VisualComponent; itemComponent?: ItemComponent; baseComponent?: AuthorityEntity['base']; initialBaseFlags?: string[]; initialOffset?: { x: number; y: number }; mutableGold?: boolean; dynamicGold?: boolean; goldComponent?: AuthorityEntity['gold']; generatedOwner?: string }
+export interface ItemRecord { initialMap: AuthorityMap; entity: ItemEntity; initialOwner: string | null; initialSlot: number | null; type: string; prototypeId: number; invLocation: number; initialLocation: Position | null; identity: string; weightIdentity?: string; keyComponent?: AuthorityEntity['key']; quantity?: number; movable?: boolean; groundCapable?: boolean; visualComponent?: VisualComponent; itemComponent?: ItemComponent; baseComponent?: AuthorityEntity['base']; initialBaseFlags?: string[]; initialOffset?: { x: number; y: number }; mutableGold?: boolean; dynamicGold?: boolean; goldComponent?: AuthorityEntity['gold']; generatedOwner?: string; identification?: OriginalItemIdentificationProfile }
 /** Prepared currency universe. Fixed authored records remain present; only
  * reviewed dynamically born Gold may enter or leave the active partition. */
 export interface GoldOwnershipUniverse {
@@ -235,6 +242,8 @@ export interface GoldOwnershipUniverse {
   /** Preserve these exact candidate properties when adding currency records. */
   readonly owners?: ReadonlyMap<string, OwnerRecord>
   readonly generated?: object
+  /** Currency has source-reviewed this exact active native recipient set. */
+  readonly originalGoldRecipients?: ReadonlySet<string>
 }
 /** Complete retained source-copy catalogue, including inactive future births.
  * The review proves source lineage; this service does not grant gameplay APIs. */
@@ -262,10 +271,10 @@ interface GeneratedUniverseProof {
   readonly check: () => void
 }
 export interface DestroyedItemState { id: string; location: Position; mapId?: string }
-export interface OwnershipSnapshot { owners: { id: string; inventoryIndex: number; items: InventoryEntry[] }[]; items: { id: string; parent: string | null; groundLocation: Position | null; groundMapId?: string | null; inventoryLocation?: number }[]; destroyed: DestroyedItemState[] }
+export interface OwnershipSnapshot { owners: { id: string; inventoryIndex: number; items: InventoryEntry[] }[]; items: { id: string; parent: string | null; groundLocation: Position | null; groundMapId?: string | null; inventoryLocation?: number; identified?: boolean }[]; destroyed: DestroyedItemState[] }
 export interface OwnershipItemView { readonly entity: ItemEntity; readonly parent: string | null; readonly invLocation: number; readonly location: Position; readonly map: AuthorityMap; readonly destroyed: boolean }
 export interface DestructionDrop { readonly holder: AuthorityEntity | null; readonly holderId: string | null; readonly location: Position; readonly map: AuthorityMap }
-interface OwnershipCandidate { snapshot: OwnershipSnapshot; records: Map<string, ItemRecord>; removed: Map<string, DestructionDrop>; destructionHolders: Set<string>; checkBaseline(): void; sealed: boolean; coordinated?: boolean; inventoryChanged?: boolean; transaction?: OwnershipTransaction }
+interface OwnershipCandidate { snapshot: OwnershipSnapshot; records: Map<string, ItemRecord>; originalGoldRecipients: Set<string>; removed: Map<string, DestructionDrop>; destructionHolders: Set<string>; checkBaseline(): void; sealed: boolean; coordinated?: boolean; inventoryChanged?: boolean; transaction?: OwnershipTransaction }
 export interface GroundItem { id: string; kind: string; label: string; type: string; prototypeId: number; location: Position; mapId?: string }
 export interface ActorInventory { ownerId: string; items: InventoryItem[]; carrying?: CarryingState; equipment?: EquipmentView }
 export interface ItemResult { kind: string; itemId?: string | null; itemIds?: string[]; targetId?: string; items?: InventoryItem[]; inventory?: ActorInventory; ground?: GroundItem }
@@ -323,10 +332,102 @@ export default class InventoryOwnership {
   private originalGoldGrid = false
   private nativeGoldLocations = new Map<string, number>()
   private nativeGoldOwners = new Set<string>()
+  private fixedNativeGoldOwners = new Set<string>()
   private validateOriginalGrid?: (snapshot: Readonly<OwnershipSnapshot>, records: ReadonlyMap<string, ItemRecord>) => void
   private readonly carriedArmor = new Map<string, () => number>()
+  private identificationReview?: (entity: ItemEntity) => readonly string[] | null
+  private readonly identificationProfiles = new WeakMap<ItemEntity, OriginalItemIdentificationProfile>()
+  private readonly identificationFlagObjects = new WeakMap<ItemEntity, ItemComponent['flags']>()
+  private readonly identificationIdentities = new WeakMap<ItemEntity, { id: string; sourcePath: string; base: ItemEntity['base']; item: ItemEntity['item']; prototype: number; map: AuthorityMap }>()
+  private identifiedItems = new Map<string, boolean>()
   private readonly quarantinedItems: readonly ReviewedUnlistedInventoryItem[]
   lifecycleRevision = 0
+
+  /** Immutable source admission only. This callback must prove the supplied
+   * baseline against original content, not copy whichever flags happen to be
+   * present. Later item births use the same captured source profile. */
+  bindIdentificationProfile(review: (entity: ItemEntity) => readonly string[] | null): void {
+    if (this.identificationReview || this.generatedGroups.size || [...this.items.values()].some(item => item.dynamicGold) || typeof review !== 'function') throw new Error('Identification source profile must bind once before dynamic births')
+    this.validateCurrent()
+    const profiles = new Map<ItemRecord, OriginalItemIdentificationProfile>()
+    for (const record of this.items.values()) {
+      const source = this.readIdentificationSource(review, record.entity)
+      if (source === null) continue
+      if (this.carriedArmor.has(record.entity.sourcePath)) throw new Error('Reviewed carried Armor does not support mutable identification')
+      const profile = captureOriginalItemIdentification(source)
+      if (!(record.entity.item.flags instanceof Flags)) throw new Error('Identification requires the engine Flags component')
+      validateOriginalItemIdentification(profile, record.entity.item.flags, profile.initiallyIdentified)
+      profiles.set(record, profile)
+    }
+    this.identificationReview = review
+    for (const [record, profile] of profiles) { record.identification = profile; this.captureIdentification(record.entity, profile) }
+  }
+  private readIdentificationSource(review: (entity: ItemEntity) => readonly string[] | null, entity: ItemEntity): readonly string[] | null {
+    const value = review(entity)
+    if (value && ['object', 'function'].includes(typeof value) && typeof Reflect.get(value, 'then') === 'function') {
+      void Promise.resolve(value).catch(() => {}); throw new Error('Identification source review must finish synchronously')
+    }
+    return value
+  }
+  private identificationIdentityMatches(entity: ItemEntity): boolean {
+    const source = this.identificationIdentities.get(entity)
+    return !!source && entity.id === source.id && entity.sourcePath === source.sourcePath && entity.base === source.base && entity.item === source.item && entity.base.prototype === source.prototype && entity.item.flags === this.identificationFlagObjects.get(entity)
+  }
+  private captureIdentification(entity: ItemEntity, profile: OriginalItemIdentificationProfile): void {
+    if (!(entity.item.flags instanceof Flags)) throw new Error('Identification requires the engine Flags component')
+    this.identificationProfiles.set(entity, profile); this.identificationFlagObjects.set(entity, entity.item.flags)
+    this.identificationIdentities.set(entity, { id: entity.id, sourcePath: entity.sourcePath, base: entity.base, item: entity.item, prototype: entity.base.prototype, map: entity.map })
+  }
+  private enrollIdentification(entity: ItemEntity): OriginalItemIdentificationProfile | undefined {
+    const existing = this.identificationProfiles.get(entity)
+    if (existing) {
+      if (this.identificationIdentityMatches(entity)) return existing
+      const before = this.identificationIdentities.get(entity)!
+      if (before.map.entityManager.entities.get(before.id) === entity || entity.map.entityManager.entities.get(entity.id) === entity ||
+        [...this.items.values()].some(record => record.entity === entity) || [...this.generatedGroups.values()].some(group => [...group.items.values()].some(record => record.entity === entity))) throw new Error('Live identified allocation identity changed')
+      // Manager may reuse a disposed, never-published pooled Entity. Only
+      // this explicit birth path may seek a new source approval for it.
+      this.identificationProfiles.delete(entity); this.identificationFlagObjects.delete(entity); this.identificationIdentities.delete(entity)
+    }
+    if (!this.identificationReview) return undefined
+    const source = this.readIdentificationSource(this.identificationReview, entity)
+    if (source === null) return undefined
+    const profile = captureOriginalItemIdentification(source)
+    validateOriginalItemIdentification(profile, entity.item.flags, profile.initiallyIdentified)
+    // Metadata belongs to this exact allocated instance; no live world state
+    // or physical flag changes are made while a birth is being prepared.
+    this.captureIdentification(entity, profile)
+    return profile
+  }
+  itemFlagsForIdentity(entity: ItemEntity): readonly string[] {
+    const profile = this.identificationProfiles.get(entity)
+    if (!profile) return [...entity.item.flags]
+    if (!this.identificationIdentityMatches(entity)) throw new Error('Identified item allocation or Flags instance changed')
+    validateOriginalItemIdentification(profile, entity.item.flags, this.identifiedItems.get(entity.sourcePath) ?? profile.initiallyIdentified)
+    return profile.sourceFlags
+  }
+  private itemIdentity(entity: ItemEntity, original?: { invLocation: number; baseFlags: readonly string[] }, mutableGold = false): string {
+    return fixedItemIdentity(entity, original, mutableGold, this.itemFlagsForIdentity(entity))
+  }
+  isIdentified(id: string, draft?: ScriptTransactionDraft): boolean {
+    const candidate = draft ? this.candidates.get(draft) : undefined, record = (candidate?.records ?? this.items).get(id)
+    if (!record?.identification) throw new Error('Unreviewed item identification')
+    this.itemFlagsForIdentity(record.entity)
+    const row = candidate?.snapshot.items.find(item => item.id === id)
+    return row?.identified ?? this.identifiedItems.get(id) ?? record.identification.initiallyIdentified
+  }
+  identifyItems(ids: readonly string[], draft: ScriptTransactionDraft): void {
+    draft.guard(() => {
+      if (!Array.isArray(ids) || ids.length > MAX_ITEMS || new Set(ids).size !== ids.length) throw new Error('Invalid identify-all selection')
+      const candidate = this.candidate(draft)
+      for (const id of ids) {
+        const record = candidate.records.get(id), row = candidate.snapshot.items.find(item => item.id === id)
+        if (!record?.identification || !row || candidate.snapshot.destroyed.some(item => item.id === id)) throw new Error('Unreviewed or destroyed identify-all item')
+        this.itemFlagsForIdentity(record.entity)
+        row.identified = true
+      }
+    })
+  }
   constructor(map: AuthorityMap, actor: ActorEntity, { canTakeFrom = () => false, containerPolicy, canAccessContainer, getCarryCapacity, equipmentItems, isEquipped, inventorySources = new Map(), reviewedCarriedArmor = [], reviewedUnlistedItems = [] }: OwnershipOptions = {}) {
     this.bindingMap = map; this.actor = actor
     this.getCarryCapacity = getCarryCapacity
@@ -361,7 +462,7 @@ export default class InventoryOwnership {
         this.items.set(row.id, { initialMap: item.map, entity: item, initialOwner: entity.sourcePath, initialSlot: row.slot,
           type: row.type, prototypeId: row.prototypeId, invLocation: item.item.invLocation,
           initialLocation: item.base.location ? position(item) : null,
-          identity: itemIdentity(item), ...(row.type === 'Key' ? { keyComponent: item.key } : {}),
+          identity: this.itemIdentity(item), ...(row.type === 'Key' ? { keyComponent: item.key } : {}),
           ...(Object.hasOwn(row, 'quantity') ? { quantity: row.quantity } : {}) })
       }
     }
@@ -376,7 +477,7 @@ export default class InventoryOwnership {
           !this.groundPositionValid(position(entity), entity.sourcePath, entity.map, false)) { this.invalidBaseline = true; continue }
       this.items.set(entity.sourcePath, { initialMap: entity.map, entity: entity as ItemEntity, initialOwner: null, initialSlot: null, type: entity.base.type,
         prototypeId: entity.base.prototype, invLocation: entity.item.invLocation,
-        initialLocation: position(entity), identity: itemIdentity(entity as ItemEntity) })
+        initialLocation: position(entity), identity: this.itemIdentity(entity as ItemEntity) })
     }
     const actorKnown = actor.sourcePath === '16086.json' && this.owners.has(actor.sourcePath)
     const initialActor = actorKnown ? validateOwnership(map, actor, 'UNSUPPORTED_CONTAINER', 0, this.quarantinedItems) : null
@@ -443,7 +544,7 @@ export default class InventoryOwnership {
       const id = entity.id, sourcePath = entity.sourcePath, map = entity.map, manager = map.entityManager, base = entity.base, item = entity.item,
         visual = entity.visual, prototype = Reflect.get(entity, 'prototype'), ownerBase = owner.base, ownerId = owner.sourcePath, ownerRuntimeId = owner.id,
         location = base.location, at = position(entity), offset = base.offset, offsets = offset ? [offset.x, offset.y] : null,
-        baseFlags = base.flags, itemFlags = item.flags, flagContents = JSON.stringify([[...baseFlags], [...itemFlags]]), identity = itemIdentity(entity), weight = weightIdentity(entity),
+        baseFlags = base.flags, itemFlags = item.flags, flagContents = JSON.stringify([[...baseFlags], [...itemFlags]]), identity = this.itemIdentity(entity), weight = weightIdentity(entity),
         parent = Object.getOwnPropertyDescriptor(item, 'parent'), invLocation = Object.getOwnPropertyDescriptor(item, 'invLocation'),
         tileLookup = map.getTile, tile = tileLookup.call(map, ...at), initialBucket = tile?.[base.type],
         tileEntry = initialBucket && typeof initialBucket === 'object' ? Object.getOwnPropertyDescriptor(initialBucket, id) : undefined
@@ -463,7 +564,7 @@ export default class InventoryOwnership {
           owner.map.entityManager.entities.get(owner.id) !== owner || !sameAuthorityWorld(this.bindingMap, owner.map) || !sameAuthorityWorld(this.bindingMap, map) ||
           base.location !== location || !same(position(entity), at) || base.offset !== offset || offset && (offset.x !== offsets![0] || offset.y !== offsets![1]) ||
           base.flags !== baseFlags || item.flags !== itemFlags || JSON.stringify([[...baseFlags], [...itemFlags]]) !== flagContents ||
-          itemIdentity(entity) !== identity || weightIdentity(entity) !== weight || !sameDescriptor(Object.getOwnPropertyDescriptor(item, 'parent'), parent) ||
+          this.itemIdentity(entity) !== identity || weightIdentity(entity) !== weight || !sameDescriptor(Object.getOwnPropertyDescriptor(item, 'parent'), parent) ||
           components.some(row => Reflect.get(entity, row.name) !== row.value || JSON.stringify(retainedSourceValue(row.value, row.shape)) !== row.source) ||
           !sameDescriptor(Object.getOwnPropertyDescriptor(item, 'invLocation'), invLocation) || item.parent !== ownerId ||
           entitiesOf(this.bindingMap).some(candidate => componentOf(candidate)?.inventory?.some(row => row.id === sourcePath)) ||
@@ -530,7 +631,8 @@ export default class InventoryOwnership {
       const group = retained.get(id)!
       if (!this.activeGenerated.has(id)) {
         initialSnapshot.owners.push({ id, inventoryIndex: group.owner.entries.length, items: copyEntries(group.owner.entries) })
-        for (const [itemId] of group.items) initialSnapshot.items.push({ id: itemId, parent: id, groundLocation: null, ...(this.multipleMaps ? { groundMapId: null } : {}) })
+        for (const [itemId, record] of group.items) initialSnapshot.items.push({ id: itemId, parent: id, groundLocation: null, ...(this.multipleMaps ? { groundMapId: null } : {}),
+          ...(record.identification ? { identified: record.identification.initiallyIdentified } : {}) })
       }
     }
     initialSnapshot.owners.sort((a, b) => a.id.localeCompare(b.id)); initialSnapshot.items.sort((a, b) => a.id.localeCompare(b.id))
@@ -556,15 +658,16 @@ export default class InventoryOwnership {
         !sameAuthorityWorld(this.bindingMap, item.map) || !validPosition(position(item)) || !item.map.getTile(...position(item)) ||
         item.base.location.x < 0 || item.base.location.y < 0 || item.base.location.x >= item.map.width * 64 || item.base.location.y >= item.map.height * 64 ||
         item.base.offset && (!integer(item.base.offset.x) || !integer(item.base.offset.y)) || item.base.type === 'Ammo' && (!integer(item.ammo?.quantity) || item.ammo.quantity < 1)) throw new Error('Invalid generated source child')
+      const identification = this.enrollIdentification(item)
       const record: ItemRecord = { initialMap: item.map, entity: item, initialOwner: id, initialSlot: slot, type: item.base.type, prototypeId: item.base.prototype,
-        invLocation: item.item.invLocation, initialLocation: position(item), identity: itemIdentity(item), weightIdentity: weightIdentity(item),
+        invLocation: item.item.invLocation, initialLocation: position(item), identity: this.itemIdentity(item), weightIdentity: weightIdentity(item),
         ...(item.base.type === 'Ammo' ? { quantity: item.ammo!.quantity } : {}), movable: false, groundCapable: false,
         baseComponent: item.base, itemComponent: item.item, initialBaseFlags: [...item.base.flags],
-        initialOffset: item.base.offset ? { x: item.base.offset.x, y: item.base.offset.y } : undefined, generatedOwner: id }
+        initialOffset: item.base.offset ? { x: item.base.offset.x, y: item.base.offset.y } : undefined, generatedOwner: id, ...(identification ? { identification } : {}) }
       const location = item.base.location, offset = item.base.offset
       itemChecks.push(() => { if (item.id !== itemId || item.sourcePath !== itemId || item.base !== record.baseComponent || item.item !== record.itemComponent ||
         item.base.location !== location || item.base.offset !== offset || item.map !== record.initialMap || !same(position(item), record.initialLocation!) ||
-        offset && (offset.x !== record.initialOffset!.x || offset.y !== record.initialOffset!.y) || itemIdentity(item) !== record.identity || weightIdentity(item) !== record.weightIdentity ||
+        offset && (offset.x !== record.initialOffset!.x || offset.y !== record.initialOffset!.y) || this.itemIdentity(item) !== record.identity || weightIdentity(item) !== record.weightIdentity ||
         item.gold || componentOf(item)) throw new Error('Generated source child identity changed') })
       Object.freeze(record.initialLocation); Object.freeze(record.initialBaseFlags); Object.freeze(record.initialOffset)
       items.set(itemId, Object.freeze(record))
@@ -638,7 +741,7 @@ export default class InventoryOwnership {
     this.validateCurrent(); this.goldReview = review; this.goldRemoved = removed
     for (const record of this.items.values()) if (record.type === 'Gold' && review(record.entity)) {
       record.mutableGold = true; record.goldComponent = record.entity.gold
-      record.identity = itemIdentity(record.entity, undefined, true)
+      record.identity = this.itemIdentity(record.entity, undefined, true)
     }
   }
 
@@ -659,19 +762,33 @@ export default class InventoryOwnership {
     const snapshot = this.rawSnapshot()
     for (const item of snapshot.items) if (this.items.get(item.id)!.mutableGold) item.inventoryLocation = locations.get(item.id)!
     validate(snapshot, this.items)
-    this.nativeGoldLocations = locations; this.nativeGoldOwners = owners; this.validateOriginalGrid = validate; this.originalGoldGrid = true
+    this.nativeGoldLocations = locations; this.nativeGoldOwners = owners; this.fixedNativeGoldOwners = new Set(owners); this.validateOriginalGrid = validate; this.originalGoldGrid = true
+  }
+
+  /** Currency must attest the source recipient first. This capability owns
+   * the native dense-list/grid partition and grants no container access. */
+  stageOriginalGoldRecipient(id: string, draft: ScriptTransactionDraft): void {
+    draft.guard(() => {
+      id = id === this.actor.id ? this.actor.sourcePath : id
+      const owner = this.owners.get(id)
+      if (!this.originalGoldGrid || !owner || owner.entity.base.type !== 'Npc' || owner.entity.map.entityManager.entities.get(owner.entity.id) !== owner.entity ||
+        owner.component.inventory.some((entry, index) => entry.slot !== index)) throw new Error('Unreviewed original Gold recipient')
+      const candidate = this.candidate(draft)
+      if (!candidate.originalGoldRecipients.has(id)) { candidate.originalGoldRecipients.add(id); candidate.inventoryChanged = true }
+    })
   }
 
   goldRecord(entity: ItemEntity): ItemRecord {
+    const identification = this.enrollIdentification(entity)
     if (!this.goldReview?.(entity) || !entity.gold || entity.base.type !== 'Gold' || !entity.sourcePath ||
       !sameAuthorityWorld(this.bindingMap, entity.map) || !validPosition(position(entity))) throw new Error('Unreviewed dynamic Gold')
     const flags = [...entity.base.flags]
     if (!flags.includes('Inventory')) flags.push('Inventory')
     return { initialMap: entity.map, entity, initialOwner: null, initialSlot: null, type: 'Gold', prototypeId: entity.base.prototype,
-      invLocation: entity.item.invLocation, initialLocation: position(entity), identity: itemIdentity(entity, { invLocation: entity.item.invLocation, baseFlags: flags }, true),
+      invLocation: entity.item.invLocation, initialLocation: position(entity), identity: this.itemIdentity(entity, { invLocation: entity.item.invLocation, baseFlags: flags }, true),
       weightIdentity: weightIdentity(entity), baseComponent: entity.base, itemComponent: entity.item, goldComponent: entity.gold,
       initialBaseFlags: flags, initialOffset: entity.base.offset ? { ...entity.base.offset } : undefined,
-      mutableGold: true, dynamicGold: true }
+      mutableGold: true, dynamicGold: true, ...(identification ? { identification } : {}) }
   }
 
   activeGoldRecords(): ReadonlyMap<string, ItemRecord> { return new Map([...this.items].filter(([, record]) => record.dynamicGold)) }
@@ -681,6 +798,7 @@ export default class InventoryOwnership {
     if (!record.dynamicGold || !this.goldReview?.(record.entity) || candidate.records.has(id)) throw new Error('Duplicate or unreviewed Gold birth')
     candidate.records.set(id, record)
     candidate.snapshot.items.push({ id, parent: null, groundLocation: null, ...(this.multipleMaps ? { groundMapId: null } : {}),
+      ...(record.identification ? { identified: record.identification.initiallyIdentified } : {}),
       ...(this.originalGoldGrid ? { inventoryLocation: record.invLocation } : {}) })
   }
 
@@ -699,7 +817,7 @@ export default class InventoryOwnership {
     const candidate = this.candidate(draft), record = candidate.records.get(id), view = this.itemView(id, draft)
     const destination = candidate.snapshot.owners.find(owner => owner.id === ownerId)
     if (!record?.mutableGold || !this.goldReview?.(record.entity) || !view || view.destroyed || !destination || !integer(slot) || slot < 0 || slot >= (this.originalGoldGrid ? MAX_ITEMS : 960)) throw new Error('Unreviewed Gold insertion')
-    if (this.originalGoldGrid ? !this.nativeGoldOwners.has(ownerId) || !integer(inventoryLocation) || inventoryLocation < 0 || inventoryLocation >= (this.owners.get(ownerId)!.entity.base.type === 'Container' ? 960 : 120) : inventoryLocation !== undefined) throw new Error('Unreviewed Gold grid location')
+    if (this.originalGoldGrid ? !candidate.originalGoldRecipients.has(ownerId) || !integer(inventoryLocation) || inventoryLocation < 0 || inventoryLocation >= (this.owners.get(ownerId)!.entity.base.type === 'Container' ? 960 : 120) : inventoryLocation !== undefined) throw new Error('Unreviewed Gold grid location')
     if (view.parent !== null) {
       const source = candidate.snapshot.owners.find(owner => owner.id === view.parent)
       if (!source || source.items.filter(row => row.id === id).length !== 1) throw new Error('Gold removal is not reciprocal')
@@ -719,6 +837,7 @@ export default class InventoryOwnership {
     return { owners: [...this.owners].sort(([a], [b]) => a.localeCompare(b)).map(([id, state]) => ({ id,
       inventoryIndex: state.component.inventoryIndex, items: copyEntries(state.component.inventory) })),
     items: [...this.items].sort(([a], [b]) => a.localeCompare(b)).map(([id, state]) => ({ id, parent: state.entity.item.parent,
+      ...(state.identification ? { identified: this.identifiedItems.get(id) ?? state.identification.initiallyIdentified } : {}),
       ...(this.originalGoldGrid && state.mutableGold ? { inventoryLocation: state.entity.item.invLocation } : {}),
       groundLocation: !this.destroyed.has(id) && state.groundCapable && state.entity.ground ? position(state.entity) : null,
       ...(this.multipleMaps ? { groundMapId: !this.destroyed.has(id) && state.groundCapable && state.entity.ground ? authorityMapId(state.entity.map) : null } : {}) })),
@@ -744,9 +863,10 @@ export default class InventoryOwnership {
       for (const key of ['id', 'sourcePath', 'map', 'base', 'item', 'visual', 'key', 'ground'] as const) field(entity, key)
       for (const key of ['type', 'prototype', 'nameIndex', 'flags', 'location', 'offset'] as const) field(entity.base, key)
       for (const key of ['parent', 'invLocation', 'flags'] as const) field(entity.item, key)
+      if (record.identification) field(entity.item.flags, '_set')
       const location = entity.base.location, point = location ? position(entity) : null, offset = entity.base.offset, flags = JSON.stringify([...entity.base.flags])
-      const item = itemIdentity(entity, undefined, record.mutableGold), weight = weightIdentity(entity), offsets = offset ? [offset.x, offset.y] : null
-      checks.push(() => { if (itemIdentity(entity, undefined, record.mutableGold) !== item || weightIdentity(entity) !== weight || JSON.stringify([...entity.base.flags]) !== flags ||
+      const item = this.itemIdentity(entity, undefined, record.mutableGold), weight = weightIdentity(entity), offsets = offset ? [offset.x, offset.y] : null
+      checks.push(() => { if (this.itemIdentity(entity, undefined, record.mutableGold) !== item || weightIdentity(entity) !== weight || JSON.stringify([...entity.base.flags]) !== flags ||
         point && (!same(position(entity), point)) || offset && (offset.x !== offsets![0] || offset.y !== offsets![1]) ||
         entity.map.entityManager.entities.get(entity.id) !== entity || this.destroyable.has(entity.sourcePath) && !this.canDestroy(entity.sourcePath)) throw new Error('Selected item metadata changed') })
       if (point) {
@@ -758,7 +878,8 @@ export default class InventoryOwnership {
           Reflect.ownKeys(content).some(key => !sameDescriptor(Object.getOwnPropertyDescriptor(object, key), content[key as keyof typeof content])))) throw new Error('Selected item registration changed') })
       }
     }
-    const destroyed = this.destroyed, content = JSON.stringify([...destroyed]), goldLocations = this.nativeGoldLocations, gridContent = JSON.stringify([...goldLocations])
+    const destroyed = this.destroyed, content = JSON.stringify([...destroyed]), goldLocations = this.nativeGoldLocations, gridContent = JSON.stringify([...goldLocations]), identified = this.identifiedItems, identifiedContent = JSON.stringify([...identified])
+    const goldOwners = this.nativeGoldOwners, goldOwnerContent = JSON.stringify([...goldOwners]), fixedGoldOwners = this.fixedNativeGoldOwners, fixedGoldOwnerContent = JSON.stringify([...fixedGoldOwners])
     const owners = this.owners, items = this.items, groups = this.generatedGroups, active = this.activeGenerated
     const ownerRows = [...owners], itemRows = [...items], groupRows = [...groups], activeRows = [...active]
     return () => {
@@ -769,6 +890,9 @@ export default class InventoryOwnership {
       for (const check of checks) check()
       if (this.destroyed !== destroyed || JSON.stringify([...destroyed]) !== content) throw new Error('Selected lifecycle changed')
       if (this.nativeGoldLocations !== goldLocations || JSON.stringify([...goldLocations]) !== gridContent) throw new Error('Selected Gold grid changed')
+      if (this.nativeGoldOwners !== goldOwners || JSON.stringify([...goldOwners]) !== goldOwnerContent ||
+        this.fixedNativeGoldOwners !== fixedGoldOwners || JSON.stringify([...fixedGoldOwners]) !== fixedGoldOwnerContent) throw new Error('Selected Gold recipient partition changed')
+      if (this.identifiedItems !== identified || JSON.stringify([...identified]) !== identifiedContent) throw new Error('Selected item identification changed')
       if (this.owners !== owners || this.items !== items || this.generatedGroups !== groups || this.activeGenerated !== active ||
         owners.size !== ownerRows.length || [...owners].some(([id, row], index) => id !== ownerRows[index]![0] || row !== ownerRows[index]![1]) ||
         items.size !== itemRows.length || [...items].some(([id, row], index) => id !== itemRows[index]![0] || row !== itemRows[index]![1]) ||
@@ -783,11 +907,13 @@ export default class InventoryOwnership {
       if (candidate.sealed) throw new Error('Item lifecycle draft is sealed')
       return candidate
     }
-    candidate = { snapshot: this.rawSnapshot(), records: new Map(this.items), removed: new Map(), destructionHolders: new Set(), checkBaseline: this.baselineCheck(), sealed: false }
+    candidate = { snapshot: this.rawSnapshot(), records: new Map(this.items), originalGoldRecipients: new Set(this.nativeGoldOwners), removed: new Map(), destructionHolders: new Set(), checkBaseline: this.baselineCheck(), sealed: false }
     this.candidates.set(draft, candidate)
     const pending = candidate
-    draft.enlist({ apply: () => { if (pending.coordinated) return; if (!pending.sealed || !pending.transaction) throw new Error('Item lifecycle draft was not finalized'); pending.checkBaseline(); pending.transaction.apply() },
-      rollback: () => { if (!pending.coordinated) pending.transaction?.rollback() } })
+    let applied = false
+    draft.enlist({ apply: () => { if (pending.coordinated) return; if (!pending.sealed || !pending.transaction || applied) throw new Error('Item lifecycle draft was not finalized or was replayed'); pending.checkBaseline(); pending.transaction.apply(); applied = true },
+      preflightRollback: () => { if (!pending.coordinated && applied) pending.transaction!.preflight(true) },
+      rollback: () => { if (!pending.coordinated && applied) { pending.transaction!.rollback(); applied = false } } })
     return candidate
   }
 
@@ -820,7 +946,8 @@ export default class InventoryOwnership {
     if (candidate.removed.size) throw new Error('Incomplete item destruction')
     candidate.checkBaseline()
     candidate.transaction = !candidate.inventoryChanged && JSON.stringify(candidate.snapshot) === JSON.stringify(this.rawSnapshot()) ?
-      { preflight: () => candidate.checkBaseline(), apply: () => candidate.checkBaseline(), rollback() {} } : this.validateCheckpoint(candidate.snapshot, undefined, { records: candidate.records, retained: candidate.records }, candidate.inventoryChanged)
+      { preflight: () => candidate.checkBaseline(), apply: () => candidate.checkBaseline(), rollback() {} } : this.validateCheckpoint(candidate.snapshot, undefined, { records: candidate.records, retained: candidate.records,
+        ...(this.originalGoldGrid ? { originalGoldRecipients: candidate.originalGoldRecipients } : {}) }, candidate.inventoryChanged)
     candidate.sealed = true
   }
 
@@ -928,7 +1055,7 @@ export default class InventoryOwnership {
       const row = candidate.snapshot.owners.find(row => row.id === view.parent)!
       if (row.items.filter(entry => entry.id === id).length !== 1) throw new Error('Item removal is not reciprocal')
       row.items = row.items.filter(entry => entry.id !== id); row.inventoryIndex = row.items.length
-      if (this.nativeGoldOwners.has(view.parent!)) row.items = row.items.map((entry, index) => ({ ...entry, slot: index }))
+      if (candidate.originalGoldRecipients.has(view.parent!)) row.items = row.items.map((entry, index) => ({ ...entry, slot: index }))
     }
     const row = candidate.snapshot.items.find(row => row.id === id)!
     row.parent = null; row.groundLocation = null
@@ -978,11 +1105,11 @@ export default class InventoryOwnership {
   private weightOf(id: string, universe?: GoldOwnershipUniverse): number {
     const record = universe?.records.get(id) ?? this.items.get(id), entity = record ? this.liveItem(record) : undefined
     if (record?.mutableGold && entity && entity.gold === record.goldComponent && this.goldReview?.(record.entity) &&
-      itemIdentity(entity, { invLocation: record.invLocation, baseFlags: record.initialBaseFlags! }, true) === record.identity && weightIdentity(entity) === record.weightIdentity) return 0
+      this.itemIdentity(entity, { invLocation: record.invLocation, baseFlags: record.initialBaseFlags! }, true) === record.identity && weightIdentity(entity) === record.weightIdentity) return 0
     const carriedArmor = this.carriedArmor.get(id)
     if (carriedArmor) return carriedArmor()
     if (!record || !entity || (!['Generic', 'Key'].includes(entity.base.type) && !this.equipmentSupported(entity)) ||
-        record.weightIdentity !== weightIdentity(entity) || itemIdentity(entity) !== record.identity ||
+        record.weightIdentity !== weightIdentity(entity) || this.itemIdentity(entity) !== record.identity ||
         !integer(entity.item.weight) || entity.item.weight < 0 ||
         (entity.item.magicWeightAdj !== undefined && entity.item.magicWeightAdj !== 0)) {
       throw new Error('Unsupported or changed whole-item weight metadata')
@@ -1079,7 +1206,7 @@ export default class InventoryOwnership {
     const record = this.items.get(itemId)
     return !!record?.movable && record.groundCapable && this.groundSupported(record.entity) &&
       record.entity.visual === record.visualComponent && record.entity.item === record.itemComponent &&
-      itemIdentity(record.entity) === record.identity
+      this.itemIdentity(record.entity) === record.identity
   }
 
   groundItems(): GroundItem[] {
@@ -1345,6 +1472,11 @@ export default class InventoryOwnership {
         this.owners.has(id) || [...group.items.keys()].some(key => this.items.has(key))) throw new Error('Generated ownership partition changed')
     }
     if ([...this.activeGenerated].some(id => !this.generatedGroups.has(id))) throw new Error('Unknown active generated owner')
+    for (const [id, identified] of this.identifiedItems) {
+      const record = this.items.get(id)
+      if (!record?.identification || typeof identified !== 'boolean') throw new Error('Unknown saved identification owner')
+      originalItemIdentificationFlags(record.identification, identified)
+    }
     const checkWeight = this.carryCapacity() !== null
     const assigned = new Set<string>()
     for (const entity of entitiesOf(this.map)) {
@@ -1368,10 +1500,11 @@ export default class InventoryOwnership {
     const groundTiles = new Set()
     for (const [id, record] of this.items) {
       const entity = record.entity, tombstone = this.destroyed.get(id)
+      if (record.identification !== this.identificationProfiles.get(entity)) throw new Error('Item identification source binding changed')
       const quantity = record.type === 'Gold' ? entity.gold?.quantity : record.type === 'Ammo' ? entity.ammo?.quantity : undefined
       const nativeGold = this.originalGoldGrid && record.mutableGold
-      const identity = tombstone ? itemIdentity(entity, { invLocation: record.invLocation, baseFlags: record.initialBaseFlags! }, record.mutableGold) :
-        itemIdentity(entity, nativeGold ? { invLocation: record.invLocation, baseFlags: [...entity.base.flags] } : undefined, record.mutableGold)
+      const identity = tombstone ? this.itemIdentity(entity, { invLocation: record.invLocation, baseFlags: record.initialBaseFlags! }, record.mutableGold) :
+        this.itemIdentity(entity, nativeGold ? { invLocation: record.invLocation, baseFlags: [...entity.base.flags] } : undefined, record.mutableGold)
       if (entity.sourcePath !== id || !sameAuthorityWorld(this.bindingMap, entity.map) || (!tombstone && !record.groundCapable && entity.map !== record.initialMap) || this.map.entityManager.entities.get(entity.id) !== entity ||
           entity.base !== record.baseComponent || entity.item !== record.itemComponent ||
           entity.base.type !== record.type || entity.base.prototype !== record.prototypeId ||
@@ -1453,6 +1586,18 @@ export default class InventoryOwnership {
       for (const [itemId, record] of group.items) generatedItems.set(itemId, record)
     }
     if (ownerRecords.size !== expectedOwners.size || [...expectedOwners].some(([id, owner]) => ownerRecords.get(id) !== owner)) throw new Error('Invalid ownership owner universe')
+    // Currency attests additional recipients. Ownership independently preserves
+    // the initially reviewed partition and validates each candidate owner.
+    const nativeGoldOwners = new Set(this.fixedNativeGoldOwners)
+    const suppliedRecipients = goldUniverse?.originalGoldRecipients ?? this.nativeGoldOwners
+    if (!this.originalGoldGrid && goldUniverse?.originalGoldRecipients !== undefined) throw new Error('Original Gold recipient partition is unavailable')
+    for (const id of suppliedRecipients) {
+      if (typeof id !== 'string' || !ownerRecords.has(id) ||
+        !this.fixedNativeGoldOwners.has(id) && ownerRecords.get(id)!.entity.base.type !== 'Npc') throw new Error('Invalid original Gold recipient')
+      nativeGoldOwners.add(id)
+      if (nativeGoldOwners.size > ownerRecords.size) throw new Error('Invalid original Gold recipient partition')
+    }
+    if ([...nativeGoldOwners].some(id => !ownerRecords.has(id))) throw new Error('Fixed original Gold owner disappeared')
     const records = goldUniverse ? new Map(goldUniverse.records) : this.items
     for (const [id, record] of generatedItems) if (records.get(id) !== record) throw new Error('Generated ownership item was omitted or replaced')
     // Retired owners receive no writes. A newer edit to their retained list
@@ -1497,13 +1642,13 @@ export default class InventoryOwnership {
       const slots = new Set<number>()
       for (const [index, entry] of owner.items.entries()) {
         if (!exactKeys(entry, ['id', 'slot']) || typeof entry.id !== 'string' || !records.has(entry.id) || destroyed.has(entry.id) || assigned.has(entry.id) ||
-            !integer(entry.slot) || entry.slot < 0 || slots.has(entry.slot) || this.nativeGoldOwners.has(owner.id) && entry.slot !== index) throw new Error('Invalid inventory entry')
+            !integer(entry.slot) || entry.slot < 0 || slots.has(entry.slot) || nativeGoldOwners.has(owner.id) && entry.slot !== index) throw new Error('Invalid inventory entry')
         const original = records.get(entry.id)!
         if (original.mutableGold) {
           if (!this.goldReview?.(original.entity)) throw new Error('Gold profile changed')
-          if (!original.dynamicGold && (owner.id !== original.initialOwner || !this.nativeGoldOwners.has(owner.id) && entry.slot !== original.initialSlot)) throw new Error('Initial Gold ownership changed')
+          if (!original.dynamicGold && (owner.id !== original.initialOwner || !nativeGoldOwners.has(owner.id) && entry.slot !== original.initialSlot)) throw new Error('Initial Gold ownership changed')
         } else if (!original.movable) {
-          if (owner.id !== original.initialOwner || !this.nativeGoldOwners.has(owner.id) && entry.slot !== original.initialSlot) throw new Error('Immovable item changed')
+          if (owner.id !== original.initialOwner || !nativeGoldOwners.has(owner.id) && entry.slot !== original.initialSlot) throw new Error('Immovable item changed')
         } else {
           const source = ownerRecords.get(original.initialOwner!)?.entity
           const destination = ownerRecords.get(owner.id)!
@@ -1544,13 +1689,19 @@ export default class InventoryOwnership {
         }
       }
     }
-    const groundTiles = new Set<string>(), placements: Placement[] = [], nativeLocations = new Map<string, number>()
+    const groundTiles = new Set<string>(), placements: Placement[] = [], nativeLocations = new Map<string, number>(), identified = new Map<string, boolean>()
     for (const item of ownership.items) {
       const nativeGold = typeof item?.id === 'string' && this.originalGoldGrid && records.get(item.id)?.mutableGold
-      if (!exactKeys(item, ['id', 'parent', 'groundLocation', ...(this.multipleMaps ? ['groundMapId'] as const : []), ...(nativeGold ? ['inventoryLocation'] as const : [])]) || typeof item.id !== 'string' || !records.has(item.id) || items.has(item.id)) {
+      const identification = typeof item?.id === 'string' ? records.get(item.id)?.identification : undefined
+      if (!exactKeys(item, ['id', 'parent', 'groundLocation', ...(this.multipleMaps ? ['groundMapId'] as const : []), ...(nativeGold ? ['inventoryLocation'] as const : []), ...(identification ? ['identified'] as const : [])]) || typeof item.id !== 'string' || !records.has(item.id) || items.has(item.id)) {
         throw new Error('Invalid reciprocal parent')
       }
       const record = records.get(item.id)!
+      if (identification) {
+        if (typeof item.identified !== 'boolean' || identification !== this.identificationProfiles.get(record.entity)) throw new Error('Invalid saved item identification')
+        originalItemIdentificationFlags(identification, item.identified)
+        identified.set(item.id, item.identified)
+      }
       const groundMap = this.multipleMaps ? typeof item.groundMapId === 'string' ? this.bindingMap.authorityWorld!.maps.get(item.groundMapId) : undefined : record.initialMap
       const tombstone = destroyed.get(item.id)
       if (nativeGold) {
@@ -1590,7 +1741,20 @@ export default class InventoryOwnership {
       placements.push([record, position(record.entity), false, record.entity.map, false])
     }
     const values: OwnWrite[] = []
-    if (this.originalGoldGrid) values.push([this, 'nativeGoldLocations', nativeLocations])
+    values.push([this, 'identifiedItems', identified])
+    // The ownership participant is the only physical flag writer. Active
+    // records restore their saved bit; retained future items reset to source.
+    const flagRecords = new Map<ItemEntity, ItemRecord>()
+    for (const record of [...this.items.values(), ...records.values(), ...(goldUniverse?.retained.values() ?? [])]) if (record.identification) flagRecords.set(record.entity, record)
+    for (const group of generatedGroups.values()) for (const record of group.items.values()) if (record.identification) flagRecords.set(record.entity, record)
+    let identificationChanged = false
+    for (const [entity, record] of flagRecords) {
+      if (record.identification !== this.identificationProfiles.get(entity) || entity.item.flags !== this.identificationFlagObjects.get(entity)) throw new Error('Retained identification source changed')
+      const state = records.get(entity.sourcePath) === record ? identified.get(entity.sourcePath)! : record.identification!.initiallyIdentified
+      if (state !== (this.identifiedItems.get(entity.sourcePath) ?? record.identification!.initiallyIdentified)) identificationChanged = true
+      values.push([entity.item.flags, '_set', new Set(originalItemIdentificationFlags(record.identification!, state))])
+    }
+    if (this.originalGoldGrid) values.push([this, 'nativeGoldLocations', nativeLocations], [this, 'nativeGoldOwners', nativeGoldOwners])
     if (goldUniverse) values.push([this, 'items', records])
     if (goldUniverse?.owners) values.push([this, 'owners', ownerRecords])
     if (proof) values.push([this, 'generatedGroups', generatedGroups], [this, 'activeGenerated', activeGenerated])
@@ -1618,7 +1782,7 @@ export default class InventoryOwnership {
     const sectors = sharedSectors ?? new AuthoritySectorPlacement()
     this.stagePlacementSectors(placements, sectors)
     const changed = JSON.stringify([...destroyed.values()].sort((a, b) => a.id.localeCompare(b.id))) !== JSON.stringify([...this.destroyed.values()].sort((a, b) => a.id.localeCompare(b.id)))
-    values.push([this, 'destroyed', destroyed], [this, 'lifecycleRevision', this.lifecycleRevision + (changed || inventoryChanged ? 1 : 0)])
+    values.push([this, 'destroyed', destroyed], [this, 'lifecycleRevision', this.lifecycleRevision + (changed || inventoryChanged || identificationChanged ? 1 : 0)])
     const own = prepareExactWrites(values, baseline, () => { candidateReady(); this.validateCurrent() })
     if (sharedSectors) return own
     return withItemSectors(own, sectors.prepare())
@@ -1627,7 +1791,8 @@ export default class InventoryOwnership {
   clear() {
     this.owners.clear(); this.items.clear(); this.destroyed.clear(); this.destroyable.clear()
     this.destructionReview = undefined; this.destructionProfileBound = false
-    this.nativeGoldLocations.clear(); this.nativeGoldOwners.clear(); this.originalGoldGrid = false; this.validateOriginalGrid = undefined
+    this.nativeGoldLocations.clear(); this.nativeGoldOwners.clear(); this.fixedNativeGoldOwners.clear(); this.originalGoldGrid = false; this.validateOriginalGrid = undefined
     this.carriedArmor.clear(); this.generatedGroups.clear(); this.activeGenerated.clear()
+    this.identifiedItems.clear(); this.identificationReview = undefined
   }
 }

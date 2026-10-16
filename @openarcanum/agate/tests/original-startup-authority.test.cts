@@ -98,7 +98,7 @@ function assertStarter(server: any) {
 test('real authority startup preloads reviewed prototypes, captures native grid/cache/weight and schema24 once before fixed ownership', async t => {
   const f = await setup(t), server = f.create(); await server.loadWorld()
   const { marker, gold, suit } = assertStarter(server), saved = checkpoint(server), registry = server.world.entityManager.entities
-  assert.equal(saved.version, 26); assert.ok(saved.rulesVersion.endsWith('-calendar-social-campaign-v32')); assert.deepEqual(saved.originalStartup, marker)
+  assert.equal(saved.version, 27); assert.ok(saved.rulesVersion.endsWith('-calendar-social-campaign-merchant-v33')); assert.deepEqual(saved.originalStartup, marker)
   assert.equal(saved.originalGenerators, null)
   assert.equal(saved.currency.births.length, 0, 'starter Gold belongs to the fixed initial universe')
   await assert.rejects(server.loadWorld(), /twice/)
@@ -129,6 +129,18 @@ test('depletion retains starter Gold and recreation uses native free rectangle o
   assert.equal(freshInitial.gold.base.flags.has('Destroyed'), true); assert.equal(fresh.gold.amount('0'), 7)
   assertClientInventory(fresh.privateItemResult({ kind: 'inventory', ...fresh.ownership.actorInventory() }), marker, 7, 4000, bornId)
   fresh.applyCheckpoint(fresh.validateCheckpoint({ ...empty, savedAt: new Date().toISOString() })); assert.deepEqual(checkpoint(fresh), empty); assert.equal(fresh.gold.amount('0'), 0)
+})
+test('mutable identification cannot overlap the source-immutable starter suit and rejected binding leaves ownership usable', async t => {
+  const f = await setup(t), server = f.create(); await server.loadWorld()
+  const { gold, suit } = assertStarter(server), before = checkpoint(server), suitFlags = suit.item.flags, suitSet = suitFlags._set
+  assert.throws(() => server.ownership.bindIdentificationProfile((entity: any) => entity === suit ? [] : null), /carried Armor.*identification/)
+  assert.deepEqual(checkpoint(server), before); assert.equal(suit.item.flags, suitFlags); assert.equal(suitFlags._set, suitSet)
+  // Rejection is atomic: the real Gold-only source profile can still bind.
+  server.ownership.bindIdentificationProfile((entity: any) => entity === gold ? [] : null)
+  const transaction = server.scripts.engine.prepareDraft((draft: any) => server.ownership.identifyItems([gold.sourcePath], draft))
+  transaction.commit(); assert.equal(server.ownership.isIdentified(gold.sourcePath), true)
+  server.applyCheckpoint(server.validateCheckpoint(server.createCheckpoint()))
+  assert.equal(server.ownership.isIdentified(gold.sourcePath), true); assert.equal(suit.item.flags, suitFlags); assert.equal(suitFlags._set, suitSet)
 })
 test('malformed startup provenance and overlapping candidate Gold grids reject before allocations or world state change', async t => {
   const f = await setup(t), server = f.create(); await server.loadWorld(); assertStarter(server); adjust(server, -400); adjust(server, 7)

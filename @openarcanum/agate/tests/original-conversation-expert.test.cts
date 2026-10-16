@@ -152,11 +152,11 @@ test('expert refusal respects the real override attachment and retains the same 
   }
 })
 
-test('unimplemented generated T/H/C trees remain faults with no payment, tier or source-page consumption', () => {
+test('generated T/H/C trees without authoritative services fault without consuming the source page', () => {
   for (const macro of ['T:10', 'H:', 'C:']) {
     const f = fixture(9, 1, [npc(1), pc(2, 'lf31 1, re +5', 82, macro), npc(82), pc(83)]), first = page(f.talk()), saved = f.saved(), script = f.engine.snapshot(), active = f.conversations.active
     const result = f.reply(first)
-    assert.equal(result.code, 'ORIGINAL_DIALOGUE_FAULT'); assert.match(result.message!, /host action (training|healing|story) is unavailable/)
+    assert.equal(result.code, 'ORIGINAL_DIALOGUE_FAULT'); assert.match(result.message!, /authoritative T\/H\/C serviceHost is unavailable/)
     assert.deepEqual(f.saved(), saved); assert.deepEqual(f.engine.snapshot(), script); assert.strictEqual(f.conversations.active, active)
   }
 })
