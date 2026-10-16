@@ -449,6 +449,11 @@ export default class ScriptEngine {
         binding.flags = ((binding.flags & ~(1 << index)) | (value << index)) >>> 0
       }),
       random: (min: number, max: number): number => operation(() => this.random(execution.candidate, min, max)),
+      randomProfile: () => operation(() => this.randomProfile),
+      seedOriginalRandom: (seed: number): void => operation(() => {
+        if (this.randomProfile !== 'original-lcg15-v1') throw new ScriptError('INVALID_STATE', 'Native seed writes require the original random profile')
+        execution.candidate.rng = integer(seed, 0, 0xffffffff)
+      }),
       invoke: (invocation: ScriptInvocation): boolean => operation(() => this.execute(this.invocation(invocation, draft), execution)),
       enlist: (participant: PreparedScriptParticipant): void => operation(() => {
         if (enlisted.has(participant)) throw new ScriptError('INVALID_EFFECT', 'Host participant is already enlisted')

@@ -29,6 +29,7 @@ Equipment audit (October 14): all 251 converted Armor prototypes omit inventory-
 | [Artwork](formats/ART.md) | Art IDs and ordered selectors, sampled ART disk layout/RLE, palettes, roof mirroring, atlases and rendering gaps. |
 | [Multiplayer](formats/NETWORK.md) | Original packet/subtype IDs and ABI limitations, variable payloads, status conventions, and the independent authority protocol. |
 | [Data pipeline](formats/DATA_PIPELINE.md) | Which file families are actually decoded, inherited or selectively recovered by the active tools. |
+| [Inventory recipes and stock refresh](ORIGINAL_STOCK_REFRESH.md) | Native decoded MES row parsing, prototype validators, ordered recipes/buy lists, saved timers and generation/lifecycle order; remaining real-world authority bindings. |
 
 ## What the supplied sources establish
 

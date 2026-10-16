@@ -35,6 +35,28 @@ Current worlds use protocol 7 and checkpoint schema 28 / rules v34. Original
 followers retain AI state 6; authored AI retains state 4. Earlier receipts and
 version references below belong to their dated source trees.
 
+## Original stock regeneration kernel on October 16, 2026
+
+The shared formats package now parses inventory-source recipes and buy lists
+with native tokenization, signed numeric conversion, ordered duplicates and
+mandatory prototype validation. The stock-refresh kernel uses the ScriptEngine
+draft for original RNG, saved timers, due gates, reset and generation order.
+Trusted native seed writes support the SpawnOnce branch without exposing seed
+mutation to editable scripts. See [stock refresh](ORIGINAL_STOCK_REFRESH.md).
+
+Retail restocking remains disabled until retained non-Gold allocation/restore,
+native ground drops, creation hooks and viewport/vicinity services are connected.
+Kernel and parser checks do not establish rendered merchant or Wine parity.
+
+Verification for this patch: all 2,510 Node tests pass with zero failures/skips;
+the full production build passes, including all 2,399 retail script modules.
+The serialized test job's maximum RSS is 2,628,580 KiB. The private source census
+captures 123 recipes / 3,600 entries / 647 referenced prototypes and the complete
+46-entry Herbalist recipe. Its 39 prototypes have empty native script bindings;
+72 selected ART IDs resolve with no missing entries. Exact source availability
+and kernel checks remain separate from real authority/rendered/Wine acceptance.
+Evidence: `local-data/test-results/2026-10-16-stock-refresh/verification.json`.
+
 ## Merchant inventory runtime on October 16, 2026
 
 The source-backed merchant runtime now binds recovered inventory ART footprints,

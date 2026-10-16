@@ -172,6 +172,11 @@ RNG can rewind. A stale reference in that group leaves the committed state intac
 
 ## Source merchant inventory binding
 
+The [recipe parser and stock-refresh kernel](ORIGINAL_STOCK_REFRESH.md) preserve
+native ordered entries, scheduling, due gates and lifecycle order. Retail
+restocking still needs source-reviewed non-Gold births/restore, native drops and
+the original creation/viewport/vicinity services before dialogue can use it.
+
 `rules/OriginalMerchantInventory.json` opts into the recovered stock and copied
 item definitions. Its runtime host binds the 28 fixed stock allocations and seven
 exact copied children to source ART footprints, original icon positions and item

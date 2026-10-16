@@ -1,4 +1,5 @@
 import type { ActionName, ConditionName } from './OperationCatalog'
+import type { ScriptRandomProfile } from './OriginalRandom'
 export { defineDataKeys, schemaFromDataKeys, bindDataStore } from './TypedData'
 export type { DataKeyDeclaration, DataKeyDefinitions, DeclaredData, TypedDataStore } from './TypedData'
 
@@ -217,6 +218,12 @@ export interface ScriptTransactionDraft {
   setAttachmentFlag(binding: ScriptAttachmentReference, index: number, value: 0 | 1): void
   /** Inclusive, saved world RNG; failed dialogue preparation discards it. */
   random(minimum: number, maximum: number): number
+  /** Trusted native services must use the world's actual saved RNG profile. */
+  randomProfile(): ScriptRandomProfile
+  /** Native004CEED0, needed by SpawnOnce inventory generation. This is a
+   * transaction-local uint32 seed write, restricted to the original profile;
+   * it is deliberately absent from editable scripts' ServerGameApi. */
+  seedOriginalRandom(seed: number): void
   invoke(invocation: ScriptInvocation): boolean
   enlist(participant: PreparedScriptParticipant): void
 }

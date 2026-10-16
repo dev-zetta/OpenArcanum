@@ -88,6 +88,31 @@ test('native RNG profile permits zero seed/equal no-draw/reversed bounds while t
   const before = native.engine.snapshot(); assert.throws(() => native.prepare(draft => { try { draft.random(-0x80000000, 0) } catch {} }), /interval overflow/); assert.deepEqual(native.engine.snapshot(), before)
 })
 
+test('trusted original seed writes share the draft, reject other profiles and are revoked after preparation', () => {
+  const f = fixture({ randomProfile: 'original-lcg15-v1', seed: 123 }), before = f.engine.snapshot()
+  let captured: Draft | undefined, value = 0
+  const tx = f.prepare(draft => {
+    captured = draft
+    assert.equal(draft.randomProfile(), 'original-lcg15-v1')
+    draft.seedOriginalRandom(0)
+    value = draft.random(1, 100)
+    f.stage('seeded', draft)
+  })
+  assert.deepEqual(f.engine.snapshot(), before)
+  tx.commit()
+  assert.deepEqual({ seed: f.engine.snapshot().rng, value }, api.originalRandomBetween(0, 1, 100))
+  tx.rollback(); assert.deepEqual(f.engine.snapshot(), before); assert.deepEqual(f.ledger(), [])
+  assert.throws(() => captured!.seedOriginalRandom(77))
+  assert.throws(() => captured!.randomProfile())
+  for (const seed of [-1, 0x100000000, 1.5, NaN]) {
+    assert.throws(() => f.prepare(draft => { try { draft.seedOriginalRandom(seed) } catch {} }))
+    assert.deepEqual(f.engine.snapshot(), before)
+  }
+  const owned = fixture({ seed: 123 }), ownedBefore = owned.engine.snapshot()
+  assert.throws(() => owned.prepare(draft => { try { draft.seedOriginalRandom(0) } catch {} }), /original random profile/)
+  assert.deepEqual(owned.engine.snapshot(), ownedBefore)
+})
+
 test('typed events restore onto candidate NPC identities before registration, with strict profile and target checks', () => {
   const first = fixture({ randomProfile: 'original-lcg15-v1', seed: 0 }); first.prepare(draft => draft.enqueueHostEvent(event('npc'), 16) && undefined).commit(); const saved = first.engine.snapshot()
   const fresh = fixture({ randomProfile: 'original-lcg15-v1', seed: 9 }), npc = fresh.rows.get('npc'); fresh.rows.delete('npc')

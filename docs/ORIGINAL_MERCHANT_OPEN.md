@@ -29,9 +29,11 @@ Those requested bounds do not establish a uniform native delay. Fixed-byte
 checks of `004CEF00`/`004CEF50` show that this executable's sampler returns only
 15 bits. The resulting stock delay is 43,200,000–43,232,767 milliseconds, before
 the multiplayer right shift. Equal random bounds consume no native draw. The
-current ScriptEngine uses a different saved PRNG; exact native random-stream
-and stock-timer integration remain pending. Kernel tests preserve requested
-bounds and call order and do not claim native PRNG parity.
+ScriptEngine now saves an explicit RNG profile; reviewed merchant worlds select
+the original LCG, and typed stock events share its game clock, queue and draft.
+The [stock-refresh kernel](ORIGINAL_STOCK_REFRESH.md) preserves native gates and
+generation order. Binding real retained item births and the native host services
+to merchant opening remains pending; this does not establish Wine parity.
 
 The kernel provides no ownership, currency, repair, refresh or identification
 ledger. The host must bind real services, reviewed source facts and exact
