@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { isDeepStrictEqual } from 'node:util'
+import type Entity from '../../shared/entity/Entity'
 import type { ScriptInvocation, ScriptTransactionDraft } from '../../shared/scripting/ScriptApi'
 import { buildOriginalInventoryOccupancy, originalInventoryItemWeight, type OriginalInventoryFootprint } from '../trade/OriginalInventoryGrid'
 import type AuthorityGold from './AuthorityGold'
 import type { OriginalGoldGridHost } from './AuthorityGold'
 import type { OriginalNpcSourceMember } from './AuthorityNpcBirths'
+import type { OriginalItemBirthSourceMember } from './AuthorityItemBirths'
 import type InventoryOwnership from './InventoryOwnership'
 import type { GoldOwnershipUniverse, ItemRecord, OwnershipSnapshot } from './InventoryOwnership'
 import { matchesOriginalGeneratorDocument, type OriginalGeneratorsContent } from './OriginalGenerators'
 import { assertOriginalMerchantInventoryContent, type OriginalMerchantInventoryContent, type OriginalMerchantInventoryItem } from './OriginalMerchantInventoryContent'
 import type { StagedOriginalNpcCopy } from './OriginalNpcCopyEcs'
 import { originalStartingInventoryEcsItemMatches } from './OriginalStartingInventoryEcs'
+import { assertOriginalInventoryRecipeTemplate, type OriginalInventoryRecipeTemplate } from './OriginalInventoryRecipeContent'
 import type { OriginalStartupContent } from './OriginalStartup'
 import type { AuthorityEntity, InventoryEntry, ItemEntity } from './AuthorityTypes'
 
@@ -21,6 +24,7 @@ export interface OriginalMerchantInventoryHostOptions {
   readonly ownership: InventoryOwnership
   gold(): AuthorityGold | null
   sourceMember(entity: AuthorityEntity, universe?: GoldOwnershipUniverse): OriginalNpcSourceMember | null
+  itemSourceMember?(entity: AuthorityEntity, universe?: GoldOwnershipUniverse): OriginalItemBirthSourceMember | null
   pcCarryCapacity(): number | null
   npcCarryCapacity(entity: AuthorityEntity): number
   stageNpcCheckWield(id: string, draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): void
@@ -32,12 +36,43 @@ interface FixedItem {
   readonly base: ItemEntity['base']
   readonly item: ItemEntity['item']
   readonly prototype: unknown
+  readonly components: Entity['components']
+  readonly tokens: readonly Entity['components'][number][]
+  readonly componentObjects: readonly Readonly<{ key: string; value: unknown }>[]
 }
+type SourceItem = Pick<OriginalMerchantInventoryItem, 'type' | 'prototypeId' | 'fields' | 'raw' | 'slots' | 'sourceFlags' | 'inventoryArt' | 'footprint' | 'weight' | 'barter'>
 function fail(detail: string): never {
   throw Object.assign(new Error(`Original merchant inventory host: ${detail}`), { code: 'UNSUPPORTED_ORIGINAL_MERCHANT_INVENTORY' })
 }
 function check(value: unknown, detail: string): asserts value { if (!value) fail(detail) }
 const same = (a: unknown, b: unknown): boolean => isDeepStrictEqual(a, b)
+const nativeTypes = new Set(['Food', 'Generic', 'Written'])
+const sourceKey = (key: string): boolean => key !== 'entity' && !key.startsWith('_')
+/** Source-facing serialized keys include inherited prototype data. A complete
+ * byte-backed projection must not gain additional fields through a proxy. */
+function exactSource(actual: unknown, expected: unknown): boolean {
+  if (Array.isArray(expected)) {
+    if (actual && typeof actual === 'object' && Reflect.get(actual, '_set') instanceof Set) return same([...Reflect.get(actual, '_set') as Set<unknown>], expected)
+    if (expected.length === 2 && expected.every(value => typeof value === 'number') && actual && typeof actual === 'object' && 'x' in actual && 'y' in actual) return Reflect.get(actual, 'x') === expected[0] && Reflect.get(actual, 'y') === expected[1] &&
+      Object.keys(actual).filter(sourceKey).every(key => ['x', 'y'].includes(key) || key === 'observers' && Reflect.get(actual, key) === undefined)
+    return Array.isArray(actual) && actual.length === expected.length && expected.every((value, index) => exactSource(actual[index], value))
+  }
+  if (expected && typeof expected === 'object') {
+    if (!actual || typeof actual !== 'object') return false
+    const expectedKeys = Object.keys(expected), inherited = Reflect.get(actual, '_prototype'), data = inherited && typeof inherited === 'object' ? Reflect.get(inherited, '_originalData') : undefined
+    const keys = new Set([...Object.keys(actual), ...(data && typeof data === 'object' ? Object.keys(data) : [])])
+    const extra = [...keys].filter(sourceKey).filter(key => !expectedKeys.includes(key) && Reflect.get(actual, key) !== undefined)
+    if (extra.some(key => key !== 'flags' || !(Reflect.get(Reflect.get(actual, key), '_set') instanceof Set) || Reflect.get(Reflect.get(actual, key), '_set').size !== 0)) return false
+    return expectedKeys.every(key => exactSource(Reflect.get(actual, key), Reflect.get(expected, key)))
+  }
+  return actual === expected
+}
+function assertCurrent(member: OriginalItemBirthSourceMember): void {
+  check(typeof member.assertCurrent === 'function', 'born item has no current source witness')
+  const result: unknown = member.assertCurrent()
+  if (result && (typeof result === 'object' || typeof result === 'function')) void Promise.resolve(result).catch(() => {})
+  check(result === undefined, 'born item source witness must be synchronous')
+}
 
 /** Runtime permissions follow immutable source definitions and exact retained
  * allocations. Merely sharing a prototype or a generated-looking ID grants
@@ -45,6 +80,7 @@ const same = (a: unknown, b: unknown): boolean => isDeepStrictEqual(a, b)
 export default class OriginalMerchantInventoryHost {
   private readonly fixed = new Map<string, FixedItem>()
   private readonly copied: ReadonlyMap<string, OriginalMerchantInventoryItem>
+  private readonly born = new WeakMap<OriginalInventoryRecipeTemplate, SourceItem>()
   private readonly starterGold: ItemEntity
   private readonly starterClothing: ItemEntity
   readonly originalGrid: OriginalGoldGridHost
@@ -59,7 +95,11 @@ export default class OriginalMerchantInventoryHost {
       const entity = ownership.items.get(source.sourceId)?.entity
       check(entity && matchesOriginalGeneratorDocument(entity, source.raw) && entity.map.entityManager.entities.get(entity.id) === entity,
         'fixed stock item is not the captured registered source instance')
-      this.fixed.set(source.sourceId, { source, entity, runtimeId: entity.id, base: entity.base, item: entity.item, prototype: Reflect.get(entity, 'prototype') })
+      const allocation = entity as unknown as Entity
+      check(Array.isArray(allocation.components) && allocation.components.length === Object.keys(source.raw).length &&
+        allocation.components.every(token => Object.hasOwn(source.raw, token.componentName || token.name)), 'fixed stock component closure differs from the captured source')
+      this.fixed.set(source.sourceId, { source, entity, runtimeId: entity.id, base: entity.base, item: entity.item, prototype: Reflect.get(entity, 'prototype'), components: allocation.components,
+        tokens: [...allocation.components], componentObjects: Object.keys(source.raw).map(name => { const key = name[0]!.toLowerCase() + name.slice(1); return { key, value: Reflect.get(entity, key) } }) })
     }
     check(this.fixed.size === 28, 'complete stock item partition is required')
     const carried = [...ownership.items.values()].filter(row => row.initialOwner === ownership.actor.sourcePath)
@@ -74,47 +114,83 @@ export default class OriginalMerchantInventoryHost {
     }
   }
 
-  private source(entity: ItemEntity): OriginalMerchantInventoryItem | null {
+  private source(entity: ItemEntity): SourceItem | null {
     const fixed = this.fixed.get(entity.sourcePath)
-    let source: OriginalMerchantInventoryItem, ownerId: string
+    let source: SourceItem, ownerId: string | null, bornMember: OriginalItemBirthSourceMember | null = null
     if (fixed) {
+      const allocation = entity as unknown as Entity
       check(entity === fixed.entity && entity.id === fixed.runtimeId && entity.base === fixed.base && entity.item === fixed.item &&
-        Reflect.get(entity, 'prototype') === fixed.prototype && entity.map.entityManager.entities.get(entity.id) === entity,
+        Reflect.get(entity, 'prototype') === fixed.prototype && entity.map.entityManager.entities.get(entity.id) === entity && allocation.components === fixed.components && allocation.components.length === fixed.tokens.length &&
+        allocation.components.every((token, index) => token === fixed.tokens[index]) && fixed.componentObjects.every(row => Reflect.get(entity, row.key) === row.value),
         'fixed stock allocation or registration changed')
-      source = fixed.source; ownerId = source.ownerId
+      source = fixed.source; ownerId = fixed.source.ownerId
     } else {
-      const member = this.options.sourceMember(entity)
-      if (!member) return null
-      check(member.role === 'item' && member.graph.sourceCopies.get(member.sourceId) === entity.sourcePath, 'copied child lineage differs')
-      const found = this.copied.get(member.sourceId)
-      check(found && member.graph.children[found.listSlot] === entity as unknown && member.graph.npc.sourcePath === member.ownerId,
-        'copied item is outside the captured source closure')
-      source = found; ownerId = member.ownerId
+      bornMember = this.options.itemSourceMember?.(entity) ?? null
+      if (bornMember) {
+        assertCurrent(bornMember); const template = bornMember.template, declaration = bornMember.declaration
+        assertOriginalInventoryRecipeTemplate(template)
+        check(nativeTypes.has(template.type) && template.fields.SCRIPTS_IDX === null && Object.keys(template.slots).length === 0 && template.attachmentProof.kind === 'native-null' &&
+          declaration.id === entity.id && declaration.id === entity.sourcePath && declaration.contentIdentity === template.contentIdentity && declaration.basicPrototypeId === template.basicPrototypeId &&
+          declaration.prototypeId === template.prototypeId && declaration.type === template.type && entity.base.prototype === template.prototypeId && entity.base.type === template.type,
+          'born item is outside the captured source5 template allocation')
+        const old = this.born.get(template)
+        source = old ?? Object.freeze({ type: template.type, prototypeId: template.prototypeId, fields: template.fields, raw: template.sourceRaw, slots: template.slots,
+          sourceFlags: template.sourceFlags, inventoryArt: template.inventoryArt, footprint: template.footprint, weight: template.weight, barter: template.barter })
+        if (!old) this.born.set(template, source)
+        ownerId = null
+      } else {
+        const member = this.options.sourceMember(entity)
+        if (!member) return null
+        check(member.role === 'item' && member.graph.sourceCopies.get(member.sourceId) === entity.sourcePath, 'copied child lineage differs')
+        const found = this.copied.get(member.sourceId)
+        check(found && member.graph.children[found.listSlot] === entity as unknown && member.graph.npc.sourcePath === member.ownerId,
+          'copied item is outside the captured source closure')
+        source = found; ownerId = member.ownerId
+      }
     }
-    check(same(this.options.ownership.itemFlagsForIdentity(entity), source.sourceFlags), 'item identification source differs')
+    // A pending birth witness validates its exact source flags before record
+    // enrollment. It must not borrow an expired pooled allocation's profile.
+    if (!bornMember) check(same(this.options.ownership.itemFlagsForIdentity(entity), source.sourceFlags), 'item identification source differs')
     const expected = structuredClone(source.raw), item = expected.Item as { parent: string | null; invLocation: number; flags: string[] },
       base = expected.Base as { flags: string[]; location: [number, number]; offset: [number, number] }
     if (!fixed) base.flags = [...new Set([...base.flags, 'Dynamic'])]
+    if (bornMember) base.location = [...bornMember.declaration.location]
     item.parent = ownerId
     item.flags = [...entity.item.flags]
+    const projection = fixed || bornMember ? this.options.ownership.nativeItemSourceProjection(entity) : null
+    if (projection) {
+      item.parent = projection.parent; item.invLocation = projection.inventoryLocation
+      base.location = [...projection.location]; base.offset = [...projection.offset]; base.flags = [...projection.flags]
+    }
     if (source.type === 'Gold') {
       const gold = this.options.gold()
       if (gold) {
         check(gold.reviewGold(entity), 'fixed stock Gold is outside the native currency ledger')
+        check(projection, 'fixed stock Gold has no captured native lifecycle projection')
         ;(expected.Gold as { quantity: number }).quantity = entity.gold!.quantity
-        if (this.options.ownership.isDestroyed(entity.sourcePath)) {
-          item.parent = null; item.invLocation = -1
-          base.flags = [...base.flags.filter(flag => flag !== 'Inventory'), 'Destroyed']
-          base.location = [entity.base.location.x, entity.base.location.y]
-          base.offset = entity.base.offset ? [entity.base.offset.x, entity.base.offset.y] : [0, 0]
-        } else item.invLocation = entity.item.invLocation
       }
     } else {
-      check(this.options.ownership.itemInventoryLocationForIdentity(entity) === source.barter.inventoryLocation, 'item grid source differs')
-      item.invLocation = entity.item.invLocation
+      if (!bornMember) check(this.options.ownership.itemInventoryLocationForIdentity(entity) === source.barter.inventoryLocation, 'item grid source differs')
+      if (!projection && !bornMember) item.invLocation = entity.item.invLocation
     }
-    check(matchesOriginalGeneratorDocument(entity, expected), 'item component fields differ from reviewed source and ledger projections')
+    check(matchesOriginalGeneratorDocument(entity, expected) && (!(fixed || bornMember) || Object.entries(expected).every(([name, shape]) => exactSource(Reflect.get(entity, name[0]!.toLowerCase() + name.slice(1)), shape))), 'item component fields differ from reviewed source and ledger projections')
+    if (bornMember) assertCurrent(bornMember)
     return source
+  }
+
+  /** Native lifecycle admission follows exact captured allocations. The copied
+   * seven-item equipment partition keeps its separate existing constraints. */
+  reviewNativeItem(entity: ItemEntity): boolean {
+    if (!entity.base || !entity.item || !nativeTypes.has(entity.base.type)) return false
+    const fixed = this.fixed.get(entity.sourcePath)
+    if (fixed) {
+      if (fixed.source.fields.SCRIPTS_IDX !== null || Object.keys(fixed.source.slots).length !== 0) return false
+      return this.source(entity) === fixed.source
+    }
+    const member = this.options.itemSourceMember?.(entity)
+    if (!member) return false
+    assertCurrent(member)
+    return this.source(entity) !== null
   }
 
   private startupTemplate(entity: ItemEntity) {

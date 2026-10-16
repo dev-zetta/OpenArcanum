@@ -69,12 +69,21 @@ binding](docs/ORIGINAL_MERCHANT_OPEN.md) now checks all 28 stock items and seven
 copied NPC items against native bytes, complete runtime documents and original
 inventory ART. The real authority-world check preserves the locked stock,
 1,143-Gold source pile, PC funds and existing ownership; source content stays
-private. This supplies immutable host facts. Full shop admission, non-Gold grid
-state, refresh, private trade sessions and purchases remain unfinished.
+private. Named source items now retain native grid, identification and lifecycle
+state. Full shop admission, automatic refresh, private trade sessions and
+purchases remain unfinished.
+
+The optional [inventory recipe binding](docs/ORIGINAL_STOCK_REFRESH.md) loads the
+46-entry Herbalist recipe, all 39 original item prototypes and decoded ART
+footprints. Real authority checks cover shared Gold/item commits, fixed-item
+destruction, same/fresh checkpoint restoration and exact-instance rewind/replay.
+Native drops preserve overlapping items; ordinary insertion preserves location
+and offsets. Automatic restocking still needs its complete transfer and
+viewport/vicinity adapter before rendered and Wine acceptance.
 
 Source opt-ins now bind the [module calendar](docs/ORIGINAL_GENERATORS.md#saved-module-calendar)
-to the original 1885/3 p.m. origin and the single saved game clock. Schema 27 /
-rules v33 retain its native day/millisecond pair atomically with world state.
+to the original 1885/3 p.m. origin and the single saved game clock. Schema 29 /
+rules v35 retain its native day/millisecond pair atomically with world and item state.
 The expanded private map separately binds installed VFS metadata and archive-editor
 MOB provenance; 13 reviewed recipe owners preserve their original stock/flags
 without executing recipes or granting transfers. [Archive/loose overlays](docs/INVENTORY_RECOVERY.md#current-source-admission-and-overlays)

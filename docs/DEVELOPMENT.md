@@ -31,9 +31,42 @@ an allocation failure before increasing limits or rerunning a stalled job.
 These limits do not change the already-running ChatGPT desktop application's
 environment or memory settings.
 
-Current worlds use protocol 7 and checkpoint schema 28 / rules v34. Original
+Current worlds use protocol 7 and checkpoint schema 29 / rules v35. Original
 followers retain AI state 6; authored AI retains state 4. Earlier receipts and
 version references below belong to their dated source trees.
+
+## Retained native items on October 16, 2026
+
+`AuthorityItemTransactions` commits Gold and ordinary item allocations through
+one Manager registration and one ownership participant. The native item ledger
+keeps parent, grid, location, offsets, identification and destruction separate
+from immutable prototype identity. Normal insertion preserves native location
+and offsets; forced reset sets drop offsets to zero and permits overlap with the holder.
+Inactive future allocations return to their birth state on checkpoint rewind,
+and matching replay reuses the same retained instance.
+
+An optional `rules/OriginalInventoryRecipes.json` binds the complete Herbalist
+source-5 recipe to original MES, PRO, native empty attachments and decoded ART.
+The server preserves item births in `originalItems` and restores them together
+with generated NPCs and Gold under one registry and shared sector candidates.
+An old published restore witness cannot authorize a later world state.
+
+Publication attempts all registered contributors even if one observer fails;
+delivery errors cannot replay or roll back an already committed world.
+Retail refresh still needs its normal transfer/Gold-container and native
+viewport/vicinity adapter, plus rendered and Wine checks before admission.
+The recipe and retained-item foundations alone do not enable merchant dialogue.
+
+Verification: all 2,565 Node tests pass with no failures or skips, and the full
+production build passes, including 2,399 retail and eight owned script modules.
+The private real-authority witness creates all 39 native templates alongside a
+PC Gold change in one registration, restores complete same/fresh checkpoints,
+destroys and restores a captured stock item, and replays retained allocations
+after rewind. All 354 implementation input hashes match the verified tree;
+source assets remain unchanged. Full-suite maximum RSS was 2,836,028 KiB with
+project-local scratch and the existing memory limits. This patch adds no rendered
+or Wine acceptance claim. Evidence:
+`local-data/test-results/2026-10-16-native-items/verification.json`.
 
 ## Original stock regeneration kernel on October 16, 2026
 
@@ -48,7 +81,7 @@ Retail restocking remains disabled until retained non-Gold allocation/restore,
 native ground drops, creation hooks and viewport/vicinity services are connected.
 Kernel and parser checks do not establish rendered merchant or Wine parity.
 
-Verification for this patch: all 2,510 Node tests pass with zero failures/skips;
+Initial kernel verification: all 2,510 Node tests pass with zero failures/skips;
 the full production build passes, including all 2,399 retail script modules.
 The serialized test job's maximum RSS is 2,628,580 KiB. The private source census
 captures 123 recipes / 3,600 entries / 647 referenced prototypes and the complete

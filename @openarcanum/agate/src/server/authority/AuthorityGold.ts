@@ -8,6 +8,7 @@ import { transferOriginalWholeItem } from '../trade/OriginalWholeItemTransfer'
 import { checkOriginalInventoryInsertion, type OriginalInventoryInsertHost } from '../trade/OriginalInventoryGrid'
 import InventoryOwnership, { prepareExactWrites, type ItemRecord, type OwnershipSnapshot, type GoldOwnershipUniverse, type OwnershipTransaction } from './InventoryOwnership'
 import AuthoritySectorPlacement from './AuthoritySectorPlacement'
+import AuthorityItemTransactions from './AuthorityItemTransactions'
 import { authorityMapId, authorityMaps, sameAuthorityWorld } from './AuthorityWorldScope'
 import { exactKeys, integer, position, validPosition, type AuthorityEntity, type ItemEntity, type OwnWrite, type Position, type Transaction } from './AuthorityTypes'
 
@@ -16,6 +17,7 @@ export interface GoldSnapshot { version: 1; allocator: number; births: GoldBirth
 interface AuthorityGoldCommonOptions {
   readonly ownership: InventoryOwnership
   readonly factory: Pick<Manager, 'stageEntity' | 'prepareStagedEntities'>
+  readonly transactions?: AuthorityItemTransactions
   readonly template: { readonly basicPrototypeId: 9056; readonly prototypeId: 9076; readonly raw: unknown }
   /** Explicit approved initial piles; no source inventory or funds are seeded. */
   readonly existingIds: readonly string[]
@@ -68,7 +70,7 @@ interface RecipientProof { readonly entity: AuthorityEntity; readonly id: string
 interface Candidate {
   recipients: ReadonlySet<string>; cacheOwners: ReadonlyMap<string, AuthorityEntity>; recipientUniverse?: GoldOwnershipUniverse; recipientChecks: (() => void)[]
   quantities: Map<string, number>; caches: Map<string, string | null>; births: Map<string, BirthRecord>; retained: Map<string, BirthRecord>; allocator: number
-  allocations: StagedEntityAllocation[]; ownership: OwnershipTransaction; registration?: PreparedGoldRestore['registration']; currency?: OwnershipTransaction; sealed: boolean; applied: boolean
+  allocations: StagedEntityAllocation[]; registration?: PreparedGoldRestore['registration']; currency?: OwnershipTransaction; sealed: boolean; applied: boolean
 }
 const MAX = 0x7fffffff, MAX_BIRTHS = 65536
 function fail(message: string): never { throw Object.assign(new Error(`Original Gold: ${message}`), { code: 'UNSUPPORTED_OPERATION' }) }
@@ -85,6 +87,7 @@ const fields = (entity: ItemEntity) => JSON.stringify([entity.base.type, entity.
  * retained birth metadata, never a parallel scalar wallet. */
 export default class AuthorityGold {
   readonly ownership: InventoryOwnership
+  readonly transactions: AuthorityItemTransactions
   private readonly proofs = new Map<ItemEntity, Proof>()
   private readonly fixed = new Map<string, ItemRecord>()
   private cacheOwners: ReadonlyMap<string, AuthorityEntity> = new Map()
@@ -100,6 +103,8 @@ export default class AuthorityGold {
   private allocator = 1
   constructor(private readonly options: AuthorityGoldOptions) {
     this.ownership = options.ownership
+    this.transactions = options.transactions ?? new AuthorityItemTransactions(this.ownership, options.factory)
+    if (this.transactions.ownership !== this.ownership || this.transactions.factory !== options.factory) fail('item transaction coordinator belongs to another service world')
     const original = options.insertionProfile === 'original-grid-v1'
     if (options.template.basicPrototypeId !== 9056 || options.template.prototypeId !== 9076 ||
       !original && options.insertionProfile !== 'owned-single-cell-v1' ||
@@ -270,39 +275,26 @@ export default class AuthorityGold {
     this.validateCurrent()
     candidate = { recipients: new Set(this.recipients), cacheOwners: new Map(this.cacheOwners), recipientChecks: [], quantities: new Map([...this.records()].map(([id, record]) => [id, record.entity.gold!.quantity])),
       caches: new Map([...this.cacheOwners].map(([id]) => [id, this.cacheValue(id)])), births: new Map(this.births), retained: new Map(this.retained), allocator: this.allocator,
-      allocations: [], ownership: this.ownership.coordinateGoldDraft(draft), sealed: false, applied: false }
+      allocations: [], sealed: false, applied: false }
     this.candidates.set(draft, candidate)
     this.pending.add(candidate)
     const pending = candidate
-    let registrationApplied = false, ownershipApplied = false, currencyApplied = false
-    const preflightRollback = () => {
-      if (!registrationApplied && !ownershipApplied && !currencyApplied) return
-      // Check the entire coordinated group before restoring any reference.
-      // Otherwise a superseded inventory/registry could reject only after the
-      // independent quantity, cache or allocator writes had already rewound.
-      pending.registration!.preflight()
-      if (currencyApplied) pending.currency!.preflight(true)
-      if (ownershipApplied) pending.ownership.preflight(true)
-    }
-    const rollback = () => {
-      if (!registrationApplied && !ownershipApplied && !currencyApplied) return
-      preflightRollback()
-      if (currencyApplied) { pending.currency!.rollback(); currencyApplied = false }
-      if (ownershipApplied) { pending.ownership.rollback(); ownershipApplied = false }
-      if (registrationApplied) { pending.registration!.rollback(); registrationApplied = false }
-      pending.applied = false
-    }
-    draft.enlist({ apply: () => {
-      if (!pending.sealed || !pending.currency || !pending.registration) fail('currency draft not finalized')
-      for (const check of pending.recipientChecks) check()
-      pending.registration.preflight()
-      try {
-        pending.registration.apply(); registrationApplied = true
-        pending.ownership.apply(); ownershipApplied = true
-        pending.currency.apply(); currencyApplied = true
-        this.validateCurrent(); pending.applied = true
-      } catch (error) { rollback(); throw error }
-    }, rollback, preflightRollback, publish: () => { pending.registration?.publish(); this.pending.delete(pending) }, discard: () => this.discard(pending) })
+    this.transactions.contribute(draft, {
+      allocations: () => pending.allocations,
+      preflight: () => { for (const check of pending.recipientChecks) check() },
+      seal: registration => {
+        const changed = [...pending.quantities].some(([id, value]) => this.records().get(id)?.entity.gold?.quantity !== value) ||
+          [...pending.caches].some(([id, value]) => !this.cacheOwners.has(id) || this.cacheValue(id) !== value) || pending.births.size !== this.births.size
+        if (changed) this.ownership.markGoldInventoryChanged(draft)
+        pending.registration = registration
+        pending.currency = this.currencyTransaction(pending)
+        pending.sealed = true
+        return pending.currency
+      },
+      validateCurrent: () => { this.validateCurrent(); pending.applied = true },
+      publish: () => { this.pending.delete(pending) },
+      discard: () => this.discard(pending),
+    })
     return candidate
   }
 
@@ -430,15 +422,7 @@ export default class AuthorityGold {
   }
 
   finalizeDraft(draft: ScriptTransactionDraft): void {
-    const candidate = this.candidates.get(draft)
-    if (!candidate || candidate.sealed) return
-    for (const check of candidate.recipientChecks) check()
-    const changed = [...candidate.quantities].some(([id, value]) => this.records().get(id)?.entity.gold?.quantity !== value) ||
-      [...candidate.caches].some(([id, value]) => !this.cacheOwners.has(id) || this.cacheValue(id) !== value) || candidate.births.size !== this.births.size
-    if (changed) this.ownership.markGoldInventoryChanged(draft)
-    candidate.registration = candidate.allocations.length ? this.options.factory.prepareStagedEntities(candidate.allocations) : noRegistration()
-    candidate.currency = this.currencyTransaction(candidate)
-    candidate.sealed = true
+    this.transactions.finalizeDraft(draft)
   }
 
   private currencyTransaction(candidate: Pick<Candidate, 'quantities' | 'caches' | 'births' | 'retained' | 'allocator' | 'recipients' | 'cacheOwners' | 'recipientUniverse'>): OwnershipTransaction {
@@ -590,6 +574,7 @@ export default class AuthorityGold {
             const baseRecords = baseUniverse?.records ?? this.ownership.items
             const universe: GoldOwnershipUniverse = { ...(this.options.insertionProfile === 'original-grid-v1' ? { originalGoldRecipients: recipients } : {}), ...(baseUniverse?.owners ? { owners: baseUniverse.owners } : {}),
               ...(baseUniverse?.generated ? { generated: baseUniverse.generated } : {}),
+              ...(baseUniverse?.nativeItems ? { nativeItems: baseUniverse.nativeItems } : {}),
               records: new Map([...baseRecords].filter(([, record]) => !record.dynamicGold).concat([...births].map(([id, birth]) => [id, birth.record] as [string, ItemRecord]))),
               retained: new Map([...[...(baseUniverse?.retained ?? new Map())].filter(([, record]) => !record.dynamicGold), ...[...retained].map(([id, birth]) => [id, birth.record] as [string, ItemRecord])]) }
             const candidateRegistration = registration ?? (allocations.length ? this.options.factory.prepareStagedEntities(allocations) : noRegistration())

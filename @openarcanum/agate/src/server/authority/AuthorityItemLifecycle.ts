@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { ScriptInvocation, ScriptItemLifecycle, ScriptTransactionDraft } from '../../shared/scripting/ScriptApi'
-import type { ItemEntity } from './AuthorityTypes'
-import InventoryOwnership from './InventoryOwnership'
+import type { AuthorityEntity, ItemEntity } from './AuthorityTypes'
+import InventoryOwnership, { type ForcedRemovalToken, type NativeDropTarget } from './InventoryOwnership'
 
 export interface AuthorityItemLifecycleOptions {
   readonly ownership: InventoryOwnership
@@ -16,6 +16,14 @@ export interface AuthorityItemLifecycleOptions {
 
 function unsupported(id: string): never {
   throw Object.assign(new Error(`Item destruction has no reviewed ordinary lifecycle: ${id}`), { code: 'UNSUPPORTED_OPERATION' })
+}
+
+function synchronous(value: unknown, message: string): void {
+  if (value !== null && (typeof value === 'object' || typeof value === 'function') &&
+      typeof Reflect.get(value, 'then') === 'function') {
+    void Promise.resolve(value).catch(() => {})
+    throw new Error(message)
+  }
 }
 
 /** Native high-level item destruction retains the object identity. Ownership,
@@ -54,6 +62,56 @@ export default class AuthorityItemLifecycle implements ScriptItemLifecycle {
     if (id !== null) this.destroy(id, draft, invocation)
   }
 
+  /** Native forced removal is independent of Destroy2 and bypasses ordinary
+   * transfer/NoDrop permissions. Remove28 sees the staged detached item. */
+  forceRemove(id: string, expectedHolderId: string, draft: ScriptTransactionDraft,
+    invocation: Readonly<ScriptInvocation>): ForcedRemovalToken {
+    return draft.guard(() => {
+      const token = this.ownership.stageForcedRemoval(id, expectedHolderId, draft)
+      // Do not enter the destruction reentrancy set: Remove28 can destroy this
+      // detached item before the outer reset drops it.
+      this.notifyRemoval(id, token.holderId, token.holder, draft, invocation)
+      return token
+    })
+  }
+
+  /** Original63B30 resets by Remove28 -> drop -> high-level Destroy2. Capture
+   * the supplied native holder location before either hook can move it. */
+  resetDropDestroy(id: string, expectedHolderId: string, target: NativeDropTarget,
+    draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): void {
+    draft.guard(() => {
+      const captured: NativeDropTarget = { mapId: target.mapId, location: [...target.location] }
+      Object.freeze(captured.location); Object.freeze(captured)
+      const token = this.forceRemove(id, expectedHolderId, draft, invocation)
+      // Ownership consumes the token without moving an item already destroyed
+      // by Remove28. A later Destroy2 veto instead retains the staged ground item.
+      this.ownership.finishDrop(id, token, captured, draft)
+      this.destroy(id, draft, invocation)
+    })
+  }
+
+  private decision(point: 2 | 28, id: string, triggererId: string, draft: ScriptTransactionDraft,
+    invocation: Readonly<ScriptInvocation>): boolean {
+    const result: unknown = this.options.invokeHook(point, id, triggererId, draft, invocation)
+    const message = `Item ${point === 2 ? 'destruction' : 'removal'} hooks must complete synchronously with a default decision`
+    synchronous(result, message)
+    if (typeof result !== 'boolean') throw new Error(message)
+    return result
+  }
+
+  private notifyRemoval(id: string, holderId: string, holder: AuthorityEntity, draft: ScriptTransactionDraft,
+    invocation: Readonly<ScriptInvocation>): void {
+    if (holder.base.type === 'Npc') {
+      if (!this.options.stageNpcCheckWield) unsupported(id)
+      const maintained: unknown = this.options.stageNpcCheckWield(holderId, draft, invocation)
+      const message = 'NPC removal maintenance must complete synchronously without a result'
+      synchronous(maintained, message)
+      if (maintained !== undefined) throw new Error(message)
+    }
+    // Notification return values never veto the removal or later drop.
+    this.decision(28, id, holderId, draft, invocation)
+  }
+
   destroy(id: string | null, draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): void {
     if (id === null || this.ownership.isDestroyed(id, draft)) return
     const view = this.ownership.itemView(id, draft)
@@ -64,8 +122,7 @@ export default class AuthorityItemLifecycle implements ScriptItemLifecycle {
     this.ownership.beginItemLifecycle(draft)
     active.add(id)
     try {
-      const allowed = this.options.invokeHook(2, id, id, draft, invocation)
-      if (typeof allowed !== 'boolean') throw new Error('Item destruction hooks must complete synchronously with a default decision')
+      const allowed = this.decision(2, id, id, draft, invocation)
       if (!allowed) return
       if (!this.ownership.canDestroy(id, draft)) unsupported(id)
       // A nested permitted hook can destroy another item. Resolve the current
@@ -73,13 +130,7 @@ export default class AuthorityItemLifecycle implements ScriptItemLifecycle {
       if (this.ownership.isDestroyed(id, draft)) return
       const drop = this.ownership.removeForDestruction(id, draft)
       if (drop.holder) {
-        const holderId = drop.holderId!
-        if (drop.holder.base.type === 'Npc') {
-          if (!this.options.stageNpcCheckWield) unsupported(id)
-          this.options.stageNpcCheckWield(holderId, draft, invocation)
-        }
-        const notified = this.options.invokeHook(28, id, holderId, draft, invocation)
-        if (typeof notified !== 'boolean') throw new Error('Item removal hooks must complete synchronously with a default decision')
+        this.notifyRemoval(id, drop.holderId!, drop.holder, draft, invocation)
       }
       this.ownership.finishDestruction(id, drop, draft)
     } finally { active.delete(id) }

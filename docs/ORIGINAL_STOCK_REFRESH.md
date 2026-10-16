@@ -3,9 +3,9 @@
 The shared formats package parses decoded inventory-source MES rows. The server
 has a transaction-based stock-refresh kernel in
 `src/server/trade/OriginalStockRefresh.ts`. These implementations do not yet
-enable retail merchant restocking: the authority still needs retained non-Gold
-item births, native ground drops, creation hooks and native viewport/vicinity
-adapters before it can admit a real refresh host.
+enable retail merchant restocking. Retained non-Gold births, native ground drops
+and combined checkpoint restoration now exist; normal transfer and native
+viewport/vicinity services still need a complete refresh adapter.
 
 ## Recipe parsing
 
@@ -105,10 +105,22 @@ conversion, sector rows and native find-list encounter order. Creation runs
 allocation remain required host capabilities; the kernel does not claim that a
 modern renderer or bare ECS allocation reproduces them.
 
-Before retail admission, extend the common allocation/restore coordinator for
-source-reviewed retained non-Gold items. Ownership must represent detached native
-drops, overlapping ground items, lifecycle projections and same-draft script
-attachment enrollment. Bind actual installed MES, every recipe prototype, ART and
-attachments into content identity, preserving VFS precedence and any divergence
-from the oracle's original source manifest. Then verify the real authority,
-checkpoints, rendering and Wine behavior before enabling merchant dialogue/UI.
+`OriginalInventoryRecipeContent` binds the selected recipe's complete ordered
+entries, source prototypes, null script attachments and decoded ART footprints.
+The private source-data loader witness checks all 46 entries, 39 prototypes and
+72 ART payloads, keeping current and pristine PRO hashes distinct. Runtime
+prototype initialization must also cover missing converted prototypes and the
+native null-parent/zero-location aliases; arbitrary extra fields are rejected.
+
+`AuthorityItemBirths` retains exact source allocations. It shares one registration
+and ownership commit with Gold, supports same-process and fresh checkpoint loads,
+and revokes discarded or superseded source witnesses. Native ownership stores
+independent parent and pose state, supports overlapping drops and tombstones,
+and resets inactive future items to their birth baseline for deterministic replay.
+Checkpoint schema 29 saves the item declarations and native poses.
+
+Retail admission still requires the complete refresh host: Container Gold grants,
+normal item transfer, creation side effects and native viewport/vicinity services.
+The selected prototypes have proved empty hooks; this grants no general scripted
+creation permission. Verify the real authority, checkpoints, rendering and Wine
+behavior before enabling merchant dialogue/UI or automatic retail regeneration.
