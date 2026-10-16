@@ -17,7 +17,10 @@ const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: scratch, TMP: scratch, 
 // Scratch routing does not constrain anonymous process memory. A command
 // child exhausted host RAM on 2026-10-16; cap JS heaps as well as Linux data
 // allocations below. Descendants inherit both limits, including test workers.
-env.NODE_OPTIONS = [env.NODE_OPTIONS, '--max-old-space-size=2048'].filter(Boolean).join(' ')
+// Nested npm scripts re-enter this launcher. Keep one effective heap option,
+// replacing inherited alternatives rather than growing NODE_OPTIONS each time.
+env.NODE_OPTIONS = [env.NODE_OPTIONS?.replace(/(?:^|\s)--max[-_]old[-_]space[-_]size(?:=|\s+)\d+(?=\s|$)/g, '').trim(),
+  '--max-old-space-size=2048'].filter(Boolean).join(' ')
 // Java does not use TMPDIR for java.io.tmpdir. Quote the complete JVM option
 // so checkouts with spaces work too; preserve other user-supplied options.
 const javaOption = `"-Djava.io.tmpdir=${scratch.replaceAll('\\', '/').replaceAll('"', '\\"')}"`

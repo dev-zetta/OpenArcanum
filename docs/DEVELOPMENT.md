@@ -13,8 +13,13 @@ npm run local -- python3 scripts/oracle/test_oracle.py
 node scripts/with-local-tmp.mts --print-temp
 ```
 
+All root and workspace npm scripts select the launcher automatically, including
+plain `npm test`, `npm run build` and `npm start`. Direct Electron, Wine and
+Ghidra launchers also select it automatically. Use `npm run local -- <command>`
+for other tools, such as Python or individual Node test commands.
+
 The launcher sets `TMPDIR`, `TMP`, `TEMP` and Java's `java.io.tmpdir`, including
-for child processes. The Wine and Ghidra launchers select it automatically.
+for child processes. Nested npm scripts retain the same limits and scratch path.
 Store transient output under `local-tmp/logs/`; durable evidence stays under
 `local-data/`. Run heavy builds, full suites, Electron and Ghidra one at a time.
 

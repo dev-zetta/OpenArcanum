@@ -3,9 +3,20 @@
 
 const path = require('node:path') as typeof import('node:path')
 const fs = require('node:fs') as typeof import('node:fs')
-const { spawn } = require('node:child_process') as typeof import('node:child_process')
+const { spawn, spawnSync } = require('node:child_process') as typeof import('node:child_process')
 const projectRoot = path.resolve(__dirname, '..')
 const args = process.argv.slice(2)
+// Also protect direct `node scripts/electron-launch.cts` launches, including
+// specialized launchers that require this entry after selecting a module.
+const localTmpRoot = path.join(projectRoot, 'local-tmp')
+const localScratch = path.join(localTmpRoot, 'scratch')
+if (process.env.OPENARCANUM_LOCAL_TMP_ROOT !== localTmpRoot ||
+    process.env.TMPDIR !== localScratch || process.env.TMP !== localScratch || process.env.TEMP !== localScratch) {
+  const result = spawnSync(process.execPath,
+    [path.join(projectRoot, 'scripts/with-local-tmp.mts'), 'node', __filename, ...args], { stdio: 'inherit' })
+  if (result.error) console.error(`Local execution could not start: ${result.error.message}`)
+  process.exit(result.status ?? 1)
+}
 const uiTest = args.includes('--ui-test')
 const gameSmoke = args.includes('--smoke-game')
 const automated = uiTest || gameSmoke || args.includes('--smoke')

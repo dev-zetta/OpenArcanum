@@ -21,9 +21,9 @@
     "@openarcanum/original-formats": "1.0.0"
   },
   "scripts": {
-    "build": "npm run build --workspace @openarcanum/original-formats && tsc -p ../../tsconfig.converter.json",
-    "start": "npm run build && node dist/start.cjs",
-    "test": "npm run build && node --test lib/__tests__/*.test.cts"
+    "build": "node ../../scripts/with-local-tmp.mts npm run build --workspace @openarcanum/original-formats && node ../../scripts/with-local-tmp.mts tsc -p ../../tsconfig.converter.json",
+    "start": "node ../../scripts/with-local-tmp.mts npm run build && node ../../scripts/with-local-tmp.mts node dist/start.cjs",
+    "test": "node ../../scripts/with-local-tmp.mts npm run build && node ../../scripts/with-local-tmp.mts node --test lib/__tests__/*.test.cts"
   },
   "repository": {
     "type": "git",

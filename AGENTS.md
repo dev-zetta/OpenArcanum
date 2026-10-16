@@ -7,6 +7,9 @@
   `npm run local -- <command> ...`. This sets `TMPDIR`, `TMP`, `TEMP` and Java's
   `java.io.tmpdir` for the command and all descendants. For example:
   `npm run local -- npm test` and `npm run local -- npm run build`.
+- Root and workspace npm scripts route every command through this launcher;
+  direct Electron launches re-enter it too. Keep that automatic routing when
+  adding scripts. Other ad hoc commands still need the explicit launcher.
 - Store transient logs in `local-tmp/logs/`. Keep durable verification receipts
   in the existing ignored `local-data/test-results/` or `local-data/research/`.
 - Run memory-intensive builds, full test suites, Electron sessions and Ghidra

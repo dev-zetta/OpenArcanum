@@ -25,8 +25,8 @@
     "src"
   ],
   "scripts": {
-    "build": "tsc -p ../../tsconfig.formats.json",
-    "typecheck": "tsc -p ../../tsconfig.formats.json --noEmit"
+    "build": "node ../../scripts/with-local-tmp.mts tsc -p ../../tsconfig.formats.json",
+    "typecheck": "node ../../scripts/with-local-tmp.mts tsc -p ../../tsconfig.formats.json --noEmit"
   },
   "engines": {
     "node": ">=24.11.0 <25"

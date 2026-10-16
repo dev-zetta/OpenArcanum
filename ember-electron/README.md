@@ -16,8 +16,10 @@ npm start
 `npm start` checks owned source and builds the engine, Ember UI, Electron host,
 converter and authored GUI before launching. `npm run build:desktop` rebuilds
 only the host. To launch an existing build with Node 24, use
-`node scripts/electron-launch.cts`; append `--devtools`
+`npm run start:built`; append `-- --devtools`
 to open Chromium's developer tools. A normal launch opens a 1280 by 900 window.
+Project npm scripts and the direct Electron launcher automatically use the ignored,
+disk-backed `local-tmp/scratch/` directory and the project's memory limits.
 
 The built UI is served from `dist` at `serve://app/`. The `asset://` protocol
 serves converted local files beneath the `dataPath` resolved by
@@ -66,8 +68,8 @@ old modal workflow in the playable game.
 After building, run:
 
 ```sh
-node scripts/electron-launch.cts --smoke --smoke-timeout=15000 --smoke-report=/tmp/openarcanum-smoke.json
-node --test ember-electron/protocol-files.test.cts
+npm run smoke -- --smoke-timeout=15000 --smoke-report=local-tmp/logs/openarcanum-smoke.json
+npm run local -- node --test --test-isolation=none ember-electron/protocol-files.test.cts
 ```
 
 The smoke run loads the actual built Ember application in a hidden window and
@@ -88,7 +90,7 @@ small compatibility entry point that enables this same smoke mode.
 verified Shrouded Hills sector and its Panarii temple. Select the private overlay
 with `OPENARCANUM_DATA_PATH`, its compiled script manifest with
 `OPENARCANUM_SCRIPT_MANIFEST`, and `OPENARCANUM_DEVELOPMENT_MAP=Arcanum1-024-fixed`.
-Append `-- --show --game-lifecycle --game-smoke-report=/tmp/original-region.json`
+Append `-- --show --game-lifecycle --game-smoke-report=local-tmp/logs/original-region.json`
 for native input and host cleanup checks. It verifies 8,192 ground cells across
 the two maps, 782 Facades, 601 static objects, 56 mobile records, four held items
 outside loaded terrain, exact Sogg/armor identities, original entrance/return
@@ -105,7 +107,7 @@ instance through `window.openArcanumDesktop.attachQUnit(QUnit)` before starting.
 The preload records assertion failures and reports QUnit's final counts.
 
 Use `--ui-test-timeout=60000` to change the timeout and
-`--ui-test-report=/tmp/openarcanum-ui-tests.json` to save the JSON report. The
+`--ui-test-report=local-tmp/logs/openarcanum-ui-tests.json` to save the JSON report. The
 `OPENARCANUM_UI_TEST` result has exit code 1 for failed assertions, empty suites,
 unhandled errors, and timeouts. Both automated modes disable recording.
 
