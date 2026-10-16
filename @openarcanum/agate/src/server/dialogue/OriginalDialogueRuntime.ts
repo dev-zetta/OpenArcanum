@@ -14,6 +14,14 @@ export interface OriginalDialogueFacts {
   /** Effective original stat16. Required only for MA/TA gates; absence never
    * implies neutral aptitude. TA compares its negation, not technology points. */
   readonly magicTechAptitude?: number
+  /** Character quest getters, effective basic skills and packed training tiers.
+   * Each queried original numeric ID must be an own, reviewed entry. */
+  readonly questStates?: Readonly<Record<number, number>>
+  readonly skillLevels?: Readonly<Record<number, number>>
+  readonly skillTraining?: Readonly<Record<number, number>>
+  readonly storyState?: number
+  /** Native PC plus eligible followers, resolved in the current host draft. */
+  readonly partyGold?: number
   readonly reaction: number
   readonly dialogueFlags: number
   readonly met: boolean
@@ -51,10 +59,15 @@ export interface OriginalDialogueReplyPlan {
   readonly ordinaryContinuation: DialogueTarget
 }
 export type DialogueAdmissionOutcome = Readonly<{ kind: 'admitted' } | { kind: 'refused'; code: 1 | 2 | 3 | 4 | 5 | 6 | 7 }>
+export type DialogueExpertTrainingOutcome = Readonly<{ kind: 'expert-training'; admitted: true } |
+  { kind: 'expert-training'; admitted: false; reason: 'insufficient-skill' | 'not-apprentice' }>
+export type DialogueReplyOutcome = DialogueAdmissionOutcome | DialogueExpertTrainingOutcome
 export type OriginalDialogueContinuation =
   Readonly<{ kind: 'target'; target: DialogueTarget }> |
   Readonly<{ kind: 'admission-refused'; operation: 'join' | 'unwait'; code: 1 | 2 | 3 | 4 | 5 | 6 | 7; acknowledge: DialogueTarget }> |
-  Readonly<{ kind: 'host-action'; action: 'barter' | 'npc-sheet'; automaticContinuation: false; ordinaryContinuation: DialogueTarget }> |
+  Readonly<{ kind: 'expert-training-refused'; reason: 'insufficient-skill' | 'not-apprentice'; acknowledge: DialogueTarget }> |
+  Readonly<{ kind: 'host-action'; action: 'barter' | 'npc-sheet' | 'healing' | 'story'; automaticContinuation: false; ordinaryContinuation: DialogueTarget }> |
+  Readonly<{ kind: 'host-action'; action: 'training'; skillIds: readonly number[]; automaticContinuation: false; ordinaryContinuation: DialogueTarget }> |
   Readonly<{ kind: 'host-action'; action: 'float-line'; line: number; afterSpeech: 'close'; automaticContinuation: false; ordinaryContinuation: DialogueTarget }>
 export interface OriginalDialogueResolution { readonly candidate: OriginalDialogueSessionState; readonly continuation: OriginalDialogueContinuation }
 const counter = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) < Number.MAX_SAFE_INTEGER
@@ -68,6 +81,16 @@ function facts(value: OriginalDialogueFacts): void {
     dialogueFailure('INVALID_FACTS', 'Dialogue selection requires explicit reviewed host facts')
   }
 }
+function sourceValue(table: Readonly<Record<number, number>> | undefined, id: number, maximum: number, label: string,
+  diagnostic: DialogueCondition['diagnostic']): number {
+  if (!table || typeof table !== 'object' || Array.isArray(table) || !Object.hasOwn(table, id) || !dialogueInteger(table[id]) || table[id]! < 0 || table[id]! > maximum) {
+    return dialogueFailure('INVALID_FACTS', `${label}${id} requires an own reviewed source value0..${maximum}`, diagnostic)
+  }
+  return table[id]!
+}
+function compare(actual: number, expected: number, comparison: 'equal' | 'at-least' | 'at-most'): boolean {
+  return comparison === 'equal' ? actual === expected : comparison === 'at-least' ? actual >= expected : actual <= expected
+}
 function condition(value: DialogueCondition, state: OriginalDialogueFacts): boolean {
   switch (value.kind) {
     case 'charisma': case 'reaction': {
@@ -78,6 +101,14 @@ function condition(value: DialogueCondition, state: OriginalDialogueFacts): bool
       if (!dialogueInteger(state.magicTechAptitude)) return dialogueFailure('INVALID_FACTS', 'MA/TA requires reviewed effective original stat16', value.diagnostic)
       const actual = value.kind === 'magic-aptitude' ? state.magicTechAptitude : -state.magicTechAptitude
       return value.comparison === 'at-least' ? actual >= value.value : actual <= value.value
+    }
+    case 'quest-state': return compare(sourceValue(state.questStates, value.questId, 6, 'Quest', value.diagnostic), value.value, value.comparison)
+    case 'skill-level': case 'skill-training': return compare(sourceValue(value.kind === 'skill-level' ? state.skillLevels : state.skillTraining,
+      value.skillId, value.kind === 'skill-level' ? 20 : 3, value.kind === 'skill-level' ? 'Effective basic skill' : 'Basic training', value.diagnostic), value.value, value.comparison)
+    case 'story-state': case 'party-money': {
+      const actual = value.kind === 'story-state' ? state.storyState : state.partyGold
+      if (!dialogueInteger(actual) || (value.kind === 'story-state' && actual < 0)) return dialogueFailure('INVALID_FACTS', `${value.kind} requires an explicit reviewed source value`, value.diagnostic)
+      return compare(actual, value.value, value.comparison)
     }
     case 'local-flag': return ((state.dialogueFlags >>> value.flag) & 1) === value.value
     case 'met': return state.met === value.value
@@ -91,6 +122,17 @@ function condition(value: DialogueCondition, state: OriginalDialogueFacts): bool
 export function evaluateOriginalDialogueConditions(conditions: readonly DialogueCondition[], state: OriginalDialogueFacts): boolean {
   facts(state)
   return conditions.every(value => condition(value, state))
+}
+/** Original0x415BA0 ET: read both basic skill and training, compare expert
+ * threshold9 first, then apprentice tier1. This admits the source branch; it
+ * does not grant training or debit money. Those are later source effects. */
+export function evaluateOriginalDialogueExpertTraining(effect: Extract<DialogueEffect, { kind: 'expert-training' }>, state: OriginalDialogueFacts): DialogueExpertTrainingOutcome {
+  facts(state)
+  if (!effect || effect.kind !== 'expert-training' || !Number.isInteger(effect.skillId) || effect.skillId < 0 || effect.skillId > 11) return dialogueFailure('INVALID_OUTCOME', 'Expected a reviewed basic-skill ET request', effect?.diagnostic)
+  const level = sourceValue(state.skillLevels, effect.skillId, 20, 'Effective basic skill', effect.diagnostic)
+  const training = sourceValue(state.skillTraining, effect.skillId, 3, 'Basic training', effect.diagnostic)
+  return freezeDialogue(level < 9 ? { kind: 'expert-training', admitted: false, reason: 'insufficient-skill' } : training < 1 ?
+    { kind: 'expert-training', admitted: false, reason: 'not-apprentice' } : { kind: 'expert-training', admitted: true })
 }
 function npc(program: OriginalDialogueProgram, line: number): DialogueNpcRow {
   const row = program.records.find(row => row.id === line)
@@ -122,7 +164,7 @@ function state(program: OriginalDialogueProgram, value: OriginalDialogueSessionS
     !counter(value.generation) || !counter(value.visit) || !['idle', 'entry-pending', 'ready', 'reply-pending', 'refused', 'continuation', 'host-action', 'closed'].includes(value.phase) ||
     !Array.isArray(value.offeredOptions) || value.offeredOptions.length > 5 || new Set(value.offeredOptions).size !== value.offeredOptions.length ||
     value.offeredOptions.some(id => !name(id)) || (value.phase !== 'ready' && value.offeredOptions.length !== 0) ||
-    (value.phase === 'reply-pending' ? !name(value.selectedOption) : value.selectedOption !== null) ||
+    (value.phase === 'reply-pending' || value.phase === 'host-action' ? !name(value.selectedOption) : value.selectedOption !== null) ||
     ((value.phase === 'idle' || value.phase === 'closed') ? value.npcLine !== null || value.pending !== null : !name(value.npcLine) || value.visit < 1)) return dialogueFailure('STALE_SESSION', 'Session does not match the original dialogue program')
   if (value.npcLine !== null) {
     npc(program, value.npcLine)
@@ -137,6 +179,10 @@ function state(program: OriginalDialogueProgram, value: OriginalDialogueSessionS
     if (!pending || (pending.kind !== 'close' && pending.kind !== 'dialogue-line' && pending.kind !== 'script-entry') ||
       (pending.kind === 'dialogue-line' && (!name(pending.line) || !program.records.some(row => row.kind === 'npc' && row.id === pending.line))) ||
       (pending.kind === 'script-entry' && (!name(pending.entryLine) || pending.entryLine === 0))) dialogueFailure('STALE_SESSION', 'Session continuation is invalid')
+    if (value.phase === 'host-action') {
+      const option = program.records.find(row => row.id === value.selectedOption)! as DialoguePcRow
+      if (!hostAction(option) || JSON.stringify(pending) !== JSON.stringify(option.target)) dialogueFailure('STALE_SESSION', 'Host action differs from the retained original response', option.diagnostic)
+    }
   } else if (value.pending !== null) dialogueFailure('STALE_SESSION', 'Session has an unexpected continuation')
 }
 function accept(current: OriginalDialogueSessionState, expected: DialogueAcceptanceToken): void {
@@ -195,7 +241,7 @@ function continuation(current: OriginalDialogueSessionState, target: DialogueTar
  * PC range600..699), with no membership success invented by this pure core.
  * All effect requests, including unsupported host actions, remain host-owned. */
 export function resolveOriginalDialogueReply(program: OriginalDialogueProgram, current: OriginalDialogueSessionState, plan: OriginalDialogueReplyPlan,
-  admission?: DialogueAdmissionOutcome): OriginalDialogueResolution {
+  admission?: DialogueReplyOutcome): OriginalDialogueResolution {
   state(program, current); accept(current, plan.acceptance)
   state(program, plan.candidate); accept(current, originalDialogueToken(plan.candidate))
   if (current.phase !== 'reply-pending' || current.npcLine !== plan.expected.npcLine || current.selectedOption !== plan.option.id || plan.candidate.dialogueId !== program.id ||
@@ -208,19 +254,48 @@ export function resolveOriginalDialogueReply(program: OriginalDialogueProgram, c
   if (plan.candidate.phase !== 'reply-pending' || plan.candidate.selectedOption !== current.selectedOption ||
     JSON.stringify(plan.option) !== JSON.stringify(option) || JSON.stringify(plan.effects) !== JSON.stringify(option.effects) ||
     JSON.stringify(plan.ordinaryContinuation) !== JSON.stringify(option.target)) dialogueFailure('STALE_SESSION', 'Reply plan differs from its original compiled row', option.diagnostic)
-  const ordinary = option.target, control = option.effects.find(effect => ['join', 'unwait', 'float-line', 'npc-sheet'].includes(effect.kind))
+  const ordinary = option.target, control = option.effects.find(effect => ['join', 'unwait', 'expert-training', 'float-line', 'npc-sheet'].includes(effect.kind))
   if (control?.kind === 'join' || control?.kind === 'unwait') {
     if (!admission || (admission.kind !== 'admitted' && admission.kind !== 'refused') || (admission.kind === 'refused' && (!Number.isInteger(admission.code) || admission.code < 1 || admission.code > 7))) dialogueFailure('INVALID_OUTCOME', 'JO/UW requires the reviewed admission outcome', control.diagnostic)
     if (admission.kind === 'admitted') return continuation(current, freezeDialogue({ kind: 'dialogue-line', line: control.successLine }))
     return freezeDialogue({ candidate: next(current, { phase: 'refused', selectedOption: null, pending: ordinary }),
       continuation: { kind: 'admission-refused', operation: control.kind, code: admission.code, acknowledge: ordinary } })
   }
+  if (control?.kind === 'expert-training') {
+    if (!admission || admission.kind !== 'expert-training' || typeof admission.admitted !== 'boolean' || (!admission.admitted &&
+      (!('reason' in admission) || (admission.reason !== 'insufficient-skill' && admission.reason !== 'not-apprentice')))) dialogueFailure('INVALID_OUTCOME', 'ET requires the reviewed expert-training admission outcome', control.diagnostic)
+    if (admission.admitted) return continuation(current, freezeDialogue({ kind: 'dialogue-line', line: control.successLine }))
+    if (!('reason' in admission)) return dialogueFailure('INVALID_OUTCOME', 'Missing expert-training refusal reason', control.diagnostic)
+    return freezeDialogue({ candidate: next(current, { phase: 'refused', selectedOption: null, pending: ordinary }),
+      continuation: { kind: 'expert-training-refused', reason: admission.reason, acknowledge: ordinary } })
+  }
   if (admission !== undefined) dialogueFailure('INVALID_OUTCOME', 'This response has no admission action', plan.option.diagnostic)
-  const action = control?.kind === 'float-line' ? { action: 'float-line' as const, line: control.line, afterSpeech: 'close' as const } : control?.kind === 'npc-sheet' ? { action: 'npc-sheet' as const } :
-    option.text.kind === 'macro' && option.text.macro === 'B' ? { action: 'barter' as const } : null
-  if (action) return freezeDialogue({ candidate: next(current, { phase: 'host-action', selectedOption: null, pending: ordinary }),
+  const action = hostAction(option)
+  if (action) return freezeDialogue({ candidate: next(current, { phase: 'host-action', pending: ordinary }),
     continuation: { kind: 'host-action', ...action, automaticContinuation: false, ordinaryContinuation: ordinary } })
   return continuation(current, ordinary)
+}
+function hostAction(option: DialoguePcRow) {
+  const control = option.effects.find(effect => effect.kind === 'float-line' || effect.kind === 'npc-sheet')
+  if (control?.kind === 'float-line') return { action: 'float-line' as const, line: control.line, afterSpeech: 'close' as const }
+  if (control?.kind === 'npc-sheet') return { action: 'npc-sheet' as const }
+  if (option.text.kind !== 'macro') return null
+  switch (option.text.macro) {
+    case 'B': return { action: 'barter' as const }
+    case 'T': return { action: 'training' as const, skillIds: option.text.skillIds }
+    case 'H': return { action: 'healing' as const }
+    case 'C': return { action: 'story' as const }
+    default: return null
+  }
+}
+/** The authority calls this only after completing/closing its real service.
+ * No service tree, payment, healing or training is performed by this helper.
+ * The selected source row binds both action and target; FL ends after speech. */
+export function resumeOriginalDialogueHostAction(program: OriginalDialogueProgram, current: OriginalDialogueSessionState, acceptance: DialogueAcceptanceToken): OriginalDialogueResolution {
+  state(program, current); accept(current, acceptance)
+  if (current.phase !== 'host-action') dialogueFailure('STALE_SESSION', 'There is no pending host action to complete')
+  const option = program.records.find(row => row.id === current.selectedOption)! as DialoguePcRow
+  return continuation(current, hostAction(option)!.action === 'float-line' ? freezeDialogue({ kind: 'close' }) : current.pending!)
 }
 export function acknowledgeOriginalDialogueRefusal(program: OriginalDialogueProgram, current: OriginalDialogueSessionState, acceptance: DialogueAcceptanceToken): OriginalDialogueResolution {
   state(program, current); accept(current, acceptance)

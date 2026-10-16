@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Independently authored MES fixtures; no original module data is redistributed.
+import type { ScriptDefinition, ScriptTransactionDraft } from '../dist-types/shared/scripting/ScriptApi'
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const { before, test } = require('node:test') as typeof import('node:test')
 const { createHash } = require('node:crypto') as typeof import('node:crypto')
@@ -8,7 +9,7 @@ const Module = require('node:module') as typeof import('node:module') & { _nodeM
 let api: any
 before(async () => {
   const root = path.resolve(__dirname, '../../..'), { build } = await import('esbuild')
-  const result = await build({ stdin: { contents: "export * from './server/authority/OriginalCalendar';export {default} from './server/authority/OriginalCalendar';", resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-original-calendar.ts' }, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false })
+  const result = await build({ stdin: { contents: "export * from './server/authority/OriginalCalendar';export {default} from './server/authority/OriginalCalendar';export {default as Engine} from './shared/scripting/ScriptEngine';export {default as Campaign} from './server/authority/OriginalCampaignState';export {flow} from './shared/scripting/ScriptApi';", resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-original-calendar.ts' }, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false })
   const compiled = new Module(__filename + '.bundle.cjs', module) as InstanceType<typeof Module> & { _compile(source: string, filename: string): void }
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(result.outputFiles[0].text, compiled.filename); api = compiled.exports
@@ -160,4 +161,100 @@ test('safe world service rejects backwards and overflowing advances without repr
   const calendar = new api.default(await fixture().load()); apply(calendar.prepareAdvance(1)); const before = calendar.snapshot()
   for (const clock of [0, -1, 0.5, NaN, Number.MAX_SAFE_INTEGER, 0xffffffff + 1, 0xffffffff - 15 * HOUR + 2]) assert.throws(() => calendar.prepareAdvance(clock), /clock|overflowing/)
   same(calendar, before)
+})
+
+test('draft-clock projection is a frozen pure read and agrees exactly with a later committed advance', async () => {
+  const calendar = new api.default(await fixture().load()), before = calendar.snapshot(), pending = calendar.prepareAdvance(1000)
+  for (const clock of [0, 1, 1000, 6 * HOUR, 9 * HOUR, 9 * HOUR + 1]) {
+    const projected = calendar.dateTimeAt(clock), expected = calendar.prepareAdvance(clock).candidate
+    assert.deepEqual(projected, { days: expected.days, milliseconds: expected.milliseconds })
+    assert.ok(Object.isFrozen(projected)); assert.equal(Reflect.set(projected, 'milliseconds', 1), false)
+    same(calendar, before)
+  }
+  pending.apply(); assert.deepEqual(calendar.dateTimeAt(1000), { days: 0, milliseconds: 15 * HOUR + 1000 })
+  pending.rollback(); same(calendar, before)
+  const projected = calendar.dateTimeAt(9 * HOUR + 1), advanced = apply(calendar.prepareAdvance(9 * HOUR + 1))
+  assert.deepEqual(projected, { days: advanced.days, milliseconds: advanced.milliseconds })
+})
+
+test('projection retains native exact midnight and current tick-partition representation', async () => {
+  const content = await fixture().load(), direct = new api.default(content), incremental = new api.default(content)
+  assert.deepEqual(direct.dateTimeAt(9 * HOUR - 1), { days: 0, milliseconds: DAY - 1 })
+  assert.deepEqual(direct.dateTimeAt(9 * HOUR), { days: 0, milliseconds: DAY })
+  assert.deepEqual(direct.dateTimeAt(9 * HOUR + 1), { days: 1, milliseconds: 1 })
+  apply(incremental.prepareAdvance(9 * HOUR)); apply(incremental.prepareAdvance(9 * HOUR + 1))
+  const before = incremental.snapshot()
+  assert.deepEqual(incremental.dateTimeAt(33 * HOUR), { days: 1, milliseconds: DAY })
+  assert.deepEqual(direct.dateTimeAt(33 * HOUR), { days: 2, milliseconds: 0 })
+  same(incremental, before)
+  const projected = incremental.dateTimeAt(33 * HOUR), advanced = apply(incremental.prepareAdvance(33 * HOUR))
+  assert.deepEqual(projected, { days: advanced.days, milliseconds: advanced.milliseconds })
+})
+
+test('projection rejects backwards, invalid, overflowing and disposed clocks without changing state or pending capabilities', async () => {
+  const calendar = new api.default(await fixture().load()); apply(calendar.prepareAdvance(1000))
+  const before = calendar.snapshot(), pending = calendar.prepareAdvance(1001)
+  for (const clock of [0, 999, -1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER, 0xffffffff + 1001, 0xffffffff - 15 * HOUR + 1]) {
+    assert.throws(() => calendar.dateTimeAt(clock), /clock|overflowing/); same(calendar, before)
+  }
+  pending.apply(); assert.equal(calendar.snapshot().clockGameMs, 1001)
+  calendar.dispose(); assert.throws(() => calendar.dateTimeAt(1001), /disposed/)
+})
+
+test('idle scheduled campaign callbacks stamp the current draft clock before live calendar or script clock advances', async () => {
+  for (const gap of [1000, 800]) {
+    const calendar = new api.default(await fixture().load()), initialClock = 9 * HOUR - gap
+    apply(calendar.prepareAdvance(initialClock))
+    const campaign = new api.Campaign({ contentIdentity: 'a'.repeat(64), statePolicy: 'world-module-shared-v1', difficulty: 1, storyState: 0,
+      players: [{ id: '0', alignment: 0, skills: Array(12).fill(0) }], quests: [{ id: 1000, experience: 0, alignmentAdjustment: 0 }], rumorIds: [1000], areas: [] })
+    const samples: number[][] = []
+    let engine: any, failDue = false
+    type ClockDraft = ScriptTransactionDraft & { gameClockMs(): number }
+    const campaignHost = {
+      dateTime(draft: ClockDraft) {
+        samples.push([draft.gameClockMs(), engine.clockMs, calendar.snapshot().clockGameMs])
+        return calendar.dateTimeAt(draft.gameClockMs())
+      }, awardQuestExperience() { assert.fail('state1 cannot award XP') }, adjustAlignment() { assert.fail('state1 cannot adjust alignment') },
+      reaction() { assert.fail('no giver exists') }, adjustReaction() { assert.fail('no giver exists') }, effectiveBasicSkill() { assert.fail('no training requested') },
+      trainingChanged() { assert.fail('no training requested') }, notify() {},
+    }
+    const definitions = new Map<string, ScriptDefinition>([
+      ['owned:seed', { id: 'owned:seed', name: 'Owned idle timer seed', realm: 'server', entryPoints: { 0: ctx => {
+        ctx.game.schedule('owned:campaign-due', 1, 0, { playerId: '0' }); return api.flow.runDefault()
+      } } }],
+      ['owned:campaign-due', { id: 'owned:campaign-due', name: 'Owned timestamped campaign callback', realm: 'server', entryPoints: { 0: ctx => {
+        ctx.game.advanceQuest(ctx.playerObject!, 1000, 1); ctx.game.learnRumor(ctx.playerObject!, 1000)
+        if (failDue) throw new Error('owned scheduled campaign failure')
+        return api.flow.runDefault()
+      } } }],
+    ])
+    engine = new api.Engine({ host: { getObject: (id: string) => id === '0' ? { id, type: 'Pc' } : null, isOff: () => false,
+      prepareObjectWrites: () => ({ apply() {}, rollback() {} }), emitPresentation() {}, finalizeDraft: (draft: ClockDraft) => campaign.finalizeDraft(draft),
+      campaign: {
+        advanceQuest: (playerId: string, questId: number, state: number, draft: ClockDraft) => { campaign.advanceQuest(playerId, questId, state, null, draft, campaignHost) },
+        learnRumor: (playerId: string, rumorId: number, draft: ClockDraft) => { campaign.learnRumor(playerId, rumorId, draft, campaignHost) },
+      },
+    }, resolver: { contentIdentity: 'owned-calendar-scheduled-campaign', resolve: (id: string) => definitions.get(id) } })
+    // Begin with an owned, valid saved elapsed clock close to midnight. No
+    // movement or elapsed-time loop is fabricated to trigger the callback.
+    engine.prepareRestore({ ...engine.snapshot(), clockMs: initialClock }).commit()
+    engine.prepare({ scriptId: 'owned:seed', playerId: '0' }).commit()
+    const scriptBefore = engine.snapshot(), campaignBefore = campaign.snapshot(), calendarBefore = calendar.snapshot()
+    failDue = true
+    assert.throws(() => engine.prepareAdvance(125), /owned scheduled campaign failure/)
+    assert.strictEqual(campaign.snapshot(), campaignBefore); assert.deepEqual(engine.snapshot(), scriptBefore); same(calendar, calendarBefore)
+    samples.length = 0; failDue = false
+    const due = engine.prepareAdvance(125), currentClock = initialClock + 1000,
+      expected = gap === 1000 ? { days: 0, milliseconds: DAY } : { days: 1, milliseconds: 200 }
+    assert.deepEqual(samples, [[currentClock, initialClock, initialClock], [currentClock, initialClock, initialClock]])
+    assert.strictEqual(campaign.snapshot(), campaignBefore); assert.deepEqual(engine.snapshot(), scriptBefore); same(calendar, calendarBefore)
+    due.commit()
+    const player = campaign.player('0')
+    assert.deepEqual(player.quests[0], { id: 1000, state: 1, padding: 0, rewarded: false, ...expected })
+    assert.deepEqual(player.rumors[0], { id: 1000, ...expected }); assert.equal(engine.clockMs, currentClock)
+    same(calendar, calendarBefore)
+    assert.doesNotThrow(() => campaign.validateCheckpoint(campaign.snapshot(), calendar.dateTimeAt(currentClock)))
+    const advanced = apply(calendar.prepareAdvance(engine.clockMs))
+    assert.deepEqual({ days: advanced.days, milliseconds: advanced.milliseconds }, expected)
+  }
 })

@@ -90,7 +90,7 @@ combat or campaign coverage.
 
 ## Persistence and evidence
 
-Checkpoint schema 25 / rules v31 stores source AI state 6: accepted requests,
+Checkpoint schema 26 / rules v32 stores source AI state 6: accepted requests,
 goal/child state, path index, frame deadline, offset and crossed phase. The world
 AI wrapper remains version 2; ordinary authored profiles retain AI state 4, and
 the earlier explicit hybrid follower policy retains state 5. Source membership

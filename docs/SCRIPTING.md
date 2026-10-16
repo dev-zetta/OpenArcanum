@@ -352,3 +352,13 @@ source and DLG entry identities, and supports immediate-leader and jilted
 queries through an authoritative party service. Runtime sessions and readable
 DLG conversion remain in progress. See
 [original dialogue and party foundations](ORIGINAL_DIALOGUE_AND_PARTY.md).
+
+## Original campaign capability
+
+Opted-in server worlds expose named story, quest, rumor, area and training APIs
+through `ctx.game`. Reads and writes share the current transaction with dialogue,
+quest XP, progression and RNG. `questState(null, id)` reads module state;
+character operations require registered PCs. Original story operations42/43 are
+connected. Other campaign opcodes remain unsupported until their complete
+semantics are verified. See [original campaign state](ORIGINAL_CAMPAIGN.md) for
+source admission, saved state, examples and the remaining gameplay boundaries.

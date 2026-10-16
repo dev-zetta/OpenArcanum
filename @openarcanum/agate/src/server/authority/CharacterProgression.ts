@@ -4,6 +4,8 @@ import { ATTRIBUTES, ATTRIBUTE_IDS, validAttributes, copyAttributes, deriveNeutr
 import { creationChoices, creationIdentity, creationMaximums, creationTraits, copyEffectiveAttributes, deriveCreatedStats,
   effectiveCreationAttributes, previewCreation, rawCreationCaps, validEffectiveAttributes,
   type CreationBuild, type CreationRules, type CreationView } from '../../shared/character/CharacterCreation'
+import type { ScriptTransactionDraft } from '../../shared/scripting/ScriptApi'
+import { prepareExactWrites } from './InventoryOwnership'
 
 // Fixed reviewed xp_level.mes thresholds, levels 1 through 50. The level-51
 // sentinel is deliberately excluded: manual page 21 says level 50, while CE's
@@ -49,11 +51,29 @@ export const MAX_PROGRESSION_EVENTS = 256
 
 interface Counters { experiencePoints: number; level: number; unspentPoints: number }
 interface Baseline extends Counters { attributes: Attributes }
-export type ProgressionEvent = { kind: 'quest'; questId: string } | { kind: 'attribute'; statId: AttributeId } | { kind: 'encounter'; encounterId: string }
+export type ProgressionEvent = { kind: 'quest'; questId: string } | { kind: 'original-quest'; questId: number } |
+  { kind: 'attribute'; statId: AttributeId } | { kind: 'encounter'; encounterId: string }
 export interface ProgressionState extends Baseline { history: readonly ProgressionEvent[]; creation?: CreationBuild | null }
 export interface QuestState { id: string; status: 'absent' | 'active' | 'completed' }
 export interface BoundQuest { definition: { rewardExperience?: number }; status: QuestState['status'] }
 const attributeId = (value: unknown): value is AttributeId => typeof value === 'string' && ATTRIBUTE_IDS.some(id => id === value)
+const originalQuestId = (value: unknown): value is number => integer(value) && value >= 0 && value <= 0x7fffffff
+const sameDescriptor = (left: PropertyDescriptor | undefined, right: PropertyDescriptor | undefined) => left === undefined || right === undefined ? left === right :
+  left.value === right.value && left.get === right.get && left.set === right.set && left.writable === right.writable && left.configurable === right.configurable && left.enumerable === right.enumerable
+interface OriginalQuestCandidate {
+  readonly state: ProgressionState
+  readonly before: ProgressionState
+  readonly beforeCheck: () => void
+  readonly bindingCheck: () => void
+  readonly fields: readonly { key: keyof ProgressionState; descriptor: PropertyDescriptor | undefined; value: unknown }[]
+  readonly quests: readonly QuestState[]
+  readonly encounters: readonly string[]
+  completed: readonly number[]
+  after: ProgressionState
+  prepared?: ReturnType<typeof prepareExactWrites>
+  applied: boolean
+  finished: boolean
+}
 /** This explicitly authored neutral actor ledger does not read or mutate legacy
  * Critter.stats. Ordered events reproduce bank overflow at its actual moment,
  * rather than treating awards and purchases as commutative totals. */
@@ -69,6 +89,10 @@ export default class CharacterProgression {
   private encounterRewards: Readonly<Record<string, number>> = Object.freeze({})
   private encounterStates: () => readonly string[] = () => []
   private encountersBound = false
+  private originalQuestRewards: Readonly<Record<number, number>> = Object.freeze({})
+  private originalQuestStates: () => readonly number[] = () => []
+  private originalQuestsBound = false
+  private originalQuestCandidates = new WeakMap<ScriptTransactionDraft, OriginalQuestCandidate>()
   constructor(actor: ActorEntity, document: unknown = null, readonly creationRules: CreationRules | null = null) {
     this.actor = actor
     this.critter = actor.critter
@@ -110,7 +134,104 @@ export default class CharacterProgression {
     this.encountersBound = true
   }
 
-  expected(quests: unknown, history: unknown = this.state?.history, encounters: unknown = this.encounterStates(), creation: unknown = this.state?.creation): ProgressionState | null {
+  /** The source campaign supplies reviewed difficulty-adjusted rewards and
+   * actual awarded completion IDs. Final native quest state alone is not an
+   * award receipt: requested4 may be coerced to another terminal state. */
+  bindOriginalQuests(rewards: Readonly<Record<number, number>>, completed: () => readonly number[]): void {
+    if (this.originalQuestsBound || !this.supported || !this.baseline || this.creationRules || !record(rewards) ||
+      ![Object.prototype, null].includes(Object.getPrototypeOf(rewards)) || Object.keys(rewards).length > 65536 ||
+      Reflect.ownKeys(rewards).length !== Object.keys(rewards).length || typeof completed !== 'function' ||
+      Object.entries(rewards).some(([id, amount]) => !/^(0|[1-9]\d*)$/.test(id) || !originalQuestId(Number(id)) ||
+        !integer(amount) || amount < 0 || amount > MAX_QUEST_EXPERIENCE)) throw failure()
+    this.originalQuestRewards = Object.freeze({ ...rewards }); this.originalQuestStates = completed; this.originalQuestsBound = true
+  }
+
+  /** Detached read view for later operations in the same authoritative draft.
+   * The caller owns the ScriptDraft lifetime guard. */
+  stateForDraft(script?: ScriptTransactionDraft): ProgressionState | null {
+    const state = script ? this.originalQuestCandidates.get(script)?.after ?? this.state : this.state
+    return state ? Object.freeze(freezeState(copy(state))) : null
+  }
+
+  private originalCompleted(value: unknown): readonly number[] {
+    if (value && (typeof value === 'object' || typeof value === 'function') && typeof Reflect.get(value, 'then') === 'function') void Promise.resolve(value).catch(() => {})
+    if (!Array.isArray(value) || value.length > Object.keys(this.originalQuestRewards).length ||
+      value.some(id => !originalQuestId(id) || !Object.hasOwn(this.originalQuestRewards, id)) || new Set(value).size !== value.length) throw failure()
+    return Object.freeze([...value]) as readonly number[]
+  }
+
+  /** Every original award in one ScriptDraft shares this ordered history and
+   * one physical writer. Zero-XP awards still retain their completion event. */
+  stageOriginalQuestAwards(script: ScriptTransactionDraft, questIds: readonly number[], candidateCompletedIds: readonly number[]): void {
+    script.guard(() => {
+      if (!this.originalQuestsBound || !this.supported || !Array.isArray(questIds) || questIds.length > MAX_PROGRESSION_EVENTS ||
+        questIds.some(id => !originalQuestId(id) || !Object.hasOwn(this.originalQuestRewards, id)) || new Set(questIds).size !== questIds.length) throw failure()
+      const completed = this.originalCompleted(candidateCompletedIds), ids = [...questIds]
+      let candidate = this.originalQuestCandidates.get(script)
+      if (candidate?.prepared || candidate?.finished) throw failure()
+      if (!candidate) {
+        this.validateCurrent()
+        const previousCompleted = this.originalCompleted(this.originalQuestStates())
+        if (!ids.length) {
+          if (completed.length !== previousCompleted.length || completed.some(id => !previousCompleted.includes(id))) throw failure()
+          return
+        }
+        const state = this.state!, before = copy(state), actor = this.actor, base = actor.base, critter = this.critter,
+          bindings: readonly [object, PropertyKey][] = [[this, 'actor'], [this, 'critter'], [this, 'state'], [this, 'supported'], [this, 'prototypeId'], [this, 'baseline'], [this, 'creationRules'],
+            [this, 'rewards'], [this, 'questStates'], [this, 'encounterRewards'], [this, 'encounterStates'], [this, 'originalQuestRewards'], [this, 'originalQuestStates'], [this, 'originalQuestsBound'],
+            [actor, 'id'], [actor, 'sourcePath'], [actor, 'base'], [actor, 'critter'], [base, 'type'], [base, 'prototype'], [critter, 'progressionSupported']],
+          captured = bindings.map(([object, key]) => ({ object, key, descriptor: Object.getOwnPropertyDescriptor(object, key), value: Reflect.get(object, key) })),
+          fields = keysOf(state).map(key => ({ key, descriptor: Object.getOwnPropertyDescriptor(state, key), value: state[key] }))
+        const bindingCheck = () => {
+          if (captured.some(row => !sameDescriptor(Object.getOwnPropertyDescriptor(row.object, row.key), row.descriptor) || Reflect.get(row.object, row.key) !== row.value) ||
+            actor.map && actor.map.entityManager.entities.get(actor.id) !== actor) throw failure()
+        }
+        const beforeCheck = () => {
+          bindingCheck()
+          if (!exactKeys(state, keysOf(before)) || !same(state, before) || fields.some(row =>
+            !sameDescriptor(Object.getOwnPropertyDescriptor(state, row.key), row.descriptor) || state[row.key] !== row.value)) throw failure()
+        }
+        candidate = { state, before, beforeCheck, bindingCheck, fields, quests: this.questStates!().map(row => Object.freeze({ ...row })),
+          encounters: Object.freeze([...this.encounterStates()]), completed: previousCompleted, after: freezeState(copy(state)), applied: false, finished: false }
+        this.originalQuestCandidates.set(script, candidate)
+        const pending = candidate
+        script.enlist({
+          apply: () => { if (!pending.prepared || pending.applied || pending.finished) throw failure(); pending.prepared.apply(); pending.applied = true },
+          preflightRollback: () => { if (pending.applied) pending.prepared!.preflight(true) },
+          rollback: () => { if (pending.applied) { pending.prepared!.rollback(); pending.applied = false }; pending.finished = true },
+          discard: () => { if (pending.applied) throw failure(); pending.finished = true },
+        })
+      }
+      candidate.beforeCheck()
+      if (ids.some(id => candidate!.completed.includes(id)) || completed.length !== candidate.completed.length + ids.length ||
+        [...candidate.completed, ...ids].some(id => !completed.includes(id))) throw failure()
+      const history = [...copyHistory(candidate.after.history), ...ids.map(questId => ({ kind: 'original-quest' as const, questId }))]
+      candidate.after = this.expected(candidate.quests, history, candidate.encounters, candidate.after.creation, completed)!
+      candidate.completed = completed
+    })
+  }
+
+  finalizeDraft(script: ScriptTransactionDraft): void {
+    const candidate = this.originalQuestCandidates.get(script)
+    if (!candidate) return
+    // ScriptEngine invokes host finalizers after revoking invocation methods.
+    // An error here aborts preparation; an unsealed participant cannot apply.
+    if (candidate.prepared || candidate.finished) throw failure()
+    candidate.beforeCheck()
+    const changed = keysOf(candidate.after).filter(key => !equalField(candidate.state[key], candidate.after[key])),
+      writes: OwnWrite[] = changed.map(key => [candidate.state, key, candidate.after[key]])
+    const afterCheck = () => {
+      candidate.bindingCheck()
+      if (!exactKeys(candidate.state, keysOf(candidate.after)) || !same(candidate.state, candidate.after) || candidate.fields.some(row => !changed.includes(row.key) &&
+        (!sameDescriptor(Object.getOwnPropertyDescriptor(candidate.state, row.key), row.descriptor) || candidate.state[row.key] !== row.value))) throw failure()
+    }
+    // Never read the live campaign completion ledger mid-apply/rollback.
+    // The enclosing campaign participant guards that ledger independently.
+    candidate.prepared = prepareExactWrites(writes, candidate.beforeCheck, afterCheck)
+  }
+
+  expected(quests: unknown, history: unknown = this.state?.history, encounters: unknown = this.encounterStates(), creation: unknown = this.state?.creation,
+    originalCompletedIds: unknown = this.originalQuestStates()): ProgressionState | null {
     if (!this.rewards || !Array.isArray(quests) || quests.length !== Object.keys(this.rewards).length) throw failure()
     const seen = new Set<string>(), completed = new Set<string>()
     for (const row of quests) {
@@ -122,16 +243,18 @@ export default class CharacterProgression {
     if (!Array.isArray(encounters) || encounters.length > Object.keys(this.encounterRewards).length ||
       encounters.some(id => typeof id !== 'string' || !Object.hasOwn(this.encounterRewards, id)) || new Set(encounters).size !== encounters.length) throw failure()
     const completedEncounters = new Set<string>(encounters)
+    const completedOriginal = new Set(this.originalCompleted(originalCompletedIds))
     if (!this.supported) {
-      if ([...completed].some(id => this.rewards![id] > 0) || [...completedEncounters].some(id => this.encounterRewards[id] > 0)) throw failure()
+      if ([...completed].some(id => this.rewards![id] > 0) || [...completedEncounters].some(id => this.encounterRewards[id] > 0) ||
+        [...completedOriginal].some(id => this.originalQuestRewards[id] > 0)) throw failure()
       return null
     }
     if (!Array.isArray(history) || history.length > MAX_PROGRESSION_EVENTS) throw failure()
     if (!this.baseline) throw failure()
     const preview = this.creationRules && creation !== null ? previewCreation(this.creationRules, creation) : null
-    if (this.creationRules && !preview && (history.length || completed.size || completedEncounters.size)) throw failure()
+    if (this.creationRules && !preview && (history.length || completed.size || completedEncounters.size || completedOriginal.size)) throw failure()
     if (!this.creationRules && creation !== undefined) throw failure()
-    const rewarded = new Set<string>(), rewardedEncounters = new Set<string>()
+    const rewarded = new Set<string>(), rewardedEncounters = new Set<string>(), rewardedOriginal = new Set<number>()
     const raw = preview ? Object.fromEntries(ATTRIBUTE_IDS.map(id => [id, 8 + preview.build.allocation[id]])) as Attributes : copyAttributes(this.baseline.attributes)
     const attributes = preview ? { ...preview.attributes } : copyAttributes(this.baseline.attributes)
     const caps = preview ? rawCreationCaps(preview.build.race, preview.build.gender) : Object.fromEntries(ATTRIBUTE_IDS.map(id => [id, 20])) as Attributes
@@ -139,12 +262,15 @@ export default class CharacterProgression {
     let experience = this.baseline.experiencePoints, level = this.baseline.level, bank = this.baseline.unspentPoints
     if (preview) bank = preview.unspentPoints
     for (const event of history) {
-      if (record(event) && (event.kind === 'quest' || event.kind === 'encounter')) {
+      if (record(event) && (event.kind === 'quest' || event.kind === 'encounter' || event.kind === 'original-quest')) {
         let reward: number
         if (event.kind === 'quest') {
           if (!exactKeys(event, ['kind', 'questId']) || typeof event.questId !== 'string' || !Object.hasOwn(this.rewards, event.questId) ||
               !completed.has(event.questId) || rewarded.has(event.questId)) throw failure()
           reward = this.rewards[event.questId]; rewarded.add(event.questId)
+        } else if (event.kind === 'original-quest') {
+          if (!exactKeys(event, ['kind', 'questId']) || !originalQuestId(event.questId) || !completedOriginal.has(event.questId) || rewardedOriginal.has(event.questId)) throw failure()
+          reward = this.originalQuestRewards[event.questId]; rewardedOriginal.add(event.questId)
         } else {
           if (!exactKeys(event, ['kind', 'encounterId']) || typeof event.encounterId !== 'string' || !completedEncounters.has(event.encounterId) ||
             rewardedEncounters.has(event.encounterId)) throw failure()
@@ -164,7 +290,7 @@ export default class CharacterProgression {
         bank--
       } else throw failure()
     }
-    if (rewarded.size !== completed.size || rewardedEncounters.size !== completedEncounters.size) throw failure()
+    if (rewarded.size !== completed.size || rewardedEncounters.size !== completedEncounters.size || rewardedOriginal.size !== completedOriginal.size) throw failure()
     return freezeState({ experiencePoints: experience, level, unspentPoints: bank, attributes, history: history as ProgressionEvent[],
       ...(this.creationRules ? { creation: preview?.build ?? null } : {}) })
   }
@@ -255,8 +381,8 @@ export default class CharacterProgression {
     return this.state ? copy(this.state) : null
   }
 
-  checkpointCandidate(state: unknown, quests: unknown, encounters: unknown = this.encounterStates()): ProgressionState | null {
-    const expected = this.expected(quests, record(state) ? state.history : undefined, encounters, record(state) ? state.creation : undefined)
+  checkpointCandidate(state: unknown, quests: unknown, encounters: unknown = this.encounterStates(), originalCompletedIds: unknown = this.originalQuestStates()): ProgressionState | null {
+    const expected = this.expected(quests, record(state) ? state.history : undefined, encounters, record(state) ? state.creation : undefined, originalCompletedIds)
     if (this.supported) {
       this.validateCurrent()
       if (!exactKeys(state, this.creationRules ? [...stateKeys, 'creation'] : stateKeys) || !validCounters(state) ||
@@ -267,13 +393,13 @@ export default class CharacterProgression {
     return null
   }
 
-  checkpointCarryCapacity(state: unknown, quests: unknown, encounters: unknown = this.encounterStates()): number | null {
-    const candidate = this.checkpointCandidate(state, quests, encounters)
+  checkpointCarryCapacity(state: unknown, quests: unknown, encounters: unknown = this.encounterStates(), originalCompletedIds: unknown = this.originalQuestStates()): number | null {
+    const candidate = this.checkpointCandidate(state, quests, encounters, originalCompletedIds)
     return candidate ? this.derivedStats(candidate).carryWeight : null
   }
 
-  checkpointWrites(state: unknown, quests: unknown, encounters: unknown = this.encounterStates()): OwnWrite[] {
-    const expected = this.checkpointCandidate(state, quests, encounters)
+  checkpointWrites(state: unknown, quests: unknown, encounters: unknown = this.encounterStates(), originalCompletedIds: unknown = this.originalQuestStates()): OwnWrite[] {
+    const expected = this.checkpointCandidate(state, quests, encounters, originalCompletedIds)
     return expected ? keysOf(expected).map(key => [this.state!, key, expected[key]]) : []
   }
 
@@ -302,5 +428,6 @@ export default class CharacterProgression {
     return appearance ? { body: appearance.body, gender: appearance.artGender, artIdentityVersion: 1 as const } : undefined
   }
 
-  clear() { this.state = null; this.rewards = null; this.questStates = null; this.encounterRewards = Object.freeze({}); this.encounterStates = () => [] }
+  clear() { this.state = null; this.rewards = null; this.questStates = null; this.encounterRewards = Object.freeze({}); this.encounterStates = () => []
+    this.originalQuestRewards = Object.freeze({}); this.originalQuestStates = () => []; this.originalQuestsBound = false; this.originalQuestCandidates = new WeakMap() }
 }

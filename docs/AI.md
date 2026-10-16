@@ -3,8 +3,8 @@
 The [world-travel delivery](TRAVEL.md) retains one AI service per loaded map.
 Inactive-map patrols and reviewed door actions continue on the world clock;
 perception and combat require actors on the same actual map. Following a player
-across declared map boundaries now retains its world partition and instance identity. Nested NPC-led follower AI and unconscious travel remain open. Current world checkpoints are schema 25 /
-rules v31; earlier version references below describe preceding deliveries.
+across declared map boundaries now retains its world partition and instance identity. Nested NPC-led follower AI and unconscious travel remain open. Current world checkpoints are schema 26 /
+rules v32; earlier version references below describe preceding deliveries.
 
 A separate [native event10 NPC kernel/world adapter](ORIGINAL_GENERATORS.md#bounded-native-npc-ai)
 now implements the reviewed peaceful generated-Gaylin branch, with shared draft
@@ -62,7 +62,7 @@ client renders announced source frames; authored NPCs retain their existing
 interpolated segments. Conversation suspension and player-route priority are
 explicit modern engine policies.
 
-Source followers use AI state6 under schema25/rules v31 and protocol7. The
+Source followers use AI state6 under schema25/rules v32 and protocol7. The
 world wrapper remains2; ordinary authored profiles retain state4 and the earlier
 explicit hybrid follower policy retains5. Checkpoints include pending orders,
 accepted child paths, native frame deadlines, offsets and tile-crossed phases.
@@ -445,7 +445,7 @@ not constantly invalidate private inventory or dialogue views. Actions still
 recheck their actual range, target, possession and other current preconditions;
 this revision window is not permission to use stale gameplay facts.
 
-Current checkpoint schema **25**, rules **v31**, saves NPC positions,
+Current checkpoint schema **26**, rules **v32**, saves NPC positions,
 intent/target, waypoint progress, tree memory, movement segments, perception
 memory and due times alongside the shared script clock and existing script RNG/timers. The first AI
 slice uses stable ties and no random selection; it introduces no separate AI RNG.

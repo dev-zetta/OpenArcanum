@@ -409,6 +409,7 @@ export default class ScriptEngine {
         }
         return value
       }),
+      gameClockMs: (): number => operation(() => execution.candidate.clockMs),
       attachmentBinding: (id: string): Readonly<ScriptAttachmentReference> | null => operation(() => {
         const identity = key(id), binding = execution.candidate.attachments[identity]
         return binding?.scriptId ? Object.freeze({ id: identity, scriptId: binding.scriptId }) : null
@@ -611,6 +612,30 @@ export default class ScriptEngine {
       if (!this.host.currency) throw new ScriptError('UNSUPPORTED_OPERATION', 'Gold inventory is unavailable')
       if (this.host.currency.adjust(target.id, delta, execution.draft!, lifecycleInvocation) !== undefined) throw new ScriptError('INVALID_EFFECT', 'Gold adjustment must finish synchronously without a result')
     })
+    const campaign = () => {
+      if (!this.host.campaign) throw new ScriptError('UNSUPPORTED_OPERATION', 'Source campaign services are unavailable')
+      return this.host.campaign
+    }
+    const campaignPlayer = (value: ScriptOperand | undefined): string => {
+      const target = requireObject(value)
+      if (target.type !== 'Pc') throw new ScriptError('PLAYER_REQUIRED', 'Campaign character state requires a registered PC')
+      return target.id
+    }
+    const campaignResult = <T>(result: T): T => {
+      if (result !== null && (typeof result === 'object' || typeof result === 'function') && typeof Reflect.get(result, 'then') === 'function') {
+        void Promise.resolve(result).catch(() => {})
+        throw new ScriptError('INVALID_EFFECT', 'Campaign services must finish synchronously')
+      }
+      return result
+    }
+    const campaignWrite = (result: unknown): void => {
+      if (campaignResult(result) !== undefined) throw new ScriptError('INVALID_EFFECT', 'Campaign mutations must return no result')
+    }
+    const campaignBoolean = (result: unknown): boolean => {
+      const value = campaignResult(result)
+      if (typeof value !== 'boolean') throw new ScriptError('INVALID_STATE', 'Campaign knowledge must be an explicit boolean')
+      return value
+    }
     const game: ServerGameApi = {
       actions: {} as ServerGameApi['actions'], conditions: {} as ServerGameApi['conditions'],
       destroy, destroyItemNamed: (name, owner) => destroyNamed(name, owner, true),
@@ -623,6 +648,44 @@ export default class ScriptEngine {
         if (amount === 0) return
         if (!this.host.currency) throw new ScriptError('UNSUPPORTED_OPERATION', 'Gold inventory is unavailable')
         if (this.host.currency.transfer(payer.id, recipient.id, amount, execution.draft!, lifecycleInvocation) !== undefined) throw new ScriptError('INVALID_EFFECT', 'Gold transfer must finish synchronously without a result')
+      }),
+      storyState: () => lifecycle(() => integer(campaignResult(campaign().storyState(execution.draft)), 0, 2147483647)),
+      advanceStory: value => lifecycle(() => {
+        integer(value, -2147483648, 2147483647)
+        campaignWrite(campaign().advanceStory(value, execution.draft!))
+      }),
+      questState: (player, questId) => lifecycle(() => {
+        integer(questId, 0, 2147483647)
+        const id = player === null ? null : campaignPlayer(player)
+        return integer(campaignResult(campaign().questState(id, questId, execution.draft)), 0, 6)
+      }),
+      advanceQuest: (player, questId, state) => lifecycle(() => {
+        integer(questId, 0, 2147483647); integer(state, 0, 6)
+        campaignWrite(campaign().advanceQuest(campaignPlayer(player), questId, state, execution.draft!))
+      }),
+      knowsRumor: (player, rumorId) => lifecycle(() => {
+        integer(rumorId, 0, 2147483647)
+        return campaignBoolean(campaign().knowsRumor(campaignPlayer(player), rumorId, execution.draft))
+      }),
+      learnRumor: (player, rumorId) => lifecycle(() => {
+        integer(rumorId, 0, 2147483647)
+        campaignWrite(campaign().learnRumor(campaignPlayer(player), rumorId, execution.draft!))
+      }),
+      areaKnown: (player, areaId) => lifecycle(() => {
+        integer(areaId, 0, 2147483647)
+        return campaignBoolean(campaign().areaKnown(campaignPlayer(player), areaId, execution.draft))
+      }),
+      revealArea: (player, areaId) => lifecycle(() => {
+        integer(areaId, 0, 2147483647)
+        campaignWrite(campaign().revealArea(campaignPlayer(player), areaId, execution.draft!))
+      }),
+      skillTraining: (player, skillId) => lifecycle(() => {
+        integer(skillId, 0, 11)
+        return integer(campaignResult(campaign().skillTraining(campaignPlayer(player), skillId, execution.draft)), 0, 3)
+      }),
+      train: (player, skillId, tier) => lifecycle(() => {
+        integer(skillId, 0, 11); integer(tier, 0, 3)
+        campaignWrite(campaign().train(campaignPlayer(player), skillId, tier, execution.draft!))
       }),
       isDestroyed: target => lifecycle(() => {
         const resolved = singleObject(target)
@@ -702,6 +765,11 @@ export default class ScriptEngine {
         case 'destroy': return destroy(args[0])
         case 'destroyItemNamed': return destroyNamed(args[0], args[1])
         case 'adjustGold': return lifecycle(() => adjustGold(args[0], number(args[1])))
+        // Primary00447220:42 writes the shared445090 getter to operand0;
+        //43 passes numeric operand0 to the monotonic4450A0 setter. Other
+        //campaign opcode layouts remain unsupported until separately proved.
+        case 'getStoryState': return lifecycle(() => write(args[0], game.storyState()))
+        case 'setStoryState': return lifecycle(() => game.advanceStory(number(args[0])))
         case 'dialog': return game.startDialogue(number(args[0]))
         case 'removeThisScript': return attachmentContext.remove()
         case 'changeThisScriptToScript': return attachmentContext.replace(`${moduleId}:${number(args[0])}`)

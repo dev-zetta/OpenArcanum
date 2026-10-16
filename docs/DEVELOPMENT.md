@@ -1,6 +1,6 @@
 # Development status
 
-Current worlds use protocol 7 and checkpoint schema 25 / rules v31. Original
+Current worlds use protocol 7 and checkpoint schema 26 / rules v32. Original
 followers retain AI state 6; authored AI retains state 4. Earlier receipts and
 version references below belong to their dated source trees.
 

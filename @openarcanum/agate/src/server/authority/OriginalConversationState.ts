@@ -13,6 +13,8 @@ import { exactKeys, integer, position, type AuthorityEntity, type AuthorityMap, 
 import { authorityEntities } from './AuthorityWorldScope'
 import { prepareOwnWrites, prepareExactWrites, validateOwnership } from './InventoryOwnership'
 import type CharacterProgression from './CharacterProgression'
+import type OriginalCampaignState from './OriginalCampaignState'
+import type { OriginalCampaignHost } from './OriginalCampaignState'
 import type ScriptEngine from '../../shared/scripting/ScriptEngine'
 import type { OriginalFollowerOrder } from './OriginalFollowerPolicy'
 import { reviewOriginalGaylin, originalMerchantBuyerFacts, type OriginalGeneratedSpeakerBinding, type OriginalMerchantBarterFacts,
@@ -44,6 +46,9 @@ interface Options {
   validateGeneratedSpeaker?(binding: OriginalGeneratedSpeakerBinding, entity: AuthorityEntity): boolean
   readonly merchantDifficulty?: 0 | 1 | 2
   readonly originalLocalPc?: boolean
+  readonly campaign?: OriginalCampaignState
+  readonly campaignServices?: Omit<OriginalCampaignHost, 'reaction' | 'adjustReaction'>
+  partyGold?(ids: readonly string[], draft: ScriptTransactionDraft): number | undefined
   /** Effective original stat16, including the current loaded sector's
    * aptitude adjustment. Required when source dialogue uses MA/TA. */
   originalMagicTechAptitude?(entity: AuthorityEntity): number
@@ -128,6 +133,8 @@ export default class OriginalConversationState implements OriginalConversationWo
         originalSocialInt(source, 'HP_DAMAGE') !== 0 || originalSocialInt(source, 'CRITTER_FATIGUE_DAMAGE') !== 0) unsupported('unreviewed speaker lifecycle or substituted inventory')
     }
     this.validatePlayer()
+    if (!!options.campaign !== !!options.campaignServices || options.campaign &&
+      (options.campaign.definition.players.length !== 1 || options.campaign.definition.players[0]!.id !== player.id)) unsupported('campaign character or host binding')
     // Validate the writable flag projection without changing any instance.
     this.flagWrites(this.flags)
     this.generatedActive = new Map(declarations.map(row => [row.id, true]))
@@ -155,14 +162,21 @@ export default class OriginalConversationState implements OriginalConversationWo
       originalSocialInt(source, 'CRITTER_FATIGUE_DAMAGE') !== 0 || this.options.player.visual?.getCurrent().armor !== 'Underwear') unsupported('unreviewed player effects, reputation, life or attire')
     return source
   }
-  private pcStats(): Readonly<Record<number, number>> {
+  private pcStats(script?: ScriptTransactionDraft): Readonly<Record<number, number>> {
     this.validatePlayer()
-    const state = this.options.progression.state
+    const state = this.options.progression.stateForDraft(script)
     if (!state || state.creation) unsupported('neutral progression ledger is unavailable')
     const derived = deriveNeutralStats(state.attributes, state.level), result = { ...this.reviewed.get(this.options.player.sourcePath)! }
     for (let index = 0; index < ATTRIBUTE_IDS.length; index++) result[index] = state.attributes[ATTRIBUTE_IDS[index]!]
     result[17] = state.level; result[14] = derived.reactionModifier; result[15] = derived.maxFollowers
+    if (this.options.campaign) result[19] = this.options.campaign.player(this.options.player.id, script).alignment
     return result
+  }
+  /** Campaign operations share the source profile's live identity/effect
+   * checks and read staged progression rather than a copied stat baseline. */
+  campaignPrimaryStats(script?: ScriptTransactionDraft): readonly number[] {
+    const stats = this.pcStats(script)
+    return Object.freeze(Array.from({ length: 8 }, (_, index) => stats[index]!))
   }
   private npcStats(id: string) { return this.reviewed.get(id) ?? unsupported(`no reviewed effective stats for ${id}`) }
   private magicTechAptitude(): number {
@@ -171,8 +185,8 @@ export default class OriginalConversationState implements OriginalConversationWo
     return value
   }
   private clock() { return { clockMilliseconds: this.options.clockMs() % 0x100000000 } }
-  private reactionFacts(id: string): OriginalReactionFacts {
-    const pc = this.pcStats(), view = originalSocialActorView(this.options.catalog, this.source(id).sourcePath)
+  private reactionFacts(id: string, script?: ScriptTransactionDraft): OriginalReactionFacts {
+    const pc = this.pcStats(script), view = originalSocialActorView(this.options.catalog, this.source(id).sourcePath)
     if (view.controller.kind !== 'not-mind-controlled' || originalSocialArray(this.source(id), 'NPC_SHIT_LIST_IDX', 24) !== null || view.flags.spell !== 0) unsupported('controller or hostility effects')
     const npc = this.npcStats(id)
     if (pc[27] !== 0 || npc[27] !== (this.merchants.has(id) ? 2 : 7)) unsupported('unreviewed racial reaction pair')
@@ -180,17 +194,17 @@ export default class OriginalConversationState implements OriginalConversationWo
       pcReactionModifierEffects: 'identity', npcRaceIndex: npc[27]!, pcRaceIndex: 0, raceAdjustment: this.merchants.has(id) ? -10 : 0, reputationAdjustment: 0,
       npcAloof: false, npcMonstrous: false, hostile: false, mindControllerId: null, pcReactionEffects: 'identity', flags: 0 }
   }
-  private adjustFacts(id: string, party: PartyMembershipDraft) {
+  private adjustFacts(id: string, party: PartyMembershipDraft, script?: ScriptTransactionDraft) {
     return { ...this.clock(), pcAdjustmentEffects: 'identity' as const, mindControllerId: null,
-      pcExtraordinaryCharisma: this.pcStats()[7]! >= 20, pcLeaderId: party.pcLeaderId(id), immediateLeaderId: party.leaderId(id) }
+      pcExtraordinaryCharisma: this.pcStats(script)[7]! >= 20, pcLeaderId: party.pcLeaderId(id), immediateLeaderId: party.leaderId(id) }
   }
-  private admission(id: string, party: PartyMembershipDraft, reaction: OriginalReactionDraft): PartySocialFacts {
-    const source = this.source(id), pc = this.pcStats(), npc = this.npcStats(id)
+  private admission(id: string, party: PartyMembershipDraft, reaction: OriginalReactionDraft, script?: ScriptTransactionDraft): PartySocialFacts {
+    const source = this.source(id), pc = this.pcStats(script), npc = this.npcStats(id)
     const values = this.options.catalog.aiPackets.rows.find(row => row.id === originalSocialInt(source, 'NPC_AI_DATA'))?.values
     if (!values || values.length !== 17 || party.leaderId(id) !== null && party.leaderId(id) !== this.options.player.id) unsupported('competing leader or AI packet')
     return { leaderCharisma: pc[7]!, leaderAlignment: pc[19]!, leaderLevel: pc[17]!, baseMaxFollowers: pc[15]!,
-      persuasionTraining: originalSourcePersuasionTraining(this.validatePlayer()), npcAlignment: npc[19]!, npcLevel: npc[17]!,
-      reaction: reaction.reaction(id, this.options.player.id, this.reactionFacts(id)),
+      persuasionTraining: this.options.campaign?.skillTraining(this.options.player.id, 11, script) ?? originalSourcePersuasionTraining(this.validatePlayer()), npcAlignment: npc[19]!, npcLevel: npc[17]!,
+      reaction: reaction.reaction(id, this.options.player.id, this.reactionFacts(id, script)),
       packet: { reactionThreshold: values[5]!, tooGoodTolerance: values[6]!, tooBadTolerance: values[7]!, joinLevelOffset: values[8]! },
       existingLeaderCharisma: party.leaderId(id) === null ? null : pc[7]!, mindControlled: false, controllerId: null }
   }
@@ -500,10 +514,22 @@ export default class OriginalConversationState implements OriginalConversationWo
     const flags = this.flagCandidate(script).flags
     const orders: OriginalFollowerOrder[] = []
     let open = true
-    const check = (id: string) => { if (!open || !this.targets.has(id)) unsupported('expired draft or unreviewed target'); this.npcStats(id); this.pcStats() }
+    const check = (id: string) => { if (!open || !this.targets.has(id)) unsupported('expired draft or unreviewed target'); this.npcStats(id); this.pcStats(script) }
+    const campaign = this.options.campaign
+    const campaignHost: OriginalCampaignHost | undefined = this.options.campaignServices ? {
+      ...this.options.campaignServices,
+      reaction: (id, playerId) => { check(id); if (playerId !== pcId) unsupported('quest-giver character'); return reaction.reaction(id, pcId, this.reactionFacts(id, script)) },
+      adjustReaction: (id, playerId, delta) => { check(id); if (playerId !== pcId) unsupported('quest-giver character'); reaction.adjust(id, pcId, delta, this.adjustFacts(id, party, script)) },
+    } : undefined
     const facts = (id: string, dialogueFlags: number): OriginalDialogueFacts => {
-      check(id); const pc = this.pcStats(), followers = this.followers(party)
-      return { intelligence: pc[4]!, gender: pc[26] as 0 | 1, charisma: pc[7]!, reaction: reaction.reaction(id, pcId, this.reactionFacts(id)),
+      check(id); const pc = this.pcStats(script), followers = this.followers(party)
+      const partyGold = this.options.partyGold?.([pcId, ...followers], script)
+      const skills = campaign?.player(pcId, script).skills
+      const skillLevels = skills && campaignHost ? Object.freeze(Object.fromEntries(skills.map((packed, skillId) => [skillId, campaignHost.effectiveBasicSkill(pcId, skillId, packed, script)]))) : undefined
+      return { intelligence: pc[4]!, gender: pc[26] as 0 | 1, charisma: pc[7]!, reaction: reaction.reaction(id, pcId, this.reactionFacts(id, script)),
+        ...(campaign ? { questStates: campaign.questStates(pcId, script), storyState: campaign.storyState(script),
+          skillTraining: Object.freeze(Object.fromEntries(Array.from({ length: 12 }, (_, skill) => [skill, campaign.skillTraining(pcId, skill, script)]))), skillLevels } : {}),
+        ...(partyGold !== undefined ? { partyGold } : {}),
         ...(this.options.originalMagicTechAptitude ? { magicTechAptitude: this.magicTechAptitude() } : {}),
         dialogueFlags, met: reaction.met(id, pcId), waiting: party.member(id)!.state === 'waiting', raceIndex: pc[27]!, areaId: this.options.areaId(this.entity(id)),
         pcAndFollowerItemNames: [pcId, ...followers].flatMap(follower => this.inventoryNames(follower, script)),
@@ -511,7 +537,7 @@ export default class OriginalConversationState implements OriginalConversationWo
         activeFollowers: followers.map(follower => ({ nameId: originalSocialInt(this.source(follower), 'NAME'), mindControlled: false })) }
     }
     const greeting = (id: string): OriginalDialogueGreetingFacts => {
-      check(id); const pc = this.pcStats(), npc = this.npcStats(id), pcSource = this.validatePlayer(), name = pcSource.fields.PC_PLAYER_NAME
+      check(id); const pc = this.pcStats(script), npc = this.npcStats(id), pcSource = this.validatePlayer(), name = pcSource.fields.PC_PLAYER_NAME
       if (!name || typeof name !== 'object' || !('kind' in name) || name.kind !== 'string') unsupported('PC_PLAYER_NAME')
       const view = originalSocialActorView(this.options.catalog, this.source(id).sourcePath)
       const bad = this.followers(party).some(follower => { const source = this.source(follower), spell = originalSocialInt(source, 'SPELL_FLAGS'), npcFlags = flags.find(row => row.id === follower)!.npcFlags
@@ -519,26 +545,36 @@ export default class OriginalConversationState implements OriginalConversationWo
       return { pcGender: pc[26] as 0 | 1, npcGender: npc[26] as 0 | 1, pcDumb: pc[4]! < 5, npcDumb: npc[4]! < 5,
         npcSocialClass: originalSocialInt(this.source(id), 'NPC_SOCIAL_CLASS'), pcRace: pc[27]!, npcRace: npc[27]!, pcName: name.text, npcName: this.options.npcName(id),
         npcDead: false, npcSurrendered: false, pcBadAssociates: bad, pcSpellFlags: 0, pcCurrentAid: originalSocialInt(pcSource, 'CURRENT_AID') >>> 0,
-        reaction: reaction.reaction(id, pcId, this.reactionFacts(id)), metBefore: reaction.met(id, pcId), reputation: 'none' }
+        ...(campaign ? { storyState: campaign.storyState(script) } : {}),
+        reaction: reaction.reaction(id, pcId, this.reactionFacts(id, script)), metBefore: reaction.met(id, pcId), reputation: 'none' }
     }
     const result: OriginalConversationWorldDraft = { begin: id => { check(id); reaction.begin(id, pcId, { ...this.clock(), forceGoodReaction: false }) },
       close: id => { if (!open || !this.targets.has(id)) unsupported('expired close draft'); reaction.close(id, pcId, this.clock()) }, facts, greeting,
       leaderId: id => { if (!open) unsupported('expired draft'); return party.leaderId(id) }, isJilted: id => { if (!open) unsupported('expired draft'); return party.isJilted(id) },
       effect: (id: string, effect: DialogueEffect): DialogueAdmissionOutcome | void => {
         check(id)
-        if (effect.kind === 'reaction-delta') { reaction.adjust(id, pcId, effect.delta, this.adjustFacts(id, party)); return }
+        if (effect.kind === 'set-story-state' || effect.kind === 'set-quest-state' || effect.kind === 'learn-rumor' || effect.kind === 'mark-area-known' || effect.kind === 'set-skill-training') {
+          if (!campaign || !campaignHost) unsupported(`row${effect.diagnostic.recordId} operation ${effect.kind}: original campaign is unavailable`)
+          if (effect.kind === 'set-story-state') campaign.advanceStory(effect.value, script)
+          else if (effect.kind === 'set-quest-state') campaign.advanceQuest(pcId, effect.questId, effect.state, id, script, campaignHost)
+          else if (effect.kind === 'learn-rumor') campaign.learnRumor(pcId, effect.rumorId, script, campaignHost)
+          else if (effect.kind === 'mark-area-known') campaign.revealArea(pcId, effect.areaId, script, campaignHost)
+          else campaign.train(pcId, effect.skillId, effect.training, script, campaignHost)
+          return
+        }
+        if (effect.kind === 'reaction-delta') { reaction.adjust(id, pcId, effect.delta, this.adjustFacts(id, party, script)); return }
         if (effect.kind === 'join' || effect.kind === 'unwait') {
           const mode = effect.ignoreCapacity ? 'dialogue-ignore-capacity' as const : 'normal' as const
-          const failure = party.operate(effect.kind === 'join' ? { kind: 'join', npcId: id, leaderId: pcId, mode, facts: this.admission(id, party, reaction) } :
-            { kind: 'unwait', npcId: id, mode, facts: this.admission(id, party, reaction) })
+          const failure = party.operate(effect.kind === 'join' ? { kind: 'join', npcId: id, leaderId: pcId, mode, facts: this.admission(id, party, reaction, script) } :
+            { kind: 'unwait', npcId: id, mode, facts: this.admission(id, party, reaction, script) })
           if (!failure) return { kind: 'admitted' }
           if (failure.code !== 'PARTY_ADMISSION_REFUSED' || !failure.admissionCode) unsupported(failure.message)
           return { kind: 'refused', code: failure.admissionCode as 1 | 2 | 3 | 4 | 5 | 6 | 7 }
         }
         if (effect.kind === 'wait' || effect.kind === 'dismiss') {
           const failure = party.operate(effect.kind === 'dismiss' ? { kind: 'dismiss', npcId: id, force: true } : { kind: 'wait', npcId: id,
-            facts: { nowGameMs: this.options.clockMs(), npcWaitIndex: originalSocialInt(this.source(id), 'NPC_WAIT'), leaderExtraordinaryCharisma: this.pcStats()[7]! >= 20,
-              persuasionTraining: originalSourcePersuasionTraining(this.validatePlayer()), mindControlled: false } })
+            facts: { nowGameMs: this.options.clockMs(), npcWaitIndex: originalSocialInt(this.source(id), 'NPC_WAIT'), leaderExtraordinaryCharisma: this.pcStats(script)[7]! >= 20,
+              persuasionTraining: campaign?.skillTraining(pcId, 11, script) ?? originalSourcePersuasionTraining(this.validatePlayer()), mindControlled: false } })
           if (failure) unsupported(failure.message)
           return
         }

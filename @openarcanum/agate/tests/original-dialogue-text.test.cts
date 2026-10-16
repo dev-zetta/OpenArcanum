@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type * as Text from '../dist-types/server/dialogue/OriginalDialogueText'
-import type * as Syntax from '../dist-types/server/dialogue/OriginalDialogueSyntax'
+import type * as Text from '../src/server/dialogue/OriginalDialogueText'
+import type * as Syntax from '../src/server/dialogue/OriginalDialogueSyntax'
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const { before, test } = require('node:test') as typeof import('node:test')
 const path = require('node:path') as typeof import('node:path')
@@ -99,6 +99,61 @@ test('PC generated gender depends on NPC and dumbness depends on PC, including r
   assert.throws(() => resolver.pc(row, facts(), () => 0), code('INVALID_TEXT_FACTS'))
   assert.equal(resolver.pc(row, facts(), () => 0, { following: false }).text, 'Owned trade')
   assert.equal(resolver.pc(row, facts(), () => 0, { following: true }).text, 'Owned companion gear')
+})
+
+test('F/T/H select distinct native PC ranges with inclusive RNG and source provenance', () => {
+  const resolver = api.createOriginalDialogueTextResolver(document([
+    table('gd_pc2m', [[500, 'Owned train0'], [501, 'Owned train1'], [700, 'Owned heal'], [800, 'Owned decline']]),
+    table('gd_dumb_pc2f', [[500, 'Owned dumb train'], [700, 'Owned dumb heal'], [800, 'Owned dumb decline']]),
+  ]))
+  for (const [macro, start, last, label] of [['T:10', 500, 501, 'Owned train1'], ['H:', 700, 700, 'Owned heal'], ['F:', 800, 800, 'Owned decline']] as const) {
+    const row = program([npc(1), pc(2, macro)]).records[1] as Syntax.DialoguePcRow
+    const draws: number[][] = [], resolved = resolver.pc(row, facts(), (min, max) => { draws.push([min, max]); return max })
+    assert.equal(resolved.text, label); assert.deepEqual(draws, [[0, last - start]])
+    assert.deepEqual(resolved.provenance.range, [start, start + 99]); assert.equal(resolved.provenance.recordId, last)
+    assert.equal(resolved.provenance.sourceEntry, 'mes/gd_pc2m.mes'); assert.equal(resolved.speechId, -1); assert.equal(resolved.closed, false)
+    const dumb = resolver.pc(row, facts({ pcDumb: true, npcGender: 0, pcGender: 1 }), () => 0)
+    assert.equal(dumb.provenance.sourceEntry, 'mes/gd_dumb_pc2f.mes'); assert.equal(dumb.provenance.recordId, start)
+  }
+})
+
+test('A class PC text uses NPC class/gender, PC dumbness and class offset even when dumb', () => {
+  const resolver = api.createOriginalDialogueTextResolver(document([
+    table('gd_cls_pc2m', [[1350, 'Owned class7 to male0'], [1351, 'Owned class7 to male1']]),
+    table('gd_cls_pc2f', [[1000, 'Owned class0 to female']]),
+    table('gd_cls_dumb_pc2m', [[1350, 'Owned dumb class7 to male']]),
+  ]))
+  const row = program([npc(1), pc(2, 'A:')]).records[1] as Syntax.DialoguePcRow, draws: number[][] = []
+  const resolved = resolver.pc(row, facts({ pcGender: 0, npcGender: 1 }), (min, max) => { draws.push([min, max]); return max })
+  assert.equal(resolved.text, 'Owned class7 to male1'); assert.deepEqual(resolved.provenance.range, [1350, 1399]); assert.deepEqual(draws, [[0, 1]])
+  assert.equal(resolver.pc(row, facts({ pcDumb: true, npcDumb: false }), () => 0).text, 'Owned dumb class7 to male')
+  assert.equal(resolver.pc(row, facts({ npcSocialClass: 0, npcGender: 0, pcGender: 1, npcDumb: true }), () => 0).text, 'Owned class0 to female')
+})
+
+test('C reads exact1700+actual story state; missing state or missing exact row cannot silently choose another', () => {
+  const resolver = api.createOriginalDialogueTextResolver(document([
+    table('gd_pc2m', [[1708, 'Owned story8'], [1709, 'Owned story9']]), table('gd_dumb_pc2f', [[1709, 'Owned dumb story9']]),
+  ])), row = program([npc(1), pc(2, 'C:')]).records[1] as Syntax.DialoguePcRow
+  const draws: number[][] = [], selected = resolver.pc(row, facts({ storyState: 8 }), (min, max) => { draws.push([min, max]); return 0 })
+  assert.equal(selected.text, 'Owned story8'); assert.deepEqual(selected.provenance.range, [1708, 1708]); assert.deepEqual(draws, [[0, 0]])
+  assert.equal(resolver.pc(row, facts({ storyState: 9, npcGender: 0, pcDumb: true }), () => 0).text, 'Owned dumb story9')
+  for (const storyState of [undefined, -1, NaN, 2147483647]) assert.throws(() => resolver.pc(row, facts({ storyState }), () => 0), code('INVALID_TEXT_FACTS'))
+  assert.throws(() => resolver.pc(row, facts({ storyState: 7 }), () => 0), code('MISSING_GENERATED_TEXT'))
+})
+
+test('expert refusals use distinct6200/6300 NPC ranges and source overrides while acknowledgement stays600', () => {
+  const resolver = api.createOriginalDialogueTextResolver(document([
+    table('gd_npc_m2m', [[6200, 'Owned insufficient0'], [6201, 'Owned insufficient1'], [6300, 'Owned apprentice required']]),
+    table('gd_pc2m', [[600, 'Owned acknowledgement']]),
+  ]))
+  const resolved = resolver.expertTrainingRefusal('insufficient-skill', facts(), null, (_min, max) => max)
+  assert.equal(resolved.text, 'Owned insufficient1'); assert.deepEqual(resolved.provenance.range, [6200, 6299])
+  assert.equal(resolver.expertTrainingRefusal('not-apprentice', facts(), null, () => 0).text, 'Owned apprentice required')
+  const overrides = program([npc(12061, 'Owned custom low skill'), npc(12062, 'Owned custom no apprentice')], 2102)
+  assert.equal(resolver.expertTrainingRefusal('insufficient-skill', facts(), overrides, rejectRandom).provenance.recordId, 12061)
+  assert.equal(resolver.expertTrainingRefusal('not-apprentice', facts(), overrides, rejectRandom).provenance.recordId, 12062)
+  assert.equal(resolver.generatedPc('acknowledge', facts(), () => 0).provenance.recordId, 600)
+  assert.throws(() => resolver.expertTrainingRefusal('other' as 'not-apprentice', facts(), null, () => 0), code('UNSUPPORTED_TEXT'))
 })
 
 test('JO/UW refusal keeps numeric source reasons and capacity override12026 with no random draw', () => {

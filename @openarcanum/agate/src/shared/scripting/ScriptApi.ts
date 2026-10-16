@@ -60,6 +60,21 @@ export interface ServerGameApi {
    * zero are no-ops; arithmetic overflow faults the enclosing transaction. */
   adjustGold(target: ScriptObject | null, delta: number): void
   transferGold(from: ScriptObject, to: ScriptObject, amount: number): void
+  /** Source campaign services are world/character state, not script globals.
+   * Null questState explicitly queries the module-global quest ledger. All
+   * nonnull character targets must be registered PCs; mutations share the
+   * current authoritative transaction. Missing capabilities are faults. */
+  storyState(): number
+  /** Native signed request; values <= current story leave it unchanged. */
+  advanceStory(value: number): void
+  questState(player: ScriptObject | null, questId: number): number
+  advanceQuest(player: ScriptObject, questId: number, state: number): void
+  knowsRumor(player: ScriptObject, rumorId: number): boolean
+  learnRumor(player: ScriptObject, rumorId: number): void
+  areaKnown(player: ScriptObject, areaId: number): boolean
+  revealArea(player: ScriptObject, areaId: number): void
+  skillTraining(player: ScriptObject, skillId: number): number
+  train(player: ScriptObject, skillId: number, tier: number): void
   toggleOff(target: ScriptObject, off?: boolean): void
   isOff(target: ScriptObject): boolean
   isNamed(target: ScriptObject, nameId: number): boolean
@@ -180,6 +195,10 @@ export interface ScriptTransactionDraft {
    * Any escaped error poisons the draft even if the outer driver catches it.
    * The capability is revoked with the rest of synchronous preparation. */
   guard<T>(prepare: () => T): T
+  /** Current candidate game clock, including the advance that dispatched a
+   * scheduled or nested hook. Live engine/calendar snapshots may lag it until
+   * commit. This read is revoked with every other draft capability. */
+  gameClockMs(): number
   /** Current staged binding, including a removal/replacement made by an earlier
    * nested hook. Never consult a live-only binding to choose the next hook. */
   attachmentBinding(id: string): Readonly<ScriptAttachmentReference> | null
@@ -202,6 +221,21 @@ export interface ScriptCurrency {
   adjust(targetId: string, delta: number, draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): void
   transfer(fromId: string, toId: string, amount: number, draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): void
 }
+/** Trusted source campaign adapter. Reads must observe earlier writes in the
+ * supplied draft; it owns persistence, native prerequisites and side effects.
+ * No global quest setter or implicit quest giver is exposed by this SDK. */
+export interface ScriptCampaign {
+  storyState(draft?: ScriptTransactionDraft): number
+  advanceStory(value: number, draft: ScriptTransactionDraft): void
+  questState(playerId: string | null, questId: number, draft?: ScriptTransactionDraft): number
+  advanceQuest(playerId: string, questId: number, state: number, draft: ScriptTransactionDraft): void
+  knowsRumor(playerId: string, rumorId: number, draft?: ScriptTransactionDraft): boolean
+  learnRumor(playerId: string, rumorId: number, draft: ScriptTransactionDraft): void
+  areaKnown(playerId: string, areaId: number, draft?: ScriptTransactionDraft): boolean
+  revealArea(playerId: string, areaId: number, draft: ScriptTransactionDraft): void
+  skillTraining(playerId: string, skillId: number, draft?: ScriptTransactionDraft): number
+  train(playerId: string, skillId: number, tier: number, draft: ScriptTransactionDraft): void
+}
 export interface ScriptHost {
   /** Identity remains registered after destruction; draft reads expose staged
    * pose/lifecycle changes to nested hooks without mutating the live world. */
@@ -209,6 +243,7 @@ export interface ScriptHost {
   /** Ownership/lifecycle service is the sole persistent destruction truth. */
   items?: ScriptItemLifecycle
   currency?: ScriptCurrency
+  campaign?: ScriptCampaign
   isOff(id: string): boolean
   isNamed?(id: string, nameId: number): boolean
   party?: {

@@ -5,7 +5,8 @@ import type { ScriptDialogueRequest, ScriptTransactionDraft, PreparedScriptParti
 import type { DialogueEffect, OriginalDialogueProgram, DialogueTarget } from '../dialogue/OriginalDialogueSyntax'
 import { beginOriginalDialogueEntry, completeOriginalDialogueEntry, createOriginalDialogueSession, originalDialogueToken,
   prepareOriginalDialogueReply, resolveOriginalDialogueReply, acknowledgeOriginalDialogueRefusal, selectOriginalDialogueResponses,
-  type OriginalDialogueSessionState, type OriginalDialogueFacts, type DialogueAdmissionOutcome } from '../dialogue/OriginalDialogueRuntime'
+  evaluateOriginalDialogueExpertTraining,
+  type OriginalDialogueSessionState, type OriginalDialogueFacts, type DialogueAdmissionOutcome, type DialogueReplyOutcome } from '../dialogue/OriginalDialogueRuntime'
 import type { OriginalDialogueGreetingFacts, OriginalDialogueTextResolver } from '../dialogue/OriginalDialogueText'
 import type AuthorityScripts from './AuthorityScripts'
 import { originalTalkInRange } from '../dialogue/OriginalDialogueRange'
@@ -202,10 +203,16 @@ export default class OriginalConversations {
     if (!binding?.scriptId) return null
     return this.options.programs.get(binding.scriptId) ?? unsupported(`override ${binding.scriptId} has no reviewed source program`)
   }
-  private effect(context: Preparation, effects: readonly DialogueEffect[]): DialogueAdmissionOutcome | undefined {
-    let admission: DialogueAdmissionOutcome | undefined
+  private effect(context: Preparation, effects: readonly DialogueEffect[]): DialogueReplyOutcome | undefined {
+    let admission: DialogueReplyOutcome | undefined
     for (const effect of effects) {
       if (effect.kind === 'local-flag') context.script.setAttachmentFlag(this.binding(context), effect.flag, effect.value)
+      else if (effect.kind === 'expert-training') {
+        // ET only selects its source success/refusal branch. The later TR
+        // effect owns the actual tier mutation; preceding effects and LF are
+        // already visible through this same transaction's reviewed facts.
+        admission = evaluateOriginalDialogueExpertTraining(effect, this.facts(context))
+      }
       else {
         const outcome = context.effects.effect(context.target.id, effect)
         if (effect.kind === 'join' || effect.kind === 'unwait') {
@@ -329,9 +336,10 @@ export default class OriginalConversations {
       const plan = prepareOriginalDialogueReply(active.program, active.state, originalDialogueToken(active.state), Number(command.optionId), this.facts(context))
       const admission = this.effect(context, plan.effects), resolved = resolveOriginalDialogueReply(active.program, plan.candidate, plan, admission)
       if (resolved.continuation.kind === 'target') this.continuation(context, resolved.candidate, resolved.continuation.target)
-      else if (resolved.continuation.kind === 'admission-refused') {
+      else if (resolved.continuation.kind === 'admission-refused' || resolved.continuation.kind === 'expert-training-refused') {
         const facts = context.effects.greeting(active.targetId), random = (min: number, max: number) => context.script.random(min, max)
-        const speech = this.options.text.refusal(resolved.continuation.code, facts, this.override(context), random)
+        const speech = resolved.continuation.kind === 'admission-refused' ? this.options.text.refusal(resolved.continuation.code, facts, this.override(context), random) :
+          this.options.text.expertTrainingRefusal(resolved.continuation.reason, facts, this.override(context), random)
         const acknowledgement = this.options.text.generatedPc('acknowledge', facts, random)
         this.issue(context, resolved.candidate, 'refusal', speech.text, [{ id: 'generated:acknowledge', text: acknowledgement.text }])
       } else unsupported(`row${plan.option.id} host action ${resolved.continuation.action} is unavailable`)

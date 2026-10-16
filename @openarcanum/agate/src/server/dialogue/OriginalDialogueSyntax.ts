@@ -35,6 +35,9 @@ export class OriginalDialogueRuntimeError extends Error {
 type Located<Value> = Readonly<Value & { readonly diagnostic: DialogueDiagnostic }>
 export type DialogueCondition = Located<
   { kind: 'charisma' | 'reaction' | 'magic-aptitude' | 'tech-aptitude'; comparison: 'at-least' | 'at-most'; value: number } |
+  { kind: 'story-state' | 'party-money'; comparison: 'at-least' | 'at-most'; value: number } |
+  { kind: 'quest-state'; questId: number; comparison: 'equal' | 'at-least' | 'at-most'; value: number } |
+  { kind: 'skill-level' | 'skill-training'; skillId: number; comparison: 'at-least' | 'at-most'; value: number } |
   { kind: 'local-flag'; flag: number; value: 0 | 1 } |
   { kind: 'met' | 'waiting'; value: boolean } |
   { kind: 'inventory-name'; scope: 'pc-and-followers' | 'npc-and-substitute'; nameId: number; present: boolean } |
@@ -42,12 +45,21 @@ export type DialogueCondition = Located<
   { kind: 'party-name'; nameId: number; present: boolean }>
 export type DialogueEffect = Located<
   { kind: 'reaction-delta'; delta: number } |
+  { kind: 'set-quest-state'; questId: number; state: number } |
+  { kind: 'set-story-state'; value: number } |
+  { kind: 'set-skill-training'; skillId: number; training: number } |
+  { kind: 'learn-rumor'; rumorId: number } |
+  { kind: 'mark-area-known'; areaId: number } |
+  { kind: 'adjust-party-money'; amount: number } |
+  { kind: 'transfer-item-name'; nameId: number; direction: 'pc-and-followers-to-npc' | 'npc-and-substitute-to-pc' } |
+  { kind: 'expert-training'; skillId: number; successLine: number } |
   { kind: 'local-flag'; flag: number; value: 0 | 1 } |
   { kind: 'join' | 'unwait'; ignoreCapacity: boolean; successLine: number } |
   { kind: 'wait' | 'dismiss' | 'stay-close' | 'spread-out' | 'combat' | 'npc-sheet' } |
   { kind: 'float-line'; line: number }>
 export type DialogueTarget = Readonly<{ kind: 'dialogue-line'; line: number } | { kind: 'script-entry'; entryLine: number } | { kind: 'close' }>
-export type DialogueText = Located<{ kind: 'literal'; text: string } | { kind: 'macro'; macro: 'G' | 'E' | 'K' | 'B' }>
+export type DialogueText = Located<{ kind: 'literal'; text: string } | { kind: 'macro'; macro: 'G' | 'E' | 'K' | 'B' | 'A' | 'F' | 'H' | 'C' } |
+  { kind: 'macro'; macro: 'T'; skillIds: readonly number[] }>
 interface CompiledRow {
   readonly id: number; readonly source: DialogueRowSource; readonly diagnostic: DialogueDiagnostic
   readonly text: DialogueText; readonly target: DialogueTarget; readonly effects: readonly DialogueEffect[]
@@ -86,8 +98,8 @@ function operations(text: string, diagnostic: DialogueDiagnostic): { token: stri
   const result = text.split(',').map(part => {
     const leading = part.length - part.trimStart().length, location = fieldLocation(diagnostic, diagnostic.fieldIndex, offset + leading)
     offset += part.length + 1
-    const match = part.trim().match(/^([a-z]{2})(.*)$/i)
-    if (!match) return dialogueFailure('MALFORMED_EXPRESSION', 'Expected a two-letter operation and decimal arguments', location)
+    const match = part.trim().match(/^([a-z]{2}|\$\$)(.*)$/i)
+    if (!match) return dialogueFailure('MALFORMED_EXPRESSION', 'Expected an original operation and decimal arguments', location)
     return { token: match[1]!.toLowerCase(), args: match[2]!.trim(), diagnostic: location }
   })
   if (result.length > ORIGINAL_DIALOGUE_CORE_LIMITS.operationsPerField) dialogueFailure('MALFORMED_EXPRESSION', 'Operation budget exceeded', diagnostic)
@@ -104,11 +116,32 @@ function flag(values: number[], diagnostic: DialogueDiagnostic): { flag: number;
   if (values[0]! < 0 || values[0]! > 31 || (values[1] !== 0 && values[1] !== 1)) return dialogueFailure('UNSUPPORTED_ARGUMENT', 'LF requires a flag0..31 and value0/1', diagnostic)
   return { flag: values[0]!, value: values[1] }
 }
+function basicSkill(value: number, diagnostic: DialogueDiagnostic): number {
+  if (value < 0 || value > 11) return dialogueFailure('UNSUPPORTED_ARGUMENT', 'Only reviewed original basic skill IDs0..11 are supported', diagnostic)
+  return value
+}
+function sourceId(value: number, diagnostic: DialogueDiagnostic): number {
+  if (value < 0) return dialogueFailure('UNSUPPORTED_ARGUMENT', 'Expected a nonnegative original identity', diagnostic)
+  return value
+}
+function questState(value: number, diagnostic: DialogueDiagnostic): number {
+  if (value < 0 || value > 6) return dialogueFailure('UNSUPPORTED_ARGUMENT', 'Expected an original quest state0..6', diagnostic)
+  return value
+}
 function conditions(text: string, diagnostic: DialogueDiagnostic): readonly DialogueCondition[] {
   return freezeDialogue(operations(text, diagnostic).map(({ token, args: text, diagnostic }): DialogueCondition => {
     if (token === 'lf') return { kind: 'local-flag', ...flag(args(text, 2, diagnostic), diagnostic), diagnostic }
-    if (!['ch', 're', 'ma', 'ta', 'me', 'wa', 'in', 'ni', 'ra', 'pa', 'ia'].includes(token)) return dialogueFailure('UNSUPPORTED_TOKEN', `Unsupported condition ${token.toUpperCase()}`, diagnostic)
+    if (token === 'qu' || token === 'qa' || token === 'qb') {
+      const values = args(text, 2, diagnostic)
+      return { kind: 'quest-state', questId: sourceId(values[0]!, diagnostic), comparison: token === 'qu' ? 'equal' : token === 'qa' ? 'at-least' : 'at-most', value: questState(values[1]!, diagnostic), diagnostic }
+    }
+    if (token === 'sk' || token === 'tr') {
+      const values = args(text, 2, diagnostic), value = values[1]!
+      return { kind: token === 'sk' ? 'skill-level' : 'skill-training', skillId: basicSkill(values[0]!, diagnostic), comparison: value < 0 ? 'at-most' : 'at-least', value: Math.abs(value), diagnostic }
+    }
+    if (!['ch', 're', 'ma', 'ta', 'me', 'wa', 'in', 'ni', 'ra', 'pa', 'ia', 'ss', '$$'].includes(token)) return dialogueFailure('UNSUPPORTED_TOKEN', `Unsupported condition ${token.toUpperCase()}`, diagnostic)
     const value = args(text, 1, diagnostic)[0]!
+    if (token === 'ss' || token === '$$') return { kind: token === 'ss' ? 'story-state' : 'party-money', comparison: value < 0 ? 'at-most' : 'at-least', value: Math.abs(value), diagnostic }
     if (token === 'ch' || token === 're') return { kind: token === 'ch' ? 'charisma' : 'reaction', comparison: value < 0 ? 'at-most' : 'at-least', value: Math.abs(value), diagnostic }
     if (token === 'ma' || token === 'ta') return { kind: token === 'ma' ? 'magic-aptitude' : 'tech-aptitude', comparison: value < 0 ? 'at-most' : 'at-least', value: Math.abs(value), diagnostic }
     if (token === 'me' || token === 'wa') {
@@ -123,6 +156,28 @@ function conditions(text: string, diagnostic: DialogueDiagnostic): readonly Dial
 function effects(text: string, diagnostic: DialogueDiagnostic): readonly DialogueEffect[] {
   return freezeDialogue(operations(text, diagnostic).map(({ token, args: text, diagnostic }): DialogueEffect => {
     if (token === 'lf') return { kind: 'local-flag', ...flag(args(text, 2, diagnostic), diagnostic), diagnostic }
+    if (token === 'qu') {
+      const values = args(text, 2, diagnostic)
+      return { kind: 'set-quest-state', questId: sourceId(values[0]!, diagnostic), state: questState(values[1]!, diagnostic), diagnostic }
+    }
+    if (token === 'tr') {
+      const values = args(text, 2, diagnostic)
+      if (values[1]! < 0 || values[1]! > 3) return dialogueFailure('UNSUPPORTED_ARGUMENT', 'TR requires an original training tier0..3', diagnostic)
+      return { kind: 'set-skill-training', skillId: basicSkill(values[0]!, diagnostic), training: values[1]!, diagnostic }
+    }
+    if (token === 'et') {
+      const values = args(text, 2, diagnostic)
+      if (values[1]! <= 0) return dialogueFailure('UNSUPPORTED_ARGUMENT', 'ET requires a positive success DLG line', diagnostic)
+      return { kind: 'expert-training', skillId: basicSkill(values[0]!, diagnostic), successLine: values[1]!, diagnostic }
+    }
+    if (['ss', 'ru', 'mm', '$$', 'in'].includes(token)) {
+      const value = args(text, 1, diagnostic)[0]!
+      if (token === '$$') return { kind: 'adjust-party-money', amount: value, diagnostic }
+      if (token === 'in') return { kind: 'transfer-item-name', nameId: Math.abs(value), direction: value < 0 ? 'npc-and-substitute-to-pc' : 'pc-and-followers-to-npc', diagnostic }
+      sourceId(value, diagnostic)
+      if (token === 'ss') return { kind: 'set-story-state', value, diagnostic }
+      return token === 'ru' ? { kind: 'learn-rumor', rumorId: value, diagnostic } : { kind: 'mark-area-known', areaId: value, diagnostic }
+    }
     if (token === 're') {
       const delta = args(text, 1, diagnostic)[0]!
       if (!/^[+-]/.test(text)) return dialogueFailure('UNSUPPORTED_ARGUMENT', 'Only the verified explicit signed RE adjustment form is supported', diagnostic)
@@ -148,10 +203,16 @@ function text(value: string, kind: 'npc' | 'pc', diagnostic: DialogueDiagnostic)
   const macro = value.trim().match(/^([a-z]):/i)
   if (!macro) return freezeDialogue({ kind: 'literal', text: value, diagnostic })
   const name = macro[1]!.toUpperCase()
-  if (value.trim().toUpperCase() !== `${name}:` || (kind === 'npc' ? name !== 'G' : !['E', 'K', 'B'].includes(name))) return dialogueFailure('UNSUPPORTED_MACRO', `Unsupported ${kind.toUpperCase()} macro ${name}:`, diagnostic)
-  return freezeDialogue({ kind: 'macro', macro: name as 'G' | 'E' | 'K' | 'B', diagnostic })
+  if (kind === 'pc' && name === 'T') {
+    // DLG2816 uses the verified single-basic-skill suffix. Expanded lists and
+    // technology training require separate native parser/service review.
+    const skillId = basicSkill(args(value.trim().slice(2).trim(), 1, diagnostic)[0]!, diagnostic)
+    return freezeDialogue({ kind: 'macro', macro: 'T', skillIds: [skillId], diagnostic })
+  }
+  if (value.trim().toUpperCase() !== `${name}:` || (kind === 'npc' ? name !== 'G' : !['E', 'K', 'B', 'A', 'F', 'H', 'C'].includes(name))) return dialogueFailure('UNSUPPORTED_MACRO', `Unsupported ${kind.toUpperCase()} macro ${name}:`, diagnostic)
+  return freezeDialogue({ kind: 'macro', macro: name as 'G' | 'E' | 'K' | 'B' | 'A' | 'F' | 'H' | 'C', diagnostic })
 }
-/** Verified Sogg subset of original0x4150D0/0x415BA0/0x416840/0x416C10.
+/** Verified Sogg/Gaylin vocabulary of original0x4150D0/0x415BA0/0x416840/0x416C10.
  * Native atoi/unknown-token leniency is intentionally not reproduced: an
  * unreviewed expression is a located error, never an implicit true/no-op. */
 export function compileOriginalDialogue(document: OriginalDialogueDocument): OriginalDialogueProgram {
@@ -179,9 +240,9 @@ export function compileOriginalDialogue(document: OriginalDialogueDocument): Ori
   const npcs = new Set(rows.filter(row => row.kind === 'npc').map(row => row.id))
   for (const row of rows) {
     if (row.target.kind === 'dialogue-line' && !npcs.has(row.target.line)) dialogueFailure('INVALID_TARGET', 'Ordinary DLG target is not an NPC line', fieldLocation(row.diagnostic, 5))
-    for (const effect of row.effects) if (((effect.kind === 'join' || effect.kind === 'unwait') && !npcs.has(effect.successLine)) || (effect.kind === 'float-line' && !npcs.has(effect.line))) dialogueFailure('INVALID_TARGET', 'Effect DLG target is not an NPC line', effect.diagnostic)
-    const controls = row.effects.filter(effect => ['join', 'unwait', 'float-line', 'npc-sheet'].includes(effect.kind))
-    if (controls.length > 1 || (row.text.kind === 'macro' && row.text.macro === 'B' && controls.length)) dialogueFailure('UNSUPPORTED_ARGUMENT', 'Multiple continuation-changing actions require separate original control-flow review', controls[1]?.diagnostic ?? row.text.diagnostic)
+    for (const effect of row.effects) if (((effect.kind === 'join' || effect.kind === 'unwait' || effect.kind === 'expert-training') && !npcs.has(effect.successLine)) || (effect.kind === 'float-line' && !npcs.has(effect.line))) dialogueFailure('INVALID_TARGET', 'Effect DLG target is not an NPC line', effect.diagnostic)
+    const controls = row.effects.filter(effect => ['join', 'unwait', 'expert-training', 'float-line', 'npc-sheet'].includes(effect.kind))
+    if (controls.length > 1 || (row.text.kind === 'macro' && ['B', 'T', 'H', 'C'].includes(row.text.macro) && controls.length)) dialogueFailure('UNSUPPORTED_ARGUMENT', 'Multiple continuation-changing actions require separate original control-flow review', controls[1]?.diagnostic ?? row.text.diagnostic)
     if (controls.length && (row.kind === 'npc' || row.effects.at(-1) !== controls[0])) dialogueFailure('UNSUPPORTED_ARGUMENT', 'Continuation actions outside the verified final PC-effect position require original control-flow review', controls[0]!.diagnostic)
   }
   return freezeDialogue({ id: document.id, sourceEntry: document.sourceEntry, sourceProfile: document.sourceProfile, sourceSha256: document.sha256, records: rows })

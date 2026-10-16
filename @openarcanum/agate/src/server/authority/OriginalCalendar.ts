@@ -111,7 +111,14 @@ export default class OriginalCalendar {
   snapshot(): OriginalCalendarSnapshot { this.alive(); return Object.freeze({ ...this.state }) }
   hour(): number { this.alive(); return originalDateTimeHour({ days: this.state.days, milliseconds: this.state.milliseconds }) }
   isDay(): boolean { this.alive(); return originalDateTimeIsDay({ days: this.state.days, milliseconds: this.state.milliseconds }) }
-  prepareAdvance(clockGameMs: number): PreparedOriginalCalendar {
+  /** Project the current script draft's clock without advancing live state.
+   * Due handlers run before the authority commits the calendar tick. */
+  dateTimeAt(clockGameMs: number): OriginalDateTime {
+    const candidate = this.advanceCandidate(clockGameMs)
+    return Object.freeze({ days: candidate.days, milliseconds: candidate.milliseconds })
+  }
+  prepareAdvance(clockGameMs: number): PreparedOriginalCalendar { return this.prepare(this.advanceCandidate(clockGameMs)) }
+  private advanceCandidate(clockGameMs: number): OriginalCalendarSnapshot {
     this.alive(); check(clock(clockGameMs) && clockGameMs >= this.state.clockGameMs, 'elapsed game clock moved backwards')
     const elapsed = clockGameMs - this.state.clockGameMs, sum = this.state.milliseconds + elapsed
     // Modern fail-closed policy: the world service never loses elapsed time
@@ -119,7 +126,7 @@ export default class OriginalCalendar {
     check(uint(elapsed) && sum <= 0xffffffff, 'unreviewed overflowing clock advance')
     const next = originalDateTimeAddMilliseconds({ days: this.state.days, milliseconds: this.state.milliseconds }, elapsed)
     check(next.days >= this.state.days, 'unreviewed overflowing day advance')
-    return this.prepare(Object.freeze({ version: 1, contentIdentity: this.content.identity, clockGameMs, ...next }))
+    return Object.freeze({ version: 1, contentIdentity: this.content.identity, clockGameMs, ...next })
   }
   validateCheckpoint(value: unknown, clockGameMs: number): OriginalCalendarSnapshot {
     this.alive()

@@ -11,8 +11,8 @@ before(async () => {
   const result = await build({ stdin: { contents: "export * as syntax from './server/dialogue/OriginalDialogueSyntax.ts'; export * as runtime from './server/dialogue/OriginalDialogueRuntime.ts';",
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'original-dialogue-core-tests.ts' }, bundle: true,
     platform: 'node', format: 'cjs', target: 'node24', write: false })
-  const compiled = new Module(__filename + '.bundle.cjs', module)
-  compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
+  const compiled = new Module(__filename + '.bundle.cjs', module) as import('node:module') & { _compile(source: string, filename: string): void }
+  compiled.filename = __filename + '.bundle.cjs'; compiled.paths = (Module as typeof Module & { _nodeModulePaths(root: string): string[] })._nodeModulePaths(root)
   compiled._compile(result.outputFiles[0].text, compiled.filename)
   ;({ syntax, runtime } = compiled.exports)
 })
@@ -137,6 +137,116 @@ test('facts must be explicit and well typed; the core does not substitute reacti
   for (const change of [{ reaction: undefined }, { met: undefined }, { dialogueFlags: -1 }, { gender: 2 }, { activeFollowers: [{ nameId: 1, mindControlled: 0 }] }]) {
     assert.throws(() => runtime.selectOriginalDialogueResponses(program, 1, facts(change as Partial<Runtime.OriginalDialogueFacts>)), code('INVALID_FACTS'))
   }
+})
+
+test('campaign AST retains $$ offsets, typed effects in native order and immutable training suffixes', () => {
+  const program = compile([npc(1, '$$-500, tr10 2, ru2170'), pc(2, 'qa1160 1, qb1160 3, qu1160 2, sk10 9, tr10 -1, ss8, $$500',
+    'in2864, $$1000, qu1160 4, ss9, mm6, mm17'), pc(3, '', '', 82, 1, null, 'T:10'), npc(82), pc(83)])
+  const entry = program.records[0], option = program.records[1] as Syntax.DialoguePcRow
+  assert.deepEqual(entry.effects.map(e => e.kind), ['adjust-party-money', 'set-skill-training', 'learn-rumor'])
+  assert.equal((entry.effects[0] as Extract<Syntax.DialogueEffect, { kind: 'adjust-party-money' }>).amount, -500)
+  assert.deepEqual(option.conditions.map(c => c.kind), ['quest-state', 'quest-state', 'quest-state', 'skill-level', 'skill-training', 'story-state', 'party-money'])
+  assert.deepEqual(option.conditions.slice(0, 3).map(c => 'comparison' in c && c.comparison), ['at-least', 'at-most', 'equal'])
+  assert.equal(option.conditions.at(-1)!.diagnostic.fieldOffset, 52)
+  assert.deepEqual(option.effects.map(e => e.kind), ['transfer-item-name', 'adjust-party-money', 'set-quest-state', 'set-story-state', 'mark-area-known', 'mark-area-known'])
+  assert.deepEqual(option.effects[0], { kind: 'transfer-item-name', nameId: 2864, direction: 'pc-and-followers-to-npc', diagnostic: option.effects[0].diagnostic })
+  const reverse = compile([npc(1, 'in-2864')]).records[0].effects[0]
+  assert.equal(reverse.kind === 'transfer-item-name' && reverse.direction, 'npc-and-substitute-to-pc')
+  const text = program.records[2].text
+  assert.equal(text.kind === 'macro' && text.macro, 'T')
+  if (text.kind !== 'macro' || text.macro !== 'T') throw new Error('Expected training suffix')
+  assert.deepEqual(text.skillIds, [10]); assert.ok(Object.isFrozen(text.skillIds))
+  assert.throws(() => (text.skillIds as number[]).push(1), TypeError)
+})
+
+test('quest QA/QB/QU, signed story/training and party money compare inclusive native boundaries', () => {
+  const program = compile([npc(1), pc(2, 'qa1160 1, qb1160 3'), pc(3, 'qu1160 4'), pc(4, 'ss8, ss-8'),
+    pc(5, 'sk10 9, tr10 1, tr10 -1'), pc(6, '$$500'), pc(7, '$$-499')])
+  const select = (changes: Partial<Runtime.OriginalDialogueFacts> = {}) => runtime.selectOriginalDialogueResponses(program, 1, facts({
+    questStates: { 1160: 1 }, storyState: 8, skillLevels: { 10: 9 }, skillTraining: { 10: 1 }, partyGold: 500, ...changes })).map(r => r.id)
+  assert.deepEqual(select(), [2, 4, 5, 6])
+  assert.deepEqual(select({ questStates: { 1160: 3 }, partyGold: 499 }), [2, 4, 5, 7])
+  assert.deepEqual(select({ questStates: { 1160: 4 }, storyState: 9, skillLevels: { 10: 8 }, partyGold: 0 }), [3, 7])
+  assert.deepEqual(select({ questStates: { 1160: 0 }, storyState: 7, skillTraining: { 10: 2 }, partyGold: -1 }), [7])
+  assert.deepEqual(select({ questStates: { 1160: 6 }, skillTraining: { 10: 0 } }), [4, 6])
+  const source = compile([npc(1), pc(2, 'qu1160 0, $$500')])
+  const { ready } = opened(source, 1, facts({ questStates: { 1160: 0 }, partyGold: 500 }))
+  assert.throws(() => runtime.prepareOriginalDialogueReply(source, ready.candidate, runtime.originalDialogueToken(ready.candidate), 2,
+    facts({ questStates: { 1160: 1 }, partyGold: 500 })), code('STALE_SESSION', 2))
+})
+
+test('campaign gates require their actual own facts and reject absent, inherited or invalid source values', () => {
+  const cases: [string, Partial<Runtime.OriginalDialogueFacts>, Partial<Runtime.OriginalDialogueFacts>[]][] = [
+    ['qu1160 0', { questStates: { 1160: 0 } }, [{}, { questStates: {} }, { questStates: Object.create({ 1160: 0 }) }, { questStates: { 1160: 7 } }]],
+    ['sk10 9', { skillLevels: { 10: 9 } }, [{}, { skillLevels: {} }, { skillLevels: { 10: NaN } }, { skillLevels: { 10: 21 } }]],
+    ['tr10 -1', { skillTraining: { 10: 1 } }, [{}, { skillTraining: {} }, { skillTraining: Object.create({ 10: 1 }) }, { skillTraining: { 10: 4 } }]],
+    ['ss8', { storyState: 8 }, [{}, { storyState: -1 }, { storyState: NaN }]],
+    ['$$500', { partyGold: 500 }, [{}, { partyGold: NaN }, { partyGold: 2147483648 }]],
+  ]
+  for (const [gate, good, bad] of cases) {
+    const program = compile([npc(1), pc(2, gate)])
+    assert.deepEqual(runtime.selectOriginalDialogueResponses(program, 1, facts(good)).map(r => r.id), [2])
+    for (const changes of bad) assert.throws(() => runtime.selectOriginalDialogueResponses(program, 1, facts(changes)), code('INVALID_FACTS', 2, 4))
+  }
+  assert.deepEqual(runtime.selectOriginalDialogueResponses(compile([npc(1), pc(2)]), 1, facts()).map(r => r.id), [2], 'unused capabilities remain optional')
+})
+
+test('new syntax rejects unreviewed IDs, tiers, malformed money and continuation combinations', () => {
+  for (const expr of ['qa-1 1', 'qu1160 7', 'qb1160 -1', 'sk12 9', 'tr-1 1', '$500', '$$500extra']) {
+    assert.throws(() => compile([npc(1), pc(2, expr)]), error => error instanceof syntax.OriginalDialogueRuntimeError && error.diagnostic?.fieldIndex === 4)
+  }
+  for (const expr of ['tr10 4', 'qu1160 7', 'ss-1', 'ru-1', 'mm-1', 'et12 82', 'et10 0', '$$-2147483648']) {
+    assert.throws(() => compile([npc(1), pc(2, '', expr), npc(82)]), error => error instanceof syntax.OriginalDialogueRuntimeError && error.diagnostic?.fieldIndex === 6)
+  }
+  for (const text of ['T:', 'T:12', 'T:10,1', 'T:10 trailing', 'H:1', 'C:1', 'A:1']) assert.throws(() => compile([npc(1), pc(2, '', '', 0, 1, null, text)]), error => error instanceof syntax.OriginalDialogueRuntimeError)
+  assert.throws(() => compile([npc(1), pc(2, '', 'et10 82')]), code('INVALID_TARGET', 2, 6))
+  assert.throws(() => compile([npc(1, 'et10 82'), npc(82)]), code('UNSUPPORTED_ARGUMENT', 1, 6))
+  assert.throws(() => compile([npc(1), pc(2, '', 'et10 82, ss9'), npc(82)]), code('UNSUPPORTED_ARGUMENT', 2, 6))
+  assert.throws(() => compile([npc(1), pc(2, '', 'et10 82', 82, 1, null, 'T:10'), npc(82)]), code('UNSUPPORTED_ARGUMENT', 2, 1))
+})
+
+test('ET admits expert branch at9/apprentice1, keeps refusal priority and resumes ordinary82 once', () => {
+  const program = compile([npc(1), pc(2, '', 'et10 102', 82), npc(82), pc(83), npc(102), pc(103)])
+  const plan = chosen(program, 2), effect = plan.effects[0] as Extract<Syntax.DialogueEffect, { kind: 'expert-training' }>
+  const admit = (level: number, training: number) => runtime.evaluateOriginalDialogueExpertTraining(effect, facts({ skillLevels: { 10: level }, skillTraining: { 10: training } }))
+  assert.deepEqual(admit(8, 0), { kind: 'expert-training', admitted: false, reason: 'insufficient-skill' })
+  assert.deepEqual(admit(9, 0), { kind: 'expert-training', admitted: false, reason: 'not-apprentice' })
+  for (const [level, tier] of [[9, 1], [20, 3]]) {
+    const outcome = admit(level, tier)
+    assert.deepEqual(outcome, { kind: 'expert-training', admitted: true })
+    assert.deepEqual(runtime.resolveOriginalDialogueReply(program, plan.candidate, plan, outcome).continuation, { kind: 'target', target: { kind: 'dialogue-line', line: 102 } })
+  }
+  for (const outcome of [admit(8, 0), admit(9, 0)]) {
+    const refused = runtime.resolveOriginalDialogueReply(program, plan.candidate, plan, outcome)
+    assert.equal(refused.candidate.phase, 'refused')
+    assert.deepEqual(refused.continuation, { kind: 'expert-training-refused', reason: 'reason' in outcome && outcome.reason, acknowledge: { kind: 'dialogue-line', line: 82 } })
+    const acknowledged = runtime.acknowledgeOriginalDialogueRefusal(program, refused.candidate, runtime.originalDialogueToken(refused.candidate))
+    assert.deepEqual(acknowledged.continuation, { kind: 'target', target: { kind: 'dialogue-line', line: 82 } })
+    assert.throws(() => runtime.acknowledgeOriginalDialogueRefusal(program, acknowledged.candidate, runtime.originalDialogueToken(acknowledged.candidate)), code('STALE_SESSION'))
+  }
+  assert.throws(() => runtime.evaluateOriginalDialogueExpertTraining(effect, facts({ skillLevels: { 10: 8 } })), code('INVALID_FACTS', 2, 6), 'native reads training even when level is insufficient')
+  for (const outcome of [undefined, { kind: 'admitted' }, { kind: 'expert-training', admitted: 1 }, { kind: 'expert-training', admitted: false, reason: 'other' }]) {
+    assert.throws(() => runtime.resolveOriginalDialogueReply(program, plan.candidate, plan, outcome as Runtime.DialogueReplyOutcome), code('INVALID_OUTCOME', 2, 6))
+  }
+})
+
+test('T/H/C host contracts retain source82 and completion cannot auto-enter, redirect or replay', () => {
+  for (const [text, action] of [['T:10', 'training'], ['H:', 'healing'], ['C:', 'story'], ['B:', 'barter']] as const) {
+    const program = compile([npc(1), pc(2, '', '', 82, 1, null, text), npc(82), pc(83)])
+    const plan = chosen(program, 2), resolved = runtime.resolveOriginalDialogueReply(program, plan.candidate, plan)
+    assert.deepEqual(resolved.continuation, { kind: 'host-action', action, ...(action === 'training' ? { skillIds: [10] } : {}),
+      automaticContinuation: false, ordinaryContinuation: { kind: 'dialogue-line', line: 82 } })
+    assert.equal(resolved.candidate.selectedOption, 2)
+    assert.throws(() => runtime.beginOriginalDialogueEntry(program, resolved.candidate, 82), code('STALE_SESSION'))
+    const done = runtime.resumeOriginalDialogueHostAction(program, structuredClone(resolved.candidate), runtime.originalDialogueToken(resolved.candidate))
+    assert.deepEqual(done.continuation, { kind: 'target', target: { kind: 'dialogue-line', line: 82 } })
+    assert.throws(() => runtime.resumeOriginalDialogueHostAction(program, done.candidate, runtime.originalDialogueToken(done.candidate)), code('STALE_SESSION'))
+    assert.throws(() => runtime.resumeOriginalDialogueHostAction(program, { ...resolved.candidate, pending: { kind: 'close' } }, runtime.originalDialogueToken(resolved.candidate)), code('STALE_SESSION', 2))
+    assert.equal(runtime.beginOriginalDialogueEntry(program, done.candidate, 82).candidate.visit, 2)
+  }
+  const program = compile([npc(1), pc(2, '', 'fl82', 82), npc(82), pc(83)])
+  const plan = chosen(program, 2), speech = runtime.resolveOriginalDialogueReply(program, plan.candidate, plan)
+  assert.deepEqual(runtime.resumeOriginalDialogueHostAction(program, speech.candidate, runtime.originalDialogueToken(speech.candidate)).continuation, { kind: 'target', target: { kind: 'close' } })
 })
 
 test('entry effects are issued once per visit and response selection reads after-effect facts', () => {

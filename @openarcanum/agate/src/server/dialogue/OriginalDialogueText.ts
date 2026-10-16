@@ -19,6 +19,8 @@ export interface OriginalDialogueTextFacts {
   readonly npcSocialClass: number
   readonly pcRace: number
   readonly npcRace: number
+  /** Native shared story getter. Required only by C's exact1700+state row. */
+  readonly storyState?: number
   /** The authority's object_examine result. Needed only by actual placeholders. */
   readonly pcName?: string
   readonly npcName?: string
@@ -63,6 +65,7 @@ export interface OriginalDialogueTextResolver {
   greeting(facts: OriginalDialogueGreetingFacts, override: OriginalDialogueProgram | null, random: OriginalDialogueTextRandom): ResolvedOriginalDialogueText
   generatedPc(kind: 'close' | 'acknowledge' | 'return', facts: OriginalDialogueTextFacts, random: OriginalDialogueTextRandom): ResolvedOriginalDialogueText
   refusal(code: 1 | 2 | 3 | 4 | 5 | 6 | 7, facts: OriginalDialogueTextFacts, override: OriginalDialogueProgram | null, random: OriginalDialogueTextRandom): ResolvedOriginalDialogueText
+  expertTrainingRefusal(reason: 'insufficient-skill' | 'not-apprentice', facts: OriginalDialogueTextFacts, override: OriginalDialogueProgram | null, random: OriginalDialogueTextRandom): ResolvedOriginalDialogueText
 }
 const fail = (code: OriginalDialogueTextErrorCode, message: string): never => { throw new OriginalDialogueTextError(code, message) }
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -225,6 +228,17 @@ export function createOriginalDialogueTextResolver(document: OriginalDialogueTex
         kind: 'dialogue', sourceEntry: row.diagnostic.sourceEntry, sourceProfile: row.diagnostic.sourceProfile, sourceSha256: row.diagnostic.sourceSha256, recordId: row.id })
       if (row.text.macro === 'E') return generatedPc('close', facts, random)
       if (row.text.macro === 'K') return generatedPc('return', facts, random)
+      if (row.text.macro === 'F') return pcGeneric(800, 899, facts, random)
+      if (row.text.macro === 'T') return pcGeneric(500, 599, facts, random)
+      if (row.text.macro === 'H') return pcGeneric(700, 799, facts, random)
+      if (row.text.macro === 'C') {
+        if (!integer(facts.storyState, 0, 0x7fffffff - 1700)) return fail('INVALID_TEXT_FACTS', 'C requires an explicit reviewed story state and representable native MES row')
+        return pcGeneric(1700 + facts.storyState, 1700 + facts.storyState, facts, random)
+      }
+      if (row.text.macro === 'A') {
+        const start = 1000 + facts.npcSocialClass * 50
+        return mes(`${facts.pcDumb ? 'gd_cls_dumb' : 'gd_cls'}_pc2${facts.npcGender === 1 ? 'm' : 'f'}`, start, start + 49, facts, random)
+      }
       if (row.text.macro === 'B') {
         if (!options || typeof options.following !== 'boolean') return fail('INVALID_TEXT_FACTS', 'Barter text requires the original retained leader relation')
         return pcGeneric(options.following ? 1600 : 300, options.following ? 1699 : 399, facts, random)
@@ -236,6 +250,11 @@ export function createOriginalDialogueTextResolver(document: OriginalDialogueTex
       const ranges = [0, 1600, 1700, 1800, 2600, 2700, 2800, 2900]
       if (!integer(code, 1, 7)) return fail('UNSUPPORTED_TEXT', 'Unknown original follower refusal reason')
       return npcGeneric(ranges[code]!, ranges[code]! + 99, facts, program, random)
+    },
+    expertTrainingRefusal(reason, facts, program, random) {
+      validateFacts(facts)
+      const start = reason === 'insufficient-skill' ? 6200 : reason === 'not-apprentice' ? 6300 : fail('UNSUPPORTED_TEXT', 'Unknown expert-training refusal reason')
+      return npcGeneric(start, start + 99, facts, program, random)
     },
   }
   return Object.freeze(resolver)

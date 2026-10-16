@@ -138,7 +138,7 @@ async function runOriginalTravelSmoke(contents: WebContents, { timeout = 179000,
     const retained = await read(); originalInventoryLocations = JSON.stringify(retained.references.map(row => [row.id, row.invLocation])); continuity(retained)
     report.level1 = await travel(LOWER, [92, 104]); report.saved = await checkpoint('save')
     const saved = JSON.parse(fs.readFileSync(checkpointPath!, 'utf8'))
-    check(saved.version === 25 && saved.mapId === LOWER && saved.ai?.version === 2 && saved.ai.maps?.length === 2, 'Original checkpoint omitted active map or the world schema')
+    check(saved.version === 26 && saved.mapId === LOWER && saved.ai?.version === 2 && saved.ai.maps?.length === 2, 'Original checkpoint omitted active map or the world schema')
     report.checkpoint = { version: saved.version, activeMapId: saved.mapId, worldMaps: saved.ai.maps.length, ownershipItems: saved.ownership.items.length }
     report.level2 = await travel(UPPER, [91, 99]); report.restored = await checkpoint('load')
     check(report.restored.game.map.id === LOWER && JSON.stringify(report.restored.game.player.location) === '[92,104]', 'Original world checkpoint restored the wrong map or tile')

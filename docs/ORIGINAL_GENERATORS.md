@@ -2,7 +2,7 @@
 
 The authority now composes generator state, real eight-object copies, ownership,
 script attachments and a public client roster. Current checkpoints use schema
-25 / rules v31; protocol 7 requires `generatedNpcs` on every snapshot. Worlds
+25 / rules v32; protocol 7 requires `generatedNpcs` on every snapshot. Worlds
 without a reviewed source opt-in send empty template and object arrays.
 
 **Status: October 16, 2026. The reviewed opt-in passes bounded native acceptance.** The expanded
@@ -49,7 +49,7 @@ separate rules, not a sleep/calendar agenda implementation.
 Native DateTime adds unsigned day/millisecond words and normalizes only when the
 millisecond word is **strictly greater than 86,400,000**. Exact midnight can retain
 that value rather than zero, depending on prior tick boundaries. Checkpoint
-schema 25 therefore saves both raw words, content identity and elapsed game time
+schema 26 therefore saves both raw words, content identity and elapsed game time
 as `originalCalendar`, or `null` without the opt-in. Restore checks conservation
 against the source origin and commits the calendar with scripts and world state.
 Pure arithmetic helpers preserve native wrapping; world advancement rejects
@@ -166,7 +166,7 @@ to the shared social ledger; AI reads the current staged flags after Heartbeat.
 Rewind resets a retained future
 copy to its birth AI/flag baseline and hides it. Rebirth reuses the same objects
 with the new branch's birth time and first deadline. Fresh-host restore validates
-these states against the same ownership/script registry and schema 25 calendar.
+these states against the same ownership/script registry and schema 26 calendar.
 AI state, inventory, caches and script bindings remain absent from the public
 generated-NPC roster.
 
@@ -182,7 +182,8 @@ partial near route and deferred interior visibility.
 
 ## Current verification scope
 
-The generated-social delivery uses schema 25 / rules calendar-social-v31.
+The generated-social delivery used schema 25 / rules calendar-social-v31.
+Current campaign checkpoints use schema 26 / rules calendar-social-campaign-v32.
 Owned checks cover additive registration, exact seed/Sogg preservation, copied
 Dialog9 Talk/Close, same/fresh restoration after native CheckWield clearing,
 inactive baseline reset, live flag projection and rollback refusal before any

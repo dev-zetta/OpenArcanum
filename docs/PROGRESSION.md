@@ -1,5 +1,11 @@
 # Owned character progression
 
+Original campaign quest rewards now share this ledger through distinct numeric
+quest IDs and guarded transaction staging. Rewards use hashed original quest
+definitions and a fixed difficulty; zero-XP completions still record a receipt.
+Checkpoint validation compares those receipts with the candidate campaign state,
+not the current live world. See [original campaign state](ORIGINAL_CAMPAIGN.md).
+
 The [inventory workshop](../examples/inventory-workshop/README.md) now connects
 its [guide quest](DIALOGUE_QUESTS.md) to authoritative experience, level and
 banked Character Points. Completing **A closer look** grants **2,100 XP** once:
@@ -104,8 +110,8 @@ values.
 
 Quest completion and its XP/level/CP update commit together or reject together.
 The client displays committed state; it cannot choose XP, a level or a point
-grant. Current checkpoints use schema 25 and
-`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-v31`. The exact character record is
+grant. Current checkpoints use schema 26 and
+`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-v32`. The exact character record is
 `{experiencePoints, level, unspentPoints, attributes, history}`, or `null` when
 unsupported. Loading replays the bounded ordered quest/purchase history from
 the fixed baseline, checking caps, available points and each once-only reward.
