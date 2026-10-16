@@ -280,6 +280,10 @@ export interface OwnershipSnapshot { owners: { id: string; inventoryIndex: numbe
 export interface OwnershipItemView { readonly entity: ItemEntity; readonly parent: string | null; readonly invLocation: number; readonly location: Position; readonly map: AuthorityMap; readonly destroyed: boolean }
 export interface DestructionDrop { readonly holder: AuthorityEntity | null; readonly holderId: string | null; readonly location: Position; readonly map: AuthorityMap }
 export interface ForcedRemovalToken { readonly itemId: string; readonly holder: AuthorityEntity; readonly holderId: string }
+export interface NativeOwnerSourceProjection { readonly inventory: readonly InventoryEntry[]; readonly inventoryIndex: number }
+function ownerSourceProjection(entries: readonly InventoryEntry[]): NativeOwnerSourceProjection {
+  return Object.freeze({ inventory: Object.freeze(entries.map(entry => Object.freeze({ ...entry }))), inventoryIndex: entries.length })
+}
 export interface NativeDropTarget { readonly mapId: string; readonly location: Position }
 interface NativeItemUniverseProof { readonly active: ReadonlyMap<string, ItemRecord>; readonly retained: ReadonlyMap<string, ItemRecord>; readonly registry: ReadonlyMap<string, AuthorityEntity>; check(): void }
 interface OwnershipCandidate { snapshot: OwnershipSnapshot; records: Map<string, ItemRecord>; originalGoldRecipients: Set<string>; removed: Map<string, DestructionDrop>; forced: Map<string, ForcedRemovalToken>; nativeItems?: object; destructionHolders: Set<string>; checkBaseline(): void; sealed: boolean; coordinated?: boolean; inventoryChanged?: boolean; transaction?: OwnershipTransaction }
@@ -338,6 +342,7 @@ export default class InventoryOwnership {
   private readonly removalTokens = new WeakMap<ForcedRemovalToken, { draft: ScriptTransactionDraft; record: ItemRecord; used: boolean }>()
   private nativeItemPoses = new Map<string, NativeItemPose>()
   private nativeItemParents = new Map<string, string | null>()
+  private ownerInventoryProjections = new Map<string, { readonly inventory: readonly InventoryEntry[]; readonly projection: NativeOwnerSourceProjection }>()
   private readonly fixedItems = new Map<string, ItemRecord>()
   private readonly fixedOwners = new Map<string, OwnerRecord>()
   private generatedGroups = new Map<string, GeneratedOwnerRecord>()
@@ -640,7 +645,10 @@ export default class InventoryOwnership {
     }
     if (!Array.isArray(reviewedCarriedArmor)) throw new Error('Invalid reviewed carried Armor profiles')
     for (const profile of reviewedCarriedArmor) this.bindCarriedArmor(profile)
-    for (const [id, owner] of this.owners) this.fixedOwners.set(id, owner)
+    for (const [id, owner] of this.owners) {
+      this.fixedOwners.set(id, owner)
+      this.ownerInventoryProjections.set(id, { inventory: owner.component.inventory, projection: ownerSourceProjection(owner.entries) })
+    }
   }
 
   private captureUnlistedItems(input: readonly ReviewedUnlistedInventoryItem[]): readonly ReviewedUnlistedInventoryItem[] {
@@ -902,6 +910,28 @@ export default class InventoryOwnership {
     return Object.freeze({ parent, inventoryLocation: destroyed ? -1 : record.mutableGold ? this.nativeGoldLocations.get(entity.sourcePath) ?? record.invLocation : this.originalItemLocations.get(entity.sourcePath) ?? record.originalItemGrid ?? record.invLocation,
       location: Object.freeze([...pose.location]) as unknown as Position, offset: Object.freeze([...pose.offset]) as unknown as Position, flags: Object.freeze(flags) })
   }
+  /** Independent of the live inventory component: only successful ownership
+   * participants replace this immutable projection. Source hosts use it to
+   * permit authentic list changes without blessing external array edits. */
+  nativeOwnerSourceProjection(entity: AuthorityEntity): NativeOwnerSourceProjection | null {
+    const owner = this.owners.get(entity.sourcePath)
+    if (!owner || owner.entity !== entity || owner.component !== componentOf(entity) ||
+      entity.map.entityManager.entities.get(entity.id) !== entity) return null
+    const source = this.ownerInventoryProjections.get(entity.sourcePath)
+    if (!source) return null
+    if (owner.component.inventory !== source.inventory || owner.component.inventoryIndex !== source.projection.inventoryIndex ||
+      JSON.stringify(owner.component.inventory) !== JSON.stringify(source.projection.inventory)) throw new Error('Native owner inventory projection changed')
+    return source.projection
+  }
+  private ownerProjectionWrite(rows: readonly (readonly [string, readonly InventoryEntry[]])[]): OwnWrite {
+    const next = new Map(this.ownerInventoryProjections)
+    for (const [id, entries] of rows) next.set(id, { inventory: entries, projection: ownerSourceProjection(entries) })
+    return [this, 'ownerInventoryProjections', next]
+  }
+  isNativeItem(id: string, draft?: ScriptTransactionDraft): boolean {
+    const record = (draft ? this.candidates.get(draft)?.records.get(id) : undefined) ?? this.items.get(id)
+    return !!record && !this.isDestroyed(id, draft) && this.nativeRecord(record)
+  }
   nativeItemRecord(entity: ItemEntity): ItemRecord {
     if (this.nativeItemRecords.has(entity) || !this.reviewNativeEntity(entity) || !ITEM_TYPES.has(entity.base.type) || entity.base.type === 'Gold' || !entity.sourcePath ||
       entity.item.parent !== null || !sameAuthorityWorld(this.bindingMap, entity.map) || !this.nativeGroundPositionValid(position(entity), entity.map)) throw new Error('Unreviewed dynamic native item')
@@ -1128,6 +1158,7 @@ export default class InventoryOwnership {
     const owners = this.owners, items = this.items, groups = this.generatedGroups, active = this.activeGenerated
     const nativePoses = this.nativeItemPoses, nativePoseContents = JSON.stringify([...nativePoses])
     const nativeParents = this.nativeItemParents, nativeParentContents = JSON.stringify([...nativeParents])
+    const ownerProjections = this.ownerInventoryProjections, ownerProjectionContents = JSON.stringify([...ownerProjections])
     const ownerRows = [...owners], itemRows = [...items], groupRows = [...groups], activeRows = [...active]
     return () => {
       for (const profile of this.quarantinedItems) profile.review()
@@ -1143,6 +1174,7 @@ export default class InventoryOwnership {
       if (this.originalItemLocations !== originalLocations || JSON.stringify([...originalLocations]) !== originalLocationContents) throw new Error('Selected original item grid changed')
       if (this.nativeItemPoses !== nativePoses || JSON.stringify([...nativePoses]) !== nativePoseContents) throw new Error('Selected native item poses changed')
       if (this.nativeItemParents !== nativeParents || JSON.stringify([...nativeParents]) !== nativeParentContents) throw new Error('Selected native item parents changed')
+      if (this.ownerInventoryProjections !== ownerProjections || JSON.stringify([...ownerProjections]) !== ownerProjectionContents) throw new Error('Selected owner inventory projections changed')
       if (this.owners !== owners || this.items !== items || this.generatedGroups !== groups || this.activeGenerated !== active ||
         owners.size !== ownerRows.length || [...owners].some(([id, row], index) => id !== ownerRows[index]![0] || row !== ownerRows[index]![1]) ||
         items.size !== itemRows.length || [...items].some(([id, row], index) => id !== itemRows[index]![0] || row !== itemRows[index]![1]) ||
@@ -1370,13 +1402,19 @@ export default class InventoryOwnership {
 
   /** Normal permission/Get4/Transfer32 checks belong to the reviewed host.
    * The sole ledger writer accepts only a privately minted detached item. */
-  stageItemInsertion(id: string, ownerId: string, inventoryLocation: number, draft: ScriptTransactionDraft): void {
+  stageItemInsertion(id: string, ownerId: string, inventoryLocation: number, draft: ScriptTransactionDraft, removal?: ForcedRemovalToken): void {
     draft.guard(() => {
       if (ownerId === this.actor.id) ownerId = this.actor.sourcePath
       const candidate = this.candidate(draft), record = candidate.records.get(id), owner = this.owners.get(ownerId)
       const row = candidate.snapshot.items.find(row => row.id === id), inventory = candidate.snapshot.owners.find(row => row.id === ownerId)
-      if (!record || !this.nativeRecord(record) || !owner || !inventory || !row || row.parent !== null || this.isDestroyed(id, draft) || candidate.removed.has(id) || candidate.forced.has(id) || inventory.items.length >= MAX_ITEMS) throw new Error('Native item insertion requires a detached reviewed item')
+      const proof = removal ? this.removalTokens.get(removal) : undefined
+      if (removal && (!proof || proof.used || proof.draft !== draft || removal.itemId !== id || candidate.forced.get(id) !== removal || proof.record !== record)) throw new Error('Native removal continuation changed')
+      if (!record || !this.nativeRecord(record) || !owner || !inventory || !row || row.parent !== null || this.isDestroyed(id, draft) || candidate.removed.has(id) ||
+        (candidate.forced.has(id) && !removal) || inventory.items.length >= MAX_ITEMS) throw new Error('Native item insertion requires a detached reviewed item')
       this.checkOriginalItemLocation(inventoryLocation, record.originalItemGrid!, owner.entity.base.type, false)
+      // Held transfer never calls object_drop or object_pickup. Consume only
+      // the exact removal continuation and retain LOCATION, offsets and map.
+      if (proof) { proof.used = true; candidate.forced.delete(id) }
       inventory.items.push({ id, slot: inventory.items.length }); inventory.inventoryIndex = inventory.items.length
       row.parent = ownerId; row.groundLocation = null; row.inventoryLocation = inventoryLocation
       if (this.multipleMaps) row.groundMapId = null
@@ -1648,7 +1686,7 @@ export default class InventoryOwnership {
         if (weight.code !== undefined) return weight
       }
       const values: OwnWrite[] = [[component, 'inventory', entries], [component, 'inventoryIndex', entries.length],
-        [record.entity.item, 'parent', dropping ? null : this.actor.sourcePath]]
+        [record.entity.item, 'parent', dropping ? null : this.actor.sourcePath], this.ownerProjectionWrite([[this.actor.sourcePath, entries]])]
       const placements: Placement[] = [[record, location, dropping, dropping ? this.map : record.initialMap]]
       const baseline = this.baselineCheck(), sectors = new AuthoritySectorPlacement()
       this.preparePlacements(placements, values); this.stagePlacementSectors(placements, sectors)
@@ -1770,6 +1808,7 @@ export default class InventoryOwnership {
       transaction = prepareOwnWrites([
         [sourceComponent, 'inventory', remaining], [sourceComponent, 'inventoryIndex', remaining.length],
         [destinationComponent, 'inventory', entries], [destinationComponent, 'inventoryIndex', entries.length],
+        this.ownerProjectionWrite([[source.sourcePath, remaining], [destination.sourcePath, entries]]),
         ...itemIds.map((id): OwnWrite => [this.items.get(id)!.entity.item, 'parent', destination.sourcePath]),
       ])
       transaction.apply()
@@ -2156,6 +2195,7 @@ export default class InventoryOwnership {
       const component = ownerRecords.get(id)!.component
       values.push([component, 'inventory', entries], [component, 'inventoryIndex', entries.length])
     }
+    values.push(this.ownerProjectionWrite([...owners]))
     for (const [id, parent] of items) {
       const record = records.get(id)!, entity = record.entity
       values.push([entity.item, 'parent', parent])
@@ -2198,6 +2238,6 @@ export default class InventoryOwnership {
     this.carriedArmor.clear(); this.generatedGroups.clear(); this.activeGenerated.clear()
     this.identifiedItems.clear(); this.identificationReview = undefined
     this.originalItemLocations.clear(); this.originalItemGridReview = undefined; this.validateOriginalItemGrid = undefined
-    this.nativeItemReview = undefined; this.nativeItemPoses.clear(); this.nativeItemParents.clear()
+    this.nativeItemReview = undefined; this.nativeItemPoses.clear(); this.nativeItemParents.clear(); this.ownerInventoryProjections.clear()
   }
 }

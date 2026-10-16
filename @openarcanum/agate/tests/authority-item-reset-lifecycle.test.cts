@@ -241,3 +241,74 @@ test('late participant failure restores exact source and destination references 
   assert.ok(targetTile.Food === targetBucket, 'rollback restores the target bucket'); assert.ok(sourceSector.entities === sourceRegistry, 'rollback restores the source sector'); assert.ok(targetSector.entities === targetRegistry, 'rollback restores the target sector')
   assert.equal(f.ownership.lifecycleRevision, revision); assert.deepEqual(f.emitted, [])
 })
+
+test('direct native removal-to-insertion preserves held pose and survives fresh restore and rewind', () => {
+  const specs: ItemSpec[] = [{ id: 'first' }, { id: 'second' }], f = fixture(specs), before = f.ownership.checkpointStates()
+  f.prepare(draft => {
+    const token = f.lifecycle.forceRemove('first', 'stock', draft, f.invocation)
+    f.ownership.stageItemInsertion('first', '0', 8, draft, token)
+    const view = f.ownership.itemView('first', draft)
+    assert.equal(view.parent, 'pc-source'); assert.equal(view.invLocation, 8); assert.deepEqual(view.location, [70, 70])
+  }).commit()
+  const item = f.items.get('first'), saved = f.ownership.checkpointStates()
+  assert.equal(item.item.parent, 'pc-source'); assert.equal(item.item.invLocation, 8); assert.equal(item.ground, false)
+  assert.deepEqual([item.base.location.x, item.base.location.y], [70, 70]); assert.deepEqual(item.base.offset, { x: 7, y: -4 })
+  assert.deepEqual(f.stock.container.inventory, [{ id: 'second', slot: 0 }]); assert.equal(f.items.get('second').item.invLocation, 4)
+  assert.deepEqual(f.actor.critter.inventory, [{ id: 'first', slot: 0 }])
+  const fresh = fixture(specs); fresh.ownership.validateCheckpoint(saved).apply()
+  assert.deepEqual(fresh.ownership.checkpointStates(), saved)
+  const rewind = f.ownership.validateCheckpoint(before); rewind.apply(); assert.deepEqual(f.ownership.checkpointStates(), before)
+  rewind.rollback(); assert.deepEqual(f.ownership.checkpointStates(), saved)
+})
+
+test('native insertion rejects forged, reused, foreign and missing removal continuations atomically', () => {
+  for (const mode of ['forged', 'reused', 'foreign', 'missing'] as const) {
+    const f = fixture(), before = f.ownership.checkpointStates(), source = f.stock.container.inventory
+    assert.throws(() => f.prepare(draft => {
+      const token = f.lifecycle.forceRemove('herb', 'stock', draft, f.invocation)
+      if (mode === 'foreign') {
+        const other = fixture()
+        other.prepare(otherDraft => other.ownership.stageItemInsertion('herb', '0', 8, otherDraft, token))
+      } else if (mode === 'missing') f.ownership.stageItemInsertion('herb', '0', 8, draft)
+      else if (mode === 'forged') f.ownership.stageItemInsertion('herb', '0', 8, draft, { ...token })
+      else {
+        f.ownership.stageItemInsertion('herb', '0', 8, draft, token)
+        f.ownership.stageItemInsertion('herb', 'stock', 9, draft, token)
+      }
+    }), /continuation changed|detached reviewed item/)
+    assert.deepEqual(f.ownership.checkpointStates(), before)
+    assert.ok(f.stock.container.inventory === source, 'invalid continuation preserves the original list reference')
+  }
+})
+
+test('source owner projection follows committed participants and rejects equal-content raw array swaps', () => {
+  const f = fixture(), before = f.ownership.nativeOwnerSourceProjection(f.stock)
+  assert.deepEqual(before, { inventory: [{ id: 'herb', slot: 0 }], inventoryIndex: 1 })
+  assert.equal(Object.isFrozen(before.inventory[0]), true)
+  f.prepare(draft => {
+    const token = f.lifecycle.forceRemove('herb', 'stock', draft, f.invocation)
+    f.ownership.stageItemInsertion('herb', '0', 8, draft, token)
+  }).commit()
+  assert.deepEqual(f.ownership.nativeOwnerSourceProjection(f.stock), { inventory: [], inventoryIndex: 0 })
+  assert.deepEqual(before, { inventory: [{ id: 'herb', slot: 0 }], inventoryIndex: 1 })
+  const original = f.stock.container.inventory
+  f.stock.container.inventory = [...original]
+  assert.throws(() => f.ownership.nativeOwnerSourceProjection(f.stock), /owner inventory projection changed/)
+  f.stock.container.inventory = original
+  assert.deepEqual(f.ownership.nativeOwnerSourceProjection(f.stock), { inventory: [], inventoryIndex: 0 })
+})
+
+test('direct insertion rolls back owner projections and pose after a late participant fault', () => {
+  const f = fixture(), before = f.ownership.checkpointStates(), projection = f.ownership.nativeOwnerSourceProjection(f.stock)
+  const source = f.stock.container.inventory, destination = f.actor.critter.inventory, item = f.items.get('herb'), offsets = item.base.offset
+  const tx = f.prepare(draft => {
+    const token = f.lifecycle.forceRemove('herb', 'stock', draft, f.invocation)
+    f.ownership.stageItemInsertion('herb', '0', 8, draft, token)
+    draft.enlist({ apply() { throw Error('late insertion participant') }, rollback() {} })
+  })
+  assert.throws(() => tx.commit(), /late insertion participant/)
+  assert.deepEqual(f.ownership.checkpointStates(), before)
+  assert.ok(f.ownership.nativeOwnerSourceProjection(f.stock) === projection, 'rollback restores exact source projection')
+  assert.ok(f.stock.container.inventory === source && f.actor.critter.inventory === destination, 'rollback restores both list references')
+  assert.ok(item.base.offset === offsets, 'rollback restores exact native offsets')
+})

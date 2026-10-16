@@ -4,8 +4,9 @@ The shared formats package parses decoded inventory-source MES rows. The server
 has a transaction-based stock-refresh kernel in
 `src/server/trade/OriginalStockRefresh.ts`. These implementations do not yet
 enable retail merchant restocking. Retained non-Gold births, native ground drops
-and combined checkpoint restoration now exist; normal transfer and native
-viewport/vicinity services still need a complete refresh adapter.
+and combined checkpoint restoration now exist. Ordinary native transfer and
+source-backed Container insertion/Gold are connected; creation side effects and
+native viewport/vicinity services still need a complete refresh adapter.
 
 ## Recipe parsing
 
@@ -119,8 +120,42 @@ independent parent and pose state, supports overlapping drops and tombstones,
 and resets inactive future items to their birth baseline for deterministic replay.
 Checkpoint schema 29 saves the item declarations and native poses.
 
-Retail admission still requires the complete refresh host: Container Gold grants,
-normal item transfer, creation side effects and native viewport/vicinity services.
+`AuthorityWholeItemTransfer` runs Get4/Transfer32, native permission/grid checks,
+current-parent removal and direct insertion in the same script draft. Removal
+compacts the source list, updates caches and performs NPC CheckWield before
+Remove28; insertion appends densely and performs target CheckWield before
+Insert21. Notification false does not veto. A private same-draft removal token
+can complete directly into insertion without drop/pickup or pose writes.
+Malformed or superseded continuations fault the whole draft. Permission vetoes
+and ordinary rejection retain permitted preceding script effects.
+
+The merchant host pins the exact captured Container and all its source fields.
+Only the independent ownership participant can replace its approved inventory
+array, order and count. The Container uses the native 10-by-96 grid; its insertion
+does not consult critter carry weight, aptitude or capacity. Gold uses the first
+real inventory pile and requires no critter cache. The authority admits ordinary
+source5 Food/Generic/Written insertion only into that stock, including pending
+births; it does not grant arbitrary item or recipient permission.
+
+Ghidra `00468010` confirms ordinary held items cannot decay except inside basic
+prototype 3023 (runtime 3043), the junk pile. The stock path excludes that holder
+and faults if Insert21 leaves a ground, destroyed or other-holder outcome. The
+general transfer adapter requires explicit decay capabilities; a saved native
+type-25 decay service remains unfinished. Same-item mutation during unfinished
+Remove28 faults instead of reviving or silently reparenting a tombstone.
+
+Retail admission still requires the complete refresh host: creation side effects,
+native viewport/vicinity services and general decay events for eligible outcomes.
+Creation review identifies two remaining native state differences: tile-derived
+Wading (`00444270`) and the Dynamic flag on newly allocated original-profile
+Gold. Non-Gold births already add Dynamic; Gold still uses the startup prototype
+flag matcher, so its birth/restore lineage and matcher must be extended together
+without changing fixed source Gold. Null script/light fields close those branches
+for the selected 39 templates, not every branch of `00442260`.
+Native item and Gold births also need a client replica/ART projection: the current client
+lifecycle roster admits fixed authored Generic objects and cannot yet accept
+these dynamic Food/Generic/Written allocations. The stock insertion witness is
+headless; do not enable regeneration in a connected game before that bridge exists.
 The selected prototypes have proved empty hooks; this grants no general scripted
 creation permission. Verify the real authority, checkpoints, rendering and Wine
 behavior before enabling merchant dialogue/UI or automatic retail regeneration.

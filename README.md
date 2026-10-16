@@ -77,13 +77,16 @@ The optional [inventory recipe binding](docs/ORIGINAL_STOCK_REFRESH.md) loads th
 46-entry Herbalist recipe, all 39 original item prototypes and decoded ART
 footprints. Real authority checks cover shared Gold/item commits, fixed-item
 destruction, same/fresh checkpoint restoration and exact-instance rewind/replay.
-Native drops preserve overlapping items; ordinary insertion preserves location
-and offsets. Automatic restocking still needs its complete transfer and
-viewport/vicinity adapter before rendered and Wine acceptance.
+Native drops preserve overlapping items. Ordinary held transfer now preserves
+location and offsets through native removal, hooks and insertion in one script
+transaction. Source-backed stock insertion uses the Container's 960-cell ART
+grid and accepts real Gold without a critter cache. Automatic restocking still
+needs creation side effects and the viewport/vicinity adapter before rendered
+and Wine acceptance; purchase sessions remain unfinished.
 
 Source opt-ins now bind the [module calendar](docs/ORIGINAL_GENERATORS.md#saved-module-calendar)
 to the original 1885/3 p.m. origin and the single saved game clock. Schema 29 /
-rules v35 retain its native day/millisecond pair atomically with world and item state.
+rules v36 retain its native day/millisecond pair atomically with world and item state.
 The expanded private map separately binds installed VFS metadata and archive-editor
 MOB provenance; 13 reviewed recipe owners preserve their original stock/flags
 without executing recipes or granting transfers. [Archive/loose overlays](docs/INVENTORY_RECOVERY.md#current-source-admission-and-overlays)

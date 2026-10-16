@@ -31,7 +31,7 @@ an allocation failure before increasing limits or rerunning a stalled job.
 These limits do not change the already-running ChatGPT desktop application's
 environment or memory settings.
 
-Current worlds use protocol 7 and checkpoint schema 29 / rules v35. Original
+Current worlds use protocol 7 and checkpoint schema 29 / rules v36. Original
 followers retain AI state 6; authored AI retains state 4. Earlier receipts and
 version references below belong to their dated source trees.
 
@@ -53,11 +53,12 @@ An old published restore witness cannot authorize a later world state.
 
 Publication attempts all registered contributors even if one observer fails;
 delivery errors cannot replay or roll back an already committed world.
-Retail refresh still needs its normal transfer/Gold-container and native
-viewport/vicinity adapter, plus rendered and Wine checks before admission.
+Retail refresh still needs creation side effects and its native viewport/vicinity
+adapter, plus rendered and Wine checks before admission. Ordinary native
+transfer and captured-Container Gold/grid insertion are now implemented below.
 The recipe and retained-item foundations alone do not enable merchant dialogue.
 
-Verification: all 2,565 Node tests pass with no failures or skips, and the full
+Retained-item foundation verification at `7766277`: all 2,565 Node tests pass with no failures or skips, and the full
 production build passes, including 2,399 retail and eight owned script modules.
 The private real-authority witness creates all 39 native templates alongside a
 PC Gold change in one registration, restores complete same/fresh checkpoints,
@@ -67,6 +68,52 @@ source assets remain unchanged. Full-suite maximum RSS was 2,836,028 KiB with
 project-local scratch and the existing memory limits. This patch adds no rendered
 or Wine acceptance claim. Evidence:
 `local-data/test-results/2026-10-16-native-items/verification.json`.
+
+## Native stock insertion and held transfer on October 16, 2026
+
+`AuthorityWholeItemTransfer` connects reviewed Food/Generic/Written to the
+existing native orchestration and authoritative ownership writer. Held removal
+consumes its private continuation directly into insertion, preserving map,
+LOCATION and offsets. Source and target NPC CheckWield precede Remove28 and
+Insert21 respectively. The live source parent is re-read after Transfer32;
+ordinary vetoes retain permitted hook effects, while faults roll back the draft.
+
+The captured original stock Container now supplies its source ART footprints
+over the native 960-cell grid and receives real Gold without a critter cache.
+An independent immutable ownership projection pins its approved physical list
+reference, order and count. Equal-content raw array swaps grant no permission;
+checkpoint and command participants update the projection atomically.
+
+The optional authority path admits source5 transfers into that exact Container.
+It proves the resulting held item is ineligible for native decay and excludes
+the basic3023 junk-pile exception verified with Ghidra `00468010`. Ground or
+other unsupported Insert21 outcomes fault until their saved decay service exists.
+This does not enable purchase UI, automatic stock refresh or general NPC inventory.
+The real-data witness remains headless. Client lifecycle currently admits fixed
+authored Generic objects; native item and Gold births still need their own replica, ART and
+visibility projection before a connected game can receive them.
+
+Focused lifecycle, source-host and transfer verification passes 45 cases,
+including dense removal/insertion, nonzero pose preservation, native Container
+bounds, stale source rejection, nested hooks and exact-reference rollback.
+The real authority witness inserts all 39 admitted templates and creates a new
+501-Gold stock pile through one 40-allocation registration; PC Gold stays 400.
+Real source ART reaches grid location 124. A subsequent held transfer compacts
+and appends the stock list without changing pose. Complete same/fresh checkpoint
+restores and retained rewinds pass; source assets remain unchanged. Its 355
+implementation input hashes are recorded with receipt SHA256
+`4120a1353efe64248507e6aacde9e1722b7c4b64baff7d850bb55853fce3bbab` at
+`local-data/research/original-stock-refresh-2026-10-16/authority-item-runtime/attempt1/stock-insertion-runs/run1/report.json`.
+Maximum RSS was 920,896 KiB under the unchanged local-temp and memory limits.
+Subsequent creation review records tile-derived Wading and original-profile
+Gold's missing Dynamic birth/restore flag as concrete remaining parity work.
+The source5 templates prove empty script/light branches; this does not establish
+complete `00442260` equivalence or client admission.
+Final verification passes all 2,591 Node tests with zero failures/skips and the
+full strict TS7 production build, including 2,399 retail and eight owned scripts.
+Full-suite maximum RSS was 2,678,772 KiB; build maximum RSS was 2,012,480 KiB.
+All heavy jobs were serialized and used project-local scratch. Durable logs and
+receipts are in `local-data/test-results/2026-10-16-native-stock/verification.json`.
 
 ## Original stock regeneration kernel on October 16, 2026
 

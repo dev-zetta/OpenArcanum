@@ -43,6 +43,7 @@ import { ATTRIBUTE_IDS, deriveNeutralStats } from '../../shared/character/Neutra
 import { parseCreationRules } from '../../shared/character/CharacterCreation'
 import InventoryOwnership, { prepareOwnWrites, validateOwnership, keyMatchesLock } from './InventoryOwnership'
 import AuthorityItemLifecycle from './AuthorityItemLifecycle'
+import AuthorityWholeItemTransfer from './AuthorityWholeItemTransfer'
 import AuthorityGold from './AuthorityGold'
 import AuthorityItemTransactions from './AuthorityItemTransactions'
 import AuthorityItemBirths, { type PreparedItemBirthRestore, type PreparedItemBirthRestoreResources } from './AuthorityItemBirths'
@@ -243,6 +244,7 @@ export class AuthorityServer {
   declare ownership: InventoryOwnership
   gold: AuthorityGold | null = null
   itemBirths: AuthorityItemBirths | null = null
+  nativeItemTransfers: AuthorityWholeItemTransfer | null = null
   private itemTransactions: AuthorityItemTransactions | null = null
   npcBirths: AuthorityNpcBirths | null = null
   calendar: OriginalCalendar | null = null
@@ -567,7 +569,7 @@ export class AuthorityServer {
     if (startup && starterMarker) this.gold = new AuthorityGold({ ownership: this.ownership, factory: this.world.entityManager, transactions: this.itemTransactions,
       template: { basicPrototypeId: 9056, prototypeId: 9076, raw: startup.templates.gold.raw }, existingIds: [starterMarker.goldId,
         ...(this.merchantInventoryContent ? [this.merchantInventoryContent.initialStockGold.sourceId] : [])],
-      insertionProfile: 'original-grid-v1', recipientIds: [this.player.sourcePath], cacheOwnerIds: [this.player.sourcePath],
+      insertionProfile: 'original-grid-v1', recipientIds: [this.player.sourcePath, ...(this.merchantInventoryContent ? [this.merchantInventoryContent.stockId] : [])], cacheOwnerIds: [this.player.sourcePath],
       originalGrid: this.merchantInventoryHost?.originalGrid ?? originalStartupGoldGrid(startup, this.ownership, () => this.progression.carryCapacity()),
       ...(this.merchantInventoryHost ? { reviewAdditionalRecipient: (entity: AuthorityEntity, universe?: import('./InventoryOwnership').GoldOwnershipUniverse) => this.merchantInventoryHost!.reviewAdditionalRecipient(entity, universe) } : {}),
       lifecycle: () => this.items,
@@ -586,6 +588,30 @@ export class AuthorityServer {
           triggererId, attacheeId: itemId, extraId, playerId: invocation.playerId ?? null }) : true
       } })
     if (this.itemBirths) this.ownership.bindNativeItemProfile(entity => this.itemBirths!.reviewItem(entity) || this.merchantInventoryHost!.reviewNativeItem(entity))
+    if (this.itemBirths && this.merchantInventoryHost) {
+      // The admitted source5 path ends inside its exact stock Container. The
+      // native decay eligibility test is false while held there. This world
+      // has no native decay events to import/cancel; ground/junk-pile outcomes
+      // need that saved event service before their transfers can be admitted.
+      const heldStockDecay = (id: string, draft: ScriptTransactionDraft) => {
+        const view = this.ownership.itemView(id, draft), holder = view?.parent ? this.ownership.owners.get(view.parent)?.entity : null
+        // Native00468010 permits decay inside basic prototype3023 (runtime
+        // 3043), the junk pile. Ordinary stock must not use that exception.
+        if (!view || view.destroyed || view.parent !== this.merchantInventoryContent!.stockId || !holder || holder.base.prototype === 3043 || !this.ownership.isNativeItem(id, draft)) {
+          throw new Error('Native item decay requires a reviewed held stock outcome; ground and junk-pile events are unavailable')
+        }
+        this.merchantInventoryHost!.reviewStockContainer(this.ownership.owners.get(view.parent)!.entity)
+      }
+      this.nativeItemTransfers = new AuthorityWholeItemTransfer({ ownership: this.ownership, lifecycle: this.items,
+        insertionHost: (id, recipient, draft) => this.merchantInventoryHost!.nativeItemInsertionHost(id, recipient, draft),
+        invokeHook: (point, itemId, triggererId, extraId, draft, invocation) => {
+          const attachmentId = `${itemId}#${point}`, binding = draft.attachmentBinding(attachmentId)
+          return binding ? draft.invoke({ scriptId: binding.scriptId, attachmentId, attachmentPoint: point,
+            triggererId, attacheeId: itemId, extraId, playerId: invocation.playerId ?? null }) : true
+        }, stageNpcCheckWield: (id, draft) => this.originalSocial!.stageNpcCheckWield(id, draft),
+        cancelDecay: heldStockDecay, scheduleDecay: (id, _delayMs, draft) => heldStockDecay(id, draft),
+      })
+    }
     const scriptBindings = await loadOptionalRules(this.assetLoader, dataPath, 'rules/ScriptBindings.json', 4 * 1024 * 1024)
     const scriptModule = await loadOptionalRules(this.assetLoader, dataPath, 'rules/ScriptModule.json', 16384)
     this.scripts = await AuthorityScripts.load({ map: this.map, player: this.player, dataPath,
@@ -1966,6 +1992,7 @@ export class AuthorityServer {
       this.progression?.clear()
       this.equipment?.clear()
       this.itemBirths?.clear(); this.itemBirths = null
+      this.nativeItemTransfers = null
       this.gold?.clear(); this.gold = null
       this.itemTransactions = null; this.inventoryRecipeContent = null; this.inventoryRecipePrototypes = null
       this.ownership?.clear()

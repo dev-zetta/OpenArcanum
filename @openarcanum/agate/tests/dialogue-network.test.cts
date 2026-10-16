@@ -226,7 +226,7 @@ test('socket dialogue keeps lines and journal private while a held-pebble quest 
     assert.equal(saved.ok, true, saved.message)
     const document = JSON.parse(await fs.readFile(context.server.checkpointStore.filename, 'utf8'))
     assert.equal(document.version, 29)
-    assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-v35')
+    assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-v36')
     assert.deepEqual(document.quests, [{ id: QUEST_ID, status: 'completed' }])
     const late = await context.connect('observer'); const lateJoin = await join(late)
     publicState(lateJoin.snapshot, [offered.result, active.result, carrying.result, completed.result])

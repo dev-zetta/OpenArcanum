@@ -653,7 +653,7 @@ test('owner saves and restores actor occupancy and open door collision while obs
   assert.equal(document.version, 29)
   assert.equal(document.originalGenerators, null)
   assert.equal(document.originalItems, null)
-  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-v35')
+  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-v36')
   assert.match(document.contentIdentity, /^[a-f0-9]{64}$/)
   assert.deepEqual(document.actor, { id: '0', location: [94, 99] })
   assert.deepEqual(document.doors, [{ id: doorId('front'), open: true }])

@@ -19,6 +19,7 @@ before(async () => {
     export * from './@openarcanum/agate/src/server/authority/OriginalInventorySources';
     export * from './@openarcanum/agate/src/server/authority/OriginalStartup';
     export * from './@openarcanum/agate/src/server/authority/OriginalInventoryRecipeContent';
+    export * from './@openarcanum/agate/src/server/trade/OriginalInventoryGrid';
     export {default as Manager} from './@openarcanum/agate/src/shared/entity/Manager';
     export {default as InventoryOwnership} from './@openarcanum/agate/src/server/authority/InventoryOwnership';
     export {default as AuthorityGold} from './@openarcanum/agate/src/server/authority/AuthorityGold';
@@ -32,7 +33,7 @@ before(async () => {
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root); compiled._compile(built.outputFiles[0].text, compiled.filename); api = compiled.exports
 })
 
-async function fixture(t: import('node:test').TestContext, options: { runtimeInventoryProfile?: boolean; gold?: boolean; bindings?: boolean; nativeItems?: boolean } = {}) {
+async function fixture(t: import('node:test').TestContext, options: { runtimeInventoryProfile?: boolean; gold?: boolean; bindings?: boolean; nativeItems?: boolean; stockRecipient?: boolean } = {}) {
   const source = await originalMerchantInventoryFixture(api, { runtimeInventoryProfile: options.runtimeInventoryProfile !== false }), starter = originalStartupFixture(api), startup = await starter.load()
   const json = (filename: string) => JSON.parse(source.files.get(filename)!.toString('utf8'))
   const prototypeDocuments = new Map<string, any>()
@@ -78,7 +79,7 @@ async function fixture(t: import('node:test').TestContext, options: { runtimeInv
   }
   const lifecycle = new api.AuthorityItemLifecycle({ ownership, reviewItem: (entity: any) => gold?.reviewGold(entity) === true || options.nativeItems === true && host.reviewNativeItem(entity), invokeHook: () => true, stageNpcCheckWield: stageMaintenance })
   if (options.gold !== false) gold = new api.AuthorityGold({ ownership, factory: manager, template: { basicPrototypeId: 9056, prototypeId: 9076, raw: startup.templates.gold.raw },
-    existingIds: [goldId, content.initialStockGold.sourceId], recipientIds: [actor.sourcePath], cacheOwnerIds: [actor.sourcePath], insertionProfile: 'original-grid-v1', originalGrid: host.originalGrid,
+    existingIds: [goldId, content.initialStockGold.sourceId], recipientIds: [actor.sourcePath, ...(options.stockRecipient ? [content.stockId] : [])], cacheOwnerIds: [actor.sourcePath], insertionProfile: 'original-grid-v1', originalGrid: host.originalGrid,
     reviewAdditionalRecipient: (entity: any, universe: any) => host.reviewAdditionalRecipient(entity, universe), lifecycle: () => lifecycle, invokeHook: () => true })
   const resolver = { contentIdentity: 'owned-original-merchant-host', resolve(id: string) { return id === 'arcanum:2816' ? { id, name: 'Owned merchant attachment', realm: 'server', entryPoints: { 0: () => ({ kind: 'run-default' }) } } : undefined } }
   const scripts: import('../dist-types/server/authority/AuthorityScripts').default = Reflect.construct(api.AuthorityScripts, [map, actor, resolver, undefined, () => {}, undefined, undefined,
@@ -350,4 +351,110 @@ test('rejected actual source5 birth revokes its witness and same-prototype alloc
   const discipline = live.item.discipline; live.item.discipline = 123
   assert.throws(() => f.host.weight(live), /fields|source|projection/i); live.item.discipline = discipline
   f.ownership.validateCurrent(); retry.rollback(); assert.deepEqual(f.state(), before)
+})
+
+test('only the exact stock Container supplies a native owner projection and source-backed insertion host', async t => {
+  const f = await fixture(t, { nativeItems: true, stockRecipient: true }), stock = f.manager.entities.get(f.content.stockId), container = stock.container, base = stock.base,
+    original = { id: stock.id, sourcePath: stock.sourcePath, prototype: stock.prototype, mapId: stock.map.id, manager: stock.map.entityManager, locationX: base.location.x, inventory: container.inventory,
+      inventoryIndex: container.inventoryIndex, inventorySource: container.inventorySource, lockDifficulty: container.lockDifficulty },
+    inventoryDescriptor = Object.getOwnPropertyDescriptor(container, 'inventory')!, before = f.state()
+  assert.equal(f.host.reviewStockContainer(stock), true); f.host.reviewAdditionalRecipient(stock)
+  const unreviewed = f.manager.stageEntity('owned:unreviewed-stock', structuredClone(f.content.stockRaw))
+  try {
+    unreviewed.entity.sourcePath = unreviewed.entity.id; unreviewed.entity.map = f.map
+    assert.equal(f.host.reviewStockContainer(unreviewed.entity), false)
+    assert.throws(() => f.host.reviewAdditionalRecipient(unreviewed.entity), /source lineage/)
+    assert.throws(() => f.prepare(draft => f.host.nativeItemInsertionHost(f.item(1).sourcePath, unreviewed.entity.sourcePath, draft)), /captured stock Container/)
+  } finally { unreviewed.dispose() }
+  const changes: [string, () => void, () => void][] = [
+    ['runtime registration', () => { f.manager.entities.set(stock.id, Object.create(stock)) }, () => { f.manager.entities.set(stock.id, stock) }],
+    ['runtime ID', () => { stock.id = 'owned:renamed-stock' }, () => { stock.id = original.id }],
+    ['source ID', () => { stock.sourcePath = 'owned:renamed-stock' }, () => { stock.sourcePath = original.sourcePath }],
+    ['prototype identity', () => { stock.prototype = {} }, () => { stock.prototype = original.prototype }],
+    ['source map ID', () => { stock.map.id = 'Other' }, () => { stock.map.id = original.mapId }],
+    ['source manager', () => { stock.map.entityManager = { entities: new Map(original.manager.entities) } }, () => { stock.map.entityManager = original.manager }],
+    ['component identity', () => { stock.container = Object.create(container) }, () => { stock.container = container }],
+    ['component closure', () => { stock.components.push(stock.components[0]) }, () => { stock.components.pop() }],
+    ['native pose', () => { base.location.x = original.locationX + 1 }, () => { base.location.x = original.locationX }],
+    ['source field', () => { container.lockDifficulty = original.lockDifficulty + 1 }, () => { container.lockDifficulty = original.lockDifficulty }],
+    ['source recipe', () => { container.inventorySource = 6 }, () => { container.inventorySource = original.inventorySource }],
+    ['list identity', () => { container.inventory = original.inventory.map((entry: any) => ({ ...entry })) }, () => { Object.defineProperty(container, 'inventory', inventoryDescriptor) }],
+    ['list count', () => { container.inventoryIndex++ }, () => { container.inventoryIndex = original.inventoryIndex }],
+    ['list order', () => { [container.inventory[0], container.inventory[1]] = [container.inventory[1], container.inventory[0]] }, () => { [container.inventory[0], container.inventory[1]] = [container.inventory[1], container.inventory[0]] }],
+  ]
+  for (const [label, mutate, restore] of changes) {
+    mutate(); assert.throws(() => f.host.reviewStockContainer(stock), /source|owner|Container|allocation|projection|inventory|fields/i, label)
+    restore(); assert.equal(f.host.reviewStockContainer(stock), true); f.ownership.validateCurrent()
+  }
+  assert.deepEqual(f.state(), before)
+})
+
+test('native stock insertion uses real source footprints beyond the120-cell critter grid and restores exact ownership', async t => {
+  const f = await fixture(t, { nativeItems: true, stockRecipient: true }), stock = f.manager.entities.get(f.content.stockId), inventory = stock.container.inventory, before = f.state(), ids: string[] = [], locations: number[] = []
+  const tx = f.prepare(draft => {
+    for (const [index, basic] of [10057, 14062, 15065].entries()) {
+      const id = f.itemBirths.create(basic, 'Owned', [70 + index, 71], draft), host = f.host.nativeItemInsertionHost(id, f.content.stockId, draft)
+      assert.equal(host.holderType, 'Container'); assert.equal(host.itemId, id)
+      assert.throws(() => host.readCarryCapacity(), /Container insertion does not read/)
+      const result = api.checkOriginalInventoryInsertion(host)
+      assert.equal(result.code, 0); ids.push(id); locations.push(result.inventoryLocation)
+      f.ownership.stageItemInsertion(id, f.content.stockId, result.inventoryLocation, draft)
+      assert.equal(f.host.reviewStockContainer(stock), true, 'staged writes retain the current physical owner proof')
+    }
+    assert.deepEqual(locations, [106, 108, 120]); assert.equal(stock.container.inventory.length, 28)
+  })
+  tx.commit(); assert.equal(stock.container.inventoryIndex, 31); assert.equal(stock.container.inventory.length, 31)
+  assert.deepEqual(stock.container.inventory.slice(-3), ids.map((id, index) => ({ id, slot: 28 + index })))
+  for (const [index, id] of ids.entries()) {
+    const entity = f.manager.entities.get(id)
+    assert.equal(entity.item.parent, f.content.stockId); assert.equal(entity.item.invLocation, locations[index]); assert.equal(f.host.reviewNativeItem(entity), true)
+    assert.equal(f.host.itemGridSource(entity), 0); assert.deepEqual(f.host.footprint(entity), { columns: 2, rows: 2 })
+  }
+  assert.equal(f.host.reviewStockContainer(stock), true); f.ownership.validateCurrent(); tx.rollback(); assert.deepEqual(f.state(), before)
+  sameRef(stock.container.inventory, inventory, 'native stock insertion rollback restores the original inventory array')
+  assert.deepEqual(f.maintenance, [], 'Container insertion does not schedule NPC wield maintenance')
+})
+
+test('stock original-grid placement accepts the final2x2 rectangle and rejects an out-of-grid footprint atomically', async t => {
+  const f = await fixture(t, { nativeItems: true, stockRecipient: true }), before = f.state()
+  const last = f.prepare(draft => { const id = f.itemBirths.create(10057, 'Owned', [70, 71], draft); f.ownership.stageItemInsertion(id, f.content.stockId, 948, draft) })
+  last.commit(); const entity = f.manager.entities.get('authority:item:1')
+  assert.equal(entity.item.invLocation, 948); assert.equal(f.host.reviewStockContainer(f.manager.entities.get(f.content.stockId)), true)
+  f.ownership.validateCurrent(); last.rollback(); assert.deepEqual(f.state(), before)
+  assert.throws(() => f.prepare(draft => { const id = f.itemBirths.create(10057, 'Owned', [70, 71], draft); f.ownership.stageItemInsertion(id, f.content.stockId, 958, draft) }), /footprint.*outside|source grid/i)
+  assert.deepEqual(f.state(), before); assert.equal(f.manager.entities.has('authority:item:1'), false)
+})
+
+test('actual Gold inserts into exhausted captured stock without a critter cache or NPC maintenance', async t => {
+  const f = await fixture(t, { nativeItems: true, stockRecipient: true }), stock = f.manager.entities.get(f.content.stockId), inventory = stock.container.inventory, before = f.state(), actorGold = f.gold.amount(f.actor.sourcePath)
+  let id = ''
+  const tx = f.prepare(draft => {
+    f.lifecycle.destroy(f.item(0).sourcePath, draft, f.invocation)
+    f.gold.transfer(f.actor.sourcePath, f.content.stockId, 7, draft, f.invocation)
+    id = f.ownership.ownedEntries(f.content.stockId, draft).at(-1).id
+    assert.equal(f.gold.amount(f.content.stockId, draft), 7); assert.equal(f.gold.recipientPile(f.content.stockId, draft), undefined)
+    assert.equal(f.ownership.itemView(id, draft).invLocation, 0)
+    assert.equal(f.host.reviewStockContainer(stock), true); assert.equal(stock.container.inventory[0].id, f.item(0).sourcePath)
+  })
+  tx.commit(); const pile = f.manager.entities.get(id)
+  assert.equal(pile.base.type, 'Gold'); assert.equal(pile.item.parent, f.content.stockId); assert.equal(pile.item.invLocation, 0)
+  assert.equal(stock.container.inventory.at(-1).id, id); assert.equal(stock.container.inventory.at(-1).slot, 27)
+  assert.equal(f.gold.amount(f.content.stockId), 7); assert.equal(f.gold.amount(f.actor.sourcePath), actorGold - 7)
+  assert.equal(Object.hasOwn(stock.container, 'goldId'), false); assert.equal(f.host.reviewStockContainer(stock), true)
+  assert.deepEqual(f.maintenance, []); f.ownership.validateCurrent(); f.gold.validateCurrent(); tx.rollback(); assert.deepEqual(f.state(), before)
+  sameRef(stock.container.inventory, inventory, 'Gold stock insertion rollback restores the original source list')
+})
+
+test('a stale stock Container field blocks prepared native item and Gold insertion before publication', async t => {
+  for (const currency of [false, true]) {
+    const f = await fixture(t, { nativeItems: true, stockRecipient: true }), stock = f.manager.entities.get(f.content.stockId), before = f.state(), difficulty = stock.container.lockDifficulty
+    const tx = f.prepare(draft => {
+      if (currency) { f.lifecycle.destroy(f.item(0).sourcePath, draft, f.invocation); f.gold.transfer(f.actor.sourcePath, f.content.stockId, 7, draft, f.invocation) }
+      else { const id = f.itemBirths.create(10057, 'Owned', [70, 71], draft), result = api.checkOriginalInventoryInsertion(f.host.nativeItemInsertionHost(id, f.content.stockId, draft)); f.ownership.stageItemInsertion(id, f.content.stockId, result.inventoryLocation, draft) }
+    })
+    stock.container.lockDifficulty++
+    assert.throws(() => tx.commit(), /Container.*fields|captured source|source.*projection|Selected/i)
+    stock.container.lockDifficulty = difficulty; assert.deepEqual(f.state(), before)
+    assert.equal([...f.manager.entities.keys()].some(id => id.startsWith('authority:item:') || id.startsWith('authority:gold:')), false)
+  }
 })

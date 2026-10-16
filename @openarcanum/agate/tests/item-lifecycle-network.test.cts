@@ -14,7 +14,7 @@ const { MAP_ID, RECYCLER_ID, GROUND_ITEM_ID, GROUND_ITEM_LABEL, BOX_ID,
 
 const root = path.resolve(__dirname, '../../..')
 const version = 7
-const rulesVersion = 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-v35'
+const rulesVersion = 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-v36'
 // Socket payloads are deliberately inspected as untrusted wire values rather
 // than borrowing the server's private checkpoint or inventory implementation.
 type Wire = any

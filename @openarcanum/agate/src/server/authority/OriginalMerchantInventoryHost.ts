@@ -2,7 +2,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import type Entity from '../../shared/entity/Entity'
 import type { ScriptInvocation, ScriptTransactionDraft } from '../../shared/scripting/ScriptApi'
-import { buildOriginalInventoryOccupancy, originalInventoryItemWeight, type OriginalInventoryFootprint } from '../trade/OriginalInventoryGrid'
+import { buildOriginalInventoryOccupancy, originalInventoryItemWeight, type OriginalInventoryFootprint, type OriginalInventoryInsertHost } from '../trade/OriginalInventoryGrid'
 import type AuthorityGold from './AuthorityGold'
 import type { OriginalGoldGridHost } from './AuthorityGold'
 import type { OriginalNpcSourceMember } from './AuthorityNpcBirths'
@@ -35,6 +35,19 @@ interface FixedItem {
   readonly runtimeId: string
   readonly base: ItemEntity['base']
   readonly item: ItemEntity['item']
+  readonly prototype: unknown
+  readonly components: Entity['components']
+  readonly tokens: readonly Entity['components'][number][]
+  readonly componentObjects: readonly Readonly<{ key: string; value: unknown }>[]
+}
+interface FixedStock {
+  readonly entity: AuthorityEntity
+  readonly runtimeId: string
+  readonly base: AuthorityEntity['base']
+  readonly container: NonNullable<AuthorityEntity['container']>
+  readonly map: AuthorityEntity['map']
+  readonly mapId: AuthorityEntity['map']['id']
+  readonly manager: AuthorityEntity['map']['entityManager']
   readonly prototype: unknown
   readonly components: Entity['components']
   readonly tokens: readonly Entity['components'][number][]
@@ -81,6 +94,7 @@ export default class OriginalMerchantInventoryHost {
   private readonly fixed = new Map<string, FixedItem>()
   private readonly copied: ReadonlyMap<string, OriginalMerchantInventoryItem>
   private readonly born = new WeakMap<OriginalInventoryRecipeTemplate, SourceItem>()
+  private readonly stock: FixedStock
   private readonly starterGold: ItemEntity
   private readonly starterClothing: ItemEntity
   readonly originalGrid: OriginalGoldGridHost
@@ -102,6 +116,15 @@ export default class OriginalMerchantInventoryHost {
         tokens: [...allocation.components], componentObjects: Object.keys(source.raw).map(name => { const key = name[0]!.toLowerCase() + name.slice(1); return { key, value: Reflect.get(entity, key) } }) })
     }
     check(this.fixed.size === 28, 'complete stock item partition is required')
+    const stockOwner = ownership.owners.get(content.stockId), stock = stockOwner?.entity, allocation = stock as unknown as Entity
+    check(stock && stock.container && stock.base.type === 'Container' && stockOwner!.component === stock.container && stockOwner!.inventorySource === content.stockRecipe &&
+      stock.sourcePath === content.stockId && stock.map.entityManager.entities.get(stock.id) === stock && matchesOriginalGeneratorDocument(stock, content.stockRaw) &&
+      Array.isArray(allocation.components) && allocation.components.length === Object.keys(content.stockRaw).length &&
+      allocation.components.every(token => Object.hasOwn(content.stockRaw, token.componentName || token.name)) &&
+      Object.entries(content.stockRaw).every(([name, shape]) => exactSource(Reflect.get(stock, name[0]!.toLowerCase() + name.slice(1)), shape)),
+      'stock Container is not the exact captured source owner')
+    this.stock = { entity: stock, runtimeId: stock.id, base: stock.base, container: stock.container, map: stock.map, mapId: stock.map.id, manager: stock.map.entityManager, prototype: Reflect.get(stock, 'prototype'), components: allocation.components,
+      tokens: [...allocation.components], componentObjects: Object.keys(content.stockRaw).map(name => { const key = name[0]!.toLowerCase() + name.slice(1); return { key, value: Reflect.get(stock, key) } }) }
     const carried = [...ownership.items.values()].filter(row => row.initialOwner === ownership.actor.sourcePath)
     const gold = carried.filter(row => row.type === 'Gold'), clothing = carried.filter(row => row.type === 'Armor')
     check(gold.length === 1 && gold[0]!.entity.gold?.quantity === options.startup.content.goldQuantity && clothing.length === 1,
@@ -193,6 +216,26 @@ export default class OriginalMerchantInventoryHost {
     return this.source(entity) !== null
   }
 
+  /** The native 960-cell stock holder is an exact captured source allocation.
+   * Only the independent ownership ledger projects its mutable list/count. */
+  reviewStockContainer(entity: AuthorityEntity, universe?: GoldOwnershipUniverse): boolean {
+    if (entity !== this.stock.entity && entity.sourcePath !== this.options.content.stockId) return false
+    const captured = this.stock, allocation = entity as unknown as Entity, owner = (universe?.owners ?? this.options.ownership.owners).get(this.options.content.stockId)
+    check(entity === captured.entity && entity.id === captured.runtimeId && entity.sourcePath === this.options.content.stockId && entity.base === captured.base && entity.container === captured.container &&
+      entity.map === captured.map && entity.map.id === captured.mapId && entity.map.entityManager === captured.manager && Reflect.get(entity, 'prototype') === captured.prototype && entity.map.entityManager.entities.get(entity.id) === entity && owner?.entity === entity &&
+      owner.component === captured.container && owner.inventorySource === this.options.content.stockRecipe && allocation.components === captured.components && allocation.components.length === captured.tokens.length &&
+      allocation.components.every((token, index) => token === captured.tokens[index]) && captured.componentObjects.every(row => Reflect.get(entity, row.key) === row.value),
+      'stock Container allocation or source owner changed')
+    const projection = this.options.ownership.nativeOwnerSourceProjection(entity)
+    check(projection && projection.inventoryIndex === projection.inventory.length && projection.inventory.every((entry, slot) => entry.slot === slot), 'stock Container has no reviewed dense ownership projection')
+    const expected = structuredClone(this.options.content.stockRaw)
+    const container = expected.Container as Record<string, unknown>
+    container.inventory = projection.inventory.map(entry => ({ ...entry })); container.inventoryIndex = projection.inventoryIndex
+    check(matchesOriginalGeneratorDocument(entity, expected) && Object.entries(expected).every(([name, shape]) => exactSource(Reflect.get(entity, name[0]!.toLowerCase() + name.slice(1)), shape)),
+      'stock Container fields differ from captured source and ownership projection')
+    return true
+  }
+
   private startupTemplate(entity: ItemEntity) {
     const templates = this.options.startup.templates
     const template = entity.base.prototype === 9076 ? templates.gold : entity.base.prototype === 8069 ? templates.clothing : entity.base.prototype === 8130 ? templates.fallbackClothing : null
@@ -231,6 +274,7 @@ export default class OriginalMerchantInventoryHost {
   }
 
   validateOwnership(snapshot: Readonly<OwnershipSnapshot>, records: ReadonlyMap<string, ItemRecord>): void {
+    check(this.reviewStockContainer(this.stock.entity), 'stock Container is outside the reviewed source allocation')
     const saved = new Map(snapshot.items.map(row => [row.id, row]))
     for (const owner of snapshot.owners) {
       let type: 'Pc' | 'Npc' | 'Container'
@@ -298,6 +342,7 @@ export default class OriginalMerchantInventoryHost {
   }
 
   reviewAdditionalRecipient(entity: AuthorityEntity, universe?: GoldOwnershipUniverse): void {
+    if (entity.sourcePath === this.options.content.stockId) { check(this.reviewStockContainer(entity, universe), 'stock Gold recipient lacks source proof'); return }
     const member = this.options.sourceMember(entity, universe)
     check(member?.active && member.role === 'npc' && member.sourceId === this.options.content.sourceNpcId && member.graph.npc === entity as unknown &&
       member.ownerId === entity.sourcePath && (this.options.generator.copySource.npc.raw.Critter as { goldId: unknown }).goldId === null,
@@ -306,32 +351,48 @@ export default class OriginalMerchantInventoryHost {
     check(owner?.entity === entity && owner.component === entity.critter, 'additional Gold recipient has no exact candidate owner')
   }
 
-  private insertionHost(itemId: string, recipientId: string, draft: ScriptTransactionDraft) {
+  /** Source-backed default placement only. Normal transfer/Get hooks and the
+   * sole ownership mutation remain the caller's same-draft responsibilities. */
+  nativeItemInsertionHost(itemId: string, recipientId: string, draft: ScriptTransactionDraft): OriginalInventoryInsertHost {
+    check(recipientId === this.options.content.stockId, 'native item insertion holder is outside the captured stock Container')
+    return this.insertionCapabilities(itemId, recipientId, draft, false)
+  }
+
+  private insertionHost(itemId: string, recipientId: string, draft: ScriptTransactionDraft): OriginalInventoryInsertHost {
+    return this.insertionCapabilities(itemId, recipientId, draft, true)
+  }
+
+  private insertionCapabilities(itemId: string, recipientId: string, draft: ScriptTransactionDraft, goldItem: boolean): OriginalInventoryInsertHost {
     const ownership = this.options.ownership, actorId = ownership.actor.sourcePath
     const holder = ownership.owners.get(recipientId)?.entity
-    check(holder && (recipientId === actorId || holder.base.type === 'Npc'), 'Gold insertion holder is outside the reviewed critter profile')
-    if (recipientId !== actorId) this.reviewAdditionalRecipient(holder)
+    const stock = recipientId === this.options.content.stockId
+    check(holder && (stock || goldItem && (recipientId === actorId || holder.base.type === 'Npc')), 'insertion holder is outside the reviewed source profile')
+    if (stock) check(this.reviewStockContainer(holder), 'stock insertion holder lacks source proof')
+    else if (recipientId !== actorId) this.reviewAdditionalRecipient(holder)
     const incoming = ownership.itemView(itemId, draft)
-    check(incoming && !incoming.destroyed && incoming.entity.base.type === 'Gold' && incoming.entity.base.prototype === 9076 &&
-      this.options.gold()?.reviewGold(incoming.entity), 'incoming item is not a reviewed native Gold allocation')
-    const entries = () => ownership.ownedEntries(recipientId, draft)
+    check(incoming && !incoming.destroyed && (goldItem ? incoming.entity.base.type === 'Gold' && incoming.entity.base.prototype === 9076 && this.options.gold()?.reviewGold(incoming.entity) :
+      this.reviewNativeItem(incoming.entity)), 'incoming item is not a reviewed native source allocation')
+    const itemType = goldItem ? 'Gold' as const : this.source(incoming.entity)!.type
+    const entries = () => { if (stock) check(this.reviewStockContainer(holder), 'stock insertion holder lacks current source proof'); return ownership.ownedEntries(recipientId, draft) }
     const view = (id: string) => ownership.itemView(id, draft) ?? fail('candidate inventory item is missing')
-    return { itemId, itemType: 'Gold' as const, holderType: recipientId === actorId ? 'Pc' as const : 'Npc' as const,
-      keyRingPresent: () => fail('Gold does not use key-ring insertion'),
+    return { itemId, itemType, holderType: stock ? 'Container' as const : recipientId === actorId ? 'Pc' as const : 'Npc' as const,
+      keyRingPresent: () => fail('reviewed source item does not use key-ring insertion'),
       readCurrentWeight: () => {
+        check(!stock, 'native Container insertion does not read carry weight')
         const value = entries().reduce((sum, row) => sum + this.weight(view(row.id).entity), 0)
         check(Number.isInteger(value) && value >= -0x80000000 && value <= 0x7fffffff, 'current inventory weight overflows native int32')
         return value
       },
-      readIncomingWeight: () => 0,
+      readIncomingWeight: () => { check(!stock, 'native Container insertion does not read incoming weight'); return goldItem ? 0 : this.weight(incoming.entity) },
       readCarryCapacity: () => {
+        check(!stock, 'native Container insertion does not read carry capacity')
         const value = recipientId === actorId ? this.options.pcCarryCapacity() : this.options.npcCarryCapacity(holder)
         check(Number.isInteger(value) && value !== null && value >= 1 && value <= 0x7fffffff, 'effective source carry capacity is unavailable')
         return value
       },
-      readMagicTechComplexity: () => 0,
-      readBackgroundId: () => fail('ordinary Gold does not read Technophobia'),
-      findMatchingStack: () => entries().find(entry => entry.id !== itemId && view(entry.id).entity.base.type === 'Gold' && view(entry.id).entity.base.prototype === 9076)?.id ?? null,
+      readMagicTechComplexity: () => { check(!stock, 'native Container insertion does not read aptitude'); return 0 },
+      readBackgroundId: () => fail('reviewed insertion does not read Technophobia'),
+      findMatchingStack: () => { check(goldItem, 'ordinary source items do not use stack matching'); return entries().find(entry => entry.id !== itemId && view(entry.id).entity.base.type === 'Gold' && view(entry.id).entity.base.prototype === 9076)?.id ?? null },
       readEntries: () => entries().map(entry => ({ id: entry.id, inventoryLocation: view(entry.id).invLocation, footprint: () => this.footprint(view(entry.id).entity) })),
       readIncomingFootprint: () => this.footprint(incoming.entity),
     }
