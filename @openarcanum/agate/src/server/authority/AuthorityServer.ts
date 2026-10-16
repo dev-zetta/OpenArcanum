@@ -44,7 +44,6 @@ import AuthorityItemLifecycle from './AuthorityItemLifecycle'
 import AuthorityGold from './AuthorityGold'
 import AuthorityNpcBirths, { type PreparedNpcBirthResources, type PreparedNpcBirthWorld } from './AuthorityNpcBirths'
 import AuthorityOriginalNpcAi from './AuthorityOriginalNpcAi'
-import { OriginalNpcAiError } from './OriginalNpcAi'
 import { loadOriginalGenerators, matchesOriginalGeneratorDocument } from './OriginalGenerators'
 import { loadOriginalInventorySources } from './OriginalInventorySources'
 import type { OriginalGeneratorContext } from './OriginalGenerator'
@@ -537,24 +536,14 @@ export class AuthorityServer {
           const id = entity === this.player ? entity.id : entity.sourcePath
           return this.originalSocial!.party.snapshot().members.some(row => row.leaderId === id || row.id === id && row.leaderId !== null)
         },
-        critterFlags2: entity => {
-          const saved = this.originalSocial!.snapshot().flags.find(row => row.id === entity.sourcePath)
-          if (saved) return saved.critterFlags2
-          const birth = this.npcBirths?.projection().objects.find(row => row.id === entity.sourcePath)
-          const value = generatorContent.effectiveFields[generatorContent.copySource.npc.sourceId]?.CRITTER_FLAGS2
-          // Generated copies have no social flag ledger/setter yet. Admit only
-          // their reviewed immutable birth value; future flags2 writes require
-          // an owned saved ledger before extending this source policy.
-          if (!birth || birth.sourceId !== generatorContent.copySource.npc.sourceId || !entity.npc?.flags?.has('Generated') ||
-            this.world.entityManager.entities.get(entity.id) !== entity as unknown || !integer(value)) throw new OriginalNpcAiError('auto-animates', 'unreviewed generated flags2 state')
-          return value
-        },
-        pcReaction: graph => this.originalSocial!.unmetGeneratedNpcReaction(generatorContent.copySource.npc.sourceId, graph.npc.sourcePath,
-          () => { graph.assertLineage(); graph.assertSource(); return true }),
+        critterFlags2: entity => this.originalSocial!.readFlags(entity === this.player ? entity.id : entity.sourcePath).critterFlags2,
+        readNpcFlags: (graph, draft) => this.originalSocial!.readFlags(graph.npc.sourcePath, draft).npcFlags,
+        stageNpcFlags: (graph, before, after, draft) => this.originalSocial!.stageNativeAiFlags(graph.npc.sourcePath, before, after, draft),
+        pcReaction: graph => this.originalSocial!.generatedNpcReaction(graph.npc.sourcePath),
       })
       this.npcBirths = new AuthorityNpcBirths({ content: generatorContent, map,
         manager: this.world.entityManager as unknown as import('./OriginalNpcCopyEcs').OriginalNpcCopyEcsOptions['manager'],
-        npc: members[0]!, children: members.slice(1), ownership: this.ownership, scripts: this.scripts, originalAi,
+        npc: members[0]!, children: members.slice(1), ownership: this.ownership, scripts: this.scripts, originalAi, social: this.originalSocial,
         clockGameMs: this.scripts.clockMs, nearestDistance: this.player.map === map ? Math.max(Math.abs(this.player.base.location.x - x), Math.abs(this.player.base.location.y - y)) : null,
         reviewSource: () => members.every((entity, index) => this.world.entityManager.entities.get(entity.id) === entity &&
           matchesOriginalGeneratorDocument(entity, index ? generatorContent.copySource.children[index - 1]!.raw : generatorContent.copySource.npc.raw)),
@@ -1357,7 +1346,7 @@ export class AuthorityServer {
       this.ownership.validateCheckpointWeight(ownership, this.progression.carryCapacity())
     }
     catch (error) { throw checkpointError('CHECKPOINT_INVALID', error) }
-    return { format: CHECKPOINT_FORMAT, version: 24, rulesVersion: RULES_VERSION,
+    return { format: CHECKPOINT_FORMAT, version: 25, rulesVersion: RULES_VERSION,
       mapId: this.mapId, contentIdentity: this.contentIdentity, savedAt: new Date().toISOString(),
       actor: { id: ACTOR_ID, location: [this.player.base.location.x, this.player.base.location.y] },
       doors: this.doors.checkpointStates(), ownership, currency, originalStartup, originalGenerators, originalCalendar: this.calendar?.snapshot() ?? null, quests, character, equipment, combat, originalSocial: this.originalSocial?.snapshot() ?? null, scripts: this.scripts.snapshot(), ai: AuthorityAi.snapshotWorld(this.ais) }
@@ -1373,7 +1362,7 @@ export class AuthorityServer {
         typeof document.contentIdentity !== 'string' || !/^[a-f0-9]{64}$/.test(document.contentIdentity)) {
       throw checkpointError('CHECKPOINT_INVALID')
     }
-    if (document.format !== CHECKPOINT_FORMAT || document.version !== 24 ||
+    if (document.format !== CHECKPOINT_FORMAT || document.version !== 25 ||
         document.rulesVersion !== RULES_VERSION || document.contentIdentity !== this.contentIdentity || typeof document.mapId !== 'string' || !this.maps.has(document.mapId)) {
       throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     }
@@ -1418,7 +1407,7 @@ export class AuthorityServer {
       if (this.originalSocial) {
         const rows = (document.ownership as ReturnType<InventoryOwnership['checkpointStates']>).destroyed
         const removedNpcHolders = new Set(rows.map(row => (gold?.universe.records ?? this.ownership.items).get(row.id)?.initialOwner).filter((id): id is string => !!id && this.ownership.owners.get(id)?.entity.base.type === 'Npc'))
-        const prepared = this.originalSocial.prepareRestore(document.originalSocial, this.originalSocial.checkpointCheckWield(removedNpcHolders)); social = prepared.participants; candidateParty = prepared.party
+        const prepared = this.originalSocial.prepareRestore(document.originalSocial, this.originalSocial.checkpointCheckWield(removedNpcHolders), npcBirths?.socialUniverse); social = prepared.participants; candidateParty = prepared.party
       }
       else if (document.originalSocial !== null) throw new Error('Unexpected original social checkpoint')
       // The headless facade refines real ECS entities into the reviewed
@@ -1564,7 +1553,7 @@ export class AuthorityServer {
     }
     // Notifications follow the complete world commit. Delivery cannot turn a
     // successful checkpoint into a replayable partial restore.
-    try { candidate.calendar?.publish(); candidate.npcBirths?.publish?.(); (candidate.registration ?? candidate.gold?.registration)?.publish() }
+    try { candidate.calendar?.publish(); for (const participant of candidate.social) participant.publish?.(); candidate.npcBirths?.publish?.(); (candidate.registration ?? candidate.gold?.registration)?.publish() }
     catch (error) { console.error('World restore publication failed:', errorMessage(error)) }
     finally { candidate.calendar?.discard(); candidate.gold?.discard() }
   }

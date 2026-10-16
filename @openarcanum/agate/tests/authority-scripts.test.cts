@@ -87,7 +87,7 @@ test('checkpoints atomically retain script data, timers, Off and counters; resto
   const f=await fixture(t)
   await f.command('use',{targetId:SCRIPTED_DOOR_ID})
   const saved=f.server.createCheckpoint(),epoch=f.server.scriptEpoch
-  assert.equal(saved.version, 24);assert.equal(saved.scripts.engine.scheduled.length,1)
+  assert.equal(saved.version, 25);assert.equal(saved.scripts.engine.scheduled.length,1)
   await f.command('use',{targetId:SCRIPTED_DOOR_ID})
   f.server.applyCheckpoint(f.server.validateCheckpoint(saved))
   assert.equal(f.server.scriptEpoch,epoch+1);assert.equal(f.server.scriptSequence,0)

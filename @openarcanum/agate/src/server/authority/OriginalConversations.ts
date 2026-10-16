@@ -12,6 +12,7 @@ import { originalTalkInRange } from '../dialogue/OriginalDialogueRange'
 import { failure, position, samePosition, errorMessage, type AuthorityEntity, type AuthorityMap, type Outcome,
   type PendingUse, type PreparedUse, type UseResult } from './AuthorityTypes'
 import { activeAuthorityMap, sameAuthorityWorld } from './AuthorityWorldScope'
+import { prepareExactWrites } from './InventoryOwnership'
 
 /** These facts/effects are supplied by the world-owned source social service.
  * Text/session orchestration never substitutes missing stats or memberships. */
@@ -35,6 +36,13 @@ export interface OriginalConversationDefinition { readonly id: string; readonly 
 export interface OriginalConversationPage {
   kind: 'conversation'; targetId: string; closed: boolean
   conversationId?: string; nodeId?: string; speaker?: string; text?: string; options?: { id: string; text: string }[]
+}
+export interface GeneratedOriginalConversationDefinition extends OriginalConversationDefinition { readonly sourcePath: string }
+export interface GeneratedOriginalConversationTargets {
+  readonly definitions: readonly GeneratedOriginalConversationDefinition[]
+  readonly entityRegistry: ReadonlyMap<string, AuthorityEntity>
+  binding(attachmentId: string): { readonly scriptId: string } | null
+  assertLineage(definition: GeneratedOriginalConversationDefinition, entity: AuthorityEntity): void
 }
 interface Target extends OriginalConversationDefinition { readonly entity: AuthorityEntity; readonly prototype: number }
 interface Active {
@@ -66,6 +74,8 @@ const validText = (text: unknown, limit: number): text is string => typeof text 
  * All script/social/session effects prepare before a single commit. */
 export default class OriginalConversations {
   readonly targets = new Map<string, Target>()
+  private readonly fixedTargets: ReadonlyMap<string, Target>
+  private generatedTargets: ReadonlyMap<string, Target> = new Map()
   active: Active | null = null
   private generation = 0
   private turn = 0
@@ -81,6 +91,67 @@ export default class OriginalConversations {
         options.scripts.engine.peekBinding(`${definition.id}#9`)?.scriptId !== definition.scriptId) throw new Error('Invalid original conversation binding')
       this.targets.set(definition.id, Object.freeze({ ...definition, entity, prototype: entity.base.prototype }))
     }
+    this.fixedTargets = new Map(this.targets)
+  }
+  /** Register only complete, capability-admitted source programs. Retained
+   * inactive copies remain outside the target set without losing their ECS ID. */
+  prepareGeneratedTargets(input: GeneratedOriginalConversationTargets): PreparedScriptParticipant {
+    if (!input || !Array.isArray(input.definitions) || input.definitions.length + this.fixedTargets.size > 64 ||
+      !(input.entityRegistry instanceof Map) || typeof input.binding !== 'function' || typeof input.assertLineage !== 'function' || this.preparing) unsupported('generated target declaration')
+    const binding = input.binding.bind(input), lineageMethod = input.assertLineage.bind(input), registry = this.options.map.entityManager.entities,
+      candidateRegistry = input.entityRegistry, definitions = input.definitions.map(row => Object.freeze({ ...row })), targets = new Map(this.fixedTargets), generated = new Map<string, Target>()
+    const sameEntries = (map: ReadonlyMap<string, AuthorityEntity>, entries: readonly (readonly [string, AuthorityEntity])[]) => {
+      const actual = [...map]
+      return actual.length === entries.length && actual.every(([id, entity], index) => id === entries[index]![0] && entity === entries[index]![1] && map.get(id) === entity)
+    }
+    const lineage = (definition: GeneratedOriginalConversationDefinition, entity: AuthorityEntity): void => {
+      const result: unknown = lineageMethod(definition, entity)
+      if (result && (typeof result === 'object' || typeof result === 'function') && typeof Reflect.get(result, 'then') === 'function') void Promise.resolve(result).catch(() => {})
+      if (result !== undefined) unsupported('generated target lineage must finish synchronously')
+    }
+    const beforeEntries = [...registry], afterEntries = [...candidateRegistry], assertions: (() => void)[] = []
+    if (beforeEntries.some(([id, entity]) => candidateRegistry.get(id) !== entity)) unsupported('generated target replaced a retained entity')
+    for (const definition of definitions) {
+      const entity = candidateRegistry.get(definition.id), program = this.options.programs.get(definition.scriptId)
+      if (Object.keys(definition).sort().join(',') !== 'id,label,scriptId,sourcePath' || !validText(definition.id, 1024) || !validText(definition.sourcePath, 1024) ||
+        definition.id === definition.sourcePath || !validText(definition.label, 128) || targets.has(definition.id) || !entity || entity.sourcePath !== definition.id ||
+        entity.id !== definition.id || entity.base.type !== 'Npc' || !entity.npc || !entity.critter || !sameAuthorityWorld(this.options.map, entity.map) || !program ||
+        program.id !== Number(definition.scriptId.slice(8)) || binding(`${definition.id}#9`)?.scriptId !== definition.scriptId) unsupported('invalid generated target binding')
+      if (lineage(definition, entity) !== undefined) unsupported('generated target lineage must finish synchronously')
+      const base = entity.base, npc = entity.npc, critter = entity.critter, map = entity.map, prototype = base.prototype,
+        target = this.generatedTargets.get(definition.id)
+      if (target && (target.entity !== entity || target.label !== definition.label || target.scriptId !== definition.scriptId || target.prototype !== prototype)) unsupported('generated target identity changed')
+      const next = target ?? Object.freeze({ id: definition.id, label: definition.label, scriptId: definition.scriptId, entity, prototype })
+      targets.set(definition.id, next); generated.set(definition.id, next)
+      assertions.push(() => {
+        if (entity.id !== definition.id || entity.sourcePath !== definition.id || entity.base !== base || entity.npc !== npc || entity.critter !== critter ||
+          entity.map !== map || base.type !== 'Npc' || base.prototype !== prototype || this.options.programs.get(definition.scriptId) !== program ||
+          binding(`${definition.id}#9`)?.scriptId !== definition.scriptId || lineage(definition, entity) !== undefined) unsupported('generated target lineage or binding changed')
+      })
+    }
+    if (this.active && !targets.has(this.active.targetId)) unsupported('close active generated conversation before deactivation')
+    const active = this.active, turn = this.turn, generation = this.generation
+    const check = (after: boolean) => {
+      if (this.active !== active || this.turn !== turn || this.generation !== generation || this.preparing || !sameEntries(registry, beforeEntries) || !sameEntries(candidateRegistry, afterEntries) ||
+        (after ? this.options.map.entityManager.entities !== candidateRegistry : this.options.map.entityManager.entities !== registry && this.options.map.entityManager.entities !== candidateRegistry)) unsupported('generated target world was superseded')
+      for (const assertion of assertions) assertion()
+      if (after && definitions.some(definition => this.options.scripts.engine.peekBinding(`${definition.id}#9`)?.scriptId !== definition.scriptId)) unsupported('generated target requires committed script attachments')
+    }
+    const writes = prepareExactWrites([[this, 'targets', targets], [this, 'generatedTargets', generated]], () => check(false), () => check(true))
+    let applied = false, finished = false, published = false
+    const preflightRollback = () => { if (published) unsupported('published generated target'); if (applied) writes.preflight(true) }
+    return { apply: () => {
+      if (applied || finished) unsupported('uncommitted or replayed generated target')
+      try {
+        if (this.options.map.entityManager.entities !== candidateRegistry) unsupported('uncommitted generated target registry')
+        writes.preflight(false)
+        if (definitions.some(definition => this.options.scripts.engine.peekBinding(`${definition.id}#9`)?.scriptId !== definition.scriptId)) unsupported('generated target requires committed script attachments')
+        writes.apply(); applied = true
+      } catch (error) { finished = true; throw error }
+    },
+      preflightRollback, rollback: () => { preflightRollback(); if (applied) { writes.rollback(); applied = false }; finished = true },
+      discard: () => { if (applied) unsupported('unreverted generated target'); finished = true },
+      publish: () => { if (!applied || finished) unsupported('uncommitted generated target'); writes.preflight(true); published = true; finished = true } }
   }
   private present(target: Target): boolean {
     const entity = target.entity

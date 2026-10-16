@@ -106,13 +106,28 @@ unverified. See [original follower coverage](ORIGINAL_FOLLOWERS.md).
 
 Idle scheduling checks waiting deadlines against the saved script clock and
 commits due jilt/reaction/flag transitions. Pause freezes that clock; there is
-no offline catch-up. Current world checkpoints require **schema 24 / rules
-v30**, including `originalSocial` with party, reaction and mutable source flags.
+no offline catch-up. Current world checkpoints require **schema 25 / rules
+v31**, including `originalSocial` with party, reaction and mutable source flags.
 The full rules ID is
-`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-v30`.
+`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-v31`.
 Restore validates source/content identity, ledger agreement, closed encounter
 slots, AI membership and placement before commit. Older schemas/rules reject;
 transient conversation pages are reopened after load.
+
+Generated actors join the same party, reaction and flag ledgers through a
+prepared additive registration. The seed actor and existing Sogg state remain
+registered. Every retained copy has its own stable identity and memory; inactive
+future copies reset to the exact copied source baseline on rewind. Checkpoints
+restore the final actor universe before validating its saved ledgers, including
+fresh hosts with no existing copy. AI maintenance and inventory maintenance
+share one staged flag candidate and one physical writer. Native AI saves only
+callback scheduling, so later inventory flag changes cannot stale an AI mirror.
+
+The conversation service also supports prepared generated targets with verified
+programs, source lineage and copied Dialog9 bindings. These targets are admitted
+only after their complete source dialogue and host operations are supported.
+Gaylin's full training, quest, healing and merchant program is not yet published
+as an interactable target.
 
 The player and opted-in NPCs restore through one checked placement batch. A
 source-region regression now saves both the PC and Sogg in the adjacent sector

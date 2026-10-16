@@ -45,7 +45,7 @@ backgrounds, nonempty initial inventories and positive Heal/Pick Locks tool
 branches reject rather than silently omit their grants. Full creation UI,
 original presets and broader initialization remain pending.
 
-Schema **24** / rules **v30** saves include an immutable `originalStartup`
+Schema **25** / rules **v31** saves include an immutable `originalStartup`
 marker with content and generated-object identities, or `null` without this
 opt-in. Currency and ownership separately store the changing balances,
 placements and tombstones. Save/load validates the marker; map activation

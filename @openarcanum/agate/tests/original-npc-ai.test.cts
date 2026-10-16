@@ -18,7 +18,7 @@ const definition = { contentIdentity: 'a'.repeat(64), objectId: 'Owned/Sector/0/
 type MutableLifecycle = { -readonly [Key in keyof OriginalNpcAiLifecycle]: OriginalNpcAiLifecycle[Key] }
 const awake = (): MutableLifecycle => ({ dead: false, turnBased: false, off: false, dontDraw: false, stoned: false, unconscious: false, dialogue: false, busy: false, sleeping: false })
 function fixture(initialFlags = 0x700042) {
-  const kernel = new api.OriginalNpcAi(definition, { clockGameMs: 0, nextDueGameMs: 250, npcFlags: initialFlags })
+  const kernel = new api.OriginalNpcAi(definition, { clockGameMs: 0, nextDueGameMs: 250 })
   const events: string[] = [], draws: [number, number][] = [], values: number[] = []
   let flags = initialFlags, discarded = 0, lifecycle = awake(), defaultAction = true, fault = '', publishFault = false
   let heartbeat: (() => void) | undefined
@@ -26,7 +26,7 @@ function fixture(initialFlags = 0x700042) {
     regionPolicy: 'server-loaded-region-v1', npcFlags: flags, lifecycle: structuredClone(lifecycle), ...change })
   const proof = (name: string) => { events.push(name); if (fault === name) throw new Error(`unreviewed ${name}`) }
   const host: OriginalNpcAiHost & { assertStandpoint(): void } = {
-    assertCurrent(expected) { assert.equal(flags, expected.npcFlags, 'exact NPC flags remain pinned') },
+    assertCurrent() {},
     assertFarIdle() { proof('far') },
     heartbeat() { proof('heartbeat'); heartbeat?.(); return defaultAction },
     readRuntime() { proof('runtime'); return { npcFlags: flags, lifecycle: structuredClone(lifecycle) } },
@@ -83,7 +83,7 @@ test('post-heartbeat runtime reads see staged Off and changed equipment flags ra
   const hidden = fixture(); hidden.heartbeat = () => { hidden.lifecycle.off = true }
   const tx = hidden.kernel.prepare(hidden.context(), hidden.host)!
   assert.deepEqual(hidden.events, ['heartbeat', 'runtime', 'flags']); assert.deepEqual(hidden.draws, []); tx.rollback()
-  const changed = fixture(); changed.host.readRuntime = () => ({ npcFlags: 0x700082, lifecycle: awake() })
+  const changed = fixture(); changed.heartbeat = () => { changed.flags = 0x700082 }
   const next = changed.kernel.prepare(changed.context(), changed.host)!
   assert.ok(changed.events.includes('wield:weapon')); next.apply(); assert.equal(changed.flags, 0x700202); next.publish()
 })
@@ -111,6 +111,18 @@ test('retained bed flag still checks standpoint distance but skips its repeated 
   const other = fixture(), next = other.kernel.prepare(other.context({ hour: 21, sameMap: false }), other.host)!
   assert.deepEqual(other.draws, [[1, 100]]); assert.equal(other.events.includes('standpoint'), false); assert.equal(other.events.includes('bed'), false); next.apply(); assert.equal(other.flags, 0x700002); next.publish()
 })
+test('a later inventory maintenance flag comes from the world ledger rather than an AI save mirror', () => {
+  const f = fixture(), first = f.kernel.prepare(f.context(), f.host)!
+  first.apply(); first.publish(); assert.equal(f.flags, 0x700202)
+  const savedSchedule = f.kernel.snapshot()
+  assert.equal(Object.hasOwn(savedSchedule, 'npcFlags'), false)
+  // A separate authoritative inventory operation requests a weapon recheck
+  // between native callbacks, without changing the saved AI cadence.
+  f.flags |= 0x80; f.events.length = 0
+  const next = f.kernel.prepare(f.context({ clockGameMs: 500 }), f.host)!
+  assert.ok(f.events.includes('wield:weapon')); next.apply(); next.publish()
+  assert.equal(f.flags, 0x700202); assert.equal(f.kernel.snapshot().callbacks, 2)
+})
 test('unknown physical operations are named faults and leave source flags/kernel state unchanged', () => {
   const operations = { 'wield:all': 'check-wield', health: 'healthy-no-followers', peaceful: 'peaceful-targets', standpoint: 'standpoint', bed: 'standpoint-bed', auto: 'auto-animates', overlap: 'tile-overlap', pickup: 'pickup-scan', far: 'far-interrupt' }
   for (const [fault, operation] of Object.entries(operations)) {
@@ -129,7 +141,7 @@ test('one-use apply/rollback/discard and captured host methods cannot replay or 
 })
 test('flag rollback preflight rejects a newer physical mutation before kernel state rewinds', () => {
   const f = fixture(), tx = f.kernel.prepare(f.context(), f.host)!; tx.apply(); const committed = f.kernel.snapshot(); f.flags |= 0x40
-  assert.throws(() => tx.rollback(), /exact NPC flags remain pinned/); assert.deepEqual(f.kernel.snapshot(), committed); assert.equal(f.flags, 0x700242)
+  assert.throws(() => tx.rollback(), /strictly equal|AssertionError/); assert.deepEqual(f.kernel.snapshot(), committed); assert.equal(f.flags, 0x700242)
 })
 test('late enclosing ScriptEngine participant failure rolls back NPC flags, callback deadline and shared RNG together', () => {
   const f = fixture(), engine = new api.ScriptEngine({ seed: 123, resolver: { contentIdentity: 'owned-original-ai-rng', resolve() { return undefined } }, host: {
@@ -220,10 +232,10 @@ test('publication faults are irreversible and next callback continues from commi
   assert.throws(() => tx.publish(), { operation: 'publish' }); assert.throws(() => tx.rollback(), /published/); assert.equal(f.kernel.snapshot().callbacks, 1)
   f.publishFault = false; const next = f.kernel.prepare(f.context({ clockGameMs: 500 }), f.host)!; next.apply(); next.publish(); assert.equal(f.kernel.snapshot().callbacks, 2)
 })
-test('checkpoint admission binds content/identity/flags/native deadlines and restores fresh deterministic cadence', () => {
+test('checkpoint admission binds content/identity/native deadlines and restores fresh deterministic cadence', () => {
   const f = fixture(), tx = f.kernel.prepare(f.context({ nearestDistance: 3 }), f.host)!; tx.apply(); tx.publish(); const saved = f.kernel.snapshot(), fresh = fixture()
   const restoration = fresh.kernel.prepareRestore(saved, 1000), before = fresh.kernel.snapshot(); restoration.apply(); assert.deepEqual(fresh.kernel.snapshot(), saved); restoration.rollback(); assert.deepEqual(fresh.kernel.snapshot(), before)
-  const changes: ((value: Record<string, unknown>) => void)[] = [s => { s.contentIdentity = 'b'.repeat(64) }, s => { s.objectId = definition.sourceId }, s => { s.npcFlags = 0x700003 },
+  const changes: ((value: Record<string, unknown>) => void)[] = [s => { s.contentIdentity = 'b'.repeat(64) }, s => { s.objectId = definition.sourceId }, s => { s.npcFlags = 0x700042 },
     s => { s.nextDueGameMs = Number(s.clockGameMs) + 251 }, s => { s.clockGameMs = 1001 }, s => { s.callbacks = -1 }, s => { s.extra = true }]
   for (const change of changes) { const bad = structuredClone(saved) as unknown as Record<string, unknown>; change(bad); assert.throws(() => fresh.kernel.validateCheckpoint(bad, 1000), /saved content/); assert.deepEqual(fresh.kernel.snapshot(), before) }
   assert.deepEqual(fresh.kernel.validateCheckpoint(saved, 1000), saved)

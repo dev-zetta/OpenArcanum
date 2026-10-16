@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { prepareExactWrites } from './InventoryOwnership'
+import type { PreparedScriptParticipant } from '../../shared/scripting/ScriptApi'
 import { exactKeys, integer, type Transaction } from './AuthorityTypes'
 
 export type OriginalReactionActor =
@@ -106,10 +108,11 @@ type Memory = Map<string, MutableSlot[]>
  * The authority serializes dialogue ownership before begin/close: original
  * begin overwrites slot0 and close is not itself a session authorization check. */
 export default class OriginalReaction {
-  private readonly actors: ReadonlyMap<string, OriginalReactionActor>
-  private readonly npcIds: readonly string[]
+  private actors: ReadonlyMap<string, OriginalReactionActor>
+  private npcIds: readonly string[]
   private state: OriginalReactionSnapshot
   private generation = 0
+  private readonly fixedActors: readonly OriginalReactionActor[]
 
   constructor(actors: readonly OriginalReactionActor[], initial?: unknown) {
     if (!Array.isArray(actors) || !actors.length || actors.length > 65536) invalid('actor registry')
@@ -120,9 +123,34 @@ export default class OriginalReaction {
       registry.set(actor.id, Object.freeze({ ...actor }))
     }
     this.actors = registry
+    this.fixedActors = Object.freeze(actors.map(actor => Object.freeze({ ...actor })))
     this.npcIds = Object.freeze([...registry.values()].filter(actor => actor.type === 'Npc').map(actor => actor.id).sort())
     this.state = this.readSnapshot(initial === undefined ? { version: 1, npcs: this.npcIds.map(id => ({ id,
       slots: Array.from({ length: 10 }, () => ({ pcId: null, level: 0, time: 0 })) })) } : initial)
+  }
+  /** Complete additional NPC universe; source baselines are explicit and
+   * existing fixed actors retain their meeting memory and base reaction. */
+  prepareActorUniverse(additional: readonly OriginalReactionActor[], value?: unknown): PreparedOriginalReaction & PreparedScriptParticipant {
+    if (!Array.isArray(additional) || additional.length + this.fixedActors.length > 65536) invalid('additional actor registry')
+    const actors = new Map(this.fixedActors.map(actor => [actor.id, actor] as const))
+    for (const actor of additional) {
+      if (!exactKeys(actor, ['id', 'type', 'baseReaction']) || !validId(actor.id) || actor.type !== 'Npc' || !i32(actor.baseReaction) || actors.has(actor.id)) invalid('additional actor registry')
+      actors.set(actor.id, Object.freeze({ id: actor.id, type: 'Npc' as const, baseReaction: actor.baseReaction }))
+    }
+    const npcIds = Object.freeze([...actors.values()].filter(actor => actor.type === 'Npc').map(actor => actor.id).sort()), before = this.state
+    const candidate = this.readSnapshot(value ?? { version: 1, npcs: npcIds.map(id => before.npcs.find(row => row.id === id) ??
+      { id, slots: Array.from({ length: 10 }, () => ({ pcId: null, level: 0, time: 0 })) }) }, actors, npcIds)
+    const generation = this.generation
+    const writes = prepareExactWrites([[this, 'actors', actors], [this, 'npcIds', npcIds], [this, 'state', candidate], [this, 'generation', generation + 1]], () => {}, () => {})
+    let applied = false, finished = false, published = false
+    const preflightRollback = () => { if (published) invalid('published actor universe'); if (applied) writes.preflight(true) }
+    return Object.freeze({ before, candidate, changed: JSON.stringify(before) !== JSON.stringify(candidate), effects: Object.freeze([]),
+      apply: () => { if (applied || finished) invalid('replayed actor universe'); try { writes.preflight(false); writes.apply(); applied = true } catch (error) { finished = true; throw error } },
+      preflightRollback,
+      rollback: () => { preflightRollback(); if (applied) { writes.rollback(); this.generation = generation + 2; applied = false }; finished = true },
+      discard: () => { if (applied) invalid('unreverted actor universe'); finished = true },
+      publish: () => { if (!applied || finished) invalid('uncommitted actor universe'); writes.preflight(true); published = true; finished = true },
+    })
   }
   snapshot(): OriginalReactionSnapshot { return this.state }
   current(npcId: string): string | null { return this.npc(this.memory(this.state), npcId)[0]!.pcId }
@@ -275,17 +303,17 @@ export default class OriginalReaction {
         this.state = before; this.generation++; applied = false
       } })
   }
-  private readSnapshot(value: unknown): OriginalReactionSnapshot {
-    if (!exactKeys(value, ['version', 'npcs']) || value.version !== 1 || !Array.isArray(value.npcs) || value.npcs.length !== this.npcIds.length) invalid('checkpoint')
+  private readSnapshot(value: unknown, actors = this.actors, npcIds = this.npcIds): OriginalReactionSnapshot {
+    if (!exactKeys(value, ['version', 'npcs']) || value.version !== 1 || !Array.isArray(value.npcs) || value.npcs.length !== npcIds.length) invalid('checkpoint')
     const npcs: OriginalReactionNpc[] = []
     for (let index = 0; index < value.npcs.length; index++) {
       const row: unknown = value.npcs[index]
-      if (!exactKeys(row, ['id', 'slots']) || row.id !== this.npcIds[index] || !Array.isArray(row.slots) || row.slots.length !== 10) invalid('checkpoint NPC/slot count')
+      if (!exactKeys(row, ['id', 'slots']) || row.id !== npcIds[index] || !Array.isArray(row.slots) || row.slots.length !== 10) invalid('checkpoint NPC/slot count')
       const slots: OriginalReactionSlot[] = [], persistent = new Set<string>()
       for (let offset = 0; offset < 10; offset++) {
         const slot: unknown = row.slots[offset]
         if (!exactKeys(slot, ['pcId', 'level', 'time']) || !i32(slot.level) || !integer(slot.time) || slot.time < 0 || slot.time >= 60 ||
-          (slot.pcId !== null && (!validId(slot.pcId) || this.actors.get(slot.pcId)?.type !== 'Pc'))) invalid('checkpoint slot')
+          (slot.pcId !== null && (!validId(slot.pcId) || actors.get(slot.pcId)?.type !== 'Pc'))) invalid('checkpoint slot')
         if (offset > 0 && slot.pcId !== null) {
           if (persistent.has(slot.pcId)) invalid('checkpoint duplicate persistent PC')
           persistent.add(slot.pcId)

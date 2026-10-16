@@ -2,7 +2,7 @@
 
 The authority now composes generator state, real eight-object copies, ownership,
 script attachments and a public client roster. Current checkpoints use schema
-24 / rules v30; protocol 7 requires `generatedNpcs` on every snapshot. Worlds
+25 / rules v31; protocol 7 requires `generatedNpcs` on every snapshot. Worlds
 without a reviewed source opt-in send empty template and object arrays.
 
 **Status: October 16, 2026. The reviewed opt-in passes bounded native acceptance.** The expanded
@@ -49,7 +49,7 @@ separate rules, not a sleep/calendar agenda implementation.
 Native DateTime adds unsigned day/millisecond words and normalizes only when the
 millisecond word is **strictly greater than 86,400,000**. Exact midnight can retain
 that value rather than zero, depending on prior tick boundaries. Checkpoint
-schema 24 therefore saves both raw words, content identity and elapsed game time
+schema 25 therefore saves both raw words, content identity and elapsed game time
 as `originalCalendar`, or `null` without the opt-in. Restore checks conservation
 against the source origin and commits the calendar with scripts and world state.
 Pure arithmetic helpers preserve native wrapping; world advancement rejects
@@ -160,11 +160,13 @@ still commits and saves its new callback count/deadline, but does not advance th
 dialogue mutation revision for that private timer progress. All near callbacks
 and births remain mutations; the flag is not an adapter-supplied opt-out.
 
-`originalGenerators` now uses nested snapshot version 2, retaining each birth's
-private AI snapshot alongside its active state. Rewind resets a retained future
+`originalGenerators` now uses nested snapshot version 3, retaining each birth's
+version-2 AI schedule alongside its active state. NPC flags belong exclusively
+to the shared social ledger; AI reads the current staged flags after Heartbeat.
+Rewind resets a retained future
 copy to its birth AI/flag baseline and hides it. Rebirth reuses the same objects
 with the new branch's birth time and first deadline. Fresh-host restore validates
-these states against the same ownership/script registry and schema 24 calendar.
+these states against the same ownership/script registry and schema 25 calendar.
 AI state, inventory, caches and script bindings remain absent from the public
 generated-NPC roster.
 
@@ -180,8 +182,27 @@ partial near route and deferred interior visibility.
 
 ## Current verification scope
 
+The generated-social delivery uses schema 25 / rules calendar-social-v31.
+Owned checks cover additive registration, exact seed/Sogg preservation, copied
+Dialog9 Talk/Close, same/fresh restoration after native CheckWield clearing,
+inactive baseline reset, live flag projection and rollback refusal before any
+shared state rewinds. The production build strictly checks 725 authored TS7
+files, all 2,399 converted scripts and eight owned modules. Current-source
+original-data and native verification receipts are kept separately under
+`local-data/test-results/2026-10-16-generated-social/`. All 2,169 Node cases and
+118 rendered UI cases / 1,017 assertions pass. The native production run passes
+95 inputs, five generator stages, four restores, eight preserved checkpoints
+and 829 observer snapshots. Moving, fresh-host waiting and fresh-host dismissal
+preserve exact AI/calendar/social/game-clock state; all 166 commands resolve.
+Load acknowledgements take 1.63–1.68 seconds. Application, request, privacy and
+timing errors are empty, and all child hosts stop cleanly.
+
+The following calendar-delivery receipts retain their original schema and
+source hashes; they are preceding evidence, rather than a substitute for the
+new generated-social checks.
+
 The private `gaylin-natural-ai-current-guards-attempt7.json` receipt passes against
-all 341 current source inputs, including the scheduling-only and linear metadata
+its 341 captured source inputs, including the scheduling-only and linear metadata
 preflight fixes. An ordinary idle
 tick births the real eight-object copy at 5,000 game-ms; its distant callback runs
 at 10,000: the count advances from zero to one and the next deadline from 10,000
@@ -324,10 +345,13 @@ owner/item universe before currency validation. Register copied script slots
 without inventing a heartbeat or running creation hooks. Generic NPC initial
 scheduling must remain distinct from Sogg's follower controller.
 
-Playable merchant admission then needs prepared social/speaker registration and
-runtime-to-source name resolution. Reconstructing the social/conversation services
-after a birth would reset existing party and reaction state. Original dialogue,
-stock/Gold/grid handling and the trade continuation require their own acceptance.
+Prepared social registration now joins the same candidate registry and commit,
+preserving existing actors and their memory. Retained rewinds and fresh loads
+restore party, reaction and shared flags additively. The conversation service has
+a prepared target API for complete supported programs and copied Dialog9 slots.
+Original merchant dialogue, stock/Gold/grid handling and trade continuation still
+require their own admission and acceptance. The isolated source trade-reaction
+kernel is documented in [original trade reaction](ORIGINAL_TRADE_REACTION.md).
 
 World saves include `originalGenerators: null` without the opt-in, or the kernel
 and retained declarations with it. NPC and Gold restores share one Manager

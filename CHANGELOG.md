@@ -13,6 +13,10 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-10-16
 
+- Register retained generated NPCs additively in the existing party, reaction and flag ledgers, preserving source actors and Sogg memory. Restore candidate actor universes atomically, reset inactive future copies to their copied baselines, and prepare generated conversation targets only for complete admitted programs and verified Dialog9 bindings.
+- Make social state the sole saved NPC flag owner. Native AI snapshot v2 saves callback scheduling; retained births use snapshot v3. Share native and inventory flag changes through one staged candidate and guarded physical writer. Current checkpoints require schema 25 / rules calendar-social-v31; protocol remains 7.
+- Implement the original purchase-reaction calculation and guarded staging kernel from verified executable behavior, with signed arithmetic, native thresholds, lazy reaction reads and transaction fault handling. Private merchant sessions, identification, refreshed stock, full source dialogue and purchases remain unfinished.
+
 - Bind the reviewed original module calendar to hashed GameInit source, year 1885 and a 3 p.m. origin. Advance once from the existing scaled script clock, preserve native strict-greater-than-day normalization and restore raw DateTime atomically in schema 24 / rules calendar-v30. Full NPC agendas remain pending.
 - Preserve the expanded private map's 13 nonzero inventory recipes through complete source-byte, inherited-field, runtime-alias and loaded-instance checks. Keep installed VFS metadata separate from archive-editor MOB provenance; recipe execution, stock refresh, unlocked access and merchant transfers remain unsupported.
 - Merge loose and ZIP discovery deterministically, retaining loose precedence and archive-only children inside overlaid directories. Add nine real ZIP/disk regressions, including missing-directory and filesystem-error behavior.

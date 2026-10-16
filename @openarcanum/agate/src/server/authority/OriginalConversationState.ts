@@ -11,14 +11,24 @@ import PartyMembership, { type PartyMembershipDraft, type PartySnapshot, type Pa
 import OriginalReaction, { type OriginalReactionDraft, type OriginalReactionSnapshot, type OriginalReactionFacts } from './OriginalReaction'
 import { exactKeys, integer, position, type AuthorityEntity, type AuthorityMap, type OwnWrite } from './AuthorityTypes'
 import { authorityEntities } from './AuthorityWorldScope'
-import { prepareOwnWrites, validateOwnership } from './InventoryOwnership'
+import { prepareOwnWrites, prepareExactWrites, validateOwnership } from './InventoryOwnership'
 import type CharacterProgression from './CharacterProgression'
 import type ScriptEngine from '../../shared/scripting/ScriptEngine'
 import type { OriginalFollowerOrder } from './OriginalFollowerPolicy'
 import { reviewOriginalGaylin, originalMerchantBuyerFacts, type OriginalGeneratedSpeakerBinding, type OriginalMerchantBarterFacts,
   type ReviewedOriginalMerchant } from '../dialogue/OriginalMerchantProfile'
 
-interface SocialFlags { readonly id: string; readonly npcFlags: number; readonly critterFlags2: number }
+export interface SocialFlags { readonly id: string; readonly npcFlags: number; readonly critterFlags2: number }
+export interface OriginalSocialGeneratedActor { readonly sourcePath: string; readonly id: string; readonly active: boolean }
+export interface OriginalSocialGeneratedUniverse {
+  readonly actors: readonly OriginalSocialGeneratedActor[]
+  readonly entityRegistry: ReadonlyMap<string, AuthorityEntity>
+  assertLineage(actor: OriginalSocialGeneratedActor, entity: AuthorityEntity): void
+}
+export interface PreparedGeneratedOriginalSocial extends PreparedScriptParticipant {
+  readonly party: PartySnapshot
+  readonly candidateFlags: readonly SocialFlags[]
+}
 interface PendingFlags {
   readonly before: readonly SocialFlags[]
   readonly flags: { id: string; npcFlags: number; critterFlags2: number }[]
@@ -47,7 +57,7 @@ const NPC_MEMBERSHIP = 8 | 32 | 1024
 const NPC_CHECK_WIELD = 64
 const NPC_MUTABLE = NPC_MEMBERSHIP | 16 | 65536
 const CRITTER_MUTABLE = 0x01000000
-const npcBits = [[8, 'AiWaitHere'], [16, 'AiSpreadOut'], [32, 'Jilted'], [64, 'CheckWield'], [1024, 'ForcedFollower'], [65536, 'CheckLeader']] as const
+const npcBits = [[8, 'AiWaitHere'], [16, 'AiSpreadOut'], [32, 'Jilted'], [64, 'CheckWield'], [128, 'CheckWeapon'], [512, 'WaypointsBed'], [1024, 'ForcedFollower'], [65536, 'CheckLeader']] as const
 function unsupported(detail: string): never { throw new Error(`Unsupported original social state: ${detail}`) }
 const u32 = (value: unknown): value is number => integer(value) && value >= 0 && value <= 0xffffffff
 
@@ -68,6 +78,12 @@ export default class OriginalConversationState implements OriginalConversationWo
   private readonly generated: ReadonlyMap<string, OriginalGeneratedSpeakerBinding>
   private readonly merchants: ReadonlyMap<string, ReviewedOriginalMerchant>
   private readonly targets: ReadonlySet<string>
+  private generatedActive: ReadonlyMap<string, boolean> = new Map()
+  private generatedLineage: ((actor: OriginalSocialGeneratedActor, entity: AuthorityEntity) => void) | null = null
+  private readonly fixed: { entities: OriginalConversationState['entities']; identities: OriginalConversationState['identities']; reviewed: OriginalConversationState['reviewed'];
+    sourceById: OriginalConversationState['sourceById']; generated: OriginalConversationState['generated']; merchants: OriginalConversationState['merchants']; targets: OriginalConversationState['targets'];
+    flags: readonly SocialFlags[]; party: PartySnapshot; reaction: OriginalReactionSnapshot }
+
   constructor(private readonly options: Options) {
     const { catalog, player } = options
     const generated = options.generatedSpeakers ?? []
@@ -114,6 +130,9 @@ export default class OriginalConversationState implements OriginalConversationWo
     this.validatePlayer()
     // Validate the writable flag projection without changing any instance.
     this.flagWrites(this.flags)
+    this.generatedActive = new Map(declarations.map(row => [row.id, true]))
+    this.fixed = { entities: this.entities, identities: this.identities, reviewed: this.reviewed, sourceById: this.sourceById,
+      generated: this.generated, merchants: this.merchants, targets: this.targets, flags: this.flags, party: this.initialParty, reaction: this.initialReaction }
   }
   private entity(id: string): AuthorityEntity {
     const identity = this.identities.get(id), entity = identity?.entity
@@ -121,7 +140,10 @@ export default class OriginalConversationState implements OriginalConversationWo
       entity.base !== identity.base || entity.base.prototype !== identity.prototype || entity.base.type !== identity.type || entity.npc !== identity.npc || entity.critter !== identity.critter ||
       (entity.npc as { flags?: unknown } | undefined)?.flags !== identity.npcFlags || (entity.critter as { flags?: unknown } | undefined)?.flags !== identity.critterFlags) unsupported(`registered instance or component changed: ${id}`)
     const binding = this.generated.get(id)
-    if (binding && this.options.validateGeneratedSpeaker?.(binding, entity) !== true) unsupported(`generated speaker lineage changed: ${id}`)
+    if (binding) {
+      if (this.generatedLineage) { if (this.generatedLineage({ sourcePath: binding.sourcePath, id, active: this.generatedActive.get(id) === true }, entity) !== undefined) unsupported(`generated speaker lineage changed: ${id}`) }
+      else if (this.options.validateGeneratedSpeaker?.(binding, entity) !== true) unsupported(`generated speaker lineage changed: ${id}`)
+    }
     return entity
   }
   private source(id: string) { return originalSocialActor(this.options.catalog, this.sourceById.get(id) ?? id) }
@@ -186,10 +208,10 @@ export default class OriginalConversationState implements OriginalConversationWo
     const result: string[] = [], visit = (id: string) => { for (const follower of party.activeFollowers(id)) { result.push(follower); visit(follower) } }
     visit(this.options.player.id); return result
   }
-  private flagWrites(flags: readonly SocialFlags[]): OwnWrite[] {
+  private flagWrites(flags: readonly SocialFlags[], resolve: (id: string) => AuthorityEntity = id => this.entity(id)): OwnWrite[] {
     const values: OwnWrite[] = []
     for (const row of flags) {
-      const entity = this.entity(row.id), npc = entity.npc as (NonNullable<AuthorityEntity['npc']> & { flags?: object & Iterable<string> }) | undefined
+      const entity = resolve(row.id), npc = entity.npc as (NonNullable<AuthorityEntity['npc']> & { flags?: object & Iterable<string> }) | undefined
       const critter = entity.critter as (NonNullable<AuthorityEntity['critter']> & { flags?: object & Iterable<string> }) | undefined
       if (!npc?.flags || !critter?.flags || !('_set' in npc.flags) || !('_set' in critter.flags)) unsupported(`instance flags for ${row.id}`)
       const npcSet = new Set(npc.flags), critterSet = new Set(critter.flags)
@@ -199,8 +221,8 @@ export default class OriginalConversationState implements OriginalConversationWo
     }
     return values
   }
-  private prepareFlagWrites(flags: readonly SocialFlags[]): PreparedScriptParticipant {
-    const values: OwnWrite[] = [[this, 'flags', flags], ...this.flagWrites(flags)]
+  private prepareFlagWrites(flags: readonly SocialFlags[], resolve: (id: string) => AuthorityEntity = id => this.entity(id)): PreparedScriptParticipant {
+    const values: OwnWrite[] = [[this, 'flags', flags], ...this.flagWrites(flags, resolve)]
     const writes = values.map(([object, key, value]) => ({ object, key, value,
       previous: Object.getOwnPropertyDescriptor(object, key), before: (object as Record<PropertyKey, unknown>)[key] }))
     const sets = new Map<Set<unknown>, readonly unknown[]>()
@@ -209,7 +231,7 @@ export default class OriginalConversationState implements OriginalConversationWo
     const descriptorEquals = (a: PropertyDescriptor | undefined, b: PropertyDescriptor | undefined) => a === undefined || b === undefined ? a === b :
       a.value === b.value && a.get === b.get && a.set === b.set && a.writable === b.writable && a.configurable === b.configurable && a.enumerable === b.enumerable
     const check = (after: boolean) => {
-      for (const row of flags) this.entity(row.id)
+      for (const row of flags) resolve(row.id)
       for (const row of writes) {
         const expected = after ? { value: row.value, writable: true, configurable: true, enumerable: row.previous?.enumerable ?? true } : row.previous
         if (!descriptorEquals(Object.getOwnPropertyDescriptor(row.object, row.key), expected) ||
@@ -221,7 +243,7 @@ export default class OriginalConversationState implements OriginalConversationWo
       }
     }
     let applied = false, finished = false
-    return { apply: () => {
+    return { preflightRollback: () => { if (applied) check(true) }, apply: () => {
       if (applied || finished) unsupported('replayed instance flag transaction')
       check(false); transaction.apply(); applied = true
     }, rollback: () => {
@@ -230,6 +252,27 @@ export default class OriginalConversationState implements OriginalConversationWo
     } }
   }
   leaderId(id: string) { return this.party.leaderId(id) }
+  readFlags(id: string, script?: ScriptTransactionDraft): Readonly<{ npcFlags: number; critterFlags2: number }> {
+    const entity = this.entity(id), live = this.flags.find(row => row.id === id)
+    if (!live || !entity.npc?.flags || !entity.critter?.flags) unsupported('unregistered NPC flags')
+    for (const [bit, name] of npcBits) if (entity.npc.flags.has(name) !== !!(live.npcFlags & bit)) unsupported('NPC flag ledger/physical projection changed')
+    if (entity.critter.flags.has('CheckReactionBad') !== !!(live.critterFlags2 & CRITTER_MUTABLE)) unsupported('critter flag ledger/physical projection changed')
+    const pending = script && this.pendingFlags.get(script), row = (pending?.flags ?? this.flags).find(row => row.id === id)
+    if (!row) unsupported('unregistered NPC flag candidate')
+    return Object.freeze({ npcFlags: row.npcFlags, critterFlags2: row.critterFlags2 })
+  }
+  stageNativeAiFlags(id: string, before: number, after: number, script: ScriptTransactionDraft): void {
+    if (!this.generated.has(id) || this.generatedActive.get(id) !== true || !u32(before) || !u32(after) || ((before ^ after) & ~0x2c0) !== 0) unsupported('unreviewed native NPC flag delta')
+    this.readFlags(id, script)
+    const row = this.flagCandidate(script).flags.find(row => row.id === id)
+    if (!row || row.npcFlags !== before) unsupported('superseded native NPC flag delta')
+    row.npcFlags = after
+  }
+  generatedNpcReaction(id: string): number {
+    if (!this.generated.has(id) || this.generatedActive.get(id) !== true) unsupported('inactive or unregistered generated reaction')
+    this.entity(id)
+    return this.reaction.reaction(id, this.options.player.id, this.reactionFacts(id))
+  }
   /** Read-only reaction for a new retained generator copy. These copies cannot
    * yet acquire dialogue/reaction memory: source arrays must be null and the
    * caller must review the current copy lineage. Register a real reaction
@@ -271,7 +314,7 @@ export default class OriginalConversationState implements OriginalConversationWo
     script.enlist({ apply: () => {
       if (!pending.prepared || this.flags !== pending.before) unsupported('unsealed or superseded flag draft')
       pending.prepared.apply()
-    }, rollback: () => pending.prepared?.rollback() })
+    }, preflightRollback: () => pending.prepared?.preflightRollback?.(), rollback: () => pending.prepared?.rollback() })
     return state
   }
   /** Inventory removal and dialogue effects share one instance flag write.
@@ -289,10 +332,14 @@ export default class OriginalConversationState implements OriginalConversationWo
     state.prepared = this.prepareFlagWrites(Object.freeze(state.flags.map(row => Object.freeze({ ...row }))))
   }
   checkpointCheckWield(removedNpcHolders: ReadonlySet<string>): ReadonlyMap<string, boolean> {
-    return new Map(this.flags.map(row => [row.id, !!(originalSocialInt(this.source(row.id), 'NPC_FLAGS') & NPC_CHECK_WIELD) || removedNpcHolders.has(row.id)]))
+    return new Map(this.flags.filter(row => !this.generated.has(row.id)).map(row => [row.id, !!(originalSocialInt(this.source(row.id), 'NPC_FLAGS') & NPC_CHECK_WIELD) || removedNpcHolders.has(row.id)]))
   }
   snapshot(): OriginalConversationSnapshot { return { version: 1, party: this.party.snapshot(), reaction: this.reaction.snapshot(), flags: this.flags } }
-  prepareRestore(value: unknown, checkWield?: ReadonlyMap<string, boolean>) {
+  prepareRestore(value: unknown, checkWield?: ReadonlyMap<string, boolean>, universe?: OriginalSocialGeneratedUniverse) {
+    if (universe) {
+      const prepared = this.prepareGeneratedUniverse(universe, value, checkWield)
+      return { party: prepared.party, participants: [prepared] as readonly PreparedScriptParticipant[] }
+    }
     if (!exactKeys(value, ['version', 'party', 'reaction', 'flags']) || value.version !== 1 || !Array.isArray(value.flags) || value.flags.length !== this.flags.length) unsupported('checkpoint shape')
     const party = this.party.prepareRestore(value.party), reaction = this.reaction.prepareRestore(value.reaction)
     // Unreviewed actors cannot acquire synthetic saved memberships or timers
@@ -316,6 +363,105 @@ export default class OriginalConversationState implements OriginalConversationWo
     if (reaction.candidate.npcs.some(row => row.slots[0]!.pcId !== null)) unsupported('checkpoint contains an unclosed private conversation')
     const writes = this.prepareFlagWrites(Object.freeze(flags))
     return { party: party.candidate, participants: [party, reaction, writes] as readonly PreparedScriptParticipant[] }
+  }
+  prepareGeneratedRegistration(universe: OriginalSocialGeneratedUniverse): PreparedGeneratedOriginalSocial {
+    return this.prepareGeneratedUniverse(universe)
+  }
+  private prepareGeneratedUniverse(input: OriginalSocialGeneratedUniverse, restored?: unknown, checkWield?: ReadonlyMap<string, boolean>): PreparedGeneratedOriginalSocial {
+    if (!input || !Array.isArray(input.actors) || input.actors.length > 1024 || !(input.entityRegistry instanceof Map) || typeof input.assertLineage !== 'function') unsupported('generated social universe')
+    const declarations = input.actors.map(row => Object.freeze({ ...row })), registry = this.options.map.entityManager.entities, candidateRegistry = input.entityRegistry,
+      lineageMethod = input.assertLineage.bind(input), entities = new Map(this.fixed.entities), identities = new Map(this.fixed.identities), sourceById = new Map(this.fixed.sourceById),
+      reviewed = new Map(this.fixed.reviewed), generated = new Map(this.fixed.generated), merchants = new Map(this.fixed.merchants), targets = new Set(this.fixed.targets), active = new Map<string, boolean>()
+    const baselineFlags = [...this.fixed.flags], baselineParty = structuredClone(this.fixed.party) as { version: 1; leaders: {id:string;followers:readonly string[]}[]; members: PartySnapshot['members'][number][] },
+      baselineReaction = structuredClone(this.fixed.reaction) as { version: 1; npcs: OriginalReactionSnapshot['npcs'][number][] }, seen = new Set<string>()
+    const lineage = (actor: OriginalSocialGeneratedActor, entity: AuthorityEntity): void => {
+      const result: unknown = lineageMethod(actor, entity)
+      if (result && (typeof result === 'object' || typeof result === 'function') && typeof Reflect.get(result, 'then') === 'function') void Promise.resolve(result).catch(() => {})
+      if (result !== undefined) unsupported('generated social lineage must finish synchronously')
+    }
+    const registryBefore = [...registry], registryAfter = [...candidateRegistry], assertions: (() => void)[] = []
+    if (registryBefore.some(([id, entity]) => candidateRegistry.get(id) !== entity)) unsupported('generated social registry replaced a retained entity')
+    for (const row of declarations) {
+      if (!exactKeys(row, ['sourcePath', 'id', 'active']) || typeof row.sourcePath !== 'string' || typeof row.id !== 'string' || !row.id || row.id.length > 256 ||
+        /[\x00-\x1f\x7f]/.test(row.id) || ['__proto__','constructor','prototype'].includes(row.id) || row.id === row.sourcePath || typeof row.active !== 'boolean' || seen.has(row.id) ||
+        this.fixed.sourceById.has(row.id) || this.options.catalog.actors.some(actor => actor.sourcePath === row.id)) unsupported('generated social identity declaration')
+      seen.add(row.id)
+      const profile = reviewOriginalGaylin(this.options.catalog, row.sourcePath), source = originalSocialActor(this.options.catalog, row.sourcePath), entity = candidateRegistry.get(row.id)
+      if (!entity || entity.id !== row.id || entity.sourcePath !== row.id || entity.base.type !== 'Npc' || entity.base.prototype !== source.prototype || !entity.npc || !entity.critter ||
+        entity.base.flags.hasAny(['Off', 'Invulnerable']) || !entity.base.flags.has('Dynamic') || !entity.npc.flags?.has('Generated') || entity.npc.flags.has('Generator')) unsupported('generated social copy projection')
+      if (lineage(row as unknown as OriginalSocialGeneratedActor, entity) !== undefined) unsupported('generated social lineage must finish synchronously')
+      const map = entity.map, identity = { entity, sourcePath: entity.sourcePath, base: entity.base, prototype: entity.base.prototype, type: entity.base.type, npc: entity.npc, critter: entity.critter,
+        npcFlags: entity.npc.flags, critterFlags: entity.critter.flags }
+      const previous = this.identities.get(row.id)
+      if (previous && (previous.entity !== entity || this.sourceById.get(row.id) !== row.sourcePath)) unsupported('generated social retained identity changed')
+      entities.set(row.id, entity); identities.set(row.id, identity); sourceById.set(row.id, row.sourcePath); reviewed.set(row.id, profile.stats); merchants.set(row.id, profile)
+      generated.set(row.id, Object.freeze({ id: row.id, sourcePath: row.sourcePath, kind: 'source-generator-copy-v1' })); active.set(row.id, row.active)
+      if (row.active) targets.add(row.id)
+      baselineFlags.push(Object.freeze({ id: row.id, npcFlags: profile.copiedNpcFlags, critterFlags2: originalSocialInt(source, 'CRITTER_FLAGS2') >>> 0 }))
+      baselineParty.leaders.push({ id: row.id, followers: [] }); baselineParty.members.push({ id: row.id, leaderId: null, state: 'unaffiliated', forcedFollower: false, jilted: false, waitDeadlineGameMs: null })
+      baselineReaction.npcs.push({ id: row.id, slots: Array.from({ length: 10 }, () => ({ pcId: null, level: 0, time: 0 })) })
+      assertions.push(() => {
+        if (entity.id !== row.id || entity.sourcePath !== identity.sourcePath || entity.base !== identity.base || entity.npc !== identity.npc || entity.critter !== identity.critter ||
+          entity.map !== map || entity.base.prototype !== identity.prototype || entity.base.type !== identity.type || entity.npc.flags !== identity.npcFlags || entity.critter.flags !== identity.critterFlags ||
+          candidateRegistry.get(row.id) !== entity || lineage(row as unknown as OriginalSocialGeneratedActor, entity) !== undefined) unsupported('generated social lineage changed')
+      })
+    }
+    if ([...this.generatedActive.keys()].some(id => !seen.has(id))) unsupported('retained generated social actor omitted')
+    baselineFlags.sort((a,b) => a.id.localeCompare(b.id)); baselineParty.leaders.sort((a,b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0); baselineParty.members.sort((a,b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0); baselineReaction.npcs.sort((a,b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+    const before = this.snapshot(), value = restored ?? before
+    if (!exactKeys(value, ['version','party','reaction','flags']) || value.version !== 1 || !exactKeys(value.party,['version','leaders','members']) || value.party.version !== 1 ||
+      !exactKeys(value.reaction,['version','npcs']) || value.reaction.version !== 1) unsupported('generated social checkpoint shape')
+    const expand = <T extends {readonly id:string}>(rows: unknown, baseline: readonly T[]): T[] => {
+      if (!Array.isArray(rows)) unsupported('generated social checkpoint rows')
+      const available = new Map<string,T>()
+      for (const row of rows) {
+        if (!row || typeof row !== 'object' || typeof row.id !== 'string' || available.has(row.id) || !baseline.some(entry => entry.id === row.id)) unsupported('unknown/duplicate generated social checkpoint row')
+        available.set(row.id,row as T)
+      }
+      const expectedOrder = baseline.filter(row=>available.has(row.id)).map(row=>row.id)
+      if (rows.some((row,index)=>row.id !== expectedOrder[index])) unsupported('generated social checkpoint row order')
+      return baseline.map(row => {
+        const candidate = available.get(row.id), generatedRow = active.has(row.id), inactive = generatedRow && !active.get(row.id)
+        if (!candidate) { if (!generatedRow || !inactive && restored !== undefined) unsupported('missing fixed/active social checkpoint row'); return row }
+        if (inactive) { if (restored !== undefined && JSON.stringify(candidate) !== JSON.stringify(row)) unsupported('inactive generated social memory'); return row }
+        return candidate
+      })
+    }
+    const partyValue = { version: 1, leaders: expand(value.party.leaders,baselineParty.leaders), members: expand(value.party.members,baselineParty.members) },
+      reactionValue = { version: 1, npcs: expand(value.reaction.npcs,baselineReaction.npcs) },
+      party = this.party.prepareActorUniverse(declarations.map(row=>({id:row.id,type:'Npc'})),partyValue),
+      reaction = this.reaction.prepareActorUniverse(declarations.map(row=>({id:row.id,type:'Npc',baseReaction:originalSocialInt(originalSocialActor(this.options.catalog,row.sourcePath),'NPC_REACTION_BASE')})),reactionValue),
+      flagsInput = expand(value.flags,baselineFlags)
+    for (const member of party.candidate.members) {
+      if (!targets.has(member.id) && JSON.stringify(member) !== JSON.stringify(baselineParty.members.find(row=>row.id===member.id))) unsupported('checkpoint mutates unreviewed/inactive party actor')
+      if (targets.has(member.id) && member.leaderId !== null && member.leaderId !== this.options.player.id) unsupported('checkpoint follower leader')
+    }
+    for (const leader of party.candidate.leaders) if (leader.id !== this.options.player.id && JSON.stringify(leader) !== JSON.stringify(baselineParty.leaders.find(row=>row.id===leader.id))) unsupported('checkpoint unreviewed follower list')
+    for (const npc of reaction.candidate.npcs) if (!targets.has(npc.id) && JSON.stringify(npc) !== JSON.stringify(baselineReaction.npcs.find(row=>row.id===npc.id))) unsupported('checkpoint unreviewed/inactive reaction')
+    if (restored !== undefined && reaction.candidate.npcs.some(row=>row.slots[0]!.pcId!==null)) unsupported('checkpoint contains open private conversation')
+    const flags = Object.freeze(flagsInput.map((row,index)=>{
+      const baseline=baselineFlags[index]!, mask=(targets.has(row.id)?NPC_MUTABLE:0)|(active.has(row.id)?0x2c0:0)|(checkWield?.has(row.id)?64:0)
+      if (!exactKeys(row,['id','npcFlags','critterFlags2']) || !u32(row.npcFlags) || !u32(row.critterFlags2) || ((row.npcFlags^baseline.npcFlags)&~mask)!==0 ||
+        ((row.critterFlags2^baseline.critterFlags2)&~(targets.has(row.id)?CRITTER_MUTABLE:0))!==0 || checkWield?.has(row.id)&&!!(row.npcFlags&64)!==checkWield.get(row.id)) unsupported('generated social checkpoint flag profile')
+      const member=party.candidate.members.find(member=>member.id===row.id)!
+      if (!!(row.npcFlags&8)!==(member.state==='waiting') || !!(row.npcFlags&32)!==member.jilted || !!(row.npcFlags&1024)!==member.forcedFollower) unsupported('generated social party/flag disagreement')
+      return Object.freeze({...row})
+    }))
+    const current = (after: boolean) => {
+      const compare=(map:ReadonlyMap<string,AuthorityEntity>,entries:readonly(readonly[string,AuthorityEntity])[])=>{const actual=[...map];return actual.length===entries.length&&actual.every(([id,entity],index)=>id===entries[index]![0]&&entity===entries[index]![1]&&map.get(id)===entity)}
+      if (!compare(registry,registryBefore)||!compare(candidateRegistry,registryAfter)||(after?this.options.map.entityManager.entities!==candidateRegistry:this.options.map.entityManager.entities!==registry&&this.options.map.entityManager.entities!==candidateRegistry)) unsupported('generated social registry was superseded')
+      for (const id of this.fixed.sourceById.keys()) this.entity(id)
+      assertions.forEach(check=>check())
+    }
+    const resolve = (id:string):AuthorityEntity => {current(false);if(this.fixed.identities.has(id))return this.entity(id);const entity=entities.get(id);if(!entity)unsupported('missing generated flag entity');return entity}
+    const metadata = prepareExactWrites([[this,'entities',entities],[this,'identities',identities],[this,'reviewed',reviewed],[this,'sourceById',sourceById],[this,'generated',generated],[this,'generatedActive',active],
+      [this,'generatedLineage',lineage],[this,'merchants',merchants],[this,'targets',targets],[this,'initialParty',Object.freeze(baselineParty)],[this,'initialReaction',Object.freeze(baselineReaction)]],()=>current(false),()=>current(true)),
+      flagWrites=this.prepareFlagWrites(flags,resolve), steps:PreparedScriptParticipant[]=[party,reaction,metadata,flagWrites]
+    let applied=0,finished=false,published=false
+    const preflightRollback=()=>{if(published)unsupported('published generated social registration');if(applied===steps.length){current(true);metadata.preflight(true);for(const step of [party,reaction,flagWrites])step.preflightRollback?.()}}
+    return {party:party.candidate,candidateFlags:flags,apply:()=>{if(applied||finished)unsupported('uncommitted or replayed generated social registration');try{if(this.options.map.entityManager.entities!==candidateRegistry)unsupported('uncommitted generated social registry');current(false);for(const step of steps){step.apply();applied++}}catch(error){while(applied)steps[--applied]!.rollback();finished=true;throw error}},
+      preflightRollback,rollback:()=>{preflightRollback();while(applied)steps[--applied]!.rollback();finished=true},discard:()=>{if(applied)unsupported('unreverted generated social registration');finished=true},
+      publish:()=>{if(applied!==steps.length||finished)unsupported('uncommitted generated social publication');preflightRollback();published=true;finished=true}}
   }
   private prepareState(party: PartyMembershipDraft, reaction: OriginalReactionDraft, flags: { id: string; npcFlags: number; critterFlags2: number }[], script: ScriptTransactionDraft, orders: readonly OriginalFollowerOrder[] = []) {
     const candidate = party.snapshot()

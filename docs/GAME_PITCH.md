@@ -1,6 +1,6 @@
 # OpenArcanum: a world of magick, machines and consequences
 
-Current implementation includes [server-owned character creation](CHARACTER_CREATION.md), [world travel](TRAVEL.md), [melee combat](COMBAT.md) and [equipment](EQUIPMENT.md). Checkpoints require schema **24** and rules **v30**. Earlier version references below describe preceding deliveries. M2 remains open for original content parity, full creation inventory/backgrounds, additional recruitment profiles and gameplay rules.
+Current implementation includes [server-owned character creation](CHARACTER_CREATION.md), [world travel](TRAVEL.md), [melee combat](COMBAT.md) and [equipment](EQUIPMENT.md). Checkpoints require schema **25** and rules **v31**. Earlier version references below describe preceding deliveries. M2 remains open for original content parity, full creation inventory/backgrounds, additional recruitment profiles and gameplay rules.
 
 **Product vision and implementation proposal, October 13, 2026.** This describes the game we intend to build. Current development includes the [local Bates Mansion checkpoint](DEVELOPMENT.md) and an [owned inventory workshop](../examples/inventory-workshop/README.md). A finished campaign, co-op game and MMORPG service remain targets.
 
@@ -58,7 +58,7 @@ future work.
 The first [hybrid AI implementation](AI.md) adds an explicitly owned workshop
 patroller. Utility selects patrol, return-to-post or idle; small behavior trees
 retain navigation and waits. The authoritative server owns occupancy and task
-state, now persisted through protocol 7 and schema 24 / rules v30 world checkpoints. The same pre-owned
+state, now persisted through protocol 7 and schema 25 / rules v31 world checkpoints. The same pre-owned
 patroller adds private owner-only Follow, Wait and Patrol orders; companion
 validation passes automated and native Linux checks. The bounded original Sogg profile now supports source recruitment, Follow/Wait, dismissal, temple travel and fresh-host/client restoration on the correct map. Other recruitment profiles, original hostility/perception and full follower combat behavior remain unfinished.
 
@@ -104,12 +104,12 @@ Private item labels now use [system descriptions with identification-aware
 fallback](ITEM_DISPLAY.md). Missing unknown text cannot reveal an identified
 name. The workshop explicitly names its token, keepsake and pebble; module-specific/key names,
 identification services and full examination remain unfinished.
-One manual checkpoint using schema 24 saves position, managed doors, supported
+One manual checkpoint using schema 25 saves position, managed doors, supported
 reciprocal item ownership, the owned quest journal and its XP/level/CP, purchased attributes and ordered history. Current rules
-`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-v30` validate the known owners,
+`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-v31` validate the known owners,
 complete item set, reachable sparse slots and consistent quest/progression states before applying
 a load, including legitimate holes left by Put; unknown original metadata remains untouched. Only the
-current schema 24/rules v30 contract is accepted. Opted-in NPC poses, intentions
+current schema 25/rules v31 contract is accepted. Opted-in NPC poses, intentions
 and execution progress share the saved script clock. An authored key door can restore
 an open pose after the key is put away when the fixed verified attainable key
 universe establishes that state.

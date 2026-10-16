@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type { ScriptTransactionDraft, PreparedScriptParticipant } from '../../shared/scripting/ScriptApi'
+import type { ScriptTransactionDraft } from '../../shared/scripting/ScriptApi'
 import type { StagedOriginalNpcCopy } from './OriginalNpcCopyEcs'
 import { matchesOriginalGeneratorDocument, type OriginalGeneratorsContent } from './OriginalGenerators'
 import type AuthorityScripts from './AuthorityScripts'
@@ -10,7 +10,7 @@ import { authorityEntities, activeAuthorityMap } from './AuthorityWorldScope'
 import { position as at } from './AuthorityTypes'
 import { originalSocialActor, originalSocialInt, originalSocialActorView, type OriginalSocialCatalog } from '../dialogue/OriginalSocialCatalog'
 import { reviewOriginalGaylin } from '../dialogue/OriginalMerchantProfile'
-import { OriginalNpcAiError, type OriginalNpcAiContext, type OriginalNpcAiHost, type OriginalNpcAiRuntime, type OriginalNpcAiSnapshot } from './OriginalNpcAi'
+import { OriginalNpcAiError, type OriginalNpcAiContext, type OriginalNpcAiHost, type OriginalNpcAiRuntime } from './OriginalNpcAi'
 
 export interface AuthorityOriginalNpcAiOptions {
   readonly content: OriginalGeneratorsContent
@@ -25,6 +25,9 @@ export interface AuthorityOriginalNpcAiOptions {
   /** Conservative party relation: true for either a leader or descendants. */
   hasFollowers(entity: AuthorityEntity): boolean
   critterFlags2(entity: AuthorityEntity): number
+  /** One saved social ledger serves both live and pending invocation state. */
+  readNpcFlags(graph: StagedOriginalNpcCopy, draft?: ScriptTransactionDraft): number
+  stageNpcFlags(graph: StagedOriginalNpcCopy, before: number, after: number, draft: ScriptTransactionDraft): void
   /** Actual current reaction, including saved memory/current PC stats. Must
    * support a draft-free commit preflight after the script draft is revoked. */
   pcReaction(graph: StagedOriginalNpcCopy, draft?: ScriptTransactionDraft): number
@@ -76,7 +79,9 @@ export default class AuthorityOriginalNpcAi {
     const entity = this.lineage(graph, false); this.pristine(graph)
     const life = this.options.lifecycle(entity), critterFlags = flags(entity.critter)
     check(Object.values(life).every(value => typeof value === 'boolean'), 'lifecycle', 'host lifecycle must be explicit')
-    return { npcFlags: npcFlags(entity), lifecycle: { ...life, off: draft ? draft.objectIsOff(entity.sourcePath) : entity.scriptOff ?? entity.base.flags.has('Off'),
+    const savedFlags = this.options.readNpcFlags(graph, draft)
+    check(integer(savedFlags) && (savedFlags & ~0x2c0) === 0x700002 && (draft || savedFlags === npcFlags(entity)), 'npc-flags', 'social ledger and physical copied flags differ')
+    return { npcFlags: savedFlags, lifecycle: { ...life, off: draft ? draft.objectIsOff(entity.sourcePath) : entity.scriptOff ?? entity.base.flags.has('Off'),
       dontDraw: entity.base.flags.has('DontDraw'), stoned: entity.base.flags.has('Stoned') || entity.spell?.flags.has('Stoned') === true,
       sleeping: critterFlags.includes('Sleeping') } }
   }
@@ -85,21 +90,6 @@ export default class AuthorityOriginalNpcAi {
     check(clockGameMs === this.options.scripts.clockMs && this.options.calendar.snapshot().clockGameMs === clockGameMs, 'calendar', 'calendar/script/AI clocks disagree')
     return { ...this.runtime(graph), clockGameMs, hour: this.options.calendar.hour(), sameMap: activeAuthorityMap(this.options.map) === entity.map,
       nearestDistance: player.map === entity.map ? distance(entity, player) : null, regionPolicy: 'server-loaded-region-v1' }
-  }
-  prepareNpcFlags(graph: StagedOriginalNpcCopy, before: number, after: number): PreparedScriptParticipant {
-    const entity = this.lineage(graph, false), component = entity.npc!, value = component.flags as unknown as { _set: Set<string> }, original = value._set,
-      descriptor = Object.getOwnPropertyDescriptor(value, '_set'), ordered = [...original]
-    check(npcFlags(entity) === before && integer(after) && (after & ~0x2c0) === 0x700002 && descriptor && 'value' in descriptor && descriptor.value === original,
-      'npc-flags', 'flag identity or native mask changed')
-    const replacement = new Set([...npcBits].filter(([, bit]) => !!(after & bit)).map(([name]) => name))
-    let applied = false, finished = false
-    const current = (next: boolean) => {
-      this.lineage(graph)
-      check(entity.npc === component && component.flags === value as unknown && same(Object.getOwnPropertyDescriptor(value, '_set'), { ...descriptor, value: next ? replacement : original }) &&
-        value._set === (next ? replacement : original) && same([...original], ordered) && same([...replacement], [...npcBits].filter(([, bit]) => !!(after & bit)).map(([name]) => name)), 'npc-flags', 'superseded Flags set/descriptor/content')
-    }
-    return { apply: () => { check(!applied && !finished, 'npc-flags', 'replayed flag participant'); current(false); Object.defineProperty(value, '_set', { ...descriptor, value: replacement }); applied = true },
-      preflightRollback: () => current(applied), rollback: () => { if (applied) { current(true); Object.defineProperty(value, '_set', descriptor); applied = false }; finished = true } }
   }
   host(graph: StagedOriginalNpcCopy, draft: ScriptTransactionDraft): OriginalNpcAiHost {
     const entity = this.lineage(graph); this.pristine(graph)
@@ -123,7 +113,7 @@ export default class AuthorityOriginalNpcAi {
     }
     const available = (target: AuthorityEntity) => !target.base.flags.hasAny(['Destroyed', 'Inventory']) && !draft.objectIsOff(target.sourcePath)
     return {
-      assertCurrent: (expected: OriginalNpcAiSnapshot) => {
+      assertCurrent: () => {
         this.lineage(graph)
         check(this.options.map.entityManager.entities === registry && registry.size === registryEntries.length && [...registry].every(([id, target], index) => registryEntries[index]![0] === id && registryEntries[index]![1] === target), 'current-world', 'entity registry/order changed')
         const currentCensus = census(); check(currentCensus.length === baseline.length && currentCensus.every(([target, signature], index) => target === baseline[index]![0] && signature === baseline[index]![1]), 'current-world', 'negative/positive query census changed')
@@ -131,7 +121,7 @@ export default class AuthorityOriginalNpcAi {
         if (queriedPcReaction !== null) check(this.options.pcReaction(graph) === queriedPcReaction, 'current-context', 'queried PC derived reaction changed')
         if (expectedOff) for (const [target, off] of expectedOff) check((target.scriptOff ?? target.base.flags.has('Off')) === off, 'current-world', 'queried staged Off state changed')
         check(entity.base === component.base && entity.npc === component.npc && entity.critter === component.critter && entity.visual === component.visual && entity.spell === component.spell &&
-          this.physical(entity) === physical && npcFlags(entity) === expected.npcFlags, 'current-source', 'NPC physical/component state changed')
+          this.physical(entity) === physical, 'current-source', 'NPC physical/component state changed')
         for (const [target,before] of targetInputs) check(facts(target)===before, 'current-world', 'queried target lifecycle/navigation/party/flags2 inputs changed')
         for (const permission of permissions) check(permission(), 'check-wield', 'selected source item permission fields changed')
         for (const [target, before] of witnesses) check(this.options.map.entityManager.entities.get(target.id) === target && this.physical(target, true) === before, 'current-world', 'queried world object changed')
@@ -205,7 +195,12 @@ export default class AuthorityOriginalNpcAi {
         check(!nearby.some(target => target.item || target.base.type === 'Container' && target.base.prototype === 3043), 'pickup-scan', 'native ground-item/basic3023 fallback may create Pickup goal')
       },
       random: (min, max) => draft.random(min, max),
-      prepareNpcFlags: (before, after) => { seal(); return this.prepareNpcFlags(graph, before, after) },
+      prepareNpcFlags: (before, after) => {
+        seal(); this.options.stageNpcFlags(graph, before, after, draft)
+        // Social finalization enlists the sole reversible physical flag writer.
+        // This kernel's participant owns only its callback schedule.
+        return { apply() {}, rollback() {} }
+      },
     }
   }
   private pristine(graph: StagedOriginalNpcCopy): void {

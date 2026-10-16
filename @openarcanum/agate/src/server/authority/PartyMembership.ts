@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { prepareExactWrites } from './InventoryOwnership'
+import type { PreparedScriptParticipant } from '../../shared/scripting/ScriptApi'
 import { exactKeys, integer, failure, type Failure, type Transaction } from './AuthorityTypes'
 
 /** Original ai_check_follow return identities. Admission has no side effects. */
@@ -168,11 +170,12 @@ const WAIT_DURATIONS_GAME_MS: readonly number[] = Object.freeze([0, 900000, 7200
  * snapshots; they never replace NPC objects, move actors, or touch ECS flags.
  * The caller stages those effects with this transition and rolls both back. */
 export default class PartyMembership {
-  private readonly actors: ReadonlyMap<string, 'Pc' | 'Npc'>
-  private readonly ids: readonly string[]
-  private readonly npcIds: readonly string[]
+  private actors: ReadonlyMap<string, 'Pc' | 'Npc'>
+  private ids: readonly string[]
+  private npcIds: readonly string[]
   private state: PartySnapshot
   private generation = 0
+  private readonly fixedActors: readonly PartyActorDefinition[]
 
   constructor(actors: readonly PartyActorDefinition[], initial?: unknown) {
     if (!Array.isArray(actors) || !actors.length || actors.length > 65536) invalid('actor registry')
@@ -182,10 +185,37 @@ export default class PartyMembership {
       registry.set(actor.id, actor.type)
     }
     this.actors = registry
+    this.fixedActors = Object.freeze(actors.map(actor => Object.freeze({ ...actor })))
     this.ids = Object.freeze([...registry.keys()].sort())
     this.npcIds = Object.freeze(this.ids.filter(id => registry.get(id) === 'Npc'))
     this.state = this.readSnapshot(initial ?? { version: 1, leaders: this.ids.map(id => ({ id, followers: [] })),
       members: this.npcIds.map(id => ({ id, leaderId: null, state: 'unaffiliated', forcedFollower: false, jilted: false, waitDeadlineGameMs: null })) })
+  }
+  /** Complete additional NPC universe. Fixed actors and their state survive;
+   * callers supply source baselines for inactive generated rows on restore. */
+  prepareActorUniverse(additional: readonly PartyActorDefinition[], value?: unknown): PreparedPartyTransition & PreparedScriptParticipant {
+    if (!Array.isArray(additional) || additional.length + this.fixedActors.length > 65536) invalid('additional actor registry')
+    const actors = new Map(this.fixedActors.map(actor => [actor.id, actor.type] as const))
+    for (const actor of additional) {
+      if (!exactKeys(actor, ['id', 'type']) || !validId(actor.id) || actor.type !== 'Npc' || actors.has(actor.id)) invalid('additional actor registry')
+      actors.set(actor.id, 'Npc')
+    }
+    const ids = Object.freeze([...actors.keys()].sort()), npcIds = Object.freeze(ids.filter(id => actors.get(id) === 'Npc')), before = this.state
+    const candidate = this.readSnapshot(value ?? { version: 1,
+      leaders: ids.map(id => before.leaders.find(row => row.id === id) ?? { id, followers: [] }),
+      members: npcIds.map(id => before.members.find(row => row.id === id) ?? { id, leaderId: null, state: 'unaffiliated', forcedFollower: false, jilted: false, waitDeadlineGameMs: null }),
+    }, actors, ids, npcIds)
+    const generation = this.generation
+    const writes = prepareExactWrites([[this, 'actors', actors], [this, 'ids', ids], [this, 'npcIds', npcIds], [this, 'state', candidate], [this, 'generation', generation + 1]], () => {}, () => {})
+    let applied = false, finished = false, published = false
+    const preflightRollback = () => { if (published) invalid('published actor universe'); if (applied) writes.preflight(true) }
+    return Object.freeze({ before, candidate, changed: JSON.stringify(before) !== JSON.stringify(candidate), effects: Object.freeze([]),
+      apply: () => { if (applied || finished) invalid('replayed actor universe'); try { writes.preflight(false); writes.apply(); applied = true } catch (error) { finished = true; throw error } },
+      preflightRollback,
+      rollback: () => { preflightRollback(); if (applied) { writes.rollback(); this.generation = generation + 2; applied = false }; finished = true },
+      discard: () => { if (applied) invalid('unreverted actor universe'); finished = true },
+      publish: () => { if (!applied || finished) invalid('uncommitted actor universe'); writes.preflight(true); published = true; finished = true },
+    })
   }
   snapshot(): PartySnapshot { return this.state }
   member(npcId: string): PartyMember | null { return this.state.members.find(row => row.id === npcId) ?? null }
@@ -360,24 +390,24 @@ export default class PartyMembership {
         this.state = before; this.generation++; applied = false
       } })
   }
-  private readSnapshot(value: unknown): PartySnapshot {
+  private readSnapshot(value: unknown, actors = this.actors, ids = this.ids, npcIds = this.npcIds): PartySnapshot {
     if (!exactKeys(value, ['version', 'leaders', 'members']) || value.version !== 1 || !Array.isArray(value.leaders) ||
-      !Array.isArray(value.members) || value.leaders.length !== this.ids.length || value.members.length !== this.npcIds.length) invalid('checkpoint')
+      !Array.isArray(value.members) || value.leaders.length !== ids.length || value.members.length !== npcIds.length) invalid('checkpoint')
     const leaders: PartyLeader[] = [], members: PartyMember[] = [], following = new Map<string, string>()
     for (let index = 0; index < value.leaders.length; index++) {
       const row: unknown = value.leaders[index]
-      if (!exactKeys(row, ['id', 'followers']) || row.id !== this.ids[index] || !Array.isArray(row.followers) || row.followers.length > this.npcIds.length) invalid('checkpoint leader')
+      if (!exactKeys(row, ['id', 'followers']) || row.id !== ids[index] || !Array.isArray(row.followers) || row.followers.length > npcIds.length) invalid('checkpoint leader')
       const followers: string[] = []
       for (const id of row.followers) {
-        if (!validId(id) || this.actors.get(id) !== 'Npc' || id === row.id || following.has(id)) invalid('checkpoint follower')
+        if (!validId(id) || actors.get(id) !== 'Npc' || id === row.id || following.has(id)) invalid('checkpoint follower')
         following.set(id, row.id); followers.push(id)
       }
       leaders.push(Object.freeze({ id: row.id, followers: Object.freeze(followers) }))
     }
     for (let index = 0; index < value.members.length; index++) {
       const row: unknown = value.members[index]
-      if (!exactKeys(row, ['id', 'leaderId', 'state', 'forcedFollower', 'jilted', 'waitDeadlineGameMs']) || row.id !== this.npcIds[index] ||
-        (row.leaderId !== null && (!validId(row.leaderId) || !this.actors.has(row.leaderId) || row.leaderId === row.id)) ||
+      if (!exactKeys(row, ['id', 'leaderId', 'state', 'forcedFollower', 'jilted', 'waitDeadlineGameMs']) || row.id !== npcIds[index] ||
+        (row.leaderId !== null && (!validId(row.leaderId) || !actors.has(row.leaderId) || row.leaderId === row.id)) ||
         !['unaffiliated', 'following', 'waiting'].includes(row.state as string) || typeof row.forcedFollower !== 'boolean' || typeof row.jilted !== 'boolean' ||
         (row.waitDeadlineGameMs !== null && !gameTime(row.waitDeadlineGameMs))) invalid('checkpoint member')
       if (row.state === 'following' ? row.leaderId === null || following.get(row.id) !== row.leaderId || row.waitDeadlineGameMs !== null || row.jilted : following.has(row.id)) invalid('checkpoint reciprocal membership')

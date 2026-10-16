@@ -135,8 +135,8 @@ Commands preflight equipment bindings before mutation; private reads and save
 validation remain strict. A changed weapon component cannot result in a failed
 Take All response after the items were already transferred.
 
-Current checkpoint **schema 24**, rules
-`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-v30`, saves all
+Current checkpoint **schema 25**, rules
+`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-v31`, saves all
 nine slots and stance with ownership, character build, scripts and AI. Restore
 validates the entire candidate: every equipped identity must belong to the
 candidate character inventory, fit the slot, appear once and satisfy handedness.

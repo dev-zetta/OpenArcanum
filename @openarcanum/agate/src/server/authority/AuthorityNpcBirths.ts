@@ -13,10 +13,12 @@ import type { AuthorityEntity, AuthorityMap, OwnWrite } from './AuthorityTypes'
 import { exactKeys, integer, position } from './AuthorityTypes'
 import type { OriginalGeneratorsContent } from './OriginalGenerators'
 import OriginalNpcAi, { type OriginalNpcAiSnapshot, type OriginalNpcAiContext, type OriginalNpcAiHost, type OriginalNpcAiRuntime } from './OriginalNpcAi'
+import type OriginalConversationState from './OriginalConversationState'
+import type { OriginalSocialGeneratedUniverse } from './OriginalConversationState'
 
 interface RetainedBirth { readonly birth: OriginalGeneratorBirth; readonly graph: StagedOriginalNpcCopy; readonly active: boolean; readonly ai: OriginalNpcAi | null }
 export interface NpcBirthSnapshot {
-  readonly version: 2
+  readonly version: 3
   readonly generator: OriginalGeneratorSnapshot
   readonly retained: readonly { readonly birth: OriginalGeneratorBirth; readonly active: boolean; readonly ai: OriginalNpcAiSnapshot | null }[]
 }
@@ -24,7 +26,6 @@ export interface OriginalNpcAiWorld {
   runtime(graph: StagedOriginalNpcCopy, draft?: ScriptTransactionDraft): OriginalNpcAiRuntime
   context(graph: StagedOriginalNpcCopy, clockGameMs: number): OriginalNpcAiContext
   host(graph: StagedOriginalNpcCopy, draft: ScriptTransactionDraft): OriginalNpcAiHost
-  prepareNpcFlags(graph: StagedOriginalNpcCopy, before: number, after: number): PreparedScriptParticipant
 }
 export interface NpcBirthOptions {
   readonly content: Pick<OriginalGeneratorsContent, 'copySource' | 'definition' | 'templateHash' | 'birthTileWading'>
@@ -37,6 +38,7 @@ export interface NpcBirthOptions {
   readonly clockGameMs: number
   readonly nearestDistance: number | null
   readonly originalAi?: OriginalNpcAiWorld
+  readonly social?: Pick<OriginalConversationState, 'prepareGeneratedRegistration' | 'readFlags'>
   reviewSource(): boolean
 }
 export interface PreparedNpcBirthResources {
@@ -50,6 +52,7 @@ export interface PreparedNpcBirthWorld extends PreparedScriptParticipant {
   readonly aiRegistry: ReturnType<typeof reviewGeneratedAiRegistry>
   readonly entities: ReadonlyMap<string, Entity>
   readonly off: Readonly<Record<string, boolean>>
+  readonly socialUniverse: OriginalSocialGeneratedUniverse
   assertApplied(): void
   discard(): void
 }
@@ -76,7 +79,7 @@ export default class AuthorityNpcBirths {
   }
   snapshot(): NpcBirthSnapshot {
     this.assertCurrent()
-    return { version: 2, generator: this.generator.snapshot(), retained: [...this.retained.values()].map(row => ({ birth: copy(row.birth), active: row.active, ai: row.ai?.snapshot() ?? null })) }
+    return { version: 3, generator: this.generator.snapshot(), retained: [...this.retained.values()].map(row => ({ birth: copy(row.birth), active: row.active, ai: row.ai?.snapshot() ?? null })) }
   }
   projection() {
     this.assertCurrent()
@@ -115,24 +118,26 @@ export default class AuthorityNpcBirths {
       const sectors = new AuthoritySectorPlacement()
       let world: PreparedNpcBirthWorld | undefined
       let scripts: ReturnType<AuthorityScripts['prepareGeneratedRegistration']> | undefined
+      let social: ReturnType<OriginalConversationState['prepareGeneratedRegistration']> | undefined
       try {
         const registration = this.options.manager.prepareStagedEntities(resources.allocations)
         world = resources.prepare(registration, sectors)
         const ownership = this.options.ownership.validateCheckpoint(world.universe.initialSnapshot, sectors, world.universe)
         scripts = this.options.scripts.prepareGeneratedRegistration(world.scripts)
+        social = this.options.social?.prepareGeneratedRegistration(world.socialUniverse)
         const placement = sectors.prepare()
         let applied = 0, published = false
-        const steps = [registration, ownership, placement, world, scripts]
-        const preflight = () => { registration.preflight(); ownership.preflight(true); placement.preflight(true); world!.preflightRollback?.(); scripts!.preflightRollback() }
+        const steps = [registration, ownership, placement, world, scripts, ...(social ? [social] : [])]
+        const preflight = () => { registration.preflight(); ownership.preflight(true); placement.preflight(true); world!.preflightRollback?.(); scripts!.preflightRollback(); social?.preflightRollback?.() }
         const rollback = () => { if (published) fail('published birth cannot roll back'); if (applied === steps.length) preflight(); while (applied) steps[--applied]!.rollback() }
         return {
           apply: () => { try { for (const step of steps) { step.apply(); applied++ }; world!.assertApplied() } catch (error) { rollback(); throw error } },
           assertApplied: () => { if (applied !== steps.length) fail('incomplete birth'); world!.assertApplied(); this.options.ownership.validateCurrent() },
           preflightRollback: preflight, rollback,
-          publish: () => { preflight(); published = true; world!.publish?.(); scripts!.publish(); registration.publish() },
-          discard: () => { if (applied && !published) fail('unreverted birth'); if (!published) { scripts!.discard(); resources.discard() } },
+          publish: () => { preflight(); published = true; world!.publish?.(); scripts!.publish(); social?.publish?.(); registration.publish() },
+          discard: () => { if (applied && !published) fail('unreverted birth'); if (!published) { social?.discard?.(); scripts!.discard(); resources.discard() } },
         }
-      } catch (error) { scripts?.discard(); resources.discard(); throw error }
+      } catch (error) { social?.discard?.(); scripts?.discard(); resources.discard(); throw error }
     } })
     if (!prepared) return changed
     try { prepared.apply() } catch (error) { prepared.discard(); throw error }
@@ -141,7 +146,7 @@ export default class AuthorityNpcBirths {
     return changed || prepared.birth !== null
   }
   stageRestore(value: unknown, clockGameMs: number): PreparedNpcBirthResources {
-    if (!exactKeys(value, ['version', 'generator', 'retained']) || value.version !== 2 || !Array.isArray(value.retained)) fail('checkpoint envelope')
+    if (!exactKeys(value, ['version', 'generator', 'retained']) || value.version !== 3 || !Array.isArray(value.retained)) fail('checkpoint envelope')
     const generator = this.generator.validateCheckpoint(value.generator, clockGameMs)
     const rows: NpcBirthSnapshot['retained'][number][] = []
     for (const row of value.retained) {
@@ -176,7 +181,6 @@ export default class AuthorityNpcBirths {
     return this.options.originalAi ? new OriginalNpcAi({ contentIdentity: this.options.content.definition.contentIdentity,
       objectId: birth.id, sourceId: birth.sourceId, profile: 'source-gaylin79-330-66' }, {
       clockGameMs: birth.createdAtGameMs, nextDueGameMs: birth.initialAiDueGameMs,
-      npcFlags: (this.options.content.definition.npcFlags & ~0x80000) | 0x100000,
     }) : null
   }
   private assertCurrent(): void {
@@ -186,7 +190,8 @@ export default class AuthorityNpcBirths {
     for (const [id, row] of this.retained) {
       row.graph.assertLineage()
       if (row.active !== active.has(id) || !row.active && row.graph.npc.scriptOff !== true) fail('retained activation partition changed')
-      if (!!row.ai !== !!this.options.originalAi || row.ai && this.options.originalAi!.runtime(row.graph).npcFlags !== row.ai.snapshot().npcFlags) fail('retained original AI flags changed')
+      if (!!row.ai !== !!this.options.originalAi) fail('retained original AI service changed')
+      this.options.social?.readFlags(id)
     }
     if ([...active].some(id => !this.retained.has(id))) fail('active birth was omitted')
   }
@@ -195,13 +200,11 @@ export default class AuthorityNpcBirths {
     this.assertCurrent()
     const previous = this.retained, next = new Map<string, RetainedBirth>(), allocations: StagedOriginalNpcCopy['allocations'][number][] = [], staged: StagedOriginalNpcCopy[] = [], stagedAi: OriginalNpcAi[] = []
     const active = new Set(generator.births.map(row => row.id))
-    const flagParticipants: PreparedScriptParticipant[] = []
     this.pending = true
     let consumed = false, discarded = false, worldApplied = false
     const discard = () => {
       if (discarded) return
       if (worldApplied) fail('roll back an applied world before disposing its resources')
-      for (const participant of flagParticipants) participant.discard?.()
       for (const ai of stagedAi) ai.dispose()
       for (const graph of [...staged].reverse()) graph.discard()
       discarded = true; this.pending = false; this.cancelPending = null
@@ -263,23 +266,29 @@ export default class AuthorityNpcBirths {
           for (const [tile, types] of buckets) for (const [type, bucket] of types) writes.push([tile, type, bucket])
           for (const row of next.values()) if (!row.active) writes.push([row.graph.npc, 'scriptOff', true])
           const metadata = prepareExactWrites(writes, check, check)
-          for (const row of next.values()) if (row.ai) flagParticipants.push(this.options.originalAi!.prepareNpcFlags(row.graph,
-            this.options.originalAi!.runtime(row.graph).npcFlags, row.ai.snapshot().npcFlags))
-          const flags = flagParticipants
           const objects = [...next.values()].filter(row => row.active).flatMap(row => row.graph.objects), attachments = [...next.values()].filter(row => row.active).flatMap(row => row.graph.attachments)
           const scriptObjects: GeneratedScriptObjects = { objects: objects as unknown as AuthorityEntity[], attachments, entityRegistry: registry as unknown as ReadonlyMap<string, AuthorityEntity> }
           const aiRegistry = reviewGeneratedAiRegistry(registry, [...next.values()].map(row => row.graph))
           const off = Object.freeze(Object.fromEntries([...next.values()].filter(row => !row.active).map(row => [row.birth.id, true])))
-          let applied = false, published = false, appliedFlags = 0
-          const preflight = () => { metadata.preflight(true); for (const participant of flags) participant.preflightRollback?.() }
-          return { universe, scripts: scriptObjects, aiRegistry, entities: registry, off,
-            apply: () => { if (this.options.manager.entities !== registry) fail('common registry is not committed'); metadata.apply()
-              try { for (const participant of flags) { appliedFlags++; participant.apply() }; applied = true; worldApplied = true }
-              catch (error) { while (appliedFlags) flags[--appliedFlags]!.rollback(); metadata.rollback(); throw error } },
+          const actors = Object.freeze([...next.values()].map(row => Object.freeze({ sourcePath: row.birth.sourceId, id: row.birth.id, active: row.active })))
+          const socialUniverse: OriginalSocialGeneratedUniverse = { actors, entityRegistry: registry as unknown as ReadonlyMap<string, AuthorityEntity>,
+            assertLineage: (actor, entity) => {
+              const row = next.get(actor.id)
+              if (!row || row.birth.sourceId !== actor.sourcePath || row.active !== actor.active || row.graph.npc !== entity as unknown) fail('generated social lineage changed')
+              // During preparation new copies exist only in the candidate.
+              // Later Gold allocations may replace the live registry; never
+              // keep validating their child identities against an old Map.
+              const live = this.options.manager.entities as ReadonlyMap<string, Entity>
+              row.graph.assertLineage(live.get(row.graph.npc.id) === row.graph.npc ? live : registry)
+            } }
+          let applied = false, published = false
+          const preflight = () => { metadata.preflight(true) }
+          return { universe, scripts: scriptObjects, aiRegistry, entities: registry, off, socialUniverse,
+            apply: () => { if (this.options.manager.entities !== registry) fail('common registry is not committed'); metadata.apply(); applied = true; worldApplied = true },
             preflightRollback: () => { if (!applied || published) fail('world is not reversible'); preflight() },
-            rollback: () => { if (published) fail('published world cannot roll back'); if (applied) { preflight(); while (appliedFlags) flags[--appliedFlags]!.rollback(); metadata.rollback(); applied = false; worldApplied = false } },
+            rollback: () => { if (published) fail('published world cannot roll back'); if (applied) { preflight(); metadata.rollback(); applied = false; worldApplied = false } },
             publish: () => { if (!applied || published) fail('world is not committed'); preflight(); published = true; this.pending = false; this.cancelPending = null
-              for (const participant of flags) participant.publish?.(); for (const row of previous.values()) row.ai?.dispose() },
+              for (const row of previous.values()) row.ai?.dispose() },
             assertApplied: () => { if (!applied || this.retained !== next || this.options.manager.entities !== registry) fail('incomplete world birth'); preflight(); check() },
             discard: () => { if (applied) fail('unreverted world'); discard() },
           }

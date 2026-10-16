@@ -128,7 +128,7 @@ repair null values. The converter preserves omitted and explicit null fields;
 explicit handles resolve through the original object/ownership graph. Invalid
 or contradictory references reject under the import policy.
 
-Checkpoint schema24/rules v30 stores currency births, quantities, cached handles
+Checkpoint schema25/rules v31 stores currency births, quantities, cached handles
 and an allocator alongside the sole ownership parent/list/tombstone partition.
 Its immutable `originalStartup` marker records opt-in initialization provenance;
 restoration validates it and never grants starting money or clothing again.

@@ -88,7 +88,7 @@ Immediate references remain valid views of a tombstone. Extra/player fields in
 the authored scheduler are not original type4 object parameters and are retained.
 There is no second destruction map in ScriptSnapshot.
 
-Current saves require checkpoint **24**, rules **v30**, and matching content.
+Current saves require checkpoint **25**, rules **v31**, and matching content.
 The complete ownership universe partitions into owned, ground and destroyed
 items. Saved tombstones retain captured map/position; live and consumed saves
 restore in both directions, including a fresh host. Incomplete/duplicate/unknown

@@ -71,7 +71,7 @@ async function fixture(withOriginalAi = false) {
   const runtime = (graph: any, draft?: import('../dist-types/shared/scripting/ScriptApi').ScriptTransactionDraft & { objectIsOff(id: string): boolean }) => ({ npcFlags: readFlags(graph),
     lifecycle: { dead: false, turnBased: false, off: draft ? draft.objectIsOff(graph.npc.id) : (graph.npc.scriptOff ?? graph.npc.base.flags.has('Off')), dontDraw: false,
       stoned: false, unconscious: false, dialogue: false, busy: false, sleeping: false } })
-  const prepareFlags = (graph: any, before: number, after: number) => {
+  const preparePhysicalFlags = (graph: any, before: number, after: number) => {
     const flags = graph.npc.npc.flags, descriptor = Object.getOwnPropertyDescriptor(flags, '_set')!, previous = descriptor.value as Set<string>, contents = [...previous]
     const next = new Set(Object.entries(flagBits).filter(([, bit]) => (after & bit) !== 0).map(([name]) => name)), nextContents = [...next]
     let applied = false
@@ -79,13 +79,71 @@ async function fixture(withOriginalAi = false) {
     return { apply() { check(false); Object.defineProperty(flags, '_set', { ...descriptor, value: next }); applied = true },
       preflightRollback() { check(applied) }, rollback() { if (applied) { check(true); Object.defineProperty(flags, '_set', descriptor); applied = false } }, discard() {} }
   }
-  const originalAi = { runtime, prepareNpcFlags: prepareFlags,
+  // This independently authored social host owns flag truth and save data.
+  // The AI snapshot only owns scheduling. Registration/restoration receives
+  // the same candidate registry as ownership/scripts, never live-only lookup.
+  type SocialRow = { id: string; active: boolean; npcFlags: number }
+  let socialRows = new Map<string, SocialRow>()
+  const baselineFlags = 0x700042
+  const prepareSocial = (next: Map<string, SocialRow>, registry: Map<string, any>, lineage?: () => void) => {
+    const previous = socialRows, previousRows = [...previous], nextRows = [...next]
+    const writes = [...next.values()].map(row => {
+      const npc = registry.get(row.id); assert.ok(npc, 'social uses the exact candidate NPC')
+      return preparePhysicalFlags({ npc }, readFlags({ npc }), row.npcFlags)
+    })
+    let applied = 0, committed = false, published = false
+    const check = (after: boolean) => {
+      assert.equal(socialRows, after ? next : previous)
+      assert.deepEqual([...previous], previousRows); assert.deepEqual([...next], nextRows)
+      assert.equal(manager.entities, registry, 'social changes follow common registration')
+      lineage?.()
+    }
+    const preflight = () => { check(committed); for (const write of writes) write.preflightRollback() }
+    return { apply() { check(false); try { for (const write of writes) { write.apply(); applied++ }; socialRows = next; committed = true } catch (error) { while (applied) writes[--applied]!.rollback(); throw error } },
+      preflightRollback: preflight,
+      rollback() { if (published) throw new Error('published owned social'); preflight(); while (applied) writes[--applied]!.rollback(); socialRows = previous; committed = false },
+      publish() { assert.equal(committed, true); preflight(); published = true }, discard() { assert.equal(committed, false) } }
+  }
+  const socialUniverse = (universe: any, saved?: any) => {
+    assert.ok(universe.entityRegistry instanceof Map)
+    const restored = saved === undefined ? undefined : new Map<string, SocialRow>(saved.flags.map((row: SocialRow) => [row.id, row]))
+    if (restored) assert.equal(restored.size, saved.flags.length)
+    const next = new Map<string, SocialRow>()
+    for (const actor of universe.actors) {
+      const existing = restored?.get(actor.id), previous = socialRows.get(actor.id)
+      if (restored && actor.active) assert.ok(existing, 'active copy must have saved social flags')
+      if (existing) assert.equal(existing.active, actor.active)
+      const npcFlags = restored ? existing?.npcFlags ?? baselineFlags : actor.active && previous?.active ? previous.npcFlags : baselineFlags
+      assert.equal((npcFlags & ~0x2c0) >>> 0, 0x700002)
+      if (!actor.active) assert.equal(npcFlags, baselineFlags, 'inactive future social state resets to source birth flags')
+      next.set(actor.id, { id: actor.id, active: actor.active, npcFlags })
+    }
+    for (const id of restored?.keys() ?? []) assert.ok(next.has(id), 'saved social identity must belong to candidate universe')
+    return prepareSocial(next, universe.entityRegistry, () => {
+      for (const actor of universe.actors) universe.assertLineage(actor, universe.entityRegistry.get(actor.id))
+    })
+  }
+  const social = { snapshot: () => ({ version: 1, flags: structuredClone([...socialRows.values()]) }),
+    readFlags(id: string) {
+      const row = socialRows.get(id), npc = manager.entities.get(id); assert.ok(row); assert.ok(npc)
+      assert.equal(readFlags({ npc }), row.npcFlags, 'owned social physical flag projection changed')
+      return { npcFlags: row.npcFlags, critterFlags2: 0 }
+    },
+    prepareGeneratedRegistration: (universe: any) => socialUniverse(universe),
+    prepareRestore(saved: any, universe: any) { assert.equal(saved.version, 1); return socialUniverse(universe, saved) },
+    prepareFlags(graph: any, before: number, after: number) {
+      const row = socialRows.get(graph.npc.id); assert.ok(row?.active); assert.equal(row.npcFlags, before)
+      return prepareSocial(new Map(socialRows).set(row.id, { ...row, npcFlags: after }), manager.entities)
+    },
+    assertCurrent(graph: any) { const row = socialRows.get(graph.npc.id); assert.ok(row?.active); assert.equal(readFlags(graph), row.npcFlags) },
+  }
+  const originalAi = { runtime,
     context(graph: any, clockGameMs: number) { return { ...runtime(graph), clockGameMs, hour: aiControl.hour, nearestDistance: aiControl.distance, sameMap: true, regionPolicy: 'server-loaded-region-v1' } },
     host(graph: any, draft: import('../dist-types/shared/scripting/ScriptApi').ScriptTransactionDraft & { objectIsOff(id: string): boolean }) {
-      return { assertCurrent(expected: { npcFlags: number }) { assert.equal(readFlags(graph), expected.npcFlags) },
+      return { assertCurrent() { social.assertCurrent(graph) },
         heartbeat() { aiControl.events.push('heartbeat'); return draft.invoke({ scriptId: 'owned:npc-heartbeat', attacheeId: graph.npc.id }) },
         readRuntime() { return runtime(graph, draft) }, random(min: number, max: number) { aiControl.draws.push([min, max]); return draft.random(min, max) },
-        prepareNpcFlags(before: number, after: number) { return prepareFlags(graph, before, after) },
+        prepareNpcFlags(before: number, after: number) { return social.prepareFlags(graph, before, after) },
         ...Object.fromEntries(['assertFarIdle', 'assertCheckWieldUnchanged', 'assertHealthyNoFollowers', 'assertPeacefulTargets', 'assertStandpoint', 'assertNoBed', 'assertNoAutoAnimates', 'assertNoOverlap', 'assertNoPickup'].map(name => [name, () => { aiControl.events.push(name) }])) }
     },
   }
@@ -98,21 +156,21 @@ async function fixture(withOriginalAi = false) {
     }, where)
   }
   const service = new api.AuthorityNpcBirths({ content, map, manager, npc: entities[0], children: entities.slice(1), ownership, scripts, clockGameMs: 0, nearestDistance: 0,
-    ...(withOriginalAi ? { originalAi } : {}), reviewSource: () => reviewed })
+    social, ...(withOriginalAi ? { originalAi } : {}), reviewSource: () => reviewed })
   manager.messenger.listenTo(api.Manager.ENTITY_CREATED, (entity: any) => notifications.push(entity))
   const context = (clockGameMs = 250, extra: any = {}) => ({ clockGameMs, nearestDistance: 0, day: true, generatorDisabled: false, sourceRect: { x: 50, y: 50, width: 10, height: 20 }, viewports: [{ x: 100, y: 100, width: 50, height: 50 }], visibility: 'original-single-viewport', ...extra })
-  const snapshot = () => ({ births: service.snapshot(), ownership: ownership.checkpointStates(), scripts: scripts.snapshot() })
+  const snapshot = () => ({ births: service.snapshot(), ownership: ownership.checkpointStates(), scripts: scripts.snapshot(), social: social.snapshot() })
   const restore = (saved: any, clockGameMs = 250, extra: any[] = []) => {
     const resources = service.stageRestore(saved.births, clockGameMs), parent = extra.length ? manager.prepareStagedEntities(extra) : undefined
     const registration = manager.prepareStagedEntities(resources.allocations, parent), sectorsDraft = new api.AuthoritySectorPlacement(), world = resources.prepare(registration, sectorsDraft)
-    const inventory = ownership.validateCheckpoint(saved.ownership, sectorsDraft, world.universe), sourceScripts = scripts.prepareRestore(saved.scripts, undefined, world.scripts), sectors = sectorsDraft.prepare()
-    const steps = [registration, inventory, sectors, world, { apply: () => scripts.restore(sourceScripts), rollback: () => scripts.rollbackRestore(sourceScripts) }]
+    const inventory = ownership.validateCheckpoint(saved.ownership, sectorsDraft, world.universe), sourceScripts = scripts.prepareRestore(saved.scripts, undefined, world.scripts), sectors = sectorsDraft.prepare(), socialState = social.prepareRestore(saved.social, world.socialUniverse)
+    const steps = [registration, inventory, sectors, world, { apply: () => scripts.restore(sourceScripts), rollback: () => scripts.rollbackRestore(sourceScripts) }, socialState]
     let applied = 0, published = false
-    const preflight = () => { registration.preflight(); inventory.preflight(true); sectors.preflight(true); world.preflightRollback(); sourceScripts.transaction.preflightRollback(); sourceScripts.metadata.preflight(true) }
+    const preflight = () => { registration.preflight(); inventory.preflight(true); sectors.preflight(true); world.preflightRollback(); sourceScripts.transaction.preflightRollback(); sourceScripts.metadata.preflight(true); socialState.preflightRollback() }
     return { resources, world, registration, inventory, sourceScripts,
       apply() { try { for (const step of steps) { step.apply(); applied++ }; world.assertApplied(); ownership.validateCurrent() } catch (error) { this.rollback(); throw error } },
       rollback() { if (published) throw new Error('published'); if (applied === steps.length) preflight(); while (applied) steps[--applied].rollback() },
-      publish() { preflight(); world.publish(); sourceScripts.transaction.flushEffects(); registration.publish(); published = true },
+      publish() { preflight(); socialState.publish(); world.publish(); sourceScripts.transaction.flushEffects(); registration.publish(); published = true },
       discard() { sourceScripts.transaction.rollback(); resources.discard() },
     }
   }
@@ -122,7 +180,7 @@ async function fixture(withOriginalAi = false) {
     return service.tick(context(scripts.engine.clockMs))
   }
   return { input, captured, content, manager, map, player, entities, ownership, scripts, service, context, snapshot, restore, tiles, sectors, notifications, documents, playerRaw,
-    aiControl, tickAt, readFlags, setReview(value: boolean) { reviewed = value } }
+    aiControl, tickAt, readFlags, social, setReview(value: boolean) { reviewed = value } }
 }
 
 test('original delay and visibility gate register nothing early, then publish one atomic eight-object graph with private children', async () => {
@@ -276,15 +334,16 @@ test('restored AI positions, reservations and diagonal corners use staged active
   }
 })
 
-test('owned original-AI coordinator uses the real script clock/RNG/heartbeat and saves flags, callback count and exact deadline', async () => {
+test('owned original-AI coordinator saves scheduling separately from shared social flags through same/fresh restore', async () => {
   const f = await fixture(true)
   assert.equal(f.tickAt(249), false); assert.equal(f.tickAt(250), true)
   const id = f.service.projection().objects[0].id, npc = f.manager.entities.get(id), beforeRng = f.scripts.engine.snapshot().rng
   assert.equal(f.tickAt(499), false); assert.deepEqual(f.aiControl.events, []); assert.equal(f.scripts.engine.clockMs, 499)
   assert.equal(f.tickAt(500), true)
   const state = f.service.snapshot().retained[0].ai
-  assert.equal(state.callbacks, 1); assert.equal(state.clockGameMs, 500); assert.equal(state.nextDueGameMs, 750); assert.equal(state.npcFlags, 0x700202)
-  assert.equal(f.readFlags({ npc }), state.npcFlags); assert.equal(f.scripts.engine.snapshot().shared.variables['owned:33'], 1)
+  assert.equal(f.service.snapshot().version, 3); assert.equal(state.version, 2); assert.equal(Object.hasOwn(state, 'npcFlags'), false)
+  assert.equal(state.callbacks, 1); assert.equal(state.clockGameMs, 500); assert.equal(state.nextDueGameMs, 750)
+  assert.equal(f.social.snapshot().flags[0]!.npcFlags, 0x700202); assert.equal(f.readFlags({ npc }), 0x700202); assert.equal(f.scripts.engine.snapshot().shared.variables['owned:33'], 1)
   assert.notEqual(f.scripts.engine.snapshot().rng, beforeRng); assert.deepEqual(f.aiControl.draws, [[1, 100]])
   const saved = f.snapshot(), pools = f.manager.poolStats(); f.aiControl.events.length = 0; f.tickAt(750)
   const repeatedEvents = Array.from<string>(f.aiControl.events)
@@ -302,7 +361,8 @@ test('owned heartbeat default/Off decisions are read from the current script dra
     f.aiControl.heartbeatOff = mode === 'off'; f.aiControl.heartbeatSkip = mode === 'skip'
     assert.equal(f.tickAt(500), true)
     const row = f.service.snapshot().retained[0], npc = f.manager.entities.get(row.birth.id)
-    assert.equal(row.ai.callbacks, 1); assert.equal(row.ai.nextDueGameMs, 750); assert.equal(row.ai.npcFlags, 0x700042)
+    assert.equal(row.ai.callbacks, 1); assert.equal(row.ai.nextDueGameMs, 750); assert.equal(Object.hasOwn(row.ai, 'npcFlags'), false)
+    assert.equal(f.social.snapshot().flags[0]!.npcFlags, 0x700042)
     assert.equal(f.readFlags({ npc }), 0x700042); assert.equal(f.service.projection().objects[0].off, mode === 'off')
     assert.deepEqual(f.aiControl.draws, []); assert.equal(f.scripts.engine.snapshot().rng, beforeRng); assert.equal(f.scripts.engine.snapshot().shared.variables['owned:33'], 1)
     assert.equal(f.aiControl.events.includes('assertCheckWieldUnchanged'), false)
@@ -349,12 +409,47 @@ test('fresh inactive-AI checkpoint preserves canonical birth identity, resets vi
 test('far loaded-region AI retains flags/RNG and resumes near work at its saved recurrence', async () => {
   const f = await fixture(true); f.tickAt(250); f.aiControl.distance = 31; const rng = f.scripts.engine.snapshot().rng
   assert.equal(f.tickAt(500), false, 'saved far callback/deadline alone does not invalidate unrelated capabilities'); const far = f.service.snapshot().retained[0].ai
-  assert.equal(far.callbacks, 1); assert.equal(far.nextDueGameMs, 5500); assert.equal(far.npcFlags, 0x700042)
+  assert.equal(far.callbacks, 1); assert.equal(far.nextDueGameMs, 5500); assert.equal(Object.hasOwn(far, 'npcFlags'), false); assert.equal(f.social.snapshot().flags[0]!.npcFlags, 0x700042)
   assert.deepEqual(f.aiControl.draws, []); assert.equal(f.aiControl.events.includes('heartbeat'), false); assert.equal(f.scripts.engine.snapshot().rng, rng)
   const savedFar = f.snapshot(), fresh = await fixture(true), restoreFar = fresh.restore(savedFar, 500)
   restoreFar.apply(); restoreFar.publish(); assert.deepEqual(fresh.snapshot(), savedFar)
   assert.equal(fresh.tickAt(5499), false); assert.equal(fresh.service.snapshot().retained[0].ai.callbacks, 1)
   assert.equal(f.tickAt(5499), false); f.aiControl.distance = 0; assert.equal(f.tickAt(5500), true)
-  const near = f.service.snapshot().retained[0].ai; assert.equal(near.callbacks, 2); assert.equal(near.nextDueGameMs, 5750); assert.equal(near.npcFlags, 0x700202)
+  const near = f.service.snapshot().retained[0].ai; assert.equal(near.callbacks, 2); assert.equal(near.nextDueGameMs, 5750); assert.equal(Object.hasOwn(near, 'npcFlags'), false); assert.equal(f.social.snapshot().flags[0]!.npcFlags, 0x700202)
   assert.deepEqual(f.aiControl.draws, [[1, 100]]); f.scripts.dispose(); f.service.dispose(); fresh.scripts.dispose(); fresh.service.dispose()
+})
+test('birth/AI snapshots reject obsolete mirrored flags while social owns current and inactive future flag restoration', async () => {
+  const f = await fixture(true), prebirth = f.snapshot(); f.tickAt(250); f.tickAt(500)
+  const saved = f.snapshot(), id = f.service.projection().objects[0].id, pools = f.manager.poolStats()
+  const forged = structuredClone(saved); (forged.births.retained[0]!.ai as any).npcFlags = 0x700042
+  assert.throws(() => f.service.stageRestore(forged.births, 500), /saved content\/state\/deadline/)
+  assert.deepEqual(f.manager.poolStats(), pools); assert.deepEqual(f.snapshot(), saved)
+  const oldEnvelope = structuredClone(saved.births); oldEnvelope.version = 2
+  assert.throws(() => f.service.stageRestore(oldEnvelope, 500), /checkpoint envelope/)
+  const rewind = f.restore(prebirth, 0); rewind.apply(); rewind.publish()
+  assert.deepEqual(f.social.snapshot().flags, [{ id, active: false, npcFlags: 0x700042 }])
+  assert.equal(f.readFlags({ npc: f.manager.entities.get(id) }), 0x700042)
+  assert.equal(f.service.snapshot().retained[0].ai.callbacks, 0)
+  f.scripts.dispose(); f.service.dispose()
+})
+test('failed final social registration rolls back the complete newborn graph before retry', async () => {
+  const f = await fixture(true), before = f.snapshot(), registry = f.manager.entities, pools = f.manager.poolStats(), original = f.social.prepareGeneratedRegistration
+  f.social.prepareGeneratedRegistration = universe => { const prepared = original(universe); return { ...prepared, apply() { throw new Error('owned social registration failure') } } }
+  assert.throws(() => f.tickAt(250), /owned social registration failure/)
+  // The clock advance precedes birth, but no birth/private social state commits.
+  assert.deepEqual(f.service.snapshot(), before.births); assert.deepEqual(f.social.snapshot(), before.social)
+  assert.equal(f.manager.entities, registry); assert.deepEqual(f.manager.poolStats(), pools); assert.deepEqual(f.notifications, [])
+  f.social.prepareGeneratedRegistration = original; assert.equal(f.service.tick(f.context(250)), true)
+  assert.equal(f.social.snapshot().flags[0]!.active, true); f.scripts.dispose(); f.service.dispose()
+})
+test('external allowed flag edits are rejected by social truth before an AI callback or saved snapshot', async () => {
+  const f = await fixture(true); f.tickAt(250)
+  const id = f.service.projection().objects[0].id, npc = f.manager.entities.get(id), original = npc.npc.flags._set
+  npc.npc.flags._set.add('WaypointsBed')
+  assert.throws(() => f.service.snapshot(), /owned social physical flag projection changed/)
+  assert.throws(() => f.tickAt(499), /owned social physical flag projection changed/)
+  assert.equal(f.social.snapshot().flags[0]!.npcFlags, 0x700042)
+  assert.equal(npc.npc.flags._set, original)
+  original.delete('WaypointsBed'); assert.equal(f.service.snapshot().retained[0].ai.callbacks, 0)
+  f.scripts.dispose(); f.service.dispose()
 })

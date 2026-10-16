@@ -23,16 +23,15 @@ export interface OriginalNpcAiContext extends OriginalNpcAiRuntime {
   readonly regionPolicy: 'server-loaded-region-v1'
 }
 export interface OriginalNpcAiSnapshot extends OriginalNpcAiDefinition {
-  readonly version: 1
+  readonly version: 2
   readonly clockGameMs: number
   readonly nextDueGameMs: number
   readonly callbacks: number
-  readonly npcFlags: number
 }
 export interface OriginalNpcAiHost {
   /** Pin actual identities and physical inputs through apply and rollback.
-   * Expected flags are supplied for both sides of the reversible transaction. */
-  assertCurrent(expected: OriginalNpcAiSnapshot): void
+   * The shared social ledger owns flag guards, writes and saved state. */
+  assertCurrent(): void
   assertFarIdle(): void
   /** Execute the real staged Heartbeat19 and preserve its default decision. */
   heartbeat(): boolean
@@ -76,7 +75,7 @@ const clock = (value: unknown): value is number => integer(value) && value >= 0
 const identity = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 1024 && value.trim() === value && !/[\x00-\x1f\x7f\\:]/.test(value) && value.split('/').every(part => !!part && part !== '.' && part !== '..')
 const lifecycleKeys = ['dead', 'turnBased', 'off', 'dontDraw', 'stoned', 'unconscious', 'dialogue', 'busy', 'sleeping'] as const
 const definitionKeys = ['contentIdentity', 'objectId', 'sourceId', 'profile'] as const
-const stateKeys = [...definitionKeys, 'version', 'clockGameMs', 'nextDueGameMs', 'callbacks', 'npcFlags']
+const stateKeys = [...definitionKeys, 'version', 'clockGameMs', 'nextDueGameMs', 'callbacks']
 const immutableFlags = 0x700002, mutableFlags = 0x2c0
 const flags = (value: unknown): value is number => integer(value) && value >= 0 && value <= 0xffffffff && ((value >>> 0) & ~mutableFlags) === immutableFlags
 const lifecycle = (value: unknown): value is OriginalNpcAiLifecycle => exact(value, lifecycleKeys) && lifecycleKeys.every(key => typeof value[key] === 'boolean')
@@ -123,23 +122,23 @@ export default class OriginalNpcAi {
   private state: OriginalNpcAiSnapshot
   private pending: { cancel?: () => void } | null = null
   private closed = false
-  constructor(value: OriginalNpcAiDefinition, initial: { readonly clockGameMs: number; readonly nextDueGameMs: number; readonly npcFlags: number }) {
+  constructor(value: OriginalNpcAiDefinition, initial: { readonly clockGameMs: number; readonly nextDueGameMs: number }) {
     this.definition = definition(value)
-    if (!exact(initial, ['clockGameMs', 'nextDueGameMs', 'npcFlags']) || !clock(initial.clockGameMs) || !clock(initial.nextDueGameMs) ||
-      !flags(initial.npcFlags) || !delays.has(initial.nextDueGameMs - initial.clockGameMs)) fail('initial-schedule', 'invalid native birth deadline/flags')
-    this.state = frozen({ ...this.definition, version: 1, ...initial, callbacks: 0 })
+    if (!exact(initial, ['clockGameMs', 'nextDueGameMs']) || !clock(initial.clockGameMs) || !clock(initial.nextDueGameMs) ||
+      !delays.has(initial.nextDueGameMs - initial.clockGameMs)) fail('initial-schedule', 'invalid native birth deadline')
+    this.state = frozen({ ...this.definition, version: 2, ...initial, callbacks: 0 })
   }
   snapshot(): OriginalNpcAiSnapshot { return structuredClone(this.state) }
   validateCheckpoint(value: unknown, clockGameMs: number): OriginalNpcAiSnapshot {
-    if (!clock(clockGameMs) || !exact(value, stateKeys) || value.version !== 1 || definitionKeys.some(key => value[key] !== this.definition[key]) ||
+    if (!clock(clockGameMs) || !exact(value, stateKeys) || value.version !== 2 || definitionKeys.some(key => value[key] !== this.definition[key]) ||
       !clock(value.clockGameMs) || value.clockGameMs > clockGameMs || !clock(value.nextDueGameMs) || !delays.has(value.nextDueGameMs - value.clockGameMs) ||
-      !clock(value.callbacks) || !flags(value.npcFlags)) fail('checkpoint', 'saved content/state/deadline differs')
+      !clock(value.callbacks)) fail('checkpoint', 'saved content/state/deadline differs')
     return frozen(value) as unknown as OriginalNpcAiSnapshot
   }
   prepare(context: OriginalNpcAiContext, host: OriginalNpcAiHost): PreparedOriginalNpcAi | null {
     if (this.closed || this.pending) fail('state', 'closed or pending NPC AI')
     const c = captureContext(context), before = this.state
-    if (c.clockGameMs < before.clockGameMs || c.npcFlags !== before.npcFlags) fail('state', 'source clock or flags were superseded')
+    if (c.clockGameMs < before.clockGameMs) fail('state', 'source clock was superseded')
     if (c.clockGameMs < before.nextDueGameMs) return null
     const methods = ['assertCurrent', 'assertFarIdle', 'heartbeat', 'readRuntime', 'assertCheckWieldUnchanged', 'assertHealthyNoFollowers', 'assertPeacefulTargets',
       'assertStandpoint', 'assertNoBed', 'assertNoAutoAnimates', 'assertNoOverlap', 'assertNoPickup', 'random', 'prepareNpcFlags'] as const
@@ -147,15 +146,15 @@ export default class OriginalNpcAi {
     const reservation: { cancel?: () => void } = {}; this.pending = reservation
     let participant: PreparedScriptParticipant | undefined
     try {
-      noResult('current-source', () => callbacks.assertCurrent(before))
-      let nextFlags = before.npcFlags
+      noResult('current-source', () => callbacks.assertCurrent())
+      let nextFlags = c.npcFlags, observedFlags = c.npcFlags
       const random = (maximum: number): number => { const value = sync('random', () => callbacks.random(1, maximum)); if (!integer(value) || value < 1 || value > maximum) fail('random', 'value outside native inclusive range'); return value }
       if (c.nearestDistance === null || c.nearestDistance > 30 || c.lifecycle.dead || c.lifecycle.turnBased) {
         if (!c.lifecycle.dead && !c.lifecycle.turnBased) noResult('far-interrupt', () => callbacks.assertFarIdle())
       } else {
         const allow = sync('heartbeat19', () => callbacks.heartbeat())
         if (typeof allow !== 'boolean') fail('heartbeat19', 'default outcome must be boolean')
-        const current = runtime(sync('runtime', () => callbacks.readRuntime())), life = current.lifecycle; nextFlags = current.npcFlags
+        const current = runtime(sync('runtime', () => callbacks.readRuntime())), life = current.lifecycle; nextFlags = observedFlags = current.npcFlags
         if (allow && !life.dead && !(!life.sleeping && (life.off || life.dontDraw)) && !life.stoned && !life.dialogue && !life.busy && !life.unconscious) {
           if (life.sleeping || life.turnBased) fail('sleep-or-turn-based', 'physical branch is not reviewed')
           if ((nextFlags & 0x40) !== 0) { noResult('check-wield', () => callbacks.assertCheckWieldUnchanged('all')); nextFlags &= ~0xc0 }
@@ -175,12 +174,12 @@ export default class OriginalNpcAi {
       }
       const nextDueGameMs = c.clockGameMs + originalGeneratorInitialDelay(c.nearestDistance)
       if (!clock(nextDueGameMs) || !clock(before.callbacks + 1)) fail('schedule', 'native deadline/callback count overflow')
-      const after = frozen({ ...before, clockGameMs: c.clockGameMs, nextDueGameMs, callbacks: before.callbacks + 1, npcFlags: nextFlags })
-      const prepared: unknown = callbacks.prepareNpcFlags(before.npcFlags, nextFlags)
+      const after = frozen({ ...before, clockGameMs: c.clockGameMs, nextDueGameMs, callbacks: before.callbacks + 1 })
+      const prepared: unknown = callbacks.prepareNpcFlags(observedFlags, nextFlags)
       if (observe(prepared, value => { if (value && typeof value === 'object' && typeof Reflect.get(value, 'discard') === 'function') observe(Reflect.apply(Reflect.get(value, 'discard'), value, [])) })) fail('npc-flags', 'flag preparation must finish synchronously')
       if (!prepared || typeof prepared !== 'object') fail('npc-flags', 'missing reversible flag participant')
       participant = prepared as PreparedScriptParticipant
-      const schedulingOnly = (c.nearestDistance === null || c.nearestDistance > 30) && nextFlags === before.npcFlags
+      const schedulingOnly = (c.nearestDistance === null || c.nearestDistance > 30) && nextFlags === c.npcFlags
       const transaction = this.transaction(before, after, reservation, participant, callbacks.assertCurrent, schedulingOnly)
       reservation.cancel = transaction.rollback; return transaction
     } catch (error) {
@@ -204,7 +203,7 @@ export default class OriginalNpcAi {
     let applied = false, finished = false, published = false, discarded = false
     const current = (expected: OriginalNpcAiSnapshot) => {
       if (this.closed || this.pending !== reservation || this.state !== expected) fail('stale-state', 'NPC AI transaction was superseded')
-      noResult('current-source', assertCurrent && (() => assertCurrent(expected)))
+      noResult('current-source', assertCurrent)
     }
     const discard = () => { if (discarded) return; if (applied) fail('discard', 'roll back committed NPC AI before disposal'); discarded = true
       try { noResult('discard', discardHost) } finally { if (this.pending === reservation) this.pending = null } }

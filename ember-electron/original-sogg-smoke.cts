@@ -327,21 +327,26 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
   }
   function assertGeneratedCheckpoint(document: RendererValue) {
     const world = document.originalGenerators, calendar = document.originalCalendar, clock = document.scripts?.engine?.clockMs,
-      retained = world?.retained?.[0], birth = retained?.birth, ai = retained?.ai
-    check(world?.version === 2 && world.retained?.length === 1 && world.generator?.births?.length === 1 && world.generator.concurrent === 1 &&
+      retained = world?.retained?.[0], birth = retained?.birth, ai = retained?.ai, social = document.originalSocial,
+      npcFlags = social?.flags?.find((row: RendererValue) => row.id === birth?.id)?.npcFlags
+    check(world?.version === 3 && world.retained?.length === 1 && world.generator?.births?.length === 1 && world.generator.concurrent === 1 &&
       retained.active && birth.id === generatedIdentity?.id && birth.sourceId === GAYLIN_SEED && birth.mapId === MAIN && JSON.stringify(birth.location) === '[84107,90215]' &&
       JSON.stringify(world.generator.births[0]) === JSON.stringify(birth), 'Checkpoint lost the exact active retained original generator birth')
     const delays = new Set(Array.from({ length: 31 }, (_, distance) => 250 + Math.floor(4750 * distance / 30)))
-    check(Number.isSafeInteger(clock) && clock >= 0 && ai?.version === 1 && ai.objectId === birth.id && ai.sourceId === birth.sourceId &&
+    check(Number.isSafeInteger(clock) && clock >= 0 && ai?.version === 2 && ai.objectId === birth.id && ai.sourceId === birth.sourceId &&
       ai.profile === 'source-gaylin79-330-66' && /^[a-f0-9]{64}$/.test(ai.contentIdentity) && ai.contentIdentity === world.generator.contentIdentity &&
       Number.isSafeInteger(ai.callbacks) && ai.callbacks >= 0 &&
       Number.isSafeInteger(ai.clockGameMs) && ai.clockGameMs >= birth.createdAtGameMs && ai.clockGameMs <= clock &&
-      Number.isSafeInteger(ai.nextDueGameMs) && delays.has(ai.nextDueGameMs - ai.clockGameMs) && [0x700042, 0x700202].includes(ai.npcFlags) &&
-      (ai.callbacks !== 0 || ai.nextDueGameMs === birth.initialAiDueGameMs), 'Checkpoint lost the native event10 callback/flags/deadline state')
+      Number.isSafeInteger(ai.nextDueGameMs) && delays.has(ai.nextDueGameMs - ai.clockGameMs) && [0x700042, 0x700202].includes(npcFlags) && !Object.hasOwn(ai, 'npcFlags') &&
+      (ai.callbacks !== 0 || ai.nextDueGameMs === birth.initialAiDueGameMs), 'Checkpoint lost the native event10 schedule or shared NPC flags')
     check(calendar?.version === 1 && calendar.clockGameMs === clock && /^[a-f0-9]{64}$/.test(calendar.contentIdentity) &&
       Number.isSafeInteger(calendar.days) && calendar.days >= 0 && Number.isSafeInteger(calendar.milliseconds) && calendar.milliseconds >= 0 && calendar.milliseconds <= 86400000 &&
       BigInt(calendar.days) * 86400000n + BigInt(calendar.milliseconds) === 54000000n + BigInt(clock), 'Checkpoint original calendar disagrees with the saved elapsed game clock')
-    return { clockGameMs: clock, birth, ai, calendar }
+    check(social?.party?.members?.some((row: RendererValue) => row.id === birth.id) &&
+      social?.party?.members?.some((row: RendererValue) => row.id === GAYLIN_SEED) &&
+      social?.reaction?.npcs?.some((row: RendererValue) => row.id === birth.id) &&
+      social?.reaction?.npcs?.some((row: RendererValue) => row.id === GAYLIN_SEED), 'Generated social registration replaced the source actor or lost saved memory')
+    return { clockGameMs: clock, birth, ai, calendar, npcFlags }
   }
   async function verifyStartingInventory(stage: string) {
     if (verifyGenerator) await verifyGeneratedNpc(stage)
@@ -381,14 +386,15 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
     if (verifyGenerator) {
       if (restoring) {
         assertGeneratedNpc(state, 'checkpoint load')
-        generatorCheckpoint = { originalGenerators: restoring.originalGenerators, originalCalendar: restoring.originalCalendar, clockGameMs: restoring.scripts.engine.clockMs }
+        generatorCheckpoint = { originalGenerators: restoring.originalGenerators, originalCalendar: restoring.originalCalendar, originalSocial: restoring.originalSocial, clockGameMs: restoring.scripts.engine.clockMs }
         report.originalGenerator.restores.push({ ...assertGeneratedCheckpoint(restoring), roster: state.generatedNpcs, pid: state.session.pid })
       } else {
         const document = saved(), witness = assertGeneratedCheckpoint(document)
         if (generatorCheckpoint) {
           check(JSON.stringify(document.originalGenerators) === JSON.stringify(generatorCheckpoint.originalGenerators) &&
-            JSON.stringify(document.originalCalendar) === JSON.stringify(generatorCheckpoint.originalCalendar) && document.scripts.engine.clockMs === generatorCheckpoint.clockGameMs,
-            'Paused original generated AI/calendar changed after same/fresh-host checkpoint restore')
+            JSON.stringify(document.originalCalendar) === JSON.stringify(generatorCheckpoint.originalCalendar) &&
+            JSON.stringify(document.originalSocial) === JSON.stringify(generatorCheckpoint.originalSocial) && document.scripts.engine.clockMs === generatorCheckpoint.clockGameMs,
+            'Paused original generated AI/calendar/social state changed after same/fresh-host checkpoint restore')
           generatorCheckpoint = undefined
         }
         report.originalGenerator.checkpoints.push(witness)
@@ -401,7 +407,7 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
     const document = JSON.parse(fs.readFileSync(checkpointPath!, 'utf8'))
     if (verifyStartup) {
       const marker = document.originalStartup, owner = document.ownership.owners.find((row: RendererValue) => row.id === '16086.json')
-      check(document.version === 24 && marker?.phase === 'complete' && marker.goldId === starterIds?.gold && marker.clothingId === starterIds?.clothing &&
+      check(document.version === 25 && marker?.phase === 'complete' && marker.goldId === starterIds?.gold && marker.clothingId === starterIds?.clothing &&
         marker.clothingPrototypeId === 8069 && marker.rejectedClothingId === null && owner?.inventoryIndex === 2 &&
         JSON.stringify(owner.items) === JSON.stringify([{ id: marker.goldId, slot: 0 }, { id: marker.clothingId, slot: 1 }]) &&
         document.currency.quantities.find((row: RendererValue) => row.id === marker.goldId)?.quantity === 400 &&
@@ -419,7 +425,7 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
     return rows[0]
   }
   function assertWaiting(document: RendererValue) {
-    check(document.version === 24 && member(document)?.state === 'waiting' && member(document).leaderId === '0' &&
+    check(document.version === 25 && member(document)?.state === 'waiting' && member(document).leaderId === '0' &&
       document.originalSocial.party.leaders.find((row: RendererValue) => row.id === '0')?.followers.length === 0, 'Checkpoint lost retained waiting membership')
     check(document.originalSocial.reaction.npcs.find((row: RendererValue) => row.id === SOGG)?.slots[0]?.pcId === null, 'Checkpoint serialized an open private conversation')
     check((document.originalSocial.flags.find((row: RendererValue) => row.id === SOGG)?.npcFlags & 8) !== 0, 'Checkpoint lost the authoritative source Wait flag')
@@ -450,7 +456,7 @@ async function runOriginalSoggSmoke(contents: WebContents, { timeout = 539000, t
   }
   function assertSavedPlacement(document: RendererValue, mapId: string, point: readonly number[]) {
     const partitions = document.ai?.maps?.filter((row: RendererValue) => row.state.brains.some((brain: RendererValue) => brain.id === SOGG))
-    check(document.version === 24 && document.ai?.version === 2 && partitions?.length === 1 && partitions[0].mapId === mapId &&
+    check(document.version === 25 && document.ai?.version === 2 && partitions?.length === 1 && partitions[0].mapId === mapId &&
       JSON.stringify(partitions[0].state.brains.find((brain: RendererValue) => brain.id === SOGG).location) === JSON.stringify(point),
       'Checkpoint lost the original dynamic NPC unique map partition or exact pose')
     const armor = document.ownership?.items?.find((row: RendererValue) => row.id === ARMOR), owner = document.ownership?.owners?.find((row: RendererValue) => row.id === SOGG)
