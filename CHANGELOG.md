@@ -14,6 +14,13 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-16
 
+- Handle lethal scripted HP damage after exhaustion queues62 and before its
+  first body word. Retire the actual pending allocation and select death ART
+  from Stand; a Dying veto preserves the independent FallDown. Verify rollback,
+  default/veto checkpoints, fresh continuation and dead timer expiry. World89,
+  Native25, PC-death schema3 and protocol48 retain their formats; rules183
+  rejects earlier development saves. See
+  [pending FallDown death](docs/ORIGINAL_PC_UNCONSCIOUS_DEATH.md#death-before-falldown-begins).
 - Connect the real NPC bow's lethal damage to death of the selected noncombat,
   unconscious player. Join the unchanged fallen-body handoff and projectile
   motion in one spatial receipt; preserve Dying veto, rollback and checkpoints.

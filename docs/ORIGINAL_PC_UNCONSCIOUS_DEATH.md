@@ -41,7 +41,7 @@ unconscious player. Dead, low-fatigue state must retain that provenance; raw
 negative-fatigue snapshots and arbitrary numeric callbacks cannot authorize it.
 Nested calls retain their normal script attachment and fresh invocation locals.
 
-World89, Native25, PC-death schema3 and rules182 describe this development
+World89, Native25, PC-death schema3 and rules183 describe this development
 layout. The saved death image includes low-fatigue provenance and, for inherited
 bodies, the old FallDown cell and word. The full restore joins Resources,
 CurrentAid, common allocation history, physical pose and scheduled events. A
@@ -67,7 +67,7 @@ The death codec permits an unbound vetoed GetUp word only as detached metadata.
 The full Native restore must join it to the real63 frame, retained payload, common cell,
 CurrentAid binding and Resource death state. Numeric DTOs grant no live writes.
 World89, Native25, PC-death schema3 and protocol48 retain their formats;
-rules182 rejects preceding development saves.
+rules183 rejects preceding development saves.
 
 The same death handling covers GetUp63 reached by62's in-place replacement
 after negative scripted fatigue damage. That allocation retains initialized62
@@ -112,9 +112,34 @@ word, three malformed saves, all54 checkpoint sections, pause, fresh-server
 continuation, corpse/veto completion and dead recovery-event expiry.
 
 Combat-mode exit, GetUp artwork changes during impact, melee and self-hit death
-still require their separate presentation and credit owners. Lethal scripted
-damage before FallDown has installed its first body word also needs pending62
-cleanup admission; it is not covered by the running/prone cases above.
+still require their separate presentation and credit owners.
+
+## Death before FallDown begins
+
+Exhaustion can initialize and queue62 before its first callback installs FallDown
+artwork. Lethal scripted HP damage in that interval now interrupts the actual
+pending allocation. Admission requires its initialized62 DATA, single untouched62
+frame, flags1, state0, no callback in progress and no existing knockdown or prone
+word binding. The default-death invocation and common allocation still own every
+write; detached checkpoint fields cannot authorize this cleanup.
+
+The original62 table at `005AD1D0` has a null cleanup callback. Retirement cancels
+its event and frees its slot without installing a body word. The existing Stand
+word makes death31's fallen-body query false, so death selects its own artwork.
+There is no inherited FallDown origin. A Dying12 veto skips default interruption:
+the pending62 remains independent, later falls normally and retains the final
+prone body while dead. It does not acquire corpse flags or a decay timer.
+
+`authority-source-pc-pending-fall-death.test.cts` uses public owned TS exhaustion
+and lethal HP calls while paused, checks seven-owner rollback and late apply
+failure, and compares all54 checkpoint sections before and after restoration.
+It covers default and veto outcomes, fresh-server continuation, malformed saves,
+pause, completed poses and dead recovery-event expiry. Cached original function
+and table bytes are checked against the supplied executable; rendered Wine
+comparison remains separate.
+
+World89, Native25, PC-death schema3 and protocol48 retain their formats;
+rules183 rejects preceding development saves.
 
 `authority-source-pc-getup-death.test.cts` covers pending/active GetUp with default
 and veto outcomes through owned TS damage and healing. It checks seven observed

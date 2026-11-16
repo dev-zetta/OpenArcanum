@@ -749,3 +749,16 @@ test('native25 joins a Dying-veto GetUp to its initialized63 or retained62 alloc
   if(running){const bad=copy(image);bad.pcAttacks[0].state.frames[0].goal=62;assert.throws(()=>parse(bad))}
  }finally{f.owner.dispose()}}
 })
+
+test('native25 retains a vetoed pending62 without a body binding and rejects invented fallen ownership',()=>{
+ const f=fixture();try{
+  knockdown(f,null);const word=f.packet.pcAid.currentAid,cell=f.packet.pcAttacks[0].cell
+  f.packet.pcDeath={version:3,profile:'original-source-pc-death-checkpoint-v3',actorId:'pc',playerId:'0',clockMs:0,healthDamage:31,healthDamageAtDeath:31,maxHitPointsAtDeath:30,maxHitPoints:30,healthSequence:2,lowFatigue:true,fallOrigin:null,result:{outcome:'vetoed',second:null,decay:null},currentAid:word,aidRevision:0,aidBound:false,corpseApplied:false,goal:null}
+  const image=f.image();assert.deepEqual(copy(parse(image)),image)
+  assert.equal(image.pcAid.knockdown,null);assert.equal(image.pcAttacks[0].state.flags,1)
+  for(const edit of [(v:any)=>v.pcAid.knockdown=copy(cell),(v:any)=>v.pcAid.prone=true,
+   (v:any)=>v.pcAttacks=[],(v:any)=>v.pcAttacks[0].cell.generation++,
+   (v:any)=>v.pcDeath.aidBound=true,(v:any)=>v.pcDeath.result={outcome:'completed',second:0,decay:null},
+  ]){const bad=copy(image);edit(bad);assert.throws(()=>parse(bad))}
+ }finally{f.owner.dispose()}
+})

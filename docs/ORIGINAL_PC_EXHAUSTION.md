@@ -48,7 +48,7 @@ install this state. The complete Server restore joins Resources, native goals,
 CurrentAid, physical pose, Calendar and scheduled recovery through their genuine
 owners. A client cannot request these private writes.
 
-World89, Native25 and rules182 describe this development layout. Native25
+World89, Native25 and rules183 describe this development layout. Native25
 distinguishes an active knockdown allocation from a completed prone origin and
 accepts the separately initialized GetUp63. Restore validates the terminal
 FallDown artwork against the actual content. Protocol48 retains its format.
@@ -103,6 +103,11 @@ unworn falling/prone player. Default death preserves the FallDown word while
 joining its body handoff to the projectile's spatial receipt. A Dying veto
 retains the independent body. See [incoming arrows](ORIGINAL_PC_UNCONSCIOUS_DEATH.md#incoming-arrows)
 for the supported scope and checkpoint/rollback checks.
+
+Lethal scripted HP damage also handles exhaustion's pending62 before its first
+body word. Default death retires that real allocation without installing
+FallDown; a Dying veto leaves it to fall and retain its prone body. See
+[death before FallDown begins](ORIGINAL_PC_UNCONSCIOUS_DEATH.md#death-before-falldown-begins).
 
 Impact notification calls `4B3F50` even when combat mode is disabled. Its original
 `4B3F80` toggle reaches CanAct and returns on the unconscious player, without

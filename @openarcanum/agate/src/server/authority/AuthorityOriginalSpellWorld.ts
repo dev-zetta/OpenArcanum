@@ -6704,7 +6704,17 @@ export default class AuthorityOriginalSpellWorld {
       const q=query(),current=q.slots.find(row=>row.slot===slot.slot);check(current&&current.flags===slot.flags&&current.rootGoal===slot.rootGoal,'PC death arbitration changed')
       const decision=decideOriginalActorGoalInterrupt(current,priority,0,w.plan.view().inFlight?.slot??-1,q.headers);if(decision.nativeReturn===0)return 0;if(decision.action==='keep-header8')return 1
       const action=w.pcActionsAfter.find(row=>row.common.slot===slot.slot)
-      if(action){check(action.kind==='knockdown'&&action.common.key===previousCell&&(action.data.goalType===62||action.data.goalType===63)&&!this.#pcDeathCleanup,'actual default-death knockdown cleanup required');this.#pcDeathCleanup=animationFreeze({work:w,draft,before:action});try{this.#interruptPcAction(w,action,draft)}finally{this.#pcDeathCleanup=null}}
+      if(action){
+        // An initialized62 has no CurrentAid binding until its begin callback.
+        // Its null cleanup still retires the real slot and its queued event;
+        // death31 must then select ART from Stand, not inherit a fallen body.
+        const pendingFall=previousCell===null&&body.prone===null&&action.kind==='knockdown'&&action.data.goalType===62&&
+          action.state.flags===1&&action.state.currentState===0&&action.state.process===null&&action.state.frames.length===1&&
+          action.state.frames[0]!.goal===62&&action.state.frames[0]!.animationAid===undefined&&originalCurrentAidAnimation(body.word)===0&&(body.word>>>14&31)===0
+        check(action.kind==='knockdown'&&(action.common.key===previousCell||pendingFall)&&(action.data.goalType===62||action.data.goalType===63)&&!this.#pcDeathCleanup,'actual default-death knockdown cleanup required')
+        if(pendingFall){check(inv?.draft===draft&&inv.native===pair.native&&readAuthorityResourceActor(o.resources,o.player,draft).life==='dead','pending FallDown cleanup requires its actual default-death invocation');readAuthoritySourcePcDeathClaim(inv.coordinator,this,inv.native,inv.token,draft)}
+        this.#pcDeathCleanup=animationFreeze({work:w,draft,before:action});try{this.#interruptPcAction(w,action,draft)}finally{this.#pcDeathCleanup=null}
+      }
       else{const f=w.fidgetsAfter.find(row=>row.common.slot===slot.slot&&row.actor.deref()===o.player);check(f,'actual PC death idle member required');this.#interruptPcFidget(w,f,draft)}return 1
     }}))return 0
     // Goal63 owns42B090 even before its begin callback. Its cleanup writes
