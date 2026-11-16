@@ -369,9 +369,12 @@ export default class AuthoritySourcePcScriptDamage {
       if(current.life==='dead')return
       check(channels[1]===0,'nonzero Poison needs its original setter/status owner')
       check((current.life==='conscious'||(require('./AuthorityResources') as typeof import('./AuthorityResources')).hasAuthorityResourceOriginalPcUnconscious(o.resources,o.actor,draft))&&current.fatigueRecoveryAtMs===null,'unconscious Fatigue needs native status/animation ownership')
-      //4B4390 does not issue434DE0. Crossing out of unconsciousness by a
-      // negative damage channel needs the separate conscious-prone lifecycle.
-      if(current.life==='unconscious')check(Math.max(0,(current.fatigueDamage+channels[4])|0)>=current.maxFatigue,'direct damage wake requires its original conscious-prone owner')
+      //4B4390 does not issue434DE0. A genuine pending/running62 observes
+      // positive FT itself and replaces its own frame with63 at42E460.
+      if(current.life==='unconscious'&&Math.max(0,(current.fatigueDamage+channels[4])|0)<current.maxFatigue){
+        const runtime=o.deathRuntime?.();check(runtime,'direct damage wake requires its original FallDown owner');
+        (require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).assertAuthorityOriginalPcDamageWakeBody(runtime.world,runtime.native,this,draft)
+      }
       const finalWear=this.#emptyWear(draft)
       current=damageState(o.resources,o.actor,draft)
       check(wearFingerprint(o.ownership,o.actor,draft)===finalWear,'selected wear changed during the current HP read')

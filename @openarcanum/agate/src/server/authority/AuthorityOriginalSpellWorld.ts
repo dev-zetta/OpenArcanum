@@ -184,7 +184,7 @@ import {readAuthorityOriginalNativeReleaseNotification} from './AuthorityOrigina
 import {readAuthorityOriginalNativeMeleeOperation,resolveAuthorityOriginalNativeMeleeCritical,readAuthorityOriginalNativeMeleeField} from './AuthorityOriginalAttackNative'
 import {applyAuthorityNativeSelfMeleeDamage} from './AuthorityNativeRunningFatigue'
 import {readAuthorityResourceOriginalPcDamageState} from './AuthorityResources'
-import {applyAuthoritySourcePcRunningFatigue,readAuthoritySourcePcFatigueClaim,readAuthoritySourcePcRecoveryWakeClaim,readAuthoritySourcePcHealingClaim,type AuthorityPcFatigueOperation} from './AuthoritySourcePcScriptDamage'
+import {applyAuthoritySourcePcRunningFatigue,readAuthoritySourcePcFatigueClaim,readAuthoritySourcePcRecoveryWakeClaim,readAuthoritySourcePcHealingClaim,assertAuthoritySourcePcScriptDamageCoordinator,type AuthorityPcFatigueOperation} from './AuthoritySourcePcScriptDamage'
 import {applyAuthoritySourcePcMeleeDamage,applyAuthoritySourcePcNpcMeleeDamage,applyAuthoritySourcePcSelfMeleeDamage} from './AuthoritySourcePcScriptDamage'
 import {readAuthorityOriginalPcArmorClass} from './AuthorityOriginalPcArmorClass'
 import {readAuthorityResourceSourceNpcDamageBonus} from './AuthorityResources'
@@ -3765,6 +3765,23 @@ export default class AuthorityOriginalSpellWorld {
     const {options:o}=this.#scope(),pair=this.#sourceAttack,claim=readAuthoritySourcePcHealingClaim(owner,this,native,token,draft)
     check(pair?.native===native&&claim.player===o.player&&claim.manager===o.manager&&claim.map===o.map&&claim.scripts===o.scripts&&claim.resources===o.resources&&claim.ownership===o.ownership,'actual healing World tuple required')
     claim.review();check(o.realtime===true&&!this.#impactPcPolicy.localTurnActorEnabled&&!this.#attackActionAccounting.active&&this.#sourceCombat.nativeLocalPc===null,'4B80E0 healing requires its inactive local-turn owner');claim.review()
+  }
+  /**4B4390 changes FT without calling434DE0. An actual retained62 can
+   * observe the positive FT at42E460 and replace its frame with63. A retired
+   * prone body needs a separate original wake owner; no new goal is issued. */
+  assertPcDamageWakeBody(native:AuthorityOriginalAttackNative,owner:AuthoritySourcePcScriptDamage,draft:ScriptTransactionDraft):void {
+    const {options:o,owned}=this.#scope(),pair=this.#sourceAttack
+    check(pair&&pair.native===native,'actual paired Native damage wake World required')
+    const server=npcCaptureLive(pair.server)
+    check(server&&pair.readDamageCoordinator(server,this,pair.actor)===owner,'actual Source damage wake coordinator required')
+    assertAuthoritySourcePcScriptDamageCoordinator(owner,o.resources,o.player,draft)
+    const resources=require('./AuthorityResources') as typeof import('./AuthorityResources')
+    check(readAuthorityResourceActor(o.resources,o.player,draft).life==='unconscious'&&resources.hasAuthorityResourceOriginalPcUnconscious(o.resources,o.player,draft),'actual unconscious PC damage operation required')
+    const w=this.#animationDraft(draft),rows=w.pcActionsAfter.filter(row=>row.kind==='knockdown'),row=rows[0]
+    check(rows.length===1&&row&&row.data.goalType===62&&row.state.active&&(row.state.flags&3)===1&&row.state.frames.length===1&&row.state.frames[0]!.goal===62&&row.state.process===null&&w.plan.view().inFlight===null,'direct damage wake requires a pending or running FallDown')
+    this.#assertPcAction(row,w.plan.cells())
+    const body=peekAuthorityOriginalNativePcAid(owned.aid,this,native),running=(row.state.flags&0x10)!==0
+    check(body.prone===null&&(running?body.knockdownCell===row.common.key&&originalCurrentAidAnimation(body.word)===7:body.knockdownCell===null&&originalCurrentAidAnimation(body.word)===0&&((body.word>>>14)&0x1f)===0),'direct damage wake requires the actual FallDown body')
   }
   /**45E610 and4B58C0 call434DE0 after a genuine positive transition. */
   requestPcRecoveryGetUp(native:AuthorityOriginalAttackNative,owner:AuthoritySourcePcScriptDamage,token:object,draft:ScriptTransactionDraft):0|1 {
@@ -14161,6 +14178,9 @@ export function requestAuthorityOriginalPcRecoveryGetUp(world:AuthorityOriginalS
 
 const pcHealingTail=AuthorityOriginalSpellWorld.prototype.pcHealingTail
 export function assertAuthorityOriginalPcHealingTail(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['pcHealingTail']>):void{animationApply(pcHealingTail,world,args)}
+
+const pcDamageWakeBody=AuthorityOriginalSpellWorld.prototype.assertPcDamageWakeBody
+export function assertAuthorityOriginalPcDamageWakeBody(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['assertPcDamageWakeBody']>):void{animationApply(pcDamageWakeBody,world,args)}
 
 const pcDeathHandoffClaim=AuthorityOriginalSpellWorld.prototype.sourcePcDeathHandoffClaim
 export function readAuthorityOriginalPcDeathHandoffClaim(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['sourcePcDeathHandoffClaim']>):ReturnType<AuthorityOriginalSpellWorld['sourcePcDeathHandoffClaim']>{return animationApply(pcDeathHandoffClaim,world,args)}

@@ -7,7 +7,7 @@ let api:any
 before(async()=>{
  const root=path.resolve(__dirname,'../../..'),{build}=await import('esbuild'),built=await build({stdin:{contents:[
   "export {default as Coordinator,performAuthoritySourcePcFatigueOperation,readAuthoritySourcePcFatigueClaim,readAuthoritySourcePcRecoveryWakeClaim,healAuthoritySourcePcFatigue,readAuthoritySourcePcHealingClaim} from './server/authority/AuthoritySourcePcScriptDamage'",
-  "export {default as World,performAuthorityOriginalPcFatigueOperation,readAuthorityOriginalPcUnconsciousResourceRestore,requestAuthorityOriginalPcRecoveryGetUp,assertAuthorityOriginalPcHealingTail,readAuthorityOriginalPcDeathHandoffClaim} from './server/authority/AuthorityOriginalSpellWorld'",
+  "export {default as World,performAuthorityOriginalPcFatigueOperation,readAuthorityOriginalPcUnconsciousResourceRestore,requestAuthorityOriginalPcRecoveryGetUp,assertAuthorityOriginalPcHealingTail,assertAuthorityOriginalPcDamageWakeBody,readAuthorityOriginalPcDeathHandoffClaim} from './server/authority/AuthorityOriginalSpellWorld'",
   "export {hasAuthorityResourceOriginalPcUnconscious,prepareAuthorityResourceNativePcUnconsciousRestore} from './server/authority/AuthorityResources'",
   "export {readAuthorityServerPcUnconsciousResourceRestore} from './server/authority/AuthorityServer'",
  ].join('\n'),resolveDir:path.join(root,'@openarcanum/agate/src'),sourcefile:'owned-pc-exhaustion-ownership.ts'},bundle:true,platform:'node',format:'cjs',target:'node24',write:false,external:['electron','workerpool'],loader:{'.glsl':'text'}})
@@ -32,6 +32,7 @@ test('numeric callbacks and copied Worlds grant no exhaustion animation or Resou
   assert.throws(()=>api.readAuthorityOriginalPcUnconsciousResourceRestore(world,f.supplier,f.supplier,f.supplier,0,f.supplier))
   assert.throws(()=>api.requestAuthorityOriginalPcRecoveryGetUp(world,f.supplier,f.supplier,{},f.supplier))
   assert.throws(()=>api.assertAuthorityOriginalPcHealingTail(world,f.supplier,f.supplier,{},f.supplier))
+  assert.throws(()=>api.assertAuthorityOriginalPcDamageWakeBody(world,f.supplier,f.supplier,f.supplier))
   assert.throws(()=>api.readAuthorityOriginalPcDeathHandoffClaim(world,f.supplier,f.supplier,f.supplier))
  }
  assert.equal(f.count(),0)

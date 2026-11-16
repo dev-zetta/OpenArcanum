@@ -48,7 +48,7 @@ install this state. The complete Server restore joins Resources, native goals,
 CurrentAid, physical pose, Calendar and scheduled recovery through their genuine
 owners. A client cannot request these private writes.
 
-World89, Native25 and rules179 describe this development layout. Native25
+World89, Native25 and rules180 describe this development layout. Native25
 distinguishes an active knockdown allocation from a completed prone origin and
 accepts the separately initialized GetUp63. Restore validates the terminal
 FallDown artwork against the actual content. Protocol48 retains its format.
@@ -74,6 +74,21 @@ through the fatigue setter's original goal arbitration and cleanup, then create
 a new FallDown62. Another positive healing transition starts a fresh GetUp.
 Neither scripts nor clients can supply the private claims that transfer body
 ownership between these allocations.
+
+Negative scripted fatigue damage follows a different original path. `4B4390`
+uses the absolute setter but does not call `434DE0`. Damage that raises fatigue
+to zero preserves unconsciousness. When it raises fatigue above zero while an
+actual pending or running FallDown62 remains, that allocation continues normally.
+At its terminal `42E460` check it replaces its own frame with GetUp63 through
+control `7000003F`, with the original200ms delay. Slot, generation, allocation
+serial and initialized62 DATA stay unchanged. GetUp then plays and performs its
+own standing cleanup. No separate constructor or new allocation is substituted.
+
+Admission requires the genuine World, Native, active damage coordinator and
+ScriptEngine draft, together with the retained62 and its actual CurrentAid body.
+A completed prone body has already released62; direct damage wake in that state
+still faults without applying changes. Positive fatigue healing remains its
+supported explicit GetUp path.
 
 ## Incoming projectiles
 
@@ -162,6 +177,17 @@ Paired falling/prone runs produce saved GetUp states for fresh-server standing
 completion. The bounded native callback loop and later ordinary async frames are
 separate cadence inputs; they do not establish performance or rendered parity.
 
+`authority-source-pc-damage-wake.test.cts` covers negative scripted damage through
+−2,0 and1 fatigue, both before FallDown begins and while it runs. It verifies
+seven-owner committed undo and late-apply failure, unchanged recovery deadlines,
+same-allocation62→63 replacement, standing completion and pause. Warm and fresh
+checkpoints retain all54 sections, including the positive-fatigue FallDown and
+its in-place GetUp. Three malformed saves are rejected without installing them.
+A separate completed-prone replay verifies direct-wake refusal and ordinary
+explicit healing. Cached damage, consciousness, FallDown and GetUp functions and
+both512-byte tables are checked against the supplied executable; this is not a
+new Wine visual comparison.
+
 Test hooks observe transactions without retaining mock call histories. Heavy
 jobs run sequentially with the existing memory/time ceilings and project-local
 scratch/logs. A diagnostic memory-limit failure and earlier lifecycle failures
@@ -176,8 +202,9 @@ these checks do not establish a universal exhaustion rate or native frame rate.
   combinations need their complete owners and witnesses. The qualified paths
   include nonfatal scripted damage/healing, lethal scripted damage on a
   noncombat falling/prone player and the selected nonfatal NPC projectile.
-- Negative fatigue damage that crosses directly into positive fatigue remains
-  gated: the original damage path does not call the healing GetUp constructor.
+- Direct negative-damage wake after62 has retired remains gated. Mixed damage,
+  death and action interruptions of the in-place62→63 recovery need their
+  separate gameplay witnesses.
 - Matching active source spells, nonempty worn triggers, other equipment/body
   profiles and turn-based accounting remain gated.
 - This slice does not establish general critical-hit unconsciousness, campaign

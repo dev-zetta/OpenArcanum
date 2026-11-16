@@ -14,6 +14,14 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-16
 
+- Support negative scripted fatigue damage that wakes the selected player while
+  FallDown62 is pending or running. Preserve its allocation and initialized DATA
+  while its original terminal check replaces62 with GetUp63; do not issue the
+  separate healing constructor. Verify rollback, checkpoints, pause and standing
+  completion. Keep direct wake from a retired prone body gated, with explicit
+  healing available. World89/Native25 and protocol48 retain their formats;
+  rules180 rejects earlier development saves. See
+  [player exhaustion and recovery](docs/ORIGINAL_PC_EXHAUSTION.md).
 - Finish the paused unconscious-death verification: ten original-data replays,
   463 focused regressions and a complete production build. Preserve separately
   authored desktop recording changes and unchanged original game/script data.
