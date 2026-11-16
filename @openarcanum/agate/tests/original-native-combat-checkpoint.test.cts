@@ -762,3 +762,13 @@ test('native25 retains a vetoed pending62 without a body binding and rejects inv
   ]){const bad=copy(image);edit(bad);assert.throws(()=>parse(bad))}
  }finally{f.owner.dispose()}
 })
+
+test('native25 joins ready Dying-veto bodies to actual combat mode and their independent62 or63 allocation',()=>{
+ for(const animation of [7,8] as const){const f=fixture();try{
+  const row=knockdown(f,animation),word=(f.packet.pcAid.currentAid|1)>>>0;f.packet.pcAid.currentAid=word;row.state.frames[0].animationAid|=1;f.packet.combat={...f.packet.combat,pcCritterFlags:f.packet.combat.pcCritterFlags|0x40000}
+  f.packet.pcDeath={version:3,profile:'original-source-pc-death-checkpoint-v3',actorId:'pc',playerId:'0',clockMs:0,healthDamage:31,healthDamageAtDeath:31,maxHitPointsAtDeath:30,maxHitPoints:30,healthSequence:2,lowFatigue:true,fallOrigin:null,result:{outcome:'vetoed',second:null,decay:null},currentAid:word,aidRevision:0,aidBound:false,corpseApplied:false,goal:null}
+  const raw=f.image();assert.deepEqual(copy(parse(raw)),raw)
+  for(const edit of [(v:any)=>v.combat.pcCritterFlags&=~0x40000,(v:any)=>v.pcAid.knockdown=null,(v:any)=>v.pcAttacks=[],(v:any)=>v.pcAid.knockdown.generation++]){const bad=copy(raw);edit(bad);assert.throws(()=>parse(bad))}
+ }finally{f.owner.dispose()}}
+ const f=fixture();try{death(f);f.packet.combat={...f.packet.combat,pcCritterFlags:f.packet.combat.pcCritterFlags|0x40000};assert.throws(()=>parse(f.image()))}finally{f.owner.dispose()}
+})

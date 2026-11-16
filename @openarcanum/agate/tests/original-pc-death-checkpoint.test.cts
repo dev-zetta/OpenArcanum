@@ -222,3 +222,13 @@ test('Dying veto may retain independent GetUp artwork without acquiring a death 
  const saved=api.readOriginalPcDeathCheckpoint(v);assert.equal(saved.aidBound,false);assert.equal(saved.lowFatigue,false);assert.equal(saved.fallOrigin,null)
  for(const alter of [(x:any)=>x.aidBound=true,(x:any)=>x.corpseApplied=true,(x:any)=>x.currentAid=(x.currentAid&~0x7c0|1<<6)>>>0]){const bad=detached(v);alter(bad);assert.throws(()=>api.readOriginalPcDeathCheckpoint(bad))}
 })
+
+test('vetoed FallDown/GetUp death metadata may retain ready weapon1 while default death remains unarmed',()=>{
+ for(const animation of [7,8]){
+  const v=detached(fixture().image());v.goal=null;v.result={outcome:'vetoed',second:null,decay:null};v.lowFatigue=true;v.healthDamage=v.healthDamageAtDeath=31
+  v.currentAid=((v.currentAid&~0x7c0)|(animation<<6)|1)>>>0
+  const saved=api.readOriginalPcDeathCheckpoint(v);assert.equal(saved.currentAid,v.currentAid);assert.equal(saved.aidBound,false)
+  for(const change of [(x:any)=>x.currentAid|=2,(x:any)=>x.aidBound=true,(x:any)=>x.corpseApplied=true,(x:any)=>x.fallOrigin={cell:{slot:0,generation:1,allocationSerial:0,lane:'knockdown',subject:x.actorId},aid:x.currentAid}]){const bad=detached(v);change(bad);assert.throws(()=>api.readOriginalPcDeathCheckpoint(bad))}
+ }
+ const ordinary=detached(fixture().image());ordinary.currentAid|=1;assert.throws(()=>api.readOriginalPcDeathCheckpoint(ordinary))
+})

@@ -117,7 +117,8 @@ export function readOriginalPcDeathCheckpoint(input:unknown):OriginalPcDeathChec
   if(v.result.outcome==='vetoed')check(v.goal===null&&!v.aidBound&&!v.corpseApplied&&v.fallOrigin===null,'Dying veto cannot retain death animation or corpse flags')
   else {check(v.healthDamageAtDeath===32000,'default death requires its absolute32000 HP tail');check(v.goal!==null,'default death requires its registered goal31');if(v.result.decay!==null)check(v.result.decay.dueMs-DAY_MS<=v.clockMs,'death timer cannot originate after the snapshot')}
   const animation=v.currentAid>>>6&31,frame=v.currentAid>>>14&31
-  check(((v.currentAid&~0x7ffc0)>>>0)===0x28000000,'unarmed noncombat Source PC body required')
+  const vetoedKnockdown=v.result.outcome==='vetoed'&&(animation===7||animation===8)
+  check(((v.currentAid&~(0x7ffc0|(vetoedKnockdown?1:0)))>>>0)===0x28000000,'default death requires an unarmed body; only vetoed knockdown may retain weapon1')
   // A veto can leave the independent knockdown owner intact. The complete
   // Native checkpoint must join that unbound FallDown/GetUp to its genuine payload.
   if(!v.aidBound)check(animation===0&&frame===0||v.result.outcome==='vetoed'&&(animation===7||animation===8),'unbound death must retain the standing or vetoed knockdown body')

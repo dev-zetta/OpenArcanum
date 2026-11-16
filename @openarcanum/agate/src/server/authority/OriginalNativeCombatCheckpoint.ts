@@ -197,6 +197,8 @@ export function readOriginalNativeCombatCheckpoint(input:unknown):OriginalNative
   else if(pcAid.strike!==null)check((pcAid.currentAid&1)!==0&&(pcAnimation===0||pcAnimation===20||pcAnimation===21),'native PC strike requires its ready unarmed word')
   else if(pcAnimation===23)check((pcAid.currentAid&1)!==0&&pcAid.stun!==null&&pcAid.fidget===null,'native PC Stunned requires its stun allocation')
   else {check(pcAid.stun===null,'standing PC cannot retain stun word provenance');check((pcAid.currentAid&1)!==0||pcFrame===0,'noncombat PC standing frame must be zero');check(pcFrame===0||pcAid.fidget!==null,'native PC frame requires its fidget allocation')}
+  if(pcDeath?.result.outcome==='completed')check((s.combat.pcCritterFlags&0x40000)===0,'default PC death must complete its combat exit')
+  if(pcDeath?.result.outcome==='vetoed'&&(pcAid.currentAid&1)!==0)check((s.combat.pcCritterFlags&0x40000)!==0&&pcAid.knockdown!==null&&(pcAnimation===7||pcAnimation===8),'vetoed ready body requires its actual combat-mode knockdown')
   fields(pcMotion,['version','profile','contentIdentity','mapId','sourcePath','revision','location',...(activeMotion?['screenOffset','locomotionDirection','cell','word','frameIntervalMs','frameStartGameMs']:[])])
   check(pcMotion.version===1&&(activeMotion||pcMotion.profile==='selected-source-pc16086-idle-checkpoint-v1')&&pcMotion.sourcePath==='16086.json'&&typeof pcMotion.contentIdentity==='string'&&/^[0-9a-f]{64}$/.test(pcMotion.contentIdentity),'native PC motion identity required')
   text(pcMotion.mapId);integer(pcMotion.revision);pair(pcMotion.location);check(pcMotion.location.every(n=>n<=0x7fffffff),'native PC location exceeds signed coordinate range')

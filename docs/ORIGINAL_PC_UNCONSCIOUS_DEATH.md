@@ -41,7 +41,7 @@ unconscious player. Dead, low-fatigue state must retain that provenance; raw
 negative-fatigue snapshots and arbitrary numeric callbacks cannot authorize it.
 Nested calls retain their normal script attachment and fresh invocation locals.
 
-World89, Native25, PC-death schema3 and rules183 describe this development
+World89, Native25, PC-death schema3 and rules184 describe this development
 layout. The saved death image includes low-fatigue provenance and, for inherited
 bodies, the old FallDown cell and word. The full restore joins Resources,
 CurrentAid, common allocation history, physical pose and scheduled events. A
@@ -67,7 +67,7 @@ The death codec permits an unbound vetoed GetUp word only as detached metadata.
 The full Native restore must join it to the real63 frame, retained payload, common cell,
 CurrentAid binding and Resource death state. Numeric DTOs grant no live writes.
 World89, Native25, PC-death schema3 and protocol48 retain their formats;
-rules183 rejects preceding development saves.
+rules184 rejects preceding development saves.
 
 The same death handling covers GetUp63 reached by62's in-place replacement
 after negative scripted fatigue damage. That allocation retains initialized62
@@ -88,9 +88,8 @@ tests cover vetoed63 frames with both initialized62 and initialized63 DATA.
 
 The declared Native NPC's real bow release can kill the selected unconscious,
 unworn player while FallDown is running or after it has become fully prone.
-This slice requires the player's combat mode to be disabled. The actual active
-projectile damage invocation must own the victim, killer operands and retained
-FallDown body before default death proceeds.
+The actual active projectile damage invocation must own the victim, killer
+operands and retained FallDown body before default death proceeds.
 
 Default death adopts the existing FallDown word without installing new artwork
 or invalidating the player's lights. Its unchanged Ground facts join the
@@ -111,8 +110,32 @@ the hit. It checks seven-owner undo and late-apply failure, the same fallen
 word, three malformed saves, all54 checkpoint sections, pause, fresh-server
 continuation, corpse/veto completion and dead recovery-event expiry.
 
-Combat-mode exit, GetUp artwork changes during impact, melee and self-hit death
-still require their separate presentation and credit owners.
+When combat mode is still enabled, default death runs the actual4B3F80 exit
+first. Dead Critters bypass its ordinary CanAct guard. Exit clears bit18 and
+weapon/shield selectors while preserving animation7 and its current frame;
+the two43EB30 installs still invalidate lights. The original ART lookup uses
+FallDown, and the fidget query observes the real62 slot without interrupting it.
+Death31 then retires that allocation and inherits the resulting unarmed body.
+
+The canonical word receipt retains the real knockdown binding through both
+exit installs and then transfers it to the new death allocation. Its three
+Ground facts operations join the projectile's single spatial receipt. The
+same ordered light frame owns both PC semantic invalidations and the
+projectile's changes. A Dying veto skips exit, preserves ready artwork and
+combat mode, and retains its falling/prone owner. The saved vetoed body must
+join that actual combat flag and knockdown allocation; numeric metadata alone
+does not authorize a ready death body.
+
+`authority-source-pc-projectile-combat-death.test.cts` enters combat through the
+real player command before public TS exhaustion, then uses the actual NPC bow.
+It checks the ready-to-unarmed transition, default and veto outcomes while
+falling/prone, seven-owner rollback and apply faults, all54 checkpoint sections,
+fresh-server continuations, pause and dead timer expiry. The cached4B3F80 bytes
+are rechecked against the supplied executable; this does not establish rendered
+Wine parity.
+
+GetUp artwork changes during impact, melee and self-hit death still require
+their separate presentation and credit owners.
 
 ## Death before FallDown begins
 
@@ -139,7 +162,7 @@ and table bytes are checked against the supplied executable; rendered Wine
 comparison remains separate.
 
 World89, Native25, PC-death schema3 and protocol48 retain their formats;
-rules183 rejects preceding development saves.
+rules184 rejects preceding development saves.
 
 `authority-source-pc-getup-death.test.cts` covers pending/active GetUp with default
 and veto outcomes through owned TS damage and healing. It checks seven observed
