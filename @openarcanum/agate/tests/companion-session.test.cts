@@ -112,3 +112,97 @@ test('a malformed order ACK cannot temporarily emit ready capabilities or retry 
   assert.deepEqual(events.slice(before).map(value => value.state.status), ['pending', 'rejected'])
   assert.equal(requests.length, 2, 'the command is never retried')
 })
+
+
+test('companion reads bind actual player authority world manager map and epochs before publishing late success or failure', async () => {
+  for (const outcome of ['success', 'failure']) for (const role of ['player', 'actorId', 'authority', 'world', 'manager', 'map', 'mapId', 'mapEpoch', 'scriptEpoch']) {
+    const {client, session, events} = fixture(), scoped = Object.assign(client, {world: {entityManager: {}}, map: {},
+      authorityState: {...client.authorityState, mapId: 'owned', mapEpoch: 3, scriptEpoch: 4}})
+    let resolve, reject
+    client.authority.companions = () => new Promise((yes, no) => {resolve = yes; reject = no})
+    const pending = session.refresh(), refused = assert.rejects(pending, {code: 'COMPANIONS_SUPERSEDED'})
+    if (role === 'player') scoped.player = {id: '0'}
+    if (role === 'actorId') scoped.player.id = 'another-player'
+    if (role === 'authority') scoped.authority = {...scoped.authority}
+    if (role === 'world') scoped.world = {entityManager: scoped.world.entityManager}
+    if (role === 'manager') scoped.world.entityManager = {}
+    if (role === 'map') scoped.map = {}
+    if (role === 'mapId') scoped.authorityState.mapId = 'another'
+    if (role === 'mapEpoch') scoped.authorityState.mapEpoch++
+    if (role === 'scriptEpoch') scoped.authorityState.scriptEpoch++
+    const current = {status: 'stale' as const, companions: [], message: 'Current world projection'}, count = events.length
+    client.companionState = current
+    if (outcome === 'success') resolve(response()); else reject(new Error('late old-world network fault'))
+    await refused
+    assert.equal(client.companionState === current, true, role + '/' + outcome)
+    assert.equal(events.length, count, 'neither an old grant nor old failure is published')
+    assert.equal(session.busy, false); session.dispose()
+  }
+})
+
+test('companion read publication coalesces reentry and releases synchronous faults without relaxing mutation revision checks', async () => {
+  const {client, session, events, requests} = fixture()
+  let release, reentered
+  client.authority.companions = actor => {requests.push(['read', actor]); return new Promise(resolve => {release = resolve})}
+  client.events.emit = (name, state) => {events.push({name, state}); if (state.status === 'pending') reentered = session.refresh()}
+  const pending = session.refresh()
+  assert.equal(pending === reentered, true); assert.deepEqual(requests, [['read', '0']])
+  client.authorityState = {revision: 2, mutationRevision: 2}
+  release(response(1)); await assert.rejects(pending, {code: 'COMPANIONS_SUPERSEDED'})
+  assert.equal(client.companionState.status, 'rejected'); assert.equal(session.busy, false)
+  assert.equal(events.some(event => event.state.status === 'ready'), false)
+  client.events.emit = (name, state) => {events.push({name, state})}
+  client.authority.companions = async () => response(3)
+  await session.refresh(); assert.equal(client.companionState.revision, 3)
+  await assert.rejects(session.order('workshop/Npc/patroller.json', 'follow'), {code: 'STALE_REVISION'})
+  let thrown = false, observed
+  client.events.emit = (name, state) => {events.push({name, state}); if (state.status === 'pending') throw undefined}
+  try {await session.refresh()} catch (error) {thrown = true; observed = error}
+  assert.equal(thrown, true); assert.equal(observed, undefined); assert.equal(session.busy, false)
+  session.dispose()
+})
+
+
+test('ready-event mutation floors revoke read and order projections without retries while revision-only reads remain valid', async () => {
+  for (const action of ['read', 'order']) {
+    const {client, session, events, requests} = fixture()
+    if (action === 'order') await session.refresh()
+    const emit = client.events.emit, before = requests.length
+    let changed = false
+    client.events.emit = (name, state) => {
+      emit.call(client.events, name, state)
+      if (state.status === 'ready' && !changed) {
+        changed = true
+        client.authorityState = {revision: 3, mutationRevision: 3}
+        session.observe(client.authorityState) // the real pending request defers ordinary observe
+      }
+    }
+    try {
+      const pending = action === 'read' ? session.refresh() : session.order('workshop/Npc/patroller.json', 'follow')
+      await assert.rejects(pending, {code: 'COMPANIONS_SUPERSEDED'})
+      assert.equal(changed, true); assert.equal(session.busy, false)
+      assert.equal(client.companionState.status, 'rejected')
+      assert.deepEqual(requests.slice(before), action === 'read' ? [['read', '0']] : [['order', '0', 'workshop/Npc/patroller.json', 'follow', 1]], 'the read or possibly committed order is never retried')
+      assert.deepEqual(events.slice(-2).map(row => row.state.status), ['ready', 'rejected'])
+      const after = requests.length
+      await assert.rejects(session.order('workshop/Npc/patroller.json', 'follow'), {code: 'STALE_REVISION'})
+      assert.equal(requests.length, after, 'the stale private view grants no further order')
+      client.events.emit = emit
+      client.authority.companions = async actor => {requests.push(['read', actor]); return response(3, action === 'order' ? 'follow' : 'patrol')}
+      await session.refresh()
+      assert.equal(client.companionState.status, 'ready'); assert.equal(client.companionState.revision, 3)
+      assert.equal(requests.length, after + 1, 'recovery requires one explicit fresh private read')
+    } finally {client.events.emit = emit; session.dispose()}
+  }
+  const {client, session, events, requests} = fixture(), emit = client.events.emit
+  client.events.emit = (name, state) => {
+    emit.call(client.events, name, state)
+    if (state.status === 'ready') {client.authorityState = {revision: 2, mutationRevision: 1}; session.observe(client.authorityState)}
+  }
+  try {
+    await session.refresh()
+    assert.equal(client.companionState.status, 'ready'); assert.equal(client.companionState.revision, 1)
+    assert.equal(client.authorityState.revision, 2); assert.equal(client.authorityState.mutationRevision, 1)
+    assert.equal(session.busy, false); assert.deepEqual(requests, [['read', '0']], 'revision-only advances do not stale a valid private read')
+  } finally {client.events.emit = emit; session.dispose()}
+})

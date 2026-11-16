@@ -165,16 +165,16 @@ test('rollback preflights applied and detached registry contents before restorin
     const f = await fixture(), oldEntities = f.manager.entities, oldMembers = f.manager.queryComponents(['Gold']), oldGroups = f.manager.groups
     const one = f.stage(), two = f.stage('runtime/Gold/2'), registration = f.manager.prepareStagedEntities([one, two])
     registration.apply(); const current = f.manager.entities, members = f.manager.queryComponents(['Gold']), marker = {} as any
-    if (mode === 'applied') current.set('newer', marker)
-    if (mode === 'detached') oldEntities.set('newer', marker)
+    if (mode === 'applied') (current as typeof current & Map<string, unknown>).set('newer', marker)
+    if (mode === 'detached') (oldEntities as typeof oldEntities & Map<string, unknown>).set('newer', marker)
     if (mode === 'group') members.push(marker)
     if (mode === 'detached-group') oldMembers.push(marker)
     if (mode === 'group-registry') f.manager.groups = new Map(oldGroups)
     assert.throws(() => registration.rollback(), /superseded/)
     assert.equal(f.manager.entities, current); assert.equal(f.manager.entities.get(one.entity.id), one.entity); assert.equal(f.manager.entities.get(two.entity.id), two.entity)
     assert.equal(one.entity.systemsDirty, true); assert.deepEqual(f.notifications, [])
-    if (mode === 'applied') current.delete('newer')
-    if (mode === 'detached') oldEntities.delete('newer')
+    if (mode === 'applied') (current as typeof current & Map<string, unknown>).delete('newer')
+    if (mode === 'detached') (oldEntities as typeof oldEntities & Map<string, unknown>).delete('newer')
     if (mode === 'group') members.pop()
     if (mode === 'detached-group') oldMembers.pop()
     if (mode === 'group-registry') f.manager.groups = oldGroups
@@ -219,4 +219,69 @@ test('ordinary map allocation still publishes immediately and retains its histor
     assert.equal(f.manager.entities.size, 2); assert.equal(f.notifications.filter(row => row.kind === Manager.ENTITY_CREATED).length, 2); assert.equal(warnings.length, 1)
     f.manager.removeEntity(one); f.manager.removeEntity(two); assert.deepEqual(f.used(), f.baseline)
   } finally { console.warn = warning }
+})
+
+test('registration ordered map guards reject size key value and order changes in both pre-apply registries', async () => {
+  const f = await fixture(), first = await f.manager.newEntity('existing-first',{Base:{prototype:9076}}),
+    second = await f.manager.newEntity('existing-second',{Base:{prototype:9076}}), original = f.manager.entities,
+    allocation = f.stage(), registration = f.manager.prepareStagedEntities([allocation]), candidate = registration.entityRegistry as typeof original
+  f.notifications.length = 0; f.updates.length = 0
+  for (const [label,registry] of [['original',original],['candidate',candidate]] as const) {
+    const saved = [...registry]
+    for (const mode of ['size','key','value','order'] as const) {
+      const [key,value] = saved[0]!
+      if (mode === 'size') (registry as typeof registry & Map<string, unknown>).delete(key)
+      if (mode === 'key') {(registry as typeof registry & Map<string, unknown>).delete(key); (registry as typeof registry & Map<string, unknown>).set(`changed:${key}`,value)}
+      if (mode === 'value') (registry as typeof registry & Map<string, unknown>).set(key,saved[1]![1])
+      if (mode === 'order') {(registry as typeof registry & Map<string, unknown>).delete(key); (registry as typeof registry & Map<string, unknown>).set(key,value)}
+      if (mode !== 'size') assert.equal(registry.size,saved.length,`${label} ${mode} keeps its size`)
+      try {
+        assert.throws(() => f.manager.assertStagedRegistration(registration),/collections were superseded/,`${label} ${mode} cannot pass a genuine fresh preflight`)
+        assert.equal(f.manager.entities === original,true); assert.equal(allocation.entity.systemsDirty,false)
+        assert.equal(f.notifications.length,0); assert.equal(f.updates.length,0)
+      } finally {
+        ;(registry as typeof registry & Map<string, unknown>).clear(); for (const [id,entity] of saved) (registry as typeof registry & Map<string, unknown>).set(id,entity)
+      }
+      registration.preflight()
+    }
+  }
+  registration.apply(); registration.preflight()
+  assert.equal(f.manager.entities === candidate,true); assert.equal(f.manager.entities.get(allocation.entity.id) === allocation.entity,true)
+  registration.rollback(); assert.equal(f.manager.entities === original,true)
+  assert.deepEqual([...original.keys()],['existing-first','existing-second'])
+  allocation.dispose(); f.manager.removeEntity(first); f.manager.removeEntity(second)
+  assert.deepEqual(f.used(),f.baseline)
+})
+
+test('registration ordered map guards recheck installed and detached maps before every applied rollback', async () => {
+  const f = await fixture(), first = await f.manager.newEntity('existing-first',{Base:{prototype:9076}}),
+    second = await f.manager.newEntity('existing-second',{Base:{prototype:9076}}), original = f.manager.entities,
+    allocation = f.stage(), registration = f.manager.prepareStagedEntities([allocation]), candidate = registration.entityRegistry as typeof original
+  f.notifications.length = 0; f.updates.length = 0
+  registration.preflight(); registration.apply()
+  for (const [label,registry] of [['detached original',original],['installed candidate',candidate]] as const) {
+    const saved = [...registry]
+    for (const mode of ['size','key','value','order'] as const) {
+      const [key,value] = saved[0]!
+      if (mode === 'size') (registry as typeof registry & Map<string, unknown>).delete(key)
+      if (mode === 'key') {(registry as typeof registry & Map<string, unknown>).delete(key); (registry as typeof registry & Map<string, unknown>).set(`changed:${key}`,value)}
+      if (mode === 'value') (registry as typeof registry & Map<string, unknown>).set(key,saved[1]![1])
+      if (mode === 'order') {(registry as typeof registry & Map<string, unknown>).delete(key); (registry as typeof registry & Map<string, unknown>).set(key,value)}
+      if (mode !== 'size') assert.equal(registry.size,saved.length,`${label} ${mode} keeps its size`)
+      try {
+        assert.throws(() => registration.preflight(),/collections were superseded/,`${label} ${mode} cannot reuse an earlier preflight`)
+        assert.throws(() => registration.rollback(),/collections were superseded/,`${label} ${mode} blocks undo before any collection write`)
+        assert.equal(f.manager.entities === candidate,true); assert.equal(f.manager.entities.get(allocation.entity.id) === allocation.entity,true)
+        assert.equal(allocation.entity.systemsDirty,true); assert.equal(f.notifications.length,0); assert.equal(f.updates.length,0)
+      } finally {
+        ;(registry as typeof registry & Map<string, unknown>).clear(); for (const [id,entity] of saved) (registry as typeof registry & Map<string, unknown>).set(id,entity)
+      }
+      registration.preflight()
+    }
+  }
+  registration.rollback(); assert.equal(f.manager.entities === original,true)
+  assert.deepEqual([...original.keys()],['existing-first','existing-second'])
+  assert.equal(f.manager.entities.has(allocation.entity.id),false); assert.equal(allocation.entity.systemsDirty,false)
+  allocation.dispose(); f.manager.removeEntity(first); f.manager.removeEntity(second)
+  assert.deepEqual(f.used(),f.baseline)
 })

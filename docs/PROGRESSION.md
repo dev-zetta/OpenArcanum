@@ -11,16 +11,22 @@ its [guide quest](DIALOGUE_QUESTS.md) to authoritative experience, level and
 banked Character Points. Completing **A closer look** grants **2,100 XP** once:
 without prior purchases, the actor moves from **level 1, 0 XP, 5 CP** to
 **level 2, 2,100 XP, 6 CP**. The same earned point can now fund an
-[owned attribute purchase](ATTRIBUTES.md).
+[owned attribute purchase](ATTRIBUTES.md), or a [skill rank](CHARACTER_SKILLS.md)
+in worlds with an explicit `CharacterSkills.json` profile.
+The declared original Source PC can also spend that same bank on
+[technological degrees](TECHNICAL_DISCIPLINES.md), with current Intelligence
+prerequisites, expertise and Technology Points.
 The pebble remains owned by the actor. Accepting, declining, reopening dialogue,
 invalid replies and repeated completion requests award nothing.
 
 This is an explicitly authored reward chosen to exercise the first level-up.
 It is not an original quest reward or a claim about the balance of the original
 campaign. The neutral owned profile now supports eight permanent base-attribute
-purchases and ten derived previews. Skills, spells, technological disciplines,
-complete derived-stat effects, character creation and auto-level schemes remain
-unfinished.
+purchases and ten derived values. All sixteen skill ranks can also be bought
+in opted-in worlds; Melee and Dodge feed the owned combat service. The
+[creation workshop](CHARACTER_CREATION.md) supplies reviewed racial/gender
+profiles. Broader technological character profiles, schematic crafting, active skill actions, complete
+derived-stat effects and auto-level schemes remain unfinished.
 
 ## Rules and source evidence
 
@@ -67,7 +73,7 @@ are level 1, zero XP and five unspent points. The reviewed
 [stat maximum](https://github.com/dutch/arcanum-ce/blob/36cd712d135bfb76fa6d0ede6803d521a2b391f7/src/game/stat.c#L79)
 and [setter](https://github.com/dutch/arcanum-ce/blob/36cd712d135bfb76fa6d0ede6803d521a2b391f7/src/game/stat.c#L650)
 bound banked points at 56. The ledger adds each level grant to the current bank,
-clamps at that bound and deducts one point per committed attribute purchase.
+clamps at that bound and deducts one point per committed attribute or skill purchase.
 Ordered history preserves the distinction between spending before or after a
 grant that reaches the cap.
 
@@ -110,10 +116,12 @@ values.
 
 Quest completion and its XP/level/CP update commit together or reject together.
 The client displays committed state; it cannot choose XP, a level or a point
-grant. Current checkpoints use schema 26 and
-`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-v32`. The exact character record is
-`{experiencePoints, level, unspentPoints, attributes, history}`, or `null` when
-unsupported. Loading replays the bounded ordered quest/purchase history from
+grant. Current checkpoints use schema **78**, rules **v154**, protocol **45**.
+The character record contains `{experiencePoints, level, unspentPoints,
+attributes, history}`, with `creation`, `skills` and `disciplines` only for explicit profiles,
+or `null` when unsupported. Skills store sixteen rank counts and the raw
+Technology Points counter, with no duplicate CP bank. Loading replays the
+bounded ordered quest/encounter/attribute/skill/discipline history from
 the fixed baseline, checking caps, available points and each once-only reward.
 Its final attributes, budget, XP, level and quest states must match before
 restoring quest status, actor position, doors and supported ownership together.
@@ -123,8 +131,9 @@ recomputed and are not stored as independent mutable statistics.
 Restoring an earlier active-quest checkpoint also restores its earlier XP; a
 later completion grants the reward once in that restored state.
 
-This limited checkpoint has no complete campaign progression, respec, combat
-XP, scripted reward API, difficulty policy or shared party XP. Purchases and
-derived previews do not bind the current movement, combat, health or inventory
-weight rules; [Attributes](ATTRIBUTES.md) describes that boundary. M2 remains
-unfinished. Private primary-source and original-data evidence is recorded under `local-data/research/progression/`.
+Owned combat encounter XP and bounded original quest rewards share this
+ledger. Carrying capacity, owned combat attributes and purchased Melee/Dodge
+read the current character state. Complete campaign progression, respec,
+shared party XP and the remaining stat effects remain unfinished; M2 remains
+open. Private primary-source and original-data evidence is recorded under
+`local-data/research/`.

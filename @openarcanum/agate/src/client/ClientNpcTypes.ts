@@ -1,6 +1,9 @@
 import type { Position } from '../server/authority/AuthorityTypes'
 import { isRecord, isInteger } from './SessionTypes'
-import type { OriginalSourcePose, OriginalDirection } from '../shared/ai/OriginalLocomotion'
+import type { OriginalSourcePose } from '../shared/ai/OriginalLocomotion'
+import {readOriginalSourcePose} from '../shared/render/OriginalSourcePose'
+import {readOriginalNpcBodyPose,type OriginalNpcBodyPose} from '../shared/render/OriginalNpcBodyPose'
+import {readOriginalNpcLifecycle,type OriginalNpcLifecycle} from '../shared/render/OriginalNpcLifecycle'
 
 /** Public pose only. Intent, scores and behavior-tree state stay on the server. */
 export interface SnapshotNpc {
@@ -8,6 +11,8 @@ export interface SnapshotNpc {
   location: Position
   movement: null | { from: Position; to: Position; elapsedMs: number; durationMs: number; mode: 'walk' | 'run' }
   sourcePose: OriginalSourcePose | null
+  sourceBody?:OriginalNpcBodyPose
+  sourceLifecycle?:OriginalNpcLifecycle
 }
 
 function position(value: unknown): value is Position {
@@ -17,32 +22,48 @@ function position(value: unknown): value is Position {
 /** Exact announced native frame/offset. It grants no local movement or AI
  * authority, and never exposes routes, cadence queues or source clip tables. */
 export function readNpcSourcePose(value: unknown): OriginalSourcePose | null {
-  if (value === null) return null
-  if (!isRecord(value) || Object.keys(value).length !== 3 || !Array.isArray(value.screenOffset) || value.screenOffset.length !== 2 ||
-      !value.screenOffset.every(coordinate => isInteger(coordinate) && coordinate >= -2147483648 && coordinate <= 2147483647) ||
-      !isInteger(value.direction) || value.direction < 0 || value.direction > 7 || !Object.hasOwn(value, 'animation')) throw new Error('Invalid authoritative NPC source pose')
-  let animation: OriginalSourcePose['animation'] = null
-  if (value.animation !== null) {
-    const row = value.animation
-    if (!isRecord(row) || Object.keys(row).length !== 4 || row.mode !== 'walk' && row.mode !== 'run' ||
-        !isInteger(row.frame) || row.frame < 0 || row.frame > 31 || !isInteger(row.frameDurationMs) || row.frameDurationMs < 30 || row.frameDurationMs > 800 ||
-        !isInteger(row.elapsedFrameMs) || row.elapsedFrameMs < 0 || row.elapsedFrameMs >= row.frameDurationMs) throw new Error('Invalid authoritative NPC source animation')
-    animation = { mode: row.mode, frame: row.frame, frameDurationMs: row.frameDurationMs, elapsedFrameMs: row.elapsedFrameMs }
+  try{return readOriginalSourcePose(value)}catch{throw new Error('Invalid authoritative NPC source pose')}
+}
+
+/** Optional controlled-actor presentation. Null/absence retains the ordinary
+ * segment projection; native pose and modern interpolation are exclusive. */
+export function readActorSourcePose(actor:object):OriginalSourcePose|null|undefined {
+  const field=Object.getOwnPropertyDescriptor(actor,'sourcePose')
+  if(!field){if('sourcePose' in actor)throw new Error('Authoritative player source pose must be own data');return undefined}
+  if(!Object.hasOwn(field,'value'))throw new Error('Authoritative player source pose must be own data')
+  const pose=readOriginalSourcePose(field.value)
+  if(pose!==null){
+    const movement=Object.getOwnPropertyDescriptor(actor,'movement')
+    if(movement?!Object.hasOwn(movement,'value')||movement.value!=null:'movement' in actor)
+      throw new Error('Authoritative player supplied conflicting movement projections')
   }
-  return { screenOffset: [...value.screenOffset] as [number, number], direction: value.direction as OriginalDirection, animation }
+  return pose
 }
 
 /** Validate the wire shape before any renderer or map state is changed. */
 export function snapshotNpcs(value: unknown): SnapshotNpc[] {
   if (!Array.isArray(value) || value.length > 4096) throw new Error('Invalid authoritative NPC poses')
   const ids = new Set<string>()
-  return value.map(row => {
-    if (!isRecord(row) || Object.keys(row).length !== 4 || typeof row.id !== 'string' || !row.id ||
+  return value.map(input => {
+    if(!isRecord(input)||![Object.prototype,null].includes(Object.getPrototypeOf(input)))throw new Error('Invalid authoritative NPC pose')
+    const keys=['id','location','movement','sourcePose',...(Object.hasOwn(input,'sourceBody')?['sourceBody']:[]),...(Object.hasOwn(input,'sourceLifecycle')?['sourceLifecycle']:[])]
+    if(Reflect.ownKeys(input).length!==keys.length)throw new Error('Invalid authoritative NPC pose')
+    const row:Record<string,unknown>=Object.create(null)
+    for(const key of keys){const d=Object.getOwnPropertyDescriptor(input,key);if(!d||!Object.hasOwn(d,'value'))throw new Error('Invalid authoritative NPC pose');row[key]=d.value}
+    if (Object.keys(row).length !== keys.length || typeof row.id !== 'string' || !row.id ||
         row.id.length > 1024 || ids.has(row.id) || !position(row.location) || !Object.hasOwn(row, 'movement')) {
       throw new Error('Invalid authoritative NPC pose')
     }
     ids.add(row.id)
     const sourcePose = readNpcSourcePose(row.sourcePose)
+    const sourceBody=Object.hasOwn(row,'sourceBody')?readOriginalNpcBodyPose(row.sourceBody):undefined
+    if(sourceBody&&(sourcePose!==null||row.movement!==null))throw new Error('Authoritative NPC supplied conflicting body projections')
+    const sourceLifecycle=Object.hasOwn(row,'sourceLifecycle')?readOriginalNpcLifecycle(row.sourceLifecycle):undefined
+    if(sourceBody?.profile==='source-npc-body-v1'&&!sourceLifecycle)throw new Error('Authoritative Source NPC body omitted its lifecycle')
+    if(sourceLifecycle){
+      if(sourceLifecycle.corpseApplied&&sourceBody?.profile!=='source-npc-body-v1')throw new Error('Authoritative NPC corpse requires its Source body')
+      if(sourceLifecycle.corpseApplied&&(!sourceBody||![7,17,18,19].includes(sourceBody.currentAid>>>6&31)||(sourceBody.currentAid>>>14&31)!==sourceBody.frameCount-1))throw new Error('Authoritative NPC corpse requires its terminal death frame')
+    }
     let poseMovement: SnapshotNpc['movement'] = null
     if (row.movement !== null) {
       if (sourcePose !== null) throw new Error('Authoritative NPC supplied conflicting movement projections')
@@ -57,6 +78,6 @@ export function snapshotNpcs(value: unknown): SnapshotNpc[] {
       poseMovement = { from: [...movement.from] as Position, to: [...movement.to] as Position,
         elapsedMs: movement.elapsedMs, durationMs: movement.durationMs, mode: movement.mode }
     }
-    return { id: row.id, location: [...row.location] as Position, movement: poseMovement, sourcePose }
+    return { id: row.id, location: [...row.location] as Position, movement: poseMovement, sourcePose,...(sourceBody?{sourceBody}:{}),...(sourceLifecycle?{sourceLifecycle}:{}) }
   })
 }

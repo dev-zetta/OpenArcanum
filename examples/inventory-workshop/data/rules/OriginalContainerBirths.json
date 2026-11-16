@@ -1,0 +1,33 @@
+{
+  "format": "openarcanum-original-container-birth-content",
+  "version": 1,
+  "profile": "original-junk-pile-3023-v1",
+  "prototype": {
+    "basicPrototypeId": 3023,
+    "prototypeId": 3043,
+    "source": {
+      "path": "source/pile-builder/3043.pro",
+      "sha256": "24b31662624011460afdfba11ab197952f84421018a781f3d26101caeb6c5522"
+    },
+    "facts": {
+      "path": "source/pile-builder/3043.facts.json",
+      "sha256": "47af38ad54292ad1c10d494cb5b098a5997b9f791bb2a142de50c85b84b686ec"
+    }
+  },
+  "visualSources": {
+    "container": {
+      "path": "source/pile-builder/container.mes",
+      "sha256": "5956ba31998e3931dd93b8a57cddc17a98a2d803cdfe9e6c370c3f7b4a9033aa"
+    },
+    "arts": [
+      {
+        "rawId": 1879048192,
+        "sourceEntry": "art/container/workshop_pile.ART",
+        "file": {
+          "path": "source/pile-builder/workshop_pile.ART",
+          "sha256": "b511ccfcf02f8f6b7d6d3a91b84bce74e637147e5a9ce1db627e3ba5185ec723"
+        }
+      }
+    ]
+  }
+}

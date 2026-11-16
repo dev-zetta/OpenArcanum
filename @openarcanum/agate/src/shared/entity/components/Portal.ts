@@ -2,8 +2,10 @@ import Component from './Component'
 
 export default class Portal extends Component {
   declare lockDifficulty: number
-  declare keyID: string
-  declare notifyNPC: string
+  // Original obj_f_portal_key_id / obj_f_portal_notify_npc are int32 fields.
+  // notifyNPC selects an internal NPC NAME, rather than an object handle.
+  declare keyID: number
+  declare notifyNPC: number
 
 
   /**

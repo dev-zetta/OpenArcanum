@@ -76,6 +76,119 @@ test('complete census precedes regional selection and retains every parse failur
   assert.throws(() => projection.planOriginalEntityRegion({mapName: 'Owned', loadedSectorRegion: {x: 2, y: 3, width: 1, height: 1}, census, prototypes: f.prototypes}), /incomplete mobile census/)
   assert.equal(projection.parseOriginalMobileCensus(f.sources, ['missing.mob']).report.complete, false)
 })
+test('prepared editor census preserves the existing regional files, bindings and nonspatial closure', () => {
+  for (const itemLocation of [location(129, 193), location(192, 193)]) {
+    const f = fixture(itemLocation), options = {mapName: 'Owned', loadedSectorRegion: {x: 2, y: 3, width: 1, height: 1},
+      prototypes: f.prototypes, resolveArt: art, includeNonSpatialInventory: true}
+    const expected = projection.prepareOriginalEntityRegion({...options, mobileSources: f.sources, expectedMobileEntries: f.sources.map(row => row.sourceEntry)})
+    const actual = projection.prepareOriginalEntityRegionFromCensus({...options,
+      census: projection.parseOriginalMobileCensus(f.sources, f.sources.map(row => row.sourceEntry))})
+    assert.deepEqual(actual.files, expected.files); assert.deepEqual(actual.report, expected.report)
+    assert.deepEqual(actual.bindings, expected.bindings); assert.deepEqual(actual.nonSpatialEntities, expected.nonSpatialEntities)
+    assert.deepEqual(actual.prototypes.map(row => row.relativePath), expected.prototypes.map(row => row.relativePath))
+    const incomplete = projection.parseOriginalMobileCensus(f.sources, ['missing.mob'])
+    assert.throws(() => projection.prepareOriginalEntityRegionFromCensus({...options, census: incomplete}), /incomplete mobile census/)
+  }
+})
+test('native aggregate census retains actual stream records, ordinals and subspans without fake MOB inputs', () => {
+  const f = fixture(location(192, 193)), header = Buffer.from('00112233445566778899aabbccddeeff', 'hex')
+  // ITEM sorts after OWNER: reverse that order to expose accidental GUID sorting
+  // or per-record reconstruction before the shared projection is reached.
+  const bytes = Buffer.concat([header, f.item.bytes, f.owner.bytes]), sourceEntry = 'Owned/maps/native-stream'
+  const {aggregate, census} = projection.parseOriginalAggregateMobileCensus({sourceEntry, bytes})
+  assert.equal(census.records === aggregate.objects, true); assert.equal(census.records[0] === aggregate.objects[0], true)
+  assert.deepEqual(census.report, {inputCount: 1, parsedCount: 2, complete: true, failures: []})
+  assert.deepEqual(aggregate.objects.map(row => [row.serializedId.kind === 'guid' ? row.serializedId.id : null, row.ordinal, row.sourceEntry, row.source.offset, row.source.length]),
+    [[ITEM, 0, sourceEntry, 16, f.item.bytes.length], [OWNER, 1, sourceEntry, 16 + f.item.bytes.length, f.owner.bytes.length]])
+  assert.equal(aggregate.header.bytes, header.toString('hex')); assert.equal(aggregate.source.length, bytes.length)
+  assert.deepEqual(aggregate.objects.map(row => row.sourceSha256), [f.item.record.sourceSha256, f.owner.record.sourceSha256])
+  const result = projection.prepareOriginalEntityRegionFromCensus({mapName: 'Owned', loadedSectorRegion: {x: 2, y: 3, width: 1, height: 1},
+    census, prototypes: f.prototypes, resolveArt: art, includeNonSpatialInventory: true})
+  const owner = result.entities.find(row => row.id === OWNER)!, item = result.entities.find(row => row.id === ITEM)!
+  assert.equal(item.relativePath, `Owned/Sector/3/3/Armor/${ITEM}.json`); assert.equal(item.document.Item.parent, owner.relativePath)
+  assert.deepEqual(owner.document.Critter.inventory, [{id: item.relativePath, slot: 7}]); assert.deepEqual(result.nonSpatialEntities, [item.relativePath])
+  const retained = JSON.stringify(aggregate); bytes.fill(0)
+  assert.equal(JSON.stringify(aggregate), retained); assert.equal(Object.isFrozen(census.report), true); assert.equal(Object.isFrozen(aggregate.objects[0].fields), true)
+})
+test('native aggregate census rejects malformed tails and non-data sources before executing accessors', () => {
+  const f = fixture(), sourceEntry = 'Owned/maps/native-stream', bytes = Buffer.concat([Buffer.alloc(16), f.owner.bytes, f.item.bytes])
+  assert.throws(() => projection.parseOriginalAggregateMobileCensus({sourceEntry, bytes: bytes.subarray(0, bytes.length - 1)}), /Original object|mobile aggregate/)
+  assert.throws(() => projection.parseOriginalAggregateMobileCensus({sourceEntry, bytes: Buffer.concat([bytes, Buffer.from([0])])}), /Original object|mobile aggregate/)
+  let accesses = 0
+  const accessor = Object.defineProperty({bytes}, 'sourceEntry', {get() {accesses++; return sourceEntry}})
+  assert.throws(() => projection.parseOriginalAggregateMobileCensus(accessor as unknown as Parameters<typeof projection.parseOriginalAggregateMobileCensus>[0]), /plain sourceEntry\/bytes/)
+  const proxy = new Proxy({sourceEntry, bytes}, {get() {accesses++; throw new Error('proxy getter executed')}})
+  assert.throws(() => projection.parseOriginalAggregateMobileCensus(proxy), /plain sourceEntry\/bytes/)
+  assert.equal(accesses, 0)
+})
+test('native matching-type inheritance preserves the editor result and exact zero/null/empty overrides', () => {
+  const f = fixture(), prototype = record(7, 8001, 'prototype', {...f.armorPrototype.record.fields,
+    ITEM_WORTH: 91, ITEM_PARENT: id('guid', OWNER), ITEM_PAD_IAS_1: sparse(4, [{slot: 3, value: '07000000'}])})
+  const mobile = record(7, 8001, 'mobile', {...f.item.record.fields, ITEM_WORTH: 0, ITEM_PARENT: null, ITEM_PAD_IAS_1: sparse(4, [])}, ITEM)
+  const before = JSON.stringify(prototype.record), fields = projection.resolveOriginalNativeEntityFields(mobile.record, prototype.record)
+  assert.equal(projection.areOriginalNativePrototypeTypesCompatible(7, 7), true)
+  assert.deepEqual(fields, projection.resolveOriginalEntityFields(mobile.record, prototype.record))
+  assert.equal(fields.ITEM_WORTH, 0); assert.equal(fields.ITEM_PARENT, null); assert.deepEqual(fields.ITEM_PAD_IAS_1, sparse(4, []))
+  assert.equal(JSON.stringify(prototype.record), before)
+})
+test('native Food inherits Generic physical slots under Food names and keeps pointer values detached', () => {
+  // Primary 00408A20/0040CB40 performs a requested-field slot lookup without
+  // prototype type validation. 0040A400 gives these two tails [i,i,i,a4,a8].
+  const prototype = record(14, 15095, 'prototype', {CURRENT_AID: 0x60000000, LOCATION: null,
+    GENERIC_FLAGS: 1, GENERIC_USAGE_BONUS: 71, GENERIC_USAGE_COUNT_REMAINING: 72,
+    GENERIC_PAD_IAS_1: sparse(4, [{slot: 3, value: '2a000000'}]), GENERIC_PAD_I64AS_1: sparse(8, [{slot: 2, value: '0100000002000000'}])})
+  const mobile = record(9, 15095, 'mobile', {LOCATION: location(128, 192), FOOD_PAD_I_1: 0}), before = JSON.stringify(prototype.record)
+  const fields = projection.resolveOriginalNativeEntityFields(mobile.record, prototype.record)
+  assert.equal(projection.areOriginalNativePrototypeTypesCompatible(9, 14), true)
+  assert.equal(projection.areOriginalNativePrototypeTypesCompatible(14, 9), true)
+  assert.equal(fields.FOOD_FLAGS, 1); assert.equal(fields.FOOD_PAD_I_1, 0); assert.equal(fields.FOOD_PAD_I_2, 72)
+  assert.deepEqual(fields.FOOD_PAD_IAS_1, prototype.record.fields.GENERIC_PAD_IAS_1)
+  assert.deepEqual(fields.FOOD_PAD_I64AS_1, prototype.record.fields.GENERIC_PAD_I64AS_1)
+  assert.equal(fields.FOOD_PAD_IAS_1 === prototype.record.fields.GENERIC_PAD_IAS_1, false)
+  assert.equal(Object.keys(fields).some(name => name.startsWith('GENERIC_')), false)
+  const empty = record(9, 15095, 'mobile', {...mobile.record.fields, FOOD_PAD_IAS_1: null, FOOD_PAD_I64AS_1: sparse(8, [])})
+  const overridden = projection.resolveOriginalNativeEntityFields(empty.record, prototype.record)
+  assert.equal(overridden.FOOD_PAD_IAS_1, null); assert.deepEqual(overridden.FOOD_PAD_I64AS_1, sparse(8, []))
+  assert.equal(prototype.record.type, 'Generic'); assert.equal(mobile.record.type, 'Food'); assert.equal(mobile.record.prototype, 15095)
+  assert.equal(JSON.stringify(prototype.record), before)
+})
+test('native inheritance rejects short or pointer-incompatible layouts and mismatched source identities', () => {
+  assert.equal(projection.areOriginalNativePrototypeTypesCompatible(9, 7), false)
+  // Gold and KeyRing have the same number of slots, but Gold quantity is i32
+  // where KeyRing has an array pointer. Equal counts alone are unsafe.
+  assert.equal(projection.areOriginalNativePrototypeTypesCompatible(8, 12), false)
+  assert.equal(projection.areOriginalNativePrototypeTypesCompatible(1, 4), false)
+  for (const value of [-1, 18, 0.5, NaN]) assert.equal(projection.areOriginalNativePrototypeTypesCompatible(value, 14), false)
+  const food = record(9, 15095, 'mobile', {LOCATION: location(128, 192)})
+  const armor = record(7, 15095, 'prototype', {CURRENT_AID: 0x60000000})
+  assert.throws(() => projection.resolveOriginalNativeEntityFields(food.record, armor.record), /incompatible native.*storage layout/)
+  const gold = record(8, 15095, 'mobile', {LOCATION: location(128, 192)}), ring = record(12, 15095, 'prototype', {CURRENT_AID: 0x60000000})
+  assert.throws(() => projection.resolveOriginalNativeEntityFields(gold.record, ring.record), /incompatible native.*storage layout/)
+  const other = record(14, 15096, 'prototype', {CURRENT_AID: 0x60000000})
+  assert.throws(() => projection.resolveOriginalNativeEntityFields(food.record, other.record), /native instance\/prototype identity mismatch/)
+  const valid = record(14, 15095, 'prototype', {CURRENT_AID: 0x60000000})
+  assert.throws(() => projection.resolveOriginalNativeEntityFields(food.record, {...valid.record, serializedId: id('prototype', 15096)}), /native instance\/prototype identity mismatch/)
+  assert.throws(() => projection.resolveOriginalNativeEntityFields({...food.record, prototypeId: id('prototype', 15096)}, valid.record), /native instance\/prototype identity mismatch/)
+})
+test('only an explicit native candidate census enables cross-type projection and preserves the real prototype', () => {
+  const prototype = record(14, 15095, 'prototype', {CURRENT_AID: 0x60000000, GENERIC_FLAGS: 0, GENERIC_USAGE_BONUS: 71})
+  const food = record(9, 15095, 'mobile', {LOCATION: location(128, 192), FLAGS: 0})
+  const options = {mapName: 'Owned', loadedSectorRegion: {x: 2, y: 3, width: 1, height: 1}, prototypes: new Map([[15095, prototype.record]]), resolveArt: art}
+  assert.throws(() => projection.projectOriginalEntity(food.record, prototype.record, options), /instance\/prototype identity mismatch/)
+  assert.throws(() => projection.prepareOriginalEntityRegion({...options, mobileSources: [food]}), /instance\/prototype identity mismatch/)
+  const {aggregate, census} = projection.parseOriginalAggregateMobileCensus({sourceEntry: 'Owned/maps/native-stream', bytes: Buffer.concat([Buffer.alloc(16), food.bytes])})
+  const result = projection.prepareOriginalEntityRegionFromCensus({...options, census}), entity = result.entities[0]
+  assert.equal(entity.document.Base.type, 'Food'); assert.equal(entity.document.Base.prototype, 15095)
+  assert.equal(entity.relativePath, `Owned/Sector/2/3/Food/${OWNER}.json`); assert.deepEqual(entity.document.Food.flags, [])
+  assert.equal(Object.hasOwn(entity.document, 'Generic'), false)
+  assert.equal(result.prototypes[0].relativePath, 'Prototypes/Generic/15095.json'); assert.equal(result.prototypes[0].document.Base.type, 'Generic')
+  assert.equal(result.prototypes[0].document.Generic.usageBonus, 71)
+  assert.deepEqual(result.files, projection.prepareOriginalEntityRegionFromCensus({...options, census: projection.originalAggregateMobileCensus(aggregate)}).files)
+  // Source-profile text or copying a tagged DTO cannot select the native policy.
+  assert.throws(() => projection.prepareOriginalEntityRegionFromCensus({...options, census: {...census}}), /instance\/prototype identity mismatch/)
+  const editor = projection.parseOriginalMobileCensus([food])
+  assert.throws(() => projection.planOriginalEntityRegion({...options, census: editor}), /instance\/prototype identity mismatch/)
+})
 test('regional output preserves canonical reciprocal ownership, sparse slot and worn location, scripts and prototypes', () => {
   const f = fixture(), script = Buffer.alloc(12); script.writeUInt32LE(0x80000001); script.set([1, 2, 3, 4], 4); script.writeInt32LE(23, 8)
   f.owner = record(16, 17001, 'mobile', {...f.owner.record.fields, SCRIPTS_IDX: sparse(12, [{slot: 9, value: script.toString('hex')}])})
@@ -369,4 +482,74 @@ test('reviewing one orphan does not bless a second unreviewed orphan or mutate s
   const result = projection.prepareOriginalEntityRegion({...options, resolveArt: raw => {declared.sourceSha256 = 'e'.repeat(64); return art(raw)}})
   assert.equal((result.entities.find(row => row.id === ITEM)!.provenance.unlistedInventory as any).sourceSha256, sourceHash)
   assert.equal(JSON.stringify([owner.record, f.item.record]), before)
+})
+
+
+function projectileReferenceFixture() {
+  const projectilePrototype = record(4, 5048, 'prototype', {CURRENT_AID: 0x40000000, PROJECTILE_PARENT_WEAPON: null}),
+    weaponPrototype = record(5, 6117, 'prototype', {CURRENT_AID: 0x60000001, ITEM_PARENT: null}),
+    projectile = record(4, 5048, 'mobile', {LOCATION: location(128, 192), FLAGS: 0, PROJECTILE_PARENT_WEAPON: id('guid', ITEM)}),
+    weapon = record(5, 6117, 'mobile', {LOCATION: location(129, 193), FLAGS: 0, ITEM_PARENT: null}, ITEM),
+    prototypes = new Map([[5048, projectilePrototype.record], [6117, weaponPrototype.record]])
+  return {projectilePrototype, weaponPrototype, projectile, weapon, prototypes}
+}
+function prepareProjectileReferences(f: ReturnType<typeof projectileReferenceFixture>, rows = [f.projectile, f.weapon]) {
+  return projection.prepareOriginalEntityRegion({mapName: 'Owned projectile', loadedSectorRegion: {x: 2, y: 3, width: 1, height: 1},
+    mobileSources: rows.map(row => ({sourceEntry: row.sourceEntry, bytes: row.bytes})), prototypes: f.prototypes, resolveArt: art})
+}
+test('projectile parent-weapon projection retains native null and inherited or unresolved GUID states without item ownership', () => {
+  const f = projectileReferenceFixture(), before = JSON.stringify([f.projectilePrototype.record, f.projectile.record])
+  const own = projection.projectOriginalEntity(f.projectile.record, f.projectilePrototype.record, {mapName: 'Owned projectile', resolveArt: art})
+  assert.equal(Object.hasOwn(own.document.Projectile, 'parentWeaponId'), false)
+  assert.deepEqual((own.provenance.effectiveFields as Record<string, unknown>).PROJECTILE_PARENT_WEAPON, id('guid', ITEM))
+  assert.equal(Object.hasOwn(own.document, 'Item'), false)
+  const fields = {...f.projectile.record.fields}; delete fields.PROJECTILE_PARENT_WEAPON
+  const inherited = projection.projectOriginalEntity({...f.projectile.record, fields}, f.projectilePrototype.record, {mapName: 'Owned projectile', resolveArt: art})
+  assert.equal(inherited.document.Projectile.parentWeaponId, null)
+  for (const value of [null, id('null')]) {
+    const result = projection.projectOriginalEntity({...f.projectile.record, fields: {...fields, PROJECTILE_PARENT_WEAPON: value}}, f.projectilePrototype.record, {mapName: 'Owned projectile', resolveArt: art})
+    assert.equal(Object.hasOwn(result.document.Projectile, 'parentWeaponId'), true); assert.equal(result.document.Projectile.parentWeaponId, null)
+    assert.deepEqual((result.provenance.effectiveFields as Record<string, unknown>).PROJECTILE_PARENT_WEAPON, value)
+  }
+  const absentPrototype = {...f.projectilePrototype.record, fields: {...f.projectilePrototype.record.fields}}
+  delete absentPrototype.fields.PROJECTILE_PARENT_WEAPON
+  const absent = projection.projectOriginalEntity({...f.projectile.record, fields}, absentPrototype, {mapName: 'Owned projectile', resolveArt: art})
+  assert.equal(Object.hasOwn(absent.document.Projectile, 'parentWeaponId'), false)
+  assert.equal(JSON.stringify([f.projectilePrototype.record, f.projectile.record]), before)
+})
+test('complete projectile census resolves the exact parent weapon reference independently of inventory reciprocity', () => {
+  const f = projectileReferenceFixture(), before = JSON.stringify([...f.prototypes]), result = prepareProjectileReferences(f),
+    projectile = result.entities.find(row => row.id === OWNER)!, weapon = result.entities.find(row => row.id === ITEM)!
+  assert.equal(projectile.document.Projectile.parentWeaponId, weapon.relativePath)
+  assert.equal(Object.hasOwn(projectile.document, 'Item'), false)
+  assert.equal(weapon.document.Item.parent, null)
+  assert.equal(JSON.stringify([...f.prototypes]), before)
+  assert.deepEqual(result.files, prepareProjectileReferences(f, [f.weapon, f.projectile]).files)
+})
+test('projectile references retain non-weapon parents but refuse missing identities and unloaded reference geometry', () => {
+  const f = projectileReferenceFixture()
+  assert.throws(() => prepareProjectileReferences(f, [f.projectile]), /missing PROJECTILE_PARENT_WEAPON/)
+  const other = record(3, 4001, 'prototype', {CURRENT_AID: 0x40000000})
+  f.prototypes.set(4001, other.record)
+  const scenery = record(3, 4001, 'mobile', {LOCATION: location(129, 193), FLAGS: 0}, ITEM)
+  const nonWeapon = prepareProjectileReferences(f, [f.projectile, scenery]), projectile = nonWeapon.entities.find(row => row.id === OWNER)!, parent = nonWeapon.entities.find(row => row.id === ITEM)!
+  assert.equal(projectile.document.Projectile.parentWeaponId, parent.relativePath)
+  assert.equal(parent.document.Base.type, 'Scenery'); assert.equal(Object.hasOwn(projectile.document, 'Item'), false)
+  const outside = record(5, 6117, 'mobile', {LOCATION: location(192, 193), FLAGS: 0, ITEM_PARENT: null}, ITEM)
+  assert.throws(() => prepareProjectileReferences(f, [f.projectile, outside]), /unloaded stored geometry|unloaded sector|inventory closure/)
+})
+test('retail5048 projectile projects its explicit null parent weapon from the actual386-byte PRO', {skip: process.env.OPENARCANUM_TEST_RETAIL_PROJECTILE_SOURCE !== '1'}, () => {
+  const fs = require('node:fs') as typeof import('node:fs'), path = require('node:path') as typeof import('node:path'),
+    {createHash} = require('node:crypto') as typeof import('node:crypto'),
+    filename = path.resolve(__dirname, '../../../../local-data/reference/oracle/game/data/proto/005048 - Projectile.pro')
+  assert.equal(fs.statSync(filename).size, 386)
+  const bytes = fs.readFileSync(filename)
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), '6bf0a03e9939040ef9a1168bc5a65abf53e7c4ebc22ce29b41fb49b333a4274b')
+  const native = objects.parseOriginalObject(bytes, {storage: 'prototype', sourceEntry: 'proto/005048 - Projectile.pro'}),
+    result = projection.projectOriginalEntity(native, native, {mapName: 'Retail projectile', prototype: true, resolveArt: art})
+  assert.equal(native.version, 119); assert.equal(native.typeId, 4); assert.equal(native.prototype, 5048)
+  assert.equal(native.fields.PROJECTILE_PARENT_WEAPON, null); assert.equal(native.fieldSpans.PROJECTILE_PARENT_WEAPON!.presence, 0)
+  assert.equal(result.document.Projectile.parentWeaponId, null); assert.equal(Object.hasOwn(result.document, 'Item'), false)
+  assert.equal((result.provenance.effectiveFields as Record<string, unknown>).PROJECTILE_PARENT_WEAPON, null)
+  assert.deepEqual(objects.encodeOriginalObject(native), bytes)
 })

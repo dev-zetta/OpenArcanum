@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-/** Pure rules for the original NPC-sells/PC-buys branch. The authority must
+/** Pure rules for the original ordinary buy/sell quote branches. The authority must
  * supply reviewed original fields, effective stats, effects, difficulty and
  * reaction from the same live objects. These functions do not establish stock
  * ownership, access, funds, transfer permission or an authorized trade session.
@@ -40,6 +40,16 @@ export interface OriginalPcBuyQuoteFacts {
   readonly retailPriceMultiplier: number
   /** Complete NPC->PC effective reaction, including its reviewed effects. */
   readonly effectiveReaction: number
+}
+export interface OriginalPcSellQuoteFacts {
+  readonly item: OriginalBarterItemFacts
+  readonly sellerHaggleEffectiveness: number
+  readonly retailPriceMultiplier: number
+  /** CURRENT original HP reads, not source defaults. For ordinary item types
+   * maxHp=HP_PTS+HP_ADJ and currentHp=maxHp-HP_DAMAGE (0043D600/0043D5A0).
+   * Critter-specific fourfold/effect branches do not apply to these items. */
+  readonly currentHp: number
+  readonly maxHp: number
 }
 
 const MIN_I32 = -2147483648, MAX_I32 = 2147483647
@@ -157,4 +167,34 @@ export function originalPcBuyQuote(facts: OriginalPcBuyQuoteFacts): number {
   if (price <= worth) price = arithmetic(worth + 1, 'minimum price addition')
   if (price === 1 || price === 2) price = 3
   return price
+}
+
+/** Primary00461F80 PC-seller branch (0046200C..004620C9). Call the separate
+ * original sale eligibility driver first: a quote never authorizes an item,
+ * invokes BuyObject17, selects a buyer source list, or transfers goods/Gold.
+ * There is no reaction-price factor. The positive-quote UI gate and subsequent
+ * merchant-cash clamp (which can produce zero) are separate operations. */
+export function originalPcSellQuote(facts: OriginalPcSellQuoteFacts): number {
+  if (!facts || typeof facts !== 'object') invalid('sell quote facts')
+  item(facts.item)
+  const haggle = bounded(facts.sellerHaggleEffectiveness, 0, 95, 'seller Haggle effectiveness'),
+    retail = signed(facts.retailPriceMultiplier, 'retail price multiplier'), currentHp = signed(facts.currentHp, 'current item HP'), maxHp = signed(facts.maxHp, 'maximum item HP')
+  if (facts.item.type < 5 || facts.item.type > 14) invalid('nonitem PC sale')
+  if (facts.item.type === 8) return 0
+  let worth = originalItemWorth(facts.item)
+  if (retail > 100) {
+    const difference = arithmetic(100 - retail, 'sale retail subtraction'), reduction = Math.trunc(arithmetic(difference * 3, 'sale retail reduction multiplication') / 8),
+      factor = arithmetic(reduction + 100, 'sale retail reduction addition')
+    worth = Math.trunc(arithmetic(factor * worth, 'sale retail worth multiplication') / 100)
+  }
+  const skillFactor = Math.trunc(haggle / 2) + 50
+  let price = Math.trunc(arithmetic(skillFactor * worth, 'sale Haggle worth multiplication') / 100)
+  if (currentHp < maxHp) {
+    // Native IDIV traps on zero or an unrepresentable quotient. The modern
+    // overflow policy rejects that path instead of crashing the authority.
+    if (maxHp === 0) throw new OriginalBarterRulesError('UNSUPPORTED_BARTER_ARITHMETIC', 'Original barter sale HP division by zero')
+    price = arithmetic(Math.trunc(arithmetic(currentHp * price, 'sale damaged HP multiplication') / maxHp), 'sale damaged HP division')
+  }
+  if (price < 0) return 0
+  return price === 1 ? 2 : price || 0
 }

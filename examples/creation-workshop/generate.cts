@@ -138,6 +138,16 @@ function buildFiles() {
   }
   for (const row of PORTRAITS) files.set(row.path, portrait(row.race, row.gender))
   json('rules/Creation.json', { format: 'openarcanum-character-creation', version: 1, actorId: ACTOR_ID, portraits: PORTRAITS, appearances: APPEARANCES })
+  json('rules/CharacterSkills.json', { format: 'openarcanum-character-skills', version: 1,
+    profile: 'original-skill-points-v1', actorId: ACTOR_ID, baseline: { points: Array(16).fill(0), technologyPoints: 0 } })
+  const combat = JSON.parse(files.get('rules/Combat.json')!.toString()) as {
+    actorId: string; actors: {id: string; side: string; meleeSkill: number; dodgeSkill: number}[]
+  }
+  const players = combat.actors.filter(row => row.side === 'player')
+  if (combat.actorId !== ACTOR_ID || players.length !== 1 || players[0]!.id !== '0') throw new Error('Creation combat requires the retained controlled player')
+  // Ranks start at zero. Current racial effects, governing attributes and
+  // purchases come from progression when the real combat action resolves.
+  json('rules/Combat.json', {...combat, actors: combat.actors.map(row => row === players[0] ? {...row, meleeSkill: 0, dodgeSkill: 0} : row)})
   const entries = [...files].filter(([name]) => name.startsWith('Gfx/')).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
   files.set('archives/Gfx.zip', zip(entries))
   return files

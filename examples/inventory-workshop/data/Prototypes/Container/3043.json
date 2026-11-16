@@ -1,0 +1,78 @@
+{
+  "Base": {
+    "type": "Container",
+    "prototype": 3043,
+    "offset": [
+      0,
+      0
+    ],
+    "nameIndex": 9017,
+    "descIndex": 9017,
+    "armorClass": 0,
+    "material": 2,
+    "soundEffect": 0,
+    "category": 0,
+    "blockingMask": 0,
+    "flags": [
+      "SeeThrough",
+      "ShootThrough",
+      "NoBlock",
+      "ProvidesCover",
+      "Invulnerable"
+    ],
+    "health": {
+      "points": 10,
+      "adjustment": 0,
+      "damage": 0
+    },
+    "resistance": {
+      "damage": 0,
+      "fire": 0,
+      "electrical": 0,
+      "poison": 0,
+      "magic": 0
+    },
+    "location": [
+      0,
+      0
+    ]
+  },
+  "Container": {
+    "lockDifficulty": 0,
+    "keyId": 0,
+    "notifyNpc": 0,
+    "inventoryIndex": 0,
+    "inventorySource": 0,
+    "flags": [
+      "Locked",
+      "NeverLocked"
+    ],
+    "inventory": []
+  },
+  "Spell": {
+    "flags": []
+  },
+  "Visual": {
+    "render": {
+      "flags": [],
+      "alpha": 255,
+      "scale": 100,
+      "color": 16777215
+    },
+    "classes": {
+      "current": {
+        "type": "Container",
+        "artIdentityVersion": 1,
+        "resourcePath": "Original/container/workshop_pile",
+        "frame": 0,
+        "stage": "North",
+        "rotation": 0,
+        "palette": 0,
+        "variant": 0,
+        "flipped": false,
+        "originalFlags": 0,
+        "rawId": 1879048192
+      }
+    }
+  }
+}

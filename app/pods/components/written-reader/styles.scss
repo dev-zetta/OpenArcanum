@@ -1,0 +1,18 @@
+.written-reader {
+  width: min(700px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 12px 16px;
+  border: 1px solid #a28a5a;
+  border-radius: 4px;
+  background: #201b14;
+  color: #f1e6cf;
+  &::backdrop { background: rgb(0 0 0 / 65%); }
+  header, footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  h2 { margin: 0 0 8px; font-size: 18px; }
+  footer { margin-top: 8px; }
+  button { padding: 5px 10px; }
+  .written-reader-bitmap { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+  .written-reader-transcript { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+}

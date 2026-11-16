@@ -6,22 +6,22 @@ const path = require('node:path') as typeof import('node:path')
 const Module = require('node:module') as typeof import('node:module')
 const { io } = require('socket.io-client') as typeof import('socket.io-client')
 const { MAP_ID, BOX_ID, TOKEN_ID, TOKEN_LABEL, KEY_ID, PRIZE_ID, PRIZE_LABEL,
-  GROUND_ITEM_ID, GROUND_ITEM_LABEL, NPC_ID, NPC_LABEL, QUEST_ID, QUEST_TITLE, QUEST_EXPERIENCE_REWARD, PROGRESSION_BASELINE } = require('../../../examples/inventory-workshop/generate.cts')
+  GROUND_ITEM_ID, GROUND_ITEM_LABEL, SECOND_GROUND_ITEM_ID, NPC_ID, NPC_LABEL, QUEST_ID, QUEST_TITLE, QUEST_EXPERIENCE_REWARD, PROGRESSION_BASELINE } = require('../../../examples/inventory-workshop/generate.cts')
 
 const root = path.resolve(__dirname, '../../..')
 const source = path.join(root, '@openarcanum/agate/src')
 const OWNER_ID = '16086.json'
-const ground = location => ({ id: GROUND_ITEM_ID, kind: 'ground', label: GROUND_ITEM_LABEL,
+const ground = (location, id = GROUND_ITEM_ID) => ({ id, kind: 'ground', label: GROUND_ITEM_LABEL,
   type: 'Generic', prototypeId: 900007, location })
 const pebble = slot => ({ id: GROUND_ITEM_ID, slot, label: GROUND_ITEM_LABEL, type: 'Generic', prototypeId: 900007, canDrop: true, weight: 1 })
 const token = slot => ({ id: TOKEN_ID, slot, label: TOKEN_LABEL, type: 'Generic', prototypeId: 900003, weight: 1 })
-let createAuthorityServer
+let createAuthorityServer, AUTHORITY_PROTOCOL_VERSION, CHECKPOINT_RULES_VERSION
 
 before(async () => {
   const { build } = await import('esbuild')
   const result = await build({
     absWorkingDir: root,
-    stdin: { contents: "export { createAuthorityServer } from './server/authority/AuthorityServer.ts';",
+    stdin: { contents: "export { createAuthorityServer } from './server/authority/AuthorityServer.ts'; export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol'; export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity';",
       resolveDir: source, sourcefile: 'progression-network-test-entry.js' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: { '.glsl': 'text' },
@@ -30,7 +30,7 @@ before(async () => {
   compiled.filename = path.join(__dirname, 'progression-network-test-bundle.cjs')
   compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(result.outputFiles[0].text, compiled.filename)
-  createAuthorityServer = compiled.exports.createAuthorityServer
+  createAuthorityServer = compiled.exports.createAuthorityServer; AUTHORITY_PROTOCOL_VERSION = compiled.exports.AUTHORITY_PROTOCOL_VERSION; CHECKPOINT_RULES_VERSION = compiled.exports.CHECKPOINT_RULES_VERSION
 })
 
 async function setup(t: import("node:test").TestContext, mutate?) {
@@ -48,7 +48,7 @@ async function setup(t: import("node:test").TestContext, mutate?) {
     servers.push(server)
     const session = await server.start()
     async function connect(role = 'owner') {
-      const socket = io(session.url, { auth: { version: 7, token: role === 'owner' ? session.ownerToken : session.observerToken },
+      const socket = io(session.url, { auth: { version: AUTHORITY_PROTOCOL_VERSION, token: role === 'owner' ? session.ownerToken : session.observerToken },
         transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true, timeout: 2000 })
       const client = { socket, snapshots: [] }
       clients.push(client)
@@ -63,9 +63,9 @@ async function setup(t: import("node:test").TestContext, mutate?) {
   return { dataPath, start, nextId: 1, ...(await start()) }
 }
 
-const join = client => client.socket.timeout(3000).emitWithAck('authority:join', { version: 7 })
+const join = client => client.socket.timeout(3000).emitWithAck('authority:join', { version: AUTHORITY_PROTOCOL_VERSION })
 const command = (client, id, type, data = {}) => client.socket.timeout(3000).emitWithAck('authority:command',
-  { version: 7, id, actorId: '0', type, ...data })
+  { version: AUTHORITY_PROTOCOL_VERSION, id, actorId: '0', type, ...data })
 const pickup = (client, id, revision, changes = {}) => command(client, id, 'pickup',
   { targetId: GROUND_ITEM_ID, expectedRevision: revision, ...changes })
 const drop = (client, id, revision, changes = {}) => command(client, id, 'drop',
@@ -74,7 +74,7 @@ const actor = snapshot => snapshot.actors.find(value => value.id === '0')
 function rejection(result, code: string, id?: number) {
   assert.equal(result.ok, false)
   assert.equal(result.code, code)
-  assert.equal(result.version, 7)
+  assert.equal(result.version, AUTHORITY_PROTOCOL_VERSION)
   if (id !== undefined) assert.equal(result.id, id)
   assert.ok(Number.isSafeInteger(result.revision))
   assert.equal(typeof result.message, 'string')
@@ -95,9 +95,11 @@ function publicState(snapshot, privatePages = []) {
     for (const option of page.options || []) assert.equal(value.includes(option.text), false, 'reply labels remain private')
     for (const entry of page.journal?.entries || []) assert.equal(value.includes(entry.text), false, 'journal descriptions remain private')
   }
-  if (!snapshot.groundItems.length) {
+  if (!snapshot.groundItems.some(item => item.id === GROUND_ITEM_ID)) {
     assert.equal(JSON.stringify({ ...snapshot, itemLifecycle: undefined }).includes(GROUND_ITEM_ID), false, 'held pebble identity remains private')
-    assert.equal(value.includes(GROUND_ITEM_LABEL), false, 'held pebble label remains private')
+    if (!snapshot.groundItems.some(item => item.label === GROUND_ITEM_LABEL)) {
+      assert.equal(value.includes(GROUND_ITEM_LABEL), false, 'held pebble label remains private')
+    }
   }
 }
 async function snapshotWhere(client, predicate, timeout = 8000) {
@@ -238,7 +240,7 @@ test('quest XP, derived level and banked points stay private and restore togethe
     journal({ entries: restoredJournal.result.entries }, 'active')
     assert.deepEqual(restoredJournal.result.character, baseline(), 'loading the earlier timeline restores XP with its quest')
     assert.deepEqual((await send(context, owner, 'inventory')).result.items, [])
-    assert.deepEqual(context.server.getSnapshot().groundItems, [ground([4, 7])])
+    assert.deepEqual(context.server.getSnapshot().groundItems, [ground([4, 7]), ground([5, 7], SECOND_GROUND_ITEM_ID)])
     const second = await showPebble(context, owner)
     assert.deepEqual(second.completed.result.character, rewarded(), 'recompleting the restored timeline grants one reward rather than accumulating process history')
     const dropped = await send(context, owner, 'drop', { itemId: GROUND_ITEM_ID, expectedRevision: context.server.revision })
@@ -247,8 +249,8 @@ test('quest XP, derived level and banked points stay private and restore togethe
     const savedComplete = await send(context, owner, 'save')
     assert.equal(savedComplete.ok, true, savedComplete.message)
     const document = JSON.parse(await fs.readFile(context.server.checkpointStore.filename, 'utf8'))
-    assert.equal(document.version, 29)
-    assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-v36')
+    assert.equal(document.version, 78)
+    assert.equal(document.rulesVersion, CHECKPOINT_RULES_VERSION)
     assert.deepEqual(document.character, { experiencePoints: 2100, level: 2, unspentPoints: 6, attributes: baseAttributes(), history: [{ kind: 'quest', questId: QUEST_ID }] })
     assert.deepEqual(document.quests, [{ id: QUEST_ID, status: 'completed' }])
     const pages = [offered.result, active.result, first.talked.result, first.completed.result, terminal.result, second.completed.result]

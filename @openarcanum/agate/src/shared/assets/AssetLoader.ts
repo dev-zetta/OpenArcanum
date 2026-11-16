@@ -23,6 +23,12 @@ export interface ArchiveDirectory extends Map<string, ArchiveEntry | ArchiveDire
 
 import Utils from '../misc/Utils';
 
+const constructedAssetLoaders = new WeakSet<object>()
+/** Constructor identity only; this grants no file/content permission. */
+export function assertConstructedAssetLoader(value: unknown): asserts value is AssetLoader {
+  if (!value || typeof value !== 'object' || !constructedAssetLoaders.has(value)) throw new Error('Genuine constructed AssetLoader required')
+}
+
 export default class AssetLoader {
   declare pendingAssets: Map<string, Promise<AssetDescriptor>>
 
@@ -43,6 +49,7 @@ export default class AssetLoader {
     this.useBlobs = false
     this.archives = []
     this.queueRunning = false
+    constructedAssetLoaders.add(this)
   }
 
   /**
@@ -657,7 +664,8 @@ export default class AssetLoader {
 
       let item = parent.get(part)
       if (!item) {
-        console.log(`Not found: ${what} - ${part}`)
+        // Missing archive members are normal with loose-file overlays. The
+        // calling loader reports an error if every supplier is unavailable.
         return null
       }
 

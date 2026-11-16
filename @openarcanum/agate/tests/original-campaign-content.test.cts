@@ -13,6 +13,9 @@ before(async () => {
     "export * from './@openarcanum/agate/src/server/authority/OriginalCalendar.ts'",
     "export * as objects from './@openarcanum/asset-converter/lib/src/maps/OriginalObject.cts'",
     "export * as social from './@openarcanum/asset-converter/lib/src/maps/OriginalSocialCatalog.cts'",
+    "export {default as Progression} from './@openarcanum/agate/src/server/authority/CharacterProgression.ts'",
+    "export {default as Engine} from './@openarcanum/agate/src/shared/scripting/ScriptEngine.ts'",
+    "export {prepareOwnWrites} from './@openarcanum/agate/src/server/authority/InventoryOwnership.ts'",
   ].join('\n'), resolveDir: root, sourcefile: 'owned-original-campaign-content.ts' }, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false })
   const compiled = new Module(__filename + '.bundle.cjs', module) as InstanceType<typeof Module> & { _compile(source: string, filename: string): void }
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root); compiled._compile(result.outputFiles[0].text, compiled.filename); api = compiled.exports
@@ -236,4 +239,195 @@ test('skill arithmetic refuses forged content, unknown actors, missing stats and
   assert.throws(() => api.originalCampaignBasicSkill(content, 'other', 10, 0, stats), /profile/)
   for (const [skill, word, attributes] of [[-1, 0, stats], [12, 0, stats], [10, -1, stats], [10, 0x100000000, stats], [10, 0.5, stats], [10, 0, stats.slice(1)], [10, 0, [0, ...stats.slice(1)]], [10, 0, [21, ...stats.slice(1)]]])
     assert.throws(() => api.originalCampaignBasicSkill(content, '0', skill, word, attributes), /arguments/)
+})
+
+
+// Source-format XP rows enter the real progression + ScriptEngine candidate.
+// The object host is owned; this proves no retail encounter or life admission.
+async function experienceFixture(difficulty: 0 | 1 | 2 = 1, fatePoints = 0) {
+  const source = await fixture(difficulty)
+  source.replace(source.descriptor.sources.questExperience, '{1}{101}\n{3}{1103}\n{5}{1700}\n{8}{601}\n{9}{0}\n')
+  if (fatePoints !== 0) source.editCatalog((catalog: any) => cell(catalog.actors.find((actor: any) => actor.type === 'Pc'), 'CRITTER_STAT_BASE_IDX', 20, fatePoints))
+  const content = await source.load(), actor = {id: '0', sourcePath: '16086.json', base: {type: 'Pc', prototype: 16086}, critter: {progressionSupported: true}},
+    attributes = {strength: 8, dexterity: 8, constitution: 8, beauty: 8, intelligence: 8, perception: 8, willpower: 8, charisma: 8},
+    progression = new api.Progression(actor, {version: 2, actorId: '16086.json', profile: 'neutral-human',
+      baseline: {experiencePoints: 0, level: 1, unspentPoints: 5, attributes}})
+  let completed: readonly number[] = []
+  progression.bindQuests(new Map())
+  progression.bindOriginalQuests({1001: content.quests[1].experience}, () => completed)
+  progression.bindOriginalDialogueRewards(content)
+  const engine = new api.Engine({host: {getObject: () => null, isOff: () => false, prepareObjectWrites: () => ({apply() {}, rollback() {}}),
+    finalizeDraft: (draft: import('../dist-types/shared/scripting/ScriptApi').ScriptTransactionDraft) => progression.finalizeDraft(draft), emitPresentation() {}},
+    resolver: {contentIdentity: content.contentIdentity, resolve: () => undefined}})
+  return {source, content, actor, progression, engine, attributes, get completed() {return completed}, set completed(value: readonly number[]) {completed = value}}
+}
+
+test('standalone XP binds complete captured source rows with native difficulty and no clone or literal fallback', async t => {
+  const variants = await Promise.all([experienceFixture(0), experienceFixture(1), experienceFixture(2)])
+  for (const f of variants) t.after(() => f.engine.dispose())
+  const rewards = variants.map(f => api.originalCampaignExperienceRewards(f.content))
+  assert.deepEqual(rewards.map(rows => [rows[1], rows[5], rows[8], rows[9]]), [[151,2550,901,0],[101,1700,601,0],[76,1275,451,0]])
+  assert.equal(rewards[1][2], undefined, 'a missing XP MES row stays missing, rather than becoming a literal amount')
+  assert.equal(Object.isFrozen(rewards[1]), true)
+  assert.equal(Reflect.set(rewards[1], '8', 999999), false)
+  for (const value of [structuredClone(variants[1].content), {...variants[1].content}, {}])
+    assert.throws(() => api.originalCampaignExperienceRewards(value), /uncaptured original experience source/)
+  const f = variants[1]
+  f.source.files.get(f.source.descriptor.sources.questExperience.path)!.fill(0)
+  assert.equal(api.originalCampaignExperienceRewards(f.content)[8], 601, 'completed source read owns immutable numeric rewards')
+  assert.throws(() => f.progression.bindOriginalDialogueRewards(f.content), /progression/i)
+})
+test('native combat credit uses the captured module difficulty and stays separate from quest reward IDs',async t=>{
+ for(const [difficulty,award]of [[0,10],[1,7],[2,6]]as const){
+  const f=await experienceFixture(difficulty);t.after(()=>f.engine.dispose())
+  assert.equal(api.originalCampaignCombatExperience(f.content,7),award)
+  const restored=f.progression.expected([],[{kind:'original-combat-experience',targetId:'Owned/defender.json',credit:7}])
+  assert.equal(restored.experiencePoints,award)
+  for(const credit of [0,-1,0.5,NaN,0x80000000])assert.throws(()=>api.originalCampaignCombatExperience(f.content,credit))
+  assert.throws(()=>api.originalCampaignCombatExperience(structuredClone(f.content),7),/captured/)
+ }
+})
+test('combat experience replays in purchase order and rejects malformed receipts',async t=>{
+ const f=await experienceFixture();t.after(()=>f.engine.dispose())
+ const history=[{kind:'original-combat-experience',targetId:'Owned/defender.json',credit:2099},{kind:'attribute',statId:'strength'},
+  {kind:'original-experience',experienceId:8},{kind:'original-combat-experience',targetId:'Owned/defender.json',credit:5000}]
+ const state=f.progression.expected([],history)
+ assert.deepEqual([state.experiencePoints,state.level,state.unspentPoints,state.attributes.strength],[7700,4,7,9])
+ for(const event of [{kind:'original-combat-experience',targetId:'',credit:7},{kind:'original-combat-experience',targetId:'bad\nidentity',credit:7},
+  {kind:'original-combat-experience',targetId:'Owned/defender.json',credit:0},{kind:'original-combat-experience',targetId:'Owned/defender.json',credit:7,amount:999}])
+  assert.throws(()=>f.progression.expected([],[event]))
+ assert.equal(f.progression.checkpointState().experiencePoints,0,'detached replay cannot award live XP')
+})
+
+test('repeated standalone XP rows share one candidate while zero and missing rows are native no-ops', async t => {
+  const f = await experienceFixture(); t.after(() => f.engine.dispose())
+  const before = f.progression.checkpointState(), views: readonly number[][] = [], observed = views as number[][]
+  const prepared = f.engine.prepareDraft((draft: import('../dist-types/shared/scripting/ScriptApi').ScriptTransactionDraft) => {
+    for (const id of [5,2,9,5,1]) {
+      f.progression.stageOriginalExperience(draft, id)
+      const state = f.progression.stateForDraft(draft)
+      observed.push([state.experiencePoints, state.level, state.unspentPoints, state.history.length])
+    }
+  })
+  assert.deepEqual(views, [[1700,1,5,1],[1700,1,5,1],[1700,1,5,1],[3400,2,6,2],[3501,2,6,3]])
+  assert.deepEqual(f.progression.checkpointState(), before)
+  prepared.commit()
+  assert.deepEqual(f.progression.state.history, [{kind: 'original-experience', experienceId: 5}, {kind: 'original-experience', experienceId: 5}, {kind: 'original-experience', experienceId: 1}])
+  assert.equal(f.progression.view().experiencePoints, 3501)
+  prepared.rollback()
+  assert.deepEqual(f.progression.checkpointState(), before)
+  const history = f.progression.state.history
+  f.engine.prepareDraft((draft: import('../dist-types/shared/scripting/ScriptApi').ScriptTransactionDraft) => {
+    f.progression.stageOriginalExperience(draft, 2); f.progression.stageOriginalExperience(draft, 9)
+  }).commit()
+  assert.equal(f.progression.state.history === history, true, 'zero awards do not write or consume history events')
+})
+
+test('standalone XP and original quest receipts keep action order through purchases and fresh-host checkpoints', async t => {
+  const f = await experienceFixture(), fresh = await experienceFixture(); t.after(() => f.engine.dispose()); t.after(() => fresh.engine.dispose())
+  f.engine.prepareDraft((draft: import('../dist-types/shared/scripting/ScriptApi').ScriptTransactionDraft) => {
+    const before = f.completed
+    draft.enlist({apply() {f.completed = [1001]}, rollback() {f.completed = before}})
+    f.progression.stageOriginalExperience(draft, 3)
+    f.progression.stageOriginalQuestAwards(draft, [1001], [1001])
+    f.progression.stageOriginalExperience(draft, 5)
+  }).commit()
+  assert.equal(f.progression.view().experiencePoints, 3906)
+  api.prepareOwnWrites(f.progression.purchaseWrites('strength')).apply()
+  f.engine.prepareDraft((draft: import('../dist-types/shared/scripting/ScriptApi').ScriptTransactionDraft) => f.progression.stageOriginalExperience(draft, 1)).commit()
+  const saved = f.progression.checkpointState()
+  assert.deepEqual(saved.history, [{kind: 'original-experience', experienceId: 3}, {kind: 'original-quest', questId: 1001},
+    {kind: 'original-experience', experienceId: 5}, {kind: 'attribute', statId: 'strength'}, {kind: 'original-experience', experienceId: 1}])
+  assert.deepEqual([saved.experiencePoints, saved.level, saved.unspentPoints, saved.attributes.strength], [4007,2,5,9])
+  assert.deepEqual(fresh.progression.checkpointCandidate(saved, [], [], [1001]), saved)
+  api.prepareOwnWrites(fresh.progression.checkpointWrites(saved, [], [], [1001])).apply(); fresh.completed = [1001]
+  assert.deepEqual(fresh.progression.checkpointState(), saved)
+  for (const corrupted of [{...saved, experiencePoints: saved.experiencePoints + 1},
+    {...saved, history: [...saved.history, {kind: 'original-experience', experienceId: 2}]},
+    {...saved, history: [...saved.history, {kind: 'original-experience', experienceId: 9}]},
+    {...saved, history: [{kind: 'original-experience', experienceId: '3'}, ...saved.history.slice(1)]}])
+    assert.throws(() => fresh.progression.checkpointCandidate(corrupted, [], [], [1001]), /progression/i)
+})
+
+test('late source XP faults poison the shared draft and rewind exact history RNG and quest participants', async t => {
+  const f = await experienceFixture(); t.after(() => f.engine.dispose())
+  const before = f.progression.checkpointState(), history = f.progression.state.history, script = f.engine.snapshot()
+  const prepared = f.engine.prepareDraft((draft: import('../dist-types/shared/scripting/ScriptApi').ScriptTransactionDraft) => {
+    draft.random(1,100); f.progression.stageOriginalExperience(draft, 5)
+    draft.enlist({apply() {throw new Error('late XP participant failed')}, rollback() {}})
+  })
+  assert.throws(() => prepared.commit(), /late XP participant failed/)
+  assert.deepEqual(f.progression.checkpointState(), before)
+  assert.equal(f.progression.state.history === history, true)
+  assert.deepEqual(f.engine.snapshot(), script)
+  assert.throws(() => f.engine.prepareDraft((draft: import('../dist-types/shared/scripting/ScriptApi').ScriptTransactionDraft) => {
+    draft.random(1,100); f.progression.stageOriginalExperience(draft, 1)
+    try {f.progression.stageOriginalExperience(draft, -1)} catch { /* genuine guard poisons the complete transaction */ }
+  }), /progression/i)
+  assert.deepEqual(f.progression.checkpointState(), before); assert.deepEqual(f.engine.snapshot(), script)
+  const next = f.engine.prepareDraft((draft: import('../dist-types/shared/scripting/ScriptApi').ScriptTransactionDraft) => f.progression.stageOriginalExperience(draft, 1))
+  f.actor.base.prototype = 16087
+  assert.throws(() => next.commit(), /progression/i)
+  f.actor.base.prototype = 16086
+  assert.deepEqual(f.progression.checkpointState(), before)
+})
+
+
+test('source FP awards use explicit stat20 and native100 clamp without changing XP CP or CharacterView shape', async t => {
+  const f = await experienceFixture(1, 99); t.after(() => f.engine.dispose())
+  assert.equal(api.originalCampaignFateBaseline(f.content), 99)
+  const before = f.progression.checkpointState(), observed: number[] = []
+  const prepared = f.engine.prepareDraft((draft: import('../dist-types/shared/scripting/ScriptApi').ScriptTransactionDraft) => {
+    for (let count = 0; count < 3; count++) {f.progression.stageOriginalFatePoint(draft); observed.push(f.progression.stateForDraft(draft).fatePoints)}
+  })
+  assert.deepEqual(observed, [100,100,100]); assert.deepEqual(f.progression.checkpointState(), before)
+  prepared.commit()
+  const committed = f.progression.checkpointState()
+  assert.deepEqual([committed.fatePoints, committed.experiencePoints, committed.level, committed.unspentPoints], [100,0,1,5])
+  assert.deepEqual(committed.history, [{kind: 'original-fate'}, {kind: 'original-fate'}, {kind: 'original-fate'}])
+  assert.equal(Object.hasOwn(f.progression.view(), 'fatePoints'), false, 'existing exact private CharacterView DTO stays unchanged')
+  assert.equal(api.originalCampaignFateBaseline(f.content), 99, 'earned bank never mutates the source stat baseline')
+  prepared.rollback(); assert.deepEqual(f.progression.checkpointState(), before)
+})
+
+test('mixed source XP and Fate replay one ordered private checkpoint on a fresh host and refuse forged banks', async t => {
+  const f = await experienceFixture(), fresh = await experienceFixture(); t.after(() => f.engine.dispose()); t.after(() => fresh.engine.dispose())
+  f.engine.prepareDraft((draft: import('../dist-types/shared/scripting/ScriptApi').ScriptTransactionDraft) => {
+    f.progression.stageOriginalFatePoint(draft); f.progression.stageOriginalExperience(draft, 5)
+    f.progression.stageOriginalFatePoint(draft); f.progression.stageOriginalExperience(draft, 1)
+  }).commit()
+  const saved = f.progression.checkpointState()
+  assert.deepEqual([saved.fatePoints, saved.experiencePoints, saved.unspentPoints], [2,1801,5])
+  assert.deepEqual(saved.history, [{kind: 'original-fate'}, {kind: 'original-experience', experienceId: 5}, {kind: 'original-fate'}, {kind: 'original-experience', experienceId: 1}])
+  assert.deepEqual(fresh.progression.checkpointCandidate(saved, [], [], []), saved)
+  api.prepareOwnWrites(fresh.progression.checkpointWrites(saved, [], [], [])).apply()
+  assert.deepEqual(fresh.progression.checkpointState(), saved)
+  const absent = {...saved}; delete absent.fatePoints
+  for (const invalid of [absent, {...saved, fatePoints: 3}, {...saved, fatePoints: -1}, {...saved, fatePoints: 101},
+    {...saved, history: [...saved.history, {kind: 'original-fate', amount: 50}]}])
+    assert.throws(() => fresh.progression.checkpointCandidate(invalid, [], [], []), /progression/i)
+  const unbound = new api.Progression(f.actor, {version: 2, actorId: '16086.json', profile: 'neutral-human',
+    baseline: {experiencePoints: 0, level: 1, unspentPoints: 5, attributes: f.attributes}})
+  unbound.bindQuests(new Map())
+  assert.equal(Object.hasOwn(unbound.checkpointState(), 'fatePoints'), false)
+  assert.throws(() => unbound.checkpointCandidate(saved, [], [], []), /progression/i)
+})
+
+test('unsupported source Fate cells and mixed late faults cannot partially install a bank or reward', async t => {
+  for (const value of [-1,101]) await assert.rejects(experienceFixture(1, value), /unsupported source Fate bank/)
+  const source = await fixture()
+  source.editCatalog((catalog: any) => {const stats = catalog.actors.find((actor: any) => actor.type === 'Pc').fields.CRITTER_STAT_BASE_IDX;
+    stats.entries = stats.entries.filter((entry: any) => entry.slot !== 20); stats.mask[0] = (stats.mask[0] & ~(2 ** 20)) >>> 0})
+  const content = await source.load()
+  assert.throws(() => api.originalCampaignFateBaseline(content), /unsupported source Fate bank/)
+  assert.throws(() => api.originalCampaignFateBaseline(structuredClone(content)), /uncaptured/)
+  const f = await experienceFixture(); t.after(() => f.engine.dispose())
+  const before = f.progression.checkpointState(), history = f.progression.state.history, script = f.engine.snapshot()
+  const prepared = f.engine.prepareDraft((draft: import('../dist-types/shared/scripting/ScriptApi').ScriptTransactionDraft) => {
+    f.progression.stageOriginalFatePoint(draft); f.progression.stageOriginalExperience(draft, 5); draft.random(1,100)
+    draft.enlist({apply() {throw new Error('late mixed reward failure')}, rollback() {}})
+  })
+  assert.throws(() => prepared.commit(), /late mixed reward failure/)
+  assert.deepEqual(f.progression.checkpointState(), before); assert.equal(f.progression.state.history === history, true)
+  assert.deepEqual(f.engine.snapshot(), script)
 })

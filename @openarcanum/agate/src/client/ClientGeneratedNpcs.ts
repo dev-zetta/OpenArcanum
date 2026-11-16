@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type Entity from '../shared/entity/Entity'
+import {effectiveWading} from '../shared/entity/EntityTerrain'
 import { generatedNpcTemplateDocument, generatedNpcTemplateText, type GeneratedNpcTemplateDocument } from '../shared/entity/GeneratedNpcPresentation'
 export { generatedNpcTemplateDocument, generatedNpcTemplateText, type GeneratedNpcTemplateDocument } from '../shared/entity/GeneratedNpcPresentation'
 import type Manager from '../shared/entity/Manager'
-import type { StagedEntityAllocation, StagedEntityRegistration } from '../shared/entity/Manager'
+import type { StagedEntityAllocation, StagedEntityRegistration, StagedEntityRetirement } from '../shared/entity/Manager'
 import type GameMap from '../shared/map/GameMap'
 import type Sector from '../shared/map/Sector'
 import type { Tile } from '../shared/map/Sector'
@@ -117,6 +118,9 @@ export interface GeneratedNpcProjection {
   readonly changed: ReadonlySet<Entity>
   readonly relocated: ReadonlySet<Entity>
   readonly births: readonly Entity[]
+  /** Exact common NPC/native batch, available only for terminal unpublished
+   * presentation teardown when normal guarded rollback cannot proceed. */
+  readonly retirement?: StagedEntityRetirement
   apply(): void
   /** Call all participants' rollback preflights before mutating any of them. */
   preflightRollback(): void
@@ -128,6 +132,12 @@ export interface GeneratedNpcProjection {
 }
 interface ProjectionOptions {
   pinned?: GeneratedNpcRoster
+  /** Private complete-snapshot terrain projection. This does not change the
+   * generated-NPC wire layout or source template hash. */
+  wading?: ReadonlyMap<string, boolean>
+  /** Native items join the same registration; their placement participant is
+   * applied after this NPC participant and owns their allocation disposal. */
+  additionalAllocations?: readonly StagedEntityAllocation[]
   /** Managed-NPC candidates are applied first, this projection next, and item
    * candidates last. Shared sector Maps are extended before any apply(). */
   sectorEntities?: ReadonlyMap<Sector, Map<string, Entity>>
@@ -205,6 +215,12 @@ export function prepareGeneratedNpcs(
       const identity = Object.freeze({ entity, base, visual, location, sourceId: row.sourceId, templateHash: row.templateHash })
       roster.set(row.id, identity); maps.set(row.id, map)
       const flags = base.flags, flagSet = flags._set, flagGuard = captureProjectionCollection(flagSet)!, prototype = base.prototype, constructors = [...entity.components]
+      const wading = options.wading?.get(row.id)
+      if (options.wading && typeof wading !== 'boolean') invalid('missing terrain state')
+      if (typeof wading === 'boolean') {
+        if (effectiveWading(entity) !== wading) changed.add(entity)
+        write(entity, 'terrainWading', wading)
+      }
       identityGuards.push(() => entity.id === row.id && entity.sourcePath === row.id && entity.base === base && base.type === 'Npc' &&
         base.prototype === prototype && base.flags === flags && flags._set === flagSet && flagGuard() && base.location === location && entity.visual === visual && entity.authoritativeNpc === true &&
         constructors.length === 2 && entity.components.length === constructors.length && entity.components.every((token, index) => token === constructors[index]) &&
@@ -237,7 +253,8 @@ export function prepareGeneratedNpcs(
     }
     for (const [tile, occupants] of buckets) write(tile, 'Npc', occupants)
     for (const [value, occupants] of ownSectors) write(value, 'entities', occupants)
-    registration = allocations.length ? manager.prepareStagedEntities(allocations) : undefined
+    const commonAllocations = [...allocations, ...(options.additionalAllocations || [])]
+    registration = commonAllocations.length ? manager.prepareStagedEntities(commonAllocations) : undefined
   } catch (error) {
     // Shared candidates belong to an enclosing rejected projection and are
     // discarded by that owner; no live sector/manager registry was changed.
@@ -266,6 +283,7 @@ export function prepareGeneratedNpcs(
   }
   return { roster, maps, changed, relocated, sectorEntities, npcBuckets, births: Object.freeze(allocations.map(row => row.entity)),
     entityRegistry: registration?.entityRegistry ?? manager.entities,
+    ...(registration?.retirement ? { retirement: registration.retirement } : {}),
     apply() {
       if (finished || applied) invalid('projection replay')
       check(false)

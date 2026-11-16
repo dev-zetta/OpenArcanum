@@ -19,7 +19,6 @@ before(async () => {
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(result.outputFiles[0].text, compiled.filename); api = compiled.exports
 })
-const owner = { data: { joined: true, role: 'owner' } }
 async function fixture(t: import('node:test').TestContext, script?: string, sparse = false) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'agate-world-travel-'))
   t.after(() => fs.rm(directory, { recursive: true, force: true }))
@@ -42,12 +41,14 @@ async function fixture(t: import('node:test').TestContext, script?: string, spar
   const server = api.createAuthorityServer({ dataPath: directory, mapId: content.CAMP_MAP, checkpointPath: path.join(directory, 'saves/world.json') })
   t.after(() => server.stop()); await server.loadWorld()
   const events: { room: string; event: string; payload: unknown }[] = []
-  server.io = { close(done) { done() }, to(room: string) { return { emit(event: string, payload: unknown) { events.push({ room, event, payload }) } } } } as AuthorityServer['io']
-  const command = (type: string, fields: object = {}) => server.command(owner, { version: 7, id: server.lastCommandId + 1, actorId: '0', mapEpoch: server.mapEpoch, type, ...fields })
+  const owner = { data: { joined: true, role: 'owner' }, emit(event: string, payload: unknown) { events.push({ room: 'socket:owner', event, payload }) } }
+  server.io = { sockets: { sockets: new Map([['owned-owner', owner]]) }, close(done) { done() },
+    to(room: string) { return { emit(event: string, payload: unknown) { events.push({ room, event, payload }) } } } } as unknown as AuthorityServer['io']
+  const command = (type: string, fields: object = {}) => server.command(owner, { version: 27, id: server.lastCommandId + 1, actorId: '0', mapEpoch: server.mapEpoch, type, ...fields })
   const finish = () => { if (server.movement) server.advanceMovement(server.movement.startedAt + 120000) }
   const go = async (id: string) => { const result = await command('travel', { targetId: id, expectedRevision: server.revision }); assert.equal(result.ok, true, JSON.stringify(result)); finish() }
   const use = async (id: string) => { const result = await command('use', { targetId: id }); assert.equal(result.ok, true, JSON.stringify(result)); finish(); assert.equal(server.lastCommand?.status, 'completed') }
-  return { server, directory, events, command, finish, go, use }
+  return { server, directory, events, command, finish, go, use, owner }
 }
 function position(server: AuthorityServer): Position { return [server.player.base.location.x, server.player.base.location.y] }
 
@@ -65,10 +66,10 @@ test('the authority eagerly loads the declared sparse region rather than four mi
   const f = await fixture(t, undefined, true), s = f.server, camp = s.map
   assert.equal(camp.id, content.CAMP_MAP); assert.equal(camp.width, 2000); assert.equal(camp.height, 2000)
   assert.ok(camp.getTile(content.CAMP_EXIT_LOCATION[0], content.CAMP_EXIT_LOCATION[1])?.type)
-  assert.equal(camp.isTileBlocked(64, 0), true); assert.equal(camp.getTile(64, 0), null)
+  assert.equal(camp.isTileBlocked(64, 0), true); assert.equal(camp.getTile(64, 0) === null, true, 'outside-region tile is absent')
   const identity = s.contentIdentity, player = s.player
   await f.go(content.CAMP_EXIT_ID); await f.go(content.RETURN_EXIT_ID)
-  assert.equal(s.map, camp); assert.equal(s.player, player); assert.equal(s.contentIdentity, identity)
+  assert.equal(s.map === camp, true, 'return preserves the camp map'); assert.equal(s.player === player, true, 'return preserves the actor'); assert.equal(s.contentIdentity, identity)
   assert.deepEqual(position(s), content.CAMP_RETURN_LOCATION)
 })
 test('exit travel retains exact actor, item, manager and world service instances and rejects old-map intentions', async t => {
@@ -81,18 +82,44 @@ test('exit travel retains exact actor, item, manager and world service instances
   const inventory = s.ownership.actorInventory(), oldEpoch = s.mapEpoch
   await f.go(content.CAMP_EXIT_ID)
   assert.equal(s.mapId, content.EXPEDITION_MAP); assert.deepEqual(position(s), content.EXPEDITION_START)
-  assert.equal(s.player, actor); assert.equal(s.world.entityManager, manager); assert.equal(s.ownership, ownership)
-  assert.equal(s.equipment, equipment); assert.equal(s.progression, progression); assert.equal(s.scripts, scripts); assert.equal(s.combat, combat)
-  assert.equal(s.ownership.items.get(content.SWORD_ID)!.entity, sword); assert.equal(sword.item!.invLocation, originalInvLocation)
+  assert.equal(s.player === actor, true, 'travel preserves the actor'); assert.equal(s.world.entityManager === manager, true, 'travel preserves the Manager'); assert.equal(s.ownership === ownership, true, 'travel preserves ownership')
+  assert.equal(s.equipment === equipment, true, 'travel preserves equipment'); assert.equal(s.progression === progression, true, 'travel preserves progression'); assert.equal(s.scripts === scripts, true, 'travel preserves scripts'); assert.equal(s.combat === combat, true, 'travel preserves combat')
+  assert.equal(s.ownership.items.get(content.SWORD_ID)!.entity === sword, true, 'travel preserves the sword allocation'); assert.equal(sword.item!.invLocation, originalInvLocation)
   assert.deepEqual(s.ownership.actorInventory(), inventory); assert.equal(s.contentIdentity, identity); assert.equal(s.mapEpoch, oldEpoch + 1)
-  assert.equal(camp.getTile(content.CAMP_EXIT_LOCATION[0], content.CAMP_EXIT_LOCATION[1])?.Pc?.['0'], undefined); assert.equal(s.map.getTile(content.EXPEDITION_START[0], content.EXPEDITION_START[1])?.Pc?.['0'], actor)
+  assert.equal(camp.getTile(content.CAMP_EXIT_LOCATION[0], content.CAMP_EXIT_LOCATION[1])?.Pc?.['0'] === undefined, true, 'actor leaves the camp tile'); assert.equal(s.map.getTile(content.EXPEDITION_START[0], content.EXPEDITION_START[1])?.Pc?.['0'] === actor, true, 'destination tile contains the actor')
   assert.deepEqual(s.getSnapshot()!.doors.map(row => row.id), [content.EXPEDITION_DOOR_ID])
   assert.equal((await f.command('use', { targetId: content.CAMP_DOOR_ID })).ok, false)
   const stale = await f.command('inventory', { mapEpoch: oldEpoch }); assert.equal(stale.ok, false); assert.ok('code' in stale); assert.equal(stale.code, 'STALE_MAP')
-  const replay = await s.command(owner, { version: 7, actorId: '0', id: s.lastCommandId, type: 'inventory', mapEpoch: s.mapEpoch }); assert.ok('code' in replay); assert.equal(replay.code, 'REPLAYED_COMMAND')
-  await f.go(content.RETURN_EXIT_ID); assert.equal(s.map, camp); assert.deepEqual(position(s), content.CAMP_RETURN_LOCATION)
-  assert.equal(s.player, actor); assert.equal(s.ownership, ownership); const gear = s.equipment.view(); assert.ok(gear.supported); assert.equal(gear.weapon?.itemId, content.SWORD_ID)
+  const replay = await s.command(f.owner, { version: 27, actorId: '0', id: s.lastCommandId, type: 'inventory', mapEpoch: s.mapEpoch }); assert.ok('code' in replay); assert.equal(replay.code, 'REPLAYED_COMMAND')
+  await f.go(content.RETURN_EXIT_ID); assert.equal(s.map === camp, true, 'return reuses the camp map'); assert.deepEqual(position(s), content.CAMP_RETURN_LOCATION)
+  assert.equal(s.player === actor, true, 'return reuses the actor'); assert.equal(s.ownership === ownership, true, 'return reuses ownership'); const gear = s.equipment.view(); assert.ok(gear.supported); assert.equal(gear.weapon?.itemId, content.SWORD_ID)
   assert.equal([...manager.entities.values()].filter(entity => entity.id === '0').length, 1)
+})
+test('live references follow direct travel and a carried item dropped on another map, including fresh checkpoint restore', async t => {
+  const f = await fixture(t), s = f.server, references = (s as any).liveReferences
+  const relic = s.ownership.items.get(content.RELIC_ID)!.entity, relicHandle = references.handleFor(relic), playerHandle = references.handleFor(s.player)
+  const find = (handle: {low: number; high: number}) => s.createCheckpoint().objectReferences.rows.find(row => row.handle.low === handle.low && row.handle.high === handle.high)!
+  await f.go(content.CAMP_EXIT_ID)
+  assert.equal(find(playerHandle).mapId, content.EXPEDITION_MAP)
+  await f.use(content.RELIC_BOX_ID)
+  assert.equal((await f.command('take-all', {targetId: content.RELIC_BOX_ID, expectedRevision: s.revision})).ok, true)
+  await f.go(content.RETURN_EXIT_ID)
+  assert.equal(find(playerHandle).mapId, content.CAMP_MAP)
+  const dropped = await f.command('drop', {itemId: content.RELIC_ID, expectedRevision: s.revision})
+  assert.equal(dropped.ok, true, JSON.stringify(dropped))
+  const moved = find(relicHandle)
+  assert.equal(moved.mapId, content.CAMP_MAP)
+  assert.equal(references.lookupCurrent(Buffer.from(moved.rawObjectId, 'hex'), content.EXPEDITION_MAP), null)
+  assert.equal(references.lookupCurrent(Buffer.from(moved.rawObjectId, 'hex'), content.CAMP_MAP).executable, true)
+  const saved = s.createCheckpoint(), fresh = api.createAuthorityServer({dataPath: f.directory, mapId: content.CAMP_MAP})
+  t.after(() => fresh.stop()); await fresh.loadWorld()
+  assert.notEqual(fresh.createCheckpoint().objectReferences.namespace, saved.objectReferences.namespace)
+  fresh.applyCheckpoint(fresh.validateCheckpoint(saved))
+  assert.deepEqual(fresh.createCheckpoint().objectReferences, saved.objectReferences)
+  const restored = (fresh as any).liveReferences.resolve(relicHandle)
+  assert.equal(restored.entity === fresh.ownership.items.get(content.RELIC_ID)!.entity, true)
+  assert.equal(restored.mapId, content.CAMP_MAP)
+  assert.equal(Object.hasOwn(fresh.getSnapshot()!, 'objectReferences'), false)
 })
 test('script scheduler and inactive-map patrol keep their world state across an expedition and checkpoint restore', async t => {
   const f = await fixture(t), s = f.server
@@ -101,7 +128,7 @@ test('script scheduler and inactive-map patrol keep their world state across an 
   assert.equal(guide.scriptOff, true); assert.equal(s.scripts.snapshot().engine.scheduled.length, 1)
   await f.go(content.CAMP_EXIT_ID)
   const saved = s.createCheckpoint(), epoch = s.mapEpoch
-  assert.equal(saved.version, 29); assert.equal(saved.mapId, content.EXPEDITION_MAP)
+  assert.equal(saved.version, 71); assert.equal(saved.mapId, content.EXPEDITION_MAP)
   assert.equal(saved.ai.version, 2); assert.ok('maps' in saved.ai); assert.equal(saved.ai.maps.length, 2)
   const initialPatrol = JSON.stringify(s.ais.get(content.CAMP_MAP)!.snapshot()), now = s.scriptTickAt
   for (let tick = 1; tick <= 20; tick++) s.advanceSimulation(now + tick * 250)
@@ -117,9 +144,9 @@ test('script scheduler and inactive-map patrol keep their world state across an 
   const before = s.createCheckpoint(); assert.throws(() => s.validateCheckpoint(malformed)); assert.deepEqual(s.createCheckpoint().ownership, before.ownership)
 })
 test('original teleport operands resolve MapList identity and reverse coordinates once; later faults roll everything back', async t => {
-  const moduleSource = (fault: boolean) => `module.exports={id:'travel:door',name:'Original teleport witness',realm:'server',entryPoints:{0(ctx){ctx.shared.variable(0).value=42;ctx.at(3);ctx.game.actions.teleport(ctx.triggerer,9002,5,2);${fault ? "ctx.at(7);ctx.game.actions.getStoryState(ctx.localNumber(0));" : ''}return {kind:'skip-default'};}}};`
+  const moduleSource = (fault: boolean) => `module.exports={id:'travel:door',name:'Original teleport witness',realm:'server',entryPoints:{0(ctx){ctx.shared.variable(0).value=42;ctx.at(3);ctx.game.actions.teleport(ctx.triggerer,5001,5,2);${fault ? "ctx.at(7);ctx.game.actions.getStoryState(ctx.localNumber(0));" : ''}return {kind:'skip-default'};}}};`
   const f = await fixture(t, moduleSource(false)), s = f.server, actor = s.player
-  await f.use(content.SCRIPTED_DOOR_ID); assert.equal(s.mapId, content.EXPEDITION_MAP); assert.deepEqual(position(s), [2, 5]); assert.equal(s.player, actor)
+  await f.use(content.SCRIPTED_DOOR_ID); assert.equal(s.mapId, content.EXPEDITION_MAP); assert.deepEqual(position(s), [2, 5]); assert.equal(s.player === actor, true, 'script teleport preserves the actor')
   const g = await fixture(t, moduleSource(true)), prior = g.server.scripts.snapshot(), epoch = g.server.mapEpoch
   const result = await g.command('use', { targetId: content.SCRIPTED_DOOR_ID }); g.finish()
   assert.equal(result.ok, true, 'the approach is accepted before the script runs')
@@ -133,7 +160,7 @@ test('a blocked travel destination keeps the source world and its actor occupanc
   await f.go(content.CAMP_EXIT_ID)
   assert.equal(s.mapId, content.CAMP_MAP); assert.deepEqual(position(s), content.CAMP_EXIT_LOCATION); assert.equal(s.mapEpoch, epoch)
   assert.equal(s.lastCommand?.status, 'interrupted'); assert.equal(s.lastCommand?.code, 'TRAVEL_UNAVAILABLE')
-  assert.equal(s.map.getTile(content.CAMP_EXIT_LOCATION[0], content.CAMP_EXIT_LOCATION[1])?.Pc?.['0'], s.player)
+  assert.equal(s.map.getTile(content.CAMP_EXIT_LOCATION[0], content.CAMP_EXIT_LOCATION[1])?.Pc?.['0'] === s.player, true, 'blocked travel retains source actor occupancy')
   tile.blocked = false; await f.go(content.CAMP_EXIT_ID)
   assert.equal(s.mapId, content.EXPEDITION_MAP); assert.equal(s.lastCommand?.type, 'travel'); assert.equal(s.lastCommand?.status, 'completed')
 })
@@ -147,7 +174,7 @@ test('a delayed teleport terminalizes the interrupted approach instead of leavin
   const moving = await f.command('move', { target: [3, 5] }); assert.equal(moving.ok, true); assert.ok(s.movement)
   const commandId = s.movement.commandId, epoch = s.mapEpoch
   s.advanceSimulation(s.scriptTickAt + 250)
-  assert.equal(s.mapId, content.EXPEDITION_MAP); assert.equal(s.mapEpoch, epoch + 1); assert.equal(s.movement, null)
+  assert.equal(s.mapId, content.EXPEDITION_MAP); assert.equal(s.mapEpoch, epoch + 1); assert.equal(s.movement === null, true, 'teleport clears the interrupted movement')
   assert.equal(s.lastCommand?.id, commandId); assert.equal(s.lastCommand?.status, 'interrupted'); assert.equal(s.lastCommand?.code, 'MAP_CHANGED')
   assert.deepEqual(position(s), [2, 5])
 })

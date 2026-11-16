@@ -17,7 +17,7 @@ before(async () => {
 })
 function fixture() {
   const tiles = new Map<string, AuthorityTile>(), entities = new Map<string, AuthorityEntity>()
-  const map = { entityManager: { entities }, getTile: (x: number, y: number) => tiles.get(`${x},${y}`) } as AuthorityMap
+  const map = { entityManager: { entities }, getTile: (x: number, y: number) => tiles.get(`${x},${y}`) } as unknown as AuthorityMap
   const doors = { states: new Map() } as Pick<DoorInteractions, 'states'>
   const tile: AuthorityTile = { type: 'Stone', blocked: true }; tiles.set('1,1', tile)
   const values = new Set<string>()

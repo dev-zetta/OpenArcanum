@@ -12,6 +12,8 @@ import { Filter } from '../src/client/render/Filter'
 import RoofLayer from '../src/client/RoofLayer'
 import { createAlphaHitArea } from '../src/client/AlphaHitArea'
 import { lightingFixture } from './lighting-smoke-fixture'
+import {floatingSpeechFixture} from './renderer-floating-speech-fixture'
+import {viewportCullingFixture} from './renderer-viewport-culling-fixture'
 
 function check(condition: unknown, message: string) {
   if (!condition) throw new Error(message)
@@ -313,6 +315,8 @@ export async function runSmoke() {
     `Moving decoration remained above the wall: ${samples.movedBehindWall}`)
   const roofs = await roofFixture(scene, bitmap)
   const lighting = lightingFixture(renderer)
+  const floatingSpeech = floatingSpeechFixture(scene)
+  const viewportCulling = viewportCullingFixture(scene)
   const glError = gl.getError()
   check(glError === gl.NO_ERROR, `WebGL draw/extraction error: ${glError}`)
   const debugInfo = gl.getExtension('WEBGL_debug_renderer_info')
@@ -324,6 +328,8 @@ export async function runSmoke() {
     samples,
     roofs,
     lighting,
+    floatingSpeech,
+    viewportCulling,
     glError,
     viewport: scene.renderer.viewport.constructor.name
   }

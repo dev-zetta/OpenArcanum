@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import Manager, { type StagedEntityAllocation } from '../../shared/entity/Manager'
+import Manager, {captureManagerPlanningAllocationFromLease,assertManagerPlanningAllocation,disposeManagerPlanningAllocation,type EntityPlanningAllocationStamp,type EntityAllocationLease,type StagedEntityAllocation} from '../../shared/entity/Manager'
+import {types} from 'node:util'
+import {createAuthorityRawPlanningData,readAuthorityRawPlanningOwn,readAuthorityRawPlanningField,readAuthorityRawPlanningArray,readAuthorityRawPlanningRecord,assertAuthorityRawPlanningData,disposeAuthorityRawPlanningData} from './AuthorityRawPlanningData'
 import Entity from '../../shared/entity/Entity'
 import type { RawEntityDocument } from '../../shared/entity/EntityData'
 import Flags from '../../shared/Flags'
 import { buildOriginalInventoryOccupancy, checkOriginalInventoryInsertion, originalInventoryFootprint,
   originalInventoryItemWeight, type OriginalInventoryFootprint, type OriginalInventoryGridEntry } from '../trade/OriginalInventoryGrid'
 import AuthoritySectorPlacement from './AuthoritySectorPlacement'
+import { assertOriginalGoldBirthSourceMember, type OriginalGoldBirthSourceMember } from './AuthorityGold'
+import { originalItemBirthBaseFlags } from './OriginalItemBirthTerrain'
 import { prepareExactWrites } from './InventoryOwnership'
 import type { ActorEntity, AuthorityEntity, ItemEntity, OwnWrite } from './AuthorityTypes'
 import type { CreatedStartingItem, OriginalStartingClothing, OriginalStartingInventoryContent,
@@ -35,10 +39,124 @@ export interface CapturedOriginalStartingInventoryEcsTemplates {
   readonly fallbackClothing: CapturedOriginalStartingInventoryEcsTemplate
 }
 export interface OriginalStartingInventoryEcsOptions {
-  readonly actor: ActorEntity; readonly manager: Pick<Manager, 'stageEntity' | 'prepareStagedEntities' | 'entities' | 'dynamicEntities'>; readonly content: OriginalStartingInventoryContent
+  readonly actor: ActorEntity; readonly manager: Pick<Manager, 'stageEntity' | 'prepareStagedEntities' | 'entities' | 'dynamicEntities' | 'captureEntityAllocation' | 'prototypes'>; readonly content: OriginalStartingInventoryContent
   readonly templates: OriginalStartingInventoryEcsTemplates
   /** A reviewed effective source carry capacity, never an assumed default. */
   readonly carryCapacity: number
+}
+export interface OriginalStartingInventoryAllocationMember {
+  readonly profile: 'original-startup-allocation-v1'
+  readonly contentIdentity: string
+  readonly ordinal: number
+  readonly prototypeId: number
+  readonly sourceSha256: string
+  readonly rejectedAtStartup: boolean
+  assertCurrent(review?:OriginalStartingInventorySupplierReview): void
+}
+interface StartupAllocationProof {
+  readonly manager: WeakRef<Manager>
+  readonly entity: WeakRef<Entity>
+  readonly id: string
+  readonly sourcePath: string
+  readonly base: WeakRef<Entity['base']>
+  readonly prototype: WeakRef<Entity>
+  readonly components: WeakRef<Entity['components']>
+  readonly tokens: readonly Entity['components'][number][]
+  readonly componentObjects: readonly WeakRef<object>[]
+  readonly aliases: readonly (WeakRef<object> | undefined)[]
+  readonly lease: EntityAllocationLease
+  readonly metadata: Omit<OriginalStartingInventoryAllocationMember, 'assertCurrent'>
+  revoked: boolean
+}
+const startupAllocations = new WeakMap<Entity, StartupAllocationProof>()
+export type OriginalStartingInventorySupplierReview=<T>(body:()=>T)=>T
+const startupApply=Reflect.apply,startupWeakGet=WeakMap.prototype.get,startupDeref=WeakRef.prototype.deref,startupFreeze=Object.freeze,startupString=String,StartupAggregate=AggregateError,StartupIterator:typeof Symbol.iterator=Symbol.iterator,
+ startupIsPromise=types.isPromise,startupPromise=Promise,startupPromisePrototype=Promise.prototype,startupThen=Promise.prototype.then,
+ startupDescriptor=Object.getOwnPropertyDescriptor,startupPrototype=Object.getPrototypeOf,startupHasOwn=Object.hasOwn,startupSpecies=Symbol.species,
+ startupSpeciesGetter=Object.getOwnPropertyDescriptor(Promise,Symbol.species)!.get
+function startupFaults(first:unknown,second:unknown):AggregateError {const values=[first,second],iterable={__proto__:null,[StartupIterator](){let index=0;return{__proto__:null,next(){return index<2?{__proto__:null,value:values[index++],done:false as const}:{__proto__:null,value:undefined,done:true as const}}}}};return new StartupAggregate(iterable,'Startup supplier and independent DATA close failed')}
+function startupDiscardPromise(value:object):void {
+ if(!startupIsPromise(value)||startupPrototype(value)!==startupPromisePrototype)return
+ const own=startupDescriptor(value,'constructor'),base=startupDescriptor(startupPromisePrototype,'constructor'),species=startupDescriptor(startupPromise,startupSpecies)
+ if((!own||startupHasOwn(own,'value')&&own.value===startupPromise)&&base&&startupHasOwn(base,'value')&&base.value===startupPromise&&species&&startupHasOwn(species,'get')&&species.get===startupSpeciesGetter)startupApply(startupThen,value,[undefined,()=>{}])
+}
+/** The optional path never saves the review. Capture the actual result/fault,
+ * revoke escaped continuations and refuse asynchronous supplier results. */
+function startupSupplier<T>(review:OriginalStartingInventorySupplierReview,body:()=>T):T {
+ let active=true,called=false,duplicate=false,failed=false,fault:unknown,result:T|undefined,actual:(()=>T)|undefined=body
+ try{review(()=>{if(!active||called){duplicate=true;fail('startup supplier must run exactly once synchronously')}called=true;try{result=actual!();return result}catch(error){failed=true;fault=error;throw error}})
+  if(!called||duplicate)fail('startup supplier must run exactly once synchronously');if(failed)throw fault
+  if(startupIsPromise(result)){startupDiscardPromise(result as object);fail('startup supplier requires a synchronous result')}return result as T
+ }finally{active=false;actual=undefined;fault=undefined;result=undefined}
+}
+/** Individual unknown suppliers inside this defining Source owner receive the
+ * current caller fence. DATA reads and native private identity checks close
+ * independently; the legacy ordinary path below keeps its original body. */
+function reviewStartupAllocationWithSuppliers(proof:StartupAllocationProof,manager:Manager,review:OriginalStartingInventorySupplierReview):Entity {
+ const raw=createAuthorityRawPlanningData();let stamp:EntityPlanningAllocationStamp|undefined
+ try{
+  const own=(value:unknown,key:PropertyKey)=>readAuthorityRawPlanningOwn(raw,value,key),field=(value:unknown,key:PropertyKey)=>readAuthorityRawPlanningField(raw,value,key)
+  readAuthorityRawPlanningRecord(raw,proof);readAuthorityRawPlanningRecord(raw,proof.metadata)
+  const entity=startupApply(startupDeref,proof.entity,[]) as Entity|undefined,base=startupApply(startupDeref,proof.base,[]) as Entity['base']|undefined,
+   prototype=startupApply(startupDeref,proof.prototype,[]) as Entity|undefined,components=startupApply(startupDeref,proof.components,[]) as Entity['components']|undefined
+  if(!entity||!base||!prototype||!components||proof.revoked||startupApply(startupDeref,proof.manager,[])!==manager||startupApply(startupWeakGet,startupAllocations,[entity])!==proof)fail('startup allocation provenance was superseded')
+  const registry=own(manager,'entities') as ReadonlyMap<string,Entity>,canonical=own(manager,'prototypes') as ReadonlyMap<string,Entity>,tokens=readAuthorityRawPlanningArray(raw,components),savedTokens=readAuthorityRawPlanningArray(raw,proof.tokens),savedObjects=readAuthorityRawPlanningArray(raw,proof.componentObjects),savedAliases=readAuthorityRawPlanningArray(raw,proof.aliases)
+  if(own(entity,'manager')!==manager||own(entity,'id')!==proof.id||own(entity,'sourcePath')!==proof.sourcePath||own(entity,'base')!==base||own(entity,'components')!==components||field(base,'prototype')!==proof.metadata.prototypeId||tokens.length!==savedTokens.length||savedObjects.length!==tokens.length||savedAliases.length!==tokens.length)fail('startup allocation provenance was superseded')
+  // Pin Entity links and EVERY original component alias before any supplier.
+  // Later published member checks have no initial capture Raw scope to borrow.
+  readAuthorityRawPlanningRecord(raw,entity)
+  for(let index=0;index<tokens.length;index++){
+   if(tokens[index]!==savedTokens[index])fail('startup allocation provenance was superseded')
+   const component=startupApply(startupDeref,savedObjects[index]!,[]),alias=savedAliases[index]?startupApply(startupDeref,savedAliases[index]!,[]):undefined
+   if(!component||field(component,'_prototype')!==alias)fail('startup allocation provenance was superseded')
+  }
+  stamp=captureManagerPlanningAllocationFromLease(manager,entity,registry,proof.lease)
+  const close=()=>{let failed=false,fault:unknown
+    try{assertAuthorityRawPlanningData(raw)}catch(error){failed=true;fault=error}
+    try{assertManagerPlanningAllocation(manager,stamp!,entity,registry)}catch(error){fault=failed?startupFaults(fault,error):error;failed=true}
+    try{const revoked=startupDescriptor(proof,'revoked');if(!revoked||!startupHasOwn(revoked,'value')||revoked.value!==false||startupApply(startupWeakGet,startupAllocations,[entity])!==proof)fail('startup allocation provenance was superseded')}catch(error){fault=failed?startupFaults(fault,error):error;failed=true}
+    if(failed)throw fault
+   },observed=<T>(body:()=>T):T=>startupSupplier(review,()=>{close();let result:T|undefined,failed=false,fault:unknown;try{result=body()}catch(error){failed=true;fault=error}
+    try{close()}catch(error){if(failed)throw startupFaults(fault,error);throw error}if(failed)throw fault;return result as T}),
+   call=<T>(receiver:object|Function,key:PropertyKey,args:readonly unknown[]):T=>{const fn=field(receiver,key);if(typeof fn!=='function')fail('startup supplier DATA method unavailable');return observed(()=>startupApply(fn,receiver,args) as T)}
+  close()
+  if(!call<boolean>(proof.lease,'isCurrent',[]))fail('startup allocation provenance was superseded')
+  if(call<Entity|undefined>(canonical,'get',[startupString(proof.metadata.prototypeId)])!==prototype)fail('startup allocation provenance was superseded')
+  for(let index=0;index<tokens.length;index++){
+   const name=call<unknown>(Entity,'componentToName',[tokens[index]]);if(typeof name!=='string')fail('startup component name must be a primitive')
+   const component=own(entity,name),expected=startupApply(startupDeref,savedObjects[index]!,[]),alias=savedAliases[index]?startupApply(startupDeref,savedAliases[index]!,[]):undefined
+   if(!expected||component!==expected||field(component,'_prototype')!==alias)fail('startup allocation provenance was superseded')
+  }
+  close();return entity
+ }finally{try{if(stamp)disposeManagerPlanningAllocation(manager,stamp)}finally{disposeAuthorityRawPlanningData(raw)}}
+}
+function startupObservedMember(proof:StartupAllocationProof):OriginalStartingInventoryAllocationMember {
+ return startupFreeze({...proof.metadata,assertCurrent(review?:OriginalStartingInventorySupplierReview){const owner=startupApply(startupDeref,proof.manager,[]) as Manager|undefined;if(!owner)fail('startup allocation owner expired');if(review)reviewStartupAllocationWithSuppliers(proof,owner,review);else reviewStartupAllocation(proof,owner)}})
+}
+function reviewStartupAllocation(proof: StartupAllocationProof, manager: Manager): Entity {
+  const entity = proof.entity.deref(), base = proof.base.deref(), prototype = proof.prototype.deref(), components = proof.components.deref()
+  if (proof.revoked || proof.manager.deref() !== manager || !entity || !base || !prototype || !components || !proof.lease.isCurrent() ||
+    startupAllocations.get(entity) !== proof || entity.manager !== manager || entity.id !== proof.id || entity.sourcePath !== proof.sourcePath ||
+    entity.base !== base || base.prototype !== proof.metadata.prototypeId || manager.prototypes.get(String(base.prototype)) !== prototype ||
+    entity.components !== components || components.length !== proof.tokens.length || components.some((token, index) => token !== proof.tokens[index]) ||
+    components.some((token, index) => {
+      const component = Reflect.get(entity, Entity.componentToName(token)), expected = proof.componentObjects[index]!.deref()
+      return !expected || component !== expected || Reflect.get(component, '_prototype') !== proof.aliases[index]?.deref()
+    })) fail('startup allocation provenance was superseded')
+  return entity
+}
+/** Exact initialized allocations only. Mutable ownership, quantity, pose and
+ * flags are reviewed by their live hosts, rather than mistaken for creation
+ * provenance. A stable ID or matching prototype cannot mint this witness. */
+export function originalStartingInventoryAllocationMember(entity: Entity, manager: Manager,review?:OriginalStartingInventorySupplierReview): OriginalStartingInventoryAllocationMember | null {
+  if(review){const current=startupApply(startupWeakGet,startupAllocations,[entity]) as StartupAllocationProof|undefined;if(!current)return null;reviewStartupAllocationWithSuppliers(current,manager,review);return startupObservedMember(current)}
+  const proof = startupAllocations.get(entity)
+  if (!proof) return null
+  reviewStartupAllocation(proof, manager)
+  return Object.freeze({...proof.metadata, assertCurrent() {
+    const owner = proof.manager.deref(); if (!owner) fail('startup allocation owner expired')
+    reviewStartupAllocation(proof, owner)
+  }})
 }
 const plain = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' &&
   [Object.prototype, null].includes(Object.getPrototypeOf(value))
@@ -115,8 +233,12 @@ function matches(raw: unknown, live: unknown): boolean {
 }
 /** Shape review for subsequent source grid/carrying bindings. The caller also
  * pins retained instance/component identity and permitted mutable placement. */
-export function originalStartingInventoryEcsItemMatches(entity: AuthorityEntity, template: CapturedOriginalStartingInventoryEcsTemplate, sourceItemFlags?: readonly string[]): boolean {
+export function originalStartingInventoryEcsItemMatches(entity: AuthorityEntity, template: CapturedOriginalStartingInventoryEcsTemplate, sourceItemFlags?: readonly string[], originalBirth?: OriginalGoldBirthSourceMember): boolean {
   if (!entity.item || entity.base.type !== (template.prototypeId === 9076 ? 'Gold' : 'Armor') || entity.base.prototype !== template.prototypeId) return false
+  if (originalBirth !== undefined) {
+    if (template.prototypeId !== 9076) return false
+    try { assertOriginalGoldBirthSourceMember(originalBirth, entity) } catch { return false }
+  }
   const components = (entity as unknown as Entity).components
   if (!Array.isArray(components) || !same(components.map(Entity.componentToName).sort(), Object.keys(template.raw).map(name => name[0]!.toLowerCase() + name.slice(1)).sort())) return false
   for (const [name, raw] of Object.entries(template.raw)) {
@@ -128,7 +250,7 @@ export function originalStartingInventoryEcsItemMatches(entity: AuthorityEntity,
       if (!matches(value, name === 'Item' && key === 'flags' && sourceItemFlags !== undefined ? sourceItemFlags : Reflect.get(live, key))) return false
     }
   }
-  return same([...entity.base.flags].filter(flag => !['Inventory', 'Destroyed'].includes(flag)), SOURCE_BASE_FLAGS) &&
+  return same([...entity.base.flags].filter(flag => !['Inventory', 'Destroyed'].includes(flag)), originalBirth === undefined ? SOURCE_BASE_FLAGS : originalItemBirthBaseFlags(SOURCE_BASE_FLAGS, originalBirth.terrain)) &&
     (template.prototypeId !== 9076 || !!entity.gold && int(entity.gold.quantity) && entity.gold.quantity >= 0)
 }
 
@@ -137,7 +259,7 @@ export function originalStartingInventoryEcsItemMatches(entity: AuthorityEntity,
 export function createOriginalStartingInventoryEcsHost(options: OriginalStartingInventoryEcsOptions): OriginalStartingInventoryHost {
   const { actor, manager } = options, content = frozen(options.content), templates = captureOriginalStartingInventoryEcsTemplates(content, options.templates)
   const capacity = options.carryCapacity
-  if (!int(capacity) || capacity < 1 || manager !== (actor.map.entityManager as unknown)) fail('reviewed actor/carry capacity is required')
+  if (!(manager instanceof Manager) || !int(capacity) || capacity < 1 || manager !== (actor.map.entityManager as unknown)) fail('reviewed actor/carry capacity and genuine Manager are required')
   return { actor, begin() {
     const map = actor.map, critter = actor.critter, point = [actor.base.location.x, actor.base.location.y] as [number, number]
     if (actor.id !== '0' || actor.sourcePath !== '16086.json' || actor.base.type !== 'Pc' || actor.base.prototype !== 16086 || manager.entities.get(actor.id) !== (actor as unknown) ||
@@ -145,6 +267,23 @@ export function createOriginalStartingInventoryEcsHost(options: OriginalStarting
       !Object.hasOwn(critter, 'goldId') || critter.goldId !== null || !map.getTile(...point)?.type || !point.every(value => int(value) && value >= 0)) fail('PC is not the declared mutable empty source instance')
     const allocations: StagedEntityAllocation[] = [], plans: { handle: CreatedStartingItem; entity: ItemEntity; template: CapturedOriginalStartingInventoryEcsTemplate; held: boolean; destroyed: boolean; location: number }[] = []
     let sealed = false, discarded = false
+    const revokeAllocations = () => {for (const row of plans) {
+      const entity = row.entity as unknown as Entity, proof = startupAllocations.get(entity)
+      if (proof) {proof.revoked = true; startupAllocations.delete(entity)}
+    }}
+    const captureAllocations = () => {for (const [index, row] of plans.entries()) {
+      const entity = row.entity as unknown as Entity, components = entity.components, prototype = manager.prototypes.get(String(row.template.prototypeId))
+      if (!prototype || startupAllocations.has(entity)) fail('startup allocation already has provenance or has no canonical prototype')
+      startupAllocations.set(entity, {manager: new WeakRef(manager), entity: new WeakRef(entity), id: entity.id, sourcePath: entity.sourcePath,
+        base: new WeakRef(entity.base), prototype: new WeakRef(prototype), components: new WeakRef(components), tokens: Object.freeze([...components]),
+        componentObjects: Object.freeze(components.map(token => new WeakRef(Reflect.get(entity, Entity.componentToName(token)) as object))),
+        aliases: Object.freeze(components.map(token => {
+          const alias = Reflect.get(Reflect.get(entity, Entity.componentToName(token)), '_prototype')
+          return alias && typeof alias === 'object' ? new WeakRef(alias) : undefined
+        })), lease: manager.captureEntityAllocation(entity), revoked: false,
+        metadata: Object.freeze({profile: 'original-startup-allocation-v1', contentIdentity: content.identity, ordinal: index,
+          prototypeId: row.template.prototypeId, sourceSha256: row.template.sourceSha256, rejectedAtStartup: row.destroyed})})
+    }}
     const open = () => { if (sealed || discarded) fail('staged host is sealed or discarded') }
     const planFor = (handle: CreatedStartingItem) => plans.find(row => row.handle === handle) ?? fail('unrecognized created item handle')
     const create = (template: CapturedOriginalStartingInventoryEcsTemplate, quantity?: number): CreatedStartingItem => {
@@ -227,12 +366,12 @@ export function createOriginalStartingInventoryEcsHost(options: OriginalStarting
           if (state !== 'prepared') fail('starter batch cannot be replayed')
           preflight()
           let registered = false, located = false, written = false
-          try { registration.apply(); registered = true; sectorTransaction.apply(); located = true; writes.apply(); written = true; state = 'applied' }
-          catch (error) { if (written) writes.rollback(); if (located) sectorTransaction.rollback(); if (registered) registration.rollback(); state = 'finished'; throw error }
+          try { registration.apply(); registered = true; sectorTransaction.apply(); located = true; writes.apply(); written = true; captureAllocations(); state = 'applied' }
+          catch (error) { revokeAllocations(); if (written) writes.rollback(); if (located) sectorTransaction.rollback(); if (registered) registration.rollback(); state = 'finished'; throw error }
         }, rollback() {
           if (state === 'published') fail('published starter batch cannot roll back')
           if (state !== 'applied') { state = 'finished'; return }
-          preflight(); writes.rollback(); sectorTransaction.rollback(); registration.rollback(); state = 'finished'
+          preflight(); revokeAllocations(); writes.rollback(); sectorTransaction.rollback(); registration.rollback(); state = 'finished'
         }, publish() { if (state !== 'applied') fail('only committed starter batch may publish'); preflight(); state = 'published'; registration.publish() } }
       },
       assertApplied(marker: OriginalStartingInventoryMarker) {
@@ -248,7 +387,7 @@ export function createOriginalStartingInventoryEcsHost(options: OriginalStarting
       },
       discard() { if (discarded) return
         for (const allocation of allocations) if (manager.entities.get(allocation.entity.id) === allocation.entity) fail('roll back registered starter objects before discarding')
-        for (const allocation of allocations) allocation.dispose(); discarded = true },
+        revokeAllocations(); for (const allocation of allocations) allocation.dispose(); discarded = true },
     }
   } }
 }

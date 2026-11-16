@@ -1,0 +1,110 @@
+# Death while the player is unconscious
+
+The selected Source Native player can receive lethal scripted HP damage while
+FallDown62 is playing or after its completed prone body has released that goal.
+This extends [exhaustion and recovery](ORIGINAL_PC_EXHAUSTION.md). It is a bounded
+authoritative server integration for the existing original-data player profile.
+
+## Original behavior
+
+The original `45DA20` death driver invokes Dying12 before its default tail. A
+veto retains the actual lethal HP value and suppresses default death31, corpse
+flags and type24 decay. It does not resurrect the actor. An already running
+FallDown remains an independent owner and may finish into its normal prone pose.
+
+Default death follows the original absolute32000 HP-damage tail and schedules
+its type24 request. Goal31 has priority5 and retires the old priority3 FallDown
+allocation through its defining interruption cleanup. It keeps independently
+owned secondary goals permitted by the original arbitration.
+
+The complete original goal31 table is at `005A93D0`, referenced by `005B044C`.
+Its row2 fallen-body query takes the true edge directly to row6 effects. It
+skips ART selection and animation begin; it does not push a GetUp child or play
+FallDown again. The initialized frame-AID operand stays `FFFFFFFF`. Ordinary
+corpse finish applies Flat and NoBlock (`0x404`), and cleanup selects the current
+body's terminal frame when necessary.
+
+Death does not reset fatigue or remove an existing type8 recovery timer. On a
+dead actor that event expires without healing fatigue or requesting GetUp.
+Ordinary HP and fatigue healing also take their original dead-actor no-op path.
+
+## Ownership and persistence
+
+A private, synchronous default-death claim transfers the existing CurrentAid
+binding from the real FallDown origin to the new death allocation. This transfer
+preserves the word. It is not a `43EB30` ART installation and does not invalidate
+lights. Later corpse cleanup uses the genuine death writer for any frame change.
+A Dying veto retains the separate knockdown binding instead.
+
+The Resource owner records whether lethal damage began on a genuinely
+unconscious player. Dead, low-fatigue state must retain that provenance; raw
+negative-fatigue snapshots and arbitrary numeric callbacks cannot authorize it.
+Nested calls retain their normal script attachment and fresh invocation locals.
+
+World89, Native25, PC-death schema3 and rules179 describe this development
+layout. The saved death image includes low-fatigue provenance and, for inherited
+bodies, the old FallDown cell and word. The full restore joins Resources,
+CurrentAid, common allocation history, physical pose and scheduled events. A
+historical origin must be retired and within the actual scheduler generations
+and allocation serials. It grants no execution authority. Protocol48 is unchanged.
+Older development saves are rejected without migration.
+
+## Death during recovery
+
+Lethal scripted HP damage also works while GetUp63 is pending or playing.
+Default death uses its original priority5 arbitration and the actual63 root
+cleanup (`42B090`). That cleanup cancels the old events, restores Stand/frame0,
+centers the offset and retires the old allocation before death31 selects ART.
+A pending GetUp can still display FallDown7, but its63 cleanup means that body
+must not be inherited as a fallen death origin.
+
+A Dying12 veto retains the independent GetUp goal. A pending GetUp reaches the
+original CanAct false return and cleans up without starting its animation. An
+already running GetUp advances normally and cleans up to standing. Neither path
+adds corpse flags or a death goal after the veto; lethal HP remains authoritative.
+
+The death codec permits an unbound vetoed GetUp word only as detached metadata.
+The full Native restore must join it to the real63 payload, common cell,
+CurrentAid binding and Resource death state. Numeric DTOs grant no live writes.
+World89, Native25, PC-death schema3 and protocol48 retain their formats;
+rules179 rejects preceding development saves.
+
+`authority-source-pc-getup-death.test.cts` covers pending/active GetUp with default
+and veto outcomes through owned TS damage and healing. It checks seven observed
+owners on committed undo and late apply faults, three malformed saves, paused
+state, all54 checkpoint sections, fresh-server continuation, actual63 retirement,
+selected death ART, vetoed standing cleanup, dead healing no-ops and expiry of
+the retained recovery event without resurrection. The private veto fixture has
+one declared owned Dying12 slot; original actor data remains untouched.
+
+## Verification
+
+The opt-in `authority-source-pc-unconscious-death.test.cts` replay loads the
+original map, player, native NPC and artwork. An owned editable TS module
+exhausts the player to minus5 fatigue and requests lethal31 HP damage through
+the public game API. The death is exercised during FallDown and after it ends.
+
+The veto scenario declares one empty owned Dying12 slot in a separate private
+fixture and installs its TS module through `changeScript`. The original fixture,
+prototype and actor files remain unchanged. This is a modded-script witness,
+not a claim that the retail player has that Dying hook.
+
+The checks cover default/veto outcomes, seven-owner committed undo and late
+apply-fault rollback, paused snapshots, all54 checkpoint sections on restore,
+fresh-server continuation, malformed-save rejection, terminal body ownership,
+corpse collision flags, dead healing no-ops and expiry of the original recovery
+event without resurrection. Default death inherits FallDown with its frame-AID
+sentinel intact; veto keeps its independent prone origin and no corpse effects.
+
+All replays use ordinary async simulation frames and yield between fully
+committed boundaries. Heavy jobs run sequentially under existing memory and
+time ceilings, with project-local temporary files. Diagnostic failures remain
+separate from accepted runs.
+
+## Remaining work
+
+Incoming fatal projectiles with mixed Native physical updates, combat-exit
+handoffs, incoming fatal damage during GetUp, melee/critical-hit witnesses, worn triggers,
+matching active source spells, Off transitions and turn-based accounting need
+their complete owners and runtime verification. This increment does not qualify
+campaign-wide death behavior or Wine/GPU/audio/frame-rate parity.

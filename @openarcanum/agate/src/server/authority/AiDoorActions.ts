@@ -1,5 +1,6 @@
 import type DoorInteractions from './DoorInteractions'
 import type AuthorityScripts from './AuthorityScripts'
+import type OriginalPortalActions from './OriginalPortalActions'
 import { failure, position, samePosition, near, integer, type AuthorityMap, type AuthorityEntity, type AiDoorTarget,
   type Outcome, type Position, type AiDoorNavigation } from './AuthorityTypes'
 import { findAiDoorPath } from './AiDoorPath'
@@ -11,7 +12,7 @@ import { sameAuthorityWorld } from './AuthorityWorldScope'
 export default class AiDoorActions implements AiDoorNavigation {
   constructor(private readonly map: AuthorityMap, private readonly doors: DoorInteractions,
     private readonly scripts: AuthorityScripts, private readonly packets: ReadonlyMap<number, boolean>,
-    private readonly mutated: () => void) {}
+    private readonly mutated: () => void, private readonly original?: OriginalPortalActions) {}
   private actorPresent(actor: AuthorityEntity): boolean {
     return this.map.entityManager.entities.get(actor.id) === actor && actor.map === this.map && actor.base.type === 'Npc' &&
       !actor.base.flags.hasAny(['Destroyed', 'Inventory']) && !(actor.scriptOff ?? actor.base.flags.has('Off'))
@@ -26,6 +27,7 @@ export default class AiDoorActions implements AiDoorNavigation {
     if (this.map.entityManager.entities.get(actor.id) !== actor || candidateMap !== this.map || !sameAuthorityWorld(this.map, actor.map) || actor.base.type !== 'Npc' ||
       !integer(actor.npc?.aiData) || this.packets.get(actor.npc.aiData) !== true || !state || state.entity.map !== this.map || !this.doors.present(state) ||
       !samePosition(position(state.entity), target.location)) return false
+    if (this.original?.supports(state.id)) return !!this.doors.sourcePortal(state.id, candidateMap)
     const policy = this.doors.policy(state)
     return !policy.code && !policy.locked
   }
@@ -42,8 +44,14 @@ export default class AiDoorActions implements AiDoorNavigation {
     if (!this.permitted(actor)) return false
     const target = this.doorAt(actor, x, y), state = target && this.doors.states.get(target.id)
     if (!state) return false
-    const policy = this.doors.policy(state)
-    if (policy.code || policy.locked) return false
+    if (this.original?.supports(state.id)) {
+      // Planning grants no permission and invokes no script. A reached Unlock
+      // may alter party/key state; only arrival can evaluate that candidate.
+      if (!this.doors.sourcePortal(state.id, this.map)) return false
+    } else {
+      const policy = this.doors.policy(state)
+      if (policy.code || policy.locked) return false
+    }
     const tile = this.map.getTile(x, y)
     if (!tile?.type || tile.blocked) return false
     // A door must not make a colocated wall, actor, crate or second portal
@@ -68,6 +76,20 @@ export default class AiDoorActions implements AiDoorNavigation {
     const state = this.doors.states.get(target.id)
     if (!state || state.entity.map !== this.map || !this.doors.present(state) || !samePosition(position(state.entity), target.location)) return failure('TARGET_CHANGED', 'NPC door target changed')
     if (!this.actorPresent(actor) || !near(position(actor), target.location) || samePosition(position(actor), target.location)) return failure('OUT_OF_RANGE', 'NPC must stand beside the door')
+    if (this.original?.supports(state.id)) {
+      if (state.open) return { opened: false }
+      let prepared: ReturnType<OriginalPortalActions['prepare']> | undefined
+      try {
+        prepared = this.original.prepare({ targetId: state.id, entity: state.entity, location: target.location, expectedOpen: false }, actor)
+        prepared.transaction.commit()
+      } catch (error) {
+        prepared?.transaction.rollback()
+        return failure('SCRIPT_FAULT', error instanceof Error ? error.message : String(error))
+      }
+      prepared.transaction.flushEffects()
+      try { this.mutated() } catch (error) { console.error('Committed NPC Portal publication failed:', error instanceof Error ? error.message : String(error)) }
+      return prepared.result.outcome === 'queued' ? { opened: true } : failure('SCRIPT_VETO', 'NPC Portal goal suppressed opening')
+    }
     if (!this.canPlan(actor, ...target.location)) return failure('DOOR_DENIED', 'NPC packet or door policy forbids opening')
     if (state.open) return { opened: false }
     const prepared = this.doors.prepareApply({ targetId: state.id, entity: state.entity, location: target.location, expectedOpen: false }, actor, this.map)

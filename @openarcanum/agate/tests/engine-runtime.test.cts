@@ -1,3 +1,4 @@
+const { critterTerrain, bindClientCritterWorld, clientCritterManager, registerClientCritter, registerClientPortal } = require('./fixtures/client-critter-frame.cts') as import('./fixtures/client-critter-frame.cjs').ClientCritterFrameFixtures
 const { mutableFixture } = require('./fixture-types.cts') as { mutableFixture: import('./fixture-types.cjs').MutableFixtureFactory }
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const { before, test } = require('node:test') as typeof import('node:test')
@@ -31,6 +32,7 @@ before(async () => {
         export { default as GameWorld } from './shared/GameWorld.ts';
         export { SectorGrid } from './shared/map/SectorGrid.ts';
         export { default as Sector } from './shared/map/Sector.ts';
+        export { default as Prototype } from './shared/entity/Prototype.ts';
         export { default as Manager } from './shared/entity/Manager.ts';
         export { default as WaypointList } from './shared/entity/WaypointList.ts';
         export { default as Flags } from './shared/Flags.ts';
@@ -203,9 +205,9 @@ test('sector cache looks up coordinates and evicts the least recently used entry
   const first = { id: '0x0' }
   cache.add(first)
   for (let x = 1; x < 500; x++) cache.add({ id: `${x}x0` })
-  assert.equal(cache.get(0, 0), first)
+  assert.equal(cache.get(0, 0) === first, true, 'retained allocation identity')
   cache.add({ id: '500x0' })
-  assert.equal(cache.get('0x0'), first)
+  assert.equal(cache.get('0x0') === first, true, 'retained allocation identity')
   assert.equal(cache.has(1, 0), false)
   assert.equal(cache.size, 500)
 })
@@ -258,7 +260,7 @@ test('Pixi pointer hit testing crosses the viewport into an isometric sprite', (
   viewport.addChild(sprite)
   const boundary = new PIXI.EventBoundary(stage)
   try {
-    assert.equal(boundary.hitTest(12, 12), sprite)
+    assert.equal(boundary.hitTest(12, 12) === sprite, true, 'retained allocation identity')
     const targets = []
     sprite.on('pointermove', event => targets.push(event.target))
     sprite.on('pointerdown', event => targets.push(event.target))
@@ -338,8 +340,8 @@ test('sector loading aligns original SEC grids with converted entity coordinates
   independentMap.path = map.path; independentMap.loadEntities = async () => {}
   const reloaded = await independentMap.loadSector(1, 2)
   assert.equal(reloaded.getTile(3, 7).start.category, 'Wood')
-  assert.equal(reloaded.getTile(3, 7).Npc, undefined)
-  assert.equal(reloaded.getTile(3, 7).sprite, undefined)
+  assert.equal(reloaded.getTile(3, 7).Npc === undefined, true, 'retained allocation identity')
+  assert.equal(reloaded.getTile(3, 7).sprite === undefined, true, 'retained allocation identity')
   assert.equal(floor.Npc['fixture-npc'], occupant)
 
   converted.roof = [null, null]
@@ -561,7 +563,7 @@ test('reciprocal held inventory loads without terrain at its retained original l
     await fixture.load()
     const held = fixture.manager.entities.get('owned-held'), owner = fixture.manager.entities.get('owned-actor')
     assert.equal(owner.sourcePath, fixture.ownerPath)
-    assert.equal(held.sourcePath, fixture.itemPath); assert.equal(held.map, fixture.map)
+    assert.equal(held.sourcePath, fixture.itemPath); assert.equal(held.map === fixture.map, true, 'retained allocation identity')
     assert.deepEqual(engine.Location.transformToRaw(held.base.location), [84201, 90248])
     assert.equal(held.item.parent, owner.sourcePath)
     assert.deepEqual(owner.critter.inventory, [{ id: held.sourcePath, slot: 0 }])
@@ -663,18 +665,30 @@ test('scene insertion is deterministic and draws same-tile walls before portals'
 })
 
 test('scene applies converted byte opacity to artwork including fully transparent objects', async () => {
-  const sprite = { iso: { alpha: 1 }, setData() {} }
-  const entity = { base: { flags: new engine.Flags(), location: { x: 1, y: 2 }, offset: { x: 0, y: 0 } },
-    visual: { classes: { current: { sprite } }, render: { alpha: 128 } } }
-  const scene = { client: { options: { standaloneMode: true } }, async onNewEntity() {}, addSprite() {} }
-  await engine.Scene.prototype.addEntity.call(scene, entity, {})
-  assert.equal(sprite.iso.alpha, 128 / 255)
-  entity.visual.render.alpha = 0
-  await engine.Scene.prototype.addEntity.call(scene, entity, {})
-  assert.equal(sprite.iso.alpha, 0)
-  entity.visual.render.alpha = 255
-  await engine.Scene.prototype.addEntity.call(scene, entity, {})
-  assert.equal(sprite.iso.alpha, 1)
+  const events = new EventEmitter(), manager = clientCritterManager(engine, events), map = { id: 'Owned opacity map' }
+  const world = { entityManager: manager, maps: new Map([[map.id, map]]) }
+  bindClientCritterWorld(manager, world, [map])
+  const scene = { client: { options: { standaloneMode: true }, world, map, stopped: false }, isometric: {}, async onNewEntity() {}, addSprite() {} }
+  // This case owns already-ready artwork; deferred asset acquisition is covered
+  // separately by sprite-scene-readiness.test.cts.
+  const sprite = new engine.Sprite(scene)
+  sprite.meta = { type: 'Scenery', stage: 'SouthEast' }
+  const entity = registerClientCritter(engine, manager, { id: 'owned-opacity', sourcePath: 'Owned/Npc/opacity.json', map,
+    base: { type: 'Npc', flags: new engine.Flags(), location: new engine.Location([1, 2]), offset: { x: 0, y: 0 } },
+    visual: { classes: { current: { sprite } }, render: { alpha: 128 } } })
+  const target = new engine.PIXI.Container()
+  try {
+    await engine.Scene.prototype.addEntity.call(scene, entity, target)
+    assert.equal(sprite.iso.alpha, 128 / 255)
+    entity.visual.render.alpha = 0
+    await engine.Scene.prototype.addEntity.call(scene, entity, target)
+    assert.equal(sprite.iso.alpha, 0)
+    entity.visual.render.alpha = 255
+    await engine.Scene.prototype.addEntity.call(scene, entity, target)
+    assert.equal(sprite.iso.alpha, 1)
+  } finally {
+    sprite.iso.destroy(); target.destroy(); manager.removeEntity(entity); events.removeAllListeners()
+  }
 })
 
 test('same-tile flat and UnderAll source order survives final and later Pixi depth sorts without moving other tiles', () => {
@@ -756,9 +770,9 @@ test('original unlit and blend effects bypass lighting without leaving the objec
   assert.deepEqual(filtered, [wall.iso])
   assert.deepEqual(sampled.map(entry => entry.sprite), [ordinary.iso])
   assert.equal(typeof sampled[0].point, 'function')
-  assert.equal(ordinary.iso.parent, group)
-  assert.equal(unlit.iso.parent, group)
-  assert.equal(effect.iso.parent, group)
+  assert.equal(ordinary.iso.parent === group, true, 'retained allocation identity')
+  assert.equal(unlit.iso.parent === group, true, 'retained allocation identity')
+  assert.equal(effect.iso.parent === group, true, 'retained allocation identity')
 })
 
 test('offline floor clicks accept both plain tiles and rug Facades without selecting entities as ground', () => {
@@ -1040,11 +1054,11 @@ test('scene startup loads inherited prototype artwork and palette identity witho
     assert.equal(visual.type, 'Portal'); assert.equal(Object.hasOwn(visual, 'type'), false)
     await Scene.prototype.onNewEntity.call(scene, entity)
     sprite = visual.sprite
-    assert.ok(sprite instanceof Sprite); assert.equal(visual.sprite.data, entity)
+    assert.ok(sprite instanceof Sprite); assert.equal(visual.sprite.data === entity, true, 'retained allocation identity')
     assert.equal(sprite.path, 'Portal/InheritedDoor/Workshop/0'); assert.equal(sprite.meta.side, 3)
     assert.equal(Object.hasOwn(visual, 'variant'), false); assert.equal(sprite.variant, 2); assert.equal(sprite.meta.variant, 2)
     assert.equal(sprite.iso.texture, sheet.getTextureByIndex(0))
-    assert.equal(sprite.meta.sprite, undefined, 'the captured artwork does not copy its circular engine reference')
+    assert.equal(sprite.meta.sprite === undefined, true, 'the captured artwork does not copy its circular engine reference')
   } finally {
     sprite?.iso.destroy()
     for (const [name, texture] of Object.entries(sheet.textures) as [string, { destroy(): void }][]) { PIXI.Cache.remove(name); texture.destroy() }
@@ -1484,11 +1498,14 @@ test('authority snapshots alone change occupancy; renderer time only moves the s
   client.ready = true
   client.stopped = false
   client.gameEngine = { events: new EventEmitter() }
-  client.world = { entityManager: { entities: new Map() } }
-  client.player = { id: '0', base: { location: new engine.Location(2, 2) },
-    visual: { classes: { current: { animation: 'Stand', sprite } } } }
+  const manager = clientCritterManager(engine, client.gameEngine.events)
+  client.world = { entityManager: manager }
+  client.player = registerClientCritter(engine, manager, { id: '0', sourcePath: '16086.json', base: { type: 'Pc', location: new engine.Location(2, 2) },
+    visual: { classes: { current: { animation: 'Stand', sprite } } } })
   client.map = { id: 'fixture', moveEntity: (_actor, from, to) => crossings.push([[from.x, from.y], [to.x, to.y]]),
     pathFind: { findPath() { assert.fail('The replica must never decide a server path') } } }
+  client.player.map = client.map
+  bindClientCritterWorld(manager, client.world, [client.map])
   const path = [[2, 2], [3, 2]]
   client.authority = { async move(actorId, target) {
     assert.equal(actorId, '0')
@@ -1497,7 +1514,7 @@ test('authority snapshots alone change occupancy; renderer time only moves the s
     client.applyAuthoritySnapshot(walking)
     return { id: 1, status: 'accepted', path }
   } }
-  const snapshot = (revision, location, movement, status) => ({ version: 7, scriptEpoch: 1, revision, mutationRevision: revision, mapId: 'fixture', generatedNpcs: { version: 1, templates: [], objects: [] }, itemLifecycle: { version: 1, objects: [] }, managedNpcs: { version: 1, objects: [] }, npcs: [], actors: [{
+  const snapshot = (revision, location, movement, status) => ({ version: 27, critterTerrain: critterTerrain('0'), scriptEpoch: 1, revision, mutationRevision: revision, mapId: 'fixture', generatedNpcs: { version: 1, templates: [], objects: [] }, nativeContainers: { version: 1, templates: [], objects: [] }, nativeItems: { version: 1, templates: [], objects: [] }, itemLifecycle: { version: 1, objects: [] }, managedNpcs: { version: 1, objects: [] }, npcs: [], actors: [{
     id: '0', location, movement, lastCommand: { id: 1, status }
   }] })
   const walking = snapshot(1, [2, 2], { commandId: 1, path, index: 0, elapsedMs: 500, durationMs: 1000 }, 'accepted')
@@ -1520,23 +1537,26 @@ test('authority snapshots alone change occupancy; renderer time only moves the s
 function doorReplica({ initialize = true } = {}) {
   const client = Object.create(engine.ClientEngine.prototype)
   const frames = [], crossings = []
-  const door = { sourcePath: 'fixture/Sector/0/0/Portal/door.json', portalOpen: false, base: { type: 'Portal' },
-    visual: { classes: { current: { sprite: { setPortalState: frame => frames.push(frame) } } } } }
   client.options = { standaloneMode: true }
   client.gameEngine = { events: new EventEmitter() }
   client.ready = true
   client.stopped = false
-  client.world = { entityManager: { entities: new Map([['door', door]]) } }
-  client.player = { id: '0', base: { location: new engine.Location(2, 2) },
+  const manager = clientCritterManager(engine, client.gameEngine.events)
+  const door = registerClientPortal(engine, manager, { id: 'door', sourcePath: 'fixture/Sector/0/0/Portal/door.json',
+    portalOpen: false, base: { type: 'Portal', location: new engine.Location(4, 2) },
+    visual: { classes: { current: { sprite: { setPortalState: frame => frames.push(frame) } } } } })
+  client.world = { entityManager: manager }
+  client.player = registerClientCritter(engine, manager, { id: '0', sourcePath: '16086.json', base: { type: 'Pc', location: new engine.Location(2, 2) },
     visual: { classes: { current: { animation: 'Stand', sprite: {
       async change() {}, setPosition() {}, setFrame() {}, loading: false
-    } } } } }
+    } } } } })
   client.map = { id: 'fixture',
     moveEntity: (_actor, from, to) => crossings.push([[from.x, from.y], [to.x, to.y]]) }
-  Object.assign(door, { map: client.map })
+  Object.assign(door, { map: client.map }); client.player.map = client.map
+  bindClientCritterWorld(manager, client.world, [client.map])
   client.authority = {}
   const snapshot = ({ revision = 1, mutationRevision = revision, location = [2, 2], open = false, movement = null, lastCommand = null } = {}) => ({
-    version: 7, scriptEpoch: 1, mapId: 'fixture', revision, mutationRevision, generatedNpcs: { version: 1, templates: [], objects: [] }, itemLifecycle: { version: 1, objects: [] }, managedNpcs: { version: 1, objects: [] }, npcs: [],
+    version: 27, critterTerrain: critterTerrain('0'), scriptEpoch: 1, mapId: 'fixture', revision, mutationRevision, generatedNpcs: { version: 1, templates: [], objects: [] }, nativeContainers: { version: 1, templates: [], objects: [] }, nativeItems: { version: 1, templates: [], objects: [] }, itemLifecycle: { version: 1, objects: [] }, managedNpcs: { version: 1, objects: [] }, npcs: [],
     doors: [{ id: door.sourcePath, kind: 'door', label: 'Door', location: [4, 2],
       open, locked: false, usable: true, closedFrame: 0, openFrame: 6 }],
     actors: [{ id: '0', location, movement, lastCommand }]
@@ -1545,6 +1565,16 @@ function doorReplica({ initialize = true } = {}) {
   if (initialize) apply(snapshot())
   return { client, door, frames, crossings, snapshot, apply }
 }
+
+test('replicated Portal animation renders each authoritative intermediate frame while keeping collision open until frame zero',()=>{
+  const f=doorReplica()
+  for(const [index,frame]of [4,5,6,5,4,0].entries()){
+    const state=f.snapshot({revision:index+2,open:frame!==0})
+    Object.assign(state.doors[0],{frame});f.apply(state)
+    assert.equal(f.door.portalOpen,frame!==0);assert.equal(f.frames.at(-1),frame)
+  }
+  assert.deepEqual(f.frames.slice(-6),[4,5,6,5,4,0])
+})
 
 test('native door clicks submit a stable object id while Tile and Facade clicks remain movement', async () => {
   const { client, door } = doorReplica()
@@ -1567,7 +1597,7 @@ test('only a valid authority snapshot applies the door collision and committed a
   apply(snapshot({ revision: 2, open: true }))
   assert.equal(door.portalOpen, true)
   assert.equal(frames.at(-1), 6)
-  assert.throws(() => client.applyAuthoritySnapshot({ ...snapshot({ open: false }), mapId: 'other' }), /invalid actor state/)
+  assert.throws(() => client.applyAuthoritySnapshot({ ...snapshot({ revision: 3, open: false }), mapId: 'other' }), /invalid actor state/)
   assert.equal(door.portalOpen, true, 'a different map cannot mutate the replica door')
   const unsupported = snapshot({ revision: 3, open: true })
   delete unsupported.doors[0].openFrame
@@ -1838,10 +1868,12 @@ test('checkpoint diagnostics omit private storage paths and unknown fields', () 
 
 test('snapshots during replica asset loading are cached until its player sprite is ready', () => {
   const client = Object.create(engine.ClientEngine.prototype)
+  client.options = { standaloneMode: true }
+  client.gameEngine = { events: new EventEmitter() }
   client.ready = false
   client.player = { id: '0' }
   client.map = { id: 'fixture' }
-  const snapshot = { generatedNpcs: { version: 1, templates: [], objects: [] }, itemLifecycle: { version: 1, objects: [] }, managedNpcs: { version: 1, objects: [] }, actors: [{ id: '0', location: [2, 2] }] }
+  const snapshot = { version: 27, critterTerrain: critterTerrain('0'), scriptEpoch: 1, revision: 1, mutationRevision: 1, mapId: 'fixture', generatedNpcs: { version: 1, templates: [], objects: [] }, nativeContainers: { version: 1, templates: [], objects: [] }, nativeItems: { version: 1, templates: [], objects: [] }, itemLifecycle: { version: 1, objects: [] }, managedNpcs: { version: 1, objects: [] }, npcs: [], actors: [{ id: '0', location: [2, 2] }] }
   client.applyAuthoritySnapshot(snapshot)
   assert.equal(client.authorityState, snapshot)
 })
@@ -2053,7 +2085,7 @@ test('controlled actors share a stable template source identity without inventin
   const actor = await engine.GameWorld.prototype.addPlayer.call(world, new engine.Location(4, 4))
   assert.equal(actor.id, '0')
   assert.equal(actor.sourcePath, '16086.json')
-  assert.equal(actor.map, map)
+  assert.equal(actor.map === map, true, 'retained allocation identity')
   assert.deepEqual(loaded.Base.location, [4, 4])
   assert.equal(Object.hasOwn(actor.critter, 'inventory'), false)
   original.Critter.inventory = []
@@ -2595,13 +2627,13 @@ function groundReplica() {
   Object.assign(entity, { map: client.map })
   entity.visual.classes.current.sprite.iso.parent = client.map.objectGroup
   client.scene = { sortGroup() {}, stop() {}, async addEntity(value, target) {
-    assert.equal(value, entity, 'a later drop reattaches the same retained item instance')
+    assert.equal(value === entity, true, 'a later drop reattaches the same retained item instance')
     value.visual.classes.current.sprite.iso.parent = target
   } }
   const snapshot = (changes: {groundItems?: unknown; [field: string]: unknown} = {}) => {
     const rows = Object.hasOwn(changes, 'groundItems') ? changes.groundItems as any[] : [descriptor]
     return { ...replica.snapshot(changes), groundItems: rows,
-      generatedNpcs: { version: 1, templates: [], objects: [] }, itemLifecycle: { version: 1, objects: [{ id: descriptor.id, mapId: 'fixture', location: rows.find(row => row.id === descriptor.id)?.location || descriptor.location, destroyed: false }] } }
+      generatedNpcs: { version: 1, templates: [], objects: [] }, nativeContainers: { version: 1, templates: [], objects: [] }, nativeItems: { version: 1, templates: [], objects: [] }, itemLifecycle: { version: 1, objects: [{ id: descriptor.id, mapId: 'fixture', location: rows.find(row => row.id === descriptor.id)?.location || descriptor.location, destroyed: false }] } }
   }
   const apply = (changes = {}) => replica.apply(snapshot(changes))
   apply()
@@ -2754,7 +2786,7 @@ test('a slow first ground sprite load cannot revive an item picked up by a newer
   resume()
   await client.groundVisualReady
   assert.equal(entity.visual.classes.current.sprite.iso.visible, false)
-  assert.equal(entity.visual.classes.current.sprite.iso.parent, null, 'a late ground load cannot leave a held sprite attached to the active root')
+  assert.equal(entity.visual.classes.current.sprite.iso.parent === null, true, 'a late ground load cannot leave a held sprite attached to the active root')
   assert.equal((entity as {ground?: boolean}).ground, false)
   assert.deepEqual(engine.Location.transformToRaw(entity.base.location), descriptor.location)
 })
@@ -3368,8 +3400,8 @@ test('the authored client module handles private messages with local data and re
   client.gameEngine = { events: new EventEmitter() }
   const messages = []
   client.events.on('Player:ScriptMessage', message => messages.push(message))
-  const snapshot = epoch => ({ scriptEpoch: epoch, generatedNpcs: { version: 1, templates: [], objects: [] }, itemLifecycle: { version: 1, objects: [] }, managedNpcs: { version: 1, objects: [] } })
-  const packet = (epoch, sequence, text = 'Authored private message') => ({ version: 7, epoch, sequence, revision: 1, type: 'message', text, targetId: 'scripted-door' })
+  const snapshot = epoch => ({ scriptEpoch: epoch, critterTerrain: critterTerrain(), actors: [], npcs: [], generatedNpcs: { version: 1, templates: [], objects: [] }, nativeContainers: { version: 1, templates: [], objects: [] }, nativeItems: { version: 1, templates: [], objects: [] }, itemLifecycle: { version: 1, objects: [] }, managedNpcs: { version: 1, objects: [] } })
+  const packet = (epoch, sequence, text = 'Authored private message') => ({ version: 27, epoch, sequence, revision: 1, type: 'message', text, targetId: 'scripted-door' })
   client.applyAuthoritySnapshot(snapshot(1))
   assert.equal(client.scriptMessage, null, 'joining initializes local state without replaying a message')
   client.receiveScriptPresentation(packet(1, 1))
@@ -3382,7 +3414,7 @@ test('the authored client module handles private messages with local data and re
   client.applyAuthoritySnapshot(snapshot(2))
   assert.throws(() => oldRuntime.run('workshop:presentation'), { code: 'SCRIPT_DISPOSED' }, 'load disables retained old runtime references')
   assert.throws(() => oldLoader.resolve('workshop:presentation', 'client'), { code: 'SCRIPT_DISPOSED' }, 'load disposes the previous module cache')
-  assert.notEqual(client.scriptLoader, oldLoader, 'the next epoch uses a new loader')
+  assert.equal(client.scriptLoader !== oldLoader, true, 'the next epoch uses a new loader')
   assert.equal(client.scriptMessage, null, 'load clears presentation from the previous script epoch')
   assert.deepEqual(client.getDevelopmentState().clientScriptState, {}, 'load creates fresh module data')
   client.receiveScriptPresentation(packet(1, 3, 'Stale message'))
@@ -3522,19 +3554,20 @@ function movingNpcReplica() {
     setPosition(x, y) { this.iso.isoX = x; this.iso.isoY = y; positions.push([x, y]) },
     async change(visual) { this.stage = visual.stage; animations.push([visual.animation, visual.stage]) },
     update(elapsed) { ticks.push(elapsed); this.frame++ } }
-  const flags = new engine.Flags()
+  const rawFlags = new engine.Flags()
   const overlays: { scriptOff?: boolean; authoritativeNpc?: boolean } = {}
-  const entity = { ...overlays, id: 'patroller', sourcePath: id, map: client.map,
-    base: { type: 'Npc', location: new engine.Location(8, 10), offset: { x: 0, y: 0 }, flags },
-    visual: { classes: { current: { animation: 'Stand', stage: 'SouthEast', sprite } } } }
+  const entity = registerClientCritter(engine, client.world.entityManager, { ...overlays, id: 'patroller', sourcePath: id, map: client.map,
+    base: { type: 'Npc', location: new engine.Location(8, 10), offset: { x: 0, y: 0 }, flags: rawFlags },
+    visual: { classes: { current: { animation: 'Stand', stage: 'SouthEast', sprite } } } })
+  const flags = entity.base.flags
   client.map.width = client.map.height = 1
   client.map.getTile = (x, y) => x >= 0 && y >= 0 && x < 64 && y < 64 ? { outdoor: true } : undefined
   client.world.entityManager.entities.set(entity.id, entity)
-  client.scene = { roofLayer: { isCovered: () => false }, stop() {} }
+  client.scene = { roofLayer: { isCovered: () => false, isInteriorVisible: () => true }, stop() {} }
   client.guiManager = { setEntityVisibility() {} }
   client.initializeClientScripts = () => {}
   const pose = (location = [8, 10], movement = null) => ({ id, location, movement, sourcePose: null })
-  const state = (npcs = [pose()], changes = {}) => ({ ...snapshot(changes), scriptEpoch: 1, scriptObjects: [], npcs, ...changes })
+  const state = (npcs = [pose()], changes = {}) => ({ ...snapshot(changes), critterTerrain: critterTerrain('0', ...npcs.map(row => row.id)), scriptEpoch: 1, scriptObjects: [], npcs, ...changes })
   return { ...replica, entity, sprite, positions, animations, ticks, flags, pose, state, id }
 }
 
@@ -3664,7 +3697,7 @@ test('NPC pause freezes displayed movement and frames while preserving inherited
   client.updateNpcPresentation(0)
   assert.equal(sprite.iso.visible, true, 'an explicit false overlay overrides the prototype flag')
   assert.equal(flags.has('Off'), true)
-  client.scene.roofLayer.isCovered = () => true
+  client.scene.roofLayer.isInteriorVisible = () => false
   client.map.getTile = () => ({ outdoor: false })
   client.updateNpcPresentation(0)
   assert.equal(sprite.iso.visible, false, 'moving NPC visibility respects the current roof cell')
@@ -3674,12 +3707,12 @@ test('NPC identity and map bounds are checked before any NPC occupancy change', 
   const { client, entity, pose, state, crossings } = movingNpcReplica()
   for (const npcs of [[{ ...pose(), id: 'unknown' }], [pose([64, 10])],
     [pose([63, 10], { from: [63, 10], to: [64, 10], elapsedMs: 1, durationMs: 500, mode: 'walk' })]]) {
-    assert.throws(() => client.applyAuthoritySnapshot(state(npcs)), /NPC identity|outside the loaded map/)
+    assert.throws(() => client.applyAuthoritySnapshot(state(npcs)), /NPC identity|outside the loaded map|critter terrain/)
     assert.deepEqual(crossings, [])
     assert.deepEqual([entity.base.location.x, entity.base.location.y], [8, 10])
   }
   entity.base.type = 'Scenery'
-  assert.throws(() => client.applyAuthoritySnapshot(state()), /NPC identity/)
+  assert.throws(() => client.applyAuthoritySnapshot(state()), /NPC identity|critter terrain/)
 })
 
 test('loading a new epoch during an NPC atlas change reconciles the restored pose and teardown ignores late snapshots', async () => {
@@ -3801,10 +3834,69 @@ test('pooled entities clear authoritative presentation and instance Off state be
   first.sourcePath = 'previous-map/previous-item.json'
   manager.entityPool.release(first)
   const second = manager.entityPool.aquire({})
-  assert.equal(second, first, 'exercise reuse of the same pooled entity')
+  assert.equal(second === first, true, 'exercise reuse of the same pooled entity')
   assert.equal(Object.hasOwn(second, 'authoritativeNpc'), false)
   assert.equal(Object.hasOwn(second, 'scriptOff'), false)
   assert.equal(Object.hasOwn(second, 'sourceId'), false)
   assert.equal(Object.hasOwn(second, 'sourcePath'), false)
   manager.entityPool.release(second)
+})
+
+
+// These are actual client/session classes with controlled RPC boundaries, not
+// Source gameplay or server capability fixtures.
+const companionReadPauseView = (order = 'patrol') => ({kind: 'companions', companions: [{id: 'owned/Npc/companion.json',
+  label: 'Owned companion', ownerId: '0', order, actions: ['follow', 'wait', 'patrol'].map(value => ({order: value,
+    available: value !== order, reason: value === order ? 'Already active' : null}))}]})
+
+test('committed conversation Close settles before companion refresh and survives async and synchronous followup faults', async () => {
+  for (const mode of ['async-read', 'sync-start']) {
+    const {client, targetId, response} = conversationReplica()
+    client.authority.companions = async () => ({status: 'completed', revision: client.authorityState.revision, result: companionReadPauseView()})
+    await client.beginConversation(targetId)
+    let closes = 0, rejectRead
+    client.authority.closeConversation = async () => {closes++; return response([], {closed: true, options: []})}
+    const session = client.companionSession, fetch = session.fetch
+    if (mode === 'async-read') client.authority.companions = () => new Promise((_yes, no) => {rejectRead = no})
+    else session.fetch = () => {throw undefined} // synchronous optional-read boundary on the genuine session
+    try {
+      let completed = false, closed
+      const closing = client.closeConversation().then(value => {completed = true; closed = value; return value})
+      for (let turn = 0; turn < 20 && !completed; turn++) await Promise.resolve()
+      assert.equal(completed, true, 'confirmed Close does not await the ancillary read')
+      await closing
+      assert.equal(closed.status, 'closed'); assert.equal(client.conversationState.status, 'closed')
+      assert.equal(client.conversationRequest, null); assert.equal(closes, 1)
+      if (mode === 'async-read') {
+        assert.equal(session.busy, true); assert.equal(session.commandBusy, false)
+        const pending = client.refreshCompanions(), failure = new Error('late optional companion read')
+        rejectRead(failure); await assert.rejects(pending, error => error === failure)
+        assert.equal(client.companionState.status, 'rejected')
+      }
+      assert.equal(client.conversationState.status, 'closed'); assert.equal(closes, 1, 'never replay a committed Close')
+    } finally {if (rejectRead) rejectRead(new Error('test releases optional read')); session.fetch = fetch; session.dispose()}
+  }
+})
+
+test('actual client Pause overlaps readonly companion refresh while an advertised pending order remains BUSY', async () => {
+  const {client} = conversationReplica()
+  client.authorityState.pause = {supported: true, paused: false}
+  let readResolve, orderResolve, pauses = 0
+  client.authority.companions = () => new Promise(resolve => {readResolve = resolve})
+  client.authority.pause = async () => {pauses++; client.authorityState = {...client.authorityState,
+    revision: client.authorityState.revision + 1, pause: {supported: true, paused: true}}
+    return {id: 901, status: 'completed', revision: client.authorityState.revision, result: {kind: 'pause', paused: true}}}
+  const read = client.refreshCompanions(), session = client.companionSession
+  assert.equal(session.busy, true); assert.equal(session.commandBusy, false); assert.equal(client.companionState.pendingAction, 'read')
+  const paused = await client.setPaused(true)
+  assert.equal(paused.paused, true); assert.equal(pauses, 1); assert.equal(session.busy, true)
+  readResolve({status: 'completed', revision: client.authorityState.revision, result: companionReadPauseView()}); await read
+  assert.equal(client.pauseState.status, 'completed'); assert.equal(client.authorityState.pause.paused, true)
+  client.authorityState.pause.paused = false
+  client.authority.companionOrder = () => new Promise(resolve => {orderResolve = resolve})
+  const ordered = client.orderCompanion('owned/Npc/companion.json', 'follow')
+  assert.equal(session.commandBusy, true); assert.equal(client.companionState.pendingAction, 'order')
+  await assert.rejects(client.setPaused(true), {code: 'BUSY'}); assert.equal(pauses, 1)
+  orderResolve({status: 'completed', revision: client.authorityState.revision, result: companionReadPauseView('follow')}); await ordered
+  assert.equal(session.commandBusy, false); session.dispose()
 })

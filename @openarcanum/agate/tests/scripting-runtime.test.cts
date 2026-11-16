@@ -17,8 +17,10 @@ before(async () => {
     export {default as ClientEngine} from './shared/scripting/ClientScriptEngine.ts';`,
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'scripting-tests.ts' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false })
-  const compiled = new Module(__filename + '.bundle.cjs', module)
-  compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
+  const compiled = new Module(__filename + '.bundle.cjs', module) as NodeModule & {
+    _compile(source: string, filename: string): void
+  }
+  compiled.filename = __filename + '.bundle.cjs'; compiled.paths = module.paths
   compiled._compile(result.outputFiles[0].text, compiled.filename)
   ;({ api, Engine, ClientEngine } = compiled.exports)
 })
@@ -49,6 +51,23 @@ function fixture(definitions: ScriptDefinition[], options: { failWrite?: boolean
 function script(id: string, handler: (context: ServerScriptContext) => ReturnType<typeof api.flow.skipDefault> | void): ScriptDefinition {
   return api.defineScript({ id, name: id, realm: 'server', entryPoints: { 0: handler } })
 }
+
+test('a later-loaded script declares shared and player defaults before first data use in the same transaction',()=>{
+ const keys=api.defineDataKeys({visits:{default:0,validate:(value:unknown):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0}}),schema=api.schemaFromDataKeys(keys),
+  definitions=[script('lazy:bootstrap',ctx=>{ctx.shared.variable(1).value=5;ctx.game.call('lazy:typed')}),api.defineScript({id:'lazy:typed',name:'Lazy typed state',realm:'server',sharedSchema:schema,playerSchema:schema,entryPoints:{0(ctx){
+   for(const data of [ctx.shared.data,ctx.player.data]){const store=api.bindDataStore(data,keys);assert.equal(store.get('visits'),0);store.set('visits',1)}return api.flow.runDefault()
+  }}})],f=fixture(definitions),before=f.engine.snapshot(),tx=f.invoke('lazy:bootstrap')
+ assert.equal(tx.candidate.shared.data.lazy!.value.visits,1);assert.equal(tx.candidate.players.pc!.data.lazy!.value.visits,1)
+ assert.deepEqual(f.engine.snapshot(),before);tx.rollback();assert.deepEqual(f.engine.snapshot(),before)
+ const retry=f.invoke('lazy:bootstrap');retry.commit();retry.flushEffects();assert.equal(f.engine.snapshot().shared.data.lazy!.value.visits,1);f.engine.dispose()
+})
+test('unused namespace data stays absent and actual untyped data still fails a later incompatible declaration',()=>{
+ const unused=fixture([script('unused:entry',ctx=>{ctx.shared.variable(1).value=7;ctx.player.variable(2).value=9})]),tx=unused.invoke('unused:entry')
+ tx.commit();assert.deepEqual(unused.engine.snapshot().shared.data,{});assert.deepEqual(unused.engine.snapshot().players.pc!.data,{});unused.engine.dispose()
+ const keys=api.defineDataKeys({visits:{default:0,validate:(value:unknown):value is number=>typeof value==='number'}}),f=fixture([
+  script('used:entry',ctx=>{ctx.shared.data.undeclared=3}),api.defineScript({id:'used:typed',name:'Typed declaration',realm:'server',sharedSchema:api.schemaFromDataKeys(keys),entryPoints:{0(ctx){void ctx.shared.data;return api.flow.runDefault()}}})])
+ f.invoke('used:entry').commit();const before=f.engine.snapshot();assert.throws(()=>f.invoke('used:typed'),/schema/);assert.deepEqual(f.engine.snapshot(),before);f.engine.dispose()
+})
 
 test('script veto, Off writes and presentation effects commit together and rollback before publication', () => {
   const f = fixture([script('test:veto', ctx => {
@@ -215,6 +234,28 @@ test('scheduler clock is 8x, capped at250ms, transactional, and deterministic af
   assert.deepEqual(f.engine.snapshot(), expected)
 })
 
+test('world clock preparation precedes due scripts in the same rollbackable time draft', () => {
+  const order:string[]=[];let stagedClock=0,committedClock=0
+  const f=fixture([api.defineScript({id:'test:clock-order',name:'clock order',realm:'server',entryPoints:{
+    0(ctx){ctx.game.schedule('test:clock-order',1,10)},
+    10(ctx){order.push('timer');assert.equal(stagedClock,1000);assert.equal(committedClock,0);ctx.shared.variable(0).value=stagedClock;ctx.ui.message('accepted time')},
+  }})])
+  f.invoke('test:clock-order').commit();const before=f.engine.snapshot()
+  const prepare=()=>f.engine.prepareAdvance(125,draft=>{order.push('world');assert.equal(draft.gameClockMs(),1000)},draft=>{
+    order.push('clock');stagedClock=draft.gameClockMs();const prior=committedClock
+    draft.enlist({apply(){committedClock=stagedClock},rollback(){committedClock=prior}})
+  })
+  const first=prepare();assert.deepEqual(order,['clock','timer','world']);assert.equal(committedClock,0);assert.deepEqual(f.engine.snapshot(),before)
+  first.commit();assert.equal(committedClock,1000);assert.equal(f.engine.snapshot().scheduled.length,0)
+  first.rollback();assert.equal(committedClock,0);assert.deepEqual(f.engine.snapshot(),before);assert.deepEqual(f.effects,[])
+  order.length=0;const second=prepare();second.commit();second.flushEffects();assert.deepEqual(order,['clock','timer','world']);assert.equal(committedClock,1000);assert.deepEqual(f.effects,[{type:'message',text:'accepted time',targetId:'pc'}])
+  f.engine.prepareRestore(before).commit();order.length=0
+  assert.throws(()=>f.engine.prepareAdvance(125,undefined,()=>{throw new Error('clock refused')}),/clock refused/)
+  assert.deepEqual(order,[]);assert.deepEqual(f.engine.snapshot(),before)
+  assert.throws(()=>f.engine.prepareAdvance(125,undefined,(()=>1) as unknown as (draft:import('../dist-types/shared/scripting/ScriptApi').ScriptTransactionDraft)=>void),{code:'INVALID_EFFECT'})
+  assert.deepEqual(f.engine.snapshot(),before);f.engine.dispose()
+})
+
 test('checkpoint preparation validates all scripts, objects, schema, queue and state before touching live values', () => {
   const f = fixture([script('test:save', ctx => { ctx.shared.variable(0).value = 7; ctx.game.toggleOff(ctx.attachee!) })])
   f.engine.registerAttachment('door:use', { scriptId: 'test:save' })
@@ -357,7 +398,7 @@ test('original delayed calls use fresh template state and SAP_USE while authored
   f.engine.registerAttachment('door:heartbeat', { scriptId: 'test:heartbeat-timer', counters: [99, 0, 0, 0] })
   f.invoke('test:heartbeat-timer', { attachmentId: 'door:heartbeat', attachmentPoint: 19, extraId: 'npc' }).commit()
   const queue = f.engine.snapshot().scheduled
-  assert.ok('invocation' in queue[0]); assert.ok('invocation' in queue[1])
+  assert.ok(queue[0].invocation); assert.ok(queue[1].invocation)
   assert.equal(queue[0].invocation.attachmentPoint, 1); assert.equal(queue[0].invocation.extraId, null)
   assert.equal(queue[0].invocation.attachmentId, undefined)
   assert.equal(queue[1].invocation.attachmentPoint, 19); assert.equal(queue[1].invocation.extraId, 'npc')

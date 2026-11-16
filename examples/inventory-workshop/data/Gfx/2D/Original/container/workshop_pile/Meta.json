@@ -1,0 +1,12 @@
+{
+  "frameRate": 1,
+  "triggerFrame": 0,
+  "animated": false,
+  "imageExtension": "png",
+  "sourceFlags": 1,
+  "stageCount": 1,
+  "frameCount": 1,
+  "paletteSlots": [
+    0
+  ]
+}

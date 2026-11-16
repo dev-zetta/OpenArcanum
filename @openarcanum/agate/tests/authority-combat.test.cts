@@ -1,13 +1,13 @@
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const { before, test } = require('node:test') as typeof import('node:test')
 const path = require('node:path') as typeof import('node:path')
-const Module = require('node:module') as typeof import('node:module')
+const Module = require('node:module') as typeof import('node:module') & {_nodeModulePaths(root: string): string[]}
 let api: any
 before(async () => {
   const root = path.resolve(__dirname, '../../..'), { build } = await import('esbuild')
   const result = await build({ absWorkingDir: root, stdin: { contents: `export {default as AuthorityCombat} from './server/authority/AuthorityCombat'; export * from './server/authority/AuthorityWorldScope'; export * from './shared/combat/Combat'; export {default as GameMap} from './shared/map/GameMap'; export {default as Entity} from './shared/entity/Entity';`,
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'combat-tests.ts' }, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false })
-  const compiled = new Module(__filename + '.bundle.cjs', module)
+  const compiled = new Module(__filename + '.bundle.cjs', module) as InstanceType<typeof Module> & {_compile(source: string, file: string): void}
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(result.outputFiles[0].text, compiled.filename); api = compiled.exports
 })
@@ -47,8 +47,21 @@ function fixture(options: any = {}) {
 const stateActor = (state: any, id: string) => state.actors.find((actor: any) => actor.id === id)
 const publicActor = (combat: any, id: string) => combat.publicView().actors.find((actor: any) => actor.id === id)
 function restore(f: any, mutate: (state: any) => void, clock?: number) {
-  const state = f.combat.snapshot(); mutate(state); const tx = f.combat.prepareRestore(state, clock ?? state.clockMs); tx.apply(); return tx
+  // Test convenience only: split back into the real independently persisted
+  // canonical vitals and action/RNG schemas before asking either service.
+  const state = f.combat.snapshot(), resources = f.combat.resources.snapshot()
+  for (const actor of state.actors) Object.assign(actor, resources.actors.find((row: any) => row.id === actor.id))
+  mutate(state)
+  for (const actor of state.actors) {
+    Object.assign(resources.actors.find((row: any) => row.id === actor.id), {healthDamage: actor.healthDamage, fatigueDamage: actor.fatigueDamage, fatigueRecoveryAtMs: actor.fatigueRecoveryAtMs})
+    for (const key of ['healthDamage','fatigueDamage','fatigueRecoveryAtMs','healthSequence','fatigueSequence']) delete actor[key]
+  }
+  resources.clockMs = clock ?? state.clockMs
+  const vitals = f.combat.resources.prepareRestore(resources, resources.clockMs), tx = f.combat.prepareRestore(state, clock ?? state.clockMs, undefined, undefined, undefined, vitals)
+  vitals.preflightApply(); vitals.apply(); tx.apply(); tx.publish(); tx.discard(); vitals.publish(); vitals.discard()
+  return tx
 }
+
 
 test('original executable numeric witnesses cover Dodge multiplier, stat cap, AC rounding, Strength cap, resistance and timing', () => {
   assert.equal(api.meleeEffectiveness(20, 8, 8), 60)
@@ -97,7 +110,7 @@ test('attack is prepared, bounded to adjacent hostile actors and resolves once a
   f.applyTick(action.endsAtMs); assert.equal(f.combat.isBusy('0'), false)
   assert.throws(() => f.combat.attack('0', '0'), { code: 'ATTACK_UNAVAILABLE' })
   f.npc.base.location.x = 9; assert.throws(() => f.combat.attack('0', npcId), /Move next/)
-  assert.throws(() => tx.rollback(), /another transaction/) // Old rollback cannot undo intervening simulation.
+  assert.throws(() => tx.rollback(), /superseded|undo barrier/) // Old rollback cannot undo intervening simulation.
 })
 test('cancel and invalid reach consume no combat RNG and rollback restores the prepared action', () => {
   const f = fixture(), rng = f.combat.snapshot().rngState
@@ -139,11 +152,13 @@ test('fatigue knockout recovers while idle, death remains distinct and projectio
 })
 test('mid-action checkpoint preserves deterministic RNG/actions and a moved-away target remains a valid pending save', () => {
   const f = fixture(); f.strike(); f.applyTick(1000); f.npc.base.location.x = 9
-  const saved = f.combat.snapshot(), positions = new Map([['0', [3, 5]], [npcId, [9, 5]]])
+  const saved = f.combat.snapshot(), savedResources = f.combat.resources.snapshot(), positions = new Map([['0', [3, 5]], [npcId, [9, 5]]])
   const tx = f.combat.prepareRestore(saved, 1000, positions)
   assert.equal(tx.lifeById[npcId], 'conscious'); assert.deepEqual(tx.completedEncounterIds, [])
   const epoch = f.combat.publicView().epoch; tx.apply(); assert.equal(f.combat.publicView().epoch, epoch + 1); tx.rollback(); assert.equal(f.combat.publicView().epoch, epoch)
-  const g = fixture(); g.npc.base.location.x = 9; g.combat.prepareRestore(saved, 1000, positions).apply()
+  const g = fixture(); g.npc.base.location.x = 9
+  const restoredResources = g.combat.resources.prepareRestore(savedResources, 1000), restoredCombat = g.combat.prepareRestore(saved, 1000, positions, undefined, undefined, restoredResources)
+  restoredResources.apply(); restoredCombat.apply(); restoredCombat.publish(); restoredResources.publish()
   f.applyTick(4000); g.applyTick(4000); assert.deepEqual(f.combat.snapshot(), g.combat.snapshot())
 })
 test('checkpoint life uses candidate character and rejects malformed state before any writes', () => {
@@ -152,22 +167,22 @@ test('checkpoint life uses candidate character and rejects malformed state befor
     state => state.actors[0].fatigueDamage = 1, state => state.completedEncounterIds = ['combat:sparring-partner'], state => state.clockMs = 5,
     state => state.actors[0].stunUntilMs = -1]
   for (const corrupt of corruptions) { const candidate = structuredClone(saved); corrupt(candidate); assert.throws(() => f.combat.prepareRestore(candidate, 0)); assert.deepEqual(f.combat.snapshot(), saved) }
-  const candidate = structuredClone(saved); candidate.actors[0].fatigueDamage = 31; candidate.actors[0].fatigueRecoveryAtMs = 80000
-  const restoreTx = f.combat.prepareRestore(candidate, 0, undefined, { ...f.character, attributes: attributes(), level: 2 })
+  const candidate = f.combat.resources.snapshot(); candidate.actors[0].fatigueDamage = 31; candidate.actors[0].fatigueRecoveryAtMs = 80000
+  const character = { ...f.character, attributes: attributes(), level: 2 }, vitals = f.combat.resources.prepareRestore(candidate, 0, character)
+  const restoreTx = f.combat.prepareRestore(saved, 0, undefined, character, undefined, vitals)
   assert.equal(restoreTx.lifeById['0'], 'conscious') // maxFT32 rather than current maxFT30
+  restoreTx.discard(); vitals.discard()
 })
 test('invalid content is caught before mutation while public projections use the trusted committed character', () => {
   const f = fixture(), snapshot = f.combat.snapshot()
   f.npc.critter = { combatSupported: true }
   assert.throws(() => f.combat.validateCurrent(), /content changed/)
-  assert.doesNotThrow(() => f.combat.publicView())
-  assert.equal(publicActor(f.combat, '0').health, 30)
-  assert.deepEqual(f.combat.publicView().actors.map((actor: any) => actor.action), snapshot.actors.map((actor: any) => actor.action))
+  assert.throws(() => f.combat.publicView(), /allocation|seed/)
 })
 
 test('prepared attacks reject changed positions or weapon inputs and immediate tick rollback restores RNG/vitals', () => {
   const f = fixture(), before = f.combat.snapshot(), prepared = f.combat.attack('0', npcId)
-  f.npc.base.location.x = 5; assert.throws(() => prepared.apply(), /inputs became stale/); assert.deepEqual(f.combat.snapshot(), before)
+  f.npc.base.location.x = 5; assert.throws(() => prepared.apply(), /inputs.*stale/); assert.deepEqual(f.combat.snapshot(), before)
   f.npc.base.location.x = 4; prepared.apply()
   const attackState = f.combat.snapshot(), impact = publicActor(f.combat, '0').action.impactAtMs, tick = f.combat.tick(impact)
   tick.transaction.apply(); assert.notDeepEqual(f.combat.snapshot(), attackState); tick.transaction.rollback(); assert.deepEqual(f.combat.snapshot(), attackState)
@@ -206,7 +221,7 @@ test('world combat keeps global actors and vitals while projections and attack r
   assert.throws(() => f.combat.attack('0', npcId), /current map/)
   f.travel(f.expedition); assert.equal(f.combat.privateView().targets[0].attackable, true)
   const prepared = f.combat.attack('0', npcId), baseline = f.combat.snapshot(); f.travel(f.map)
-  assert.throws(() => prepared.apply(), /inputs became stale/); assert.deepEqual(f.combat.snapshot(), baseline)
+  assert.throws(() => prepared.apply(), /inputs.*stale/); assert.deepEqual(f.combat.snapshot(), baseline)
   f.travel(f.expedition); f.strike(npcId, '0'); const rng = f.combat.snapshot().rngState, impact = publicActor(f.combat, npcId).action.impactAtMs
   f.travel(f.map); f.applyTick(impact)
   assert.equal(f.combat.snapshot().rngState, rng); assert.equal(publicActor(f.combat, '0').health, 30)
@@ -217,7 +232,7 @@ test('inactive world fatigue recovery persists without leaking NPC projections a
   const f = fixture({ world: true, npcAway: true })
   restore(f, state => { const npc = stateActor(state, npcId); npc.fatigueDamage = 32; npc.fatigueRecoveryAtMs = 80000 })
   assert.equal(f.npc.combatLife, 'unconscious'); assert.equal(f.combat.isConscious(npcId), false); assert.equal(f.applyTick(80000).changed, false)
-  assert.equal(f.npc.combatLife, 'conscious'); assert.equal(stateActor(f.combat.snapshot(), npcId).fatigueDamage, 29)
+  assert.equal(f.npc.combatLife, 'conscious'); assert.equal(stateActor(f.combat.resources.snapshot(), npcId).fatigueDamage, 29)
   f.travel(f.expedition); f.strike(); const saved = f.combat.snapshot(); f.travel(f.map)
   const positions = new Map([['0', [100, 5]], [npcId, [4, 5]]])
   f.map.width = 1

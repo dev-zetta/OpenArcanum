@@ -38,6 +38,9 @@ export type DialogueCondition = Located<
   { kind: 'story-state' | 'party-money'; comparison: 'at-least' | 'at-most'; value: number } |
   { kind: 'quest-state'; questId: number; comparison: 'equal' | 'at-least' | 'at-most'; value: number } |
   { kind: 'skill-level' | 'skill-training'; skillId: number; comparison: 'at-least' | 'at-most'; value: number } |
+  { kind: 'global-variable'; variableId: number; value: number } |
+  { kind: 'global-flag'; flagId: number; value: 0 | 1 } |
+  { kind: 'local-counter'; counter: number; value: number } |
   { kind: 'local-flag'; flag: number; value: 0 | 1 } |
   { kind: 'met' | 'waiting'; value: boolean } |
   { kind: 'inventory-name'; scope: 'pc-and-followers' | 'npc-and-substitute'; nameId: number; present: boolean } |
@@ -45,6 +48,10 @@ export type DialogueCondition = Located<
   { kind: 'party-name'; nameId: number; present: boolean }>
 export type DialogueEffect = Located<
   { kind: 'reaction-delta'; delta: number } |
+  { kind: 'set-reaction'; value: number } |
+  { kind: 'alignment-delta'; delta: number } |
+  { kind: 'reputation-change'; reputationId: number; operation: 'add' | 'remove' } |
+  { kind: 'mark-quest-rumor'; rumorId: number } |
   { kind: 'set-quest-state'; questId: number; state: number } |
   { kind: 'set-story-state'; value: number } |
   { kind: 'set-skill-training'; skillId: number; training: number } |
@@ -52,13 +59,18 @@ export type DialogueEffect = Located<
   { kind: 'mark-area-known'; areaId: number } |
   { kind: 'adjust-party-money'; amount: number } |
   { kind: 'transfer-item-name'; nameId: number; direction: 'pc-and-followers-to-npc' | 'npc-and-substitute-to-pc' } |
+  { kind: 'set-global-flag'; flagId: number; value: 0 | 1 } |
+  { kind: 'local-counter'; counter: number; value: number } |
+  /** XP selects a source reward row; its operand is never a literal amount. */
+  { kind: 'award-experience'; experienceId: number } |
+  { kind: 'grant-fate-point' } |
   { kind: 'expert-training'; skillId: number; successLine: number } |
   { kind: 'local-flag'; flag: number; value: 0 | 1 } |
   { kind: 'join' | 'unwait'; ignoreCapacity: boolean; successLine: number } |
   { kind: 'wait' | 'dismiss' | 'stay-close' | 'spread-out' | 'combat' | 'npc-sheet' } |
   { kind: 'float-line'; line: number }>
 export type DialogueTarget = Readonly<{ kind: 'dialogue-line'; line: number } | { kind: 'script-entry'; entryLine: number } | { kind: 'close' }>
-export type DialogueText = Located<{ kind: 'literal'; text: string } | { kind: 'macro'; macro: 'G' | 'E' | 'K' | 'B' | 'A' | 'F' | 'H' | 'C' } |
+export type DialogueText = Located<{ kind: 'literal'; text: string } | { kind: 'macro'; macro: 'G' | 'E' | 'K' | 'B' | 'A' | 'F' | 'H' | 'C' | 'W' | 'N' } |
   { kind: 'macro'; macro: 'T'; skillIds: readonly number[] }>
 interface CompiledRow {
   readonly id: number; readonly source: DialogueRowSource; readonly diagnostic: DialogueDiagnostic
@@ -116,8 +128,18 @@ function flag(values: number[], diagnostic: DialogueDiagnostic): { flag: number;
   if (values[0]! < 0 || values[0]! > 31 || (values[1] !== 0 && values[1] !== 1)) return dialogueFailure('UNSUPPORTED_ARGUMENT', 'LF requires a flag0..31 and value0/1', diagnostic)
   return { flag: values[0]!, value: values[1] }
 }
-function basicSkill(value: number, diagnostic: DialogueDiagnostic): number {
-  if (value < 0 || value > 11) return dialogueFailure('UNSUPPORTED_ARGUMENT', 'Only reviewed original basic skill IDs0..11 are supported', diagnostic)
+function globalFlag(values: number[], diagnostic: DialogueDiagnostic): { flagId: number; value: 0 | 1 } {
+  if (values[0]! < 0 || values[0]! > 65535 || (values[1] !== 0 && values[1] !== 1)) return dialogueFailure('UNSUPPORTED_ARGUMENT', 'GF requires a supported flag0..65535 and value0/1', diagnostic)
+  return { flagId: values[0]!, value: values[1] }
+}
+function localCounter(values: number[], diagnostic: DialogueDiagnostic): { counter: number; value: number } {
+  // The physical native header has four byte counters. Reject wider inputs
+  // until the lower setter's conversion semantics are separately admitted.
+  if (values[0]! < 0 || values[0]! > 3 || values[1]! < 0 || values[1]! > 255) return dialogueFailure('UNSUPPORTED_ARGUMENT', 'LC supports counters0..3 and admitted byte values0..255', diagnostic)
+  return { counter: values[0]!, value: values[1]! }
+}
+function nativeSkill(value: number, diagnostic: DialogueDiagnostic): number {
+  if (value < 0 || value > 15) return dialogueFailure('UNSUPPORTED_ARGUMENT', 'Original dialogue skill IDs0..15 required', diagnostic)
   return value
 }
 function sourceId(value: number, diagnostic: DialogueDiagnostic): number {
@@ -131,13 +153,23 @@ function questState(value: number, diagnostic: DialogueDiagnostic): number {
 function conditions(text: string, diagnostic: DialogueDiagnostic): readonly DialogueCondition[] {
   return freezeDialogue(operations(text, diagnostic).map(({ token, args: text, diagnostic }): DialogueCondition => {
     if (token === 'lf') return { kind: 'local-flag', ...flag(args(text, 2, diagnostic), diagnostic), diagnostic }
+    if (token === 'gv') { const values = args(text, 2, diagnostic); return { kind: 'global-variable', variableId: sourceId(values[0]!, diagnostic), value: values[1]!, diagnostic } }
+    if (token === 'gf') return { kind: 'global-flag', ...globalFlag(args(text, 2, diagnostic), diagnostic), diagnostic }
+    if (token === 'lc') return { kind: 'local-counter', ...localCounter(args(text, 2, diagnostic), diagnostic), diagnostic }
+    if (token === 'ps' || token === 'ha') {
+      const value = args(text, 1, diagnostic)[0]!
+      if (Math.abs(value) > 20) return dialogueFailure('UNSUPPORTED_ARGUMENT', `${token.toUpperCase()} supports reviewed effective skill thresholds0..20`, diagnostic)
+      //4150D0 cases0/12 call4C5EB0 for Persuasion11/Haggle9 respectively.
+      // Both use inclusive signed bounds, independently of training tiers.
+      return { kind: 'skill-level', skillId: token === 'ps' ? 11 : 9, comparison: value < 0 ? 'at-most' : 'at-least', value: Math.abs(value), diagnostic }
+    }
     if (token === 'qu' || token === 'qa' || token === 'qb') {
       const values = args(text, 2, diagnostic)
       return { kind: 'quest-state', questId: sourceId(values[0]!, diagnostic), comparison: token === 'qu' ? 'equal' : token === 'qa' ? 'at-least' : 'at-most', value: questState(values[1]!, diagnostic), diagnostic }
     }
     if (token === 'sk' || token === 'tr') {
       const values = args(text, 2, diagnostic), value = values[1]!
-      return { kind: token === 'sk' ? 'skill-level' : 'skill-training', skillId: basicSkill(values[0]!, diagnostic), comparison: value < 0 ? 'at-most' : 'at-least', value: Math.abs(value), diagnostic }
+      return { kind: token === 'sk' ? 'skill-level' : 'skill-training', skillId: nativeSkill(values[0]!, diagnostic), comparison: value < 0 ? 'at-most' : 'at-least', value: Math.abs(value), diagnostic }
     }
     if (!['ch', 're', 'ma', 'ta', 'me', 'wa', 'in', 'ni', 'ra', 'pa', 'ia', 'ss', '$$'].includes(token)) return dialogueFailure('UNSUPPORTED_TOKEN', `Unsupported condition ${token.toUpperCase()}`, diagnostic)
     const value = args(text, 1, diagnostic)[0]!
@@ -156,6 +188,10 @@ function conditions(text: string, diagnostic: DialogueDiagnostic): readonly Dial
 function effects(text: string, diagnostic: DialogueDiagnostic): readonly DialogueEffect[] {
   return freezeDialogue(operations(text, diagnostic).map(({ token, args: text, diagnostic }): DialogueEffect => {
     if (token === 'lf') return { kind: 'local-flag', ...flag(args(text, 2, diagnostic), diagnostic), diagnostic }
+    if (token === 'gf') return { kind: 'set-global-flag', ...globalFlag(args(text, 2, diagnostic), diagnostic), diagnostic }
+    if (token === 'lc') return { kind: 'local-counter', ...localCounter(args(text, 2, diagnostic), diagnostic), diagnostic }
+    if (token === 'xp') return { kind: 'award-experience', experienceId: sourceId(args(text, 1, diagnostic)[0]!, diagnostic), diagnostic }
+    if (token === 'fp') { args(text, 0, diagnostic); return { kind: 'grant-fate-point', diagnostic } }
     if (token === 'qu') {
       const values = args(text, 2, diagnostic)
       return { kind: 'set-quest-state', questId: sourceId(values[0]!, diagnostic), state: questState(values[1]!, diagnostic), diagnostic }
@@ -163,12 +199,12 @@ function effects(text: string, diagnostic: DialogueDiagnostic): readonly Dialogu
     if (token === 'tr') {
       const values = args(text, 2, diagnostic)
       if (values[1]! < 0 || values[1]! > 3) return dialogueFailure('UNSUPPORTED_ARGUMENT', 'TR requires an original training tier0..3', diagnostic)
-      return { kind: 'set-skill-training', skillId: basicSkill(values[0]!, diagnostic), training: values[1]!, diagnostic }
+      return { kind: 'set-skill-training', skillId: nativeSkill(values[0]!, diagnostic), training: values[1]!, diagnostic }
     }
     if (token === 'et') {
       const values = args(text, 2, diagnostic)
       if (values[1]! <= 0) return dialogueFailure('UNSUPPORTED_ARGUMENT', 'ET requires a positive success DLG line', diagnostic)
-      return { kind: 'expert-training', skillId: basicSkill(values[0]!, diagnostic), successLine: values[1]!, diagnostic }
+      return { kind: 'expert-training', skillId: nativeSkill(values[0]!, diagnostic), successLine: values[1]!, diagnostic }
     }
     if (['ss', 'ru', 'mm', '$$', 'in'].includes(token)) {
       const value = args(text, 1, diagnostic)[0]!
@@ -179,10 +215,16 @@ function effects(text: string, diagnostic: DialogueDiagnostic): readonly Dialogu
       return token === 'ru' ? { kind: 'learn-rumor', rumorId: value, diagnostic } : { kind: 'mark-area-known', areaId: value, diagnostic }
     }
     if (token === 're') {
-      const delta = args(text, 1, diagnostic)[0]!
-      if (!/^[+-]/.test(text)) return dialogueFailure('UNSUPPORTED_ARGUMENT', 'Only the verified explicit signed RE adjustment form is supported', diagnostic)
-      return { kind: 'reaction-delta', delta, diagnostic }
+      const value = args(text, 1, diagnostic)[0]!
+      return /^[+-]/.test(text) ? { kind: 'reaction-delta', delta: value, diagnostic } : { kind: 'set-reaction', value, diagnostic }
     }
+    if (token === 'al') {
+      const delta = args(text, 1, diagnostic)[0]!
+      if (!/^[+-]/.test(text)) return dialogueFailure('UNSUPPORTED_ARGUMENT', 'Reviewed AL syntax requires an explicit signed adjustment', diagnostic)
+      return { kind: 'alignment-delta', delta, diagnostic }
+    }
+    if (token === 'rp') { const value = args(text, 1, diagnostic)[0]!; return { kind: 'reputation-change', reputationId: Math.abs(value), operation: value > 0 ? 'add' : 'remove', diagnostic } }
+    if (token === 'rq') return { kind: 'mark-quest-rumor', rumorId: sourceId(args(text, 1, diagnostic)[0]!, diagnostic), diagnostic }
     if (token === 'jo' || token === 'uw') {
       const values = args(text, 2, diagnostic)
       if ((values[0] !== 0 && values[0] !== 1) || values[1]! <= 0) return dialogueFailure('UNSUPPORTED_ARGUMENT', 'JO/UW requires mode0/1 and a positive success DLG line', diagnostic)
@@ -204,15 +246,17 @@ function text(value: string, kind: 'npc' | 'pc', diagnostic: DialogueDiagnostic)
   if (!macro) return freezeDialogue({ kind: 'literal', text: value, diagnostic })
   const name = macro[1]!.toUpperCase()
   if (kind === 'pc' && name === 'T') {
-    // DLG2816 uses the verified single-basic-skill suffix. Expanded lists and
-    // technology training require separate native parser/service review.
-    const skillId = basicSkill(args(value.trim().slice(2).trim(), 1, diagnostic)[0]!, diagnostic)
-    return freezeDialogue({ kind: 'macro', macro: 'T', skillIds: [skillId], diagnostic })
+    // Native417F90's100-slot producer preserves comma-list order. Known
+    // numeric syntax does not enroll technical training or another service.
+    const entries = value.trim().slice(2).split(',')
+    if (entries.length < 1 || entries.length > 100) return dialogueFailure('UNSUPPORTED_ARGUMENT', 'T supports at most100 explicit native skill IDs', diagnostic)
+    const skillIds = entries.map(entry => nativeSkill(args(entry.trim(), 1, diagnostic)[0]!, diagnostic))
+    return freezeDialogue({ kind: 'macro', macro: 'T', skillIds, diagnostic })
   }
-  if (value.trim().toUpperCase() !== `${name}:` || (kind === 'npc' ? name !== 'G' : !['E', 'K', 'B', 'A', 'F', 'H', 'C'].includes(name))) return dialogueFailure('UNSUPPORTED_MACRO', `Unsupported ${kind.toUpperCase()} macro ${name}:`, diagnostic)
-  return freezeDialogue({ kind: 'macro', macro: name as 'G' | 'E' | 'K' | 'B' | 'A' | 'F' | 'H' | 'C', diagnostic })
+  if (value.trim().toUpperCase() !== `${name}:` || (kind === 'npc' ? name !== 'G' : !['E', 'K', 'B', 'A', 'F', 'H', 'C', 'W', 'N'].includes(name))) return dialogueFailure('UNSUPPORTED_MACRO', `Unsupported ${kind.toUpperCase()} macro ${name}:`, diagnostic)
+  return freezeDialogue({ kind: 'macro', macro: name as 'G' | 'E' | 'K' | 'B' | 'A' | 'F' | 'H' | 'C' | 'W' | 'N', diagnostic })
 }
-/** Verified Sogg/Gaylin vocabulary of original0x4150D0/0x415BA0/0x416840/0x416C10.
+/** Reviewed vocabulary of original0x4150D0/0x415BA0/0x416840/0x416C10.
  * Native atoi/unknown-token leniency is intentionally not reproduced: an
  * unreviewed expression is a located error, never an implicit true/no-op. */
 export function compileOriginalDialogue(document: OriginalDialogueDocument): OriginalDialogueProgram {
@@ -243,7 +287,11 @@ export function compileOriginalDialogue(document: OriginalDialogueDocument): Ori
     for (const effect of row.effects) if (((effect.kind === 'join' || effect.kind === 'unwait' || effect.kind === 'expert-training') && !npcs.has(effect.successLine)) || (effect.kind === 'float-line' && !npcs.has(effect.line))) dialogueFailure('INVALID_TARGET', 'Effect DLG target is not an NPC line', effect.diagnostic)
     const controls = row.effects.filter(effect => ['join', 'unwait', 'expert-training', 'float-line', 'npc-sheet'].includes(effect.kind))
     if (controls.length > 1 || (row.text.kind === 'macro' && ['B', 'T', 'H', 'C'].includes(row.text.macro) && controls.length)) dialogueFailure('UNSUPPORTED_ARGUMENT', 'Multiple continuation-changing actions require separate original control-flow review', controls[1]?.diagnostic ?? row.text.diagnostic)
-    if (controls.length && (row.kind === 'npc' || row.effects.at(-1) !== controls[0])) dialogueFailure('UNSUPPORTED_ARGUMENT', 'Continuation actions outside the verified final PC-effect position require original control-flow review', controls[0]!.diagnostic)
+    // Native415BA0 FL continues parsing; a later CO only schedules the
+    // final post-loop attack. Preserve this reviewed source order. Other
+    // continuation-changing tails still require separate control-flow proof.
+    const control = controls[0], floatThenCombat = control?.kind === 'float-line' && row.effects.slice(row.effects.indexOf(control) + 1).every(effect => effect.kind === 'combat')
+    if (controls.length && (row.kind === 'npc' || row.effects.at(-1) !== controls[0] && !floatThenCombat)) dialogueFailure('UNSUPPORTED_ARGUMENT', 'Continuation actions outside the reviewed PC-effect order require original control-flow review', controls[0]!.diagnostic)
   }
   return freezeDialogue({ id: document.id, sourceEntry: document.sourceEntry, sourceProfile: document.sourceProfile, sourceSha256: document.sha256, records: rows })
 }

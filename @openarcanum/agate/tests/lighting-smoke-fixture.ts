@@ -1,4 +1,4 @@
-import type { WebGLRenderer, Texture, AlphaFilter } from 'pixi.js'
+import type { WebGLRenderer, Texture, AlphaFilter, Container, RenderOptions } from 'pixi.js'
 import PIXI from '../src/client/libs/PIXI'
 import LightLayer from '../src/client/LightLayer'
 
@@ -270,7 +270,8 @@ export function lightingFixture(renderer: WebGLRenderer) {
       'Lighting lifecycle changed object order')
     check(tall.tint === originalTint && tall.filters.length === 1 && tall.filters[0] === sampledFilter,
       'Lighting destruction did not restore sampled object tint and unrelated filter')
-    return { ambient, one, overlap, camera, moved, resized, diagnostics, alphaPreserved: true,
+    const viewportCulling = lightViewportCullingFixture(renderer)
+    return { ambient, one, overlap, camera, moved, resized, diagnostics, viewportCulling, alphaPreserved: true,
       selfLitEmitterPreservesDepth: true, allTargetsDetachedOnDestroy: true,
       groundSampled: { ambientObject, sampled, sampledMoved, animated, sampledCamera,
         sampledPan, sampledResize, changedAmbient, sampledCleared, tintRestored: true } }
@@ -285,4 +286,68 @@ export function lightingFixture(renderer: WebGLRenderer) {
     artworkTexture.destroy(true)
     maskTexture.destroy(true)
   }
+}
+
+/** Real WebGL pixels and public light mutations; no Source permission or FPS claim. */
+function lightViewportCullingFixture(renderer: WebGLRenderer) {
+  const size = {width: renderer.screen.width, height: renderer.screen.height}, root = new PIXI.Container(), viewport = new PIXI.Container()
+  const outdoor = new PIXI.Container(), indoor = new PIXI.Container()
+  root.addChild(viewport); viewport.addChild(outdoor, indoor)
+  for (const [target, y, height] of [[outdoor, 0, 32], [indoor, 32, 96]] as const) {
+    const floor = new PIXI.Sprite(PIXI.Texture.WHITE); floor.position.set(0, y); floor.width = 4096; floor.height = height; target.addChild(floor)
+  }
+  const canvas = document.createElement('canvas'); canvas.width = 16; canvas.height = 48
+  const context = canvas.getContext('2d'); if (!context) throw Error('Owned viewport light mask context unavailable')
+  context.fillStyle = '#ffffff'; context.fillRect(0, 0, 16, 48)
+  const texture = PIXI.Texture.from(canvas), layer = new LightLayer({renderer, viewport, ambient: [32, 48, 64], indoorAmbient: [80, 96, 112]})
+  layer.addTarget(outdoor, 'outdoor'); layer.addTarget(indoor, 'indoor')
+  const definition = (x: number, rgb: number[], dark = false) => ({location: [0, 0], offset: [x, 8], rgb, dark})
+  layer.createLight(definition(16, [255, 255, 255]), texture, [0, 0])
+  const mutable = layer.addLight({...definition(2000, [20, 20, 20]), flags: 0}, texture, [0, 0])
+  if (!mutable) throw Error('Owned mutable light rejected')
+  layer.createLight(definition(16, [120, 120, 120], true), texture, [0, 0])
+  const farDark = layer.createLight(definition(3000, [240, 240, 240], true), texture, [0, 0])
+  const order = layer.worldLights.children.slice(), cases: {name: string; calls: number}[] = []
+  const frame = (name: string, calls: number) => {
+    const render = renderer.render; let actual = 0
+    try { renderer.render = function (this: WebGLRenderer, ...args: [Container | RenderOptions, Parameters<WebGLRenderer['render']>[1]?]) { actual++; Reflect.apply(render, this, args) }; layer.update() }
+    finally { renderer.render = render }
+    check(actual === calls, `${name}: expected ${calls} light passes, received ${actual}`)
+    check(order.every((node, index) => layer.worldLights.children[index] === node), `${name}: culling changed light source order`)
+    renderer.render({container: root, clear: true})
+    const result = renderer.extract.pixels({target: root, frame: new PIXI.Rectangle(0, 0, 64, 64), resolution: 1})
+    check(result.width === 64 && result.height === 64, 'Owned cull framebuffer geometry changed')
+    cases.push({name, calls: actual}); return result.pixels.slice()
+  }
+  const equal = (a: Uint8ClampedArray | Uint8Array, b: Uint8ClampedArray | Uint8Array, label: string) =>
+    check(a.length === b.length && a.every((value, index) => value === b[index]), label)
+  const different = (a: Uint8ClampedArray | Uint8Array, b: Uint8ClampedArray | Uint8Array, label: string) =>
+    check(a.some((value, index) => value !== b[index]), label)
+  try {
+    renderer.resize(64, 64)
+    // Two visible ordered masks need2 ambient +2*(mask+2 compositions)=8.
+    // Both offscreen bright/Dark masks must add no pass or pixel contribution.
+    const baseline = frame('offscreen-bright-and-dark', 8)
+    for (const y of [20, 40]) close(Array.from(baseline.slice((y * 64 + 20) * 4, (y * 64 + 20) * 4 + 4)), [135, 135, 135, 255], 'Bright then Dark ordered clamp')
+    mutable.visible = false; layer.updateLight(farDark, {...definition(3000, [240, 240, 240], true), enabled: false}, texture, [0, 0])
+    equal(frame('offscreen-disabled-reference', 8), baseline, 'Offscreen cull changed real framebuffer versus disabled zero-contribution reference')
+    mutable.visible = true; layer.updateLight(farDark, definition(3000, [240, 240, 240], true), texture, [0, 0])
+    equal(frame('offscreen-public-visibility-restored', 8), baseline, 'Public mutable light visibility lost cull equivalence')
+    mutable.position.x = 20
+    different(frame('mutable-enters-viewport', 13), baseline, 'Visible public light movement did not change pixels')
+    // Strict tangencies take the original path even when coverage is zero.
+    for (const [name, x, y] of [['right', 64, 8], ['left', -16, 8], ['bottom', 16, 64], ['top', 16, -48]] as const) {
+      mutable.position.set(x, y); equal(frame('tangent-' + name, 13), baseline, 'Tangent mask unexpectedly changed pixels')
+    }
+    mutable.position.set(64.25, 8); equal(frame('strictly-beyond-right', 8), baseline, 'Separated right mask changed pixels')
+    mutable.position.set(2000, 8); viewport.position.set(-1980, 0)
+    const pan = frame('pan-brings-far-light-in', 7)
+    mutable.visible = false; different(frame('pan-disabled-reference', 2), pan, 'Camera pan failed to bring previously offscreen light into actual pixels')
+    mutable.visible = true; viewport.scale.set(2); viewport.position.set(-3980, 0)
+    const zoom = frame('zoom-brings-far-light-in', 7)
+    mutable.visible = false; different(frame('zoom-disabled-reference', 2), zoom, 'Camera zoom failed to bring previously offscreen light into actual pixels')
+    mutable.visible = true; viewport.scale.set(1); viewport.position.set(0, 0)
+    equal(frame('pan-zoom-return', 8), baseline, 'Viewport return did not reproduce original ordered framebuffer')
+    return {owned: true, sourceAuthority: false, framebufferSize: [64, 64], exactByteComparisons: true, darkOrdering: true, strictTangencies: true, mutablePositionVisibility: true, panZoomReentry: true, cases}
+  } finally {layer.destroy(); root.destroy({children: true}); texture.destroy(true); renderer.resize(size.width, size.height)}
 }

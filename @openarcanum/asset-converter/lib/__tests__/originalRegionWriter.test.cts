@@ -6,7 +6,7 @@ const objects = require(process.env.ORIGINAL_OBJECT_TEST_MODULE || '../../dist/s
 const maps = require(process.env.ORIGINAL_MAP_TEST_MODULE || '../../dist/src/maps/OriginalMap.cjs') as typeof import('../src/maps/OriginalMap.cjs')
 const ground = require(process.env.ORIGINAL_GROUND_ART_TEST_MODULE || '../../dist/src/maps/OriginalGroundArt.cjs') as typeof import('../src/maps/OriginalGroundArt.cjs')
 import type {OriginalObjectRecord, OriginalFieldValue, OriginalObjectId, OriginalSparseArray} from '../src/maps/OriginalObject.cjs'
-import type {OriginalRegionOptions} from '../src/maps/OriginalRegionWriter.cjs'
+import type {OriginalRegionOptions, OriginalNativeAggregateRegionOptions} from '../src/maps/OriginalRegionWriter.cjs'
 
 const MAP = 'Owned rectangular map', PREFIX = `Owned/maps/${MAP}/`, OWNER = '11111111-2222-4333-8444-555555555555', ITEM = '66666666-7777-4888-8999-AAAAAAAAAAAA'
 function objectId(kind: 'prototype' | 'blocked' | 'null' | 'guid', value?: string | number): OriginalObjectId {
@@ -149,4 +149,15 @@ test('writer output is deterministic across source enumeration and fails incompl
   assert.deepEqual([...first.files], [...second.files]); assert.deepEqual(first.report, second.report); assert.deepEqual(first.artRequests, second.artRequests)
   assert.throws(() => writer.prepareOriginalRegion({...options, expectedMobileEntries: [`${PREFIX}missing.mob`]}), /incomplete mobile census/)
   assert.throws(() => writer.prepareOriginalRegion({...options, mobileSources: [{sourceEntry: 'Owned/maps/Other map/bad.mob', bytes: Buffer.alloc(0)}]}), /MOB source is outside/)
+})
+test('editor and native writer entry points reject mixed supplier profiles without changing the editor default', () => {
+  const options = fixture(), aggregateSource = {sourceEntry: 'Owned/maps/native-stream', bytes: Buffer.alloc(16)}
+  assert.throws(() => writer.prepareOriginalRegion({...options, aggregateSource} as OriginalRegionOptions), /cannot be mixed/)
+  const {mobileSources: _mobiles, expectedMobileEntries: _expected, includeGroundCensus: _census, ...common} = options
+  const native: OriginalNativeAggregateRegionOptions = {...common, aggregateSource}
+  for (const forbidden of [{mobileSources: []}, {expectedMobileEntries: undefined}, {includeGroundCensus: false}])
+    assert.throws(() => writer.prepareOriginalNativeAggregateRegion({...native, ...forbidden}), /cannot be mixed/)
+  const before = writer.prepareOriginalRegion(options), explicit = writer.prepareOriginalRegion({...options, includeGroundCensus: false})
+  assert.deepEqual([...before.files], [...explicit.files]); assert.deepEqual(before.report, explicit.report)
+  assert.equal(before.groundCensus === undefined, true); assert.equal(before.files.has(`${MAP}/OriginalGroundCensus.json`), false)
 })

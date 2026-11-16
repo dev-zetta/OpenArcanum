@@ -189,9 +189,9 @@ export default class Render extends System {
    * @param elapsed
    */
   processVisual(entity: Entity, elapsed: number) {
-    // Networked NPC poses are rendered by ClientEngine. The legacy visual
-    // system otherwise derives a different pose from its unused local AI.
-    if (entity.authoritativeNpc) return
+    // ClientEngine owns networked NPCs and explicit native player poses.
+    // Legacy animation must not advance a different frame afterward.
+    if (entity.authoritativeNpc || entity.authoritativeSourcePose || entity.authoritativeBlood) return
     if (!entity.visual) return
     let {
       base,

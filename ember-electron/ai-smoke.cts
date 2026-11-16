@@ -80,15 +80,15 @@ async function runAiSmoke(contents: WebContents, { timeout = 119000, testInput =
   }
   async function connectObserver() {
     const session = await evaluate('globalThis.AGate._engine.client.options.authoritySession')
-    observer = io(session.url, { auth: { version: 7, token: session.observerToken }, transports: ['websocket'],
+    observer = io(session.url, { auth: { version: 24, token: session.observerToken }, transports: ['websocket'],
       reconnection: false, autoConnect: false, forceNew: true, timeout: 5000 })
     observer.on('authority:snapshot', value => { snapshots.push(value); if (snapshots.length > 512) snapshots.shift() })
     observer.on('authority:presentation', value => privateMessages.push(value))
     await bounded(new Promise<void>((resolve, reject) => {
       observer!.once('connect', resolve); observer!.once('connect_error', reject); observer!.connect()
     }))
-    const joined = await bounded(observer.timeout(5000).emitWithAck('authority:join', { version: 7 }))
-    check(joined?.ok && joined.version === 7 && joined.role === 'observer', 'AI observer failed to join')
+    const joined = await bounded(observer.timeout(5000).emitWithAck('authority:join', { version: 24 }))
+    check(joined?.ok && joined.version === 24 && joined.role === 'observer', 'AI observer failed to join')
     snapshots.push(joined.snapshot)
   }
   async function convergence(state: RendererValue) {
@@ -118,7 +118,7 @@ async function runAiSmoke(contents: WebContents, { timeout = 119000, testInput =
     if (testInput) await button('start-game')
     else await evaluate(`document.querySelector('[data-action="start-game"]').click()`)
     report.initial = await waitFor(state => state.status === 'running' && state.game?.ready && state.npc && state.pose?.rendered, 'AI scene failed to start')
-    check(report.initial.game.authority.protocolVersion === 7 && report.initial.game.authority.npcs.length === 1, 'The scene lacks the bounded NPC pose protocol')
+    check(report.initial.game.authority.protocolVersion === 24 && report.initial.game.authority.npcs.length === 1, 'The scene lacks the bounded NPC pose protocol')
     await connectObserver()
     const commandId = report.initial.game.authority.actor.lastCommand?.id || 0, frames = report.initial.game.frameCount
     report.walking = await waitFor(state => state.npc?.movement && state.pose.animation === 'Walk' && state.npc.movement.elapsedMs > 0 && state.game.frameCount > frames,
@@ -148,7 +148,7 @@ async function runAiSmoke(contents: WebContents, { timeout = 119000, testInput =
     const savedPose = report.saved.npc, savedEpoch = report.saved.epoch
     check(checkpointPath && fs.existsSync(checkpointPath), 'AI smoke did not create its isolated checkpoint')
     const checkpoint = JSON.parse(fs.readFileSync(checkpointPath!, 'utf8'))
-    check(checkpoint.version === 28 && checkpoint.ai?.version === 2 && checkpoint.ai.maps?.[0]?.state?.version === 4, 'Checkpoint omitted versioned authoritative AI state')
+    check(checkpoint.version === 54 && checkpoint.ai?.version === 2 && checkpoint.ai.maps?.[0]?.state?.version === 4, 'Checkpoint omitted versioned authoritative AI state')
     report.resumed = await action('resume')
     report.advanced = await waitFor(state => JSON.stringify(state.npc.location) !== JSON.stringify(savedPose.location), 'Resumed NPC never advanced beyond its saved tile')
     collision(report.advanced)

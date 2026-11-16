@@ -51,7 +51,7 @@ test('native first deadline does no work early; near callback clears equipment f
   const prepared = f.kernel.prepare(f.context(), f.host)!
   assert.equal(Reflect.get(prepared, 'schedulingOnly'), false)
   assert.deepEqual(f.kernel.snapshot(), initial); assert.equal(f.flags, 0x7000c2)
-  assert.deepEqual(f.events, ['heartbeat', 'runtime', 'wield:all', 'health', 'peaceful', 'standpoint', 'bed', 'auto', 'overlap', 'random:100', 'flags'])
+  assert.deepEqual(f.events, ['heartbeat', 'runtime', 'wield:all', 'runtime', 'health', 'peaceful', 'standpoint', 'bed', 'auto', 'overlap', 'random:100', 'flags'])
   assert.deepEqual(f.draws, [[1, 100]], 'param0 has no first-heartbeat jitter draw')
   prepared.apply(); assert.equal(f.flags, 0x700202); assert.equal(f.kernel.snapshot().nextDueGameMs, 500); assert.equal(f.kernel.snapshot().callbacks, 1)
   prepared.preflightRollback!(); prepared.rollback(); assert.deepEqual(f.kernel.snapshot(), initial); assert.equal(f.flags, 0x7000c2); assert.equal(f.discarded, 1)
@@ -94,6 +94,87 @@ test('lifecycle action gates defer maintenance and RNG while retaining native re
   }
   const f = fixture(); f.lifecycle.sleeping = true
   assert.throws(() => f.kernel.prepare(f.context(), f.host), { code: 'UNSUPPORTED_ORIGINAL_AI', operation: 'sleep-or-turn-based' }); assert.equal(f.flags, 0x700042)
+})
+test('dialogue-gated near callback is scheduling-only only with positive unbound receipts before and after Heartbeat19', () => {
+  const f = fixture(); f.lifecycle.dialogue = true
+  let receipts = 0
+  f.host.heartbeatUnbound = () => { receipts++; return true }
+  const tx = f.kernel.prepare(f.context(), f.host)!
+  assert.equal(tx.schedulingOnly, true); assert.equal(receipts, 2)
+  assert.deepEqual(f.events, ['heartbeat', 'runtime', 'flags']); assert.equal(f.draws.length, 0)
+  tx.apply(); tx.publish()
+  assert.equal(f.kernel.snapshot().callbacks, 1); assert.equal(f.kernel.snapshot().nextDueGameMs, 500); assert.equal(f.flags, 0x700042)
+  for (const values of [[false, true], [true, false], [false, false]]) {
+    const bound = fixture(); bound.lifecycle.dialogue = true; let index = 0
+    bound.host.heartbeatUnbound = () => values[index++]!
+    const pending = bound.kernel.prepare(bound.context(), bound.host)!
+    assert.equal(pending.schedulingOnly, false); pending.discard()
+  }
+})
+test('positive unbound receipt never suppresses physical branch work or changed flags', () => {
+  const physical = fixture(0x700202); physical.host.heartbeatUnbound = () => true
+  const active = physical.kernel.prepare(physical.context(), physical.host)!
+  assert.equal(active.schedulingOnly, false); assert.equal(physical.draws.length, 1); active.discard()
+  const changed = fixture(); changed.lifecycle.dialogue = true; changed.host.heartbeatUnbound = () => true
+  changed.heartbeat = () => { changed.flags = 0x700082 }
+  const pending = changed.kernel.prepare(changed.context(), changed.host)!
+  assert.equal(pending.schedulingOnly, false); pending.discard()
+})
+test('explicit quiet physical proof preserves native assertions, saved RNG and reversible callback progress', () => {
+  const f = fixture(0x700202), engine = new api.ScriptEngine({ seed: 123, resolver: { contentIdentity: 'owned-quiet-physical', resolve() { return undefined } }, host: {
+    getObject(id) { return id === definition.objectId ? { id, type: 'Npc' } : null }, isOff() { return false }, prepareObjectWrites() { return { apply() {}, rollback() {} } },
+  } }), before = engine.snapshot(), npcBefore = f.kernel.snapshot()
+  f.host.heartbeatUnbound = () => true
+  f.host.quietPhysical = () => { assert.equal(f.events.at(-1), 'flags'); return true }
+  let schedulingOnly = false
+  const transaction = engine.prepareDraft(draft => {
+    f.host.random = (min, max) => { f.draws.push([min, max]); return draft.random(min, max) }
+    const pending = f.kernel.prepare(f.context(), f.host)!
+    schedulingOnly = pending.schedulingOnly; draft.enlist(pending)
+  })
+  assert.equal(schedulingOnly, true); assert.deepEqual(f.draws, [[1, 100]])
+  for (const event of ['heartbeat', 'runtime', 'health', 'peaceful', 'standpoint', 'auto', 'overlap', 'flags']) assert.ok(f.events.includes(event), event)
+  transaction.commit(); assert.notEqual(engine.snapshot().rng, before.rng)
+  assert.equal(f.kernel.snapshot().callbacks, 1); assert.equal(f.kernel.snapshot().nextDueGameMs, 500); assert.equal(f.flags, 0x700202)
+  transaction.rollback(); assert.deepEqual(engine.snapshot(), before); assert.deepEqual(f.kernel.snapshot(), npcBefore); engine.dispose()
+  for (const flags of [0x700042, 0x700002]) {
+    const changed = fixture(flags); changed.host.heartbeatUnbound = () => true; changed.host.quietPhysical = () => true
+    const pending = changed.kernel.prepare(changed.context(), changed.host)!
+    assert.equal(pending.schedulingOnly, false, 'a positive receipt cannot hide native flag work'); pending.discard()
+  }
+})
+test('quiet physical proof failure discards staged hooks, RNG, flags and the callback reservation', () => {
+  for (const receipt of [() => { throw new Error('owned quiet proof fault') }, () => 1, () => Promise.resolve(true), () => Promise.reject(new Error('owned async quiet proof'))]) {
+    const f = fixture(0x700202), script: ScriptDefinition = { id: 'owned:quiet', realm: 'server', name: 'Owned quiet proof rollback', entryPoints: {
+      0(ctx) { ctx.shared.variable(5).value++; return { kind: 'run-default' } },
+    } }, engine = new api.ScriptEngine({ seed: 123, resolver: { contentIdentity: 'owned-quiet-proof-rollback', resolve(id) { return id === script.id ? script : undefined } }, host: {
+      getObject(id) { return id === definition.objectId ? { id, type: 'Npc' } : null }, isOff() { return false }, prepareObjectWrites() { return { apply() {}, rollback() {} } },
+    } }), before = engine.snapshot(), npcBefore = f.kernel.snapshot()
+    const originalRandom = f.host.random
+    f.host.heartbeatUnbound = () => true; f.host.quietPhysical = receipt as unknown as () => boolean
+    assert.throws(() => engine.prepareDraft(draft => {
+      f.host.heartbeat = () => draft.invoke({ scriptId: script.id, attacheeId: definition.objectId })
+      f.host.random = (min, max) => draft.random(min, max)
+      draft.enlist(f.kernel.prepare(f.context(), f.host)!)
+    }), /quiet|synchronously|boolean/)
+    assert.deepEqual(engine.snapshot(), before); assert.deepEqual(f.kernel.snapshot(), npcBefore); assert.equal(f.flags, 0x700202); assert.equal(f.discarded, 1)
+    f.host.quietPhysical = () => true; f.host.heartbeat = () => true; f.host.random = originalRandom
+    const retry = f.kernel.prepare(f.context(), f.host)!; retry.discard(); engine.dispose()
+  }
+})
+test('malformed or asynchronous unbound receipts fault without consuming the native callback', () => {
+  for (const receipt of [() => 1, () => undefined, () => Promise.resolve(true), () => Promise.reject(new Error('owned async receipt'))]) {
+    const f = fixture(); f.lifecycle.dialogue = true
+    f.host.heartbeatUnbound = receipt as unknown as () => boolean
+    assert.throws(() => f.kernel.prepare(f.context(), f.host), { code: 'UNSUPPORTED_ORIGINAL_AI', operation: 'heartbeat-unbound' })
+    assert.equal(f.kernel.snapshot().callbacks, 0); assert.equal(f.kernel.snapshot().nextDueGameMs, 250); assert.equal(f.flags, 0x700042)
+    f.host.heartbeatUnbound = () => true
+    const retry = f.kernel.prepare(f.context(), f.host)!
+    assert.equal(retry.schedulingOnly, true); retry.discard()
+  }
+  const bad = fixture(); bad.host.heartbeatUnbound = true as unknown as () => boolean
+  assert.throws(() => bad.kernel.prepare(bad.context(), bad.host), { code: 'UNSUPPORTED_ORIGINAL_AI', operation: 'heartbeat-unbound' })
+  assert.equal(bad.kernel.snapshot().callbacks, 0)
 })
 test('06/21 standpoint throttling precedes idle search; failed throttle does not skip the second RNG draw', () => {
   for (const hour of [6, 21]) for (const standpoint of [1, 2]) {
@@ -251,4 +332,39 @@ test('invalid async proof/participant code is rejected synchronously and late re
 test('teardown disposes an unused candidate once and prevents late application', () => {
   const f = fixture(), tx = f.kernel.prepare(f.context(), f.host)!; f.kernel.dispose(); f.kernel.dispose()
   assert.equal(f.discarded, 1); assert.throws(() => tx.apply(), /already used/); assert.throws(() => f.kernel.prepare(f.context(), f.host), /closed/)
+})
+
+// A8570 reads the shared NPC_FLAGS again after the native equipment call.
+test('all-slot maintenance clears fresh C0 bits and preserves callback-set bed state', () => {
+  const f = fixture(0x700042)
+  f.host.assertCheckWieldUnchanged = mode => { assert.equal(mode, 'all'); f.flags = 0x700282 }
+  const tx = f.kernel.prepare(f.context(), f.host)!
+  assert.equal(f.events.includes('bed'), false, 'fresh200 prevents an extra bed attempt')
+  assert.equal(f.flags, 0x700282, 'flag projection waits for the prepared participant')
+  tx.apply(); assert.equal(f.flags, 0x700202); tx.preflightRollback!(); tx.rollback()
+  assert.equal(f.flags, 0x700282, 'undo restores the participant prefix after the host callback')
+})
+test('weapon-only maintenance preserves a new CheckWield bit set by its callback', () => {
+  const f = fixture(0x700082)
+  f.host.assertCheckWieldUnchanged = mode => { assert.equal(mode, 'weapon'); f.flags = 0x7000c2 }
+  const tx = f.kernel.prepare(f.context(), f.host)!
+  tx.apply(); assert.equal(f.flags, 0x700242, 'clear80 preserves fresh40 and the later bed-attempt bit')
+  tx.publish(); assert.equal(f.kernel.snapshot().callbacks, 1)
+})
+test('invalid post-maintenance runtime releases the AI reservation before any flag participant', () => {
+  const f = fixture(), initial = f.kernel.snapshot()
+  f.host.assertCheckWieldUnchanged = () => { f.flags = 0x700040 }
+  assert.throws(() => f.kernel.prepare(f.context(), f.host), /runtime/)
+  assert.deepEqual(f.kernel.snapshot(), initial); assert.equal(f.events.includes('flags'), false)
+  f.flags = 0x700042; f.host.assertCheckWieldUnchanged = () => {}
+  const retry = f.kernel.prepare(f.context(), f.host)!; retry.apply(); retry.publish()
+  assert.equal(f.flags, 0x700202); assert.equal(f.kernel.snapshot().callbacks, 1)
+})
+test('post-maintenance runtime cannot suspend into an asynchronous read', () => {
+  const f = fixture(), initial = f.kernel.snapshot(), read = f.host.readRuntime
+  let reads = 0
+  f.host.readRuntime = (() => ++reads === 2 ? Promise.resolve({npcFlags: f.flags, lifecycle: awake()}) : read()) as typeof read
+  assert.throws(() => f.kernel.prepare(f.context(), f.host), /runtime.*synchronously/)
+  assert.equal(reads, 2); assert.deepEqual(f.kernel.snapshot(), initial); assert.equal(f.events.includes('flags'), false)
+  f.host.readRuntime = read; const retry = f.kernel.prepare(f.context(), f.host)!; retry.rollback()
 })

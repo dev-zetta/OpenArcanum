@@ -44,6 +44,68 @@ test('a checkpoint is atomically replaced, privately readable and leaves no temp
   if (process.platform !== 'win32') assert.equal((await fs.stat(filename)).mode & 0o777, 0o600)
 })
 
+test('modern source-world checkpoints larger than one MiB roundtrip within the explicit 32 MiB bound', async t => {
+  const {store, filename} = await slot(t), payload = 'source-reference-row:'.repeat(70000)
+  assert.equal(MAX_CHECKPOINT_BYTES, 32 * 1024 * 1024)
+  await store.write({version: 40, payload})
+  const stat = await fs.stat(filename)
+  assert.equal(stat.size > 1024 * 1024 && stat.size < MAX_CHECKPOINT_BYTES, true)
+  const restored = await store.read()
+  assert.equal(restored.version, 40); assert.equal(restored.payload.length, payload.length); assert.equal(restored.payload === payload, true)
+})
+
+test('small checkpoint reads allocate only the observed size plus one growth sentinel', async t => {
+  const {store, filename} = await slot(t)
+  await store.write({marker: 'small'})
+  const expectedSize = (await fs.stat(filename)).size, lengths: number[] = []
+  const measured = new CheckpointStore(filename, {filesystem: {...fs, async open(name, flags) {
+    const handle = await fs.open(name, flags)
+    return {stat: () => handle.stat(), close: () => handle.close(), async read(buffer, offset, length, position) {
+      lengths.push(buffer.length); return handle.read(buffer, offset, length, position)
+    }}
+  }}})
+  assert.deepEqual(await measured.read(), {marker: 'small'})
+  assert.equal(lengths.length > 0, true); assert.equal(lengths.every(length => length === expectedSize + 1), true)
+})
+
+test('observed growth, shrinkage and a change after the EOF read reject an otherwise valid JSON file', async t => {
+  for (const mode of ['grow', 'shrink', 'after-eof'] as const) {
+    const {store, filename} = await slot(t)
+    await store.write({marker: 'stable'})
+    if (mode === 'shrink') await fs.appendFile(filename, '        ')
+    let changed = false
+    const changing = new CheckpointStore(filename, {filesystem: {...fs, async open(name, flags) {
+      const handle = await fs.open(name, flags)
+      return {stat: () => handle.stat(), close: () => handle.close(), async read(buffer, offset, length, position) {
+        if (!changed && mode !== 'after-eof') {
+          changed = true
+          if (mode === 'grow') await fs.appendFile(filename, ' ')
+          else await fs.truncate(filename, (await handle.stat()).size - 8)
+        }
+        const result = await handle.read(buffer, offset, length, position)
+        if (!changed && mode === 'after-eof' && result.bytesRead === 0) {changed = true; await fs.appendFile(filename, ' ')}
+        return result
+      }}
+    }}})
+    await assert.rejects(changing.read(), code('CHECKPOINT_INVALID'))
+    assert.equal(changed, true)
+  }
+})
+
+test('oversized and invalid observed sizes reject before any read buffer is exposed', async t => {
+  const {store, filename} = await slot(t)
+  await store.write({marker: 'small'})
+  for (const size of [MAX_CHECKPOINT_BYTES + 1, -1, NaN, Number.MAX_SAFE_INTEGER + 1]) {
+    let reads = 0
+    const invalid = new CheckpointStore(filename, {filesystem: {...fs, async open(name, flags) {
+      const handle = await fs.open(name, flags)
+      return {async stat() {const actual = await handle.stat(); return {...actual, size, isFile: () => true}}, close: () => handle.close(),
+        async read() {reads++; throw Error('A rejected size reached a file read')}}
+    }}})
+    await assert.rejects(invalid.read(), code('CHECKPOINT_INVALID')); assert.equal(reads, 0)
+  }
+})
+
 test('a failed atomic rename preserves the previous checkpoint and removes its temporary file', async t => {
   const { store, filename } = await slot(t)
   await store.write({ marker: 'good' })
@@ -62,7 +124,8 @@ test('missing, corrupt and oversized checkpoint files fail with bounded sanitize
   await fs.mkdir(path.dirname(filename))
   await fs.writeFile(filename, '{invalid-json')
   await assert.rejects(store.read(), code('CHECKPOINT_INVALID'))
-  await fs.writeFile(filename, Buffer.alloc(MAX_CHECKPOINT_BYTES + 1, 32))
+  const oversized = await fs.open(filename, 'w')
+  try {await oversized.truncate(MAX_CHECKPOINT_BYTES + 1)} finally {await oversized.close()}
   await assert.rejects(store.read(), code('CHECKPOINT_INVALID'))
 })
 

@@ -59,6 +59,10 @@ export default class Renderer extends PixiRenderer {
     this.gameEngine.events.emit(`Object:Click`, sprite)
   }
 
+  onDisplayObjectHover(object: (Container & {data?: unknown}) | null) {
+    this.gameEngine.events.emit('Object:Hover', object?.data ?? null)
+  }
+
   /**
    *
    * @param name

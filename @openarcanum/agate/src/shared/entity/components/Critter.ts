@@ -28,7 +28,8 @@ export default class Critter extends Component {
   declare fuelId?: string | null
   declare descUnknown: number
   declare teleportDest: LocationRaw
-  declare teleportMap: string
+  /** Native CRITTER_TELEPORT_MAP word; zero requests lazy current-map initialization. */
+  declare teleportMap: number
   declare deathTime: Date
   declare levelScheme: string
   declare portrait: string

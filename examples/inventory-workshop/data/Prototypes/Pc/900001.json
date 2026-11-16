@@ -10,7 +10,11 @@
     "offset": [
       0,
       0
-    ]
+    ],
+    "descIndex": 0
+  },
+  "Pc": {
+    "playerName": "Workshop adventurer"
   },
   "Critter": {
     "flags": [],

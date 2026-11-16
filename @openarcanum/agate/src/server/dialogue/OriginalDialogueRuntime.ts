@@ -14,11 +14,20 @@ export interface OriginalDialogueFacts {
   /** Effective original stat16. Required only for MA/TA gates; absence never
    * implies neutral aptitude. TA compares its negation, not technology points. */
   readonly magicTechAptitude?: number
-  /** Character quest getters, effective basic skills and packed training tiers.
+  /** Character quest getters, native skill IDs0..15 and packed training tiers.
    * Each queried original numeric ID must be an own, reviewed entry. */
   readonly questStates?: Readonly<Record<number, number>>
   readonly skillLevels?: Readonly<Record<number, number>>
   readonly skillTraining?: Readonly<Record<number, number>>
+  /** Same-draft original globals and the speaking object's Dialog9 header.
+   * Missing GF entries never imply false; LC requires all four byte cells. */
+  readonly globalVariables?: Readonly<Record<number, number>>
+  readGlobalVariable?(variableId: number): number
+  readonly globalFlags?: Readonly<Record<number, 0 | 1>>
+  /** Lazy alternative bound to the same authoritative draft. When supplied,
+   * an invalid result faults rather than falling back to the table. */
+  readGlobalFlag?(flagId: number): 0 | 1
+  readonly dialogueCounters?: readonly [number, number, number, number]
   readonly storyState?: number
   /** Native PC plus eligible followers, resolved in the current host draft. */
   readonly partyGold?: number
@@ -30,6 +39,10 @@ export interface OriginalDialogueFacts {
   readonly areaId: number
   readonly pcAndFollowerItemNames: readonly number[]
   readonly npcAndSubstituteItemNames: readonly number[]
+  /** Trusted, synchronous lazy native lookup. Positive NAME searches the PC
+   * then direct followers; negative NAME searches the NPC then its eligible
+   * substitute. The world service supplies the actual candidate semantics. */
+  inventoryHasName?(signedName: number): boolean
   readonly activeFollowers: readonly { readonly nameId: number; readonly mindControlled: boolean }[]
 }
 export interface DialogueAcceptanceToken { readonly generation: number; readonly visit: number; readonly npcLine: number | null }
@@ -105,6 +118,40 @@ function condition(value: DialogueCondition, state: OriginalDialogueFacts): bool
     case 'quest-state': return compare(sourceValue(state.questStates, value.questId, 6, 'Quest', value.diagnostic), value.value, value.comparison)
     case 'skill-level': case 'skill-training': return compare(sourceValue(value.kind === 'skill-level' ? state.skillLevels : state.skillTraining,
       value.skillId, value.kind === 'skill-level' ? 20 : 3, value.kind === 'skill-level' ? 'Effective basic skill' : 'Basic training', value.diagnostic), value.value, value.comparison)
+    case 'global-variable': {
+      let actual: unknown
+      if (state.readGlobalVariable !== undefined) {
+        if (typeof state.readGlobalVariable !== 'function') return dialogueFailure('INVALID_FACTS', 'GV requires a synchronous original variable reader', value.diagnostic)
+        actual = state.readGlobalVariable(value.variableId)
+        if (actual && ['object', 'function'].includes(typeof actual) && typeof Reflect.get(actual as object, 'then') === 'function') {
+          void Promise.resolve(actual).catch(() => {})
+          return dialogueFailure('INVALID_FACTS', 'GV original variable reader must finish synchronously', value.diagnostic)
+        }
+      } else if (state.globalVariables && typeof state.globalVariables === 'object' && !Array.isArray(state.globalVariables) && Object.hasOwn(state.globalVariables, value.variableId)) actual = state.globalVariables[value.variableId]
+      if (!dialogueInteger(actual)) return dialogueFailure('INVALID_FACTS', 'GV requires an own reviewed signed source value', value.diagnostic)
+      return actual === value.value
+    }
+    case 'global-flag': {
+      if (state.readGlobalFlag !== undefined) {
+        if (typeof state.readGlobalFlag !== 'function') return dialogueFailure('INVALID_FACTS', 'GF requires a synchronous original flag reader', value.diagnostic)
+        const result: unknown = state.readGlobalFlag(value.flagId)
+        if (result && ['object', 'function'].includes(typeof result) && typeof Reflect.get(result as object, 'then') === 'function') {
+          void Promise.resolve(result).catch(() => {})
+          return dialogueFailure('INVALID_FACTS', 'GF original flag reader must finish synchronously', value.diagnostic)
+        }
+        if (result !== 0 && result !== 1) return dialogueFailure('INVALID_FACTS', 'GF original flag reader must return0/1', value.diagnostic)
+        return result === value.value
+      }
+      return sourceValue(state.globalFlags, value.flagId, 1, 'Global flag', value.diagnostic) === value.value
+    }
+    case 'local-counter': {
+      const counters = state.dialogueCounters
+      if (!Array.isArray(counters) || counters.length !== 4 || [0, 1, 2, 3].some(index => !Object.hasOwn(counters, index) ||
+        !dialogueInteger(counters[index]) || counters[index]! < 0 || counters[index]! > 255)) {
+        return dialogueFailure('INVALID_FACTS', 'LC requires the four reviewed Dialog9 byte counters', value.diagnostic)
+      }
+      return counters[value.counter] === value.value
+    }
     case 'story-state': case 'party-money': {
       const actual = value.kind === 'story-state' ? state.storyState : state.partyGold
       if (!dialogueInteger(actual) || (value.kind === 'story-state' && actual < 0)) return dialogueFailure('INVALID_FACTS', `${value.kind} requires an explicit reviewed source value`, value.diagnostic)
@@ -113,7 +160,19 @@ function condition(value: DialogueCondition, state: OriginalDialogueFacts): bool
     case 'local-flag': return ((state.dialogueFlags >>> value.flag) & 1) === value.value
     case 'met': return state.met === value.value
     case 'waiting': return state.waiting === value.value
-    case 'inventory-name': return (value.scope === 'pc-and-followers' ? state.pcAndFollowerItemNames : state.npcAndSubstituteItemNames).includes(value.nameId) === value.present
+    case 'inventory-name': {
+      if (state.inventoryHasName !== undefined) {
+        if (typeof state.inventoryHasName !== 'function') return dialogueFailure('INVALID_FACTS', 'IN/NI requires a synchronous native NAME lookup', value.diagnostic)
+        const result: unknown = state.inventoryHasName(value.scope === 'pc-and-followers' ? value.nameId : -value.nameId)
+        if (result && ['object', 'function'].includes(typeof result) && typeof Reflect.get(result as object, 'then') === 'function') {
+          void Promise.resolve(result).catch(() => {})
+          return dialogueFailure('INVALID_FACTS', 'IN/NI native NAME lookup must finish synchronously', value.diagnostic)
+        }
+        if (typeof result !== 'boolean') return dialogueFailure('INVALID_FACTS', 'IN/NI native NAME lookup must return a boolean', value.diagnostic)
+        return result === value.present
+      }
+      return (value.scope === 'pc-and-followers' ? state.pcAndFollowerItemNames : state.npcAndSubstituteItemNames).includes(value.nameId) === value.present
+    }
     case 'party-name': return state.activeFollowers.some(row => !row.mindControlled && row.nameId === value.nameId) === value.present
     case 'race': return (state.raceIndex + 1 === value.value) === value.equal
     case 'area': return (state.areaId === value.value) === value.equal
@@ -123,14 +182,14 @@ export function evaluateOriginalDialogueConditions(conditions: readonly Dialogue
   facts(state)
   return conditions.every(value => condition(value, state))
 }
-/** Original0x415BA0 ET: read both basic skill and training, compare expert
+/** Original0x415BA0 ET: read native basic/technical skill and training, compare expert
  * threshold9 first, then apprentice tier1. This admits the source branch; it
  * does not grant training or debit money. Those are later source effects. */
 export function evaluateOriginalDialogueExpertTraining(effect: Extract<DialogueEffect, { kind: 'expert-training' }>, state: OriginalDialogueFacts): DialogueExpertTrainingOutcome {
   facts(state)
-  if (!effect || effect.kind !== 'expert-training' || !Number.isInteger(effect.skillId) || effect.skillId < 0 || effect.skillId > 11) return dialogueFailure('INVALID_OUTCOME', 'Expected a reviewed basic-skill ET request', effect?.diagnostic)
-  const level = sourceValue(state.skillLevels, effect.skillId, 20, 'Effective basic skill', effect.diagnostic)
-  const training = sourceValue(state.skillTraining, effect.skillId, 3, 'Basic training', effect.diagnostic)
+  if (!effect || effect.kind !== 'expert-training' || !Number.isInteger(effect.skillId) || effect.skillId < 0 || effect.skillId > 15) return dialogueFailure('INVALID_OUTCOME', 'Expected a native skill0..15 ET request', effect?.diagnostic)
+  const level = sourceValue(state.skillLevels, effect.skillId, 20, effect.skillId < 12 ? 'Effective basic skill' : 'Effective technical skill', effect.diagnostic)
+  const training = sourceValue(state.skillTraining, effect.skillId, 3, effect.skillId < 12 ? 'Basic training' : 'Technical training', effect.diagnostic)
   return freezeDialogue(level < 9 ? { kind: 'expert-training', admitted: false, reason: 'insufficient-skill' } : training < 1 ?
     { kind: 'expert-training', admitted: false, reason: 'not-apprentice' } : { kind: 'expert-training', admitted: true })
 }

@@ -1,0 +1,18 @@
+.gui-townmap {
+  position: absolute; z-index: 10500; inset: 5% 8%; padding: 1rem; background: #241e17; color: #f2e4c5;
+  pointer-events: auto; text-shadow: none;
+  border: 2px solid #b19a68; box-shadow: 0 8px 28px #0009; overflow: auto;
+  header {display: flex; align-items: center; justify-content: space-between; gap: 1rem;}
+  h2 {margin: 0;}
+  button, select {color: #f2e4c5; background: #332a21; border: 1px solid #b19a68; border-radius: 0.2rem; min-height: 2rem; text-shadow: none;}
+  .townmap-controls {display: flex; align-items: center; gap: 1rem; margin-top: 0.75rem;}
+  .townmap-scroll {max-width: 100%; max-height: 65vh; overflow: auto; background: #090909; border: 1px solid #6e6049;}
+  .townmap-canvas {position: relative; background: #090909;}
+  .townmap-canvas img {position: absolute; display: block; max-width: none; pointer-events: none;}
+  .townmap-notes {position: absolute; inset: 0; pointer-events: none;}
+  .townmap-note {position: absolute; z-index: 1; width: 0; height: 0; pointer-events: none;}
+  .townmap-note-icon {position: absolute; display: block; overflow: hidden; transform: translate(-50%, -50%);}
+  .townmap-note-label {position: absolute; display: block; min-width: 3rem; max-width: 203px; white-space: pre-line; overflow-wrap: anywhere; color: #f2e4c5; text-shadow: 1px 1px 2px black;}
+  .townmap-current {position: absolute; z-index: 2; width: 10px; height: 10px; transform: translate(-50%, -50%); border: 2px solid white; border-radius: 50%; background: #d69c24; box-shadow: 0 0 2px black; pointer-events: none;}
+  .townmap-hint {font-size: 0.9rem;}
+}

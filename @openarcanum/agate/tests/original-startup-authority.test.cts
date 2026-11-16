@@ -7,8 +7,9 @@ const Module = require('node:module') as typeof import('node:module')
 const http = require('node:http') as typeof import('node:http')
 const { io } = require('socket.io-client') as typeof import('socket.io-client')
 const { originalStartupFixture } = require('./fixtures/original-startup.cts') as import('./fixtures/original-startup.cts').OwnedOriginalStartupFixtures
+const { originalItemBirthTerrainFixture } = require('./fixtures/original-item-birth-terrain.cts') as import('./fixtures/original-item-birth-terrain.cts').OwnedOriginalItemBirthTerrainFixtures
 const { zip } = require('../../../examples/inventory-workshop/generate.cts') as { zip(entries: [string, Buffer][]): Buffer }
-const MAP_ID = 'Owned', PC = '16086.json', POSITION = [11, 17]
+const MAP_ID = 'Owned', PC = '16086.json', POSITION: [number, number] = [11, 17]
 let api: any
 before(async () => {
   const root = path.resolve(__dirname, '../../..'), { build } = await import('esbuild')
@@ -16,6 +17,7 @@ before(async () => {
     export {default as Manager} from './@openarcanum/agate/src/shared/entity/Manager';
     export {default as AssetLoader} from './@openarcanum/agate/src/shared/assets/AssetLoader';
     export {loadOriginalStartup} from './@openarcanum/agate/src/server/authority/OriginalStartup';
+    export {captureOriginalItemBirthTerrain} from './@openarcanum/agate/src/server/authority/OriginalItemBirthTerrain';
     export {privateItems,readCarryingState,readEquipmentView} from './@openarcanum/agate/src/client/PrivateInventory';
     export * as objects from './@openarcanum/asset-converter/lib/src/maps/OriginalObject.cts';
     export * as social from './@openarcanum/asset-converter/lib/src/maps/OriginalSocialCatalog.cts';`,
@@ -24,10 +26,15 @@ before(async () => {
   const compiled = new Module(__filename + '.bundle.cjs', module); compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(output.outputFiles[0].text, compiled.filename); api = compiled.exports
 })
-async function setup(t: import('node:test').TestContext, mutate?: (files: Map<string, Buffer>) => void) {
+async function setup(t: import('node:test').TestContext, mutate?: (files: Map<string, Buffer>) => void, options: { terrainMetadata?: 0 | 2 } = {}) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'agate-original-startup-authority-')), source = originalStartupFixture(api), servers: any[] = [], sockets: any[] = []
   const files = new Map(source.files), json = (name: string, value: unknown) => files.set(name, Buffer.from(JSON.stringify(value)))
   json('rules/OriginalStartup.json', source.descriptor)
+  // Explicit authored SEC/MES coverage for the actual Gold birth point. This
+  // startup-only world has no inventory recipe, merchant stock or item births.
+  const terrain = originalItemBirthTerrainFixture(api, options.terrainMetadata ?? 0)
+  json('rules/OriginalItemBirthTerrain.json', terrain.descriptor(MAP_ID, [POSITION]))
+  for (const [name, bytes] of terrain.files) files.set(name, Buffer.from(bytes))
   const actor = { Base: { type: 'Pc', prototype: 16086, location: POSITION, offset: [0, 0], flags: ['SeeThrough', 'ShootThrough', 'NoLight'] },
     Critter: { inventory: [], inventoryIndex: 0, inventorySource: 0, goldId: null, flags: [], progressionSupported: true },
     Pc: { background: 0, flags: [] }, Spell: { flags: [] },
@@ -48,14 +55,14 @@ async function setup(t: import('node:test').TestContext, mutate?: (files: Map<st
   const create = () => { const server = api.createAuthorityServer({ dataPath: directory, mapId: MAP_ID, tickMs: 1000 }); servers.push(server); return server }
   t.after(async () => { for (const socket of sockets) socket.disconnect(); for (const server of servers.reverse()) await server.stop(); await fs.rm(directory, { recursive: true, force: true }) })
   const connect = async (session: any, role: 'owner' | 'observer') => {
-    const socket = io(session.url, { auth: { version: 7, token: role === 'owner' ? session.ownerToken : session.observerToken }, transports: ['websocket'], forceNew: true, reconnection: false, autoConnect: false })
+    const socket = io(session.url, { auth: { version: 27, token: role === 'owner' ? session.ownerToken : session.observerToken }, transports: ['websocket'], forceNew: true, reconnection: false, autoConnect: false })
     sockets.push(socket)
     const snapshots: any[] = []; socket.on('authority:snapshot', snapshot => snapshots.push(snapshot))
     await new Promise<void>((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject); socket.connect() })
-    const joined = await socket.timeout(3000).emitWithAck('authority:join', { version: 7 }); assert.equal(joined.ok, true)
+    const joined = await socket.timeout(3000).emitWithAck('authority:join', { version: 27 }); assert.equal(joined.ok, true)
     return { socket, snapshots, joined }
   }
-  return { directory, files, create, connect }
+  return { directory, files, create, connect, terrain }
 }
 const poolUsed = (server: any) => Object.fromEntries(Object.entries(server.world.entityManager.poolStats()).map(([name, value]: any) => [name, value.used]))
 const checkpoint = (server: any) => { const { savedAt, ...document } = server.createCheckpoint(); return document }
@@ -88,28 +95,31 @@ function assertStarter(server: any) {
   assert.equal(server.player.visual.getCurrent().armor, 'Underwear'); assert.equal(server.equipment.supported, false)
   const inventory = server.ownership.actorInventory(); assert.equal(inventory.code, undefined); assert.equal(inventory.carrying.weight, 40); assert.equal(inventory.carrying.capacity, 4000)
   assertClientInventory(server.privateItemResult({ kind: 'inventory', ...inventory }), marker)
-  for (const entity of [gold, suit]) { assert.equal(entity.base.flags.has('Inventory'), true); assert.equal(entity.map, server.map)
-    assert.equal(server.map.getSectorFromLocation(entity.base.location).entities.get(entity.id), entity); assert.equal(server.map.getTile(...POSITION)[entity.base.type][entity.id], entity) }
+  for (const entity of [gold, suit]) { assert.equal(entity.base.flags.has('Inventory'), true); assert.equal(entity.map === server.map, true, 'starter map identity')
+    assert.equal(server.map.getSectorFromLocation(entity.base.location).entities.get(entity.id) === entity, true, 'starter sector identity')
+    assert.equal(server.map.getTile(...POSITION)[entity.base.type][entity.id] === entity, true, 'starter tile identity') }
   assert.deepEqual(server.gold.checkpoint().caches, [{ id: PC, goldId: marker.goldId }]); assert.deepEqual(server.gold.checkpoint().quantities, [{ id: marker.goldId, quantity: 400 }])
   for (const id of ['9076', '8069', '8130']) assert.equal(manager.prototypes.has(id), true, `startup must preload source prototype${id}`)
   return { marker, gold, suit }
 }
 
-test('real authority startup preloads reviewed prototypes, captures native grid/cache/weight and schema24 once before fixed ownership', async t => {
+test('real authority startup preloads reviewed prototypes, captures native grid/cache/weight and schema31 once before fixed ownership', async t => {
   const f = await setup(t), server = f.create(); await server.loadWorld()
   const { marker, gold, suit } = assertStarter(server), saved = checkpoint(server), registry = server.world.entityManager.entities
-  assert.equal(saved.version, 29); assert.ok(saved.rulesVersion.endsWith('-calendar-social-campaign-merchant-items-v36')); assert.deepEqual(saved.originalStartup, marker)
+  assert.equal(saved.version, 71); assert.ok(saved.rulesVersion.endsWith('-calendar-social-campaign-merchant-items-containers-ground-tile-sector-follower-terrain-scripts-townmaps-relocations-jump-points-object-lights-object-terrain-runtime-references-source-ground-order-light-population-townmap-notes-skill-purchases-script-health-recovery-potions-eye-candy-item-decay-canonical-resources-item-spell-goals-live-casting-cancellation-realtime-actions-source-spell-world-source-pc-idle-checkpoints-junk-pile-maintenance-ordinary-item-actions-native-dialogue-rewards-original-script-loops-actor-metadata-native-vicinity-source-npc-idle-checkpoints-scalar-null-selectors-talk-hooks-queued-actor-turns-shared-animation-scheduler-npc-run-checkpoints-npc-movement-registry-source-equipment-source-npc-recurring-agendas-native-npc-pickup-targets-original-apprentice-training-source-pc-resting-standalone-source-resources-source-pc-nonfatal-script-damage-active-native-npc-healing-checkpoints-authoritative-ammunition-defender-attack-payload-portal-frame-data-concurrent-tasks-use-object-move-near-source-npc-portal-approach-script-portal-toggle-item-use-request-source-locks-starting-clothing-native-placement-pc-corpse-expiry-v102')); assert.deepEqual(saved.originalStartup, marker)
   assert.equal(saved.originalGenerators, null)
   assert.equal(saved.currency.births.length, 0, 'starter Gold belongs to the fixed initial universe')
   await assert.rejects(server.loadWorld(), /twice/)
   for (let count = 0; count < 3; count++) { server.getSnapshot(); server.scripts.tick(0, server.player); server.applyCheckpoint(server.validateCheckpoint({ ...saved, savedAt: new Date().toISOString() })) }
-  assert.equal(server.world.entityManager.entities, registry); assert.equal(server.world.entityManager.entities.get(gold.id), gold); assert.equal(server.world.entityManager.entities.get(suit.id), suit)
+  assert.equal(server.world.entityManager.entities === registry, true, 'load preserves registry reference')
+  assert.equal(server.world.entityManager.entities.get(gold.id) === gold, true, 'load preserves Gold identity'); assert.equal(server.world.entityManager.entities.get(suit.id) === suit, true, 'load preserves suit identity')
   assert.deepEqual(server.startingInventory.snapshot(), marker); assert.equal(server.gold.amount('0'), 400)
   assert.throws(() => server.startingInventory.prepare({ actor: server.player, begin() { throw new Error('must not grant again') } }), /already initialized/)
 })
-test('depletion retains starter Gold and recreation uses native free rectangle on same and fresh checkpoint hosts', async t => {
+test('startup Gold recreation without recipe or item births uses native free rectangle on same and fresh checkpoint hosts', async t => {
   const f = await setup(t), server = f.create(); await server.loadWorld()
   const { marker, gold, suit } = assertStarter(server)
+  assert.equal(server.originalInventoryRecipeContent === null, true); assert.equal(server.itemBirths === null, true); assert.equal(server.stockGeneration === null, true)
   adjust(server, -400)
   assert.equal(server.gold.amount('0'), 0); assert.equal(server.player.critter.goldId, null); assert.equal(gold.gold.quantity, 400); assert.equal(gold.base.flags.has('Destroyed'), true)
   assertClientInventory(server.privateItemResult({ kind: 'inventory', ...server.ownership.actorInventory() }), marker, 0)
@@ -117,30 +127,89 @@ test('depletion retains starter Gold and recreation uses native free rectangle o
   adjust(server, 7)
   const bornId = server.player.critter.goldId, born = server.world.entityManager.entities.get(bornId), active = checkpoint(server)
   assert.notEqual(bornId, marker.goldId); assert.equal(born.item.invLocation, 0); assert.equal(born.gold.quantity, 7)
+  assert.equal(active.currency.version, 2); assert.equal(active.currency.births[0].terrainIdentity, f.terrain.terrainAt(MAP_ID, POSITION).identity)
+  assert.equal(born.base.flags.has('Dynamic'), true); assert.equal(born.base.flags.has('Wading'), false); server.gold.sourceMember(born).assertCurrent()
   assertClientInventory(server.privateItemResult({ kind: 'inventory', ...server.ownership.actorInventory() }), marker, 7, 4000, bornId)
   assert.deepEqual(server.player.critter.inventory, [{ id: suit.id, slot: 0 }, { id: bornId, slot: 1 }]); assert.deepEqual(active.originalStartup, marker)
   server.applyCheckpoint(server.validateCheckpoint({ ...empty, savedAt: new Date().toISOString() }))
-  assert.equal(server.gold.amount('0'), 0); assert.equal(server.world.entityManager.entities.get(bornId), born); assert.equal(born.authorityGoldActive, false)
-  adjust(server, 7); assert.equal(server.world.entityManager.entities.get(server.player.critter.goldId), born, 'exact replay reuses the retained currency birth')
+  assert.equal(server.gold.amount('0'), 0); assert.equal(server.world.entityManager.entities.get(bornId) === born, true, 'rewind retains the currency birth'); assert.equal(born.authorityGoldActive, false)
+  adjust(server, 7); assert.equal(server.world.entityManager.entities.get(server.player.critter.goldId) === born, true, 'exact replay reuses the retained currency birth')
   server.applyCheckpoint(server.validateCheckpoint({ ...active, savedAt: new Date().toISOString() })); assert.deepEqual(checkpoint(server), active)
   const fresh = f.create(); await fresh.loadWorld(); const freshInitial = assertStarter(fresh), freshMarker = fresh.startingInventory.snapshot()
   fresh.applyCheckpoint(fresh.validateCheckpoint({ ...active, savedAt: new Date().toISOString() }))
-  assert.deepEqual(checkpoint(fresh), active); assert.deepEqual(freshMarker, marker); assert.equal(fresh.world.entityManager.entities.get(marker.goldId), freshInitial.gold)
+  assert.deepEqual(checkpoint(fresh), active); assert.deepEqual(freshMarker, marker); assert.equal(fresh.world.entityManager.entities.get(marker.goldId) === freshInitial.gold, true, 'fresh load retains its own starter Gold')
   assert.equal(freshInitial.gold.base.flags.has('Destroyed'), true); assert.equal(fresh.gold.amount('0'), 7)
   assertClientInventory(fresh.privateItemResult({ kind: 'inventory', ...fresh.ownership.actorInventory() }), marker, 7, 4000, bornId)
-  fresh.applyCheckpoint(fresh.validateCheckpoint({ ...empty, savedAt: new Date().toISOString() })); assert.deepEqual(checkpoint(fresh), empty); assert.equal(fresh.gold.amount('0'), 0)
+  fresh.applyCheckpoint(fresh.validateCheckpoint({ ...empty, savedAt: new Date().toISOString() }))
+  const {objectReferences: initialReferences, ...emptyWorld} = empty, rewound = checkpoint(fresh), {objectReferences: rewoundReferences, ...rewoundWorld} = rewound
+  assert.deepEqual(rewoundWorld, emptyWorld); assert.equal(fresh.gold.amount('0'), 0)
+  assert.equal(rewoundReferences.namespace, initialReferences.namespace)
+  const erased = rewoundReferences.rows.find((row: any) => row.originKind === 'gold-birth')
+  assert.equal(erased.active, false, 'rewind keeps private erased-future history so its handle cannot revive')
+  assert.equal(fresh.liveReferences.isValidHandle(erased.handle), false)
+  const emptyFresh = f.create(); await emptyFresh.loadWorld()
+  emptyFresh.applyCheckpoint(emptyFresh.validateCheckpoint({...rewound, savedAt: new Date().toISOString()}))
+  assert.deepEqual(checkpoint(emptyFresh).objectReferences, rewoundReferences)
+  assert.equal(emptyFresh.world.entityManager.entities.has(bornId), false, 'inert history does not fabricate an allocation in a fresh world')
+})
+
+test('startup-only wet metadata creates real Wading Gold with branded lineage and a fresh checkpoint restore', async t => {
+  const f = await setup(t, undefined, { terrainMetadata: 2 }), server = f.create(); await server.loadWorld()
+  const { marker, gold } = assertStarter(server)
+  assert.equal(server.originalInventoryRecipeContent === null, true); assert.equal(server.itemBirths === null, true)
+  assert.equal(gold.base.flags.has('Wading'), false, 'normal creation terrain does not rewrite fixed starter Gold')
+  adjust(server, -400); adjust(server, 9)
+  const id = server.player.critter.goldId, born = server.world.entityManager.entities.get(id), member = server.gold.sourceMember(born), saved = checkpoint(server)
+  assert.equal(born.base.flags.has('Dynamic'), true); assert.equal(born.base.flags.has('Wading'), true)
+  assert.equal(member.terrain.wading, true); assert.equal(member.terrain.metadata, 2); assert.deepEqual(member.declaration.location, POSITION)
+  assert.equal(member.declaration.mapId, MAP_ID); assert.equal(member.declaration.terrainIdentity, f.terrain.terrainAt(MAP_ID, POSITION).identity)
+  assert.equal(member.terrain.identity, member.declaration.terrainIdentity); member.assertCurrent()
+  assert.equal(server.world.entityManager.dynamicEntities.has(id), false, 'native Dynamic does not enable legacy item simulation')
+  assertClientInventory(server.privateItemResult({ kind: 'inventory', ...server.ownership.actorInventory() }), marker, 9, 4000, id)
+  const fresh = f.create(); await fresh.loadWorld(); fresh.applyCheckpoint(fresh.validateCheckpoint({ ...saved, savedAt: new Date().toISOString() }))
+  const restored = fresh.world.entityManager.entities.get(id), restoredMember = fresh.gold.sourceMember(restored)
+  assert.equal(restored !== born, true, 'fresh world owns its own wet allocation'); assert.equal(restored.base.flags.has('Wading'), true); assert.equal(restored.base.flags.has('Dynamic'), true)
+  assert.equal(restoredMember.declaration.terrainIdentity, member.declaration.terrainIdentity); restoredMember.assertCurrent(); assert.deepEqual(checkpoint(fresh), saved)
+  const encoded = JSON.stringify(server.getSnapshot())
+  assert.equal(encoded.includes(id), false, 'held recreated Gold stays private'); assert.equal(encoded.includes(member.declaration.terrainIdentity), false, 'terrain lineage stays private')
+})
+
+test('startup without terrain can retain and deplete fixed Gold but rejects recreation without partial state', async t => {
+  const f = await setup(t, files => { files.delete('rules/OriginalItemBirthTerrain.json') }), server = f.create(); await server.loadWorld()
+  assertStarter(server); assert.equal(server.originalInventoryRecipeContent === null, true); assert.equal(server.itemBirths === null, true)
+  adjust(server, -400)
+  const before = checkpoint(server), script = server.scripts.engine.snapshot(), pools = poolUsed(server), registry = server.world.entityManager.entities,
+    inventory = server.player.critter.inventory, sector = server.map.getSectorFromLocation(server.player.base.location).entities, count = registry.size
+  assert.throws(() => adjust(server, 7), /Gold birth requires captured SEC tile metadata/)
+  assert.deepEqual(checkpoint(server), before); assert.deepEqual(server.scripts.engine.snapshot(), script); assert.deepEqual(poolUsed(server), pools)
+  assert.equal(server.world.entityManager.entities === registry, true, 'rejected recreation preserves registry'); assert.equal(registry.size, count)
+  assert.equal(server.player.critter.inventory === inventory, true, 'rejected recreation preserves exact inventory')
+  assert.equal(server.map.getSectorFromLocation(server.player.base.location).entities === sector, true, 'rejected recreation preserves sector registry')
+  assert.equal(registry.has('authority:gold:1'), false); assert.equal(server.player.critter.goldId, null); assert.equal(server.gold.amount('0'), 0)
+})
+
+test('terrain without reviewed startup and malformed terrain declarations reject before startup publication', async t => {
+  for (const kind of ['without-startup', 'malformed'] as const) {
+    const f = await setup(t, files => {
+      if (kind === 'without-startup') files.delete('rules/OriginalStartup.json')
+      else files.set('rules/OriginalItemBirthTerrain.json', Buffer.from(JSON.stringify({ format: 'openarcanum-original-item-birth-terrain', version: 1, profile: 'unreviewed', tiles: [] })))
+    }), server = f.create()
+    await assert.rejects(server.start(), /terrain requires.*startup|invalid terrain descriptor/)
+    assert.equal(server.started, false); assert.equal(server.httpServer?.listening ?? false, false); assert.equal(server.world.entityManager.entities.size, 0)
+    assert.equal(server.startingInventory?.snapshot() ?? null, null); assert.equal(server.gold === null, true)
+  }
 })
 test('mutable identification cannot overlap the source-immutable starter suit and rejected binding leaves ownership usable', async t => {
   const f = await setup(t), server = f.create(); await server.loadWorld()
   const { gold, suit } = assertStarter(server), before = checkpoint(server), suitFlags = suit.item.flags, suitSet = suitFlags._set
   assert.throws(() => server.ownership.bindIdentificationProfile((entity: any) => entity === suit ? [] : null), /carried Armor.*identification/)
-  assert.deepEqual(checkpoint(server), before); assert.equal(suit.item.flags, suitFlags); assert.equal(suitFlags._set, suitSet)
+  assert.deepEqual(checkpoint(server), before); assert.equal(suit.item.flags === suitFlags, true, 'suit flags identity'); assert.equal(suitFlags._set === suitSet, true, 'suit flags set identity')
   // Rejection is atomic: the real Gold-only source profile can still bind.
   server.ownership.bindIdentificationProfile((entity: any) => entity === gold ? [] : null)
   const transaction = server.scripts.engine.prepareDraft((draft: any) => server.ownership.identifyItems([gold.sourcePath], draft))
   transaction.commit(); assert.equal(server.ownership.isIdentified(gold.sourcePath), true)
   server.applyCheckpoint(server.validateCheckpoint(server.createCheckpoint()))
-  assert.equal(server.ownership.isIdentified(gold.sourcePath), true); assert.equal(suit.item.flags, suitFlags); assert.equal(suitFlags._set, suitSet)
+  assert.equal(server.ownership.isIdentified(gold.sourcePath), true); assert.equal(suit.item.flags === suitFlags, true, 'restored suit flags identity'); assert.equal(suitFlags._set === suitSet, true, 'restored suit flags set identity')
 })
 test('malformed startup provenance and overlapping candidate Gold grids reject before allocations or world state change', async t => {
   const f = await setup(t), server = f.create(); await server.loadWorld(); assertStarter(server); adjust(server, -400); adjust(server, 7)
@@ -154,13 +223,13 @@ test('malformed startup provenance and overlapping candidate Gold grids reject b
     if (kind === 'extra') bad.originalStartup.quantity = 400
     if (kind === 'grid-overlap') bad.ownership.items.find(row => row.id === server.player.critter.goldId).inventoryLocation = 2
     assert.throws(() => server.validateCheckpoint(bad), error => error instanceof Error && 'code' in error && error.code === 'CHECKPOINT_INVALID', kind)
-    assert.equal(server.world.entityManager.entities, registry); assert.equal(server.player.critter.inventory, inventory)
+    assert.equal(server.world.entityManager.entities === registry, true, 'invalid restore preserves registry'); assert.equal(server.player.critter.inventory === inventory, true, 'invalid restore preserves inventory')
     assert.deepEqual(poolUsed(server), pools); assert.deepEqual(checkpoint(server), before)
   }
 })
 test('source currency insertion reads current authoritative carrying capacity after a legitimate attribute purchase', async t => {
   const f = await setup(t), server = f.create(); await server.loadWorld(); assertStarter(server)
-  const purchased = server.buyAttribute({ version: 7, id: 1, actorId: '0', type: 'buy-attribute', statId: 'strength', expectedRevision: server.revision })
+  const purchased = server.buyAttribute({ version: 27, id: 1, actorId: '0', type: 'buy-attribute', statId: 'strength', expectedRevision: server.revision })
   assert.equal(purchased.ok, true, purchased.message); assert.equal(purchased.result.inventory.carrying.capacity, 4500)
   assertClientInventory(purchased.result.inventory, server.startingInventory.snapshot(), 400, 4500)
   adjust(server, -400)
@@ -186,7 +255,7 @@ test('unsupported live progression and overlapping owned currency opt-ins fail c
 test('owner inventory is private on real sockets and public snapshots expose neither startup marker nor held currency identities', { timeout: 8000 }, async t => {
   const f = await setup(t), server = f.create(), session = await server.start(), { marker } = assertStarter(server)
   const owner = await f.connect(session, 'owner'), observer = await f.connect(session, 'observer')
-  const envelope = { version: 7, id: 1, actorId: '0', type: 'inventory' }
+  const envelope = { version: 27, id: 1, actorId: '0', type: 'inventory' }
   const inventory = await owner.socket.timeout(3000).emitWithAck('authority:command', envelope)
   assert.equal(inventory.ok, true, inventory.message); assert.equal(inventory.result.items.find(row => row.id === marker.goldId).quantity, 400)
   assert.equal(inventory.result.carrying.weight, 40); assert.equal(inventory.result.carrying.capacity, 4000)

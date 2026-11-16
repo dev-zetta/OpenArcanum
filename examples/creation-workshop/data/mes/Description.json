@@ -23,6 +23,18 @@
     {
       "id": "9309",
       "text": "Expedition relic"
+    },
+    {
+      "id": "9313",
+      "text": "Relocation waystone"
+    },
+    {
+      "id": "9314",
+      "text": "Wet clearing waystone"
+    },
+    {
+      "id": "9315",
+      "text": "Dry camp waystone"
     }
   ]
 }

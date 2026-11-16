@@ -17,10 +17,25 @@ const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: scratch, TMP: scratch, 
 // Scratch routing does not constrain anonymous process memory. A command
 // child exhausted host RAM on 2026-10-16; cap JS heaps as well as Linux data
 // allocations below. Descendants inherit both limits, including test workers.
-// Nested npm scripts re-enter this launcher. Keep one effective heap option,
-// replacing inherited alternatives rather than growing NODE_OPTIONS each time.
-env.NODE_OPTIONS = [env.NODE_OPTIONS?.replace(/(?:^|\s)--max[-_]old[-_]space[-_]size(?:=|\s+)\d+(?=\s|$)/g, '').trim(),
-  '--max-old-space-size=2048'].filter(Boolean).join(' ')
+// Nested npm scripts re-enter this launcher. Retain a smaller numeric heap
+// selection and one effective option per selected generation. Token boundaries
+// preserve unrelated quoted options (including preload paths containing spaces).
+const optionTokens = env.NODE_OPTIONS?.match(/(?:[^\s"]+|"(?:\\.|[^"\\])*")+/g) || []
+const retainedOptions: string[] = []
+const heaps = { old: 2048, semi: 8 }
+let semiSelected = false
+for (let index = 0; index < optionTokens.length; index++) {
+  const token = optionTokens[index]!, numeric = /^--max[-_](old|semi)[-_]space[-_]size(?:=(\d+))?$/.exec(token.replaceAll('"', ''))
+  let value = numeric?.[2]
+  if (numeric && value === undefined && /^\d+$/.test(optionTokens[index + 1]?.replaceAll('"', '') || '')) value = optionTokens[++index]!.replaceAll('"', '')
+  if (!numeric || value === undefined) { retainedOptions.push(token); continue }
+  const generation = numeric[1] as 'old' | 'semi', selected = Number(value)
+  if (generation === 'semi') semiSelected = true
+  // Zero asks Node to choose its default; it is not a smaller memory ceiling.
+  if (Number.isSafeInteger(selected) && selected > 0) heaps[generation] = Math.min(heaps[generation], selected)
+}
+env.NODE_OPTIONS = [...retainedOptions, `--max-old-space-size=${heaps.old}`,
+  ...(semiSelected ? [`--max-semi-space-size=${heaps.semi}`] : [])].join(' ')
 // Java does not use TMPDIR for java.io.tmpdir. Quote the complete JVM option
 // so checkouts with spaces work too; preserve other user-supplied options.
 const javaOption = `"-Djava.io.tmpdir=${scratch.replaceAll('\\', '/').replaceAll('"', '\\"')}"`
@@ -51,7 +66,13 @@ if (process.platform === 'linux') {
   // RLIMIT_DATA includes writable anonymous mmap, unlike V8's JS heap limit.
   // Do not use RLIMIT_AS: Node and Java reserve large uncommitted address spaces.
   // Disable core dumps so an allocation failure cannot dump gigabytes to disk.
-  args = ['--data=8589934592:8589934592', '--core=0:0', '--', command, ...args]
+  const inheritedData = /^Max data size\s+(\d+|unlimited)\s+(\d+|unlimited)\s+bytes\s*$/m.exec(fs.readFileSync('/proc/self/limits', 'utf8'))
+  if (!inheritedData) throw new Error('Cannot determine inherited Linux data limits')
+  const dataCeiling = inheritedData.slice(1).reduce((ceiling, value) => value === 'unlimited' ? ceiling :
+    (BigInt(value) < ceiling ? BigInt(value) : ceiling), 8589934592n)
+  // A nested launcher must never raise either inherited bound. Tighten both to
+  // the smallest inherited limit and the project ceiling, including zero.
+  args = [`--data=${dataCeiling}:${dataCeiling}`, '--core=0:0', '--', command, ...args]
   command = limiter
 }
 const child = spawn(command, args, { env, stdio: 'inherit' })

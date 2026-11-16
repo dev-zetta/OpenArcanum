@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {createHash} from 'node:crypto'
-import {parseOriginalMobile, type OriginalObjectRecord, type OriginalFieldValue, type OriginalSparseArray} from './OriginalObject.cjs'
+import {types} from 'node:util'
+import {parseOriginalMobile, ORIGINAL_OBJECT_SCHEMAS, type OriginalObjectRecord, type OriginalFieldValue, type OriginalSparseArray} from './OriginalObject.cjs'
+import {parseOriginalMobileAggregate, type OriginalMobileAggregate} from './OriginalMobileAggregate.cjs'
+import type {OriginalMobileState, OriginalMobileAllocation} from './OriginalMobileState.cjs'
 
 export interface OriginalEntitySource {readonly sourceEntry: string; readonly bytes: Uint8Array}
 export interface OriginalEntityRegion {readonly x: number; readonly y: number; readonly width: number; readonly height: number}
@@ -27,14 +30,26 @@ const own = (value: object, key: string) => Object.hasOwn(value, key)
 const ITEM_TYPES = new Set(['Weapon', 'Ammo', 'Armor', 'Gold', 'Food', 'Scroll', 'Key', 'KeyRing', 'Written', 'Generic'])
 const RUNTIME_TYPES = new Set(['Wall', 'Portal', 'Container', 'Scenery', 'Projectile', 'Weapon', 'Ammo', 'Armor', 'Gold', 'Food', 'Scroll', 'Key', 'KeyRing', 'Written', 'Generic', 'Pc', 'Npc', 'Trap'])
 type Fields = Readonly<Record<string, OriginalFieldValue>>
+const nativeCensuses = new WeakSet<object>()
+const mobileStateCensuses = new WeakMap<object, {state: OriginalMobileState; byRecord: ReadonlyMap<OriginalObjectRecord, OriginalMobileAllocation>; prototypes: ReadonlyMap<number, OriginalObjectRecord>}>()
+// Each native field occupies one physical property slot, including pointer
+// fields. 0040A400 resets each subtype's tail to its shared parent end; flattening
+// the selected schema sections gives exactly that slot order.
+const nativeFieldSlots = Object.freeze(ORIGINAL_OBJECT_SCHEMAS.map(schema => Object.freeze(schema.sections.flatMap(section => section.fields))))
 const RETAINED_REFERENCES = [
   {field: 'CRITTER_ARROWS', component: 'Critter', property: 'arrowsId', targetType: 'Ammo'},
   {field: 'CRITTER_BULLETS', component: 'Critter', property: 'bulletsId', targetType: 'Ammo'},
   {field: 'CRITTER_POWER_CELLS', component: 'Critter', property: 'powerCellsId', targetType: 'Ammo'},
   {field: 'CRITTER_FUEL', component: 'Critter', property: 'fuelId', targetType: 'Ammo'},
   {field: 'NPC_SUBSTITUTE_INVENTORY', component: 'Npc', property: 'substituteInventoryId', targetType: 'Container'},
+  // Native24F0 copies context.weaponId even for non-Weapon parents;2870 has
+  // an explicit non-Weapon branch. The census resolves identity, not wield.
+  {field: 'PROJECTILE_PARENT_WEAPON', component: 'Projectile', property: 'parentWeaponId', targetType: null},
 ] as const
 type RetainedReferenceField = typeof RETAINED_REFERENCES[number]['field']
+function retainedReferenceApplies(type: string, component: typeof RETAINED_REFERENCES[number]['component']): boolean {
+  return component === 'Critter' ? type === 'Pc' || type === 'Npc' : type === component
+}
 const ownerPrefix = (type: string) => type === 'Container' ? 'CONTAINER' : type === 'Npc' || type === 'Pc' ? 'CRITTER' : null
 function mapName(name: string): void {if (!name || /[/\\\x00-\x1f]/.test(name) || name === '.' || name === '..') fail('invalid original map name')}
 function staticContext(context: OriginalStaticContext): void {
@@ -63,8 +78,9 @@ function goldCacheId(fields: Fields): string | null | undefined {
   if (!value || typeof value !== 'object' || value.kind !== 'guid' || typeof value.id !== 'string') fail('invalid CRITTER_GOLD cache identity')
   return (value as {id: string}).id
 }
-/** Cached Ammo and substitute-stock handles are independent references. A
- * copied NPC can legitimately retain a seed-owned Ammo target. */
+/** Non-owning references retain their literal target identity. A copied NPC
+ * can keep seed-owned Ammo; a projectile refers to its originating weapon
+ * without making that weapon its inventory child. */
 function retainedReferenceId(fields: Fields, field: RetainedReferenceField): string | null | undefined {
   if (!own(fields, field)) return undefined
   const value = fields[field]
@@ -76,6 +92,37 @@ export function resolveOriginalEntityFields(record: OriginalObjectRecord, protot
   if (prototype.storage !== 'prototype' || record.prototype !== prototype.prototype || record.typeId !== prototype.typeId || record.type !== prototype.type) fail('instance/prototype identity mismatch')
   // Own-key spread preserves present zero/null/empty arrays; never use truthiness.
   return structuredClone({...prototype.fields, ...record.fields})
+}
+/** Bounded admission for native serialized instances. Native 00408A20 inherits
+ * by 0040CB40's global property-slot index, not by the prototype's field name or
+ * type. We support only complete layouts with the same storage kind at every
+ * slot; shorter layouts and pointer reinterpretation remain unsupported. */
+export function areOriginalNativePrototypeTypesCompatible(instanceTypeId: number, prototypeTypeId: number): boolean {
+  if (!Number.isInteger(instanceTypeId) || !Number.isInteger(prototypeTypeId)) return false
+  const instance = nativeFieldSlots[instanceTypeId], prototype = nativeFieldSlots[prototypeTypeId]
+  return !!instance && !!prototype && instance.length === prototype.length && instance.every((field, index) => field.storage === prototype[index].storage)
+}
+export function resolveOriginalNativeEntityFields(record: OriginalObjectRecord, prototype: OriginalObjectRecord): Fields {
+  const instanceSchema = ORIGINAL_OBJECT_SCHEMAS[record.typeId], prototypeSchema = ORIGINAL_OBJECT_SCHEMAS[prototype.typeId]
+  if (prototype.storage !== 'prototype' || record.prototype !== prototype.prototype ||
+      !instanceSchema || instanceSchema.name !== record.type || !prototypeSchema || prototypeSchema.name !== prototype.type ||
+      prototype.prototypeId.kind !== 'blocked' || prototype.serializedId.kind !== 'prototype' || prototype.serializedId.id !== prototype.prototype ||
+      (record.storage === 'prototype' ? record.prototypeId.kind !== 'blocked' || record.serializedId.kind !== 'prototype' || record.serializedId.id !== record.prototype :
+        record.prototypeId.kind !== 'prototype' || record.prototypeId.id !== record.prototype)) return fail('native instance/prototype identity mismatch')
+  if (!areOriginalNativePrototypeTypesCompatible(record.typeId, prototype.typeId)) return fail('incompatible native instance/prototype storage layout')
+  const requested = nativeFieldSlots[record.typeId], defaults = nativeFieldSlots[prototype.typeId], fields: Record<string, OriginalFieldValue> = {}
+  for (let index = 0; index < requested.length; index++) {
+    if (!own(prototype.fields, defaults[index].name)) return fail(`native prototype lacks physical field ${defaults[index].name}`)
+    fields[requested[index].name] = prototype.fields[defaults[index].name]
+  }
+  const names = new Set(requested.map(field => field.name))
+  for (const name of Object.keys(record.fields)) {
+    if (!names.has(name)) return fail(`native instance has a field outside its schema: ${name}`)
+    fields[name] = record.fields[name]
+  }
+  // Keep zero/null/empty overrides and detach pointer-backed source values.
+  // No foreign prototype component/field names are introduced into the result.
+  return structuredClone(fields)
 }
 export function originalEntityLocation(fields: Fields, context?: OriginalStaticContext): readonly [number, number] | null {
   const location = packedLocation(fields.LOCATION, 'LOCATION')
@@ -175,6 +222,10 @@ function fillNested(doc: OriginalEntityDocument, fields: Fields, name: string, k
 export function projectOriginalEntity(record: OriginalObjectRecord, prototype: OriginalObjectRecord, options: {
   mapName: string; resolveArt: OriginalArtResolver; staticContext?: OriginalStaticContext; prototype?: boolean
 }): OriginalEntityProjection {
+  return projectEntity(record, prototype, options, resolveOriginalEntityFields)
+}
+function projectEntity(record: OriginalObjectRecord, prototype: OriginalObjectRecord, options: Parameters<typeof projectOriginalEntity>[2],
+  resolveFields: typeof resolveOriginalEntityFields): OriginalEntityProjection {
   mapName(options.mapName)
   if (!RUNTIME_TYPES.has(record.type)) fail(`runtime component is unsupported for ${record.type}`)
   const isPrototype = options.prototype === true
@@ -185,7 +236,7 @@ export function projectOriginalEntity(record: OriginalObjectRecord, prototype: O
     const match = record.sourceEntry.match(/(?:^|\/)(\d+)\.sec$/i)
     if (match && BigInt(match[1]) !== BigInt(options.staticContext.sector.x) + (BigInt(options.staticContext.sector.y) << 26n)) fail('static sector context differs from source SEC identity')
   }
-  const fields = resolveOriginalEntityFields(record, prototype), location = originalEntityLocation(fields, options.staticContext)
+  const fields = resolveFields(record, prototype), location = originalEntityLocation(fields, options.staticContext)
   const id = isPrototype ? String(record.prototype) : originalEntityId(record, options.mapName, options.staticContext)
   if (!isPrototype && !location) fail(`selected object ${id} has no source location`)
   const document: OriginalEntityDocument = {Base: {type: record.type, prototype: record.prototype}}
@@ -199,10 +250,14 @@ export function projectOriginalEntity(record: OriginalObjectRecord, prototype: O
   }
   fillNested(document, fields, 'Base', 'health', {HP_PTS: 'points', HP_ADJ: 'adjustment', HP_DAMAGE: 'damage'})
   fillNested(document, fields, 'Critter', 'fatigue', {CRITTER_FATIGUE_PTS: 'points', CRITTER_FATIGUE_ADJ: 'adjustment', CRITTER_FATIGUE_DAMAGE: 'damage'})
+  // Preserve an explicit native null parent on canonical items too. A GUID
+  // still needs the complete region ownership join; never invent its path here.
+  if (ITEM_TYPES.has(record.type) && own(fields, 'ITEM_PARENT') &&
+      (fields.ITEM_PARENT === null || typeof fields.ITEM_PARENT === 'object' && fields.ITEM_PARENT?.kind === 'null')) component(document, 'Item').parent = null
   // Null is a reviewed source state. A nonnull cache needs the complete census,
   // just as inventory/parent relationships do; its raw ID stays in provenance.
   if ((record.type === 'Pc' || record.type === 'Npc') && goldCacheId(fields) === null) component(document, 'Critter').goldId = null
-  for (const reference of RETAINED_REFERENCES) if ((reference.component === 'Critter' ? record.type === 'Pc' || record.type === 'Npc' : record.type === 'Npc') &&
+  for (const reference of RETAINED_REFERENCES) if (retainedReferenceApplies(record.type, reference.component) &&
     retainedReferenceId(fields, reference.field) === null) component(document, reference.component)[reference.property] = null
   fillNested(document, fields, 'Weapon', 'magic', {WEAPON_MAGIC_HIT_ADJ: 'hitAdjustment', WEAPON_MAGIC_SPEED_ADJ: 'speedAdjustment', WEAPON_MAGIC_RANGE_ADJ: 'rangeAdjustment', WEAPON_MAGIC_MIN_STRENGTH_ADJ: 'minStrengthAdjustment', WEAPON_MAGIC_CRIT_HIT_CHANCE: 'criticalHitChance', WEAPON_MAGIC_CRIT_HIT_EFFECT: 'criticalHitEffect', WEAPON_MAGIC_CRIT_MISS_CHANCE: 'criticalMissChance', WEAPON_MAGIC_CRIT_MISS_EFFECT: 'criticalMissEffect'})
   for (const [field, name, key, names] of [
@@ -237,7 +292,9 @@ export function projectOriginalEntity(record: OriginalObjectRecord, prototype: O
     if (key === 'current' && raw !== 0xffffffff) {
       const resolved = options.resolveArt(raw, field, record)
       if (!resolved || typeof resolved !== 'object' || Array.isArray(resolved) || typeof resolved.type !== 'string' || !resolved.type) fail(`source ART resolver returned an invalid ${field} descriptor`)
-      classes[key] = structuredClone(resolved)
+      // Dynamic render selectors may normalize or omit raw identity. Keep the
+      // exact source CURRENT_AID independently of their resource/animation path.
+      classes[key] = {...structuredClone(resolved), rawId: raw}
     }
   }
   if (!isPrototype && !own(classes, 'current')) fail(`selected object ${id} has no resolved current ART`)
@@ -265,6 +322,80 @@ export function parseOriginalMobileCensus(sources: readonly OriginalEntitySource
   return {records, report: {inputCount: sources.length, parsedCount: records.length, complete: failures.length === 0, failures}}
 }
 
+/** One complete native aggregate is one supplier containing N records. Retain
+ * the decoder's actual immutable record references, stream ordinals and byte
+ * spans; never manufacture standalone MOB files or re-encode their headers.
+ * This parsed census is projection input, not an authoritative source proof. */
+export function parseOriginalAggregateMobileCensus(source: OriginalEntitySource): {aggregate: OriginalMobileAggregate; census: OriginalMobileCensus} {
+  if (!source || typeof source !== 'object' || types.isProxy(source) ||
+    ![Object.prototype, null].includes(Object.getPrototypeOf(source)) || Reflect.ownKeys(source).length !== 2) fail('aggregate source requires plain sourceEntry/bytes data')
+  const name = Object.getOwnPropertyDescriptor(source, 'sourceEntry'), payload = Object.getOwnPropertyDescriptor(source, 'bytes')
+  if (!name || !Object.hasOwn(name, 'value') || typeof name.value !== 'string' || !payload || !Object.hasOwn(payload, 'value')) return fail('aggregate source requires plain sourceEntry/bytes data')
+  const aggregate = parseOriginalMobileAggregate(payload.value, name.value)
+  return Object.freeze({aggregate, census: originalAggregateMobileCensus(aggregate)})
+}
+/** Explicit native projection policy over a complete parsed aggregate. This is
+ * a candidate API, not an authority proof: intake independently reparses bytes.
+ * Its private identity tag cannot be selected by a caller's source-profile text. */
+export function originalAggregateMobileCensus(aggregate: OriginalMobileAggregate): OriginalMobileCensus {
+  if (!aggregate || aggregate.format !== 'openarcanum-original-mobile-aggregate' || aggregate.version !== 1 ||
+      !Array.isArray(aggregate.objects) || aggregate.objects.length > ORIGINAL_ENTITY_PROJECTION_LIMITS.maxMobileRecords) return fail('invalid native aggregate census')
+  const census: OriginalMobileCensus = Object.freeze({records: aggregate.objects,
+    report: Object.freeze({inputCount: 1, parsedCount: aggregate.objects.length, complete: true, failures: Object.freeze([])})})
+  nativeCensuses.add(census)
+  return census
+}
+
+/** Projection candidate over separately prepared source-layer views. Original
+ * full records keep their byte identity; effective fields never masquerade as
+ * another parsed MOB. This factory grants no authority proof: source intake
+ * must independently reparse every supplier and rebuild the state. */
+export function originalMobileStateCensus(state: OriginalMobileState): OriginalMobileCensus {
+  if (!state || state.format !== 'openarcanum-original-mobile-state' || state.version !== 1 ||
+      !/^[0-9a-f]{64}$/.test(state.identity) || !Object.isFrozen(state) || !Array.isArray(state.active) ||
+      state.active.length > ORIGINAL_ENTITY_PROJECTION_LIMITS.maxMobileRecords) return fail('invalid mobile state projection candidate')
+  const byRecord = new Map<OriginalObjectRecord, OriginalMobileAllocation>()
+  for (const allocation of state.active) {
+    if (allocation.terminal !== null || allocation.record.storage !== 'mobile' || byRecord.has(allocation.record)) return fail('invalid active mobile allocation')
+    byRecord.set(allocation.record, allocation)
+  }
+  const inputCount = 1 + [state.stages.mobileDifferences, state.stages.mobileDeletions, state.stages.dynamicMobiles].filter(value => value !== null).length
+  const census: OriginalMobileCensus = Object.freeze({records: Object.freeze(state.active.map(row => row.record)),
+    report: Object.freeze({inputCount, parsedCount: state.active.length, complete: true, failures: Object.freeze([])})})
+  nativeCensuses.add(census); mobileStateCensuses.set(census, {state, byRecord, prototypes: new Map(state.prototypes.map(row => [row.prototype, row]))})
+  return census
+}
+function censusFieldResolver(census: OriginalMobileCensus): typeof resolveOriginalEntityFields {
+  const overlay = mobileStateCensuses.get(census)
+  if (!overlay) return nativeCensuses.has(census) ? resolveOriginalNativeEntityFields : resolveOriginalEntityFields
+  return (record, prototype) => {
+    const allocation = overlay.byRecord.get(record)
+    if (!allocation) return resolveOriginalNativeEntityFields(record, prototype)
+    const expected = overlay.prototypes.get(allocation.prototype)
+    if (!expected || prototype.prototype !== expected.prototype || prototype.typeId !== expected.typeId ||
+        prototype.sourceEntry !== expected.sourceEntry || prototype.sourceSha256 !== expected.sourceSha256) return fail('mobile state prototype supplier differs')
+    // These fields are already private, deeply frozen state output. Planning
+    // and projection only read them; cloning a second complete world here
+    // would duplicate the source-layer graph under the diagnostic data cap.
+    return allocation.effectiveFields
+  }
+}
+function withMobileStateProvenance(census: OriginalMobileCensus, record: OriginalObjectRecord, projected: OriginalEntityProjection): OriginalEntityProjection {
+  const overlay = mobileStateCensuses.get(census), allocation = overlay?.byRecord.get(record)
+  if (!overlay || !allocation) return projected
+  return {...projected, provenance: {...projected.provenance, mobileState: {
+    identity: overlay.state.identity, allocationIndex: allocation.index, epoch: allocation.epoch,
+    origin: allocation.origin, presentOwnFields: Object.keys(allocation.ownFields),
+    differences: allocation.differences.map(row => ({ordinal: row.ordinal, source: row.source, sourceSha256: row.sourceSha256,
+      sourceEntry: row.difference.sourceEntry, frameSource: row.difference.source, frameSha256: row.difference.sourceSha256})),
+    // The complete table stays on the immutable state. Expanding inherited
+    // prototype origins into every report row would serialize the same table
+    // thousands of times when writing a real region.
+    latestDifferenceMasks: allocation.latestDifferenceMasks,
+    fieldOriginsSha256: createHash('sha256').update(JSON.stringify(allocation.fieldOrigins)).digest('hex'),
+  }}}
+}
+
 interface PlannedMobile {record: OriginalObjectRecord; prototype: OriginalObjectRecord; fields: Fields; id: string; location: readonly [number, number] | null; relativePath: string | null; parentId: string | null; inventory: {id: string; slot: number}[]; goldCacheId?: string | null; references?: Partial<Record<RetainedReferenceField, string | null>>}
 export interface ReviewedUnlistedOriginalItem {readonly itemId: string; readonly ownerId: string; readonly sourceSha256: string}
 export interface OriginalEntityRegionPlan {readonly mobiles: readonly PlannedMobile[]; readonly selected: readonly PlannedMobile[]; readonly nonSpatialEntities: readonly string[]; readonly reviewedUnlistedItems: readonly ReviewedUnlistedOriginalItem[]; readonly report: Readonly<Record<string, unknown>>}
@@ -275,12 +406,13 @@ export function planOriginalEntityRegion(options: {mapName: string; loadedSector
   const region = options.loadedSectorRegion
   if (![region.x, region.y, region.width, region.height, region.x + region.width, region.y + region.height].every(Number.isSafeInteger) || region.x < 0 || region.y < 0 || region.width < 1 || region.height < 1 || region.width * region.height > ORIGINAL_ENTITY_PROJECTION_LIMITS.maxLoadedSectors) fail('invalid loaded sector rectangle')
   if (!options.census.report.complete) throw new OriginalEntityProjectionError('incomplete mobile census', options.census.report)
+  const resolveFields = censusFieldResolver(options.census)
   const byId = new Map<string, PlannedMobile>(), membership = new Map<string, string>()
   const ownershipIssues: {id: string; relatedId?: string; error: string}[] = []
   const issue = (id: string, error: string, relatedId?: string) => {ownershipIssues.push({id, ...(relatedId ? {relatedId} : {}), error})}
   const inRegion = (location: readonly [number, number] | null) => !!location && location[0] >= region.x * 64 && location[1] >= region.y * 64 && location[0] < (region.x + region.width) * 64 && location[1] < (region.y + region.height) * 64
   for (const record of options.census.records) {
-    const prototype = options.prototypes.get(record.prototype) || fail(`missing original prototype ${record.prototype}`), fields = resolveOriginalEntityFields(record, prototype), location = originalEntityLocation(fields), id = originalEntityId(record, options.mapName)
+    const prototype = options.prototypes.get(record.prototype) || fail(`missing original prototype ${record.prototype}`), fields = resolveFields(record, prototype), location = originalEntityLocation(fields), id = originalEntityId(record, options.mapName)
     if (byId.has(id)) fail(`duplicate original mobile GUID ${id}`)
     const relativePath = location ? `${options.mapName}/Sector/${Math.floor(location[0] / 64)}/${Math.floor(location[1] / 64)}/${record.type}/${id}.json` : null
     byId.set(id, {record, prototype, fields, id, location, relativePath, parentId: null, inventory: []})
@@ -306,6 +438,8 @@ export function planOriginalEntityRegion(options: {mapName: string; loadedSector
     if (!input || Object.keys(input).length !== 3 || !own(input, 'itemId') || !own(input, 'ownerId') || !own(input, 'sourceSha256') ||
       typeof input.itemId !== 'string' || typeof input.ownerId !== 'string' || typeof input.sourceSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(input.sourceSha256) || unlisted.has(input.itemId)) fail('invalid reviewed unlisted inventory declaration')
     const declaration = { ...input }, item = byId.get(declaration.itemId), owner = byId.get(declaration.ownerId), parent = item?.fields.ITEM_PARENT
+    const patched = item && mobileStateCensuses.get(options.census)?.byRecord.get(item.record)
+    if (patched && patched.differences.length !== 0) fail('patched unlisted inventory requires a separate lineage-bound review')
     if (!item || !ITEM_TYPES.has(item.record.type) || !owner || !ownerPrefix(owner.record.type) || item.record.sourceSha256 !== declaration.sourceSha256 ||
       !parent || typeof parent !== 'object' || parent.kind !== 'guid' || parent.id !== declaration.ownerId ||
       !(number(item.fields.FLAGS, 'FLAGS') & 0x1000) || membership.has(item.id) || owner.inventory.some(row => row.id === item.id)) fail('reviewed unlisted inventory source mismatch')
@@ -337,7 +471,7 @@ export function planOriginalEntityRegion(options: {mapName: string; loadedSector
     } catch (error) {issue(mobile.id, error instanceof Error ? error.message : String(error))}
   }
   for (const mobile of byId.values()) for (const reference of RETAINED_REFERENCES) {
-    if (!(reference.component === 'Critter' ? mobile.record.type === 'Pc' || mobile.record.type === 'Npc' : mobile.record.type === 'Npc')) continue
+    if (!retainedReferenceApplies(mobile.record.type, reference.component)) continue
     try {
       const targetId = retainedReferenceId(mobile.fields, reference.field)
       if (targetId === undefined) continue
@@ -345,7 +479,8 @@ export function planOriginalEntityRegion(options: {mapName: string; loadedSector
       references[reference.field] = targetId
       if (targetId === null) continue
       const target = byId.get(targetId)
-      if (!target || target.record.type !== reference.targetType) issue(mobile.id, `missing/non-${reference.targetType} ${reference.field} reference`, targetId)
+      if (!target || reference.targetType !== null && target.record.type !== reference.targetType) issue(mobile.id,
+        `${reference.targetType === null ? 'missing' : `missing/non-${reference.targetType}`} ${reference.field} reference`, targetId)
       // Do not require immediate ownership or infer a replacement from the
       // inventory: native generator copying preserves external cache targets.
     } catch (error) {issue(mobile.id, error instanceof Error ? error.message : String(error))}
@@ -367,12 +502,31 @@ export function planOriginalEntityRegion(options: {mapName: string; loadedSector
   if (blockers.length) throw new OriginalEntityProjectionError('selected inventory closure requires unsupported geometry/loading', report)
   return {mobiles: [...byId.values()], selected: rows, nonSpatialEntities, reviewedUnlistedItems: Object.freeze([...unlisted.values()].map(row => Object.freeze(row))), report}
 }
-export function prepareOriginalEntityRegion(options: {mapName: string; loadedSectorRegion: OriginalEntityRegion; mobileSources: readonly OriginalEntitySource[]; expectedMobileEntries?: readonly string[]; prototypes: ReadonlyMap<number, OriginalObjectRecord>; statics?: readonly {record: OriginalObjectRecord; context: OriginalStaticContext}[]; resolveArt: OriginalArtResolver; includeNonSpatialInventory?: boolean; reviewedUnlistedItems?: readonly ReviewedUnlistedOriginalItem[]}): {
+export interface OriginalEntityRegionCommonOptions {
+  readonly mapName: string
+  readonly loadedSectorRegion: OriginalEntityRegion
+  readonly prototypes: ReadonlyMap<number, OriginalObjectRecord>
+  readonly statics?: readonly {record: OriginalObjectRecord; context: OriginalStaticContext}[]
+  readonly resolveArt: OriginalArtResolver
+  readonly includeNonSpatialInventory?: boolean
+  readonly reviewedUnlistedItems?: readonly ReviewedUnlistedOriginalItem[]
+}
+export interface OriginalEntityRegionOutput {
   files: readonly {relativePath: string; contents: string}[]; entities: readonly OriginalEntityProjection[]; prototypes: readonly OriginalEntityProjection[]; nonSpatialEntities: readonly string[]; bindings: {format: 'openarcanum-script-bindings'; version: 1; objects: Record<string, Readonly<Record<string, OriginalScriptSlot>>>}; report: Readonly<Record<string, unknown>>
-} {
-  const census = parseOriginalMobileCensus(options.mobileSources, options.expectedMobileEntries), plan = planOriginalEntityRegion({...options, census}), entities: OriginalEntityProjection[] = []
+}
+/** Existing editor-MOB entry point retains its complete sorted source parse. */
+export function prepareOriginalEntityRegion(options: OriginalEntityRegionCommonOptions & {mobileSources: readonly OriginalEntitySource[]; expectedMobileEntries?: readonly string[]}): OriginalEntityRegionOutput {
+  const census = parseOriginalMobileCensus(options.mobileSources, options.expectedMobileEntries)
+  return prepareOriginalEntityRegionFromCensus({...options, census})
+}
+/** Shared relationship/region projection over a complete already parsed census.
+ * The caller chooses its source parser; authority proofs independently reparse
+ * original suppliers rather than trusting this editable metadata input. */
+export function prepareOriginalEntityRegionFromCensus(options: OriginalEntityRegionCommonOptions & {census: OriginalMobileCensus}): OriginalEntityRegionOutput {
+  const plan = planOriginalEntityRegion(options), entities: OriginalEntityProjection[] = []
+  const resolveFields = censusFieldResolver(options.census)
   for (const mobile of plan.selected) {
-    const projected = projectOriginalEntity(mobile.record, mobile.prototype, options), prefix = ownerPrefix(mobile.record.type)
+    const projected = withMobileStateProvenance(options.census, mobile.record, projectEntity(mobile.record, mobile.prototype, options, resolveFields)), prefix = ownerPrefix(mobile.record.type)
     if (prefix) component(projected.document, prefix === 'CRITTER' ? 'Critter' : 'Container').inventory = mobile.inventory.map(row => ({id: plan.mobiles.find(item => item.id === row.id)!.relativePath!, slot: row.slot}))
     if (own(mobile, 'goldCacheId')) component(projected.document, 'Critter').goldId = mobile.goldCacheId === null ? null : plan.mobiles.find(row => row.id === mobile.goldCacheId)!.relativePath!
     for (const reference of RETAINED_REFERENCES) if (mobile.references && own(mobile.references, reference.field)) {
@@ -386,13 +540,13 @@ export function prepareOriginalEntityRegion(options: {mapName: string; loadedSec
   }
   for (const item of options.statics || []) {
     const prototype = options.prototypes.get(item.record.prototype) || fail(`missing static prototype ${item.record.prototype}`)
-    const projected = projectOriginalEntity(item.record, prototype, {...options, staticContext: item.context}), location = projected.document.Base.location as number[]
+    const projected = projectEntity(item.record, prototype, {...options, staticContext: item.context}, resolveFields), location = projected.document.Base.location as number[]
     const r = options.loadedSectorRegion
     if (location[0] < r.x * 64 || location[1] < r.y * 64 || location[0] >= (r.x + r.width) * 64 || location[1] >= (r.y + r.height) * 64) fail('selected static is outside declared region')
     entities.push(projected)
   }
   const seen = new Set<string>(), usedPrototypes = new Set(entities.map(row => number(row.document.Base.prototype, 'prototype')))
-  const prototypes = [...usedPrototypes].sort((a, b) => a - b).map(id => {const record = options.prototypes.get(id)!; return projectOriginalEntity(record, record, {...options, prototype: true})})
+  const prototypes = [...usedPrototypes].sort((a, b) => a - b).map(id => {const record = options.prototypes.get(id)!; return projectEntity(record, record, {...options, prototype: true}, resolveFields)})
   const files = [...entities, ...prototypes].sort((a, b) => compare(a.relativePath, b.relativePath)).map(row => {
     if (seen.has(row.id) || seen.has(row.relativePath)) fail(`duplicate projected identity/path ${row.relativePath}`)
     seen.add(row.id); seen.add(row.relativePath); return {relativePath: row.relativePath, contents: JSON.stringify(row.document, null, 2) + '\n'}

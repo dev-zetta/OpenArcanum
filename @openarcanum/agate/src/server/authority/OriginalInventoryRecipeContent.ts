@@ -14,10 +14,12 @@ import { captureOriginalItemIdentification } from './OriginalItemIdentification'
 
 export interface OriginalInventoryRecipeFile { readonly path: string; readonly sha256: string }
 export interface OriginalInventoryRecipeDocument {
-  readonly format: 'openarcanum-original-inventory-recipe-content'; readonly version: 1
+  readonly format: 'openarcanum-original-inventory-recipe-content'; readonly version: 1 | 2 | 3
   readonly profile: 'original-inventory-recipes-v1'; readonly sourceProfile: 'installed-inventory-ascii-v1'
   readonly recipes: { readonly source: OriginalInventoryRecipeFile; readonly buySource: OriginalInventoryRecipeFile; readonly selectedIds: readonly number[] }
   readonly prototypes: readonly { readonly basicPrototypeId: number; readonly prototypeId: number; readonly source: OriginalInventoryRecipeFile; readonly facts: OriginalInventoryRecipeFile }[]
+  /** Explicit byte-backed creation templates outside the selected stock recipe. */
+  readonly birthOnlyPrototypes?: readonly number[]
   readonly visualSources: {
     readonly itemGround: OriginalInventoryRecipeFile; readonly itemInventory: OriginalInventoryRecipeFile
     readonly itemPaper: OriginalInventoryRecipeFile; readonly itemSchematic: OriginalInventoryRecipeFile
@@ -37,6 +39,12 @@ export interface OriginalInventoryRecipeArt {
   readonly rotation: number; readonly frame: number; readonly palette: number; readonly width: number; readonly height: number
   readonly provenance: Readonly<Record<string, unknown>>
 }
+/**0043D690/0043D5A0/0043D600 item branch: maximum=points+adjustment,
+ * current=maximum-damage, without clamping. This contains source facts only. */
+export interface OriginalMerchantItemSaleSource {
+  readonly currentAid: number; readonly hpPoints: number; readonly hpAdjustment: number; readonly hpDamage: number
+  readonly hpMaximum: number; readonly hpCurrent: number
+}
 export interface OriginalInventoryRecipeTemplate {
   readonly contentIdentity: string; readonly basicPrototypeId: number; readonly prototypeId: number; readonly type: OriginalInventoryItemType
   readonly sourceSha256: string; readonly sourceEntry: string; readonly sourceRecord: OriginalObjectRecord
@@ -46,9 +54,10 @@ export interface OriginalInventoryRecipeTemplate {
    * supply additional components or serialized properties from stale JSON. */
   readonly sourceRaw: RawEntityDocument
   readonly slots: Readonly<Record<string, OriginalCopiedScriptSlot>>; readonly sourceFlags: readonly string[]
-  readonly attachmentProof: Readonly<{ kind: 'native-null'; sourceSpan: Readonly<{ offset: number; length: number; presence?: 0 | 1 }> }>
+  readonly attachmentProof: Readonly<{ kind: 'native-null' | 'native-array'; sourceSpan: Readonly<{ offset: number; length: number; presence?: 0 | 1 }> }>
   readonly groundArt: OriginalInventoryRecipeArt; readonly inventoryArt: OriginalInventoryRecipeArt; readonly footprint: OriginalInventoryFootprint
   readonly weight: Readonly<{ base: number; magicAdjustment: number }>; readonly barter: OriginalBarterItemFacts
+  readonly sale: OriginalMerchantItemSaleSource
 }
 export interface OriginalInventoryRecipeContent {
   readonly profile: 'original-inventory-recipes-v1'; readonly sourceProfile: 'installed-inventory-ascii-v1'; readonly identity: string
@@ -70,6 +79,13 @@ function fail(detail: string): never { throw Object.assign(new Error(`Original i
 function check(value: unknown, detail: string): asserts value { if (!value) fail(detail) }
 function freeze<T>(value: T): T { if (value && typeof value === 'object') { for (const child of Object.values(value)) freeze(child); Object.freeze(value) }; return value }
 function int(fields: Readonly<Record<string, OriginalFieldValue>>, key: string): number { const value = fields[key]; check(integer(value), `explicit native ${key} is required`); return value }
+function itemSale(fields: Readonly<Record<string, OriginalFieldValue>>): OriginalMerchantItemSaleSource {
+  const hpPoints = int(fields, 'HP_PTS'), hpAdjustment = int(fields, 'HP_ADJ'), hpDamage = int(fields, 'HP_DAMAGE'), hpMaximum = hpPoints + hpAdjustment, hpCurrent = hpMaximum - hpDamage
+  // Reject native signed overflow explicitly; do not clamp zero/negative HP or
+  // confuse the separate CURRENT_AID destroyed selector with a tombstone flag.
+  check(integer(hpMaximum) && integer(hpCurrent), 'source item HP arithmetic overflows signed int32')
+  return { currentAid: int(fields, 'CURRENT_AID') >>> 0, hpPoints, hpAdjustment, hpDamage, hpMaximum, hpCurrent }
+}
 function component(raw: RawEntityDocument, key: string): Record<string, unknown> { const value = raw[key]; check(record(value), `missing complete ${key} projection`); return value }
 // Original EXE 00468610 and tables005B37FC/005B384C, bound by the private
 // installed-recipe census. This first profile contains precisely these families.
@@ -118,12 +134,15 @@ export function originalInventoryRecipe(content: OriginalInventoryRecipeContent,
  * or generated-looking identity receives ownership/birth permission here. */
 export async function loadOriginalInventoryRecipes(value: unknown, reader: OriginalInventoryRecipeReader): Promise<OriginalInventoryRecipeContent | null> {
   if (value === null || value === undefined) return null
-  check(exact(value, ['format', 'version', 'profile', 'sourceProfile', 'recipes', 'prototypes', 'visualSources']) && value.format === 'openarcanum-original-inventory-recipe-content' && value.version === 1 && value.profile === 'original-inventory-recipes-v1' && value.sourceProfile === 'installed-inventory-ascii-v1' &&
+  const extras = record(value) && (value.version === 2 || value.version === 3) ? value.birthOnlyPrototypes : []
+  check(Array.isArray(extras) && extras.length <= 128 && extras.every(id => integer(id, 1) && basicRange(id)) && new Set(extras).size === extras.length, 'invalid birth-only prototype selection')
+  check(exact(value, ['format', 'version', 'profile', 'sourceProfile', 'recipes', 'prototypes', 'visualSources', ...(record(value) && (value.version === 2 || value.version === 3) ? ['birthOnlyPrototypes'] : [])]) && value.format === 'openarcanum-original-inventory-recipe-content' && (value.version === 1 || value.version === 2 || value.version === 3) && value.profile === 'original-inventory-recipes-v1' && value.sourceProfile === 'installed-inventory-ascii-v1' &&
     exact(value.recipes, ['source', 'buySource', 'selectedIds']) && file(value.recipes.source) && file(value.recipes.buySource) && isDeepStrictEqual(value.recipes.selectedIds, [5]) &&
-    Array.isArray(value.prototypes) && value.prototypes.length === 39 && value.prototypes.every(row => exact(row, ['basicPrototypeId', 'prototypeId', 'source', 'facts']) && integer(row.basicPrototypeId, 1) && integer(row.prototypeId, 1) && file(row.source) && file(row.facts)) &&
+    Array.isArray(value.prototypes) && value.prototypes.length === 39 + extras.length && value.prototypes.every(row => exact(row, ['basicPrototypeId', 'prototypeId', 'source', 'facts']) && integer(row.basicPrototypeId, 1) && integer(row.prototypeId, 1) && file(row.source) && file(row.facts)) &&
     exact(value.visualSources, ['itemGround', 'itemInventory', 'itemPaper', 'itemSchematic', 'arts']) && file(value.visualSources.itemGround) && file(value.visualSources.itemInventory) && file(value.visualSources.itemPaper) && file(value.visualSources.itemSchematic) &&
-    Array.isArray(value.visualSources.arts) && value.visualSources.arts.length > 0 && value.visualSources.arts.length <= 156 && value.visualSources.arts.every(row => exact(row, ['rawId', 'sourceEntry', 'file']) && integer(row.rawId, 0, 0xffffffff) && path(row.sourceEntry) && file(row.file)), 'invalid descriptor or unsupported selected profile')
+    Array.isArray(value.visualSources.arts) && value.visualSources.arts.length > 0 && value.visualSources.arts.length <= 4*(39+extras.length) && value.visualSources.arts.every(row => exact(row, ['rawId', 'sourceEntry', 'file']) && integer(row.rawId, 0, 0xffffffff) && path(row.sourceEntry) && file(row.file)), 'invalid descriptor or unsupported selected profile')
   const d = structuredClone(value) as unknown as OriginalInventoryRecipeDocument
+  const birthOnly=[...extras].sort((a,b)=>a-b)
   check(reader && typeof reader.readBytes === 'function' && typeof reader.readJson === 'function', 'source byte/JSON readers are required')
   const readBytes = reader.readBytes.bind(reader), readJson = reader.readJson.bind(reader), captured = new Map<string, { hash: string; bytes: Buffer }>(); let totalBytes = 0
   const bytes = async (ref: OriginalInventoryRecipeFile, maximum = 4 * 1024 * 1024): Promise<Buffer> => {
@@ -157,9 +176,11 @@ export async function loadOriginalInventoryRecipes(value: unknown, reader: Origi
     const facts = await json(row.facts); check(record(facts) && path(facts.sourceEntry) && /^proto\/\d{6}[^/]*\.pro$/i.test(facts.sourceEntry) && Number(/^proto\/(\d{6})/i.exec(facts.sourceEntry)![1]) === row.prototypeId, 'invalid native prototype source identity')
     const native = parseOriginalPrototype(await bytes(row.source), facts.sourceEntry), limits = ranges[native.type as keyof typeof ranges]
     check(native.prototype === row.prototypeId && isDeepStrictEqual(native, facts) && limits && row.basicPrototypeId >= limits[0] && row.basicPrototypeId < limits[1], 'complete native prototype bytes/facts/type differ')
-    // These39 reviewed prototype sources have native null attachments. Do not
-    // infer this policy for another source recipe or silently remove its hooks.
-    check(native.fields.SCRIPTS_IDX === null && native.fields.ITEM_PARENT === null, 'selected profile requires native null script attachments and parent')
+    // Version3 retains the complete native header array for explicit birth-only
+    // templates. Stock recipe5 and older descriptors keep their null policy.
+    // Never erase hooks to make a prototype fit a creation profile.
+    const nativeAttachments = d.version === 3 && birthOnly.includes(row.basicPrototypeId)
+    check((nativeAttachments || native.fields.SCRIPTS_IDX === null) && native.fields.ITEM_PARENT === null, 'selected profile requires native null script attachments and parent')
     const groundId = int(native.fields, 'CURRENT_AID') >>> 0, inventoryId = int(native.fields, 'ITEM_INV_AID') >>> 0
     check(groundId >>> 28 === 6 && (groundId >>> 12 & 3) === 0 && inventoryId >>> 28 === 6 && (inventoryId >>> 12 & 3) === 1, 'native ground/inventory ART roles differ')
     const groundArt = artFor(groundId), inventoryArt = artFor(inventoryId)
@@ -175,18 +196,19 @@ export async function loadOriginalInventoryRecipes(value: unknown, reader: Origi
     // cannot provide a nonnull parent or pose through ordinary inheritance.
     component(raw, 'Item').parent = null
     if (native.fields.LOCATION === null) component(raw, 'Base').location = [0, 0]
-    check(Array.isArray(component(raw, 'Base').location) && Array.isArray(component(raw, 'Base').offset) && Object.keys(projected.scriptSlots).length === 0, 'incomplete native template pose/attachments')
+    check(Array.isArray(component(raw, 'Base').location) && Array.isArray(component(raw, 'Base').offset) && (nativeAttachments || Object.keys(projected.scriptSlots).length === 0), 'incomplete native template pose/attachments')
     const sourceFlags = captureOriginalItemIdentification(component(raw, 'Item').flags as string[]).sourceFlags, span = native.fieldSpans.SCRIPTS_IDX; check(span, 'missing native attachment source span')
-    templates.push({ basicPrototypeId: row.basicPrototypeId, prototypeId: row.prototypeId, type: native.type as OriginalInventoryItemType, sourceSha256: native.sourceSha256, sourceEntry: native.sourceEntry, sourceRecord: native, fields: native.fields, sourceRaw: raw, slots: projected.scriptSlots, sourceFlags, attachmentProof: { kind: 'native-null', sourceSpan: span }, groundArt: groundArt.proof, inventoryArt: inventoryArt.proof, footprint: originalInventoryFootprint(inventoryArt.proof),
-      weight: { base: int(native.fields, 'ITEM_WEIGHT'), magicAdjustment: int(native.fields, 'ITEM_MAGIC_WEIGHT_ADJ') }, barter: { type: native.typeId, magicTechComplexity: int(native.fields, 'ITEM_MAGIC_TECH_COMPLEXITY'), itemFlags: int(native.fields, 'ITEM_FLAGS') >>> 0, worth: int(native.fields, 'ITEM_WORTH'), inventoryLocation: int(native.fields, 'ITEM_INV_LOCATION') } })
+    templates.push({ basicPrototypeId: row.basicPrototypeId, prototypeId: row.prototypeId, type: native.type as OriginalInventoryItemType, sourceSha256: native.sourceSha256, sourceEntry: native.sourceEntry, sourceRecord: native, fields: native.fields, sourceRaw: raw, slots: projected.scriptSlots, sourceFlags, attachmentProof: { kind: native.fields.SCRIPTS_IDX === null ? 'native-null' : 'native-array', sourceSpan: span }, groundArt: groundArt.proof, inventoryArt: inventoryArt.proof, footprint: originalInventoryFootprint(inventoryArt.proof),
+      weight: { base: int(native.fields, 'ITEM_WEIGHT'), magicAdjustment: int(native.fields, 'ITEM_MAGIC_WEIGHT_ADJ') }, barter: { type: native.typeId, magicTechComplexity: int(native.fields, 'ITEM_MAGIC_TECH_COMPLEXITY'), itemFlags: int(native.fields, 'ITEM_FLAGS') >>> 0, worth: int(native.fields, 'ITEM_WORTH'), inventoryLocation: int(native.fields, 'ITEM_INV_LOCATION') }, sale: itemSale(native.fields) })
     byBasic.set(row.basicPrototypeId, native); serialized.add(row.prototypeId)
   }
   const selected = source.rows.find(row => row.id === 5); check(selected, 'missing selected recipe5')
   const recipe = parseOriginalInventorySourceRow(selected, { sourceEntry: source.sourceEntry, validateBasicPrototype: basicRange, validateResolvedPrototype: id => byBasic.has(id) })
   const usedPrototypes = new Set(recipe.entries.map(row => row.prototype))
-  check(recipe.entries.length === 46 && usedPrototypes.size === 39 && usedPrototypes.size === byBasic.size && [...byBasic.keys()].every(id => usedPrototypes.has(id)) && usedArts.size === arts.size, 'incomplete or unused selected recipe/prototype/ART closure')
+  check(recipe.entries.length === 46 && usedPrototypes.size === 39 && birthOnly.every(id => !usedPrototypes.has(id) && byBasic.has(id)) &&
+    byBasic.size === usedPrototypes.size + birthOnly.length && [...byBasic.keys()].every(id => usedPrototypes.has(id) || birthOnly.includes(id)) && usedArts.size === arts.size, 'incomplete or unused selected recipe/birth/prototype/ART closure')
   const sourceHashes = Object.fromEntries([...captured].sort(([a], [b]) => order(a, b)).map(([name, value]) => [name, value.hash]))
-  const identity = hash(JSON.stringify([d.profile, d.sourceProfile, sourceHashes, recipe]))
+  const identity = hash(JSON.stringify([d.profile, d.sourceProfile, sourceHashes, recipe, ...(d.version === 2 || d.version === 3 ? [{birthOnlyPrototypes: birthOnly}] : []), ...(d.version === 3 ? ['native-item-attachments-v1'] : [])]))
   const capturedTemplates = templates.sort((a, b) => a.basicPrototypeId - b.basicPrototypeId).map(row => freeze({ ...row, contentIdentity: identity }))
   const result = freeze<OriginalInventoryRecipeContent>({ profile: d.profile, sourceProfile: d.sourceProfile, identity, source, buySource, recipes: [recipe], templates: capturedTemplates, sourceHashes })
   brandedContents.add(result); for (const template of capturedTemplates) brandedTemplates.set(template, result); return result

@@ -4,20 +4,21 @@ const { before, test } = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const path = require('node:path') as typeof import('node:path')
 const os = require('node:os') as typeof import('node:os')
-const Module = require('node:module') as typeof import('node:module')
+const Module = require('node:module') as typeof import('node:module') & {_nodeModulePaths(root:string):string[]}
 const { io } = require('socket.io-client') as typeof import('socket.io-client')
 const { generate, MAP_ID, ARMORY_ID, SWORD_ID, AXE_ID, ARMOR_ID, SHIELD_ID } = require('../../../examples/inventory-workshop/generate.cts')
 const root = path.resolve(__dirname, '../../..')
+let protocol:number,rules:string
 let make: typeof import('../dist-types/server/authority/AuthorityServer').createAuthorityServer
 before(async () => {
   const { build } = await import('esbuild')
-  const bundle = await build({ stdin: { contents: "export { createAuthorityServer } from './server/authority/AuthorityServer.ts';",
+  const bundle = await build({ stdin: { contents: "export { createAuthorityServer } from './server/authority/AuthorityServer.ts'; export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol'; export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity';",
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'equipment-network-tests.ts' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: { '.glsl': 'text' } })
-  const compiled = new Module(__filename + '.bundle.cjs', module)
+  const compiled = new Module(__filename + '.bundle.cjs', module) as InstanceType<typeof Module> & {_compile(text:string,file:string):void}
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
-  compiled._compile(bundle.outputFiles[0].text, compiled.filename); make = compiled.exports.createAuthorityServer
+  compiled._compile(bundle.outputFiles[0].text, compiled.filename); make = compiled.exports.createAuthorityServer; protocol=compiled.exports.AUTHORITY_PROTOCOL_VERSION; rules=compiled.exports.CHECKPOINT_RULES_VERSION
 })
 
 async function fixture(t: import('node:test').TestContext) {
@@ -33,19 +34,19 @@ async function fixture(t: import('node:test').TestContext) {
     clearInterval(server.timer); server.timer = null
     const observed: unknown[] = []
     async function connect(role: 'owner' | 'observer') {
-      const client = io(session.url, { auth: { version: 7, token: role === 'owner' ? session.ownerToken : session.observerToken },
+      const client = io(session.url, { auth: { version: protocol, token: role === 'owner' ? session.ownerToken : session.observerToken },
         transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true })
       clients.push(client)
       if (role === 'observer') client.on('authority:snapshot', value => observed.push(value))
       await new Promise<void>((resolve, reject) => { client.once('connect', resolve); client.once('connect_error', reject); client.connect() })
-      const joined = await client.timeout(3000).emitWithAck('authority:join', { version: 7 })
+      const joined = await client.timeout(3000).emitWithAck('authority:join', { version: protocol })
       assert.equal(joined.ok, true)
       return client
     }
     const owner = await connect('owner'), observer = await connect('observer')
     let id = 0
     const command = (type: string, fields: object = {}, client = owner) => client.timeout(3000).emitWithAck('authority:command',
-      { version: 7, id: ++id, actorId: '0', type, ...fields })
+      { version: protocol, id: ++id, actorId: '0', type, ...fields })
     const change = (type: string, fields: object = {}, client = owner) => command(type, { expectedRevision: server.revision, ...fields }, client)
     const approach = async () => {
       const result = await command('use', { targetId: ARMORY_ID })
@@ -159,8 +160,8 @@ test('equipment checkpoints restore across fresh hosts and reject loadouts contr
   await f.change('combat-mode', { enabled: true })
   assert.equal((await f.command('save')).ok, true)
   const document = JSON.parse(await fs.readFile(context.checkpointPath, 'utf8'))
-  assert.equal(document.version, 29)
-  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-v36')
+  assert.equal(document.version, 78)
+  assert.equal(document.rulesVersion, rules)
   const equipment = f.server.equipment.view(), ownership = f.server.ownership.checkpointStates(), appearance = pose(f.server)
   await f.server.stop()
   const fresh = await context.start()
@@ -182,14 +183,14 @@ test('equipment checkpoints restore across fresh hosts and reject loadouts contr
       armory.items.push({ ...axe, slot: 0 }); armory.inventoryIndex++
       value.ownership.items.find(row => row.id === AXE_ID).parent = ARMORY_ID
     },
-    value => { value.version = 11 },
+    value => { value.version = 12 },
   ]) {
     const invalid = structuredClone(document); alter(invalid)
     await fs.writeFile(context.checkpointPath, JSON.stringify(invalid))
     const before = preserved(fresh.server)
     const ack = await fresh.command('load')
     assert.equal(ack.ok, false)
-    assert.equal(ack.code, invalid.version === 11 ? 'CHECKPOINT_INCOMPATIBLE' : 'CHECKPOINT_INVALID')
+    assert.equal(ack.code, invalid.version === 12 ? 'CHECKPOINT_INCOMPATIBLE' : 'CHECKPOINT_INVALID')
     // The failed operation publishes its status, but never applies candidate gameplay state.
     const expected = JSON.parse(before); expected.revision = fresh.server.revision
     assert.equal(preserved(fresh.server), JSON.stringify(expected))

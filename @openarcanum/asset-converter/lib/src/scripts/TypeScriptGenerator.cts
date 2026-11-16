@@ -2,7 +2,7 @@ import type { OriginalScript, ScriptOperation, ScriptOperand } from './BinaryScr
 import { identifier, resolveLocalAliases, type ReviewedAliases, type SharedSymbolCatalog, type SymbolKind } from './SharedSymbolCatalog.cjs'
 
 export interface GeneratedScript {filename: string; text: string; operations: {actions: string[]; conditions: string[]}; diagnostics: string[]}
-export const GENERATOR_VERSION = 3
+export const GENERATOR_VERSION = 4
 /** Named continuations preserve arbitrary original entry lines without a PC
  * switch or recursive execution. The SDK trampoline bounds instruction count. */
 export function emitScript(script: OriginalScript, catalog: SharedSymbolCatalog, reviewed: ReviewedAliases = {}): GeneratedScript {
@@ -52,6 +52,9 @@ export function emitScript(script: OriginalScript, catalog: SharedSymbolCatalog,
       else { jump = 'flow.skipDefault()'; diagnostics.push(`Line${line}: jump outside original rows (${value.value}) returns skipDefault`) }
       return [...lines, `${indent}return ${jump}`]
     }
+    if (operation.name === 'loopFor') return [...lines, `${indent}return ctx.game.loopFor(() => ${operand(operation.operands[0])})`]
+    if (operation.name === 'loopEnd') return [...lines, `${indent}return ctx.game.loopEnd()`]
+    if (operation.name === 'loopBreak') return [...lines, `${indent}return ctx.game.loopBreak()`]
     if (operation.name !== 'doNothing') {
       const args = operation.operands.map(operand)
       if (['globalFlag', 'setGlobalFlag', 'clearGlobalFlag'].includes(operation.name) && operation.operands[0]?.type === 3) args[0] = alias('flags', operation.operands[0].value)
@@ -93,7 +96,10 @@ export function emitScript(script: OriginalScript, catalog: SharedSymbolCatalog,
   lines.push('export default defineScript({', '  apiVersion: 1,', `  id: ${JSON.stringify(`arcanum:${script.id}`)},`,
     `  name: ${JSON.stringify(script.name)},`, "  realm: 'server',",
     `  template: { flags: ${script.header.flags}, counters: [${[0, 1, 2, 3].map(index => (script.header.counters >>> (index * 8)) & 255).join(', ')}] },`,
-    `  scriptFlags: ${script.fileFlags},`, '  entryPoints: {',
+    `  scriptFlags: ${script.fileFlags},`,
+    ...(script.rows.some(row => [row.action.code, row.otherwise.code].some(code => code === 18 || code === 19 || code === 20))
+      ? [`  loopFlow: { version: 1, rows: ${JSON.stringify(script.rows.map(row => ({condition: row.condition.code, action: row.action.code, otherwise: row.otherwise.code}))) } },`] : []),
+    '  entryPoints: {',
     ...functions.map((name, line) => `    ${line}: ${name},`),
     ...(!functions.length ? [`    0: ${prefix}_empty,`] : []), '  }', '})', '')
   return {filename: `${String(script.id).padStart(5, '0')}_${prefix}.ts`, text: lines.join('\n'),

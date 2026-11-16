@@ -1,0 +1,18 @@
+{
+  "format": "openarcanum-script-bindings",
+  "version": 1,
+  "objects": {
+    "Combat workshop/Sector/0/0/Scenery/owned-combat-recovery.json": {
+      "1": {
+        "scriptId": "combat:recovery-station",
+        "flags": 0,
+        "counters": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  }
+}

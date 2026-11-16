@@ -3,8 +3,12 @@ import type {WebContents} from 'electron'
 
 const { setTimeout: delay } = require('node:timers/promises') as typeof import('node:timers/promises')
 const { io } = require('socket.io-client') as typeof import('socket.io-client')
+const { runNativeContainerWorkshopSlice } = require('./native-container-workshop-smoke.cts')
+const { runGroundOrderWorkshopSlice } = require('./ground-order-workshop-smoke.cts')
+const {runExamineWorkshopSlice} = require('./examine-workshop-smoke.cts')
+const {runTownmapNotesWorkshopSlice} = require('./townmap-notes-workshop-smoke.cts')
 const { TOKEN_LABEL, KEY_BOX_ID, KEY_ID, LOCKED_DOOR_ID, LOCKED_BOX_ID, PRIZE_ID, PRIZE_LABEL,
-  GROUND_ITEM_ID, GROUND_ITEM_LABEL, RECYCLER_ID, NPC_ID, QUEST_ID, QUEST_TITLE,
+  GROUND_ITEM_ID, GROUND_ITEM_LABEL, SECOND_GROUND_ITEM_ID, RECYCLER_ID, NPC_ID, QUEST_ID, QUEST_TITLE,
   QUEST_EXPERIENCE_REWARD, BALLAST_BOX_ID, BALLAST_ID, BALLAST_LABEL, BALLAST_WEIGHT } = require('../examples/inventory-workshop/generate.cts')
 const MAP = 'Inventory workshop'
 const BOX = `${MAP}/Sector/0/0/Container/owned-workshop-box.json`
@@ -13,12 +17,15 @@ const DOOR = `${MAP}/Sector/0/0/Portal/owned-workshop-door.json`
 
 // All content in this scenario is bundled, authored source and generated art.
 // It deliberately exercises the same client/authority as the private Bates map.
-async function runWorkshopSmoke(contents, { timeout = 60000, testInput = false } = {}) {
+async function runWorkshopSmoke(contents, { timeout = 60000, testInput = false, containerOnly = false } = {}) {
   const started = Date.now(), snapshots = []
   // Renderer evaluation results are the dynamic payload returned by Electron's API.
   const report: Record<string, Awaited<ReturnType<WebContents['executeJavaScript']>>> = { moduleId: 'inventory-workshop', ok: false, nativeInput: testInput }
   let observer
   const check = (condition, message) => { if (!condition) throw new Error(message) }
+  const floorItem = (state, id = GROUND_ITEM_ID) => state.game.authority.groundItems.find(item => item.id === id)
+  const floorArt = (state, id = GROUND_ITEM_ID) => state.groundRendered.find(item => item.id === id)
+  const secondPebblePresent = state => JSON.stringify(floorItem(state, SECOND_GROUND_ITEM_ID)?.location) === '[5,7]'
   async function evaluate(source) {
     let timer
     try {
@@ -34,13 +41,34 @@ async function runWorkshopSmoke(contents, { timeout = 60000, testInput = false }
     const client = globalThis.AGate?._engine?.client;
     return { status: document.querySelector('[data-runtime-state]')?.getAttribute('data-runtime-state'),
       error: document.querySelector('[role="alert"]')?.textContent || null,
+      startAvailable: !!document.querySelector('[data-action="start-game"]:not(:disabled)'),
+      startupText: document.querySelector('[data-runtime-status]')?.textContent?.trim().slice(0,1200) || null,
       game: client?.getDevelopmentState() || null,
+      frameDiagnostics: client?.scene ? {
+        stopped:client.scene.stopped,error:client.scene.error,frameRequest:client.scene.frameRequest,
+        stats:client.scene.stats,rendererReady:client.scene.renderer?.isReady,
+        viewportPaused:client.scene.renderer?.viewport?.pause,
+        forcedHitArea:!!client.scene.renderer?.viewport?.forceHitArea,
+        visibility:document.visibilityState,hidden:document.hidden,
+        globalIsWindow:globalThis.global===window,
+        rafIsWindow:globalThis.global?.requestAnimationFrame===window.requestAnimationFrame
+      }:null,
       actorSource: client?.player?.sourcePath,
       actorInventory: client?.player?.critter?.inventory,
       legacyStats: client?.player?.critter?.stats ?? null,
       characterPending: !!client?.characterRequest,
       nextCommandId: client?.authority?.nextId,
       itemLifecycle: client?.authorityState?.itemLifecycle,
+      nativeContainers: client?.authorityState?.nativeContainers,
+      nativeContainerReplicas: [...client?.nativeContainerRoster?.values() || []].map(({entity:e})=>{
+        const sprite=e.visual?.classes.current?.sprite?.iso;
+        return {id:e.sourcePath,components:e.components.map(token=>token.componentName||token.name).sort(),ownedPresentation:e.authoritativeContainer===true,
+          visible:!!sprite?.visible,attached:!!sprite?.parent,
+          tileRegistered:e.map.getTile(e.base.location.x,e.base.location.y)?.Container?.[e.id]===e,
+          sectorRegistered:e.map.getSectorFromLocation(e.base.location)?.entities.get(e.id)===e,
+          instances:[...client.world.entityManager.entities.values()].filter(row=>row.sourcePath===e.sourcePath).length,
+          same:!globalThis.__workshopContainer||globalThis.__workshopContainer===e};
+      }),
       itemReplica: (()=>{
         const e=client?.ready&&[...client.world.entityManager.entities.values()].find(row=>row.sourcePath===${JSON.stringify(GROUND_ITEM_ID)}),sprite=e?.visual?.classes.current?.sprite;
         return e?{id:e.sourcePath,mapId:e.map.id,location:[e.base.location.x,e.base.location.y],destroyed:e.base.flags.has('Destroyed'),off:e.base.flags.has('Off'),ground:e.ground,
@@ -65,6 +93,13 @@ async function runWorkshopSmoke(contents, { timeout = 60000, testInput = false }
       takeAvailable: !!document.querySelector('[data-action="take-item"]:not(:disabled)'),
       takeAllAvailable: !!document.querySelector('[data-action="take-all-items"]:not(:disabled)'),
       putAvailable: !!document.querySelector('[data-action="put-item"]:not(:disabled)'),
+      groundControls: {
+        requestPending: !!client?.groundRequest || !!client?.transferRequest,
+        checkpointPending: !!client?.checkpointRequest || !!client?.checkpointPending,
+        pickerReady: !!document.querySelector('#ground-target:not(:disabled)'),
+        options: [...document.querySelectorAll('#ground-target option')].map(option => option.value),
+        buttons: [...document.querySelectorAll('[data-action]:not(:disabled)')].map(button => ({ action: button.dataset.action, itemId: button.dataset.itemId || null }))
+      },
       visibleInventory: [...document.querySelectorAll('[data-inventory-items] li')].map(item => item.textContent.trim()),
       visibleCarrying: {
         weight: document.querySelector('[data-carried-weight]')?.textContent,
@@ -149,6 +184,7 @@ async function runWorkshopSmoke(contents, { timeout = 60000, testInput = false }
           JSON.stringify(snapshot.conversationTargets) === JSON.stringify(state.game.authority.conversationTargets),
         'Workshop owner and observer disagree about public door or container state')
         check(JSON.stringify(snapshot.itemLifecycle) === JSON.stringify(state.itemLifecycle), 'Workshop owner and observer disagree about public item lifecycle')
+        check(JSON.stringify(snapshot.nativeContainers) === JSON.stringify(state.nativeContainers), 'Workshop owner and observer disagree about public Containers')
         return { revision: snapshot.revision, contentsAbsent: true, publicTargetsAgree: true }
       }
       await delay(20)
@@ -156,6 +192,8 @@ async function runWorkshopSmoke(contents, { timeout = 60000, testInput = false }
     throw new Error('Workshop observer missed the committed snapshot')
   }
   try {
+    report.startup = await read()
+    check(report.startup.startAvailable, `Owned workshop startup is unavailable: ${report.startup.startupText}`)
     await evaluate(`(() => {
       const button = document.querySelector('[data-action="start-game"]');
       if (!button || button.disabled || !button.textContent.includes('workshop')) throw new Error('Owned workshop startup is unavailable');
@@ -170,15 +208,44 @@ async function runWorkshopSmoke(contents, { timeout = 60000, testInput = false }
       JSON.stringify(initial.game.player.location) === '[4,4]' && initial.game.inventory?.known === true && initial.game.inventory.items.length === 0,
     'Workshop startup did not use its own spawn, explicit actor ownership, graphics and GUI mode')
     const session = await evaluate('globalThis.AGate._engine.client.options.authoritySession')
-    observer = io(session.url, { auth: { version: 7, token: session.observerToken },
+    observer = io(session.url, { auth: { version: 24, token: session.observerToken },
       transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true, timeout: 5000 })
     observer.on('authority:snapshot', snapshot => snapshots.push(snapshot))
     await new Promise<void>((resolve, reject) => {
       observer.once('connect', resolve); observer.once('connect_error', reject); observer.connect()
     })
-    const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 7 })
+    const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 24 })
     check(joined?.ok && joined.role === 'observer', 'Workshop observer did not join')
     snapshots.push(joined.snapshot)
+
+    report.examine = await runExamineWorkshopSlice(contents, {timeout: Math.min(8000, Math.max(1, started + timeout - Date.now())), observerSnapshots: () => snapshots})
+    check(report.examine.ok, `Owned Examine hover failed: ${report.examine.error}`)
+    report.townmapNotes = await runTownmapNotesWorkshopSlice(contents, {timeout: Math.min(20000, Math.max(1, started + timeout - Date.now())),
+      observerSnapshots: () => snapshots, watchTownmap: listener => {
+        observer.on('authority:townmap', listener)
+        return () => {observer.off('authority:townmap', listener)}
+      }})
+    check(report.townmapNotes.ok, `Owned townmap notes failed: ${report.townmapNotes.error}`)
+
+    // Explicit bounded diagnostic; ordinary workshop runs still exercise every
+    // inventory/quest/recycler check before this same Container slice.
+    if (containerOnly) {
+      report.scope = 'Container-only native diagnostic; earlier workshop scenarios were not run.'
+      const inputs: unknown[] = []; report.inputs = inputs
+      const checkpoint = async action => {
+        const before = await read()
+        if (testInput) inputs.push(await button(action === 'save' ? 'save-checkpoint' : 'load-checkpoint'))
+        else await evaluate(`globalThis.AGate._engine.client.${action === 'save' ? 'saveCheckpoint' : 'loadCheckpoint'}()`)
+        return waitFor(state => state.game.authority.actor.lastCommand?.type === action && state.game.authority.actor.lastCommand.status === 'completed' &&
+          state.game.authority.actor.lastCommand.id > (before.game.authority.actor.lastCommand?.id || 0) &&
+          state.game.inventory?.status === 'ready' && state.game.authority.checkpoint.busy === false,
+        `Container diagnostic ${action} did not settle`)
+      }
+      await runNativeContainerWorkshopSlice(contents, { evaluate, read, waitFor, button, use, checkpoint, matchObserver, check, testInput,
+        onProgress: value => { report.nativeContainers = value } })
+      report.ok = true
+      return report
+    }
 
     let pointPurchases = 0
     const progression = (state, awarded = false) => {
@@ -199,6 +266,9 @@ async function runWorkshopSmoke(contents, { timeout = 60000, testInput = false }
         'Native Character refresh did not read the private progression')
     } else { await evaluate('globalThis.AGate._engine.client.refreshCharacter()'); report.characterRead = await read() }
     await progression(report.characterRead)
+
+    report.groundOrder = await runGroundOrderWorkshopSlice(contents, { evaluate, read, waitFor, button, select, move,
+      matchObserver, check, testInput, onProgress: value => { report.groundOrder = value } })
 
     // Keep weight validation independent of every existing quest/key scenario.
     // Loading this pristine save restores both the initial build and ownership.
@@ -270,8 +340,7 @@ async function runWorkshopSmoke(contents, { timeout = 60000, testInput = false }
     report.weight.restored = await carried(0, BALLAST_WEIGHT)
     check(report.weight.restored.game.character.attributes.every(row => row.value === 8) &&
       report.weight.restored.game.character.unspentPoints === 5 && report.weight.restored.game.inventory.items.length === 0 &&
-      report.weight.restored.game.authority.groundItems.length === 1 &&
-      report.weight.restored.game.authority.groundItems[0].id === GROUND_ITEM_ID &&
+      floorItem(report.weight.restored)?.id === GROUND_ITEM_ID && secondPebblePresent(report.weight.restored) &&
       JSON.stringify(report.weight.restored.game.player.location) === '[4,4]',
     'Checkpoint did not restore the pristine capacity, build, ownership and floor baseline')
     await use(BALLAST_BOX_ID)
@@ -286,42 +355,72 @@ async function runWorkshopSmoke(contents, { timeout = 60000, testInput = false }
     report.weight.baseline = await carried(0, BALLAST_WEIGHT)
     report.weight.baseline.observer = await matchObserver(report.weight.baseline)
 
-    check(initial.game.authority.groundItems.length === 1 && initial.game.authority.groundItems[0].id === GROUND_ITEM_ID &&
-      initial.game.authority.groundItems[0].label === GROUND_ITEM_LABEL && initial.groundRendered[0]?.visible,
+    check(floorItem(initial)?.label === GROUND_ITEM_LABEL && floorArt(initial)?.visible &&
+      secondPebblePresent(initial) && floorArt(initial, SECOND_GROUND_ITEM_ID)?.visible,
     'The owned ground item was not rendered from the authoritative floor state')
+    // Retain a real owner's hover while pickup changes the same allocation's
+    // floor membership. No subsequent pointer-out or Examine retry clears it.
+    const selectGroundDescription = async () => {
+      report.groundExamine = {selected: await evaluate(`globalThis.AGate._engine.client.examineTarget(${JSON.stringify(GROUND_ITEM_ID)})`)}
+      check(report.groundExamine.selected?.status === 'ready' && report.groundExamine.selected.targetId === GROUND_ITEM_ID,
+        'Ground item did not acquire an owner description before pickup')
+    }
     if (testInput) {
       await select('ground-target', GROUND_ITEM_ID)
+      await selectGroundDescription()
       report.groundPickupButton = await button('pickup-ground-item')
       report.groundPicked = await waitFor(state => state.game.inventory?.items.length === 1 &&
         state.game.inventory.items[0].id === GROUND_ITEM_ID && state.game.ground?.status === 'completed' &&
-        state.game.authority.groundItems.length === 0, 'Native ground pickup did not conserve private ownership')
-    } else { await evaluate(`globalThis.AGate._engine.client.pickupGroundItem(${JSON.stringify(GROUND_ITEM_ID)})`); report.groundPicked = await read() }
+        !floorItem(state) && secondPebblePresent(state), 'Native ground pickup did not conserve private ownership')
+    } else { await selectGroundDescription(); await evaluate(`globalThis.AGate._engine.client.pickupGroundItem(${JSON.stringify(GROUND_ITEM_ID)})`); report.groundPicked = await read() }
+    report.groundExamine.cleared = await evaluate(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      const c=globalThis.AGate._engine.client;resolve({state:c.examineState,panel:!!document.querySelector('[data-object-examine]')});
+    })))`)
+    check(report.groundExamine.cleared.state === null && report.groundExamine.cleared.panel === false,
+      'Authoritative pickup left an unavailable ground-item description visible')
     check(report.groundPicked.game.inventory.items[0].canDrop === true, 'Picked-up item lost its authored Drop capability')
     report.groundPicked.observer = await matchObserver(report.groundPicked)
     const heldSnapshot = snapshots.find(row => row.revision === report.groundPicked.game.authority.revision)
-    check(!JSON.stringify({ ...heldSnapshot, itemLifecycle: undefined }).includes(GROUND_ITEM_ID) && !JSON.stringify(heldSnapshot).includes(GROUND_ITEM_LABEL),
+    check(!JSON.stringify({ ...heldSnapshot, itemLifecycle: undefined }).includes(GROUND_ITEM_ID) &&
+      heldSnapshot.groundItems.some(item => item.id === SECOND_GROUND_ITEM_ID),
       'Pickup left the newly held item in public completion state')
     if (testInput) {
       report.groundDropButton = await button('drop-item', GROUND_ITEM_ID)
       report.groundDropped = await waitFor(state => state.game.inventory?.items.length === 0 &&
-        state.game.ground?.status === 'completed' && state.game.authority.groundItems.length === 1 && state.groundRendered[0]?.visible,
+        state.game.ground?.status === 'completed' && floorArt(state)?.visible && floorItem(state) && secondPebblePresent(state),
       'Native Drop did not place the same visible item at the actor')
     } else { await evaluate(`globalThis.AGate._engine.client.dropItem(${JSON.stringify(GROUND_ITEM_ID)})`); report.groundDropped = await read() }
-    check(JSON.stringify(report.groundDropped.game.authority.groundItems[0].location) === JSON.stringify(report.groundDropped.game.player.location) &&
-      JSON.stringify(report.groundDropped.groundRendered[0].location) === JSON.stringify(report.groundDropped.game.player.location),
+    check(JSON.stringify(floorItem(report.groundDropped)?.location) === JSON.stringify(report.groundDropped.game.player.location) &&
+      JSON.stringify(floorArt(report.groundDropped)?.location) === JSON.stringify(report.groundDropped.game.player.location) && secondPebblePresent(report.groundDropped),
     'Dropped artwork or public placement differs from the authoritative actor tile')
     report.groundSaved = await evaluate('globalThis.AGate._engine.client.saveCheckpoint()')
     await move([6,6])
     if (testInput) {
+      report.groundActorAway = await waitFor(state => JSON.stringify(state.game?.player.location) === '[6,6]' && !state.game.player.moving,
+        'Player did not finish moving away from the dropped ground item')
       report.groundArtPoint = await evaluate(`(() => {
         const client = globalThis.AGate._engine.client;
         const entity = [...client.world.entityManager.entities.values()].find(value => value.sourcePath === ${JSON.stringify(GROUND_ITEM_ID)});
-        const sprite = entity.visual.classes.current.sprite.iso, bounds = sprite.getBounds();
+        const sprite = entity.visual.classes.current.sprite.iso;
+        client.scene.pixi.renderer.render(client.scene.pixi.stage);
+        const bounds = sprite.getBounds();
         const canvas = document.querySelector('#render2d'), rect = canvas.getBoundingClientRect(), screen = client.scene.pixi.screen;
-        const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
         const boundary = new client.scene.pixi.renderer.events.rootBoundary.constructor(client.scene.pixi.stage);
-        return { x: Math.round(rect.left + x * rect.width / screen.width), y: Math.round(rect.top + y * rect.height / screen.height),
-          target: boundary.hitTest(x,y) === sprite };
+        const center = boundary.hitTest(bounds.x + bounds.width / 2,bounds.y + bounds.height / 2), lineage=[];
+        for(let hit=center;hit&&lineage.length<8;hit=hit.parent)lineage.push({name:hit.label||hit.constructor.name,source:hit.data?.sourcePath||hit.gameObject?.data?.sourcePath||null,sprite:hit===sprite});
+        const ancestors=[];for(let parent=sprite;parent&&ancestors.length<12;parent=parent.parent){const local=parent.toLocal({x:bounds.x+bounds.width/2,y:bounds.y+bounds.height/2}),area=parent.hitArea;
+          ancestors.push({name:parent.label||parent.constructor.name,stage:parent===client.scene.pixi.stage,viewport:parent===client.scene.renderer.viewport,
+            visible:parent.visible,renderable:parent.renderable,measurable:parent.measurable,eventMode:parent.eventMode,interactiveChildren:parent.interactiveChildren,
+            local:[local.x,local.y],hitArea:area?{x:area.x,y:area.y,width:area.width,height:area.height,contains:area.contains(local.x,local.y)}:null});}
+        const leafBoundary=new client.scene.pixi.renderer.events.rootBoundary.constructor(sprite),leafHit=leafBoundary.hitTest(bounds.x+bounds.width/2,bounds.y+bounds.height/2);
+        const diagnostics={centerMatches:lineage.some(row=>row.sprite),centerHit:lineage,leafHit:!!leafHit,ancestors,actor:[client.player.base.location.x,client.player.base.location.y],
+          artBounds:[bounds.x,bounds.y,bounds.width,bounds.height],visible:sprite.visible,attached:!!sprite.parent,eventMode:sprite.eventMode};
+        for(let y=Math.ceil(bounds.y);y<bounds.y+bounds.height;y+=2)for(let x=Math.ceil(bounds.x);x<bounds.x+bounds.width;x+=2){
+          let hit=boundary.hitTest(x,y),matches=false;for(;hit;hit=hit.parent)if(hit===sprite){matches=true;break}
+          const point={x:Math.round(rect.left+x*rect.width/screen.width),y:Math.round(rect.top+y*rect.height/screen.height)};
+          if(matches&&document.elementFromPoint(point.x,point.y)===canvas)return {...point,target:true,...diagnostics};
+        }
+        return {target:false,...diagnostics};
       })()`)
       check(report.groundArtPoint.target, 'Dropped ground artwork is not independently clickable')
       const { x, y } = report.groundArtPoint
@@ -329,13 +428,13 @@ async function runWorkshopSmoke(contents, { timeout = 60000, testInput = false }
       contents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, x, y })
       contents.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, x, y })
       await waitFor(state => state.game.inventory?.items.some(item => item.id === GROUND_ITEM_ID) &&
-        state.game.ground?.status === 'completed' && state.game.authority.groundItems.length === 0,
+        state.game.ground?.status === 'completed' && !floorItem(state) && secondPebblePresent(state),
       'Native artwork click did not approach and pick up the dropped item')
     } else await evaluate(`globalThis.AGate._engine.client.pickupGroundItem(${JSON.stringify(GROUND_ITEM_ID)})`)
     await evaluate('globalThis.AGate._engine.client.loadCheckpoint()')
     report.groundRestored = await read()
-    check(report.groundRestored.game.inventory.items.length === 0 && report.groundRestored.groundRendered[0]?.visible &&
-      JSON.stringify(report.groundRestored.game.authority.groundItems[0]) === JSON.stringify(report.groundDropped.game.authority.groundItems[0]),
+    check(report.groundRestored.game.inventory.items.length === 0 && floorArt(report.groundRestored)?.visible && secondPebblePresent(report.groundRestored) &&
+      JSON.stringify(floorItem(report.groundRestored)) === JSON.stringify(floorItem(report.groundDropped)),
     'Checkpoint did not restore the same ground item at its dropped position without duplication')
     await evaluate(`globalThis.AGate._engine.client.pickupGroundItem(${JSON.stringify(GROUND_ITEM_ID)})`)
     await use(BOX)
@@ -360,14 +459,14 @@ async function runWorkshopSmoke(contents, { timeout = 60000, testInput = false }
     report.groundHeldRestored = await read()
     check(report.groundHeldRestored.game.inventory.items.length === 1 &&
       report.groundHeldRestored.game.inventory.items[0].id === GROUND_ITEM_ID &&
-      report.groundHeldRestored.game.authority.groundItems.length === 0,
+      !floorItem(report.groundHeldRestored) && secondPebblePresent(report.groundHeldRestored),
     'Held checkpoint duplicated or lost the same pebble after a container roundtrip')
     await move([4,7])
     await evaluate(`globalThis.AGate._engine.client.dropItem(${JSON.stringify(GROUND_ITEM_ID)})`)
     await move([4,4])
     report.groundBaseline = await read()
-    check(report.groundBaseline.game.inventory.items.length === 0 && report.groundBaseline.groundRendered[0]?.visible &&
-      JSON.stringify(report.groundBaseline.game.authority.groundItems[0].location) === '[4,7]',
+    check(report.groundBaseline.game.inventory.items.length === 0 && floorArt(report.groundBaseline)?.visible && secondPebblePresent(report.groundBaseline) &&
+      JSON.stringify(floorItem(report.groundBaseline)?.location) === '[4,7]',
     'Ground scenario failed to restore its initial floor placement and empty actor')
     report.inspected = { result: await use(BOX), state: await read() }
     const items = report.inspected.result.result?.items
@@ -878,7 +977,7 @@ async function runWorkshopSmoke(contents, { timeout = 60000, testInput = false }
     report.baseline.observer = await matchObserver(report.baseline)
     await progression(report.baseline, true)
     check(report.baseline.game.inventory.items.length === 1 && report.baseline.game.inventory.items[0].id === TOKEN &&
-      report.baseline.game.authority.groundItems[0]?.id === GROUND_ITEM_ID && quest(report.baseline)?.status === 'completed',
+      floorItem(report.baseline)?.id === GROUND_ITEM_ID && secondPebblePresent(report.baseline) && quest(report.baseline)?.status === 'completed',
     'Dialogue scenario did not restore workshop ownership baseline and terminal quest')
 
     // Keep the earlier baseline receipt. This separate loop uses ordinary
@@ -934,13 +1033,15 @@ async function runWorkshopSmoke(contents, { timeout = 60000, testInput = false }
       report.itemLifecycle.final.game.inventory.items.length===1&&report.itemLifecycle.final.game.inventory.items[0].id===TOKEN,
       'Recycler altered the host, retained identity, terminal quest or unrelated private token')
     report.itemLifecycle.scope = 'One native checkpoint slot: save live; consume; load live; consume again; save consumed; load consumed. No save-file edits or private held IDs in lifecycle.'
+    report.nativeContainers = await runNativeContainerWorkshopSlice(contents, { evaluate, read, waitFor, button, use,
+      checkpoint: lifecycleCheckpoint, matchObserver, check, testInput, onProgress: value => { report.nativeContainers = value } })
     for (const snapshot of snapshots) privateBoundary(snapshot)
     report.ok = true
   } catch (error) {
     report.error = `Workshop check failed: ${error instanceof Error ? error.message : String(error)}`
     if (lastRead) report.lastState = lastRead
   }
-  finally { observer?.removeAllListeners(); observer?.disconnect();await evaluate('delete globalThis.__workshopLifecycleItem').catch(()=>{}) }
+  finally { observer?.removeAllListeners(); observer?.disconnect();await evaluate('delete globalThis.__workshopLifecycleItem;delete globalThis.__workshopContainer;delete globalThis.__groundOrderItems').catch(()=>{}) }
   report.elapsedMs = Date.now() - started
   return report
 }

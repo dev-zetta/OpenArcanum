@@ -26,6 +26,48 @@ const view = () => ({ kind: 'combat', supported: true, actorId: '0', busy: false
 const deferred = () => { let resolve!: (value?: unknown) => void; const promise = new Promise(yes => { resolve = yes }); return { promise, resolve } }
 const tick = () => new Promise(resolve => setTimeout(resolve, 15))
 
+const nativeView = () => ({kind:'combat',supported:true,backend:'source-native',actorId:'0',phase:'idle',busy:false,canCancel:false,outcome:'ongoing',
+  actor:{id:'0',life:'conscious',health:30,maxHealth:30,fatigue:30,maxFatigue:30},
+  targets:[{id:npcId,label:'Opponent',attackable:true,vitals:{life:'conscious',health:55,maxHealth:58,fatigue:50,maxFatigue:50}}]})
+test('original combat capabilities contain actual vitals and phase without fabricated timed actions',()=>{
+  const raw=nativeView(),result=engine.readCombatView(raw,'0');raw.actor.health=1;raw.targets[0].vitals.health=1
+  assert.equal(result.actor.health,30);assert.equal(result.targets[0].vitals.health,55);assert.equal(Object.hasOwn(result.actor,'action'),false);assert.equal(Object.hasOwn(result.actor,'pose'),false)
+  const attacking=nativeView();attacking.phase='attacking';attacking.busy=true;attacking.canCancel=true;attacking.targets[0].attackable=false
+  assert.equal(engine.readCombatView(attacking,'0').canCancel,true)
+})
+test('original combat projections reject inconsistent phases, coercible values, extra actions and private data',()=>{
+  for(const mutate of [x=>{x.phase=['idle'];x.busy=true;x.targets[0].attackable=false},x=>{x.actor.life=['conscious'];x.outcome='defeat';x.targets[0].attackable=false},x=>{x.outcome=['ongoing']},
+    x=>{x.busy=true},x=>{x.canCancel=true},x=>{x.actor.id='other'},x=>{x.actor.action=action()},x=>{x.actor.pose='Stand'},x=>{x.targets[0].vitals.rngState=1},
+    x=>{x.targets[0].vitals.health=59},x=>{x.targets[0].vitals.life='dead'},x=>{x.targets.push({...x.targets[0]})},x=>{x.actor.life='dead'},x=>{x.backend='other'}]){
+    const raw:any=nativeView();mutate(raw);assert.throws(()=>engine.readCombatView(raw,'0'),/invalid combat/)
+  }
+})
+test('original combat refresh follows authoritative revisions without an owned combat snapshot',async()=>{
+  const {client,session}=fixture();client.authorityState.combat=undefined;client.combatState={...nativeView(),status:'ready',revision:3,message:'Ready'}
+  let reads=0;client.authority.combat=async()=>{reads++;return{status:'completed',revision:4,result:nativeView()}}
+  session.observe(undefined,client.authorityState);await new Promise(resolve=>setTimeout(resolve,100))
+  assert.equal(reads,1);assert.equal(client.combatState.revision,4);assert.equal(client.combatState.backend,'source-native');session.dispose()
+})
+test('original busy phases gate other gameplay while cancellation remains an independent capability',()=>{
+  const {client,session}=fixture();client.authorityState.combat=undefined;client.combatState={...nativeView(),phase:'attacking',busy:true,canCancel:true,status:'ready',revision:4,message:'Attacking'}
+  assert.throws(()=>client.assertAuthorityCommandReady(),{code:'BUSY'});assert.doesNotThrow(()=>client.assertAuthorityCommandReady({allowCombatAction:true}));session.dispose()
+})
+test('original Cancel refreshes next-attack admission from the committed world without resubmitting cleanup',async()=>{
+  const {client,session}=fixture();client.authorityState.combat=undefined
+  client.combatState={...nativeView(),phase:'attacking',busy:true,canCancel:true,status:'ready',revision:4,message:'Attacking'}
+  client.combatState.targets[0].attackable=false
+  let cancelled=0,reads=0
+  client.authority.cancelAttack=async()=>{
+    cancelled++;confirm(client,5,'cancel-attack')
+    const result=nativeView();result.targets[0].attackable=false
+    return{id:11,status:'completed',revision:5,result}
+  }
+  client.authority.combat=async()=>{reads++;return{status:'completed',revision:5,result:nativeView()}}
+  const after=await session.cancel()
+  assert.equal(cancelled,1);assert.equal(reads,1);assert.equal(after.phase,'idle');assert.equal(after.targets[0].attackable,true)
+  assert.equal(Object.hasOwn(after.actor,'action'),false);session.dispose()
+})
+
 test('combat projections preserve legitimate negative vitals and copy owner capabilities', () => {
   const raw = snapshot(); raw.actors[1].health = -4; raw.actors[1].fatigue = -2; raw.actors[1].life = 'dead'; raw.actors[1].pose = 'Death'
   const result = engine.readCombatSnapshot(raw)
@@ -196,4 +238,361 @@ test('combat network methods send only owner intentions and expected revisions',
   client.command = (...args) => { requests.push(args); return Promise.resolve({}) }
   await client.combat('0'); await client.attack('0', npcId, 8); await client.cancelAttack('0', 9)
   assert.deepEqual(requests, [['0', 'combat', {}], ['0', 'attack', { targetId: npcId, expectedRevision: 8 }], ['0', 'cancel-attack', { expectedRevision: 9 }]])
+})
+
+
+// These are client command/session tests: transport responses are controlled,
+// while movement admission, request retirement and combat parsing are production.
+function movingFixture() {
+  const f = fixture()
+  f.client.world = { entityManager: {} }; f.client.map = {}; f.client.activeMapEpoch = 1
+  Object.assign(f.client.authorityState, { mapId: 'workshop', mapEpoch: 1, scriptEpoch: 1 })
+  return f
+}
+
+test('a slow background combat read keeps UI pending without blocking actual movement or publishing pre-move targets', async () => {
+  const { client, session, published } = movingFixture(), response = deferred(), acknowledgement = deferred(), moves = []
+  let reads = 0
+  client.authority.combat = () => { reads++; return response.promise }
+  client.authority.move = (...args) => { moves.push(args); return acknowledgement.promise }
+  const read = session.refresh(), retired = assert.rejects(read, /superseded/)
+  assert.equal(session.busy, true); assert.equal(session.commandBusy, false)
+  assert.equal(client.combatState.status, 'pending')
+  const moving = client.moveAuthoritativePlayer([8, 9])
+  assert.deepEqual(moves, [['0', [8, 9]]]); assert.equal(client.preparingMovement, true)
+  assert.equal(client.authorityState.actors[0].movement, undefined, 'old snapshot still precedes movement acknowledgement')
+  assert.equal(client.combatState.supported, false, 'retire target permissions synchronously before ACK')
+  const count = published.length
+  response.resolve({ status: 'completed', revision: 4, result: view() })
+  await retired; assert.equal(published.length, count, 'old success and its rejection cannot repaint the new movement state')
+  acknowledgement.resolve({ id: 11, status: 'completed', path: [[8, 9]] })
+  const result = await moving
+  assert.equal(result.commandId, 11); assert.equal(client.preparingMovement, false); assert.equal(reads, 1)
+  client.authority.combat = async () => {
+    reads++; const result = view(); Object.assign(result.targets[0], { attackable: false, reason: 'Out of range' })
+    return { status: 'completed', revision: 4, result }
+  }
+  await session.refresh()
+  assert.equal(reads, 2); assert.equal(client.combatState.status, 'ready'); assert.equal(client.combatState.targets[0].attackable, false)
+  session.dispose()
+})
+
+test('an old read rejection cannot overwrite a fresh post-movement combat view', async () => {
+  const { client, session, published } = movingFixture()
+  let fail!: (error: Error) => void
+  client.authority.combat = () => new Promise((_resolve, reject) => { fail = reject })
+  const read = session.refresh(), retired = assert.rejects(read, /old transport failure/)
+  client.authority.move = async () => ({ id: 11, status: 'completed', path: [[8, 9]] })
+  await client.moveAuthoritativePlayer([8, 9])
+  client.authority.combat = async () => ({ status: 'completed', revision: 4, result: view() })
+  await session.refresh()
+  const count = published.length
+  fail(new Error('old transport failure')); await retired
+  assert.equal(published.length, count); assert.equal(client.combatState.status, 'ready')
+  session.dispose()
+})
+
+test('a rejected movement still refreshes retired combat capabilities without a new snapshot or movement retry', async () => {
+  const { client, session } = movingFixture(), response = deferred()
+  let reads = 0, moves = 0
+  client.authority.combat = () => {
+    reads++
+    return reads === 1 ? response.promise : Promise.resolve({ status: 'completed', revision: 4, result: view() })
+  }
+  client.authority.move = async () => { moves++; throw Object.assign(new Error('Blocked tile'), { code: 'BLOCKED' }) }
+  const originalSnapshot = client.authorityState, read = session.refresh(), retired = assert.rejects(read, /superseded/)
+  await assert.rejects(client.moveAuthoritativePlayer([8, 9]), { code: 'BLOCKED' })
+  response.resolve({ status: 'completed', revision: 4, result: view() }); await retired
+  for (let attempts = 0; reads < 2 && attempts < 40; attempts++) await tick()
+  assert.equal(reads, 2); assert.equal(moves, 1); assert.equal(client.combatState.status, 'ready')
+  assert.equal(client.authorityState === originalSnapshot, true, 'recovery did not depend on a new snapshot')
+  session.dispose()
+})
+
+test('attack waits for the existing read and uses only its newly validated target capability', async () => {
+  const { client, session, requests } = fixture(), response = deferred(); let reads = 0
+  client.authority.combat = () => { reads++; return response.promise }
+  const read = session.refresh(), attack = session.attack(npcId), rejected = assert.rejects(attack, { code: 'ATTACK_UNAVAILABLE' })
+  assert.equal(reads, 1); assert.equal(requests.length, 0); assert.equal(session.busy, true); assert.equal(session.commandBusy, false)
+  const result = view(); Object.assign(result.targets[0], { attackable: false, reason: 'Out of range' })
+  response.resolve({ status: 'completed', revision: 4, result }); await read; await rejected
+  assert.equal(reads, 1); assert.equal(requests.length, 0)
+  session.dispose()
+})
+
+test('attack and cancel requests retain the gameplay lock while a status read leaves other action guards intact', async () => {
+  for (const kind of ['attack', 'cancel']) {
+    const { client, session } = movingFixture(), response = deferred(); let moves = 0
+    if (kind === 'cancel') {
+      client.authorityState.combat.actors[0].action = action(); client.combatState.canCancel = true
+    }
+    client.authority[kind === 'attack' ? 'attack' : 'cancelAttack'] = () => response.promise
+    client.authority.move = async () => { moves++; return { id: 12, status: 'completed', path: [] } }
+    const command = kind === 'attack' ? session.attack(npcId) : session.cancel(), retired = assert.rejects(command, /superseded/)
+    assert.equal(session.busy, true); assert.equal(session.commandBusy, true)
+    await assert.rejects(client.moveAuthoritativePlayer([8, 9]), /combat request is already in progress/)
+    assert.equal(moves, 0)
+    session.invalidate(); response.resolve({ id: 11, status: 'completed', revision: 4, result: view() }); await retired
+    session.dispose()
+  }
+  const { client, session } = fixture(), response = deferred()
+  client.authority.combat = () => response.promise
+  const read = session.refresh(), retired = assert.rejects(read, /superseded/)
+  client.inventoryRequest = {}
+  assert.throws(() => client.assertAuthorityCommandReady(), /inventory action is already in progress/)
+  client.inventoryRequest = null; client.authorityState.combat.actors[0].action = action()
+  assert.throws(() => client.assertAuthorityCommandReady(), /already attacking/)
+  client.authorityState.combat.actors[0].action = null; client.authorityState.combat.actors[0].life = 'unconscious'
+  assert.throws(() => client.assertAuthorityCommandReady(), { code: 'UNCONSCIOUS' })
+  session.dispose(); response.resolve({ status: 'completed', revision: 4, result: view() }); await retired
+})
+
+test('late private reads cannot publish across actor, transport, world, Manager, map or authority epoch replacement', async () => {
+  const changes = [
+    client => { client.player = { id: '0' } },
+    client => { client.authority = { ...client.authority } },
+    client => { client.world = { entityManager: client.world.entityManager } },
+    client => { client.world.entityManager = {} },
+    client => { client.map = {} },
+    client => { client.authorityState.mapId = 'different' },
+    client => { client.authorityState.mapEpoch++ },
+    client => { client.authorityState.scriptEpoch++ },
+    client => { client.authorityState.combat.epoch++ },
+    client => { client.authorityState.actors[0].movement = { commandId: 15 } },
+    client => { client.stopped = true; client.combatSession.dispose() }
+  ]
+  for (const change of changes) {
+    const { client, session, published } = movingFixture(), response = deferred()
+    client.authority.combat = () => response.promise
+    const read = session.refresh(), retired = assert.rejects(read, /superseded/)
+    change(client); const count = published.length
+    response.resolve({ status: 'completed', revision: 4, result: view() }); await retired
+    assert.equal(published.length, count); assert.equal(session.busy, false)
+    session.dispose()
+  }
+})
+
+test('a private combat reply predating observed damage never restores old target permissions', async () => {
+  const { client, session } = fixture(), response = deferred()
+  client.authority.combat = () => response.promise
+  const read = session.refresh(), rejected = assert.rejects(read, /superseded/)
+  client.authorityState.revision = 5; client.authorityState.mutationRevision = 5
+  response.resolve({ status: 'completed', revision: 4, result: view() }); await rejected
+  assert.equal(client.combatState.status, 'rejected'); assert.equal(session.commandBusy, false)
+  session.dispose()
+})
+
+
+test('pausing may settle during a private status read while pending combat mutations still block it', async () => {
+  const { client, session } = fixture(), response = deferred(), acknowledgement = deferred(); let pauses = 0
+  client.authorityState.pause = { supported: true, paused: false }
+  client.authority.combat = () => response.promise
+  client.authority.pause = () => { pauses++; return acknowledgement.promise }
+  const read = session.refresh(), pause = client.setPaused(true)
+  assert.equal(pauses, 1); assert.equal(session.busy, true); assert.equal(session.commandBusy, false)
+  client.authorityState.revision = 5; client.authorityState.pause.paused = true
+  acknowledgement.resolve({ id: 11, revision: 5, status: 'completed', result: { kind: 'pause', paused: true } })
+  const paused = await pause
+  assert.equal(paused.commandId, 11); assert.equal(paused.paused, true)
+  response.resolve({ status: 'completed', revision: 4, result: view() }); await read
+  assert.throws(() => client.assertAuthorityCommandReady(), { code: 'PAUSED' })
+  session.dispose()
+  const other = fixture(), attackResponse = deferred(); let mutationPauses = 0
+  other.client.authorityState.pause = { supported: true, paused: false }
+  other.client.authority.attack = () => attackResponse.promise
+  other.client.authority.pause = async () => { mutationPauses++; return {} }
+  const attack = other.session.attack(npcId), retired = assert.rejects(attack, /superseded/)
+  await assert.rejects(other.client.setPaused(true), /Another session action is already in progress/)
+  assert.equal(mutationPauses, 0)
+  other.session.dispose(); attackResponse.resolve({ id: 11, status: 'completed', revision: 5, result: view() }); await retired
+})
+
+
+test('a slow combat status read cannot publish capabilities after native source motion begins and Stand permits a fresh read',async()=>{
+  for(const mode of ['walk','run']){
+    const {client,session,published}=movingFixture(),response=deferred()
+    const stand={direction:4,screenOffset:[7,-3],animation:null}
+    client.authorityState.actors[0].sourcePose=stand
+    client.authority.combat=()=>response.promise
+    const read=session.fetch(),rejected=assert.rejects(read,/superseded/),count=published.length
+    client.authorityState.actors[0].movement=null
+    client.authorityState.actors[0].sourcePose={...stand,animation:{mode,frame:1,frameDurationMs:58,elapsedFrameMs:0}}
+    response.resolve({status:'completed',revision:4,result:view()})
+    await rejected;assert.equal(published.length,count,'late status success and its error do not restore pre-motion targets')
+    assert.equal(session.busy,false);assert.equal(session.commandBusy,false)
+    client.authorityState.actors[0].sourcePose=stand
+    client.authority.combat=async()=>({status:'completed',revision:4,result:view()})
+    await session.refresh();assert.equal(client.combatState.status,'ready');assert.equal(client.combatState.supported,true)
+    session.dispose()
+  }
+})
+
+
+// Transport-controlled tests of the production approach predicate, command gate,
+// session lifetime and parser. These do not author a combat action or its effects.
+const combatApproachMovement = (commandId = 11) => ({ commandId, path: [[1, 0], [2, 0]], index: 0,
+  elapsedMs: 20, durationMs: 100, progress: 0.2 })
+const combatApproachView = () => ({ ...view(), busy: true, canCancel: true })
+function setCombatApproach(client, revision = 5, commandId = 11) {
+  client.authorityState = { ...client.authorityState, revision, mutationRevision: revision,
+    actors: [{ id: '0', movement: combatApproachMovement(commandId),
+      lastCommand: { id: commandId, type: 'attack', status: 'accepted' } }] }
+}
+
+test('a cancellable actionless combat view requires explicit matched approach context', () => {
+  const approaching = combatApproachView()
+  assert.throws(() => engine.readCombatView(approaching, '0'), /invalid combat/)
+  assert.throws(() => engine.readCombatView(approaching, '0', false), /invalid combat/)
+  const result = engine.readCombatView(approaching, '0', true)
+  assert.equal(result.busy, true); assert.equal(result.canCancel, true); assert.equal(result.actor.action, null)
+  assert.equal(result.actor.pose, 'Stand'); assert.equal(result.actor.health, 25)
+  for (const change of [data => { data.busy = false }, data => { data.actor.life = 'unconscious' },
+    data => { data.actor.life = 'dead' }]) {
+    const invalid = combatApproachView(); change(invalid)
+    assert.throws(() => engine.readCombatView(invalid, '0', true), /invalid combat/)
+  }
+  assert.equal(engine.readCombatView(view(), '0', true).canCancel, false,
+    'an approach flag does not manufacture a cancel capability')
+})
+
+test('the Engine movement exception admits only its matching accepted ordinary attack approach', () => {
+  const { client, session } = movingFixture()
+  setCombatApproach(client)
+  assert.throws(() => client.assertAuthorityCommandReady(), { code: 'BUSY' })
+  assert.doesNotThrow(() => client.assertAuthorityCommandReady({ allowCombatApproach: true }))
+  const changes = [
+    data => { data.authorityState.actors[0].lastCommand.type = 'move' },
+    data => { data.authorityState.actors[0].lastCommand.status = 'completed' },
+    data => { data.authorityState.actors[0].lastCommand.status = 'interrupted' },
+    data => { data.authorityState.actors[0].lastCommand.id = 12 },
+    data => { data.authorityState.actors[0].movement.commandId = 12 },
+    data => { data.authorityState.actors[0].sourcePose = { direction: 4, screenOffset: [0, 0],
+      animation: { mode: 'walk', frame: 1, frameDurationMs: 58, elapsedFrameMs: 0 } } },
+    data => { data.movement = { commandId: 11 } },
+    data => { data.preparingMovement = true }
+  ]
+  for (const change of changes) {
+    client.movement = undefined; client.preparingMovement = false; setCombatApproach(client); change(client)
+    assert.throws(() => client.assertAuthorityCommandReady({ allowCombatApproach: true }), { code: 'BUSY' })
+  }
+  client.movement = undefined; client.preparingMovement = false; setCombatApproach(client)
+  client.inventoryRequest = {}
+  assert.throws(() => client.assertAuthorityCommandReady({ allowCombatApproach: true }), /inventory action/)
+  client.inventoryRequest = null; client.authorityState.pause = { supported: true, paused: true }
+  assert.throws(() => client.assertAuthorityCommandReady({ allowCombatApproach: true }), { code: 'PAUSED' })
+  session.dispose()
+})
+
+test('an accepted attack approach settles after its real movement snapshot and artwork without predicting an action', async () => {
+  const { client, session, requests, published } = movingFixture(), acknowledgement = deferred(), graphics = deferred()
+  client.authorityVisualReady = graphics.promise
+  client.authority.attack = (...args) => { requests.push(args); return acknowledgement.promise }
+  let finished = false
+  const request = session.attack(npcId).then(value => { finished = true; return value })
+  acknowledgement.resolve({ id: 11, status: 'accepted', revision: 5, result: combatApproachView() })
+  await tick()
+  assert.equal(finished, false, 'the ACK alone does not authenticate an ordinary movement approach')
+  assert.deepEqual(requests, [['0', npcId, 4]])
+  assert.equal(published.at(-1).actor.action, null); assert.equal(published.at(-1).actor.health, 25)
+  setCombatApproach(client); await tick()
+  assert.equal(finished, false, 'the matching movement still waits for actual artwork readiness')
+  graphics.resolve(); const result = await request
+  assert.equal(result.status, 'ready'); assert.equal(result.busy, true); assert.equal(result.canCancel, true)
+  assert.equal(result.actor.action, null); assert.equal(result.actor.pose, 'Stand'); assert.equal(result.actor.health, 25)
+  assert.equal(client.authorityState.combat.actors[0].action, null)
+  assert.equal(client.authorityState.actors[0].movement.commandId, 11); assert.equal(session.commandBusy, false)
+  session.dispose()
+})
+
+test('observe and status refresh retain cancellation during approach progress and Cancel sends only its current intention', async () => {
+  const { client, session, requests } = movingFixture(), response = deferred()
+  setCombatApproach(client)
+  client.combatState = { ...combatApproachView(), status: 'ready', revision: 5, message: 'Approaching' }
+  session.observe(client.authorityState.combat, client.authorityState)
+  assert.equal(client.combatState.busy, true); assert.equal(client.combatState.canCancel, true)
+  assert.equal(client.combatState.actor.action, null)
+  let reads = 0
+  client.authority.combat = () => { reads++; return response.promise }
+  const read = session.refresh()
+  assert.equal(session.busy, true); assert.equal(session.commandBusy, false)
+  client.authorityState.revision = 6
+  client.authorityState.actors[0].movement = { ...combatApproachMovement(), elapsedMs: 70, progress: 0.7 }
+  response.resolve({ status: 'completed', revision: 5, result: combatApproachView() })
+  const refreshed = await read
+  assert.equal(reads, 1); assert.equal(refreshed.status, 'ready'); assert.equal(refreshed.canCancel, true)
+  client.authority.nextId = 12
+  client.authority.cancelAttack = async (...args) => {
+    requests.push(args); confirm(client, 7, 'cancel-attack', 12)
+    return { id: 12, status: 'completed', revision: 7, result: view() }
+  }
+  const cancelled = await session.cancel()
+  assert.deepEqual(requests, [['0', 6]]); assert.equal(reads, 1, 'Cancel does not retry or refresh the accepted approach')
+  assert.equal(cancelled.status, 'ready'); assert.equal(cancelled.busy, false); assert.equal(cancelled.canCancel, false)
+  assert.equal(cancelled.actor.action, null); assert.equal(client.authorityState.actors[0].movement, undefined)
+  session.dispose()
+})
+
+test('an approach read cannot publish after its movement intention or actual world cohort changes', async () => {
+  const changes = [
+    client => { client.authorityState.actors[0].movement.commandId = 12 },
+    client => { client.authorityState.actors[0].lastCommand.id = 12; client.authorityState.actors[0].movement.commandId = 12 },
+    client => { client.authorityState.actors[0].lastCommand.type = 'move' },
+    client => { client.authorityState.actors[0].lastCommand.status = 'interrupted' },
+    client => { client.authorityState.actors[0].sourcePose = { direction: 4, screenOffset: [0, 0],
+      animation: { mode: 'run', frame: 1, frameDurationMs: 58, elapsedFrameMs: 0 } } },
+    client => { client.player = { id: '0' } },
+    client => { client.authority = { ...client.authority } },
+    client => { client.world = { entityManager: client.world.entityManager } },
+    client => { client.world.entityManager = {} },
+    client => { client.map = {} },
+    client => { client.authorityState.mapId = 'another-workshop' },
+    client => { client.authorityState.mapEpoch++ },
+    client => { client.authorityState.scriptEpoch++ },
+    client => { client.authorityState.combat.epoch++ }
+  ]
+  for (const change of changes) {
+    const { client, session, published } = movingFixture(), response = deferred()
+    setCombatApproach(client)
+    client.combatState = { ...combatApproachView(), status: 'ready', revision: 5, message: 'Approaching' }
+    client.authority.combat = () => response.promise
+    const read = session.refresh(), retired = assert.rejects(read, /superseded/)
+    assert.equal(session.busy, true); change(client)
+    const count = published.length
+    response.resolve({ status: 'completed', revision: 5, result: combatApproachView() })
+    await retired
+    assert.equal(published.length, count, 'neither old permissions nor their rejection replace the new context')
+    assert.equal(session.busy, false); assert.equal(session.commandBusy, false)
+    session.dispose()
+  }
+})
+
+test('a fresh approach status read is still unavailable during ordinary or mismatched movement', () => {
+  const changes = [
+    client => { client.authorityState.actors[0].lastCommand.type = 'move' },
+    client => { client.authorityState.actors[0].lastCommand.id = 12 },
+    client => { client.authorityState.actors[0].lastCommand.status = 'completed' }
+  ]
+  for (const change of changes) {
+    const { client, session } = movingFixture(); let reads = 0
+    setCombatApproach(client); change(client)
+    client.authority.combat = async () => { reads++; return { status: 'completed', revision: 5, result: combatApproachView() } }
+    assert.throws(() => session.refresh(), { code: 'BUSY' }); assert.equal(reads, 0)
+    session.dispose()
+  }
+})
+
+test('a server interrupted approach remains visible after the next private combat refresh', async () => {
+  const {client,session} = movingFixture()
+  setCombatApproach(client)
+  client.combatState = {...combatApproachView(),status:'ready',revision:5,message:'Approaching'}
+  client.authorityState.actors[0] = {id:'0',movement:null,lastCommand:{id:11,type:'attack',status:'interrupted',
+    code:'APPROACH_LIMIT',message:'The melee approach exceeded 16 replans'}}
+  session.observe(client.authorityState.combat,client.authorityState)
+  assert.equal(client.combatState.canCancel,false)
+  assert.equal(client.combatState.message,'The melee approach exceeded 16 replans')
+  client.authority.combat = async()=>({status:'completed',revision:5,result:view()})
+  const state = await session.refresh()
+  assert.equal(state.message,'The melee approach exceeded 16 replans')
+  assert.equal(state.actor.action,null)
+  session.dispose()
 })

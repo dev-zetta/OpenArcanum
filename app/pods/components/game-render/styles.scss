@@ -14,7 +14,7 @@
   pointer-events: auto;
 }
 
-.interaction-panel, .checkpoint-panel, .container-panel, .pause-panel, .inventory-panel, .conversation-panel, .journal-panel, .companion-panel, .combat-panel, .travel-panel {
+.interaction-panel, .checkpoint-panel, .container-panel, .pause-panel, .inventory-panel, .conversation-panel, .merchant-panel, .journal-panel, .companion-panel, .combat-panel, .travel-panel {
   position: absolute;
   top: 4rem;
   right: 1rem;
@@ -75,6 +75,15 @@
   pointer-events: auto; text-shadow: none;
 }
 
+.interaction-panels-toggle {
+  position: absolute; top: 1rem; right: 1rem; z-index: 10002; pointer-events: auto;
+  width: auto; max-width: calc(100% - 2rem); min-height: 2rem; padding: 0.25rem 0.7rem;
+  color: #f2e4c5; background: #332a21; border: 1px solid #b19a68; border-radius: 0.2rem;
+  text-shadow: none;
+  &:focus-visible { outline: 2px solid #e6c477; outline-offset: 2px; }
+  &:disabled { opacity: 0.7; }
+}
+
 .interaction-stack {
   position: absolute;
   top: 4rem;
@@ -84,6 +93,8 @@
   overflow-y: auto;
   pointer-events: auto;
   z-index: 10001;
+
+  &[hidden] { display: none; }
 
   > section {
     position: static;
@@ -95,13 +106,26 @@
   }
 }
 
-.conversation-panel, .journal-panel {
+.conversation-panel, .merchant-panel, .journal-panel {
   h3 { font-size: 1rem; margin: 0.5rem 0; overflow-wrap: anywhere; }
   p { white-space: pre-wrap; overflow-wrap: anywhere; }
   ul { list-style: none; margin: 0.5rem 0; padding: 0; }
   button { text-align: left; padding: 0.35rem; white-space: normal; overflow-wrap: anywhere; }
   summary { cursor: pointer; padding: 0.3rem 0; }
-  [data-conversation-content]:focus { outline: 1px solid #a38642; outline-offset: 0.2rem; }
+  [data-conversation-content]:focus, [data-merchant-content]:focus { outline: 1px solid #a38642; outline-offset: 0.2rem; }
+}
+
+.merchant-panel {
+  table { width: 100%; table-layout: fixed; border-collapse: collapse; margin: 0.5rem 0; font-size: 0.8rem; }
+  caption { text-align: left; margin-bottom: 0.35rem; }
+  th, td { padding: 0.3rem 0.15rem; text-align: left; vertical-align: top; overflow-wrap: anywhere; border-bottom: 1px solid #554733; }
+  thead th { font-weight: normal; color: #e6c477; }
+  thead th:first-child { width: 42%; }
+  thead th:nth-child(2) { width: 18%; }
+  tbody th { font-weight: normal; }
+  td:nth-child(n + 3), thead th:nth-child(n + 3) { text-align: right; }
+  [data-action='buy-merchant'], [data-action='sell-merchant'] { min-width: 3rem; padding: 0.3rem; }
+  button:focus-visible { outline: 2px solid #e6c477; outline-offset: 2px; }
 }
 
 .checkpoint-panel {
@@ -151,8 +175,20 @@
   right: auto;
   left: 1rem;
   width: min(19rem, calc(100% - 2rem));
+  // This slot ends before Inventory at30rem. Keep optional controls interactive
+  // and bounded here instead of placing normal-flow content after the canvas.
+  box-sizing: border-box;
+  max-height: calc(12rem - 0.65rem);
+  overflow-y: auto;
 
   [role='status'] { min-height: 1.4em; }
+  .movement-mode-panel {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;
+    margin-top: 0.4rem;
+    label { margin: 0; white-space: nowrap; }
+    select { flex: 1; min-width: 0; width: auto; margin: 0; }
+    p { flex: 0 0 100%; margin: 0; }
+  }
 }
 
 .inventory-panel {
@@ -180,12 +216,25 @@
   }
 }
 
-.ground-panel, .character-panel, .equipment-panel {
+.ground-panel, .character-panel, .equipment-panel, .schematics-panel {
   margin-top: 0.8rem;
   padding-top: 0.65rem;
   border-top: 1px solid #a38642;
 
   h3 { font-size: 1rem; margin: 0 0 0.35rem; }
+}
+
+.schematics-panel {
+  min-width: 0;
+  h4 { font-size: 0.95rem; margin: 0.65rem 0 0.3rem; }
+  details > ul { list-style: none; padding: 0; }
+  // Recipes contain paragraphs and nested requirements, so they need document
+  // flow rather than the inventory's flex row for an item and its action buttons.
+  [data-schematic-id] { display: block; min-width: 0; margin-bottom: 1rem; }
+  [data-schematic-component] { display: list-item; overflow-wrap: anywhere; }
+  p, h4 { overflow-wrap: anywhere; }
+  [data-schematic-id] > button { width: 100%; margin-top: 0.3rem; }
+  summary { cursor: pointer; padding: 0.4rem 0; }
 }
 
 .equipment-panel {
@@ -199,6 +248,9 @@
 }
 
 .combat-panel {
+  // Pending and ready messages wrap to two lines in the narrow sidebar.
+  // Reserve both so background reads cannot move the controls below them.
+  [data-combat-status] { min-height: 3em; }
   dl { margin: 0.5rem 0; }
   dl > div { display: flex; justify-content: space-between; gap: 0.5rem; margin: 0.25rem 0; }
   dd { margin: 0; font-variant-numeric: tabular-nums; }
@@ -227,3 +279,56 @@
 }
 
 }
+.townmap-toggle {
+  position: absolute; top: 1rem; left: 1rem; z-index: 10002; pointer-events: auto;
+  min-height: 2rem; padding: 0.25rem 0.7rem; color: #f2e4c5; background: #332a21;
+  border: 1px solid #b19a68; border-radius: 0.2rem; text-shadow: none;
+}
+.object-examine {
+  position: fixed;
+  left: 50%;
+  bottom: 1rem;
+  transform: translateX(-50%);
+  z-index: 30;
+  max-width: min(36rem, 90vw);
+  padding: .5rem .8rem;
+  color: #f4ead7;
+  background: rgba(19, 24, 27, .92);
+  border: 1px solid #8d8067;
+  white-space: pre-wrap;
+  pointer-events: none;
+}
+
+.selected-object-details {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  margin-top: .35rem;
+  white-space: normal;
+}
+.selected-object-icon {
+  display: inline-block;
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  image-rendering: pixelated;
+  img {position: absolute; max-width: none;}
+}
+.selected-object-values p {margin: 0;}
+.selected-object-unavailable {font-size: .85em; color: #cabfaa;}
+.newspaper-reader {
+  width: min(56rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); padding: 1.5rem 2rem;
+  border: 1px solid #6f5637; border-radius: .25rem; background: #eee0be; color: #30251a; box-shadow: 0 1rem 4rem #0009;
+  &::backdrop { background: #171311ad; }
+  &, & * { color: #30251a; font-family: Georgia, 'Times New Roman', serif; }
+  header { display:flex; gap:1rem; align-items:start; justify-content:space-between; border-bottom:3px double #6f5637; text-align:center; }
+  header > div { flex:1; } h2 { font-size:1.6rem; letter-spacing:.06em; margin:.2rem 0; }
+  header p { font-size:.8rem; margin-bottom:.7rem; } header small { font-weight:bold; letter-spacing:.16em; }
+  button { background:#35281c; color:#fff2d5; border:1px solid #6f5637; border-radius:.2rem; padding:.35rem .65rem; }
+  button:focus-visible { outline:3px solid #714622; outline-offset:3px; }
+  .newspaper-headline { white-space:pre-wrap; text-align:center; font-size:1.8rem; line-height:1.15; margin:1.1rem 0; }
+  .newspaper-columns { column-count:2; column-gap:2rem; line-height:1.45; font-size:1rem; }
+  .newspaper-columns p { white-space:pre-wrap; overflow-wrap:anywhere; margin:0 0 .8rem; }
+  .newspaper-centered { text-align:center; } .newspaper-subheading { font-size:1.05rem; font-weight:bold; }
+}
+@media (max-width:650px) { .newspaper-reader { padding:1rem; .newspaper-columns { column-count:1; } } }

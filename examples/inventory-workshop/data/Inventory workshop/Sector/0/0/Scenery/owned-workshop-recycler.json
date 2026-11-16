@@ -4,6 +4,11 @@
     "location": [
       6,
       7
-    ]
+    ],
+    "health": {
+      "points": 60,
+      "adjustment": 0,
+      "damage": 10
+    }
   }
 }

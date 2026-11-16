@@ -64,6 +64,17 @@ test('currency workshop uses only its generated owned module and disables retail
   })
 })
 
+test('potion expedition selects its staged local world and its combined manifest', () => {
+  withEnvironment({OPENARCANUM_MODULE: 'potion-expedition', OPENARCANUM_DATA_PATH: '/unrelated-retail',
+    OPENARCANUM_SCRIPT_MANIFEST: '/unrelated/scripts/manifest.json', OPENARCANUM_DEVELOPMENT_MAP: 'Other'}, () => {
+    const config = projectConfig(), directory = path.join(root, 'local-data/workshops/potion-expedition')
+    assert.equal(config.moduleId, 'potion-expedition'); assert.equal(config.developmentMap, 'Travel camp')
+    assert.equal(config.dataPath, path.join(directory, 'data')); assert.equal(config.moduleManifestPath, path.join(directory, 'module.json'))
+    assert.equal(config.scriptManifestPath, path.join(directory, 'data/scripts/manifest.json')); assert.equal(config.authoredGui, false)
+    assert.equal(config.checkpointPath, path.join(root, 'local-data/saves/potion-expedition.json'))
+  })
+})
+
 test('an explicit development map preserves its original name while bundled modules keep their own selection', () => {
   const name = 'Shrouded Hills-Panarii Temple Lev 1'
   withEnvironment({ OPENARCANUM_MODULE: undefined, OPENARCANUM_DEVELOPMENT_MAP: name }, () => {

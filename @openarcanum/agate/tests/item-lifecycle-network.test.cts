@@ -8,24 +8,29 @@ const os = require('node:os') as typeof import('node:os')
 const path = require('node:path') as typeof import('node:path')
 const crypto = require('node:crypto') as typeof import('node:crypto')
 const Module = require('node:module') as typeof import('node:module')
+const { removeOwnedGroundOrder } = require('./fixtures/legacy-owned-ground.cts') as { removeOwnedGroundOrder: import('./fixtures/legacy-owned-ground.cts').RemoveOwnedGroundOrder }
 const { io } = require('socket.io-client') as typeof import('socket.io-client')
 const { MAP_ID, RECYCLER_ID, GROUND_ITEM_ID, GROUND_ITEM_LABEL, BOX_ID,
   TOKEN_ID, TOKEN_LABEL, KEY_ID, PRIZE_ID, PRIZE_LABEL } = require('../../../examples/inventory-workshop/generate.cts')
 
 const root = path.resolve(__dirname, '../../..')
-const version = 7
-const rulesVersion = 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-v36'
+const version = 26
+const rulesVersion = 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-containers-ground-tile-sector-follower-terrain-scripts-townmaps-relocations-jump-points-object-lights-object-terrain-runtime-references-source-ground-order-light-population-townmap-notes-skill-purchases-script-health-recovery-potions-eye-candy-item-decay-canonical-resources-item-spell-goals-live-casting-cancellation-realtime-actions-source-spell-world-source-pc-idle-checkpoints-junk-pile-maintenance-ordinary-item-actions-native-dialogue-rewards-original-script-loops-actor-metadata-native-vicinity-source-npc-idle-checkpoints-scalar-null-selectors-talk-hooks-queued-actor-turns-shared-animation-scheduler-npc-run-checkpoints-npc-movement-registry-source-equipment-source-npc-recurring-agendas-native-npc-pickup-targets-original-apprentice-training-source-pc-resting-standalone-source-resources-source-pc-nonfatal-script-damage-active-native-npc-healing-checkpoints-authoritative-ammunition-defender-attack-payload-portal-frame-data-concurrent-tasks-use-object-move-near-source-npc-portal-approach-script-portal-toggle-item-use-request-source-locks-starting-clothing-native-placement-pc-corpse-expiry-v102'
 // Socket payloads are deliberately inspected as untrusted wire values rather
 // than borrowing the server's private checkpoint or inventory implementation.
 type Wire = any
 interface Client { socket: ReturnType<typeof io>; snapshots: Wire[]; presentations: Wire[]; invalidations: Wire[];
   events: { kind: 'snapshot' | 'inventory-invalidated'; value: Wire }[]; nextId: number }
 let make: typeof import('../dist-types/server/authority/AuthorityServer').createAuthorityServer
+let readNativeContainers: typeof import('../dist-types/shared/entity/NativeContainerProjection').readNativeContainerSnapshot
+let containerDocumentText: typeof import('../dist-types/shared/entity/NativeContainerPresentation').nativeContainerDocumentText
 
 before(async () => {
   const { build } = await import('esbuild')
   const result = await build({ absWorkingDir: root,
-    stdin: { contents: "export {createAuthorityServer} from './server/authority/AuthorityServer';",
+    stdin: { contents: "export {createAuthorityServer} from './server/authority/AuthorityServer';\n" +
+      "export {readNativeContainerSnapshot} from './shared/entity/NativeContainerProjection';\n" +
+      "export {nativeContainerDocumentText} from './shared/entity/NativeContainerPresentation';",
       resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'item-lifecycle-network-tests.ts' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: { '.glsl': 'text' } })
@@ -34,6 +39,8 @@ before(async () => {
   compiled.paths = (Module as unknown as { _nodeModulePaths(directory: string): string[] })._nodeModulePaths(root)
   compiled._compile(result.outputFiles[0].text, compiled.filename)
   make = compiled.exports.createAuthorityServer
+  readNativeContainers = compiled.exports.readNativeContainerSnapshot
+  containerDocumentText = compiled.exports.nativeContainerDocumentText
 })
 
 type Hook = 'destroy-veto' | 'remove-skip' | 'remove-fault'
@@ -69,6 +76,7 @@ async function installHooks(dataPath: string, hook: Hook) {
 async function fixture(t: import('node:test').TestContext, hook?: Hook, mutate?: (dataPath: string) => Promise<void>) {
   const dataPath = await fs.mkdtemp(path.join(os.tmpdir(), 'arcanum-item-lifecycle-network-'))
   await fs.cp(path.join(root, 'examples/inventory-workshop/data'), dataPath, { recursive: true })
+  await removeOwnedGroundOrder(dataPath)
   if (hook) await installHooks(dataPath, hook)
   if (mutate) await mutate(dataPath)
   const servers: AuthorityServer[] = [], clients: Client[] = []
@@ -153,10 +161,21 @@ function publicState(snapshot: Wire) {
     assert.equal(typeof row.destroyed, 'boolean')
     assert.ok(Array.isArray(row.location) && row.location.length === 2 && row.location.every(Number.isSafeInteger))
   }
+  const nativeContainers = readNativeContainers(snapshot.nativeContainers)
+  for (const template of nativeContainers.templates) {
+    assert.equal(template.templateHash, hash(containerDocumentText(template.document)), 'public Container template has its canonical hash')
+  }
   const text = JSON.stringify(snapshot)
   for (const value of [TOKEN_ID, TOKEN_LABEL, KEY_ID, PRIZE_ID, PRIZE_LABEL]) assert.equal(text.includes(value), false, 'private held/container identity leaked')
+  // The strict wire codec admits public rendering name metadata in this exact
+  // template field. Keep every other field, and the full identity scan above.
+  const fieldText = JSON.stringify({ ...snapshot, nativeContainers: { ...nativeContainers,
+    templates: nativeContainers.templates.map(template => {
+      const { nameIndex: _approvedTemplateName, ...Base } = template.document.Base
+      return { ...template, document: { ...template.document, Base } }
+    }) } })
   for (const key of ['inventory', 'ownership', 'parent', 'slot', 'invLocation', 'nameIndex', 'nameId', 'keyId', 'canDrop', 'weight', 'hookOrder', 'destroyTriggerer']) {
-    assert.equal(text.includes(`"${key}":`), false, `public snapshot exposed ${key}`)
+    assert.equal(fieldText.includes(`"${key}":`), false, `public snapshot exposed ${key}`)
   }
   if (!snapshot.groundItems.some((row: Wire) => row.id === GROUND_ITEM_ID)) {
     const { itemLifecycle: _approvedKnownObject, ...floorAndActions } = snapshot
@@ -203,7 +222,7 @@ function preservedObject(server: AuthorityServer, expected: ItemEntity, destroye
 async function save(client: Client, dataPath: string): Promise<Wire> {
   const result = await command(client, 'save'); assert.equal(result.ok, true, result.message)
   const value = JSON.parse(await fs.readFile(path.join(dataPath, 'saves/local-checkpoint.json'), 'utf8'))
-  assert.equal(value.version, 29); assert.equal(value.rulesVersion, rulesVersion)
+  assert.equal(value.version, 71); assert.equal(value.rulesVersion, rulesVersion)
   assert.equal(Object.hasOwn(value.scripts.engine, 'destroyed'), false, 'ownership alone persists tombstones')
   return value
 }
@@ -212,6 +231,38 @@ async function load(client: Client, dataPath: string, checkpoint: Wire) {
   const result = await command(client, 'load'); assert.equal(result.ok, true, result.message)
   return result
 }
+
+test('public lifecycle privacy audit permits only canonical Container template name metadata', () => {
+  // A detached wire fixture exercises the privacy audit without loading a
+  // world or granting the template any Container gameplay capability.
+  const document = { Base: { type: 'Container', prototype: 3043, flags: ['Dynamic'], location: [0, 0], offset: [0, 0], nameIndex: 9017, descIndex: 9017 },
+    Visual: { classes: { current: { type: 'Container', artIdentityVersion: 1, resourcePath: 'Original/container/workshop_pile', rawId: 0x70000000,
+      stage: 'North', rotation: 0, frame: 0, palette: 0, variant: 0, flipped: false, originalFlags: 0 } }, render: { flags: [] } } }
+  const templateHash = hash(containerDocumentText(document))
+  const snapshot: Wire = { version, itemLifecycle: lifecycle([4, 7], false), groundItems: [{ id: GROUND_ITEM_ID }],
+    nativeContainers: { version: 1, templates: [{ prototypeId: 3043, type: 'Container', templateHash, document }],
+      objects: [{ id: 'authority:container:1', prototypeId: 3043, templateHash, mapId: MAP_ID,
+        location: [3, 9], offset: [0, 0], wading: false, state: 'visible' }] } }
+  assert.doesNotThrow(() => publicState(snapshot))
+  const rejected: [string, (value: Wire) => void, RegExp][] = [
+    ['private Base inventory', value => { value.nativeContainers.templates[0].document.Base.inventory = [] }, /Invalid authoritative native container/],
+    ['private Container component', value => { value.nativeContainers.templates[0].document.Container = { inventory: [] } }, /Invalid authoritative native container/],
+    ['private object parent', value => { value.nativeContainers.objects[0].parent = '0' }, /Invalid authoritative native container/],
+    ['unapproved nameIndex placement', value => { value.nameIndex = 9017 }, /public snapshot exposed nameIndex/],
+    ['noncanonical template hash', value => { value.nativeContainers.templates[0].templateHash = '0'.repeat(64); value.nativeContainers.objects[0].templateHash = '0'.repeat(64) }, /canonical hash/],
+    ['private identity inside approved scalar metadata', value => {
+      const template = value.nativeContainers.templates[0]
+      template.document.Base.category = TOKEN_ID
+      template.templateHash = hash(containerDocumentText(template.document))
+      value.nativeContainers.objects[0].templateHash = template.templateHash
+    }, /private held\/container identity leaked/],
+  ]
+  for (const [name, mutate, message] of rejected) {
+    const forged = structuredClone(snapshot)
+    mutate(forged)
+    assert.throws(() => publicState(forged), message, name)
+  }
+})
 
 test('actual recycler Use consumes only a legitimately picked-up NAME and restores live/tombstone identity on same and fresh socket hosts',
   { timeout: 30000 }, async t => {
@@ -246,7 +297,8 @@ test('actual recycler Use consumes only a legitimately picked-up NAME and restor
     const destroyed = await save(owner, f.dataPath)
     assert.deepEqual(destroyed.ownership.destroyed, [{ id: GROUND_ITEM_ID, location: dropLocation }])
     assert.deepEqual(destroyed.ownership.items.find((row: Wire) => row.id === GROUND_ITEM_ID),
-      { id: GROUND_ITEM_ID, parent: null, groundLocation: null })
+      { id: GROUND_ITEM_ID, parent: null, groundLocation: null,
+        nativePose: {mapId: MAP_ID, location: dropLocation, offset: [0, 0]} })
     assert.equal(destroyed.scripts.engine.shared.variables['lifecycle:0'], 1)
     const beforeRetry = JSON.stringify(f.server.ownership.checkpointStates())
     rejection(await command(owner, 'use', { targetId: RECYCLER_ID }, used.id), 'REPLAYED_COMMAND')

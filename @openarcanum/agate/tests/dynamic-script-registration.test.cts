@@ -224,11 +224,21 @@ test('explicit engine rollback preflight rejects reentrant script commits withou
   assert.throws(() => tx.preflightRollback(), /while rolling-back/); assert.deepEqual(f.runtime.snapshot(), committed)
   reenter = false; tx.preflightRollback(); tx.rollback(); assert.deepEqual(f.runtime.snapshot(), before); f.runtime.dispose()
 })
-test('restoration rejects missing/extra copied attachments, stale source declarations and inactive Off overrides', () => {
+test('restoration rejects missing/foreign copied attachments, stale source declarations and inactive Off overrides', () => {
   const f = fixture(), graph = f.graph(); f.commit(graph).publish(); const saved = f.runtime.snapshot()
-  const bads: ((value: AuthorityScriptSnapshot) => void)[] = [value => { delete value.engine.attachments['generated-1#9'] },
-    value => { value.engine.attachments['generated-1#10'] = { scriptId: 'arcanum:2816', flags: 0, counters: [0, 0, 0, 0], data: {} } }]
-  for (const change of bads) { const bad = structuredClone(saved); change(bad); assert.throws(() => f.runtime.prepareRestore(bad, undefined, graph), /identities differ/) }
+  const missing = structuredClone(saved); delete missing.engine.attachments['generated-1#9']
+  assert.throws(() => f.runtime.prepareRestore(missing, undefined, graph), { code: 'INVALID_SNAPSHOT' })
+  const foreign = structuredClone(saved); foreign.engine.attachments['unknown-copy#10'] = { scriptId: 'arcanum:2816', flags: 0, counters: [0, 0, 0, 0], data: {} }
+  assert.throws(() => f.runtime.prepareRestore(foreign, undefined, graph), { code: 'OBJECT_NOT_FOUND' })
+  // The recovered nil slot10 is now a valid optional physical installation.
+  // It must retain its own mutable header rather than become a requirement.
+  const installed = structuredClone(saved)
+  installed.engine.attachments['generated-1#10'] = { scriptId: 'arcanum:2816', flags: 31, counters: [4, 3, 2, 1], data: {} }
+  const restored = f.runtime.prepareRestore(installed, undefined, graph)
+  f.runtime.restore(restored)
+  assert.equal(f.engine.binding('generated-1#10')!.flags, 31)
+  f.runtime.restore(f.runtime.prepareRestore(saved, undefined, graph))
+  assert.equal(f.engine.binding('generated-1#10') === undefined, true)
   const modified = { ...graph, attachments: structuredClone(graph.attachments) }; modified.attachments[0]!.slots['9']!.flags = 0
   assert.throws(() => f.runtime.prepareGeneratedRegistration(modified), /source changed/)
   const before = fixture().runtime.snapshot(); before.engine.off['generated-1'] = true
@@ -290,7 +300,7 @@ test('real ECS allocation publication observes all copied script objects and rol
     async loadJsonFile(key: string) { return structuredClone(documents.get(key)) },
   } } as unknown as ConstructorParameters<typeof api.Manager>[0])
   for (const key of documents.keys()) await manager.loadPrototype(key, key)
-  for (const [id, entity] of f.manager.entities) manager.entities.set(id, entity as unknown as import('../dist-types/shared/entity/Entity').default)
+  for (const [id, entity] of f.manager.entities) (manager.entities as typeof manager.entities & Map<string, unknown>).set(id, entity as unknown as import('../dist-types/shared/entity/Entity').default)
   Reflect.set(f.map, 'entityManager', manager)
   const allocations = raws.map((raw, index) => manager.stageEntity(graph.objects[index]!.id, raw))
   for (const allocation of allocations) { allocation.entity.sourcePath = allocation.entity.id; allocation.entity.map = f.map as unknown as typeof allocation.entity.map }

@@ -162,3 +162,34 @@ test('sampled lighting follows ground movement and ambient changes without addin
   layer.updateSampledTargets()
   assert.equal(layer.sampledTargets.size, 0)
 })
+
+
+test('dual ambient samples share ordered masks while choosing each current ground environment', () => {
+  const layer = Object.create(LightLayer.prototype)
+  Object.assign(layer, {ambient: [240, 230, 220], indoorBuffer: {ambient: [10, 20, 30], filter: {}}, maskPixels: new Map(),
+    targets: new Set(), sampledTargets: new Map(), revision: 0, filter: {}, destroyed: false})
+  const texture = {frame: {x: 0, y: 0, width: 1, height: 1}, orig: {width: 1, height: 1}}
+  const mask = {texture, x: 0, y: 0, anchor: {x: 0, y: 0}, tint: 0x202020, visible: true}
+  layer.maskPixels.set(mask, {data: new Uint8ClampedArray([255, 255, 255, 255]), width: 1, height: 1})
+  assert.deepEqual(layer.sampleColor([0, 0], 'indoor'), [42, 52, 62])
+  assert.deepEqual(layer.sampleColor([0, 0], 'outdoor'), [255, 255, 252])
+  let selected = 'outdoor'
+  const existing = {}, parent = {}, target = {tint: 0xffffff, parent, filters: [existing]}
+  layer.addSampledTarget(target, () => [0, 0], () => selected)
+  layer.updateSampledTargets(); assert.equal(target.tint, 0xfffffc)
+  selected = 'indoor'; layer.updateSampledTargets(); assert.equal(target.tint, 0x2a343e)
+  assert.equal(target.parent === parent, true); assert.deepEqual(target.filters, [existing])
+  assert.throws(() => layer.sampleColor([0, 0], 'cave'), /ground tile/)
+})
+
+test('dual filtered targets replace only the chosen light filter and preserve parent/order', () => {
+  const layer = Object.create(LightLayer.prototype), outdoor = {}, indoor = {}, existing = {}
+  Object.assign(layer, {targets: new Set(), sampledTargets: new Map(), filter: outdoor, indoorBuffer: {filter: indoor}, destroyed: false})
+  let selected = 'outdoor'
+  const target: any = {filters: [existing], parent: {}}, sibling = {}, order = [target, sibling]
+  target.parent = {children: order}
+  layer.addTarget(target, () => selected); assert.deepEqual(target.filters, [existing, outdoor])
+  selected = 'indoor'; layer.updateSampledTargets(); assert.deepEqual(target.filters, [existing, indoor])
+  layer.addTarget(target, () => selected); assert.deepEqual(target.filters, [existing, indoor])
+  assert.equal(target.parent.children === order, true); assert.equal(layer.targets.size, 1)
+})

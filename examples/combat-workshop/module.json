@@ -17,6 +17,7 @@
     "Combat workshop/Sector/0/0/Armor/owned-combat-shield.json",
     "Combat workshop/Sector/0/0/Container/owned-combat-armory.json",
     "Combat workshop/Sector/0/0/Npc/owned-combat-sparring-partner.mob.json",
+    "Combat workshop/Sector/0/0/Scenery/owned-combat-recovery.json",
     "Combat workshop/Sector/0/0/Sector.json",
     "Combat workshop/Sector/0/0/Weapon/owned-combat-axe.json",
     "Combat workshop/Sector/0/0/Weapon/owned-combat-sword.json",
@@ -1356,6 +1357,7 @@
     "Prototypes/Container/901003.json",
     "Prototypes/Npc/901002.json",
     "Prototypes/Pc/901001.json",
+    "Prototypes/Scenery/901008.json",
     "Prototypes/Weapon/901004.json",
     "Prototypes/Weapon/901005.json",
     "archives/Combat workshop.zip",
@@ -1364,8 +1366,11 @@
     "mes/Description.json",
     "rules/AiPackets.json",
     "rules/AiProfiles.json",
+    "rules/CharacterSkills.json",
     "rules/Combat.json",
     "rules/Equipment.json",
-    "rules/Progression.json"
+    "rules/Progression.json",
+    "rules/ScriptBindings.json",
+    "rules/ScriptModule.json"
   ]
 }

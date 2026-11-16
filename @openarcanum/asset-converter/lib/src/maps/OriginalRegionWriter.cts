@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {createHash} from 'node:crypto'
+import {types} from 'node:util'
 import {parseOriginalMapProperties, type OriginalMapList} from './OriginalMap.cjs'
 import {parseOriginalSector, type OriginalSector} from './OriginalSector.cjs'
 import type {OriginalObjectRecord} from './OriginalObject.cjs'
-import {prepareOriginalEntityRegion, type OriginalEntitySource, type OriginalEntityRegion, type ReviewedUnlistedOriginalItem} from './OriginalEntityProjection.cjs'
+import {prepareOriginalEntityRegionFromCensus, parseOriginalMobileCensus, parseOriginalAggregateMobileCensus, originalMobileStateCensus,
+  type OriginalMobileCensus, type OriginalEntitySource, type OriginalEntityRegion, type ReviewedUnlistedOriginalItem} from './OriginalEntityProjection.cjs'
+import {prepareOriginalGroundCensus, type OriginalGroundCensus} from './OriginalGroundCensus.cjs'
+import {prepareOriginalNativeGroundCensus, type OriginalNativeGroundCensus} from './OriginalNativeGroundCensus.cjs'
+import {prepareOriginalMobileState, type OriginalMobileState, type OriginalMobileStateOptions} from './OriginalMobileState.cjs'
+import {prepareOriginalOverlayGroundCensus, type OriginalOverlayGroundCensus} from './OriginalOverlayGroundCensus.cjs'
 import {resolveOriginalGroundArt, type OriginalGroundProjection, type OriginalTileNames, type OriginalFacadeNames} from './OriginalGroundArt.cjs'
 
 export interface OriginalRegionArtResolution {
@@ -32,6 +38,17 @@ export interface OriginalRegionOptions {
   readonly tileNames: OriginalTileNames
   readonly facadeNames: OriginalFacadeNames
   readonly resolveArt: (rawId: number) => OriginalRegionArtResolution
+  /** Optional source metadata only; no source bytes or runtime order grant. */
+  readonly includeGroundCensus?: boolean
+}
+export type OriginalNativeAggregateRegionOptions = Omit<OriginalRegionOptions, 'mobileSources' | 'expectedMobileEntries' | 'includeGroundCensus'> & {
+  /** The existing native payload is parsed directly, with no MOB reconstruction. */
+  readonly aggregateSource: OriginalEntitySource
+}
+export type OriginalNativeOverlayRegionOptions = OriginalNativeAggregateRegionOptions & Pick<OriginalMobileStateOptions,
+  'mobileDifferences' | 'mobileDeletions' | 'mapPatch' | 'dynamicMobiles'> & {
+  /** Explicit supplied-input scope; this is not proof of installed absence. */
+  readonly staticDifferences: {readonly status: 'absent'}
 }
 export interface OriginalRegionArtRequest {
   readonly rawId: number
@@ -40,12 +57,21 @@ export interface OriginalRegionArtRequest {
   readonly visual: Readonly<Record<string, unknown>>
   readonly provenance: unknown
 }
-export interface OriginalRegionOutput {
+export interface OriginalRegionOutput<Census = OriginalGroundCensus> {
   readonly files: ReadonlyMap<string, Buffer>
   readonly report: Readonly<Record<string, unknown>>
   readonly artRequests: readonly OriginalRegionArtRequest[]
   readonly sectors: readonly OriginalSector[]
-  readonly entities: ReturnType<typeof prepareOriginalEntityRegion>
+  readonly entities: ReturnType<typeof prepareOriginalEntityRegionFromCensus>
+  readonly groundCensus?: Census
+  readonly mobileState?: OriginalMobileState
+}
+type CommonRegionOptions = Omit<OriginalRegionOptions, 'mobileSources' | 'expectedMobileEntries' | 'includeGroundCensus'>
+type CensusOptions = Omit<Parameters<typeof prepareOriginalGroundCensus>[0], 'mobileCensus' | 'expectedMobileEntries'>
+interface RegionMobileInput<Census> {
+  readonly census: OriginalMobileCensus
+  readonly sources: readonly OriginalEntitySource[]
+  prepareCensus(options: CensusOptions): Census | undefined
 }
 const sha = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex')
 const json = (value: unknown) => Buffer.from(JSON.stringify(value, null, 2) + '\n')
@@ -53,11 +79,79 @@ const integer = (value: number, min = 0, max = 0xffffffff) => Number.isSafeInteg
 const relativePath = (value: string) => typeof value === 'string' && value.length > 0 && value.length <= 1024 &&
   !/[\\:\x00-\x1f\x7f]/.test(value) && value.split('/').every(part => part && part !== '.' && part !== '..')
 const invalid = (detail: string): never => { throw new Error(`Original region conversion: ${detail}`) }
+const overlayKeys = ['mobileDifferences', 'mobileDeletions', 'mapPatch', 'dynamicMobiles', 'staticDifferences'] as const
 
 /** Converts complete source records into a bounded region at its original map
  * identity and coordinates. It has no filesystem side effects. ART requests
  * must be verified/exported by the caller before publishing a runtime module. */
 export function prepareOriginalRegion(options: OriginalRegionOptions): OriginalRegionOutput {
+  if (Object.hasOwn(options, 'aggregateSource') || overlayKeys.some(key => Object.hasOwn(options, key))) invalid('editor MOB and native aggregate/overlay inputs cannot be mixed')
+  if (options.includeGroundCensus !== undefined && typeof options.includeGroundCensus !== 'boolean') invalid('invalid ground census option')
+  return prepareRegion<OriginalGroundCensus>(options, prefix => {
+    for (const source of options.mobileSources) if (!source.sourceEntry.startsWith(prefix) || source.sourceEntry.slice(prefix.length).includes('/')) invalid('MOB source is outside the original map')
+    return {census: parseOriginalMobileCensus(options.mobileSources, options.expectedMobileEntries), sources: options.mobileSources,
+      prepareCensus: facts => options.includeGroundCensus ? prepareOriginalGroundCensus({...facts,
+        // Preserve the editor wrapper's source reparse at its original point,
+        // after projection callbacks and before metadata/output publication.
+        mobileCensus: parseOriginalMobileCensus(options.mobileSources, options.expectedMobileEntries), expectedMobileEntries: options.expectedMobileEntries}) : undefined}
+  })
+}
+
+/** A distinct source profile over one existing native aggregate. Projected
+ * paths retain their GUID/type/LOCATION formula; identities and fields come
+ * only from this stream. The native source census is always emitted. */
+export function prepareOriginalNativeAggregateRegion(options: OriginalNativeAggregateRegionOptions): OriginalRegionOutput<OriginalNativeGroundCensus> {
+  if (['mobileSources', 'expectedMobileEntries', 'includeGroundCensus', ...overlayKeys].some(key => Object.hasOwn(options, key))) invalid('editor MOB and native aggregate/overlay inputs cannot be mixed')
+  return prepareRegion<OriginalNativeGroundCensus>(options, () => {
+    const aggregateSource = options.aggregateSource, parsed = parseOriginalAggregateMobileCensus(aggregateSource)
+    if (!relativePath(parsed.aggregate.sourceEntry)) invalid('invalid aggregate source entry')
+    // Own the exact supplier snapshot before any opaque ART callback runs.
+    // Native source metadata must describe these bytes, not later caller edits.
+    const source = Object.freeze({sourceEntry: parsed.aggregate.sourceEntry, bytes: Buffer.from(aggregateSource.bytes)})
+    if (source.bytes.length !== parsed.aggregate.source.length || sha(source.bytes) !== parsed.aggregate.sourceSha256) invalid('aggregate supplier changed during parse')
+    return {census: parsed.census, sources: Object.freeze([source]),
+      prepareCensus: facts => prepareOriginalNativeGroundCensus({...facts, mobileAggregate: parsed.aggregate})}
+  })
+}
+
+/** A separate source-only import profile applies MD, DES and MDY before
+ * ownership/geometry selection. It preserves creation records and their exact
+ * bytes separately from changed fields. Every supplier is snapshotted before
+ * ART callbacks; v1/v2 base profiles remain unchanged and cannot absorb these
+ * options accidentally. Native VFS/bootstrap order remains a separate proof. */
+export function prepareOriginalNativeOverlayRegion(options: OriginalNativeOverlayRegionOptions): OriginalRegionOutput<OriginalOverlayGroundCensus> {
+  if (['mobileSources', 'expectedMobileEntries', 'includeGroundCensus'].some(key => Object.hasOwn(options, key))) invalid('editor MOB and native overlay inputs cannot be mixed')
+  const staticScope = options.staticDifferences
+  if (!staticScope || types.isProxy(staticScope) || Reflect.ownKeys(staticScope).length !== 1 ||
+      Object.getOwnPropertyDescriptor(staticScope, 'status')?.value !== 'absent') invalid('sector differences require explicit absent input scope')
+  const typedArray = Object.getPrototypeOf(Uint8Array.prototype) as object
+  const length = Object.getOwnPropertyDescriptor(typedArray, 'byteLength')!.get!, offset = Object.getOwnPropertyDescriptor(typedArray, 'byteOffset')!.get!, backing = Object.getOwnPropertyDescriptor(typedArray, 'buffer')!.get!
+  const snapshot = (source: OriginalEntitySource): OriginalEntitySource => {
+    if (!source || typeof source !== 'object' || types.isProxy(source)) return invalid('nonproxy source data required')
+    const name = Object.getOwnPropertyDescriptor(source, 'sourceEntry'), payload = Object.getOwnPropertyDescriptor(source, 'bytes')
+    if (!name || !Object.hasOwn(name, 'value') || typeof name.value !== 'string' || !payload || !Object.hasOwn(payload, 'value') ||
+        types.isProxy(payload.value) || !(payload.value instanceof Uint8Array)) return invalid('source requires own sourceEntry and bytes data')
+    const size = length.call(payload.value) as number
+    if (size > 64 * 1024 * 1024) return invalid('source supplier exceeds byte bound')
+    return Object.freeze({sourceEntry: name.value, bytes: Buffer.from(Buffer.from(backing.call(payload.value) as ArrayBuffer, offset.call(payload.value) as number, size))})
+  }
+  const optional = (source: OriginalEntitySource | null): OriginalEntitySource | null => source === null ? null : snapshot(source)
+  const propertiesSource = snapshot(options.propertiesSource), sectorSources = Object.freeze(options.sectorSources.map(snapshot))
+  const aggregateSource = snapshot(options.aggregateSource), mobileDifferences = optional(options.mobileDifferences),
+    mobileDeletions = optional(options.mobileDeletions), dynamicMobiles = optional(options.dynamicMobiles)
+  const state = prepareOriginalMobileState({aggregateSource, mobileDifferences, mobileDeletions,
+    dynamicMobiles, mapPatch: options.mapPatch, prototypes: options.prototypes})
+  const prototypes = new Map(state.prototypes.map(row => [row.prototype, row]))
+  const output = prepareRegion<OriginalOverlayGroundCensus>({...options, propertiesSource, sectorSources, prototypes}, () => ({
+    census: originalMobileStateCensus(state), sources: [aggregateSource, mobileDifferences, mobileDeletions, dynamicMobiles].filter((source): source is OriginalEntitySource => source !== null),
+    prepareCensus: facts => prepareOriginalOverlayGroundCensus({...facts, mobileState: state, staticDifferences: {status: 'absent'}}),
+  }))
+  return {...output, mobileState: state}
+}
+
+/** Shared geometry/ART/file emission. Profile-specific wrappers supply a
+ * complete parsed census, truthful source inventory and exact census factory. */
+function prepareRegion<Census>(options: CommonRegionOptions, prepareMobile: (prefix: string) => RegionMobileInput<Census>): OriginalRegionOutput<Census> {
   const {mapName, loadedSectorRegion: region, startLocation: start} = options
   if (!/^[a-z][a-z0-9._:-]{0,127}$/.test(options.sourceProfile) || !mapName || /[/\\\x00-\x1f\x7f]/.test(mapName) ||
       mapName === '.' || mapName === '..' || !options.registry || !Array.isArray(options.registry.maps)) invalid('invalid source profile/map registry')
@@ -81,7 +175,7 @@ export function prepareOriginalRegion(options: OriginalRegionOptions): OriginalR
     coordinates.add(`${x},${y}`); sectors.push(sector)
   }
   sectors.sort((a, b) => a.sector.x - b.sector.x || a.sector.y - b.sector.y)
-  for (const source of options.mobileSources) if (!source.sourceEntry.startsWith(prefix) || source.sourceEntry.slice(prefix.length).includes('/')) invalid('MOB source is outside the original map')
+  const mobileInput = prepareMobile(prefix)
   const files = new Map<string, Buffer>(), art = new Map<string, OriginalRegionArtRequest>()
   const add = (name: string, data: Buffer) => {
     if (!relativePath(name) || files.has(name)) invalid(`invalid or duplicate output path ${name}`)
@@ -95,8 +189,8 @@ export function prepareOriginalRegion(options: OriginalRegionOptions): OriginalR
     if (!art.has(key)) art.set(key, Object.freeze(request))
     return structuredClone(result.visual)
   }
-  const entityOutput = prepareOriginalEntityRegion({mapName, loadedSectorRegion: region, mobileSources: options.mobileSources,
-    expectedMobileEntries: options.expectedMobileEntries, prototypes: options.prototypes, includeNonSpatialInventory: true,
+  const entityOutput = prepareOriginalEntityRegionFromCensus({mapName, loadedSectorRegion: region, census: mobileInput.census,
+    prototypes: options.prototypes, includeNonSpatialInventory: true,
     reviewedUnlistedItems: options.reviewedUnlistedItems,
     statics: sectors.flatMap(sector => sector.objects.map(record => ({record, context: {sector: sector.sector, ordinal: record.ordinal}}))),
     resolveArt: rawId => rememberArt(rawId, options.resolveArt(rawId))})
@@ -131,18 +225,23 @@ export function prepareOriginalRegion(options: OriginalRegionOptions): OriginalR
     add(`${mapName}/Sector/${sector.sector.y}/${sector.sector.x}/Sector.json`, json({tiles, roofs: roof, lights}))
   }
   if (groundStartBlocked !== false) invalid('development start lacks clear original ground; host must also validate object occupancy')
+  const groundCensus = mobileInput.prepareCensus({mapName, sourceMapDirectory: prefix, loadedSectorRegion: region,
+    sectors, prototypes: options.prototypes, projectedEntities: entityOutput.entities, reviewedUnlistedItems: options.reviewedUnlistedItems})
+  const censusPath = `${mapName}/OriginalGroundCensus.json`
+  if (groundCensus) add(censusPath, json(groundCensus))
   add(`${mapName}/Map.json`, json({width: properties.height, height: properties.width, startLocation: [...start], loadedSectorRegion: {...region},
-    nonSpatialEntities: [...entityOutput.nonSpatialEntities]}))
-  const inputInventory = [options.propertiesSource, ...options.sectorSources, ...options.mobileSources].map(source => ({sourceEntry: source.sourceEntry,
+    nonSpatialEntities: [...entityOutput.nonSpatialEntities], ...(groundCensus ? {originalGroundCensus: censusPath} : {})}))
+  const inputInventory = [options.propertiesSource, ...options.sectorSources, ...mobileInput.sources].map(source => ({sourceEntry: source.sourceEntry,
     byteLength: source.bytes.byteLength, sha256: sha(source.bytes)})).sort((a, b) => a.sourceEntry < b.sourceEntry ? -1 : a.sourceEntry > b.sourceEntry ? 1 : 0)
   const report = {format: 'openarcanum-original-region', version: 1, sourceProfile: options.sourceProfile,
     status: 'geometry-candidate-requires-art-and-host-validation', originalMap: definition, registry: {sourceEntry: options.registry.sourceEntry, sha256: options.registry.sha256},
     properties, loadedSectorRegion: {...region}, developmentStartLocation: [...start], startValidation: 'ground-only; host validates occupancy',
     sourceFiles: inputInventory, entities: entityOutput.report,
+    ...(groundCensus ? {groundCensus} : {}),
     ground: ground.map(row => ({sourceEntry: row.sector, cells: row.cells})),
     sectorEvents: sectors.map(sector => ({sourceEntry: sector.sourceEntry, tileScripts: sector.tileScripts, sectorScript: sector.sectorScript,
       metadata: sector.metadata, runtimeSupport: 'retained as evidence; tile/sector event execution is not installed'})),
     lighting: 'Original lights and metadata preserved; dynamic ambient schemes require separate implementation',
     outputs: [...files].map(([relativePath, bytes]) => ({relativePath, byteLength: bytes.length, sha256: sha(bytes)}))}
-  return {files, report, artRequests: Object.freeze([...art.values()]), sectors: Object.freeze(sectors), entities: entityOutput}
+  return {files, report, artRequests: Object.freeze([...art.values()]), sectors: Object.freeze(sectors), entities: entityOutput, ...(groundCensus ? {groundCensus} : {})}
 }

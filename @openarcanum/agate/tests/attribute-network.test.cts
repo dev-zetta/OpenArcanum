@@ -19,13 +19,13 @@ const inventoryView = (items: Array<{ weight: number } & Record<string, unknown>
   ownerId: '16086.json', items, equipment: { supported: true, combatMode: false, armorClass: 0, slots:
     ['helmet', 'ring1', 'ring2', 'medallion', 'weapon', 'shield', 'torso', 'gauntlets', 'boots'].map((slot, index) => ({ slot, location: 1000 + index, itemId: null })) }, carrying: { supported: true, weight: items.reduce((total, item) => total + item.weight, 0),
     capacity, encumbrance: 'none' } })
-let createAuthorityServer
+let createAuthorityServer, AUTHORITY_PROTOCOL_VERSION, CHECKPOINT_RULES_VERSION
 
 before(async () => {
   const { build } = await import('esbuild')
   const result = await build({
     absWorkingDir: root,
-    stdin: { contents: "export { createAuthorityServer } from './server/authority/AuthorityServer.ts';",
+    stdin: { contents: "export { createAuthorityServer } from './server/authority/AuthorityServer.ts'; export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol'; export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity';",
       resolveDir: source, sourcefile: 'attribute-network-test-entry.js' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: { '.glsl': 'text' },
@@ -34,7 +34,7 @@ before(async () => {
   compiled.filename = path.join(__dirname, 'attribute-network-test-bundle.cjs')
   compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(result.outputFiles[0].text, compiled.filename)
-  createAuthorityServer = compiled.exports.createAuthorityServer
+  createAuthorityServer = compiled.exports.createAuthorityServer; AUTHORITY_PROTOCOL_VERSION = compiled.exports.AUTHORITY_PROTOCOL_VERSION; CHECKPOINT_RULES_VERSION = compiled.exports.CHECKPOINT_RULES_VERSION
 })
 
 async function setup(t: import("node:test").TestContext, mutate?) {
@@ -52,7 +52,7 @@ async function setup(t: import("node:test").TestContext, mutate?) {
     servers.push(server)
     const session = await server.start()
     async function connect(role = 'owner') {
-      const socket = io(session.url, { auth: { version: 7, token: role === 'owner' ? session.ownerToken : session.observerToken },
+      const socket = io(session.url, { auth: { version: AUTHORITY_PROTOCOL_VERSION, token: role === 'owner' ? session.ownerToken : session.observerToken },
         transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true, timeout: 2000 })
       const client = { socket, snapshots: [] }
       clients.push(client)
@@ -67,9 +67,9 @@ async function setup(t: import("node:test").TestContext, mutate?) {
   return { dataPath, start, nextId: 1, ...(await start()) }
 }
 
-const join = client => client.socket.timeout(3000).emitWithAck('authority:join', { version: 7 })
+const join = client => client.socket.timeout(3000).emitWithAck('authority:join', { version: AUTHORITY_PROTOCOL_VERSION })
 const command = (client, id, type, data = {}) => client.socket.timeout(3000).emitWithAck('authority:command',
-  { version: 7, id, actorId: '0', type, ...data })
+  { version: AUTHORITY_PROTOCOL_VERSION, id, actorId: '0', type, ...data })
 const pickup = (client, id, revision, changes = {}) => command(client, id, 'pickup',
   { targetId: GROUND_ITEM_ID, expectedRevision: revision, ...changes })
 const drop = (client, id, revision, changes = {}) => command(client, id, 'drop',
@@ -78,7 +78,7 @@ const actor = snapshot => snapshot.actors.find(value => value.id === '0')
 function rejection(result, code: string, id?: number) {
   assert.equal(result.ok, false)
   assert.equal(result.code, code)
-  assert.equal(result.version, 7)
+  assert.equal(result.version, AUTHORITY_PROTOCOL_VERSION)
   if (id !== undefined) assert.equal(result.id, id)
   assert.ok(Number.isSafeInteger(result.revision))
   assert.equal(typeof result.message, 'string')
@@ -268,8 +268,8 @@ test('socket attribute purchases spend one point, preserve eight private attribu
     const saved = await send(context, owner, 'save')
     assert.equal(saved.ok, true, saved.message)
     const document = JSON.parse(await fs.readFile(context.server.checkpointStore.filename, 'utf8'))
-    assert.equal(document.version, 29)
-    assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-v36')
+    assert.equal(document.version, 78)
+    assert.equal(document.rulesVersion, CHECKPOINT_RULES_VERSION)
     assert.deepEqual(document.character.history, wanted.map(statId => ({ kind: 'attribute', statId })))
     assert.deepEqual(document.character.attributes, Object.fromEntries(ATTRIBUTE_IDS.map(id => [id, wanted.includes(id) ? 9 : 8])))
     const late = await context.connect('observer'); publicState((await join(late)).snapshot)

@@ -172,6 +172,79 @@ class OracleProcessIdentityTests(unittest.TestCase):
                 self.assertFalse(oracle.owned_display(state))
 
 
+class OracleInputTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix='openarcanum-oracle-input-')
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name)
+        self.enterContext(patch.object(oracle, 'STATE', self.directory))
+        self.state = dict(display=':99', authority=str(self.directory / 'Xauthority'))
+        self.session = self.enterContext(patch.object(oracle, 'run_state', return_value=self.state))
+        self.process = self.enterContext(patch.object(oracle.subprocess, 'run'))
+        self.enterContext(patch.object(oracle.time, 'sleep'))
+
+    def test_relative_movement_preserves_negative_deltas_and_private_display_without_clicking(self):
+        result = oracle.input_event(SimpleNamespace(key=None, click=None, move_relative=[-10, 160]))
+        self.process.assert_called_once()
+        call = self.process.call_args
+        self.assertEqual(call.args[0], [str(oracle.SCRIPTS / 'xdotool.sh'), 'mousemove_relative', '--', '-10', '160'])
+        self.assertEqual(call.kwargs['env']['DISPLAY'], ':99')
+        self.assertEqual(call.kwargs['env']['XAUTHORITY'], self.state['authority'])
+        self.assertEqual(result['moveRelative'], [-10, 160])
+        self.assertEqual(json.loads((self.directory / 'actions.jsonl').read_text())['moveRelative'], [-10, 160])
+        self.session.assert_called_once()
+
+    def test_current_click_sends_only_button_events_and_keeps_the_observed_cursor_position(self):
+        result = oracle.input_event(SimpleNamespace(key=None, click=None, click_current=True))
+        self.assertEqual([call.args[0][1:] for call in self.process.call_args_list], [['mousedown', '1'], ['mouseup', '1']])
+        for call in self.process.call_args_list:
+            self.assertEqual(call.kwargs['env']['DISPLAY'], ':99')
+            self.assertEqual(call.kwargs['env']['WINEPREFIX'], str(oracle.PREFIX))
+        self.assertTrue(result['clickCurrent'])
+        self.assertTrue(json.loads((self.directory / 'actions.jsonl').read_text())['clickCurrent'])
+
+    def test_invalid_relative_moves_and_expired_sessions_never_dispatch_input(self):
+        for delta in ([801, 0], [0, -601], [True, 0], [0.5, 0], [0]):
+            with self.subTest(delta=delta), self.assertRaises(ValueError):
+                oracle.input_event(SimpleNamespace(key=None, click=None, move_relative=delta))
+        self.session.side_effect = RuntimeError('oracle display expired')
+        with self.assertRaisesRegex(RuntimeError, 'expired'):
+            oracle.input_event(SimpleNamespace(key=None, click=None, click_current=True))
+        self.process.assert_not_called()
+        self.assertFalse((self.directory / 'actions.jsonl').exists())
+
+    def test_win32_backend_uses_the_native_receipt_and_never_warps_with_xdotool(self):
+        from unittest.mock import Mock
+        native = SimpleNamespace(mouse_click=Mock(return_value='owned-click-events'),
+            send_input=Mock(return_value={'queued': True, 'nativeStatus': 0}))
+        with patch.object(oracle, 'win_input_module', return_value=native):
+            result = oracle.input_event(SimpleNamespace(key=None, click=None,
+                click_current=True, backend='win32'))
+        self.process.assert_not_called()
+        native.mouse_click.assert_called_once_with()
+        args = native.send_input.call_args.args
+        self.assertIs(args[0], self.state)
+        self.assertEqual(args[1]['DISPLAY'], ':99')
+        self.assertEqual(args[1]['WINEPREFIX'], str(oracle.PREFIX))
+        self.assertEqual(args[2], 'owned-click-events')
+        self.assertEqual(args[3], oracle.ROOT / 'local-tmp/scratch/oracle-input')
+        self.assertTrue(result['native']['queued'])
+        self.assertEqual(json.loads((self.directory / 'actions.jsonl').read_text())['backend'], 'win32')
+
+    def test_win32_refusal_and_absolute_click_never_log_a_successful_action(self):
+        from unittest.mock import Mock
+        native = SimpleNamespace(mouse_click=Mock(return_value='events'),
+            send_input=Mock(side_effect=RuntimeError('native status2')))
+        with patch.object(oracle, 'win_input_module', return_value=native):
+            with self.assertRaisesRegex(ValueError, 'observed game cursor'):
+                oracle.input_event(SimpleNamespace(key=None, click=[100, 100], backend='win32'))
+            native.send_input.assert_not_called()
+            with self.assertRaisesRegex(RuntimeError, 'native status2'):
+                oracle.input_event(SimpleNamespace(key=None, click=None, click_current=True, backend='win32'))
+        self.process.assert_not_called()
+        self.assertFalse((self.directory / 'actions.jsonl').exists())
+
+
 class OracleLifecycleTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix='openarcanum-oracle-test-')

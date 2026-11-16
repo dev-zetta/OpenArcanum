@@ -201,6 +201,26 @@ test('projection rejects backwards, invalid, overflowing and disposed clocks wit
   calendar.dispose(); assert.throws(() => calendar.dateTimeAt(1001), /disposed/)
 })
 
+test('saved timer calendar observations survive later ticks and restore without permitting backwards clock advances', async () => {
+  const calendar = new api.default(await fixture().load())
+  apply(calendar.prepareAdvance(9 * HOUR)); apply(calendar.prepareAdvance(9 * HOUR + 1))
+  const saved = calendar.snapshot(), pending = calendar.prepareAdvance(9 * HOUR + 2)
+  Object.defineProperty(calendar, 'dateTimeAtElapsed', { value() { throw Error('shadow elapsed calendar method') } })
+  for (const [clock, expected] of [[0, { days: 0, milliseconds: 15 * HOUR }], [80000, { days: 0, milliseconds: 15 * HOUR + 80000 }], [9 * HOUR, { days: 1, milliseconds: 0 }], [33 * HOUR, { days: 2, milliseconds: 0 }]] as const) {
+    const observed = api.readOriginalCalendarDateTimeAtElapsed(calendar, clock)
+    assert.deepEqual(observed, expected); assert.ok(Object.isFrozen(observed)); same(calendar, saved)
+  }
+  assert.throws(() => calendar.dateTimeAt(80000), /backwards/)
+  pending.apply(); pending.rollback(); same(calendar, saved)
+  apply(calendar.prepareRestore(saved, saved.clockGameMs))
+  assert.deepEqual(api.readOriginalCalendarDateTimeAtElapsed(calendar, 0), { days: 0, milliseconds: 15 * HOUR })
+  const far = api.readOriginalCalendarDateTimeAtElapsed(calendar, Number.MAX_SAFE_INTEGER)
+  assert.equal(BigInt(far.days) * BigInt(DAY) + BigInt(far.milliseconds), BigInt(15 * HOUR) + BigInt(Number.MAX_SAFE_INTEGER))
+  same(calendar, saved)
+  for (const clock of [-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) assert.throws(() => api.readOriginalCalendarDateTimeAtElapsed(calendar, clock), /clock|overflowing/)
+  calendar.dispose(); assert.throws(() => api.readOriginalCalendarDateTimeAtElapsed(calendar, 0), /disposed/)
+})
+
 test('idle scheduled campaign callbacks stamp the current draft clock before live calendar or script clock advances', async () => {
   for (const gap of [1000, 800]) {
     const calendar = new api.default(await fixture().load()), initialClock = 9 * HOUR - gap

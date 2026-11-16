@@ -1,8 +1,8 @@
 # Original campaign state
 
 The server now has an opt-in original campaign ledger for story progress,
-personal and module quests, rumors, revealed areas and packed basic-skill
-training. Dialogue and editable TypeScript use the same transaction and saved
+personal and module quests, rumors, revealed areas, packed basic-skill
+training and the original newspaper queue. Dialogue and editable TypeScript use the same transaction and saved
 state. This is a campaign foundation; the original campaign is not yet playable.
 
 `rules/OriginalCampaign.json` declares the reviewed source profile, fixed
@@ -31,6 +31,7 @@ The runtime PC identity is `0`; its source prototype remains `16086.json`.
 | Rumors | Personal knowledge is a nonzero native timestamp. Relearning a known rumor preserves its timestamp. |
 | Areas | Revealing an area sets bit 0 and preserves the remaining source bits. |
 | Training | Basic skills 0–11 retain their packed words; only bits 6–7 change. Promotions are sequential and require effective skill 1, 9 or 18. Lower/equal writes still check the corresponding threshold. |
+| Newspapers | SCR85 shares a 25-cell queue with editable TS. Priority insertion, full-capacity replacement and duplicate scans across unused tail cells follow the executable. All cells persist; a saved world event publishes daily with native story history and source-derived generic editions. |
 
 XP, progression history, reaction, campaign records, script RNG and private
 notifications commit together. A later unsupported operation or host failure
@@ -45,12 +46,18 @@ XP difficulty applies before effect modifiers: easy adds half, normal preserves
 the amount, and hard subtracts one quarter, with integer truncation. The live
 source profile currently fixes normal difficulty and one controlled PC.
 
-Checkpoint schema **26**, rules **calendar-social-campaign-v32**, saves the
+The initial campaign delivery used checkpoint schema **26**, rules
+**calendar-social-campaign-v32**, saving the
 opted-in ledger alongside the original calendar and social state. Validation
 checks source identity, personal/module agreement, reward history, timestamp
 ordering and supported skill/alignment state before applying any world changes.
-Old schemas reject; development save migrations are not maintained. Protocol 7
-is unchanged because campaign records are private server state.
+Old schemas reject; development save migrations are not maintained. That
+delivery retained protocol7 because campaign records are private server state.
+Current schema75/rules146/protocol40 include the nested campaign version2
+newspaper image, source-bound standalone XP/Fate history and opted-in actor standpoints; see
+[newspaper queue and verification limits](ORIGINAL_NEWSPAPERS.md),
+[campaign scripting foundations](ORIGINAL_CAMPAIGN_SCRIPTING.md) and
+[actor scripting](ORIGINAL_ACTOR_SCRIPTING.md).
 
 ## Editable TypeScript
 
@@ -84,8 +91,9 @@ separate from operation support and witnessed gameplay.
 
 ## Remaining work
 
-The live neutral PC has zero invested basic-skill points. Original skill-point
-purchases, nonzero quest alignment changes and their follower flags, Educator
+The source neutral PC starts with zero invested basic-skill points; an explicit
+source-matching profile now enables idle CP purchases and original dialogue
+skill gates. Nonzero quest alignment changes and their follower flags, Educator
 propagation, death-dependent reward policy and multiplayer XP sharing need
 further implementation. Unsupported branches fault rather than granting a
 neutral result. The host rejects saves that invent those unsupported changes.

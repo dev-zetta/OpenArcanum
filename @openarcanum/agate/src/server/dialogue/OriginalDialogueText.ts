@@ -287,6 +287,9 @@ export function createOriginalDialogueTextResolver(document: OriginalDialogueTex
       if (row.text.macro === 'F') return pcGeneric(800, 899, facts, random)
       if (row.text.macro === 'T') return pcGeneric(500, 599, facts, random)
       if (row.text.macro === 'H') return pcGeneric(700, 799, facts, random)
+      // Native416C10 ordinary generated replies retain the source target.
+      if (row.text.macro === 'W') return pcGeneric(1800, 1899, facts, random)
+      if (row.text.macro === 'N') return pcGeneric(100, 199, facts, random)
       if (row.text.macro === 'C') {
         if (!integer(facts.storyState, 0, 0x7fffffff - 1700)) return fail('INVALID_TEXT_FACTS', 'C requires an explicit reviewed story state and representable native MES row')
         return pcGeneric(1700 + facts.storyState, 1700 + facts.storyState, facts, random)

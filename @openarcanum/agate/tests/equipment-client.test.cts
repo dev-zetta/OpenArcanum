@@ -2,7 +2,7 @@ const assert: typeof import('node:assert/strict') = require('node:assert/strict'
 const { before, test } = require('node:test') as typeof import('node:test')
 const { EventEmitter } = require('node:events') as typeof import('node:events')
 const path = require('node:path') as typeof import('node:path')
-const Module = require('node:module') as typeof import('node:module')
+const Module = require('node:module') as typeof import('node:module') & {_nodeModulePaths(root:string):string[]}
 let engine
 before(async () => {
   const { build } = await import('esbuild'), root = path.resolve(__dirname, '../../..')
@@ -12,7 +12,7 @@ before(async () => {
     export {default as AuthorityClient} from './client/network/AuthorityClient.ts';`,
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'equipment-client-entry.ts' },
     bundle: true, platform: 'node', format: 'cjs', write: false, target: 'node24', external: ['electron', 'workerpool'], loader: { '.glsl': 'text' } })
-  const compiled = new Module(__filename + '.bundle.cjs', module)
+  const compiled = new Module(__filename + '.bundle.cjs', module) as InstanceType<typeof Module> & {_compile(text:string,file:string):void}
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(output.outputFiles[0].text, compiled.filename); engine = compiled.exports
 })
@@ -85,6 +85,69 @@ function fixture() {
   client.authority = { nextId: 11, equip: async (...args) => { requests.push(args); return { id: 11, status: 'completed', revision: 5, result: { kind: 'equip', inventory: inventory(true) } } } }
   return { client, published, requests }
 }
+
+function nativeInventory(enabled=false) {return {ownerId:'16086.json',items:[],nativeCombatMode:{enabled}}}
+function nativeFixture() {
+  const f=fixture();f.client.inventoryState=f.client.readPrivateInventory(nativeInventory(),4)
+  f.client.authority.combatMode=async (...args)=>{
+    f.requests.push(args)
+    f.client.authorityState={revision:5,mutationRevision:5,actors:[{id:'0',lastCommand:{id:11,status:'completed',result:{kind:'combat-mode'}}}]}
+    return {id:11,status:'completed',revision:5,result:{kind:'combat-mode',inventory:nativeInventory(true)}}
+  }
+  return f
+}
+
+test('native combat capability is copied and strictly parsed without calling accessors or proxies',()=>{
+  const raw={enabled:false},read=engine.readNativeCombatMode(raw);raw.enabled=true
+  assert.deepEqual(read,{enabled:false});assert.equal(Object.isFrozen(read),true)
+  assert.equal(engine.readNativeCombatMode(undefined),undefined)
+  for(const invalid of [null,true,{}, {enabled:1},{enabled:true,slots:[]},Object.create({enabled:true})])assert.throws(()=>engine.readNativeCombatMode(invalid),/private combat-mode/)
+  let touched=0
+  assert.throws(()=>engine.readNativeCombatMode(Object.defineProperty({},'enabled',{get(){touched++;return true}})),/private combat-mode/)
+  assert.throws(()=>engine.readNativeCombatMode(new Proxy({enabled:true},{get(){touched++;return true}})),/private combat-mode/)
+  const {client}=fixture(),{nativeCombatMode:_mode,...fields}=nativeInventory(),inherited=Object.assign(Object.create({get nativeCombatMode(){touched++;return {enabled:true}}}),fields)
+  assert.throws(()=>client.readPrivateInventory(inherited,4),/private combat-mode/)
+  assert.equal(touched,0)
+  assert.throws(()=>client.readPrivateInventory({...inventory(),nativeCombatMode:{enabled:true}},4),/conflicting combat-mode/)
+})
+
+test('native combat command needs no equipment support and waits for presentation',async()=>{
+  const {client,requests,published}=nativeFixture(),graphics=deferred();client.authorityVisualReady=graphics.promise
+  let finished=false;const pending=client.setCombatMode(true).then(value=>{finished=true;return value})
+  await new Promise(resolve=>setTimeout(resolve,15));assert.equal(finished,false);assert.deepEqual(requests,[['0',true,4]])
+  graphics.resolve();const after=await pending
+  assert.deepEqual(after.nativeCombatMode,{enabled:true});assert.equal(after.equipment,undefined);assert.equal(after.status,'ready')
+  assert.equal(published.at(-1).nativeCombatMode.enabled,true);assert.equal(client.transferRequest,null)
+  await client.setCombatMode(true);assert.equal(requests.length,1,'idempotence does not resubmit')
+})
+
+test('native combat capability cannot grant equip or unequip',async()=>{
+  const {client,requests}=nativeFixture()
+  await assert.rejects(client.equipInventoryItem('foreign'),{code:'EQUIPMENT_UNAVAILABLE'})
+  await assert.rejects(client.unequipInventorySlot('weapon'),{code:'EQUIPMENT_UNAVAILABLE'})
+  assert.equal(requests.length,0)
+})
+
+test('native combat rejects a stance ACK that does not confirm the requested state',async()=>{
+  const {client,published}=nativeFixture();client.refreshInventory=async()=>{}
+  client.authority.combatMode=async()=>({id:11,status:'completed',revision:5,result:{kind:'combat-mode',inventory:nativeInventory(false)}})
+  await assert.rejects(client.setCombatMode(true),/inconsistent/)
+  assert.equal(published.some(row=>row.status==='ready'&&row.nativeCombatMode?.enabled===true),false)
+})
+
+test('native combat completion after map, script, authority or inventory changes cannot publish stale success',async()=>{
+  for(const change of ['map','script','authority','epoch','stop']){
+    const {client,published}=nativeFixture(),response=deferred();client.authority.combatMode=()=>response.promise
+    const pending=client.setCombatMode(true),rejected=assert.rejects(pending,/superseded/),count=published.length
+    if(change==='map')client.authorityState.mapEpoch=2
+    else if(change==='script')client.authorityState.scriptEpoch=2
+    else if(change==='authority')client.authority={nextId:12}
+    else if(change==='epoch')client.inventoryEpoch++
+    else client.stopped=true
+    response.resolve({id:11,status:'completed',revision:5,result:{kind:'combat-mode',inventory:nativeInventory(true)}})
+    await rejected;assert.equal(published.length,count,change)
+  }
+})
 
 test('equipment action uses its compatible slot and waits for acknowledged snapshot and rendering', async () => {
   const { client, requests, published } = fixture(), graphics = deferred()

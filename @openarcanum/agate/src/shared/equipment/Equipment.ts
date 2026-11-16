@@ -90,3 +90,5 @@ export function parseEquipmentRules(raw: unknown): ParsedEquipmentRules | null {
   return Object.freeze({ format: 'openarcanum-equipment', version: 1, actorId: '16086.json', baseArmorClass: 0,
     items: Object.freeze(items), itemIds: new ItemIds([...seen]) })
 }
+/** Owner-private stance capability, independent of equipment support. */
+export interface NativeCombatMode {readonly enabled:boolean}

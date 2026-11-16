@@ -119,7 +119,7 @@ test('unknown operations/macros and malformed arguments report exact row, field 
   for (const expr of ['ch 9,', 'ch 9 other 2', 'lf32 1', 'me 2', 'wa -1', 'ch -2147483648']) {
     assert.throws(() => compile([npc(1), pc(2, expr)]), error => error instanceof syntax.OriginalDialogueRuntimeError && error.diagnostic?.recordId === 2)
   }
-  assert.throws(() => compile([npc(1), pc(2, '', 're 20')]), code('UNSUPPORTED_ARGUMENT', 2, 6))
+  assert.throws(() => compile([npc(1), pc(2, '', 'al 20')]), code('UNSUPPORTED_ARGUMENT', 2, 6))
   assert.throws(() => compile([npc(1), pc(2, '', 'jo 2 20'), npc(20)]), code('UNSUPPORTED_ARGUMENT', 2, 6))
   assert.throws(() => compile([npc(1), pc(2, '', 'wa 1')]), code('MALFORMED_EXPRESSION', 2, 6))
 })
@@ -192,13 +192,13 @@ test('campaign gates require their actual own facts and reject absent, inherited
 })
 
 test('new syntax rejects unreviewed IDs, tiers, malformed money and continuation combinations', () => {
-  for (const expr of ['qa-1 1', 'qu1160 7', 'qb1160 -1', 'sk12 9', 'tr-1 1', '$500', '$$500extra']) {
+  for (const expr of ['qa-1 1', 'qu1160 7', 'qb1160 -1', 'sk16 9', 'tr-1 1', '$500', '$$500extra']) {
     assert.throws(() => compile([npc(1), pc(2, expr)]), error => error instanceof syntax.OriginalDialogueRuntimeError && error.diagnostic?.fieldIndex === 4)
   }
-  for (const expr of ['tr10 4', 'qu1160 7', 'ss-1', 'ru-1', 'mm-1', 'et12 82', 'et10 0', '$$-2147483648']) {
+  for (const expr of ['tr10 4', 'qu1160 7', 'ss-1', 'ru-1', 'mm-1', 'et16 82', 'et10 0', '$$-2147483648']) {
     assert.throws(() => compile([npc(1), pc(2, '', expr), npc(82)]), error => error instanceof syntax.OriginalDialogueRuntimeError && error.diagnostic?.fieldIndex === 6)
   }
-  for (const text of ['T:', 'T:12', 'T:10,1', 'T:10 trailing', 'H:1', 'C:1', 'A:1']) assert.throws(() => compile([npc(1), pc(2, '', '', 0, 1, null, text)]), error => error instanceof syntax.OriginalDialogueRuntimeError)
+  for (const text of ['T:', 'T:16', 'T:10,,1', 'T:10 trailing', 'H:1', 'C:1', 'A:1']) assert.throws(() => compile([npc(1), pc(2, '', '', 0, 1, null, text)]), error => error instanceof syntax.OriginalDialogueRuntimeError)
   assert.throws(() => compile([npc(1), pc(2, '', 'et10 82')]), code('INVALID_TARGET', 2, 6))
   assert.throws(() => compile([npc(1, 'et10 82'), npc(82)]), code('UNSUPPORTED_ARGUMENT', 1, 6))
   assert.throws(() => compile([npc(1), pc(2, '', 'et10 82, ss9'), npc(82)]), code('UNSUPPORTED_ARGUMENT', 2, 6))

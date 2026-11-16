@@ -1,0 +1,16 @@
+{
+  "format": "openarcanum-original-object-descriptions",
+  "version": 1,
+  "profile": "native-object-examine-v1",
+  "description": {
+    "path": "source/ObjectDescriptions/description.mes",
+    "sourceEntry": "mes/description.mes",
+    "sha256": "bfc9e696e41c4ccf60ef8d9569413c74f93fcbb312c3c516483aba3bb27ee077"
+  },
+  "gamedesc": null,
+  "gamekey": {
+    "path": "source/ObjectDescriptions/gamekey.mes",
+    "sourceEntry": "mes/gamekey.mes",
+    "sha256": "76e18c391f211c30ccff78cb2de3470c23d1d0aa7342a2f74f49e5bf48429994"
+  }
+}

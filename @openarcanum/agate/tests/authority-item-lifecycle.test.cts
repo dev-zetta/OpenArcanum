@@ -117,15 +117,15 @@ test('same-draft repeated destruction is idempotent, keeps sparse slots and exac
     assert.deepEqual(f.ownership.inventoryNames('0', draft), [3608, 999])
     assert.deepEqual(f.ownership.pendingDestructionHolders(draft), ['0']); assert.equal(f.ownership.hasPendingItemLifecycle(draft), true)
   })
-  assert.equal(f.actor.critter.inventory, entries); assert.equal(first.base.flags, baseFlags)
+  assert.equal(f.actor.critter.inventory === entries, true); assert.equal(first.base.flags === baseFlags, true)
   tx.commit(); assert.equal(f.ownership.lifecycleRevision, revision + 1)
-  assert.equal(f.map.entityManager.entities.get(first.id), first); assert.equal(first.item.invLocation, -1); assert.equal(first.item.parent, null)
+  assert.equal(f.map.entityManager.entities.get(first.id) === first, true); assert.equal(first.item.invLocation, -1); assert.equal(first.item.parent, null)
   assert.equal(first.base.flags.has('Inventory'), false); assert.equal(first.base.flags.has('Destroyed'), true)
   assert.deepEqual([first.base.location.x, first.base.location.y], [5, 5]); assert.deepEqual(first.base.offset, { x: 0, y: 0 })
   assert.equal(f.actor.critter.inventoryIndex, 2)
-  tx.rollback(); assert.equal(f.ownership.lifecycleRevision, revision)
-  assert.equal(f.actor.critter.inventory, entries); assert.equal(first.base.flags, baseFlags); assert.equal(first.base.location, location); assert.equal(first.base.offset, offset)
-  assert.equal(sourceTile.Generic, bucket); assert.deepEqual(f.ownership.checkpointStates(), initial)
+  tx.rollback(); assert.equal(f.ownership.lifecycleRevision === revision, true)
+  assert.equal(f.actor.critter.inventory === entries, true); assert.equal(first.base.flags === baseFlags, true); assert.equal(first.base.location === location, true); assert.equal(first.base.offset === offset, true)
+  assert.equal(sourceTile.Generic === bucket, true); assert.deepEqual(f.ownership.checkpointStates(), initial)
 })
 
 test('Destroy veto keeps hook effects and outer flow while no item mutation or generation escapes', () => {
@@ -137,7 +137,7 @@ test('Destroy veto keeps hook effects and outer flow while no item mutation or g
   const initial = f.ownership.checkpointStates(), refs = f.actor.critter.inventory
   const tx = f.prepare((draft: ScriptDraft) => { f.lifecycle.destroy('first', draft, f.invocation); assert.equal(f.ownership.hasPendingItemLifecycle(draft), false) })
   tx.commit(); tx.flushEffects()
-  assert.equal(f.actor.critter.inventory, refs); assert.deepEqual(f.ownership.checkpointStates(), initial)
+  assert.equal(f.actor.critter.inventory === refs, true); assert.deepEqual(f.ownership.checkpointStates(), initial)
   assert.equal(f.ownership.lifecycleRevision, 0); assert.equal(f.events.length, 1); assert.equal(f.emitted.length, 1)
   assert.equal(f.engine.snapshot().shared.variables['owned:10'], 1)
 })
@@ -145,7 +145,9 @@ test('Destroy veto keeps hook effects and outer flow while no item mutation or g
 test('RemoveItem notification sees candidate removal, keeps real PC audience and may nest another destruction', () => {
   const f = fixture(undefined, { hook: (point, id, _triggerer, draft, outer, state) => {
     if (point === 28 && id === 'first') {
-      assert.equal(state.ownership.itemView(id, draft).parent, null); assert.equal(state.ownership.itemView(id, draft).invLocation, -1)
+      assert.equal(state.ownership.itemView(id, draft).parent, '16086.json'); assert.equal(state.ownership.itemView(id, draft).invLocation, -1)
+      assert.equal(state.ownership.itemView(id, draft).projectedInventory, true)
+      assert.equal(state.ownership.ownedEntries('16086.json', draft).some((entry: any) => entry.id === id), false)
       assert.equal(state.ownership.itemView(id, draft).destroyed, false)
       state.lifecycle.destroy('second', draft, outer)
       return false
@@ -162,7 +164,7 @@ test('a late nested script fault discards earlier script, ownership and presenta
   const f = fixture(), initial = f.ownership.checkpointStates(), flags = f.items.get('first').base.flags, entries = f.actor.critter.inventory
   f.define('owned:fault', (ctx: any) => { ctx.shared.variable(7).value = 20; ctx.ui.message('must not escape'); ctx.game.destroy({ id: 'first' }); throw new Error('late failure') })
   assert.throws(() => f.engine.prepare({ scriptId: 'owned:fault', triggererId: '0', playerId: '0' }), /late failure/)
-  assert.deepEqual(f.ownership.checkpointStates(), initial); assert.equal(f.items.get('first').base.flags, flags); assert.equal(f.actor.critter.inventory, entries)
+  assert.deepEqual(f.ownership.checkpointStates(), initial); assert.equal(f.items.get('first').base.flags === flags, true); assert.equal(f.actor.critter.inventory === entries, true)
   assert.deepEqual(f.engine.snapshot().shared.variables, {}); assert.deepEqual(f.emitted, [])
 })
 
@@ -171,8 +173,8 @@ test('last participant failure restores every ownership, pose, flags and registr
     location = item.base.location, sector = f.map.getSectorFromLocation(location), sectorMap = sector.entities
   const tx = f.prepare((draft: ScriptDraft) => { f.lifecycle.destroy('first', draft, f.invocation); draft.enlist({ apply() { throw new Error('last failure') }, rollback() {} }) })
   assert.throws(() => tx.commit(), /last failure/)
-  assert.deepEqual(f.ownership.checkpointStates(), initial); assert.equal(item.base.flags, flags); assert.equal(f.actor.critter.inventory, entries)
-  assert.equal(item.base.location, location); assert.equal(sector.entities, sectorMap); assert.equal(f.ownership.lifecycleRevision, 0)
+  assert.deepEqual(f.ownership.checkpointStates(), initial); assert.equal(item.base.flags === flags, true); assert.equal(f.actor.critter.inventory === entries, true)
+  assert.equal(item.base.location === location, true); assert.equal(sector.entities === sectorMap, true); assert.equal(f.ownership.lifecycleRevision, 0)
 })
 
 test('same-content owner replacement supersedes prepared selection before any write', () => {
@@ -180,7 +182,7 @@ test('same-content owner replacement supersedes prepared selection before any wr
   const tx = f.prepare((draft: ScriptDraft) => f.lifecycle.destroy('first', draft, f.invocation))
   const replacement = f.actor.critter.inventory.map(row => ({ ...row })); f.actor.critter.inventory = replacement
   assert.throws(() => tx.commit(), /reference changed|superseded/)
-  assert.equal(f.actor.critter.inventory, replacement); assert.equal(item.base.flags, flags); assert.equal(item.item.parent, parent); assert.equal(f.ownership.isDestroyed('first'), false)
+  assert.equal(f.actor.critter.inventory === replacement, true); assert.equal(item.base.flags === flags, true); assert.equal(item.item.parent === parent, true); assert.equal(f.ownership.isDestroyed('first'), false)
 })
 
 test('rollback supersession preflights the entire ownership write set', () => {
@@ -189,7 +191,7 @@ test('rollback supersession preflights the entire ownership write set', () => {
   const flags = item.base.flags, location = item.base.location, entries = f.actor.critter.inventory
   item.item.parent = 'forged'
   assert.throws(() => prepared.rollback(), /Destroyed item state changed|superseded/)
-  assert.equal(item.base.flags, flags); assert.equal(item.base.location, location); assert.equal(f.actor.critter.inventory, entries)
+  assert.equal(item.base.flags === flags, true); assert.equal(item.base.location === location, true); assert.equal(f.actor.critter.inventory === entries, true)
   assert.equal(item.item.parent, 'forged'); assert.equal(f.ownership.lifecycleRevision, 1)
 })
 
@@ -197,7 +199,8 @@ test('fresh and consumed hosts restore live and destroyed partitions transaction
   const f = fixture(), live = f.ownership.checkpointStates()
   const tx = f.prepare((draft: ScriptDraft) => f.lifecycle.destroy('first', draft, f.invocation)); tx.commit()
   const dead = f.ownership.checkpointStates(); assert.deepEqual(dead.destroyed, [{ id: 'first', location: [5, 5] }])
-  assert.deepEqual(dead.items.find(row => row.id === 'first'), { id: 'first', parent: null, groundLocation: null })
+  assert.deepEqual(dead.items.find(row => row.id === 'first'), { id: 'first', parent: null, groundLocation: null,
+    nativePose: {mapId: 'owned-items', location: [5, 5], offset: [0, 0]} })
   const fresh = fixture(), freshTx = fresh.ownership.validateCheckpoint(dead); freshTx.apply(); assert.deepEqual(fresh.ownership.checkpointStates(), dead)
   freshTx.rollback(); assert.deepEqual(fresh.ownership.checkpointStates(), live)
   const revive = f.ownership.validateCheckpoint(live); revive.apply(); assert.deepEqual(f.ownership.checkpointStates(), live)
@@ -262,8 +265,8 @@ test('cross-sector destruction retains exact object membership and restores both
   const f = fixture([{ id: 'far', location: [70, 70] }]), item = f.items.get('far'), source = f.map.getSectorFromLocation(item.base.location),
     target = f.map.getSectorFromLocation(f.actor.base.location), originalSource = source.entities, originalTarget = target.entities
   const tx = f.prepare((draft: ScriptDraft) => f.lifecycle.destroy('far', draft, f.invocation)); tx.commit()
-  assert.equal(source.entities.has(item.id), false); assert.equal(target.entities.get(item.id), item); assert.equal(f.map.entityManager.entities.get(item.id), item)
-  tx.rollback(); assert.equal(source.entities, originalSource); assert.equal(target.entities, originalTarget); assert.equal(source.entities.get(item.id), item)
+  assert.equal(source.entities.has(item.id), false); assert.equal(target.entities.get(item.id) === item, true); assert.equal(f.map.entityManager.entities.get(item.id) === item, true)
+  tx.rollback(); assert.equal(source.entities === originalSource, true); assert.equal(target.entities === originalTarget, true); assert.equal(source.entities.get(item.id) === item, true)
 })
 
 test('gaining unsupported spell effects after preparation fails before any ownership change', () => {
@@ -271,7 +274,7 @@ test('gaining unsupported spell effects after preparation fails before any owner
   const tx = f.prepare((draft: ScriptDraft) => f.lifecycle.destroy('first', draft, f.invocation))
   item.spell = { flags: f.flags(['Maintaining']) }
   assert.throws(() => tx.commit(), /metadata changed/)
-  assert.equal(f.actor.critter.inventory, entries); assert.equal(item.item.parent, '16086.json'); assert.equal(f.ownership.isDestroyed('first'), false)
+  assert.equal(f.actor.critter.inventory === entries, true); assert.equal(item.item.parent, '16086.json'); assert.equal(f.ownership.isDestroyed('first'), false)
 })
 
 test('an unfinished self-destruction hook fails explicitly within the same draft budget', () => {
@@ -291,7 +294,7 @@ test('last unwritable item offset fails preparation before a single live write',
   const f = fixture(), item = f.items.get('first'), entries = f.actor.critter.inventory, flags = item.base.flags
   Object.defineProperty(item.base, 'offset', { value: item.base.offset, writable: false, configurable: false, enumerable: true })
   assert.throws(() => f.prepare((draft: ScriptDraft) => f.lifecycle.destroy('first', draft, f.invocation)), /not writable/)
-  assert.equal(f.actor.critter.inventory, entries); assert.equal(item.base.flags, flags); assert.equal(item.item.parent, '16086.json'); assert.equal(f.ownership.isDestroyed('first'), false)
+  assert.equal(f.actor.critter.inventory === entries, true); assert.equal(item.base.flags === flags, true); assert.equal(item.item.parent, '16086.json'); assert.equal(f.ownership.isDestroyed('first'), false)
 })
 
 test('mutating a detached original inventory prevents rollback before restoring any field', () => {
@@ -300,7 +303,7 @@ test('mutating a detached original inventory prevents rollback before restoring 
   const current = f.actor.critter.inventory, flags = item.base.flags, point = item.base.location
   original[0].slot = 99
   assert.throws(() => tx.rollback(), /contents changed/)
-  assert.equal(f.actor.critter.inventory, current); assert.equal(item.base.flags, flags); assert.equal(item.base.location, point)
+  assert.equal(f.actor.critter.inventory === current, true); assert.equal(item.base.flags === flags, true); assert.equal(item.base.location === point, true)
 })
 
 test('superseded sector rollback leaves every committed ownership field intact', () => {
@@ -309,7 +312,7 @@ test('superseded sector rollback leaves every committed ownership field intact',
   const entries = f.actor.critter.inventory, flags = item.base.flags, point = item.base.location
   detached.set('foreign', f.actor)
   assert.throws(() => tx.rollback(), /Sector placement was superseded/)
-  assert.equal(f.actor.critter.inventory, entries); assert.equal(item.base.flags, flags); assert.equal(item.base.location, point)
+  assert.equal(f.actor.critter.inventory === entries, true); assert.equal(item.base.flags === flags, true); assert.equal(item.base.location === point, true)
   assert.equal(f.ownership.isDestroyed('far'), true)
 })
 
@@ -341,10 +344,11 @@ test('cross-map item tombstones save destination identity and restore exact mana
   const tx = f.prepare((draft: ScriptDraft) => f.lifecycle.destroy('travelled', draft, f.invocation)); tx.commit()
   const saved = f.ownership.checkpointStates()
   assert.deepEqual(saved.destroyed, [{ id: 'travelled', location: [9, 9], mapId: 'second-map' }])
-  assert.deepEqual(saved.items, [{ id: 'travelled', parent: null, groundLocation: null, groundMapId: null }])
-  assert.equal(f.ownership.itemView('travelled').map, second); assert.equal(sourceSector.entities.has(item.id), false); assert.equal(targetSector.entities.get(item.id), item)
-  tx.rollback(); assert.equal(item.map, f.map); assert.equal(sourceSector.entities, sourceRegistry); assert.equal(targetSector.entities, targetRegistry)
-  assert.equal(f.map.entityManager.entities.get(item.id), item)
+  assert.deepEqual(saved.items, [{ id: 'travelled', parent: null, groundLocation: null, groundMapId: null,
+    nativePose: {mapId: 'second-map', location: [9, 9], offset: [0, 0]} }])
+  assert.equal(f.ownership.itemView('travelled').map === second, true); assert.equal(sourceSector.entities.has(item.id), false); assert.equal(targetSector.entities.get(item.id) === item, true)
+  tx.rollback(); assert.equal(item.map === f.map, true); assert.equal(sourceSector.entities === sourceRegistry, true); assert.equal(targetSector.entities === targetRegistry, true)
+  assert.equal(f.map.entityManager.entities.get(item.id) === item, true)
 })
 
 test('inherited and fallback-proxy item metadata survives tombstone normalization and both restore directions', () => {
@@ -353,7 +357,7 @@ test('inherited and fallback-proxy item metadata survives tombstone normalizatio
       flags = base.flags, live = f.ownership.checkpointStates()
     assert.equal(Object.hasOwn(base, 'type'), false); assert.equal(Object.hasOwn(component, 'weight'), false)
     f.prepare((draft: ScriptDraft) => f.lifecycle.destroy('first', draft, f.invocation)).commit()
-    assert.equal(item.base, base); assert.equal(item.item, component); assert.doesNotThrow(() => f.ownership.validateCurrent())
+    assert.equal(item.base === base, true); assert.equal(item.item === component, true); assert.doesNotThrow(() => f.ownership.validateCurrent())
     const dead = f.ownership.checkpointStates()
     const restore = f.ownership.validateCheckpoint(live); restore.apply(); assert.deepEqual(f.ownership.checkpointStates(), live)
     restore.rollback(); assert.deepEqual(f.ownership.checkpointStates(), dead)
@@ -365,10 +369,10 @@ test('eager cross-sector drop preserves sector membership for subsequent checkpo
   const f = fixture([{ id: 'carried', location: [70, 70] }]), item = f.items.get('carried'), source = f.map.getSectorFromLocation(item.base.location),
     target = f.map.getSectorFromLocation(f.actor.base.location)
   assert.equal(f.ownership.drop('carried').code, undefined)
-  assert.equal(source.entities.has(item.id), false); assert.equal(target.entities.get(item.id), item)
+  assert.equal(source.entities.has(item.id), false); assert.equal(target.entities.get(item.id) === item, true)
   assert.doesNotThrow(() => f.ownership.checkpointStates())
   f.prepare((draft: ScriptDraft) => f.lifecycle.destroy('carried', draft, f.invocation)).commit()
-  assert.equal(f.ownership.isDestroyed('carried'), true); assert.equal(target.entities.get(item.id), item)
+  assert.equal(f.ownership.isDestroyed('carried'), true); assert.equal(target.entities.get(item.id) === item, true)
 })
 
 test('invalid recovered ownership disables optional destruction without preventing world construction', () => {

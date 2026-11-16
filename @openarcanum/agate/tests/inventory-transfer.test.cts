@@ -40,14 +40,14 @@ async function fixture(t: import("node:test").TestContext, modify?) {
     update(data)
     await fs.writeFile(filename, JSON.stringify(data))
   }
-  if (modify) await modify(change)
+  if (modify) await modify(change, dataPath)
   const server = engine.createAuthorityServer({ dataPath, mapId: MAP_ID,
     checkpointPath: path.join(directory, 'checkpoint.json') })
   t.after(async () => { await server.stop(); await fs.rm(directory, { recursive: true, force: true }) })
   await server.loadWorld()
   const owner = { data: { joined: true, role: 'owner' } }
   let nextId = 0
-  const command = (type, extra = {}) => server.command(owner, { version: 7, id: ++nextId, actorId: '0', type, ...extra })
+  const command = (type, extra = {}) => server.command(owner, { version: 27, id: ++nextId, actorId: '0', type, ...extra })
   const finish = () => server.advanceMovement(performance.now() + 120000)
   const approach = () => { const result = command('use', { targetId: BOX_ID }); finish(); return result }
   const take = () => command('take', { targetId: BOX_ID, itemId: TOKEN_ID, expectedRevision: server.revision })
@@ -195,15 +195,15 @@ test('older ownership rules are rejected without modifying live state or the sav
   assert.equal(Object.hasOwn(server, 'legacyOwnershipIdentity'), false)
 })
 
-test('checkpoint v3 restores ownership, position and doors together and rejects v1 explicitly', async t => {
+test('current checkpoint restores ownership, position and doors together and rejects v1 explicitly', async t => {
   const { server, approach, take, command, state, finish } = await fixture(t)
   const original = server.createCheckpoint()
   approach(); assert.equal(take().ok, true)
   const saved = await command('save')
   assert.equal(saved.ok, true)
   const transferred = await server.checkpointStore.read()
-  assert.equal(transferred.version, 29)
-  assert.equal(transferred.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-v36')
+  assert.equal(transferred.version, 71)
+  assert.equal(transferred.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-containers-ground-tile-sector-follower-terrain-scripts-townmaps-relocations-jump-points-object-lights-object-terrain-runtime-references-source-ground-order-light-population-townmap-notes-skill-purchases-script-health-recovery-potions-eye-candy-item-decay-canonical-resources-item-spell-goals-live-casting-cancellation-realtime-actions-source-spell-world-source-pc-idle-checkpoints-junk-pile-maintenance-ordinary-item-actions-native-dialogue-rewards-original-script-loops-actor-metadata-native-vicinity-source-npc-idle-checkpoints-scalar-null-selectors-talk-hooks-queued-actor-turns-shared-animation-scheduler-npc-run-checkpoints-npc-movement-registry-source-equipment-source-npc-recurring-agendas-native-npc-pickup-targets-original-apprentice-training-source-pc-resting-standalone-source-resources-source-pc-nonfatal-script-damage-active-native-npc-healing-checkpoints-authoritative-ammunition-defender-attack-payload-portal-frame-data-concurrent-tasks-use-object-move-near-source-npc-portal-approach-script-portal-toggle-item-use-request-source-locks-starting-clothing-native-placement-pc-corpse-expiry-v102')
   assert.equal(transferred.ownership.items.find(row => row.id === TOKEN_ID).parent, '16086.json')
   const restoredOriginal = server.validateCheckpoint(original)
   server.applyCheckpoint(restoredOriginal)
@@ -295,8 +295,12 @@ test('checkpoint cannot fabricate a transfer from a locked source container', as
 })
 
 test('unknown original actor inventory remains absent through save/load and cannot receive items', async t => {
-  const { server, command, approach, take } = await fixture(t, change => change('16086.json',
-    data => { delete data.Critter.inventory; delete data.Critter.progressionSupported; delete data.Critter.equipmentSupported }))
+  const { server, command, approach, take } = await fixture(t, async (change, dataPath) => {
+    // This legacy baseline has no reviewed PC transfer universe.
+    await fs.rm(path.join(dataPath, 'rules/GroundOrder.json'), { force: true })
+    await change('16086.json', data => { delete data.Critter.inventory; delete data.Critter.progressionSupported; delete data.Critter.equipmentSupported })
+  })
+  assert.equal(server.groundOrder === null, true, 'unknown ownership does not opt into ordered transfers')
   approach()
   assert.equal(command('inventory').code, 'INVENTORY_UNAVAILABLE')
   assert.equal(take().code, 'INVENTORY_UNAVAILABLE')
@@ -509,7 +513,7 @@ test('Take All uses the strict server intention, publishes once and never replay
   assert.deepEqual(server.lastCommand.result, { kind: 'take-all', targetId: BOX_ID })
   assert.equal(JSON.stringify(server.getSnapshot()).includes(TOKEN_ID), false)
   const replay = server.command({ data: { joined: true, role: 'owner' } },
-    { version: 7, id: batch.id, actorId: '0', type: 'take-all', targetId: BOX_ID, expectedRevision: revision })
+    { version: 27, id: batch.id, actorId: '0', type: 'take-all', targetId: BOX_ID, expectedRevision: revision })
   assert.equal(replay.code, 'REPLAYED_COMMAND')
   assert.equal(command('take-all', { targetId: BOX_ID, expectedRevision: revision }).code, 'STALE_REVISION')
   assert.equal(command('take-all', { targetId: BOX_ID, expectedRevision: server.revision }).code, 'EMPTY_CONTAINER')

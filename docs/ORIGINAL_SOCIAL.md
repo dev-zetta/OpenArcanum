@@ -47,9 +47,10 @@ takes precedence.
 uses attachment 31 (`arcanum:2102`) for Sogg's original overrides. The immutable
 DLG parser/evaluator retains numeric row order and exact source diagnostics;
 it filters at most five source replies without executing expression strings.
-Original player Talk uses strict Chebyshev distance below five tiles, verified
-against supplied-executable functions `0x42AE10`, `0x4AFBB0` and `0x4B96F0`.
-This differs from the owned guide's retained cardinal reach rule.
+Original player Talk's immediate readiness uses strict Chebyshev distance below
+five tiles, verified against supplied-executable functions `0x42AE10`, `0x4AFBB0`
+and `0x4B96F0`. Its initially distant approach has a different captured Near1
+rule, described below; the owned guide retains its separate cardinal reach rule.
 
 Private pages bind the socket, controlled actor, NPC instance, source program,
 map epoch and current turn/revision. Entry effects run once per accepted visit.
@@ -84,6 +85,45 @@ take precedence, while start-map area zero uses the nearest area origin and
 matching nonzero SEC townmap metadata. Missing sector evidence is a fault.
 The authority explicitly transposes runtime coordinates. Proprietary text,
 generated catalogs and executable evidence remain private.
+
+## Original Talk approach
+
+Primary Talk table `0x005A81D0` distinguishes immediate readiness from movement.
+State4 calls `0x0042AE10`: actual PC type15 selects maximum5 through `0x004AFBB0`
+and `0x0040DA20`, and readiness is strict distance<5. A valid distance4 PC therefore
+stays in place. When not ready, row6 supplies literal1 to `0x0042BEA0` and pushes
+MoveNearObject8. The primary parameter loader `0x0044DD80` copies the node constant
+to runInfo+0xD10; `0x0042BEA0` stores that value in the goal's captured range.
+The immediate threshold must not be reused as the far child's destination radius.
+
+`0x00425130` compares the two logical LOCATION values inclusively against captured
+range, then calls `0x00425840`. Near1 is Chebyshev<=1, including eligible diagonal
+neighbors, followed by native target-floor/facade and first-typed-Wall checks.
+This caller does not measure screen offsets or require Manhattan/cardinal adjacency.
+Its single quantized edge uses ordered diagonal subedges; a first nonwall blocker
+can mask a later wall. It is not full LOS or a combined occupied-cell predicate.
+Target NoBlock handling, reached portal permission/Unlock and source ordering must
+retain their exact capabilities; simple collision is not a fallback permission.
+
+The service keeps immediate Talk's unmarked path1. Initially distant plans require
+an explicit geometry capability and search only3x3 Near1 endpoints without invoking
+it on hypothetical routes. A marked actual arrival lazily runs the typed probe and
+rechecks current target identity/location and the actor's accepted pose afterward.
+Missing, malformed or unsupported geometry refuses. Planning itself cannot run
+Unlock. Source7 retains explicit Editor occupancy rather than native list history.
+
+The client still completes one Use approach before issuing a new Talk command.
+Private dialogue pages and merchant control arrive only in their exact requesting
+owner's fresh ACK; public completion is a target summary. The v3 selected PC motor
+finishes at centered Stand before invoking this service once. The new pure 5 and
+service 27 invocations pass. The accepted actual Source7 case takes its 15-point
+Sogg path to Chebyshev distance 1, then receives a distinct Talk ACK with two private
+choices. Production build54 passes. This is headless owner/observer evidence; the
+native Door pilot now passes after a supported ordinary-window resize, with no
+native Sogg/Talk claim.
+Generic native cancellation and moving Save/Load are separate work. Retained
+primary hashes and decoded table refs are recorded in the private approached-
+interaction review; no original payload is copied into public implementation.
 
 ## Party, AI and checkpoints
 
@@ -181,3 +221,65 @@ preceding witness with unchanged client/UI source. Corpse/Off overlap, multiple
 followers, stale transactions and late rollback have owned regressions.
 These checks do not establish original Wine behavior parity or other campaign
 paths.
+
+## Dialogue registration and the Lukan persuasion route
+
+Dialogue targets now receive follower locomotion only when their source program
+contains Join or Unwait effects. Previously every speaker was passed to the
+reviewed Sogg locomotion loader, which prevented a dialogue-only NPC such as
+Lukan from loading. Lukan retains his conversation and original script bindings;
+Sogg remains registered for follower movement.
+
+The private near-Lukan scene imports and strictly compiles all 280 rows of
+DLG1041 through the normal converter and dialogue compiler. Its authored
+`Map.startLocation` places the controlled PC nearby. The original PC template,
+light declarations, NPC records and script attachments remain unchanged.
+
+The actual Source socket witness passes the first greeting, an unskilled
+refusal, a normal Persuasion purchase and the original persuasion route. It
+checks the committed 200-gold payment, Key4402 ownership, 800 XP, one Fate point,
+GF1015, attachment flags, area1 and rumor2186. Observer and stale-response
+requests are refused, private dialogue stays out of public snapshots, and the
+rewards survive both same-server and fresh-server idle checkpoint loads. The
+server, script engine and captured error log remain healthy throughout.
+
+Reply229 reaches the real attached SCR1041 continuation and faults at its
+unsupported RunTo operation. That reply rolls back its own changes while
+preserving rewards committed by earlier replies. The witness then closes the
+surviving conversation normally. NPC departure, active Heartbeat2774, natural
+combat/death dispatch and queued-movement checkpoints remain unfinished. This
+headless command-driven witness does not establish the walk from the original
+entry, rendered/native acceptance, idle scheduling or Wine timing parity.
+
+The final socket run and all preceding failed attempts are retained under
+`local-data/test-results/2026-10-21-lukan-natural-talk/attempt1/verification.json`.
+The production build and final TS7 test typecheck pass separately; this is a
+bounded conversation and persistence result, not complete encounter coverage.
+
+## Generated social callback lifetime, 2026-11-07
+
+Repeated original-world checkpoint loads exposed a retained restore chain. The
+lineage callback installed on the social owner shared its preparation scope with
+undo metadata containing the previous callback. Publishing the next restore
+therefore kept earlier restore graphs alive, even when no generated NPC existed.
+
+The persistent callback now comes from a separate factory. It retains the
+current bound lineage capability while releasing previous transaction scopes.
+Synchronous completion, async-result rejection, registry checks and rollback
+behavior stay unchanged. This changes object lifetime without changing the save
+format or gameplay rules.
+
+An owned WeakRef regression fails before the fix and passes afterward. Run the
+social test file with `--expose-gc` to exercise this case; without that diagnostic
+option it reports a skip. The proving run passes all 15 social cases with zero
+skips, including current-lineage refusal, async rejection and transaction faults.
+Eight related generated-dialogue restore cases, strict TS7 checks and the
+production engine build also pass.
+
+The full original NPC door sequence now completes eight exact checkpoint
+roundtrips under the unchanged 512 MiB heap/8 MiB semi-space limits, without
+forced collection. A fresh-world doorway restore passes separately. See
+[the portal evidence and remaining approach limitation](ORIGINAL_PORTAL_ACTIONS.md).
+Private regression receipts: `2026-11-07-npc-native-portal-lineage3167-red.json`
+and `2026-11-07-npc-native-portal-lineage3168-green.json` in
+`local-data/test-results/`.

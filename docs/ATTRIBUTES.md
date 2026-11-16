@@ -2,6 +2,11 @@
 
 Creation-enabled worlds also apply [original racial/gender effects and reachable caps](CHARACTER_CREATION.md). The executable minimum heal rate is 1; this corrects the supplemental source table used by the preceding neutral preview.
 
+[Skill ranks](CHARACTER_SKILLS.md) now share the CP bank in explicitly opted-in
+worlds. Their governing-stat limits use current attributes, including their
+position in purchase history. The owned Combat workshop consumes current
+Melee/Dodge and derived combat attributes; other skill actions remain ahead.
+
 The [inventory workshop](../examples/inventory-workshop/README.md) lets the
 controlled actor permanently raise its eight base attributes. Each **+1** costs
 one unspent Character Point. Strength, Dexterity, Constitution, Beauty,
@@ -12,8 +17,8 @@ Spend the five starting points, accept [A closer look](DIALOGUE_QUESTS.md) and
 show the held pebble to earn one more point through its level-up. Spend that
 point too. The server commits each purchase and its point deduction together;
 the private character panel shows the resulting attributes and derived
-values. Carry capacity now enforces inventory actions; other derived values
-remain previews. Save while the quest is active or after completion, change a
+values. Carry capacity enforces inventory actions; opted-in owned combat also
+consumes current derived combat values. Save while the quest is active or after completion, change a
 purchase, then load to restore the saved build and budget.
 
 ## Fixed neutral profile
@@ -25,11 +30,10 @@ background, equipment, training, poison or spell effects, and zero purchased
 HP/fatigue points and adjustments. It is separate from `Critter.stats` and does
 not initialize imported actor or NPC statistics.
 
-These boundaries make a specific purchase loop testable. They do not implement
-the original character editor, racial caps, skill/spell prerequisites or the
-complete effect system. Intelligence and Perception purchases persist, but
-their future skill, dialogue and perception rules are not supplied by the ten
-previews below.
+These boundaries make a specific purchase loop testable. The separate creation
+profile supplies reviewed racial caps, and skill profiles use current governing
+attributes. The complete original character editor, spell prerequisites and
+effect system remain unfinished.
 
 ## Reviewed derived values
 
@@ -67,9 +71,10 @@ preview therefore reports 4,000 stone, without an invented conversion factor.
 The [carrying-capacity rule](WEIGHT.md) now uses `carryWeight` for Take, Take All
 and Pickup on the supported owned actor. Strength purchases immediately change
 the private load view and incoming weight limit. Checkpoints preflight ownership
-against the saved, replayed Strength. The remaining values are **derived previews**;
-combat, movement, healing, poison, social and follower systems remain ahead.
-The current fixed movement clock and legacy health method are unchanged.
+against the saved, replayed Strength. Owned combat consumes its declared derived
+values; complete movement, healing, poison, social and follower stat effects
+remain ahead. The fixed world movement clock and legacy health method remain
+outside this attribute-purchase service.
 
 ## Authority and checkpoints
 
@@ -80,8 +85,8 @@ without changing either the attribute or CP. The client displays committed
 responses and cannot supply a desired value or point cost. Character attributes
 and derived previews stay private to the owner.
 
-Current checkpoints use schema 26 and
-`movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-v32`. They persist the purchased attributes
+Current checkpoints use schema **45**, rules **v62**, protocol **13**.
+They persist the purchased attributes
 and an ordered history of completed-quest rewards and purchases. Loading replays that
 bounded history from the fixed baseline and requires its final attributes,
 budget, XP, level and quest states to match before restoring any world state.
@@ -92,7 +97,7 @@ rejects the whole load. History is checkpoint validation data, outside public
 snapshots and private dialogue text.
 
 Only the current development contract is supported. Complete character
-creation, bought HP/fatigue, skill/spell/discipline spending, equipment/effects,
+creation coverage, bought HP/fatigue, spell/discipline spending, training, equipment/effects,
 refunding and original campaign advancement remain unfinished; M2 remains open.
 
 ## Primary evidence

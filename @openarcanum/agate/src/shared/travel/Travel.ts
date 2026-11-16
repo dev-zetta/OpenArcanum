@@ -10,6 +10,13 @@ export interface TravelRules {
 }
 export interface TravelTarget { id: string; label: string; location: [number, number]; destinationMapId: string }
 export interface TravelProjection { mapIds: string[]; targets: TravelTarget[] }
+/** Stable within the source table. Changing its order changes content identity;
+ * source flags and destination coordinates do not become identity aliases. */
+export function originalJumpExitId(runtimeMapId: number, index: number): string {
+  if (!Number.isInteger(runtimeMapId) || runtimeMapId < 1 || runtimeMapId > 200 ||
+    !Number.isInteger(index) || index < 0 || index >= 65536) throw new Error('Invalid original jump-point identity')
+  return `original-jump:map-${runtimeMapId}-row-${index}`
+}
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const exact = (value: unknown, names: readonly string[]): value is Record<string, unknown> => record(value) &&
   Reflect.ownKeys(value).length === names.length && names.every(name => Object.hasOwn(value, name))

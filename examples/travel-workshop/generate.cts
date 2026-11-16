@@ -8,6 +8,7 @@ const path = require('node:path') as typeof import('node:path')
 const zlib = require('node:zlib') as typeof import('node:zlib')
 const { buildFiles: buildCombatFiles } = require('../combat-workshop/generate.cts') as { buildFiles: () => Map<string, Buffer> }
 const { buildFiles: buildInventoryFiles } = require('../inventory-workshop/generate.cts') as { buildFiles: () => Map<string, Buffer> }
+const { relocationSources, jumpSources } = require('./byte-source.cts') as import('./byte-source.cts').RelocationSourcesFixtures
 const CAMP_MAP = 'Travel camp'
 const EXPEDITION_MAP = 'Travel expedition'
 const MAP_ID = CAMP_MAP
@@ -17,8 +18,21 @@ const EXPEDITION_PREFIX = `${EXPEDITION_MAP}/Sector/0/0`
 const ACTOR_ID = '16086.json'
 const CAMP_EXIT_ID = 'travel:camp-to-expedition'
 const RETURN_EXIT_ID = 'travel:expedition-to-camp'
+const CAMP_JUMP_ID = 'original-jump:map-1-row-0'
+const RETURN_JUMP_ID = 'original-jump:map-2-row-0'
+const SAME_MAP_JUMP_ID = 'original-jump:map-1-row-1'
+const CAMP_JUMP_LOCATION = [3, 1] as const
+const CAMP_JUMP_DESTINATION = [3, 9] as const
+const RETURN_JUMP_LOCATION = [3, 10] as const
+const RETURN_JUMP_DESTINATION = [3, 2] as const
+const SAME_MAP_JUMP_LOCATION = [1, 10] as const
+const SAME_MAP_JUMP_DESTINATION = [12, 10] as const
 const CAMP_EXIT_MARKER_ID = `${CAMP_PREFIX}/Scenery/owned-travel-outbound-sign.json`
 const RETURN_EXIT_MARKER_ID = `${EXPEDITION_PREFIX}/Scenery/owned-travel-return-sign.json`
+const WET_WAYSTONE_ID = `${CAMP_PREFIX}/Scenery/owned-relocation-wet.json`
+const DRY_WAYSTONE_ID = `${CAMP_PREFIX}/Scenery/owned-relocation-dry.json`
+const WET_ARRIVAL = [12, 10] as const
+const DRY_ARRIVAL = [3, 5] as const
 const CAMP_DOOR_ID = `${CAMP_PREFIX}/Portal/owned-travel-camp-door.json`
 const SCRIPTED_DOOR_ID = `${CAMP_PREFIX}/Portal/owned-travel-scripted-door.json`
 const EXPEDITION_DOOR_ID = `${EXPEDITION_PREFIX}/Portal/owned-travel-expedition-door.json`
@@ -233,6 +247,8 @@ function buildFiles() {
     Npc: { flags: [], waypoints: [], conversationSupported: true, conversationId: CONVERSATION_ID }, Visual: visual({ ...critterVisual, race: 'WorkshopGuide' }) })
   json('Prototypes/Portal/903012.json', { Base: base('Portal', 903012), Portal: { flags: ['NeverLocked'], keyID: 0, lockDifficulty: 0 },
     Visual: visual({ type: 'Portal', category: 'Door', name: 'Workshop', version: 0, side: 6, stage: 'North', frame: 0 }) })
+  json('Prototypes/Scenery/903013.json', { Base: { ...base('Scenery', 903013, ['NoBlock']), descIndex: 9313 }, Scenery: { flags: [] },
+    Visual: visual({ type: 'Scenery', category: 'Travel', name: 'Exit', stage: 'North', frame: 0 }) })
   json(ACTOR_ID, { Base: { prototype: 903001, location: PLAYER_START }, Critter: { inventory: [], inventoryIndex: 0, inventorySource: 0,
     progressionSupported: true, equipmentSupported: true, combatSupported: true } })
   json('rules/Progression.json', { version: 2, actorId: ACTOR_ID, profile: 'neutral-human',
@@ -244,7 +260,7 @@ function buildFiles() {
     { id: SHIELD_ID, slots: ['shield'], armorClassAdjustment: 3 },
   ] })
   json('rules/Travel.json', { format: 'openarcanum-travel', version: 1, entryMapId: CAMP_MAP,
-    maps: [{ id: CAMP_MAP, mapListId: 9001 }, { id: EXPEDITION_MAP, mapListId: 9002 }], exits: [
+    maps: [{ id: CAMP_MAP, mapListId: 5000 }, { id: EXPEDITION_MAP, mapListId: 5001 }], exits: [
       { id: CAMP_EXIT_ID, mapId: CAMP_MAP, location: CAMP_EXIT_LOCATION, destinationMapId: EXPEDITION_MAP,
         destination: EXPEDITION_START, activation: 'tile', label: 'Travel to expedition' },
       { id: RETURN_EXIT_ID, mapId: EXPEDITION_MAP, location: RETURN_EXIT_LOCATION, destinationMapId: CAMP_MAP,
@@ -260,6 +276,8 @@ function buildFiles() {
   }
   json(CAMP_EXIT_MARKER_ID, { Base: { prototype: 903008, location: CAMP_EXIT_LOCATION } })
   json(RETURN_EXIT_MARKER_ID, { Base: { prototype: 903008, location: RETURN_EXIT_LOCATION } })
+  json(WET_WAYSTONE_ID, { Base: { prototype: 903013, location: [3, 4], descIndex: 9314 } })
+  json(DRY_WAYSTONE_ID, { Base: { prototype: 903013, location: [12, 9], descIndex: 9315 } })
   json(CAMP_DOOR_ID, { Base: { prototype: 903012, location: [6, 5] } })
   json(SCRIPTED_DOOR_ID, { Base: { prototype: 903012, location: [10, 6] } })
   json(EXPEDITION_DOOR_ID, { Base: { prototype: 903012, location: [6, 5] } })
@@ -303,9 +321,19 @@ function buildFiles() {
     ] }] })
   json('rules/ScriptModule.json', { format: 'openarcanum-script-module', version: 1, manifest: 'scripts/manifest.json' })
   json('rules/ScriptBindings.json', { format: 'openarcanum-script-bindings', version: 1,
-    objects: { [SCRIPTED_DOOR_ID]: { 1: { scriptId: 'travel:door', flags: 0, counters: [0, 0, 0, 0] } } } })
+    objects: { [SCRIPTED_DOOR_ID]: { 1: { scriptId: 'travel:door', flags: 0, counters: [0, 0, 0, 0] } },
+      [WET_WAYSTONE_ID]: { 1: { scriptId: 'travel:relocation', flags: 0, counters: [0, 0, 0, 0] } },
+      [DRY_WAYSTONE_ID]: { 1: { scriptId: 'travel:relocation', flags: 0, counters: [0, 0, 0, 0] } } } })
   json('mes/Description.json', { Description: Object.entries({ 9302: NPC_LABEL, 9304: EQUIPMENT_LABELS.sword,
-    9305: EQUIPMENT_LABELS.axe, 9306: EQUIPMENT_LABELS.leather, 9307: EQUIPMENT_LABELS.shield, 9309: RELIC_LABEL }).map(([id, text]) => ({ id, text })) })
+    9305: EQUIPMENT_LABELS.axe, 9306: EQUIPMENT_LABELS.leather, 9307: EQUIPMENT_LABELS.shield, 9309: RELIC_LABEL,
+    9313: 'Relocation waystone', 9314: 'Wet clearing waystone', 9315: 'Dry camp waystone' }).map(([id, text]) => ({ id, text })) })
+  const relocation = relocationSources(MAP_IDS)
+  for (const [name, bytes] of relocation.files) files.set(name, bytes)
+  json('rules/OriginalPositionTerrain.json', relocation.terrain)
+  json('rules/OriginalTownmaps.json', relocation.townmaps)
+  const jumps = jumpSources(MAP_IDS)
+  for (const [name, bytes] of jumps.files) files.set(name, bytes)
+  json('rules/OriginalJumpPoints.json', jumps.jumpPoints)
   files.set('Gfx/2D/Tile/tiles.png', makeFloors())
   json('Gfx/2D/Tile/tiles.json', { frames: Object.fromEntries([0, 1, 2, 3].map(index => [
     `Tile/${index < 2 ? 'TravelCamp/TravelCamp' : 'TravelExpedition/TravelExpedition'}/${index % 2}/0/0/North/Sprite.gif`,
@@ -337,6 +365,9 @@ async function generate(directory = __dirname) {
 }
 module.exports = { buildFiles, manifest, generate, CAMP_MAP, EXPEDITION_MAP, MAP_ID, MAP_IDS, ACTOR_ID,
   CAMP_EXIT_ID, RETURN_EXIT_ID, CAMP_EXIT_MARKER_ID, RETURN_EXIT_MARKER_ID, CAMP_DOOR_ID, SCRIPTED_DOOR_ID, EXPEDITION_DOOR_ID,
+  CAMP_JUMP_ID, RETURN_JUMP_ID, SAME_MAP_JUMP_ID, CAMP_JUMP_LOCATION, CAMP_JUMP_DESTINATION,
+  RETURN_JUMP_LOCATION, RETURN_JUMP_DESTINATION, SAME_MAP_JUMP_LOCATION, SAME_MAP_JUMP_DESTINATION,
+  WET_WAYSTONE_ID, DRY_WAYSTONE_ID, WET_ARRIVAL, DRY_ARRIVAL,
   ARMORY_ID, STORAGE_ID, RELIC_BOX_ID, RELIC_ID, RELIC_LABEL, SWORD_ID, AXE_ID, ARMOR_ID, SHIELD_ID,
   PATROLLER_ID, GUIDE_ID, HOSTILE_ID, NPC_ID, NPC_LABEL, PATROLLER_PROFILE, HOSTILE_PROFILE, ENCOUNTER_ID,
   CONVERSATION_ID, QUEST_ID, QUEST_TITLE, EXPERIENCE_REWARD, QUEST_EXPERIENCE_REWARD, PLAYER_START, CAMP_EXIT_LOCATION,

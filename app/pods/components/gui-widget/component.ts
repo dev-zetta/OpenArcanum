@@ -22,6 +22,10 @@ class GuiWidget extends Component {
   errors: { message: string }[] = []
   visible = true
   sprite: GuiSprite | null = null
+  private backgroundAnimation: {
+    target: Element; sprite: GuiSprite | null; options: WidgetAnimation
+    duration: number | undefined; repeat: number | undefined; animation: Animation
+  } | null = null
   MethodListeners = ['show', 'hide', 'toggle'] as const
   children = new Map<string, GuiWidget>()
   cachedWidgets = new Map<string, GuiWidget>()
@@ -255,8 +259,22 @@ class GuiWidget extends Component {
     return this
   }
   didDestroyElement(): this { console.log('didDestroyElement', this.getId()); return this }
-  didRender(): void { if (this.widget.animation) this.startAnimation('background', this.widget.animation) }
-  willDestroyElement(): this { return this }
+  private cancelBackgroundAnimation(): void {
+    const current = this.backgroundAnimation
+    this.backgroundAnimation = null
+    current?.animation.cancel()
+  }
+  didRender(): void {
+    const target = this.element, options = this.widget.animation, sprite = this.sprite
+    if (!target || !options) { this.cancelBackgroundAnimation(); return }
+    const current = this.backgroundAnimation
+    if (current?.target === target && current.sprite === sprite && current.options === options &&
+      current.duration === options.duration && current.repeat === options.repeat) return
+    this.cancelBackgroundAnimation()
+    this.backgroundAnimation = {target, sprite, options, duration: options.duration, repeat: options.repeat,
+      animation: this.startAnimation('background', options)}
+  }
+  willDestroyElement(): this { this.cancelBackgroundAnimation(); return this }
   drag(_event: DragEvent): boolean { console.error('drag'); return false }
   dragStart(_event: DragEvent): boolean { console.error('dragStart'); return false }
   dragOver(): boolean { console.error('dragOver'); return false }

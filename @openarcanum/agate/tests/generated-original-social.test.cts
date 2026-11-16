@@ -125,6 +125,22 @@ test('restore rejects active omissions, forged inactive memory, unknown copy ide
   const events:unknown[]=[];const capture=(e:unknown)=>events.push(e);process.on('unhandledRejection',capture)
   try{assert.throws(()=>f.state.prepareGeneratedRegistration({...f.universe(),assertLineage:()=>Promise.reject(new Error('Owned async lineage'))} as unknown as OriginalSocialGeneratedUniverse),/synchronously/);await new Promise(resolve=>setImmediate(resolve));assert.deepEqual(events,[])}finally{process.off('unhandledRejection',capture)}
 })
+test('published generated lineage releases previous restore scopes',async t=>{
+  const collect:unknown=Reflect.get(globalThis,'gc')
+  if(typeof collect!=='function'){t.skip('run this bounded lifetime case with --expose-gc');return}
+  const f=fixture(),job=()=>new Promise<void>(resolve=>setImmediate(resolve))
+  function publish():WeakRef<OriginalSocialGeneratedUniverse>{
+    const input=f.universe(),prepared=f.state.prepareGeneratedRegistration(input)
+    f.commit(prepared);prepared.publish!()
+    return new WeakRef(input)
+  }
+  const previous=publish(),current=publish()
+  for(let attempt=0;attempt<12;attempt++){await job();collect();await job()}
+  assert.equal(previous.deref()===undefined,true,'published lineage must not retain the previous restore and its undo graph')
+  assert.equal(current.deref()!==undefined,true,'current lineage capability stays available')
+  f.social(BORN);assert.equal(f.state.reaction.met(BORN,'0'),true)
+  f.breakLineage();assert.throws(()=>f.social(BORN),/Owned lineage changed/)
+})
 function conversationsFixture(){
   const f=fixture(),SOGG_SCRIPT='arcanum:1644',BORN_SCRIPT='arcanum:2816',definitions=new Map<string,import('../dist-types/shared/scripting/ScriptApi').ScriptDefinition>()
   for(const id of [SOGG_SCRIPT,BORN_SCRIPT])definitions.set(id,{id,name:'Owned dialogue hook',realm:'server',entryPoints:{0:ctx=>{ctx.game.startDialogue(1);return api.flow.skipDefault()}}})

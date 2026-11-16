@@ -4,7 +4,12 @@
     "location": [
       6,
       4
-    ]
+    ],
+    "health": {
+      "points": 100,
+      "adjustment": 0,
+      "damage": 20
+    }
   },
   "Container": {
     "inventory": [

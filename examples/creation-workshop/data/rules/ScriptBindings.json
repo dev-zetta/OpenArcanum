@@ -13,6 +13,30 @@
           0
         ]
       }
+    },
+    "Travel camp/Sector/0/0/Scenery/owned-relocation-wet.json": {
+      "1": {
+        "scriptId": "travel:relocation",
+        "flags": 0,
+        "counters": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "Travel camp/Sector/0/0/Scenery/owned-relocation-dry.json": {
+      "1": {
+        "scriptId": "travel:relocation",
+        "flags": 0,
+        "counters": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
     }
   }
 }

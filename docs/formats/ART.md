@@ -2,6 +2,41 @@
 
 Audit date: 2026-10-14. This document describes the current conversion/rendering contract and its limits. It does not claim that all original drawing behavior is implemented. Subsequent [ART reader, atlas and presentation work](../ART_IMPORT.md) addresses action frames, named effect paths and declared palette selection. [Critter identities](../CRITTER_ARTWORK.md) add bounded ID/filename resolution and the verified male Elf repair. Bulk migration and other body/gender inconsistencies remain open.
 
+## Native PC motion and attack content
+
+`scripts/import-pc-motion.mts` imports the reviewed human male underwear PC 16086
+profile from a local ART archive and a separately supplied native PC prototype:
+
+```sh
+npm run local -- node scripts/import-pc-motion.mts \
+  local-data/unpacked_data.zip /path/to/16086.pro local-data/imports/pc-motion-v6
+```
+
+Build the converter first if its compiled atlas reader is absent. This command
+does not execute or regenerate game scripts. Its output is a private content
+bundle to review and incorporate into module data, not a complete module.
+Identical imports do nothing; edited output is preserved and a changed import
+is placed in a separate candidate with `Comparison.json`.
+
+The v6 `rules/OriginalPcMotion.json` includes Walk, Run, combat Stand, Stunned,
+four death animations, ordinary Stand, Attack (20) and AttackLow (21). It retains
+the native prototype hash, original `missing.dat`, original ART bytes, resolved
+file identities, metadata and every palette/rotation atlas. The supplied
+`Art.h` ordered enums distinguish weapon 0 (no weapon) from weapon 1 (unarmed
+combat); the renderer names them `Unarmed` and `Default`, respectively.
+No equipment selector is cleared merely to find a different artwork file.
+
+`OriginalPcMotionContent` independently validates the bytes through the active
+authority content capture. Attack lookups accept only the captured body,
+weapon, palette and valid frames; arbitrary or disposed handles fail. Original
+action frames must address a stored frame. These immutable metadata/delta
+reads grant no attack execution, pose mutation or damage permission.
+
+On the supplied data, `hmmuwxbu.ART` is Attack (15 FPS, 9 frames, action frame 6)
+and `hmmuwxbv.ART` is AttackLow (13 FPS, 7 frames, action frame 5). All 32 palette/rotation
+stages per strike are checked against source pixels. A full 3,420-entity World
+load and warm save/load passed; native player strike execution remains open.
+
 ## Evidence and scope
 
 The local `original_source/Art.h` was read in full, lines 1–482. It declares the TIG art API, ordered enums, limits and draw flags. **It does not declare the disk ART header or a complete packed ART-ID layout.** Its `TIG_Anim_Data`, `TIG_Frame_Data` and `TIG_Art_Blit_Data` are runtime API structures; their pointers, buffer IDs and current color depth must not be interpreted as disk fields.
@@ -113,7 +148,7 @@ This matrix covers every `typedef enum` in `Art.h`, including types with no curr
 | `TIG_Art_Item_Image` — 4 images | Legacy `ItemDiplayTypeName` and TS `ItemDisplay` exactly match Ground/Inventory/Paper/Schematic; Item paths use `display`. | Verified named translation from isometric/inventory/paper-doll/schematic. This does not implement equipment or schematics. |
 | `TIG_Art_Rotation` — 8 rotations | Legacy `getDirectionName`, exported direction directories and TS `Direction` use North through NorthWest; `Sprite` selects stages. | Eight-direction names covered. Tile/Wall/Portal atlases intentionally use North in the sprite accessor; original per-type ID/frame conventions and mirrored geometry still need their explicit adapters. |
 | `TIG_Art_Scenery_Category` — 23 categories | Legacy `getSceneryTypeName` emits the same 23 names in TS `Scenery`, including TreeLarge/Plant/MachineLarge/LightSource/Bed normalization; Gfx paths use category/name. | Named art categories covered; category-specific object behavior and light-source behavior are separate. No ordinal use of npm enum values is valid. |
-| `TIG_Art_Eye_Candy` — 3 layers | Legacy `EyeCandyLayerFullNames` and TS `EyeCandyLayer` share Foreground/Background/Underlay; legacy adds a fourth Invalid sentinel. `convertEyeCandyArt` maps `_f/_b/_u` suffixes. | Named paths now include effect and layer and reject invalid input. Complete layering/translucency behavior is not implemented. |
+| `TIG_Art_Eye_Candy` — 3 layers | Legacy `EyeCandyLayerFullNames` and TS `EyeCandyLayer` share Foreground/Background/Underlay; legacy adds a fourth Invalid sentinel. `convertEyeCandyArt` maps `_f/_b/_u` suffixes. | Named paths include effect and layer and reject invalid input. The [reviewed potion effects](../POTIONS.md) now load original ART into bounded foreground/background slots with additive blending, source palette fallback and full final-frame lifetimes. Underlay, complete goal persistence and original-game raster parity remain unfinished. |
 | `TIG_Art_Eye_Candy_Scale` — 8 distinct scales | Header aliases min/scale0 and normal/scale4, with max/scale7. Legacy `AEyeCandyArtId/toJson` does not expose a named scale; TS has no corresponding scale enum/decoder. | Unimplemented original scale mapping. `Visual.render.scale` is a generic optional field, not evidence of mapping scale indices 0–7 to original drawing behavior. |
 | `TIG_Art_Container_Type` — 8 categories | Legacy `getContainerTypeName` and TS `Container` share JunkPile/Chest/Barrel/Bag/Box/Furniture/Bookstand/Misc; Gfx paths consume category/name. | Named artwork categories covered. Current container ownership/locks are authoritative features elsewhere; their presence does not implement every original art frame/state rule. |
 

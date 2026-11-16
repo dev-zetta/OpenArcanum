@@ -14,6 +14,9 @@ if (softwareRendering) {
   // https://chromium.googlesource.com/chromium/src/+/main/docs/gpu/swiftshader.md
   app.commandLine.appendSwitch('use-gl', 'angle')
   app.commandLine.appendSwitch('use-angle', 'swiftshader')
+  // This mode executes only our owned local fixture. Explicit opt-in avoids
+  // Chromium's deprecated automatic software-WebGL fallback path.
+  app.commandLine.appendSwitch('enable-unsafe-swiftshader')
 }
 
 function finish(ok, renderer = null, error = null) {

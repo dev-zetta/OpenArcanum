@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {types} from 'node:util'
+import {freshOriginalNewspaperQueue, readOriginalNewspaperQueue, queueOriginalNewspaper, rotateOriginalNewspaper, type OriginalNewspaperQueueSnapshot} from './OriginalNewspaperQueue'
 import type { PreparedScriptParticipant, ScriptTransactionDraft } from '../../shared/scripting/ScriptApi'
 import type { OriginalDateTime } from './OriginalCalendar'
 import type { OriginalCampaignDefinition } from '../dialogue/OriginalCampaignContent'
@@ -19,10 +21,16 @@ export interface OriginalCampaignPlayer {
   readonly areas: readonly { readonly id: number; readonly flags: number }[]
 }
 export interface OriginalCampaignSnapshot {
-  readonly version: 1; readonly contentIdentity: string; readonly storyState: number
+  readonly version: 2; readonly contentIdentity: string; readonly storyState: number
+  readonly newspaperQueue: OriginalNewspaperQueueSnapshot
   /** Native reset initializes every module quest to2. Only overrides save. */
   readonly globalQuests: readonly { readonly id: number; readonly state: 4 | 6 }[]
   readonly players: readonly OriginalCampaignPlayer[]
+}
+export interface OriginalCampaignSkillPointRestoreOptions {
+  /** Already validated canonical progression candidates, never a second point
+   * grant. Every bound player must appear exactly once. */
+  readonly skillPoints: readonly {readonly playerId: string; readonly points: readonly number[]}[]
 }
 export type OriginalCampaignNotification = Readonly<
   { kind: 'quest'; playerId: string; questId: number; completed: boolean } |
@@ -62,6 +70,17 @@ function synchronous<T>(action: () => T): T {
   return value
 }
 function effect(action: () => unknown): void { check(synchronous(action) === undefined, 'host effect must return no value') }
+function skillPoints(value: unknown): readonly number[] {
+  if (value && !types.isProxy(value) && types.isPromise(value)) void Promise.prototype.then.call(value, undefined, () => {})
+  check(value && typeof value === 'object' && !types.isProxy(value) && Array.isArray(value) && Object.getPrototypeOf(value) === Array.prototype &&
+    value.length === 12 && Reflect.ownKeys(value).length === 13, 'twelve canonical basic-skill point counts required')
+  return Object.freeze(Array.from({length: 12}, (_, index) => {
+    const field = Object.getOwnPropertyDescriptor(value, String(index))
+    check(field && Object.hasOwn(field, 'value') && integer(field.value) && field.value >= 0 && field.value <= 63,
+      'canonical basic-skill points must be own six-bit counts')
+    return field.value as number
+  }))
+}
 const questValue = (state: number): number => state & 0x100 ? 6 : state
 const questState = (row: OriginalQuestRecord | undefined): number => row ? questValue(row.state) : 0
 const ascending = <T extends { readonly id: number }>(rows: readonly T[]): boolean => rows.every((row, index) => index === 0 || row.id > rows[index - 1]!.id)
@@ -73,7 +92,10 @@ export default class OriginalCampaignState {
   readonly definition: OriginalCampaignDefinition
   private state: OriginalCampaignSnapshot
   private generation = 0
-  private readonly pending = new WeakMap<ScriptTransactionDraft, Pending>()
+  private pending = new WeakMap<ScriptTransactionDraft, Pending>()
+  private readonly pointReaders = new Map<string, (draft?: ScriptTransactionDraft) => readonly number[]>()
+  private readingPoints = false
+  private disposed = false
   constructor(definition: OriginalCampaignDefinition) {
     check(definition && /^[a-f0-9]{64}$/.test(definition.contentIdentity) && definition.statePolicy === 'world-module-shared-v1' && [0, 1, 2].includes(definition.difficulty) && definition.storyState === 0 && definition.players.length > 0 && definition.players.length <= 256, 'invalid source definition')
     check(definition.quests.length > 0 && definition.quests.length <= 1000 && ascending(definition.quests) && definition.quests.every(q => integer(q.id) && q.id >= 1000 && q.id < 2000 && integer(q.experience) && q.experience >= 0 && q.experience <= 0x7fffffff && i32(q.alignmentAdjustment)), 'invalid quest definitions')
@@ -81,12 +103,64 @@ export default class OriginalCampaignState {
     check(new Set(definition.rumorIds).size === definition.rumorIds.length && definition.rumorIds.every(n => integer(n) && n >= 1000 && n <= 0x7fffffff), 'invalid rumor definitions')
     check(ascending(definition.areas) && definition.areas.every(a => integer(a.id) && a.id >= 0 && a.id <= 0x7fffffff && integer(a.flags) && a.flags >= 0 && a.flags <= 255), 'invalid area definitions')
     this.definition = frozen(structuredClone(definition))
-    this.state = frozen({ version: 1, contentIdentity: definition.contentIdentity, storyState: definition.storyState, globalQuests: [],
+    this.state = frozen({ version: 2, newspaperQueue: freshOriginalNewspaperQueue(), contentIdentity: definition.contentIdentity, storyState: definition.storyState, globalQuests: [],
       players: [...definition.players].sort((a,b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).map(p => ({ id: p.id, alignment: p.alignment, skills: [...p.skills], quests: [], rumors: [], areas: definition.areas.map(a => ({ ...a })) })) })
   }
-  snapshot(): OriginalCampaignSnapshot { return this.state }
+  private live(): void { check(!this.disposed && !this.readingPoints, 'campaign is disposed or skill-point reader reentered') }
+  /** Progression owns the low six bits. Campaign state owns training and the
+   * remaining original packed bits. Bind once against the source baseline. */
+  bindSkillPoints(playerId: string, read: (draft?: ScriptTransactionDraft) => readonly number[]): void {
+    this.live()
+    const initial = this.definition.players.find(player => player.id === playerId)
+    check(initial && !this.pointReaders.has(playerId), 'unknown or already-bound skill-point player')
+    check(typeof read === 'function' && !types.isProxy(read) && !types.isAsyncFunction(read) && !types.isGeneratorFunction(read),
+      'synchronous canonical skill-point reader required')
+    const points = this.readPoints(read)
+    check(points.every((point, index) => point === (initial.skills[index]! & 0x3f)), 'canonical skill-point baseline differs from source')
+    this.pointReaders.set(playerId, read); this.generation++
+  }
+  private readPoints(read: (draft?: ScriptTransactionDraft) => readonly number[], draft?: ScriptTransactionDraft): readonly number[] {
+    this.live(); this.readingPoints = true
+    let result: readonly number[]
+    try {result = skillPoints(read(draft))} finally {this.readingPoints = false}
+    this.live(); return result
+  }
+  private currentPoints(draft?: ScriptTransactionDraft): ReadonlyMap<string, readonly number[]> {
+    const rows = new Map<string, readonly number[]>()
+    for (const [playerId, read] of this.pointReaders) rows.set(playerId, this.readPoints(read, draft))
+    return rows
+  }
+  private projected(value: OriginalCampaignSnapshot, points: ReadonlyMap<string, readonly number[]>): OriginalCampaignSnapshot {
+    if (!points.size) return value
+    return frozen({...value, players: value.players.map(player => {
+      const counts = points.get(player.id)
+      return counts ? {...player, skills: player.skills.map((packed, index) => ((packed & ~0x3f) | counts[index]!) >>> 0)} : player
+    })})
+  }
+  /** Strip duplicated checkpoint low bits after validation. They are a saved
+   * consistency witness; installing them never changes canonical progression. */
+  private internal(value: OriginalCampaignSnapshot): OriginalCampaignSnapshot {
+    if (!this.pointReaders.size) return value
+    return frozen({...value, players: value.players.map(player => {
+      if (!this.pointReaders.has(player.id)) return player
+      const initial = this.definition.players.find(row => row.id === player.id)!
+      return {...player, skills: player.skills.map((packed, index) => ((packed & ~0x3f) | (initial.skills[index]! & 0x3f)) >>> 0)}
+    })})
+  }
+  snapshot(): OriginalCampaignSnapshot { this.live(); return this.projected(this.state, this.currentPoints()) }
+  newspaperQueue(draft?: ScriptTransactionDraft): OriginalNewspaperQueueSnapshot {return readOriginalNewspaperQueue(this.value(draft).newspaperQueue)}
+  queueNewspaper(articleId: number, priority: boolean, draft: ScriptTransactionDraft): void {
+    draft.guard(() => {const pending = this.candidate(draft), queued = queueOriginalNewspaper(pending.value.newspaperQueue, articleId, priority); pending.value.newspaperQueue = {version: 1, count: queued.count, slots: [...queued.slots]}})
+  }
+  publishNewspaper(genericArticle: number | undefined, draft: ScriptTransactionDraft): void {
+    draft.guard(() => {const pending = this.candidate(draft), next = rotateOriginalNewspaper(pending.value.newspaperQueue, genericArticle); pending.value.newspaperQueue = {version: 1, count: next.count, slots: [...next.slots]}})
+  }
   storyState(draft?: ScriptTransactionDraft): number { return this.value(draft).storyState }
-  player(id: string, draft?: ScriptTransactionDraft): OriginalCampaignPlayer { return frozen(structuredClone(this.value(draft).players.find(p => p.id === id) ?? fail('unregistered character'))) }
+  player(id: string, draft?: ScriptTransactionDraft): OriginalCampaignPlayer {
+    const player = this.value(draft).players.find(p => p.id === id) ?? fail('unregistered character'), read = this.pointReaders.get(id)
+    const counts = read ? this.readPoints(read, draft) : null
+    return frozen(structuredClone(counts ? {...player, skills: player.skills.map((packed, index) => ((packed & ~0x3f) | counts[index]!) >>> 0)} : player))
+  }
   questStates(playerId: string, draft?: ScriptTransactionDraft): Readonly<Record<number, number>> {
     const records = new Map(this.player(playerId, draft).quests.map(q => [q.id, q]))
     return Object.freeze(Object.fromEntries(this.definition.quests.map(q => [q.id, questState(records.get(q.id))])))
@@ -157,34 +231,71 @@ export default class OriginalCampaignState {
   train(playerId: string, skillId: number, requested: number, draft: ScriptTransactionDraft, host: Pick<OriginalCampaignHost, 'effectiveBasicSkill' | 'trainingChanged'>): number {
     return draft.guard(() => {
       this.skill(skillId); check(integer(requested) && requested >= 0 && requested <= 3, 'invalid training tier')
-      const pc = this.mutablePlayer(this.candidate(draft), playerId), packed = pc.skills[skillId]!, old = (packed >>> 6) & 3
+      const pc = this.mutablePlayer(this.candidate(draft), playerId), packed = this.player(playerId, draft).skills[skillId]!, old = (packed >>> 6) & 3
       if (requested > old && requested !== old + 1) return old
       const effective = synchronous(() => host.effectiveBasicSkill(playerId, skillId, packed, draft)); check(integer(effective) && effective >= 0 && effective <= 20, 'invalid effective basic skill')
       if (effective < [0, 1, 9, 18][requested]!) return old
-      pc.skills[skillId] = ((packed & ~0xc0) | requested << 6) >>> 0
+      pc.skills[skillId] = ((pc.skills[skillId]! & ~0xc0) | requested << 6) >>> 0
       effect(() => host.trainingChanged(playerId, skillId, draft)); return requested
     })
   }
   finalizeDraft(draft: ScriptTransactionDraft): void {
+    this.live()
     const pending = this.pending.get(draft); if (!pending) return
     check(!pending.prepared && this.state === pending.before && this.generation === pending.generation, 'superseded campaign draft')
-    const candidate = this.validateCheckpoint(pending.value), generation = this.generation
-    const writes = prepareExactWrites([[this, 'state', candidate], [this, 'generation', generation + 1]], () => {}, () => {})
+    const points = this.currentPoints(draft), projected = this.projected(pending.value, points)
+    const candidate = this.internal(this.readCheckpoint(projected, undefined, points)), generation = this.generation
+    const writes = prepareExactWrites([[this, 'state', candidate], [this, 'generation', generation + 1]], () => this.live(), () => this.live())
     let applied = false
     pending.prepared = { apply: () => { writes.apply(); applied = true }, preflightRollback: () => { if (applied) writes.preflight(true) },
       rollback: () => { if (applied) { writes.rollback(); this.generation = generation + 2; applied = false } } }
   }
-  prepareRestore(value: unknown, at?: OriginalDateTime): PreparedScriptParticipant {
-    const candidate = this.validateCheckpoint(value, at), generation = this.generation
-    const writes = prepareExactWrites([[this, 'state', candidate], [this, 'generation', generation + 1]], () => {}, () => {})
+  prepareRestore(value: unknown, at?: OriginalDateTime, options?: OriginalCampaignSkillPointRestoreOptions): PreparedScriptParticipant {
+    this.live()
+    const points = this.restorePoints(options), candidate = this.internal(this.readCheckpoint(value, at, points)), generation = this.generation
+    const reviewPoints = () => {
+      this.live()
+      for (const [playerId, expected] of points) {
+        const actual = this.readPoints(this.pointReaders.get(playerId)!)
+        check(actual.every((point, index) => point === expected[index]), 'campaign restore differs from installed canonical skill points')
+      }
+    }
+    const writes = prepareExactWrites([[this, 'state', candidate], [this, 'generation', generation + 1]], () => this.live(), () => this.live())
     let applied = false, finished = false
-    return { apply: () => { check(!applied && !finished, 'replayed campaign restore'); try { writes.apply(); applied = true } catch (error) { finished = true; throw error } },
-      preflightRollback: () => { if (applied) writes.preflight(true) }, rollback: () => { if (applied) { writes.rollback(); this.generation = generation + 2; applied = false }; finished = true } }
+    return { apply: () => { check(!applied && !finished, 'replayed campaign restore'); try { reviewPoints(); writes.apply(); applied = true } catch (error) { finished = true; throw error } },
+      preflightRollback: () => { if (applied) {reviewPoints(); writes.preflight(true)} },
+      rollback: () => { if (applied) {reviewPoints(); writes.rollback(); this.generation = generation + 2; applied = false }; finished = true } }
   }
-  validateCheckpoint(value: unknown, at?: OriginalDateTime): OriginalCampaignSnapshot {
+  private restorePoints(options?: OriginalCampaignSkillPointRestoreOptions): ReadonlyMap<string, readonly number[]> {
+    this.live()
+    if (options === undefined) return this.currentPoints()
+    check(options && !types.isProxy(options) && exact(options, ['skillPoints']), 'exact skill-point restore options required')
+    const descriptor = Object.getOwnPropertyDescriptor(options, 'skillPoints')
+    check(descriptor && Object.hasOwn(descriptor, 'value'), 'skill-point restore options must be own data')
+    const values: unknown = descriptor.value
+    check(values && typeof values === 'object' && !types.isProxy(values) && Array.isArray(values) && Object.getPrototypeOf(values) === Array.prototype &&
+      values.length === this.pointReaders.size && Reflect.ownKeys(values).length === values.length + 1, 'complete canonical skill-point restore candidates required')
+    const points = new Map<string, readonly number[]>()
+    for (let index = 0; index < values.length; index++) {
+      const field = Object.getOwnPropertyDescriptor(values, String(index))
+      check(field && Object.hasOwn(field, 'value') && field.value && !types.isProxy(field.value) && exact(field.value, ['playerId', 'points']), 'own skill-point restore candidate required')
+      const player = Object.getOwnPropertyDescriptor(field.value, 'playerId'), counts = Object.getOwnPropertyDescriptor(field.value, 'points')
+      check(player && counts && Object.hasOwn(player, 'value') && Object.hasOwn(counts, 'value') && typeof player.value === 'string' &&
+        this.pointReaders.has(player.value) && !points.has(player.value), 'unknown or repeated canonical skill-point candidate')
+      points.set(player.value, skillPoints(counts.value))
+    }
+    return points
+  }
+  validateCheckpoint(value: unknown, at?: OriginalDateTime, options?: OriginalCampaignSkillPointRestoreOptions): OriginalCampaignSnapshot {
+    this.live(); return this.readCheckpoint(value, at, this.restorePoints(options))
+  }
+  private readCheckpoint(value: unknown, at: OriginalDateTime | undefined, points: ReadonlyMap<string, readonly number[]>): OriginalCampaignSnapshot {
     check(at === undefined || date(at), 'invalid checkpoint calendar')
     const notFuture = (time: OriginalDateTime): boolean => at === undefined || BigInt(time.days) * 86400000n + BigInt(time.milliseconds) <= BigInt(at.days) * 86400000n + BigInt(at.milliseconds)
-    check(exact(value, ['version', 'contentIdentity', 'storyState', 'globalQuests', 'players']) && value.version === 1 && value.contentIdentity === this.definition.contentIdentity && integer(value.storyState) && value.storyState >= this.definition.storyState && value.storyState <= 0x7fffffff && Array.isArray(value.globalQuests) && Array.isArray(value.players), 'invalid campaign checkpoint')
+    check(exact(value, ['version', 'contentIdentity', 'storyState', 'globalQuests', 'players', 'newspaperQueue']) && value.version === 2 && value.contentIdentity === this.definition.contentIdentity && integer(value.storyState) && value.storyState >= this.definition.storyState && value.storyState <= 0x7fffffff && Array.isArray(value.globalQuests) && Array.isArray(value.players), 'invalid campaign checkpoint')
+    const newspaper = Object.getOwnPropertyDescriptor(value, 'newspaperQueue')
+    check(newspaper && Object.hasOwn(newspaper, 'value'), 'newspaper queue must be own DATA')
+    readOriginalNewspaperQueue(newspaper.value)
     const globals = value.globalQuests as OriginalCampaignSnapshot['globalQuests']; check(globals.length <= 1000 && ascending(globals), 'invalid global quest order')
     for (const row of globals) { check(exact(row, ['id', 'state']) && (row.state === 4 || row.state === 6), 'invalid module quest state'); this.quest(row.id) }
     const baseline = this.definition.players.map(p => p.id).sort(), players = value.players as OriginalCampaignSnapshot['players']
@@ -192,7 +303,9 @@ export default class OriginalCampaignState {
     for (const [index, pc] of players.entries()) {
       check(exact(pc, ['id', 'alignment', 'skills', 'quests', 'rumors', 'areas']) && pc.id === baseline[index] && alignment(pc.alignment) && Array.isArray(pc.skills) && pc.skills.length === 12 && pc.skills.every(u32) && Array.isArray(pc.quests) && pc.quests.length <= 1000 && ascending(pc.quests) && Array.isArray(pc.rumors) && pc.rumors.length <= this.definition.rumorIds.length && ascending(pc.rumors) && Array.isArray(pc.areas) && pc.areas.length === this.definition.areas.length, 'invalid character state')
       const initial = this.definition.players.find(player => player.id === pc.id)!
-      check(pc.skills.every((packed, slot) => ((packed ^ initial.skills[slot]!) & ~0xc0) === 0), 'unreviewed skill-point or packed flag mutation')
+      const canonical = points.get(pc.id)
+      check(pc.skills.every((packed, slot) => ((packed ^ initial.skills[slot]!) & ~(canonical ? 0xff : 0xc0)) === 0 &&
+        (!canonical || (packed & 0x3f) === canonical[slot])), 'unreviewed skill-point or packed flag mutation')
       for (const q of pc.quests) {
         this.quest(q.id)
         check(exact(q, ['id', 'days', 'milliseconds', 'state', 'padding', 'rewarded']) && date(q) && notFuture(q) && integer(q.state) && (q.state >= 0 && q.state <= 5 || q.state >= 0x100 && q.state <= 0x105) && u32(q.padding) && typeof q.rewarded === 'boolean' && (!q.rewarded || [4, 5, 6].includes(questValue(q.state))), 'invalid personal quest record')
@@ -207,8 +320,9 @@ export default class OriginalCampaignState {
     }
     return frozen(structuredClone(value)) as unknown as OriginalCampaignSnapshot
   }
-  private value(draft?: ScriptTransactionDraft): OriginalCampaignSnapshot { return draft ? this.pending.get(draft)?.value ?? this.state : this.state }
+  private value(draft?: ScriptTransactionDraft): OriginalCampaignSnapshot { this.live(); return draft ? this.pending.get(draft)?.value ?? this.state : this.state }
   private candidate(draft: ScriptTransactionDraft): Pending {
+    this.live()
     let pending = this.pending.get(draft)
     if (!pending) {
       const current: Pending = { before: this.state, generation: this.generation, value: structuredClone(this.state) as Mutable<OriginalCampaignSnapshot> }
@@ -223,4 +337,5 @@ export default class OriginalCampaignState {
   private rumor(id: unknown): void { check(integer(id) && this.definition.rumorIds.includes(id), 'unknown rumor') }
   private skill(id: unknown): asserts id is number { check(integer(id) && id >= 0 && id < 12, 'unknown basic skill') }
   private area(player: OriginalCampaignPlayer, id: number) { return player.areas.find(a => a.id === id) ?? fail('unknown area') }
+  dispose(): void {this.disposed = true; this.generation++; this.pointReaders.clear(); this.pending = new WeakMap()}
 }

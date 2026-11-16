@@ -23,7 +23,7 @@ const baseline = { experiencePoints: 0, level: 1, unspentPoints: 5, attributes: 
 before(async () => {
   const { build } = await import('esbuild')
   const result = await build({ absWorkingDir: root,
-    stdin: { contents: `export { createAuthorityServer } from './server/authority/AuthorityServer.ts';
+    stdin: { contents: `export { createAuthorityServer } from './server/authority/AuthorityServer.ts'; export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol'; export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity';
       export { default as CharacterProgression, LEVEL_EXPERIENCE, MAX_EXPERIENCE, MAX_CHARACTER_POINTS } from './server/authority/CharacterProgression.ts';
       export { deriveNeutralStats, validAttributes, ATTRIBUTE_IDS } from './shared/character/NeutralStats.ts';`,
       resolveDir: source, sourcefile: 'attribute-purchase-tests.js' },
@@ -52,7 +52,7 @@ async function fixture(t: import("node:test").TestContext, modify?) {
     hosts.push(server); await server.loadWorld()
     const owner = { data: { joined: true, role: 'owner' } }
     const command = (type, extra = {}, socket = owner) => server.command(socket, {
-      version: 7, id: server.lastCommandId + 1, actorId: '0', type, ...extra,
+      version: engine.AUTHORITY_PROTOCOL_VERSION, id: server.lastCommandId + 1, actorId: '0', type, ...extra,
     })
     const finish = () => server.advanceMovement(performance.now() + 120000)
     const use = targetId => {
@@ -196,10 +196,10 @@ test('purchase wire rejects client balances, unknown stats, stale/replayed IDs, 
   const first = buy(context, 'strength'), revision = server.revision
   assert.equal(first.ok, true)
   assert.equal(buy(context, 'strength', { id: first.id }).code, 'REPLAYED_COMMAND')
-  assert.equal(command('pause').ok, true)
+  assert.equal((await command('pause')).ok, true)
   assert.equal(buy(context, 'strength').code, 'PAUSED')
   assert.equal(context.character().ok, true)
-  assert.equal(command('resume').ok, true)
+  assert.equal((await command('resume')).ok, true)
   assert.equal(command('move', { target: [5, 4] }).status, 'accepted')
   assert.equal(buy(context, 'strength').code, 'BUSY')
   context.finish()
@@ -268,7 +268,7 @@ test('frozen fields, a partial history write and a failed private preview rollba
   })
 })
 
-test('schema8 restores purchases before and after rewards across restart, with derived values recomputed and old files retained', async t => {
+test('schema78 restores purchases before and after rewards across restart, with derived values recomputed and old files retained', async t => {
   const { start, checkpointPath } = await fixture(t)
   const context = await start(), { server, command, begin, carry, reply } = context
   const baselineSave = server.createCheckpoint()
@@ -279,8 +279,8 @@ test('schema8 restores purchases before and after rewards across restart, with d
   assert.equal(expected.unspentPoints, 4)
   assert.equal((await command('save')).ok, true)
   const bytes = await fs.readFile(checkpointPath, 'utf8'), document = JSON.parse(bytes)
-  assert.equal(document.version, 29)
-  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-v36')
+  assert.equal(document.version, 78)
+  assert.equal(document.rulesVersion, engine.CHECKPOINT_RULES_VERSION)
   assert.deepEqual(document.character.history, [{ kind: 'attribute', statId: 'strength' }, { kind: 'quest', questId: QUEST_ID }, { kind: 'attribute', statId: 'willpower' }])
   assert.equal(Object.hasOwn(document.character, 'derived'), false)
   await server.stop()

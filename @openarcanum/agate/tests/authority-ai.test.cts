@@ -71,12 +71,72 @@ function fixture(rows: { id: string; location: Position; profile?: ReturnType<ty
     ;(tile.Npc as Record<string, AuthorityEntity>)[entity.id] = entity
   }
   const rules = { format: 'openarcanum-ai-profiles', version: 1, profiles: rows.flatMap(row => row.profile ? [row.profile] : []) }
-  return { map, entities, getTile, rules, create: () => new Ai(map, rules) }
+  return { map, entities, getTile, rules, create: (arrival?: (entity: AuthorityEntity, point: readonly [number, number]) => boolean) =>
+    new Ai(map, rules, new Map(), undefined, undefined, new Map(), undefined, [], undefined, arrival) }
 }
 const allowed = () => true
-function at(ai: AuthorityAi, nowMs: number, canRun = allowed, reserved: Position | null = null) {
+function at(ai: AuthorityAi, nowMs: number, canRun: (id: string) => boolean = allowed, reserved: Position | null = null) {
   return ai.tick(nowMs, canRun, reserved)
 }
+
+test('tile arrivals run once after committed NPC placement and observe current occupancy', () => {
+  const f = fixture(), observed: string[] = []
+  const ai = f.create((entity, point) => {
+    assert.equal(entity === f.entities.get('npc-a'), true)
+    assert.equal(entity.base.location.x, point[0]); assert.equal(entity.base.location.y, point[1])
+    assert.equal((f.getTile(...point).Npc as Record<string, AuthorityEntity>)['npc-a'] === entity, true)
+    observed.push(point.join(',')); return true
+  })
+  at(ai, 0); assert.equal(observed.length, 0)
+  at(ai, 80); assert.equal(observed.join('|'), '2,1')
+  at(ai, 80); assert.equal(observed.length, 1, 'idle ticks do not repeat tile Use')
+  at(ai, 160); assert.equal(observed.join('|'), '2,1|3,1')
+})
+
+test('a tile callback can cancel its NPC brain without an older movement copy reviving it', () => {
+  const f = fixture(); let ai: AuthorityAi
+  ai = f.create(() => {ai.cancel('npc-a', 'tile-use'); return true})
+  at(ai, 0); at(ai, 80)
+  const brain = ai.snapshot().brains[0]!
+  assert.equal(brain.location.join(','), '2,1'); assert.equal(brain.movement, null); assert.equal(brain.selection, null)
+})
+
+test('a failed tile callback preserves completed placement and faults that current brain', () => {
+  const f = fixture(), errors: string[] = [], prior = console.error
+  console.error = (...args: unknown[]) => {errors.push(args.map(String).join(' '))}
+  try {
+    const ai = f.create(() => {throw Error('owned tile fault')})
+    at(ai, 0); at(ai, 80)
+    const brain = ai.snapshot().brains[0]!, entity = f.entities.get('npc-a')!
+    assert.equal(brain.location.join(','), '2,1'); assert.equal(brain.movement, null); assert.equal(brain.selection, null)
+    assert.equal(brain.fault, 'owned tile fault'); assert.equal(entity.base.location.x, 2); assert.equal(entity.base.location.y, 1)
+    assert.equal(errors.length, 1); assert.match(errors[0]!, /AI tile script stopped/)
+  } finally {console.error = prior}
+})
+
+test('a tile-induced registry replacement cannot run a later retired agent callback in the same tick', () => {
+  const f = fixture([{id: 'npc-a', location: [1, 1], profile: profile()},
+    {id: 'npc-b', location: [1, 3], profile: profile('npc-b', {home: [5, 3], waypoints: [[4, 3]]})}])
+  let ai: AuthorityAi, replaced = false
+  ai = f.create(() => {
+    if (!replaced) {
+      // Model the Agent replacement committed by a party transition. Keep the
+      // old Map iterator alive, as tick() does while a tile callback runs.
+      const current = Reflect.get(ai, 'agents') as Map<string, {brain: {id: string; location: Position}}>
+      const later = current.get('npc-b')!, next = new Map(current)
+      next.set('npc-b', {...later, brain: {...later.brain, movement: null, selection: null, fault: 'retired by tile'}} as typeof later)
+      Reflect.set(ai, 'agents', next); replaced = true
+    }
+    return true
+  })
+  at(ai, 0)
+  const callbacks: string[] = []
+  at(ai, 80, id => {callbacks.push(id); return true})
+  assert.equal(replaced, true); assert.equal(callbacks.includes('npc-b'), false)
+  const later = ai.snapshot().brains.find(row => row.id === 'npc-b')!
+  assert.equal(later.location.join(','), '1,3'); assert.equal(later.fault, 'retired by tile')
+  assert.equal(f.entities.get('npc-b')!.base.location.x, 1)
+})
 
 test('authority AI opts in only explicitly bound NPC profiles and validates the catalog', () => {
   const empty = fixture([{ id: 'npc-a', location: [1, 1] }])
@@ -229,13 +289,15 @@ async function integrated(t: import('node:test').TestContext) {
   const server = make({ dataPath: directory, mapId: MAP_ID, checkpointPath: path.join(directory, 'checkpoint.json') })
   await server.loadWorld()
   const snapshots: ReturnType<AuthorityServer['getSnapshot']>[] = []
-  server.io = { close(callback: () => void) { callback() }, to() { return { emit(event: string, payload) {
+  const owner = { data: { joined: true, role: 'owner' }, emit(event: string, payload) {
     if (event === 'authority:snapshot') snapshots.push(payload)
-  } } } } as unknown as AuthorityServer['io']
+  } }
+  server.io = { close(callback: () => void) { callback() },
+    sockets: { sockets: new Map([['integrated-owner', owner]]) },
+    to() { return { emit() {} } } } as unknown as AuthorityServer['io']
   t.after(async () => { await server.stop(); await fs.rm(directory, { recursive: true, force: true }) })
-  const owner = { data: { joined: true, role: 'owner' } }
   return { server, snapshots, directory, command(type: string, fields: object = {}) {
-    return server.command(owner, { version: 7, id: server.lastCommandId + 1, actorId: '0', type, ...fields })
+    return server.command(owner, { version: 27, id: server.lastCommandId + 1, actorId: '0', type, ...fields })
   }, ticks(count: number, elapsedMs = 250) {
     for (let index = 0; index < count; index++) server.advanceSimulation(server.scriptTickAt + elapsedMs)
   } }
@@ -266,12 +328,12 @@ test('integrated pause/resume and checkpoint IO freeze NPC task time without cat
   assert.equal(f.server.ai.snapshot().clockMs, checkpointFrozen.clockMs + 80)
   assert.deepEqual(f.server.getSnapshot().npcs[0].location, [8, 10])
 })
-test('integrated schema11 checkpoints restore mid-step NPCs and reject collisions against restored poses', async t => {
+test('integrated checkpoints restore mid-step NPCs and reject collisions against restored poses', async t => {
   const f = await integrated(t); f.ticks(2)
   const saved = f.server.createCheckpoint()
   assert.ok('maps' in saved.ai)
-  assert.equal(saved.version, 29); assert.equal(saved.ai.version, 2); assert.equal(saved.scripts.version, 2)
-  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-v36')
+  assert.equal(saved.version, 71); assert.equal(saved.ai.version, 2); assert.equal(saved.scripts.version, 2)
+  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-containers-ground-tile-sector-follower-terrain-scripts-townmaps-relocations-jump-points-object-lights-object-terrain-runtime-references-source-ground-order-light-population-townmap-notes-skill-purchases-script-health-recovery-potions-eye-candy-item-decay-canonical-resources-item-spell-goals-live-casting-cancellation-realtime-actions-source-spell-world-source-pc-idle-checkpoints-junk-pile-maintenance-ordinary-item-actions-native-dialogue-rewards-original-script-loops-actor-metadata-native-vicinity-source-npc-idle-checkpoints-scalar-null-selectors-talk-hooks-queued-actor-turns-shared-animation-scheduler-npc-run-checkpoints-npc-movement-registry-source-equipment-source-npc-recurring-agendas-native-npc-pickup-targets-original-apprentice-training-source-pc-resting-standalone-source-resources-source-pc-nonfatal-script-damage-active-native-npc-healing-checkpoints-authoritative-ammunition-defender-attack-payload-portal-frame-data-concurrent-tasks-use-object-move-near-source-npc-portal-approach-script-portal-toggle-item-use-request-source-locks-starting-clothing-native-placement-pc-corpse-expiry-v102')
   assert.equal(saved.ai.maps[0].state.clockMs, saved.scripts.engine.clockMs); assert.notEqual(saved.ai.maps[0].state.brains[0].movement, null)
   f.ticks(8); assert.notDeepEqual(f.server.ai.snapshot(), saved.ai.maps[0].state)
   f.server.applyCheckpoint(f.server.validateCheckpoint(saved))
@@ -308,15 +370,15 @@ test('loopback NPC pose revisions preserve a prior item view while inventory, do
   let id = 0
   async function connect(role: 'owner' | 'observer') {
     const socket = io(session.url, { transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true,
-      auth: { version: 7, token: role === 'owner' ? session.ownerToken : session.observerToken } })
+      auth: { version: 27, token: role === 'owner' ? session.ownerToken : session.observerToken } })
     sockets.push(socket)
     await new Promise<void>((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject); socket.connect() })
-    assert.equal((await socket.timeout(3000).emitWithAck('authority:join', { version: 7 })).ok, true)
+    assert.equal((await socket.timeout(3000).emitWithAck('authority:join', { version: 27 })).ok, true)
     return socket
   }
   const owner = await connect('owner'), observer = await connect('observer')
   const request = (type: string, fields: object = {}) => owner.timeout(3000).emitWithAck('authority:command',
-    { version: 7, id: ++id, actorId: '0', type, ...fields })
+    { version: 27, id: ++id, actorId: '0', type, ...fields })
   async function use(targetId: string) {
     const result = await request('use', { targetId }); assert.equal(result.ok, true, result.message)
     if (server.movement) server.advanceMovement(server.movement.startedAt + 120000)

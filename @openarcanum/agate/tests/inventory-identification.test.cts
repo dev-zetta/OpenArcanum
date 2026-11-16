@@ -149,3 +149,81 @@ test('disposed staged Gold cannot lend its source approval to a different item r
     assert.equal(manager.entities.has(entity.id),false)
   } finally {allocation.dispose()}
 })
+// A Gold source transition may return to a genuine applied predecessor after
+// child undo. Script transaction revisions still advance and remain strict.
+function goldPredecessorImage(f:any):string{
+ const saved=f.saved()
+ return JSON.stringify({ownership:saved.ownership,currency:saved.currency,scripts:saved.scripts,character:saved.character,references:f.server.liveReferences.snapshot()})
+}
+function actualGoldItemCandidate(f:any,draft:any):unknown{
+ const transactions=Reflect.get(f.server.gold,'transactions')
+ assert.equal(transactions===f.server.itemTransactions,true,'Gold uses the actual shared item coordinator')
+ return transactions.finalCandidate(draft)
+}
+test('genuine child Gold and identification undo restores only the applied parent source role across repeated fresh checkpoint reads',async t=>{
+ const f=await fixture(t);let parentDraft:any,id=''
+ const grant=f.prepare((draft:any)=>{parentDraft=draft;f.server.gold.adjust('0',9,draft,f.invocation)
+  id=f.ownership.ownedEntries('0',draft).find((entry:any)=>f.ownership.itemView(entry.id,draft).entity.base.type==='Gold').id})
+ grant.commit()
+ assert.ok(actualGoldItemCandidate(f,parentDraft),'the genuine allocating parent has a sealed common item candidate')
+ const entity=f.item(id),flags=entity.item.flags,parentMember=f.server.gold.referenceMember(entity,{draft:parentDraft}),ordinaryCapture=f.server.gold.referenceMember(entity),parent=goldPredecessorImage(f)
+ assert.ok(parentMember&&ordinaryCapture);parentMember.assertCurrent();ordinaryCapture.assertCurrent()
+ for(const mode of ['partial-identify','exhaust-identify','identify-only'] as const){
+  let childDraft:any
+  const child=f.prepare((draft:any)=>{childDraft=draft;f.ownership.identifyItems([id],draft)
+   if(mode!=='identify-only')f.server.gold.adjust('0',mode==='partial-identify'?-2:-9,draft,f.invocation)})
+  const scoped=!!actualGoldItemCandidate(f,childDraft),childMember=scoped?f.server.gold.referenceMember(entity,{draft:childDraft}):null
+  if(scoped){assert.ok(childMember);childMember.assertCurrent()}
+  else assert.throws(()=>f.server.gold.referenceMember(entity,{draft:childDraft}),/sealed common item draft/,'an unscoped child never gains a fabricated draft role')
+  child.commit();assert.equal(f.ownership.isIdentified(id),true)
+  const currentMember=scoped?childMember:f.server.gold.referenceMember(entity);assert.ok(currentMember);currentMember.assertCurrent()
+  assert.equal(f.server.gold.amount('0'),mode==='partial-identify'?7:mode==='exhaust-identify'?0:9)
+  assert.equal(f.ownership.isDestroyed(id),mode==='exhaust-identify')
+  // Every read is fresh; no saved verdict or synthetic epoch is reused.
+  t.diagnostic('actual child '+mode+' applied; sealed item scope='+scoped+'; current Gold member checked before fresh checkpoint')
+  f.saved();child.preflightRollback();child.rollback()
+  assert.equal(goldPredecessorImage(f),parent,mode+' restores actual parent tables and Reference image')
+  parentMember.assertCurrent();assert.equal(f.server.gold.amount('0'),9);assert.equal(f.ownership.isIdentified(id),false)
+  assert.equal(entity.item.flags===flags,true,'actual original Flags instance survives child undo');assert.equal(f.item(id)===entity,true)
+  if(scoped)assert.throws(()=>childMember.assertCurrent(),/Gold|candidate|superseded|expired|sealed/i)
+  else if(mode!=='identify-only')assert.throws(()=>currentMember.assertCurrent(),/Gold|epoch|superseded|partition/i)
+  assert.throws(()=>f.server.gold.referenceMember(entity,{draft:childDraft}),/Gold|candidate|superseded|expired|sealed|draft/i,'rolled-back scopes expire and unscoped drafts remain inadmissible')
+  if(mode!=='identify-only')assert.throws(()=>ordinaryCapture.assertCurrent(),/Gold|epoch|superseded|partition/i)
+  assert.throws(()=>child.commit(),(error:any)=>error?.code==='STALE_TRANSACTION')
+ }
+ // The source role is restored, not the old ScriptEngine revision.
+ assert.throws(()=>grant.preflightRollback(),(error:any)=>error?.code==='STALE_TRANSACTION')
+ assert.equal(goldPredecessorImage(f),parent);assert.equal(f.engine.failure,null)
+})
+
+test('an unrelated prepared Gold source candidate stays superseded after genuine sibling history restores its parent',async t=>{
+ const f=await fixture(t);let parentDraft:any,id='',unrelatedDraft:any,childDraft:any
+ const grant=f.prepare((draft:any)=>{parentDraft=draft;f.server.gold.adjust('0',11,draft,f.invocation)
+  id=f.ownership.ownedEntries('0',draft).find((entry:any)=>f.ownership.itemView(entry.id,draft).entity.base.type==='Gold').id})
+ grant.commit()
+ assert.ok(actualGoldItemCandidate(f,parentDraft),'the genuine allocating parent has its actual sealed item candidate')
+ const entity=f.item(id),parentMember=f.server.gold.referenceMember(entity,{draft:parentDraft}),before=goldPredecessorImage(f),
+  unrelated=f.prepare((draft:any)=>{unrelatedDraft=draft;f.server.gold.adjust('0',-11,draft,f.invocation)}),
+  unrelatedScope=actualGoldItemCandidate(f,unrelatedDraft)
+ assert.ok(unrelatedScope,'actual exhaustion creates a genuine unrelated common item candidate')
+ const unrelatedMember=f.server.gold.referenceMember(entity,{draft:unrelatedDraft})
+ assert.ok(parentMember&&unrelatedMember);unrelatedMember.assertCurrent()
+ const child=f.prepare((draft:any)=>{childDraft=draft;f.server.gold.adjust('0',-3,draft,f.invocation);f.ownership.identifyItems([id],draft)}),
+  childScope=!!actualGoldItemCandidate(f,childDraft),childMember=childScope?f.server.gold.referenceMember(entity,{draft:childDraft}):null
+ if(childScope){assert.ok(childMember);childMember.assertCurrent()}
+ else assert.throws(()=>f.server.gold.referenceMember(entity,{draft:childDraft}),/sealed common item draft/)
+ child.commit();const currentMember=childScope?childMember:f.server.gold.referenceMember(entity);assert.ok(currentMember);currentMember.assertCurrent()
+ assert.equal(f.server.gold.amount('0'),8);assert.equal(f.ownership.isIdentified(id),true)
+ t.diagnostic('actual sibling applied; sealed item scope='+childScope+'; current Gold member checked before fresh checkpoint')
+ f.saved()
+ assert.throws(()=>unrelatedMember.assertCurrent(),/Gold|baseline|superseded|expired/i)
+ child.preflightRollback();child.rollback()
+ assert.equal(goldPredecessorImage(f),before);parentMember.assertCurrent();assert.equal(f.server.gold.amount('0'),11)
+ assert.throws(()=>unrelatedMember.assertCurrent(),/Gold|baseline|superseded|expired/i)
+ assert.throws(()=>f.server.gold.referenceMember(entity,{draft:unrelatedDraft}),/Gold|baseline|superseded|expired|sealed/i)
+ if(childScope)assert.throws(()=>childMember.assertCurrent(),/Gold|candidate|superseded|expired|sealed/i)
+ else assert.throws(()=>currentMember.assertCurrent(),/Gold|epoch|superseded|partition/i)
+ assert.throws(()=>f.server.gold.referenceMember(entity,{draft:childDraft}),/Gold|candidate|superseded|expired|sealed|draft/i)
+ assert.throws(()=>unrelated.commit(),(error:any)=>error?.code==='STALE_TRANSACTION')
+ assert.equal(goldPredecessorImage(f),before);assert.equal(f.engine.failure,null)
+})

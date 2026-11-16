@@ -19,6 +19,21 @@ records, 4,096 ground AIDs, optional 256-cell roof table, section versions
 remain null at this layer. Object ordinals and per-type ordinals are explicit.
 Original axes are retained; the runtime projection is a separate operation.
 
+`OriginalMobileAggregate.cts` reads the shipped normal-game mobile stream: an
+opaque 16-byte header followed by version-119 MOB records until exact EOF. It
+retains the complete-file hash, header bytes, serialized record ordinals and
+aggregate-relative spans. Duplicate GUIDs remain visible for later admission
+checks. A partial final record rejects the entire parse. The retained records,
+including sparse-array entry rows, are immutable and do not alias input bytes.
+The native aggregate basename helper reproduces the executable's ASCII
+add-13/wrap-by-24/reverse arithmetic. Save overlays, VFS selection and editor
+MOB correspondence require separate checks; see [bootstrap evidence](../ORIGINAL_GROUND_QUERIES.md#native-bootstrap-and-the-mobile-aggregate).
+
+The optional [ground source census](../ORIGINAL_GROUND_SOURCES.md) joins raw
+SEC/MOB/PRO references, conversion spans and actual projected documents. It
+preserves held, Off and Destroyed objects without granting ground membership
+or treating editor filenames as a native insertion sequence.
+
 Both encoders reconstruct bytes from these parsed fields. They do not return a
 cached input buffer. Strict size/count/presence/mask checks and exact end-of-file
 validation reject truncated, inconsistent and unsupported records. Padding and
@@ -36,7 +51,7 @@ sparse slots, identity padding, explicit overrides and structural round trips.
 Run the owned checks from the repository root:
 
 ```sh
-node --test --test-isolation=none \
+node scripts/with-local-tmp.mts node --test --test-isolation=none \
   @openarcanum/asset-converter/lib/__tests__/originalObject.test.cts \
   @openarcanum/asset-converter/lib/__tests__/originalMap.test.cts
 ```

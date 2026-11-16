@@ -2,10 +2,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { getHeapStatistics } from 'node:v8'
+import { createHash } from 'node:crypto'
 import { app, BrowserWindow, ipcMain, net, protocol, session, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { resolveProtocolFile, type ProtocolFileOptions } from './protocol-files.cjs'
-import { LocalServerHost, validateInitialScriptFlags } from './local-server.cjs'
+import { LocalServerHost, validateInitialScriptFlags, validateSourceNpcAgendaPolicies, sourceNativeCombatOptions } from './local-server.cjs'
 import { LocalSessionController } from './local-session.cjs'
+import {prepareSchematicSmokeFixture,allowSchematicSmokeMediaRequest,type SchematicSmokeFixture} from './source-schematics-options.cjs'
 import { errorMessage, errorStack, type ProjectConfig } from './desktop-contracts.cjs'
 
 interface ErrorEntry { kind: string; message: string; stack?: string }
@@ -16,13 +19,24 @@ interface RendererReport {
   [detail: string]: unknown
 }
 interface SmokeResult extends RendererReport { ok?: boolean; error?: string; cleanupError?: string }
-interface SmokeOptions { timeout?: number; testInput?: boolean; moduleId?: string; checkpointPath?: string; screenshotPath?: string }
+interface TownmapRequestJournal { rows: {url: string; method: string; status: number | null}[]; overflow: boolean }
+interface SmokeOptions { acquireOwnCapture?:()=>()=>void; schematicFixture?:SchematicSmokeFixture; timeout?: number; testInput?: boolean; moduleId?: string; checkpointPath?: string; checkpointExercise?: boolean; screenshotPath?: string; sourceActorId?: string; observeAtlasTiming?:boolean; containerOnly?: boolean; originalJumpPoints?: boolean; roofAcceptance?: boolean; readTownmapRequests?: () => TownmapRequestJournal }
 interface SmokeModule {
+  runSourceSchematicsSmoke?: (contents:WebContents,options:SmokeOptions)=>Promise<SmokeResult>
+  runSourcePlayerCombatSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
+  runSourceNativeCombatSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
+  runSourceNpcHealingSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
   runCreationSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
   runOriginalTravelSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
+  runWallOcclusionSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
   runOriginalRegionSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
+  runSourceLukanFloatingSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
+  runSourcePcGoldSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
+  runSourcePcApproachSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
+  runSourcePcMotionSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
   runOriginalSoggSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
   runTravelSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
+  runRelocationSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
   runCombatSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
   runEquipmentSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
   runArtTrailerSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
@@ -38,6 +52,7 @@ interface SmokeModule {
   runEconomySmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
   runScriptSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
   runGameSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
+  runTownmapSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
   runWorkshopSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
   runDoorSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
   runCheckpointSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
@@ -59,15 +74,27 @@ const uiRoot = path.join(projectRoot, 'dist')
 const appUrl = 'serve://app/'
 const smoke = process.argv.includes('--smoke')
 const uiTest = process.argv.includes('--ui-test')
-// The current suite has 113 application cases plus Ember's onerror validation.
+// The current suite has 175 application cases plus Ember's onerror validation.
 // Missing test discovery must fail even when QUnit's own validation passes.
-const minimumUiTestCount = 116
-const gameSmoke = process.argv.includes('--smoke-game')
+const minimumUiTestCount = 176
+const sourceSchematicsSmoke=process.argv.includes('--smoke-source-schematics')
+const sourceNpcHealingSmoke = process.argv.includes('--smoke-source-npc-healing')
+const sourcePlayerCombatSmoke = process.argv.includes('--smoke-source-player-combat')
+const sourceNativeCombatSmoke = process.argv.includes('--smoke-source-native-combat') || sourcePlayerCombatSmoke
+const sourceLukanFloatingSmoke = process.argv.includes('--smoke-source-lukan-floating')
+if (sourceLukanFloatingSmoke && !process.argv.includes('--smoke-source-pc-walk')) throw new Error('Lukan floating smoke requires --smoke-source-pc-walk')
+const sourcePcGoldSmoke = process.argv.includes('--smoke-source-pc-gold')
+const sourcePcCheckpointSmoke = process.argv.includes('--smoke-source-pc-checkpoint')
+const sourcePcApproachSmoke = process.argv.includes('--smoke-source-pc-approach') || sourcePcCheckpointSmoke
+const sourcePcWalkSmoke = process.argv.includes('--smoke-source-pc-walk') || sourcePcApproachSmoke || sourcePcGoldSmoke
+const gameSmoke = sourceSchematicsSmoke || process.argv.includes('--smoke-game') || sourcePcWalkSmoke || sourceNpcHealingSmoke || sourceNativeCombatSmoke
 const economySmoke = gameSmoke && process.argv.includes('--smoke-economy')
 const scriptSmoke = gameSmoke && process.argv.includes('--smoke-scripts')
 const aiSmoke = gameSmoke && process.argv.includes('--smoke-ai')
 const originalAiSmoke = gameSmoke && process.argv.includes('--smoke-original-ai')
 const originalTravelSmoke = gameSmoke && process.argv.includes('--smoke-original-travel')
+const roofOcclusionSmoke = gameSmoke && process.argv.includes('--smoke-roof-occlusion')
+const wallOcclusionSmoke = gameSmoke && (process.argv.includes('--smoke-wall-occlusion') || roofOcclusionSmoke)
 const originalRegionSmoke = gameSmoke && process.argv.includes('--smoke-original-region')
 const originalSoggSmoke = gameSmoke && process.argv.includes('--smoke-original-sogg')
 const artSmoke = gameSmoke && process.argv.includes('--smoke-art')
@@ -76,6 +103,8 @@ const critterArtSmoke = gameSmoke && process.argv.includes('--smoke-critter-art'
 const artTrailerSmoke = gameSmoke && process.argv.includes('--smoke-art-trailers')
 const creationSmoke = gameSmoke && (process.argv.includes('--smoke-creation') || config.moduleId === 'creation-workshop')
 const travelSmoke = gameSmoke && (process.argv.includes('--smoke-travel') || config.moduleId === 'travel-workshop')
+const originalJumpSmoke = gameSmoke && process.argv.includes('--smoke-original-jumps')
+const relocationSmoke = gameSmoke && (process.argv.includes('--smoke-relocations') || originalJumpSmoke)
 const combatSmoke = gameSmoke && (process.argv.includes('--smoke-combat') || config.moduleId === 'combat-workshop')
 const equipmentSmoke = gameSmoke && process.argv.includes('--smoke-equipment')
 const monsterArtSmoke = gameSmoke && process.argv.includes('--smoke-monster-art')
@@ -91,22 +120,54 @@ const option = (name: string): string | null => {
 }
 // The complete native Workshop loop includes serial travel, inventory, quest,
 // checkpoint and host-lifecycle checks and takes over two minutes at 30 FPS.
-const defaultTimeout = gameSmoke ? (originalSoggSmoke ? 540000 : originalRegionSmoke ? 240000 : originalTravelSmoke ? 180000 : creationSmoke ? 300000 : travelSmoke ? 240000 : artSmoke || paletteSmoke || critterArtSmoke || artTrailerSmoke || monsterArtSmoke ? 60000 : originalAiSmoke ? 80000 : scriptSmoke || aiSmoke || followSmoke || perceptionSmoke || npcDoorsSmoke || equipmentSmoke || combatSmoke ? 120000 : 180000) : uiTest ? 60000 : 15000
+const defaultTimeout = gameSmoke ? (sourceSchematicsSmoke ? 240000 : sourceNativeCombatSmoke ? 180000 : wallOcclusionSmoke ? 240000 : originalSoggSmoke ? 540000 : originalRegionSmoke ? 240000 : originalTravelSmoke ? 180000 : creationSmoke ? 300000 : travelSmoke ? 240000 : artSmoke || paletteSmoke || critterArtSmoke || artTrailerSmoke || monsterArtSmoke ? 60000 : originalAiSmoke ? 80000 : scriptSmoke || aiSmoke || followSmoke || perceptionSmoke || npcDoorsSmoke || equipmentSmoke || combatSmoke ? 120000 : 180000) : uiTest ? 60000 : 15000
 const configuredTimeout = Number(option('--game-smoke-timeout') || option('--ui-test-timeout') || option('--smoke-timeout') || defaultTimeout)
 const smokeTimeout = Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : defaultTimeout
 const smokeReport = option('--game-smoke-report') || option('--ui-test-report') || option('--smoke-report')
 const errors: ErrorEntry[] = []
 const messages: ConsoleMessage[] = []
 const failedRequests: FailedRequest[] = []
+// Activated only around the automated townmap witness. Unlike ResourceTiming,
+// this records custom asset protocol attempts independently of its buffer.
+let townmapRequestJournal: TownmapRequestJournal | null = null
 let mainWindow: BrowserWindow | null = null
 let smokeFinished = false
 let smokeTimer: ReturnType<typeof setTimeout> | undefined
 let smokeSettleTimer: ReturnType<typeof setTimeout> | undefined
 let gameSmokeStarted = false
+let schematicOwnCapture=false
+const schematicCaptureEvents:Record<string,unknown>[]=[]
+function captureEvent(row:Record<string,unknown>):void{if(sourceSchematicsSmoke&&schematicOwnCapture&&schematicCaptureEvents.length<16)schematicCaptureEvents.push(row)}
+function acquireSchematicOwnCapture():()=>void{
+  if(!sourceSchematicsSmoke||schematicOwnCapture||smokeFinished)throw new Error('Own-window capture requires the active schematic smoke')
+  schematicOwnCapture=true;return()=>{schematicOwnCapture=false}
+}
 let quitting = false
 let quitReady = false
 // Automated scene checks get their own slot and never replace a user's save.
 const checkpointFixture = gameSmoke ? fs.mkdtempSync(path.join(os.tmpdir(), 'openarcanum-checkpoint-smoke-')) : null
+// The native H smoke starts through the ordinary UI, then publicly loads this
+// exact already-accepted paid image. This option never enables ordinary saves
+// or a path supplier, and cannot replace the user's configured checkpoint.
+const healingCheckpointSource=option('--healing-checkpoint-source')
+if(healingCheckpointSource&&!sourceNpcHealingSmoke)throw new Error('Healing checkpoint seed is smoke-only')
+if(sourceNpcHealingSmoke){
+  const expectedSource=path.join(projectRoot,'local-data/test-results/2026-10-26-npc-healing/public-paid-wound-save4-checkpoint.json'),
+    expectedData=path.join(projectRoot,'local-data/workshops/source-npc-healing-attempt1/data')
+  if(uiTest||smoke||process.argv.includes('--game-lifecycle')||process.argv.some(value=>value.startsWith('--smoke-')&&value!=='--smoke-source-npc-healing'&&value!=='--smoke-game')||sourcePcWalkSmoke||process.argv.includes('--source-pc-walk')||process.argv.includes('--source-npc-agenda')||
+    !process.argv.includes('--show')||config.moduleId||!checkpointFixture||!healingCheckpointSource||path.resolve(healingCheckpointSource)!==expectedSource||
+    config.dataPath!==expectedData||config.developmentMap!=='Arcanum1-024-fixed'||
+    config.scriptManifestPath!==path.join(expectedData,'scripts/arcanum/manifest.json'))throw new Error('Healing smoke requires its genuine standalone Source data and exact Save4 seed')
+  const fd=fs.openSync(expectedSource,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW)
+  try{const before=fs.fstatSync(fd);if(!before.isFile()||before.size!==12168058)throw new Error('Healing Save4 seed size differs')
+    const bytes=Buffer.alloc(before.size+1);let count=0
+    while(count<bytes.length){const n=fs.readSync(fd,bytes,count,bytes.length-count,count);if(!n)break;count+=n}
+    const stamp=(v:fs.Stats)=>[v.dev,v.ino,v.size,v.mtimeMs,v.ctimeMs].join(':'),after=fs.fstatSync(fd),current=fs.lstatSync(expectedSource)
+    if(count!==before.size||stamp(before)!==stamp(after)||stamp(before)!==stamp(current)||
+      createHash('sha256').update(bytes.subarray(0,count)).digest('hex')!=='366a0a6c0454eba28a9738edf505721b195b8074ede7688c58a12b938b66b69d')throw new Error('Healing Save4 seed changed')
+    fs.writeFileSync(path.join(checkpointFixture,'checkpoint.json'),bytes.subarray(0,count),{flag:'wx',mode:0o600})
+  }finally{fs.closeSync(fd)}
+}
 // A private fixture may initialize original global flags for this bounded
 // reference check. Ordinary startup never reads this argument or exposes it.
 const scriptFlagsFile = scriptSmoke ? option('--script-test-flags') : null
@@ -115,10 +176,29 @@ const initialScriptFlags = scriptFlagsFile ? (() => {
   if (fs.statSync(filename).size > 65536) throw new Error('Script smoke flag fixture is too large')
   return validateInitialScriptFlags(JSON.parse(fs.readFileSync(filename, 'utf8')) as unknown)
 })() : undefined
+const pcMotion = process.argv.includes('--source-pc-walk') || sourcePcWalkSmoke ?
+  {profile: 'selected-source-pc16086-private-walk-v1' as const} : undefined
+const sourceNpcAgenda = process.argv.includes('--source-npc-agenda') ? validateSourceNpcAgendaPolicies(pcMotion, {
+  npcMotion: {profile: 'source-critter-motion-v1'}, npcRun: {profile: 'source-critter-scripted-movement-v1'},
+  npcAgenda: {profile: 'source-critter-recurring-agenda-v1'},
+}) : undefined
+const sourceNativeCombat = sourceNativeCombatOptions(process.argv.slice(2), pcMotion)
+if (sourceNativeCombatSmoke && (!sourceNativeCombat || (sourcePlayerCombatSmoke ? sourceNativeCombat.nativeCombatAi || process.argv.includes('--smoke-source-native-combat') : !sourceNativeCombat.nativeCombatAi) ||
+    sourcePcWalkSmoke || sourceNpcHealingSmoke || sourceNpcAgenda || !process.argv.includes('--show')))
+  throw new Error('Native combat smoke requires --source-pc-walk and --show; player smoke uses the passive profile, NPC smoke requires its explicit native AI policy')
+const schematicPacket=option('--schematics-smoke-packet')
+if(schematicPacket&&!sourceSchematicsSmoke)throw new Error('Schematic checkpoint packet is smoke-only')
+const schematicFixture=sourceSchematicsSmoke?(()=>{
+  if(!schematicPacket||!checkpointFixture||!pcMotion||!sourceNativeCombat||sourceNativeCombat.nativeCombatAi||config.moduleId||uiTest||smoke||sourcePcWalkSmoke||sourceNativeCombatSmoke||sourceNpcHealingSmoke||sourceNpcAgenda||!process.argv.includes('--show')||process.argv.includes('--game-lifecycle')||!config.scriptManifestPath)throw new Error('Schematic smoke requires its original-data passive Source PC/native combat profile, a private packet and native input')
+  return prepareSchematicSmokeFixture(path.resolve(schematicPacket),{dataPath:config.dataPath,scriptManifestPath:config.scriptManifestPath,mapId:config.developmentMap||'',checkpointPath:path.join(checkpointFixture,'checkpoint.json')})
+})():undefined
 const localServer = new LocalServerHost({
   entryPath: path.join(projectRoot, '@openarcanum/agate/dist/authority.cjs'),
   dataPath: config.dataPath,
   ...(initialScriptFlags ? { initialScriptFlags } : {}),
+  ...(pcMotion ? {pcMotion} : {}),
+  ...(sourceNpcAgenda ?? {}),
+  ...(sourceNativeCombat ?? {}),
   mapId: config.developmentMap || 'Bates Mansion Lev 2',
   ...(config.scriptManifestPath ? { scriptManifestPath: config.scriptManifestPath } : {}),
   ...(checkpointFixture ? { checkpointPath: path.join(checkpointFixture, 'checkpoint.json') } :
@@ -144,11 +224,42 @@ function recordError(kind: string, error: unknown): void {
   console.error(`[OpenArcanum:${kind}] ${entry.message}`)
 }
 
+// Source Walk diagnostics measure this actual Electron process. Kernel env and
+// cmdline may omit Chromium's retained JavaScript flags; neither proves V8's cap.
+function readSourcePcWalkRuntimeLimits() {
+  const read = (file: string, maximum = 65536): string => {
+    const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
+    try {
+      const buffer = Buffer.alloc(maximum + 1); let count = 0
+      while (count < buffer.length) {const size = fs.readSync(fd, buffer, count, buffer.length - count, null); if (!size) break; count += size}
+      if (count > maximum) throw new Error('Source PC Walk kernel cap observation exceeded its bound')
+      return buffer.subarray(0, count).toString('utf8')
+    } finally {fs.closeSync(fd)}
+  }
+  const limits = read('/proc/self/limits'), data = /^Max data size\s+(\d+)\s+(\d+)\s+bytes\s*$/m.exec(limits),
+    core = /^Max core file size\s+(\d+)\s+(\d+)\s+bytes\s*$/m.exec(limits), stat = read('/proc/self/stat', 4096),
+    heap = getHeapStatistics(), nodeOptions = process.env.NODE_OPTIONS,
+    selected = (values: string[]) => values.filter(value => /^(?:--max[-_]old[-_]space[-_]size|--max[-_]semi[-_]space[-_]size|--js-flags)(?:=|$)/.test(value)).slice(0, 16).map(value => value.slice(0, 1024))
+  return {role: 'main', pid: process.pid, processGroup: Number(stat.slice(stat.lastIndexOf(')') + 1).trim().split(/\s+/)[2]),
+    rendererPid: mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed() ? mainWindow.webContents.getOSProcessId() : null,
+    heapLimitBytes: heap.heap_size_limit, totalHeapBytes: heap.total_heap_size, usedHeapBytes: heap.used_heap_size,
+    dataSoftBytes: data ? Number(data[1]) : null, dataHardBytes: data ? Number(data[2]) : null,
+    coreSoftBytes: core ? Number(core[1]) : null, coreHardBytes: core ? Number(core[2]) : null,
+    nodeOptions: nodeOptions === undefined ? null : nodeOptions.slice(0, 512), nodeOptionsTruncated: typeof nodeOptions === 'string' && nodeOptions.length > 512,
+    selectedArgv: selected(process.argv), selectedExecArgv: selected(process.execArgv), jsFlags: app.commandLine.getSwitchValue('js-flags')}
+}
+
 async function finishSmoke(renderer: RendererReport | null = null, reason: string | null = null): Promise<void> {
   if (smokeFinished) return
   smokeFinished = true
+  schematicOwnCapture=false
   clearTimeout(smokeTimer)
   clearTimeout(smokeSettleTimer)
+  let sourcePcWalkRuntimeLimits: ReturnType<typeof readSourcePcWalkRuntimeLimits> | null = null
+  if (sourceSchematicsSmoke || sourceNativeCombatSmoke || sourcePcWalkSmoke || sourceNpcHealingSmoke || combatSmoke) {
+    try {sourcePcWalkRuntimeLimits = readSourcePcWalkRuntimeLimits()}
+    catch (error) {recordError('source-pc-walk-limits', error)}
+  }
   try {
     // Disconnect the replica first so an intentional server shutdown is quiet.
     if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
@@ -166,6 +277,9 @@ async function finishSmoke(renderer: RendererReport | null = null, reason: strin
     reason = `QUnit discovered ${renderer.qunit.testCounts?.total ?? 0} tests; expected at least ${minimumUiTestCount}`
   }
   if (uiTest && renderer && renderer.qunit && renderer.qunit.failed > 0) reason = 'QUnit reported failing assertions'
+  if ((sourceSchematicsSmoke || sourceNativeCombatSmoke || sourcePcWalkSmoke || sourceNpcHealingSmoke) && /Object reference publication failed:|World restore (?:registration )?publication failed:|World commit publication or release failed|Source PC motion publication failed:|Authoritative [^\n]{0,192}(?:halted|failed):|(?:^|\n)(?:[A-Za-z]*Error|AggregateError):|FATAL ERROR|heap out of memory|std::bad_alloc|Segmentation fault|Assertion failed/i.test(localServer.diagnostics)) {
+    reason ||= 'Source PC Walk server diagnostics contain a runtime or publication failure'
+  }
   let ok = Boolean(renderer) && errors.length === 0 && failedRequests.length === 0 && !reason
   const report = {
     ok,
@@ -174,8 +288,21 @@ async function finishSmoke(renderer: RendererReport | null = null, reason: strin
     versions: { electron: process.versions.electron, node: process.versions.node, chrome: process.versions.chrome },
     application: { url: loadUrl, uiRoot, dataPath: config.dataPath, dataDirectoryExists: fs.existsSync(config.dataPath) },
     compatibility: { nodeIntegration: true, contextIsolation: false, webSecurity: true },
+    graphics: {
+      switches: Object.fromEntries(['use-gl', 'use-angle', 'enable-unsafe-swiftshader', 'disable-gpu-vsync', 'disable-frame-rate-limit',
+        'disable-backgrounding-occluded-windows', 'disable-renderer-backgrounding', 'disable-background-timer-throttling']
+        .map(name => [name, {present: app.commandLine.hasSwitch(name), value: app.commandLine.getSwitchValue(name)}])),
+      featureStatus: app.getGPUFeatureStatus()
+    },
     renderer,
+    ...(sourceSchematicsSmoke?{schematicCaptureEvents}:{}),
+    ...(sourcePcWalkSmoke ? {sourcePcWalkRuntimeLimits} : {}),
+    ...(sourceNpcHealingSmoke ? {sourceNpcHealingRuntimeLimits:sourcePcWalkRuntimeLimits} : {}),
+    ...(sourceNativeCombatSmoke ? {nativeCombatRuntimeLimits:sourcePcWalkRuntimeLimits} : {}),
+    ...(combatSmoke ? {combatRuntimeLimits:sourcePcWalkRuntimeLimits} : {}),
     localServer: localServer.getState(),
+    localServerDiagnostics: localServer.diagnostics,
+    localServerLifecycle: localServer.lifecycle,
     errors,
     console: messages,
     failedRequests
@@ -195,12 +322,24 @@ async function finishSmoke(renderer: RendererReport | null = null, reason: strin
 }
 
 async function serveLocal(request: Request, settings: ProtocolFileOptions & { root: string }): Promise<Response> {
-  if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405 })
+  let journalRow: TownmapRequestJournal['rows'][number] | undefined
+  if (automated && townmapRequestJournal) {
+    try {
+      if (new URL(request.url).hostname.toLowerCase() === 'originaltownmaps') {
+        if (townmapRequestJournal.rows.length < 512) {
+          journalRow = {url: request.url, method: request.method, status: null}
+          townmapRequestJournal.rows.push(journalRow)
+        } else townmapRequestJournal.overflow = true
+      }
+    } catch { /* Malformed URLs retain the existing resolver rejection below. */ }
+  }
+  const recorded = (response: Response): Response => {if (journalRow) journalRow.status = response.status; return response}
+  if (request.method !== 'GET' && request.method !== 'HEAD') return recorded(new Response('Method not allowed', { status: 405 }))
   try {
     const file = resolveProtocolFile(settings.root, request.url, settings)
     if (!file) {
       if (automated) failedRequests.push({ url: request.url, status: 404, message: 'Local resource not found' })
-      return new Response('Local resource not found', { status: 404 })
+      return recorded(new Response('Local resource not found', { status: 404 }))
     }
     const response = await net.fetch(pathToFileURL(file).toString(), { headers: request.headers })
     const headers = new Headers(response.headers)
@@ -208,14 +347,14 @@ async function serveLocal(request: Request, settings: ProtocolFileOptions & { ro
       headers.set('Access-Control-Allow-Origin', 'serve://app')
       headers.set('Cross-Origin-Resource-Policy', 'cross-origin')
     }
-    return new Response(request.method === 'HEAD' ? null : response.body, {
+    return recorded(new Response(request.method === 'HEAD' ? null : response.body, {
       status: response.status,
       statusText: response.statusText,
       headers
-    })
+    }))
   } catch (error) {
     if (automated) failedRequests.push({ url: request.url, message: errorMessage(error) })
-    return new Response('Invalid local resource request', { status: 403 })
+    return recorded(new Response('Invalid local resource request', { status: 403 }))
   }
 }
 
@@ -324,21 +463,40 @@ ipcMain.on('openarcanum:renderer-ready', (event, renderer: RendererReport) => {
     if (gameSmokeStarted) return
     gameSmokeStarted = true
     const workshop = config.moduleId === 'inventory-workshop'
-    const runGameSmoke = economySmoke ? smokeModule('economy').runEconomySmoke! : originalSoggSmoke ? smokeModule('original-sogg').runOriginalSoggSmoke! : originalRegionSmoke ? smokeModule('original-region').runOriginalRegionSmoke! : creationSmoke ? smokeModule('creation').runCreationSmoke! : originalTravelSmoke ? smokeModule('original-travel').runOriginalTravelSmoke! : travelSmoke ? smokeModule('travel').runTravelSmoke! : combatSmoke ? smokeModule('combat').runCombatSmoke! : equipmentSmoke ? smokeModule('equipment').runEquipmentSmoke! : monsterArtSmoke ? smokeModule('art-trailer').runMonsterArtSmoke! : artTrailerSmoke ? smokeModule('art-trailer').runArtTrailerSmoke! : critterArtSmoke ? smokeModule('critter-art').runCritterArtSmoke! : paletteSmoke ? smokeModule('palette').runPaletteSmoke! : artSmoke ? smokeModule('art').runArtSmoke! : originalAiSmoke ? smokeModule('original-ai').runOriginalAiSmoke! : npcDoorsSmoke ? smokeModule('npc-doors').runNpcDoorsSmoke! : perceptionSmoke ? smokeModule('perception').runPerceptionSmoke! : followSmoke ? smokeModule('follow').runFollowSmoke! : aiSmoke ? smokeModule('ai').runAiSmoke! : scriptSmoke ? smokeModule('script').runScriptSmoke! :
+    const runGameSmoke = sourceSchematicsSmoke ? smokeModule('source-schematics').runSourceSchematicsSmoke! : sourcePlayerCombatSmoke ? smokeModule('source-player-combat').runSourcePlayerCombatSmoke! : sourceNativeCombatSmoke ? smokeModule('source-native-combat').runSourceNativeCombatSmoke! : sourceNpcHealingSmoke ? smokeModule('source-npc-healing').runSourceNpcHealingSmoke! : sourceLukanFloatingSmoke ? smokeModule('source-lukan-floating').runSourceLukanFloatingSmoke! : sourcePcGoldSmoke ? smokeModule('source-pc-gold').runSourcePcGoldSmoke! : sourcePcApproachSmoke ? smokeModule('source-pc-approach').runSourcePcApproachSmoke! : sourcePcWalkSmoke ? smokeModule('source-pc-motion').runSourcePcMotionSmoke! : wallOcclusionSmoke ? smokeModule('wall-occlusion').runWallOcclusionSmoke! : relocationSmoke ? smokeModule('relocation').runRelocationSmoke! : economySmoke ? smokeModule('economy').runEconomySmoke! : originalSoggSmoke ? smokeModule('original-sogg').runOriginalSoggSmoke! : originalRegionSmoke ? smokeModule('original-region').runOriginalRegionSmoke! : creationSmoke ? smokeModule('creation').runCreationSmoke! : originalTravelSmoke ? smokeModule('original-travel').runOriginalTravelSmoke! : travelSmoke ? smokeModule('travel').runTravelSmoke! : combatSmoke ? smokeModule('combat').runCombatSmoke! : equipmentSmoke ? smokeModule('equipment').runEquipmentSmoke! : monsterArtSmoke ? smokeModule('art-trailer').runMonsterArtSmoke! : artTrailerSmoke ? smokeModule('art-trailer').runArtTrailerSmoke! : critterArtSmoke ? smokeModule('critter-art').runCritterArtSmoke! : paletteSmoke ? smokeModule('palette').runPaletteSmoke! : artSmoke ? smokeModule('art').runArtSmoke! : originalAiSmoke ? smokeModule('original-ai').runOriginalAiSmoke! : npcDoorsSmoke ? smokeModule('npc-doors').runNpcDoorsSmoke! : perceptionSmoke ? smokeModule('perception').runPerceptionSmoke! : followSmoke ? smokeModule('follow').runFollowSmoke! : aiSmoke ? smokeModule('ai').runAiSmoke! : scriptSmoke ? smokeModule('script').runScriptSmoke! :
       workshop ? smokeModule('workshop').runWorkshopSmoke! : smokeModule('game').runGameSmoke!
     // Keep this owned window throughout asynchronous smoke checks.
     const smokeWindow = mainWindow
     if (process.argv.includes('--show')) mainWindow.focus()
     runGameSmoke(smokeWindow.webContents, { timeout: smokeTimeout - 1000, testInput: process.argv.includes('--show'),
-      ...((originalSoggSmoke || originalRegionSmoke || artSmoke || paletteSmoke || critterArtSmoke || artTrailerSmoke || monsterArtSmoke) && option('--game-screenshot') ? { screenshotPath: option('--game-screenshot')! } : {}),
-      ...(economySmoke || originalSoggSmoke || originalRegionSmoke || creationSmoke || originalTravelSmoke || travelSmoke || combatSmoke || equipmentSmoke || scriptSmoke || aiSmoke || originalAiSmoke || artSmoke || paletteSmoke || critterArtSmoke || artTrailerSmoke || monsterArtSmoke || followSmoke || perceptionSmoke || npcDoorsSmoke ? { moduleId: config.moduleId, checkpointPath: path.join(checkpointFixture!, 'checkpoint.json') } : {}) }).then(async result => {
-      if (!economySmoke && !originalSoggSmoke && !originalRegionSmoke && !creationSmoke && !originalTravelSmoke && !travelSmoke && !combatSmoke && !equipmentSmoke && !scriptSmoke && !aiSmoke && !originalAiSmoke && !artSmoke && !paletteSmoke && !critterArtSmoke && !artTrailerSmoke && !monsterArtSmoke && !followSmoke && !perceptionSmoke && !npcDoorsSmoke && !workshop && !result.error) {
+      ...(schematicFixture?{schematicFixture,acquireOwnCapture:acquireSchematicOwnCapture}:{}),
+      ...(sourceNativeCombatSmoke ? {sourceActorId: sourceNativeCombat!.nativeCombat.actorId} : {}),
+      ...(sourcePlayerCombatSmoke&&process.argv.includes('--smoke-observe-atlas')?{observeAtlasTiming:true}:{}),
+      ...(roofOcclusionSmoke ? {roofAcceptance: true} : {}),
+      ...(originalJumpSmoke ? {originalJumpPoints: true} : {}),
+      ...(workshop && process.argv.includes('--smoke-container-only') ? { containerOnly: true } : {}),
+      ...((sourceSchematicsSmoke || sourceNativeCombatSmoke || sourceNpcHealingSmoke || sourcePcWalkSmoke || wallOcclusionSmoke || relocationSmoke || originalSoggSmoke || originalRegionSmoke || artSmoke || paletteSmoke || critterArtSmoke || artTrailerSmoke || monsterArtSmoke) && option('--game-screenshot') ? { screenshotPath: option('--game-screenshot')! } : {}),
+      ...(sourcePcCheckpointSmoke ? {checkpointExercise: true} : {}),
+      ...(sourceSchematicsSmoke || sourceNativeCombatSmoke || sourceNpcHealingSmoke || sourcePcWalkSmoke || wallOcclusionSmoke || relocationSmoke || economySmoke || originalSoggSmoke || originalRegionSmoke || creationSmoke || originalTravelSmoke || travelSmoke || combatSmoke || equipmentSmoke || scriptSmoke || aiSmoke || originalAiSmoke || artSmoke || paletteSmoke || critterArtSmoke || artTrailerSmoke || monsterArtSmoke || followSmoke || perceptionSmoke || npcDoorsSmoke ? { moduleId: config.moduleId, checkpointPath: path.join(checkpointFixture!, 'checkpoint.json') } : {}) }).then(async result => {
+      if (!sourceSchematicsSmoke && !sourceNativeCombatSmoke && !sourceNpcHealingSmoke && !sourcePcWalkSmoke && !wallOcclusionSmoke && !relocationSmoke && !economySmoke && !originalSoggSmoke && !originalRegionSmoke && !creationSmoke && !originalTravelSmoke && !travelSmoke && !combatSmoke && !equipmentSmoke && !scriptSmoke && !aiSmoke && !originalAiSmoke && !artSmoke && !paletteSmoke && !critterArtSmoke && !artTrailerSmoke && !monsterArtSmoke && !followSmoke && !perceptionSmoke && !npcDoorsSmoke && !workshop && !result.error) {
         const runDoorSmoke = smokeModule('door').runDoorSmoke!
-        const doors = await runDoorSmoke(smokeWindow.webContents, { testInput: process.argv.includes('--show') })
-        result.doors = doors
-        if (!doors.ok) result.error = doors.error || 'Door interaction check failed'
+        const runTownmapSmoke = smokeModule('townmap').runTownmapSmoke!
+        const journal: TownmapRequestJournal = {rows: [], overflow: false}
+        townmapRequestJournal = journal
+        const townmaps = await runTownmapSmoke(smokeWindow.webContents, {
+          testInput: process.argv.includes('--show'),
+          readTownmapRequests: () => ({rows: journal.rows.map(row => ({...row})), overflow: journal.overflow}),
+          ...(option('--townmap-screenshot') ? {screenshotPath: option('--townmap-screenshot')!} : {})})
+          .finally(() => {townmapRequestJournal = null})
+        result.townmaps = townmaps
+        if (!townmaps.ok) result.error = townmaps.error || 'Townmap exploration check failed'
+        if (!result.error) {
+          const doors = await runDoorSmoke(smokeWindow.webContents, { testInput: process.argv.includes('--show') })
+          result.doors = doors
+          if (!doors.ok) result.error = doors.error || 'Door interaction check failed'
+        }
       }
-      if (!economySmoke && !originalSoggSmoke && !originalRegionSmoke && !creationSmoke && !originalTravelSmoke && !travelSmoke && !combatSmoke && !equipmentSmoke && !scriptSmoke && !aiSmoke && !originalAiSmoke && !artSmoke && !paletteSmoke && !critterArtSmoke && !artTrailerSmoke && !monsterArtSmoke && !followSmoke && !perceptionSmoke && !npcDoorsSmoke && !workshop && !result.error) {
+      if (!sourceSchematicsSmoke && !sourceNativeCombatSmoke && !sourceNpcHealingSmoke && !sourcePcWalkSmoke && !wallOcclusionSmoke && !relocationSmoke && !economySmoke && !originalSoggSmoke && !originalRegionSmoke && !creationSmoke && !originalTravelSmoke && !travelSmoke && !combatSmoke && !equipmentSmoke && !scriptSmoke && !aiSmoke && !originalAiSmoke && !artSmoke && !paletteSmoke && !critterArtSmoke && !artTrailerSmoke && !monsterArtSmoke && !followSmoke && !perceptionSmoke && !npcDoorsSmoke && !workshop && !result.error) {
         const runCheckpointSmoke = smokeModule('checkpoint').runCheckpointSmoke!
         const checkpoint = await runCheckpointSmoke(smokeWindow.webContents, {
           testInput: process.argv.includes('--show')
@@ -346,7 +504,7 @@ ipcMain.on('openarcanum:renderer-ready', (event, renderer: RendererReport) => {
         result.checkpoint = checkpoint
         if (!checkpoint.ok) result.error = checkpoint.error || 'Checkpoint check failed'
       }
-      if (!economySmoke && !originalSoggSmoke && !originalRegionSmoke && !creationSmoke && !originalTravelSmoke && !travelSmoke && !combatSmoke && !equipmentSmoke && !scriptSmoke && !aiSmoke && !originalAiSmoke && !artSmoke && !paletteSmoke && !critterArtSmoke && !artTrailerSmoke && !monsterArtSmoke && !followSmoke && !perceptionSmoke && !npcDoorsSmoke && !workshop && !result.error) {
+      if (!sourceSchematicsSmoke && !sourceNativeCombatSmoke && !sourceNpcHealingSmoke && !sourcePcWalkSmoke && !wallOcclusionSmoke && !relocationSmoke && !economySmoke && !originalSoggSmoke && !originalRegionSmoke && !creationSmoke && !originalTravelSmoke && !travelSmoke && !combatSmoke && !equipmentSmoke && !scriptSmoke && !aiSmoke && !originalAiSmoke && !artSmoke && !paletteSmoke && !critterArtSmoke && !artTrailerSmoke && !monsterArtSmoke && !followSmoke && !perceptionSmoke && !npcDoorsSmoke && !workshop && !result.error) {
         const runContainerSmoke = smokeModule('container').runContainerSmoke!
         const containers = await runContainerSmoke(smokeWindow.webContents, {
           testInput: process.argv.includes('--show')
@@ -354,7 +512,7 @@ ipcMain.on('openarcanum:renderer-ready', (event, renderer: RendererReport) => {
         result.containers = containers
         if (!containers.ok) result.error = containers.error || 'Container inspection check failed'
       }
-      if (!economySmoke && !originalSoggSmoke && !originalRegionSmoke && !creationSmoke && !originalTravelSmoke && !travelSmoke && !combatSmoke && !equipmentSmoke && !scriptSmoke && !aiSmoke && !originalAiSmoke && !artSmoke && !paletteSmoke && !critterArtSmoke && !artTrailerSmoke && !monsterArtSmoke && !followSmoke && !perceptionSmoke && !npcDoorsSmoke && !workshop && !result.error) {
+      if (!sourceSchematicsSmoke && !sourceNativeCombatSmoke && !sourceNpcHealingSmoke && !sourcePcWalkSmoke && !wallOcclusionSmoke && !relocationSmoke && !economySmoke && !originalSoggSmoke && !originalRegionSmoke && !creationSmoke && !originalTravelSmoke && !travelSmoke && !combatSmoke && !equipmentSmoke && !scriptSmoke && !aiSmoke && !originalAiSmoke && !artSmoke && !paletteSmoke && !critterArtSmoke && !artTrailerSmoke && !monsterArtSmoke && !followSmoke && !perceptionSmoke && !npcDoorsSmoke && !workshop && !result.error) {
         const runPauseSmoke = smokeModule('pause').runPauseSmoke!
         const pause = await runPauseSmoke(smokeWindow.webContents, {
           testInput: process.argv.includes('--show')
@@ -366,11 +524,13 @@ ipcMain.on('openarcanum:renderer-ready', (event, renderer: RendererReport) => {
       if (screenshot) {
         const file = path.resolve(screenshot)
         fs.mkdirSync(path.dirname(file), { recursive: true })
-        // Art diagnostics capture before disposing their presentation fixtures.
-        if (!(artSmoke || paletteSmoke || critterArtSmoke || artTrailerSmoke || monsterArtSmoke) || result.screenshot !== file) fs.writeFileSync(file, (await smokeWindow.webContents.capturePage()).toPNG())
-        result.screenshot = file
+        // These diagnostics capture before disposing their presentation fixtures.
+        const ownedCapture = sourceSchematicsSmoke || sourceNativeCombatSmoke || sourceNpcHealingSmoke || sourcePcWalkSmoke || wallOcclusionSmoke || artSmoke || paletteSmoke || critterArtSmoke || artTrailerSmoke || monsterArtSmoke || relocationSmoke
+        if (!ownedCapture || (result.screenshot !== file && result.screenshotPath !== file)) fs.writeFileSync(file, (await smokeWindow.webContents.capturePage()).toPNG())
+        // Preserve the Lukan harness's captured bitmap hash/geometry proof.
+        if ((!sourceLukanFloatingSmoke && !sourceNpcHealingSmoke) || result.screenshotPath !== file || result.screenshot === null || typeof result.screenshot !== 'object') result.screenshot = file
       }
-      if (!result.error && process.argv.includes('--game-lifecycle')) {
+      if (!sourceSchematicsSmoke && !sourceNativeCombatSmoke && !sourceNpcHealingSmoke && !sourcePcWalkSmoke && !result.error && process.argv.includes('--game-lifecycle')) {
         const runLocalSessionSmoke = smokeModule('local-session').runLocalSessionSmoke!
         const lifecycle = await runLocalSessionSmoke(smokeWindow.webContents)
         result.lifecycle = lifecycle
@@ -398,16 +558,19 @@ app.whenReady().then(() => {
   protocol.handle('serve', request => serveLocal(request, { root: uiRoot, scheme: 'serve', host: 'app', index: true }))
   protocol.handle('asset', request => serveLocal(request, { root: config.dataPath, scheme: 'asset', caseInsensitive: true }))
   session.defaultSession.setPermissionCheckHandler((contents, permission, origin, details) => {
+    captureEvent({event:'check',permission,origin,isMainFrame:details.isMainFrame,url:details.requestingUrl,mainApplication:isMainApplication(contents,details.requestingUrl)})
     return permission === 'display-capture' && details.isMainFrame &&
       isMainApplication(contents, details.requestingUrl)
   })
   session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
-    callback(permission === 'display-capture' && details.isMainFrame &&
+    captureEvent({event:'request',permission,isMainFrame:details.isMainFrame,url:details.requestingUrl,mainApplication:isMainApplication(contents,details.requestingUrl),mediaTypes:'mediaTypes'in details?details.mediaTypes:null})
+    callback((permission === 'display-capture'||allowSchematicSmokeMediaRequest(permission,'mediaTypes'in details?details.mediaTypes:undefined,schematicOwnCapture&&sourceSchematicsSmoke)) && details.isMainFrame &&
       isMainApplication(contents, details.requestingUrl))
   })
   session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
     const frame = request.frame
-    if (!automated && request.userGesture && request.videoRequested && !request.audioRequested && frame &&
+    captureEvent({event:'display',userGesture:request.userGesture,video:request.videoRequested,audio:request.audioRequested,frame:!!frame,mainFrame:!!frame&&frame===mainWindow?.webContents.mainFrame,url:frame?.url})
+    if ((!automated||sourceSchematicsSmoke&&schematicOwnCapture) && request.userGesture && request.videoRequested && !request.audioRequested && frame &&
       mainWindow && !mainWindow.isDestroyed() && frame === mainWindow.webContents.mainFrame &&
       frame === frame.top && frame.url.startsWith(appUrl)) {
       // Record this application's WebContents only, never an arbitrary desktop.

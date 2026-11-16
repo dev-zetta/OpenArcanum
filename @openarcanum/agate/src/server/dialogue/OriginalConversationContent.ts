@@ -2,6 +2,7 @@
 import {compileOriginalDialogue, freezeDialogue, type OriginalDialogueDocument, type OriginalDialogueProgram} from './OriginalDialogueSyntax'
 import {createOriginalDialogueTextResolver, type OriginalDialogueTextCatalogDocument, type OriginalDialogueTextResolver} from './OriginalDialogueText'
 import {createOriginalAreas, type OriginalAreas, type OriginalAreasDocument} from './OriginalAreas'
+import {readOriginalRaceReactions,type OriginalRaceReactions} from './OriginalRaceReactions'
 import {readOriginalSocialCatalog, originalSocialActor, originalSocialInt, type OriginalSocialCatalog, type OriginalSocialDescriptor, type OriginalSocialWorldEntry, type OriginalSocialActor} from './OriginalSocialCatalog'
 
 export interface OriginalConversationDefinition {readonly id: string; readonly label: string; readonly scriptId: string}
@@ -10,6 +11,7 @@ export interface OriginalConversationDefinition {readonly id: string; readonly l
 export interface OriginalConversationContentDocument {
   readonly format: 'openarcanum-original-conversations'; readonly version: 1; readonly sourceProfile: string
   readonly social: OriginalSocialDescriptor; readonly text: string; readonly names: string; readonly areas: string
+  readonly raceReactions?:string
   readonly programs: readonly {readonly scriptId: string; readonly path: string; readonly sourceProfile: string; readonly sourceSha256: string}[]
   readonly targets: readonly OriginalConversationDefinition[]
 }
@@ -30,12 +32,19 @@ export interface OriginalConversationContent {
   readonly sourceProfile: string; readonly catalog: OriginalSocialCatalog; readonly definitions: readonly OriginalConversationDefinition[]
   readonly programs: ReadonlyMap<string, OriginalDialogueProgram>; readonly text: OriginalDialogueTextResolver
   readonly names: OriginalNames; readonly areas: OriginalAreas
+  readonly raceReactions?:OriginalRaceReactions
 }
 export interface OriginalConversationContentReader {
   /** Callers capture these exact bytes/JSON in the world's content identity. */
   readBytes(path: string): Promise<Uint8Array | undefined>
   readJson(path: string): Promise<unknown>
   readonly world: readonly OriginalSocialWorldEntry[]
+}
+const conversationContents=new WeakSet<object>(),conversationContentHas=WeakSet.prototype.has,conversationContentAdd=WeakSet.prototype.add,conversationContentApply=Reflect.apply
+/** Exact loader-produced immutable programs/text/catalog, never a DTO grant. */
+export function assertOriginalConversationContent(content:OriginalConversationContent):void {
+  if(!conversationContentApply(conversationContentHas,conversationContents,[content]))
+    throw new OriginalConversationContentError('INCOMPATIBLE_ORIGINAL_CONTENT','Genuine loaded conversation content required')
 }
 export class OriginalConversationContentError extends Error {
   constructor(readonly code: 'INVALID_ORIGINAL_CONVERSATIONS' | 'MISSING_ORIGINAL_CONTENT' | 'INCOMPATIBLE_ORIGINAL_CONTENT', message: string, readonly path?: string) {
@@ -126,12 +135,12 @@ export async function loadOriginalConversationContent(document: unknown, reader:
   // descriptor still fails; it never falls back after a failed source check.
   if (document === undefined || document === null) return null
   boundedJson(document)
-  if (!exact(document, ['format', 'version', 'sourceProfile', 'social', 'text', 'names', 'areas', 'programs', 'targets']) || document.format !== 'openarcanum-original-conversations' || document.version !== 1 || !profile(document.sourceProfile) ||
+  if (!exact(document, ['format', 'version', 'sourceProfile', 'social', 'text', 'names', 'areas', 'programs', 'targets',...(record(document)&&Object.hasOwn(document,'raceReactions')?['raceReactions']:[])]) || document.format !== 'openarcanum-original-conversations' || document.version !== 1 || !profile(document.sourceProfile) ||
     !exact(document.social, ['format', 'version', 'catalog', 'sha256']) || document.social.format !== 'openarcanum-original-social-module' || document.social.version !== 1 || !jsonPath(document.social.catalog) || !sha(document.social.sha256) ||
-    !jsonPath(document.text) || !jsonPath(document.names) || !jsonPath(document.areas) || !Array.isArray(document.programs) || document.programs.length < 1 || document.programs.length > ORIGINAL_CONVERSATION_CONTENT_LIMITS.programs ||
+    !jsonPath(document.text) || !jsonPath(document.names) || !jsonPath(document.areas) || Object.hasOwn(document,'raceReactions')&&!jsonPath(document.raceReactions) || !Array.isArray(document.programs) || document.programs.length < 1 || document.programs.length > ORIGINAL_CONVERSATION_CONTENT_LIMITS.programs ||
     !Array.isArray(document.targets) || document.targets.length < 1 || document.targets.length > ORIGINAL_CONVERSATION_CONTENT_LIMITS.targets || !reader || typeof reader.readBytes !== 'function' || typeof reader.readJson !== 'function' || !Array.isArray(reader.world)) return fail('Invalid original conversation module descriptor')
-  const paths = new Set([document.social.catalog, document.text, document.names, document.areas]), ids = new Set<string>(), targetIds = new Set<string>()
-  if (paths.size !== 4) return fail('Original content assets must have distinct canonical paths')
+  const paths = new Set([document.social.catalog, document.text, document.names, document.areas,...(document.raceReactions?[document.raceReactions]:[])]), ids = new Set<string>(), targetIds = new Set<string>()
+  if (paths.size !== 4+Number(Object.hasOwn(document,'raceReactions'))) return fail('Original content assets must have distinct canonical paths')
   for (const entry of document.programs) {
     if (!exact(entry, ['scriptId', 'path', 'sourceProfile', 'sourceSha256']) || !scriptId(entry.scriptId) || !jsonPath(entry.path) || !profile(entry.sourceProfile) || !sha(entry.sourceSha256) || ids.has(entry.scriptId) || paths.has(entry.path)) return fail('Invalid/duplicate original DLG program declaration')
     ids.add(entry.scriptId); paths.add(entry.path)
@@ -146,7 +155,7 @@ export async function loadOriginalConversationContent(document: unknown, reader:
     if (value === undefined || value === null) throw new OriginalConversationContentError('MISSING_ORIGINAL_CONTENT', 'Required JSON asset is missing', assetPath)
     boundedJson(value, assetPath); return value
   }
-  const [bytes, textDocument, nameDocument, areaDocument, ...programDocuments] = await Promise.all([reader.readBytes(descriptor.social.catalog), load(descriptor.text), load(descriptor.names), load(descriptor.areas), ...descriptor.programs.map(entry => load(entry.path))])
+  const [bytes, textDocument, nameDocument, areaDocument, raceDocument, ...programDocuments] = await Promise.all([reader.readBytes(descriptor.social.catalog), load(descriptor.text), load(descriptor.names), load(descriptor.areas), descriptor.raceReactions?load(descriptor.raceReactions):undefined, ...descriptor.programs.map(entry => load(entry.path))])
   if (!(bytes instanceof Uint8Array)) throw new OriginalConversationContentError('MISSING_ORIGINAL_CONTENT', 'Required raw social catalog is missing', descriptor.social.catalog)
   const catalog = readOriginalSocialCatalog(bytes, descriptor.social, reader.world), programs = descriptor.programs.map((entry, index): readonly [string, OriginalDialogueProgram] => {
     const input = programDocuments[index]
@@ -158,5 +167,7 @@ export async function loadOriginalConversationContent(document: unknown, reader:
     if (originalSocialActor(catalog, definition.id).type !== 'Npc') return incompatible('Conversation target is not a checked source NPC', definition.id)
     nameResolver.npcName(definition.id)
   }
-  return Object.freeze({sourceProfile: descriptor.sourceProfile, catalog, definitions: freezeDialogue(descriptor.targets), programs: readonlyMap(programs), text: textResolver, names: nameResolver, areas})
+  const result=Object.freeze({sourceProfile: descriptor.sourceProfile, catalog, definitions: freezeDialogue(descriptor.targets), programs: readonlyMap(programs), text: textResolver, names: nameResolver, areas,...(raceDocument!==undefined?{raceReactions:readOriginalRaceReactions(raceDocument)}:{})})
+  conversationContentApply(conversationContentAdd,conversationContents,[result])
+  return result
 }

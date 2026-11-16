@@ -8,7 +8,7 @@ const { before, test } = require('node:test') as typeof import('node:test')
 const path = require('node:path') as typeof import('node:path'), Module = require('node:module') as typeof import('node:module') & { _nodeModulePaths(root: string): string[] }
 const { createHash } = require('node:crypto') as typeof import('node:crypto')
 const formats = require('@openarcanum/original-formats') as typeof import('@openarcanum/original-formats')
-const { oid, ids } = require('./fixtures/original-generators.cts') as import('./fixtures/original-generators.cts').OwnedOriginalGeneratorsFixtures
+const { native, oid, ids } = require('./fixtures/original-generators.cts') as import('./fixtures/original-generators.cts').OwnedOriginalGeneratorsFixtures
 const fields = (value: unknown) => value as Record<string, any>
 interface Ref { path: string; sha256: string }
 type Content = import('../dist-types/server/authority/OriginalMerchantInventoryContent').OriginalMerchantInventoryContent
@@ -25,7 +25,31 @@ before(async () => {
 })
 const hash = (value: Uint8Array) => createHash('sha256').update(value).digest('hex')
 const { originalMerchantInventoryFixture } = require('./fixtures/original-merchant-inventory.cts') as import('./fixtures/original-merchant-inventory.cts').OwnedOriginalMerchantInventoryFixtures
+const { artwork } = require('./fixtures/original-startup.cts') as import('./fixtures/original-startup.cts').OwnedOriginalStartupFixtures
 const fixture = () => originalMerchantInventoryFixture(api)
+async function selectedStockFixture() {
+  const f = await fixture(), rawId = 0x70005820 // Container rotation3, frame1, palette2; source MES key0.
+  const art = f.descriptor.visualSources.arts.find((row: any) => row.rawId === 0x70000000)
+  const chest = artwork(Array.from({ length: 16 }, (_, index) => index === 7 ? { width: 58, height: 54 } : { width: index + 3, height: index + 4 }), { rotations: 8, palettes: [0, 2] })
+  const table = 132 + 2 * 1024
+  for (let index = 0; index < 16; index++) { chest.writeInt32LE(index === 7 ? 31 : index + 1, table + index * 28 + 12); chest.writeInt32LE(index === 7 ? -41 : index + 2, table + index * 28 + 16) }
+  f.files.set(art.file.path, chest); art.file.sha256 = hash(chest)
+  f.descriptor.visualSources.arts.push({ ...art, rawId })
+  const parsedArt = formats.parseArt(chest, art.sourceEntry), resolved = formats.resolveOriginalVisualArt(rawId, { mes: new Map([['art/container/container.mes', new Map([[0, 'owned-chest.ART']])]]) })
+  const current = formats.applyOriginalVisualArtPresentation(resolved, { sourceFlags: parsedArt.header.flags, storedRotations: parsedArt.storedRotations,
+    framesPerRotation: parsedArt.header.framesPerRotation, paletteSlots: parsedArt.palettes.map(row => row.slot), sourceSha256: parsedArt.sha256 }).visual
+  const facts = JSON.parse(f.files.get(f.stock.facts.path)!.toString()), { bytes: encoded, record: mobile } = native('Container', 3045, facts.mobile.sourceEntry, 'mobile', { ...facts.mobile.fields,
+    CURRENT_AID: rawId, OFFSET_X: 9, OFFSET_Y: -3, BLIT_SCALE: 75, BLIT_FLAGS: 0x101, BLIT_ALPHA: 173, BLIT_COLOR: 0x123456 }, ids[9])
+  f.files.set(f.stock.source.path, encoded); f.stock.source.sha256 = hash(encoded)
+  f.rewrite(f.stock.facts, value => { value.mobile = mobile; value.effectiveFields = formats.resolveOriginalEntityFields(mobile, value.prototype) })
+  const raw = formats.projectOriginalEntity(mobile, facts.prototype, { mapName: 'Owned', resolveArt: () => current }).document
+  raw.Container!.inventory = f.descriptor.stockItems.map((row: any, slot: number) => ({ id: row.sourceId, slot }))
+  f.rewrite(f.stock.runtime, value => { for (const key of Object.keys(value)) delete value[key]; Object.assign(value, raw) })
+  const entity = f.reader.entities.get(f.stock.sourceId)!
+  for (const [name, component] of Object.entries(raw)) Reflect.set(entity, name[0]!.toLowerCase() + name.slice(1), structuredClone(component))
+  f.rewrite(f.descriptor.inventorySources, value => { value.owners = [f.stock] })
+  return { ...f, art, chest }
+}
 test('absent declaration does not access source services', async () => {
   assert.equal(await api.loadOriginalMerchantInventory(null, undefined as unknown as Reader), null)
   assert.equal(await api.loadOriginalMerchantInventory(undefined, undefined as unknown as Reader), null)
@@ -54,6 +78,32 @@ test('identity is stable across world, prototype, artwork and recipe iteration o
   f.reader.world.reverse(); f.descriptor.prototypes.reverse(); f.descriptor.visualSources.arts.reverse()
   f.reader.inventorySources = new Map([...f.reader.inventorySources].reverse())
   const second = await f.load(); assert.equal(second.identity, first.identity); assert.deepEqual(second.fixedItems.map(row => row.sourceId), first.fixedItems.map(row => row.sourceId))
+})
+test('stock ART proof captures the exact native selected frame, signed hotspot and independent render metadata', async () => {
+  const f = await selectedStockFixture(), result = await f.load(), expected = {
+    rawId: 0x70005820, sourceEntry: 'art/container/owned-chest.ART', sha256: hash(f.chest), rotation: 3, frame: 1, palette: 2,
+    originalFlags: 0, flipped: false, width: 58, height: 54, hotspot: [31, -41], offset: [9, -3], scale: 75, blitFlags: 0x101, alpha: 173, color: 0x123456,
+  }
+  assert.deepEqual(result.stockArt, expected)
+  assert.equal(result.sourceHashes[f.art.file.path], expected.sha256)
+  assert.equal(fields(result.stockRaw.Visual).classes.current.rawId, expected.rawId)
+  assert.deepEqual(fields(result.stockRaw.Base).offset, expected.offset)
+  for (const value of [result.stockArt, result.stockArt.hotspot, result.stockArt.offset]) assert.equal(Object.isFrozen(value), true)
+  const table = 132 + 2 * 1024
+  f.chest.writeInt32LE(999, table + 7 * 28 + 12)
+  f.rewrite(f.stock.runtime, value => { value.Base.offset = [100, 200] })
+  assert.deepEqual(result.stockArt, expected, 'captured geometry is detached from later source buffers and runtime documents')
+  assert.throws(() => api.assertOriginalMerchantInventoryContent({ ...result, stockArt: structuredClone(result.stockArt) }), /uncaptured/)
+})
+test('stock ART proof requires hashed complete native frame bytes instead of a caller geometry declaration', async () => {
+  for (const kind of ['hash', 'truncated', 'invented-proof'] as const) {
+    const f = await selectedStockFixture()
+    if (kind === 'hash') f.chest.writeInt32LE(99, 132 + 2 * 1024 + 7 * 28 + 12)
+    if (kind === 'truncated') { const bytes = f.chest.subarray(0, f.chest.length - 1); f.files.set(f.art.file.path, bytes); f.art.file.sha256 = hash(bytes)
+      f.descriptor.visualSources.arts.find((row: any) => row.rawId === 0x70005820).file.sha256 = hash(bytes) }
+    if (kind === 'invented-proof') f.descriptor.stockArt = { width: 58, height: 54, hotspot: [31, -41] }
+    await assert.rejects(f.load(), /changed|ART|pixels|truncated|invalid descriptor/i, kind)
+  }
 })
 test('strict descriptors reject missing, duplicate, unsafe, unknown and wrong service bindings', async () => {
   for (const kind of ['missing', 'duplicate', 'order', 'unknown', 'path', 'seed', 'stock', 'generator', 'recipe'] as const) {
@@ -180,7 +230,7 @@ test('canonical source IDs and runtime basename IDs are pinned separately throug
     return registry
   }
   const f = await fixture(), registry = split(f), first = f.descriptor.stockItems[0], entity = f.reader.entities.get(first.sourceId)!
-  assert.notEqual(entity.id, first.sourceId); assert.equal(registry.get(entity.id), entity)
+  assert.notEqual(entity.id, first.sourceId); assert.equal(registry.get(entity.id) === entity, true, 'source entity has its exact runtime registration')
   const result = await f.load(); assert.equal(result.fixedItems[0]!.sourceId, first.sourceId); assert.equal(result.initialStockGold.quantity, 1143)
   const wrong = await fixture(), wrongRegistry = split(wrong), wrongSourceId = wrong.descriptor.stockItems[0].sourceId, target = wrong.reader.entities.get(wrongSourceId)!
   wrongRegistry.set(target.id, { ...target } as AuthorityEntity)

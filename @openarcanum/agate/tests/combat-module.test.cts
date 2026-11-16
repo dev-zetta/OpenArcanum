@@ -9,7 +9,8 @@ const Module = require('node:module') as typeof import('node:module')
 const StreamZip = require('node-stream-zip') as typeof import('node-stream-zip')
 const { buildFiles, manifest, COMBAT_MAP, ACTOR_ID, NPC_ID, NPC_PROFILE, NPC_LABEL, ARMORY_ID,
   SWORD_ID, AXE_ID, ARMOR_ID, SHIELD_ID, PLAYER_START, NPC_HOME, ARMORY_LOCATION,
-  ENCOUNTER_ID, EXPERIENCE_REWARD, COMBAT_SEED, DIRECTIONS, ANIMATIONS, EQUIPMENT_LABELS } = require('../../../examples/combat-workshop/generate.cts')
+  ENCOUNTER_ID, EXPERIENCE_REWARD, COMBAT_SEED, DIRECTIONS, ANIMATIONS, EQUIPMENT_LABELS,
+  RECOVERY_STATION_ID, RECOVERY_STATION_LOCATION, RECOVERY_SCRIPT_ID } = require('../../../examples/combat-workshop/generate.cts')
 const root = path.resolve(__dirname, '../../..')
 const directory = path.join(root, 'examples/combat-workshop')
 const dataPath = path.join(directory, 'data')
@@ -55,7 +56,7 @@ test('owned combat module reproduces its isolated readable data and archives exa
   const files = buildFiles(), second = buildFiles()
   const recorded = JSON.parse(await fs.readFile(path.join(directory, 'module.json'), 'utf8'))
   assert.deepEqual(recorded, manifest(files)); assert.equal(recorded.id, 'combat-workshop')
-  assert.equal(recorded.files.length, 1356); assert.equal(new Set(recorded.files).size, 1356)
+  assert.equal(recorded.files.length, 1361); assert.equal(new Set(recorded.files).size, 1361)
   assert.deepEqual(recorded.spawn, PLAYER_START)
   for (const [name, bytes] of files) {
     assert.equal(path.posix.normalize(name), name)
@@ -68,7 +69,10 @@ test('owned combat module reproduces its isolated readable data and archives exa
     assert.equal(name.includes('WorkshopPatroller'), false, name)
   }
   assert.equal(files.has('rules/Conversations.json'), false)
-  assert.equal(files.has('rules/ScriptBindings.json'), false)
+  assert.deepEqual(readJson(files, 'rules/ScriptBindings.json').objects, {
+    [RECOVERY_STATION_ID]: { 1: { scriptId: RECOVERY_SCRIPT_ID, flags: 0, counters: [0, 0, 0, 0] } },
+  })
+  assert.deepEqual(readJson(files, RECOVERY_STATION_ID).Base.location, RECOVERY_STATION_LOCATION)
   for (const [name, prefix] of [['Prototypes.zip', 'Prototypes/'], [`${COMBAT_MAP}.zip`, `${COMBAT_MAP}/`], ['Gfx.zip', 'Gfx/']]) {
     const archive = new StreamZip.async({ file: path.join(dataPath, 'archives', name) })
     try {
@@ -109,6 +113,8 @@ test('combat geometry has one hostile and a safe armory with complete ownership 
   assert.equal(progression.actorId, ACTOR_ID)
   assert.equal(Object.values(progression.baseline.attributes).every(value => value === 8), true)
   assert.equal(progression.baseline.experiencePoints, 0)
+  assert.deepEqual(readJson(files, 'rules/CharacterSkills.json'), {format: 'openarcanum-character-skills', version: 1,
+    actorId: ACTOR_ID, profile: 'original-skill-points-v1', baseline: {points: Array(16).fill(0), technologyPoints: 0}})
   const ai = readJson(files, 'rules/AiProfiles.json').profiles[0]
   assert.equal(ai.objectId, NPC_ID); assert.deepEqual(ai.combat, { targetId: '0' })
   assert.deepEqual(ai.perception.targetIds, ['0']); assert.equal(ai.perception.range, 3)
@@ -138,6 +144,7 @@ test('readable authored combat opts into original chances and explicit owned cri
     { id: '9102', text: NPC_LABEL }, { id: '9103', text: 'Sparring armory' },
     { id: '9104', text: EQUIPMENT_LABELS.sword }, { id: '9105', text: EQUIPMENT_LABELS.axe },
     { id: '9106', text: EQUIPMENT_LABELS.leather }, { id: '9107', text: EQUIPMENT_LABELS.shield },
+    { id: '9108', text: 'Workshop recovery station' },
   ])
   const display = new engine.ItemDisplayCatalog(descriptions)
   for (const [filename, expected] of [

@@ -13,6 +13,10 @@
   "include": [
     "examples/inventory-workshop/scripts/**/*.ts",
     "examples/travel-workshop/scripts/**/*.ts",
-    "examples/creation-workshop/scripts/**/*.ts"
+    "examples/creation-workshop/scripts/**/*.ts",
+    "examples/combat-workshop/scripts/**/*.ts",
+    "examples/newspaper-workshop/**/*.ts",
+    "examples/written-presentation-workshop/**/*.ts",
+    "examples/written-state-workshop/**/*.ts"
   ]
 }

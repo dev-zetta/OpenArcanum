@@ -1,0 +1,10 @@
+<dialog class="written-reader" data-written-reader data-written-kind={{this.reading.document.kind}} data-written-start={{this.reading.document.startLine}} aria-labelledby="written-reader-title" {{on "cancel" this.cancel}} {{on "keydown" this.keyDown}}>
+  <header><h2 id="written-reader-title">{{this.title}}</h2><button type="button" data-action="close-written" aria-label="Close reading window" {{on "click" this.onClose}}>Close</button></header>
+  <img class="written-reader-bitmap" data-written-bitmap src={{this.reading.src}} width="668" height="400" alt="" aria-hidden="true" />
+  <section class="written-reader-transcript" aria-label="Current page text">{{this.reading.text}}</section>
+  <footer>
+    <button type="button" data-action="written-previous" disabled={{this.previousDisabled}} aria-label="Previous pages" {{on "click" this.onPrevious}}>Previous</button>
+    <output aria-live="polite" data-written-page>{{this.pageLabel}}</output>
+    <button type="button" data-action="written-next" disabled={{this.nextDisabled}} aria-label="Next pages" {{on "click" this.onNext}}>Next</button>
+  </footer>
+</dialog>

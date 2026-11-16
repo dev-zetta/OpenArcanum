@@ -1,3 +1,4 @@
+const { critterTerrain, bindClientCritterWorld, clientCritterManager, registerClientCritter } = require('./fixtures/client-critter-frame.cts') as import('./fixtures/client-critter-frame.cjs').ClientCritterFrameFixtures
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const { before, test } = require('node:test') as typeof import('node:test')
 const { EventEmitter } = require('node:events') as typeof import('node:events')
@@ -9,6 +10,7 @@ before(async () => {
   const output = await build({ absWorkingDir: root, stdin: { contents: `
     export * from './client/ClientTravelTypes.ts';
     export {default as AGate} from './AGate.ts';
+    export {default as Manager} from './shared/entity/Manager';export {default as Prototype} from './shared/entity/Prototype';
     export {default as ClientEngine} from './client/ClientEngine.ts';
     export {default as AuthorityClient} from './client/network/AuthorityClient.ts';
     export {default as GameWorld} from './shared/GameWorld.ts';
@@ -24,8 +26,8 @@ before(async () => {
 })
 const camp = 'Travel camp', expedition = 'Travel expedition', exit = 'travel:camp-to-expedition'
 const projection = () => ({ mapIds: [camp, expedition], targets: [{ id: exit, label: 'Travel to expedition', location: [11, 5], destinationMapId: expedition }] })
-const snapshot = (revision = 1, mapId = camp, mapEpoch = 1) => ({ version: 7, revision, mutationRevision: revision, mapId, mapEpoch,
-  travel: projection(), scriptEpoch: mapEpoch, scriptObjects: [], generatedNpcs: { version: 1, templates: [], objects: [] }, itemLifecycle: { version: 1, objects: [] }, managedNpcs: { version: 1, objects: [] }, npcs: [], actors: [{ id: '0', location: [2, 5], movement: null, lastCommand: null }] })
+const snapshot = (revision = 1, mapId = camp, mapEpoch = 1) => ({ version: 27, critterTerrain: critterTerrain('0'), revision, mutationRevision: revision, mapId, mapEpoch,
+  travel: projection(), scriptEpoch: mapEpoch, scriptObjects: [], generatedNpcs: { version: 1, templates: [], objects: [] }, nativeContainers: { version: 1, templates: [], objects: [] }, nativeItems: { version: 1, templates: [], objects: [] }, itemLifecycle: { version: 1, objects: [] }, managedNpcs: { version: 1, objects: [] }, npcs: [], actors: [{ id: '0', location: [2, 5], movement: null, lastCommand: null }] })
 const deferred = () => { let resolve!: (value?: unknown) => void; const promise = new Promise(yes => { resolve = yes }); return { promise, resolve } }
 const tick = () => new Promise(resolve => setTimeout(resolve, 15))
 
@@ -54,7 +56,7 @@ test('scripted object targets are explicit server capabilities with no client sc
 
 test('map epoch wire validation accepts a real boundary and rejects mismatched or regressing map identities', () => {
   for (const mode of ['valid', 'same-epoch', 'old-epoch', 'registry']) {
-    const received = [], errors = [], wire = new engine.AuthorityClient({ protocolVersion: 7 }, { onSnapshot: value => received.push(value), onError: error => errors.push(error) })
+    const received = [], errors = [], wire = new engine.AuthorityClient({ protocolVersion: 27 }, { onSnapshot: value => received.push(value), onError: error => errors.push(error) })
     wire.receiveSnapshot(snapshot())
     const next = snapshot(2, expedition, 2)
     if (mode === 'same-epoch') next.mapEpoch = 1
@@ -68,17 +70,17 @@ test('map epoch wire validation accepts a real boundary and rejects mismatched o
 })
 
 test('all world commands carry their captured map epoch and stale private acknowledgements cannot cross it', async () => {
-  const sent = [], wire = new engine.AuthorityClient({ protocolVersion: 7 }, { onSnapshot() {}, onError() {} })
+  const sent = [], wire = new engine.AuthorityClient({ protocolVersion: 27 }, { onSnapshot() {}, onError() {} })
   wire.nextId = 10; wire.snapshot = snapshot()
   wire.socket = { connected: true, timeout() { return this }, async emitWithAck(_name, value) {
     sent.push(value)
     if (value.type === 'inventory') wire.snapshot = snapshot(3, expedition, 2)
-    return { ok: true, version: 7, id: value.id, actorId: '0', status: 'completed', revision: 2, mapId: camp, mapEpoch: 1 }
+    return { ok: true, version: 27, id: value.id, actorId: '0', status: 'completed', revision: 2, mapId: camp, mapEpoch: 1 }
   }, removeAllListeners() {}, disconnect() {} }
   await wire.travel('0', exit, 1)
   await assert.rejects(wire.inventory('0'), { code: 'STALE_MAP' })
-  assert.deepEqual(sent, [{ version: 7, id: 10, actorId: '0', type: 'travel', targetId: exit, expectedRevision: 1, mapEpoch: 1 },
-    { version: 7, id: 11, actorId: '0', type: 'inventory', mapEpoch: 1 }])
+  assert.deepEqual(sent, [{ version: 27, id: 10, actorId: '0', type: 'travel', targetId: exit, expectedRevision: 1, mapEpoch: 1 },
+    { version: 27, id: 11, actorId: '0', type: 'inventory', mapEpoch: 1 }])
   wire.close()
 })
 
@@ -90,8 +92,8 @@ test('World map loading is single-flight and a return visit preserves the same l
     world.maps = new Map([[camp, map]])
     const first = world.loadMap(camp), second = world.loadMap(camp)
     assert.equal(reads, 1); gate.resolve()
-    assert.equal(await first, map); assert.equal(await second, map)
-    assert.equal(await world.loadMap(camp, new engine.Location([2, 5])), map)
+    assert.equal(await first === map, true, 'retained allocation identity'); assert.equal(await second === map, true, 'retained allocation identity')
+    assert.equal(await world.loadMap(camp, new engine.Location([2, 5])) === map, true, 'retained allocation identity')
     assert.equal(reads, 1); assert.equal(landings, 1)
   } finally { globalThis.AGate = previous }
 })
@@ -103,7 +105,7 @@ test('sector identity survives grid-cache eviction and simultaneous requests do 
   const map = new engine.GameMap({ gameEngine }, camp); map.path = camp; map.width = map.height = 1; map.loadEntities = async () => {}
   const [first, second] = await Promise.all([map.loadSector(0, 0), map.loadSector(0, 0)])
   first.persistentFixture = 'changed'; map.sectors.clear()
-  assert.equal(first, second); assert.equal(await map.loadSector(0, 0), first); assert.equal(map.getSector(0, 0), first)
+  assert.equal(first === second, true, 'retained allocation identity'); assert.equal(await map.loadSector(0, 0) === first, true, 'retained allocation identity'); assert.equal(map.getSector(0, 0) === first, true, 'retained allocation identity')
   assert.equal(reads, 1); assert.equal(map.getSector(0, 0).persistentFixture, 'changed')
 })
 
@@ -117,8 +119,8 @@ test('moving the existing player between maps removes source sector and tile occ
   source.sector.addEntity(player)
   engine.GameWorld.prototype.placeEntity.call({}, player, destination, new engine.Location([2, 5]))
   assert.equal(source.sector.entities.size, 0); assert.deepEqual(source.tile.Pc, {})
-  assert.equal(destination.sector.entities.get('0'), player); assert.equal(destination.tile.Pc['0'], player)
-  assert.equal(player.map, destination); assert.equal(player.equipmentFixture, 'retained')
+  assert.equal(destination.sector.entities.get('0') === player, true, 'retained allocation identity'); assert.equal(destination.tile.Pc['0'] === player, true, 'retained allocation identity')
+  assert.equal(player.map === destination, true, 'retained allocation identity'); assert.equal(player.equipmentFixture, 'retained')
   assert.deepEqual(engine.Location.transformToRaw(player.base.location), [2, 5])
 })
 
@@ -133,11 +135,11 @@ test('cross-sector movement transfers registry membership and a rejected event h
   const reject = () => { throw new Error('Hook rejected crossing') }
   events.on('Entity:MoveToSector', reject)
   assert.throws(() => map.moveEntity(player, new engine.Location([63, 5]), new engine.Location([64, 5])), /Hook rejected/)
-  assert.equal(source.entities.get('0'), player); assert.equal(originTile.Pc['0'], player); assert.equal(destination.entities.size, 0)
+  assert.equal(source.entities.get('0') === player, true, 'retained allocation identity'); assert.equal(originTile.Pc['0'] === player, true, 'retained allocation identity'); assert.equal(destination.entities.size, 0)
   events.off('Entity:MoveToSector', reject)
   map.moveEntity(player, new engine.Location([63, 5]), new engine.Location([64, 5]))
   assert.equal(source.entities.size, 0); assert.deepEqual(originTile.Pc, {})
-  assert.equal(destination.entities.get('0'), player); assert.equal(targetTile.Pc['0'], player)
+  assert.equal(destination.entities.get('0') === player, true, 'retained allocation identity'); assert.equal(targetTile.Pc['0'] === player, true, 'retained allocation identity')
 })
 
 test('Scene retires and reuses map roots while preserving sprites and shared atlas textures', async () => {
@@ -148,10 +150,10 @@ test('Scene retires and reuses map roots while preserving sprites and shared atl
   await scene.addMap(source); source.objectGroup.addChild(sprite)
   const root = source.rootGroup, texture = sprite.texture
   await scene.addMap(destination)
-  assert.equal(root.parent, null); assert.equal(root.destroyed, false); assert.equal(sprite.destroyed, false); assert.equal(texture.destroyed, false)
-  assert.equal(sprite.parent, null)
+  assert.equal(root.parent === null, true, 'retained allocation identity'); assert.equal(root.destroyed, false); assert.equal(sprite.destroyed, false); assert.equal(texture.destroyed, false)
+  assert.equal(sprite.parent === null, true, 'retained allocation identity')
   await scene.addMap(source)
-  assert.equal(source.rootGroup, root); assert.equal(root.parent, stage); assert.equal(destination.rootGroup.parent, null)
+  assert.equal(source.rootGroup, root); assert.equal(root.parent === stage, true, 'retained allocation identity'); assert.equal(destination.rootGroup.parent === null, true, 'retained allocation identity')
   assert.equal(stage.children.length, 1)
 })
 
@@ -175,17 +177,17 @@ test('a held portable relic detaches from the departed active root, preserves it
   client.scene = { async addEntity(entity, target) { assert.equal(entity, relic); target.addChild(entity.visual.classes.current.sprite.iso) }, sortGroup() {} }
   const row = (mapId, location) => ({ id: relic.sourcePath, kind: 'ground', label: 'Relic', type: 'Generic', prototypeId: 900007, mapId, location })
   client.applyAuthorityGroundItems([row(camp, [2, 5])]); await client.groundVisualReady
-  assert.equal(relic.map, destination); assert.equal(iso.parent, destination.objectGroup)
+  assert.equal(relic.map === destination, true, 'retained allocation identity'); assert.equal(iso.parent === destination.objectGroup, true, 'retained allocation identity')
   client.applyAuthorityGroundItems([]); await client.groundVisualReady
-  assert.equal(relic.map, source, 'held geometry returns to its immutable home map')
-  assert.equal(relic.ground, false); assert.equal(iso.visible, false); assert.equal(iso.parent, null)
+  assert.equal(relic.map === source, true, 'held geometry returns to its immutable home map')
+  assert.equal(relic.ground, false); assert.equal(iso.visible, false); assert.equal(iso.parent === null, true, 'retained allocation identity')
   assert.equal(destination.objectGroup.children.length, 0, 'the active camp root retains no hidden held sprite')
   stage.removeChildren(); stage.addChild(source.objectGroup); client.map = source; client.authorityState.mapEpoch = 3
   client.applyAuthorityGroundItems([]); await client.groundVisualReady
-  assert.equal(iso.parent, null, 'returning to its home map cannot reattach a held relic')
+  assert.equal(iso.parent === null, true, 'returning to its home map cannot reattach a held relic')
   client.applyAuthorityGroundItems([row(expedition, [6, 5])]); await client.groundVisualReady
-  assert.equal(iso.parent, source.objectGroup); assert.equal(iso.visible, true)
-  assert.equal(relic.visual.classes.current.sprite, sprite); assert.equal(client.world.entityManager.entities.get('relic'), relic)
+  assert.equal(iso.parent === source.objectGroup, true, 'retained allocation identity'); assert.equal(iso.visible, true)
+  assert.equal(relic.visual.classes.current.sprite === sprite, true, 'retained allocation identity'); assert.equal(client.world.entityManager.entities.get('relic'), relic)
   assert.equal(stage.children.length, 1); assert.equal(source.objectGroup.children.length, 1)
 })
 
@@ -195,10 +197,13 @@ function activationFixture() {
   client.ready = true; client.stopped = false; client.mapGeneration = 0; client.activeMapEpoch = 1
   client.mapLoading = false; client.mapActivationPending = false; client.mapVisualReady = Promise.resolve(); client.mapPresentationQueue = []
   for (const field of ['npcPoses', 'npcEntities', 'npcDirections', 'npcSpriteLoads', 'combatEntities', 'combatPoseStarts', 'scriptSpriteLoads', 'scriptObjects']) client[field] = new Map()
-  client.player = { id: '0', sourcePath: '16086.json', base: { location: new engine.Location([11, 5]) } }
+  const manager = clientCritterManager(engine, events)
+  client.player = registerClientCritter(engine, manager, { id: '0', sourcePath: '16086.json', base: { type: 'Pc', location: new engine.Location([11, 5]) } })
   client.map = { id: camp, objectGroup: {} }; const destination = { id: expedition, objectGroup: {} }
-  client.world = { entityManager: { entities: new Map([['0', client.player]]) }, maps: new Map([[camp, client.map], [expedition, destination]]),
+  client.world = { entityManager: manager, maps: new Map([[camp, client.map], [expedition, destination]]),
     async loadMap(id) { await gate.promise; return this.maps.get(id) }, placeEntity(entity, map, location) { placements.push({ entity, map }); entity.map = map; entity.base.location.set([location.x, location.y]) } }
+  client.player.map = client.map
+  bindClientCritterWorld(manager, client.world, client.world.maps.values())
   client.scene = { retireMap(map) { draws.push(['retire', map.id]) }, async addMap(map) { draws.push(['activate', map.id]) }, async addEntity() {}, sortGroup() {}, setCameraLocation() {} }
   client.authorityState = snapshot(); client.authority = { nextId: 10 }
   client.applyCurrentAuthoritySnapshot = value => { applied.push(value); client.authorityState = value; client.player.base.location.set(value.actors[0].location) }
@@ -217,11 +222,51 @@ test('map activation buffers the latest destination snapshot without replacing W
   const latest = snapshot(3, expedition, 2); latest.actors[0].location = [3, 5]
   client.applyAuthoritySnapshot(latest); gate.resolve(); await client.mapVisualReady
   assert.equal(applied.length, 1); assert.equal(applied[0].revision, 3)
-  assert.equal(client.world, world); assert.equal(client.player, player); assert.equal(client.authority, authority)
-  assert.equal(placements[0].entity, player); assert.equal(client.map.id, expedition)
+  assert.equal(client.world === world, true, 'retained allocation identity'); assert.equal(client.player === player, true, 'retained allocation identity'); assert.equal(client.authority === authority, true, 'retained allocation identity')
+  assert.equal(placements[0].entity === player, true, 'retained allocation identity'); assert.equal(client.map.id, expedition)
   assert.deepEqual(engine.Location.transformToRaw(player.base.location), [3, 5])
   assert.deepEqual(draws, [['retire', camp], ['activate', expedition]])
   assert.equal(published[0].status, 'loading'); assert.equal(published.at(-1).status, 'ready')
+})
+
+test('same-map checkpoint activation republishes an identical speaker roster after clearing map projections', async () => {
+  const { client, gate } = activationFixture(), events: string[] = []
+  const speakers = [
+    { id: `${camp}/Sector/0/0/Npc/generated-gaylin.json`, kind: 'conversation', label: 'Gaylin', location: [10, 5] },
+    { id: `${camp}/Sector/0/0/Npc/sogg.json`, kind: 'conversation', label: 'Sogg', location: [9, 5] },
+  ]
+  client.gameEngine.events.on('World:ConversationTargetsUpdated', rows => events.push(rows.map(row => row.id).join('|')))
+  // Use the production ConversationSession while retaining this fixture's
+  // lightweight scene and world projection. Its normal observation is part
+  // of every accepted snapshot, including the real map activation below.
+  delete client.getConversationSession
+  const session = client.getConversationSession(), apply = client.applyCurrentAuthoritySnapshot
+  session.fetchJournal = async () => {}
+  client.applyCurrentAuthoritySnapshot = value => {
+    apply(value)
+    session.observe(value, value.actors[0])
+  }
+  const initial = { ...snapshot(), conversationTargets: speakers }
+  client.applyCurrentAuthoritySnapshot(initial)
+  assert.equal(events.length, 1, 'the first accepted roster reaches presentation')
+  assert.equal(events[0], speakers.map(row => row.id).join('|'))
+  session.invalidate('An ordinary interaction ended.')
+  session.observe(initial, initial.actors[0])
+  assert.equal(events.length, 1, 'ordinary conversation invalidation still deduplicates an unchanged roster')
+
+  const restored = { ...snapshot(2, camp, 2), conversationTargets: speakers.map(row => ({ ...row, location: [...row.location] })) }
+  client.applyAuthoritySnapshot(restored)
+  assert.equal(client.mapLoading, true, 'a new epoch activates even when the map identity is unchanged')
+  assert.equal(events.length, 2)
+  assert.equal(events[1], '', 'map retirement clears the old UI capabilities')
+  gate.resolve(); await client.mapVisualReady
+
+  assert.equal(client.map.id, camp)
+  assert.equal(client.activeMapEpoch, 2)
+  assert.equal(events.length, 3, 'the identical restored roster must repopulate the cleared UI')
+  assert.equal(events[2], events[0])
+  session.observe(restored, restored.actors[0])
+  assert.equal(events.length, 3, 'later identical snapshots remain deduplicated')
 })
 
 test('a late map load after client teardown cannot attach its scene or publish destination capabilities', async () => {

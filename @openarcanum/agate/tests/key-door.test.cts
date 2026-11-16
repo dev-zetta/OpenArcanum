@@ -48,7 +48,7 @@ async function fixture(t: import("node:test").TestContext, modify?) {
     await server.loadWorld()
     const owner = { data: { joined: true, role: 'owner' } }
     let id = 0
-    const command = (type, extra = {}) => server.command(owner, { version: 7, id: ++id, actorId: '0', type, ...extra })
+    const command = (type, extra = {}) => server.command(owner, { version: 27, id: ++id, actorId: '0', type, ...extra })
     const finish = () => server.advanceMovement(performance.now() + 120000)
     const use = (targetId, complete = true) => {
       const ack = command('use', { targetId })
@@ -192,6 +192,8 @@ test('unknown actor inventory and either keyring spelling forbid standalone key 
     await t.test(type, async sub => {
       const { start } = await fixture(sub, async (change, dataPath) => {
         if (type === 'unknown') {
+          // This legacy baseline has no reviewed PC transfer universe.
+          await fs.rm(path.join(dataPath, 'rules/GroundOrder.json'), { force: true })
           await change('16086.json', data => { delete data.Critter.inventory; delete data.Critter.progressionSupported; delete data.Critter.equipmentSupported })
           return
         }
@@ -206,6 +208,7 @@ test('unknown actor inventory and either keyring spelling forbid standalone key 
         })
       })
       const { server, use, transfer } = await start()
+      if (type === 'unknown') assert.equal(server.groundOrder === null, true, 'unknown ownership does not opt into ordered transfers')
       use(KEY_BOX_ID)
       const result = transfer('take')
       assert.equal(result.code, type === 'unknown' ? 'INVENTORY_UNAVAILABLE' : 'UNSUPPORTED_ITEM')
@@ -317,8 +320,8 @@ test('open locked pose survives save and fresh-host load after putting the attai
   assert.equal((await first.command('save')).ok, true)
   const bytes = await fs.readFile(checkpointPath, 'utf8')
   const saved = JSON.parse(bytes)
-  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-v36')
-  assert.equal(saved.version, 29)
+  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-containers-ground-tile-sector-follower-terrain-scripts-townmaps-relocations-jump-points-object-lights-object-terrain-runtime-references-source-ground-order-light-population-townmap-notes-skill-purchases-script-health-recovery-potions-eye-candy-item-decay-canonical-resources-item-spell-goals-live-casting-cancellation-realtime-actions-source-spell-world-source-pc-idle-checkpoints-junk-pile-maintenance-ordinary-item-actions-native-dialogue-rewards-original-script-loops-actor-metadata-native-vicinity-source-npc-idle-checkpoints-scalar-null-selectors-talk-hooks-queued-actor-turns-shared-animation-scheduler-npc-run-checkpoints-npc-movement-registry-source-equipment-source-npc-recurring-agendas-native-npc-pickup-targets-original-apprentice-training-source-pc-resting-standalone-source-resources-source-pc-nonfatal-script-damage-active-native-npc-healing-checkpoints-authoritative-ammunition-defender-attack-payload-portal-frame-data-concurrent-tasks-use-object-move-near-source-npc-portal-approach-script-portal-toggle-item-use-request-source-locks-starting-clothing-native-placement-pc-corpse-expiry-v102')
+  assert.equal(saved.version, 71)
   assert.equal(saved.doors.find(row => row.id === LOCKED_DOOR_ID).open, true)
   assert.equal(saved.ownership.items.find(row => row.id === KEY_ID).parent, KEY_BOX_ID)
   await first.server.stop()

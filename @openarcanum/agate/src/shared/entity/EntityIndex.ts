@@ -9,7 +9,7 @@ export class EntityIndex {
     this.index = new KDTree(64)
   }
 
-  update(entities: Map<string, Entity>) {
+  update(entities: ReadonlyMap<string, Entity>) {
     this.index.reset()
 
     this.cached = []

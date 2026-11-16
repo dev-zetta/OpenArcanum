@@ -45,7 +45,16 @@ function originalInventoryRecipesFixture(api: Api) {
     files.set(declaration.source.path, bytes); declaration.source.sha256 = hash(bytes)
     declaration.facts.sha256 = put(declaration.facts.path, parsed).sha256; records.set(basic, parsed); return parsed
   }
-  return { files, records, reads, descriptor, reader, basics, entries, groundId, inventoryId, sourceText, buyText, put, rewriteJson, rewriteBytes, replacePrototype,
+  const addNewspaper = () => {
+    const sourceEntry='proto/014084 - Owned newspaper.pro',source=native('Written',14084,sourceEntry,'prototype',{
+      CURRENT_AID:groundId,AID:groundId,ITEM_INV_AID:inventoryId,DESTROYED_AID:-1,SHADOW:-1,LIGHT_AID:-1,FLAGS:0x434,LOCATION:null,ITEM_PARENT:null,SCRIPTS_IDX:null,
+      ITEM_FLAGS:0x80,ITEM_WEIGHT:1,ITEM_MAGIC_WEIGHT_ADJ:0,ITEM_WORTH:2,ITEM_MAGIC_TECH_COMPLEXITY:0,ITEM_SPELL_MANA_STORE:0,
+      WRITTEN_SUBTYPE:2,WRITTEN_TEXT_START_LINE:0,WRITTEN_TEXT_END_LINE:0})
+    records.set(14064,source.record)
+    descriptor.version=2;descriptor.birthOnlyPrototypes=[14064]
+    prototypes.push({basicPrototypeId:14064,prototypeId:14084,source:put('source/14084.pro',source.bytes),facts:put('facts/14084.json',source.record)})
+  }
+  return { files, records, reads, descriptor, reader, basics, entries, groundId, inventoryId, sourceText, buyText, put, rewriteJson, rewriteBytes, replacePrototype,addNewspaper,
     async load() { const value = await api.loadOriginalInventoryRecipes(descriptor, reader); if (!value) throw new Error('Expected owned recipe content'); return value } }
 }
 module.exports = { originalInventoryRecipesFixture }

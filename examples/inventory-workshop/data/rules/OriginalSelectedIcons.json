@@ -1,0 +1,252 @@
+{
+  "format": "openarcanum-original-selected-icons",
+  "version": 1,
+  "profile": "native-selected-icons-v1",
+  "names": {
+    "path": "source/SelectedIcons/interface.mes",
+    "sha256": "491c9cdd76107974f4b41ae470edd4b40ac4a5de6eeb0c0359347372d385428f",
+    "sourceEntry": "art/interface/interface.mes"
+  },
+  "icons": [
+    {
+      "index": 435,
+      "source": {
+        "path": "source/SelectedIcons/owned_selected_435.art",
+        "sha256": "2bb70cfbb20a7fd282a3732ad9f2825d21ef2a1425dae0366b3537b427cbc98e",
+        "sourceEntry": "art/interface/owned_selected_435.art"
+      },
+      "image": {
+        "path": "Gfx/2D/SelectedIcons/435/Sprite.png",
+        "sha256": "98a4934cd3b9e990966517d518f77be68f5952d436d9af1007d51c73acbf5a82",
+        "width": 32,
+        "height": 32
+      },
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 32,
+        "height": 32
+      }
+    },
+    {
+      "index": 436,
+      "source": {
+        "path": "source/SelectedIcons/owned_selected_436.art",
+        "sha256": "c0ba6ad8c1b1426dd7490871e9d682f04690130e390dd6aebc3236c871010832",
+        "sourceEntry": "art/interface/owned_selected_436.art"
+      },
+      "image": {
+        "path": "Gfx/2D/SelectedIcons/436/Sprite.png",
+        "sha256": "04d68e390dd4abf6495c79dff729a3f32b72eb2456c7e195df583aeb99b227ee",
+        "width": 32,
+        "height": 32
+      },
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 32,
+        "height": 32
+      }
+    },
+    {
+      "index": 437,
+      "source": {
+        "path": "source/SelectedIcons/owned_selected_437.art",
+        "sha256": "e28b45c12df0db80eaeb84dc040a8621da119c15b81186b1e4d8472aca8a0409",
+        "sourceEntry": "art/interface/owned_selected_437.art"
+      },
+      "image": {
+        "path": "Gfx/2D/SelectedIcons/437/Sprite.png",
+        "sha256": "9c8c5227f4f7466341f34d3696480d837b5b9359ec927f0f2d905abead4121aa",
+        "width": 32,
+        "height": 32
+      },
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 32,
+        "height": 32
+      }
+    },
+    {
+      "index": 786,
+      "source": {
+        "path": "source/SelectedIcons/owned_selected_786.art",
+        "sha256": "ed77681f7cd1705c6bd78e2005545c8cc18a4b0125b4be460bed8fcc121dd04e",
+        "sourceEntry": "art/interface/owned_selected_786.art"
+      },
+      "image": {
+        "path": "Gfx/2D/SelectedIcons/786/Sprite.png",
+        "sha256": "a2ddb1c339e518fe20ea843da1765940d46a9e98403c35e01f72fd109f797549",
+        "width": 32,
+        "height": 32
+      },
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 32,
+        "height": 32
+      }
+    },
+    {
+      "index": 832,
+      "source": {
+        "path": "source/SelectedIcons/owned_selected_832.art",
+        "sha256": "70cc8eac7b7c157b927cd33b066d0dba15dd71d600ecd52265171947342b379e",
+        "sourceEntry": "art/interface/owned_selected_832.art"
+      },
+      "image": {
+        "path": "Gfx/2D/SelectedIcons/832/Sprite.png",
+        "sha256": "08de748ecd9e1d445ccdb27f2c72c13b80dcdbfbb32fd3d53cb91d6757e1a00c",
+        "width": 32,
+        "height": 32
+      },
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 32,
+        "height": 32
+      }
+    },
+    {
+      "index": 833,
+      "source": {
+        "path": "source/SelectedIcons/owned_selected_833.art",
+        "sha256": "f53281f1e0fbd4e325324b5555d48df7ca489343ba65143ea72a57c0f5422e46",
+        "sourceEntry": "art/interface/owned_selected_833.art"
+      },
+      "image": {
+        "path": "Gfx/2D/SelectedIcons/833/Sprite.png",
+        "sha256": "85a1583e95e48b5f50eecd296f5d1572e2ca2aa7ed2191e64ffa81c25a80b330",
+        "width": 32,
+        "height": 32
+      },
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 32,
+        "height": 32
+      }
+    },
+    {
+      "index": 834,
+      "source": {
+        "path": "source/SelectedIcons/owned_selected_834.art",
+        "sha256": "42b061f6547986fa6ea850a9f918ce8eef4d43fd01113e3fa467c7ea3b89108f",
+        "sourceEntry": "art/interface/owned_selected_834.art"
+      },
+      "image": {
+        "path": "Gfx/2D/SelectedIcons/834/Sprite.png",
+        "sha256": "82261798ee85a7140765a5b6ec133503875224adb253f4d9474e494e0ee7c2b0",
+        "width": 32,
+        "height": 32
+      },
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 32,
+        "height": 32
+      }
+    },
+    {
+      "index": 835,
+      "source": {
+        "path": "source/SelectedIcons/owned_selected_835.art",
+        "sha256": "19a68b97e606564b7b806285511d1da052435f4a1cfcf4765684fa07d976839c",
+        "sourceEntry": "art/interface/owned_selected_835.art"
+      },
+      "image": {
+        "path": "Gfx/2D/SelectedIcons/835/Sprite.png",
+        "sha256": "946db9afd2e9858facf14c8df8c019bd3f8468c5f6344ad6e60df0b97c458989",
+        "width": 32,
+        "height": 32
+      },
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 32,
+        "height": 32
+      }
+    },
+    {
+      "index": 836,
+      "source": {
+        "path": "source/SelectedIcons/owned_selected_836.art",
+        "sha256": "2bf99393cb9d7e7ba7d6093b89111d8c5dd792ff50e9e32281ce238caabe0e15",
+        "sourceEntry": "art/interface/owned_selected_836.art"
+      },
+      "image": {
+        "path": "Gfx/2D/SelectedIcons/836/Sprite.png",
+        "sha256": "6773a8c3ea9dee7599f44cbe9dad0a2f687938c500d02af916cac4feef72a109",
+        "width": 32,
+        "height": 32
+      },
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 32,
+        "height": 32
+      }
+    },
+    {
+      "index": 837,
+      "source": {
+        "path": "source/SelectedIcons/owned_selected_837.art",
+        "sha256": "4e3a8ccade903509f79afb01abc8453ad1ca20a141383636cf026162ac4030c2",
+        "sourceEntry": "art/interface/owned_selected_837.art"
+      },
+      "image": {
+        "path": "Gfx/2D/SelectedIcons/837/Sprite.png",
+        "sha256": "8eb36950413b76bfc2ad7a9dc2d20878219bf832c1cec828f842c3a19e7c4aa9",
+        "width": 32,
+        "height": 32
+      },
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 32,
+        "height": 32
+      }
+    },
+    {
+      "index": 838,
+      "source": {
+        "path": "source/SelectedIcons/owned_selected_838.art",
+        "sha256": "14ee24e5da322b08af60f3eddc3c74dfb6ef5d8adfd6411e1d9371f2780ca8e3",
+        "sourceEntry": "art/interface/owned_selected_838.art"
+      },
+      "image": {
+        "path": "Gfx/2D/SelectedIcons/838/Sprite.png",
+        "sha256": "5d5a569117e7a6f8d05ed15ad11c2b0071f284c39ad824134a4c3a89f7930eb8",
+        "width": 32,
+        "height": 32
+      },
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 32,
+        "height": 32
+      }
+    },
+    {
+      "index": 839,
+      "source": {
+        "path": "source/SelectedIcons/owned_selected_839.art",
+        "sha256": "16dbbf74c97aaf8501e6b072145059c0c2a4f88579a185094df85b980f428ca7",
+        "sourceEntry": "art/interface/owned_selected_839.art"
+      },
+      "image": {
+        "path": "Gfx/2D/SelectedIcons/839/Sprite.png",
+        "sha256": "0655bbc916600b88b94141e8c7ec287b4b305001a628052f1c6ad3a64a3b9bc9",
+        "width": 32,
+        "height": 32
+      },
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 32,
+        "height": 32
+      }
+    }
+  ]
+}

@@ -39,4 +39,20 @@ module('Unit | owned travel world readiness', function() {
       assert.deepEqual(f.checked, ['/travel/module.json'])
     }
   })
+  test('missing native-layout townmap and jump suppliers prevent workshop startup', function(assert) {
+    for (const suffix of ['.tmi', '.bmp', '.jmp']) {
+      const f = fixture(), name = f.current.files.find(name => name.startsWith('source/') && name.endsWith(suffix))!
+      f.available.delete(`/travel/data/${name}`)
+      const status = getDataStatus(f.configuration, f.requireNode)
+      assert.false(status.ready)
+      assert.true(status.message.includes(name), `missing supplier is reported: ${name}`)
+    }
+  })
+  test('source format admission still rejects traversal, executable files and raw files outside source', function(assert) {
+    for (const name of ['source/owned.exe', 'source/../outside.bmp', 'outside.tmi', 'Townmaps/000001.bmp', 'outside.jmp', 'source/../../outside.jmp']) {
+      const f = fixture(); f.current.files.push(name); f.available.add(`/travel/data/${name}`)
+      assert.false(getDataStatus(f.configuration, f.requireNode).ready, name)
+      assert.deepEqual(f.checked, ['/travel/module.json'], 'invalid manifests stop before supplier access')
+    }
+  })
 })

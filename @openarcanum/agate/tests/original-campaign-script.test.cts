@@ -85,10 +85,55 @@ test('original story42 destination and43 input use source operand order and save
 })
 
 test('unverified source campaign opcode layouts remain explicit unsupported operations', () => {
-  for (const name of ['setPcQuestState', 'setQuestGlobalState', 'setRumor', 'quellRumor', 'markMapLocation'] as const) {
+  for (const name of ['setPcQuestState', 'setQuestGlobalState', 'setRumor', 'quellRumor'] as const) {
     const f = fixture(ctx => { ctx.at(29); ctx.game.actions[name](ctx.playerObject, 1160, 1) })
     assert.throws(() => f.prepare(), (error: unknown) => !!error && typeof error === 'object' && 'code' in error && error.code === 'UNSUPPORTED_OPERATION')
     assert.deepEqual(f.calls, [])
+  }
+})
+
+test('original map49 preserves number/FIRST operands and the host owns PC admission in the same draft',()=>{
+  const f=fixture(ctx=>{
+    ctx.at(41);ctx.game.actions.markMapLocation(6,{kind:'selection',selector:6,any:true,objects:[{id:'pc'},{id:'pc2'}]} as any)
+    ctx.game.markMapLocation(ctx.attachee!,6);ctx.game.markMapLocation(null,-0x80000000)
+  })
+  f.campaign.markMapLocation=(id,area,draft)=>{f.calls.push({name:'markMapLocation',draft,values:[id,area]});if(id==='pc')f.campaign.revealArea(id,area,draft)}
+  const before=f.saved,tx=f.prepare();assert.equal(f.saved.areas['pc:6'],false)
+  assert.deepEqual(f.calls.filter(r=>r.name==='markMapLocation').map(r=>r.values),[['pc',6],['npc',6],[null,-0x80000000]])
+  assert.ok(f.calls.every(r=>r.draft===f.calls[0]!.draft));tx.commit();assert.equal(f.saved.areas['pc:6'],true);assert.equal(f.saved.areas['pc2:6'],true)
+  tx.rollback();assert.equal(f.saved===before,true)
+})
+test('original map discovery faults retain original row/opcode and roll back prior script state',()=>{
+  for(const kind of ['missing','throw','async','result']as const){
+    const f=fixture(ctx=>{ctx.shared.variable(17).value=1;ctx.at(42);ctx.game.actions.markMapLocation(6,ctx.playerObject)})
+    if(kind==='throw')f.campaign.markMapLocation=()=>{throw Error('owned map host fault')}
+    if(kind==='async')f.campaign.markMapLocation=(()=>Promise.resolve())as any
+    if(kind==='result')f.campaign.markMapLocation=(()=>true)as any
+    const before=f.engine.snapshot()
+    assert.throws(()=>f.prepare(),(e:any)=>e.source?.line===42&&e.source?.opcode===49&&e.source?.operation==='markMapLocation')
+    assert.deepEqual(f.engine.snapshot(),before)
+  }
+})
+
+test('original item17 uses explicit inventory results with nonempty ANY/ALL and signed NAME numbers',()=>{
+  const calls:(string|null)[]=[],f=fixture(ctx=>{
+    const selection=(any:boolean,objects:any[])=>({kind:'selection',selector:6,any,objects})as any
+    assert.equal(ctx.game.conditions.objHasItemNamed(selection(true,[{id:'pc'},{id:'pc2'}]),2021),true)
+    assert.equal(ctx.game.conditions.objHasItemNamed(selection(false,[{id:'pc'},{id:'pc2'}]),2021),false)
+    assert.equal(ctx.game.conditions.objHasItemNamed(selection(false,[{id:'pc'}]),2021),true)
+    assert.equal(ctx.game.conditions.objHasItemNamed(selection(true,[]),2021),false)
+    assert.equal(ctx.game.conditions.objHasItemNamed(selection(false,[]),2021),false)
+    assert.equal(ctx.game.hasItemNamed(null,-0x80000000),false)
+    assert.equal(ctx.game.hasItemNamed(ctx.attachee!,2021),false)
+  })
+  f.host.items={hasNamed:(id,name,draft)=>{assert.ok(draft);calls.push(id);return id==='pc'&&name===2021},destroy(){},destroyNamed(){},isDestroyed:()=>false}
+  const tx=f.prepare();tx.commit();assert.deepEqual(calls,['pc','pc2','pc','pc2','pc',null,'npc'])
+})
+test('original inventory NAME condition rejects unavailable, async and fabricated host results atomically',()=>{
+  for(const kind of ['missing','async','number','throw']as const){
+    const f=fixture(ctx=>{ctx.shared.variable(17).value=1;ctx.at(43);ctx.game.conditions.objHasItemNamed(ctx.playerObject,2021)})
+    if(kind!=='missing')f.host.items={hasNamed:(()=>{if(kind==='throw')throw Error('owned inventory read fault');return kind==='async'?Promise.resolve(true):1})as any,destroy(){},destroyNamed(){},isDestroyed:()=>false}
+    const before=f.engine.snapshot();assert.throws(()=>f.prepare(),(e:any)=>e.source?.line===43&&e.source?.opcode===17&&e.source?.operation==='objHasItemNamed');assert.deepEqual(f.engine.snapshot(),before)
   }
 })
 

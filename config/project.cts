@@ -6,6 +6,13 @@ const configured = require('../config.json') as import('../ember-electron/deskto
 
 module.exports = function projectConfig() {
   const moduleId = process.env.OPENARCANUM_MODULE
+  if (moduleId === 'potion-expedition') {
+    const directory = path.join(projectRoot, 'local-data/workshops/potion-expedition')
+    return Object.assign({}, configured, {moduleId, authoredGui: false, developmentMap: 'Travel camp',
+      moduleManifestPath: path.join(directory, 'module.json'), dataPath: path.join(directory, 'data'),
+      checkpointPath: path.join(projectRoot, 'local-data/saves/potion-expedition.json'),
+      scriptManifestPath: path.join(directory, 'data/scripts/manifest.json'), scriptsPath: path.resolve(projectRoot, configured.scriptsPath)})
+  }
   if (moduleId === 'economy-workshop') {
     const directory = path.join(projectRoot, 'local-data/owned-economy-workshop')
     return Object.assign({}, configured, { moduleId, authoredGui: false, developmentMap: 'Inventory workshop',

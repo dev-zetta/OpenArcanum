@@ -23,7 +23,8 @@ function locomotion() {
   const clip = (factor: number) => ({ rawFps: 17, motions: vectors.map(vector => Array.from({ length: 10 }, () => vector.map(value => value * factor))) })
   return { semantics: 'reviewed-ordinary-critter-v1', bodyType: 3, speed: 10, clips: { walk: clip(1), run: clip(2) } }
 }
-function fixture(at: Position = [10, 12], leaderAt: Position = [10, 10], two = false, motionProfile = locomotion(), spawnPose?: { stage?: unknown; offset?: unknown }) {
+function fixture(at: Position = [10, 12], leaderAt: Position = [10, 10], two = false, motionProfile = locomotion(), spawnPose?: { stage?: unknown; offset?: unknown },
+  hooks: {prepareMovement?: (operations: readonly any[]) => any; onTileArrival?: (entity: AuthorityEntity, location: readonly [number, number]) => boolean} = {}) {
   const entities = new Map<string, AuthorityEntity>(), tiles = new Map<string, AuthorityTile>(), leaders = new Map<string, AuthorityEntity>()
   const map = { id: 'owned', width: 1, height: 1, entityManager: { entities }, getTile(x: number, y: number) {
     if (x < 0 || y < 0 || x >= 64 || y >= 64) return undefined
@@ -51,7 +52,7 @@ function fixture(at: Position = [10, 12], leaderAt: Position = [10, 10], two = f
     switchMargin: 0.1, minCommitGameMs: 80, locomotion: motionProfile }))
   const party = new Membership([{ id: '0', type: 'Pc' }, ...definitions.map(row => ({ id: row.objectId, type: 'Npc' }))])
   const near = { nearProbe: (_actor: AuthorityEntity, _leader: AuthorityEntity, _direction: Position, _location?: Position) => ({ targetBlocked: false, cost: 0, blockerPresent: false, blockerType: -1 }) }
-  const ai = new Ai(map, null, leaders, undefined, undefined, new Map(), undefined, definitions, near)
+  const ai = new Ai(map, null, leaders, undefined, undefined, new Map(), undefined, definitions, near, hooks.onTileArrival, hooks.prepareMovement)
   const services = new Map([['owned', ai]])
   function transition(operations: any[] = [], orders: any[] = [], relocations: any[] = []) {
     const member = party.prepareBatch(operations); assert.ok('candidate' in member)
@@ -66,6 +67,203 @@ const point = (entity: AuthorityEntity) => [entity.base.location.x, entity.base.
 function spread(f: ReturnType<typeof fixture>, id = NPC) { const entity = id === NPC ? f.npc : f.other!; (entity.npc as any).flags.add('AiSpreadOut'); return f.transition([], [{ id, kind: 'spread-out', leaderId: '0' }]) }
 function advance(f: ReturnType<typeof fixture>, from: number, to: number, allowed = true) { for (let now = from; now <= to; now += 200) f.ai.tick(now, () => allowed, null) }
 function movePc(f: ReturnType<typeof fixture>, next: Position) { const old = point(f.pc) as Position; delete (f.map.getTile(...old)!.Pc as Record<string, AuthorityEntity>)[f.pc.id]; f.pc.base.location.x = next[0]; f.pc.base.location.y = next[1]; const tile = f.map.getTile(...next)!; tile.Pc = { [f.pc.id]: f.pc } }
+
+function movementRecorder(onApply?: (operations: readonly any[]) => void) {
+  const batches: readonly any[][] = [], phases: string[] = []
+  const mutable = batches as any[][]
+  return {batches, phases, prepareMovement(operations: readonly any[]) {
+    mutable.push(operations as any[]); phases.push('prepare')
+    return {preflightApply() {phases.push('preflight')}, apply() {phases.push('apply'); onApply?.(operations)},
+      preflightRollback() {phases.push('preflightRollback')}, rollback() {phases.push('rollback')},
+      publish() {phases.push('publish')}, discard() {phases.push('discard')}}
+  }}
+}
+
+test('accepted original frames produce ordered offset-only and equal-valued operations at the actual commit boundary', () => {
+  for (const zero of [false, true]) {
+    const profile = locomotion()
+    if (zero) for (const gait of ['walk', 'run'] as const) profile.clips[gait].motions = profile.clips[gait].motions.map(frames => frames.map(() => [0, 0]))
+    let f: ReturnType<typeof fixture>
+    const recorder = movementRecorder(operations => {
+      const last = operations[operations.length - 1]
+      assert.deepEqual(point(last.actor), last.to.location)
+      assert.deepEqual(f.ai.originalScreenOffset(last.actor.sourcePath), last.to.offset, 'brain-owned offset is installed before journal apply')
+    })
+    f = fixture(undefined, undefined, false, profile, undefined, recorder); spread(f)
+    f.ai.tick(0, () => true, null); f.ai.tick(200, () => true, null)
+    const frame = recorder.batches.flat().find(row => row.reason === 'original-frame')
+    assert.ok(frame); assert.deepEqual(frame.from.location, frame.to.location)
+    if (zero) assert.deepEqual(frame.from.offset, frame.to.offset, 'accepted zero motion is still an explicit setter request')
+    else assert.notDeepEqual(frame.from.offset, frame.to.offset)
+    assert.equal(Object.isFrozen(frame) && Object.isFrozen(frame.from.offset) && Object.isFrozen(recorder.batches[0]), true)
+    assert.deepEqual(recorder.phases, ['prepare', 'preflight', 'apply', 'publish', 'discard'])
+  }
+})
+
+test('source crossing journal failure rewinds occupancy and brain only after journal rollback observes installed final pose', () => {
+  let f: ReturnType<typeof fixture>, rejected: readonly any[] | null = null, cleanupSawFinal = false
+  const recorder = movementRecorder()
+  const prepareMovement = (operations: readonly any[]) => {
+    const ordinary = recorder.prepareMovement(operations), crossing = operations.some(row => row.from.location.join(',') !== row.to.location.join(','))
+    return {...ordinary, apply() {ordinary.apply(); if (crossing) {rejected = operations; throw new Error('owned crossing journal failure')}},
+      rollback() {ordinary.rollback(); const last = operations[operations.length - 1]
+        assert.deepEqual(point(last.actor), last.to.location)
+        assert.deepEqual(f.ai.originalScreenOffset(NPC), last.to.offset); cleanupSawFinal = true}}
+  }
+  f = fixture(undefined, undefined, false, undefined, undefined, {prepareMovement}); spread(f)
+  for (let now = 0; now <= 4000 && rejected === null; now += 200) f.ai.tick(now, () => true, null)
+  assert.ok(rejected); const first = (rejected as readonly any[])[0]
+  assert.equal(cleanupSawFinal, true)
+  assert.deepEqual(point(f.npc), first.from.location)
+  assert.deepEqual(f.ai.originalScreenOffset(NPC), first.from.offset)
+  assert.equal((f.map.getTile(...(point(f.npc) as Position))!.Npc as Record<string, AuthorityEntity>)[f.npc.id] === f.npc, true)
+  assert.match(f.ai.snapshot().brains[0].fault, /owned crossing journal failure/)
+  assert.equal(source(f.ai).active, null)
+})
+
+test('failed source journal undo halts the retained working brain without rewinding or requesting a center', () => {
+  let f: ReturnType<typeof fixture>, retained: readonly any[] | null = null, appliedEffect = false, undoSawFinal = false
+  const recorder = movementRecorder(), prepareMovement = (operations: readonly any[]) => {
+    const ordinary = recorder.prepareMovement(operations), crossing = operations.some(row => row.from.location.join(',') !== row.to.location.join(','))
+    return {...ordinary, apply() {
+      ordinary.apply()
+      if (crossing) {retained = operations; appliedEffect = true; throw new Error('owned apply after side effect')}
+    }, rollback() {
+      ordinary.rollback()
+      if (crossing) {
+        const last = operations[operations.length - 1]
+        assert.deepEqual(point(last.actor), last.to.location)
+        assert.deepEqual(f.ai.originalScreenOffset(NPC), last.to.offset); undoSawFinal = true
+        throw new Error('owned undo barrier')
+      }
+    }}
+  }
+  f = fixture(undefined, undefined, false, undefined, undefined, {prepareMovement}); spread(f)
+  for (let now = 0; now <= 4000 && retained === null; now += 200) f.ai.tick(now, () => true, null)
+  assert.ok(retained); assert.equal(appliedEffect && undoSawFinal, true)
+  const rows = retained as readonly any[], last = rows[rows.length - 1], count = recorder.batches.length
+  assert.deepEqual(point(f.npc), last.to.location)
+  assert.deepEqual(f.ai.originalScreenOffset(NPC), last.to.offset)
+  assert.equal((f.map.getTile(...(last.to.location as Position))!.Npc as Record<string, AuthorityEntity>)[f.npc.id] === f.npc, true)
+  assert.equal((f.map.getTile(...(rows[0].from.location as Position))!.Npc as Record<string, AuthorityEntity>)[f.npc.id] === f.npc, false)
+  assert.equal(source(f.ai).active, null); assert.equal(source(f.ai).locomotion.mode, null)
+  assert.match(f.ai.snapshot().brains[0].fault, /owned apply after side effect/)
+  assert.match(f.ai.snapshot().brains[0].fault, /owned undo barrier/)
+  assert.equal(f.ai.diagnostics()[0].interruption, 'fault')
+  f.ai.tick(4200, () => true, null)
+  assert.equal(recorder.batches.length, count, 'fault stopping must not prepare a recursive center or retry')
+  assert.deepEqual(point(f.npc), last.to.location); assert.deepEqual(f.ai.originalScreenOffset(NPC), last.to.offset)
+})
+
+test('normal path completion retains explicit frame then center reset order in one journal', () => {
+  const recorder = movementRecorder(), f = fixture(undefined, undefined, false, undefined, undefined, recorder); spread(f)
+  for (let now = 0; now <= 20000 && source(f.ai).lastOutcome !== 'completed'; now += 200) f.ai.tick(now, () => true, null)
+  assert.equal(source(f.ai).lastOutcome, 'completed')
+  const batch = recorder.batches.find(rows => rows.some(row => row.reason === 'original-center'))
+  assert.ok(batch); assert.equal(batch.length, 2)
+  assert.deepEqual(batch.map(row => row.reason), ['original-frame', 'original-center'])
+  assert.deepEqual(batch[1].from.location, batch[0].to.location)
+  assert.deepEqual(batch[1].from.offset, batch[0].to.offset); assert.deepEqual(batch[1].to.offset, [0, 0])
+})
+
+test('direct cancellation commits a center setter while conversation cancellation preserves the accepted source offset', () => {
+  const recorder = movementRecorder(), f = fixture(undefined, undefined, false, undefined, undefined, recorder); spread(f)
+  f.ai.tick(0, () => true, null); f.ai.tick(200, () => true, null)
+  const offset = f.ai.originalScreenOffset(NPC), count = recorder.batches.length
+  assert.notDeepEqual(offset, [0, 0]); f.ai.cancel(NPC, 'conversation')
+  assert.equal(recorder.batches.length, count); assert.deepEqual(f.ai.originalScreenOffset(NPC), offset)
+  f.ai.cancel(NPC, 'owned-stop')
+  assert.equal(recorder.batches.length, count + 1)
+  const reset = recorder.batches[recorder.batches.length - 1]
+  assert.equal(reset.length, 1); assert.equal(reset[0].reason, 'original-center')
+  assert.deepEqual(reset[0].from.offset, offset); assert.deepEqual(reset[0].to.offset, [0, 0])
+  assert.deepEqual(reset[0].from.location, reset[0].to.location)
+})
+
+test('world follower transitions expose explicit reset plans for outer composition and checkpoint restoration exposes none', () => {
+  const recorder = movementRecorder(), f = fixture(undefined, undefined, false, undefined, undefined, recorder); spread(f)
+  f.ai.tick(0, () => true, null); f.ai.tick(200, () => true, null)
+  const offset = f.ai.originalScreenOffset(NPC), count = recorder.batches.length,
+    pending = f.party.prepareBatch([{kind: 'wait', npcId: NPC, facts: {nowGameMs: 200, npcWaitIndex: 1,
+      leaderExtraordinaryCharisma: false, persuasionTraining: 0, mindControlled: false}}])
+  assert.ok('candidate' in pending)
+  const prepared = Ai.prepareWorldFollowers(f.services, pending.candidate, f.ai.snapshot().clockMs)
+  assert.equal(prepared.movementOperations.length, 1)
+  assert.deepEqual(prepared.movementOperations[0].from.offset, offset)
+  assert.deepEqual(prepared.movementOperations[0].to.offset, [0, 0])
+  assert.equal(recorder.batches.length, count, 'outer transaction owns the single combined journal')
+  pending.apply(); prepared.apply(); assert.deepEqual(f.ai.originalScreenOffset(NPC), [0, 0])
+  const snapshot = f.ai.snapshot(), restore = f.ai.prepareRestore(snapshot, snapshot.clockMs, f.party.snapshot())
+  assert.deepEqual(restore.movementOperations, [])
+  restore.apply(); restore.rollback(); assert.equal(recorder.batches.length, count)
+})
+
+test('a reentrant preparation replacing the brain cannot commit the obsolete accepted frame', () => {
+  let f: ReturnType<typeof fixture>, replace = true
+  const recorder = movementRecorder(), prepareMovement = (operations: readonly any[]) => {
+    const participant = recorder.prepareMovement(operations)
+    if (replace) {replace = false; f.ai.cancel(NPC, 'conversation')}
+    return participant
+  }
+  f = fixture(undefined, undefined, false, undefined, undefined, {prepareMovement}); spread(f)
+  f.ai.tick(0, () => true, null); const before = f.ai.snapshot(), location = point(f.npc)
+  f.ai.tick(200, () => true, null)
+  assert.deepEqual(point(f.npc), location)
+  assert.deepEqual(f.ai.originalScreenOffset(NPC), before.brains[0].originalFollow.locomotion.screenOffset)
+  assert.equal(recorder.phases.includes('apply'), false)
+  assert.equal(recorder.phases[recorder.phases.length - 1], 'discard')
+})
+
+test('rejected source frame collision produces no movement operation or accepted offset write', () => {
+  const recorder = movementRecorder(), f = fixture(undefined, undefined, false, undefined, undefined, recorder); spread(f)
+  f.ai.tick(0, () => true, null); f.ai.tick(200, () => true, null); f.ai.tick(600, () => true, null)
+  const count = recorder.batches.length, offset = f.ai.originalScreenOffset(NPC), location = point(f.npc)
+  f.map.getTile(10, 13)!.blocked = true; f.ai.tick(1000, () => true, null)
+  assert.equal(recorder.batches.length, count)
+  assert.deepEqual(point(f.npc), location); assert.deepEqual(f.ai.originalScreenOffset(NPC), offset)
+})
+
+test('a later actor journal fault leaves an earlier actor frame committed', () => {
+  let f: ReturnType<typeof fixture>
+  const recorder = movementRecorder(operations => {if (operations[0].actor.sourcePath === OTHER) throw new Error('owned second actor journal fault')})
+  f = fixture(undefined, undefined, true, undefined, undefined, recorder); spread(f); spread(f, OTHER)
+  f.ai.tick(0, () => true, null); const before = f.ai.originalScreenOffset(NPC)
+  f.ai.tick(200, () => true, null)
+  assert.notDeepEqual(f.ai.originalScreenOffset(NPC), before)
+  assert.equal(f.ai.snapshot().brains.find((brain: any) => brain.id === NPC).fault, null)
+  assert.match(f.ai.snapshot().brains.find((brain: any) => brain.id === OTHER).fault, /owned second actor journal fault/)
+  assert.equal(recorder.phases.includes('rollback'), true)
+})
+
+test('arrival fault plus failed center journal retains the committed crossing and halts at its accepted offset', () => {
+  let arrivals = 0
+  const recorder = movementRecorder(operations => {
+    if (operations.some(row => row.reason === 'original-center')) throw new Error('owned center journal failure')
+  }), f = fixture(undefined, undefined, false, undefined, undefined, {...recorder,
+    onTileArrival() {arrivals++; throw new Error('owned arrival fault')}})
+  spread(f)
+  for (let now = 0; now <= 4000 && arrivals === 0; now += 200) f.ai.tick(now, () => true, null)
+  assert.equal(arrivals, 1)
+  const crossing = recorder.batches.flat().find(row => row.reason === 'original-frame' && row.from.location.join(',') !== row.to.location.join(','))
+  assert.ok(crossing); assert.deepEqual(point(f.npc), crossing.to.location)
+  assert.deepEqual(f.ai.originalScreenOffset(NPC), crossing.to.offset)
+  assert.equal(source(f.ai).active, null)
+  assert.match(f.ai.snapshot().brains[0].fault, /owned arrival fault.*owned center journal failure/)
+  f.ai.tick(4200, () => true, null); assert.equal(arrivals, 1)
+})
+
+test('ordinary NPC steps publish their explicit spatial operation before the arrival callback', () => {
+  const f = fixture([10, 20]), recorder = movementRecorder(), definitions = f.definitions.map(({locomotion: _profile, ...row}) =>
+    ({...row, policy: 'engine-hybrid-follow-v1', followDistance: 2})), ai = new Ai(f.map, null, new Map([['0', f.pc]]), undefined,
+    undefined, new Map(), undefined, definitions, undefined, () => {recorder.phases.push('arrival'); return true}, recorder.prepareMovement)
+  ai.prepareFollowers(f.party.snapshot()).apply()
+  ai.tick(0, () => true, null); ai.tick(800, () => true, null)
+  assert.equal(recorder.batches.length, 1)
+  const operation = recorder.batches[0][0]
+  assert.equal(operation.actor === f.npc, true); assert.equal(operation.reason, 'npc-step')
+  assert.deepEqual(operation.from.location, [10, 20]); assert.deepEqual(operation.to.location, [10, 19])
+  assert.deepEqual(recorder.phases, ['prepare', 'preflight', 'apply', 'publish', 'discard', 'arrival'])
+})
 
 test('original FOLLOW acquisition is strictly above4/7, captures2/5, and never repels a nearby leader', () => {
   for (const spreadFlag of [false, true]) {

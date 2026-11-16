@@ -2,6 +2,7 @@
 
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const { test } = require('node:test') as typeof import('node:test')
+const { LOCAL_AUTHORITY_PROTOCOL_VERSION } = require('../dist-electron/local-server.cjs')
 const { LocalSessionController } = require('../dist-electron/local-session.cjs')
 
 function deferred() {
@@ -36,7 +37,7 @@ class DeferredHost {
   ready(index = this.starts.length - 1) {
     this.state = 'running'
     this.starts[index].resolve({ url: 'http://127.0.0.1:12345', token: 'private-test-token',
-      observerToken: 'private-observer-token', protocolVersion: 7, pid: this.pid, mapId: 'Synthetic map' })
+      observerToken: 'private-observer-token', protocolVersion: LOCAL_AUTHORITY_PROTOCOL_VERSION, pid: this.pid, mapId: 'Synthetic map' })
   }
 
   fail(index = this.starts.length - 1) {

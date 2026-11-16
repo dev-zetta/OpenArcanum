@@ -148,17 +148,78 @@ silently ignored. Far callbacks use an explicit loaded-region server policy,
 prove native priority-four interruption is a no-op and retain their recurrence.
 Off or otherwise gated NPCs do not simply lose their scheduled event.
 
+An actual-source Salve test exposed a boundary between this adapter and owned
+Utility AI: the nearby neutral source NPC17102 was enrolled in an authored
+controller, and controller membership was treated as navigation. Membership
+alone is not a native danger state. The retained `004AAB00` reads explicit
+fighting/fleeing/surrender flags and focus; ordinary patrol, return or
+investigation does not establish those states.
+
+Fresh bounded Ghidra checks close five additional bodies (759 instruction
+bytes and 800 bytes of PE-matched windows) for protection, faction, social class
+and dead-target focus propagation. `004AE3A0` distinguishes self, leader,
+faction/group and guard-origin protection from no protection. The selected
+Gaylin-to-player context can prove no protection only with current source,
+leader, faction and class facts. `004AE450` returns no target for a living
+critter. Positive protection and general combat-assistance delegates remain
+separate implementation work.
+
+The owned activity bridge authenticates current AI, combat and canonical
+resource state across callbacks and transaction phases. Provider-bearing
+reviews run before the world census and source checks; callback-free AI checks
+finish the review. Object reuse, restored services and changed observer or
+nearby-object state invalidate the observation.
+Its interpretation of an owned NPC's player-focused fight is a modern
+compatibility projection; it does not write native fighting flags or reproduce
+native goal storage. Imported health fields remain immutable source provenance;
+mutable health belongs to `AuthorityResources`. The failed source gameplay
+attempt is not a completed Salve or native combat witness. Primary evidence:
+`local-data/research/original-npc-ai-2026-10-19/`.
+
+Unmanaged runtime births have no loader-time source document. Their negative
+activity observation instead retains the genuine registered allocation and
+proves the absence of a declared controller. Managed actors retain their
+source-document admission checks.
+
+The adapter binds its owned activity services once, after the genuine combat
+service has been constructed. The AI registry may still be empty at that point;
+it is populated before simulation callbacks begin. A second binding or a
+replacement service is rejected. This fixes the early captured-null combat
+owner exposed by the source-world conversation approach, while keeping the
+activity checks tied to the current world and actor allocations.
+
+Selected coverage comprises 15 backend cases rerun after the retirement fix
+and 151 previous checks of unchanged activity-reader, native-adapter, combat,
+AI and private-item paths. Full production build15 passes all TS7 checks and
+compiles 2,399 retail plus 12 owned scripts. Native Electron potion/storage
+regression25 passed against the preceding build14 with clean application logs,
+unchanged inputs and stopped server. The source-world Salve run now reaches
+real NPC damage and consumption; its late Save and retirement publication error
+remain failed evidence. See [item spells](ORIGINAL_ITEM_SPELLS.md#current-verification).
+
 Heartbeat effects, mutable NPC flags, callback count, next deadline and RNG draws
 share one revocable ScriptDraft and reversible commit. Deadlines use the saved
 game clock and the native distance-based 250–5,000 game-ms interval. The engine's
 saved deterministic RNG supplies original draw ranges/order; original RNG stream
 parity is not claimed. No second timer or wall-clock catch-up is introduced.
 
-The kernel exposes a read-only `schedulingOnly` classification solely for a
-verified distant callback with no Heartbeat and unchanged NPC flags. The world
-still commits and saves its new callback count/deadline, but does not advance the
-dialogue mutation revision for that private timer progress. All near callbacks
-and births remain mutations; the flag is not an adapter-supplied opt-out.
+The kernel exposes a read-only `schedulingOnly` classification for verified
+private progress. A nearby physical callback additionally requires the source
+adapter's explicit proof that every reached Heartbeat19 and WillKos22 binding
+is absent in both live and pending state, no hook ran, and NPC flags are
+unchanged. The adapter pins those absences through transaction finalization;
+a hook that removes itself cannot erase its earlier effects. Generic hosts
+without this proof remain conservative.
+
+All assertions, RNG draws, reversible participants, callback counts and native
+deadlines still execute and are saved. Private RNG/scheduling progress can
+therefore commit without advancing the player-view mutation revision. Bound
+hooks, flag changes and births remain mutations. Five new cases verify this
+policy, including real ScriptDraft Gold/shared effects and rollback; all 73
+selected activity/adapter/kernel regressions pass. A fresh source-world route
+then buys the original Healing Salve for 84 gold and purchases one Dexterity
+and two Dodge increases while the world runs. Its next destination is solid
+scenery, so the wound and Salve sequence remains a separate unfinished check.
 
 `originalGenerators` now uses nested snapshot version 3, retaining each birth's
 version-2 AI schedule alongside its active state. NPC flags belong exclusively
@@ -180,7 +241,41 @@ after preparation do not reuse the revoked ScriptDraft. The verification scope
 below distinguishes current headless/bounded native checks from the earlier
 partial near route and deferred interior visibility.
 
-## Current verification scope
+## Flag comparison and replay after an earlier save
+
+Source and copied-ECS admission compare string arrays in `flags` fields as
+native bit sets. `CheckWield` may be cleared by AI and restored by loading an
+earlier world. Re-adding it changes JavaScript Set insertion order without
+changing the native flag word. That difference must not reject the retained
+copy as superseded. Source content identities and the actual flag containers
+stay unchanged; no flags are sorted or rewritten to make validation succeed.
+
+`OriginalFlagNames.ts` supplies membership comparison to both ordinary and
+supplier-fenced matchers in `OriginalNpcCopyEcs.ts` and `OriginalSourceEntity.ts`.
+Missing, added, renamed and duplicate projected names still reject. Non-string
+arrays retain ordered comparison. Inventory, effects, waypoints and attachment
+counters keep their original ordering requirements. Actual source/allocation
+identity, component capability checks and fresh callback fences still apply.
+Equality of names supplies no Source grant or mutation permission.
+
+An original-data replay loads a later world, restores a save made before its
+first generated NPC birth, retains the eight future NPC/item identities as
+inactive history, and resumes. The same eight allocations reactivate, the real
+first native AI callback runs, and a second public save/load preserves the
+joined state. A fresh server also loads that replayed checkpoint and continues
+idle execution. Native11/world69 remain unchanged. The ordered Ground snapshot
+and genuine Reference/actor identities remain exact; successful restoration
+may rebuild the private handle-index insertion order. Failed-transaction undo
+still requires the original private storage state.
+
+Focused owned tests reproduce reordered flags across source/copy admission,
+reject changed bits and duplicate projections, preserve ordered data, and prove
+that a callback cannot mutate a held operand and rely on a later repair provider.
+The replay fixes the flag-order failure found during blood persistence work. It
+does not certify arbitrary modified retained construction, every generator,
+corpse inventory handling or complete campaign AI.
+
+## Earlier generated-social verification
 
 The generated-social delivery used schema 25 / rules calendar-social-v31.
 Current campaign checkpoints use schema 26 / rules calendar-social-campaign-v32.
@@ -267,6 +362,23 @@ strict engine/test TS7 checks pass. Private `profile-attempt3.json` matches all
 These are headless measurements without network or rendering overhead. Client
 timeouts, retries, acknowledgements and engine behavior are unchanged. The
 refreshed headless run, final production build and bounded native run above pass.
+
+### Saved deadline and real adapter regression
+
+The owned-world [retained AI regression](../@openarcanum/agate/tests/authority-merchant-idle.test.cts)
+now advances complete Server frames to one game millisecond before the saved
+first deadline, then exactly to that deadline. The actual retained AI transaction
+invokes its bound Heartbeat19 once, schedules a new deadline, and repeats at the
+next deadline. Advancing again at the same timestamp does not repeat the callback.
+The test retains the same genuine NPC allocation and checks the ScriptEngine and
+calendar clocks together. All three merchant/retained-AI cases and configured test
+typing pass with the existing memory limits.
+
+This fixture uses the ordinary ScriptEngine clock, including its accepted
+fractional real timestamps. It does not exercise the original animation pump or
+establish every newborn's physical behavior. The existing saved callback counter
+proves a completed retained AI transaction; calling the generator service alone
+does not prove that a particular NPC has reached its deadline.
 
 ## Client presentation foundation
 

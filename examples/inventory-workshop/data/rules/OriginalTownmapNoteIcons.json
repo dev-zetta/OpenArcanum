@@ -1,0 +1,172 @@
+{
+  "format": "openarcanum-original-townmap-note-icons",
+  "version": 1,
+  "profile": "native-townmap-note-icons-v1",
+  "names": {
+    "path": "source/TownmapNoteIcons/interface.mes",
+    "sha256": "f84b3fde204ca006edcf6a76a3eba547a50c469488453f51bf23588f5fe75001",
+    "sourceEntry": "art/interface/interface.mes"
+  },
+  "icons": [
+    {
+      "index": 142,
+      "source": {
+        "path": "source/TownmapNoteIcons/owned_note_142.art",
+        "sha256": "16dbbf74c97aaf8501e6b072145059c0c2a4f88579a185094df85b980f428ca7",
+        "sourceEntry": "art/interface/owned_note_142.art"
+      },
+      "image": {
+        "path": "Gfx/2D/TownmapNoteIcons/142/Sprite.png",
+        "sha256": "0655bbc916600b88b94141e8c7ec287b4b305001a628052f1c6ad3a64a3b9bc9",
+        "width": 32,
+        "height": 32
+      },
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 32,
+        "height": 32
+      }
+    },
+    {
+      "index": 144,
+      "source": {
+        "path": "source/TownmapNoteIcons/owned_note_144.art",
+        "sha256": "16dbbf74c97aaf8501e6b072145059c0c2a4f88579a185094df85b980f428ca7",
+        "sourceEntry": "art/interface/owned_note_144.art"
+      },
+      "image": {
+        "path": "Gfx/2D/TownmapNoteIcons/144/Sprite.png",
+        "sha256": "0655bbc916600b88b94141e8c7ec287b4b305001a628052f1c6ad3a64a3b9bc9",
+        "width": 32,
+        "height": 32
+      },
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 32,
+        "height": 32
+      }
+    },
+    {
+      "index": 141,
+      "source": {
+        "path": "source/TownmapNoteIcons/owned_note_141.art",
+        "sha256": "16dbbf74c97aaf8501e6b072145059c0c2a4f88579a185094df85b980f428ca7",
+        "sourceEntry": "art/interface/owned_note_141.art"
+      },
+      "image": {
+        "path": "Gfx/2D/TownmapNoteIcons/141/Sprite.png",
+        "sha256": "0655bbc916600b88b94141e8c7ec287b4b305001a628052f1c6ad3a64a3b9bc9",
+        "width": 32,
+        "height": 32
+      },
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 32,
+        "height": 32
+      }
+    },
+    {
+      "index": 143,
+      "source": {
+        "path": "source/TownmapNoteIcons/owned_note_143.art",
+        "sha256": "16dbbf74c97aaf8501e6b072145059c0c2a4f88579a185094df85b980f428ca7",
+        "sourceEntry": "art/interface/owned_note_143.art"
+      },
+      "image": {
+        "path": "Gfx/2D/TownmapNoteIcons/143/Sprite.png",
+        "sha256": "0655bbc916600b88b94141e8c7ec287b4b305001a628052f1c6ad3a64a3b9bc9",
+        "width": 32,
+        "height": 32
+      },
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 32,
+        "height": 32
+      }
+    },
+    {
+      "index": 204,
+      "source": {
+        "path": "source/TownmapNoteIcons/owned_note_204.art",
+        "sha256": "16dbbf74c97aaf8501e6b072145059c0c2a4f88579a185094df85b980f428ca7",
+        "sourceEntry": "art/interface/owned_note_204.art"
+      },
+      "image": {
+        "path": "Gfx/2D/TownmapNoteIcons/204/Sprite.png",
+        "sha256": "0655bbc916600b88b94141e8c7ec287b4b305001a628052f1c6ad3a64a3b9bc9",
+        "width": 32,
+        "height": 32
+      },
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 32,
+        "height": 32
+      }
+    },
+    {
+      "index": 205,
+      "source": {
+        "path": "source/TownmapNoteIcons/owned_note_205.art",
+        "sha256": "16dbbf74c97aaf8501e6b072145059c0c2a4f88579a185094df85b980f428ca7",
+        "sourceEntry": "art/interface/owned_note_205.art"
+      },
+      "image": {
+        "path": "Gfx/2D/TownmapNoteIcons/205/Sprite.png",
+        "sha256": "0655bbc916600b88b94141e8c7ec287b4b305001a628052f1c6ad3a64a3b9bc9",
+        "width": 32,
+        "height": 32
+      },
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 32,
+        "height": 32
+      }
+    },
+    {
+      "index": 206,
+      "source": {
+        "path": "source/TownmapNoteIcons/owned_note_206.art",
+        "sha256": "16dbbf74c97aaf8501e6b072145059c0c2a4f88579a185094df85b980f428ca7",
+        "sourceEntry": "art/interface/owned_note_206.art"
+      },
+      "image": {
+        "path": "Gfx/2D/TownmapNoteIcons/206/Sprite.png",
+        "sha256": "0655bbc916600b88b94141e8c7ec287b4b305001a628052f1c6ad3a64a3b9bc9",
+        "width": 32,
+        "height": 32
+      },
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 32,
+        "height": 32
+      }
+    },
+    {
+      "index": 814,
+      "source": {
+        "path": "source/TownmapNoteIcons/owned_note_814.art",
+        "sha256": "16dbbf74c97aaf8501e6b072145059c0c2a4f88579a185094df85b980f428ca7",
+        "sourceEntry": "art/interface/owned_note_814.art"
+      },
+      "image": {
+        "path": "Gfx/2D/TownmapNoteIcons/814/Sprite.png",
+        "sha256": "0655bbc916600b88b94141e8c7ec287b4b305001a628052f1c6ad3a64a3b9bc9",
+        "width": 32,
+        "height": 32
+      },
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 32,
+        "height": 32
+      }
+    }
+  ]
+}

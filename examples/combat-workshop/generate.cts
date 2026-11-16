@@ -22,6 +22,9 @@ const SWORD_ID = `${PREFIX}/Weapon/owned-combat-sword.json`
 const AXE_ID = `${PREFIX}/Weapon/owned-combat-axe.json`
 const ARMOR_ID = `${PREFIX}/Armor/owned-combat-leather.json`
 const SHIELD_ID = `${PREFIX}/Armor/owned-combat-shield.json`
+const RECOVERY_STATION_ID = `${PREFIX}/Scenery/owned-combat-recovery.json`
+const RECOVERY_STATION_LOCATION = [2, 7] as const
+const RECOVERY_SCRIPT_ID = 'combat:recovery-station'
 const PLAYER_START = [3, 5] as const
 const NPC_HOME = [9, 5] as const
 const ARMORY_LOCATION = [2, 3] as const
@@ -34,6 +37,9 @@ type Animation = keyof typeof ANIMATIONS
 type Appearance = { armor: 'Coat' | 'Leather'; weapon: 'Unarmed' | 'Sword' | 'Axe'; shield: 'None' | 'Shield' }
 const ATTRIBUTES = Object.freeze({ strength: 8, dexterity: 8, constitution: 8, beauty: 8,
   intelligence: 8, perception: 8, willpower: 8, charisma: 8 })
+// Invested ranks start at zero. The old authored melee/Dodge rule values below
+// are legacy combat fallbacks, never a source of free Character Point ranks.
+const SKILL_BASELINE = Object.freeze({ points: Object.freeze(Array(16).fill(0) as number[]), technologyPoints: 0 })
 const EQUIPMENT_LABELS = Object.freeze({ sword: 'Sparring sword', axe: 'Sparring axe',
   leather: 'Sparring leather', shield: 'Sparring shield' })
 const PALETTE = ['#00000000', '#162c38', '#274653', '#365663', '#517582', '#7598a1',
@@ -252,6 +258,14 @@ function buildFiles() {
   json('Prototypes/Container/901003.json', { Base: { ...base('Container', 901003), descIndex: 9103 },
     Container: { flags: ['NeverLocked'], inventoryIndex: 0, inventorySource: 0, lockDifficulty: 0, keyId: 0 },
     Visual: visual({ type: 'Container', category: 'Workshop', name: 'Box', stage: 'North', frame: 0 }) })
+  json('Prototypes/Scenery/901008.json', { Base: { ...base('Scenery', 901008, ['NoBlock']), descIndex: 9108 },
+    Scenery: { flags: [] },
+    Visual: visual({ type: 'Container', category: 'Workshop', name: 'Box', stage: 'North', frame: 0 }) })
+  json(RECOVERY_STATION_ID, { Base: { prototype: 901008, location: RECOVERY_STATION_LOCATION } })
+  json('rules/ScriptModule.json', { format: 'openarcanum-script-module', version: 1, manifest: 'scripts/manifest.json' })
+  json('rules/ScriptBindings.json', { format: 'openarcanum-script-bindings', version: 1, objects: {
+    [RECOVERY_STATION_ID]: { 1: { scriptId: RECOVERY_SCRIPT_ID, flags: 0, counters: [0, 0, 0, 0] } },
+  } })
   for (const [prototype, description, type, weight] of [
     [901004, 9104, 'Weapon', 50], [901005, 9105, 'Weapon', 80],
     [901006, 9106, 'Armor', 100], [901007, 9107, 'Armor', 60],
@@ -264,6 +278,9 @@ function buildFiles() {
       progressionSupported: true, equipmentSupported: true, combatSupported: true } })
   json('rules/Progression.json', { version: 2, actorId: ACTOR_ID, profile: 'neutral-human',
     baseline: { experiencePoints: 0, level: 1, unspentPoints: 5, attributes: { ...ATTRIBUTES } } })
+  json('rules/CharacterSkills.json', { format: 'openarcanum-character-skills', version: 1,
+    profile: 'original-skill-points-v1', actorId: ACTOR_ID,
+    baseline: { points: [...SKILL_BASELINE.points], technologyPoints: SKILL_BASELINE.technologyPoints } })
   json('rules/Equipment.json', { format: 'openarcanum-equipment', version: 1, actorId: ACTOR_ID,
     baseArmorClass: 0, items: [
       { id: SWORD_ID, slots: ['weapon'], weapon: { subtype: 'Sword', minStrength: 8,
@@ -308,7 +325,8 @@ function buildFiles() {
   })
   json('mes/Description.json', { Description: Object.entries({ 9102: NPC_LABEL, 9103: 'Sparring armory',
     9104: EQUIPMENT_LABELS.sword, 9105: EQUIPMENT_LABELS.axe,
-    9106: EQUIPMENT_LABELS.leather, 9107: EQUIPMENT_LABELS.shield }).map(([id, text]) => ({ id, text })) })
+    9106: EQUIPMENT_LABELS.leather, 9107: EQUIPMENT_LABELS.shield,
+    9108: 'Workshop recovery station' }).map(([id, text]) => ({ id, text })) })
   const addPose = (race: string, equipment: Appearance, animation: Animation, hostile = false) => {
     const name = `Critter/${race}/Male/${equipment.armor}/${equipment.shield}/${equipment.weapon}/${animation}`
     json(`Gfx/2D/${name}/Meta.json`, { frameRate: animation === 'Walk' ? 5 : 8,
@@ -349,7 +367,8 @@ async function generate(directory = __dirname) {
 
 module.exports = { buildFiles, manifest, generate, COMBAT_MAP, MAP_ID, ACTOR_ID, NPC_ID, NPC_PROFILE, NPC_LABEL,
   ARMORY_ID, SWORD_ID, AXE_ID, ARMOR_ID, SHIELD_ID, PLAYER_START, NPC_HOME, ARMORY_LOCATION,
-  ENCOUNTER_ID, EXPERIENCE_REWARD, COMBAT_SEED, ATTRIBUTES, DIRECTIONS, ANIMATIONS, EQUIPMENT_LABELS }
+  ENCOUNTER_ID, EXPERIENCE_REWARD, COMBAT_SEED, ATTRIBUTES, SKILL_BASELINE, DIRECTIONS, ANIMATIONS, EQUIPMENT_LABELS,
+  RECOVERY_STATION_ID, RECOVERY_STATION_LOCATION, RECOVERY_SCRIPT_ID }
 if (require.main === module) generate().then(result => console.log(JSON.stringify(result)))
   .catch(error => { console.error(error.message); process.exitCode = 1 })
 export type CombatGenerator = typeof generate

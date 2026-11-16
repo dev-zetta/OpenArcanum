@@ -232,3 +232,312 @@ needs readable dialogue source conversion, private server conversation sessions,
 reaction facts, mutable AI ownership, transactional follower placement and party
 save integration. Original dialogue macros and campaign-wide expression/effect
 coverage remain subsequent work.
+
+## SCR floating-speech boundary
+
+The [Lukan persuasion witness](ORIGINAL_SOCIAL.md#dialogue-registration-and-the-lukan-persuasion-route)
+covers the original reward conversation. After local flag8 is set, another Talk
+reaches SCR1041 row15: `floatLine(400, attachee)`, followed by SkipDefault.
+SCR action23 and the DLG expression `FL` remain separate execution paths.
+
+Seven foundation copied-project native batches retain the exact caller,
+helpers, callback registrations and immediate speech suppliers:
+
+| Batch | Original entry points |
+| --- | --- |
+| FloatLine | `0044B1F0` |
+| Filename/resource/scalar helpers | `004CEE60`, `00412E10`, `0044BA70`, `00412F40` |
+| Callback setters and DLG lookup | `004446E0`, `00444990`, `0045FD40`, `004CEDC0`, `00416AB0` |
+| Speech callback | `00568430` |
+| Speech and Talk callbacks | `00568540`, `0057CC70` |
+| Immediate speech suppliers | `004D62B0`, `004D5FE0`, `004D6160`, `005688D0`, `00423300`, `00433440` |
+| Text-bubble core | `004D5B80`, `004D67F0`, `004D6350`, `004D63B0`, `004D6410`, `004D5EB0`, `004D5F10`, `004D6210` |
+
+The private reports are under
+`local-data/research/lukan-encounter-2026-10-21/` in the corresponding
+`script-float-line-targeted-analysis-attempt1`, `script-float-helpers-attempt1`,
+`script-callback-setters-attempt1`, `script-speech-callback-attempt1`,
+`script-speech-talk-callbacks-attempt1` and
+`float400-immediate-suppliers-attempt1` and `text-bubble-core-attempt2`
+directories. The first text-bubble attempt refused two missing definitions;
+the second used bounded clone-only analysis for those authenticated entries.
+Original executable and
+project guards remained unchanged. The FloatLine body is 401 bytes/122
+instructions; its stack-probe-degraded C is not an argument-signature proof.
+The caller ledger is assembly-led. It takes the first ordered eligible PC,
+resolves the line and selected targets, then calls the presentation bridge.
+Native `005688D0` returns immediately for speech ID−1, with no audio call.
+The speech path may also use `00433440` to enqueue turning goal `0x35`;
+that queue behavior is a required capability, not an instant-facing shortcut.
+The text-bubble core uses tile LOCATION and object offsets for placement,
+including viewport-dependent alternatives. A sprite-head anchor would not
+reproduce it. Text duration comes from the original setting; the current finite
+client profile starts with the reviewed default of six seconds.
+
+The installed SDK now exposes optional synchronous
+`ScriptHost.floatingSpeech.floatLine(request)`. It receives the actual script
+identity, invocation/source snapshots, draft and scoped lazy line/target
+resolvers. Only `actions.floatLine` accepts optional `() => operand` arguments;
+ordinary JavaScript arguments remain eager. Scalar NULL and target order are
+preserved. Compound selectors13/14 explicitly refuse until their nullable
+appended handle can be represented. Missing services, invalid/async results,
+host faults and retained resolver use inside an active invocation poison the
+transaction; staged effects use the existing rollback/publication boundary.
+See [the SDK boundary](SCRIPTING.md#floating-speech-host-boundary).
+
+Native `0057CC70` invokes SCR slot9 before any external encounter begin;
+only return 1 enters follower/default Talk routing. The service now permits
+SkipDefault with no Dialog request as a closed interaction without reaction
+begin/close or met-memory changes. Actual Dialog requests begin the encounter
+in the Engine's pre-existing deferred preparation phase after the hook. That
+phase is the SDK transaction model, not native inline Dialog4 timing parity.
+Unimplemented RunDefault routing explicitly refuses, active pages require
+explicit close, and negative DLG continuation close/reopen behavior is retained.
+
+The earlier [foundation receipt](../local-data/test-results/2026-10-21-script-talk-foundations/attempt1/verification.json)
+records **356 cases in 37 fresh processes**, a TS7 build of 1,471 authored
+files, 2,399 converted retail scripts and 12 owned scripts, and the Source
+Lukan socket witness at Engine `125275cf` / rules76. That Source run covered
+natural persuasion rewards, unsupported RunTo rollback, ownership/stale-request
+fences and same/fresh-host idle save/load. It predates the following floating
+speech components and does not certify them or a displayed Float400.
+
+The bounded `firstPcAround` helper selects type15 before any result cap,
+preserving sector/Find order and native eligibility under the explicit fixed
+1280×900 authority-window policy. It retains allocation, draft pose/Off,
+pending-world and loaded-coverage fences; it does not substitute the controlled
+PC for the first eligible result.
+
+The installed [numeric model](../@openarcanum/agate/src/shared/scripting/OriginalTextBubble.ts)
+keeps eight slots, native replacement and strict expiry, duration changes,
+ordered invalidation/flag intentions and LOCATION+OFFSET placement. The client
+preserves native clear → show → duration composition. The
+[font buffer owner](../@openarcanum/agate/src/client/ClientOriginalTextBubbleFont.ts)
+uses the installed font229 raw indexed ART through the canonical decoder. Its
+ASCII/RGBA8 profile reproduces flags0x98 wrapping, centering, advances, shadow
+and final red-color-key conversion into real 200×200 upload buffers. The
+[PIXI copy layer](../@openarcanum/agate/src/client/ClientOriginalTextBubbleSprites.ts)
+clips only the source buffer and translates its screen-space destination;
+measured/model rectangles can remain 201 pixels wide. Cropped views are owned,
+source buffers are borrowed, and no CSS font or sprite-head anchor is used.
+
+The [Source host](../@openarcanum/agate/src/server/authority/AuthorityOriginalFloatingSpeech.ts)
+retains genuine Scripts/Nearby/References/Social/content/Ground owners and
+publishes staged immutable lines only after the Script transaction commits.
+The finite profile admits literal NPC text with no effects, no audio and only
+printable ASCII plus LF. Empty or unsupported text/content refuses before
+staging. Its [facing adapter](../@openarcanum/agate/src/server/authority/AuthorityOriginalSpeechFacing.ts)
+now uses the world's [actor-animation registry](../@openarcanum/agate/src/server/authority/AuthorityOriginalActorAnimation.ts)
+for Lukan's native priority-2 goal `0x35` (decimal 53). Native `00568540` skips
+its facing prelude when the actor already has a root goal whose header word
+at +8 is zero; otherwise it interrupts at priority 3 and calls `00433440`.
+The [queued-turn request](../@openarcanum/agate/src/server/authority/OriginalQueuedRun.ts)
+preserves the NULL/equal-facing, actor-admission, combat-owner, root-header and
+priority gates before acquiring a fresh slot. The reviewed `0045D790` and
+`0045D800` gates retain current life/fatigue and actor flag requirements.
+The caller ignores the turn-request return and publishes speech immediately.
+Subsequent animation-clock events turn one octant at a time; there is no instant
+rotation or wait-for-turn presentation shortcut. The selected word owner,
+Standing ART, allocation, Source Inputs, AI/Casting/Pool exclusions and common
+rollback boundary remain required. SCR23 and DLG `FL` remain separate
+capabilities; this does not enable general NPC goal or RunTo scheduling.
+
+The [Source input owner's native-turn query](../@openarcanum/agate/src/server/authority/AuthorityOriginalNpcMotionInputs.ts)
+reads current life, HP and fatigue while retaining fresh allocation/world
+bindings, canonical Source DATA, semantic flags, Resource profile/revision and
+draft Off checks before and after provider calls. Its ordinary reservation
+and nonreentrancy gates remain in force. The query computes no carried weight,
+speed, capacity or encumbrance and grants no inventory or movement permission.
+The full movement reader retains reciprocal Ownership and carrying validation.
+Each turn query reads current facts; it caches no validation verdict.
+
+The [107-case receipt](../local-data/test-results/2026-10-21-original-floating-speech/attempt1/verification.json)
+is historical evidence for the earlier inert modules and explicit private
+SDK-host injection. It records eight fresh test processes, including the real
+Source literal400/gender/lineage/publication/late-undo witness, plus a complete
+TS7 build of 1,479 authored files, 2,399 retail scripts and 12 owned scripts.
+It did not activate the normal Server/transport/client path described below.
+
+Activation now comes from optional `rules/OriginalFloatingSpeech.json`, with
+version1, profile `source-lukan-literal-bubbles-v1` and a font descriptor
+`{path,sha256,byteLength}`. The declared raw ART must be the reviewed 21,122-byte
+font229 (`fc88f695a07daf048888fd9101751c473a9af33dbe5115a0a68627c38f930fd8`);
+the staged path is `Original/Fonts/229/Flare12Font.art`. Server checks the actual
+bytes and includes the declaration identity in content compatibility. This
+profile requires the current Source Travel registry and reviewed controlled-PC
+motion owner. Existing PC-motion map-activation/travel refusal remains. With
+no declaration the SDK host remains absent; with one, genuine Source owners
+are constructed after startup publication, without a private fixture injection.
+
+Protocol 19 adds snapshot `originalFloatingSpeech` state (font descriptor,
+fresh sessionId and reached public actor projections) and the dedicated
+`authority:original-floating-speech` batch. Lines carry the published revision,
+script/map epochs and stable allocation-derived actor identity. Server sends
+the current snapshot first and delivers the batch only to that snapshot's
+delivered sockets; it does not use the HUD channel. Lines are ephemeral and
+never enter checkpoint schema55. The declared animation registry persists
+its separate authoritative turn state; successful restore starts a fresh session
+and discards old presentation lines; map/session reset and stop retire presentation.
+Legitimate Off/retired actor projections and pending lines are pruned, while
+Source-owner/content/structural faults still refuse.
+
+The [client controller](../@openarcanum/agate/src/client/ClientOriginalFloatingSpeech.ts)
+is attached through the actual ClientEngine/PixiRenderer path. It retains the
+current world/map/session, joins a unique full Source path to a genuine Manager
+allocation lease, and refuses removed, pooled or ambiguous actor bindings.
+The actual declared ART is loaded through AssetLoader with exact hash checks.
+Eight owned bitmap buffers and cropped views render under the screen-space
+stage. LOCATION+OFFSET anchors pass through the actual map transform; the
+explicit `screen-pixel-fixed` policy moves anchors with uniform positive camera
+zoom while keeping bitmap pixels unscaled. Async map/font replacement retains
+only matching incoming-session events and disposes superseded resources.
+
+A full Source client launch exposed a shared Sprite load race: an initial load
+could finish after a newer pose load superseded it, leaving Scene attachment
+with no ready artwork. [Sprite readiness](../@openarcanum/agate/src/client/Sprite.ts)
+now follows the latest versioned load before
+[Scene](../@openarcanum/agate/src/client/Scene.ts) reads its type or attaches it.
+NPC pose updates await the initial load and then consume the latest pose;
+current-load failure rejects all waiters even when older pixels remain cached.
+Five [owned Scene/Sprite regressions](../@openarcanum/agate/tests/sprite-scene-readiness.test.cts)
+cover shared loading, replacement ordering, queued NPC poses, failure and
+allocation/map retirement. These checks supplement the activation verification
+below.
+
+Native rendering diagnostics also found unnecessary GPU submissions for floor
+art and light masks outside the viewport. The client now culls only original
+ground Tile sprites with its known geometry-preserving callback; custom render
+hooks, masks and expanded effects keep ordinary drawing. Camera transforms and
+artwork bounds are checked each frame, and map retirement restores the prior
+culling flags. Picking, object state and depth order remain independent.
+LightLayer likewise skips only finite, strictly offscreen mask bounds, retaining
+its final ambient-buffer parity. These are rendering optimizations; Source
+identity and population checks are unchanged.
+
+The closed [clock2 primary batch](../local-data/research/lukan-encounter-2026-10-21/text-bubble-clock-attempt2/exports/report.json)
+retains GameLib402580 → 52DFA0 (`timeGetTime`) → Map40EE20 → text-bubble4D5EB0,
+plus main401560/menu541590 loop and pause45B320/45B340 bodies. The presentation
+DWORD739E60 is separate from the paused 8× TimeEvent clock. Elapsed52DFC0 is
+`min(u32(end-start),0x7fffffff)`; expiry is strictly greater than duration.
+The client deliberately uses `floor(performance.now()) >>> 0` at receipt and
+every render, including authority pause. Receipt-origin age and network-delay
+handling are explicit modern MMO policy, not original arrival/timing parity.
+
+The declared Source4 scene is
+`local-data/workshops/source-lukan-talk-attempt4/data`. Its
+[optional socket witness](../@openarcanum/agate/tests/authority-source-lukan-floating-speech.test.cts)
+uses `OPENARCANUM_SOURCE_LUKAN_FLOATING_SPEECH=1`: natural persuasion rewards
+set local flag8, then ordinary Talk branches through SCR1041 entry0 to Float400.
+For the actual desktop launch, leave `OPENARCANUM_MODULE` unset, select that
+path with `OPENARCANUM_DATA_PATH`, set `OPENARCANUM_DEVELOPMENT_MAP=Arcanum1-024-fixed`
+and `OPENARCANUM_SCRIPT_MANIFEST=local-data/workshops/source-lukan-talk-attempt4/data/scripts/arcanum/manifest.json`,
+then use `node scripts/with-local-tmp.mts node scripts/electron-launch.cts --source-pc-walk`.
+The scene retains the separately authored nearby PC map entry and unchanged
+original NPC records; it does not prove arrival from the retail start location.
+
+The earlier [closed activation receipt](../local-data/test-results/2026-10-21-floating-speech-activation/attempt1/verification.json)
+used schema54/rules76 and predates queued speech turns. It records **164 focused cases in 13 fresh processes**, a complete TS7 build of
+**1,490 authored files, 2,399 retail scripts and 12 owned scripts**, and the
+actual Electron/WebGL checks. Owned floor fixtures retain the full framebuffer,
+picking, pan/zoom, overhang and fallback behavior while reducing batch submissions
+from 29 to 4. Fourteen owned light-mask cases check exact pixels and render-pass
+counts, including Dark ordering and viewport tangencies.
+
+That earlier Source4 native-input run completed in 95.961 seconds with no
+application errors or failed requests. Its natural reward route saved GF1015,
+LF8 and LF11, then the next Talk displayed original Float400 through the real
+server, channel, client allocation and Font229 bitmap renderer. A captured
+1280×900 PNG contains the visible bubble; the bubble subsequently expired at
+6,210 ms while authority remained paused. Startup counted 16,137 floor sprites,
+with 15,399 culled and all retaining their visibility/renderability flags.
+The supervisor verified all 27,283 staged files, eight protected public save
+files, built products and owned-process cleanup. These are finite correctness
+checks under software rendering, not a hardware performance measurement or
+matched original-game pixel oracle.
+
+Client mods that change floor geometry during rendering should attach their
+callback to a common ancestor of that floor artwork. The unknown callback then
+keeps ordinary drawing for that branch.
+
+The [queued-turn socket witness](../@openarcanum/agate/tests/authority-source-lukan-speech-turn.test.cts)
+uses `OPENARCANUM_SOURCE_LUKAN_SPEECH_TURN=1` on the same declared Source scene.
+Its current natural-route check earns the actual persuasion rewards, moves the
+PC through the public Move command, and publishes Float400 before the first
+queued turn octant. Both sockets check snapshot-before-line delivery and
+intermediate/final directions. The Source fault is injected during queued-turn request staging, and explicit
+queue undo/retry checks that state before a drain step rotates the word. Kernel
+tests separately cover step undo; a Source drain fault after a rotated-word/light
+update remains a separate witness.
+
+Current checkpoints require **schema55/rules77**, with **Protocol 19**.
+The witness pauses and saves an active goal53, restores it in the same and a
+fresh server, then completes its remaining octants through accepted Server clock
+ingress. A completed-state fresh restore retains the final direction. Saved
+words, frames, targets/deadlines and animation-event accounting restore without Float400
+replay or reward regrant. PC movement must still be centered and idle for these
+checkpoints. Controlled clock ingress in that authority fixture is separate
+from natural-wall-clock native UI observation.
+
+The accepted natural-input UI scenario uses actual canvas movement to force
+the three adjacent directions `6 → 5 → 4 → 3` after the immediate Float. It
+observes coherent intermediate on-screen turns without replacing the bubble's
+bitmap or local receipt timestamp. A coherent main-stage Font229 bubble is
+visible during public Pause at the current pose; local expiry then occurs
+while the actual world pose and animation clocks remain frozen. After public
+Resume, an independent coherent main-stage Sprite draw reaches the final
+target with speech inactive and no replay.
+
+This native run closes in 159.443 seconds. The screenshot request age is
+5,942 ms; its asynchronous completion read is 6,424 ms. Completion may follow
+normal local expiry. The 1280×900 PNG visibly contains the paused text, while
+the independent Main-frame observation supplies coherent paused-draw evidence.
+The strict expiry check observes 6,576 ms. The observer detaches with no errors,
+and the supervisor confirms unchanged staged assets, protected saves, built
+products and owned-process cleanup. No renderer errors or failed asset
+requests are reported.
+
+The paused pose is already at the target in this UI run
+(`pausedIncomplete=false`). That comparison does not inspect the private
+active queue. The Source authority witness above supplies active-goal pause
+and Save/Load evidence; natural-wall-clock UI observation supplies separate
+packet, rendering and presentation-lifetime evidence.
+
+The experimental Source PC-motion policy admits the existing native Healing
+Salve Use while centered, idle and already within its verified range. The
+[Source compatibility check](../@openarcanum/agate/tests/authority-source-actor-animation-casting-clock.test.cts)
+uses the public command: it consumes the real Food item, retains the pending
+Salve while Lukan queues a turn, freezes both during pause, applies one Heal and
+completes both queues. Consumption and force-removal join the retained genuine
+item-lifecycle coordinator. No PC item approach or broader item-use profile is
+granted.
+
+The current pump commits Casting due work before draining actor-turn work.
+Casting and actor animation retain separate allocation/event stores; sharing
+the clock does not establish original global ordering for mixed deadlines or
+equal-time events. General NPC goal scheduling and broader mixed-owner behavior
+remain separate work.
+
+The current final source set passes **267 distinct focused/socket cases in
+21 files**. The 22 fresh test processes execute 275 passes, including eight
+repeated focused cases. The strict production build covers **1,495 authored
+files, 2,399 retail scripts and 12 owned scripts**; that single build also
+provides desktop compilation evidence. Owned GPU checks retain the exact
+29-to-4 ground submission comparison, all 14 light-mask cases and the existing
+bubble/pixel checks without renderer errors.
+
+The [bounded queued-turn milestone receipt](../local-data/test-results/2026-10-21-queued-actor-turns/attempt1/verification.json)
+records the final source set, focused/socket results, build, owned GPU checks
+and accepted native-input run. The native scenario uses SwiftShader and bounded
+waits; wall-clock Source responsiveness in that software renderer is neither
+an original-game timing oracle nor a performance result. The earlier rendered
+Source4 receipt remains historical. Audio, broader text/effect/macro/PC-speaker profiles,
+DLG `FL` and active heartbeat/death combat remain unimplemented or separately
+gated. The opt-in [Source SCR74 departure host](ORIGINAL_NPC_QUEUED_MOVEMENT.md#opt-in-source-scr74-host)
+passes the natural public dialogue229 departure through unchanged 1041, the full
+24-tile route, late rollback/retry and completed same/fresh Save/Load. A separate
+real scheduled-SCR probe passes candidate-clock ordering and finite host
+refusals. The [scripted-run receipt](../local-data/test-results/2026-10-23-source-scripted-run/attempt1/verification.json)
+records 372 cases across 28 files and the complete production build. This uses a
+Source variant without the owned Float declaration; combining the two NPC word
+writers remains unsupported. No matched original pixel oracle, real-time
+responsiveness or complete Lukan encounter is claimed here.

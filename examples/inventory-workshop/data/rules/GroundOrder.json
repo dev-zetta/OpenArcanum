@@ -1,0 +1,9 @@
+{
+  "format": "openarcanum-owned-ground-order",
+  "version": 1,
+  "items": [
+    "Inventory workshop/Sector/0/0/Generic/owned-workshop-pebble.json",
+    "Inventory workshop/Sector/0/0/Generic/owned-workshop-second-pebble.json",
+    "Inventory workshop/Sector/0/0/Generic/owned-workshop-ballast.json"
+  ]
+}

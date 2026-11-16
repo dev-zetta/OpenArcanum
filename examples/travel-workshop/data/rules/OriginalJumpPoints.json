@@ -1,0 +1,30 @@
+{
+  "format": "openarcanum-original-jump-points",
+  "version": 1,
+  "profile": "native-map-jmp-v1",
+  "mapList": {
+    "path": "source/jumps/MapList.mes",
+    "sourceEntry": "rules/MapList.mes",
+    "sha256": "6788ddc0918183a48339fcb7f44aca9b0f6911d37d4affa14cb1948586aacd13"
+  },
+  "maps": [
+    {
+      "mapId": "Travel camp",
+      "mapListKey": 5000,
+      "jumps": {
+        "path": "source/jumps/1/map.jmp",
+        "sourceEntry": "maps/Travel camp/map.jmp",
+        "sha256": "b20f47065c42db38e0387c034df3d4aa8c6a7933aef2555c147d73fc8e783130"
+      }
+    },
+    {
+      "mapId": "Travel expedition",
+      "mapListKey": 5001,
+      "jumps": {
+        "path": "source/jumps/2/map.jmp",
+        "sourceEntry": "maps/Travel expedition/map.jmp",
+        "sha256": "c79db88eb3e3f77b4fa882e66f4f0a8251dc56d29f183dbc1ef9527f8f0d5ac5"
+      }
+    }
+  ]
+}

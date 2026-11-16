@@ -21,6 +21,40 @@ test('absent recipe declaration requires no source reader or content capability'
   assert.equal(await api.loadOriginalInventoryRecipes(null, undefined as unknown as OriginalInventoryRecipeReader), null)
   assert.equal(await api.loadOriginalInventoryRecipes(undefined, undefined as unknown as OriginalInventoryRecipeReader), null)
 })
+test('version2 admits explicit byte-backed birth-only templates without adding them to recipe5',async()=>{
+  const f=fixture(),original=await f.load();f.addNewspaper();const content=await f.load()
+  assert.equal(content.templates.length,40);assert.equal(api.originalInventoryRecipeTemplate(content,14064).prototypeId,14084)
+  assert.deepEqual(content.recipes,original.recipes);assert.notEqual(content.identity,original.identity)
+  assert.equal(content.recipes[0]!.entries.some(row=>row.prototype===14064),false)
+})
+test('birth-only selection cannot reuse stock IDs, omit declarations, forge templates or relax null attachments',async()=>{
+  for(const kind of ['stock','missing','duplicate','version1','scripts']as const){
+    const f=fixture();f.addNewspaper()
+    if(kind==='stock')f.descriptor.birthOnlyPrototypes=[10057]
+    if(kind==='missing')f.descriptor.birthOnlyPrototypes=[]
+    if(kind==='duplicate')f.descriptor.birthOnlyPrototypes=[14064,14064]
+    if(kind==='version1')f.descriptor.version=1
+    if(kind==='scripts')f.replacePrototype(14064,record=>{const bytes=Buffer.alloc(12);bytes.writeInt32LE(77,8);record.fields.SCRIPTS_IDX={kind:'sparse-array',elementSize:12,serializedBitsetId:1,mask:[1,0],entries:[{slot:0,bytes:bytes.toString('hex'),value:bytes.toString('hex')}]}})
+    await assert.rejects(f.load())
+  }
+})
+test('version3 preserves byte-backed birth-only script headers including explicit nil slots and counters',async()=>{
+  const f=fixture();f.addNewspaper();f.descriptor.version=3
+  f.replacePrototype(14064,record=>{const active=Buffer.alloc(12),empty=Buffer.alloc(12)
+    active.writeUInt32LE(0x80000001);active.set([2,3,4,5],4);active.writeInt32LE(77,8)
+    empty.writeUInt32LE(7);empty.set([9,8,7,6],4)
+    record.fields.SCRIPTS_IDX={kind:'sparse-array',elementSize:12,serializedBitsetId:1,mask:[(1<<1)|(1<<19),0],entries:[{slot:1,bytes:active.toString('hex'),value:active.toString('hex')},{slot:19,bytes:empty.toString('hex'),value:empty.toString('hex')}]}
+  })
+  const content=await f.load(),template=api.originalInventoryRecipeTemplate(content,14064)
+  assert.equal(template.attachmentProof.kind,'native-array')
+  assert.deepEqual(template.slots,{'1':{scriptId:'arcanum:77',flags:0x80000001,counters:[2,3,4,5]},'19':{scriptId:null,flags:7,counters:[9,8,7,6]}})
+  assert.deepEqual(template.fields.SCRIPTS_IDX,f.records.get(14064)!.fields.SCRIPTS_IDX)
+  assert.equal(template.attachmentProof.sourceSpan,template.sourceRecord.fieldSpans.SCRIPTS_IDX)
+  assert.ok(Object.isFrozen(template.slots['1']!.counters))
+  // The explicit profile does not broaden the stock recipe's attachment policy.
+  f.replacePrototype(10057,record=>{record.fields.SCRIPTS_IDX=template.fields.SCRIPTS_IDX})
+  await assert.rejects(f.load(),/null script attachments/)
+})
 test('full selected recipe preserves46ordered entries,39byte-backed templates and both complete MES sources', async () => {
   const f = fixture(), baseline = structuredClone(f.descriptor), content = await f.load(), recipe = api.originalInventoryRecipe(content, 5)
   assert.equal(content.source.rows.length, 123); assert.equal(content.source.text, f.sourceText); assert.equal(content.buySource.text, f.buyText)

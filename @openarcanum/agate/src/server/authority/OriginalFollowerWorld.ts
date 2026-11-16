@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { probeOriginalFollowerNear, OriginalNearUnsupportedError, type OriginalNearObject, type OriginalNearPortalPermission } from './OriginalFollowerNear'
+import { probeOriginalFollowerNear, orderOriginalNearObjects, OriginalNearUnsupportedError, type OriginalNearObject, type OriginalNearPortalPermission } from './OriginalFollowerNear'
 import { integer, record, position, type AuthorityEntity, type AuthorityMap, type Position, type Flags } from './AuthorityTypes'
 import type { OriginalFollowerServices } from './AuthorityAi'
 
@@ -46,6 +46,10 @@ interface Services {
   canOpen(actor: AuthorityEntity): boolean
   sourceOffset(entity: AuthorityEntity): Position | null
   portalPermission(actor: AuthorityEntity, portal: AuthorityEntity, rotation: number): OriginalNearPortalPermission
+  /** An already-maintained COMPLETE physical bucket, including rows excluded
+   * later by the native query. Null explicitly selects the existing modern
+   * loading policy; a failed admitted query must throw, never fall back. */
+  loadedObjectsAt?(location: Position): readonly AuthorityEntity[] | null
 }
 
 /** Runtime ECS insertion history is retained as the stable tie break. Native
@@ -53,6 +57,25 @@ interface Services {
  * reviewed raw key/insertion rules are applied inside the Near kernel. */
 export function createOriginalFollowerWorld(map: AuthorityMap, services: Services): OriginalFollowerServices {
   const id = (entity: AuthorityEntity) => entity.base.type === 'Pc' && entity.id === '0' ? entity.id : entity.sourcePath
+  const project = (entity: AuthorityEntity): OriginalNearObject => {
+    const type = TYPES.indexOf(entity.base.type === 'KeyRing' ? 'Keyring' : entity.base.type)
+    if (type < 0) return unsupported(id(entity), 'unreviewed original object type')
+    const offset = services.sourceOffset(entity) ?? (entity.base.offset ? [entity.base.offset.x, entity.base.offset.y] as Position : null)
+    if (!offset || !offset.every(integer)) return unsupported(id(entity), 'missing exact screen offset')
+    let baseFlags = bits(entity.base.flags, BASE_FLAGS, id(entity))
+    if (typeof entity.scriptOff === 'boolean') baseFlags = (entity.scriptOff ? baseFlags | 2 : baseFlags & ~2) >>> 0
+    let dead: boolean | undefined
+    if (type === 15 || type === 16) {
+      if (entity.combatLife) dead = entity.combatLife === 'dead'
+      else if (entity.base.health?.damage === 0) dead = false
+      // Positive HP_DAMAGE requires reviewed effective max HP/life state.
+      // Leave absent so the kernel rejects it only if this critter is tested.
+    }
+    return { id: id(entity), type, baseFlags, spellFlags: entity.spell ? bits(entity.spell.flags, SPELL_FLAGS, id(entity)) : 0,
+      screenOffset: offset, currentArtId: entity.visual?.getCurrent().rawId ?? null,
+      ...(type === 3 ? { sceneryFlags: bits(entity.scenery?.flags, SCENERY_FLAGS, id(entity)) } : {}),
+      ...(type === 15 || type === 16 ? { dead } : {}), ...(type === 1 ? { portalOpen: entity.portalOpen } : {}) }
+  }
   const objectsAt = (location: Position): OriginalNearObject[] => {
     const tile = map.getTile(...location), rows: OriginalNearObject[] = []
     if (!tile) return unsupported(null, 'Near edge has no loaded original tile')
@@ -60,36 +83,34 @@ export function createOriginalFollowerWorld(map: AuthorityMap, services: Service
       if (entity.map !== map || entity.base.location.x !== location[0] || entity.base.location.y !== location[1]) continue
       const bucket = tile[entity.base.type]
       if (!bucket || typeof bucket !== 'object' || bucket[entity.id] !== entity) continue
-      const type = TYPES.indexOf(entity.base.type === 'KeyRing' ? 'Keyring' : entity.base.type)
-      if (type < 0) return unsupported(id(entity), 'unreviewed original object type')
-      const offset = services.sourceOffset(entity) ?? (entity.base.offset ? [entity.base.offset.x, entity.base.offset.y] as Position : null)
-      if (!offset || !offset.every(integer)) return unsupported(id(entity), 'missing exact screen offset')
-      let baseFlags = bits(entity.base.flags, BASE_FLAGS, id(entity))
-      if (typeof entity.scriptOff === 'boolean') baseFlags = entity.scriptOff ? baseFlags | 2 : baseFlags & ~2
-      let dead: boolean | undefined
-      if (type === 15 || type === 16) {
-        if (entity.combatLife) dead = entity.combatLife === 'dead'
-        else if (entity.base.health?.damage === 0) dead = false
-        // Positive HP_DAMAGE requires reviewed effective max HP/life state.
-        // Leave absent so the kernel rejects it only if this critter is tested.
-      }
-      rows.push({ id: id(entity), type, baseFlags, spellFlags: entity.spell ? bits(entity.spell.flags, SPELL_FLAGS, id(entity)) : 0,
-        screenOffset: offset, currentArtId: entity.visual?.getCurrent().rawId ?? null,
-        ...(type === 3 ? { sceneryFlags: bits(entity.scenery?.flags, SCENERY_FLAGS, id(entity)) } : {}),
-        ...(type === 15 || type === 16 ? { dead } : {}), ...(type === 1 ? { portalOpen: entity.portalOpen } : {}) })
+      rows.push(project(entity))
     }
     return rows
   }
   return { nearProbe(actor, leader, direction, workingLocation) {
     if (actor.map !== map || leader.map !== map || !actor.critter || !actor.spell) return unsupported(id(actor), 'unreviewed actor/leader world or components')
     const visual = actor.visual?.getCurrent()
-    // Reviewed actors are ordinary Critter ART; monster size/polymorph require
-    // a separate source capability. Polymorphed flags are still honored below.
-    if (visual?.type !== 'Critter') return unsupported(id(actor), 'unreviewed canJump body family')
+    // Native45F570 accepts family2, or selected familyC monsters. FamilyD
+    // UniqueNpc returns false before the monster selector, even for a human
+    // appearance. Keep unsupported monster branches explicit.
+    const canJump = visual?.type === 'Critter' ? true : visual?.type === 'UniqueNpc' &&
+      integer(visual.rawId) && visual.rawId >= 0 && visual.rawId <= 0xffffffff && visual.rawId >>> 28 === 13 ? false :
+      unsupported(id(actor), 'unreviewed canJump body family')
     return probeOriginalFollowerNear({ id: id(actor), location: workingLocation ?? position(actor), spellFlags: bits(actor.spell.flags, SPELL_FLAGS, id(actor)),
-      canOpen: services.canOpen(actor), canJump: true }, { id: id(leader), location: position(leader) }, direction, {
+      canOpen: services.canOpen(actor), canJump }, { id: id(leader), location: position(leader) }, direction, {
       inBounds: point => point.every(integer) && point[0] >= 0 && point[1] >= 0 && point[0] < map.width * 64 && point[1] < map.height * 64,
       targetTileBlocked: point => originalNearTargetTileBlocked(map.getTile(...point)), objectsAt,
+      ...(services.loadedObjectsAt ? {loadedObjectsAt: (location: Position) => {
+        const bucket = services.loadedObjectsAt!(location)
+        if (bucket === null) return orderOriginalNearObjects(objectsAt(location))
+        return bucket.map(entity => {
+          if (entity.map !== map || map.entityManager.entities.get(entity.id) !== entity ||
+            entity.base.location.x !== location[0] || entity.base.location.y !== location[1]) {
+            return unsupported(id(entity), 'maintained loaded bucket has a foreign or moved allocation')
+          }
+          return project(entity)
+        })
+      }} : {}),
       portalPermission: (_actor, portal, rotation) => {
         const entity = [...map.entityManager.entities.values()].find(entity => id(entity) === portal.id)
         return entity ? services.portalPermission(actor, entity, rotation) : 'unsupported'

@@ -25,6 +25,18 @@
           0
         ]
       }
+    },
+    "Inventory workshop/Sector/0/0/Scenery/owned-workshop-pile-builder.json": {
+      "1": {
+        "scriptId": "lifecycle:pile-builder",
+        "flags": 0,
+        "counters": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
     }
   }
 }

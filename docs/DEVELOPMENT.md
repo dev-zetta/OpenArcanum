@@ -31,9 +31,420 @@ an allocation failure before increasing limits or rerunning a stalled job.
 These limits do not change the already-running ChatGPT desktop application's
 environment or memory settings.
 
-Current worlds use protocol 7 and checkpoint schema 29 / rules v36. Original
-followers retain AI state 6; authored AI retains state 4. Earlier receipts and
-version references below belong to their dated source trees.
+The desktop's local authority child discards inherited Node preload and debug
+options. It passes a trusted heap limit explicitly: at most 2 GiB, retaining
+any smaller numeric limit from the parent. Local scratch variables and Linux
+data/core limits are inherited separately. The child-process regression checks
+the real child's reported heap limit, temporary directory and OS limits without
+allocating a large buffer.
+
+For focused allocation-failure diagnostics, lower the limits to a 512 MiB Node
+heap and 1 GiB data size, run one test file or named case with a short timeout,
+and inspect its local log before continuing. Avoid direct equality assertions
+on linked ECS objects: an incorrect identity assertion can exhaust memory
+while formatting its diagnostic. Use `assert.ok(actual === expected, message)`
+for references and bounded scalar projections for structural comparisons.
+
+Current versions are declared in [AuthorityProtocol](../@openarcanum/agate/src/shared/AuthorityProtocol.ts),
+[CheckpointStore](../@openarcanum/agate/src/server/authority/CheckpointStore.ts)
+and [ContentIdentity](../@openarcanum/agate/src/server/authority/ContentIdentity.ts).
+Version references in dated receipts below belong to those source trees.
+
+## TypeScript projects and script builds
+
+The engine declaration project is composite and retains strict checking.
+The legacy test project references its generated declarations, built by
+`npm run build:types` before test checking. This keeps the test project's
+compatibility options from rechecking engine source with different null and
+inference semantics. Engine source continues to pass its own strict TS7 check.
+
+Script compilation validates each bundled module using a temporary require
+parent and releases the entry it loaded. Only plain metadata and content hashes
+remain in the candidate manifest. Reusing a single parent retained modules
+through both its child list and Node's module cache, exhausting the bounded
+heap while compiling the complete retail collection. Existing caller-owned
+cache entries retain their original lifetime.
+
+The owned `ember-electron/game-script-build-memory.test.cts` regression compiles
+24 large modules in a child with a 64 MiB heap, verifies source and output
+hashes, and removes its local fixture afterward. Run it after building the
+engine and SDK, in a fresh process under the focused limits above. Ordinary
+builds regenerate compiled output and preserve editable TypeScript sources.
+
+## Entity allocation lifetimes
+
+`Manager.captureEntityAllocation(entity)` returns a frozen lease with
+`isCurrent()`. Capture it while the exact entity is registered, then check it
+before using a retained reference. The same pooled JavaScript object and stable
+entity ID can later belong to another allocation; the old lease stays false.
+Foreign, unregistered and directly acquired pool objects cannot mint leases.
+This contract covers acquisition and release through Manager's lifecycle APIs;
+direct mutation of the exposed object pool is outside that contract.
+
+Removal revokes the token before component/removal observers run. Failed
+creation and staged disposal revoke it too. Registration rollback removes
+membership without releasing the allocation; publication, map movement and
+restoring an already retained entity do not replace its token. A lease contains
+weak references and an opaque lifetime token, with no strong capture of the
+entity or Manager. Source-reference guards and reviewed unlisted inventory
+items/owners now check these leases alongside their original field proofs.
+These modern lifetimes are separate from original native handles and do not
+grant script, inventory or spatial-query permissions.
+
+Weak-reference construction and lookup keep their targets alive until the end
+of the current JavaScript job. Tests that create many disposable worlds through
+already resolved promises need a real job boundary between cases, such as an
+`afterEach` hook awaiting `setImmediate`. The reference and ownership tests use
+this boundary; they do not rely on forced collection or weaken lifetime checks.
+
+## Owned ground membership and ordering
+
+The optional [owned ground-order profile](OWNED_GROUND_ORDER.md) binds the
+workshop's two loose Generic stones and its initially container-held ballast.
+Declared items can share a tile. Dropping A then B produces `[A, B]`; picking
+up and redropping A produces `[B, A]` without changing its identity or pose.
+Loaded tile membership and sector Find attachment order are separate saved
+state, committed with ownership and exact tile/sector collections.
+
+Checkpoint schema 33 / rules v47 stores `groundOrder` explicitly, or null for
+worlds without the rule. Same/fresh restoration preserves ordered buckets;
+ground destruction retains its filtered node, while held destruction creates
+no floor node. Nonzero source offsets restore through the same transaction.
+The default undeclared-world policy remains one ground item per tile. This
+owned slice does not admit native world membership or Near parity; native
+bootstrap, save overlays and reference-induced sector loads remain explicit
+[source-proof obligations](ORIGINAL_GROUND_QUERIES.md#remaining-fresh-save-and-bootstrap-admission).
+
+## Native workshop verification
+
+The earlier schema 32 / rules v46
+[Container integration receipt](ORIGINAL_JUNK_PILES.md#verification) passes
+the production build, 3,271 Node tests, 133 focused cases and the full native
+workshop, including exact source-color pixels and checkpoint rewind/replay.
+
+On this host, a fresh Electron window reproduces animation-frame delivery
+stopping under Xvfb. The verified virtual-display command uses an explicit
+frame-rate switch; ordinary application defaults remain unchanged. With
+`xvfb-run` available on `PATH`, run:
+
+```sh
+node scripts/with-local-tmp.mts xvfb-run -a -s '-screen 0 1280x1024x24' \
+  node scripts/workshop-launch.cts --smoke-game --show --disable-frame-rate-limit
+```
+
+Add `--smoke-container-only` for the labelled focused Container diagnostic.
+Full acceptance also requires the earlier inventory, key, quest, character and
+recycler scenarios. Pixel witnesses read the actual stage: extracting a live
+Sprite changes its render group in the installed Pixi version and can retain
+a stale cached batch transform. The Container witness compares source colors
+with the sprite present and briefly hidden, restoring visibility synchronously.
+Project-local scratch and the existing memory limits apply to every run.
+
+## Ordinary original shop entry
+
+The [shop-entry witness](ORIGINAL_SHOP_ENTRY.md) passes the real Electron client
+and authenticated local TCP authority/observer path: ordinary door Use and
+movement into Gaylin's shop, automatic roof uncovering, original Talk/Barter,
+buying for 24 Gold, selling for 5 and UI Close/Save/Load. It retains the same NPC
+and wine, PC 381 Gold, merchant 1,162 Gold and 27 stock items. The NPC's full
+source RGBA and three actual stage colors match before and after load. Normal
+50 ms authority ticks dispatch near AI;
+private script/AI fault surfaces remain healthy. Observer Buy and Sell are
+forbidden and no private capabilities appear in public snapshots.
+
+Two client regressions are fixed: map presentation reset now republishes an
+identical speaker roster, and a pending Talk survives an intervening mutation
+that still carries a strictly older command. Fresh private ACK revisions and
+player/world/session identity checks remain mandatory; no action is retried.
+
+All 69 related dialogue/travel/restore tests and strict TS7/production builds pass
+for 819 authored files, 2,399 original scripts and eight owned modules. The final
+native run records zero application errors and failed requests, clean child
+host/client teardown and unchanged hashes for all 65,486 inputs. The 18,764 data
+files are separate physical copies under the fresh private run directory;
+reference data and earlier receipts remain unchanged. Root visually inspected
+the outdoor, interior and restored frames. The preceding full 2,897-test and
+130-case/1,149-assertion UI baseline below was not rerun for these client fixes.
+
+Receipt: `local-data/test-results/2026-10-17-shop-entry/run15/verification.json`,
+SHA-256 `ae5ba32c1661d52290f108e861c1016b95e3cd53944342ece1d12eef847aeab1`.
+This uses renderer evaluation (`nativeInput:false`) and a labelled CURRENT
+checkpoint changing only actor.location to an outdoor approach point. It does
+not establish a walk from spawn, OS input, Wine parity or arbitrary campaign
+trade. The exact source door has empty Unlock3/Use1 slots; general scripted
+opening and closing still need the work described in the linked source audit.
+
+## Original merchant selling
+
+The owner can sell reviewed whole Food, Generic and Written items through
+private, direction-specific one-use offers. The actual source buy-list loader
+binds the complete 42-token Herbalist row to 12 exact shared recipe PRO references
+and 30 additional pristine source-only PRO/facts records. All gameplay fields
+match their independently hashed current counterparts; eight storage-byte
+differences retain only the previously reviewed serialization normalization.
+These records grant no runtime item-birth or ART permission. Requiring nonnull
+PRO bytes is an explicit stricter intake policy than the native null-accepting
+prototype validator.
+
+Native eligibility follows raw worth, destroyed ART, training, BuyObject17,
+buyer source/substitute list and final Fence/Stolen checks in order. The
+reviewed merchant's native slot 17 is proved empty both in the candidate and
+live engine. Current and preflight source proofs reject any replacement.
+Seller pricing captures worth before eligibility and reads Haggle, retail and
+HP afterward. Positive quotes are capped to actual merchant Gold; payment 0
+remains a valid sale and invokes neither Gold nor trade reaction. Ordinary
+settlement retains the captured offer through goods hooks, reads fresh worth
+before payment, pays merchant→PC, and identifies the sold item last.
+Conserving payer checks and signed-overflow rejection are explicit modern
+authority policies. See [source order and boundaries](ORIGINAL_MERCHANT_SALE.md).
+
+The current-source witness uses the unchanged 191-row Gaylin dialogue and an
+actually offered Barter response. Buying the exact wine costs 24; selling that
+same allocation returns 5, independently derived from native source fields and
+the plain social/progression ledger. Gold changes 400→376→381 for the PC and
+1143→1167→1162 for the merchant; total 1,543 is conserved. The sold bottle returns
+to stock, retaining its original identity, pose, source inventory ART and
+identification. PC 120-cell/Container 960-cell placement, carrying weight, private
+observer boundaries, replay/spent-token rejection, exact full checkpoint rewind
+and separate-process fresh restoration pass. The old v40 save rejects without
+being rewritten.
+
+Private original-data receipt root:
+`local-data/research/original-merchant-sale-2026-10-17/current-source/runs/run1/`.
+
+| Receipt | SHA-256 |
+| --- | --- |
+| `manifest.json` | `af2b095420c0b49a56ed5660ab3db79adba8cc47f41b254a73cc313087e7f775` |
+| `sale/run1/report.json` | `833984aeab80df1086d23ca817cabaec1c1459c763f8d7413c46ff9bfb5ab316` |
+| `restore/run1/report.json` | `2c4afab6b234b939e8bc1dcced94ebcb8a1412ab843611a7490d8437983f252f` |
+
+Each phase loads exactly one world and stops it before rechecking all 377 runtime
+inputs, both 174-file original closures, 14 deliberate absences, additional PRO
+inputs, helpers and primary evidence. The source setup changes only actor
+position through the current checkpoint validators to stand near the normally
+born NPC. These are actual source command/service checks on socket facades;
+walking, near physical AI, native TCP/interior rendering and Wine parity remain
+unverified.
+
+Strict TS7 and production builds pass for 819 authored files, all 2,399 retail
+scripts and eight owned modules. Focused checks pass 11 authoritative sale
+cases, 78 private client/transport cases and 32 source inventory-host cases,
+alongside eligibility, arithmetic, buy-content and settlement-kernel checks.
+The complete Node suite passes all 2,897 tests, without failures, cancellations,
+skips or TODOs, in 12:20.75 at peak RSS 3,121,320 KiB. Rendered Electron regression
+passes 130 cases / 1,149 assertions, including four new Sell-control cases, with
+no recorded application errors or failed requests and a stopped child host.
+The production UI bundle is restored afterward. The actual native Electron
+inventory-workshop gameplay/checkpoint loop passes in 2:12.09, also without
+application errors or failed requests and with its child host stopped. That
+loop uses renderer evaluation (`nativeInput:false`), without an OS-input or
+original interior merchant claim.
+
+After all runs, all 13,284 non-Markdown source/fixture hashes match, along with
+the 377 runtime inputs, 174 data inputs, 174 source inputs, 14 deliberate absences,
+60 current/pristine additional PRO inputs and 36 pinned primary evidence files.
+The source worlds and both Electron hosts stop before final closure checking.
+The final private receipt is
+`local-data/test-results/2026-10-17-merchant-sale/verification.json`, SHA-256
+`626c41aa34cd0a9338e9792caf2f9c3b7568af6394fe42519258dd1cffc1f1cb`.
+Earlier failed attempts remain preserved. Memory limits are unchanged; scratch
+and logs remain in the project-local directories.
+
+## Original merchant purchases (protocol 10 receipt)
+
+The owner can buy reviewed Food, Generic and Written stock through a private
+one-use offer. The authority checks the exact current lease, source instance,
+placement, price and available Gold before running hooks. Native whole-item
+transfer, conserving payment at the captured offered price and trade reaction
+share one script draft. Worth is reread after goods and before Gold hooks for
+the reaction calculation. Pending Haggle training and reaction changes affect
+new offers; the ordinary native goods branch retains its offered price. The
+separate native flag0x10 reprice branch skips goods transfer and is outside this
+driver. A legitimate transfer veto commits preceding
+permitted hook effects without payment; faults roll back delivery, payment,
+script state and RNG together.
+
+Successful delivery retains the original item allocation, source fields, held
+location and offsets. PC grid placement and carrying weight use reviewed source
+metadata and the real current inventory. Replacement leases and offers stay
+private and are absent from checkpoints. A postcommit publication failure
+retires the unpublished lease and reports that the purchase committed, allowing
+the owner to refresh inventory without replaying settlement. Selling, stack
+splitting, equipment purchases and arbitrary campaign stock remain unfinished.
+See [barter](BARTER.md) for the recovered order and supported boundaries.
+
+The corrected-tree source witness runs the complete 191-row Gaylin dialogue and an
+actually offered Barter response, then buys the existing source wine bottle
+(prototype 10113 / NAME 3608). Independent native arithmetic produces price 24:
+the PC's real Gold changes 400→376 and the merchant's 1,143→1,167. Exact source
+allocation, retained held pose, identification, native 120-cell PC placement,
+carrying weight and 26 remaining stock rows are checked. Observer, replay and
+spent-offer commands reject; rewind followed by the same gameplay commands
+reproduces the full checkpoint, including RNG and saved native22 deadline.
+A separate fresh process restores that checkpoint exactly and proves that old
+lease/offer capabilities do not revive. Both worlds stop; all 373 implementation
+inputs and the original source closure match afterward.
+
+The private witness is
+`local-data/research/original-merchant-purchase-2026-10-16/runs/run4/`:
+manifest SHA-256 `03f722d766d1d5639e3f957becf1ce85a9eaedbcc49391fefc4dca2dd0bf6a14`,
+purchase receipt `3ae9ad57c2c0484d9c1cad835f7db5414bf65ecb42b49c0728935e360a36cedd`
+and fresh-restore receipt `483f64522ef0ad24af9d58a0c51fccd74b1a7c03aef1b546d9b33976def74ae8`.
+Its strict current-checkpoint setup changes only the PC position to stand near
+the ordinarily born merchant; this is a source gameplay/socket-facade witness,
+with no source walking, actual TCP, renderer or Wine parity claim. Failed run1
+exposed the missing production pricing-context binding; run2 completed gameplay
+but exposed a harness identification check on unsupported starter equipment.
+Both remain preserved; engine permissions were not expanded to satisfy that
+harness check. Run3 passed without price-changing goods hooks on the earlier
+tree and remains preserved. Primary assembly then exposed the separate
+no-goods reprice branch; the corrected kernel has an explicit worth capability
+and preserves captured ordinary purchase prices. Full regression/rendered
+acceptance is recorded separately.
+
+Final strict TS7 checks pass for 811 authored source/declaration files and the
+production build, including 2,399 retail and eight owned script modules. The
+corrected-tree complete Node suite passes all 2,843 tests, with no failures,
+cancellations or skips, in 11 minutes 14 seconds at peak RSS 3,013,716 KiB.
+The earlier full attempt was intentionally stopped when primary assembly
+exposed the captured-price discrepancy; its cancelled cases are not counted
+as completed verification. All eleven authority purchase cases and ten kernel
+cases pass, including a real-service permission hook changing replacement
+quotes from 88 to 65 while the delivered item still costs the captured 88.
+The rendered Electron suite passes 126 tests / 1,100 assertions, with no
+recorded application errors or failed requests and a stopped child host. The
+production UI bundle is restored afterward. The final native Electron
+inventory-workshop regression passes in 2 minutes 12 seconds, covering
+ground/container transfers, keys and doors, attributes, dialogue, progression,
+item lifecycle and checkpoints. It uses the actual renderer and local authority
+driven by renderer evaluation, with no OS-input claim. Application errors and
+failed requests are empty, and the child host stops. This does not establish
+original interior merchant or Wine parity.
+
+All 13,276 non-Markdown source/fixture hashes match after every run; all 373
+current runtime hashes and the complete original source closure are rechecked
+as well. The private final receipt is
+`local-data/test-results/2026-10-16-merchant-purchase/verification.json`
+(SHA-256 `b9ca089a1c24016e5cb5ef4ea94a47f066760a4f68acef2f254dfc0fc960f790`).
+Failed and interrupted attempts remain preserved. Diagnostic and normal memory
+limits were unchanged, and all scratch/log output used project-local storage.
+
+## Private merchant sessions and saved restock dispatch (protocol 9 receipt)
+
+Original source DLG Barter now hands its exact owner, speaker and live script
+draft to `AuthorityOriginalMerchants`. The original close, Gold sweep,
+identification, checked repair no-ops, horizontal stock arrangement and saved
+type22 scheduling commit together. Exact service references and active draft
+ownership prevent identical object IDs in another world from authorizing a
+transaction. Gold hooks are followed by final Off/party/source checks.
+
+Stock rows and merchant Gold appear only in the private reply ACK. The client
+accepts bounded, source inventory ART facts and displays an ordered read-only
+list. Exact opaque closure returns to the world without source82. Mutation,
+map/script identity, connection retirement and teardown expire private leases;
+they are absent from checkpoints. Close faults retain the token and cannot be
+reported as confirmed expiration. Buying, selling, prices and drag settlement
+remain separate work.
+
+The due adapter requires the captured complete source census and retained NPC
+universe. It uses recovered native vicinity bounds and the explicitly modern
+fixed authoritative interest region. Restore admits only captured stock timers.
+The PC's MA/TA source gate uses captured loaded-sector metadata and the reviewed
+neutral source profile; absent coverage is not replaced with an assumed zero.
+See [merchant integration](ORIGINAL_MERCHANT_OPEN.md) and
+[stock refresh boundaries](ORIGINAL_STOCK_REFRESH.md). The dated receipts below
+retain the verification limits of their earlier code.
+
+The historical protocol9/v39 acceptance restores the saved original world and repeats
+Gaylin's offered Barter reply. Its 27 private rows and exact lease survive six
+ordinary idle ticks and six native NPC callbacks. Strict checkpoint setup aligns
+every AI/script/calendar clock before the saved stock event; one ordinary tick
+then matches 47 independent source draws, resetting 27 rows and creating 29
+items plus 1,131 stock Gold. Merchant Gold remains 1,143 and PC Gold remains 400.
+All 371 current implementation hashes and original inputs match after teardown.
+The earlier first-sweep/late-rollback witness remains explicitly partial; see
+the scope and private report paths in [merchant integration](ORIGINAL_MERCHANT_OPEN.md).
+
+The rendered Electron suite passes 122 tests / 1,063 assertions, including four
+merchant lifecycle cases. Recorded application errors and failed requests are
+empty; the child host is stopped and the production UI bundle is restored.
+This is authored rendered regression coverage, not retail interior merchant or
+Wine acceptance.
+
+Final regression verification passes all 2,802 Node tests without failures,
+cancellations or skips and the full strict TS7 production build, including all
+2,399 retail and eight owned script modules. The complete Node run takes
+10 minutes 29 seconds with peak RSS 2,873,076 KiB under the normal launcher
+limits. Its initially quiet buffered output was not a hang; a conservatively
+interrupted earlier attempt is preserved separately and is not counted as a
+completed run. The isolated suspected NPC checkpoint case also passes.
+
+That production build also passes the native Electron inventory-workshop
+loop in 2 minutes 12 seconds: ground/container transfers, key and door gating,
+attributes, dialogue, progression, item lifecycle and checkpoint restoration.
+It uses actual renderer and local-authority services driven by renderer
+evaluation, with no OS-input or retail merchant parity claim. Application errors
+and failed requests are empty, and the child host stops. All 13,273 non-Markdown
+source/fixture hashes match after the full suite and native check. The final
+private receipt is
+`local-data/test-results/2026-10-16-merchant-session/verification.json`
+(SHA-256 `29a6937b25b357e37b75636e2962fc3dc86f4bbafc443b3cb0237081eba07e5f`).
+
+## Merchant repair and terrain on October 16, 2026
+
+The guarded inventory-repair kernel preserves native compaction, selective count
+rereads, parent checks and ART repair order. Its mutable drop/transfer branches
+still require source-reviewed authoritative capabilities. Original Gold births
+now retain SEC/MES terrain identity, Dynamic and Wading through same/fresh restore
+and replay; terrain drift rejects before registration. Startup-only worlds can
+declare terrain independently of stock recipes. Version2 terrain catalogs cover
+complete sectors with compact source tables and a bounded lazy witness cache.
+The generator and stock visibility kernel share an explicit server-owned
+interest-region policy; client cameras and observers add no regions.
+
+Final verification passes all 2,717 Node tests without skips/failures and the
+strict TS7 production build, including 2,399 retail and eight owned scripts.
+The refreshed current-source stock witness matches 47 independent draws, 26 items
+and 1,041 Gold, with the PC's 400 unchanged, exact rollback/replay and private
+publication. All 362 runtime hashes and 13,258 non-Markdown source/fixture files
+match. The captured sector's 4,096 tiles are all dry; authored native-byte fixtures
+verify wet Gold behavior. At that receipt, automatic restock due binding and
+merchant UI were pending. Receipt: `local-data/test-results/2026-10-16-merchant-terrain/verification.json`.
+
+## Native item publication and stock generation on October 16, 2026
+
+Protocol8 publishes source-backed Food, Generic, Written and Gold through
+per-connection disclosure history and public Base/Visual templates. Initially
+private stock stays undisclosed; known hidden, destroyed and inactive objects
+retain only their last public pose. The connection budget is 4,096 disclosed
+identities, including tombstones. A budget overflow or failed synchronous
+snapshot enqueue retires that connection and clears its history, while other
+recipients continue. Shared source faults remain errors. A larger persistent
+population needs a future resync policy.
+
+Owned replicas share the NPC/item registration and guarded world projection.
+Teardown waits for outstanding ART and scene work, destroys only owned display
+objects and removes exact pooled registrations. Shared atlas textures and static
+source adoptees remain intact.
+
+The source5 stock adapter now runs real reset, original RNG, births and held
+transfers in one authoritative draft. The current-source witness selects
+32 items and 959 Gold from its captured RNG seed, matches all 47 independent
+draws, preserves the PC's 400 Gold and verifies rollback and exact retained
+replay. All 361 implementation hashes match before and after. Automatic due
+dispatch, viewport/vicinity binding and ordinary merchant UI remain separate.
+
+Validation: all 2,669 Node tests, strict TS7 and the full production build pass.
+The original-data Linux Electron witness checks four actual born replicas,
+eight initial/offset ART and live-stage pixel comparisons, two remaining ground
+pixels, early/late observer privacy, checkpoint rewind and clean sprite/host
+teardown. Application errors and failed requests are empty; all 27,470 pinned
+inputs remain unchanged. It uses private X11/ANGLE/SwiftShader and unchanged
+512 MiB old-space / 1 GiB data limits. Static terrain/roof/ART proofs run during
+preparation, before loading the resident world. The nonzero offset is an explicit
+validated checkpoint fixture; ordinary forced drops still use zero offsets.
+This does not establish Wine parity, native pickup permission or performance.
+Receipt: `local-data/test-results/2026-10-16-native-publication/verification.json`.
 
 ## Retained native items on October 16, 2026
 
@@ -53,8 +464,8 @@ An old published restore witness cannot authorize a later world state.
 
 Publication attempts all registered contributors even if one observer fails;
 delivery errors cannot replay or roll back an already committed world.
-Retail refresh still needs creation side effects and its native viewport/vicinity
-adapter, plus rendered and Wine checks before admission. Ordinary native
+At this preceding foundation, retail refresh still needed creation side effects
+and its viewport/vicinity adapter, plus rendered and Wine checks. Ordinary native
 transfer and captured-Container Gold/grid insertion are now implemented below.
 The recipe and retained-item foundations alone do not enable merchant dialogue.
 
@@ -89,9 +500,9 @@ It proves the resulting held item is ineligible for native decay and excludes
 the basic3023 junk-pile exception verified with Ghidra `00468010`. Ground or
 other unsupported Insert21 outcomes fault until their saved decay service exists.
 This does not enable purchase UI, automatic stock refresh or general NPC inventory.
-The real-data witness remains headless. Client lifecycle currently admits fixed
-authored Generic objects; native item and Gold births still need their own replica, ART and
-visibility projection before a connected game can receive them.
+That preceding real-data witness remains headless. Its client lifecycle admitted
+fixed authored Generic objects; the separate native replica, ART and visibility
+projection is covered by the newer delivery above.
 
 Focused lifecycle, source-host and transfer verification passes 45 cases,
 including dense removal/insertion, nonzero pose preservation, native Container
@@ -690,13 +1101,16 @@ inventory metadata into a known empty list. Sprite metadata can select
 `imageExtension: "png"`; GIF remains the default. Workshop startup bypasses the
 retail GUI assets/scripts and uses the existing native interaction panels.
 
-The authored **Workshop pebble** at `(4, 7)` adds ground pickup and dropping.
-Click its artwork or choose it in **Ground items**, then **Pick up selected item**.
+The authored **Workshop pebble** A at `(4, 7)` and second loose stone B at
+`(5, 7)` support ground pickup and dropping. Click their artwork or choose a
+stone in **Ground items**, then **Pick up selected item**.
 A verified private row offers **Drop** only when the server supplies `canDrop`.
 Drop chooses the actor tile; held/container contents remain private, while the
-loose pebble has a public floor descriptor and committed sprite location.
-See [Ground items](GROUND_ITEMS.md) for the Generic-only opt-in, placement and
-original junk-pile/script/grid limitations.
+loose stones have public floor descriptors and committed sprite locations.
+The declared Generic stones and held ballast use the
+[owned ordering rule](OWNED_GROUND_ORDER.md), including shared-tile insertion
+history and exact checkpoint rewind. See [Ground items](GROUND_ITEMS.md) for
+the Generic-only opt-in, placement and original ground-behavior limitations.
 
 The **Workshop guide** at `(9, 8)` adds a conditioned conversation. Click the
 guide or select it in **Conversation**, then accept **A closer look**. Pick up
@@ -1404,8 +1818,9 @@ every selected parent in one synchronous transaction. Any unsupported item or
 write failure rejects the entire batch. Empty containers return `EMPTY_CONTAINER`.
 Success publishes one revision; its private result includes ordered `itemIds`,
 empty container `items` and the resulting actor `inventory`. Destination slots
-are allocated exactly as sequential Take would allocate them. Current checkpoints
-use document schema 6 and ownership rules v10.
+are allocated exactly as sequential Take would allocate them. That transfer
+delivery used document schema 6 and ownership rules v10; current versions are
+listed at the start of this document.
 
 Only the owner's acknowledgement carries the resulting container rows and new
 actor inventory. Public Take/Take All/Put summaries contain the container target and outcome,

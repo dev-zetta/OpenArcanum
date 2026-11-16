@@ -3,7 +3,7 @@ const { before, test } = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const os = require('node:os') as typeof import('node:os')
 const path = require('node:path') as typeof import('node:path')
-const Module = require('node:module') as typeof import('node:module')
+const Module = require('node:module') as typeof import('node:module') & {_nodeModulePaths(root:string):string[]}
 const { generate, MAP_ID, BOX_ID, TOKEN_ID, GROUND_ITEM_ID, NPC_ID, QUEST_ID } = require('../../../examples/inventory-workshop/generate.cts')
 const root = path.resolve(__dirname, '../../..'), source = path.join(root, '@openarcanum/agate/src')
 let engine
@@ -24,12 +24,14 @@ before(async () => {
   const { build } = await import('esbuild')
   const result = await build({ absWorkingDir: root,
     stdin: { contents: `export { createAuthorityServer } from './server/authority/AuthorityServer.ts';
+      export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity.ts';
+      export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol.ts';
       export { default as CharacterProgression, LEVEL_EXPERIENCE, MAX_EXPERIENCE, MAX_CHARACTER_POINTS } from './server/authority/CharacterProgression.ts';`,
       resolveDir: source, sourcefile: 'progression-tests.js' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: { '.glsl': 'text' },
   })
-  const compiled = new Module(__filename + '.bundle.cjs', module)
+  const compiled = new Module(__filename + '.bundle.cjs', module) as InstanceType<typeof Module> & {_compile(source:string,file:string):void}
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(result.outputFiles[0].text, compiled.filename)
   engine = compiled.exports
@@ -51,7 +53,7 @@ async function fixture(t: import("node:test").TestContext, modify?) {
     hosts.push(server); await server.loadWorld()
     const owner = { data: { joined: true, role: 'owner' } }
     const command = (type, extra = {}, socket = owner) => server.command(socket, {
-      version: 7, id: server.lastCommandId + 1, actorId: '0', type, ...extra,
+      version: engine.AUTHORITY_PROTOCOL_VERSION, id: server.lastCommandId + 1, actorId: '0', type, ...extra,
     })
     const finish = () => server.advanceMovement(performance.now() + 120000)
     const use = targetId => {
@@ -246,9 +248,9 @@ test('character intention has owner, exact-schema, replay, idle/pause and checkp
   assert.equal(command('character', {}, { data: { joined: true, role: 'observer' } }).code, 'FORBIDDEN')
   const first = character(), revision = server.revision
   assert.equal(command('character', { id: first.id }).code, 'REPLAYED_COMMAND')
-  assert.equal(command('pause').ok, true)
+  assert.equal((await command('pause')).ok, true)
   assert.deepEqual(character().result, initial)
-  assert.equal(command('resume').ok, true)
+  assert.equal((await command('resume')).ok, true)
   assert.equal(command('move', { target: [5, 4] }).status, 'accepted')
   assert.equal(character().code, 'BUSY')
   context.finish()
@@ -259,13 +261,13 @@ test('character intention has owner, exact-schema, replay, idle/pause and checkp
   assert.equal(server.revision > revision, true)
 })
 
-test('schema8 jointly validates XP, level, points and quest completion before any checkpoint writes', async t => {
+test('current checkpoint schema jointly validates XP, level, points and quest completion before any checkpoint writes', async t => {
   const { start } = await fixture(t)
   const context = await start(), { server, state, begin, carry, reply } = context
   begin(); reply(carry(), 'show')
   const before = state(), document = server.createCheckpoint()
-  assert.equal(document.version, 29)
-  assert.equal(document.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-v36')
+  assert.equal(document.version, 78)
+  assert.equal(document.rulesVersion, engine.CHECKPOINT_RULES_VERSION)
   assert.deepEqual(document.character, stateOf(advanced))
   for (const mutate of [
     value => { value.character.experiencePoints++ }, value => { value.character.level = 3 },

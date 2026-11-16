@@ -49,6 +49,18 @@ export default class IsoSprite extends PIXI.Sprite {
   declare _isoPositionChanged: boolean
   declare _isoBoundsChanged: boolean
   declare _isoBounds: Cube
+  private _presentationOffsetY = 0
+
+  /** Artwork displacement only. Ground contact, source offsets and depth keep
+   * their logical values (native Wading's 43DFD0 rectangle adjustment). */
+  get presentationOffsetY(): number { return this._presentationOffsetY }
+  setPresentationOffsetY(value: number): void {
+    if (!Number.isFinite(value)) throw new Error('Invalid sprite presentation offset')
+    if (value === this._presentationOffsetY) return
+    this._presentationOffsetY = value
+    this._isoPositionChanged = true
+    this._project()
+  }
 
   /**
    * @property {number} type - The const type of this object.
@@ -246,7 +258,7 @@ export default class IsoSprite extends PIXI.Sprite {
 
   _setPosition(x: number, y: number, z = 0) {
     this.x = Math.round(x)
-    this.y = Math.round(y)
+    this.y = Math.round(y) + this._presentationOffsetY
     //this.z = z
 
     this.updateDepth()

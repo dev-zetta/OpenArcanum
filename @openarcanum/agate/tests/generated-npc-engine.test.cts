@@ -1,3 +1,4 @@
+const { critterTerrain, bindClientCritterWorld, allocateClientCritter } = require('./fixtures/client-critter-frame.cts') as import('./fixtures/client-critter-frame.cjs').ClientCritterFrameFixtures
 // SPDX-License-Identifier: GPL-3.0-or-later
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const { before, test } = require('node:test') as typeof import('node:test')
@@ -9,7 +10,7 @@ before(async () => {
   const { build } = await import('esbuild'), root = path.resolve(__dirname, '../../..')
   const result = await build({ stdin: { contents: `export * from './client/ClientGeneratedNpcs';
     export {default as ClientEngine} from './client/ClientEngine';export {default as PIXI} from './client/libs/PIXI';
-    export {default as Manager} from './shared/entity/Manager';export {default as Flags} from './shared/Flags';
+    export {default as Prototype} from './shared/entity/Prototype';export {default as Manager} from './shared/entity/Manager';export {default as Flags} from './shared/Flags';
     export {default as GameMap} from './shared/map/GameMap';export {default as GameWorld} from './shared/GameWorld';
     export {default as Sector} from './shared/map/Sector';export {default as Location} from './shared/Location';`,
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-generated-npc-engine.ts' }, bundle: true,
@@ -40,11 +41,13 @@ async function fixture() {
   const seed = await manager.newEntity('owned-generator', structuredClone(raw)); seed.sourcePath = sourceId
   function makeMap(mapId: string) {
     const tiles = new Map<string, any>(), sectors = new Map<string, any>()
-    const map: any = { id: mapId, width: 2, height: 1, tiles, sectors, world: { events },
+    const map: any = { id: mapId, width: 2, height: 1, tiles, sectors, world: { events }, entityManager: manager, gameEngine: { events },
       getTile(x: number, y: number) { return tiles.get(`${x},${y}`) },
       getSectorFromLocation(location: any) { return sectors.get(`${location.sectorX},${location.sectorY}`) } }
     for (let x = 0; x < 128; x++) for (let y = 0; y < 64; y++) tiles.set(`${x},${y}`, { outdoor: true })
-    for (const x of [0, 1]) sectors.set(`${x},0`, { entities: new Map() })
+    // Sector owns private acquisition state even outside an initial load.
+    // Exercise its real constructor when testing production map placement.
+    for (const x of [0, 1]) {const sector=new api.Sector(map);sector.entities=new Map();sector.x=x;sector.y=0;sector.id=api.Sector.makeId(x,0);sectors.set(`${x},0`,sector)}
     return map
   }
   const source = makeMap(home), destination = makeMap(away), maps = new Map([[home, source], [away, destination]])
@@ -67,24 +70,26 @@ async function replica() {
     map.moveEntity = api.GameMap.prototype.moveEntity
     for (const sector of map.sectors.values()) {
       sector.getTileFromLocation = (point: any) => map.getTile(point.x, point.y)
-      sector.addEntity = api.Sector.prototype.addEntity; sector.addEntityToTile = api.Sector.prototype.addEntityToTile; sector.removeEntityFromTile = api.Sector.prototype.removeEntityFromTile
     }
   }
   stage.addChild(f.source.rootGroup)
   const makeSprite = () => ({ iso: Object.assign(new api.PIXI.Sprite(), { eventMode: 'static' }), loading: false, frame: 0, stage: 'SouthEast', totalFrames: 1, frameRate: 1, meta: {},
     setPosition(x: number, y: number) { this.iso.position.set(x, y) }, setFrame() {}, update() {}, async change(visual: any) { this.stage = visual.stage } })
-  const player = { id: '0', sourcePath: 'owned-player', map: f.source, base: { type: 'Pc', location: new api.Location([2, 5]), offset: { x: 0, y: 0 }, flags: new api.Flags() },
-    visual: { classes: { current: { animation: 'Stand', stage: 'SouthEast', sprite: makeSprite() } } } }
-  f.manager.entities.set('0', player); f.source.getTile(2, 5).Pc = { '0': player }; f.source.getSectorFromLocation(player.base.location).entities.set('0', player)
+  const player = await allocateClientCritter(api, f.manager, { id: '0', sourcePath: 'owned-player', map: f.source, base: { type: 'Pc', location: new api.Location([2, 5]), offset: { x: 0, y: 0 }, flags: new api.Flags() },
+    visual: { classes: { current: { animation: 'Stand', stage: 'SouthEast', sprite: makeSprite() } } } })
+  f.source.getTile(2, 5).Pc = { '0': player }; f.source.getSectorFromLocation(player.base.location).entities.set('0', player)
+  // Only later public replica births belong to the lifecycle assertions.
+  f.notices.length = 0; f.updates.length = 0
   client.gameEngine = { events: f.manager.events }; client.options = { standaloneMode: true }; client.ready = false; client.stopped = false; client.player = player; client.map = f.source
   client.activeMapEpoch = 1; client.mapGeneration = 0; client.npcVisualEpoch = 0; client.scriptEpoch = 1; client.mapLoading = false; client.mapActivationPending = false
   client.mapVisualReady = Promise.resolve(); client.mapPresentationQueue = []; client.generatedNpcTeardown = Promise.resolve()
   for (const key of ['npcPoses', 'npcEntities', 'npcDirections', 'npcSpriteLoads', 'scriptSpriteLoads', 'scriptObjects', 'combatEntities', 'combatPoseStarts']) client[key] = new Map()
   client.world = { maps: f.maps, entityManager: f.manager, async loadMap(id: string) { return f.maps.get(id) }, placeEntity: api.GameWorld.prototype.placeEntity }
+  bindClientCritterWorld(f.manager, client.world, f.maps.values())
   client.authority = { nextId: 1, close() {} }; client.initializeClientScripts = () => {}; client.guiManager = { setEntityVisibility() {} }
   client.getConversationSession = () => ({ observe() {}, async fetchJournal() {} }); client.getCharacterSession = () => ({ observe() {} }); client.getCompanionSession = () => ({ async fetch() {} })
   client.refreshInventory = async () => {}; client.onRuntimeError = (error: unknown) => errors.push(error)
-  client.scene = { roofLayer: { isCovered() { return false }, trackEntity() {} }, sortGroup() {}, setCameraLocation() {}, stop() {},
+  client.scene = { roofLayer: { isCovered() { return false }, isInteriorVisible() { return true }, trackEntity() {} }, sortGroup() {}, setCameraLocation() {}, stop() {},
     retireMap(map: any) { map.rootGroup.removeFromParent() },
     async addMap(map: any) {
       stage.addChild(map.rootGroup)
@@ -93,8 +98,9 @@ async function replica() {
     async addEntity(entity: any, target: any) { const sprite = entity.visual.classes.current.sprite ||= makeSprite(); target.addChild(sprite.iso) },
   }
   f.manager.events.on('Player:ScriptMessage', (value: unknown) => events.push(value))
-  const snapshot = (revision = 1, rows: any[] = [], mapId = home, mapEpoch = 1, scriptEpoch = 1): any => ({ version: 7, revision, mutationRevision: revision, mapId, mapEpoch, scriptEpoch,
+  const snapshot = (revision = 1, rows: any[] = [], mapId = home, mapEpoch = 1, scriptEpoch = 1): any => ({ version: 27, critterTerrain: critterTerrain('0', sourceId, ...rows.map(row => row.id)), revision, mutationRevision: revision, mapId, mapEpoch, scriptEpoch,
     generatedNpcs: { version: 1, templates: [{ sourceId, templateHash: f.templateHash }], objects: rows },
+    nativeContainers: { version: 1, templates: [], objects: [] }, nativeItems: { version: 1, templates: [], objects: [] },
     managedNpcs: { version: 1, objects: [{ id: sourceId, mapId: home, location: [3, 5] }] }, itemLifecycle: { version: 1, objects: [] },
     actors: [{ id: '0', location: [2, 5], movement: null, lastCommand: null }], pause: { supported: true, paused: false }, scriptObjects: [], scriptTargets: [],
     travel: { mapIds: [home, away], targets: [] }, npcs: rows.filter(row => row.mapId === mapId && !row.off).map(row => ({ id: row.id, location: [...row.location], movement: null, sourcePose: null })),
@@ -109,10 +115,10 @@ test('verified declarations exist before a live birth; the visible replica keeps
   assert.equal(f.client.generatedNpcTemplates.size, 1); assert.equal(f.manager.entities.has(bornId), false)
   await f.accept(f.snapshot(2, [f.row()]))
   const entity = f.manager.entities.get(bornId), sprite = entity.visual.classes.current.sprite
-  assert.equal(entity.sourcePath, bornId); assert.equal(entity.authoritativeNpc, true); assert.equal(entity.critter, undefined); assert.equal(entity.npc, undefined)
+  assert.equal(entity.sourcePath, bornId); assert.equal(entity.authoritativeNpc, true); assert.equal(entity.critter === undefined, true, 'retained allocation identity'); assert.equal(entity.npc === undefined, true, 'retained allocation identity')
   assert.equal(entity.visual.classes.current.resourcePath, 'Original/critter/owned-generator'); assert.equal(entity.visual.classes.current.palette, 2)
-  assert.equal(sprite.iso.visible, true); assert.equal(sprite.iso.parent, f.source.objectGroup); assert.equal(f.client.npcEntities.get(bornId), entity)
-  assert.equal(f.client.getInteractionTarget(bornId).kind, 'conversation'); assert.equal(f.seed.base.flags.has('Off'), true); assert.equal(f.seed.visual.classes.current.sprite, undefined)
+  assert.equal(sprite.iso.visible, true); assert.equal(sprite.iso.parent === f.source.objectGroup, true, 'retained allocation identity'); assert.equal(f.client.npcEntities.get(bornId) === entity, true, 'retained allocation identity')
+  assert.equal(f.client.getInteractionTarget(bornId).kind, 'conversation'); assert.equal(f.seed.base.flags.has('Off'), true); assert.equal(f.seed.visual.classes.current.sprite === undefined, true, 'retained allocation identity')
   assert.equal(f.notices.length, count + 3); assert.notEqual(f.client.authorityState, initial); assert.deepEqual(f.errors, [])
   f.client.stop(); await f.client.generatedNpcTeardown
 })
@@ -129,8 +135,8 @@ test('new birth identities preflight NPC, combat, script, conversation and lifec
     if (mode === 'duplicate-static') packet.managedNpcs.objects.push({ id: bornId, mapId: home, location: [4, 5] })
     if (mode === 'template') packet.generatedNpcs.templates[0].templateHash = 'e'.repeat(64)
     assert.throws(() => f.client.applyAuthoritySnapshot(packet))
-    assert.equal(f.manager.entities, registry); assert.equal(totalUsed(f.manager), used); assert.equal(f.client.authorityState, previous)
-    assert.equal(f.client.npcVisualEpoch, epoch); assert.equal(f.events.length, eventCount); assert.equal(f.source.getTile(4, 5).Npc, undefined); assert.deepEqual(f.notices, [])
+    assert.equal(f.manager.entities === registry, true, 'retained allocation identity'); assert.equal(totalUsed(f.manager), used); assert.equal(f.client.authorityState, previous)
+    assert.equal(f.client.npcVisualEpoch, epoch); assert.equal(f.events.length, eventCount); assert.equal(f.source.getTile(4, 5).Npc === undefined, true, 'retained allocation identity'); assert.deepEqual(f.notices, [])
     f.client.stop(); await f.client.generatedNpcTeardown
   }
 })
@@ -139,11 +145,11 @@ test('checkpoint rewind hides retained artwork and capabilities without erasing 
   const entity = f.manager.entities.get(bornId), sprite = entity.visual.classes.current.sprite
   f.client.interactionState = { targetId: bornId, kind: 'conversation' }
   await f.accept(f.snapshot(3, [f.row({ off: true })], home, 1, 2))
-  assert.equal(entity.scriptOff, true); assert.equal(sprite.iso.visible, false); assert.equal(sprite.iso.renderable, false); assert.equal(sprite.iso.eventMode, 'none'); assert.equal(sprite.iso.parent, null)
-  assert.equal(f.client.getInteractionTarget(bornId), undefined); assert.equal(f.client.interactionState, null); assert.equal(f.manager.entities.get(bornId), entity)
+  assert.equal(entity.scriptOff, true); assert.equal(sprite.iso.visible, false); assert.equal(sprite.iso.renderable, false); assert.equal(sprite.iso.eventMode, 'none'); assert.equal(sprite.iso.parent === null, true, 'retained allocation identity')
+  assert.equal(f.client.getInteractionTarget(bornId), undefined); assert.equal(f.client.interactionState, null); assert.equal(f.manager.entities.get(bornId) === entity, true, 'retained allocation identity')
   await f.accept(f.snapshot(4, [f.row()], home, 1, 3))
-  assert.equal(entity.scriptOff, false); assert.equal(entity.visual.classes.current.sprite, sprite); assert.equal(sprite.iso.visible, true); assert.equal(sprite.iso.eventMode, 'static')
-  assert.equal(sprite.iso.parent, f.source.objectGroup); assert.equal(f.notices.length, 3); assert.equal(f.seed.base.flags.has('Off'), true)
+  assert.equal(entity.scriptOff, false); assert.equal(entity.visual.classes.current.sprite === sprite, true, 'retained allocation identity'); assert.equal(sprite.iso.visible, true); assert.equal(sprite.iso.eventMode, 'static')
+  assert.equal(sprite.iso.parent === f.source.objectGroup, true, 'retained allocation identity'); assert.equal(f.notices.length, 3); assert.equal(f.seed.base.flags.has('Off'), true)
   assert.throws(() => f.client.applyAuthoritySnapshot(f.snapshot(5)), /retained birth/)
   f.client.stop(); await f.client.generatedNpcTeardown
 })
@@ -151,11 +157,11 @@ test('generated NPCs relocate to inactive maps and reuse the retained instance a
   const f = await replica(); await f.accept(f.snapshot(2, [f.row()]))
   const entity = f.manager.entities.get(bornId), sprite = entity.visual.classes.current.sprite, location = entity.base.location
   await f.accept(f.snapshot(3, [f.row({ mapId: away, location: [64, 5] })]))
-  assert.equal(entity.map, f.destination); assert.equal(sprite.iso.visible, false); assert.equal(f.client.npcEntities.has(bornId), false)
-  assert.equal(f.source.getTile(4, 5).Npc[bornId], undefined); assert.equal(f.destination.getTile(64, 5).Npc[bornId], entity)
+  assert.equal(entity.map === f.destination, true, 'retained allocation identity'); assert.equal(sprite.iso.visible, false); assert.equal(f.client.npcEntities.has(bornId), false)
+  assert.equal(f.source.getTile(4, 5).Npc[bornId] === undefined, true, 'retained allocation identity'); assert.equal(f.destination.getTile(64, 5).Npc[bornId] === entity, true, 'retained allocation identity')
   await f.accept(f.snapshot(4, [f.row({ mapId: away, location: [64, 5] })], away, 2, 2))
-  assert.equal(entity.base.location, location); assert.equal(entity.visual.classes.current.sprite, sprite); assert.equal(sprite.iso.parent, f.destination.objectGroup); assert.equal(sprite.iso.visible, true)
-  assert.equal(f.client.npcEntities.get(bornId), entity); assert.equal(f.stage.children.length, 1); assert.deepEqual(f.errors, [])
+  assert.equal(entity.base.location === location, true, 'retained allocation identity'); assert.equal(entity.visual.classes.current.sprite === sprite, true, 'retained allocation identity'); assert.equal(sprite.iso.parent === f.destination.objectGroup, true, 'retained allocation identity'); assert.equal(sprite.iso.visible, true)
+  assert.equal(f.client.npcEntities.get(bornId) === entity, true, 'retained allocation identity'); assert.equal(f.stage.children.length, 1); assert.deepEqual(f.errors, [])
   f.client.stop(); await f.client.generatedNpcTeardown
 })
 test('cold restored off birth is placed before scene attachment and never makes the seed or reverted copy visible', async () => {
@@ -163,9 +169,9 @@ test('cold restored off birth is placed before scene attachment and never makes 
   const packet = f.snapshot(2, [f.row({ mapId: away, location: [64, 5], off: true })])
   f.client.applyInitialManagedNpcs(packet)
   const entity = f.manager.entities.get(bornId)
-  assert.equal(entity.map, f.destination); assert.equal(entity.scriptOff, true); assert.equal(entity.visual.classes.current.sprite, undefined)
+  assert.equal(entity.map === f.destination, true, 'retained allocation identity'); assert.equal(entity.scriptOff, true); assert.equal(entity.visual.classes.current.sprite === undefined, true, 'retained allocation identity')
   await f.client.scene.addMap(f.source); await f.client.scene.addMap(f.destination)
-  assert.equal(entity.visual.classes.current.sprite, undefined); assert.equal(f.seed.visual.classes.current.sprite, undefined)
+  assert.equal(entity.visual.classes.current.sprite === undefined, true, 'retained allocation identity'); assert.equal(f.seed.visual.classes.current.sprite === undefined, true, 'retained allocation identity')
   f.client.stop(); await f.client.generatedNpcTeardown
 })
 test('late generated atlas completion obeys a newer rewind and teardown retires components only after pending presentation settles', async () => {
@@ -178,10 +184,10 @@ test('late generated atlas completion obeys a newer rewind and teardown retires 
   f.client.applyAuthoritySnapshot(f.snapshot(2, [f.row()])); await started.promise
   f.client.applyAuthoritySnapshot(f.snapshot(3, [f.row({ off: true })], home, 1, 2))
   const used = totalUsed(f.manager)
-  f.client.stop(); assert.equal(f.manager.entities.get(bornId), entity, 'pending loader still owns these exact components')
+  f.client.stop(); assert.equal(f.manager.entities.get(bornId) === entity, true, 'pending loader still owns these exact components')
   gate.resolve(); await f.client.generatedNpcTeardown
   const sprite = component.classes.current.sprite
-  assert.equal(sprite.iso.parent, null); assert.equal(sprite.iso.visible, false); assert.equal(sprite.iso.renderable, false)
+  assert.equal(sprite.iso.parent === null, true, 'retained allocation identity'); assert.equal(sprite.iso.visible, false); assert.equal(sprite.iso.renderable, false)
   assert.equal(f.manager.entities.has(bornId), false); assert.equal(Object.hasOwn(f.source.getTile(4, 5).Npc, bornId), false)
   assert.equal(f.source.getSectorFromLocation(new api.Location(4, 5)).entities.has(bornId), false); assert.equal(totalUsed(f.manager), used - 3)
   assert.equal(f.client.generatedNpcTemplates, undefined); assert.deepEqual(f.errors, [])
@@ -207,9 +213,9 @@ test('teardown also waits for superseded generated loads removed from per-map tr
   let settled = false
   f.client.stop(); f.client.generatedNpcTeardown.then(() => { settled = true })
   await new Promise(resolve => setImmediate(resolve))
-  assert.equal(settled, false); assert.equal(f.manager.entities.get(bornId), entity)
+  assert.equal(settled, false); assert.equal(f.manager.entities.get(bornId) === entity, true, 'retained allocation identity')
   gate.resolve(); await f.client.generatedNpcTeardown
-  assert.equal(component.classes.current.sprite.iso.parent, null); assert.equal(component.classes.current.sprite.iso.visible, false)
+  assert.equal(component.classes.current.sprite.iso.parent === null, true, 'retained allocation identity'); assert.equal(component.classes.current.sprite.iso.visible, false)
   assert.equal(f.manager.entities.has(bornId), false); assert.equal(f.client.generatedNpcLoads.size, 0); assert.deepEqual(f.errors, [])
 })
 test('a changed source public template or hidden seed flags fails live admission without leaking a birth or exposing its source', async () => {
@@ -218,14 +224,14 @@ test('a changed source public template or hidden seed flags fails live admission
     if (mode === 'art') f.seed.visual.classes.current.palette = 3
     else f.seed.base.flags.remove('Off')
     assert.throws(() => f.client.applyAuthoritySnapshot(f.snapshot(2, [f.row()])), /templates/)
-    assert.equal(totalUsed(f.manager), used); assert.equal(f.manager.entities, registry); assert.equal(f.client.authorityState, previous); assert.deepEqual(f.notices, [])
+    assert.equal(totalUsed(f.manager), used); assert.equal(f.manager.entities === registry, true, 'retained allocation identity'); assert.equal(f.client.authorityState, previous); assert.deepEqual(f.notices, [])
     f.client.stop(); await f.client.generatedNpcTeardown
   }
 })
 test('stop during first destination-map artwork keeps pooled generated components until the scene map load settles', async () => {
   const f = await replica(); await f.accept(f.snapshot(2, [f.row({ mapId: away, location: [64, 5] })]))
   const entity = f.manager.entities.get(bornId), component = entity.visual, gate = deferred(), started = deferred(), add = f.client.scene.addEntity
-  assert.equal(component.classes.current.sprite, undefined)
+  assert.equal(component.classes.current.sprite === undefined, true, 'retained allocation identity')
   f.client.scene.addEntity = async (row: any, target: any) => {
     if (row === entity) { started.resolve(); await gate.promise }
     await add.call(f.client.scene, row, target)
@@ -234,8 +240,8 @@ test('stop during first destination-map artwork keeps pooled generated component
   await started.promise
   assert.ok(f.client.generatedNpcLoads.size > 0)
   f.client.stop(); await new Promise(resolve => setImmediate(resolve))
-  assert.equal(f.manager.entities.get(bornId), entity)
+  assert.equal(f.manager.entities.get(bornId) === entity, true, 'retained allocation identity')
   gate.resolve(); await f.client.generatedNpcTeardown; await f.client.mapVisualReady
-  assert.equal(f.manager.entities.has(bornId), false); assert.equal(component.classes.current.sprite.iso.parent, null); assert.equal(component.classes.current.sprite.iso.visible, false)
+  assert.equal(f.manager.entities.has(bornId), false); assert.equal(component.classes.current.sprite.iso.parent === null, true, 'retained allocation identity'); assert.equal(component.classes.current.sprite.iso.visible, false)
   assert.deepEqual(f.errors, [])
 })

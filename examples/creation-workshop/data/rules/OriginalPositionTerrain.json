@@ -1,0 +1,33 @@
+{
+  "format": "openarcanum-original-position-terrain",
+  "version": 1,
+  "profile": "original-sec-tile-metadata-v1",
+  "sectors": [
+    {
+      "mapId": "Travel camp",
+      "sector": {
+        "path": "source/relocations/1/0.sec",
+        "sourceEntry": "maps/Travel camp/0.sec",
+        "sha256": "6584b08aaa01571be7a0e13e35e19015888be9d03e712621c07369961dd04fff"
+      },
+      "tileNames": {
+        "path": "source/relocations/tilename.mes",
+        "sourceEntry": "art/tile/tilename.mes",
+        "sha256": "07b1c1b0544de355693f68bdfbd6bf4398e83dafff2821aa60c080524ee6072b"
+      }
+    },
+    {
+      "mapId": "Travel expedition",
+      "sector": {
+        "path": "source/relocations/2/0.sec",
+        "sourceEntry": "maps/Travel expedition/0.sec",
+        "sha256": "448bbf5707c88dc2bc23c12995544fa44d431fd2d909bac5ba38cadfad76934a"
+      },
+      "tileNames": {
+        "path": "source/relocations/tilename.mes",
+        "sourceEntry": "art/tile/tilename.mes",
+        "sha256": "07b1c1b0544de355693f68bdfbd6bf4398e83dafff2821aa60c080524ee6072b"
+      }
+    }
+  ]
+}

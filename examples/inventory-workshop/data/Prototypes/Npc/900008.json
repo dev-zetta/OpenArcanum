@@ -10,12 +10,14 @@
     "offset": [
       0,
       0
-    ]
+    ],
+    "descIndex": 9008
   },
   "Critter": {
     "flags": [],
     "inventoryIndex": 0,
-    "inventorySource": 0
+    "inventorySource": 0,
+    "descUnknown": 9048
   },
   "Npc": {
     "flags": [],

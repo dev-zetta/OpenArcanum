@@ -1,0 +1,300 @@
+{
+  "format": "openarcanum-original-object",
+  "storage": "prototype",
+  "version": 119,
+  "sourceEntry": "proto/003043 - Owned Workshop Pile.pro",
+  "sourceSha256": "24b31662624011460afdfba11ab197952f84421018a781f3d26101caeb6c5522",
+  "source": {
+    "offset": 0,
+    "length": 214
+  },
+  "prototype": 3043,
+  "type": "Container",
+  "typeId": 2,
+  "prototypeId": {
+    "kind": "blocked",
+    "raw": "ffff00000000000000000000000000000000000000000000"
+  },
+  "serializedId": {
+    "kind": "prototype",
+    "id": 3043,
+    "raw": "0100000000000000e30b0000000000000000000000000000"
+  },
+  "fieldCount": null,
+  "sections": [
+    {
+      "name": "base",
+      "mask": [
+        4294967295,
+        15
+      ],
+      "source": {
+        "offset": 56,
+        "length": 8
+      }
+    },
+    {
+      "name": "container",
+      "mask": [
+        2047
+      ],
+      "source": {
+        "offset": 64,
+        "length": 4
+      }
+    }
+  ],
+  "fields": {
+    "CURRENT_AID": 1879048192,
+    "LOCATION": null,
+    "OFFSET_X": 0,
+    "OFFSET_Y": 0,
+    "SHADOW": -1,
+    "OVERLAY_FORE": null,
+    "OVERLAY_BACK": null,
+    "UNDERLAY": null,
+    "BLIT_FLAGS": 0,
+    "BLIT_COLOR": 16777215,
+    "BLIT_ALPHA": 255,
+    "BLIT_SCALE": 100,
+    "LIGHT_FLAGS": 0,
+    "LIGHT_AID": -1,
+    "LIGHT_COLOR": 0,
+    "OVERLAY_LIGHT_FLAGS": null,
+    "OVERLAY_LIGHT_AID": null,
+    "OVERLAY_LIGHT_COLOR": null,
+    "FLAGS": 4211760,
+    "SPELL_FLAGS": 0,
+    "BLOCKING_MASK": 0,
+    "NAME": 9017,
+    "DESCRIPTION": 9017,
+    "AID": 1879048192,
+    "DESTROYED_AID": -1,
+    "AC": 0,
+    "HP_PTS": 10,
+    "HP_ADJ": 0,
+    "HP_DAMAGE": 0,
+    "MATERIAL": 2,
+    "RESISTANCE_IDX": null,
+    "SCRIPTS_IDX": null,
+    "SOUND_EFFECT": 0,
+    "CATEGORY": 0,
+    "PAD_IAS_1": null,
+    "PAD_I64AS_1": null,
+    "CONTAINER_FLAGS": 9,
+    "CONTAINER_LOCK_DIFFICULTY": 0,
+    "CONTAINER_KEY_ID": 0,
+    "CONTAINER_INVENTORY_NUM": 0,
+    "CONTAINER_INVENTORY_LIST_IDX": null,
+    "CONTAINER_INVENTORY_SOURCE": 0,
+    "CONTAINER_NOTIFY_NPC": 0,
+    "CONTAINER_PAD_I_1": 0,
+    "CONTAINER_PAD_I_2": 0,
+    "CONTAINER_PAD_IAS_1": null,
+    "CONTAINER_PAD_I64AS_1": null
+  },
+  "fieldSpans": {
+    "CURRENT_AID": {
+      "offset": 68,
+      "length": 4
+    },
+    "LOCATION": {
+      "offset": 72,
+      "length": 1,
+      "presence": 0
+    },
+    "OFFSET_X": {
+      "offset": 73,
+      "length": 4
+    },
+    "OFFSET_Y": {
+      "offset": 77,
+      "length": 4
+    },
+    "SHADOW": {
+      "offset": 81,
+      "length": 4
+    },
+    "OVERLAY_FORE": {
+      "offset": 85,
+      "length": 1,
+      "presence": 0
+    },
+    "OVERLAY_BACK": {
+      "offset": 86,
+      "length": 1,
+      "presence": 0
+    },
+    "UNDERLAY": {
+      "offset": 87,
+      "length": 1,
+      "presence": 0
+    },
+    "BLIT_FLAGS": {
+      "offset": 88,
+      "length": 4
+    },
+    "BLIT_COLOR": {
+      "offset": 92,
+      "length": 4
+    },
+    "BLIT_ALPHA": {
+      "offset": 96,
+      "length": 4
+    },
+    "BLIT_SCALE": {
+      "offset": 100,
+      "length": 4
+    },
+    "LIGHT_FLAGS": {
+      "offset": 104,
+      "length": 4
+    },
+    "LIGHT_AID": {
+      "offset": 108,
+      "length": 4
+    },
+    "LIGHT_COLOR": {
+      "offset": 112,
+      "length": 4
+    },
+    "OVERLAY_LIGHT_FLAGS": {
+      "offset": 116,
+      "length": 1,
+      "presence": 0
+    },
+    "OVERLAY_LIGHT_AID": {
+      "offset": 117,
+      "length": 1,
+      "presence": 0
+    },
+    "OVERLAY_LIGHT_COLOR": {
+      "offset": 118,
+      "length": 1,
+      "presence": 0
+    },
+    "FLAGS": {
+      "offset": 119,
+      "length": 4
+    },
+    "SPELL_FLAGS": {
+      "offset": 123,
+      "length": 4
+    },
+    "BLOCKING_MASK": {
+      "offset": 127,
+      "length": 4
+    },
+    "NAME": {
+      "offset": 131,
+      "length": 4
+    },
+    "DESCRIPTION": {
+      "offset": 135,
+      "length": 4
+    },
+    "AID": {
+      "offset": 139,
+      "length": 4
+    },
+    "DESTROYED_AID": {
+      "offset": 143,
+      "length": 4
+    },
+    "AC": {
+      "offset": 147,
+      "length": 4
+    },
+    "HP_PTS": {
+      "offset": 151,
+      "length": 4
+    },
+    "HP_ADJ": {
+      "offset": 155,
+      "length": 4
+    },
+    "HP_DAMAGE": {
+      "offset": 159,
+      "length": 4
+    },
+    "MATERIAL": {
+      "offset": 163,
+      "length": 4
+    },
+    "RESISTANCE_IDX": {
+      "offset": 167,
+      "length": 1,
+      "presence": 0
+    },
+    "SCRIPTS_IDX": {
+      "offset": 168,
+      "length": 1,
+      "presence": 0
+    },
+    "SOUND_EFFECT": {
+      "offset": 169,
+      "length": 4
+    },
+    "CATEGORY": {
+      "offset": 173,
+      "length": 4
+    },
+    "PAD_IAS_1": {
+      "offset": 177,
+      "length": 1,
+      "presence": 0
+    },
+    "PAD_I64AS_1": {
+      "offset": 178,
+      "length": 1,
+      "presence": 0
+    },
+    "CONTAINER_FLAGS": {
+      "offset": 179,
+      "length": 4
+    },
+    "CONTAINER_LOCK_DIFFICULTY": {
+      "offset": 183,
+      "length": 4
+    },
+    "CONTAINER_KEY_ID": {
+      "offset": 187,
+      "length": 4
+    },
+    "CONTAINER_INVENTORY_NUM": {
+      "offset": 191,
+      "length": 4
+    },
+    "CONTAINER_INVENTORY_LIST_IDX": {
+      "offset": 195,
+      "length": 1,
+      "presence": 0
+    },
+    "CONTAINER_INVENTORY_SOURCE": {
+      "offset": 196,
+      "length": 4
+    },
+    "CONTAINER_NOTIFY_NPC": {
+      "offset": 200,
+      "length": 4
+    },
+    "CONTAINER_PAD_I_1": {
+      "offset": 204,
+      "length": 4
+    },
+    "CONTAINER_PAD_I_2": {
+      "offset": 208,
+      "length": 4
+    },
+    "CONTAINER_PAD_IAS_1": {
+      "offset": 212,
+      "length": 1,
+      "presence": 0
+    },
+    "CONTAINER_PAD_I64AS_1": {
+      "offset": 213,
+      "length": 1,
+      "presence": 0
+    }
+  }
+}

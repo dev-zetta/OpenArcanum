@@ -23,19 +23,24 @@ class Vec2 {
   }
 
   change(fn: VectorObserver | Vec2 | null): this {
+    const observers = Object.hasOwn(this, 'observers') ? this.observers : undefined
     if (typeof fn === 'function') {
-      if (this.observers) this.observers.push(fn)
-      else this.observers = [fn]
-    } else if (this.observers?.length) {
-      for (let i = this.observers.length - 1; i >= 0; i--) this.observers[i](this, fn)
+      if (observers) observers.push(fn)
+      // Callbacks are instance-owned runtime state, not serialized vector data.
+      // A component proxy copies assigned data arrays; keep this internal list
+      // outside that setter and never borrow a prototype's observers.
+      else Object.defineProperty(this, 'observers', { value: [fn], writable: true, configurable: true })
+    } else if (observers?.length) {
+      for (let i = observers.length - 1; i >= 0; i--) observers[i](this, fn)
     }
     return this
   }
 
   ignore(fn?: VectorObserver): this {
-    if (this.observers) {
-      if (!fn) this.observers = []
-      else for (let i = this.observers.length - 1; i >= 0; i--) if (this.observers[i] === fn) this.observers.splice(i, 1)
+    const observers = Object.hasOwn(this, 'observers') ? this.observers : undefined
+    if (observers) {
+      if (!fn) observers.length = 0
+      else for (let i = observers.length - 1; i >= 0; i--) if (observers[i] === fn) observers.splice(i, 1)
     }
     return this
   }

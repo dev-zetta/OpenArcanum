@@ -261,7 +261,7 @@ test('strict checkpoint validation rejects unknown/duplicate/order/flag/packed-b
   const f = fixture(); f.quest('pc-a', 1000, 4)
   f.prepare(draft => f.state.learnRumor('pc-a', 1000, draft, f.host)).commit()
   const mutations: ((value: any) => void)[] = [
-    v => { v.extra = 1 }, v => { v.version = 2 }, v => { v.contentIdentity = 'b'.repeat(64) }, v => { v.storyState = -1 },
+    v => { v.extra = 1 }, v => { v.version = 3 }, v => { v.contentIdentity = 'b'.repeat(64) }, v => { v.storyState = -1 },
     v => { v.globalQuests.push({ ...v.globalQuests[0] }) }, v => { v.globalQuests[0].state = 2 }, v => { v.globalQuests[0].id = 1999 },
     v => { v.players.reverse() }, v => { v.players.pop() }, v => { v.players[0].alignment = 0x80000000 },
     v => { v.players[0].skills[0] ^= 1 }, v => { v.players[0].skills.push(0) },

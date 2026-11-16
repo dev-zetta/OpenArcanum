@@ -5,11 +5,20 @@ import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { build } from 'esbuild'
 
-const require = createRequire(import.meta.url)
 const sha256 = (bytes: import('node:crypto').BinaryLike) => createHash('sha256').update(bytes).digest('hex')
-interface ManifestEntry {id: string; realm: 'server' | 'client'; source: string; compiled: string; sourceSha256: string; sha256: string}
+interface ManifestEntry {id: string; realm: 'server' | 'client'; source: string; compiled: string; sourceSha256: string; sha256: string; original?: {sourceEntry: string; sha256: string}}
 interface Manifest {apiVersion: 1; scripts: ManifestEntry[]; files: {path: string; sha256: string}[]; symbols?: {flags?: Record<string, number>; variables?: Record<string, number>}}
 export interface BuildOptions {source: string; output: string; sdkTypes?: string; sdkRuntime?: string}
+/** Validation does not own a runtime session. A fresh require parent per entry
+ * prevents its children list retaining every module after cache eviction.
+ * Leave a caller's pre-existing cache entry alone. Bundled entry exports are
+ * used only for this iteration; the manifest retains hashes and plain metadata. */
+function loadForValidation(filename: string): unknown {
+  const load = createRequire(filename), resolved = load.resolve(filename)
+  const previouslyCached = load.cache[resolved] !== undefined
+  try { return load(resolved) }
+  finally { if (!previouslyCached) delete load.cache[resolved] }
+}
 async function listSources(directory: string): Promise<string[]> {
   const result: string[] = []
   for (const entry of await fs.readdir(directory, {withFileTypes: true})) {
@@ -54,7 +63,7 @@ export async function buildGameScripts(options: BuildOptions): Promise<{manifest
     const compiledName = `modules/${relative.replace(/\.ts$/, '')}.${hash.slice(0, 16)}.cjs`
     const target = path.join(output, compiledName)
     await fs.mkdir(path.dirname(target), {recursive: true}); await fs.writeFile(target, contents)
-    const loaded: unknown = require(target)
+    const loaded = loadForValidation(target)
     const original = await fs.readFile(filename), originalHash = sha256(original)
     const sourceName = `source/${relative.replace(/\.ts$/, '')}.${originalHash.slice(0, 16)}.ts`
     await fs.mkdir(path.dirname(path.join(output, sourceName)), {recursive: true})
@@ -81,8 +90,14 @@ export async function buildGameScripts(options: BuildOptions): Promise<{manifest
     }
     if (ids.has(definition.id)) throw new Error(`Duplicate script definition ID${definition.id}`)
     ids.add(definition.id)
+    // Import provenance survives ordinary TS editing. It identifies the input
+    // binary, while sourceSha256 independently identifies today's editable
+    // implementation; it does not certify that edits preserve its behavior.
+    const imported = /^\/\/ Original: ([^\r\n;]+); SHA256:([a-f0-9]{64})\r?$/m.exec(original.subarray(0, 4096).toString('utf8'))
+    if (imported && (imported[1]!.length > 1024 || !/^(?:Module template\/)?scr\/[^/\\\x00-\x1f\x7f]+\.scr$/i.test(imported[1]!))) throw new Error(`Invalid original SCR provenance in ${filename}`)
     manifest.scripts.push({id: definition.id, realm: definition.realm as 'server' | 'client', source: sourceName,
-      compiled: compiledName, sourceSha256: originalHash, sha256: hash})
+      compiled: compiledName, sourceSha256: originalHash, sha256: hash,
+      ...(imported ? {original: {sourceEntry: imported[1]!, sha256: imported[2]!}} : {})})
   }
   if (!manifest.scripts.length) throw new Error('No script definition exports found')
   manifest.scripts.sort((a, b) => a.id.localeCompare(b.id))

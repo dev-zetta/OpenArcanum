@@ -18,7 +18,6 @@ before(async () => {
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(result.outputFiles[0].text, compiled.filename); api = compiled.exports
 })
-const owner = { data: { joined: true, role: 'owner' } }, observer = { data: { joined: true, role: 'observer' } }
 const allocation = (changes = {}) => ({ strength: 0, dexterity: 0, constitution: 0, beauty: 0, intelligence: 0, perception: 0, willpower: 0, charisma: 0, ...changes })
 const draft = (race = 0, gender: 0 | 1 = 1, changes = {}): CreationBuild => ({ name: 'Ada', race, gender, portraitId: `Owned-${race}-${gender}`, backgroundId: 0, allocation: allocation(), ...changes })
 function rejection(result: any, code: string) { assert.equal(result.ok, false, JSON.stringify(result)); assert.equal(result.code, code, JSON.stringify(result)) }
@@ -39,14 +38,17 @@ async function fixture(t: import('node:test').TestContext, questExperience?: num
     const server = api.createAuthorityServer({ dataPath: directory, mapId: content.CAMP_MAP, checkpointPath })
     hosts.push(server); await server.loadWorld()
     const events: { room: string; event: string; payload: unknown }[] = []
-    server.io = { close(done) { done() }, to(room: string) { return { emit(event: string, payload: unknown) { events.push({ room, event, payload }) } } } } as AuthorityServer['io']
-    const command = (type: string, fields: object = {}, socket = owner): any => server.command(socket, {
-      version: 7, id: server.lastCommandId + 1, actorId: '0', mapEpoch: server.mapEpoch, type, ...fields })
+    const owner = { data: { joined: true, role: 'owner' }, emit(event: string, payload: unknown) { events.push({ room: 'socket:owner', event, payload }) } }
+    const observer = { data: { joined: true, role: 'observer' }, emit(event: string, payload: unknown) { events.push({ room: 'socket:observer', event, payload }) } }
+    server.io = { sockets: { sockets: new Map([['owned-owner', owner], ['owned-observer', observer]]) },
+      close(done) { done() }, to(room: string) { return { emit(event: string, payload: unknown) { events.push({ room, event, payload }) } } } } as unknown as AuthorityServer['io']
+    const command = (type: string, fields: object = {}, socket: { data: { joined: boolean; role: string } } = owner): any => server.command(socket, {
+      version: 27, id: server.lastCommandId + 1, actorId: '0', mapEpoch: server.mapEpoch, type, ...fields })
     const finish = () => { if (server.movement) server.advanceMovement(server.movement.startedAt + 120000) }
     const use = (targetId: string) => { const result = command('use', { targetId }); assert.equal(result.ok, true, JSON.stringify(result)); finish(); assert.equal(server.lastCommand?.status, 'completed') }
     const go = (targetId: string) => { const result = command('travel', { targetId, expectedRevision: server.revision }); assert.equal(result.ok, true, JSON.stringify(result)); finish(); assert.equal(server.lastCommand?.status, 'completed') }
     const create = (build = draft()) => command('create-character', { build, expectedRevision: server.revision })
-    return { server, command, finish, use, go, create, events }
+    return { server, command, finish, use, go, create, events, owner, observer }
   }
   return { directory, checkpointPath, start }
 }
@@ -73,8 +75,9 @@ test('all twelve original race/gender builds enter the world on the same actor, 
     const build = draft(choice.race, choice.gender, { allocation: allocation({ dexterity: 2, strength: 3 }) }), before = structuredClone(build)
     const preview = await f.command('preview-character', { build }); assert.equal(preview.ok, true, JSON.stringify(preview))
     const result = await f.create(build); assert.equal(result.ok, true, JSON.stringify(result)); assert.deepEqual(build, before)
-    assert.equal(s.player, actor); assert.equal(s.world.entityManager, manager); assert.equal(s.progression, progression)
-    assert.equal(s.ownership, ownership); assert.equal(s.combat, combat); assert.equal(s.equipment, equipment)
+    for (const room of ['socket:owner', 'socket:observer']) assert.ok(f.events.some(row => row.room === room && row.event === 'authority:snapshot'), 'each stable joined audience receives the committed creation snapshot')
+    assert.equal(s.player === actor, true); assert.equal(s.world.entityManager === manager, true); assert.equal(s.progression === progression, true)
+    assert.equal(s.ownership === ownership, true); assert.equal(s.combat === combat, true); assert.equal(s.equipment === equipment, true)
     assert.equal([...manager.entities.values()].filter(entity => entity.id === '0').length, 1)
     assert.deepEqual(s.progression.state!.attributes, preview.result.attributes); assert.equal(s.progression.state!.unspentPoints, 0)
     assert.deepEqual(s.progression.state!.creation, build); assert.deepEqual(s.progression.state!.history, [])
@@ -92,9 +95,9 @@ test('all twelve original race/gender builds enter the world on the same actor, 
 
 test('observer, malformed and stale creation intentions cannot change the pending character', async t => {
   const f = await (await fixture(t)).start(), s = f.server, before = stableCheckpoint(s), revision = s.revision
-  rejection(await f.command('creation', {}, observer), 'FORBIDDEN')
-  rejection(await f.command('preview-character', { build: draft() }, observer), 'FORBIDDEN')
-  rejection(await f.command('create-character', { build: draft(), expectedRevision: revision }, observer), 'FORBIDDEN')
+  rejection(await f.command('creation', {}, f.observer), 'FORBIDDEN')
+  rejection(await f.command('preview-character', { build: draft() }, f.observer), 'FORBIDDEN')
+  rejection(await f.command('create-character', { build: draft(), expectedRevision: revision }, f.observer), 'FORBIDDEN')
   for (const change of [value => value.backgroundId = 1, value => value.race = 8, value => value.gender = 2,
     value => value.portraitId = 'Owned-2-1', value => value.name = ' ', value => value.allocation.strength = -1,
     value => { value.allocation.strength = 4; value.allocation.dexterity = 2 }, value => value.injected = true]) {
@@ -114,6 +117,31 @@ test('a failed post-allocation private projection rolls creation back before any
   finally { s.ownership.actorInventory = read }
   assert.deepEqual(stableCheckpoint(s), before); assert.equal(s.revision, revision); assert.equal(s.progression.creationRequired, true)
   assert.deepEqual(f.events, []); assert.equal((await f.create()).ok, true)
+})
+
+test('created zero-baseline skills spend the shared budget, honor current Dexterity and restore purchased ranks on the same PC', async t => {
+  const f = await (await fixture(t)).start(), s = f.server, actor = s.player, critter = actor.critter
+  assert.equal((await f.create()).ok, true)
+  const before = s.createCheckpoint(), initial = s.progression.view()
+  assert.ok(initial.supported)
+  assert.deepEqual(initial.skills!.rows.map(row => row.points), Array(16).fill(0)); assert.equal(initial.skills!.technologyPoints, 0)
+  assert.equal(initial.attributes.find(row => row.id === 'dexterity')!.value, 8); assert.equal(initial.unspentPoints, 5)
+  assert.equal((await f.command('buy-skill', {skillId: 'melee', expectedRevision: s.revision})).ok, true)
+  const first = stableCheckpoint(s)
+  rejection(await f.command('buy-skill', {skillId: 'melee', expectedRevision: s.revision}), 'SKILL_STAT_LIMIT')
+  assert.deepEqual(stableCheckpoint(s), first, 'a denied second rank spends no points')
+  assert.equal((await f.command('buy-attribute', {statId: 'dexterity', expectedRevision: s.revision})).ok, true)
+  for (const skillId of ['melee', 'dodge', 'dodge']) assert.equal((await f.command('buy-skill', {skillId, expectedRevision: s.revision})).ok, true)
+  const prepared = s.progression.view(), saved = s.createCheckpoint()
+  assert.ok(prepared.supported)
+  assert.equal(prepared.unspentPoints, 0); assert.equal(prepared.attributes.find(row => row.id === 'dexterity')!.value, 9)
+  assert.deepEqual(prepared.skills!.rows.filter(row => ['melee', 'dodge'].includes(row.id)).map(row => [row.id, row.points, row.value, row.keyStatValue]), [['dodge', 2, 8, 9], ['melee', 2, 8, 9]])
+  assert.equal(prepared.skills!.technologyPoints, 0)
+  s.applyCheckpoint(s.validateCheckpoint(before)); const rewound = s.progression.view(); assert.ok(rewound.supported)
+  assert.deepEqual(rewound.skills, initial.skills)
+  s.applyCheckpoint(s.validateCheckpoint(saved)); const restored = s.progression.view(); assert.ok(restored.supported)
+  assert.deepEqual(restored.skills, prepared.skills)
+  assert.equal(s.player === actor, true); assert.equal(s.player.critter === critter, true)
 })
 
 test('quest awards and ordered purchases reach racial caps above20 and replay with the saved creation budget', async t => {
@@ -148,13 +176,13 @@ test('quest awards and ordered purchases reach racial caps above20 and replay wi
 test('schema15 checkpoints restore the same accepted identity on a fresh host and roll back a later apply failure', async t => {
   const fixtureState = await fixture(t), f = await fixtureState.start(), s = f.server, actor = s.player
   assert.equal((await f.create(draft(2, 0, { name: 'Mira', allocation: allocation({ willpower: 2, dexterity: 3 }) }))).ok, true)
-  const saved = s.createCheckpoint(), identity = s.progression.creationView(); assert.equal(saved.version, 29)
+  const saved = s.createCheckpoint(), identity = s.progression.creationView(); assert.equal(saved.version, 71)
   assert.equal((await f.command('save')).ok, true)
   assert.equal((await f.command('buy-attribute', { statId: 'strength', expectedRevision: s.revision })).ok, false, 'all five starting points were allocated')
   const pending: any = structuredClone(saved); pending.character.creation = null; pending.character.attributes = Object.fromEntries(Object.keys(pending.character.attributes).map(id => [id, 8])); pending.character.unspentPoints = 5
   const before = stableCheckpoint(s), candidate = s.validateCheckpoint(pending)
   candidate.equipment.apply = () => { throw new Error('Owned later checkpoint failure') }
-  assert.throws(() => s.applyCheckpoint(candidate), { code: 'CHECKPOINT_INVALID' }); assert.deepEqual(stableCheckpoint(s), before); assert.equal(s.player, actor)
+  assert.throws(() => s.applyCheckpoint(candidate), { code: 'CHECKPOINT_INVALID' }); assert.deepEqual(stableCheckpoint(s), before); assert.equal(s.player === actor, true)
   await s.stop()
   const fresh = await fixtureState.start(); assert.equal(fresh.server.progression.creationRequired, true)
   const loaded = await fresh.command('load'); assert.equal(loaded.ok, true, JSON.stringify(loaded))

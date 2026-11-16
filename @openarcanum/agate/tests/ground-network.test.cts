@@ -5,6 +5,7 @@ const os = require('node:os') as typeof import('node:os')
 const path = require('node:path') as typeof import('node:path')
 const Module = require('node:module') as typeof import('node:module')
 const { io } = require('socket.io-client') as typeof import('socket.io-client')
+const { removeOwnedGroundOrder } = require('./fixtures/legacy-owned-ground.cts') as { removeOwnedGroundOrder: import('./fixtures/legacy-owned-ground.cts').RemoveOwnedGroundOrder }
 const { MAP_ID, BOX_ID, TOKEN_ID, TOKEN_LABEL, KEY_ID, PRIZE_ID, PRIZE_LABEL,
   GROUND_ITEM_ID, GROUND_ITEM_LABEL } = require('../../../examples/inventory-workshop/generate.cts')
 
@@ -40,6 +41,7 @@ before(async () => {
 async function setup(t: import("node:test").TestContext, mutate?) {
   const dataPath = await fs.mkdtemp(path.join(os.tmpdir(), 'agate-ground-network-'))
   await fs.cp(path.join(root, 'examples/inventory-workshop/data'), dataPath, { recursive: true })
+  await removeOwnedGroundOrder(dataPath)
   if (mutate) await mutate(dataPath)
   const servers = [], clients = []
   t.after(async () => {
@@ -52,7 +54,7 @@ async function setup(t: import("node:test").TestContext, mutate?) {
     servers.push(server)
     const session = await server.start()
     async function connect(role = 'owner') {
-      const socket = io(session.url, { auth: { version: 7, token: role === 'owner' ? session.ownerToken : session.observerToken },
+      const socket = io(session.url, { auth: { version: 27, token: role === 'owner' ? session.ownerToken : session.observerToken },
         transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true, timeout: 2000 })
       const client = { socket, snapshots: [] }
       clients.push(client)
@@ -67,9 +69,9 @@ async function setup(t: import("node:test").TestContext, mutate?) {
   return { dataPath, start, ...(await start()) }
 }
 
-const join = client => client.socket.timeout(3000).emitWithAck('authority:join', { version: 7 })
+const join = client => client.socket.timeout(3000).emitWithAck('authority:join', { version: 27 })
 const command = (client, id, type, data = {}) => client.socket.timeout(3000).emitWithAck('authority:command',
-  { version: 7, id, actorId: '0', type, ...data })
+  { version: 27, id, actorId: '0', type, ...data })
 const pickup = (client, id, revision, changes = {}) => command(client, id, 'pickup',
   { targetId: GROUND_ITEM_ID, expectedRevision: revision, ...changes })
 const drop = (client, id, revision, changes = {}) => command(client, id, 'drop',
@@ -78,7 +80,7 @@ const actor = snapshot => snapshot.actors.find(value => value.id === '0')
 function rejection(result, code: string, id?: number) {
   assert.equal(result.ok, false)
   assert.equal(result.code, code)
-  assert.equal(result.version, 7)
+  assert.equal(result.version, 27)
   if (id !== undefined) assert.equal(result.id, id)
   assert.ok(Number.isSafeInteger(result.revision))
   assert.equal(typeof result.message, 'string')
@@ -172,10 +174,11 @@ test('socket ground pickup and drop conserve one identity across public floors, 
     const savedLocation = actor(context.server.getSnapshot()).location
     assert.equal((await command(owner, 15, 'save')).ok, true)
     const saved = JSON.parse(await fs.readFile(path.join(context.dataPath, 'saves/local-checkpoint.json'), 'utf8'))
-    assert.equal(saved.version, 29)
-    assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-v36')
+    assert.equal(saved.version, 71)
+    assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-containers-ground-tile-sector-follower-terrain-scripts-townmaps-relocations-jump-points-object-lights-object-terrain-runtime-references-source-ground-order-light-population-townmap-notes-skill-purchases-script-health-recovery-potions-eye-candy-item-decay-canonical-resources-item-spell-goals-live-casting-cancellation-realtime-actions-source-spell-world-source-pc-idle-checkpoints-junk-pile-maintenance-ordinary-item-actions-native-dialogue-rewards-original-script-loops-actor-metadata-native-vicinity-source-npc-idle-checkpoints-scalar-null-selectors-talk-hooks-queued-actor-turns-shared-animation-scheduler-npc-run-checkpoints-npc-movement-registry-source-equipment-source-npc-recurring-agendas-native-npc-pickup-targets-original-apprentice-training-source-pc-resting-standalone-source-resources-source-pc-nonfatal-script-damage-active-native-npc-healing-checkpoints-authoritative-ammunition-defender-attack-payload-portal-frame-data-concurrent-tasks-use-object-move-near-source-npc-portal-approach-script-portal-toggle-item-use-request-source-locks-starting-clothing-native-placement-pc-corpse-expiry-v102')
     assert.deepEqual(saved.ownership.items.find(item => item.id === GROUND_ITEM_ID),
-      { id: GROUND_ITEM_ID, parent: null, groundLocation: savedLocation })
+      { id: GROUND_ITEM_ID, parent: null, groundLocation: savedLocation,
+        nativePose: {mapId: MAP_ID, location: savedLocation, offset: [0, 0]} })
     assert.deepEqual(await fs.readFile(path.join(context.dataPath, GROUND_ITEM_ID)), bytes, 'world transfers do not rewrite authored assets')
     for (const snapshot of [...owner.snapshots, ...observer.snapshots, ...lateObserver.snapshots] as const) publicState(snapshot)
     await context.server.stop()

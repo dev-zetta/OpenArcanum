@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { createHash } from 'node:crypto'
+import {types as startingInventoryTypes} from 'node:util'
+import {readOwnedRegistryProperty,registryMapGet} from '../../shared/entity/OwnedRegistryGeneration'
+const startingInventoryIsProxy=startingInventoryTypes.isProxy
 import type { PreparedScriptParticipant } from '../../shared/scripting/ScriptApi'
 import { deriveReviewedOriginalOrdinaryStats, originalSocialActor, originalSocialInt, originalSocialIntCell, type OriginalSocialCatalog } from '../dialogue/OriginalSocialCatalog'
 import type { ActorEntity } from './AuthorityTypes'
@@ -129,14 +132,16 @@ const sameDescriptor = (a: PropertyDescriptor | undefined, b: PropertyDescriptor
   a.value === b.value && a.get === b.get && a.set === b.set && a.writable === b.writable && a.configurable === b.configurable && a.enumerable === b.enumerable
 function captureActor(host: OriginalStartingInventoryHost): { references(allowInventoryWrites?: boolean): void; collections(): void } {
   const actor = host.actor, base = actor.base, critter = actor.critter, map = actor.map, manager = map.entityManager
-  if (!(manager?.entities instanceof Map) || manager.entities.get(actor.id) !== actor) invalid('PC is not the retained registered instance')
+  const ownedRegistry=manager&&typeof manager==='object'&&!startingInventoryIsProxy(manager)?readOwnedRegistryProperty(manager,'entities'):null
+  if(ownedRegistry){if(registryMapGet(ownedRegistry,actor.id)!==actor)invalid('PC is not the retained registered instance')}
+  else if (!(manager?.entities instanceof Map) || manager.entities.get(actor.id) !== actor) invalid('PC is not the retained registered instance')
   const fields: { object: object; key: PropertyKey; descriptor: PropertyDescriptor | undefined; value: unknown }[] = []
   const capture = (object: object, keys: readonly PropertyKey[]) => { for (const key of keys) fields.push({ object, key, descriptor: Object.getOwnPropertyDescriptor(object, key), value: Reflect.get(object, key) }) }
   capture(host, ['actor']); capture(actor, ['id', 'sourcePath', 'base', 'critter', 'map', 'visual', 'pc', 'spell']); capture(base, ['type', 'prototype', 'flags', 'location', 'offset'])
   capture(base.location, ['x', 'y']); if (base.offset) capture(base.offset, ['x', 'y'])
   capture(critter, ['inventory', 'inventoryIndex', 'inventorySource', 'goldId', 'flags']); capture(manager, ['entities'])
   capture(map, ['id', 'entityManager', 'world', 'authorityWorld', 'getTile', 'getSectorFromLocation'])
-  const registry = manager.entities, entries = [...registry], inventory = critter.inventory
+  const registry = ownedRegistry??manager.entities, entries = [...registry], inventory = critter.inventory
   const descriptors = (value: object) => Reflect.ownKeys(value).map(key => [key, Object.getOwnPropertyDescriptor(value, key)] as const)
   const arrays = [inventory, ...inventory].map(value => ({ value, fields: descriptors(value) }))
   const flagSets = [...new Set([base.flags, critter.flags, actor.spell?.flags].filter((flags): flags is NonNullable<typeof flags> => !!flags))].map(flags => ({
@@ -146,7 +151,8 @@ function captureActor(host: OriginalStartingInventoryHost): { references(allowIn
       if (allowInventoryWrites && (field.object === critter && ['inventory', 'inventoryIndex', 'goldId'].includes(String(field.key)) || field.object === manager && field.key === 'entities')) continue
       if (!sameDescriptor(Object.getOwnPropertyDescriptor(field.object, field.key), field.descriptor) || Reflect.get(field.object, field.key) !== field.value) invalid('stale initialization actor reference/descriptor')
     }
-    if (host.actor !== actor || manager.entities.get(actor.id) !== actor) invalid('stale initialization PC registration')
+    if(ownedRegistry){const current=readOwnedRegistryProperty(manager,'entities');if(host.actor!==actor||!current||registryMapGet(current,actor.id)!==actor)invalid('stale initialization PC registration')}
+    else if (host.actor !== actor || manager.entities.get(actor.id) !== actor) invalid('stale initialization PC registration')
   }, collections() {
     const current = [...registry]
     if (current.length !== entries.length || current.some(([key, value], index) => key !== entries[index]![0] || value !== entries[index]![1])) invalid('stale initialization registry contents')

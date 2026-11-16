@@ -1,5 +1,156 @@
 # Feature and implementation roadmap
 
+The [original dialogue-state condition](ORIGINAL_ACTOR_SCRIPTING.md#dialogue-state-2026-11-13)
+now uses the real NPC reaction slot or the world owner's application session.
+Owned integration checks cover active/closed/reopened sessions and rollback
+after session application. Source-world queries, stale-owner refusal, exact
+fresh restore,66 focused tests and production build pass. Automatic agent
+dialogue and complete Heartbeat1330 integration remain unfinished.
+
+The [native script distance operation](ORIGINAL_ACTOR_SCRIPTING.md#script-distance-2026-11-13)
+now supports readable TS and original SCR71 calls. Real Source-world queries,
+both rollback paths, exact fresh save/load,29 focused tests and production build
+pass. The operation appears in42 original scripts. Molochean-agent Heartbeat1330
+still needs its loop-source migration and automatic dialogue integration before
+it can be enabled; this increment grants no recurring AI permission.
+
+An [NPC counterattack with an independent damage effect](ORIGINAL_NPC_FIDGET.md#counterattack-with-an-independent-damage-effect-2026-11-13)
+now preserves the existing effect and its queued event, retires the actual idle
+and registers the new attack. The real-data hit, damage/XP, both rollback paths,
+fresh save/load, pause/resume and normal retirement pass. Production build and45
+focused checks pass. This verifies the idle/effect encounter; a mixed turn/effect
+encounter, recurring scripted AI and the live NPC knockdown witness remain open.
+
+The [post-stun encounter](ORIGINAL_NPC_STUN.md#continuing-after-recovery) now
+continues through five additional critical hits, a captured natural NPC miss
+and a critical miss that injures the NPC. Both self-hit rollback paths restore
+all50 gameplay sections. Source metadata corrects the encounter identity to
+William Radcliffe. Fresh Ghidra evidence preserves the original Heartbeat gate;
+this actor's recurring script/AI integration remains unfinished.
+
+The [full Source approach and next critical effect](ORIGINAL_NPC_STUN.md) now
+reach William Radcliffe from the original distant spawn, cross the sector boundary and
+produce6 HP critical damage/16 XP with exact applied undo and late-failure rollback.
+The next critical now executes stun0x40 with separate NPC request/word/flag owners,
+actual attack cleanup and native goal57 scheduling. All seven Stunned23 cycles,
+conscious Stand recovery, exact active save/load and pause/resume pass. This is
+the declared offline real-time slice; turn-based handling, first combat entry,
+broader AI resumption and desktop/Wine comparison remain open.
+NPC knockdown remains experimental and still needs its live effect 0x80 witness.
+
+The [NPC recovery-art increment](ORIGINAL_NPC_COMBAT_ART.md#knockdown-and-recovery-artwork-2026-11-13)
+captures original FallDown/GetUp content through a reproducible native MOB/PRO
+import. Server validation, client GetUp playback, content mismatch rejection
+and exact fresh save/load pass. The runtime candidate supplies separate NPC
+allocation, interruption and word ownership, with real critical-hit acceptance
+still pending.
+
+An [outgoing player critical hit](ORIGINAL_PLAYER_COMBAT.md#outgoing-player-critical-damage-2026-11-13)
+now reaches original damage, XP and once-only Fate consumption. The unarmed
+original-data witness passes both rollback paths and exact fresh restore/resume.
+Its Fate point is an owned scenario reward; natural critical hits and retail
+Fate awards retain separate acceptance. NPC knockdown is the next reached
+physical effect. Its experimental runtime is implemented; the complete
+critical-hit/recovery path still needs a genuine encounter witness.
+
+The [damage-tail idle allocation rollback](ORIGINAL_PLAYER_COMBAT.md#damage-tail-idle-allocation-rollback-2026-11-12)
+now passes actual applied undo, late-failure rollback and an exact fresh restore.
+The new idle and retired damage event return to their original state together
+on failure; successful replay leaves one queued idle without repeating damage.
+
+The [first-observation review experiment](ORIGINAL_COMBAT_PERFORMANCE.md#first-observation-review-experiment-2026-11-12)
+retains the working engine after rejecting another inconclusive candidate.
+Two250ms approach frames still take about9s wall time; full population and
+structural reviews remain major costs. This is a bounded diagnostic workload,
+not a playable frame rate.
+
+[Character advancement and a natural hit after approach](ORIGINAL_PLAYER_COMBAT.md#character-advancement-and-a-natural-hit-after-approach-2026-11-12)
+now have an original-data witness. Public Dexterity/Melee purchases feed the
+actual movement and strike path. A subsequent
+[uninterrupted encounter](ORIGINAL_PLAYER_COMBAT.md#uninterrupted-approach-to-hit-2026-11-12)
+walks from two tiles away, misses naturally, then deals2 damage and grants4 XP
+in the same World, connection and script epoch. NPC return damage, Cancel,
+Save and exact fresh-world restoration pass. Full32-tile routes and responsive
+combat remain unverified.
+
+[Original player combat commands](ORIGINAL_PLAYER_COMBAT.md) now connect unarmed
+Attack/Cancel to the real scheduler, with owner-private vitals/phases, actual
+range/ray admission and damage/XP socket witnesses. Protocol37 adds explicit
+Vault presentation after the Source-world lifetime checks. World73 / Native18
+and rules128 include active PC action restoration and public native approach
+intentions. Native Window state joins the
+[original attack approach and movement kernel](ORIGINAL_PLAYER_COMBAT.md#original-approach-planning-and-movement):
+real mode0 paths, attack-owned native movement, exact crossing undo/retry and
+[cancellation during approach](ORIGINAL_PLAYER_COMBAT.md#cancelling-an-attack-approach).
+NPC return hits now complete foreground cleanup during a player's strike and
+while the PC is idle, with public save and exact fresh-world restoration. See
+[the damage-tail fix and its remaining scope](ORIGINAL_PLAYER_COMBAT.md#player-damage-cleanup-during-a-strike-2026-11-12).
+Public [Cancel during a damage effect](ORIGINAL_PLAYER_COMBAT.md#typed-cancel-with-a-foreground-damage-effect-2026-11-12)
+preserves the independent foreground animation and reaches a new native PC idle
+after cleanup. Both active-effect and completed-idle saves restore exactly.
+Public [Attack during a damage effect](ORIGINAL_PLAYER_COMBAT.md#new-attack-with-a-foreground-damage-effect-2026-11-12)
+now starts and animates a new native strike while preserving that effect's
+state and event. Applied undo, late-failure rollback and exact fresh-world
+restoration pass for the combined attack/effect and completed idle states.
+The [original delayed failure branch](ORIGINAL_PLAYER_COMBAT.md#delayed-planning-failure)
+now retires a rejected plan after its native delay and permits another action.
+The [door interaction kernel](ORIGINAL_PLAYER_COMBAT.md#doors-during-an-attack-approach)
+checks the actual PC's permission, runs Use and starts an independent original
+opening animation; a real-data replay crosses the doorway and cancels cleanly.
+The [partial-step probe and jammed-door checks](ORIGINAL_PLAYER_COMBAT.md#partial-step-probes-and-jammed-door-restoration)
+verify actual moving Source geometry, door refusal, checkpoint restoration,
+clearing the jam, reopening/crossing and independent animation retirement.
+Native checkpoint restoration now treats walls/doors as edges while retaining
+PC occupancy checks. The new probe does not admit attacks while already moving;
+authority performance remains open under unchanged process limits.
+The [player callback cost increment](ORIGINAL_COMBAT_PERFORMANCE.md#player-door-callback-identity-scope-2026-11-10)
+reduces the measured attack/door workload by 9.6% and verifies jam refusal and
+retry within one World. Real-time simulation remains unaccepted.
+The [paired planning observation](ORIGINAL_COMBAT_PERFORMANCE.md#paired-player-planning-facts-2026-11-10)
+adds a further measured 7.2% reduction for the same workload, preserves fresh
+candidate-change rejection and repeats the full door/checkpoint sequence.
+The [locked-route witness](ORIGINAL_PLAYER_COMBAT.md#locked-routes-before-approach)
+fixes retirement when root18 rejects a route before approach. It verifies
+rollback and restored refusal, then an unlocked retry through Use, opening,
+automatic closing and fresh-world restoration across a saved boundary.
+The [Vault14 runtime and content](ORIGINAL_VAULTING.md) now bind the recovered
+callbacks to actual World/Motion/CurrentAid owners. Retail-window witnesses
+verify trigger crossing, applied undo, snapshot frames and return to the parent
+walking path. Declaration8 supplies original motion and artwork. Native windows
+retain their separate0/1 frames and420 flags. Native18/rules127 now restore
+active PC Vault and item-use approach saves, including the exact common path,
+word, offset and timing. Fresh-world replay, active-to-active round trips,
+public pause/resume and applied rollback pass for the selected retail Window.
+General NPC vaulting and broader window/route acceptance remain open.
+A genuine distance2 checkpoint reaches approach, strike and retirement through
+production frames, and its completed pose restores. Public attacks now use
+original range/approach handling. The owner-socket short approach, mid-step Cancel, active
+Save/Load and fresh-world resume pass; full-distance responsiveness, broader
+obstacles and moving targets remain open. A native desktop
+sequence now verifies stance, visible original attack artwork, Cancel and
+Save/Load in the declared encounter. Owned encounter regressions remain separate.
+Repeated [renderer measurements](ORIGINAL_COMBAT_PERFORMANCE.md#renderer-callback-starvation-2026-11-10)
+reduce average native-scene draw time by about 48% by skipping inactive effect
+geometry. The subsequent [culling and artwork increment](ORIGINAL_COMBAT_PERFORMANCE.md#culling-allocation-and-player-artwork-readiness-2026-11-10)
+reduces traversal to 83–85ms per frame and prepares the supported unarmed clips
+before rendering starts. This still falls short of responsive original combat.
+
+The current Source Native combat increment adds bounded
+[player knockdown and recovery](ORIGINAL_PC_KNOCKDOWN.md): original nonfatal
+self-hit and secondary NPC critical damage, actual pending-attack cleanup,
+FallDown/GetUp and checkpoint replay. World schema73, rules119 and protocol36
+apply to this increment. Full combat and campaign coverage remain open; older
+deliveries below retain their historical schema and verification references.
+
+The current [created-character expedition](CREATED_EXPEDITION.md) connects
+accepted builds to purchased Melee/Dodge ranks and optionally imports the four
+reviewed potions into the same travel/combat/quest world. Racial and purchased
+technology points share the authoritative ledger; source inventory, decay and
+character state restore together. Current checkpoints use schema54/rules-v76
+and protocol19. M2 remains open for the corresponding original-campaign slice,
+starting economy and broader character effects. Earlier deliveries below retain
+their historical verification counts and schema references.
+
 [Original campaign state](ORIGINAL_CAMPAIGN.md) now provides source-bound story,
 quest/XP receipts, rumors, revealed areas and training state in schema 26. The
 full unchanged Gaylin DLG compiles all 191 rows. This establishes saved state
@@ -311,12 +462,12 @@ Each row captures a manual-derived feature family and a concrete acceptance targ
 | ID / original feature and PDF source | Current status | Target owner | Dependencies | Delivery and acceptance |
 | --- | --- | --- | --- | --- |
 | F01 — Isometric maps, scenery, doors and objects ([39–42](../local-data/reference/manual/manual.html#page-039), [53–55](../local-data/reference/manual/manual.html#page-053)) | **Partial:** Bates rendering, committed door poses, roofs and static lighting, plus an owned workshop with procedural art and a declared spawn; original door transitions, wall gradients, shadows and other original maps remain incomplete. | S geometry/objects; C art; T import | M0 | M1 retains the checkpoint; M3 verifies representative interior/exterior maps, doors, occlusion, sprite anchors and lighting against reference captures. |
-| F02 — Walk/run, collision and encumbrance ([55–58](../local-data/reference/manual/manual.html#page-055)) | **Partial:** headless host owns pathfinding, collision and a one-second tile clock; animated client interpolates snapshots. Owner/path/schema/replay/busy rejection and observer state are tested. Original speeds/costs and long-detour paths remain incomplete. | S movement/costs; C interpolation | F01, F05, F10 | M1 authority parity; M2 verifies speed/weight/fatigue and dynamic blockers; M3 covers routes, slopes/obstacles and original path behavior. |
+| F02 — Walk/run, collision and encumbrance ([55–58](../local-data/reference/manual/manual.html#page-055)) | **Partial:** default one-second tile routes remain. The selected-PC16086 Source7 profile uses genuine Walk/Run ART, carrying/positive FT/empty flags, native deadlines, exact client poses and protocol 17 intent. Existing approached interactions and generator bindings remain. Current v7 implements modern schema 51 / rules v70 Save/Load only while paused at centered Stand, with a strict motion/AID image and same-owner NEW-generation restore before derived Light. Focused restore/regression invocations and full build63 pass; one actual Source same/fresh-host checkpoint case and all 28 default-size native gates pass, including real Save/Load and a new native Door interaction after Load. The native PNG shows the earlier paused Walk, not post-Load state. Moving/retained-offset checkpoints and original-save compatibility remain absent. The earlier v6 861 / 831 ms diagnostic and native7 Door/Hide/Show pass retain their historical scope; no v7 timing is claimed and responsiveness remains unfinished. Held-item Use/casting, travel, broader fatigue/status rules, general navigation and Wine parity remain incomplete. See [controlled-player movement](ORIGINAL_PLAYER_MOVEMENT.md). | S movement/costs; C intent/exact poses; H experimental profile | F01, F05, F10 | M1 retains default authority behavior; M2 expands genuine speed/weight/fatigue, interruption and dynamic blockers; M3 covers slopes/obstacles, moving checkpoints and original path behavior. |
 | F03 — Examine, default interaction, targeting and cancellation ([53–56](../local-data/reference/manual/manual.html#page-053)) | **Partial:** native door/container clicks and panels, server-owned approach, door open/close, private inspection and fresh-revision Generic/standalone-Key Take/Put or atomic Take All, with explicit rejection and observer state; private item labels use system descriptions with identification-aware fallback. Most object actions and original interaction rules remain incomplete. | S allowed information/actions; C targeting | F01–02, M1 | M2: approach and open a container; reject out-of-range/locked use; show appropriate creature/item facts; cancel without consuming an item. |
 | F04 — Presets, portrait/name, race, gender and background ([8–15](../local-data/reference/manual/manual.html#page-008), [116–140](../local-data/reference/manual/manual.html#page-116)) | **Partial:** an opt-in authoritative editor creates eight original races/twelve legal race/gender combinations with name, portrait, five-point allocation, executable-backed effects/caps and six owned physical body families. The same accepted actor/build persists through owned quest, gear, combat, travel and reload. The separate [source startup opt-in](ORIGINAL_INITIALIZATION.md) supplies400 Gold/carried clothing only for default Human male/background 0 and cannot be combined with `rules/Creation.json`. Original presets, other starting profiles/backgrounds and campaign reactions remain open; see [creation](CHARACTER_CREATION.md). | S creation validation; C editor; T identity data | M0–M1, F05 | M2: create two contrasting valid builds; enforce starting budgets/restrictions and preserve identity after reload. M3 covers original presets/backgrounds and content-specific reactions. |
 | F05 — Eight base statistics, derived statistics, health/fatigue and five resistances ([15–23](../local-data/reference/manual/manual.html#page-015)) | **Partial:** the owned neutral-human ledger supports eight permanent +1 purchases and ten reviewed private derived previews, with integer truncation, extraordinary-value branches and final clamps. Carry capacity now gates owned item acquisition; created racial/gender primary effects, reachable caps, racial melee/Dodge/critical bonuses and normal resistance now feed the owned encounter. Other effects/resistances, skill prerequisites and additional runtime uses remain unfinished; see [Attributes](ATTRIBUTES.md). | S derived-state calculation | F04, M0 reference cases | M2: recompute a declared build from source values, item/effect modifiers and damage; test boundary conditions. M3 covers every original derived rule and cap. |
 | F06 — XP, level and Character Point purchases ([21–23](../local-data/reference/manual/manual.html#page-021), [43](../local-data/reference/manual/manual.html#page-043)) | **Partial:** the owned quest atomically grants 2,100 XP once, crossing the verified level-2 threshold and banking one CP. A fixed reviewed curve supports multiple levels and five-level CP bonuses; private state and schema 11/rules v16 checkpoints validate baseline plus completed rewards. Permanent neutral-human purchases now spend one CP per +1, cap at 20 and replay with quest rewards in schema 11/rules v16. Complete derived-stat effects, original modifiers and character advancement remain unfinished; see [Progression](PROGRESSION.md). | S progression | F05, F20, F32 | M2 awards and spends points once; rejects unmet prerequisites. M3 verifies original XP curve, level cap and permanent purchases across editor visits. |
-| F07 — Combat, thieving, social and technological skills ([23–29](../local-data/reference/manual/manual.html#page-023)) | **Prototype:** data/UI; active/passive rule execution incomplete. | S checks and bonuses; C selection/feedback | F05–06 | M2 implements skills required by the slice; M3 covers each skill, base-stat prerequisites, active/passive behavior and failure results. |
+| F07 — Combat, thieving, social and technological skills ([23–29](../local-data/reference/manual/manual.html#page-023)) | **Partial:** all sixteen purchased ranks use the shared CP ledger, original key-stat limits, racial modifiers and saved raw technology points. Created characters use purchased Melee/Dodge in the owned encounter; admitted potions read their racial/purchased aptitude. Other active skill actions and general runtime effects remain unfinished; see [created expedition](CREATED_EXPEDITION.md). | S checks and bonuses; C selection/feedback | F05–06 | M2 implements skills required by the slice; M3 covers each skill, base-stat prerequisites, active/passive behavior and failure results. |
 | F08 — Apprentice/Expert/Master training, distinct from rank ([29–32](../local-data/reference/manual/manual.html#page-029)) | **Absent** validated rules. | S training/quest eligibility | F07, F14, F31–32 | M3: pay an eligible trainer, retain earlier bonuses, complete a mastery requirement and reject skipping ranks; verify a representative benefit for every skill. |
 | F09 — Player and follower auto-level schemes ([36](../local-data/reference/manual/manual.html#page-036), [72](../local-data/reference/manual/manual.html#page-072)) | **Prototype:** converted scheme/data support; no validated purchasing behavior. | S purchases; T scheme authoring; C choice | F06–08, F25, F29, F35 | M3: execute a scheme with prerequisites, switch to manual spending, persist the choice, and report purchases; invalid schemas identify the exact entry. |
 
@@ -348,7 +499,7 @@ Each row captures a manual-derived feature family and a concrete acceptance targ
 | F26 — Casting, targeting, resistance, fatigue and maintained spells ([35](../local-data/reference/manual/manual.html#page-035), [76–78](../local-data/reference/manual/manual.html#page-076)) | **Absent** spell execution. | S actions/effects/timers; C target/maintenance UI | F05, F23, F25, F28, F37 | M2 implements the casting path for its selected effect. M3: cast a targeted spell and maintain/cancel another; pay failed-cast cost, enforce limits, and drop maintained effects at unconsciousness. Persist timers safely. |
 | F27 — Scrolls, item spells, mana and identification ([78–81](../local-data/reference/manual/manual.html#page-078)) | **Prototype:** item/spell fields; behavior absent. | S consumption/knowledge/mana; C reveal state | F10–11, F25–26 | M3: consume a scroll, drain/recover item mana, identify hidden properties and end item-maintained effects correctly; no hidden property leaks before identification. |
 | F28 — Magick/technology aptitude and interference ([36–37](../local-data/reference/manual/manual.html#page-036), [80–81](../local-data/reference/manual/manual.html#page-080), [84](../local-data/reference/manual/manual.html#page-084)) | **Prototype:** aptitude/rule data; no validated interactions. | S derived aptitude/item effectiveness/RNG | F05–07, F11, F25, F29 | M3: neutral/magickal/technological builds exercise item power, spell failure and technological failure separately from hit rolls. Specify uncertain formulas through the reference harness. |
-| F29 — Eight technological disciplines, seven sequential degrees and Expertise ([32–33](../local-data/reference/manual/manual.html#page-032)) | **Prototype:** UI/data; no validated learning/expertise rules. | S advancement/expertise; T definitions | F05–06, F28 | M3: enforce degree sequence/intelligence and recompute Expertise/aptitude; validate each discipline independently. |
+| F29 — Eight technological disciplines, seven sequential degrees and Expertise ([32–33](../local-data/reference/manual/manual.html#page-032)) | **Partial:** [Source PC learning](TECHNICAL_DISCIPLINES.md) uses the shared CP/Technology Point ledger, sequential Intelligence gates, current expertise, private UI and history-validated saves. Worn-light/Wield consequences, created characters and NPC learning remain open. | S advancement/expertise; T definitions | F05–06, F28 | M3: enforce degree sequence/intelligence and recompute Expertise/aptitude; validate each discipline independently. |
 | F30 — Learned/found schematics and component crafting ([82–83](../local-data/reference/manual/manual.html#page-082), [162–173](../local-data/reference/manual/manual.html#page-162)) | **Prototype:** interfaces/data; no authoritative crafting. | S recipe/requirements/transaction; T recipes | F10, F29 | M3: acquire a schematic, require components and matching Expertise, consume both ingredients and produce one item atomically; blocked/repeated commands do not duplicate output. |
 
 ### Dialogue, society, companions and campaign state

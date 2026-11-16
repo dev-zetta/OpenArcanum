@@ -5,11 +5,11 @@
   "maps": [
     {
       "id": "Travel camp",
-      "mapListId": 9001
+      "mapListId": 5000
     },
     {
       "id": "Travel expedition",
-      "mapListId": 9002
+      "mapListId": 5001
     }
   ],
   "exits": [

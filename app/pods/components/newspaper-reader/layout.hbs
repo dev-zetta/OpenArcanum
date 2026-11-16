@@ -1,0 +1,10 @@
+<dialog class="newspaper-reader" data-newspaper-reader data-newspaper-article={{this.reading.document.articleId}} aria-labelledby="newspaper-reader-title" {{on "cancel" this.cancel}} {{on "keydown" this.keyDown}}>
+  <header>
+    <div><small>{{this.reading.document.elements.0.text}}</small><h2 id="newspaper-reader-title">{{this.title}}</h2><p>{{this.reading.document.elements.4.text}}</p></div>
+    <button type="button" data-action="close-newspaper" aria-label="Close newspaper" {{on "click" this.onClose}}>Close</button>
+  </header>
+  {{#if this.reading.document.headline}}<h3 class="newspaper-headline" data-newspaper-headline>{{this.reading.document.headline.text}}</h3>{{/if}}
+  <article class="newspaper-columns" aria-label="Newspaper stories">
+    {{#each this.paragraphs as |paragraph|}}<p class="{{if paragraph.centered 'newspaper-centered'}} {{if paragraph.heading 'newspaper-subheading'}}" data-newspaper-row={{paragraph.rowId}} data-newspaper-font={{paragraph.font}} data-newspaper-filler={{paragraph.filler}}>{{#if paragraph.image}}<img src={{paragraph.image.src}} width={{paragraph.image.width}} height={{paragraph.image.height}} alt="Newspaper illustration" />{{else}}{{paragraph.text}}{{/if}}</p>{{/each}}
+  </article>
+</dialog>

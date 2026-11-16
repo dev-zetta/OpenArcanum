@@ -1,0 +1,1074 @@
+{
+  "format": "openarcanum-original-townmaps",
+  "version": 1,
+  "profile": "native-isometric-townmap-v1",
+  "townmapMes": {
+    "path": "source/relocations/townmap.mes",
+    "sourceEntry": "rules/townmap.mes",
+    "sha256": "bfcc95cb289f6a88ae9bf80a01cd5d1be2fda70a3b61c7d7039ddf2722fdb1fa"
+  },
+  "townmaps": [
+    {
+      "townmapId": 1,
+      "tmi": {
+        "path": "source/relocations/1/map.tmi",
+        "sourceEntry": "townmap/Owned camp/Owned camp.tmi",
+        "sha256": "19f24acdaf40673ba4449f26f5f2f08c58a9aeda7c5a1341f03cbbb4a0a2c9f2"
+      },
+      "tiles": [
+        {
+          "index": 0,
+          "bitmap": {
+            "path": "source/relocations/1/0.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000000.bmp",
+            "sha256": "6d42a7aacb9a23cf9fbd2752ce70a9aec194ba55e37fbd58c5c822665a69a9d0"
+          }
+        },
+        {
+          "index": 1,
+          "bitmap": {
+            "path": "source/relocations/1/1.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000001.bmp",
+            "sha256": "8416b01342a9b5e7ca4ef4dff76ca09fd82b61d507f87c0debc249dbe698bb3e"
+          }
+        },
+        {
+          "index": 2,
+          "bitmap": {
+            "path": "source/relocations/1/2.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000002.bmp",
+            "sha256": "d8026f55fe587cf6a8c5e10bac0f6ff11f7ccaed7c6ebd62b3b00b420dc283c7"
+          }
+        },
+        {
+          "index": 3,
+          "bitmap": {
+            "path": "source/relocations/1/3.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000003.bmp",
+            "sha256": "4ca4ecb60f53f56b9523208b25689dbddeb513009de64544a243165ba9d4eff2"
+          }
+        },
+        {
+          "index": 4,
+          "bitmap": {
+            "path": "source/relocations/1/4.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000004.bmp",
+            "sha256": "ed222cefdf93682f11705050fbd02f7cc52377a1131f6d94c8b0b386877b2c3d"
+          }
+        },
+        {
+          "index": 5,
+          "bitmap": {
+            "path": "source/relocations/1/5.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000005.bmp",
+            "sha256": "1b438a594dca7bf9f626524497a97d99d7bde62241ab4a2fc6dc7502b87769b9"
+          }
+        },
+        {
+          "index": 6,
+          "bitmap": {
+            "path": "source/relocations/1/6.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000006.bmp",
+            "sha256": "31ba4117861d6e1fa2bcccd33d3340d64ab66f51d36a5537dc752d4e76ed3382"
+          }
+        },
+        {
+          "index": 7,
+          "bitmap": {
+            "path": "source/relocations/1/7.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000007.bmp",
+            "sha256": "8fff2437cafe408dd3ae12b87d7847496d3018026ef6a954d8374ba8d112f6be"
+          }
+        },
+        {
+          "index": 8,
+          "bitmap": {
+            "path": "source/relocations/1/8.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000008.bmp",
+            "sha256": "cbaa27fd9055f42d1cf9d3b9d3faace70e09770172b2759e561e88ad0e9a727a"
+          }
+        },
+        {
+          "index": 9,
+          "bitmap": {
+            "path": "source/relocations/1/9.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000009.bmp",
+            "sha256": "9c781113a5d357cdb1b888040eceb0d66719d24530d722c343b039477814fffb"
+          }
+        },
+        {
+          "index": 10,
+          "bitmap": {
+            "path": "source/relocations/1/10.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000010.bmp",
+            "sha256": "d614f9e04a4a722c63900dbc9132a797d77db4ab5a3ba415a34072800b1294f1"
+          }
+        },
+        {
+          "index": 11,
+          "bitmap": {
+            "path": "source/relocations/1/11.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000011.bmp",
+            "sha256": "ca925277ace2872c0d3a45b7dc24951b21c8f232c9bb672ea5218b3f561b918d"
+          }
+        },
+        {
+          "index": 12,
+          "bitmap": {
+            "path": "source/relocations/1/12.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000012.bmp",
+            "sha256": "0911bb92f714176f6260b0ddb0a7ef8c78129f323eb59c80b6c22b0683ff1156"
+          }
+        },
+        {
+          "index": 13,
+          "bitmap": {
+            "path": "source/relocations/1/13.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000013.bmp",
+            "sha256": "cce4e4e24a2fb7691ec27cbac7e2e8be8c2481ce262c17121360874258df539d"
+          }
+        },
+        {
+          "index": 14,
+          "bitmap": {
+            "path": "source/relocations/1/14.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000014.bmp",
+            "sha256": "4e4aa5947940b34771d63a30add34ac37328207319f7a992c672c1994e15a994"
+          }
+        },
+        {
+          "index": 15,
+          "bitmap": {
+            "path": "source/relocations/1/15.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000015.bmp",
+            "sha256": "1fa7a5fd8ff292d1a2346bf5475602e062933f74535c658e5ac7879e28104578"
+          }
+        },
+        {
+          "index": 16,
+          "bitmap": {
+            "path": "source/relocations/1/16.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000016.bmp",
+            "sha256": "22cb441cfe70ad114537347b9cefebbc2f816ae80634d0f03fda8d4583ecd9b8"
+          }
+        },
+        {
+          "index": 17,
+          "bitmap": {
+            "path": "source/relocations/1/17.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000017.bmp",
+            "sha256": "cb5a9e30cd6c58b1025f4e8adbd1706cc49389a9d7b1f8ecd3c53f23abf3aae5"
+          }
+        },
+        {
+          "index": 18,
+          "bitmap": {
+            "path": "source/relocations/1/18.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000018.bmp",
+            "sha256": "62cdff527efa8996e90c93005d78e38917e0376adfa1a3fb3595d7f4ef361642"
+          }
+        },
+        {
+          "index": 19,
+          "bitmap": {
+            "path": "source/relocations/1/19.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000019.bmp",
+            "sha256": "36541dfae87b807c227df487a3aaacb6aef18a746b2b73da5c69bc1eea5f8891"
+          }
+        },
+        {
+          "index": 20,
+          "bitmap": {
+            "path": "source/relocations/1/20.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000020.bmp",
+            "sha256": "786e9684c4628a92b0b61655457cd55049036b59aa46cae75c368077b24babab"
+          }
+        },
+        {
+          "index": 21,
+          "bitmap": {
+            "path": "source/relocations/1/21.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000021.bmp",
+            "sha256": "13b039b1d681162b1ba5588cfd3cf6f4564f5321b50c3bbfc8e6c6f047c694d6"
+          }
+        },
+        {
+          "index": 22,
+          "bitmap": {
+            "path": "source/relocations/1/22.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000022.bmp",
+            "sha256": "f60aca696ed2e7c7575ef89475014fe15e29b83bc123d35b1479c8d90e65e22e"
+          }
+        },
+        {
+          "index": 23,
+          "bitmap": {
+            "path": "source/relocations/1/23.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000023.bmp",
+            "sha256": "84cd2f1d672d0a5e1ea996de6ae10591ecaeb36f901ed3b35ad2ef71ce703b62"
+          }
+        },
+        {
+          "index": 24,
+          "bitmap": {
+            "path": "source/relocations/1/24.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000024.bmp",
+            "sha256": "21df5260f87ec48662778ae48843ed7c58956dc9ca84f831f481492a4bce1c76"
+          }
+        },
+        {
+          "index": 25,
+          "bitmap": {
+            "path": "source/relocations/1/25.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000025.bmp",
+            "sha256": "20db39f82f2c44a2241e7a8c1681cae9a53b5a9988dbc9040151c41932d1b171"
+          }
+        },
+        {
+          "index": 26,
+          "bitmap": {
+            "path": "source/relocations/1/26.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000026.bmp",
+            "sha256": "0fba0e7d101c71b223e249f28d9ae4ae01bb2fb81213df595e042013e071c9ce"
+          }
+        },
+        {
+          "index": 27,
+          "bitmap": {
+            "path": "source/relocations/1/27.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000027.bmp",
+            "sha256": "c81778217751adbd7536d382bca7ae63a06e99de67228c5dc666e78a9d78c8aa"
+          }
+        },
+        {
+          "index": 28,
+          "bitmap": {
+            "path": "source/relocations/1/28.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000028.bmp",
+            "sha256": "af06c115e4f87af968b39808a31bd6b46967a82c163986e59558d5cbd1a7ffe6"
+          }
+        },
+        {
+          "index": 29,
+          "bitmap": {
+            "path": "source/relocations/1/29.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000029.bmp",
+            "sha256": "3778913e7ceb6ce3c7a5ad71f31c6c696802528e95c5042590676ba8680a02e9"
+          }
+        },
+        {
+          "index": 30,
+          "bitmap": {
+            "path": "source/relocations/1/30.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000030.bmp",
+            "sha256": "0666ba7079a3741eab17d72c9b6762e1ecfc805a92b9cabd06f74013ddf66a10"
+          }
+        },
+        {
+          "index": 31,
+          "bitmap": {
+            "path": "source/relocations/1/31.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000031.bmp",
+            "sha256": "9d31611f81fbcd65541e6aeeed23139887388c454748c37bd5921fa8e51ab88a"
+          }
+        },
+        {
+          "index": 32,
+          "bitmap": {
+            "path": "source/relocations/1/32.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000032.bmp",
+            "sha256": "b0b5a6c8be4eeb4310c5c95b0aaeb0b39bfa6329a3ec26d8b3c0830692e784dc"
+          }
+        },
+        {
+          "index": 33,
+          "bitmap": {
+            "path": "source/relocations/1/33.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000033.bmp",
+            "sha256": "d271ed310af451c3f3b529c1a2aa477f17ea88c8e9f22d481a809993be43746a"
+          }
+        },
+        {
+          "index": 34,
+          "bitmap": {
+            "path": "source/relocations/1/34.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000034.bmp",
+            "sha256": "b747730e7d23597de201c20896f23509e621ad90a24887584129cc646042f404"
+          }
+        },
+        {
+          "index": 35,
+          "bitmap": {
+            "path": "source/relocations/1/35.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000035.bmp",
+            "sha256": "a417937184bd1f9a1205352cb36230c3dec0879540aa57b4353973e8f11800ee"
+          }
+        },
+        {
+          "index": 36,
+          "bitmap": {
+            "path": "source/relocations/1/36.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000036.bmp",
+            "sha256": "624bc137177c604efc5d0895b643ff090d971ce940c741c3d2fc8a4921eb5d59"
+          }
+        },
+        {
+          "index": 37,
+          "bitmap": {
+            "path": "source/relocations/1/37.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000037.bmp",
+            "sha256": "292fe22793393d6372cab6a724832e2fce661717712fcd612a29fcc2d04fbec3"
+          }
+        },
+        {
+          "index": 38,
+          "bitmap": {
+            "path": "source/relocations/1/38.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000038.bmp",
+            "sha256": "e44d92f4ddf7d2cf18e247cb39ef95712b434a17a158393513c325d73ac9c8c6"
+          }
+        },
+        {
+          "index": 39,
+          "bitmap": {
+            "path": "source/relocations/1/39.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000039.bmp",
+            "sha256": "099453d4b444246b222a2eedfdceff2bbee3f3833ad955cc8e647a401664a703"
+          }
+        },
+        {
+          "index": 40,
+          "bitmap": {
+            "path": "source/relocations/1/40.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000040.bmp",
+            "sha256": "1dd7ce0392a8e461a574ddc9e077f4385e27d1aafc09a9b0d99820491f267db8"
+          }
+        },
+        {
+          "index": 41,
+          "bitmap": {
+            "path": "source/relocations/1/41.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000041.bmp",
+            "sha256": "6034f5bbf74be52ec0c84aaf220590844a4d5a1579ba5b8629f3ab609338ba8f"
+          }
+        },
+        {
+          "index": 42,
+          "bitmap": {
+            "path": "source/relocations/1/42.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000042.bmp",
+            "sha256": "ffd33e4292e984bee4d0dd637072ef1963a8823a2d562c86b409da57bdd1b779"
+          }
+        },
+        {
+          "index": 43,
+          "bitmap": {
+            "path": "source/relocations/1/43.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000043.bmp",
+            "sha256": "9469679f488230d62513d03248f28df385bc55555ce65b473773fc1caa227526"
+          }
+        },
+        {
+          "index": 44,
+          "bitmap": {
+            "path": "source/relocations/1/44.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000044.bmp",
+            "sha256": "af5eef0c52571f89b7a48aa17ea97c0146438a7b5f81c53844f77100ad39907a"
+          }
+        },
+        {
+          "index": 45,
+          "bitmap": {
+            "path": "source/relocations/1/45.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000045.bmp",
+            "sha256": "edbe6c972c6889d8b751bb3d92ba2b13d6835d8f1b9e0551080a6c0b6508d76d"
+          }
+        },
+        {
+          "index": 46,
+          "bitmap": {
+            "path": "source/relocations/1/46.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000046.bmp",
+            "sha256": "c02eab69ddfa7d3b002c264e369fec1bc45c1167a59e7997a710b2f87345bda3"
+          }
+        },
+        {
+          "index": 47,
+          "bitmap": {
+            "path": "source/relocations/1/47.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000047.bmp",
+            "sha256": "f13b4c014c042151860ee315561f11ff5e4cf24dc421e98f72705a62ea10f111"
+          }
+        },
+        {
+          "index": 48,
+          "bitmap": {
+            "path": "source/relocations/1/48.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000048.bmp",
+            "sha256": "f2bb91ebd553fb50b52ef2c81060306dc6d845e4e2f97015deda3b22889d8743"
+          }
+        },
+        {
+          "index": 49,
+          "bitmap": {
+            "path": "source/relocations/1/49.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000049.bmp",
+            "sha256": "01e63a578e36ce7165afb62de0d079e56f8b597fb4bfb79e26cf068d27567982"
+          }
+        },
+        {
+          "index": 50,
+          "bitmap": {
+            "path": "source/relocations/1/50.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000050.bmp",
+            "sha256": "69b8e8fc027173e1f99345cb693ef832f359104d38f6ce2bdc00f1150029af51"
+          }
+        },
+        {
+          "index": 51,
+          "bitmap": {
+            "path": "source/relocations/1/51.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000051.bmp",
+            "sha256": "cb79aade6f9741cadbb87c54df2b52ba3ef11b32223231621bd43b657a34a6fa"
+          }
+        },
+        {
+          "index": 52,
+          "bitmap": {
+            "path": "source/relocations/1/52.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000052.bmp",
+            "sha256": "c110339375de343475848c553fb04c06863885f0ff869df4da0e356aaa542b47"
+          }
+        },
+        {
+          "index": 53,
+          "bitmap": {
+            "path": "source/relocations/1/53.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000053.bmp",
+            "sha256": "f83343732873cf7c7957de2a7cb9791554749c81a9bac9d4e72e932f39074f4d"
+          }
+        },
+        {
+          "index": 54,
+          "bitmap": {
+            "path": "source/relocations/1/54.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000054.bmp",
+            "sha256": "ae9d31553eeea2a26335ab9638c9c2a3db9ca24f0edcda58df9d6f7864982df7"
+          }
+        },
+        {
+          "index": 55,
+          "bitmap": {
+            "path": "source/relocations/1/55.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000055.bmp",
+            "sha256": "259f0e2935eb83457e32b92c4e14df5e121ec5e65ae557ecb96029416d817af8"
+          }
+        },
+        {
+          "index": 56,
+          "bitmap": {
+            "path": "source/relocations/1/56.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000056.bmp",
+            "sha256": "f09a2c8af05cfe61ee12a98cb06e13cec5dc8066f84f7274db3f7213e9686e0a"
+          }
+        },
+        {
+          "index": 57,
+          "bitmap": {
+            "path": "source/relocations/1/57.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000057.bmp",
+            "sha256": "ad1daee11ec86e66221dc1e3e2974714c51171960ef9862e824a4e8189e2627c"
+          }
+        },
+        {
+          "index": 58,
+          "bitmap": {
+            "path": "source/relocations/1/58.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000058.bmp",
+            "sha256": "656d6f3b4601200b1ce6ee22c271381bded0ff1aed1529936472028298bd20c6"
+          }
+        },
+        {
+          "index": 59,
+          "bitmap": {
+            "path": "source/relocations/1/59.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000059.bmp",
+            "sha256": "ef21ff8160ba2029413d785d08d1b57e0ffb68864b45023a0822e9295a3495f7"
+          }
+        },
+        {
+          "index": 60,
+          "bitmap": {
+            "path": "source/relocations/1/60.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000060.bmp",
+            "sha256": "547c5c41802206b292aba320fa661d6ff50528b6c27691c832a8f23b170e225d"
+          }
+        },
+        {
+          "index": 61,
+          "bitmap": {
+            "path": "source/relocations/1/61.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000061.bmp",
+            "sha256": "850802fb7fb6f047cdf803be6a96e916256cf0d003f5cdf917c44ae7ae1f6073"
+          }
+        },
+        {
+          "index": 62,
+          "bitmap": {
+            "path": "source/relocations/1/62.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000062.bmp",
+            "sha256": "ff1136b3f2ab9dfd318f7340c43322b05bb70973008e1f9e7bf04028c731fe44"
+          }
+        },
+        {
+          "index": 63,
+          "bitmap": {
+            "path": "source/relocations/1/63.bmp",
+            "sourceEntry": "townmap/Owned camp/Owned camp000063.bmp",
+            "sha256": "be577812b5efe842fc8ecb3d1c21c6a6155e2565cf081241078888c0da38cdf5"
+          }
+        }
+      ]
+    },
+    {
+      "townmapId": 2,
+      "tmi": {
+        "path": "source/relocations/2/map.tmi",
+        "sourceEntry": "townmap/Owned expedition/Owned expedition.tmi",
+        "sha256": "edf9c418593b399a111f5ea1ae03541c46b775c0795ae44dcc818a808735933b"
+      },
+      "tiles": [
+        {
+          "index": 0,
+          "bitmap": {
+            "path": "source/relocations/2/0.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000000.bmp",
+            "sha256": "6d42a7aacb9a23cf9fbd2752ce70a9aec194ba55e37fbd58c5c822665a69a9d0"
+          }
+        },
+        {
+          "index": 1,
+          "bitmap": {
+            "path": "source/relocations/2/1.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000001.bmp",
+            "sha256": "8416b01342a9b5e7ca4ef4dff76ca09fd82b61d507f87c0debc249dbe698bb3e"
+          }
+        },
+        {
+          "index": 2,
+          "bitmap": {
+            "path": "source/relocations/2/2.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000002.bmp",
+            "sha256": "d8026f55fe587cf6a8c5e10bac0f6ff11f7ccaed7c6ebd62b3b00b420dc283c7"
+          }
+        },
+        {
+          "index": 3,
+          "bitmap": {
+            "path": "source/relocations/2/3.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000003.bmp",
+            "sha256": "4ca4ecb60f53f56b9523208b25689dbddeb513009de64544a243165ba9d4eff2"
+          }
+        },
+        {
+          "index": 4,
+          "bitmap": {
+            "path": "source/relocations/2/4.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000004.bmp",
+            "sha256": "ed222cefdf93682f11705050fbd02f7cc52377a1131f6d94c8b0b386877b2c3d"
+          }
+        },
+        {
+          "index": 5,
+          "bitmap": {
+            "path": "source/relocations/2/5.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000005.bmp",
+            "sha256": "1b438a594dca7bf9f626524497a97d99d7bde62241ab4a2fc6dc7502b87769b9"
+          }
+        },
+        {
+          "index": 6,
+          "bitmap": {
+            "path": "source/relocations/2/6.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000006.bmp",
+            "sha256": "31ba4117861d6e1fa2bcccd33d3340d64ab66f51d36a5537dc752d4e76ed3382"
+          }
+        },
+        {
+          "index": 7,
+          "bitmap": {
+            "path": "source/relocations/2/7.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000007.bmp",
+            "sha256": "8fff2437cafe408dd3ae12b87d7847496d3018026ef6a954d8374ba8d112f6be"
+          }
+        },
+        {
+          "index": 8,
+          "bitmap": {
+            "path": "source/relocations/2/8.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000008.bmp",
+            "sha256": "cbaa27fd9055f42d1cf9d3b9d3faace70e09770172b2759e561e88ad0e9a727a"
+          }
+        },
+        {
+          "index": 9,
+          "bitmap": {
+            "path": "source/relocations/2/9.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000009.bmp",
+            "sha256": "9c781113a5d357cdb1b888040eceb0d66719d24530d722c343b039477814fffb"
+          }
+        },
+        {
+          "index": 10,
+          "bitmap": {
+            "path": "source/relocations/2/10.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000010.bmp",
+            "sha256": "d614f9e04a4a722c63900dbc9132a797d77db4ab5a3ba415a34072800b1294f1"
+          }
+        },
+        {
+          "index": 11,
+          "bitmap": {
+            "path": "source/relocations/2/11.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000011.bmp",
+            "sha256": "ca925277ace2872c0d3a45b7dc24951b21c8f232c9bb672ea5218b3f561b918d"
+          }
+        },
+        {
+          "index": 12,
+          "bitmap": {
+            "path": "source/relocations/2/12.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000012.bmp",
+            "sha256": "0911bb92f714176f6260b0ddb0a7ef8c78129f323eb59c80b6c22b0683ff1156"
+          }
+        },
+        {
+          "index": 13,
+          "bitmap": {
+            "path": "source/relocations/2/13.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000013.bmp",
+            "sha256": "cce4e4e24a2fb7691ec27cbac7e2e8be8c2481ce262c17121360874258df539d"
+          }
+        },
+        {
+          "index": 14,
+          "bitmap": {
+            "path": "source/relocations/2/14.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000014.bmp",
+            "sha256": "4e4aa5947940b34771d63a30add34ac37328207319f7a992c672c1994e15a994"
+          }
+        },
+        {
+          "index": 15,
+          "bitmap": {
+            "path": "source/relocations/2/15.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000015.bmp",
+            "sha256": "1fa7a5fd8ff292d1a2346bf5475602e062933f74535c658e5ac7879e28104578"
+          }
+        },
+        {
+          "index": 16,
+          "bitmap": {
+            "path": "source/relocations/2/16.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000016.bmp",
+            "sha256": "22cb441cfe70ad114537347b9cefebbc2f816ae80634d0f03fda8d4583ecd9b8"
+          }
+        },
+        {
+          "index": 17,
+          "bitmap": {
+            "path": "source/relocations/2/17.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000017.bmp",
+            "sha256": "cb5a9e30cd6c58b1025f4e8adbd1706cc49389a9d7b1f8ecd3c53f23abf3aae5"
+          }
+        },
+        {
+          "index": 18,
+          "bitmap": {
+            "path": "source/relocations/2/18.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000018.bmp",
+            "sha256": "62cdff527efa8996e90c93005d78e38917e0376adfa1a3fb3595d7f4ef361642"
+          }
+        },
+        {
+          "index": 19,
+          "bitmap": {
+            "path": "source/relocations/2/19.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000019.bmp",
+            "sha256": "36541dfae87b807c227df487a3aaacb6aef18a746b2b73da5c69bc1eea5f8891"
+          }
+        },
+        {
+          "index": 20,
+          "bitmap": {
+            "path": "source/relocations/2/20.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000020.bmp",
+            "sha256": "786e9684c4628a92b0b61655457cd55049036b59aa46cae75c368077b24babab"
+          }
+        },
+        {
+          "index": 21,
+          "bitmap": {
+            "path": "source/relocations/2/21.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000021.bmp",
+            "sha256": "13b039b1d681162b1ba5588cfd3cf6f4564f5321b50c3bbfc8e6c6f047c694d6"
+          }
+        },
+        {
+          "index": 22,
+          "bitmap": {
+            "path": "source/relocations/2/22.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000022.bmp",
+            "sha256": "f60aca696ed2e7c7575ef89475014fe15e29b83bc123d35b1479c8d90e65e22e"
+          }
+        },
+        {
+          "index": 23,
+          "bitmap": {
+            "path": "source/relocations/2/23.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000023.bmp",
+            "sha256": "84cd2f1d672d0a5e1ea996de6ae10591ecaeb36f901ed3b35ad2ef71ce703b62"
+          }
+        },
+        {
+          "index": 24,
+          "bitmap": {
+            "path": "source/relocations/2/24.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000024.bmp",
+            "sha256": "21df5260f87ec48662778ae48843ed7c58956dc9ca84f831f481492a4bce1c76"
+          }
+        },
+        {
+          "index": 25,
+          "bitmap": {
+            "path": "source/relocations/2/25.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000025.bmp",
+            "sha256": "20db39f82f2c44a2241e7a8c1681cae9a53b5a9988dbc9040151c41932d1b171"
+          }
+        },
+        {
+          "index": 26,
+          "bitmap": {
+            "path": "source/relocations/2/26.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000026.bmp",
+            "sha256": "0fba0e7d101c71b223e249f28d9ae4ae01bb2fb81213df595e042013e071c9ce"
+          }
+        },
+        {
+          "index": 27,
+          "bitmap": {
+            "path": "source/relocations/2/27.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000027.bmp",
+            "sha256": "c81778217751adbd7536d382bca7ae63a06e99de67228c5dc666e78a9d78c8aa"
+          }
+        },
+        {
+          "index": 28,
+          "bitmap": {
+            "path": "source/relocations/2/28.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000028.bmp",
+            "sha256": "af06c115e4f87af968b39808a31bd6b46967a82c163986e59558d5cbd1a7ffe6"
+          }
+        },
+        {
+          "index": 29,
+          "bitmap": {
+            "path": "source/relocations/2/29.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000029.bmp",
+            "sha256": "3778913e7ceb6ce3c7a5ad71f31c6c696802528e95c5042590676ba8680a02e9"
+          }
+        },
+        {
+          "index": 30,
+          "bitmap": {
+            "path": "source/relocations/2/30.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000030.bmp",
+            "sha256": "0666ba7079a3741eab17d72c9b6762e1ecfc805a92b9cabd06f74013ddf66a10"
+          }
+        },
+        {
+          "index": 31,
+          "bitmap": {
+            "path": "source/relocations/2/31.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000031.bmp",
+            "sha256": "9d31611f81fbcd65541e6aeeed23139887388c454748c37bd5921fa8e51ab88a"
+          }
+        },
+        {
+          "index": 32,
+          "bitmap": {
+            "path": "source/relocations/2/32.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000032.bmp",
+            "sha256": "b0b5a6c8be4eeb4310c5c95b0aaeb0b39bfa6329a3ec26d8b3c0830692e784dc"
+          }
+        },
+        {
+          "index": 33,
+          "bitmap": {
+            "path": "source/relocations/2/33.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000033.bmp",
+            "sha256": "d271ed310af451c3f3b529c1a2aa477f17ea88c8e9f22d481a809993be43746a"
+          }
+        },
+        {
+          "index": 34,
+          "bitmap": {
+            "path": "source/relocations/2/34.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000034.bmp",
+            "sha256": "b747730e7d23597de201c20896f23509e621ad90a24887584129cc646042f404"
+          }
+        },
+        {
+          "index": 35,
+          "bitmap": {
+            "path": "source/relocations/2/35.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000035.bmp",
+            "sha256": "a417937184bd1f9a1205352cb36230c3dec0879540aa57b4353973e8f11800ee"
+          }
+        },
+        {
+          "index": 36,
+          "bitmap": {
+            "path": "source/relocations/2/36.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000036.bmp",
+            "sha256": "624bc137177c604efc5d0895b643ff090d971ce940c741c3d2fc8a4921eb5d59"
+          }
+        },
+        {
+          "index": 37,
+          "bitmap": {
+            "path": "source/relocations/2/37.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000037.bmp",
+            "sha256": "292fe22793393d6372cab6a724832e2fce661717712fcd612a29fcc2d04fbec3"
+          }
+        },
+        {
+          "index": 38,
+          "bitmap": {
+            "path": "source/relocations/2/38.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000038.bmp",
+            "sha256": "e44d92f4ddf7d2cf18e247cb39ef95712b434a17a158393513c325d73ac9c8c6"
+          }
+        },
+        {
+          "index": 39,
+          "bitmap": {
+            "path": "source/relocations/2/39.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000039.bmp",
+            "sha256": "099453d4b444246b222a2eedfdceff2bbee3f3833ad955cc8e647a401664a703"
+          }
+        },
+        {
+          "index": 40,
+          "bitmap": {
+            "path": "source/relocations/2/40.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000040.bmp",
+            "sha256": "1dd7ce0392a8e461a574ddc9e077f4385e27d1aafc09a9b0d99820491f267db8"
+          }
+        },
+        {
+          "index": 41,
+          "bitmap": {
+            "path": "source/relocations/2/41.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000041.bmp",
+            "sha256": "6034f5bbf74be52ec0c84aaf220590844a4d5a1579ba5b8629f3ab609338ba8f"
+          }
+        },
+        {
+          "index": 42,
+          "bitmap": {
+            "path": "source/relocations/2/42.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000042.bmp",
+            "sha256": "ffd33e4292e984bee4d0dd637072ef1963a8823a2d562c86b409da57bdd1b779"
+          }
+        },
+        {
+          "index": 43,
+          "bitmap": {
+            "path": "source/relocations/2/43.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000043.bmp",
+            "sha256": "9469679f488230d62513d03248f28df385bc55555ce65b473773fc1caa227526"
+          }
+        },
+        {
+          "index": 44,
+          "bitmap": {
+            "path": "source/relocations/2/44.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000044.bmp",
+            "sha256": "af5eef0c52571f89b7a48aa17ea97c0146438a7b5f81c53844f77100ad39907a"
+          }
+        },
+        {
+          "index": 45,
+          "bitmap": {
+            "path": "source/relocations/2/45.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000045.bmp",
+            "sha256": "edbe6c972c6889d8b751bb3d92ba2b13d6835d8f1b9e0551080a6c0b6508d76d"
+          }
+        },
+        {
+          "index": 46,
+          "bitmap": {
+            "path": "source/relocations/2/46.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000046.bmp",
+            "sha256": "c02eab69ddfa7d3b002c264e369fec1bc45c1167a59e7997a710b2f87345bda3"
+          }
+        },
+        {
+          "index": 47,
+          "bitmap": {
+            "path": "source/relocations/2/47.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000047.bmp",
+            "sha256": "f13b4c014c042151860ee315561f11ff5e4cf24dc421e98f72705a62ea10f111"
+          }
+        },
+        {
+          "index": 48,
+          "bitmap": {
+            "path": "source/relocations/2/48.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000048.bmp",
+            "sha256": "f2bb91ebd553fb50b52ef2c81060306dc6d845e4e2f97015deda3b22889d8743"
+          }
+        },
+        {
+          "index": 49,
+          "bitmap": {
+            "path": "source/relocations/2/49.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000049.bmp",
+            "sha256": "01e63a578e36ce7165afb62de0d079e56f8b597fb4bfb79e26cf068d27567982"
+          }
+        },
+        {
+          "index": 50,
+          "bitmap": {
+            "path": "source/relocations/2/50.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000050.bmp",
+            "sha256": "69b8e8fc027173e1f99345cb693ef832f359104d38f6ce2bdc00f1150029af51"
+          }
+        },
+        {
+          "index": 51,
+          "bitmap": {
+            "path": "source/relocations/2/51.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000051.bmp",
+            "sha256": "cb79aade6f9741cadbb87c54df2b52ba3ef11b32223231621bd43b657a34a6fa"
+          }
+        },
+        {
+          "index": 52,
+          "bitmap": {
+            "path": "source/relocations/2/52.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000052.bmp",
+            "sha256": "c110339375de343475848c553fb04c06863885f0ff869df4da0e356aaa542b47"
+          }
+        },
+        {
+          "index": 53,
+          "bitmap": {
+            "path": "source/relocations/2/53.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000053.bmp",
+            "sha256": "f83343732873cf7c7957de2a7cb9791554749c81a9bac9d4e72e932f39074f4d"
+          }
+        },
+        {
+          "index": 54,
+          "bitmap": {
+            "path": "source/relocations/2/54.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000054.bmp",
+            "sha256": "ae9d31553eeea2a26335ab9638c9c2a3db9ca24f0edcda58df9d6f7864982df7"
+          }
+        },
+        {
+          "index": 55,
+          "bitmap": {
+            "path": "source/relocations/2/55.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000055.bmp",
+            "sha256": "259f0e2935eb83457e32b92c4e14df5e121ec5e65ae557ecb96029416d817af8"
+          }
+        },
+        {
+          "index": 56,
+          "bitmap": {
+            "path": "source/relocations/2/56.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000056.bmp",
+            "sha256": "f09a2c8af05cfe61ee12a98cb06e13cec5dc8066f84f7274db3f7213e9686e0a"
+          }
+        },
+        {
+          "index": 57,
+          "bitmap": {
+            "path": "source/relocations/2/57.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000057.bmp",
+            "sha256": "ad1daee11ec86e66221dc1e3e2974714c51171960ef9862e824a4e8189e2627c"
+          }
+        },
+        {
+          "index": 58,
+          "bitmap": {
+            "path": "source/relocations/2/58.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000058.bmp",
+            "sha256": "656d6f3b4601200b1ce6ee22c271381bded0ff1aed1529936472028298bd20c6"
+          }
+        },
+        {
+          "index": 59,
+          "bitmap": {
+            "path": "source/relocations/2/59.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000059.bmp",
+            "sha256": "ef21ff8160ba2029413d785d08d1b57e0ffb68864b45023a0822e9295a3495f7"
+          }
+        },
+        {
+          "index": 60,
+          "bitmap": {
+            "path": "source/relocations/2/60.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000060.bmp",
+            "sha256": "547c5c41802206b292aba320fa661d6ff50528b6c27691c832a8f23b170e225d"
+          }
+        },
+        {
+          "index": 61,
+          "bitmap": {
+            "path": "source/relocations/2/61.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000061.bmp",
+            "sha256": "850802fb7fb6f047cdf803be6a96e916256cf0d003f5cdf917c44ae7ae1f6073"
+          }
+        },
+        {
+          "index": 62,
+          "bitmap": {
+            "path": "source/relocations/2/62.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000062.bmp",
+            "sha256": "ff1136b3f2ab9dfd318f7340c43322b05bb70973008e1f9e7bf04028c731fe44"
+          }
+        },
+        {
+          "index": 63,
+          "bitmap": {
+            "path": "source/relocations/2/63.bmp",
+            "sourceEntry": "townmap/Owned expedition/Owned expedition000063.bmp",
+            "sha256": "be577812b5efe842fc8ecb3d1c21c6a6155e2565cf081241078888c0da38cdf5"
+          }
+        }
+      ]
+    }
+  ],
+  "sectors": [
+    {
+      "mapId": "Travel camp",
+      "sector": {
+        "path": "source/relocations/1/0.sec",
+        "sourceEntry": "maps/Travel camp/0.sec",
+        "sha256": "6584b08aaa01571be7a0e13e35e19015888be9d03e712621c07369961dd04fff"
+      }
+    },
+    {
+      "mapId": "Travel expedition",
+      "sector": {
+        "path": "source/relocations/2/0.sec",
+        "sourceEntry": "maps/Travel expedition/0.sec",
+        "sha256": "448bbf5707c88dc2bc23c12995544fa44d431fd2d909bac5ba38cadfad76934a"
+      }
+    }
+  ]
+}

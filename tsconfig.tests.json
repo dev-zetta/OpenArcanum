@@ -18,6 +18,9 @@
     "noImplicitAny": false,
     "strictNullChecks": false
   },
+  "references": [
+    { "path": "./tsconfig.engine-types.json" }
+  ],
   "include": [
     "@openarcanum/agate/tests/**/*.cts",
     "@openarcanum/asset-converter/lib/__tests__/**/*.cts",

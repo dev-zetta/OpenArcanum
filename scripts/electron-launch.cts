@@ -18,7 +18,7 @@ if (process.env.OPENARCANUM_LOCAL_TMP_ROOT !== localTmpRoot ||
   process.exit(result.status ?? 1)
 }
 const uiTest = args.includes('--ui-test')
-const gameSmoke = args.includes('--smoke-game')
+const gameSmoke = args.includes('--smoke-source-schematics') || args.includes('--smoke-game') || args.includes('--smoke-source-pc-walk') || args.includes('--smoke-source-pc-gold') || args.includes('--smoke-source-npc-healing') || args.includes('--smoke-source-native-combat') || args.includes('--smoke-source-player-combat')
 const automated = uiTest || gameSmoke || args.includes('--smoke')
 const resultPrefix = uiTest ? 'OPENARCANUM_UI_TEST' : gameSmoke ? 'OPENARCANUM_GAME_SMOKE' : 'OPENARCANUM_SMOKE'
 let receivedReport = false

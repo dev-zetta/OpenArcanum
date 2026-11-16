@@ -98,6 +98,12 @@ export function creationTraits(race: number, gender: number, effective?: Attribu
     criticalHitChance: row.criticalHitChance || 0, badReactionAdjustment: row.badReactionAdjustment || 0,
     skills: Object.freeze({ ...row.skills }) }
 }
+/** Keep raw racial stat22/23 effects separate. Subtracting the rounded preview
+ * aptitude from purchased technology loses the original division order. */
+export function creationMagicTechPoints(race: number, gender: number): Readonly<{magicPoints: number; technologyPoints: number}> {
+  const row = rule(race, gender)
+  return Object.freeze({magicPoints: row.magicPoints ?? 0, technologyPoints: row.techPoints ?? 0})
+}
 /** Original primary-derived formulas on effective racial/gender attributes.
  * This does not claim spell, technology, training or reaction systems. */
 export function deriveCreatedStats(value: Attributes, level: number): DerivedNeutralStats {

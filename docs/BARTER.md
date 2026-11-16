@@ -1,11 +1,47 @@
 # Original barter implementation
 
-The engine now has source-backed pricing, whole-item transfer and gold
-settlement kernels, plus real runtime Gold objects, cached character references,
-saved quantities and retained births. Native icon-grid insertion operates inside one authoritative script draft.
-Opt-in original startup now binds its reviewed default PC to that service,
-creating real Gold 400 and carried clothing before fixed ownership is captured. A playable merchant session still requires the
-bindings listed below; the existing `B:` dialogue handoff remains unavailable.
+The engine now connects source-backed pricing, whole-item transfer and Gold
+settlement to private merchant offers. An offered original `B:` reply opens the
+reviewed shop; the controlled PC can buy and sell offered whole Food, Generic or
+Written items through one authoritative script draft. Real Gold objects, cached
+character references, quantities, ownership and retained births supply the
+state. Original startup creates the reviewed PC's real 400 Gold and carried
+clothing before fixed ownership is captured.
+
+Current compatibility is protocol11, checkpoint31 and rules suffix
+`calendar-social-campaign-merchant-items-v41`. The original-data sale witness
+buys the retained wine for24 and sells that same object for5, leaving PC381,
+merchant1162 and27 stock items. Independent source arithmetic, exact identity,
+privacy, rewind and separate-process fresh restore pass. See
+[selling and its verification boundaries](ORIGINAL_MERCHANT_SALE.md).
+The preceding merchant-sale baseline passed 2,897 Node tests, strict TS7/production builds, 130 rendered
+cases / 1,149 assertions and the native inventory workshop, with no recorded
+application errors or failed requests and stopped child hosts. All 13,284
+non-Markdown source/fixture hashes and the original closure remain unchanged;
+see the [combined receipt](DEVELOPMENT.md#original-merchant-selling).
+
+The newer [ordinary shop-entry witness](ORIGINAL_SHOP_ENTRY.md) passes original
+door Use, indoor movement, automatic roof uncovering, visible Gaylin,
+Talk/Barter, buying/selling and ordinary UI Save/Load through the real
+Electron/TCP client. It adds normal near AI callbacks, private observer checks
+and source sprite/stage pixels before and after load, with no recorded errors
+or failed requests and a stopped host. Two client lifecycle fixes pass all 69
+related regressions and the strict production build; the full baseline suites
+above were not rerun. The setup starts at a labelled outdoor checkpoint,
+without establishing a walk from spawn or Wine parity.
+
+The historical protocol10/rules-v40 run4 original-source purchase and
+separate-process fresh restore passed against the corrected captured-price
+implementation. The final strict TS7 build passed 811 authored files, 2,399
+original scripts and eight owned modules; all 2,843 Node tests passed. Rendered
+UI regression passed 126 cases / 1,100 assertions with no application errors
+or failed requests and a stopped host. Production UI restore and the actual
+Electron/local-authority inventory workshop passed. That workshop used renderer
+evaluation (`nativeInput:false`), with no application/request errors and a
+stopped child host. That historical receipt did not certify original merchant/TCP behavior.
+Wine parity is unverified. Historical receipts below describe earlier deliveries.
+Equipment trading, stack splitting, nonempty BuyObject scripts and arbitrary
+campaign trade remain incomplete.
 
 Effectful orchestration requires a host guard bound to
 `ScriptTransactionDraft.guard`. This revocable synchronous boundary poisons the
@@ -14,6 +50,12 @@ overflow fault. An outer driver catching that error cannot commit earlier
 debits, item moves or hook effects. Promise-returning preparation is rejected.
 
 ## Pricing
+
+The PC-seller branch adds source-ordered raw-worth/destroyed-ART gates,
+Expert Haggle and buyer-list eligibility, final Fence/Stolen checks, retail
+reduction, Haggle and item-HP arithmetic. Positive native quotes are distinct
+from cash-clamped offers of0. Its formula and empty-slot17 admission are
+documented in [original merchant selling](ORIGINAL_MERCHANT_SALE.md).
 
 `server/trade/OriginalBarterRules.ts` implements the original NPC-sells/PC-buys
 branch: identification and effective worth, packed Haggle points/training,
@@ -26,6 +68,13 @@ objects. There is no assumed neutral reaction or fixed wine price. Multiplicatio
 order and division toward zero match the original in the supported range.
 Signed 32-bit intermediate overflow rejects explicitly; reproducing wrapped
 negative prices is outside this adapter's policy.
+
+The current merchant authority explicitly binds the single controlled, reviewed
+PC to the original local-PC pricing branch and reads difficulty from the
+identity-bound campaign definition. Source `004C62E0` compares the exact local
+PC handle before applying difficulty; this does not authorize that adjustment
+for every PC or an observer. Missing campaign pricing context rejects instead
+of assuming a difficulty.
 
 The original values called **worth** and **price** differ. An unidentified item
 has effective worth 300; an identified item's worth is at least 2. The quote
@@ -98,11 +147,36 @@ host policies where the native helper can fall through or ignore failure.
 Destroy vetoes also require purchase-level conservation validation before
 commit. No separate scalar wallet is introduced.
 
-The original purchase handler checks quoted funds, transfers goods, settles
-currency and then applies the trade reaction adjustment. The future adapter
-must bind that whole sequence to one rollbackable transaction and publish
-private views only after success. Client commands carry server-issued offers,
-not prices or resulting balances.
+The ordinary original purchase handler checks quoted funds, transfers goods and
+settles Gold using the captured offered price. Goods hooks do not reprice that
+purchase. Fresh post-goods worth supplies the trade-reaction calculation. The
+authoritative conserving policy rechecks funds against the same captured price
+before payment. `AuthorityOriginalMerchants` binds the driver to native transfer,
+Gold and the same pending social/progression candidate, validates final delivery,
+and replaces the consumed lease/offers atomically. Client commands carry opaque
+server-issued offers, never prices, quantities or resulting balances.
+
+Primary assembly `0057902D–00579034` and `00579443–0057946F` distinguishes this
+ordinary path from flag `0x10`, which skips goods transfer and recalculates price;
+`00579481` supplies the fresh worth read. That special branch is outside the
+current whole-item driver. The before-purchase quote must still match the old
+offer. Same-draft Haggle and reaction changes affect newly computed next offers,
+not the captured amount paid for the ordinary purchase.
+
+A legitimate transfer veto retains permitted preceding hook effects, expires
+the offer view and makes no payment. Faults roll back the transaction, including
+shared state and RNG. An insufficient-funds preflight runs no permission hooks
+and commits no candidate. Safe page recovery requires a fresh authoritative
+`merchantUnchanged:true` rejection; uncertain submissions discard private
+stock/prices/balances and never retry automatically. A postcommit snapshot
+failure retires the new lease and reports `PURCHASE_COMMITTED` without undoing
+delivery or payment. See [merchant integration](ORIGINAL_MERCHANT_OPEN.md) for
+the exact command and client lifecycle.
+
+`OriginalTradeReaction` uses the captured paid amount minus fresh worth. Candidate
+Haggle, effective PC stats and reaction come from `OriginalConversationState`,
+bound to the actual world ScriptEngine. No fixed wine price or neutral reaction
+is substituted. Fresh source/view checks guard quotes through commit and rollback.
 
 ## Runtime currency
 
@@ -128,8 +202,9 @@ repair null values. The converter preserves omitted and explicit null fields;
 explicit handles resolve through the original object/ownership graph. Invalid
 or contradictory references reject under the import policy.
 
-Checkpoint schema28/rules v34 stores currency births, quantities, cached handles
-and an allocator alongside the sole ownership parent/list/tombstone partition.
+The currency representation introduced with schema28/rules v34 stores births,
+quantities, cached handles and an allocator alongside the sole ownership
+parent/list/tombstone partition; the current integrated checkpoint is schema31/rules v41.
 Its immutable `originalStartup` marker records opt-in initialization provenance;
 restoration validates it and never grants starting money or clothing again.
 An older checkpoint deactivates future births while retaining their entities.
@@ -172,10 +247,11 @@ RNG can rewind. A stale reference in that group leaves the committed state intac
 
 ## Source merchant inventory binding
 
-The [recipe parser and stock-refresh kernel](ORIGINAL_STOCK_REFRESH.md) preserve
-native ordered entries, scheduling, due gates and lifecycle order. Retail
-restocking still needs source-reviewed non-Gold births/restore, native drops and
-the original creation/viewport/vicinity services before dialogue can use it.
+The [recipe parser and stock-refresh integration](ORIGINAL_STOCK_REFRESH.md)
+preserves native ordered entries, scheduling, due gates and lifecycle order.
+Reviewed item/Gold births, restoration, native drops and the explicit
+server-owned interest/vicinity policy support the admitted source5 stock.
+This bounded profile does not authorize other merchants or recipes.
 
 `rules/OriginalMerchantInventory.json` opts into the recovered stock and copied
 item definitions. Its runtime host binds the 28 fixed stock allocations and seven
@@ -186,35 +262,40 @@ Identification and ordinary stock arrangement share the central ownership writer
 Worn/hotkey positions keep their original identities. Source field changes reject
 both stale apply and rollback before other state or RNG rewinds.
 
-The original-source headless authority witness sweeps all 1,143 stock Gold to the
-copied merchant, identifies current merchant/stock items, arranges stock, checks
-native AI's bow/armor/external Ammo selection and restores same/fresh/prebirth
+The earlier original-source headless authority witness swept all 1,143 stock Gold to the
+copied merchant, identified current merchant/stock items, arranged stock, checked
+native AI's bow/armor/external Ammo selection and restored same/fresh/prebirth
 checkpoints. Locks, traps, owner-list order and the PC's 400 Gold stay intact.
 Native zero magic-weight adjustment is verified, including nonneutral complexity;
 nonzero adjustments need the full aptitude service. This is no permission to move
-arbitrary source stock or change the seven selected NPC items, and does not admit
-the full merchant dialogue or purchase UI. Evidence is in
+arbitrary source stock or change the seven selected NPC items. That receipt
+predates the current dialogue/purchase integration and does not certify it. Evidence is in
 `local-data/test-results/2026-10-16-merchant-runtime/`.
+
+The current host admits the exact PC's purchased source allocations for repair,
+grid validation, carry weight and private inventory projection. Ordinary held
+insertion preserves source identity and uses the actual default-PC background,
+complexity, capacity and inventory ART. Both held PC and stock outcomes are
+checked ineligible for native decay; an insertion hook that redirects the item
+to ground or a junk pile faults until those event policies exist.
 
 ## Runtime work still required
 
 - Extend the [bounded generator/native AI integration](ORIGINAL_GENERATORS.md#bounded-native-npc-ai)
-  beyond its passed headless/native birth and restoration checks. Complete the
-  current-source near-route witness and ordinary interior entry/visible-frame
-  acceptance. Unsupported native branches still fault explicitly; the generated
-  NPC is not yet a complete merchant conversation/trade participant.
-- Extend the recovered footprint and zero-adjustment weight profile with full
-  aptitude/effects, current reaction and Haggle services, original transfer hooks
-  and trade reaction effects. Implement native item transfer beyond the approved
-  Gold sweep, including changes to selected NPC equipment.
-- Bind the [source merchant opening/close kernel](ORIGINAL_MERCHANT_OPEN.md),
-  private server-owned trade sessions, stale-offer checks, atomic buying and
-  observer privacy. Native shop close returns to the world; it does not resume
-  the stored dialogue continuation automatically.
-- Bind the reviewed merchant profile and full original dialogue to the generated
-  NPC. Its birth/retained world integration and the default PC
-  [starting inventory binding](ORIGINAL_INITIALIZATION.md) are implemented;
-  other creation/background/tool grants remain pending.
+  beyond the passed birth, restoration and selected ordinary shop-entry checks.
+  A complete route from the original spawn and broader physical AI remain
+  unfinished. Unsupported native branches still fault explicitly; the generated
+  NPC is not a complete campaign merchant or AI implementation.
+- Extend the recovered zero-adjustment weight profile with broader aptitude and
+  effects, equipment trading, stack merging/splitting and seller-direction rules.
+  The seven selected copied NPC items remain outside ordinary trade admission.
+- Extend the passed source purchase/sale, TCP privacy, rendered controls and
+  restore checks beyond the selected shop to full travel and Wine acceptance.
+  Native Close returns to the world and does not automatically resume the
+  stored dialogue continuation.
+- Expand beyond the reviewed merchant/default-PC profile to other merchants,
+  campaign dependencies and creation/background/tool grants. Direct access to
+  the locked/trapped substitute remains a separate permission.
 
 The expanded private fixture's 13 recipe-owning containers are admitted through
 `rules/OriginalInventorySources.json` only after source-byte, inherited-field,
@@ -227,8 +308,8 @@ is likewise a saved source-time prerequisite, not a completed merchant AI.
 Gaylin's original barter dialogue and substitute stock contain an actual wine
 bottle. That stock is locked and trapped; ordinary container access stays
 protected. The merchant's Elf/Human racial reaction adjustment differs from
-Sogg's reviewed pair, and his original effects/generator flags need their own
-profile. Its effective MOB overrides the prototype's empty inventory with seven
+Sogg's reviewed pair, and his original effects/generator flags use their own
+reviewed profile. Its effective MOB overrides the prototype's empty inventory with seven
 immediate items. A real birth must duplicate those objects and reparent their
 list entries. Read-only executable tracing now establishes the copy-stage
 cached Ammo policy: the generic field copier duplicates the handle value
@@ -236,35 +317,63 @@ unchanged, while recursive inventory copying replaces and reparents the seven
 list entries. The resulting Arrow cache still targets the seed's original Ammo,
 not the copied Ammo. Gaylin's inventory source is zero, so the refresh gate returns
 before clearing or regenerating inventory and does not repair the cache. The copy
-adapter preserves this distinction; future world admission must retain it. His verified same-tile birth location has no original tile Use
-script. These facts do not constitute a complete world-initialization or live
+adapter preserves this distinction through the admitted world profile. His verified same-tile birth location has no original tile Use
+script. These static facts alone do not constitute a complete world-initialization or live
 generator implementation.
 A generated Gaylin copy clears Off/Invulnerable, gains Dynamic and
 Generated, keeps the substitute-stock handle and receives birth-location day/
 night standpoints. The hidden seed must remain unchanged. Opening original
 barter first transfers the stock's Gold into the NPC and identifies stock when
 the NPC has no PC leader; it does not unlock the trapped container. Full source
-Gaylin dialogue also contains unimplemented training/quest families, so the
-verified MA/TA aptitude gates alone do not make its complete conversation
-playable. MA reads effective original stat16, TA its negation; both use inclusive
-signed thresholds. The stock wine needs a separate lifecycle review. Full playable Sogg
+Gaylin dialogue compiles all 191 rows and uses required transactional training,
+healing, quest and story service capabilities; those bindings do not establish
+arbitrary campaign completion. MA reads effective original stat16, TA its
+negation; both use inclusive signed thresholds. Full playable Sogg
 wine acquisition and its low-reaction dialogue page remain unfinished.
 
-## Evidence
+## Current purchase evidence
 
-The current-source headless generator receipt passes natural birth, distant AI
+The run4 protocol10/rules-v40 source witness ran the original 191-row Gaylin Talk
+and offered `B:` command, then bought the exact retained Food/wine allocation
+(prototype10113, NAME3608). Independent native integer arithmetic gave 24 Gold;
+settlement left the PC with 376, the merchant with 1,167 and 26 stock items.
+Delivery, native grid, carrying weight, identification, one-use/replay rejection
+and private owner/observer projections passed. Same-world rewind/replay and a
+separate-process fresh restore preserved the purchased allocation and balances.
+All 373 runtime hashes and the complete original input closure matched after
+both worlds stopped. The [receipt identities and verification boundary](ORIGINAL_MERCHANT_OPEN.md#current-purchase-verification)
+are recorded separately from historical results below. Run4 uses the corrected
+ordinary-buy captured-price code. Run3 remains preserved as an earlier-tree
+receipt without price-changing hooks; it is superseded for current acceptance.
+
+Only `actor.location` changed in a fully validated current checkpoint to place
+the PC near the ordinarily born merchant. This proves the command/service
+path, not a walk, TCP connection, renderer, near physical AI route or Wine
+gameplay parity. The final strict build, full Node suite and authored rendered
+UI regression passed with the counts above. Production UI restore and the
+inventory-workshop renderer-evaluation regression also passed. The detailed
+merchant document records the final receipt; none of those receipts certifies
+source-native merchant, TCP, OS-input or Wine behavior.
+
+## Historical evidence
+
+The following receipts predate the protocol10/rules-v40 purchase change. They
+remain evidence for their recorded source, kernel, opening, restock and renderer
+scopes, without certifying a current complete purchase.
+
+The earlier source headless generator receipt passed natural birth, distant AI
 recurrence, pause/RNG/calendar freeze and retained same/fresh-host restoration,
 with real 400 Gold and a carried starter suit. All 341 source inputs match and
 18,380 private fixture files remain unchanged. The earlier near-route receipt
 remains partial after its later private pause-baseline assertion failure.
 
-Final native acceptance passes 95 inputs, 812 observer snapshots, four restores
+The earlier native acceptance passed 95 inputs, 812 observer snapshots, four restores
 and exact moving/waiting/dismissed AI/calendar state, with no application,
 asset-request or privacy errors and a stopped host. Its four load acknowledgements
-take 1.53–1.60 seconds. The 94 final focused cases and strict production build pass;
-the 118-case UI baseline remains passing. Source atlas attachment and roof occlusion
-are verified; a visible frame awaits ordinary interior entry. No private merchant
-session, purchase or original Wine trading parity is claimed. See the
+took 1.53–1.60 seconds. The 94 focused cases and strict production build passed;
+the 118-case UI baseline passed. Source atlas attachment and roof occlusion
+were verified; a visible frame awaits ordinary interior entry. That receipt did
+not claim a private merchant session, purchase or original Wine trading parity. See the
 [precise verification scope](ORIGINAL_GENERATORS.md#current-verification-scope).
 
 The preceding copy/starting-inventory delivery's actual-source headless witness passed real 400 Gold, carried
@@ -284,8 +393,9 @@ A subsequent 16 completed read-only exports trace typed field copying, source-ze
 refresh gating, AI registration and birth-tile script lookup. Fixed executable
 bytes support the cache policy above. Original MOB/SEC checks establish the exact
 birth tile and a byte-exact sector roundtrip retaining all 24 tile-script records;
-no script is attached to the seed tile. This remains static source evidence, with live NPC
-birth, other initialization callbacks and merchant purchases still to implement.
+no script is attached to the seed tile. This remains static source evidence; at
+that stage live NPC birth, other initialization callbacks and merchant purchases
+were still to implement.
 A further 13 completed read-only exports establish the bounded birth
 initialization order and tile metadata path; the copy adapter implements that
 reviewed branch without claiming world admission.

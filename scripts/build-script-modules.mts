@@ -13,5 +13,6 @@ function build(args: string[]): Promise<void> {
 await build(['--source', 'examples/inventory-workshop/scripts', '--output', 'examples/inventory-workshop/data/scripts'])
 await build(['--source', 'examples/travel-workshop/scripts', '--output', 'examples/travel-workshop/data/scripts'])
 await build(['--source', 'examples/creation-workshop/scripts', '--output', 'examples/creation-workshop/data/scripts'])
+await build(['--source', 'examples/combat-workshop/scripts', '--output', 'examples/combat-workshop/data/scripts'])
 try { await fs.access(path.join(root, 'local-data/scripts/arcanum/src')); await build([]) }
 catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }

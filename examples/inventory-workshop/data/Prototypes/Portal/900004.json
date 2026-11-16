@@ -10,7 +10,13 @@
     "offset": [
       0,
       0
-    ]
+    ],
+    "descIndex": 9004,
+    "health": {
+      "points": 100,
+      "adjustment": 0,
+      "damage": 0
+    }
   },
   "Portal": {
     "flags": [
@@ -28,7 +34,8 @@
         "version": 0,
         "side": 6,
         "stage": "North",
-        "frame": 0
+        "frame": 0,
+        "rawId": 805319680
       }
     },
     "render": {

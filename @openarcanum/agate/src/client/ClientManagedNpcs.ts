@@ -38,6 +38,7 @@ export interface ManagedNpcPlacementDraft {
   /** Shared with generated-NPC presentation candidates in the same packet. */
   npcBuckets: ReadonlyMap<Tile, Record<string, Entity>>
   apply(): void
+  preflightRollback(): void
   rollback(): void
 }
 
@@ -106,15 +107,17 @@ export function prepareManagedNpcPlacements(
   })
   const beforeCollections = prepared.map(write => captureProjectionCollection(write.before?.value, write.key === 'Npc')).filter((guard): guard is () => boolean => !!guard)
   let afterCollections: (() => boolean)[] = [], applied = false
+  const checkRollback = () => {
+    if (!applied) return
+    if ([...identities, ...afterPoses, ...beforeCollections, ...afterCollections].some(guard => !guard())) invalid('rollback superseded collection')
+    for (const write of prepared) {
+      const current = Object.getOwnPropertyDescriptor(write.object, write.key)
+      if (!current || current.value !== write.after.value || current.writable !== write.after.writable || current.configurable !== write.after.configurable || current.enumerable !== write.after.enumerable) invalid('rollback superseded')
+    }
+  }
   const rollback = (partial = false) => {
     if (!applied) return
-    if (!partial) {
-      if ([...identities, ...afterPoses, ...beforeCollections, ...afterCollections].some(guard => !guard())) invalid('rollback superseded collection')
-      for (const write of prepared) {
-        const current = Object.getOwnPropertyDescriptor(write.object, write.key)
-        if (!current || current.value !== write.after.value || current.writable !== write.after.writable || current.configurable !== write.after.configurable || current.enumerable !== write.after.enumerable) invalid('rollback superseded')
-      }
-    }
+    if (!partial) checkRollback()
     for (const write of [...prepared].reverse()) {
       if (write.before) Object.defineProperty(write.object, write.key, write.before)
       else Reflect.deleteProperty(write.object, write.key)
@@ -135,5 +138,5 @@ export function prepareManagedNpcPlacements(
       applied = true
       try { for (const write of prepared) Object.defineProperty(write.object, write.key, write.after) }
       catch (error) { rollback(true); throw error }
-    }, rollback }
+    }, preflightRollback: checkRollback, rollback }
 }

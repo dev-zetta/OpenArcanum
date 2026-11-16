@@ -30,9 +30,15 @@ export interface OriginalLocomotionState {
   readonly segmentTarget: OriginalPoint | null
 }
 export interface OriginalSourcePose {
+  readonly knockdown?:{readonly frame:number;readonly weapon:0;readonly animation:'FallDown'|'GetUp'}
+  readonly attack?:{readonly frame:number;readonly weapon:1;readonly animation:'Stand'|'Attack'|'AttackLow'}
+  /** Captured stationary combat Stand; never a movement/interpolation grant. */
+  readonly stand?:{readonly frame:number;readonly weapon:1}
+  readonly stunned?:{readonly frame:number;readonly weapon:1}
+  readonly death?:{readonly frame:number;readonly weapon:0;readonly animation:'FallDown'|'Decapitation'|'BlownOut'|'SeveredLeg';readonly corpse?:true;readonly destroyed?:true}
   readonly screenOffset: OriginalPoint
   readonly direction: OriginalDirection
-  readonly animation: null | { readonly mode: OriginalMovementMode; readonly frame: number; readonly frameDurationMs: number; readonly elapsedFrameMs: number }
+  readonly animation: null | { readonly mode: OriginalMovementMode | 'vault'; readonly frame: number; readonly frameDurationMs: number; readonly elapsedFrameMs: number }
 }
 export interface OriginalLocomotionAdvance {
   readonly advanced: boolean

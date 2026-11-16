@@ -1,7 +1,11 @@
+import type {OriginalSourcePose} from '../shared/ai/OriginalLocomotion'
 import type { InventoryState } from './PrivateInventoryTypes'
 import type { AttributeId, DerivedNeutralStats } from '../shared/character/NeutralStats'
 import type { CharacterIdentity } from '../shared/character/CharacterCreation'
+import type { CharacterSkillsView } from '../shared/character/CharacterSkills'
+import type {CharacterDisciplinesView} from '../shared/character/CharacterDisciplines'
 import type { CombatSnapshot } from './ClientCombatTypes'
+import type { MerchantItemRow, MerchantOffer, MerchantSaleOffer } from '../shared/trade/Merchant'
 
 export interface CharacterAttribute {
   id: AttributeId
@@ -23,6 +27,8 @@ export interface SupportedCharacterView {
   nextLevelExperience: number | null
   attributes: CharacterAttribute[]
   derived: DerivedNeutralStats
+  skills?: CharacterSkillsView
+  disciplines?:CharacterDisciplinesView
 }
 
 export interface UnsupportedCharacterView { kind: 'character'; supported: false }
@@ -33,7 +39,7 @@ export type CharacterState =
       kind?: 'character'; revision?: number; message: string }
 
 export interface CharacterRequest {
-  action: 'read' | 'buy-attribute'
+  action: 'read' | 'buy-attribute' | 'buy-skill'|'learn-discipline'
   revision?: number
   commandId?: number
   promise?: Promise<CharacterState | null>
@@ -68,22 +74,51 @@ export interface ConversationRequest {
   epoch: number
   revision?: number
   commandId?: number
+  identity?: { actorId: string; mapId?: string; mapEpoch?: number; scriptEpoch?: number }
 }
 export interface JournalRequest { revision: number; promise?: Promise<JournalState | null> }
-export interface ActorCommand { id: number; type?: string; status: string }
-export interface SessionActor { lastCommand?: ActorCommand | null }
-export interface RevisionSnapshot { revision: number; mutationRevision: number }
-export interface SessionSnapshot extends RevisionSnapshot { conversationTargets?: unknown; combat?: CombatSnapshot }
+interface MerchantDetails {
+  targetId?: string; sessionId?: string; stockId?: string; speaker?: string; revision?: number
+  message: string; items: MerchantItemRow[]; merchantGold?: number; offers?: readonly MerchantOffer[]; pcGold?: number
+  pcItems?: MerchantItemRow[]; sellOffers?: readonly MerchantSaleOffer[]
+}
+export type MerchantState =
+  | (MerchantDetails & { status: 'ready'; targetId: string; sessionId: string; stockId: string; speaker: string; revision: number; merchantGold: number })
+  | (MerchantDetails & { status: 'pending' | 'closed' | 'stale' | 'rejected' })
+export interface ActorCommand { id: number; type?: string; status: string; code?: string; message?: string }
+export interface SessionActor { lastCommand?: ActorCommand | null; movement?: unknown; sourcePose?: OriginalSourcePose | null }
+/** Only validated public actors enter this check. A Stand pose remains idle;
+ * native screen offsets and local rendering markers do not imply motion. */
+export function isActorMoving(actor?: Pick<SessionActor, 'movement' | 'sourcePose'>): boolean {
+  return !!actor?.movement || actor?.sourcePose?.animation != null
+}
+/** Derived from an already validated public actor, never a local movement flag.
+ * This permits only reading/cancelling the same accepted attack approach. */
+export function isCombatApproach(actor?: SessionActor): boolean {
+  const command = actor?.lastCommand, movement = actor?.movement
+  return !actor?.sourcePose?.animation && isRecord(movement) && isInteger(movement.commandId) &&
+    command?.type === 'attack' && command.status === 'accepted' && command.id === movement.commandId
+}
+export interface RevisionSnapshot { revision: number; mutationRevision: number; mapId?: string; mapEpoch?: number; scriptEpoch?: number; creationRequired?: boolean }
+export interface SessionSnapshot extends RevisionSnapshot { conversationTargets?: unknown; combat?: CombatSnapshot;
+  pause?:{paused:boolean};checkpoint?:{busy:boolean};creationRequired?:boolean }
 
 /** Only the private command surface consumed by these sessions. Wire replies
  * remain unknown until the corresponding session has validated their shape. */
 export interface SessionAuthority {
+  /** Opaque identity of this joined private dialogue recipient, if supported. */
+  conversationOwnerIdentity?():string|null
   nextId: number
   character(actorId: string): Promise<unknown>
   buyAttribute(actorId: string, statId: string, revision: number): Promise<unknown>
+  buySkill(actorId: string, skillId: string, revision: number): Promise<unknown>
+  learnDiscipline?(actorId:string,disciplineId:string,revision:number):Promise<unknown>
   talk(actorId: string, targetId: string): Promise<unknown>
   reply(actorId: string, targetId: string, conversationId: string, optionId: string, revision: number): Promise<unknown>
   closeConversation(actorId: string, targetId: string, conversationId: string): Promise<unknown>
+  closeMerchant?(actorId: string, targetId: string, sessionId: string): Promise<unknown>
+  buyMerchant?(actorId: string, targetId: string, sessionId: string, offerId: string, expectedRevision: number): Promise<unknown>
+  sellMerchant?(actorId: string, targetId: string, sessionId: string, offerId: string, expectedRevision: number): Promise<unknown>
   journal(actorId: string): Promise<unknown>
 }
 
@@ -101,12 +136,15 @@ export interface SessionClient {
   invalidateInventory?(message?: string): void
   characterState: CharacterState | null
   conversationState: ConversationState | null
+  merchantState?: MerchantState | null
   journalState: JournalState | null
   characterRequest: CharacterRequest | null
   conversationRequest: ConversationRequest | null
   journalRequest: JournalRequest | null
   assertAuthorityCommandReady(options?: { allowPaused?: boolean; allowCombatAction?: boolean; allowUnable?: boolean }): void
   invalidateConversation(): void
+  invalidateMerchant?(message?: string): void
+  getMerchantSession?(): { acceptOpen(response: unknown, targetId: string, minimumRevision: number): MerchantState | null }
   clearContainerInspection(): void
   useTarget(targetId: string, options: { conversationAction: true }): Promise<unknown>
   getCharacterSession(): { apply(view: unknown, revision: number): CharacterState | null }

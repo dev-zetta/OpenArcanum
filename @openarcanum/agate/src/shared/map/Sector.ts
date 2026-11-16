@@ -7,13 +7,22 @@ export interface Tile {
 export interface SectorDocument { tiles: (Tile | null | undefined)[][]; lights?: Record<string, unknown>[]; roofs?: unknown[]; roof?: unknown[] }
 import type GameMap from './GameMap'
 import type Entity from '../entity/Entity'
+import type {EntityAllocationLease, InitialSpatialAcquisition, InitialSpatialAcquisitionRecorder} from '../entity/Manager'
 import type GameEngine from '../GameEngine'
 import type AssetLoader from '../assets/AssetLoader'
 import type EventEmitter from '../misc/EventEmitter'
 
 import Location from '../Location'
 
+export interface InitialSectorAcquisition {
+  readonly actor: WeakRef<Entity>; readonly lease: EntityAllocationLease
+  readonly id: string; readonly sourcePath: string; readonly mapId: string
+  readonly location: readonly [number, number]
+}
 export default class Sector {
+  readonly #initialRecorder: InitialSpatialAcquisitionRecorder | null
+  #initialAcquisitions: InitialSectorAcquisition[] | null = []
+
   declare map: GameMap
   declare gameEngine: GameEngine
   declare tiles: (Tile | null | undefined)[][]
@@ -53,6 +62,12 @@ export default class Sector {
   constructor(map: GameMap) {
     this.map = map
     this.gameEngine = map.gameEngine
+    // Keep this transport type-only: Location -> Sector must not import the
+    // Manager -> Npc -> Waypoint -> Location runtime chain. The server boundary
+    // authenticates this recorder through captured genuine Manager intrinsics.
+    const manager = map.entityManager
+    this.#initialRecorder = typeof manager?.initialSpatialAcquisitionRecorder === 'function' ? manager.initialSpatialAcquisitionRecorder() : null
+    if (!this.#initialRecorder) this.#initialAcquisitions = null
 
     //this.onEntityLoad = null
   }
@@ -145,6 +160,27 @@ export default class Sector {
     this.addEntityToTile(tile, entity)
 
     this.entities.set(entity.id, entity)
+    const recorder = this.#initialRecorder
+    if (recorder && this.#initialAcquisitions && this.map.entityManager.initialSpatialAcquisitionRecorder() === recorder) {
+      const point = entity.base.location
+      if (location !== point || entity.map !== this.map || !Number.isSafeInteger(point.x) || !Number.isSafeInteger(point.y) ||
+          point.sectorX !== this.x || point.sectorY !== this.y || this.map.entityManager.entities.get(entity.id) !== entity)
+        throw new Error('Initial spatial acquisition requires its actual registered native pose')
+      this.#initialAcquisitions.push(Object.freeze({actor: new WeakRef(entity), lease: recorder.capture(entity), id: entity.id,
+        sourcePath: entity.sourcePath, mapId: this.map.id, location: Object.freeze([point.x, point.y]) as readonly [number, number]}))
+    }
+  }
+
+  /** One read after the Manager interval closes. A caller supplies no rows or
+   * insertion indices; successful addEntity calls are the only private writer. */
+  takeInitialSpatialAcquisitions(acquisition: InitialSpatialAcquisition): Readonly<{
+    recorder: InitialSpatialAcquisitionRecorder; rows: readonly InitialSectorAcquisition[]
+  }> {
+    if (!this.#initialRecorder || this.#initialRecorder.acquisition !== acquisition || !this.#initialAcquisitions)
+      throw new Error('Initial Sector acquisitions are foreign, unavailable or consumed')
+    this.map.entityManager.assertInitialSpatialAcquisition(acquisition, this.#initialRecorder)
+    const rows = Object.freeze(this.#initialAcquisitions);this.#initialAcquisitions = null
+    return Object.freeze({recorder: this.#initialRecorder, rows})
   }
 
   /**

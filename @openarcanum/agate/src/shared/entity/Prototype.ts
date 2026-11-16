@@ -1,12 +1,36 @@
 import type Manager from './Manager'
 import type { GameObjectOptions } from '../serialize/GameObject'
 import Components from './components'
-import Entity, { type ComponentConstructor } from './Entity'
+import Entity, { type ComponentConstructor, type ComponentPrototype } from './Entity'
 import Component from './components/Component'
 import Utils from '../misc/Utils'
 import { entityDocument, isRecord, type RawEntityDocument } from './EntityData'
 
-const proxyTargets = new WeakMap<object, object>()
+const proxyApply = Reflect.apply, proxyWeakMap = WeakMap, proxyGet = WeakMap.prototype.get, proxySet = WeakMap.prototype.set, proxyHas = WeakMap.prototype.has
+const proxyTargets = new proxyWeakMap<object, object>()
+interface NativeProxyGetMint {readonly target:object;readonly handler:object;readonly get:Function}
+const nativeProxyConstructor=Proxy,nativeProxyGlobal=globalThis,nativeProxyReflect=Reflect,nativeProxyReflectGet=Reflect.get,
+ nativeProxyDescriptor=Object.getOwnPropertyDescriptor,nativeProxyOwn=Object.hasOwn,
+ nativeProxyGets=new proxyWeakMap<object,NativeProxyGetMint>()
+/** Consumed get-trap metadata only. The caller must independently prove the
+ * complete target/prototype/fallback DATA lookup before executing the proxy.
+ * No Node classifier, getter, supplied callback or property read is invoked. */
+export function readPrototypeNativeComponentGetTarget(value:unknown):object|null {
+ try{
+ if(!value||(typeof value!=='object'&&typeof value!=='function'))return null
+ const mint=proxyApply(proxyGet,nativeProxyGets,[value]) as NativeProxyGetMint|undefined
+ if(!mint)return null
+ // property() below uses the live lexical Reflect.get. Descriptor checks must
+ // precede that lexical identity read so an accessor is never used to admit it.
+ const global=nativeProxyDescriptor(nativeProxyGlobal,'Reflect')
+ if(!global||!nativeProxyOwn(global,'value')||global.value!==nativeProxyReflect)return null
+ if(Reflect!==nativeProxyReflect)return null
+ const reflectGet=nativeProxyDescriptor(nativeProxyReflect,'get'),get=nativeProxyDescriptor(mint.handler,'get')
+ if(!reflectGet||!nativeProxyOwn(reflectGet,'value')||reflectGet.value!==nativeProxyReflectGet||
+  !get||!nativeProxyOwn(get,'value')||get.value!==mint.get)return null
+ return mint.target
+ }catch{return null}
+}
 
 interface ProxyNode {
   _prototype?: ProxyNode
@@ -30,8 +54,8 @@ export default class Prototype extends Entity {
    * assigns a new owner: old handlers/parent links must not publish bootstrap
    * writes or retain omitted fields and observers across prototypes. */
   static resetPooledComponent(component: Component, Constructor: ComponentConstructor): Component {
-    const target = (proxyTargets.get(component) || component) as Component
-    if (!proxyTargets.has(component) && !Object.hasOwn(target, 'entity') && !Object.hasOwn(target, '_originalData')) return target
+    const target = (proxyApply(proxyGet, proxyTargets, [component]) || component) as Component
+    if (!proxyApply(proxyHas, proxyTargets, [component]) && !Object.hasOwn(target, 'entity') && !Object.hasOwn(target, '_originalData')) return target
     const keys = Reflect.ownKeys(target)
     if (!Object.isExtensible(target) || keys.some(key => Object.getOwnPropertyDescriptor(target, key)?.configurable !== true)) throw new Error('Pooled component has immutable stale state')
     const defaults = new Constructor()
@@ -39,11 +63,18 @@ export default class Prototype extends Entity {
     Object.defineProperties(target, Object.getOwnPropertyDescriptors(defaults))
     return target
   }
-  onAddComponent(name: string, data: Record<string, unknown>, component: Component, _prototype?: Prototype | null): Component {
+  /** Internal structural admission only: unwrap only a proxy created by this
+   * module. This grants no allocation, lineage or mutable write authority. */
+  static componentStructureTarget(component: object): object | null {
+    return proxyApply(proxyGet, proxyTargets, [component]) ?? null
+  }
+  onAddComponent(name: string, data: Record<string, unknown>, component: Component, _prototype?: ComponentPrototype | null): Component {
     Prototype.setPropertiesFromData(name, data, component)
     return component
   }
   static addComponentsToEntity(entity: Entity, data: RawEntityDocument, prototype: Prototype): Record<string, Component> {
+    const instanceType = data.Base?.type, prototypeType = prototype.base?.type
+    if (typeof instanceType === 'string' && typeof prototypeType === 'string' && instanceType !== prototypeType) return Prototype.addNativeCrossTypeComponents(entity, data, prototype)
     const components: Record<string, Component> = {}
     for (const [key, raw] of Object.entries(data)) {
       const Constructor = componentClass(key)
@@ -55,6 +86,38 @@ export default class Prototype extends Entity {
       if (entity.components.includes(Constructor)) continue
       const key = Constructor.componentName || Constructor.name
       components[key] = entity.addComponent(Constructor, {}, prototype)
+    }
+    return components
+  }
+  /** Native serialized instances retain their own type independently of the
+   * numeric prototype ID. Food using a Generic PRO is verified in the original
+   * loader and accessor; its compatible slots have already been resolved by
+   * the converter. Do not add Generic components or inherit its named fields.
+   * Other type pairs remain unsupported until their runtime contract is known. */
+  private static addNativeCrossTypeComponents(entity: Entity, data: RawEntityDocument, prototype: Prototype): Record<string, Component> {
+    const invalid = (detail: string): never => { throw new Error(`Native cross-type entity requires a complete Food document from a Generic prototype: ${detail}`) }
+    if (data.Base?.type !== 'Food' || prototype.base.type !== 'Generic') invalid('unsupported type pair')
+    const base = data.Base!, names = ['Base', 'Visual', 'Spell', 'Item', 'Food']
+    if (Object.keys(data).length !== names.length || names.some(name => !Object.hasOwn(data, name) || !isRecord(data[name]))) invalid('component families')
+    if (!Number.isSafeInteger(base.prototype) || base.prototype !== prototype.base.prototype ||
+        entity.manager.prototypes.get(String(base.prototype)) !== prototype) invalid('numeric prototype identity')
+    const flags = (value: unknown) => Array.isArray(value) && value.every(flag => typeof flag === 'string')
+    const point = (value: unknown) => Array.isArray(value) && value.length === 2 && value.every(n => typeof n === 'number' && Number.isFinite(n))
+    const item = data.Item as Record<string, unknown>, food = data.Food as Record<string, unknown>, visual = data.Visual as Record<string, unknown>, spell = data.Spell as Record<string, unknown>
+    if (!point(base.location) || !point(base.offset) || !flags(base.flags) || !flags(item.flags) || !flags(food.flags) || !flags(spell.flags) ||
+        !isRecord(visual.classes) || !isRecord(visual.classes.current) || !isRecord(visual.render)) invalid('resolved component data')
+    const components: Record<string, Component> = {}
+    for (const name of names) {
+      const Constructor = componentClass(name)!, raw = data[name] as Record<string, unknown>
+      // These baselines are neither manager prototypes nor pooled components.
+      // Each owns a typed snapshot so vectors/flags and nested change paths keep
+      // their normal APIs without borrowing another entity's mutable defaults.
+      const baseline = new Constructor()
+      Prototype.setPropertiesFromData(Entity.componentToName(Constructor), structuredClone(raw), baseline)
+      const resolved: ComponentPrototype = { wrapComponent(key, values, component) {
+        return Prototype.wrapComponentToProxy(key, values, component, baseline)
+      } }
+      components[name] = entity.addComponent(Constructor, raw, resolved)
     }
     return components
   }
@@ -137,8 +200,8 @@ export default class Prototype extends Entity {
   static wrapComponentToProxy<T extends object>(name: string, raw: unknown, object: T, prototype: ProxyNode, parent: ProxyNode = object): T {
     // Pools return the previous proxy. Load its actual target so initialization
     // cannot publish changes through the old entity or stack proxy handlers.
-    object = (proxyTargets.get(object) || object) as T
-    parent = proxyTargets.get(parent) || parent
+    object = (proxyApply(proxyGet, proxyTargets, [object]) || object) as T
+    parent = proxyApply(proxyGet, proxyTargets, [parent]) || parent
     if (Prototype.isSetableObject(prototype) && Prototype.isSetableObject(object)) object.set(raw)
     else {
       const data = isRecord(raw) ? raw : {}
@@ -183,6 +246,10 @@ export default class Prototype extends Entity {
         return inherited ? property(inherited, key) : undefined
       },
       set(target, key, value: unknown) {
+        // Fixed Source allocation identities must refuse before update dispatch
+        // or nested wrapping. Exact SameValue writes are inert no-ops.
+        const own = Object.getOwnPropertyDescriptor(target, key)
+        if (own && Object.hasOwn(own, 'value') && own.configurable === false && own.writable === false) return Object.is(own.value, value)
         const inherited = node(property(target, '_prototype'))
         if (Array.isArray(value) && !Prototype.isSetableObject(property(target, key)) && !Prototype.isSetableObject(inherited && property(inherited, key))) {
           const copy = structuredClone(value)
@@ -203,8 +270,11 @@ export default class Prototype extends Entity {
         return true
       }
     }
-    const result = new Proxy(object, handler)
-    proxyTargets.set(result, object)
+    const Constructor=Proxy,result=new Constructor(object,handler)
+    proxyApply(proxySet, proxyTargets, [result, object])
+    // Only the actual native constructor keeps this handler private. An
+    // unknown replacement may capture/change it and receives no native mint.
+    if(Constructor===nativeProxyConstructor)proxyApply(proxySet,nativeProxyGets,[result,{target:object,handler,get:nativeProxyDescriptor(handler,'get')!.value as Function}])
     return result
   }
   extendEntity(entity: Entity, data: RawEntityDocument): Entity { Prototype.addComponentsToEntity(entity, data, this); return entity }

@@ -161,10 +161,10 @@ One semantic conversion trap is already explicit:
 would invert the meaning. There is no active retail-packet decoder making
 that cast today.
 
-## Active protocol 3 and implementation coverage
+## Active protocol 14 and implementation coverage
 
 The desktop starts a separate authority process and accepts readiness only
-for loopback HTTP, the selected map and protocol 3
+for loopback HTTP, the selected map and protocol 14
 ([local-server.cts](../../ember-electron/local-server.cts#L229)). The server
 binds `127.0.0.1`, authenticates distinct owner/observer tokens, and uses
 Socket.IO events
@@ -174,7 +174,7 @@ Socket.IO events
 | --- | --- |
 | `authority:join` | Protocol version; ACK supplies role, actor ID, next command ID and snapshot. |
 | `authority:command` | Owner intention with protocol version, positive monotonic command ID, actor ID, string action and exact action-specific fields; ACK or explicit rejection. |
-| `authority:snapshot` | Ordered public state: map, actor movement, supported interactions, script Off projections and opted-in NPC poses. |
+| `authority:snapshot` | Ordered public state: map, actor movement, supported interactions, script Off projections, opted-in NPC poses and canonical resource readings for visible admitted actors. |
 | `authority:presentation` | Owner-private text projection with epoch, sequence and revision; object `targetId` is an anchor, not a recipient credential. |
 
 The server currently admits only actor **`0`** for owner commands. It rejects
@@ -196,6 +196,17 @@ revision orders pose updates; `mutationRevision` determines when an earlier
 private action view becomes stale. Presentation events additionally reject
 old epochs/sequences and wait for their referenced snapshot. These are
 replacement guarantees, not interpretations of the original C prefix.
+
+Protocol14 adds a canonical `resources` projection. Its resource epoch is
+independent of script/travel epochs; ordinary frames cannot rewind its clock,
+global sequence or each observed actor's HP/fatigue sequences. A higher resource
+epoch permits checkpoint restoration. Resource rows are bounded, detached,
+joined to public actor IDs and then checked against real current client map
+allocations. They contain signed native HP/fatigue readings without invented
+clamps, and grant no combat or item-use capability. Once admitted, the field
+cannot disappear. Old hand-authored fixtures may omit it before admission.
+Current private checkpoints use schema47/rules-v65 and intentionally reject
+older schemas.
 
 | Original responsibility | Current replacement coverage | Remaining engine work |
 | --- | --- | --- |

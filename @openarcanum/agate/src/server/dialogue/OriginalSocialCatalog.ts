@@ -47,6 +47,11 @@ const span = (value: unknown): boolean => exact(value, ['offset', 'length']) && 
 const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
 const freeze = <T>(value: T): T => {if (value && typeof value === 'object' && !Object.isFrozen(value)) {for (const child of Object.values(value)) freeze(child); Object.freeze(value)} return value}
 const types = ['Wall', 'Portal', 'Container', 'Scenery', 'Projectile', 'Weapon', 'Ammo', 'Armor', 'Gold', 'Food', 'Scroll', 'Key', 'KeyRing', 'Written', 'Generic', 'Pc', 'Npc', 'Trap']
+const capturedCatalogs = new WeakSet<object>()
+/** A hash-shaped object or a serialized clone is not a completed source read. */
+export function assertOriginalSocialCatalog(value: unknown): asserts value is OriginalSocialCatalog {
+  if (!value || typeof value !== 'object' || !capturedCatalogs.has(value)) invalid('Uncaptured original social catalog')
+}
 /** Fingerprints of the converter's complete version119 field schemas, in
  * original field order. Any reader-schema change needs an explicit contract. */
 const schemas = {Pc: 'bec4f1e5eb9c941358c95463fb78f263b3e5ac4731e2047851a1ba302fd5f451', Npc: 'd97a5007db5bd9e6b63d1cdeec0a1eb8647fe696755425a59113ceb44f947ee6'} as const
@@ -177,7 +182,9 @@ export function readOriginalSocialCatalog(input: Uint8Array, descriptor: unknown
       seenRows.add(row.id)
     }
   }
-  return freeze(catalog)
+  const result = freeze(catalog)
+  capturedCatalogs.add(result)
+  return result
 }
 export function originalSocialActor(catalog: OriginalSocialCatalog, sourcePath: string): OriginalSocialActor {return catalog.actors.find(actor => actor.sourcePath === sourcePath) ?? invalid('Unknown registered source actor', sourcePath)}
 export function originalSocialInt(actor: OriginalSocialActor, name: string): number {const value = actor.fields[name]; if (!Object.hasOwn(actor.fields, name) || !i32(value)) return invalid('Required original scalar is absent or not INT32', actor.sourcePath, name); return value}
@@ -222,37 +229,50 @@ export function originalSocialActorView(catalog: OriginalSocialCatalog, sourcePa
 
 const reviewedEffects = {
   64: {sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', changes: {}},
+  // Selected primary stats only. Haggle, bad-reaction adjustment and Age
+  // retain their original source operations but need their separate services.
+  68: {sha256: '7c1f74b9d2be7e1c5581f8dadcc280ece96ce7d6f07c6734e74e922049a886c7', changes: {6: 2, 2: -2}},
   71: {sha256: '7648fdb09d9d73ef8cc5f88db4c45b2f1b5c46576c27be2c8e8abf55dbc82ca6', changes: {0: 4, 3: -1, 4: -4}},
   82: {sha256: 'f4837a5e489c9a68df64d2376a91ead1d3caaec4625c798e257ff460032af7b7', changes: {0: 1, 4: -1}},
+  84: {sha256: '4c699019aa2986863d37cecb1984febb1d6b6cd1fabcbad9a614361c6b1ed24f', changes: {1: 2, 4: 1, 5: 2}},
+  85: {sha256: 'a7ad57b0149503ead1dda9b242e81cfa6a0646e9dc5a20ecf6ad45ab67790fef', changes: {0: 2, 1: 1, 2: 2, 7: -1, 3: -2}},
+  // This helper returns selected social/primary stats, not native Speed11.
+  158: {sha256: '4bdc2a5a0544c0011dc05f43c6cf6ab4dee105e98719d33ddf7b44b4975d2a95', changes: {}},
 } as const
-/** Bounded source profiles only: original Human male PC16086/effect64, or
- * Sogg17256/class82 + HalfOgre71. The other effects in71 (resistance/prowling)
- * remain retained and are not asserted as executed gameplay by this helper.
+/** Bounded source profiles only: original Human male PC16086/effect64,
+ * Sogg17256/class82 + HalfOgre71, Lukan17106/class84 + Human64,
+ * initial henchman17262/class85 + HalfOgre71, Human NPC17102/82+158+64,
+ * and the original Gnome NPC17190/class82 + Gnome68.
+ * The other effects in71 (resistance/prowling)
+ * and158's Speed term remain retained and are not computed by this helper.
  * Original4B0490 applies additive effects then clamps;4B0FD0 caps Ogre ST24. */
 export function deriveReviewedOriginalOrdinaryStats(catalog: OriginalSocialCatalog, sourcePath: string): Readonly<{
-  profile: 'source-human-pc64' | 'source-sogg82-71'; stats: Readonly<Record<number, number>>; effectIds: readonly number[]
+  profile: 'source-human-pc64' | 'source-sogg82-71' | 'source-human-lukan84-64' | 'source-halfogre-hench85-71' | 'source-human-npc17102-82-158-64' | 'source-gnome-npc17190-82-68'; stats: Readonly<Record<number, number>>; effectIds: readonly number[]
 }> {
   const actor = originalSocialActor(catalog, sourcePath), effects = originalSocialIntEntries(actor, 'CRITTER_EFFECTS_IDX'), causes = originalSocialIntEntries(actor, 'CRITTER_EFFECT_CAUSE_IDX')
-  const pc = actor.type === 'Pc' && actor.prototype === 16086, sogg = actor.type === 'Npc' && actor.prototype === 17256
-  if ((!pc && !sogg) || originalSocialInt(actor, 'SPELL_FLAGS') !== 0 || originalSocialInt(actor, 'CRITTER_FLAGS') !== (pc ? 0 : 0x08000000) || originalSocialInt(actor, 'CRITTER_FLAGS2') !== 0 ||
-    (pc && originalSocialInt(actor, 'PC_BACKGROUND') !== 0) || (sogg && originalSocialInt(actor, 'NPC_FLAGS') !== 2)) return unsupported('Actor is outside the reviewed ordinary source profiles', sourcePath)
-  const expected = pc ? [[0, 64, 0]] : [[0, 82, 2], [1, 71, 0]]
+  const pc = actor.type === 'Pc' && actor.prototype === 16086, sogg = actor.type === 'Npc' && actor.prototype === 17256,
+    lukan = actor.type === 'Npc' && actor.prototype === 17106, henchman = actor.type === 'Npc' && actor.prototype === 17262,
+    healer = actor.type === 'Npc' && actor.prototype === 17102,gnome=actor.type==='Npc'&&actor.prototype===17190
+  if ((!pc && !sogg && !lukan && !henchman && !healer && !gnome) || originalSocialInt(actor, 'SPELL_FLAGS') !== 0 || originalSocialInt(actor, 'CRITTER_FLAGS') !== (sogg ? 0x08000000 : 0) || originalSocialInt(actor, 'CRITTER_FLAGS2') !== 0 ||
+    (pc && originalSocialInt(actor, 'PC_BACKGROUND') !== 0) || (sogg && originalSocialInt(actor, 'NPC_FLAGS') !== 2) ||
+    ((lukan || henchman || healer) && originalSocialInt(actor, 'NPC_FLAGS') !== 66) || (gnome&&originalSocialInt(actor,'NPC_FLAGS')!==0x20002)) return unsupported('Actor is outside the reviewed ordinary source profiles', sourcePath)
+  const expected = pc ? [[0, 64, 0]] : sogg ? [[0, 82, 2], [1, 71, 0]] : lukan ? [[0, 84, 2], [1, 64, 0]] : healer ? [[0,82,2],[1,158,5],[2,64,0]] : gnome?[[0,82,2],[1,68,0]]:[[0, 85, 2], [1, 71, 0]]
   if (effects.length !== expected.length || causes.length !== expected.length || expected.some(([slot, id, cause], index) => effects[index]!.slot !== slot || effects[index]!.value !== id || causes[index]!.slot !== slot || causes[index]!.value !== cause)) return unsupported('Source effect/cause identity changed', sourcePath)
   const stats: Record<number, number> = {}
   for (const slot of [0, 1, 2, 3, 4, 5, 6, 7, 17, 19, 26, 27]) {const value = originalSocialIntCell(actor, 'CRITTER_STAT_BASE_IDX', slot); if (value.kind !== 'value') return unsupported('Required source stat slot is not explicitly stored', sourcePath, `stat${slot}`); stats[slot] = value.value}
-  if (stats[26] !== 1 || stats[27] !== (pc ? 0 : 7)) return unsupported('Source race/gender profile changed', sourcePath)
+  if (stats[26] !== 1 || stats[27] !== (sogg || henchman ? 7 : gnome?4:0)) return unsupported('Source race/gender profile changed', sourcePath)
   for (const effect of effects) {
     const reviewed = reviewedEffects[effect.value as keyof typeof reviewedEffects], row = catalog.effectRules.rows.find(row => row.id === effect.value)
     if (!reviewed || !row || row.textSha256 !== reviewed.sha256 || hash(row.text) !== reviewed.sha256) return unsupported('Source effect row differs from the reviewed operation set', sourcePath)
     for (const [slot, delta] of Object.entries(reviewed.changes)) stats[Number(slot)] = (stats[Number(slot)]! + delta) | 0
   }
-  for (let slot = 0; slot < 8; slot++) stats[slot] = Math.max(1, Math.min(sogg && slot === 0 ? 24 : 20, stats[slot]!))
+  for (let slot = 0; slot < 8; slot++) stats[slot] = Math.max(1, Math.min((sogg || henchman) && slot === 0 ? 24 : 20, stats[slot]!))
   stats[17] = Math.max(0, Math.min(51, stats[17]!)); stats[19] = Math.max(-1000, Math.min(1000, stats[19]!))
   // Derived ordinary stats are not the zero placeholders in the raw PRO array.
   const beauty = stats[3]!, beautyTable = [-65, -52, -42, -33, -25, -18, -12, -7, -3, 0, 3, 7, 12, 18, 25, 33, 42, 52, 65]
   if (beauty >= 20) return unsupported('Extraordinary Beauty requires a broader reviewed stat profile', sourcePath)
   stats[14] = beautyTable[beauty - 1]!; stats[15] = Math.max(1, Math.min(7, Math.trunc(stats[7]! / 4)))
-  return freeze({profile: pc ? 'source-human-pc64' : 'source-sogg82-71', stats, effectIds: effects.map(row => row.value)})
+  return freeze({profile: pc ? 'source-human-pc64' : sogg ? 'source-sogg82-71' : lukan ? 'source-human-lukan84-64' : healer ? 'source-human-npc17102-82-158-64' : gnome?'source-gnome-npc17190-82-68':'source-halfogre-hench85-71', stats, effectIds: effects.map(row => row.value)})
 }
 /** Persuasion's ordinary packed training is separately primary-verified at
  * original4C60C0: source field0xDD slot11, arithmetic shift6, mask3. No general

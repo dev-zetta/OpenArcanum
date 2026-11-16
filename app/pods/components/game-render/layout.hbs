@@ -5,21 +5,23 @@
   <section class="app-status" aria-labelledby="startup-heading" data-runtime-status={{this.runtimeState}} data-assets-state={{if this.dataStatus.ready "available" "missing"}}>
     <h1 id="startup-heading">{{if this.dataStatus.ownedModule this.ownedWorkshopName "OpenArcanum"}}</h1>
     {{#if this.dataStatus.ownedModule}}
-      {{#if this.perceptionWorkshop}}
+      {{#if this.potionExpedition}}
+        <p>Create your character, buy skills, equip owned gear and explore the camp and expedition. Four locally imported original potions support recovery. This private staging uses owned world artwork and imported game suppliers; keep those suppliers local. Shopping and the full campaign remain unfinished.</p>
+      {{else if this.perceptionWorkshop}}
         <p>Open and close the door, then move behind cover to see how the sentinel remembers your last visible position. This is a noncombat test room. All artwork and data are included.</p>
       {{else if this.combatWorkshop}}
         <p>Equip your gear and draw your weapons before approaching the sparring opponent. Move beside an opponent, then attack or cancel before impact. Save a checkpoint before the fight; loading restores the encounter if you fall. All artwork and data are included.</p>
       {{else if this.travelWorkshop}}
         <p>Explore the camp and expedition. Walk onto an exit tile or choose an exit below to travel there. Your character, gear, quests and changes to each place persist. Checkpoints restore the whole expedition. All artwork and data are included.</p>
       {{else if this.creationWorkshop}}<p>Create an original race and gender combination, choose a portrait and allocate five Character Points. Continue with that character into the camp and expedition, retaining your identity, equipment, quests and world changes in checkpoints. All artwork and data are included.</p>
-    {{else}}<p>An original, bundled test room for movement, containers, keys, ground items and a guide with a small quest. Talk to the guide, accept the request and show the carried pebble. Try the armory to equip items and draw or stow your weapons. All artwork and data are included.</p>{{/if}}
+    {{else}}<p>An original, bundled test room for movement, containers, keys, ground items and a guide with a small quest. Talk to the guide, accept the request and show the carried pebble. Try the armory to equip items and draw or stow your weapons. Use the Pile builder to make an empty pile; load an earlier checkpoint to rewind its creation. All artwork and data are included.</p>{{/if}}
     {{else}}
-      <p>The engine and game interface are under active development. The supplied converted map, Bates Mansion Lev 2, can be tested locally. A playable campaign is not yet available.</p>
+      <p>The engine and game interface are under active development. {{#if this.dataStatus.mapId}}The configured map, {{this.dataStatus.mapId}}, can be tested locally.{{else}}Converted maps can be tested locally.{{/if}} A playable campaign is not yet available.</p>
     {{/if}}
     <p>{{this.dataStatus.message}}</p>
     {{#unless this.dataStatus.ownedModule}}
       <p>Local data directory: <code>{{this.dataStatus.dataPath}}</code></p>
-      <p>Provide your own converted Arcanum data, including GUI scripts and image metadata and compatible ZIP archives. The conversion pipeline is incomplete; copying the original DAT archives here is insufficient.</p>
+      <p>Provide your own converted Arcanum data, including GUI scripts, image metadata and compatible ZIP archives. Maps may also use complete loose files. The conversion pipeline is incomplete; copying the original DAT archives here is insufficient.</p>
     {{/unless}}
     <button type="button" class="btn btn-secondary" {{on "click" this.refreshDataStatus}}>{{if this.dataStatus.ownedModule "Check workshop files" "Check data again"}}</button>
     {{#if this.dataStatus.ready}}
@@ -32,6 +34,14 @@
 {{/unless}}
 
 {{#if this.running}}
+  {{#if this.examine}}
+    <aside class="object-examine" data-object-examine data-examine-status={{this.examine.status}} data-examine-target={{this.examine.targetId}} aria-live="polite">
+      {{#if this.examine.text}}<span data-examine-text>{{this.examine.text}}</span>{{else}}<span data-examine-message>{{this.examine.message}}</span>{{/if}}
+      <GuiObjectDetails @details={{this.examine.details}} />
+    </aside>
+  {{/if}}
+  {{#if this.townmapAvailable}}<button type="button" class="townmap-toggle" data-action="open-townmap" {{on "click" this.openTownmap}}>Townmap</button>{{/if}}
+  {{#if this.townmapOpen}}<GuiTownmap @state={{this.townmap}} @onRefresh={{this.refreshTownmap}} @onClose={{this.closeTownmap}} />{{/if}}
   {{#if this.creationRequired}}
     <div class="creation-overlay">
       <section class="creation-panel" data-creation-panel aria-labelledby="creation-heading" aria-busy={{if this.creationBusy "true" "false"}}>
@@ -101,14 +111,31 @@
     </div>
   {{/if}}
   {{#unless this.creationRequired}}
+  {{#if this.interactionStackAvailable}}
+    <button type="button" class="interaction-panels-toggle" data-action="toggle-interaction-panels"
+      aria-controls={{concat this.elementId "-interaction-panels"}} aria-expanded={{if this.interactionPanelsHidden "false" "true"}}
+      disabled={{this.interactionPanelsToggleDisabled}} title={{if this.interactionPanelsPinned "Panels stay open for conversation, trade or recovery." "Hide or show action panels."}}
+      {{on "click" this.toggleInteractionPanels}}>{{if this.interactionPanelsHidden "Show panels" "Hide panels"}}</button>
+  {{/if}}
   {{#if this.mapLoading}}<div class="map-loading-overlay" role="status" aria-live="polite" data-map-loading>{{this.travel.message}}</div>{{/if}}
 
   {{#if this.error}}<p class="app-status" role="alert">The local map stopped with an error: {{this.error}}</p>{{/if}}
-  {{#if this.pauseSupported}}
+  {{#if this.localGameControlsVisible}}
     <section class="pause-panel" aria-labelledby="pause-heading" data-pause-panel aria-busy={{if this.pauseBusy "true" "false"}}>
       <h2 id="pause-heading">Local game</h2>
-      <button type="button" data-action="toggle-pause" aria-pressed={{if this.pause.paused "true" "false"}} disabled={{this.pauseControlsBusy}} {{on "click" this.togglePause}}>{{if this.pause.paused "Resume" "Pause"}}</button>
-      <p role="status" aria-live="polite" aria-atomic="true" data-pause-status={{this.pause.status}} data-paused={{if this.pause.paused "true" "false"}}>{{this.pause.message}}</p>
+      {{#if this.pauseSupported}}
+        <button type="button" data-action="toggle-pause" aria-pressed={{if this.pause.paused "true" "false"}} disabled={{this.pauseControlsBusy}} {{on "click" this.togglePause}}>{{if this.pause.paused "Resume" "Pause"}}</button>
+        <p role="status" aria-live="polite" aria-atomic="true" data-pause-status={{this.pause.status}} data-paused={{if this.pause.paused "true" "false"}}>{{this.pause.message}}</p>
+      {{/if}}
+      {{#if this.movementMode.modes}}
+        <div class="movement-mode-panel" data-movement-mode-panel>
+          <label for="movement-mode">Next move</label>
+          <select id="movement-mode" title="Run is used when your character can." disabled={{this.movementModeDisabled}} {{on "change" this.changeMovementMode}}>
+            {{#each this.movementModeChoices as |choice|}}<option value={{choice.id}} selected={{choice.selected}}>{{choice.label}}</option>{{/each}}
+          </select>
+          {{#if this.movementModeError}}<p role="status" data-movement-mode-error>{{this.movementModeError}}</p>{{/if}}
+        </div>
+      {{/if}}
     </section>
   {{/if}}
   {{#if this.checkpointSupported}}
@@ -126,7 +153,7 @@
     <p role="status" aria-live="polite" aria-atomic="true" data-script-message>{{this.scriptMessage.text}}</p>
   {{/if}}
   {{#if this.interactionStackAvailable}}
-    <div class="interaction-stack" data-interaction-stack>
+    <div class="interaction-stack" id={{concat this.elementId "-interaction-panels"}} data-interaction-stack hidden={{this.interactionPanelsHidden}}>
   {{#if this.travel}}
     <section class="travel-panel" aria-labelledby="travel-heading" data-travel-panel data-map-id={{this.travel.mapId}} data-map-epoch={{this.travel.mapEpoch}} aria-busy={{if this.travelBusy "true" "false"}}>
       <h2 id="travel-heading">Exploration</h2><p data-current-map>{{this.travel.mapId}}</p>
@@ -139,6 +166,21 @@
       {{/if}}
       <p role="status" aria-live="polite" aria-atomic="true" data-travel-status={{this.travel.status}}>{{this.travel.message}}</p>
     </section>
+  {{/if}}
+  {{#if this.resourcePlayer}}
+    {{#unless this.combatAvailable}}
+      <section class="combat-panel" aria-labelledby="resources-heading" data-resources-panel>
+        <h2 id="resources-heading">Health and fatigue</h2>
+        <dl data-resource-actor-id={{this.resourcePlayer.id}}>
+          <div><dt>Health</dt><dd><span data-resource-health>{{this.resourcePlayer.hitPoints}}</span> / <span data-resource-max-health>{{this.resourcePlayer.maxHitPoints}}</span></dd></div>
+          <div><dt>Fatigue</dt><dd><span data-resource-fatigue>{{this.resourcePlayer.fatiguePoints}}</span> / <span data-resource-max-fatigue>{{this.resourcePlayer.maxFatigue}}</span></dd></div>
+          <div><dt>Condition</dt><dd data-resource-life>{{this.resourcePlayer.life}}</dd></div>
+        </dl>
+        {{#each this.resourceOthers as |actor|}}
+          <p data-resource-other-id={{actor.id}}>{{actor.label}}: <span data-resource-other-health>{{actor.hitPoints}}</span> / {{actor.maxHitPoints}} health; {{actor.fatiguePoints}} / {{actor.maxFatigue}} fatigue; {{actor.life}}.</p>
+        {{/each}}
+      </section>
+    {{/unless}}
   {{/if}}
   {{#if this.combatAvailable}}
     <section class="combat-panel" aria-labelledby="combat-heading" data-combat-panel aria-busy={{if this.combatBusy "true" "false"}}>
@@ -206,15 +248,15 @@
   {{/if}}
   {{#if this.containers.length}}
     <section class="container-panel" aria-labelledby="container-heading" data-container-panel aria-busy={{if this.containerBusy "true" "false"}}>
-      <h2 id="container-heading">Containers</h2>
-      <p>Inspect nearby contents. Take supported items and standalone keys, or put them in the selected container when your inventory is available. Unequip worn items before storing them. Supported locked containers require a matching key held in your inventory each time.</p>
-      <label for="container-target">Choose a container</label>
+      <h2 id="container-heading">Containers and corpses</h2>
+      <p>Search fallen enemies or inspect nearby containers. Take supported items and standalone keys, or put them in the selected container when your inventory is available. Unequip worn items before storing them. Supported locked containers require a matching key held in your inventory each time.</p>
+      <label for="container-target">Choose a container or corpse</label>
       <select id="container-target" disabled={{this.controlsBusy}} {{on "change" this.selectContainer}}>
         {{#each this.containerChoices as |container|}}
           <option value={{container.id}} selected={{container.selected}}>{{container.choiceLabel}}</option>
         {{/each}}
       </select>
-      <button type="button" data-action="inspect-container" disabled={{this.controlsBusy}} {{on "click" this.inspectSelectedContainer}}>Inspect selected container</button>
+      <button type="button" data-action="inspect-container" disabled={{this.controlsBusy}} {{on "click" this.inspectSelectedContainer}}>Inspect selection</button>
       {{#if this.selectedContainer.reason}}<p>{{this.selectedContainer.reason}}</p>{{/if}}
       <p role="status" aria-live="polite" aria-atomic="true" data-container-status={{this.containerInteraction.status}}>
         {{#if this.containerInteraction}}{{this.containerInteraction.message}}{{else}}The character will approach before inspecting.{{/if}}
@@ -228,9 +270,10 @@
             </div>
             <ul>{{#each this.containerItems as |item|}}<li>
               <span>{{item.displayLabel}}</span>
+              {{#if item.ammunitionLabel}}<small data-item-ammunition> — {{item.ammunitionLabel}}</small>{{/if}}
               {{#if item.takeAvailable}}<button type="button" data-action="take-item" data-item-id={{item.id}} disabled={{this.transferControlsBusy}} {{on "click" (fn this.takeContainerItem item.id)}}>Take</button>{{/if}}
             </li>{{/each}}</ul>
-          {{else}}<p>This container is empty.</p>{{/if}}
+          {{else}}<p>This inventory is empty.</p>{{/if}}
         </div>
       {{/if}}
     </section>
@@ -262,6 +305,47 @@
       {{/if}}
     </section>
   {{/if}}
+  {{#if this.merchant}}
+    <section class="merchant-panel" aria-labelledby="merchant-heading" data-merchant-panel aria-busy={{if this.merchantBusy "true" "false"}}>
+      <h2 id="merchant-heading">Merchant</h2>
+      <p role="status" aria-live="polite" aria-atomic="true" data-merchant-status={{this.merchant.status}}>{{this.merchant.message}}</p>
+      {{#if this.merchantReady}}
+        <div data-merchant-content tabindex="-1">
+          <h3>{{this.merchant.speaker}}</h3>
+          <p>Merchant gold: <span data-merchant-gold>{{this.merchant.merchantGold}}</span></p>
+          {{#if this.merchantHasOffers}}<p>Your gold: <span data-merchant-wallet>{{this.merchant.pcGold}}</span></p>{{/if}}
+          {{#if this.merchant.items.length}}
+            <table data-merchant-items>
+              <caption>Available stock</caption>
+              <thead><tr><th scope="col">Item</th><th scope="col">Type</th><th scope="col">Count</th><th scope="col">Size</th><th scope="col">Slot</th>{{#if this.merchantHasOffers}}<th scope="col">Price</th><th scope="col">Buy</th>{{/if}}</tr></thead>
+              <tbody>{{#each this.merchantRows as |item|}}<tr data-merchant-item-id={{item.id}}>
+                <th scope="row">{{item.label}}</th><td>{{item.type}}</td><td>{{if item.quantity item.quantity 1}}</td>
+                <td>{{item.footprint.columns}} × {{item.footprint.rows}}</td><td>{{item.inventoryLocation}}</td>
+                {{#if this.merchantHasOffers}}<td data-merchant-price>{{#if item.offer}}{{item.offer.price}}{{else}}—{{/if}}</td><td>{{#if item.offer}}<button type="button" data-action="buy-merchant" disabled={{this.merchantTradeBusy}} aria-label="Buy {{item.label}}" {{on "click" (fn this.buyMerchant item.offer.offerId)}}>Buy</button>{{/if}}</td>{{/if}}
+              </tr>{{/each}}</tbody>
+            </table>
+          {{else}}<p>No stock available.</p>{{/if}}
+          {{#if this.merchantHasSales}}
+            {{#if this.merchant.pcItems.length}}
+              <table data-merchant-pc-items>
+                <caption>Your items</caption>
+                <thead><tr><th scope="col">Item</th><th scope="col">Type</th><th scope="col">Count</th><th scope="col">Size</th><th scope="col">Slot</th><th scope="col">Gold offered</th><th scope="col">Sell</th></tr></thead>
+                <tbody>{{#each this.merchantPcRows as |item|}}<tr data-merchant-pc-item-id={{item.id}}>
+                  <th scope="row">{{item.label}}</th><td>{{item.type}}</td><td>{{if item.quantity item.quantity 1}}</td>
+                  <td>{{item.footprint.columns}} × {{item.footprint.rows}}</td><td>{{item.inventoryLocation}}</td>
+                  <td data-merchant-sale-price>{{#if item.offer}}{{item.offer.price}}{{else}}—{{/if}}</td>
+                  <td>{{#if item.offer}}<button type="button" data-action="sell-merchant" disabled={{this.merchantTradeBusy}} aria-label="Sell {{item.label}}" {{on "click" (fn this.sellMerchant item.offer.offerId)}}>Sell</button>{{/if}}</td>
+                </tr>{{/each}}</tbody>
+              </table>
+            {{else}}<p data-merchant-pc-empty>No items available to sell.</p>{{/if}}
+          {{/if}}
+        </div>
+      {{/if}}
+      {{#if this.merchantCanClose}}
+        <button type="button" data-action="close-merchant" disabled={{this.merchantBusy}} {{on "click" this.closeMerchant}}>Close merchant</button>
+      {{/if}}
+    </section>
+  {{/if}}
   {{#if this.journal}}
     <section class="journal-panel" aria-labelledby="journal-heading" data-journal-panel aria-busy={{if this.journalBusy "true" "false"}}>
       <h2 id="journal-heading">Journal</h2>
@@ -290,16 +374,58 @@
             <p>Encumbrance: <span data-encumbrance>{{this.carrying.encumbrance}}</span>. Movement and fatigue effects are in development.</p>
           </div>
         {{else}}<p data-carrying-unavailable>Carrying capacity is unavailable for these converted items.</p>{{/if}}
+        {{#if this.expertiseRows.length}}
+          <section data-technical-expertise aria-label="Technical expertise">
+            <h4>Technical expertise</h4>
+            <dl>{{#each this.expertiseRows as |row|}}<dt>{{row.label}}</dt><dd data-expertise-id={{row.id}}>{{row.value}}</dd>{{/each}}</dl>
+          </section>
+        {{/if}}
+        {{#if this.itemUseAvailable}}
+          <label for="item-use-target">Use item on</label>
+          <select id="item-use-target" data-item-use-target disabled={{this.transferControlsBusy}} {{on "change" this.selectItemUseTarget}}>
+            <option value="" selected={{unless this.selectedUseTargetId true}}>Choose a target</option>
+            {{#each this.itemUseTargets as |target|}}<option value={{target.id}} selected={{target.selected}}>{{target.label}}</option>{{/each}}
+          </select>
+          {{#unless this.itemUseTargets.length}}<p data-item-use-unavailable>No supported item-use targets are available.</p>{{/unless}}
+        {{/if}}
         <div data-inventory-items>
           {{#if this.inventoryItems.length}}<ul>{{#each this.inventoryItems as |item|}}<li>
             <span>{{item.displayLabel}}</span>
+            {{#if item.ammunitionLabel}}<small data-item-ammunition> — {{item.ammunitionLabel}}</small>{{/if}}
             {{#if item.weightAvailable}}<small data-item-weight> — {{item.weight}} stone</small>{{/if}}
             {{#if item.equippedLabel}}<small data-item-equipped>Worn: {{item.equippedLabel}}</small>{{/if}}
+            {{#if item.useAvailable}}<button type="button" data-action="use-inventory-item" data-item-id={{item.id}} aria-label={{concat "Use " item.label " on selected target"}} disabled={{if this.transferControlsBusy true item.useTargetMissing}} {{on "click" (fn this.useInventoryItem item.id)}}>Use</button>{{/if}}
+            {{#if item.readAvailable}}<button type="button" data-action="read-inventory-item" data-item-id={{item.id}} aria-label={{concat item.readLabel " " item.label}} disabled={{this.transferControlsBusy}} {{on "click" (fn this.useInventoryItem item.id)}}>{{item.readLabel}}</button>{{/if}}
             {{#if item.equipAvailable}}<button type="button" data-action="equip-item" data-item-id={{item.id}} aria-label={{concat "Equip " item.label}} disabled={{this.transferControlsBusy}} {{on "click" (fn this.equipItem item.id)}}>Equip</button>{{/if}}
             {{#if item.putAvailable}}<button type="button" data-action="put-item" data-item-id={{item.id}} aria-label={{concat "Put " item.label " in selected container"}} disabled={{this.transferControlsBusy}} {{on "click" (fn this.putInventoryItem item.id)}}>Put</button>{{/if}}
             {{#if item.dropAvailable}}<button type="button" data-action="drop-item" data-item-id={{item.id}} aria-label={{concat "Drop " item.label}} disabled={{this.transferControlsBusy}} {{on "click" (fn this.dropInventoryItem item.id)}}>Drop</button>{{/if}}
+            {{#if item.goldDropAvailable}}
+              <label>Gold amount <input type="number" data-gold-drop-amount data-item-id={{item.id}} aria-label={{concat "Gold amount for " item.label}} min="1" max={{item.quantity}} step="1" value={{item.goldDropAmount}} disabled={{this.transferControlsBusy}} {{on "input" (fn this.changeGoldDropAmount item.id)}}></label>
+              <button type="button" data-action="drop-gold-amount" data-item-id={{item.id}} aria-label={{concat "Drop amount of " item.label}} disabled={{if this.transferControlsBusy true item.goldDropAmountInvalid}} {{on "click" (fn this.dropGoldAmount item.id)}}>Drop amount</button>
+            {{/if}}
           </li>{{/each}}</ul>{{else}}<p>Your inventory is empty.</p>{{/if}}
         </div>
+      {{/if}}
+      {{#if this.schematicsAvailable}}
+        <section class="schematics-panel" aria-labelledby="schematics-heading" data-schematics-panel aria-busy={{if this.schematicBusy "true" "false"}}>
+          <h3 id="schematics-heading">Schematics</h3>
+          <button type="button" data-action="refresh-schematics" disabled={{this.journalControlsBusy}} {{on "click" this.refreshSchematics}}>Refresh schematics</button>
+          <p role="status" aria-live="polite" aria-atomic="true" data-schematic-status={{this.schematics.status}}>{{if this.schematics this.schematics.message "Learn a discipline or read a found schematic to add recipes."}}</p>
+          {{#each this.schematicGroups as |group|}}
+            <details data-schematic-discipline><summary>{{group.label}}</summary>
+              <ul>{{#each group.rows as |recipe|}}<li data-schematic-id={{recipe.id}}>
+                <h4>{{recipe.label}}{{#if recipe.degree}} · Degree {{recipe.degree}}{{/if}}</h4>
+                <p>{{recipe.description}}</p>
+                {{#if recipe.supported}}
+                  <ul>{{#each recipe.components as |component|}}<li data-schematic-component>{{component.label}} · {{if component.hasItem "In inventory" "Missing"}} · {{component.disciplineLabel}} expertise {{component.expertise}} / {{component.requiredExpertise}}</li>{{/each}}</ul>
+                  <p>Creates {{recipe.product}} × {{recipe.quantity}}</p>
+                {{/if}}
+                {{#if recipe.reason}}<p data-schematic-reason>{{recipe.reason}}</p>{{/if}}
+                <button type="button" data-action="combine-schematic" aria-label={{concat "Combine " recipe.label}} disabled={{recipe.combineDisabled}} {{on "click" (fn this.craftSchematic recipe.id)}}>Combine</button>
+              </li>{{/each}}</ul>
+            </details>
+          {{/each}}
+        </section>
       {{/if}}
       {{#if this.equipment}}
         <section class="equipment-panel" aria-labelledby="equipment-heading" data-equipment-panel aria-busy={{if this.inventoryBusy "true" "false"}}>
@@ -320,6 +446,12 @@
             </dl>
           {{/if}}
           <p>{{if this.combatWorkshop "Equipment affects your melee attack and armor class." "Equipment changes your appearance and the displayed combat stats. Attacks are still in development."}}</p>
+        </section>
+      {{/if}}
+      {{#if this.nativeCombatMode}}
+        <section class="equipment-panel" aria-labelledby="combat-stance-heading" data-native-combat-mode>
+          <h3 id="combat-stance-heading">Combat stance</h3>
+          <button type="button" data-action="toggle-combat-mode" data-combat-mode={{if this.nativeCombatMode.enabled "drawn" "stowed"}} aria-pressed={{if this.nativeCombatMode.enabled "true" "false"}} disabled={{this.transferControlsBusy}} {{on "click" this.toggleCombatMode}}>{{if this.nativeCombatMode.enabled "Lower fists" "Ready fists"}}</button>
         </section>
       {{/if}}
       {{#if this.groundSupported}}
@@ -360,6 +492,28 @@
                 {{#if attribute.reason}}<p data-attribute-reason>{{attribute.reason}}</p>{{/if}}
               </li>{{/each}}</ul>
             {{else}}<p>Spending character points is in development.</p>{{/if}}
+            {{#if this.characterSkills.length}}
+              <h4>Skills</h4>
+              <p>Technology points: <span data-character-technology-points>{{this.character.skills.technologyPoints}}</span></p>
+              <ul data-character-skills>{{#each this.characterSkills as |skill|}}<li data-character-skill-id={{skill.id}} data-skill-group={{skill.group}}>
+                <div class="attribute-value"><span>{{skill.label}}</span><strong><span data-skill-value>{{skill.value}}</span> / {{skill.maximum}}</strong></div>
+                <div class="attribute-purchase">
+                  <span>Rank <span data-skill-points>{{skill.points}}</span> / 5 · {{skill.pointCost}} Character Point · {{skill.keyStat}} {{skill.keyStatValue}}</span>
+                  <button type="button" data-action="increase-skill" data-skill-id={{skill.id}} aria-label={{concat "Increase " skill.label}} disabled={{if this.controlsBusy true (unless skill.canIncrease true)}} {{on "click" (fn this.increaseSkill skill.id)}}>Increase</button>
+                </div>
+                {{#if skill.trainingLabel}}<p data-skill-training data-training-tier={{skill.trainingTier}}>Training: {{skill.trainingLabel}}</p>{{/if}}
+                {{#if skill.reason}}<p data-skill-reason>{{skill.reason}}</p>{{/if}}
+              </li>{{/each}}</ul>
+            {{/if}}
+            {{#if this.characterDisciplines.length}}
+              <h4>Technological disciplines</h4>
+              <ul data-character-disciplines>{{#each this.characterDisciplines as |discipline|}}<li data-discipline-id={{discipline.id}}>
+                <span>{{discipline.label}}</span> · Degree <strong data-discipline-degree>{{discipline.degree}}</strong> / 7
+                {{#if discipline.nextIntelligence}}<span> · Next degree requires Intelligence {{discipline.nextIntelligence}}</span>{{/if}}
+                <button type="button" data-action="learn-discipline" aria-label={{concat "Learn " discipline.label}} disabled={{if this.controlsBusy true (unless discipline.canIncrease true)}} {{on "click" (fn this.learnDiscipline discipline.id)}}>Learn · 1 Character Point</button>
+                {{#if discipline.reason}}<p>{{discipline.reason}}</p>{{/if}}
+              </li>{{/each}}</ul>
+            {{/if}}
             {{#if this.character.derived}}
               <details data-character-derived>
                 <summary>Derived stats preview</summary>
@@ -393,4 +547,6 @@
     {{/each}}
   </page></screen>
 </div>
+{{#if this.newspaperReading}}<NewspaperReader @reading={{this.newspaperReading}} @onClose={{this.closeNewspaper}} />{{/if}}
+{{#if this.writtenReading}}<WrittenReader @reading={{this.writtenReading}} @onClose={{this.closeWritten}} @onPrevious={{this.previousWrittenPage}} @onNext={{this.nextWrittenPage}} />{{/if}}
 {{yield}}

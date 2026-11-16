@@ -1,6 +1,11 @@
+import {SCHEMATIC_DISCIPLINES,type SchematicState} from '../../../../@openarcanum/agate/src/client/ClientSchematicTypes'
+import {isActorMoving} from '../../../../@openarcanum/agate/src/client/SessionTypes'
 import { ATTRIBUTE_IDS, ATTRIBUTES, type AttributeId } from '../../../../@openarcanum/agate/src/shared/character/NeutralStats'
 import type { CreationBuild, CreationState } from '../../../types/runtime'
 import type { ScriptMessageState } from '../../../../@openarcanum/agate/src/client/ClientScriptTypes'
+import type {NewspaperReading} from '../../../../@openarcanum/agate/src/client/NewspaperReading'
+import type {WrittenReading} from '../../../../@openarcanum/agate/src/client/WrittenReading'
+import {privateExpertiseRows, hasPrivateItemUse, isPrivateReadAction, privateItemUseAllowsTarget, isPrivateItemTransferable, isPrivateItemDroppable, supportsPrivateItemTakeAll, privateAmmunitionLabel, privateItemDisplayLabel} from '../../../../@openarcanum/agate/src/client/PrivateInventoryTypes'
 import Component, { setComponentTemplate } from '@ember/component'
 import { service } from '@ember/service'
 import { action, computed } from '@ember/object'
@@ -9,13 +14,14 @@ import { getAGate, getDataStatus, loadGuiStylesheet } from 'open-arcanum/lib/run
 import template from './layout.hbs'
 import type Owner from '@ember/owner'
 import type { DataStatus, GameClient, GameEngine, ClientEvents, DoorTarget, ContainerTarget, ItemRow,
-  DisplayTarget, InteractionState, CheckpointState, PauseState, InventoryState, GroundState,
-  ConversationState, JournalState, CharacterState, CompanionState, CompanionOrder, EquipmentSlot, CombatState, TravelState } from '../../../types/runtime'
+  DisplayTarget, InteractionState, CheckpointState, PauseState, MovementModeState, InventoryState, GroundState,
+  ConversationState, MerchantState, JournalState, TownmapState, ExamineState, CharacterState, CompanionState, CompanionOrder, EquipmentSlot, CombatState, TravelState, ResourcesSnapshot } from '../../../types/runtime'
 
 const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error)
 const EQUIPMENT_LABELS: Record<EquipmentSlot, string> = { helmet: 'Helmet', ring1: 'Ring 1', ring2: 'Ring 2', medallion: 'Medallion',
   weapon: 'Weapon', shield: 'Shield', torso: 'Body armor', gauntlets: 'Gauntlets', boots: 'Boots' }
-const transferableItem = (item: ItemRow) => ['Generic', 'Key'].includes(item.type) || ['Weapon', 'Armor'].includes(item.type) && !!item.equipSlots?.length
+const BASIC_TRAINING_LABELS = ['Untrained', 'Apprentice', 'Expert', 'Master'] as const
+const transferableItem = isPrivateItemTransferable
 // The authored GUI Store is a legacy Ember Data boundary. The renderer only
 // displays the queried records; it does not mutate or infer their attributes.
 interface GuiStore { query(type: 'gui-widget', query: { filter: { type: 'window' } }): PromiseLike<Iterable<unknown>> }
@@ -40,11 +46,14 @@ class GameRender extends Component {
   @computed('dataStatus.moduleId')
   get creationWorkshop() { return this.dataStatus.moduleId === 'creation-workshop' }
 
-  @computed('perceptionWorkshop', 'combatWorkshop', 'travelWorkshop', 'creationWorkshop')
-  get ownedWorkshopName() { return this.perceptionWorkshop ? 'Perception workshop' : this.combatWorkshop ? 'Combat workshop' : this.travelWorkshop ? 'Travel workshop' : this.creationWorkshop ? 'Character creation workshop' : 'Inventory workshop' }
+  @computed('dataStatus.moduleId')
+  get potionExpedition() { return this.dataStatus.moduleId === 'potion-expedition' }
 
-  @computed('perceptionWorkshop', 'combatWorkshop', 'travelWorkshop', 'creationWorkshop')
-  get ownedWorkshopLabel() { return this.perceptionWorkshop ? 'perception workshop' : this.combatWorkshop ? 'combat workshop' : this.travelWorkshop ? 'travel workshop' : this.creationWorkshop ? 'character creation workshop' : 'inventory workshop' }
+  @computed('perceptionWorkshop', 'combatWorkshop', 'travelWorkshop', 'creationWorkshop', 'potionExpedition')
+  get ownedWorkshopName() { return this.potionExpedition ? 'Created-character potion expedition' : this.perceptionWorkshop ? 'Perception workshop' : this.combatWorkshop ? 'Combat workshop' : this.travelWorkshop ? 'Travel workshop' : this.creationWorkshop ? 'Character creation workshop' : 'Inventory workshop' }
+
+  @computed('perceptionWorkshop', 'combatWorkshop', 'travelWorkshop', 'creationWorkshop', 'potionExpedition')
+  get ownedWorkshopLabel() { return this.potionExpedition ? 'potion expedition' : this.perceptionWorkshop ? 'perception workshop' : this.combatWorkshop ? 'combat workshop' : this.travelWorkshop ? 'travel workshop' : this.creationWorkshop ? 'character creation workshop' : 'inventory workshop' }
 
   @computed('running', 'starting', 'error')
   get runtimeState() {
@@ -57,7 +66,11 @@ class GameRender extends Component {
   doors: DoorTarget[] = []
   selectedDoorId = ''
   interaction: InteractionState | null = null
+  interactionPanelsCollapsed = false
   scriptMessage: ScriptMessageState | null = null
+  newspaperReading:NewspaperReading|null=null
+  writtenReading:WrittenReading|null=null
+  examine: ExamineState | null = null
   containers: ContainerTarget[] = []
   selectedContainerId = ''
   containerInteraction: InteractionState | null = null
@@ -65,33 +78,62 @@ class GameRender extends Component {
   checkpointSupported = false
   pause: PauseState | null = null
   pauseSupported = false
+  movementMode: MovementModeState | null = null
+  movementModeError: string | null = null
   inventory: InventoryState | null = null
   equipmentPending: object | null = null
+  selectedUseTargetId = ''
+  selectedUseTargetContext: {client: GameClient; ownerId?: string; scriptEpoch?: number; mapEpoch?: number; mapId?: string} | null = null
+  itemUsePending: {itemId:string;targetId:string;client:GameClient;scriptEpoch?:number;mapEpoch?:number;mapId?:string} | null = null
   transferPending: { kind: 'take' | 'take-all' | 'put'; targetId: string; itemId?: string } | null = null
   groundItems: ItemRow[] = []
   groundSupported = false
   selectedGroundId = ''
   ground: GroundState | null = null
-  groundPending: { action: 'pickup' | 'drop'; itemId: string } | null = null
+  groundPending: { action: 'pickup' | 'drop'; itemId: string; quantity?: number } | null = null
+  goldDropAmounts: Record<string, string> = {}
   conversationTargets: DisplayTarget[] = []
   conversationSupported = false
   selectedConversationId = ''
   conversation: ConversationState | null = null
   conversationPending: { action: 'begin' | 'reply' | 'close'; value: string } | null = null
+  merchant: MerchantState | null = null
+  merchantPending: object | null = null
   journal: JournalState | null = null
   journalPending: object | null = null
+  townmap: TownmapState | null = null
+  townmapOpen = false
+  @computed('running', 'creationRequired', 'checkpointBusy')
+  get townmapAvailable() {return this.running && !this.creationRequired && !this.checkpointBusy && typeof this.client?.setTownmapOpen === 'function'}
   creation: CreationState | null = null
   creationName = ''
   creationChoiceId = ''
   creationPortraitId = ''
   creationAllocation = Object.fromEntries(ATTRIBUTE_IDS.map(id => [id, 0])) as CreationBuild['allocation']
   creationPending: object | null = null
+  schematics:SchematicState|null=null
+  schematicPending:object|null=null
+  @computed('client','running')
+  get schematicsAvailable(){return this.running&&typeof this.client?.refreshSchematics==='function'}
+  @computed('schematics.status','schematicPending')
+  get schematicBusy(){return !!this.schematicPending||this.schematics?.status==='pending'}
+  @computed('schematics','controlsBusy','pause.moving')
+  get schematicGroups(){
+    const state=this.schematics,view=state?.view
+    return view?.supported?SCHEMATIC_DISCIPLINES.map((label,id)=>({label,rows:view.rows.filter(r=>r.discipline===id).map(r=>({...r,combineDisabled:this.controlsBusy||this.pause?.moving===true||state?.status!=='ready'||!r.canCraft,components:r.components.map(c=>({...c,disciplineLabel:SCHEMATIC_DISCIPLINES[c.discipline]}))}))})).filter(g=>g.rows.length):[]
+  }
   character: CharacterState | null = null
   characterPending: object | null = null
   companions: CompanionState | null = null
   selectedCompanionId = ''
-  companionPending: object | null = null
+  companionPending: {action: 'read' | 'order'} | null = null
   combat: CombatState | null = null
+  resources: ResourcesSnapshot | null = null
+  @computed('resources', 'client')
+  get resourcePlayer() {return this.resources?.actors.find(row => row.id === this.client?.player?.id) ?? null}
+  @computed('resources', 'client', 'conversationTargets')
+  get resourceOthers() {return this.resources?.actors.filter(row => row.id !== this.client?.player?.id).map(row => ({...row,
+    label: this.conversationTargets.find(target => target.id === row.id)?.label || 'Nearby character'})) ?? []}
   selectedCombatId = ''
   combatPending: object | null = null
   travel: TravelState | null = null
@@ -174,8 +216,8 @@ class GameRender extends Component {
   @computed('combatPlayer.life')
   get combatUnable() { return !!this.combatPlayer && this.combatPlayer.life !== 'conscious' }
 
-  @computed('combatPlayer.action')
-  get combatActing() { return !!this.combatPlayer?.action }
+  @computed('combat', 'combatPlayer.action')
+  get combatActing() { return this.combat?.supported&&this.combat.backend==='source-native'?this.combat.busy:!!(this.combatPlayer&&'action' in this.combatPlayer&&this.combatPlayer.action) }
 
   @computed('combatPlayer.life')
   get defeatHeading() { return this.combatPlayer?.life === 'dead' ? 'You have died' : 'You are unconscious' }
@@ -189,15 +231,16 @@ class GameRender extends Component {
   get combatTargets() {
     return this.combat?.supported ? this.combat.targets.map(target => {
       const actor = this.client?.authorityState?.combat?.actors.find(row => row.id === target.id)
-      return { ...target, selected: target.id === this.selectedCombatId, health: actor?.health, maxHealth: actor?.maxHealth, life: actor?.life }
+      const vitals='vitals' in target?target.vitals:actor
+      return { ...target, selected: target.id === this.selectedCombatId, health: vitals?.health, maxHealth: vitals?.maxHealth, life: vitals?.life }
     }) : []
   }
 
   @computed('combatTargets', 'selectedCombatId')
   get selectedCombatTarget() { return this.combatTargets.find(target => target.id === this.selectedCombatId) }
 
-  @computed('creationRequired', 'creationBusy', 'checkpointBusy', 'interactionBusy', 'pauseBusy', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy', 'travelBusy')
-  get combatControlsBusy() { return this.creationRequired || this.creationBusy || this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy || this.travelBusy }
+  @computed('creationRequired', 'creationBusy', 'checkpointBusy', 'interactionBusy', 'pauseBusy', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'merchantBusy', 'journalBusy', 'characterBusy', 'schematicBusy', 'companionBusy', 'combatBusy', 'travelBusy')
+  get combatControlsBusy() { return this.creationRequired || this.creationBusy || this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.merchantBusy || this.journalBusy || this.characterBusy || this.schematicBusy || this.companionBusy || this.combatBusy || this.travelBusy }
 
   @computed('combatControlsBusy', 'combatUnable', 'combatActing', 'pause.paused', 'pause.moving', 'selectedCombatTarget.attackable')
   get attackDisabled() { return this.combatControlsBusy || this.combatUnable || this.combatActing || this.pause?.paused === true || this.pause?.moving === true || !this.selectedCombatTarget?.attackable }
@@ -207,6 +250,10 @@ class GameRender extends Component {
 
   @computed('companions.status', 'companionPending')
   get companionBusy() { return this.companions?.status === 'pending' || !!this.companionPending }
+
+  @computed('companions.status', 'companions.pendingAction', 'companionPending')
+  get companionCommandBusy() { return this.companions?.status === 'pending' && this.companions.pendingAction !== 'read' ||
+    !!this.companionPending && this.companionPending.action !== 'read' }
 
   @computed('companions.companions', 'selectedCompanionId')
   get companionChoices() { return (this.companions?.companions || []).map(row => ({ id: row.id, label: row.label, selected: row.id === this.selectedCompanionId })) }
@@ -227,8 +274,17 @@ class GameRender extends Component {
   @computed('checkpointControlsBusy', 'companionBusy')
   get companionRefreshBusy() { return this.checkpointControlsBusy || this.companionBusy }
 
-  @computed('doors.length', 'containers.length', 'conversationSupported', 'journal', 'companions.companions.length', 'combatAvailable', 'travel')
-  get interactionStackAvailable() { return this.doors.length > 0 || this.containers.length > 0 || this.conversationSupported || !!this.journal || !!this.companions?.companions.length || this.combatAvailable || !!this.travel }
+  @computed('doors.length', 'containers.length', 'conversationSupported', 'merchant', 'journal', 'companions.companions.length', 'combatAvailable', 'travel')
+  get interactionStackAvailable() { return this.doors.length > 0 || this.containers.length > 0 || this.conversationSupported || !!this.merchant || !!this.journal || !!this.companions?.companions.length || this.combatAvailable || !!this.travel }
+
+  @computed('conversationCanClose', 'merchantCanClose', 'combatUnable')
+  get interactionPanelsPinned() { return this.conversationCanClose || this.merchantCanClose || this.combatUnable }
+
+  @computed('interactionPanelsCollapsed', 'interactionPanelsPinned')
+  get interactionPanelsHidden() { return this.interactionPanelsCollapsed && !this.interactionPanelsPinned }
+
+  @computed('creationRequired', 'mapLoading', 'interactionPanelsPinned')
+  get interactionPanelsToggleDisabled() { return this.creationRequired || this.mapLoading || this.interactionPanelsPinned }
 
   @computed('conversationTargets', 'selectedConversationId')
   get conversationChoices() {
@@ -245,6 +301,36 @@ class GameRender extends Component {
   @computed('conversation.status', 'conversationPending')
   get conversationBusy() { return this.conversation?.status === 'pending' || !!this.conversationPending }
 
+  @computed('merchant.status')
+  get merchantReady() { return this.merchant?.status === 'ready' }
+
+  @computed('merchant.status')
+  get merchantCanClose() { return !!this.merchant && this.merchant.status !== 'closed' }
+
+  @computed('merchant.status', 'merchantPending')
+  get merchantBusy() { return this.merchant?.status === 'pending' || !!this.merchantPending }
+
+  @computed('merchant')
+  get merchantHasOffers() { return this.merchantReady && Array.isArray(this.merchant?.offers) && typeof this.merchant?.pcGold === 'number' }
+
+  @computed('merchant')
+  get merchantRows() {
+    return (this.merchant?.items || []).map(item => ({ ...item,
+      offer: this.merchant?.offers?.find(offer => offer.itemId === item.id) }))
+  }
+
+  @computed('merchant')
+  get merchantHasSales() { return this.merchantHasOffers && Array.isArray(this.merchant?.pcItems) && Array.isArray(this.merchant?.sellOffers) }
+
+  @computed('merchant')
+  get merchantPcRows() {
+    return (this.merchant?.pcItems || []).map(item => ({ ...item,
+      offer: this.merchant?.sellOffers?.find(offer => offer.itemId === item.id) }))
+  }
+
+  @computed('controlsBusy', 'pause.moving')
+  get merchantTradeBusy() { return this.controlsBusy || this.pause?.moving === true }
+
   @computed('journal.status', 'journalPending')
   get journalBusy() { return this.journal?.status === 'pending' || !!this.journalPending }
 
@@ -257,8 +343,22 @@ class GameRender extends Component {
   @computed('characterValuesAvailable', 'character.attributes')
   get characterAttributes() { return this.character?.status === 'ready' && this.character.supported ? this.character.attributes || [] : [] }
 
-  @computed('creationRequired', 'creationBusy', 'checkpointBusy', 'interactionBusy', 'pauseBusy', 'pause.moving', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy', 'travelBusy')
-  get journalControlsBusy() { return this.creationRequired || this.creationBusy || this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.pause?.moving === true || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy || this.travelBusy }
+  @computed('characterValuesAvailable', 'character.skills')
+  get characterSkills() {
+    const skills = this.character?.status === 'ready' && this.character.supported ? this.character.skills : undefined
+    if (!skills) return []
+    return skills.rows.map(row => {
+      const tier = skills.basicTraining?.profile === 'original-basic-training-v1' && row.group === 'basic' &&
+        row.index >= 0 && row.index < 12 ? skills.basicTraining.tiers[row.index] : undefined
+      return tier === undefined ? row : { ...row, trainingTier: tier, trainingLabel: BASIC_TRAINING_LABELS[tier] }
+    })
+  }
+
+  @computed('characterValuesAvailable','character.disciplines')
+  get characterDisciplines(){return this.character?.status==='ready'&&this.character.supported?this.character.disciplines?.rows??[]:[]}
+
+  @computed('creationRequired', 'creationBusy', 'checkpointBusy', 'interactionBusy', 'pauseBusy', 'pause.moving', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'merchantBusy', 'journalBusy', 'characterBusy', 'schematicBusy', 'companionBusy', 'combatBusy', 'travelBusy')
+  get journalControlsBusy() { return this.creationRequired || this.creationBusy || this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.pause?.moving === true || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.merchantBusy || this.journalBusy || this.characterBusy || this.schematicBusy || this.companionBusy || this.combatBusy || this.travelBusy }
 
   @computed('doors', 'selectedDoorId')
   get doorChoices() {
@@ -303,26 +403,29 @@ class GameRender extends Component {
   @computed('containerInteraction.items', 'containerInteraction.canTake')
   get containerItems() {
     return (this.containerInteraction?.items || []).map(item => ({ ...item,
-      displayLabel: `${item.label}${item.quantity > 1 ? ` × ${item.quantity}` : ''}`,
+      displayLabel: privateItemDisplayLabel(item), ammunitionLabel: privateAmmunitionLabel(item),
       takeAvailable: this.containerInteraction?.canTake === true && transferableItem(item) }))
   }
 
   @computed('inventory.status', 'inventory.known', 'containerInteraction.status', 'containerInteraction.inspected',
-    'containerInteraction.canTake', 'containerInteraction.targetId', 'containerInteraction.items.length', 'selectedContainerId')
+    'containerInteraction.kind', 'containerInteraction.canTake', 'containerInteraction.targetId', 'containerInteraction.items', 'containerInteraction.items.length', 'selectedContainerId')
   get canTakeAllFromSelectedContainer() {
     return this.inventory?.known === true && this.inventory?.status === 'ready' &&
       this.containerInteraction?.status === 'completed' && this.containerInteraction?.inspected === true &&
-      this.containerInteraction?.canTake === true && this.containerInteraction.targetId === this.selectedContainerId &&
-      (this.containerInteraction.items?.length || 0) > 0
+      this.containerInteraction?.kind !== 'corpse' && this.containerInteraction?.canTake === true && this.containerInteraction.targetId === this.selectedContainerId &&
+      supportsPrivateItemTakeAll(this.containerInteraction.items || [])
   }
 
   @computed('inventory.status', 'inventory.known', 'containerInteraction.status', 'containerInteraction.inspected',
-    'containerInteraction.canPut', 'containerInteraction.targetId', 'selectedContainerId')
+    'containerInteraction.kind', 'containerInteraction.canPut', 'containerInteraction.targetId', 'selectedContainerId')
   get canPutInSelectedContainer() {
     return this.inventory?.known === true && this.inventory?.status === 'ready' &&
       this.containerInteraction?.status === 'completed' && this.containerInteraction?.inspected === true &&
-      this.containerInteraction?.canPut === true && this.containerInteraction.targetId === this.selectedContainerId
+      this.containerInteraction?.kind !== 'corpse' && this.containerInteraction?.canPut === true && this.containerInteraction.targetId === this.selectedContainerId
   }
+
+  @computed('inventory.expertise','inventory.known','inventory.status')
+  get expertiseRows(){return this.inventory?.known&&this.inventory.status==='ready'?privateExpertiseRows(this.inventory.expertise):[]}
 
   @computed('inventory.status', 'inventory.known', 'inventory.carrying')
   get carrying() {
@@ -331,6 +434,9 @@ class GameRender extends Component {
 
   @computed('inventory.equipment', 'inventory.known')
   get equipment() { return this.inventory?.known && this.inventory.equipment?.supported ? this.inventory.equipment : null }
+
+  @computed('inventory.nativeCombatMode', 'inventory.known', 'inventory.status')
+  get nativeCombatMode() {return this.inventory?.known&&this.inventory.status==='ready'?this.inventory.nativeCombatMode:null}
 
   @computed('equipment', 'inventory.items')
   get equipmentSlots() {
@@ -344,19 +450,32 @@ class GameRender extends Component {
     return weapon ? { ...weapon, damageLabel: weapon.damage.join('–'), fatigueLabel: weapon.fatigue.join('–') } : null
   }
 
-  @computed('inventory.items', 'inventory.known', 'canPutInSelectedContainer', 'carrying', 'equipment')
+  @computed('inventory.items', 'inventory.known', 'canPutInSelectedContainer', 'carrying', 'equipment', 'selectedUseTargetId', 'inventory.useTargets', 'goldDropAmounts')
   get inventoryItems() {
     return this.inventory?.known === true ? (this.inventory.items || []).map(item => ({ ...item,
-      displayLabel: `${item.label}${item.quantity > 1 ? ` × ${item.quantity}` : ''}`,
+      displayLabel: privateItemDisplayLabel(item), ammunitionLabel: privateAmmunitionLabel(item),
       putAvailable: this.canPutInSelectedContainer && transferableItem(item) && item.equippedSlot === undefined,
       equipAvailable: !!this.equipment && !!item.equipSlots?.length && item.equippedSlot === undefined,
       equippedLabel: item.equippedSlot ? EQUIPMENT_LABELS[item.equippedSlot] : null,
-      dropAvailable: item.canDrop === true && item.type === 'Generic',
+      useAvailable: hasPrivateItemUse(item)&&!isPrivateReadAction(item.use),
+      readAvailable:isPrivateReadAction(item.use),
+      readLabel:item.use?.profile==='original-schematic-use-v1'?'Learn':'Read',
+      useTargetMissing: !privateItemUseAllowsTarget(item, this.inventory?.useTargets, this.selectedUseTargetId),
+      dropAvailable: isPrivateItemDroppable(item),
+      goldDropAvailable: this.goldDropAmount(item) !== null,
+      goldDropAmount: this.goldDropAmounts[item.id] ?? String(item.quantity ?? ''),
+      goldDropAmountInvalid: !this.validGoldDropAmount(item, this.goldDropAmounts[item.id] ?? String(item.quantity ?? '')),
       weightAvailable: !!this.carrying && item.weight !== undefined })) : []
   }
 
-  @computed('inventory.status', 'transferPending', 'groundPending', 'equipmentPending')
-  get inventoryBusy() { return this.inventory?.status === 'pending' || !!this.transferPending || !!this.groundPending || !!this.equipmentPending }
+  @computed('inventory.status', 'transferPending', 'groundPending', 'equipmentPending', 'itemUsePending')
+  get inventoryBusy() { return this.inventory?.status === 'pending' || !!this.transferPending || !!this.groundPending || !!this.equipmentPending || !!this.itemUsePending }
+
+  @computed('inventory.useTargets', 'selectedUseTargetId')
+  get itemUseTargets() {return (this.inventory?.useTargets || []).map(target => ({...target, selected: target.id === this.selectedUseTargetId}))}
+
+  @computed('inventory.items', 'inventory.known')
+  get itemUseAvailable() {return this.inventory?.known === true && this.inventory.items.some(item => hasPrivateItemUse(item)&&!isPrivateReadAction(item.use))}
 
   @computed('ground.status', 'groundPending')
   get groundBusy() { return this.ground?.status === 'pending' || !!this.groundPending }
@@ -371,20 +490,29 @@ class GameRender extends Component {
   get interactionBusy() { return ['pending', 'approaching'].includes(this.interaction?.status || '') ||
     ['pending', 'approaching'].includes(this.containerInteraction?.status || '') }
 
+  @computed('pauseSupported','movementMode.modes')
+  get localGameControlsVisible() { return this.pauseSupported||!!this.movementMode?.modes }
+
+  @computed('movementMode.selected','movementMode.modes')
+  get movementModeChoices() { return (this.movementMode?.modes??[]).map(id=>({id,label:id==='run'?'Run':'Walk',selected:this.movementMode?.selected===id})) }
+
+  @computed('running','controlsBusy','pause.moving','movementMode.modes')
+  get movementModeDisabled() { return !this.running||!this.movementMode?.modes||this.controlsBusy||this.pause?.moving===true }
+
   @computed('checkpoint.status')
   get checkpointBusy() { return this.checkpoint?.status === 'pending' }
 
   @computed('pause.status')
   get pauseBusy() { return this.pause?.status === 'pending' }
 
-  @computed('creationRequired', 'creationBusy', 'checkpointBusy', 'interactionBusy', 'pauseBusy', 'pause.paused', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy', 'combatUnable', 'combatActing', 'travelBusy')
-  get controlsBusy() { return this.creationRequired || this.creationBusy || this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.pause?.paused === true || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy || this.combatUnable || this.combatActing || this.travelBusy }
+  @computed('creationRequired', 'creationBusy', 'checkpointBusy', 'interactionBusy', 'pauseBusy', 'pause.paused', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'merchantBusy', 'journalBusy', 'characterBusy', 'schematicBusy', 'companionBusy', 'combatBusy', 'combatUnable', 'combatActing', 'travelBusy')
+  get controlsBusy() { return this.creationRequired || this.creationBusy || this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.pause?.paused === true || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.merchantBusy || this.journalBusy || this.characterBusy || this.schematicBusy || this.companionBusy || this.combatBusy || this.combatUnable || this.combatActing || this.travelBusy }
 
-  @computed('creationBusy', 'checkpointBusy', 'interactionBusy', 'pauseBusy', 'pause.moving', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy', 'travelBusy')
-  get checkpointControlsBusy() { return this.creationBusy || this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.pause?.moving === true || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy || this.travelBusy }
+  @computed('creationBusy', 'checkpointBusy', 'interactionBusy', 'pauseBusy', 'pause.moving', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'merchantBusy', 'journalBusy', 'characterBusy', 'schematicBusy', 'companionBusy', 'combatBusy', 'travelBusy')
+  get checkpointControlsBusy() { return this.creationBusy || this.checkpointBusy || this.interactionBusy || this.pauseBusy || this.pause?.moving === true || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.merchantBusy || this.journalBusy || this.characterBusy || this.schematicBusy || this.companionBusy || this.combatBusy || this.travelBusy }
 
-  @computed('creationRequired', 'creationBusy', 'checkpointBusy', 'pauseBusy', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'journalBusy', 'characterBusy', 'companionBusy', 'combatBusy', 'travelBusy')
-  get pauseControlsBusy() { return this.creationRequired || this.creationBusy || this.checkpointBusy || this.pauseBusy || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.journalBusy || this.characterBusy || this.companionBusy || this.combatBusy || this.travelBusy }
+  @computed('creationRequired', 'creationBusy', 'checkpointBusy', 'pauseBusy', 'inventoryBusy', 'groundBusy', 'conversationBusy', 'merchantBusy', 'journalBusy', 'characterBusy', 'schematicBusy', 'companionCommandBusy', 'combatBusy', 'travelBusy')
+  get pauseControlsBusy() { return this.creationRequired || this.creationBusy || this.checkpointBusy || this.pauseBusy || this.inventoryBusy || this.groundBusy || this.conversationBusy || this.merchantBusy || this.journalBusy || this.characterBusy || this.schematicBusy || this.companionCommandBusy || this.combatBusy || this.travelBusy }
 
   dataStatus: DataStatus
   declare client: GameClient
@@ -396,20 +524,28 @@ class GameRender extends Component {
   declare onRuntimeError: ((error: Error) => void) | undefined
   declare onInteractionsUpdated: (doors: ClientEvents['World:InteractionsUpdated']) => void
   declare onScriptMessage: (message: ClientEvents['Player:ScriptMessage']) => void
+  declare onNewspaperUpdated:(reading:NewspaperReading|null)=>void
+  declare onWrittenUpdated:(reading:WrittenReading|null)=>void
   declare onInteractionUpdated: (interaction: ClientEvents['Player:InteractionUpdated']) => void
   declare onContainersUpdated: (containers: ClientEvents['World:ContainersUpdated']) => void
   declare onCheckpointUpdated: (checkpoint: ClientEvents['Player:CheckpointUpdated']) => void
   declare onPauseUpdated: (pause: ClientEvents['Player:PauseUpdated']) => void
+  declare onMovementModeUpdated: (state: ClientEvents['Player:MovementModeUpdated']) => void
+  declare onSchematicsUpdated:(state:ClientEvents['Player:SchematicsUpdated'])=>void
   declare onInventoryUpdated: (inventory: ClientEvents['Player:InventoryUpdated']) => void
   declare onGroundItemsUpdated: (items: ClientEvents['World:GroundItemsUpdated'] | undefined) => void
   declare onGroundUpdated: (ground: ClientEvents['Player:GroundUpdated']) => void
   declare onConversationTargetsUpdated: (targets: ClientEvents['World:ConversationTargetsUpdated'] | undefined) => void
   declare onConversationUpdated: (conversation: ClientEvents['Player:ConversationUpdated']) => void
+  declare onMerchantUpdated: (merchant: ClientEvents['Player:MerchantUpdated']) => void
   declare onJournalUpdated: (journal: ClientEvents['Player:JournalUpdated']) => void
+  declare onTownmapUpdated: (townmap: ClientEvents['Player:TownmapUpdated']) => void
+  declare onExamineUpdated: (examine: ClientEvents['Player:ExamineUpdated']) => void
   declare onCreationUpdated: (state: ClientEvents['Player:CreationUpdated']) => void
   declare onCharacterUpdated: (character: ClientEvents['Player:CharacterUpdated']) => void
   declare onCompanionsUpdated: (state: ClientEvents['Player:CompanionsUpdated']) => void
   declare onCombatUpdated: (state: ClientEvents['Player:CombatUpdated']) => void
+  declare onResourcesUpdated: (state: ClientEvents['Player:ResourcesUpdated']) => void
   declare onTravelUpdated: (state: ClientEvents['World:TravelUpdated']) => void
 
   constructor(owner?: Owner) {
@@ -428,7 +564,7 @@ class GameRender extends Component {
   @action
   async startGame() {
     if (this.starting || this.running || !this.dataStatus.ready) return
-    this.setProperties({ starting: true, error: null })
+    this.setProperties({ starting: true, error: null, interactionPanelsCollapsed: false })
     this.removeBeforeUnloadListener()
     const startupAbort = this.startupAbort = new AbortController()
     this.onBeforeUnload = () => {
@@ -460,7 +596,7 @@ class GameRender extends Component {
       this.gameEngine = runtime.createEngine()
       this.client = await this.gameEngine.createClient(canvas, {
         standaloneMode: true,
-        ...(ownedModule ? { moduleId: this.dataStatus.moduleId === 'perception-workshop' ? 'perception-workshop' : this.dataStatus.moduleId === 'combat-workshop' ? 'combat-workshop' : this.dataStatus.moduleId === 'travel-workshop' ? 'travel-workshop' : this.dataStatus.moduleId === 'creation-workshop' ? 'creation-workshop' : 'inventory-workshop', authoredGui: false } : {}),
+        ...(ownedModule ? { moduleId: this.potionExpedition ? 'potion-expedition' : this.dataStatus.moduleId === 'perception-workshop' ? 'perception-workshop' : this.dataStatus.moduleId === 'combat-workshop' ? 'combat-workshop' : this.dataStatus.moduleId === 'travel-workshop' ? 'travel-workshop' : this.dataStatus.moduleId === 'creation-workshop' ? 'creation-workshop' : 'inventory-workshop', authoredGui: false } : {}),
         mapId: this.dataStatus.mapId,
         authoritySession,
         scriptManifestPath: desktop.config.scriptManifestPath,
@@ -486,8 +622,9 @@ class GameRender extends Component {
       this.onInteractionUpdated = interaction => {
         if (this.isDestroying || this.isDestroyed) return
         if (!interaction) { this.setProperties({ interaction: null, containerInteraction: null }); return }
-        if (interaction.kind === 'container') {
-          this.setProperties({ interaction: null, containerInteraction: interaction, selectedContainerId: interaction.targetId })
+        if (interaction.kind === 'container' || interaction.kind === 'corpse') {
+          this.setProperties({ interaction: null, containerInteraction: {...interaction,
+            ...(interaction.items ? {items:interaction.items.map(item => ({...item, ...(item.ammunition?{ammunition:{...item.ammunition}}:{}), ...(item.transfer ? {transfer:{...item.transfer}} : {})}))} : {})}, selectedContainerId: interaction.targetId })
         } else if (interaction.kind === 'ground' || interaction.kind === 'conversation') {
           this.setProperties({ interaction: null, containerInteraction: null })
         } else this.setProperties({ interaction, ...(interaction.kind === 'script' ? {} : { selectedDoorId: interaction.targetId }), containerInteraction: null })
@@ -505,7 +642,16 @@ class GameRender extends Component {
         if (!this.isDestroying && !this.isDestroyed) this.set('scriptMessage', message)
       }
       this.client.events.on('Player:ScriptMessage', this.onScriptMessage)
+      this.onNewspaperUpdated=reading=>{if(!this.isDestroying&&!this.isDestroyed)this.set('newspaperReading',reading)}
+      this.client.events.on('Player:NewspaperUpdated',this.onNewspaperUpdated)
+      if(this.client.newspaperReading)this.onNewspaperUpdated(this.client.newspaperReading)
+      this.onWrittenUpdated=reading=>{if(!this.isDestroying&&!this.isDestroyed)this.set('writtenReading',reading)}
+      this.client.events.on('Player:WrittenUpdated',this.onWrittenUpdated)
+      if(this.client.writtenReading)this.onWrittenUpdated(this.client.writtenReading)
       if (this.client.scriptMessage) this.onScriptMessage(this.client.scriptMessage)
+      this.onExamineUpdated = examine => {if (!this.isDestroying && !this.isDestroyed) this.set('examine', examine)}
+      this.client.events.on('Player:ExamineUpdated', this.onExamineUpdated)
+      if (this.client.examineState) this.onExamineUpdated(this.client.examineState)
       this.client.events.on('World:ContainersUpdated', this.onContainersUpdated)
       this.onCheckpointUpdated = checkpoint => {
         if (this.isDestroying || this.isDestroyed || !checkpoint) return
@@ -517,16 +663,39 @@ class GameRender extends Component {
         this.setProperties({ pause, pauseSupported: pause.supported === true })
       }
       this.client.events.on('Player:PauseUpdated', this.onPauseUpdated)
+      this.onMovementModeUpdated = state => {
+        if(this.isDestroying||this.isDestroyed)return
+        this.setProperties({movementMode:state,movementModeError:null})
+      }
+      this.client.events.on('Player:MovementModeUpdated',this.onMovementModeUpdated)
+      this.onMovementModeUpdated(this.client.movementModeState??null)
       this.onInventoryUpdated = inventory => {
         if (this.isDestroying || this.isDestroyed) return
         // Each event is a new view snapshot, even if a client reuses its
         // object. Keeping that mutable reference leaves Ember's derived rows
         // cached when equipment or carrying fields change in place.
         this.set('inventory', inventory ? { ...inventory,
-          items: inventory.items.map(item => ({ ...item, ...(item.equipSlots ? { equipSlots: [...item.equipSlots] } : {}) })),
+          items: inventory.items.map(item => ({ ...item, ...(item.ammunition?{ammunition:{...item.ammunition}}:{}), ...(item.equipSlots ? { equipSlots: [...item.equipSlots] } : {}),
+            ...(item.use ? {use: item.use.profile === 'original-item-spell-use-v1' ? {...item.use, targetIds: [...item.use.targetIds]} : {...item.use}} : {}),
+            ...(item.transfer ? {transfer:{...item.transfer}} : {}) })),
+          ...(inventory.useTargets ? {useTargets:inventory.useTargets.map(target => ({...target}))} : {}),
+          ...(inventory.expertise?{expertise:{...inventory.expertise,values:[...inventory.expertise.values]}}:{}),
           ...(inventory.carrying ? { carrying: { ...inventory.carrying } } : {}),
           ...(inventory.equipment ? { equipment: structuredClone(inventory.equipment) } : {}) } : null)
+        const selected = this.selectedUseTargetContext, authority = this.client.authorityState
+        const sameWorld = !!authority && !!selected && selected.client === this.client && selected.scriptEpoch === authority.scriptEpoch &&
+          selected.mapEpoch === authority.mapEpoch && selected.mapId === authority.mapId
+        // Unknown refresh data cannot revoke the user's choice or authorize Use.
+        // The ready private reply must independently retain this target/owner.
+        const pendingRefresh = inventory?.status === 'pending' && inventory.known === false
+        const retained = inventory?.status === 'ready' && inventory.known === true && inventory.ownerId === selected?.ownerId &&
+          inventory.useTargets?.some(target => target.id === this.selectedUseTargetId)
+        if (!sameWorld || !pendingRefresh && !retained) this.setProperties({selectedUseTargetId: '', selectedUseTargetContext: null})
+        if (!inventory) this.set('itemUsePending', null)
       }
+      this.onSchematicsUpdated=state=>{if(!this.isDestroying&&!this.isDestroyed)this.set('schematics',state)}
+      this.client.events.on('Player:SchematicsUpdated',this.onSchematicsUpdated)
+      if(this.client.schematicState)this.onSchematicsUpdated(this.client.schematicState)
       this.client.events.on('Player:InventoryUpdated', this.onInventoryUpdated)
       if (this.client.inventoryState) this.onInventoryUpdated(this.client.inventoryState)
       this.onGroundItemsUpdated = items => {
@@ -541,7 +710,7 @@ class GameRender extends Component {
       }
       this.client.events.on('World:GroundItemsUpdated', this.onGroundItemsUpdated)
       this.client.events.on('Player:GroundUpdated', this.onGroundUpdated)
-      this.onGroundItemsUpdated(this.client.authorityState?.groundItems)
+      this.onGroundItemsUpdated(this.client.getGroundInteractionTargets?.() ?? this.client.authorityState?.groundItems)
       if (this.client.groundState) this.onGroundUpdated(this.client.groundState)
       this.onConversationTargetsUpdated = targets => {
         if (this.isDestroying || this.isDestroyed || !Array.isArray(targets)) return
@@ -560,12 +729,26 @@ class GameRender extends Component {
         if (this.isDestroying || this.isDestroyed) return
         this.set('journal', journal || null)
       }
+      this.onTownmapUpdated = townmap => {
+        if (this.isDestroying || this.isDestroyed) return
+        this.set('townmap', townmap ? structuredClone(townmap) : null)
+        if (!townmap) this.set('townmapOpen', false)
+      }
+      this.onMerchantUpdated = merchant => {
+        if (this.isDestroying || this.isDestroyed) return
+        this.set('merchant', merchant || null)
+        if (merchant?.status === 'ready') scheduleOnce('afterRender', this, this.focusMerchant)
+      }
       this.client.events.on('World:ConversationTargetsUpdated', this.onConversationTargetsUpdated)
       this.client.events.on('Player:ConversationUpdated', this.onConversationUpdated)
+      this.client.events.on('Player:MerchantUpdated', this.onMerchantUpdated)
       this.client.events.on('Player:JournalUpdated', this.onJournalUpdated)
+      this.client.events.on('Player:TownmapUpdated', this.onTownmapUpdated)
       this.onConversationTargetsUpdated(this.client.authorityState?.conversationTargets)
       if (this.client.conversationState) this.onConversationUpdated(this.client.conversationState)
+      if (this.client.merchantState) this.onMerchantUpdated(this.client.merchantState)
       if (this.client.journalState) this.onJournalUpdated(this.client.journalState)
+      if (this.client.townmapState) this.onTownmapUpdated(this.client.townmapState)
       this.onCreationUpdated = state => {
         if (this.isDestroying || this.isDestroyed) return
         this.set('creation', state ? structuredClone(state) : null)
@@ -596,6 +779,12 @@ class GameRender extends Component {
       }
       this.client.events.on('Player:CombatUpdated', this.onCombatUpdated)
       if (this.client.combatState) this.onCombatUpdated(this.client.combatState)
+      this.onResourcesUpdated = state => {
+        if (this.isDestroying || this.isDestroyed) return
+        this.set('resources', state ? structuredClone(state) : null)
+      }
+      this.client.events.on('Player:ResourcesUpdated', this.onResourcesUpdated)
+      this.onResourcesUpdated(this.client.resourceState ?? this.client.authorityState?.resources ?? null)
       this.onTravelUpdated = state => {
         if (this.isDestroying || this.isDestroyed) return
         this.set('travel', state ? structuredClone(state) : null)
@@ -604,7 +793,7 @@ class GameRender extends Component {
       this.client.events.on('World:TravelUpdated', this.onTravelUpdated)
       if (this.client.travelState) this.onTravelUpdated(this.client.travelState)
       this.onPauseUpdated(this.client.pauseState || { ...this.client.authorityState?.pause,
-        moving: !!this.client.authorityState?.actors?.find(actor => actor.id === this.client.player?.id)?.movement,
+        moving: isActorMoving(this.client.authorityState?.actors?.find(actor => actor.id === this.client.player?.id)),
         status: 'idle', message: this.client.authorityState?.pause?.paused ? 'Local game paused.' : 'Local game running.' })
       this.set('checkpointSupported', this.client.authorityState?.checkpoint?.supported === true)
       if (this.client.checkpointState) this.onCheckpointUpdated(this.client.checkpointState)
@@ -671,20 +860,26 @@ class GameRender extends Component {
   @action
   async refreshCompanions() {
     if (!this.running || this.companionRefreshBusy) return
-    const request = {}
+    const request = {action: 'read' as const}, client = this.client, player = client.player, actorId = player?.id,
+      {mapId, mapEpoch, scriptEpoch} = client.authorityState || {},
+      current = () => !this.isDestroying && !this.isDestroyed && this.running && this.client === client && this.companionPending === request &&
+        client.player === player && player?.id === actorId && client.authorityState?.mapId === mapId && client.authorityState?.mapEpoch === mapEpoch && client.authorityState?.scriptEpoch === scriptEpoch
     this.set('companionPending', request)
-    try { await this.client.refreshCompanions() }
-    catch (error) { if (!this.isDestroying && !this.isDestroyed && this.running) this.set('companions', { ...this.companions, companions: this.companions?.companions || [], status: 'rejected', message: errorMessage(error) }) }
+    try { if (current()) await client.refreshCompanions() }
+    catch (error) { if (current() && Object.getOwnPropertyDescriptor(Object(error), 'code')?.value !== 'COMPANIONS_SUPERSEDED') this.set('companions', { ...this.companions, companions: this.companions?.companions || [], status: 'rejected', message: errorMessage(error) }) }
     finally { if (!this.isDestroying && !this.isDestroyed && this.companionPending === request) this.set('companionPending', null) }
   }
 
   @action
   async orderCompanion(order: CompanionOrder) {
     if (!this.running || !this.selectedCompanionId || !this.companionActions.some(value => value.order === order && !value.disabled)) return
-    const request = {}
+    const request = {action: 'order' as const}, client = this.client, player = client.player, actorId = player?.id,
+      {mapId, mapEpoch, scriptEpoch} = client.authorityState || {},
+      current = () => !this.isDestroying && !this.isDestroyed && this.running && this.client === client && this.companionPending === request &&
+        client.player === player && player?.id === actorId && client.authorityState?.mapId === mapId && client.authorityState?.mapEpoch === mapEpoch && client.authorityState?.scriptEpoch === scriptEpoch
     this.set('companionPending', request)
-    try { await this.client.orderCompanion(this.selectedCompanionId, order) }
-    catch (error) { if (!this.isDestroying && !this.isDestroyed && this.running) this.set('companions', { ...this.companions, companions: this.companions?.companions || [], status: 'rejected', message: errorMessage(error) }) }
+    try { if (current()) await client.orderCompanion(this.selectedCompanionId, order) }
+    catch (error) { if (current() && Object.getOwnPropertyDescriptor(Object(error), 'code')?.value !== 'COMPANIONS_SUPERSEDED') this.set('companions', { ...this.companions, companions: this.companions?.companions || [], status: 'rejected', message: errorMessage(error) }) }
     finally { if (!this.isDestroying && !this.isDestroyed && this.companionPending === request) this.set('companionPending', null) }
   }
 
@@ -781,18 +976,55 @@ class GameRender extends Component {
   @action
   toggleCombatMode() { return this.runEquipmentCommand('combat-mode') }
 
+  @action
+  selectItemUseTarget(event: Event) {
+    const id = (event.target as HTMLSelectElement).value, authority = this.client.authorityState
+    const available = !!authority && this.inventory?.status === 'ready' && this.inventory.known === true && this.inventory.useTargets?.some(target => target.id === id)
+    this.setProperties({selectedUseTargetId: available ? id : '', selectedUseTargetContext: available && authority ? {
+      client: this.client, ownerId: this.inventory?.ownerId, scriptEpoch: authority.scriptEpoch, mapEpoch: authority.mapEpoch, mapId: authority.mapId,
+    } : null})
+  }
+
+  @action
+  async useInventoryItem(itemId: string) {
+    const selected=this.inventory?.items.find(item=>item.id===itemId)
+    const targetId = isPrivateReadAction(selected?.use)?selected.use.targetIds[0]:this.selectedUseTargetId, client = this.client, state = client.authorityState
+    if (!this.running || this.transferControlsBusy || !this.inventory?.items.some(item => item.id === itemId &&
+        hasPrivateItemUse(item) && privateItemUseAllowsTarget(item, this.inventory?.useTargets, targetId))) return
+    const request = {itemId,targetId,client,scriptEpoch:state?.scriptEpoch,mapEpoch:state?.mapEpoch,mapId:state?.mapId}
+    this.set('itemUsePending', request)
+    try {await client.useInventoryItem(itemId,targetId)}
+    catch (error) {
+      const current = this.client.authorityState
+      if (!this.isDestroying && !this.isDestroyed && this.running && this.itemUsePending === request && this.client === client &&
+          current?.scriptEpoch === request.scriptEpoch && current?.mapEpoch === request.mapEpoch && current?.mapId === request.mapId && this.inventory) {
+        this.set('inventory', {...this.inventory,message:errorMessage(error)})
+      }
+    } finally {
+      if (!this.isDestroying && !this.isDestroyed && this.itemUsePending === request) this.set('itemUsePending', null)
+    }
+  }
+
+  @action closeNewspaper(){this.client.closeNewspaper?.()}
+  @action closeWritten(){this.client.closeWritten?.()}
+  @action previousWrittenPage(){this.client.turnWrittenPage?.(-1)}
+  @action nextWrittenPage(){this.client.turnWrittenPage?.(1)}
+
   async runEquipmentCommand(action: 'equip' | 'unequip' | 'combat-mode', itemId?: string, slot?: EquipmentSlot) {
-    if (!this.running || this.transferControlsBusy || !this.equipment) return
+    if (!this.running || this.transferControlsBusy || !(this.equipment || action==='combat-mode'&&this.nativeCombatMode)) return
     if (action === 'equip' && !this.inventory?.items.some(item => item.id === itemId && item.equippedSlot === undefined && item.equipSlots?.length)) return
-    if (action === 'unequip' && !this.equipment.slots.some(row => row.slot === slot && row.itemId !== null)) return
-    const request = {}, enabled = !this.equipment.combatMode
+    if (action === 'unequip' && !this.equipment!.slots.some(row => row.slot === slot && row.itemId !== null)) return
+    const client=this.client,state=client.authorityState
+    const request = {client,mapId:state?.mapId,mapEpoch:state?.mapEpoch,scriptEpoch:state?.scriptEpoch}, enabled = !(this.nativeCombatMode?.enabled??this.equipment!.combatMode)
     this.set('equipmentPending', request)
     try {
       if (action === 'equip') await this.client.equipInventoryItem(itemId!)
       else if (action === 'unequip') await this.client.unequipInventorySlot(slot!)
       else await this.client.setCombatMode(enabled)
     } catch (error) {
-      if (!this.isDestroying && !this.isDestroyed && this.running && this.inventory) this.set('inventory', { ...this.inventory, message: errorMessage(error) })
+      const current=this.client.authorityState
+      if (!this.isDestroying && !this.isDestroyed && this.running && this.inventory && this.equipmentPending===request&&this.client===client&&
+          current?.mapId===request.mapId&&current?.mapEpoch===request.mapEpoch&&current?.scriptEpoch===request.scriptEpoch) this.set('inventory', { ...this.inventory, message: errorMessage(error) })
     } finally {
       if (!this.isDestroying && !this.isDestroyed && this.equipmentPending === request) this.set('equipmentPending', null)
     }
@@ -807,15 +1039,18 @@ class GameRender extends Component {
     if (!this.running || this.transferControlsBusy || !supported || interaction?.inspected !== true ||
         interaction?.status !== 'completed' || interaction?.targetId !== this.selectedContainerId ||
       !(batch ? (sourceItems?.length || 0) > 0 : sourceItems?.some(item => item.id === itemId && transferableItem(item) && item.equippedSlot === undefined))) return
-    const request = { kind, targetId: interaction.targetId, itemId }
+    const client = this.client, state = client.authorityState
+    const request = { kind, targetId: interaction.targetId, itemId, client, mapId: state?.mapId, mapEpoch: state?.mapEpoch, scriptEpoch: state?.scriptEpoch }
     this.set('transferPending', request)
     try {
-      if (batch) await this.client.takeAllItems(request.targetId)
-      else if (itemId) await this.client[taking ? 'takeItem' : 'putItem'](request.targetId, itemId)
+      if (batch) await client.takeAllItems(request.targetId)
+      else if (itemId) await client[taking ? 'takeItem' : 'putItem'](request.targetId, itemId)
       // Both owner lists come from the client's private, validated response.
       // The button never removes a row or creates an inventory entry itself.
     } catch (error) {
-      if (!this.isDestroying && !this.isDestroyed && this.running) {
+      const current = this.client.authorityState
+      if (!this.isDestroying && !this.isDestroyed && this.running && this.transferPending === request && this.client === client &&
+          current?.mapId === request.mapId && current?.mapEpoch === request.mapEpoch && current?.scriptEpoch === request.scriptEpoch) {
         this.set('containerInteraction', { targetId: request.targetId, kind: 'container',
           status: 'rejected', message: errorMessage(error) })
       }
@@ -830,18 +1065,44 @@ class GameRender extends Component {
   @action
   pickupGroundItem() { return this.runGroundCommand('pickup', this.selectedGroundId) }
 
+  goldDropAmount(item: ItemRow): number | null {
+    return item.type === 'Gold' && item.prototypeId === 9076 && item.canDrop === true && Number.isInteger(item.quantity) &&
+      item.quantity! > 0 && item.quantity! <= 0x7fffffff ? item.quantity! : null
+  }
+
+  validGoldDropAmount(item: ItemRow, text: string): boolean {
+    const maximum = this.goldDropAmount(item), amount = Number(text)
+    return maximum !== null && text.trim() !== '' && Number.isInteger(amount) && amount > 0 && amount <= maximum
+  }
+
+  @action
+  changeGoldDropAmount(itemId: string, event: Event) {
+    if (this.transferControlsBusy || !this.inventory?.items.some(item => item.id === itemId && this.goldDropAmount(item) !== null)) return
+    this.set('goldDropAmounts', {...this.goldDropAmounts, [itemId]: (event.target as HTMLInputElement).value})
+  }
+
+  @action
+  dropGoldAmount(itemId: string) {
+    const item = this.inventory?.items.find(row => row.id === itemId), text = this.goldDropAmounts[itemId] ?? String(item?.quantity ?? '')
+    if (!item || !this.validGoldDropAmount(item, text)) return
+    return this.runGroundCommand('drop', itemId, Number(text))
+  }
+
   @action
   dropInventoryItem(itemId: string) { return this.runGroundCommand('drop', itemId) }
 
-  async runGroundCommand(action: 'pickup' | 'drop', itemId: string) {
+  async runGroundCommand(action: 'pickup' | 'drop', itemId: string, quantity?: number) {
     if (!this.running || this.transferControlsBusy ||
         (action === 'pickup' ? !this.groundItems.some(item => item.id === itemId) :
-          !this.inventory?.items?.some(item => item.id === itemId && item.type === 'Generic' && item.canDrop === true))) return
-    const request = { action, itemId }
+          !this.inventory?.items?.some(item => item.id === itemId && isPrivateItemDroppable(item)))) return
+    if (quantity !== undefined && (action !== 'drop' || !this.inventory?.items.some(item =>
+      item.id === itemId && this.validGoldDropAmount(item, String(quantity))))) return
+    const request = { action, itemId, quantity }
     this.setProperties({ groundPending: request, ground: { action, status: 'pending',
       message: action === 'pickup' ? 'Picking up item…' : 'Dropping item…' } })
     try {
-      await this.client[action === 'pickup' ? 'pickupGroundItem' : 'dropItem'](itemId)
+      if (action === 'pickup') await this.client.pickupGroundItem(itemId)
+      else await this.client.dropItem(itemId, quantity)
       // Public floor state and private inventory rows arrive through client
       // events. The view never moves an item before those validated updates.
     } catch (error) {
@@ -856,6 +1117,13 @@ class GameRender extends Component {
   focusConversation() {
     if (this.isDestroying || this.isDestroyed || !this.running || !this.conversationReady) return
     const content = this.element?.querySelector<HTMLElement>('[data-conversation-content]')
+    content?.scrollIntoView({ block: 'nearest' })
+    content?.focus({ preventScroll: true })
+  }
+
+  focusMerchant() {
+    if (this.isDestroying || this.isDestroyed || !this.running || !this.merchantReady) return
+    const content = this.element?.querySelector<HTMLElement>('[data-merchant-content]')
     content?.scrollIntoView({ block: 'nearest' })
     content?.focus({ preventScroll: true })
   }
@@ -904,6 +1172,77 @@ class GameRender extends Component {
   }
 
   @action
+  async closeMerchant() {
+    if (!this.running || this.merchantBusy || !this.merchantCanClose) return
+    const request = {}, targetId = this.merchant?.targetId, sessionId = this.merchant?.sessionId
+    this.setProperties({ merchantPending: request, merchant: { status: 'pending', targetId, sessionId, items: [], message: 'Closing merchant…' } })
+    try { await this.client.closeMerchant() }
+    catch (error) {
+      if (!this.isDestroying && !this.isDestroyed && this.running && this.merchantPending === request &&
+          this.merchant?.targetId === targetId && this.merchant?.sessionId === sessionId && this.merchant?.status === 'pending') {
+        this.set('merchant', { status: 'rejected', targetId, sessionId, items: [], message: errorMessage(error) })
+      }
+    } finally {
+      if (!this.isDestroying && !this.isDestroyed && this.merchantPending === request) this.set('merchantPending', null)
+    }
+  }
+
+  @action
+  async buyMerchant(offerId: string) {
+    if (!this.running || this.merchantTradeBusy || !this.merchantReady || !this.merchantHasOffers ||
+        !this.merchant?.offers?.some(offer => offer.offerId === offerId) || typeof this.client.buyMerchant !== 'function') return
+    const request = {}, targetId = this.merchant.targetId, sessionId = this.merchant.sessionId
+    this.setProperties({ merchantPending: request, merchant: { status: 'pending', targetId, sessionId, items: [], message: 'Buying item…' } })
+    try { await this.client.buyMerchant(offerId) }
+    catch (error) {
+      if (!this.isDestroying && !this.isDestroyed && this.running && this.merchantPending === request &&
+          this.merchant?.targetId === targetId && this.merchant?.sessionId === sessionId && this.merchant?.status === 'pending') {
+        this.set('merchant', { status: 'rejected', targetId, sessionId, items: [], message: errorMessage(error) })
+      }
+    } finally {
+      if (!this.isDestroying && !this.isDestroyed && this.merchantPending === request) this.set('merchantPending', null)
+    }
+  }
+
+  @action
+  async sellMerchant(offerId: string) {
+    if (!this.running || this.merchantTradeBusy || !this.merchantReady || !this.merchantHasSales ||
+        !this.merchant?.sellOffers?.some(offer => offer.offerId === offerId) || typeof this.client.sellMerchant !== 'function') return
+    const request = {}, targetId = this.merchant.targetId, sessionId = this.merchant.sessionId
+    this.setProperties({ merchantPending: request, merchant: { status: 'pending', targetId, sessionId, items: [], message: 'Selling item…' } })
+    try { await this.client.sellMerchant(offerId) }
+    catch (error) {
+      if (!this.isDestroying && !this.isDestroyed && this.running && this.merchantPending === request &&
+          this.merchant?.targetId === targetId && this.merchant?.sessionId === sessionId && this.merchant?.status === 'pending') {
+        this.set('merchant', { status: 'rejected', targetId, sessionId, items: [], message: errorMessage(error) })
+      }
+    } finally {
+      if (!this.isDestroying && !this.isDestroyed && this.merchantPending === request) this.set('merchantPending', null)
+    }
+  }
+
+  @action
+  async openTownmap() {
+    if (!this.townmapAvailable) return
+    this.set('townmapOpen', true)
+    try {await this.client.setTownmapOpen?.(true)}
+    catch (error) {if (!this.isDestroying && !this.isDestroyed && this.townmapOpen) this.set('townmap', {open: true, status: 'rejected', message: errorMessage(error), view: null})}
+  }
+
+  @action
+  closeTownmap() {
+    this.setProperties({townmapOpen: false, townmap: null})
+    void this.client.setTownmapOpen?.(false).catch(() => {})
+  }
+
+  @action
+  async refreshTownmap(id?: number) {
+    if (!this.running || !this.townmapOpen || this.checkpointBusy) return
+    try {await this.client.refreshTownmap?.(id)}
+    catch (error) {if (!this.isDestroying && !this.isDestroyed && this.townmapOpen) this.set('townmap', {open: true, status: 'rejected', message: errorMessage(error), view: null})}
+  }
+
+  @action
   async refreshJournal() {
     if (!this.running || this.journalControlsBusy) return
     const request = {}
@@ -916,6 +1255,21 @@ class GameRender extends Component {
     } finally {
       if (!this.isDestroying && !this.isDestroyed && this.journalPending === request) this.set('journalPending', null)
     }
+  }
+
+  @action
+  async refreshSchematics(){
+    if(!this.running||this.journalControlsBusy||!this.client?.refreshSchematics)return
+    const request={};this.set('schematicPending',request)
+    try{await this.client.refreshSchematics()}catch(error){if(this.running&&!this.isDestroying&&!this.isDestroyed)this.set('schematics',{status:'rejected',view:null,message:errorMessage(error)})}
+    finally{if(this.schematicPending===request)this.set('schematicPending',null)}
+  }
+  @action
+  async craftSchematic(id:number){
+    if(!this.running||this.controlsBusy||!this.client?.craftSchematic||!this.schematicGroups.some(g=>g.rows.some(r=>r.id===id&&!r.combineDisabled)))return
+    const request={};this.set('schematicPending',request)
+    try{await this.client.craftSchematic(id)}catch(error){if(this.running&&!this.isDestroying&&!this.isDestroyed&&this.schematics?.status!=='ready')this.set('schematics',{status:'rejected',view:null,message:errorMessage(error)})}
+    finally{if(this.schematicPending===request)this.set('schematicPending',null)}
   }
 
   @action
@@ -950,10 +1304,49 @@ class GameRender extends Component {
   }
 
   @action
+  async increaseSkill(skillId: string) {
+    if (!this.running || this.controlsBusy || !this.characterValuesAvailable ||
+        !this.characterSkills.some(skill => skill.id === skillId && skill.canIncrease === true)) return
+    const request = { skillId }
+    this.setProperties({ characterPending: request, character: { supported: false, status: 'pending', message: 'Increasing skill…' } })
+    try { await this.client.spendSkillPoint(skillId) }
+    catch (error) {
+      if (!this.isDestroying && !this.isDestroyed && this.running && this.character?.status !== 'ready') {
+        this.set('character', { supported: false, status: 'rejected', message: errorMessage(error) })
+      }
+    } finally {
+      if (!this.isDestroying && !this.isDestroyed && this.characterPending === request) this.set('characterPending', null)
+    }
+  }
+
+  @action
+  async learnDiscipline(disciplineId:string){
+    if(!this.running||this.controlsBusy||!this.client?.learnDiscipline||!this.characterValuesAvailable||!this.characterDisciplines.some(row=>row.id===disciplineId&&row.canIncrease))return
+    const request={disciplineId};this.setProperties({characterPending:request,character:{supported:false,status:'pending',message:'Learning discipline…'}})
+    try{await this.client.learnDiscipline?.(disciplineId)}catch(error){if(!this.isDestroying&&!this.isDestroyed&&this.running&&this.character?.status!=='ready')this.set('character',{supported:false,status:'rejected',message:errorMessage(error)})}
+    finally{if(!this.isDestroying&&!this.isDestroyed&&this.characterPending===request)this.set('characterPending',null)}
+  }
+
+  @action
   saveCheckpoint() { return this.runCheckpoint('save') }
 
   @action
   loadCheckpoint() { return this.runCheckpoint('load') }
+
+  @action
+  toggleInteractionPanels() {
+    if (this.isDestroying || this.isDestroyed || !this.running || !this.interactionStackAvailable || this.interactionPanelsToggleDisabled) return
+    this.set('interactionPanelsCollapsed', !this.interactionPanelsCollapsed)
+  }
+
+  @action
+  changeMovementMode(event: Event) {
+    if(this.movementModeDisabled||!this.client.setMovementMode)return
+    const value=(event.target as HTMLSelectElement).value
+    if(value!=='walk'&&value!=='run')return
+    try {this.client.setMovementMode(value)}
+    catch(error){this.set('movementModeError',errorMessage(error))}
+  }
 
   @action
   async togglePause() {
@@ -989,23 +1382,34 @@ class GameRender extends Component {
   }
 
   removeInteractionListeners() {
+    this.setProperties({itemUsePending: null, selectedUseTargetId: '', selectedUseTargetContext: null,schematics:null,schematicPending:null})
     if (!this.client) return
     if (this.onInteractionsUpdated) this.client.events.off('World:InteractionsUpdated', this.onInteractionsUpdated)
     if (this.onInteractionUpdated) this.client.events.off('Player:InteractionUpdated', this.onInteractionUpdated)
     if (this.onScriptMessage) this.client.events.off('Player:ScriptMessage', this.onScriptMessage)
+    if(this.onNewspaperUpdated)this.client.events.off('Player:NewspaperUpdated',this.onNewspaperUpdated)
+    if(this.onWrittenUpdated)this.client.events.off('Player:WrittenUpdated',this.onWrittenUpdated)
     if (this.onContainersUpdated) this.client.events.off('World:ContainersUpdated', this.onContainersUpdated)
     if (this.onCheckpointUpdated) this.client.events.off('Player:CheckpointUpdated', this.onCheckpointUpdated)
     if (this.onPauseUpdated) this.client.events.off('Player:PauseUpdated', this.onPauseUpdated)
+    if(this.onMovementModeUpdated)this.client.events.off('Player:MovementModeUpdated',this.onMovementModeUpdated)
+    this.setProperties({movementMode:null,movementModeError:null})
+    if(this.onSchematicsUpdated)this.client.events.off('Player:SchematicsUpdated',this.onSchematicsUpdated)
     if (this.onInventoryUpdated) this.client.events.off('Player:InventoryUpdated', this.onInventoryUpdated)
     if (this.onGroundItemsUpdated) this.client.events.off('World:GroundItemsUpdated', this.onGroundItemsUpdated)
     if (this.onGroundUpdated) this.client.events.off('Player:GroundUpdated', this.onGroundUpdated)
     if (this.onConversationTargetsUpdated) this.client.events.off('World:ConversationTargetsUpdated', this.onConversationTargetsUpdated)
     if (this.onConversationUpdated) this.client.events.off('Player:ConversationUpdated', this.onConversationUpdated)
+    if (this.onMerchantUpdated) this.client.events.off('Player:MerchantUpdated', this.onMerchantUpdated)
     if (this.onJournalUpdated) this.client.events.off('Player:JournalUpdated', this.onJournalUpdated)
+    if (this.onTownmapUpdated) this.client.events.off('Player:TownmapUpdated', this.onTownmapUpdated)
+    if (this.onExamineUpdated) this.client.events.off('Player:ExamineUpdated', this.onExamineUpdated)
+    void this.client.setTownmapOpen?.(false).catch(() => {})
     if (this.onCreationUpdated) this.client.events.off('Player:CreationUpdated', this.onCreationUpdated)
     if (this.onCharacterUpdated) this.client.events.off('Player:CharacterUpdated', this.onCharacterUpdated)
     if (this.onCompanionsUpdated) this.client.events.off('Player:CompanionsUpdated', this.onCompanionsUpdated)
     if (this.onCombatUpdated) this.client.events.off('Player:CombatUpdated', this.onCombatUpdated)
+    if (this.onResourcesUpdated) this.client.events.off('Player:ResourcesUpdated', this.onResourcesUpdated)
     if (this.onTravelUpdated) this.client.events.off('World:TravelUpdated', this.onTravelUpdated)
   }
 

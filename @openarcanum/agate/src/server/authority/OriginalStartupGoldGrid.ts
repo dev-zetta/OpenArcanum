@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { buildOriginalInventoryOccupancy } from '../trade/OriginalInventoryGrid'
 import type { ScriptTransactionDraft } from '../../shared/scripting/ScriptApi'
+import type AuthorityGold from './AuthorityGold'
 import type { OriginalGoldGridHost } from './AuthorityGold'
 import type InventoryOwnership from './InventoryOwnership'
 import type { ItemEntity } from './AuthorityTypes'
@@ -9,12 +10,12 @@ import { originalStartingInventoryEcsItemMatches } from './OriginalStartingInven
 
 /** The reviewed default PC's native insertion policy. Unmanaged source NPC
  * inventories/caches are outside this opt-in and remain unchanged. */
-export function originalStartupGoldGrid(startup: OriginalStartupContent, ownership: InventoryOwnership, carryCapacity: () => number | null): OriginalGoldGridHost {
+export function originalStartupGoldGrid(startup: OriginalStartupContent, ownership: InventoryOwnership, carryCapacity: () => number | null, gold?: () => AuthorityGold | null): OriginalGoldGridHost {
   const actorId = ownership.actor.sourcePath, { templates } = startup
   const unsupported = (detail: string): never => { throw new Error(`Original startup Gold grid: ${detail}`) }
   const shape = (entity: ItemEntity) => {
     const template = entity.base.prototype === 9076 ? templates.gold : entity.base.prototype === 8069 ? templates.clothing : entity.base.prototype === 8130 ? templates.fallbackClothing : undefined
-    if (!template || !originalStartingInventoryEcsItemMatches(entity, template, ownership.itemFlagsForIdentity(entity))) return unsupported('item has no reviewed source footprint')
+    if (!template || !originalStartingInventoryEcsItemMatches(entity, template, ownership.itemFlagsForIdentity(entity), gold?.()?.sourceMember(entity) ?? undefined)) return unsupported('item has no reviewed source footprint')
     return template.footprint
   }
   const weight = (entity: ItemEntity) => {

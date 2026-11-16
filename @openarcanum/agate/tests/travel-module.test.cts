@@ -11,7 +11,8 @@ const { buildFiles, manifest, CAMP_MAP, EXPEDITION_MAP, MAP_IDS, ACTOR_ID, CAMP_
   CAMP_EXIT_LOCATION, RETURN_EXIT_LOCATION, CAMP_RETURN_LOCATION, EXPEDITION_START, PLAYER_START,
   CAMP_DOOR_ID, SCRIPTED_DOOR_ID, EXPEDITION_DOOR_ID, ARMORY_ID, STORAGE_ID, RELIC_BOX_ID, RELIC_ID,
   RELIC_LABEL, SWORD_ID, AXE_ID, ARMOR_ID, SHIELD_ID, HOSTILE_ID, GUIDE_ID, PATROLLER_ID,
-  QUEST_ID, ENCOUNTER_ID, EXPERIENCE_REWARD, QUEST_EXPERIENCE_REWARD, EQUIPMENT_LABELS } = require('../../../examples/travel-workshop/generate.cts')
+  QUEST_ID, ENCOUNTER_ID, EXPERIENCE_REWARD, QUEST_EXPERIENCE_REWARD, EQUIPMENT_LABELS,
+  WET_WAYSTONE_ID, DRY_WAYSTONE_ID, WET_ARRIVAL, DRY_ARRIVAL } = require('../../../examples/travel-workshop/generate.cts')
 const root = path.resolve(__dirname, '../../..'), directory = path.join(root, 'examples/travel-workshop'), dataPath = path.join(directory, 'data')
 let engine, files
 before(async () => {
@@ -22,6 +23,7 @@ before(async () => {
     export { default as ItemDisplayCatalog } from './@openarcanum/agate/src/server/authority/ItemDisplayCatalog.ts';
     export { default as ScriptEngine } from './@openarcanum/agate/src/shared/scripting/ScriptEngine.ts';
     export { default as doorScript } from './examples/travel-workshop/scripts/door.ts';
+    export { default as relocationScript } from './examples/travel-workshop/scripts/relocation.ts';
   `, resolveDir: root, sourcefile: 'travel-module-test-entry.js' },
     alias: { '@openarcanum/script-api': path.join(root, '@openarcanum/agate/src/shared/scripting/ScriptApi.ts') },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false })
@@ -56,7 +58,7 @@ function pngInfo(bytes) {
 test('two-map owned world reproduces readable data and exact archives without leaking prior modules', async () => {
   const second = buildFiles(), recorded = JSON.parse(await fs.readFile(path.join(directory, 'module.json'), 'utf8'))
   assert.deepEqual(recorded, manifest(files)); assert.equal(recorded.id, 'travel-workshop')
-  assert.equal(recorded.files.length, 1438); assert.equal(new Set(recorded.files).size, 1438)
+  assert.equal(recorded.files.length, 1581); assert.equal(new Set(recorded.files).size, 1581)
   for (const [name, bytes] of files) {
     assert.equal(path.posix.normalize(name), name); assert.equal(path.posix.isAbsolute(name), false)
     assert.equal(name.split('/').includes('..'), false)
@@ -77,7 +79,7 @@ test('two-map owned world reproduces readable data and exact archives without le
 test('authored exits connect reachable distinct tiles and maps without automatic arrival bounce', () => {
   const travel = readJson('rules/Travel.json')
   assert.deepEqual(travel, { format: 'openarcanum-travel', version: 1, entryMapId: CAMP_MAP,
-    maps: [{ id: CAMP_MAP, mapListId: 9001 }, { id: EXPEDITION_MAP, mapListId: 9002 }], exits: [
+    maps: [{ id: CAMP_MAP, mapListId: 5000 }, { id: EXPEDITION_MAP, mapListId: 5001 }], exits: [
       { id: CAMP_EXIT_ID, mapId: CAMP_MAP, location: CAMP_EXIT_LOCATION, destinationMapId: EXPEDITION_MAP,
         destination: EXPEDITION_START, activation: 'tile', label: 'Travel to expedition' },
       { id: RETURN_EXIT_ID, mapId: EXPEDITION_MAP, location: RETURN_EXIT_LOCATION, destinationMapId: CAMP_MAP,
@@ -192,4 +194,24 @@ test('editable travel script retains attachment/shared/player state and its one-
   assert.equal(runtime.snapshot().attachments[attachmentId].counters[0], 2)
   assert.equal(runtime.snapshot().shared.data.travel.value.doorUses, 2)
   runtime.dispose()
+})
+
+test('editable waystone TS uses runtime coordinates, explicit SkipDefault and a private character message', () => {
+  const objects = new Map<string, import('../dist-types/shared/scripting/ScriptApi').ScriptObject>([['0', {id: '0', type: 'Pc', mapId: CAMP_MAP, location: [PLAYER_START[0], PLAYER_START[1]] as const}],
+    [WET_WAYSTONE_ID, {id: WET_WAYSTONE_ID, type: 'Scenery'}], [DRY_WAYSTONE_ID, {id: DRY_WAYSTONE_ID, type: 'Scenery'}]])
+  const effects: {effect: any; recipient: string}[] = [], script = engine.relocationScript
+  const runtime = new engine.ScriptEngine({resolver: {contentIdentity: 'owned-waystones-v1', resolve: id => id === script.id ? script : undefined},
+    host: {getObject: id => objects.get(id) ?? null, isOff: () => false,
+      prepareObjectWrites: () => ({apply() {}, rollback() {}}), prepareTeleports: () => ({apply() {}, rollback() {}}),
+      emitPresentation: (effect, recipient) => effects.push({effect, recipient})}})
+  try {
+    for (const [attacheeId, location, message] of [[WET_WAYSTONE_ID, WET_ARRIVAL, /wet camp clearing/], [DRY_WAYSTONE_ID, DRY_ARRIVAL, /dry ground/]] as const) {
+      const attachmentId = `${attacheeId}#1`; runtime.registerAttachment(attachmentId, {scriptId: script.id})
+      const prepared = runtime.prepare({scriptId: script.id, attachmentId, attacheeId, triggererId: '0', playerId: '0'})
+      assert.equal(prepared.runDefault, false)
+      assert.deepEqual(prepared.teleportWrites, [{targetId: '0', mapId: CAMP_MAP, location: [...location], coordinates: 'runtime'}])
+      const count = effects.length; prepared.commit(); assert.equal(effects.length, count); prepared.flushEffects()
+      assert.equal(effects.length, count + 1); assert.equal(effects[count].recipient, '0'); assert.match(effects[count].effect.text, message)
+    }
+  } finally {runtime.dispose()}
 })

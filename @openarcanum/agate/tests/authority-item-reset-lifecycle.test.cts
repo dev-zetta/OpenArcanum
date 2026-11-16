@@ -113,7 +113,8 @@ test('forced NoDrop reset notifies before ground-visible Destroy2 and retains a 
   let supplied: { mapId: string; location: [number, number] }
   const f = fixture(undefined, { hook(point, id, triggerer, draft, _outer, state) {
     const view = state.ownership.itemView(id, draft)
-    assert.equal(view.parent, null); assert.equal(view.invLocation, -1); assert.equal(view.destroyed, false)
+    assert.equal(view.parent, point === 28 ? 'stock' : null); assert.equal(view.invLocation, -1); assert.equal(view.destroyed, false)
+    assert.equal(view.projectedInventory, point === 28)
     if (point === 28) {
       assert.equal(triggerer, 'stock'); assert.deepEqual(view.location, [70, 70])
       supplied.location[0] = 100; supplied.mapId = 'changed-by-hook'
@@ -179,7 +180,7 @@ test('forced removal captures PC triggerer alias and NPC CheckWield precedes not
   assert.equal(npc.ownership.isDestroyed('herb'), true)
 })
 
-test('Remove28 can destroy its detached item; the outer drop preserves that tombstone pose', () => {
+test('Remove28 can destroy its still-parented item; the outer drop preserves the nested captured-holder pose', () => {
   const f = fixture(undefined, { hook(point, id, _triggerer, draft, outer, state) {
     if (point === 28) state.lifecycle.destroy(id, draft, outer)
     return true
@@ -187,7 +188,7 @@ test('Remove28 can destroy its detached item; the outer drop preserves that tomb
   f.prepare(draft => f.lifecycle.resetDropDestroy('herb', 'stock', f.target(), draft, f.invocation)).commit()
   assert.deepEqual(f.events.map(row => row.point), [28, 2])
   const view = f.ownership.itemView('herb')
-  assert.equal(view.destroyed, true); assert.deepEqual(view.location, [70, 70]); assert.equal(view.parent, null)
+  assert.equal(view.destroyed, true); assert.deepEqual(view.location, [6, 6]); assert.equal(view.parent, null)
   assert.equal(f.items.get('herb').ground, false); assert.deepEqual(f.stock.container.inventory, [])
 })
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { createHash } from 'node:crypto'
+import {originalObjectTypeId} from './OriginalObjectType.cjs'
 
 export interface OriginalSourceSpan { readonly offset: number; readonly length: number }
 interface ObjectIdBytes { /** All 24 serialized bytes, including unused union bytes and padding. */ readonly raw: string }
@@ -150,27 +151,30 @@ const PC = section('pc', 253, 'PC_FLAGS:i PC_FLAGS_FATE:i PC_REPUTATION_IDX:a4 P
 const NPC = section('npc', 280, 'NPC_FLAGS:i NPC_LEADER:h NPC_AI_DATA:i NPC_COMBAT_FOCUS:h NPC_WHO_HIT_ME_LAST:h NPC_EXPERIENCE_WORTH:i NPC_EXPERIENCE_POOL:i NPC_WAYPOINTS_IDX:a8 NPC_WAYPOINT_CURRENT:i NPC_STANDPOINT_DAY:q NPC_STANDPOINT_NIGHT:q NPC_ORIGIN:i NPC_FACTION:i NPC_RETAIL_PRICE_MULTIPLIER:i NPC_SUBSTITUTE_INVENTORY:h NPC_REACTION_BASE:i NPC_SOCIAL_CLASS:i NPC_REACTION_PC_IDX:ah NPC_REACTION_LEVEL_IDX:a4 NPC_REACTION_TIME_IDX:a4 NPC_WAIT:i NPC_GENERATOR_DATA:i NPC_PAD_I_1:i NPC_DAMAGE_IDX:a4 NPC_SHIT_LIST_IDX:ah')
 const TRAP = section('trap', 307, 'TRAP_FLAGS:i TRAP_DIFFICULTY:i TRAP_PAD_I_2:i TRAP_PAD_IAS_1:a4 TRAP_PAD_I64AS_1:a8')
 export const ORIGINAL_OBJECT_SCHEMAS: readonly OriginalObjectSchema[] = Object.freeze([
-  Object.freeze({ typeId: 0, name: 'Wall', sections: Object.freeze([BASE, WALL]) }),
-  Object.freeze({ typeId: 1, name: 'Portal', sections: Object.freeze([BASE, PORTAL]) }),
-  Object.freeze({ typeId: 2, name: 'Container', sections: Object.freeze([BASE, CONTAINER]) }),
-  Object.freeze({ typeId: 3, name: 'Scenery', sections: Object.freeze([BASE, SCENERY]) }),
-  Object.freeze({ typeId: 4, name: 'Projectile', sections: Object.freeze([BASE, PROJECTILE]) }),
-  Object.freeze({ typeId: 5, name: 'Weapon', sections: Object.freeze([BASE, ITEM, WEAPON]) }),
-  Object.freeze({ typeId: 6, name: 'Ammo', sections: Object.freeze([BASE, ITEM, AMMO]) }),
-  Object.freeze({ typeId: 7, name: 'Armor', sections: Object.freeze([BASE, ITEM, ARMOR]) }),
-  Object.freeze({ typeId: 8, name: 'Gold', sections: Object.freeze([BASE, ITEM, GOLD]) }),
-  Object.freeze({ typeId: 9, name: 'Food', sections: Object.freeze([BASE, ITEM, FOOD]) }),
-  Object.freeze({ typeId: 10, name: 'Scroll', sections: Object.freeze([BASE, ITEM, SCROLL]) }),
-  Object.freeze({ typeId: 11, name: 'Key', sections: Object.freeze([BASE, ITEM, KEY]) }),
-  Object.freeze({ typeId: 12, name: 'KeyRing', sections: Object.freeze([BASE, ITEM, KEY_RING]) }),
-  Object.freeze({ typeId: 13, name: 'Written', sections: Object.freeze([BASE, ITEM, WRITTEN]) }),
-  Object.freeze({ typeId: 14, name: 'Generic', sections: Object.freeze([BASE, ITEM, GENERIC]) }),
-  Object.freeze({ typeId: 15, name: 'Pc', sections: Object.freeze([BASE, CRITTER, PC]) }),
-  Object.freeze({ typeId: 16, name: 'Npc', sections: Object.freeze([BASE, CRITTER, NPC]) }),
-  Object.freeze({ typeId: 17, name: 'Trap', sections: Object.freeze([BASE, TRAP]) }),
+  Object.freeze({ typeId: originalObjectTypeId('Wall')!, name: 'Wall', sections: Object.freeze([BASE, WALL]) }),
+  Object.freeze({ typeId: originalObjectTypeId('Portal')!, name: 'Portal', sections: Object.freeze([BASE, PORTAL]) }),
+  Object.freeze({ typeId: originalObjectTypeId('Container')!, name: 'Container', sections: Object.freeze([BASE, CONTAINER]) }),
+  Object.freeze({ typeId: originalObjectTypeId('Scenery')!, name: 'Scenery', sections: Object.freeze([BASE, SCENERY]) }),
+  Object.freeze({ typeId: originalObjectTypeId('Projectile')!, name: 'Projectile', sections: Object.freeze([BASE, PROJECTILE]) }),
+  Object.freeze({ typeId: originalObjectTypeId('Weapon')!, name: 'Weapon', sections: Object.freeze([BASE, ITEM, WEAPON]) }),
+  Object.freeze({ typeId: originalObjectTypeId('Ammo')!, name: 'Ammo', sections: Object.freeze([BASE, ITEM, AMMO]) }),
+  Object.freeze({ typeId: originalObjectTypeId('Armor')!, name: 'Armor', sections: Object.freeze([BASE, ITEM, ARMOR]) }),
+  Object.freeze({ typeId: originalObjectTypeId('Gold')!, name: 'Gold', sections: Object.freeze([BASE, ITEM, GOLD]) }),
+  Object.freeze({ typeId: originalObjectTypeId('Food')!, name: 'Food', sections: Object.freeze([BASE, ITEM, FOOD]) }),
+  Object.freeze({ typeId: originalObjectTypeId('Scroll')!, name: 'Scroll', sections: Object.freeze([BASE, ITEM, SCROLL]) }),
+  Object.freeze({ typeId: originalObjectTypeId('Key')!, name: 'Key', sections: Object.freeze([BASE, ITEM, KEY]) }),
+  Object.freeze({ typeId: originalObjectTypeId('KeyRing')!, name: 'KeyRing', sections: Object.freeze([BASE, ITEM, KEY_RING]) }),
+  Object.freeze({ typeId: originalObjectTypeId('Written')!, name: 'Written', sections: Object.freeze([BASE, ITEM, WRITTEN]) }),
+  Object.freeze({ typeId: originalObjectTypeId('Generic')!, name: 'Generic', sections: Object.freeze([BASE, ITEM, GENERIC]) }),
+  Object.freeze({ typeId: originalObjectTypeId('Pc')!, name: 'Pc', sections: Object.freeze([BASE, CRITTER, PC]) }),
+  Object.freeze({ typeId: originalObjectTypeId('Npc')!, name: 'Npc', sections: Object.freeze([BASE, CRITTER, NPC]) }),
+  Object.freeze({ typeId: originalObjectTypeId('Trap')!, name: 'Trap', sections: Object.freeze([BASE, TRAP]) }),
 ])
 
-function readValue(reader: OriginalObjectReader, storage: OriginalFieldStorage): { value: OriginalFieldValue; presence?: 0 | 1 } {
+/** Shared serialized field codec for complete records and native difference
+ * records. Pointer presence, explicit nulls and sparse slots keep the same
+ * wire representation in both formats; applying a difference is separate. */
+export function readOriginalFieldValue(reader: OriginalObjectReader, storage: OriginalFieldStorage): { value: OriginalFieldValue; presence?: 0 | 1 } {
   if (storage === 'i') return { value: reader.i32() }
   const presence = reader.take(1)[0]
   if (presence !== 0 && presence !== 1) return reader.fail('Invalid field presence marker')
@@ -224,7 +228,7 @@ export function readOriginalObject(reader: OriginalObjectReader, storage: Origin
     const fields: Record<string, OriginalFieldValue> = {}, fieldSpans: Record<string, OriginalSourceSpan & { presence?: 0 | 1 }> = {}
     for (const [index, section] of definition.sections.entries()) for (const [bit, field] of section.fields.entries()) {
       if (!isPrototype && !(sections[index]!.mask[bit >>> 5]! & (1 << (bit & 31)))) continue
-      const offset = reader.offset, result = readValue(reader, field.storage)
+      const offset = reader.offset, result = readOriginalFieldValue(reader, field.storage)
       fields[field.name] = result.value
       fieldSpans[field.name] = Object.freeze({ offset, length: reader.offset - offset, ...(result.presence === undefined ? {} : { presence: result.presence }) })
     }

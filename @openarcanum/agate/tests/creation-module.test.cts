@@ -14,6 +14,7 @@ before(async () => {
   files = content.buildFiles()
   const { build } = await import('esbuild'), result = await build({ stdin: { contents: `
     export {parseCreationRules,creationChoices,previewCreation,emptyAllocation} from './shared/character/CharacterCreation';
+    export {parseCharacterSkillsRules} from './shared/character/CharacterSkills';
     export {default as GfxPathBuilder} from './shared/assets/GfxPathBuilder';
   `, resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'creation-module-entry.ts' },
   bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false })
@@ -41,7 +42,7 @@ function decodePng(bytes: Buffer) {
 test('creation module generates deterministic owned source, portraits and archives', async () => {
   const repeat = content.buildFiles(), expected = content.manifest(files)
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(directory, 'module.json'), 'utf8')), expected)
-  assert.equal(expected.id, 'creation-workshop'); assert.equal(files.size, 8795)
+  assert.equal(expected.id, 'creation-workshop'); assert.equal(files.size, 8939)
   for (const [name, bytes] of files) {
     assert.equal(path.posix.normalize(name), name); assert.equal(name.split('/').includes('..'), false)
     assert.deepEqual(repeat.get(name), bytes, `deterministic ${name}`)
@@ -124,4 +125,17 @@ test('creation preserves real expedition ownership, original locations and the i
   assert.equal(json('rules/Combat.json').criticalEffects.profile, 'owned-mundane')
   assert.equal(json('rules/Conversations.json').quests[0].rewardExperience, 200)
   assert.deepEqual(Object.keys(json('rules/Creation.json')).sort(), ['actorId', 'appearances', 'format', 'portraits', 'version'])
+})
+
+test('only creation opts into zero purchased ranks and a zero-baseline retained PC combat binding', async () => {
+  const skills = api.parseCharacterSkillsRules(json('rules/CharacterSkills.json'))
+  assert.equal(skills.profile, 'original-skill-points-v1'); assert.equal(skills.actorId, content.ACTOR_ID)
+  assert.deepEqual(skills.baseline, {points: Array(16).fill(0), technologyPoints: 0})
+  const combat = json('rules/Combat.json'), players = combat.actors.filter(row => row.side === 'player')
+  assert.equal(combat.actorId, content.ACTOR_ID); assert.equal(players.length, 1)
+  assert.deepEqual([players[0].id, players[0].meleeSkill, players[0].dodgeSkill], ['0', 0, 0])
+  const travelCombat = JSON.parse(await fs.readFile(path.join(root, 'examples/travel-workshop/data/rules/Combat.json'), 'utf8'))
+  assert.deepEqual(combat.actors.filter(row => row.side !== 'player'), travelCombat.actors.filter(row => row.side !== 'player'))
+  assert.deepEqual([travelCombat.actors.find(row => row.side === 'player').meleeSkill, travelCombat.actors.find(row => row.side === 'player').dodgeSkill], [12, 2])
+  assert.equal(combat.encounters[0].experiencePoints, 100); assert.equal(json('rules/Conversations.json').quests[0].rewardExperience, 200)
 })

@@ -100,11 +100,13 @@ export async function loadOriginalCalendar(value: unknown, reader: OriginalCalen
  * cannot change calendar state by reading the hour. Exact native DateTime must
  * be saved because its midnight representation depends on tick boundaries. */
 export default class OriginalCalendar {
+  readonly #origin: OriginalDateTime
   private state: OriginalCalendarSnapshot
   private revision = 0
   private closed = false
   constructor(readonly content: OriginalCalendarContent) {
     check(capturedContents.has(content), 'unreviewed source content')
+    this.#origin = content.origin
     this.state = Object.freeze({ version: 1, contentIdentity: content.identity, clockGameMs: 0, ...content.origin })
   }
   private alive(): void { check(!this.closed, 'disposed world') }
@@ -116,6 +118,18 @@ export default class OriginalCalendar {
   dateTimeAt(clockGameMs: number): OriginalDateTime {
     const candidate = this.advanceCandidate(clockGameMs)
     return Object.freeze({ days: candidate.days, milliseconds: candidate.milliseconds })
+  }
+  /** Observe a saved timer's elapsed clock from the immutable module origin.
+   * This canonical DateTime is for timestamp comparison, not a clock advance:
+   * an old timer remains readable after ticks or restore. Exact midnight may
+   * differ from the live tick partition, but native total seconds are equal. */
+  dateTimeAtElapsed(clockGameMs: number): OriginalDateTime {
+    this.alive(); check(clock(clockGameMs), 'invalid elapsed game clock')
+    const day = BigInt(ORIGINAL_DAY_MILLISECONDS)
+    const total = BigInt(this.#origin.days) * day + BigInt(this.#origin.milliseconds) + BigInt(clockGameMs)
+    const days = Number(total / day)
+    check(uint(days), 'unreviewed overflowing elapsed day')
+    return Object.freeze({ days, milliseconds: Number(total % day) })
   }
   prepareAdvance(clockGameMs: number): PreparedOriginalCalendar { return this.prepare(this.advanceCandidate(clockGameMs)) }
   private advanceCandidate(clockGameMs: number): OriginalCalendarSnapshot {
@@ -150,4 +164,9 @@ export default class OriginalCalendar {
     }
   }
   dispose(): void { this.closed = true }
+}
+
+const dateTimeAtElapsed = OriginalCalendar.prototype.dateTimeAtElapsed
+export function readOriginalCalendarDateTimeAtElapsed(calendar: OriginalCalendar, clockGameMs: number): OriginalDateTime {
+  return Reflect.apply(dateTimeAtElapsed, calendar, [clockGameMs])
 }

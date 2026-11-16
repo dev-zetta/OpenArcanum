@@ -80,14 +80,20 @@ async function main() {
       port: { type: 'string' }, config: { type: 'string' },
       'session-file': { type: 'string' }, help: { type: 'boolean' },
       'checkpoint-path': { type: 'string' },
+      'source-pc-walk': {type: 'boolean'},
+      'source-native-combat': {type:'string'},
+      'source-native-ai': {type:'boolean'},
     } })
     if (values.help) {
-      console.info('Usage: node authority.cjs --data-path PATH [--map-id NAME] [--port 0] [--session-file PRIVATE_PATH] [--checkpoint-path PATH] [--config JSON_PATH]')
+      console.info('Usage: node authority.cjs --data-path PATH [--map-id NAME] [--port 0] [--session-file PRIVATE_PATH] [--checkpoint-path PATH] [--config JSON_PATH] [--source-pc-walk] [--source-native-combat SOURCE_ACTOR_ID] [--source-native-ai]')
     } else {
       const input: unknown = values.config ? JSON.parse(await fs.readFile(values.config, 'utf8')) : {}
       if (!record(input)) throw new Error('Authority config must be an object')
       const config = input
       await start({ ...config, dataPath: values['data-path'] || config.dataPath,
+        ...(values['source-pc-walk'] ? {pcMotion: {profile: 'selected-source-pc16086-private-walk-v1'}} : {}),
+        ...(values['source-native-combat']?{nativeCombat:{profile:'declared-source-native-combat-v1',actorId:values['source-native-combat']}}:{}),
+        ...(values['source-native-ai']?{nativeCombatAi:{profile:'module-hostile-player-v1',sightRangeTiles:20,thinkGameMs:250}}:{}),
         mapId: values['map-id'] || config.mapId || DEFAULT_MAP,
         port: values.port === undefined ? (config.port || 0) : Number(values.port),
         sessionFile: values['session-file'] || config.sessionFile,

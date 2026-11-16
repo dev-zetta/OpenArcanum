@@ -1,0 +1,14 @@
+{
+  "Base": {
+    "prototype": 900018,
+    "location": [
+      4,
+      6
+    ],
+    "health": {
+      "points": 60,
+      "adjustment": 0,
+      "damage": 0
+    }
+  }
+}

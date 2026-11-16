@@ -3,7 +3,8 @@ import type { AssetDescriptor, AssetTarget } from '../shared/assets/AssetLoader'
 import type Projector from './isometric/Projector'
 import type { Point2Like } from './isometric/GeometryTypes'
 import type { RenderedTile, RoofSector } from './RenderTypes'
-import type { LightDefinition } from './LightLayer'
+import type { LightDefinition, LightEnvironment } from './LightLayer'
+import type {LightProjectionAmbient} from '../shared/render/LightProjection'
 import { errorMessage } from './SessionTypes'
 type ClientSector = Sector & { staticGroup?: Container }
 interface MapLight extends LightDefinition { resource?: import('./RenderTypes').ArtResource; color?: string; offset?: {x:number;y:number}; location: Location }
@@ -27,6 +28,10 @@ import Sprite from './Sprite'
 import RoofLayer from './RoofLayer'
 import LightLayer, { lightRGB } from './LightLayer'
 import objectLightPosition from './ObjectLightPosition'
+import WallOcclusion, {type WallOcclusionContent} from './WallOcclusion'
+import type {RoofOcclusionContent} from './RoofOcclusion'
+import type GameWorld from '../shared/GameWorld'
+import {readPositionPresentationLocation} from '../shared/render/PositionPresentation'
 
 import Gfx from '../shared/enums/Gfx'
 
@@ -36,6 +41,40 @@ import Vec2 from '../shared/misc/Vec2';
 
 const ShaderTest = `outline`
 const ShaderTest2 = `test`
+
+
+interface FloorLightRun {readonly target: Container; readonly outdoor: boolean | undefined}
+const floorLightRuns = new WeakMap<Container, readonly FloorLightRun[]>()
+/** Split only the already depth-sorted, immutable floor roster into contiguous
+ * environment runs. Flattened order stays exact; object depth is untouched. */
+export function createFloorLightRuns(group: Container): readonly FloorLightRun[] {
+  const previous = floorLightRuns.get(group)
+  if (previous) {
+    if (group.children.length !== previous.length || previous.some((run, index) => group.children[index] !== run.target)) throw new Error('Floor lighting roster changed')
+    return previous
+  }
+  const choices = new Map<Container, boolean | undefined>()
+  for (const child of group.children) {
+    const tile = (child as Container & {data?: {data?: RenderedTile & {end?: {category?: string}}}}).data?.data
+    if (!tile || typeof tile.outdoor !== 'boolean' && tile.end?.category !== 'BlackYall') throw new Error('Floor lighting requires a known tile environment')
+    choices.set(child, tile.outdoor)
+  }
+  group.sortChildren()
+  const ordered = [...group.children], result: FloorLightRun[] = []
+  group.removeChildren()
+  group.sortableChildren = false
+  for (const child of ordered) {
+    const outdoor = choices.get(child)
+    let run = result[result.length - 1]
+    if (!run || run.outdoor !== outdoor) {
+      const target = new PIXI.Container(); target.sortableChildren = false; group.addChild(target)
+      run = Object.freeze({target, outdoor}); result.push(run)
+    }
+    run.target.addChild(child)
+  }
+  const frozen = Object.freeze(result); floorLightRuns.set(group, frozen); return frozen
+}
+function ambientRGB(value: number): [number, number, number] {return lightRGB([value >>> 16, value >>> 8 & 255, value & 255])}
 
 const sourceOrderedGroups = new WeakSet<Container>()
 /** Original sector_object_list0x4F20A0 puts Flat before non-Flat on the
@@ -88,6 +127,96 @@ export default class Scene {
   private activeMap?: GameMap
   private mapRoofs = new Map<GameMap, RoofLayer>()
   private renderedSectors = new WeakSet<Sector>()
+  wallOcclusion: WallOcclusion | null = null
+  private roofOcclusionContent: RoofOcclusionContent | null = null
+  private roofOcclusionWorld: GameWorld | null = null
+  private authorityObjectLighting = false
+  private authoritativeAmbient = false
+  private positionPresentationOwned = false
+  private positionCameraAnchor: Readonly<{mapId: string; location: readonly [number, number]}> | null = null
+
+  /** An admitted ordered host replaces only the modern per-frame PC polling.
+   * Rendering still applies the already-owned roof/wall presentation normally. */
+  configurePositionPresentation(owned: boolean): void {
+    if (typeof owned !== 'boolean') throw new Error('Invalid position presentation ownership')
+    this.positionPresentationOwned = owned; this.positionCameraAnchor = null
+  }
+
+  private capturedPresentationMap(mapId: string): GameMap {
+    const map = this.activeMap, world = this.client.world
+    if (!this.positionPresentationOwned || !map || map.id !== mapId || this.client.map !== map ||
+      !world || this.gameEngine.world !== world || map.world !== world || world.maps.get(mapId) !== map) throw new Error('Captured position presentation map is not active and canonical')
+    return map
+  }
+
+  refreshPositionRoof(mapId: string, location: readonly [number, number]): void {
+    const map = this.capturedPresentationMap(mapId)
+    const point = readPositionPresentationLocation(location), roof = this.roofLayer
+    if (!roof || roof.map !== map || !roof.snapshot().native) throw new Error('Captured roof stage requires its admitted source profile')
+    roof.refreshPosition(point); roof.updateVisibility(new Location(point[0], point[1]))
+  }
+
+  refreshPositionWall(mapId: string, location: readonly [number, number]): void {
+    const map = this.capturedPresentationMap(mapId)
+    const point = readPositionPresentationLocation(location), wall = this.wallOcclusion, roof = this.roofLayer
+    if (!roof || roof.map !== map || !roof.snapshot().native) throw new Error('Captured wall stage lost its active source roof layer')
+    if (!wall || wall.snapshot().mapId !== mapId || !wall.refresh(point)) throw new Error('Captured wall stage requires its admitted active source profile')
+    const state = wall.snapshot()
+    if (state.error) throw new Error(state.error)
+    // Wall FADE transitions can change roof coverage at the same LOCATION.
+    if (this.roofLayer !== roof) throw new Error('Captured wall stage lost its active roof layer')
+    roof.updateVisibility(new Location(point[0], point[1]))
+  }
+
+  /** Native0040E8E0 stores LOCATION globals. This is the corresponding captured
+   * anchor state; it does not claim the native viewport moved immediately. */
+  capturePositionCamera(mapId: string, location: readonly [number, number]): void {
+    this.capturedPresentationMap(mapId)
+    this.positionCameraAnchor = Object.freeze({mapId, location: readPositionPresentationLocation(location)})
+  }
+  positionCameraAnchorSnapshot() {return this.positionCameraAnchor}
+
+  /** Explicit modern viewport policy, separate from the native anchor setter. */
+  centerViewportOnPositionAnchor(): void {
+    const anchor = this.positionCameraAnchor
+    if (!anchor) throw new Error('No captured position camera anchor')
+    this.capturedPresentationMap(anchor.mapId)
+    this.setCameraLocation(new Location(anchor.location[0], anchor.location[1]))
+  }
+
+  /** An admitted authority profile supplies the complete ordered mask union,
+   * including SEC lights. Do not add a second legacy copy of those masks. */
+  configureObjectLights(enabled: boolean, authoritativeAmbient = false): void {
+    this.authorityObjectLighting = enabled; this.authoritativeAmbient = enabled && authoritativeAmbient
+  }
+
+  /** Visual profiles belong to one world. Cached geometry may survive map
+   * travel, but its transient roof state must not retain a retired world. */
+  configureRoofOcclusion(content: RoofOcclusionContent | null, world: GameWorld): void {
+    this.disposeRoofOcclusion()
+    this.roofOcclusionContent = content
+    this.roofOcclusionWorld = world
+  }
+
+  disposeRoofOcclusion(): void {
+    for (const layer of this.mapRoofs?.values() || []) layer.dispose()
+    this.mapRoofs?.clear()
+    this.roofLayer = undefined!
+    this.roofOcclusionContent = null
+    this.roofOcclusionWorld = null
+  }
+
+  configureWallOcclusion(content: WallOcclusionContent | null, world: GameWorld): void {
+    this.wallOcclusion?.dispose()
+    this.wallOcclusion = content ? new WallOcclusion(this, content, world) : null
+  }
+
+  /** Explicit captured-location seam for a future ordered refresh host. The
+   * current client calls it with committed PC pose before each rendered frame. */
+  refreshWallOcclusion(location: Location | readonly [number, number]): void {
+    this.wallOcclusion?.refresh(Array.isArray(location) ? location as readonly [number, number] :
+      [(location as Location).x, (location as Location).y])
+  }
 
 
   /**
@@ -166,6 +295,13 @@ export default class Scene {
       this.debugText = this.client.guiManager.findWidget(`debugText`)
     }*/
 
+    const player = this.client.player
+    if (!this.positionPresentationOwned && player?.map === this.activeMap && player?.base?.location) {
+      // Preserve the native presentation stage order. This frame-driven host
+      // still differs from the original queued, captured-LOCATION dispatcher.
+      this.roofLayer?.refreshPosition(player.base.location)
+      this.refreshWallOcclusion(player.base.location)
+    }
     this.renderer.update(time, delta)
   }
 
@@ -401,7 +537,7 @@ export default class Scene {
    * @returns {Promise<void>}
    */
   async onNewEntity(entity: Entity) {
-    let sprites = []
+    const sprites: Promise<unknown>[] = []
     let visualComponent = entity.visual
     if (visualComponent) {
       let visualClasses = visualComponent.classes
@@ -413,13 +549,16 @@ export default class Scene {
 
         let visualClass = visualClasses[className] || visualClasses.normal
         if (!visualClass) continue
-        if (visualClass.sprite) continue
+        if (visualClass.sprite) {sprites.push(visualClass.sprite.whenReady()); continue}
 
         let sprite = new Sprite(this)
         sprite.setData(entity)
         visualClass.sprite = sprite
 
-        sprites.push(sprite.load(visualClass))
+        const initial = sprite.load(visualClass)
+        // Both the original and later callers follow the latest version. An
+        // obsolete initial load may resolve before its replacement is ready.
+        sprites.push(initial.then(() => sprite.whenReady(), () => sprite.whenReady()))
 
         //lll(`loaded visual`, entity.base.type)
       }
@@ -555,7 +694,9 @@ export default class Scene {
       map.litGroup = this.newGroup(map.rootGroup)
       map.tileGroup = this.newGroup(map.litGroup)
       map.objectGroup = this.newGroup(map.litGroup)
-      this.mapRoofs.set(map, new RoofLayer(this, map))
+      if (this.roofOcclusionContent && (this.roofOcclusionWorld !== map.world ||
+          this.client.world !== map.world || this.gameEngine.world !== map.world)) throw new Error('Roof occlusion world expired')
+      this.mapRoofs.set(map, new RoofLayer(this, map, this.roofOcclusionContent))
     } else this.renderer.stage.addChild(map.rootGroup)
     map.rootGroup.visible = true
     map.rootGroup.eventMode = 'passive'
@@ -573,6 +714,7 @@ export default class Scene {
       sortGroups.push((sector as ClientSector).staticGroup)
     }
     await this.addMapLighting(map, sectors)
+    this.wallOcclusion?.activate(map)
 
     /*for (let col = 0; col < map.height; col++) {
       for (let row = 0; row < map.width; row++) {
@@ -592,6 +734,8 @@ export default class Scene {
 
   /** Retain cached geometry and shared atlas textures for a later visit. */
   retireMap(map: GameMap, player?: Entity): void {
+    this.renderer.clearViewportCulling()
+    this.wallOcclusion?.reset()
     player?.visual?.classes.current?.sprite?.iso.removeFromParent()
     if (this.lightLayer) this.lightLayer.destroy()
     this.lightLayer = null
@@ -604,6 +748,9 @@ export default class Scene {
   }
 
   async addMapLighting(map: GameMap, sectors: Sector[]) {
+    // Source schemes arrive as a resolved authoritative pair. No local table,
+    // calendar or invented constant fallback is used while that frame loads.
+    if (this.authoritativeAmbient) return
     // Only use recovered, verified constant ambient data. Older archives have
     // neither valid Light ART descriptors nor an ambient scheme.
     const lighting = map.lighting as { constant?: boolean; outdoor: unknown; indoor: unknown } | null
@@ -633,6 +780,7 @@ export default class Scene {
     for (const { entity, sprite } of this.roofLayer.objects.values()) {
       this.applyEntityLighting(entity, sprite)
     }
+    if (this.authorityObjectLighting) return
     for (const sector of sectors) {
       for (const light of (sector.lights || []) as unknown as MapLight[]) {
         if (light.resource?.type !== 'Light') {
@@ -651,16 +799,43 @@ export default class Scene {
     }
   }
 
+  /** Source maps may have no converted constant Map.lighting. Attach the
+   * dual environment renderer only from the validated active projection. */
+  ensureObjectLightLayer(map: GameMap, pair: LightProjectionAmbient): LightLayer {
+    if (!this.authorityObjectLighting || !this.authoritativeAmbient || this.activeMap !== map || !map.tileGroup) throw new Error('Authoritative ambient map context is unavailable')
+    if (this.lightLayer?.dualAmbient) return this.lightLayer
+    const targets = map.tileGroup.children.flatMap(group => [...createFloorLightRuns(group)])
+    const indoor = ambientRGB(pair.indoor), outdoor = ambientRGB(pair.outdoor)
+    this.lightLayer?.destroy(); this.lightLayer = null
+    const layer = new LightLayer({renderer: this.pixi.renderer, viewport: this.renderer.viewport, ambient: outdoor, indoorAmbient: indoor})
+    try {
+      for (const run of targets) if (run.outdoor !== undefined) layer.addTarget(run.target, run.outdoor ? 'outdoor' : 'indoor')
+      layer.addOutdoorAmbientTarget(this.roofLayer.container)
+      this.lightLayer = layer
+      for (const {entity, sprite} of this.roofLayer.objects.values()) this.applyEntityLighting(entity, sprite)
+      return layer
+    } catch (error) {this.lightLayer = null; layer.destroy(); throw error}
+  }
+
+  private objectLightEnvironment(entity: Entity): LightEnvironment {
+    const map = this.activeMap, location = entity.base.location
+    if (!map || entity.map !== map) throw new Error('Object lighting requires the active ground map')
+    const tile = map.getTile(location.x, location.y)
+    if (typeof tile?.outdoor !== 'boolean') throw new Error('Object lighting requires a known ground tile environment')
+    return tile.outdoor ? 'outdoor' : 'indoor'
+  }
+
   applyEntityLighting(entity: Entity, sprite: Sprite) {
     // Unlit and original blend effects bypass illumination while remaining in
     // the same depth-sorted object container, so walls can still cover them.
     const blends = Array.from(entity.visual?.render?.flags || [])
     if (this.lightLayer && !entity.base.flags.hasAny(['DontLight']) &&
         !blends.some(flag => ['BlendAdd', 'BlendMul', 'BlendSub'].includes(flag))) {
+      const selected = this.lightLayer.dualAmbient ? () => this.objectLightEnvironment(entity) : 'outdoor'
       if (String(entity.base.type) === 'Wall') {
-        this.lightLayer.addTarget(sprite.iso)
+        this.lightLayer.addTarget(sprite.iso, selected)
       } else {
-        this.lightLayer.addSampledTarget(sprite.iso, () => objectLightPosition(entity, sprite))
+        this.lightLayer.addSampledTarget(sprite.iso, () => objectLightPosition(entity, sprite), selected)
       }
     }
   }
@@ -790,7 +965,10 @@ export default class Scene {
    * @param target
    */
   async addEntity(entity: Entity, target: Container) {
-    const activeMap = this.client.map
+    const activeMap = this.client.map, originalWorld = this.client.world, manager = entity.manager, allocation = manager.captureEntityAllocation(entity),
+      originalBase = entity.base, originalVisual = entity.visual, originalMap = entity.map
+    const current = () => allocation.isCurrent() && entity.manager === manager && entity.base === originalBase &&
+      entity.visual === originalVisual && entity.map === originalMap && this.client.world === originalWorld && this.client.map === activeMap && !this.client.stopped && !target.destroyed
     // Inventory objects carry the owner's world location. They are retained in
     // the ECS, but their ground graphics must not be displayed on the floor.
     const excluded = () => entity.ground === false || (entity.scriptOff ?? entity.base.flags.has('Off')) || entity.base.flags.has('Destroyed') ||
@@ -798,8 +976,8 @@ export default class Scene {
     if (excluded()) return
     await this.onNewEntity(entity)
     // A newer authoritative lifecycle can arrive while artwork is loading.
-    if (excluded()) return
-    if (target.destroyed || this.client.stopped || this.client.map !== activeMap || entity.map && this.client.map && entity.map !== this.client.map) return
+    if (!current() || excluded()) return
+    if (entity.map && this.client.map && entity.map !== this.client.map) return
 
     let baseComponent = entity.base
     let location = baseComponent.location
@@ -826,6 +1004,14 @@ export default class Scene {
       return
     }
 
+    // A replacement can start in a microtask between onNewEntity's resolution
+    // and this continuation. Rejoin it before reading type or inserting pixels.
+    for (;;) {
+      if (!await sprite.whenReady()) return
+      if (!current() || excluded() || (visualComponent.classes.current !== visualClass && visualComponent.classes.normal !== visualClass) || visualClass.sprite !== sprite) return
+      if (sprite.artworkReady) break
+    }
+    if (sprite.iso.destroyed) return
     let offset = baseComponent.offset
     let x = location.x * Sector.TileHeight
     let y = location.y * Sector.TileHeight
@@ -896,6 +1082,7 @@ export default class Scene {
       0 /*position.y / 64 + position.x*/,
       offset
     )
+    if (!current() || sprite.iso.destroyed) {if (!sprite.iso.destroyed && sprite.iso.parent === target) sprite.iso.removeFromParent(); return}
     sprite.setData(entity)
     if (this.roofLayer) this.roofLayer.trackEntity(entity, sprite)
 

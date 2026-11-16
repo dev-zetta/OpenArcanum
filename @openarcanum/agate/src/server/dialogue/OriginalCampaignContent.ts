@@ -36,6 +36,8 @@ export interface OriginalCampaignReader {
 }
 const rumorEntries = ['mes/game_rd_npc_m2m.mes', 'mes/game_rd_npc_m2f.mes', 'mes/game_rd_npc_f2f.mes', 'mes/game_rd_npc_f2m.mes', 'mes/game_rd_npc_m2m_dumb.mes'] as const
 const capturedDefinitions = new WeakSet<OriginalCampaignDefinition>()
+const capturedExperienceRewards = new WeakMap<OriginalCampaignDefinition, Readonly<Record<number, number>>>()
+const capturedFateBaselines = new WeakMap<OriginalCampaignDefinition, ReturnType<typeof originalSocialIntCell>>()
 const hash = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex')
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value))
 const exact = (value: unknown, keys: readonly string[]): value is Record<string, unknown> => record(value) && Reflect.ownKeys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))
@@ -81,6 +83,30 @@ function experience(amount: number, difficulty: 0 | 1 | 2): number {
   const adjusted = difficulty === 0 ? amount + Math.trunc(amount / 2) : difficulty === 2 ? amount - Math.trunc(amount / 4) : amount
   check(integer(adjusted, 0, 0x7fffffff), 'unsupported overflowing quest experience')
   return adjusted
+}
+
+/** Complete source xp_quest rows, with the same reviewed single-PC difficulty
+ * adjustment as quest awards. A missing row remains native zero; callers bind
+ * this immutable table once, never accept an operand as a literal XP amount. */
+export function originalCampaignExperienceRewards(definition: OriginalCampaignDefinition): Readonly<Record<number, number>> {
+  const rewards = capturedExperienceRewards.get(definition)
+  check(capturedDefinitions.has(definition) && rewards, 'uncaptured original experience source')
+  return Object.freeze(Object.fromEntries(Object.entries(rewards).map(([id, amount]) => [id, experience(amount, definition.difficulty)])))
+}
+
+/** Damage credit is computed by the native NPC pool owner, not a quest row.
+ * Keep its difficulty adjustment bound to this captured module definition. */
+export function originalCampaignCombatExperience(definition: OriginalCampaignDefinition, credit: number): number {
+  check(capturedDefinitions.has(definition) && integer(credit, 1, 0x7fffffff), 'captured campaign and positive native combat credit required')
+  return experience(credit, definition.difficulty)
+}
+
+/** Native stat20 is a source cell, not PC_FLAGS_FATE or an authored default.
+ * The PC/effect64 profile has no operation changing this raw Fate bank. */
+export function originalCampaignFateBaseline(definition: OriginalCampaignDefinition): number {
+  const baseline = capturedFateBaselines.get(definition)
+  check(capturedDefinitions.has(definition) && baseline?.kind === 'value' && integer(baseline.value, 0, 100), 'uncaptured or unsupported source Fate bank')
+  return baseline.value
 }
 
 /** Original004C5FA0/004C5E50/004C5EB0/004C5F70 and tables005B6F04/005B6FA4.
@@ -194,5 +220,7 @@ export async function loadOriginalCampaignContent(value: unknown, reader: Origin
     .map(row => [row.sourcePath, row.mapId, row.type, row.prototype, row.role])
   const definition: OriginalCampaignDefinition = freeze({ contentIdentity: hash(JSON.stringify([descriptor, calendarContent.identity, catalog.sourceProfile, canonicalWorld, [...captured].map(([name, source]) => [name, source.sha256])])),
     statePolicy: descriptor.statePolicy, difficulty, storyState: 0, players, quests, rumorIds, areas })
+  capturedExperienceRewards.set(definition, Object.freeze(Object.fromEntries(xp)))
+  capturedFateBaselines.set(definition, originalSocialIntCell(catalog.actors.find(actor => actor.type === 'Pc')!, 'CRITTER_STAT_BASE_IDX', 20))
   capturedDefinitions.add(definition); return definition
 }

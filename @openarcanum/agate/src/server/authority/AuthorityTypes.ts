@@ -4,11 +4,11 @@ export type Position = [number, number]
 export interface Flags extends Iterable<string> { has(flag: string): boolean; hasAny(flags: string[]): boolean }
 export interface InventoryEntry { id: string; slot: number }
 export interface InventoryComponent { inventory: InventoryEntry[]; inventoryIndex: number; inventorySource: number }
-export interface CritterComponent extends InventoryComponent { goldId?: string | null; arrowsId?: string | null; bulletsId?: string | null; powerCellsId?: string | null; fuelId?: string | null; progressionSupported?: boolean; equipmentSupported?: boolean; combatSupported?: boolean; flags?: Flags }
+export interface CritterComponent extends InventoryComponent { teleportMap?: number; goldId?: string | null; arrowsId?: string | null; bulletsId?: string | null; powerCellsId?: string | null; fuelId?: string | null; progressionSupported?: boolean; equipmentSupported?: boolean; combatSupported?: boolean; flags?: Flags }
 export interface ContainerComponent extends InventoryComponent { flags: Flags; keyId: number; keyUseSupported?: boolean }
 export interface PortalComponent { flags: Flags; keyID: number; keyUseSupported?: boolean }
 export interface ItemComponent { parent: string | null; invLocation: number; flags: Flags; groundTransferSupported?: boolean; magicTechComplexity?: number; descriptionUnknown?: number; weight?: number; magicWeightAdj?: number }
-export interface VisualFrame { type?: string; category?: string; subcat?: string; number?: number; display?: string; stage?: string | number; side?: number; frame?: number; armor?: string; variant?: number; weapon?: string; shield?: string; race?: string; gender?: string; artIdentityVersion?: 1; rawId?: number; rotation?: number }
+export interface VisualFrame { type?: string; category?: string; subcat?: string; number?: number; display?: string; stage?: string | number; side?: number; frame?: number; armor?: string; variant?: number; weapon?: string; shield?: string; race?: string; gender?: string; artIdentityVersion?: 1; rawId?: number; rotation?: number; resourcePath?:string }
 export interface VisualComponent { getCurrent(): VisualFrame }
 export interface NpcComponent { aiData?: number; aiProfile?: string; substituteInventoryId?: string | null; conversationSupported?: boolean; conversationId?: string; flags?: Flags }
 /** Components used by the authority's reviewed simulation policies. Optional
@@ -17,7 +17,7 @@ export interface AuthorityEntity {
   id: string
   sourcePath: string
   map: AuthorityMap
-  base: { type: string; prototype: number; location: Location; flags: Flags; descIndex?: number; offset?: { x: number; y: number }; health?: { points: number; adjustment: number; damage: number } }
+  base: { type: string; prototype: number; location: Location; flags: Flags; nameIndex?: number; descIndex?: number; offset?: { x: number; y: number }; health?: { points: number; adjustment: number; damage: number } }
   item?: ItemComponent
   critter?: CritterComponent
   container?: ContainerComponent
@@ -27,11 +27,12 @@ export interface AuthorityEntity {
   spell?: { flags: Flags }
   scenery?: { flags: Flags }
   key?: { keyId: number }
-  ammo?: { quantity: number }
+  ammo?: { quantity: number; type?: number }
   gold?: { quantity: number }
   ground?: boolean
   portalOpen?: boolean
   scriptOff?: boolean
+  terrainWading?: boolean
   combatLife?: import('../../shared/combat/Combat').CombatLife
 }
 export interface ItemEntity extends AuthorityEntity { item: ItemComponent }
@@ -39,6 +40,7 @@ export interface ActorEntity extends AuthorityEntity { critter: CritterComponent
 export interface DoorEntity extends AuthorityEntity { portal: PortalComponent; visual: VisualComponent }
 export interface ContainerEntity extends AuthorityEntity { container: ContainerComponent }
 export interface NpcEntity extends ActorEntity { npc: NpcComponent }
+export interface ProjectileEntity extends AuthorityEntity {projectile:{flagsCombat:number;flagsCombatDamage:number;hitLoc:number;parentWeaponId:string|null}}
 export interface AuthorityTile {
   type?: string
   blocked?: boolean
@@ -47,10 +49,11 @@ export interface AuthorityTile {
 }
 export interface AuthorityMap {
   id?: string
+  readonly loadedSectorRegion?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null
   authorityWorld?: AuthorityWorldScope
   width: number
   height: number
-  entityManager: { entities: Map<string, AuthorityEntity> }
+  entityManager: { entities: ReadonlyMap<string, AuthorityEntity> }
   pathFind: { findPath(origin: Location, target: Location): Location[] }
   getTile(x: number, y: number): AuthorityTile | undefined
   isTileBlocked(location: Location): boolean
@@ -74,7 +77,7 @@ export interface AiDoorNavigation {
   doorAt(actor: AuthorityEntity, x: number, y: number): AiDoorTarget | null
   ensureOpen(actor: AuthorityEntity, door: AiDoorTarget): Outcome<{ opened: boolean }>
 }
-export interface PendingUse { targetId: string; entity: AuthorityEntity; location: Position; expectedOpen?: boolean; signature?: string }
+export interface PendingUse { targetId: string; entity: AuthorityEntity; location: Position; expectedOpen?: boolean; signature?: string; originalTalkApproach?: true }
 export interface PreparedUse { path: Position[]; pending: PendingUse }
 export interface UseResult { result: { kind?: string; targetId: string; open?: boolean; defaultAction?: 'skip' | 'run' } }
 export function failure(code: string, message: string): Failure { return { code, message } }

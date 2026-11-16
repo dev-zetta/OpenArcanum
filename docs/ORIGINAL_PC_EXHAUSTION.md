@@ -1,0 +1,184 @@
+# Player exhaustion and recovery
+
+The selected Source Native player can run out of fatigue, stop through the
+original movement cleanup, fall unconscious, remain prone and recover while
+idle. This extends [running fatigue](ORIGINAL_PC_RUNNING_FATIGUE.md). It is a
+bounded server integration using the original map, scripts and player artwork.
+
+## Original lifecycle
+
+The absolute `45D5A0` setter retains the original notification and type8 timer
+order. On the first unconscious transition it checks active source spells,
+visits worn slots freshly, requests knockdown and reaches the inactive local-turn
+return. The selected unworn player has no matching source-spell cancellation.
+Reached spell cancellation and worn-item effects remain explicit unsupported
+operations; their transactions cannot partially apply.
+
+The executing running callback marks its own allocation for retirement. Its
+defining cleanup centers the player and removes physical movement. Goal62 owns
+FallDown7 through its actual scheduler allocation and CurrentAid writer.
+
+Once FallDown ends, an unconscious actor takes the original false branch and
+releases goal62. A private CurrentAid binding retains the completed pose and its
+retired allocation identity. That identity is historical provenance; it grants
+no scheduler execution and does not keep a fake active goal alive. This also
+works when post-interruption processing resumes in another transaction.
+
+Recovery event8/subtype0 runs through `45E610`. When fatigue changes from below1
+to positive it calls `434DE0`: check CanStart, require FallDown7, initialize a
+new goal63, write the requested GetUp8 word to initialized DATA+48 and register
+it. The new allocation takes ownership of the existing body before playing
+GetUp. Its ordinary cleanup restores standing and the native idle behavior.
+Fresh Ghidra exports of both recovery functions were checked against the supplied
+executable; existing byte-backed kernels supply the remaining operations.
+
+Recovery can also arrive while FallDown62 is still running. The same original
+constructor uses priority3 against62's priority3. Its noncurrent interruption
+cancels the old event, performs the goal's reverse cleanup and frees the old
+allocation. Goal62 has no root cleanup word write, so the current FallDown frame
+stays visible until the new GetUp63 begins. A private recovery claim joins the
+old body to the new allocation; numeric callbacks cannot supply this transfer.
+Incoming NPC damage retains its separate selected-event proof.
+
+## Persistence and authority
+
+Unconsciousness belongs to the actual Resource owner and its ScriptEngine draft.
+Copied coordinators, arbitrary callbacks and raw Resource snapshots cannot
+install this state. The complete Server restore joins Resources, native goals,
+CurrentAid, physical pose, Calendar and scheduled recovery through their genuine
+owners. A client cannot request these private writes.
+
+World89, Native25 and rules179 describe this development layout. Native25
+distinguishes an active knockdown allocation from a completed prone origin and
+accepts the separately initialized GetUp63. Restore validates the terminal
+FallDown artwork against the actual content. Protocol48 retains its format.
+Older development saves are rejected without migration.
+
+## Scripted damage and healing
+
+The selected player can receive additional nonfatal scripted HP or fatigue
+damage while falling or fully prone. These writes retain the existing body and
+recovery deadline. The Resource owner's private unconscious flag distinguishes
+this supported state from an arbitrary negative-fatigue snapshot.
+
+Fatigue healing follows the original `4B58C0` flags0 branch: positive healing
+uses signed32 subtraction and the absolute `45D5A0` setter. Healing from negative
+fatigue to zero leaves the actor unconscious. Crossing from below1 to positive
+fatigue calls the actual `434DE0` GetUp constructor after the setter. Nonpositive
+healing does not invoke the setter. The living branch's final `4B80E0` call
+requires the genuine inactive local-turn owner. An existing type8 recovery event
+keeps its original deadline throughout these operations.
+
+Further exhaustion while GetUp63 is playing can interrupt that allocation
+through the fatigue setter's original goal arbitration and cleanup, then create
+a new FallDown62. Another positive healing transition starts a fresh GetUp.
+Neither scripts nor clients can supply the private claims that transfer body
+ownership between these allocations.
+
+## Incoming projectiles
+
+The original nearby Native NPC can shoot the unconscious player through its
+actual ranged release, projectile flight, impact notification and shared damage
+handler. Nonfatal HP and fatigue damage preserve the current falling/prone body.
+The damage handler requires the genuine Resource owner's unconscious state;
+negative fatigue in a raw snapshot grants no permission.
+
+Impact notification calls `4B3F50` even when combat mode is disabled. Its original
+`4B3F80` toggle reaches CanAct and returns on the unconscious player, without
+changing combat mode, ART or music. That return is implemented through the
+original control-flow kernel with fresh authoritative reads. Other reached
+combat-entry tails still require their own implementations.
+
+Notification's `423300` query now examines genuine physical slots and their root
+headers, including FallDown. The separate `423470` query examines the first
+eligible physical slot: depth0, root below3 and Stand0 artwork. It does not assume
+that every primary player goal is a fidget.
+
+GetUp63 retains independently owned secondary goals allowed by its actual
+constructor arbitration. An arrow can leave foreground damage45 alive alongside
+the falling player. Requiring every player slot to be empty incorrectly rejected
+healing in that state; admission now validates each retained secondary payload.
+
+## Lethal scripted damage
+
+[Death while unconscious](ORIGINAL_PC_UNCONSCIOUS_DEATH.md) adds the original
+fallen-body death31 branch and Dying12 veto. It retains negative fatigue and the
+existing recovery deadline; dead actors do not heal or wake when that event
+expires. Default death adopts the existing FallDown body, while veto retains its
+independent knockdown owner. Lethal scripted damage also interrupts pending or
+active GetUp through its own standing cleanup; a Dying veto retains that63
+until its normal cleanup. Fresh-server checkpoints preserve these outcomes.
+
+## Verification
+
+The opt-in original-data replay is
+`@openarcanum/agate/tests/authority-source-pc-exhaustion.test.cts`. A private owned
+TS script sets fatigue to1 through the game API. Ordinary public combat/run
+commands then exercise the real running counter; saved state, actor positions
+and timer fields are never edited to produce exhaustion.
+
+The checkpoint-linked replay covers:
+
+- Natural running exhaustion, centered movement retirement, FallDown and a
+  completed prone body with no active knockdown allocation.
+- Fresh and same-world prone restore; four invalid saves rejected without
+  changing the world; public movement refused while unconscious.
+- Idle recovery from0 to3 at game clock80000, a fresh GetUp63 and save/load
+  during GetUp, followed by standing cleanup and public combat exit.
+- Seven-owner committed undo and a later World apply failure at both exhaustion
+  and recovery: native state, actor animation, overlays, lights, scripts,
+  Resources including the private unconscious flag, and player pose.
+- All54 checkpoint sections preserved on pause and fresh restore. Teardown
+  releases entities, archives and the server timer. Accepted replays produce no
+  console/client errors.
+
+An additional paired check uses an owned TS script to request a real recovery
+timer, then exhaust the stationary player through the game API. Damage at78000
+and a real50ms frame leave FallDown running at78400 before the unchanged80000
+timer. Recovery replaces slot0/generation1/serial0 with a new63 allocation at
+slot0/generation2/serial1, without retaining the old cell or any queued old
+event. Seven-owner undo and late-fault rollback preserve the original62 state.
+Fresh GetUp restore and ordinary standing complete. A companion case exhausts
+earlier, lets62 retire normally, and rechecks prone restore, four invalid saves,
+recovery and completion using the same engine. These checks run in noncombat
+mode; the earlier running witness remains a separate scenario.
+
+`authority-source-pc-unconscious-care.test.cts` adds paired falling/prone checks
+through an ordinary editable owned TS module. Both receive fatigue damage to−5,
+nonfatal HP damage and HP healing, restore the negative-fatigue checkpoint with
+all54 sections unchanged, then heal to−3,0 and1. Zero/negative healing preserves
+the body. Healing to1 verifies seven-owner undo and late-fault rollback before
+successful GetUp. Further scripted damage interrupts GetUp, and healing starts
+it again. Each resulting saved GetUp is loaded by a fresh server and advances
+through ordinary standing cleanup. Raw Resource restore still rejects these
+unconscious snapshots outside the complete Server restore.
+
+`authority-source-pc-unconscious-combat.test.cts` witnesses the original NPC's
+arrow changing30 to29 HP and0 to−3 fatigue while retaining the same body frame.
+It verifies seven-owner committed undo and late World-fault rollback, a complete
+54-section unconscious checkpoint restore, completion of the selected projectile
+callback before attacker cancellation, and healing through zero into GetUp.
+Paired falling/prone runs produce saved GetUp states for fresh-server standing
+completion. The bounded native callback loop and later ordinary async frames are
+separate cadence inputs; they do not establish performance or rendered parity.
+
+Test hooks observe transactions without retaining mock call histories. Heavy
+jobs run sequentially with the existing memory/time ceilings and project-local
+scratch/logs. A diagnostic memory-limit failure and earlier lifecycle failures
+remain excluded from acceptance. The chosen clock cadence is a test input;
+these checks do not establish a universal exhaustion rate or native frame rate.
+
+## Remaining work
+
+- Unconscious melee and critical-hit gameplay witnesses, incoming fatal
+  projectiles with mixed Native physical updates, combat-exit handoffs,
+  simultaneous NPC death and PC unconsciousness, and Off/death interruption
+  combinations need their complete owners and witnesses. The qualified paths
+  include nonfatal scripted damage/healing, lethal scripted damage on a
+  noncombat falling/prone player and the selected nonfatal NPC projectile.
+- Negative fatigue damage that crosses directly into positive fatigue remains
+  gated: the original damage path does not call the healing GetUp constructor.
+- Matching active source spells, nonempty worn triggers, other equipment/body
+  profiles and turn-based accounting remain gated.
+- This slice does not establish general critical-hit unconsciousness, campaign
+  combat coverage, GPU pixels, audio or Wine visual/performance parity.

@@ -25,17 +25,17 @@ async function fixture(t: import('node:test').TestContext) {
   t.after(async () => { clients.forEach(client => client.disconnect()); await server.stop(); await fs.rm(directory, { recursive: true, force: true }) })
   const session = await server.start(); clearInterval(server.timer!); server.timer = null
   async function connect(observer = false) {
-    const socket = io(session.url, { auth: { version: 7, token: observer ? session.observerToken : session.ownerToken }, transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true })
+    const socket = io(session.url, { auth: { version: 27, token: observer ? session.observerToken : session.ownerToken }, transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true })
     clients.push(socket)
     if (observer) { socket.on('authority:snapshot', snapshot => observed.push(snapshot)); socket.on('authority:presentation', event => privateEvents.push(event)) }
     await new Promise<void>((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject); socket.connect() })
-    const joined = await socket.timeout(3000).emitWithAck('authority:join', { version: 7 }); assert.equal(joined.ok, true)
+    const joined = await socket.timeout(3000).emitWithAck('authority:join', { version: 27 }); assert.equal(joined.ok, true)
     if (observer) observed.push(joined.snapshot)
     return socket
   }
   const owner = await connect(), observer = await connect(true); let nextId = 0
   const command = (type: string, fields: object = {}, client = owner) => client.timeout(3000).emitWithAck('authority:command', {
-    version: 7, id: ++nextId, actorId: '0', mapEpoch: server.mapEpoch, type, ...fields })
+    version: 27, id: ++nextId, actorId: '0', mapEpoch: server.mapEpoch, type, ...fields })
   const change = (type: string, fields: object = {}, client = owner) => command(type, { expectedRevision: server.revision, ...fields }, client)
   const finish = () => { if (server.movement) server.advanceMovement(server.movement.startedAt + 120000) }
   const use = async (id: string) => { const result = await command('use', { targetId: id }); assert.equal(result.ok, true, result.message); finish() }
@@ -45,7 +45,7 @@ async function fixture(t: import('node:test').TestContext) {
   return { server, session, owner, observer, observed, privateEvents, command, change, use, go, talk, reply }
 }
 const draft = (race: number, gender: 0 | 1) => ({ name: race === 7 ? 'Borin Stone' : 'Asha Vale', race, gender, portraitId: `Owned-${race}-${gender}`, backgroundId: 0,
-  allocation: { strength: 2, dexterity: 3, constitution: 0, beauty: 0, intelligence: 0, perception: 0, willpower: 0, charisma: 0 } })
+  allocation: { strength: 0, dexterity: 1, constitution: 0, beauty: 0, intelligence: 0, perception: 0, willpower: 0, charisma: 0 } })
 
 for (const [race, gender] of [[6, 0], [7, 1]] as const) test(`created ${race}:${gender} completes the same persistent expedition over owner/observer sockets`, async t => {
   const f = await fixture(t), s = f.server, actor = s.player, critter = actor.critter, socket = f.owner.id
@@ -59,16 +59,29 @@ for (const [race, gender] of [[6, 0], [7, 1]] as const) test(`created ${race}:${
   assert.equal((await f.change('create-character', { build }, f.observer)).code, 'FORBIDDEN')
   assert.equal((await f.command('creation', {}, f.observer)).code, 'FORBIDDEN')
   const preview = await f.command('preview-character', { build }); assert.equal(preview.ok, true, preview.message)
-  assert.equal(preview.result.unspentPoints, 0); assert.equal(s.revision, revision)
+  assert.equal(preview.result.unspentPoints, 4); assert.equal(s.revision, revision)
   assert.deepEqual(s.progression.checkpointState(), initialState.character)
   const creation = await f.change('create-character', { build }); assert.equal(creation.ok, true, creation.message)
   const identity = creation.result.creation.identity, accepted = creation.result.character
   assert.deepEqual(identity, { id: '0', name: build.name, race, gender, portraitId: build.portraitId, backgroundId: 0, age: race === 7 ? 20 : 15 })
-  assert.deepEqual(accepted.identity, identity); assert.equal(accepted.unspentPoints, 0)
-  assert.equal(s.player, actor); assert.equal(actor.critter, critter); assert.equal(s.getSnapshot()!.creationRequired, false)
+  assert.deepEqual(accepted.identity, identity); assert.equal(accepted.unspentPoints, 4)
+  assert.equal(accepted.skills.profile, 'original-skill-points-v1'); assert.equal(accepted.skills.technologyPoints, 0)
+  assert.equal(accepted.skills.rows.length, 16); assert.equal(accepted.skills.rows.every(row => row.points === 0), true)
+  assert.equal(s.player === actor, true); assert.equal(actor.critter === critter, true); assert.equal(s.getSnapshot()!.creationRequired, false)
   assert.equal(s.getSnapshot()!.actors[0]!.appearance!.body, race === 7 ? 'HalfOgre' : 'Human')
   assert.equal(s.getSnapshot()!.actors[0]!.appearance!.gender, gender === 0 ? 'Female' : 'Male')
   assert.equal((await f.change('create-character', { build: { ...build, name: 'Replacement' } })).code, 'CREATION_UNAVAILABLE')
+  for (const skillId of ['melee', 'melee', 'dodge', 'dodge']) {
+    const purchase = await f.change('buy-skill', {skillId}); assert.equal(purchase.ok, true, purchase.message)
+  }
+  const prepared = s.progression.view(), expectedSkill = race === 6 ? 10 : 8
+  assert.ok(prepared.supported)
+  assert.equal(prepared.unspentPoints, 0); assert.equal(prepared.attributes.find(row => row.id === 'dexterity')!.value, 9)
+  for (const skillId of ['melee', 'dodge']) {
+    const row = prepared.skills!.rows.find(row => row.id === skillId)!
+    assert.deepEqual([row.points, row.value, row.keyStatValue], [2, expectedSkill, 9])
+  }
+  assert.equal(prepared.skills!.technologyPoints, 0)
   await f.use(content.GUIDE_ID); await f.reply(await f.talk(), 'accept')
   await f.use(content.ARMORY_ID); assert.equal((await f.change('take-all', { targetId: content.ARMORY_ID })).ok, true)
   const references = new Map([content.SWORD_ID, content.AXE_ID, content.ARMOR_ID, content.SHIELD_ID, content.RELIC_ID].map(id => [id, s.ownership.items.get(id)!.entity]))
@@ -90,21 +103,23 @@ for (const [race, gender] of [[6, 0], [7, 1]] as const) test(`created ${race}:${
   s.advanceSimulation(s.scriptTickAt + 120000)
   await f.use(content.RELIC_BOX_ID); assert.equal((await f.change('take', { targetId: content.RELIC_BOX_ID, itemId: content.RELIC_ID })).ok, true)
   await f.go(content.RETURN_EXIT_ID); await f.use(content.GUIDE_ID); await f.reply(await f.talk(), 'show')
-  const final = s.progression.view(); assert.equal(final.experiencePoints, 300); assert.deepEqual(final.identity, identity)
-  assert.deepEqual(final.attributes, accepted.attributes); assert.deepEqual(final.derived, accepted.derived)
+  const final = s.progression.view(); assert.ok(final.supported)
+  assert.equal(final.experiencePoints, 300); assert.deepEqual(final.identity, identity)
+  assert.deepEqual(final.attributes, prepared.attributes); assert.deepEqual(final.derived, prepared.derived)
+  assert.deepEqual(final.skills, prepared.skills)
   assert.equal((await f.command('pause')).ok, true); assert.equal((await f.command('save')).ok, true)
-  const saved = s.createCheckpoint(); assert.equal(saved.version, 29)
+  const saved = s.createCheckpoint(); assert.equal(saved.version, 71)
   assert.equal((await f.command('resume')).ok, true); await f.go(content.CAMP_EXIT_ID)
   const loaded = await f.command('load'); assert.equal(loaded.ok, true, loaded.message)
   assert.equal(s.mapId, content.CAMP_MAP); assert.deepEqual(s.progression.view(), final)
-  assert.equal(s.player, actor); assert.equal(s.player.critter, critter); assert.equal(f.owner.id, socket)
-  for (const [id, entity] of references) assert.equal(s.ownership.items.get(id)!.entity, entity)
+  assert.equal(s.player === actor, true); assert.equal(s.player.critter === critter, true); assert.equal(f.owner.id, socket)
+  for (const [id, entity] of references) assert.equal(s.ownership.items.get(id)!.entity === entity, true)
   assert.deepEqual(s.createCheckpoint().ownership, saved.ownership); assert.deepEqual(s.createCheckpoint().equipment, saved.equipment)
   await new Promise(resolve => setTimeout(resolve, 30))
   assert.ok(f.observed.some(row => row.creationRequired === false && row.actors[0]!.appearance?.body === (race === 7 ? 'HalfOgre' : 'Human')))
   for (const snapshot of f.observed) {
     const source = JSON.stringify(snapshot)
-    for (const secret of ['portraitId', 'allocation', 'identity', 'unspentPoints', 'experiencePoints', 'choices', 'rngState']) assert.equal(source.includes(`"${secret}":`), false, secret)
+    for (const secret of ['portraitId', 'allocation', 'identity', 'unspentPoints', 'experiencePoints', 'choices', 'rngState', 'skills', 'technologyPoints', 'points']) assert.equal(source.includes(`"${secret}":`), false, secret)
     assert.equal(source.includes(build.name), false)
   }
   assert.deepEqual(f.privateEvents, [])

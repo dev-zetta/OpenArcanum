@@ -1,0 +1,35 @@
+{
+  "Base": {
+    "type": "Scenery",
+    "prototype": 901008,
+    "flags": [
+      "NoBlock"
+    ],
+    "location": [
+      0,
+      0
+    ],
+    "offset": [
+      0,
+      0
+    ],
+    "descIndex": 9108
+  },
+  "Scenery": {
+    "flags": []
+  },
+  "Visual": {
+    "classes": {
+      "current": {
+        "type": "Container",
+        "category": "Workshop",
+        "name": "Box",
+        "stage": "North",
+        "frame": 0
+      }
+    },
+    "render": {
+      "flags": []
+    }
+  }
+}

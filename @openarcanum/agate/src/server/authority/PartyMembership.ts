@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { types } from 'node:util'
+import {createAuthorityRawPlanningData,readAuthorityRawPlanningOwn as planningOwn,readAuthorityRawPlanningMap as planningMap,readAuthorityRawPlanningArray as planningArray,readAuthorityRawPlanningRecord as planningRecord,assertAuthorityRawPlanningData,disposeAuthorityRawPlanningData,type AuthorityRawPlanningData} from './AuthorityRawPlanningData'
 import { prepareExactWrites } from './InventoryOwnership'
 import type { PreparedScriptParticipant } from '../../shared/scripting/ScriptApi'
 import { exactKeys, integer, failure, type Failure, type Transaction } from './AuthorityTypes'
@@ -164,6 +166,38 @@ export interface PartyMembershipDraft {
 }
 type MutableMember = { -readonly [K in keyof PartyMember]: PartyMember[K] }
 interface Draft { leaders: Map<string, string[]>; members: Map<string, MutableMember> }
+/** Genuine Party owner/facade only. This capsule supplies no Party operation. */
+export interface PartyPlanningLeader {readonly profile:'party-planning-leader-v1';readonly version:1}
+export interface PartyPlanningLeaderValues {readonly candidatePcLeaderId:string|null;readonly committedPcLeaderId:string|null;readonly phase:'unsealed'|'prepared'|'applied'|'undone'}
+interface PartyPlanningCurrent {actors:ReadonlyMap<string,'Pc'|'Npc'>;ids:readonly string[];npcIds:readonly string[];state:PartySnapshot;generation:number}
+interface PartyPlanningDraftRecord {readonly before:PartySnapshot;readonly generation:number;readonly pending:Draft;phase:PartyPlanningLeaderValues['phase'];failed:boolean;after?:PartySnapshot}
+interface PartyPlanningLeaderWork {readonly raw:AuthorityRawPlanningData;readonly before:WeakRef<PartySnapshot>;readonly generation:number;readonly draft:WeakRef<PartyMembershipDraft>|null;readonly pending:WeakRef<PartyPlanningDraftRecord>|null;readonly id:string;readonly candidatePcLeaderId:string|null}
+const partyPlanningWeakGet=WeakMap.prototype.get,partyPlanningWeakSet=WeakMap.prototype.set,partyPlanningWeakDelete=WeakMap.prototype.delete,
+ partyPlanningDeref=WeakRef.prototype.deref,partyPlanningDescriptor=Object.getOwnPropertyDescriptor,partyPlanningPrototype=Object.getPrototypeOf,
+ partyPlanningHasOwn=Object.hasOwn,partyPlanningFreeze=Object.freeze,partyPlanningMapGet=Map.prototype.get,partyPlanningMapSize=Object.getOwnPropertyDescriptor(Map.prototype,'size')!.get!
+function partyPlanningFail(detail:string):never {throw new Error('Invalid party planning '+detail)}
+function partyPlanningCheck(value:unknown,detail:string):asserts value {if(!value)partyPlanningFail(detail)}
+function partyPlanningData(input:object,key:PropertyKey):unknown {partyPlanningCheck(!types.isProxy(input),'Proxy DATA refused');const d=partyPlanningDescriptor(input,key);partyPlanningCheck(d&&partyPlanningHasOwn(d,'value'),'own DATA required');return d.value}
+function partyPlanningMember(raw:AuthorityRawPlanningData,row:unknown):void {
+ partyPlanningCheck(row&&typeof row==='object'&&!types.isProxy(row),'member DATA required');const fields=planningRecord(raw,row)
+ partyPlanningCheck(fields.length===6,'member fields changed')
+ const id=planningOwn(raw,row,'id'),leader=planningOwn(raw,row,'leaderId'),state=planningOwn(raw,row,'state'),forced=planningOwn(raw,row,'forcedFollower'),jilted=planningOwn(raw,row,'jilted'),wait=planningOwn(raw,row,'waitDeadlineGameMs')
+ partyPlanningCheck(typeof id==='string'&&(leader===null||typeof leader==='string')&&(state==='unaffiliated'||state==='following'||state==='waiting')&&typeof forced==='boolean'&&typeof jilted==='boolean'&&(wait===null||typeof wait==='number'&&wait>=0&&wait%1===0),'primitive member required')
+}
+function partyPlanningSnapshot(raw:AuthorityRawPlanningData,value:PartySnapshot):void {
+ partyPlanningCheck(planningOwn(raw,value,'version')===1,'snapshot version');const leaders=planningArray(raw,planningOwn(raw,value,'leaders')),members=planningArray(raw,planningOwn(raw,value,'members'))
+ for(let i=0;i<leaders.length;i++){const row=leaders[i];partyPlanningCheck(row&&typeof row==='object'&&typeof planningOwn(raw,row,'id')==='string','leader DATA');const ids=planningArray(raw,planningOwn(raw,row,'followers'));for(let j=0;j<ids.length;j++)partyPlanningCheck(typeof ids[j]==='string','follower identity')}
+ for(let i=0;i<members.length;i++)partyPlanningMember(raw,members[i])
+}
+/** Exact native owned state only: no ordinary member/snapshot/pcLeader callback. */
+function partyPlanningAncestor(actors:ReadonlyMap<string,'Pc'|'Npc'>,snapshot:PartySnapshot|Draft,id:string,pending=false):string|null {
+ const current = (memberId:string):string|null => {
+  if(!pending){const rows=partyPlanningData(snapshot,'members') as readonly PartyMember[],count=partyPlanningData(rows,'length') as number;for(let i=0;i<count;i++){const row=partyPlanningData(rows,String(i)) as PartyMember;if(partyPlanningData(row,'id')===memberId)return partyPlanningData(row,'leaderId') as string|null}return null}
+  const row=partyPlanningMapGet.call((snapshot as Draft).members,memberId) as MutableMember|undefined;return row?partyPlanningData(row,'leaderId') as string|null:null
+ }
+ let leader=current(id),remaining=pending?partyPlanningMapSize.call((snapshot as Draft).members) as number:partyPlanningData(partyPlanningData(snapshot,'members') as object,'length') as number
+ while(leader!==null){partyPlanningCheck(remaining-->0,'membership cycle');if(partyPlanningMapGet.call(actors,leader)==='Pc')return leader;leader=current(leader)}return null
+}
 const WAIT_DURATIONS_GAME_MS: readonly number[] = Object.freeze([0, 900000, 7200000, 86400000, 604800000, 2592000000])
 
 /** A world-owned identity ledger. Membership changes only replace immutable
@@ -176,6 +210,9 @@ export default class PartyMembership {
   private state: PartySnapshot
   private generation = 0
   private readonly fixedActors: readonly PartyActorDefinition[]
+  #planningCurrent!:PartyPlanningCurrent
+  #planningDrafts=new WeakMap<PartyMembershipDraft,PartyPlanningDraftRecord>()
+  #planningLeaders=new WeakMap<PartyPlanningLeader,PartyPlanningLeaderWork>()
 
   constructor(actors: readonly PartyActorDefinition[], initial?: unknown) {
     if (!Array.isArray(actors) || !actors.length || actors.length > 65536) invalid('actor registry')
@@ -190,6 +227,7 @@ export default class PartyMembership {
     this.npcIds = Object.freeze(this.ids.filter(id => registry.get(id) === 'Npc'))
     this.state = this.readSnapshot(initial ?? { version: 1, leaders: this.ids.map(id => ({ id, followers: [] })),
       members: this.npcIds.map(id => ({ id, leaderId: null, state: 'unaffiliated', forcedFollower: false, jilted: false, waitDeadlineGameMs: null })) })
+    this.#planningRefresh()
   }
   /** Complete additional NPC universe. Fixed actors and their state survive;
    * callers supply source baselines for inactive generated rows on restore. */
@@ -210,9 +248,9 @@ export default class PartyMembership {
     let applied = false, finished = false, published = false
     const preflightRollback = () => { if (published) invalid('published actor universe'); if (applied) writes.preflight(true) }
     return Object.freeze({ before, candidate, changed: JSON.stringify(before) !== JSON.stringify(candidate), effects: Object.freeze([]),
-      apply: () => { if (applied || finished) invalid('replayed actor universe'); try { writes.preflight(false); writes.apply(); applied = true } catch (error) { finished = true; throw error } },
+      apply: () => { if (applied || finished) invalid('replayed actor universe'); try { writes.preflight(false); writes.apply(); this.#planningRefresh(); applied = true } catch (error) { finished = true; throw error } },
       preflightRollback,
-      rollback: () => { preflightRollback(); if (applied) { writes.rollback(); this.generation = generation + 2; applied = false }; finished = true },
+      rollback: () => { preflightRollback(); if (applied) { writes.rollback(); this.generation = generation + 2; this.#planningRefresh(); applied = false }; finished = true },
       discard: () => { if (applied) invalid('unreverted actor universe'); finished = true },
       publish: () => { if (!applied || finished) invalid('uncommitted actor universe'); writes.preflight(true); published = true; finished = true },
     })
@@ -251,6 +289,7 @@ export default class PartyMembership {
   draft(): PartyMembershipDraft {
     const before = this.state, generation = this.generation, pending = this.mutable(before), effects: PartyReactionEffect[] = []
     let open = true, count = 0, fault: unknown, failed = false
+    const planning:PartyPlanningDraftRecord={before,generation,pending,phase:'unsealed',failed:false}
     const check = () => {
       if (!open) invalid('expired draft')
       if (failed) throw fault
@@ -263,7 +302,7 @@ export default class PartyMembership {
     }
     const member = (id: string): PartyMember | null => snapshot().members.find(row => row.id === id) ?? null
     const followers = (id: string): readonly string[] => snapshot().leaders.find(row => row.id === id)?.followers ?? Object.freeze([])
-    return Object.freeze({ snapshot, member, leaderId: (id: string) => member(id)?.leaderId ?? null,
+    const api:PartyMembershipDraft=Object.freeze({ snapshot, member, leaderId: (id: string) => member(id)?.leaderId ?? null,
       pcLeaderId: (id: string) => { check(); return this.pcAncestor(pending, member(id)?.leaderId ?? null) },
       isJilted: (id: string) => member(id)?.jilted ?? false, activeFollowers: followers,
       countedFollowers: (id: string) => followers(id).filter(id => !member(id)!.forcedFollower).length,
@@ -273,10 +312,11 @@ export default class PartyMembership {
         try {
           if (++count > 256) invalid('draft operation budget')
           return this.operation(pending, operation, effects)
-        } catch (error) { failed = true; fault = error; throw error }
+        } catch (error) { failed = true; planning.failed = true; fault = error; throw error }
       },
-      prepare: () => { const candidate = snapshot(); open = false; return this.transition(candidate, effects, before, generation) },
+      prepare: () => { const candidate = snapshot(); open = false;const prepared=this.transition(candidate, effects, before, generation,planning);planning.after=prepared.candidate;planning.phase='prepared';return prepared },
     })
+    partyPlanningWeakSet.call(this.#planningDrafts,api,planning);return api
   }
   prepareBatch(operations: readonly PartyOperation[]): PartyPreparation {
     if (!Array.isArray(operations) || operations.length > 256) invalid('operation batch')
@@ -375,21 +415,74 @@ export default class PartyMembership {
     } else invalid('operation kind')
     return null
   }
-  private transition(candidate: PartySnapshot, effects: readonly PartyReactionEffect[], before = this.state, generation = this.generation): PreparedPartyTransition {
+  private transition(candidate: PartySnapshot, effects: readonly PartyReactionEffect[], before = this.state, generation = this.generation,planning?:PartyPlanningDraftRecord): PreparedPartyTransition {
     const changed = JSON.stringify(before) !== JSON.stringify(candidate)
     const after = changed ? candidate : before
     let applied = false, appliedGeneration = -1
     return Object.freeze({ before, candidate: after, changed, effects: Object.freeze([...effects]),
       apply: () => {
         if (applied || this.state !== before || this.generation !== generation) throw new Error('Stale prepared party transition')
-        this.state = after; this.generation++; appliedGeneration = this.generation; applied = true
+        this.state = after; this.generation++; this.#planningRefresh(); appliedGeneration = this.generation; applied = true;if(planning)planning.phase='applied'
       },
       rollback: () => {
         if (!applied) return
         if (this.state !== after || this.generation !== appliedGeneration) throw new Error('Cannot roll back a superseded party transition')
-        this.state = before; this.generation++; applied = false
+        this.state = before; this.generation++; this.#planningRefresh(); applied = false;if(planning)planning.phase='undone'
       } })
   }
+  #planningRefresh():void {this.#planningCurrent={actors:this.actors,ids:this.ids,npcIds:this.npcIds,state:this.state,generation:this.generation}}
+  #planningLive():PartyPlanningCurrent {
+   const current=this.#planningCurrent;partyPlanningCheck(current&&partyPlanningPrototype(this)===PartyMembership.prototype&&partyPlanningData(this,'actors')===current.actors&&partyPlanningData(this,'ids')===current.ids&&partyPlanningData(this,'npcIds')===current.npcIds&&partyPlanningData(this,'state')===current.state&&partyPlanningData(this,'generation')===current.generation,'owner state was replaced');return current
+  }
+  capturePlanningLeader(id:string,draft:PartyMembershipDraft|null):PartyPlanningLeader {
+   return this.#capturePlanningLinks(id,draft,false)
+  }
+  /** Native follower/direct-leader reads also admit the controlled PC. The
+   * regular NPC leader-planning entry retains its narrower contract. */
+  capturePlanningCombatLinks(id:string,draft:PartyMembershipDraft|null):PartyPlanningLeader {
+   return this.#capturePlanningLinks(id,draft,true)
+  }
+  #capturePlanningLinks(id:string,draft:PartyMembershipDraft|null,combat:boolean):PartyPlanningLeader {
+   const current=this.#planningLive(),raw=createAuthorityRawPlanningData()
+   try {
+    const type=typeof id==='string'?partyPlanningMapGet.call(current.actors,id):undefined
+    partyPlanningCheck(type==='Npc'||combat&&type==='Pc',combat?'registered critter required':'registered NPC required')
+    for(const key of ['actors','ids','npcIds','fixedActors'])planningOwn(raw,this,key)
+    const actors=planningMap(raw,current.actors);for(let i=0;i<actors.length;i++)partyPlanningCheck(typeof actors[i]![0]==='string'&&(actors[i]![1]==='Pc'||actors[i]![1]==='Npc'),'primitive actor registry')
+    planningArray(raw,current.ids);planningArray(raw,current.npcIds);partyPlanningSnapshot(raw,current.state)
+    const pending=draft?partyPlanningWeakGet.call(this.#planningDrafts,draft) as PartyPlanningDraftRecord|undefined:undefined
+    partyPlanningCheck(!draft||pending&&pending.before===current.state&&pending.generation===current.generation&&!pending.failed&&pending.phase==='unsealed','foreign/expired Party draft')
+    if(pending){const leaders=planningMap(raw,pending.pending.leaders),members=planningMap(raw,pending.pending.members);for(let i=0;i<leaders.length;i++){partyPlanningCheck(typeof leaders[i]![0]==='string','pending leader id');const ids=planningArray(raw,leaders[i]![1]);for(let j=0;j<ids.length;j++)partyPlanningCheck(typeof ids[j]==='string','pending follower id')}for(let i=0;i<members.length;i++){partyPlanningCheck(typeof members[i]![0]==='string','pending member id');partyPlanningMember(raw,members[i]![1])}}
+    const candidatePcLeaderId=partyPlanningAncestor(current.actors,pending?.pending??current.state,id,!!pending),cap:PartyPlanningLeader=partyPlanningFreeze({profile:'party-planning-leader-v1',version:1})
+    partyPlanningWeakSet.call(this.#planningLeaders,cap,{raw,before:new WeakRef(current.state),generation:current.generation,draft:draft?new WeakRef(draft):null,pending:pending?new WeakRef(pending):null,id,candidatePcLeaderId});partyPlanningRead.call(this,cap);return cap
+   }catch(error){disposeAuthorityRawPlanningData(raw);throw error}
+  }
+  readPlanningLeader(cap:PartyPlanningLeader):PartyPlanningLeaderValues {
+   const work=cap&&typeof cap==='object'?partyPlanningWeakGet.call(this.#planningLeaders,cap) as PartyPlanningLeaderWork|undefined:undefined
+   partyPlanningCheck(work,'foreign/disposed leader capsule');assertAuthorityRawPlanningData(work.raw);const current=this.#planningLive(),before=partyPlanningDeref.call(work.before)
+   let phase:PartyPlanningLeaderValues['phase']='unsealed'
+   if(work.pending){const pending=partyPlanningDeref.call(work.pending) as PartyPlanningDraftRecord|undefined,draft=work.draft&&partyPlanningDeref.call(work.draft);partyPlanningCheck(pending&&draft&&partyPlanningWeakGet.call(this.#planningDrafts,draft)===pending&&!pending.failed&&pending.before===before&&pending.generation===work.generation,'Party draft expired');phase=pending.phase
+    partyPlanningCheck(phase==='applied'?current.state===pending.after&&current.generation===work.generation+1:current.state===before&&current.generation===work.generation+(phase==='undone'?2:0),'Party transition was superseded')
+    partyPlanningCheck(partyPlanningAncestor(current.actors,pending.pending,work.id,true)===work.candidatePcLeaderId,'pending leader changed')
+   }else partyPlanningCheck(current.state===before&&current.generation===work.generation,'committed Party changed')
+   return partyPlanningFreeze({candidatePcLeaderId:work.candidatePcLeaderId,committedPcLeaderId:partyPlanningAncestor(current.actors,current.state,work.id),phase})
+  }
+  readPlanningCombatLinks(cap:PartyPlanningLeader):Readonly<{leaderId:string|null;pcLeaderId:string|null;followerIds:readonly string[]}> {
+   const reading=partyPlanningRead.call(this,cap),work=partyPlanningWeakGet.call(this.#planningLeaders,cap) as PartyPlanningLeaderWork,
+     pending=work.pending?partyPlanningDeref.call(work.pending) as PartyPlanningDraftRecord:undefined,current=this.#planningLive()
+   let followers:readonly string[]|undefined,leaderId:string|null=null
+   if(pending){followers=partyPlanningMapGet.call(pending.pending.leaders,work.id) as readonly string[]|undefined
+    const member=partyPlanningMapGet.call(pending.pending.members,work.id) as MutableMember|undefined;if(member)leaderId=partyPlanningData(member,'leaderId') as string|null
+   }else{
+    const leaders=partyPlanningData(current.state,'leaders') as readonly PartyLeader[],members=partyPlanningData(current.state,'members') as readonly PartyMember[]
+    for(let i=0;i<leaders.length;i++){const row=partyPlanningData(leaders,String(i)) as PartyLeader;if(partyPlanningData(row,'id')===work.id)followers=partyPlanningData(row,'followers') as readonly string[]}
+    for(let i=0;i<members.length;i++){const row=partyPlanningData(members,String(i)) as PartyMember;if(partyPlanningData(row,'id')===work.id)leaderId=partyPlanningData(row,'leaderId') as string|null}
+   }
+   partyPlanningCheck(followers,'native follower list owner absent');const copy:string[]=[]
+   for(let i=0;i<followers.length;i++)Object.defineProperty(copy,i,{value:partyPlanningData(followers,String(i)),enumerable:true})
+   return partyPlanningFreeze({leaderId,pcLeaderId:reading.candidatePcLeaderId,followerIds:partyPlanningFreeze(copy)})
+  }
+  disposePlanningLeader(cap:PartyPlanningLeader):void {const work=cap&&typeof cap==='object'?partyPlanningWeakGet.call(this.#planningLeaders,cap) as PartyPlanningLeaderWork|undefined:undefined;if(!work)return;disposeAuthorityRawPlanningData(work.raw);partyPlanningWeakDelete.call(this.#planningLeaders,cap)}
   private readSnapshot(value: unknown, actors = this.actors, ids = this.ids, npcIds = this.npcIds): PartySnapshot {
     if (!exactKeys(value, ['version', 'leaders', 'members']) || value.version !== 1 || !Array.isArray(value.leaders) ||
       !Array.isArray(value.members) || value.leaders.length !== ids.length || value.members.length !== npcIds.length) invalid('checkpoint')
@@ -428,3 +521,11 @@ export default class PartyMembership {
     return Object.freeze({ version: 1, leaders: Object.freeze(leaders), members: Object.freeze(members) })
   }
 }
+
+const partyPlanningCapture=PartyMembership.prototype.capturePlanningLeader,partyPlanningRead=PartyMembership.prototype.readPlanningLeader,partyPlanningDispose=PartyMembership.prototype.disposePlanningLeader
+export function capturePartyPlanningLeader(owner:PartyMembership,id:string,draft:PartyMembershipDraft|null):PartyPlanningLeader{return partyPlanningCapture.call(owner,id,draft)}
+export function readPartyPlanningLeader(owner:PartyMembership,cap:PartyPlanningLeader):PartyPlanningLeaderValues{return partyPlanningRead.call(owner,cap)}
+export function disposePartyPlanningLeader(owner:PartyMembership,cap:PartyPlanningLeader):void{partyPlanningDispose.call(owner,cap)}
+const partyCombatCapture=PartyMembership.prototype.capturePlanningCombatLinks,partyCombatRead=PartyMembership.prototype.readPlanningCombatLinks
+export function capturePartyPlanningCombatLinks(owner:PartyMembership,id:string,draft:PartyMembershipDraft|null):PartyPlanningLeader{return partyCombatCapture.call(owner,id,draft)}
+export function readPartyPlanningCombatLinks(owner:PartyMembership,cap:PartyPlanningLeader):ReturnType<PartyMembership['readPlanningCombatLinks']>{return partyCombatRead.call(owner,cap)}

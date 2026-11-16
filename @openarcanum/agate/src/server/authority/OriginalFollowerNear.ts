@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { originalFollowerRotation, type OriginalNearTraversal } from './OriginalFollowerPolicy'
 import type { Position } from './AuthorityTypes'
+import { orderOriginalGroundObjects, queryOriginalLoadedGroundObjects, OriginalGroundObjectOrderError } from './OriginalGroundObjectOrder'
 
 /** Raw original identities are needed here: a converted rendering layer or a
  * combined tile collision mask loses the distinction made by the Near test. */
@@ -31,6 +32,10 @@ export interface OriginalNearServices {
    * native keys preserve this order. Runtime load order is an explicit modern
    * loading policy when the original sector insertion history is unavailable. */
   objectsAt(location: Position): readonly OriginalNearObject[]
+  /** Complete, already-maintained physical loaded bucket in current link order.
+   * When supplied, this takes precedence over objectsAt and is queried without
+   * replaying insertion. Its provenance and membership belong to the host. */
+  loadedObjectsAt?(location: Position): readonly OriginalNearObject[]
   /** Native permission runs Unlock (slot3) before portal flags/keys. Inject an
    * authoritative, transactional capability; never substitute a LOS check or
    * silently skip an unsupported attachment. This does not open the portal. */
@@ -45,7 +50,7 @@ export class OriginalNearUnsupportedError extends Error {
 }
 
 const WALL = 0, PORTAL = 1, SCENERY = 3, PC = 15, NPC = 16
-const DESTROYED_OR_OFF = 3, FLAT = 4, NO_BLOCK = 0x400, UNDER_ALL = 0x200
+const DESTROYED_OR_OFF = 3, FLAT = 4, NO_BLOCK = 0x400
 const POLYMORPHED = 0x20000, PASS_WALLED = 0x100000
 const DESTINATION_TYPES = new Set([WALL, PORTAL, 2, SCENERY, 4, PC, NPC, 17])
 const PANES = new Set([10, 13, 14, 17, 18, 19])
@@ -105,43 +110,22 @@ function edgeRotation(object: OriginalNearObject): number {
   const rotation = artRotation(object)
   return rotation % 2 === 0 ? rotation + 1 : rotation
 }
-function orderKeys(object: OriginalNearObject): Position {
-  let [x, y] = object.screenOffset
-  if (object.type === WALL || object.type === PORTAL) {
-    const rotation = artRotation(object)
-    x = 0; y = rotation >= 2 && rotation <= 5 ? 19 : -20
-  }
-  const a = Math.trunc((x - 40) / 2), b = 2 * Math.trunc(y / 2)
-  return [b - a, b + a]
-}
-
 /** Reproduce tile-list insertion, rather than sorting by GUID or comparing
  * only walls. The Wall/Portal special case is insertion behavior, not a total
  * ordering relation; a generic comparator would produce different lists. */
 export function orderOriginalNearObjects(sequence: readonly OriginalNearObject[]): OriginalNearObject[] {
-  const ordered: OriginalNearObject[] = []
-  for (const added of sequence) {
-    const flat = (added.baseFlags & FLAT) !== 0, key = orderKeys(added)
-    if (flat && added.type === SCENERY && !Number.isSafeInteger(added.sceneryFlags)) {
-      throw new OriginalNearUnsupportedError(added.id, 'missing original flat scenery ordering flags')
+  try {
+    const ordered = orderOriginalGroundObjects(sequence)
+    // Preserve Near's existing admission contract even when the insertion
+    // happens to encounter no previous Flat row and would not read the field.
+    for (const object of ordered) if ((object.baseFlags & FLAT) !== 0 && object.type === SCENERY && !Number.isSafeInteger(object.sceneryFlags)) {
+      throw new OriginalNearUnsupportedError(object.id, 'missing original flat scenery ordering flags')
     }
-    let index = 0
-    for (; index < ordered.length; index++) {
-      const existing = ordered[index]!, existingFlat = (existing.baseFlags & FLAT) !== 0
-      if (flat) {
-        if (!existingFlat || added.type === SCENERY && (added.sceneryFlags! & UNDER_ALL) !== 0) break
-      } else {
-        if (added.type === WALL && existing.type === PORTAL) break
-        if (added.type === PORTAL && existing.type === WALL) { index++; break }
-      }
-      if (!existingFlat) {
-        const prior = orderKeys(existing)
-        if (key[1] < prior[1] || key[1] === prior[1] && key[0] < prior[0]) break
-      }
-    }
-    ordered.splice(index, 0, added)
+    return ordered
+  } catch (error) {
+    if (error instanceof OriginalGroundObjectOrderError) throw new OriginalNearUnsupportedError(error.objectId, error.detail)
+    throw error
   }
-  return ordered
 }
 
 function step(location: Position, rotation: number, services: OriginalNearServices): Position {
@@ -171,8 +155,19 @@ export function probeOriginalFollowerNear(
   const requested = originalFollowerRotation(direction)
   const cannotOpen = !actor.canOpen || (actor.spellFlags & POLYMORPHED) !== 0
   const cannotJump = !actor.canJump || (actor.spellFlags & POLYMORPHED) !== 0
-  const objectsAt = (location: Position) => orderOriginalNearObjects(services.objectsAt(location))
-    .filter(object => (object.baseFlags & DESTROYED_OR_OFF) === 0)
+  const objectsAt = (location: Position): OriginalNearObject[] => {
+    try {
+      const ordered = services.loadedObjectsAt ? services.loadedObjectsAt(location) : orderOriginalNearObjects(services.objectsAt(location))
+      // Materialize the entire current bucket before a permission hook runs.
+      // Later hook edits to the service's sequence cannot change these links.
+      const ids = queryOriginalLoadedGroundObjects(ordered, 0x3ffff, DESTROYED_OR_OFF)
+      const byId = new Map(ordered.map(object => [object.id, object]))
+      return ids.map(id => byId.get(id)!)
+    } catch (error) {
+      if (error instanceof OriginalGroundObjectOrderError) throw new OriginalNearUnsupportedError(error.objectId, error.detail)
+      throw error
+    }
+  }
 
   function wallOrPortal(object: OriginalNearObject, rotation: number): OriginalNearTraversal | null {
     if (object.type === WALL) {

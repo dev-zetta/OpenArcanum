@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type OriginalConversations from '../dist-types/server/authority/OriginalConversations'
-import type { OriginalConversationWorld, OriginalConversationWorldDraft, OriginalConversationPage } from '../dist-types/server/authority/OriginalConversations'
+import type { OriginalConversationWorld, OriginalConversationWorldDraft, OriginalConversationPage, OriginalConversationResult } from '../dist-types/server/authority/OriginalConversations'
 import type AuthorityScripts from '../dist-types/server/authority/AuthorityScripts'
 import type { AuthorityEntity, AuthorityMap, Outcome } from '../dist-types/server/authority/AuthorityTypes'
 import type { ScriptDefinition, ScriptHost } from '../dist-types/shared/scripting/ScriptApi'
@@ -90,8 +90,9 @@ function fixture(macro = 'T:10', effects = 'lf31 1', customTables = serviceTable
     changeSaved(change: Partial<Saved>) { saved = { ...saved, ...change } }, epoch() { epoch++ }, revision() { revision++; conversations.recordRevision(revision) }, staleRevision() { revision++ },
     talk: () => conversations.talk(NPC, socket, actor), reply: (page: OriginalConversationPage, optionId = page.options![0]!.id, owner = socket) => conversations.reply({ targetId: NPC, conversationId: page.conversationId!, optionId }, owner, actor) }
 }
-function page(result: Outcome<{ result: OriginalConversationPage; changed: true }>): OriginalConversationPage {
+function page(result: Outcome<{ result: OriginalConversationResult; changed: true }>): OriginalConversationPage {
   if (!('result' in result)) assert.fail(`${result.code}: ${result.message}`)
+  if (result.result.kind !== 'conversation') assert.fail('Expected a conversation page')
   return result.result
 }
 

@@ -210,29 +210,75 @@ def capture(args):
     return record
 
 
+def win_input_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('oracle_win_input', SCRIPTS / 'win_input.py')
+    native = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(native)
+    return native
+
+
 def input_event(args):
     state = run_state()
     tool = str(SCRIPTS / 'xdotool.sh')
+    relative = getattr(args, 'move_relative', None)
+    click_current = getattr(args, 'click_current', False)
+    record = dict(at=now(), key=args.key, click=args.click)
+    backend = getattr(args, 'backend', 'x11')
+    if backend not in ('x11', 'win32'):
+        raise ValueError('Expected x11 or win32 input backend')
+    if backend == 'win32':
+        # Import lazily so comparison/source-verification paths need no native
+        # helper. This is normal User32 input, never a game-memory writer.
+        native = win_input_module()
+        if args.click is not None:
+            raise ValueError('Win32 input uses --move-relative or --click-current at an observed game cursor')
+        if args.key:
+            events = native.key_press(args.key)
+        elif relative is not None:
+            events = native.mouse_move(relative)
+            record['moveRelative'] = list(relative)
+        elif click_current:
+            events = native.mouse_click()
+            record['clickCurrent'] = True
+        else:
+            raise ValueError('A Win32 input action is required')
+        record['backend'] = 'win32'
+        record['native'] = native.send_input(state, session_env(state), events,
+            ROOT / 'local-tmp/scratch/oracle-input', SCRIPTS / 'wine.sh')
+        with (STATE / 'actions.jsonl').open('a') as stream:
+            stream.write(json.dumps(record) + '\n')
+        return dict(ok=True, **{key: value for key, value in record.items() if key != 'at'})
     if args.key:
         if not re.fullmatch(r'[A-Za-z0-9_+]+', args.key):
             raise ValueError('Expected an xdotool key name or chord')
         command = [tool, 'key', '--clearmodifiers', '--delay', '120', args.key]
+    elif relative is not None:
+        if (len(relative) != 2 or any(type(value) is not int for value in relative)
+                or not (-800 <= relative[0] <= 800 and -600 <= relative[1] <= 600)):
+            raise ValueError('Relative movement must stay within +/-800x600 oracle pixels')
+        command = [tool, 'mousemove_relative', '--', str(relative[0]), str(relative[1])]
+        record['moveRelative'] = list(relative)
     else:
-        x, y = args.click
-        if not (0 <= x < 800 and 0 <= y < 600):
-            raise ValueError('Click coordinates must be inside the 800x600 oracle desktop')
-        window = oracle_window(state)
-        subprocess.run([tool, 'mousemove', '--window', window, str(x), str(y)], env=session_env(state), check=True)
-        # The original polls mouse state each frame; an immediate down/up pair
-        # can vanish between polls, especially during software rendering.
-        time.sleep(0.12)
+        if not click_current:
+            x, y = args.click
+            if not (0 <= x < 800 and 0 <= y < 600):
+                raise ValueError('Click coordinates must be inside the 800x600 oracle desktop')
+            window = oracle_window(state)
+            subprocess.run([tool, 'mousemove', '--window', window, str(x), str(y)], env=session_env(state), check=True)
+            time.sleep(0.12)
+        else:
+            record['clickCurrent'] = True
+        # Relative DirectInput may recenter the physical cursor after a warp.
+        # Observe the software cursor before using click-current; do not warp
+        # again between that observation and the frame-polled button press.
         subprocess.run([tool, 'mousedown', '1'], env=session_env(state), check=True)
         time.sleep(0.12)
         command = [tool, 'mouseup', '1']
     subprocess.run(command, env=session_env(state), check=True)
     with (STATE / 'actions.jsonl').open('a') as stream:
-        stream.write(json.dumps(dict(at=now(), key=args.key, click=args.click)) + '\n')
-    return dict(ok=True, key=args.key, click=args.click)
+        stream.write(json.dumps(record) + '\n')
+    return dict(ok=True, **{key: value for key, value in record.items() if key != 'at'})
 
 
 def stop(_args):
@@ -337,9 +383,15 @@ def main():
     command.add_argument('label')
     command.add_argument('--note')
     command = commands.add_parser('input', help='Send input only to the private reference display')
+    command.add_argument('--backend', choices=('x11', 'win32'), default='x11',
+                         help='Win32 uses a foreground-checked SendInput helper; observe the software cursor before clicking')
     group = command.add_mutually_exclusive_group(required=True)
     group.add_argument('--key')
     group.add_argument('--click', nargs=2, type=int, metavar=('X', 'Y'))
+    group.add_argument('--move-relative', nargs=2, type=int, metavar=('DX', 'DY'),
+                       help='Move the game cursor relatively; capture and inspect before clicking')
+    group.add_argument('--click-current', action='store_true',
+                       help='Click the last observed game cursor position without another warp')
     commands.add_parser('stop', help='Stop only the oracle Wine prefix and owned Xvfb')
     command = commands.add_parser('ghidra', help='Import/analyze a working-copy executable and verify decompilation')
     command.add_argument('--exe', choices=EXECUTABLES, default='Arcanum.exe')

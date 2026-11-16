@@ -23,12 +23,21 @@ different operation.
 4. For an NPC holder, stage its CheckWield bit through the same source flag
    candidate used by dialogue and party effects.
 5. Invoke RemoveItem slot28 with the holder as triggerer and item as attachee.
-   This notification sees the pending removal. Its default decision is ignored.
+   This notification sees the compacted owner list and inventory location-1,
+   while the effective parent and Inventory flag still identify the old holder.
+   Its default decision is ignored.
 6. Drop at the captured holder position, clear Inventory, zero the offsets and
    set Destroyed. Preserve the entity, scripts and mutable attachment state.
 
 The modern nullable `item.parent` becomes null. Native code can leave a stale
 raw parent handle, using Inventory to decide whether ownership is live.
+If Remove28 destroys the same item, the nested remover misses the already
+compacted list and returns before another removal notification. Destruction
+still drops at the nested call's captured holder position. A surrounding reset
+does not move that tombstone again. This ordering is checked against exact
+`00466E00`, `00467860`, `0043CCA0` and `004415C0` evidence in the source-order
+[prefix notes](ORIGINAL_SOURCE_GROUND_ORDER.md#ordered-operations); the raw
+field58 overlay is separate from this modern effective-parent projection.
 
 A named lookup uses the first matching **NAME** in the immediate owner inventory,
 not a prototype, description, follower inventory or nested container. Null,
@@ -43,6 +52,20 @@ Catching a lifecycle callback fault in editable TS cannot commit partial effects
 Hooks use candidate bindings and fresh invocation locals in the same draft.
 Sequential repeated destruction is idempotent. Recursive destruction of the same
 unfinished object currently reports an explicit unsupported operation.
+
+## Common item transaction owner
+
+Live Source destruction and force-removal now join the retained genuine
+`AuthorityItemTransactions` coordinator, including lifecycle-only ownership
+writes. It seals the same final Ownership candidate used by item births and
+transfers, with genuine unchanged Manager registration when no allocation is
+created. Source NPC input/flag bindings therefore follow the exact final
+candidate rather than retaining the pre-consumption flags.
+
+The join preserves destruction-hook ordering, Source ownership/lifetime checks
+and outer rollback. It neither accepts a caller-supplied approval token nor
+recaptures arbitrary projection changes. The Source Salve/turn compatibility
+check exercises real consumption through this path.
 
 ## Implemented profile and examples
 

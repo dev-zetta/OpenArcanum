@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { createHash } from 'node:crypto'
+import {readOwnedRegistryGenerationMetadata,registryMapGet} from '../../shared/entity/OwnedRegistryGeneration'
 import { isDeepStrictEqual } from 'node:util'
 import { parseOriginalMobile, parseOriginalPrototype, type OriginalObjectRecord, type OriginalFieldValue } from '@openarcanum/original-formats/maps/OriginalObject'
 import { projectOriginalEntity, resolveOriginalEntityFields } from '@openarcanum/original-formats/maps/OriginalEntityProjection'
@@ -15,6 +16,7 @@ import { loadOriginalGenerators, matchesOriginalGeneratorDocument, type Original
 import { loadOriginalInventorySources, type OriginalInventorySourcesDocument } from './OriginalInventorySources'
 import type { OriginalNpcCopyMember } from './OriginalNpcCopyEcs'
 import { captureOriginalItemIdentification } from './OriginalItemIdentification'
+import type { OriginalMerchantItemSaleSource } from './OriginalInventoryRecipeContent'
 
 export interface OriginalMerchantInventoryFile { readonly path: string; readonly sha256: string }
 export interface OriginalMerchantInventoryDocument {
@@ -41,14 +43,20 @@ export interface OriginalMerchantInventoryItem {
   readonly sourceFlags: readonly string[]
   readonly inventoryArt: Readonly<{ rawId: number; sourceEntry: string; sha256: string; rotation: number; frame: number; width: number; height: number }>
   readonly footprint: OriginalInventoryFootprint; readonly weight: Readonly<{ base: number; magicAdjustment: number }>; readonly barter: OriginalBarterItemFacts
+  readonly sale: OriginalMerchantItemSaleSource
 }
 export interface OriginalMerchantInventoryContent {
   readonly profile: 'source-gaylin-merchant-inventory-v1'; readonly identity: string; readonly sourceNpcId: string; readonly stockId: string; readonly stockRecipe: 5
   readonly generatorIdentity: string; readonly fixedItems: readonly OriginalMerchantInventoryItem[]; readonly copiedItems: readonly OriginalMerchantInventoryItem[]
   readonly stockRaw: RawEntityDocument; readonly initialStockGold: Readonly<{ sourceId: string; quantity: 1143 }>
+  readonly stockArt: Readonly<{ rawId: number; sourceEntry: string; sha256: string; rotation: number; frame: number; palette: number;
+    originalFlags: number; flipped: boolean; width: number; height: number; hotspot: readonly [number, number];
+    offset: readonly [number, number]; scale: number; blitFlags: number; alpha: number; color: number }>
   readonly sourceHashes: Readonly<Record<string, string>>
 }
 const branded = new WeakSet<object>()
+const generatorBindings = new WeakMap<OriginalMerchantInventoryContent, OriginalGeneratorsContent>()
+const worldBindings = new WeakMap<OriginalMerchantInventoryContent, readonly OriginalSocialWorldEntry[]>()
 const itemTypes = new Set<string>(['Weapon', 'Ammo', 'Armor', 'Gold', 'Food', 'Scroll', 'Key', 'KeyRing', 'Written', 'Generic'])
 const hash = (value: string | Uint8Array): string => createHash('sha256').update(value).digest('hex')
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v) && [Object.prototype, null].includes(Object.getPrototypeOf(v))
@@ -63,6 +71,13 @@ function check(value: unknown, detail: string): asserts value { if (!value) fail
 function frozen<T>(value: T): T { if (value && typeof value === 'object') { for (const child of Object.values(value)) frozen(child); Object.freeze(value) }; return value }
 const order = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0
 function int(fields: Readonly<Record<string, OriginalFieldValue>>, name: string): number { const value = fields[name]; check(integer(value), `explicit native ${name} is required`); return value }
+function itemSale(fields: Readonly<Record<string, OriginalFieldValue>>): OriginalMerchantItemSaleSource {
+  const hpPoints = int(fields, 'HP_PTS'), hpAdjustment = int(fields, 'HP_ADJ'), hpDamage = int(fields, 'HP_DAMAGE'), hpMaximum = hpPoints + hpAdjustment, hpCurrent = hpMaximum - hpDamage
+  // Primary0043D690/0043D5A0/0043D600 has no item HP clamp. Signed overflow
+  // rejection is an explicit authority policy; zero/negative facts stay intact.
+  check(integer(hpMaximum) && integer(hpCurrent), 'source item HP arithmetic overflows signed int32')
+  return { currentAid: int(fields, 'CURRENT_AID') >>> 0, hpPoints, hpAdjustment, hpDamage, hpMaximum, hpCurrent }
+}
 function component(raw: RawEntityDocument, name: string): Record<string, unknown> { const value = raw[name]; check(record(value), `missing source ${name}`); return value }
 function guid(fields: Readonly<Record<string, OriginalFieldValue>>, name: string): string | null {
   const v = fields[name]; if (v === null || record(v) && v.kind === 'null') return null
@@ -79,6 +94,16 @@ function mes(bytes: Uint8Array): ReadonlyMap<number, string> {
  * a caller or a newly captured view of mutable live inventory. */
 export function assertOriginalMerchantInventoryContent(value: unknown): asserts value is OriginalMerchantInventoryContent {
   check(!!value && typeof value === 'object' && branded.has(value), 'uncaptured merchant definition')
+}
+export function assertOriginalMerchantInventoryGenerator(content: OriginalMerchantInventoryContent, generator: OriginalGeneratorsContent): void {
+  assertOriginalMerchantInventoryContent(content)
+  check(generatorBindings.get(content) === generator, 'merchant generator source binding differs')
+}
+export function assertOriginalMerchantInventoryWorld(content: OriginalMerchantInventoryContent, world: readonly OriginalSocialWorldEntry[]): void {
+  assertOriginalMerchantInventoryContent(content)
+  const projection = (rows: readonly OriginalSocialWorldEntry[]) => rows.map(row => [row.sourcePath, row.mapId, row.type, row.prototype, row.role]).sort((a, b) => order(a[0] as string, b[0] as string))
+  const captured = worldBindings.get(content)
+  check(captured && isDeepStrictEqual(projection(captured), projection(world)), 'merchant complete source world binding differs')
 }
 
 /** Full byte-backed intake for one reviewed source merchant. This grants no
@@ -127,7 +152,7 @@ export async function loadOriginalMerchantInventory(value: unknown, reader: Orig
     const id = row.sourcePath.match(/\/([A-F0-9]{8}(?:-[A-F0-9]{4}){3}-[A-F0-9]{12})\.json$/)?.[1]
     if (id) { check(!byGuid.has(id), 'ambiguous source GUID'); byGuid.set(id, row) }
   }
-  const arts = new Map<number, { visual: Record<string, unknown>; proof: OriginalMerchantInventoryItem['inventoryArt'] }>(), usedArts = new Set<number>()
+  const arts = new Map<number, { visual: Record<string, unknown>; proof: OriginalMerchantInventoryItem['inventoryArt']; hotspot: readonly [number, number] }>(), usedArts = new Set<number>()
   const artOptions = { mes: new Map([['art/item/item_ground.mes', mes(await bytes(d.visualSources.itemGround))], ['art/item/item_inven.mes', mes(await bytes(d.visualSources.itemInventory))], ['art/container/container.mes', mes(await bytes(d.visualSources.container))]]) }
   for (const row of d.visualSources.arts) {
     check(!arts.has(row.rawId) && [6, 7].includes(row.rawId >>> 28), 'duplicate or unreviewed ART identity')
@@ -138,7 +163,7 @@ export async function loadOriginalMerchantInventory(value: unknown, reader: Orig
     const rotation = presented.visual.rotation, frame = presented.visual.frame
     check(integer(rotation, 0, 7) && integer(frame, 0, 4095), 'invalid ART selection')
     const selected = art.frames.find(row => row.rotation === rotation && row.frame === frame); check(selected, 'missing selected ART frame')
-    arts.set(row.rawId, { visual: presented.visual as Record<string, unknown>, proof: { rawId: row.rawId, sourceEntry: row.sourceEntry, sha256: art.sha256, rotation, frame, width: selected.width, height: selected.height } })
+    arts.set(row.rawId, { visual: presented.visual as Record<string, unknown>, proof: { rawId: row.rawId, sourceEntry: row.sourceEntry, sha256: art.sha256, rotation, frame, width: selected.width, height: selected.height }, hotspot: [selected.hotspot.x, selected.hotspot.y] })
   }
   const resolveArt = (id: number): Record<string, unknown> => { const raw = id >>> 0, art = arts.get(raw); check(art, 'undeclared source ART'); usedArts.add(raw); return art.visual }
   const prototypes = new Map<number, { record: OriginalObjectRecord; raw: RawEntityDocument }>(), usedPrototypes = new Set<number>()
@@ -159,11 +184,11 @@ export async function loadOriginalMerchantInventory(value: unknown, reader: Orig
   const inspectLoaded = (id: string, raw: RawEntityDocument, source: OriginalObjectRecord) => {
     const entry = byPath.get(id), entity = entities.get(id)
     check(entry?.role === 'source' && entry.mapId === d.mapId && entry.type === source.type && entry.prototype === source.prototype && entity && typeof entity.id === 'string' && entity.id.length > 0 && entity.id.length <= 1024 && entity.id.trim() === entity.id && !/[\x00-\x1f\x7f]/.test(entity.id) && entity.sourcePath === id && entity.map.id === d.mapId && matchesOriginalGeneratorDocument(entity, raw), `loaded source object ${id} differs`)
-    const map = entity.map, manager = map.entityManager, registry = manager.entities, prototype = entity.prototype, components = entity.components, tokens = [...components]
+    const map = entity.map, manager = map.entityManager, registry = manager.entities, ownedRegistry=readOwnedRegistryGenerationMetadata(registry),prototype = entity.prototype, components = entity.components, tokens = [...components]
     const runtimeId = entity.id
-    check(registry instanceof Map && registry.get(runtimeId) === entity, `loaded source object ${id} has no exact runtime registration`)
+    check((ownedRegistry||registry instanceof Map) && (ownedRegistry?registryMapGet(registry,runtimeId):registry.get(runtimeId)) === entity, `loaded source object ${id} has no exact runtime registration`)
     const refs = Object.keys(raw).map(name => { const key = name[0]!.toLowerCase() + name.slice(1), value = Reflect.get(entity, key); return { key, value, proto: value && typeof value === 'object' ? Object.getPrototypeOf(value) : null } })
-    reviewed.push(() => entities.get(id) === entity && entity.id === runtimeId && entity.sourcePath === id && entity.map === map && map.id === d.mapId && map.entityManager === manager && manager.entities === registry && registry.get(runtimeId) === entity && entity.prototype === prototype &&
+    reviewed.push(() => entities.get(id) === entity && entity.id === runtimeId && entity.sourcePath === id && entity.map === map && map.id === d.mapId && map.entityManager === manager && manager.entities === registry && (ownedRegistry?registryMapGet(registry,runtimeId):registry.get(runtimeId)) === entity && entity.prototype === prototype &&
       entity.components === components && components.length === tokens.length && components.every((v: unknown, i: number) => v === tokens[i]) && refs.every(row => Reflect.get(entity, row.key) === row.value && (!row.value || typeof row.value !== 'object' || Object.getPrototypeOf(row.value) === row.proto)) && matchesOriginalGeneratorDocument(entity, raw))
   }
   const readObject = async (row: OriginalGeneratorMemberDocument, format: string, ownerId: string | null, slot: number): Promise<{ source: OriginalObjectRecord; fields: Readonly<Record<string, OriginalFieldValue>>; raw: RawEntityDocument; slots: OriginalNpcCopyMember['slots'] }> => {
@@ -196,6 +221,13 @@ export async function loadOriginalMerchantInventory(value: unknown, reader: Orig
     return { source, fields, raw, slots: projected.scriptSlots }
   }
   const stockObject = await readObject(stock, 'openarcanum-original-inventory-source-facts', null, 0), stockFields = stockObject.fields
+  const stockArtId = int(stockFields, 'CURRENT_AID') >>> 0, selectedStockArt = arts.get(stockArtId)
+  check(stockArtId >>> 28 === 7 && selectedStockArt, 'stock current Container ART is unavailable')
+  const stockArt: OriginalMerchantInventoryContent['stockArt'] = { ...selectedStockArt.proof,
+    palette: selectedStockArt.visual.palette as number, originalFlags: selectedStockArt.visual.originalFlags as number,
+    flipped: selectedStockArt.visual.flipped as boolean, hotspot: selectedStockArt.hotspot,
+    offset: [int(stockFields, 'OFFSET_X'), int(stockFields, 'OFFSET_Y')], scale: int(stockFields, 'BLIT_SCALE'),
+    blitFlags: int(stockFields, 'BLIT_FLAGS') >>> 0, alpha: int(stockFields, 'BLIT_ALPHA'), color: int(stockFields, 'BLIT_COLOR') >>> 0 }
   check(stockObject.source.type === 'Container' && int(stockFields, 'CONTAINER_INVENTORY_SOURCE') === 5 && int(stockFields, 'CONTAINER_INVENTORY_NUM') === 28, 'native stock source/count differs')
   const list = stockFields.CONTAINER_INVENTORY_LIST_IDX
   check(record(list) && list.kind === 'sparse-array' && Array.isArray(list.entries) && list.entries.length === 28, 'missing complete native stock owner list')
@@ -213,7 +245,7 @@ export async function loadOriginalMerchantInventory(value: unknown, reader: Orig
     return { sourceId: row.sourceId, ownerId, listSlot, type: source.type as OriginalInventoryItemType, prototypeId: source.prototype,
       sourceSha256: source.sourceSha256, prototypeSha256: proto.record.sourceSha256, fields, raw, slots, sourceFlags, inventoryArt: art.proof, footprint: originalInventoryFootprint(art.proof),
       weight: { base: int(fields, 'ITEM_WEIGHT'), magicAdjustment: int(fields, 'ITEM_MAGIC_WEIGHT_ADJ') },
-      barter: { type: source.typeId, magicTechComplexity: int(fields, 'ITEM_MAGIC_TECH_COMPLEXITY'), itemFlags: int(fields, 'ITEM_FLAGS') >>> 0, worth: int(fields, 'ITEM_WORTH'), inventoryLocation: int(fields, 'ITEM_INV_LOCATION') } }
+      barter: { type: source.typeId, magicTechComplexity: int(fields, 'ITEM_MAGIC_TECH_COMPLEXITY'), itemFlags: int(fields, 'ITEM_FLAGS') >>> 0, worth: int(fields, 'ITEM_WORTH'), inventoryLocation: int(fields, 'ITEM_INV_LOCATION') }, sale: itemSale(fields) }
   }
   const fixedItems: OriginalMerchantInventoryItem[] = [], copiedItems: OriginalMerchantInventoryItem[] = []
   for (const [slot, row] of d.stockItems.entries()) fixedItems.push(convert(row, await readObject(row, 'openarcanum-original-merchant-item-facts', d.stockId, slot), d.stockId, slot))
@@ -235,6 +267,6 @@ export async function loadOriginalMerchantInventory(value: unknown, reader: Orig
   const worldIdentity = world.map(row => [row.sourcePath, row.mapId, row.type, row.prototype, row.role]).sort((a, b) => order(a[0] as string, b[0] as string))
   const identity = hash(JSON.stringify([d.profile, d.sourceProfile, d.mapId, d.sourceNpcId, d.stockId, generator.identity, sourceHashes, worldIdentity, fixedItems.map(row => row.sourceId), copiedItems.map(row => row.sourceId)]))
   const result = frozen<OriginalMerchantInventoryContent>({ profile: d.profile, identity, sourceNpcId: d.sourceNpcId, stockId: d.stockId, stockRecipe: 5, generatorIdentity: generator.identity,
-    fixedItems, copiedItems, stockRaw: stockObject.raw, initialStockGold: { sourceId: piles[0]!.sourceId, quantity: 1143 }, sourceHashes })
-  branded.add(result); return result
+    fixedItems, copiedItems, stockRaw: stockObject.raw, stockArt, initialStockGold: { sourceId: piles[0]!.sourceId, quantity: 1143 }, sourceHashes })
+  branded.add(result); generatorBindings.set(result, generator); worldBindings.set(result, frozen(world)); return result
 }

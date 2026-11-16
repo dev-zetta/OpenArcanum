@@ -4,17 +4,18 @@ const assert: typeof import('node:assert/strict') = require('node:assert/strict'
 const { before, test } = require('node:test') as typeof import('node:test')
 const path = require('node:path') as typeof import('node:path')
 const Module = require('node:module') as typeof import('node:module') & { _nodeModulePaths(root: string): string[] }
-interface Row { entity: AuthorityEntity; destination: AuthorityMap; position: Position }
-let prepare: (rows: readonly Row[], destinationPolicy?: 'distinct' | 'validated-overlap') => Transaction
+interface Row { entity: AuthorityEntity; destination: AuthorityMap; position: Position; sourceOffset?: readonly [number, number] }
+let prepare: typeof import('../dist-types/server/authority/AuthorityPartyPlacement').preparePartyPlacement
+let readPhysical: typeof import('../dist-types/server/authority/AuthorityPartyPlacement').readAuthorityPartyPlacementPhysical
 let bind: (maps: ReadonlyMap<string, AuthorityMap>, active: AuthorityMap) => unknown
 before(async () => {
   const root = path.resolve(__dirname, '../../..'), { build } = await import('esbuild')
-  const result = await build({ stdin: { contents: "export {preparePartyPlacement as prepare} from './server/authority/AuthorityPartyPlacement'; export {bindAuthorityWorld as bind} from './server/authority/AuthorityWorldScope';",
+  const result = await build({ stdin: { contents: "export {preparePartyPlacement as prepare,readAuthorityPartyPlacementPhysical as readPhysical} from './server/authority/AuthorityPartyPlacement'; export {bindAuthorityWorld as bind} from './server/authority/AuthorityWorldScope';",
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'party-placement-tests.ts' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false })
   const compiled = new Module(__filename + '.bundle.cjs', module) as InstanceType<typeof Module> & { _compile(source: string, file: string): void }
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
-  compiled._compile(result.outputFiles[0]!.text, compiled.filename); prepare = compiled.exports.prepare; bind = compiled.exports.bind
+  compiled._compile(result.outputFiles[0]!.text, compiled.filename); prepare = compiled.exports.prepare; bind = compiled.exports.bind; readPhysical=compiled.exports.readPhysical
 })
 interface Sector { entities: Map<string, AuthorityEntity> }
 interface Captured { object: object; key: PropertyKey; descriptor: PropertyDescriptor | undefined }
@@ -54,7 +55,7 @@ function fixture(options: { sectors?: boolean } = {}) {
   const a = makeMap('owned-a'), b = makeMap('owned-b')
   bind(new Map([[a.map.id!, a.map], [b.map.id!, b.map]]), a.map)
   function add(id: string, type: 'Pc' | 'Npc', point: Position, selected = a) {
-    const entity = { id, sourcePath: `owned/${id}`, map: selected.map, base: { type, prototype: 1, location: { x: point[0], y: point[1] }, flags } } as unknown as AuthorityEntity
+    const entity = { id, sourcePath: `owned/${id}`, map: selected.map, base: { type, prototype: 1, location: { x: point[0], y: point[1] }, offset: {x: 0, y: 0}, flags } } as unknown as AuthorityEntity
     entities.set(id, entity); actors.push(entity)
     const tile = selected.tile(...point)!
     const bucket = tile[type] as Record<string, AuthorityEntity> | undefined
@@ -68,7 +69,7 @@ function fixture(options: { sectors?: boolean } = {}) {
     const registries: { value: Map<string, AuthorityEntity>; entries: [string, AuthorityEntity][] }[] = []
     for (const actor of actors) {
       for (const key of ['map', 'base', 'npc', 'critter']) fields.push(capture(actor, key))
-      for (const key of ['type', 'prototype', 'flags', 'location']) fields.push(capture(actor.base, key))
+      for (const key of ['type', 'prototype', 'flags', 'location', 'offset']) fields.push(capture(actor.base, key))
       fields.push(capture(actor.base.location, 'x'), capture(actor.base.location, 'y'))
     }
     for (const selected of [a, b]) {
@@ -110,6 +111,42 @@ test('one PC and two NPCs cross into a shared sector without overwriting batch m
   assert.deepEqual([...f.a.sector(61, 3)!.entities], []); assert.strictEqual(f.b.sector(65, 3)!.entities.get(foreign.id), foreign)
   assert.notStrictEqual(f.a.sector(61, 3)!.entities, oldSource); assert.notStrictEqual(f.b.sector(65, 3)!.entities, oldTarget)
   assert.deepEqual(f.hooks, []); operation.rollback(); f.unchanged(before)
+})
+
+test('party movement plans preserve explicit row order and detached source offsets before any physical write', () => {
+  const f = fixture(), pc = f.add('0', 'Pc', [2, 2]), npc = f.add('npc', 'Npc', [3, 2]), sourceOffset: [number, number] = [17, -8],
+    first: Row = {entity: pc, destination: f.b.map, position: [65, 3]}, second: Row = {entity: npc, destination: f.b.map, position: [65, 4], sourceOffset},
+    input = [first, second], before = f.snapshot(), operation = prepare(input)
+  sourceOffset[0] = 999; second.position[1] = 99; input.reverse()
+  assert.deepEqual(operation.movementOperations.map(row => [row.actor.id, row.reason, row.from.map.id, ...row.from.location,
+    ...row.from.offset, row.to.map.id, ...row.to.location, ...row.to.offset]), [
+    ['0', 'party-travel', 'owned-a', 2, 2, 0, 0, 'owned-b', 65, 3, 0, 0],
+    ['npc', 'party-travel', 'owned-a', 3, 2, 17, -8, 'owned-b', 65, 4, 17, -8],
+  ])
+  assert.equal(Object.isFrozen(operation.movementOperations), true)
+  assert.equal(operation.movementOperations.every(row => Object.isFrozen(row) && Object.isFrozen(row.from) && Object.isFrozen(row.to.offset)), true)
+  f.unchanged(before); operation.apply(); placed(pc, f.b, [65, 3]); placed(npc, f.b, [65, 4]); operation.rollback(); f.unchanged(before)
+})
+
+test('an explicit same-pose party request remains an operation while checkpoint restore bypass is explicit', () => {
+  const f = fixture(), pc = f.add('0', 'Pc', [2, 2]), rows: Row[] = [{entity: pc, destination: f.a.map, position: [2, 2]}], before = f.snapshot(),
+    ordinary = prepare(rows), overlap = prepare(rows, 'validated-overlap'), checkpoint = prepare(rows, 'validated-overlap', undefined, 'restore')
+  assert.equal(ordinary.movementOperations.length, 1)
+  assert.equal(overlap.movementOperations.length, 1, 'collision policy is not checkpoint intent')
+  assert.deepEqual(ordinary.movementOperations[0].from.location, ordinary.movementOperations[0].to.location)
+  assert.deepEqual(checkpoint.movementOperations, []); assert.equal(Object.isFrozen(checkpoint.movementOperations), true)
+  checkpoint.apply(); checkpoint.rollback(); f.unchanged(before)
+  assert.throws(() => prepare(rows, 'distinct', undefined, 'unknown' as 'live'), /operation mode/)
+})
+
+test('party plans bind the physical offset component even when the source offset is supplied by AI', () => {
+  const f = fixture(), pc = f.add('0', 'Pc', [2, 2]), operation = prepare([{entity: pc, destination: f.b.map, position: [65, 3], sourceOffset: [4, -2]}]),
+    original = pc.base.offset
+  pc.base.offset = {x: 0, y: 0} as typeof pc.base.offset
+  assert.throws(operation.apply, /state changed/)
+  assert.equal(pc.map === f.a.map, true); assert.deepEqual([pc.base.location.x, pc.base.location.y], [2, 2])
+  pc.base.offset = original
+  assert.throws(() => prepare([{entity: pc, destination: f.b.map, position: [65, 3], sourceOffset: [0, 0x80000000]}]), /source offset/)
 })
 
 test('same-map PC/NPC swaps remove every origin first and preserve exact sector registry references', () => {
@@ -344,4 +381,27 @@ test('invalid batch sizes, fractional points and unavailable geometry have no ef
   f.b.map.getTile = (x, y) => x === 128 ? getTile(127, y) : getTile(x, y)
   assert.throws(() => prepare([{ entity: npc, destination: f.b.map, position: [128, 3] }]), /geometry/)
   f.unchanged(before)
+})
+
+
+test('genuine party physical phase metadata preserves selected rows through apply undo and counterfeit refusal',()=>{
+ const f=fixture(),actor=f.add('phase','Npc',[63,1]),before=f.snapshot(),input:Row={entity:actor,destination:f.a.map,position:[64,2]},operation=prepare([input]),image=readPhysical(operation),row=image.rows[0]!
+ assert.equal(image.phase,'prepared');assert.equal(image.rows.length,1);assert.equal(row.entity===actor,true);assert.equal(row.source===f.a.map,true);assert.equal(row.destination===f.a.map,true)
+ assert.deepEqual(row.origin,[63,1]);assert.deepEqual(row.position,[64,2]);assert.equal(Object.isFrozen(image)&&Object.isFrozen(image.rows)&&Object.isFrozen(row),true)
+ input.position[0]=70;f.unchanged(before)
+ let calls=0;const forged=new Proxy({}, {get(){calls++;throw new Error('supplier')},getPrototypeOf(){calls++;throw new Error('supplier')}})
+ for(const value of [{},{...operation},Object.create(operation),forged])assert.throws(()=>readPhysical(value as typeof operation),/Genuine prepared party physical producer/)
+ assert.equal(calls,0)
+ operation.preflightApply();operation.apply();assert.equal(readPhysical(operation).phase,'applied');assert.equal(readPhysical(operation).rows===image.rows,true);placed(actor,f.a,[64,2])
+ assert.equal(image.phase,'prepared','earlier snapshot is immutable DATA, not a mutable phase capability')
+ const point=actor.base.location,x=Object.getOwnPropertyDescriptor(point,'x')!;Object.defineProperty(point,'x',{...x,value:65})
+ assert.throws(()=>readPhysical(operation),/physical placement DATA differs/);Object.defineProperty(point,'x',x)
+ operation.preflightRollback();operation.rollback();assert.equal(readPhysical(operation).phase,'rolled-back');f.unchanged(before)
+ assert.throws(()=>operation.apply(),/already been used/)
+})
+
+test('party physical phase metadata reports failed before-world apply without inventing a successful pose',()=>{
+ const f=fixture(),actor=f.add('failed-phase','Npc',[2,2]),before=f.snapshot(),operation=prepare([{entity:actor,destination:f.a.map,position:[3,2]}]),type=Object.getOwnPropertyDescriptor(actor.base,'type')!
+ Object.defineProperty(actor.base,'type',{...type,value:'Pc'});assert.throws(()=>operation.apply(),/state changed/);Object.defineProperty(actor.base,'type',type)
+ const image=readPhysical(operation);assert.equal(image.phase,'failed');assert.deepEqual(image.rows[0]!.origin,[2,2]);assert.deepEqual(image.rows[0]!.position,[3,2]);f.unchanged(before)
 })

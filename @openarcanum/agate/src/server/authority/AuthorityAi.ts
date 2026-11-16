@@ -1,5 +1,12 @@
+import {readOwnedRegistryGenerationMetadata,readOwnedRegistryProperty} from '../../shared/entity/OwnedRegistryGeneration'
+import {createAuthorityRawPlanningData as planningRawCreate,readAuthorityRawPlanningOwn as planningRawOwn,
+  readAuthorityRawPlanningField as planningRawField,readAuthorityRawPlanningArray as planningRawArray,
+  readAuthorityRawPlanningMap as planningRawMap,assertAuthorityRawPlanningData as planningRawAssert,
+  disposeAuthorityRawPlanningData as planningRawDispose,type AuthorityRawPlanningData as PlanningRaw} from './AuthorityRawPlanningData'
 import Location from '../../shared/Location'
 import type Entity from '../../shared/entity/Entity'
+import Manager from '../../shared/entity/Manager'
+import {types as activityTypes} from 'node:util'
 import type { StagedOriginalNpcCopy } from './OriginalNpcCopyEcs'
 import { authorityEntities, sameAuthorityWorld } from './AuthorityWorldScope'
 import { compileBehaviorTree, createTreeMemory, tickBehaviorTree, abortBehaviorTree, validateTreeMemory,
@@ -8,7 +15,13 @@ import { compileBehaviorTree, createTreeMemory, tickBehaviorTree, abortBehaviorT
 import { exactKeys, integer, validPosition, position, samePosition, type AuthorityMap, type AuthorityEntity,
   failure, type Outcome, type Position, type Transaction, type AuthorityTile, type AiDoorNavigation, type AiDoorTarget } from './AuthorityTypes'
 import { prepareOwnWrites, type GoldOwnershipUniverse } from './InventoryOwnership'
+import type InventoryOwnership from './InventoryOwnership'
 import AuthorityItemBirths, { type OriginalItemBirthSourceMember } from './AuthorityItemBirths'
+import AuthorityContainerBirths, { assertAuthorityContainerBirths, type OriginalContainerBirthSourceMember } from './AuthorityContainerBirths'
+import type AuthorityBloodBirths from './AuthorityBloodBirths'
+import {assertAuthorityBloodRestoreBindings,readAuthorityBloodReferenceMember,type AuthorityBloodBirthRestore} from './AuthorityBloodBirths'
+import type AuthorityProjectileBirths from './AuthorityProjectileBirths'
+import { assertAuthorityProjectileRestoreBindings, readAuthorityProjectileReferenceMember, type AuthorityProjectileBirthRestore } from './AuthorityProjectileBirths'
 import { findAiDoorPath } from './AiDoorPath'
 import { hasTileLineOfSight } from '../../shared/ai/LineOfSight'
 import type { PartySnapshot, PartyMemberState } from './PartyMembership'
@@ -20,9 +33,77 @@ export type { OriginalFollowerOrder } from './OriginalFollowerPolicy'
 import { createOriginalLocomotionState, validateOriginalLocomotionProfile, validateOriginalLocomotionState, startOriginalLocomotion,
   stopOriginalLocomotion, finishOriginalLocomotion, advanceOriginalLocomotionFrame, originalLocomotionPose, originalLocomotionFrameDurationMs,
   ORIGINAL_ART_DIRECTIONS, type OriginalLocomotionProfile, type OriginalDirection } from '../../shared/ai/OriginalLocomotion'
+import {copyAuthoritySpatialMove, type AuthoritySpatialMove, type PrepareAuthoritySpatialMoves} from './AuthoritySpatialOperations'
 
 interface PerceptionProfile { targetIds: string[]; range: number; senseGameMs: number; lastSeenGameMs: number; investigateWaitGameMs: number }
 interface Sighting { targetId: string; position: Position; seenAtMs: number; expiresAtMs: number; generation: number }
+
+declare const activityBrand: unique symbol
+/** Read-only observation, not a native danger mode or permission to run a goal. */
+export interface AuthorityAiActivity {readonly profile: 'authority-ai-activity-v1'; readonly [activityBrand]: true}
+export interface AuthorityAiActivityReading {
+  readonly managed: boolean; readonly clockMs: number; readonly location: Readonly<Position>
+  readonly home: Readonly<Position> | null; readonly leash: number | null; readonly combatTargetId: string | null
+  readonly movement: Readonly<{from: Readonly<Position>; to: Readonly<Position>; startedAtMs: number}> | null
+  readonly pendingDoor: boolean
+  readonly selection: Readonly<{intentId: string; targetKey: string; target: Readonly<Position>}> | null
+  readonly order: CompanionOrderKind | null; readonly visible: boolean
+  readonly lastSeen: Readonly<{targetId: string; position: Readonly<Position>; seenAtMs: number; expiresAtMs: number}> | null
+  readonly fault: string | null; readonly originalFollowActive: boolean
+}
+const activityCapturers = new WeakMap<AuthorityAi, (actor: AuthorityEntity) => AuthorityAiActivity>()
+const activityReaders = new WeakMap<AuthorityAiActivity, {readonly owner: WeakRef<AuthorityAi>; readonly read: () => AuthorityAiActivityReading}>()
+const activityAdmissions = new WeakMap<AuthorityAi, WeakMap<AuthorityEntity, () => void>>()
+const captureActivityAllocation = Manager.prototype.captureEntityAllocation
+const activityDocumentIdentity = Manager.prototype.sourceDocumentIdentity
+function activityAdmission(manager: Manager, actor: AuthorityEntity): () => void {
+  const components = (entity: AuthorityEntity): readonly (object | undefined)[] => [entity.base, entity.npc, entity.critter, entity.visual, entity.spell,
+    (entity as unknown as Entity).prototype, ...[entity.base, entity.npc, entity.critter, entity.visual, entity.spell].map(value => value && Reflect.get(value, '_prototype') as object | undefined)]
+  const lease = captureActivityAllocation.call(manager, actor as unknown as Entity), owner = new WeakRef(manager), target = new WeakRef(actor),
+    prototype = actor.base.prototype, canonical = manager.prototypes.get(String(prototype)), source = activityDocumentIdentity.call(manager, actor as unknown as Entity),
+    refs = components(actor).map(value => value && new WeakRef(value)),
+    canonicalRef = canonical && new WeakRef(canonical)
+  return () => {
+    const current = target.deref(), live = owner.deref()
+    if (!live || !current || !lease.isCurrent() || current.base.prototype !== prototype || live.prototypes.get(String(prototype)) !== canonicalRef?.deref() ||
+      components(current).some((value, index) => value !== refs[index]?.deref()) ||
+      activityDocumentIdentity.call(live, current as unknown as Entity) !== source) invalid('AI activity admitted allocation/components changed')
+  }
+}
+/** Profiles/brains are bounded plain saved data. Never let JSON silently turn
+ * an injected Map/Set into {}, or invoke an accessor while fencing a receipt. */
+function activityFingerprint(input: unknown): string {
+  let nodes = 0
+  const visit = (value: unknown, depth: number): unknown => {
+    if (++nodes > 65536 || depth > 32) invalid('activity state exceeds its data bound')
+    if (value === undefined) return ['undefined']
+    if (value === null || typeof value === 'string' || typeof value === 'boolean') return value
+    if (typeof value === 'number' && Number.isFinite(value)) return value
+    if (!value || typeof value !== 'object' || activityTypes.isProxy(value)) invalid('activity state is not plain saved data')
+    const array = Array.isArray(value), proto = Object.getPrototypeOf(value)
+    if (array ? proto !== Array.prototype : proto !== Object.prototype && proto !== null) invalid('activity state contains non-plain storage')
+    const descriptors = Object.getOwnPropertyDescriptors(value), keys = Reflect.ownKeys(descriptors)
+    if (keys.some(key => typeof key !== 'string') || keys.some(key => !Object.hasOwn(descriptors[key as string]!, 'value'))) invalid('activity state contains an accessor or symbol')
+    if (array) {
+      const length = descriptors.length!.value as number
+      if (!Number.isSafeInteger(length) || length < 0 || length > 65536 || keys.length !== length + 1) invalid('activity state contains a sparse or oversized array')
+      return ['array', Array.from({length}, (_, index) => {const entry = descriptors[String(index)]; if (!entry) invalid('activity state contains an array hole'); return visit(entry.value, depth + 1)})]
+    }
+    return ['object', keys.map(key => [key, visit(descriptors[key as string]!.value, depth + 1)])]
+  }
+  return JSON.stringify(visit(input, 0))
+}
+export function captureAuthorityAiActivity(owner: AuthorityAi, actor: AuthorityEntity): AuthorityAiActivity {
+  const capture = activityCapturers.get(owner)
+  if (!capture) invalid('genuine AI activity owner required')
+  return capture(actor)
+}
+/** Every read rechecks the original receipt; a copied DTO cannot grant facts. */
+export function readAuthorityAiActivity(receipt: AuthorityAiActivity, expectedOwner?: AuthorityAi): AuthorityAiActivityReading {
+  const row = activityReaders.get(receipt)
+  if (!row || expectedOwner !== undefined && row.owner.deref() !== expectedOwner) invalid('genuine same-owner AI activity receipt required')
+  return row.read()
+}
 
 interface Profile {
   id: string; objectId: string; home: Position; waypoints: Position[]; stepGameMs: number;
@@ -78,11 +159,13 @@ export interface AuthorityAiWorldSnapshot { version: 2; maps: { mapId: string; s
 /** Canonical source identities and public poses only, without party state. */
 export interface ManagedNpcPlacement { readonly id: string; readonly mapId: string; readonly location: Position }
 export interface PreparedFollowerBindings extends Transaction {
+  readonly movementOperations: readonly AuthoritySpatialMove[]
   readonly before: readonly DynamicFollowerBinding[]
   readonly candidate: readonly DynamicFollowerBinding[]
   readonly changed: boolean
 }
 export interface PreparedFollowerTransfer extends Transaction {
+  readonly movementOperations: readonly AuthoritySpatialMove[]
   readonly objectId: string
   readonly entityId: string
   readonly sourceHome: Readonly<Position>
@@ -101,11 +184,12 @@ export interface FollowerTransferResult {
   readonly sourceLocation: Readonly<Position>
   readonly destination: Readonly<Position>
 }
-export interface PreparedFollowerTransferBatch extends Transaction { readonly transfers: readonly FollowerTransferResult[] }
+export interface PreparedFollowerTransferBatch extends Transaction { readonly transfers: readonly FollowerTransferResult[]; readonly movementOperations: readonly AuthoritySpatialMove[] }
 interface DynamicFollower { readonly definition: DynamicFollowerDefinition; readonly entity: AuthorityEntity; readonly homeMap: AuthorityMap }
-export interface AiRestoreMetadata { positions: ReadonlyMap<string, Position>; reservations: readonly Position[]; segments: readonly { id: string; from: Position; to: Position }[]; pendingDoors: readonly { id: string; location: Position; actorId: string }[] }
-export interface PreparedAiRestore extends Transaction, AiRestoreMetadata {}
+export interface AiRestoreMetadata { positions: ReadonlyMap<string, Position>; readonly screenOffsets?: ReadonlyMap<string, readonly [number, number]>; reservations: readonly Position[]; segments: readonly { id: string; from: Position; to: Position }[]; pendingDoors: readonly { id: string; location: Position; actorId: string }[] }
+export interface PreparedAiRestore extends Transaction, AiRestoreMetadata {readonly movementOperations: readonly AuthoritySpatialMove[]}
 export interface PreparedWorldAiRestore extends Transaction {
+  readonly movementOperations: readonly AuthoritySpatialMove[]
   readonly byMap: ReadonlyMap<string, AiRestoreMetadata>
   readonly dynamicPlacements: readonly ManagedNpcPlacement[]
 }
@@ -126,7 +210,7 @@ const generatedRegistries = new WeakMap<ReviewedGeneratedAiRegistry, GeneratedRe
 /** Capture reviewed staged/retained graph lineage. All structural admission
  * checks run before invoking the captured source callbacks during preparation. */
 export function reviewGeneratedAiRegistry(entityRegistry: ReadonlyMap<string, Entity>, graphs: readonly Pick<StagedOriginalNpcCopy, 'objects' | 'assertLineage'>[]): ReviewedGeneratedAiRegistry {
-  if (!(entityRegistry instanceof Map) || !Array.isArray(graphs) || graphs.length > 4096) invalid('generated registry capability')
+  if (!(entityRegistry instanceof Map)&&readOwnedRegistryGenerationMetadata(entityRegistry)===null || !Array.isArray(graphs) || graphs.length > 4096) invalid('generated registry capability')
   const kinds = ['Npc', 'Armor', 'Weapon', 'Food', 'Food', 'Scroll', 'Scroll', 'Ammo'], prototypes = [17139, 8159, 6117, 10079, 10079, 11079, 11106, 7058]
   const members: GeneratedRegistryProof['members'][number][] = [], captured: GeneratedRegistryProof['graphs'][number][] = [], seen = new Set<string>()
   for (const graph of graphs) {
@@ -166,7 +250,7 @@ function checkItemSourceService(service: AuthorityItemBirths): void {
 }
 export function reviewItemAiRegistry(entityRegistry: ReadonlyMap<string, Entity>, service: AuthorityItemBirths, universe: GoldOwnershipUniverse): ReviewedItemAiRegistry {
   checkItemSourceService(service)
-  if (!(entityRegistry instanceof Map) || !universe || !universe.nativeItems || typeof universe.nativeItems !== 'object') invalid('item registry source capability')
+  if (!(entityRegistry instanceof Map)&&readOwnedRegistryGenerationMetadata(entityRegistry)===null || !universe || !universe.nativeItems || typeof universe.nativeItems !== 'object') invalid('item registry source capability')
   service.assertSourceRegistry(universe, entityRegistry)
   const entries = [...entityRegistry], members: ItemRegistryProof['members'][number][] = []
   for (const [id, entity] of entries) {
@@ -174,13 +258,130 @@ export function reviewItemAiRegistry(entityRegistry: ReadonlyMap<string, Entity>
     if (!source) continue
     source.assertCurrent()
     if (entity.id !== id || entity.sourcePath !== id || source.declaration.id !== id || source.declaration.type !== entity.base.type ||
-      source.declaration.prototypeId !== entity.base.prototype || source.template.type !== entity.base.type || !['Food', 'Written', 'Generic'].includes(entity.base.type)) invalid('item registry source member identity/type')
+      source.declaration.prototypeId !== entity.base.prototype || source.template.type !== entity.base.type || !['Food', 'Written', 'Generic', 'Ammo'].includes(entity.base.type)) invalid('item registry source member identity/type')
     members.push({ entity, id, type: entity.base.type, prototype: entity.base.prototype, source })
   }
   if (entityRegistry.size !== entries.length || [...entityRegistry].some(([id, entity], index) => id !== entries[index]![0] || entity !== entries[index]![1])) invalid('item registry changed during source review')
   checkItemSourceService(service); service.assertSourceRegistry(universe, entityRegistry)
   const capability = Object.freeze({ entityRegistry }) as unknown as ReviewedItemAiRegistry
   itemRegistries.set(capability, { service, universe, registry: entityRegistry, entries, members })
+  return capability
+}
+declare const containerRegistryBrand: unique symbol
+/** Retained native owner membership only. This capability supplies no brain,
+ * follower, copied-NPC, ItemRecord, inventory UI or destruction permission. */
+export interface ReviewedContainerAiRegistry {
+  readonly entityRegistry: ReadonlyMap<string, Entity>
+  readonly [containerRegistryBrand]: true
+}
+interface ContainerRegistryProof {
+  readonly service: AuthorityContainerBirths
+  readonly ownership: InventoryOwnership
+  readonly universe: GoldOwnershipUniverse
+  readonly registry: ReadonlyMap<string, Entity>
+  readonly entries: readonly (readonly [string, Entity])[]
+  readonly members: readonly { readonly entity: Entity; readonly id: string; readonly type: string; readonly prototype: number; readonly source: OriginalContainerBirthSourceMember }[]
+}
+const containerRegistries = new WeakMap<ReviewedContainerAiRegistry, ContainerRegistryProof>()
+function checkContainerSourceService(service: AuthorityContainerBirths, ownership: InventoryOwnership): void {
+  try { assertAuthorityContainerBirths(service, ownership) }
+  catch { invalid('Container registry requires the exact source service and ownership') }
+}
+export function reviewContainerAiRegistry(entityRegistry: ReadonlyMap<string, Entity>, service: AuthorityContainerBirths,
+  ownership: InventoryOwnership, universe: GoldOwnershipUniverse): ReviewedContainerAiRegistry {
+  checkContainerSourceService(service, ownership)
+  if (!(entityRegistry instanceof Map)&&readOwnedRegistryGenerationMetadata(entityRegistry)===null || !universe || !universe.nativeOwners || typeof universe.nativeOwners !== 'object') invalid('Container registry source capability')
+  service.assertSourceRegistry(universe, entityRegistry)
+  const entries = [...entityRegistry], members: ContainerRegistryProof['members'][number][] = []
+  for (const [id, entity] of entries) {
+    const source = service.sourceMember(entity as unknown as AuthorityEntity, universe)
+    if (!source) continue
+    source.assertCurrent()
+    if (!entity.base || !entity.map || entity.id !== id || entity.sourcePath !== id || source.declaration.id !== id ||
+      source.declaration.type !== entity.base.type || source.declaration.prototypeId !== entity.base.prototype || source.template.type !== entity.base.type ||
+      source.template.prototypeId !== entity.base.prototype || entity.base.type !== 'Container') invalid('Container registry source member identity/type')
+    members.push({ entity, id, type: entity.base.type, prototype: entity.base.prototype, source })
+  }
+  if (entityRegistry.size !== entries.length || [...entityRegistry].some(([id, entity], index) => id !== entries[index]![0] || entity !== entries[index]![1])) invalid('Container registry changed during source review')
+  checkContainerSourceService(service, ownership); service.assertSourceRegistry(universe, entityRegistry)
+  const capability = Object.freeze({ entityRegistry }) as unknown as ReviewedContainerAiRegistry
+  containerRegistries.set(capability, { service, ownership, universe, registry: entityRegistry, entries, members })
+  return capability
+}
+declare const projectileRegistryBrand: unique symbol
+/** Actual body-factory restore membership only. A projectile never receives
+ * an AI brain, inventory permission or permission to invent another body. */
+export interface ReviewedProjectileAiRegistry {
+  readonly entityRegistry: ReadonlyMap<string, Entity>
+  readonly [projectileRegistryBrand]: true
+}
+interface ProjectileRegistryProof {
+  readonly owner: AuthorityProjectileBirths
+  readonly restore: AuthorityProjectileBirthRestore
+  readonly manager: Manager
+  readonly maps: ReadonlyMap<string, AuthorityMap>
+  readonly registry: ReadonlyMap<string, Entity>
+  readonly entries: readonly (readonly [string, Entity])[]
+  readonly members: readonly { readonly entity: Entity; readonly id: string; readonly type: string; readonly prototype: number;
+    readonly source: NonNullable<ReturnType<typeof readAuthorityProjectileReferenceMember>> }[]
+}
+const projectileRegistries = new WeakMap<ReviewedProjectileAiRegistry, ProjectileRegistryProof>()
+export function reviewProjectileAiRegistry(entityRegistry: ReadonlyMap<string, Entity>, owner: AuthorityProjectileBirths,
+  restore: AuthorityProjectileBirthRestore, manager: Manager, maps: ReadonlyMap<string, AuthorityMap>): ReviewedProjectileAiRegistry {
+  // Authenticate the private factory/restore/registration tuple before any
+  // supplied registry or entity is inspected. Defining routes resist shadows.
+  assertAuthorityProjectileRestoreBindings(owner, restore, manager, entityRegistry)
+  const entries = [...entityRegistry], members: ProjectileRegistryProof['members'][number][] = []
+  for (const [id, entity] of entries) {
+    const source = readAuthorityProjectileReferenceMember(owner, entity as unknown as AuthorityEntity, manager, maps, restore, entityRegistry)
+    if (!source) continue
+    source.assertCurrent()
+    if (entity.id !== id || entity.sourcePath !== id || source.declaration.id !== id || entity.base.type !== 'Projectile' ||
+      entity.base.prototype !== source.declaration.prototypeId || source.declaration.prototypeId !== 5048 || source.declaration.basicPrototypeId !== 5028) invalid('projectile registry source member identity/type')
+    members.push({entity, id, type: entity.base.type, prototype: entity.base.prototype, source})
+  }
+  if (entityRegistry.size !== entries.length || [...entityRegistry].some(([id, entity], index) => id !== entries[index]![0] || entity !== entries[index]![1])) invalid('projectile registry changed during source review')
+  assertAuthorityProjectileRestoreBindings(owner, restore, manager, entityRegistry)
+  const capability = Object.freeze({entityRegistry}) as unknown as ReviewedProjectileAiRegistry
+  projectileRegistries.set(capability, {owner, restore, manager, maps, registry: entityRegistry, entries, members})
+  return capability
+}
+declare const bloodRegistryBrand: unique symbol
+/** Actual body-factory restore membership only. A blood never receives
+ * an AI brain, inventory permission or permission to invent another body. */
+export interface ReviewedBloodAiRegistry {
+  readonly entityRegistry: ReadonlyMap<string, Entity>
+  readonly [bloodRegistryBrand]: true
+}
+interface BloodRegistryProof {
+  readonly owner: AuthorityBloodBirths
+  readonly restore: AuthorityBloodBirthRestore
+  readonly manager: Manager
+  readonly maps: ReadonlyMap<string, AuthorityMap>
+  readonly registry: ReadonlyMap<string, Entity>
+  readonly entries: readonly (readonly [string, Entity])[]
+  readonly members: readonly { readonly entity: Entity; readonly id: string; readonly type: string; readonly prototype: number;
+    readonly source: NonNullable<ReturnType<typeof readAuthorityBloodReferenceMember>> }[]
+}
+const bloodRegistries = new WeakMap<ReviewedBloodAiRegistry, BloodRegistryProof>()
+export function reviewBloodAiRegistry(entityRegistry: ReadonlyMap<string, Entity>, owner: AuthorityBloodBirths,
+  restore: AuthorityBloodBirthRestore, manager: Manager, maps: ReadonlyMap<string, AuthorityMap>): ReviewedBloodAiRegistry {
+  // Authenticate the private factory/restore/registration tuple before any
+  // supplied registry or entity is inspected. Defining routes resist shadows.
+  assertAuthorityBloodRestoreBindings(owner, restore, manager, entityRegistry)
+  const entries = [...entityRegistry], members: BloodRegistryProof['members'][number][] = []
+  for (const [id, entity] of entries) {
+    const source = readAuthorityBloodReferenceMember(owner, entity as unknown as AuthorityEntity, manager, maps, restore, entityRegistry)
+    if (!source) continue
+    source.assertCurrent()
+    if (entity.id !== id || entity.sourcePath !== id || source.declaration.id !== id || entity.base.type !== 'Scenery' ||
+      entity.base.prototype !== source.declaration.prototypeId || source.declaration.prototypeId !== 4048 || source.declaration.basicPrototypeId !== 4028) invalid('blood registry source member identity/type')
+    members.push({entity, id, type: entity.base.type, prototype: entity.base.prototype, source})
+  }
+  if (entityRegistry.size !== entries.length || [...entityRegistry].some(([id, entity], index) => id !== entries[index]![0] || entity !== entries[index]![1])) invalid('blood registry changed during source review')
+  assertAuthorityBloodRestoreBindings(owner, restore, manager, entityRegistry)
+  const capability = Object.freeze({entityRegistry}) as unknown as ReviewedBloodAiRegistry
+  bloodRegistries.set(capability, {owner, restore, manager, maps, registry: entityRegistry, entries, members})
   return capability
 }
 interface Facts { returning: boolean; distanceHome: number; ready: boolean; order: CompanionOrderKind; leaderAvailable: boolean; distanceLeader: number; investigation: boolean; fighting: boolean }
@@ -212,6 +413,15 @@ const definitionKey = (definition: DynamicFollowerDefinition) => JSON.stringify(
   definition.label, definition.policy === 'original-follow-v1' ? definition.locomotion : definition.followDistance, definition.commandRange,
   definition.stepGameMs, definition.thinkGameMs, definition.switchMargin, definition.minCommitGameMs])
 const sorted = <T>(values: Iterable<readonly [string, T]>): Map<string, T> => new Map([...values].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
+function spatialFailureText(error: unknown): string {
+  const pending = [error], messages: string[] = []
+  for (let index = 0; index < pending.length && index < 8; index++) {
+    const current = pending[index]
+    messages.push(current instanceof Error ? current.message : String(current))
+    if (current instanceof AggregateError) pending.push(...current.errors.slice(0, 8))
+  }
+  return messages.join('; ').slice(0, 4096)
+}
 
 function trees(profile: Profile): ReadonlyMap<string, Tree> {
   const movement = (id: string) => ({ kind: 'action' as const, id,
@@ -237,7 +447,35 @@ function trees(profile: Profile): ReadonlyMap<string, Tree> {
 
 /** Opt-in, server-owned autonomy. Utility chooses the intent; trees execute it through
  * bounded navigation tasks. No legacy ECS AI, wall clock, client decisions or random ties. */
+
+/** Committed scalar offset supplement; no AI intent, step or source grant. */
+export interface AuthorityAiPlanningOffsets {
+  readonly profile:'authority-ai-planning-offsets-v1'
+  readonly rows:readonly Readonly<{actor:WeakRef<AuthorityEntity>;offset:readonly[number,number]|null;currentAid:null}>[]
+  dispose():void
+}
+interface PlanningOffsets {
+  readonly owner:WeakRef<AuthorityAi>;readonly map:WeakRef<AuthorityMap>;readonly raw:PlanningRaw;readonly caps:WeakRef<Set<object>>
+}
+const planningOffsets=new WeakMap<AuthorityAiPlanningOffsets,PlanningOffsets>(),planningGet=WeakMap.prototype.get,
+  planningSet=WeakMap.prototype.set,planningDelete=WeakMap.prototype.delete,planningDeref=WeakRef.prototype.deref,
+  planningAdd=Set.prototype.add,planningHas=Set.prototype.has,planningRemove=Set.prototype.delete,planningEach=Set.prototype.forEach,
+  planningMapGet=Map.prototype.get,planningDescriptor=Object.getOwnPropertyDescriptor,
+  planningPrototype=Object.getPrototypeOf,planningKeys=Reflect.ownKeys,planningIsProxy=activityTypes.isProxy
+function planningLive<T extends object>(value:WeakRef<T>):T|undefined {return planningDeref.call(value) as T|undefined}
+function planningCheck(value:unknown,detail:string):asserts value {if(!value)invalid('planning offsets: '+detail)}
+function releasePlanningOffsets(cap:AuthorityAiPlanningOffsets):void {
+  const state=planningGet.call(planningOffsets,cap) as PlanningOffsets|undefined;if(!state)return
+  planningDelete.call(planningOffsets,cap);planningRawDispose(state.raw)
+  const caps=planningLive(state.caps);if(caps)planningRemove.call(caps,cap)
+}
+function planningOffsetsCap(rows:AuthorityAiPlanningOffsets['rows']):AuthorityAiPlanningOffsets {
+  const cap:AuthorityAiPlanningOffsets=Object.freeze({profile:'authority-ai-planning-offsets-v1',rows,dispose(){releasePlanningOffsets(cap)}});return cap
+}
+
 export default class AuthorityAi {
+  #planningMap:AuthorityMap|null=null
+  #planningCaps=new Set<object>()
   private agents = new Map<string, Agent>()
   private clockMs = 0
   private disposed = false
@@ -246,10 +484,14 @@ export default class AuthorityAi {
   private dynamicBindings = new Map<string, DynamicFollowerBinding>()
   private readonly leaders: ReadonlyMap<string, AuthorityEntity>
   private readonly reviewedBindings: ReadonlyMap<string, string>
+  private readonly movementPlans = new WeakMap<Brain, AuthoritySpatialMove[]>()
+  private readonly retainedSpatialFailures = new WeakMap<object, Brain>()
   constructor(private readonly map: AuthorityMap, rules: unknown, leaders: ReadonlyMap<string, AuthorityEntity> = new Map(),
     private readonly isOpaque?: (x: number, y: number) => boolean, private readonly navigation?: AiDoorNavigation, reviewedBindings: ReadonlyMap<string, string> = new Map(),
     private readonly combat?: AiCombatActions, dynamicFollowers: readonly DynamicFollowerDefinition[] = [],
-    private readonly originalFollowerServices?: OriginalFollowerServices) {
+    private readonly originalFollowerServices?: OriginalFollowerServices,
+    private readonly onTileArrival?: (entity: AuthorityEntity, location: readonly [number, number]) => boolean,
+    private readonly prepareMovement?: PrepareAuthoritySpatialMoves) {
     this.leaders = new Map(leaders)
     this.reviewedBindings = new Map(reviewedBindings)
     for (const [objectId, profileId] of this.reviewedBindings) if (typeof objectId !== 'string' || !objectId.length ||
@@ -348,6 +590,119 @@ export default class AuthorityAi {
     for (const entity of objects.values()) if (entity.map === map && entity.npc?.aiProfile && !this.agents.has(entity.sourcePath)) invalid('unbound profile object')
     for (const [id, profileId] of this.reviewedBindings) if (this.agents.get(id)?.profile.id !== profileId) invalid('unbound reviewed profile')
     this.agents = new Map([...this.agents].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
+    const admissions = new WeakMap<AuthorityEntity, () => void>(), manager = map.entityManager as unknown
+    if (manager instanceof Manager) for (const actor of new Set([...this.agents.values()].map(agent => agent.entity).concat([...this.dynamicCatalog.values()].map(row => row.entity)))) {
+      admissions.set(actor, activityAdmission(manager, actor))
+    }
+    activityAdmissions.set(this, admissions)
+    const owner = new WeakRef(this), capture = AuthorityAi.prototype.captureActivity
+    activityCapturers.set(this, actor => {const live = owner.deref(); if (!live) invalid('AI activity owner expired'); return capture.call(live, actor)})
+    this.#planningMap=map
+  }
+
+  /** Read exactly originalScreenOffset's data path, without dispatching that
+   * method or any getter/provider. Server's genuine retained-map capsule is
+   * still required to authenticate this owner and actual service absence. */
+  capturePlanningOffsets(expectedMap:AuthorityMap,actors:readonly WeakRef<AuthorityEntity>[]):AuthorityAiPlanningOffsets {
+    planningCheck(this.#planningMap!==null&&this.#planningMap===expectedMap,'another or disposed world owner')
+    planningCheck(Array.isArray(actors)&&!planningIsProxy(actors)&&planningPrototype(actors)===Array.prototype&&
+      planningKeys(actors).length===actors.length+1&&actors.length<=65536,'bounded dense weak actor roster required')
+    const raw=planningRawCreate()
+    try{
+      planningCheck(planningRawOwn(raw,this,'map')===expectedMap&&planningRawOwn(raw,this,'disposed')===false,'AI map/lifetime DATA changed')
+      const agents=planningRawOwn(raw,this,'agents')
+      planningCheck(agents instanceof Map&&!planningIsProxy(agents)&&planningPrototype(agents)===Map.prototype&&planningRawField(raw,agents,'get')===planningMapGet,'actual ordinary AI agent Map required')
+      planningRawMap(raw,agents)
+      const rows:AuthorityAiPlanningOffsets['rows'][number][]=[],seen=new Set<AuthorityEntity>()
+      for(let index=0;index<actors.length;index++){
+        const cell=planningDescriptor(actors,String(index));planningCheck(cell&&Object.hasOwn(cell,'value'),'own weak actor DATA required')
+        const actor=planningLive(cell.value as WeakRef<AuthorityEntity>)
+        planningCheck(actor&&typeof actor==='object'&&!planningIsProxy(actor)&&!planningHas.call(seen,actor),'live unique actor required');planningAdd.call(seen,actor)
+        const sourcePath=planningRawOwn(raw,actor,'sourcePath')
+        planningCheck(typeof sourcePath==='string'&&sourcePath.length>0&&sourcePath.length<=1024&&planningRawOwn(raw,actor,'map')===expectedMap,'actor source/world changed')
+        const agent=planningMapGet.call(agents,sourcePath) as Agent|undefined
+        let offset:readonly[number,number]|null=null
+        if(agent!==undefined){
+          planningCheck(agent&&typeof agent==='object'&&planningRawField(raw,agent,'entity')===actor,'AI source key belongs to another actor')
+          const brain=planningRawField(raw,agent,'brain');planningCheck(brain&&typeof brain==='object','AI brain DATA required')
+          const follow=planningRawField(raw,brain,'originalFollow')
+          if(follow!==null&&follow!==undefined){
+            planningCheck(typeof follow==='object','AI originalFollow DATA required');const locomotion=planningRawField(raw,follow,'locomotion')
+            if(locomotion!==null&&locomotion!==undefined){
+              planningCheck(typeof locomotion==='object','AI locomotion DATA required');const source=planningRawField(raw,locomotion,'screenOffset')
+              if(source!==null&&source!==undefined){const pair=planningRawArray(raw,source)
+                planningCheck(pair.length===2&&typeof pair[0]==='number'&&Number.isInteger(pair[0])&&pair[0]>=-0x80000000&&pair[0]<=0x7fffffff&&
+                  typeof pair[1]==='number'&&Number.isInteger(pair[1])&&pair[1]>=-0x80000000&&pair[1]<=0x7fffffff,'signed32 AI offset required')
+                offset=Object.freeze([pair[0],pair[1]]) as readonly[number,number]
+              }
+            }
+          }
+        }
+        rows.push(Object.freeze({actor:new WeakRef(actor),offset,currentAid:null}))
+      }
+      const cap=planningOffsetsCap(Object.freeze(rows))
+      planningSet.call(planningOffsets,cap,{owner:new WeakRef(this),map:new WeakRef(expectedMap),raw,caps:new WeakRef(this.#planningCaps)})
+      planningAdd.call(this.#planningCaps,cap);return cap
+    }catch(error){planningRawDispose(raw);throw error}
+  }
+  assertPlanningOffsets(cap:AuthorityAiPlanningOffsets,expectedMap:AuthorityMap):void {
+    const state=planningGet.call(planningOffsets,cap) as PlanningOffsets|undefined
+    planningCheck(state&&planningLive(state.owner)===this&&planningLive(state.map)===expectedMap&&this.#planningMap===expectedMap,'foreign or expired AI offset image')
+    planningRawAssert(state.raw)
+  }
+  #releasePlanningOffsets():void {planningEach.call(this.#planningCaps,(cap:object)=>releasePlanningOffsets(cap as AuthorityAiPlanningOffsets))}
+  private captureActivity(actor: AuthorityEntity): AuthorityAiActivity {
+    const manager = this.map.entityManager as unknown
+    if (this.disposed || !(manager instanceof Manager) || actor.map !== this.map || actor.base.type !== 'Npc') invalid('current genuine AI actor world required')
+    const lease = captureActivityAllocation.call(manager, actor as unknown as Entity), id = actor.id, sourcePath = actor.sourcePath,
+      prototype = actor.base.prototype, canonical = manager.prototypes.get(String(prototype)), agent = this.agents.get(sourcePath), boundProfile = actor.npc?.aiProfile, managed = !!agent,
+      // Runtime-born allocations need not have loader documents. Only the
+      // positive managed admission depends on that provenance; an unmanaged
+      // observation proves absence plus the current registered allocation.
+      source = managed ? activityDocumentIdentity.call(manager, actor as unknown as Entity) : null
+    const admission = activityAdmissions.get(this)?.get(actor)
+    if (!canonical || agent && (agent.entity !== actor || !this.registeredAgent(agent) || !admission)) invalid('AI activity allocation/profile differs')
+    if (!agent && (boundProfile !== undefined || this.reviewedBindings.has(sourcePath) || this.dynamicCatalog.has(sourcePath))) invalid('unmanaged AI activity has a declared profile')
+    if (agent) admission!()
+    const owner = new WeakRef(this), target = new WeakRef(actor), world = new WeakRef(this.map), managerRef = new WeakRef(manager), registry = new WeakRef(manager.entities),
+      canonicalRef = new WeakRef(canonical), base = new WeakRef(actor.base), npc = actor.npc && new WeakRef(actor.npc),
+      critter = actor.critter && new WeakRef(actor.critter), visual = actor.visual && new WeakRef(actor.visual), spell = actor.spell && new WeakRef(actor.spell),
+      entityPrototype = actor as unknown as Entity, alias = entityPrototype.prototype && new WeakRef(entityPrototype.prototype),
+      basePrototype = Reflect.get(actor.base, '_prototype') as object | undefined,
+      npcPrototype = actor.npc && Reflect.get(actor.npc, '_prototype') as object | undefined,
+      critterPrototype = actor.critter && Reflect.get(actor.critter, '_prototype') as object | undefined,
+      baseAlias = basePrototype && new WeakRef(basePrototype), npcAlias = npcPrototype && new WeakRef(npcPrototype), critterAlias = critterPrototype && new WeakRef(critterPrototype),
+      agents = new WeakRef(this.agents), selected = agent && new WeakRef(agent), brain = agent && new WeakRef(agent.brain),
+      revision = this.revision, clock = this.clockMs, pose = position(actor), signature = activityFingerprint(agent ? [agent.profile, agent.brain] : null)
+    const point = (p: Position): Readonly<Position> => Object.freeze([...p]) as unknown as Readonly<Position>
+    const b = agent?.brain, p = agent?.profile
+    const reading: AuthorityAiActivityReading = Object.freeze({managed: !!agent, clockMs: clock, location: point(pose),
+      home: p ? point(p.home) : null, leash: p?.leash ?? null, combatTargetId: p?.combat?.targetId ?? null,
+      movement: b?.movement ? Object.freeze({from: point(b.movement.from), to: point(b.movement.to), startedAtMs: b.movement.startedAtMs}) : null,
+      pendingDoor: !!b?.pendingDoor, selection: b?.selection ? Object.freeze({intentId: b.selection.intentId, targetKey: b.selection.targetKey, target: point(AuthorityAi.prototype.target.call(this, agent!, b))}) : null,
+      order: b?.order.kind ?? null, visible: b?.visible ?? false,
+      lastSeen: b?.lastSeen ? Object.freeze({targetId: b.lastSeen.targetId, position: point(b.lastSeen.position), seenAtMs: b.lastSeen.seenAtMs, expiresAtMs: b.lastSeen.expiresAtMs}) : null,
+      fault: b?.fault ?? null, originalFollowActive: !!b?.originalFollow?.active})
+    const review = (): AuthorityAiActivityReading => {
+      const live = owner.deref(), entity = target.deref(), map = world.deref(), manager = managerRef.deref()
+      if (!live || live.disposed || !entity || !map || !manager || live.map !== map || map.entityManager !== manager as unknown ||
+        manager.entities !== registry.deref() || !lease.isCurrent() || entity.id !== id || entity.sourcePath !== sourcePath || entity.map !== map ||
+        entity.base !== base.deref() || entity.npc !== npc?.deref() || entity.critter !== critter?.deref() || entity.visual !== visual?.deref() || entity.spell !== spell?.deref() ||
+        entity.base.type !== 'Npc' || entity.base.prototype !== prototype || entity.npc?.aiProfile !== boundProfile || manager.prototypes.get(String(prototype)) !== canonicalRef.deref() ||
+        (entity as unknown as Entity).prototype !== alias?.deref() || Reflect.get(entity.base, '_prototype') !== baseAlias?.deref() ||
+        entity.npc && Reflect.get(entity.npc, '_prototype') !== npcAlias?.deref() || entity.critter && Reflect.get(entity.critter, '_prototype') !== critterAlias?.deref() ||
+        managed && activityDocumentIdentity.call(manager, entity as unknown as Entity) !== source || !samePosition(position(entity), pose) ||
+        live.agents !== agents.deref() || live.revision !== revision || live.clockMs !== clock) invalid('AI activity receipt became stale')
+      const current = live.agents.get(sourcePath)
+      if (current !== selected?.deref() || current && (current.entity !== entity || current.brain !== brain?.deref() || !live.registeredAgent(current)) ||
+        activityFingerprint(current ? [current.profile, current.brain] : null) !== signature) invalid('AI activity state/profile changed')
+      if (!current && (entity.npc?.aiProfile !== undefined || live.reviewedBindings.has(sourcePath) || live.dynamicCatalog.has(sourcePath))) invalid('unmanaged AI activity acquired a profile')
+      if (current) admission!()
+      return reading
+    }
+    review()
+    const receipt = Object.freeze({profile: 'authority-ai-activity-v1'}) as AuthorityAiActivity
+    activityReaders.set(receipt, {owner, read: review}); return receipt
   }
   private inBounds(value: Position) { return value[0] >= 0 && value[1] >= 0 && value[0] < this.map.width * 64 && value[1] < this.map.height * 64 }
   private registeredLeader(id: string): AuthorityEntity | null {
@@ -515,6 +870,76 @@ export default class AuthorityAi {
   private cancelOriginal(value: OriginalFollowerState, resetPose = false): OriginalFollowerState {
     return { ...cancelOriginalFollowerState(value), locomotion: resetPose || value.locomotion!.mode !== null ? finishOriginalLocomotion(value.locomotion!) : stopOriginalLocomotion(value.locomotion!) }
   }
+  private brainOffset(actor: AuthorityEntity, brain: Brain): readonly [number, number] {
+    // Older owned AI adapters have no physical offset field. Their existing
+    // modern zero policy is plan data only; an admitted source journal must
+    // authenticate the real offset before applying any operation.
+    return brain.originalFollow?.locomotion?.screenOffset ?? [actor.base.offset?.x ?? 0, actor.base.offset?.y ?? 0]
+  }
+  private recordMovement(actor: AuthorityEntity, brain: Brain, location: readonly [number, number], offset: readonly [number, number],
+    reason: AuthoritySpatialMove['reason']): void {
+    let operations = this.movementPlans.get(brain)
+    if (!operations) {operations = []; this.movementPlans.set(brain, operations)}
+    operations.push(copyAuthoritySpatialMove({actor, from: {map: this.map, location: brain.location, offset: this.brainOffset(actor, brain)},
+      to: {map: this.map, location, offset}, reason}))
+  }
+  private finishOriginal(agent: Agent, brain: Brain): void {
+    this.recordMovement(agent.entity, brain, brain.location, [0, 0], 'original-center')
+    brain.originalFollow!.locomotion = finishOriginalLocomotion(brain.originalFollow!.locomotion!)
+  }
+  private cancelOriginalBrain(agent: Agent, brain: Brain, resetPose = false): void {
+    if (resetPose || brain.originalFollow!.locomotion!.mode !== null) this.recordMovement(agent.entity, brain, brain.location, [0, 0], 'original-center')
+    brain.originalFollow = this.cancelOriginal(brain.originalFollow!, resetPose)
+  }
+  private movementOperations(brains: Iterable<Brain>): readonly AuthoritySpatialMove[] {
+    return Object.freeze([...brains].flatMap(brain => this.movementPlans.get(brain) ?? []))
+  }
+  /** Physical state and the source-offset reader become current before the
+   * prepared link journal applies. Undo the journal while those same values
+   * remain installed, then rewind the brain and occupancy. */
+  private commitBrain(agent: Agent, before: Brain, brain: Brain, placement?: Transaction): void {
+    const operations = this.movementOperations([brain])
+    this.movementPlans.delete(brain)
+    const pending = operations.length ? this.prepareMovement?.(operations) : undefined
+    let physicalApplied = false, brainApplied = false, journalStarted = false, journalApplied = false
+    const current = () => {
+      if (this.disposed || this.agents.get(before.id) !== agent || agent.brain !== before || !this.registeredAgent(agent)) invalid('stale spatial brain commit')
+    }
+    try {
+      current(); pending?.preflightApply(); current()
+      placement?.apply(); physicalApplied = !!placement
+      agent.brain = brain; brainApplied = true
+      if (pending) {journalStarted = true; pending.apply(); journalApplied = true}
+    } catch (error) {
+      let failure = error, cleanupFailed = false
+      try {
+        if (journalStarted) {if (journalApplied) pending!.preflightRollback(); pending!.rollback()}
+        if (brainApplied) {
+          if (agent.brain !== brain) invalid('spatial brain rollback was superseded')
+          agent.brain = before
+        }
+        if (physicalApplied) placement!.rollback()
+      } catch (cleanup) {cleanupFailed = true; failure = new AggregateError([error, cleanup], 'AI spatial commit and rollback failed')}
+      try {pending?.discard()} catch (cleanup) {cleanupFailed = true; failure = new AggregateError([failure, cleanup], 'AI spatial failure cleanup failed')}
+      if (cleanupFailed && brainApplied && agent.brain === brain && this.agents.get(brain.id) === agent) {
+        // The failed undo is a physical barrier. Keep its accepted pose/offset
+        // and stop this exact installed brain without requesting another move.
+        // A genuinely superseding callback brain remains its owner's state.
+        const halted: Brain = {...brain, selection: null, memory: createTreeMemory(), movement: null, pendingDoor: null,
+          ...(brain.originalFollow ? {originalFollow: {...cancelOriginalFollowerState(brain.originalFollow),
+            locomotion: stopOriginalLocomotion(brain.originalFollow.locomotion!)}} : {}), fault: spatialFailureText(failure)}
+        agent.brain = halted; agent.interruption = 'fault'
+        this.retainedSpatialFailures.set(failure as AggregateError, halted)
+      }
+      throw failure
+    }
+    if (pending) {
+      // The commit already owns physical state. Delivery/cleanup faults cannot
+      // turn it back into an uncommitted route or replay its move operations.
+      try {pending.publish()} catch (error) {console.error('AI spatial publication failed:', error instanceof Error ? error.message : String(error))}
+      try {pending.discard()} catch (error) {console.error('AI spatial cleanup failed:', error instanceof Error ? error.message : String(error))}
+    }
+  }
   /** Only the next accepted native frame owns a crossing reservation. An ART
    * cycle average or a center-to-center segment would reserve the wrong tile. */
   private originalCrossings(agent: Agent, brain: Brain): readonly { from: Position; to: Position }[] {
@@ -558,7 +983,7 @@ export default class AuthorityAi {
       // MoveNear's parent is reconsidered after its movement child ends, never
       // on a logical tile crossing inside that child.
       if (goal.phase === 'approach' && goal.recheckNear && this.originalNear(agent, brain, leader, canRun)) {
-        source.active = null; source.lastOutcome = 'completed'; source.locomotion = finishOriginalLocomotion(source.locomotion!); return 'success'
+        source.active = null; source.lastOutcome = 'completed'; this.finishOriginal(agent, brain); return 'success'
       }
       const path = this.originalChildPath(agent, brain, position(leader), reservations)
       if (!path) {
@@ -595,7 +1020,9 @@ export default class AuthorityAi {
       }
       const direction = originalFollowerRotation(originalFollowerDirection(brain.location, next)) as OriginalDirection
       goal.steering = { from: [...brain.location], to: [...next], direction }
-      source.locomotion = startOriginalLocomotion(source.locomotion!, goal.requestedMode, direction, nowMs, profile, next)
+      const previous = source.locomotion!
+      if (previous.mode !== null && previous.direction !== direction) this.recordMovement(agent.entity, brain, brain.location, [0, 0], 'original-center')
+      source.locomotion = startOriginalLocomotion(previous, goal.requestedMode, direction, nowMs, profile, next)
     }
     const candidate = advanceOriginalLocomotionFrame(source.locomotion!, brain.location, nowMs, profile)
     if (!candidate.advanced) return 'running'
@@ -608,6 +1035,7 @@ export default class AuthorityAi {
         brain.blockedUntilMs = nowMs + agent.profile.thinkGameMs; agent.interruption = 'original-crossing-blocked'; return 'running'
       }
     }
+    this.recordMovement(agent.entity, brain, candidate.location, candidate.state.screenOffset, 'original-frame')
     source.locomotion = candidate.state; brain.location = [...candidate.location]
     if (!candidate.segmentCompleted) return 'running'
     if (!samePosition(brain.location, goal.steering.to)) invalid('original path center mismatch')
@@ -616,7 +1044,7 @@ export default class AuthorityAi {
     goal.path = null; goal.pathIndex = 0; goal.pathLeader = null; goal.recheckNear = goal.phase === 'approach'
     if (goal.phase === 'separate') {
       // MoveAway's terminal action90000000 ends its whole animation stack.
-      source.active = null; source.lastOutcome = 'completed'; source.locomotion = finishOriginalLocomotion(source.locomotion!); return 'success'
+      source.active = null; source.lastOutcome = 'completed'; this.finishOriginal(agent, brain); return 'success'
     }
     // The outer near child now runs on the next invocation, after the logical
     // placement is committed. Its captured range/gait survive SC meanwhile.
@@ -654,19 +1082,21 @@ export default class AuthorityAi {
       const oldBinding = this.dynamicBindings.get(id)!, agent = this.agents.get(id)!
       if (!this.registeredAgent(agent)) invalid('dynamic follower live source identity')
       if (binding.state === oldBinding.state && binding.leaderId === oldBinding.leaderId) continue
-      brains.set(id, { ...clone(agent.brain), selection: null, memory: createTreeMemory(), movement: null, pendingDoor: null,
+      const brain: Brain = { ...clone(agent.brain), selection: null, memory: createTreeMemory(), movement: null, pendingDoor: null,
         order: binding.state === 'unaffiliated' ? { kind: 'patrol' } : { kind: binding.state === 'following' ? 'follow' : 'wait', leaderId: binding.leaderId! },
-        blockedUntilMs: 0, nextThinkMs: this.clockMs, followSearchOffset: 0,
-        ...(agent.brain.originalFollow ? { originalFollow: this.cancelOriginal(agent.brain.originalFollow) } : {}) })
+        blockedUntilMs: 0, nextThinkMs: this.clockMs, followSearchOffset: 0 }
+      if (brain.originalFollow) this.cancelOriginalBrain(agent, brain)
+      brains.set(id, brain)
     }
     const transaction = this.bindingTransaction(bindings, brains)
     return Object.freeze({ before, candidate, changed, ...transaction })
   }
-  private bindingTransaction(bindings: Map<string, DynamicFollowerBinding>, brains: ReadonlyMap<string, Brain>): Transaction {
+  private bindingTransaction(bindings: Map<string, DynamicFollowerBinding>, brains: ReadonlyMap<string, Brain>): Transaction & {readonly movementOperations: readonly AuthoritySpatialMove[]} {
     const expected = this.revision, oldBindings = this.dynamicBindings, oldBrains = new Map([...brains.keys()].map(id => [id, this.agents.get(id)!.brain]))
     const oldInterruptions = new Map([...brains.keys()].map(id => [id, this.agents.get(id)!.interruption]))
     let applied = false, appliedRevision = -1
     return {
+      movementOperations: this.movementOperations(brains.values()),
       apply: () => {
         if (this.disposed || applied || this.revision !== expected || this.dynamicBindings !== oldBindings ||
           [...brains.keys()].some(id => !this.agents.has(id) || !this.registeredAgent(this.agents.get(id)!))) invalid('stale prepared follower transition')
@@ -687,6 +1117,7 @@ export default class AuthorityAi {
   prepareFollowerTransfer(objectId: string, target: AuthorityAi, destination: Position, partyCandidate: PartySnapshot, clockMs: number): PreparedFollowerTransfer {
     const batch = AuthorityAi.prepareFollowerTransfers([{ source: this, target, objectId, destination }], partyCandidate, clockMs), row = batch.transfers[0]!
     return Object.freeze({ objectId: row.objectId, entityId: row.entityId, sourceHome: row.sourceHome, destination: row.destination,
+      movementOperations: batch.movementOperations,
       apply: () => batch.apply(), rollback: () => batch.rollback() })
   }
   /** Registry migration only. The world host must first commit the safe,
@@ -769,8 +1200,8 @@ export default class AuthorityAi {
       if (blocked(target.map, destination) || reserved(target, destination)) invalid('follower transfer blocked destination')
       const state = stateByService.get(source)!; state.candidateAgents.delete(objectId); state.candidateBindings.delete(objectId)
       const brain: Brain = { ...clone(agent.brain), location: [...destination], selection: null, memory: createTreeMemory(), movement: null, pendingDoor: null,
-        nextThinkMs: clockMs, blockedUntilMs: 0, followSearchOffset: 0,
-        ...(agent.brain.originalFollow ? { originalFollow: source.cancelOriginal(agent.brain.originalFollow, true) } : {}) }
+        nextThinkMs: clockMs, blockedUntilMs: 0, followSearchOffset: 0 }
+      if (brain.originalFollow) target.cancelOriginalBrain(agent, brain, true)
       plan.agent = { ...agent, brain, evaluations: [], interruption: source === target ? 'world-relocation' : 'world-transfer' }
     }
     for (const plan of plans) {
@@ -799,7 +1230,7 @@ export default class AuthorityAi {
       sourceHome: Object.freeze([...plan.dynamic.definition.home]) as unknown as Readonly<Position>,
       sourceLocation: Object.freeze([...plan.origin]) as unknown as Readonly<Position>, destination: Object.freeze([...plan.destination]) as unknown as Readonly<Position> })))
     let applied = false
-    return Object.freeze({ transfers,
+    return Object.freeze({ transfers, movementOperations: Object.freeze(plans.flatMap(plan => plan.target.movementPlans.get(plan.agent.brain) ?? [])),
       apply: () => {
         if (applied || states.some(state => state.service.disposed || state.service.revision !== state.revision || state.service.clockMs !== state.clock ||
           state.service.agents !== state.agents || state.service.dynamicBindings !== state.bindings || state.service.dynamicCatalog !== state.catalog ||
@@ -970,6 +1401,10 @@ export default class AuthorityAi {
     this.clockMs = nowMs
     let changed = false
     for (const agent of this.agents.values()) {
+      // Earlier tile/door callbacks can replace the agent registry while this
+      // iterator still refers to the previous Map. Do not run obsolete goals
+      // or combat/portal callbacks for one of its retired entries.
+      if (this.agents.get(agent.brain.id) !== agent) continue
       const old = agent.brain, brain = clone(old), { profile, entity } = agent
       let doorActionProcessed = false
       const cancel = () => { brain.movement = null; brain.pendingDoor = null }
@@ -992,6 +1427,7 @@ export default class AuthorityAi {
             cancel(); brain.blockedUntilMs = nowMs + profile.thinkGameMs; agent.interruption = 'route-blocked'; return 'failure'
           }
           if (nowMs - segment.startedAtMs < profile.stepGameMs) return 'running'
+          this.recordMovement(entity, brain, segment.to, this.brainOffset(entity, brain), 'npc-step')
           brain.location = [...segment.to]; brain.movement = null
           if (following) brain.followSearchOffset = 0
           // Commit at most one tile per actor/tick; never catch up through a crowd.
@@ -1062,7 +1498,7 @@ export default class AuthorityAi {
         const allowed = validActor && canRun(brain.id)
         if (!allowed) {
           if (brain.originalFollow) {
-            if (!validActor) brain.originalFollow = this.cancelOriginal(brain.originalFollow)
+            if (!validActor) this.cancelOriginalBrain(agent, brain)
             else if (brain.originalFollow.locomotion?.mode) brain.originalFollow.locomotion = { ...brain.originalFollow.locomotion, dueGameMs: brain.originalFollow.locomotion.dueGameMs! + clockDelta }
           }
           if (brain.selection) abortBehaviorTree(agent.trees.get(brain.selection.intentId)!, brain.memory, context, 'authority-gate')
@@ -1131,17 +1567,47 @@ export default class AuthorityAi {
         }
         // A removed or pooled instance may now own different coordinates and
         // occupancy. Cancel its old brain without writing through the stale binding.
-        if (!doorActionProcessed && this.registeredAgent(agent)) this.placement(new Map([[brain.id, brain.location]])).apply()
-        agent.brain = brain
+        const placed = !doorActionProcessed && this.registeredAgent(agent)
+        if (placed) this.commitBrain(agent, old, brain, this.placement(new Map([[brain.id, brain.location]])))
+        else agent.brain = brain
         changed ||= (old.movement !== null && clockAdvanced) || !samePosition(old.location, brain.location) || JSON.stringify(old.movement) !== JSON.stringify(brain.movement) || JSON.stringify(old.originalFollow?.locomotion) !== JSON.stringify(brain.originalFollow?.locomotion)
+        // Tile Use follows committed placement. A tile callback may teleport,
+        // dismiss or otherwise replace this brain; never write the older copy
+        // back after it returns. A script fault leaves the completed move in
+        // place and stops the current brain, while script effects roll back.
+        if (placed && !samePosition(old.location, brain.location) && this.onTileArrival && this.registeredAgent(agent)) {
+          try { changed = this.onTileArrival(entity, [brain.location[0], brain.location[1]]) || changed }
+          catch (error) {
+            if (this.agents.get(brain.id) === agent && agent.brain === brain) {
+              const halted: Brain = {...clone(brain), selection: null, memory: createTreeMemory(), movement: null, pendingDoor: null,
+                fault: (error instanceof Error ? error.message : String(error)).slice(0, 4096)}
+              if (halted.originalFollow) this.cancelOriginalBrain(agent, halted)
+              try {this.commitBrain(agent, brain, halted)}
+              catch (cleanup) {
+                if (agent.brain !== brain) throw cleanup
+                // The arrival itself already committed. If its fault-stop
+                // center operation fails, retain that accepted offset and halt
+                // without replaying either the arrival hook or its frame.
+                agent.brain = {...halted, ...(brain.originalFollow ? {originalFollow: {...cancelOriginalFollowerState(brain.originalFollow),
+                  locomotion: stopOriginalLocomotion(brain.originalFollow.locomotion!)}} : {}),
+                  fault: `${halted.fault}; ${cleanup instanceof Error ? cleanup.message : String(cleanup)}`.slice(0, 4096)}
+              }
+              agent.interruption = 'fault'
+            }
+            changed = true
+            console.error(`AI tile script stopped for ${brain.id}:`, error instanceof Error ? error.message : String(error))
+          }
+        }
       } catch (error) {
         if (error === ORIGINAL_PROBE_INTERRUPTED) {
           // An Unlock callback is already an authoritative transaction. Its
           // actor replacement, Off state or party/teleport transition wins.
           if (agent.brain === old && this.agents.get(brain.id) === agent) {
             const transient = this.registeredAgent(agent) && !entity.base.flags.hasAny(['Inventory', 'Destroyed', 'DontDraw']) && !(entity.scriptOff ?? entity.base.flags.has('Off'))
-            agent.brain = { ...old, selection: null, memory: createTreeMemory(), movement: null, pendingDoor: null, nextThinkMs: nowMs,
-              ...(old.originalFollow ? { originalFollow: transient ? clone(old.originalFollow) : this.cancelOriginal(old.originalFollow) } : {}) }
+            const halted: Brain = { ...clone(old), selection: null, memory: createTreeMemory(), movement: null, pendingDoor: null, nextThinkMs: nowMs }
+            if (halted.originalFollow && !transient) this.cancelOriginalBrain(agent, halted)
+            if (this.registeredAgent(agent)) this.commitBrain(agent, old, halted)
+            else agent.brain = halted
             agent.interruption = 'original-probe-gate'
           }
           changed = true; continue
@@ -1149,9 +1615,21 @@ export default class AuthorityAi {
         // Navigation progress lives in the working brain. Door actions commit in
         // the host transaction and skip placement; other faults discard staged
         // motion, release its reservation and stop this NPC safely.
+        // A failed undo can intentionally retain the installed working brain.
+        // commitBrain already stopped it at that accepted physical offset; do
+        // not confuse that cleanup barrier with a successful reentrant change.
+        if (typeof error === 'object' && error !== null && this.retainedSpatialFailures.get(error) === agent.brain && this.agents.get(brain.id) === agent) {
+          this.retainedSpatialFailures.delete(error)
+          changed = true
+          console.error(`AI stopped for ${brain.id}:`, agent.brain.fault)
+          continue
+        }
+        // Successful undo restores the baseline. A callback replacement wins;
+        // ordinary fault stopping must not retry the failed center journal.
+        if (this.agents.get(brain.id) !== agent || agent.brain !== old) {changed = true; continue}
         const lastSeen = old.lastSeen && old.lastSeen.expiresAtMs > nowMs ? old.lastSeen : null
         agent.brain = { ...old, lastSeen, visible: !!lastSeen && old.visible, selection: null, memory: createTreeMemory(), movement: null, pendingDoor: null,
-          ...(old.originalFollow ? { originalFollow: this.cancelOriginal(old.originalFollow) } : {}),
+          ...(old.originalFollow ? { originalFollow: {...cancelOriginalFollowerState(old.originalFollow), locomotion: stopOriginalLocomotion(old.originalFollow.locomotion!)} } : {}),
           fault: (error instanceof Error ? error.message : String(error)).slice(0, 4096) }
         agent.interruption = 'fault'; changed ||= old.movement !== null
         console.error(`AI stopped for ${brain.id}:`, agent.brain.fault)
@@ -1165,14 +1643,16 @@ export default class AuthorityAi {
   cancel(objectId: string | undefined, reason: string): boolean {
     const agent = objectId && this.agents.get(objectId)
     if (!agent) return false
-    const brain = clone(agent.brain), moved = brain.movement !== null || !!brain.originalFollow?.locomotion?.mode
-    if (brain.originalFollow && reason !== 'conversation') brain.originalFollow = this.cancelOriginal(brain.originalFollow)
+    const before = agent.brain, brain = clone(before), moved = brain.movement !== null || !!brain.originalFollow?.locomotion?.mode
+    if (brain.originalFollow && reason !== 'conversation') this.cancelOriginalBrain(agent, brain)
     if (brain.selection) abortBehaviorTree(agent.trees.get(brain.selection.intentId)!, brain.memory,
       { nowMs: this.clockMs, facts: this.facts(agent, brain, this.clockMs), host: {
         move: () => 'failure', strike: () => 'failure', cancel: () => { brain.movement = null; brain.pendingDoor = null },
       } }, reason)
     brain.selection = null; brain.memory = createTreeMemory(); brain.movement = null; brain.pendingDoor = null; brain.nextThinkMs = this.clockMs
-    agent.brain = brain; agent.interruption = reason
+    if (this.registeredAgent(agent)) this.commitBrain(agent, before, brain)
+    else agent.brain = brain
+    agent.interruption = reason
     this.revision++
     return moved
   }
@@ -1257,7 +1737,8 @@ export default class AuthorityAi {
   /** Validate the complete saved partition before placement or live service
    * mutation. The host owns candidate collision and common PC/NPC placement. */
   static prepareWorldRestore(services: ReadonlyMap<string, AuthorityAi>, value: unknown, clockMs: number, partyCandidate?: PartySnapshot,
-    registeredGold?: ReadonlyMap<string, AuthorityEntity>, generatedRegistry?: ReviewedGeneratedAiRegistry, itemRegistry?: ReviewedItemAiRegistry): PreparedWorldAiRestore {
+    registeredGold?: ReadonlyMap<string, AuthorityEntity>, generatedRegistry?: ReviewedGeneratedAiRegistry, itemRegistry?: ReviewedItemAiRegistry,
+    containerRegistry?: ReviewedContainerAiRegistry, projectileRegistry?: ReviewedProjectileAiRegistry, bloodRegistry?: ReviewedBloodAiRegistry): PreparedWorldAiRestore {
     const view = AuthorityAi.worldView(services)
     if (!exactKeys(value, ['version', 'maps']) || value.version !== 2 || !Array.isArray(value.maps) || value.maps.length !== view.rows.length ||
       !integer(clockMs) || clockMs < 0) invalid('world AI checkpoint envelope')
@@ -1266,7 +1747,7 @@ export default class AuthorityAi {
       if (!exactKeys(row, ['mapId', 'state']) || typeof row.mapId !== 'string' || !services.has(row.mapId) || states.has(row.mapId)) invalid('world AI checkpoint map')
       states.set(row.mapId, clone(row.state))
     }
-    return AuthorityAi.prepareWorldCandidate(services, view, states, partyCandidate, new Map(view.rows.map(({ mapId }) => [mapId, clockMs])), false, new Map(), registeredGold, generatedRegistry, itemRegistry)
+    return AuthorityAi.prepareWorldCandidate(services, view, states, partyCandidate, new Map(view.rows.map(({ mapId }) => [mapId, clockMs])), false, new Map(), registeredGold, generatedRegistry, itemRegistry, containerRegistry, projectileRegistry, bloodRegistry)
   }
   /** A shared script draft can JO/WA/LV and teleport in the same transaction.
    * Rebind the final world partition once; preserve idle maps' clocks and every
@@ -1293,7 +1774,7 @@ export default class AuthorityAi {
       if (source.agent.profile.id !== 'engine:dynamic-follower' || !target.inBounds(raw.location) || !target.map.getTile(...raw.location)?.type) invalid('world follower relocation policy/geometry')
       moves.set(raw.id, Object.freeze({ id: raw.id, mapId: raw.mapId, location: Object.freeze([...raw.location]) as unknown as Position }))
     }
-    const states = new Map<string, AuthorityAiSnapshot>(), seeds = new Map<string, Agent>()
+    const states = new Map<string, AuthorityAiSnapshot>(), seeds = new Map<string, Agent>(), movementOperations: AuthoritySpatialMove[] = []
     for (const { mapId, service } of view.rows) states.set(mapId, { version: service.snapshotVersion(), clockMs: service.clockMs, brains: [],
       ...(service.dynamicCatalog.size ? { dynamicFollowers: [] } : {}) })
     for (const [id, { service, agent }] of view.agents) {
@@ -1305,8 +1786,8 @@ export default class AuthorityAi {
       if (changed || move) {
         const brain: Brain = { ...clone(agent.brain), location: move ? [...move.location] : [...agent.brain.location], selection: null, memory: createTreeMemory(),
           movement: null, pendingDoor: null, nextThinkMs: clockMs, blockedUntilMs: 0, followSearchOffset: 0,
-          order: binding!.state === 'unaffiliated' ? { kind: 'patrol' } : { kind: binding!.state === 'following' ? 'follow' : 'wait', leaderId: binding!.leaderId! },
-          ...(agent.brain.originalFollow ? { originalFollow: service.cancelOriginal(agent.brain.originalFollow, !!move) } : {}) }
+          order: binding!.state === 'unaffiliated' ? { kind: 'patrol' } : { kind: binding!.state === 'following' ? 'follow' : 'wait', leaderId: binding!.leaderId! } }
+        if (brain.originalFollow) target.cancelOriginalBrain(agent, brain, !!move)
         candidate = { ...agent, brain, evaluations: [], interruption: move ? 'world-transfer' : 'party-transition' }
       }
       for (const order of sourceOrders.get(id) ?? []) {
@@ -1315,7 +1796,8 @@ export default class AuthorityAi {
         if (!Number.isSafeInteger(source.nextRequestId + 1)) invalid('original follower request overflow')
         const requestId = source.nextRequestId++
         if (move || binding?.state !== 'following') {
-          Object.assign(source, target.cancelOriginal(source, !!move), { lastOutcome: 'cancelled' }); continue
+          target.cancelOriginalBrain(candidate, candidate.brain, !!move)
+          candidate.brain.originalFollow!.lastOutcome = 'cancelled'; continue
         }
         const leader = order.leaderId ? target.registeredLeader(order.leaderId) : null
         const unavailable = candidate.brain.fault !== null || candidate.entity.base.flags.hasAny(['Inventory', 'Destroyed', 'DontDraw']) ||
@@ -1331,30 +1813,42 @@ export default class AuthorityAi {
         candidate.evaluations = []; candidate.interruption = 'original-spread-request'
       }
       seeds.set(id, candidate)
+      if (candidate !== agent) movementOperations.push(...(target.movementPlans.get(candidate.brain) ?? []))
       const state = states.get(target.map.id!)!
       state.brains.push(candidate.brain)
       if (binding) (state.dynamicFollowers as DynamicFollowerBinding[]).push(binding)
     }
-    return AuthorityAi.prepareWorldCandidate(services, view, states, partyCandidate, new Map(view.rows.map(({ mapId, service }) => [mapId, service.clockMs])), true, seeds)
+    const prepared = AuthorityAi.prepareWorldCandidate(services, view, states, partyCandidate, new Map(view.rows.map(({ mapId, service }) => [mapId, service.clockMs])), true, seeds)
+    return Object.freeze({...prepared, movementOperations: Object.freeze(movementOperations)})
   }
   private static prepareWorldCandidate(services: ReadonlyMap<string, AuthorityAi>, view: WorldAiView, states: ReadonlyMap<string, unknown>,
     partyCandidate: PartySnapshot | undefined, clocks: ReadonlyMap<string, number>, preserve: boolean, seeds: ReadonlyMap<string, Agent> = new Map(),
-    registeredGold?: ReadonlyMap<string, AuthorityEntity>, generatedRegistry?: ReviewedGeneratedAiRegistry, itemRegistry?: ReviewedItemAiRegistry): PreparedWorldAiRestore {
+    registeredGold?: ReadonlyMap<string, AuthorityEntity>, generatedRegistry?: ReviewedGeneratedAiRegistry, itemRegistry?: ReviewedItemAiRegistry,
+    containerRegistry?: ReviewedContainerAiRegistry, projectileRegistry?: ReviewedProjectileAiRegistry, bloodRegistry?: ReviewedBloodAiRegistry): PreparedWorldAiRestore {
     const registryManager = view.rows[0].service.map.entityManager, originalRegistry = registryManager.entities
-    const generated = generatedRegistry && generatedRegistries.get(generatedRegistry), items = itemRegistry && itemRegistries.get(itemRegistry)
+    const generated = generatedRegistry && generatedRegistries.get(generatedRegistry), items = itemRegistry && itemRegistries.get(itemRegistry),
+      containers = containerRegistry && containerRegistries.get(containerRegistry), projectiles = projectileRegistry && projectileRegistries.get(projectileRegistry), bloods = bloodRegistry && bloodRegistries.get(bloodRegistry)
     if (generatedRegistry && (!generated || generatedRegistry.entityRegistry !== generated.registry || registeredGold && registeredGold !== generated.registry as unknown)) invalid('unreviewed or mismatched generated registry capability')
     if (itemRegistry && (!items || itemRegistry.entityRegistry !== items.registry || registeredGold && registeredGold !== items.registry as unknown || generated && generated.registry !== items.registry)) invalid('unreviewed or mismatched item registry capability')
-    const pendingRegistry = ((generated?.registry ?? items?.registry) as unknown as ReadonlyMap<string, AuthorityEntity> | undefined) ?? registeredGold
+    if (containerRegistry && (!containers || containerRegistry.entityRegistry !== containers.registry || registeredGold && registeredGold !== containers.registry as unknown ||
+      generated && generated.registry !== containers.registry || items && items.registry !== containers.registry)) invalid('unreviewed or mismatched Container registry capability')
+    if (projectileRegistry && (!projectiles || projectileRegistry.entityRegistry !== projectiles.registry || projectiles.manager !== registryManager ||
+      registeredGold && registeredGold !== projectiles.registry as unknown || generated && generated.registry !== projectiles.registry ||
+      items && items.registry !== projectiles.registry || containers && containers.registry !== projectiles.registry)) invalid('unreviewed or mismatched projectile registry capability')
+    if (bloodRegistry && (!bloods || bloodRegistry.entityRegistry !== bloods.registry || bloods.manager !== registryManager ||
+      registeredGold && registeredGold !== bloods.registry as unknown || generated && generated.registry !== bloods.registry ||
+      items && items.registry !== bloods.registry || containers && containers.registry !== bloods.registry || projectiles && projectiles.registry !== bloods.registry)) invalid('unreviewed or mismatched blood registry capability')
+    const pendingRegistry = ((generated?.registry ?? items?.registry ?? containers?.registry ?? projectiles?.registry ?? bloods?.registry) as unknown as ReadonlyMap<string, AuthorityEntity> | undefined) ?? registeredGold
     const original = [...originalRegistry], next = pendingRegistry ? [...pendingRegistry] : original,
-      reviewedIds = new Set([...(generated?.members.map(row => row.id) ?? []), ...(items?.members.map(row => row.id) ?? [])])
+      reviewedIds = new Set([...(generated?.members.map(row => row.id) ?? []), ...(items?.members.map(row => row.id) ?? []), ...(containers?.members.map(row => row.id) ?? []), ...(projectiles?.members.map(row => row.id) ?? []), ...(bloods?.members.map(row => row.id) ?? [])])
     const checkRegistry = () => {
       if (!pendingRegistry) return
-      if (!(pendingRegistry instanceof Map) || next.length < original.length ||
+      if (!(pendingRegistry instanceof Map)&&readOwnedRegistryGenerationMetadata(pendingRegistry)===null || next.length < original.length ||
         originalRegistry.size !== original.length || [...originalRegistry].some(([id, entity], index) => original[index]?.[0] !== id || original[index]?.[1] !== entity) ||
         pendingRegistry.size !== next.length || [...pendingRegistry].some(([id, entity], index) => next[index]?.[0] !== id || next[index]?.[1] !== entity) ||
         original.some(([id, entity], index) => next[index]?.[0] !== id || next[index]?.[1] !== entity) ||
         next.slice(original.length).some(([id, entity]) => originalRegistry.has(id) || !entity || !entity.base || !entity.map || entity.id !== id || entity.sourcePath !== id ||
-          !sameAuthorityWorld(view.rows[0].service.map, entity.map) || (!reviewedIds.has(id) && (entity.base.type !== 'Gold' || entity.base.prototype !== 9076)))) invalid(generated ? 'world AI pending generated registry' : 'world AI pending Gold registry')
+          !sameAuthorityWorld(view.rows[0].service.map, entity.map) || (!reviewedIds.has(id) && (entity.base.type !== 'Gold' || entity.base.prototype !== 9076)))) invalid(generated ? 'world AI pending generated registry' : containers ? 'world AI pending Container registry' : 'world AI pending Gold registry')
       if (generated) {
         if (next.length !== generated.entries.length || next.some(([id, entity], index) => generated.entries[index]?.[0] !== id || generated.entries[index]?.[1] !== entity as unknown)) invalid('generated capability registry changed')
         for (const member of generated.members) if (pendingRegistry.get(member.id) !== member.entity as unknown || !member.entity.base || !member.entity.map || member.entity.id !== member.id || member.entity.sourcePath !== member.id ||
@@ -1365,6 +1859,21 @@ export default class AuthorityAi {
         if (next.length !== items.entries.length || next.some(([id, entity], index) => items.entries[index]?.[0] !== id || items.entries[index]?.[1] !== entity as unknown)) invalid('item capability registry changed')
         for (const member of items.members) if (pendingRegistry.get(member.id) !== member.entity as unknown || !member.entity.base || !member.entity.map || member.entity.id !== member.id || member.entity.sourcePath !== member.id ||
           member.entity.base.type !== member.type || member.entity.base.prototype !== member.prototype || !sameAuthorityWorld(view.rows[0].service.map, member.entity.map as unknown as AuthorityMap)) invalid('item registry member changed')
+      }
+      if (containers) {
+        if (next.length !== containers.entries.length || next.some(([id, entity], index) => containers.entries[index]?.[0] !== id || containers.entries[index]?.[1] !== entity as unknown)) invalid('Container capability registry changed')
+        for (const member of containers.members) if (pendingRegistry.get(member.id) !== member.entity as unknown || !member.entity.base || !member.entity.map || member.entity.id !== member.id || member.entity.sourcePath !== member.id ||
+          member.entity.base.type !== member.type || member.entity.base.prototype !== member.prototype || !sameAuthorityWorld(view.rows[0].service.map, member.entity.map as unknown as AuthorityMap)) invalid('Container registry member changed')
+      }
+      if (projectiles) {
+        if (next.length !== projectiles.entries.length || next.some(([id, entity], index) => projectiles.entries[index]?.[0] !== id || projectiles.entries[index]?.[1] !== entity as unknown)) invalid('projectile capability registry changed')
+        for (const member of projectiles.members) if (pendingRegistry.get(member.id) !== member.entity as unknown || !member.entity.base || !member.entity.map || member.entity.id !== member.id || member.entity.sourcePath !== member.id ||
+          member.entity.base.type !== member.type || member.entity.base.prototype !== member.prototype || !sameAuthorityWorld(view.rows[0].service.map, member.entity.map as unknown as AuthorityMap)) invalid('projectile registry member changed')
+      }
+      if (bloods) {
+        if (next.length !== bloods.entries.length || next.some(([id, entity], index) => bloods.entries[index]?.[0] !== id || bloods.entries[index]?.[1] !== entity as unknown)) invalid('blood capability registry changed')
+        for (const member of bloods.members) if (pendingRegistry.get(member.id) !== member.entity as unknown || !member.entity.base || !member.entity.map || member.entity.id !== member.id || member.entity.sourcePath !== member.id ||
+          member.entity.base.type !== member.type || member.entity.base.prototype !== member.prototype || !sameAuthorityWorld(view.rows[0].service.map, member.entity.map as unknown as AuthorityMap)) invalid('blood registry member changed')
       }
     }
     const checkGenerated = () => {
@@ -1380,6 +1889,21 @@ export default class AuthorityAi {
         checkItemSourceService(items.service); items.service.assertSourceRegistry(items.universe, items.registry)
         for (const member of items.members) member.source.assertCurrent()
         checkItemSourceService(items.service); items.service.assertSourceRegistry(items.universe, items.registry)
+      }
+      if (containers) {
+        checkContainerSourceService(containers.service, containers.ownership); containers.service.assertSourceRegistry(containers.universe, containers.registry)
+        for (const member of containers.members) member.source.assertCurrent()
+        checkContainerSourceService(containers.service, containers.ownership); containers.service.assertSourceRegistry(containers.universe, containers.registry)
+      }
+      if (projectiles) {
+        assertAuthorityProjectileRestoreBindings(projectiles.owner, projectiles.restore, projectiles.manager, projectiles.registry)
+        for (const member of projectiles.members) member.source.assertCurrent()
+        assertAuthorityProjectileRestoreBindings(projectiles.owner, projectiles.restore, projectiles.manager, projectiles.registry)
+      }
+      if (bloods) {
+        assertAuthorityBloodRestoreBindings(bloods.owner, bloods.restore, bloods.manager, bloods.registry)
+        for (const member of bloods.members) member.source.assertCurrent()
+        assertAuthorityBloodRestoreBindings(bloods.owner, bloods.restore, bloods.manager, bloods.registry)
       }
       checkRegistry()
     }
@@ -1407,6 +1931,7 @@ export default class AuthorityAi {
       if (preserve && JSON.stringify(service.followerRows(candidateBindings)) === JSON.stringify(service.followerRows())) candidateBindings = service.dynamicBindings
       const metadata: AiRestoreMetadata = Object.freeze({
         positions: new Map([...sorted(validated.positions)].map(([id, point]) => [id, Object.freeze([...point]) as unknown as Position])),
+        screenOffsets: new Map([...validated.candidates].map(([id, brain]) => [id, Object.freeze([...service.brainOffset(owned.get(id)!.entity, brain)]) as readonly [number, number]])),
         reservations: Object.freeze(validated.reservations.map(point => Object.freeze([...point]) as unknown as Position)),
         segments: Object.freeze([...validated.candidates.values()].flatMap(brain => { const steps = brain.movement ? [brain.movement] : service.originalCrossings(owned.get(brain.id)!, brain); return steps.map(edge => Object.freeze({ id: brain.id, from: Object.freeze([...edge.from]) as unknown as Position, to: Object.freeze([...edge.to]) as unknown as Position })) })),
         pendingDoors: Object.freeze([...validated.candidates.values()].flatMap(brain => brain.pendingDoor ? [Object.freeze({ id: brain.pendingDoor.id,
@@ -1502,7 +2027,8 @@ export default class AuthorityAi {
       for (const field of fields) {
         const candidateRegistry = pendingRegistry && field.object === registryManager && field.key === 'entities'
         const value = candidateRegistry ? pendingRegistry : field.value
-        const descriptor = candidateRegistry && field.descriptor ? { ...field.descriptor, value } : field.descriptor
+        const ownedProperty=candidateRegistry&&readOwnedRegistryProperty(field.object,field.key)
+        const descriptor = candidateRegistry && field.descriptor && !ownedProperty ? { ...field.descriptor, value } : field.descriptor
         if ((field.object as Record<PropertyKey, unknown>)[field.key] !== value ||
           !descriptorEqual(Object.getOwnPropertyDescriptor(field.object, field.key), descriptor)) invalid('stale world AI instance identity')
       }
@@ -1534,7 +2060,7 @@ export default class AuthorityAi {
       prepareOwnWrites(values)
     }
     let applied = false, finished = false
-    return Object.freeze({ byMap, dynamicPlacements,
+    return Object.freeze({ byMap, dynamicPlacements, movementOperations: Object.freeze([]),
       apply: () => {
         if (applied || finished) invalid('stale/replayed world AI transaction')
         preflight(false)
@@ -1645,7 +2171,7 @@ export default class AuthorityAi {
     })
     const old = this.snapshot(), oldBindings = this.dynamicBindings, expected = this.revision
     let applied = false, appliedRevision = -1
-    return { positions, reservations, pendingDoors: [...candidates.values()].flatMap(brain => brain.pendingDoor ? [{ id: brain.pendingDoor.id, location: [...brain.pendingDoor.location] as Position, actorId: brain.id }] : []), segments: [...candidates.values()].flatMap(brain => (brain.movement ? [brain.movement] : this.originalCrossings(this.agents.get(brain.id)!, brain)).map(edge => ({ id: brain.id, from: [...edge.from] as Position, to: [...edge.to] as Position }))),
+    return { positions, reservations, movementOperations: Object.freeze([]), pendingDoors: [...candidates.values()].flatMap(brain => brain.pendingDoor ? [{ id: brain.pendingDoor.id, location: [...brain.pendingDoor.location] as Position, actorId: brain.id }] : []), segments: [...candidates.values()].flatMap(brain => (brain.movement ? [brain.movement] : this.originalCrossings(this.agents.get(brain.id)!, brain)).map(edge => ({ id: brain.id, from: [...edge.from] as Position, to: [...edge.to] as Position }))),
       apply: () => {
         if (this.disposed || applied || this.revision !== expected) invalid('stale prepared AI restore')
         if (mode === 'external') for (const row of external) {
@@ -1696,5 +2222,9 @@ export default class AuthorityAi {
       value.leaderId !== this.companion(agent, bindings)?.ownerId || !this.registeredLeader(value.leaderId)) invalid('checkpoint companion order')
     return { kind: value.kind as 'follow' | 'wait', leaderId: value.leaderId }
   }
-  dispose() { this.disposed = true; this.revision++; this.agents.clear(); this.dynamicBindings.clear() }
+  dispose() { this.#releasePlanningOffsets();this.#planningMap=null;this.disposed = true; this.revision++; this.agents.clear(); this.dynamicBindings.clear() }
 }
+
+const capturePlanningAi=AuthorityAi.prototype.capturePlanningOffsets,assertPlanningAi=AuthorityAi.prototype.assertPlanningOffsets
+export function captureAuthorityAiPlanningOffsets(owner:AuthorityAi,expectedMap:AuthorityMap,actors:readonly WeakRef<AuthorityEntity>[]):AuthorityAiPlanningOffsets {return capturePlanningAi.call(owner,expectedMap,actors)}
+export function assertAuthorityAiPlanningOffsets(cap:AuthorityAiPlanningOffsets,owner:AuthorityAi,expectedMap:AuthorityMap):void {assertPlanningAi.call(owner,cap,expectedMap)}

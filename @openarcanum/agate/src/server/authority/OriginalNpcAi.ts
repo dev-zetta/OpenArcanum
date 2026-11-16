@@ -35,6 +35,15 @@ export interface OriginalNpcAiHost {
   assertFarIdle(): void
   /** Execute the real staged Heartbeat19 and preserve its default decision. */
   heartbeat(): boolean
+  /** Optional positive proof that Heartbeat19 has no current or staged binding.
+   * Check before and after the callback, and guard that absence through commit.
+   * A bound hook is observable even if its final flags are unchanged. */
+  heartbeatUnbound?(): boolean
+  /** Positive authority-adapter proof that every reached physical assertion
+   * only observed the world and all reached hooks were absent throughout.
+   * Generic hosts without it retain conservative mutation classification.
+   * This classifies publication only; saved RNG and schedule still advance. */
+  quietPhysical?(): boolean
   /** Read AFTER Heartbeat19, including staged Off and NPC flag changes. */
   readRuntime(): OriginalNpcAiRuntime
   assertCheckWieldUnchanged(mode: 'all' | 'weapon'): void
@@ -55,9 +64,9 @@ export interface OriginalNpcAiHost {
 }
 export interface PreparedOriginalNpcAi extends PreparedScriptParticipant {
   readonly state: OriginalNpcAiSnapshot
-  /** Verified far callback with no Heartbeat and unchanged physical flags.
-   * Its private deadline/count must save, but cannot expire unrelated dialogue.
-   * Near callbacks remain conservatively observable even with an empty hook. */
+  /** No externally observable world work: a far callback, a gated unbound
+   * callback, or an explicitly proved quiet physical branch. Saved RNG,
+   * deadlines and callback counts still commit. Missing proofs stay conservative. */
   readonly schedulingOnly: boolean
   discard(): void
   publish(): void
@@ -143,22 +152,46 @@ export default class OriginalNpcAi {
     const methods = ['assertCurrent', 'assertFarIdle', 'heartbeat', 'readRuntime', 'assertCheckWieldUnchanged', 'assertHealthyNoFollowers', 'assertPeacefulTargets',
       'assertStandpoint', 'assertNoBed', 'assertNoAutoAnimates', 'assertNoOverlap', 'assertNoPickup', 'random', 'prepareNpcFlags'] as const
     const callbacks = Object.fromEntries(methods.map(name => { const method = host?.[name]; if (typeof method !== 'function') fail(name, 'missing source host operation'); return [name, method.bind(host)] })) as unknown as OriginalNpcAiHost
+    const receipt = host?.heartbeatUnbound
+    if (receipt !== undefined && typeof receipt !== 'function') fail('heartbeat-unbound', 'unbound receipt must be a synchronous function')
+    const physicalReceipt = host?.quietPhysical
+    if (physicalReceipt !== undefined && typeof physicalReceipt !== 'function') fail('quiet-physical', 'quiet receipt must be a synchronous function')
+    const heartbeatUnbound = (): boolean => {
+      if (receipt === undefined) return false
+      const result = sync('heartbeat-unbound', () => receipt.call(host))
+      if (typeof result !== 'boolean') fail('heartbeat-unbound', 'unbound receipt must be boolean')
+      return result
+    }
     const reservation: { cancel?: () => void } = {}; this.pending = reservation
     let participant: PreparedScriptParticipant | undefined
     try {
       noResult('current-source', () => callbacks.assertCurrent())
-      let nextFlags = c.npcFlags, observedFlags = c.npcFlags
+      let nextFlags = c.npcFlags, observedFlags = c.npcFlags, gatedUnboundHeartbeat = false, physicalBranch = false
       const random = (maximum: number): number => { const value = sync('random', () => callbacks.random(1, maximum)); if (!integer(value) || value < 1 || value > maximum) fail('random', 'value outside native inclusive range'); return value }
       if (c.nearestDistance === null || c.nearestDistance > 30 || c.lifecycle.dead || c.lifecycle.turnBased) {
         if (!c.lifecycle.dead && !c.lifecycle.turnBased) noResult('far-interrupt', () => callbacks.assertFarIdle())
       } else {
+        const unboundBefore = heartbeatUnbound()
         const allow = sync('heartbeat19', () => callbacks.heartbeat())
         if (typeof allow !== 'boolean') fail('heartbeat19', 'default outcome must be boolean')
+        const unboundAfter = heartbeatUnbound()
+        gatedUnboundHeartbeat = unboundBefore && unboundAfter
         const current = runtime(sync('runtime', () => callbacks.readRuntime())), life = current.lifecycle; nextFlags = observedFlags = current.npcFlags
         if (allow && !life.dead && !(!life.sleeping && (life.off || life.dontDraw)) && !life.stoned && !life.dialogue && !life.busy && !life.unconscious) {
+          physicalBranch = true
           if (life.sleeping || life.turnBased) fail('sleep-or-turn-based', 'physical branch is not reviewed')
-          if ((nextFlags & 0x40) !== 0) { noResult('check-wield', () => callbacks.assertCheckWieldUnchanged('all')); nextFlags &= ~0xc0 }
-          else if ((nextFlags & 0x80) !== 0) { noResult('check-weapon', () => callbacks.assertCheckWieldUnchanged('weapon')); nextFlags &= ~0x80 }
+          // Native A8570 rereads NPC_FLAGS after equipment maintenance. A
+          // reached operation may change flags while leaving equipment equal.
+          // Clear only the maintenance mask from that fresh shared candidate.
+          if ((nextFlags & 0x40) !== 0) {
+            noResult('check-wield', () => callbacks.assertCheckWieldUnchanged('all'))
+            observedFlags = runtime(sync('runtime', () => callbacks.readRuntime())).npcFlags
+            nextFlags = observedFlags & ~0xc0
+          } else if ((nextFlags & 0x80) !== 0) {
+            noResult('check-weapon', () => callbacks.assertCheckWieldUnchanged('weapon'))
+            observedFlags = runtime(sync('runtime', () => callbacks.readRuntime())).npcFlags
+            nextFlags = observedFlags & ~0x80
+          }
           noResult('healthy-no-followers', () => callbacks.assertHealthyNoFollowers())
           noResult('peaceful-targets', () => callbacks.assertPeacefulTargets())
           // Native null-waypoint branch. At 06/21 the throttled standpoint can
@@ -179,7 +212,13 @@ export default class OriginalNpcAi {
       if (observe(prepared, value => { if (value && typeof value === 'object' && typeof Reflect.get(value, 'discard') === 'function') observe(Reflect.apply(Reflect.get(value, 'discard'), value, [])) })) fail('npc-flags', 'flag preparation must finish synchronously')
       if (!prepared || typeof prepared !== 'object') fail('npc-flags', 'missing reversible flag participant')
       participant = prepared as PreparedScriptParticipant
-      const schedulingOnly = (c.nearestDistance === null || c.nearestDistance > 30) && nextFlags === c.npcFlags
+      let quietPhysical = false
+      if (physicalBranch && physicalReceipt !== undefined) {
+        const result = sync('quiet-physical', () => physicalReceipt.call(host))
+        if (typeof result !== 'boolean') fail('quiet-physical', 'quiet receipt must be boolean')
+        quietPhysical = result
+      }
+      const schedulingOnly = nextFlags === c.npcFlags && ((c.nearestDistance === null || c.nearestDistance > 30) || gatedUnboundHeartbeat && (!physicalBranch || quietPhysical))
       const transaction = this.transaction(before, after, reservation, participant, callbacks.assertCurrent, schedulingOnly)
       reservation.cancel = transaction.rollback; return transaction
     } catch (error) {

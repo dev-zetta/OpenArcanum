@@ -1,16 +1,17 @@
 import { readCombatView, type CombatState, type CombatSnapshot } from './ClientCombatTypes'
-import { isRecord, isInteger, isCurrentRevision, isSupersededRevision, errorMessage, type RevisionSnapshot } from './SessionTypes'
+import { isRecord, isInteger, isCurrentRevision, isSupersededRevision, errorMessage, isActorMoving, isCombatApproach, type SessionActor, type RevisionSnapshot } from './SessionTypes'
 
 interface CombatClient {
   stopped: boolean; ready: boolean; player: { id: string }; combatState: CombatState | null
-  authorityState: RevisionSnapshot & { combat?: CombatSnapshot; actors: { id: string; lastCommand?: { id: number; type?: string; status: string } | null }[] }
+  world?: { entityManager: unknown }; map?: unknown; preparingMovement?: boolean; movement?: unknown
+  authorityState: RevisionSnapshot & { combat?: CombatSnapshot; actors: (SessionActor & { id: string })[] }
   authority: { nextId: number; combat(actorId: string): Promise<unknown>; attack(actorId: string, targetId: string, revision: number): Promise<unknown>; cancelAttack(actorId: string, revision: number): Promise<unknown> }
   authorityVisualReady?: Promise<unknown>; npcVisualReady?: Promise<unknown>
   events: { emit(name: string, state: CombatState | null): unknown }
-  assertAuthorityCommandReady(options?: { allowPaused?: boolean; allowCombatAction?: boolean; allowUnable?: boolean; allowCombatRequest?: boolean }): void
+  assertAuthorityCommandReady(options?: { allowPaused?: boolean; allowCombatAction?: boolean; allowUnable?: boolean; allowCombatRequest?: boolean; allowCombatApproach?: boolean }): void
   invalidateConversation(): void; clearContainerInspection(): void
 }
-interface Request { epoch: number; action: 'read' | 'attack' | 'cancel-attack'; commandId?: number; promise?: Promise<CombatState | null> }
+interface Request { epoch: number; action: 'read' | 'attack' | 'cancel-attack'; commandId?: number; promise?: Promise<CombatState | null>; readCurrent?: () => boolean }
 const failure = (message: string, code = 'COMBAT_SUPERSEDED') => Object.assign(new Error(message), { code })
 
 /** Only this session can publish the owner's validated target capabilities.
@@ -22,28 +23,51 @@ export default class CombatSession {
   private refreshTimer?: ReturnType<typeof setTimeout>
   constructor(private readonly client: CombatClient) {}
   get busy(): boolean { return this.pending !== null }
+  /** Private status reads retain their UI pending state without locking intentions. */
+  get commandBusy(): boolean { return !!this.pending && this.pending.action !== 'read' }
   private set(state: CombatState): void {
     if (this.client.stopped) return
     this.client.combatState = state
     this.client.events.emit('Player:CombatUpdated', state)
   }
+  private current(request: Request): boolean {
+    return !this.client.stopped && this.client.ready && request.epoch === this.epoch && this.pending === request &&
+      (!request.readCurrent || request.readCurrent())
+  }
   private active(request: Request): void {
-    if (this.client.stopped || !this.client.ready || request.epoch !== this.epoch || this.pending !== request) throw failure('Combat request was superseded')
+    if (!this.current(request)) throw failure('Combat request was superseded')
+  }
+  /** Retire pre-move target capabilities before the movement RPC can yield. */
+  invalidateForMovement(): void {
+    if (this.commandBusy) throw failure('A combat request is already in progress', 'BUSY')
+    this.epoch++; this.pending = null; clearTimeout(this.refreshTimer); this.refreshTimer = undefined
+    this.set({ kind: 'combat', supported: false, status: 'stale', message: 'Refreshing combat actions after movement…' })
+    // Also recovers a rejected move in a quiet world with no subsequent snapshot.
+    this.scheduleRefresh()
   }
   invalidate(): void {
     this.epoch++; this.pending = null; clearTimeout(this.refreshTimer); this.refreshTimer = undefined
     this.set({ kind: 'combat', supported: false, status: 'stale', message: 'Refreshing restored combat state…' })
   }
   observe(snapshot: CombatSnapshot | undefined, revision: RevisionSnapshot): void {
+    const native=this.client.combatState
+    if(native?.supported&&native.backend==='source-native'){
+      if(!this.pending&&!isCurrentRevision(revision,native.revision))this.scheduleRefresh()
+      return
+    }
     if (!snapshot) return
     if (this.publicState && this.publicState.epoch !== snapshot.epoch) this.invalidate()
     this.publicState = snapshot
-    const state = this.client.combatState, own = snapshot.actors.find(row => row.id === this.client.player.id)
+    const state = this.client.combatState, own = snapshot.actors.find(row => row.id === this.client.player.id),
+      command = this.client.authorityState.actors.find(row => row.id === this.client.player.id)?.lastCommand,
+      interruption = command?.type === 'attack' && command.status === 'interrupted' ? command.message : undefined
     if (state?.supported && own) {
       const stale = !this.pending && !isCurrentRevision(revision, state.revision)
-      this.set({ ...state, actor: own, busy: own.action !== null,
-        canCancel: own.life === 'conscious' && !!own.action && !own.action.resolved && snapshot.clockMs < own.action.impactAtMs,
-        ...(stale ? { status: 'stale' as const, message: 'Refreshing available combat actions…' } : {}) })
+      const approaching = isCombatApproach(this.client.authorityState.actors.find(row => row.id === this.client.player.id))
+      this.set({ ...state, actor: own, busy: approaching || own.action !== null,
+        canCancel: own.life === 'conscious' && (approaching || !!own.action && !own.action.resolved && snapshot.clockMs < own.action.impactAtMs),
+        ...(stale ? { status: 'stale' as const, message: 'Refreshing available combat actions…' } : {}),
+        ...(interruption ? {message: interruption} : {}) })
     }
     if (!this.pending && (!state || !state.supported || !isCurrentRevision(revision, state.revision))) this.scheduleRefresh()
   }
@@ -58,44 +82,63 @@ export default class CombatSession {
   }
   refresh(): Promise<CombatState | null> {
     if (this.pending?.action === 'read') return this.pending.promise!
-    this.client.assertAuthorityCommandReady({ allowPaused: true, allowCombatAction: true, allowUnable: true })
+    this.client.assertAuthorityCommandReady({ allowPaused: true, allowCombatAction: true, allowUnable: true, allowCombatApproach: true })
     return this.fetch()
   }
   /** A load refreshes the private view while its outer checkpoint is settling. */
   fetch(): Promise<CombatState | null> {
     if (this.pending) return Promise.reject(failure('A combat request is already in progress', 'BUSY'))
     clearTimeout(this.refreshTimer); this.refreshTimer = undefined
-    const request: Request = { epoch: this.epoch, action: 'read' }, previous = this.client.combatState
+    const client = this.client, player = client.player, actorId = player.id, authority = client.authority,
+      world = client.world, manager = world?.entityManager, map = client.map,
+      { mapId, mapEpoch, scriptEpoch } = client.authorityState, combatEpoch = client.authorityState.combat?.epoch,
+      approachActor = client.authorityState.actors.find(row => row.id === actorId),
+      approachId = isCombatApproach(approachActor) ? approachActor!.lastCommand!.id : undefined
+    const readCurrent = () => client.player === player && player.id === actorId && client.authority === authority &&
+      client.world === world && client.world?.entityManager === manager && client.map === map &&
+      client.authorityState.mapId === mapId && client.authorityState.mapEpoch === mapEpoch &&
+      client.authorityState.scriptEpoch === scriptEpoch && client.authorityState.combat?.epoch === combatEpoch &&
+      !client.preparingMovement && !client.movement && (approachId === undefined ? !isActorMoving(client.authorityState.actors.find(row => row.id === actorId)) :
+        isCombatApproach(client.authorityState.actors.find(row => row.id === actorId)) && client.authorityState.actors.find(row => row.id === actorId)!.lastCommand!.id === approachId)
+    const request: Request = { epoch: this.epoch, action: 'read', readCurrent }, previous = this.client.combatState
     this.pending = request
     this.set({ ...(previous || { kind: 'combat', supported: false }), status: 'pending', message: 'Refreshing combat actions…' })
     request.promise = (async () => {
       try {
-        const response = await this.client.authority.combat(this.client.player.id)
+        this.active(request)
+        const response = await authority.combat(actorId)
         this.active(request)
         if (!isRecord(response) || response.status !== 'completed' || !isInteger(response.revision) || response.revision < 0 ||
             isSupersededRevision(this.client.authorityState, response.revision)) throw failure('Combat view was superseded')
-        const view = readCombatView(response.result, this.client.player.id)
+        const view = readCombatView(response.result, actorId, approachId !== undefined)
+        const command = client.authorityState.actors.find(row => row.id === actorId)?.lastCommand,
+          interruption = command?.type === 'attack' && command.status === 'interrupted' ? command.message : undefined
         this.set({ ...view, status: 'ready', revision: response.revision,
-          message: view.supported ? view.outcome === 'victory' ? 'Encounter won.' : view.outcome === 'defeat' ?
+          message: view.supported ? interruption || (view.outcome === 'victory' ? 'Encounter won.' : view.outcome === 'defeat' ?
             view.actor.life === 'unconscious' ? 'You are unconscious. Waiting for fatigue recovery…' : 'You have died. Load a checkpoint to continue.' :
-            'Choose a nearby opponent to attack.' : 'Combat is unavailable in this module.' })
+            view.backend==='source-native'?'Choose a nearby opponent to attack.':'Choose an opponent to approach and attack.') : 'Combat is unavailable in this module.' })
         return this.client.combatState
       } catch (error) {
-        if (!this.client.stopped && request.epoch === this.epoch) this.set({ ...(this.client.combatState || { kind: 'combat', supported: false }),
+        if (this.current(request)) this.set({ ...(this.client.combatState || { kind: 'combat', supported: false }),
           status: 'rejected', message: errorMessage(error) })
         throw error
-      } finally { if (this.pending === request) this.pending = null }
+      } finally {
+        if (this.pending === request) {
+          this.pending = null
+          if (!readCurrent()) this.scheduleRefresh()
+        }
+      }
     })()
     return request.promise
   }
   attack(targetId: string): Promise<CombatState | null> { return this.command('attack', targetId) }
   cancel(): Promise<CombatState | null> { return this.command('cancel-attack') }
   private async command(action: 'attack' | 'cancel-attack', targetId?: string): Promise<CombatState | null> {
-    this.client.assertAuthorityCommandReady({ allowCombatAction: action === 'cancel-attack' })
+    this.client.assertAuthorityCommandReady({ allowCombatAction: action === 'cancel-attack', allowCombatApproach: action === 'cancel-attack' })
     let state = this.client.combatState
     if (!state?.supported || state.status !== 'ready' || !isCurrentRevision(this.client.authorityState, state.revision)) {
       await this.refresh()
-      this.client.assertAuthorityCommandReady({ allowCombatAction: action === 'cancel-attack' })
+      this.client.assertAuthorityCommandReady({ allowCombatAction: action === 'cancel-attack', allowCombatApproach: action === 'cancel-attack' })
       state = this.client.combatState
     }
     if (!state?.supported || state.status !== 'ready' || !isCurrentRevision(this.client.authorityState, state.revision)) throw failure('Combat is unavailable', 'COMBAT_UNAVAILABLE')
@@ -113,8 +156,6 @@ export default class CombatSession {
       this.active(request)
       if (!isRecord(response) || !['accepted', 'completed'].includes(String(response.status)) || response.id !== request.commandId ||
           !isInteger(response.revision) || response.revision < revision) throw failure('Invalid combat acknowledgement', 'INVALID_COMBAT')
-      const view = readCombatView(response.result, this.client.player.id)
-      if (!view.supported) throw failure('Combat is unavailable', 'COMBAT_UNAVAILABLE')
       const deadline = performance.now() + 10000
       while (this.client.authorityState.revision < response.revision) {
         this.active(request)
@@ -132,7 +173,16 @@ export default class CombatSession {
       }
       const summary = this.client.authorityState.actors.find(actor => actor.id === this.client.player.id)?.lastCommand
       if (!summary || summary.id !== request.commandId || summary.type !== action) throw failure('Combat snapshot did not confirm its intention')
-      this.set({ ...view, status: 'ready', revision: response.revision, message: action === 'attack' ? 'Attack requested.' : 'Attack cancelled.' })
+      const approaching = isCombatApproach(this.client.authorityState.actors.find(actor => actor.id === this.client.player.id)),
+        view = readCombatView(response.result, this.client.player.id, approaching)
+      if (!view.supported) throw failure('Combat is unavailable', 'COMBAT_UNAVAILABLE')
+      if(action==='cancel-attack'&&view.backend==='source-native') {
+        // The prepared cancellation ACK intentionally withholds next-attack
+        // admission until its original pose cleanup has committed.
+        this.pending=null
+        return this.fetch()
+      }
+      this.set({ ...view, status: 'ready', revision: response.revision, message: action === 'attack' ? approaching ? 'Approaching opponent…' : 'Attack requested.' : 'Attack cancelled.' })
       return this.client.combatState
     } catch (error) {
       if (!this.client.stopped && request.epoch === this.epoch && this.pending === request) {

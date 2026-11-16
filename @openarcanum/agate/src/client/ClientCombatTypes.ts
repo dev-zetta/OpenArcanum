@@ -1,5 +1,5 @@
 import { isRecord, isInteger } from './SessionTypes'
-import type { CombatAction, CombatPublicActor, CombatPublicView, CombatPrivateView } from '../shared/combat/Combat'
+import type { CombatAction, CombatPublicActor, CombatPublicView, CombatPrivateView, CombatVitals, NativeCombatPrivateView } from '../shared/combat/Combat'
 export type { CombatLife, CombatPose, CombatAction } from '../shared/combat/Combat'
 
 export type CombatActor = CombatPublicActor
@@ -43,8 +43,9 @@ export function readCombatSnapshot(value: unknown): CombatSnapshot | undefined {
 }
 
 /** Owner-only target capabilities are never accepted from a public snapshot. */
-export function readCombatView(value: unknown, actorId: string): CombatView {
+export function readCombatView(value: unknown, actorId: string, approaching = false): CombatView {
   if (exact(value, ['kind', 'supported']) && value.kind === 'combat' && value.supported === false) return { kind: 'combat', supported: false }
+  if(isRecord(value)&&value.backend==='source-native')return readNativeCombatView(value,actorId)
   if (!exact(value, ['kind', 'supported', 'actorId', 'busy', 'canCancel', 'outcome', 'targets', 'actor']) ||
       value.kind !== 'combat' || value.supported !== true || value.actorId !== actorId ||
       typeof value.busy !== 'boolean' || typeof value.canCancel !== 'boolean' || typeof value.outcome !== 'string' ||
@@ -57,9 +58,27 @@ export function readCombatView(value: unknown, actorId: string): CombatView {
     ids.add(row.id)
     return { id: row.id, label: row.label, attackable: row.attackable, ...(row.reason === undefined ? {} : { reason: row.reason }) }
   })
-  if (value.canCancel && (!self.action || self.action.resolved || self.life !== 'conscious')) throw failure()
+  if (value.canCancel && (self.life !== 'conscious' || (self.action ? self.action.resolved : !approaching || !value.busy))) throw failure()
   return { kind: 'combat', supported: true, actor: self, actorId, busy: value.busy, canCancel: value.canCancel,
     outcome: value.outcome as 'ongoing' | 'victory' | 'defeat', targets }
+}
+
+function readNativeCombatView(value:unknown,actorId:string):CombatView&NativeCombatPrivateView {
+  if(!exact(value,['kind','supported','backend','actorId','actor','phase','busy','canCancel','outcome','targets'])||value.kind!=='combat'||value.supported!==true||value.backend!=='source-native'||value.actorId!==actorId||
+    typeof value.phase!=='string'||!['idle','attacking','busy'].includes(value.phase)||typeof value.busy!=='boolean'||value.busy!==(value.phase!=='idle')||typeof value.canCancel!=='boolean'||typeof value.outcome!=='string'||!['ongoing','defeat'].includes(value.outcome)||!Array.isArray(value.targets)||value.targets.length>127)throw failure()
+  const vitals=(input:unknown,ownActor=false):CombatVitals=>{
+    if(!exact(input,['life','health','maxHealth','fatigue','maxFatigue',...(ownActor?['id']:[])])||typeof input.life!=='string'||!['conscious','unconscious','dead'].includes(input.life)||
+      !isInteger(input.health)||!isInteger(input.maxHealth)||input.maxHealth<1||input.health>input.maxHealth||!isInteger(input.fatigue)||!isInteger(input.maxFatigue)||input.maxFatigue<1||input.fatigue>input.maxFatigue)throw failure()
+    return{life:input.life as CombatVitals['life'],health:input.health,maxHealth:input.maxHealth,fatigue:input.fatigue,maxFatigue:input.maxFatigue}
+  }
+  const self=vitals(value.actor,true);if(!isRecord(value.actor)||value.actor.id!==actorId||value.outcome!==(self.life==='conscious'?'ongoing':'defeat')||value.canCancel&&(value.phase!=='attacking'||self.life!=='conscious'))throw failure()
+  const ids=new Set<string>(),targets=value.targets.map(row=>{
+    if(!exact(row,['id','label','attackable','vitals'],['reason'])||!text(row.id,1024)||row.id===actorId||ids.has(row.id)||!text(row.label,128)||typeof row.attackable!=='boolean'||row.reason!==undefined&&!text(row.reason,256))throw failure()
+    ids.add(row.id);const resources=vitals(row.vitals)
+    if(row.attackable&&(value.busy||self.life!=='conscious'||resources.life!=='conscious'))throw failure()
+    return{id:row.id,label:row.label,attackable:row.attackable,...(row.reason===undefined?{}:{reason:row.reason}),vitals:resources}
+  })
+  return{kind:'combat',supported:true,backend:'source-native',actorId,actor:{id:actorId,...self},phase:value.phase as NativeCombatPrivateView['phase'],busy:value.busy,canCancel:value.canCancel,outcome:value.outcome as NativeCombatPrivateView['outcome'],targets}
 }
 
 /** Seek presentation from the authoritative game clock. The original action

@@ -35,6 +35,7 @@ export interface ItemLifecycleDraft {
   objects: readonly ItemLifecycleObject[]
   changed: ReadonlySet<Entity>
   apply(): void
+  preflightRollback(): void
   rollback(): void
 }
 interface Options {
@@ -47,6 +48,8 @@ interface Options {
   legacy?: LegacyGroundRoster
   /** NPC and item candidates share registry copies, never live Maps. */
   sectorEntities?: ReadonlyMap<Sector, Map<string, Entity>>
+  /** Native item candidates own these writes; reuse their exact Generic copy. */
+  typeBuckets?: ReadonlyMap<Tile, ReadonlyMap<string, Record<string, Entity>>>
 }
 
 /** Stage location, Destroyed and spatial membership together. Ground presence
@@ -74,6 +77,7 @@ export function prepareItemLifecycleProjection(projection: ItemLifecycleSnapshot
   })]
   const ownSectors = new Map<Sector, Map<string, Entity>>(), buckets = new Map<Tile, Record<string, Entity>>()
   const sharedSectors = new Map<Sector, { original: Map<string, Entity>; candidate: Map<string, Entity>; before: () => boolean }>()
+  const sharedBuckets = new Map<Tile, { original: unknown; candidate: Record<string, Entity>; before?: () => boolean }>()
   const writes: [object, PropertyKey, unknown][] = [], guards: (() => boolean)[] = [], identities: (() => boolean)[] = []
   const sector = (value: Sector) => {
     const shared = options.sectorEntities?.get(value)
@@ -87,7 +91,12 @@ export function prepareItemLifecycleProjection(projection: ItemLifecycleSnapshot
   const bucket = (tile: Tile) => {
     if (!buckets.has(tile)) {
       if (tile.Generic !== undefined && (!isRecord(tile.Generic) || ![Object.prototype, null].includes(Object.getPrototypeOf(tile.Generic)))) invalid('ground bucket')
-      buckets.set(tile, { ...tile.Generic as Record<string, Entity> | undefined })
+      const shared = options.typeBuckets?.get(tile)?.get('Generic')
+      if (shared) {
+        if (!isRecord(shared) || ![Object.prototype, null].includes(Object.getPrototypeOf(shared)) || shared === tile.Generic) invalid('shared ground bucket')
+        sharedBuckets.set(tile, { original: tile.Generic, candidate: shared, before: captureProjectionCollection(tile.Generic, true) })
+        buckets.set(tile, shared)
+      } else buckets.set(tile, { ...tile.Generic as Record<string, Entity> | undefined })
     }
     return buckets.get(tile)!
   }
@@ -129,7 +138,7 @@ export function prepareItemLifecycleProjection(projection: ItemLifecycleSnapshot
     writes.push([entity, 'map', map], [location, 'x', row.location[0]], [location, 'y', row.location[1]], [entity.base.flags, '_set', nextFlags], [entity, 'ground', spatial])
     if (publicObject) roster.set(row.id, identity)
   }
-  for (const [tile, occupants] of buckets) writes.push([tile, 'Generic', occupants])
+  for (const [tile, occupants] of buckets) if (!sharedBuckets.has(tile)) writes.push([tile, 'Generic', occupants])
   for (const [value, occupants] of ownSectors) writes.push([value, 'entities', occupants])
   const prepared = writes.map(([object, key, value]) => {
     const before = Object.getOwnPropertyDescriptor(object, key)
@@ -138,14 +147,20 @@ export function prepareItemLifecycleProjection(projection: ItemLifecycleSnapshot
   })
   const beforeCollections = prepared.map(write => captureProjectionCollection(write.before?.value, write.key === 'Generic')).filter((guard): guard is () => boolean => !!guard)
   let afterCollections: (() => boolean)[] = [], sharedAfterCollections: (() => boolean)[] = [], applied = false, finished = false
-  const rollback = (partial = false) => {
-    if (!applied) { finished = true; return }
-    if (!partial && (identities.some(guard => !guard()) || [...beforeCollections, ...afterCollections, ...sharedAfterCollections].some(guard => !guard()) ||
-        [...sharedSectors].some(([value, state]) => value.entities !== state.candidate || !state.before()))) invalid('rollback superseded collection')
-    if (!partial) for (const write of prepared) {
+  const checkRollback = () => {
+    if (finished) invalid('finished projection cannot roll back')
+    if (!applied) return
+    if (identities.some(guard => !guard()) || [...beforeCollections, ...afterCollections, ...sharedAfterCollections].some(guard => !guard()) ||
+        [...sharedSectors].some(([value, state]) => value.entities !== state.candidate || !state.before()) ||
+        [...sharedBuckets].some(([tile, state]) => tile.Generic !== state.candidate || state.before && !state.before())) invalid('rollback superseded collection')
+    for (const write of prepared) {
       const current = Object.getOwnPropertyDescriptor(write.object, write.key)
       if (!current || current.value !== write.after.value || current.writable !== write.after.writable || current.configurable !== write.after.configurable || current.enumerable !== write.after.enumerable) invalid('rollback superseded')
     }
+  }
+  const rollback = (partial = false) => {
+    if (!applied) { finished = true; return }
+    if (!partial) checkRollback()
     for (const write of [...prepared].reverse()) {
       if (write.before) Object.defineProperty(write.object, write.key, write.before)
       else Reflect.deleteProperty(write.object, write.key)
@@ -155,15 +170,17 @@ export function prepareItemLifecycleProjection(projection: ItemLifecycleSnapshot
   return { roster, legacyRoster, objects: projection.objects, changed,
     apply() {
       if (applied || finished) invalid('projection replay')
-      if ([...guards, ...beforeCollections].some(guard => !guard()) || [...sharedSectors].some(([value, state]) => value.entities !== state.candidate || !state.before())) { finished = true; invalid('projection superseded') }
+      if ([...guards, ...beforeCollections].some(guard => !guard()) || [...sharedSectors].some(([value, state]) => value.entities !== state.candidate || !state.before()) ||
+        [...sharedBuckets].some(([tile, state]) => tile.Generic !== state.candidate || state.before && !state.before())) { finished = true; invalid('projection superseded') }
       for (const write of prepared) {
         const current = Object.getOwnPropertyDescriptor(write.object, write.key), before = write.before
         if (before ? !current || current.value !== before.value || current.writable !== before.writable || current.configurable !== before.configurable || current.enumerable !== before.enumerable : current !== undefined) { finished = true; invalid('projection superseded') }
       }
       afterCollections = prepared.map(write => captureProjectionCollection(write.after.value, write.key === 'Generic')).filter((guard): guard is () => boolean => !!guard)
-      sharedAfterCollections = [...sharedSectors.values()].map(state => captureProjectionCollection(state.candidate)!)
+      sharedAfterCollections = [...[...sharedSectors.values()].map(state => captureProjectionCollection(state.candidate)!),
+        ...[...sharedBuckets.values()].map(state => captureProjectionCollection(state.candidate, true)!) ]
       applied = true
       try { for (const write of prepared) Object.defineProperty(write.object, write.key, write.after) }
       catch (error) { rollback(true); throw error }
-    }, rollback }
+    }, preflightRollback: checkRollback, rollback }
 }

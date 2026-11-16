@@ -1,5 +1,11 @@
 # Standalone keys and locked access
 
+This page describes the authored inventory workshop and locked-container policy.
+The opted-in original Portal route now uses native hook ordering, candidate
+party/inventory state and separately byte-backed fixed key data. See
+[original portal actions](ORIGINAL_PORTAL_ACTIONS.md) for its support boundary;
+that route does not require the authored `keyUseSupported` marker.
+
 The local authority supports whole standalone Key transfers and key-authorized
 opening of explicitly supported doors and private access to supported locked
 containers. The same `take`, `put`, `take-all` and

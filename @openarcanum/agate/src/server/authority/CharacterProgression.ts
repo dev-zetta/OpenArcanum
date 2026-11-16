@@ -6,6 +6,12 @@ import { creationChoices, creationIdentity, creationMaximums, creationTraits, co
   type CreationBuild, type CreationRules, type CreationView } from '../../shared/character/CharacterCreation'
 import type { ScriptTransactionDraft } from '../../shared/scripting/ScriptApi'
 import { prepareExactWrites } from './InventoryOwnership'
+import { originalCampaignExperienceRewards, originalCampaignFateBaseline, originalCampaignCombatExperience, type OriginalCampaignDefinition } from '../dialogue/OriginalCampaignContent'
+import type AuthorityOriginalSpellWorld from './AuthorityOriginalSpellWorld'
+import {initializeCharacterSkills, increaseCharacterSkill, characterSkillsView, effectiveCharacterSkill,
+  type CharacterSkillsRules, type CharacterSkillsState, type CharacterSkillId} from '../../shared/character/CharacterSkills'
+import {assertCharacterDisciplinesRules,readTechnicalDegrees,increaseTechnicalDegree,characterDisciplinesView,
+  type CharacterDisciplinesRules,type TechnicalDisciplineId} from '../../shared/character/CharacterDisciplines'
 
 // Fixed reviewed xp_level.mes thresholds, levels 1 through 50. The level-51
 // sentinel is deliberately excluded: manual page 21 says level 50, while CE's
@@ -23,6 +29,9 @@ export const MAX_QUEST_EXPERIENCE = 2000000000
 
 const failure = (code = 'PROGRESSION_UNAVAILABLE', message = 'Character progression could not be safely verified') =>
   Object.assign(new Error(message), { code })
+// Resources and motion readers capture Progression intrinsics at module load.
+// Resolve World dispatch only for a live impact, after those owners initialize.
+let originalCombatWorldRoutes:typeof import('./AuthorityOriginalSpellWorld')|undefined
 const levelFor = (experience: number) => {
   let level = 1
   while (level < LEVEL_EXPERIENCE.length && experience >= LEVEL_EXPERIENCE[level]) level++
@@ -38,13 +47,18 @@ const validBaseline = (state: unknown): state is Baseline => exactKeys(state, ba
 const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ?
   Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical((value as Record<string, unknown>)[key])])) : value
 const equalField = (left: unknown, right: unknown) => typeof left === 'object' ? JSON.stringify(canonical(left)) === JSON.stringify(canonical(right)) : left === right
-const keysOf = (state: ProgressionState): (keyof ProgressionState)[] => [...stateKeys, ...(Object.hasOwn(state, 'creation') ? ['creation' as const] : [])]
-const same = (left: ProgressionState, right: ProgressionState) => keysOf(right).every(key => equalField(left[key], right[key]))
+const keysOf = (state: ProgressionState): (keyof ProgressionState)[] => [...stateKeys, ...(Object.hasOwn(state, 'creation') ? ['creation' as const] : []),
+  ...(Object.hasOwn(state, 'skills') ? ['skills' as const] : []), ...(Object.hasOwn(state,'disciplines')?['disciplines' as const]:[]), ...(Object.hasOwn(state, 'fatePoints') ? ['fatePoints' as const] : [])]
+const same = (left: ProgressionState | Record<string, unknown>, right: ProgressionState) => keysOf(right).every(key => equalField(left[key], right[key]))
 const copyHistory = (history: readonly ProgressionEvent[]): ProgressionEvent[] => history.map(event => ({ ...event }))
 const copy = (state: ProgressionState): ProgressionState => ({ experiencePoints: state.experiencePoints, level: state.level, unspentPoints: state.unspentPoints,
   attributes: copyEffectiveAttributes(state.attributes), history: copyHistory(state.history),
+  ...(Object.hasOwn(state, 'fatePoints') ? {fatePoints: state.fatePoints} : {}),
+  ...(state.disciplines?{disciplines:readTechnicalDegrees(state.disciplines)}:{}),
+  ...(state.skills ? {skills: {points: [...state.skills.points], technologyPoints: state.skills.technologyPoints}} : {}),
   ...(Object.hasOwn(state, 'creation') ? { creation: state.creation ? { ...state.creation, allocation: { ...state.creation.allocation } } : null } : {}) })
 const freezeState = (state: ProgressionState): ProgressionState => ({ ...state, attributes: Object.freeze(copyEffectiveAttributes(state.attributes)),
+  ...(state.skills ? {skills: Object.freeze({points: Object.freeze([...state.skills.points]), technologyPoints: state.skills.technologyPoints})} : {}),
   ...(Object.hasOwn(state, 'creation') ? { creation: state.creation ? Object.freeze({ ...state.creation, allocation: Object.freeze({ ...state.creation.allocation }) }) : null } : {}),
   history: Object.freeze(copyHistory(state.history).map(event => Object.freeze(event))) })
 export const MAX_PROGRESSION_EVENTS = 256
@@ -52,8 +66,11 @@ export const MAX_PROGRESSION_EVENTS = 256
 interface Counters { experiencePoints: number; level: number; unspentPoints: number }
 interface Baseline extends Counters { attributes: Attributes }
 export type ProgressionEvent = { kind: 'quest'; questId: string } | { kind: 'original-quest'; questId: number } |
-  { kind: 'attribute'; statId: AttributeId } | { kind: 'encounter'; encounterId: string }
-export interface ProgressionState extends Baseline { history: readonly ProgressionEvent[]; creation?: CreationBuild | null }
+  { kind: 'original-experience'; experienceId: number } | {kind:'original-combat-experience'; targetId:string; credit:number} | { kind: 'original-fate' } |
+  { kind: 'original-fate-reserve' } | { kind: 'original-fate-refund' } |
+  { kind: 'attribute'; statId: AttributeId } | { kind: 'encounter'; encounterId: string } | {kind: 'skill'; skillId: CharacterSkillId} |
+  {kind:'discipline';disciplineId:TechnicalDisciplineId}
+export interface ProgressionState extends Baseline { history: readonly ProgressionEvent[]; creation?: CreationBuild | null; skills?: CharacterSkillsState; disciplines?:readonly number[]; fatePoints?: number }
 export interface QuestState { id: string; status: 'absent' | 'active' | 'completed' }
 export interface BoundQuest { definition: { rewardExperience?: number }; status: QuestState['status'] }
 const attributeId = (value: unknown): value is AttributeId => typeof value === 'string' && ATTRIBUTE_IDS.some(id => id === value)
@@ -92,8 +109,12 @@ export default class CharacterProgression {
   private originalQuestRewards: Readonly<Record<number, number>> = Object.freeze({})
   private originalQuestStates: () => readonly number[] = () => []
   private originalQuestsBound = false
+  private originalExperienceRewards: Readonly<Record<number, number>> | null = null
+  private originalCombatCampaign: OriginalCampaignDefinition | null = null
+  private originalFateBaseline: number | null = null
   private originalQuestCandidates = new WeakMap<ScriptTransactionDraft, OriginalQuestCandidate>()
-  constructor(actor: ActorEntity, document: unknown = null, readonly creationRules: CreationRules | null = null) {
+  constructor(actor: ActorEntity, document: unknown = null, readonly creationRules: CreationRules | null = null,
+    readonly skillRules: CharacterSkillsRules | null = null,readonly disciplineRules:CharacterDisciplinesRules|null=null) {
     this.actor = actor
     this.critter = actor.critter
     this.prototypeId = actor.base.prototype
@@ -111,7 +132,11 @@ export default class CharacterProgression {
       attributes: Object.freeze(copyAttributes(baseline.attributes)) }) : null
     if (creationRules && (!this.baseline || this.baseline.level !== 1 || this.baseline.experiencePoints !== 0 || this.baseline.unspentPoints !== 5 ||
       ATTRIBUTE_IDS.some(id => this.baseline!.attributes[id] !== 8))) throw new Error('Creation requires the original level-one five-point raw baseline')
-    this.state = this.baseline ? freezeState({ ...this.baseline, history: [], ...(creationRules ? { creation: null } : {}) }) : null
+    if (skillRules && (!this.supported || !this.baseline || creationRules && skillRules.baseline.points.some(value => value !== 0)))
+      throw new Error('Skills require supported progression and a zero-rank creation baseline')
+    if(disciplineRules){assertCharacterDisciplinesRules(disciplineRules);if(!skillRules||!this.supported||creationRules)throw new Error('Technical disciplines require the neutral Source skill ledger')}
+    this.state = this.baseline ? freezeState({ ...this.baseline, history: [], ...(creationRules ? { creation: null } : {}),
+      ...(skillRules ? {skills: initializeCharacterSkills(skillRules)} : {}),...(disciplineRules?{disciplines:readTechnicalDegrees(disciplineRules.baseline)}:{}) }) : null
     this.rewards = null
     this.questStates = null
   }
@@ -146,6 +171,19 @@ export default class CharacterProgression {
     this.originalQuestRewards = Object.freeze({ ...rewards }); this.originalQuestStates = completed; this.originalQuestsBound = true
   }
 
+  /** Bind only captured source XP rows and the explicitly stored Fate cell.
+   * No CharacterView or active Fate-action capability is added by this ledger. */
+  bindOriginalDialogueRewards(definition: OriginalCampaignDefinition): void {
+    if (this.originalExperienceRewards || !this.supported || !this.baseline || this.creationRules || this.actor.id !== '0' ||
+        this.state?.history.length !== 0) throw failure()
+    this.validateCurrent()
+    const rewards = originalCampaignExperienceRewards(definition)
+    if (Object.values(rewards).some(amount => !integer(amount) || amount < 0 || amount > MAX_QUEST_EXPERIENCE)) throw failure()
+    const fate = originalCampaignFateBaseline(definition), state = this.state!
+    prepareExactWrites([[state, 'fatePoints', fate], [this, 'originalExperienceRewards', rewards], [this, 'originalFateBaseline', fate], [this, 'originalCombatCampaign', definition]],
+      () => {this.validateCurrent()}, () => {this.validateCurrent()}).apply()
+  }
+
   /** Detached read view for later operations in the same authoritative draft.
    * The caller owns the ScriptDraft lifetime guard. */
   stateForDraft(script?: ScriptTransactionDraft): ProgressionState | null {
@@ -158,6 +196,35 @@ export default class CharacterProgression {
     if (!Array.isArray(value) || value.length > Object.keys(this.originalQuestRewards).length ||
       value.some(id => !originalQuestId(id) || !Object.hasOwn(this.originalQuestRewards, id)) || new Set(value).size !== value.length) throw failure()
     return Object.freeze([...value]) as readonly number[]
+  }
+
+  private beginOriginalCandidate(script: ScriptTransactionDraft, previousCompleted: readonly number[]): OriginalQuestCandidate {
+    const state = this.state!, before = copy(state), actor = this.actor, base = actor.base, critter = this.critter,
+      bindings: readonly [object, PropertyKey][] = [[this, 'actor'], [this, 'critter'], [this, 'state'], [this, 'supported'], [this, 'prototypeId'], [this, 'baseline'], [this, 'creationRules'], [this, 'skillRules'],
+        [this,'disciplineRules'],[this, 'rewards'], [this, 'questStates'], [this, 'encounterRewards'], [this, 'encounterStates'], [this, 'originalQuestRewards'], [this, 'originalQuestStates'], [this, 'originalQuestsBound'], [this, 'originalExperienceRewards'], [this, 'originalFateBaseline'], [this, 'originalCombatCampaign'],
+        [actor, 'id'], [actor, 'sourcePath'], [actor, 'base'], [actor, 'critter'], [base, 'type'], [base, 'prototype'], [critter, 'progressionSupported']],
+      captured = bindings.map(([object, key]) => ({ object, key, descriptor: Object.getOwnPropertyDescriptor(object, key), value: Reflect.get(object, key) })),
+      fields = keysOf(state).map(key => ({ key, descriptor: Object.getOwnPropertyDescriptor(state, key), value: state[key] }))
+    const bindingCheck = () => {
+      if (captured.some(row => !sameDescriptor(Object.getOwnPropertyDescriptor(row.object, row.key), row.descriptor) || Reflect.get(row.object, row.key) !== row.value) ||
+        actor.map && actor.map.entityManager.entities.get(actor.id) !== actor) throw failure()
+    }
+    const beforeCheck = () => {
+      bindingCheck()
+      if (!exactKeys(state, keysOf(before)) || !same(state, before) || fields.some(row =>
+        !sameDescriptor(Object.getOwnPropertyDescriptor(state, row.key), row.descriptor) || state[row.key] !== row.value)) throw failure()
+    }
+    const candidate: OriginalQuestCandidate = { state, before, beforeCheck, bindingCheck, fields, quests: this.questStates!().map(row => Object.freeze({ ...row })),
+      encounters: Object.freeze([...this.encounterStates()]), completed: previousCompleted, after: freezeState(copy(state)), applied: false, finished: false }
+    this.originalQuestCandidates.set(script, candidate)
+    const pending = candidate
+    script.enlist({
+      apply: () => { if (!pending.prepared || pending.applied || pending.finished) throw failure(); pending.prepared.apply(); pending.applied = true },
+      preflightRollback: () => { if (pending.applied) pending.prepared!.preflight(true) },
+      rollback: () => { if (pending.applied) { pending.prepared!.rollback(); pending.applied = false }; pending.finished = true },
+      discard: () => { if (pending.applied) throw failure(); pending.finished = true },
+    })
+    return candidate
   }
 
   /** Every original award in one ScriptDraft shares this ordered history and
@@ -176,31 +243,7 @@ export default class CharacterProgression {
           if (completed.length !== previousCompleted.length || completed.some(id => !previousCompleted.includes(id))) throw failure()
           return
         }
-        const state = this.state!, before = copy(state), actor = this.actor, base = actor.base, critter = this.critter,
-          bindings: readonly [object, PropertyKey][] = [[this, 'actor'], [this, 'critter'], [this, 'state'], [this, 'supported'], [this, 'prototypeId'], [this, 'baseline'], [this, 'creationRules'],
-            [this, 'rewards'], [this, 'questStates'], [this, 'encounterRewards'], [this, 'encounterStates'], [this, 'originalQuestRewards'], [this, 'originalQuestStates'], [this, 'originalQuestsBound'],
-            [actor, 'id'], [actor, 'sourcePath'], [actor, 'base'], [actor, 'critter'], [base, 'type'], [base, 'prototype'], [critter, 'progressionSupported']],
-          captured = bindings.map(([object, key]) => ({ object, key, descriptor: Object.getOwnPropertyDescriptor(object, key), value: Reflect.get(object, key) })),
-          fields = keysOf(state).map(key => ({ key, descriptor: Object.getOwnPropertyDescriptor(state, key), value: state[key] }))
-        const bindingCheck = () => {
-          if (captured.some(row => !sameDescriptor(Object.getOwnPropertyDescriptor(row.object, row.key), row.descriptor) || Reflect.get(row.object, row.key) !== row.value) ||
-            actor.map && actor.map.entityManager.entities.get(actor.id) !== actor) throw failure()
-        }
-        const beforeCheck = () => {
-          bindingCheck()
-          if (!exactKeys(state, keysOf(before)) || !same(state, before) || fields.some(row =>
-            !sameDescriptor(Object.getOwnPropertyDescriptor(state, row.key), row.descriptor) || state[row.key] !== row.value)) throw failure()
-        }
-        candidate = { state, before, beforeCheck, bindingCheck, fields, quests: this.questStates!().map(row => Object.freeze({ ...row })),
-          encounters: Object.freeze([...this.encounterStates()]), completed: previousCompleted, after: freezeState(copy(state)), applied: false, finished: false }
-        this.originalQuestCandidates.set(script, candidate)
-        const pending = candidate
-        script.enlist({
-          apply: () => { if (!pending.prepared || pending.applied || pending.finished) throw failure(); pending.prepared.apply(); pending.applied = true },
-          preflightRollback: () => { if (pending.applied) pending.prepared!.preflight(true) },
-          rollback: () => { if (pending.applied) { pending.prepared!.rollback(); pending.applied = false }; pending.finished = true },
-          discard: () => { if (pending.applied) throw failure(); pending.finished = true },
-        })
+        candidate = this.beginOriginalCandidate(script, previousCompleted)
       }
       candidate.beforeCheck()
       if (ids.some(id => candidate!.completed.includes(id)) || completed.length !== candidate.completed.length + ids.length ||
@@ -208,6 +251,76 @@ export default class CharacterProgression {
       const history = [...copyHistory(candidate.after.history), ...ids.map(questId => ({ kind: 'original-quest' as const, questId }))]
       candidate.after = this.expected(candidate.quests, history, candidate.encounters, candidate.after.creation, completed)!
       candidate.completed = completed
+    })
+  }
+
+  /** Native DLG XP first resolves its source reward ID, then awards the same
+   * genuine non-dead PC through the host's source/effect admission. Zero and
+   * missing rows are no-ops; repeated positive rows are never quest-deduped. */
+  stageOriginalExperience(script: ScriptTransactionDraft, experienceId: number): void {
+    script.guard(() => {
+      if (!this.originalExperienceRewards || !originalQuestId(experienceId)) throw failure()
+      const amount = this.originalExperienceRewards[experienceId] ?? 0
+      if (amount === 0) return
+      let candidate = this.originalQuestCandidates.get(script)
+      if (candidate?.prepared || candidate?.finished) throw failure()
+      if (!candidate) {
+        this.validateCurrent()
+        candidate = this.beginOriginalCandidate(script, this.originalCompleted(this.originalQuestStates()))
+      }
+      candidate.beforeCheck()
+      const history = [...copyHistory(candidate.after.history), {kind: 'original-experience' as const, experienceId}]
+      candidate.after = this.expected(candidate.quests, history, candidate.encounters, candidate.after.creation, candidate.completed)!
+    })
+  }
+
+  /** Only a live selected PC impact may supply native damage credit. The
+   * defining World authenticates this progression owner and consumes its
+   * invocation token before this method reads a draft or reward operand. */
+  stageOriginalCombatExperience(world: AuthorityOriginalSpellWorld, token: object, script: ScriptTransactionDraft): void {
+    const routes=originalCombatWorldRoutes??=require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld'),
+      claim=routes.readAuthorityOriginalPcStrikeExperienceClaim(world,this,token,script)
+    script.guard(()=>{
+      if(!this.originalCombatCampaign||originalCampaignCombatExperience(this.originalCombatCampaign,claim.credit)!==claim.amount)throw failure()
+      let candidate=this.originalQuestCandidates.get(script)
+      if(candidate?.prepared||candidate?.finished)throw failure()
+      if(!candidate){this.validateCurrent();candidate=this.beginOriginalCandidate(script,this.originalCompleted(this.originalQuestStates()))}
+      candidate.beforeCheck()
+      const history=[...copyHistory(candidate.after.history),{kind:'original-combat-experience' as const,targetId:claim.targetId,credit:claim.credit}]
+      candidate.after=this.expected(candidate.quests,history,candidate.encounters,candidate.after.creation,candidate.completed)!
+    })
+  }
+
+  /** Native FP adds one to raw stat20 and the writer clamps it to0..100.
+   * Each invocation is retained in the ordered source history, including a
+   * numerically saturated award; no quest receipt or CP is consumed. */
+  stageOriginalFatePoint(script: ScriptTransactionDraft): void {
+    script.guard(() => {
+      if (!this.originalExperienceRewards || this.originalFateBaseline === null) throw failure()
+      let candidate = this.originalQuestCandidates.get(script)
+      if (candidate?.prepared || candidate?.finished) throw failure()
+      if (!candidate) {
+        this.validateCurrent()
+        candidate = this.beginOriginalCandidate(script, this.originalCompleted(this.originalQuestStates()))
+      }
+      candidate.beforeCheck()
+      const history = [...copyHistory(candidate.after.history), {kind: 'original-fate' as const}]
+      candidate.after = this.expected(candidate.quests, history, candidate.encounters, candidate.after.creation, candidate.completed)!
+    })
+  }
+
+  /**4F50C0 reserves one raw stat20 point;4F51B0 refunds it on cancellation.
+   * Triggering4F5270 consumes only the selected flag and never calls this. */
+  stageOriginalFateReservation(script:ScriptTransactionDraft,operation:'reserve'|'refund'):void {
+    script.guard(()=>{
+      if((operation!=='reserve'&&operation!=='refund')||!this.originalExperienceRewards||this.originalFateBaseline===null)throw failure()
+      let candidate=this.originalQuestCandidates.get(script)
+      if(candidate?.prepared||candidate?.finished)throw failure()
+      if(!candidate){this.validateCurrent();candidate=this.beginOriginalCandidate(script,this.originalCompleted(this.originalQuestStates()))}
+      candidate.beforeCheck()
+      if(operation==='reserve'&&candidate.after.fatePoints!<1)throw failure('INSUFFICIENT_FATE','Not enough Fate Points.')
+      const history=[...copyHistory(candidate.after.history),{kind:operation==='reserve'?'original-fate-reserve' as const:'original-fate-refund' as const}]
+      candidate.after=this.expected(candidate.quests,history,candidate.encounters,candidate.after.creation,candidate.completed)!
     })
   }
 
@@ -228,6 +341,37 @@ export default class CharacterProgression {
     // Never read the live campaign completion ledger mid-apply/rollback.
     // The enclosing campaign participant guards that ledger independently.
     candidate.prepared = prepareExactWrites(writes, candidate.beforeCheck, afterCheck)
+  }
+
+  /** Degree and CP/TP writes join the same ordered progression participant as
+   * quest rewards and nested script awards. Native equipment refresh is the
+   * defining world's responsibility before this draft can commit. */
+  stageDisciplinePurchase(script:ScriptTransactionDraft,disciplineId:TechnicalDisciplineId):void{
+    script.guard(()=>{
+      this.validateCurrent()
+      if(!this.disciplineRules||!this.state?.disciplines||!this.state.skills)throw failure('DISCIPLINES_UNAVAILABLE','Technical disciplines are unavailable for this character')
+      let candidate=this.originalQuestCandidates.get(script)
+      if(candidate?.prepared||candidate?.finished)throw failure()
+      if(!candidate)candidate=this.beginOriginalCandidate(script,this.originalCompleted(this.originalQuestStates()))
+      candidate.beforeCheck()
+      if(candidate.after.unspentPoints<1)throw failure('INSUFFICIENT_POINTS','Not enough Character Points.')
+      increaseTechnicalDegree(candidate.after.disciplines!,disciplineId,candidate.after.attributes.intelligence)
+      candidate.after=this.expected(candidate.quests,[...copyHistory(candidate.after.history),{kind:'discipline',disciplineId}],candidate.encounters,candidate.after.creation,candidate.completed)!
+    })
+  }
+
+  stageSkillPurchase(script:ScriptTransactionDraft,skillId:CharacterSkillId):void{
+    script.guard(()=>{
+      this.validateCurrent()
+      if(!this.skillRules||!this.state?.skills||this.creationRequired)throw failure('SKILLS_UNAVAILABLE','Skill advancement is unavailable')
+      let candidate=this.originalQuestCandidates.get(script)
+      if(candidate?.prepared||candidate?.finished)throw failure()
+      if(!candidate)candidate=this.beginOriginalCandidate(script,this.originalCompleted(this.originalQuestStates()))
+      candidate.beforeCheck()
+      if(candidate.after.unspentPoints<1)throw failure('INSUFFICIENT_POINTS','Not enough Character Points.')
+      increaseCharacterSkill(candidate.after.skills!,skillId,candidate.after.attributes)
+      candidate.after=this.expected(candidate.quests,[...copyHistory(candidate.after.history),{kind:'skill',skillId}],candidate.encounters,candidate.after.creation,candidate.completed)!
+    })
   }
 
   expected(quests: unknown, history: unknown = this.state?.history, encounters: unknown = this.encounterStates(), creation: unknown = this.state?.creation,
@@ -259,10 +403,13 @@ export default class CharacterProgression {
     const attributes = preview ? { ...preview.attributes } : copyAttributes(this.baseline.attributes)
     const caps = preview ? rawCreationCaps(preview.build.race, preview.build.gender) : Object.fromEntries(ATTRIBUTE_IDS.map(id => [id, 20])) as Attributes
     const maximums = preview ? preview.maximums : caps
-    let experience = this.baseline.experiencePoints, level = this.baseline.level, bank = this.baseline.unspentPoints
+    let skills = this.skillRules ? initializeCharacterSkills(this.skillRules) : undefined
+    if(this.disciplineRules)assertCharacterDisciplinesRules(this.disciplineRules)
+    let disciplines=this.disciplineRules?readTechnicalDegrees(this.disciplineRules.baseline):undefined
+    let experience = this.baseline.experiencePoints, level = this.baseline.level, bank = this.baseline.unspentPoints, fatePoints = this.originalFateBaseline
     if (preview) bank = preview.unspentPoints
     for (const event of history) {
-      if (record(event) && (event.kind === 'quest' || event.kind === 'encounter' || event.kind === 'original-quest')) {
+      if (record(event) && (event.kind === 'quest' || event.kind === 'encounter' || event.kind === 'original-quest' || event.kind === 'original-experience' || event.kind === 'original-combat-experience')) {
         let reward: number
         if (event.kind === 'quest') {
           if (!exactKeys(event, ['kind', 'questId']) || typeof event.questId !== 'string' || !Object.hasOwn(this.rewards, event.questId) ||
@@ -271,6 +418,13 @@ export default class CharacterProgression {
         } else if (event.kind === 'original-quest') {
           if (!exactKeys(event, ['kind', 'questId']) || !originalQuestId(event.questId) || !completedOriginal.has(event.questId) || rewardedOriginal.has(event.questId)) throw failure()
           reward = this.originalQuestRewards[event.questId]; rewardedOriginal.add(event.questId)
+        } else if (event.kind === 'original-experience') {
+          if (!exactKeys(event, ['kind', 'experienceId']) || !originalQuestId(event.experienceId) || !this.originalExperienceRewards ||
+              !Object.hasOwn(this.originalExperienceRewards, event.experienceId) || this.originalExperienceRewards[event.experienceId] === 0) throw failure()
+          reward = this.originalExperienceRewards[event.experienceId]
+        } else if(event.kind==='original-combat-experience') {
+          if(!exactKeys(event,['kind','targetId','credit'])||!this.originalCombatCampaign||typeof event.targetId!=='string'||!event.targetId||event.targetId.length>2048||/[\x00-\x1f\x7f]/.test(event.targetId)||!integer(event.credit)||event.credit<1||event.credit>0x7fffffff)throw failure()
+          reward=originalCampaignCombatExperience(this.originalCombatCampaign,event.credit)
         } else {
           if (!exactKeys(event, ['kind', 'encounterId']) || typeof event.encounterId !== 'string' || !completedEncounters.has(event.encounterId) ||
             rewardedEncounters.has(event.encounterId)) throw failure()
@@ -282,16 +436,32 @@ export default class CharacterProgression {
         // level. Clamp the bank now, BEFORE later purchase events spend it.
         bank = Math.min(MAX_CHARACTER_POINTS, bank + nextLevel - level + Math.floor(nextLevel / 5) - Math.floor(level / 5))
         level = nextLevel
+      } else if (record(event) && event.kind === 'original-fate') {
+        if (!exactKeys(event, ['kind']) || !this.originalExperienceRewards || fatePoints === null) throw failure()
+        fatePoints = Math.min(100, fatePoints + 1)
+      } else if(record(event)&&(event.kind==='original-fate-reserve'||event.kind==='original-fate-refund')) {
+        if(!exactKeys(event,['kind'])||!this.originalExperienceRewards||fatePoints===null||event.kind==='original-fate-reserve'&&fatePoints<1)throw failure()
+        fatePoints=event.kind==='original-fate-reserve'?fatePoints-1:Math.min(100,fatePoints+1)
       } else if (record(event) && event.kind === 'attribute') {
         if (!exactKeys(event, ['kind', 'statId']) || !attributeId(event.statId) ||
             raw[event.statId] >= caps[event.statId] || attributes[event.statId] >= maximums[event.statId] || bank < 1) throw failure()
         raw[event.statId]++
         attributes[event.statId] = preview ? effectiveCreationAttributes(preview.build.race, preview.build.gender, raw)[event.statId] : raw[event.statId]
         bank--
+      } else if (record(event) && event.kind === 'skill') {
+        if (!exactKeys(event, ['kind', 'skillId']) || !skills || typeof event.skillId !== 'string' || bank < 1) throw failure()
+        skills = increaseCharacterSkill(skills, event.skillId as CharacterSkillId, attributes)
+        bank--
+      } else if(record(event)&&event.kind==='discipline'){
+        if(!exactKeys(event,['kind','disciplineId'])||!disciplines||!skills||bank<1)throw failure()
+        disciplines=increaseTechnicalDegree(disciplines,event.disciplineId as TechnicalDisciplineId,attributes.intelligence)
+        skills=Object.freeze({points:skills.points,technologyPoints:Math.min(210,skills.technologyPoints+1)})
+        bank--
       } else throw failure()
     }
     if (rewarded.size !== completed.size || rewardedEncounters.size !== completedEncounters.size || rewardedOriginal.size !== completedOriginal.size) throw failure()
     return freezeState({ experiencePoints: experience, level, unspentPoints: bank, attributes, history: history as ProgressionEvent[],
+      ...(skills ? {skills} : {}),...(disciplines?{disciplines}:{}), ...(fatePoints === null ? {} : {fatePoints}),
       ...(this.creationRules ? { creation: preview?.build ?? null } : {}) })
   }
 
@@ -299,7 +469,7 @@ export default class CharacterProgression {
     const expected = this.expected(this.questStates?.(), this.state?.history)
     if (this.supported && (this.actor.sourcePath !== '16086.json' || this.actor.base.type !== 'Pc' ||
         this.actor.base.prototype !== this.prototypeId || this.actor.critter !== this.critter ||
-        this.critter.progressionSupported !== true || !exactKeys(this.state, this.creationRules ? [...stateKeys, 'creation'] : stateKeys) ||
+        this.critter.progressionSupported !== true || !exactKeys(this.state, [...stateKeys, ...(this.creationRules ? ['creation'] : []), ...(this.skillRules ? ['skills'] : []),...(this.disciplineRules?['disciplines']:[]), ...(this.originalFateBaseline === null ? [] : ['fatePoints'])]) ||
         !validCounters(this.state) || !(this.creationRules ? validEffectiveAttributes(this.state!.attributes) : validAttributes(this.state!.attributes)) || !expected || !same(this.state, expected))) throw failure()
     if (!this.supported && this.state !== null) throw failure()
     return expected
@@ -317,7 +487,8 @@ export default class CharacterProgression {
         const cap = maximums?.[id] ?? 20, maximum = state.attributes[id] >= cap, affordable = state.unspentPoints >= 1
         return { id, label, value: state.attributes[id], maximum: cap, pointCost: 1, canIncrease: !this.creationRequired && !maximum && affordable,
           ...(maximum ? { reason: 'Attribute is at its maximum.' } : !affordable ? { reason: 'Not enough Character Points.' } : {}) }
-      }), derived: this.derivedStats(state) }
+      }), derived: this.derivedStats(state),...(state.disciplines?{disciplines:characterDisciplinesView(state.disciplines,state.attributes.intelligence,state.unspentPoints)}:{}), ...(state.skills ? {skills: characterSkillsView(state.skills, state.attributes,
+        {unspentPoints: state.unspentPoints, creationRequired: this.creationRequired, modifiers: this.traits(state)?.skills})} : {}) }
   }
 
   writes(expected: ProgressionState): OwnWrite[] {
@@ -346,6 +517,21 @@ export default class CharacterProgression {
     if (this.state!.unspentPoints < 1) throw failure('INSUFFICIENT_POINTS', 'Not enough Character Points.')
     const history = [...copyHistory(this.state!.history), { kind: 'attribute', statId }]
     return this.writes(this.expected(this.questStates!(), history)!)
+  }
+
+  skillPurchaseWrites(skillId: CharacterSkillId): OwnWrite[] {
+    this.validateCurrent()
+    if (!this.supported || !this.skillRules || !this.state?.skills) throw failure('SKILLS_UNAVAILABLE', 'Skill advancement is unavailable for this character')
+    if (this.creationRequired) throw failure('CREATION_REQUIRED', 'Create a character before spending points in the world')
+    if (this.state.unspentPoints < 1) throw failure('INSUFFICIENT_POINTS', 'Not enough Character Points.')
+    // Rank admission is checked before adding the debit to ordered history.
+    increaseCharacterSkill(this.state.skills, skillId, this.state.attributes)
+    const history = [...copyHistory(this.state.history), {kind: 'skill' as const, skillId}]
+    return this.writes(this.expected(this.questStates!(), history)!)
+  }
+
+  effectiveSkill(skillId: CharacterSkillId, state: ProgressionState | null = this.state): number | null {
+    return state?.skills ? effectiveCharacterSkill(state.skills, skillId, state.attributes, this.traits(state)?.skills) : null
   }
 
   encounterWrites(encounterId: string): OwnWrite[] {
@@ -385,8 +571,8 @@ export default class CharacterProgression {
     const expected = this.expected(quests, record(state) ? state.history : undefined, encounters, record(state) ? state.creation : undefined, originalCompletedIds)
     if (this.supported) {
       this.validateCurrent()
-      if (!exactKeys(state, this.creationRules ? [...stateKeys, 'creation'] : stateKeys) || !validCounters(state) ||
-        !(this.creationRules ? validEffectiveAttributes(state.attributes) : validAttributes(state.attributes)) || !Array.isArray(state.history) || !expected || !same(state as ProgressionState, expected)) throw failure()
+      if (!exactKeys(state, [...stateKeys, ...(this.creationRules ? ['creation'] : []), ...(this.skillRules ? ['skills'] : []),...(this.disciplineRules?['disciplines']:[]), ...(this.originalFateBaseline === null ? [] : ['fatePoints'])]) || !validCounters(state) ||
+        !(this.creationRules ? validEffectiveAttributes(state.attributes) : validAttributes(state.attributes)) || !Array.isArray(state.history) || !expected || !same(state, expected)) throw failure()
       return expected
     }
     if (state !== null || expected !== null) throw failure()
@@ -429,5 +615,5 @@ export default class CharacterProgression {
   }
 
   clear() { this.state = null; this.rewards = null; this.questStates = null; this.encounterRewards = Object.freeze({}); this.encounterStates = () => []
-    this.originalQuestRewards = Object.freeze({}); this.originalQuestStates = () => []; this.originalQuestsBound = false; this.originalQuestCandidates = new WeakMap() }
+    this.originalQuestRewards = Object.freeze({}); this.originalQuestStates = () => []; this.originalQuestsBound = false; this.originalExperienceRewards = null; this.originalFateBaseline = null; this.originalQuestCandidates = new WeakMap() }
 }

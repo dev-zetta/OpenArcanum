@@ -7,6 +7,7 @@ const { EventEmitter } = require('node:events') as typeof import('node:events')
 const path = require('node:path') as typeof import('node:path')
 const Module = require('node:module') as typeof import('node:module') & { _nodeModulePaths(root: string): string[] }
 const { originalInventoryRecipesFixture } = require('./fixtures/original-inventory-recipes.cts') as import('./fixtures/original-inventory-recipes.cts').OwnedOriginalInventoryRecipesFixtures
+const { originalItemBirthTerrainFixture } = require('./fixtures/original-item-birth-terrain.cts') as import('./fixtures/original-item-birth-terrain.cts').OwnedOriginalItemBirthTerrainFixtures
 type Draft = import('../dist-types/shared/scripting/ScriptApi').ScriptTransactionDraft
 let api: any
 before(async () => {
@@ -17,6 +18,7 @@ before(async () => {
     export {default as InventoryOwnership} from './server/authority/InventoryOwnership';
     export {default as AuthoritySectorPlacement} from './server/authority/AuthoritySectorPlacement';
     export * from './server/authority/OriginalInventoryRecipeContent';
+    export * from './server/authority/OriginalItemBirthTerrain';
     export * from './server/authority/OriginalNpcCopyEcs';
     export {default as Manager} from './shared/entity/Manager';
     export {default as ScriptEngine} from './shared/scripting/ScriptEngine';`, resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-ai-item-registry.ts' },
@@ -62,7 +64,7 @@ async function fixture() {
   for (const [index, member] of [source.npc, ...children].entries()) originalObjects.push(await add(`source:${index}`, member.sourceId, member.raw))
   const ownership = new api.InventoryOwnership(map, pc), transactions = new api.AuthorityItemTransactions(ownership, manager)
   assert.equal(ownership.invalidBaseline, false)
-  const births = new api.AuthorityItemBirths({ ownership, factory: manager, catalog, transactions })
+  const births = new api.AuthorityItemBirths({ ownership, factory: manager, catalog, transactions, terrainAt: originalItemBirthTerrainFixture(api).terrainAt })
   ownership.bindIdentificationProfile((entity: any) => births.sourceMember(entity)?.template.sourceFlags ?? null)
   ownership.bindOriginalItemGrid((entity: any) => births.sourceMember(entity)?.template.sourceRaw.Item.invLocation ?? null, () => {})
   ownership.bindNativeItemProfile((entity: any) => births.reviewItem(entity))
@@ -123,7 +125,7 @@ test('forged capsules, substituted services and a registry alias cannot grant pe
   f.births.assertSourceRegistry = originalAssertion
   const alias = new Map(staged.registration.entityRegistry)
   assert.throws(() => api.reviewItemAiRegistry(alias, f.births, staged.item.universe), /source registry|unreviewed/)
-  assert.throws(() => api.reviewItemAiRegistry(staged.registration.entityRegistry, f.births, { ...staged.item.universe, nativeItems: {} }), /unreviewed|source universe/)
+  assert.throws(() => api.reviewItemAiRegistry(staged.registration.entityRegistry, f.births, { ...staged.item.universe, nativeContainers: { version: 1, templates: [], objects: [] }, nativeItems: {} }), /unreviewed|source universe/)
   staged.discard(); assert.deepEqual(api.Ai.snapshotWorld(f.services), snapshot)
 })
 

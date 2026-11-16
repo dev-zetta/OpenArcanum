@@ -3,15 +3,17 @@
 import type * as Content from '../dist-types/server/dialogue/OriginalConversationContent'
 import type * as Converter from '../../asset-converter/lib/src/maps/OriginalSocialCatalog.cjs'
 import type * as Objects from '../../asset-converter/lib/src/maps/OriginalObject.cjs'
+import type * as Race from '../src/server/dialogue/OriginalRaceReactions'
+const {createHash}=require('node:crypto') as typeof import('node:crypto')
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const {before, test} = require('node:test') as typeof import('node:test')
 const path = require('node:path') as typeof import('node:path'), Module = require('node:module') as typeof import('node:module')
-let api: typeof Content, converter: typeof Converter, objects: typeof Objects
+let api: typeof Content, converter: typeof Converter, objects: typeof Objects, race:typeof Race
 before(async () => {
   const root = path.resolve(__dirname, '../../..'), {build} = await import('esbuild')
-  const result = await build({stdin: {contents: ["export * as api from './@openarcanum/agate/src/server/dialogue/OriginalConversationContent.ts'", "export * as converter from './@openarcanum/asset-converter/lib/src/maps/OriginalSocialCatalog.cts'", "export * as objects from './@openarcanum/asset-converter/lib/src/maps/OriginalObject.cts'"].join('\n'), resolveDir: root, sourcefile: 'owned-content-tests.ts'}, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false})
+  const result = await build({stdin: {contents: ["export * as api from './@openarcanum/agate/src/server/dialogue/OriginalConversationContent.ts'", "export * as converter from './@openarcanum/asset-converter/lib/src/maps/OriginalSocialCatalog.cts'", "export * as objects from './@openarcanum/asset-converter/lib/src/maps/OriginalObject.cts'", "export * as race from './@openarcanum/agate/src/server/dialogue/OriginalRaceReactions.ts'"].join('\n'), resolveDir: root, sourcefile: 'owned-content-tests.ts'}, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false})
   const compiled = new Module(__filename + '.bundle.cjs', module); compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root); compiled._compile(result.outputFiles[0].text, compiled.filename)
-  ;({api, converter, objects} = compiled.exports)
+  ;({api, converter, objects, race} = compiled.exports)
 })
 const guid = '11111111-2222-4333-8444-555555555555', npcPath = `Owned/Sector/0/0/Npc/${guid}.json`, digest = 'a'.repeat(64)
 function objectId(kind: 'prototype' | 'blocked' | 'guid', value: number = 0): Objects.OriginalObjectId {
@@ -80,6 +82,29 @@ test('compiled program, names and definitions are detached from callback/caller 
   ;(f.data.get(f.document.programs[0].path) as any).records[0].text = 'Changed dialogue'
   assert.equal(result.definitions[0].label, 'Owned NPC'); assert.equal(result.names.npcName(npcPath), 'Owned NPC Name')
   assert.equal((result.programs.get('arcanum:1644')!.records[0].text as {text: string}).text, 'Owned greeting')
+})
+
+function ownedRaceTable():Race.OriginalRaceReactionsDocument {
+  const raw=Buffer.alloc(352),adjustments=Array.from({length:11},(_,npc)=>Array.from({length:8},(_,pc)=>{const value=npc*8+pc;raw.writeInt32LE(value,(npc*8+pc)*4);return value}))
+  return{format:'openarcanum-original-race-reactions',version:1,sourceProfile:'owned-race-v1',source:{executableSha256:digest,virtualAddress:'00500000',byteLength:352,sha256:createHash('sha256').update(raw).digest('hex')},adjustments}
+}
+test('an explicit race table is loaded with the module and supplies immutable NPC/PC ordered adjustments',async()=>{
+  const f=fixture(),document={...f.document,raceReactions:'rules/RaceReactions.json'}
+  f.data.set(document.raceReactions,ownedRaceTable())
+  const loaded=await api.loadOriginalConversationContent(document,f.reader)
+  assert.ok(loaded.raceReactions);assert.equal(race.originalRaceReactionAdjustment(loaded.raceReactions,8,3),67)
+  assert.equal(f.calls.filter(path=>path===document.raceReactions).length,1)
+})
+test('declared race data cannot silently disappear or fail source verification',async()=>{
+  const f=fixture(),document={...f.document,raceReactions:'rules/RaceReactions.json'}
+  await assert.rejects(api.loadOriginalConversationContent(document,f.reader),code('MISSING_ORIGINAL_CONTENT'))
+  const data=ownedRaceTable();(data.adjustments[0] as number[])[0]=1;f.data.set(document.raceReactions,data)
+  await assert.rejects(api.loadOriginalConversationContent(document,f.reader),/table bytes differ/)
+})
+test('invalid or aliased race paths fail before any content supplier is used',async()=>{
+  for(const raceReactions of ['../race.json','rules/../race.json','rules/Text.json',null]){
+    const f=fixture();await assert.rejects(api.loadOriginalConversationContent({...f.document,raceReactions},f.reader),code('INVALID_ORIGINAL_CONVERSATIONS'));assert.deepEqual(f.calls,[])
+  }
 })
 
 test('rejects ambiguous descriptor paths, unknown keys and noncanonical script identities before reading', async () => {

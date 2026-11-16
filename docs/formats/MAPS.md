@@ -1,9 +1,13 @@
 # Maps, jump points and original travel
 
-The converter's [OriginalMap reader](../../@openarcanum/asset-converter/lib/src/maps/OriginalMap.cts)
+The shared [OriginalMap reader](../../@openarcanum/original-formats/src/maps/OriginalMap.cts)
 parses the original registry, map properties and jump records. It preserves
-source hashes and opaque fields. Reading these formats does not automatically
-declare a destination playable or import its world content.
+source hashes and opaque fields. The
+[converter reexport](../../@openarcanum/asset-converter/lib/src/maps/OriginalMap.cts)
+uses the same implementation. Reading these formats does not automatically
+declare a destination playable or import its world content. The current
+[authoritative adapter](../ORIGINAL_JUMP_POINTS.md) admits source-backed exits
+through the existing travel service.
 
 Evidence combines supplied original engine headers, the supplied executable and
 local original data. Supplemental source is `game/map.c`, `jumppoint.c`,
@@ -106,6 +110,32 @@ fields support critter affiliation/standpoint behavior and are not a generic
 exit definition. Original getter `0x45F6D0` initializes a zero critter map field
 from the current runtime map. Do not reinterpret zero as registry key 5000.
 
+## Current authoritative adapter
+
+Optional `rules/OriginalJumpPoints.json` binds a complete MapList MES and one
+whole JMP supplier for each declared map, including real zero-count files.
+Modern map aliases bind to explicit registry keys; raw JMP destinations remain
+runtime IDs, with `-1` preserved as CURRENTMAP. The catalog retains destinations
+outside the declared world and never rebases original positions into a selected
+region. Public travel targets require covered, loaded source and destination
+geometry. A reached unsupported first match fails rather than falling through
+to a duplicate or an authored exit.
+
+The PC adapter reserves the first source jump before tile/sector/follower
+callbacks. Those callbacks use the source map and captured position; later
+teleport requests cannot replace the reservation. The host consumes it through
+atomic party travel after that synchronous callback chain. This is a bounded
+modern consumption policy, not the native pending pump's clock/fade timing,
+serialization, allocation reconstruction or destination notification 32.
+Authored exits retain their existing policy when no source jump matches.
+
+The separate importer preserves complete suppliers and their hashes, rejects
+missing or ambiguous files, and publishes changed imports as candidates. Rules
+**v54** bind the new source behavior; checkpoint schema **37** and protocol
+**13** remain unchanged. See [source intake, supported behavior and
+verification](../ORIGINAL_JUMP_POINTS.md). Earlier results below remain evidence
+for their recorded parser/Bates snapshots, not acceptance of the current adapter.
+
 ## Verification and recovered Bates slice
 
 The [repeatable private census](../../local-data/research/travel-2026-10-14/validate-maps.mts)
@@ -135,7 +165,8 @@ stairs receive recovered bindings. Original MOB recovery independently verifies
 9 lights and constant ambient lighting. The isolated local overlay retains
 source and output hashes in its recovery manifests. A private ART-direction census resolves all 407 level-1 object descriptors. Its one corrected candle-stand projection is backed by the original current ART ID, source flags/frame geometry and executable single-rotation aliasing, with a separate manifest; it is not a generic missing-direction fallback.
 
-Lev1's six original jump tiles all lead to the undeclared outdoor map. They
-remain explicit uncovered destinations in the private report and are not
-silently enabled. Other Lev1 scripts, follower travel, fade/movie travel,
+Lev1's six original jump tiles all lead to the outdoor runtime map 1. With only
+the two Bates maps declared, those destinations remain uncovered and are not
+silently enabled. Complete source intake is separate from admitting their
+outdoor destination geometry. Other Lev1 scripts, follower travel, fade/movie travel,
 outdoor/world-map exploration and a complete retail map import remain open.

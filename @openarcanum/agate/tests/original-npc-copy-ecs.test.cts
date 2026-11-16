@@ -2,16 +2,20 @@
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const { before, test } = require('node:test') as typeof import('node:test')
 const { EventEmitter } = require('node:events') as typeof import('node:events')
-const path = require('node:path') as typeof import('node:path'), Module = require('node:module') as typeof import('node:module')
+const path = require('node:path') as typeof import('node:path'), Module = require('node:module') as typeof import('node:module') & { _nodeModulePaths(root:string):string[] }
 let api: any
 before(async () => {
   const root = path.resolve(__dirname, '../../..'), { build } = await import('esbuild')
   const result = await build({ stdin: { contents: `export { default as Manager } from './shared/entity/Manager';
     export * from './server/authority/OriginalNpcCopyEcs';
+    export * from './server/authority/OriginalNpcCopyConstruction';
+    export {default as Prototype,readPrototypeNativeComponentGetTarget} from './shared/entity/Prototype';
+    export {matchesOriginalSourceEntity} from './server/authority/OriginalSourceEntity';
+    export {createAuthorityRawPlanningData,readAuthorityRawPlanningField,assertAuthorityRawPlanningData,disposeAuthorityRawPlanningData} from './server/authority/AuthorityRawPlanningData';
     export {default as Ai,reviewGeneratedAiRegistry} from './server/authority/AuthorityAi';
     export {default as OriginalGenerator} from './server/authority/OriginalGenerator';`, resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-npc-copy.ts' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false, external: ['electron', 'workerpool'] })
-  const compiled = new Module(__filename + '.bundle.cjs', module); compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
+  const compiled = new Module(__filename + '.bundle.cjs', module) as InstanceType<typeof Module> & { _compile(source:string,filename:string):void }; compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(result.outputFiles[0].text, compiled.filename); api = compiled.exports
 })
 
@@ -61,6 +65,58 @@ async function world() {
   return { input, captured, manager, map, entities, tiles, sectors, notifications, prepare, stage, used, documents }
 }
 
+test('restoring the same flag bits in another insertion order preserves initial copy and source admission',async()=>{
+ const w=await world(),graph=w.stage(),review=<T,>(body:()=>T):T=>body()
+ for(const entity of [...w.entities,...graph.objects])for(const component of [entity.base,entity.npc,entity.critter,entity.item]){
+  const flags=component?.flags;if(flags)flags.set([...flags.toPlainObject()].reverse())
+ }
+ graph.assertSource();graph.assertSource(review);graph.assertInitial();graph.assertInitial(review)
+ assert.equal(api.matchesOriginalSourceEntity(w.entities[0],w.input.npc.raw),true)
+ assert.equal(api.matchesOriginalSourceEntity(w.entities[0],w.input.npc.raw,review),true)
+ assert.equal(w.manager.entities.size,8);assert.equal(w.notifications.length,0);graph.discard()
+})
+
+test('unordered flags still reject missing, added and renamed bits in genuine source and copied graphs',async()=>{
+ const w=await world(),graph=w.stage(),review=<T,>(body:()=>T):T=>body(),targets=[w.entities[0],graph.npc]
+ for(const entity of targets){
+  const flags=entity.npc.flags,before=flags.toPlainObject()
+  for(const next of [before.filter((name:string)=>name!=='CheckWield'),[...before,'OwnedUnreviewedBit'],before.map((name:string)=>name==='CheckWield'?'OwnedRenamedBit':name)]){
+   flags.set(next)
+   for(const fresh of [undefined,review])assert.throws(()=>graph.assertInitial(fresh),/source closure|copy graph/)
+   if(entity===w.entities[0])for(const fresh of [undefined,review])assert.equal(api.matchesOriginalSourceEntity(entity,w.input.npc.raw,fresh),false)
+   flags.set(before)
+  }
+ }
+ graph.assertInitial(review);graph.discard()
+})
+
+test('copy comparison preserves inventory and effect ordering even when flag order changes',async()=>{
+ const w=await world(),graph=w.stage(),review=<T,>(body:()=>T):T=>body(),flags=graph.npc.npc.flags
+ flags.set([...flags.toPlainObject()].reverse());graph.assertInitial(review)
+ for(const field of ['inventory','effectIds','effectCauses']){
+  const values=graph.npc.critter[field],first=values[0],second=values[1];values[0]=second;values[1]=first
+  assert.throws(()=>graph.assertInitial(),/copy graph/);assert.throws(()=>graph.assertInitial(review),/copy graph/)
+  values[0]=first;values[1]=second
+ }
+ graph.assertInitial(review);graph.discard()
+})
+
+test('a flag projection cannot hide duplicates or borrow a later provider to repair a source mutation',async()=>{
+ const w=await world(),graph=w.stage(),flags=graph.npc.npc.flags,descriptor=Object.getOwnPropertyDescriptor(flags,'toPlainObject'),names=flags.toPlainObject(),review=<T,>(body:()=>T):T=>body()
+ try{
+  Object.defineProperty(flags,'toPlainObject',{configurable:true,value:()=>[names[0],names[0],...names.slice(2)]})
+  assert.throws(()=>graph.assertInitial(),/copy graph/);assert.throws(()=>graph.assertInitial(review),/copy graph/)
+ }finally{if(descriptor)Object.defineProperty(flags,'toPlainObject',descriptor);else Reflect.deleteProperty(flags,'toPlainObject')}
+ const source=w.entities[0].npc.flags,later=w.entities[7].item,parent=later.parent,old=Object.getOwnPropertyDescriptor(source,'toPlainObject'),raw=api.createAuthorityRawPlanningData();let calls=0
+ api.readAuthorityRawPlanningField(raw,later,'parent')
+ const fenced=<T,>(body:()=>T):T=>{api.assertAuthorityRawPlanningData(raw);try{return body()}finally{api.assertAuthorityRawPlanningData(raw)}}
+ try{
+  const initial=source.toPlainObject();Object.defineProperty(source,'toPlainObject',{configurable:true,get(){calls++;later.parent='owned transient flag projection';return()=>[...initial].reverse()}})
+  assert.throws(()=>graph.assertSource(fenced),propertyCorridorRawFault);assert.equal(calls,1)
+ }finally{later.parent=parent;if(old)Object.defineProperty(source,'toPlainObject',old);else Reflect.deleteProperty(source,'toPlainObject');api.disposeAuthorityRawPlanningData(raw)}
+ graph.assertInitial(review);graph.discard()
+})
+
 test('source capture owns every array and slot, and recapture retains the same content identity', () => {
   const input = source(), captured = api.captureOriginalNpcCopySource(input)
   input.npc.raw.Critter.effectIds[0] = 999; input.npc.slots[9]!.counters[0] = 200
@@ -87,7 +143,7 @@ test('the actual Manager stages eight independent objects and publishes only the
     assert.deepEqual(child.base.offset.toArray(), w.input.children[slot]!.raw.Base.offset)
     assert.equal(child.item.invLocation, w.input.children[slot]!.raw.Item.invLocation); assert.ok(child.base.flags.has('Dynamic'))
   }
-  assert.equal(w.map.getSectorFromLocation(prepared.children[6].base.location).entities.get(prepared.children[6].id), prepared.children[6])
+  assert.equal(w.map.getSectorFromLocation(prepared.children[6].base.location).entities.get(prepared.children[6].id)===prepared.children[6], true)
   assert.deepEqual(prepared.attachments[0].slots[9], { scriptId: 'arcanum:2816', flags: 7, counters: [1, 2, 3, 4] })
   assert.deepEqual(prepared.attachments[3].slots[1], { scriptId: null, flags: 3, counters: [4, 3, 2, 1] })
   w.manager.messenger.listenTo(api.Manager.ENTITY_CREATED, () => { assert.equal(w.manager.entities.size, 16); prepared.assertApplied() })
@@ -99,8 +155,8 @@ test('the actual Manager stages eight independent objects and publishes only the
 test('rollback restores exact registries, tile buckets and pool counts, then releases every reserved ID', async () => {
   const w = await world(), pools = w.used(), registry = w.manager.entities, tiles = [...w.tiles.values()].map(tile => ({ tile, value: { ...tile } }))
   const prepared = w.prepare(); prepared.apply(); prepared.preflightRollback(); prepared.rollback(); prepared.discard()
-  assert.equal(w.manager.entities, registry); assert.deepEqual(w.used(), pools); assert.equal(w.notifications.length, 0)
-  for (const row of tiles) for (const key of Object.keys(row.value)) assert.equal(row.tile[key], row.value[key])
+  assert.equal(w.manager.entities===registry, true); assert.deepEqual(w.used(), pools); assert.equal(w.notifications.length, 0)
+  for (const row of tiles) for (const key of Object.keys(row.value)) assert.equal(Object.is(row.tile[key], row.value[key]), true)
   const retry = w.prepare(); retry.discard(); assert.deepEqual(w.used(), pools)
   assert.throws(() => prepared.apply(), /consumed/)
 })
@@ -179,8 +235,8 @@ test('an opaque prototype-named copy ID becomes an own tile member without chang
   const w = await world(), pools = w.used(), prepared = w.prepare({ id: '__proto__' })
   prepared.apply(); prepared.assertApplied()
   const bucket = w.map.getTile(11, 17).Npc
-  assert.equal(Object.getPrototypeOf(bucket), Object.prototype); assert.equal(Object.hasOwn(bucket, '__proto__'), true)
-  assert.equal(bucket.__proto__, prepared.npc)
+  assert.equal(Object.getPrototypeOf(bucket)===Object.prototype, true); assert.equal(Object.hasOwn(bucket, '__proto__'), true)
+  assert.equal(bucket.__proto__===prepared.npc, true)
   prepared.rollback(); prepared.discard(); assert.deepEqual(w.used(), pools)
   assert.equal(Object.hasOwn(w.map.getTile(11, 17).Npc, '__proto__'), false)
 })
@@ -257,9 +313,9 @@ test('copy staging neither reads spatial services nor prepares a Manager registr
   w.map.getSectorFromLocation = () => { throw new Error('staging read sector') }
   w.manager.prepareStagedEntities = () => { throw new Error('staging prepared registration') }
   const graph = w.stage(); graph.assertSource(); graph.assertInitial()
-  assert.equal(graph.allocations.length, 8); assert.equal(graph.objects[0], graph.npc); assert.equal(graph.objects[7], graph.children[6])
-  assert.equal(w.manager.entities, registry); assert.equal(w.manager.groups, groups); assert.equal(w.manager.dynamicEntities, dynamic); assert.equal(w.notifications.length, 0)
-  assert.deepEqual([...groups].map(([id, group]: any) => [id, group.entities.map((entity: any) => entity.id)]), groupMembers); assert.deepEqual([...w.manager.dirtyEntities], dirty)
+  assert.equal(graph.allocations.length, 8); assert.equal(graph.objects[0]===graph.npc, true); assert.equal(graph.objects[7]===graph.children[6], true)
+  assert.equal(w.manager.entities===registry, true); assert.equal(w.manager.groups===groups, true); assert.equal(w.manager.dynamicEntities===dynamic, true); assert.equal(w.notifications.length, 0)
+  assert.deepEqual([...groups].map(([id, group]: any) => [id, group.entities.map((entity: any) => entity.id)]), groupMembers); assert.deepEqual([...w.manager.dirtyEntities].map(([id,entity]:readonly[unknown,unknown],index:number)=>[id,entity===dirty[index]?.[1]]), dirty.map(([id]:readonly[unknown,unknown])=>[id,true]), 'same dirty keys, membership and order')
   assert.ok(Object.isFrozen(graph)); assert.ok(Object.isFrozen(graph.objects)); assert.ok(Object.isFrozen(graph.allocations)); assert.ok(Object.isFrozen(graph.attachments))
   assert.throws(() => graph.assertLineage(), /lineage/)
   const candidate = new Map([...registry, ...graph.objects.map((entity: any) => [entity.id, entity])]); graph.assertLineage(candidate)
@@ -273,15 +329,15 @@ test('a staged NPC graph and Gold share one real Manager batch without ancestor-
   const pools = w.used(), original = w.manager.entities, graph = w.stage(), gold = w.manager.stageEntity('authority:gold:owned:1', goldRaw)
   gold.entity.sourcePath = gold.entity.id; gold.entity.map = w.map
   const batch = w.manager.prepareStagedEntities([...graph.allocations, gold]); graph.assertInitial(); graph.assertLineage(batch.entityRegistry)
-  assert.equal(w.manager.entities, original); assert.equal(w.notifications.length, 0); batch.apply(); graph.assertLineage()
-  assert.equal(w.manager.entities, batch.entityRegistry); assert.equal(w.manager.entities.size, 17)
+  assert.equal(w.manager.entities===original, true); assert.equal(w.notifications.length, 0); batch.apply(); graph.assertLineage()
+  assert.equal(w.manager.entities===batch.entityRegistry, true); assert.equal(w.manager.entities.size, 17)
   assert.equal(w.map.getTile(11, 17).Npc[graph.npc.id], undefined, 'the common host owns spatial placement')
   assert.throws(() => graph.discard(), /roll back/); assert.equal(graph.npc.components.length > 0, true)
   batch.preflight(); batch.rollback(); graph.discard(); gold.dispose()
-  assert.equal(w.manager.entities, original); assert.deepEqual(w.used(), pools); assert.equal(w.notifications.length, 0)
+  assert.equal(w.manager.entities===original, true); assert.deepEqual(w.used(), pools); assert.equal(w.notifications.length, 0)
   const again = w.stage(), nextGold = w.manager.stageEntity('authority:gold:owned:1', goldRaw); nextGold.entity.map = w.map; nextGold.entity.sourcePath = nextGold.entity.id
   const committed = w.manager.prepareStagedEntities([...again.allocations, nextGold])
-  w.manager.messenger.listenTo(api.Manager.ENTITY_CREATED, () => { assert.equal(w.manager.entities, committed.entityRegistry); assert.equal(w.manager.entities.size, 17); again.assertLineage() })
+  w.manager.messenger.listenTo(api.Manager.ENTITY_CREATED, () => { assert.equal(w.manager.entities===committed.entityRegistry, true); assert.equal(w.manager.entities.size, 17); again.assertLineage() })
   committed.apply(); committed.publish(); assert.equal(w.notifications.length, 9); assert.throws(() => again.discard(), /roll back/)
 })
 
@@ -421,4 +477,217 @@ for (const mutation of ['detached-original', 'final-map', 'generated-component']
   if (mutation === 'final-map') batch.entityRegistry.set('newer', f.actor)
   if (mutation === 'generated-component') graph.children[0].item = Object.create(graph.children[0].item)
   assert.throws(() => plan.rollback(), /registry|lineage/); assert.deepEqual(api.Ai.snapshotWorld(f.services), after)
+})
+
+
+test('actual copy source fences each projection provider before a later component can repair the held operand',async()=>{
+ const w=await world(),staged=w.stage(),first=w.entities[0].base,later=w.entities[1].base,target=w.entities[7].item,parent=target.parent,
+  firstDescriptor=Object.getOwnPropertyDescriptor(first,'toPlainObject'),laterDescriptor=Object.getOwnPropertyDescriptor(later,'toPlainObject'),raw=api.createAuthorityRawPlanningData()
+ let firstReads=0,laterReads=0,escaped:any
+ api.readAuthorityRawPlanningField(raw,target,'parent')
+ const review=<T,>(body:()=>T):T=>{api.assertAuthorityRawPlanningData(raw);try{return body()}finally{api.assertAuthorityRawPlanningData(raw)}}
+ try{
+  Object.defineProperty(first,'toPlainObject',{configurable:true,get(){firstReads++;target.parent='owned transient source operand';return()=>structuredClone(w.input.npc.raw.Base)}})
+  Object.defineProperty(later,'toPlainObject',{configurable:true,get(){laterReads++;target.parent=parent;return()=>structuredClone(w.input.children[0].raw.Base)}})
+  staged.assertSource();assert.ok(firstReads>0&&laterReads>0);assert.equal(target.parent,parent,'ordinary legacy whole-graph review permits the genuine mutate then later repair control')
+  firstReads=laterReads=0
+  assert.throws(()=>staged.assertSource(review),(error:any)=>error.code==='UNSUPPORTED_RAW_PLANNING_DATA'&&/changed/.test(error.message))
+  assert.equal(firstReads,1);assert.equal(laterReads,0,'the later repair provider was never reached after the first independent Raw close')
+  target.parent=parent;firstReads=laterReads=0
+  assert.throws(()=>staged.assertInitial(review),(error:any)=>error.code==='UNSUPPORTED_RAW_PLANNING_DATA'&&/changed/.test(error.message))
+  assert.equal(firstReads,1);assert.equal(laterReads,0,'assertInitial forwards the same fence into its actual Source closure')
+ }finally{
+  target.parent=parent
+  for(const [value,descriptor]of [[first,firstDescriptor],[later,laterDescriptor]] as const)if(descriptor)Object.defineProperty(value,'toPlainObject',descriptor);else Reflect.deleteProperty(value,'toPlainObject')
+  api.disposeAuthorityRawPlanningData(raw)
+ }
+ staged.assertSource(<T,>(body:()=>T):T=>{escaped=body;return body()})
+ assert.throws(()=>escaped(),/exactly once synchronously/)
+ let calls=0;assert.throws(()=>staged.assertSource(()=>{calls++;return true}),/exactly once synchronously/);assert.equal(calls,1)
+ let undefinedFault=false;try{staged.assertSource(<T,>(_body:()=>T):T=>{throw undefined})}catch(error){undefinedFault=true;assert.equal(error,undefined)}assert.equal(undefinedFault,true)
+ staged.assertSource(<T,>(body:()=>T):T=>body());staged.assertInitial();staged.discard();assert.equal(w.manager.entities.size,8)
+})
+
+
+test('actual copy forwards its fresh source review through the defining source matcher before a later component can repair',async()=>{
+ const w=await world(),entity=w.entities[0],target=w.entities[7].item,parent=target.parent,first=entity.base,later=entity.critter,
+  firstDescriptor=Object.getOwnPropertyDescriptor(first,'toPlainObject'),laterDescriptor=Object.getOwnPropertyDescriptor(later,'toPlainObject'),raw=api.createAuthorityRawPlanningData()
+ api.readAuthorityRawPlanningField(raw,target,'parent')
+ const review=<T,>(body:()=>T):T=>{api.assertAuthorityRawPlanningData(raw);try{return body()}finally{api.assertAuthorityRawPlanningData(raw)}}
+ let armed=false,firstReads=0,laterReads=0,forwarded=0,ordinary=0
+ const staged=w.stage({reviewSource:(fresh?:<T,>(supplier:()=>T)=>T):boolean=>{
+  if(!armed)return true
+  if(fresh)forwarded++;else ordinary++
+  Object.defineProperty(first,'toPlainObject',{configurable:true,get(){firstReads++;target.parent='owned transient callback source operand';return()=>structuredClone(w.input.npc.raw.Base)}})
+  Object.defineProperty(later,'toPlainObject',{configurable:true,get(){laterReads++;target.parent=parent;return()=>structuredClone(w.input.npc.raw.Critter)}})
+  try{return api.matchesOriginalSourceEntity(entity,w.input.npc.raw,fresh)}finally{
+   target.parent=parent
+   for(const [value,descriptor]of [[first,firstDescriptor],[later,laterDescriptor]] as const)if(descriptor)Object.defineProperty(value,'toPlainObject',descriptor);else Reflect.deleteProperty(value,'toPlainObject')
+  }
+ }})
+ try{
+  armed=true;staged.assertSource();assert.equal(ordinary,1);assert.ok(firstReads>0&&laterReads>0);assert.equal(target.parent,parent)
+  firstReads=laterReads=0
+  assert.throws(()=>staged.assertSource(review),(error:any)=>error.code==='UNSUPPORTED_RAW_PLANNING_DATA'&&/changed/.test(error.message))
+  assert.equal(forwarded,1);assert.equal(firstReads,1);assert.equal(laterReads,0,'the matcher received the actual invocation fence before the repair provider')
+  assert.equal(target.parent,parent);armed=false;staged.assertSource(review)
+  const flags=entity.base.flags,point=entity.base.location,flagsDescriptor=Object.getOwnPropertyDescriptor(flags,'toPlainObject'),pointDescriptor=Object.getOwnPropertyDescriptor(point,'toPlainObject')
+  try{
+   Object.defineProperty(flags,'toPlainObject',{configurable:true,value:null})
+   Object.defineProperty(point,'toPlainObject',{configurable:true,value:null})
+   assert.equal(Reflect.get(flags,'toPlainObject'),null);assert.equal(Reflect.get(point,'toPlainObject'),null,'the genuine proxy exposes no callable serializer during this fallback witness')
+   assert.equal(api.matchesOriginalSourceEntity(entity,w.input.npc.raw),true)
+   assert.equal(api.matchesOriginalSourceEntity(entity,w.input.npc.raw,review),true,'the optional matcher preserves real native Set and numeric point alias fallbacks')
+  }finally{for(const [value,descriptor]of [[flags,flagsDescriptor],[point,pointDescriptor]] as const)if(descriptor)Object.defineProperty(value,'toPlainObject',descriptor);else Reflect.deleteProperty(value,'toPlainObject')}
+  staged.assertSource(review);assert.equal(w.manager.entities.size,8)
+ }finally{armed=false;target.parent=parent;api.disposeAuthorityRawPlanningData(raw);staged.discard()}
+})
+
+function propertyCorridorRawFault(error:unknown):boolean {
+ const pending:unknown[]=[error],seen=new Set<unknown>()
+ while(pending.length&&seen.size<128){const row=pending.pop();if(!row||(typeof row!=="object"&&typeof row!=="function")||seen.has(row))continue;seen.add(row)
+  const code=Object.getOwnPropertyDescriptor(row,"code"),message=Object.getOwnPropertyDescriptor(row,"message")
+  if(code&&"value" in code&&code.value==="UNSUPPORTED_RAW_PLANNING_DATA"&&message&&"value" in message&&typeof message.value==="string"&&/changed/.test(message.value))return true
+  const cause=Object.getOwnPropertyDescriptor(row,"cause"),errors=Object.getOwnPropertyDescriptor(row,"errors");if(cause&&"value" in cause)pending.push(cause.value)
+  if(errors&&"value" in errors&&Array.isArray(errors.value))for(let i=0;i<Math.min(errors.value.length,16);i++){const field=Object.getOwnPropertyDescriptor(errors.value,i);if(field&&"value" in field)pending.push(field.value)}
+ }return false
+}
+function propertyCorridorReview(raw:any){return <T,>(body:()=>T):T=>{
+ api.assertAuthorityRawPlanningData(raw);let failed=false,fault:unknown,result:T|undefined
+ try{result=body()}catch(error){failed=true;fault=error}
+ try{api.assertAuthorityRawPlanningData(raw)}catch(close){if(failed)throw new AggregateError([fault,close],"copy test supplier and Raw close failed");throw close}
+ if(failed)throw fault;return result as T
+}}
+function restorePropertyCorridorField(value:object,key:PropertyKey,descriptor:PropertyDescriptor|undefined){if(descriptor)Object.defineProperty(value,key,descriptor);else Reflect.deleteProperty(value,key)}
+
+test("genuine graph and nested document reviews never borrow DATA across the same reviewer callback",async()=>{
+ const w=await world(),pools=w.used(),registry=w.manager.entities,base=w.entities[0].base,descriptor=Object.getOwnPropertyDescriptor(base,"toPlainObject"),probeObject={value:7}
+ let active=false,probing=false,probeCalls=0,probes=0,sourceCalls=0,serializers=0,nested=0,depth=0
+ const probe=()=>{probeCalls=0;probing=true;try{assert.equal(api.readOriginalNpcCopyProperty(review,probeObject,"value"),7);assert.equal(probeCalls,1,"an external callback must receive its own full review even with the same reviewer");probes++}finally{probing=false}}
+ const review=<T,>(body:()=>T):T=>{if(probing){probeCalls++;return body()}depth++;probe();try{return body()}finally{probe();depth--}}
+ const graph=w.stage({reviewSource:(fresh?:<T,>(body:()=>T)=>T):boolean=>{
+  if(!active||!fresh)return true;sourceCalls++;assert.equal(fresh===review,true,"same supplied reviewer");probe()
+  const result=api.matchesOriginalSourceEntity(w.entities[0],w.captured.npc.raw,fresh);probe();return result
+ }})
+ try{
+  Object.defineProperty(base,"toPlainObject",{configurable:true,value(){serializers++;probe();if(active&&nested===0){nested++;assert.equal(api.matchesOriginalSourceEntity(w.entities[1],w.captured.children[0].raw,review),true);probe()}return structuredClone(w.captured.npc.raw.Base)}})
+  active=true;graph.assertSource(review);assert.ok(sourceCalls>0&&serializers>0&&nested===1&&probes>10);assert.equal(depth,0)
+  probe();graph.assertSource(review);assert.equal(depth,0)
+ }finally{active=false;restorePropertyCorridorField(base,"toPlainObject",descriptor);graph.discard()}
+ assert.equal(w.manager.entities===registry,true,"same owned registry");assert.deepEqual(w.used(),pools);assert.equal(w.notifications.length,0)
+ const retry=w.prepare();retry.apply();retry.rollback();retry.discard();assert.equal(w.manager.entities===registry,true,"same owned registry");assert.deepEqual(w.used(),pools)
+})
+
+test("parent graph capability lookups fence an inherited getter installed by an earlier projection before its later repair",async()=>{
+ const w=await world(),pools=w.used(),registry=w.manager.entities,graph=w.stage(),base=w.entities[0].base,serializer=Object.getOwnPropertyDescriptor(base,"toPlainObject"),target=w.entities[7].item,parent=target.parent,
+  critter=Object.getOwnPropertyDescriptor(Object.prototype,"Critter"),npc=Object.getOwnPropertyDescriptor(Object.prototype,"Npc"),raw=api.createAuthorityRawPlanningData(),review=propertyCorridorReview(raw)
+ api.readAuthorityRawPlanningField(raw,target,"parent")
+ let armed=true,installed=false,mutations=0,repairs=0
+ const remove=()=>{restorePropertyCorridorField(Object.prototype,"Critter",critter);restorePropertyCorridorField(Object.prototype,"Npc",npc);installed=false}
+ try{
+  Object.defineProperty(base,"toPlainObject",{configurable:true,value(){if(armed&&!installed){installed=true;Object.defineProperty(Object.prototype,"Critter",{configurable:true,get(){mutations++;target.parent="owned inherited capability mutation";return undefined}});Object.defineProperty(Object.prototype,"Npc",{configurable:true,get(){repairs++;target.parent=parent;return undefined}})}return structuredClone(w.captured.npc.raw.Base)}})
+  graph.assertSource();assert.ok(mutations>0&&repairs>0,"the ordinary graph control reaches both actual inherited capability providers");assert.equal(target.parent,parent)
+  remove();mutations=repairs=0
+  assert.throws(()=>graph.assertSource(review),propertyCorridorRawFault);assert.equal(mutations,1);assert.equal(repairs,0,"the graph DATA arm must close after the first unknown expected getter")
+ }finally{armed=false;remove();target.parent=parent;restorePropertyCorridorField(base,"toPlainObject",serializer);api.disposeAuthorityRawPlanningData(raw)}
+ graph.assertSource(<T,>(body:()=>T):T=>body());graph.discard();assert.equal(w.manager.entities===registry,true,"same owned registry");assert.deepEqual(w.used(),pools)
+ const retry=w.prepare();retry.discard();assert.deepEqual(w.used(),pools);assert.equal(w.notifications.length,0)
+})
+
+test("owned outer projections retain full review for unknown inner and inherited proxies while preserving undefined fallback",async()=>{
+ const w=await world(),pools=w.used(),graph=w.stage(),base=w.entities[0].base,serializer=Object.getOwnPropertyDescriptor(base,"toPlainObject"),expected=w.captured.npc.raw.Base
+ let depth=0,serializerDepth=0,armed=false,unknownCalls=0,projection:any,ignoredFunctionReads=0
+ const review=<T,>(body:()=>T):T=>{depth++;try{return body()}finally{depth--}}
+ const inspect=()=>{if(armed){unknownCalls++;assert.ok(depth>=serializerDepth,"metadata admission must not dispatch an unknown proxy before the extra full supplier boundary")}}
+ const NativeProxy=Proxy,get=Reflect.get,prototype=Object.getPrototypeOf
+ try{
+  Object.defineProperty(base,"toPlainObject",{configurable:true,value(){serializerDepth=depth;return projection}})
+  const inherited=api.Prototype.wrapComponentToProxy("projection",{},structuredClone(expected),{}),undefinedTarget={...structuredClone(expected),type:undefined}
+  projection=api.Prototype.wrapComponentToProxy("projection",{},undefinedTarget,inherited)
+  assert.equal(get(projection,"type"),expected.type);assert.equal(api.matchesOriginalSourceEntity(w.entities[0],w.captured.npc.raw,review),true)
+  const ignored=function(){};Object.defineProperty(ignored,"toPlainObject",{get(){ignoredFunctionReads++;return()=>({})}})
+  projection=api.Prototype.wrapComponentToProxy("projection",{},structuredClone(expected),ignored)
+  assert.equal(api.matchesOriginalSourceEntity(w.entities[0],w.captured.npc.raw,review),true);assert.equal(ignoredFunctionReads,0,"the real handler ignores function-valued fallback prototypes")
+  for(const kind of ["inner","inherited"]){
+   const unknown=new NativeProxy(kind==="inner"?structuredClone(expected):{type:expected.type},{get(t,k,r){inspect();return get(t,k,r)},getOwnPropertyDescriptor(t,k){inspect();return Object.getOwnPropertyDescriptor(t,k)},getPrototypeOf(t){inspect();return prototype(t)}})
+   const target:any=kind==="inner"?unknown:structuredClone(expected);if(kind==="inherited"){delete target.type;Object.setPrototypeOf(target,unknown)}
+   projection=api.Prototype.wrapComponentToProxy("projection",{},target,{});unknownCalls=0;armed=true
+   assert.equal(api.matchesOriginalSourceEntity(w.entities[0],w.captured.npc.raw,review),true);assert.ok(unknownCalls>0);assert.equal(depth,0)
+   armed=false
+  }
+ }finally{armed=false;restorePropertyCorridorField(base,"toPlainObject",serializer);graph.discard()}
+ assert.deepEqual(w.used(),pools);assert.equal(w.manager.entities.size,8);const retry=w.prepare();retry.discard();assert.deepEqual(w.used(),pools)
+})
+
+test("document projection faults during the real eight-object copy preparation release allocations before an honest retry",async()=>{
+ const w=await world(),pools=w.used(),registry=w.manager.entities,first=w.entities[0].base,later=w.entities[0].critter,target=w.entities[7].item,parent=target.parent,
+  firstDescriptor=Object.getOwnPropertyDescriptor(first,"toPlainObject"),laterDescriptor=Object.getOwnPropertyDescriptor(later,"toPlainObject"),raw=api.createAuthorityRawPlanningData(),review=propertyCorridorReview(raw)
+ api.readAuthorityRawPlanningField(raw,target,"parent")
+ let sourceCalls=0,active=false,mutations=0,repairs=0,staged=false
+ try{
+  Object.defineProperty(first,"toPlainObject",{configurable:true,get(){if(active){mutations++;target.parent="owned document projection mutation"}return()=>structuredClone(w.captured.npc.raw.Base)}})
+  Object.defineProperty(later,"toPlainObject",{configurable:true,get(){if(active){repairs++;target.parent=parent}return()=>structuredClone(w.captured.npc.raw.Critter)}})
+  assert.throws(()=>w.prepare({reviewSource:()=>{sourceCalls++;if(sourceCalls===2){staged=true;assert.equal(w.used().entity,pools.entity+8);active=true}try{return api.matchesOriginalSourceEntity(w.entities[0],w.captured.npc.raw,review)}finally{active=false}}}),propertyCorridorRawFault)
+  assert.equal(sourceCalls,2);assert.equal(staged,true);assert.equal(mutations,1);assert.equal(repairs,0);assert.equal(w.manager.entities===registry,true,"same owned registry");assert.deepEqual(w.used(),pools,"natural stage failure disposed all eight actual allocations before this oracle");assert.equal(w.notifications.length,0)
+ }finally{active=false;target.parent=parent;restorePropertyCorridorField(first,"toPlainObject",firstDescriptor);restorePropertyCorridorField(later,"toPlainObject",laterDescriptor);api.disposeAuthorityRawPlanningData(raw)}
+ const retry=w.prepare();retry.apply();retry.rollback();retry.discard();assert.equal(w.manager.entities===registry,true,"same owned registry");assert.deepEqual(w.used(),pools);assert.equal(w.notifications.length,0)
+})
+
+// Construction DTOs below are independently authored codec inputs, not Ammo
+// owner proofs and not permission to register a Source birth.
+function constructionFixture(){
+  const input=source();(input.children[6]!.raw as any).Ammo.type=0
+  const basis=api.captureOriginalNpcCopySource(input),initial=api.originalNpcCopyBaselineConstruction(basis)
+  const current=(quantity:number,remaining=true)=>({inventoryIndex:remaining?7:6,
+    inventory:basis.children.slice(0,remaining?7:6).map((member:any,slot:number)=>({id:member.sourceId,slot})),
+    ammo:remaining?[{id:basis.children[6].sourceId,sourceId:basis.children[6].sourceId,type:0,quantity}]:[],
+    caches:initial.caches.map((row:any)=>({...row,...(!remaining&&row.slot==='arrowsId'?{value:null}:{})}))})
+  return{basis,initial,current}
+}
+
+test('copy construction history conserves its own quantity while a later current recipe changes',()=>{
+  const f=constructionFixture(),first=api.originalNpcCopyConstructionFromAmmo(f.current(9),f.basis),saved=JSON.parse(JSON.stringify(first)),
+    next=api.originalNpcCopyConstructionFromAmmo(f.current(4),f.basis),historical=api.projectOriginalNpcCopyConstruction(f.basis,api.validateOriginalNpcCopyConstruction(saved,f.basis))
+  assert.equal(historical.children[6].raw.Ammo.quantity,9)
+  assert.equal(api.projectOriginalNpcCopyConstruction(f.basis,next).children[6].raw.Ammo.quantity,4)
+  assert.equal(f.basis.children[6].raw.Ammo.quantity,12,'immutable seven-member admission is never rewritten')
+  assert.deepEqual(first,saved);assert.equal(Object.isFrozen(first.ammo[0]),true)
+})
+
+test('a depleted current recipe has six real source members without resurrecting historical Ammo',()=>{
+  const f=constructionFixture(),old=api.originalNpcCopyConstructionFromAmmo(f.current(7),f.basis),
+    next=api.originalNpcCopyConstructionFromAmmo(f.current(0,false),f.basis),projected=api.projectOriginalNpcCopyConstruction(f.basis,next)
+  assert.equal(projected.children.length,6);assert.equal(projected.children.some((row:any)=>row.raw.Ammo!==undefined),false)
+  assert.deepEqual(projected.npc.raw.Critter.inventory,projected.children.map((row:any,slot:number)=>({id:row.sourceId,slot})))
+  assert.equal(projected.npc.raw.Critter.inventoryIndex,6);assert.equal(projected.npc.raw.Critter.arrowsId,null)
+  assert.equal(api.projectOriginalNpcCopyConstruction(f.basis,old).children[6].raw.Ammo.quantity,7)
+  assert.equal(f.basis.npc.raw.Critter.arrowsId,f.basis.children[6].sourceId)
+  const naked=structuredClone(next);naked.children.shift();naked.inventoryIndex--
+  assert.throws(()=>api.validateOriginalNpcCopyConstruction(naked,f.basis),/non-Ammo/)
+  const expanded=structuredClone(next);expanded.children.push('unreviewed/new-ammo');expanded.inventoryIndex++
+  assert.throws(()=>api.validateOriginalNpcCopyConstruction(expanded,f.basis),/expands membership/)
+})
+
+test('historical recipe codecs refuse callback fields and preserve ownness independently of available values',()=>{
+  const f=constructionFixture(),raw=structuredClone(f.initial);let calls=0
+  raw.caches[0].present=false;raw.caches[0].available=true
+  const inherited=api.validateOriginalNpcCopyConstruction(raw,f.basis)
+  assert.equal(inherited.caches[0].present,false);assert.equal(inherited.caches[0].available,true)
+  assert.equal(inherited.caches[0].value,f.basis.children[6].sourceId)
+  Object.defineProperty(raw.caches[0],'value',{configurable:true,get(){calls++;return null}})
+  assert.throws(()=>api.validateOriginalNpcCopyConstruction(raw,f.basis),/DATA/);assert.equal(calls,0)
+  const proxy=new Proxy(f.initial,{get(){calls++;throw Error('unexpected proxy get')},ownKeys(){calls++;throw Error('unexpected proxy keys')}})
+  assert.throws(()=>api.validateOriginalNpcCopyConstruction(proxy,f.basis),/DATA/);assert.equal(calls,0)
+  const wrong=structuredClone(f.initial);wrong.sourceIdentity='b'.repeat(64)
+  assert.throws(()=>api.validateOriginalNpcCopyConstruction(wrong,f.basis),/identity/)
+})
+
+test('historical construction readers require the actual live staged graph and expire on disposal',async()=>{
+  const w=await world(),graph=w.stage(),construction=api.readOriginalNpcCopyGraphConstruction(graph)
+  assert.equal(construction.children.length,7);assert.equal(construction.ammo[0].quantity,12)
+  assert.equal(api.readOriginalNpcCopyGraphConstructionSource(graph).npc.sourceId,w.captured.npc.sourceId)
+  assert.throws(()=>api.readOriginalNpcCopyGraphConstruction({...graph}),/unreviewed/)
+  let calls=0;const proxy=new Proxy(graph,{get(){calls++;throw Error('unexpected graph proxy read')}})
+  assert.throws(()=>api.readOriginalNpcCopyGraphConstruction(proxy),/unreviewed/);assert.equal(calls,0)
+  graph.discard();assert.throws(()=>api.readOriginalNpcCopyGraphConstruction(graph),/disposed/)
 })

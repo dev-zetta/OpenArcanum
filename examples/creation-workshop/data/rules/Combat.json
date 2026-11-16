@@ -8,8 +8,8 @@
       "id": "0",
       "label": "Traveling adventurer",
       "side": "player",
-      "meleeSkill": 12,
-      "dodgeSkill": 2,
+      "meleeSkill": 0,
+      "dodgeSkill": 0,
       "normalResistance": 0
     },
     {

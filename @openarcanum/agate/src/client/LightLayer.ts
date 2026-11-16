@@ -1,12 +1,33 @@
 import type { Container, Sprite as PixiSprite, RenderTexture, WebGLRenderer, FilterSystem, Texture, Filter as PixiFilter } from 'pixi.js'
+import type {LightProjectionAmbient} from '../shared/render/LightProjection'
 import type { Pixels } from './TexturePixels'
 import { isRecord } from './SessionTypes'
 export interface LightDefinition { location: unknown; offset?: unknown; flags?: number; rgb?: unknown; resource?: { name?: string } }
 type RGB = [number, number, number]
 type Point = { x: number; y: number }
-interface SampledTarget { originalTint: number; getWorldPoint(): unknown; previous: (Point & { revision: number }) | null }
+export type LightEnvironment = 'indoor' | 'outdoor'
+interface SampledTarget { originalTint: number; getWorldPoint(): unknown; getEnvironment(): LightEnvironment; previous: (Point & { revision: number; environment: LightEnvironment }) | null }
+interface FilteredEnvironment {getEnvironment(): LightEnvironment; environment: LightEnvironment}
+interface AmbientBuffer {
+  ambient: RGB; scene: Container; background: PixiSprite; texture: RenderTexture; compositionTexture: RenderTexture
+  compositionSprite: PixiSprite; copySprite: PixiSprite; lightMapSprite: PixiSprite; filter: LightMultiplyFilter
+}
+function environment(value: unknown): LightEnvironment {
+  if (value !== 'indoor' && value !== 'outdoor') throw new Error('Lighting requires an indoor or outdoor ground tile')
+  return value
+}
+function packedRGB(value: unknown): RGB {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > 0xffffff) throw new Error('Lighting ambient must be packed RGB24')
+  return [value >>> 16, value >>> 8 & 255, value & 255]
+}
+function packed(rgb: RGB): number {return rgb[0] << 16 | rgb[1] << 8 | rgb[2]}
 import PIXI from './libs/PIXI'
 import { sourcePixels, texturePixel } from './TexturePixels'
+import Light, {createLightHandle, retireLightHandle} from './Light'
+import type {LightMaskDefinition, LightMaskSnapshot} from './Light'
+
+interface PreparedMask {texture: Texture; pixels: Pixels; snapshot: LightMaskSnapshot}
+interface OwnedMask extends PreparedMask {sprite: PixiSprite}
 
 const vertex = `
 in vec2 aPosition;
@@ -38,9 +59,24 @@ void main() {
   finalColor = vec4(artwork.rgb * illumination, artwork.a);
 }`
 
+const composeFragment = `
+in vec2 vTextureCoord;
+in vec2 vLightCoord;
+out vec4 finalColor;
+uniform sampler2D uTexture;
+uniform sampler2D uLightMap;
+uniform vec3 uLightColor;
+uniform float uLightSign;
+void main() {
+  vec3 previous = texture(uTexture, vTextureCoord).rgb;
+  vec3 source = texture(uLightMap, clamp(vLightCoord, 0.0, 1.0)).rgb;
+  vec3 contribution = floor(source * uLightColor * 255.0 + 0.0001) / 255.0;
+  finalColor = vec4(clamp(previous + uLightSign * contribution, 0.0, 1.0), 1.0);
+}`
+
 export function lightRGB(value: unknown): RGB {
-  if (!Array.isArray(value) || value.length !== 3 || value.some(channel =>
-    !Number.isInteger(channel) || channel < 0 || channel > 255)) {
+  if (!Array.isArray(value) || value.length !== 3 || [0, 1, 2].some(index =>
+    !Number.isInteger(value[index]) || value[index] < 0 || value[index] > 255)) {
     throw new Error('Lighting RGB must contain three original 0–255 color bytes')
   }
   return value.slice() as RGB
@@ -107,11 +143,27 @@ class LightMultiplyFilter extends PIXI.Filter {
   }
 }
 
+class LightComposeFilter extends PIXI.Filter {
+  constructor(private readonly mask: PixiSprite) {
+    super({glProgram: PIXI.GlProgram.from({vertex, fragment: composeFragment, name: 'arcanum-ordered-point-light'}),
+      resources: {composeUniforms: {uLightMatrix: {value: new PIXI.Matrix(), type: 'mat3x3<f32>'},
+        uLightColor: {value: new Float32Array([1, 1, 1]), type: 'vec3<f32>'}, uLightSign: {value: 1, type: 'f32'}},
+      uLightMap: mask.texture.source, uLightSampler: mask.texture.source.style}})
+  }
+  contribution(tint: number, dark: boolean): void {
+    this.resources.composeUniforms.uniforms.uLightColor = new Float32Array([(tint >>> 16 & 255) / 255, (tint >>> 8 & 255) / 255, (tint & 255) / 255])
+    this.resources.composeUniforms.uniforms.uLightSign = dark ? -1 : 1
+  }
+  apply(manager: FilterSystem, input: Parameters<FilterSystem['applyFilter']>[1], output: Parameters<FilterSystem['applyFilter']>[2], clear: Parameters<FilterSystem['applyFilter']>[3]) {
+    manager.calculateSpriteMatrix(this.resources.composeUniforms.uniforms.uLightMatrix, this.mask)
+    manager.applyFilter(this, input, output, clear)
+  }
+}
+
 /**
- * First static lighting pass for one homogeneous indoor/outdoor map group.
- * Original Light ART supplies the shape and falloff. There is no
- * guessed radius/intensity: lightmap = ambient + sum(mask * original RGB),
- * saturated at 255, then artwork is multiplied by that lightmap.
+ * Lighting with an optional authoritative indoor/outdoor ambient pair. Source ART supplies
+ * shape/falloff. Ordered direct-point composition clamps each bright add or
+ * Dark subtraction; floor pixels apply that rule at modern full resolution.
  *
  * Call update() after viewport.update(dt), before rendering the scene. The
  * mask tree follows the viewport's complete global transform, while the
@@ -124,14 +176,17 @@ class LightMultiplyFilter extends PIXI.Filter {
  * DontLight and blend effects remain outside both kinds of target. No objects
  * move out of their shared depth order.
  *
- * This does not reproduce CE's 40x20 sample grid, wall vertex gradients,
- * shadows, animated masks, dark lights or ambient-following flags. Only
- * zero-flag, static original masks are supported and counted as rendered.
+ * This does not reproduce the native buffered40x20 light/dark grid, wall
+ * vertex gradients or shadows. Authority resolves flags, ambient-following
+ * colors and animation frames before creating/updating an owned mask. The old
+ * SEC addLight API still admits only its original zero-flag profile.
  */
 export default class LightLayer {
+  private readonly ownedLights = new Map<Light, OwnedMask>()
+  private clearing = false
   declare renderer: WebGLRenderer
   declare viewport: Pick<Container, 'getGlobalTransform'>
-  declare target: Container
+  declare target: Container | undefined
   declare targets: Set<Container>
   declare sampledTargets: Map<Container, SampledTarget>
   declare maskPixels: Map<PixiSprite, Pixels>
@@ -145,12 +200,23 @@ export default class LightLayer {
   declare lightMapSprite: InstanceType<typeof PIXI.Sprite>
   declare filter: InstanceType<typeof LightMultiplyFilter>
   declare ambient: RGB
+  private indoorBuffer?: AmbientBuffer
+  private targetEnvironments = new Map<Container, FilteredEnvironment>()
+  private ambientTargets = new Map<Container, number>()
+  private compositionTexture: RenderTexture
+  private maskTexture: RenderTexture
+  private compositionSprite: PixiSprite
+  private copySprite: PixiSprite
+  private maskMapSprite: PixiSprite
+  private maskDraw: InstanceType<typeof PIXI.Container>
+  private maskDrawSprite: PixiSprite
+  private composeFilter: LightComposeFilter
 
-  constructor({ renderer, viewport, target, ambient }: { renderer: WebGLRenderer; viewport: Pick<Container, 'getGlobalTransform'>; target: Container; ambient: unknown }) {
+  constructor({ renderer, viewport, target, ambient, indoorAmbient }: { renderer: WebGLRenderer; viewport: Pick<Container, 'getGlobalTransform'>; target?: Container; ambient: unknown; indoorAmbient?: unknown }) {
     if (renderer.type !== PIXI.RendererType.WEBGL) {
       throw new Error('Static map lighting currently requires the WebGL renderer')
     }
-    const initialAmbient = lightRGB(ambient)
+    const initialAmbient = lightRGB(ambient), initialIndoor = indoorAmbient === undefined ? undefined : lightRGB(indoorAmbient)
     this.renderer = renderer
     this.viewport = viewport
     this.target = target
@@ -167,11 +233,23 @@ export default class LightLayer {
     this.background.height = 1
     this.lightScene.addChild(this.background, this.worldLights)
     this.texture = PIXI.RenderTexture.create({ width: 1, height: 1, resolution: 1 })
+    this.compositionTexture = PIXI.RenderTexture.create({width: 1, height: 1, resolution: 1})
+    this.maskTexture = PIXI.RenderTexture.create({width: 1, height: 1, resolution: 1})
+    this.compositionSprite = new PIXI.Sprite(this.texture)
+    this.copySprite = new PIXI.Sprite(this.texture)
+    this.maskMapSprite = new PIXI.Sprite(this.maskTexture)
+    this.composeFilter = new LightComposeFilter(this.maskMapSprite)
+    this.compositionSprite.filters = [this.composeFilter]
+    this.maskDraw = new PIXI.Container()
+    this.maskDrawSprite = new PIXI.Sprite(PIXI.Texture.EMPTY)
+    this.maskDrawSprite.eventMode = 'none'
+    this.maskDraw.addChild(this.maskDrawSprite)
     // This detached sprite is a screen-space texture reference for the filter,
     // not a luminous overlay that would change transparent map pixels.
     this.lightMapSprite = new PIXI.Sprite(this.texture)
     this.filter = new LightMultiplyFilter(this.lightMapSprite)
-    this.addTarget(target)
+    if (initialIndoor) this.indoorBuffer = this.createAmbientBuffer(initialIndoor)
+    if (target) this.addTarget(target)
     this.setAmbient(initialAmbient)
   }
 
@@ -181,35 +259,89 @@ export default class LightLayer {
    * registered target must not contain another registered target, or pixels
    * would be multiplied twice. The caller selects the original lighting flags.
    */
-  addTarget(target: Container) {
+  private createAmbientBuffer(ambient: RGB): AmbientBuffer {
+    const scene = new PIXI.Container(), background = new PIXI.Sprite(PIXI.Texture.WHITE)
+    background.width = background.height = 1; background.tint = packed(ambient); scene.addChild(background)
+    const texture = PIXI.RenderTexture.create({width: 1, height: 1, resolution: 1})
+    const compositionTexture = PIXI.RenderTexture.create({width: 1, height: 1, resolution: 1})
+    const compositionSprite = new PIXI.Sprite(texture), copySprite = new PIXI.Sprite(texture), lightMapSprite = new PIXI.Sprite(texture)
+    compositionSprite.filters = [this.composeFilter]
+    return {ambient, scene, background, texture, compositionTexture, compositionSprite, copySprite, lightMapSprite,
+      filter: new LightMultiplyFilter(lightMapSprite)}
+  }
+
+  get dualAmbient(): boolean {return !!this.indoorBuffer}
+  get ambientPair(): LightProjectionAmbient | null {
+    return this.indoorBuffer ? Object.freeze({indoor: packed(this.indoorBuffer.ambient), outdoor: packed(this.ambient)}) : null
+  }
+  /** Both ambient buffers, roof tint and later object samples change in one
+   * synchronous projection publication, never an independent client clock. */
+  setAmbientPair(pair: LightProjectionAmbient): void {
+    const indoor = packedRGB(pair.indoor), outdoor = packedRGB(pair.outdoor)
+    if (this.destroyed || !this.indoorBuffer) throw new Error('Dual ambient lighting context required')
+    this.ambient = outdoor; this.indoorBuffer.ambient = indoor
+    this.background.tint = packed(outdoor); this.indoorBuffer.background.tint = packed(indoor)
+    for (const [target, originalTint] of this.ambientTargets) {
+      if (target.destroyed) this.ambientTargets.delete(target)
+      else target.tint = multiplyTint(originalTint, outdoor)
+    }
+    this.revision++
+  }
+
+  addOutdoorAmbientTarget(target: Container): void {
+    if (this.destroyed || !this.indoorBuffer || !target || target.destroyed) throw new Error('Live dual ambient target required')
+    if (!this.ambientTargets.has(target)) this.ambientTargets.set(target, target.tint)
+    target.tint = multiplyTint(this.ambientTargets.get(target)!, this.ambient)
+  }
+
+  private filterFor(value: LightEnvironment): LightMultiplyFilter {
+    if (value === 'outdoor') return this.filter
+    if (!this.indoorBuffer) throw new Error('Indoor light buffer unavailable')
+    return this.indoorBuffer.filter
+  }
+
+  addTarget(target: Container, selected: LightEnvironment | (() => LightEnvironment) = 'outdoor') {
     if (this.destroyed) throw new Error('Cannot register a target on a destroyed LightLayer')
     if (!target || target.destroyed) throw new Error('Cannot light a missing or destroyed target')
     if (this.sampledTargets?.has(target)) throw new Error('A sampled object cannot also receive the floor light filter')
-    if (!this.targets.has(target)) {
-      target.filters = [...((target.filters as PixiFilter[] | null) || []), this.filter]
+    const getEnvironment = typeof selected === 'function' ? selected : () => environment(selected)
+    const choice = environment(getEnvironment())
+    if (this.destroyed || target.destroyed) throw new Error('Light target registration was retired')
+    const filter = this.filterFor(choice)
+    const entries = this.targetEnvironments ??= new Map()
+    if (!this.targets.has(target) || entries.get(target)?.environment !== choice) {
+      target.filters = [...((target.filters as PixiFilter[] | null) || []).filter(entry => entry !== this.filter && entry !== this.indoorBuffer?.filter), filter]
       this.targets.add(target)
     }
+    entries.set(target, {getEnvironment, environment: choice})
     return target
   }
 
-  addSampledTarget(target: Container, getWorldPoint: () => unknown) {
+  addSampledTarget(target: Container, getWorldPoint: () => unknown, selected: LightEnvironment | (() => LightEnvironment) = 'outdoor') {
     if (this.destroyed) throw new Error('Cannot register a target on a destroyed LightLayer')
     if (!target || target.destroyed) throw new Error('Cannot light a missing or destroyed target')
     if (typeof getWorldPoint !== 'function') throw new Error('Object lighting requires a ground point callback')
     if (this.targets.has(target)) throw new Error('A filtered target cannot also receive sampled object lighting')
+    const getEnvironment = typeof selected === 'function' ? selected : () => environment(selected)
+    this.filterFor(environment(getEnvironment()))
+    if (this.destroyed || target.destroyed) throw new Error('Sampled light registration was retired')
     const existing = this.sampledTargets.get(target)
     this.sampledTargets.set(target, {
-      originalTint: existing ? existing.originalTint : target.tint,
-      getWorldPoint,
-      previous: null
+      originalTint: existing ? existing.originalTint : target.tint, getWorldPoint, getEnvironment, previous: null
     })
     return target
   }
 
-  sampleColor(worldPoint: unknown) {
-    const position = point(worldPoint, 'sample position')
-    const rgb = this.ambient.slice()
-    for (const [sprite, pixels] of this.maskPixels) {
+  sampleColor(worldPoint: unknown, selected: LightEnvironment = 'outdoor') {
+    const position = point(worldPoint, 'sample position'), choice = environment(selected)
+    const ambient = choice === 'indoor' ? this.indoorBuffer?.ambient : this.ambient
+    if (!ambient) throw new Error('Indoor light buffer unavailable')
+    const rgb = ambient.slice()
+    const masks = this.ownedLights ? [...this.ownedLights.values()].map(entry => ({sprite: entry.sprite, dark: entry.snapshot.dark})) :
+      [...this.maskPixels.keys()].map(sprite => ({sprite, dark: false}))
+    for (const {sprite, dark} of masks) {
+      const pixels = this.maskPixels.get(sprite)
+      if (!pixels || sprite.destroyed || sprite.visible === false) continue
       const pixel = texturePixel(sprite.texture, pixels,
         position.x - sprite.x + sprite.anchor.x * sprite.texture.orig.width,
         position.y - sprite.y + sprite.anchor.y * sprite.texture.orig.height)
@@ -217,35 +349,42 @@ export default class LightLayer {
       const tint = sprite.tint
       const color = [(tint >> 16) & 255, (tint >> 8) & 255, tint & 255]
       for (let channel = 0; channel < 3; channel++) {
-        // Original palette multiplication truncates each mask contribution
-        // before adding lights. Rounding only the final sum makes overlaps
-        // brighter than their original integer RGB samples.
-        rgb[channel] += Math.floor(pixel[channel] * pixel[3] * color[channel] / (255 * 255))
+        // Original palette multiplication truncates before each ordered clamp.
+        const contribution = Math.floor(pixel[channel] * pixel[3] * color[channel] / (255 * 255))
+        rgb[channel] = dark ? Math.max(0, rgb[channel] - contribution) : Math.min(255, rgb[channel] + contribution)
       }
     }
     return rgb.map(channel => Math.min(255, channel))
   }
 
   updateSampledTargets() {
-    for (const [target, entry] of this.sampledTargets) {
-      if (target.destroyed) {
-        this.sampledTargets.delete(target)
-        continue
+    for (const [target, entry] of this.targetEnvironments ?? []) {
+      if (target.destroyed) {this.targets.delete(target); this.targetEnvironments.delete(target); continue}
+      const choice = environment(entry.getEnvironment())
+      if (this.destroyed || this.targetEnvironments.get(target) !== entry) return
+      if (choice !== entry.environment) {
+        const filter = this.filterFor(choice)
+        target.filters = [...((target.filters as PixiFilter[] | null) || []).filter(value => value !== this.filter && value !== this.indoorBuffer?.filter), filter]
+        entry.environment = choice
       }
+    }
+    for (const [target, entry] of this.sampledTargets) {
+      if (target.destroyed) {this.sampledTargets.delete(target); continue}
       const position = point(entry.getWorldPoint(), 'sample position')
+      if (this.destroyed || this.sampledTargets.get(target) !== entry) return
+      const choice = environment(entry.getEnvironment())
+      if (this.destroyed || this.sampledTargets.get(target) !== entry) return
       const previous = entry.previous
-      if (!previous || previous.x !== position.x || previous.y !== position.y ||
-          previous.revision !== this.revision) {
-        target.tint = multiplyTint(entry.originalTint, this.sampleColor(position))
-        entry.previous = { ...position, revision: this.revision }
+      if (!previous || previous.x !== position.x || previous.y !== position.y || previous.environment !== choice || previous.revision !== this.revision) {
+        target.tint = multiplyTint(entry.originalTint, this.sampleColor(position, choice))
+        entry.previous = {...position, environment: choice, revision: this.revision}
       }
     }
   }
 
   setAmbient(ambient: unknown) {
     this.ambient = lightRGB(ambient)
-    const [r, g, b] = this.ambient
-    this.background.tint = (r << 16) | (g << 8) | b
+    this.background.tint = packed(this.ambient)
     this.revision++
   }
 
@@ -270,43 +409,189 @@ export default class LightLayer {
     if (!Array.isArray(light.rgb)) {
       return this.skip(light, 'Missing recovered original RGB bytes')
     }
-    const rgb = lightRGB(light.rgb)
-    const position = lightWorldPosition(light)
     if (!center && !texture.defaultAnchor) {
       return this.skip(light, 'Missing original light mask hotspot')
     }
-    const hotspot = center
-      ? point(center, 'hotspot')
-      : {
-          x: texture.defaultAnchor!.x * texture.orig.width,
-          y: texture.defaultAnchor!.y * texture.orig.height
-        }
-    const sprite = new PIXI.Sprite(texture)
-    sprite.anchor.set(hotspot.x / texture.orig.width, hotspot.y / texture.orig.height)
-    sprite.position.set(position.x, position.y)
-    sprite.tint = (rgb[0] << 16) | (rgb[1] << 8) | rgb[2]
+    const handle = this.createLight({location: light.location, offset: light.offset, rgb: light.rgb}, texture, center)
+    return this.ownedLights.get(handle)!.sprite
+  }
+
+  private prepareMask(value: LightMaskDefinition, texture: Texture, center?: unknown): PreparedMask {
+    if (!texture || texture === PIXI.Texture.EMPTY || texture.destroyed || texture.source.destroyed ||
+        ![texture.orig.width, texture.orig.height].every(size => Number.isFinite(size) && size > 0) || texture.rotate) {
+      throw new Error('Dynamic light requires an unrotated decoded mask texture')
+    }
+    if (value.enabled !== undefined && typeof value.enabled !== 'boolean') throw new Error('Invalid dynamic light enabled state')
+    if (value.dark !== undefined && typeof value.dark !== 'boolean') throw new Error('Invalid dynamic light Dark state')
+    const rgb = lightRGB(value.rgb), position = lightWorldPosition(value)
+    if (![position.x, position.y].every(Number.isFinite)) throw new Error('Invalid projected light position')
+    if (center === undefined && !texture.defaultAnchor) throw new Error('Missing original light mask hotspot')
+    const hotspot = center === undefined
+      ? {x: texture.defaultAnchor!.x * texture.orig.width, y: texture.defaultAnchor!.y * texture.orig.height}
+      : point(center, 'hotspot')
+    if (![hotspot.x, hotspot.y].every(Number.isFinite)) throw new Error('Invalid light hotspot')
+    // Decode before changing a live node: failed replacement preserves its
+    // previous pixels and stationary-object sample revision.
+    const pixels = sourcePixels(texture.source)
+    const frame = texture.frame, trim = texture.trim
+    if (![frame.x, frame.y, frame.width, frame.height, texture.orig.width, texture.orig.height].every(Number.isSafeInteger) ||
+        frame.x < 0 || frame.y < 0 || frame.width <= 0 || frame.height <= 0 ||
+        frame.x + frame.width > pixels.width || frame.y + frame.height > pixels.height ||
+        trim && (![trim.x, trim.y, trim.width, trim.height].every(Number.isSafeInteger) || trim.x < 0 || trim.y < 0 ||
+          trim.width !== frame.width || trim.height !== frame.height || trim.x + trim.width > texture.orig.width || trim.y + trim.height > texture.orig.height)) {
+      throw new Error('Invalid dynamic light atlas frame')
+    }
+    return {texture, pixels, snapshot: Object.freeze({position: Object.freeze(position), hotspot: Object.freeze(hotspot),
+      rgb: Object.freeze(rgb), enabled: value.enabled ?? true, dark: value.dark ?? false,
+      frame: Object.freeze({x: texture.frame.x, y: texture.frame.y, width: texture.frame.width, height: texture.frame.height}),
+      original: Object.freeze({width: texture.orig.width, height: texture.orig.height})})}
+  }
+
+  private applyMask(sprite: PixiSprite, prepared: PreparedMask): void {
+    const {snapshot: state, texture} = prepared
+    sprite.texture = texture
+    sprite.anchor.set(state.hotspot.x / texture.orig.width, state.hotspot.y / texture.orig.height)
+    sprite.position.set(state.position.x, state.position.y)
+    sprite.tint = (state.rgb[0]! << 16) | (state.rgb[1]! << 8) | state.rgb[2]!
+    sprite.visible = state.enabled
     sprite.blendMode = 'add'
     sprite.eventMode = 'none'
-    this.maskPixels.set(sprite, sourcePixels(texture.source))
-    this.worldLights.addChild(sprite)
+  }
+
+  /** Owned GPU resources consume resolved color/visibility. Native flag policy
+   * remains in the authoritative state rather than depending on render FPS. */
+  createLight(value: LightMaskDefinition, texture: Texture, center?: unknown): Light {
+    if (this.destroyed) throw new Error('Cannot create a light on a destroyed LightLayer')
+    if (this.clearing) throw new Error('Cannot create a light while LightLayer is clearing')
+    const prepared = this.prepareMask(value, texture, center), sprite = new PIXI.Sprite(texture)
+    let handle: Light | null = null
+    try {
+      this.applyMask(sprite, prepared)
+      handle = createLightHandle({update: (next, nextTexture, hotspot) => this.updateLight(handle!, next, nextTexture, hotspot),
+        snapshot: () => this.currentLight(handle!).snapshot, remove: () => this.removeLight(handle!)})
+      const entry = {...prepared, sprite}
+      this.ownedLights.set(handle, entry)
+      this.worldLights.addChild(sprite)
+      // Pixi emits childAdded synchronously. A callback may retire the map or
+      // clear the layer; it must not be followed by re-publishing that mask.
+      if (this.destroyed || this.clearing || this.ownedLights.get(handle) !== entry || sprite.destroyed || sprite.parent !== this.worldLights) {
+        throw new Error('Light creation was superseded')
+      }
+      if (prepared.snapshot.enabled) this.maskPixels.set(sprite, prepared.pixels)
+      this.revision++
+      return handle
+    } catch (error) {
+      const superseded = handle !== null && (this.destroyed || this.ownedLights.get(handle) === undefined || sprite.destroyed)
+      if (handle) {this.ownedLights.delete(handle); retireLightHandle(handle)}
+      this.maskPixels.delete(sprite)
+      if (!sprite.destroyed) sprite.destroy()
+      if (superseded) throw new Error('Light creation was superseded', {cause: error})
+      throw error
+    }
+  }
+
+  private currentLight(handle: Light): OwnedMask {
+    const entry = this.ownedLights.get(handle)
+    if (!entry || this.destroyed || this.clearing || entry.sprite.destroyed) throw new Error('Foreign or retired light resource')
+    return entry
+  }
+
+  updateLight(handle: Light, value: LightMaskDefinition, texture?: Texture, center?: unknown): void {
+    const before = this.currentLight(handle)
+    const prepared = this.prepareMask(value, texture ?? before.texture,
+      center === undefined && texture === undefined ? before.snapshot.hotspot : center)
+    try {this.applyMask(before.sprite, prepared)} catch (error) {
+      if (this.destroyed || this.ownedLights.get(handle) !== before || before.sprite.destroyed) {
+        throw new Error('Light update was superseded', {cause: error})
+      }
+      this.applyMask(before.sprite, before)
+      throw error
+    }
+    // Texture/view updates may invoke renderer observers synchronously too.
+    // In particular, never resurrect a node removed by such an observer.
+    if (this.destroyed || this.clearing || this.ownedLights.get(handle) !== before || before.sprite.destroyed || before.sprite.parent !== this.worldLights) {
+      throw new Error('Light update was superseded')
+    }
+    this.ownedLights.set(handle, {...prepared, sprite: before.sprite})
+    if (prepared.snapshot.enabled) this.maskPixels.set(before.sprite, prepared.pixels)
+    else this.maskPixels.delete(before.sprite)
     this.revision++
-    return sprite
+  }
+
+  removeLight(handle: Light): void {
+    const entry = this.ownedLights.get(handle)
+    if (!entry) throw new Error('Foreign or retired light resource')
+    this.ownedLights.delete(handle)
+    retireLightHandle(handle)
+    this.maskPixels.delete(entry.sprite)
+    this.revision++
+    // Default Sprite destruction preserves the shared source texture.
+    entry.sprite.destroy()
+  }
+
+  /** Exact owned union, in authority/source emitter order. Partial ordering
+   * would silently mix source SEC lights with an unrelated projected roster. */
+  setLightOrder(input: readonly Light[]): void {
+    if (this.destroyed || this.clearing) throw new Error('Cannot order retired light resources')
+    if (!Array.isArray(input) || input.length !== this.ownedLights.size || new Set(input).size !== input.length) throw new Error('Exact owned light order required')
+    const rows = input.map(handle => [handle, this.currentLight(handle)] as const)
+    if (this.worldLights.children.length !== rows.length) throw new Error('Unowned light node in renderer order')
+    for (let index = 0; index < rows.length; index++) this.worldLights.setChildIndex(rows[index]![1].sprite, index)
+    for (const [handle, entry] of rows) if (this.currentLight(handle) !== entry || entry.sprite.parent !== this.worldLights) throw new Error('Light order was superseded')
+    this.ownedLights.clear()
+    for (const [handle, entry] of rows) this.ownedLights.set(handle, entry)
+    this.revision++
   }
 
   update() {
     if (this.destroyed) return
     this.updateSampledTargets()
+    if (this.destroyed) return
     const width = Math.max(1, Math.ceil(this.renderer.screen.width))
     const height = Math.max(1, Math.ceil(this.renderer.screen.height))
-    if (this.texture.width !== width || this.texture.height !== height) {
-      this.texture.resize(width, height)
-      this.background.width = width
-      this.background.height = height
+    const buffers: AmbientBuffer[] = [{ambient: this.ambient, scene: this.lightScene, background: this.background,
+      texture: this.texture, compositionTexture: this.compositionTexture, compositionSprite: this.compositionSprite,
+      copySprite: this.copySprite, lightMapSprite: this.lightMapSprite, filter: this.filter}, ...(this.indoorBuffer ? [this.indoorBuffer] : [])]
+    if (this.maskTexture.width !== width || this.maskTexture.height !== height) this.maskTexture.resize(width, height)
+    for (const buffer of buffers) if (buffer.texture.width !== width || buffer.texture.height !== height) {
+      buffer.texture.resize(width, height); buffer.compositionTexture.resize(width, height)
+      buffer.background.width = width; buffer.background.height = height
     }
-    // getGlobalTransform refreshes the matrix after camera movement, avoiding
-    // stale worldTransform values from the previous main render.
     this.worldLights.setFromMatrix(this.viewport.getGlobalTransform())
-    this.renderer.render({ container: this.lightScene, target: this.texture, clear: true })
+    this.maskDraw.setFromMatrix(this.viewport.getGlobalTransform())
+    const visible = this.worldLights.visible
+    this.worldLights.visible = false
+    try {for (const buffer of buffers) this.renderer.render({container: buffer.scene, target: buffer.texture, clear: true})}
+    finally {this.worldLights.visible = visible}
+    const previous = new Map(buffers.map(buffer => [buffer, buffer.texture]))
+    // One ordered mask rasterization is shared by both ambient compositions.
+    // The modern direct-point clamp remains distinct from native buffered light.
+    for (const entry of this.ownedLights.values()) {
+      const node = entry.sprite
+      if (!entry.snapshot.enabled || node.destroyed || !node.visible) continue
+      const draw = this.maskDrawSprite
+      draw.texture = node.texture; draw.anchor.copyFrom(node.anchor)
+      draw.position.copyFrom(node.position); draw.scale.copyFrom(node.scale); draw.skew.copyFrom(node.skew)
+      draw.rotation = node.rotation; draw.alpha = node.alpha; draw.tint = 0xffffff
+      // Test the exact copied mask quad in the same viewport transform used by
+      // its render target. A strictly separated quad contributes zero pixels;
+      // tangencies and non-finite bounds retain the original render path.
+      const bounds = draw.getBounds()
+      if ([bounds.minX, bounds.minY, bounds.maxX, bounds.maxY].every(Number.isFinite) &&
+          (bounds.maxX < 0 || bounds.maxY < 0 || bounds.minX > width || bounds.minY > height)) continue
+      this.renderer.render({container: this.maskDraw, target: this.maskTexture, clear: true})
+      this.composeFilter.contribution(node.tint, entry.snapshot.dark)
+      for (const buffer of buffers) {
+        const before = previous.get(buffer)!, next = before === buffer.texture ? buffer.compositionTexture : buffer.texture
+        buffer.compositionSprite.texture = before
+        this.renderer.render({container: buffer.compositionSprite, target: next, clear: true})
+        previous.set(buffer, next)
+      }
+    }
+    for (const buffer of buffers) if (previous.get(buffer) !== buffer.texture) {
+      buffer.copySprite.texture = previous.get(buffer)!
+      this.renderer.render({container: buffer.copySprite, target: buffer.texture, clear: true})
+    }
   }
 
   get diagnostics() {
@@ -318,35 +603,58 @@ export default class LightLayer {
       skipped: this.skipped.length,
       skippedReasons: this.skipped.slice(),
       ambient: this.ambient.slice(),
-      model: 'static-original-mask-multiply',
-      approximation: 'Full-resolution floor masks; wall gradients, vertex sampling and shadows are not implemented'
+      ...(this.indoorBuffer ? {ambientPair: this.ambientPair} : {}),
+      model: 'ordered-direct-point-derived-mask-multiply',
+      approximation: 'Modern full-resolution floor; native buffered40x20 combine, wall gradients and shadows are not implemented'
     }
   }
 
   clear() {
-    for (const sprite of this.worldLights.removeChildren()) sprite.destroy()
-    this.maskPixels.clear()
-    this.skipped.length = 0
-    this.revision++
+    if (this.clearing) return
+    this.clearing = true
+    const failures: unknown[] = []
+    try {
+      // Retire every facade before any Pixi destruction callback can run.
+      for (const handle of this.ownedLights.keys()) retireLightHandle(handle)
+      this.ownedLights.clear()
+      this.maskPixels.clear()
+      for (const sprite of this.worldLights.removeChildren()) {
+        try {sprite.destroy()} catch (error) {failures.push(error)}
+      }
+      this.skipped.length = 0
+      this.revision++
+    } finally {this.clearing = false}
+    if (failures.length) throw new AggregateError(failures, 'Light resource cleanup failed')
   }
 
   destroy() {
     if (this.destroyed) return
+    this.destroyed = true
     for (const target of this.targets) {
       if (!target.destroyed) {
-        target.filters = ((target.filters as PixiFilter[] | null) || []).filter(filter => filter !== this.filter)
+        target.filters = ((target.filters as PixiFilter[] | null) || []).filter(filter => filter !== this.filter && filter !== this.indoorBuffer?.filter)
       }
     }
     this.targets.clear()
+    this.targetEnvironments?.clear()
+    for (const [target, originalTint] of this.ambientTargets ?? []) if (!target.destroyed) target.tint = originalTint
+    this.ambientTargets?.clear()
     for (const [target, { originalTint }] of this.sampledTargets) {
       if (!target.destroyed) target.tint = originalTint
     }
     this.sampledTargets.clear()
-    this.clear()
-    this.filter.destroy()
-    this.lightMapSprite.destroy()
-    this.lightScene.destroy({ children: true })
-    this.texture.destroy(true)
-    this.destroyed = true
+    const failures: unknown[] = []
+    const indoor = this.indoorBuffer; this.indoorBuffer = undefined
+    for (const cleanup of [
+      ...(indoor ? [() => indoor.filter.destroy(), () => indoor.lightMapSprite.destroy(), () => indoor.scene.destroy({children: true}),
+        () => indoor.compositionSprite.destroy(), () => indoor.copySprite.destroy(), () => indoor.texture.destroy(true), () => indoor.compositionTexture.destroy(true)] : []),
+      () => this.clear(), () => this.filter.destroy(), () => this.lightMapSprite.destroy(),
+      () => this.lightScene.destroy({children: true}), () => this.texture.destroy(true),
+      () => this.compositionSprite?.destroy(), () => this.copySprite?.destroy(), () => this.maskMapSprite?.destroy(),
+      () => this.maskDraw?.destroy({children: true}), () => this.composeFilter?.destroy(),
+      () => this.compositionTexture?.destroy(true), () => this.maskTexture?.destroy(true)]) {
+      try {cleanup()} catch (error) {failures.push(error)}
+    }
+    if (failures.length) throw new AggregateError(failures, 'LightLayer cleanup failed')
   }
 }

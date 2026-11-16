@@ -1,0 +1,525 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import {types} from 'node:util'
+import {performance} from 'node:perf_hooks'
+import type {OriginalObjectHandle} from '@openarcanum/original-formats/maps/OriginalObjectPool'
+import ScriptEngine from '../../shared/scripting/ScriptEngine'
+import Prototype from '../../shared/entity/Prototype'
+import type {PreparedScriptParticipant,ScriptTransactionDraft} from '../../shared/scripting/ScriptApi'
+import AuthorityRuntimeReferences from './AuthorityRuntimeReferences'
+import type AuthorityOriginalNpcMotion from './AuthorityOriginalNpcMotion'
+import {type OriginalNpcMotionRunResult,readAuthorityOriginalNpcRunMotionEffect,stageAuthorityOriginalNpcRunBegin,stageAuthorityOriginalNpcRunUpdate,
+  stageAuthorityOriginalNpcRunMoveCleanup,stageAuthorityOriginalNpcRunRootCleanup,stageAuthorityOriginalNpcRunRotation,readAuthorityOriginalNpcCurrentAid} from './AuthorityOriginalNpcMotion'
+import {readAuthorityOriginalNpcMotionInputs} from './AuthorityOriginalNpcMotionInputs'
+import {readAuthorityOriginalNpcPlannerInputs} from './AuthorityOriginalNpcPlannerInputs'
+import OriginalConversationState from './OriginalConversationState'
+import {assertOriginalSocialCatalog,originalSocialActor,originalSocialInt,type OriginalSocialCatalog} from '../dialogue/OriginalSocialCatalog'
+import type AuthorityOriginalNpcRouteWorld from './AuthorityOriginalNpcRouteWorld'
+import {type AuthorityOriginalNpcRouteWorldOptions,readAuthorityOriginalNpcRouteCollision as routeCollision,
+  readAuthorityOriginalNpcRouteCollisionBlocked as routeBlocked,readAuthorityOriginalNpcRouteAdjacent as routeAdjacent,
+  readAuthorityOriginalNpcRouteTerrainBlocked as routeTerrain,readAuthorityOriginalNpcRouteFirstRestriction as routeRestriction,
+  readAuthorityOriginalNpcRouteObjectRestricts as routeRestricts,readAuthorityOriginalNpcRouteFirstSpecialRestriction as routeSpecial,
+  readAuthorityOriginalNpcRouteDestinationBlocked as routeDestination,readAuthorityOriginalNpcRouteSelectedObjectFlags as routeBaseFlags,
+  readAuthorityOriginalNpcRouteSelectedRunFacts as routeRunFacts,readAuthorityOriginalNpcRouteRunSceneryContext as routeSceneryContext,
+  readAuthorityOriginalNpcRouteRunNextTileInterrupt as routeNextTileInterrupt} from './AuthorityOriginalNpcRouteWorld'
+import {assertAuthorityOriginalNpcRunQueueWorld,readAuthorityOriginalNpcRunQueueInitialState,readAuthorityOriginalNpcRunQueuePolicy,
+  accountAuthorityOriginalNpcRun} from './AuthorityOriginalSpellWorld'
+import {createOriginalQueuedRunState,requestOriginalQueuedRun,interruptOriginalQueuedRun,stepOriginalQueuedRun,
+  type OriginalQueuedRunState,type OriginalRunContext,type OriginalRunNativePoint,type OriginalRunPath,type OriginalQueuedRunHost} from './OriginalQueuedRun'
+import {findOriginalRunPath,type OriginalRunPlannerHost} from './OriginalRunPlanner'
+import {originalActorCollisionFlags} from './OriginalActorCollision'
+import {originalSpellRotationBetween} from './OriginalSpellGeometry'
+
+/** Identity-only options. No caller-selected callback/host is accepted. World
+ * must privately pair this exact owner before initialize can read cold state. */
+export type AuthorityOriginalNpcRunQueueOptions=AuthorityOriginalNpcRouteWorldOptions&{readonly route:AuthorityOriginalNpcRouteWorld}
+export type AuthorityOriginalNpcRunQueuePhase='initialize'|'live'|'sealed'|'applied'|'undone'|'published'|'discarded'
+export interface AuthorityOriginalNpcRunQueueInitialState {
+  readonly profile:'fresh-source-npc-cold-run-slot-zero-buffer-v2';readonly path:OriginalRunPath
+  readonly extraTarget:OriginalRunNativePoint|null;readonly frameIntervalMs:number
+}
+/** Explicit per-world native-global policy. Nullable default delay refuses a
+ * reached -3 control; ordinary mode0 is not an assertion about machine globals. */
+export interface AuthorityOriginalNpcRunQueuePolicy {
+  readonly version:1;readonly profile:'selected-source-lukan-native-run-mode0-v1'
+  readonly mode:0;readonly executionFlags:0;readonly rawCleanupMode:0;readonly rawInterruptMode:0
+  readonly actionAccounting:'source-npc-inactive-action-accounting-v1'
+  readonly defaultDelayMs:number|null;readonly npcSearchCountLimit:10;readonly npcSearchElapsedLimit:250
+}
+export type AuthorityOriginalNpcRunOpcode='0042E9B0'|'004305D0'|'00430F20'|'0042B090'|'0042C440'|'0042C650'
+declare const runStepBrand:unique symbol
+/** Private runtime brand lives in steps, never in the apparent object shape. */
+export interface AuthorityOriginalNpcRunStep {readonly [runStepBrand]:true}
+export interface AuthorityOriginalNpcRunStepView {
+  readonly actorId:string;readonly depth:number;readonly slotFlags:number;readonly spellFlags:number
+  readonly path:Readonly<OriginalRunPath>;readonly frame:Readonly<OriginalRunContext['frame']>
+  readonly extraTarget:OriginalRunNativePoint|null;readonly frameIntervalMs:number
+  readonly process:NonNullable<OriginalQueuedRunState['process']>
+}
+declare const runMotionCapsuleBrand:unique symbol
+/** Opaque per-Queue token. Runtime storage retains only a weak owner. Its
+ * private Queue identity and the real World pairing, not this shape, authorize. */
+export interface AuthorityOriginalNpcRunMotionCapsule {readonly [runMotionCapsuleBrand]:true}
+export interface AuthorityOriginalNpcRunMotionIntrinsics {
+  readonly readStep:(capsule:AuthorityOriginalNpcRunMotionCapsule,step:AuthorityOriginalNpcRunStep,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft,opcode:AuthorityOriginalNpcRunOpcode)=>AuthorityOriginalNpcRunStepView
+  readonly assertStep:(capsule:AuthorityOriginalNpcRunMotionCapsule,step:AuthorityOriginalNpcRunStep,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft,opcode:AuthorityOriginalNpcRunOpcode,phase:'live'|'sealed'|'applied'|'published'|'discarded')=>void
+  readonly adjacent:(capsule:AuthorityOriginalNpcRunMotionCapsule,step:AuthorityOriginalNpcRunStep,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft,location:OriginalRunNativePoint,direction:number)=>OriginalRunNativePoint|null
+  readonly effort:(capsule:AuthorityOriginalNpcRunMotionCapsule,step:AuthorityOriginalNpcRunStep,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft,cost:number,kind:'begin'|'center'|'crossing')=>1
+  readonly center:(capsule:AuthorityOriginalNpcRunMotionCapsule,step:AuthorityOriginalNpcRunStep,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft,location:OriginalRunNativePoint)=>Readonly<{trapped:boolean;slipped:boolean}>
+  readonly footstep:(capsule:AuthorityOriginalNpcRunMotionCapsule,step:AuthorityOriginalNpcRunStep,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft)=>void
+  readonly slip:(capsule:AuthorityOriginalNpcRunMotionCapsule,step:AuthorityOriginalNpcRunStep,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft)=>void
+}
+export interface AuthorityOriginalNpcRunQueueStatus {readonly initialized:boolean;readonly active:boolean;readonly processing:boolean;readonly pending:boolean;readonly dueAnimationMs:number|null;readonly goals:readonly number[]}
+export interface PreparedAuthorityOriginalNpcRunQueue extends PreparedScriptParticipant {
+  preflightApply():void;preflightRollback():void;publish():void;discard():void
+  /** Call only AFTER all outer Script/Resource/physical undo. */
+  rollbackComplete():void
+}
+interface AiShape {readonly fields:{readonly object:object;readonly key:PropertyKey;readonly descriptor:PropertyDescriptor|undefined}[];readonly nodes:readonly [object,object|null][]}
+interface SourceAi {readonly id:number;readonly packet:OriginalSocialCatalog['aiPackets']['rows'][number];readonly shape:AiShape}
+interface SearchBudget {window:number;count:number;elapsed:number}
+interface Work {
+  readonly token:object;readonly draft:ScriptTransactionDraft;readonly before:OriginalQueuedRunState;after:OriginalQueuedRunState
+  readonly beforeBudget:SearchBudget;budget:SearchBudget;readonly beforePartial:number;partial:number
+  readonly steps:Set<AuthorityOriginalNpcRunStep>;phase:'preparing'|'sealed'|'applied'|'undone'
+  receiptApplied:boolean;started:boolean;operation:'request'|'step'|'interrupt';result:unknown
+}
+interface StepBinding {
+  readonly owner:WeakRef<AuthorityOriginalNpcRunQueue>;readonly work:object;readonly draft:WeakRef<ScriptTransactionDraft>
+  readonly context:OriginalRunContext;readonly opcode:AuthorityOriginalNpcRunOpcode;readonly spellFlags:number
+  executing:boolean
+}
+const steps=new WeakMap<AuthorityOriginalNpcRunStep,StepBinding>(),retired=new WeakSet<object>(),owners=new WeakSet<object>(),
+  componentStructureTarget=Prototype.componentStructureTarget,
+  assertDraft=ScriptEngine.prototype.assertDraft,now=performance.now.bind(performance),
+  handleFor=AuthorityRuntimeReferences.prototype.handleFor,resolve=AuthorityRuntimeReferences.prototype.resolve,
+  interlocutor=OriginalConversationState.prototype.currentInterlocutor
+const optionKeys=['manager','maps','map','player','actor','scripts','resources','references','ground','sources','world','inputs','planner','motion','terrain','portals','doors','ownership','social','catalog','route'] as const
+function fail(detail:string):never {throw Object.assign(new Error('Original NPC Run queue: '+detail),{code:'UNSUPPORTED_ORIGINAL_NPC_RUN_QUEUE'})}
+function check(value:unknown,detail:string):asserts value {if(!value)fail(detail)}
+function missing(leaf:string):never {return fail('reached Source hook is not yet bound: '+leaf)}
+function sync<T>(value:T):T {if(value&&(typeof value==='object'||typeof value==='function')&&typeof Reflect.get(value as object,'then')==='function'){void Promise.resolve(value).catch(()=>{});fail('synchronous native authority required')}return value}
+function integer(value:unknown,min=0,max=0xffffffff):number {check(typeof value==='number'&&Number.isSafeInteger(value)&&value>=min&&value<=max,'bounded native scalar required');return value}
+const signed=(n:unknown)=>integer(n,-0x80000000,0x7fffffff),clock=()=>Math.floor(now())>>>0
+function point(value:OriginalRunNativePoint):OriginalRunNativePoint {check(value&&typeof value==='object'&&!types.isProxy(value),'native LOCATION required');const low=Object.getOwnPropertyDescriptor(value,'low'),high=Object.getOwnPropertyDescriptor(value,'high');check(low&&high&&Object.hasOwn(low,'value')&&Object.hasOwn(high,'value')&&Reflect.ownKeys(value).length===2,'LOCATION requires exact own DATA');return Object.freeze({low:integer(low.value),high:integer(high.value)})}
+const pair=(p:OriginalRunNativePoint)=>[p.low,p.high] as const,fromPair=(p:readonly[number,number])=>point({low:p[0],high:p[1]}),same=(a:OriginalRunNativePoint,b:OriginalRunNativePoint)=>a.low===b.low&&a.high===b.high
+function frozen<T>(value:T):T {if(value&&typeof value==='object'&&!Object.isFrozen(value)){for(const row of Object.values(value))frozen(row);Object.freeze(value)}return value}
+function proof(step:AuthorityOriginalNpcRunStep,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft,opcode:AuthorityOriginalNpcRunOpcode):{owner:AuthorityOriginalNpcRunQueue;binding:StepBinding} {
+  const binding=steps.get(step),owner=binding?.owner.deref();check(binding&&owner&&binding.draft.deref()===draft&&binding.opcode===opcode,'unreviewed/foreign/expired native physical step')
+  stepAssert.call(owner,binding,motion,draft,'live');return {owner,binding}
+}
+
+function sameDescriptor(a:PropertyDescriptor|undefined,b:PropertyDescriptor|undefined):boolean {return a===undefined?b===undefined:b!==undefined&&a.value===b.value&&a.get===b.get&&a.set===b.set&&a.writable===b.writable&&a.enumerable===b.enumerable&&a.configurable===b.configurable}
+function pinAi(shape:AiShape,object:object,key:PropertyKey):unknown {
+  const walk=(node:object,key:PropertyKey,depth:number):void=>{
+    check(depth<16&&shape.fields.length<128&&shape.nodes.length<64&&
+      (!types.isProxy(node)||componentStructureTarget.call(Prototype,node)!==null),'bounded genuine source NPC AI DATA chain required')
+    if(!shape.nodes.some(([row])=>row===node))(shape.nodes as [object,object|null][]).push([node,Object.getPrototypeOf(node)])
+    if(shape.fields.some(row=>row.object===node&&row.key===key))return
+    const descriptor=Object.getOwnPropertyDescriptor(node,key);check(!descriptor||Object.hasOwn(descriptor,'value'),'source NPC AI field must be DATA')
+    shape.fields.push({object:node,key,descriptor});const parent=Object.getPrototypeOf(node) as object|null;if(parent)walk(parent,key,depth+1)
+    if(key!=='_prototype')walk(node,'_prototype',depth+1)
+    const source=Object.getOwnPropertyDescriptor(node,'_prototype')?.value;if(source&&typeof source==='object')walk(source,key,depth+1)
+  }
+  walk(object,key,0);return Reflect.get(object,key)
+}
+function reviewAi(shape:AiShape):void {for(const row of shape.fields)check(sameDescriptor(row.descriptor,Object.getOwnPropertyDescriptor(row.object,row.key)),'captured source NPC AI DATA changed');for(const [node,parent]of shape.nodes)check(Object.getPrototypeOf(node)===parent,'captured source NPC AI prototype changed')}
+
+/** Queue/state owner only. The real World/Route/Motion finalizer and reached
+ * Source ports are mandatory companions; construction grants no SCR RunTo. */
+export default class AuthorityOriginalNpcRunQueue {
+  readonly profile='selected-source-lukan-native-run-queue-v1' as const
+  #options:AuthorityOriginalNpcRunQueueOptions|null;#state:OriginalQueuedRunState|null=null
+  #motionCapsule:AuthorityOriginalNpcRunMotionCapsule|null=null;#ai:SourceAi|null=null
+  /** partial is a dispatcher diagnostic, NOT persisted native slot/path+24. */
+  #budget:SearchBudget={window:0,count:0,elapsed:0};#partial=0;#pending:Work|null=null
+  #drafts=new WeakMap<ScriptTransactionDraft,Work>();#busy=false;#callback:StepBinding|null=null
+  constructor(input:AuthorityOriginalNpcRunQueueOptions){
+    check(input&&typeof input==='object'&&!types.isProxy(input)&&[Object.prototype,null].includes(Object.getPrototypeOf(input))&&Reflect.ownKeys(input).length===optionKeys.length,'exact actual Source supplier tuple required')
+    const copy:Record<string,unknown>={};for(const key of optionKeys){const d=Object.getOwnPropertyDescriptor(input,key);check(d&&Object.hasOwn(d,'value'),'queue supplier tuple must be own DATA');copy[key]=d.value}
+    this.#options=Object.freeze(copy) as unknown as AuthorityOriginalNpcRunQueueOptions;owners.add(this)
+  }
+  #scope():AuthorityOriginalNpcRunQueueOptions {check(this.#options&&owners.has(this),'queue owner expired');return this.#options}
+  #world(draft:ScriptTransactionDraft|null,phase:AuthorityOriginalNpcRunQueuePhase):void {const o=this.#scope();if(this.#ai)this.#reviewAi();sync(assertAuthorityOriginalNpcRunQueueWorld(o.world,this,o,draft,phase));check(this.#options===o,'Source World changed during queue proof');if(this.#ai)this.#reviewAi()}
+  /** Private-World setup plumbing. This token alone grants no Source operation;
+   * genuine World must retain the same Queue/Motion/provider/capsule tuple. */
+  captureMotionCapsule(motion:AuthorityOriginalNpcMotion,world:AuthorityOriginalNpcRunQueueOptions['world']):AuthorityOriginalNpcRunMotionCapsule {
+    const o=this.#scope();check(!this.#busy&&!this.#callback&&!this.#pending&&o.motion===motion&&o.world===world,'Motion capsule belongs to another private owner or active transaction')
+    if(this.#motionCapsule)return this.#motionCapsule
+    return this.#motionCapsule=Object.freeze({owner:new WeakRef(this)}) as unknown as AuthorityOriginalNpcRunMotionCapsule
+  }
+  #checkMotionCapsule(capsule:AuthorityOriginalNpcRunMotionCapsule,motion:AuthorityOriginalNpcMotion,provider:AuthorityOriginalNpcRunMotionIntrinsics):void {
+    const o=this.#scope();check(this.#motionCapsule===capsule&&o.motion===motion&&provider===capturedRunMotionIntrinsics,'foreign/copied/expired native Motion capsule or provider')
+  }
+  reviewMotionCapsule(capsule:AuthorityOriginalNpcRunMotionCapsule,motion:AuthorityOriginalNpcMotion,provider:AuthorityOriginalNpcRunMotionIntrinsics):void {
+    this.#checkMotionCapsule(capsule,motion,provider)
+  }
+  /** Identity-only to avoid recursion through World's actual policy checker. */
+  assertMotionCapsule(capsule:AuthorityOriginalNpcRunMotionCapsule,motion:AuthorityOriginalNpcMotion,world:AuthorityOriginalNpcRunQueueOptions['world'],provider:AuthorityOriginalNpcRunMotionIntrinsics):void {
+    this.#checkMotionCapsule(capsule,motion,provider);check(this.#scope().world===world,'native Motion capsule belongs to another World')
+  }
+  initialize():void {
+    check(!this.#state&&!this.#pending&&!this.#busy&&this.#motionCapsule,'queue cold binding requires the one-use private Motion capsule');this.#busy=true
+    try{this.#world(null,'initialize');const o=this.#scope(),initial=sync(readAuthorityOriginalNpcRunQueueInitialState(o.world,this,o))
+      check(initial.profile==='fresh-source-npc-cold-run-slot-zero-buffer-v2','genuine cold-slot proof required')
+      const p=initial.path;check(p.flags===1&&p.capacity===200&&p.index===0&&p.count===0&&p.maximumSteps===0&&p.maximumLimit===0&&p.ownerDepth===0&&p.directions.length===200&&p.directions.every(value=>value===0)&&
+        p.from.low===0&&p.from.high===0&&p.target.low===0&&p.target.high===0&&initial.extraTarget===null,'Source cold-slot initialization differs')
+      const state=createOriginalQueuedRunState(o.actor.sourcePath,p,integer(initial.frameIntervalMs),initial.extraTarget)
+      this.#captureAi();this.#world(null,'initialize');this.#state=state
+    }finally{this.#busy=false}
+  }
+  assertBindings(expected:AuthorityOriginalNpcRunQueueOptions):void {const o=this.#scope();for(const key of optionKeys)check(o[key]===expected[key],'queue supplier belongs to another world')}
+  /** Numeric observation only. It is never a serialized/restore capability. */
+  inspect():Readonly<{state:OriginalQueuedRunState;partialCount:number;pending:boolean}> {check(!this.#busy&&!this.#pending,'queue ordinary observation while a transaction is outstanding');this.#world(null,'live');check(this.#state,'queue was not initialized');return frozen({state:structuredClone(this.#state),partialCount:this.#partial,pending:this.#pending!==null})}
+  /** Pure identity/numeric observation for World's PRIVATE pairing/barrier.
+   * It must not call back into World and cannot approve a Source operation. */
+  readWorldStatus(world:AuthorityOriginalNpcRunQueueOptions['world']):AuthorityOriginalNpcRunQueueStatus {
+    check(this.#scope().world===world,'queue status belongs to another World');const s=this.#state
+    return Object.freeze({initialized:s!==null,active:s?.active??false,processing:s?.process!==null&&s?.process!==undefined,
+      pending:this.#pending!==null,dueAnimationMs:s?.dueAnimationMs??null,goals:Object.freeze(s?.frames.map(row=>row.goal)??[])})
+  }
+  #live(draft:ScriptTransactionDraft):AuthorityOriginalNpcRunQueueOptions {const o=this.#scope();assertDraft.call(o.scripts.engine,draft);this.#world(draft,'live');check(this.#state,'queue was not initialized');return o}
+  #work(draft:ScriptTransactionDraft,operation:Work['operation']):Work {
+    this.#live(draft);const old=this.#drafts.get(draft)
+    if(old){check(this.#pending===old&&old.phase==='preparing'&&operation==='request'&&old.operation==='request','one native boundary per draft; only repeated request retargets may compose');return old}
+    check(!this.#pending,'another native queue transaction is outstanding');const before=this.#state!,token=Object.freeze({}),work:Work={token,draft,before,after:before,beforeBudget:this.#budget,budget:{...this.#budget},beforePartial:this.#partial,partial:this.#partial,
+      steps:new Set(),phase:'preparing',receiptApplied:false,started:false,operation,result:undefined}
+    this.#pending=work;this.#drafts.set(draft,work)
+    try{draft.enlist(AuthorityOriginalNpcRunQueue.#receipt(new WeakRef(this),token,false))}catch(error){this.#release(work);throw error}return work
+  }
+  #operation<T>(draft:ScriptTransactionDraft,operation:Work['operation'],action:(work:Work)=>T):T {
+    check(!this.#busy,'native Queue operation is nonreentrant');this.#live(draft);this.#busy=true
+    try{return draft.guard(()=>{const work=this.#work(draft,operation),result=sync(action(work));this.#world(draft,'live');check(this.#pending===work&&work.phase==='preparing','queue candidate changed during callback');work.result=result;return result})}
+    finally{this.#callback=null;this.#busy=false}
+  }
+  request(target:OriginalRunNativePoint,opaque7:number,animationMs:number,draft:ScriptTransactionDraft):boolean {
+    return this.#operation(draft,'request',work=>{const result=requestOriginalQueuedRun(work.after,point(target),signed(opaque7),integer(animationMs,0,Number.MAX_SAFE_INTEGER),this.#host(work));work.after=result.state;return result.accepted})
+  }
+  interrupt(animationMs:number,draft:ScriptTransactionDraft):void {this.#operation(draft,'interrupt',work=>{work.after=interruptOriginalQueuedRun(work.after,integer(animationMs,0,Number.MAX_SAFE_INTEGER),this.#host(work))})}
+  step(animationMs:number,scheduleBase:'current'|'previous-event',draft:ScriptTransactionDraft):Readonly<{status:'inactive'|'not-due'|'continued'|'scheduled'|'ended';operation:string|null}> {
+    return this.#operation(draft,'step',work=>{const result=stepOriginalQueuedRun(work.after,integer(animationMs,0,Number.MAX_SAFE_INTEGER),scheduleBase,this.#host(work));work.after=result.state;return Object.freeze({status:result.status,operation:result.operation})})
+  }
+  #policy(work:Work):AuthorityOriginalNpcRunQueuePolicy {
+    const o=this.#scope(),p=sync(readAuthorityOriginalNpcRunQueuePolicy(o.world,this,o,work.draft))
+    check(p.version===1&&p.profile==='selected-source-lukan-native-run-mode0-v1'&&p.mode===0&&p.executionFlags===0&&p.rawCleanupMode===0&&p.rawInterruptMode===0&&p.actionAccounting==='source-npc-inactive-action-accounting-v1'&&p.npcSearchCountLimit===10&&p.npcSearchElapsedLimit===250,'explicit genuine ordinary native-global policy required')
+    if(p.defaultDelayMs!==null)integer(p.defaultDelayMs);return p
+  }
+  #captureAi():void {
+    const o=this.#scope();assertOriginalSocialCatalog(o.catalog);const source=originalSocialActor(o.catalog,o.actor.sourcePath),id=originalSocialInt(source,'NPC_AI_DATA')
+    check(source.type==='Npc'&&source.role==='source'&&source.prototype===17106&&source.mapId===o.map.id,'actual selected Lukan NPC source required')
+    const packet=o.catalog.aiPackets.rows.find(row=>row.id===id);check(packet&&packet.values.length===17,'complete captured source NPC AI packet required')
+    const shape:AiShape={fields:[],nodes:[]},component=pinAi(shape,o.actor,'npc');check(component&&typeof component==='object','actual NPC component required')
+    check(pinAi(shape,component,'aiData')===id,'runtime NPC AI data differs from retained native source')
+    this.#ai={id,packet,shape};this.#reviewAi()
+  }
+  #reviewAi():void {
+    const o=this.#scope(),a=this.#ai;check(a,'initial source NPC AI proof absent');assertOriginalSocialCatalog(o.catalog);reviewAi(a.shape)
+    const source=originalSocialActor(o.catalog,o.actor.sourcePath)
+    check(originalSocialInt(source,'NPC_AI_DATA')===a.id&&o.catalog.aiPackets.rows.find(row=>row.id===a.id)===a.packet&&o.actor.npc?.aiData===a.id,'same captured AI packet/source/runtime join required');reviewAi(a.shape)
+  }
+  /** Exact425BF0 for the current Source profile. Actual native AI packet last
+   * DWORD replaces45F550->4AEB10->4AAA60; never the derived AiPackets boolean.
+   * Reached unsupported type12/concealment is refused, not made humanoid/zero. */
+  #pathFlags(work:Work,initial:0|1,second:1):number|null {
+    check((initial===0||initial===1)&&second===1,'actual427730 path flag arguments required');const o=this.#scope()
+    this.#input(work);const facts=routeRunFacts(o.route,work.draft);check(facts.type===16,'actual selected NPC native type required')
+    const spell=integer(facts.spellFlags),critter=integer(facts.critterFlags);if(spell&0x1000000)return null
+    let flags:number=initial;this.#reviewAi();const packet=this.#ai!.packet
+    if(signed(packet.values[16])===0)flags|=2
+    const aid=readAuthorityOriginalNpcCurrentAid(o.motion,o.actor,work.draft);check(aid!==null,'actual selected NPC current AID required')
+    //45F570 returns true immediately for type2. Source Lukan content admits
+    // this exact family; type12's model subtype needs the real503F20 reader.
+    check((integer(aid)>>>28)===2,'non-Human AID requires complete native45F570 subtype authority')
+    if(critter&1)missing('425BF0 concealed effective skill6 training candidate')
+    const planner=readAuthorityOriginalNpcPlannerInputs(o.planner,work.draft)
+    if(planner.avoidFire)flags|=0x400
+    if((critter&0x40000)===0)flags|=0x10
+    this.#reviewAi();this.#world(work.draft,'live');return flags>>>0
+  }
+  #input(work:Work){const o=this.#scope();this.#live(work.draft);return readAuthorityOriginalNpcMotionInputs(o.inputs,o.actor,work.draft)}
+  #emptyFlags(work:Work):Readonly<{spellFlags:0;critterFlags:0;critterFlags2:0}> {
+    const r=this.#input(work);check(r.profile==='selected-source-npc17106-17262-motion-inputs-v1','reviewed ordinary empty Spell/Critter flag proof required')
+    // Captured Input #flagSnapshot freshly requires both controlled Spell and
+    // merged DA/DB Critter Sets EMPTY and reserves their passive exact recipes.
+    // These zeros derive from that concrete invariant, not Base.flags or DTO shape.
+    return Object.freeze({spellFlags:0,critterFlags:0,critterFlags2:0})
+  }
+  #aid(work:Work):number {const o=this.#scope(),value=readAuthorityOriginalNpcCurrentAid(o.motion,o.actor,work.draft);check(value!==null,'actual selected NPC current AID required');return integer(value)}
+  #account(work:Work,operation:'admit'|'debit'|'stop',cost:number):1 {
+    this.#policy(work);const o=this.#scope(),result=accountAuthorityOriginalNpcRun(o.world,this,o,work.draft,operation,cost)
+    this.#live(work.draft);check(result===1,'owned inactive action-accounting policy refused');return result
+  }
+  /**430FC0: only the actual Source Input's positive fatigue + empty DA proof
+   * eliminates gait downgrade and running-fatigue writes. Accounting remains
+   * an independent World policy, checked after those native branches. */
+  #runCost(work:Work,context:OriginalRunContext):1 {
+    // The internal dispatcher works on its own copy until it returns the next
+    // candidate. Only its private host closure or a branded physical step can
+    // reach this method; work.after is still the previous boundary here.
+    check(context.state.actorId===this.#scope().actor.sourcePath&&context.state.frames[context.depth]===context.frame,'actual run-cost frame required')
+    let cost=2
+    if(context.depth>0&&(context.state.flags&0x40)!==0){
+      const input=this.#input(work),flags=this.#emptyFlags(work)
+      check(input.fatiguePoints>0,'running fatigue downgrade is not implemented')
+      check((flags.critterFlags&0x40000)===0,'running fatigue-counter accounting is not implemented')
+      cost=1
+    }
+    return this.#account(work,'debit',cost)
+  }
+  #direction(work:Work,c:OriginalRunContext):number {
+    //427110/427640 read CURRENT_AID even when the path-byte branch wins.
+    const aid=this.#aid(work);return (c.state.path.flags&1)!==0?(aid>>>11)&7:integer(c.state.path.directions[c.state.path.index],0,7)
+  }
+  /**4257E0's sole written output: actual native collision bits0/1.
+   * Its fourth supplied argument is unused;425760's terrain local stays0. */
+  #slot400Flags(work:Work):number {
+    const o=this.#scope();this.#input(work);const facts=routeRunFacts(o.route,work.draft)
+    check(facts.type===16,'actual selected source NPC required')
+    let flags=(integer(facts.spellFlags)&0x20000)!==0?3:0
+    this.#reviewAi();if(signed(this.#ai!.packet.values[16])===0)flags|=1
+    //45F570 has an exact type2 Human early true branch; no subtype/default.
+    check((this.#aid(work)>>>28)===2,'slot400 non-Human requires actual native45F570 subtype authority')
+    this.#reviewAi();this.#world(work.draft,'live');return flags
+  }
+  #nextTile(work:Work,c:OriginalRunContext):number {
+    const o=this.#scope(),p=work.draft.stationaryObjectPose(o.actor.sourcePath);check(p.mapId===o.map.id,'selected NPC left bound map')
+    const result=routeNextTileInterrupt(o.route,{location:{low:p.location[1],high:p.location[0]},direction:this.#direction(work,c),pathFlags:c.state.path.flags,index:c.state.path.index,count:c.state.path.count,slotFlags:c.state.flags,slot400Flags:(c.state.flags&0x400)!==0&&(c.state.path.flags&2)===0?this.#slot400Flags(work):null},work.draft)
+    if(Object.hasOwn(result,'blocker')){check(result.blocker,'actual nonnull near-end blocker write required');c.frame.blocker=this.#scriptId(result.blocker)}
+    return result.interrupted
+  }
+  #host(work:Work):OriginalQueuedRunHost {
+    const o=this.#scope(),requireActor=(id:string)=>check(id===o.actor.sourcePath,'foreign native mover'),unsupported=(leaf:string):never=>missing(leaf)
+    return {
+      guard:<T>(body:()=>T)=>work.draft.guard(body),validateActor:id=>{requireActor(id);this.#input(work)},
+      executionFlags:()=>this.#policy(work).executionFlags,mode:()=>this.#policy(work).mode,
+      rawCleanupMode:()=>this.#policy(work).rawCleanupMode,rawInterruptMode:()=>this.#policy(work).rawInterruptMode,
+      admitRun:id=>{requireActor(id);const flags=routeBaseFlags(o.route,work.draft),r=this.#input(work);this.#emptyFlags(work)
+        if(flags&3||r.life!=='conscious')return 0
+        //45D790 also rejects Spell10000; its Source Input proof is empty.
+        this.#emptyFlags(work);return interlocutor.call(o.social,id,work.draft)===null?1:0},
+      interruptPriority:()=>unsupported('424070 priority2/secondary0/forced1 exact finite goal-owner arbitration'),
+      encumbrance:id=>{requireActor(id);return this.#input(work).encumbrance},
+      location:id=>{requireActor(id);const p=work.draft.stationaryObjectPose(id);check(p.mapId===o.map.id,'mover left bound map');return point({low:p.location[1],high:p.location[0]})},
+      prone:()=>{const facts=routeRunFacts(o.route,work.draft);if(facts.baseFlags&3)return 0;check(facts.type===16,'actual selected NPC required');return Number(((this.#aid(work)>>>6)&31)===7)},concealedNonPc:()=>{const facts=routeRunFacts(o.route,work.draft);check(facts.type===16,'actual selected NPC required');return Number(((this.#aid(work)>>>6)&31)===5)},isPc:id=>{requireActor(id);this.#input(work);check(o.actor.base.type==='Npc','selected source NPC required');return 0},
+      rotation:id=>{requireActor(id);return (this.#aid(work)>>>11)&7},
+      routeLimit:(context,from,target)=>this.#routeLimit(context,from,target),
+      pathFlags:(_id,initial,second)=>{requireActor(_id);return this.#pathFlags(work,initial,second)},
+      findRoute:(id,from,target,flags,maximum)=>{requireActor(id);return this.#findRoute(work,from,target,flags,maximum)},
+      stopAction:id=>{requireActor(id);this.#account(work,'stop',0)},
+      rotate:(context,cleanup)=>this.#physical(work,context,cleanup?'0042C650':'0042C440'),
+      nextTileInterrupt:context=>this.#nextTile(work,context),
+      sceneryContext:(context,direction)=>{this.#aid(work);const p=work.draft.stationaryObjectPose(o.actor.sourcePath);check(p.mapId===o.map.id,'selected NPC left bound map');const result=routeSceneryContext(o.route,{low:p.location[1],high:p.location[0]},direction,work.draft);return Object.freeze({matched:result.matched,target:result.target?this.#scriptId(result.target):null})},
+      classifyBlocker:(context,direction)=>{const at=work.draft.stationaryObjectPose(o.actor.sourcePath),result=routeCollision(o.route,{location:{low:at.location[1],high:at.location[0]},rotation:direction,flags:5},work.draft)
+        if(result.blocker)check(result.blockerClass!==null,'native blocker class scratch is indeterminate');return Object.freeze({target:result.blocker?this.#scriptId(result.blocker):null,classification:result.blockerClass??0})},
+      blockerInteractable:()=>unsupported('4284F0 actual blocker profile predicate'),interactionAllowed:()=>unsupported('4288A0 current humanoid/4AEB70 blocker permission'),
+      moveBegin:context=>this.#physical(work,context,'0042E9B0'),moveUpdate:context=>this.#physical(work,context,'004305D0'),
+      runCost:context=>this.#runCost(work,context),
+      discardedStandWord:(id,context)=>{requireActor(id);this.#physical(work,context,'00430F20')},
+      cleanupRoot:context=>this.#physical(work,context,'0042B090'),
+      defaultDelayMs:()=>{const p=this.#policy(work);check(p.defaultDelayMs!==null,'reached native default-delay policy is unbound');return p.defaultDelayMs},
+      randomDelayMs:(a,b)=>{check(work.draft.randomProfile()==='original-lcg15-v1','actual original saved RNG required');return work.draft.random(a,b)},
+      goalAdded:context=>{check(context.depth>=0&&context.depth<8&&context.state.frames[context.depth]===context.frame,'actual native frame addition required');this.#world(work.draft,'live')},
+      goalRemoved:context=>{check(context.depth>=0&&context.state.frames[context.depth]===context.frame,'actual native frame removal required');this.#world(work.draft,'live')},
+      cancelAnimationEvents:()=>unsupported('actual typed animation pump cancellation; no empty-host claim'),
+      freeSlot:()=>unsupported('actual owned pump slot release/counter state'),afterInterrupt:()=>{this.#emptyFlags(work);const facts=routeRunFacts(o.route,work.draft);check(facts.type===16,'actual selected NPC required');if((facts.critterFlags&0x40000)===0&&(facts.critterFlags2&2)===0)return;unsupported('4B4320 reached editor-global/conceal435BD0 owner')},
+      budgetInterrupt:()=>unsupported('actual diagnostic/pump budget interrupt policy')
+    }
+  }
+  #routeLimit(c:OriginalRunContext,from:OriginalRunNativePoint,target:OriginalRunNativePoint):number {
+    const p=c.state.path,capacity=integer(p.capacity,1,4096),distance=Math.max(Math.abs(from.low-target.low),Math.abs(from.high-target.high))
+    let maximum=signed(p.maximumSteps),limit=signed(p.maximumLimit);if(maximum<0)maximum=0
+    if(maximum===0){maximum=distance*4+5;if(limit>capacity)limit=capacity}
+    else {maximum+=5;if(limit<maximum){if(limit<1){limit=Math.min(capacity,distance*4+5);if(limit<maximum){if(limit<1)limit=capacity;else maximum=limit}}else maximum=limit}}
+    p.maximumSteps=Math.min(capacity,integer(maximum,0,0x7fffffff));p.maximumLimit=integer(limit,0,capacity);return p.maximumSteps
+  }
+  #scriptId(handle:OriginalObjectHandle):string {const o=this.#scope(),row=resolve.call(o.references,handle);check(row&&row.entity.map===o.map,'blocker allocation expired');return row.entity.sourcePath??row.entity.id}
+  #findRoute(work:Work,from:OriginalRunNativePoint,target:OriginalRunNativePoint,flags:number,maximumSteps:number){
+    const o=this.#scope(),mover=handleFor.call(o.references,o.actor);check(mover,'actual mover handle required');readAuthorityOriginalNpcPlannerInputs(o.planner,work.draft)
+    const nullHandle=Object.freeze({low:0,high:0}),adjacent=(p:readonly[number,number],d:number)=>routeAdjacent(o.route,fromPair(p),d,work.draft),
+      restriction=(p:readonly[number,number])=>routeRestriction(o.route,fromPair(p),work.draft)??nullHandle,
+      special=(p:readonly[number,number])=>routeSpecial(o.route,fromPair(p),work.draft)??nullHandle
+    const common={collisionFlags:originalActorCollisionFlags,terrainBlocked:(p:readonly[number,number],ignore:boolean)=>routeTerrain(o.route,fromPair(p),ignore?1:0,work.draft),
+      restrictionObject:restriction,objectRestricts:(_a:OriginalObjectHandle,h:OriginalObjectHandle)=>routeRestricts(o.route,h,work.draft),specialRestriction:special}
+    const host:OriginalRunPlannerHost={greedy:{...common,directionToward:(a,b)=>originalSpellRotationBetween(fromPair(a),fromPair(b)),adjacent:(p,d)=>{const r=adjacent(p,d);check(r,'greedy native adjacent outside Source coverage');return pair(r)},
+      collision:(_a,p,d,f)=>routeBlocked(o.route,{location:fromPair(p),rotation:d,flags:f},work.draft)},
+      weighted:{...common,beginSearch:()=>this.#beginSearch(work),adjacent:(p,d)=>{const r=adjacent(p,d);return r?pair(r):null},
+        collision:(_a,p,d,f)=>{const r=routeCollision(o.route,{location:fromPair(p),rotation:d,flags:f},work.draft);if(r.blocker&&(d&1)!==0)check(r.blockerClass!==null,'native blocker class scratch is indeterminate');return {status:r.status,blocker:r.blocker??nullHandle,classification:r.blockerClass??0,softPenalty:r.softPenalty}},
+        lightValue:()=>missing('4D9240 actual source light numeric query')},destinationBlocked:p=>Number(routeDestination(o.route,fromPair(p),work.draft))}
+    const result=findOriginalRunPath({actor:mover,from:pair(from),target:pair(target),flags,maximumSteps},host);work.partial=result.partialCount
+    return Object.freeze({count:result.count,writtenDirections:result.writtenDirections})
+  }
+  #beginSearch(work:Work):Readonly<{admitted:boolean;finish?:()=>void}> {
+    const policy=this.#policy(work),b=work.budget,t=clock()
+    if(b.window===0||((t-b.window)|0)>999){b.window=t;b.count=0;b.elapsed=0}
+    if(b.count>policy.npcSearchCountLimit||b.elapsed>policy.npcSearchElapsedLimit)return Object.freeze({admitted:false})
+    b.count=(b.count+1)|0;const start=clock();let complete=false
+    return Object.freeze({admitted:true,finish:()=>{check(!complete&&this.#pending===work&&work.phase==='preparing','search clock receipt expired');complete=true;if(start!==0)b.elapsed=(b.elapsed+((clock()-start)|0))|0}})
+  }
+  #physical(work:Work,context:OriginalRunContext,opcode:AuthorityOriginalNpcRunOpcode):number {
+    check(this.#pending===work&&work.phase==='preparing'&&work.steps.size===0&&!this.#callback,'one actual physical callback per native boundary')
+    this.#live(work.draft);const o=this.#scope(),flags=this.#emptyFlags(work),step=Object.freeze({}) as AuthorityOriginalNpcRunStep,
+      binding:StepBinding={owner:new WeakRef(this),work:work.token,draft:new WeakRef(work.draft),context,opcode,spellFlags:flags.spellFlags,executing:true}
+    steps.set(step,binding);work.steps.add(step);this.#callback=binding
+    try{const result=sync(opcode==='0042E9B0'?stageAuthorityOriginalNpcRunBegin(o.motion,step,work.draft):opcode==='004305D0'?stageAuthorityOriginalNpcRunUpdate(o.motion,step,work.draft):
+        opcode==='00430F20'?stageAuthorityOriginalNpcRunMoveCleanup(o.motion,step,work.draft):opcode==='0042B090'?stageAuthorityOriginalNpcRunRootCleanup(o.motion,step,work.draft):stageAuthorityOriginalNpcRunRotation(o.motion,step,work.draft,opcode==='0042C650'))
+      this.#installMotionResult(context,result);this.#world(work.draft,'live');return result.nativeReturn
+    }finally{binding.executing=false;if(this.#callback===binding)this.#callback=null}
+  }
+  #installMotionResult(c:OriginalRunContext,r:OriginalNpcMotionRunResult):void {
+    check(r&&typeof r==='object'&&!types.isProxy(r)&&[0,1].includes(r.nativeReturn),'genuine synchronous Motion result required')
+    c.state.flags=integer(r.slotFlags);c.state.path.flags=integer(r.pathFlags);c.state.path.index=integer(r.pathIndex,0,c.state.path.capacity)
+    c.state.extraTarget=r.extraTarget===null?null:point(r.extraTarget);c.state.frameIntervalMs=integer(r.frameIntervalMs);c.frame.runCounter=signed(r.runCounter)
+    integer(r.currentAid);if(Object.hasOwn(r,'originalWord')){check(c.frame===c.state.frames[c.depth],'native frame superseded');c.frame.originalWord=integer(r.originalWord)}
+    if(Object.hasOwn(r,'word'))c.frame.word=integer(r.word)
+  }
+  assertStep(b:StepBinding,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft,phase:'live'|'sealed'|'applied'|'published'|'discarded'):void {
+    const o=this.#scope(),w=this.#pending;check(o.motion===motion&&b.draft.deref()===draft&&w&&w.token===b.work&&w.draft===draft&&w.steps.size===1,'native step belongs to another owner/candidate')
+    if(phase==='live')check(w.phase==='preparing'||w.phase==='sealed','native step is no longer preparing/sealed')
+    else if(phase==='sealed')check(w.phase==='sealed'||w.phase==='applied','native step is not sealed')
+    else if(phase==='applied')check(w.phase==='applied','native step was not installed')
+    else fail('native step is terminal')
+    this.#world(draft,w.phase==='preparing'?'live':w.phase)
+  }
+  readStep(b:StepBinding,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft):AuthorityOriginalNpcRunStepView {
+    stepAssert.call(this,b,motion,draft,'live');check(b.executing&&this.#callback===b,'native step read outside its reached callback');this.#live(draft)
+    const c=b.context;check(c.state.process&&c.state.frames[c.depth]===c.frame,'actual native process/current frame required')
+    return frozen(structuredClone({actorId:c.state.actorId,depth:c.depth,slotFlags:c.state.flags,spellFlags:b.spellFlags,path:c.state.path,frame:c.frame,extraTarget:c.state.extraTarget,frameIntervalMs:c.state.frameIntervalMs,process:c.state.process}))
+  }
+  adjacent(b:StepBinding,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft,at:OriginalRunNativePoint,direction:number):OriginalRunNativePoint|null {
+    stepRead.call(this,b,motion,draft);const o=this.#scope(),r=routeAdjacent(o.route,point(at),integer(direction,0,7),draft);this.#live(draft);return r===null?null:point(r)
+  }
+  effort(b:StepBinding,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft,cost:number,kind:'begin'|'center'|'crossing'):1 {
+    const view=stepRead.call(this,b,motion,draft),work=this.#pending!
+    check(cost===1||cost===2,'native realtime effort cost required');check(['begin','center','crossing'].includes(kind),'actual effort kind required')
+    const expected=view.depth>0&&(view.slotFlags&0x40)!==0?1:2
+    check(cost===expected,'physical effort cost disagrees with actual native slot')
+    if(kind==='crossing')return this.#runCost(work,b.context)
+    return this.#account(work,'admit',cost)
+  }
+  effect(step:AuthorityOriginalNpcRunStep,b:StepBinding,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft,kind:'center'|'footstep'|'slip',at?:OriginalRunNativePoint):Readonly<{trapped:boolean;slipped:boolean}>|void {
+    stepRead.call(this,b,motion,draft);const claim=readAuthorityOriginalNpcRunMotionEffect(motion,step,draft,kind)
+    check(claim.kind===kind&&(!at||same(point(at),point(claim.location))),'effect requires exact actual private Motion Work claim')
+    // These effects are deliberately NOT implemented with a no-op. Root must
+    // join typed Trap/pump/sound/terrain ownership before this branch grants RunTo.
+    return missing(kind==='center'?'4305D0 actual first Trap Use1 + terrain8/slip effect order':kind==='footstep'?'4F0ED0 currentPC/selector/actual material + saved RNG before muted playback':'actual native slip/fall owner')
+  }
+  prepareFinalizedWorld(draft:ScriptTransactionDraft):PreparedAuthorityOriginalNpcRunQueue|undefined {
+    check(!this.#busy&&!this.#callback,'finish native callback before common preparation');const work=this.#drafts.get(draft);if(!work)return undefined
+    check(this.#pending===work&&work.phase==='preparing','native Queue finalizer replay');this.#review(work,'live');work.phase='sealed';return AuthorityOriginalNpcRunQueue.#receipt(new WeakRef(this),work.token,true)
+  }
+  #review(work:Work,phase:AuthorityOriginalNpcRunQueuePhase):void {
+    check(this.#pending===work&&this.#drafts.get(work.draft)===work,'native queue prefix was superseded')
+    check(this.#state===(phase==='applied'?work.after:work.before),'installed Queue prefix differs');this.#world(work.draft,phase)
+  }
+  static #receipt(owner:WeakRef<AuthorityOriginalNpcRunQueue>,token:object,common:boolean):PreparedAuthorityOriginalNpcRunQueue {
+    let terminal=false
+    const step=(op:'preflightApply'|'apply'|'preflightRollback'|'rollback'|'publish'|'discard'|'rollbackComplete')=>{
+      if(terminal||retired.has(token)){check(op==='discard','Queue receipt is terminal');return}
+      const value=owner.deref();check(value,'Queue receipt owner expired');value.#phase(token,common,op)
+      // An undone common discard intentionally preserves outer quarantine.
+      // Only actual release (or this guard's completed publication) is terminal.
+      if(retired.has(token)||!common&&op==='publish')terminal=true
+    }
+    return Object.freeze({rollbackBarrier:true,preflightApply:()=>step('preflightApply'),apply:()=>step('apply'),preflightRollback:()=>step('preflightRollback'),rollback:()=>step('rollback'),publish:()=>step('publish'),discard:()=>step('discard'),rollbackComplete:()=>step('rollbackComplete')})
+  }
+  #phase(token:object,common:boolean,op:'preflightApply'|'apply'|'preflightRollback'|'rollback'|'publish'|'discard'|'rollbackComplete'):void {
+    check(!this.#busy&&!this.#callback,'Queue phase is nonreentrant');this.#busy=true
+    try{const w=this.#pending;check(w&&w.token===token,'Queue receipt expired')
+      if(!common){
+        if(op==='preflightApply'||op==='apply'){check(w.phase==='sealed','Queue common finalizer was omitted');this.#review(w,'sealed');if(op==='apply')w.receiptApplied=true;return}
+        if(op==='preflightRollback'){this.#review(w,w.phase==='applied'?'applied':w.phase==='undone'?'undone':w.phase==='sealed'?'sealed':'live');return}
+        if(op==='rollback'){check(w.phase!=='applied','undo common Queue state first');this.#review(w,w.phase==='undone'?'undone':w.phase==='sealed'?'sealed':'live');return}
+        if(op==='publish'){check(w.phase==='applied','Queue common state was not installed');this.#review(w,'applied');return}
+        check(op==='discard','abandonment guard has no explicit rollback tail');check(w.phase!=='applied','undo Queue before abandonment release')
+        this.#review(w,w.phase==='undone'?'undone':w.phase==='sealed'?'sealed':'live');this.#release(w);return
+      }
+      if(op==='preflightApply'||op==='apply'){check(w.phase==='sealed','Queue common phase replay');this.#review(w,'sealed');if(op==='apply'){check(w.receiptApplied,'Queue requires its genuine enlisted guard');w.started=true;this.#state=w.after;this.#budget=w.budget;this.#partial=w.partial;w.phase='applied'}return}
+      if(op==='preflightRollback'){this.#review(w,w.phase==='applied'?'applied':w.phase==='undone'?'undone':w.phase==='sealed'?'sealed':'live');return}
+      if(op==='rollback'){check(w.phase==='sealed'||w.phase==='applied','Queue undo replay');if(w.phase==='applied'){this.#review(w,'applied');this.#state=w.before;this.#budget=w.beforeBudget;this.#partial=w.beforePartial}w.phase='undone';return}
+      if(op==='publish'){check(w.phase==='applied','Queue was not installed');this.#review(w,'applied');this.#world(w.draft,'published');this.#release(w);return}
+      if(op==='rollbackComplete'){check(w.phase==='undone','Queue tail requires actual undo');this.#review(w,'undone');this.#release(w);return}
+      check(w.phase!=='applied','undo Queue before common release');if(w.phase==='undone')return // outer tail or enlisted discard owns final rewind proof
+      this.#review(w,w.phase==='sealed'?'sealed':'live');this.#release(w)
+    }finally{this.#busy=false}
+  }
+  #release(work:Work):void {retired.add(work.token);for(const token of work.steps)steps.delete(token);work.steps.clear();this.#drafts.delete(work.draft);if(this.#pending===work)this.#pending=null}
+  dispose():void {check(!this.#busy&&!this.#callback&&!this.#pending,'finish Queue/outer rollback before disposal');owners.delete(this);this.#motionCapsule=null;this.#options=null;this.#state=null;this.#ai=null;this.#budget={window:0,count:0,elapsed:0};this.#partial=0}
+}
+
+const queueStatus=AuthorityOriginalNpcRunQueue.prototype.readWorldStatus,stepRead=AuthorityOriginalNpcRunQueue.prototype.readStep,stepAssert=AuthorityOriginalNpcRunQueue.prototype.assertStep,
+  stepAdjacent=AuthorityOriginalNpcRunQueue.prototype.adjacent,stepEffort=AuthorityOriginalNpcRunQueue.prototype.effort,stepEffect=AuthorityOriginalNpcRunQueue.prototype.effect
+
+export function readAuthorityOriginalNpcRunStep(step:AuthorityOriginalNpcRunStep,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft,opcode:AuthorityOriginalNpcRunOpcode):AuthorityOriginalNpcRunStepView {const p=proof(step,motion,draft,opcode);return stepRead.call(p.owner,p.binding,motion,draft)}
+export function assertAuthorityOriginalNpcRunStep(step:AuthorityOriginalNpcRunStep,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft,opcode:AuthorityOriginalNpcRunOpcode,phase:'live'|'sealed'|'applied'|'published'|'discarded'):void {const b=steps.get(step),owner=b?.owner.deref();check(b&&owner&&b.opcode===opcode,'unreviewed/expired physical step');stepAssert.call(owner,b,motion,draft,phase)}
+export function readAuthorityOriginalNpcRunAdjacent(step:AuthorityOriginalNpcRunStep,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft,location:OriginalRunNativePoint,direction:number):OriginalRunNativePoint|null {const b=steps.get(step);check(b,'unreviewed physical step');const p=proof(step,motion,draft,b.opcode);return stepAdjacent.call(p.owner,p.binding,motion,draft,location,direction)}
+export function reviewAuthorityOriginalNpcRunEffort(step:AuthorityOriginalNpcRunStep,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft,cost:number,kind:'begin'|'center'|'crossing'):1 {const b=steps.get(step);check(b,'unreviewed physical step');const p=proof(step,motion,draft,b.opcode);return stepEffort.call(p.owner,p.binding,motion,draft,cost,kind)}
+export function reviewAuthorityOriginalNpcRunCenter(step:AuthorityOriginalNpcRunStep,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft,location:OriginalRunNativePoint):Readonly<{trapped:boolean;slipped:boolean}> {const p=proof(step,motion,draft,'004305D0');return stepEffect.call(p.owner,step,p.binding,motion,draft,'center',location) as Readonly<{trapped:boolean;slipped:boolean}>}
+export function stageAuthorityOriginalNpcRunFootstep(step:AuthorityOriginalNpcRunStep,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft):void {const p=proof(step,motion,draft,'004305D0');stepEffect.call(p.owner,step,p.binding,motion,draft,'footstep')}
+export function stageAuthorityOriginalNpcRunSlip(step:AuthorityOriginalNpcRunStep,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft):void {const p=proof(step,motion,draft,'004305D0');stepEffect.call(p.owner,step,p.binding,motion,draft,'slip')}
+
+export function readAuthorityOriginalNpcRunQueueStatus(owner:AuthorityOriginalNpcRunQueue,world:AuthorityOriginalNpcRunQueueOptions['world']):AuthorityOriginalNpcRunQueueStatus {return queueStatus.call(owner,world)}
+
+// Provider-owned post-class capsule bridge. Motion imports these TYPES only;
+// World obtains this exact frozen bundle after module evaluation. No global
+// provider registry, supplied callbacks or mint-from-DTO path exists.
+const queueCapsuleCapture=AuthorityOriginalNpcRunQueue.prototype.captureMotionCapsule,
+  queueCapsuleReview=AuthorityOriginalNpcRunQueue.prototype.reviewMotionCapsule,
+  queueCapsuleAssert=AuthorityOriginalNpcRunQueue.prototype.assertMotionCapsule,
+  capsuleDeref=WeakRef.prototype.deref
+function motionCapsuleOwner(capsule:AuthorityOriginalNpcRunMotionCapsule,motion:AuthorityOriginalNpcMotion):AuthorityOriginalNpcRunQueue {
+  check(capsule&&typeof capsule==='object'&&!types.isProxy(capsule)&&Object.isFrozen(capsule)&&Reflect.ownKeys(capsule).length===1,'genuine opaque Motion capsule required')
+  const d=Object.getOwnPropertyDescriptor(capsule,'owner');check(d&&Object.hasOwn(d,'value')&&!types.isProxy(d.value),'Motion capsule requires own weak owner')
+  let owner:AuthorityOriginalNpcRunQueue|undefined
+  try{owner=capsuleDeref.call(d.value) as AuthorityOriginalNpcRunQueue|undefined}catch{fail('Motion capsule owner is not a genuine WeakRef')}
+  check(owner,'Motion capsule owner expired');queueCapsuleReview.call(owner,capsule,motion,capturedRunMotionIntrinsics);return owner
+}
+function motionCapsuleStep(capsule:AuthorityOriginalNpcRunMotionCapsule,step:AuthorityOriginalNpcRunStep,motion:AuthorityOriginalNpcMotion):void {
+  const owner=motionCapsuleOwner(capsule,motion);check(steps.get(step)?.owner.deref()===owner,'physical step belongs to another retained Queue capsule')
+}
+function readStepWithCapsule(capsule:AuthorityOriginalNpcRunMotionCapsule,step:AuthorityOriginalNpcRunStep,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft,opcode:AuthorityOriginalNpcRunOpcode):AuthorityOriginalNpcRunStepView {
+  motionCapsuleStep(capsule,step,motion);return readAuthorityOriginalNpcRunStep(step,motion,draft,opcode)
+}
+function assertStepWithCapsule(capsule:AuthorityOriginalNpcRunMotionCapsule,step:AuthorityOriginalNpcRunStep,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft,opcode:AuthorityOriginalNpcRunOpcode,phase:'live'|'sealed'|'applied'|'published'|'discarded'):void {
+  motionCapsuleStep(capsule,step,motion);assertAuthorityOriginalNpcRunStep(step,motion,draft,opcode,phase)
+}
+function adjacentWithCapsule(capsule:AuthorityOriginalNpcRunMotionCapsule,step:AuthorityOriginalNpcRunStep,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft,location:OriginalRunNativePoint,direction:number):OriginalRunNativePoint|null {
+  motionCapsuleStep(capsule,step,motion);return readAuthorityOriginalNpcRunAdjacent(step,motion,draft,location,direction)
+}
+function effortWithCapsule(capsule:AuthorityOriginalNpcRunMotionCapsule,step:AuthorityOriginalNpcRunStep,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft,cost:number,kind:'begin'|'center'|'crossing'):1 {
+  motionCapsuleStep(capsule,step,motion);return reviewAuthorityOriginalNpcRunEffort(step,motion,draft,cost,kind)
+}
+function centerWithCapsule(capsule:AuthorityOriginalNpcRunMotionCapsule,step:AuthorityOriginalNpcRunStep,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft,location:OriginalRunNativePoint):Readonly<{trapped:boolean;slipped:boolean}> {
+  motionCapsuleStep(capsule,step,motion);return reviewAuthorityOriginalNpcRunCenter(step,motion,draft,location)
+}
+function footstepWithCapsule(capsule:AuthorityOriginalNpcRunMotionCapsule,step:AuthorityOriginalNpcRunStep,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft):void {
+  motionCapsuleStep(capsule,step,motion);stageAuthorityOriginalNpcRunFootstep(step,motion,draft)
+}
+function slipWithCapsule(capsule:AuthorityOriginalNpcRunMotionCapsule,step:AuthorityOriginalNpcRunStep,motion:AuthorityOriginalNpcMotion,draft:ScriptTransactionDraft):void {
+  motionCapsuleStep(capsule,step,motion);stageAuthorityOriginalNpcRunSlip(step,motion,draft)
+}
+const capturedRunMotionIntrinsics:AuthorityOriginalNpcRunMotionIntrinsics=Object.freeze({readStep:readStepWithCapsule,assertStep:assertStepWithCapsule,
+  adjacent:adjacentWithCapsule,effort:effortWithCapsule,center:centerWithCapsule,footstep:footstepWithCapsule,slip:slipWithCapsule})
+export function readAuthorityOriginalNpcRunMotionIntrinsics():AuthorityOriginalNpcRunMotionIntrinsics {return capturedRunMotionIntrinsics}
+export function captureAuthorityOriginalNpcRunMotionCapsule(owner:AuthorityOriginalNpcRunQueue,motion:AuthorityOriginalNpcMotion,world:AuthorityOriginalNpcRunQueueOptions['world']):AuthorityOriginalNpcRunMotionCapsule {
+  return queueCapsuleCapture.call(owner,motion,world)
+}
+export function assertAuthorityOriginalNpcRunMotionCapsule(owner:AuthorityOriginalNpcRunQueue,capsule:AuthorityOriginalNpcRunMotionCapsule,motion:AuthorityOriginalNpcMotion,world:AuthorityOriginalNpcRunQueueOptions['world'],provider:AuthorityOriginalNpcRunMotionIntrinsics):void {
+  queueCapsuleAssert.call(owner,capsule,motion,world,provider)
+}
+
+// Remaining World calls use invocation-only captured exports as well.
+const initializeRunQueue=AuthorityOriginalNpcRunQueue.prototype.initialize,
+  assertRunQueueBindings=AuthorityOriginalNpcRunQueue.prototype.assertBindings,
+  disposeRunQueue=AuthorityOriginalNpcRunQueue.prototype.dispose,
+  prepareRunQueueWorld=AuthorityOriginalNpcRunQueue.prototype.prepareFinalizedWorld,
+  requestRunQueue=AuthorityOriginalNpcRunQueue.prototype.request,
+  stepRunQueue=AuthorityOriginalNpcRunQueue.prototype.step,
+  interruptRunQueue=AuthorityOriginalNpcRunQueue.prototype.interrupt,
+  inspectRunQueue=AuthorityOriginalNpcRunQueue.prototype.inspect
+export function initializeAuthorityOriginalNpcRunQueue(owner:AuthorityOriginalNpcRunQueue):void {initializeRunQueue.call(owner)}
+export function assertAuthorityOriginalNpcRunQueueBindings(owner:AuthorityOriginalNpcRunQueue,expected:AuthorityOriginalNpcRunQueueOptions):void {assertRunQueueBindings.call(owner,expected)}
+export function disposeAuthorityOriginalNpcRunQueue(owner:AuthorityOriginalNpcRunQueue):void {disposeRunQueue.call(owner)}
+export function prepareAuthorityOriginalNpcRunQueueFinalizedWorld(owner:AuthorityOriginalNpcRunQueue,draft:ScriptTransactionDraft):PreparedAuthorityOriginalNpcRunQueue|undefined {return prepareRunQueueWorld.call(owner,draft)}
+export function requestAuthorityOriginalNpcRunQueue(owner:AuthorityOriginalNpcRunQueue,target:OriginalRunNativePoint,opaque7:number,animationMs:number,draft:ScriptTransactionDraft):boolean {return requestRunQueue.call(owner,target,opaque7,animationMs,draft)}
+export function stepAuthorityOriginalNpcRunQueue(owner:AuthorityOriginalNpcRunQueue,animationMs:number,scheduleBase:'current'|'previous-event',draft:ScriptTransactionDraft):ReturnType<AuthorityOriginalNpcRunQueue['step']> {return stepRunQueue.call(owner,animationMs,scheduleBase,draft)}
+export function interruptAuthorityOriginalNpcRunQueue(owner:AuthorityOriginalNpcRunQueue,animationMs:number,draft:ScriptTransactionDraft):void {interruptRunQueue.call(owner,animationMs,draft)}
+export function inspectAuthorityOriginalNpcRunQueue(owner:AuthorityOriginalNpcRunQueue):ReturnType<AuthorityOriginalNpcRunQueue['inspect']> {return inspectRunQueue.call(owner)}

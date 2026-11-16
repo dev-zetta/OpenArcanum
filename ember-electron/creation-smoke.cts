@@ -6,20 +6,21 @@ import type { Socket } from 'socket.io-client'
 const fs = require('node:fs') as typeof import('node:fs')
 const { setTimeout: delay } = require('node:timers/promises') as typeof import('node:timers/promises')
 const { io } = require('socket.io-client') as typeof import('socket.io-client')
+const { readScriptEyeCandyState } = require('../@openarcanum/agate/src/shared/render/ScriptEyeCandy.ts') as typeof import('../@openarcanum/agate/src/shared/render/ScriptEyeCandy')
 const { CAMP_MAP, EXPEDITION_MAP, CAMP_EXIT_ID, RETURN_EXIT_ID, CAMP_DOOR_ID, SCRIPTED_DOOR_ID,
   EXPEDITION_DOOR_ID, ARMORY_ID, STORAGE_ID, RELIC_BOX_ID, RELIC_ID, RELIC_LABEL,
   SWORD_ID, AXE_ID, ARMOR_ID, SHIELD_ID, HOSTILE_ID, GUIDE_ID, PATROLLER_ID,
   QUEST_ID, ENCOUNTER_ID, EXPERIENCE_REWARD, QUEST_EXPERIENCE_REWARD, FRAME_WIDTH, FRAME_HEIGHT } = require('../examples/creation-workshop/generate.cts')
 type RendererValue = Awaited<ReturnType<WebContents['executeJavaScript']>>
-interface CreationSmokeOptions { timeout?: number; testInput?: boolean; checkpointPath?: string }
+interface CreationSmokeOptions { timeout?: number; testInput?: boolean; checkpointPath?: string; moduleId?: string }
 
 /** Ordinary controls execute one persistent expedition. Reference diagnostics
  * only observe objects; no inventory, actor, RNG or checkpoint payload is forged. */
-async function runCreationSmoke(contents: WebContents, { timeout = 240000, testInput = false, checkpointPath }: CreationSmokeOptions = {}) {
+async function runCreationSmoke(contents: WebContents, { timeout = 240000, testInput = false, checkpointPath, moduleId }: CreationSmokeOptions = {}) {
   const started = Date.now(), snapshots: RendererValue[] = [], privacyErrors: string[] = []
   const profileId = process.env.OPENARCANUM_CREATION_SMOKE_BUILD || 'half-ogre-male'
-  const profile = profileId === 'half-orc-female' ? { race: 6, gender: 0, name: 'Mara Coppertrail', body: 'Human/Female', strength: 10, constitution: 10, intelligence: 8, normalResistance: 0 } :
-    { race: 7, gender: 1, name: 'Brann Coppertrail', body: 'HalfOgre/Male', strength: 14, constitution: 8, intelligence: 4, normalResistance: 10 }
+  const profile = profileId === 'half-orc-female' ? { race: 6, gender: 0, name: 'Mara Coppertrail', body: 'Human/Female', strength: 8, constitution: 10, intelligence: 8, normalResistance: 0, skillValue: 10 } :
+    { race: 7, gender: 1, name: 'Brann Coppertrail', body: 'HalfOgre/Male', strength: 12, constitution: 8, intelligence: 4, normalResistance: 10, skillValue: 8 }
   const report: Record<string, RendererValue> = { ok: false, scenario: 'owned-character-creation-world', profile: profileId, nativeInput: testInput, nativeInputs: [] }
   const gear = [SWORD_ID, AXE_ID, ARMOR_ID, SHIELD_ID], portable = [...gear, RELIC_ID]
   let observer: Socket | undefined, lastRead: RendererValue, originalPid: number, originalSocket: string
@@ -51,6 +52,10 @@ async function runCreationSmoke(contents: WebContents, { timeout = 240000, testI
           creation:!!document.querySelector('[data-creation-panel]'),creationChoices:document.querySelector('#creation-choice')?.options.length||0,
           creationName:document.querySelector('#creation-name')?.value||'',
           creationPoints:Number(document.querySelector('[data-creation-points]')?.textContent??-1),
+          skills:[...document.querySelectorAll('[data-character-skill-id]')].map(row=>({id:row.dataset.characterSkillId,
+            points:Number(row.querySelector('[data-skill-points]')?.textContent),value:Number(row.querySelector('[data-skill-value]')?.textContent),
+            disabled:row.querySelector('[data-action="increase-skill"]')?.disabled===true})),
+          technologyPoints:document.querySelector('[data-character-technology-points]')?.textContent||'',
           creationIncreasesDisabled:(()=>{const buttons=[...document.querySelectorAll('[data-action="creation-increase"]')];return buttons.length===8&&buttons.every(row=>row.disabled)})(),
           creationPortrait:(()=>{const image=document.querySelector('[data-creation-panel] img');return image?{source:image.src,complete:image.complete,width:image.naturalWidth,height:image.naturalHeight}:null})(),
           travel:!!document.querySelector('[data-travel-panel]'),travelMap:document.querySelector('[data-travel-map]')?.textContent||'',
@@ -62,6 +67,7 @@ async function runCreationSmoke(contents: WebContents, { timeout = 240000, testI
   const self = (state: RendererValue) => state.game?.combatPublic?.actors.find(row => row.id === '0')
   const hostile = (state: RendererValue) => state.game?.combatPublic?.actors.find(row => row.id === HOSTILE_ID)
   const held = (state: RendererValue, id: string) => state.game?.inventory?.items.some(row => row.id === id) === true
+  const skill = (state: RendererValue, id: string) => state.game?.character?.skills?.rows.find(row => row.id === id)
   const object = (state: RendererValue, id: string) => state.objects.find(row => row.id === id)
   const door = (state: RendererValue, id: string) => state.game?.authority?.doors.find(row => row.id === id)
   const quest = (state: RendererValue) => state.game?.journal?.entries.find(row => row.id === QUEST_ID)
@@ -78,7 +84,7 @@ async function runCreationSmoke(contents: WebContents, { timeout = 240000, testI
   async function button(action: string, value: string | null = null, attribute = 'itemId') {
     const end = Math.min(started + timeout, Date.now() + 4000)
     let point: RendererValue, previous: string | undefined, stableAt = 0
-    const stableFor = action === 'toggle-combat-mode' ? 150 : ['equip-item', 'increase-attribute', 'creation-increase', 'creation-decrease'].includes(action) ? 100 : 16
+    const stableFor = action === 'toggle-combat-mode' ? 150 : 100
     do {
       point = await evaluate(`(async()=>{
         const button=[...document.querySelectorAll('[data-action="${action}"]')].find(row=>
@@ -86,7 +92,7 @@ async function runCreationSmoke(contents: WebContents, { timeout = 240000, testI
         if(!button||button.disabled)return null;
         button.scrollIntoView({block:'nearest',inline:'nearest'});await new Promise(requestAnimationFrame);
         const client=globalThis.AGate?._engine?.client;
-        if(!button.isConnected||button.disabled||${JSON.stringify(action)}==='toggle-combat-mode'&&
+        if(!button.isConnected||button.disabled||['toggle-combat-mode','toggle-pause'].includes(${JSON.stringify(action)})&&
           (client?.combatState?.status!=='ready'||client?.inventoryState?.status!=='ready'))return null;
         const r=button.getBoundingClientRect(),x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2);
         return r.width&&r.height&&document.elementFromPoint(x,y)===button?{x,y}:null;
@@ -97,10 +103,29 @@ async function runCreationSmoke(contents: WebContents, { timeout = 240000, testI
       await delay(5)
     } while (Date.now() < end)
     check(point && Date.now() - stableAt >= stableFor, `Native ${action} button is unavailable or unsettled`)
-    report.nativeInputs.push({ action, value, ...point, stableMs: Date.now() - stableAt })
+    const witness = { action, value, ...point, stableMs: Date.now() - stableAt, click: null as RendererValue }
+    const armed = await evaluate(`(()=>{
+      const button=[...document.querySelectorAll('[data-action="${action}"]')].find(row=>
+        ${JSON.stringify(value)}===null||row.dataset[${JSON.stringify(attribute)}]===${JSON.stringify(value)});
+      if(!button||button.disabled||!button.isConnected||document.elementFromPoint(${point.x},${point.y})!==button)return false;
+      globalThis.__openArcanumCreationNativeClick=null;
+      button.addEventListener('click',event=>{globalThis.__openArcanumCreationNativeClick={
+        action:button.dataset.action,trusted:event.isTrusted,same:event.target===button,connected:button.isConnected};},{once:true,capture:true});
+      return true;
+    })()`)
+    check(armed, `Native ${action} button changed before input`)
+    report.nativeInputs.push(witness)
     contents.sendInputEvent({ type: 'mouseMove', ...point })
     contents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point })
     contents.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...point })
+    const clickedBy = Math.min(started + timeout, Date.now() + 2000)
+    do {
+      witness.click = await evaluate('globalThis.__openArcanumCreationNativeClick')
+      if (witness.click) break
+      await delay(5)
+    } while (Date.now() < clickedBy)
+    check(witness.click?.trusted && witness.click.same && witness.click.connected && witness.click.action === action,
+      `Native ${action} click did not reach its connected control`)
   }
   async function select(id: string, value: string) {
     const deadline = Math.min(started + timeout, Date.now() + 4000)
@@ -117,6 +142,18 @@ async function runCreationSmoke(contents: WebContents, { timeout = 240000, testI
   async function input(action: string, expression: string, value: string | null = null, attribute = 'itemId') {
     if (testInput) await button(action, value, attribute)
     else await evaluate(expression)
+  }
+  async function purchaseSkill(skillId: string) {
+    const before = await waitFor(state => state.game.character?.status === 'ready' && skill(state, skillId)?.canIncrease,
+      `The created character has no current ${skillId} purchase capability`)
+    const old = skill(before, skillId)
+    await input('increase-skill', `globalThis.AGate._engine.client.spendSkillPoint(${JSON.stringify(skillId)})`, skillId, 'skillId')
+    const after = await waitFor(state => state.game.character?.status === 'ready' && skill(state, skillId)?.points === old.points + 1 &&
+      state.game.character.unspentPoints === before.game.character.unspentPoints - 1,
+      `The created character's ${skillId} purchase did not conserve its rank and CP`)
+    check(after.game.character.skills.technologyPoints === 0, 'Melee/Dodge purchases changed the raw technology counter')
+    return {skillId, points: skill(after, skillId).points, value: skill(after, skillId).value,
+      keyStatValue: skill(after, skillId).keyStatValue, unspentPoints: after.game.character.unspentPoints}
   }
   async function pause(paused: boolean) {
     if ((await read()).game.authority.pause.paused !== paused)
@@ -140,6 +177,8 @@ async function runCreationSmoke(contents: WebContents, { timeout = 240000, testI
     check(state.player.rendered && state.player.visible && !state.player.loading && state.player.width === FRAME_WIDTH && state.player.height === FRAME_HEIGHT,
       'Active actor artwork is not attached and ready')
     check(state.objects.filter(row => row.mapId !== state.game.map.id).every(row => !row.rendered), 'An inactive map retained attached entities on the active stage')
+    if (report.preparedSkills) check(JSON.stringify(state.game.character?.skills) === JSON.stringify(report.preparedSkills),
+      'Travel or load changed the purchased ranks, racial skill values or raw technology points')
   }
   function equipment(state: RendererValue) {
     const view = state.game.inventory?.equipment
@@ -228,7 +267,14 @@ async function runCreationSmoke(contents: WebContents, { timeout = 240000, testI
   }
   function receive(snapshot: RendererValue) {
     const text = JSON.stringify(snapshot)
-    if (/"(?:rngState|seed|meleeSkill|dodgeSkill|normalResistance|criticalEffects|canCancel|attackable|outcome|completedEncounterIds|inventory|equipment|items|healthDamage|fatigueDamage|experiencePoints|quests|shared|scheduled|identity|build|choices|portraitId|allocation|backgroundId|age|attributes|maximums|unspentPoints|magicTechAptitude|poisonResistance|criticalHitChance|badReactionAdjustment|skills)"\s*:/.test(text) || text.includes(profile.name) || gear.some(id => text.includes(id)) || text.includes(RELIC_ID) && !(snapshot.groundItems || []).some(row => row.id === RELIC_ID))
+    // The public FX schema uses identity for content hashes. Validate its exact
+    // fields before excluding it from the private-key scan; names and held IDs
+    // are still checked against the complete snapshot below.
+    try { readScriptEyeCandyState(snapshot.scriptEyeCandy) } catch {
+      privacyErrors.push('Observer received invalid public effect state'); return
+    }
+    const { scriptEyeCandy: _publicEffects, ...privateScan } = snapshot
+    if (/"(?:rngState|seed|meleeSkill|dodgeSkill|normalResistance|criticalEffects|canCancel|attackable|outcome|completedEncounterIds|inventory|equipment|items|healthDamage|fatigueDamage|experiencePoints|quests|shared|scheduled|identity|build|choices|portraitId|allocation|backgroundId|age|attributes|maximums|unspentPoints|magicTechAptitude|poisonResistance|criticalHitChance|badReactionAdjustment|skills|technologyPoints|points)"\s*:/.test(JSON.stringify(privateScan)) || text.includes(profile.name) || gear.some(id => text.includes(id)) || text.includes(RELIC_ID) && !(snapshot.groundItems || []).some(row => row.id === RELIC_ID))
       privacyErrors.push('Observer received private creation, ownership, progression, scripts or combat state')
     const allowedPrefix = `${snapshot.mapId}/`
     for (const field of ['npcs', 'doors', 'containers', 'groundItems', 'conversationTargets', 'scriptObjects', 'scriptTargets']) {
@@ -240,11 +286,11 @@ async function runCreationSmoke(contents: WebContents, { timeout = 240000, testI
   }
   async function observerReady() {
     const session = await evaluate('globalThis.AGate._engine.client.options.authoritySession')
-    observer = io(session.url, { auth: { version: 7, token: session.observerToken }, transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true, timeout: 5000 })
+    observer = io(session.url, { auth: { version: 24, token: session.observerToken }, transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true, timeout: 5000 })
     observer.on('authority:snapshot', receive)
     observer.on('authority:presentation', () => privacyErrors.push('Observer received a private script presentation'))
     await new Promise<void>((resolve, reject) => { observer!.once('connect', resolve); observer!.once('connect_error', reject); observer!.connect() })
-    const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 7 })
+    const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 24 })
     check(joined?.ok && joined.role === 'observer', 'Travel observer did not join'); receive(joined.snapshot)
   }
   async function converge(state: RendererValue) {
@@ -299,18 +345,19 @@ async function runCreationSmoke(contents: WebContents, { timeout = 240000, testI
       await input('creation-increase', `document.querySelector('[data-action="creation-increase"][data-stat-id="${statId}"]').click()`, statId, 'statId')
     report.creationBudget = await waitFor(state => state.controls.creationPoints === 0 && state.controls.creationIncreasesDisabled,
       'Creation controls permitted more than five Character Points')
-    await input('creation-decrease', `document.querySelector('[data-action="creation-decrease"][data-stat-id="dexterity"]').click()`, 'dexterity', 'statId')
-    await input('creation-increase', `document.querySelector('[data-action="creation-increase"][data-stat-id="dexterity"]').click()`, 'dexterity', 'statId')
+    for (const statId of ['strength', 'strength', 'dexterity', 'dexterity'])
+      await input('creation-decrease', `document.querySelector('[data-action="creation-decrease"][data-stat-id="${statId}"]').click()`, statId, 'statId')
+    report.creationRefund = await waitFor(state => state.controls.creationPoints === 4, 'Creation did not return four CP for skill purchases after acceptance')
     const build = { name: profile.name, race: profile.race, gender: profile.gender, portraitId: `Owned-${profile.race}-${profile.gender}`, backgroundId: 0,
-      allocation: { strength: 2, dexterity: 3, constitution: 0, beauty: 0, intelligence: 0, perception: 0, willpower: 0, charisma: 0 } }
+      allocation: { strength: 0, dexterity: 1, constitution: 0, beauty: 0, intelligence: 0, perception: 0, willpower: 0, charisma: 0 } }
     await input('preview-character', `globalThis.AGate._engine.client.previewCharacter(${JSON.stringify(build)})`)
     report.creationPreview = await waitFor(state => state.game.creation?.status === 'ready' && state.game.creation.preview?.build.race === profile.race &&
       state.game.creation.preview.build.gender === profile.gender &&
-      state.game.creation.preview.unspentPoints === 0 && state.controls.creationPortrait?.complete &&
+      state.game.creation.preview.unspentPoints === 4 && state.controls.creationPortrait?.complete &&
       state.controls.creationPortrait.width === 96 && new URL(state.controls.creationPortrait.source).hostname === 'portraits' &&
       new URL(state.controls.creationPortrait.source).pathname === `/${build.portraitId}.png`,
       'Selected allocation preview and owned portrait did not settle')
-    check(report.creationPreview.game.creation.preview.attributes.strength === profile.strength && report.creationPreview.game.creation.preview.attributes.dexterity === 11 &&
+    check(report.creationPreview.game.creation.preview.attributes.strength === profile.strength && report.creationPreview.game.creation.preview.attributes.dexterity === 9 &&
       report.creationPreview.game.creation.preview.attributes.constitution === profile.constitution && report.creationPreview.game.creation.preview.attributes.intelligence === profile.intelligence &&
       report.creationPreview.game.creation.preview.traits.normalResistance === profile.normalResistance,
       'Selected preview lost original effects or legitimately allocated points')
@@ -318,7 +365,7 @@ async function runCreationSmoke(contents: WebContents, { timeout = 240000, testI
     report.initial = await waitFor(state => state.game?.ready && state.game.map.id === CAMP_MAP && state.game.travel?.status === 'ready' &&
       state.game.creation?.status === 'ready' && state.game.creation.required === false && state.game.creation.identity?.race === profile.race &&
       state.game.creation.identity.gender === profile.gender &&
-      state.game.character?.status === 'ready' && state.game.character.unspentPoints === 0 && state.game.inventory?.status === 'ready' &&
+      state.game.character?.status === 'ready' && state.game.character.unspentPoints === 4 && state.game.inventory?.status === 'ready' &&
       state.game.combat?.status === 'ready' && state.controls.travel && !state.player.loading && state.player.path?.startsWith(`Critter/${profile.body}/`),
       'Accepted character did not become the rendered persistent expedition actor')
     check(report.initial.session.pid === beforeCreation.pid && report.initial.session.socketId === beforeCreation.socketId,
@@ -327,6 +374,18 @@ async function runCreationSmoke(contents: WebContents, { timeout = 240000, testI
     check(report.createdIdentity.name === build.name && report.createdIdentity.gender === profile.gender && report.createdIdentity.portraitId === build.portraitId,
       'Accepted character identity differs from the chosen build')
     originalPid = report.initial.session.pid; originalSocket = report.initial.session.socketId
+    check(report.initial.game.character.skills?.profile === 'original-skill-points-v1' && report.initial.game.character.skills.rows.length === 16 &&
+      report.initial.game.character.skills.rows.every(row => row.points === 0) && report.initial.game.character.skills.technologyPoints === 0,
+      'Created character was granted purchased skill ranks or technology points')
+    report.skillPurchases = []
+    for (const skillId of ['melee', 'melee', 'dodge', 'dodge']) report.skillPurchases.push(await purchaseSkill(skillId))
+    const prepared = await waitFor(state => state.game.character?.status === 'ready' && state.game.character.unspentPoints === 0 &&
+      ['melee', 'dodge'].every(id => skill(state, id)?.points === 2 && skill(state, id)?.value === profile.skillValue && skill(state, id)?.keyStatValue === 9) &&
+      state.controls.skills.length === 16 && Number(state.controls.technologyPoints) === 0 && state.game.character.skills.rows.every(row => {
+        const control = state.controls.skills.find(candidate => candidate.id === row.id)
+        return control && control.points === row.points && control.value === row.value && control.disabled
+      }), 'Purchased skill ranks and racial values did not reach the real visible Character controls')
+    report.preparedSkills = prepared.game.character.skills; report.visibleSkills = prepared.controls.skills
     await evaluate(`(()=>{const client=globalThis.AGate._engine.client,entities=[...client.world.entityManager.entities.values()];
       globalThis.__openArcanumTravelSmokeReferences=new Map([['0',client.player],...${JSON.stringify(portable)}.map(id=>[id,entities.find(row=>row.sourcePath===id)])]);})()`)
     continuity(await read())
@@ -409,15 +468,25 @@ async function runCreationSmoke(contents: WebContents, { timeout = 240000, testI
     await inspect(RELIC_BOX_ID, 0)
     await pause(true); report.worldSaved = await checkpoint('save')
     report.worldCheckpoint = saved()
-    check(report.worldCheckpoint.version === 28 && report.worldCheckpoint.mapId === EXPEDITION_MAP &&
+    check(report.worldCheckpoint.version === 51 && report.worldCheckpoint.mapId === EXPEDITION_MAP &&
       report.worldCheckpoint.ai.version === 2 && report.worldCheckpoint.ai.maps.length === 2 &&
       report.worldCheckpoint.combat.completedEncounterIds.includes(ENCOUNTER_ID) &&
       report.worldCheckpoint.character.experiencePoints === EXPERIENCE_REWARD + QUEST_EXPERIENCE_REWARD,
       'World checkpoint omitted active-map, NPC-world, combat or progression state')
     const scriptState = report.worldCheckpoint.scripts.engine
+    const expectedDecay = moduleId === 'potion-expedition' ? [
+      `${CAMP_MAP}/Sector/0/0/Food/private-potion-10094.json`, `${CAMP_MAP}/Sector/0/0/Food/private-potion-10155.json`,
+      `${EXPEDITION_MAP}/Sector/0/0/Food/private-potion-10154.json`, `${EXPEDITION_MAP}/Sector/0/0/Food/private-potion-10156.json`
+    ].sort() : []
     check(scriptState.attachments[`${SCRIPTED_DOOR_ID}#1`].counters[0] === 2 && scriptState.shared.data.travel.value.doorUses === 2 &&
-      scriptState.shared.data.travel.value.delayedMessages === 1 && scriptState.scheduled.length === 0,
+      scriptState.shared.data.travel.value.delayedMessages === 1 && scriptState.scheduled.length === expectedDecay.length &&
+      JSON.stringify(scriptState.scheduled.map(row => row.event?.holderId).sort()) === JSON.stringify(expectedDecay) &&
+      scriptState.scheduled.every(row => row.dueMs === 172800000 && row.event.kind === 'original-item-decay' &&
+        row.event.nativeType === 25 && row.event.scheduledAtSeconds === 0) &&
+      (!expectedDecay.length || report.worldCheckpoint.originalItemDecay?.profile === 'original-item-decay-v1' &&
+        report.worldCheckpoint.originalItemDecay.processCount === 1),
       'World checkpoint omitted shared script counters or repeated the scheduled callback')
+    report.savedGroundDecay = { expectedItems: expectedDecay, timers: scriptState.scheduled.length }
     report.worldSaved.observer = await converge(report.worldSaved)
     await pause(false)
     await travel(RETURN_EXIT_ID, CAMP_MAP)
@@ -493,6 +562,10 @@ async function runCreationSmoke(contents: WebContents, { timeout = 240000, testI
     for (const field of comparedFields)
       check(JSON.stringify(freshCheckpoint[field]) === JSON.stringify(report.worldCheckpoint[field]),
         `Fresh-host checkpoint changed the saved ${field} ledger`)
+    check(JSON.stringify(freshCheckpoint.scripts.engine.scheduled) === JSON.stringify(scriptState.scheduled) &&
+      JSON.stringify(freshCheckpoint.scripts.engine.shared.data.travel) === JSON.stringify(scriptState.shared.data.travel) &&
+      JSON.stringify(freshCheckpoint.originalItemDecay) === JSON.stringify(report.worldCheckpoint.originalItemDecay),
+      'Fresh-host checkpoint changed the saved ground decay or owned timer completion')
     check(freshCheckpoint.mapId === EXPEDITION_MAP && JSON.stringify(freshCheckpoint.actor) === JSON.stringify(report.worldCheckpoint.actor) &&
       JSON.stringify(freshCheckpoint.character.creation) === JSON.stringify(build) && freshCheckpoint.combat.completedEncounterIds.includes(ENCOUNTER_ID),
       'Fresh host did not recover the accepted build, active expedition actor and completed encounter')
@@ -506,6 +579,7 @@ async function runCreationSmoke(contents: WebContents, { timeout = 240000, testI
       JSON.stringify(report.freshRestored.game.creation.identity) === JSON.stringify(report.createdIdentity) &&
       JSON.stringify(report.freshRestored.game.character.identity) === JSON.stringify(report.createdIdentity) &&
       report.freshRestored.game.character.experiencePoints === EXPERIENCE_REWARD + QUEST_EXPERIENCE_REWARD &&
+      JSON.stringify(report.freshRestored.game.character.skills) === JSON.stringify(report.preparedSkills) &&
       report.freshRestored.game.character.unspentPoints === 0 && quest(report.freshRestored)?.status === 'completed' &&
       JSON.stringify(report.freshRestored.game.inventory.items.map(row => row.id).sort()) === JSON.stringify([...portable].sort()) &&
       report.freshRestored.items.find(row => row.id === RELIC_ID)?.invLocation === 37 &&

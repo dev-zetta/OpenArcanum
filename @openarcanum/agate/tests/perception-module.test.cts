@@ -186,7 +186,7 @@ test('isolated module loads on the real headless authority with door opacity and
   assert.ok(route.length > 0, 'both sides connect around the barrier')
   assert.ok(route.some(tile => tile.x === 6 && [1, 9, 10].includes(tile.y)), 'closed door is bypassed')
   const use = server.command({ data: { joined: true, role: 'owner' } },
-    { version: 7, id: 1, actorId: '0', type: 'use', targetId: DOOR_ID })
+    { version: 27, id: 1, actorId: '0', type: 'use', targetId: DOOR_ID })
   assert.equal(use.ok, true)
   server.advanceMovement(performance.now() + 10000)
   assert.equal(server.getSnapshot().doors[0].open, true)

@@ -90,12 +90,18 @@ export function reviewOriginalGaylin(catalog: OriginalSocialCatalog, sourcePath:
  * for ordinary Haggle, reaction and reaction adjustment. Difficulty/local-PC
  * facts must come from the host; no neutral or moderate default is supplied. */
 export function originalMerchantBuyerFacts(catalog: OriginalSocialCatalog, playerSourcePath: string,
-  stats: Readonly<Record<number, number>>, context: Readonly<{ difficulty: 0 | 1 | 2; isLocalPc: boolean; effectiveReaction: number; retailPriceMultiplier: number }>): OriginalMerchantBarterFacts {
+  stats: Readonly<Record<number, number>>, context: Readonly<{ difficulty: 0 | 1 | 2; isLocalPc: boolean; effectiveReaction: number; retailPriceMultiplier: number }>,
+  currentHaggle?: Readonly<{ packedWord: number; effectiveSkillLevel: number }>): OriginalMerchantBarterFacts {
   if (!context || typeof context !== 'object' || ![0, 1, 2].includes(context.difficulty) || typeof context.isLocalPc !== 'boolean') unsupported('explicit local-PC difficulty facts')
   deriveReviewedOriginalOrdinaryStats(catalog, playerSourcePath)
-  const word = cell(catalog, playerSourcePath, 'CRITTER_BASIC_SKILL_IDX', 9)
+  if (currentHaggle !== undefined && (!currentHaggle || typeof currentHaggle !== 'object' ||
+    !Number.isSafeInteger(currentHaggle.packedWord) || currentHaggle.packedWord < 0 || currentHaggle.packedWord > 0xffffffff ||
+    !Number.isSafeInteger(currentHaggle.effectiveSkillLevel) || currentHaggle.effectiveSkillLevel < 0 || currentHaggle.effectiveSkillLevel > 20)) unsupported('current packed/effective Haggle facts')
+  // Campaign owns current training bits and its reviewed skill-effect policy.
+  // Only callers without that ledger use the immutable source word.
+  const word = currentHaggle === undefined ? cell(catalog, playerSourcePath, 'CRITTER_BASIC_SKILL_IDX', 9) : currentHaggle.packedWord | 0
   if (!Number.isInteger(stats[4]) || !Number.isInteger(stats[6]) || !Number.isInteger(context.effectiveReaction) || !Number.isInteger(context.retailPriceMultiplier)) unsupported('live buyer stats/reaction/retail')
   return Object.freeze({ buyerHaggleTraining: originalHaggleTraining(word),
-    buyerHaggleEffectiveness: originalHaggleEffectiveness({ effectiveSkillLevel: originalHaggleLevel(originalHaggleBase(word), stats[6]!), effectiveIntelligence: stats[4]!,
+    buyerHaggleEffectiveness: originalHaggleEffectiveness({ effectiveSkillLevel: currentHaggle?.effectiveSkillLevel ?? originalHaggleLevel(originalHaggleBase(word), stats[6]!), effectiveIntelligence: stats[4]!,
       difficulty: context.difficulty, isLocalPc: context.isLocalPc }), retailPriceMultiplier: context.retailPriceMultiplier, effectiveReaction: context.effectiveReaction })
 }

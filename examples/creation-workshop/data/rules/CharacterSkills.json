@@ -1,0 +1,27 @@
+{
+  "format": "openarcanum-character-skills",
+  "version": 1,
+  "profile": "original-skill-points-v1",
+  "actorId": "16086.json",
+  "baseline": {
+    "points": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "technologyPoints": 0
+  }
+}

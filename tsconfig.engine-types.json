@@ -5,6 +5,8 @@
     "declaration": true,
     "emitDeclarationOnly": true,
     "declarationMap": true,
+    "composite": true,
+    "tsBuildInfoFile": "@openarcanum/agate/dist-types/engine.tsbuildinfo",
     "rootDir": "@openarcanum/agate/src",
     "outDir": "@openarcanum/agate/dist-types"
   }

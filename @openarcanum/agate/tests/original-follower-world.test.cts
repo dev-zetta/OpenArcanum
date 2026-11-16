@@ -39,6 +39,14 @@ test('Near keeps first typed blockers, live Off, source pose offsets and the wor
   // available; a hidden/off row still enters native insertion before filtering.
   delete f.actor.base.offset;f.actor.scriptOff=true;assert.doesNotThrow(()=>f.services.nearProbe(f.actor,f.leader,[1,0]))
 })
+test('Near world projection retains unsigned Teleported bit31 when candidate Off overrides the source flag',()=>{
+  const f=fixture(),crate=f.add('teleported-crate','Container',[11,10],undefined,['Teleported','Off'])
+  crate.scriptOff=false
+  assert.equal(f.services.nearProbe(f.actor,f.leader,[1,0]).blockerType,2)
+  crate.scriptOff=true
+  assert.equal(f.services.nearProbe(f.actor,f.leader,[1,0]).blockerPresent,false)
+  assert.deepEqual([...crate.base.flags],['Teleported','Off'])
+})
 test('closed portals invoke injected Unlock permission; unsupported life and portal cases fail explicitly',()=>{
   const f=fixture(),portal=f.add('door','Portal',[10,10],(3<<28)|(3<<11));portal.portalOpen=false
   assert.equal(f.services.nearProbe(f.actor,f.leader,[1,0]).blockerPresent,false);assert.equal(f.calls(),1)
@@ -47,4 +55,38 @@ test('closed portals invoke injected Unlock permission; unsupported life and por
   portal.portalOpen=true;const other=f.add('injured','Npc',[11,10]);other.base.health!.damage=3
   assert.throws(()=>f.services.nearProbe(f.actor,f.leader,[1,0]),/life state/)
   other.combatLife='dead';assert.equal(f.services.nearProbe(f.actor,f.leader,[1,0]).blockerPresent,false)
+})
+test('maintained loaded buckets drive the real Near projection without ECS enumeration or Inventory filtering',()=>{
+  const f=fixture(),crate=f.add('physical-crate','Container',[11,10],undefined,['Inventory'])
+  delete (f.map.getTile(11,10)!.Container as Record<string,AuthorityEntity>)[crate.id]
+  let available=true
+  const world=create(f.map,{canOpen:()=>true,sourceOffset:()=>null,portalPermission:()=>{throw new Error('unexpected portal')},
+    loadedObjectsAt:point=>available?(point[0]===11&&point[1]===10?[crate]:[]):null})
+  assert.equal(world.nearProbe(f.actor,f.leader,[1,0]).blockerType,2)
+  crate.scriptOff=true
+  assert.equal(world.nearProbe(f.actor,f.leader,[1,0]).blockerPresent,false)
+  crate.scriptOff=false;available=false
+  assert.equal(world.nearProbe(f.actor,f.leader,[1,0]).blockerPresent,false,'explicit null retains the existing modern loading policy')
+})
+test('an admitted loaded-bucket failure cannot silently switch to the modern projection',()=>{
+  const f=fixture(),crate=f.add('crate','Container',[12,10])
+  const world=create(f.map,{canOpen:()=>true,sourceOffset:()=>null,portalPermission:()=> 'allow',loadedObjectsAt:()=>[crate]})
+  assert.throws(()=>world.nearProbe(f.actor,f.leader,[1,0]),/maintained loaded bucket.*moved/)
+  const fault=create(f.map,{canOpen:()=>true,sourceOffset:()=>null,portalPermission:()=> 'allow',loadedObjectsAt:()=>{throw new Error('expired allocation journal')}})
+  assert.throws(()=>fault.nearProbe(f.actor,f.leader,[1,0]),/expired allocation journal/)
+})
+
+test('Near preserves native UniqueNpc no-jump behavior through clear ground, window panes and openings',()=>{
+  const f=fixture(),visual=f.actor.visual!
+  f.add('pane','Wall',[10,10],0x10000000|(1<<11)|(10<<14))
+  assert.equal(f.services.nearProbe(f.actor,f.leader,[0,-1]).blockerPresent,false,'ordinary Critter can jump the pane')
+  visual.getCurrent=()=>({type:'UniqueNpc',rawId:0xd0102010})
+  assert.equal(f.services.nearProbe(f.actor,f.leader,[0,-1]).blockerType,0,'familyD cannot jump even with human artwork')
+  const pane=f.entities.get('pane')!
+  pane.scriptOff=true
+  assert.equal(f.services.nearProbe(f.actor,f.leader,[0,-1]).blockerPresent,false,'clear ground remains traversable')
+  pane.scriptOff=false;pane.visual!.getCurrent=()=>({type:'Wall',rawId:0x10000000|(1<<11)|(22<<14)})
+  assert.equal(f.services.nearProbe(f.actor,f.leader,[0,-1]).blockerPresent,false,'an opening needs no jump capability')
+  visual.getCurrent=()=>({type:'UniqueNpc',rawId:0x28002000})
+  assert.throws(()=>f.services.nearProbe(f.actor,f.leader,[0,-1]),/unreviewed canJump body family/)
 })

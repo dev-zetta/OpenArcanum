@@ -1,14 +1,20 @@
 import { fork as forkProcess, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { EventEmitter } from 'node:events'
+import { performance } from 'node:perf_hooks'
 import path from 'node:path'
+import { types } from 'node:util'
 import { errorMessage } from './desktop-contracts.cjs'
+
+// Desktop is built as its own CommonJS root. The focused contract test keeps
+// this scalar aligned with the canonical shared AuthorityProtocol source.
+export const LOCAL_AUTHORITY_PROTOCOL_VERSION = 48 as const
 
 export interface LocalSessionDescriptor {
   url: string
   token: string
   observerToken: string
-  protocolVersion: 7
+  protocolVersion: typeof LOCAL_AUTHORITY_PROTOCOL_VERSION
   pid: number | undefined
   mapId: string
 }
@@ -19,7 +25,113 @@ export interface LocalServerState {
   mapId: string
 }
 
+type RunState = 'starting' | 'running' | 'stopping' | 'failed'
+interface LifecycleMoment { atMs: number; stateAtEvent: RunState | 'stopped' }
+interface LifecycleExit extends LifecycleMoment { code: number | null; signal: NodeJS.Signals | null }
+/** Administrative diagnostics only: fixed-size scalars, no process or session references. */
+export interface LocalServerLifecycle {
+  startedAtMs: number
+  spawnedAtMs: number | null
+  readyAtMs: number | null
+  pid: number | null
+  firstStopRequest: LifecycleMoment | null
+  exit: LifecycleExit | null
+  close: LifecycleExit | null
+}
+
 export type InitialScriptFlags = Readonly<Record<string, Readonly<Record<number, 0 | 1>>>>
+export interface SourcePcMotionPolicy {readonly profile: 'selected-source-pc16086-private-walk-v1'}
+export interface SourceNpcAgendaPolicies {
+  readonly npcMotion: Readonly<{profile: 'source-critter-motion-v1'}>
+  readonly npcRun: Readonly<{profile: 'source-critter-scripted-movement-v1'}>
+  readonly npcAgenda: Readonly<{profile: 'source-critter-recurring-agenda-v1'}>
+}
+export interface SourceNativeCombatPolicies {
+  readonly nativeCombat: Readonly<{profile: 'declared-source-native-combat-v1'; actorId: string}>
+  readonly nativeCombatAi?: Readonly<{profile: 'module-hostile-player-v1'; sightRangeTiles: number; thinkGameMs: number}>
+}
+
+/** Host-only bootstrap; the renderer receives public poses, never these policies. */
+export function validateSourceNativeCombatPolicies(pcMotion: unknown, value: unknown): Readonly<SourceNativeCombatPolicies> {
+  if (pcMotion === undefined) throw new Error('Native combat requires --source-pc-walk')
+  validateSourcePcMotionPolicy(pcMotion)
+  const fail = (): never => {throw new Error('Invalid Source native combat policies')}
+  const data = (raw: unknown, keys: readonly string[]): Record<string, unknown> => {
+    if (!raw || typeof raw !== 'object' || types.isProxy(raw) ||
+        ![Object.prototype, null].includes(Object.getPrototypeOf(raw)) || Reflect.ownKeys(raw).length !== keys.length) return fail()
+    const output: Record<string, unknown> = Object.create(null)
+    for (const key of keys) {
+      const field = Object.getOwnPropertyDescriptor(raw, key)
+      if (!field || !Object.hasOwn(field, 'value')) return fail()
+      output[key] = field.value
+    }
+    return output
+  }
+  if (!value || typeof value !== 'object' || types.isProxy(value)) return fail()
+  const policies = data(value, Object.hasOwn(value, 'nativeCombatAi') ? ['nativeCombat', 'nativeCombatAi'] : ['nativeCombat'])
+  const combat = data(policies.nativeCombat, ['profile', 'actorId']), id = combat.actorId
+  if (combat.profile !== 'declared-source-native-combat-v1' || typeof id !== 'string' || id.length > 1024 ||
+      !id.startsWith('Arcanum1-024-fixed/Sector/') || !(/\/Npc\/[^/]+\.json$/).test(id) ||
+      /[\\\x00-\x1f\x7f]/.test(id) || id.split('/').some(part => !part || part === '.' || part === '..')) return fail()
+  const nativeCombat = Object.freeze({profile: 'declared-source-native-combat-v1' as const, actorId: id})
+  if (!Object.hasOwn(policies, 'nativeCombatAi')) return Object.freeze({nativeCombat})
+  const ai = data(policies.nativeCombatAi, ['profile', 'sightRangeTiles', 'thinkGameMs'])
+  if (ai.profile !== 'module-hostile-player-v1' || typeof ai.sightRangeTiles !== 'number' ||
+      !Number.isSafeInteger(ai.sightRangeTiles) || ai.sightRangeTiles < 1 || ai.sightRangeTiles > 30 ||
+      typeof ai.thinkGameMs !== 'number' || !Number.isSafeInteger(ai.thinkGameMs) || ai.thinkGameMs < 100 || ai.thinkGameMs > 5000) return fail()
+  return Object.freeze({nativeCombat, nativeCombatAi: Object.freeze({profile: 'module-hostile-player-v1' as const,
+    sightRangeTiles: ai.sightRangeTiles, thinkGameMs: ai.thinkGameMs})})
+}
+
+/** Both --option=value and --option value work in the ordinary desktop launcher. */
+export function sourceNativeCombatOptions(args: readonly string[], pcMotion: unknown): Readonly<SourceNativeCombatPolicies> | undefined {
+  let actorId: string | undefined, ai = false
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!
+    if (arg === '--source-native-ai') {
+      if (ai) throw new Error('Duplicate --source-native-ai')
+      ai = true
+    } else if (arg.startsWith('--source-native-ai=')) {
+      throw new Error('--source-native-ai takes no value')
+    } else if (arg === '--source-native-combat' || arg.startsWith('--source-native-combat=')) {
+      if (actorId !== undefined) throw new Error('Duplicate --source-native-combat')
+      actorId = arg === '--source-native-combat' ? args[++i] : arg.slice('--source-native-combat='.length)
+      if (!actorId || actorId.startsWith('--')) throw new Error('--source-native-combat requires a Source actor ID')
+    }
+  }
+  if (actorId === undefined && !ai) return undefined
+  if (actorId === undefined) throw new Error('--source-native-ai requires --source-native-combat')
+  return validateSourceNativeCombatPolicies(pcMotion, {nativeCombat: {profile: 'declared-source-native-combat-v1', actorId},
+    ...(ai ? {nativeCombatAi: {profile: 'module-hostile-player-v1', sightRangeTiles: 20, thinkGameMs: 250}} : {})})
+}
+
+/** Trusted host bootstrap only. The experimental driver has a fixed scope. */
+export function validateSourcePcMotionPolicy(value: unknown): Readonly<SourcePcMotionPolicy> {
+  const descriptor = value && typeof value === 'object' ? Object.getOwnPropertyDescriptor(value, 'profile') : undefined
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Reflect.ownKeys(value).length !== 1 ||
+      !descriptor || !Object.hasOwn(descriptor, 'value') || descriptor.value !== 'selected-source-pc16086-private-walk-v1') {
+    throw new Error('Invalid source PC motion policy')
+  }
+  return Object.freeze({profile: 'selected-source-pc16086-private-walk-v1'})
+}
+
+/** Explicit trusted desktop opt-in only; never a renderer-selected policy. */
+export function validateSourceNpcAgendaPolicies(pcMotion: unknown, value: unknown): Readonly<SourceNpcAgendaPolicies> {
+  if (pcMotion === undefined) throw new Error('Source NPC agenda requires --source-pc-walk selected PC policy')
+  validateSourcePcMotionPolicy(pcMotion)
+  const expected = {npcMotion: 'source-critter-motion-v1', npcRun: 'source-critter-scripted-movement-v1',
+    npcAgenda: 'source-critter-recurring-agenda-v1'} as const
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Reflect.ownKeys(value).length !== 3 ||
+      (Object.keys(expected) as (keyof SourceNpcAgendaPolicies)[]).some(key => {
+        const field = Object.getOwnPropertyDescriptor(value, key), policy = field && Object.hasOwn(field, 'value') ? field.value : undefined,
+          profile = policy && typeof policy === 'object' ? Object.getOwnPropertyDescriptor(policy, 'profile') : undefined
+        return !policy || typeof policy !== 'object' || Array.isArray(policy) || Reflect.ownKeys(policy).length !== 1 ||
+          !profile || !Object.hasOwn(profile, 'value') || profile.value !== expected[key]
+      })) throw new Error('Invalid Source NPC agenda policies')
+  return Object.freeze({npcMotion: Object.freeze({profile: 'source-critter-motion-v1'}),
+    npcRun: Object.freeze({profile: 'source-critter-scripted-movement-v1'}),
+    npcAgenda: Object.freeze({profile: 'source-critter-recurring-agenda-v1'})})
+}
 
 /** Trusted host bootstrap data; no renderer or socket command can set flags. */
 export function validateInitialScriptFlags(value: unknown): InitialScriptFlags {
@@ -45,6 +157,12 @@ export interface LocalServerOptions {
   checkpointPath?: string
   scriptManifestPath?: string
   initialScriptFlags?: InitialScriptFlags
+  pcMotion?: SourcePcMotionPolicy
+  npcMotion?: SourceNpcAgendaPolicies['npcMotion']
+  npcRun?: SourceNpcAgendaPolicies['npcRun']
+  npcAgenda?: SourceNpcAgendaPolicies['npcAgenda']
+  nativeCombat?: SourceNativeCombatPolicies['nativeCombat']
+  nativeCombatAi?: SourceNativeCombatPolicies['nativeCombatAi']
   fork?: typeof forkProcess
   startupTimeoutMs?: number
   stopTimeoutMs?: number
@@ -52,20 +170,21 @@ export interface LocalServerOptions {
 }
 
 interface ServerRun {
-  state: 'starting' | 'running' | 'stopping' | 'failed'
+  state: RunState
   child: ChildProcess | null
   exited: boolean
+  closed: boolean
   startupTimer: ReturnType<typeof setTimeout> | null
   session: LocalSessionDescriptor | null
   startPromise: Promise<LocalSessionDescriptor>
   stopPromise?: Promise<void> | null
-  exitPromise: Promise<void>
+  closePromise: Promise<void>
   resolve: (session: LocalSessionDescriptor) => void
   reject: (error: Error) => void
-  resolveExit: () => void
+  resolveClose: () => void
   onData?: (chunk: Buffer | string) => void
   onError?: (error: Error) => void
-  onExit?: (code: number | null, signal: NodeJS.Signals | null) => void
+  onExit?: (code: number | null, signal: NodeJS.Signals | null, fromClose?: boolean) => void
   onClose?: (code: number | null, signal: NodeJS.Signals | null) => void
   onMessage?: (message: unknown) => void
   onSpawn?: () => void
@@ -75,10 +194,10 @@ function createRun(): ServerRun {
   let resolve!: ServerRun['resolve']
   let reject!: ServerRun['reject']
   const startPromise = new Promise<LocalSessionDescriptor>((accept, fail) => { resolve = accept; reject = fail })
-  let resolveExit!: ServerRun['resolveExit']
-  const exitPromise = new Promise<void>(accept => { resolveExit = accept })
-  return { state: 'starting', child: null, exited: false, startupTimer: null, session: null,
-    startPromise, exitPromise, resolve, reject, resolveExit }
+  let resolveClose!: ServerRun['resolveClose']
+  const closePromise = new Promise<void>(accept => { resolveClose = accept })
+  return { state: 'starting', child: null, exited: false, closed: false, startupTimer: null, session: null,
+    startPromise, closePromise, resolve, reject, resolveClose }
 }
 
 function isMessage(message: unknown): message is Record<string, unknown> {
@@ -87,15 +206,43 @@ function isMessage(message: unknown): message is Record<string, unknown> {
 
 const DIAGNOSTIC_LIMIT = 16 * 1024
 
+function localServerHeapLimitMiB(): number {
+  let limit = 2048
+  // Inherit only a numeric heap ceiling, never preload/debug options. Focused
+  // diagnostics deliberately lower the launcher's cap (usually to 512 MiB).
+  for (const options of [process.env.NODE_OPTIONS || '', process.execArgv.join(' ')]) {
+    const expression = /(?:^|\s|")--max[-_]old[-_]space[-_]size(?:=|\s+)"?(\d+)"?(?=$|\s|")/g
+    for (const match of options.matchAll(expression)) {
+      const candidate = Number(match[1])
+      if (Number.isSafeInteger(candidate) && candidate > 0) limit = Math.min(limit, candidate)
+    }
+  }
+  return limit
+}
+
+// Select only a trusted numeric ceiling; never forward inherited option text.
+// Native/Source children use at most8MiB, preserving a smaller valid parent cap.
+function localServerSemiSpaceLimitMiB(): number {
+  let limit = 8
+  for (const options of [process.env.NODE_OPTIONS || '', process.execArgv.join(' ')]) {
+    const expression = /(?:^|\s|")--max[-_]semi[-_]space[-_]size(?:=|\s+)"?(\d+)"?(?=$|\s|")/g
+    for (const match of options.matchAll(expression)) {
+      const candidate = Number(match[1])
+      if (Number.isSafeInteger(candidate) && candidate > 0) limit = Math.min(limit, candidate)
+    }
+  }
+  return limit
+}
+
 function positiveTimeout(value: number | undefined, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback
 }
 
-function waitForExit(run: ServerRun, timeout: number): Promise<boolean> {
-  if (run.exited) return Promise.resolve(true)
+function waitForClose(run: ServerRun, timeout: number): Promise<boolean> {
+  if (run.closed) return Promise.resolve(true)
   return new Promise<boolean>(resolve => {
     const timer = setTimeout(() => resolve(false), timeout)
-    run.exitPromise.then(() => {
+    run.closePromise.then(() => {
       clearTimeout(timer)
       resolve(true)
     })
@@ -110,15 +257,22 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
   declare readonly checkpointPath: string | undefined
   declare readonly scriptManifestPath: string | undefined
   declare readonly initialScriptFlags: InitialScriptFlags | undefined
+  declare readonly pcMotion: Readonly<SourcePcMotionPolicy> | undefined
+  declare readonly npcMotion: SourceNpcAgendaPolicies['npcMotion'] | undefined
+  declare readonly npcRun: SourceNpcAgendaPolicies['npcRun'] | undefined
+  declare readonly npcAgenda: SourceNpcAgendaPolicies['npcAgenda'] | undefined
+  declare readonly nativeCombat: SourceNativeCombatPolicies['nativeCombat'] | undefined
+  declare readonly nativeCombatAi: SourceNativeCombatPolicies['nativeCombatAi'] | undefined
   declare private readonly _fork: typeof forkProcess
   declare private readonly _startupTimeout: number
   declare private readonly _stopTimeout: number
   declare private readonly _killTimeout: number
   declare private _run: ServerRun | null
   declare private _diagnostics: string
+  declare private _lifecycle: LocalServerLifecycle | null
   declare private _secrets: string[]
 
-  constructor({ entryPath, dataPath, mapId, checkpointPath, scriptManifestPath, initialScriptFlags, fork = forkProcess, startupTimeoutMs, stopTimeoutMs, killTimeoutMs }: LocalServerOptions) {
+  constructor({ entryPath, dataPath, mapId, checkpointPath, scriptManifestPath, initialScriptFlags, pcMotion, npcMotion, npcRun, npcAgenda, nativeCombat, nativeCombatAi, fork = forkProcess, startupTimeoutMs, stopTimeoutMs, killTimeoutMs }: LocalServerOptions) {
     super()
     if (typeof entryPath !== 'string' || !entryPath) throw new Error('A local server entry path is required')
     if (typeof dataPath !== 'string' || !dataPath) throw new Error('A local server data path is required')
@@ -135,17 +289,37 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
     }
     this.scriptManifestPath = scriptManifestPath === undefined ? undefined : path.resolve(scriptManifestPath)
     this.initialScriptFlags = initialScriptFlags === undefined ? undefined : validateInitialScriptFlags(initialScriptFlags)
+    this.pcMotion = pcMotion === undefined ? undefined : validateSourcePcMotionPolicy(pcMotion)
+    const npcPolicies = npcMotion === undefined && npcRun === undefined && npcAgenda === undefined ? undefined :
+      validateSourceNpcAgendaPolicies(this.pcMotion, {npcMotion, npcRun, npcAgenda})
+    this.npcMotion = npcPolicies?.npcMotion
+    this.npcRun = npcPolicies?.npcRun
+    this.npcAgenda = npcPolicies?.npcAgenda
+    const nativePolicies = nativeCombat === undefined && nativeCombatAi === undefined ? undefined :
+      validateSourceNativeCombatPolicies(this.pcMotion, {nativeCombat, ...(nativeCombatAi === undefined ? {} : {nativeCombatAi})})
+    if (nativePolicies && npcPolicies) throw new Error('Native combat and Source NPC agenda cannot share a motion owner')
+    this.nativeCombat = nativePolicies?.nativeCombat
+    this.nativeCombatAi = nativePolicies?.nativeCombatAi
     this._fork = fork
     this._startupTimeout = positiveTimeout(startupTimeoutMs, 60000)
     this._stopTimeout = positiveTimeout(stopTimeoutMs, 3000)
     this._killTimeout = positiveTimeout(killTimeoutMs, 1000)
     this._run = null
     this._diagnostics = ''
+    this._lifecycle = null
     this._secrets = []
   }
 
   get diagnostics() {
     return this._redact(this._diagnostics)
+  }
+
+  get lifecycle(): LocalServerLifecycle | null {
+    const current = this._lifecycle
+    return current ? { ...current,
+      firstStopRequest: current.firstStopRequest ? { ...current.firstStopRequest } : null,
+      exit: current.exit ? { ...current.exit } : null,
+      close: current.close ? { ...current.close } : null } : null
   }
 
   getState(): LocalServerState {
@@ -178,11 +352,16 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
     const observerToken = randomBytes(32).toString('hex')
     this._diagnostics = ''
     this._secrets = [ownerToken, observerToken]
+    const lifecycle: LocalServerLifecycle = { startedAtMs: performance.now(), spawnedAtMs: null, readyAtMs: null,
+      pid: null, firstStopRequest: null, exit: null, close: null }
+    this._lifecycle = lifecycle
     const run = createRun()
     this._run = run
 
     const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
-    // The child executes our built entry, without inherited Node preload/debug flags.
+    // The child executes our built entry, without inherited Node preload/debug
+    // flags. Pass only trusted numeric generation ceilings to Electron's Node child.
+    const heapLimitMiB = localServerHeapLimitMiB(), semiSpaceLimitMiB = localServerSemiSpaceLimitMiB()
     delete env.NODE_OPTIONS
     delete env.NODE_PATH
     delete env.NODE_TEST_CONTEXT
@@ -190,7 +369,11 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
       run.child = this._fork(this.entryPath, [], {
         cwd: path.resolve(__dirname, '..'),
         execPath: process.execPath,
-        execArgv: [],
+        // Bound helper concurrency as well as memory; the authority is one
+        // simulation thread and Source validation is sensitive to GC/JIT CPU.
+        // Small diagnostic heaps spend excessive CPU in background GC tasks.
+        // Keep production heaps on their normal collector policy.
+        execArgv: [`--max-old-space-size=${heapLimitMiB}`, `--max-semi-space-size=${semiSpaceLimitMiB}`, '--v8-pool-size=1', ...(heapLimitMiB <= 512 ? ['--single-threaded-gc'] : [])],
         env,
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe', 'ipc']
@@ -202,7 +385,11 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
     }
 
     const child = run.child
+    lifecycle.pid = child.pid || null
     run.onData = chunk => {
+      // An old pipe may close after a fresh run starts. Never mix its tail or
+      // credentials into the new run's diagnostic ring.
+      if (this._lifecycle !== lifecycle) return
       this._diagnostics = (this._diagnostics + String(chunk)).slice(-DIAGNOSTIC_LIMIT)
     }
     run.onError = error => {
@@ -212,19 +399,25 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
         this.stop().catch(failure => this.emit('failure', failure))
       }
     }
-    run.onExit = (code, signal) => {
+    run.onExit = (code, signal, fromClose = false) => {
       run.exited = true
-      run.resolveExit()
+      if (!fromClose) lifecycle.exit = { atMs: performance.now(), code, signal, stateAtEvent: run.state }
       if (run.state === 'starting') {
         this._failStartup(run, this._error(`Local server exited before becoming ready (code ${code}, signal ${signal || 'none'})`))
       } else if (run.state === 'running') {
-        this._cleanup(run)
+        run.state = 'failed'
         this.emit('failure', this._error(`Local server exited unexpectedly (code ${code}, signal ${signal || 'none'})`))
       }
     }
     // A failed exec emits error and close, without an exit event or a PID.
     run.onClose = (code, signal) => {
-      if (!run.exited) run.onExit?.(code, signal)
+      run.closed = true
+      lifecycle.close = { atMs: performance.now(), code, signal, stateAtEvent: run.state }
+      if (!run.exited) run.onExit?.(code, signal, true)
+      // Node emits close only after the stdout/stderr pipes have closed. Keep
+      // their bounded tail until here, including an exit that raced UI stop.
+      run.resolveClose()
+      this._cleanup(run)
     }
     run.onMessage = message => {
       if (run.state !== 'starting' || !isMessage(message)) return
@@ -237,27 +430,34 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
       try { if (typeof message.url === 'string') url = new URL(message.url) } catch (_) { /* Invalid readiness is handled below. */ }
       if (!url || url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || Number(url.port) <= 0 ||
           url.username || url.password || url.search || url.hash || url.pathname !== '/' ||
-          message.protocolVersion !== 7 || message.mapId !== this.mapId) {
+          message.protocolVersion !== LOCAL_AUTHORITY_PROTOCOL_VERSION || message.mapId !== this.mapId) {
         this._failStartup(run, this._error('Local server sent invalid readiness information'))
         return
       }
       if (run.startupTimer) clearTimeout(run.startupTimer)
       run.state = 'running'
+      lifecycle.readyAtMs = performance.now()
       run.session = {
         url: url.origin,
         token: ownerToken,
         observerToken,
-        protocolVersion: 7,
+        protocolVersion: LOCAL_AUTHORITY_PROTOCOL_VERSION,
         pid: child.pid,
         mapId: this.mapId
       }
       run.resolve({ ...run.session })
     }
     run.onSpawn = () => {
+      lifecycle.spawnedAtMs = performance.now()
+      lifecycle.pid = child.pid || null
       if (run.state !== 'starting') return
       child.send({ type: 'start', config: { dataPath: this.dataPath, mapId: this.mapId,
         ...(this.scriptManifestPath ? { scriptManifestPath: this.scriptManifestPath } : {}),
         ...(this.initialScriptFlags ? { initialScriptFlags: this.initialScriptFlags } : {}),
+        ...(this.pcMotion ? { pcMotion: this.pcMotion } : {}),
+        ...(this.npcAgenda ? {npcMotion: this.npcMotion, npcRun: this.npcRun, npcAgenda: this.npcAgenda} : {}),
+        ...(this.nativeCombat ? {nativeCombat: this.nativeCombat} : {}),
+        ...(this.nativeCombatAi ? {nativeCombatAi: this.nativeCombatAi} : {}),
         ...(this.checkpointPath ? { checkpointPath: this.checkpointPath } : {}), ownerToken, observerToken } }, error => {
         if (error && run.state === 'starting') this._failStartup(run, this._error(`Unable to configure local server: ${errorMessage(error)}`))
       })
@@ -285,6 +485,9 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
   }
 
   private _cleanup(run: ServerRun): void {
+    // Keep ownership and pipe listeners until close. A stopped replica can
+    // request host cleanup before the final child stderr chunk is delivered.
+    if (!run.closed) return
     if (run.startupTimer) clearTimeout(run.startupTimer)
     const child = run.child
     if (child) {
@@ -301,6 +504,9 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
 
   stop(): Promise<void> {
     const run = this._run
+    if (this._lifecycle && !this._lifecycle.firstStopRequest) {
+      this._lifecycle.firstStopRequest = { atMs: performance.now(), stateAtEvent: run?.state || 'stopped' }
+    }
     if (!run) return Promise.resolve()
     if (run.stopPromise) return run.stopPromise
     const cancelledStartup = run.state === 'starting'
@@ -310,11 +516,11 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
       if (!run.exited && run.child?.connected) {
         try { run.child.send({ type: 'stop' }, () => {}) } catch (_) { /* A closed IPC pipe still needs process cleanup. */ }
       }
-      if (!await waitForExit(run, this._stopTimeout)) {
-        run.child?.kill('SIGTERM')
-        if (!await waitForExit(run, this._killTimeout)) {
-          run.child?.kill('SIGKILL')
-          if (!await waitForExit(run, this._killTimeout)) throw this._error('Local server did not exit after forced termination')
+      if (!await waitForClose(run, this._stopTimeout)) {
+        if (!run.exited) run.child?.kill('SIGTERM')
+        if (!await waitForClose(run, this._killTimeout)) {
+          if (!run.exited) run.child?.kill('SIGKILL')
+          if (!await waitForClose(run, this._killTimeout)) throw this._error('Local server did not close after forced termination')
         }
       }
       this._cleanup(run)

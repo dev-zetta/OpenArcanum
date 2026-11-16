@@ -19,13 +19,15 @@ const inventoryView = (items: Array<{ weight: number } & Record<string, unknown>
   ownerId: '16086.json', items, equipment: { supported: true, combatMode: false, armorClass: 0, slots:
     ['helmet', 'ring1', 'ring2', 'medallion', 'weapon', 'shield', 'torso', 'gauntlets', 'boots'].map((slot, index) => ({ slot, location: 1000 + index, itemId: null })) }, carrying: { supported: true, weight: items.reduce((total, item) => total + item.weight, 0),
     capacity, encumbrance: 'none' } })
+let RULES:string
+let PROTOCOL:number
 let createAuthorityServer
 
 before(async () => {
   const { build } = await import('esbuild')
   const result = await build({
     absWorkingDir: root,
-    stdin: { contents: "export { createAuthorityServer } from './server/authority/AuthorityServer.ts';",
+    stdin: { contents: "export {CHECKPOINT_RULES_VERSION as RULES} from './server/authority/ContentIdentity';export {AUTHORITY_PROTOCOL_VERSION as PROTOCOL} from './shared/AuthorityProtocol';export { createAuthorityServer } from './server/authority/AuthorityServer.ts';",
       resolveDir: source, sourcefile: 'inventory-transfer-network-test-entry.js' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: { '.glsl': 'text' },
@@ -35,6 +37,8 @@ before(async () => {
   compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(result.outputFiles[0].text, compiled.filename)
   createAuthorityServer = compiled.exports.createAuthorityServer
+  PROTOCOL=compiled.exports.PROTOCOL
+  RULES=compiled.exports.RULES
 })
 
 async function setup(t: import("node:test").TestContext, mutate?) {
@@ -52,7 +56,7 @@ async function setup(t: import("node:test").TestContext, mutate?) {
     servers.push(server)
     const session = await server.start()
     async function connect(role = 'owner') {
-      const socket = io(session.url, { auth: { version: 7, token: role === 'owner' ? session.ownerToken : session.observerToken },
+      const socket = io(session.url, { auth: { version: PROTOCOL, token: role === 'owner' ? session.ownerToken : session.observerToken },
         transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true, timeout: 2000 })
       const client = { socket, snapshots: [] }
       clients.push(client)
@@ -67,9 +71,9 @@ async function setup(t: import("node:test").TestContext, mutate?) {
   return { dataPath, start, ...(await start()) }
 }
 
-function join(client) { return client.socket.timeout(3000).emitWithAck('authority:join', { version: 7 }) }
+function join(client) { return client.socket.timeout(3000).emitWithAck('authority:join', { version: PROTOCOL }) }
 function command(client, id, type, data = {}) {
-  return client.socket.timeout(3000).emitWithAck('authority:command', { version: 7, id, actorId: '0', type, ...data })
+  return client.socket.timeout(3000).emitWithAck('authority:command', { version: PROTOCOL, id, actorId: '0', type, ...data })
 }
 function take(client, id, revision, changes = {}) {
   return command(client, id, 'take', { targetId: BOX_ID, itemId: TOKEN_ID, expectedRevision: revision, ...changes })
@@ -82,7 +86,7 @@ function takeAll(client, id, revision, changes = {}) {
 }
 function rejection(response, code: string, id?: number) {
   assert.equal(response.ok, false)
-  assert.equal(response.version, 7)
+  assert.equal(response.version, PROTOCOL)
   assert.equal(response.code, code)
   if (id !== undefined) assert.equal(response.id, id)
   assert.ok(Number.isSafeInteger(response.revision))
@@ -279,11 +283,14 @@ test('private inventory reads can observe an idle paused actor while take remain
 
 test('original-style unknown actor ownership never becomes an inferred empty inventory', { timeout: 10000 }, async t => {
   const context = await setup(t, async directory => {
+    // This legacy baseline has no reviewed PC transfer universe.
+    await fs.rm(path.join(directory, 'rules/GroundOrder.json'), { force: true })
     const filename = path.join(directory, '16086.json')
     const value = JSON.parse(await fs.readFile(filename, 'utf8'))
     delete value.Critter.inventory; delete value.Critter.progressionSupported; delete value.Critter.equipmentSupported
     await fs.writeFile(filename, JSON.stringify(value))
   })
+  assert.equal(context.server.groundOrder === null, true, 'unknown ownership does not opt into ordered transfers')
   const owner = await context.connect()
   await join(owner)
   rejection(await command(owner, 1, 'inventory'), 'INVENTORY_UNAVAILABLE', 1)
@@ -338,7 +345,7 @@ test('a fresh host restores the transferred identity and reciprocal ownership wi
   assert.equal((await command(owner, 4, 'save')).ok, true)
   const filename = path.join(context.dataPath, 'saves/local-checkpoint.json')
   const document = JSON.parse(await fs.readFile(filename, 'utf8'))
-  assert.equal(document.version, 29)
+  assert.equal(document.version, 78)
   assert.ok(JSON.stringify(document).includes(TOKEN_ID), 'versioned checkpoint persists the unique item')
   assert.ok(JSON.stringify(document).includes(OWNER_ID), 'checkpoint persists its current owner')
   await context.server.stop()
@@ -493,7 +500,7 @@ test('a fresh host restores a saved put with an actor sparse hole and permits fu
     inventory: inventoryView([itemRow(1, DOOR_ID)]) })
   assert.equal((await command(owner, 6, 'save')).ok, true)
   const saved = JSON.parse(await fs.readFile(path.join(context.dataPath, 'saves/local-checkpoint.json'), 'utf8'))
-  assert.equal(saved.version, 29)
+  assert.equal(saved.version, 78)
   assert.deepEqual(saved.ownership.owners.find(value => value.id === OWNER_ID).items, [{ id: DOOR_ID, slot: 1 }])
   assert.deepEqual(saved.ownership.owners.find(value => value.id === BOX_ID).items, [{ id: TOKEN_ID, slot: 0 }])
   await context.server.stop()
@@ -567,8 +574,8 @@ test('take-all commits the server-ordered whole set privately in one revision an
   assert.equal(context.server.ownership.items.get(TOKEN_ID).entity, second)
   assert.equal((await command(owner, 4, 'save')).ok, true)
   const saved = JSON.parse(await fs.readFile(path.join(context.dataPath, 'saves/local-checkpoint.json'), 'utf8'))
-  assert.equal(saved.version, 29)
-  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-v36')
+  assert.equal(saved.version, 78)
+  assert.equal(saved.rulesVersion, RULES)
   assert.deepEqual(saved.ownership.owners.find(value => value.id === OWNER_ID).items,
     [{ id: DOOR_ID, slot: 0 }, { id: TOKEN_ID, slot: 1 }])
   await context.server.stop()
@@ -601,7 +608,9 @@ test('racing take-all against a single take has one winner and never duplicates 
   assert.equal(results.filter(value => value.ok).length, 1)
   const winner = results.find(value => value.ok), loser = results.find(value => !value.ok)
   assert.ok(['STALE_REVISION', 'REPLAYED_COMMAND'].includes(loser.code), loser.code)
-  assert.equal(winner.revision, inspected.revision + 1)
+  // Presentation-only movement snapshots may advance the public revision
+  // between inspection and the race without invalidating its mutation epoch.
+  assert.ok(winner.revision > inspected.revision)
   const box = context.server.containers.states.get(BOX_ID).entity.container
   const actorInventory = context.server.player.critter.inventory
   const ownedIds = [...box.inventory, ...actorInventory].map(entry => entry.id)
@@ -702,8 +711,29 @@ test('take-all rejects mixed Generic and Gold contents without a partial transfe
   const box = context.server.containers.states.get(BOX_ID).entity.container
   const before = box.inventory
   const previous = actor(context.server.getSnapshot()).lastCommand
+  // Ordinary idle publications may advance the public revision across this
+  // socket await. A rejected batch itself must publish nothing or replace the
+  // mutation epoch/lastCommand, even when its inspection revision is older.
+  const transfer = context.server.transferItem.bind(context.server)
+  const rejectedBatches: { beforeRevision: number; afterRevision: number; beforeMutation: number; afterMutation: number;
+    lastCommandUnchanged: boolean; responseRevision: number }[] = []
+  context.server.transferItem = value => {
+    const beforeRevision = context.server.revision, beforeMutation = context.server.mutationRevision, lastCommand = context.server.lastCommand
+    const result = transfer(value)
+    if (value.id === 3 && value.type === 'take-all') rejectedBatches.push({ beforeRevision, afterRevision: context.server.revision,
+      beforeMutation, afterMutation: context.server.mutationRevision, lastCommandUnchanged: context.server.lastCommand === lastCommand, responseRevision: result.revision })
+    return result
+  }
+  const mutationBeforeIdle = context.server.mutationRevision
+  context.server.publish(false)
+  assert.ok(context.server.revision > inspected.revision, 'a legitimate idle publication advances the public revision')
+  assert.equal(context.server.mutationRevision, mutationBeforeIdle, 'idle publication preserves the inspected mutation epoch')
   rejection(await takeAll(owner, 3, inspected.revision), 'UNSUPPORTED_ITEM', 3)
-  assert.equal(context.server.revision, inspected.revision)
+  assert.equal(rejectedBatches.length, 1)
+  assert.equal(rejectedBatches[0]!.afterRevision, rejectedBatches[0]!.beforeRevision, 'the rejected handler publishes zero snapshots')
+  assert.equal(rejectedBatches[0]!.afterMutation, rejectedBatches[0]!.beforeMutation, 'the rejected handler preserves the exact mutation epoch')
+  assert.equal(rejectedBatches[0]!.lastCommandUnchanged, true, 'the rejected handler retains the exact lastCommand object')
+  assert.equal(rejectedBatches[0]!.responseRevision, rejectedBatches[0]!.afterRevision)
   assert.equal(box.inventory, before, 'unsupported batches never replace the source array')
   assert.equal(box.inventoryIndex, 2)
   assert.deepEqual(context.server.player.critter.inventory, [])
@@ -826,7 +856,7 @@ test('a private held Key opens a reviewed locked door without unlocking or consu
     assert.equal(keyEntity.item.invLocation, 0)
     assert.equal((await command(owner, 21, 'save')).ok, true, 'an already open door remains savable after putting away its key')
     const saved = JSON.parse(await fs.readFile(path.join(context.dataPath, 'saves/local-checkpoint.json'), 'utf8'))
-    assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-v36')
+    assert.equal(saved.rulesVersion, RULES)
     assert.deepEqual(saved.doors.find(value => value.id === LOCKED_DOOR_ID), { id: LOCKED_DOOR_ID, open: true })
     assert.deepEqual(saved.ownership.owners.find(value => value.id === OWNER_ID).items, [])
     assert.deepEqual(saved.ownership.owners.find(value => value.id === KEY_BOX_ID).items, [{ id: KEY_ID, slot: 0 }])
@@ -959,7 +989,7 @@ test('reviewed locked container access requires a currently held Key for inspect
     assert.equal(context.server.ownership.items.get(PRIZE_ID).entity.item.parent, LOCKED_BOX_ID)
     assert.equal((await command(owner, 24, 'save')).ok, true, 'static eligibility preserves ownership after the authorizing key is put away')
     const saved = JSON.parse(await fs.readFile(path.join(context.dataPath, 'saves/local-checkpoint.json'), 'utf8'))
-    assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-v36')
+    assert.equal(saved.rulesVersion, RULES)
     assert.deepEqual(saved.ownership.owners.find(value => value.id === LOCKED_BOX_ID).items,
       [{ id: PRIZE_ID, slot: 0 }, { id: KEY_ID, slot: 1 }])
     assert.deepEqual(saved.ownership.owners.find(value => value.id === OWNER_ID).items, [])

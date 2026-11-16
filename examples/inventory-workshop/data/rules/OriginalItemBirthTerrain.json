@@ -1,0 +1,24 @@
+{
+  "format": "openarcanum-original-item-birth-terrain",
+  "version": 1,
+  "profile": "original-sec-tile-metadata-v1",
+  "tiles": [
+    {
+      "mapId": "Inventory workshop",
+      "location": [
+        3,
+        9
+      ],
+      "sector": {
+        "path": "source/pile-builder/0.sec",
+        "sha256": "b8bae28c8b2d27f5e9548dc02778275c2871a60e96fa21fa5586c4c6253e75a5",
+        "sourceEntry": "maps/workshop/0.sec"
+      },
+      "tileNames": {
+        "path": "source/pile-builder/tilename.mes",
+        "sha256": "26f946dd1aede427c685c52dc2b58f5f221544c529bef84339c8ead8fc3a5a26",
+        "sourceEntry": "art/ground/tilename.mes"
+      }
+    }
+  ]
+}

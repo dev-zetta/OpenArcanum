@@ -19,7 +19,7 @@ type Recipe = { id: number; sourceEntry: string; name: string; gold: { minimum: 
 let api: any
 before(async () => {
   const root = path.resolve(__dirname, '../../..'), { build } = await import('esbuild')
-  const built = await build({ stdin: { contents: "export {default as ScriptEngine} from './shared/scripting/ScriptEngine'; export * from './shared/scripting/ScriptApi'; export {default as OriginalStockRefresh,originalStockRectanglesOverlap} from './server/trade/OriginalStockRefresh';",
+  const built = await build({ stdin: { contents: "export {default as ScriptEngine} from './shared/scripting/ScriptEngine'; export * from './shared/scripting/ScriptApi'; export {default as OriginalStockRefresh,OriginalStockRefreshDue,originalStockRectanglesOverlap} from './server/trade/OriginalStockRefresh';",
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-original-stock-refresh.ts' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false })
   const compiled = new Module(__filename + '.bundle.cjs', module) as InstanceType<typeof Module> & { _compile(source: string, file: string): void }
@@ -46,7 +46,7 @@ function fixture(options: { seed?: number; randomProfile?: string; maxSteps?: nu
   let world: World = options.world ? structuredClone(options.world) : { holders: { stock: holder(), other: holder(), npc: holder('Npc'), npcZ: holder('Npc'), npcA: holder('Npc'), pc: holder('Pc'), odd: holder('Other') },
     items: {}, nextItem: 1, gold: {}, log: [] }
   const pending = new WeakMap<object, { candidate: World }>(), published: Log[] = [], observations: string[] = [], recipes = new Map<number, Recipe>([[5, options.recipe ?? recipe()]])
-  const settings = { nearby: ['npcZ', 'npcA'], viewport: rectangle(0, 0, 100, 100), spawnSeed: -123,
+  const settings = { nearby: ['npcZ', 'npcA'], viewport: rectangle(0, 0, 100, 100), regions: [] as Rect[], spawnSeed: -123,
     createFailures: new Set<number>(), transferFailures: new Set<number>(),
     removeHook: undefined as undefined | ((state: World, itemId: string, holderId: string, draft: Draft) => void),
     createHook: undefined as undefined | ((state: World, itemId: string, draft: Draft) => void),
@@ -73,8 +73,10 @@ function fixture(options: { seed?: number; randomProfile?: string; maxSteps?: nu
     containerFlags(id: string, draft: Draft) { observations.push(`flags:${id}`); return view(draft).holders[id]!.flags },
     isDead(id: string, draft: Draft) { observations.push(`dead:${id}`); return view(draft).holders[id]!.dead },
     pcAncestor(id: string, draft: Draft) { observations.push(`pc:${id}`); return view(draft).holders[id]!.pcAncestor },
-    objectRect8(id: string, draft: Draft) { observations.push(`rect8:${id}`); return view(draft).holders[id]!.rect },
-    itemViewport() { observations.push('viewport'); return settings.viewport },
+    visibility: { profile: 'original-item-viewport-v1',
+      objectRect8(id: string, draft: Draft) { observations.push(`rect8:${id}`); return view(draft).holders[id]!.rect },
+      itemViewport() { observations.push('viewport'); return settings.viewport },
+    },
     nearbyNpcsOrdered(id: string) { observations.push(`vicinity:${id}`); return settings.nearby },
     substituteInventory(id: string, draft: Draft) {
       observations.push(`substitute:${id}`); const state = view(draft), npc = state.holders[id], target = npc?.substitute && state.holders[npc.substitute]
@@ -142,6 +144,10 @@ function fixture(options: { seed?: number; randomProfile?: string; maxSteps?: nu
   const prepare = (action: (draft: Draft) => void) => engine.prepareDraft(action)
   const queue = (id = 'stock', delay = 0) => prepare(draft => { draft.enqueueHostEvent(event(id), delay) }).commit()
   return { engine, service, stockHost, scriptHost, settings, recipes, observations, published, stage, prepare, queue, addItem,
+    approvedVisibility() { stockHost.visibility = { profile: 'approved-interest-regions-v1',
+      objectRectangle(id: string, draft: Draft) { observations.push(`objectRectangle:${id}`); return view(draft).holders[id]!.rect },
+      interestRegions(id: string) { observations.push(`interestRegions:${id}`); return settings.regions },
+    } },
     world: () => world, snapshot: () => structuredClone(world), kinds: () => world.log.map(row => row.kind) }
 }
 
@@ -153,6 +159,21 @@ test('false source/type/null schedule gates preserve existing events and native 
     f.prepare(draft => { result = f.service.schedule(id, draft) }).commit()
     assert.equal(result, null, `${id} fails the native scheduling gate`); assert.deepEqual(f.engine.snapshot(), before); assert.deepEqual(f.snapshot(), world)
   }
+})
+
+test('narrow saved schedule/due host delegates generation without fake reset/create/equipment capabilities', () => {
+  const f = fixture(); f.world().holders.npcZ!.substitute = 'stock'; f.world().holders.npcZ!.source = 0
+  const host = Object.fromEntries(['multiplayer', 'holderType', 'inventorySource', 'containerFlags', 'isDead', 'pcAncestor', 'visibility',
+    'nearbyNpcsOrdered', 'substituteInventory'].map(key => [key, f.stockHost[key]]))
+  let generated = 0
+  const due = new api.OriginalStockRefreshDue(host, (id: string, draft: Draft) => { generated++; f.service.generate(id, draft) })
+  const queued = f.prepare(draft => { due.schedule('stock', draft) }); queued.commit()
+  assert.equal(f.engine.snapshot().scheduled.length, 1); assert.equal(generated, 0)
+  f.prepare(draft => { draft.cancelHostEvents('original-stock-refresh', 'stock'); due.dispatch(event(), draft) }).commit()
+  assert.equal(generated, 1); assert.deepEqual(f.kinds(), ['recipe']); assert.equal(f.engine.snapshot().scheduled.length, 0)
+  const before = f.engine.snapshot(), bad = new api.OriginalStockRefreshDue(host, () => Promise.reject(Error('owned async delegate')))
+  assert.throws(() => f.prepare(draft => bad.dispatch(event(), draft)), /synchronously/)
+  assert.deepEqual(f.engine.snapshot(), before)
 })
 
 test('schedule cancels every same-holder type22 event and draws once before multiplayer quartering', () => {
@@ -177,6 +198,113 @@ test('strict native rectangles defer visible stock and touching edges proceed wi
   }
   assert.equal(api.originalStockRectanglesOverlap(rectangle(0, 0, 0, 0), rectangle(-1, -1, 2, 2)), true, 'native comparisons add no positive-size prerequisite')
   assert.equal(api.originalStockRectanglesOverlap(rectangle(2147483640, 0, 20, 10), rectangle(2147483642, 0, 1, 10)), false, 'signed32 right edge wraps before comparison')
+})
+
+test('approved empty and disjoint regions allow the unchanged NPC-first due path without a native viewport', () => {
+  for (const regions of [[], [rectangle(0, 0, 100, 100)]]) {
+    const f = fixture(); f.approvedVisibility(); f.settings.regions = regions
+    f.world().holders.npcZ!.substitute = 'stock'; f.world().holders.npcZ!.source = 0
+    f.queue(); f.engine.prepareAdvance(0).commit()
+    assert.deepEqual(f.kinds(), ['recipe']); assert.deepEqual(f.engine.snapshot().scheduled, []); assert.equal(f.engine.snapshot().rng, 123)
+    assert.deepEqual(f.observations.filter(value => /^(objectRectangle|interestRegions):/.test(value)), ['objectRectangle:stock', 'interestRegions:stock'])
+    assert.ok(!f.observations.some(value => value === 'viewport' || value.startsWith('rect8:')), 'modern policy never calls native viewport capabilities')
+    assert.ok(f.observations.indexOf('source:npcZ') < f.observations.lastIndexOf('pose:stock'), 'source0 NPC due finishes before Container generation')
+  }
+})
+
+test('approved multiple or reordered regions reschedule visible stock without NPC or generation work', () => {
+  const cases = [[rectangle(0, 0, 100, 100), rectangle(190, 190, 30, 30)], [rectangle(190, 190, 30, 30), rectangle(0, 0, 100, 100)]]
+  const results: unknown[] = []
+  for (const regions of cases) {
+    const f = fixture({ recipe: recipe([[100, 12001]]) }); f.approvedVisibility(); f.settings.regions = regions; f.addItem('kept')
+    f.stockHost.nearbyNpcsOrdered = () => { throw Error('visible stock must not inspect NPCs') }
+    f.stockHost.isDead = () => { throw Error('visible stock must not inspect life') }
+    f.queue(); f.engine.prepareAdvance(0).commit()
+    assert.equal(f.engine.snapshot().scheduled.length, 1); assert.equal(f.engine.snapshot().rng, draw(123, 43200000, 86400000).seed)
+    assert.deepEqual(f.kinds(), []); assert.deepEqual(f.world().holders.stock!.inventory, ['kept']); assert.equal(f.world().items.kept!.destroyed, false)
+    assert.ok(!f.observations.some(value => /^(vicinity|dead|pc|inventory|pose|substitute):/.test(value)), 'visible policy stops before NPC and generation capabilities')
+    results.push(f.engine.snapshot())
+  }
+  assert.deepEqual(results[0], results[1], 'region encounter order does not affect visible scheduling or saved native RNG')
+})
+
+test('approved geometry uses ordinary positive fractional rectangles and does not wrap signed32 edges', () => {
+  for (const [object, region, visible] of [
+    [rectangle(200, 200, 10, 10), rectangle(210, 200, 10, 10), false],
+    [rectangle(0.25, 0.5, 1.25, 1.5), rectangle(1.5, 0.5, 1, 1), false],
+    [rectangle(0.25, 0.5, 1.25, 1.5), rectangle(1.499, 0.5, 1, 1), true],
+    [rectangle(2147483640, 0, 20, 10), rectangle(2147483642, 0, 1, 10), true],
+  ] as const) {
+    const f = fixture(); f.approvedVisibility(); f.world().holders.stock!.rect = { ...object }; f.settings.regions = [{ ...region }]
+    f.world().holders.npcZ!.substitute = 'stock'; f.world().holders.npcZ!.source = 0
+    f.queue(); f.engine.prepareAdvance(0).commit()
+    assert.equal(f.engine.snapshot().scheduled.length, visible ? 1 : 0); assert.deepEqual(f.kinds(), visible ? [] : ['recipe'])
+  }
+})
+
+test('every approved region is validated before an earlier visible intersection can schedule or publish', () => {
+  const invalid: unknown[] = [rectangle(0, 0, 0, 1), rectangle(0, 0, -1, 1), rectangle(NaN, 0), rectangle(0, Infinity),
+    rectangle(Number.MAX_SAFE_INTEGER, 0, 10, 10), null, 'not a rectangle']
+  for (const region of invalid) {
+    const f = fixture(); f.approvedVisibility(); f.settings.regions = [rectangle(190, 190, 30, 30), region as Rect]
+    f.queue(); const before = f.engine.snapshot(), world = f.snapshot(), reference = f.world()
+    f.stockHost.visibility.objectRectangle = (id: string, draft: Draft) => { f.stage(draft).gold.stock = 777; draft.random(1, 100); return f.world().holders[id]!.rect }
+    assert.throws(() => f.engine.prepareAdvance(0), /approved interest rectangle/)
+    assert.ok(f.world() === reference, 'invalid later region does not replace the host world')
+    assert.deepEqual(f.snapshot(), world); assert.deepEqual(f.engine.snapshot(), before); assert.deepEqual(f.published, [])
+  }
+  for (const regions of [new Array(1), Array.from({ length: 4097 }, () => rectangle()), {}]) {
+    const f = fixture(); f.approvedVisibility(); f.stockHost.visibility.interestRegions = () => regions
+    const before = f.engine.snapshot(); assert.throws(() => f.prepare(draft => f.service.due('stock', draft)), /approved interest regions/)
+    assert.deepEqual(f.engine.snapshot(), before); assert.deepEqual(f.kinds(), [])
+  }
+})
+
+test('invalid or async geometry faults poison the real draft and roll back earlier state, RNG and timers', async () => {
+  for (const profile of ['native', 'approved'] as const) for (const failure of ['invalid-object', 'async-object', 'async-regions'] as const) {
+    const f = fixture(); if (profile === 'approved') f.approvedVisibility()
+    f.queue('stock', 100); const before = f.engine.snapshot(), world = f.snapshot(), reference = f.world(); let caught = false
+    const objectName = profile === 'native' ? 'objectRect8' : 'objectRectangle', regionsName = profile === 'native' ? 'itemViewport' : 'interestRegions'
+    f.stockHost.visibility[objectName] = (_id: string, draft: Draft) => {
+      f.stage(draft).gold.stock = 888; draft.random(1, 100)
+      if (failure === 'invalid-object') return rectangle(NaN, 0)
+      if (failure === 'async-object') return Promise.reject(Error('authored async geometry'))
+      return rectangle()
+    }
+    if (failure === 'async-regions') f.stockHost.visibility[regionsName] = () => Promise.reject(Error('authored async regions'))
+    assert.throws(() => f.prepare(draft => {
+      draft.cancelHostEvents('original-stock-refresh', 'stock')
+      try { f.service.due('stock', draft) } catch { caught = true }
+    }), failure === 'invalid-object' ? /rectangle/ : /synchronously/)
+    await Promise.resolve()
+    assert.equal(caught, true); assert.ok(f.world() === reference, 'caught geometry failure cannot commit the authored staged world')
+    assert.deepEqual(f.snapshot(), world); assert.deepEqual(f.engine.snapshot(), before); assert.deepEqual(f.published, [])
+  }
+  const f = fixture(); f.approvedVisibility(); f.stockHost.visibility.profile = 'unreviewed-camera-policy'
+  assert.throws(() => f.prepare(draft => f.service.due('stock', draft)), /visibility capability/)
+  assert.deepEqual(f.kinds(), []); assert.deepEqual(f.published, [])
+})
+
+test('approved rectangle accessors cannot shrink the region list and hide an invalid later region', () => {
+  for (const target of ['region', 'object'] as const) {
+    const f = fixture(); f.approvedVisibility()
+    let reads = 0
+    const first = rectangle(190, 190, 30, 30), object = rectangle(200, 200), regions = [first, rectangle(NaN, 0)]
+    f.settings.regions = regions
+    const accessor = target === 'region' ? first : object
+    Object.defineProperty(accessor, 'x', { enumerable: true, configurable: true, get() { reads++; regions.length = 1; return 190 } })
+    f.queue(); const before = f.engine.snapshot(), reference = f.world(), world = f.snapshot()
+    f.stockHost.visibility.objectRectangle = (id: string, draft: Draft) => {
+      f.stage(draft).gold.stock = 999; draft.random(1, 100)
+      return target === 'object' ? object : f.world().holders[id]!.rect
+    }
+    assert.throws(() => f.engine.prepareAdvance(0), /approved interest rectangle data fields/)
+    assert.equal(reads, 0, 'rejected geometry never invokes the shrinking accessor')
+    assert.equal(regions.length, 2, 'invalid later region remains in the source array')
+    assert.ok(f.world() === reference, 'invalid geometry preserves the exact authored world')
+    assert.deepEqual(f.snapshot(), world)
+    assert.deepEqual(f.engine.snapshot(), before); assert.deepEqual(f.published, [])
+  }
 })
 
 test('the first matching dead NPC blocks later matches; accessor failures continue in encounter order', () => {
@@ -211,7 +339,8 @@ test('current source, NPC death/recursive-PC gates and independent-container byp
     f.engine.prepareAdvance(0).commit(); assert.deepEqual(f.kinds(), []); assert.deepEqual(f.engine.snapshot().scheduled, []); assert.deepEqual(f.world().holders.npc!.inventory, ['npc-old'])
   }
   const f = fixture(); f.world().holders.stock!.flags = 0x400; f.world().holders.stock!.rect = rectangle(1, 1)
-  for (const name of ['objectRect8', 'itemViewport', 'nearbyNpcsOrdered', 'substituteInventory']) f.stockHost[name] = () => { throw Error(`unexpected geometry${name}`) }
+  for (const name of ['objectRect8', 'itemViewport']) f.stockHost.visibility[name] = () => { throw Error(`unexpected geometry${name}`) }
+  for (const name of ['nearbyNpcsOrdered', 'substituteInventory']) f.stockHost[name] = () => { throw Error(`unexpected geometry${name}`) }
   f.queue(); f.engine.prepareAdvance(0).commit(); assert.deepEqual(f.kinds(), ['recipe']); assert.deepEqual(f.engine.snapshot().scheduled, [])
   const noMatch = fixture(); noMatch.queue(); noMatch.engine.prepareAdvance(0).commit(); assert.deepEqual(noMatch.kinds(), []); assert.deepEqual(noMatch.engine.snapshot().scheduled, [])
 })

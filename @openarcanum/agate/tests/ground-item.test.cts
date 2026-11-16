@@ -4,6 +4,7 @@ const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const os = require('node:os') as typeof import('node:os')
 const path = require('node:path') as typeof import('node:path')
 const Module = require('node:module') as typeof import('node:module')
+const { removeOwnedGroundOrder } = require('./fixtures/legacy-owned-ground.cts') as { removeOwnedGroundOrder: import('./fixtures/legacy-owned-ground.cts').RemoveOwnedGroundOrder }
 const { generate, MAP_ID, BOX_ID, TOKEN_ID, TOKEN_LABEL, DOOR_ID, LOCKED_DOOR_ID, KEY_BOX_ID, KEY_ID, LOCK_KEY_ID, LOCKED_BOX_ID, PRIZE_ID, PRIZE_LABEL, GROUND_ITEM_ID, GROUND_ITEM_LABEL } = require('../../../examples/inventory-workshop/generate.cts')
 const root = path.resolve(__dirname, '../../..')
 const source = path.join(root, '@openarcanum/agate/src')
@@ -34,6 +35,7 @@ async function fixture(t: import("node:test").TestContext, modify?) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'agate-ground-item-'))
   await generate(directory)
   const dataPath = path.join(directory, 'data'), checkpointPath = path.join(directory, 'checkpoint.json')
+  await removeOwnedGroundOrder(dataPath)
   const change = async (name, update) => {
     const filename = path.join(dataPath, name)
     const value = JSON.parse(await fs.readFile(filename, 'utf8'))
@@ -52,7 +54,7 @@ async function fixture(t: import("node:test").TestContext, modify?) {
     await server.loadWorld()
     const owner = { data: { joined: true, role: 'owner' } }
     let id = 0
-    const command = (type, extra = {}) => server.command(owner, { version: 7, id: ++id, actorId: '0', type, ...extra })
+    const command = (type, extra = {}) => server.command(owner, { version: 27, id: ++id, actorId: '0', type, ...extra })
     const finish = () => server.advanceMovement(performance.now() + 120000)
     const use = (targetId, complete = true) => {
       const ack = command('use', { targetId })
@@ -89,6 +91,66 @@ async function approachPickup(context) {
   return transferGround(context, 'pickup')
 }
 
+test('direct ground reference participant brackets final physical state and publishes only the committed transfer', async t => {
+  const {start} = await fixture(t), context = await start(), {server} = context
+  context.use(GROUND_ITEM_ID)
+  const entity = server.ownership.items.get(GROUND_ITEM_ID).entity, steps: string[] = []
+  let applied = false
+  const ownership = new engine.InventoryOwnership(server.map, server.player, {prepareGroundReferences() {
+    steps.push('prepare'); assert.equal(entity.ground, true); assert.equal(entity.item.parent, null)
+    return {preflightApply() {steps.push('preflight'); assert.equal(entity.ground, true)},
+      apply() {steps.push('apply'); assert.equal(entity.ground, false); assert.equal(entity.item.parent, server.player.sourcePath); applied = true},
+      preflightRollback() {steps.push('rollback-preflight')}, rollback() {steps.push('rollback'); applied = false},
+      publish() {steps.push('publish'); assert.equal(applied, true); assert.equal(entity.ground, false)},
+      discard() {steps.push('discard')}}
+  }})
+  const outcome = ownership.pickup(GROUND_ITEM_ID)
+  assert.equal(outcome.code, undefined); assert.equal(entity.ground, false)
+  assert.deepEqual(steps, ['prepare', 'preflight', 'apply', 'publish', 'discard'])
+})
+
+test('direct ground reference preparation, apply and late validation faults restore source state before returning failure', async t => {
+  for (const phase of ['prepare', 'preflight', 'apply', 'late'] as const) {
+    const {start} = await fixture(t), context = await start(), {server} = context
+    context.use(GROUND_ITEM_ID)
+    const entity = server.ownership.items.get(GROUND_ITEM_ID).entity, before = [entity.base.location.x, entity.base.location.y], steps: string[] = []
+    let referenceApplied = false, validationFaultInjected = false
+    const ownership = new engine.InventoryOwnership(server.map, server.player, {prepareGroundReferences() {
+      steps.push('prepare'); if (phase === 'prepare') throw Error('prepare references')
+      return {preflightApply() {steps.push('preflight'); if (phase === 'preflight') throw Error('preflight references')},
+        apply() {steps.push('apply'); assert.equal(entity.ground, false); if (phase === 'apply') throw Error('apply references'); referenceApplied = true},
+        preflightRollback() {steps.push('rollback-preflight'); assert.equal(entity.ground, false)},
+        rollback() {steps.push('rollback'); assert.equal(entity.ground, false); referenceApplied = false},
+        publish() {steps.push('publish')}, discard() {steps.push('discard')}}
+    }})
+    const validate = ownership.validateCurrent.bind(ownership)
+    ownership.validateCurrent = () => {if (phase === 'late' && referenceApplied && !validationFaultInjected) {
+      validationFaultInjected = true; throw Error('late final validation')
+    }
+      return validate()}
+    const outcome = ownership.pickup(GROUND_ITEM_ID)
+    assert.equal(outcome.code, 'INVENTORY_UNAVAILABLE'); assert.equal(entity.ground, true); assert.equal(entity.item.parent, null)
+    assert.deepEqual([entity.base.location.x, entity.base.location.y], before)
+    validate()
+    assert.equal(server.player.critter.inventory.some(row => row.id === GROUND_ITEM_ID), false)
+    assert.equal(steps.includes('publish'), false)
+    if (phase === 'late') assert.equal(steps.indexOf('rollback') > steps.indexOf('apply'), true)
+    if (phase !== 'prepare') assert.equal(steps.at(-1), 'discard')
+  }
+})
+
+test('ground reference publication faults preserve the completed transfer and still dispose its candidate', async t => {
+  const {start} = await fixture(t), context = await start(), {server} = context
+  context.use(GROUND_ITEM_ID)
+  const entity = server.ownership.items.get(GROUND_ITEM_ID).entity, steps: string[] = []
+  const ownership = new engine.InventoryOwnership(server.map, server.player, {prepareGroundReferences: () => ({
+    apply() {steps.push('apply')}, rollback() {steps.push('rollback')}, publish() {steps.push('publish'); throw Error('owned publication fault')},
+    discard() {steps.push('discard')}})})
+  const outcome = ownership.pickup(GROUND_ITEM_ID)
+  assert.equal(outcome.code, undefined); assert.equal(entity.ground, false); assert.equal(entity.item.parent, server.player.sourcePath)
+  assert.deepEqual(steps, ['apply', 'publish', 'discard'])
+})
+
 test('initial authored ground Generic is public, pickup is private and drop preserves identity, flags, metadata and tile registration', async t => {
   const { start } = await fixture(t)
   const context = await start(), { server, command } = context
@@ -123,8 +185,8 @@ test('initial authored ground Generic is public, pickup is private and drop pres
   assert.equal(prototype.groundTransferSupported, true)
   assert.equal(transferGround(context, 'pickup').ok, true)
   assert.equal(entity.ground, false)
-  assert.equal(server.map.getTile(...originalPosition).Generic[entity.id], entity)
-  assert.equal(server.map.getTile(...location).Generic[entity.id], undefined)
+  assert.equal(server.map.getTile(...originalPosition).Generic[entity.id], undefined)
+  assert.equal(server.map.getTile(...location).Generic[entity.id], entity)
   assert.deepEqual([...entity.base.flags], flags)
 })
 
@@ -153,7 +215,7 @@ test('ground commands validate strict intentions, revision, range, replay, pause
     assert.equal(transferGround(context, 'pickup', extra).code, 'INVALID_COMMAND')
   }
   assert.equal(server.command({ data: { joined: true, role: 'observer' } }, {
-    version: 7, id: 100, actorId: '0', type: 'pickup', targetId: GROUND_ITEM_ID, expectedRevision: server.revision,
+    version: 27, id: 100, actorId: '0', type: 'pickup', targetId: GROUND_ITEM_ID, expectedRevision: server.revision,
   }).code, 'FORBIDDEN')
   assert.equal(command('pause').ok, true)
   assert.equal(transferGround(context, 'pickup').code, 'PAUSED')
@@ -166,7 +228,7 @@ test('ground commands validate strict intentions, revision, range, replay, pause
   assert.equal(transferGround(context, 'pickup', { expectedRevision: stale }).code, 'STALE_REVISION')
   const picked = transferGround(context, 'pickup')
   assert.equal(picked.ok, true)
-  assert.equal(server.command(context.owner, { version: 7, id: picked.id, actorId: '0', type: 'pickup',
+  assert.equal(server.command(context.owner, { version: 27, id: picked.id, actorId: '0', type: 'pickup',
     targetId: GROUND_ITEM_ID, expectedRevision: server.revision }).code, 'REPLAYED_COMMAND')
   assert.equal(transferGround(context, 'pickup').code, 'UNKNOWN_TARGET')
   server.checkpointBusy = true
@@ -292,9 +354,10 @@ test('checkpoint schema8 restores ground/held/container ownership, visibility, c
   assert.equal(transferGround(first, 'drop').ok, true)
   assert.equal((await first.command('save')).ok, true)
   const bytes = await fs.readFile(checkpointPath, 'utf8'), saved = JSON.parse(bytes)
-  assert.equal(saved.version, 29)
-  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-v36')
-  assert.deepEqual(saved.ownership.items.find(row => row.id === GROUND_ITEM_ID), { id: GROUND_ITEM_ID, parent: null, groundLocation: [5, 5] })
+  assert.equal(saved.version, 71)
+  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-containers-ground-tile-sector-follower-terrain-scripts-townmaps-relocations-jump-points-object-lights-object-terrain-runtime-references-source-ground-order-light-population-townmap-notes-skill-purchases-script-health-recovery-potions-eye-candy-item-decay-canonical-resources-item-spell-goals-live-casting-cancellation-realtime-actions-source-spell-world-source-pc-idle-checkpoints-junk-pile-maintenance-ordinary-item-actions-native-dialogue-rewards-original-script-loops-actor-metadata-native-vicinity-source-npc-idle-checkpoints-scalar-null-selectors-talk-hooks-queued-actor-turns-shared-animation-scheduler-npc-run-checkpoints-npc-movement-registry-source-equipment-source-npc-recurring-agendas-native-npc-pickup-targets-original-apprentice-training-source-pc-resting-standalone-source-resources-source-pc-nonfatal-script-damage-active-native-npc-healing-checkpoints-authoritative-ammunition-defender-attack-payload-portal-frame-data-concurrent-tasks-use-object-move-near-source-npc-portal-approach-script-portal-toggle-item-use-request-source-locks-starting-clothing-native-placement-pc-corpse-expiry-v102')
+  assert.deepEqual(saved.ownership.items.find(row => row.id === GROUND_ITEM_ID), { id: GROUND_ITEM_ID, parent: null, groundLocation: [5, 5],
+    nativePose: {mapId: MAP_ID, location: [5, 5], offset: [0, 0]} })
   assert.equal(transferGround(first, 'pickup').ok, true)
   assert.equal((await first.command('load')).ok, true)
   assert.deepEqual(first.server.getSnapshot().groundItems, [groundRow([5, 5])])

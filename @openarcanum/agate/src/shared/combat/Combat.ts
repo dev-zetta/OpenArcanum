@@ -9,7 +9,15 @@ export interface CombatPublicActor {
   pose: CombatPose; action: CombatAction | null
 }
 export interface CombatPublicView { epoch: number; clockMs: number; actors: CombatPublicActor[] }
-export type CombatPrivateView = { supported: false } | {
+export interface CombatVitals { life: CombatLife; health: number; maxHealth: number; fatigue: number; maxFatigue: number }
+export interface NativeCombatPrivateView {
+  supported: true; backend: 'source-native'; actorId: string; busy: boolean; canCancel: boolean
+  phase: 'idle' | 'attacking' | 'busy'; outcome: 'ongoing' | 'defeat'
+  actor: CombatVitals & {id: string}
+  targets: {id: string; label: string; attackable: boolean; reason?: string; vitals: CombatVitals}[]
+}
+export type CombatPrivateView = { supported: false } | NativeCombatPrivateView | {
+  backend?: never
   supported: true; actorId: string; busy: boolean; canCancel: boolean; outcome: 'ongoing' | 'victory' | 'defeat'
   actor: CombatPublicActor; targets: { id: string; label: string; attackable: boolean; reason?: string }[]
 }
@@ -33,10 +41,10 @@ export interface CombatRules {
   readonly encounters: readonly CombatEncounterRule[]
 }
 export interface CombatActorState {
-  id: string; healthDamage: number; fatigueDamage: number; fatigueRecoveryAtMs: number | null
+  id: string
   stunUntilMs: number; knockdownUntilMs: number; hitUntilMs: number; action: CombatAction | null
 }
-export interface CombatState { version: 1; clockMs: number; rngState: number; nextActionId: number; actors: CombatActorState[]; completedEncounterIds: string[] }
+export interface CombatState { version: 2; clockMs: number; rngState: number; nextActionId: number; actors: CombatActorState[]; completedEncounterIds: string[] }
 export const COMBAT_GAME_TIME_SCALE = 8
 export const FATIGUE_RECOVERY_INTERVAL_MS = 80000
 export const COMBAT_WEAPONS = Object.freeze(['Unarmed', 'Sword', 'Axe', 'Mace', 'TwoHandedSword', 'Longsword', 'Dagger', 'Staff'] as const)

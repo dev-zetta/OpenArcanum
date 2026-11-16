@@ -51,7 +51,7 @@ function fixture() {
   const script = new Engine({ host: { getObject: id => {
     const item = current?.after.items.get(id) ?? state.items.get(id)
     return item ? { id, type: item.type, prototype: item.type === 'Gold' ? 9076 : 9007 } : ['pc', 'merchant'].includes(id) ? { id, type: id === 'pc' ? 'Pc' : 'Npc' } : null
-  }, isOff: () => false, prepareObjectWrites: () => ({ apply() {}, rollback() {} }), emitPresentation: value => messages.push(value.text),
+  }, isOff: () => false, prepareObjectWrites: () => ({ apply() {}, rollback() {} }), emitPresentation: value => { assert.ok(value.type === 'message'); messages.push(value.text) },
   finalizeDraft() { if (current) { current.fingerprint = encode(current.after); current.sealed = true } } },
   resolver: { contentIdentity: 'owned-merchant-opening', resolve: id => id === definition.id ? definition : undefined } })
   script.registerAttachment('stock-gold#21', { scriptId: definition.id })

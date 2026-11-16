@@ -94,6 +94,76 @@ corrected cursor alignment; Single Player and New Game clicks were verified.
 Check the resulting capture rather
 than treating successful input submission as proof of a game action.
 
+For relative-pointer games the private-display input tool also accepts bounded
+movement and a click without an absolute pointer warp:
+
+```sh
+node scripts/with-local-tmp.mts python3 scripts/oracle/oracle.py input --move-relative -10 160
+node scripts/with-local-tmp.mts python3 scripts/oracle/oracle.py input --click-current
+```
+
+Each movement is limited to ±800 horizontally and ±600 vertically. The options
+are mutually exclusive with key/absolute-click commands and require the same
+live, authenticated oracle session. The default `x11` backend uses xdotool.
+The first 2026-11-07 X11 attempt reached character selection but did not advance
+it reliably. Preserve that failed attempt when comparing later results.
+
+### Native input for the original software cursor
+
+Use `--backend win32` when the original's relative cursor does not follow X11
+pointer warps. Observe the frame, send a small relative movement, then inspect
+the cursor before clicking:
+
+```sh
+node scripts/with-local-tmp.mts python3 scripts/oracle/oracle.py input --backend win32 --key Escape
+node scripts/with-local-tmp.mts python3 scripts/oracle/oracle.py capture menu
+node scripts/with-local-tmp.mts python3 scripts/oracle/oracle.py input --backend win32 --move-relative 0 -70
+node scripts/with-local-tmp.mts python3 scripts/oracle/oracle.py capture hover
+node scripts/with-local-tmp.mts python3 scripts/oracle/oracle.py input --backend win32 --click-current
+```
+
+Relative deltas are input units, not screenshot pixels. Medium deltas moved the
+software cursor about twice as far in the observed Wine configuration. The
+example is not a universal calibration. Absolute `--click X Y` is rejected by
+this backend. Keys support letters, digits, F1–F12, arrows, Escape, Return, space
+and Tab; key chords are not supported. A supported key name does not imply that
+the current game screen binds it to an action.
+
+`scripts/oracle/win_input.py` generates a small owned PE64 helper without a
+native compiler. It joins the recorded `OpenArcanumOracle` Wine desktop and
+uses normal User32 input, without changing game memory or the supplied EXE.
+Its 40-byte x64 `INPUT` records follow Microsoft's
+[INPUT layout](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-input)
+and [SendInput contract](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput).
+The matching `Arcanum.exe` window must be foreground before an action starts.
+Clicks and keys always attempt their paired release, including when the press
+itself changes focus. Requests containing an unmatched press/release reject.
+
+Each request creates an exclusive directory in `local-tmp/scratch/oracle-input/`
+with `input.exe`, `result.bin`, `request.json` and a Wine log. The helper claims
+its result file with `CREATE_NEW` before sending input, so replaying that helper
+cannot inject it twice. The runner requires an actual native receipt: status0
+means every event was queued; status2 refuses a missing/nonforeground game
+window; status3 reports incomplete queue insertion. Router exit0 alone is not
+success. Timeouts and missing receipts require investigation before another
+action. Screenshots establish the observed game response separately.
+
+On 2026-11-07, native input advanced character selection, completed Virgil's
+introductory dialogue, recruited him and created a genuine F7 quicksave. The
+final paired-release helper then passed a clean restart, both movie skips,
+Single Player and Last Save, reaching the Crash Site with “Game Loaded
+Successfully.” A missing-window request returned status2 with `queued:false`.
+A temporary diagnostic `MouseWarpOverride` value was removed before the clean
+restart; native input requires no such override. The latest focused run passes
+23 Python oracle/input tests. This establishes reference input and save/reload;
+it does not establish a matched original-versus-engine Door interaction.
+
+Private evidence: `local-data/test-results/2026-11-07-npc-native-portal-wall3150-qa.json`,
+captures ending `portal-wall-final-single` and `portal-wall-final-gameplay`, and
+`local-tmp/scratch/npc-native-portal-wall-root-2026-11-07/live3152/`.
+The UI-created save is backed up separately under `oracle-save3147/` in that
+scratch root. Do not overwrite it when preparing the next comparison scene.
+
 The verified launch sequence reached the crash site with predefined character
 Merwin Tumblebrook and Virgil's opening dialogue. Captures are retained under
 `local-data/reference/oracle/captures/`; the local `smoke-report.json` records
@@ -228,3 +298,57 @@ for oracle_script in scripts/oracle/*.sh; do bash -n "$oracle_script" || break; 
 These checks complement real Wine execution, captured reference screens and
 Ghidra import/decompilation. They do not establish campaign compatibility or
 complete reverse-engineering coverage.
+
+## Shrouded Hills reference save, 2026-11-07
+
+The native Win32 input backend has now advanced the original game from the
+Crash Site to Shrouded Hills using normal gameplay. Town-map waypoints,
+encounters, altar/exit dialogue and world-map travel are witnessed. F7 reports
+Save completed in town beside the well with Virgil. At this stage the working
+copy's Last Save loaded Shrouded Hills; the later Temple save below is now
+current. No game-memory, executable or
+saved-pose edits were used.
+
+Three separately hashed four-file save stages remain private: the initial
+Merwin/Virgil save (`oracle-save3147`), the post-tutorial save (`oracle-exit3154`)
+and the town save (`oracle-town3154`). The latter two are under
+`local-tmp/scratch/npc-native-portal-arrival-root-2026-11-07/`; the initial stage
+is under the preceding `npc-native-portal-wall-root-2026-11-07/` directory.
+Preserve these baselines before making later normal in-game saves.
+
+The audit verifies 76 native input receipts against the current helper source,
+74 capture hashes,147 terminal UI receipts and all three save manifests. The
+session is stopped, both recorded Wine/Xvfb PIDs are absent, and no live session
+file remains. One Wine error-tagged line concerns the disabled winemenubuilder;
+the complete log is retained. This is a reusable reference setup, without a
+matched Door comparison or campaign-completeness claim.
+
+Private audit:
+`local-data/test-results/2026-11-07-npc-native-portal-arrival3160-oracle.json`.
+The final `verify-source` check passes for all 4,305 supplied original files.
+
+## Temple Door reference save, 2026-11-07
+
+Normal Win32 input loaded the preserved Shrouded Hills town save, cleared the
+town-map waypoint and walked to the church with Virgil. A capture identifies
+the hovered object as Temple Door. Clicking it entered the Temple interior;
+F7 reported Save completed both before entry and inside. The working copy's
+**current Last Save is the Temple interior**, not the earlier town scene.
+No game-memory, executable or saved-pose edits were used.
+
+The two new four-file save stages are preserved separately as
+`oracle-temple-before3176/` and `oracle-temple-interior3176/` under
+`local-tmp/scratch/npc-native-portal-approach-root-2026-11-07/`, each with a hashed
+manifest. Earlier tutorial and town baselines remain untouched. The session's
+logs and action stream are archived in `oracle-session3176/` alongside them.
+
+Audit3193 verifies 31 native input requests against the current helper, 29 capture
+hashes, 56 successful UI receipts and both save stages. One unsupported Home-key
+request was refused before native input. The session is stopped and its
+Wine/Xvfb processes have ended. One Wine error-tagged line concerns the disabled
+winemenubuilder; the full log is retained. This is a player/map-transition
+reference, separate from the server NPC ordinary-Door task. It establishes no
+matched NPC interaction, animation timing or pixel parity.
+
+Private audit:
+`local-data/test-results/2026-11-07-npc-native-portal-oracle3193.json`.

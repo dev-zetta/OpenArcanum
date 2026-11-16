@@ -75,3 +75,41 @@ test('ordinary offsets default to zero while invalid samples fail explicitly', (
   assert.throws(() => objectLightPosition({ base: { type: 'Wall' } }, {}), /directional samples/)
   assert.throws(() => objectLightPosition({ base: { type: 'Portal', location: [1, 2] } }, { meta: { side: 8 } }), /portal side/)
 })
+
+test('source Portal samples retain actual requested directions when the verified atlas stores only North', () => {
+  // Actual loose Source6 Portal documents: 19ad23ad,0188a744,08b9ecf2,8cbcc93a.
+  // Every descriptor has physical rotation0/stageNorth and omits legacy side.
+  const witnesses = [
+    {rawId: 0x33c80800, location: [84127, 90214], resource: 'Original/portal/in5f3au0', expected: {x: -243460, y: 3486810}},
+    {rawId: 0x30c01811, location: [84114, 90212], resource: 'Original/portal/shkf3au0', expected: {x: -243900, y: 3486530}},
+    {rawId: 0x30c02800, location: [84096, 90230], resource: 'Original/portal/shkf3au0', expected: {x: -245380, y: 3486530}},
+    {rawId: 0x30c03811, location: [84094, 90226], resource: 'Original/portal/shkf3au0', expected: {x: -245300, y: 3486390}}
+  ]
+  for (const row of witnesses) {
+    const visual = {type: 'Portal', artIdentityVersion: 1, resourcePath: row.resource, rawId: row.rawId, rotation: 0, stage: 'North'},
+      entity = {base: {type: 'Portal', location: row.location, offset: [200, 300]}, visual: {classes: {current: visual}}},
+      before = JSON.stringify(visual)
+    assert.deepEqual(objectLightPosition(entity, {meta: visual, iso: {isoX: -999, isoY: 999}}), row.expected)
+    assert.deepEqual(objectLightPosition(entity, {}), row.expected,'the live descriptor supplies source identity before sprite metadata exists')
+    assert.deepEqual(objectLightPosition(entity, {meta: {...visual, side: 0}}), row.expected,'legacy or physical side cannot replace original requested direction')
+    assert.equal(JSON.stringify(visual), before,'sampling must not rewrite source/current artwork metadata')
+  }
+})
+
+test('source Portal sampling rejects malformed source identity instead of falling back to legacy side', () => {
+  const entity = {base: {type: 'Portal', location: [1, 2]}},
+    visual = {type: 'Portal', artIdentityVersion: 1, resourcePath: 'Original/portal/shkf3au0', rawId: 0x30c01811, rotation: 0, side: 3}
+  for (const patch of [
+    {artIdentityVersion: 2}, {type: 'Wall'}, {resourcePath: undefined}, {resourcePath: 'Original/scenery/shkf3au0'},
+    {resourcePath: 'Original/portal/../shkf3au0'}, {rawId: undefined}, {rawId: -1}, {rawId: 0x100000000},
+    {rawId: 0x30c01811 + .5}, {rawId: NaN}, {rawId: 0x40c01811}
+  ]) assert.throws(() => objectLightPosition(entity, {meta: {...visual, ...patch}}), /portal source identity/)
+  assert.throws(() => objectLightPosition(entity, {meta: {rawId: visual.rawId, rotation: 0}}), /portal side/,'unmarked raw words grant no source descriptor fallback')
+})
+
+test('legacy Portal sampling preserves current-side fallback and strict invalid-side refusal', () => {
+  const entity = {base: {type: 'Portal', location: [87, 90]}, visual: {classes: {current: {side: 1}}}}
+  assert.deepEqual(objectLightPosition(entity, {}), {x: -100, y: 3530})
+  assert.deepEqual(objectLightPosition(entity, {meta: {side: 3}}), {x: -100, y: 3550})
+  for (const side of [-1, 8, 1.5, '1', NaN]) assert.throws(() => objectLightPosition(entity, {meta: {side}}), /portal side/)
+})

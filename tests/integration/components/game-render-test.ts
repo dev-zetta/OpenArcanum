@@ -1,8 +1,9 @@
+import {AUTHORITY_PROTOCOL_VERSION} from '../../../@openarcanum/agate/src/shared/AuthorityProtocol'
 import { creationChoices, parseCreationRules, previewCreation, creationIdentity, type CreationBuild } from '../../../@openarcanum/agate/src/shared/character/CharacterCreation'
 import perceptionManifest from '../../../examples/perception-workshop/module.json'
 import type { RenderingTestContext } from '@ember/test-helpers'
 import { guiStore, installRuntime, fixtureRequire } from '../../helpers/gui-types'
-import type { AGateRuntime, DesktopRequire, DesktopBridge } from '../../../app/types/runtime'
+import type { AGateRuntime, DesktopRequire, DesktopBridge, MerchantState, ConversationState } from '../../../app/types/runtime'
 import type { FixtureClient, FixtureItem, FixtureCharacter, FixtureAttribute, TargetAction, ItemAction, ClientAction, ArgsAction } from '../../helpers/game-client'
 import type GuiWidget from '../../../app/pods/components/gui-widget/component'
 import type { GuiSprite } from '../../../app/types/widgets'
@@ -20,7 +21,7 @@ module('Integration | Component | game-render', function(hooks) {
   let serverStops: number
   let startedIds: string[]
   let stoppedIds: string[]
-  const authoritySession: import('../../../app/types/runtime').LocalAuthoritySession = { url: 'http://127.0.0.1:1234', token: 'fixture', observerToken: 'fixture-observer', protocolVersion: 7, pid: 123, mapId: 'Bates Mansion Lev 2' }
+  const authoritySession: import('../../../app/types/runtime').LocalAuthoritySession = { url: 'http://127.0.0.1:1234', token: 'fixture', observerToken: 'fixture-observer', protocolVersion: AUTHORITY_PROTOCOL_VERSION, pid: 123, mapId: 'Bates Mansion Lev 2' }
 
   hooks.beforeEach(function() {
     previousRequireNode = globalThis.requireNode
@@ -625,7 +626,7 @@ module('Integration | Component | game-render', function(hooks) {
     await render(hbs`<GameRender />`)
     await click('[data-action="start-game"]')
     assert.dom('[data-container-panel]').exists()
-    assert.dom('[data-container-panel] label').hasText('Choose a container')
+    assert.dom('[data-container-panel] label').hasText('Choose a container or corpse')
     assert.dom('[data-container-panel]').doesNotIncludeText('Never display a public row')
     assert.dom('[data-container-items]').doesNotExist('contents are not inferred from public descriptors')
     await click('[data-action="inspect-container"]')
@@ -671,7 +672,7 @@ module('Integration | Component | game-render', function(hooks) {
     await render(hbs`<GameRender />`)
     await click('[data-action="start-game"]')
     await click('[data-action="inspect-container"]')
-    assert.dom('[data-container-items]').hasText('This container is empty.')
+    assert.dom('[data-container-items]').hasText('This inventory is empty.')
     assert.dom('[data-container-items] button').doesNotExist()
     assert.dom('[data-container-items] li').doesNotExist()
   })
@@ -717,6 +718,71 @@ module('Integration | Component | game-render', function(hooks) {
     return { ...fixture, item }
   }
 
+  test('newspaper Read uses its private self capability without a target-picker selection',async function(this:RenderingTestContext,assert){
+    const paper:FixtureItem={id:'owned-newspaper',slot:0,label:'Workshop newspaper',type:'Written',prototypeId:14084,use:{profile:'original-newspaper-use-v1',targetIds:['0']}}
+    const {client}=provideInventoryClient(async()=>{assert.ok(false,'reading does not take an item')},{items:[paper]})
+    client.inventoryState!.useTargets=[{id:'0',label:'You'},{id:'other',label:'Other target'}]
+    const calls:unknown[]=[];client.useInventoryItem=async(itemId,targetId)=>{calls.push([itemId,targetId])}
+    await render(hbs`<GameRender />`);await click('[data-action="start-game"]')
+    assert.dom('[data-action="read-inventory-item"]').hasText('Read');assert.dom('[data-action="use-inventory-item"]').doesNotExist()
+    await click('[data-action="read-inventory-item"]');assert.deepEqual(calls,[[paper.id,'0']])
+    client.events.emit('Player:InventoryUpdated',{...client.inventoryState,items:[{...paper,use:undefined}]});await settled()
+    assert.dom('[data-action="read-inventory-item"]').doesNotExist('Written type alone grants no Read capability')
+  })
+
+  test('technical manual Read targets the owner and technical expertise follows private updates',async function(this:RenderingTestContext,assert){
+    const manual:FixtureItem={id:'owned-manual',slot:0,label:'Owned technical manual',type:'Generic',prototypeId:15208,use:{profile:'original-manual-use-v1',targetIds:['0']}}
+    const {client}=provideInventoryClient(async()=>{assert.ok(false,'reading does not take an item')},{items:[manual]})
+    client.inventoryState!.useTargets=[{id:'0',label:'You'},{id:'other',label:'Other target'}]
+    client.inventoryState!.expertise={profile:'original-expertise-v1',values:[0,8,0,0,0,0,0,0]}
+    const calls:unknown[]=[];client.useInventoryItem=async(itemId,targetId)=>{calls.push([itemId,targetId])}
+    await render(hbs`<GameRender />`);await click('[data-action="start-game"]')
+    assert.dom('[data-action="read-inventory-item"]').hasText('Read')
+    assert.dom('[data-action="use-inventory-item"]').doesNotExist()
+    assert.dom('[data-technical-expertise] dt').exists({count:8})
+    assert.dom('[data-expertise-id="1"]').hasText('8')
+    assert.dom('[data-technical-expertise]').includesText('Chemistry')
+    await click('[data-action="read-inventory-item"]');assert.deepEqual(calls,[[manual.id,'0']])
+    client.events.emit('Player:InventoryUpdated',{...client.inventoryState,items:[],expertise:{profile:'original-expertise-v1',values:[0,0,0,0,0,0,0,0]}});await settled()
+    assert.dom('[data-expertise-id="1"]').hasText('0');assert.dom('[data-action="read-inventory-item"]').doesNotExist()
+  })
+
+  function schematicState(ready=true):import('../../../@openarcanum/agate/src/client/ClientSchematicTypes').SchematicState {
+    return {status:'ready',message:'Schematics loaded.',revision:5,view:{kind:'schematics',supported:true,rows:[{id:2000,label:'Healing Salve',description:'Combine these herbs.',kind:'learned',discipline:0,degree:1,supported:true,canCraft:ready,...(ready?{}:{reason:'Missing herbs.'}),components:[10,6].map((requiredExpertise,i)=>({label:'Herb '+i,hasItem:ready,discipline:0,requiredExpertise,expertise:10,hasExpertise:true})),product:'Healing Salve',quantity:5}]}}
+  }
+  test('schematics pane groups recipes and Combine waits for private readiness after the command',async function(this:RenderingTestContext,assert){
+    const {client}=provideInventoryClient(async()=>{}),calls:number[]=[];let finish!:()=>void
+    client.schematicState=schematicState();client.refreshSchematics=async()=>{}
+    client.craftSchematic=(id)=>{calls.push(id);return new Promise<void>(resolve=>{finish=()=>{client.events.emit('Player:SchematicsUpdated',schematicState(false));resolve()}})}
+    await render(hbs`<GameRender />`);await click('[data-action="start-game"]');await click('[data-schematic-discipline] summary')
+    assert.dom('[data-schematic-discipline] summary').hasText('Herbology')
+    assert.dom('[data-schematic-id="2000"]').includesText('Herb 0 · In inventory · Herbology expertise 10 / 10')
+    assert.dom('[data-schematic-id="2000"]').includesText('Creates Healing Salve × 5')
+    const recipe=document.querySelector<HTMLElement>('[data-schematic-id="2000"]')!,title=recipe.querySelector('h4')!,description=recipe.querySelector('p')!,components=recipe.querySelector('ul')!
+    assert.true(description.getBoundingClientRect().top>=title.getBoundingClientRect().bottom-1,'description follows the title vertically')
+    assert.true(components.getBoundingClientRect().top>=description.getBoundingClientRect().bottom-1,'requirements follow the description vertically')
+    assert.true(recipe.scrollWidth<=recipe.clientWidth+1,'recipe stays within the narrow inventory pane')
+    assert.true(description.scrollWidth<=description.clientWidth+1,'description wraps without horizontal overflow')
+    assert.dom('[data-action="combine-schematic"]').isNotDisabled()
+    await click('[data-action="combine-schematic"]');assert.deepEqual(calls,[2000])
+    assert.dom('[data-action="combine-schematic"]').isDisabled();assert.dom('[data-action="refresh-schematics"]').isDisabled()
+    finish();await settled();assert.dom('[data-schematic-reason]').hasText('Missing herbs.');assert.dom('[data-action="combine-schematic"]').isDisabled()
+  })
+  test('paused players can refresh schematics but cannot Combine or use stale readiness',async function(this:RenderingTestContext,assert){
+    const {client}=provideInventoryClient(async()=>{});let reads=0
+    client.schematicState=schematicState();client.refreshSchematics=async()=>{reads++;client.events.emit('Player:SchematicsUpdated',schematicState())};client.craftSchematic=async()=>{assert.ok(false,'paused Combine must not reach the engine')}
+    await render(hbs`<GameRender />`);await click('[data-action="start-game"]');client.events.emit('Player:PauseUpdated',{supported:true,paused:true,status:'completed',message:'Paused'});await settled()
+    assert.dom('[data-action="refresh-schematics"]').isNotDisabled();await click('[data-action="refresh-schematics"]');assert.strictEqual(reads,1)
+    assert.dom('[data-action="combine-schematic"]').isDisabled()
+    client.events.emit('Player:SchematicsUpdated',{status:'stale',view:null,message:'Refresh after inventory changed.'});await settled();assert.dom('[data-action="combine-schematic"]').doesNotExist()
+  })
+  test('found schematic Learn targets the owner and only the private capability supplies the action',async function(this:RenderingTestContext,assert){
+    const item:FixtureItem={id:'owned-schematic',slot:0,label:'Found schematic',type:'Written',prototypeId:14093,use:{profile:'original-schematic-use-v1',targetIds:['0']}}
+    const {client}=provideInventoryClient(async()=>{},{items:[item]}),calls:unknown[]=[];client.inventoryState!.useTargets=[{id:'0',label:'You'}];client.useInventoryItem=async(...args)=>{calls.push(args)}
+    await render(hbs`<GameRender />`);await click('[data-action="start-game"]');assert.dom('[data-action="read-inventory-item"]').hasText('Learn');await click('[data-action="read-inventory-item"]');assert.deepEqual(calls,[[item.id,'0']])
+    client.events.emit('Player:InventoryUpdated',{...client.inventoryState,items:[{...item,use:undefined}]});await settled();assert.dom('[data-action="read-inventory-item"]').doesNotExist()
+  })
+
   function providePutClient(put: ItemAction, take: ItemAction = async () => {}) {
     const ownedItem = { id: 'private-owned-item', slot: 0, label: 'Item <img src=x onerror=alert(1)>',
       type: 'Generic', prototypeId: 900003 }
@@ -754,6 +820,39 @@ module('Integration | Component | game-render', function(hooks) {
     }
   })
 
+
+  test('private ammunition shows all subtype names and zero one counts without granting item actions', async function(this: RenderingTestContext, assert) {
+    const label='Supply <img src=x onerror=alert(1)>',names=['Arrows','Bullets','Power cells','Fuel'],
+      rows=names.map((_,type)=>({id:'private-ammo-'+type,slot:type,label:type===0?label:'Supply',type:'Ammo',prototypeId:7058+type,quantity:type===0?0:type===1?1:34,
+        ammunition:{profile:'original-ammunition-v1' as const,type:type as 0|1|2|3}})),
+      {client}=provideInventoryClient(async()=>{assert.ok(false,'readonly Ammo must not Take')},{items:rows,canPut:true,put:async()=>{assert.ok(false,'readonly Ammo must not Put')}})
+    await render(hbs`<GameRender />`);await click('[data-action="start-game"]')
+    assert.dom('[data-inventory-items] li:first-child span').hasText(label+' × 0')
+    assert.dom('[data-inventory-items] li:nth-child(2) span').hasText('Supply × 1')
+    for(let index=0;index<4;index++)assert.dom('[data-inventory-items] li:nth-child('+(index+1)+') [data-item-ammunition]').hasText('— '+names[index])
+    assert.dom('[data-inventory-items] img').doesNotExist();assert.dom('[data-inventory-items]').doesNotIncludeText('private-ammo-0')
+    assert.dom('[data-inventory-items]').doesNotIncludeText('7058')
+    for(const action of ['drop-item','put-item','use-inventory-item','equip-item'])assert.dom('[data-inventory-items] [data-action="'+action+'"]').doesNotExist()
+    const update={...rows[0],quantity:1,ammunition:{profile:'original-ammunition-v1' as const,type:0 as 0|1|2|3}}
+    client.events.emit('Player:InventoryUpdated',{status:'ready',known:true,ownerId:'16086.json',items:[update],message:'Ammo updated.'})
+    update.ammunition.type=3;await settled()
+    assert.dom('[data-inventory-items] li span').hasText(label+' × 1')
+    assert.dom('[data-inventory-items] [data-item-ammunition]').hasText('— Arrows','the event is a detached subtype snapshot')
+    client.events.emit('Player:InventoryUpdated',{status:'ready',known:true,ownerId:'16086.json',items:[{...rows[3],quantity:0}],message:'Ammo updated.'})
+    await settled();assert.dom('[data-inventory-items] li span').hasText('Supply × 0');assert.dom('[data-inventory-items] [data-item-ammunition]').hasText('— Fuel')
+  })
+
+  test('private container ammunition is visible but never offers Take or Take All',async function(this:RenderingTestContext,assert){
+    const row={id:'stored-ammo',slot:0,label:'Stored arrows',type:'Ammo',prototypeId:7058,quantity:1,
+      ammunition:{profile:'original-ammunition-v1' as const,type:0 as const}},
+      {client}=provideInventoryClient(async()=>{assert.ok(false,'no Ammo transfer without a separate capability')})
+    await render(hbs`<GameRender />`);await click('[data-action="start-game"]')
+    client.events.emit('Player:InteractionUpdated',{targetId:'synthetic/container-a.json',kind:'container',status:'completed',message:'Container inspected.',
+      inspected:true,revision:5,canTake:true,canPut:true,items:[row]})
+    await settled();assert.dom('[data-container-items] li span').hasText('Stored arrows × 1')
+    assert.dom('[data-container-items] [data-item-ammunition]').hasText('— Arrows')
+    assert.dom('[data-action="take-item"]').doesNotExist();assert.dom('[data-action="take-all-items"]').doesNotExist()
+  })
   function provideTakeAllClient(takeAll: TargetAction, { known = true, contents = [
     { id: 'private-batch-a', slot: 3, label: 'Item A', type: 'Generic', prototypeId: 900003 },
     { id: 'private-batch-b', slot: 7, label: 'Item B', type: 'Generic', prototypeId: 900003 }
@@ -772,11 +871,11 @@ module('Integration | Component | game-render', function(hooks) {
 
   function provideGroundClient({ pickup = async () => {}, drop = async () => {}, known = true,
     items = [], groundItems = [{ id: 'visible-workshop-pebble', kind: 'ground', label: 'Workshop pebble',
-      type: 'Generic', prototypeId: 900007, location: [4, 7] }] }: { pickup?: TargetAction; drop?: TargetAction; known?: boolean; items?: Partial<FixtureItem>[]; groundItems?: FixtureItem[] } = {}) {
+      type: 'Generic', prototypeId: 900007, location: [4, 7] }] }: { pickup?: TargetAction; drop?: (client: FixtureClient, itemId: string, quantity?: number) => unknown; known?: boolean; items?: Partial<FixtureItem>[]; groundItems?: FixtureItem[] } = {}) {
     const fixture = provideInventoryClient(async () => {}, { known, items })
     fixture.client.authorityState.groundItems = groundItems
     fixture.client.pickupGroundItem = targetId => pickup(fixture.client, targetId)
-    fixture.client.dropItem = itemId => drop(fixture.client, itemId)
+    fixture.client.dropItem = (itemId, quantity) => drop(fixture.client, itemId, quantity)
     return { ...fixture, groundItems }
   }
 
@@ -858,6 +957,78 @@ module('Integration | Component | game-render', function(hooks) {
     assert.dom('[data-action="put-item"]').doesNotExist('Drop does not require selecting or inspecting a container')
   })
 
+  test('native Food interaction targets initialize the real pickup UI without entering the legacy ground roster', async function(this: RenderingTestContext, assert) {
+    const label = 'Healing <potion> & source', food: FixtureItem = {id: 'native/private-source-potion.json', label, type: 'Food', prototypeId: 10094, kind: 'ground', location: [4, 7]}
+    const calls: string[] = []
+    let complete!: (value?: unknown) => void
+    const {client} = provideGroundClient({groundItems: [], pickup: async (_replica, id) => {calls.push(id); return new Promise(resolve => {complete = resolve})}})
+    client.getGroundInteractionTargets = () => [food]
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    assert.dom('#ground-target option').exists({count: 1}); assert.dom('#ground-target option:checked').hasText(`${label} 1`)
+    assert.dom('[data-ground-panel] img').doesNotExist(); assert.dom('[data-ground-panel]').doesNotIncludeText(food.id)
+    assert.deepEqual(client.authorityState.groundItems, [], 'interaction metadata did not become a legacy render roster')
+    await click('[data-action="pickup-ground-item"]'); assert.deepEqual(calls, [food.id])
+    assert.dom('[data-inventory-items]').hasText('Your inventory is empty.', 'no optimistic ownership')
+    client.events.emit('World:GroundItemsUpdated', [])
+    client.events.emit('Player:InventoryUpdated', {status: 'ready', known: true, ownerId: '16086.json', items: [{id: food.id, slot: 3, label, type: 'Food', prototypeId: 10094, canDrop: true}], message: 'Item picked up.'})
+    complete(); await settled()
+    assert.dom('[data-action="drop-item"]').exists({count: 1}); assert.dom('[data-action="drop-item"]').hasAttribute('data-item-id', food.id)
+    assert.dom('[data-action="use-inventory-item"]').doesNotExist('Food and pickup do not manufacture Use capability')
+  })
+
+  test('Food Drop requires its own explicit private capability and waits for the authority', async function(this: RenderingTestContext, assert) {
+    const calls: string[] = [], label = 'Potion <label> & drop'
+    let complete!: (value?: unknown) => void
+    const {client} = provideGroundClient({groundItems: [], items: [{id: 'drop-food', slot: 0, label, type: 'Food', prototypeId: 10094, canDrop: true},
+      {id: 'no-drop-food', slot: 1, label: 'Unsupported Food', type: 'Food', prototypeId: 10094}], drop: async (_replica, id) => {calls.push(id); return new Promise(resolve => {complete = resolve})}})
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    assert.dom('[data-action="drop-item"]').exists({count: 1}); assert.dom('[data-action="drop-item"]').hasAttribute('data-item-id', 'drop-food')
+    await click('[data-action="drop-item"]'); assert.deepEqual(calls, ['drop-food'])
+    assert.dom('[data-inventory-items] li').exists({count: 2}); assert.dom('[data-action="drop-item"]').isDisabled()
+    client.events.emit('Player:InventoryUpdated', {status: 'ready', known: true, ownerId: '16086.json', items: [{id: 'no-drop-food', slot: 1, label: 'Unsupported Food', type: 'Food', prototypeId: 10094}], message: 'Item dropped.'})
+    complete(); await settled(); assert.dom('[data-action="drop-item"]').doesNotExist()
+  })
+
+  test('Gold Drop requires its private capability and waits for committed new-pile events', async function(this: RenderingTestContext, assert) {
+    const calls: string[] = [], label = 'Gold <label> & source'
+    let complete!: (value?: unknown) => void
+    const {client} = provideGroundClient({groundItems: [], items: [
+      {id: 'held-gold',slot:0,label,type:'Gold',prototypeId:9076,quantity:23,weight:0,canDrop:true},
+      {id: 'no-cap-gold',slot:1,label:'Unannounced Gold',type:'Gold',prototypeId:9076,quantity:8,weight:0}
+    ],drop: async (_replica,id)=>{calls.push(id);return new Promise(resolve=>{complete=resolve})}})
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    assert.dom('[data-action="drop-item"]').exists({count:1}); assert.dom('[data-action="drop-item"]').hasAttribute('data-item-id','held-gold')
+    assert.dom('[data-inventory-items] li:first-child span').hasText(`${label} × 23`)
+    assert.dom('[data-action="put-item"]').doesNotExist('Gold Drop grants no container transfer')
+    assert.dom('[data-gold-drop-amount]').exists({count:1});assert.dom('[data-gold-drop-amount]').hasValue('23')
+    assert.dom('[data-action="drop-gold-amount"]').isNotDisabled('the separate whole Drop remains available')
+    await click('[data-action="drop-item"]'); assert.deepEqual(calls,['held-gold'])
+    assert.dom('[data-action="drop-item"]').isDisabled(); assert.dom('[data-inventory-items] li').exists({count:2})
+    client.events.emit('World:GroundItemsUpdated',[{id:'new-ground-gold',kind:'ground',label,type:'Gold',prototypeId:9076,location:[4,7]}])
+    client.events.emit('Player:InventoryUpdated',{status:'ready',known:true,ownerId:'16086.json',items:[
+      {id:'no-cap-gold',slot:0,label:'Unannounced Gold',type:'Gold',prototypeId:9076,quantity:8,weight:0}],message:'Item dropped.'})
+    complete(); await settled()
+    assert.dom('[data-action="drop-item"]').doesNotExist();assert.dom('#ground-target option:checked').hasText(`${label} 1`)
+    assert.dom('[data-ground-panel]').doesNotIncludeText('new-ground-gold');assert.dom('[data-ground-panel] img').doesNotExist()
+  })
+
+  test('Gold amount controls reject invalid fractions and wait for the exact partial Drop outcome', async function(this: RenderingTestContext, assert) {
+    const calls: unknown[] = [];let complete!: (value?:unknown)=>void
+    const gold={id:'held-gold',slot:0,label:'Gold',type:'Gold',prototypeId:9076,quantity:23,weight:0,canDrop:true}
+    const {client}=provideGroundClient({groundItems:[],items:[gold],drop:async(_replica,id,quantity)=>{calls.push({id,quantity});return new Promise(resolve=>{complete=resolve})}})
+    await render(hbs`<GameRender />`);await click('[data-action="start-game"]')
+    assert.dom('[data-gold-drop-amount]').hasAttribute('min','1');assert.dom('[data-gold-drop-amount]').hasAttribute('max','23')
+    for(const amount of ['','0','24','1.5']){await fillIn('[data-gold-drop-amount]',amount);assert.dom('[data-action="drop-gold-amount"]').isDisabled()}
+    assert.deepEqual(calls,[]);await fillIn('[data-gold-drop-amount]','7')
+    await click('[data-action="drop-gold-amount"]');assert.deepEqual(calls,[{id:'held-gold',quantity:7}])
+    assert.dom('[data-gold-drop-amount]').isDisabled();assert.dom('[data-inventory-items] li span').hasText('Gold × 23','no optimistic debit')
+    client.events.emit('Player:InventoryUpdated',{status:'ready',known:true,ownerId:'16086.json',items:[{...gold,quantity:16}],message:'Item dropped.'})
+    complete();await settled();assert.dom('[data-inventory-items] li span').hasText('Gold × 16')
+    assert.dom('[data-action="drop-item"]').isDisabled('private ownership alone does not complete the ground action')
+    client.events.emit('Player:GroundUpdated',{action:'drop',status:'completed',message:'Item dropped.'});await settled()
+    assert.dom('[data-action="drop-item"]').isNotDisabled('whole Drop remains a separate action')
+  })
+
   test('Ground rejection is escaped and preserves verified floor and inventory rows', async function(this: RenderingTestContext, assert) {
     const message = 'Item moved. <img src=x onerror=alert(1)>'
     provideGroundClient({ pickup: async () => { throw new Error(message) } })
@@ -936,7 +1107,7 @@ module('Integration | Component | game-render', function(hooks) {
     assert.strictEqual(client.inventoryState!.items.length, 0, 'the view never mutates the client inventory')
     complete()
     await waitUntil(() => !this.element.querySelector('[data-action="take-item"]'))
-    assert.dom('[data-container-items]').hasText('This container is empty.')
+    assert.dom('[data-container-items]').hasText('This inventory is empty.')
     assert.dom('[data-inventory-items] li').hasText('Item <img src=x onerror=alert(1)>')
     assert.dom('[data-inventory-items] img').doesNotExist()
     assert.dom('[data-inventory-panel]').doesNotIncludeText('private-item-a')
@@ -992,7 +1163,7 @@ module('Integration | Component | game-render', function(hooks) {
       { kind: 'put', targetId: 'synthetic/container-a.json', itemId: key.id }
     ])
     assert.dom('[data-inventory-items] li span').hasText('Key', 'putting does not change ownership optimistically')
-    assert.dom('[data-container-items]').hasText('This container is empty.')
+    assert.dom('[data-container-items]').hasText('This inventory is empty.')
     completePut()
     await waitUntil(() => !this.element.querySelector('[data-action="put-item"]'))
     assert.dom('[data-inventory-items]').hasText('Your inventory is empty.')
@@ -1211,7 +1382,7 @@ module('Integration | Component | game-render', function(hooks) {
     assert.dom('[data-action="toggle-pause"]').isDisabled()
     assert.dom('[data-action="use-door"]').isDisabled()
     assert.dom('[data-inventory-items] li').exists({ count: 2 }, 'private rows do not change before the response')
-    assert.dom('[data-container-items]').hasText('This container is empty.')
+    assert.dom('[data-container-items]').hasText('This inventory is empty.')
     assert.strictEqual(client.inventoryState!.items.length, 2, 'the view never rewrites the client owner list')
     complete()
     await waitUntil(() => !this.element.querySelector('[data-action="put-item"]'))
@@ -1223,7 +1394,7 @@ module('Integration | Component | game-render', function(hooks) {
       { kind: 'put', targetId: 'synthetic/container-a.json', itemId: ownedItem.id },
       { kind: 'take', targetId: 'synthetic/container-a.json', itemId: ownedItem.id }
     ])
-    assert.dom('[data-container-items]').hasText('This container is empty.')
+    assert.dom('[data-container-items]').hasText('This inventory is empty.')
     assert.dom('[data-inventory-items] li').exists({ count: 2 })
     assert.dom('[data-action="put-item"]').isNotDisabled('the fresh returned inspection supports another Put')
     assert.dom('[data-inventory-panel]').doesNotIncludeText(ownedItem.id)
@@ -1357,7 +1528,7 @@ module('Integration | Component | game-render', function(hooks) {
     assert.strictEqual(client.inventoryState!.items.length, 0, 'the view does not grant ownership optimistically')
     complete()
     await waitUntil(() => !this.element.querySelector('[data-action="take-all-items"]'))
-    assert.dom('[data-container-items]').hasText('This container is empty.')
+    assert.dom('[data-container-items]').hasText('This inventory is empty.')
     assert.dom('[data-inventory-items] li').exists({ count: 2 })
     assert.dom('[data-inventory-items] li:nth-child(1) span').hasText('Item A')
     assert.dom('[data-inventory-items] li:nth-child(2) span').hasText('Item B')
@@ -1385,7 +1556,7 @@ module('Integration | Component | game-render', function(hooks) {
     await click('[data-action="take-all-items"]')
     assert.deepEqual(calls, ['synthetic/container-a.json'])
     assert.deepEqual(individualCalls, [], 'the server chooses the complete source set')
-    assert.dom('[data-container-items]').hasText('This container is empty.')
+    assert.dom('[data-container-items]').hasText('This inventory is empty.')
     assert.dom('[data-inventory-items] li:nth-child(1) span').hasText('Item')
     assert.dom('[data-inventory-items] li:nth-child(2) span').hasText('Key')
     assert.dom('[data-action="put-item"]').exists({ count: 2 })
@@ -1400,13 +1571,13 @@ module('Integration | Component | game-render', function(hooks) {
     }, { contents: [
       { id: 'batch-generic', slot: 0, label: 'Item', type: 'Generic', prototypeId: 900003 },
       { id: 'batch-key', slot: 1, label: 'Key', type: 'Key', prototypeId: 900005 },
-      { id: 'batch-gold', slot: 2, label: 'Gold', type: 'Gold', prototypeId: 900006 }
+      { id: 'batch-armor', slot: 2, label: 'Unadmitted armor', type: 'Armor', prototypeId: 900013 }
     ], items: [{ id: 'existing-safe', slot: 0, label: 'Existing item', type: 'Generic', prototypeId: 900003 }] })
     await render(hbs`<GameRender />`)
     await click('[data-action="start-game"]')
     await click('[data-action="inspect-container"]')
     assert.dom('[data-action="take-all-items"]').isNotDisabled('the server evaluates the whole batch')
-    assert.dom('[data-action="take-item"]').exists({ count: 2 }, 'simple items and keys are offered, while gold is unsupported')
+    assert.dom('[data-action="take-item"]').exists({ count: 2 }, 'simple items and keys are offered, while unadmitted armor is unsupported')
     await click('[data-action="take-all-items"]')
     assert.deepEqual(calls, ['synthetic/container-a.json'])
     assert.deepEqual(individualCalls, [], 'unsupported contents do not trigger a silent subset')
@@ -1516,7 +1687,7 @@ module('Integration | Component | game-render', function(hooks) {
 
   function provideConversationClient({ begin = async () => {}, reply = async () => {}, refresh = async () => {}, close,
     conversation = { status: 'closed', message: 'Choose a character to talk.' },
-    journal = { status: 'ready', message: 'Journal ready.', entries: [] }, known = true }: { begin?: TargetAction; reply?: TargetAction; refresh?: ClientAction; close?: ClientAction; conversation?: FixtureClient['conversationState']; journal?: FixtureClient['journalState']; known?: boolean } = {}) {
+    journal = { status: 'ready', message: 'Journal ready.', entries: [] }, known = true }: { begin?: TargetAction; reply?: TargetAction; refresh?: ClientAction; close?: ClientAction; conversation?: FixtureClient['conversationState'] & Partial<Pick<ConversationState, 'conversationId' | 'nodeId'>>; journal?: FixtureClient['journalState']; known?: boolean } = {}) {
     const fixture = provideGroundClient({ known })
     const target = { id: 'synthetic/workshop-guide.json', kind: 'conversation', label: 'Workshop guide',
       location: [9, 8], text: 'Never display public dialogue text', options: [{ id: 'untrusted', text: 'Never display public options' }] }
@@ -1530,6 +1701,280 @@ module('Integration | Component | game-render', function(hooks) {
       { status: 'closed', message: 'Conversation closed.' })
     return { ...fixture, target }
   }
+
+  function merchantView(): Extract<MerchantState, { status: 'ready' }> {
+    return { status: 'ready', targetId: 'synthetic/merchant.json', sessionId: `${'a'.repeat(32)}:1`, stockId: 'private-merchant-stock',
+      speaker: 'Merchant <em>owned</em>', revision: 5, message: 'Browse current stock.', merchantGold: 1143,
+      items: [
+        { id: 'private-merchant-food', type: 'Food', prototypeId: 10080, label: 'Food <img src=x onerror=alert(1)>', inventoryLocation: 20,
+          footprint: { columns: 2, rows: 2 }, identified: true,
+          inventoryArt: { rawId: 0x60001000, sourceEntry: 'private-source-inventory.art', sha256: 'b'.repeat(64), rotation: 0, frame: 0, width: 49, height: 33 } },
+        { id: 'private-merchant-ammo', type: 'Ammo', prototypeId: 7058, label: 'Owned arrows', inventoryLocation: 4,
+          footprint: { columns: 1, rows: 1 }, identified: true, quantity: 20,
+          inventoryArt: { rawId: 0x60001001, sourceEntry: 'private-source-arrows.art', sha256: 'c'.repeat(64), rotation: 0, frame: 0, width: 32, height: 32 } },
+      ] }
+  }
+
+  function provideMerchantClient({ merchant = merchantView(), close, buy, sell }: { merchant?: MerchantState | null; close?: ClientAction; buy?: TargetAction; sell?: TargetAction } = {}) {
+    const fixture = provideConversationClient()
+    const client = Object.assign(fixture.client, { merchantState: merchant,
+      closeMerchant: () => close ? close(fixture.client) : fixture.client.events.emit('Player:MerchantUpdated',
+        { status: 'closed', message: 'Merchant closed.', items: [] }),
+      buyMerchant: (offerId: string) => buy ? buy(fixture.client, offerId) : Promise.resolve(),
+      sellMerchant: (offerId: string) => sell ? sell(fixture.client, offerId) : Promise.resolve() })
+    return { ...fixture, client }
+  }
+
+  test('merchant browsing renders only private ordered stock and Gold, escapes labels and offers no purchase or drag controls', async function(this: RenderingTestContext, assert) {
+    const { client } = provideMerchantClient({ merchant: null })
+    Object.assign(client.authorityState, { merchant: { speaker: 'Never display public merchant text', merchantGold: 900001,
+      items: [{ label: 'Never display public merchant stock' }] } })
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    assert.dom('[data-merchant-panel]').doesNotExist('public metadata cannot open a private merchant panel')
+    const view = merchantView(); client.merchantState = view; client.events.emit('Player:MerchantUpdated', view)
+    await settled()
+    assert.dom('[data-merchant-content]').isFocused('private shop content receives keyboard focus in the scroll stack')
+    assert.dom('[data-merchant-panel]').includesText('Merchant <em>owned</em>')
+    assert.dom('[data-merchant-gold]').hasText('1143')
+    assert.dom('[data-merchant-items] tbody tr').exists({ count: 2 })
+    assert.dom('[data-merchant-items] tbody tr:first-child th').hasText('Food <img src=x onerror=alert(1)>', 'source order is preserved rather than sorting inventory locations')
+    assert.dom('[data-merchant-items] tbody tr:first-child td:nth-of-type(2)').hasText('1', 'an ordinary object occupies one source row')
+    assert.dom('[data-merchant-items] tbody tr:first-child td:nth-of-type(3)').hasText('2 × 2')
+    assert.dom('[data-merchant-items] tbody tr:first-child td:nth-of-type(4)').hasText('20')
+    assert.dom('[data-merchant-items] tbody tr:last-child th').hasText('Owned arrows')
+    assert.dom('[data-merchant-items] tbody tr:last-child td:nth-of-type(2)').hasText('20', 'intrinsic stack quantity comes from the private view')
+    assert.dom('[data-merchant-panel] img, [data-merchant-panel] em, [data-merchant-panel] input, [data-merchant-panel] select, [data-merchant-panel] [draggable]').doesNotExist()
+    assert.dom('[data-merchant-panel] button').exists({ count: 1 }, 'Close is the only merchant action')
+    assert.dom('[data-merchant-panel] [data-action="close-merchant"]').isNotDisabled()
+    for (const hidden of ['Never display public', 'private-merchant-stock', 'private-merchant-food', 'private-source-inventory.art', '10080', '900001', view.sessionId]) {
+      assert.dom('[data-merchant-panel]').doesNotIncludeText(hidden, 'capabilities and source proof metadata are not rendered as labels')
+    }
+    client.events.emit('Player:MerchantUpdated', { ...view, merchantGold: 0 })
+    await settled(); assert.dom('[data-merchant-gold]').hasText('0', 'zero Gold is displayed without inventing a fallback balance')
+  })
+
+  test('stale merchant stock clears immediately and Close remains available while paused, then waits for private confirmation', async function(this: RenderingTestContext, assert) {
+    let finish!: () => void, calls = 0
+    const { client } = provideMerchantClient({ close(replica) {
+      calls++
+      return new Promise<void>(resolve => { finish = () => {
+        replica.events.emit('Player:MerchantUpdated', { status: 'closed', message: 'Merchant closed.', items: [] }); resolve()
+      } })
+    } })
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    assert.dom('[data-merchant-items]').exists(); assert.dom('[data-merchant-gold]').hasText('1143')
+    const view = merchantView()
+    client.events.emit('Player:MerchantUpdated', { status: 'stale', targetId: view.targetId, sessionId: view.sessionId,
+      message: 'World changed. Close this merchant.', items: [] })
+    client.events.emit('Player:PauseUpdated', { status: 'ready', supported: true, paused: true, message: 'Game paused.' })
+    await settled()
+    assert.dom('[data-merchant-content], [data-merchant-items], [data-merchant-gold]').doesNotExist('stale rows, artwork facts and balance leave the panel together')
+    assert.dom('[data-merchant-status]').hasText('World changed. Close this merchant.')
+    assert.dom('[data-action="begin-conversation"]').isDisabled()
+    assert.dom('[data-action="close-merchant"]').isNotDisabled('closure is available even while the world is paused')
+    await click('[data-action="close-merchant"]')
+    assert.strictEqual(calls, 1); assert.dom('[data-merchant-panel]').hasAttribute('aria-busy', 'true')
+    assert.dom('[data-merchant-status]').hasText('Closing merchant…')
+    assert.dom('[data-action="close-merchant"]').isDisabled('the same lease cannot be closed concurrently')
+    assert.dom('[data-action="save-checkpoint"]').isDisabled()
+    finish(); await waitUntil(() => this.element.querySelector('[data-merchant-status]')?.textContent?.trim() === 'Merchant closed.')
+    assert.dom('[data-action="close-merchant"]').doesNotExist(); assert.dom('[data-merchant-content]').doesNotExist()
+    assert.strictEqual(calls, 1)
+  })
+
+  test('uncertain merchant closure never retries and teardown removes its listener before late private events or completion', async function(this: RenderingTestContext, assert) {
+    let fail!: (reason: unknown) => void, calls = 0
+    const { client, listeners } = provideMerchantClient({ close() {
+      calls++; return new Promise<void>((_resolve, reject) => { fail = reject })
+    } })
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    await click('[data-action="close-merchant"]'); fail(new Error('Merchant ACK timed out'))
+    await waitUntil(() => this.element.querySelector('[data-merchant-status]')?.textContent?.includes('Merchant ACK timed out'))
+    assert.strictEqual(calls, 1, 'a possibly committed close is never retried automatically')
+    assert.dom('[data-merchant-status]').hasAttribute('data-merchant-status', 'rejected')
+    assert.dom('[data-merchant-items], [data-merchant-gold]').doesNotExist()
+    assert.dom('[data-action="close-merchant"]').isNotDisabled('a manual close remains possible')
+    await click('[data-action="close-merchant"]'); assert.strictEqual(calls, 2)
+    await clearRender(); assert.strictEqual(listeners.get('Player:MerchantUpdated')!.size, 0)
+    client.events.emit('Player:MerchantUpdated', merchantView()); fail(new Error('Late merchant ACK'))
+    await Promise.resolve(); assert.dom('[data-merchant-panel]').doesNotExist()
+  })
+
+  test('runtime failure removes merchant subscriptions and its private stock as the map stops', async function(this: RenderingTestContext, assert) {
+    const { client, listeners } = provideMerchantClient()
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    assert.dom('[data-merchant-items]').exists()
+    client.events.emit('Game:Error', new Error('Merchant server disconnected'))
+    await waitUntil(() => !this.element.querySelector('[data-merchant-panel]'))
+    assert.strictEqual(listeners.get('Player:MerchantUpdated')!.size, 0)
+    assert.dom('[data-runtime-state]').hasAttribute('data-runtime-state', 'error')
+  })
+
+  function merchantOfferView(): Extract<MerchantState, { status: 'ready' }> {
+    return { ...merchantView(), pcGold: 400, offers: [{ offerId: 'd'.repeat(32), itemId: 'private-merchant-food', price: 24 }] }
+  }
+
+  test('merchant purchase controls display only private offers and wallet without inventing prices for other stock', async function(this: RenderingTestContext, assert) {
+    const { client } = provideMerchantClient({ merchant: merchantOfferView() })
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    assert.dom('[data-merchant-wallet]').hasText('400')
+    assert.dom('[data-merchant-items] tbody tr:first-child [data-merchant-price]').hasText('24')
+    assert.dom('[data-merchant-items] tbody tr:last-child [data-merchant-price]').hasText('—')
+    assert.dom('[data-action="buy-merchant"]').exists({ count: 1 }); assert.dom('[data-action="buy-merchant"]').isNotDisabled()
+    assert.dom('[data-action="buy-merchant"]').hasAttribute('aria-label', 'Buy Food <img src=x onerror=alert(1)>')
+    assert.dom('[data-merchant-panel]').doesNotIncludeText('d'.repeat(32), 'opaque offers are never shown as prices or labels')
+    assert.dom('[data-merchant-panel] img, [data-merchant-panel] [draggable], [data-merchant-panel] input').doesNotExist()
+    client.events.emit('Player:MerchantUpdated', { ...merchantOfferView(), pcGold: 0 })
+    await settled(); assert.dom('[data-merchant-wallet]').hasText('0')
+    client.events.emit('Player:MerchantUpdated', merchantView())
+    await settled(); assert.dom('[data-action="buy-merchant"], [data-merchant-wallet], [data-merchant-price]').doesNotExist('legacy private browse pages remain read only')
+  })
+
+  test('Buy submits the offered opaque ID once and waits for replacement private stock and balances', async function(this: RenderingTestContext, assert) {
+    let finish!: () => void; const calls: string[] = []
+    provideMerchantClient({ merchant: merchantOfferView(), buy(replica, offerId) {
+      calls.push(offerId)
+      return new Promise<void>(resolve => { finish = () => {
+        const view = merchantOfferView()
+        replica.events.emit('Player:MerchantUpdated', { ...view, sessionId: `${'a'.repeat(32)}:2`, offers: [],
+          items: view.items.filter(item => item.id !== 'private-merchant-food'), pcGold: 376, merchantGold: 1167, message: 'Purchase complete.' })
+        resolve()
+      } })
+    } })
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]'); await click('[data-action="buy-merchant"]')
+    assert.deepEqual(calls, ['d'.repeat(32)])
+    assert.dom('[data-merchant-panel]').hasAttribute('aria-busy', 'true'); assert.dom('[data-merchant-status]').hasText('Buying item…')
+    assert.dom('[data-merchant-items], [data-merchant-wallet], [data-merchant-gold], [data-action="buy-merchant"]').doesNotExist('pending submission cannot display speculative goods or balances')
+    assert.dom('[data-action="close-merchant"]').isDisabled(); assert.dom('[data-action="save-checkpoint"]').isDisabled()
+    finish(); await waitUntil(() => this.element.querySelector('[data-merchant-status]')?.textContent?.trim() === 'Purchase complete.')
+    assert.dom('[data-merchant-wallet]').hasText('376'); assert.dom('[data-merchant-gold]').hasText('1167')
+    assert.dom('[data-merchant-items] tbody tr').exists({ count: 1 }); assert.dom('[data-action="buy-merchant"]').doesNotExist()
+    assert.dom('[data-action="close-merchant"]').isNotDisabled(); assert.strictEqual(calls.length, 1)
+  })
+
+  test('a confirmed purchase rejection retains the valid private offer while pause prevents buying and still permits Close', async function(this: RenderingTestContext, assert) {
+    let calls = 0
+    const { client } = provideMerchantClient({ merchant: merchantOfferView(), buy(replica) {
+      calls++
+      replica.events.emit('Player:MerchantUpdated', { ...merchantOfferView(), message: 'Not enough room <em>owned</em>.' })
+      return Promise.reject(new Error('Not enough room <em>owned</em>.'))
+    } })
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]'); await click('[data-action="buy-merchant"]')
+    await waitUntil(() => this.element.querySelector('[data-merchant-status]')?.textContent?.includes('Not enough room'))
+    assert.dom('[data-merchant-status]').hasText('Not enough room <em>owned</em>.'); assert.dom('[data-merchant-panel] em').doesNotExist()
+    assert.dom('[data-merchant-wallet]').hasText('400'); assert.dom('[data-merchant-items] tbody tr').exists({ count: 2 })
+    assert.dom('[data-action="buy-merchant"]').isNotDisabled(); assert.strictEqual(calls, 1)
+    client.events.emit('Player:PauseUpdated', { status: 'ready', supported: true, paused: true, message: 'Game paused.' })
+    await settled(); assert.dom('[data-action="buy-merchant"]').isDisabled(); assert.dom('[data-action="close-merchant"]').isNotDisabled()
+    client.events.emit('Player:PauseUpdated', { status: 'ready', supported: true, paused: false, message: 'Game resumed.' })
+    await settled(); await click('[data-action="buy-merchant"]'); assert.strictEqual(calls, 2, 'a new attempt requires another deliberate click')
+  })
+
+  test('an uncertain Buy clears offers and teardown ignores a late successful private purchase without resubmitting', async function(this: RenderingTestContext, assert) {
+    let fail!: (reason: unknown) => void, calls = 0
+    const { client, listeners } = provideMerchantClient({ merchant: merchantOfferView(), buy() {
+      calls++; return new Promise<void>((_resolve, reject) => { fail = reject })
+    } })
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]'); await click('[data-action="buy-merchant"]')
+    fail(new Error('Purchase ACK timed out'))
+    await waitUntil(() => this.element.querySelector('[data-merchant-status]')?.textContent?.includes('Purchase ACK timed out'))
+    assert.strictEqual(calls, 1); assert.dom('[data-action="buy-merchant"], [data-merchant-items], [data-merchant-wallet], [data-merchant-gold]').doesNotExist()
+    assert.dom('[data-action="close-merchant"]').isNotDisabled()
+    await clearRender(); assert.strictEqual(listeners.get('Player:MerchantUpdated')!.size, 0)
+    client.events.emit('Player:MerchantUpdated', merchantOfferView()); await settled()
+    assert.dom('[data-merchant-panel]').doesNotExist(); assert.strictEqual(calls, 1)
+  })
+
+  function merchantSaleView(): Extract<MerchantState, { status: 'ready' }> {
+    const stock = merchantOfferView()
+    return { ...stock, merchantGold: 0, pcItems: [
+      { ...stock.items[0]!, id: 'private-pc-food', label: 'Your food <em>owned</em>' },
+      { ...stock.items[1]!, id: 'private-pc-arrows', label: 'Your arrows' },
+    ], sellOffers: [{ offerId: 'e'.repeat(32), itemId: 'private-pc-food', price: 0 }] }
+  }
+
+  test('merchant selling displays separate private PC rows and a valid zero-Gold offer without inventing other permissions', async function(this: RenderingTestContext, assert) {
+    const { client } = provideMerchantClient({ merchant: null })
+    Object.assign(client.authorityState, { merchant: { pcItems: [{ label: 'Never display public PC rows' }], sellOffers: [{ price: 900001 }] } })
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    assert.dom('[data-merchant-panel]').doesNotExist()
+    client.events.emit('Player:MerchantUpdated', merchantSaleView()); await settled()
+    assert.dom('[data-merchant-items] tbody tr').exists({ count: 2 })
+    assert.dom('[data-merchant-pc-items] tbody tr').exists({ count: 2 })
+    assert.dom('[data-merchant-pc-items] caption').hasText('Your items')
+    assert.dom('[data-merchant-pc-items] tbody tr:first-child th').hasText('Your food <em>owned</em>')
+    assert.dom('[data-merchant-pc-items] tbody tr:first-child [data-merchant-sale-price]').hasText('0')
+    assert.dom('[data-merchant-pc-items] tbody tr:last-child [data-merchant-sale-price]').hasText('—')
+    assert.dom('[data-action="sell-merchant"]').exists({ count: 1 }); assert.dom('[data-action="sell-merchant"]').isNotDisabled()
+    assert.dom('[data-action="sell-merchant"]').hasAttribute('aria-label', 'Sell Your food <em>owned</em>')
+    assert.dom('[data-merchant-gold]').hasText('0'); assert.dom('[data-merchant-wallet]').hasText('400')
+    assert.dom('[data-merchant-items]').doesNotIncludeText('Your food')
+    assert.dom('[data-merchant-pc-items]').doesNotIncludeText('Owned arrows')
+    assert.dom('[data-merchant-panel]').doesNotIncludeText('Never display public PC rows')
+    assert.dom('[data-merchant-panel]').doesNotIncludeText('e'.repeat(32))
+    assert.dom('[data-merchant-panel] em, [data-merchant-panel] [draggable], [data-merchant-panel] input').doesNotExist()
+    client.events.emit('Player:MerchantUpdated', merchantOfferView()); await settled()
+    assert.dom('[data-merchant-pc-items], [data-action="sell-merchant"]').doesNotExist('buy-only pages do not imply sale authority')
+  })
+
+  test('zero-price Sell submits only the opaque offer and waits for replacement owner and stock rows', async function(this: RenderingTestContext, assert) {
+    let finish!: () => void; const calls: string[] = []
+    provideMerchantClient({ merchant: merchantSaleView(), sell(replica, offerId) {
+      calls.push(offerId)
+      return new Promise<void>(resolve => { finish = () => {
+        const view = merchantSaleView(), sold = { ...view.pcItems![0]!, inventoryLocation: 40 }
+        replica.events.emit('Player:MerchantUpdated', { ...view, sessionId: `${'a'.repeat(32)}:2`, items: [...view.items, sold],
+          pcItems: view.pcItems!.slice(1), sellOffers: [], offers: [], message: 'Sale complete.' })
+        resolve()
+      } })
+    } })
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]'); await click('[data-action="sell-merchant"]')
+    assert.deepEqual(calls, ['e'.repeat(32)])
+    assert.dom('[data-merchant-panel]').hasAttribute('aria-busy', 'true'); assert.dom('[data-merchant-status]').hasText('Selling item…')
+    assert.dom('[data-merchant-items], [data-merchant-pc-items], [data-merchant-wallet], [data-merchant-gold], [data-action="buy-merchant"], [data-action="sell-merchant"]').doesNotExist()
+    assert.dom('[data-action="close-merchant"]').isDisabled(); assert.dom('[data-action="save-checkpoint"]').isDisabled()
+    finish(); await waitUntil(() => this.element.querySelector('[data-merchant-status]')?.textContent?.trim() === 'Sale complete.')
+    assert.dom('[data-merchant-items] tbody tr').exists({ count: 3 })
+    assert.dom('[data-merchant-items] tbody tr:last-child th').hasText('Your food <em>owned</em>')
+    assert.dom('[data-merchant-pc-items] tbody tr').exists({ count: 1 }); assert.dom('[data-merchant-pc-items]').doesNotIncludeText('Your food')
+    assert.dom('[data-merchant-wallet]').hasText('400'); assert.dom('[data-merchant-gold]').hasText('0')
+    assert.dom('[data-action="sell-merchant"]').doesNotExist(); assert.dom('[data-action="close-merchant"]').isNotDisabled()
+    assert.strictEqual(calls.length, 1)
+  })
+
+  test('confirmed sale rejection retains both private lists while pause prevents Buy and Sell but allows Close', async function(this: RenderingTestContext, assert) {
+    let calls = 0
+    const { client } = provideMerchantClient({ merchant: merchantSaleView(), sell(replica) {
+      calls++; replica.events.emit('Player:MerchantUpdated', { ...merchantSaleView(), message: 'Sale refused <em>owned</em>.' })
+      return Promise.reject(new Error('Sale refused <em>owned</em>.'))
+    } })
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]'); await click('[data-action="sell-merchant"]')
+    await waitUntil(() => this.element.querySelector('[data-merchant-status]')?.textContent?.includes('Sale refused'))
+    assert.dom('[data-merchant-status]').hasText('Sale refused <em>owned</em>.'); assert.dom('[data-merchant-panel] em').doesNotExist()
+    assert.dom('[data-merchant-items] tbody tr').exists({ count: 2 }); assert.dom('[data-merchant-pc-items] tbody tr').exists({ count: 2 })
+    assert.dom('[data-merchant-sale-price]').exists({ count: 2 }); assert.strictEqual(calls, 1)
+    client.events.emit('Player:PauseUpdated', { status: 'ready', supported: true, paused: true, message: 'Game paused.' })
+    await settled(); assert.dom('[data-action="sell-merchant"]').isDisabled(); assert.dom('[data-action="buy-merchant"]').isDisabled()
+    assert.dom('[data-action="close-merchant"]').isNotDisabled()
+    client.events.emit('Player:PauseUpdated', { status: 'ready', supported: true, paused: false, message: 'Game resumed.' })
+    await settled(); await click('[data-action="sell-merchant"]'); assert.strictEqual(calls, 2, 'retry requires another deliberate click')
+  })
+
+  test('uncertain zero-price Sell clears both private sides and teardown ignores late sale events without retrying', async function(this: RenderingTestContext, assert) {
+    let fail!: (reason: unknown) => void, calls = 0
+    const { client, listeners } = provideMerchantClient({ merchant: merchantSaleView(), sell() {
+      calls++; return new Promise<void>((_resolve, reject) => { fail = reject })
+    } })
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]'); await click('[data-action="sell-merchant"]')
+    fail(new Error('Sale ACK timed out'))
+    await waitUntil(() => this.element.querySelector('[data-merchant-status]')?.textContent?.includes('Sale ACK timed out'))
+    assert.strictEqual(calls, 1)
+    assert.dom('[data-action="buy-merchant"], [data-action="sell-merchant"], [data-merchant-items], [data-merchant-pc-items], [data-merchant-wallet], [data-merchant-gold]').doesNotExist()
+    assert.dom('[data-action="close-merchant"]').isNotDisabled()
+    await clearRender(); assert.strictEqual(listeners.get('Player:MerchantUpdated')!.size, 0)
+    client.events.emit('Player:MerchantUpdated', merchantSaleView()); await settled()
+    assert.dom('[data-merchant-panel]').doesNotExist(); assert.strictEqual(calls, 1)
+  })
 
   test('Close waits for its private confirmation, disables duplicate actions and preserves journal progress', async function(this: RenderingTestContext, assert) {
     let finish!: () => void, calls = 0
@@ -2011,6 +2456,118 @@ module('Integration | Component | game-render', function(hooks) {
     assert.dom('[data-action="refresh-character"]').isNotDisabled()
   })
 
+  const skillIds = ['bow', 'dodge', 'melee', 'throwing', 'backstab', 'pick-pocket', 'prowling', 'spot-trap',
+    'gambling', 'haggle', 'heal', 'persuasion', 'repair', 'firearms', 'pick-locks', 'disarm-traps'] as const
+  function skillView(): NonNullable<FixtureCharacter['skills']> {
+    return { profile: 'original-skill-points-v1', technologyPoints: 0, rows: skillIds.map((id, index) => ({
+      id, index, label: id === 'melee' ? 'Melee' : id, group: index >= 12 ? 'tech' as const : 'basic' as const,
+      points: 0, value: 0, keyStat: 'dexterity' as const, keyStatValue: 8, maximum: 20 as const, pointCost: 1 as const, canIncrease: true })) }
+  }
+  function provideSkillClient(purchase: ArgsAction = async () => {}) {
+    const fixture = provideAttributeClient()
+    fixture.client.characterState!.skills = skillView()
+    fixture.client.spendSkillPoint = (...args) => purchase(fixture.client, args)
+    return fixture
+  }
+
+  function disciplineView():NonNullable<FixtureCharacter['disciplines']>{
+    return {profile:'original-technical-disciplines-v1',rows:(['herbology','chemistry','electrical','explosives','gunsmithy','mechanical','smithy','therapeutics']as const).map((id,nativeId)=>({id,label:id,nativeId,degree:0,nextIntelligence:5,pointCost:1,canIncrease:true}))}
+  }
+  test('technical learning shows eight private degrees and waits for the acknowledged CP and expertise update',async function(this:RenderingTestContext,assert){
+    const {client}=provideSkillClient(),calls:string[]=[];let finish!:()=>void
+    client.characterState!.disciplines=disciplineView()
+    client.learnDiscipline=id=>{calls.push(id);return new Promise<void>(resolve=>{finish=()=>{
+      const original=disciplineView(),disciplines={...original,rows:original.rows.map(row=>row.id===id?{...row,degree:1,nextIntelligence:8}:row)}
+      client.events.emit('Player:CharacterUpdated',{...client.characterState,disciplines,unspentPoints:4,skills:{...skillView(),technologyPoints:1},message:'Chemistry learned.'});resolve()
+    }})}
+    await render(hbs`<GameRender />`);await click('[data-action="start-game"]')
+    assert.dom('[data-discipline-id]').exists({count:8});assert.dom('[data-discipline-id="chemistry"] [data-discipline-degree]').hasText('0')
+    await click('[data-discipline-id="chemistry"] [data-action="learn-discipline"]')
+    assert.deepEqual(calls,['chemistry']);assert.dom('[data-character-status]').hasText('Learning discipline…');assert.dom('[data-character-disciplines]').doesNotExist()
+    finish();await waitUntil(()=>!!this.element.querySelector('[data-character-disciplines]'))
+    assert.dom('[data-character-points]').hasText('4');assert.dom('[data-discipline-id="chemistry"] [data-discipline-degree]').hasText('1');assert.dom('[data-character-status]').hasText('Chemistry learned.')
+  })
+  test('technical learning obeys server gates and hides stale private degrees',async function(this:RenderingTestContext,assert){
+    const {client}=provideSkillClient(),original=disciplineView();let calls=0
+    client.characterState!.disciplines={...original,rows:original.rows.map(row=>({...row,degree:2,nextIntelligence:11,canIncrease:false,reason:'Intelligence is too low for the next degree.'}))}
+    client.learnDiscipline=()=>{calls++}
+    await render(hbs`<GameRender />`);await click('[data-action="start-game"]')
+    assert.dom('[data-discipline-id="chemistry"] [data-action="learn-discipline"]').isDisabled();assert.dom('[data-discipline-id="chemistry"]').includesText('Intelligence 11')
+    client.events.emit('Player:CharacterUpdated',{...client.characterState,status:'stale',supported:false,message:'Refresh progression.'})
+    await waitUntil(()=>!this.element.querySelector('[data-character-disciplines]'));assert.equal(calls,0)
+  })
+
+  test('skill purchases show sixteen private ranks and wait for the server without predicting CP or effective values', async function(this: RenderingTestContext, assert) {
+    const calls: unknown[] = []
+    let finish!: () => void
+    provideSkillClient((replica, args) => {
+      calls.push(args)
+      return new Promise<void>(resolve => { finish = () => {
+        const original = skillView(), skills = { ...original,
+          rows: original.rows.map(row => row.id === 'melee' ? { ...row, points: 1, value: 4 } : row) }
+        replica.events.emit('Player:CharacterUpdated', { ...replica.characterState, skills, unspentPoints: 4, message: 'Melee increased.' })
+        resolve()
+      } })
+    })
+    await render(hbs`<GameRender />`)
+    await click('[data-action="start-game"]')
+    assert.dom('[data-action="increase-skill"]').exists({ count: 16 })
+    assert.dom('[data-character-skill-id="melee"] [data-skill-points]').hasText('0')
+    assert.dom('[data-character-skill-id="firearms"]').hasAttribute('data-skill-group', 'tech')
+    assert.dom('[data-character-technology-points]').hasText('0')
+    await click('[data-skill-id="melee"]')
+    assert.deepEqual(calls, [['melee']], 'only a canonical skill ID reaches the client')
+    assert.dom('[data-character-status]').hasText('Increasing skill…')
+    assert.dom('[data-character-values]').doesNotExist()
+    assert.dom('[data-action="increase-skill"]').doesNotExist()
+    assert.dom('[data-action="increase-attribute"]').doesNotExist()
+    assert.dom('[data-action="save-checkpoint"]').isDisabled()
+    finish()
+    await waitUntil(() => !!this.element.querySelector('[data-skill-value]'))
+    assert.dom('[data-character-points]').hasText('4')
+    assert.dom('[data-character-skill-id="melee"] [data-skill-points]').hasText('1')
+    assert.dom('[data-character-skill-id="melee"] [data-skill-value]').hasText('4')
+    assert.dom('[data-attribute-id="strength"] [data-attribute-value]').hasText('8')
+    assert.deepEqual(calls, [['melee']], 'completion never resubmits the intention')
+  })
+
+  test('skills remain absent without an opted profile and server cap reasons are escaped and disabled', async function(this: RenderingTestContext, assert) {
+    const { client } = provideAttributeClient()
+    await render(hbs`<GameRender />`)
+    await click('[data-action="start-game"]')
+    assert.dom('[data-character-skills]').doesNotExist()
+    const reason = 'Raise Dexterity first. <img src=x onerror=alert(1)>'
+    const original = skillView(), skills = { ...original,
+      rows: original.rows.map(row => row.id === 'melee' ? { ...row, label: 'Melee <marker>', canIncrease: false, reason } : row) }
+    client.events.emit('Player:CharacterUpdated', { ...client.characterState, skills })
+    await waitUntil(() => !!this.element.querySelector('[data-character-skills]'))
+    assert.dom('[data-skill-id="melee"]').isDisabled()
+    assert.dom('[data-character-skill-id="melee"] [data-skill-reason]').hasText(reason)
+    assert.dom('[data-character-skills] img').doesNotExist()
+    client.events.emit('Player:PauseUpdated', { supported: true, paused: true, moving: false, status: 'completed', message: 'Paused.' })
+    await waitUntil(() => !!this.element.querySelector<HTMLButtonElement>('[data-skill-id="bow"]')?.disabled)
+    assert.dom('[data-skill-id="bow"]').isDisabled()
+    assert.dom('[data-action="refresh-character"]').isNotDisabled()
+  })
+
+  test('a lost skill acknowledgement preserves the verified recovery view and late results cannot revive a stopped panel', async function(this: RenderingTestContext, assert) {
+    const { client } = provideSkillClient(async replica => {
+      const original = skillView(), skills = { ...original,
+        rows: original.rows.map(row => row.id === 'melee' ? { ...row, points: 1, value: 4 } : row) }
+      replica.events.emit('Player:CharacterUpdated', { ...replica.characterState, skills, unspentPoints: 4, message: 'Current skills reloaded.' })
+      throw new Error('Purchase acknowledgement timed out')
+    })
+    await render(hbs`<GameRender />`)
+    await click('[data-action="start-game"]')
+    await click('[data-skill-id="melee"]')
+    assert.dom('[data-character-status]').hasAttribute('data-character-status', 'ready')
+    assert.dom('[data-character-status]').hasText('Current skills reloaded.')
+    assert.dom('[data-character-points]').hasText('4')
+    await clearRender()
+    client.events.emit('Player:CharacterUpdated', { ...client.characterState, skills: skillView(), unspentPoints: 5 })
+    assert.dom('[data-character-panel]').doesNotExist()
+  })
+
   function providePauseClient(action: (client: FixtureClient, paused: boolean) => unknown) {
     const fixture = provideContainerClient(async () => {})
     fixture.client.authorityState.pause = { supported: true, paused: false }
@@ -2384,6 +2941,23 @@ module('Integration | Component | game-render', function(hooks) {
     return fixture
   }
 
+  test('original combat controls use private vitals and phases without an owned timed action', async function(this: RenderingTestContext, assert) {
+    const {client}=provideCombatClient(),calls:string[]=[]
+    delete client.authorityState.combat
+    const native:import('../../../app/types/runtime').CombatState={kind:'combat',supported:true,backend:'source-native',actorId:'0',phase:'idle',busy:false,canCancel:false,outcome:'ongoing',
+      actor:{id:'0',life:'conscious',health:30,maxHealth:30,fatigue:30,maxFatigue:30},
+      targets:[{id:'original-opponent',label:'Original opponent',attackable:true,vitals:{life:'conscious',health:55,maxHealth:58,fatigue:50,maxFatigue:50}}],status:'ready',revision:4,message:'Choose a nearby opponent.'}
+    client.combatState=native
+    client.attackTarget=async target=>{calls.push(target);client.combatState={...native,phase:'attacking',busy:true,canCancel:true,targets:native.targets.map(row=>({...row,attackable:false}))};client.events.emit('Player:CombatUpdated',client.combatState)}
+    client.cancelAttack=async()=>{calls.push('cancel');client.combatState=native;client.events.emit('Player:CombatUpdated',native)}
+    await render(hbs`<GameRender />`);await click('[data-action="start-game"]')
+    assert.dom('[data-combat-health]').hasText('30');assert.dom('[data-combat-target-health]').hasText('55')
+    assert.dom('[data-action="attack-target"]').isNotDisabled();await click('[data-action="attack-target"]')
+    assert.deepEqual(calls,['original-opponent']);assert.dom('[data-action="attack-target"]').isDisabled();assert.dom('[data-action="cancel-attack"]').isNotDisabled()
+    assert.dom('[data-action="use-door"]').isDisabled('the original phase gates ordinary gameplay without a fabricated action clock')
+    await click('[data-action="cancel-attack"]');assert.deepEqual(calls,['original-opponent','cancel']);assert.dom('[data-action="attack-target"]').isNotDisabled()
+  })
+
   test('combat controls wait for validated owner views and keep checkpoint and pause available during an attack', async function(this: RenderingTestContext, assert) {
     const { client } = provideCombatClient(), calls: string[] = []
     let finish!: () => void
@@ -2399,7 +2973,7 @@ module('Integration | Component | game-render', function(hooks) {
     assert.deepEqual(calls, ['owned-opponent'])
     assert.dom('[data-action="attack-target"]').isDisabled()
     assert.dom('[data-combat-health]').hasText('25', 'requesting an attack never predicts damage')
-    if (!client.combatState?.supported) throw new Error('Expected supported fixture')
+    if (!client.combatState?.supported || client.combatState.backend==='source-native') throw new Error('Expected supported fixture')
     client.combatState = { ...client.combatState, busy: true, canCancel: true,
       actor: { ...client.combatState.actor, pose: 'Attack', action: { id: 1, targetId: 'owned-opponent', startedAtMs: 0, impactAtMs: 1000, endsAtMs: 2000, resolved: false } } }
     client.events.emit('Player:CombatUpdated', client.combatState); finish(); await clicking; await settled()
@@ -2416,7 +2990,7 @@ module('Integration | Component | game-render', function(hooks) {
     const { client } = provideCombatClient(); let loads = 0
     client.loadCheckpoint = async () => { loads++ }
     await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
-    if (!client.combatState?.supported) throw new Error('Expected supported fixture')
+    if (!client.combatState?.supported || client.combatState.backend==='source-native') throw new Error('Expected supported fixture')
     client.combatState = { ...client.combatState, outcome: 'defeat', actor: { ...client.combatState.actor, life: 'unconscious', pose: 'Unconscious', fatigue: -2 } }
     client.events.emit('Player:CombatUpdated', client.combatState); await settled()
     assert.dom('[data-player-defeated="unconscious"]').includesText('Wait for fatigue recovery')
@@ -2601,6 +3175,225 @@ module('Integration | Component | game-render', function(hooks) {
     assert.dom('[data-creation-trait="badReactionAdjustment"]').hasText('10'); assert.dom('[data-creation-skill="haggle"]').hasText('2')
   })
 
+  test('source Food Take and Put require an independent private capability and wait for both owner views', async function(this: RenderingTestContext, assert) {
+    const stored: FixtureItem = {id:'source-food-transfer',slot:6,label:'Potion <img src=x>',type:'Food',prototypeId:10125,weight:2,transfer:{profile:'original-potion-transfer-v1'}}
+    const held: FixtureItem = {...stored,slot:0,use:{profile:'original-potion-use-v1'},canDrop:true}
+    let takeDone!:()=>void,putDone!:()=>void;const calls:unknown[]=[]
+    const {client}=provideInventoryClient((replica,targetId,itemId)=>{calls.push(['take',targetId,itemId]);return new Promise<void>(resolve=>{takeDone=()=>{
+      replica.inventoryState={status:'ready',known:true,ownerId:'16086.json',items:[held],message:'Taken.',useTargets:[{id:'0',label:'You'}]}
+      replica.events.emit('Player:InventoryUpdated',replica.inventoryState)
+      replica.events.emit('Player:InteractionUpdated',{targetId,kind:'container',status:'completed',inspected:true,canTake:true,canPut:true,items:[],message:'Taken.'});resolve()
+    }})},{canPut:true,put(replica,targetId,itemId){calls.push(['put',targetId,itemId]);return new Promise<void>(resolve=>{putDone=()=>{
+      replica.inventoryState={status:'ready',known:true,ownerId:'16086.json',items:[],message:'Stored.'};replica.events.emit('Player:InventoryUpdated',replica.inventoryState)
+      replica.events.emit('Player:InteractionUpdated',{targetId,kind:'container',status:'completed',inspected:true,canTake:true,canPut:true,items:[{...stored,slot:0}],message:'Stored.'});resolve()
+    }})}})
+    client.useTarget=async targetId=>{client.events.emit('Player:InteractionUpdated',{targetId,kind:'container',status:'completed',inspected:true,canTake:true,canPut:true,items:[stored],message:'Source container.'})}
+    await render(hbs`<GameRender />`);await click('[data-action="start-game"]');await click('[data-action="inspect-container"]')
+    assert.dom('[data-action="take-item"]').exists({count:1});assert.dom('[data-action="take-all-items"]').doesNotExist('Food batch operation has no admitted service')
+    assert.dom('[data-container-items] img').doesNotExist()
+    const taking=click('[data-action="take-item"]');await waitUntil(()=>!!takeDone)
+    assert.dom('[data-container-items]').includesText(stored.label);assert.dom('[data-inventory-items]').hasText('Your inventory is empty.','Take does not predict consumption of the source')
+    takeDone();await taking;await settled()
+    assert.dom('[data-action="put-item"]').hasAttribute('data-item-id',stored.id);assert.dom('[data-action="drop-item"]').exists();assert.dom('[data-action="use-inventory-item"]').exists()
+    const putting=click('[data-action="put-item"]');await waitUntil(()=>!!putDone)
+    assert.dom('[data-inventory-items]').includesText(stored.label,'Put waits for the owner ACK');assert.dom('[data-container-items]').hasText('This inventory is empty.')
+    putDone();await putting;await settled()
+    assert.deepEqual(calls,[['take','synthetic/container-a.json',stored.id],['put','synthetic/container-a.json',stored.id]])
+    assert.dom('[data-inventory-items]').hasText('Your inventory is empty.');assert.dom('[data-action="take-item"]').exists();assert.dom('[data-action="take-all-items"]').doesNotExist()
+    assert.dom('[data-action="use-inventory-item"]').doesNotExist();assert.dom('[data-action="drop-item"]').doesNotExist()
+  })
+
+  test('Food type or Use alone never offers container transfer and private capability snapshots do not alias', async function(this: RenderingTestContext, assert) {
+    const admitted:FixtureItem={id:'admitted-food',slot:5,label:'Admitted potion',type:'Food',transfer:{profile:'original-potion-transfer-v1'}}
+    const unsupported:FixtureItem={id:'other-food',slot:7,label:'Other food',type:'Food',use:{profile:'original-potion-use-v1'},canDrop:true}
+    const generic:FixtureItem={id:'ordinary-transfer',slot:8,label:'Token',type:'Generic'}
+    const {client}=provideInventoryClient(async()=>{assert.ok(false,'no unrequested transfer')},{items:[unsupported],canPut:true})
+    const contents=[admitted,{...unsupported,use:undefined,canDrop:undefined},generic]
+    const view={targetId:'synthetic/container-a.json',kind:'container',status:'completed',inspected:true,canTake:true,canPut:true,items:contents,message:'Source rows.'}
+    client.useTarget=async()=>{client.events.emit('Player:InteractionUpdated',view)}
+    await render(hbs`<GameRender />`);await click('[data-action="start-game"]');await click('[data-action="inspect-container"]')
+    assert.dom('[data-action="take-item"]').exists({count:2});assert.dom('[data-action="take-item"][data-item-id="other-food"]').doesNotExist()
+    assert.dom('[data-action="put-item"]').doesNotExist('Use and Drop are independent from transfer');assert.dom('[data-action="take-all-items"]').doesNotExist()
+    Object.assign(admitted.transfer!,{profile:'withdrawn'});await settled()
+    assert.dom('[data-action="take-item"][data-item-id="admitted-food"]').exists('source mutation alone does not change the accepted snapshot')
+    client.events.emit('Player:InteractionUpdated',view);await settled()
+    assert.dom('[data-action="take-item"][data-item-id="admitted-food"]').doesNotExist('a new private view revokes the old capability')
+    assert.dom('[data-action="take-item"][data-item-id="ordinary-transfer"]').exists();assert.dom('[data-action="take-all-items"]').doesNotExist('any Food blocks a mixed batch')
+  })
+
+  test('a late Food transfer failure from an old script epoch cannot replace a new private container view', async function(this: RenderingTestContext, assert) {
+    const food:FixtureItem={id:'source-food',label:'Potion',type:'Food',transfer:{profile:'original-potion-transfer-v1'}}
+    let fail!:(error:Error)=>void
+    const {client}=provideInventoryClient(()=>new Promise<void>((_resolve,reject)=>{fail=reject}))
+    client.authorityState.scriptEpoch=1
+    client.useTarget=async targetId=>client.events.emit('Player:InteractionUpdated',{targetId,kind:'container',status:'completed',inspected:true,canTake:true,canPut:true,items:[food],message:'Old epoch.'})
+    await render(hbs`<GameRender />`);await click('[data-action="start-game"]');await click('[data-action="inspect-container"]')
+    const taking=click('[data-action="take-item"]');await waitUntil(()=>!!fail)
+    client.authorityState.scriptEpoch=2
+    client.events.emit('Player:InteractionUpdated',{targetId:'synthetic/container-a.json',kind:'container',status:'completed',inspected:true,canTake:true,canPut:true,items:[food],message:'New epoch contents.'})
+    fail(Error('Old transfer failed'));await taking;await settled()
+    assert.dom('[data-container-status]').hasText('New epoch contents.');assert.dom('[data-action="take-item"]').isNotDisabled()
+  })
+
+  test('held Use requires an explicit target and capability and waits for authoritative inventory updates', async function(this: RenderingTestContext, assert) {
+    const potion: FixtureItem = {id:'held-potion',label:'Potion <img src=x>',type:'Food',use:{profile:'original-potion-use-v1'}}
+    const unsupported: FixtureItem = {id:'other-food',label:'Other food',type:'Food'}
+    const {client}=provideInventoryClient(async()=>{}, {items:[potion,unsupported]})
+    client.inventoryState!.useTargets=[{id:'0',label:'You'},{id:'npc',label:'Unconscious <img src=x> friend'}]
+    let release!:()=>void;const calls:string[][]=[]
+    client.useInventoryItem=(itemId,targetId)=>{calls.push([itemId,targetId]);return new Promise<void>(resolve=>{release=resolve})}
+    await render(hbs`<GameRender />`);await click('[data-action="start-game"]')
+    assert.dom('[data-action="use-inventory-item"]').exists({count:1}).isDisabled('no implicit self target')
+    assert.dom('[data-inventory-items] img').doesNotExist();assert.dom('#item-use-target option').exists({count:3})
+    const target=document.querySelector<HTMLSelectElement>('#item-use-target')!;target.value='npc';await triggerEvent(target,'change')
+    assert.dom('[data-action="use-inventory-item"]').isNotDisabled()
+    const clicking=click('[data-action="use-inventory-item"]');await waitUntil(()=>!!release)
+    assert.deepEqual(calls,[['held-potion','npc']]);assert.dom('[data-action="use-inventory-item"]').isDisabled();assert.dom('#item-use-target').isDisabled()
+    assert.dom('[data-inventory-items]').includesText('Potion <img src=x>','click does not optimistically consume')
+    client.inventoryState!.items=[unsupported];client.events.emit('Player:InventoryUpdated',client.inventoryState);release();await clicking;await settled()
+    assert.dom('[data-action="use-inventory-item"]').doesNotExist();assert.dom('[data-inventory-items]').includesText('Other food')
+  })
+
+  test('held Use preserves full-skip inventory and renders escaped server errors without retry', async function(this: RenderingTestContext, assert) {
+    const potion: FixtureItem={id:'held-potion',label:'Potion',type:'Food',use:{profile:'original-potion-use-v1'}}
+    const {client}=provideInventoryClient(async()=>{}, {items:[potion]});client.inventoryState!.useTargets=[{id:'0',label:'You at full health'}]
+    let calls=0;client.useInventoryItem=async()=>{calls++;throw Error('Unsupported effect <img src=x>')}
+    await render(hbs`<GameRender />`);await click('[data-action="start-game"]')
+    const target=document.querySelector<HTMLSelectElement>('#item-use-target')!;target.value='0';await triggerEvent(target,'change')
+    await click('[data-action="use-inventory-item"]')
+    assert.strictEqual(calls,1);assert.dom('[data-inventory-items]').includesText('Potion');assert.dom('[data-inventory-status]').hasText('Unsupported effect <img src=x>')
+    assert.dom('[data-inventory-panel] img').doesNotExist();assert.dom('[data-action="use-inventory-item"]').isNotDisabled()
+  })
+
+  test('held Use copies mutable target views and clears a removed selection without retargeting', async function(this: RenderingTestContext, assert) {
+    const potion: FixtureItem={id:'held-potion',label:'Potion',type:'Food',use:{profile:'original-potion-use-v1'}}
+    const {client}=provideInventoryClient(async()=>{}, {items:[potion]});client.inventoryState!.useTargets=[{id:'0',label:'You'},{id:'npc',label:'Friend'}]
+    client.useInventoryItem=async()=>{assert.ok(false,'removed target cannot send an intention')}
+    await render(hbs`<GameRender />`);await click('[data-action="start-game"]')
+    const target=document.querySelector<HTMLSelectElement>('#item-use-target')!;target.value='npc';await triggerEvent(target,'change')
+    const source=client.inventoryState!.useTargets as {id:string;label:string}[];source[1]!.label='Renamed friend'
+    await settled();assert.dom('#item-use-target').includesText('Friend','source mutation alone does not rewrite the rendered view')
+    client.events.emit('Player:InventoryUpdated',client.inventoryState);await settled();assert.dom('#item-use-target').includesText('Renamed friend')
+    client.inventoryState!.useTargets=[{id:'0',label:'You'}];client.events.emit('Player:InventoryUpdated',client.inventoryState);await settled()
+    assert.strictEqual(target.value,'');assert.dom('[data-action="use-inventory-item"]').isDisabled('a removed target never becomes an implicit self use')
+  })
+
+  test('held Use teardown removes inventory listener and ignores late action failure', async function(this: RenderingTestContext, assert) {
+    const potion: FixtureItem={id:'held-potion',label:'Potion',type:'Food',use:{profile:'original-potion-use-v1'}}
+    const {client,listeners}=provideInventoryClient(async()=>{}, {items:[potion]});client.inventoryState!.useTargets=[{id:'npc',label:'Friend'}]
+    let reject!: (error:Error)=>void;client.useInventoryItem=()=>new Promise<void>((_resolve,no)=>{reject=no})
+    await render(hbs`<GameRender />`);await click('[data-action="start-game"]')
+    const target=document.querySelector<HTMLSelectElement>('#item-use-target')!;target.value='npc';await triggerEvent(target,'change')
+    const clicking=click('[data-action="use-inventory-item"]');await waitUntil(()=>!!reject)
+    await clearRender();assert.strictEqual(listeners.get('Player:InventoryUpdated')!.size,0)
+    reject(Error('late item failure'));await clicking;await settled();assert.dom('[data-inventory-panel]').doesNotExist()
+  })
+
+  test('item-spell Use restricts each row to its private target subset while potion targets remain unchanged', async function(this: RenderingTestContext, assert) {
+    const potion:FixtureItem={id:'potion',label:'Potion',type:'Food',use:{profile:'original-potion-use-v1'}}
+    const salve:FixtureItem={id:'item-spell',label:'Salve <img src=x>',type:'Food',use:{profile:'original-item-spell-use-v1',targetIds:['npc']}}
+    const empty:FixtureItem={id:'unavailable-spell',label:'No current targets',type:'Food',use:{profile:'original-item-spell-use-v1',targetIds:[]}}
+    const ordinary:FixtureItem={id:'same-food',label:'Food without Use',type:'Food',prototypeId:10079}
+    const {client}=provideInventoryClient(async()=>{}, {items:[potion,salve,empty,ordinary]})
+    client.inventoryState!.useTargets=[{id:'0',label:'You at full health'},{id:'npc',label:'Wounded <friend>'}]
+    let release!:()=>void;const calls:string[][]=[]
+    client.useInventoryItem=(itemId,targetId)=>{calls.push([itemId,targetId]);return new Promise<void>(resolve=>{release=resolve})}
+    await render(hbs`<GameRender />`);await click('[data-action="start-game"]')
+    assert.dom('[data-action="use-inventory-item"]').exists({count:3})
+    for (const id of ['potion','item-spell','unavailable-spell']) {
+      assert.dom(`[data-action="use-inventory-item"][data-item-id="${id}"]`).isDisabled('no implicit target')
+    }
+    assert.dom('[data-action="use-inventory-item"][data-item-id="same-food"]').doesNotExist()
+    const target=document.querySelector<HTMLSelectElement>('#item-use-target')!;target.value='0';await triggerEvent(target,'change')
+    assert.dom('[data-action="use-inventory-item"][data-item-id="potion"]').isNotDisabled()
+    assert.dom('[data-action="use-inventory-item"][data-item-id="item-spell"]').isDisabled()
+    target.value='npc';await triggerEvent(target,'change')
+    assert.dom('[data-action="use-inventory-item"][data-item-id="potion"]').isNotDisabled()
+    assert.dom('[data-action="use-inventory-item"][data-item-id="item-spell"]').isNotDisabled()
+    assert.dom('[data-action="use-inventory-item"][data-item-id="unavailable-spell"]').isDisabled()
+    assert.dom('[data-inventory-items] img').doesNotExist();assert.dom('#item-use-target').includesText('Wounded <friend>')
+    const clicking=click('[data-action="use-inventory-item"][data-item-id="item-spell"]');await waitUntil(()=>!!release)
+    assert.deepEqual(calls,[['item-spell','npc']]);assert.dom('#item-use-target').isDisabled()
+    assert.dom('[data-inventory-items]').includesText('Salve <img src=x>','no optimistic consumption')
+    client.inventoryState!.items=[potion,empty,ordinary];client.events.emit('Player:InventoryUpdated',client.inventoryState);release();await clicking;await settled()
+    assert.dom('[data-action="use-inventory-item"][data-item-id="item-spell"]').doesNotExist()
+    assert.dom('[data-action="use-inventory-item"][data-item-id="potion"]').isNotDisabled()
+  })
+
+  test('a selected item-spell target survives pending private refresh but only fresh row permission enables Use', async function(this: RenderingTestContext, assert) {
+    const salve: FixtureItem = {id: 'refresh-salve', label: 'Healing Salve', type: 'Food', use: {profile: 'original-item-spell-use-v1', targetIds: ['0']}}
+    const {client} = provideInventoryClient(async () => {}, {items: [salve]})
+    Object.assign(client.authorityState, {mapId: 'same-map', mapEpoch: 1, scriptEpoch: 2})
+    client.inventoryState!.useTargets = [{id: '0', label: 'You'}]
+    const ready = structuredClone(client.inventoryState!), calls: unknown[] = []
+    client.useInventoryItem = async (...args) => {calls.push(args)}
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    const target = document.querySelector<HTMLSelectElement>('#item-use-target')!; target.value = '0'; await triggerEvent(target, 'change')
+    assert.dom('[data-action="use-inventory-item"]').isNotDisabled()
+    for (const message of ['An owned item changed. Refreshing inventory…', 'Refreshing inventory…']) {
+      client.events.emit('Player:InventoryUpdated', {status: 'pending', known: false, items: [], message}); await settled()
+      assert.dom('[data-action="use-inventory-item"]').doesNotExist('the remembered target never authorizes stale inventory')
+    }
+    client.events.emit('Player:InventoryUpdated', ready); await settled()
+    assert.strictEqual(document.querySelector<HTMLSelectElement>('#item-use-target')!.value, '0', 'fresh same-world permission retains the actual user choice')
+    assert.dom('[data-action="use-inventory-item"]').isNotDisabled('the new authoritative row independently permits this target')
+    client.events.emit('Player:InventoryUpdated', {...ready, items: [{...salve, use: {profile: 'original-item-spell-use-v1', targetIds: []}}]}); await settled()
+    assert.strictEqual(document.querySelector<HTMLSelectElement>('#item-use-target')!.value, '0')
+    assert.dom('[data-action="use-inventory-item"]').isDisabled('retained global selection cannot bypass the fresh private target subset')
+    assert.deepEqual(calls, [], 'refreshes never invoke Use or select a fallback target')
+  })
+
+  test('removed targets, terminal views and world or owner changes clear an item-use choice across refresh', async function(this: RenderingTestContext, assert) {
+    const salve: FixtureItem = {id: 'selection-salve', label: 'Healing Salve', type: 'Food', use: {profile: 'original-item-spell-use-v1', targetIds: ['0']}}
+    const {client, listeners} = provideInventoryClient(async () => {}, {items: [salve]})
+    Object.assign(client.authorityState, {mapId: 'same-map', mapEpoch: 1, scriptEpoch: 2})
+    client.inventoryState!.useTargets = [{id: '0', label: 'You'}]
+    const ready = structuredClone(client.inventoryState!), calls: unknown[] = []
+    client.useInventoryItem = async (...args) => {calls.push(args)}
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    const choose = async () => {client.events.emit('Player:InventoryUpdated', ready); await settled(); const e = document.querySelector<HTMLSelectElement>('#item-use-target')!; e.value = '0'; await triggerEvent(e, 'change')}
+    const assertCleared = async (message: string) => {client.events.emit('Player:InventoryUpdated', ready); await settled(); assert.strictEqual(document.querySelector<HTMLSelectElement>('#item-use-target')!.value, '', message); assert.dom('[data-action="use-inventory-item"]').isDisabled()}
+    await choose(); client.events.emit('Player:InventoryUpdated', {status: 'pending', known: false, items: [], message: 'Refreshing'})
+    client.events.emit('Player:InventoryUpdated', {...ready, useTargets: []}); await settled(); await assertCleared('confirmed target removal revokes the choice')
+    for (const terminal of [{status: 'closed', known: false}, {status: 'rejected', known: false}, {status: 'ready', known: false}, null]) {
+      await choose(); client.events.emit('Player:InventoryUpdated', terminal && {...ready, ...terminal, items: [], message: 'Terminal view'}); await settled()
+      await assertCleared('terminal or unsupported data clears the choice')
+    }
+    for (const field of ['mapId', 'mapEpoch', 'scriptEpoch'] as const) {
+      await choose()
+      if (field === 'mapId') client.authorityState.mapId = 'other-map'
+      else client.authorityState[field] = (client.authorityState[field] || 0) + 1
+      client.events.emit('Player:InventoryUpdated', {status: 'pending', known: false, items: [], message: 'New world'})
+      await settled(); await assertCleared(field + ' change cannot restore a previous-world target')
+    }
+    await choose(); client.events.emit('Player:InventoryUpdated', {...ready, ownerId: 'different-owner'}); await settled(); await assertCleared('a different private owner clears the choice')
+    await choose(); const authority = client.authorityState; Reflect.deleteProperty(client, 'authorityState')
+    client.events.emit('Player:InventoryUpdated', {status: 'pending', known: false, items: [], message: 'Authority unavailable'}); await settled()
+    client.authorityState = authority; await assertCleared('an absent authority context cannot preserve a selection')
+    await clearRender(); assert.strictEqual(listeners.get('Player:InventoryUpdated')!.size, 0)
+    client.events.emit('Player:InventoryUpdated', ready); await settled()
+    assert.dom('[data-action="use-inventory-item"]').doesNotExist('session teardown cannot replay a target into the destroyed view')
+    assert.deepEqual(calls, [], 'all invalidation paths remain read-only')
+  })
+
+  test('item-spell target arrays are copied per view and a fresh subset revokes Use without selecting another target', async function(this: RenderingTestContext, assert) {
+    const targetIds=['npc'],salve:FixtureItem={id:'item-spell',label:'Salve',type:'Food',use:{profile:'original-item-spell-use-v1',targetIds}}
+    const {client}=provideInventoryClient(async()=>{}, {items:[salve]})
+    client.inventoryState!.useTargets=[{id:'0',label:'You'},{id:'npc',label:'Friend'}]
+    let calls=0;client.useInventoryItem=async()=>{calls++}
+    await render(hbs`<GameRender />`);await click('[data-action="start-game"]')
+    const target=document.querySelector<HTMLSelectElement>('#item-use-target')!;target.value='npc';await triggerEvent(target,'change')
+    assert.dom('[data-action="use-inventory-item"]').isNotDisabled()
+    targetIds[0]='0';await settled();assert.dom('[data-action="use-inventory-item"]').isNotDisabled('source mutation alone does not change the captured view')
+    client.events.emit('Player:InventoryUpdated',client.inventoryState);await settled()
+    assert.strictEqual(target.value,'npc','a global target remains selected while this row loses permission')
+    assert.dom('[data-action="use-inventory-item"]').isDisabled()
+    const disabledUse=document.querySelector<HTMLButtonElement>('[data-action="use-inventory-item"]')!
+    disabledUse.disabled=false;await triggerEvent(disabledUse,'click');await settled()
+    assert.strictEqual(calls,0,'the handler checks the same per-item permission even if the DOM is enabled')
+    target.value='0';await triggerEvent(target,'change');assert.dom('[data-action="use-inventory-item"]').isNotDisabled()
+  })
+
   test('creation locks pending controls and waits for accepted server identity before exposing gameplay', async function(this: RenderingTestContext, assert) {
     const { client } = provideCreationClient(); let finish!: () => void; let accepted: CreationBuild | undefined
     const original = client.createCharacter!
@@ -2627,6 +3420,28 @@ module('Integration | Component | game-render', function(hooks) {
     assert.dom('[data-action="use-door"]').doesNotExist()
   })
 
+  test('canonical resource readings render without combat permission and expire on teardown', async function(this: RenderingTestContext, assert) {
+    const {client, listeners} = provideInteractionClient(async () => {})
+    client.player = {id: '0'}
+    client.authorityState.conversationTargets = [{id: 'npc', label: 'Patient <img src=x>'}]
+    client.resourceState = {epoch: 1, clockMs: 0, sequence: 0, actors: [
+      {id: '0', hitPoints: 80, maxHitPoints: 100, fatiguePoints: 30, maxFatigue: 40, life: 'conscious', profile: 'original-pc64', healthSequence: 0, fatigueSequence: 0},
+      {id: 'npc', hitPoints: 55, maxHitPoints: 58, fatiguePoints: 50, maxFatigue: 50, life: 'conscious', profile: 'original-npc82-68', healthSequence: 0, fatigueSequence: 0},
+    ]}
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    assert.dom('[data-resources-panel]').exists(); assert.dom('[data-combat-panel]').doesNotExist()
+    assert.dom('[data-resource-health]').hasText('80'); assert.dom('[data-resource-max-health]').hasText('100')
+    assert.dom('[data-resource-other-health]').hasText('55'); assert.dom('[data-resources-panel] img').doesNotExist()
+    assert.dom('[data-resource-other-id="npc"]').includesText('Patient <img src=x>')
+    assert.dom('[data-action="attack-target"]').doesNotExist('resource visibility grants no combat action')
+    const updated = {...client.resourceState, sequence: 1, actors: client.resourceState.actors.map(row => row.id === 'npc' ? {...row, hitPoints: 58, healthSequence: 1} : row)}
+    client.events.emit('Player:ResourcesUpdated', updated); await settled()
+    assert.dom('[data-resource-other-health]').hasText('58')
+    const callback = [...listeners.get('Player:ResourcesUpdated')!][0]!
+    await clearRender(); assert.strictEqual(listeners.get('Player:ResourcesUpdated')!.size, 0)
+    callback(updated); await settled(); assert.dom('[data-resources-panel]').doesNotExist()
+  })
+
   test('creation allows loading a saved identity and removes all listeners on teardown', async function(this: RenderingTestContext, assert) {
     const { client, listeners, rules } = provideCreationClient(); let loads = 0
     client.loadCheckpoint = async () => {
@@ -2643,6 +3458,302 @@ module('Integration | Component | game-render', function(hooks) {
     const callback = [...listeners.get('Player:CreationUpdated')!][0]!
     await clearRender(); assert.strictEqual(listeners.get('Player:CreationUpdated')!.size, 0)
     callback({ ...client.creationState, required: true, identity: null }); await settled(); assert.dom('[data-creation-panel]').doesNotExist()
+  })
+
+
+  test('movement preference is hidden for legacy sessions and never invents an unavailable Run action', async function(this: RenderingTestContext, assert) {
+    provideInteractionClient(async()=>{})
+    await render(hbs`<GameRender />`);await click('[data-action="start-game"]')
+    assert.dom('[data-movement-mode-panel]').doesNotExist()
+    assert.dom('[data-runtime-state]').hasAttribute('data-runtime-state','running')
+  })
+
+  test('real movement selector updates subsequent-Move preference and keeps active or paused controls disabled', async function(this: RenderingTestContext, assert) {
+    const {client,listeners}=provideInteractionClient(async()=>{}),calls:string[]=[]
+    const selected=Object.assign(client,{movementModeState:{modes:['walk','run'] as const,selected:'walk' as 'walk'|'run'},setMovementMode(mode:'walk'|'run'){
+      calls.push(mode);this.movementModeState={modes:['walk','run'],selected:mode};client.events.emit('Player:MovementModeUpdated',this.movementModeState)
+    }})
+    client.authorityState.pause={supported:true,paused:false,moving:false}
+    await render(hbs`<GameRender />`);await click('[data-action="start-game"]')
+    assert.dom('#movement-mode').isNotDisabled().hasValue('walk');assert.deepEqual(calls,[],'start never changes request preference')
+    const choice=this.element.querySelector<HTMLSelectElement>('#movement-mode')!
+    assert.strictEqual(choice.closest('[data-pause-panel]')!==null,true,'movement choice belongs to the visible interactive Local game panel')
+    assert.strictEqual(getComputedStyle(choice).pointerEvents,'auto','the real choice must accept native pointer input rather than inherit the canvas wrapper refusal')
+    choice.value='run';await triggerEvent(choice,'change');assert.deepEqual(calls,['run']);assert.strictEqual(selected.movementModeState.selected,'run')
+    client.events.emit('Player:PauseUpdated',{supported:true,paused:false,moving:true,status:'idle'});await settled();assert.dom('#movement-mode').isDisabled()
+    choice.disabled=false;choice.value='walk';await triggerEvent(choice,'change');assert.deepEqual(calls,['run'],'handler retains moving guard after DOM tampering');choice.disabled=true
+    client.events.emit('Player:PauseUpdated',{supported:true,paused:true,moving:false,status:'idle'});await settled();assert.dom('#movement-mode').isDisabled()
+    choice.disabled=false;await triggerEvent(choice,'change');assert.deepEqual(calls,['run'],'paused state cannot change preference');choice.disabled=true
+    client.events.emit('Player:PauseUpdated',{supported:true,paused:false,moving:false,status:'idle'});await settled();assert.dom('#movement-mode').isNotDisabled()
+    choice.value='walk';await triggerEvent(choice,'change');assert.deepEqual(calls,['run','walk']);assert.dom('#movement-mode').hasValue('walk')
+    client.events.emit('Player:PauseUpdated',{supported:false,paused:false,moving:false,status:'idle'});await settled()
+    assert.dom('#movement-mode').isNotDisabled('Run capability remains usable when a host disables Pause')
+    assert.dom('[data-action="toggle-pause"]').doesNotExist('Run capability does not invent a Pause capability')
+    const callback=[...listeners.get('Player:MovementModeUpdated')!][0]!;await clearRender();assert.strictEqual(listeners.get('Player:MovementModeUpdated')!.size,0)
+    callback({modes:['walk','run'],selected:'run'});await settled();assert.dom('[data-movement-mode-panel]').doesNotExist()
+  })
+
+
+  test('action panels collapse without commands and restore mounted selection details and keyboard disclosure', async function(this: RenderingTestContext, assert) {
+    const calls: string[] = []
+    const {client} = provideMerchantClient({merchant: null, close: async () => {calls.push('close-merchant')}})
+    client.useTarget = async () => {calls.push('use')}
+    client.refreshJournal = async () => {calls.push('journal')}
+    client.saveCheckpoint = async () => {calls.push('save')}
+    const authority = client.authorityState, sourceDoors = JSON.stringify(authority.doors)
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    const stack = this.element.querySelector<HTMLElement>('[data-interaction-stack]')!
+    const button = this.element.querySelector<HTMLButtonElement>('[data-action="toggle-interaction-panels"]')!
+    const selection = this.element.querySelector<HTMLSelectElement>('#door-target')!
+    const details = this.element.querySelector<HTMLDetailsElement>('[data-journal-entries]')!
+    selection.value = 'synthetic/door-b.json'; await triggerEvent(selection, 'change')
+    details.open = true; stack.scrollTop = 20; const scrollTop = stack.scrollTop
+    assert.dom(button).hasText('Hide panels').hasAttribute('aria-expanded', 'true').isNotDisabled('a null initial merchant is not an open private interaction')
+    assert.strictEqual(button.type, 'button'); assert.strictEqual(button.tabIndex, 0)
+    assert.strictEqual(button.getAttribute('aria-controls'), stack.id, 'the native disclosure identifies its actual mounted region')
+    button.focus(); assert.dom(button).isFocused('keyboard focus can reach the native button')
+    await click(button)
+    assert.dom(button).hasText('Show panels').hasAttribute('aria-expanded', 'false')
+    assert.true(stack.hidden); assert.strictEqual(getComputedStyle(stack).display, 'none')
+    assert.strictEqual(stack.getClientRects().length, 0, 'the hidden stack cannot intercept the world through a remaining box')
+    selection.focus(); assert.false(document.activeElement === selection, 'a hidden panel control is not keyboard focusable')
+    assert.true(this.element.querySelector('#door-target') === selection, 'collapse retains the same DOM rather than rebuilding the private view')
+    assert.dom('[data-pause-panel]').isVisible(); assert.dom('[data-checkpoint-panel]').isVisible(); assert.dom('[data-inventory-panel]').isVisible()
+    assert.true(client.authorityState === authority); assert.strictEqual(JSON.stringify(authority.doors), sourceDoors)
+    assert.deepEqual(calls, [], 'collapse makes no command, Close, refresh or checkpoint request')
+    await click(button)
+    assert.dom(button).hasText('Hide panels').hasAttribute('aria-expanded', 'true')
+    assert.false(stack.hidden); assert.strictEqual(getComputedStyle(stack).overflowY, 'auto')
+    assert.true(this.element.querySelector('[data-journal-entries]') === details)
+    assert.true(details.open, 'expanded details survive the presentation change')
+    assert.strictEqual(selection.value, 'synthetic/door-b.json'); assert.strictEqual(stack.scrollTop, scrollTop)
+    assert.deepEqual(calls, [], 'restoring panels does not refetch or replay their selected actions')
+    await click(button); client.events.emit('Game:Error', new Error('Owned restart boundary')); await settled()
+    assert.dom('[data-action="toggle-interaction-panels"]').doesNotExist()
+    await click('[data-action="start-game"]')
+    assert.dom('[data-action="toggle-interaction-panels"]').hasAttribute('aria-expanded', 'true')
+    assert.false(this.element.querySelector<HTMLElement>('[data-interaction-stack]')!.hidden, 'a new start resets the presentation preference')
+    assert.strictEqual(serverStarts, 2, 'only the deliberate restart creates another session')
+  })
+
+  test('collapsed action panels receive current world updates while pause and movement capability guards remain independent', async function(this: RenderingTestContext, assert) {
+    const calls: string[] = []
+    const {client} = providePauseClient((replica, paused) => {
+      calls.push(paused ? 'pause' : 'resume')
+      replica.events.emit('Player:PauseUpdated', {supported: true, paused, moving: true, status: 'completed', message: paused ? 'Paused.' : 'Running.'})
+    })
+    Object.assign(client, {movementModeState: {modes: ['walk','run'] as const, selected: 'walk' as 'walk'|'run'},
+      setMovementMode() {calls.push('mode')}})
+    client.authorityState.checkpoint = {supported: false, busy: false}
+    client.useTarget = async () => {calls.push('use')}
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    const stack = this.element.querySelector<HTMLElement>('[data-interaction-stack]')!
+    const button = this.element.querySelector<HTMLButtonElement>('[data-action="toggle-interaction-panels"]')!
+    client.events.emit('Player:PauseUpdated', {supported: true, paused: false, moving: true, status: 'completed', message: 'Walking.'}); await settled()
+    assert.dom('#movement-mode').isDisabled(); assert.dom(button).isNotDisabled('hiding presentation is available during an accepted route')
+    await click(button); assert.true(stack.hidden)
+    assert.dom('[data-action="toggle-pause"]').isVisible().isNotDisabled()
+    client.authorityState.doors = client.authorityState.doors.map(row => ({...row, open: true}))
+    client.events.emit('World:InteractionsUpdated', client.authorityState.doors)
+    client.events.emit('World:ContainersUpdated', client.authorityState.containers!.map(row => ({...row, label: 'Updated container'})))
+    await settled(); assert.true(stack.hidden, 'ordinary world updates do not undo the deliberate presentation choice')
+    await click('[data-action="toggle-pause"]')
+    assert.dom('[data-action="toggle-pause"]').hasText('Resume').hasAttribute('aria-pressed', 'true').isNotDisabled()
+    assert.dom(button).isNotDisabled('Pause does not trap the presentation disclosure')
+    await click(button); assert.false(stack.hidden)
+    assert.dom('#door-target option:checked').includesText('open')
+    assert.dom('#container-target option:checked').includesText('Updated container')
+    assert.dom('#movement-mode').isDisabled('showing a panel does not grant mid-route or paused preference changes')
+    assert.dom('[data-action="save-checkpoint"], [data-action="load-checkpoint"]').doesNotExist('a disclosure cannot invent a Source-style absent capability')
+    await click('[data-action="toggle-pause"]')
+    assert.deepEqual(calls, ['pause','resume'], 'only the explicit Pause/Resume buttons submit requests')
+    client.events.emit('Player:PauseUpdated', {supported: false, paused: false, moving: false, status: 'completed', message: 'Pause unavailable.'}); await settled()
+    assert.dom('[data-action="toggle-pause"]').doesNotExist(); assert.dom('#movement-mode').isNotDisabled()
+    await click(button); await click(button)
+    assert.deepEqual(calls, ['pause','resume']); assert.dom('[data-action="toggle-pause"]').doesNotExist()
+  })
+
+  test('private pages and rejected merchant Close pin action panels with focus and recovery controls retained', async function(this: RenderingTestContext, assert) {
+    let conversationCloses = 0, merchantCloses = 0, loads = 0
+    const {client} = provideMerchantClient({merchant: {status: 'closed', items: [], message: 'No private shop.'},
+      close: async () => {merchantCloses++; throw new Error('Private Close was not confirmed')}})
+    client.closeConversation = async () => {conversationCloses++; client.events.emit('Player:ConversationUpdated', {status: 'closed', message: 'Conversation closed.'})}
+    client.loadCheckpoint = async () => {loads++}
+    client.combatState = {kind: 'combat', supported: true, actorId: '0', busy: false, canCancel: false, outcome: 'ongoing',
+      actor: {id: '0', life: 'conscious', health: 25, maxHealth: 25, fatigue: 40, maxFatigue: 40, pose: 'Stand', action: null},
+      targets: [], status: 'ready', revision: 1, message: 'Healthy.'}
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    const stack = this.element.querySelector<HTMLElement>('[data-interaction-stack]')!
+    const button = this.element.querySelector<HTMLButtonElement>('[data-action="toggle-interaction-panels"]')!
+    assert.dom(button).isNotDisabled('a confirmed closed merchant does not permanently pin ordinary panels')
+    await click(button); assert.true(stack.hidden)
+    client.events.emit('Player:ConversationUpdated', {status: 'ready', targetId: 'synthetic/workshop-guide.json', speaker: 'Guide', text: 'Private line.',
+      message: 'Choose a reply.', options: [{id: 'leave', text: 'Goodbye.'}]}); await settled()
+    assert.false(stack.hidden); assert.dom(button).isDisabled().hasAttribute('aria-expanded', 'true')
+    assert.dom('[data-conversation-content]').isFocused('the existing private-page focus runs after the pinned stack becomes visible')
+    assert.dom('[data-action="close-conversation"]').isNotDisabled(); assert.strictEqual(conversationCloses, 0)
+    await click('[data-action="close-conversation"]'); assert.strictEqual(conversationCloses, 1)
+    assert.true(stack.hidden, 'closing the interaction restores the earlier user preference without another request')
+    client.events.emit('Player:MerchantUpdated', merchantView()); await settled()
+    assert.false(stack.hidden); assert.dom('[data-merchant-content]').isFocused(); assert.dom(button).isDisabled()
+    assert.strictEqual(merchantCloses, 0, 'showing a private merchant never submits Close')
+    await click('[data-action="close-merchant"]')
+    assert.dom('[data-merchant-status]').hasAttribute('data-merchant-status', 'rejected').includesText('Private Close was not confirmed')
+    assert.false(stack.hidden, 'an unconfirmed private Close leaves its capability and recovery UI visible')
+    assert.dom('[data-action="close-merchant"]').isNotDisabled(); assert.dom(button).isDisabled()
+    button.disabled = false; await triggerEvent(button, 'click'); await settled()
+    assert.false(stack.hidden, 'the presentation handler cannot bypass a critical pin through DOM tampering'); button.disabled = true
+    assert.strictEqual(merchantCloses, 1, 'the disclosure never retries the uncertain Close')
+    client.events.emit('Player:MerchantUpdated', {status: 'closed', items: [], message: 'Private closure confirmed.'}); await settled()
+    assert.true(stack.hidden); assert.dom(button).isNotDisabled()
+    if (!client.combatState?.supported || client.combatState.backend==='source-native') throw new Error('Expected supported owned combat view')
+    client.combatState = {...client.combatState, outcome: 'defeat', actor: {...client.combatState.actor, life: 'unconscious', pose: 'Unconscious', fatigue: -2}}
+    client.events.emit('Player:CombatUpdated', client.combatState); await settled()
+    assert.false(stack.hidden); assert.dom(button).isDisabled()
+    assert.dom('[data-player-defeated="unconscious"]').isVisible(); assert.dom('[data-action="load-combat-checkpoint"]').isNotDisabled()
+    assert.strictEqual(loads, 0, 'keeping recovery visible does not load a checkpoint')
+  })
+
+  test('panel disclosure preserves creation loading Townmap and runtime-error barriers', async function(this: RenderingTestContext, assert) {
+    const {client} = provideCreationClient(), townmapCalls: boolean[] = []
+    Object.assign(client, {setTownmapOpen(open: boolean) {
+      townmapCalls.push(open); client.events.emit('Player:TownmapUpdated', open ? {open: true, status: 'ready', message: 'Owned map.', view: null} : null)
+      return Promise.resolve()
+    }})
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    assert.dom('[data-creation-panel]').isVisible(); assert.dom('[data-action="toggle-interaction-panels"]').doesNotExist()
+    assert.strictEqual(getComputedStyle(this.element.querySelector('.creation-overlay')!).pointerEvents, 'auto')
+    assert.dom('[data-action="use-door"]').doesNotExist('no disclosure exposes gameplay before character acceptance')
+    await fillIn('#creation-name', 'HUD explorer'); await click('[data-action="preview-character"]'); await click('[data-action="create-character"]')
+    const stack = this.element.querySelector<HTMLElement>('[data-interaction-stack]')!
+    const button = this.element.querySelector<HTMLButtonElement>('[data-action="toggle-interaction-panels"]')!
+    await click(button); assert.true(stack.hidden)
+    await click('[data-action="open-townmap"]')
+    const townmap = this.element.querySelector<HTMLElement>('.gui-townmap')!
+    assert.dom(townmap).isVisible(); assert.strictEqual(getComputedStyle(townmap).pointerEvents, 'auto')
+    assert.true(Number(getComputedStyle(townmap).zIndex) > Number(getComputedStyle(button).zIndex), 'the existing Townmap remains above the disclosure')
+    assert.true(stack.hidden); assert.deepEqual(townmapCalls, [true])
+    await click('[data-action="close-townmap"]'); assert.deepEqual(townmapCalls, [true,false])
+    client.travelState = {status: 'loading', mapId: 'Owned next map', mapEpoch: 2, mapIds: ['Owned next map'], targets: [], message: 'Loading owned map…'}
+    client.events.emit('World:TravelUpdated', client.travelState); await settled()
+    const loading = this.element.querySelector<HTMLElement>('[data-map-loading]')!
+    assert.dom(loading).isVisible(); assert.strictEqual(getComputedStyle(loading).pointerEvents, 'auto')
+    assert.true(Number(getComputedStyle(loading).zIndex) > Number(getComputedStyle(button).zIndex))
+    assert.dom(button).isDisabled(); assert.true(stack.hidden, 'hiding panels does not hide or weaken the loading barrier')
+    client.travelState = {...client.travelState, status: 'ready', message: 'Ready.'}; client.events.emit('World:TravelUpdated', client.travelState); await settled()
+    assert.dom('[data-map-loading]').doesNotExist(); assert.dom(button).isNotDisabled()
+    await click(button); assert.false(stack.hidden)
+    client.events.emit('Game:Error', new Error('Owned stopped session')); await settled()
+    assert.dom('[role="alert"]').includesText('Owned stopped session'); assert.dom('[data-action="toggle-interaction-panels"]').doesNotExist()
+    assert.dom('[data-runtime-state]').hasAttribute('data-runtime-state', 'error')
+  })
+  test('native Written Drop requires its separate private profile and waits for actual inventory events without quantity controls', async function(this: RenderingTestContext, assert) {
+    const written: FixtureItem = {id:'native-written',slot:0,label:'Letter <img src=x>',type:'Written',prototypeId:11001,canDrop:true,transfer:{profile:'original-item-transfer-v1'}}
+    const unadmitted: FixtureItem = {id:'unadmitted-written',slot:1,label:'Other letter',type:'Written',prototypeId:11001,canDrop:true}
+    let complete!:()=>void;const calls:unknown[]=[]
+    const {client}=provideGroundClient({groundItems:[],items:[written,unadmitted],drop(_replica,itemId,quantity){calls.push([itemId,quantity]);return new Promise<void>(resolve=>{complete=resolve})}})
+    await render(hbs`<GameRender />`);await click('[data-action="start-game"]')
+    assert.dom('[data-action="drop-item"]').exists({count:1});assert.dom('[data-action="drop-item"]').hasAttribute('data-item-id',written.id)
+    assert.dom('[data-action="drop-item"]').hasAttribute('aria-label',`Drop ${written.label}`)
+    assert.dom('[data-gold-drop-amount]').doesNotExist('ordinary native items remain whole-item requests')
+    assert.dom('[data-inventory-items] img').doesNotExist('private source labels remain escaped')
+    const dropping=click('[data-action="drop-item"]');await waitUntil(()=>!!complete)
+    assert.dom('[data-inventory-items]').includesText(written.label,'Drop does not predict source destruction or placement')
+    assert.dom('[data-action="drop-item"]').isDisabled();assert.deepEqual(calls,[[written.id,undefined]])
+    client.events.emit('Player:InventoryUpdated',{status:'ready',known:true,ownerId:'16086.json',items:[unadmitted],message:'Dropped into a native pile.'})
+    complete();await dropping;await settled()
+    assert.dom('[data-action="drop-item"]').doesNotExist();assert.dom('[data-inventory-items]').doesNotIncludeText(written.label)
+  })
+
+  test('native Generic and Written private profiles permit individual Take while suppressing mixed Take All', async function(this: RenderingTestContext, assert) {
+    const generic:FixtureItem={id:'native-generic',slot:4,label:'Native token',type:'Generic',prototypeId:900003,transfer:{profile:'original-item-transfer-v1'}}
+    const written:FixtureItem={id:'native-written',slot:5,label:'Native letter',type:'Written',prototypeId:11001,transfer:{profile:'original-item-transfer-v1'}}
+    const unadmitted:FixtureItem={id:'plain-written',slot:6,label:'Unadmitted letter',type:'Written',prototypeId:11001}
+    const legacy:FixtureItem={id:'legacy-token',slot:7,label:'Legacy token',type:'Generic',prototypeId:900003}
+    const {client,individualCalls}=provideTakeAllClient(async()=>assert.ok(false,'no native batch command'),{contents:[generic,written,unadmitted,legacy]})
+    await render(hbs`<GameRender />`);await click('[data-action="start-game"]');await click('[data-action="inspect-container"]')
+    assert.dom('[data-action="take-item"]').exists({count:3});assert.dom('[data-action="take-item"][data-item-id="plain-written"]').doesNotExist()
+    assert.dom('[data-action="take-all-items"]').doesNotExist('the Generic profile also forbids batch dispatch')
+    await click('[data-action="take-item"][data-item-id="native-written"]')
+    assert.deepEqual(individualCalls,[{targetId:'synthetic/container-a.json',itemId:written.id}])
+    client.events.emit('Player:InteractionUpdated',{targetId:'synthetic/container-a.json',kind:'container',status:'completed',inspected:true,revision:5,canTake:true,canPut:true,items:[generic,legacy],message:'Still contains native Generic.'})
+    await settled();assert.dom('[data-action="take-all-items"]').doesNotExist('Generic alone still keeps native transfers individual')
+    client.events.emit('Player:InteractionUpdated',{targetId:'synthetic/container-a.json',kind:'container',status:'completed',inspected:true,revision:5,canTake:true,canPut:true,items:[legacy],message:'Legacy rows.'})
+    await settled();assert.dom('[data-action="take-all-items"]').exists('unprofiled legacy Generic keeps its old batch control')
+  })
+
+
+
+  test('readonly companion refresh leaves native Pause available while a pending companion order still disables it', async function(this: RenderingTestContext, assert) {
+    const pauses: boolean[] = []
+    const {client} = providePauseClient(async (replica, paused) => {
+      pauses.push(paused); replica.authorityState.pause!.paused = paused
+      replica.events.emit('Player:PauseUpdated', {supported: true, paused, moving: false, status: 'completed', message: paused ? 'Paused.' : 'Running.'})
+    })
+    client.companionState = companionView()
+    let releaseRead!: () => void, releaseOrder!: () => void
+    client.refreshCompanions = async () => {
+      client.companionState = {...companionView(), status: 'pending', pendingAction: 'read', message: 'Refreshing companions…'}
+      client.events.emit('Player:CompanionsUpdated', client.companionState)
+      await new Promise<void>(resolve => {releaseRead = resolve})
+      client.companionState = companionView(); client.events.emit('Player:CompanionsUpdated', client.companionState)
+    }
+    client.orderCompanion = async () => {
+      client.companionState = {...companionView(), status: 'pending', pendingAction: 'order', message: 'Giving companion order…'}
+      client.events.emit('Player:CompanionsUpdated', client.companionState)
+      await new Promise<void>(resolve => {releaseOrder = resolve})
+      client.companionState = companionView('follow'); client.events.emit('Player:CompanionsUpdated', client.companionState)
+    }
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    const reading = click('[data-action="refresh-companions"]'); await waitUntil(() => !!releaseRead)
+    assert.dom('[data-companion-status]').hasAttribute('data-companion-status', 'pending')
+    assert.dom('[data-action="toggle-pause"]').isNotDisabled('the real component distinguishes a readonly request')
+    await click('[data-action="toggle-pause"]'); assert.deepEqual(pauses, [true])
+    releaseRead(); await reading
+    client.authorityState.pause!.paused = false
+    client.events.emit('Player:PauseUpdated', {supported: true, paused: false, moving: false, status: 'completed', message: 'Running.'})
+    await settled()
+    const ordering = click('[data-order="follow"]'); await waitUntil(() => !!releaseOrder)
+    assert.dom('[data-action="toggle-pause"]').isDisabled('a mutating order retains the barrier')
+    assert.deepEqual(pauses, [true]); releaseOrder(); await ordering
+    assert.dom('[data-action="toggle-pause"]').isNotDisabled()
+  })
+
+  test('confirmed conversation Close clears its command pending state while a readonly companion projection remains pending', async function(this: RenderingTestContext, assert) {
+    const {client} = provideConversationClient({conversation: {status: 'ready', targetId: 'synthetic/workshop-guide.json',
+      conversationId: 'private-ack', nodeId: 'ack', revision: 1, speaker: 'Guide', text: 'Acknowledged.',
+      options: [{id: 'acknowledge', text: 'Thank you.'}], message: 'Confirmed page.'}, close: async replica => {
+        replica.conversationState = {status: 'closed', options: [], message: 'Conversation closed.'}
+        replica.events.emit('Player:ConversationUpdated', replica.conversationState)
+        replica.companionState = {...companionView(), status: 'pending', pendingAction: 'read', message: 'Refreshing companions…'}
+        replica.events.emit('Player:CompanionsUpdated', replica.companionState)
+      }})
+    client.authorityState.pause = {supported: true, paused: false}; client.companionState = companionView()
+    client.refreshCompanions = async () => {}
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]'); await click('[data-action="close-conversation"]')
+    assert.dom('[data-conversation-status]').hasAttribute('data-conversation-status', 'closed')
+    assert.dom('[data-companion-status]').hasAttribute('data-companion-status', 'pending')
+    assert.dom('[data-action="toggle-pause"]').isNotDisabled('no completed conversation command lock remains')
+    client.companionState = {...companionView(), status: 'rejected', message: 'Optional refresh failed.'}
+    client.events.emit('Player:CompanionsUpdated', client.companionState); await settled()
+    assert.dom('[data-conversation-status]').hasAttribute('data-conversation-status', 'closed')
+    assert.dom('[data-conversation-status]').doesNotIncludeText('Optional refresh failed')
+  })
+
+  test('a late manual companion refresh failure cannot replace a current projection after its world epoch changes', async function(this: RenderingTestContext, assert) {
+    const {client} = providePauseClient(async () => {})
+    client.authorityState.scriptEpoch = 7; client.companionState = companionView()
+    let rejectRead!: (error: unknown) => void
+    client.refreshCompanions = () => new Promise((_yes, no) => {rejectRead = no})
+    await render(hbs`<GameRender />`); await click('[data-action="start-game"]')
+    const reading = click('[data-action="refresh-companions"]'); await waitUntil(() => !!rejectRead)
+    client.authorityState.scriptEpoch = 8
+    client.companionState = {...companionView('wait'), message: 'New world companions.'}
+    client.events.emit('Player:CompanionsUpdated', client.companionState)
+    rejectRead(new Error('old-world refresh failure')); await reading
+    assert.dom('[data-companion-status]').hasAttribute('data-companion-status', 'ready')
+    assert.dom('[data-companion-status]').doesNotIncludeText('old-world refresh failure')
+    assert.dom('[data-companion-order]').hasText('Waiting here')
   })
 
 })

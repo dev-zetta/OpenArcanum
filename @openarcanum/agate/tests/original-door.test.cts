@@ -9,20 +9,20 @@ const crypto = require('node:crypto') as typeof import('node:crypto')
 const Module = require('node:module') as typeof import('node:module')
 const {MAP_ID, DOOR_ID} = require('../../../examples/perception-workshop/generate.cts') as {MAP_ID: string; DOOR_ID: string}
 const root = path.resolve(__dirname, '../../..')
-let engine: {Doors: typeof import('../dist-types/server/authority/DoorInteractions').default; Location: typeof import('../dist-types/shared/Location').default; Flags: typeof import('../dist-types/shared/Flags').default; createAuthorityServer: typeof import('../dist-types/server/authority/AuthorityServer').createAuthorityServer}
+let engine: {VERSION:typeof import('../src/shared/AuthorityProtocol').AUTHORITY_PROTOCOL_VERSION;Doors: typeof import('../dist-types/server/authority/DoorInteractions').default; Location: typeof import('../dist-types/shared/Location').default; Flags: typeof import('../dist-types/shared/Flags').default; createAuthorityServer: typeof import('../dist-types/server/authority/AuthorityServer').createAuthorityServer}
 before(async () => {
-  const {build} = await import('esbuild'), result = await build({stdin: {contents: "export {default as Doors} from './server/authority/DoorInteractions'; export {default as Location} from './shared/Location'; export {default as Flags} from './shared/Flags'; export {createAuthorityServer} from './server/authority/AuthorityServer';", resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'original-door-test.ts'}, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false, external: ['electron', 'workerpool'], loader: {'.glsl': 'text'}})
+  const {build} = await import('esbuild'), result = await build({stdin: {contents: "export {default as Doors} from './server/authority/DoorInteractions'; export {default as Location} from './shared/Location'; export {default as Flags} from './shared/Flags'; export {createAuthorityServer} from './server/authority/AuthorityServer';export {AUTHORITY_PROTOCOL_VERSION as VERSION} from './shared/AuthorityProtocol';", resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'original-door-test.ts'}, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false, external: ['electron', 'workerpool'], loader: {'.glsl': 'text'}})
   const compiled = new Module(__filename + '.bundle.cjs', module); compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root); compiled._compile(result.outputFiles[0].text, compiled.filename); engine = compiled.exports
 })
 const aid = (rotation = 0, frame = 0, door = true) => (0x30000000 | (door ? 0x400 : 0) | (rotation << 11) | (frame << 14)) >>> 0
 const visual = (rotation = 0, frame = 0, door = true): VisualFrame => ({type: 'Portal', artIdentityVersion: 1, rawId: aid(rotation, frame, door), rotation: 0, stage: 'North', frame})
 function flags(names: string[] = []) {const value = new engine.Flags(); value.set(names); return value}
-function fixture(current: VisualFrame, portalFlags: string[] = [], baseFlags: string[] = []) {
+function fixture(current: VisualFrame, portalFlags: string[] = [], baseFlags: string[] = [], sourceWindows=false) {
   const map = {id: 'Owned', width: 1, height: 1, entityManager: {entities: new Map()}, isTileBlocked: () => false, pathFind: {findPath: () => []}} as unknown as AuthorityMap
   const entity: AuthorityEntity = {id: 'door', sourcePath: 'Owned/Sector/0/0/Portal/door.json', map, base: {type: 'Portal', prototype: 1001, location: new engine.Location(5, 5), flags: flags(baseFlags)}, portal: {flags: flags(portalFlags), keyID: 0}, visual: {getCurrent: () => current}}
   const actor = {id: '0', sourcePath: '16086.json', map, base: {type: 'Pc', prototype: 16086, location: new engine.Location(4, 5), flags: flags()}, critter: {inventory: [], inventoryIndex: 0, inventorySource: 0}} as ActorEntity
-  map.entityManager.entities.set(entity.id, entity); map.entityManager.entities.set(actor.id, actor)
-  return {map, entity, actor, doors: new engine.Doors(map)}
+  ;(map.entityManager.entities as typeof map.entityManager.entities & Map<string, unknown>).set(entity.id, entity); (map.entityManager.entities as typeof map.entityManager.entities & Map<string, unknown>).set(actor.id, actor)
+  return {map, entity, actor, doors: new engine.Doors(map,sourceWindows?{sourceWindows:true}:{})}
 }
 test('original doors use raw requested rotation and source frame independently of physical atlas direction', () => {
   for (const rotation of [0, 1, 2, 3, 4, 5, 6, 7]) {
@@ -46,6 +46,17 @@ test('legacy side/stage descriptors and source flag precedence remain compatible
   assert.ok('pending' in prepared); const opened = source.doors.apply(prepared.pending, source.actor)
   assert.equal('result' in opened, true); assert.equal(source.entity.portalOpen, true); assert.deepEqual([...source.entity.portal!.flags], ['Locked', 'NeverLocked'])
 })
+test('native opt-in Window state keeps its own zero/one frames and never borrows legacy Door identity',()=>{
+ for(const rotation of [0,1,2,3,4,5,6,7])for(const frame of [0,1]){
+  const descriptor=visual(rotation,frame,false),f=fixture(descriptor,[],[],true),state=f.doors.states.get(f.entity.sourcePath)!
+  assert.ok(state);assert.equal(f.doors.isDoor(f.entity),false);assert.equal(state.openFrame,1);assert.equal(state.closedFrame,0)
+  assert.equal(state.open,frame!==0);assert.equal(f.entity.portalOpen,frame!==0)
+  const metadata=f.doors.sourcePortal(f.entity.sourcePath);assert.ok(metadata);assert.equal(metadata.rawId,aid(rotation,frame,false));assert.equal(metadata.openFrame,1)
+  const before=structuredClone(descriptor);f.doors.applyCheckpoint(new Map([[f.entity.sourcePath,frame===0]]));assert.equal(f.entity.portalOpen,frame===0);assert.deepEqual(descriptor,before)
+ }
+ const malformed=fixture({...visual(2,0,false),rawId:-1,category:'Door'},[],[],true)
+ assert.equal(malformed.doors.states.size,0)
+})
 test('original source open/close transactions and checkpoint poses preserve descriptor and component flags', () => {
   const descriptor = visual(6), f = fixture(descriptor), state = f.doors.states.get(f.entity.sourcePath)!, initial = structuredClone(descriptor)
   const prepared = f.doors.prepare(f.entity.sourcePath, f.actor); assert.ok('pending' in prepared)
@@ -63,10 +74,13 @@ async function hostFixture(t: import('node:test').TestContext, sourceDoor = true
   await fs.writeFile(path.join(directory, 'rules/ScriptModule.json'), JSON.stringify({format: 'openarcanum-script-module', version: 1, manifest: 'scripts/manifest.json'}))
   await fs.writeFile(path.join(directory, 'rules/ScriptBindings.json'), JSON.stringify({format: 'openarcanum-script-bindings', version: 1, objects: {[DOOR_ID]: {1: {scriptId: 'owned:original-door', flags: 0, counters: [0, 0, 0, 0]}}}}))
   const server = engine.createAuthorityServer({dataPath: directory, mapId: MAP_ID, checkpointPath: path.join(directory, 'save.json')}); await server.loadWorld()
-  server.io = {close(done: () => void) {done()}, to() {return {emit() {}}}} as unknown as AuthorityServer['io']
+  const publications: {room:string;event:string;payload:unknown}[]=[]
+  const owner = {data:{joined:true,role:'owner'},emit(event:string,payload:unknown){publications.push({room:'socket:owner',event,payload})}}
+  server.io = {sockets:{sockets:new Map([['owned-owner',owner]])},close(done: () => void) {done()},
+    to(room:string) {return {emit(event:string,payload:unknown) {publications.push({room,event,payload})}}}} as unknown as AuthorityServer['io']
   t.after(async () => {await server.stop(); await fs.rm(directory, {recursive: true, force: true})})
-  const command = (type: 'use' | 'save' | 'load', fields: object = {}) => server.command({data: {joined: true, role: 'owner'}}, {version: 7, id: server.lastCommandId + 1, actorId: '0', type, ...fields})
-  return {server, command}
+  const command = (type: 'use' | 'save' | 'load', fields: object = {}) => server.command(owner, {version: engine.VERSION, id: server.lastCommandId + 1, actorId: '0', type, ...fields})
+  return {server, command, publications}
 }
 test('real authoritative Use runs a recovered hook once and opens/closes an original descriptor with correct pose', async t => {
   const {server, command} = await hostFixture(t), state = server.doors.states.get(DOOR_ID)!, descriptor = state.entity.visual.getCurrent()

@@ -2,11 +2,23 @@
 
 The shared formats package parses decoded inventory-source MES rows. The server
 has a transaction-based stock-refresh kernel in
-`src/server/trade/OriginalStockRefresh.ts`. These implementations do not yet
-enable retail merchant restocking. Retained non-Gold births, native ground drops
+`src/server/trade/OriginalStockRefresh.ts`. Retained non-Gold births, native ground drops
 and combined checkpoint restoration now exist. Ordinary native transfer and
-source-backed Container insertion/Gold are connected; creation side effects and
-native viewport/vicinity services still need a complete refresh adapter.
+source-backed Container insertion/Gold and direct source5 generation are connected.
+`AuthorityOriginalStockRefresh` now binds saved due dispatch to this exact
+source5 closure. It requires the complete captured72-NPC source census, the
+private retained generator universe and unchanged healthy source fields. Only
+the captured stock's type22 events are admitted on restore; NPC timers remain
+outside this saved profile. Recursive source0 NPC refresh is a genuine no-op.
+
+Visibility explicitly uses `approved-interest-regions-v1`, following the
+authoritative PC with a fixed1280×900 region. It does not claim the original
+camera/hover viewport. Source stock ART, hotspot, offsets, scale and dry branch
+are byte-backed. Vicinity uses the recovered inverse projection, ordered corner
+bounds and native map clamps with the named fixed-window policy. The inclusive
+tile bounds are not interchangeable with a universal Chebyshev distance20:
+the positive20 edge can be excluded. One eligible source substitute makes
+encounter order unobservable only while the complete current census is proved.
 
 ## Recipe parsing
 
@@ -118,7 +130,7 @@ and ownership commit with Gold, supports same-process and fresh checkpoint loads
 and revokes discarded or superseded source witnesses. Native ownership stores
 independent parent and pose state, supports overlapping drops and tombstones,
 and resets inactive future items to their birth baseline for deterministic replay.
-Checkpoint schema 29 saves the item declarations and native poses.
+Checkpoint schema 31 saves terrain-bound item and Gold declarations and native poses.
 
 `AuthorityWholeItemTransfer` runs Get4/Transfer32, native permission/grid checks,
 current-parent removal and direct insertion in the same script draft. Removal
@@ -144,18 +156,110 @@ general transfer adapter requires explicit decay capabilities; a saved native
 type-25 decay service remains unfinished. Same-item mutation during unfinished
 Remove28 faults instead of reviving or silently reparenting a tombstone.
 
-Retail admission still requires the complete refresh host: creation side effects,
-native viewport/vicinity services and general decay events for eligible outcomes.
-Creation review identifies two remaining native state differences: tile-derived
-Wading (`00444270`) and the Dynamic flag on newly allocated original-profile
-Gold. Non-Gold births already add Dynamic; Gold still uses the startup prototype
-flag matcher, so its birth/restore lineage and matcher must be extended together
-without changing fixed source Gold. Null script/light fields close those branches
-for the selected 39 templates, not every branch of `00442260`.
-Native item and Gold births also need a client replica/ART projection: the current client
-lifecycle roster admits fixed authored Generic objects and cannot yet accept
-these dynamic Food/Generic/Written allocations. The stock insertion witness is
-headless; do not enable regeneration in a connected game before that bridge exists.
+Original-profile Gold and non-Gold births derive Dynamic/Wading from hashed SEC
+tile IDs and MES metadata, respecting DisallowWading, and carry private lineage
+through restore/replay; fixed Gold remains strict. Runtime
+stock admission requires the exact byte-proved dry stock tile. General drops
+between wet and dry terrain still need a corresponding ownership terrain policy.
+
+`OriginalItemBirthTerrain` accepts either version1 explicit tiles or version2
+complete sectors. Version2 uses `sectors:[{mapId,sector,tileNames}]`, with the
+same hashed file references as version1; SEC filenames supply native sector
+coordinates. It verifies every distinct ground AID, retains compact ground and
+metadata tables and lazily caches at most 4,096 immutable point witnesses. Intake
+is bounded to 64 MiB and 4,096 sectors. Lookup order and eviction do not change
+identity; version1 point/catalog identities remain unchanged and version1 does
+not grant coverage of undeclared peer tiles. A current-source private witness
+checks all 4,096 tiles of the captured shop sector; its 460 metadata-0 and 3,636
+metadata-16 tiles are all dry. Wet creation remains covered by authored native
+byte fixtures and the reviewed executable semantics.
+
+Restock visibility now requires an explicit policy. `original-item-viewport-v1`
+retains RECT8, item viewport and the four signed32 native comparisons.
+`approved-interest-regions-v1` accepts zero or more server-owned regions and
+ordinary positive rectangle intersections. The shared authority helper supplies
+fixed 1280×900 regions around controlled actors; observers and client cameras add
+none. The production generator uses that same helper. This policy establishes
+the renewed engine's visibility rule. The automatic stock due adapter now binds
+it to the captured source stock; original hover/window parity remains unverified.
+
+Further read-only exports establish that `0040DA20` accepts only native type15
+(PC), and `0040D9F0` compares a nonzero complete object handle against the two
+global handle words. Thus the PC-only blocks of `00444270` do not apply to these
+Food/Generic/Written/Gold objects. `004604F0` invokes an optional registered
+callback. These facts do not authorize invented party, target or UI services.
+Null script/light fields close those branches for the selected39 templates,
+not every branch of `00442260`.
+
+Protocol8 introduces a separate native item presentation catalog and per-connection
+disclosure history. First publication requires committed ground placement on the
+active map. Items created and inserted into private stock in one draft remain
+unannounced. Known hidden, destroyed and inactive identities retain their last
+public pose; reconnecting audiences start without that history. Public documents
+contain Base/Visual only, excluding ownership, quantity, attachments and source
+provenance. Native rows explicitly leave the legacy Generic-only projections.
+Protocol8 retains at most 4,096 disclosed identities per connection, including
+hidden, destroyed and inactive rows; never-disclosed private items consume no
+audience budget. Exceeding that budget retires only the affected connection,
+clears its history and requires a fresh join. An initial over-budget roster
+rejects before joining rooms. A synchronous snapshot enqueue failure also
+retires that connection, while later recipients still receive committed state.
+Shared source-validation failures remain errors and are not treated as audience
+capacity faults. Larger persistent populations still need a future resync policy.
+
+Owned native and generated-NPC display objects are destroyed after their tracked
+ART and scene work settles. Shared atlas textures and static adopted source
+objects remain intact; retirement checks exact pooled component ownership first.
+The separate Linux Electron item witness passes original ART texture hashes and
+ten live-stage pixel comparisons across four real born replicas, including a
+validated checkpoint offset, private/hidden/destroyed states and inactive rewind.
+Early and late observers learn only permitted identities/poses. All four owned
+sprites are destroyed and removed from their registries on teardown, while shared
+textures remain intact. Application errors and failed requests are empty; all
+27,470 pinned inputs remain unchanged. Static source proofs run before the live
+world to keep the existing diagnostic limits. Receipt:
+`local-data/research/original-stock-refresh-2026-10-16/authority-item-runtime/native-render-harness-v1/runs/run8/launch-report.json`.
+This is an X11/ANGLE/SwiftShader check, not Wine or performance certification.
+
+`AuthorityOriginalStockGeneration` binds the existing reset/generate kernel to
+the exact reviewed source5 stock. It preserves ordered rolls and duplicate
+entries, uses actual force-removal continuations, and commits Gold, native births,
+transfers, hooks and RNG through one draft. Persistent items survive preserve-reset;
+Destroy2 vetoes leave real ground items. Discard revokes entity-owned grid and
+identification proofs before pool reuse. Generation checks activity in its current
+draft, allowing exact retained replay without weakening immutable source lineage.
+The adapter holds a frozen service binding and rejects substituted services,
+changed source/terrain, reentrant generation and unsupported source branches.
+
+Trusted host code can use `server.stockGeneration.generate(draft, invocation)`
+inside `server.scripts.engine.prepareDraft`, commit and flush the transaction, then
+call `server.publish()`. This API creates no merchant purchase command or automatic
+timer. Retail automatic refresh still requires native viewport/vicinity services
+and general decay events for eligible outcomes.
 The selected prototypes have proved empty hooks; this grants no general scripted
-creation permission. Verify the real authority, checkpoints, rendering and Wine
-behavior before enabling merchant dialogue/UI or automatic retail regeneration.
+creation permission. The verified authority/checkpoint/render cases do not enable
+merchant UI or automatic due dispatch. Their remaining native services and Wine
+behavior comparisons still require separate admission.
+
+The earlier private original-data direct-generation witness passed with all 361 bundled
+implementation inputs matching that working tree. An independent 47-draw oracle
+selects 24 items and 805 Gold, replacing the captured 28-item stock in one shared
+25-allocation registration while preserving the PC's 400 Gold. It checks native
+grid/source flags, omission of private IDs and quantities, exact late-fault
+rollback and proof revocation, and baseline rewind followed by exact-instance
+replay without replacement allocations. One world peaks at 493,772 KiB RSS under
+a 512 MiB old-space / 1 GiB data limit. Its receipt is
+`local-data/research/original-stock-refresh-2026-10-16/authority-item-runtime/attempt2/direct-generation-witness/run2/report.json`.
+This remains a trusted host API check; no ordinary merchant interaction or
+automatic due event is claimed.
+
+A fresh current-source witness also passes after the publication and lifecycle
+fixes. Its captured initial RNG seed selects 32 items and 959 Gold through the
+same 47-draw oracle, using one 33-object Gold/item registration. It preserves the
+PC's 400 Gold, replaces all 28 original stock items, proves private publication,
+late-fault rollback and revoked pool proofs, then rewinds and replays every exact
+instance without replacement allocations. All 361 freshly bundled implementation
+hashes and the unchanged 174 candidate/174 source inputs match before and after
+the one-world run. Registration inspection is read-only; no runtime methods are
+replaced. Peak RSS is 489,284 KiB under the same diagnostic limits. Receipt:
+`local-data/research/original-stock-refresh-2026-10-16/authority-item-runtime/direct-generation-current/runs/run1/witness/run1/report.json`.

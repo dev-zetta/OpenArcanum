@@ -1,15 +1,8 @@
-export interface AuthorityPresentation {
-  version: 7
-  epoch: number
-  sequence: number
-  revision: number
-  type: 'message'
-  targetId?: string
-  text: string
-}
+import type {AuthorityProtocolVersion} from '../shared/AuthorityProtocol'
+export type {AuthorityPresentation} from '../shared/written/WrittenPresentationEvent'
 /** Owner-only notification. Item identities remain in private query responses. */
 export interface AuthorityInventoryInvalidation {
-  version: 7
+  version: AuthorityProtocolVersion
   epoch: number
   revision: number
 }

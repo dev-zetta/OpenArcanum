@@ -6,6 +6,14 @@
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const path = require('node:path') as typeof import('node:path')
 const zlib = require('node:zlib') as typeof import('node:zlib')
+const {createHash} = require('node:crypto') as typeof import('node:crypto')
+const { createWorkshopPileSource } = require('./byte-source.cts') as { createWorkshopPileSource: import('./byte-source.cts').WorkshopPileSource }
+const {createWorkshopSelectedDetailSource, createWorkshopTownmapNoteIcons, SELECTED_BOX_ICON} = require('./selected-detail-source.cts') as {
+  createWorkshopSelectedDetailSource: import('./selected-detail-source.cts').WorkshopSelectedDetailSource
+  createWorkshopTownmapNoteIcons: import('./selected-detail-source.cts').WorkshopTownmapNoteIcons
+  SELECTED_BOX_ICON: import('./selected-detail-source.cts').WorkshopSelectedBoxIcon
+}
+const {createWorkshopTownmapSource} = require('./townmap-source.cts') as {createWorkshopTownmapSource: import('./townmap-source.cts').WorkshopTownmapSource}
 
 const MAP_ID = 'Inventory workshop'
 const PREFIX = `${MAP_ID}/Sector/0/0`
@@ -23,7 +31,17 @@ const PRIZE_ID = `${PREFIX}/Generic/owned-workshop-prize.json`
 const PRIZE_LABEL = 'Workshop keepsake'
 const GROUND_ITEM_ID = `${PREFIX}/Generic/owned-workshop-pebble.json`
 const GROUND_ITEM_LABEL = 'Workshop pebble'
+const SECOND_GROUND_ITEM_ID = `${PREFIX}/Generic/owned-workshop-second-pebble.json`
 const RECYCLER_ID = `${PREFIX}/Scenery/owned-workshop-recycler.json`
+const TOWNMAP_MARKER_ID = `${PREFIX}/Scenery/owned-workshop-map-marker.json`
+const TOWNMAP_MARKER_LABEL = 'Workshop <marker> & note'
+const TOWNMAP_MARKER_LOCATION = [4, 6] as const
+const PILE_BUILDER_ID = `${PREFIX}/Scenery/owned-workshop-pile-builder.json`
+const PILE_BUILDER_LABEL = 'Pile builder'
+const PILE_LABEL = 'Workshop pile'
+const PILE_BUILDER_SCRIPT_ID = 'lifecycle:pile-builder'
+const PILE_BUILDER_LOCATION = [2, 9] as const
+const PILE_LOCATION = [3, 9] as const
 const BALLAST_BOX_ID = `${PREFIX}/Container/owned-workshop-ballast-box.json`
 const BALLAST_ID = `${PREFIX}/Generic/owned-workshop-ballast.json`
 const BALLAST_LABEL = 'Workshop ballast'
@@ -152,7 +170,7 @@ function makeFloor() {
   return png(art)
 }
 
-function makeBox() {
+function boxImage() {
   const art = image(64, 64)
   art.ellipse(32, 49, 27, 10, 1)
   art.polygon([[8, 26], [33, 13], [57, 26], [32, 40]], 8)
@@ -161,7 +179,41 @@ function makeBox() {
   art.line(8, 26, 32, 40, 15); art.line(32, 40, 57, 26, 15)
   art.line(20, 20, 44, 33, 10); art.line(43, 19, 19, 33, 10)
   art.rectangle(29, 39, 7, 9, 1); art.rectangle(31, 41, 3, 4, 7)
-  return png(art)
+  return art
+}
+function makeBox() { return png(boxImage()) }
+
+function selectedIconImage(index: number) {
+  const art = image(32, 32)
+  art.ellipse(16, 16, 15, 15, 1); art.ellipse(16, 16, 14, 14, 8); art.ellipse(16, 16, 12, 12, 3)
+  if (index === 435 || index === 832 || index === 833) {
+    art.polygon([[6, 12], [16, 7], [26, 12], [16, 18]], 8)
+    art.polygon([[6, 12], [16, 18], [16, 26], [6, 20]], 9)
+    art.polygon([[16, 18], [26, 12], [26, 20], [16, 26]], 10)
+    art.line(6, 12, 16, 18, 15); art.line(16, 18, 26, 12, 15)
+    art.rectangle(14, 18, 4, 5, 7)
+    if (index === 832) {art.rectangle(5, 8, 4, 3, 13); art.rectangle(22, 21, 5, 3, 7)}
+    if (index === 833) art.line(10, 11, 22, 18, 13)
+  } else if (index === 436 || index === 786) {
+    art.rectangle(8, 5, 17, 23, 10); art.rectangle(10, 7, 13, 19, index === 786 ? 12 : 9)
+    art.line(10, 8, 10, 25, 15); art.rectangle(19, 16, 2, 2, 8)
+    if (index === 786) {art.line(10, 16, 22, 16, 7); art.line(16, 7, 16, 25, 7)}
+  } else if (index === 437 || index === 836) {
+    art.rectangle(11, 21, 11, 6, 9); art.line(16, 22, 16, 8, 8)
+    art.ellipse(11, 13, 6, 3, 12); art.ellipse(21, 10, 6, 4, 13)
+    if (index === 437) art.ellipse(16, 6, 3, 3, 15)
+  } else if (index === 834) {
+    art.rectangle(6, 7, 21, 19, 6); art.rectangle(8, 9, 17, 15, 4); art.ellipse(17, 17, 5, 5, 8)
+    art.line(17, 12, 17, 21, 7); art.line(13, 17, 21, 17, 7)
+  } else if (index === 835) {
+    art.rectangle(10, 10, 13, 16, 6); art.rectangle(8, 7, 17, 3, 7)
+    art.line(14, 12, 14, 23, 3); art.line(19, 12, 19, 23, 3)
+  } else {
+    art.rectangle(7, 19, 19, 7, 6); art.rectangle(5, 17, 23, 3, 7)
+    art.polygon([[16, 5], [23, 16], [9, 16]], index === 837 ? 15 : index === 838 ? 12 : 9)
+    art.line(9, 25, 24, 25, 8)
+  }
+  return art
 }
 
 function makePebble() {
@@ -289,11 +341,12 @@ function buildFiles() {
   const json = (name: string, data: unknown) => files.set(name, Buffer.from(`${JSON.stringify(data, null, 2)}\n`))
   const visual = (current: object) => ({ classes: { current }, render: { flags: [] } })
   const base = (type: string, prototype: number, flags: string[] = []) => ({ type, prototype, flags, location: [0, 0], offset: [0, 0],
+    descIndex: ({900002: 9002, 900004: 9004, 900008: 9008, 900010: 9010, 900015: 9015} as Record<number, number>)[prototype] ?? 0,
     ...(['Generic', 'Key', 'Weapon', 'Armor'].includes(type) ? { nameIndex: prototype } : {}) })
   const critterVisual = { type: 'Critter', race: 'Workshop', gender: 'Male', armor: 'Coat',
     shield: 'None', weapon: 'Unarmed', animation: 'Stand', stage: 'South', frame: 0 }
   json('Prototypes/Pc/900001.json', { Base: base('Pc', 900001),
-    Critter: { flags: [], inventoryIndex: 0, inventorySource: 0 }, Visual: visual(critterVisual) })
+    Pc: {playerName: 'Workshop adventurer'}, Critter: { flags: [], inventoryIndex: 0, inventorySource: 0 }, Visual: visual(critterVisual) })
   json('Prototypes/Container/900002.json', { Base: base('Container', 900002),
     Container: { flags: ['NeverLocked'], inventoryIndex: 0, inventorySource: 0, lockDifficulty: 0, keyId: 0 },
     Visual: visual({ type: 'Container', category: 'Workshop', name: 'Box', stage: 'North', frame: 0 }) })
@@ -304,10 +357,11 @@ function buildFiles() {
     { id: '9007', text: GROUND_ITEM_LABEL }, { id: '9009', text: BALLAST_LABEL },
     { id: '9011', text: EQUIPMENT_LABELS.sword }, { id: '9012', text: EQUIPMENT_LABELS.axe },
     { id: '9013', text: EQUIPMENT_LABELS.leather }, { id: '9014', text: EQUIPMENT_LABELS.shield },
+    { id: '9016', text: PILE_BUILDER_LABEL }, { id: '9017', text: PILE_LABEL },
   ] })
-  json('Prototypes/Portal/900004.json', { Base: base('Portal', 900004),
+  json('Prototypes/Portal/900004.json', { Base: {...base('Portal', 900004), health: {points: 100, adjustment: 0, damage: 0}},
     Portal: { flags: ['NeverLocked'], keyID: 0, lockDifficulty: 0 },
-    Visual: visual({ type: 'Portal', category: 'Door', name: 'Workshop', version: 0, side: 6, stage: 'North', frame: 0 }) })
+    Visual: visual({ type: 'Portal', category: 'Door', name: 'Workshop', version: 0, side: 6, stage: 'North', frame: 0, rawId: 0x30003400 }) })
   json('Prototypes/Key/900005.json', { Base: base('Key', 900005, ['Inventory', 'NoBlock']),
     Item: { flags: [], weight: 1, worth: 0, invLocation: 0, magicTechComplexity: 0 },
     Key: { keyId: LOCK_KEY_ID } })
@@ -319,7 +373,7 @@ function buildFiles() {
     Visual: visual({ type: 'Item', category: 'Workshop', subcat: 'Base', number: 0,
       display: 'Ground', stage: 'North', frame: 0 }) })
   json('Prototypes/Npc/900008.json', { Base: base('Npc', 900008),
-    Critter: { flags: [], inventoryIndex: 0, inventorySource: 0 },
+    Critter: { flags: [], inventoryIndex: 0, inventorySource: 0, descUnknown: 9048 },
     Npc: { flags: [], waypoints: [], conversationSupported: true, conversationId: CONVERSATION_ID },
     Visual: visual({ ...critterVisual, race: 'WorkshopGuide' }) })
   json('Prototypes/Generic/900009.json', { Base: { ...base('Generic', 900009, ['Inventory', 'NoBlock']), descIndex: 9009 },
@@ -328,7 +382,7 @@ function buildFiles() {
     Visual: visual({ type: 'Item', category: 'Workshop', subcat: 'Base', number: 1,
       display: 'Ground', stage: 'North', frame: 0 }) })
   json('Prototypes/Npc/900010.json', { Base: base('Npc', 900010),
-    Critter: { flags: [], inventoryIndex: 0, inventorySource: 0 },
+    Critter: { flags: [], inventoryIndex: 0, inventorySource: 0, descUnknown: 9050 },
     Npc: { flags: [], waypoints: [] },
     Visual: visual({ ...critterVisual, race: 'WorkshopPatroller' }) })
   for (const [prototype, description, type, weight] of [
@@ -354,25 +408,32 @@ function buildFiles() {
       { id: LEATHER_ID, slots: ['torso'], armorClassAdjustment: 5, appearance: { armor: 'Leather', variant: 0 } },
       { id: SHIELD_ID, slots: ['shield'], armorClassAdjustment: 3 },
     ] })
-  json(`${MAP_ID}/Map.json`, { width: 1, height: 1, startLocation: [4, 4] })
+  json(`${MAP_ID}/Map.json`, { width: 1, height: 1, loadedSectorRegion: { x: 0, y: 0, width: 1, height: 1 }, startLocation: [4, 4] })
   const tiles = Array.from({ length: 64 }, () => Array.from({ length: 64 }, () => ({})))
   for (let x = 1; x <= 12; x++) for (let y = 1; y <= 10; y++) {
     tiles[x][y] = { type: 'Tile', start: { category: 'Workshop', version: (x + y) % 2 },
       end: { category: 'Workshop', version: 0 }, stage: 'North', outdoor: true }
   }
   json(`${PREFIX}/Sector.json`, { tiles, lights: [], roof: [] })
-  json(BOX_ID, { Base: { prototype: 900002, location: [6, 4] },
+  json(BOX_ID, { Base: { prototype: 900002, location: [6, 4], health: {points: 100, adjustment: 0, damage: 20} },
     Container: { inventory: [{ id: TOKEN_ID, slot: 3 }], inventoryIndex: 1 } })
   json(TOKEN_ID, { Base: { prototype: 900003, location: [6, 4] }, Item: { parent: BOX_ID, invLocation: 7 } })
   json(DOOR_ID, { Base: { prototype: 900004, location: [8, 4] } })
   json(SCRIPTED_DOOR_ID, { Base: { prototype: 900004, location: [11, 5] } })
   json('Prototypes/Scenery/900015.json', { Base: base('Scenery', 900015, ['NoBlock']),
     Scenery: { flags: [] }, Visual: visual({ type: 'Container', category: 'Workshop', name: 'Box', stage: 'North', frame: 0 }) })
-  json(RECYCLER_ID, { Base: { prototype: 900015, location: [6, 7] } })
+  json(RECYCLER_ID, { Base: { prototype: 900015, location: [6, 7], health: {points: 60, adjustment: 0, damage: 10} } })
+  json('Prototypes/Scenery/900016.json', { Base: { ...base('Scenery', 900016, ['NoBlock']), descIndex: 9016 },
+    Scenery: { flags: [] }, Visual: visual({ type: 'Container', category: 'Workshop', name: 'Box', stage: 'North', frame: 0 }) })
+  json(PILE_BUILDER_ID, { Base: { prototype: 900016, location: [...PILE_BUILDER_LOCATION] } })
+  json('Prototypes/Scenery/900018.json', {Base: {...base('Scenery', 900018, ['NoBlock']), descIndex: 9018},
+    Scenery: {flags: ['MarksTownmap']}, Visual: visual({type: 'Container', category: 'Workshop', name: 'Box', stage: 'North', frame: 0})})
+  json(TOWNMAP_MARKER_ID, {Base: {prototype: 900018, location: [...TOWNMAP_MARKER_LOCATION], health: {points: 60, adjustment: 0, damage: 0}}})
   json('rules/ScriptModule.json', { format: 'openarcanum-script-module', version: 1, manifest: 'scripts/manifest.json' })
   json('rules/ScriptBindings.json', { format: 'openarcanum-script-bindings', version: 1, objects: {
     [SCRIPTED_DOOR_ID]: { 1: { scriptId: 'workshop:door', flags: 0, counters: [0, 0, 0, 0] } },
-    [RECYCLER_ID]: { 1: { scriptId: 'lifecycle:recycler', flags: 0, counters: [0, 0, 0, 0] } }
+    [RECYCLER_ID]: { 1: { scriptId: 'lifecycle:recycler', flags: 0, counters: [0, 0, 0, 0] } },
+    [PILE_BUILDER_ID]: { 1: { scriptId: PILE_BUILDER_SCRIPT_ID, flags: 0, counters: [0, 0, 0, 0] } }
   } })
   json(KEY_BOX_ID, { Base: { prototype: 900002, location: [3, 7] },
     Container: { inventory: [{ id: KEY_ID, slot: 3 }], inventoryIndex: 1 } })
@@ -387,6 +448,10 @@ function buildFiles() {
     Item: { parent: LOCKED_BOX_ID, invLocation: 0 } })
   json(GROUND_ITEM_ID, { Base: { prototype: 900007, location: [4, 7] },
     Item: { parent: null, invLocation: 0 } })
+  json(SECOND_GROUND_ITEM_ID, { Base: { prototype: 900007, location: [5, 7] },
+    Item: { parent: null, invLocation: 0 } })
+  json('rules/GroundOrder.json', { format: 'openarcanum-owned-ground-order', version: 1,
+    items: [GROUND_ITEM_ID, SECOND_GROUND_ITEM_ID, BALLAST_ID] })
   json(BALLAST_BOX_ID, { Base: { prototype: 900002, location: [11, 2] },
     Container: { inventory: [{ id: BALLAST_ID, slot: 3 }], inventoryIndex: 1 } })
   json(BALLAST_ID, { Base: { prototype: 900009, location: [11, 2] },
@@ -432,6 +497,12 @@ function buildFiles() {
     json(`Gfx/2D/${name}/0/North/Stage.json`, atlas(frames, width, height, center, `${name}/0/North`))
   }
   sprite('Container/Workshop/Box', makeBox(), 1, 64, 64, [32, 48])
+  const pileSource = createWorkshopPileSource(MAP_ID, PILE_LOCATION, boxImage(), RGBA, [32, 48])
+  for (const [name, bytes] of pileSource.files) files.set(name, bytes)
+  sprite(pileSource.resourcePath, makeBox(), 1, 64, 64, [32, 48])
+  // This resolved original-format resource keeps its parsed ART declarations;
+  // the generic legacy PNG wrapper above does not supply source metadata.
+  json(`Gfx/2D/${pileSource.resourcePath}/Meta.json`, pileSource.atlasMetadata)
   sprite('Portal/Door/Workshop/0', makeDoor(), 7, 80, 104, [40, 88])
   sprite('Item/Workshop/Base/0/Ground', makePebble(), 1, 32, 24, [16, 19])
   sprite('Item/Workshop/Base/1/Ground', makeBallast(), 1, 40, 32, [20, 26])
@@ -460,6 +531,24 @@ function buildFiles() {
         48, 76, [24, 68], `${name}/0/${direction}`))
     }
   }
+  // Independently authored complete MES suppliers exercise the same private
+  // source-backed description catalog as original modules. No generic labels
+  // are substituted by the runtime selector.
+  const descriptionRows = [{id: 0, text: ''}, {id: 9002, text: 'Workshop box'}, {id: 9004, text: 'Workshop door'},
+    {id: 9008, text: NPC_LABEL}, {id: 9010, text: PATROLLER_LABEL}, {id: 9015, text: 'Workshop recycler'},
+    {id: 9048, text: 'A workshop guide'}, {id: 9050, text: 'A workshop patroller'}, {id: 9018, text: TOWNMAP_MARKER_LABEL},
+    ...((JSON.parse(files.get('mes/Description.json')!.toString('utf8')) as {Description: {id: string; text: string}[]}).Description.map(row => ({id: Number(row.id), text: row.text})))]
+  const description = Buffer.from(descriptionRows.sort((a, b) => a.id - b.id).map(row => `{${row.id}}{${row.text}}`).join('\n') + '\n', 'latin1')
+  const gamekey = Buffer.from(`{${LOCK_KEY_ID}}{Workshop brass key}\n`, 'latin1')
+  const source = (name: string, bytes: Buffer) => {
+    const sourcePath = `source/ObjectDescriptions/${name}.mes`; files.set(sourcePath, bytes)
+    return {path: sourcePath, sourceEntry: `mes/${name}.mes`, sha256: createHash('sha256').update(bytes).digest('hex')}
+  }
+  json('rules/OriginalObjectDescriptions.json', {format: 'openarcanum-original-object-descriptions', version: 1, profile: 'native-object-examine-v1',
+    description: source('description', description), gamedesc: null, gamekey: source('gamekey', gamekey)})
+  for (const [name, bytes] of createWorkshopSelectedDetailSource(RGBA, selectedIconImage, pngChunk)) files.set(name, bytes)
+  for (const [name, bytes] of createWorkshopTownmapNoteIcons(RGBA, selectedIconImage, pngChunk)) files.set(name, bytes)
+  for (const [name, bytes] of createWorkshopTownmapSource(MAP_ID)) files.set(name, bytes)
   const sorted = [...files].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
   for (const [archive, prefix] of [['Prototypes.zip', 'Prototypes/'], [`${MAP_ID}.zip`, `${MAP_ID}/`], ['Gfx.zip', 'Gfx/']]) {
     files.set(`archives/${archive}`, zip(sorted.filter(([name]) => name.startsWith(prefix))))
@@ -492,8 +581,11 @@ async function generate(directory = __dirname) {
 }
 
 module.exports = { buildFiles, manifest, generate, zip, MAP_ID, BOX_ID, TOKEN_ID, TOKEN_LABEL, DOOR_ID, SCRIPTED_DOOR_ID,
+  SELECTED_BOX_ICON,
+  TOWNMAP_MARKER_ID, TOWNMAP_MARKER_LABEL, TOWNMAP_MARKER_LOCATION,
   KEY_BOX_ID, KEY_ID, LOCKED_DOOR_ID, LOCK_KEY_ID, LOCKED_BOX_ID, PRIZE_ID, PRIZE_LABEL,
-  GROUND_ITEM_ID, GROUND_ITEM_LABEL, RECYCLER_ID, NPC_ID, NPC_LABEL, PATROLLER_ID, PATROLLER_PROFILE, PATROLLER_LABEL,
+  GROUND_ITEM_ID, GROUND_ITEM_LABEL, SECOND_GROUND_ITEM_ID, RECYCLER_ID, NPC_ID, NPC_LABEL, PATROLLER_ID, PATROLLER_PROFILE, PATROLLER_LABEL,
+  PILE_BUILDER_ID, PILE_BUILDER_LABEL, PILE_LABEL, PILE_BUILDER_SCRIPT_ID, PILE_BUILDER_LOCATION, PILE_LOCATION,
   PATROL_WAYPOINTS, CONVERSATION_ID, QUEST_ID, QUEST_TITLE,
   QUEST_EXPERIENCE_REWARD, PROGRESSION_BASELINE, DIRECTIONS, BALLAST_BOX_ID, BALLAST_ID, BALLAST_LABEL, BALLAST_WEIGHT,
   ARMORY_ID, SWORD_ID, AXE_ID, ARMOR_ID, LEATHER_ID, SHIELD_ID, EQUIPMENT_LABELS }

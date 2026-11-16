@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { ScriptTransactionDraft } from '../../shared/scripting/ScriptApi'
-import type { StagedOriginalNpcCopy } from './OriginalNpcCopyEcs'
+import {readOriginalNpcCopyGraphConstructionSource, type StagedOriginalNpcCopy} from './OriginalNpcCopyEcs'
+import type AuthorityAmmo from './AuthorityAmmo'
+import type {AuthorityAmmoSourceReading} from './AuthorityAmmo'
+import type {RawEntityDocument} from '../../shared/entity/EntityData'
 import { matchesOriginalGeneratorDocument, type OriginalGeneratorsContent } from './OriginalGenerators'
 import type AuthorityScripts from './AuthorityScripts'
 import type OriginalCalendar from './OriginalCalendar'
@@ -11,7 +14,16 @@ import { position as at } from './AuthorityTypes'
 import { originalSocialActor, originalSocialInt, originalSocialActorView, type OriginalSocialCatalog } from '../dialogue/OriginalSocialCatalog'
 import { reviewOriginalGaylin } from '../dialogue/OriginalMerchantProfile'
 import { OriginalNpcAiError, type OriginalNpcAiContext, type OriginalNpcAiHost, type OriginalNpcAiRuntime } from './OriginalNpcAi'
+import Entity from '../../shared/entity/Entity'
+import Prototype from '../../shared/entity/Prototype'
+import Manager from '../../shared/entity/Manager'
+import AuthorityAi, { captureAuthorityAiActivity, readAuthorityAiActivity } from './AuthorityAi'
+import AuthorityCombat, { captureAuthorityCombatActivity, readAuthorityCombatActivity } from './AuthorityCombat'
 
+export interface AuthorityOriginalNpcAiOwnedActivity {
+  readonly ais: ReadonlyMap<string, AuthorityAi>
+  readonly combat: AuthorityCombat
+}
 export interface AuthorityOriginalNpcAiOptions {
   readonly content: OriginalGeneratorsContent
   readonly map: AuthorityMap
@@ -34,6 +46,14 @@ export interface AuthorityOriginalNpcAiOptions {
   /** The source inventory adapter proves the unchanged seven selected items
    * plus a currency-ledger-owned Gold tail/cache, including pending drafts. */
   copiedInventory?(graph: StagedOriginalNpcCopy, draft?: ScriptTransactionDraft): { readonly inventory: readonly InventoryEntry[]; readonly goldId: string | null }
+  /** Explicit modern activity observation. These genuine owners do not grant
+   * native goals, combat or an assumed relationship to the observing NPC. */
+  readonly ownedActivity?: AuthorityOriginalNpcAiOwnedActivity
+}
+let ammoProjectionMethods:{capture:AuthorityAmmo['sourceProjection'];read:AuthorityAmmo['readSourceProjection'];construction:AuthorityAmmo['copyConstruction'];readConstruction:AuthorityAmmo['readCopyConstruction'];quantity:AuthorityAmmo['quantity']}|undefined
+function nativeAmmoProjectionMethods():NonNullable<typeof ammoProjectionMethods>{
+  if(!ammoProjectionMethods){const value=require('./AuthorityAmmo') as typeof import('./AuthorityAmmo');ammoProjectionMethods={capture:value.default.prototype.sourceProjection,read:value.default.prototype.readSourceProjection,construction:value.default.prototype.copyConstruction,readConstruction:value.default.prototype.readCopyConstruction,quantity:value.default.prototype.quantity}}
+  return ammoProjectionMethods
 }
 const npcBits = new Map<string, number>([['WaypointsDay', 2], ['CheckWield', 0x40], ['CheckWeapon', 0x80], ['WaypointsBed', 0x200],
   ['Generated', 0x100000], ['GeneratorRate1', 0x200000], ['GeneratorRate2', 0x400000]])
@@ -59,11 +79,113 @@ const stateOf = (entity: AuthorityEntity) => {
  * negative from an approximated native perception/visibility calculation. */
 export default class AuthorityOriginalNpcAi {
   private readonly profile: ReturnType<typeof reviewOriginalGaylin>
+  #ownedActivity: Readonly<AuthorityOriginalNpcAiOwnedActivity> | undefined
+  #ammunition:AuthorityAmmo|undefined
   constructor(private readonly options: AuthorityOriginalNpcAiOptions) {
     this.profile = reviewOriginalGaylin(options.sourceCatalog, options.content.copySource.npc.sourceId)
     check(options.content.profile === 'source-gaylin-generator-copy-v1' && options.map.id === options.content.mapId && options.player.base.type === 'Pc', 'source', 'wrong source/world profile')
     const packet = options.sourceCatalog.aiPackets.rows.find(row => row.id === 4)
     check(packet && packet.values.length === 17 && packet.values[10] === 0 && packet.values[11] === 2001, 'peaceful-targets', 'unreviewed native KOS/alignment thresholds')
+    const ownedActivity = options.ownedActivity
+    if (ownedActivity !== undefined) this.bindOwnedActivity(ownedActivity)
+  }
+  /** Startup may construct the native generator before Combat exists. Capture
+   * its actual owners once, after their construction; phase reviews never call
+   * a dependency provider or reread this caller-owned input object. */
+  bindOwnedActivity(owners: AuthorityOriginalNpcAiOwnedActivity): void {
+    check(!this.#ownedActivity, 'owned-activity', 'owned activity owners are already bound')
+    check(owners && typeof owners === 'object', 'owned-activity', 'ready AI and combat owners are required')
+    const ais = owners.ais, combat = owners.combat
+    check(ais instanceof Map && combat instanceof AuthorityCombat, 'owned-activity', 'ready AI and combat owners are required')
+    this.#ownedActivity = Object.freeze({ ais, combat })
+  }
+  bindAmmunition(ammunition:AuthorityAmmo):void {
+    check(!this.#ammunition,'ammo','Ammo owner is already bound')
+    const seed=authorityEntities(this.options.map).find(entity=>entity.sourcePath===this.options.content.copySource.npc.sourceId)
+    check(seed,'ammo','actual Source generator is unavailable')
+    const methods=nativeAmmoProjectionMethods(),token=Reflect.apply(methods.construction,ammunition,[seed])
+    Reflect.apply(methods.readConstruction,ammunition,[token,seed]);this.#ammunition=ammunition
+  }
+  /** The defining Ammo owner supplies only current quantity/cache facts. The
+   * complete Source document comparison below and its original guards remain. */
+  private ammoExpected(entity:AuthorityEntity,expected:RawEntityDocument,sourceId:string,permissions?:(()=>boolean)[]):(()=>boolean)|undefined {
+    const owner=this.#ammunition
+    if(!owner)return
+    const methods=nativeAmmoProjectionMethods(),token=Reflect.apply(methods.capture,owner,[entity])
+    if(!token){
+      // Genuine staged copies are read before common registration/enrollment.
+      // Their full immutable historical document must still match exactly.
+      check(this.options.map.entityManager.entities.get(entity.id)!==entity as unknown,'ammo','registered copy has no actual Ammo enrollment')
+      return
+    }
+    const read=()=>Reflect.apply(methods.read,owner,[token,entity]) as AuthorityAmmoSourceReading, before=read()
+    if(expected.Ammo){
+      const raw=expected.Ammo as {quantity:number;type:number},origin=before.source,quantity=Reflect.apply(methods.quantity,owner,[entity.sourcePath]) as number
+      check(origin&&origin.sourceId===sourceId&&origin.prototypeId===(expected.Base as {prototype:number}).prototype&&origin.type===raw.type&&
+        origin.initialQuantity===raw.quantity&&before.quantity===quantity&&Number.isInteger(quantity)&&quantity>=0,'ammo','quantity differs from genuine historical Source enrollment')
+      raw.quantity=before.quantity!
+    }else if(expected.Critter){
+      check(before.caches&&before.caches.length===4,'ammo','literal cache Source projection is missing')
+      const critter=expected.Critter as Record<string,unknown>
+      for(const row of before.caches){if(row.available)critter[row.slot]=row.value;else delete critter[row.slot]}
+    }
+    const close=()=>{const after=read();if(expected.Ammo)check(Reflect.apply(methods.quantity,owner,[entity.sourcePath])===after.quantity,'ammo','quantity Reference lease changed');return true}
+    close();permissions?.push(close);return close
+  }
+  private ownedTargetActivity(target: AuthorityEntity, draft: ScriptTransactionDraft): { review(): void; finalAi(): void } | null {
+    const opted = target.critter?.combatSupported === true || Reflect.get(target.npc!, 'aiProfile') !== undefined
+    if (!opted) return null
+    const owners = this.#ownedActivity, ais = owners?.ais, combat = owners?.combat, mapId = target.map.id, player = this.options.player
+    check(typeof mapId === 'string', 'peaceful-targets', 'owned target requires an actual map identity')
+    const ai = ais?.get(mapId)
+    check(owners && ais && ai && combat, 'peaceful-targets', 'owned target requires its genuine AI and combat owners')
+    const activity = captureAuthorityAiActivity(ai, target), action = captureAuthorityCombatActivity(combat, target, draft), pc = captureAuthorityCombatActivity(combat, player, draft)
+    const finalAi = () => {
+      check(this.#ownedActivity === owners && owners.ais === ais && owners.combat === combat && ais.get(mapId) === ai && target.map.id === mapId,
+        'current-world', 'owned target activity owners changed')
+      return readAuthorityAiActivity(activity, ai)
+    }
+    const read = () => {
+      const state = finalAi(), current = readAuthorityCombatActivity(action, combat), pcState = readAuthorityCombatActivity(pc, combat)
+      // Preserve the exact admission predicates and their short-circuit order.
+      // A bounded scalar reason survives local-child teardown; never dump the
+      // receipt, brain, actor graph, packet, or authentication/session data.
+      const vitals = `targetHP=${current.resources.hitPoints},targetFT=${current.resources.fatiguePoints},targetLife=${current.resources.life},pcHP=${pcState.resources.hitPoints},pcFT=${pcState.resources.fatiguePoints},pcLife=${pcState.resources.life}`
+      check(state.managed, 'peaceful-targets', `owned target activity managed=false; ${vitals}`)
+      check(state.fault === null, 'peaceful-targets', `owned target activity fault=${state.fault?.slice(0, 512)}; ${vitals}`)
+      check(!state.originalFollowActive, 'peaceful-targets', `owned target activity originalFollowActive=true; ${vitals}`)
+      check(current.resources.profile === 'owned-combat', 'peaceful-targets', `owned target resource profile=${current.resources.profile}; ${vitals}`)
+      check(current.resources.hitPoints > 0, 'peaceful-targets', `owned target canonical life requires positive HP; ${vitals}`)
+      check(current.resources.life === 'conscious', 'peaceful-targets', `owned target canonical life is not conscious; ${vitals}`)
+      // The selected living NPC's zero-assist branch does not require its
+      // PC focus to be conscious. 4AE120 returns0 for observer faction0/class4;
+      // in4AB460 either4AB990 focus result reaches4AE450, whose positive-HP
+      // NPC guard returns NULL before reading that focus. Source/no-party and
+      // both zero-protection pairs are still proved by assertPeacefulTargets;
+      // a direct enumerated PC needs its separate selected-source proof there.
+      check(player.id === '0' && player.base.type === 'Pc', 'peaceful-targets', `owned activity controlled-player identity differs; ${vitals}`)
+      check(this.options.map.entityManager.entities.get(player.id) === player, 'peaceful-targets', `owned activity current-player binding differs; ${vitals}`)
+      // This is a declared modern projection, not a write to native flags.
+      // 4AAB00 does not interpret walking, doors, patrol, return or an old
+      // sighting as danger. Only an actual attack or selected fight has focus.
+      if (current.action) check(current.action.targetId === player.id, 'peaceful-targets', 'owned attack has an unreviewed combat focus')
+      if (state.selection?.intentId === 'fight') check(state.combatTargetId === player.id && state.selection.targetKey === `enemy:${player.id}` &&
+        state.lastSeen?.targetId === player.id, 'peaceful-targets', 'owned fight has an unreviewed combat focus')
+      // Combat/resource providers can advance AI without changing its pose or
+      // resources. Finish this review with the callback-free owner/brain fence.
+      finalAi()
+    }
+    read(); return { review: read, finalAi }
+  }
+  private unprotectedPc(graph: StagedOriginalNpcCopy): void {
+    const observer = this.entity(graph), source = originalSocialActor(this.options.sourceCatalog, this.options.content.copySource.npc.sourceId)
+    // Accepted 4AE3A0/45D110/45D080/45D010: this exact NPC-to-PC pair
+    // reaches neither reputation nor guard-origin. Preserve the real positive
+    // self/leader/faction/origin branches by rejecting every other relation.
+    check(this.options.player !== observer && originalSocialInt(source, 'NPC_FACTION') === 0 && originalSocialInt(source, 'NPC_SOCIAL_CLASS') === 4 &&
+      Reflect.get(observer.npc!, 'faction') === 0 && Reflect.get(observer.npc!, 'socialClass') === 4 && !flags(observer.spell).length &&
+      !this.options.hasFollowers(observer) && !['leaderId', 'leader', 'combatFocusId', 'combatFocus', 'hostility', 'shitList'].some(key => Reflect.has(observer.npc!, key)),
+      'peaceful-targets', 'native protection of the owned combat focus is not proved zero')
   }
   private entity(graph: StagedOriginalNpcCopy): AuthorityEntity { return graph.npc as unknown as AuthorityEntity }
   private lineage(graph: StagedOriginalNpcCopy, registered = true): AuthorityEntity {
@@ -97,27 +219,81 @@ export default class AuthorityOriginalNpcAi {
   host(graph: StagedOriginalNpcCopy, draft: ScriptTransactionDraft): OriginalNpcAiHost {
     const entity = this.lineage(graph); this.pristine(graph)
     const component = { base: entity.base, npc: entity.npc, critter: entity.critter, visual: entity.visual, spell: entity.spell }, physical = this.physical(entity)
-    const witnesses = new Map<AuthorityEntity, string>(), targetInputs = new Map<AuthorityEntity,string>(), permissions: (() => boolean)[] = []
+    const witnesses = new Map<AuthorityEntity, string>(), targetInputs = new Map<AuthorityEntity,string>(), permissions: (() => boolean)[] = [],ammoReviews:(()=>boolean)[]=[], activityReviews: (() => void)[] = [], finalAiReviews: (() => void)[] = []
     const registry = this.options.map.entityManager.entities, registryEntries = [...registry], relevant = () => [...registry.values()].filter(target =>
       target.map === this.options.map && (target.critter || target.item || target.base.type === 'Scenery' || target.base.type === 'Container'))
     const census = () => relevant().map(target => [target, this.physical(target, target !== entity)])
     const baseline = census(), playerPhysical = this.physical(this.options.player, true), activeMap = activeAuthorityMap(this.options.map), calendar = this.options.calendar.snapshot(), scriptClock = this.options.scripts.clockMs
     const inputs = () => JSON.stringify([this.options.lifecycle(entity), this.options.hasNavigation(entity), this.options.hasFollowers(entity), this.options.critterFlags2(entity)])
     let runtimeInputs = inputs(), expectedOff: readonly [AuthorityEntity, boolean][] | null = null, queriedPcReaction: number | null = null
+    const heartbeatId = `${entity.sourcePath}#19`, scriptEngine = this.options.scripts.engine
+    let provedHeartbeatUnbound = false, ownedProtection = false, hookInvoked = false, hookWasBound = false
+    const reachedHooks = new Set<string>(), quietHooks = new Set<string>()
+    const directPcReviews: (() => void)[] = [], finalPcReviews: (() => void)[] = []
+    const directPcZero = (target: AuthorityEntity) => {
+      const manager = this.options.map.entityManager, player = this.options.player,
+        source = originalSocialActor(this.options.sourceCatalog, player.sourcePath)
+      check(target === player && target instanceof Entity && manager instanceof Manager && target.manager === manager &&
+        target.id === '0' && target.sourcePath === '16086.json' && target.base.type === 'Pc' && target.base.prototype === 16086 &&
+        source.role === 'controlled-prototype' && source.type === 'Pc' && source.prototype === 16086 && source.mapId === target.map.id &&
+        originalSocialInt(source, 'NAME') === 6000 && originalSocialInt(source, 'CRITTER_FLAGS') === 0,
+        'peaceful-targets', 'controlled PC zero-target source is unreviewed')
+      const lease = manager.captureEntityAllocation(target), base = target.base, canonical = manager.prototypes.get('16086'),
+        prototypeBase = Reflect.get(base, '_prototype'), alias = target.prototype
+      check(canonical instanceof Prototype && canonical.manager === manager && canonical.base.type === 'Pc' && canonical.base.prototype === 16086 &&
+        prototypeBase === canonical.base && (alias === undefined || alias === canonical),
+        'peaceful-targets', 'controlled PC zero-target canonical prototype differs')
+      const current = () => {
+        check(this.options.player === target && this.options.map.entityManager === manager && target.manager === manager && lease.isCurrent() &&
+          target.base === base && target.prototype === alias && manager.prototypes.get('16086') === canonical && canonical.manager === manager &&
+          canonical.base.type === 'Pc' && canonical.base.prototype === 16086 && Reflect.get(base, '_prototype') === prototypeBase && prototypeBase === canonical.base && base.type === 'Pc' && base.prototype === 16086 &&
+          player.id === '0' && player.sourcePath === source.sourcePath && player.map.id === source.mapId && Reflect.get(base, 'nameIndex') === 6000 &&
+          !flags(player.critter).length && !flags(player.spell).length && (npcFlags(entity) & 0x100) === 0,
+          'peaceful-targets', 'controlled PC zero-target source/current NAME, flags, party or identity changed')
+      }
+      const review = () => {
+        this.unprotectedPc(graph)
+        check(!this.options.hasFollowers(player), 'peaceful-targets', 'controlled PC zero-target has an unreviewed party relation')
+        current()
+      }
+      review()
+      // 4AB990 can return either value (including its recursive scan). These
+      // branches converge only when its possibly unreached WillKos22 is absent.
+      scriptEngine.requireUnboundAttachment(draft, `${entity.sourcePath}#22`)
+      quietHooks.add(`${entity.sourcePath}#22`); directPcReviews.push(review); finalPcReviews.push(current)
+    }
     const seal = () => { expectedOff = relevant().filter(target => target === this.options.player || distance(entity, target) <= 10).map(target => [target, draft.objectIsOff(target === this.options.player ? target.id : target.sourcePath)] as const) }
     const facts = (target: AuthorityEntity) => JSON.stringify([this.options.lifecycle(target),this.options.hasNavigation(target),this.options.hasFollowers(target),target.npc ? this.options.critterFlags2(target) : null])
     const witness = (target: AuthorityEntity) => { if (!witnesses.has(target)) witnesses.set(target, this.physical(target, true)); if(target.critter && !targetInputs.has(target)) targetInputs.set(target,facts(target)) }
     witness(this.options.player)
     const noNavigation = () => { const state = stateOf(entity), npc = entity.npc as unknown as { waypoints: { count: number }; currentWaypoint: unknown; aiData: number }; check(npc.aiData === 4 && npc.waypoints.count === 0 && npc.currentWaypoint === null && !flags(entity.spell).length && !this.options.hasNavigation(entity) && !state.state.length && !state.path && !state.actions && !state.timestamps, 'animation-goals', 'native interrupt/goal queue is not empty') }
     const hook = (point: number, targetId: string | null) => {
-      const binding = draft.attachmentBinding(`${entity.sourcePath}#${point}`)
-      return binding ? draft.invoke({ scriptId: binding.scriptId, attachmentId: binding.id, attachmentPoint: point,
-        attacheeId: entity.sourcePath, triggererId: targetId, playerId: this.options.player.id }) : true
+      const id = `${entity.sourcePath}#${point}`
+      reachedHooks.add(id)
+      const binding = draft.attachmentBinding(id)
+      hookWasBound ||= !!binding || !!scriptEngine.binding(id)?.scriptId
+      let result = true
+      if (binding) {
+        // Sticky even if this invocation removes its own binding or stages an
+        // equal final value: Gold/social/presentation effects still count.
+        hookInvoked = true
+        result = draft.invoke({ scriptId: binding.scriptId, attachmentId: binding.id, attachmentPoint: point,
+          attacheeId: entity.sourcePath, triggererId: targetId, playerId: this.options.player.id })
+      }
+      hookWasBound ||= !!draft.attachmentBinding(id) || !!scriptEngine.binding(id)?.scriptId
+      return result
     }
     const available = (target: AuthorityEntity) => !target.base.flags.hasAny(['Destroyed', 'Inventory']) && !draft.objectIsOff(target.sourcePath)
     return {
       assertCurrent: () => {
         this.lineage(graph)
+        // New activity/resource providers run before the existing whole-world
+        // census, so their changes to any queried or excluded actor are fenced.
+        for (const review of activityReviews) review()
+        for (const review of directPcReviews) review()
+        if (ownedProtection) this.unprotectedPc(graph)
+        if (provedHeartbeatUnbound) check(!this.options.scripts.engine.binding(heartbeatId)?.scriptId,
+          'heartbeat-unbound', 'proved absent Heartbeat19 binding changed')
         check(this.options.map.entityManager.entities === registry && registry.size === registryEntries.length && [...registry].every(([id, target], index) => registryEntries[index]![0] === id && registryEntries[index]![1] === target), 'current-world', 'entity registry/order changed')
         const currentCensus = census(); check(currentCensus.length === baseline.length && currentCensus.every(([target, signature], index) => target === baseline[index]![0] && signature === baseline[index]![1]), 'current-world', 'negative/positive query census changed')
         check(this.physical(this.options.player, true) === playerPhysical && activeAuthorityMap(this.options.map) === activeMap && same(this.options.calendar.snapshot(), calendar) && this.options.scripts.clockMs === scriptClock && inputs() === runtimeInputs, 'current-context', 'PC/map/calendar/lifecycle/navigation/follower/flags2 inputs changed')
@@ -128,20 +304,50 @@ export default class AuthorityOriginalNpcAi {
         for (const [target,before] of targetInputs) check(facts(target)===before, 'current-world', 'queried target lifecycle/navigation/party/flags2 inputs changed')
         for (const permission of permissions) check(permission(), 'check-wield', 'selected source item permission fields changed')
         for (const [target, before] of witnesses) check(this.options.map.entityManager.entities.get(target.id) === target && this.physical(target, true) === before, 'current-world', 'queried world object changed')
+        // A later target/provider review may invalidate an earlier AI receipt.
+        // Recheck every captured owner/brain after all callback-bearing work.
+        for (const review of finalAiReviews) review()
+        for (const review of finalPcReviews) review()
+        if (quietHooks.size) {
+          check(this.options.scripts.engine === scriptEngine, 'quiet-physical', 'proved quiet hook engine changed')
+          for (const id of quietHooks) check(!scriptEngine.binding(id)?.scriptId,
+            'quiet-physical', 'proved absent reached hook binding changed')
+        }
+        for(const close of ammoReviews)close()
       },
       assertFarIdle: noNavigation,
       heartbeat: () => hook(19, entity.sourcePath),
+      heartbeatUnbound: () => {
+        // A pending removal of a live hook cannot prove purity: that earlier
+        // hook may already have enlisted Gold/social/item effects. Read the
+        // candidate while the draft is live, then guard the live absence in
+        // assertCurrent before/after commit without retaining its capability.
+        const unbound = draft.attachmentBinding(heartbeatId) === null && !this.options.scripts.engine.binding(heartbeatId)?.scriptId
+        provedHeartbeatUnbound ||= unbound
+        return unbound
+      },
+      quietPhysical: () => {
+        // Successful physical delegates below only prove unchanged branches.
+        // Keep every RNG draw and social flag finalizer; the proof only avoids
+        // invalidating public views for private RNG/deadline/count progress.
+        if (hookInvoked || hookWasBound) return false
+        check(this.options.scripts.engine === scriptEngine, 'quiet-physical', 'quiet hook engine changed')
+        for (const id of reachedHooks) if (draft.attachmentBinding(id) !== null || scriptEngine.binding(id)?.scriptId) return false
+        for (const id of reachedHooks) quietHooks.add(id)
+        return true
+      },
       readRuntime: () => { const result = this.runtime(graph, draft); runtimeInputs = inputs(); return result },
       assertCheckWieldUnchanged: () => {
         const held = this.options.ownership.ownedEntries(entity.sourcePath, draft)
         if (this.options.copiedInventory) this.options.copiedInventory(graph, draft)
-        check((this.options.copiedInventory ? held.length >= 7 && held.length <= 8 : held.length === 7) && graph.children.length === 7,
+        const construction=readOriginalNpcCopyGraphConstructionSource(graph),count=construction.children.length
+        check((this.options.copiedInventory ? held.length >= count && held.length <= count+1 : held.length === count) && graph.children.length === count,
           'check-wield', 'native selected inventory changed')
         for (const [index, child] of graph.children.entries()) {
-          const view = this.options.ownership.itemView(child.sourcePath, draft), raw = this.options.content.copySource.children[index]!.raw.Item as Record<string, unknown>
+          const view = this.options.ownership.itemView(child.sourcePath, draft), raw = construction.children[index]!.raw.Item as Record<string, unknown>
           check(view && held[index]?.id === child.sourcePath && held[index]?.slot === index && view.parent === entity.sourcePath && view.invLocation === raw.invLocation &&
             !view.destroyed && !this.options.ownership.isDestroyed(child.sourcePath, draft), 'check-wield', 'selected worn/held item changed')
-          const expected = structuredClone(this.options.content.copySource.children[index]!.raw); (expected.Base as { flags: string[] }).flags = [...new Set([...(expected.Base as { flags: string[] }).flags, 'Dynamic'])]; (expected.Item as { parent: string }).parent = entity.sourcePath
+          const expected = structuredClone(construction.children[index]!.raw); (expected.Base as { flags: string[] }).flags = [...new Set([...(expected.Base as { flags: string[] }).flags, 'Dynamic'])]; (expected.Item as { parent: string }).parent = entity.sourcePath
           const sourceItem = expected.Item as { flags: string[] }
           check(same(this.options.ownership.itemFlagsForIdentity(child as unknown as import('./AuthorityTypes').ItemEntity), sourceItem.flags), 'check-wield', 'item identification source differs')
           // Only the central ownership ledger can authorize the Identified
@@ -149,16 +355,31 @@ export default class AuthorityOriginalNpcAi {
           sourceItem.flags = [...(child as unknown as import('./AuthorityTypes').ItemEntity).item.flags]
           check(this.options.ownership.itemInventoryLocationForIdentity(child as unknown as import('./AuthorityTypes').ItemEntity) === raw.invLocation,
             'check-wield', 'item grid source differs')
+          if(expected.Ammo)this.ammoExpected(child as unknown as AuthorityEntity,expected,construction.children[index]!.sourceId,ammoReviews)
           check(matchesOriginalGeneratorDocument(child as unknown as AuthorityEntity, expected), 'check-wield', 'item permission/magic/broken/spell/wearable state differs from reviewed selected item')
           permissions.push(() => matchesOriginalGeneratorDocument(child as unknown as AuthorityEntity, expected))
           witness(child as unknown as AuthorityEntity)
         }
-        check(graph.children[0]!.base.prototype === 8159 && graph.children[1]!.base.prototype === 6117 && graph.children[6]!.ammo?.quantity === 20 &&
-          entity.critter?.arrowsId === this.profile.arrowsId && entity.visual?.getCurrent().rawId === (this.options.content.copySource.npc.raw.Visual as { classes: { current: { rawId: number } } }).classes.current.rawId,
-          'check-wield', 'reviewed armor/bow/cache/ART selection changed')
-        const cached = authorityEntities(this.options.map).find(target => target.sourcePath === this.profile.arrowsId)
-        check(cached?.base.type === 'Ammo' && cached.base.prototype === 7058 && cached.ammo?.quantity === 20 && (cached.ammo as unknown as { type: number }).type === 0, 'check-wield', 'external original cached Ammo quantity/type changed')
-        witness(cached)
+        const armor=construction.children.findIndex(row=>(row.raw.Base as {type:string}).type==='Armor'),weapon=construction.children.findIndex(row=>(row.raw.Base as {type:string}).type==='Weapon'),
+          expectedNpc=structuredClone(construction.npc.raw)
+        this.ammoExpected(entity,expectedNpc,construction.npc.sourceId,ammoReviews)
+        check(armor>=0&&weapon>=0&&graph.children[armor]!.base.prototype===8159&&graph.children[weapon]!.base.prototype===6117&&
+          entity.critter?.arrowsId===(expectedNpc.Critter as {arrowsId?:string|null}).arrowsId&&entity.visual?.getCurrent().rawId===(construction.npc.raw.Visual as {classes:{current:{rawId:number}}}).classes.current.rawId,
+          'check-wield','reviewed armor/bow/cache/ART selection changed')
+        const cachedId=entity.critter?.arrowsId
+        if(cachedId!==null&&cachedId!==undefined){
+          const itemView=(require('./InventoryOwnership') as typeof import('./InventoryOwnership')).default.prototype.itemView,view=Reflect.apply(itemView,this.options.ownership,[cachedId,draft]) as ReturnType<InventoryOwnership['itemView']>,
+            cached=view?.entity,source=this.options.content.copySource.children.find(row=>row.sourceId===cachedId)
+          check(cached?.base.type==='Ammo'&&cached.base.prototype===7058&&(cached.ammo as unknown as {type:number}).type===0,'check-wield','external original cached Ammo identity/type changed')
+          if(this.#ammunition){
+            const methods=nativeAmmoProjectionMethods(),token=Reflect.apply(methods.capture,this.#ammunition,[cached])
+            check(token,'ammo','cached Ammo has no genuine owner enrollment')
+            const read=()=>Reflect.apply(methods.read,this.#ammunition!,[token!,cached]) as AuthorityAmmoSourceReading,facts=read()
+            check(facts.source?.type===0&&facts.source.prototypeId===7058&&facts.quantity===cached.ammo?.quantity&&Reflect.apply(methods.quantity,this.#ammunition,[cachedId])===facts.quantity,'ammo','cached Ammo quantity changed without its actual owner')
+            ammoReviews.push(()=>{const current=read();check(Reflect.apply(methods.quantity,this.#ammunition!,[cachedId])===current.quantity,'ammo','cached Ammo Reference lease changed');return true})
+          }else check(source?.raw.Ammo&&cached.ammo?.quantity===(source.raw.Ammo as {quantity:number}).quantity,'check-wield','external original cached Ammo lacks immutable Source quantity')
+          witness(cached)
+        }
         noNavigation()
       },
       assertHealthyNoFollowers: () => {
@@ -175,19 +396,51 @@ export default class AuthorityOriginalNpcAi {
         for (const target of targets) {
           witness(target)
           const targetLife = this.options.lifecycle(target), alignment = (target.critter as unknown as { stats: { alignment: number } }).stats.alignment
-          check(!targetLife.dead && !targetLife.unconscious && integer(alignment) && Math.abs(this.profile.stats[19]! - alignment) < 2001 && !flags(target.spell).length, 'peaceful-targets', 'target life/effects/alignment needs native processing')
+          // Split the existing short-circuit predicate without another
+          // provider/getter on an admitted path. Failure details come from
+          // this query's already captured physical witness and local values.
+          const directPcException = target === this.options.player && target.base.prototype === 16086 && (targetLife.dead || targetLife.unconscious)
+          if (directPcException) directPcZero(target)
+          let failed: string | null = null, reachedSpellFlags: readonly string[] | null = null
+          if (targetLife.dead && !directPcException) failed = 'dead=true'
+          else if (targetLife.unconscious && !directPcException) failed = 'unconscious=true'
+          else if (!integer(alignment)) failed = 'alignment-is-not-integer'
+          else if (!(Math.abs(this.profile.stats[19]! - alignment) < 2001)) failed = 'alignment-threshold'
+          else if ((reachedSpellFlags = flags(target.spell)).length) failed = 'spell-flags-present'
+          if (failed) {
+            const captured = JSON.parse(witnesses.get(target)!), origin = JSON.parse(physical)[3], point = captured[3],
+              detail = {targetId: String(captured[0]).slice(0, 128), sourcePath: String(captured[1]).slice(0, 512), type: captured[5],
+                distance: Math.max(Math.abs(origin[0] - point[0]), Math.abs(origin[1] - point[1])),
+                hostLifecycle: {dead: targetLife.dead, unconscious: targetLife.unconscious, dialogue: targetLife.dialogue, busy: targetLife.busy, turnBased: targetLife.turnBased},
+                capturedCombatLife: captured[16], canonicalHpFt: 'not-captured', rawHealthSeed: captured[8], rawFatigueSeed: captured[10],
+                alignment: typeof alignment === 'number' && Number.isFinite(alignment) ? alignment : typeof alignment, observerAlignment: this.profile.stats[19],
+                spellFlags: (reachedSpellFlags ?? captured[11]).slice(0, 8).map((flag: string) => flag.slice(0, 64)),
+                spellFlagsSource: reachedSpellFlags ? 'condition' : 'physical-witness'}
+            unsupported('peaceful-targets', `target life/effects/alignment needs native processing; failed=${failed}; ${JSON.stringify(detail).slice(0, 1800)}`)
+          }
           // Same-draft WillKos22 is on the observing NPC, with target as triggerer.
           if (!hook(22, target === this.options.player ? target.id : target.sourcePath)) continue
           if (target === this.options.player) {
             const reaction = this.options.pcReaction(graph, draft)
             check(!flags(target.critter).length && integer(reaction) && reaction > 0, 'peaceful-targets', 'PC concealment/hostility/reaction requires native target processing')
             queriedPcReaction = reaction
+            // NoKOS, positive reaction and alignment prove4AE120 returns0
+            // for this non-decoy PC regardless4AB990's result.45EDE0 is0
+            // for flags0;4AE450 propagates only NPC focus, so alive/dead PC
+            // both returnNULL. Ranking45D800 is not an exclusion predicate.
           } else {
             const source = originalSocialActor(this.options.sourceCatalog, target.sourcePath), view = originalSocialActorView(this.options.sourceCatalog, target.sourcePath), life = this.options.lifecycle(target), state = stateOf(target)
-            check(source.type === 'Npc' && source.prototype === 17102 && target.base.prototype === source.prototype && target.map.id === source.mapId && !state.state.length && !state.path && !state.actions && !state.timestamps && target.base.health?.damage === originalSocialInt(source, 'HP_DAMAGE') && this.options.critterFlags2(target) === originalSocialInt(source, 'CRITTER_FLAGS2') &&
+            const owned = this.ownedTargetActivity(target, draft)
+            if (owned) { this.unprotectedPc(graph); ownedProtection = true; activityReviews.push(owned.review); finalAiReviews.push(owned.finalAi) }
+            check(source.type === 'Npc' && source.prototype === 17102 && target.base.prototype === source.prototype && target.map.id === source.mapId && !state.state.length && !state.path && !state.actions && !state.timestamps && (owned || target.base.health?.damage === originalSocialInt(source, 'HP_DAMAGE')) && this.options.critterFlags2(target) === originalSocialInt(source, 'CRITTER_FLAGS2') &&
               !['leaderId','leader','combatFocusId','combatFocus','hostility','shitList'].some(key => Reflect.has(target.npc!, key)) && originalSocialInt(source, 'NPC_FLAGS') === 2 && originalSocialInt(source, 'SPELL_FLAGS') === 0 && !flags(target.spell).length && !target.base.flags.hasAny(['Stoned', 'DontDraw', 'Invulnerable']) &&
               'hostility' in view && view.hostility === null && 'leaderId' in view && view.leaderId === null && !flags(target.critter).length && same(flags(target.npc), ['WaypointsDay']) && !life.dead && !life.unconscious &&
-              !this.options.hasNavigation(target) && !this.options.hasFollowers(target), 'peaceful-targets', 'unreviewed nearby native NPC target/fighting state')
+              (owned || !this.options.hasNavigation(target)) && !this.options.hasFollowers(target), 'peaceful-targets', 'unreviewed nearby native NPC target/fighting state')
+            // Observer faction0/class4 and both distinct/no-party pairs prove
+            // 4AE3A0 zero for observer->PC and observer->candidateNPC. Thus the
+            // 4AB990 focus-eligibility false branch and true mode1/2/3 branch
+            // both reach4AE450; candidateHP>0 returns NULL before focus reads.
+            // Dead/unconscious NPC candidates still require native processing.
           }
         }
       },
@@ -216,24 +469,28 @@ export default class AuthorityOriginalNpcAi {
     }
   }
   private pristine(graph: StagedOriginalNpcCopy): void {
-    const entity = this.entity(graph), expected = structuredClone(this.options.content.copySource.npc.raw), base = expected.Base as { flags: string[]; location: [number,number] }, npc = expected.Npc as { flags: string[]; standpointDay: [number,number]; standpointNight: [number,number] }, critter = expected.Critter as { inventory: {id:string;slot:number}[]; inventoryIndex: number; goldId: string | null }
+    const entity = this.entity(graph), construction=readOriginalNpcCopyGraphConstructionSource(graph), expected = structuredClone(construction.npc.raw), base = expected.Base as { flags: string[]; location: [number,number] }, npc = expected.Npc as { flags: string[]; standpointDay: [number,number]; standpointNight: [number,number] }, critter = expected.Critter as { inventory: {id:string;slot:number}[]; inventoryIndex: number; goldId: string | null }
     base.flags = [...new Set([...base.flags.filter(flag => !['Off','Invulnerable','Wading'].includes(flag)), 'Dynamic', ...(this.options.content.birthTileWading ? ['Wading'] : [])])]
     npc.flags = flags(entity.npc); npcFlags(entity)
     npc.standpointDay = [...base.location]; npc.standpointNight = [...base.location]
-    critter.inventory = graph.children.map((child,slot)=>({id:child.sourcePath,slot}))
-    if (this.options.copiedInventory) {
-      const inventory = this.options.copiedInventory(graph)
-      critter.inventory = inventory.inventory.map(row => ({ ...row })); critter.inventoryIndex = inventory.inventory.length; critter.goldId = inventory.goldId
-    }
-    check(matchesOriginalGeneratorDocument(entity, expected), 'source-profile', 'copied race/gender/stats/pose/effects/cache/standpoint/component aliases no longer match reviewed source')
+    critter.inventory = graph.children.map((child,slot)=>({id:child.sourcePath,slot}));critter.inventoryIndex=graph.children.length
+    const closeAmmo=this.ammoExpected(entity,expected,construction.npc.sourceId)
+    try {
+      if (this.options.copiedInventory) {
+        const inventory = this.options.copiedInventory(graph)
+        critter.inventory = inventory.inventory.map(row => ({ ...row })); critter.inventoryIndex = inventory.inventory.length; critter.goldId = inventory.goldId
+      }
+      check(matchesOriginalGeneratorDocument(entity, expected), 'source-profile', 'copied race/gender/stats/pose/effects/cache/standpoint/component aliases no longer match reviewed source')
+    } catch(error) {try{closeAmmo?.()}catch(closeError){throw new AggregateError([error,closeError],'Original NPC AI Source and Ammo close failed',{cause:error})};throw error}
+    closeAmmo?.()
   }
   private physical(entity: AuthorityEntity, includeNpcFlags = false): string {
-    const npc = entity.npc as unknown as { standpointDay?: { x: number; y: number }; standpointNight?: { x: number; y: number }; waypoints?: { toPlainObject(): unknown }; currentWaypoint?: unknown; aiData?: number } | undefined
+    const npc = entity.npc as unknown as { standpointDay?: { x: number; y: number }; standpointNight?: { x: number; y: number }; waypoints?: { toPlainObject(): unknown }; currentWaypoint?: unknown; aiData?: number; faction?: unknown; socialClass?: unknown; origin?: unknown } | undefined
     const critter = entity.critter as unknown as { stats?: Record<string, number>; fatigue?: { points: number; adjustment: number; damage: number } } | undefined
     return JSON.stringify([entity.id, entity.sourcePath, entity.map.id, at(entity), entity.base.prototype, entity.base.type, flags(entity.base),
       entity.base.offset ? [entity.base.offset.x, entity.base.offset.y] : null, entity.base.health ? [entity.base.health.points, entity.base.health.adjustment, entity.base.health.damage] : null,
       flags(entity.critter), critter?.fatigue ? [critter.fatigue.points, critter.fatigue.adjustment, critter.fatigue.damage] : null, flags(entity.spell), entity.visual?.getCurrent()?.rawId,
-      includeNpcFlags ? flags(entity.npc) : null, npc ? [['leaderId','leader','combatFocusId','combatFocus','hostility','shitList'].map(key => Reflect.has(entity.npc!,key)),npc.aiData, npc.standpointDay ? [npc.standpointDay.x,npc.standpointDay.y] : null, npc.standpointNight ? [npc.standpointNight.x,npc.standpointNight.y] : null, npc.waypoints?.toPlainObject(), npc.currentWaypoint] : null, entity.critter ? [entity.critter.goldId,entity.critter.arrowsId,entity.critter.bulletsId,entity.critter.powerCellsId,entity.critter.fuelId] : null, entity.combatLife, stateOf(entity), critter?.stats ? ['strength','dexterity','constitution','beauty','intelligence','perception','willpower','charisma','alignment','poisonLevel'].map(key => critter.stats![key]) : null,
-      entity.item ? [entity.item.parent, entity.item.invLocation, flags(entity.item)] : null, entity.ammo?.quantity])
+      includeNpcFlags ? flags(entity.npc) : null, npc ? [['leaderId','leader','combatFocusId','combatFocus','hostility','shitList'].map(key => Reflect.has(entity.npc!,key)),npc.aiData,npc.faction,npc.socialClass,npc.origin, npc.standpointDay ? [npc.standpointDay.x,npc.standpointDay.y] : null, npc.standpointNight ? [npc.standpointNight.x,npc.standpointNight.y] : null, npc.waypoints?.toPlainObject(), npc.currentWaypoint] : null, entity.critter ? [entity.critter.goldId,entity.critter.arrowsId,entity.critter.bulletsId,entity.critter.powerCellsId,entity.critter.fuelId] : null, entity.combatLife, stateOf(entity), critter?.stats ? ['strength','dexterity','constitution','beauty','intelligence','perception','willpower','charisma','alignment','poisonLevel'].map(key => critter.stats![key]) : null,
+      entity.item ? [entity.item.parent, entity.item.invLocation, flags(entity.item)] : null, entity.ammo?.quantity, (() => {const name = Reflect.get(entity.base, 'nameIndex'); return typeof name === 'number' && Number.isFinite(name) ? name : typeof name})()])
   }
 }

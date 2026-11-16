@@ -1,7 +1,7 @@
 import Component from './Component'
 
 export default class Written extends Component {
-  declare subtype: string
+  declare subtype: number
   declare textStartLine: number
   declare textEndLine: number
 

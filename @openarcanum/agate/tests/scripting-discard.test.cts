@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type { ScriptHost, ScriptObject, ScriptTransactionDraft, PreparedScriptParticipant } from '../dist-types/shared/scripting/ScriptApi'
+import type { ScriptHost, ScriptObject, ScriptTransactionDraft, PreparedScriptParticipant, ScriptFinalizationContext } from '../dist-types/shared/scripting/ScriptApi'
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const { before, test } = require('node:test') as typeof import('node:test')
 const { EventEmitter } = require('node:events') as typeof import('node:events')
@@ -53,6 +53,222 @@ test('finalizer faults discard returned host and travel reservations as well as 
   assert.throws(() => f.engine.prepareDraft(draft => { draft.enlist(early.participant); f.invoke(draft) }), /finalizer fault/)
   for (const reservation of [early, host, travel]) { assert.equal(reservation.state.discards, 1); assert.equal(reservation.state.reserved, false); assert.equal(reservation.state.applies, 0) }
   assert.deepEqual(f.engine.snapshot(), before); assert.deepEqual(f.effects, [])
+})
+
+test('derived object consequences apply after physical writes and travel and roll back before them', () => {
+  const f = fixture(ctx => ctx.game.teleport(ctx.attachee, 'Owned destination', [4, 5]))
+  const host = f.resource('host'), travel = f.resource('travel'), derived = f.resource('derived'), early = f.resource('early')
+  f.host.prepareObjectWrites = () => host.participant; f.host.prepareTeleports = () => travel.participant
+  let calls = 0
+  f.host.prepareObjectConsequences = (writes, draft, context) => {
+    calls++; assert.deepEqual(writes, []); assert.equal(context.restoring, false)
+    assert.throws(() => draft.gameClockMs(), {code: 'EXPIRED_DRAFT'})
+    return derived.participant
+  }
+  const transaction = f.engine.prepareDraft(draft => {draft.enlist(early.participant); f.invoke(draft)})
+  assert.equal(calls, 1); transaction.commit()
+  assert.deepEqual(f.log.filter(row => row.endsWith(':apply')), ['host:apply', 'travel:apply', 'derived:apply', 'early:apply'])
+  transaction.rollback()
+  assert.deepEqual(f.log.filter(row => row.endsWith(':rollback')), ['early:rollback', 'derived:rollback', 'travel:rollback', 'host:rollback'])
+})
+
+test('finalized-world participant applies after the sealed registration and rolls back before physical participants', () => {
+  const f = fixture(), birth = f.resource('birth'), world = f.resource('world'), host = f.resource('host')
+  f.host.prepareObjectWrites = () => host.participant
+  let sealed = false, calls = 0
+  f.host.finalizeDraft = draft => {assert.throws(() => draft.enlist(world.participant), {code: 'EXPIRED_DRAFT'}); sealed = true}
+  f.host.prepareFinalizedWorld = (draft, context) => {
+    calls++; assert.equal(sealed, true); assert.equal(context.gameClockMs, 0); assert.equal(context.restoring, false)
+    assert.equal(Object.isFrozen(context), true); assert.throws(() => draft.gameClockMs(), {code: 'EXPIRED_DRAFT'})
+    return {...world.participant, preflightApply() {
+      f.log.push('world:preflight'); assert.equal(birth.state.applied, false); assert.equal(host.state.applied, false)
+    }}
+  }
+  const pending = f.engine.prepareDraft(draft => {draft.enlist(birth.participant); f.invoke(draft)})
+  assert.equal(calls, 1); assert.deepEqual(f.log, [])
+  pending.commit()
+  assert.deepEqual(f.log.slice(0, 4), ['world:preflight', 'host:apply', 'birth:apply', 'world:apply'])
+  pending.rollback()
+  assert.deepEqual(f.log.filter(row => row.endsWith(':rollback')), ['world:rollback', 'birth:rollback', 'host:rollback'])
+  assert.deepEqual(f.effects, []); f.engine.dispose()
+})
+
+test('a final-world apply fault rolls back the installed lifecycle and script clock before any publication', () => {
+  const f = fixture(), birth = f.resource('birth'), world = f.resource('world', {applyFault: true}), before = f.engine.snapshot()
+  f.host.prepareFinalizedWorld = () => world.participant
+  const pending = f.engine.prepareDraft(draft => {draft.enlist(birth.participant); f.invoke(draft)})
+  assert.throws(() => pending.commit(), /world apply fault/)
+  assert.deepEqual(f.engine.snapshot(), before); assert.deepEqual(f.effects, [])
+  assert.deepEqual(f.log.filter(row => row.endsWith(':rollback')), ['world:rollback', 'birth:rollback'])
+  assert.equal(world.state.discards, 1); assert.equal(birth.state.discards, 1); assert.equal(world.state.publications, 0)
+  f.engine.dispose()
+})
+
+test('restoring final-world preparation sees the saved candidate while the normal draft remains revoked', () => {
+  const f = fixture(), seen: unknown[] = []
+  f.engine.prepareAdvance(125).commit(); const saved = f.engine.snapshot()
+  f.engine.prepareAdvance(125).commit()
+  f.host.prepareFinalizedWorld = (draft, context) => {
+    seen.push([context.gameClockMs, context.restoring, f.engine.clockMs])
+    assert.throws(() => draft.enlist({apply() {}, rollback() {}}), {code: 'EXPIRED_DRAFT'})
+    return {apply() {}, rollback() {}}
+  }
+  const pending = f.engine.prepareRestore(saved)
+  assert.deepEqual(seen, [[1000, true, 2000]])
+  pending.commit(); assert.equal(f.engine.clockMs, 1000)
+  pending.rollback(); assert.equal(f.engine.clockMs, 2000); f.engine.dispose()
+})
+
+test('invalid and asynchronous final-world preparations release already sealed reservations', async () => {
+  for (const result of [null, 0, Promise.reject(Error('owned unsupported async world'))]) {
+    const f = fixture(), birth = f.resource('birth'), before = f.engine.snapshot()
+    f.host.prepareFinalizedWorld = (() => result) as unknown as NonNullable<ScriptHost['prepareFinalizedWorld']>
+    assert.throws(() => f.engine.prepareDraft(draft => {draft.enlist(birth.participant); f.invoke(draft)}), {code: 'INVALID_EFFECT'})
+    assert.equal(birth.state.applies, 0); assert.equal(birth.state.discards, 1); assert.deepEqual(f.engine.snapshot(), before)
+    f.engine.dispose()
+  }
+  await new Promise<void>(resolve => setImmediate(resolve))
+})
+
+test('sealed finalization clocks are detached and shared across one outer transaction after nested calls', () => {
+  const f = fixture(ctx => {ctx.game.call('discard:owned', 1); ctx.game.teleport(ctx.attachee, 'Owned destination', [4, 5])})
+  const contexts: ScriptFinalizationContext[] = [], calls: string[] = []
+  const observe = (name: string, draft: ScriptTransactionDraft | undefined, context: ScriptFinalizationContext) => {
+    assert.equal(context.gameClockMs, 0); assert.equal(Object.isFrozen(context), true)
+    assert.deepEqual(Reflect.ownKeys(context).sort(), name === 'consequences' ? ['gameClockMs', 'restoring'] : ['gameClockMs'])
+    assert.equal(Reflect.set(context, 'gameClockMs', 999), false)
+    assert.throws(() => draft!.gameClockMs(), {code: 'EXPIRED_DRAFT'})
+    contexts.push(context); calls.push(name)
+  }
+  f.host.prepareTeleports = (_writes, _objects, draft, context) => {
+    observe('teleports', draft, context); return {apply() {}, rollback() {}}
+  }
+  f.host.prepareObjectConsequences = (_writes, draft, context) => {
+    observe('consequences', draft, context); assert.equal(context.restoring, false); return {apply() {}, rollback() {}}
+  }
+  f.host.finalizeDraft = (draft, context) => observe('finalize', draft, context)
+  const transaction = f.engine.prepareDraft(draft => f.invoke(draft))
+  assert.deepEqual(calls, ['teleports', 'consequences', 'finalize'])
+  assert.equal(contexts[0] === contexts[2], true, 'teleports and finalizer share the sealed scalar context')
+  transaction.commit()
+  assert.equal(f.engine.snapshot().shared.variables['discard:0'], 1)
+  assert.equal(f.engine.snapshot().shared.variables['discard:1'], 1)
+  f.host.prepareObjectConsequences = undefined; f.host.finalizeDraft = undefined
+  f.engine.prepareAdvance(250).commit()
+  assert.equal(f.engine.clockMs, 2000)
+  assert.deepEqual(contexts.map(context => context.gameClockMs), [0, 0, 0], 'retaining context cannot turn it into a live clock')
+})
+
+test('delayed script finalization uses the candidate clock while the live clock lags and late faults undo every participant', () => {
+  const f = fixture(ctx => {
+    if (ctx.shared.variable(0).value === 1) ctx.game.schedule('discard:owned', 1)
+    else ctx.game.teleport(ctx.attachee, 'Owned destination', [4, 5])
+  })
+  f.engine.prepareDraft(draft => f.invoke(draft)).commit()
+  const before = f.engine.snapshot(), observed: {hook: string; candidate: number; live: number}[] = []
+  const host = f.resource('host'), travel = f.resource('travel'), derived = f.resource('derived', {applyFault: true})
+  const observe = (hook: string, draft: ScriptTransactionDraft | undefined, context: ScriptFinalizationContext) => {
+    observed.push({hook, candidate: context.gameClockMs, live: f.engine.clockMs})
+    assert.throws(() => draft!.gameClockMs(), {code: 'EXPIRED_DRAFT'})
+  }
+  f.host.prepareObjectWrites = () => host.participant
+  f.host.prepareTeleports = (_writes, _objects, draft, context) => {observe('teleports', draft, context); return travel.participant}
+  f.host.prepareObjectConsequences = (_writes, draft, context) => {observe('consequences', draft, context); return derived.participant}
+  f.host.finalizeDraft = (draft, context) => observe('finalize', draft, context)
+  const transaction = f.engine.prepareAdvance(125)
+  assert.deepEqual(observed, ['teleports', 'consequences', 'finalize'].map(hook => ({hook, candidate: 1000, live: 0})))
+  assert.equal(transaction.candidate.scheduled.length, 0); assert.equal(transaction.candidate.clockMs, 1000)
+  assert.deepEqual(f.engine.snapshot(), before)
+  assert.throws(() => transaction.commit(), /derived apply fault/)
+  assert.deepEqual(f.engine.snapshot(), before); assert.deepEqual(f.effects, [])
+  for (const resource of [host, travel, derived]) {
+    assert.equal(resource.state.applied, false); assert.equal(resource.state.rollbacks, 1); assert.equal(resource.state.discards, 1)
+  }
+  f.host.prepareObjectWrites = () => ({apply() {}, rollback() {}})
+  f.host.prepareTeleports = (_writes, _objects, draft, context) => {observe('teleports', draft, context); return {apply() {}, rollback() {}}}
+  f.host.prepareObjectConsequences = (_writes, draft, context) => {observe('consequences', draft, context); return {apply() {}, rollback() {}}}
+  const retry = f.engine.prepareAdvance(125); retry.commit()
+  assert.equal(f.engine.clockMs, 1000); assert.equal(f.engine.snapshot().scheduled.length, 0)
+  retry.rollback(); assert.deepEqual(f.engine.snapshot(), before)
+})
+
+test('restore finalization carries the saved candidate clock without advancing the live world', () => {
+  const f = fixture(), observed: {clock: number; restoring: boolean}[] = []
+  f.engine.prepareAdvance(250).commit(); const saved = f.engine.snapshot()
+  f.engine.prepareAdvance(125).commit()
+  f.host.prepareObjectConsequences = (_writes, draft, context) => {
+    observed.push({clock: context.gameClockMs, restoring: context.restoring})
+    assert.equal(f.engine.clockMs, 3000); assert.throws(() => draft.gameClockMs(), {code: 'EXPIRED_DRAFT'})
+    return {apply() {}, rollback() {}}
+  }
+  f.host.finalizeDraft = (_draft, context) => {assert.equal(context.gameClockMs, 2000)}
+  const transaction = f.engine.prepareRestore(saved)
+  assert.deepEqual(observed, [{clock: 2000, restoring: true}]); assert.equal(f.engine.clockMs, 3000)
+  transaction.commit(); assert.equal(f.engine.clockMs, 2000)
+  transaction.rollback(); assert.equal(f.engine.clockMs, 3000)
+})
+
+test('async finalization hooks and nonvoid finalizers reject synchronously and discard earlier reservations', async () => {
+  for (const hook of ['teleports', 'consequences', 'finalize', 'finalize-value'] as const) {
+    const f = fixture(ctx => ctx.game.teleport(ctx.attachee, 'Owned destination', [4, 5]))
+    const before = f.engine.snapshot(), host = f.resource('host'), travel = f.resource('travel'), derived = f.resource('derived')
+    f.host.prepareObjectWrites = () => host.participant
+    f.host.prepareTeleports = () => travel.participant
+    f.host.prepareObjectConsequences = () => derived.participant
+    const asynchronous = () => Promise.reject(new Error('rejected unsupported asynchronous finalizer'))
+    if (hook === 'teleports') f.host.prepareTeleports = asynchronous as unknown as NonNullable<ScriptHost['prepareTeleports']>
+    else if (hook === 'consequences') f.host.prepareObjectConsequences = asynchronous as unknown as NonNullable<ScriptHost['prepareObjectConsequences']>
+    else if (hook === 'finalize') f.host.finalizeDraft = asynchronous
+    else f.host.finalizeDraft = () => 1
+    assert.throws(() => f.engine.prepareDraft(draft => f.invoke(draft)), {code: 'INVALID_EFFECT'})
+    assert.deepEqual(f.engine.snapshot(), before); assert.deepEqual(f.effects, [])
+    assert.equal(host.state.discards, 1); assert.equal(host.state.applies, 0)
+    assert.equal(travel.state.discards, hook === 'teleports' ? 0 : 1)
+    assert.equal(derived.state.discards, hook === 'teleports' || hook === 'consequences' ? 0 : 1)
+    f.engine.dispose()
+  }
+  await new Promise<void>(resolve => setImmediate(resolve))
+})
+
+test('checkpoint restoration is explicit to derived object services and failed finalization releases their reservation', () => {
+  const f = fixture(), restored: boolean[] = [], derived = f.resource('derived')
+  f.host.prepareObjectConsequences = (_writes, _draft, context) => {restored.push(context.restoring); return derived.participant}
+  const transaction = f.engine.prepareRestore(f.engine.snapshot())
+  assert.deepEqual(restored, [true]); transaction.rollback(); assert.equal(derived.state.discards, 1)
+  const next = f.resource('next')
+  f.host.prepareObjectConsequences = () => next.participant
+  f.host.finalizeDraft = () => {throw new Error('derived finalization fault')}
+  assert.throws(() => f.engine.prepareDraft(() => {}), /derived finalization fault/)
+  assert.equal(next.state.discards, 1); assert.equal(next.state.applies, 0)
+})
+
+test('captured apply preflights reject stale derived state before any physical participant writes', () => {
+  const f = fixture(), host = f.resource('host'), derived = f.resource('derived')
+  f.host.prepareObjectWrites = () => host.participant
+  let current = true
+  derived.participant.preflightApply = function () {assert.equal(this === derived.participant, true); if (!current) throw new Error('stale derived baseline')}
+  f.host.prepareObjectConsequences = () => derived.participant
+  const before = f.engine.snapshot(), transaction = f.engine.prepareDraft(() => {})
+  derived.participant.preflightApply = () => {}
+  current = false
+  assert.throws(() => transaction.commit(), /stale derived baseline/)
+  assert.equal(host.state.applies, 0); assert.equal(derived.state.applies, 0)
+  assert.equal(host.state.discards, 1); assert.equal(derived.state.discards, 1)
+  assert.deepEqual(f.engine.snapshot(), before)
+})
+
+test('nonvoid and asynchronous apply preflights reject before physical effects', async () => {
+  for (const preflight of [() => 1, () => Promise.resolve()]) {
+    const f = fixture(), host = f.resource('host'), derived = f.resource('derived')
+    f.host.prepareObjectWrites = () => host.participant
+    derived.participant.preflightApply = preflight
+    f.host.prepareObjectConsequences = () => derived.participant
+    const transaction = f.engine.prepareDraft(() => {})
+    assert.throws(() => transaction.commit(), {code: 'INVALID_EFFECT'})
+    assert.equal(host.state.applies, 0); assert.equal(derived.state.applies, 0)
+    assert.equal(derived.state.discards, 1)
+  }
+  await new Promise<void>(resolve => setImmediate(resolve))
 })
 
 test('travel preparation faults also discard an already returned host reservation', () => {
@@ -202,17 +418,19 @@ test('restore candidate resolver is authoritative and rejects wrong or omitted i
   }
 })
 
-test('authority restore validation disposes an engine preparation rejected by later Off, attachment or metadata checks', () => {
-  for (const mode of ['off', 'attachment', 'metadata']) {
+test('authority restore validation disposes an engine preparation rejected by later Off or metadata checks', () => {
+  // Attachment admission now belongs to ScriptEngine's required/source-slot
+  // validation before preparation. Its rollback cases are covered separately.
+  for (const mode of ['off', 'metadata']) {
     const f = fixture(), resource = f.resource('restore'), wrapper = Object.create(api.AuthorityScripts.prototype)
     Object.assign(wrapper, { engine: f.engine, heartbeats: [], aiPermissions: {}, bindings: new Map(), enabledHeartbeatScripts: new Set(), rng: 17, tickFailure: null,
+      bindingMap: { entityManager: { entities: new Map() } }, preparingObjects: null, preparingBindings: null, preparingRegistry: null,
       objects: new Map([['pc', { base: { type: 'Pc', flags: { has: () => false } } }]]), restores: new WeakMap() })
-    if (mode === 'attachment') f.engine.registerAttachment('npc#1', { scriptId: 'discard:owned' })
     const value = { version: 2, engine: f.engine.snapshot(), heartbeats: [], aiPermissions: {}, rng: 17 }, before = f.engine.snapshot()
     f.host.prepareObjectWrites = () => resource.participant
     if (mode === 'off') value.engine.off.pc = false
     if (mode === 'metadata') Object.defineProperty(wrapper, 'rng', { value: 17, writable: false, configurable: true })
-    assert.throws(() => wrapper.prepareRestore(value), /Off checkpoint|attachment set|writable|read.only|Cannot prepare/)
+    assert.throws(() => wrapper.prepareRestore(value), /Off checkpoint|writable|read.only|Cannot prepare/)
     assert.equal(resource.state.discards, 1); assert.equal(resource.state.reserved, false); assert.equal(resource.state.applies, 0)
     assert.equal(f.engine.pendingDiscards.size, 0, 'rejected saves must not retain inaccessible preparations until world teardown')
     assert.deepEqual(f.engine.snapshot(), before); f.engine.dispose(); assert.equal(resource.state.discards, 1)

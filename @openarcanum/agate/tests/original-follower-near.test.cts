@@ -178,3 +178,53 @@ test('portal direction helpers reject missing leader/floor capability or invalid
   assert.throws(() => source.originalNearPortalLockBypass({ ...base, traversalRotation: 8 }), /rotation/)
   assert.throws(() => source.originalNearPortalAdjacent([10, 10], -1), /rotation/)
 })
+
+test('loaded Near buckets preserve Wall/Portal and UnderAll physical links instead of reinserting them', () => {
+  const f = fixture(), sequence = [
+    object('under-a', { baseFlags: 4 | 0x400, sceneryFlags: 0x200 }),
+    object('under-b', { baseFlags: 4 | 0x400, sceneryFlags: 0x200 }),
+    wall('first-wall', 1), wall('second-wall', 5), portal('portal', 5),
+  ]
+  const bucket = source.orderOriginalNearObjects(sequence), original = bucket.map(row => row.id)
+  assert.deepEqual(original, ['under-b', 'under-a', 'first-wall', 'portal', 'second-wall'])
+  assert.deepEqual(source.orderOriginalNearObjects(bucket).map(row => row.id),
+    ['under-a', 'under-b', 'first-wall', 'second-wall', 'portal'])
+  f.services.objectsAt = () => { assert.fail('loaded bucket must bypass insertion-history provider') }
+  f.services.loadedObjectsAt = ([x, y]) => x === 10 && y === 9 ? bucket : []
+  f.services.portalPermission = (_actor, row) => { f.portalCalls.push(row.id); return 'deny' }
+  assert.equal(f.probe().blockerType, 1, 'physical portal precedes the opposing wall')
+  assert.deepEqual(f.portalCalls, ['portal'])
+  assert.deepEqual(bucket.map(row => row.id), original)
+})
+
+test('loaded Near queries snapshot links before permission changes the physical bucket', () => {
+  const f = fixture(), bucket = [portal('first', 1), portal('second', 1)]
+  f.services.objectsAt = () => { assert.fail('loaded bucket must take precedence') }
+  f.services.loadedObjectsAt = ([x, y]) => x === 10 && y === 10 ? bucket : []
+  f.services.portalPermission = (_actor, row) => {
+    f.portalCalls.push(row.id)
+    if (row.id === 'first') { bucket.splice(0, bucket.length, portal('replacement', 1)); return 'allow' }
+    return 'deny'
+  }
+  assert.equal(f.probe().blockerType, 1)
+  assert.deepEqual(f.portalCalls, ['first', 'second'])
+  assert.deepEqual(bucket.map(row => row.id), ['replacement'])
+})
+
+test('loaded Near uses the exact query DTO admission and maps failures without falling back', () => {
+  const f = fixture()
+  f.services.objectsAt = () => { assert.fail('malformed loaded input cannot fall back to reinsertion') }
+  for (const bucket of [[object('duplicate'), object('duplicate')], [object('bad-offset', { screenOffset: [0, NaN] })]]) {
+    f.services.loadedObjectsAt = () => bucket
+    assert.throws(() => f.probe(), (error: unknown) => error instanceof source.OriginalNearUnsupportedError &&
+      (error.objectId === 'duplicate' || error.objectId === 'bad-offset'))
+  }
+  let reads = 0
+  const row = object('accessor')
+  Object.defineProperty(row, 'id', { get() { reads++; return 'accessor' } })
+  f.services.loadedObjectsAt = () => [row]
+  assert.throws(() => f.probe(), (error: unknown) => error instanceof source.OriginalNearUnsupportedError && /own data/.test(error.message))
+  assert.equal(reads, 0)
+  f.services.loadedObjectsAt = () => { throw new Error('provider failed') }
+  assert.throws(() => f.probe(), /provider failed/)
+})

@@ -8,7 +8,7 @@ export interface ProjectConfig {
   appProtocol: string
   client: { serverURL: string }
   server: { listenPort: number }
-  moduleId?: 'inventory-workshop' | 'perception-workshop' | 'combat-workshop' | 'travel-workshop' | 'creation-workshop' | 'economy-workshop'
+  moduleId?: 'inventory-workshop' | 'perception-workshop' | 'combat-workshop' | 'travel-workshop' | 'creation-workshop' | 'economy-workshop' | 'potion-expedition'
   authoredGui?: boolean
   developmentMap?: string
   moduleManifestPath?: string

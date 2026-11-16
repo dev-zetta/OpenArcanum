@@ -18,8 +18,86 @@
   at 8 GiB per process using `prlimit`, inherited by descendants, with core dumps
   disabled. These are per-process limits, not an aggregate job limit. Do not
   bypass them or retry an allocation failure without investigating the cause.
+  Local server children strip inherited preload/debug settings but must retain
+  an explicit heap cap, including a smaller cap selected for diagnostics.
+  They also cap the young generation at 8 MiB and preserve a smaller numeric
+  ceiling selected by the parent. Arbitrary inherited Node options stay stripped.
   The 2026-10-16 OOM killed a `MainThread` child with about 87 GiB anonymous RSS;
   moving scratch files alone does not prevent that failure.
+- Diagnose focused test failures one file or named case at a time. Start with
+  a 512 MiB Node heap and a 1 GiB data limit inside the launcher, plus a short
+  timeout; stop on failure and inspect the local log before another run.
+- Run client test files that bundle `ClientEngine` in separate fresh Node
+  processes, sequentially. Combining several of these fixtures with
+  `--test-isolation=none` exhausted the capped esbuild process on 2026-10-20;
+  the same files pass individually at the existing limits. Keep those limits
+  and release each file's bundles by ending its process.
+- Run `authority-original-nearby-actors.test.cts` one named case per fresh
+  process with `--test-name-pattern`. The combined ten-case run on 2026-10-21
+  reached the 1 GiB data cap after nine passes (observed VmData 1048248 KiB),
+  while all ten cases passed separately without raising the limits. Preserve
+  the same 512 MiB heap and 8 MiB semi-space limits; the failed combined run
+  is diagnostic evidence, not a complete test pass.
+- Also run the source current-AID, Editor admission and PC/NPC motion fixture
+  files in separate fresh Node processes. Combining five source fixture bundles
+  with `--test-isolation=none` hit the same 1 GiB data cap on 2026-10-20. The
+  isolated idle-checkpoint file passed unchanged at 512 MiB/8 MiB and 1 GiB data;
+  its observed Node VmData peaked at 712272 KiB. Keep the caps and end each
+  process to release its bundle and fixture graphs.
+- Run `authority-runtime-references.test.cts` one named case per fresh Node
+  process too. Its combined run on 2026-11-10 terminated with a semi-space
+  allocation failure at the focused limits. Six selected cases, including the
+  first failing case, passed separately with unchanged limits. Keep the failed
+  combined run as diagnostic evidence; it is not a complete test pass.
+- Run `original-pc-motion-content.test.cts` one named case per fresh process
+  with `--test-name-pattern`. Its combined run on 2026-11-09 aborted with a
+  NewSpace allocation failure after 24 passes under the focused limits. All
+  37 cases passed separately with the same 512 MiB heap, 8 MiB semi-space and
+  1 GiB data limit. Preserve the incomplete run as diagnostic evidence.
+- Run `authority-source-ground-planning-image.test.cts` one named case per
+  fresh process too. Its combined run on 2026-10-23 accumulated many genuine
+  map fixtures and reached the 1 GiB data cap (VmData 1048300 KiB), despite a
+  roughly 255 MiB live heap. Preserve the 512 MiB heap, 8 MiB semi-space and
+  1 GiB data limits; do not retry the combined file with larger caps.
+- Run `authority-source-ground-order.test.cts` one named case per fresh process
+  as well. Its 57-case combined run on 2026-10-23 reached the same data limit
+  after 53 passes (`std::bad_alloc`; last sampled VmData 1035600 KiB). The
+  preceding successful run already sampled 1036700 KiB. Keep the same limits
+  and end each fixture process before starting the next case.
+- For larger import diagnostics, also constrain the young generation with
+  `--max-semi-space-size=8`. On this host, Node's default young-generation
+  reservation can exhaust the 1 GiB data limit while RSS and live heap are
+  much smaller. Inspect `VmData` and V8 heap statistics before changing limits;
+  release already-recorded audit graphs instead of retaining duplicate worlds.
+- Full original-data scenes use the launcher's existing 8 GiB data ceiling;
+  keep a smaller 512 MiB heap when sufficient. The 2026-10-27 ammunition scene
+  exceeded the focused 1 GiB data ceiling in both the old and new engine before
+  constructing the ammunition owner. Node reserved about 512 MiB of mostly
+  nonresident writable JIT address space. The complete 3,420-entity load/restore
+  passed at 512 MiB heap/8 MiB semi-space under the standard data ceiling, with
+  about 633 MiB sampled RSS. Keep focused tests at their existing 1 GiB limit.
+- Long original-data clock loops must yield an event-loop job between frames
+  (for example `await new Promise(resolve => setImmediate(resolve))`), matching
+  production ticks. A 600-frame synchronous loop on 2026-11-04 retained WeakRef
+  planning keep-alives and exhausted 512 MiB. The same 600 frames pass with job
+  boundaries under the unchanged cap. Do not increase limits to hide this.
+- Run `authority-source-technical-degrees.test.cts` one named scenario per fresh
+  process with `--test-name-pattern`. Its combined2026-11-14 run exhausted the
+  512 MiB test heap after repeated genuine checkpoint graphs. Keep the existing
+  heap, semi-space and data caps; retain the combined failure as diagnostic
+  evidence and verify discipline, mixed, manual and restore cases independently.
+- Live Source frames use `advanceSimulationAsync`, which also yields real
+  event-loop jobs between fully committed common animation boundaries. Keep
+  the same clock and lane order; do not yield inside a transaction. The
+  2026-11-06 replay exhausted 512 MiB when 29 native boundaries shared one job,
+  and completed them under the same cap with committed-boundary yields.
+  Await async frames in real-scene harnesses. Mutation commands, pause and
+  checkpoints must wait for an active frame; shutdown must close its generator
+  before disposing its World. Synchronous helpers remain for bounded tests.
+- Never pass pooled entities, components, managers, sectors or maps directly to
+  equality assertions. Their linked graphs can make assertion diagnostics
+  exhaust memory. Assert reference identity as a boolean with a short message;
+  compare bounded scalar projections when checking structure.
 - Inspect `local-data/test-results/2026-10-16-memory-diagnostic/report.json`
   before resuming the interrupted source-member test. Its empty log and a
   `timeout` process preceding the OOM victim make that test suspect, but the

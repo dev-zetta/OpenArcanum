@@ -4,7 +4,7 @@ import { validAttributes, type Attributes } from '../../shared/character/Neutral
 import { validEffectiveAttributes } from '../../shared/character/CharacterCreation'
 import { sameAuthorityWorld, activeAuthorityMap } from './AuthorityWorldScope'
 import { exactKeys, record, type AuthorityMap, type AuthorityEntity, type ActorEntity, type Transaction } from './AuthorityTypes'
-import InventoryOwnership, { prepareOwnWrites, type InventoryItem, type ItemRecord, type GoldOwnershipUniverse } from './InventoryOwnership'
+import InventoryOwnership, { prepareOwnWrites, prepareInventoryOriginalNpcEquipmentRestore, type InventoryItem, type ItemRecord, type GoldOwnershipUniverse, type InventoryOriginalNpcEquipmentRestoreContext } from './InventoryOwnership'
 import CharacterProgression, { type ProgressionState } from './CharacterProgression'
 
 const failure = (code = 'EQUIPMENT_UNAVAILABLE', message = 'Equipment state could not be safely verified') => Object.assign(new Error(message), { code })
@@ -50,8 +50,7 @@ export default class AuthorityEquipment {
       throw failure('EQUIPMENT_UNAVAILABLE', 'Equipment requires the explicitly authored neutral actor')
     }
     this.attributes()
-    ownership.validateCurrent()
-    const inventory = ownership.actorInventory()
+    const inventory = ownership.validatedActorInventory()
     if (inventory.code !== undefined) throw failure()
     const current = this.visual?.getCurrent() as Record<string, unknown> | undefined | null
     if (!current || typeof current.armor !== 'string' || !current.armor || current.weapon !== 'Unarmed' || current.shield !== 'None' ||
@@ -96,8 +95,7 @@ export default class AuthorityEquipment {
     }
   }
   private heldIds(): Set<string> {
-    this.ownership.validateCurrent()
-    const inventory = this.ownership.actorInventory()
+    const inventory = this.ownership.validatedActorInventory()
     if (inventory.code !== undefined) throw failure()
     return new Set(inventory.items.map(row => row.id))
   }
@@ -199,13 +197,15 @@ export default class AuthorityEquipment {
   }
   clear(): void { this.disposed = true; this.state = null; this.definitions.clear(); this.bound.clear() }
   checkpointState(): EquipmentState | null { this.validateCurrent(); return this.state ? copy(this.state) : null }
-  prepareRestore(state: unknown, ownershipDocument: unknown, characterCandidate: ProgressionState | null, goldUniverse?: GoldOwnershipUniverse): Transaction {
+  prepareRestore(state: unknown, ownershipDocument: unknown, characterCandidate: ProgressionState | null, goldUniverse?: GoldOwnershipUniverse,
+    equipment?: InventoryOriginalNpcEquipmentRestoreContext): Transaction {
     this.validateBindings()
     if (!this.supported) { if (state !== null) throw failure(); return { apply() {}, rollback() {} } }
     this.attributes(characterCandidate)
     // Ownership's full validator establishes its complete item/owner universe,
     // reachability and reciprocal links without applying pending writes.
-    this.ownership.validateCheckpoint(ownershipDocument, undefined, goldUniverse)
+    if(equipment===undefined)this.ownership.validateCheckpoint(ownershipDocument, undefined, goldUniverse)
+    else prepareInventoryOriginalNpcEquipmentRestore(this.ownership,equipment.owner,equipment.token,ownershipDocument,undefined,goldUniverse)
     if (!record(ownershipDocument) || !Array.isArray(ownershipDocument.owners) || !Array.isArray(ownershipDocument.items)) throw failure()
     const actor = ownershipDocument.owners.find(row => record(row) && row.id === this.actor.sourcePath)
     if (!record(actor) || !Array.isArray(actor.items)) throw failure()

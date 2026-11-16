@@ -3,7 +3,9 @@ import { constants } from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 
-export const MAX_CHECKPOINT_BYTES = 1024 * 1024
+// Modern world-owned source/reference state is larger than the public ECS
+// selection. This is a bounded local checkpoint, never a wire payload limit.
+export const MAX_CHECKPOINT_BYTES = 32 * 1024 * 1024
 
 type CheckpointErrorCode = 'CHECKPOINT_NOT_FOUND' | 'CHECKPOINT_INVALID' | 'CHECKPOINT_IO_ERROR'
 const errorCode = (error: unknown): unknown => error && typeof error === 'object' && 'code' in error ? error.code : undefined
@@ -42,8 +44,9 @@ export default class CheckpointStore {
     let bytes: Buffer
     try {
       if (!document || typeof document !== 'object' || Array.isArray(document)) throw new Error('Invalid document')
-      bytes = Buffer.from(`${JSON.stringify(document, null, 2)}\n`, 'utf8')
-      if (bytes.length > MAX_CHECKPOINT_BYTES) throw new Error('Oversized document')
+      const text = `${JSON.stringify(document, null, 2)}\n`
+      if (Buffer.byteLength(text, 'utf8') > MAX_CHECKPOINT_BYTES) throw new Error('Oversized document')
+      bytes = Buffer.from(text, 'utf8')
     } catch (_) { throw failure('CHECKPOINT_INVALID') }
     const directory = path.dirname(this.filename)
     const temporary = path.join(directory, `.${path.basename(this.filename)}.${randomUUID()}.tmp`)
@@ -82,15 +85,19 @@ export default class CheckpointStore {
       handle = await this.fs.open(this.filename, constants.O_RDONLY | (constants.O_NOFOLLOW || 0))
       const stat = await handle.stat()
       if (!stat.isFile()) throw failure('CHECKPOINT_IO_ERROR')
-      if (stat.size > MAX_CHECKPOINT_BYTES) throw failure('CHECKPOINT_INVALID')
-      const bytes = Buffer.alloc(MAX_CHECKPOINT_BYTES + 1)
+      if (!Number.isSafeInteger(stat.size) || stat.size < 0 || stat.size > MAX_CHECKPOINT_BYTES) throw failure('CHECKPOINT_INVALID')
+      // One sentinel byte detects growth without reserving the entire maximum
+      // for every tiny checkpoint. Validate the allocation bound first.
+      const bytes = Buffer.alloc(stat.size + 1)
       let length = 0
       while (length < bytes.length) {
         const result = await handle.read(bytes, length, bytes.length - length, length)
         if (!result.bytesRead) break
         length += result.bytesRead
       }
-      if (length > MAX_CHECKPOINT_BYTES) throw failure('CHECKPOINT_INVALID')
+      const after = await handle.stat()
+      if (length !== stat.size || !after.isFile() || after.size !== stat.size || after.dev !== stat.dev || after.ino !== stat.ino ||
+        after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs) throw failure('CHECKPOINT_INVALID')
       try { return JSON.parse(bytes.toString('utf8', 0, length)) }
       catch (_) { throw failure('CHECKPOINT_INVALID') }
     } catch (error) {

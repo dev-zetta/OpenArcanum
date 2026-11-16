@@ -34,7 +34,17 @@ async function runGameSmoke(contents, { timeout = 119000, testInput = false } = 
   while (Date.now() - started < timeout) {
     state = await readState(contents)
     if (state.error) return state
-    if (state.status === 'running') break
+    // Readiness precedes the first rendered frame. Visibility checks below
+    // need the scene's initial roof/actor update, including visible runs.
+    if (state.status === 'running' && state.game?.frameCount > 0) break
+    if (state.status === 'running' && Date.now() - started > 10000) {
+      const frameDiagnostic = await contents.executeJavaScript(`(async () => {
+        const scene=globalThis.AGate._engine.client.scene;
+        const raf=await Promise.race([new Promise(resolve=>requestAnimationFrame(timestamp=>resolve({delivered:true,timestamp}))),new Promise(resolve=>setTimeout(()=>resolve({delivered:false}),500))]);
+        return {visibility:document.visibilityState,focused:document.hasFocus(),stopped:scene.stopped,frames:scene.frameCount,stats:scene.stats,raf};
+      })()`)
+      return {...state, frameDiagnostic, error: 'The ready scene did not produce its first rendered frame.'}
+    }
     await delay(200)
   }
   if (state?.status !== 'running') return { ...state, error: 'Timed out waiting for the local game scene to start.' }
@@ -44,7 +54,7 @@ async function runGameSmoke(contents, { timeout = 119000, testInput = false } = 
     return { ...state, error: 'The local map, textures and controlled actor are not ready.' }
   }
   const authority = state.game.authority
-  if (authority?.mode !== 'local-server' || authority.protocolVersion !== 7 || !authority.connected ||
+  if (authority?.mode !== 'local-server' || authority.protocolVersion !== 24 || !authority.connected ||
       !Number.isInteger(authority.serverPid) || authority.serverPid <= 0 ||
       !Number.isInteger(authority.revision) || !Number.isFinite(authority.serverTime) ||
       authority.actor?.id !== state.game.player.id ||
@@ -90,12 +100,25 @@ async function runGameSmoke(contents, { timeout = 119000, testInput = false } = 
       const client = globalThis.AGate._engine.client;
       const layer = client.scene.roofLayer;
       const interior = client.getDevelopmentState().visibleRoofs;
+      const profile = layer.snapshot();
       // Original SEC West edge: original(111,92), runtime(92,111), subX3.
       // This is a visibility witness, not a claim that the tile is walkable.
+      layer.refreshPosition({ x: 92, y: 111 });
       layer.updateVisibility({ x: 92, y: 111 });
       const exteriorEdge = client.getDevelopmentState().visibleRoofs;
+      const exteriorProfile = layer.snapshot();
+      let exteriorOverview = null;
+      if (profile.native) {
+        const renderer = client.scene.pixi.renderer, stage = client.scene.pixi.stage;
+        renderer.render({container: stage});
+        exteriorOverview = renderer.extract.canvas({target: stage, resolution: 1}).toDataURL('image/png');
+        if (exteriorOverview.length > 12 * 1024 * 1024) throw Error('Roof overview exceeds capture bound');
+      }
+      layer.refreshPosition(client.player.base.location);
       layer.updateVisibility(client.player.base.location);
-      return { tested: true, interior, exteriorEdge, restored: client.getDevelopmentState().visibleRoofs };
+      return { tested: true, interior, exteriorEdge, restored: client.getDevelopmentState().visibleRoofs,
+        profile, exteriorProfile, restoredProfile: layer.snapshot(), exteriorOverview,
+        scope: 'Explicit captured-location presentation diagnostic; ordinary movement is checked separately.' };
     })()`)
     if (roofs.interior !== 0 || roofs.exteriorEdge !== initial.roofs || roofs.restored !== 0) {
       return { ...state, roofs, error: 'Recovered roof visibility did not follow the original interior/edge footprints.' }
@@ -106,19 +129,19 @@ async function runGameSmoke(contents, { timeout = 119000, testInput = false } = 
     movement = await contents.executeJavaScript(`(async () => {
       const client = globalThis.AGate._engine.client;
       const session = client.options.authoritySession;
-      if (!session?.observerToken || session.protocolVersion !== 7) {
+      if (!session?.observerToken || session.protocolVersion !== 24) {
         throw new Error('The local session did not provide observer access.');
       }
       const socketModule = window.requireNode('socket.io-client');
       const observer = socketModule.io(session.url, {
-        auth: { version: 7, token: session.observerToken },
+        auth: { version: 24, token: session.observerToken },
         transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true, timeout: 5000
       });
       const snapshots = [];
       observer.on('authority:snapshot', snapshot => snapshots.push(snapshot));
       const completedActor = snapshot => snapshot?.actors?.find(actor => actor.id === client.player.id);
       function observeCompletion(commandId, revision) {
-        const matches = snapshot => snapshot.version === 7 && snapshot.mapId === client.map.id &&
+        const matches = snapshot => snapshot.version === 24 && snapshot.mapId === client.map.id &&
           snapshot.revision === revision && completedActor(snapshot)?.lastCommand?.id === commandId &&
           completedActor(snapshot)?.lastCommand?.status === 'completed';
         const existing = snapshots.find(matches);
@@ -138,8 +161,8 @@ async function runGameSmoke(contents, { timeout = 119000, testInput = false } = 
           observer.once('connect_error', failed);
           observer.connect();
         });
-        const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 7 });
-        if (!joined.ok || joined.version !== 7 || joined.role !== 'observer' ||
+        const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 24 });
+        if (!joined.ok || joined.version !== 24 || joined.role !== 'observer' ||
             joined.mapId !== client.map.id || joined.actorId !== client.player.id ||
             JSON.stringify(completedActor(joined.snapshot)?.location) !== '[92,99]') {
           throw new Error('The second socket did not join the same authoritative world as an observer.');
@@ -189,7 +212,7 @@ async function runGameSmoke(contents, { timeout = 119000, testInput = false } = 
       movement.after.authority.actor.lastCommand.status !== 'completed' || movement.after.authority.actor.movement !== null ||
       JSON.stringify(movement.after.authority.actor.location) !== '[94,99]' ||
       !movement.after.authority.actor.location.every(Number.isInteger) ||
-      movement.observer.role !== 'observer' || movement.observer.protocolVersion !== 7 ||
+      movement.observer.role !== 'observer' || movement.observer.protocolVersion !== 24 ||
       movement.observer.completedRevision !== movement.after.authority.revision ||
       movement.observer.serverTime !== movement.after.authority.serverTime || !movement.observer.progressSnapshots ||
       JSON.stringify(movement.observer.actor) !== JSON.stringify(movement.after.authority.actor) ||

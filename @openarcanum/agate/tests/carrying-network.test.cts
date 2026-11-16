@@ -7,6 +7,7 @@ const os = require('node:os') as typeof import('node:os')
 const path = require('node:path') as typeof import('node:path')
 const Module = require('node:module') as typeof import('node:module')
 const { io } = require('socket.io-client') as typeof import('socket.io-client')
+const { removeOwnedGroundOrder } = require('./fixtures/legacy-owned-ground.cts') as { removeOwnedGroundOrder: import('./fixtures/legacy-owned-ground.cts').RemoveOwnedGroundOrder }
 const { MAP_ID, BOX_ID, TOKEN_ID, BALLAST_BOX_ID, BALLAST_ID, PROGRESSION_BASELINE } = require('../../../examples/inventory-workshop/generate.cts')
 const root = path.resolve(__dirname, '../../..')
 let createServer: typeof CreateServer
@@ -27,6 +28,7 @@ before(async () => {
 async function fixture(t: TestContext) {
   const dataPath = await fs.mkdtemp(path.join(os.tmpdir(), 'agate-carrying-network-'))
   await fs.cp(path.join(root, 'examples/inventory-workshop/data'), dataPath, { recursive: true })
+  await removeOwnedGroundOrder(dataPath)
   const checkpointPath = path.join(dataPath, 'capacity-save.json')
   const hosts: ReturnType<typeof CreateServer>[] = [], sockets: ReturnType<typeof io>[] = []
   t.after(async () => {
@@ -44,17 +46,17 @@ async function fixture(t: TestContext) {
     let nextId = 1
     async function connect(role: 'owner' | 'observer' = 'owner') {
       const socket = io(session.url, { transports: ['websocket'], reconnection: false, forceNew: true,
-        autoConnect: false, auth: { version: 7, token: role === 'owner' ? session.ownerToken : session.observerToken } })
+        autoConnect: false, auth: { version: 27, token: role === 'owner' ? session.ownerToken : session.observerToken } })
       sockets.push(socket)
       const snapshots: unknown[] = []
       socket.on('authority:snapshot', snapshot => snapshots.push(snapshot))
       await new Promise<void>((resolve, reject) => {
         socket.once('connect', resolve); socket.once('connect_error', reject); socket.connect()
       })
-      const joined = await socket.timeout(3000).emitWithAck('authority:join', { version: 7 })
+      const joined = await socket.timeout(3000).emitWithAck('authority:join', { version: 27 })
       assert.equal(joined.ok, true)
       const request = (type: string, fields = {}) => socket.timeout(3000).emitWithAck('authority:command',
-        { version: 7, id: nextId++, actorId: '0', type, ...fields })
+        { version: 27, id: nextId++, actorId: '0', type, ...fields })
       return { socket, snapshots, request }
     }
     const owner = await connect()

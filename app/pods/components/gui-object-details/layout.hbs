@@ -1,0 +1,14 @@
+{{#if this.details}}
+  <div class="selected-object-details" data-selected-details data-selected-type={{this.details.objectType}} data-selected-detail-status={{this.details.status}}>
+    {{#if this.details.icon}}
+      <span class="selected-object-icon" style={{this.iconFrameStyle}} data-selected-icon={{this.details.icon.index}}>
+        <img src={{this.details.icon.assetPath}} style={{this.iconImageStyle}} alt="" aria-hidden="true" />
+      </span>
+    {{/if}}
+    <div class="selected-object-values">
+      {{#if this.details.statusText}}<p data-selected-lock>{{this.details.statusText}}</p>{{/if}}
+      {{#if this.details.health}}<p data-selected-health>HP: {{this.details.health.text}}</p>{{/if}}
+      {{#if this.unavailable}}<p class="selected-object-unavailable" data-selected-unavailable>Additional details are unavailable.</p>{{/if}}
+    </div>
+  </div>
+{{/if}}

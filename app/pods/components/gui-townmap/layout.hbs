@@ -1,0 +1,27 @@
+<header><h2>Townmap</h2><button type="button" data-action="close-townmap" {{on "click" this.close}}>Close</button></header>
+<div class="townmap-controls">
+  {{#if this.maps.length}}<label>Known places <select data-townmap-select disabled={{this.busy}} {{on "change" this.select}}>
+    {{#each this.maps as |map|}}<option value={{map.id}} selected={{map.selected}}>{{map.label}}</option>{{/each}}
+  </select></label>{{/if}}
+  <button type="button" data-action="refresh-townmap" disabled={{this.busy}} {{on "click" this.refresh}}>Refresh</button>
+</div>
+<p role="status" aria-live="polite" data-townmap-status={{this.state.status}}>{{this.state.message}}</p>
+{{#if this.state.view.selected}}
+  <div class="townmap-scroll" tabindex="0" aria-label="Discovered townmap cells">
+    <div class="townmap-canvas" style={{this.canvasStyle}} data-townmap-canvas>
+      {{#each this.cells key="index" as |cell|}}<img src={{cell.assetPath}} alt="" draggable="false" style={{cell.style}} data-townmap-cell={{cell.index}}>{{/each}}
+      {{#if this.notes.length}}<div class="townmap-notes" role="list" aria-label="Townmap notes" data-townmap-notes>
+        {{#each this.notes key="id" as |note|}}
+          <span class="townmap-note" style={{note.style}} role="listitem" data-townmap-note={{note.id}} data-townmap-note-type={{note.type}}>
+            <span class="townmap-note-icon" style={{note.frameStyle}} data-townmap-note-icon={{note.icon.index}}>
+              <img src={{note.icon.assetPath}} style={{note.imageStyle}} alt="" aria-hidden="true" draggable="false" />
+            </span>
+            <span class="townmap-note-label" style={{note.labelStyle}} data-townmap-note-text>{{note.text}}</span>
+          </span>
+        {{/each}}
+      </div>{{/if}}
+      {{#if this.markerStyle}}<span class="townmap-current" style={{this.markerStyle}} role="img" aria-label="Your current map cell" data-townmap-current></span>{{/if}}
+    </div>
+  </div>
+  <p class="townmap-hint">Unmapped areas stay blank. Notes mark recorded places; the round marker shows your current cell.</p>
+{{/if}}

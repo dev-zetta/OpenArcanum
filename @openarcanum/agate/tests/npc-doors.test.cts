@@ -51,14 +51,15 @@ async function fixture(t: import('node:test').TestContext, hook?: Hooks, allowed
   }
   const server = make({ dataPath: directory, mapId: MAP_ID, checkpointPath: path.join(directory, 'save.json') })
   await server.loadWorld()
-  const publications: { event: string; value: unknown }[] = []
-  server.io = { close(callback: () => void) { callback() }, to() { return { emit(event: string, value: unknown) { publications.push({ event, value }) } } } } as unknown as AuthorityServer['io']
+  const publications: { room: string; event: string; value: unknown }[] = []
+  const owner = { data: { joined: true, role: 'owner' }, emit(event: string, value: unknown) { publications.push({ room: 'socket:owner', event, value }) } }
+  server.io = { sockets: { sockets: new Map([['owned-owner', owner]]) }, close(callback: () => void) { callback() },
+    to(room: string) { return { emit(event: string, value: unknown) { publications.push({ room, event, value }) } } } } as unknown as AuthorityServer['io']
   t.after(async () => { await server.stop(); await fs.rm(directory, { recursive: true, force: true }) })
   const actor = [...server.map.entityManager.entities.values()].find(value => value.sourcePath === SENTINEL_ID)!
-  const owner = { data: { joined: true, role: 'owner' } }
   return { server, actor, publications, door: server.doors.states.get(DOOR_ID)!,
     ticks(count = 1) { for (let i = 0; i < count; i++) server.advanceSimulation(server.scriptTickAt + 250) },
-    command(type: string, fields: object = {}) { return server.command(owner, { version: 7, id: server.lastCommandId + 1, actorId: '0', type, ...fields }) },
+    command(type: string, fields: object = {}) { return server.command(owner, { version: 27, id: server.lastCommandId + 1, actorId: '0', type, ...fields }) },
     besideDoor() { const state = server.ai.snapshot(); state.brains[0].location = [7, 5]; server.ai.prepareRestore(state, state.clockMs).apply() },
     open() { return server.aiDoors.ensureOpen(actor, { id: DOOR_ID, location: [6, 5] }) } }
 }
@@ -137,8 +138,10 @@ test('permission revocation, absent packet, locks, obstacles and stale identitie
   const tile = f.server.map.getTile(6, 5)!; tile.blocked = true
   assert.equal(f.open().code, 'DOOR_DENIED'); tile.blocked = false
   assert.equal(f.server.aiDoors.ensureOpen(f.actor, { id: DOOR_ID, location: [6, 4] }).code, 'TARGET_CHANGED')
-  const replacement = { ...f.actor }; f.server.map.entityManager.entities.set(f.actor.id, replacement)
-  assert.equal(f.open().code, 'OUT_OF_RANGE'); f.server.map.entityManager.entities.set(f.actor.id, f.actor)
+  const replacement = { ...f.actor },registry=f.server.map.entityManager.entities
+  assert.throws(()=>(registry as typeof registry & Map<string,unknown>).set(f.actor.id,replacement),TypeError,'sealed membership refuses a forged replacement at the write boundary')
+  assert.equal(f.server.map.entityManager.entities===registry&&registry.get(f.actor.id)===f.actor,true,'failed write preserves the genuine registered allocation')
+  assert.equal(f.server.aiDoors.ensureOpen(replacement,{id:DOOR_ID,location:[6,5]}).code, 'OUT_OF_RANGE')
   assert.equal(f.door.open, false)
 })
 test('autonomous opening publishes a world mutation without a player command and pending saves never replay completed hooks', async t => {
@@ -151,7 +154,7 @@ test('autonomous opening publishes a world mutation without a player command and
     if (brain.pendingDoor) { pending = f.server.createCheckpoint(); break }
   }
   assert.ok('maps' in pending.ai)
-  assert.ok(pending); assert.equal(pending.version, 29); assert.equal(pending.ai.version, 2); assert.equal(pending.ai.maps[0].state.version, 4)
+  assert.ok(pending); assert.equal(pending.version, 71); assert.equal(pending.ai.version, 2); assert.equal(pending.ai.maps[0].state.version, 4)
   assert.equal(f.door.open, false); assert.equal(f.server.lastCommandId, commandId)
   assert.equal(f.server.mutationRevision, initialFloor, 'approach poses do not expire unrelated views')
   f.ticks(); assert.equal(f.door.open, true); assert.ok(f.server.mutationRevision > initialFloor)

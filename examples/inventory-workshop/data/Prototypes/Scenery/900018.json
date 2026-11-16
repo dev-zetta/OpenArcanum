@@ -1,0 +1,37 @@
+{
+  "Base": {
+    "type": "Scenery",
+    "prototype": 900018,
+    "flags": [
+      "NoBlock"
+    ],
+    "location": [
+      0,
+      0
+    ],
+    "offset": [
+      0,
+      0
+    ],
+    "descIndex": 9018
+  },
+  "Scenery": {
+    "flags": [
+      "MarksTownmap"
+    ]
+  },
+  "Visual": {
+    "classes": {
+      "current": {
+        "type": "Container",
+        "category": "Workshop",
+        "name": "Box",
+        "stage": "North",
+        "frame": 0
+      }
+    },
+    "render": {
+      "flags": []
+    }
+  }
+}

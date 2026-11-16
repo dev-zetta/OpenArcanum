@@ -18,6 +18,14 @@
     "./art/*": {
       "types": "./dist/art/*.d.cts",
       "default": "./dist/art/*.cjs"
+    },
+    "./scripts/*": {
+      "types": "./dist/scripts/*.d.cts",
+      "default": "./dist/scripts/*.cjs"
+    },
+    "./mes/*": {
+      "types": "./dist/mes/*.d.cts",
+      "default": "./dist/mes/*.cjs"
     }
   },
   "files": [

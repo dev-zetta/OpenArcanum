@@ -5,10 +5,11 @@ const { before, test } = require('node:test') as typeof import('node:test')
 const { EventEmitter } = require('node:events') as typeof import('node:events')
 const path = require('node:path') as typeof import('node:path')
 const Module = require('node:module') as typeof import('node:module') & { _nodeModulePaths(root: string): string[] }
+const { originalItemBirthTerrainFixture } = require('./fixtures/original-item-birth-terrain.cts') as import('./fixtures/original-item-birth-terrain.cts').OwnedOriginalItemBirthTerrainFixtures
 let api: any
 before(async () => {
   const root = path.resolve(__dirname, '../../..'), { build } = await import('esbuild')
-  const built = await build({ stdin: { contents: "export {default as AuthorityGold} from './server/authority/AuthorityGold';export {default as InventoryOwnership} from './server/authority/InventoryOwnership';export {default as AuthorityItemLifecycle} from './server/authority/AuthorityItemLifecycle';export {default as AuthoritySectorPlacement} from './server/authority/AuthoritySectorPlacement';export * from './server/trade/OriginalInventoryGrid';export {default as Manager} from './shared/entity/Manager';export {default as ScriptEngine} from './shared/scripting/ScriptEngine';", resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-lazy-gold-recipients.ts' }, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false, external: ['electron', 'workerpool'] })
+  const built = await build({ stdin: { contents: "export {default as AuthorityGold} from './server/authority/AuthorityGold';export {default as InventoryOwnership} from './server/authority/InventoryOwnership';export {default as AuthorityItemLifecycle} from './server/authority/AuthorityItemLifecycle';export {default as AuthoritySectorPlacement} from './server/authority/AuthoritySectorPlacement';export {captureOriginalItemBirthTerrain} from './server/authority/OriginalItemBirthTerrain';export * from './server/trade/OriginalInventoryGrid';export {default as Manager} from './shared/entity/Manager';export {default as ScriptEngine} from './shared/scripting/ScriptEngine';", resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-lazy-gold-recipients.ts' }, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false, external: ['electron', 'workerpool'] })
   const compiled = new Module(__filename + '.bundle.cjs', module) as InstanceType<typeof Module> & { _compile(source: string, file: string): void }
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root); compiled._compile(built.outputFiles[0].text, compiled.filename); api = compiled.exports
 })
@@ -52,7 +53,7 @@ async function fixture(options: { active?: boolean; review?: boolean; missingCac
     },
     stageNpcCheckWield(id: string, draft: ScriptTransactionDraft) { draft.enlist({ apply() { maintenance.push(id) }, rollback() { maintenance.pop() } }) },
   }
-  gold = new api.AuthorityGold({ ownership, factory: manager, existingIds: ['stock-gold'], recipientIds: ['16086.json', 'stock'], cacheOwnerIds: ['16086.json'], insertionProfile: 'original-grid-v1', originalGrid: grid,
+  gold = new api.AuthorityGold({ ownership, factory: manager, existingIds: ['stock-gold'], recipientIds: ['16086.json', 'stock'], cacheOwnerIds: ['16086.json'], insertionProfile: 'original-grid-v1', originalGrid: grid, terrainAt: originalItemBirthTerrainFixture(api).terrainAt,
     template: { basicPrototypeId: 9056, prototypeId: 9076, raw: { Base: { prototype: 9076 } } }, lifecycle: () => lifecycle,
     ...(options.review === false ? {} : { reviewAdditionalRecipient(entity: any, universe: any) {
       if (options.asyncReview) return Promise.reject(Error('async source review'))
@@ -72,7 +73,17 @@ async function fixture(options: { active?: boolean; review?: boolean; missingCac
     const registration = manager.prepareStagedEntities([npcAllocation, ...childAllocations]), initialUniverse = ownership.prepareGeneratedUniverse([group], registration.entityRegistry), admission = ownership.validateCheckpoint(initialUniverse.initialSnapshot, undefined, initialUniverse)
     registration.apply(); admission.apply(); registration.publish()
   }
-  const engine = new api.ScriptEngine({ resolver: { contentIdentity: 'owned-lazy-recipient', resolve() { return undefined } }, host: { getObject() { return null }, isOff: () => false, prepareObjectWrites: () => ({ apply() {}, rollback() {} }), emitPresentation() {}, finalizeDraft(draft: ScriptTransactionDraft) { gold.finalizeDraft(draft); ownership.finalizeDraft(draft) } } })
+  const engine = new api.ScriptEngine({ resolver: { contentIdentity: 'owned-lazy-recipient', resolve() { return undefined } }, host: {
+    getObject(id: string, draft?: ScriptTransactionDraft) {
+      const view = ownership.itemView(id, draft), owner = ownership.inventoryOwnerRecord(id, draft)
+      const entity = view?.entity ?? owner?.entity ?? (id === actor.id ? actor : null)
+      // Destroyed currency remains a retained allocation; candidate ownership
+      // supplies its captured pose instead of hiding it after the debit.
+      return entity ? { id, type: entity.base.type, prototype: entity.base.prototype, mapId: (view?.map ?? entity.map).id,
+        location: view?.location ?? [entity.base.location.x, entity.base.location.y] } : null
+    },
+    isOff: () => false, prepareObjectWrites: () => ({ apply() {}, rollback() {} }), emitPresentation() {},
+    finalizeDraft(draft: ScriptTransactionDraft) { gold.finalizeDraft(draft); ownership.finalizeDraft(draft) } } })
   const prepare = (action: (draft: ScriptTransactionDraft) => void, late = false) => engine.prepareDraft((draft: ScriptTransactionDraft) => { action(draft); if (late) draft.enlist({ apply() { throw Error('late merchant fault') }, rollback() {} }) })
   const save = () => ({ gold: gold.checkpoint(), ownership: ownership.checkpointStates() })
   const restore = (saved: any, active = true, late = false) => {
@@ -98,6 +109,9 @@ test('lazy enrollment stages no live cache metadata, then exact stock1143 sweep 
     assert.equal(f.gold.amount(npcId, draft), 0); assert.deepEqual(f.gold.checkpoint(), before.gold)
     f.gold.transfer('stock', npcId, 1143, draft, f.invocation)
     assert.equal(f.gold.amount(npcId, draft), 1143); assert.equal(f.gold.amount('stock', draft), 0)
+    assert.equal(f.ownership.itemView('stock-gold', draft).destroyed, true)
+    assert.equal(f.engine.host.getObject('stock-gold', draft)?.id, 'stock-gold', 'spent retained Gold remains available to candidate object reads')
+    assert.equal(draft.objectIsOff('stock-gold'), false)
   })
   assert.equal(f.npc.critter.goldId, null); assert.equal(f.npc.critter.inventory, inventory)
   tx.commit(); const id = f.npc.critter.goldId, pile = f.manager.entities.get(id)
@@ -107,6 +121,39 @@ test('lazy enrollment stages no live cache metadata, then exact stock1143 sweep 
   assert.equal(f.gold.amount(npcId), 1143); assert.deepEqual(f.maintenance, [npcId])
   assert.deepEqual(f.hooks.map(row => row.point), [21, 2, 28, 4, 21])
   assert.deepEqual(f.gold.checkpoint().caches.map((row: any) => row.id), ['16086.json', npcId])
+})
+
+test('native insertion preserves a fixed original physical Gold pile across admitted holders and fresh restore', async () => {
+  const f = await fixture(), before = f.save(), pile = f.stockGold
+  const tx = f.prepare(draft => {
+    const result = f.gold.transferNativeGold('stock-gold', '16086.json', draft, f.invocation, {cancelDecay() {}, scheduleDecay() {}})
+    assert.equal(result.ok, true);assert.equal(result.gold.heldId, 'stock-gold')
+  })
+  tx.commit();assert.equal(f.manager.entities.get('stock-gold') === pile, true)
+  assert.equal(pile.item.parent, '16086.json');assert.equal(pile.gold.quantity, 1143)
+  assert.equal(f.gold.amount('0'), 1143);assert.equal(f.gold.amount('stock'), 0)
+  assert.equal(f.gold.checkpoint().births.length, 0)
+  const saved = f.save(), g = await fixture();g.restore(saved);assert.deepEqual(g.save(), saved)
+  assert.equal(g.stockGold.item.parent, '16086.json');assert.equal(g.manager.entities.get('stock-gold') === g.stockGold, true)
+  tx.rollback();assert.deepEqual(f.save(), before);assert.equal(pile.item.parent, 'stock')
+})
+
+test('fixed original Gold requires actual lazy recipient enrollment and undoes a late native transfer fault', async () => {
+  const f = await fixture(), before = f.save(), pile = f.stockGold
+  const move = (draft: ScriptTransactionDraft) => f.gold.transferNativeGold('stock-gold', npcId, draft, f.invocation, {cancelDecay() {}, scheduleDecay() {}})
+  // Native recipient resolution must actually attest this generated NPC before
+  // the fixed physical pile can join its dense inventory partition.
+  assert.throws(() => f.prepare(move), /native Gold recipient is not enrolled/);assert.deepEqual(f.save(), before)
+  f.setReview(false);assert.throws(() => f.prepare(draft => {f.gold.stageRecipient(npcId, draft);move(draft)}), /unreviewed merchant lineage/);assert.deepEqual(f.save(), before)
+  f.setReview(true)
+  const tx = f.prepare(draft => {f.gold.stageRecipient(npcId, draft);assert.equal(move(draft).ok, true)}, true)
+  assert.throws(() => tx.commit(), /late merchant fault/);assert.deepEqual(f.save(), before)
+  assert.equal(f.manager.entities.get('stock-gold') === pile, true);assert.equal(pile.item.parent, 'stock')
+  const accepted = f.prepare(draft => {f.gold.stageRecipient(npcId, draft);assert.equal(move(draft).ok, true)});accepted.commit()
+  assert.equal(pile.item.parent, npcId);assert.equal(f.npc.critter.goldId, 'stock-gold');assert.equal(f.gold.amount(npcId), 1143)
+  assert.equal(f.gold.checkpoint().births.length, 0)
+  const g = await fixture();g.restore(f.save());assert.deepEqual(g.save(), f.save())
+  assert.equal(g.stockGold.item.parent, npcId);assert.equal(g.stockGold.item.invLocation, pile.item.invLocation)
 })
 
 test('enrollment-only commits and rollback restores exact cache descriptor and recipient partitions', async () => {

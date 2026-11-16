@@ -433,7 +433,11 @@ export default class GameMap {
     const entities = sector.getTileEntities(tile, [Enums.Entity.Wall, Enums.Entity.Portal,
       Enums.Entity.Npc, Enums.Entity.Pc, Enums.Entity.Scenery, Enums.Entity.Container])
     for (const entity of Object.values(entities)) {
-      if ((entity.scriptOff ?? entity.base.flags.has('Off')) || entity.base.flags.hasAny(['Inventory', 'Destroyed']) || entity.combatLife === 'dead') continue
+      // Legacy combat removes collision on death. Original NPC replicas wait
+      // for the server's default corpse action to install NoBlock; Dying may
+      // suppress that action, and the fall animation can still be running.
+      if ((entity.scriptOff ?? entity.base.flags.has('Off')) || entity.base.flags.hasAny(['Inventory', 'Destroyed']) ||
+          entity.combatLife === 'dead' && entity.originalNpcLifecycle === undefined) continue
       if (entity.base.type === 'Portal' && typeof entity.portalOpen === 'boolean') {
         // A converted open door can inherit NoBlock. Its committed instance
         // state overrides that saved flag when it is subsequently closed.

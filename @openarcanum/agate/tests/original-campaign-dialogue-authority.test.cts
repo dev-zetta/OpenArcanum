@@ -6,7 +6,7 @@ import type * as Runtime from '../dist-types/server/dialogue/OriginalSocialCatal
 import type * as Syntax from '../dist-types/server/dialogue/OriginalDialogueSyntax'
 import type { OriginalCampaignDefinition } from '../dist-types/server/dialogue/OriginalCampaignContent'
 import type { OriginalCampaignHost } from '../dist-types/server/authority/OriginalCampaignState'
-import type { OriginalConversationPage } from '../dist-types/server/authority/OriginalConversations'
+import type { OriginalConversationPage, OriginalConversationResult } from '../dist-types/server/authority/OriginalConversations'
 import type { AuthorityEntity, AuthorityMap, Outcome } from '../dist-types/server/authority/AuthorityTypes'
 import type AuthorityScripts from '../dist-types/server/authority/AuthorityScripts'
 import type { ScriptDefinition, ScriptTransactionDraft } from '../dist-types/shared/scripting/ScriptApi'
@@ -23,7 +23,8 @@ let objects: typeof Objects, converter: typeof Converter, runtime: typeof Runtim
   Engine: typeof import('../dist-types/shared/scripting/ScriptEngine').default,
   FlagSet: typeof import('../dist-types/shared/Flags').default,
   api: typeof import('../dist-types/shared/scripting/ScriptApi'), syntax: typeof Syntax,
-  textApi: typeof import('../dist-types/server/dialogue/OriginalDialogueText')
+  textApi: typeof import('../dist-types/server/dialogue/OriginalDialogueText'),
+  prepareWrites: typeof import('../dist-types/server/authority/InventoryOwnership').prepareExactWrites
 before(async () => {
   const { build } = await import('esbuild'), root = path.resolve(__dirname, '../../..')
   const result = await build({ stdin: { contents: [
@@ -39,19 +40,22 @@ before(async () => {
     "export * as api from './@openarcanum/agate/src/shared/scripting/ScriptApi.ts'",
     "export * as syntax from './@openarcanum/agate/src/server/dialogue/OriginalDialogueSyntax.ts'",
     "export * as textApi from './@openarcanum/agate/src/server/dialogue/OriginalDialogueText.ts'",
+    "export {prepareExactWrites as prepareWrites} from './@openarcanum/agate/src/server/authority/InventoryOwnership.ts'",
   ].join('\n'), resolveDir: root, sourcefile: 'owned-campaign-dialogue-authority.ts' }, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false })
   const compiled = new Module(__filename + '.bundle.cjs', module) as InstanceType<typeof Module> & { _compile(source: string, file: string): void }
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(result.outputFiles[0]!.text, compiled.filename)
-  ;({ objects, converter, runtime, State, Campaign, Progression, Conversations, Engine, FlagSet, api, syntax, textApi } = compiled.exports)
+  ;({ objects, converter, runtime, State, Campaign, Progression, Conversations, Engine, FlagSet, api, syntax, textApi, prepareWrites } = compiled.exports)
 })
 const SCRIPT = 'owned:123', located = (id: number) => ({ offset: id * 20, line: id + 1, column: 1 })
 const npc = (id: number, effects = ''): Syntax.OriginalDialogueInputRecord => ({ kind: 'npc', id, iq: 0, text: 'Owned campaign speaker', femaleText: 'Owned speaker', speechIdText: '', effects, target: 0, source: located(id) })
 const pc = (id: number, conditions = '', effects = '', target = 0): Syntax.OriginalDialogueInputRecord => ({ kind: 'pc', id, iq: 1, gender: null, text: 'Owned response', conditions, effects, target, source: located(id) })
-function socialSource() {
+type TechnologySource = { readonly cells?: readonly { readonly slot: number; readonly value: number }[] | null; readonly skillRules?: boolean }
+function socialSource(withUntargetedNpc = false, technology?: TechnologySource) {
   // Reuse the owned original-format construction helpers, with a normal
   // reviewed ordinary NPC rather than introducing a merchant birth shortcut.
-  const h = originalMerchantFixture({ objects, converter, runtime }), player = h.fixture().player
+  const h = originalMerchantFixture({ objects, converter, runtime }), baselinePlayer = h.fixture().player,
+    player = technology && Object.hasOwn(technology, 'cells') ? objects.parseOriginalObject(objects.encodeOriginalObject({ ...baselinePlayer, fields: { ...baselinePlayer.fields, CRITTER_TECH_SKILL_IDX: technology.cells === null ? null : h.sparse(4, technology.cells!) } }), { storage: 'prototype', sourceEntry: baselinePlayer.sourceEntry }) : baselinePlayer
   const stats = [10, 10, 8, 8, 8, 8, 8, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2100, 100, 0, 0, 0, 0, 0, 20, 1, 7]
   const packed = h.object(16, 'prototype', { FLAGS: 16432, CURRENT_AID: 0x28002000, CRITTER_STAT_BASE_IDX: h.integers(stats),
     CRITTER_BASIC_SKILL_IDX: h.integers(Array(12).fill(0)), CRITTER_TECH_SKILL_IDX: h.integers(Array(4).fill(0)),
@@ -59,17 +63,23 @@ function socialSource() {
   const prototype = objects.parseOriginalObject(objects.encodeOriginalObject({ ...packed, prototype: 17256, serializedId: h.id('prototype', 17256) }), { storage: 'prototype', sourceEntry: 'owned/speaker.pro' })
   const mob = h.object(16, 'mobile', { LOCATION: { kind: 'int64', low: 2, high: 3 } })
   const mobile = objects.parseOriginalObject(objects.encodeOriginalObject({ ...mob, prototype: 17256, prototypeId: h.id('prototype', 17256) }), { storage: 'mobile', sourceEntry: 'owned/speaker.mob' })
+  const untargetedId = `Owned/Sector/0/0/Npc/${h.OUTSIDE}.json`
+  const other = h.object(16, 'mobile', { LOCATION: { kind: 'int64', low: 4, high: 3 } }, h.OUTSIDE)
+  const untargeted = objects.parseOriginalObject(objects.encodeOriginalObject({ ...other, prototype: 17256, prototypeId: h.id('prototype', 17256) }), { storage: 'mobile', sourceEntry: 'owned/untargeted.mob' })
   const registry: Converter.OriginalSocialRegistryEntry[] = [
     { sourcePath: '16086.json', mapId: 'Owned', type: 'Pc', prototype: 16086, role: 'controlled-prototype', originalId: player.serializedId },
-    { sourcePath: h.npcPath, mapId: 'Owned', type: 'Npc', prototype: 17256, role: 'source', originalId: mobile.serializedId }]
+    { sourcePath: h.npcPath, mapId: 'Owned', type: 'Npc', prototype: 17256, role: 'source', originalId: mobile.serializedId },
+    ...(withUntargetedNpc ? [{ sourcePath: untargetedId, mapId: 'Owned', type: 'Npc' as const, prototype: 17256, role: 'source' as const, originalId: untargeted.serializedId }] : [])]
   const output = converter.prepareOriginalSocialCatalog({ sourceProfile: 'owned-campaign-social', registry,
-    actors: [{ sourcePath: '16086.json', mapId: 'Owned', record: player, prototype: player }, { sourcePath: h.npcPath, mapId: 'Owned', record: mobile, prototype }],
+    actors: [{ sourcePath: '16086.json', mapId: 'Owned', record: player, prototype: player }, { sourcePath: h.npcPath, mapId: 'Owned', record: mobile, prototype },
+      ...(withUntargetedNpc ? [{ sourcePath: untargetedId, mapId: 'Owned', record: untargeted, prototype }] : [])],
     aiPackets: { sourceEntry: 'owned/ai.mes', bytes: Buffer.from('{31}{0 1000 1000 20 6 15 2001 2001 2 0 0 2001 2001 0 20 1 1}') },
     effectRules: { sourceEntry: 'owned/effect.mes', bytes: Buffer.from('{64}{}\n{71}{st +4, resistdamage +10, be -1, in -4, prowling -2}\n{82}{st +1, in -1}') } })
-  return { id: h.npcPath, guid: h.NPC, catalog: runtime.readOriginalSocialCatalog(output.bytes, output.descriptor, registry.map(({ originalId, ...row }) => row)) }
+  return { id: h.npcPath, guid: h.NPC, untargetedId, untargetedGuid: h.OUTSIDE,
+    catalog: runtime.readOriginalSocialCatalog(output.bytes, output.descriptor, registry.map(({ originalId, ...row }) => row)) }
 }
-function fixture(records: readonly Syntax.OriginalDialogueInputRecord[], withCampaign = true) {
-  const source = socialSource(), entities = new Map<string, AuthorityEntity>(), map = { id: 'Owned', width: 1, height: 1, entityManager: { entities }, getTile: () => ({ type: 'Ground' }) } as unknown as AuthorityMap
+function fixture(records: readonly Syntax.OriginalDialogueInputRecord[], withCampaign = true, withUntargetedNpc = false, technology?: TechnologySource) {
+  const source = socialSource(withUntargetedNpc, technology), entities = new Map<string, AuthorityEntity>(), map = { id: 'Owned', width: 1, height: 1, entityManager: { entities }, getTile: () => ({ type: 'Ground' }) } as unknown as AuthorityMap
   const inventory = () => ({ inventory: [], inventoryIndex: 0, inventorySource: 0, flags: new FlagSet() })
   const player = { id: '0', sourcePath: '16086.json', map, base: { type: 'Pc', prototype: 16086, flags: new FlagSet(), location: { x: 2, y: 2 } },
     critter: { ...inventory(), progressionSupported: true }, visual: { getCurrent: () => ({ armor: 'Underwear' }) } } as unknown as AuthorityEntity
@@ -77,8 +87,11 @@ function fixture(records: readonly Syntax.OriginalDialogueInputRecord[], withCam
   const speaker = { id: source.guid, sourcePath: source.id, map, base: { type: 'Npc', prototype: 17256, flags: new FlagSet(), location: { x: 3, y: 2 } },
     critter: inventory(), npc: { flags: npcFlags } } as unknown as AuthorityEntity
   entities.set(player.id, player); entities.set(speaker.id, speaker)
+  if (withUntargetedNpc) entities.set(source.untargetedGuid, { id: source.untargetedGuid, sourcePath: source.untargetedId, map,
+    base: { type: 'Npc', prototype: 17256, flags: new FlagSet(), location: { x: 4, y: 3 } },
+    critter: inventory(), npc: { flags: new FlagSet() } } as unknown as AuthorityEntity)
   const attributes = { strength: 8, dexterity: 8, constitution: 8, beauty: 8, intelligence: 8, perception: 8, willpower: 8, charisma: 8 }
-  const progression = new Progression(player as any, { version: 2, actorId: '16086.json', profile: 'neutral-human', baseline: { experiencePoints: 0, level: 1, unspentPoints: 5, attributes } })
+  const progression = new Progression(player as any, { version: 2, actorId: '16086.json', profile: 'neutral-human', baseline: { experiencePoints: 0, level: 1, unspentPoints: 5, attributes } }, null, technology?.skillRules ? { format: 'openarcanum-character-skills', version: 1, profile: 'original-skill-points-v1', actorId: '16086.json', baseline: { points: Array(16).fill(0), technologyPoints: 0 } } : null)
   progression.bindQuests(new Map()); progression.bindEncounters({}, () => [])
   const definition: OriginalCampaignDefinition = { contentIdentity: 'a'.repeat(64), statePolicy: 'world-module-shared-v1', difficulty: 1, storyState: 0,
     players: [{ id: '0', alignment: 0, skills: Array(12).fill(0) }], quests: [{ id: 1000, experience: 2100, alignmentAdjustment: 0 }, { id: 1001, experience: 2500, alignmentAdjustment: 5 }],
@@ -110,7 +123,7 @@ function fixture(records: readonly Syntax.OriginalDialogueInputRecord[], withCam
     isOff: () => false, prepareObjectWrites: () => ({ apply() {}, rollback() {} }),
     prepareDialogues: (requests, script) => conversations.prepareDialogues(requests, script!),
     finalizeDraft: script => { world.finalizeDraft(script); campaign.finalizeDraft(script); progression.finalizeDraft(script) },
-    emitPresentation: effect => messages.push(effect.text),
+    emitPresentation: effect => { assert.ok(effect.type === 'message'); messages.push(effect.text) },
   }, seed: 22, resolver: { contentIdentity: 'owned-campaign-dialogue-authority', resolve: id => id === SCRIPT ? definitionScript : undefined } })
   engine.registerAttachment(`${source.id}#9`, { scriptId: SCRIPT })
   const program = syntax.compileOriginalDialogue({ format: 'openarcanum-original-dialogue', version: 1, id: 123, sourceEntry: 'owned/campaign.dlg', sourceProfile: 'owned-campaign-dialogue', sha256: 'b'.repeat(64), records })
@@ -132,10 +145,132 @@ function fixture(records: readonly Syntax.OriginalDialogueInputRecord[], withCam
       return engine.prepareDraft(script => { const social = world.draft(player, script); action(social, script); for (const participant of social.prepare()) script.enlist(participant) })
     } }
 }
-function page(outcome: Outcome<{ result: OriginalConversationPage; changed: true }>): OriginalConversationPage {
+function page(outcome: Outcome<{ result: OriginalConversationResult; changed: true }>): OriginalConversationPage {
   if (!('result' in outcome)) assert.fail(`${outcome.code}: ${outcome.message}`)
+  if (outcome.result.kind !== 'conversation') assert.fail('Expected a conversation page')
   return outcome.result
 }
+
+test('native current interlocutor reads pending begin and close rather than live reaction slot0', () => {
+  const f = fixture([npc(1), pc(2)])
+  f.world.bindScriptEngine(f.engine)
+  const opening = f.engine.prepareDraft(script => {
+    assert.equal(f.world.currentInterlocutor(f.id, script), null)
+    f.world.draft(f.player, script).begin(f.id)
+    assert.equal(f.world.currentInterlocutor(f.id, script), '0')
+    assert.equal(f.world.reaction.current(f.id), null)
+  })
+  opening.commit(); opening.flushEffects()
+  assert.equal(f.world.reaction.current(f.id), '0')
+  const before = f.world.snapshot()
+  const closing = f.engine.prepareDraft(script => {
+    f.world.draft(f.player, script).close(f.id)
+    assert.equal(f.world.currentInterlocutor(f.id, script), null)
+    assert.equal(f.world.reaction.current(f.id), '0')
+  })
+  closing.commit(); assert.equal(f.world.reaction.current(f.id), null)
+  closing.rollback(); assert.deepEqual(f.world.snapshot(), before)
+  const retry = f.engine.prepareDraft(script => {
+    f.world.draft(f.player, script).close(f.id)
+    assert.equal(f.world.currentInterlocutor(f.id, script), null)
+  })
+  retry.commit(); retry.flushEffects()
+  assert.equal(f.world.reaction.current(f.id), null); assert.equal(f.world.reaction.met(f.id, '0'), true)
+})
+
+test('late departure failure restores the current interlocutor and poisons no later draft', () => {
+  const f = fixture([npc(1), pc(2)])
+  f.world.bindScriptEngine(f.engine)
+  const opening = f.engine.prepareDraft(script => f.world.draft(f.player, script).begin(f.id))
+  opening.commit(); opening.flushEffects()
+  const before = f.world.snapshot(), scriptBefore = f.engine.snapshot()
+  const closing = f.engine.prepareDraft(script => {
+    f.world.draft(f.player, script).close(f.id)
+    assert.equal(f.world.currentInterlocutor(f.id, script), null)
+    script.enlist({ apply() { throw Error('Owned departure failure') }, rollback() {} })
+  })
+  assert.throws(() => closing.commit(), /Owned departure failure/)
+  assert.deepEqual(f.world.snapshot(), before); assert.deepEqual(f.engine.snapshot(), scriptBefore)
+  const read = f.engine.prepareDraft(script => assert.equal(f.world.currentInterlocutor(f.id, script), '0'))
+  read.commit(); read.flushEffects()
+  assert.equal(f.world.reaction.current(f.id), '0')
+})
+
+test('current interlocutor requires its bound active draft and current registered source identity', () => {
+  const f = fixture([npc(1), pc(2)]), foreign = fixture([npc(1), pc(2)])
+  assert.throws(() => f.engine.prepareDraft(script => { f.world.currentInterlocutor(f.id, script) }), /bound script engine/)
+  f.world.bindScriptEngine(f.engine)
+  const before = f.world.snapshot()
+  assert.throws(() => foreign.engine.prepareDraft(script => { f.world.currentInterlocutor(f.id, script) }), /draft|engine/i)
+  assert.throws(() => f.engine.prepareDraft(script => { f.world.currentInterlocutor('unknown', script) }), /registered instance/)
+  let expired: ScriptTransactionDraft | undefined
+  const read = f.engine.prepareDraft(script => { expired = script; assert.equal(f.world.currentInterlocutor(f.id, script), null) })
+  assert.throws(() => f.world.currentInterlocutor(f.id, expired!), /draft/i)
+  read.rollback()
+  const entities = f.player.map.entityManager.entities, original = entities.get(f.speaker.id)!
+  ;(entities as typeof entities & Map<string, unknown>).delete(f.speaker.id)
+  assert.throws(() => f.engine.prepareDraft(script => { f.world.currentInterlocutor(f.id, script) }), /registered instance/)
+  ;(entities as typeof entities & Map<string, unknown>).set(f.speaker.id, original)
+  assert.deepEqual(f.world.snapshot(), before)
+})
+
+test('current interlocutor reads an untargeted source NPC without granting dialogue or stat admission', () => {
+  const f = fixture([npc(1), pc(2)], true, true)
+  f.world.bindScriptEngine(f.engine)
+  const read = f.engine.prepareDraft(script => {
+    assert.equal(f.world.currentInterlocutor(f.untargetedId, script), null)
+    assert.equal(f.world.currentInterlocutor('0', script), null)
+  })
+  read.commit(); read.flushEffects()
+  assert.throws(() => f.engine.prepareDraft(script => f.world.draft(f.player, script).begin(f.untargetedId)), /unreviewed target/)
+})
+
+test('native SCR quest giver uses the same pending social reaction and campaign/progression transaction', () => {
+  const f = fixture([npc(1), pc(2)])
+  f.world.bindScriptEngine(f.engine)
+  const campaign = f.campaign.snapshot(), social = f.world.snapshot(), history = f.progression.state!.history
+  const transaction = f.engine.prepareDraft(script => {
+    const pending = f.world.draft(f.player, script), initialReaction = pending.facts(f.id, 0).reaction!
+    f.world.advanceScriptQuest('0', 1000, 2, f.id, script)
+    assert.equal(f.campaign.questState('0', 1000, script), 2)
+    assert.equal(pending.facts(f.id, 0).reaction, Math.max(41, initialReaction))
+    f.world.advanceScriptQuest('0', 1000, 4, f.id, script)
+    assert.equal(pending.facts(f.id, 0).reaction, Math.max(41, initialReaction) + 10)
+    assert.equal(f.progression.stateForDraft(script)!.experiencePoints, 2100)
+  })
+  assert.deepEqual(f.campaign.snapshot(), campaign); assert.deepEqual(f.world.snapshot(), social)
+  transaction.commit(); assert.equal(f.campaign.questState('0', 1000), 4); assert.equal(f.progression.state!.experiencePoints, 2100)
+  transaction.rollback(); assert.deepEqual(f.campaign.snapshot(), campaign); assert.deepEqual(f.world.snapshot(), social)
+  assert.strictEqual(f.progression.state!.history, history); assert.deepEqual(f.notifications, [])
+})
+
+test('native SCR quest late failure rolls back giver reaction, quest reward, journal and shared state together', () => {
+  const f = fixture([npc(1), pc(2)])
+  f.world.bindScriptEngine(f.engine)
+  const campaign = f.campaign.snapshot(), social = f.world.snapshot(), scriptState = f.engine.snapshot(), history = f.progression.state!.history
+  const transaction = f.engine.prepareDraft(script => {
+    f.world.advanceScriptQuest('0', 1000, 4, f.id, script)
+    script.setSharedFlag('owned', 5, 1)
+    script.enlist({apply() {throw Error('Owned native quest late failure')}, rollback() {}})
+  })
+  assert.throws(() => transaction.commit(), /Owned native quest late failure/)
+  assert.deepEqual(f.campaign.snapshot(), campaign); assert.deepEqual(f.world.snapshot(), social); assert.deepEqual(f.engine.snapshot(), scriptState)
+  assert.strictEqual(f.progression.state!.history, history); assert.deepEqual(f.notifications, [])
+})
+
+test('native SCR quest refuses unbound, foreign or expired drafts and an unreviewed giver without candidate leakage', () => {
+  const f = fixture([npc(1), pc(2)]), foreign = fixture([npc(1), pc(2)])
+  assert.throws(() => f.engine.prepareDraft(script => f.world.advanceScriptQuest('0', 1000, 4, f.id, script)), /bound PC and engine/)
+  f.world.bindScriptEngine(f.engine)
+  const campaign = f.campaign.snapshot(), social = f.world.snapshot()
+  assert.throws(() => foreign.engine.prepareDraft(script => f.world.advanceScriptQuest('0', 1000, 4, f.id, script)), /draft|engine/i)
+  assert.throws(() => f.engine.prepareDraft(script => f.world.advanceScriptQuest('0', 1000, 4, 'unreviewed-giver', script)), /unreviewed target/)
+  let expired: ScriptTransactionDraft | undefined
+  f.engine.prepareDraft(script => {expired = script})
+  assert.throws(() => f.world.advanceScriptQuest('0', 1000, 4, f.id, expired!), /draft/i)
+  assert.deepEqual(f.campaign.snapshot(), campaign); assert.deepEqual(f.world.snapshot(), social)
+  assert.equal(f.progression.state!.experiencePoints, 0); assert.deepEqual(f.notifications, [])
+})
 
 test('actual campaign entry effects update quest, XP, giver reaction and offered gates in one source turn', () => {
   const f = fixture([npc(1, 're -10, qu1000 2, qu1000 4'), pc(2, 'qu1000 4, re51'), pc(3, 'qu1000 0'), pc(4, 're -50')])
@@ -182,10 +317,11 @@ test('same-draft campaign reads compose through real social draft and rollback e
   assert.strictEqual(f.campaign.snapshot(), campaign); assert.deepEqual(f.world.snapshot(), social); assert.strictEqual(f.progression.state!.history, progression)
 })
 
-test('unsupported IN or money after campaign writes rejects opening with no shared, private, RNG, XP or social leakage', () => {
+test('unbound native gift or money after campaign writes rejects opening with no shared, private, RNG, XP or social leakage', () => {
   for (const unsupported of ['in9007', '$$-10', '$$10']) {
     const f = fixture([npc(1, `lf31 1, qu1000 4, ss8, ru1000, mm1, ${unsupported}`), pc(2)]), campaign = f.campaign.snapshot(), social = f.world.snapshot(), script = f.engine.snapshot(), progression = f.progression.state!.history
-    const result = f.talk(); assert.equal(result.code, 'ORIGINAL_DIALOGUE_FAULT'); assert.match(result.message!, /transfer-item-name|adjust-party-money/)
+    const result = f.talk(); assert.equal(result.code, 'ORIGINAL_DIALOGUE_FAULT')
+    assert.match(result.message!, unsupported === 'in9007' ? /row1 native item gift is unavailable/ : /row1 native dialogue money is unavailable/)
     assert.strictEqual(f.campaign.snapshot(), campaign); assert.deepEqual(f.world.snapshot(), social); assert.deepEqual(f.engine.snapshot(), script)
     assert.strictEqual(f.progression.state!.history, progression); assert.equal(f.progression.state!.experiencePoints, 0)
     assert.deepEqual(f.notifications, []); assert.deepEqual(f.messages, []); assert.equal(f.conversations.active, null)
@@ -217,4 +353,38 @@ test('campaign opt-in is required even though full source syntax compiles; absen
     assert.equal(f.talk().code, 'ORIGINAL_DIALOGUE_FAULT'); assert.deepEqual(f.world.snapshot(), state); assert.deepEqual(f.engine.snapshot(), script)
     assert.equal(f.progression.state!.experiencePoints, 0); assert.equal(f.campaign.storyState(), 0)
   }
+})
+
+
+test('dialogue TR facts preserve native technology IDs and zero-fill actual null empty and absent Source cells', () => {
+  for (const cells of [null, [], [{slot:0,value:0x40}]] as const) {
+    const f = fixture([npc(1),pc(2)],true,false,{cells}), campaign = f.campaign.snapshot(), scripts = f.engine.snapshot()
+    const read = f.direct(social => {
+      const tiers = social.facts(f.id,0).skillTraining!
+      assert.deepEqual(Object.keys(tiers).map(Number),Array.from({length:16},(_,id)=>id))
+      assert.deepEqual([tiers[12],tiers[13],tiers[14],tiers[15]],[cells?.length ? 1 : 0,0,0,0])
+      assert.equal(Object.isFrozen(tiers),true);assert.equal(f.campaign.player('0').skills.length,12)
+    })
+    read.rollback();assert.deepEqual(f.campaign.snapshot(),campaign);assert.deepEqual(f.engine.snapshot(),scripts)
+  }
+  const f = fixture([npc(1),pc(2)],true,false,{cells:[{slot:0,value:0x41},{slot:1,value:0x80000080|0},{slot:2,value:0x400000c5},{slot:3,value:63}]})
+  const read=f.direct(social=>{const tiers=social.facts(f.id,0).skillTraining!;assert.deepEqual([tiers[12],tiers[13],tiers[14],tiers[15]],[1,2,3,0]);assert.deepEqual(Array.from({length:12},(_,id)=>tiers[id]),Array(12).fill(0))});read.rollback()
+})
+
+test('a genuine canonical Firearms point purchase changes low bits but never the Source technology training tier', () => {
+  const f=fixture([npc(1),pc(2)],true,false,{cells:[{slot:1,value:0x80}],skillRules:true}),campaign=f.campaign.snapshot(),before=structuredClone(f.progression.state!)
+  const initial=f.direct(social=>{assert.equal(social.facts(f.id,0).skillTraining![13],2);assert.equal(f.progression.stateForDraft()!.skills!.points[13],0)});initial.rollback()
+  const expected={...before,skills:{points:before.skills!.points.map((value,index)=>index===13?value+1:value),technologyPoints:before.skills!.technologyPoints+1},
+    unspentPoints:before.unspentPoints-1,history:[...before.history,{kind:'skill' as const,skillId:'firearms' as const}]}
+  const purchase=prepareWrites(f.progression.skillPurchaseWrites('firearms'),
+    ()=>{f.progression.validateCurrent();assert.deepEqual(f.progression.state,before);assert.deepEqual(f.campaign.snapshot(),campaign)},
+    ()=>{f.progression.validateCurrent();assert.deepEqual(f.progression.state,expected);assert.deepEqual(f.campaign.snapshot(),campaign)})
+  purchase.preflight(false);purchase.apply();purchase.preflight(true)
+  try {
+    assert.equal(f.progression.stateForDraft()!.skills!.points[13],1);assert.equal(f.progression.stateForDraft()!.skills!.technologyPoints,1)
+    const read=f.direct(social=>{assert.equal(social.facts(f.id,0).skillTraining![13],2);assert.equal(social.facts(f.id,0).skillTraining![1],0)});read.rollback()
+    assert.deepEqual(f.campaign.snapshot(),campaign)
+    assert.throws(()=>f.engine.prepareDraft(draft=>{f.campaign.train('0',13,1,draft,{effectiveBasicSkill:()=>0,trainingChanged(){assert.fail('technology writer must remain unsupported')}})}),/unknown basic skill/)
+  } finally {purchase.rollback()}
+  assert.deepEqual(f.progression.state,before);assert.deepEqual(f.campaign.snapshot(),campaign)
 })

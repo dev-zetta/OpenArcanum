@@ -12,6 +12,13 @@ artwork are authored by the deterministic [generator](generate.cts), using only
 Node built-ins. No original game data, artwork or installation is required.
 The module and its generator use the repository's GPL-3.0-or-later license.
 
+Hover the scenery at **[4,6]**, then open **Townmap** to see the authored
+`Workshop <marker> & note` entry. It exercises the original MarksTownmap path,
+including private note text, source-position projection and the quest-note
+Interface icon. Repeated hovers keep one note. Save before hovering and load
+that checkpoint to remove it again. The map and all eight note icons are owned
+fixtures; see [the source-backed note profile](../../docs/ORIGINAL_TOWNMAP_NOTES.md).
+
 The generic items display as **Workshop token**, **Workshop keepsake** and
 **Workshop pebble**. Their owned prototypes supply `Base.descIndex` values
 `9003`, `9006` and `9007` and explicit
@@ -24,6 +31,23 @@ action or new examination statistics. See [Item display](../../docs/ITEM_DISPLAY
 for the system-table boundary and fallback rules. Container and actor rows
 remain private; the pebble is publicly named only while visible on the floor.
 
+Hover the box at `(6, 4)` to open its private
+[selected-detail panel](../../docs/ORIGINAL_SELECTED_DETAILS.md). The normal
+generator supplies whole owned intgame and Interface MES files, twelve authored
+ART icons and matching indexed PNGs through the optional paired detail rules.
+The box's current fields are `points: 100`, `adjustment: 0`, `damage: 20`, so the
+panel displays **HP: 80/100**, the owned **Unlocked** status and source-selected
+icon `435` with a `32x32` crop. Its NeverLocked flag avoids a calendar read.
+The door has explicit current family-3 Door ART identity and native HP fields;
+the recycler has explicit HP without changing its Use script. Missing reached
+services remain unavailable rather than receiving guessed values. These details
+are owner-only, clear off-pointer and do not alter the object's world artwork.
+The native hover witness verifies the decoded visible icon, status/HP text,
+off-pointer clearing, observer privacy and unchanged scene/object/sprite/texture
+identities. See its [verification scope](../../docs/ORIGINAL_SELECTED_DETAILS.md#verification),
+including the interrupted parent supervisor. The complete native selected UI,
+Item/Critter details and requirement/AP preview remain unfinished.
+
 The character starts at `(4, 4)`. The crate at `(6, 4)` contains one generic
 workshop token. Its sparse owner-list slot is `3`; its item UI location is `7`.
 Those numbers intentionally differ. The unlocked door at `(8, 4)` supplies a
@@ -33,7 +57,7 @@ The separate crate at `(3, 7)` holds a standalone key in owner-list slot `3`.
 The key has ID `7001` and item UI location `0`; it matches the locked door at
 `(10, 6)` and the locked crate at `(6, 8)`. That third crate holds the keepsake
 in owner-list slot `3`, with item UI location `0`. The actor still starts with
-an explicitly empty inventory. A loose pebble at `(4, 7)` supplies the separate
+an explicitly empty inventory. Loose pebbles at `(4, 7)` and `(5, 7)` supply the
 ground-item witness, with no owner, owner-list slot or inventory flag initially.
 The stationary Workshop guide at `(9, 8)` offers the quest **A closer look**.
 A separate teal Workshop patroller starts at `(8, 10)` and opts into the authored
@@ -138,13 +162,18 @@ lock picking and original scripts remain unfinished.
 Use the **Workshop pebble** to approach it, then choose **Pickup**. The same
 instance enters the actor's lowest unused owner-list slot and disappears from
 public ground state. Its **Drop** action places it at the actor's current tile;
-pick it up again to repeat the loop. Drop rejects a tile containing another
-ground item, and stale or repeated requests cannot create copies. Only this new
-Generic item opts in through `Item.groundTransferSupported: true` and has owned
-Item artwork. The token, keepsake and Key retain their existing rules and cannot
-be dropped. The actor's inventory UI location remains unchanged as development
-metadata. Junk piles, decay, throwing and original pickup/drop scripts are
-unfinished. See [Ground items](../../docs/GROUND_ITEMS.md).
+pick it up again to repeat the loop. The two pebbles and the initially held
+ballast are explicitly declared in `data/rules/GroundOrder.json`; supported floor
+items can share one tile and retain insertion order.
+Drop both on the character's tile, pick up the first and redrop it to put it
+behind the other. Save/load preserves that order. Stale or repeated requests
+cannot create copies. This is an owned module declaration, with no native
+ground-query or bootstrap grant. The pebbles use
+`Item.groundTransferSupported: true` and owned Item artwork. The token, keepsake
+and Key retain their existing rules and cannot be dropped. The actor's inventory
+UI location remains unchanged as development metadata. Junk piles, decay,
+throwing and original pickup/drop scripts are unfinished.
+See [Ground items](../../docs/GROUND_ITEMS.md).
 
 Talk to the **Workshop guide** and select **I will find the pebble** to accept
 **A closer look**, or **Not now** to leave without accepting. Reopening an active
@@ -226,7 +255,7 @@ loader or a source of executable rules. `Map.json` declares the validated start
 location. The historical actor filename `16086.json` remains an engine adapter;
 its actual owned prototype is `900001`, with an explicitly empty inventory.
 
-The 519 generated files include readable JSON and PNG files alongside three
+The generated files include readable JSON and PNG files alongside three
 deterministic ZIP catalogs. Existing asset enumeration uses these catalogs;
 loose files take precedence when loading their contents. Regenerate all outputs
 after editing the generator so the catalogs and manifest stay consistent.
@@ -237,8 +266,18 @@ convention while referring to frames in the actual `tiles.png` atlas.
 Module-specific runtime saves and reports belong under ignored `local-data/`,
 outside this checked-in example. Neither the example source nor generated
 archives should change when a session is played. The default manual slot is
-`local-data/saves/inventory-workshop.json`. Current checkpoints use schema 12
-and rules `movement-doors-ownership-attributes-weight-scripts-ai-equipment-v17`; only this current contract is
-accepted. The local host/client use protocol 3. Startup does not auto-load the manual slot. Description text remains
-outside simulation identity. This is not complete original-game take-all
+`local-data/saves/inventory-workshop.json`. Current checkpoints use schema 44
+and rules v61; only this current contract is accepted. The local host/client use
+protocol 13. Startup does not auto-load the manual slot. Object-description and
+selected-detail catalogs contribute to authority content identity, so installing
+or changing them makes earlier-content checkpoints incompatible. Transient
+hover panels are not saved. This is not complete original-game take-all
 behavior for retail loot, corpses, equipment or the full original weight rules.
+
+Use **Pile builder** at `[2,9]` to create an empty pile at `[3,9]`. Save before
+using it, then load and repeat to replay the same retained instance. Its editable
+TypeScript calls `ctx.game.createContainer`; the shared flag, Container owner and
+rendered replica follow the same checkpoint. The source helper authors complete
+PRO/MES/ART/SEC inputs and uses the same indexed pixels for the displayed PNG.
+This example demonstrates creation and rendering. Native retail drop/collapse,
+decay and a pile inventory UI remain unfinished.

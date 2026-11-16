@@ -24,8 +24,10 @@ export = {
     const generalDialogues = generalDialogueParser.prepareJson(patternsPath + generalDialoguePatternFilename, arcanumPath + 'Arcanum3/mes/');
     readerHelper.writeJsonObjectToFile(generalDialogues, outputPath + generalDialogueFilename);
 
-    const spells = spellsPatternCreator.parseSpells('SpellList', arcanumPath + 'Arcanum4/Rules/');
+    const spellCatalog = spellsPatternCreator.parseCatalog('SpellList', arcanumPath + 'Arcanum4/Rules/');
+    const spells = spellCatalog === null ? null : spellsPatternCreator.projectColleges(spellCatalog);
     readerHelper.writeJsonObjectToFile(spells, outputPath + 'SpellList.json');
+    readerHelper.writeJsonObjectToFile(spellCatalog, outputPath + 'OriginalSpellList.json');
 
     const gameNewspaper = newspaperConverter.prepareGameNewspapers('gamenewspaper', arcanumPath + 'modules/Arcanum/mes/');
     readerHelper.writeJsonObjectToFile(gameNewspaper, outputPath + 'gamenewspaper.json');

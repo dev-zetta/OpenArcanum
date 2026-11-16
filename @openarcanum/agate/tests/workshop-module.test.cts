@@ -7,6 +7,7 @@ const zlib = require('node:zlib') as typeof import('node:zlib')
 const Module = require('node:module') as typeof import('node:module')
 const EventEmitter = require('node:events') as typeof import('node:events')
 const StreamZip = require('node-stream-zip') as typeof import('node-stream-zip')
+const { removeOwnedGroundOrder } = require('./fixtures/legacy-owned-ground.cts') as { removeOwnedGroundOrder: import('./fixtures/legacy-owned-ground.cts').RemoveOwnedGroundOrder }
 
 const root = path.resolve(__dirname, '../../..')
 const source = path.join(root, '@openarcanum/agate/src')
@@ -14,7 +15,7 @@ const directory = path.join(root, 'examples/inventory-workshop')
 const dataPath = path.join(directory, 'data')
 const { buildFiles, manifest, MAP_ID, BOX_ID, TOKEN_ID, TOKEN_LABEL, DOOR_ID, SCRIPTED_DOOR_ID,
   KEY_BOX_ID, KEY_ID, LOCKED_DOOR_ID, LOCK_KEY_ID, LOCKED_BOX_ID, PRIZE_ID,
-  PRIZE_LABEL, GROUND_ITEM_ID, GROUND_ITEM_LABEL, NPC_ID, NPC_LABEL, PATROLLER_ID, PATROLLER_PROFILE, PATROLLER_LABEL,
+  PRIZE_LABEL, GROUND_ITEM_ID, GROUND_ITEM_LABEL, SECOND_GROUND_ITEM_ID, NPC_ID, NPC_LABEL, PATROLLER_ID, PATROLLER_PROFILE, PATROLLER_LABEL,
   PATROL_WAYPOINTS, CONVERSATION_ID,
   QUEST_ID, QUEST_TITLE, QUEST_EXPERIENCE_REWARD, PROGRESSION_BASELINE,
   DIRECTIONS, BALLAST_BOX_ID, BALLAST_ID, BALLAST_LABEL, BALLAST_WEIGHT,
@@ -86,7 +87,7 @@ test('owned workshop source, metadata and generated archives reproduce exactly w
   assert.equal(recorded.format, 'openarcanum-owned-module')
   assert.equal(recorded.version, 1)
   assert.equal(recorded.mapId, MAP_ID)
-  assert.equal(recorded.files.length, 521)
+  assert.equal(recorded.files.length, 600)
   assert.equal(new Set(recorded.files).size, recorded.files.length)
   for (const [name, expected] of files) {
     assert.equal(path.posix.normalize(name), name)
@@ -112,7 +113,8 @@ test('owned workshop source, metadata and generated archives reproduce exactly w
     { Description: [{ id: '9003', text: TOKEN_LABEL }, { id: '9006', text: PRIZE_LABEL },
       { id: '9007', text: GROUND_ITEM_LABEL }, { id: '9009', text: BALLAST_LABEL },
       { id: '9011', text: EQUIPMENT_LABELS.sword }, { id: '9012', text: EQUIPMENT_LABELS.axe },
-      { id: '9013', text: EQUIPMENT_LABELS.leather }, { id: '9014', text: EQUIPMENT_LABELS.shield }] })
+      { id: '9013', text: EQUIPMENT_LABELS.leather }, { id: '9014', text: EQUIPMENT_LABELS.shield },
+      { id: '9016', text: 'Pile builder' }, { id: '9017', text: 'Workshop pile' }] })
   assert.deepEqual(JSON.parse(files.get(BALLAST_BOX_ID)), { Base: { prototype: 900002, location: [11, 2] },
     Container: { inventory: [{ id: BALLAST_ID, slot: 3 }], inventoryIndex: 1 } })
   assert.deepEqual(JSON.parse(files.get(BALLAST_ID)), { Base: { prototype: 900009, location: [11, 2] },
@@ -156,6 +158,10 @@ test('owned workshop source, metadata and generated archives reproduce exactly w
     subcat: 'Base', number: 0, display: 'Ground', stage: 'North', frame: 0 })
   assert.deepEqual(JSON.parse(files.get(GROUND_ITEM_ID)), { Base: { prototype: 900007, location: [4, 7] },
     Item: { parent: null, invLocation: 0 } })
+  assert.deepEqual(JSON.parse(files.get(SECOND_GROUND_ITEM_ID)), { Base: { prototype: 900007, location: [5, 7] },
+    Item: { parent: null, invLocation: 0 } })
+  assert.deepEqual(JSON.parse(files.get('rules/GroundOrder.json')), { format: 'openarcanum-owned-ground-order', version: 1,
+    items: [GROUND_ITEM_ID, SECOND_GROUND_ITEM_ID, BALLAST_ID] })
   for (const prototype of [tokenPrototype, keyPrototype, prizePrototype] as const) {
     assert.equal(Object.hasOwn(prototype.Item, 'groundTransferSupported'), false,
       'existing carried items do not acquire ground-transfer policy or artwork')
@@ -163,7 +169,7 @@ test('owned workshop source, metadata and generated archives reproduce exactly w
   }
   const guidePrototype = JSON.parse(files.get('Prototypes/Npc/900008.json'))
   assert.equal(guidePrototype.Base.type, 'Npc')
-  assert.deepEqual(guidePrototype.Critter, { flags: [], inventoryIndex: 0, inventorySource: 0 })
+  assert.deepEqual(guidePrototype.Critter, { flags: [], inventoryIndex: 0, inventorySource: 0, descUnknown: 9048 })
   assert.deepEqual(guidePrototype.Npc, { flags: [], waypoints: [], conversationSupported: true,
     conversationId: CONVERSATION_ID })
   assert.deepEqual(JSON.parse(files.get(NPC_ID)), { Base: { prototype: 900008, location: [9, 8] } })
@@ -243,7 +249,7 @@ test('owned PNG atlases cover every declared frame, direction and animation with
     }
     sheets++
   }
-  assert.equal(sheets, 221)
+  assert.equal(sheets, 222)
   const equipmentPixels = new Set<string>()
   for (const armor of ['Coat', 'Leather']) for (const weapon of ['Unarmed', 'Sword', 'Axe'])
     for (const shield of ['None', 'Shield']) for (const animation of ['Stand', 'Walk']) {
@@ -292,7 +298,7 @@ test('the owned workshop loads headlessly and privately inspects its reciprocal 
   await server.loadWorld()
   assert.equal(server.map.width, 1)
   assert.equal(server.map.height, 1)
-  assert.equal(server.world.entityManager.prototypes.size, 15)
+  assert.equal(server.world.entityManager.prototypes.size, 18)
   assert.equal(server.world.entityManager.systems.size, 0)
   const patroller = [...server.world.entityManager.entities.values()].find(entity => entity.sourcePath === PATROLLER_ID)
   const guide = [...server.world.entityManager.entities.values()].find(entity => entity.sourcePath === NPC_ID)
@@ -318,7 +324,7 @@ test('the owned workshop loads headlessly and privately inspects its reciprocal 
   assert.equal(server.map.isTileBlocked(12, 10), false)
   assert.equal(server.map.isTileBlocked(6, 4), true)
   const owner = { data: { joined: true, role: 'owner' } }
-  const request = (id, type, extra = {}) => ({ version: 7, id, actorId: '0', type, ...extra })
+  const request = (id, type, extra = {}) => ({ version: 27, id, actorId: '0', type, ...extra })
   const accepted = server.command(owner, request(1, 'use', { targetId: BOX_ID }))
   assert.equal(accepted.status, 'accepted')
   assert.deepEqual(accepted.path, [[4, 4], [5, 4]])
@@ -337,8 +343,10 @@ test('the owned workshop loads headlessly and privately inspects its reciprocal 
   const checkpoint = JSON.parse(await fs.readFile(path.join(temporary, 'checkpoint.json'), 'utf8'))
   assert.deepEqual(checkpoint.actor.location, [5, 4])
   assert.deepEqual(checkpoint.doors, [{ id: DOOR_ID, open: false }, { id: LOCKED_DOOR_ID, open: false }, { id: SCRIPTED_DOOR_ID, open: false }])
-  assert.equal(checkpoint.version, 29)
-  assert.deepEqual(checkpoint.ownership, { destroyed: [], owners: [
+  assert.equal(checkpoint.version, 71)
+  assert.deepEqual(checkpoint.groundOrder, server.groundOrder.snapshot())
+  assert.deepEqual(initial.groundItems.map(item => item.id), [GROUND_ITEM_ID, SECOND_GROUND_ITEM_ID])
+  assert.deepEqual(checkpoint.ownership, { destroyed: [], nativeOwners: [], owners: [
     { id: '16086.json', inventoryIndex: 0, items: [] },
     { id: ARMORY_ID, inventoryIndex: 4, items: [SWORD_ID, AXE_ID, ARMOR_ID, SHIELD_ID].map((id, index) => ({ id, slot: index * 2 + 1 })) },
     { id: BALLAST_BOX_ID, inventoryIndex: 1, items: [{ id: BALLAST_ID, slot: 3 }] },
@@ -347,9 +355,10 @@ test('the owned workshop loads headlessly and privately inspects its reciprocal 
     { id: LOCKED_BOX_ID, inventoryIndex: 1, items: [{ id: PRIZE_ID, slot: 3 }] },
   ], items: [{ id: ARMOR_ID, parent: ARMORY_ID, groundLocation: null },
     { id: SHIELD_ID, parent: ARMORY_ID, groundLocation: null },
-    { id: BALLAST_ID, parent: BALLAST_BOX_ID, groundLocation: null },
-    { id: GROUND_ITEM_ID, parent: null, groundLocation: [4, 7] },
+    { id: BALLAST_ID, parent: BALLAST_BOX_ID, groundLocation: null, nativePose: {mapId: MAP_ID, location: [11, 2], offset: [0, 0]} },
+    { id: GROUND_ITEM_ID, parent: null, groundLocation: [4, 7], nativePose: {mapId: MAP_ID, location: [4, 7], offset: [0, 0]} },
     { id: PRIZE_ID, parent: LOCKED_BOX_ID, groundLocation: null },
+    { id: SECOND_GROUND_ITEM_ID, parent: null, groundLocation: [5, 7], nativePose: {mapId: MAP_ID, location: [5, 7], offset: [0, 0]} },
     { id: TOKEN_ID, parent: BOX_ID, groundLocation: null },
     { id: KEY_ID, parent: KEY_BOX_ID, groundLocation: null },
     { id: AXE_ID, parent: ARMORY_ID, groundLocation: null },
@@ -366,7 +375,7 @@ test('the owned key must be taken before opening its authored door and is neithe
   const owner = { data: { joined: true, role: 'owner' } }
   let id = 0
   const request = (type, extra = {}) => server.command(owner,
-    { version: 7, id: ++id, actorId: '0', type, ...extra })
+    { version: 27, id: ++id, actorId: '0', type, ...extra })
   const approach = targetId => {
     const result = request('use', { targetId })
     assert.equal(result.ok, true)
@@ -422,7 +431,7 @@ test('the owned locked crate requires its held key for private access and conser
     await server.loadWorld()
     let id = 0
     const request = (type, extra = {}) => server.command({ data: { joined: true, role: 'owner' } },
-      { version: 7, id: ++id, actorId: '0', type, ...extra })
+      { version: 27, id: ++id, actorId: '0', type, ...extra })
     const approach = targetId => {
       assert.equal(request('use', { targetId }).ok, true)
       server.advanceMovement(performance.now() + 10000)
@@ -488,7 +497,7 @@ test('the ballast advertises Drop and preserves the same weighted identity throu
   await server.loadWorld()
   let id = 0
   const request = (type, extra = {}) => server.command({ data: { joined: true, role: 'owner' } },
-    { version: 7, id: ++id, actorId: '0', type, ...extra })
+    { version: 27, id: ++id, actorId: '0', type, ...extra })
   const ballast = server.ownership.items.get(BALLAST_ID).entity
   assert.equal(ballast.ground, false, 'the first Drop starts from a contained item that was never on the floor')
   assert.equal(request('use', { targetId: BALLAST_BOX_ID }).ok, true)
@@ -523,23 +532,26 @@ test('the ballast advertises Drop and preserves the same weighted identity throu
   assert.equal(ballast.item.parent, '16086.json')
   assert.equal(ballast.ground, false)
   assert.equal(server.getSnapshot().groundItems.some(item => item.id === BALLAST_ID), false)
-  assert.equal(server.ownership.items.size, 9, 'Drop and Pickup do not create another item')
+  assert.equal(server.ownership.items.size, 10, 'Drop and Pickup do not create another item')
 })
 
 test('the authored ground pebble is conserved through pickup, actor-tile drop and both checkpoint directions', async t => {
   const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'agate-owned-workshop-ground-'))
+  const legacyData = path.join(temporary, 'data')
+  await fs.cp(dataPath, legacyData, { recursive: true })
+  await removeOwnedGroundOrder(legacyData)
   const checkpointPath = path.join(temporary, 'checkpoint.json'), hosts = []
   t.after(async () => {
     for (const host of hosts) await host.stop()
     await fs.rm(temporary, { recursive: true, force: true })
   })
   const start = async () => {
-    const server = engine.createAuthorityServer({ dataPath, mapId: MAP_ID, checkpointPath })
+    const server = engine.createAuthorityServer({ dataPath: legacyData, mapId: MAP_ID, checkpointPath })
     hosts.push(server)
     await server.loadWorld()
     let id = 0
     const request = (type, extra = {}) => server.command({ data: { joined: true, role: 'owner' } },
-      { version: 7, id: ++id, actorId: '0', type, ...extra })
+      { version: 27, id: ++id, actorId: '0', type, ...extra })
     const pickup = () => request('pickup', { targetId: GROUND_ITEM_ID, expectedRevision: server.revision })
     const drop = () => request('drop', { itemId: GROUND_ITEM_ID, expectedRevision: server.revision })
     const ground = () => server.getSnapshot().groundItems
@@ -571,13 +583,14 @@ test('the authored ground pebble is conserved through pickup, actor-tile drop an
   assert.deepEqual([...entity.base.flags], ['NoBlock'], 'authored flags stay immutable')
   assert.equal(entity.item.invLocation, 0)
   assert.deepEqual([entity.base.location.x, entity.base.location.y], [4, 7],
-    'held location canonicalizes to its authored value')
+    'pickup retains the actual location at acquisition')
   assert.equal((await first.request('save')).ok, true)
   const heldCheckpoint = JSON.parse(await fs.readFile(checkpointPath, 'utf8'))
-  assert.equal(heldCheckpoint.version, 29)
-  assert.equal(heldCheckpoint.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-v36')
+  assert.equal(heldCheckpoint.version, 71)
+  assert.equal(heldCheckpoint.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-containers-ground-tile-sector-follower-terrain-scripts-townmaps-relocations-jump-points-object-lights-object-terrain-runtime-references-source-ground-order-light-population-townmap-notes-skill-purchases-script-health-recovery-potions-eye-candy-item-decay-canonical-resources-item-spell-goals-live-casting-cancellation-realtime-actions-source-spell-world-source-pc-idle-checkpoints-junk-pile-maintenance-ordinary-item-actions-native-dialogue-rewards-original-script-loops-actor-metadata-native-vicinity-source-npc-idle-checkpoints-scalar-null-selectors-talk-hooks-queued-actor-turns-shared-animation-scheduler-npc-run-checkpoints-npc-movement-registry-source-equipment-source-npc-recurring-agendas-native-npc-pickup-targets-original-apprentice-training-source-pc-resting-standalone-source-resources-source-pc-nonfatal-script-damage-active-native-npc-healing-checkpoints-authoritative-ammunition-defender-attack-payload-portal-frame-data-concurrent-tasks-use-object-move-near-source-npc-portal-approach-script-portal-toggle-item-use-request-source-locks-starting-clothing-native-placement-pc-corpse-expiry-v102')
   assert.deepEqual(heldCheckpoint.ownership.items.find(item => item.id === GROUND_ITEM_ID),
-    { id: GROUND_ITEM_ID, parent: '16086.json', groundLocation: null })
+    { id: GROUND_ITEM_ID, parent: '16086.json', groundLocation: null,
+      nativePose: {mapId: MAP_ID, location: [4, 7], offset: [0, 0]} })
   const location = [first.server.player.base.location.x, first.server.player.base.location.y]
   const dropped = first.drop()
   assert.equal(dropped.ok, true)
@@ -595,7 +608,8 @@ test('the authored ground pebble is conserved through pickup, actor-tile drop an
   assert.equal((await first.request('save')).ok, true)
   const saved = await fs.readFile(checkpointPath, 'utf8')
   assert.deepEqual(JSON.parse(saved).ownership.items.find(item => item.id === GROUND_ITEM_ID),
-    { id: GROUND_ITEM_ID, parent: null, groundLocation: location })
+    { id: GROUND_ITEM_ID, parent: null, groundLocation: location,
+      nativePose: {mapId: MAP_ID, location, offset: [0, 0]} })
   await first.server.stop()
 
   const second = await start()
@@ -623,7 +637,7 @@ test('the owned guide atomically awards its persistent quest experience only onc
     const owner = { data: { joined: true, role: 'owner' } }
     let id = 0
     const request = (type, extra = {}) => server.command(owner,
-      { version: 7, id: ++id, actorId: '0', type, ...extra })
+      { version: 27, id: ++id, actorId: '0', type, ...extra })
     const approach = targetId => {
       assert.equal(request('use', { targetId }).ok, true)
       server.advanceMovement(performance.now() + 10000)
@@ -668,8 +682,8 @@ test('the owned guide atomically awards its persistent quest experience only onc
   assert.deepEqual(first.character(), baseline, 'accepting and invalid replies award nothing')
   assert.equal((await first.request('save')).ok, true)
   const activeCheckpoint = JSON.parse(await fs.readFile(checkpointPath, 'utf8'))
-  assert.equal(activeCheckpoint.version, 29)
-  assert.equal(activeCheckpoint.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-v36')
+  assert.equal(activeCheckpoint.version, 71)
+  assert.equal(activeCheckpoint.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-containers-ground-tile-sector-follower-terrain-scripts-townmaps-relocations-jump-points-object-lights-object-terrain-runtime-references-source-ground-order-light-population-townmap-notes-skill-purchases-script-health-recovery-potions-eye-candy-item-decay-canonical-resources-item-spell-goals-live-casting-cancellation-realtime-actions-source-spell-world-source-pc-idle-checkpoints-junk-pile-maintenance-ordinary-item-actions-native-dialogue-rewards-original-script-loops-actor-metadata-native-vicinity-source-npc-idle-checkpoints-scalar-null-selectors-talk-hooks-queued-actor-turns-shared-animation-scheduler-npc-run-checkpoints-npc-movement-registry-source-equipment-source-npc-recurring-agendas-native-npc-pickup-targets-original-apprentice-training-source-pc-resting-standalone-source-resources-source-pc-nonfatal-script-damage-active-native-npc-healing-checkpoints-authoritative-ammunition-defender-attack-payload-portal-frame-data-concurrent-tasks-use-object-move-near-source-npc-portal-approach-script-portal-toggle-item-use-request-source-locks-starting-clothing-native-placement-pc-corpse-expiry-v102')
   assert.deepEqual(activeCheckpoint.quests, [{ id: QUEST_ID, status: 'active' }])
   assert.deepEqual(activeCheckpoint.character, { ...PROGRESSION_BASELINE, history: [] })
   assert.equal((await first.request('load')).ok, true)
@@ -738,7 +752,7 @@ test('the owned guide atomically awards its persistent quest experience only onc
   assert.deepEqual(second.request('inventory').result.items, [])
   assert.equal(second.talk().result.nodeId, 'completed')
   assert.deepEqual(second.character(), rewarded, 'reopening a completed conversation awards nothing')
-  assert.equal(second.server.ownership.items.size, 9)
+  assert.equal(second.server.ownership.items.size, 10)
   assert.equal(await fs.readFile(checkpointPath, 'utf8'), saved)
 })
 
@@ -756,7 +770,7 @@ test('owned purchases spend the starting and quest-earned points once and restor
     const owner = { data: { joined: true, role: 'owner' } }
     let id = 0
     const request = (type, extra = {}) => server.command(owner,
-      { version: 7, id: ++id, actorId: '0', type, ...extra })
+      { version: 27, id: ++id, actorId: '0', type, ...extra })
     const approach = targetId => {
       assert.equal(request('use', { targetId }).ok, true)
       server.advanceMovement(performance.now() + 10000)
@@ -802,7 +816,7 @@ test('owned purchases spend the starting and quest-earned points once and restor
   assert.equal((await first.request('save')).ok, true)
   const activeSave = await fs.readFile(checkpointPath, 'utf8')
   const activeCheckpoint = JSON.parse(activeSave)
-  assert.equal(activeCheckpoint.version, 29)
+  assert.equal(activeCheckpoint.version, 71)
   assert.deepEqual(activeCheckpoint.character.history,
     initialPurchases.map(statId => ({ kind: 'attribute', statId })))
   assert.equal(activeCheckpoint.character.unspentPoints, 0)
@@ -890,7 +904,7 @@ test('the owned positive-XP quest cannot complete or load completed for an actor
   const owner = { data: { joined: true, role: 'owner' } }
   let id = 0
   const request = (type, extra = {}) => server.command(owner,
-    { version: 7, id: ++id, actorId: '0', type, ...extra })
+    { version: 27, id: ++id, actorId: '0', type, ...extra })
   const approach = targetId => {
     assert.equal(request('use', { targetId }).ok, true)
     server.advanceMovement(performance.now() + 10000)

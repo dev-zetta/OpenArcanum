@@ -1,4 +1,5 @@
-import type { Sprite, Container, Filter, FederatedPointerEvent } from 'pixi.js'
+import ClientViewportCulling from '../../ClientViewportCulling'
+import type { Sprite, Container, Filter, FederatedEvent, FederatedPointerEvent } from 'pixi.js'
 interface RenderObject { id: string; position: {x: number; y: number}; angle: number; hasComponent(component: typeof PixiRenderableComponent): boolean; getComponent(component: typeof PixiRenderableComponent): PixiRenderableComponent }
 interface DisplayObject extends Container { data?: unknown }
 import type ClientEngine from '../../ClientEngine'
@@ -11,6 +12,9 @@ import PixiRenderableComponent from './PixiRenderableComponent'
  * Pixi Renderer
  */
 export default class PixiRenderer extends BaseRenderer {
+  private readonly viewportCulling=new ClientViewportCulling()
+  clearViewportCulling():void {this.viewportCulling.clear()}
+  stop():void {this.clearViewportCulling();super.stop()}
   declare sprites: Record<string, Sprite>
   declare isReady: boolean
   declare stopped: boolean
@@ -58,12 +62,17 @@ export default class PixiRenderer extends BaseRenderer {
 
     this.pixi.stage.addChild(this.viewport)
 
-    this.viewport.on("pointertap", (event: FederatedPointerEvent) => {
-      if (event.target) {
+    // Viewport filters movement and pinch gestures; raw Pixi pointertap also
+    // fires after a drag. Cancel/outside/leave releases are not gameplay clicks.
+    this.viewport.on("clicked", ({ event }: { event: FederatedEvent }) => {
+      if (event.type === 'pointerup' && event.target) {
         this.onDisplayObjectClick(event.target)
       }
-
     })
+    this.viewport.on('pointerover', (event: FederatedPointerEvent) => {
+      if (event.target) this.onDisplayObjectHover(event.target)
+    })
+    this.viewport.on('pointerout', () => this.onDisplayObjectHover(null))
 
     this.viewport
       .drag()
@@ -109,9 +118,12 @@ export default class PixiRenderer extends BaseRenderer {
     }
 
     this.viewport.update(dt)
+    this.viewportCulling.frame(this.clientEngine.map?.rootGroup,this.pixi.screen)
     const scene = this.clientEngine.scene
     if (scene.roofLayer) scene.roofLayer.updateVisibility(this.clientEngine.player?.base.location)
     if (scene.lightLayer) scene.lightLayer.update()
+    const floatingMap=this.clientEngine.map
+    if(floatingMap?.rootGroup&&typeof this.clientEngine.renderOriginalFloatingSpeech==='function')this.clientEngine.renderOriginalFloatingSpeech(Math.floor(performance.now())>>>0,{world:floatingMap.rootGroup,width:this.pixi.screen.width,height:this.pixi.screen.height,zoomPolicy:'screen-pixel-fixed'})
     this.renderer.render({ container: this.pixi.stage })
   }
 
@@ -169,6 +181,8 @@ export default class PixiRenderer extends BaseRenderer {
   onDisplayObjectClick(object: DisplayObject) {
 
   }
+
+  onDisplayObjectHover(object: DisplayObject | null) {}
 
   newFilter(name: string, options?: unknown): Filter {
     const FilterType = Reflect.get(PIXI.Filters2, name) as (new (options?: unknown) => Filter) | undefined

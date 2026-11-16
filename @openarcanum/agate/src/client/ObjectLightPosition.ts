@@ -29,7 +29,21 @@ export default function objectLightPosition(entity: Entity, sprite: Sprite) {
   if (type === 'Wall') throw new Error('Wall lighting requires directional samples')
   if (type === 'Portal') {
     const location = point(entity.base.location, 'portal location')
-    const side = sprite?.meta?.side ?? entity.visual?.classes?.current?.side
+    const visual = sprite?.meta ?? entity.visual?.classes?.current
+    let side = sprite?.meta?.side ?? entity.visual?.classes?.current?.side
+    if (visual?.artIdentityVersion !== undefined || visual?.resourcePath !== undefined) {
+      const rawId = visual.rawId, resource = visual.resourcePath
+      if (visual.artIdentityVersion !== 1 || visual.type !== 'Portal' || typeof resource !== 'string' ||
+          resource.length > 1024 || !resource.startsWith('Original/portal/') || /[\\:\x00-\x1f\x7f]/.test(resource) ||
+          resource.split('/').some(part => !part || part === '.' || part === '..' || part !== part.trim()) ||
+          typeof rawId !== 'number' || !Number.isSafeInteger(rawId) || rawId < 0 || rawId > 0xffffffff || rawId >>> 28 !== 3) {
+        throw new Error('Invalid object lighting portal source identity')
+      }
+      // Original rotation_get0x502880 reads requested CURRENT_AID bits11..13.
+      // Single-rotation ART uses physical rotation0 without changing this
+      // adjacent-tile sample. Legacy side and source hotspot placement differ.
+      side = rawId >>> 11 & 7
+    }
     if (typeof side !== 'number' || !Number.isInteger(side) || side < 0 || side > 7) {
       throw new Error('Invalid object lighting portal side')
     }

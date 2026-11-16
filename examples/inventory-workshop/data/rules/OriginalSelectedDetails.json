@@ -1,0 +1,10 @@
+{
+  "format": "openarcanum-original-selected-details",
+  "version": 1,
+  "profile": "native-selected-detail-text-v1",
+  "intgame": {
+    "path": "source/SelectedDetails/intgame.mes",
+    "sha256": "d850e69ea9925682724dbc15ad0e79733a02bec6a92144e9303e500e72dc0bf1",
+    "sourceEntry": "mes/intgame.mes"
+  }
+}

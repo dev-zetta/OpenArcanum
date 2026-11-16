@@ -8,6 +8,7 @@ let api: any
 before(async () => {
   const { build } = await import('esbuild')
   const built = await build({ stdin: { contents: `export {default as AuthorityItemTransactions} from './server/authority/AuthorityItemTransactions';
+    export {readAuthorityItemFinalCandidate,prepareAuthorityProjectileWorldDelivery} from './server/authority/AuthorityItemTransactions';
     export {default as ScriptEngine} from './shared/scripting/ScriptEngine';`, resolveDir: path.join(root, '@openarcanum/agate/src'),
     sourcefile: 'owned-item-transaction-contract.ts' }, bundle: true, platform: 'node', format: 'cjs', target: 'node24',
     write: false, external: ['electron', 'workerpool'] })
@@ -38,7 +39,8 @@ function fixture(registrationFailure = false) {
       }
       return { preflight, apply() { preflight(false); steps.push('apply:ownership'); state.ownership = next },
         rollback() { preflight(true); steps.push('rollback:ownership'); state.ownership = before } }
-    }, prepareNativeItemDraft(_draft: Draft, registry: Map<string, any>) { steps.push('prepare:ownership'); assert.notEqual(registry, undefined) },
+    }, prepareNativeOwnerDraft(_draft: Draft, registry: Map<string, any>) { steps.push('prepare:owners'); assert.ok(registry instanceof Map, 'owner preparation receives the common candidate registry') },
+    prepareNativeItemDraft(_draft: Draft, registry: Map<string, any>) { steps.push('prepare:ownership'); assert.notEqual(registry, undefined) },
     finalizeDraft(_draft: Draft) { steps.push('seal:ownership') },
   }
   const factory = { prepareStagedEntities(allocations: any[]) {
@@ -84,15 +86,38 @@ function fixture(registrationFailure = false) {
         if (manager.entities.get(allocation.entity.id) !== allocation.entity) allocation.dispose()
       } }
   }
+  let lastDraft: Draft | undefined
   const engine = new api.ScriptEngine({ seed: 123, resolver: { contentIdentity: 'owned-item-coordinator-v1', resolve: () => undefined },
     host: { getObject: () => null, isOff: () => false, prepareObjectWrites: () => ({ apply() {}, rollback() {} }),
-      finalizeDraft: (draft: Draft) => coordinator.finalizeDraft(draft), reportPublicationError: (error: unknown) => reports.push(error) } })
+      finalizeDraft: (draft: Draft) => {lastDraft = draft; coordinator.finalizeDraft(draft)}, reportPublicationError: (error: unknown) => reports.push(error) } })
   const prepare = (...contributors: any[]) => engine.prepareDraft((draft: Draft) => {
     for (const item of contributors) coordinator.contribute(draft, item)
   })
   return { coordinator, manager, state, steps, pending, disposed, reports, metadata, engine, contributor, prepare,
-    originalRegistry, originalOwnership, originalFirst, originalSecond, batches: () => batches, registrationPublications: () => registrationPublications }
+    originalRegistry, originalOwnership, originalFirst, originalSecond, draft: () => lastDraft!, batches: () => batches, registrationPublications: () => registrationPublications }
 }
+
+test('sealed candidate capability exposes only the common registry through prepare, apply and publication', () => {
+  const f = fixture(), tx = f.prepare(f.contributor('first'), f.contributor('second')), token = f.coordinator.finalCandidate(f.draft())
+  const before = api.readAuthorityItemFinalCandidate(token, f.coordinator)
+  assert.equal(before.phase, 'prepared'); assert.equal(before.entityRegistry.size, 3)
+  assert.equal(before.entityRegistry === f.manager.entities, false); assert.equal(Object.isFrozen(token), true)
+  assert.throws(() => api.readAuthorityItemFinalCandidate({...token}, f.coordinator), /unreviewed/)
+  assert.throws(() => api.readAuthorityItemFinalCandidate(token, fixture().coordinator), /unreviewed/)
+  tx.commit()
+  const applied = api.readAuthorityItemFinalCandidate(token, f.coordinator)
+  assert.equal(applied.phase, 'applied'); assert.equal(applied.entityRegistry === f.manager.entities, true)
+  tx.flushEffects()
+  const published = api.readAuthorityItemFinalCandidate(token, f.coordinator)
+  assert.equal(published.phase, 'published'); assert.equal(published.entityRegistry === f.manager.entities, true)
+})
+test('candidate aliases, registry mutation and rolled back scopes cannot attest final allocations', () => {
+  const f = fixture(), tx = f.prepare(f.contributor('first')), token = f.coordinator.finalCandidate(f.draft()), view = api.readAuthorityItemFinalCandidate(token, f.coordinator)
+  view.entityRegistry.set('forged', {id: 'forged'})
+  assert.throws(() => api.readAuthorityItemFinalCandidate(token, f.coordinator), /superseded/)
+  view.entityRegistry.delete('forged'); tx.rollback()
+  assert.throws(() => api.readAuthorityItemFinalCandidate(token, f.coordinator), /expired/)
+})
 
 test('registration and contributor publication faults cannot skip later cleanup or replay committed state', () => {
   const f = fixture(true), first = f.contributor('first', () => { throw Error('first delivery failed') }), second = f.contributor('second')
@@ -148,4 +173,13 @@ test('a stale metadata member blocks the entire rollback before any registered o
   assert.equal(f.manager.entities, f.originalRegistry); assert.equal(f.state.ownership, f.originalOwnership)
   assert.equal(f.state.first, f.originalFirst); assert.equal(f.state.second, f.originalSecond)
   assert.deepEqual([...f.disposed].sort(), ['first', 'second']); assert.equal(f.pending.size, 0)
+})
+
+test('deferred Native allocations require an actual World grant before engine ownership factory or candidate suppliers',()=>{
+ let calls=0
+ const supplier=new Proxy({}, {get(){calls++;throw Error('unexpected allocation delivery supplier')},getPrototypeOf(){calls++;throw Error('unexpected allocation delivery supplier')}})
+ const owner=new api.AuthorityItemTransactions(supplier,supplier)
+ assert.throws(()=>api.prepareAuthorityProjectileWorldDelivery(owner,{},supplier,supplier,supplier))
+ assert.throws(()=>api.prepareAuthorityProjectileWorldDelivery(Object.create(owner),supplier,supplier,supplier,supplier))
+ assert.equal(calls,0)
 })
