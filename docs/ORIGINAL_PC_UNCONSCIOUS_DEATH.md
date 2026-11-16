@@ -41,7 +41,7 @@ unconscious player. Dead, low-fatigue state must retain that provenance; raw
 negative-fatigue snapshots and arbitrary numeric callbacks cannot authorize it.
 Nested calls retain their normal script attachment and fresh invocation locals.
 
-World89, Native25, PC-death schema3 and rules179 describe this development
+World89, Native25, PC-death schema3 and rules181 describe this development
 layout. The saved death image includes low-fatigue provenance and, for inherited
 bodies, the old FallDown cell and word. The full restore joins Resources,
 CurrentAid, common allocation history, physical pose and scheduled events. A
@@ -64,10 +64,25 @@ already running GetUp advances normally and cleans up to standing. Neither path
 adds corpse flags or a death goal after the veto; lethal HP remains authoritative.
 
 The death codec permits an unbound vetoed GetUp word only as detached metadata.
-The full Native restore must join it to the real63 payload, common cell,
+The full Native restore must join it to the real63 frame, retained payload, common cell,
 CurrentAid binding and Resource death state. Numeric DTOs grant no live writes.
 World89, Native25, PC-death schema3 and protocol48 retain their formats;
-rules179 rejects preceding development saves.
+rules181 rejects preceding development saves.
+
+The same death handling covers GetUp63 reached by62's in-place replacement
+after negative scripted fatigue damage. That allocation retains initialized62
+DATA, slot, generation and allocation serial. Death arbitration reads its active
+63 frame to select cleanup. A pending63 may still display the last FallDown7
+frame, but its GetUp cleanup restores standing before death31 chooses artwork;
+the old FallDown must not become a fallen death origin. Dying veto preserves the
+same initialized62 allocation with its63 frame, until its normal cleanup.
+
+`authority-source-pc-inplace-getup-death.test.cts` reaches that replacement using
+ordinary owned TS damage calls and asynchronous animation frames. Pending and
+running GetUp cases cover default death and veto, seven-owner committed undo and
+late apply faults, malformed saves, paused checkpoints, fresh-server continuation,
+standing/corpse completion and dead recovery-event expiry. The native checkpoint
+tests cover vetoed63 frames with both initialized62 and initialized63 DATA.
 
 `authority-source-pc-getup-death.test.cts` covers pending/active GetUp with default
 and veto outcomes through owned TS damage and healing. It checks seven observed

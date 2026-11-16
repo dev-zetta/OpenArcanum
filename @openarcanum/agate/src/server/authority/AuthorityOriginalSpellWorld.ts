@@ -6677,11 +6677,16 @@ export default class AuthorityOriginalSpellWorld {
       check(inv?.draft===draft&&inv.native===pair.native,'knockdown death requires the actual default-death invocation')
       readAuthoritySourcePcDeathClaim(inv.coordinator,this,inv.native,inv.token,draft)
       const action=w.pcActionsAfter.find(row=>row.common.key===previousCell),animation=originalCurrentAidAnimation(body.word)
-      if(body.prone||action?.data.goalType===62){
+      if(action)this.#assertPcAction(action,w.plan.cells())
+      //62 can replace its frame with63 while retaining initialized62 DATA.
+      // The current frame owns cleanup; constructor history cannot decide
+      // whether death inherits FallDown or first performs GetUp's42B090.
+      const currentGoal=action?.state.frames.at(-1)?.goal
+      if(body.prone||action?.kind==='knockdown'&&currentGoal===62){
         const fall=body.prone??action?.common
         check(animation===7&&fall&&fall.lane==='knockdown'&&fall.subject===o.player.sourcePath,'actual prior FallDown allocation required')
         fallOrigin=animationFreeze({cell:animationFreeze({slot:fall.slot,generation:fall.generation,allocationSerial:fall.allocationSerial,lane:fall.lane,subject:fall.subject}),aid:body.word})
-      }else check(action?.kind==='knockdown'&&action.data.goalType===63&&(animation===7||animation===8),'actual pending or running GetUp allocation required')
+      }else check(action?.kind==='knockdown'&&currentGoal===63&&(animation===7||animation===8),'actual pending or running GetUp allocation required')
     }
     const query=()=>this.#pcGoalSlots(w,draft)
     if(!interruptOriginalActorGoalSlots(data.self,5,0,0,{guard:body=>draft.guard(body),legacyNetworkFlags:()=>this.#attackRangedEnvironment.multiplayerFlags,slots:()=>query().slots,interrupt:(slot,priority)=>{

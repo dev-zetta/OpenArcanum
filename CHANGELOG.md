@@ -14,6 +14,13 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-16
 
+- Handle lethal scripted HP damage during in-place62→63 recovery using the
+  current GetUp frame's cleanup, while preserving initialized62 DATA. Default
+  death restores standing before selecting death ART; a Dying12 veto retains
+  the independent recovery allocation. Verify pending/running cases, rollback
+  and fresh checkpoints. World89/Native25, PC-death schema3 and protocol48
+  retain their formats; rules181 rejects earlier development saves. See
+  [death during recovery](docs/ORIGINAL_PC_UNCONSCIOUS_DEATH.md).
 - Support negative scripted fatigue damage that wakes the selected player while
   FallDown62 is pending or running. Preserve its allocation and initialized DATA
   while its original terminal check replaces62 with GetUp63; do not issue the

@@ -734,9 +734,11 @@ test('native25 joins inherited PC death to a retired FallDown origin before and 
  }finally{f.owner.dispose()}}
 })
 
-test('native25 joins a Dying-veto body to its independent pending or active GetUp allocation',()=>{
- for(const running of [false,true]){const f=fixture();try{
-  const aid=0x28002200,data=api.patchOriginalGetUpGoalArt(api.initializeOriginalActorGoalData(pc,63),aid),state=copy(api.createOriginalAttackGoalRun('pc',api.createOriginalAttackRequestFrame(data),0,0)),cell=f.cell('knockdown','pc'),word=running?(aid|2<<14)>>>0:0x280021c0
+test('native25 joins a Dying-veto GetUp to its initialized63 or retained62 allocation',()=>{
+ for(const initialized of [62,63])for(const running of [false,true]){const f=fixture();try{
+  const aid=0x28002200,data=initialized===62?api.initializeOriginalActorGoalData(pc,62):api.patchOriginalGetUpGoalArt(api.initializeOriginalActorGoalData(pc,63),aid),state=copy(api.createOriginalAttackGoalRun('pc',api.createOriginalAttackRequestFrame(data),0,0)),cell=f.cell('knockdown','pc'),word=running?(aid|2<<14)>>>0:0x280021c0
+  state.frames[0].goal=63
+  if(initialized===62)state.frames[0].animationAid=running?aid:word
   if(running)state.flags|=0x10
   f.packet.pcAttacks=[{cell,state,targetId:null,initialData:data,operands:[{id:'pc',handle:pc}],notifications:notify(pc)}];f.packet.pcAid.currentAid=word;f.packet.pcAid.knockdown=cell
   f.packet.pcDeath={version:3,profile:'original-source-pc-death-checkpoint-v3',actorId:'pc',playerId:'0',clockMs:0,healthDamage:31,healthDamageAtDeath:31,maxHitPointsAtDeath:30,maxHitPoints:30,healthSequence:2,lowFatigue:false,fallOrigin:null,result:{outcome:'vetoed',second:null,decay:null},currentAid:word,aidRevision:0,aidBound:false,corpseApplied:false,goal:null}
@@ -744,5 +746,6 @@ test('native25 joins a Dying-veto body to its independent pending or active GetU
   for(const edit of [(v:any)=>v.pcAid.knockdown=null,(v:any)=>v.pcAttacks=[],(v:any)=>v.pcAid.knockdown.generation++,
    (v:any)=>v.pcDeath.aidBound=true,(v:any)=>v.pcDeath.result={outcome:'completed',second:0,decay:null},(v:any)=>v.pcAid.strike=copy(cell),
   ]){const bad=copy(image);edit(bad);assert.throws(()=>parse(bad))}
+  if(running){const bad=copy(image);bad.pcAttacks[0].state.frames[0].goal=62;assert.throws(()=>parse(bad))}
  }finally{f.owner.dispose()}}
 })

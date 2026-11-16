@@ -48,7 +48,7 @@ install this state. The complete Server restore joins Resources, native goals,
 CurrentAid, physical pose, Calendar and scheduled recovery through their genuine
 owners. A client cannot request these private writes.
 
-World89, Native25 and rules180 describe this development layout. Native25
+World89, Native25 and rules181 describe this development layout. Native25
 distinguishes an active knockdown allocation from a completed prone origin and
 accepts the separately initialized GetUp63. Restore validates the terminal
 FallDown artwork against the actual content. Protocol48 retains its format.
@@ -123,6 +123,8 @@ expires. Default death adopts the existing FallDown body, while veto retains its
 independent knockdown owner. Lethal scripted damage also interrupts pending or
 active GetUp through its own standing cleanup; a Dying veto retains that63
 until its normal cleanup. Fresh-server checkpoints preserve these outcomes.
+This also covers GetUp reached by62's in-place replacement: its active63 frame
+owns the standing cleanup even though its initialization remains62.
 
 ## Verification
 
@@ -202,9 +204,9 @@ these checks do not establish a universal exhaustion rate or native frame rate.
   combinations need their complete owners and witnesses. The qualified paths
   include nonfatal scripted damage/healing, lethal scripted damage on a
   noncombat falling/prone player and the selected nonfatal NPC projectile.
-- Direct negative-damage wake after62 has retired remains gated. Mixed damage,
-  death and action interruptions of the in-place62→63 recovery need their
-  separate gameplay witnesses.
+- Direct negative-damage wake after62 has retired remains gated. Incoming combat
+  damage and general action interruptions of in-place62→63 recovery need their
+  separate gameplay witnesses; lethal scripted HP is covered.
 - Matching active source spells, nonempty worn triggers, other equipment/body
   profiles and turn-based accounting remain gated.
 - This slice does not establish general critical-hit unconsciousness, campaign
