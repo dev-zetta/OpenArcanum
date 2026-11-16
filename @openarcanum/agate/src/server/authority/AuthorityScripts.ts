@@ -49,6 +49,7 @@ const emptyResolver: ScriptResolver = { contentIdentity: hash('openarcanum-no-sc
 const originalSpellFlags = new Set(projectOriginalFlags('SPELL_FLAGS', 0xffffffff))
 const retainedScriptEngineAlive = (ScriptEngine.prototype as unknown as {assertAlive(): void}).assertAlive
 const stationaryObjectStates = ScriptEngine.prototype.assertStationaryObjectStates, queryAssertDraft = ScriptEngine.prototype.assertDraft, requireUnboundAttachment = ScriptEngine.prototype.requireUnboundAttachment, peekScriptBinding = ScriptEngine.prototype.peekBinding
+const scriptSlotAllocationCapture = Manager.prototype.captureEntityAllocation
 const scriptWorldReaders = new WeakMap<object, (player: AuthorityEntity) => AuthorityMap>()
 /** Genuine constructor-owned binding map, which may differ from the active
  * geometry after travel. This grants no script attachment or target access. */
@@ -233,13 +234,19 @@ export default class AuthorityScripts {
         const priorObjects = this.objects, priorBindings = this.bindings, priorRegistry = map.entityManager.entities
         const registry = this.preparingRegistry ?? priorRegistry
         const priorEntry = priorRegistry.get(id), movableCritter = type === 'Pc' || type === 'Npc'
+        // A projectile/item birth may replace the registry while retaining
+        // this exact actor allocation. The Manager's private lifetime token,
+        // not an unrelated population's Map identity, owns that source slot.
+        const manager = map.entityManager, allocation = manager instanceof Manager && entity instanceof Entity && scriptsOwnedGet(manager.entities,id)===entity
+          ? scriptSlotAllocationCapture.call(manager,entity) : null
+        const retainedAllocation = () => !!allocation && map.entityManager===manager && allocation.isCurrent()
         const validate = () => {
           if (this.disposed || this.objects !== objects && this.objects !== priorObjects || this.bindings !== bindings && this.bindings !== priorBindings ||
-              map.entityManager.entities !== registry && map.entityManager.entities !== priorRegistry&&!this.#corpseSlotRegistryCurrent(priorRegistry,entity,point) || registry.get(id) !== entity || priorRegistry.get(id) !== priorEntry ||
+              map.entityManager.entities !== registry && map.entityManager.entities !== priorRegistry&&!this.#corpseSlotRegistryCurrent(priorRegistry,entity,point)&&!retainedAllocation() || registry.get(id) !== entity || priorRegistry.get(id) !== priorEntry ||
               objects.get(source) !== entity || objects.get(object.id) !== entity || bindings.get(source) !== entries || entries.get(point) !== binding ||
               JSON.stringify(binding ?? { scriptId: null, flags: 0, counters: [0, 0, 0, 0] }) !== contents ||
               entity.sourcePath !== source || entity.id !== id || !movableCritter && entity.map !== ownerMap || entity.base !== base || base.type !== type || base.prototype !== prototype ||
-              !sameAuthorityWorld(map, entity.map)) throw new Error('Physical script slot source was superseded')
+              !sameAuthorityWorld(map, entity.map) || allocation&&!retainedAllocation()) throw new Error('Physical script slot source was superseded')
         }
         validate()
         return { id: attachmentId(source, point), initial, validate }

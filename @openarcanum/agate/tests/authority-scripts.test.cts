@@ -71,6 +71,18 @@ test('attachment recovery preserves all four byte counters and explicit empty sl
   assert.throws(()=>decodeScriptSlots({elementSize:12,entries:[{slot:36,value:'000000000000000000000000'}]}))
   assert.throws(()=>decodeScriptSlots({elementSize:12,entries:[{slot:1,value:'0000000000000000ffffffff'}]}))
 })
+test('physical script slot proofs retain a genuine actor across an unrelated registry generation and its rollback',async t=>{
+  const f=await fixture(t),engine=f.server.scripts!.engine,manager=f.server.world.entityManager,
+    object=engine.host.getObject(SCRIPTED_DOOR_ID)!,proof=engine.host.attachmentSlot!(object,12)!,before=manager.entities
+  assert.ok(proof);proof.validate()
+  const registration=manager.prepareStagedEntities([])
+  try{
+    registration.preflight();registration.apply();assert.equal(manager.entities===before,false)
+    proof.validate()
+    registration.rollback();assert.equal(manager.entities===before,true);proof.validate()
+  }finally{registration.rollback()}
+  f.server.scripts!.dispose();assert.throws(()=>proof.validate(),/superseded/)
+})
 test('Examine resolves live slot0, commits veto effects privately, and rolls back a later fault',async t=>{
   const f=await fixture(t),messages:unknown[]=[]
   const source='// Owned Examine attachment transaction witness\n',compiled=`module.exports={apiVersion:1,id:'owned:examine',name:'Owned Examine',realm:'server',entryPoints:{0(ctx){
@@ -132,7 +144,7 @@ test('checkpoints atomically retain script data, timers, Off and counters; resto
   const f=await fixture(t)
   await f.command('use',{targetId:SCRIPTED_DOOR_ID})
   const saved=f.server.createCheckpoint(),epoch=f.server.scriptEpoch
-  assert.equal(saved.version, 78);assert.equal(saved.scripts.engine.scheduled.length,1)
+  assert.equal(saved.version, 89);assert.equal(saved.scripts.engine.scheduled.length,1)
   await f.command('use',{targetId:SCRIPTED_DOOR_ID})
   f.server.applyCheckpoint(f.server.validateCheckpoint(saved))
   assert.equal(f.server.scriptEpoch,epoch+1);assert.equal(f.server.scriptSequence,0)

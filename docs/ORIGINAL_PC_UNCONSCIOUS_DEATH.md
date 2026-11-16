@@ -41,7 +41,7 @@ unconscious player. Dead, low-fatigue state must retain that provenance; raw
 negative-fatigue snapshots and arbitrary numeric callbacks cannot authorize it.
 Nested calls retain their normal script attachment and fresh invocation locals.
 
-World89, Native25, PC-death schema3 and rules181 describe this development
+World89, Native25, PC-death schema3 and rules182 describe this development
 layout. The saved death image includes low-fatigue provenance and, for inherited
 bodies, the old FallDown cell and word. The full restore joins Resources,
 CurrentAid, common allocation history, physical pose and scheduled events. A
@@ -67,7 +67,7 @@ The death codec permits an unbound vetoed GetUp word only as detached metadata.
 The full Native restore must join it to the real63 frame, retained payload, common cell,
 CurrentAid binding and Resource death state. Numeric DTOs grant no live writes.
 World89, Native25, PC-death schema3 and protocol48 retain their formats;
-rules181 rejects preceding development saves.
+rules182 rejects preceding development saves.
 
 The same death handling covers GetUp63 reached by62's in-place replacement
 after negative scripted fatigue damage. That allocation retains initialized62
@@ -83,6 +83,38 @@ running GetUp cases cover default death and veto, seven-owner committed undo and
 late apply faults, malformed saves, paused checkpoints, fresh-server continuation,
 standing/corpse completion and dead recovery-event expiry. The native checkpoint
 tests cover vetoed63 frames with both initialized62 and initialized63 DATA.
+
+## Incoming arrows
+
+The declared Native NPC's real bow release can kill the selected unconscious,
+unworn player while FallDown is running or after it has become fully prone.
+This slice requires the player's combat mode to be disabled. The actual active
+projectile damage invocation must own the victim, killer operands and retained
+FallDown body before default death proceeds.
+
+Default death adopts the existing FallDown word without installing new artwork
+or invalidating the player's lights. Its unchanged Ground facts join the
+projectile's spatial receipt, so the body handoff cannot discard projectile
+motion or create a competing spatial writer. The canonical body ownership has
+its own genuine CurrentAid receipt. A Dying12 veto retains the independent
+falling/prone owner and does not add corpse effects. Lethal zero HP is retained
+on veto; default death still applies the absolute32000 HP-damage tail.
+
+Physical script-slot proofs retain the exact Manager allocation across a
+projectile birth's registry generation. They still reject retired/replaced
+actors, changed source headers and disposed script worlds. An unrelated birth
+must not invalidate the existing Dying attachment during publication.
+
+`authority-source-pc-projectile-death.test.cts` uses public owned TS calls to
+leave1 HP and exhaust the player, then lets the actual bow release calculate
+the hit. It checks seven-owner undo and late-apply failure, the same fallen
+word, three malformed saves, all54 checkpoint sections, pause, fresh-server
+continuation, corpse/veto completion and dead recovery-event expiry.
+
+Combat-mode exit, GetUp artwork changes during impact, melee and self-hit death
+still require their separate presentation and credit owners. Lethal scripted
+damage before FallDown has installed its first body word also needs pending62
+cleanup admission; it is not covered by the running/prone cases above.
 
 `authority-source-pc-getup-death.test.cts` covers pending/active GetUp with default
 and veto outcomes through owned TS damage and healing. It checks seven observed

@@ -6496,7 +6496,18 @@ export default class AuthorityOriginalSpellWorld {
           objectEvent:(triggerer,attachee,extra,event,arg)=>{same(attachee);check(triggerer===claim.killer&&extra===null&&event===12&&arg===0,'actual PC Dying12 operands required');return claim.hook()},
           intField:(id,field)=>{same(id);if(field===0x13)return claim.flags();if(field===0x14f)return 15;if(field===0xdb)return this.sourceActorWords(o.resources,o.player,draft).critterFlags2;return missing('NPC experience field')()},
           setIntField:(id,field,value)=>{same(id);check(field===0xf4&&second===null&&value>=0&&value<60,'actual once-only PC death second required');second=value},
-          leaveCombatMode:id=>{same(id);const w=this.#animationWork;check(!w?.activeProjectileMotion&&!w?.projectileMotions.length&&!w?.attackPresentation,'mixed projectile or Native pose death requires its own complete presentation/rewind join');this.leavePcCombatMode(native,draft)},
+          leaveCombatMode:id=>{same(id);const w=this.#animationWork
+            if(w?.activeProjectileMotion||w?.projectileMotions.length||w?.attackPresentation){
+              const row=w.activeProjectileMotion,impact=row?.impact,body=peekAuthorityOriginalNativePcAid(owned.aid,this,native),resources=readAuthorityResourceActor(o.resources,o.player,draft)
+              check(row&&impact?.applying&&w.projectileMotions.length===1&&w.projectileMotions[0]===row&&!w.attackPresentation&&
+                (this.sourceActorWords(o.resources,o.player,draft).critterFlags&0x40000)===0&&resources.life==='dead'&&resources.fatiguePoints<1&&
+                originalCurrentAidAnimation(body.word)===7&&claim.killer===impact.context.field30Id,'mixed projectile death requires its actual noncombat unconscious victim')
+              readAuthorityOriginalProjectileImpactDamageOwners(this,native,coordinator,impact.context,draft)
+              const fall=w.pcActionsAfter.find(action=>action.common.key===body.knockdownCell)
+              if(fall)this.#assertPcAction(fall,w.plan.cells())
+              check(body.prone!==null||fall?.kind==='knockdown'&&fall.state.frames.length===1&&fall.state.frames[0]!.goal===62,'projectile death requires the retained FallDown or retired prone owner')
+            }
+            this.leavePcCombatMode(native,draft)},
           secondWithinMinute:()=>{live();const calendar=this.#bloodServices().calendar;check(calendar,'actual PC death Calendar required');return Math.floor((readOriginalCalendarDateTimeAtElapsed(calendar,draft.gameClockMs()).milliseconds>>>0)/1000)%60},
           stopSpells:id=>{same(id);check((this.sourceActorWords(o.resources,o.player,draft).spellFlags&0x4000)===0,'inventory spill on death needs its actual spell-list writer');assertAuthoritySourceDeathSpellCleanupExcluded(this.#casting!,owned.backend,{manager:o.manager,map:o.map,player:o.player,scripts:o.scripts,references:o.references,resources:o.resources},o.player,draft);assertAuthoritySourceActorNoActiveEffects(owned.pool,o.map,{profile:'selected-source-salve-current-words-v1',maps:o.maps,currentAid:owned.aid,resources:o.resources,scripts:o.scripts,lights:o.overlayLights},o.player)},
           refreshTurnBasedActor:id=>{same(id);check(o.realtime===true&&!this.#attackActionAccounting.active&&!this.#impactPcPolicy.localTurnActorEnabled,'actual disabled local-turn actor required')},
@@ -10307,6 +10318,23 @@ export default class AuthorityOriginalSpellWorld {
     check(frame&&frame.actor===authority.actor&&o.overlayLights===lights&&frame.references===o.references&&frame.registry===o.manager.entities&&!authority.active,'actual sealed projectile presentation frame required')
     return frame
   }
+  /** A fallen-body death handoff changes ownership, not ART, position or
+   * lights. Join its unchanged PC facts to the projectile's one spatial receipt. */
+  #projectilePcDeathFacts(w:AnimationWork,draft:ScriptTransactionDraft):Parameters<AuthoritySpatialJournal['prepare']>[0] {
+    if(!w.pcDeathPresentation.length)return animationFreeze([])
+    const {options:o,owned}=this.#scope(),pair=this.#sourceAttack,death=w.newDeaths[0],step=w.pcDeathPresentation[0]!,word=readAuthorityOriginalPcDeathAidWork(owned.aid,this,draft)
+    check(pair&&death&&w.newDeaths.length===1&&death.fallOrigin&&w.pcDeathPresentation.length===1&&step.cell===death.key&&!step.semantic&&
+      step.beforeWord===step.afterWord&&step.afterWord===death.fallOrigin.aid&&word?.cell===death.key&&word.beforeWord===step.beforeWord&&word.afterWord===step.afterWord&&
+      !w.pcCorpse&&!w.pcCombatCommand&&!w.pcCombatExitPresentation.length&&!w.pcFidgetPresentation.length&&!w.pcStrikePresentation.length&&!w.pcStunPresentation.length&&!w.pcKnockdownPresentation.length,
+      'projectile PC death requires its actual unchanged fallen-body handoff')
+    this.#assertPcDeath(death,w.plan.cells())
+    const services=animationApply(attackNativeOwners,this,[pair.native]) as ReturnType<AuthorityOriginalSpellWorld['sourceAttackNativeOwners']>,handle=animationApply(animationReferenceHandle,o.references,[o.player])
+    check(handle&&animationApply(animationReferenceResolve,o.references,[handle])?.entity===o.player,'actual projectile-death PC Reference required')
+    const current=animationApply(attackPresentationGroundRead,services.ground,[handle])
+    check(current.facts.currentArtId===step.beforeWord&&peekAuthorityOriginalCurrentAid(owned.aid,o.player)===step.beforeWord,'projectile-death PC Ground/canonical prefix differs')
+    const from=animationFreeze({map:o.map,location:current.pose.location,offset:current.facts.screenOffset,parent:null,facts:current.facts})
+    return animationFreeze([animationFreeze({kind:'facts' as const,actor:o.player,from,to:from})])
+  }
   #prepareProjectileMotion(w:AnimationWork,draft:ScriptTransactionDraft,actorPresentation:readonly AuthorityOriginalActorSourcePresentation[]=[]):PreparedAuthoritySpatialMoves|undefined {
     const rows=w.projectileMotions.filter(m=>m.changed);if(!rows.length)return undefined
     check(rows.length===1&&!w.attackPresentation&&!w.pcAttackPresentation.length&&!w.pcFidgetPresentation.length&&!w.pcCombatExitPresentation.length,'projectile motion cannot absorb another native presentation frame')
@@ -10317,8 +10345,14 @@ export default class AuthorityOriginalSpellWorld {
     try{
       // Combat words have a physical owner but no pose/ART/light setters.
       // Leave unrelated overlay work to the ordinary Server finalizer.
+      const pcFacts=this.#projectilePcDeathFacts(w,draft)
       if(!row.presentationChanged){
         check(!actorPresentation.length&&prepared.steps.every(step=>step.kind==='combat'),'projectile presentation tape lost its semantic invalidation')
+        if(pcFacts.length){
+          npcAppend(participants,animationApply(attackSpatialPrepare,scope.services.spatial,[pcFacts]))
+          const pool=animationApply(attackPresentationPoolFinalize,this.#scope().owned.pool,[draft]);if(pool)npcAppend(participants,pool)
+          return prepareAuthorityWorldCommit(participants)
+        }
         return prepared.physical
       }
       let facts=scope.ground.facts,removed=false
@@ -10353,6 +10387,7 @@ export default class AuthorityOriginalSpellWorld {
         }
         npcAppend(actorInvalidations,animationFreeze({actor,mask:step.kind==='word'?0xf7ffffff:0xf9ffffff}))
       }
+      for(const operation of pcFacts)npcAppend(operations,operation)
       npcAppend(participants,animationApply(attackSpatialPrepare,scope.services.spatial,[operations]))
       check(!row.presentation,'projectile frame cannot be prepared twice')
       row.presentation=animationFreeze({actor:scope.actor,references:scope.options.references,registry:scope.options.manager.entities,operations:animationFreeze(lights),prefix:animationFreeze(prefix),actorInvalidations:animationFreeze(actorInvalidations)})
@@ -11563,7 +11598,7 @@ export default class AuthorityOriginalSpellWorld {
       else if(w.pcCombatCommand)attackFrame=this.#preparePcCombatCommandPresentation(w,draft)
       else if(w.pcCombatExitPresentation.length){if(!w.attackPresentation)attackFrame=this.#preparePcStationaryPresentation(w,draft,'combat-exit')}
       else if(w.pcFidgetPresentation.length)attackFrame=this.#preparePcStationaryPresentation(w,draft,'fidget')
-      if(w.pcDeathPresentation.length)attackFrame=this.#preparePcStationaryPresentation(w,draft,'death')
+      if(w.pcDeathPresentation.length&&!w.projectileMotions.some(row=>row.changed))attackFrame=this.#preparePcStationaryPresentation(w,draft,'death')
       if(w.pcStunPresentation.length)attackFrame=this.#preparePcStationaryPresentation(w,draft,'stun')
       if(w.pcKnockdownPresentation.length)attackFrame=this.#preparePcStationaryPresentation(w,draft,'knockdown')
       if(w.pcStrikePresentation.length||w.pcCombatCommandPresentation.length||w.pcAttackPresentation.length||w.pcFidgetPresentation.length||w.pcCombatExitPresentation.length||w.pcDeathPresentation.length||(w.pcStunPresentation.length||w.pcKnockdownPresentation.length)){pcAid=preparePcAid(this.#scope().owned.aid,draft);check(pcAid,'Source PC presentation requires its actual canonical word receipt')}
