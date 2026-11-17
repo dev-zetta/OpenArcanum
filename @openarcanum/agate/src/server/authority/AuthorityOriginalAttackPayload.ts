@@ -463,6 +463,16 @@ export default class AuthorityOriginalAttackPayload {
       const slots=[{slot:found.cell.slot,idSlot:found.cell.slot,flags:found.flags,goalDepth:found.depth,actor:handle,rootGoal:2,currentGoal:found.currentGoal}],answer=kind==='fidget'?findOriginalActorCompatibleGoal(slots,handle,2,[ORIGINAL_FIDGET_GOAL_HEADER]):findOriginalActorHeader8ZeroGoal(slots,handle,[ORIGINAL_FIDGET_GOAL_HEADER])
       this.#assertInvocation(b);const after=this.#query(w,id);check(after&&after.cell.key===found.cell.key&&after.flags===found.flags&&after.rootGoal===2,'actual fidget payload changed during query');return answer?1:0
     }
+    if(found.cell.lane==='knockdown'&&found.rootGoal===63&&found.currentGoal===63){
+      // World joined this target to its actual PC63 payload. Use that header,
+      // never the attacking NPC's root, to answer the native idle queries.
+      const h=readOriginalAttackGoalTable(63).header,headers=[ORIGINAL_FIDGET_GOAL_HEADER,{goal:63,priority:h[1]!,header8:h[2]!,aliases:[h[5]!,h[6]!,h[7]!] as readonly[number,number,number]}],
+        slots=[{slot:found.cell.slot,idSlot:found.cell.slot,flags:found.flags,goalDepth:found.depth,actor:handle,rootGoal:63,currentGoal:63}],
+        answer=kind==='fidget'?findOriginalActorCompatibleGoal(slots,handle,2,headers):findOriginalActorHeader8ZeroGoal(slots,handle,headers)
+      this.#assertInvocation(b);const after=this.#query(w,id)
+      check(apply(resolve,o.references,[handle])?.entity===actor&&after&&after.cell.key===found.cell.key&&after.flags===found.flags&&after.depth===found.depth&&after.rootGoal===63&&after.currentGoal===63,'actual target GetUp payload changed during idle query')
+      return answer?1:0
+    }
     check(actor===o.actor,'present target idle slot requires its defining physical payload')
     const root=(b.context?.state??this.#cell(w).state).frames[0]
     check(root&&handle&&same(root.self,handle)&&apply(resolve,o.references,[handle])?.entity===o.actor&&root.goal===found.rootGoal,'idle query requires actual root and current Reference actor')

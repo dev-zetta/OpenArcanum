@@ -14,6 +14,14 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-17
 
+- Preserve the recovering PC's actual GetUp frame and scheduler binding when
+  NPC bow attack selection draws a noncombat target into combat. Resolve idle
+  queries using that target's63 header, including in-place62→63 recovery.
+  Verify entry rollback and subsequent lethal-arrow/default/veto behavior.
+  Rules186 changes development content identity; checkpoint formats remain
+  World89/Native25/PC-death3 with protocol48. Impact-time entry after recovery
+  begins during an existing arrow flight remains separate work.
+
 - Qualify real NPC lethal arrows during GetUp reached through FallDown's
   in-place frame replacement. Verify initialized62/current63 identity, default
   death and Dying veto, seven-owner rollback, 54-section checkpoints, fresh

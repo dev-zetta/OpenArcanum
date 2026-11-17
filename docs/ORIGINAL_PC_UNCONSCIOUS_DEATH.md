@@ -158,8 +158,18 @@ checks the unchanged slot/generation/allocation serial. At the real bow impact
 it verifies initialized62 DATA and a running63 frame. Default/veto live and
 fresh-server replays cover the same rollback, checkpoint and timer checks.
 Both qualified paths start in combat and retain positive fatigue after impact;
-combat entry during noncombat recovery, fatigue recollapse, melee and self-hit
-death remain separate work.
+impact-time entry after recovery starts during an existing arrow flight, fatigue
+recollapse, melee and self-hit death remain separate work.
+
+The `NONCOMBAT` replay starts the recovering player outside combat. During the
+NPC's native attack selection,4B3F50 draws that actual target without replacing
+its GetUp frame. Both native weapon-word installs retain the private recovery
+binding. Idle queries use the target's current63 header and actual common slot,
+including initialized62/current63 recovery, rather than the attacking NPC's
+root. Public pending-pose reads remain blocked. The entry itself is tested with
+seven-owner committed undo before the later lethal-arrow checks. This is attack
+selection's entry, not a claim about entering combat at impact after an arrow
+was already launched.
 
 ## Death before FallDown begins
 

@@ -7,7 +7,7 @@ const job=()=>new Promise<void>(resolve=>setImmediate(resolve))
 const canonical=(v:any):any=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v
 const hash=(v:any)=>crypto.createHash('sha256').update(JSON.stringify(canonical(v))).digest('hex')
 const sections=(v:any)=>Object.fromEntries(Object.keys(v).filter(k=>k!=='savedAt').sort().map(k=>[k,hash(v[k])]))
-const detail=(e:any,depth=0):any=>({message:String(e?.message),code:e?.code,...(depth===0?{stack:String(e?.stack)}:{}),causes:depth<8?(e?.errors??(e?.cause?[e.cause]:[])).slice(0,3).map((c:any)=>detail(c,depth+1)):[]})
+const detail=(e:any,depth=0):any=>({message:String(e?.message),code:e?.code,stack:String(e?.stack),causes:depth<8?(e?.errors??(e?.cause?[e.cause]:[])).slice(0,3).map((c:any)=>detail(c,depth+1)):[]})
 const option=(name:string)=>process.env['OPENARCANUM_PC_PROJECTILE_GETUP_DEATH_'+name]
 test('actual NPC projectile death runs GetUp cleanup and combat exit atomically while a veto preserves independent recovery',{skip:process.env.OPENARCANUM_PC_PROJECTILE_GETUP_DEATH!=='1',timeout:270000},async t=>{
  const report:any={completed:false,diagnostics:[],trace:[]};let server:any,pending:any
@@ -29,7 +29,7 @@ test('actual NPC projectile death runs GetUp cleanup and combat exit atomically 
   if(option('INPUT')){
    const file=option('INPUT')!,saved=JSON.parse(fs.readFileSync(file,'utf8'));server.applyCheckpoint(server.validateCheckpoint(saved));await job();assert.deepEqual(sections(server.createCheckpoint()),sections(saved));report.freshRestoreSections=54;report.inputSha256=crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
   }else{
-   commit(engine.prepareHostDraft((d:any)=>{assert.equal(api.setAuthorityOriginalPcCombatMode(world,player,true,d),true)}));await job()
+   if(option('NONCOMBAT')!=='1'){commit(engine.prepareHostDraft((d:any)=>{assert.equal(api.setAuthorityOriginalPcCombatMode(world,player,true,d),true)}));await job()}
    await invoke(0);await resume();await advance(50);await pause()
    if(option('INPLACE')==='1'){
     const origin=image().pcAttacks.find((r:any)=>r.cell.lane==='knockdown').cell
@@ -44,14 +44,14 @@ test('actual NPC projectile death runs GetUp cleanup and combat exit atomically 
    await invoke(1);assert.equal(resource().hitPoints,1);assert.equal(resource().fatiguePoints,30);assert.equal(resource().life,'conscious')
    await resume();await advance(option('INPLACE')==='1'?250:50);await pause();assert.equal(server.pcMotionOwner.sourcePose().knockdown.animation,'GetUp')
    if(veto)await invoke(2)
-   report.startedProne=image().pcAid.prone
+   report.startedProne=image().pcAid.prone;report.startedCombat=image().combat.pcCritterFlags;if(option('NONCOMBAT')==='1')assert.equal(report.startedCombat&0x40000,0)
    commit(engine.prepareDraft((d:any)=>{d.seedOriginalRandom(1);assert.equal(api.requestAuthorityOriginalSourceAttack(world,native,player,0,d),1)}));await job()
    let damaged=false
    for(let n=0;n<240;n++){
     const view=world.sourceAttackExecutionView(native).scheduler
     if(view.phase==='pumping'&&view.inFlight===null&&(!view.main[0]||view.main[0].dueNative>view.clockNative)){world.drainAnimationScheduler();await job();continue}
-    const elapsed=view.main[0]?Math.min(250,Math.max(5,Math.ceil((view.main[0].dueNative-view.clockNative)/8))):5;let result:any,proposed:any
-    const prepare=()=>engine.prepareHostDraft((d:any)=>{if(view.phase==='idle')api.stageAuthorityOriginalAnimationClock(world,elapsed,false,d);result=api.stepAuthorityOriginalAnimationEvent(world,d);const release=native.releaseReading(world,d);if(release)report.release=release;proposed=api.readAuthorityResourceActor(server.resources,player,d)})
+    const elapsed=view.main[0]?Math.min(250,Math.max(5,Math.ceil((view.main[0].dueNative-view.clockNative)/8))):5;let result:any,proposed:any,proposedCombat=0
+    const prepare=()=>engine.prepareHostDraft((d:any)=>{if(view.phase==='idle')api.stageAuthorityOriginalAnimationClock(world,elapsed,false,d);result=api.stepAuthorityOriginalAnimationEvent(world,d);const release=native.releaseReading(world,d);if(release)report.release=release;proposed=api.readAuthorityResourceActor(server.resources,player,d);proposedCombat=world.sourceCombatState(d).pcCritterFlags})
     report.lastBody=server.pcMotionOwner.sourcePose().knockdown
     pending=prepare()
     if(proposed.life==='dead'){
@@ -68,9 +68,17 @@ test('actual NPC projectile death runs GetUp cleanup and combat exit atomically 
      assert.throws(()=>pending.commit(),/owned lethal projectile apply fault/);assert.equal(injected,true);pending.rollback();pending=null;await job();assert.equal(audit(),before);report.faultOwners=7
      pending=prepare();commit(pending);await job();damaged=true;break
     }
-    commit(pending);await job();report.trace.push({n,subject:result?.subject,operation:result?.result?.operation});server.assertHealthyWorld()
+    if(option('NONCOMBAT')==='1'&&!report.entryRollback&&(proposedCombat&0x40000)!==0){
+     pending.rollback();pending=null;await job()
+     const before=audit(),word=image().pcAid.currentAid
+     assert.equal(world.sourceCombatState().pcCritterFlags&0x40000,0)
+     pending=prepare();pending.commit();pending.preflightRollback();pending.rollback();pending=null;await job();assert.equal(audit(),before)
+     pending=prepare();commit(pending);await job()
+     assert.equal(image().pcAid.currentAid,(word|1)>>>0);assert.equal(server.pcMotionOwner.sourcePose().knockdown.animation,'GetUp');report.entryRollback=7
+    }else commit(pending)
+    await job();report.trace.push({n,subject:result?.subject,operation:result?.result?.operation});server.assertHealthyWorld()
    }
-   assert.equal(damaged,true);assert.ok(report.release);assert.equal(report.release.context.targetId,player.sourcePath)
+   assert.equal(damaged,true);if(option('NONCOMBAT')==='1')assert.equal(report.entryRollback,7);assert.ok(report.release);assert.equal(report.release.context.targetId,player.sourcePath)
    assert.equal(image().pcAid.currentAid,veto?report.before.aid:(report.before.aid&~0x7c7c1)>>>0);assert.equal(resource().fatiguePoints,27)
   }
   assert.equal(resource().life,'dead');report.after={hp:resource().hitPoints,ft:resource().fatiguePoints,pose:server.pcMotionOwner.sourcePose(),aid:image().pcAid.currentAid,combat:image().combat.pcCritterFlags};assert.equal(report.after.combat&0x40000,veto?0x40000:0);assert.equal(report.after.aid&1,veto?1:0);report.death=image().pcDeath

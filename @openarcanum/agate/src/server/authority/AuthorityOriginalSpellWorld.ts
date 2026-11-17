@@ -2172,6 +2172,17 @@ export default class AuthorityOriginalSpellWorld {
   }
   /** PC metadata remains owned by the PC capture. The NPC's sealed ART
    * catalog is never widened merely because its target is a Human PC. */
+  /** Native selectAttack may draw the recovering PC without changing its
+   * current frame. The actual common allocation, not an animation number,
+   * supplies the retained body identity for the canonical word owner. */
+  #pcCombatEntryBody(w:AnimationWork,aid:number):object|null {
+    if(originalCurrentAidAnimation(aid)!==8)return null
+    const rows=w.pcActionsAfter.filter(row=>row.kind==='knockdown')
+    const row=rows[0]
+    check(rows.length===1&&row&&row.state.frames.length===1&&row.state.frames[0]!.goal===63&&
+      w.pcActionsBefore.includes(row),'combat entry requires the unchanged actual GetUp allocation')
+    this.#assertPcAction(row,w.plan.cells());return row.common.key
+  }
   sourceAttackPcCombatArt(native:AuthorityOriginalAttackNative,token:AuthorityOriginalAttackCallback,aid:number,draft:ScriptTransactionDraft):ReturnType<typeof readOriginalPcCombatStandArt> {
     const {options:o,owned}=this.#scope(),row=this.#sourceAttack,w=this.#animationWork,content=this.#pcMotionContent
     check(row&&row.native===native&&w&&w.draft.deref()===draft&&w.phase==='preparing'&&w.adapters.attack&&content,'actual selected Source Work and captured PC content required')
@@ -2181,25 +2192,27 @@ export default class AuthorityOriginalSpellWorld {
     assertOriginalPcMotionContentBindings(content,{manager:o.manager,map:o.map,player:o.player,currentAid:owned.aid})
     const current=readAuthorityOriginalCurrentAid(owned.aid,o.player,draft)
     check(Number.isInteger(aid)&&aid>=0&&aid<=0xffffffff&&aid===((current&~15)|1)>>>0,'PC combat ART must preserve its actual current body and animation')
-    const clip=readOriginalPcCombatStandArt(content,aid)
+    const clip=this.#pcCombatEntryBody(w,aid)?readOriginalPcKnockdownArt(content,aid):readOriginalPcCombatStandArt(content,aid)
     assertAuthorityOriginalAttackMutationCallback(token,native,this,draft)
     check(this.#pcMotionContent===content&&this.#animationWork===w&&this.#sourceAttack===row&&this.#options===o,'PC combat content owner changed')
     return clip
   }
-  sourcePcAidWriteClaim(owner:AuthorityOriginalCurrentAid,native:AuthorityOriginalAttackNative,token:AuthorityOriginalAttackCallback,draft:ScriptTransactionDraft):Readonly<{actor:AuthorityEntity;content:OriginalPcMotionContent;beforeWord:number;afterWord:number}> {
+  sourcePcAidWriteClaim(owner:AuthorityOriginalCurrentAid,native:AuthorityOriginalAttackNative,token:AuthorityOriginalAttackCallback,draft:ScriptTransactionDraft):Readonly<{actor:AuthorityEntity;content:OriginalPcMotionContent;beforeWord:number;afterWord:number;knockdownCell:object|null}> {
     const claim=this.#pcCombatAidClaim,row=this.#sourceAttack,w=this.#animationWork
     check(claim&&row&&claim.owner===owner&&claim.native===native&&row.native===native&&claim.callback===token&&claim.draft===draft&&claim.work===w&&w?.phase==='preparing','actual transient PC combat writer claim required')
     const {options:o,owned}=this.#scope();check(owned.aid===owner&&this.#pcMotionContent===claim.content&&row.actor===claim.actor,'PC combat writer claim lost its exact owners')
     assertAuthorityOriginalAttackMutationCallback(token,native,this,draft)
     check(this.sourceCombatState(draft).pcCritterFlags===0x40000&&peekAuthorityOriginalCurrentAid(owner,o.player,draft)===claim.beforeWord,'PC combat writer claim prefix changed')
-    return animationFreeze({actor:claim.actor,content:claim.content,beforeWord:claim.beforeWord,afterWord:claim.afterWord})
+    return animationFreeze({actor:claim.actor,content:claim.content,beforeWord:claim.beforeWord,afterWord:claim.afterWord,knockdownCell:this.#pcCombatEntryBody(w,claim.afterWord)})
   }
   stageSourcePcCombatAid(native:AuthorityOriginalAttackNative,token:AuthorityOriginalAttackCallback,aid:number,draft:ScriptTransactionDraft):void {
     const {options:o,owned}=this.#scope(),row=this.#sourceAttack,w=this.#animationWork,content=this.#pcMotionContent,motion=this.#pcMotion
     check(row&&row.native===native&&w&&w.draft.deref()===draft&&w.phase==='preparing'&&w.adapters.attack&&content&&motion&&!this.#pcCombatAidClaim,'actual unreserved Source PC animation Work required')
     draft.guard(()=>{
       this.sourceAttackPcCombatArt(native,token,aid,draft)
-      assertAuthorityOriginalPcCombatStandPose(motion)
+      // The retained body is already joined to its actual common cell. Do not
+      // ask the public pose projection to read between the two native installs.
+      if(!this.#pcCombatEntryBody(w,aid))assertAuthorityOriginalPcCombatStandPose(motion)
       const beforeWord=peekAuthorityOriginalCurrentAid(owned.aid,o.player,draft),claim=animationFreeze({owner:owned.aid,native,callback:token,draft,work:w,actor:row.actor,content,beforeWord,afterWord:aid})
       this.#pcCombatAidClaim=claim
       try {
@@ -5472,6 +5485,12 @@ export default class AuthorityOriginalSpellWorld {
     if(found.lane==='death'){const pc=w.deathsAfter.find(row=>row.key===found!.key),npc=w.npcDeathAfter?.goal,f=pc??(npc?.key===found.key?npc:null);check(f,'actual death common payload absent');if(pc)this.#assertPcDeath(f,cells);else this.#assertNpcDeath(f,cells);return animationFreeze({cell:found,flags:f.state.flags,depth:f.state.active?0:-1,rootGoal:31,currentGoal:31})}
     if(found.lane==='stun'){const f=w.stunsAfter.find(row=>row.common.key===found!.key);check(f,'actual PC stun common payload absent');this.#assertPcStun(f,cells);return animationFreeze({cell:found,flags:f.state.flags,depth:f.state.active?0:-1,rootGoal:57,currentGoal:57})}
     if(found.lane==='fidget'){const f=this.#findFidget(w.fidgetsAfter,found.key);check(f,'actual fidget payload absent');this.#assertFidget(f,w.plan.cells());return animationFreeze({cell:found,flags:f.state.flags,depth:0,rootGoal:2,currentGoal:2})}
+    if(found.lane==='knockdown'&&id===o.player.sourcePath){
+      const action=w.pcActionsAfter.find(action=>action.common.key===found!.key)
+      check(action&&action.kind==='knockdown'&&action.state.frames.length===1&&action.state.frames[0]!.goal===63,'actual recovering PC common payload required')
+      this.#assertPcAction(action,cells)
+      return animationFreeze({cell:found,flags:action.state.flags,depth:0,rootGoal:63,currentGoal:63})
+    }
     if(found.lane==='portal'){const p=w.portalsAfter.find(p=>p.cells.some(c=>c.common.key===found!.key)),c=p?.cells.find(c=>c.common.key===found!.key);check(p&&c,'actual Portal payload absent');this.#reviewPortal(p);return animationFreeze({cell:found,flags:c.state.flags,depth:c.state.frames.length-1,rootGoal:c.state.frames[0]!.goal,currentGoal:c.state.frames[c.state.frames.length-1]!.goal})}
     check(id===row.actor.sourcePath&&found.lane==='attack','reached another native actor goal requires its defining payload')
     const slot=readAuthorityOriginalAttackPayloadSlot(payload,draft);check(slot&&slot.cell.key===found.key&&slot.cell.slot===found.slot&&slot.cell.generation===found.generation&&slot.cell.allocationSerial===found.allocationSerial,'actual Attack payload/common allocation differs');return slot

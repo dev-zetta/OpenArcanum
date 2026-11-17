@@ -113,7 +113,7 @@ export interface OriginalPcCurrentAidSnapshot {
 interface PcAidState {readonly word:number;readonly revision:number;readonly fidget?:PcFidgetBinding;readonly stun?:PcStunBinding;readonly death?:PcDeathBinding;readonly strike?:PcStrikeBinding;readonly knockdown?:PcKnockdownBinding;readonly actionMotion?:PcActionMotionBinding}
 interface PcCombatExitBinding {readonly world:WeakRef<AuthorityOriginalSpellWorld>;readonly native:WeakRef<AuthorityOriginalAttackNative>;readonly actor:WeakRef<AuthorityEntity>;readonly token:object}
 interface PcCombatCommandBinding {readonly world:WeakRef<AuthorityOriginalSpellWorld>;readonly actor:WeakRef<AuthorityEntity>;readonly token:object}
-interface PcCombatBinding {readonly world:WeakRef<AuthorityOriginalSpellWorld>;readonly native:WeakRef<AuthorityOriginalAttackNative>;readonly actor:WeakRef<AuthorityEntity>}
+interface PcCombatBinding {readonly knockdownCell?:object;readonly world:WeakRef<AuthorityOriginalSpellWorld>;readonly native:WeakRef<AuthorityOriginalAttackNative>;readonly actor:WeakRef<AuthorityEntity>}
 interface PcDeathBinding {readonly world:WeakRef<AuthorityOriginalSpellWorld>;readonly actor:WeakRef<AuthorityEntity>;readonly cell:object;readonly previousCell?:object}
 interface PcKnockdownBinding {readonly world:WeakRef<AuthorityOriginalSpellWorld>;readonly actor:WeakRef<AuthorityEntity>;readonly cell:object;readonly prone?:import('./OriginalAnimationScheduler').OriginalAnimationSavedCell;readonly previousCell?:object}
 interface PcStrikeBinding {readonly world:WeakRef<AuthorityOriginalSpellWorld>;readonly actor:WeakRef<AuthorityEntity>;readonly cell:object}
@@ -789,7 +789,8 @@ export default class AuthorityOriginalCurrentAid {
     if(this.#pcState?.actionMotion){const active=this.#pcState.actionMotion;check(sourceActionMotion&&active.world.deref()===sourceActionMotion.world.deref()&&active.motion.deref()===sourceActionMotion.motion.deref()&&active.cell===sourceActionMotion.cell,'active PC Vault requires its defining motion writer')}
     if(this.#pcState?.knockdown){const active=this.#pcState.knockdown,incoming=sourceKnockdown??sourceDeath,
       exit=sourceCombatExit&&!sourceCombat&&!sourceFidget&&!sourceActionMotion&&!sourceStun&&!sourceCombatCommand&&!sourceStrike&&!sourceKnockdown&&active.world.deref()===sourceCombatExit.world.deref()&&active.actor.deref()===sourceCombatExit.actor.deref()
-      check(incoming&&active.world.deref()===incoming.world.deref()&&active.actor.deref()===incoming.actor.deref()&&(active.cell===incoming.cell||incoming.previousCell===active.cell)||exit,'active PC knockdown requires its defining writer')}
+      const entry=sourceCombat?.knockdownCell===active.cell&&active.world.deref()===sourceCombat?.world.deref()&&!sourceFidget&&!sourceActionMotion&&!sourceStun&&!sourceDeath&&!sourceCombatExit&&!sourceCombatCommand&&!sourceStrike&&!sourceKnockdown
+      check(incoming&&active.world.deref()===incoming.world.deref()&&active.actor.deref()===incoming.actor.deref()&&(active.cell===incoming.cell||incoming.previousCell===active.cell)||exit||entry,'active PC knockdown requires its defining writer')}
     if(this.#pcState?.strike){const active=this.#pcState.strike;check(sourceStrike&&active.world.deref()===sourceStrike.world.deref()&&active.actor.deref()===sourceStrike.actor.deref()&&active.cell===sourceStrike.cell,'active PC strike requires its defining action writer')}
     const prior=this.#pcDrafts.get(draft)
     if(prior){this.#reviewPcWork(prior,'preparing')
@@ -996,11 +997,13 @@ export default class AuthorityOriginalCurrentAid {
       return draft.guard(()=>{
         this.#reviewPcLights();check(claim.content===this.#pcMotionContent,'actual bound PC combat content required')
         assertOriginalPcMotionContentBindings(claim.content,{manager:o.manager,map:o.map,player:o.player,currentAid:this})
-        readOriginalPcCombatStandArt(claim.content,claim.afterWord)
+        const body=this.#pcState?.knockdown
+        if(claim.knockdownCell){check(body&&body.cell===claim.knockdownCell&&body.world.deref()===world&&body.actor.deref()===o.player,'combat entry requires its actual retained GetUp binding');readOriginalPcKnockdownArt(claim.content,claim.afterWord)}
+        else readOriginalPcCombatStandArt(claim.content,claim.afterWord)
         if(this.#destroyed())return false
-        const work=this.#pcWork(draft,Object.freeze({world:new WeakRef(world),native:new WeakRef(native),actor:new WeakRef(claim.actor)}))
+        const work=this.#pcWork(draft,Object.freeze({world:new WeakRef(world),native:new WeakRef(native),actor:new WeakRef(claim.actor),...(claim.knockdownCell?{knockdownCell:claim.knockdownCell}:{})}))
         check(work.after.word===claim.beforeWord&&claim.afterWord===((claim.beforeWord&~15)|1)>>>0,'PC combat semantic write prefix changed')
-        this.#reviewPcWord(claim.afterWord);work.after=Object.freeze({word:claim.afterWord,revision:work.before.revision+1})
+        this.#reviewPcWord(claim.afterWord,undefined,undefined,undefined,undefined,claim.knockdownCell?body:undefined);work.after=Object.freeze({word:claim.afterWord,revision:work.before.revision+1,...(claim.knockdownCell?{knockdown:body}:{})})
         invalidateWord.call(o.pcCurrentAid!.lights,o.player,draft);this.#reviewPcWork(work,'preparing');return true
       })
     }finally{this.#pcTransitioning=false}

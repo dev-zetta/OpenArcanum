@@ -111,6 +111,10 @@ combat mode is already enabled and fatigue remains positive after impact.
 Default death runs the real GetUp cleanup before selecting death artwork;
 a Dying veto lets recovery finish as ready Stand without reviving the player.
 Its exit, word/offset cleanup and projectile effects share one transaction.
+The selected NPC bow can also draw an already recovering, noncombat PC during
+attack selection; that entry preserves the actual GetUp allocation and frame.
+Both initialized63 and retained62/current63 use the target's own idle-query
+header. Entry during an already launched arrow's impact remains separate.
 
 Lethal scripted HP damage also handles exhaustion's pending62 before its first
 body word. Default death retires that real allocation without installing
@@ -218,7 +222,7 @@ these checks do not establish a universal exhaustion rate or native frame rate.
 ## Remaining work
 
 - Unconscious melee and critical-hit gameplay witnesses, incoming fatal
-  projectiles during noncombat GetUp entry and fatigue recollapse,
+  projectiles entering combat at impact after GetUp starts during flight, fatigue recollapse,
   simultaneous NPC death and PC unconsciousness, and Off/death interruption
   combinations need their complete owners and witnesses. The qualified paths
   include nonfatal scripted damage/healing, lethal scripted damage on a
