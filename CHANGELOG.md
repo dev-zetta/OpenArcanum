@@ -14,6 +14,13 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-17
 
+- Expose original4B3D90 combat-exit eligibility through a player-only Source
+  read scope and the actual server vicinity services. Preserve native role
+  checks, loaded NPC focus/fighting checks, goal19 refusal and transactional
+  read cleanup. Source dialogue now uses this decision; an independent stance
+  writer remains a subsequent milestone. Rules205 identifies the change. See
+  [eligibility](docs/ORIGINAL_DIALOGUE_AND_PARTY.md#source-player-combat-exit-decision-2026-11-17).
+
 - Let Source scripted dialogue interrupt actual standalone PC Walk/Run and
   retire its route in the same transaction. Keep the accepted location and
   screen offset while restoring Stand/frame0 and queuing facing. Idle motion

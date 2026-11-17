@@ -835,3 +835,40 @@ arrival caller to check cancellation on a crossing. It establishes the host
 continuation, without claiming discovery of a retail tile/dialogue attachment.
 Headless replays do not establish rendered/Wine timing parity, full standalone
 moving checkpoints or complete campaign behavior.
+
+## Source player combat-exit decision, 2026-11-17
+
+The original4B3D90 eligibility kernel now has an independent Source entry
+point. Its read scope authenticates the actual Server/World, controlled PC,
+Script draft and live allocation. It does not require an NPC execution role.
+Native callers retain their existing Native tuple checks and share the same
+kernel and operand readers.
+
+The original lazy order remains: a player outside combat or unable to act
+allows exit; a compatible goal19 refuses it; otherwise current loaded NPCs
+may block exit by actively fighting the PC or any recursive follower. Focus
+is read before activity. A current World reaction overrides its original
+Source seed; an absent override never turns an original non-null focus into
+null. NPC flags and party links use the current Social draft, and life uses
+the canonical Resource or authenticated planning-life owner.
+
+An immutable post-startup server factory supplies the actual Ground,
+References and static-query services. A transient World invocation authorizes
+the reached vicinity read. Read scopes hold generation, allocation and input
+checks until transaction completion, then release them on publication, undo
+or failure. The server uses its approved interest regions in place of the
+original local TIG window; desktop/Wine window parity is separate work.
+
+Source dialogue now consumes this eligibility decision. It grants no stance
+change, current-action cleanup or conversation page by itself. The independent
+combat-mode writer remains required before an actually combat-enabled Source
+PC can complete that route. The existing Native writer and its execution
+checks remain intact. Rules205 pins behavior; saved version numbers are unchanged.
+
+The original-data witnesses compare Source and Native decisions and loaded-NPC
+traces using real Native combat state, including an actual attack-goal refusal.
+That fixture supplies real combat state rather than inventing a Source stance
+writer. A separate world with no Native combat participant checks the Source
+read, lazy mode-off query behavior, stale-world rejection, all54-section undo/
+failure equality and restore. These are eligibility and lifetime checks, not
+full independent combat, rendered dialogue or campaign acceptance.

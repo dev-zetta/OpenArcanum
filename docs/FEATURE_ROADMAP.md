@@ -659,3 +659,13 @@ stopped restore and turn execution. Source combat exit, in-flight portal/action
 cleanup, active standalone movement checkpoints, broader actors and rendered/
 Wine/campaign qualification remain open. See
 [player walking interruption](ORIGINAL_DIALOGUE_AND_PARTY.md#player-walking-interruption-2026-11-17).
+
+## Source combat-exit eligibility, 2026-11-17
+
+Rules205 exposes the original player-level eligibility query through an actual
+Source player/world read scope. Native and Source routes share current goal,
+party, resource, focus and fighting semantics; the server owns vicinity policy.
+Source dialogue uses the decision, while the independent stance writer remains
+the next owner to implement. No Native actor is fabricated. Real-data checks
+cover decision parity, goal19 refusal, scoped services, rollback and a world
+without Native combat. See [eligibility](ORIGINAL_DIALOGUE_AND_PARTY.md#source-player-combat-exit-decision-2026-11-17).

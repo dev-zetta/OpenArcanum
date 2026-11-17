@@ -121,6 +121,28 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
   const engine=server.scripts.engine,social=server.originalSocial,
    diagnostic={dialogueId:1,sourceEntry:'owned/follower-runtime.dlg',sourceProfile:'owned-follower-runtime',sourceSha256:'a'.repeat(64),recordId:1,source:{offset:0,line:1,column:1},fieldIndex:6,fieldOffset:0},
    changeReaction=(delta:number)=>commit(engine.prepareHostDraft((d:any)=>social.draft(server.player,d).effect(sogg.sourcePath,{kind:'reaction-delta',delta,diagnostic})))
+  if(option('MODE')==='combat-exit-read'){
+   assert.equal(nativePc,true);assert.equal(server.options.nativeCombat,undefined)
+   const world=server.sourceSpellWorld,pc=server.player,digest=()=>sections(server.createCheckpoint()),
+    evaluate=(d:any)=>api.canAuthoritySourceDialoguePlayerExitCombat(world,server,pc,d),before=digest()
+   commit(engine.prepareHostDraft((d:any)=>assert.equal(evaluate(d),1)));await job();assert.deepEqual(digest(),before);report.sourceEligibilityNoMutation=Object.keys(before).length
+   const queries=Object.getOwnPropertyDescriptor(server,'staticReferenceQueries')!;let reads=0
+   Object.defineProperty(server,'staticReferenceQueries',{configurable:true,get(){reads++;throw Error('unreached Source vicinity getter')}})
+   try{
+    assert.throws(()=>engine.prepareHostDraft((d:any)=>api.readAuthoritySourceDialogueVicinityServices(server,world,pc,d,{})),/active Source dialogue vicinity/)
+    commit(engine.prepareHostDraft((d:any)=>assert.equal(evaluate(d),1)));assert.equal(reads,0)
+   }finally{Object.defineProperty(server,'staticReferenceQueries',queries)}
+   await job();assert.deepEqual(digest(),before);report.noncombatVicinityIsLazy=true
+   const undo=engine.prepareHostDraft((d:any)=>assert.equal(evaluate(d),1));pending=undo;undo.commit();undo.rollback();pending=null;await job();assert.deepEqual(digest(),before);report.sourceReadUndo=Object.keys(before).length
+   const fault=engine.prepareHostDraft((d:any)=>{assert.equal(evaluate(d),1);d.enlist({apply(){throw Error('owned Source eligibility late fault')},rollback(){}})})
+   pending=fault;assert.throws(()=>fault.commit(),/owned Source eligibility late fault/);pending=null;await job();assert.deepEqual(digest(),before);report.sourceReadFault=Object.keys(before).length
+   const stale=engine.prepareHostDraft((d:any)=>assert.equal(evaluate(d),1));pending=stale;server.sourceSpellWorld={}
+   try{assert.throws(()=>stale.commit(),/changed|Source|planning/)}finally{server.sourceSpellWorld=world;stale.rollback();pending=null}
+   await job();assert.deepEqual(digest(),before);report.staleSourceReadRejected=true
+   server.applyCheckpoint(server.validateCheckpoint(server.createCheckpoint()));await job();assert.deepEqual(digest(),before)
+   commit(engine.prepareHostDraft((d:any)=>assert.equal(evaluate(d),1)));await job();assert.deepEqual(digest(),before);report.sourceReadAfterRestore=Object.keys(before).length
+   report.completed=true;return
+  }
   if(option('MODE')==='player-arrival-dialogue'){
    assert.equal(nativePc,true);assert.equal(option('STANDING'),'1');assert.equal(server.options.nativeCombat,undefined)
    const world=server.sourceSpellWorld,pc=server.player,motion=world.pcMotion,

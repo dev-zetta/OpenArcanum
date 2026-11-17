@@ -1057,6 +1057,7 @@ export default class AuthorityOriginalSpellWorld {
   #dialogueAdmission=false
   #dialogueHostility=false
   #dialogueCombatExit=false
+  #sourceDialogueCombatExit:{readonly token:object;readonly server:AuthorityServer;readonly player:AuthorityEntity;readonly draft:ScriptTransactionDraft}|null=null
   #dialogueActors=false
   #dialogueSpeech=false
   #dialogueCombatExitObservation:Readonly<{result:0|1;profile:string|null;followers:readonly string[];nearby:readonly string[];focusReads:readonly Readonly<{id:string;focus:string|null}>[];checks:readonly Readonly<{id:string;operation:string;value:0|1}>[]}>|null=null
@@ -1095,6 +1096,7 @@ export default class AuthorityOriginalSpellWorld {
   // Server import would execute its World prototype routes before this class
   // exists. Retain the defining factory for this World's complete lifetime.
   readonly #sourceDialogueScope=(require('./AuthorityServer') as typeof import('./AuthorityServer')).withAuthoritySourceDialogueNpc
+  readonly #sourceDialoguePlayerScope=(require('./AuthorityServer')as typeof import('./AuthorityServer')).withAuthoritySourceDialoguePlayer
   #dialogueWalking:{readonly token:object;readonly owner:AuthorityOriginalPcMotion;readonly draft:ScriptTransactionDraft;readonly review:()=>void}|null=null
   readonly #sourceDialogueSpellAbsent=AuthorityOriginalSpellCasting.prototype.assertDialogueSpellAbsent
   #npcDestructionPartySeals=new WeakMap<ScriptTransactionDraft,Map<string,()=>void>>()
@@ -1834,14 +1836,36 @@ export default class AuthorityOriginalSpellWorld {
     check(pair&&pair.native===native&&npcCaptureLive(pair.server)===server,'actual dialogue observation owner required')
     return this.#dialogueCombatExitObservation
   }
+  /** The same original eligibility query, with independent Source roles.
+   * A successful read does not grant a stance writer or an animation cleanup. */
+  canSourceDialoguePlayerExitCombat(server:AuthorityServer,player:AuthorityEntity,draft:ScriptTransactionDraft):0|1 {
+    const {options:o}=this.#scope()
+    check(player===o.player&&this.#pcMotion&&this.#pcMotionContent&&!this.#sourceDialogueCombatExit,'actual unreserved Source combat-exit reader required')
+    animationApply(animationAssertDraft,o.scripts.engine,[draft])
+    return draft.guard(()=>this.#sourceDialoguePlayerScope(server,this,player,draft,review=>{
+      const invocation={token:animationFreeze({}),server,player,draft};this.#sourceDialogueCombatExit=invocation
+      try{review();const result=this.#canDialoguePlayerExitCombat(server,player,draft,null,invocation.token);review();return result}
+      finally{this.#sourceDialogueCombatExit=null}
+    }))
+  }
+  assertSourceDialogueVicinityServices(server:AuthorityServer,player:AuthorityEntity,draft:ScriptTransactionDraft,token:object):void {
+    const invocation=this.#sourceDialogueCombatExit
+    this.#scope();check(this.#dialogueCombatExit&&invocation&&invocation.server===server&&invocation.player===player&&invocation.draft===draft&&invocation.token===token,'actual active Source dialogue vicinity read required')
+    animationApply(animationAssertDraft,this.#scope().options.scripts.engine,[draft])
+  }
   /**4B3D90 for the actual controlled PC. Retail440FF0's TIG window is
    * replaced explicitly by the server's approved interest-region policy.
    * Current Ground/Reference, Social, Resource and reaction owners supply
    * every reached operand; this decision grants no combat-mode write. */
   canNativeDialoguePlayerExitCombat(server:AuthorityServer,native:AuthorityOriginalAttackNative,player:AuthorityEntity,draft:ScriptTransactionDraft):0|1 {
-    const {options:o,owned}=this.#scope(),pair=this.#sourceAttack
+    const {options:o}=this.#scope(),pair=this.#sourceAttack
     check(pair&&pair.native===native&&npcCaptureLive(pair.server)===server&&player===o.player&&!this.#dialogueCombatExit&&!this.#restore&&!this.#animationRestore&&!this.#nativeAttackRestore&&!this.#transitioning,'actual unreserved Native dialogue combat-exit tuple required')
     animationApply(animationAssertDraft,o.scripts.engine,[draft]);animationApply(attackNativeMetadata,this,[native])
+    return this.#canDialoguePlayerExitCombat(server,player,draft,native,null)
+  }
+  #canDialoguePlayerExitCombat(server:AuthorityServer,player:AuthorityEntity,draft:ScriptTransactionDraft,native:AuthorityOriginalAttackNative|null,sourceToken:object|null):0|1 {
+    const {options:o,owned}=this.#scope(),pair=this.#sourceAttack
+    check(player===o.player&&!this.#dialogueCombatExit&&!this.#restore&&!this.#animationRestore&&!this.#nativeAttackRestore&&!this.#transitioning,'actual unreserved dialogue combat-exit World required')
     return draft.guard(()=>{
       this.#dialogueCombatExit=true
       this.#dialogueCombatExitObservation=null
@@ -1851,7 +1875,7 @@ export default class AuthorityOriginalSpellWorld {
         members=new Map<string,NonNullable<ReturnType<AuthorityRuntimeReferences['allocationRow']>>>(),
         pins=new Map<string,NpcRegistrationCapturePin>(),social=new Map<string,OriginalSocialPlanningLeader>(),
         lives=new Map<string,ReturnType<typeof captureAuthorityResourcePlanningLife>>(),
-        live=()=>{const now=this.#scope();check(now.options===o&&now.owned===owned&&this.#sourceAttack===pair&&this.#animation===core&&!this.#restore&&!this.#animationRestore&&!this.#nativeAttackRestore&&!this.#transitioning,'Native dialogue combat-exit owner changed')},
+        live=()=>{const now=this.#scope();check(now.options===o&&now.owned===owned&&this.#sourceAttack===pair&&this.#animation===core&&!this.#restore&&!this.#animationRestore&&!this.#nativeAttackRestore&&!this.#transitioning,'dialogue combat-exit owner changed')},
         same=(id:string)=>{live();check(this.#dialogueCombatExit&&id===player.sourcePath,'actual controlled dialogue combat-exit PC required')},
         retain=(review:()=>void,close:()=>void)=>{closes.push(close);draft.enlist({preflightApply:review,apply(){},rollback:close,publish:close,discard:close})},
         canonical=(id:string|null)=>id===player.id?player.sourcePath:id,
@@ -1890,14 +1914,15 @@ export default class AuthorityOriginalSpellWorld {
         field=(id:string,key:0x13|0x14f|0xda|0x14|0x118):number=>{
           const who=npc(id)
           if(key===0x118){links(id);return readOriginalSocialCombatNpcFlags(o.social,social.get(id)!,draft).npcFlags}
-          if(key===0xda){if(who===pair.actor)return peekAuthorityOriginalAttackNativeActorState(native,this,who,draft).critterFlags;const row=reaction(who);if(row)return row.critterFlags}
-          if(who===pair.actor||who===o.target){const source=readOriginalSpellActorState(o.resources,who,draft);if(key===0x13)return source.objectFlags;if(key===0x14f)return source.type;if(key===0x14)return who===pair.actor?peekAuthorityOriginalAttackNativeActorState(native,this,who,draft).spellFlags:source.spellFlags}
+          const bound=pair&&who===pair.actor?pair:null
+          if(key===0xda){if(bound)return peekAuthorityOriginalAttackNativeActorState(bound.native,this,who,draft).critterFlags;const row=reaction(who);if(row)return row.critterFlags}
+          if(bound||who===o.target){const source=readOriginalSpellActorState(o.resources,who,draft);if(key===0x13)return source.objectFlags;if(key===0x14f)return source.type;if(key===0x14)return bound?peekAuthorityOriginalAttackNativeActorState(bound.native,this,who,draft).spellFlags:source.spellFlags}
           const held=pin(who)
           if(key===0x13){const base=readAuthorityRawPlanningField(held.raw,who,'base');return readAuthorityRawPlanningFlags(held.raw,readAuthorityRawPlanningField(held.raw,base,'flags'),normalBaseFlagNames)}
           return readOriginalNpcWitnessField(held.raw,who,key)
         },
         life=(who:AuthorityEntity)=>{
-          if(who===pair.actor||who===o.target)return readAuthorityResourceActor(o.resources,who,draft)
+          if(who===pair?.actor||who===o.target)return readAuthorityResourceActor(o.resources,who,draft)
           let held=lives.get(who.sourcePath)
           if(!held){
             held=captureAuthorityResourcePlanningLife(o.resources,draft,[who]);const captured=held;let open=true
@@ -1935,7 +1960,8 @@ export default class AuthorityOriginalSpellWorld {
           },
           nearbyNpcs:(id,mask)=>{
             same(id);check(mask===0x10000,'actual NPC vicinity type mask required')
-            const services=(require('./AuthorityServer') as typeof import('./AuthorityServer')).readAuthorityNativeDialogueVicinityServices(server,this,native,player,draft),
+            const ports=(require('./AuthorityServer') as typeof import('./AuthorityServer')),
+              services=native?ports.readAuthorityNativeDialogueVicinityServices(server,this,native,player,draft):ports.readAuthoritySourceDialogueVicinityServices(server,this,player,draft,sourceToken!),
               scope=captureAuthorityStaticReferenceRouteScope(services.queries),ground=animationApply(impactGroundRevision,services.ground,[]),references=animationApply(impactReferenceRevision,o.references,[]),ids:string[]=[]
             let open=true
             const close=()=>{if(open){open=false;disposeAuthorityStaticReferenceRouteScope(services.queries,scope)}},review=()=>{
@@ -14611,6 +14637,9 @@ export function acceptsAuthorityOriginalNpcStunWordRead(world:AuthorityOriginalS
 
 const pcTurnMotionClaim=AuthorityOriginalSpellWorld.prototype.sourcePcTurnMotionClaim
 const nativeDialogueVicinityClaim=AuthorityOriginalSpellWorld.prototype.assertNativeDialogueVicinityServices
+const sourceDialogueVicinityClaim=AuthorityOriginalSpellWorld.prototype.assertSourceDialogueVicinityServices,sourceDialogueCombatExitRead=AuthorityOriginalSpellWorld.prototype.canSourceDialoguePlayerExitCombat
+export function assertAuthoritySourceDialogueVicinityServices(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['assertSourceDialogueVicinityServices']>):void{animationApply(sourceDialogueVicinityClaim,world,args)}
+export function canAuthoritySourceDialoguePlayerExitCombat(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['canSourceDialoguePlayerExitCombat']>):0|1{return animationApply(sourceDialogueCombatExitRead,world,args)}
 const nativeDialogueHostilityRead=AuthorityOriginalSpellWorld.prototype.readNativeDialogueHostility
 const nativeDialogueSpeechPrepare=AuthorityOriginalSpellWorld.prototype.prepareNativeDialogueSpeechFacing
 export function prepareAuthorityOriginalNativeDialogueSpeechFacing(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['prepareNativeDialogueSpeechFacing']>):void {animationApply(nativeDialogueSpeechPrepare,world,args)}
