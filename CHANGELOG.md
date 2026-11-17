@@ -14,6 +14,14 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-17
 
+- Capture byte-verified standing art for recruitable Source Sogg independently
+  of combat assets. Add a standing-only NPC importer with preserved edits and
+  candidate reimports, retain the genuine clip in the follower runtime and
+  include its identity in checkpoint compatibility. Verify the original MOB/PRO,
+  standing ART and all eight atlas directions. Rules193 updates content identity;
+  queued turning and live follower speech remain open. See
+  [standing-art admission](docs/ORIGINAL_FOLLOWER_LOYALTY.md#follower-standing-art-admission-2026-11-17).
+
 - Project Source follower art identities from accepted Stand/Walk/Run poses.
   Preserve the imported Visual and source body/palette selectors, expose the
   same word to Ground queries and passive planning, and reject overlapping

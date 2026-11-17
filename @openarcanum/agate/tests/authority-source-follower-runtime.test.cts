@@ -22,15 +22,29 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
   let now=performance.now();t.mock.method(performance,'now',()=>now)
   const error=console.error.bind(console);t.mock.method(console,'error',(...args:any[])=>{report.diagnostics.push(args.map(String).join(' '));error(...args)})
   const api=require(path.resolve(option('API')!))
-  server=api.createAuthorityServer({dataPath:path.resolve('local-data/worlds/arcanum-source-follower-runtime-2026-11-17-v5'),mapId:'Arcanum1-024-fixed',port:0,tickMs:1000,allowPause:true,soundDirectory:path.resolve('local-data/sound-schemes-v2'),...(nativePc?{pcMotion:{profile:'selected-source-pc16086-private-walk-v1'}}:{})})
+  server=api.createAuthorityServer({dataPath:path.resolve(option('DATA')??'local-data/worlds/arcanum-source-follower-runtime-2026-11-17-v5'),mapId:'Arcanum1-024-fixed',port:0,tickMs:1000,allowPause:true,soundDirectory:path.resolve('local-data/sound-schemes-v2'),...(nativePc?{pcMotion:{profile:'selected-source-pc16086-private-walk-v1'}}:{})})
   const connection=await server.start();console.log('runtime stage loaded');clearInterval(server.timer);server.timer=null;await server.setPausedAsync({id:1,type:'pause'});await job()
   const runtime=api.readAuthorityOriginalFollowerAiOwner(server),saved=server.createCheckpoint(),sogg=[...server.world.entityManager.entities.values()].find((e:any)=>e.base.type==='Npc'&&e.base.prototype===17256)as any
   assert.ok(runtime&&sogg);assert.equal(saved.ai.maps.every((m:any)=>m.state.version===7),true)
+  const standingArt=()=>{
+   const art=runtime.readStandingArt(sogg.sourcePath)
+   if(option('STANDING')==='1'){
+    assert.ok(art);assert.equal(art.sourceAid,0x2b100800);assert.match(art.identity,/^[a-f0-9]{64}$/)
+    assert.equal(art.clip.sourceEntry,'art/critter/hgm/hgmv1xaa.ART')
+    assert.equal(art.clip.sourceSha256,'6b4a26b00e2ab2df72a1a50da4337ff0fe4458524f7768f533260e454e9eb921')
+    assert.equal(art.clip.rawFps,6);assert.equal(art.clip.framesPerRotation,1)
+    assert.equal(art.clip.motions.length,8);assert.equal(art.clip.motions.every((row:any)=>row.length===1),true)
+    assert.equal(Object.isFrozen(art)&&Object.isFrozen(art.clip)&&Object.isFrozen(art.clip.motions[0][0]),true)
+   }else assert.equal(art,null)
+   return art
+  }
+  report.standingArt=standingArt()
+  assert.throws(()=>runtime.readStandingArt('foreign'),/retired follower allocation/)
   const image=saved.ai.maps.find((m:any)=>m.state.followerTimers.timers.length>0).state.followerTimers
   assert.equal(image.timers.length,1);assert.equal(image.timers[0].id,sogg.sourcePath);assert.equal(image.timers[0].callbacks,0)
   report.initial={clock:server.scripts.clockMs,timers:image.timers,player:[server.player.base.location.x,server.player.base.location.y],sogg:[sogg.base.location.x,sogg.base.location.y]}
   const restored=server.validateCheckpoint(saved);server.applyCheckpoint(restored);await job()
-  const next=server.createCheckpoint();assert.deepEqual(next.ai,saved.ai);report.restore=true
+  const next=server.createCheckpoint();assert.deepEqual(next.ai,saved.ai);assert.deepEqual(standingArt(),report.standingArt);report.restore=true
   assert.equal(api.readAuthorityResourceActor(server.resources,sogg).profile,'original-npc82-71')
   for(const change of [(x:any)=>x.policy+=':foreign',(x:any)=>x.identity='0'.repeat(64),(x:any)=>x.timers[0].id='foreign',
    (x:any)=>x.timers[0].nextGameMs=1,(x:any)=>x.timers[0].lastGameMs=1]){
@@ -48,6 +62,7 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
    const result=await socket.timeout(12000).emitWithAck('authority:command',{version:api.AUTHORITY_PROTOCOL_VERSION,id:commandId++,actorId:'0',type,...fields,...(server.travel?{mapEpoch:server.mapEpoch}:{})})
    assert.equal(result.ok,true,JSON.stringify({type,code:result.code,message:result.message}));await job();return result
   },art=()=>{
+    assert.deepEqual(standingArt(),report.standingArt)
     const pose=server.getSnapshot().npcs.find((row:any)=>row.id===sogg.sourcePath).sourcePose,word=server.ai.originalCurrentAid(sogg.sourcePath),
      handle=server.liveReferences.handleFor(sogg),ground=server.sourceGroundOrder&&server.sourceGroundOrder.read(handle),gait=pose.animation?.mode??null
     assert.equal(typeof word,'number');assert.equal(word>>>11&7,pose.direction);assert.equal(word>>>14&31,pose.animation?.frame??0)
@@ -180,7 +195,7 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
   assert.equal(stale.ok,false);assert.equal(stale.code,'STALE_REVISION');report.staleReplyRejected=true
   report.automaticDeparture=true;console.log('runtime stage departure')
   await command('pause');const final=server.createCheckpoint(),finalSections=sections(final)
-  server.applyCheckpoint(server.validateCheckpoint(final));await job();assert.deepEqual(sections(server.createCheckpoint()),finalSections);report.sameRestore=true
+  server.applyCheckpoint(server.validateCheckpoint(final));await job();assert.deepEqual(sections(server.createCheckpoint()),finalSections);assert.deepEqual(standingArt(),report.standingArt);report.sameRestore=true
   if(option('FINAL')){fs.writeFileSync(option('FINAL')!,JSON.stringify(server.createCheckpoint())+'\n',{flag:'wx'});report.finalOutputSha256=crypto.createHash('sha256').update(fs.readFileSync(option('FINAL')!)).digest('hex')}
   assert.equal(latest.version,api.AUTHORITY_PROTOCOL_VERSION)
   assert.deepEqual(report.diagnostics,[]);report.completed=true

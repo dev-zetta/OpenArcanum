@@ -964,6 +964,7 @@ export class AuthorityServer {
   originalConversations: OriginalConversations | null = null
   originalSocial: OriginalConversationState | null = null
   #followerAi:AuthorityOriginalFollowerAi|null=null
+  readonly #followerStandingArt=new Map<string,Readonly<{metadata:OriginalNpcEquipmentContent;content:import('./OriginalNpcRotationArtContent').OriginalNpcRotationArtContent}>>()
   private originalActorMetadata: AuthorityOriginalActorMetadata | null = null
   private originalNearbyActors: AuthorityOriginalNearbyActors | null = null
   originalCampaign: OriginalCampaignState | null = null
@@ -1521,6 +1522,31 @@ export class AuthorityServer {
     const originalContent = await loadOriginalConversationContent(await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalConversations.json', 1024 * 1024), {
       readBytes: filename => this.assetLoader.loadFile(filename), readJson: filename => this.assetLoader.loadJsonFile(filename), world: sourceWorld,
     })
+    // Recruitable speakers are known while the original loader allocations
+    // are still intact. Capture optional standing ART here; this does not
+    // enroll them as Native combat targets or Actor-animation writers.
+    const followerDefinitions = originalContent ? originalContent.definitions.filter(row =>
+      originalContent.programs.get(row.scriptId)!.records.some(line =>
+        line.effects.some(effect => effect.kind === 'join' || effect.kind === 'unwait'))) : []
+    if(followerDefinitions.length){
+      const declaration=await loadOptionalRules(this.assetLoader,dataPath,'rules/OriginalNpcRotation.json',2*1024*1024)
+      if(declaration!==null){
+        if(!record(declaration)||!Array.isArray(declaration.actors))throw new Error('Original follower standing ART requires an explicit actor roster')
+        for(const follower of followerDefinitions){
+          if(!declaration.actors.some(row=>record(row)&&row.actorId===follower.id))continue
+          if(!this.groundSources)throw new Error('Original follower standing ART requires original ground suppliers')
+          const found=authorityEntities(this.map).filter(actor=>actor.sourcePath===follower.id)
+          if(found.length!==1||found[0]!.base.prototype!==17256)throw new Error('Original follower standing ART requires its actual reviewed Sogg')
+          const actor=found[0]!,metadata=captureOriginalNpcEquipmentContent({sources:this.groundSources,manager:this.world.entityManager as unknown as Manager,map:this.map,actor}),
+            rotation=require('./OriginalNpcRotationArtContent') as typeof import('./OriginalNpcRotationArtContent'),reader=rotation.captureOriginalNpcRotationArtReader(capture,this.assetLoader as unknown as AssetLoader)
+          try{
+            const content=await rotation.loadOriginalNpcRotationArtContent({reader,sources:this.groundSources,manager:this.world.entityManager as unknown as Manager,map:this.map,actor,metadata})
+            if(content.sourceAid!==0x2b100800){content.dispose();throw new Error('Original follower standing ART differs from reviewed Sogg body')}
+            this.#followerStandingArt.set(follower.id,Object.freeze({metadata,content}))
+          }catch(error){metadata.dispose();throw error}finally{reader.dispose()}
+        }
+      }
+    }
     const itemSpellDocument = await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalItemSpells.json', 65536),
       spellGoalDocument = await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalSpellGoals.json', 65536)
     if ((itemSpellDocument === null) !== (spellGoalDocument === null)) throw new Error('Original item spells require both spell definitions and captured animation goal tables')
@@ -2864,9 +2890,6 @@ export class AuthorityServer {
     // Speaking does not enroll an NPC in follower locomotion. Only source
     // programs with the supported recruitment/wait-return effects need this
     // policy; other speakers retain their own AI and script attachments.
-    const followerDefinitions = originalContent ? originalContent.definitions.filter(row =>
-      originalContent.programs.get(row.scriptId)!.records.some(line =>
-        line.effects.some(effect => effect.kind === 'join' || effect.kind === 'unwait'))) : []
     const resourceActorDocument = await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalResourceActors.json', 65536)
     const resourceMapId = this.map.id
     if (resourceActorDocument != null && (!originalContent || !this.itemSpellContent || typeof resourceMapId !== 'string')) throw new Error('Original resource actors require the source catalog, map and native Resource host')
@@ -3564,6 +3587,7 @@ export class AuthorityServer {
       this.#followerAi=new AuthorityOriginalFollowerAi({manager:this.world.entityManager as unknown as Manager,map:this.map,maps:this.maps,ais:this.ais,
         player:this.player,scripts:this.scripts,resources:this.resources,social:this.originalSocial,catalog:originalContent.catalog,
         followerIds:dynamicFollowers.map(row=>row.objectId),
+        standingArt:this.#followerStandingArt,
         canRun:id=>!this.stopped&&!this.worldFault&&!this.paused&&!this.checkpointBusy&&!this.progression.creationRequired&&this.scripts.canRunAi(id)&&this.activeConversation?.targetId!==id&&this.combat.canAct(id)})
     }
   }
@@ -10385,6 +10409,8 @@ export class AuthorityServer {
       }
       this.engine?.events.removeAllListeners()
       this.#followerAi?.dispose();this.#followerAi=null
+      for(const asset of this.#followerStandingArt.values()){asset.content.dispose();asset.metadata.dispose()}
+      this.#followerStandingArt.clear()
       for (const ai of this.ais.values()) ai.dispose()
       this.ownedSpellLights?.dispose(); this.ownedSpellLights = null
       this.#npcHealingBackend?.dispose();this.#npcHealingBackend=null

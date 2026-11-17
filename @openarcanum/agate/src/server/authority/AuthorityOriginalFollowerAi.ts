@@ -13,6 +13,8 @@ import {originalNpcAgendaDelay} from './OriginalNpcAgenda'
 import {runOriginalFollowerNoncombat} from './OriginalFollowerNoncombat'
 import type {OriginalSocialCatalog} from '../dialogue/OriginalSocialCatalog'
 import type {AuthorityEntity,AuthorityMap} from './AuthorityTypes'
+import type {OriginalNpcEquipmentContent} from './OriginalNpcEquipmentContent'
+import {assertOriginalNpcRotationArtActor,readOriginalNpcStandingArtClip,type OriginalNpcRotationArtContent} from './OriginalNpcRotationArtContent'
 
 export const ORIGINAL_FOLLOWER_AI_POLICY='original-hybrid-follower-loyalty-v1:cold-game-clock:near30:unbound-heartbeat:real-follow-main-goal:server-muted'
 export interface OriginalFollowerAiTimer {readonly id:string;readonly lastGameMs:number;readonly nextGameMs:number;readonly callbacks:number}
@@ -22,6 +24,7 @@ export interface AuthorityOriginalFollowerAiOptions {
  readonly player:AuthorityEntity;readonly ais:ReadonlyMap<string,AuthorityAi>
  readonly scripts:AuthorityScripts;readonly resources:AuthorityResources;readonly social:OriginalConversationState
  readonly catalog:OriginalSocialCatalog;readonly followerIds:readonly string[]
+ readonly standingArt?:ReadonlyMap<string,Readonly<{metadata:OriginalNpcEquipmentContent;content:OriginalNpcRotationArtContent}>>
  canRun(id:string):boolean
 }
 interface Actor {
@@ -65,6 +68,7 @@ export default class AuthorityOriginalFollowerAi {
  #options:Readonly<AuthorityOriginalFollowerAiOptions>|null
  #services:readonly(readonly[string,AuthorityAi])[]
  #actors=new Map<string,Actor>()
+ readonly #standingArt=new Map<string,Readonly<{metadata:OriginalNpcEquipmentContent;content:OriginalNpcRotationArtContent}>>()
  #timers:ReadonlyMap<string,OriginalFollowerAiTimer>=new Map()
  #pending:TimerWork|null=null
  #closed=false
@@ -81,7 +85,6 @@ export default class AuthorityOriginalFollowerAi {
   this.#services=Object.freeze(services.map(([id,ai])=>Object.freeze([id,ai]as const)))
   this.#options=Object.freeze({...options,followerIds:ids})
   this.#engine=options.scripts.engine
-  this.identity=createHash('sha256').update(ORIGINAL_FOLLOWER_AI_POLICY).update(options.scripts.contentIdentity).update(JSON.stringify(ids)).digest('hex')
   brand.add(this)
   const bound:AuthorityAi[]=[]
   try {
@@ -101,6 +104,17 @@ export default class AuthorityOriginalFollowerAi {
     timers.set(id,Object.freeze({id,lastGameMs:now,nextGameMs:now+originalNpcAgendaDelay(this.#distance(entity)),callbacks:0}))
    }
    this.#timers=timers;this.#current()
+   if(options.standingArt){
+    check(options.standingArt instanceof Map&&!types.isProxy(options.standingArt),'actual standing ART roster required')
+    for(const [id,asset]of options.standingArt){
+     const row=this.#actor(id)
+     assertOriginalNpcRotationArtActor(asset.content,{manager:options.manager,map:row.entity.map,actor:row.entity,metadata:asset.metadata})
+     check(asset.content.sourcePath===id&&asset.content.sourceAid===0x2b100800&&row.entity.base.prototype===17256,'standing ART requires its actual reviewed Sogg')
+     this.#standingArt.set(id,Object.freeze({metadata:asset.metadata,content:asset.content}))
+    }
+   }
+   this.identity=createHash('sha256').update(ORIGINAL_FOLLOWER_AI_POLICY).update(options.scripts.contentIdentity).update(JSON.stringify(ids))
+    .update(JSON.stringify([...this.#standingArt].map(([id,asset])=>[id,asset.content.identity]).sort(([a],[b])=>a<b?-1:a>b?1:0))).digest('hex')
   }catch(error){for(const ai of bound.reverse())apply(unbindAi,ai,[this]);this.#options=null;this.#closed=true;brand.delete(this);throw error}
  }
  #current():Readonly<AuthorityOriginalFollowerAiOptions>{
@@ -112,6 +126,14 @@ export default class AuthorityOriginalFollowerAi {
  }
  assertAi(ai:AuthorityAi,map:AuthorityMap):void {
   const o=this.#current();check(o.ais.get(map.id!)===ai&&o.maps.get(map.id!)===map&&map.entityManager as unknown===o.manager,'foreign follower AI service')
+ }
+ /** Immutable original ART, not a turn/slot/current-word capability. A later
+  * animation handoff must authenticate its own writer and current pose. */
+ readStandingArt(id:string):Readonly<{identity:string;sourceAid:number;clip:ReturnType<typeof readOriginalNpcStandingArtClip>}>|null {
+  const o=this.#current(),row=this.#actor(id),asset=this.#standingArt.get(id)
+  if(!asset)return null
+  assertOriginalNpcRotationArtActor(asset.content,{manager:o.manager,map:row.entity.map,actor:row.entity,metadata:asset.metadata})
+  return Object.freeze({identity:asset.content.identity,sourceAid:asset.content.sourceAid,clip:readOriginalNpcStandingArtClip(asset.content)})
  }
  assertWorld(manager:Manager,maps:ReadonlyMap<string,AuthorityMap>,ais:ReadonlyMap<string,AuthorityAi>,scripts:AuthorityScripts,
   resources:AuthorityResources,social:OriginalConversationState,player:AuthorityEntity):void {
@@ -231,7 +253,7 @@ export default class AuthorityOriginalFollowerAi {
  dispose():void {
   if(this.#closed)return;check(!this.#pending,'cannot dispose a pending follower transaction')
   for(const [,ai]of this.#services)apply(unbindAi,ai,[this])
-  this.#closed=true;brand.delete(this);this.#actors.clear();this.#timers=new Map();this.#options=null
+  this.#closed=true;brand.delete(this);this.#actors.clear();this.#standingArt.clear();this.#timers=new Map();this.#options=null
  }
 }
 const assertAi=AuthorityOriginalFollowerAi.prototype.assertAi

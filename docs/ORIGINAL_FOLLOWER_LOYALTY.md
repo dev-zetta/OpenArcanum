@@ -52,10 +52,63 @@ consumed effects. Positive adjustments do not re-arm the marker. Failed
 preparation, late application failures and committed undo restore the flags
 and all associated state.
 
-Rules **192** updates development content identity. Enrolled AI maps use
+Rules **193** updates development content identity. Enrolled AI maps use
 version7, including their saved follower timers. World schema89, Native25,
 campaign2 and protocol48 retain their formats. Older content
 identities reject; development save migration is not provided.
+
+## Follower standing-art admission (2026-11-17)
+
+`scripts/import-npc-rotation-art.mts` captures an original NPC's standing
+art independently of its combat animations. It shares the combat importer's
+MOB/PRO, original name/fallback-table and atlas conversion path. The output
+contains `rules/OriginalNpcRotation.json`, raw suppliers and all eight standing
+atlases; it contains no combat declaration. Existing output remains editable:
+identical imports are no-ops and changed imports produce separate candidates.
+
+Run it through the local scratch launcher:
+
+```sh
+node scripts/with-local-tmp.mts node scripts/import-npc-rotation-art.mts \
+  ARCHIVE NATIVE_MOB NATIVE_PRO SOURCE_ACTOR_ID PRIVATE_OUTPUT
+```
+
+The authority captures an explicitly declared recruitable Sogg's immutable
+standing art during the original loader window. `OriginalNpcRotationArtContent`
+checks the genuine Source allocation, effective MOB/PRO fields, original ART,
+palette, converted metadata and all eight decoded atlas images. The follower
+runtime retains that Source-bound content separately from the Native defender
+and movement rosters. `readStandingArt` provides immutable clip data, with
+its identity included in saved timer compatibility. Readers are released after
+capture; content and Source metadata are disposed with the server. Missing
+declarations leave this optional capability unavailable. A foreign actor,
+changed Source binding or disposed owner cannot supply the clip. This admission
+retains its initial-map binding; migrating the future turn writer needs a
+deliberate ownership transfer.
+
+Actual Sogg17256's MOB overrides resolve `CURRENT_AID=0x2b100800` to
+`art/critter/hgm/hgmv1xaa.ART`, SHA256
+`6b4a26b00e2ab2df72a1a50da4337ff0fe4458524f7768f533260e454e9eb921`.
+It has eight rotations, one frame per rotation,6 FPS and zero motion deltas.
+The private23-file import preserves original data. A separate reflinked test
+world adds its four missing raw suppliers and extends the rotation declaration;
+the preexisting converted standing metadata and atlas files match exactly.
+
+The original-data follower replay checks this proof through actual recruitment,
+loyalty changes, committed undo, Run frames, pause and checkpoints. It does not
+enroll Sogg in the Native Actor lane, change its current word, or manufacture a
+combat role. The next requirement remains the exclusive managed-Follow/native
+queued-turn handoff, including persistence after departure, before live
+warning/departure facing, bubbles or audio can be enabled. Headless asset and
+simulation checks do not establish rendered, Wine or audio acceptance.
+
+Verification:145 focused tests pass, including standing-only imports,
+preserved edits and missing/ambiguous suppliers. Six original-data scenarios
+cover the admitted clip, optional no-art behavior, the existing Native defender
+turn and two fresh continuations from the same active-Run checkpoint. All54
+checkpoint sections match between those continuations, excluding `savedAt`.
+The private world retains the same compatibility-heartbeat exclusions and
+authored inn spawn described below; these checks do not broaden campaign scope.
 
 ## Native branch and full agenda limits
 
