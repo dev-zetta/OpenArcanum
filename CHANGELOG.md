@@ -14,6 +14,13 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-17
 
+- Share the original goal53 request sequence between PC dialogue facing and
+  queued NPC turns. Preserve the second main-goal query and return native0
+  when PC turn registration fails. Keep facing asynchronous and retain each
+  actor owner's allocation, rotation and rollback machinery. Rules197 pins
+  this behavior; broader multi-NPC dialogue inputs remain in progress. See
+  [turn request semantics](docs/ORIGINAL_DIALOGUE_AND_PARTY.md#shared-original-turn-requests-2026-11-17).
+
 - Connect original Sogg follower warnings and departure text to live admission,
   attachment-31 overrides, queued facing and the dedicated bubble channel.
   Preserve the original silent audio fields, transactional publication and

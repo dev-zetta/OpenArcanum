@@ -45,9 +45,10 @@ test('actual PC dialogue facing owns queued53, reversible motion and canonical w
         prepareTurn = (draft: any) => world.requestNativeDialoguePlayerTurn(server, owners.native, pc, target, draft)
       let request: any
       const start = pose(); publish(engine.prepareHostDraft((draft: any) => {request = prepareTurn(draft)})); await job()
-      assert.equal(request.registered, true); assert.equal(cells().length, 1)
+      assert.equal(request.nativeReturn, 1); assert.equal(request.status, 'registered'); assert.equal(request.registered, true); assert.equal(cells().length, 1)
+      assert.equal(pose(), start, 'request queues the original goal without replacing the current pose')
       const prefix = digest(), advance = (draft: any) => {api.stageAuthorityOriginalAnimationClock(world, 5, false, draft); api.stepAuthorityOriginalAnimationEvent(world, draft)}
-      publish(engine.prepareHostDraft((draft: any) => {assert.equal(prepareTurn(draft).status, 'blocked-by-main')})); await job(); assert.deepEqual(digest(), prefix)
+      publish(engine.prepareHostDraft((draft: any) => {const blocked = prepareTurn(draft); assert.equal(blocked.status, 'blocked-by-main'); assert.equal(blocked.nativeReturn, 1); assert.equal(blocked.registered, false)})); await job(); assert.deepEqual(digest(), prefix)
       const cancel = (draft: any) => {assert.equal(world.prepareNativeDialoguePlayerInterruption(server, owners.native, pc, draft), 1)}
       const cancelled = engine.prepareHostDraft(cancel); pending.add(cancelled); cancelled.commit(); cancelled.rollback(); pending.delete(cancelled); await job(); assert.deepEqual(digest(), prefix)
       const cancelFault = engine.prepareHostDraft((draft: any) => {cancel(draft); draft.enlist({apply() {throw Error('owned PC turn cancellation failure')}, rollback() {}})})
@@ -64,10 +65,10 @@ test('actual PC dialogue facing owns queued53, reversible motion and canonical w
       for (let i = 0; i < 8 && cells().length; i++) {await server.advanceSimulationAsync(server.scriptTickAt + 50); await job()}
       assert.equal(cells().length, 0); assert.equal(pose(), request.direction); assert.equal(Boolean(server.worldFault), false)
       assert.equal((await server.setPausedAsync({id: 3, type: 'pause'})).ok, true); await job()
-      const atTarget = digest(); publish(engine.prepareHostDraft((draft: any) => {assert.equal(prepareTurn(draft).status, 'at-target')})); await job(); assert.deepEqual(digest(), atTarget)
+      const atTarget = digest(); publish(engine.prepareHostDraft((draft: any) => {const reached = prepareTurn(draft); assert.equal(reached.status, 'at-target'); assert.equal(reached.nativeReturn, 1); assert.equal(reached.registered, false)})); await job(); assert.deepEqual(digest(), atTarget)
       if (output) fs.writeFileSync(output + '-completed.checkpoint.json', JSON.stringify(server.createCheckpoint(), null, 2) + '\n', {flag: 'wx'})
       assert.equal(server.originalConversations.active, null); server.assertHealthyWorld(); assert.equal(diagnostics.length, 0)
-      t.diagnostic(JSON.stringify({start, first, target: request.direction, undoSections: 50, lateFailureSections: 50, pausedSections: 50, atTargetNoMutation: true}))
+      t.diagnostic(JSON.stringify({start, first, target: request.direction, nativeReturn: request.nativeReturn, undoSections: Object.keys(prefix).length, lateFailureSections: Object.keys(prefix).length, pausedSections: Object.keys(paused).length, atTargetNoMutation: true, queuedWithoutPoseWrite: true}))
     } finally {
       for (const tx of pending) tx.rollback()
       try {await server.stop()} finally {console.error = originalError}

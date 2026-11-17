@@ -247,6 +247,7 @@ import {isOriginalNpcCombatArtContent,readOriginalNpcCombatArtClip,validateOrigi
 import type {OriginalNpcEquipmentContent} from './OriginalNpcEquipmentContent'
 import {captureAuthorityAiActivity,readAuthorityAiActivity} from './AuthorityAi'
 import {requestOriginalQueuedTurn,type OriginalQueuedTurnRequestResult,type OriginalRunNativePoint} from './OriginalQueuedRun'
+import {requestOriginalTurn} from './OriginalTurnRequest'
 import {readOriginalActorGoalPriority,findOriginalActorGoalSlot,findOriginalActorCompatibleGoal,findOriginalActorHeader8ZeroGoal,interruptOriginalActorGoalSlots,interruptOriginalActorGoalsOfType,decideOriginalActorGoalInterrupt,type OriginalActorGoalHeader,type OriginalActorGoalSlot} from './OriginalActorGoalSlots'
 import {findOriginalActorDuplicateGoal,findOriginalActorHeader12ZeroGoal} from './OriginalActorGoalRequestQueries'
 import type Entity from '../../shared/entity/Entity'
@@ -1892,22 +1893,29 @@ export default class AuthorityOriginalSpellWorld {
     animationApply(animationAssertDraft,o.scripts.engine,[draft]);animationApply(attackNativeMetadata,this,[native])
     return draft.guard(()=>{
       check(o.realtime===true&&!this.#attackActionAccounting.active&&this.#attackRangedEnvironment.multiplayerFlags===0,'actual realtime offline player rotation mode required')
-      const current=peekAuthorityOriginalCurrentAid(owned.aid,player,draft),source=readOriginalSpellActorState(o.resources,player,draft),target=readOriginalSpellActorState(o.resources,speaker,draft),
-        direction=originalSpellRotationBetween(source.location,target.location),result=(status:string,registered=false)=>animationFreeze({nativeReturn:1 as const,status,direction,registered})
-      if((current>>>11&7)===direction)return result('at-target')
-      const resources=readAuthorityResourceActor(o.resources,player,draft),words=this.sourceActorWords(o.resources,player,draft)
-      if(originalCritterCanAct(player,{guard:body=>draft.guard(body),objectFlags:()=>source.objectFlags,objectType:()=>source.type,critterFlags:()=>words.critterFlags,spellFlags:()=>words.spellFlags,currentHp:()=>resources.hitPoints,currentFatigue:()=>resources.fatiguePoints})===0)return result('inactive')
-      const before=this.#animationWork,q=this.#pcGoalSlots(before,draft)
-      if(findOriginalActorHeader8ZeroGoal(q.slots,q.handle,q.headers))return result('blocked-by-main')
-      const work=this.#animationDraft(draft),query=()=>this.#pcGoalSlots(work,draft)
-      const admitted=interruptOriginalActorGoalSlots(q.handle,2,0,1,{guard:body=>draft.guard(body),slots:()=>query().slots,interrupt:(slot,priority)=>{
-        const current=query(),actual=current.slots.find(row=>row.slot===slot.slot);check(actual&&actual.flags===slot.flags&&actual.currentGoal===slot.currentGoal,'PC turn constructor slot changed')
-        const decision=decideOriginalActorGoalInterrupt(actual,priority,0,work.plan.view().inFlight?.slot??-1,current.headers)
-        check(decision.action==='keep-header8','PC turn constructor requires completed primary interruption');return decision.nativeReturn
-      }})
-      if(admitted===0)return result('interruption-refused')
-      const data=patchOriginalTurnGoalDirection(initializeOriginalActorGoalData(q.handle,53),direction),cell=this.#registerPcAction(work,player,data,draft)
-      return result(cell?'registered':'capacity-refused',!!cell)
+      const source=readOriginalSpellActorState(o.resources,player,draft),target=readOriginalSpellActorState(o.resources,speaker,draft),direction=originalSpellRotationBetween(source.location,target.location)
+      let work:AnimationWork|null=null,registered=false
+      const request=requestOriginalTurn<OriginalInitializedActorGoalData>(player.sourcePath,direction,{guard:body=>draft.guard(body),
+        rotation:()=>peekAuthorityOriginalCurrentAid(owned.aid,player,draft)>>>11&7,
+        admitTurn:()=>{
+          const resources=readAuthorityResourceActor(o.resources,player,draft),words=this.sourceActorWords(o.resources,player,draft)
+          return originalCritterCanAct(player,{guard:body=>draft.guard(body),objectFlags:()=>source.objectFlags,objectType:()=>source.type,critterFlags:()=>words.critterFlags,spellFlags:()=>words.spellFlags,currentHp:()=>resources.hitPoints,currentFatigue:()=>resources.fatiguePoints})
+        },combatMode:()=>0,isActiveActor:()=>{throw Error('Native dialogue PC turn requires its actual realtime mode')},
+        hasHeader8ZeroGoal:()=>{const q=this.#pcGoalSlots(work??this.#animationWork,draft);return Number(!!findOriginalActorHeader8ZeroGoal(q.slots,q.handle,q.headers))},
+        prepareTurn:(_id,requested)=>{
+          const currentWork=this.#animationDraft(draft);work=currentWork
+          const query=()=>this.#pcGoalSlots(currentWork,draft),q=query()
+          const admitted=interruptOriginalActorGoalSlots(q.handle,2,0,1,{guard:body=>draft.guard(body),slots:()=>query().slots,interrupt:(slot,priority)=>{
+            const current=query(),actual=current.slots.find(row=>row.slot===slot.slot);check(actual&&actual.flags===slot.flags&&actual.currentGoal===slot.currentGoal,'PC turn constructor slot changed')
+            const decision=decideOriginalActorGoalInterrupt(actual,priority,0,currentWork.plan.view().inFlight?.slot??-1,current.headers)
+            check(decision.action==='keep-header8','PC turn constructor requires completed primary interruption');return decision.nativeReturn
+          }})
+          return admitted===0?null:patchOriginalTurnGoalDirection(initializeOriginalActorGoalData(q.handle,53),requested)
+        },
+        registerTurn:(_id,data)=>{check(work,'actual preparing PC turn constructor required');registered=!!this.#registerPcAction(work,player,data,draft);return registered?1:0},
+      })
+      const status=request.status==='admission-blocked'?'inactive':request.status==='existing-header8-zero-goal'?'blocked-by-main':request.status==='priority-refused'?'interruption-refused':request.status==='registration-refused'?'capacity-refused':request.status
+      return animationFreeze({nativeReturn:request.nativeReturn,status,direction,registered})
     })
   }
   /**567460's ordered actor preparation, after the opening owner has prepared

@@ -541,3 +541,39 @@ records 372 cases across 28 files and the complete production build. This uses a
 Source variant without the owned Float declaration; combining the two NPC word
 writers remains unsupported. No matched original pixel oracle, real-time
 responsiveness or complete Lukan encounter is claimed here.
+
+
+## Shared original turn requests, 2026-11-17
+
+PC dialogue facing and ordinary queued NPC turns now use the same pure
+[433440 request kernel](../@openarcanum/agate/src/server/authority/OriginalTurnRequest.ts).
+It preserves the supplied original executable sequence: current rotation, active
+actor admission, combat actor identity if reached, main-goal query, goal53
+initialization, a second main-goal query and registration. The second query
+captures the original scratch result; a changed result still reaches
+registration with the initialized direction. No current ART or direction is
+written by this request. Each genuine PC/NPC owner retains its own DATA,
+allocation, event scheduling, rotation callbacks and transaction.
+
+Constructor refusal returns native1. Failed registration returns native0.
+The PC path previously returned1 for both, and omitted the second query. The
+shared kernel fixes those discrepancies. NPC registration and event scheduling
+remain distinct: a failed schedule can retain a registered candidate without
+a due event. Kernel diagnostics are separate from these native return values.
+Synchronous-provider and completed-guard checks reject asynchronous callbacks,
+guard replay, replaced results, swallowed faults and deferred guard invocations.
+
+The retained private Ghidra exports are
+`local-data/research/2026-11-13-native-pc-dialogue-turn/attempt1/exports/00433440.c`
+and the corresponding assembly/raw bytes. The original-data PC witness checks
+a queued request without a pose write, real goal53 rotation, cancellation and
+step undo, late transaction faults, pause and production-clock completion. Its
+checkpoint comparisons cover all54 current state sections except `savedAt`.
+Capacity refusal is verified through the owned request kernel; the original-data
+scene does not deliberately exhaust the real animation registry.
+
+Rules197 identifies this execution change. Protocol49 and checkpoint schema89
+remain unchanged. Broader Source dialogue still requires genuine independent
+multi-NPC inputs and lifecycle owners. The existing Native input-pair guard
+remains enforced; this work does not restore public Talk in older dialogue-only
+Lukan stages or qualify rendered conversations, voiced audio or Wine parity.

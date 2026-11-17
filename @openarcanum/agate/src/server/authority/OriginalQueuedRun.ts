@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {requestOriginalTurn} from './OriginalTurnRequest'
 /** Pure ordinary 434400/423560 queue control. One call performs at most ONE
  * native physical callback or cleanup. It returns immutable candidate state;
  * only a genuine Source owner/common transaction can publish it. No Source,
@@ -237,30 +238,26 @@ export function requestOriginalQueuedMoveNear(input:OriginalQueuedRunState,targe
  * registered/scheduled are separate so a Source owner cannot publish false success. */
 export function requestOriginalQueuedTurn(actorId:string|null,requested:number,animationMs:number,host:OriginalQueuedTurnRequestHost):OriginalQueuedTurnRequestResult {
  return sync(host.guard(()=>{
-  const result=(status:OriginalQueuedTurnRequestStatus,nativeReturn:0|1,registered=false,scheduled=false,state:OriginalQueuedRunState|null=null):OriginalQueuedTurnRequestResult=>Object.freeze({status,nativeReturn,registered,scheduled,state})
-  if(actorId===null)return result('null-actor',0)
-  check(typeof actorId==='string'&&actorId.length>0&&actorId.length<=2048&&!/[\x00-\x1f\x7f]/.test(actorId),'non-NULL actor identity required')
-  const target=direction(requested)
-  if(direction(sync(host.rotation(actorId)))===target)return result('at-target',1)
-  if(!truth(sync(host.admitTurn(actorId))))return result('admission-blocked',1)
-  if(i32(sync(host.combatMode()))!==0){const active=sync(host.isActiveActor(actorId));check(typeof active==='boolean','actual active-actor identity required');if(!active)return result('other-combat-actor',1)}
-  if(truth(sync(host.hasHeader8ZeroGoal(actorId,0))))return result('existing-header8-zero-goal',1)
-  if(!truth(sync(host.interruptPriority(actorId,2,0,1))))return result('priority-refused',1)
-  const turn:OriginalRunFrame={goal:0x35,target:{low:0,high:0},opaque7:-1,blocker:null,rotation:target,word:0xffffffff,originalWord:0xffffffff,runCounter:0}
-  // Native observes423300 a second time; even a changed result takes the same
-  // frame pointer to44D520, so it must not become a new approval/no-op branch.
-  i32(sync(host.hasHeader8ZeroGoal(actorId,1)))
-  time(animationMs)
-  const acquired=sync(host.acquireTurnSlot(actorId))
-  if(acquired===null)return result('registration-refused',0)
-  const s=copy(acquired)
-  check(s.actorId===actorId&&!s.active&&!s.process,'standalone turn requires exact actor inactive slot with no unfinished process')
-  s.active=true;s.flags=1;s.currentState=0;s.frames=[turn];s.path.ownerDepth=-1;s.path.maximumSteps=0
-  s.dueAnimationMs=time(animationMs+5)
-  sync(host.goalAdded(context(s)))
-  const scheduled=truth(sync(host.scheduleTurn(context(s),5)))
-  copy(s)
-  return result(scheduled?'scheduled':'schedule-refused',scheduled?1:0,true,scheduled,freeze(s))
+  let registered=false,scheduled=false,state:OriginalQueuedRunState|null=null
+  const request=requestOriginalTurn<OriginalRunFrame>(actorId,requested,{guard:body=>body(),
+   rotation:id=>host.rotation(id),admitTurn:id=>host.admitTurn(id),combatMode:()=>host.combatMode(),isActiveActor:id=>host.isActiveActor(id),
+   hasHeader8ZeroGoal:(id,capture)=>host.hasHeader8ZeroGoal(id,capture),
+   prepareTurn:(id,target)=>truth(sync(host.interruptPriority(id,2,0,1)))?{goal:0x35,target:{low:0,high:0},opaque7:-1,blocker:null,rotation:target,word:0xffffffff,originalWord:0xffffffff,runCounter:0}:null,
+   registerTurn:(id,turn)=>{
+    time(animationMs)
+    const acquired=sync(host.acquireTurnSlot(id))
+    if(acquired===null)return 0
+    const s=copy(acquired)
+    check(s.actorId===id&&!s.active&&!s.process,'standalone turn requires exact actor inactive slot with no unfinished process')
+    s.active=true;s.flags=1;s.currentState=0;s.frames=[turn];s.path.ownerDepth=-1;s.path.maximumSteps=0
+    s.dueAnimationMs=time(animationMs+5);registered=true
+    sync(host.goalAdded(context(s)))
+    scheduled=truth(sync(host.scheduleTurn(context(s),5)))
+    copy(s);state=freeze(s);return scheduled?1:0
+   },
+  })
+  const status:OriginalQueuedTurnRequestStatus=request.status==='registered'?'scheduled':registered?'schedule-refused':request.status
+  return Object.freeze({status,nativeReturn:request.nativeReturn,registered,scheduled,state})
  }))
 }
 /** Explicit priority6 interruption begins the ordered44E2C0 continuation.
