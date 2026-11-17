@@ -627,3 +627,13 @@ Native conversations retain their real Native roles. Missing speaker artwork,
 active Follow/standalone-walking cleanup, concealment removal, voiced audio,
 rendered desktop checks and campaign coverage remain open; this is not an
 M2/campaign completion claim. See [dialogue lifecycle](ORIGINAL_DIALOGUE_AND_PARTY.md#independent-source-conversation-lifecycle-2026-11-17).
+
+## Follower conversation interruption, 2026-11-17
+
+Rules202 adds transactional cleanup of genuine hybrid Follow requests and
+movement children before Source conversations. It preserves physical offsets
+and uses real queued NPC facing, with one shared AI replacement for cleanup,
+rotation and Party effects. Actual Sogg pending/moving original-data checks
+cover public Talk, rollback and save/restore. Pending portal, other navigation,
+combat/concealment/audio owners, broader speaker support and desktop/Wine
+qualification remain open. See [follower dialogue](ORIGINAL_DIALOGUE_AND_PARTY.md#follower-conversation-interruption-2026-11-17).

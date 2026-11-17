@@ -1605,7 +1605,7 @@ export default class AuthorityOriginalSpellWorld {
     const {options:o,owned}=this.#scope()
     check(listener===o.player&&!this.#dialogueAdmission&&!this.#restore&&!this.#animationRestore&&!this.#nativeAttackRestore&&!this.#transitioning,'actual unreserved Source NPC dialogue admission required')
     animationApply(animationAssertDraft,o.scripts.engine,[draft])
-    return draft.guard(()=>this.#sourceDialogueScope(server,this,speaker,listener,draft,(review,assertNoHybridMain)=>{
+    return draft.guard(()=>this.#sourceDialogueScope(server,this,speaker,listener,draft,(review,prepareHybridInterruption)=>{
       // Preserve the defining Native defender owner when that role exists.
       // Other Source NPCs never borrow its inputs or impersonate its target.
       const pair=this.#sourceAttack
@@ -1643,7 +1643,7 @@ export default class AuthorityOriginalSpellWorld {
           currentHitPoints:id=>{same(id);return state().resources.hitPoints},currentFatigue:id=>{same(id);return state().resources.fatiguePoints},
           aiMode:id=>{same(id);return readOriginalNpcThreatMode({guard:body=>draft.guard(body),intField:(_id,key)=>key===0xda?state().critterFlags:npcFlags()},id)},
           interrupt:(id,priority,secondary,forced)=>{
-            same(id);check(priority===2&&secondary===0&&forced===0,'actual4AD800 priority2/secondary0/forced0 required');assertNoHybridMain()
+            same(id);check(priority===2&&secondary===0&&forced===0,'actual4AD800 priority2/secondary0/forced0 required');prepareHybridInterruption()
             const initial=query()
             if(initial.slots.length===0){draft.enlist({preflightApply:()=>{prefix();check(this.#animationRevision===revision,'empty Source dialogue scheduler prefix changed')},apply(){},rollback(){}});return 1}
             return interruptOriginalActorGoalSlots(initial.handle,priority,secondary,forced,{guard:body=>draft.guard(body),legacyNetworkFlags:()=>this.#attackRangedEnvironment.multiplayerFlags,

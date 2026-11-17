@@ -84,7 +84,7 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
     try{assert.equal(cap.rows[0].currentAid,word);api.assertAuthorityAiPlanningOffsets(cap,server.ai,server.map)}finally{cap.dispose()}
     assert.equal(sogg.visual.getCurrent().rawId,0x2b100800,'imported Visual remains immutable')
     return {word,pose,groundWord:ground?.facts.currentArtId??null}
-  },pump=async()=>{now=Math.max(now,server.scriptTickAt+(['follow','art-replay','turn','turn-replay','speech'].includes(option('MODE')!)?25:250));await server.advanceSimulationAsync(now);await job();server.assertHealthyWorld();assert.equal(server.stopped,false);if(['follow','art-replay','turn','turn-replay','speech'].includes(option('MODE')!)&&(report.artSamples?.length??0)<8&&server.ai.originalCurrentAid(sogg.sourcePath)!==0x2b100800){const sample=art();report.artSamples??=[];if(!report.artSamples.some((row:any)=>row.word===sample.word))report.artSamples.push(sample)}if(++frames%16===0)console.log('runtime frame',frames,server.scripts.clockMs,Math.round(process.memoryUsage().heapUsed/1048576))},
+  },pump=async()=>{now=Math.max(now,server.scriptTickAt+(['follow','art-replay','turn','turn-replay','speech','dialogue-turn-replay'].includes(option('MODE')!)?25:250));await server.advanceSimulationAsync(now);await job();server.assertHealthyWorld();assert.equal(server.stopped,false);if(['follow','art-replay','turn','turn-replay','speech','dialogue-turn-replay'].includes(option('MODE')!)&&(report.artSamples?.length??0)<8&&server.ai.originalCurrentAid(sogg.sourcePath)!==0x2b100800){const sample=art();report.artSamples??=[];if(!report.artSamples.some((row:any)=>row.word===sample.word))report.artSamples.push(sample)}if(++frames%16===0)console.log('runtime frame',frames,server.scripts.clockMs,Math.round(process.memoryUsage().heapUsed/1048576))},
    timer=()=>runtime.snapshotForMap(server.ai,server.map).timers[0],
    commit=(tx:any)=>{pending=tx;tx.commit();pending=null;tx.flushEffects();assert.deepEqual(tx.publicationErrors,[])}
   if(option('INPUT')){
@@ -193,7 +193,19 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
    if(option('FINAL'))fs.writeFileSync(option('FINAL')!,JSON.stringify(server.createCheckpoint())+'\n',{flag:'wx'})
    report.completed=true;return
   }
-  if(option('MODE')==='admission'){
+   if(option('MODE')==='dialogue-turn-replay'){
+    assert.ok(option('INPUT'));assert.equal(nativePc,true);assert.equal(option('STANDING'),'1')
+    const world=server.sourceSpellWorld,goal=()=>server.ai.snapshot().brains.find((b:any)=>b.id===sogg.sourcePath).originalFollow,
+     before=server.ai.originalScreenOffset(sogg.sourcePath)
+    assert.equal(world.followerTurnActive(sogg.sourcePath),true);assert.ok(before.some((n:number)=>n!==0));assert.equal(goal().active,null);assert.equal(goal().pending,null);assert.equal(goal().locomotion.mode,null)
+    const count=Number(option('FRAMES'));assert.ok(Number.isSafeInteger(count)&&count>0&&count<=32)
+    await command('resume');for(let i=0;i<count;i++)await pump();await command('pause');report.continuationFrames=count
+    assert.equal(world.followerTurnActive(sogg.sourcePath),false);assert.deepEqual(server.ai.originalScreenOffset(sogg.sourcePath),before)
+    report.artProjection=art();report.offCenterTurnCompleted=true;report.sections=Object.keys(sections(server.createCheckpoint())).length
+    if(option('FINAL'))fs.writeFileSync(option('FINAL')!,JSON.stringify(server.createCheckpoint())+'\n',{flag:'wx'})
+    report.completed=true;return
+   }
+   if(option('MODE')==='admission'){
    assert.equal(nativePc,true);assert.equal(option('STANDING'),'1');assert.equal(server.options.nativeCombat,undefined)
    const world=server.sourceSpellWorld,pc=server.player,digest=()=>sections(server.createCheckpoint()),
     turns=()=>world.animationSchedulerView().cells.filter((row:any)=>row.lane==='turn'&&row.subject===sogg.sourcePath),
@@ -227,13 +239,14 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
    const ai=server.ais.get(server.map.id),activity=api.captureAuthorityAiActivity(ai,sogg)
    assert.equal(api.readAuthorityAiActivity(activity,ai).originalFollowActive,false)
    assert.equal(api.readAuthorityAiOriginalFollowMainGoal(activity,ai),true)
-   const pendingBefore=digest()
-   assert.throws(()=>engine.prepareHostDraft((d:any)=>{d.random(1,100);try{prepare(d)}catch{report.caughtPendingMain=true}}),/active hybrid-goal cleanup owner/)
-   await job();assert.equal(report.caughtPendingMain,true);assert.deepEqual(digest(),pendingBefore);report.pendingFollowNotTreatedAsEmpty=true
+    const pendingBefore=digest(),pendingCancel=engine.prepareHostDraft((d:any)=>assert.equal(prepare(d),0))
+    pending=pendingCancel;pendingCancel.commit();assert.equal(api.readAuthorityAiOriginalFollowMainGoal(api.captureAuthorityAiActivity(ai,sogg),ai),false);pendingCancel.rollback();pending=null
+    await job();assert.deepEqual(digest(),pendingBefore);report.pendingFollowCleanupUndo=Object.keys(pendingBefore).length
    const other=[...server.world.entityManager.entities.values()].find((actor:any)=>actor.base.type==='Npc'&&actor.base.prototype===17190)
    assert.ok(other);commit(engine.prepareHostDraft((d:any)=>assert.equal(api.prepareAuthoritySourceDialogueNpcAdmission(world,server,other,pc,d),0)));await job();assert.deepEqual(digest(),pendingBefore);report.independentSecondNpc=true
    const saved=server.createCheckpoint();server.applyCheckpoint(server.validateCheckpoint(saved));await job();assert.deepEqual(digest(),pendingBefore)
-   assert.throws(()=>engine.prepareHostDraft((d:any)=>prepare(d)),/active hybrid-goal cleanup owner/);await job();assert.deepEqual(digest(),pendingBefore);report.pendingMainRestore=true
+    commit(engine.prepareHostDraft((d:any)=>assert.equal(prepare(d),0)));await job()
+    assert.equal(api.readAuthorityAiOriginalFollowMainGoal(api.captureAuthorityAiActivity(ai,sogg),ai),false);report.restoredPendingMainInterrupted=true
    assert.equal(server.originalConversations.active,null);report.nativePcDialogueClaim=false;report.sections=Object.keys(pendingBefore).length;report.completed=true;return
   }
   const turnMode=['turn','turn-replay'].includes(option('MODE')!)

@@ -5,7 +5,7 @@ import Manager,{type EntityAllocationLease} from '../../shared/entity/Manager'
 import Entity from '../../shared/entity/Entity'
 import ScriptEngine,{assertScriptFinalizingDraft,type PreparedScriptTransaction} from '../../shared/scripting/ScriptEngine'
 import type {PreparedScriptParticipant,ScriptTransactionDraft} from '../../shared/scripting/ScriptApi'
-import AuthorityAi,{type PreparedOriginalFollowerAiRequest} from './AuthorityAi'
+import AuthorityAi,{readOriginalFollowerDialogueInterruption,type PreparedOriginalFollowerAiRequest} from './AuthorityAi'
 import AuthorityScripts from './AuthorityScripts'
 import AuthorityResources,{readAuthorityResourceActor} from './AuthorityResources'
 import OriginalConversationState from './OriginalConversationState'
@@ -152,21 +152,22 @@ export default class AuthorityOriginalFollowerAi {
   for(const id of this.#standingArt.keys())readTurnFactory(server,world,this,id)
   this.#turnWorld=new WeakRef(world);this.#turnServer=new WeakRef(server)
  }
- readTurnActor(world:AuthorityOriginalSpellWorld,id:string,draft?:ScriptTransactionDraft){
+  readTurnActor(world:AuthorityOriginalSpellWorld,id:string,draft?:ScriptTransactionDraft,phase:'live'|'finalizing'='live'){
   const o=this.#current(),server=this.#turnServer?.deref(),bound=this.#turnWorld?.deref()
   check(server&&bound===world,'unbound or foreign follower turn world')
-  const factory=readTurnFactory(server,world,this,id,draft),row=this.#actor(id),actor=row.entity,ai=o.ais.get(actor.map.id!)
+   const factory=readTurnFactory(server,world,this,id,draft,phase),row=this.#actor(id),actor=row.entity,ai=o.ais.get(actor.map.id!)
   check(ai&&factory.actor===actor&&factory.metadata===this.#standingArt.get(id)?.metadata&&factory.content===this.#standingArt.get(id)?.content,'follower turn actor or content changed')
-   const view=apply(readAi,ai,[this,id])as ReturnType<AuthorityAi['readOriginalFollowerRuntime']>,state=readOriginalSourceActorState(o.resources,actor,draft),life=state.resources,
-   word=apply(aiAid,ai,[id])as number|null,offset=apply(aiOffset,ai,[id])as readonly[number,number]|null
+    const view=apply(readAi,ai,[this,id])as ReturnType<AuthorityAi['readOriginalFollowerRuntime']>,state=readOriginalSourceActorState(o.resources,actor,phase==='live'?draft:undefined),life=state.resources,
+    cleanup=factory.interruption?readOriginalFollowerDialogueInterruption(factory.interruption,ai,id):null,
+    word=cleanup?.word??apply(aiAid,ai,[id])as number|null,offset=cleanup?.offset??apply(aiOffset,ai,[id])as readonly[number,number]|null,mainGoal=cleanup?.mainGoal??view.mainGoal
   check(word!==null&&offset&&life.profile==='original-npc82-71','actual follower pose/resources required')
    const {spellFlags,critterFlags,critterFlags2,objectFlags}=state
   check(spellFlags===0&&(critterFlags&0x40000)===0,'follower turn spell/combat intent is unsupported')
-  const nativeCanAct=originalCritterCanAct(actor,{guard:body=>draft?draft.guard(body):body(),objectFlags:()=>objectFlags,objectType:()=>16,
+   const nativeCanAct=originalCritterCanAct(actor,{guard:body=>draft&&phase==='live'?draft.guard(body):body(),objectFlags:()=>objectFlags,objectType:()=>16,
    critterFlags:()=>critterFlags,spellFlags:()=>spellFlags,currentHp:()=>life.hitPoints,currentFatigue:()=>life.fatiguePoints})
-  const canTurn=!view.mainGoal&&offset.every(n=>n===0)&&(word>>>6&31)===0&&(word>>>14&31)===0&&nativeCanAct!==0&&
+   const canTurn=!mainGoal&&(word>>>6&31)===0&&(word>>>14&31)===0&&nativeCanAct!==0&&
    !actor.base.flags.hasAny(['Inventory','DontDraw'])
-  return Object.freeze({server,actor,content:factory.content,metadata:factory.metadata,word,offset:Object.freeze([...offset])as readonly[number,number],mainGoal:view.mainGoal,
+   return Object.freeze({server,actor,content:factory.content,metadata:factory.metadata,word,offset:Object.freeze([...offset])as readonly[number,number],mainGoal,
    facts:Object.freeze({type:16,objectFlags,spellFlags,critterFlags,critterFlags2,combatMode:0,activeActor:true,rotationMode:0,canAct:nativeCanAct!==0,canTurn})})
  }
  bindSpeech(server:AuthorityServer,host:AuthorityOriginalFloatingSpeech):void {
@@ -193,8 +194,8 @@ export default class AuthorityOriginalFollowerAi {
   const factory=readTurnFactory(server,world,this,id,draft,'finalizing')
   // The actual callback is over. Its closed frame tape authorizes composition;
   // do not reopen the revoked ScriptDraft as a live Source-input reader.
-  const before=this.readTurnActor(world,id),ai=o.ais.get(before.actor.map.id!)!
-  check(before.facts.canTurn,'queued follower rotation requires an available centered idle actor')
+   const before=this.readTurnActor(world,id,draft,'finalizing'),ai=o.ais.get(before.actor.map.id!)!
+   check(before.facts.canTurn,'queued follower rotation requires an available idle actor')
   // A retained queue cell may need Party coherence without a setter this
   // frame (notably the initial five-unit delay). Standalone unchanged cells
   // do not create another AI write or revision.
@@ -203,7 +204,7 @@ export default class AuthorityOriginalFollowerAi {
   check(!this.#rotationClaim,'follower rotation preparation is nonreentrant')
   let candidate:ReturnType<AuthorityAi['prepareOriginalFollowerRotation']>
   this.#rotationClaim=Object.freeze({ai,id,before:before.word,after:word})
-  try{candidate=apply(aiRotation,ai,[this,id,before.word,word])as typeof candidate}finally{this.#rotationClaim=null}
+   try{candidate=apply(aiRotation,ai,[this,id,before.word,word,factory.interruption])as typeof candidate}finally{this.#rotationClaim=null}
   try{return composeTurnPose(server,world,this,id,word,draft,candidate)}
   catch(error){candidate.discard();throw error}
  }

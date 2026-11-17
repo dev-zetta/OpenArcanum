@@ -43,7 +43,7 @@ import StreamZip from 'node-stream-zip'
 import DoorInteractions from './DoorInteractions'
 import AuthorityCompanions from './AuthorityCompanions'
 import { COMPANION_ORDERS, type CompanionOrderName } from '../../shared/ai/Companion'
-import AuthorityAi, { captureAuthorityAiActivity, readAuthorityAiActivity, readAuthorityAiOriginalFollowMainGoal, reviewItemAiRegistry, reviewContainerAiRegistry, reviewProjectileAiRegistry, reviewBloodAiRegistry, type AiRestoreMetadata, type PreparedWorldAiRestore, type PreparedOriginalFollowerRotation, type ManagedNpcPlacement } from './AuthorityAi'
+import AuthorityAi, { captureAuthorityAiActivity, readAuthorityAiActivity, readAuthorityAiOriginalFollowMainGoal, readOriginalFollowerDialogueInterruption, reviewItemAiRegistry, reviewContainerAiRegistry, reviewProjectileAiRegistry, reviewBloodAiRegistry, type AiRestoreMetadata, type PreparedWorldAiRestore, type PreparedOriginalFollowerRotation, type OriginalFollowerDialogueInterruption, type ManagedNpcPlacement } from './AuthorityAi'
 import {readAuthorityOriginalSourceDialogueOwners} from './AuthorityOriginalSpellWorld'
 import { isAuthorityTileOpaque } from './AuthorityPerception'
 import {hasTileLineOfSight} from '../../shared/ai/LineOfSight'
@@ -482,7 +482,7 @@ interface CheckpointCandidate {blood?:PreparedBloodBirthRestore;bloodResources?:
 interface NativeCombatCheckpoint {readonly image:OriginalNativeCombatCheckpoint;readonly budget:OriginalNpcPlanningBudgetImage}
 interface NativeCombatRuntime {readonly world:AuthorityOriginalSpellWorld;readonly actor:AuthorityEntity;readonly inputs:AuthorityOriginalSourceAttackInputs;readonly native:AuthorityOriginalAttackNative;readonly motion:OriginalSourceAttackMotionContent}
 interface CheckpointCandidate { npcHealing?:PreparedAuthoritySpatialMoves; originalNpcAgenda?:PreparedAuthorityOriginalNpcAgendaRestore; townmaps?: PreparedScriptParticipant; critterTerrain: PreparedScriptParticipant; sectorScripts?: PreparedScriptParticipant; tileScripts?: PreparedScriptParticipant; groundOrder?: ReturnType<OwnedGroundOrder['prepareRestore']>; campaign?: PreparedScriptParticipant; calendar?: PreparedOriginalCalendar; registration?: ReturnType<Manager['prepareStagedEntities']>; npcBirths?: PreparedNpcBirthWorld; npcResources?: PreparedNpcBirthResources; containerBirths?: PreparedContainerBirthRestore; containerResources?: PreparedContainerBirthRestoreResources; itemBirths?: PreparedItemBirthRestore; itemResources?: PreparedItemBirthRestoreResources; sectors: AuthoritySectorPlacement; social: readonly PreparedScriptParticipant[]; conversations?: PreparedScriptParticipant; map: AuthorityMap; worldAi: PreparedWorldAiRestore; location: Location; doors: Map<string, boolean>; ownership: Transaction; gold?: ReturnType<AuthorityGold['prepareRestore']>; quests: Transaction; progression: Transaction; equipment: Transaction; combat: ReturnType<AuthorityCombat['prepareRestore']>; scripts: PreparedAuthorityRestore }
-interface PartyAiDraft { party: PartySnapshot; orders: readonly OriginalFollowerOrder[]; relocations: readonly ManagedNpcPlacement[]; rotations: readonly PreparedOriginalFollowerRotation[]; prepared?: PreparedWorldAiRestore }
+interface PartyAiDraft { party: PartySnapshot; orders: readonly OriginalFollowerOrder[]; relocations: readonly ManagedNpcPlacement[]; rotations: readonly PreparedOriginalFollowerRotation[]; interruptions:readonly OriginalFollowerDialogueInterruption[]; interruptedIds:ReadonlySet<string>; socialPrepared:boolean; prepared?: PreparedWorldAiRestore }
 type CheckpointErrorCode = keyof typeof CHECKPOINT_ERRORS
 
 function checkpointError(code: CheckpointErrorCode, cause?: unknown) {
@@ -3627,8 +3627,9 @@ export class AuthorityServer {
     return Object.freeze({...o,host:this.#floatingSpeech})
   }
   /** Read-only Source role factory. It cannot mint a combat defender, page or
-   * pose writer. The World operation retains its own transaction and goals. */
-  withSourceDialogueNpc<T>(world:AuthorityOriginalSpellWorld,speaker:AuthorityEntity,listener:AuthorityEntity,draft:ScriptTransactionDraft,body:(review:()=>void,assertNoHybridMain:()=>void)=>T):T {
+   * pose writer. Follow cleanup is staged through its actual AI owner and
+   * shares the final Party replacement; it never mutates a live brain here. */
+  withSourceDialogueNpc<T>(world:AuthorityOriginalSpellWorld,speaker:AuthorityEntity,listener:AuthorityEntity,draft:ScriptTransactionDraft,body:(review:()=>void,prepareHybridInterruption:()=>void)=>T):T {
     // Private access authenticates the receiver before any supplied property.
     if(this.#sourceDialogueReading)throw Error('Source dialogue input is nonreentrant')
     this.#sourceDialogueReading=true
@@ -3651,15 +3652,28 @@ export class AuthorityServer {
         const now=readAuthorityOriginalSourceDialogueOwners(world)
         for(const key of ['manager','map','player','scripts','resources','references','social','catalog'] as const)if(now[key]!==o[key])throw Error('Source dialogue World tuple changed')
       },review=()=>{if(!open||!this.#sourceDialogueReading)throw Error('Source dialogue input scope expired');prefix();Reflect.apply(sourceDialogueInputAssertDraft,o.scripts.engine,[draft])},
-      assertNoHybridMain=()=>{
+      prepareHybridInterruption=()=>{
         review()
         const ai=sourceAttackFactoryApply(npcPlanningMapGet,ais,[mapId]) as AuthorityAi|undefined
         if(!ai)throw Error('Source dialogue requires its current-map AI owner')
         const receipt=captureAuthorityAiActivity(ai,speaker),activity=readAuthorityAiActivity(receipt,ai)
-        if(readAuthorityAiOriginalFollowMainGoal(receipt,ai)||activity.movement||activity.pendingDoor||activity.combatTargetId||activity.fault)throw Error('Source dialogue interruption requires the defining active hybrid-goal cleanup owner')
+        if(activity.movement||activity.pendingDoor||activity.combatTargetId||activity.fault)throw Error('Source dialogue interruption requires the defining active hybrid-goal cleanup owner')
+        if(readAuthorityAiOriginalFollowMainGoal(receipt,ai)&&!this.partyDrafts.get(draft)?.interruptedIds.has(speaker.sourcePath)){
+          const owner=this.#followerAi
+          if(!owner)throw Error('Source dialogue interruption requires its actual Follow runtime')
+          assertAuthorityOriginalFollowerAiWorld(owner,o.manager,this.maps,ais,o.scripts,o.resources,o.social,o.player)
+          const cap=Reflect.apply(followerDialoguePrepare,ai,[owner,speaker.sourcePath])as OriginalFollowerDialogueInterruption
+          const state=this.partyDrafts.get(draft)
+          if(state){state.interruptions=Object.freeze([...state.interruptions,cap]);state.interruptedIds=new Set([...state.interruptedIds,speaker.sourcePath])}
+          else{
+            const created:PartyAiDraft={party:this.originalSocial!.party.snapshot(),orders:[],relocations:[],rotations:[],interruptions:Object.freeze([cap]),interruptedIds:new Set([speaker.sourcePath]),socialPrepared:false}
+            this.partyDrafts.set(draft,created)
+            draft.enlist({apply(){if(!created.prepared)throw Error('Follow dialogue draft was not sealed');created.prepared.apply()},rollback(){created.prepared?.rollback()}})
+          }
+        }
         review();readAuthorityAiActivity(receipt,ai)
       }
-      const result=draft.guard(()=>{review();const result=body(review,assertNoHybridMain)
+      const result=draft.guard(()=>{review();const result=body(review,prepareHybridInterruption)
         if(result&&(typeof result==='object'||typeof result==='function')&&typeof Reflect.get(result as object,'then')==='function'){void Promise.resolve(result).catch(()=>{});throw Error('Source dialogue input body must finish synchronously')}
         review();return result})
       draft.enlist({preflightApply:prefix,apply(){},rollback:dispose,publish:dispose,discard:dispose});enlisted=true;return result
@@ -3671,7 +3685,11 @@ export class AuthorityServer {
     const asset=this.#followerStandingArt.get(id),found=authorityEntities(this.map).filter(actor=>actor.sourcePath===id)
     if(!asset||found.length!==1||found[0]!.base.prototype!==17256)throw Error('Follower turn lost its actual Source actor/art')
     assertAuthorityOriginalFollowerAiWorld(owner,this.world.entityManager as unknown as Manager,this.maps,this.ais,this.scripts,this.resources,this.originalSocial!,this.player)
-    return Object.freeze({...asset,actor:found[0]!,ai:this.ais.get(this.map.id!)!,partyPending:!!draft&&this.partyDrafts.has(draft)})
+    const ai=this.ais.get(this.map.id!)!,state=draft?this.partyDrafts.get(draft):undefined,
+      interruption=state?.interruptedIds.has(id)?state.interruptions[[...state.interruptedIds].indexOf(id)]:undefined
+    if(state?.interruptedIds.has(id)&&!interruption)throw Error('Follower dialogue cleanup prefix expired')
+    if(interruption)readOriginalFollowerDialogueInterruption(interruption,ai,id)
+    return Object.freeze({...asset,actor:found[0]!,ai,partyPending:!!state,interruption})
   }
   /** The sealed native tape and Party share one final AI replacement. The
    * standalone rotation receipt is an opaque, claim-authenticated input; it
@@ -3682,7 +3700,7 @@ export class AuthorityServer {
     if(!state)return rotation
     if(!state.prepared)throw Error('Compound follower Party candidate was not sealed')
     const rotations=Object.freeze([...state.rotations,rotation]),
-      prepared=AuthorityAi.prepareWorldFollowers(this.ais,state.party,this.scripts.clockMs,state.relocations,state.orders,rotations),
+      prepared=AuthorityAi.prepareWorldFollowers(this.ais,state.party,this.scripts.clockMs,state.relocations,state.orders,rotations,state.interruptions),
       pose=prepared.byMap.get(factory.actor.map.id!)?.originalPoses?.get(id)
     if(!pose||pose.mainGoal||pose.currentAid!==word)throw Error('Compound follower turn lost its final idle AI pose')
     // Facing cannot alter the already sealed movement tape. Compare only
@@ -6129,8 +6147,9 @@ export class AuthorityServer {
     return prepared.result === 0 ? 'allow' : 'deny'
   }
   private preparePartyDraft(party: PartySnapshot, draft: ScriptTransactionDraft, orders: readonly OriginalFollowerOrder[] = []): readonly PreparedScriptParticipant[] {
-    if (this.partyDrafts.has(draft)) throw new Error('Party effects already prepared in this draft')
-    const state: PartyAiDraft = { party: structuredClone(party), orders: structuredClone(orders), relocations: [], rotations: [] }
+    const previous=this.partyDrafts.get(draft)
+    if(previous){if(previous.socialPrepared)throw new Error('Party effects already prepared in this draft');previous.party=structuredClone(party);previous.orders=structuredClone(orders);previous.socialPrepared=true;return []}
+    const state: PartyAiDraft = { party: structuredClone(party), orders: structuredClone(orders), relocations: [], rotations: [],interruptions:[],interruptedIds:new Set(),socialPrepared:true }
     this.partyDrafts.set(draft, state)
     return [{ apply() { if (!state.prepared) throw new Error('Party AI draft was not sealed'); state.prepared.apply() },
       rollback() { state.prepared?.rollback() } }]
@@ -6139,7 +6158,7 @@ export class AuthorityServer {
     const state = this.partyDrafts.get(draft)
     if (state && this.gold?.hasPendingRegistrations(draft)) throw Object.assign(new Error('Gold creation and party AI changes in one draft require a coordinated registration policy'), { code: 'UNSUPPORTED_OPERATION' })
     if (state) {
-      state.prepared = AuthorityAi.prepareWorldFollowers(this.ais, state.party, this.scripts.clockMs, state.relocations, state.orders)
+      state.prepared = AuthorityAi.prepareWorldFollowers(this.ais, state.party, this.scripts.clockMs, state.relocations, state.orders,[],state.interruptions)
       this.appendSpatialMoves(draft, state.prepared.movementOperations)
     }
   }
@@ -9148,7 +9167,7 @@ export class AuthorityServer {
           if(!word||word.contentIdentity!==asset.content.identity||asset.actor.map!==candidateMap)throw new Error('Saved actor pose lost its declared Source content')
           if(asset.kind==='follower'){
             const candidate=worldAi.byMap.get(candidateMap.id!),pose=candidate?.originalPoses?.get(asset.actor.sourcePath),offset=candidate?.screenOffsets?.get(asset.actor.sourcePath)
-            if(!pose||!offset||active.has(asset.actor.sourcePath)&&(pose.mainGoal||pose.currentAid!==word.currentAid||offset.some(n=>n!==0)))throw Error('Saved follower turn conflicts with its authoritative AI pose')
+            if(!pose||!offset||active.has(asset.actor.sourcePath)&&(pose.mainGoal||pose.currentAid!==word.currentAid))throw Error('Saved follower turn conflicts with its authoritative AI pose')
             continue // The validated AI candidate owns this pose, not the queue's idle-word cache.
           }
           // This owner changes words and offsets only. An unmanaged stationary
@@ -10881,4 +10900,5 @@ export function readAuthorityNpcDirectPhysicalExpected(server:AuthorityServer,co
 const pcUnconsciousRestoreRequest=AuthorityServer.prototype.nativePcUnconsciousResourceRestore
 export function readAuthorityServerPcUnconsciousResourceRestore(server:AuthorityServer,...args:Parameters<AuthorityServer['nativePcUnconsciousResourceRestore']>):OriginalNativeCombatCheckpoint{return sourceAttackFactoryApply(pcUnconsciousRestoreRequest,server,args)}
 const followerAiOwnerRead=AuthorityServer.prototype.readOriginalFollowerAiOwner
+const followerDialoguePrepare=AuthorityAi.prototype.prepareOriginalFollowerDialogueInterruption
 export function readAuthorityOriginalFollowerAiOwner(server:AuthorityServer):AuthorityOriginalFollowerAi|null {return Reflect.apply(followerAiOwnerRead,server,[])}

@@ -744,3 +744,36 @@ pose owner and post-recruitment restore compare all54 saved state sections.
 No Native combat image is supplied. Rendered desktop conversations, voiced
 audio, original Wine comparison and broader stage/campaign qualification
 remain separate gates. Rules201 pins this change; schema89/protocol49 remain.
+
+## Follower conversation interruption, 2026-11-17
+
+Original Source conversation admission now stages cleanup of the actual hybrid
+Follow owner, including pending Spread Out requests and moving children. It
+authenticates the runtime, actor allocation and current AI activity; a copied
+receipt cannot authorize cleanup. Patrol, combat, pending-door and fault states
+still require their defining owners. No native common slot is fabricated for
+the modern hybrid Follow implementation. Original4AD800 still requests
+priority2/secondary0/forced0 before the remaining physical goal checks.
+
+The reviewed Follow header has priority2 and header8 zero. Movement cleanup
+430F20 restores Stand/frame0 without changing the physical offset. The hybrid
+cleanup therefore discards its accepted request/path/child but retains the
+last committed position, offset and facing. Subsequent goal53 facing uses the
+actual queued-turn owner at that offset; it does not snap the NPC to tile
+center. AI remains the follower pose writer. Saved active turns must agree
+with the genuine validated AI word and placement candidate.
+
+Cleanup, queued facing and any same-draft Party transition are folded into one
+final AI replacement. Preparing a conversation does not mutate a live brain.
+Failure or committed undo restores the original pending/moving work together
+with the rest of the transaction. Original Social flags and loyalty timers
+remain under their existing owners.
+
+The opt-in Source conversation replay additionally exercises pending Spread
+Out and real moving Sogg frames, public Talk, actual queued facing, same-draft
+Wait/Party composition, stale/copied/foreign cleanup receipts, rollback and
+active-turn save/restore. A fresh-process replay loads the off-center turn and
+checks its continued result against the original host. Private reports retain the original physical offsets
+and compare all54 checkpoint sections. Rendered/Wine fidelity, complete native
+Follow scheduling, pending portal cleanup and full campaign AI remain open.
+Rules202 identifies the change; schema89, AI7 and protocol49 retain formats.

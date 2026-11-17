@@ -11,8 +11,9 @@ const sections=(v:any)=>Object.fromEntries(Object.keys(v).filter(k=>k!=='savedAt
 async function bounded<T>(operation:Promise<T>):Promise<T>{let timer:ReturnType<typeof setTimeout>|undefined;try{return await Promise.race([operation,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('Source dialogue delivery timed out')),10000)})])}finally{clearTimeout(timer)}}
 test('independent Source Sogg conversation uses real owners, private UI, production turns and original recruitment',
  {skip:process.env.OPENARCANUM_SOURCE_CONVERSATION!=='1',timeout:270000},async t=>{
+ let now=performance.now();t.mock.method(performance,'now',()=>now)
  const root=path.resolve(__dirname,'../../..'),data=process.env.OPENARCANUM_SOURCE_CONVERSATION_DATA;assert.ok(data,'Provide the original Source follower scene')
- const {build}=await import('esbuild'),built=await build({stdin:{contents:"export {createAuthorityServer} from './server/authority/AuthorityServer';export {default as AuthorityClient} from './client/network/AuthorityClient';export {default as ConversationSession} from './client/ConversationSession';export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol'",resolveDir:path.join(root,'@openarcanum/agate/src'),sourcefile:'source-conversation-tests.ts'},bundle:true,write:false,platform:'node',format:'cjs',target:'node24',external:['electron','workerpool'],loader:{'.glsl':'text'}})
+ const {build}=await import('esbuild'),built=await build({stdin:{contents:"export {createAuthorityServer,readAuthorityOriginalFollowerAiOwner} from './server/authority/AuthorityServer';export {readOriginalFollowerDialogueInterruption} from './server/authority/AuthorityAi';export {default as AuthorityClient} from './client/network/AuthorityClient';export {default as ConversationSession} from './client/ConversationSession';export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol'",resolveDir:path.join(root,'@openarcanum/agate/src'),sourcefile:'source-conversation-tests.ts'},bundle:true,write:false,platform:'node',format:'cjs',target:'node24',external:['electron','workerpool'],loader:{'.glsl':'text'}})
  const mod=new Module(__filename+'.bundle.cjs',module) as any;mod.filename=__filename+'.bundle.cjs';mod.paths=module.paths;mod._compile(built.outputFiles[0].text,mod.filename)
  const api=mod.exports as any,server=api.createAuthorityServer({dataPath:path.resolve(data),mapId:'Arcanum1-024-fixed',port:0,tickMs:1000,allowPause:true,soundDirectory:path.join(root,'local-data/sound-schemes-v2'),pcMotion:{profile:'selected-source-pc16086-private-walk-v1'}}),
   pending=new Set<any>(),clients:any[]=[],diagnostics:string[]=[],oldError=console.error,report:any={completed:false,scope:'Actual original Sogg1644 Dialog9 and original DLG recruitment; independent Source player/NPC owners with actual client sockets and ConversationSession presentation adapter. Not desktop, Wine, voiced audio or campaign acceptance.'}
@@ -41,7 +42,7 @@ test('independent Source Sogg conversation uses real owners, private UI, product
   const seed=engine.prepareHostDraft((d:any)=>{const word=server.ai.originalCurrentAid(targetId);assert.equal(world.requestActorAnimationTurn(targetId,((word>>>11&7)+2)&7,d).registered,true)})
   pending.add(seed);seed.commit();seed.flushEffects();pending.delete(seed);assert.deepEqual(seed.publicationErrors,[])
   assert.equal((await owner.client.resume('0')).ok,true)
-  for(let i=0;world.followerTurnActive(targetId)&&i<8;i++){await server.advanceSimulationAsync(server.scriptTickAt+25);await job();server.assertHealthyWorld()}
+  for(let i=0;world.followerTurnActive(targetId)&&i<8;i++){now=Math.max(now,server.scriptTickAt+25);await server.advanceSimulationAsync(now);await job();server.assertHealthyWorld()}
   assert.equal(world.followerTurnActive(targetId),false);assert.equal((await owner.client.pause('0')).ok,true);await job();report.realSpeakerTurnSetup=true
   const digest=()=>sections(server.createCheckpoint()),before=digest(),openingSave=server.createCheckpoint(),prepare=()=>engine.prepare({scriptId:'arcanum:1644',attachmentId:targetId+'#9',attachmentPoint:9,entryLine:0,triggererId:pc.id,attacheeId:targetId,playerId:pc.id})
   const openingFault=engine.prepareHostDraft((d:any)=>{d.invoke({scriptId:'arcanum:1644',attachmentId:targetId+'#9',attachmentPoint:9,entryLine:0,triggererId:pc.id,attacheeId:targetId,playerId:pc.id});d.enlist({apply(){throw Error('owned Source opening late fault')},rollback(){}})})
@@ -55,7 +56,7 @@ test('independent Source Sogg conversation uses real owners, private UI, product
   owner=await connect();await job();assert.equal(disconnects,1)
   ui={stopped:false,ready:true,player:{id:pc.id},authority:owner.client,authorityState:owner.client.snapshot,conversationState:null,characterState:null,journalState:null,conversationRequest:null,characterRequest:null,journalRequest:null,
    events:{emit(){}},clearContainerInspection(){},invalidateConversation(){dialogue.invalidate()},getCharacterSession:()=>({apply:()=>null}),
-   async useTarget(id:string){const result=await owner.client.use(pc.id,id);assert.equal(result.ok,true,JSON.stringify(result));for(let i=0;server.movement&&i<96;i++){await server.advanceSimulationAsync(server.scriptTickAt+25);await job()}assert.equal(server.movement,null)},
+   async useTarget(id:string){const result=await owner.client.use(pc.id,id);assert.equal(result.ok,true,JSON.stringify(result));for(let i=0;server.movement&&i<96;i++){now=Math.max(now,server.scriptTickAt+25);await server.advanceSimulationAsync(now);await job()}assert.equal(server.movement,null)},
    assertAuthorityCommandReady(){if(ui.stopped||!ui.ready||ui.conversationRequest)throw Error('Source presentation adapter unavailable')},
   }
   dialogue=new api.ConversationSession(ui);dialogue.observe(ui.authorityState,ui.authorityState.actors.find((a:any)=>a.id===pc.id))
@@ -71,17 +72,58 @@ test('independent Source Sogg conversation uses real owners, private UI, product
   const cells=world.animationSchedulerView().cells;report.openingTurnLanes=cells.filter((c:any)=>c.lane==='pc-turn'||c.subject===targetId&&c.lane==='turn').map((c:any)=>c.lane)
   assert.ok(report.openingTurnLanes.includes('pc-turn'));assert.ok(report.openingTurnLanes.includes('turn'))
   const firstRevision=first.revision,conversationId=first.conversationId
-  await server.advanceSimulationAsync(server.scriptTickAt+25);await job();await new Promise(resolve=>setTimeout(resolve,10));server.assertHealthyWorld();assert.equal(ui.conversationState.status,'ready')
+  now=Math.max(now,server.scriptTickAt+25);await server.advanceSimulationAsync(now);await job();await new Promise(resolve=>setTimeout(resolve,10));server.assertHealthyWorld();assert.equal(ui.conversationState.status,'ready')
   await assert.rejects(owner.client.reply(pc.id,targetId,conversationId,'2',firstRevision),{code:'STALE_REVISION'});report.staleReplyRejected=true
   report.nodes=[]
   for(const [optionId,node]of [['2','27'],['29','41'],['43','60'],['61','73'],['74',null]]){
    assert.ok(ui.conversationState.options.some((o:any)=>o.id===optionId));const next=await dialogue.reply(optionId)
-   if(node===null)assert.equal(next.status,'closed');else{assert.equal(next.status,'ready');assert.equal(next.nodeId,node);await server.advanceSimulationAsync(server.scriptTickAt+25);await job();await new Promise(resolve=>setTimeout(resolve,10));server.assertHealthyWorld()}
+   if(node===null)assert.equal(next.status,'closed');else{assert.equal(next.status,'ready');assert.equal(next.nodeId,node);now=Math.max(now,server.scriptTickAt+25);await server.advanceSimulationAsync(now);await job();await new Promise(resolve=>setTimeout(resolve,10));server.assertHealthyWorld()}
    report.nodes.push(next.nodeId??null)
   }
   assert.equal(server.originalSocial.leaderId(targetId),'0');assert.equal(server.originalConversations.active,null);assert.equal(observerPages.length,0);report.originalRecruitment=true;report.realConversationSession=true
-  for(let i=0;i<6;i++){await server.advanceSimulationAsync(server.scriptTickAt+25);await job();server.assertHealthyWorld()}
+  for(let i=0;i<6;i++){now=Math.max(now,server.scriptTickAt+25);await server.advanceSimulationAsync(now);await job();server.assertHealthyWorld()}
   assert.equal((await owner.client.pause('0')).ok,true);await job();const saved=server.createCheckpoint(),savedDigest=digest();assert.equal(saved.originalNativeCombat,null);server.applyCheckpoint(server.validateCheckpoint(saved));await job();assert.deepEqual(digest(),savedDigest);report.postRecruitmentRestore=Object.keys(savedDigest).length
+  if(process.env.OPENARCANUM_SOURCE_CONVERSATION_FOLLOW==='1'){
+   const diagnostic={dialogueId:1,sourceEntry:'owned/follower-dialogue.dlg',sourceProfile:'owned-follower-dialogue',sourceSha256:'a'.repeat(64),recordId:1,source:{offset:0,line:1,column:1},fieldIndex:6,fieldOffset:0},
+    follow=()=>server.ai.snapshot().brains.find((b:any)=>b.id===targetId).originalFollow,
+    pose=()=>({location:[speaker.base.location.x,speaker.base.location.y],offset:server.ai.originalScreenOffset(targetId)}),
+    spread=()=>{const tx=engine.prepareHostDraft((d:any)=>{server.originalSocial.draft(pc,d).effect(targetId,{kind:'spread-out',diagnostic})});pending.add(tx);tx.commit();tx.flushEffects();pending.delete(tx);assert.deepEqual(tx.publicationErrors,[])}
+   report.followInterruptions=[]
+   for(const moving of [false,true]){
+    server.applyCheckpoint(server.validateCheckpoint(saved));await job();spread();assert.ok(follow().pending)
+    if(moving){
+     assert.equal((await owner.client.resume('0')).ok,true)
+     for(let i=0;i<40&&!pose().offset.some((n:number)=>n!==0);i++){now=Math.max(now,server.scriptTickAt+25);await server.advanceSimulationAsync(now);await job();server.assertHealthyWorld()}
+     assert.equal((await owner.client.pause('0')).ok,true);await job();assert.ok(follow().active);assert.ok(follow().locomotion.mode);assert.ok(pose().offset.some((n:number)=>n!==0),'actual moving offset required')
+    }
+    const originalPose=pose(),original=digest(),runtime=api.readAuthorityOriginalFollowerAiOwner(server),cap=server.ai.prepareOriginalFollowerDialogueInterruption(runtime,targetId)
+    assert.deepEqual(api.readOriginalFollowerDialogueInterruption(cap,server.ai,targetId).offset,originalPose.offset)
+    let traps=0;const foreign=new Proxy({}, {get(){traps++;throw Error('foreign Follow cleanup')},getPrototypeOf(){traps++;throw Error('foreign Follow cleanup prototype')}})
+    for(const [value,ai,id]of [[foreign,server.ai,targetId],[{...cap},server.ai,targetId],[cap,foreign,targetId],[cap,server.ai,'foreign']])assert.throws(()=>api.readOriginalFollowerDialogueInterruption(value,ai,id),/genuine same-owner/)
+    assert.equal(traps,0)
+    const tx=prepare();pending.add(tx);tx.commit();tx.rollback();pending.delete(tx);await job();assert.deepEqual(digest(),original)
+    const fault=engine.prepareHostDraft((d:any)=>{d.invoke({scriptId:'arcanum:1644',attachmentId:targetId+'#9',attachmentPoint:9,entryLine:0,triggererId:pc.id,attacheeId:targetId,playerId:pc.id});d.enlist({apply(){throw Error('owned Follow dialogue late fault')},rollback(){}})})
+    pending.add(fault);assert.throws(()=>fault.commit(),/owned Follow dialogue late fault/);pending.delete(fault);await job();assert.deepEqual(digest(),original)
+    const compound=engine.prepareHostDraft((d:any)=>{d.invoke({scriptId:'arcanum:1644',attachmentId:targetId+'#9',attachmentPoint:9,entryLine:0,triggererId:pc.id,attacheeId:targetId,playerId:pc.id});server.originalSocial.draft(pc,d).effect(targetId,{kind:'wait',diagnostic})})
+    pending.add(compound);compound.commit();assert.equal(server.originalSocial.party.member(targetId).state,'waiting');compound.rollback();pending.delete(compound);await job();assert.deepEqual(digest(),original)
+    if(moving){assert.equal((await owner.client.resume('0')).ok,true);const next=await dialogue.begin(targetId);assert.equal(next.status,'ready');assert.ok(server.originalConversations.active);assert.equal((await owner.client.pause('0')).ok,true);await job()}
+    else{const opened=prepare();pending.add(opened);opened.commit();opened.flushEffects();pending.delete(opened);assert.deepEqual(opened.publicationErrors,[])}
+    assert.equal(follow().pending,null);assert.equal(follow().active,null);assert.equal(follow().locomotion.mode,null);assert.equal(follow().lastOutcome,'cancelled');assert.deepEqual(pose(),originalPose)
+    if(!moving)assert.ok(server.originalConversations.active)
+    const handle=server.liveReferences.handleFor(speaker);assert.ok(handle);assert.equal(server.sourceGroundOrder.read(handle).facts.currentArtId,server.ai.originalCurrentAid(targetId));assert.equal(speaker.map.getTile(...originalPose.location).Npc[speaker.id]===speaker,true)
+    assert.throws(()=>api.readOriginalFollowerDialogueInterruption(cap,server.ai,targetId),/stale/)
+    if(moving)assert.equal(world.followerTurnActive(targetId),true,'moving follower must use its actual queued turn')
+    const active=server.createCheckpoint(),activeDigest=digest();server.applyCheckpoint(server.validateCheckpoint(active));await job();assert.deepEqual(digest(),activeDigest);assert.deepEqual(pose(),originalPose)
+    const output=process.env.OPENARCANUM_SOURCE_CONVERSATION_FOLLOW_OUTPUT
+    if(moving&&output)fs.writeFileSync(output+'.active.json',JSON.stringify(active)+'\n',{flag:'wx'})
+    assert.equal((await owner.client.resume('0')).ok,true)
+    let continuationFrames=0
+    for(let i=0;i<(moving?32:8)&&(!moving||world.followerTurnActive(targetId));i++){now=Math.max(now,server.scriptTickAt+25);await server.advanceSimulationAsync(now);await job();server.assertHealthyWorld();continuationFrames++}
+    assert.equal((await owner.client.pause('0')).ok,true);await job()
+    if(moving){assert.equal(world.followerTurnActive(targetId),false);if(output)fs.writeFileSync(output+'.final.json',JSON.stringify(server.createCheckpoint())+'\n',{flag:'wx'})}
+    report.followInterruptions.push({moving,publicTalk:moving,queuedTurn:moving,continuationFrames,foreignCleanupRejected:true,staleCleanupRejected:true,compoundPartyRollback:true,rollbackSections:Object.keys(original).length,restoreSections:Object.keys(activeDigest).length,preservedPose:originalPose})
+   }
+  }
   assert.equal(diagnostics.length,0);report.completed=true
  }catch(e){report.error=detail(e);report.worldFault=detail(server.worldFault);throw e}
  finally{

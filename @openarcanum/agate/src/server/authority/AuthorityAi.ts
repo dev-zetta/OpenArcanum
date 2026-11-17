@@ -173,6 +173,18 @@ export interface PreparedOriginalFollowerAiRequest extends Transaction {
   discard(): void
 }
 export interface PreparedOriginalFollowerRotation extends Transaction {publish():void;discard():void}
+declare const followerDialogueBrand:unique symbol
+/** Genuine same-world Follow cleanup candidate, never a saved execution token. */
+export interface OriginalFollowerDialogueInterruption {readonly [followerDialogueBrand]:true}
+const followerDialogueInterruptions=new WeakMap<OriginalFollowerDialogueInterruption,Readonly<{
+ service:AuthorityAi;id:string;before:Brain;after:Brain;word:number;assertCurrent():void
+}>>()
+export function readOriginalFollowerDialogueInterruption(receipt:OriginalFollowerDialogueInterruption,service:AuthorityAi,id:string){
+ const row=followerDialogueInterruptions.get(receipt)
+ if(!row||row.service!==service||row.id!==id)invalid('genuine same-owner follower dialogue interruption required')
+ row.assertCurrent()
+ return Object.freeze({word:row.word,mainGoal:false,offset:Object.freeze([...row.after.originalFollow!.locomotion!.screenOffset])as readonly[number,number]})
+}
 // Only the native tape's synchronous Runtime claim can create one of these
 // receipts. A caller-created transaction is not a facing capability.
 const followerRotations=new WeakMap<PreparedOriginalFollowerRotation,Readonly<{
@@ -949,22 +961,42 @@ export default class AuthorityAi {
   /** The genuine follower/native-turn adapter changes only the accepted idle
    * facing. The existing brain remains the single public pose/word source.
    * No movement, binding, clock, original Visual or position is replaced. */
-  prepareOriginalFollowerRotation(owner:AuthorityOriginalFollowerAi,id:string,beforeWord:number,afterWord:number):PreparedOriginalFollowerRotation {
+  prepareOriginalFollowerDialogueInterruption(owner:AuthorityOriginalFollowerAi,id:string):OriginalFollowerDialogueInterruption {
+    const view=this.readOriginalFollowerRuntime(owner,id),agent=this.agents.get(id)!,before=agent.brain,
+      receipt=captureAuthorityAiActivity(this,view.actor),activity=readAuthorityAiActivity(receipt,this)
+    if(!view.mainGoal||activity.movement||activity.pendingDoor||activity.combatTargetId||activity.fault)invalid('follower dialogue requires its genuine peaceful Follow goal')
+    const after=clone(before)
+    //430F20 restores Stand/frame0; it does not center or relocate the actor.
+    //This hybrid owner cancels its actual accepted child/path and keeps the
+    //last committed physical offset, rather than inventing a common slot.
+    after.originalFollow={...cancelOriginalFollowerState(before.originalFollow!),locomotion:stopOriginalLocomotion(before.originalFollow!.locomotion!)}
+    after.selection=null;after.memory=createTreeMemory();after.movement=null;after.pendingDoor=null;after.nextThinkMs=this.clockMs;after.blockedUntilMs=0
+    const word=originalLocomotionCurrentAid(after.originalFollow!.locomotion!,this.clockMs,this.originalProfile(agent))
+    if(word===null)invalid('follower dialogue cleanup requires its actual source AID')
+    const cap=Object.freeze({})as OriginalFollowerDialogueInterruption
+    followerDialogueInterruptions.set(cap,Object.freeze({service:this,id,before,after,
+      word,
+      assertCurrent:()=>{const current=this.readOriginalFollowerRuntime(owner,id);readAuthorityAiActivity(receipt,this);if(current.actor!==view.actor||agent.brain!==before)invalid('stale follower dialogue cleanup')}}))
+    return cap
+  }
+  prepareOriginalFollowerRotation(owner:AuthorityOriginalFollowerAi,id:string,beforeWord:number,afterWord:number,interruption?:OriginalFollowerDialogueInterruption):PreparedOriginalFollowerRotation {
     (require('./AuthorityOriginalFollowerAi')as typeof import('./AuthorityOriginalFollowerAi')).assertAuthorityOriginalFollowerRotationClaim(owner,this,id,beforeWord,afterWord)
     const view=this.readOriginalFollowerRuntime(owner,id),agent=this.agents.get(id)!,before=agent.brain,
-      binding=this.dynamicBindings.get(id),revision=this.revision,locomotion=before.originalFollow!.locomotion
-    if(view.mainGoal||before.movement||before.pendingDoor||!locomotion||locomotion.mode!==null||
-      locomotion.screenOffset.some(n=>n!==0)||before.fault||beforeWord!==this.originalCurrentAid(id)||
+      binding=this.dynamicBindings.get(id),revision=this.revision,cleanup=interruption?followerDialogueInterruptions.get(interruption):undefined
+    if(interruption)readOriginalFollowerDialogueInterruption(interruption,this,id)
+    const base=cleanup?.after??before,locomotion=base.originalFollow!.locomotion
+    if((!cleanup&&view.mainGoal)||base.movement||base.pendingDoor||!locomotion||locomotion.mode!==null||
+      base.fault||beforeWord!==(cleanup?.word??this.originalCurrentAid(id))||
       !Number.isInteger(afterWord)||afterWord<0||afterWord>0xffffffff||((beforeWord&~0x3800)>>>0)!==((afterWord&~0x3800)>>>0)) invalid('idle follower rotation prefix')
     if(!Number.isSafeInteger(revision+2))invalid('follower rotation revision overflow')
-    const after=clone(before);after.originalFollow!.locomotion={...locomotion,direction:(afterWord>>>11&7)as OriginalDirection}
+    const after=clone(base);after.originalFollow!.locomotion={...locomotion,direction:(afterWord>>>11&7)as OriginalDirection}
     let phase:'prepared'|'applied'|'undone'|'closed'='prepared',appliedRevision=-1
     const current=(brain:Brain,expected:number)=>{
       this.readOriginalFollowerRuntime(owner,id)
       if(this.agents.get(id)!==agent||agent.brain!==brain||this.dynamicBindings.get(id)!==binding||this.revision!==expected||
         !samePosition(position(view.actor),brain.location))invalid('stale follower rotation')
     }
-    const prepared=Object.freeze({apply:()=>{if(phase!=='prepared')invalid('follower rotation apply replay');current(before,revision);agent.brain=after;this.revision++;appliedRevision=this.revision;phase='applied'},
+    const prepared=Object.freeze({apply:()=>{if(phase!=='prepared'||cleanup)invalid('follower rotation requires its compound cleanup owner');current(before,revision);agent.brain=after;this.revision++;appliedRevision=this.revision;phase='applied'},
       rollback:()=>{if(phase==='prepared'||phase==='undone')return;if(phase!=='applied')invalid('closed follower rotation rollback');current(after,appliedRevision);agent.brain=before;this.revision++;phase='undone'},
       publish:()=>{if(phase!=='applied')invalid('unapplied follower rotation publication');current(after,appliedRevision);phase='closed'},
       discard:()=>{if(phase==='closed')return;if(phase==='applied')invalid('undo follower rotation before discard');phase='closed'}})
@@ -1881,8 +1913,15 @@ export default class AuthorityAi {
    * untouched task. Relocation requires following in the final party candidate. */
   static prepareWorldFollowers(services: ReadonlyMap<string, AuthorityAi>, partyCandidate: PartySnapshot, clockMs: number,
     relocations: readonly ManagedNpcPlacement[] = [], orders: readonly OriginalFollowerOrder[] = [],
-    rotations: readonly PreparedOriginalFollowerRotation[] = []): PreparedWorldAiRestore {
+    rotations: readonly PreparedOriginalFollowerRotation[] = [], interruptions:readonly OriginalFollowerDialogueInterruption[]=[]): PreparedWorldAiRestore {
     const view = AuthorityAi.worldView(services)
+    const cleanups=new Map<string,NonNullable<ReturnType<typeof followerDialogueInterruptions.get>>>()
+    if(!Array.isArray(interruptions)||activityTypes.isProxy(interruptions)||interruptions.length>65536)invalid('follower dialogue cleanup batch')
+    for(let i=0;i<interruptions.length;i++){
+      const field=Object.getOwnPropertyDescriptor(interruptions,String(i)),row=field&&Object.hasOwn(field,'value')?followerDialogueInterruptions.get(field.value):undefined
+      if(!row||cleanups.has(row.id)||view.agents.get(row.id)?.service!==row.service)invalid('genuine unique follower dialogue cleanup required')
+      row.assertCurrent();cleanups.set(row.id,row)
+    }
     const facing=new Map<string,NonNullable<ReturnType<typeof followerRotations.get>>>()
     if(!Array.isArray(rotations)||activityTypes.isProxy(rotations)||rotations.length>65536)invalid('compound follower rotation batch')
     for(let i=0;i<rotations.length;i++){
@@ -1918,9 +1957,10 @@ export default class AuthorityAi {
       const binding = view.dynamic.has(id) ? target.followersFromParty(partyCandidate, [id]).get(id)! : undefined
       if (move && binding?.state !== 'following') invalid('world follower relocation requires final following membership')
       const previous = service.dynamicBindings.get(id), changed = !!binding && (binding.state !== previous?.state || binding.leaderId !== previous?.leaderId)
-      let candidate = agent
+      const cleanup=cleanups.get(id)
+      let candidate = cleanup?{...agent,brain:clone(cleanup.after),evaluations:[],interruption:'conversation'}:agent
       if (changed || move) {
-        const brain: Brain = { ...clone(agent.brain), location: move ? [...move.location] : [...agent.brain.location], selection: null, memory: createTreeMemory(),
+        const brain: Brain = { ...clone(candidate.brain), location: move ? [...move.location] : [...candidate.brain.location], selection: null, memory: createTreeMemory(),
           movement: null, pendingDoor: null, nextThinkMs: clockMs, blockedUntilMs: 0, followSearchOffset: 0,
           order: binding!.state === 'unaffiliated' ? { kind: 'patrol' } : { kind: binding!.state === 'following' ? 'follow' : 'wait', leaderId: binding!.leaderId! } }
         if (brain.originalFollow) target.cancelOriginalBrain(agent, brain, !!move)
@@ -1954,8 +1994,8 @@ export default class AuthorityAi {
         // than applying a stale second brain replacement after Party commits.
         const source=candidate.brain.originalFollow,locomotion=source?.locomotion
         if(move||sourceOrders.has(id)||!locomotion||source.active||source.pending||locomotion.mode!==null||
-          locomotion.screenOffset.some(n=>n!==0)||candidate.brain.movement||candidate.brain.pendingDoor||candidate.brain.fault||
-          originalLocomotionCurrentAid(agent.brain.originalFollow!.locomotion!,service.clockMs,service.originalProfile(agent))!==rotation.beforeWord)invalid('compound follower rotation requires an unchanged idle pose')
+          candidate.brain.movement||candidate.brain.pendingDoor||candidate.brain.fault||
+          originalLocomotionCurrentAid((cleanup?.after??agent.brain).originalFollow!.locomotion!,service.clockMs,service.originalProfile(agent))!==rotation.beforeWord)invalid('compound follower rotation requires an unchanged idle pose')
         if(candidate===agent)candidate={...agent,brain:clone(agent.brain)}
         candidate.brain.originalFollow!.locomotion={...locomotion,direction:(rotation.afterWord>>>11&7)as OriginalDirection}
       }

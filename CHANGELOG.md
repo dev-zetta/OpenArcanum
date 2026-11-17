@@ -14,6 +14,13 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-17
 
+- Allow Source conversations to interrupt genuine pending and moving hybrid
+  Follow work transactionally. Preserve the NPC’s physical offset while
+  restoring Stand and queuing actual facing. Compose cleanup, Party changes
+  and rotation in one AI update; verify original Sogg dialogue, committed undo
+  and active-turn restore. Rules202 pins the change. See
+  [follower interruption](docs/ORIGINAL_DIALOGUE_AND_PARTY.md#follower-conversation-interruption-2026-11-17).
+
 - Enable original Source Talk and Dialog9 through independent player/NPC
   lifecycle owners. Preserve current Social hostility checks, real actor
   facing, authenticated private pages and transactional rollback. Exercise
