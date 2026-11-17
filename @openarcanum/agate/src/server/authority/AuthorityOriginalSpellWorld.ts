@@ -80,7 +80,7 @@ import {prepareOriginalAttackGoalRequest,completeOriginalAttackGoalRequest,origi
 import {canContinueOriginalAttack} from '../combat/OriginalAttackContinuation'
 import {tryOriginalNpcRecovery} from './OriginalNpcRecovery'
 import {findOriginalNpcRecoveryHealingItem,tryOriginalNpcRecoveryEmptySpellPool,readOriginalNpcRecoveryZeroPoison,readOriginalNpcRecoveryWornItem} from './OriginalNpcRecoveryQueries'
-import {readOriginalSpellActorState} from './OriginalSpellActorState'
+import {readOriginalSpellActorState,readOriginalSourceActorState} from './OriginalSpellActorState'
 import {orientOriginalProjectileArt} from '../combat/OriginalProjectileArt'
 import type AuthorityProjectileBirths from './AuthorityProjectileBirths'
 import {readAuthorityPendingProjectileAllocation,readAuthorityCommittedProjectileArt,readAuthorityProjectileMotionPose,stageAuthorityProjectileMotionArt,stageAuthorityProjectileMotionPose,prepareAuthorityProjectileMotion,readAuthorityCommittedProjectileCombat,readAuthorityProjectileMotionCombat,stageAuthorityProjectileMotionCombat,stageAuthorityProjectileDestroyed,assertAuthorityProjectileDestructionProfile} from './AuthorityProjectileBirths'
@@ -1085,6 +1085,11 @@ export default class AuthorityOriginalSpellWorld {
   readonly #speechFacingBootstrap=Object.freeze({profile:'fresh-source-unimported-speech-goals-v1' as const})
   #actorAnimation:AuthorityOriginalActorAnimation|null=null
   #followerTurnPoseClaim:Readonly<{owner:AuthorityOriginalFollowerAi;id:string;word:number;draft:ScriptTransactionDraft}>|null=null
+  // Resolve at instance construction, after module initialization. A static
+  // Server import would execute its World prototype routes before this class
+  // exists. Retain the defining factory for this World's complete lifetime.
+  readonly #sourceDialogueScope=(require('./AuthorityServer') as typeof import('./AuthorityServer')).withAuthoritySourceDialogueNpc
+  readonly #sourceDialogueSpellAbsent=AuthorityOriginalSpellCasting.prototype.assertDialogueSpellAbsent
   #npcDestructionPartySeals=new WeakMap<ScriptTransactionDraft,Map<string,()=>void>>()
   #npcDestructionOwner:WeakRef<AuthorityOriginalNpcDestruction>|null=null
   #npcImpactFlagClaim:{readonly social:AuthorityOriginalSpellWorldOptions['social'];readonly actor:AuthorityEntity;readonly draft:ScriptTransactionDraft;readonly before:number;readonly after:number;readonly operation:'clear-override'|'combat-mode'|'equipment-all'|'equipment-weapon'|'tactical-throw'}|null=null
@@ -1275,6 +1280,12 @@ export default class AuthorityOriginalSpellWorld {
   sourceAttackInputOwners():Readonly<Pick<AuthorityOriginalSpellWorldOptions,'manager'|'map'|'player'|'scripts'|'resources'|'references'|'ownership'|'catalog'>> {
     const {options:o}=this.#scope()
     return animationFreeze({manager:o.manager,map:o.map,player:o.player,scripts:o.scripts,resources:o.resources,references:o.references,ownership:o.ownership,catalog:o.catalog})
+  }
+  /** Genuine identity tuple for independent Source dialogue inputs. Detached
+   * metadata grants no Native role, admission verdict or actor writer. */
+  sourceDialogueInputOwners():Readonly<Pick<AuthorityOriginalSpellWorldOptions,'manager'|'map'|'player'|'scripts'|'resources'|'references'|'catalog'|'social'>> {
+    const {options:o}=this.#scope()
+    return animationFreeze({manager:o.manager,map:o.map,player:o.player,scripts:o.scripts,resources:o.resources,references:o.references,catalog:o.catalog,social:o.social})
   }
   sourceAttackTargetInputMetadata(inputs:AuthorityOriginalSourceAttackInputs,target:AuthorityEntity) {
     const {options:o}=this.#scope(),pair=this.#sourceAttack
@@ -1581,6 +1592,71 @@ export default class AuthorityOriginalSpellWorld {
   npcResponseState() {
     this.#scope();check((!this.#animationWork||this.#animationWork.phase==='applied')&&!this.#nativeAttackRestore&&!this.#restore&&!this.#animationRestore&&!this.#transitioning,'committed NPC response observation required')
     return animationFreeze({memory:this.#npcImpactMemory,reactions:this.#npcReactions})
+  }
+  /** Independent4AD800 execution for a real Source NPC and controlled PC.
+   * This is NPC admission only, not567460's complete dialogue lifecycle. */
+  prepareSourceDialogueNpcAdmission(server:AuthorityServer,speaker:AuthorityEntity,listener:AuthorityEntity,draft:ScriptTransactionDraft):OriginalDialogueAdmissionCode {
+    const {options:o,owned}=this.#scope()
+    check(listener===o.player&&!this.#dialogueAdmission&&!this.#restore&&!this.#animationRestore&&!this.#nativeAttackRestore&&!this.#transitioning,'actual unreserved Source NPC dialogue admission required')
+    animationApply(animationAssertDraft,o.scripts.engine,[draft])
+    return draft.guard(()=>this.#sourceDialogueScope(server,this,speaker,listener,draft,(review,assertNoHybridMain)=>{
+      // Preserve the defining Native defender owner when that role exists.
+      // Other Source NPCs never borrow its inputs or impersonate its target.
+      const pair=this.#sourceAttack
+      if(pair&&speaker===o.target)return animationApply(sourceNpcNativeAdmission,this,[server,pair.native,speaker,listener,draft])
+      const core=this.#animation,revision=this.#animationRevision
+      check(core&&o.realtime===true&&this.#attackRangedEnvironment.multiplayerFlags===0,'Source NPC admission requires its actual offline common scheduler')
+      this.#dialogueAdmission=true
+      const prefix=()=>{const now=this.#scope();check(now.options===o&&now.owned===owned&&this.#animation===core&&!this.#restore&&!this.#animationRestore&&!this.#nativeAttackRestore&&!this.#transitioning,'Source NPC dialogue input owner changed')},
+        live=()=>{check(this.#dialogueAdmission,'Source NPC dialogue invocation expired');prefix();review()},
+        same=(id:string)=>{live();check(id===speaker.sourcePath,'actual Source dialogue speaker required')},
+        state=()=>{live();const value=readOriginalSourceActorState(o.resources,speaker,draft);live();return value},
+        npcFlags=()=>{
+          live();const cap=captureOriginalSocialCombatLinks(o.social,{map:o.map,player:o.player,catalog:o.catalog,engine:o.scripts.engine},draft,speaker.sourcePath)
+          try{const flags=readOriginalSocialCombatNpcFlags(o.social,cap,draft);live();return flags.npcFlags}finally{disposeOriginalSocialPlanningLeader(o.social,cap)}
+        },
+        query=()=>{
+          live();const work=this.#animationWork
+          check(!work||work.phase==='preparing'&&work.draft.deref()===draft,'Source dialogue requires its current animation draft')
+          const handle=animationApply(animationReferenceHandle,o.references,[speaker]);check(handle&&animationApply(animationReferenceResolve,o.references,[handle])?.entity===speaker,'Source dialogue Reference allocation changed')
+          const slots:OriginalActorGoalSlot[]=[],headers:OriginalActorGoalHeader[]=[],cells=work?work.plan.cells():readOriginalAnimationSchedulerCells(core)
+          for(const cell of cells.filter(row=>row.subject===speaker.sourcePath)){
+            check(cell.lane==='turn'&&this.#actorAnimation,'Source dialogue interruption requires the defining '+cell.lane+' goal owner')
+            const slot=readAuthorityOriginalActorOwnedTurn(this.#actorAnimation,this,cell.key,draft)
+            check(slot.slot===cell.slot&&slot.actor.low===handle.low&&slot.actor.high===handle.high,'Source dialogue turn/Common allocation differs')
+            slots.push(slot)
+          }
+          if(slots.length){const h=readOriginalAttackGoalTable(53).header;headers.push(animationFreeze({goal:53,priority:h[1]!,header8:h[2]!,aliases:animationFreeze([h[5]!,h[6]!,h[7]!] as const)}))}
+          return {handle,slots,headers,cells}
+        }
+      try{
+        const result=evaluateOriginalDialogueAdmission({guard:body=>draft.guard(body),
+          objectFlags:id=>{same(id);return state().objectFlags},objectType:id=>{same(id);return state().type},
+          critterFlags:id=>{same(id);return state().critterFlags},spellFlags:id=>{same(id);return state().spellFlags},
+          hasActiveSpell:(id,definition)=>{same(id);check(this.#casting,'actual Source casting owner required');animationApply(this.#sourceDialogueSpellAbsent,this.#casting,[owned.backend,{manager:o.manager,map:o.map,player:o.player,scripts:o.scripts,references:o.references,resources:o.resources},definition,draft]);live();return false},
+          currentHitPoints:id=>{same(id);return state().resources.hitPoints},currentFatigue:id=>{same(id);return state().resources.fatiguePoints},
+          aiMode:id=>{same(id);return readOriginalNpcThreatMode({guard:body=>draft.guard(body),intField:(_id,key)=>key===0xda?state().critterFlags:npcFlags()},id)},
+          interrupt:(id,priority,secondary,forced)=>{
+            same(id);check(priority===2&&secondary===0&&forced===0,'actual4AD800 priority2/secondary0/forced0 required');assertNoHybridMain()
+            const initial=query()
+            if(initial.slots.length===0){draft.enlist({preflightApply:()=>{prefix();check(this.#animationRevision===revision,'empty Source dialogue scheduler prefix changed')},apply(){},rollback(){}});return 1}
+            return interruptOriginalActorGoalSlots(initial.handle,priority,secondary,forced,{guard:body=>draft.guard(body),legacyNetworkFlags:()=>this.#attackRangedEnvironment.multiplayerFlags,
+              slots:()=>query().slots,interrupt:(slot,p)=>{
+                const current=query(),actual=current.slots.find(row=>row.slot===slot.slot),cell=current.cells.find(row=>row.subject===speaker.sourcePath&&row.slot===slot.slot),work=this.#animationWork
+                check(actual&&cell&&actual.flags===slot.flags&&actual.goalDepth===slot.goalDepth&&actual.currentGoal===slot.currentGoal&&actual.rootGoal===slot.rootGoal,'Source dialogue physical interruption slot changed')
+                const decision=decideOriginalActorGoalInterrupt(actual,p,0,work?.plan.view().inFlight?.slot??-1,current.headers)
+                if(decision.nativeReturn===0||decision.action==='keep-header8')return decision.nativeReturn
+                check(decision.action==='cancel-and-cleanup'&&cell.lane==='turn'&&this.#actorAnimation,'Source dialogue interruption requires its defining continuation owner')
+                const accepted=interruptAuthorityOriginalActorAnimation(this.#actorAnimation,speaker.sourcePath,p,0,0,draft)
+                live();check(!query().cells.some(row=>row.key===cell.key),'Source dialogue turn cleanup retained its allocation');return accepted
+              }}) as 0|1
+          },
+          currentInterlocutor:id=>{same(id);const current=readOriginalSocialCurrentInterlocutor(o.social,id,draft);live();return current},
+          sameObject:(left,right)=>{live();const canonical=(id:string)=>id===listener.sourcePath?listener.id:id;return canonical(left)===canonical(right)},
+        },speaker.sourcePath,listener.id)
+        live();draft.enlist({preflightApply:prefix,apply(){},rollback(){}});return result
+      }finally{this.#dialogueAdmission=false}
+    }))
   }
   /** Actual4AD800 for the declared Native defender and controlled listener.
    * This is only NPC admission, not567460's complete opening lifecycle. */
@@ -14382,6 +14458,10 @@ export function assertAuthorityOriginalPcHealingTail(world:AuthorityOriginalSpel
 
 const pcDamageWakeBody=AuthorityOriginalSpellWorld.prototype.assertPcDamageWakeBody
 export function assertAuthorityOriginalPcDamageWakeBody(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['assertPcDamageWakeBody']>):void{animationApply(pcDamageWakeBody,world,args)}
+
+const sourceDialogueOwnersRead=AuthorityOriginalSpellWorld.prototype.sourceDialogueInputOwners,sourceNpcAdmission=AuthorityOriginalSpellWorld.prototype.prepareSourceDialogueNpcAdmission,sourceNpcNativeAdmission=AuthorityOriginalSpellWorld.prototype.prepareNativeDialogueAdmission
+export function readAuthorityOriginalSourceDialogueOwners(world:AuthorityOriginalSpellWorld):ReturnType<AuthorityOriginalSpellWorld['sourceDialogueInputOwners']>{return animationApply(sourceDialogueOwnersRead,world,[])}
+export function prepareAuthoritySourceDialogueNpcAdmission(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['prepareSourceDialogueNpcAdmission']>):OriginalDialogueAdmissionCode{return animationApply(sourceNpcAdmission,world,args)}
 
 const pcDeathHandoffClaim=AuthorityOriginalSpellWorld.prototype.sourcePcDeathHandoffClaim
 export function readAuthorityOriginalPcDeathHandoffClaim(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['sourcePcDeathHandoffClaim']>):ReturnType<AuthorityOriginalSpellWorld['sourcePcDeathHandoffClaim']>{return animationApply(pcDeathHandoffClaim,world,args)}

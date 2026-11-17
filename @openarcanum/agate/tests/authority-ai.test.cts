@@ -13,16 +13,18 @@ const root = path.resolve(__dirname, '../../..')
 let Ai: typeof AuthorityAi
 let doorPath: typeof import('../dist-types/server/authority/AiDoorPath').findAiDoorPath
 let los: typeof import('../src/shared/ai/LineOfSight').hasTileLineOfSight
+let protocolVersion: typeof import('../src/shared/AuthorityProtocol').AUTHORITY_PROTOCOL_VERSION
+let rulesVersion: string
 let make: typeof import('../dist-types/server/authority/AuthorityServer').createAuthorityServer
 before(async () => {
   const { build } = await import('esbuild')
-  const result = await build({ stdin: { contents: "export {default as Ai} from './server/authority/AuthorityAi.ts'; export {createAuthorityServer} from './server/authority/AuthorityServer.ts'; export {findAiDoorPath as doorPath} from './server/authority/AiDoorPath.ts'; export {hasTileLineOfSight as los} from './shared/ai/LineOfSight.ts';",
+  const result = await build({ stdin: { contents: "export {default as Ai} from './server/authority/AuthorityAi.ts'; export {createAuthorityServer} from './server/authority/AuthorityServer.ts'; export {findAiDoorPath as doorPath} from './server/authority/AiDoorPath.ts'; export {hasTileLineOfSight as los} from './shared/ai/LineOfSight.ts'; export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol'; export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity';",
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'authority-ai-tests.ts' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: { '.glsl': 'text' } })
   const compiled = new Module(__filename + '.bundle.cjs', module)
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
-  compiled._compile(result.outputFiles[0].text, compiled.filename); Ai = compiled.exports.Ai; make = compiled.exports.createAuthorityServer; los = compiled.exports.los; doorPath = compiled.exports.doorPath
+  compiled._compile(result.outputFiles[0].text, compiled.filename); protocolVersion = compiled.exports.AUTHORITY_PROTOCOL_VERSION; rulesVersion = compiled.exports.CHECKPOINT_RULES_VERSION; Ai = compiled.exports.Ai; make = compiled.exports.createAuthorityServer; los = compiled.exports.los; doorPath = compiled.exports.doorPath
 })
 function flags(initial: string[] = []) {
   const values = new Set(initial)
@@ -297,7 +299,7 @@ async function integrated(t: import('node:test').TestContext) {
     to() { return { emit() {} } } } as unknown as AuthorityServer['io']
   t.after(async () => { await server.stop(); await fs.rm(directory, { recursive: true, force: true }) })
   return { server, snapshots, directory, command(type: string, fields: object = {}) {
-    return server.command(owner, { version: 27, id: server.lastCommandId + 1, actorId: '0', type, ...fields })
+    return server.command(owner, { version: protocolVersion, id: server.lastCommandId + 1, actorId: '0', type, ...fields })
   }, ticks(count: number, elapsedMs = 250) {
     for (let index = 0; index < count; index++) server.advanceSimulation(server.scriptTickAt + elapsedMs)
   } }
@@ -332,8 +334,8 @@ test('integrated checkpoints restore mid-step NPCs and reject collisions against
   const f = await integrated(t); f.ticks(2)
   const saved = f.server.createCheckpoint()
   assert.ok('maps' in saved.ai)
-  assert.equal(saved.version, 71); assert.equal(saved.ai.version, 2); assert.equal(saved.scripts.version, 2)
-  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-containers-ground-tile-sector-follower-terrain-scripts-townmaps-relocations-jump-points-object-lights-object-terrain-runtime-references-source-ground-order-light-population-townmap-notes-skill-purchases-script-health-recovery-potions-eye-candy-item-decay-canonical-resources-item-spell-goals-live-casting-cancellation-realtime-actions-source-spell-world-source-pc-idle-checkpoints-junk-pile-maintenance-ordinary-item-actions-native-dialogue-rewards-original-script-loops-actor-metadata-native-vicinity-source-npc-idle-checkpoints-scalar-null-selectors-talk-hooks-queued-actor-turns-shared-animation-scheduler-npc-run-checkpoints-npc-movement-registry-source-equipment-source-npc-recurring-agendas-native-npc-pickup-targets-original-apprentice-training-source-pc-resting-standalone-source-resources-source-pc-nonfatal-script-damage-active-native-npc-healing-checkpoints-authoritative-ammunition-defender-attack-payload-portal-frame-data-concurrent-tasks-use-object-move-near-source-npc-portal-approach-script-portal-toggle-item-use-request-source-locks-starting-clothing-native-placement-pc-corpse-expiry-v102')
+  assert.equal(saved.version, 89); assert.equal(saved.ai.version, 2); assert.equal(saved.scripts.version, 2)
+  assert.equal(saved.rulesVersion, rulesVersion)
   assert.equal(saved.ai.maps[0].state.clockMs, saved.scripts.engine.clockMs); assert.notEqual(saved.ai.maps[0].state.brains[0].movement, null)
   f.ticks(8); assert.notDeepEqual(f.server.ai.snapshot(), saved.ai.maps[0].state)
   f.server.applyCheckpoint(f.server.validateCheckpoint(saved))
@@ -370,15 +372,15 @@ test('loopback NPC pose revisions preserve a prior item view while inventory, do
   let id = 0
   async function connect(role: 'owner' | 'observer') {
     const socket = io(session.url, { transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true,
-      auth: { version: 27, token: role === 'owner' ? session.ownerToken : session.observerToken } })
+      auth: { version: protocolVersion, token: role === 'owner' ? session.ownerToken : session.observerToken } })
     sockets.push(socket)
     await new Promise<void>((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject); socket.connect() })
-    assert.equal((await socket.timeout(3000).emitWithAck('authority:join', { version: 27 })).ok, true)
+    assert.equal((await socket.timeout(3000).emitWithAck('authority:join', { version: protocolVersion })).ok, true)
     return socket
   }
   const owner = await connect('owner'), observer = await connect('observer')
   const request = (type: string, fields: object = {}) => owner.timeout(3000).emitWithAck('authority:command',
-    { version: 27, id: ++id, actorId: '0', type, ...fields })
+    { version: protocolVersion, id: ++id, actorId: '0', type, ...fields })
   async function use(targetId: string) {
     const result = await request('use', { targetId }); assert.equal(result.ok, true, result.message)
     if (server.movement) server.advanceMovement(server.movement.startedAt + 120000)

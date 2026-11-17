@@ -617,3 +617,51 @@ caught-fault RNG rollback. Actual Sogg runtime checks compare these facts with
 the genuine Social ledger before and after warnings and checkpoint restoration.
 Rules198 identifies this change; schema89 and protocol49 remain unchanged.
 These checks do not establish rendered dialogue, voiced audio or Wine parity.
+
+## Independent Source NPC admission, 2026-11-17
+
+`prepareAuthoritySourceDialogueNpcAdmission` executes original4AD800 for a
+genuine current-map Source NPC and the controlled PC without requiring a
+combat defender. The real Server/World/Script/Resource/Reference/Social tuple
+authenticates the operation. Input scopes close synchronously; copied roles,
+foreign allocations, async bodies and escaped readers cannot supply an owner.
+Server and World input identities remain checked through transaction commit.
+
+The operation preserves the original admission kernel and its native reason
+codes. Current NPC_FLAGS comes from the actual pending Social ledger, not the
+initial PRO/MOB value. Spell58 absence uses the real casting/run bank. Current
+interlocutor reads include changes staged in this draft. The actual common
+scheduler supplies goal slots; priority2/secondary0/forced0 interruption can
+clean up an enrolled Source goal53 through its genuine actor-animation owner.
+It does not replace a pose or infer permission from a copied handle.
+
+An empty common registry does not establish that a hybrid Follow goal is absent.
+A pending SO request already owns a main request before its first due frame,
+even while the older active-only observation remains false. A new authenticated
+activity read distinguishes that state. Reached hybrid movement or other
+unimplemented goal cleanup still faults explicitly and rolls back the draft;
+neither pending nor active movement is silently discarded. The actual Native
+defender retains its existing defining input and cleanup path.
+
+The Native dialogue lifecycle now calls this entry point while retaining its
+existing complete-lifecycle input-pair guard. This delivery implements NPC
+admission and supported interruption, not full public Source Talk. Independent
+PC interruption/facing/persistence, broader NPC cleanup and the remaining
+hostility/presentation lifecycle still need their actual owners. In particular,
+the old dialogue-only Lukan stage is not declared playable by this change.
+
+The opt-in source follower replay has an `admission` mode. It admits actual
+Sogg and the second Source NPC in the same world without a Native combat pair,
+interrupts a genuinely queued turn, verifies committed undo and a late fault
+against all54 checkpoint sections, and rejects actual pending Spread Out work
+without losing its saved RNG or goal. That refusal survives checkpoint restore.
+It opens no conversation page. Owned activity tests verify receipt/owner
+authenticity and stale observations. Rules199 identifies this change; schema89
+and protocol49 are unchanged. Rendered dialogue, voiced audio, original Wine
+comparison, full default NPC AI and campaign coverage remain separate gates.
+
+The resource client now accepts the already-declared Sogg82+71 profile. The
+real conversation replay exposed its missing client allowlist entry before
+joining; the transport regression retains public-roster, detached-data and
+profile-timeline validation. Older hybrid-AI integration fixtures now send the
+current protocol and check schema89/current rules rather than obsolete values.

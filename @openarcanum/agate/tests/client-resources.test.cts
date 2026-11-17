@@ -140,3 +140,12 @@ test('Source17092 resource transport preserves the declared77+64 profile and rej
  const c=client();c.value.receiveSnapshot(snapshot(1,resources({actors:[{...row,hitPoints:25}]}),[id]));assert.equal(c.errors.length,0);assert.equal(c.value.snapshot.combat,undefined)
  c.value.receiveSnapshot(snapshot(2,resources({actors:[{...row,profile:'original-npc80-69'}]}),[id]));assert.equal(c.errors.length,1);assert.match(c.errors[0].message,/profile regressed/);c.value.close()
 })
+
+test('Source17256 Sogg resource transport accepts82+71 and retains public identity and timeline checks',()=>{
+ const id='source-sogg',row=actor({id,profile:'original-npc82-71',hitPoints:82,maxHitPoints:82,fatiguePoints:71,maxFatigue:71}),input=resources({actors:[row]}),read=api.readResourcesSnapshot(input,new Set([id]))
+ assert.deepEqual(read.actors[0],row);assert.equal(Object.isFrozen(read.actors[0]),true);row.hitPoints=1;assert.equal(read.actors[0].hitPoints,82)
+ assert.throws(()=>api.readResourcesSnapshot(input,new Set(['0'])),/nonpublic/)
+ assert.throws(()=>api.readResourcesSnapshot(resources({actors:[actor({profile:'original-npc82-72'})]})),/profile/)
+ const c=client();c.value.receiveSnapshot(snapshot(1,resources({actors:[{...row,hitPoints:82}]}),[id]));assert.equal(c.errors.length,0);assert.equal(c.value.snapshot.combat,undefined)
+ c.value.receiveSnapshot(snapshot(2,resources({actors:[{...row,profile:'original-npc82-68'}]}),[id]));assert.equal(c.errors.length,1);assert.match(c.errors[0].message,/profile regressed/);c.value.close()
+})

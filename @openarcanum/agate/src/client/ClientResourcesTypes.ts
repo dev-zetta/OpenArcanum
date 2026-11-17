@@ -6,7 +6,7 @@ export interface ResourceActor {
   readonly hitPoints: number; readonly maxHitPoints: number
   readonly fatiguePoints: number; readonly maxFatigue: number
   readonly life: 'conscious' | 'unconscious' | 'dead'
-  readonly profile: 'owned-combat' | 'original-pc64' | 'original-npc82-68' | 'original-npc84-64' | 'original-npc85-71' | 'original-npc79-330-66' | 'original-npc80-69' | 'original-npc77-64'
+  readonly profile: 'owned-combat' | 'original-pc64' | 'original-npc82-68' | 'original-npc82-71' | 'original-npc84-64' | 'original-npc85-71' | 'original-npc79-330-66' | 'original-npc80-69' | 'original-npc77-64'
   readonly healthSequence: number; readonly fatigueSequence: number
 }
 export interface ResourcesSnapshot {
@@ -41,7 +41,7 @@ export function readResourcesSnapshot(value: unknown, publicIds?: ReadonlySet<st
     if (!sint(row.hitPoints) || !sint(row.maxHitPoints) || !sint(row.fatiguePoints) || !sint(row.maxFatigue) ||
         !count(row.healthSequence) || row.healthSequence > raw.sequence || !count(row.fatigueSequence) || row.fatigueSequence > raw.sequence) return fail('native resource/sequence bounds')
     const life = row.hitPoints < 1 ? 'dead' : row.fatiguePoints < 1 ? 'unconscious' : 'conscious'
-    if (row.life !== life || typeof row.profile !== 'string' || !['owned-combat', 'original-pc64', 'original-npc82-68', 'original-npc84-64', 'original-npc85-71', 'original-npc79-330-66', 'original-npc80-69', 'original-npc77-64'].includes(row.profile)) return fail('life or source profile')
+    if (row.life !== life || typeof row.profile !== 'string' || !['owned-combat', 'original-pc64', 'original-npc82-68', 'original-npc82-71', 'original-npc84-64', 'original-npc85-71', 'original-npc79-330-66', 'original-npc80-69', 'original-npc77-64'].includes(row.profile)) return fail('life or source profile')
     ids.add(row.id); actors.push(Object.freeze({id: row.id, hitPoints: row.hitPoints, maxHitPoints: row.maxHitPoints, fatiguePoints: row.fatiguePoints,
       maxFatigue: row.maxFatigue, life, profile: row.profile as ResourceActor['profile'], healthSequence: row.healthSequence, fatigueSequence: row.fatigueSequence}))
   }

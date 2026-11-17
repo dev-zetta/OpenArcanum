@@ -55,7 +55,7 @@ export interface AuthorityAiActivityReading {
   readonly fault: string | null; readonly originalFollowActive: boolean
 }
 const activityCapturers = new WeakMap<AuthorityAi, (actor: AuthorityEntity) => AuthorityAiActivity>()
-const activityReaders = new WeakMap<AuthorityAiActivity, {readonly owner: WeakRef<AuthorityAi>; readonly read: () => AuthorityAiActivityReading}>()
+const activityReaders = new WeakMap<AuthorityAiActivity, {readonly owner: WeakRef<AuthorityAi>; readonly read: () => AuthorityAiActivityReading;readonly originalFollowMainGoal:boolean}>()
 const activityAdmissions = new WeakMap<AuthorityAi, WeakMap<AuthorityEntity, () => void>>()
 const captureActivityAllocation = Manager.prototype.captureEntityAllocation
 const activityDocumentIdentity = Manager.prototype.sourceDocumentIdentity
@@ -106,6 +106,13 @@ export function readAuthorityAiActivity(receipt: AuthorityAiActivity, expectedOw
   const row = activityReaders.get(receipt)
   if (!row || expectedOwner !== undefined && row.owner.deref() !== expectedOwner) invalid('genuine same-owner AI activity receipt required')
   return row.read()
+}
+/** Pending Follow already owns a main request before its first due frame.
+ * Keep this separate from the older active-only presentation observation. */
+export function readAuthorityAiOriginalFollowMainGoal(receipt:AuthorityAiActivity,expectedOwner:AuthorityAi):boolean {
+  const row=activityReaders.get(receipt)
+  if(!row||row.owner.deref()!==expectedOwner)invalid('genuine same-owner AI activity receipt required')
+  row.read();return row.originalFollowMainGoal
 }
 
 interface Profile {
@@ -736,7 +743,7 @@ export default class AuthorityAi {
     }
     review()
     const receipt = Object.freeze({profile: 'authority-ai-activity-v1'}) as AuthorityAiActivity
-    activityReaders.set(receipt, {owner, read: review}); return receipt
+    activityReaders.set(receipt, {owner, read: review,originalFollowMainGoal:!!(b?.originalFollow?.active||b?.originalFollow?.pending)}); return receipt
   }
   private inBounds(value: Position) { return value[0] >= 0 && value[1] >= 0 && value[0] < this.map.width * 64 && value[1] < this.map.height * 64 }
   private registeredLeader(id: string): AuthorityEntity | null {

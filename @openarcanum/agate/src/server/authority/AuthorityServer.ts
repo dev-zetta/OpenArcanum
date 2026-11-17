@@ -42,7 +42,8 @@ import StreamZip from 'node-stream-zip'
 import DoorInteractions from './DoorInteractions'
 import AuthorityCompanions from './AuthorityCompanions'
 import { COMPANION_ORDERS, type CompanionOrderName } from '../../shared/ai/Companion'
-import AuthorityAi, { captureAuthorityAiActivity, readAuthorityAiActivity, reviewItemAiRegistry, reviewContainerAiRegistry, reviewProjectileAiRegistry, reviewBloodAiRegistry, type AiRestoreMetadata, type PreparedWorldAiRestore, type PreparedOriginalFollowerRotation, type ManagedNpcPlacement } from './AuthorityAi'
+import AuthorityAi, { captureAuthorityAiActivity, readAuthorityAiActivity, readAuthorityAiOriginalFollowMainGoal, reviewItemAiRegistry, reviewContainerAiRegistry, reviewProjectileAiRegistry, reviewBloodAiRegistry, type AiRestoreMetadata, type PreparedWorldAiRestore, type PreparedOriginalFollowerRotation, type ManagedNpcPlacement } from './AuthorityAi'
+import {readAuthorityOriginalSourceDialogueOwners} from './AuthorityOriginalSpellWorld'
 import { isAuthorityTileOpaque } from './AuthorityPerception'
 import {hasTileLineOfSight} from '../../shared/ai/LineOfSight'
 import {nativeCombatGoalCanYield,nativeCombatDecisionDue, chooseNativeCombatIntent, executeNativeCombatDecision, chooseNativeCombatAction, chooseNativeRetaliationIntent, executeNativeRetaliation, type NativeCombatDecisionFacts, type NativeRetaliationFacts} from '../../shared/ai/NativeCombatDecision'
@@ -366,9 +367,10 @@ const actorAnimationEnroll = AuthorityOriginalSpellWorld.prototype.enrollActorAn
   pcGroundPeekAid = AuthorityOriginalSpellWorld.prototype.peekPcGroundAid,
   actorAnimationPeekAid = AuthorityOriginalSpellWorld.prototype.peekActorAnimationAid,
   actorAnimationSnapshot = AuthorityOriginalSpellWorld.prototype.actorAnimationSnapshot
-const sourceDialogueAdmission=AuthorityOriginalSpellWorld.prototype.prepareNativeDialogueAdmission,
+const sourceDialogueAdmission=AuthorityOriginalSpellWorld.prototype.prepareSourceDialogueNpcAdmission,
   sourceDialogueCombatExit=AuthorityOriginalSpellWorld.prototype.canNativeDialoguePlayerExitCombat,
-  sourceDialogueNativeEffect=ScriptEngine.prototype.runNativeEffect
+  sourceDialogueNativeEffect=ScriptEngine.prototype.runNativeEffect,
+  sourceDialogueInputAssertDraft=ScriptEngine.prototype.assertDraft
 const healingAiSnapshots=AuthorityAi.prototype.snapshots,healingAssertDraft=ScriptEngine.prototype.assertDraft,
   healingSkillRead=AuthorityOriginalNpcHealSkill.prototype.readSkill,healingFatigueRead=AuthorityOriginalNpcHealSkill.prototype.readFatigue,
   healingHandleFor=AuthorityRuntimeReferences.prototype.handleFor,healingResolve=AuthorityRuntimeReferences.prototype.resolve,
@@ -879,6 +881,7 @@ export class AuthorityServer {
   private soundSchemes?:AuthoritySoundSchemes
   private soundOwners=new WeakSet<object>()
   readonly #authenticatedDialogueOwners = new WeakSet<Socket>()
+  #sourceDialogueReading=false
   readonly #dialogueConnections = new Map<Socket, {readonly id:string;sequence:number}>()
   readonly #pendingScriptedDialogues: {socket:Socket;connection:{readonly id:string;sequence:number};owner:OriginalConversations;map:AuthorityMap;world:HeadlessWorld;scripts:AuthorityScripts;actor:AuthorityEntity;scriptEpoch:number;mapEpoch:number;page:OriginalConversationPage}[] = []
   private lastSoundScheme?:{epoch:number;mapId:string;effect:Extract<ScriptPresentation,{type:'sound-scheme'}>}
@@ -3052,7 +3055,7 @@ export class AuthorityServer {
             if(originalCritterIsDead(resources.hitPoints))return false
             const state=readOriginalSourceActorState(this.resources,dialogueScope.actor,current)
             if(originalCritterIsUnconscious(dialogueScope.actor,{guard:body=>current.guard(body),objectType:()=>state.type,critterFlags:()=>state.critterFlags,currentFatigue:()=>resources.fatiguePoints}))return false
-            if(sourceDialogueAdmission.call(world,this,runtime.native,speaker,dialogueScope.actor,current)!==0)return false
+            if(sourceDialogueAdmission.call(world,this,speaker,dialogueScope.actor,current)!==0)return false
             const combat=readAuthorityOriginalPcCombatMode(world,dialogueScope.actor,current)
             if(!combat)throw new Error('Automatic native dialogue requires the actual PC combat-mode owner')
             if(combat.enabled){
@@ -3074,7 +3077,7 @@ export class AuthorityServer {
               }
               return nativeInterlocutorRead.call(this.originalSocial!,speaker.sourcePath,current)===dialogueScope.actor.id
             }),
-            beforeBegin:(current,reopening)=>native(current,()=>{validate();if(reopening&&!admitPlayer(current))return false;return sourceDialogueAdmission.call(world,this,runtime.native,speaker,dialogueScope.actor,current)===0}),
+            beforeBegin:(current,reopening)=>native(current,()=>{validate();if(reopening&&!admitPlayer(current))return false;return sourceDialogueAdmission.call(world,this,speaker,dialogueScope.actor,current)===0}),
             afterBegin:current=>native(current,()=>{
               validate()
               const reason=readAuthorityOriginalNativeDialogueHostility(world,this,runtime.native,speaker,dialogueScope.actor,current)
@@ -3617,6 +3620,45 @@ export class AuthorityServer {
     const o=Reflect.apply(readSpeechFacingOwners,this,[])as ReturnType<AuthorityServer['readSpeechFacingOwners']>
     assertAuthorityOriginalFollowerAiWorld(owner,o.manager,o.maps,this.ais,o.scripts,o.resources,o.social,o.player)
     return Object.freeze({...o,host:this.#floatingSpeech})
+  }
+  /** Read-only Source role factory. It cannot mint a combat defender, page or
+   * pose writer. The World operation retains its own transaction and goals. */
+  withSourceDialogueNpc<T>(world:AuthorityOriginalSpellWorld,speaker:AuthorityEntity,listener:AuthorityEntity,draft:ScriptTransactionDraft,body:(review:()=>void,assertNoHybridMain:()=>void)=>T):T {
+    // Private access authenticates the receiver before any supplied property.
+    if(this.#sourceDialogueReading)throw Error('Source dialogue input is nonreentrant')
+    this.#sourceDialogueReading=true
+    const raw=createAuthorityRawPlanningData();let open=true,enlisted=false
+    const dispose=()=>disposeAuthorityRawPlanningData(raw)
+    try{
+      const o=readAuthorityOriginalSourceDialogueOwners(world),own=(value:unknown,key:PropertyKey)=>planningOwn(raw,value,key)
+      if(own(this,'sourceSpellWorld')!==world||own(this,'map')!==o.map||own(this,'player')!==o.player||own(this,'scripts')!==o.scripts||own(this,'resources')!==o.resources||own(this,'originalSocial')!==o.social||own(this,'liveReferences')!==o.references||listener!==o.player||planningField(raw,own(this,'world'),'entityManager')!==o.manager||own(this,'stopped')||own(this,'worldFault'))throw Error('Source dialogue requires its actual live Server/World tuple')
+      own(this,'scriptEpoch');own(this,'mapEpoch')
+      const ais=own(this,'ais') as ReadonlyMap<string,AuthorityAi>
+      const mapId=planningField(raw,o.map,'id')
+      if(typeof mapId!=='string')throw Error('Source dialogue requires its actual map identity')
+      planningMap(raw,ais)
+      Reflect.apply(sourceDialogueInputAssertDraft,o.scripts.engine,[draft])
+      const source=readOriginalSourceActorState(o.resources,speaker,draft)
+      if(source.type!==16||planningOwn(raw,speaker,'map')!==o.map)throw Error('Source dialogue speaker requires its actual current-map NPC allocation')
+      for(const actor of [speaker,listener])for(const key of ['manager','id','sourcePath','map','base','critter','spell'] as const)planningOwn(raw,actor,key)
+      const prefix=()=>{
+        assertAuthorityRawPlanningData(raw)
+        const now=readAuthorityOriginalSourceDialogueOwners(world)
+        for(const key of ['manager','map','player','scripts','resources','references','social','catalog'] as const)if(now[key]!==o[key])throw Error('Source dialogue World tuple changed')
+      },review=()=>{if(!open||!this.#sourceDialogueReading)throw Error('Source dialogue input scope expired');prefix();Reflect.apply(sourceDialogueInputAssertDraft,o.scripts.engine,[draft])},
+      assertNoHybridMain=()=>{
+        review()
+        const ai=sourceAttackFactoryApply(npcPlanningMapGet,ais,[mapId]) as AuthorityAi|undefined
+        if(!ai)throw Error('Source dialogue requires its current-map AI owner')
+        const receipt=captureAuthorityAiActivity(ai,speaker),activity=readAuthorityAiActivity(receipt,ai)
+        if(readAuthorityAiOriginalFollowMainGoal(receipt,ai)||activity.movement||activity.pendingDoor||activity.combatTargetId||activity.fault)throw Error('Source dialogue interruption requires the defining active hybrid-goal cleanup owner')
+        review();readAuthorityAiActivity(receipt,ai)
+      }
+      const result=draft.guard(()=>{review();const result=body(review,assertNoHybridMain)
+        if(result&&(typeof result==='object'||typeof result==='function')&&typeof Reflect.get(result as object,'then')==='function'){void Promise.resolve(result).catch(()=>{});throw Error('Source dialogue input body must finish synchronously')}
+        review();return result})
+      draft.enlist({preflightApply:prefix,apply(){},rollback:dispose,publish:dispose,discard:dispose});enlisted=true;return result
+    }finally{open=false;this.#sourceDialogueReading=false;if(!enlisted)dispose()}
   }
   readFollowerTurnFactory(world:AuthorityOriginalSpellWorld,owner:AuthorityOriginalFollowerAi,id:string,draft?:ScriptTransactionDraft,phase:'live'|'finalizing'='live'){
     if(owner!==this.#followerAi||this.stopped||this.worldFault||world!==this.sourceSpellWorld||!this.options.pcMotion||this.options.npcMotion||this.#nativeCombatRuntime||this.#nativeCombatPolicy||this.combat.actionPointMode!=='realtime')throw Error('Follower turn requires its genuine noncombat Source world')
@@ -10814,6 +10856,8 @@ const pcCombatIntentionServicesRead=AuthorityServer.prototype.pcCombatIntentionS
 export function readAuthorityServerPcCombatIntentionServices(server:AuthorityServer,...args:Parameters<AuthorityServer['pcCombatIntentionServices']>):ReturnType<AuthorityServer['pcCombatIntentionServices']>{return sourceAttackFactoryApply(pcCombatIntentionServicesRead,server,args)}
 
 const pcStrikeServices=AuthorityServer.prototype.pcStrikeServices
+const sourceDialogueNpcInputs=AuthorityServer.prototype.withSourceDialogueNpc
+export function withAuthoritySourceDialogueNpc<T>(server:AuthorityServer,world:AuthorityOriginalSpellWorld,speaker:AuthorityEntity,listener:AuthorityEntity,draft:ScriptTransactionDraft,body:(review:()=>void,assertNoHybridMain:()=>void)=>T):T{return sourceAttackFactoryApply(sourceDialogueNpcInputs,server,[world,speaker,listener,draft,body]) as T}
 const nativeDialogueVicinityServices=AuthorityServer.prototype.nativeDialogueVicinityServices
 export function readAuthorityNativeDialogueVicinityServices(server:AuthorityServer,...args:Parameters<AuthorityServer['nativeDialogueVicinityServices']>):ReturnType<AuthorityServer['nativeDialogueVicinityServices']>{return sourceAttackFactoryApply(nativeDialogueVicinityServices,server,args)}
 export function readAuthorityServerPcStrikeServices(server:AuthorityServer,...args:Parameters<AuthorityServer['pcStrikeServices']>):ReturnType<AuthorityServer['pcStrikeServices']>{return sourceAttackFactoryApply(pcStrikeServices,server,args)}

@@ -37,16 +37,16 @@ test('original William dialogue remains usable through production frames with pr
   const engine=server.scripts.engine,world=server.sourceSpellWorld,owners=api.readAuthorityServerNativeCombatOwners(server,world),speaker=[...server.world.entityManager.entities.values()].find((entity:any)=>entity.sourcePath===targetId) as any
   assert.ok(speaker);const pc=server.player
   assert.deepEqual([pc.base.location.x,pc.base.location.y],[84132,90220]);assert.deepEqual([speaker.base.location.x,speaker.base.location.y],[84164,90219])
-  const prepare=()=>engine.prepare({scriptId:'arcanum:1329',attachmentId:targetId+'#9',attachmentPoint:9,entryLine:0,triggererId:pc.id,attacheeId:targetId,playerId:pc.id}),digest=()=>sections(server.createCheckpoint()),before=digest()
-  assert.equal(Object.keys(before).length,51)
+  const prepare=()=>engine.prepare({scriptId:'arcanum:1329',attachmentId:targetId+'#9',attachmentPoint:9,entryLine:0,triggererId:pc.id,attacheeId:targetId,playerId:pc.id}),digest=()=>sections(server.createCheckpoint()),before=digest(),sectionCount=Object.keys(before).length
+  assert.equal(sectionCount,54)
   const undo=prepare();pending.add(undo);undo.commit();assert.ok(server.originalConversations.active);assert.equal(pages.length,0)
-  undo.rollback();pending.delete(undo);await job();assert.deepEqual(digest(),before);assert.equal(server.originalConversations.active,null);report.appliedUndoSections=51
+  undo.rollback();pending.delete(undo);await job();assert.deepEqual(digest(),before);assert.equal(server.originalConversations.active,null);report.appliedUndoSections=sectionCount
   const expired=prepare();pending.add(expired)
   const connection=server.io.sockets.sockets.get(owner.client.socket.id);assert.ok(connection)
   // Retire the genuine server socket synchronously. A new join publishes a
   // snapshot, so it must wait until this prepared native transaction unwinds.
   retiredClient=owner.client;connection.disconnect(true)
-  assert.throws(()=>expired.commit(),/owner expired/);pending.delete(expired);await job();assert.deepEqual(digest(),before);assert.equal(server.originalConversations.active,null);assert.equal(pages.length,0);report.expiredOwnerRollbackSections=51
+  assert.throws(()=>expired.commit(),/owner expired/);pending.delete(expired);await job();assert.deepEqual(digest(),before);assert.equal(server.originalConversations.active,null);assert.equal(pages.length,0);report.expiredOwnerRollbackSections=sectionCount
   owner=await connect();await job();assert.equal(expectedDisconnects,1);report.expectedOwnerDisconnects=expectedDisconnects
   ui={stopped:false,ready:true,player:{id:pc.id},authority:owner.client,authorityState:owner.client.snapshot,conversationState:null,characterState:null,journalState:null,conversationRequest:null,characterRequest:null,journalRequest:null,
     events:{emit(){}},clearContainerInspection(){},invalidateConversation(){dialogue.invalidate()},useTarget:async()=>assert.fail('No synthetic Talk approach'),getCharacterSession:()=>({apply:()=>null}),

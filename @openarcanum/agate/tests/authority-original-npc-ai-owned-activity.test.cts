@@ -11,7 +11,7 @@ before(async () => {
   const root = path.resolve(__dirname, '../../..'), {build} = await import('esbuild')
   const built = await build({absWorkingDir: root, stdin: {contents: `
     export {default as Adapter} from './server/authority/AuthorityOriginalNpcAi';
-    export {default as Ai, captureAuthorityAiActivity, readAuthorityAiActivity} from './server/authority/AuthorityAi';
+    export {default as Ai, captureAuthorityAiActivity, readAuthorityAiActivity, readAuthorityAiOriginalFollowMainGoal} from './server/authority/AuthorityAi';
     export {default as Combat} from './server/authority/AuthorityCombat'; export {parseCombatRules} from './shared/combat/Combat';
     export {default as Manager} from './shared/entity/Manager'; export {default as Progression} from './server/authority/CharacterProgression';
     export {default as Ownership} from './server/authority/InventoryOwnership'; export {default as Equipment} from './server/authority/AuthorityEquipment';
@@ -101,6 +101,20 @@ test('source-neutral managed idle target is observed with genuine owners through
   const f=await fixture(t), before=f.resources.publicView(), state=api.readAuthorityAiActivity(api.captureAuthorityAiActivity(f.ai,f.npc),f.ai)
   assert.equal(state.managed,true);assert.equal(state.movement,null);assert.equal(f.combat.isBusy(targetId),false)
   commit(f.prepareProof());assert.equal(f.npc.npc.flags.has('Fighting'),false);assert.equal(f.observer.npc.flags.has('Fighting'),false);assert.equal(f.resources.publicView().sequence,before.sequence)
+})
+test('Follow main-goal observation requires the genuine activity receipt and actual AI owner',async t=>{
+  const f=await authorityActivityWorld(api,t),receipt=api.captureAuthorityAiActivity(f.ai,f.npc);let traps=0
+  const foreign=new Proxy({}, {get(){traps++;throw Error('foreign activity')},getPrototypeOf(){traps++;throw Error('foreign activity prototype')}})
+  assert.equal(api.readAuthorityAiOriginalFollowMainGoal(receipt,f.ai),false)
+  assert.throws(()=>api.readAuthorityAiOriginalFollowMainGoal(foreign,f.ai),/genuine same-owner/)
+  assert.throws(()=>api.readAuthorityAiOriginalFollowMainGoal(receipt,foreign),/genuine same-owner/)
+  assert.throws(()=>api.readAuthorityAiOriginalFollowMainGoal({...receipt},f.ai),/genuine same-owner/);assert.equal(traps,0)
+})
+test('Follow main-goal metadata rechecks the current activity even when its captured result is false',async t=>{
+  const f=await authorityActivityWorld(api,t),receipt=api.captureAuthorityAiActivity(f.ai,f.npc)
+  assert.equal(api.readAuthorityAiOriginalFollowMainGoal(receipt,f.ai),false)
+  f.ai.tick(1,()=>true,null)
+  assert.throws(()=>api.readAuthorityAiOriginalFollowMainGoal(receipt,f.ai),/stale|changed/)
 })
 test('genuine patrol movement remains navigation rather than a fabricated native danger mode',async t=>{
   const f=await fixture(t,{moving:true});f.ai.tick(100,()=>true,null)

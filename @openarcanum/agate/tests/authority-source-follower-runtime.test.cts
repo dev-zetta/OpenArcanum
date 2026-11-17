@@ -121,6 +121,49 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
   const engine=server.scripts.engine,social=server.originalSocial,
    diagnostic={dialogueId:1,sourceEntry:'owned/follower-runtime.dlg',sourceProfile:'owned-follower-runtime',sourceSha256:'a'.repeat(64),recordId:1,source:{offset:0,line:1,column:1},fieldIndex:6,fieldOffset:0},
    changeReaction=(delta:number)=>commit(engine.prepareHostDraft((d:any)=>social.draft(server.player,d).effect(sogg.sourcePath,{kind:'reaction-delta',delta,diagnostic})))
+  if(option('MODE')==='admission'){
+   assert.equal(nativePc,true);assert.equal(option('STANDING'),'1');assert.equal(server.options.nativeCombat,undefined)
+   const world=server.sourceSpellWorld,pc=server.player,digest=()=>sections(server.createCheckpoint()),
+    turns=()=>world.animationSchedulerView().cells.filter((row:any)=>row.lane==='turn'&&row.subject===sogg.sourcePath),
+    prepare=(draft:any)=>api.prepareAuthoritySourceDialogueNpcAdmission(world,server,sogg,pc,draft)
+   const start=digest();let result:number|undefined,traps=0
+   const foreign=new Proxy({}, {get(){traps++;throw Error('foreign Source input')},getPrototypeOf(){traps++;throw Error('foreign Source prototype')}})
+   for(const args of [[foreign,server,sogg,pc],[world,foreign,sogg,pc],[world,server,foreign,pc],[world,server,sogg,foreign]]){
+    assert.throws(()=>engine.prepareHostDraft((d:any)=>api.prepareAuthoritySourceDialogueNpcAdmission(...args,d)))
+   }
+   assert.equal(traps,0);await job();assert.deepEqual(digest(),start);report.foreignAdmissionInputsRejected=true
+   const shadows:[[object,string],[object,string]]=[[world,'prepareSourceDialogueNpcAdmission'],[server,'withSourceDialogueNpc']],descriptors=shadows.map(([owner,key])=>Object.getOwnPropertyDescriptor(owner,key))
+   try{for(const [owner,key]of shadows)Object.defineProperty(owner,key,{configurable:true,get(){traps++;throw Error('shadowed Source admission')}});commit(engine.prepareHostDraft((d:any)=>{result=prepare(d)}))}
+   finally{shadows.forEach(([owner,key],index)=>{const before=descriptors[index];if(before)Object.defineProperty(owner,key,before);else Reflect.deleteProperty(owner,key)})}
+   assert.equal(result,0);assert.equal(traps,0);await job();assert.deepEqual(digest(),start);report.idleAdmissionWithoutNativePair=true
+   let escaped:(()=>void)|undefined
+   const lease=engine.prepareHostDraft((d:any)=>api.withAuthoritySourceDialogueNpc(server,world,sogg,pc,d,(review:any)=>{escaped=review;review()}));lease.rollback()
+   assert.ok(escaped);assert.throws(()=>escaped!(),/expired/)
+   assert.throws(()=>engine.prepareHostDraft((d:any)=>api.withAuthoritySourceDialogueNpc(server,world,sogg,pc,d,()=>Promise.reject(Error('owned async Source body')))),/synchronously/)
+   await job();assert.deepEqual(digest(),start);report.inputScopeRevoked=true
+   const oldWord=server.ai.originalCurrentAid(sogg.sourcePath),direction=(oldWord>>>11&7)+2&7
+   commit(engine.prepareHostDraft((d:any)=>{const request=world.requestActorAnimationTurn(sogg.sourcePath,direction,d);assert.equal(request.registered,true);assert.equal(request.nativeReturn,1)}));await job()
+   assert.equal(turns().length,1);assert.equal(server.ai.originalCurrentAid(sogg.sourcePath),oldWord)
+   const active=digest(),cancel=engine.prepareHostDraft((d:any)=>{assert.equal(prepare(d),0)})
+   pending=cancel;cancel.commit();cancel.rollback();pending=null;await job();assert.equal(turns().length,1);assert.deepEqual(digest(),active);report.admissionCommittedUndo=Object.keys(active).length
+   const fault=engine.prepareHostDraft((d:any)=>{assert.equal(prepare(d),0);d.enlist({apply(){throw Error('owned Source admission late fault')},rollback(){}})})
+   pending=fault;assert.throws(()=>fault.commit(),/owned Source admission late fault/);pending=null;await job();assert.deepEqual(digest(),active);report.admissionLateFault=Object.keys(active).length
+   commit(engine.prepareHostDraft((d:any)=>{assert.equal(prepare(d),0)}));await job();assert.equal(turns().length,0);report.realTurnInterrupted=true
+   // SO is an actual accepted DLG operation, not a fabricated active goal.
+   // Before its first due frame, the ordinary active-only view is false.
+   commit(engine.prepareHostDraft((d:any)=>social.draft(pc,d).effect(sogg.sourcePath,{kind:'spread-out',diagnostic})));await job()
+   const ai=server.ais.get(server.map.id),activity=api.captureAuthorityAiActivity(ai,sogg)
+   assert.equal(api.readAuthorityAiActivity(activity,ai).originalFollowActive,false)
+   assert.equal(api.readAuthorityAiOriginalFollowMainGoal(activity,ai),true)
+   const pendingBefore=digest()
+   assert.throws(()=>engine.prepareHostDraft((d:any)=>{d.random(1,100);try{prepare(d)}catch{report.caughtPendingMain=true}}),/active hybrid-goal cleanup owner/)
+   await job();assert.equal(report.caughtPendingMain,true);assert.deepEqual(digest(),pendingBefore);report.pendingFollowNotTreatedAsEmpty=true
+   const other=[...server.world.entityManager.entities.values()].find((actor:any)=>actor.base.type==='Npc'&&actor.base.prototype===17190)
+   assert.ok(other);commit(engine.prepareHostDraft((d:any)=>assert.equal(api.prepareAuthoritySourceDialogueNpcAdmission(world,server,other,pc,d),0)));await job();assert.deepEqual(digest(),pendingBefore);report.independentSecondNpc=true
+   const saved=server.createCheckpoint();server.applyCheckpoint(server.validateCheckpoint(saved));await job();assert.deepEqual(digest(),pendingBefore)
+   assert.throws(()=>engine.prepareHostDraft((d:any)=>prepare(d)),/active hybrid-goal cleanup owner/);await job();assert.deepEqual(digest(),pendingBefore);report.pendingMainRestore=true
+   assert.equal(server.originalConversations.active,null);report.nativePcDialogueClaim=false;report.sections=Object.keys(pendingBefore).length;report.completed=true;return
+  }
   const turnMode=['turn','turn-replay'].includes(option('MODE')!)
   if(!turnMode)assert.equal(social.leaderId(sogg.sourcePath),'0')
   if(['turn','turn-replay'].includes(option('MODE')!)){

@@ -14,6 +14,16 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-17
 
+- Execute original NPC dialogue admission through an independent Source owner.
+  Read pending Social flags and genuine actor/scheduler inputs, interrupt
+  enrolled goal53 turns transactionally, and preserve pending Follow requests
+  until their defining cleanup is supported. Keep the existing full dialogue
+  lifecycle guard and Native defender owner. Accept Sogg’s existing82+71
+  resource profile in the client, preserving roster and timeline checks.
+  Rules199 pins the change; full
+  public multi-NPC Talk remains unfinished. See
+  [Source NPC admission](docs/ORIGINAL_DIALOGUE_AND_PARTY.md#independent-source-npc-admission-2026-11-17).
+
 - Add shared actor-state inputs for all admitted Source resource profiles.
   Preserve actual NoFlee/C2 flag words, canonical life, Script Off and location;
   authenticate current physical words through the original Resource binding.
