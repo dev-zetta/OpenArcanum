@@ -66,6 +66,9 @@ export interface OriginalDialogueTextResolver {
   greeting(facts: OriginalDialogueGreetingFacts, override: OriginalDialogueProgram | null, random: OriginalDialogueTextRandom): ResolvedOriginalDialogueText
   generatedPc(kind: 'close' | 'acknowledge' | 'return', facts: OriginalDialogueTextFacts, random: OriginalDialogueTextRandom): ResolvedOriginalDialogueText
   refusal(code: 1 | 2 | 3 | 4 | 5 | 6 | 7, facts: OriginalDialogueTextFacts, override: OriginalDialogueProgram | null, random: OriginalDialogueTextRandom): ResolvedOriginalDialogueText
+  /** Native00414290 warnings are distinct from00413A90 departure/refusal text.
+   * The caller owns speaking admission and context initialization. */
+  followerWarning(code: 1 | 2 | 3, facts: OriginalDialogueTextFacts, override: OriginalDialogueProgram | null, random: OriginalDialogueTextRandom): ResolvedOriginalDialogueText
   expertTrainingRefusal(reason: 'insufficient-skill' | 'not-apprentice', facts: OriginalDialogueTextFacts, override: OriginalDialogueProgram | null, random: OriginalDialogueTextRandom): ResolvedOriginalDialogueText
   /** Native generated T/H/C pages share checked MES/override inputs and RNG. */
   service(request: OriginalServiceTextRequest, facts: OriginalDialogueTextFacts, override: OriginalDialogueProgram | null, random: OriginalDialogueTextRandom): ResolvedOriginalDialogueText
@@ -308,6 +311,12 @@ export function createOriginalDialogueTextResolver(document: OriginalDialogueTex
       validateFacts(facts)
       const ranges = [0, 1600, 1700, 1800, 2600, 2700, 2800, 2900]
       if (!integer(code, 1, 7)) return fail('UNSUPPORTED_TEXT', 'Unknown original follower refusal reason')
+      return npcGeneric(ranges[code]!, ranges[code]! + 99, facts, program, random)
+    },
+    followerWarning(code, facts, program, random) {
+      validateFacts(facts)
+      const ranges = [0, 5200, 5300, 5400]
+      if (!integer(code, 1, 3)) return fail('UNSUPPORTED_TEXT', 'Unknown original follower warning reason')
       return npcGeneric(ranges[code]!, ranges[code]! + 99, facts, program, random)
     },
     expertTrainingRefusal(reason, facts, program, random) {

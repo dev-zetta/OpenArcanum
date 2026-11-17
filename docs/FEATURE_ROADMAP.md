@@ -10,7 +10,9 @@ services share pending membership and apply no waiting-timeout penalty.
 A saved authoritative hybrid now acquires real Follow goals and schedules
 nearby healthy followers' loyalty checks and voluntary departure. Actual Source
 Sogg owner-command replays cover automatic state changes, pause, rollback and
-checkpoint continuation in a focused modern Source profile. Warning text/audio,
+checkpoint continuation in a focused modern Source profile. Warning/departure
+text selection now has a source-backed kernel, including speaking admission,
+override/audio identity and MES/RNG behavior. Live facing/bubbles/audio,
 full native event10/default AI, multi-NPC Native dialogue and full-world acceptance
 remain open; the follower documentation records the excluded diagnostics.
 

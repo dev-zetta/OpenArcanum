@@ -14,6 +14,14 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-17
 
+- Implement original follower warning/departure text selection: native speaking
+  admission, distinct reason ranges, lazy context ordering, NPC overrides,
+  gender-specific MES and transactional RNG ports. Preserve original audio IDs
+  and distinguish empty native results from unsupported content faults.
+  Verify owned kernels and160 private original-text cases. The live follower
+  profile remains muted pending genuine queued facing and presentation;
+  see [speech selection scope](docs/ORIGINAL_FOLLOWER_LOYALTY.md#speech-selection-2026-11-17).
+
 - Integrate saved automatic follower loyalty into the authoritative hybrid AI.
   Use genuine Follow/main-goal state, canonical Sogg resources and shared
   timer/Social/Party transactions; preserve pause, rollback and stale-view

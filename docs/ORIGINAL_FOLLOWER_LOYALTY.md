@@ -4,8 +4,9 @@ The authoritative hybrid now schedules healthy Source followers' loyalty
 checks automatically. `AuthorityOriginalFollowerAi` owns cold game-clock
 recurrence, genuine Follow requests and transactional warning/departure state.
 The current profile requires an unbound Heartbeat19 and a direct nearby PC
-leader. Full native event10/default-AI orchestration and warning/departure
-text, audio and floating presentation remain unfinished.
+leader. Warning/departure text selection has a separate kernel; its live
+facing, audio and floating presentation remain unfinished, as does full native
+event10/default-AI orchestration.
 
 This is a bounded hybrid gameplay feature. It does not provide complete
 campaign AI, equipment selection, combat, mind control or far catch-up behavior.
@@ -101,9 +102,75 @@ text (`00414290`). The inspected community C reconstruction calls warning text
 in both branches; the original executable calls the two different functions.
 Warning text chooses ranges5200–5299,5300–5399 or5400–5499, after the native
 speaking gate, and generic resolution at `00418780` tries the NPC override
-before gender-specific MES and saved RNG selection. The bounded owner now schedules state changes and departure. Full native
-event10 orchestration, speaking eligibility, text overrides, audio and
-presentation still need their own implementation and witnessed behavior.
+before gender-specific MES and saved RNG selection. The bounded owner schedules
+state changes and departure. The speech-selection kernel below now covers
+speaking admission and text selection; the owner still supplies a null
+presentation port. Full native event10, queued facing, audio and presentation
+need runtime integration and witnessed behavior.
+
+## Speech selection (2026-11-17)
+
+`OriginalFollowerSpeech.resolveOriginalFollowerSpeech` implements the selection
+path at `00414290` (warning) and `00413A90` (departure). It uses the existing
+`004AD800` admission kernel with its native nonzero bypass argument. That skips
+AI-mode and priority2 interruption checks only; physical flags, spell58,
+spell flags, life/fatigue and the current interlocutor still gate speech.
+SpeakWithDead retains its native early return. The caller supplies actual
+actors, reviewed current services and a common synchronous transaction.
+
+After admission, context initialization corresponds to `00413360`'s examined
+names. It runs even for invalid native reason words. Invalid reasons return
+null without reading generic-text facts, overrides or RNG. Null represents the
+native empty text and speech ID−1; it does not itself authorize skipping the
+outer float callback. Malformed provider results and unsupported content fault
+instead of masquerading as an empty native result.
+
+| Reason | Meaning | Warning range | Departure/refusal range |
+| --- | --- | --- | --- |
+|1|Alignment too good|5200–5299|1600–1699|
+|2|Alignment too bad|5300–5399|1700–1799|
+|3|Reaction|5400–5499|1800–1899|
+|4|Existing leader|Empty|2600–2699|
+|5|Capacity|Empty|2700–2799|
+|6|No followers|Empty|2800–2899|
+|7|Level|Empty|2900–2999|
+
+`OriginalDialogueText.followerWarning` selects the new warning ranges; departure
+shares the existing `refusal` selector. Both use the original `00418780`
+override identity `trunc(start/100)+11999`. An override wins before MES or RNG,
+selects the listener-gender variant, copies literal text without macro expansion
+and preserves its speech ID. Otherwise selection uses `gd_npc_m2m`, `m2f`,
+`f2m` or `f2f`, even for dumb actors. MES selection consumes inclusive
+`random(0,count−1)`, including a single-entry range, substitutes examined names
+and returns speech ID−1. The existing reviewed resolver requires a contiguous
+range prefix and faults on sparse data rather than reproducing an invalid
+native MES lookup.
+
+The owned tests cover all reason mappings, native admission order, deferred
+context reads, all directed genders, override precedence/audio IDs, macros,
+faults and synchronous providers. They compose the noncombat kernel's callbacks
+with this selector and check that null/inactive presentation performs no speech
+reads. An owned guard verifies the transaction-port requirement for undoing a
+draw after text failure; this does not grant a new authority transaction host.
+The private data check resolves160 combinations against original MES and
+compiled Sogg overrides, records provenance/text hashes and keeps retail text
+outside the repository. Its gender/name inputs are owned test facts; it is not
+a live actor, Wine, audio or renderer test.
+
+Fresh original-executable exports additionally cover `00413360`, `00418870`,
+`004AD800`, the UI callback `00568430` and its speaking path `00568540`.
+The last path requests actual queued goal53 facing after priority3 interruption
+when the speaker is alive and lacks a main goal. Speech does not wait for that
+rotation. Existing Native facing admission is tied to its declared defender;
+Sogg needs a genuine animation owner compatible with managed Follow and with
+finishing a turn after departure. An immediate direction edit or a private chat
+message would not establish that behavior. Live `AuthorityOriginalFollowerAi`
+therefore remains explicitly server-muted. No save/protocol/rules bump is needed
+for this currently unwired text kernel.
+
+Private research: `local-data/research/2026-11-17-follower-speech/primary1/`.
+Verification receipts use the prefix
+`local-data/test-results/2026-11-17-follower-speech-`.
 
 ## Main-goal and timing verification
 
