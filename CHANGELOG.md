@@ -14,6 +14,15 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-17
 
+- Implement the original follower leader-warning primitive with native lazy
+  bypasses, reaction/alignment thresholds and marker consumption. Make negative
+  reaction markers immediately visible in shared transactions and preserve
+  later re-arming without resurrecting consumed effects at commit. Verify
+  owned authority behavior and a real Sogg primitive/save replay against fresh
+  Ghidra exports. Rules188 changes content identity; automatic NPC scheduling,
+  departures and warning speech remain subsequent work. See
+  [follower loyalty](docs/ORIGINAL_FOLLOWER_LOYALTY.md).
+
 - Apply original quest alignment rewards with signed32 addition, native bounds
   and direct-follower leader/good/bad recheck flags. Preserve reaction flags
   and no-op flag allocations, roll back with quest XP, and validate saved

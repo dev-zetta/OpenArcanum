@@ -449,3 +449,69 @@ test('unchanged native alignment does not create a follower flag transaction or 
   assert.equal((f.speaker.npc!.flags as unknown as {_set:Set<string>})._set === npc, true)
   assert.equal((f.speaker.critter!.flags as unknown as {_set:Set<string>})._set === critter, true)
 })
+
+test('native leader warning consumes pending reaction and alignment markers with current reaction memory', () => {
+  const f = joinedAlignmentFixture(), before = f.world.snapshot()
+  const tx = f.direct((social, script) => {
+    f.world.advanceScriptQuest('0', 1001, 4, null, script)
+    f.world.advanceScriptQuest('0', 1002, 4, null, script)
+    social.effect(f.id, {kind:'reaction-delta',delta:-20,diagnostic:alignmentDiagnostic})
+    assert.equal(f.world.readFlags(f.id, script).critterFlags2 & 0x07000000, 0x07000000)
+    assert.equal(f.world.stageFollowerLeaderCheck(f.id, script), 3)
+    assert.equal(f.world.readFlags(f.id, script).critterFlags2 & 0x07000000, 0)
+    assert.equal(f.world.stageFollowerLeaderCheck(f.id, script), 0, 'consumed reaction marker cannot warn twice')
+    assert.equal(f.world.readFlags(f.id, script).npcFlags & 0x10000, 0x10000, 'the caller owns NPC CheckLeader')
+    assert.deepEqual(f.world.snapshot(), before, 'candidate remains uncommitted')
+  })
+  tx.commit(); tx.flushEffects()
+  assert.equal(f.world.readFlags(f.id).critterFlags2 & 0x07000000, 0)
+  assert.equal(f.world.leaderId(f.id), '0', 'warning is not dismissal')
+  assert.equal(f.speaker.critter!.flags.has('CheckReactionBad'), false)
+  assert.equal(f.speaker.critter!.flags.has('CheckAlignGood'), false)
+  assert.equal(f.speaker.critter!.flags.has('CheckAlignBad'), false)
+  assert.deepEqual(f.world.readFlags(f.untargetedId), before.flags.find(row => row.id === f.untargetedId) && {npcFlags:before.flags.find(row => row.id === f.untargetedId)!.npcFlags,critterFlags2:before.flags.find(row => row.id === f.untargetedId)!.critterFlags2})
+})
+test('leader warning committed undo and late faults restore campaign party reaction scripts and physical markers', () => {
+  const f = joinedAlignmentFixture(), capture = () => ({social:f.world.snapshot(),campaign:f.campaign.snapshot(),progression:structuredClone(f.progression.state),scripts:f.engine.snapshot()})
+  const mark=f.direct((social,script)=>{f.world.advanceScriptQuest('0',1001,4,null,script);social.effect(f.id,{kind:'reaction-delta',delta:-20,diagnostic:alignmentDiagnostic})});mark.commit();mark.flushEffects()
+  const before=capture(), prepare=(fault=false)=>f.direct((_social,script)=>{
+    assert.equal(f.world.stageFollowerLeaderCheck(f.id,script),3)
+    if(fault)script.enlist({apply(){throw Error('owned leader check late fault')},rollback(){}})
+  })
+  const undo=prepare();undo.commit();assert.equal(f.speaker.critter!.flags.has('CheckReactionBad'),false);undo.preflightRollback();undo.rollback()
+  assert.deepEqual(capture(),before);assert.equal(f.speaker.critter!.flags.has('CheckReactionBad'),true)
+  const fail=prepare(true);assert.throws(()=>fail.commit(),/owned leader check late fault/);assert.deepEqual(capture(),before)
+  const success=prepare();success.commit();success.flushEffects();assert.equal(f.world.leaderId(f.id),'0')
+})
+test('leader warning authenticates its draft and actual pending follower membership', () => {
+  const f=joinedAlignmentFixture(),foreign=joinedAlignmentFixture(),before=f.world.snapshot()
+  assert.throws(()=>foreign.engine.prepareDraft(script=>{f.world.stageFollowerLeaderCheck(f.id,script)}),/draft|engine/i)
+  assert.throws(()=>f.engine.prepareDraft(script=>{f.world.stageFollowerLeaderCheck(f.untargetedId,script)}),/reviewed direct active follower/)
+  assert.deepEqual(f.world.snapshot(),before)
+  assert.throws(()=>f.direct((social,script)=>{
+    social.effect(f.id,{kind:'dismiss',diagnostic:alignmentDiagnostic})
+    assert.throws(()=>f.world.stageFollowerLeaderCheck(f.id,script),/reviewed direct active follower/)
+  }),/reviewed direct active follower/);assert.deepEqual(f.world.snapshot(),before)
+})
+test('a later negative reaction re-arms a consumed leader check while a positive one does not', () => {
+  for(const delta of [-1,1]){
+    const f=joinedAlignmentFixture(),tx=f.direct((social,script)=>{
+      social.effect(f.id,{kind:'reaction-delta',delta:-20,diagnostic:alignmentDiagnostic})
+      assert.equal(f.world.stageFollowerLeaderCheck(f.id,script),3)
+      social.effect(f.id,{kind:'reaction-delta',delta,diagnostic:alignmentDiagnostic})
+      assert.equal(f.world.readFlags(f.id,script).critterFlags2&0x01000000,delta<0?0x01000000:0)
+    })
+    tx.commit();tx.flushEffects()
+    assert.equal(f.world.readFlags(f.id).critterFlags2&0x01000000,delta<0?0x01000000:0)
+  }
+})
+test('a cleared leader warning cannot leak across worlds or consume markers from an expired draft',()=>{
+  const left=joinedAlignmentFixture(),right=joinedAlignmentFixture()
+  for(const f of [left,right]){const mark=f.direct((social)=>{social.effect(f.id,{kind:'reaction-delta',delta:-20,diagnostic:alignmentDiagnostic})});mark.commit();mark.flushEffects()}
+  let expired: ScriptTransactionDraft | undefined
+  const tx=left.direct((_social,script)=>{expired=script;assert.equal(left.world.stageFollowerLeaderCheck(left.id,script),3)})
+  tx.commit();tx.flushEffects();const before=left.world.snapshot()
+  assert.equal(right.world.readFlags(right.id).critterFlags2&0x01000000,0x01000000)
+  assert.throws(()=>left.world.stageFollowerLeaderCheck(left.id,expired!),/draft|expired|inactive/i)
+  assert.deepEqual(left.world.snapshot(),before)
+})

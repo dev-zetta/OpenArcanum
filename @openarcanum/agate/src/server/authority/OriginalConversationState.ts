@@ -1,4 +1,5 @@
 import {originalQuestAlignment} from './OriginalQuestAlignment'
+import {stageOriginalFollowerLeaderCheck, type OriginalFollowerWarning} from './OriginalFollowerLeader'
 import type AuthorityOriginalAttackNative from './AuthorityOriginalAttackNative'
 import type AuthorityOriginalSpellWorld from './AuthorityOriginalSpellWorld'
 import type {OriginalNpcEquipmentContent} from './OriginalNpcEquipmentContent'
@@ -249,7 +250,7 @@ const u32 = (value: unknown): value is number => integer(value) && value >= 0 &&
 export interface OriginalSocialPlanningLeader {readonly profile:'original-social-planning-leader-v1';readonly version:1}
 export interface OriginalSocialPlanningLeaderBindings {readonly map:AuthorityMap;readonly player:AuthorityEntity;readonly catalog:OriginalSocialCatalog;readonly engine:ScriptEngine}
 interface SocialPlanningPending {readonly entry:PendingSocial;readonly party:PartyMembershipDraft}
-interface NativeAgendaReads {readonly pending:PendingSocial;readonly interlocutor:(id:string)=>string|null;readonly reaction:(id:string)=>number;readonly met:(leftId:string|null,rightId:string|null)=>boolean}
+interface NativeAgendaReads {readonly pending:PendingSocial;readonly interlocutor:(id:string)=>string|null;readonly reaction:(id:string)=>number;readonly met:(leftId:string|null,rightId:string|null)=>boolean;readonly followerLeader:(id:string)=>OriginalFollowerWarning}
 interface SocialPlanningLeaderWork {readonly id:string;readonly combat:boolean;readonly combatFlags?:Readonly<{table:WeakRef<WeakMap<ScriptTransactionDraft,PendingFlags>>;candidate:WeakRef<PendingFlags>|null}>;readonly raw:AuthorityRawPlanningData;readonly engine:WeakRef<ScriptEngine>;readonly draft:WeakRef<ScriptTransactionDraft>;readonly script:ScriptNativePlanningState;readonly party:WeakRef<PartyMembership>;readonly partyProof:PartyPlanningLeader;readonly pending:WeakRef<SocialPlanningPending>|null}
 const socialPlanningWeakGet=WeakMap.prototype.get,socialPlanningWeakSet=WeakMap.prototype.set,socialPlanningWeakDelete=WeakMap.prototype.delete,
  socialPlanningDeref=WeakRef.prototype.deref,socialPlanningFreeze=Object.freeze,socialPlanningPrototype=Object.getPrototypeOf,socialPlanningDescriptor=Object.getOwnPropertyDescriptor,socialPlanningKeys=Reflect.ownKeys,socialPlanningHasOwn=Object.hasOwn,
@@ -1284,13 +1285,13 @@ export default class OriginalConversationState implements OriginalConversationWo
       publish:()=>{if(applied!==steps.length||finished)unsupported('uncommitted generated social publication');preflightRollback();published=true;finished=true}}
     equipmentApply(equipmentWeakSet,equipmentRestoreChildren,[prepared,new EquipmentWeakRef(flagWrites)]);return prepared
   }
-  private prepareState(party: PartyMembershipDraft, reaction: OriginalReactionDraft, flags: { id: string; npcFlags: number; critterFlags2: number }[], script: ScriptTransactionDraft, orders: readonly OriginalFollowerOrder[] = []) {
+  private prepareState(party: PartyMembershipDraft, reaction: OriginalReactionDraft, flags: { id: string; npcFlags: number; critterFlags2: number }[], script: ScriptTransactionDraft, orders: readonly OriginalFollowerOrder[] = [], reactionFlagsFrom = 0) {
     const candidate = party.snapshot()
     for (const row of flags) {
       const member = candidate.members.find(member => member.id === row.id)!
       row.npcFlags = ((row.npcFlags & ~NPC_MEMBERSHIP) | (member.state === 'waiting' ? 8 : 0) | (member.jilted ? 32 : 0) | (member.forcedFollower ? 1024 : 0)) >>> 0
     }
-    for (const effect of reaction.effects()) { const row = flags.find(row => row.id === effect.npcId)!; row.npcFlags = (row.npcFlags | effect.npcFlagsOr) >>> 0; row.critterFlags2 = (row.critterFlags2 | effect.critterFlags2Or) >>> 0 }
+    for (const effect of reaction.effects().slice(reactionFlagsFrom)) { const row = flags.find(row => row.id === effect.npcId)!; row.npcFlags = (row.npcFlags | effect.npcFlagsOr) >>> 0; row.critterFlags2 = (row.critterFlags2 | effect.critterFlags2Or) >>> 0 }
     if (flags !== this.flagCandidate(script).flags) unsupported('unshared flag candidate')
     const followers = !orders.length && JSON.stringify(candidate) === JSON.stringify(this.party.snapshot()) ? [] : this.options.prepareFollowers(candidate, script, orders)
     return [party.prepare(), reaction.prepare(), ...followers]
@@ -1424,17 +1425,48 @@ export default class OriginalConversationState implements OriginalConversationWo
     if(!pending||!reads||reads.pending!==pending)unsupported('native reaction requires the actual pending Social candidate')
     return equipmentApply(reads.reaction,undefined,[id]) as number
   }
+  /** Native004ADB50 only: consume the pending directional/reaction markers
+   * and return the warning identity. This host primitive neither schedules AI
+   * nor dismisses a companion, clears NPC CheckLeader, or publishes speech.
+   * Its eventual noncombat caller must first pass the real main-goal gate. */
+  stageFollowerLeaderCheck(id: string, script: ScriptTransactionDraft): OriginalFollowerWarning {
+    const engine = this.#planningEngine
+    if (!engine || this.scriptEngine !== engine || this.options !== this.#planningOptions) unsupported('follower leader check requires the bound Social engine')
+    equipmentApply(equipmentAssertDraft, engine, [script])
+    equipmentApply(socialAgendaNativeCommerce, this, [script])
+    const pending = equipmentApply(equipmentWeakGet, this.#planningPendingSource, [script]) as PendingSocial | undefined,
+      reads = equipmentApply(equipmentWeakGet, this.#nativeAgendaReads, [script]) as NativeAgendaReads | undefined
+    if (!pending || !reads || reads.pending !== pending) unsupported('follower leader check requires the actual pending Social candidate')
+    return equipmentApply(reads.followerLeader, undefined, [id]) as OriginalFollowerWarning
+  }
   private createDraft(actor: AuthorityEntity, script: ScriptTransactionDraft): OriginalConversationWorldDraft {
     const party = this.party.draft(), reaction = this.reaction.draft(), pcId = actor.id
     const flags = this.flagCandidate(script).flags
     const orders: OriginalFollowerOrder[] = []
+    let reactionFlagCursor = 0
+    const flushReactionFlags = () => {
+      const effects = reaction.effects()
+      for (const effect of effects.slice(reactionFlagCursor)) {
+        const row = flags.find(row => row.id === effect.npcId)!
+        row.npcFlags = (row.npcFlags | effect.npcFlagsOr) >>> 0
+        row.critterFlags2 = (row.critterFlags2 | effect.critterFlags2Or) >>> 0
+      }
+      reactionFlagCursor = effects.length
+    }
+    const adjustReaction = (id: string, playerId: string, delta: number) => {
+      reaction.adjust(id, playerId, delta, this.adjustFacts(id, party, script))
+      // Make each negative adjustment visible in this invocation. Replaying
+      // all historical effects at seal would resurrect a consumed check bit.
+      flushReactionFlags()
+    }
     const automatic = this.scriptEngine !== null
     let open = true, failed = false, fault: unknown, prepared: readonly PreparedScriptParticipant[] | undefined, applied = 0
     let beforeProgression: string | undefined, afterProgression: string | undefined, beforeCampaign: string | undefined, afterCampaign: string | undefined
     const seal = () => {
       if (!open) unsupported('expired draft')
       if (failed) throw fault
-      prepared = this.prepareState(party, reaction, flags, script, orders)
+      flushReactionFlags()
+      prepared = this.prepareState(party, reaction, flags, script, orders, reactionFlagCursor)
       beforeProgression = JSON.stringify(this.options.progression.stateForDraft())
       afterProgression = JSON.stringify(this.options.progression.stateForDraft(script))
       beforeCampaign = JSON.stringify(this.options.campaign?.player(pcId))
@@ -1465,7 +1497,7 @@ export default class OriginalConversationState implements OriginalConversationWo
     const campaignHost: OriginalCampaignHost | undefined = this.options.campaignServices ? {
       ...this.options.campaignServices,
       reaction: (id, playerId) => { check(id); if (playerId !== pcId) unsupported('quest-giver character'); return reaction.reaction(id, pcId, this.reactionFacts(id, script)) },
-      adjustReaction: (id, playerId, delta) => { check(id); if (playerId !== pcId) unsupported('quest-giver character'); reaction.adjust(id, pcId, delta, this.adjustFacts(id, party, script)) },
+      adjustReaction: (id, playerId, delta) => { check(id); if (playerId !== pcId) unsupported('quest-giver character'); adjustReaction(id, pcId, delta) },
     } : undefined
     const facts = (id: string, dialogueFlags: number): OriginalDialogueFacts => {
       check(id); const pc = this.pcStats(script), followers = this.followers(party)
@@ -1516,7 +1548,7 @@ export default class OriginalConversationState implements OriginalConversationWo
         check(id); if (playerId !== pcId) unsupported('trade reaction requires the registered PC')
         return stageOriginalTradeReaction({ guard: action => script.guard(action),
           effectiveReaction: (id, playerId) => reaction.reaction(id, playerId, this.reactionFacts(id, script)),
-          adjust: (id, playerId, delta) => { reaction.adjust(id, playerId, delta, this.adjustFacts(id, party, script)) },
+          adjust: (id, playerId, delta) => { adjustReaction(id, playerId, delta) },
         }, { npcId: id, pcId: playerId, profit })
       },
       leaderId: id => { if (!open) unsupported('expired draft'); return party.leaderId(id) }, pcLeaderId: id => { if (!open) unsupported('expired draft'); return party.pcLeaderId(id) },
@@ -1565,7 +1597,7 @@ export default class OriginalConversationState implements OriginalConversationWo
           else campaign.train(pcId, effect.skillId, effect.training, script, campaignHost)
           return
         }
-        if (effect.kind === 'reaction-delta') { reaction.adjust(id, pcId, effect.delta, this.adjustFacts(id, party, script)); return }
+        if (effect.kind === 'reaction-delta') { adjustReaction(id, pcId, effect.delta); return }
         if (effect.kind === 'join' || effect.kind === 'unwait') {
           const mode = effect.ignoreCapacity ? 'dialogue-ignore-capacity' as const : 'normal' as const
           const failure = party.operate(effect.kind === 'join' ? { kind: 'join', npcId: id, leaderId: pcId, mode, facts: this.admission(id, party, reaction, script) } :
@@ -1740,6 +1772,31 @@ export default class OriginalConversationState implements OriginalConversationWo
         assertAuthorityRawPlanningData(raw);return result
       }finally{try{for(const member of members)if(member.stamp)disposeManagerSpatialAllocation(member.manager as Manager,member.stamp)}finally{disposeAuthorityRawPlanningData(raw)}}
     })
+    const followerLeader = protect((id: string): OriginalFollowerWarning => {
+      if (!this.targets.has(id) || party.leaderId(id) !== pcId || party.member(id)?.state !== 'following') unsupported('follower leader check requires its reviewed direct active follower')
+      const entity = this.entity(id), source = this.source(id)
+      if (entity.base.type !== 'Npc' || source.type !== 'Npc' || entity.base.prototype !== source.prototype) unsupported('follower leader Source identity differs')
+      const currentFlags = this.#readFlags(id, script), row = flags.find(row => row.id === id)!
+      return stageOriginalFollowerLeaderCheck({
+        leaderId: pcId, critterFlags2: () => currentFlags.critterFlags2,
+        setCritterFlags2: value => { row.critterFlags2 = value },
+        mindControlled: () => {
+          if (originalSocialInt(source, 'SPELL_FLAGS') !== 0 || entity.spell?.flags && [...entity.spell.flags].length) unsupported('follower leader spell/controller effects require a reviewed provider')
+          return false
+        },
+        mindControllerId: () => unsupported('follower leader controller is not admitted'),
+        pcLeaderId: () => party.pcLeaderId(id),
+        persuasionTraining: () => campaign?.skillTraining(pcId, 11, script) ?? originalSourcePersuasionTraining(this.validatePlayer()),
+        forcedFollower: () => !!(this.#readFlags(id, script).npcFlags & 0x400),
+        packet: () => {
+          const values = this.options.catalog.aiPackets.rows.find(packet => packet.id === originalSocialInt(source, 'NPC_AI_DATA'))?.values
+          if (!values || values.length !== 17) unsupported('follower leader requires its actual AI packet')
+          return {reactionThreshold: values[5]!, tooGoodTolerance: values[6]!, tooBadTolerance: values[7]!}
+        },
+        reaction: () => reaction.reaction(id, pcId, this.reactionFacts(id, script)),
+        npcAlignment: () => this.npcStats(id)[19]!, leaderAlignment: () => this.pcStats(script)[19]!,
+      })
+    })
     const pending:PendingSocial={ api,currentInterlocutor:nativeInterlocutor,
       adjustCampaignAlignment: protect((before: number, delta: number) => {
         const change = originalQuestAlignment(before, delta)
@@ -1763,7 +1820,7 @@ export default class OriginalConversationState implements OriginalConversationWo
       seal: () => { if (automatic) seal() } }
     // Retain the defining protected closures before the legacy pending object
     // is published through its ambient WeakMap API.
-    equipmentApply(equipmentWeakSet,this.#nativeAgendaReads,[script,equipmentFreeze({pending,interlocutor:nativeInterlocutor,reaction:nativeReaction,met:nativeMet})])
+    equipmentApply(equipmentWeakSet,this.#nativeAgendaReads,[script,equipmentFreeze({pending,interlocutor:nativeInterlocutor,reaction:nativeReaction,met:nativeMet,followerLeader})])
     this.pendingSocial.set(script,pending);socialPlanningWeakSet.call(this.#planningPending,script,{entry:pending,party})
     return api
   }

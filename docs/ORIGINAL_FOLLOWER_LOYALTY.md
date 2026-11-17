@@ -1,0 +1,102 @@
+# Original follower loyalty
+
+The native leader-warning check is implemented as a transaction primitive.
+Automatic NPC warning/departure scheduling and its text/audio presentation
+remain unfinished. Calling this primitive in a test does not establish a
+playable companion complaint or departure.
+
+## Warning primitive
+
+`OriginalFollowerLeader.stageOriginalFollowerLeaderCheck` implements original
+`004ADB50`. It consumes all three `CRITTER_FLAGS2` markers before any bypass:
+`CheckReactionBad` (`0x01000000`), `CheckAlignGood` (`0x02000000`) and
+`CheckAlignBad` (`0x04000000`). Other bits survive. The caller separately owns
+`NPC_FLAGS.CheckLeader` (`0x00010000`); the primitive preserves that bit.
+
+Reads follow native order and remain lazy:
+
+1. Mind control permits the current controller, or a PC ancestor when the
+   controller lookup fails. A resolved different controller does not query the
+   ancestor. These branches are covered in the kernel; live spell/controller
+   providers are not yet admitted by the Source adapter.
+2. Persuasion Master and forced followers bypass warnings after consuming the
+   markers. They do not read the AI packet, reaction or alignment.
+3. A marked reaction warns when it is **at most packet threshold +20**.
+4. Otherwise alignment warns only in the marked direction and when its
+   difference is **greater than the corresponding tolerance −100**. Equal
+   alignments use the bad-direction branch. Additions and subtractions retain
+   signed32 wrap, including at unusual packet boundaries.
+
+Results retain original admission identities: `0` allowed, `1` too good,
+`2` too bad, `3` reaction. This buffered warning differs from the unbuffered
+follow/admission check at `004AD950`; warning never dismisses a companion.
+
+`OriginalConversationState.stageFollowerLeaderCheck(id, draft)` supplies the
+actual pending direct-follower membership, flags, reaction, Source AI packet,
+effective NPC alignment and canonical campaign/progression PC prefix. It
+requires the bound engine, a live draft and the reviewed active follower.
+Unreviewed spell/controller state faults instead of inventing a controller.
+The captured protected closure shares the existing Script/Party/Reaction
+transaction. It exposes neither a network command nor a new script opcode.
+
+Negative reaction adjustments now place their recheck flags in the pending
+candidate immediately. A nested check sees them, consumes them once, and a
+later negative adjustment re-arms them. Sealing must not replay already
+consumed effects. Positive adjustments do not re-arm the marker. Failed
+preparation, late application failures and committed undo restore the flags
+and all associated state.
+
+Rules **188** updates development content identity. World schema89,
+Native25, campaign2 and protocol48 retain their formats. Older content
+identities reject; development save migration is not provided.
+
+## Native caller still to integrate
+
+The fresh original executable export of `004AC380` establishes this order:
+combat deactivation; wait-here gate; follow-goal request; `00423300` main-goal
+gate; unbuffered follow check with capacity ignored. An unsuccessful voluntary
+disband can still reach the warning branch. That branch clears `CheckLeader`
+before calling `004ADB50`. A successful departure instead sets `Jilted`.
+
+Do not consume markers on every hybrid follower tick. The native animation
+gate can defer the check. Do not reuse waiting-timeout jilting: it has a
+separate reaction penalty. Voluntary disband at `0045DFC0` has extraordinary
+Charisma and resolved-mind-control refusal paths.
+
+The original caller also distinguishes leaving text (`00413A90`) from warning
+text (`00414290`). The inspected community C reconstruction calls warning text
+in both branches; the original executable calls the two different functions.
+Warning text chooses ranges5200–5299,5300–5399 or5400–5499, after the native
+speaking gate, and generic resolution at `00418780` tries the NPC override
+before gender-specific MES and saved RNG selection. Scheduling, departure
+effects, speaking eligibility, text overrides, audio and presentation need a
+joint implementation and their own witnessed behavior.
+
+## Evidence and limits (2026-11-17)
+
+Fresh bounded Ghidra exports cover `004ADB50`, `004AD950`, `004AC380`,
+`0045DFC0`, `00414290` and `00418780`. Full raw function bodies match the
+protected original `Arcanum.exe` (SHA256
+`a07f9ac1bb5aa9df4904a53cbe81ff4cdb217fb1751b9a40b8a9d0232bbf9e99`).
+Extraction uses an independent copy of the analysis project; original project,
+executable and retail data remain unchanged. Private receipts are under
+`local-data/research/2026-11-17-follower-loyalty/` and
+`local-data/test-results/2026-11-17-follower-loyalty-*`.
+
+Kernel tests cover thresholds, direction, precedence, bypass read order,
+unsigned flag preservation, signed arithmetic and invalid observed values.
+Owned authority tests cover shared pending state, later re-arming, isolation,
+foreign/expired drafts, changed membership and rollback.
+
+The opt-in `authority-source-follower-leader.test.cts` loads the actual Sogg
+instance, purchases Charisma normally and joins through normal admission.
+Actual quest1000/+50 and quest1002/−400 rewards mark both alignment directions;
+an explicitly authored −10 reaction intention leaves reaction33, above the
+departure threshold15 and within warning35, and marks the reaction check. The real
+Source adapter returns warning3, clears all three markers, preserves the
+leader and separate `CheckLeader`, and restores all54 checkpoint sections
+after committed undo and a late fault. A fresh server repeats the primitive
+from the saved marked state; same-server restore, pause, one resumed async
+simulation frame and teardown are checked. No actor, AI packet, original quest
+definition or position is replaced. These are trusted host intentions, not
+original quest dialogue, automatic AI, Wine, renderer or audio acceptance.

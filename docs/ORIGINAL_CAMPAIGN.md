@@ -94,7 +94,8 @@ separate from operation support and witnessed gameplay.
 The source neutral PC starts with zero invested basic-skill points; an explicit
 source-matching profile now enables idle CP purchases and original dialogue
 skill gates. Quest alignment rewards and their direct-follower flags are implemented below.
-Automatic consumption of those leader/alignment checks by broader original NPC
+The [native leader-warning primitive](ORIGINAL_FOLLOWER_LOYALTY.md) can now consume
+those markers in the current transaction. Automatic scheduling by broader original NPC
 AI, Educator propagation, death-dependent reward policy and multiplayer XP
 sharing need further implementation. Unsupported branches fault rather than granting a
 neutral result. The host rejects saves that invent those unsupported changes.

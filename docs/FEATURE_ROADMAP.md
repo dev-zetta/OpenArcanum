@@ -1,5 +1,12 @@
 # Feature and implementation roadmap
 
+The [original follower leader-warning primitive](ORIGINAL_FOLLOWER_LOYALTY.md)
+now consumes pending reaction/alignment markers in the shared authority
+transaction using native thresholds and bypass order. Negative reaction
+flags are visible immediately and are not resurrected after consumption.
+Automatic noncombat scheduling, companion departures and warning presentation
+remain open; a direct primitive replay does not qualify those behaviors.
+
 [Original quest alignment rewards](ORIGINAL_CAMPAIGN.md#quest-alignment-rewards-2026-11-17)
 now bind nonzero source adjustments to canonical campaign state and direct
 follower recheck flags, with ordered quest-history validation on restore.
