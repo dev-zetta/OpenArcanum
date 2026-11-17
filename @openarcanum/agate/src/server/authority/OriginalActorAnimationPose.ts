@@ -46,3 +46,20 @@ export function readOriginalActorAnimationCheckpointWords(input:unknown):readonl
   for(let i=0;i<actors.length;i++){const d=Object.getOwnPropertyDescriptor(actors,String(i));if(!d||!Object.hasOwn(d,'value'))fail();const word=readOriginalActorAnimationWord(d.value);if(ids.has(word.actorId))fail();ids.add(word.actorId);out.push(word)}
   return Object.freeze(out)
 }
+/** Read only active-subject DATA for cross-owner restore checks. Full native
+ * queue/scheduler decoding remains the defining animation owner's job. */
+export function readOriginalActorAnimationCheckpointActiveSubjects(input:unknown):ReadonlySet<string> {
+  readOriginalActorAnimationCheckpointWords(input)
+  const shared=Object.getOwnPropertyDescriptor(input,'profile')!.value==='original-actor-animation-shared-v1',
+    slots=Object.getOwnPropertyDescriptor(input,shared?'cells':'slots')!.value
+  if(!Array.isArray(slots)||types.isProxy(slots)||Object.getPrototypeOf(slots)!==Array.prototype||slots.length>216||Reflect.ownKeys(slots).length!==slots.length+1)fail()
+  const ids=new Set<string>()
+  for(let i=0;i<slots.length;i++){
+    const d=Object.getOwnPropertyDescriptor(slots,String(i));if(!d||!Object.hasOwn(d,'value'))fail()
+    const cell=own(d.value,shared?['slot','generation','allocationSerial','localGeneration','state','pump']:['slot','generation','serial','state','pump']),
+      state=own(cell.state,['actorId','active','flags','currentState','frames','path','extraTarget','frameIntervalMs','dueAnimationMs','process'])
+    if(typeof state.actorId!=='string'||!state.actorId||typeof state.active!=='boolean')fail()
+    if(state.active||state.process!==null)ids.add(state.actorId)
+  }
+  return ids
+}

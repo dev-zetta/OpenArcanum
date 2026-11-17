@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto'
 import {types} from 'node:util'
 import Manager,{type EntityAllocationLease} from '../../shared/entity/Manager'
 import Entity from '../../shared/entity/Entity'
-import ScriptEngine,{type PreparedScriptTransaction} from '../../shared/scripting/ScriptEngine'
+import ScriptEngine,{assertScriptFinalizingDraft,type PreparedScriptTransaction} from '../../shared/scripting/ScriptEngine'
 import type {PreparedScriptParticipant,ScriptTransactionDraft} from '../../shared/scripting/ScriptApi'
 import AuthorityAi,{type PreparedOriginalFollowerAiRequest} from './AuthorityAi'
 import AuthorityScripts from './AuthorityScripts'
@@ -15,6 +15,12 @@ import type {OriginalSocialCatalog} from '../dialogue/OriginalSocialCatalog'
 import type {AuthorityEntity,AuthorityMap} from './AuthorityTypes'
 import type {OriginalNpcEquipmentContent} from './OriginalNpcEquipmentContent'
 import {assertOriginalNpcRotationArtActor,readOriginalNpcStandingArtClip,type OriginalNpcRotationArtContent} from './OriginalNpcRotationArtContent'
+import {projectOriginalFlags} from '@openarcanum/original-formats/maps/OriginalEntityProjection'
+import type AuthorityOriginalSpellWorld from './AuthorityOriginalSpellWorld'
+import type {AuthorityServer} from './AuthorityServer'
+import {stageOriginalSpeechFacing} from './OriginalSpeechFacing'
+import {originalSpellRotationBetween} from './OriginalSpellGeometry'
+import {originalCritterCanAct,originalCritterIsDead} from '../../shared/scripting/OriginalCritterConditions'
 
 export const ORIGINAL_FOLLOWER_AI_POLICY='original-hybrid-follower-loyalty-v1:cold-game-clock:near30:unbound-heartbeat:real-follow-main-goal:server-muted'
 export interface OriginalFollowerAiTimer {readonly id:string;readonly lastGameMs:number;readonly nextGameMs:number;readonly callbacks:number}
@@ -72,6 +78,9 @@ export default class AuthorityOriginalFollowerAi {
  #timers:ReadonlyMap<string,OriginalFollowerAiTimer>=new Map()
  #pending:TimerWork|null=null
  #closed=false
+ #turnWorld:WeakRef<AuthorityOriginalSpellWorld>|null=null
+ #turnServer:WeakRef<AuthorityServer>|null=null
+ #rotationClaim:Readonly<{ai:AuthorityAi;id:string;before:number;after:number}>|null=null
  readonly #engine:ScriptEngine
  constructor(options:AuthorityOriginalFollowerAiOptions){
   check(options.ais instanceof Map&&options.maps instanceof Map&&!types.isProxy(options.ais)&&!types.isProxy(options.maps),'actual world partitions required')
@@ -134,6 +143,67 @@ export default class AuthorityOriginalFollowerAi {
   if(!asset)return null
   assertOriginalNpcRotationArtActor(asset.content,{manager:o.manager,map:row.entity.map,actor:row.entity,metadata:asset.metadata})
   return Object.freeze({identity:asset.content.identity,sourceAid:asset.content.sourceAid,clip:readOriginalNpcStandingArtClip(asset.content)})
+ }
+ bindTurnWorld(world:AuthorityOriginalSpellWorld,server:AuthorityServer):void {
+  check(!this.#turnWorld&&!this.#turnServer,'follower turn world already bound')
+  for(const id of this.#standingArt.keys())readTurnFactory(server,world,this,id)
+  this.#turnWorld=new WeakRef(world);this.#turnServer=new WeakRef(server)
+ }
+ readTurnActor(world:AuthorityOriginalSpellWorld,id:string,draft?:ScriptTransactionDraft){
+  const o=this.#current(),server=this.#turnServer?.deref(),bound=this.#turnWorld?.deref()
+  check(server&&bound===world,'unbound or foreign follower turn world')
+  const factory=readTurnFactory(server,world,this,id,draft),row=this.#actor(id),actor=row.entity,ai=o.ais.get(actor.map.id!)
+  check(ai&&factory.actor===actor&&factory.metadata===this.#standingArt.get(id)?.metadata&&factory.content===this.#standingArt.get(id)?.content,'follower turn actor or content changed')
+  const view=apply(readAi,ai,[this,id])as ReturnType<AuthorityAi['readOriginalFollowerRuntime']>,life=resource(o.resources,actor,draft),
+   word=apply(aiAid,ai,[id])as number|null,offset=apply(aiOffset,ai,[id])as readonly[number,number]|null
+  check(word!==null&&offset&&life.profile==='original-npc82-71','actual follower pose/resources required')
+  const bits=(field:string,flags:{has(name:string):boolean;[Symbol.iterator]():Iterator<string>}|undefined)=>{
+   const names=projectOriginalFlags(field,field==='FLAGS'?0x7fffffff:field==='CRITTER_FLAGS2'?0x07ffffff:-1),
+    allowed=field.startsWith('CRITTER_')?[...projectOriginalFlags('CRITTER_FLAGS',-1),...projectOriginalFlags('CRITTER_FLAGS2',0x07ffffff)]:names
+   if(!flags){check(factory.metadata.actorSource.fields[field]===0,'absent follower flags require the actual zero Source field: '+field);return 0}
+   // The converter stores both native Critter flag words in this one set.
+   // Admit known names from either, but reconstruct only the requested word.
+   check([...flags].every(n=>allowed.includes(n)),'known current follower flags required: '+field)
+   return names.reduce((mask,n,i)=>flags.has(n)?(mask|2**i)>>>0:mask,0)
+  },spellFlags=bits('SPELL_FLAGS',actor.spell?.flags),critterFlags=bits('CRITTER_FLAGS',actor.critter?.flags),critterFlags2=bits('CRITTER_FLAGS2',actor.critter?.flags),
+   baseFlags=bits('FLAGS',actor.base.flags),objectFlags=draft?(draft.objectIsOff(id)?baseFlags|2:baseFlags&~2)>>>0:baseFlags
+  check(spellFlags===0&&(critterFlags&0x40000)===0,'follower turn spell/combat intent is unsupported')
+  const nativeCanAct=originalCritterCanAct(actor,{guard:body=>draft?draft.guard(body):body(),objectFlags:()=>objectFlags,objectType:()=>16,
+   critterFlags:()=>critterFlags,spellFlags:()=>spellFlags,currentHp:()=>life.hitPoints,currentFatigue:()=>life.fatiguePoints})
+  const canTurn=!view.mainGoal&&offset.every(n=>n===0)&&(word>>>6&31)===0&&(word>>>14&31)===0&&nativeCanAct!==0&&
+   !actor.base.flags.hasAny(['Inventory','DontDraw'])
+  return Object.freeze({server,actor,content:factory.content,metadata:factory.metadata,word,offset:Object.freeze([...offset])as readonly[number,number],mainGoal:view.mainGoal,
+   facts:Object.freeze({type:16,spellFlags,critterFlags,critterFlags2,combatMode:0,activeActor:true,rotationMode:0,canTurn})})
+ }
+ prepareTurnPose(world:AuthorityOriginalSpellWorld,id:string,word:number,draft:ScriptTransactionDraft):PreparedScriptParticipant {
+  const o=this.#current();check(world===this.#turnWorld?.deref(),'foreign follower turn pose world');assertScriptFinalizingDraft(o.scripts.engine,draft)
+  world.assertFollowerTurnPoseClaim(this,id,word,draft)
+  const server=this.#turnServer?.deref();check(server,'follower turn Server expired')
+  readTurnFactory(server,world,this,id,draft,'finalizing')
+  // The actual callback is over. Its closed frame tape authorizes composition;
+  // do not reopen the revoked ScriptDraft as a live Source-input reader.
+  const before=this.readTurnActor(world,id),ai=o.ais.get(before.actor.map.id!)!
+  check(before.facts.canTurn,'queued follower rotation requires an available centered idle actor')
+  // The native queue supplied the word after byte-backed ART validation.
+  check(!this.#rotationClaim,'follower rotation preparation is nonreentrant')
+  let candidate:ReturnType<AuthorityAi['prepareOriginalFollowerRotation']>
+  this.#rotationClaim=Object.freeze({ai,id,before:before.word,after:word})
+  try{candidate=apply(aiRotation,ai,[this,id,before.word,word])as typeof candidate}finally{this.#rotationClaim=null}
+  return Object.freeze({apply:()=>candidate.apply(),rollback:()=>candidate.rollback(),publish:()=>candidate.publish(),discard:()=>candidate.discard()})
+ }
+ assertRotationClaim(ai:AuthorityAi,id:string,before:number,after:number):void {
+  const c=this.#rotationClaim;check(c&&c.ai===ai&&c.id===id&&c.before===before&&c.after===after,'actual queued follower rotation claim required')
+ }
+ prepareSpeechFacing(id:string,listenerId:string,draft:ScriptTransactionDraft){
+  const o=this.#current(),world=this.#turnWorld?.deref();check(world,'follower turn world is unavailable');o.scripts.engine.assertDraft(draft)
+  check(listenerId===o.player.id||listenerId===o.player.sourcePath,'actual controlled listener required')
+  const reading=this.readTurnActor(world,id,draft),speaker=reading.actor,listener=o.player,
+   W=(require('./AuthorityOriginalSpellWorld')as typeof import('./AuthorityOriginalSpellWorld')).default.prototype
+  return stageOriginalSpeechFacing({guard:body=>draft.guard(body),isDead:()=>originalCritterIsDead(resource(o.resources,speaker,draft).hitPoints),
+   hasMainGoal:()=>reading.mainGoal||apply(W.actorAnimationHasHeader8ZeroGoal,world,[id,draft]),
+   interrupt:()=>apply(W.interruptActorAnimation,world,[id,3,0,1,draft]),
+   rotationBetween:()=>originalSpellRotationBetween({low:speaker.base.location.y,high:speaker.base.location.x},{low:listener.base.location.y,high:listener.base.location.x}),
+   requestTurn:(_actor,rotation)=>apply(W.requestActorAnimationTurn,world,[id,rotation,draft])},speaker,listener)
  }
  assertWorld(manager:Manager,maps:ReadonlyMap<string,AuthorityMap>,ais:ReadonlyMap<string,AuthorityAi>,scripts:AuthorityScripts,
   resources:AuthorityResources,social:OriginalConversationState,player:AuthorityEntity):void {
@@ -253,9 +323,19 @@ export default class AuthorityOriginalFollowerAi {
  dispose():void {
   if(this.#closed)return;check(!this.#pending,'cannot dispose a pending follower transaction')
   for(const [,ai]of this.#services)apply(unbindAi,ai,[this])
-  this.#closed=true;brand.delete(this);this.#actors.clear();this.#standingArt.clear();this.#timers=new Map();this.#options=null
+  this.#closed=true;brand.delete(this);this.#actors.clear();this.#standingArt.clear();this.#turnWorld=null;this.#turnServer=null;this.#timers=new Map();this.#options=null
  }
 }
+const aiAid=AuthorityAi.prototype.originalCurrentAid,aiOffset=AuthorityAi.prototype.originalScreenOffset,aiRotation=AuthorityAi.prototype.prepareOriginalFollowerRotation
+let turnFactory:typeof import('./AuthorityServer').readAuthorityOriginalFollowerTurnFactory|undefined
+function readTurnFactory(...args:Parameters<NonNullable<typeof turnFactory>>):ReturnType<NonNullable<typeof turnFactory>> {
+ return apply(turnFactory??=(require('./AuthorityServer')as typeof import('./AuthorityServer')).readAuthorityOriginalFollowerTurnFactory,undefined,args)
+}
+const followerTurnActorRead=AuthorityOriginalFollowerAi.prototype.readTurnActor,followerTurnPosePrepare=AuthorityOriginalFollowerAi.prototype.prepareTurnPose
+const followerRotationClaimAssert=AuthorityOriginalFollowerAi.prototype.assertRotationClaim
+export function assertAuthorityOriginalFollowerRotationClaim(owner:AuthorityOriginalFollowerAi,...args:Parameters<AuthorityOriginalFollowerAi['assertRotationClaim']>):void{check(brand.has(owner),'genuine follower rotation owner required');apply(followerRotationClaimAssert,owner,args)}
+export function readAuthorityOriginalFollowerTurnActor(owner:AuthorityOriginalFollowerAi,...args:Parameters<AuthorityOriginalFollowerAi['readTurnActor']>):ReturnType<AuthorityOriginalFollowerAi['readTurnActor']>{check(brand.has(owner),'genuine follower turn owner required');return apply(followerTurnActorRead,owner,args)}
+export function prepareAuthorityOriginalFollowerTurnPose(owner:AuthorityOriginalFollowerAi,...args:Parameters<AuthorityOriginalFollowerAi['prepareTurnPose']>):ReturnType<AuthorityOriginalFollowerAi['prepareTurnPose']>{check(brand.has(owner),'genuine follower turn owner required');return apply(followerTurnPosePrepare,owner,args)}
 const assertAi=AuthorityOriginalFollowerAi.prototype.assertAi
 export function assertAuthorityOriginalFollowerAiBinding(owner:AuthorityOriginalFollowerAi,ai:AuthorityAi,map:AuthorityMap):void {
  check(owner&&brand.has(owner),'genuine follower runtime owner required');apply(assertAi,owner,[ai,map])

@@ -417,6 +417,13 @@ export default class AuthorityOriginalActorAnimation {
     // membership. Actual requests/interruptions rejoin every key through Work.cell.
     return this.#hasHeader8Zero(state,actorId,draft,work)
   }
+  /** Identity-only retained payload observation. It supplies no Source facts,
+   * slot registration or mutable frame and cannot admit another actor. */
+  hasRetainedTurn(actorId:string,draft?:ScriptTransactionDraft):boolean {
+    const o=this.#owners();if(draft)apply(assertDraft,o.scripts.engine,[draft])
+    const w=draft?this.#drafts.get(draft):undefined,state=w?.after??this.#state
+    return state.slots.some(s=>s.state.actorId===actorId&&(s.state.active||s.state.process!==null))
+  }
   /**233D0 over this actor's real turn payloads and physical slot order. A
    * different common lane remains an explicit missing-owner boundary. */
   readPriority(actorId:string,draft:ScriptTransactionDraft):number {
@@ -483,6 +490,14 @@ export default class AuthorityOriginalActorAnimation {
     if(actorId===null){apply(assertDraft,this.#owners().scripts.engine,[draft]);return Object.freeze({status:'null-actor',nativeReturn:0,registered:false,scheduled:false,state:null})}
     return draft.guard(()=>{const w=this.#work(draft);let acquired:Slot|null=null
       let acquiredCommon:OriginalAnimationCellView|null=null
+      const world=this.#world.deref();check(world,'actor World expired')
+      const seed=world.readFollowerTurnSeed(this,actorId,draft)
+      if(seed!==null){
+        const old=this.#word(w.after,actorId),a=this.#actor(actorId,draft);assertOriginalActorRotationWord(a.content,seed)
+        // Adopt the actual idle AI facing before433440 examines rotation. This
+        // is a cache refresh, not43EB30: the public word already has this value.
+        w.after=this.#replaceWord(w.after,freeze({...old,currentAid:seed}))
+      }
       const r=requestOriginalQueuedTurn(actorId,requested,w.clock,{guard:body=>draft.guard(body),rotation:id=>{this.#goalActor(id,draft);return this.#word(w.after,id).currentAid>>>11&7},
         admitTurn:id=>Number(this.#actor(id,draft).facts.canTurn),combatMode:()=>0,isActiveActor:()=>true,
         hasHeader8ZeroGoal:(id,_capture)=>Number(this.#hasHeader8Zero(w.after,id,draft,w)),
@@ -499,19 +514,28 @@ export default class AuthorityOriginalActorAnimation {
   }
   prepareFinalizedWorld(draft:ScriptTransactionDraft):PreparedAuthorityOriginalActorAnimation|undefined {
     const w=this.#drafts.get(draft);if(!w)return undefined;this.#review(w,'preparing');w.after=freeze({...w.after,revision:w.before.revision+1});w.phase='sealed'
+    const world=this.#world.deref();check(world,'actor World expired')
+    const followerPoses=world.prepareFollowerTurnPoses(this,draft)
+    let followerApplied=0
     Object.freeze(w.wordInvalidations);Object.freeze(w.offsetWrites);Object.freeze(w.presentationWrites)
     const owner=new WeakRef(this),wordOperations=w.wordInvalidations.length>0||w.offsetWrites.length>0
     function call(op:'preflightApply'|'apply'|'preflightRollback'|'rollback'|'publish'|'discard'):void {
       const self=owner.deref();check(self,'actor owner expired');check(self.#pending===w,'actor receipt expired')
-      if(op==='preflightApply'||op==='apply'){self.#review(w,'sealed');if(op==='apply'){check(w.guardApplied,'actual enlisted actor guard required');self.#state=w.after;self.#common=w.commonAfter;w.phase='applied';w.receiptStarted=true}return}
+      if(op==='preflightApply'||op==='apply'){self.#review(w,'sealed');if(op==='apply'){check(w.guardApplied,'actual enlisted actor guard required');self.#state=w.after;self.#common=w.commonAfter;w.phase='applied';w.receiptStarted=true;for(const pose of followerPoses){followerApplied++;pose.apply()}}return}
       if(op==='preflightRollback'){check(w.phase==='sealed'||w.phase==='applied','actor undo replay');return}
-      if(op==='rollback'){check(w.phase==='sealed'||w.phase==='applied','actor rollback replay');if(w.phase==='applied'){self.#state=w.before;self.#common=w.commonBefore}w.phase='undone';return}
-      if(op==='publish'){self.#review(w,'applied');w.phase='published';self.#pending=null;return}
+      if(op==='rollback'){check(w.phase==='sealed'||w.phase==='applied','actor rollback replay');if(w.phase==='applied'){for(let i=followerApplied-1;i>=0;i--)followerPoses[i]!.rollback();self.#state=w.before;self.#common=w.commonBefore}w.phase='undone';return}
+      if(op==='publish'){self.#review(w,'applied');for(const pose of followerPoses)pose.publish?.();w.phase='published';self.#pending=null;return}
+      for(const pose of followerPoses)pose.discard?.()
       check(w.phase!=='applied'||self.#pending===null,'undo or publish actor frame first');if(self.#pending===w)self.#pending=null
     }
     const receipt:PreparedAuthorityOriginalActorAnimation=Object.freeze({rollbackBarrier:true,movementOperations:Object.freeze([]) as readonly [],lightOperations:Object.freeze([]) as readonly [],wordOperations,
       preflightApply:()=>call('preflightApply'),apply:()=>call('apply'),preflightRollback:()=>call('preflightRollback'),rollback:()=>call('rollback'),publish:()=>call('publish'),discard:()=>{const self=owner.deref();if(self&&self.#pending===w)call('discard')}})
     w.receipt=receipt;return receipt
+  }
+  readFinalizedPoseWords(draft:ScriptTransactionDraft):readonly Word[] {
+    const w=this.#drafts.get(draft)
+    check(w&&this.#pending===w&&w.phase==='sealed'&&this.#state===w.before,'actual sealed actor word tape required')
+    const changed=new Set(w.wordInvalidations);return freeze(w.after.words.filter(row=>changed.has(row.actorId)))
   }
   /** Exact sealed writer tape for a combined projectile/defender Source frame.
    * A boolean wordOperations field or caller-created receipt grants no tape. */

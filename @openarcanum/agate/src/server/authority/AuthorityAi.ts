@@ -197,7 +197,7 @@ export interface FollowerTransferResult {
 }
 export interface PreparedFollowerTransferBatch extends Transaction { readonly transfers: readonly FollowerTransferResult[]; readonly movementOperations: readonly AuthoritySpatialMove[] }
 interface DynamicFollower { readonly definition: DynamicFollowerDefinition; readonly entity: AuthorityEntity; readonly homeMap: AuthorityMap }
-export interface AiRestoreMetadata { positions: ReadonlyMap<string, Position>; readonly screenOffsets?: ReadonlyMap<string, readonly [number, number]>; reservations: readonly Position[]; segments: readonly { id: string; from: Position; to: Position }[]; pendingDoors: readonly { id: string; location: Position; actorId: string }[] }
+export interface AiRestoreMetadata { positions: ReadonlyMap<string, Position>; readonly screenOffsets?: ReadonlyMap<string, readonly [number, number]>; readonly originalPoses?:ReadonlyMap<string,Readonly<{currentAid:number|null;mainGoal:boolean}>>; reservations: readonly Position[]; segments: readonly { id: string; from: Position; to: Position }[]; pendingDoors: readonly { id: string; location: Position; actorId: string }[] }
 export interface PreparedAiRestore extends Transaction, AiRestoreMetadata {readonly movementOperations: readonly AuthoritySpatialMove[]}
 export interface PreparedWorldAiRestore extends Transaction {
   readonly movementOperations: readonly AuthoritySpatialMove[]
@@ -932,6 +932,29 @@ export default class AuthorityAi {
       apply:()=>{if(closed||applied)invalid('replayed follower request');current(before);if(changed)agent.brain=after;applied=true},
       rollback:()=>{if(!applied)return;if(changed){current(after);agent.brain=before}applied=false;closed=true},
       publish:()=>{closed=true},discard:()=>{closed=true}})
+  }
+  /** The genuine follower/native-turn adapter changes only the accepted idle
+   * facing. The existing brain remains the single public pose/word source.
+   * No movement, binding, clock, original Visual or position is replaced. */
+  prepareOriginalFollowerRotation(owner:AuthorityOriginalFollowerAi,id:string,beforeWord:number,afterWord:number):Transaction & {publish():void;discard():void} {
+    (require('./AuthorityOriginalFollowerAi')as typeof import('./AuthorityOriginalFollowerAi')).assertAuthorityOriginalFollowerRotationClaim(owner,this,id,beforeWord,afterWord)
+    const view=this.readOriginalFollowerRuntime(owner,id),agent=this.agents.get(id)!,before=agent.brain,
+      binding=this.dynamicBindings.get(id),revision=this.revision,locomotion=before.originalFollow!.locomotion
+    if(view.mainGoal||before.movement||before.pendingDoor||!locomotion||locomotion.mode!==null||
+      locomotion.screenOffset.some(n=>n!==0)||before.fault||beforeWord!==this.originalCurrentAid(id)||
+      !Number.isInteger(afterWord)||afterWord<0||afterWord>0xffffffff||((beforeWord&~0x3800)>>>0)!==((afterWord&~0x3800)>>>0)) invalid('idle follower rotation prefix')
+    if(!Number.isSafeInteger(revision+2))invalid('follower rotation revision overflow')
+    const after=clone(before);after.originalFollow!.locomotion={...locomotion,direction:(afterWord>>>11&7)as OriginalDirection}
+    let phase:'prepared'|'applied'|'undone'|'closed'='prepared',appliedRevision=-1
+    const current=(brain:Brain,expected:number)=>{
+      this.readOriginalFollowerRuntime(owner,id)
+      if(this.agents.get(id)!==agent||agent.brain!==brain||this.dynamicBindings.get(id)!==binding||this.revision!==expected||
+        !samePosition(position(view.actor),brain.location))invalid('stale follower rotation')
+    }
+    return Object.freeze({apply:()=>{if(phase!=='prepared')invalid('follower rotation apply replay');current(before,revision);agent.brain=after;this.revision++;appliedRevision=this.revision;phase='applied'},
+      rollback:()=>{if(phase==='prepared'||phase==='undone')return;if(phase!=='applied')invalid('closed follower rotation rollback');current(after,appliedRevision);agent.brain=before;this.revision++;phase='undone'},
+      publish:()=>{if(phase!=='applied')invalid('unapplied follower rotation publication');current(after,appliedRevision);phase='closed'},
+      discard:()=>{if(phase==='closed')return;if(phase==='applied')invalid('undo follower rotation before discard');phase='closed'}})
   }
   private initialOriginalState(entity: AuthorityEntity): OriginalFollowerState {
     const visual = entity.visual?.getCurrent(), stage = visual?.stage
@@ -2020,6 +2043,9 @@ export default class AuthorityAi {
       const metadata: AiRestoreMetadata = Object.freeze({
         positions: new Map([...sorted(validated.positions)].map(([id, point]) => [id, Object.freeze([...point]) as unknown as Position])),
         screenOffsets: new Map([...validated.candidates].map(([id, brain]) => [id, Object.freeze([...service.brainOffset(owned.get(id)!.entity, brain)]) as readonly [number, number]])),
+        originalPoses:new Map([...validated.candidates].filter(([,brain])=>brain.originalFollow).map(([id,brain])=>[id,Object.freeze({
+          currentAid:originalLocomotionCurrentAid(brain.originalFollow!.locomotion!,clocks.get(mapId)!,service.originalProfile(owned.get(id)!)),
+          mainGoal:!!(brain.originalFollow!.active||brain.originalFollow!.pending)})])),
         reservations: Object.freeze(validated.reservations.map(point => Object.freeze([...point]) as unknown as Position)),
         segments: Object.freeze([...validated.candidates.values()].flatMap(brain => { const steps = brain.movement ? [brain.movement] : service.originalCrossings(owned.get(brain.id)!, brain); return steps.map(edge => Object.freeze({ id: brain.id, from: Object.freeze([...edge.from]) as unknown as Position, to: Object.freeze([...edge.to]) as unknown as Position })) })),
         pendingDoors: Object.freeze([...validated.candidates.values()].flatMap(brain => brain.pendingDoor ? [Object.freeze({ id: brain.pendingDoor.id,

@@ -4,9 +4,10 @@ The authoritative hybrid now schedules healthy Source followers' loyalty
 checks automatically. `AuthorityOriginalFollowerAi` owns cold game-clock
 recurrence, genuine Follow requests and transactional warning/departure state.
 The current profile requires an unbound Heartbeat19 and a direct nearby PC
-leader. Warning/departure text selection has a separate kernel; its live
-facing, audio and floating presentation remain unfinished, as does full native
-event10/default-AI orchestration.
+leader. Warning/departure text selection has a separate kernel. Native queued
+facing is available in the reviewed noncombat Source PC profile; connecting
+live speech, audio and floating presentation remains unfinished, as does full
+native event10/default-AI orchestration.
 
 This is a bounded hybrid gameplay feature. It does not provide complete
 campaign AI, equipment selection, combat, mind control or far catch-up behavior.
@@ -52,7 +53,7 @@ consumed effects. Positive adjustments do not re-arm the marker. Failed
 preparation, late application failures and committed undo restore the flags
 and all associated state.
 
-Rules **193** updates development content identity. Enrolled AI maps use
+Rules **194** updates development content identity. Enrolled AI maps use
 version7, including their saved follower timers. World schema89, Native25,
 campaign2 and protocol48 retain their formats. Older content
 identities reject; development save migration is not provided.
@@ -97,9 +98,9 @@ the preexisting converted standing metadata and atlas files match exactly.
 The original-data follower replay checks this proof through actual recruitment,
 loyalty changes, committed undo, Run frames, pause and checkpoints. It does not
 enroll Sogg in the Native Actor lane, change its current word, or manufacture a
-combat role. The next requirement remains the exclusive managed-Follow/native
-queued-turn handoff, including persistence after departure, before live
-warning/departure facing, bubbles or audio can be enabled. Headless asset and
+combat role. The queued-turn handoff below adds a separate execution owner while
+retaining the AI pose. Live warning/departure callbacks, bubbles and audio still
+need their complete transaction and presentation composition. Headless asset and
 simulation checks do not establish rendered, Wine or audio acceptance.
 
 Verification:145 focused tests pass, including standing-only imports,
@@ -109,6 +110,71 @@ turn and two fresh continuations from the same active-Run checkpoint. All54
 checkpoint sections match between those continuations, excluding `savedAt`.
 The private world retains the same compatibility-heartbeat exclusions and
 authored inn spawn described below; these checks do not broaden campaign scope.
+
+## Native queued follower facing (2026-11-17)
+
+The reviewed noncombat Source PC Walk world can enroll the genuine Sogg17256
+standing clip in its shared animation registry. This is a separate `follower`
+role; it grants no Native defender, damage, destruction or NPC movement role.
+`AuthorityOriginalFollowerAi.prepareSpeechFacing` is a trusted host port for
+the original physical speech prelude. It uses actual actors and resources,
+preserves dead/main-goal skips, and requests native priority2/goal53 after the
+outer priority3 interruption. It does not itself emit text or audio.
+
+The queue uses the existing216-cell scheduler and original433440/423560 control,
+including its initial unscaled5-unit event and the row's30ms continuation.
+Normal committed simulation frames execute42C440/42C650. No direct Visual or
+sprite-direction assignment substitutes for that queue.
+
+The AI brain remains the sole public pose and Ground current-art supplier.
+The animation registry's standing word is a **queue cache**, not a competing
+CurrentAid writer. Before a new request, the registry adopts the actual centered
+idle AI word; its old cache can legitimately differ after Follow movement.
+Actual native word writes produce a sealed pose tape. World and follower-owner
+claims authorize a prepared AI facing change from that tape, committed and
+undone with the same scheduler, actor cache and light frame. Finalization uses
+the engine's finalizing authority instead of reopening the revoked live draft.
+Follow and loyalty callbacks remain suspended while that actual turn is retained.
+
+Saved active turns must agree with the validated AI candidate: no Follow/main
+goal, centered idle pose and the same current word. Dormant caches may differ;
+the AI candidate still supplies restored positions and offsets. The active-subject
+reader accepts own DATA only; full native payload/generation validation remains
+with the animation owner. These are new content rules, not new save/protocol
+formats or old-save migration.
+
+The converter combines `CRITTER_FLAGS` and `CRITTER_FLAGS2` names in one
+`Critter.flags` set. Facing reconstructs the two native words separately, so
+loyalty markers in word2 never become invalid word1 flags or rotation blockers.
+Foreign owners, Servers or worlds cannot mint rotation claims from copied DATA.
+Physical action admission reuses the existing native `originalCritterCanAct`
+predicate with actual numeric object/critter/spell flags and canonical resources;
+it does not infer native liveness from modern combat labels.
+
+Actual-data replays witness a completed native turn, resumed Follow with real
+Run frames, active-Follow checkpoint restore, normal completion and automatic
+departure. The departed NPC retains the last AI pose. Its next request adopts
+facing1 while the old queue cache still holds facing2, then normal native frames
+turn it to2. Registration committed undo, conflicting saved poses, pause,
+same-server restore and two identical fresh active-turn continuations cover the
+handoff. Ground/passive observations agree with the AI word; imported Visuals
+remain unchanged. The existing Native defender turn and modern no-art follower
+profile are separately checked.
+
+This slice requires one reviewed healthy Source Sogg, the initial map, realtime
+noncombat and the private Source PC Walk profile. Other NPC motion/defender
+rosters are not promoted to it. A party transition and a **new** facing request
+in the same draft still require a combined AI candidate; the adapter explicitly
+refuses that combination. Live warning/departure callbacks remain muted until
+that composition and presentation are connected. Source-map migration,
+spell/controller states and full native NPC AI still need their own ownership.
+These headless checks establish no Wine, rendered bubble or audio acceptance.
+
+The larger turn harness initially exhausted its unchanged512 MiB heap while
+retaining checkpoint candidates across validation steps. It now releases those
+images and yields jobs between completed transactions and failed validations,
+never inside a transaction. The same scene passes at the same limits; failed
+receipts remain available under `local-data/test-results/2026-11-17-follower-queued-turn-*`.
 
 ## Native branch and full agenda limits
 

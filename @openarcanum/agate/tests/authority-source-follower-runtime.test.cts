@@ -24,7 +24,8 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
   const api=require(path.resolve(option('API')!))
   server=api.createAuthorityServer({dataPath:path.resolve(option('DATA')??'local-data/worlds/arcanum-source-follower-runtime-2026-11-17-v5'),mapId:'Arcanum1-024-fixed',port:0,tickMs:1000,allowPause:true,soundDirectory:path.resolve('local-data/sound-schemes-v2'),...(nativePc?{pcMotion:{profile:'selected-source-pc16086-private-walk-v1'}}:{})})
   const connection=await server.start();console.log('runtime stage loaded');clearInterval(server.timer);server.timer=null;await server.setPausedAsync({id:1,type:'pause'});await job()
-  const runtime=api.readAuthorityOriginalFollowerAiOwner(server),saved=server.createCheckpoint(),sogg=[...server.world.entityManager.entities.values()].find((e:any)=>e.base.type==='Npc'&&e.base.prototype===17256)as any
+  const runtime=api.readAuthorityOriginalFollowerAiOwner(server),sogg=[...server.world.entityManager.entities.values()].find((e:any)=>e.base.type==='Npc'&&e.base.prototype===17256)as any
+  let saved:any=server.createCheckpoint()
   assert.ok(runtime&&sogg);assert.equal(saved.ai.maps.every((m:any)=>m.state.version===7),true)
   const standingArt=()=>{
    const art=runtime.readStandingArt(sogg.sourcePath)
@@ -43,16 +44,16 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
   const image=saved.ai.maps.find((m:any)=>m.state.followerTimers.timers.length>0).state.followerTimers
   assert.equal(image.timers.length,1);assert.equal(image.timers[0].id,sogg.sourcePath);assert.equal(image.timers[0].callbacks,0)
   report.initial={clock:server.scripts.clockMs,timers:image.timers,player:[server.player.base.location.x,server.player.base.location.y],sogg:[sogg.base.location.x,sogg.base.location.y]}
-  const restored=server.validateCheckpoint(saved);server.applyCheckpoint(restored);await job()
-  const next=server.createCheckpoint();assert.deepEqual(next.ai,saved.ai);assert.deepEqual(standingArt(),report.standingArt);report.restore=true
+  let restored:any=server.validateCheckpoint(saved);server.applyCheckpoint(restored);restored=null;await job()
+  let next:any=server.createCheckpoint();assert.deepEqual(next.ai,saved.ai);next=null;assert.deepEqual(standingArt(),report.standingArt);report.restore=true
   assert.equal(api.readAuthorityResourceActor(server.resources,sogg).profile,'original-npc82-71')
   for(const change of [(x:any)=>x.policy+=':foreign',(x:any)=>x.identity='0'.repeat(64),(x:any)=>x.timers[0].id='foreign',
    (x:any)=>x.timers[0].nextGameMs=1,(x:any)=>x.timers[0].lastGameMs=1]){
-   const bad=structuredClone(saved);change(bad.ai.maps.find((m:any)=>m.state.followerTimers.timers.length).state.followerTimers)
+   let bad:any=structuredClone(saved);change(bad.ai.maps.find((m:any)=>m.state.followerTimers.timers.length).state.followerTimers)
    assert.throws(()=>runtime.prepareRestore(new Map(bad.ai.maps.map((m:any)=>[m.mapId,m.state])),new Map(bad.ai.maps.map((m:any)=>[m.mapId,m.state.clockMs]))),/follower|timer|AI|checkpoint/i)
-   assert.deepEqual(server.createCheckpoint().ai,saved.ai);await job()
+   bad=null;assert.deepEqual(server.createCheckpoint().ai,saved.ai);await job()
   }
-  report.invalidTimers=5;console.log('runtime stage checkpoint checks')
+  saved=null;await job();report.invalidTimers=5;console.log('runtime stage checkpoint checks')
   let latest:any,page:any,commandId=1
   socket=io(connection.url,{auth:{version:api.AUTHORITY_PROTOCOL_VERSION,token:connection.ownerToken},autoConnect:false,reconnection:false,forceNew:true,transports:['websocket'],timeout:5000})
   socket.on('authority:snapshot',(v:any)=>{latest=v})
@@ -72,7 +73,7 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
     try{assert.equal(cap.rows[0].currentAid,word);api.assertAuthorityAiPlanningOffsets(cap,server.ai,server.map)}finally{cap.dispose()}
     assert.equal(sogg.visual.getCurrent().rawId,0x2b100800,'imported Visual remains immutable')
     return {word,pose,groundWord:ground?.facts.currentArtId??null}
-  },pump=async()=>{now=Math.max(now,server.scriptTickAt+(['follow','art-replay'].includes(option('MODE')!)?25:250));await server.advanceSimulationAsync(now);await job();server.assertHealthyWorld();assert.equal(server.stopped,false);if(['follow','art-replay'].includes(option('MODE')!)&&(report.artSamples?.length??0)<8&&server.ai.originalCurrentAid(sogg.sourcePath)!==0x2b100800){const sample=art();report.artSamples??=[];if(!report.artSamples.some((row:any)=>row.word===sample.word))report.artSamples.push(sample)}if(++frames%16===0)console.log('runtime frame',frames,server.scripts.clockMs,Math.round(process.memoryUsage().heapUsed/1048576))},
+  },pump=async()=>{now=Math.max(now,server.scriptTickAt+(['follow','art-replay','turn','turn-replay'].includes(option('MODE')!)?25:250));await server.advanceSimulationAsync(now);await job();server.assertHealthyWorld();assert.equal(server.stopped,false);if(['follow','art-replay','turn','turn-replay'].includes(option('MODE')!)&&(report.artSamples?.length??0)<8&&server.ai.originalCurrentAid(sogg.sourcePath)!==0x2b100800){const sample=art();report.artSamples??=[];if(!report.artSamples.some((row:any)=>row.word===sample.word))report.artSamples.push(sample)}if(++frames%16===0)console.log('runtime frame',frames,server.scripts.clockMs,Math.round(process.memoryUsage().heapUsed/1048576))},
    timer=()=>runtime.snapshotForMap(server.ai,server.map).timers[0],
    commit=(tx:any)=>{pending=tx;tx.commit();pending=null;tx.flushEffects();assert.deepEqual(tx.publicationErrors,[])}
   if(option('INPUT')){
@@ -109,13 +110,111 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
   const engine=server.scripts.engine,social=server.originalSocial,
    diagnostic={dialogueId:1,sourceEntry:'owned/follower-runtime.dlg',sourceProfile:'owned-follower-runtime',sourceSha256:'a'.repeat(64),recordId:1,source:{offset:0,line:1,column:1},fieldIndex:6,fieldOffset:0},
    changeReaction=(delta:number)=>commit(engine.prepareHostDraft((d:any)=>social.draft(server.player,d).effect(sogg.sourcePath,{kind:'reaction-delta',delta,diagnostic})))
-  assert.equal(social.leaderId(sogg.sourcePath),'0')
+  const turnMode=['turn','turn-replay'].includes(option('MODE')!)
+  if(!turnMode)assert.equal(social.leaderId(sogg.sourcePath),'0')
+  if(['turn','turn-replay'].includes(option('MODE')!)){
+   const startingLeader=social.leaderId(sogg.sourcePath);assert.equal(startingLeader===null||startingLeader==='0',true)
+   report.turnLeader=startingLeader
+   assert.equal(nativePc,true);assert.equal(option('STANDING'),'1')
+   const cells=(image=server.createCheckpoint())=>image.originalActorAnimation.cells.filter((row:any)=>row.state.actorId===sogg.sourcePath&&(row.state.active||row.state.process)),
+    word=()=>server.ai.originalCurrentAid(sogg.sourcePath),cache=(image=server.createCheckpoint())=>image.originalActorAnimation.actors.find((row:any)=>row.actorId===sogg.sourcePath).currentAid,
+    follow=()=>server.ai.snapshot().brains.find((row:any)=>row.id===sogg.sourcePath).originalFollow
+   let requested:number
+   if(option('MODE')==='turn'){
+    const start=server.player.base.location,Point=start.constructor,npc=sogg.base.location
+    const targets:number[][]=[]
+    for(let r=1;r<=4;r++)for(let dx=-r;dx<=r;dx++)for(let dy=-r;dy<=r;dy++)if(Math.max(Math.abs(dx),Math.abs(dy))===r)targets.push([start.x+dx,start.y+dy])
+    report.turnTargets=[]
+    for(const point of targets){report.turnTargets.push({point,distance:Math.max(Math.abs(point[0]!-npc.x),Math.abs(point[1]!-npc.y)),blocked:server.map.isTileBlocked(...point),
+     path:server.map.pathFind.findPath(start,new Point(point)).length,rotation:api.originalSpellRotationBetween({low:npc.y,high:npc.x},{low:point[1],high:point[0]})});await job()}
+    const target=report.turnTargets.filter((row:any)=>row.distance<=4&&!row.blocked&&row.path>=1&&row.path<=6&&row.rotation!==(word()>>>11&7)).sort((a:any,b:any)=>a.path-b.path)[0]?.point
+    assert.ok(target,'a bounded real nearby floor path must change the desired facing; '+JSON.stringify(report.turnTargets))
+    console.log('turn stage floor',target,Math.round(process.memoryUsage().heapUsed/1048576))
+    await command('resume');const move=await command('move',{target})
+    for(let i=0;(server.movement!==null||api.readAuthorityOriginalSourcePcMoveStatus(server.sourceSpellWorld,server.player).length)&&i<192;i++)await pump()
+    assert.equal(server.movement===null,true);assert.equal(api.readAuthorityOriginalSourcePcMoveStatus(server.sourceSpellWorld,server.player).length,0)
+    const last=server.getSnapshot().actors.find((row:any)=>row.id==='0').lastCommand;assert.equal(last.id,move.id);assert.equal(last.status,'completed')
+    await command('pause');assert.equal(follow().active,null);assert.equal(follow().pending,null);assert.equal(follow().locomotion.mode,null)
+    console.log('turn stage positioned',Math.round(process.memoryUsage().heapUsed/1048576))
+    let beforeImage:any=server.createCheckpoint();const initial=sections(beforeImage),beforeCache=cache(beforeImage)
+    report.beforeTurn={projection:art(),cache:beforeCache,follow:follow()}
+    if(option('ADOPTION')==='1')assert.notEqual(beforeCache,word(),'actual Follow must have changed the facing since the previous Native turn')
+    beforeImage=null;await job();let outcome:any
+    const prepare=()=>engine.prepareHostDraft((draft:any):void=>{outcome=runtime.prepareSpeechFacing(sogg.sourcePath,'0',draft)})
+    pending=prepare();assert.equal(outcome.kind,'turn-requested');requested=outcome.rotation
+    assert.notEqual(requested,word()>>>11&7);const priorWord=word();pending.commit()
+    assert.equal(word(),priorWord,'registration does not rotate before its first callback')
+    pending.rollback();pending=null;await job();assert.deepEqual(sections(server.createCheckpoint()),initial);report.turnRegistrationUndo=true;await job()
+    console.log('turn stage undo',Math.round(process.memoryUsage().heapUsed/1048576))
+    commit(prepare());await job()
+    let registered:any=server.createCheckpoint();assert.equal(cells(registered).length,1);assert.equal(cells(registered)[0].state.frames[0].goal,53);assert.equal(cache(registered),word(),'queue cache adopts the actual accepted facing before its first callback')
+    report.registeredArt=art();report.requested=requested;await job();console.log('turn stage registered',Math.round(process.memoryUsage().heapUsed/1048576))
+    for(const change of [(bad:any)=>{const brain=bad.ai.maps.flatMap((m:any)=>m.state.brains).find((b:any)=>b.id===sogg.sourcePath);brain.originalFollow.locomotion.direction=(brain.originalFollow.locomotion.direction+1)&7},
+      (bad:any)=>{const w=bad.originalActorAnimation.actors.find((w:any)=>w.actorId===sogg.sourcePath);w.currentAid=(w.currentAid&~0x3800)|(((w.currentAid>>>11&7)+1)&7)<<11}]){
+      let bad:any=structuredClone(registered);change(bad);assert.throws(()=>server.validateCheckpoint(bad),/checkpoint|follower turn/i);bad=null;await job()
+    }
+    report.conflictingTurnSavesRejected=true
+    console.log('turn stage corrupted',Math.round(process.memoryUsage().heapUsed/1048576))
+    const hold=sections(registered);await pump();assert.deepEqual(sections(server.createCheckpoint()),hold);report.turnPause=true
+    server.applyCheckpoint(server.validateCheckpoint(registered));await job();assert.deepEqual(sections(server.createCheckpoint()),hold);assert.equal(cache(),word());report.activeTurnRestore=true
+    if(option('NEXT'))fs.writeFileSync(option('NEXT')!,JSON.stringify(registered)+'\n',{flag:'wx'})
+    registered=null;await job();console.log('turn stage restored',Math.round(process.memoryUsage().heapUsed/1048576))
+    commit(engine.prepareHostDraft((draft:any):void=>{const skipped=runtime.prepareSpeechFacing(sogg.sourcePath,'0',draft);assert.equal(skipped.kind,'main-goal')}))
+    assert.equal(cells().length,1)
+   }else{
+    assert.ok(option('INPUT'));assert.equal(cells().length,1);requested=cells()[0].state.frames[0].rotation;report.requested=requested
+   }
+   const trace=[word()>>>11&7];await command('resume')
+   if(option('POSE_UNDO')==='1'){
+    const world=server.sourceSpellWorld,original=world.prepareFollowerTurnPoses
+    t.mock.method(world,'prepareFollowerTurnPoses',function(this:any,...args:any[]){
+     const prepared=Reflect.apply(original,this,args)as readonly import('../src/shared/scripting/ScriptApi').PreparedScriptParticipant[]
+     if(prepared.length&&!report.poseCommittedUndo){
+      assert.equal(prepared.length,1);const before=word()
+      prepared[0].apply();assert.notEqual(word(),before)
+      prepared[0].rollback();assert.equal(word(),before);prepared[0].discard?.()
+      report.poseCommittedUndo=true
+      // Reprepare from the genuine same sealed native word tape. No actor,
+      // frame, direction, Source supplier or queue membership is fabricated.
+      return Reflect.apply(original,this,args)
+     }
+     return prepared
+    })
+    assert.throws(()=>server.ai.prepareOriginalFollowerRotation(runtime,sogg.sourcePath,word(),word()^0x800),/rotation claim/)
+   }
+   for(let i=0;server.sourceSpellWorld.followerTurnActive(sogg.sourcePath)&&i<16;i++){
+    await pump();const facing=word()>>>11&7
+    if(facing!==trace.at(-1)){assert.equal(facing,api.planOriginalActorRotation(trace.at(-1),requested,'ordinary').next);trace.push(facing)}
+    art()
+   }
+   assert.equal(server.sourceSpellWorld.followerTurnActive(sogg.sourcePath),false);assert.equal(word()>>>11&7,requested);assert.ok(trace.length>1)
+   if(option('POSE_UNDO')==='1')assert.equal(report.poseCommittedUndo,true)
+   assert.equal(social.leaderId(sogg.sourcePath),startingLeader);assert.equal(server.sourceSpellWorld.peekActorAnimationAid(sogg),null,'AI remains the sole Ground word provider')
+   report.turnTrace=trace;report.nativeTurnCompleted=true;await command('pause');assert.equal(cells().length,0)
+   const final=server.createCheckpoint(),before=sections(final);server.applyCheckpoint(server.validateCheckpoint(final));await job();assert.deepEqual(sections(server.createCheckpoint()),before);art()
+   report.sameRestore=true;report.sections=Object.keys(before).length
+   if(option('FINAL'))fs.writeFileSync(option('FINAL')!,JSON.stringify(server.createCheckpoint())+'\n',{flag:'wx'})
+   assert.deepEqual(report.diagnostics,[]);report.completed=true;return
+  }
   if(option('MODE')==='art-replay'){
    assert.ok(option('INPUT'));report.initialArtProjection=art();await command('resume')
-   for(let i=0;i<8;i++)await pump()
+   let continuationFrames=0
+   for(;continuationFrames<(option('SETTLE')==='1'?64:8);continuationFrames++){
+    await pump()
+    if(option('SETTLE')==='1'){
+     const goal=server.ai.snapshot().brains.find((b:any)=>b.id===sogg.sourcePath).originalFollow
+     if(!goal.active&&!goal.pending&&goal.locomotion.mode===null&&(option('DEPARTURE')!=='1'||social.leaderId(sogg.sourcePath)===null)){continuationFrames++;break}
+    }
+   }
+   if(option('SETTLE')==='1'){
+    const goal=server.ai.snapshot().brains.find((b:any)=>b.id===sogg.sourcePath).originalFollow
+    assert.equal(goal.active,null);assert.equal(goal.pending,null);assert.equal(goal.locomotion.mode,null)
+    if(option('DEPARTURE')==='1')assert.equal(social.leaderId(sogg.sourcePath),null)
+    report.settled=true;report.settledLeader=social.leaderId(sogg.sourcePath)
+   }
    await command('pause');report.artProjection=art();const saved=server.createCheckpoint(),before=sections(saved)
    server.applyCheckpoint(server.validateCheckpoint(saved));await job();assert.deepEqual(sections(server.createCheckpoint()),before)
-   report.restoredArtProjection=art();report.artRestored=true;report.sections=Object.keys(before).length;report.frameMs=25;report.continuationFrames=8
+   report.restoredArtProjection=art();report.artRestored=true;report.sections=Object.keys(before).length;report.frameMs=25;report.continuationFrames=continuationFrames
    if(option('FINAL')){fs.writeFileSync(option('FINAL')!,JSON.stringify(server.createCheckpoint())+'\n',{flag:'wx'});report.finalOutputSha256=crypto.createHash('sha256').update(fs.readFileSync(option('FINAL')!)).digest('hex')}
    assert.deepEqual(report.diagnostics,[]);report.completed=true;return
   }

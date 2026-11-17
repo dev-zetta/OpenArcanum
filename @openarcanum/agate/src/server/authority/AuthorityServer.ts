@@ -253,7 +253,7 @@ import {createAuthorityRawPlanningData, readAuthorityRawPlanningFlags, readAutho
 import type AuthorityOriginalNpcRunQueue from './AuthorityOriginalNpcRunQueue'
 import {readOriginalNpcRunSharedSnapshot,bindAuthorityOriginalNpcPickupEquipment,readAuthorityOriginalNpcPickupEffectOperand,reviewAuthorityOriginalNpcPickupEffectSupplier,readAuthorityOriginalNpcRunPickupEffect,type AuthorityOriginalNpcPickupEffect,type AuthorityOriginalNpcPickupEffectOperand} from './AuthorityOriginalNpcRunQueue'
 import type {PreparedAuthorityOriginalActorAnimation} from './AuthorityOriginalActorAnimation'
-import {readOriginalActorAnimationCheckpointWords} from './OriginalActorAnimationPose'
+import {readOriginalActorAnimationCheckpointWords,readOriginalActorAnimationCheckpointActiveSubjects} from './OriginalActorAnimationPose'
 import type {AuthorityOriginalNpcRunQueueOptions} from './AuthorityOriginalNpcRunQueue'
 import AuthorityOriginalNpcAnimationPump, {ORIGINAL_NPC_ANIMATION_SHARED_PUMP_POLICY,assertAuthorityOriginalNpcAnimationPumpCanDispose} from './AuthorityOriginalNpcAnimationPump'
 import {readOriginalNpcMovementSnapshot,type OriginalNpcMovementSnapshot} from './OriginalNpcMovementCheckpoint'
@@ -1092,7 +1092,7 @@ export class AuthorityServer {
   #npcEquipmentRestoreMovement:ReturnType<typeof readOriginalNpcMovementSnapshot>|null=null
   #npcEquipmentRestoreToken:AuthorityOriginalNpcEquipmentOwnershipRestore|null=null
   private actorAnimationInputs: AuthorityOriginalNpcMotionInputs | null = null
-  private actorAnimationAssets: {readonly actor: AuthorityEntity; readonly content: import('./OriginalActorArtContent').OriginalActorRotationContent; readonly reader: OriginalNpcMotionContentReader|import('./OriginalNpcRotationArtContent').OriginalNpcRotationArtReader;readonly kind?:'native-impact'}[] = []
+  private actorAnimationAssets: {readonly actor: AuthorityEntity; readonly content: import('./OriginalActorArtContent').OriginalActorRotationContent; readonly reader?: OriginalNpcMotionContentReader|import('./OriginalNpcRotationArtContent').OriginalNpcRotationArtReader;readonly kind?:'native-impact'|'follower'}[] = []
   private originalMapLighting: OriginalMapLightingContent | null = null
   private scriptEyeCandy: AuthorityScriptEyeCandy | null = null
   private spellEyeCandyContent: OriginalSpellEyeCandyContent | null = null
@@ -3588,7 +3588,15 @@ export class AuthorityServer {
         player:this.player,scripts:this.scripts,resources:this.resources,social:this.originalSocial,catalog:originalContent.catalog,
         followerIds:dynamicFollowers.map(row=>row.objectId),
         standingArt:this.#followerStandingArt,
-        canRun:id=>!this.stopped&&!this.worldFault&&!this.paused&&!this.checkpointBusy&&!this.progression.creationRequired&&this.scripts.canRunAi(id)&&this.activeConversation?.targetId!==id&&this.combat.canAct(id)})
+        canRun:id=>!this.stopped&&!this.worldFault&&!this.paused&&!this.checkpointBusy&&!this.progression.creationRequired&&this.scripts.canRunAi(id)&&this.activeConversation?.targetId!==id&&this.combat.canAct(id)&&!this.sourceSpellWorld?.followerTurnActive(id)})
+      if(this.options.pcMotion&&!this.#nativeCombatPolicy&&!this.options.npcMotion&&this.actorAnimationAssets.length===0&&this.#followerStandingArt.size&&this.sourceSpellWorld){
+        this.#followerAi.bindTurnWorld(this.sourceSpellWorld,this)
+        for(const id of this.#followerStandingArt.keys()){
+          const row=this.readFollowerTurnFactory(this.sourceSpellWorld,this.#followerAi,id)
+          this.sourceSpellWorld.enrollFollowerRotation(this,this.#followerAi,id)
+          this.actorAnimationAssets.push(Object.freeze({kind:'follower',actor:row.actor,content:row.content}))
+        }
+      }
     }
   }
 
@@ -3599,6 +3607,14 @@ export class AuthorityServer {
       assertAuthorityOriginalFollowerAiWorld(owner,this.world.entityManager as unknown as Manager,this.maps,this.ais,this.scripts,this.resources,this.originalSocial,this.player)
     }
     return owner
+  }
+  readFollowerTurnFactory(world:AuthorityOriginalSpellWorld,owner:AuthorityOriginalFollowerAi,id:string,draft?:ScriptTransactionDraft,phase:'live'|'finalizing'='live'){
+    if(owner!==this.#followerAi||this.stopped||this.worldFault||world!==this.sourceSpellWorld||!this.options.pcMotion||this.options.npcMotion||this.#nativeCombatRuntime||this.#nativeCombatPolicy||this.combat.actionPointMode!=='realtime')throw Error('Follower turn requires its genuine noncombat Source world')
+    if(draft){if(phase==='finalizing')assertScriptFinalizingDraft(this.scripts.engine,draft);else this.scripts.engine.assertDraft(draft);if(this.partyDrafts.has(draft))throw Error('Follower turning and party changes require a combined AI candidate')}
+    const asset=this.#followerStandingArt.get(id),found=authorityEntities(this.map).filter(actor=>actor.sourcePath===id)
+    if(!asset||found.length!==1||found[0]!.base.prototype!==17256)throw Error('Follower turn lost its actual Source actor/art')
+    assertAuthorityOriginalFollowerAiWorld(owner,this.world.entityManager as unknown as Manager,this.maps,this.ais,this.scripts,this.resources,this.originalSocial!,this.player)
+    return Object.freeze({...asset,actor:found[0]!,ai:this.ais.get(this.map.id!)!})
   }
   /** Defining bridge for the actual captured Source blood owner and services.
    * A copied object or replaced instance field cannot supply this tuple. */
@@ -9040,10 +9056,15 @@ export class AuthorityServer {
       for(const row of npcMotionPlacements)placements.set(row.actor,{map:row.map,location:row.location,offset:row.offset})
       if(nativeSaved&&nativeRuntime)placements.set(nativeRuntime.actor,{map:candidateMap,location:candidateNpcs.get(nativeRuntime.actor.sourcePath)!,offset:nativeSaved.image.actorWords.screenOffset})
       if(this.actorAnimationAssets.length){
-        const words=readOriginalActorAnimationCheckpointWords(document.originalActorAnimation)
+        const words=readOriginalActorAnimationCheckpointWords(document.originalActorAnimation),active=readOriginalActorAnimationCheckpointActiveSubjects(document.originalActorAnimation)
         if(words.length!==this.actorAnimationAssets.length)throw new Error('Saved actor pose roster differs')
         for(const asset of this.actorAnimationAssets){const word=words.find(row=>row.actorId===asset.actor.sourcePath)
           if(!word||word.contentIdentity!==asset.content.identity||asset.actor.map!==candidateMap)throw new Error('Saved actor pose lost its declared Source content')
+          if(asset.kind==='follower'){
+            const candidate=worldAi.byMap.get(candidateMap.id!),pose=candidate?.originalPoses?.get(asset.actor.sourcePath),offset=candidate?.screenOffsets?.get(asset.actor.sourcePath)
+            if(!pose||!offset||active.has(asset.actor.sourcePath)&&(pose.mainGoal||pose.currentAid!==word.currentAid||offset.some(n=>n!==0)))throw Error('Saved follower turn conflicts with its authoritative AI pose')
+            continue // The validated AI candidate owns this pose, not the queue's idle-word cache.
+          }
           // This owner changes words and offsets only. An unmanaged stationary
           // Source actor has no AI position row; its genuine physical location
           // stays under the existing enrollment/restore-generation lease.
@@ -9699,7 +9720,7 @@ export class AuthorityServer {
       const route = id === this.mapId && this.movement ? this.movement.path.slice(this.movement.index + 1) : []
       const reserved = route[0] || null
       changed = ai?.tick(this.scripts.clockMs, objectId => this.scripts.canRunAi(objectId) &&
-        this.activeConversation?.targetId !== objectId && this.combat.canAct(objectId), reserved, route) || changed
+        this.activeConversation?.targetId !== objectId && this.combat.canAct(objectId)&&!this.sourceSpellWorld?.followerTurnActive(objectId), reserved, route) || changed
       this.assertHealthyWorld()
     }
     if (this.aiActionsChanged) for (const [mapId, ai] of services) {
@@ -10126,7 +10147,8 @@ export class AuthorityServer {
       if (!actor || !owner || actor.map !== this.map || !row) throw new Error('Selected source NPC public pose lost its genuine actor')
       row.sourcePose = npcMotionPose.call(owner)
     }
-    for (const {actor} of this.actorAnimationAssets) {
+    for (const {actor,kind} of this.actorAnimationAssets) {
+      if(kind==='follower')continue
       const pose=actorAnimationPose.call(this.sourceSpellWorld!,actor),row=npcs.find(value=>value.id===actor.sourcePath)
       if(!pose||!row||actor.map!==this.map)throw new Error('Enrolled source actor lost its current public rotation pose')
       const body=actorAnimationBody.call(this.sourceSpellWorld!,actor)
@@ -10370,7 +10392,7 @@ export class AuthorityServer {
       for(const row of this.#npcMovementAssets){row.content.dispose();row.reader.dispose()}
       this.#npcMovementRuntime=Object.freeze([]);this.#npcMovementFactories=Object.freeze([]);this.#npcMovementAssets=Object.freeze([]);this.#npcMovementDeclared=Object.freeze([])
       this.actorAnimationInputs = null // World owns and disposes the admitted input services.
-      for (const {content, reader} of this.actorAnimationAssets) {content.dispose(); reader.dispose()}
+      for (const {content, reader} of this.actorAnimationAssets) {if(reader){content.dispose();reader.dispose()}}
       this.actorAnimationAssets = []
       this.originalMapLighting = null
       this.originalSpellAdmission?.dispose(); this.originalSpellAdmission = null
@@ -10606,6 +10628,8 @@ export function readAuthorityNativeTargetRecoveryBindings(server:AuthorityServer
 const nativeCombatOwnersRead=AuthorityServer.prototype.nativeCombatOwners
 export function readAuthorityServerNativeCombatOwners(server:AuthorityServer,world:AuthorityOriginalSpellWorld):NativeCombatRuntime {return Reflect.apply(nativeCombatOwnersRead,server,[world])}
 export function readAuthorityOriginalSourceAttackInitialMetadata(server:AuthorityServer,world:AuthorityOriginalSpellWorld,actor:AuthorityEntity):OriginalNpcEquipmentContent {return Reflect.apply(sourceAttackInitialMetadataRead,server,[world,actor])}
+const followerTurnFactoryRead=AuthorityServer.prototype.readFollowerTurnFactory
+export function readAuthorityOriginalFollowerTurnFactory(...args:[AuthorityServer,...Parameters<AuthorityServer['readFollowerTurnFactory']>]):ReturnType<AuthorityServer['readFollowerTurnFactory']>{const [server,...rest]=args;return Reflect.apply(followerTurnFactoryRead,server,rest)}
 export function readAuthorityOriginalSourceAttackTargetMetadata(server:AuthorityServer,world:AuthorityOriginalSpellWorld,attacker:AuthorityEntity,target:AuthorityEntity):OriginalNpcEquipmentContent {return Reflect.apply(sourceAttackTargetMetadataRead,server,[world,attacker,target])}
 export function findAuthorityOriginalSourceAttackTargetMetadata(server:AuthorityServer,world:AuthorityOriginalSpellWorld,attacker:AuthorityEntity,target:AuthorityEntity):OriginalNpcEquipmentContent|null {return Reflect.apply(sourceAttackTargetMetadataFind,server,[world,attacker,target])}
 

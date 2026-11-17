@@ -14,6 +14,15 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-17
 
+- Execute genuine queued Source follower facing through the shared animation
+  scheduler while keeping the AI pose authoritative. Adopt the current idle
+  facing after real Follow movement and departure, commit/undo native cache and
+  pose changes together, validate active-turn save coherence and preserve
+  deterministic fresh continuation. Reconstruct both critter flag words from
+  their shared converted set. Rules194 updates content identity; live speech
+  and same-draft party/facing composition remain open. See
+  [queued follower facing](docs/ORIGINAL_FOLLOWER_LOYALTY.md#native-queued-follower-facing-2026-11-17).
+
 - Capture byte-verified standing art for recruitable Source Sogg independently
   of combat assets. Add a standing-only NPC importer with preserved edits and
   candidate reimports, retain the genuine clip in the follower runtime and

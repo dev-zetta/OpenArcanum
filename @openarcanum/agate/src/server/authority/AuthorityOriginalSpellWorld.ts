@@ -1,4 +1,7 @@
 import type {OriginalDirection} from '../../shared/ai/OriginalLocomotion'
+import type AuthorityOriginalFollowerAi from './AuthorityOriginalFollowerAi'
+import type {OriginalNpcRotationArtContent} from './OriginalNpcRotationArtContent'
+import {readAuthorityOriginalFollowerTurnActor,prepareAuthorityOriginalFollowerTurnPose} from './AuthorityOriginalFollowerAi'
 import {evaluateOriginalDialogueAdmission,type OriginalDialogueAdmissionCode} from '../dialogue/OriginalDialogueAdmission'
 import {canOriginalDialogueExitCombat,isOriginalDialogueNpcFighting} from '../dialogue/OriginalDialogueCombatExit'
 import {prepareOriginalDialogueActors} from '../dialogue/OriginalDialogueActors'
@@ -1080,6 +1083,7 @@ export default class AuthorityOriginalSpellWorld {
    * closes only the declared retained writers; it is not a registry inference. */
   readonly #speechFacingBootstrap=Object.freeze({profile:'fresh-source-unimported-speech-goals-v1' as const})
   #actorAnimation:AuthorityOriginalActorAnimation|null=null
+  #followerTurnPoseClaim:Readonly<{owner:AuthorityOriginalFollowerAi;id:string;word:number;draft:ScriptTransactionDraft}>|null=null
   #npcDestructionPartySeals=new WeakMap<ScriptTransactionDraft,Map<string,()=>void>>()
   #npcDestructionOwner:WeakRef<AuthorityOriginalNpcDestruction>|null=null
   #npcImpactFlagClaim:{readonly social:AuthorityOriginalSpellWorldOptions['social'];readonly actor:AuthorityEntity;readonly draft:ScriptTransactionDraft;readonly before:number;readonly after:number;readonly operation:'clear-override'|'combat-mode'|'equipment-all'|'equipment-weapon'|'tactical-throw'}|null=null
@@ -1091,7 +1095,8 @@ export default class AuthorityOriginalSpellWorld {
   readonly #actorRotationEnrollments=new Map<string,{
     readonly actor:AuthorityEntity;readonly initialCurrentAid:number;readonly screenOffset:readonly [number,number]
   }&({readonly kind:'motion';readonly inputs:AuthorityOriginalNpcMotionInputs;readonly content:OriginalNpcMotionContent}|
-     {readonly kind:'native-impact';readonly inputs:AuthorityOriginalSourceAttackInputs;readonly content:OriginalNativeNpcArtContent;readonly metadata:OriginalNpcEquipmentContent})>()
+     {readonly kind:'native-impact';readonly inputs:AuthorityOriginalSourceAttackInputs;readonly content:OriginalNativeNpcArtContent;readonly metadata:OriginalNpcEquipmentContent}|
+     {readonly kind:'follower';readonly owner:AuthorityOriginalFollowerAi;readonly server:WeakRef<AuthorityServer>;readonly content:OriginalNpcRotationArtContent;readonly metadata:OriginalNpcEquipmentContent})>()
   #enrollingActor:string|null=null
   #actorAnimationServer:WeakRef<AuthorityServer>|null=null
   #actorAnimationServerRead:typeof import('./AuthorityServer').readAuthorityOriginalSpeechFacingOwners|null=null
@@ -5750,6 +5755,7 @@ export default class AuthorityOriginalSpellWorld {
     const actors:NpcDestructionActor[]=[]
     for(const row of this.#actorRotationEnrollments.values()){
       check(row.actor!==o.player&&row.actor.map===o.map&&row.actor.base.type==='Npc'&&o.manager.entities.get(row.actor.id)===(row.actor as unknown as Entity),'actual Source NPC enrollment required')
+      if(row.kind==='follower')continue // AI pose borrowing grants no Native destruction/lifetime role.
       if(row.kind==='motion')actors.push(Object.freeze({kind:row.kind,actor:row.actor,inputs:row.inputs,content:row.content}))
       else{const pair=this.#sourceAttack;check(pair&&pair.inputs===row.inputs&&row.actor===o.target,'actual Native NPC lifetime enrollment required');actors.push(Object.freeze({kind:row.kind,actor:row.actor,inputs:row.inputs,content:row.content,metadata:row.metadata,native:pair.native}))}
     }
@@ -12041,6 +12047,38 @@ export default class AuthorityOriginalSpellWorld {
       this.#actorAnimation.enroll(o.target.sourcePath);bindAuthorityOriginalCurrentAidActorAnimation(owned.aid,this.#actorAnimation,o.target,o.references)
     }catch(error){this.#enrollingActor=null;this.dispose();throw error}finally{this.#enrollingActor=null}
   }
+  /** The shared native queue borrows the genuine hybrid's idle pose. Its word
+   * bank is a queue cache, never a second CurrentAid/Ground provider. */
+  enrollFollowerRotation(server:AuthorityServer,owner:AuthorityOriginalFollowerAi,id:string):void {
+    const {options:o}=this.#scope()
+    check(o.realtime===true&&o.pcMotion?.profile==='selected-source-pc16086-private-walk-v1'&&this.#animation&&this.#casting&&!this.#sourceAttack&&!this.#actorAnimation&&!this.#actorRotationEnrollments.size&&npcSize(this.#npcMotions)===0&&!this.#animationWork&&!this.#restore&&!this.#transitioning,'cold noncombat Source follower turn enrollment required')
+    const reading=readAuthorityOriginalFollowerTurnActor(owner,this,id)
+    check(reading.server===server&&reading.actor.map===o.map&&reading.actor.base.prototype===17256&&reading.word===reading.content.sourceAid&&reading.facts.canTurn,'actual initial healthy Sogg standing pose required')
+    this.#actorRotationEnrollments.set(id,{kind:'follower',owner,server:new WeakRef(server),actor:reading.actor,metadata:reading.metadata,content:reading.content,initialCurrentAid:reading.word,screenOffset:reading.offset})
+    this.#enrollingActor=id
+    try{this.#actorAnimation=new AuthorityOriginalActorAnimation(this);this.#actorAnimationGrant={};bindAuthorityOriginalActorAnimationSharedScheduler(this.#actorAnimation,this.#actorAnimationGrant);this.#actorAnimation.enroll(id)}
+    catch(error){this.dispose();throw error}finally{this.#enrollingActor=null}
+  }
+  followerTurnActive(id:string):boolean {return this.#actorRotationEnrollments.get(id)?.kind==='follower'&&Boolean(this.#actorAnimation?.hasRetainedTurn(id))}
+  readFollowerTurnSeed(owner:AuthorityOriginalActorAnimation,id:string,draft:ScriptTransactionDraft):number|null {
+    check(owner===this.#actorAnimation,'actual follower queue owner required')
+    const row=this.#actorRotationEnrollments.get(id);if(row?.kind!=='follower')return null
+    const reading=readAuthorityOriginalFollowerTurnActor(row.owner,this,id,draft)
+    check(reading.facts.canTurn,'follower turn request requires its available idle pose');return reading.word
+  }
+  prepareFollowerTurnPoses(owner:AuthorityOriginalActorAnimation,draft:ScriptTransactionDraft):readonly PreparedScriptParticipant[] {
+    check(owner===this.#actorAnimation&&!this.#followerTurnPoseClaim,'actual nonreentrant follower queue pose owner required')
+    const words=owner.readFinalizedPoseWords(draft)
+    const prepared:PreparedScriptParticipant[]=[]
+    try{for(const word of words){const row=this.#actorRotationEnrollments.get(word.actorId);if(row?.kind==='follower'){
+      this.#followerTurnPoseClaim=Object.freeze({owner:row.owner,id:word.actorId,word:word.currentAid,draft})
+      try{prepared.push(prepareAuthorityOriginalFollowerTurnPose(row.owner,this,word.actorId,word.currentAid,draft))}finally{this.#followerTurnPoseClaim=null}
+    }}return Object.freeze(prepared)}
+    catch(error){for(const row of prepared.reverse())row.discard?.();throw error}
+  }
+  assertFollowerTurnPoseClaim(owner:AuthorityOriginalFollowerAi,id:string,word:number,draft:ScriptTransactionDraft):void {
+    const c=this.#followerTurnPoseClaim;check(c&&c.owner===owner&&c.id===id&&c.word===word&&c.draft===draft&&this.#animationWork?.phase==='preparing'&&this.#animationWork.draft.deref()===draft,'actual shared queued-turn pose tape required')
+  }
   #nativeRotationRoster(native:AuthorityOriginalAttackNative):void {
     const pair=this.#sourceAttack,{options:o}=this.#scope();check(pair&&pair.native===native,'actual Native rotation roster required')
     for(const [id,row]of this.#actorRotationEnrollments)check(row.kind==='native-impact'&&row.actor===o.target&&id===o.target.sourcePath&&row.inputs===pair.inputs&&this.#actorAnimation,'Native world has a competing actor rotation writer')
@@ -12071,6 +12109,15 @@ export default class AuthorityOriginalSpellWorld {
     const actual=this.readActorAnimationOwners(owner),{options:o,owned}=this.#scope(),row=this.#actorRotationEnrollments.get(id)
     check(o.realtime===true&&o.admission instanceof AuthorityEditorSpellAdmissionWorld,'actual realtime mode0 Editor policy required')
     check(row&&row.actor.sourcePath===id&&row.actor.map===o.map&&o.manager.entities.get(row.actor.id)===(row.actor as unknown as Entity),'retired actor animation allocation')
+    if(row.kind==='follower'){
+      check(!this.#sourceAttack&&this.#animation&&npcSize(this.#npcMotions)===0&&row.server.deref(),'follower queue lost its exclusive noncombat writer profile')
+      const reading=readAuthorityOriginalFollowerTurnActor(row.owner,this,id,draft)
+      check(reading.server===row.server.deref()&&reading.actor===row.actor&&reading.content===row.content&&reading.metadata===row.metadata,'follower queue Source tuple changed')
+      if(owner.hasRetainedTurn(id,draft))check(reading.facts.canTurn,'active follower turn acquired a competing goal or unsupported physical state')
+      assertAuthoritySourceCastingActorGoalsExcluded(this.#casting!,owned.backend,{manager:o.manager,map:o.map,player:o.player,scripts:o.scripts,references:o.references,resources:o.resources},row.actor)
+      assertAuthoritySourceActorEffectTargetsExcluded(owned.pool,o.map,{profile:'selected-source-salve-current-words-v1',maps:o.maps,currentAid:owned.aid,resources:o.resources,scripts:o.scripts,lights:o.overlayLights},row.actor)
+      return Object.freeze({...row,facts:reading.facts})
+    }
     if(row.kind==='native-impact'){
       const pair=this.#sourceAttack;check(pair&&row.inputs===pair.inputs&&row.actor===o.target,'defender lost its Native input role');this.#nativeRotationRoster(pair.native)
       animationApply(attackNativeMetadata,this,[pair.native]);const selected=this.sourceAttackTargetInputMetadata(pair.inputs,row.actor)
@@ -12138,6 +12185,11 @@ export default class AuthorityOriginalSpellWorld {
       registryMapGet(reading.beforeRegistry,row.actor.id)===(row.actor as unknown as Entity)&&registryMapGet(reading.registry,row.actor.id)===(row.actor as unknown as Entity),
       'actual retained actor allocation is absent from the genuine restore candidate')
     check(row.actor.sourcePath===id&&row.actor.map===o.map,'retired or foreign actor restore enrollment')
+    if(row.kind==='follower'){
+      check(!this.#sourceAttack&&row.server.deref(),'follower restore lost its noncombat Source owner')
+      const rotation=require('./OriginalNpcRotationArtContent')as typeof import('./OriginalNpcRotationArtContent')
+      rotation.assertOriginalNpcRotationArtActor(row.content,{manager:o.manager,map:o.map,actor:row.actor,metadata:row.metadata});return row
+    }
     if(row.kind==='native-impact'){
       const pair=this.#sourceAttack;check(pair&&pair.inputs===row.inputs&&row.actor===o.target,'actual retained Native defender restore role required')
       animationApply(attackNativeMetadata,this,[pair.native]);const selected=this.sourceAttackTargetInputMetadata(pair.inputs,row.actor);check(selected.metadata===row.metadata,'defender restore metadata differs')
@@ -12421,8 +12473,8 @@ export default class AuthorityOriginalSpellWorld {
     const o=this.#options;if(!o||actor!==o.player||!this.#pcMotion)return null
     const {owned}=this.#scope();return peekAuthorityOriginalCommittedPcGroundAid(owned.aid,actor)
   }
-  peekActorAnimationAid(actor:AuthorityEntity):number|null {return this.#actorAnimation?.readWord(actor)??null}
-  readActorAnimationPose(actor:AuthorityEntity,draft?:ScriptTransactionDraft) {return this.#actorAnimation?.readPose(actor,draft)??null}
+  peekActorAnimationAid(actor:AuthorityEntity):number|null {return this.#actorRotationEnrollments.get(actor.sourcePath)?.kind==='follower'?null:this.#actorAnimation?.readWord(actor)??null}
+  readActorAnimationPose(actor:AuthorityEntity,draft?:ScriptTransactionDraft) {return this.#actorRotationEnrollments.get(actor.sourcePath)?.kind==='follower'?null:this.#actorAnimation?.readPose(actor,draft)??null}
   /** Public presentation of the separately enrolled defender. The actual
    * canonical word selects a byte-verified catalog clip; it exposes no goal,
    * target or mutable Source data and grants no gameplay operation. */
@@ -12448,6 +12500,7 @@ export default class AuthorityOriginalSpellWorld {
     const {options:o}=this.#scope(),enrollment=this.#actorRotationEnrollments.get(actor.sourcePath)
     check(!this.#animationWork&&!this.#animationRestore,'finish the actual actor commit before lifecycle publication')
     if(!enrollment)return null
+    if(enrollment.kind==='follower')return null
     if(enrollment.kind==='motion'){
       const owner=this.#npcDestructionOwner?.deref();if(!owner)return null
       return (require('./AuthorityOriginalNpcDestruction') as typeof import('./AuthorityOriginalNpcDestruction')).readAuthorityNpcDestructionLifecycle(owner,actor)

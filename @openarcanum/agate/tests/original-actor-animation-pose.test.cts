@@ -28,4 +28,23 @@ test('actor pose checkpoint placements reject duplicate actors foreign fields an
   let touched=0;const actors:any[]=[];Object.defineProperty(actors,'0',{get(){touched++;return word()}})
   assert.throws(()=>api.readOriginalActorAnimationCheckpointWords(shared(actors)),/saved pose DATA/);assert.equal(touched,0)
 })
+function turnCell(active=true,process:unknown=null){return {slot:0,generation:1,allocationSerial:1,localGeneration:1,pump:{},state:{
+ actorId:'source/npc.json',active,flags:1,currentState:0,frames:[],path:{},extraTarget:null,frameIntervalMs:0,dueAnimationMs:5,process}}}
+test('cross-owner checkpoint observations include live and unfinished turn subjects but omit dormant caches',()=>{
+ const image={...shared([word()]),cells:[turnCell()]}
+ assert.deepEqual([...api.readOriginalActorAnimationCheckpointActiveSubjects(image)],['source/npc.json'])
+ assert.deepEqual([...api.readOriginalActorAnimationCheckpointActiveSubjects({...image,cells:[turnCell(false)]})],[])
+ assert.deepEqual([...api.readOriginalActorAnimationCheckpointActiveSubjects({...image,cells:[turnCell(false,{phase:'finish'})]})],['source/npc.json'])
+ const legacy={version:1,profile:'original-actor-animation-v1',clockNative:0,pumpRemainder:0,nextSlot:1,nextSerial:2,actors:[word()],slots:[{slot:0,generation:1,serial:1,state:turnCell().state,pump:{}}]}
+ assert.deepEqual([...api.readOriginalActorAnimationCheckpointActiveSubjects(legacy)],['source/npc.json'])
+})
+test('active turn subject reads refuse getters, sparse cells and counterfeit state before supplier execution',()=>{
+ let touched=0
+ const image={...shared([word()]),cells:[turnCell()]},accessor=turnCell()
+ Object.defineProperty(accessor.state,'active',{enumerable:true,get(){touched++;return true}})
+ for(const cells of [[accessor],new Array(1),[new Proxy(turnCell(),{ownKeys(){touched++;return[]}})],Object.assign([turnCell()],{extra:1}),[{...turnCell(),state:{...turnCell().state,active:1}}]]){
+  assert.throws(()=>api.readOriginalActorAnimationCheckpointActiveSubjects({...image,cells}),/saved pose DATA/)
+ }
+ assert.equal(touched,0)
+})
 export type {}

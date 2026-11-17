@@ -8,6 +8,8 @@ before(async()=>{
     "export * from './server/authority/OriginalNpcRotationArtContent'",
     "export * from './server/authority/AuthorityOriginalActorAnimation'",
     "export {default as ActorAnimation} from './server/authority/AuthorityOriginalActorAnimation'",
+    "export * from './server/authority/AuthorityOriginalFollowerAi'",
+    "export {readAuthorityOriginalFollowerTurnFactory} from './server/authority/AuthorityServer'",
   ].join('\n'),resolveDir:path.resolve(__dirname,'../src')},bundle:true,platform:'node',format:'cjs',target:'node24',write:false,
     external:['electron','workerpool'],loader:{'.glsl':'text'}}),m={exports:{}}
   new Function('require','module','exports',result.outputFiles[0]!.text)(require,m,m.exports);api=m.exports
@@ -39,4 +41,12 @@ test('standing clip metadata can only be read from its genuine retained Source c
   const w=watched()
   for(const content of [{},{profile:'source-npc-standing-rotation-art-v1'},w.proxy])assert.throws(()=>api.readOriginalNpcStandingArtClip(content),/genuine standing rotation content/)
   assert.equal(w.calls(),0)
+})
+test('a copied follower owner cannot grant a queued rotation or touch supplied native services',()=>{
+ const w=watched()
+ assert.throws(()=>api.assertAuthorityOriginalFollowerRotationClaim({},w.proxy,'source',0,1),/genuine follower rotation owner/)
+ assert.throws(()=>api.prepareAuthorityOriginalFollowerTurnPose({},w.proxy,'source',1,w.proxy),/genuine follower turn owner/)
+ assert.throws(()=>api.readAuthorityOriginalFollowerTurnActor({},w.proxy,'source',w.proxy),/genuine follower turn owner/)
+ assert.throws(()=>api.readAuthorityOriginalFollowerTurnFactory(w.proxy,w.proxy,{},'source'))
+ assert.equal(w.calls(),0)
 })
