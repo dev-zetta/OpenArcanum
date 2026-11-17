@@ -14,7 +14,7 @@ export interface OriginalFloatingSpeechFont {
 }
 export interface OriginalFloatingSpeechConfig {
   readonly version: 1
-  readonly profile: 'source-lukan-literal-bubbles-v1'
+  readonly profile: 'source-lukan-literal-bubbles-v1' | 'source-sogg-follower-bubbles-v1'
   readonly font: OriginalFloatingSpeechFont
   readonly identity: string
 }
@@ -41,6 +41,7 @@ export interface OriginalFloatingSpeechLine {
   readonly kind: 'native-text-bubble'
   readonly sequence: number
   readonly actor: OriginalFloatingSpeechActor
+  /** Empty native speech clears this allocation's existing bubble. */
   readonly text: string
   readonly style: 0
   readonly durationSeconds: -1
@@ -102,8 +103,8 @@ function font(value: unknown, raw: boolean): OriginalFloatingSpeechFont {
 export function readOriginalFloatingSpeechConfig(value: unknown): OriginalFloatingSpeechConfig | null {
   if (value === undefined || value === null) return null
   const row = data(value, ['version', 'profile', 'font'])
-  if (row.version !== 1 || row.profile !== 'source-lukan-literal-bubbles-v1') return fail('unsupported source profile')
-  const selected = font(row.font, true), canonical = {version: 1, profile: 'source-lukan-literal-bubbles-v1', font: selected} as const
+  if (row.version !== 1 || row.profile !== 'source-lukan-literal-bubbles-v1'&&row.profile!=='source-sogg-follower-bubbles-v1') return fail('unsupported source profile')
+  const selected = font(row.font, true), canonical = {version: 1, profile: row.profile, font: selected} as const
   return Object.freeze({...canonical, identity: createHash('sha256').update(JSON.stringify(canonical)).digest('hex')})
 }
 function pair(value: unknown, signed: boolean): readonly [number, number] {
@@ -136,7 +137,7 @@ export function readOriginalFloatingSpeechEnvelope(value: unknown): OriginalFloa
   const lines = array(row.lines, 256).map(value => {
     const line = data(value, ['version', 'kind', 'sequence', 'actor', 'text', 'style', 'durationSeconds', 'speechId', 'revision', 'scriptEpoch', 'mapEpoch', 'mapId']), scope = timeline(line)
     if (line.version !== 1 || line.kind !== 'native-text-bubble' || !uint(line.sequence, 1, Number.MAX_SAFE_INTEGER - 1) || line.sequence <= sequence ||
-        typeof line.text !== 'string' || line.text.length < 1 || line.text.length > 999 || /[^\x20-\x7e\n]/.test(line.text) || line.style !== 0 || line.durationSeconds !== -1 || line.speechId !== -1 ||
+        typeof line.text !== 'string' || line.text.length > 999 || /[^\x20-\x7e\n]/.test(line.text) || line.style !== 0 || line.durationSeconds !== -1 || line.speechId !== -1 ||
         scope.revision !== stamp.revision || scope.scriptEpoch !== stamp.scriptEpoch || scope.mapEpoch !== stamp.mapEpoch || scope.mapId !== stamp.mapId) return fail('ordered literal line or snapshot stamp')
     const speaker = actor(line.actor)
     if (speaker.mapId !== stamp.mapId) return fail('speaker map differs')

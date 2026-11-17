@@ -1623,7 +1623,7 @@ export class AuthorityServer {
         }
       }
     }
-    if (this.options.npcMotion || this.#floatingSpeechConfig) {
+    if (this.options.npcMotion || this.#floatingSpeechConfig?.profile==='source-lukan-literal-bubbles-v1') {
       if (!this.groundSources) throw new Error('Source actor animation requires original ground suppliers')
       if(this.options.npcMotion?.profile==='source-critter-motion-v1')this.#npcMovementDeclared=readDeclaredNpcMovementActors(await loadOptionalRules(this.assetLoader,dataPath,'rules/OriginalNpcMotion.json',4*1024*1024),this.mapId)
       this.npcMotionSourceBaseline = captureOriginalNpcMotionInputSourceBaseline(this.groundSources,
@@ -3427,7 +3427,7 @@ export class AuthorityServer {
         throw error
       }
     }
-    if (this.#floatingSpeechConfig) {
+    if (this.#floatingSpeechConfig?.profile==='source-lukan-literal-bubbles-v1') {
       if (this.options.npcMotion || this.options.npcRun || !this.options.pcMotion || !this.pcMotionOwner || !this.sourceSpellWorld ||
           !this.groundSources || !this.liveReferences || !objectLightContent || !this.objectLights || !originalContent ||
           !(this.originalSpellAdmission instanceof AuthorityEditorSpellAdmissionWorld))
@@ -3505,7 +3505,7 @@ export class AuthorityServer {
     // caller cannot substitute an independently constructed AI or spell world.
     if(itemSpellExecution?.kind==='source'&&this.options.pcMotion&&!this.options.npcMotion&&!this.options.npcRun&&this.sourceSpellWorld&&
       this.originalSpellAdmission instanceof AuthorityEditorSpellAdmissionWorld&&this.originalSpellCasting&&this.eyeCandyPool&&this.originalSocial&&this.liveReferences&&
-      originalContent&&actorMetadataNpcIds&&this.originalNearbyActors&&this.sourceGroundOrder&&!this.scriptEyeCandy&&!this.ownedItemSpellBackend) {
+      originalContent&&(actorMetadataNpcIds||this.#floatingSpeechConfig?.profile==='source-sogg-follower-bubbles-v1')&&this.originalNearbyActors&&this.sourceGroundOrder&&!this.scriptEyeCandy&&!this.ownedItemSpellBackend) {
       this.#speechFacingOwners=Object.freeze({world:this.sourceSpellWorld,manager:this.world.entityManager as unknown as Manager,maps:this.maps,map:this.map,player:this.player,
         scripts:this.scripts,resources:this.resources,references:this.liveReferences,social:this.originalSocial,admission:this.originalSpellAdmission,
         casting:this.originalSpellCasting,pool:this.eyeCandyPool,content:originalContent,nearby:this.originalNearbyActors,ground:this.sourceGroundOrder})
@@ -3526,7 +3526,7 @@ export class AuthorityServer {
     if(this.options.npcRun?.profile==='source-critter-scripted-movement-v1')this.bindNpcMovementClocks()
     else if(this.options.npcRun)this.bindNpcRunClock()
     if(this.actorAnimationAssets.some(row=>row.kind!=='native-impact'))actorAnimationBindServer.call(this.sourceSpellWorld!,this)
-    if(this.#floatingSpeechConfig)this.resetOriginalFloatingSpeech()
+    if(this.#floatingSpeechConfig?.profile==='source-lukan-literal-bubbles-v1')this.resetOriginalFloatingSpeech()
     if(this.#npcHealingSource){
       this.contentIdentity=createHash('sha256').update(this.contentIdentity).update('source-npc17102-standalone-heal33-34-v2:sole-common216:near1:realtime:raw-zero-offset:modern-render-seed0:idle-checkpoint62:public-H-dialog9-fee-queue-v1').digest('hex')
       this.#bindNpcHealingQueue()
@@ -3598,6 +3598,10 @@ export class AuthorityServer {
         }
       }
     }
+    if(this.#floatingSpeechConfig?.profile==='source-sogg-follower-bubbles-v1'){
+      if(!this.#followerAi||!this.sourceSpellWorld||!this.actorAnimationAssets.some(row=>row.kind==='follower'))throw Error('Follower speech requires its genuine queued Sogg owner')
+      this.resetOriginalFloatingSpeech()
+    }
   }
 
   readOriginalFollowerAiOwner():AuthorityOriginalFollowerAi|null {
@@ -3607,6 +3611,12 @@ export class AuthorityServer {
       assertAuthorityOriginalFollowerAiWorld(owner,this.world.entityManager as unknown as Manager,this.maps,this.ais,this.scripts,this.resources,this.originalSocial,this.player)
     }
     return owner
+  }
+  readFollowerSpeechOwners(owner:AuthorityOriginalFollowerAi,host?:AuthorityOriginalFloatingSpeech){
+    if(owner!==this.#followerAi||this.#floatingSpeechConfig?.profile!=='source-sogg-follower-bubbles-v1'||host&&host!==this.#floatingSpeech)throw Error('Actual current follower speech session required')
+    const o=Reflect.apply(readSpeechFacingOwners,this,[])as ReturnType<AuthorityServer['readSpeechFacingOwners']>
+    assertAuthorityOriginalFollowerAiWorld(owner,o.manager,o.maps,this.ais,o.scripts,o.resources,o.social,o.player)
+    return Object.freeze({...o,host:this.#floatingSpeech})
   }
   readFollowerTurnFactory(world:AuthorityOriginalSpellWorld,owner:AuthorityOriginalFollowerAi,id:string,draft?:ScriptTransactionDraft,phase:'live'|'finalizing'='live'){
     if(owner!==this.#followerAi||this.stopped||this.worldFault||world!==this.sourceSpellWorld||!this.options.pcMotion||this.options.npcMotion||this.#nativeCombatRuntime||this.#nativeCombatPolicy||this.combat.actionPointMode!=='realtime')throw Error('Follower turn requires its genuine noncombat Source world')
@@ -4376,6 +4386,7 @@ export class AuthorityServer {
   /** Ephemeral presentation is never checkpoint state. Recreate only after the
    * actual startup/restore has released every Source owner reservation. */
   private retireOriginalFloatingSpeech():void {
+    if(this.#floatingSpeech&&this.#floatingSpeechConfig?.profile==='source-sogg-follower-bubbles-v1')this.#followerAi?.unbindSpeech(this.#floatingSpeech)
     this.#floatingSpeechContext=null
     this.#floatingSpeech?.dispose();this.#floatingSpeech=null
     this.#floatingSpeechFacing?.dispose();this.#floatingSpeechFacing=null
@@ -4391,9 +4402,11 @@ export class AuthorityServer {
     let host:AuthorityOriginalFloatingSpeech|null=null
     try {
       host=new FloatingSpeech({manager:owners.manager,maps:owners.maps,map:owners.map,player:owners.player,scripts:owners.scripts,
-        references:owners.references,ground:owners.ground,nearby:owners.nearby,social:owners.social,resources:owners.resources,content:owners.content,facing})
+        references:owners.references,ground:owners.ground,nearby:owners.nearby,social:owners.social,resources:owners.resources,content:owners.content,facing,
+        ...(this.#floatingSpeechConfig.profile==='source-sogg-follower-bubbles-v1'?{follower:Object.freeze({owner:this.#followerAi!,server:this})}:{})})
       const context=Object.freeze({sessionId:randomBytes(16).toString('hex'),scriptEpoch:this.scriptEpoch,mapEpoch:this.mapEpoch,map:this.map})
       this.#floatingSpeech=host;this.#floatingSpeechFacing=facing;this.#floatingSpeechContext=context
+      if(this.#floatingSpeechConfig.profile==='source-sogg-follower-bubbles-v1')this.#followerAi!.bindSpeech(this,host)
     }catch(error){try{host?.dispose()}finally{facing.dispose()};throw error}
   }
   private currentOriginalFloatingSpeech():AuthorityOriginalFloatingSpeech {
@@ -10654,6 +10667,8 @@ export function readAuthorityNativeTargetRecoveryBindings(server:AuthorityServer
 const nativeCombatOwnersRead=AuthorityServer.prototype.nativeCombatOwners
 export function readAuthorityServerNativeCombatOwners(server:AuthorityServer,world:AuthorityOriginalSpellWorld):NativeCombatRuntime {return Reflect.apply(nativeCombatOwnersRead,server,[world])}
 export function readAuthorityOriginalSourceAttackInitialMetadata(server:AuthorityServer,world:AuthorityOriginalSpellWorld,actor:AuthorityEntity):OriginalNpcEquipmentContent {return Reflect.apply(sourceAttackInitialMetadataRead,server,[world,actor])}
+const followerSpeechOwnersRead=AuthorityServer.prototype.readFollowerSpeechOwners
+export function readAuthorityOriginalFollowerSpeechOwners(server:AuthorityServer,...args:Parameters<AuthorityServer['readFollowerSpeechOwners']>):ReturnType<AuthorityServer['readFollowerSpeechOwners']>{return Reflect.apply(followerSpeechOwnersRead,server,args)}
 const followerTurnFactoryRead=AuthorityServer.prototype.readFollowerTurnFactory,followerTurnPoseCompose=AuthorityServer.prototype.composeFollowerTurnPose,
   followerTurnPoseClaim=AuthorityOriginalSpellWorld.prototype.assertFollowerTurnPoseClaim
 export function readAuthorityOriginalFollowerTurnFactory(...args:[AuthorityServer,...Parameters<AuthorityServer['readFollowerTurnFactory']>]):ReturnType<AuthorityServer['readFollowerTurnFactory']>{const [server,...rest]=args;return Reflect.apply(followerTurnFactoryRead,server,rest)}

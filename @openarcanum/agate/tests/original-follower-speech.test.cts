@@ -66,6 +66,18 @@ test('source override identities precede missing MES and RNG and preserve gender
     assert.ok(Object.isFrozen(resolved) && Object.isFrozen(resolved.provenance))
   }
 })
+test('captured names are examined only for actual MES placeholders, never for literal overrides',()=>{
+  const reads:string[]=[],names={pcName:undefined,npcName:undefined,resolveName:(which:'pcname'|'npcname')=>{reads.push(which);return 'Examined'}}
+  const custom=fixture({override:program([12051]),facts:names,mes:[]})
+  assert.match(custom.run('warning',1)!.text,/@pcname@/);assert.deepEqual(reads,[])
+  const generated=fixture({facts:names});assert.equal(generated.run('warning',1)!.text,'Owned 5201 Examined');assert.deepEqual(reads,['npcname'])
+  const invalid=fixture({facts:names,mes:[]});assert.equal(invalid.run('warning',0),null);assert.deepEqual(reads,['npcname'])
+})
+test('asynchronous examined names fail without leaking a rejected provider promise',async()=>{
+  const f=fixture({facts:{npcName:undefined,resolveName:(()=>Promise.reject(Error('owned name provider')))as any}})
+  assert.throws(()=>f.run('warning',1),/reviewed examined name/)
+  await new Promise(resolve=>setImmediate(resolve))
+})
 
 test('native invalid signed reasons initialize names after admission but never read generic text inputs', () => {
   for (const kind of ['warning', 'departure'] as const) for (const reason of [-0x80000000, -1, 0, ...(kind === 'warning' ? [4, 5, 6, 7] : []), 8, 0x7fffffff]) {

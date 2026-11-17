@@ -9,7 +9,8 @@ before(async()=>{
     "export * from './server/authority/AuthorityOriginalActorAnimation'",
     "export {default as ActorAnimation} from './server/authority/AuthorityOriginalActorAnimation'",
     "export * from './server/authority/AuthorityOriginalFollowerAi'",
-    "export {readAuthorityOriginalFollowerTurnFactory,composeAuthorityOriginalFollowerTurnPose} from './server/authority/AuthorityServer'",
+    "export {readAuthorityOriginalFollowerTurnFactory,composeAuthorityOriginalFollowerTurnPose,readAuthorityOriginalFollowerSpeechOwners} from './server/authority/AuthorityServer'",
+    "export {default as FloatingSpeech} from './server/authority/AuthorityOriginalFloatingSpeech'",
   ].join('\n'),resolveDir:path.resolve(__dirname,'../src')},bundle:true,platform:'node',format:'cjs',target:'node24',write:false,
     external:['electron','workerpool'],loader:{'.glsl':'text'}}),m={exports:{}}
   new Function('require','module','exports',result.outputFiles[0]!.text)(require,m,m.exports);api=m.exports
@@ -49,5 +50,8 @@ test('a copied follower owner cannot grant a queued rotation or touch supplied n
  assert.throws(()=>api.readAuthorityOriginalFollowerTurnActor({},w.proxy,'source',w.proxy),/genuine follower turn owner/)
  assert.throws(()=>api.readAuthorityOriginalFollowerTurnFactory(w.proxy,w.proxy,{},'source'))
  assert.throws(()=>api.composeAuthorityOriginalFollowerTurnPose(w.proxy,w.proxy,{},'source',1,w.proxy,w.proxy))
+ assert.throws(()=>api.readAuthorityOriginalFollowerSpeechOwners(w.proxy,{},w.proxy))
+ assert.throws(()=>api.assertAuthorityOriginalFollowerSpeechClaim({},w.proxy,'source','warning',3,w.proxy),/genuine follower speech owner/)
+ assert.throws(()=>api.FloatingSpeech.prototype.followerSpeech.call(w.proxy,{},'source','warning',3,w.proxy),/genuine follower speech owner/)
  assert.equal(w.calls(),0)
 })

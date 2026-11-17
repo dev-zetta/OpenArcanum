@@ -16,7 +16,7 @@ import { readCharacterSkillsState } from '../../shared/character/CharacterSkills
 import type { ScriptTransactionDraft, PreparedScriptParticipant } from '../../shared/scripting/ScriptApi'
 import type { DialogueEffect } from '../dialogue/OriginalDialogueSyntax'
 import type { DialogueAdmissionOutcome, OriginalDialogueFacts } from '../dialogue/OriginalDialogueRuntime'
-import type { OriginalDialogueGreetingFacts } from '../dialogue/OriginalDialogueText'
+import type { OriginalDialogueGreetingFacts,OriginalDialogueTextFacts } from '../dialogue/OriginalDialogueText'
 import type {OriginalServiceItem} from '../dialogue/OriginalDialogueService'
 import { assertOriginalSocialCatalog, deriveReviewedOriginalOrdinaryStats, initialOriginalSocialState, originalSocialActor, originalSocialActorView, originalSocialArray,
   originalSocialInt, originalSocialIntCell, originalSocialReference, originalSourcePersuasionTraining, type OriginalSocialCatalog } from '../dialogue/OriginalSocialCatalog'
@@ -1451,6 +1451,16 @@ export default class OriginalConversationState implements OriginalConversationWo
   stageFollowerDeparture(id: string, script: ScriptTransactionDraft): boolean {
     const reads = equipmentApply(socialFollowerReads, this, [script]) as NativeAgendaReads
     return equipmentApply(reads.followerDeparture, undefined, [id]) as boolean
+  }
+  /** Minimal current text facts, without greeting/reputation, follower
+   * inventory or eager examined-name reads. Also valid after this draft's
+   * departure: the speaker remains the same reviewed Source allocation. */
+  readFollowerSpeechTextFacts(id:string,script:ScriptTransactionDraft):OriginalDialogueTextFacts {
+    this.followerReads(script)
+    const entity=this.entity(id),source=this.source(id),pc=this.pcStats(script),npc=this.nativeNpcStats(id)
+    if(!this.targets.has(id)||entity.base.type!=='Npc'||source.type!=='Npc'||entity.base.prototype!==source.prototype)unsupported('follower speech Source identity differs')
+    return Object.freeze({pcGender:pc[26]as 0|1,npcGender:npc[26]as 0|1,pcDumb:pc[4]!<5,npcDumb:npc[4]!<5,
+      npcSocialClass:originalSocialInt(source,'NPC_SOCIAL_CLASS'),pcRace:pc[27]!,npcRace:npc[27]!})
   }
   /** Exact native CheckLeader clear, or a fresh no-op after departure's Jilted
    * update. Membership remains Party-owned; no other NPC flag write is granted. */

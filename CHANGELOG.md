@@ -14,6 +14,14 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-17
 
+- Connect original Sogg follower warnings and departure text to live admission,
+  attachment-31 overrides, queued facing and the dedicated bubble channel.
+  Preserve the original silent audio fields, transactional publication and
+  fresh presentation sessions after load. Resolve examined names lazily and
+  clear stale bubbles for native empty text. Protocol49 and rules196 identify
+  the change; full native NPC AI and voiced dialogue remain open. See
+  [live follower speech](docs/ORIGINAL_FOLLOWER_LOYALTY.md#live-source-follower-speech-2026-11-17).
+
 - Compose Party transitions and genuine queued follower facing in one final AI
   candidate. Validate retained turn cells during their initial delay, preserve
   the sealed movement tape, and reject competing original movement requests.

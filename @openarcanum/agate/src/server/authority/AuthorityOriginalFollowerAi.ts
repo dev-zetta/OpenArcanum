@@ -21,8 +21,9 @@ import type {AuthorityServer} from './AuthorityServer'
 import {stageOriginalSpeechFacing} from './OriginalSpeechFacing'
 import {originalSpellRotationBetween} from './OriginalSpellGeometry'
 import {originalCritterCanAct,originalCritterIsDead} from '../../shared/scripting/OriginalCritterConditions'
+import type AuthorityOriginalFloatingSpeech from './AuthorityOriginalFloatingSpeech'
 
-export const ORIGINAL_FOLLOWER_AI_POLICY='original-hybrid-follower-loyalty-v1:cold-game-clock:near30:unbound-heartbeat:real-follow-main-goal:server-muted'
+export const ORIGINAL_FOLLOWER_AI_POLICY='original-hybrid-follower-loyalty-v2:cold-game-clock:near30:unbound-heartbeat:real-follow-main-goal:optional-source-sogg-speech'
 export interface OriginalFollowerAiTimer {readonly id:string;readonly lastGameMs:number;readonly nextGameMs:number;readonly callbacks:number}
 export interface OriginalFollowerAiTimerImage {readonly version:1;readonly policy:typeof ORIGINAL_FOLLOWER_AI_POLICY;readonly identity:string;readonly timers:readonly OriginalFollowerAiTimer[]}
 export interface AuthorityOriginalFollowerAiOptions {
@@ -68,7 +69,7 @@ const delays=new Set(Array.from({length:31},(_,d)=>originalNpcAgendaDelay(d)))
  * profile. It imports no saved native NPC context and does not pretend to run
  * the full default-AI equipment/perception/combat pipeline. Cold recurring
  * cadence and the reached follower branch use original rules. Presentation
- * is explicitly server-muted until native AI text/audio is admitted. */
+ * is optional: only the actual declared Sogg speech session binds callbacks. */
 export default class AuthorityOriginalFollowerAi {
  readonly identity:string
  #options:Readonly<AuthorityOriginalFollowerAiOptions>|null
@@ -81,6 +82,8 @@ export default class AuthorityOriginalFollowerAi {
  #turnWorld:WeakRef<AuthorityOriginalSpellWorld>|null=null
  #turnServer:WeakRef<AuthorityServer>|null=null
  #rotationClaim:Readonly<{ai:AuthorityAi;id:string;before:number;after:number}>|null=null
+ #speech:WeakRef<AuthorityOriginalFloatingSpeech>|null=null
+ #speechClaim:Readonly<{host:AuthorityOriginalFloatingSpeech;id:string;kind:'warning'|'departure';reason:number;draft:ScriptTransactionDraft}>|null=null
  readonly #engine:ScriptEngine
  constructor(options:AuthorityOriginalFollowerAiOptions){
   check(options.ais instanceof Map&&options.maps instanceof Map&&!types.isProxy(options.ais)&&!types.isProxy(options.maps),'actual world partitions required')
@@ -173,7 +176,24 @@ export default class AuthorityOriginalFollowerAi {
   const canTurn=!view.mainGoal&&offset.every(n=>n===0)&&(word>>>6&31)===0&&(word>>>14&31)===0&&nativeCanAct!==0&&
    !actor.base.flags.hasAny(['Inventory','DontDraw'])
   return Object.freeze({server,actor,content:factory.content,metadata:factory.metadata,word,offset:Object.freeze([...offset])as readonly[number,number],mainGoal:view.mainGoal,
-   facts:Object.freeze({type:16,spellFlags,critterFlags,critterFlags2,combatMode:0,activeActor:true,rotationMode:0,canTurn})})
+   facts:Object.freeze({type:16,objectFlags,spellFlags,critterFlags,critterFlags2,combatMode:0,activeActor:true,rotationMode:0,canAct:nativeCanAct!==0,canTurn})})
+ }
+ bindSpeech(server:AuthorityServer,host:AuthorityOriginalFloatingSpeech):void {
+  const world=this.#turnWorld?.deref();check(world&&this.#turnServer?.deref()===server&&!this.#speech&&!this.#speechClaim,'actual unbound follower speech world required')
+  const o=readSpeechOwners(server,this,host);check(o.world===world&&o.host===host,'current follower speech host required');this.#speech=new WeakRef(host)
+ }
+ unbindSpeech(host:AuthorityOriginalFloatingSpeech):void {
+  check(!this.#speechClaim,'cannot retire active follower speech callback')
+  if(this.#speech?.deref()===host)this.#speech=null
+ }
+ assertSpeechClaim(host:AuthorityOriginalFloatingSpeech,id:string,kind:'warning'|'departure',reason:number,draft:ScriptTransactionDraft):void {
+  const c=this.#speechClaim;check(c&&c.host===host&&c.id===id&&c.kind===kind&&c.reason===reason&&c.draft===draft&&this.#speech?.deref()===host,'actual noncombat follower speech callback required')
+  this.#current().scripts.engine.assertDraft(draft)
+ }
+ #present(id:string,kind:'warning'|'departure',reason:number,draft:ScriptTransactionDraft):void {
+  const host=this.#speech?.deref();check(host&&!this.#speechClaim,'current nonreentrant follower speech host required')
+  this.#speechClaim=Object.freeze({host,id,kind,reason,draft})
+  try{presentSpeech(host,this,id,kind,reason,draft)}finally{this.#speechClaim=null}
  }
  prepareTurnPose(world:AuthorityOriginalSpellWorld,id:string,word:number,draft:ScriptTransactionDraft):PreparedScriptParticipant|null {
   const o=this.#current();check(world===this.#turnWorld?.deref(),'foreign follower turn pose world');assertScriptFinalizingDraft(o.scripts.engine,draft)
@@ -303,7 +323,8 @@ export default class AuthorityOriginalFollowerAi {
     tryDisband:()=>apply(depart,o.social,[id,draft])as boolean,
     setNpcFlags:(before,after)=>{apply(clearFlags,o.social,[id,before,after,draft])},
     checkLeader:()=>apply(leaderCheck,o.social,[id,draft])as ReturnType<OriginalConversationState['stageFollowerLeaderCheck']>,
-    presentation:null,
+    presentation:this.#speech?{active:()=>{const world=this.#turnWorld?.deref();check(world,'follower speech lost its real turn world');return this.readTurnActor(world,id,draft).facts.canAct},
+      departure:reason=>this.#present(id,'departure',reason,draft),warning:reason=>this.#present(id,'warning',reason,draft)}:null,
    })
    const flagsAfter=apply(readFlags,o.social,[id,draft])as ReturnType<OriginalConversationState['readFlags']>
    changed=result.kind==='departed'||flagsBefore.npcFlags!==flagsAfter.npcFlags||flagsBefore.critterFlags2!==flagsAfter.critterFlags2||(request as PreparedOriginalFollowerAiRequest|null)?.changed===true
@@ -328,11 +349,20 @@ export default class AuthorityOriginalFollowerAi {
  dispose():void {
   if(this.#closed)return;check(!this.#pending,'cannot dispose a pending follower transaction')
   for(const [,ai]of this.#services)apply(unbindAi,ai,[this])
-  this.#closed=true;brand.delete(this);this.#actors.clear();this.#standingArt.clear();this.#turnWorld=null;this.#turnServer=null;this.#timers=new Map();this.#options=null
+  check(!this.#speechClaim,'cannot dispose active follower speech callback')
+  this.#closed=true;brand.delete(this);this.#actors.clear();this.#standingArt.clear();this.#turnWorld=null;this.#turnServer=null;this.#speech=null;this.#timers=new Map();this.#options=null
  }
 }
 const aiAid=AuthorityAi.prototype.originalCurrentAid,aiOffset=AuthorityAi.prototype.originalScreenOffset,aiRotation=AuthorityAi.prototype.prepareOriginalFollowerRotation
 let turnFactory:typeof import('./AuthorityServer').readAuthorityOriginalFollowerTurnFactory|undefined
+let speechOwners:typeof import('./AuthorityServer').readAuthorityOriginalFollowerSpeechOwners|undefined
+let speechPresenter:typeof import('./AuthorityOriginalFloatingSpeech').prepareAuthorityOriginalFollowerSpeech|undefined
+function presentSpeech(...args:Parameters<NonNullable<typeof speechPresenter>>):void {
+ apply(speechPresenter??=(require('./AuthorityOriginalFloatingSpeech')as typeof import('./AuthorityOriginalFloatingSpeech')).prepareAuthorityOriginalFollowerSpeech,undefined,args)
+}
+function readSpeechOwners(...args:Parameters<NonNullable<typeof speechOwners>>):ReturnType<NonNullable<typeof speechOwners>> {
+ return apply(speechOwners??=(require('./AuthorityServer')as typeof import('./AuthorityServer')).readAuthorityOriginalFollowerSpeechOwners,undefined,args)
+}
 let turnPoseComposer:typeof import('./AuthorityServer').composeAuthorityOriginalFollowerTurnPose|undefined
 function composeTurnPose(...args:Parameters<NonNullable<typeof turnPoseComposer>>):ReturnType<NonNullable<typeof turnPoseComposer>> {
  return apply(turnPoseComposer??=(require('./AuthorityServer')as typeof import('./AuthorityServer')).composeAuthorityOriginalFollowerTurnPose,undefined,args)
@@ -342,6 +372,8 @@ function readTurnFactory(...args:Parameters<NonNullable<typeof turnFactory>>):Re
 }
 const followerTurnActorRead=AuthorityOriginalFollowerAi.prototype.readTurnActor,followerTurnPosePrepare=AuthorityOriginalFollowerAi.prototype.prepareTurnPose
 const followerRotationClaimAssert=AuthorityOriginalFollowerAi.prototype.assertRotationClaim
+const followerSpeechClaimAssert=AuthorityOriginalFollowerAi.prototype.assertSpeechClaim
+export function assertAuthorityOriginalFollowerSpeechClaim(owner:AuthorityOriginalFollowerAi,...args:Parameters<AuthorityOriginalFollowerAi['assertSpeechClaim']>):void{check(brand.has(owner),'genuine follower speech owner required');apply(followerSpeechClaimAssert,owner,args)}
 export function assertAuthorityOriginalFollowerRotationClaim(owner:AuthorityOriginalFollowerAi,...args:Parameters<AuthorityOriginalFollowerAi['assertRotationClaim']>):void{check(brand.has(owner),'genuine follower rotation owner required');apply(followerRotationClaimAssert,owner,args)}
 export function readAuthorityOriginalFollowerTurnActor(owner:AuthorityOriginalFollowerAi,...args:Parameters<AuthorityOriginalFollowerAi['readTurnActor']>):ReturnType<AuthorityOriginalFollowerAi['readTurnActor']>{check(brand.has(owner),'genuine follower turn owner required');return apply(followerTurnActorRead,owner,args)}
 export function prepareAuthorityOriginalFollowerTurnPose(owner:AuthorityOriginalFollowerAi,...args:Parameters<AuthorityOriginalFollowerAi['prepareTurnPose']>):ReturnType<AuthorityOriginalFollowerAi['prepareTurnPose']>{check(brand.has(owner),'genuine follower turn owner required');return apply(followerTurnPosePrepare,owner,args)}

@@ -164,8 +164,8 @@ profile are separately checked.
 This slice requires one reviewed healthy Source Sogg, the initial map, realtime
 noncombat and the private Source PC Walk profile. Other NPC motion/defender
 rosters are not promoted to it. Party transitions and facing now compose through
-the combined candidate described below. Live warning/departure callbacks remain
-muted until their text and presentation ownership is connected. Source-map migration,
+the combined candidate described below. Live warning/departure callbacks use
+the optional Sogg speech profile below. Source-map migration,
 spell/controller states and full native NPC AI still need their own ownership.
 These headless checks establish no Wine, rendered bubble or audio acceptance.
 
@@ -204,12 +204,68 @@ remain restricted to paused, centered PC state. Normal frames finish the turn,
 and paused checkpoint restoration validates the completed result.
 
 Rules195 changes content identity without changing save or protocol formats.
-This closes the Party/facing composition gate, not the live speech milestone.
-Automatic warning/departure presentation is still muted. Next, connect the
-already reviewed original text selection and speech admission to private
-presentation, bubbles and audio using this common transaction. Initial-map,
+This closes the Party/facing composition gate. The live profile below connects
+original silent warnings and departure bubbles using this common transaction.
+Voiced lines still require a separate audio owner. Initial-map,
 healthy noncombat Sogg and standing-art ownership limits remain in force.
 Headless transaction checks do not establish rendered or Wine/audio acceptance.
+
+## Live Source follower speech (2026-11-17)
+
+The explicit `source-sogg-follower-bubbles-v1` configuration in
+`rules/OriginalFloatingSpeech.json` enables the reviewed healthy Sogg17256
+profile. It uses the same private byte-verified font229 descriptor as the
+existing Lukan bubble path. The declaration and font identity participate in
+content compatibility; retail text and font assets remain private. Other
+follower profiles keep their null presentation callback.
+
+The actual noncombat branch checks native45D790 action availability and grants
+a synchronous, owner-bound callback claim. That claim alone permits selecting
+and publishing a warning or departure. Speaking admission uses current flags,
+canonical resources, the complete Source spell58-absence proof and pending
+interlocutor state. It retains the native nonzero admission bypass without
+manufacturing a Native NPC AI context. Sogg's separate verified actor/art tuple
+supplies the role; the Lukan Script Float guards are unchanged.
+
+Selection reads the **current staged attachment31**, including removals or
+replacements, and its admitted DLG program. The original Sogg2102 warning and
+departure overrides have blank audio fields. They retain speech ID−1 and are
+silent, as supplied; no voice playback is invented. A selected voiced line
+faults and rolls back until an audio owner exists. Literal overrides preserve
+their native lack of macro expansion. Generic MES placeholders resolve current
+examined names lazily from the captured actors and pending meeting memory.
+
+The callback stages genuine priority3/goal53 facing and an allocation-bound
+line in the same transaction as loyalty, flags, timers and Party state. It
+uses `authority:original-floating-speech`, not private conversation/chat text.
+Publication follows the matching snapshot. Failed or undone transactions
+publish no line. Native empty text now clears the current allocation's bubble
+without allocating an empty replacement; protocol49 explicitly admits that
+wire behavior. Rules196 and follower policy2 identify the new execution path.
+The AI/world/save schemas retain their formats; old development identities are
+rejected rather than migrated.
+
+Actual-data checks witness original warning12053 and departure12017, real PC
+floor movement, queued octants1→2 and2→1, complete native turns after departure,
+ten-owner undo and a fault after world apply. Paused active-turn restoration
+starts a fresh presentation session and keeps the native continuation. Bubble
+text and sequence state are ephemeral; restoring cannot replay an old warning.
+Owned network/bitmap tests cover empty clears, stale sessions, allocation
+retirement and current native AID updates. These checks are distinct from
+rendered in-game, Wine, audible or full-campaign qualification.
+
+The older dialogue-only Lukan end-to-end fixture stops at the public Talk
+Native-input-pair guard on both the committed pre-change engine and this
+increment. That gate remains open; it is not reported as a passing natural
+conversation route. A separate actual SCR1041 entry15/Float400 slice verifies
+the affected literal bubble host, dedicated transport, normal frames and
+save/load without weakening that guard or creating a synthetic Native role.
+
+The private stage adds only the existing original font and the explicit
+configuration to the preserved standing-art fixture. Its compatibility
+Heartbeat1330/1338 exclusions and authored inn spawn remain unchanged. Full
+event10/default NPC AI, far catch-up, equipment/perception/combat, other NPC
+roles and Source-map migration remain subsequent work.
 
 ## Native branch and full agenda limits
 
@@ -272,8 +328,8 @@ spell flags, life/fatigue and the current interlocutor still gate speech.
 SpeakWithDead retains its native early return. The caller supplies actual
 actors, reviewed current services and a common synchronous transaction.
 
-After admission, context initialization corresponds to `00413360`'s examined
-names. It runs even for invalid native reason words. Invalid reasons return
+After admission, `00413360` captures speaker/listener object contexts through
+`00443EB0`; it does not eagerly examine names. It runs even for invalid native reason words. Invalid reasons return
 null without reading generic-text facts, overrides or RNG. Null represents the
 native empty text and speech ID−1; it does not itself authorize skipping the
 outer float callback. Malformed provider results and unsupported content fault
@@ -319,8 +375,9 @@ rotation. Existing Native facing admission is tied to its declared defender;
 Sogg needs a genuine animation owner compatible with managed Follow and with
 finishing a turn after departure. An immediate direction edit or a private chat
 message would not establish that behavior. Live `AuthorityOriginalFollowerAi`
-therefore remains explicitly server-muted. No save/protocol/rules bump is needed
-for this currently unwired text kernel.
+remained server-muted at that milestone. The live profile below now uses its
+genuine follower animation owner. The initial unwired text kernel required no
+save/protocol/rules bump.
 
 Private research: `local-data/research/2026-11-17-follower-speech/primary1/`.
 Verification receipts use the prefix
@@ -374,7 +431,8 @@ campaign2 and protocol48 retain their formats. Sogg still uses the managed
 hybrid Follow pose path, and both existing facing owners reject competing AI
 writers. He needs a genuine Source ART/word handoff and saved animation ownership
 that survives departure. No NPC tuple, visual direction or main-goal result is
-substituted here; automatic follower presentation remains muted.
+substituted here. The later queued-turn and live speech profiles above now
+provide that handoff for the reviewed Sogg role.
 
 ## Source follower art projection (2026-11-17)
 
@@ -479,8 +537,8 @@ no process-global timer state or substitute native NPC context is installed.
   Follow's participant is ordered before Social's membership replacement;
   read-only Follow undo does not overwrite the Party rollback's AI state.
   Publication failures halt rather than attempting to undo published effects.
-- Loyalty changes invalidate stale private command views. Presentation is
-  explicitly muted; consuming a warning marker does not yet display a complaint.
+- Loyalty changes invalidate stale private command views. Presentation remains
+  muted without the explicitly declared live Source speech profile above.
 - Timers are saved under the fixed home AI service, independently of the
   follower's current map. Whole-world restore validates roster, identity,
   deadlines and counters. Pause preserves deadlines and teardown releases owners.

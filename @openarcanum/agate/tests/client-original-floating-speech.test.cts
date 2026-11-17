@@ -9,7 +9,7 @@ before(async()=>{
   root=path.resolve(__dirname,'../../..');const {build}=await import('esbuild')
   const built=await build({absWorkingDir:root,stdin:{contents:`export {default as ClientOriginalFloatingSpeech,loadClientOriginalFloatingSpeechFont} from './@openarcanum/agate/src/client/ClientOriginalFloatingSpeech';
     export * from './@openarcanum/agate/src/client/ClientOriginalTextBubbleFont';export * from './@openarcanum/agate/src/shared/scripting/OriginalTextBubble';
-    export {default as AssetLoader} from './@openarcanum/agate/src/shared/assets/AssetLoader';export {Container} from 'pixi.js';`,resolveDir:root},bundle:true,platform:'node',format:'cjs',target:'node24',write:false})
+    export {default as AssetLoader} from './@openarcanum/agate/src/shared/assets/AssetLoader';export {AUTHORITY_PROTOCOL_VERSION} from './@openarcanum/agate/src/shared/AuthorityProtocol';export {Container} from 'pixi.js';`,resolveDir:root},bundle:true,platform:'node',format:'cjs',target:'node24',write:false})
   const compiled=new Module(path.join(__dirname,'client-original-floating-speech.cjs'),module)
   compiled.filename=path.join(__dirname,'client-original-floating-speech.cjs');compiled.paths=Module._nodeModulePaths(root)
   compiled._compile(built.outputFiles[0]!.text,compiled.filename);api=compiled.exports
@@ -32,10 +32,21 @@ function fixture(actors=[actor(1)]){
   controller.synchronize(state(),stamp())
   const view={world,width:1000,height:700,zoomPolicy:'screen-pixel-fixed'}
   const line=(row,sequence:number,revision=1,text='A')=>({version:1,kind:'native-text-bubble',sequence,actor:row,text,style:0,durationSeconds:-1,speechId:-1,...stamp(revision)})
-  const envelope=(lines,revision=1)=>({version:27,sessionId,...stamp(revision),lines})
+  const envelope=(lines,revision=1)=>({version:api.AUTHORITY_PROTOCOL_VERSION,sessionId,...stamp(revision),lines})
   return {stage,world,font,controller,leases,state,view,line,envelope,retire(){current=false},dispose(){controller.dispose();stage.destroy({children:true})}}
 }
 const active=controller=>controller.state.slots.map((slot,index)=>({slot,index})).filter(row=>row.slot.flags&1)
+test('empty native follower speech clears only its current allocation without showing an empty replacement',()=>{
+  const sogg=actor(1,{prototypeId:17256,currentArtId:0x2b100800}),other=actor(2),f=fixture([sogg,other])
+  try{
+    f.controller.accept(f.envelope([f.line(sogg,1),f.line(other,2)]),100,f.view);f.controller.frame(100,f.view)
+    assert.equal(active(f.controller).length,2)
+    f.controller.accept(f.envelope([f.line(sogg,3,1,'')]),110,f.view);f.controller.frame(110,f.view)
+    assert.deepEqual(active(f.controller).map(row=>row.slot.object.low),[2])
+    f.controller.accept(f.envelope([f.line(sogg,4)]),120,f.view);f.controller.frame(120,f.view)
+    assert.equal(active(f.controller).length,2)
+  }finally{f.dispose()}
+})
 
 test('all eight slots use distinct real200px buffers in native ascending draw order and expire strictly after receipt duration',()=>{
   const actors=Array.from({length:8},(_,i)=>actor(i+1)),f=fixture(actors)

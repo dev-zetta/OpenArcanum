@@ -128,6 +128,7 @@ export default class ClientOriginalFloatingSpeech {
         const id=object(actor),nativePose=pose(actor),view=this.#view(actor,input)
         const clear=clearOriginalTextBubble(this.#state,id,nativePose,view);this.#state=clear.state
         for(let index=0;index<8;index++)if(this.#slots[index]&&!(this.#state.slots[index]!.flags&1))this.#retireSlot(index)
+        if(line.text.length===0)continue
         // Measure before selecting; actual buffer upload happens at content(index)
         // in the native clear->show composition, and all buffers remain real200px.
         const measured=this.#font.rasterize(line.text,line.style).content

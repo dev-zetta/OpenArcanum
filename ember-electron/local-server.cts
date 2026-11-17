@@ -8,7 +8,7 @@ import { errorMessage } from './desktop-contracts.cjs'
 
 // Desktop is built as its own CommonJS root. The focused contract test keeps
 // this scalar aligned with the canonical shared AuthorityProtocol source.
-export const LOCAL_AUTHORITY_PROTOCOL_VERSION = 48 as const
+export const LOCAL_AUTHORITY_PROTOCOL_VERSION = 49 as const
 
 export interface LocalSessionDescriptor {
   url: string

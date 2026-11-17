@@ -25,6 +25,9 @@ export interface OriginalDialogueTextFacts {
   /** The authority's object_examine result. Needed only by actual placeholders. */
   readonly pcName?: string
   readonly npcName?: string
+  /** Captured object context; examine a name only when a MES placeholder
+   * actually requests it. Original literal overrides do not expand macros. */
+  readonly resolveName?: (which:'pcname'|'npcname')=>string
 }
 export interface OriginalDialogueGreetingFacts extends OriginalDialogueTextFacts {
   readonly npcDead: boolean
@@ -82,7 +85,8 @@ const text = (value: unknown): value is string => typeof value === 'string' && v
 function validateFacts(facts: OriginalDialogueTextFacts): void {
   if (!facts || ![0, 1].includes(facts.pcGender) || ![0, 1].includes(facts.npcGender) || typeof facts.pcDumb !== 'boolean' || typeof facts.npcDumb !== 'boolean' ||
     !integer(facts.npcSocialClass, 0, 255) || !integer(facts.pcRace, 0, 255) || !integer(facts.npcRace, 0, 255) ||
-    (facts.pcName !== undefined && (!text(facts.pcName) || !facts.pcName.trim())) || (facts.npcName !== undefined && (!text(facts.npcName) || !facts.npcName.trim()))) fail('INVALID_TEXT_FACTS', 'Explicit original gender, dumbness, race and social-class facts are required')
+    (facts.pcName !== undefined && (!text(facts.pcName) || !facts.pcName.trim())) || (facts.npcName !== undefined && (!text(facts.npcName) || !facts.npcName.trim())) ||
+    facts.resolveName!==undefined&&typeof facts.resolveName!=='function') fail('INVALID_TEXT_FACTS', 'Explicit original gender, dumbness, race and social-class facts are required')
 }
 function validateGreeting(facts: OriginalDialogueGreetingFacts): void {
   validateFacts(facts)
@@ -105,8 +109,9 @@ function substitute(source: string, facts: OriginalDialogueTextFacts): string {
     if (start < 0) { result += source.slice(cursor); break }
     const end = source.indexOf('@', start + 1)
     if (end < 0) return fail('UNSUPPORTED_TEXT', 'Unpaired original name placeholder')
-    const key = source.slice(start + 1, end).toLowerCase(), name = key === 'pcname' ? facts.pcName : key === 'npcname' ? facts.npcName : undefined
-    if (!name) return fail('UNSUPPORTED_TEXT', `No reviewed examined name for @${key}@`)
+    const key = source.slice(start + 1, end).toLowerCase(), name:unknown = key === 'pcname' ? facts.pcName??facts.resolveName?.(key) : key === 'npcname' ? facts.npcName??facts.resolveName?.(key) : undefined
+    if(name&&typeof name==='object'&&typeof Reflect.get(name,'then')==='function')void Promise.resolve(name).catch(()=>{})
+    if (typeof name!=='string'||!name||!text(name)) return fail('UNSUPPORTED_TEXT', `No reviewed examined name for @${key}@`)
     result += source.slice(cursor, start) + name; cursor = end + 1
   }
   if (!text(result) || !result.trim()) return fail('UNSUPPORTED_TEXT', 'Resolved text is empty or exceeds the private text limit')

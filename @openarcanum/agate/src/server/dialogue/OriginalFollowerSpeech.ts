@@ -3,7 +3,7 @@ import {evaluateOriginalDialogueAdmission, dialogueAdmission, type OriginalDialo
 import type {OriginalDialogueProgram} from './OriginalDialogueSyntax'
 import type {OriginalDialogueTextFacts, OriginalDialogueTextRandom, OriginalDialogueTextResolver, ResolvedOriginalDialogueText} from './OriginalDialogueText'
 
-/**00413360 initializes examined names before the reason switch. Generic text
+/**00413360 captures speaker/listener object contexts before the reason switch. Generic text
  * inputs are lazy: invalid reasons must not read overrides, genders or RNG. */
 export interface OriginalFollowerSpeechContext {
   override(): OriginalDialogueProgram | null

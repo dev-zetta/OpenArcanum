@@ -12060,6 +12060,11 @@ export default class AuthorityOriginalSpellWorld {
     catch(error){this.dispose();throw error}finally{this.#enrollingActor=null}
   }
   followerTurnActive(id:string):boolean {return this.#actorRotationEnrollments.get(id)?.kind==='follower'&&Boolean(this.#actorAnimation?.hasRetainedTurn(id))}
+  assertFollowerSpeechSpellAbsent(owner:AuthorityOriginalFollowerAi,id:string,definition:58,draft:ScriptTransactionDraft):void {
+    const row=this.#actorRotationEnrollments.get(id);check(row?.kind==='follower'&&row.owner===owner,'actual follower speech actor required')
+    const {options:o,owned}=this.#scope();check(this.#casting,'actual follower speech casting owner required')
+    animationApply(AuthorityOriginalSpellCasting.prototype.assertDialogueSpellAbsent,this.#casting,[owned.backend,{manager:o.manager,map:o.map,player:o.player,scripts:o.scripts,references:o.references,resources:o.resources},definition,draft])
+  }
   readFollowerTurnSeed(owner:AuthorityOriginalActorAnimation,id:string,draft:ScriptTransactionDraft):number|null {
     check(owner===this.#actorAnimation,'actual follower queue owner required')
     const row=this.#actorRotationEnrollments.get(id);if(row?.kind!=='follower')return null

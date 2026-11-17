@@ -54,9 +54,10 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
    bad=null;assert.deepEqual(server.createCheckpoint().ai,saved.ai);await job()
   }
   saved=null;await job();report.invalidTimers=5;console.log('runtime stage checkpoint checks')
-  let latest:any,page:any,commandId=1
+  let latest:any,page:any,commandId=1;const speechEvents:any[]=[]
   socket=io(connection.url,{auth:{version:api.AUTHORITY_PROTOCOL_VERSION,token:connection.ownerToken},autoConnect:false,reconnection:false,forceNew:true,transports:['websocket'],timeout:5000})
   socket.on('authority:snapshot',(v:any)=>{latest=v})
+  socket.on('authority:original-floating-speech',(v:any)=>{speechEvents.push(v)})
   await new Promise<void>((resolve,reject)=>{socket.once('connect',resolve);socket.once('connect_error',reject);socket.connect()})
   const joined=await socket.timeout(12000).emitWithAck('authority:join',{version:api.AUTHORITY_PROTOCOL_VERSION});assert.equal(joined.ok,true);latest=joined.snapshot;commandId=joined.nextCommandId??1
   const command=async(type:string,fields:any={})=>{
@@ -73,7 +74,7 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
     try{assert.equal(cap.rows[0].currentAid,word);api.assertAuthorityAiPlanningOffsets(cap,server.ai,server.map)}finally{cap.dispose()}
     assert.equal(sogg.visual.getCurrent().rawId,0x2b100800,'imported Visual remains immutable')
     return {word,pose,groundWord:ground?.facts.currentArtId??null}
-  },pump=async()=>{now=Math.max(now,server.scriptTickAt+(['follow','art-replay','turn','turn-replay'].includes(option('MODE')!)?25:250));await server.advanceSimulationAsync(now);await job();server.assertHealthyWorld();assert.equal(server.stopped,false);if(['follow','art-replay','turn','turn-replay'].includes(option('MODE')!)&&(report.artSamples?.length??0)<8&&server.ai.originalCurrentAid(sogg.sourcePath)!==0x2b100800){const sample=art();report.artSamples??=[];if(!report.artSamples.some((row:any)=>row.word===sample.word))report.artSamples.push(sample)}if(++frames%16===0)console.log('runtime frame',frames,server.scripts.clockMs,Math.round(process.memoryUsage().heapUsed/1048576))},
+  },pump=async()=>{now=Math.max(now,server.scriptTickAt+(['follow','art-replay','turn','turn-replay','speech'].includes(option('MODE')!)?25:250));await server.advanceSimulationAsync(now);await job();server.assertHealthyWorld();assert.equal(server.stopped,false);if(['follow','art-replay','turn','turn-replay','speech'].includes(option('MODE')!)&&(report.artSamples?.length??0)<8&&server.ai.originalCurrentAid(sogg.sourcePath)!==0x2b100800){const sample=art();report.artSamples??=[];if(!report.artSamples.some((row:any)=>row.word===sample.word))report.artSamples.push(sample)}if(++frames%16===0)console.log('runtime frame',frames,server.scripts.clockMs,Math.round(process.memoryUsage().heapUsed/1048576))},
    timer=()=>runtime.snapshotForMap(server.ai,server.map).timers[0],
    commit=(tx:any)=>{pending=tx;tx.commit();pending=null;tx.flushEffects();assert.deepEqual(tx.publicationErrors,[])}
   if(option('INPUT')){
@@ -312,6 +313,39 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
    if(option('FINAL')){fs.writeFileSync(option('FINAL')!,JSON.stringify(server.createCheckpoint())+'\n',{flag:'wx'});report.finalOutputSha256=crypto.createHash('sha256').update(fs.readFileSync(option('FINAL')!)).digest('hex')}
    report.activeFollowRestore=true;report.sections=Object.keys(before).length;assert.deepEqual(report.diagnostics,[]);report.completed=true;return
   }
+  const speech=option('MODE')==='speech'
+  if(speech){assert.equal(nativePc,true);assert.equal(option('STANDING'),'1');if(server.scripts.clockMs<250){await command('resume');await pump();await pump();await command('pause')}assert.ok(server.getSnapshot().originalFloatingSpeech)}
+  const audit=()=>speech?sections({ai:[...server.ais].map(([mapId,ai]:any)=>({mapId,state:ai.snapshot()})),social:social.snapshot(),scripts:engine.snapshot(),resources:server.resources.snapshot(),calendar:server.calendar.snapshot(),
+    actors:server.sourceSpellWorld.actorAnimationSnapshot(),common:server.sourceSpellWorld.animationSchedulerView(),lights:server.objectLights.snapshot(),ground:server.sourceGroundOrder.snapshot(),references:server.liveReferences.snapshot()}):sections(server.createCheckpoint())
+  const witnessedSpeech=(kind:'warning'|'departure',recordId:number,count:number)=>{
+    assert.equal(speechEvents.flatMap(e=>e.lines).length,count)
+    const event=api.readOriginalFloatingSpeechEnvelope(speechEvents.at(-1)),line=event.lines.at(-1)
+    assert.equal(line.actor.id,sogg.sourcePath);assert.equal(line.actor.prototypeId,17256);assert.equal(line.speechId,-1)
+    const program=JSON.parse(fs.readFileSync(path.join(option('DATA')!,'rules/dialogues/02102.json'),'utf8')),row=program.records.find((row:any)=>row.id===recordId)
+    assert.ok(row);assert.equal(row.speechIdText.trim(),'');assert.equal(line.text,row.text);assert.equal(event.sessionId,server.getSnapshot().originalFloatingSpeech.sessionId)
+    report.speech??=[];report.speech.push({kind,recordId,textSha256:crypto.createHash('sha256').update(line.text).digest('hex'),speechId:line.speechId,channel:'authority:original-floating-speech'})
+  },finishSpeechTurn=async(kind:string)=>{
+    assert.equal(server.sourceSpellWorld.followerTurnActive(sogg.sourcePath),true,'actual speech must queue a different facing')
+    const trace=[server.ai.originalCurrentAid(sogg.sourcePath)>>>11&7]
+    for(let i=0;server.sourceSpellWorld.followerTurnActive(sogg.sourcePath)&&i<32;i++){await pump();const direction=server.ai.originalCurrentAid(sogg.sourcePath)>>>11&7;if(trace.at(-1)!==direction)trace.push(direction);art()}
+    assert.equal(server.sourceSpellWorld.followerTurnActive(sogg.sourcePath),false);assert.ok(trace.length>1);report[kind+'SpeechTurn']=trace
+  }
+  const moveSpeechListener=async()=>{
+    const start=server.player.base.location,Point=start.constructor,npc=sogg.base.location,old=server.ai.originalCurrentAid(sogg.sourcePath)>>>11&7
+    let target:number[]|null=null
+    search:for(let radius=1;radius<=4;radius++)for(let dx=-radius;dx<=radius;dx++)for(let dy=-radius;dy<=radius;dy++){
+      if(Math.max(Math.abs(dx),Math.abs(dy))!==radius)continue
+      const point=[start.x+dx,start.y+dy],rotation=api.originalSpellRotationBetween({low:npc.y,high:npc.x},{low:point[1],high:point[0]})
+      if(rotation===old||server.map.isTileBlocked(...point)||Math.max(Math.abs(point[0]!-npc.x),Math.abs(point[1]!-npc.y))>4)continue
+      const route=server.map.pathFind.findPath(start,new Point(point));await job()
+      if(route.length<2||route.length>7||route.some((p:any)=>Math.max(Math.abs(p.x-npc.x),Math.abs(p.y-npc.y))>4))continue
+      target=point;break search
+    }
+    assert.ok(target,'nearby real floor path must change the departure facing');await command('move',{target})
+    for(let i=0;(server.movement!==null||api.readAuthorityOriginalSourcePcMoveStatus(server.sourceSpellWorld,server.player).length)&&i<192;i++)await pump()
+    assert.equal(server.movement===null,true);assert.equal(api.readAuthorityOriginalSourcePcMoveStatus(server.sourceSpellWorld,server.player).length,0)
+    assert.equal(server.ai.snapshot().brains.find((b:any)=>b.id===sogg.sourcePath).originalFollow.active,null)
+  }
   const ready=server.createCheckpoint();report.sections=Object.keys(sections(ready)).length
   if(option('NEXT')){fs.writeFileSync(option('NEXT')!,JSON.stringify(ready)+'\n',{flag:'wx'});report.outputSha256=crypto.createHash('sha256').update(fs.readFileSync(option('NEXT')!)).digest('hex')}
   const frozen=sections(ready);await pump();assert.deepEqual(sections(server.createCheckpoint()),frozen);report.pause=true
@@ -325,28 +359,55 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
   pending=prepared.transaction;pending.commit();assert.equal(runtime.snapshotForMap(server.ai,server.map).timers[0].callbacks,dueTimer.callbacks+1)
   pending.rollback();pending=null;assert.deepEqual(runtime.snapshotForMap(server.ai,server.map),dueImage)
   seed.rollback();assert.deepEqual(sections(server.createCheckpoint()),frozen);report.timerCommittedUndo=true
+  const afterWarning=speech&&option('AFTER_WARNING')==='1',priorSpeechLines=afterWarning?0:1
+  if(!afterWarning){
+  if(speech){await command('resume');await moveSpeechListener();report.warningListenerMoved=true}
   changeReaction(-10);let flags=social.readFlags(sogg.sourcePath)
   assert.equal(flags.critterFlags2&0x01000000,0x01000000);assert.equal(flags.npcFlags&0x10000,0x10000)
   const count=timer().callbacks;await command('resume')
   for(let i=0;i<4&&(social.readFlags(sogg.sourcePath).npcFlags&0x10000);i++)await pump()
   flags=social.readFlags(sogg.sourcePath);assert.equal(flags.npcFlags&0x10000,0);assert.equal(flags.critterFlags2&0x07000000,0);assert.equal(social.leaderId(sogg.sourcePath),'0');assert.equal(timer().callbacks>count,true)
   report.automaticWarning=true;console.log('runtime stage warning')
+  }else{assert.ok(option('INPUT'));assert.equal(server.sourceSpellWorld.followerTurnActive(sogg.sourcePath),true);assert.equal(speechEvents.length,0);report.restoredWarningTurn=true;await command('resume')}
+  if(speech){
+    if(!afterWarning){
+      witnessedSpeech('warning',12053,1);await command('pause')
+      let active:any=server.createCheckpoint();const held=sections(active),session=server.getSnapshot().originalFloatingSpeech.sessionId
+      if(option('ACTIVE'))fs.writeFileSync(option('ACTIVE')!,JSON.stringify(active)+'\n',{flag:'wx'})
+      server.applyCheckpoint(server.validateCheckpoint(active));active=null;await job();assert.deepEqual(sections(server.createCheckpoint()),held)
+      assert.notEqual(server.getSnapshot().originalFloatingSpeech.sessionId,session);assert.equal(server.getSnapshot().originalFloatingSpeech.actors.length,0)
+      assert.equal(speechEvents.flatMap(e=>e.lines).length,1);report.activeSpeechRestore=true;await command('resume')
+    }
+    await finishSpeechTurn('warning')
+    await moveSpeechListener();report.departureListenerMoved=true
+  }
   changeReaction(-20);const beforeDeparture=timer().callbacks
-  const departureImage=server.createCheckpoint().ai,departureDue=structuredClone(departureImage),departureClock=server.scripts.clockMs,
+  const departureImage=speech?{version:2,maps:[...server.ais].map(([mapId,ai]:any)=>({mapId,state:ai.snapshot()}))}:server.createCheckpoint().ai,departureDue=structuredClone(departureImage),departureClock=server.scripts.clockMs,
    targetTimer=departureDue.maps.find((m:any)=>m.state.followerTimers.timers.length).state.followerTimers.timers[0]
   targetTimer.lastGameMs=departureClock-250;targetTimer.nextGameMs=departureClock
   const departureSeed=runtime.prepareRestore(new Map(departureDue.maps.map((m:any)=>[m.mapId,m.state])),new Map(departureDue.maps.map((m:any)=>[m.mapId,m.state.clockMs])))
-  departureSeed.apply();const departureBefore=sections(server.createCheckpoint()),departure=runtime.prepareActor(sogg.sourcePath,departureClock)
+  departureSeed.apply();const departureBefore=audit(),departure=runtime.prepareActor(sogg.sourcePath,departureClock)
   assert.ok(departure);pending=departure.transaction;pending.commit();assert.equal(social.leaderId(sogg.sourcePath),null)
-  pending.rollback();pending=null;assert.deepEqual(sections(server.createCheckpoint()),departureBefore);departureSeed.rollback();report.departureCommittedUndo=true
+  pending.rollback();pending=null;assert.deepEqual(audit(),departureBefore);report.departureCommittedUndo=true
+  if(speech){
+    const original=engine.host.prepareFinalizedWorld;let applied=false
+    const mock=t.mock.method(engine.host,'prepareFinalizedWorld',function(this:any,...args:any[]){const work=Reflect.apply(original,this,args)as any;assert.ok(work);return Object.freeze({rollbackBarrier:true,preflightApply:()=>work.preflightApply(),apply(){work.apply();applied=true;throw Error('owned follower speech world fault')},preflightRollback:()=>work.preflightRollback(),rollback:()=>work.rollback(),publish:()=>work.publish(),discard:()=>work.discard()})})
+    let failed:any;try{failed=runtime.prepareActor(sogg.sourcePath,departureClock)}finally{mock.mock.restore()}
+    assert.ok(failed);assert.throws(()=>failed.transaction.commit(),/owned follower speech world fault/);failed.transaction.rollback()
+    assert.equal(applied,true);assert.deepEqual(audit(),departureBefore);assert.equal(speechEvents.flatMap(e=>e.lines).length,priorSpeechLines);report.speechFaultRollbackOwners=Object.keys(departureBefore).length
+  }
+  departureSeed.rollback();await job()
   const staleRevision=server.revision
   for(let i=0;i<4&&social.leaderId(sogg.sourcePath)!==null;i++)await pump()
   assert.equal(social.leaderId(sogg.sourcePath),null);assert.equal(sogg.npc.flags.has('Jilted'),true);assert.equal(timer().callbacks>beforeDeparture,true)
   const stale=await socket.timeout(12000).emitWithAck('authority:command',{version:api.AUTHORITY_PROTOCOL_VERSION,id:commandId++,actorId:'0',type:'reply',targetId:sogg.sourcePath,conversationId:'expired-before-departure',optionId:'74',expectedRevision:staleRevision,...(server.travel?{mapEpoch:server.mapEpoch}:{})})
   assert.equal(stale.ok,false);assert.equal(stale.code,'STALE_REVISION');report.staleReplyRejected=true
   report.automaticDeparture=true;console.log('runtime stage departure')
+  if(speech){witnessedSpeech('departure',12017,priorSpeechLines+1);await finishSpeechTurn('departure');assert.equal(social.leaderId(sogg.sourcePath),null)}
   await command('pause');const final=server.createCheckpoint(),finalSections=sections(final)
+  const previousSpeechSession=speech?server.getSnapshot().originalFloatingSpeech.sessionId:null
   server.applyCheckpoint(server.validateCheckpoint(final));await job();assert.deepEqual(sections(server.createCheckpoint()),finalSections);assert.deepEqual(standingArt(),report.standingArt);report.sameRestore=true
+  if(speech){assert.notEqual(server.getSnapshot().originalFloatingSpeech.sessionId,previousSpeechSession);assert.equal(server.getSnapshot().originalFloatingSpeech.actors.length,0);assert.equal(speechEvents.flatMap(e=>e.lines).length,priorSpeechLines+1);report.freshSpeechSession=true}
   if(option('FINAL')){fs.writeFileSync(option('FINAL')!,JSON.stringify(server.createCheckpoint())+'\n',{flag:'wx'});report.finalOutputSha256=crypto.createHash('sha256').update(fs.readFileSync(option('FINAL')!)).digest('hex')}
   assert.equal(latest.version,api.AUTHORITY_PROTOCOL_VERSION)
   assert.deepEqual(report.diagnostics,[]);report.completed=true

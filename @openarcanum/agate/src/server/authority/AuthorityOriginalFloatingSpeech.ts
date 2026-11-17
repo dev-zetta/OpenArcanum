@@ -14,6 +14,12 @@ import type AuthorityOriginalSpeechFacing from './AuthorityOriginalSpeechFacing'
 import {assertAuthorityOriginalSpeechFacing,prepareAuthorityOriginalSpeechFacing} from './AuthorityOriginalSpeechFacing'
 import {assertOriginalConversationContent,type OriginalConversationContent} from '../dialogue/OriginalConversationContent'
 import type {OriginalDialogueTextProvenance} from '../dialogue/OriginalDialogueText'
+import type {ResolvedOriginalDialogueText} from '../dialogue/OriginalDialogueText'
+import {resolveOriginalFollowerSpeech} from '../dialogue/OriginalFollowerSpeech'
+import AuthorityOriginalFollowerAi from './AuthorityOriginalFollowerAi'
+import {assertAuthorityOriginalFollowerSpeechClaim,readAuthorityOriginalFollowerTurnActor} from './AuthorityOriginalFollowerAi'
+import {readAuthorityOriginalFollowerSpeechOwners,type AuthorityServer} from './AuthorityServer'
+import {readConvertedDescriptionField,readConvertedPlayerName} from './ConvertedObjectDescription'
 import type {OriginalObjectHandle} from '@openarcanum/original-formats/maps/OriginalObjectPool'
 import type {AuthorityEntity,AuthorityMap,Position} from './AuthorityTypes'
 
@@ -27,13 +33,19 @@ const apply=Reflect.apply,firstPc=AuthorityOriginalNearbyActors.prototype.firstP
   socialBindings=OriginalConversationState.prototype.assertStockRefreshBindings,socialDraft=OriginalConversationState.prototype.draft,
   captureAllocation=Manager.prototype.captureEntityAllocation,mapGet=Map.prototype.get,mapValues=Map.prototype.values,
   capturePrefix=ScriptEngine.prototype.captureNativePlanningState,assertPrefix=ScriptEngine.prototype.assertNativePlanningState,
-  releasePrefix=ScriptEngine.prototype.releaseNativePlanningState
+  releasePrefix=ScriptEngine.prototype.releaseNativePlanningState,
+  followerFacing=AuthorityOriginalFollowerAi.prototype.prepareSpeechFacing,
+  followerFacts=OriginalConversationState.prototype.readFollowerSpeechTextFacts,
+  followerInterlocutor=OriginalConversationState.prototype.readNativeCurrentInterlocutor,
+  followerMet=OriginalConversationState.prototype.readNativeMetBefore,
+  resourceReading=(require('./AuthorityResources')as typeof import('./AuthorityResources')).default.prototype.readingForDraft
 export const ORIGINAL_FLOATING_SPEECH_LIMITS=Object.freeze({draftLines:100,publishedLines:256,speakers:128,textCharacters:999})
 export interface AuthorityOriginalFloatingSpeechOptions {
   readonly manager:Manager;readonly maps:ReadonlyMap<string,AuthorityMap>;readonly map:AuthorityMap;readonly player:AuthorityEntity
   readonly scripts:AuthorityScripts;readonly references:AuthorityRuntimeReferences;readonly ground:AuthoritySourceGroundOrder
   readonly nearby:AuthorityOriginalNearbyActors;readonly social:OriginalConversationState;readonly resources:AuthorityResources
   readonly content:OriginalConversationContent;readonly facing:AuthorityOriginalSpeechFacing
+  readonly follower?:Readonly<{owner:AuthorityOriginalFollowerAi;server:AuthorityServer}>
 }
 export interface AuthorityOriginalFloatingSpeechActor {
   readonly id:string;readonly allocationId:string;readonly type:'Npc';readonly prototypeId:number;readonly mapId:string
@@ -52,7 +64,7 @@ interface Binding {
   readonly handle:OriginalObjectHandle;readonly key:string;readonly incarnation:number;readonly typeId:number;readonly prototypeId:number
   readonly lease:ReturnType<Manager['captureEntityAllocation']>;readonly allocationId:string
 }
-interface PendingLine {readonly sequence:number;readonly speaker:Binding;readonly listener:Binding;readonly text:string;readonly provenance:OriginalDialogueTextProvenance}
+interface PendingLine {readonly sequence:number;readonly speaker:Binding;readonly listener:Binding;readonly text:string;readonly provenance:OriginalDialogueTextProvenance|null}
 interface State {readonly sequence:number;readonly actors:ReadonlyMap<string,Binding>}
 interface Work {
   readonly draft:ScriptTransactionDraft;readonly before:State;after:State;readonly lines:PendingLine[]
@@ -63,7 +75,8 @@ const check:(value:unknown,detail:string)=>asserts value=(value,detail)=>{if(!va
 const integer=(value:unknown,minimum=0,maximum=Number.MAX_SAFE_INTEGER):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=minimum&&value<=maximum
 const samePoint=(a:readonly number[],b:readonly number[])=>a[0]===b[0]&&a[1]===b[1]
 
-/** Real Source owner for the reviewed literal NPC/no-effects/no-audio profile.
+/** Real Source owner for literal Lukan lines and genuine silent Sogg follower
+ * callbacks. Both use the same ephemeral queue and allocation-bound channel.
  * It does not install a Script host, transport, renderer, clock or audience.
  * Unadmitted content is an error, never a native missing-resource no-op. */
 export default class AuthorityOriginalFloatingSpeech implements ScriptFloatingSpeechHost {
@@ -91,6 +104,10 @@ export default class AuthorityOriginalFloatingSpeech implements ScriptFloatingSp
     assertNearby(o.nearby,o.manager,o.maps,o.player,o.references,o.scripts,o.ground)
     apply(assertGround,o.ground,[o.manager,o.maps,o.references])
     assertAuthorityOriginalSpeechFacing(o.facing,{manager:o.manager,map:o.map,player:o.player,scripts:o.scripts,resources:o.resources,references:o.references,social:o.social,content:o.content,nearby:o.nearby,ground:o.ground})
+    if(o.follower){
+      const actual=readAuthorityOriginalFollowerSpeechOwners(o.follower.server,o.follower.owner)
+      for(const key of ['manager','maps','map','player','scripts','references','ground','nearby','social','resources','content']as const)check(actual[key]===o[key],'foreign follower speech supplier: '+key)
+    }
     apply(socialBindings,o.social,[o.content.catalog,o.map,o.player])
     return o
   }
@@ -176,7 +193,7 @@ export default class AuthorityOriginalFloatingSpeech implements ScriptFloatingSp
     request.draft.guard(()=>{
       check(!this.#reading,'reentrant floating speech');this.#reading=true
       try {
-        const o=this.#bindings();apply(assertQueryWorld,o.scripts,[o.player,request.draft])
+        const o=this.#bindings();check(!o.follower,'SCR Float requires its separately declared literal-speaker profile');apply(assertQueryWorld,o.scripts,[o.player,request.draft])
         const program=o.content.programs.get(request.scriptId)
         check(program&&program.id===Number(request.scriptId.slice(8)),'current code has no admitted DLG resource')
         // Resource admission precedes query; no PC leaves both operands lazy.
@@ -199,17 +216,60 @@ export default class AuthorityOriginalFloatingSpeech implements ScriptFloatingSp
           const resolved=o.content.text.npc(row,social.greeting(speaker.id),program,(minimum,maximum)=>request.draft.random(minimum,maximum))
           check(resolved.speechId===-1&&!resolved.closed&&resolved.text.length>0&&resolved.text.length<=ORIGINAL_FLOATING_SPEECH_LIMITS.textCharacters&&/^[\x20-\x7e\n]+$/.test(resolved.text),'unadmitted ASCII speech result')
           prepareAuthorityOriginalSpeechFacing(o.facing,speaker.id,pc.id,request.draft)
-          const work=this.#work(request.draft)
-          check(work.lines.length<ORIGINAL_FLOATING_SPEECH_LIMITS.draftLines&&this.#published.length+work.lines.length<ORIGINAL_FLOATING_SPEECH_LIMITS.publishedLines&&
-            work.after.sequence<Number.MAX_SAFE_INTEGER,'speech bounds exceeded')
-          const actors=new Map(work.after.actors);actors.set(speaker.allocationId,speaker)
-          check(actors.size<=ORIGINAL_FLOATING_SPEECH_LIMITS.speakers,'speaker bound exceeded')
-          const sequence=work.after.sequence+1
-          work.after=Object.freeze({sequence,actors});work.lines.push(Object.freeze({sequence,speaker,listener:pc,text:resolved.text,provenance:resolved.provenance}))
-          if(work.prefix){const proof=work.prefix;work.prefix=null;apply(releasePrefix,engine,[proof])}
-          work.prefix=apply(capturePrefix,engine,[request.draft]).proof
+          this.#enqueue(speaker,pc,resolved,request.draft)
         }
         this.#bindings();apply(assertQueryWorld,o.scripts,[o.player,request.draft])
+      }finally{this.#reading=false}
+    })
+  }
+  #enqueue(speaker:Binding,listener:Binding,resolved:ResolvedOriginalDialogueText|null,draft:ScriptTransactionDraft):void {
+    const text=resolved?.text??''
+    check((resolved?.speechId??-1)===-1,'voiced follower text requires its actual audio owner')
+    check(text.length<=ORIGINAL_FLOATING_SPEECH_LIMITS.textCharacters&&/^[\x20-\x7e\n]*$/.test(text),'unadmitted ASCII speech result')
+    const work=this.#work(draft)
+    check(work.lines.length<ORIGINAL_FLOATING_SPEECH_LIMITS.draftLines&&this.#published.length+work.lines.length<ORIGINAL_FLOATING_SPEECH_LIMITS.publishedLines&&work.after.sequence<Number.MAX_SAFE_INTEGER,'speech bounds exceeded')
+    const actors=new Map(work.after.actors);actors.set(speaker.allocationId,speaker)
+    check(actors.size<=ORIGINAL_FLOATING_SPEECH_LIMITS.speakers,'speaker bound exceeded')
+    const sequence=work.after.sequence+1
+    work.after=Object.freeze({sequence,actors});work.lines.push(Object.freeze({sequence,speaker,listener,text,provenance:resolved?.provenance??null}))
+    if(work.prefix){const proof=work.prefix;work.prefix=null;apply(releasePrefix,this.#engine!,[proof])}
+    work.prefix=apply(capturePrefix,this.#engine!,[draft]).proof
+  }
+  /** Only the actual noncombat callback may select and float this line. Its
+   * physical prelude runs even for a native empty result, which clears an
+   * existing bubble instead of silently retaining stale speech. */
+  followerSpeech(owner:AuthorityOriginalFollowerAi,id:string,kind:'warning'|'departure',reason:number,draft:ScriptTransactionDraft):void {
+    assertAuthorityOriginalFollowerSpeechClaim(owner,this,id,kind,reason,draft)
+    draft.guard(()=>{
+      check(!this.#reading,'reentrant follower speech');this.#reading=true
+      try{
+        const o=this.#bindings(),f=o.follower;check(f?.owner===owner,'actual follower speech owner required')
+        const actual=readAuthorityOriginalFollowerSpeechOwners(f.server,owner,this),reading=readAuthorityOriginalFollowerTurnActor(owner,actual.world,id,draft),speaker=reading.actor,listener=o.player,
+          same=(actor:AuthorityEntity)=>check(actor===speaker,'actual follower speech actor required')
+        let captured:Readonly<{speaker:Binding;listener:Binding}>|null=null
+        const context=()=>captured??=(Object.freeze({speaker:this.#capture(id,draft,16),listener:this.#capture(listener.id,draft,15)}))
+        const resolved=resolveOriginalFollowerSpeech({guard:body=>draft.guard(body),
+          objectFlags:actor=>{same(actor);return reading.facts.objectFlags},objectType:actor=>{same(actor);return 16},
+          critterFlags:actor=>{same(actor);return reading.facts.critterFlags},spellFlags:actor=>{same(actor);return reading.facts.spellFlags},
+          hasActiveSpell:(actor,definition)=>{same(actor);actual.world.assertFollowerSpeechSpellAbsent(owner,id,definition,draft);return false},
+          currentHitPoints:actor=>{same(actor);return apply(resourceReading,o.resources,[id,draft]).hitPoints},currentFatigue:actor=>{same(actor);return apply(resourceReading,o.resources,[id,draft]).fatiguePoints},
+          aiMode:()=>{throw Error('Follower speech bypasses the AI-mode gate')},interrupt:()=>{throw Error('Follower text selection cannot interrupt')},
+          currentInterlocutor:actor=>{same(actor);const current=apply(followerInterlocutor,o.social,[id,draft])as string|null;if(current===null)return null;check(current===listener.id||current===listener.sourcePath,'unadmitted follower speech interlocutor');return listener},
+          sameObject:(left,right)=>left===right,
+          initializeContext:()=>{context();return{
+            override:()=>{const binding=draft.attachmentBinding(id+'#31');if(!binding)return null;const program=o.content.programs.get(binding.scriptId);check(program,'current follower override has no admitted DLG resource');return program},
+            facts:()=>Object.freeze({...apply(followerFacts,o.social,[id,draft]),resolveName:(which:'pcname'|'npcname')=>{
+              context();if(which==='pcname'){const value=readConvertedPlayerName(listener);check(value,'current examined PC name required');return value}
+              const known=apply(followerMet,o.social,[id,listener.id,draft])as boolean,field=known?'DESCRIPTION':'CRITTER_DESCRIPTION_UNKNOWN',number=readConvertedDescriptionField(speaker,known?23:240),
+                row=o.content.names.document.rows.find(row=>row.field===field&&row.id===number)
+              check(row,'current examined NPC name has no admitted source row');return row.text
+            }})
+          }},text:o.content.text,random:(min,max)=>draft.random(min,max)},speaker,listener,kind,reason)
+        check(!resolved?.closed,'follower float cannot close a private conversation')
+        check((resolved?.speechId??-1)===-1,'voiced follower text requires its actual audio owner')
+        apply(followerFacing,owner,[id,listener.id,draft])
+        const bindings=context();this.#enqueue(bindings.speaker,bindings.listener,resolved,draft)
+        this.#bindings()
       }finally{this.#reading=false}
     })
   }
@@ -249,3 +309,5 @@ export default class AuthorityOriginalFloatingSpeech implements ScriptFloatingSp
     this.#published=[];this.#state=Object.freeze({sequence:0,actors:new Map()});this.#options=null;this.#engine=null
   }
 }
+const followerPresent=AuthorityOriginalFloatingSpeech.prototype.followerSpeech
+export function prepareAuthorityOriginalFollowerSpeech(host:AuthorityOriginalFloatingSpeech,...args:Parameters<AuthorityOriginalFloatingSpeech['followerSpeech']>):void {apply(followerPresent,host,args)}

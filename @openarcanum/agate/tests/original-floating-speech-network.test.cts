@@ -40,6 +40,8 @@ test('config identity is canonical and binds the exact privately supplied font',
   assert.equal(api.readOriginalFloatingSpeechConfig(null), null); assert.equal(api.readOriginalFloatingSpeechConfig(undefined), null)
   assert.equal(parsed.identity, api.readOriginalFloatingSpeechConfig({font: raw.font, profile: raw.profile, version: 1}).identity)
   assert.equal(parsed.font.profile, font().profile); assert.equal(Object.isFrozen(parsed.font), true)
+  const follower=api.readOriginalFloatingSpeechConfig({...raw,profile:'source-sogg-follower-bubbles-v1'})
+  assert.equal(follower.profile,'source-sogg-follower-bubbles-v1');assert.notEqual(follower.identity,parsed.identity)
   for (const path of ['/tmp/font.art', '../font.art', 'Original/../font.art', 'Original//font.art', 'Original\\font.art', 'Original/font.art?x', 'Original/./font.art']) assert.throws(() => api.readOriginalFloatingSpeechConfig({...raw, font: {...raw.font, path}}))
   assert.throws(() => api.readOriginalFloatingSpeechConfig({...raw, font: {...raw.font, sha256: '0'.repeat(64)}}))
   assert.throws(() => api.readOriginalFloatingSpeechConfig({...raw, font: {...raw.font, byteLength: 21123}}))
@@ -59,10 +61,16 @@ test('wire readers copy native coordinates and reject aliases, accessors and spa
 test('line envelopes require one ordered bounded ASCII literal batch with exact snapshot stamps', () => {
   const raw = envelope(), parsed = api.readOriginalFloatingSpeechEnvelope(raw); raw.lines[0].text = 'edited'
   assert.equal(parsed.lines[0].text, 'Sir! Thank you again.'); assert.equal(Object.isFrozen(parsed.lines), true)
-  for (const change of [{text: ''}, {text: 'unicode é'}, {text: 'tab\there'}, {text: 'x'.repeat(1000)}, {style: 2}, {speechId: 4}, {durationSeconds: 6}, {revision: 9}]) {
+  for (const change of [{text: 'unicode é'}, {text: 'tab\there'}, {text: 'x'.repeat(1000)}, {style: 2}, {speechId: 4}, {durationSeconds: 6}, {revision: 9}]) {
     const bad = envelope(); Object.assign(bad.lines[0], change); assert.throws(() => api.readOriginalFloatingSpeechEnvelope(bad))
   }
   for (const bad of [{...envelope(), lines: []}, {...envelope(), lines: [...envelope().lines, ...envelope().lines]}, {...envelope(), version: 18}]) assert.throws(() => api.readOriginalFloatingSpeechEnvelope(bad))
+})
+test('native empty speech crosses the ordered channel as a clear instead of retaining a stale line',t=>{
+  const f=fixture(t),event=envelope(1);event.lines[0].text=''
+  assert.equal(api.readOriginalFloatingSpeechEnvelope(event).lines[0].text,'')
+  f.client.receiveOriginalFloatingSpeech(event);assert.equal(f.delivered.length,1);assert.equal(f.delivered[0].event.lines[0].text,'')
+  f.client.receiveOriginalFloatingSpeech(event);assert.equal(f.delivered.length,1);assert.equal(f.errors.length,0)
 })
 test('snapshot precedes delivery and future-revision waiting preserves original socket receipt time', t => {
   const f = fixture(t); assert.equal(f.errors.length, 0)
@@ -127,7 +135,7 @@ test('actual socket channel records receipt before later snapshot dispatch and r
   class Socket extends EventEmitter {
     connect() {queueMicrotask(() => this.emit('connect'))}
     timeout() {return this}
-    emitWithAck() {return Promise.resolve({ok: true, version: api.AUTHORITY_PROTOCOL_VERSION, role: 'owner', actorId: 'pc', nextCommandId: 1, snapshot: snapshot()})}
+    emitWithAck() {return Promise.resolve({ok: true, version: api.AUTHORITY_PROTOCOL_VERSION, role: 'owner', actorId: 'pc', conversationConnectionId:'b'.repeat(32),nextCommandId: 1, snapshot: snapshot()})}
     disconnect() {}
   }
   const socket = new Socket(), client = new api.AuthorityClient({url: 'http://127.0.0.1', token: 'owned', protocolVersion: api.AUTHORITY_PROTOCOL_VERSION}, {socketFactory: () => socket,
