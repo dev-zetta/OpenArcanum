@@ -777,3 +777,19 @@ checks its continued result against the original host. Private reports retain th
 and compare all54 checkpoint sections. Rendered/Wine fidelity, complete native
 Follow scheduling, pending portal cleanup and full campaign AI remain open.
 Rules202 identifies the change; schema89, AI7 and protocol49 retain formats.
+
+## Dialogue at a waiting door, 2026-11-17
+
+Source dialogue can now interrupt a genuine hybrid Follow child waiting to
+open a door. The actual AI owner verifies the retained path/selection/action
+and stages cancellation in the existing unified AI candidate. It does not
+invoke the door’s Unlock/Use or opening effects. Other navigation/combat
+tasks remain outside this adapter. Once the synchronous opening action has
+begun, its private scope refuses this waiting-task shortcut; current-action
+interruption still needs its defining owner.
+
+The original-data witness uses Sogg, the unchanged original inn door and
+original packet31 permission. Normal Follow reaches and traverses the door;
+original Sogg1644 dialogue cancels a restored waiting task and keeps the door
+closed. Waiting and cancelled checkpoints, committed undo and a late fault
+compare all54 saved-state sections. See [follower evidence](ORIGINAL_FOLLOWERS.md#waiting-door-dialogue-and-recurrence-2026-11-17).

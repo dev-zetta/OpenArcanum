@@ -205,6 +205,55 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
     if(option('FINAL'))fs.writeFileSync(option('FINAL')!,JSON.stringify(server.createCheckpoint())+'\n',{flag:'wx'})
     report.completed=true;return
    }
+   if(option('MODE')==='door-dialogue'){
+    assert.equal(nativePc,true);assert.equal(option('STANDING'),'1')
+    const world=server.sourceSpellWorld,pc=server.player,ai=server.ai,id=sogg.sourcePath,
+     brain=()=>ai.snapshot().brains.find((b:any)=>b.id===id),digest=()=>sections(server.createCheckpoint()),
+     admission=(d:any)=>api.prepareAuthoritySourceDialogueNpcAdmission(world,server,sogg,pc,d),
+     portal=[...server.doors.states.values()].find((row:any)=>row.entity.base.location.x===84196&&row.entity.base.location.y===90234)as any
+    assert.ok(portal);assert.equal(portal.open,false);assert.equal(server.aiDoors.canPlan(sogg,84196,90234),true)
+    assert.deepEqual([pc.base.location.x,pc.base.location.y],[84196,90232])
+    const originalOpen=server.aiDoors.ensureOpen;let openingCalls=0,inFlightRefused=false
+    t.mock.method(server.aiDoors,'ensureOpen',function(this:any,...args:any[]){
+     openingCalls++
+     const before=sections({ai:ai.snapshot(),social:social.snapshot(),scripts:engine.snapshot(),resources:server.resources.snapshot()})
+     assert.throws(()=>engine.prepareHostDraft((d:any)=>admission(d)),/in-flight door action/)
+     assert.deepEqual(sections({ai:ai.snapshot(),social:social.snapshot(),scripts:engine.snapshot(),resources:server.resources.snapshot()}),before)
+     inFlightRefused=true
+     const result=Reflect.apply(originalOpen,this,args)as any;report.actualOpeningResult=result;return result
+    })
+    await command('resume')
+    for(let i=0;i<320&&!brain().pendingDoor;i++){
+     now=Math.max(now,server.scriptTickAt+25);await server.advanceSimulationAsync(now);await job();server.assertHealthyWorld()
+    }
+    await command('pause');await job()
+    const pendingBrain=brain(),goal=pendingBrain.originalFollow.active
+    report.pendingDoorObservation={npc:[sogg.base.location.x,sogg.base.location.y],player:[pc.base.location.x,pc.base.location.y],door:pendingBrain.pendingDoor,goal:goal&&{kind:goal.kind,phase:goal.phase,pathIndex:goal.pathIndex,next:goal.path?.[goal.pathIndex+1]},outcome:pendingBrain.originalFollow.lastOutcome}
+    assert.ok(pendingBrain.pendingDoor,JSON.stringify(report.pendingDoorObservation));assert.equal(pendingBrain.pendingDoor.id,portal.id);assert.ok(goal);assert.equal(openingCalls,0);report.genuineWaitingDoor=true
+    const waiting=server.createCheckpoint(),before=digest()
+    if(option('NEXT'))fs.writeFileSync(option('NEXT')!,JSON.stringify(waiting)+'\n',{flag:'wx'})
+    server.applyCheckpoint(server.validateCheckpoint(waiting));await job();assert.deepEqual(digest(),before);report.waitingDoorRestore=Object.keys(before).length
+    const undo=engine.prepareHostDraft((d:any)=>assert.equal(admission(d),0));pending=undo;undo.commit();assert.equal(brain().pendingDoor,null);undo.rollback();pending=null;await job();assert.deepEqual(digest(),before);report.waitingDoorUndo=Object.keys(before).length
+    const fault=engine.prepareHostDraft((d:any)=>{assert.equal(admission(d),0);d.enlist({apply(){throw Error('owned waiting door dialogue fault')},rollback(){}})})
+    pending=fault;assert.throws(()=>fault.commit(),/owned waiting door dialogue fault/);pending=null;await job();assert.deepEqual(digest(),before);report.waitingDoorFault=Object.keys(before).length
+    // Observe the actual next production door call. The real action remains
+    // installed; the wrapper only checks refusal of reentrant dialogue.
+    await command('resume');now=Math.max(now,server.scriptTickAt+25);await server.advanceSimulationAsync(now);await job();server.assertHealthyWorld();await command('pause');await job()
+    assert.equal(openingCalls,1);assert.equal(inFlightRefused,true);assert.equal(report.actualOpeningResult.opened,true);assert.equal(portal.open,true);report.inFlightRefused=true
+    await command('resume')
+    for(let i=0;i<80&&sogg.base.location.y>=90234;i++){now=Math.max(now,server.scriptTickAt+25);await server.advanceSimulationAsync(now);await job();server.assertHealthyWorld()}
+    await command('pause');await job();assert.ok(sogg.base.location.y<90234,'Follow must actually traverse the opened original door');assert.equal(openingCalls,1)
+    assert.equal(sogg.map.getTile(sogg.base.location.x,sogg.base.location.y).Npc[sogg.id]===sogg,true);report.followTraversedDoor=[sogg.base.location.x,sogg.base.location.y]
+    server.applyCheckpoint(server.validateCheckpoint(waiting));await job();assert.deepEqual(digest(),before);report.openingRewound=true
+    const open=engine.prepare({scriptId:'arcanum:1644',attachmentId:id+'#9',attachmentPoint:9,entryLine:0,triggererId:pc.id,attacheeId:id,playerId:pc.id})
+    commit(open);await job();assert.ok(server.originalConversations.active);assert.equal(brain().pendingDoor,null);assert.equal(brain().originalFollow.active,null);assert.equal(brain().originalFollow.pending,null);assert.equal(portal.open,false)
+    const accepted=server.createCheckpoint(),acceptedDigest=digest();server.applyCheckpoint(server.validateCheckpoint(accepted));await job();assert.deepEqual(digest(),acceptedDigest);report.cancelledDoorRestore=Object.keys(acceptedDigest).length
+    const calls=openingCalls;await command('resume')
+    for(let i=0;i<4;i++){now=Math.max(now,server.scriptTickAt+25);await server.advanceSimulationAsync(now);await job();server.assertHealthyWorld()}
+    await command('pause');await job();assert.equal(openingCalls,calls);assert.equal(portal.open,false);assert.equal(brain().pendingDoor,null);report.cancelledDoorNotReplayed=true
+    if(option('FINAL'))fs.writeFileSync(option('FINAL')!,JSON.stringify(server.createCheckpoint())+'\n',{flag:'wx'})
+    report.nativePcDialogueClaim=false;report.sections=Object.keys(before).length;report.completed=true;return
+   }
    if(option('MODE')==='admission'){
    assert.equal(nativePc,true);assert.equal(option('STANDING'),'1');assert.equal(server.options.nativeCombat,undefined)
    const world=server.sourceSpellWorld,pc=server.player,digest=()=>sections(server.createCheckpoint()),

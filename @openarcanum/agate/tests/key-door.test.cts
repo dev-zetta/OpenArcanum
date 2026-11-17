@@ -14,6 +14,8 @@ before(async () => {
   const result = await build({
     absWorkingDir: root,
     stdin: { contents: `export { createAuthorityServer } from './server/authority/AuthorityServer.ts';
+      export {AUTHORITY_PROTOCOL_VERSION}from'./shared/AuthorityProtocol';
+      export {CHECKPOINT_RULES_VERSION}from'./server/authority/ContentIdentity';
       export { default as InventoryOwnership, prepareOwnWrites, keyMatchesLock } from './server/authority/InventoryOwnership.ts';`,
     resolveDir: source, sourcefile: 'key-door-tests.js' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
@@ -48,7 +50,7 @@ async function fixture(t: import("node:test").TestContext, modify?) {
     await server.loadWorld()
     const owner = { data: { joined: true, role: 'owner' } }
     let id = 0
-    const command = (type, extra = {}) => server.command(owner, { version: 27, id: ++id, actorId: '0', type, ...extra })
+    const command = (type, extra = {}) => server.command(owner, { version: engine.AUTHORITY_PROTOCOL_VERSION, id: ++id, actorId: '0', type, ...extra })
     const finish = () => server.advanceMovement(performance.now() + 120000)
     const use = (targetId, complete = true) => {
       const ack = command('use', { targetId })
@@ -320,8 +322,8 @@ test('open locked pose survives save and fresh-host load after putting the attai
   assert.equal((await first.command('save')).ok, true)
   const bytes = await fs.readFile(checkpointPath, 'utf8')
   const saved = JSON.parse(bytes)
-  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-containers-ground-tile-sector-follower-terrain-scripts-townmaps-relocations-jump-points-object-lights-object-terrain-runtime-references-source-ground-order-light-population-townmap-notes-skill-purchases-script-health-recovery-potions-eye-candy-item-decay-canonical-resources-item-spell-goals-live-casting-cancellation-realtime-actions-source-spell-world-source-pc-idle-checkpoints-junk-pile-maintenance-ordinary-item-actions-native-dialogue-rewards-original-script-loops-actor-metadata-native-vicinity-source-npc-idle-checkpoints-scalar-null-selectors-talk-hooks-queued-actor-turns-shared-animation-scheduler-npc-run-checkpoints-npc-movement-registry-source-equipment-source-npc-recurring-agendas-native-npc-pickup-targets-original-apprentice-training-source-pc-resting-standalone-source-resources-source-pc-nonfatal-script-damage-active-native-npc-healing-checkpoints-authoritative-ammunition-defender-attack-payload-portal-frame-data-concurrent-tasks-use-object-move-near-source-npc-portal-approach-script-portal-toggle-item-use-request-source-locks-starting-clothing-native-placement-pc-corpse-expiry-v102')
-  assert.equal(saved.version, 71)
+  assert.equal(saved.rulesVersion, engine.CHECKPOINT_RULES_VERSION)
+  assert.equal(saved.version, 89)
   assert.equal(saved.doors.find(row => row.id === LOCKED_DOOR_ID).open, true)
   assert.equal(saved.ownership.items.find(row => row.id === KEY_ID).parent, KEY_BOX_ID)
   await first.server.stop()

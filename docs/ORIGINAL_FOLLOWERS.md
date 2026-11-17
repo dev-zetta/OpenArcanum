@@ -1,5 +1,33 @@
 # Original follower movement and orders
 
+## Waiting-door dialogue and recurrence, 2026-11-17
+
+The hybrid Follow owner retains its accepted main goal while waiting for a
+door action. Its recurring follower request now recognizes that goal instead
+of rejecting the pending door and halting the world. Ordinary movement, fault
+and unavailable-actor restrictions retain their existing owners.
+
+Source conversation admission can cancel this actual waiting child in the same
+transaction as dialogue. The owner checks the current Follow path, next
+cardinal step, selection and behavior-tree action; it never accepts a caller’s
+door DTO as permission. Cleanup removes the waiting request and Follow child
+without opening the portal or running Unlock/Use. The existing AI/Party/facing
+composition remains the sole brain writer. An already executing synchronous
+door action is a separate boundary: reentrant dialogue still refuses until
+its defining in-flight cleanup is implemented.
+
+The opt-in `door-dialogue` Source replay preserves the original Sogg and inn
+door bytes and uses the existing imported D17 packet catalog. Its authored
+player spawn outside the inn lets actual Follow reach the closed door. It
+checks normal opening and traversal, reentrant refusal, dialogue cancellation,
+all54-section committed undo/late-fault rollback, waiting/cancelled checkpoint
+restoration and absence of a replayed opening after cancellation. No NPC pose,
+path or pending task is manufactured. A fresh process loads the actual waiting
+checkpoint and repeats the continuation for a full saved-state comparison.
+This is headless hybrid-engine evidence;
+rendered/Wine and complete native Portal animation scheduling remain separate
+qualifications. Rules203 pins behavior; schema89, AI7 and protocol49 retain formats.
+
 The reviewed Sogg profile uses `original-follow-v1` inside the authoritative
 Utility/behavior-tree service. The same source NPC, party membership and script
 attachments drive its behavior. This is a bounded ordinary-critter implementation;

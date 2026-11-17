@@ -14,6 +14,13 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-17
 
+- Keep recurring Follow callbacks healthy while an NPC waits at a door. Allow
+  Source dialogue to cancel that genuine waiting task before opening, with
+  transactional undo and checkpoint restoration; preserve an explicit refusal
+  once the door action is executing. Exercise Sogg’s original inn door and
+  actual Follow traversal. Rules203 identifies the change. See
+  [door navigation](docs/ORIGINAL_FOLLOWERS.md#waiting-door-dialogue-and-recurrence-2026-11-17).
+
 - Allow Source conversations to interrupt genuine pending and moving hybrid
   Follow work transactionally. Preserve the NPC’s physical offset while
   restoring Stand and queuing actual facing. Compose cleanup, Party changes

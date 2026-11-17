@@ -10,16 +10,17 @@ const { MAP_ID, SENTINEL_ID, DOOR_ID } = require('../../../examples/perception-w
 const root = path.resolve(__dirname, '../../..')
 let make: typeof import('../dist-types/server/authority/AuthorityServer').createAuthorityServer
 let permissions: typeof import('../dist-types/server/authority/AiPackets').loadAiDoorPermissions
+let protocolVersion:number
 before(async () => {
   const { build } = await import('esbuild')
-  const result = await build({ stdin: { contents: "export {createAuthorityServer} from './server/authority/AuthorityServer'; export {loadAiDoorPermissions} from './server/authority/AiPackets';",
+  const result = await build({ stdin: { contents: "export {createAuthorityServer} from './server/authority/AuthorityServer'; export {loadAiDoorPermissions} from './server/authority/AiPackets';export {AUTHORITY_PROTOCOL_VERSION}from './shared/AuthorityProtocol';",
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'npc-door-tests.ts' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: { '.glsl': 'text' } })
   const compiled = new Module(__filename + '.bundle.cjs', module)
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(result.outputFiles[0].text, compiled.filename)
-  make = compiled.exports.createAuthorityServer; permissions = compiled.exports.loadAiDoorPermissions
+  make = compiled.exports.createAuthorityServer; permissions = compiled.exports.loadAiDoorPermissions;protocolVersion=compiled.exports.AUTHORITY_PROTOCOL_VERSION
 })
 const hash = (bytes: string) => crypto.createHash('sha256').update(bytes).digest('hex')
 type Hooks = 'run' | 'unlock-veto' | 'use-veto' | 'fault' | 'off' | 'pc-state'
@@ -59,7 +60,7 @@ async function fixture(t: import('node:test').TestContext, hook?: Hooks, allowed
   const actor = [...server.map.entityManager.entities.values()].find(value => value.sourcePath === SENTINEL_ID)!
   return { server, actor, publications, door: server.doors.states.get(DOOR_ID)!,
     ticks(count = 1) { for (let i = 0; i < count; i++) server.advanceSimulation(server.scriptTickAt + 250) },
-    command(type: string, fields: object = {}) { return server.command(owner, { version: 27, id: server.lastCommandId + 1, actorId: '0', type, ...fields }) },
+    command(type: string, fields: object = {}) { return server.command(owner, { version: protocolVersion, id: server.lastCommandId + 1, actorId: '0', type, ...fields }) },
     besideDoor() { const state = server.ai.snapshot(); state.brains[0].location = [7, 5]; server.ai.prepareRestore(state, state.clockMs).apply() },
     open() { return server.aiDoors.ensureOpen(actor, { id: DOOR_ID, location: [6, 5] }) } }
 }
@@ -154,7 +155,7 @@ test('autonomous opening publishes a world mutation without a player command and
     if (brain.pendingDoor) { pending = f.server.createCheckpoint(); break }
   }
   assert.ok('maps' in pending.ai)
-  assert.ok(pending); assert.equal(pending.version, 71); assert.equal(pending.ai.version, 2); assert.equal(pending.ai.maps[0].state.version, 4)
+  assert.ok(pending); assert.equal(pending.version, 89); assert.equal(pending.ai.version, 2); assert.equal(pending.ai.maps[0].state.version, 4)
   assert.equal(f.door.open, false); assert.equal(f.server.lastCommandId, commandId)
   assert.equal(f.server.mutationRevision, initialFloor, 'approach poses do not expire unrelated views')
   f.ticks(); assert.equal(f.door.open, true); assert.ok(f.server.mutationRevision > initialFloor)

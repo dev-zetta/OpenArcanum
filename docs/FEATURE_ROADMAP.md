@@ -637,3 +637,13 @@ rotation and Party effects. Actual Sogg pending/moving original-data checks
 cover public Talk, rollback and save/restore. Pending portal, other navigation,
 combat/concealment/audio owners, broader speaker support and desktop/Wine
 qualification remain open. See [follower dialogue](ORIGINAL_DIALOGUE_AND_PARTY.md#follower-conversation-interruption-2026-11-17).
+
+## Follow at closed doors, 2026-11-17
+
+Rules203 keeps recurring Follow healthy while its actual door task waits,
+and lets original Source dialogue cancel that task transactionally. The
+original Sogg/inn-door replay checks opening, traversal, in-flight refusal,
+rollback and checkpoint restoration. This extends the existing hybrid door
+policy; full native Portal scheduling, broader speakers, combat/concealment/
+audio, rendered/Wine and campaign/co-op qualification remain open. See
+[waiting-door behavior](ORIGINAL_FOLLOWERS.md#waiting-door-dialogue-and-recurrence-2026-11-17).

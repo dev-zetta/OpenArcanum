@@ -3657,8 +3657,9 @@ export class AuthorityServer {
         const ai=sourceAttackFactoryApply(npcPlanningMapGet,ais,[mapId]) as AuthorityAi|undefined
         if(!ai)throw Error('Source dialogue requires its current-map AI owner')
         const receipt=captureAuthorityAiActivity(ai,speaker),activity=readAuthorityAiActivity(receipt,ai)
-        if(activity.movement||activity.pendingDoor||activity.combatTargetId||activity.fault)throw Error('Source dialogue interruption requires the defining active hybrid-goal cleanup owner')
-        if(readAuthorityAiOriginalFollowMainGoal(receipt,ai)&&!this.partyDrafts.get(draft)?.interruptedIds.has(speaker.sourcePath)){
+        const main=readAuthorityAiOriginalFollowMainGoal(receipt,ai)
+        if(activity.movement||activity.pendingDoor&&!main||activity.combatTargetId||activity.fault)throw Error('Source dialogue interruption requires the defining active hybrid-goal cleanup owner')
+        if(main&&!this.partyDrafts.get(draft)?.interruptedIds.has(speaker.sourcePath)){
           const owner=this.#followerAi
           if(!owner)throw Error('Source dialogue interruption requires its actual Follow runtime')
           assertAuthorityOriginalFollowerAiWorld(owner,o.manager,this.maps,ais,o.scripts,o.resources,o.social,o.player)

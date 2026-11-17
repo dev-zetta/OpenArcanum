@@ -511,6 +511,7 @@ function planningOffsetsCap(rows:AuthorityAiPlanningOffsets['rows']):AuthorityAi
 
 export default class AuthorityAi {
   #followerRuntime: AuthorityOriginalFollowerAi | null = null
+  #doorActionActor:AuthorityEntity|null=null
   #planningMap:AuthorityMap|null=null
   #planningCaps=new Set<object>()
   private agents = new Map<string, Agent>()
@@ -938,7 +939,7 @@ export default class AuthorityAi {
     const view=this.readOriginalFollowerRuntime(owner,id),agent=this.agents.get(id)!,before=agent.brain,binding=this.dynamicBindings.get(id)!,
       leader=this.availableLeader(agent),generation=this.revision
     if (view.state !== 'following' || !leader || !integer(clockMs) || clockMs !== this.clockMs || before.fault !== null ||
-      before.movement || before.pendingDoor || agent.entity.base.flags.hasAny(['Destroyed','Inventory','DontDraw']) ||
+      before.movement || (!view.mainGoal&&before.pendingDoor) || agent.entity.base.flags.hasAny(['Destroyed','Inventory','DontDraw']) ||
       (agent.entity.scriptOff ?? agent.entity.base.flags.has('Off'))) invalid('follower request requires its available current runtime')
     let after=before
     if (!view.mainGoal && originalFollowerDistance(before.location,position(leader)) > originalFollowerActivationRange(this.originalSpread(agent))) {
@@ -958,13 +959,20 @@ export default class AuthorityAi {
       rollback:()=>{if(!applied)return;if(changed){current(after);agent.brain=before}applied=false;closed=true},
       publish:()=>{closed=true},discard:()=>{closed=true}})
   }
-  /** The genuine follower/native-turn adapter changes only the accepted idle
-   * facing. The existing brain remains the single public pose/word source.
-   * No movement, binding, clock, original Visual or position is replaced. */
+  /** A draft-owned cleanup candidate for the actual accepted Follow task.
+   * Preparation cannot mutate the live brain, portal or physical placement. */
   prepareOriginalFollowerDialogueInterruption(owner:AuthorityOriginalFollowerAi,id:string):OriginalFollowerDialogueInterruption {
     const view=this.readOriginalFollowerRuntime(owner,id),agent=this.agents.get(id)!,before=agent.brain,
       receipt=captureAuthorityAiActivity(this,view.actor),activity=readAuthorityAiActivity(receipt,this)
-    if(!view.mainGoal||activity.movement||activity.pendingDoor||activity.combatTargetId||activity.fault)invalid('follower dialogue requires its genuine peaceful Follow goal')
+    if(!view.mainGoal||activity.movement||activity.combatTargetId||activity.fault)invalid('follower dialogue requires its genuine peaceful Follow goal')
+    if(before.pendingDoor){
+      const pending=before.pendingDoor,goal=before.originalFollow!.active,selection=before.selection,next=goal?.path?.[goal.pathIndex+1]
+      if(this.#doorActionActor!==null)invalid('follower dialogue cannot interrupt an in-flight door action')
+      if(!goal||goal.steering||!next||!samePosition(next,pending.location)||
+        Math.abs(before.location[0]-next[0])+Math.abs(before.location[1]-next[1])!==1||
+        selection?.intentId!=='original-follow'||pending.intentId!==selection.intentId||pending.targetKey!==selection.targetKey||
+        !Object.hasOwn(before.memory.active,'original-follow.move'))invalid('follower dialogue requires its actual waiting door child')
+    }
     const after=clone(before)
     //430F20 restores Stand/frame0; it does not center or relocate the actor.
     //This hybrid owner cancels its actual accepted child/path and keeps the
@@ -976,9 +984,12 @@ export default class AuthorityAi {
     const cap=Object.freeze({})as OriginalFollowerDialogueInterruption
     followerDialogueInterruptions.set(cap,Object.freeze({service:this,id,before,after,
       word,
-      assertCurrent:()=>{const current=this.readOriginalFollowerRuntime(owner,id);readAuthorityAiActivity(receipt,this);if(current.actor!==view.actor||agent.brain!==before)invalid('stale follower dialogue cleanup')}}))
+      assertCurrent:()=>{const current=this.readOriginalFollowerRuntime(owner,id);readAuthorityAiActivity(receipt,this);if(current.actor!==view.actor||agent.brain!==before||before.pendingDoor&&this.#doorActionActor!==null)invalid('stale follower dialogue cleanup')}}))
     return cap
   }
+  /** The genuine follower/native-turn adapter changes only the accepted idle
+   * facing. The existing brain remains the single public pose/word source.
+   * No movement, binding, clock, original Visual or position is replaced. */
   prepareOriginalFollowerRotation(owner:AuthorityOriginalFollowerAi,id:string,beforeWord:number,afterWord:number,interruption?:OriginalFollowerDialogueInterruption):PreparedOriginalFollowerRotation {
     (require('./AuthorityOriginalFollowerAi')as typeof import('./AuthorityOriginalFollowerAi')).assertAuthorityOriginalFollowerRotationClaim(owner,this,id,beforeWord,afterWord)
     const view=this.readOriginalFollowerRuntime(owner,id),agent=this.agents.get(id)!,before=agent.brain,
@@ -1158,7 +1169,7 @@ export default class AuthorityAi {
         }
         if (!clockAdvanced) return 'running'
         brain.pendingDoor = null; onDoorAction()
-        const result = this.navigation!.ensureOpen(agent.entity, live)
+        const result = this.#openDoor(agent.entity, live)
         if (result.code) { source.active = null; source.lastOutcome = 'path-failed'; brain.blockedUntilMs = nowMs + agent.profile.thinkGameMs; return 'failure' }
         if (!this.registeredAgent(agent) || agent.entity.base.flags.hasAny(['Destroyed', 'Inventory', 'DontDraw']) ||
           (agent.entity.scriptOff ?? agent.entity.base.flags.has('Off')) || !canRun(brain.id)) return 'running'
@@ -1200,6 +1211,13 @@ export default class AuthorityAi {
     // The outer near child now runs on the next invocation, after the logical
     // placement is committed. Its captured range/gait survive SC meanwhile.
     return 'running'
+  }
+  /** Pending navigation DATA precedes this synchronous action. Dialogue may
+   * cancel the former; it cannot borrow an already executing Unlock/Use call. */
+  #openDoor(actor:AuthorityEntity,target:AiDoorTarget):Outcome<{opened:boolean}> {
+    const previous=this.#doorActionActor
+    this.#doorActionActor=actor
+    try{return this.navigation!.ensureOpen(actor,target)}finally{this.#doorActionActor=previous}
   }
   private followerRows(bindings = this.dynamicBindings): readonly DynamicFollowerBinding[] {
     return Object.freeze([...bindings.values()].sort((a, b) => a.objectId < b.objectId ? -1 : a.objectId > b.objectId ? 1 : 0)
@@ -1602,7 +1620,7 @@ export default class AuthorityAi {
           // Same-clock interaction synchronization cannot execute a just-staged task.
           if (!clockAdvanced) return 'running'
           brain.pendingDoor = null; doorActionProcessed = true
-          const result = this.navigation!.ensureOpen(entity, live)
+          const result = this.#openDoor(entity, live)
           if (result.code) {
             brain.blockedUntilMs = nowMs + profile.thinkGameMs; agent.interruption = `door:${result.code}`; return 'failure'
           }
