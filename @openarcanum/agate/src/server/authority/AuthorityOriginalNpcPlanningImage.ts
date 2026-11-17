@@ -614,14 +614,14 @@ function materialize(role:PlanningRole,o:PlanningOptions,draft:ScriptTransaction
     check(leader.candidatePcLeaderId===leader.committedPcLeaderId,'pending party topology has no admitted route prefix')
     stage='scalar projection'
     const offsets=new Map<number,readonly[number,number]|null>(),words=new Map<number,number>(),editorIndices=new Map<number,number>(),doorIndices=new Map<number,number>(),
-      actorIndices=new Map<object,number>(),off=new Map(script.values.off),bound=new Set(script.values.boundAttachmentIds)
+      actorIndices=new Map<object,number>(),aiWords=new Set<number>(),off=new Map(script.values.off),bound=new Set(script.values.boundAttachmentIds)
     for(let index=0;index<actors.length;index++){const actor=live(actors[index]!);actorIndices.set(actor,index);own(raw,actor,'id');own(raw,actor,'sourcePath')}
     const project=(row:{actor:WeakRef<AuthorityEntity>;offset:readonly[number,number]|null;currentAid:number|null},override=false)=>{
       const index=actorIndices.get(live(row.actor));check(index!==undefined,'motion supplement has no Ground allocation')
       if(row.offset!==null&&(override||!offsets.has(index)))offsets.set(index,row.offset)
-      if(row.currentAid!==null)words.set(index,row.currentAid)
+      if(row.currentAid!==null){check(!aiWords.has(index),'AI pose projection overlaps a Native current-word owner');words.set(index,row.currentAid)}
     }
-    if(aiState)for(const row of aiState.rows)project({...row,currentAid:null})
+    if(aiState)for(const row of aiState.rows){project(row);if(row.currentAid!==null)aiWords.add(actorIndices.get(live(row.actor))!)}
     project(pcState.row,true);if(npcState)project(npcState.row,true)
     for(const row of aidState.rows)project(row)
     const nativeAid=aidState.profile==='original-current-aid-attack-planning-state-v1'||aidState.profile==='original-current-aid-pc-planning-state-v1'?aidState:null

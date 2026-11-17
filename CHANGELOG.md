@@ -14,6 +14,14 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-17
 
+- Project Source follower art identities from accepted Stand/Walk/Run poses.
+  Preserve the imported Visual and source body/palette selectors, expose the
+  same word to Ground queries and passive planning, and reject overlapping
+  AI/Native word owners. Verify real Sogg Run frames, paused save/load and
+  identical fresh-server continuation across54 checkpoint sections. Rules192
+  changes content identity; queued follower-facing ownership remains open.
+  See [art projection scope](docs/ORIGINAL_FOLLOWER_LOYALTY.md#source-follower-art-projection-2026-11-17).
+
 - Share the original physical speech-facing prelude between the Source Lukan
   and Native dialogue hosts. Preserve dead/main-goal skips, priority3 ordering
   and ignored native refusal returns; remove the Lukan host's extra live-only

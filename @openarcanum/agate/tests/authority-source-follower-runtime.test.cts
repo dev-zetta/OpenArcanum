@@ -17,12 +17,12 @@ const canonical=(v:any):any=>Array.isArray(v)?v.map(canonical):v&&typeof v==='ob
 const sections=(v:any)=>Object.fromEntries(Object.keys(v).filter(k=>k!=='savedAt').sort().map(k=>[k,crypto.createHash('sha256').update(JSON.stringify(canonical(v[k]))).digest('hex')]))
 const job=()=>new Promise<void>(resolve=>setImmediate(resolve))
 test('source follower runtime owns automatic loyalty, timers and checkpoint continuation',{skip:process.env.OPENARCANUM_FOLLOWER_RUNTIME!=='1',timeout:270000},async t=>{
- const report:any={completed:false,profile:'focused-modern-source-follower-v1',authoredInnSpawn:true,excludedCompatibilityHeartbeats:[1330,1338],nativePcDialogueClaim:false,diagnostics:[]};let frames=0;let server:any,socket:any,pending:any
+ const nativePc=option('NATIVE_PC')==='1',report:any={completed:false,profile:nativePc?'focused-native-source-follower-art-v1':'focused-modern-source-follower-v1',authoredInnSpawn:true,excludedCompatibilityHeartbeats:[1330,1338],nativePcDialogueClaim:false,diagnostics:[]};let frames=0;let server:any,socket:any,pending:any
  try{
   let now=performance.now();t.mock.method(performance,'now',()=>now)
   const error=console.error.bind(console);t.mock.method(console,'error',(...args:any[])=>{report.diagnostics.push(args.map(String).join(' '));error(...args)})
   const api=require(path.resolve(option('API')!))
-  server=api.createAuthorityServer({dataPath:path.resolve('local-data/worlds/arcanum-source-follower-runtime-2026-11-17-v5'),mapId:'Arcanum1-024-fixed',port:0,tickMs:1000,allowPause:true,soundDirectory:path.resolve('local-data/sound-schemes-v2')})
+  server=api.createAuthorityServer({dataPath:path.resolve('local-data/worlds/arcanum-source-follower-runtime-2026-11-17-v5'),mapId:'Arcanum1-024-fixed',port:0,tickMs:1000,allowPause:true,soundDirectory:path.resolve('local-data/sound-schemes-v2'),...(nativePc?{pcMotion:{profile:'selected-source-pc16086-private-walk-v1'}}:{})})
   const connection=await server.start();console.log('runtime stage loaded');clearInterval(server.timer);server.timer=null;await server.setPausedAsync({id:1,type:'pause'});await job()
   const runtime=api.readAuthorityOriginalFollowerAiOwner(server),saved=server.createCheckpoint(),sogg=[...server.world.entityManager.entities.values()].find((e:any)=>e.base.type==='Npc'&&e.base.prototype===17256)as any
   assert.ok(runtime&&sogg);assert.equal(saved.ai.maps.every((m:any)=>m.state.version===7),true)
@@ -47,13 +47,30 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
   const command=async(type:string,fields:any={})=>{
    const result=await socket.timeout(12000).emitWithAck('authority:command',{version:api.AUTHORITY_PROTOCOL_VERSION,id:commandId++,actorId:'0',type,...fields,...(server.travel?{mapEpoch:server.mapEpoch}:{})})
    assert.equal(result.ok,true,JSON.stringify({type,code:result.code,message:result.message}));await job();return result
-  },pump=async()=>{now=Math.max(now,server.scriptTickAt+(option('MODE')==='follow'?25:250));await server.advanceSimulationAsync(now);await job();server.assertHealthyWorld();assert.equal(server.stopped,false);if(++frames%16===0)console.log('runtime frame',frames,server.scripts.clockMs,Math.round(process.memoryUsage().heapUsed/1048576))},
-   timer=()=>server.createCheckpoint().ai.maps.find((m:any)=>m.state.followerTimers.timers.length).state.followerTimers.timers[0],
+  },art=()=>{
+    const pose=server.getSnapshot().npcs.find((row:any)=>row.id===sogg.sourcePath).sourcePose,word=server.ai.originalCurrentAid(sogg.sourcePath),
+     handle=server.liveReferences.handleFor(sogg),ground=server.sourceGroundOrder&&server.sourceGroundOrder.read(handle),gait=pose.animation?.mode??null
+    assert.equal(typeof word,'number');assert.equal(word>>>11&7,pose.direction);assert.equal(word>>>14&31,pose.animation?.frame??0)
+    assert.equal(word>>>6&31,gait==='walk'?1:gait==='run'?6:0);assert.equal((word&~0x7ffc0)>>>0,0x2b100000)
+    if(nativePc){assert.ok(ground);assert.equal(ground.facts.currentArtId,word)}
+    const cap=api.captureAuthorityAiPlanningOffsets(server.ai,server.map,[new WeakRef(sogg)])
+    try{assert.equal(cap.rows[0].currentAid,word);api.assertAuthorityAiPlanningOffsets(cap,server.ai,server.map)}finally{cap.dispose()}
+    assert.equal(sogg.visual.getCurrent().rawId,0x2b100800,'imported Visual remains immutable')
+    return {word,pose,groundWord:ground?.facts.currentArtId??null}
+  },pump=async()=>{now=Math.max(now,server.scriptTickAt+(['follow','art-replay'].includes(option('MODE')!)?25:250));await server.advanceSimulationAsync(now);await job();server.assertHealthyWorld();assert.equal(server.stopped,false);if(['follow','art-replay'].includes(option('MODE')!)&&(report.artSamples?.length??0)<8&&server.ai.originalCurrentAid(sogg.sourcePath)!==0x2b100800){const sample=art();report.artSamples??=[];if(!report.artSamples.some((row:any)=>row.word===sample.word))report.artSamples.push(sample)}if(++frames%16===0)console.log('runtime frame',frames,server.scripts.clockMs,Math.round(process.memoryUsage().heapUsed/1048576))},
+   timer=()=>runtime.snapshotForMap(server.ai,server.map).timers[0],
    commit=(tx:any)=>{pending=tx;tx.commit();pending=null;tx.flushEffects();assert.deepEqual(tx.publicationErrors,[])}
   if(option('INPUT')){
    const bytes=fs.readFileSync(option('INPUT')!),input=JSON.parse(bytes.toString());server.applyCheckpoint(server.validateCheckpoint(input));await job()
    assert.deepEqual(sections(server.createCheckpoint()),sections(input));report.freshRestore=true
    report.inputSha256=crypto.createHash('sha256').update(bytes).digest('hex')
+  }else if(nativePc){
+   // A trusted host join reaches real Social/Party admission. This does not
+   // bypass the still-unsupported multi-NPC Native conversation entry path.
+   await command('resume');await command('buy-attribute',{statId:'charisma',expectedRevision:server.revision})
+   const diagnostic={dialogueId:1,sourceEntry:'owned/follower-art.dlg',sourceProfile:'owned-follower-art',sourceSha256:'a'.repeat(64),recordId:1,source:{offset:0,line:1,column:1},fieldIndex:6,fieldOffset:0}
+   const tx=server.scripts.engine.prepareHostDraft((draft:any):void=>{server.originalSocial.draft(server.player,draft).effect(sogg.sourcePath,{kind:'join',ignoreCapacity:false,successLine:2,diagnostic})})
+   commit(tx);await job();assert.equal(server.originalSocial.leaderId(sogg.sourcePath),'0');await command('pause');report.nativePrimitiveJoin=true
   }else{
    await command('resume');console.log('runtime stage approach')
    report.approaches=[]
@@ -78,6 +95,15 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
    diagnostic={dialogueId:1,sourceEntry:'owned/follower-runtime.dlg',sourceProfile:'owned-follower-runtime',sourceSha256:'a'.repeat(64),recordId:1,source:{offset:0,line:1,column:1},fieldIndex:6,fieldOffset:0},
    changeReaction=(delta:number)=>commit(engine.prepareHostDraft((d:any)=>social.draft(server.player,d).effect(sogg.sourcePath,{kind:'reaction-delta',delta,diagnostic})))
   assert.equal(social.leaderId(sogg.sourcePath),'0')
+  if(option('MODE')==='art-replay'){
+   assert.ok(option('INPUT'));report.initialArtProjection=art();await command('resume')
+   for(let i=0;i<8;i++)await pump()
+   await command('pause');report.artProjection=art();const saved=server.createCheckpoint(),before=sections(saved)
+   server.applyCheckpoint(server.validateCheckpoint(saved));await job();assert.deepEqual(sections(server.createCheckpoint()),before)
+   report.restoredArtProjection=art();report.artRestored=true;report.sections=Object.keys(before).length;report.frameMs=25;report.continuationFrames=8
+   if(option('FINAL')){fs.writeFileSync(option('FINAL')!,JSON.stringify(server.createCheckpoint())+'\n',{flag:'wx'});report.finalOutputSha256=crypto.createHash('sha256').update(fs.readFileSync(option('FINAL')!)).digest('hex')}
+   assert.deepEqual(report.diagnostics,[]);report.completed=true;return
+  }
   if(option('MODE')==='follow'){
    await command('resume')
    const followerStart={location:[sogg.base.location.x,sogg.base.location.y],offset:server.ai.originalScreenOffset(sogg.sourcePath)}
@@ -90,17 +116,22 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
     if(path.length>=2&&path.length<=8){target=point;report.followPathPoints=path.length;break}
    }
    assert.ok(target,'bounded reachable ordinary floor target is required')
-   await command('move',{target})
-   for(let i=0;server.movement&&i<320;i++)await pump()
-   assert.equal(server.movement===null,true)
+   const move=await command('move',{target})
+   const moving=()=>server.movement!==null||nativePc&&api.readAuthorityOriginalSourcePcMoveStatus(server.sourceSpellWorld,server.player).length>0
+   for(let i=0;moving()&&i<320;i++)await pump()
+   assert.equal(moving(),false)
+   const lastMove=server.getSnapshot().actors.find((row:any)=>row.id==='0').lastCommand
+   assert.equal(lastMove.id,move.id);assert.equal(lastMove.status,'completed',JSON.stringify(lastMove))
    const goal=()=>server.ai.snapshot().brains.find((b:any)=>b.id===sogg.sourcePath).originalFollow
    for(let i=0;i<16&&!goal().active;i++)await pump()
-   assert.equal(goal().active?.kind,'follow');report.acquiredFollow=true;report.frameMs=25
+   assert.equal(goal().active?.kind,'follow',JSON.stringify({player:[server.player.base.location.x,server.player.base.location.y],sogg:[sogg.base.location.x,sogg.base.location.y],goal:goal(),timer:timer(),leader:social.leaderId(sogg.sourcePath)}));report.acquiredFollow=true;report.frameMs=25
    const followerPose=()=>({location:[sogg.base.location.x,sogg.base.location.y],offset:server.ai.originalScreenOffset(sogg.sourcePath)})
    // Acquisition commits after this frame's AI animation lane. Observe a real
    // following frame rather than requiring movement in the constructor itself.
    for(let i=0;i<32&&JSON.stringify(followerPose())===JSON.stringify(followerStart);i++)await pump()
    const followerEnd=followerPose();report.followPose={before:followerStart,after:followerEnd};report.followGoal=goal()
+
+   report.artProjection=art();assert.ok(report.artSamples?.some((row:any)=>row.pose.animation),'an actual moving source frame must be observed');report.sourceArtProjected=true
    assert.equal(JSON.stringify(followerEnd)!==JSON.stringify(followerStart),true,'real follower pose must change')
    assert.equal(sogg.map.getTile(...followerEnd.location).Npc[sogg.id]===sogg,true,'real follower tile registration is preserved')
    report.followPose={before:followerStart,after:followerEnd};report.followerMoved=true
@@ -111,6 +142,8 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
    assert.equal(social.readFlags(sogg.sourcePath).critterFlags2&0x01000000,0x01000000);report.mainGoalDeferred=true
    await command('pause');const active=server.createCheckpoint(),before=sections(active)
    server.applyCheckpoint(server.validateCheckpoint(active));await job();assert.deepEqual(sections(server.createCheckpoint()),before)
+   report.restoredArtProjection=art();report.artRestored=true
+   if(option('FINAL')){fs.writeFileSync(option('FINAL')!,JSON.stringify(server.createCheckpoint())+'\n',{flag:'wx'});report.finalOutputSha256=crypto.createHash('sha256').update(fs.readFileSync(option('FINAL')!)).digest('hex')}
    report.activeFollowRestore=true;report.sections=Object.keys(before).length;assert.deepEqual(report.diagnostics,[]);report.completed=true;return
   }
   const ready=server.createCheckpoint();report.sections=Object.keys(sections(ready)).length

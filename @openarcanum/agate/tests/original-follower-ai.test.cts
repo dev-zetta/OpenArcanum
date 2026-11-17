@@ -4,14 +4,14 @@ const assert: typeof import('node:assert/strict') = require('node:assert/strict'
 const { before, test } = require('node:test') as typeof import('node:test')
 const path = require('node:path') as typeof import('node:path')
 const Module = require('node:module') as typeof import('node:module') & { _nodeModulePaths(root: string): string[] }
-let Ai: any, Membership: any
+let Ai: any, Membership: any, captureOffsets: any, assertOffsets: any
 before(async () => {
   const { build } = await import('esbuild'), root = path.resolve(__dirname, '../../..')
-  const result = await build({ stdin: { contents: "export {default as Ai} from './server/authority/AuthorityAi'; export {default as Membership} from './server/authority/PartyMembership'; export {bindAuthorityWorld} from './server/authority/AuthorityWorldScope';",
+  const result = await build({ stdin: { contents: "export {default as Ai,captureAuthorityAiPlanningOffsets as captureOffsets,assertAuthorityAiPlanningOffsets as assertOffsets} from './server/authority/AuthorityAi'; export {default as Membership} from './server/authority/PartyMembership'; export {bindAuthorityWorld} from './server/authority/AuthorityWorldScope';",
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'original-follower-ai-tests.ts' }, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false })
   const compiled = new Module(__filename + '.bundle.cjs', module) as InstanceType<typeof Module> & { _compile(source: string, file: string): void }
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
-  compiled._compile(result.outputFiles[0]!.text, compiled.filename); ({ Ai, Membership } = compiled.exports)
+  compiled._compile(result.outputFiles[0]!.text, compiled.filename); ({ Ai, Membership, captureOffsets, assertOffsets } = compiled.exports)
 })
 const NPC = 'Owned/original-policy', OTHER = 'Owned/second-policy'
 function flags() { const values = new Set<string>(); return { has: (name: string) => values.has(name), hasAny: (names: string[]) => names.some(name => values.has(name)),
@@ -67,6 +67,44 @@ const point = (entity: AuthorityEntity) => [entity.base.location.x, entity.base.
 function spread(f: ReturnType<typeof fixture>, id = NPC) { const entity = id === NPC ? f.npc : f.other!; (entity.npc as any).flags.add('AiSpreadOut'); return f.transition([], [{ id, kind: 'spread-out', leaderId: '0' }]) }
 function advance(f: ReturnType<typeof fixture>, from: number, to: number, allowed = true) { for (let now = from; now <= to; now += 200) f.ai.tick(now, () => allowed, null) }
 function movePc(f: ReturnType<typeof fixture>, next: Position) { const old = point(f.pc) as Position; delete (f.map.getTile(...old)!.Pc as Record<string, AuthorityEntity>)[f.pc.id]; f.pc.base.location.x = next[0]; f.pc.base.location.y = next[1]; const tile = f.map.getTile(...next)!; tile.Pc = { [f.pc.id]: f.pc } }
+
+test('source art observation and passive planning track the accepted follower pose and invalidate after a real frame', () => {
+  const profile={...locomotion(),standingAid:0x2b100800},f=fixture(undefined,undefined,false,profile,{stage:'NorthEast',offset:{x:0,y:0}})
+  assert.equal(f.ai.originalCurrentAid(NPC),0x2b100800);assert.equal(f.ai.originalCurrentAid('absent'),null)
+  spread(f);advance(f,0,800)
+  const pose=f.ai.snapshots().find(row=>row.id===NPC).sourcePose,word=f.ai.originalCurrentAid(NPC)
+  assert.equal(word>>>11&7,pose.direction);assert.equal(word>>>14&31,pose.animation?.frame??0)
+  assert.equal(word>>>6&31,pose.animation?.mode==='run'?6:pose.animation?.mode==='walk'?1:0)
+  const cap=captureOffsets(f.ai,f.map,[new WeakRef(f.npc),new WeakRef(f.pc)])
+  assert.equal(cap.rows[0].actor.deref()===f.npc,true);assert.equal(cap.rows[0].currentAid,word);assert.equal(cap.rows[1].currentAid,null)
+  assertOffsets(cap,f.ai,f.map)
+  f.ai.tick(1000,()=>true,null);assert.throws(()=>assertOffsets(cap,f.ai,f.map),/AI|planning|changed|DATA/);cap.dispose()
+  const saved=f.ai.snapshot(),before=f.ai.originalCurrentAid(NPC),restore=f.ai.prepareRestore(saved,saved.clockMs,f.party.snapshot())
+  restore.apply();assert.equal(f.ai.originalCurrentAid(NPC),before);restore.rollback();assert.equal(f.ai.originalCurrentAid(NPC),before)
+  f.ai.dispose();assert.equal(f.ai.originalCurrentAid(NPC),null)
+})
+
+test('passive art capture ignores shadowed pose methods and rejects foreign or changed source frame data', () => {
+  const profile={...locomotion(),standingAid:0x2b100800},f=fixture(undefined,undefined,false,profile),other=fixture(undefined,undefined,false,profile)
+  let reads=0
+  Object.defineProperty(f.ai,'originalCurrentAid',{configurable:true,get(){reads++;throw Error('owned shadow')}})
+  Object.defineProperty(f.ai,'originalScreenOffset',{configurable:true,get(){reads++;throw Error('owned shadow')}})
+  const cap=captureOffsets(f.ai,f.map,[new WeakRef(f.npc)])
+  assert.equal(reads,0);assert.equal(typeof cap.rows[0].currentAid,'number')
+  assert.throws(()=>assertOffsets(cap,other.ai,other.map),/foreign|AI|world/)
+  const state=f.ai.agents.get(NPC).brain.originalFollow.locomotion,before=state.frame
+  state.frame=99;assert.throws(()=>assertOffsets(cap,f.ai,f.map),/changed|DATA|planning/)
+  assert.throws(()=>captureOffsets(f.ai,f.map,[new WeakRef(f.npc)]),/original locomotion|frame/)
+  state.frame=before;cap.dispose()
+  Reflect.deleteProperty(f.ai,'originalCurrentAid');Reflect.deleteProperty(f.ai,'originalScreenOffset')
+  f.ai.dispose();other.ai.dispose()
+})
+
+test('authored original-motion profiles without a source AID retain offset-only planning', () => {
+  const f=fixture();assert.equal(f.ai.originalCurrentAid(NPC),null)
+  const cap=captureOffsets(f.ai,f.map,[new WeakRef(f.npc)]);assert.equal(cap.rows[0].currentAid,null)
+  assertOffsets(cap,f.ai,f.map);cap.dispose();f.ai.dispose()
+})
 
 function movementRecorder(onApply?: (operations: readonly any[]) => void) {
   const batches: readonly any[][] = [], phases: string[] = []

@@ -848,7 +848,7 @@ const npcPlanningKeys=['manager','maps','map','player','actor','scripts','resour
   npcPlanningDescriptor=Object.getOwnPropertyDescriptor,npcPlanningPrototype=Object.getPrototypeOf,npcPlanningKeysOf=Reflect.ownKeys,npcPlanningHasOwn=Object.hasOwn,npcPlanningFreeze=Object.freeze,npcPlanningIsProxy=types.isProxy,
    npcPlanningSetAdd=Set.prototype.add,npcPlanningSetDelete=Set.prototype.delete,
   npcPlanningWeakGet=WeakMap.prototype.get,npcPlanningWeakSet=WeakMap.prototype.set,npcPlanningWeakDelete=WeakMap.prototype.delete,npcPlanningDeref=WeakRef.prototype.deref,
-  npcPlanningAiOffset=AuthorityAi.prototype.originalScreenOffset,npcPlanningMapGet=Map.prototype.get,
+  npcPlanningAiOffset=AuthorityAi.prototype.originalScreenOffset,npcPlanningAiAid=AuthorityAi.prototype.originalCurrentAid,npcPlanningMapGet=Map.prototype.get,
   npcPlanningMapEntries=Map.prototype.entries,npcPlanningMapSize=Object.getOwnPropertyDescriptor(Map.prototype,'size')!.get!,
   npcPlanningMapNext=Object.getPrototypeOf(new Map().entries()).next as (this:MapIterator<[string,AuthorityAi]>)=>IteratorResult<[string,AuthorityAi]>,
   npcPlanningMapMethods=Object.freeze(['getTile','getSectorFromLocation','getSector','isSectorInLoadedRegion'].map(name=>Object.freeze([name,Object.getOwnPropertyDescriptor(GameMap.prototype,name)!.value] as const)))
@@ -3176,7 +3176,12 @@ export class AuthorityServer {
       this.initialSpatialOrder = null
       this.#npcPlanningSourceOffset = actor => this.sourceScreenOffset(actor)
       const sourceBloodBirths=this.bloodBirths
-      this.#actorAnimationSourceAid = this.#floatingSpeechConfig||this.#sourceAttackInitialMetadata.size>0||sourceBloodBirths ? actor => this.sourceSpellWorld ? peekAuthorityOriginalSourceAttackPose(this.sourceSpellWorld,actor)?.currentAid??pcGroundPeekAid.call(this.sourceSpellWorld,actor)??actorAnimationPeekAid.call(this.sourceSpellWorld,actor)??(sourceBloodBirths?peekAuthorityCommittedBloodAid(sourceBloodBirths,actor):null) : null : null
+      this.#actorAnimationSourceAid = this.#floatingSpeechConfig||this.#sourceAttackInitialMetadata.size>0||sourceBloodBirths||dynamicFollowers.some(row=>row.locomotion.standingAid!==undefined) ? actor => {
+        const ai=this.ais.get(actor.map.id!),aiWord=ai?npcPlanningAiAid.call(ai,actor.sourcePath):null,
+          nativeWord=this.sourceSpellWorld ? peekAuthorityOriginalSourceAttackPose(this.sourceSpellWorld,actor)?.currentAid??pcGroundPeekAid.call(this.sourceSpellWorld,actor)??actorAnimationPeekAid.call(this.sourceSpellWorld,actor)??(sourceBloodBirths?peekAuthorityCommittedBloodAid(sourceBloodBirths,actor):null) : null
+        if(aiWord!==null&&nativeWord!==null)throw new Error('AI pose projection overlaps a Native current-word owner')
+        return nativeWord??aiWord
+      } : null
       this.sourceGroundOrder = new AuthoritySourceGroundOrder({manager: this.world.entityManager as unknown as Manager,
         maps: this.maps, references: this.liveReferences,
         ...(this.sourceHistory ? {history: this.sourceHistory} : {editor: this.editorSpatialOrder!}),
@@ -4950,7 +4955,7 @@ export class AuthorityServer {
         const [id,ai]=ais[i]!,initial=this.#npcPlanningAiRows[i]!
         npcPlanningCheck(id===initial[0]&&ai===initial[1]&&ai&&npcPlanningPrototype(ai)===AuthorityAi.prototype,'PC planning AI owner/order differs')
         const map=planningOwn(raw,ai,'map');npcPlanningCheck(maps.some(row=>row[0]===id&&row[1]===map),'PC planning AI belongs to another map')
-        npcPlanningCheck(planningField(raw,ai,'originalScreenOffset')===npcPlanningAiOffset,'PC planning AI offset implementation replaced')
+        npcPlanningCheck(planningField(raw,ai,'originalScreenOffset')===npcPlanningAiOffset&&planningField(raw,ai,'originalCurrentAid')===npcPlanningAiAid,'PC planning AI offset implementation replaced')
       }
       for(const [id,map]of maps){
         npcPlanningCheck(typeof id==='string'&&map&&npcPlanningPrototype(map)===GameMap.prototype&&planningOwn(raw,map,'id')===id,'canonical PC planning map required')
@@ -5183,7 +5188,7 @@ export class AuthorityServer {
         const [id,ai]=ais[i]!,initial=this.#npcPlanningAiRows[i]!
         npcPlanningCheck(id===initial[0]&&ai===initial[1]&&ai&&npcPlanningPrototype(ai)===AuthorityAi.prototype,'Native AI owner/order differs')
         const map=planningOwn(raw,ai,'map');npcPlanningCheck(maps.some(row=>row[0]===id&&row[1]===map),'Native AI belongs to another registered map')
-        npcPlanningCheck(planningField(raw,ai,'originalScreenOffset')===npcPlanningAiOffset,'Native AI offset implementation replaced')
+        npcPlanningCheck(planningField(raw,ai,'originalScreenOffset')===npcPlanningAiOffset&&planningField(raw,ai,'originalCurrentAid')===npcPlanningAiAid,'Native AI offset implementation replaced')
       }
       for(const [id,map]of maps){
         npcPlanningCheck(typeof id==='string'&&map&&npcPlanningPrototype(map)===GameMap.prototype&&planningOwn(raw,map,'id')===id,'canonical Native planning map required')
@@ -5329,7 +5334,7 @@ export class AuthorityServer {
       npcPlanningCheck(planningField(raw,this.ais,'get')===npcPlanningMapGet,'AI native Map lookup was replaced')
       const maps=planningMap(raw,this.maps),ais=planningMap(raw,this.ais),rows:Readonly<{mapId:string;owner:WeakRef<AuthorityAi>|null}>[]=[]
       npcPlanningCheck(ais.length===factory.aiRows.length,'actual AI factory population changed')
-      for(let index=0;index<ais.length;index++){const pair=ais[index]!,id=pair[0],ai=pair[1],initial=factory.aiRows[index]!;npcPlanningCheck(id===initial[0]&&ai===initial[1],'AI factory owner/order changed');npcPlanningCheck(typeof id==='string'&&ai&&typeof ai==='object'&&npcPlanningPrototype(ai)===AuthorityAi.prototype,'actual per-map AI owner required');const aiMap=planningOwn(raw,ai,'map');let found=false;for(let mapIndex=0;mapIndex<maps.length;mapIndex++){const row=maps[mapIndex]!;if(row[0]===id&&row[1]===aiMap)found=true}npcPlanningCheck(found,'AI belongs to another registered map');npcPlanningCheck(planningField(raw,ai,'originalScreenOffset')===npcPlanningAiOffset,'AI Source offset implementation was replaced')}
+      for(let index=0;index<ais.length;index++){const pair=ais[index]!,id=pair[0],ai=pair[1],initial=factory.aiRows[index]!;npcPlanningCheck(id===initial[0]&&ai===initial[1],'AI factory owner/order changed');npcPlanningCheck(typeof id==='string'&&ai&&typeof ai==='object'&&npcPlanningPrototype(ai)===AuthorityAi.prototype,'actual per-map AI owner required');const aiMap=planningOwn(raw,ai,'map');let found=false;for(let mapIndex=0;mapIndex<maps.length;mapIndex++){const row=maps[mapIndex]!;if(row[0]===id&&row[1]===aiMap)found=true}npcPlanningCheck(found,'AI belongs to another registered map');npcPlanningCheck(planningField(raw,ai,'originalScreenOffset')===npcPlanningAiOffset&&planningField(raw,ai,'originalCurrentAid')===npcPlanningAiAid,'AI Source offset implementation was replaced')}
       for(let index=0;index<maps.length;index++){const pair=maps[index]!,id=pair[0],map=pair[1];npcPlanningCheck(typeof id==='string'&&map&&typeof map==='object'&&planningOwn(raw,map,'id')===id,'canonical Server map required');npcPlanningCheck(npcPlanningPrototype(map)===GameMap.prototype,'planning requires actual GameMap prototype')
         for(let methodIndex=0;methodIndex<npcPlanningMapMethods.length;methodIndex++){const entry=npcPlanningMapMethods[methodIndex]!,name=entry[0],method=entry[1];npcPlanningCheck(npcPlanningDescriptor(map,name)===undefined,'map method shadow refused: '+name);planningOwn(raw,map,name);npcPlanningCheck(planningField(raw,map,name)===method,'native map method replaced: '+name)}
         let ai:AuthorityAi|undefined;for(let aiIndex=0;aiIndex<ais.length;aiIndex++){const entry=ais[aiIndex]!;if(entry[0]===id)ai=entry[1] as AuthorityAi}rows[index]=npcPlanningFreeze({mapId:id,owner:ai?new WeakRef(ai):null})}

@@ -45,5 +45,5 @@ export async function loadOriginalFollowerLocomotion(catalog: OriginalSocialCata
   const dexterity = stats.stats[1]!, speed = Math.min(100, Math.max(1, dexterity + (dexterity >= 20 ? 5 : 0)))
   const root = 'Critter/HalfOgre/Male/Villager/None/Unarmed'
   const walk = await loadOriginalMotionClip(reader, `${root}/Walk`), run = await loadOriginalMotionClip(reader, `${root}/Run`)
-  return validateOriginalLocomotionProfile({ semantics: 'reviewed-ordinary-critter-v1', bodyType: aid >>> 24 & 7, speed, clips: { walk, run } })
+  return validateOriginalLocomotionProfile({ semantics: 'reviewed-ordinary-critter-v1', standingAid: aid, bodyType: aid >>> 24 & 7, speed, clips: { walk, run } })
 }

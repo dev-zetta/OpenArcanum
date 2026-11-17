@@ -21,6 +21,30 @@ const tile = [10,10], target = direction => [tile[0]+steps[direction][0],tile[1]
 const begin = (gait = 'walk', direction = 0, p = profile(), now = 0) => api.startOriginalLocomotion(api.createOriginalLocomotionState(direction), gait, direction, now, p, target(direction))
 function next(state, location, p = profile()) { return api.advanceOriginalLocomotionFrame(state, location, state.dueGameMs, p) }
 
+test('read-only source AID follows accepted Stand Walk Run direction/frame while preserving immutable source selectors', () => {
+  const seed=0x2b981830,p=api.validateOriginalLocomotionProfile({...rawProfile(),standingAid:seed})
+  assert.equal(p.standingAid,seed);assert.ok(Object.isFrozen(p))
+  for(const gait of [null,'walk','run'])for(let direction=0;direction<8;direction++){
+    let state=api.createOriginalLocomotionState(direction,[3,-2])
+    if(gait!==null)state=begin(gait,direction,p)
+    for(let frame=0;frame<(gait===null?1:3);frame++){
+      const value=api.originalLocomotionCurrentAid({...state,frame},0,p)
+      assert.equal(value>>>11&7,direction);assert.equal(value>>>14&31,frame);assert.equal(value>>>6&31,gait==='walk'?1:gait==='run'?6:0)
+      assert.equal((value&~0x7ffc0)>>>0,(seed&~0x7ffc0)>>>0)
+    }
+  }
+  const old=profile();assert.equal(api.originalLocomotionCurrentAid(api.createOriginalLocomotionState(),0,old),null)
+})
+
+test('AID projection rejects unsupported source family, armed/animated seeds, body mismatch and unadmitted frames', () => {
+  for(const standingAid of [-1,NaN,2**32,0xd0100000,0xc0100000,0x2b100801,0x2b100840,0x2b104800,undefined])
+    assert.throws(()=>api.validateOriginalLocomotionProfile({...rawProfile(),standingAid}),/original locomotion/)
+  assert.throws(()=>api.validateOriginalLocomotionProfile({...rawProfile(),standingAid:0x28100000}),/body mismatch/)
+  const p=api.validateOriginalLocomotionProfile({...rawProfile(),standingAid:0x2b100800}),state=begin('walk',0,p)
+  for(const edit of [{frame:3},{frame:-1},{direction:8},{mode:'other'},{mode:null,frame:1}])assert.throws(()=>api.originalLocomotionCurrentAid({...state,...edit},0,p),/original locomotion/)
+  for(const [mode,direction,frame]of [['walk',0,32],[null,0,1],['run',-1,0],['other',0,0]])assert.throws(()=>api.originalLocomotionFrameAid(0x2b100800,mode,direction,frame),/original locomotion/)
+})
+
 test('reviewed profiles copy and freeze eight source rotations while rejecting ambiguous or unreviewed metadata', () => {
   const raw = rawProfile(), p = api.validateOriginalLocomotionProfile(raw); raw.clips.walk.motions[0][0][1] = -99
   assert.deepEqual(p.clips.walk.motions[0][0], [0,-6]); assert.equal(Object.isFrozen(p.clips.walk.motions[0][0]), true)

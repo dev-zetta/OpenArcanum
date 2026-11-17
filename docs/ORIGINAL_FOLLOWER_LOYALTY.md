@@ -52,7 +52,7 @@ consumed effects. Positive adjustments do not re-arm the marker. Failed
 preparation, late application failures and committed undo restore the flags
 and all associated state.
 
-Rules **191** updates development content identity. Enrolled AI maps use
+Rules **192** updates development content identity. Enrolled AI maps use
 version7, including their saved follower timers. World schema89, Native25,
 campaign2 and protocol48 retain their formats. Older content
 identities reject; development save migration is not provided.
@@ -221,6 +221,69 @@ hybrid Follow pose path, and both existing facing owners reject competing AI
 writers. He needs a genuine Source ART/word handoff and saved animation ownership
 that survives departure. No NPC tuple, visual direction or main-goal result is
 substituted here; automatic follower presentation remains muted.
+
+## Source follower art projection (2026-11-17)
+
+The hybrid owns Sogg's accepted locomotion pose. Where original query services
+are enabled, Ground and passive planning must observe that pose's art identity,
+including direction and frame. Previously the passive AI supplement supplied
+offsets only, and original Ground queries could fall back to the immutable
+imported Stand AID while the follower was running.
+
+`OriginalFollowerContent` now carries the source catalog's verified initial
+unarmed Stand identity as optional `standingAid` in the locomotion profile.
+Validation requires Critter family2, an unarmed Stand/frame0 seed and matching
+ordinary body type. The read-only projection preserves body, gender, armor,
+shield and palette, and derives animation0/1/6, direction and the admitted frame
+from the accepted state. Authored profiles without a source identity retain
+their existing offset-only behavior.
+
+`AuthorityAi.originalCurrentAid` reads that live state. Passive capture follows
+the actual brain, immutable profile and selected clip data directly without
+calling replaceable pose getters. Captures retain world/allocation and data
+freshness checks and expire after an actual frame or disposal. Original query
+planning now consumes the art supplement. Ground's canonical provider and the
+planning join reject overlapping AI and Native word owners. Existing Native
+writer, actor-role and art validation requirements remain in force.
+
+No loader Visual or raw object field is edited, and no extra mutable AID is
+saved. The restored pose and immutable content determine the word. This is an
+observation capability; it does not confer a native setter, slot, animation
+callback or standing-art admission for queued53. The ownership handoff needed
+for live follower speech is still subsequent work.
+
+### Witnessed scope
+
+The actual-source runtime fixture now has a Source PC Walk/query mode. A public
+Charisma purchase and trusted host join use real Social/Party admission; public
+multi-NPC Native conversation entry remains unsupported. A public floor move
+then drives actual Follow movement. Eight observed Sogg Run frames agree across
+the replicated pose, Ground AID and passive AI capsule while the imported Visual
+retains `0x2b100800`. For example, Run/frame1/direction5 projects `0x2b106980`.
+Movement retains actual tile registration and defers loyalty markers while its
+real main goal remains active.
+
+A paused checkpoint preserves a running frame. Same-server restoration and
+two fresh servers recover its exact word and offset. Eight subsequent normal
+25ms async frames in both fresh servers produce identical final values in all54
+checkpoint sections, excluding `savedAt`, including the eventual centered Stand.
+The same-server continuation image is also restored and checked. The existing
+modern-PC public recruitment/automatic warning/departure scene and the separate
+declared Native combat defender's physical speech-turn scene pass as regressions.
+All five actual-data runs report no diagnostics and clean teardown.
+
+The Source PC Walk fixture keeps its authored inn spawn, current compiled SCR
+modules and disabled unrelated compatibility heartbeats1330/1338. Its private
+PC Walk owner is distinct from the full Native combat movement lane. Modern-PC
+worlds do not automatically acquire Native Ground/query services. The fixture
+uses no fabricated main goal, live position or NPC mutation role. This evidence
+does not qualify full-world/campaign, rendered bubbles, audio, Wine or measured
+performance. The standing/rotation asset admission and managed-writer handoff
+are not established by read-only art projection.
+
+Rules192 changes development content identity. AI7, World89, Native25,
+campaign2 and protocol48 retain their formats. Private receipts use
+`local-data/test-results/2026-11-17-follower-art-`.
 
 ## Main-goal and timing verification
 

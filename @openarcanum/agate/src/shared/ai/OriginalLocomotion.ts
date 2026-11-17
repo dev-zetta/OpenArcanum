@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {originalCurrentAidAnimationChange,withOriginalCritterAidRotation} from '../entity/OriginalCurrentAid'
 /** Reviewed ordinary-critter movement: original 42e9b0/42ee90/437990,
  * object_inc_current_aid and 4305d0/4b9420. Source clip deltas remain private
  * content. This module neither chooses a route nor changes an ECS instance. */
@@ -10,6 +11,9 @@ export const ORIGINAL_ART_DIRECTIONS = ['North', 'NorthEast', 'East', 'SouthEast
 export interface OriginalLocomotionClip { readonly rawFps: number; readonly motions: readonly (readonly OriginalPoint[])[] }
 export interface OriginalLocomotionProfile {
   readonly semantics: 'reviewed-ordinary-critter-v1'
+  /** Optional observed unarmed Stand identity from the verified source actor.
+   * This permits read-only pose projection, never a native word setter. */
+  readonly standingAid?: number
   /** Original ART body bits24..26: Human0,Dwarf1,Gnome/Halfling2,HalfOgre3,Elf4.
    * This is not the gameplay race stat. */
   readonly bodyType: 0 | 1 | 2 | 3 | 4
@@ -63,7 +67,7 @@ function clone(state: OriginalLocomotionState): OriginalLocomotionState {
   return { ...state, screenOffset: [...state.screenOffset], segmentTarget: state.segmentTarget ? [...state.segmentTarget] : null }
 }
 export function validateOriginalLocomotionProfile(value: unknown): OriginalLocomotionProfile {
-  if (!record(value, ['semantics', 'bodyType', 'speed', 'clips']) || value.semantics !== 'reviewed-ordinary-critter-v1' ||
+  if (!record(value, ['semantics', 'bodyType', 'speed', 'clips', ...(value && typeof value === 'object' && Object.hasOwn(value, 'standingAid') ? ['standingAid'] : [])]) || value.semantics !== 'reviewed-ordinary-critter-v1' ||
       !integer(value.bodyType) || value.bodyType < 0 || value.bodyType > 4 || !integer(value.speed) || value.speed < 1 || value.speed > 100 ||
       !record(value.clips, ['walk', 'run'])) invalid('reviewed profile')
   const clips = {} as { walk: OriginalLocomotionClip; run: OriginalLocomotionClip }
@@ -79,7 +83,26 @@ export function validateOriginalLocomotionProfile(value: unknown): OriginalLocom
     })
     clips[gait] = Object.freeze({ rawFps: clip.rawFps, motions: Object.freeze(motions) })
   }
-  return Object.freeze({ semantics: value.semantics, bodyType: value.bodyType as OriginalLocomotionProfile['bodyType'], speed: value.speed, clips: Object.freeze(clips) })
+  if (Object.hasOwn(value, 'standingAid')) {
+    originalLocomotionFrameAid(value.standingAid as number, null, 0, 0)
+    if (((value.standingAid as number) >>> 24 & 7) !== value.bodyType) invalid('source art/body mismatch')
+  }
+  return Object.freeze({ semantics: value.semantics, bodyType: value.bodyType as OriginalLocomotionProfile['bodyType'], speed: value.speed, clips: Object.freeze(clips),
+    ...(Object.hasOwn(value, 'standingAid') ? {standingAid: value.standingAid as number} : {}) })
+}
+/** Pure Critter2 Stand/Walk/Run identity, preserving source body, gender,
+ * armor, shield and palette. The actual owner must admit the clip/frame.
+ * A scalar projection confers no physical animation or Source actor role. */
+export function originalLocomotionFrameAid(standingAid: number, gait: OriginalMovementMode | null, facing: OriginalDirection, frame: number): number {
+  if (!integer(standingAid) || standingAid < 0 || standingAid > 0xffffffff || standingAid >>> 28 !== 2 ||
+    (standingAid & (15 | 31 << 6 | 31 << 14)) !== 0 || gait !== null && !mode(gait) || !direction(facing) ||
+    !integer(frame) || frame < 0 || frame > 31 || gait === null && frame !== 0) invalid('source art/frame')
+  const changed = originalCurrentAidAnimationChange(standingAid, gait === 'walk' ? 1 : gait === 'run' ? 6 : 0).aid
+  return ((withOriginalCritterAidRotation(changed, facing) & ~(31 << 14)) | frame << 14) >>> 0
+}
+export function originalLocomotionCurrentAid(state: OriginalLocomotionState, nowGameMs: number, profile: OriginalLocomotionProfile): number | null {
+  validateOriginalLocomotionState(state, nowGameMs, profile)
+  return profile.standingAid === undefined ? null : originalLocomotionFrameAid(profile.standingAid, state.mode, state.direction, state.frame)
 }
 /** 437990's >8 branch uses speed/30, not (speed-8)/22. Raw clip FPS is
  * provenance; ordinary Walk/Run use these source tables and signed truncation. */

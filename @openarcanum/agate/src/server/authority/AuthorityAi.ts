@@ -34,6 +34,7 @@ import { createOriginalFollowerState, createOriginalFollowerGoal, originalFollow
 export type { OriginalFollowerOrder } from './OriginalFollowerPolicy'
 import { createOriginalLocomotionState, validateOriginalLocomotionProfile, validateOriginalLocomotionState, startOriginalLocomotion,
   stopOriginalLocomotion, finishOriginalLocomotion, advanceOriginalLocomotionFrame, originalLocomotionPose, originalLocomotionFrameDurationMs,
+  originalLocomotionCurrentAid, originalLocomotionFrameAid,
   ORIGINAL_ART_DIRECTIONS, type OriginalLocomotionProfile, type OriginalDirection } from '../../shared/ai/OriginalLocomotion'
 import {copyAuthoritySpatialMove, type AuthoritySpatialMove, type PrepareAuthoritySpatialMoves} from './AuthoritySpatialOperations'
 
@@ -458,10 +459,10 @@ function trees(profile: Profile): ReadonlyMap<string, Tree> {
 /** Opt-in, server-owned autonomy. Utility chooses the intent; trees execute it through
  * bounded navigation tasks. No legacy ECS AI, wall clock, client decisions or random ties. */
 
-/** Committed scalar offset supplement; no AI intent, step or source grant. */
+/** Committed scalar pose supplement; no AI intent, step or Source writer grant. */
 export interface AuthorityAiPlanningOffsets {
   readonly profile:'authority-ai-planning-offsets-v1'
-  readonly rows:readonly Readonly<{actor:WeakRef<AuthorityEntity>;offset:readonly[number,number]|null;currentAid:null}>[]
+  readonly rows:readonly Readonly<{actor:WeakRef<AuthorityEntity>;offset:readonly[number,number]|null;currentAid:number|null}>[]
   dispose():void
 }
 interface PlanningOffsets {
@@ -611,7 +612,7 @@ export default class AuthorityAi {
     this.#planningMap=map
   }
 
-  /** Read exactly originalScreenOffset's data path, without dispatching that
+  /** Read the accepted offset/art data paths without dispatching either live
    * method or any getter/provider. Server's genuine retained-map capsule is
    * still required to authenticate this owner and actual service absence. */
   capturePlanningOffsets(expectedMap:AuthorityMap,actors:readonly WeakRef<AuthorityEntity>[]):AuthorityAiPlanningOffsets {
@@ -632,7 +633,7 @@ export default class AuthorityAi {
         const sourcePath=planningRawOwn(raw,actor,'sourcePath')
         planningCheck(typeof sourcePath==='string'&&sourcePath.length>0&&sourcePath.length<=1024&&planningRawOwn(raw,actor,'map')===expectedMap,'actor source/world changed')
         const agent=planningMapGet.call(agents,sourcePath) as Agent|undefined
-        let offset:readonly[number,number]|null=null
+        let offset:readonly[number,number]|null=null,currentAid:number|null=null
         if(agent!==undefined){
           planningCheck(agent&&typeof agent==='object'&&planningRawField(raw,agent,'entity')===actor,'AI source key belongs to another actor')
           const brain=planningRawField(raw,agent,'brain');planningCheck(brain&&typeof brain==='object','AI brain DATA required')
@@ -646,10 +647,26 @@ export default class AuthorityAi {
                   typeof pair[1]==='number'&&Number.isInteger(pair[1])&&pair[1]>=-0x80000000&&pair[1]<=0x7fffffff,'signed32 AI offset required')
                 offset=Object.freeze([pair[0],pair[1]]) as readonly[number,number]
               }
+              const catalog=planningRawOwn(raw,this,'dynamicCatalog')
+              planningCheck(catalog instanceof Map&&!planningIsProxy(catalog)&&planningPrototype(catalog)===Map.prototype&&planningRawField(raw,catalog,'get')===planningMapGet,'actual follower catalog required')
+              planningRawMap(raw,catalog)
+              const entry=planningMapGet.call(catalog,sourcePath),definition=entry&&planningRawField(raw,entry,'definition')
+              planningCheck(definition&&planningRawField(raw,entry,'entity')===actor&&planningRawField(raw,definition,'policy')==='original-follow-v1','actual original follower definition required')
+              const profile=planningRawField(raw,definition,'locomotion'),seed=planningRawField(raw,profile,'standingAid')
+              if(seed!==undefined){
+                const gait=planningRawField(raw,locomotion,'mode'),facing=planningRawField(raw,locomotion,'direction'),frame=planningRawField(raw,locomotion,'frame')
+                currentAid=originalLocomotionFrameAid(seed as number,gait as 'walk'|'run'|null,facing as OriginalDirection,frame as number)
+                planningCheck(((seed as number)>>>24&7)===planningRawField(raw,profile,'bodyType'),'source art/body mismatch')
+                if(gait!==null){
+                  const clip=planningRawField(raw,planningRawField(raw,profile,'clips'),gait as string),rotations=planningRawArray(raw,planningRawField(raw,clip,'motions')),
+                    frames=planningRawArray(raw,rotations[facing as number])
+                  planningCheck((frame as number)<frames.length,'source art frame exceeds admitted clip')
+                }
+              }
             }
           }
         }
-        rows.push(Object.freeze({actor:new WeakRef(actor),offset,currentAid:null}))
+        rows.push(Object.freeze({actor:new WeakRef(actor),offset,currentAid}))
       }
       const cap=planningOffsetsCap(Object.freeze(rows))
       planningSet.call(planningOffsets,cap,{owner:new WeakRef(this),map:new WeakRef(expectedMap),raw,caps:new WeakRef(this.#planningCaps)})
@@ -1723,6 +1740,13 @@ export default class AuthorityAi {
   originalScreenOffset(objectId: string): Position | null {
     const offset = this.agents.get(objectId)?.brain.originalFollow?.locomotion?.screenOffset
     return offset ? [...offset] : null
+  }
+  /** Read-only original art identity for the same accepted hybrid pose. No
+   * loader Visual, current-word storage or Native animation owner is changed. */
+  originalCurrentAid(objectId: string): number | null {
+    const agent=planningMapGet.call(this.agents,objectId) as Agent|undefined,state=agent?.brain.originalFollow?.locomotion,
+      definition=(planningMapGet.call(this.dynamicCatalog,objectId) as DynamicFollower|undefined)?.definition
+    return state&&definition?.policy==='original-follow-v1'?originalLocomotionCurrentAid(state,this.clockMs,definition.locomotion!):null
   }
   snapshots() {
     return [...this.agents.values()].map(agent => { const { brain, profile } = agent; return ({ id: brain.id, location: [...brain.location],
