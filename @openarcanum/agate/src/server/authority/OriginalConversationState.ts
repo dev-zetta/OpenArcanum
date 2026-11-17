@@ -21,7 +21,7 @@ import type {OriginalServiceItem} from '../dialogue/OriginalDialogueService'
 import { assertOriginalSocialCatalog, deriveReviewedOriginalOrdinaryStats, initialOriginalSocialState, originalSocialActor, originalSocialActorView, originalSocialArray,
   originalSocialInt, originalSocialIntCell, originalSocialReference, originalSourcePersuasionTraining, type OriginalSocialCatalog } from '../dialogue/OriginalSocialCatalog'
 import type { OriginalConversationWorld, OriginalConversationWorldDraft, OriginalConversationServiceCapabilities } from './OriginalConversations'
-import PartyMembership, {capturePartyPlanningLeader,readPartyPlanningLeader,capturePartyPlanningCombatLinks,readPartyPlanningCombatLinks,disposePartyPlanningLeader,type PartyPlanningLeader,type PartyPlanningLeaderValues, type PartyMembershipDraft, type PartySnapshot, type PartySocialFacts } from './PartyMembership'
+import PartyMembership, {checkPartyAdmission,type PartyAdmissionCode,type PartyOperation,capturePartyPlanningLeader,readPartyPlanningLeader,capturePartyPlanningCombatLinks,readPartyPlanningCombatLinks,disposePartyPlanningLeader,type PartyPlanningLeader,type PartyPlanningLeaderValues, type PartyMembershipDraft, type PartySnapshot, type PartySocialFacts } from './PartyMembership'
 import OriginalReaction, { type OriginalReactionDraft, type OriginalReactionSnapshot, type OriginalReactionFacts } from './OriginalReaction'
 import {originalRaceReactionAdjustment,type OriginalRaceReactions} from '../dialogue/OriginalRaceReactions'
 import { exactKeys, integer, position, type AuthorityEntity, type AuthorityMap, type OwnWrite } from './AuthorityTypes'
@@ -250,7 +250,7 @@ const u32 = (value: unknown): value is number => integer(value) && value >= 0 &&
 export interface OriginalSocialPlanningLeader {readonly profile:'original-social-planning-leader-v1';readonly version:1}
 export interface OriginalSocialPlanningLeaderBindings {readonly map:AuthorityMap;readonly player:AuthorityEntity;readonly catalog:OriginalSocialCatalog;readonly engine:ScriptEngine}
 interface SocialPlanningPending {readonly entry:PendingSocial;readonly party:PartyMembershipDraft}
-interface NativeAgendaReads {readonly pending:PendingSocial;readonly interlocutor:(id:string)=>string|null;readonly reaction:(id:string)=>number;readonly met:(leftId:string|null,rightId:string|null)=>boolean;readonly followerLeader:(id:string)=>OriginalFollowerWarning}
+interface NativeAgendaReads {readonly pending:PendingSocial;readonly interlocutor:(id:string)=>string|null;readonly reaction:(id:string)=>number;readonly met:(leftId:string|null,rightId:string|null)=>boolean;readonly followerLeader:(id:string)=>OriginalFollowerWarning;readonly followerAdmission:(id:string)=>PartyAdmissionCode;readonly followerDeparture:(id:string)=>boolean}
 interface SocialPlanningLeaderWork {readonly id:string;readonly combat:boolean;readonly combatFlags?:Readonly<{table:WeakRef<WeakMap<ScriptTransactionDraft,PendingFlags>>;candidate:WeakRef<PendingFlags>|null}>;readonly raw:AuthorityRawPlanningData;readonly engine:WeakRef<ScriptEngine>;readonly draft:WeakRef<ScriptTransactionDraft>;readonly script:ScriptNativePlanningState;readonly party:WeakRef<PartyMembership>;readonly partyProof:PartyPlanningLeader;readonly pending:WeakRef<SocialPlanningPending>|null}
 const socialPlanningWeakGet=WeakMap.prototype.get,socialPlanningWeakSet=WeakMap.prototype.set,socialPlanningWeakDelete=WeakMap.prototype.delete,
  socialPlanningDeref=WeakRef.prototype.deref,socialPlanningFreeze=Object.freeze,socialPlanningPrototype=Object.getPrototypeOf,socialPlanningDescriptor=Object.getOwnPropertyDescriptor,socialPlanningKeys=Reflect.ownKeys,socialPlanningHasOwn=Object.hasOwn,
@@ -1439,10 +1439,41 @@ export default class OriginalConversationState implements OriginalConversationWo
     if (!pending || !reads || reads.pending !== pending) unsupported('follower leader check requires the actual pending Social candidate')
     return equipmentApply(reads.followerLeader, undefined, [id]) as OriginalFollowerWarning
   }
+  /** Native004AD950 for an existing direct follower, with capacity ignored.
+   * This grants no join, animation, dialogue or departure capability. */
+  readFollowerAdmission(id: string, script: ScriptTransactionDraft): PartyAdmissionCode {
+    const reads = equipmentApply(socialFollowerReads, this, [script]) as NativeAgendaReads
+    return equipmentApply(reads.followerAdmission, undefined, [id]) as PartyAdmissionCode
+  }
+  /** Native voluntary disband plus the caller's Jilted marker. The noncombat
+   * owner must reach this after its Follow/main-goal and admission gates.
+   * A loyalty refusal returns false and retains the candidate unchanged. */
+  stageFollowerDeparture(id: string, script: ScriptTransactionDraft): boolean {
+    const reads = equipmentApply(socialFollowerReads, this, [script]) as NativeAgendaReads
+    return equipmentApply(reads.followerDeparture, undefined, [id]) as boolean
+  }
+  private followerReads(script: ScriptTransactionDraft): NativeAgendaReads {
+    const engine = this.#planningEngine
+    if (!engine || this.scriptEngine !== engine || this.options !== this.#planningOptions) unsupported('follower review requires the bound Social engine')
+    equipmentApply(equipmentAssertDraft, engine, [script])
+    equipmentApply(socialAgendaNativeCommerce, this, [script])
+    const pending = equipmentApply(equipmentWeakGet, this.#planningPendingSource, [script]) as PendingSocial | undefined,
+      reads = equipmentApply(equipmentWeakGet, this.#nativeAgendaReads, [script]) as NativeAgendaReads | undefined
+    if (!pending || !reads || reads.pending !== pending) unsupported('follower review requires the actual pending Social candidate')
+    return reads
+  }
   private createDraft(actor: AuthorityEntity, script: ScriptTransactionDraft): OriginalConversationWorldDraft {
     const party = this.party.draft(), reaction = this.reaction.draft(), pcId = actor.id
     const flags = this.flagCandidate(script).flags
     const orders: OriginalFollowerOrder[] = []
+    const operateParty = (operation: PartyOperation) => {
+      const failure = party.operate(operation)
+      if (!failure) {
+        const member = party.member(operation.npcId)!, row = flags.find(row => row.id === operation.npcId)!
+        row.npcFlags = ((row.npcFlags & ~NPC_MEMBERSHIP) | (member.state === 'waiting' ? 8 : 0) | (member.jilted ? 32 : 0) | (member.forcedFollower ? 1024 : 0)) >>> 0
+      }
+      return failure
+    }
     let reactionFlagCursor = 0
     const flushReactionFlags = () => {
       const effects = reaction.effects()
@@ -1600,14 +1631,14 @@ export default class OriginalConversationState implements OriginalConversationWo
         if (effect.kind === 'reaction-delta') { adjustReaction(id, pcId, effect.delta); return }
         if (effect.kind === 'join' || effect.kind === 'unwait') {
           const mode = effect.ignoreCapacity ? 'dialogue-ignore-capacity' as const : 'normal' as const
-          const failure = party.operate(effect.kind === 'join' ? { kind: 'join', npcId: id, leaderId: pcId, mode, facts: this.admission(id, party, reaction, script) } :
+          const failure = operateParty(effect.kind === 'join' ? { kind: 'join', npcId: id, leaderId: pcId, mode, facts: this.admission(id, party, reaction, script) } :
             { kind: 'unwait', npcId: id, mode, facts: this.admission(id, party, reaction, script) })
           if (!failure) return { kind: 'admitted' }
           if (failure.code !== 'PARTY_ADMISSION_REFUSED' || !failure.admissionCode) unsupported(failure.message)
           return { kind: 'refused', code: failure.admissionCode as 1 | 2 | 3 | 4 | 5 | 6 | 7 }
         }
         if (effect.kind === 'wait' || effect.kind === 'dismiss') {
-          const failure = party.operate(effect.kind === 'dismiss' ? { kind: 'dismiss', npcId: id, force: true } : { kind: 'wait', npcId: id,
+          const failure = operateParty(effect.kind === 'dismiss' ? { kind: 'dismiss', npcId: id, force: true } : { kind: 'wait', npcId: id,
             facts: { nowGameMs: this.options.clockMs(), npcWaitIndex: originalSocialInt(this.source(id), 'NPC_WAIT'), leaderExtraordinaryCharisma: this.pcStats(script)[7]! >= 20,
               persuasionTraining: campaign?.skillTraining(pcId, 11, script) ?? originalSourcePersuasionTraining(this.validatePlayer()), mindControlled: false } })
           if (failure) unsupported(failure.message)
@@ -1772,16 +1803,37 @@ export default class OriginalConversationState implements OriginalConversationWo
         assertAuthorityRawPlanningData(raw);return result
       }finally{try{for(const member of members)if(member.stamp)disposeManagerSpatialAllocation(member.manager as Manager,member.stamp)}finally{disposeAuthorityRawPlanningData(raw)}}
     })
-    const followerLeader = protect((id: string): OriginalFollowerWarning => {
+    const followerEntity = (id: string) => {
       if (!this.targets.has(id) || party.leaderId(id) !== pcId || party.member(id)?.state !== 'following') unsupported('follower leader check requires its reviewed direct active follower')
       const entity = this.entity(id), source = this.source(id)
       if (entity.base.type !== 'Npc' || source.type !== 'Npc' || entity.base.prototype !== source.prototype) unsupported('follower leader Source identity differs')
+      return {entity,source}
+    }
+    const noFollowerSpellEffects = (id: string) => {
+      const {entity,source} = followerEntity(id)
+      if (originalSocialInt(source, 'SPELL_FLAGS') !== 0 || entity.spell?.flags && [...entity.spell.flags].length) unsupported('follower leader spell/controller effects require a reviewed provider')
+    }
+    const followerAdmission = protect((id: string): PartyAdmissionCode => {
+      noFollowerSpellEffects(id)
+      return checkPartyAdmission({...this.admission(id,party,reaction,script),leaderId:pcId,
+        existingLeader:{id:pcId,pcLeaderId:party.pcLeaderId(id)},forcedFollower:!!(this.#readFlags(id,script).npcFlags&0x400),
+        countedFollowers:party.countedFollowers(pcId),ignoreCapacity:true})
+    })
+    const followerDeparture = protect((id: string): boolean => {
+      noFollowerSpellEffects(id)
+      const failure=operateParty({kind:'depart',npcId:id,facts:{leaderExtraordinaryCharisma:this.pcStats(script)[7]!>=20,resolvedMindControl:false}})
+      if (failure?.code === 'PARTY_LOYALTY') return false
+      if (failure) unsupported(failure.message)
+      return true
+    })
+    const followerLeader = protect((id: string): OriginalFollowerWarning => {
+      followerEntity(id)
       const currentFlags = this.#readFlags(id, script), row = flags.find(row => row.id === id)!
       return stageOriginalFollowerLeaderCheck({
         leaderId: pcId, critterFlags2: () => currentFlags.critterFlags2,
         setCritterFlags2: value => { row.critterFlags2 = value },
         mindControlled: () => {
-          if (originalSocialInt(source, 'SPELL_FLAGS') !== 0 || entity.spell?.flags && [...entity.spell.flags].length) unsupported('follower leader spell/controller effects require a reviewed provider')
+          noFollowerSpellEffects(id)
           return false
         },
         mindControllerId: () => unsupported('follower leader controller is not admitted'),
@@ -1789,7 +1841,7 @@ export default class OriginalConversationState implements OriginalConversationWo
         persuasionTraining: () => campaign?.skillTraining(pcId, 11, script) ?? originalSourcePersuasionTraining(this.validatePlayer()),
         forcedFollower: () => !!(this.#readFlags(id, script).npcFlags & 0x400),
         packet: () => {
-          const values = this.options.catalog.aiPackets.rows.find(packet => packet.id === originalSocialInt(source, 'NPC_AI_DATA'))?.values
+          const values = this.options.catalog.aiPackets.rows.find(packet => packet.id === originalSocialInt(this.source(id), 'NPC_AI_DATA'))?.values
           if (!values || values.length !== 17) unsupported('follower leader requires its actual AI packet')
           return {reactionThreshold: values[5]!, tooGoodTolerance: values[6]!, tooBadTolerance: values[7]!}
         },
@@ -1820,13 +1872,14 @@ export default class OriginalConversationState implements OriginalConversationWo
       seal: () => { if (automatic) seal() } }
     // Retain the defining protected closures before the legacy pending object
     // is published through its ambient WeakMap API.
-    equipmentApply(equipmentWeakSet,this.#nativeAgendaReads,[script,equipmentFreeze({pending,interlocutor:nativeInterlocutor,reaction:nativeReaction,met:nativeMet,followerLeader})])
+    equipmentApply(equipmentWeakSet,this.#nativeAgendaReads,[script,equipmentFreeze({pending,interlocutor:nativeInterlocutor,reaction:nativeReaction,met:nativeMet,followerLeader,followerAdmission,followerDeparture})])
     this.pendingSocial.set(script,pending);socialPlanningWeakSet.call(this.#planningPending,script,{entry:pending,party})
     return api
   }
 }
 
 const socialPlanningCapture=OriginalConversationState.prototype.capturePlanningLeader,socialPlanningRead=OriginalConversationState.prototype.readPlanningLeader,socialPlanningDispose=OriginalConversationState.prototype.disposePlanningLeader
+const socialFollowerReads=(OriginalConversationState.prototype as unknown as {followerReads(draft:ScriptTransactionDraft):NativeAgendaReads}).followerReads
 export function captureOriginalSocialPlanningLeader(owner:OriginalConversationState,bindings:OriginalSocialPlanningLeaderBindings,draft:ScriptTransactionDraft,id:string):OriginalSocialPlanningLeader{return socialPlanningCapture.call(owner,bindings,draft,id)}
 export function readOriginalSocialPlanningLeader(owner:OriginalConversationState,cap:OriginalSocialPlanningLeader,draft:ScriptTransactionDraft,rewound=false):PartyPlanningLeaderValues{return socialPlanningRead.call(owner,cap,draft,rewound)}
 export function assertOriginalSocialPlanningLeader(owner:OriginalConversationState,cap:OriginalSocialPlanningLeader,draft:ScriptTransactionDraft,rewound=false):void{socialPlanningRead.call(owner,cap,draft,rewound)}

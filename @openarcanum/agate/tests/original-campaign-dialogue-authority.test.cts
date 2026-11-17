@@ -515,3 +515,43 @@ test('a cleared leader warning cannot leak across worlds or consume markers from
   assert.throws(()=>left.world.stageFollowerLeaderCheck(left.id,expired!),/draft|expired|inactive/i)
   assert.deepEqual(left.world.snapshot(),before)
 })
+test('nested party operations expose forced and wait flags immediately to native follower checks',()=>{
+  const f=fixture([npc(1),pc(2)],true,true,undefined,true)
+  const tx=f.direct((social,script)=>{
+    social.effect(f.id,{kind:'join',ignoreCapacity:true,successLine:2,diagnostic:alignmentDiagnostic})
+    assert.equal(f.world.readFlags(f.id,script).npcFlags&0x400,0x400)
+    social.effect(f.id,{kind:'reaction-delta',delta:-100,diagnostic:alignmentDiagnostic})
+    assert.equal(f.world.readFollowerAdmission(f.id,script),0,'forced prefix bypasses low reaction')
+    assert.equal(f.world.stageFollowerLeaderCheck(f.id,script),0,'forced prefix bypasses warning after marker consumption')
+    social.effect(f.id,{kind:'wait',diagnostic:alignmentDiagnostic})
+    assert.equal(f.world.readFlags(f.id,script).npcFlags&0x408,8,'waiting removes the forced flag')
+    social.effect(f.id,{kind:'dismiss',diagnostic:alignmentDiagnostic})
+    assert.equal(f.world.readFlags(f.id,script).npcFlags&0x408,0)
+  })
+  tx.commit();tx.flushEffects();assert.equal(f.world.leaderId(f.id),null)
+})
+test('source voluntary departure shares pending reaction party flags and rollback without a timeout penalty',()=>{
+  const f=joinedAlignmentFixture(),capture=()=>({social:f.world.snapshot(),scripts:f.engine.snapshot(),campaign:f.campaign.snapshot(),progression:structuredClone(f.progression.state)})
+  const mark=f.direct((social)=>{social.effect(f.id,{kind:'reaction-delta',delta:-40,diagnostic:alignmentDiagnostic})});mark.commit();mark.flushEffects()
+  const before=capture(),prepare=(fault=false)=>f.direct((social,script)=>{
+    const reaction=social.facts(f.id,0).reaction
+    assert.equal(f.world.readFollowerAdmission(f.id,script),3)
+    assert.equal(f.world.stageFollowerDeparture(f.id,script),true)
+    assert.equal(social.leaderId(f.id),null);assert.equal(social.isJilted(f.id),true)
+    assert.equal(f.world.readFlags(f.id,script).npcFlags&0x428,0x20)
+    assert.equal(social.facts(f.id,0).reaction,reaction,'no waiting-timeout reaction adjustment')
+    if(fault)script.enlist({apply(){throw Error('owned late departure apply')},rollback(){}})
+  })
+  const undo=prepare();undo.commit();assert.equal(f.world.isJilted(f.id),true);undo.preflightRollback();undo.rollback();assert.deepEqual(capture(),before)
+  const fail=prepare(true);assert.throws(()=>fail.commit(),/owned late departure apply/);assert.deepEqual(capture(),before)
+  const tx=prepare();tx.commit();tx.flushEffects();assert.equal(f.world.leaderId(f.id),null);assert.equal(f.speaker.npc!.flags.has('Jilted'),true)
+})
+test('follower admission and departure reject foreign and expired drafts and pending dismissal',()=>{
+  const f=joinedAlignmentFixture(),foreign=joinedAlignmentFixture(),before=f.world.snapshot()
+  for(const method of ['readFollowerAdmission','stageFollowerDeparture']as const){
+    assert.throws(()=>foreign.engine.prepareDraft(d=>{f.world[method](f.id,d)}),/draft|engine/i)
+    assert.throws(()=>f.engine.prepareDraft(d=>{f.world[method](f.untargetedId,d)}),/reviewed direct active follower/)
+    assert.throws(()=>f.direct((social,d)=>{social.effect(f.id,{kind:'dismiss',diagnostic:alignmentDiagnostic});f.world[method](f.id,d)}),/reviewed direct active follower/)
+  }
+  assert.deepEqual(f.world.snapshot(),before)
+})

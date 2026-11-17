@@ -14,6 +14,16 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-17
 
+- Implement the native follower noncombat branch with wait/main-goal gates,
+  ignored-capacity admission, refused-departure continuation and distinct
+  warning/departure callbacks. Add transactional Source admission and voluntary
+  departure, keeping Jilted separate from the waiting-timeout reaction penalty.
+  Nested party operations now expose membership flags immediately. Rules189
+  changes content identity; saved formats retain their versions. Fresh Ghidra
+  evidence confirms the existing near-goal wait, including true/false row
+  ordering; automatic event10 and speech integration remain open. See
+  [follower loyalty](docs/ORIGINAL_FOLLOWER_LOYALTY.md).
+
 - Implement the original follower leader-warning primitive with native lazy
   bypasses, reaction/alignment thresholds and marker consumption. Make negative
   reaction markers immediately visible in shared transactions and preserve

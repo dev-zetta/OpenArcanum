@@ -73,6 +73,31 @@ function join(party: PartyMembership, id = 'npc-a', leader = 'pc-a', social = fa
 function member(state: PartySnapshot, id = 'npc-a') { return state.members.find(row => row.id === id)! }
 function followers(state: PartySnapshot, id = 'pc-a') { return state.leaders.find(row => row.id === id)!.followers }
 
+test('voluntary native departure detaches and marks Jilted without a waiting-timeout reaction effect',()=>{
+  const party=new Membership(actors);join(party);join(party,'npc-b');const before=party.snapshot(),draft=party.draft()
+  assert.equal(draft.operate({kind:'depart',npcId:'npc-a',facts:{leaderExtraordinaryCharisma:false,resolvedMindControl:false}}),null)
+  assert.equal(draft.leaderId('npc-a'),null);assert.equal(draft.isJilted('npc-a'),true)
+  assert.deepEqual(draft.activeFollowers('pc-a'),['npc-b']);assert.deepEqual(draft.effects,[])
+  const tx=draft.prepare();tx.apply();assert.equal(party.isJilted('npc-a'),true)
+  tx.rollback();assert.deepEqual(party.snapshot(),before)
+})
+test('voluntary departure preserves membership on Charisma or resolved-controller refusal and can retry',()=>{
+  for(const facts of [{leaderExtraordinaryCharisma:true,resolvedMindControl:false},{leaderExtraordinaryCharisma:false,resolvedMindControl:true}]){
+    const party=new Membership(actors);join(party);const before=party.snapshot(),draft=party.draft()
+    assert.equal(draft.operate({kind:'depart',npcId:'npc-a',facts})?.code,'PARTY_LOYALTY')
+    assert.deepEqual(draft.snapshot(),before);assert.deepEqual(draft.effects,[])
+    assert.equal(draft.operate({kind:'depart',npcId:'npc-a',facts:{leaderExtraordinaryCharisma:false,resolvedMindControl:false}}),null)
+    const tx=draft.prepare();tx.apply();assert.equal(party.leaderId('npc-a'),null)
+  }
+})
+test('native departure clears forced ownership and preserves other parties and checkpoint identity',()=>{
+  const party=new Membership(actors),joined=ready(party.prepareBatch([{kind:'join',npcId:'npc-a',leaderId:'pc-a',mode:'force'},{kind:'join',npcId:'npc-b',leaderId:'pc-b',mode:'force'}]));joined.apply()
+  const draft=party.draft();draft.operate({kind:'depart',npcId:'npc-a',facts:{leaderExtraordinaryCharisma:false,resolvedMindControl:false}})
+  const tx=draft.prepare();tx.apply();const saved=party.snapshot(),other=member(saved,'npc-b')
+  assert.equal(member(saved).forcedFollower,false);assert.equal(other.leaderId,'pc-b');assert.equal(other.forcedFollower,true)
+  const fresh=new Membership(actors);fresh.prepareRestore(saved).apply();assert.deepEqual(fresh.snapshot(),saved)
+})
+
 test('admission preserves original refusal codes, order and exact comparison equality', () => {
   assert.equal(checkAdmission(admission()), 0, 'Sogg level2 is below level1+2')
   assert.equal(checkAdmission(admission({ reaction: 15 })), 3, 'reaction equality rejects')

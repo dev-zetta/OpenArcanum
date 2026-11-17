@@ -138,6 +138,9 @@ export type PartyOperation =
   | { readonly kind: 'wait'; readonly npcId: string; readonly facts: PartyWaitFacts }
   | { readonly kind: 'dismiss'; readonly npcId: string; readonly force: true; readonly facts?: never }
   | { readonly kind: 'dismiss'; readonly npcId: string; readonly force: false; readonly facts: PartyDismissFacts }
+  /** Voluntary native noncombat departure sets Jilted without the waiting
+   * timeout's reaction penalty. The caller owns admission and animation gates. */
+  | { readonly kind: 'depart'; readonly npcId: string; readonly facts: PartyDismissFacts }
   | { readonly kind: 'jilt'; readonly npcId: string; readonly facts: PartyJiltFacts }
 export interface PartyReactionEffect { readonly kind: 'reaction'; readonly npcId: string; readonly leaderId: string; readonly delta: number }
 export interface PreparedPartyTransition extends Transaction {
@@ -398,12 +401,15 @@ export default class PartyMembership {
       if (deadline !== null && !gameTime(deadline)) invalid('wait deadline')
       this.detach(draft, member)
       member.leaderId = leaderId; member.state = 'waiting'; member.waitDeadlineGameMs = deadline
-    } else if (operation.kind === 'dismiss') {
-      if (typeof operation.force !== 'boolean') invalid('dismiss mode')
-      if (!operation.force && (!operation.facts || typeof operation.facts.leaderExtraordinaryCharisma !== 'boolean' || typeof operation.facts.resolvedMindControl !== 'boolean')) invalid('dismiss facts')
-      if (member.leaderId === null) return null
-      if (!operation.force && (operation.facts.leaderExtraordinaryCharisma || operation.facts.resolvedMindControl)) return failure('PARTY_LOYALTY', 'The NPC cannot voluntarily leave this leader')
-      this.detach(draft, member)
+    } else if (operation.kind === 'dismiss' || operation.kind === 'depart') {
+      const force = operation.kind === 'dismiss' && operation.force
+      if (typeof force !== 'boolean') invalid('dismiss mode')
+      if (!force && (!operation.facts || typeof operation.facts.leaderExtraordinaryCharisma !== 'boolean' || typeof operation.facts.resolvedMindControl !== 'boolean')) invalid('dismiss facts')
+      if (member.leaderId !== null) {
+        if (!force && (operation.facts!.leaderExtraordinaryCharisma || operation.facts!.resolvedMindControl)) return failure('PARTY_LOYALTY', 'The NPC cannot voluntarily leave this leader')
+        this.detach(draft, member)
+      }
+      if (operation.kind === 'depart') member.jilted = true
     } else if (operation.kind === 'jilt') {
       const facts = operation.facts
       if (!gameTime(facts.nowGameMs) || !i32(facts.leaderCharisma) || !i32(facts.racialCharismaMaximum)) invalid('jilt facts')

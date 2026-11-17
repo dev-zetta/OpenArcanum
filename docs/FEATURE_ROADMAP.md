@@ -4,8 +4,11 @@ The [original follower leader-warning primitive](ORIGINAL_FOLLOWER_LOYALTY.md)
 now consumes pending reaction/alignment markers in the shared authority
 transaction using native thresholds and bypass order. Negative reaction
 flags are visible immediately and are not resurrected after consumption.
+The native follower branch now preserves Follow/main-goal ordering and
+distinguishes warning from voluntary departure; Source admission/departure
+services share pending membership and apply no waiting-timeout penalty.
 Automatic noncombat scheduling, companion departures and warning presentation
-remain open; a direct primitive replay does not qualify those behaviors.
+through that scheduler remain open; direct phase replays do not qualify those behaviors.
 
 [Original quest alignment rewards](ORIGINAL_CAMPAIGN.md#quest-alignment-rewards-2026-11-17)
 now bind nonzero source adjustments to canonical campaign state and direct

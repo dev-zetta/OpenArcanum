@@ -1,6 +1,7 @@
 # Original follower loyalty
 
-The native leader-warning check is implemented as a transaction primitive.
+The native leader-warning check, follower noncombat branch and Source
+admission/departure services are implemented as transaction components.
 Automatic NPC warning/departure scheduling and its text/audio presentation
 remain unfinished. Calling this primitive in a test does not establish a
 playable companion complaint or departure.
@@ -46,11 +47,37 @@ consumed effects. Positive adjustments do not re-arm the marker. Failed
 preparation, late application failures and committed undo restore the flags
 and all associated state.
 
-Rules **188** updates development content identity. World schema89,
+Rules **189** updates development content identity. World schema89,
 Native25, campaign2 and protocol48 retain their formats. Older content
 identities reject; development save migration is not provided.
 
 ## Native caller still to integrate
+
+`OriginalFollowerNoncombat.runOriginalFollowerNoncombat` now implements the
+follower branch's port order, including the wait and post-Follow main-goal
+gates, ignored-capacity admission, refused-disband warning continuation, fresh
+flag writes and distinct departure/warning presentation callbacks. It captures
+`CheckLeader` before Follow, as the executable does; a later newly set bit does
+not make that invocation enter the warning branch. A null float callback
+avoids active/text/RNG reads, and inactive actors suppress presentation after
+the state change. The enclosing owner must supply genuine current ports and
+the common transaction. This component does not install a server tick callback.
+
+`OriginalConversationState.readFollowerAdmission` reads the actual pending
+direct follower with capacity ignored. `stageFollowerDeparture` performs the
+voluntary membership transition and marks Jilted. Extraordinary Charisma can
+refuse it without poisoning the draft. Unreviewed spell/controller effects
+remain unsupported. Neither method supplies animation eligibility or emits
+speech. The new Party `depart` operation is separate from waiting expiry and
+generates no reaction penalty.
+
+Successful join, unwait, wait and dismiss operations now publish their
+membership bits into the pending flag candidate immediately. This matters
+when a forced join is followed by a native warning check in the same script:
+the check must see ForcedFollower and bypass its social thresholds. Waiting
+then removes ForcedFollower and sets WaitHere before any later nested read.
+Sealing still reconciles the final membership image; preparation and committed
+undo preserve the existing shared transaction.
 
 The fresh original executable export of `004AC380` establishes this order:
 combat deactivation; wait-here gate; follow-goal request; `00423300` main-goal
@@ -71,6 +98,25 @@ speaking gate, and generic resolution at `00418780` tries the NPC override
 before gender-specific MES and saved RNG selection. Scheduling, departure
 effects, speaking eligibility, text overrides, audio and presentation need a
 joint implementation and their own witnessed behavior.
+
+## Main-goal and timing verification
+
+The original Follow header at `005A85D0` has a zero DWORD at offset8, so
+`00423300` considers that slot a main goal even while the follower is near.
+The retained Near-wait phase is intentional. The fifth row calls `00433270`;
+its original executable requests four action points, whereas the inspected
+community C version requests two. `004B7CD0` returns true outside turn-based
+combat, and the animation driver `00423560` selects the row's **true** branch:
+`0x10000000` with a100ms delay, restarting the goal. Its false branch is
+`0x90000000`, terminating the slot. Callback observer `00423550` is a return-only
+stub and does not invert the result. The initial suspicion that real-time
+near goals should finish was rejected by this instruction/table evidence;
+the existing follower movement behavior is preserved.
+
+Fresh exports also cover event10 processing (`004AD200`), its delay helper
+(`004AD5D0`) and proximity gate (`004AD420`). Hook/default-AI processing,
+near/far behavior and saved recurrence must be connected together. Existing
+hybrid think intervals alone do not reproduce that scheduler.
 
 ## Evidence and limits (2026-11-17)
 
@@ -100,3 +146,14 @@ from the saved marked state; same-server restore, pause, one resumed async
 simulation frame and teardown are checked. No actor, AI packet, original quest
 definition or position is replaced. These are trusted host intentions, not
 original quest dialogue, automatic AI, Wine, renderer or audio acceptance.
+
+The subsequent opt-in `authority-source-follower-noncombat.test.cts` starts
+from actual reaction33 and verifies that following remains permitted. A
+further authored −20 adjustment makes reaction13, and actual ignored-capacity
+admission refuses with identity3. Voluntary departure removes the direct
+leader and AI binding and sets the real instance's Jilted flag, preserving
+reaction13 without an additional timeout penalty. Original directional/check
+markers survive the departure branch. Source rollback, all54 sections,
+same/fresh restore, pause and resumed-frame checks cover these lower services;
+the harness supplies no fabricated Follow/main-goal decision. Automatic
+event10 integration and visible departure/warning dialogue remain open.
