@@ -665,3 +665,40 @@ real conversation replay exposed its missing client allowlist entry before
 joining; the transport regression retains public-roster, detached-data and
 profile-timeline validation. Older hybrid-AI integration fixtures now send the
 current protocol and check schema89/current rules rather than obsolete values.
+
+## Independent Source player interruption and turning, 2026-11-17
+
+The Source player now has dialogue interruption and goal53 request owners
+independent of a Native combat pair. The actual Server/World tuple, controlled
+PC motion/content, real current-map speaker and current Script draft remain
+mandatory. Original424070(3,0,1),441B20 and433440 use their existing verified
+kernels. The Native entry points retain their original role checks and share
+the actual player execution; no synthetic defender or input pair is created.
+
+Facing queues the real common scheduler goal and rotates through the retained
+PC motion/current-AID writer on production events. It never writes a target
+pose immediately. Standing body, artwork and direction remain owned by that
+writer. The standalone path requires centered idle locomotion; interruption
+of the older standalone walking service still needs its actual cleanup owner.
+Unimplemented animation lanes continue to fault rather than lose work. These
+actor operations do not open a conversation or replace the remaining567460
+opening, hostility, concealment and presentation lifecycle.
+
+An active standalone turn uses version2 of the existing coordinated PC motion
+payload, alongside the original common scheduler checkpoint. Idle payloads
+retain version1. The parser retains canonical goal53 initialization, direction,
+self, state, notification bytes, physical timing and exactly one due event.
+Only complete event boundaries are saved. The real outer Source restore
+generation authenticates the controlled PC and candidate Reference allocation;
+its child reconstructs runtime pins and joins the actual restored common cell.
+Apply, undo, publication and quiescent registry renewal retain the genuine
+allocation leases. Numeric saved handles never select an actor factory.
+
+Rules200 identifies this behavior; outer schema89 and protocol49 remain
+unchanged. Older rules/content identities are rejected as usual. The opt-in
+`pc-dialogue` replay checks actual queued turns with no Native combat image,
+full-state rollback, cancellation, pause, same-world and fresh-process restore,
+mid-turn restoration and event-driven completion. Its hostile images check
+direction, identity, notification and scheduler disagreements. This remains
+headless execution evidence, not rendered dialogue, speech audio, Wine parity
+or full independent public Source Talk.

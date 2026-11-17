@@ -121,6 +121,78 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
   const engine=server.scripts.engine,social=server.originalSocial,
    diagnostic={dialogueId:1,sourceEntry:'owned/follower-runtime.dlg',sourceProfile:'owned-follower-runtime',sourceSha256:'a'.repeat(64),recordId:1,source:{offset:0,line:1,column:1},fieldIndex:6,fieldOffset:0},
    changeReaction=(delta:number)=>commit(engine.prepareHostDraft((d:any)=>social.draft(server.player,d).effect(sogg.sourcePath,{kind:'reaction-delta',delta,diagnostic})))
+  if(option('MODE')==='pc-dialogue'){
+   assert.equal(nativePc,true);assert.equal(option('STANDING'),'1');assert.equal(server.options.nativeCombat,undefined)
+   const world=server.sourceSpellWorld,pc=server.player,digest=()=>sections(server.createCheckpoint()),
+    turns=()=>world.animationSchedulerView().cells.filter((row:any)=>row.lane==='pc-turn'&&row.subject===pc.sourcePath),
+    word=()=>world.pcMotionCheckpointSnapshot().currentAid.currentAid,
+    interrupt=(d:any)=>api.prepareAuthoritySourceDialoguePlayerInterruption(world,server,pc,sogg,d)
+   let active:any
+   if(option('INPUT')){active=server.createCheckpoint();assert.equal(active.originalPcMotion.version,2);assert.equal(active.originalPcMotion.turns.length,1)}
+   else{
+    const start=digest(),beforeWord=word();let traps=0
+    const foreign=new Proxy({}, {get(){traps++;throw Error('foreign PC dialogue input')},getPrototypeOf(){traps++;throw Error('foreign PC dialogue prototype')}})
+    for(const args of [[foreign,server,pc,sogg],[world,foreign,pc,sogg],[world,server,foreign,sogg],[world,server,pc,foreign]])assert.throws(()=>engine.prepareHostDraft((d:any)=>api.requestAuthoritySourceDialoguePlayerTurn(...args,d)))
+    assert.equal(traps,0);await job();assert.deepEqual(digest(),start);report.foreignPlayerInputsRejected=true
+    const location=api.readOriginalSourceActorState(server.resources,pc).location,resourceIds=new Set(server.getSnapshot().resources.actors.map((r:any)=>r.id)),
+     speakers=[sogg,...[...server.world.entityManager.entities.values()].filter((a:any)=>a.base.type==='Npc'&&resourceIds.has(a.sourcePath)&&[17106,17190,17139,17208,17092].includes(a.base.prototype))],
+     choices=speakers.map((speaker:any)=>{const direction=api.originalSpellRotationBetween(location,api.readOriginalSourceActorState(server.resources,speaker).location),delta=(direction-(beforeWord>>>11&7)+8)%8;return {speaker,direction,distance:Math.min(delta,8-delta)}}).sort((a:any,b:any)=>b.distance-a.distance),choice=choices[0]
+    assert.ok(choice&&choice.distance>=2,'real NPC with a nontrivial PC-facing direction required')
+    const request=(d:any)=>{assert.equal(interrupt(d),1);const result=api.requestAuthoritySourceDialoguePlayerTurn(world,server,pc,choice.speaker,d);assert.equal(result.registered,true);assert.equal(result.direction,choice.direction)}
+    const undo=engine.prepareHostDraft(request);pending=undo;undo.commit();undo.rollback();pending=null;await job();assert.deepEqual(digest(),start);report.playerTurnCommittedUndo=Object.keys(start).length
+    const fault=engine.prepareHostDraft((d:any)=>{request(d);d.enlist({apply(){throw Error('owned PC dialogue late fault')},rollback(){}})})
+    pending=fault;assert.throws(()=>fault.commit(),/owned PC dialogue late fault/);pending=null;await job();assert.deepEqual(digest(),start);report.playerTurnLateFault=Object.keys(start).length
+    commit(engine.prepareHostDraft(request));await job();assert.equal(turns().length,1);assert.equal(word(),beforeWord);report.queuedWithoutPoseWrite=true
+    active=server.createCheckpoint();assert.equal(active.originalNativeCombat,null);assert.equal(active.originalPcMotion.version,2);assert.equal(active.originalPcMotion.turns.length,1)
+    if(option('OUTPUT'))fs.writeFileSync(option('OUTPUT')!,JSON.stringify(active)+'\n',{flag:'wx'})
+    const activeDigest=digest()
+    for(const mutate of [
+     (s:any)=>s.originalPcMotion.turns[0].initialData.knownWords[30]=8,
+     (s:any)=>s.originalPcMotion.turns[0].state.frames[0].turnDirection^=1,
+     (s:any)=>s.originalPcMotion.turns[0].cell.subject=sogg.sourcePath,
+     (s:any)=>s.originalPcMotion.turns[0].state.dueNative++,
+     (s:any)=>s.originalPcMotion.turns[0].notifications[0].knownBytes[0]^=1,
+     (s:any)=>s.originalPcMotion.turns=[],
+     (s:any)=>s.originalAnimationScheduler.cells.find((c:any)=>c.lane==='pc-turn').generation++,
+    ]){const invalid=JSON.parse(JSON.stringify(active));mutate(invalid);assert.throws(()=>{const prepared=server.validateCheckpoint(invalid);try{server.applyCheckpoint(prepared)}finally{prepared.discard?.()}});await job();assert.deepEqual(digest(),activeDigest)}
+    report.invalidPlayerTurns=7
+    const renew=(undo:boolean)=>{
+     const registration=server.world.entityManager.prepareStagedEntities([]),universe=server.captureReferenceUniverse({registration})
+     let receipt:any,installed=false,delegated=false
+     try{
+      const registry=registration.entityRegistry,references=server.liveReferences.prepareUniverse(registry,universe,registration);delegated=true
+      try{receipt=server.prepareReferenceWorldCommit(references,registry,{registration,...(server.spatialJournal?{links:server.spatialJournal.prepare([],{allocations:references.allocations,registry})}:{})})}catch(e){references.discard();throw e}
+      registration.preflight();receipt.preflightApply();registration.apply();installed=true;receipt.apply()
+      if(undo){receipt.preflightRollback();receipt.rollback();registration.rollback();installed=false;receipt.discard()}
+      else{receipt.publish();registration.publish();receipt.discard();installed=false}
+     }finally{if(installed){receipt?.rollback();registration.rollback();receipt?.discard()}if(!delegated)universe.dispose()}
+    }
+    renew(true);await job();assert.deepEqual(digest(),activeDigest);report.playerRegistryUndo=Object.keys(activeDigest).length
+    const retained=world.pcMotionCheckpointSnapshot(),coreBefore=world.animationSchedulerView();renew(false);await job()
+    const lightImage=server.objectLights.snapshot()
+    report.registryLightReferences=[pc,sogg,...[...server.world.entityManager.entities.values()].filter((e:any)=>e.base.type==='Npc'&&e.base.prototype===17190)].map((actor:any)=>{const h=server.liveReferences.handleFor(actor),r=h&&server.liveReferences.allocationRow(h),light=lightImage.owners.find((x:any)=>x.sourcePath===actor.sourcePath);return {id:actor.sourcePath,current:r?{key:r.row.key,incarnation:r.row.incarnation}:null,light:light?{key:light.referenceKey,incarnation:light.referenceIncarnation}:null}})
+    assert.deepEqual(world.pcMotionCheckpointSnapshot(),retained);assert.deepEqual(world.animationSchedulerView(),coreBefore);report.playerRegistryRenewed=true
+    const field=Object.getOwnPropertyDescriptor(server,'prepareReferenceWorldCommit'),delegate=server.prepareReferenceWorldCommit
+    try{
+     Object.defineProperty(server,'prepareReferenceWorldCommit',{configurable:true,value:function(...args:any[]){const actual=Reflect.apply(delegate,this,args) as any;return Object.freeze({...actual,apply(){actual.apply();throw Error('owned PC turn restore late fault')}})}})
+     const prepared=server.validateCheckpoint(active);assert.throws(()=>server.applyCheckpoint(prepared),(e:any)=>{const messages:string[]=[];for(let v=e,n=0;v&&n<5;v=v.cause,n++)messages.push(String(v.message));report.playerRestoreLateFaultCauses=messages;return e.code==='CHECKPOINT_INVALID'&&messages.includes('owned PC turn restore late fault')})
+    }finally{if(field)Object.defineProperty(server,'prepareReferenceWorldCommit',field);else Reflect.deleteProperty(server,'prepareReferenceWorldCommit')}
+    await job();assert.deepEqual(digest(),activeDigest);report.playerRestoreLateFaultRollback=Object.keys(activeDigest).length
+    const undoCancel=engine.prepareHostDraft((d:any)=>assert.equal(interrupt(d),1));pending=undoCancel;undoCancel.commit();undoCancel.rollback();pending=null;await job();assert.deepEqual(digest(),activeDigest);report.playerInterruptionUndo=Object.keys(activeDigest).length
+    commit(engine.prepareHostDraft((d:any)=>assert.equal(interrupt(d),1)));await job();assert.equal(turns().length,0);report.playerTurnInterrupted=true
+    server.applyCheckpoint(server.validateCheckpoint(active));await job();assert.deepEqual(digest(),activeDigest);report.playerTurnRestore=true
+   }
+   const desired=active.originalPcMotion.turns[0].initialData.knownWords[30],beforeClock=world.animationSchedulerView().clockNative
+   await pump();assert.equal(world.animationSchedulerView().clockNative,beforeClock);assert.equal(turns().length,1);report.pausedPlayerTurn=true
+   await command('resume');now=Math.max(now,server.scriptTickAt+1);await server.advanceSimulationAsync(now);await job();server.assertHealthyWorld();await command('pause')
+   assert.equal(turns().length,1);const middle=server.createCheckpoint(),middleDigest=digest()
+   server.applyCheckpoint(server.validateCheckpoint(middle));await job();assert.deepEqual(digest(),middleDigest);report.midTurnRestore=true
+   await command('resume');for(let n=0;turns().length&&n<16;n++)await pump();await command('pause')
+   assert.equal(turns().length,0);assert.equal(word()>>>11&7,desired);assert.equal(world.pcMotionCheckpointSnapshot().version,1);assert.equal(server.originalConversations.active,null)
+   report.playerTurnCompleted=true;report.finalDirection=desired;report.sections=Object.keys(digest()).length
+   if(option('FINAL'))fs.writeFileSync(option('FINAL')!,JSON.stringify(server.createCheckpoint())+'\n',{flag:'wx'})
+   report.completed=true;return
+  }
   if(option('MODE')==='admission'){
    assert.equal(nativePc,true);assert.equal(option('STANDING'),'1');assert.equal(server.options.nativeCombat,undefined)
    const world=server.sourceSpellWorld,pc=server.player,digest=()=>sections(server.createCheckpoint()),
@@ -467,6 +539,6 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
   if(option('FINAL')){fs.writeFileSync(option('FINAL')!,JSON.stringify(server.createCheckpoint())+'\n',{flag:'wx'});report.finalOutputSha256=crypto.createHash('sha256').update(fs.readFileSync(option('FINAL')!)).digest('hex')}
   assert.equal(latest.version,api.AUTHORITY_PROTOCOL_VERSION)
   assert.deepEqual(report.diagnostics,[]);report.completed=true
- }catch(e:any){report.error={message:String(e?.message),stack:String(e?.stack),causes:e?.errors?.map((v:any)=>String(v?.message))};throw e}
+ }catch(e:any){const errors=(v:any,depth=0):any=>v&&depth<6?{message:String(v.message),stack:String(v.stack).slice(0,2000),cause:errors(v.cause,depth+1),errors:v.errors?.slice(0,8).map((x:any)=>errors(x,depth+1))}:undefined;report.error=errors(e);report.worldFault=errors(server?.worldFault);throw e}
  finally{try{pending?.rollback();socket?.disconnect();if(server){await server.stop();assert.equal(server.world.entityManager.entities.size,0);assert.equal(server.timer,null)}report.teardown=true}finally{if(option('REPORT'))fs.writeFileSync(option('REPORT')!,JSON.stringify(report,null,2)+'\n',{flag:'wx'})}}
 })

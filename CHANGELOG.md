@@ -14,6 +14,13 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-17
 
+- Add independent Source player dialogue interruption and queued facing through
+  the real player motion owner. Save active turns in a versioned PC payload
+  joined to actual References and common scheduler cells; retain rollback,
+  pause and restore behavior without creating a combat participant. Rules200
+  identifies the change. Full Source conversation opening remains unfinished.
+  See [Source player turns](docs/ORIGINAL_DIALOGUE_AND_PARTY.md#independent-source-player-interruption-and-turning-2026-11-17).
+
 - Execute original NPC dialogue admission through an independent Source owner.
   Read pending Social flags and genuine actor/scheduler inputs, interrupt
   enrolled goal53 turns transactionally, and preserve pending Follow requests
