@@ -52,7 +52,7 @@ consumed effects. Positive adjustments do not re-arm the marker. Failed
 preparation, late application failures and committed undo restore the flags
 and all associated state.
 
-Rules **190** updates development content identity. Enrolled AI maps now use
+Rules **191** updates development content identity. Enrolled AI maps use
 version7, including their saved follower timers. World schema89, Native25,
 campaign2 and protocol48 retain their formats. Older content
 identities reject; development save migration is not provided.
@@ -171,6 +171,56 @@ for this currently unwired text kernel.
 Private research: `local-data/research/2026-11-17-follower-speech/primary1/`.
 Verification receipts use the prefix
 `local-data/test-results/2026-11-17-follower-speech-`.
+
+## Shared physical speech prelude (2026-11-17)
+
+`OriginalSpeechFacing.stageOriginalSpeechFacing` now supplies the control flow
+from `00568540` to both existing authority hosts. A null listener skips every
+actor read. Otherwise death is read before the main-goal query; either a dead
+speaker or a header+8-zero main goal skips facing. The reached branch performs
+priority3 interruption, samples the direction afterward, then calls the
+goal53 constructor. Native interruption and request refusal returns are ignored;
+they do not suppress the outer caller's presentation. Unsupported provider
+faults still propagate through the shared transaction. This physical prelude
+does not replace speaking admission, network delivery, text or audio.
+
+`AuthorityOriginalSpeechFacing` uses actual canonical Lukan HP for the native
+death branch instead of rejecting dead speakers before it. Its Source tuple,
+allocation, resource-prefix, pose and exclusive-writer reviews remain required.
+`AuthorityOriginalSpellWorld.prepareNativeDialogueSpeechFacing` keeps the actual
+declared Native defender/PC inputs, captured dispatchers, Source read leases and
+same transaction while using the shared flow. Neither host acquires a new actor
+role through this refactoring.
+
+Eight owned tests cover lazy branches, all directions, exact priority arguments,
+refused native results, direction sampling after interruption, synchronous
+providers and guard rollback. Constructor composition proves that scheduling53
+does not edit the pose synchronously and that repeated speech preserves its goal.
+
+The opt-in `authority-source-dialogue-speech.test.cts` now checks54 checkpoint
+sections and can run the accepted turn with
+`OPENARCANUM_SOURCE_DIALOGUE_SPEECH_RUN=1`. In the private original-data scene,
+William Radcliffe turns4→5→6→7 over seven normal25ms async server frames. His tile,
+offset and nonrotation AID bits remain fixed. A fresh server restores the active
+turn and reaches identical final values in all54 sections. A separate fresh
+completed-world restore verifies the persisted public `sourceBody.currentAid`
+and that same-direction speech has no saved-state effect. Native bodies use
+`sourceBody` rather than the alternative `sourcePose` projection.
+
+Preparation, committed undo, late failure, priority/dispatcher ownership,
+repeated speech, pause and clean teardown also pass without diagnostics. This
+is a headless Native physical-turn witness using the existing declared defender
+and the original-data module. Seven frames do not qualify full-world/campaign,
+Wine, rendered bubbles, audio or performance. Dead-speaker branch behavior is
+covered by the owned kernel checks; this scene does not kill or make a corpse
+speak. Private receipts use `local-data/test-results/2026-11-17-speech-facing-`.
+
+Rules191 changes development content identity. AI7, World89, Native25,
+campaign2 and protocol48 retain their formats. Sogg still uses the managed
+hybrid Follow pose path, and both existing facing owners reject competing AI
+writers. He needs a genuine Source ART/word handoff and saved animation ownership
+that survives departure. No NPC tuple, visual direction or main-goal result is
+substituted here; automatic follower presentation remains muted.
 
 ## Main-goal and timing verification
 

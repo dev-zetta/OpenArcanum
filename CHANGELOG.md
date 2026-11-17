@@ -14,6 +14,15 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-17
 
+- Share the original physical speech-facing prelude between the Source Lukan
+  and Native dialogue hosts. Preserve dead/main-goal skips, priority3 ordering
+  and ignored native refusal returns; remove the Lukan host's extra live-only
+  rejection. Verify a real queued NPC turn through normal frames and exact
+  active/completed checkpoint restoration. Refresh the client speech lifecycle
+  fixture to use the current protocol constant. Rules191 updates content identity;
+  follower-facing ownership and live follower speech remain open. See
+  [shared facing scope](docs/ORIGINAL_FOLLOWER_LOYALTY.md#shared-physical-speech-prelude-2026-11-17).
+
 - Implement original follower warning/departure text selection: native speaking
   admission, distinct reason ranges, lazy context ordering, NPC overrides,
   gender-specific MES and transactional RNG ports. Preserve original audio IDs

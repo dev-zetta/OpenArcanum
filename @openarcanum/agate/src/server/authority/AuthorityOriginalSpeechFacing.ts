@@ -10,6 +10,8 @@ import AuthorityResources,{readAuthorityResourceActor,type AuthorityResourceRead
 import {readAuthorityOriginalEditorSpeechFacing} from './AuthorityEditorSpellAdmissionWorld'
 import AuthorityOriginalSpellWorld,{assertAuthorityOriginalSpeechFacingWriters} from './AuthorityOriginalSpellWorld'
 import {originalSpellRotationBetween} from './OriginalSpellGeometry'
+import {stageOriginalSpeechFacing} from './OriginalSpeechFacing'
+import {originalCritterIsDead} from '../../shared/scripting/OriginalCritterConditions'
 import type {AuthorityEntity} from './AuthorityTypes'
 
 export type AuthorityOriginalSpeechFacingBindings=Pick<AuthorityOriginalSpeechFacingOwners,'manager'|'map'|'player'|'scripts'|'resources'|'references'|'social'> & Partial<Pick<AuthorityOriginalSpeechFacingOwners,'content'|'nearby'|'ground'>>
@@ -87,18 +89,16 @@ export default class AuthorityOriginalSpeechFacing {
         const activity=captureAuthorityAiActivity(o.ai,speaker),state=readAuthorityAiActivity(activity,o.ai)
         check(!state.managed&&!state.originalFollowActive&&!state.movement&&!state.pendingDoor&&!state.selection&&!state.combatTargetId&&!state.fault,'speech actor has an AI goal writer')
         const resources=readAuthorityResourceActor(o.resources,speaker)
-        check(resources.profile==='original-npc84-64'&&resources.life!=='dead'&&resources.hitPoints>0,'live canonical Source Lukan required')
+        check(resources.profile==='original-npc84-64','canonical Source Lukan required')
         check(sameResources(resources,readingForDraft.call(o.resources,speaker.sourcePath,draft)),'staged resource changes are outside the initial speech facing profile')
         const facts=readAuthorityOriginalEditorSpeechFacing(o.admission,speaker,listener)
         check(facts.speakerType===16&&facts.speakerWord>>>28===2,'native NPC current word required')
         this.#stationary(o,speaker,draft,facts.speakerLocation);this.#stationary(o,listener,draft,facts.listenerLocation)
-        const requested=originalSpellRotationBetween(facts.speakerLocation,facts.listenerLocation)
-        // 568540 skips its entire facing prelude when 423300 finds a current
-        // goal whose header word +8 is zero. Repeated speech never retargets it.
-        if(!hasHeader8Zero.call(o.world,speaker.sourcePath,draft)){
-          interruptAnimation.call(o.world,speaker.sourcePath,3,0,1,draft)
-          requestTurn.call(o.world,speaker.sourcePath,requested,draft)
-        }
+        stageOriginalSpeechFacing({guard:body=>draft.guard(body),isDead:()=>originalCritterIsDead(resources.hitPoints),
+          hasMainGoal:()=>hasHeader8Zero.call(o.world,speaker.sourcePath,draft),
+          interrupt:(_actor,priority,secondary,forced)=>interruptAnimation.call(o.world,speaker.sourcePath,priority,secondary,forced,draft),
+          rotationBetween:()=>originalSpellRotationBetween(facts.speakerLocation,facts.listenerLocation),
+          requestTurn:(_actor,requested)=>requestTurn.call(o.world,speaker.sourcePath,requested,draft)},speaker,listener)
         work={owners:o,speaker,listener,draft,activity,resources,facts};this.#open.add(work);this.#review(work)
         const retained=work,release=()=>{this.#open.delete(retained)}
         draft.enlist({preflightApply:()=>this.#review(retained),apply:()=>this.#review(retained),rollback(){},discard:release,publish:release})

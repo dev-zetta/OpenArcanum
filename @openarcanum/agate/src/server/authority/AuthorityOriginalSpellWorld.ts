@@ -36,6 +36,7 @@ import {peekAuthorityOriginalNativePcDeathAid} from './AuthorityOriginalCurrentA
 import {assertAuthoritySourceDeathSpellCleanupExcluded} from './AuthorityOriginalSpellCasting'
 import {readOriginalPcUnarmedStandArt,readOriginalPcVaultArt,readOriginalPcMovementArt} from './OriginalPcMotionContent'
 import {stepOriginalActorRotation,cleanupOriginalActorRotation,planOriginalActorRotation} from './OriginalActorRotation'
+import {stageOriginalSpeechFacing} from './OriginalSpeechFacing'
 import {patchOriginalTurnGoalDirection,patchOriginalGetUpGoalArt} from './OriginalActorGoalData'
 import {stageAuthorityOriginalPcTurnRotation} from './AuthorityOriginalPcMotion'
 import {isOriginalPcActionStack} from './OriginalPcActionStack'
@@ -1949,13 +1950,12 @@ export default class AuthorityOriginalSpellWorld {
           live();return result
         }
       try{
-        // The original reads death before asking423300 about current goals.
-        if(!originalCritterIsDead(read(speaker,scope=>scope.resources(speaker).hitPoints))&&!readAuthorityOriginalActorAnimationHeader8Zero(owner,speaker.sourcePath,draft)){
-          interruptAuthorityOriginalActorAnimation(owner,speaker.sourcePath,3,0,1,draft);live()
-          const from=read(speaker,scope=>scope.location(speaker)),to=read(listener,scope=>scope.location(listener)),requested=originalSpellRotationBetween(from,to)
-          //568540 ignores both native return values;433440 owns admission.
-          requestAuthorityOriginalActorAnimationTurn(owner,speaker.sourcePath,requested,draft);live()
-        }
+        stageOriginalSpeechFacing({guard:body=>draft.guard(body),
+          isDead:who=>originalCritterIsDead(read(who,scope=>scope.resources(who).hitPoints)),
+          hasMainGoal:()=>readAuthorityOriginalActorAnimationHeader8Zero(owner,speaker.sourcePath,draft),
+          interrupt:(_actor,priority,secondary,forced)=>{const result=interruptAuthorityOriginalActorAnimation(owner,speaker.sourcePath,priority,secondary,forced,draft);live();return result},
+          rotationBetween:(from,to)=>originalSpellRotationBetween(read(from,scope=>scope.location(from)),read(to,scope=>scope.location(to))),
+          requestTurn:(_actor,requested)=>{const result=requestAuthorityOriginalActorAnimationTurn(owner,speaker.sourcePath,requested,draft);live();return result}},speaker,listener)
         live();draft.enlist({preflightApply:review,apply(){},rollback(){}})
       }finally{this.#dialogueSpeech=false}
     })
