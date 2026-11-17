@@ -163,10 +163,9 @@ profile are separately checked.
 
 This slice requires one reviewed healthy Source Sogg, the initial map, realtime
 noncombat and the private Source PC Walk profile. Other NPC motion/defender
-rosters are not promoted to it. A party transition and a **new** facing request
-in the same draft still require a combined AI candidate; the adapter explicitly
-refuses that combination. Live warning/departure callbacks remain muted until
-that composition and presentation are connected. Source-map migration,
+rosters are not promoted to it. Party transitions and facing now compose through
+the combined candidate described below. Live warning/departure callbacks remain
+muted until their text and presentation ownership is connected. Source-map migration,
 spell/controller states and full native NPC AI still need their own ownership.
 These headless checks establish no Wine, rendered bubble or audio acceptance.
 
@@ -175,6 +174,42 @@ retaining checkpoint candidates across validation steps. It now releases those
 images and yields jobs between completed transactions and failed validations,
 never inside a transaction. The same scene passes at the same limits; failed
 receipts remain available under `local-data/test-results/2026-11-17-follower-queued-turn-*`.
+
+## Party changes and queued facing in one transaction (2026-11-17)
+
+A queued turn can now be requested in the same ScriptDraft as a Party change.
+Native callbacks that write a facing and change Party state also commit one
+final AI brain. The native tape still authenticates each rotation; a copied
+transaction, accessor array or caller-supplied direction cannot authorize it.
+The AI world candidate incorporates that authenticated idle rotation after the
+Party transition. It does not install a second stale brain after Party commits.
+
+The animation finalizer includes retained queue cells even when their word is
+unchanged, such as the initial five-unit delay. This validates the Party
+candidate against the real queued pose without treating cache adoption as a
+public word setter. Unchanged standalone cells add no AI write. Facing must
+preserve the sealed spatial movement tape, centered idle state and absence of
+main/pending goals. A competing spread request or relocation of that actor
+remains unsupported; no movement goal is silently discarded to allow speech.
+
+Actual Source Sogg checks cover waiting and new turn registration together,
+committed undo, active-turn save/load and pause. The callback rehearsal uses
+production Script/Calendar/common-clock ticks and the scheduler's actual next
+event. It dismisses Sogg in the same draft as a real native word setter, checks
+committed undo, injects a fault after the complete world applies, and retries
+successfully. Ten owner snapshots cover AI, Social/Party, Scripts, Resources,
+Calendar, native actor payloads, common scheduler, lights, Ground and runtime
+references. Live rollback uses detached owner diagnostics; full checkpoints
+remain restricted to paused, centered PC state. Normal frames finish the turn,
+and paused checkpoint restoration validates the completed result.
+
+Rules195 changes content identity without changing save or protocol formats.
+This closes the Party/facing composition gate, not the live speech milestone.
+Automatic warning/departure presentation is still muted. Next, connect the
+already reviewed original text selection and speech admission to private
+presentation, bubbles and audio using this common transaction. Initial-map,
+healthy noncombat Sogg and standing-art ownership limits remain in force.
+Headless transaction checks do not establish rendered or Wine/audio acceptance.
 
 ## Native branch and full agenda limits
 

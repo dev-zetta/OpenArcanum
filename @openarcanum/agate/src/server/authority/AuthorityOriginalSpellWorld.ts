@@ -12072,7 +12072,7 @@ export default class AuthorityOriginalSpellWorld {
     const prepared:PreparedScriptParticipant[]=[]
     try{for(const word of words){const row=this.#actorRotationEnrollments.get(word.actorId);if(row?.kind==='follower'){
       this.#followerTurnPoseClaim=Object.freeze({owner:row.owner,id:word.actorId,word:word.currentAid,draft})
-      try{prepared.push(prepareAuthorityOriginalFollowerTurnPose(row.owner,this,word.actorId,word.currentAid,draft))}finally{this.#followerTurnPoseClaim=null}
+      try{const pose=prepareAuthorityOriginalFollowerTurnPose(row.owner,this,word.actorId,word.currentAid,draft);if(pose)prepared.push(pose)}finally{this.#followerTurnPoseClaim=null}
     }}return Object.freeze(prepared)}
     catch(error){for(const row of prepared.reverse())row.discard?.();throw error}
   }

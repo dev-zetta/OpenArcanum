@@ -42,7 +42,7 @@ import StreamZip from 'node-stream-zip'
 import DoorInteractions from './DoorInteractions'
 import AuthorityCompanions from './AuthorityCompanions'
 import { COMPANION_ORDERS, type CompanionOrderName } from '../../shared/ai/Companion'
-import AuthorityAi, { captureAuthorityAiActivity, readAuthorityAiActivity, reviewItemAiRegistry, reviewContainerAiRegistry, reviewProjectileAiRegistry, reviewBloodAiRegistry, type AiRestoreMetadata, type PreparedWorldAiRestore, type ManagedNpcPlacement } from './AuthorityAi'
+import AuthorityAi, { captureAuthorityAiActivity, readAuthorityAiActivity, reviewItemAiRegistry, reviewContainerAiRegistry, reviewProjectileAiRegistry, reviewBloodAiRegistry, type AiRestoreMetadata, type PreparedWorldAiRestore, type PreparedOriginalFollowerRotation, type ManagedNpcPlacement } from './AuthorityAi'
 import { isAuthorityTileOpaque } from './AuthorityPerception'
 import {hasTileLineOfSight} from '../../shared/ai/LineOfSight'
 import {nativeCombatGoalCanYield,nativeCombatDecisionDue, chooseNativeCombatIntent, executeNativeCombatDecision, chooseNativeCombatAction, chooseNativeRetaliationIntent, executeNativeRetaliation, type NativeCombatDecisionFacts, type NativeRetaliationFacts} from '../../shared/ai/NativeCombatDecision'
@@ -479,7 +479,7 @@ interface CheckpointCandidate {blood?:PreparedBloodBirthRestore;bloodResources?:
 interface NativeCombatCheckpoint {readonly image:OriginalNativeCombatCheckpoint;readonly budget:OriginalNpcPlanningBudgetImage}
 interface NativeCombatRuntime {readonly world:AuthorityOriginalSpellWorld;readonly actor:AuthorityEntity;readonly inputs:AuthorityOriginalSourceAttackInputs;readonly native:AuthorityOriginalAttackNative;readonly motion:OriginalSourceAttackMotionContent}
 interface CheckpointCandidate { npcHealing?:PreparedAuthoritySpatialMoves; originalNpcAgenda?:PreparedAuthorityOriginalNpcAgendaRestore; townmaps?: PreparedScriptParticipant; critterTerrain: PreparedScriptParticipant; sectorScripts?: PreparedScriptParticipant; tileScripts?: PreparedScriptParticipant; groundOrder?: ReturnType<OwnedGroundOrder['prepareRestore']>; campaign?: PreparedScriptParticipant; calendar?: PreparedOriginalCalendar; registration?: ReturnType<Manager['prepareStagedEntities']>; npcBirths?: PreparedNpcBirthWorld; npcResources?: PreparedNpcBirthResources; containerBirths?: PreparedContainerBirthRestore; containerResources?: PreparedContainerBirthRestoreResources; itemBirths?: PreparedItemBirthRestore; itemResources?: PreparedItemBirthRestoreResources; sectors: AuthoritySectorPlacement; social: readonly PreparedScriptParticipant[]; conversations?: PreparedScriptParticipant; map: AuthorityMap; worldAi: PreparedWorldAiRestore; location: Location; doors: Map<string, boolean>; ownership: Transaction; gold?: ReturnType<AuthorityGold['prepareRestore']>; quests: Transaction; progression: Transaction; equipment: Transaction; combat: ReturnType<AuthorityCombat['prepareRestore']>; scripts: PreparedAuthorityRestore }
-interface PartyAiDraft { party: PartySnapshot; orders: readonly OriginalFollowerOrder[]; relocations: readonly ManagedNpcPlacement[]; prepared?: PreparedWorldAiRestore }
+interface PartyAiDraft { party: PartySnapshot; orders: readonly OriginalFollowerOrder[]; relocations: readonly ManagedNpcPlacement[]; rotations: readonly PreparedOriginalFollowerRotation[]; prepared?: PreparedWorldAiRestore }
 type CheckpointErrorCode = keyof typeof CHECKPOINT_ERRORS
 
 function checkpointError(code: CheckpointErrorCode, cause?: unknown) {
@@ -3610,11 +3610,37 @@ export class AuthorityServer {
   }
   readFollowerTurnFactory(world:AuthorityOriginalSpellWorld,owner:AuthorityOriginalFollowerAi,id:string,draft?:ScriptTransactionDraft,phase:'live'|'finalizing'='live'){
     if(owner!==this.#followerAi||this.stopped||this.worldFault||world!==this.sourceSpellWorld||!this.options.pcMotion||this.options.npcMotion||this.#nativeCombatRuntime||this.#nativeCombatPolicy||this.combat.actionPointMode!=='realtime')throw Error('Follower turn requires its genuine noncombat Source world')
-    if(draft){if(phase==='finalizing')assertScriptFinalizingDraft(this.scripts.engine,draft);else this.scripts.engine.assertDraft(draft);if(this.partyDrafts.has(draft))throw Error('Follower turning and party changes require a combined AI candidate')}
+    if(draft){if(phase==='finalizing')assertScriptFinalizingDraft(this.scripts.engine,draft);else this.scripts.engine.assertDraft(draft)}
     const asset=this.#followerStandingArt.get(id),found=authorityEntities(this.map).filter(actor=>actor.sourcePath===id)
     if(!asset||found.length!==1||found[0]!.base.prototype!==17256)throw Error('Follower turn lost its actual Source actor/art')
     assertAuthorityOriginalFollowerAiWorld(owner,this.world.entityManager as unknown as Manager,this.maps,this.ais,this.scripts,this.resources,this.originalSocial!,this.player)
-    return Object.freeze({...asset,actor:found[0]!,ai:this.ais.get(this.map.id!)!})
+    return Object.freeze({...asset,actor:found[0]!,ai:this.ais.get(this.map.id!)!,partyPending:!!draft&&this.partyDrafts.has(draft)})
+  }
+  /** The sealed native tape and Party share one final AI replacement. The
+   * standalone rotation receipt is an opaque, claim-authenticated input; it
+   * is never applied as a second brain writer in the combined transaction. */
+  composeFollowerTurnPose(world:AuthorityOriginalSpellWorld,owner:AuthorityOriginalFollowerAi,id:string,word:number,draft:ScriptTransactionDraft,rotation:PreparedOriginalFollowerRotation):PreparedScriptParticipant {
+    const factory=Reflect.apply(followerTurnFactoryRead,this,[world,owner,id,draft,'finalizing'])as ReturnType<AuthorityServer['readFollowerTurnFactory']>,state=this.partyDrafts.get(draft)
+    Reflect.apply(followerTurnPoseClaim,world,[owner,id,word,draft])
+    if(!state)return rotation
+    if(!state.prepared)throw Error('Compound follower Party candidate was not sealed')
+    const rotations=Object.freeze([...state.rotations,rotation]),
+      prepared=AuthorityAi.prepareWorldFollowers(this.ais,state.party,this.scripts.clockMs,state.relocations,state.orders,rotations),
+      pose=prepared.byMap.get(factory.actor.map.id!)?.originalPoses?.get(id)
+    if(!pose||pose.mainGoal||pose.currentAid!==word)throw Error('Compound follower turn lost its final idle AI pose')
+    // Facing cannot alter the already sealed movement tape. Compare only
+    // bounded values and real identities, never stringify linked ECS graphs.
+    const before=state.prepared.movementOperations,after=prepared.movementOperations,
+      samePoint=(a:readonly number[],b:readonly number[])=>a.length===b.length&&a.every((n,i)=>n===b[i])
+    if(before.length!==after.length||before.some((a,i)=>{const b=after[i]!;return a.actor!==b.actor||a.reason!==b.reason||a.from.map!==b.from.map||a.to.map!==b.to.map||
+      !samePoint(a.from.location,b.from.location)||!samePoint(a.to.location,b.to.location)||!samePoint(a.from.offset,b.from.offset)||!samePoint(a.to.offset,b.to.offset)}))throw Error('Compound follower facing changed the sealed movement tape')
+    state.rotations=rotations;state.prepared=prepared
+    let phase:'prepared'|'applied'|'undone'|'closed'='prepared'
+    const current=()=>{if(Reflect.apply(npcPlanningAiAid,factory.ai,[id])!==word)throw Error('Compound follower pose was not installed by Party AI')}
+    return Object.freeze({apply:()=>{if(phase!=='prepared')throw Error('Compound follower pose apply replay');current();phase='applied'},
+      rollback:()=>{if(phase==='prepared'||phase==='undone')return;if(phase!=='applied')throw Error('Closed compound follower pose rollback');current();phase='undone'},
+      publish:()=>{if(phase!=='applied')throw Error('Unapplied compound follower pose publication');current();rotation.discard();phase='closed'},
+      discard:()=>{if(phase==='closed')return;if(phase==='applied')throw Error('Undo compound follower pose before discard');rotation.discard();phase='closed'}})
   }
   /** Defining bridge for the actual captured Source blood owner and services.
    * A copied object or replaced instance field cannot supply this tuple. */
@@ -6044,7 +6070,7 @@ export class AuthorityServer {
   }
   private preparePartyDraft(party: PartySnapshot, draft: ScriptTransactionDraft, orders: readonly OriginalFollowerOrder[] = []): readonly PreparedScriptParticipant[] {
     if (this.partyDrafts.has(draft)) throw new Error('Party effects already prepared in this draft')
-    const state: PartyAiDraft = { party: structuredClone(party), orders: structuredClone(orders), relocations: [] }
+    const state: PartyAiDraft = { party: structuredClone(party), orders: structuredClone(orders), relocations: [], rotations: [] }
     this.partyDrafts.set(draft, state)
     return [{ apply() { if (!state.prepared) throw new Error('Party AI draft was not sealed'); state.prepared.apply() },
       rollback() { state.prepared?.rollback() } }]
@@ -10628,8 +10654,10 @@ export function readAuthorityNativeTargetRecoveryBindings(server:AuthorityServer
 const nativeCombatOwnersRead=AuthorityServer.prototype.nativeCombatOwners
 export function readAuthorityServerNativeCombatOwners(server:AuthorityServer,world:AuthorityOriginalSpellWorld):NativeCombatRuntime {return Reflect.apply(nativeCombatOwnersRead,server,[world])}
 export function readAuthorityOriginalSourceAttackInitialMetadata(server:AuthorityServer,world:AuthorityOriginalSpellWorld,actor:AuthorityEntity):OriginalNpcEquipmentContent {return Reflect.apply(sourceAttackInitialMetadataRead,server,[world,actor])}
-const followerTurnFactoryRead=AuthorityServer.prototype.readFollowerTurnFactory
+const followerTurnFactoryRead=AuthorityServer.prototype.readFollowerTurnFactory,followerTurnPoseCompose=AuthorityServer.prototype.composeFollowerTurnPose,
+  followerTurnPoseClaim=AuthorityOriginalSpellWorld.prototype.assertFollowerTurnPoseClaim
 export function readAuthorityOriginalFollowerTurnFactory(...args:[AuthorityServer,...Parameters<AuthorityServer['readFollowerTurnFactory']>]):ReturnType<AuthorityServer['readFollowerTurnFactory']>{const [server,...rest]=args;return Reflect.apply(followerTurnFactoryRead,server,rest)}
+export function composeAuthorityOriginalFollowerTurnPose(...args:[AuthorityServer,...Parameters<AuthorityServer['composeFollowerTurnPose']>]):ReturnType<AuthorityServer['composeFollowerTurnPose']>{const [server,...rest]=args;return Reflect.apply(followerTurnPoseCompose,server,rest)}
 export function readAuthorityOriginalSourceAttackTargetMetadata(server:AuthorityServer,world:AuthorityOriginalSpellWorld,attacker:AuthorityEntity,target:AuthorityEntity):OriginalNpcEquipmentContent {return Reflect.apply(sourceAttackTargetMetadataRead,server,[world,attacker,target])}
 export function findAuthorityOriginalSourceAttackTargetMetadata(server:AuthorityServer,world:AuthorityOriginalSpellWorld,attacker:AuthorityEntity,target:AuthorityEntity):OriginalNpcEquipmentContent|null {return Reflect.apply(sourceAttackTargetMetadataFind,server,[world,attacker,target])}
 

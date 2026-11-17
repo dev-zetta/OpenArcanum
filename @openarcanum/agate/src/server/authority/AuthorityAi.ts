@@ -165,6 +165,12 @@ export interface PreparedOriginalFollowerAiRequest extends Transaction {
   publish(): void
   discard(): void
 }
+export interface PreparedOriginalFollowerRotation extends Transaction {publish():void;discard():void}
+// Only the native tape's synchronous Runtime claim can create one of these
+// receipts. A caller-created transaction is not a facing capability.
+const followerRotations=new WeakMap<PreparedOriginalFollowerRotation,Readonly<{
+  service:AuthorityAi;id:string;beforeWord:number;afterWord:number;assertCurrent():void
+}>>()
 export interface AuthorityAiSnapshot { version: 4 | 5 | 6 | 7; clockMs: number; brains: Brain[]; dynamicFollowers?: readonly DynamicFollowerBinding[]; followerTimers?:OriginalFollowerAiTimerImage }
 export interface AuthorityAiWorldSnapshot { version: 2; maps: { mapId: string; state: AuthorityAiSnapshot }[] }
 /** Canonical source identities and public poses only, without party state. */
@@ -936,7 +942,7 @@ export default class AuthorityAi {
   /** The genuine follower/native-turn adapter changes only the accepted idle
    * facing. The existing brain remains the single public pose/word source.
    * No movement, binding, clock, original Visual or position is replaced. */
-  prepareOriginalFollowerRotation(owner:AuthorityOriginalFollowerAi,id:string,beforeWord:number,afterWord:number):Transaction & {publish():void;discard():void} {
+  prepareOriginalFollowerRotation(owner:AuthorityOriginalFollowerAi,id:string,beforeWord:number,afterWord:number):PreparedOriginalFollowerRotation {
     (require('./AuthorityOriginalFollowerAi')as typeof import('./AuthorityOriginalFollowerAi')).assertAuthorityOriginalFollowerRotationClaim(owner,this,id,beforeWord,afterWord)
     const view=this.readOriginalFollowerRuntime(owner,id),agent=this.agents.get(id)!,before=agent.brain,
       binding=this.dynamicBindings.get(id),revision=this.revision,locomotion=before.originalFollow!.locomotion
@@ -951,10 +957,14 @@ export default class AuthorityAi {
       if(this.agents.get(id)!==agent||agent.brain!==brain||this.dynamicBindings.get(id)!==binding||this.revision!==expected||
         !samePosition(position(view.actor),brain.location))invalid('stale follower rotation')
     }
-    return Object.freeze({apply:()=>{if(phase!=='prepared')invalid('follower rotation apply replay');current(before,revision);agent.brain=after;this.revision++;appliedRevision=this.revision;phase='applied'},
+    const prepared=Object.freeze({apply:()=>{if(phase!=='prepared')invalid('follower rotation apply replay');current(before,revision);agent.brain=after;this.revision++;appliedRevision=this.revision;phase='applied'},
       rollback:()=>{if(phase==='prepared'||phase==='undone')return;if(phase!=='applied')invalid('closed follower rotation rollback');current(after,appliedRevision);agent.brain=before;this.revision++;phase='undone'},
       publish:()=>{if(phase!=='applied')invalid('unapplied follower rotation publication');current(after,appliedRevision);phase='closed'},
       discard:()=>{if(phase==='closed')return;if(phase==='applied')invalid('undo follower rotation before discard');phase='closed'}})
+    followerRotations.set(prepared,Object.freeze({service:this,id,beforeWord,afterWord,assertCurrent:()=>{
+      if(phase!=='prepared')invalid('closed or applied compound follower rotation');current(before,revision)
+    }}))
+    return prepared
   }
   private initialOriginalState(entity: AuthorityEntity): OriginalFollowerState {
     const visual = entity.visual?.getCurrent(), stage = visual?.stage
@@ -1863,8 +1873,16 @@ export default class AuthorityAi {
    * Rebind the final world partition once; preserve idle maps' clocks and every
    * untouched task. Relocation requires following in the final party candidate. */
   static prepareWorldFollowers(services: ReadonlyMap<string, AuthorityAi>, partyCandidate: PartySnapshot, clockMs: number,
-    relocations: readonly ManagedNpcPlacement[] = [], orders: readonly OriginalFollowerOrder[] = []): PreparedWorldAiRestore {
+    relocations: readonly ManagedNpcPlacement[] = [], orders: readonly OriginalFollowerOrder[] = [],
+    rotations: readonly PreparedOriginalFollowerRotation[] = []): PreparedWorldAiRestore {
     const view = AuthorityAi.worldView(services)
+    const facing=new Map<string,NonNullable<ReturnType<typeof followerRotations.get>>>()
+    if(!Array.isArray(rotations)||activityTypes.isProxy(rotations)||rotations.length>65536)invalid('compound follower rotation batch')
+    for(let i=0;i<rotations.length;i++){
+      const field=Object.getOwnPropertyDescriptor(rotations,String(i)),row=field&&Object.hasOwn(field,'value')?followerRotations.get(field.value):undefined
+      if(!row||facing.has(row.id)||view.agents.get(row.id)?.service!==row.service)invalid('genuine unique world follower rotation required')
+      row.assertCurrent();facing.set(row.id,row)
+    }
     if (!integer(clockMs) || clockMs < 0 || !Array.isArray(relocations) || relocations.length > 65536 ||
       view.rows.some(({ service }) => clockMs < service.clockMs || clockMs > service.clockMs + 600000)) invalid('world follower transition clock/relocations')
     if (!Array.isArray(orders) || orders.length > 65536) invalid('original follower order batch')
@@ -1922,6 +1940,17 @@ export default class AuthorityAi {
         candidate.brain.selection = null; candidate.brain.memory = createTreeMemory(); candidate.brain.movement = null; candidate.brain.pendingDoor = null
         candidate.brain.nextThinkMs = clockMs; candidate.brain.blockedUntilMs = 0
         candidate.evaluations = []; candidate.interruption = 'original-spread-request'
+      }
+      const rotation=facing.get(id)
+      if(rotation){
+        // Fold the actual native setter into the final Party brain, rather
+        // than applying a stale second brain replacement after Party commits.
+        const source=candidate.brain.originalFollow,locomotion=source?.locomotion
+        if(move||sourceOrders.has(id)||!locomotion||source.active||source.pending||locomotion.mode!==null||
+          locomotion.screenOffset.some(n=>n!==0)||candidate.brain.movement||candidate.brain.pendingDoor||candidate.brain.fault||
+          originalLocomotionCurrentAid(agent.brain.originalFollow!.locomotion!,service.clockMs,service.originalProfile(agent))!==rotation.beforeWord)invalid('compound follower rotation requires an unchanged idle pose')
+        if(candidate===agent)candidate={...agent,brain:clone(agent.brain)}
+        candidate.brain.originalFollow!.locomotion={...locomotion,direction:(rotation.afterWord>>>11&7)as OriginalDirection}
       }
       seeds.set(id, candidate)
       if (candidate !== agent) movementOperations.push(...(target.movementPlans.get(candidate.brain) ?? []))

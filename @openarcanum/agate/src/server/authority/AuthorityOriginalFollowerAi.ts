@@ -175,21 +175,26 @@ export default class AuthorityOriginalFollowerAi {
   return Object.freeze({server,actor,content:factory.content,metadata:factory.metadata,word,offset:Object.freeze([...offset])as readonly[number,number],mainGoal:view.mainGoal,
    facts:Object.freeze({type:16,spellFlags,critterFlags,critterFlags2,combatMode:0,activeActor:true,rotationMode:0,canTurn})})
  }
- prepareTurnPose(world:AuthorityOriginalSpellWorld,id:string,word:number,draft:ScriptTransactionDraft):PreparedScriptParticipant {
+ prepareTurnPose(world:AuthorityOriginalSpellWorld,id:string,word:number,draft:ScriptTransactionDraft):PreparedScriptParticipant|null {
   const o=this.#current();check(world===this.#turnWorld?.deref(),'foreign follower turn pose world');assertScriptFinalizingDraft(o.scripts.engine,draft)
   world.assertFollowerTurnPoseClaim(this,id,word,draft)
   const server=this.#turnServer?.deref();check(server,'follower turn Server expired')
-  readTurnFactory(server,world,this,id,draft,'finalizing')
+  const factory=readTurnFactory(server,world,this,id,draft,'finalizing')
   // The actual callback is over. Its closed frame tape authorizes composition;
   // do not reopen the revoked ScriptDraft as a live Source-input reader.
   const before=this.readTurnActor(world,id),ai=o.ais.get(before.actor.map.id!)!
   check(before.facts.canTurn,'queued follower rotation requires an available centered idle actor')
+  // A retained queue cell may need Party coherence without a setter this
+  // frame (notably the initial five-unit delay). Standalone unchanged cells
+  // do not create another AI write or revision.
+  if(word===before.word&&!factory.partyPending)return null
   // The native queue supplied the word after byte-backed ART validation.
   check(!this.#rotationClaim,'follower rotation preparation is nonreentrant')
   let candidate:ReturnType<AuthorityAi['prepareOriginalFollowerRotation']>
   this.#rotationClaim=Object.freeze({ai,id,before:before.word,after:word})
   try{candidate=apply(aiRotation,ai,[this,id,before.word,word])as typeof candidate}finally{this.#rotationClaim=null}
-  return Object.freeze({apply:()=>candidate.apply(),rollback:()=>candidate.rollback(),publish:()=>candidate.publish(),discard:()=>candidate.discard()})
+  try{return composeTurnPose(server,world,this,id,word,draft,candidate)}
+  catch(error){candidate.discard();throw error}
  }
  assertRotationClaim(ai:AuthorityAi,id:string,before:number,after:number):void {
   const c=this.#rotationClaim;check(c&&c.ai===ai&&c.id===id&&c.before===before&&c.after===after,'actual queued follower rotation claim required')
@@ -328,6 +333,10 @@ export default class AuthorityOriginalFollowerAi {
 }
 const aiAid=AuthorityAi.prototype.originalCurrentAid,aiOffset=AuthorityAi.prototype.originalScreenOffset,aiRotation=AuthorityAi.prototype.prepareOriginalFollowerRotation
 let turnFactory:typeof import('./AuthorityServer').readAuthorityOriginalFollowerTurnFactory|undefined
+let turnPoseComposer:typeof import('./AuthorityServer').composeAuthorityOriginalFollowerTurnPose|undefined
+function composeTurnPose(...args:Parameters<NonNullable<typeof turnPoseComposer>>):ReturnType<NonNullable<typeof turnPoseComposer>> {
+ return apply(turnPoseComposer??=(require('./AuthorityServer')as typeof import('./AuthorityServer')).composeAuthorityOriginalFollowerTurnPose,undefined,args)
+}
 function readTurnFactory(...args:Parameters<NonNullable<typeof turnFactory>>):ReturnType<NonNullable<typeof turnFactory>> {
  return apply(turnFactory??=(require('./AuthorityServer')as typeof import('./AuthorityServer')).readAuthorityOriginalFollowerTurnFactory,undefined,args)
 }

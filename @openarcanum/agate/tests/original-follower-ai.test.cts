@@ -64,6 +64,16 @@ function fixture(at: Position = [10, 12], leaderAt: Position = [10, 10], two = f
 }
 const source = (ai: any, id = NPC) => ai.snapshot().brains.find((row: any) => row.id === id).originalFollow
 const point = (entity: AuthorityEntity) => [entity.base.location.x, entity.base.location.y]
+test('world follower facing rejects copied receipts and accessor arrays without invoking suppliers',()=>{
+  const f=fixture(),before=JSON.stringify(f.ai.snapshot());let calls=0
+  const trap=new Proxy({},{get(){calls++;throw Error('untrusted receipt read')}})
+  for(const rows of [[{}],[trap],new Array(1)])assert.throws(()=>Ai.prepareWorldFollowers(f.services,f.party.snapshot(),0,[],[],rows),/genuine unique world follower rotation/)
+  const getter:any[]=[];Object.defineProperty(getter,0,{enumerable:true,get(){calls++;throw Error('rotation getter')}})
+  assert.throws(()=>Ai.prepareWorldFollowers(f.services,f.party.snapshot(),0,[],[],getter),/genuine unique world follower rotation/)
+  const proxy=new Proxy([],{get(){calls++;throw Error('array getter')}})
+  assert.throws(()=>Ai.prepareWorldFollowers(f.services,f.party.snapshot(),0,[],[],proxy),/compound follower rotation batch/)
+  assert.equal(calls,0);assert.equal(JSON.stringify(f.ai.snapshot()),before);f.ai.dispose()
+})
 function spread(f: ReturnType<typeof fixture>, id = NPC) { const entity = id === NPC ? f.npc : f.other!; (entity.npc as any).flags.add('AiSpreadOut'); return f.transition([], [{ id, kind: 'spread-out', leaderId: '0' }]) }
 function advance(f: ReturnType<typeof fixture>, from: number, to: number, allowed = true) { for (let now = from; now <= to; now += 200) f.ai.tick(now, () => allowed, null) }
 function movePc(f: ReturnType<typeof fixture>, next: Position) { const old = point(f.pc) as Position; delete (f.map.getTile(...old)!.Pc as Record<string, AuthorityEntity>)[f.pc.id]; f.pc.base.location.x = next[0]; f.pc.base.location.y = next[1]; const tile = f.map.getTile(...next)!; tile.Pc = { [f.pc.id]: f.pc } }

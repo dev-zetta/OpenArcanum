@@ -14,6 +14,14 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-17
 
+- Compose Party transitions and genuine queued follower facing in one final AI
+  candidate. Validate retained turn cells during their initial delay, preserve
+  the sealed movement tape, and reject competing original movement requests.
+  Exercise real Sogg registration, native word setters, committed undo and a
+  post-apply fault across ten owners. Rules195 updates content identity; live
+  warning/departure text, bubbles and audio remain open. See
+  [Party/facing transactions](docs/ORIGINAL_FOLLOWER_LOYALTY.md#party-changes-and-queued-facing-in-one-transaction-2026-11-17).
+
 - Execute genuine queued Source follower facing through the shared animation
   scheduler while keeping the AI pose authoritative. Adopt the current idle
   facing after real Follow movement and departure, commit/undo native cache and

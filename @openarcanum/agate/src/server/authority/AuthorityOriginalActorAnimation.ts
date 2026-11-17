@@ -535,7 +535,11 @@ export default class AuthorityOriginalActorAnimation {
   readFinalizedPoseWords(draft:ScriptTransactionDraft):readonly Word[] {
     const w=this.#drafts.get(draft)
     check(w&&this.#pending===w&&w.phase==='sealed'&&this.#state===w.before,'actual sealed actor word tape required')
-    const changed=new Set(w.wordInvalidations);return freeze(w.after.words.filter(row=>changed.has(row.actorId)))
+    // Include unchanged words with retained native work. A same-draft Party
+    // transition must preserve that cell's idle pose even before its first
+    // callback; this does not turn a cache seed into a public word setter.
+    const changed=new Set([...w.wordInvalidations,...w.after.slots.filter(s=>s.state.active||s.state.process!==null).map(s=>s.state.actorId)])
+    return freeze(w.after.words.filter(row=>changed.has(row.actorId)))
   }
   /** Exact sealed writer tape for a combined projectile/defender Source frame.
    * A boolean wordOperations field or caller-created receipt grants no tape. */

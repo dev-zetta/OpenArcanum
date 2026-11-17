@@ -113,7 +113,8 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
   const turnMode=['turn','turn-replay'].includes(option('MODE')!)
   if(!turnMode)assert.equal(social.leaderId(sogg.sourcePath),'0')
   if(['turn','turn-replay'].includes(option('MODE')!)){
-   const startingLeader=social.leaderId(sogg.sourcePath);assert.equal(startingLeader===null||startingLeader==='0',true)
+   const startingLeader=social.leaderId(sogg.sourcePath),compound=option('PARTY_TURN')==='1';assert.equal(startingLeader===null||startingLeader==='0',true)
+   if(compound)assert.equal(startingLeader,'0')
    report.turnLeader=startingLeader
    assert.equal(nativePc,true);assert.equal(option('STANDING'),'1')
    const cells=(image=server.createCheckpoint())=>image.originalActorAnimation.cells.filter((row:any)=>row.state.actorId===sogg.sourcePath&&(row.state.active||row.state.process)),
@@ -140,10 +141,20 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
     report.beforeTurn={projection:art(),cache:beforeCache,follow:follow()}
     if(option('ADOPTION')==='1')assert.notEqual(beforeCache,word(),'actual Follow must have changed the facing since the previous Native turn')
     beforeImage=null;await job();let outcome:any
-    const prepare=()=>engine.prepareHostDraft((draft:any):void=>{outcome=runtime.prepareSpeechFacing(sogg.sourcePath,'0',draft)})
+    if(compound){
+      assert.throws(()=>engine.prepareHostDraft((draft:any):void=>{
+        social.draft(server.player,draft).effect(sogg.sourcePath,{kind:'spread-out',diagnostic});runtime.prepareSpeechFacing(sogg.sourcePath,'0',draft)
+      }),/compound follower rotation requires an unchanged idle pose/)
+      assert.deepEqual(sections(server.createCheckpoint()),initial);await job();report.competingMainGoalRejected=true
+    }
+    const prepare=()=>engine.prepareHostDraft((draft:any):void=>{
+      if(compound)social.draft(server.player,draft).effect(sogg.sourcePath,{kind:'wait',diagnostic})
+      outcome=runtime.prepareSpeechFacing(sogg.sourcePath,'0',draft)
+    })
     pending=prepare();assert.equal(outcome.kind,'turn-requested');requested=outcome.rotation
     assert.notEqual(requested,word()>>>11&7);const priorWord=word();pending.commit()
     assert.equal(word(),priorWord,'registration does not rotate before its first callback')
+    if(compound)assert.equal(social.party.snapshot().members.find((row:any)=>row.id===sogg.sourcePath).state,'waiting')
     pending.rollback();pending=null;await job();assert.deepEqual(sections(server.createCheckpoint()),initial);report.turnRegistrationUndo=true;await job()
     console.log('turn stage undo',Math.round(process.memoryUsage().heapUsed/1048576))
     commit(prepare());await job()
@@ -159,12 +170,53 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
     server.applyCheckpoint(server.validateCheckpoint(registered));await job();assert.deepEqual(sections(server.createCheckpoint()),hold);assert.equal(cache(),word());report.activeTurnRestore=true
     if(option('NEXT'))fs.writeFileSync(option('NEXT')!,JSON.stringify(registered)+'\n',{flag:'wx'})
     registered=null;await job();console.log('turn stage restored',Math.round(process.memoryUsage().heapUsed/1048576))
+    if(compound){assert.equal(social.party.snapshot().members.find((row:any)=>row.id===sogg.sourcePath).state,'waiting');report.compoundRegistration=true}
     commit(engine.prepareHostDraft((draft:any):void=>{const skipped=runtime.prepareSpeechFacing(sogg.sourcePath,'0',draft);assert.equal(skipped.kind,'main-goal')}))
     assert.equal(cells().length,1)
    }else{
     assert.ok(option('INPUT'));assert.equal(cells().length,1);requested=cells()[0].state.frames[0].rotation;report.requested=requested
+    if(compound){assert.equal(social.party.snapshot().members.find((row:any)=>row.id===sogg.sourcePath).state,'waiting');report.restoredCompoundRegistration=true}
    }
    const trace=[word()>>>11&7];await command('resume')
+   if(compound){
+    const world=server.sourceSpellWorld,original=engine.host.prepareFinalizedWorld
+    const audit=()=>sections({ai:server.ai.snapshot(),social:social.snapshot(),scripts:engine.snapshot(),resources:server.resources.snapshot(),calendar:server.calendar.snapshot(),
+      actors:world.actorAnimationSnapshot(),common:world.animationSchedulerView(),lights:server.objectLights.snapshot(),ground:server.sourceGroundOrder.snapshot(),references:server.liveReferences.snapshot()})
+    let inject=false,faultApplied=false
+    t.mock.method(engine.host,'prepareFinalizedWorld',function(this:any,...args:any[]){
+      const work=Reflect.apply(original,this,args)as any
+      if(!inject)return work
+      assert.ok(work)
+      return Object.freeze({rollbackBarrier:true,preflightApply:()=>work.preflightApply(),apply(){work.apply();faultApplied=true;throw Error('owned compound follower apply fault')},
+        preflightRollback:()=>work.preflightRollback(),rollback:()=>work.rollback(),publish:()=>work.publish(),discard:()=>work.discard()})
+    })
+    // Accept real production clock ticks, then step their actual common queue
+    // heads. No cell, word, actor location or saved brain is manufactured.
+    for(let clock=0;clock<8&&!report.compoundSetterUndo;clock++){
+      server.scripts.tick(25,server.player,(draft:any)=>{server.assertSourceAnimationDraft(draft);draft.enlist(server.calendar.prepareAdvance(draft.gameClockMs()));server.eyeCandyPool.stageAdvance(25,false,draft)},
+        (draft:any)=>{server.assertSourceAnimationDraft(draft);world.stageAnimationClock(25,false,draft)})
+      await job();server.assertHealthyWorld()
+      for(let n=0;n<32;n++){
+        const view=world.animationSchedulerView(),next=view.inFlight??(view.main[0]?.dueNative<=view.clockNative?view.main[0]:null)
+        if(!next)break
+        const before=audit(),oldWord=word(),prepare=()=>engine.prepareHostDraft((draft:any):void=>{
+          assert.ok(world.stepAnimationSchedulerEvent(draft));social.draft(server.player,draft).effect(sogg.sourcePath,{kind:'dismiss',diagnostic})
+        },{scriptId:'engine:original-animation',line:0})
+        pending=prepare();pending.commit();assert.equal(social.leaderId(sogg.sourcePath),null)
+        const changed=word()!==oldWord;pending.preflightRollback();pending.rollback();pending=null
+        assert.equal(word(),oldWord);assert.deepEqual(audit(),before);await job()
+        if(!changed){commit(engine.prepareHostDraft((draft:any):void=>{assert.ok(world.stepAnimationSchedulerEvent(draft))},{scriptId:'engine:original-animation',line:0}));await job();continue}
+        report.compoundSetterUndo=true
+        inject=true;let failed:any;try{failed=prepare()}finally{inject=false}
+        assert.throws(()=>failed.commit(),/owned compound follower apply fault/);failed.rollback()
+        assert.equal(faultApplied,true);assert.deepEqual(audit(),before);await job();report.compoundSetterFault=true;report.compoundRollbackOwners=Object.keys(before).length
+        commit(prepare());assert.notEqual(word(),oldWord);assert.equal(social.leaderId(sogg.sourcePath),null);art()
+        trace.push(word()>>>11&7);report.compoundSetterCommitted=true;await job();break
+      }
+      for(const _ of world.animationSchedulerBoundaries())await job()
+    }
+    assert.equal(report.compoundSetterUndo,true);assert.equal(report.compoundSetterFault,true);assert.equal(report.compoundSetterCommitted,true)
+   }
    if(option('POSE_UNDO')==='1'){
     const world=server.sourceSpellWorld,original=world.prepareFollowerTurnPoses
     t.mock.method(world,'prepareFollowerTurnPoses',function(this:any,...args:any[]){
@@ -189,7 +241,7 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
    }
    assert.equal(server.sourceSpellWorld.followerTurnActive(sogg.sourcePath),false);assert.equal(word()>>>11&7,requested);assert.ok(trace.length>1)
    if(option('POSE_UNDO')==='1')assert.equal(report.poseCommittedUndo,true)
-   assert.equal(social.leaderId(sogg.sourcePath),startingLeader);assert.equal(server.sourceSpellWorld.peekActorAnimationAid(sogg),null,'AI remains the sole Ground word provider')
+   assert.equal(social.leaderId(sogg.sourcePath),compound?null:startingLeader);assert.equal(server.sourceSpellWorld.peekActorAnimationAid(sogg),null,'AI remains the sole Ground word provider')
    report.turnTrace=trace;report.nativeTurnCompleted=true;await command('pause');assert.equal(cells().length,0)
    const final=server.createCheckpoint(),before=sections(final);server.applyCheckpoint(server.validateCheckpoint(final));await job();assert.deepEqual(sections(server.createCheckpoint()),before);art()
    report.sameRestore=true;report.sections=Object.keys(before).length
