@@ -702,3 +702,45 @@ mid-turn restoration and event-driven completion. Its hostile images check
 direction, identity, notification and scheduler disagreements. This remains
 headless execution evidence, not rendered dialogue, speech audio, Wine parity
 or full independent public Source Talk.
+
+## Independent Source conversation lifecycle, 2026-11-17
+
+Original Talk and scripted Dialog9 can now open an independent Source
+conversation through the actual Server/World, controlled PC, canonical NPC,
+Social ledger and authenticated connection. A combat participant is no longer
+required for this route. The Native route retains its real Native bindings and
+combat-exit owner; both routes share the original hostility kernel and real
+player execution rather than constructing a substitute defender.
+
+The Source lifecycle preserves the original order: player liveness and NPC
+admission, reaction encounter, hostility decision, prepared DLG, player
+interruption/facing, concealment checks and speaker speech/facing. Reached
+NPC_FLAGS and interlocutors come from the current Social draft; canonical
+resources and words come from the actual Resource owner. The Source AI packet
+and prototype come from its authenticated immutable catalog. WillKos22 invokes
+the real current attachment in the same transaction. Unimplemented allegiance,
+perception, refusal speech, concealment removal and voiced audio still fault
+explicitly. A Source PC in combat or the older standalone walking service
+requires its defining exit/cleanup owner.
+
+Speaker turning requires a genuine independent ART/pose enrollment. It uses
+the existing actor-animation owner and the actual follower or Source motion
+reader/writer, including the original dead/main-goal short circuits. Unknown
+actors never receive a fabricated pose writer. Main Follow work still needs
+its supported interruption owner. This is not complete campaign dialogue
+coverage or permission to run additional spells, combat or AI operations.
+
+The opt-in `authority-source-conversation` witness uses original Sogg1644 and
+the original recruitment DLG, real owner/observer sockets, public Use/Talk
+and the client ConversationSession with a presentation adapter. Actual queued
+turns establish a nontrivial starting orientation. Opening queues both player
+and NPC facing; original choices recruit Sogg after production frames, while
+private pages stay off observer snapshots and stale replies fail. A committed
+original Dialog9 also reaches the real private client event and UI session;
+restoration rewinds that encounter before the public recruitment sequence.
+Committed
+undo, an injected late opening fault, expired-owner refusal, an NPC missing its
+pose owner and post-recruitment restore compare all54 saved state sections.
+No Native combat image is supplied. Rendered desktop conversations, voiced
+audio, original Wine comparison and broader stage/campaign qualification
+remain separate gates. Rules201 pins this change; schema89/protocol49 remain.

@@ -1,3 +1,4 @@
+import {readAuthoritySourceDialogueHostility,prepareAuthoritySourceDialogueActors,prepareAuthoritySourceDialogueSpeechFacing} from './AuthorityOriginalSpellWorld'
 import AuthoritySoundSchemes from './AuthoritySoundSchemes'
 import {AUTHORITY_HEARTBEAT_TIMEOUT_MS} from '../../shared/AuthorityTimeouts'
 import {CooperativeFrame,runSynchronousFrame} from './CooperativeFrame'
@@ -3042,32 +3043,35 @@ export class AuthorityServer {
         let lifecycle:import('./OriginalConversations').OriginalScriptedDialogueLifecycle|undefined
         if(this.options.pcMotion){
           const runtime=this.#nativeCombatRuntime,world=this.sourceSpellWorld
-          if(!runtime||!world||runtime.world!==world)throw new Error('Automatic native dialogue requires its actual Native input pair')
+          if(!world||runtime&&runtime.world!==world)throw new Error('Automatic Source dialogue requires its actual player World')
+          if(!runtime&&this.movement)throw new Error('Automatic Source dialogue requires its defining standalone walking cleanup owner')
           const speakers=[...this.world.entityManager.entities.values()].filter(actor=>actor.sourcePath===request.npcId)
           if(speakers.length!==1)throw new Error('Automatic native dialogue speaker is not uniquely registered')
           // Use the existing bounded native quota for world preparation. A
           // nested WillKos SCR/public API still consumes its original quota.
           const native=<T>(current:ScriptTransactionDraft,body:()=>T):T=>sourceDialogueNativeEffect.call(dialogueScope.engine,current,body) as T
-          const speaker=speakers[0]!,admitPlayer=(current:ScriptTransactionDraft)=>native(current,()=>{
-            validate()
+          const speaker=speakers[0]!,sourceOwner=()=>{validate();if(this.sourceSpellWorld!==world||this.#nativeCombatRuntime!==runtime)throw new Error('Automatic Source dialogue World expired');if(!runtime&&this.movement)throw new Error('Automatic Source dialogue requires its defining standalone walking cleanup owner')},admitPlayer=(current:ScriptTransactionDraft)=>native(current,()=>{
+            sourceOwner()
             const resources=readAuthorityResourceActor(this.resources,dialogueScope.actor,current)
             if(resources.profile!=='original-pc64')throw new Error('Automatic native dialogue requires the canonical Source PC')
             if(originalCritterIsDead(resources.hitPoints))return false
             const state=readOriginalSourceActorState(this.resources,dialogueScope.actor,current)
             if(originalCritterIsUnconscious(dialogueScope.actor,{guard:body=>current.guard(body),objectType:()=>state.type,critterFlags:()=>state.critterFlags,currentFatigue:()=>resources.fatiguePoints}))return false
             if(sourceDialogueAdmission.call(world,this,speaker,dialogueScope.actor,current)!==0)return false
-            const combat=readAuthorityOriginalPcCombatMode(world,dialogueScope.actor,current)
-            if(!combat)throw new Error('Automatic native dialogue requires the actual PC combat-mode owner')
-            if(combat.enabled){
-              if(sourceDialogueCombatExit.call(world,this,runtime.native,dialogueScope.actor,current)===0)return false
-              leaveAuthorityOriginalPcCombatMode(world,runtime.native,current)
-            }
+            if(runtime){
+              const combat=readAuthorityOriginalPcCombatMode(world,dialogueScope.actor,current)
+              if(!combat)throw new Error('Automatic native dialogue requires the actual PC combat-mode owner')
+              if(combat.enabled){
+                if(sourceDialogueCombatExit.call(world,this,runtime.native,dialogueScope.actor,current)===0)return false
+                leaveAuthorityOriginalPcCombatMode(world,runtime.native,current)
+              }
+            }else if((state.critterFlags&0x40000)!==0)throw new Error('Automatic Source dialogue requires its defining combat-mode exit owner')
             return true
           })
           if(!admitPlayer(draft))return null
           lifecycle={
             canContinue:current=>native(current,()=>{
-              validate();assertAuthorityOriginalSourceAttackNativeMetadata(world,runtime.native)
+              sourceOwner();if(runtime)assertAuthorityOriginalSourceAttackNativeMetadata(world,runtime.native)
               // Modern server continuation policy, independent of the old
               // page's text: both real actors must remain alive/conscious and
               // the genuine temporary reaction slot must still name this PC.
@@ -3077,19 +3081,20 @@ export class AuthorityServer {
               }
               return nativeInterlocutorRead.call(this.originalSocial!,speaker.sourcePath,current)===dialogueScope.actor.id
             }),
-            beforeBegin:(current,reopening)=>native(current,()=>{validate();if(reopening&&!admitPlayer(current))return false;return sourceDialogueAdmission.call(world,this,speaker,dialogueScope.actor,current)===0}),
+            beforeBegin:(current,reopening)=>native(current,()=>{sourceOwner();if(reopening&&!admitPlayer(current))return false;return sourceDialogueAdmission.call(world,this,speaker,dialogueScope.actor,current)===0}),
             afterBegin:current=>native(current,()=>{
-              validate()
-              const reason=readAuthorityOriginalNativeDialogueHostility(world,this,runtime.native,speaker,dialogueScope.actor,current)
+              sourceOwner()
+              const reason=runtime?readAuthorityOriginalNativeDialogueHostility(world,this,runtime.native,speaker,dialogueScope.actor,current):readAuthoritySourceDialogueHostility(world,this,speaker,dialogueScope.actor,current)
               if(reason!==0)throw new Error(`Automatic native dialogue refusal ${reason} requires original refusal speech and cleanup`)
             }),
-            prepareActors:current=>native(current,()=>{validate();prepareAuthorityOriginalSourceDialogueActors(world,this,runtime.native,dialogueScope.actor,speaker,current)}),
+            prepareActors:current=>native(current,()=>{sourceOwner();if(runtime)prepareAuthorityOriginalSourceDialogueActors(world,this,runtime.native,dialogueScope.actor,speaker,current);else prepareAuthoritySourceDialogueActors(world,this,dialogueScope.actor,speaker,current)}),
             prepareSpeech:(current,speechId)=>native(current,()=>{
-              validate()
+              sourceOwner()
               //5688D0 has no audio work for -1. Until a speech asset owner is
               //bound, reached voiced lines must not silently lose their audio.
               if(speechId!==-1)throw new Error(`Automatic native dialogue speech ${speechId} requires its audio owner`)
-              prepareAuthorityOriginalNativeDialogueSpeechFacing(world,this,runtime.native,speaker,dialogueScope.actor,current)
+              if(runtime)prepareAuthorityOriginalNativeDialogueSpeechFacing(world,this,runtime.native,speaker,dialogueScope.actor,current)
+              else prepareAuthoritySourceDialogueSpeechFacing(world,this,speaker,dialogueScope.actor,current)
               //Explicit modern presentation policy: the committed page goes
               //only to its authenticated owner, replacing the legacy bubble.
             }),

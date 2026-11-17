@@ -1717,14 +1717,54 @@ export default class AuthorityOriginalSpellWorld {
    * Every branch uses current Source/Resource/Social owners. WillKos22 stages
    * its actual script in the same draft; unsupported reached operations fault.
    * Invisible/concealed perception and KOS allegiance retain explicit faults. */
+  /** Real4AE120 inputs for independent Source conversations. These facts do
+   * not authorize missing KOS, allegiance, concealment or perception effects. */
+  readSourceDialogueHostility(server:AuthorityServer,speaker:AuthorityEntity,listener:AuthorityEntity,draft:ScriptTransactionDraft):OriginalNpcHostilityReason {
+    const {options:o,owned}=this.#scope()
+    check(listener===o.player&&!this.#dialogueHostility&&!this.#dialogueAdmission&&!this.#dialogueActors&&!this.#restore&&!this.#animationRestore&&!this.#nativeAttackRestore&&!this.#transitioning,'actual unreserved Source dialogue hostility owner required')
+    animationApply(animationAssertDraft,o.scripts.engine,[draft])
+    return draft.guard(()=>this.#sourceDialogueScope(server,this,speaker,listener,draft,review=>{
+      const current=(who:AuthorityEntity)=>{review();check(who===speaker||who===listener,'actual Source hostility actor required');return readOriginalSourceActorState(o.resources,who,draft)},
+        npcFlags=(who:AuthorityEntity)=>{
+          current(who);check(who===speaker,'actual Source NPC flags required')
+          const cap=captureOriginalSocialCombatLinks(o.social,{map:o.map,player:o.player,catalog:o.catalog,engine:o.scripts.engine},draft,speaker.sourcePath)
+          try{return readOriginalSocialCombatNpcFlags(o.social,cap,draft).npcFlags}finally{disposeOriginalSocialPlanningLeader(o.social,cap)}
+        }
+      return this.#readDialogueHostility(speaker,listener,draft,{
+        review,prefix:()=>{const now=this.#scope();check(now.options===o&&now.owned===owned,'Source hostility World prefix changed')},
+        life:who=>current(who).resources,at:who=>current(who).location,
+        field:(who,key)=>{
+          const state=current(who)
+          if(key===0x13)return state.objectFlags
+          if(key===0x14f)return state.type
+          if(key===0xda)return state.critterFlags
+          if(key===0x14)return state.spellFlags
+          if(key===0x118)return npcFlags(who)
+          const source=originalSocialActor(o.catalog,who.sourcePath)
+          if(key===0x16)return source.prototype
+          if(key===0x11a){check(who===speaker&&source.type==='Npc','actual Source NPC AI packet required');return originalSocialInt(source,'NPC_AI_DATA')}
+          throw Error('Source dialogue hostility requires its defining field '+key.toString(16)+' owner')
+        },
+      })
+    }))
+  }
   readNativeDialogueHostility(server:AuthorityServer,native:AuthorityOriginalAttackNative,speaker:AuthorityEntity,listener:AuthorityEntity,draft:ScriptTransactionDraft):OriginalNpcHostilityReason {
     const {options:o,owned}=this.#scope(),pair=this.#sourceAttack
     check(pair&&pair.native===native&&npcCaptureLive(pair.server)===server&&speaker===o.target&&listener===o.player&&!this.#dialogueHostility&&!this.#dialogueAdmission&&!this.#dialogueActors&&!this.#restore&&!this.#animationRestore&&!this.#nativeAttackRestore&&!this.#transitioning,'actual unreserved Native dialogue hostility tuple required')
     animationApply(animationAssertDraft,o.scripts.engine,[draft]);animationApply(attackNativeMetadata,this,[native])
+    const read=<T>(who:AuthorityEntity,body:(scope:AuthorityOriginalSourceAttackReadScope)=>T):T=>withAuthorityOriginalSourceAttackInputs(pair.inputs,draft,scope=>{check(scope.target()===who&&scope.actor()===pair.actor,'actual dialogue hostility Source pair required');return body(scope)},who),
+      review=()=>{check(this.#sourceAttack===pair&&speaker===o.target&&listener===o.player,'Native dialogue hostility owner changed')}
+    return this.#readDialogueHostility(speaker,listener,draft,{review,prefix:review,field:(who,key)=>read(who,scope=>scope.intField(who,key)),life:who=>read(who,scope=>scope.resources(who)),at:who=>read(who,scope=>scope.location(who))})
+  }
+  #readDialogueHostility(speaker:AuthorityEntity,listener:AuthorityEntity,draft:ScriptTransactionDraft,ports:Readonly<{
+    review():void;prefix():void;field(who:AuthorityEntity,key:number):number
+    life(who:AuthorityEntity):Readonly<{hitPoints:number;fatiguePoints:number}>;at(who:AuthorityEntity):Readonly<{low:number;high:number}>
+  }>):OriginalNpcHostilityReason {
+    const {options:o,owned}=this.#scope()
     return draft.guard(()=>{
       this.#dialogueHostility=true
-      const missing=(name:string):never=>{throw Error('Native dialogue hostility requires '+name)},
-        live=()=>{const now=this.#scope();check(this.#dialogueHostility&&now.options===o&&now.owned===owned&&this.#sourceAttack===pair&&speaker===o.target&&listener===o.player,'Native dialogue hostility owner changed')},
+      const missing=(name:string):never=>{throw Error('Original dialogue hostility requires '+name)},
+        live=()=>{const now=this.#scope();check(this.#dialogueHostility&&now.options===o&&now.owned===owned&&listener===o.player,'dialogue hostility owner changed');ports.review()},
         selected=(who:AuthorityEntity)=>{live();check(who===speaker||who===listener,'actual dialogue hostility actor required');return who},
         id=(who:AuthorityEntity)=>selected(who)===listener?listener.id:speaker.sourcePath,
         resolve=(key:string|null):AuthorityEntity|null=>{
@@ -1733,9 +1773,9 @@ export default class AuthorityOriginalSpellWorld {
           if(key===speaker.sourcePath)return speaker
           return missing('the current party/focus actor '+key)
         },
-        read=<T>(body:(scope:AuthorityOriginalSourceAttackReadScope)=>T,who:AuthorityEntity):T=>{selected(who);const value=withAuthorityOriginalSourceAttackInputs(pair.inputs,draft,scope=>{check(scope.target()===who&&scope.actor()===pair.actor,'actual dialogue hostility Source pair required');return body(scope)},who);live();return value},
-        field=(who:AuthorityEntity,key:number)=>read(scope=>scope.intField(who,key),who),
-        life=(who:AuthorityEntity)=>read(scope=>scope.resources(who),who),
+        field=(who:AuthorityEntity,key:number)=>{selected(who);const value=ports.field(who,key);live();return value},
+        life=(who:AuthorityEntity)=>{selected(who);const value=ports.life(who);live();return value},
+        at=(who:AuthorityEntity)=>{selected(who);const value=ports.at(who);live();return value},
         links=(who:AuthorityEntity)=>{
           const cap=captureOriginalSocialCombatLinks(o.social,{map:o.map,player:o.player,catalog:o.catalog,engine:o.scripts.engine},draft,id(who))
           try{live();return readOriginalSocialCombatLinks(o.social,cap,draft)}finally{disposeOriginalSocialPlanningLeader(o.social,cap)}
@@ -1757,7 +1797,7 @@ export default class AuthorityOriginalSpellWorld {
             nearbyTarget:()=>missing('4AB460 unconscious target alternatives'),
             visible:(a,b)=>originalNpcTargetVisible({intField:field,targetException:()=>missing('44E830 invisible target exceptions'),combatModeActive:who=>{const type=field(who,0x14f);return(type===15||type===16)&&(field(who,0xda)&0x40000)!==0}},a,b),
             intelligence:who=>stat(who,4),destroyedNoncritter:()=>missing('43F630 noncritter destruction'),
-            distance:(a,b)=>{const first=read(scope=>scope.location(a),a),second=read(scope=>scope.location(b),b);return BigInt(Math.max(Math.abs(first.low-second.low),Math.abs(first.high-second.high)))},
+            distance:(a,b)=>{const first=at(a),second=at(b);return BigInt(Math.max(Math.abs(first.low-second.low),Math.abs(first.high-second.high)))},
             sneaking:who=>{const type=field(who,0x14f);return(type===15||type===16)&&(field(who,0xda)&1)!==0},
             prowlingTraining:()=>missing('4C60C0 Prowling training'),perceptionBlocked:()=>missing('4AF260 concealed-target perception'),
           },observer,target),
@@ -1776,7 +1816,7 @@ export default class AuthorityOriginalSpellWorld {
           alignment:who=>stat(who,19),fooledByDecoy:(observer,target)=>!originalCritterIsDead(life(target).hitPoints)&&stat(observer,4)<5&&field(target,0x16)===0x1a3f,
           threatensObserver:()=>missing('4AE3A0 fighting-target allegiance'),classification:()=>missing('45D010 classification'),monstrous:()=>missing('45F730 monster target'),leader:who=>resolve(links(who).leaderId),followedThreatHandled:()=>missing('4ADCC0 fighting-target party propagation'),
         },speaker,listener)
-        live();draft.enlist({preflightApply:()=>{const now=this.#scope();check(now.options===o&&now.owned===owned&&this.#sourceAttack===pair,'Native dialogue hostility owner prefix changed')},apply(){},rollback(){}})
+        live();draft.enlist({preflightApply:()=>{const now=this.#scope();check(now.options===o&&now.owned===owned,'dialogue hostility owner prefix changed');ports.prefix()},apply(){},rollback(){}})
         return result
       }finally{this.#dialogueHostility=false}
     })
@@ -2027,6 +2067,43 @@ export default class AuthorityOriginalSpellWorld {
       const status=request.status==='admission-blocked'?'inactive':request.status==='existing-header8-zero-goal'?'blocked-by-main':request.status==='priority-refused'?'interruption-refused':request.status==='registration-refused'?'capacity-refused':request.status
       return animationFreeze({nativeReturn:request.nativeReturn,status,direction,registered})
     })
+  }
+  prepareSourceDialogueActors(server:AuthorityServer,player:AuthorityEntity,speaker:AuthorityEntity,draft:ScriptTransactionDraft):void {
+    const {options:o}=this.#scope()
+    check(player===o.player&&!this.#dialogueActors&&!this.#restore&&!this.#animationRestore&&!this.#nativeAttackRestore&&!this.#transitioning,'actual Source dialogue actor preparation required')
+    animationApply(animationAssertDraft,o.scripts.engine,[draft])
+    draft.guard(()=>this.#sourceDialogueScope(server,this,speaker,player,draft,review=>{
+      this.#dialogueActors=true
+      try{prepareOriginalDialogueActors({guard:body=>draft.guard(body),
+        interruptPlayer:()=>{review();return this.#prepareDialoguePlayerInterruption(player,draft)},
+        queuePlayerFacing:()=>{review();this.#requestDialoguePlayerTurn(player,speaker,draft)},
+        concealed:role=>{review();const actor=role==='player'?player:speaker,state=readOriginalSourceActorState(o.resources,actor,draft);return readOriginalConcealment({guard:body=>draft.guard(body),intField:(_id,key)=>{review();check(key===0x14f||key===0xda,'actual concealment field required');return key===0x14f?state.type:state.critterFlags}},actor.sourcePath)},
+        clearGroupConcealment:role=>{throw Object.assign(Error('Original Source dialogue '+role+' concealment requires its defining actor/follower flag, ART, interruption and idle owners'),{code:'UNSUPPORTED_SOURCE_DIALOGUE_CONCEALMENT'})},
+      });review()}finally{this.#dialogueActors=false}
+    }))
+  }
+  prepareSourceDialogueSpeechFacing(server:AuthorityServer,speaker:AuthorityEntity,listener:AuthorityEntity,draft:ScriptTransactionDraft):void {
+    const {options:o}=this.#scope(),owner=this.#actorAnimation
+    check(listener===o.player&&owner&&!this.#dialogueSpeech&&!this.#restore&&!this.#animationRestore&&!this.#nativeAttackRestore&&!this.#transitioning,'actual Source dialogue speech owner required')
+    animationApply(animationAssertDraft,o.scripts.engine,[draft])
+    draft.guard(()=>this.#sourceDialogueScope(server,this,speaker,listener,draft,review=>{
+      this.#dialogueSpeech=true
+      try{
+        const row=this.#actorRotationEnrollments.get(speaker.sourcePath)
+        check(row?.actor===speaker&&row.kind!=='native-impact','Source dialogue speaker needs its genuine independent ART/pose enrollment')
+        const actual=reviewAuthorityOriginalActorAnimationActor(this,owner,speaker.sourcePath,draft),main=()=>{
+          review();const follower=row.kind==='follower'?readAuthorityOriginalFollowerTurnActor(row.owner,this,speaker.sourcePath,draft):null
+          check(!follower||follower.actor===speaker,'actual Source follower speech actor required')
+          return !!follower?.mainGoal||readAuthorityOriginalActorAnimationHeader8Zero(owner,speaker.sourcePath,draft)
+        }
+        check(actual.actor===speaker,'Source speech allocation changed')
+        stageOriginalSpeechFacing({guard:body=>draft.guard(body),isDead:()=>originalCritterIsDead(readOriginalSourceActorState(o.resources,speaker,draft).resources.hitPoints),hasMainGoal:main,
+          interrupt:(_actor,p,secondary,forced)=>{review();return interruptAuthorityOriginalActorAnimation(owner,speaker.sourcePath,p,secondary,forced,draft)},
+          rotationBetween:()=>{review();return originalSpellRotationBetween(readOriginalSourceActorState(o.resources,speaker,draft).location,readOriginalSourceActorState(o.resources,listener,draft).location)},
+          requestTurn:(_actor,rotation)=>{review();return requestAuthorityOriginalActorAnimationTurn(owner,speaker.sourcePath,rotation,draft)}},speaker,listener)
+        review()
+      }finally{this.#dialogueSpeech=false}
+    }))
   }
   /**567460's ordered actor preparation, after the opening owner has prepared
    * its actual DLG/application. No page/session permission is produced here.
@@ -14565,3 +14642,8 @@ export function readAuthorityOriginalPcDeathHandoffClaim(world:AuthorityOriginal
 const sourcePlayerInterrupt=AuthorityOriginalSpellWorld.prototype.prepareSourceDialoguePlayerInterruption,sourcePlayerTurn=AuthorityOriginalSpellWorld.prototype.requestSourceDialoguePlayerTurn
 export function prepareAuthoritySourceDialoguePlayerInterruption(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['prepareSourceDialoguePlayerInterruption']>):0|1{return animationApply(sourcePlayerInterrupt,world,args)}
 export function requestAuthoritySourceDialoguePlayerTurn(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['requestSourceDialoguePlayerTurn']>):ReturnType<AuthorityOriginalSpellWorld['requestSourceDialoguePlayerTurn']>{return animationApply(sourcePlayerTurn,world,args)}
+
+const sourceConversationHostility=AuthorityOriginalSpellWorld.prototype.readSourceDialogueHostility,sourceConversationActors=AuthorityOriginalSpellWorld.prototype.prepareSourceDialogueActors,sourceConversationSpeech=AuthorityOriginalSpellWorld.prototype.prepareSourceDialogueSpeechFacing
+export function readAuthoritySourceDialogueHostility(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['readSourceDialogueHostility']>):OriginalNpcHostilityReason{return animationApply(sourceConversationHostility,world,args)}
+export function prepareAuthoritySourceDialogueActors(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['prepareSourceDialogueActors']>):void{animationApply(sourceConversationActors,world,args)}
+export function prepareAuthoritySourceDialogueSpeechFacing(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['prepareSourceDialogueSpeechFacing']>):void{animationApply(sourceConversationSpeech,world,args)}

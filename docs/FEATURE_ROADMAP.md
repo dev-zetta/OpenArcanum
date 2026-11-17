@@ -614,3 +614,16 @@ door retain their preceding witnesses. The original Sogg slice adds reviewed
 DLG expressions, source SCR continuations and reversible social/party/session
 effects. Remaining opcodes and the campaign remain open. Current schema 26 /
 rules v32 includes original social state and rejects older development saves.
+
+## Independent Source conversations, 2026-11-17
+
+Rules201 joins original Talk/Dialog9 to genuine independent NPC admission,
+current Social hostility, player interruption/turning and enrolled speaker
+pose owners. Original Sogg recruitment now passes through real client sockets
+and ConversationSession, with both actual facing queues, private automatic
+pages, stale-reply rejection,54-section rollback and post-recruitment restore.
+This qualifies the declared Source scene in headless execution. Existing
+Native conversations retain their real Native roles. Missing speaker artwork,
+active Follow/standalone-walking cleanup, concealment removal, voiced audio,
+rendered desktop checks and campaign coverage remain open; this is not an
+M2/campaign completion claim. See [dialogue lifecycle](ORIGINAL_DIALOGUE_AND_PARTY.md#independent-source-conversation-lifecycle-2026-11-17).

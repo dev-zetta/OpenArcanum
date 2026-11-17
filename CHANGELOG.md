@@ -14,6 +14,14 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-17
 
+- Enable original Source Talk and Dialog9 through independent player/NPC
+  lifecycle owners. Preserve current Social hostility checks, real actor
+  facing, authenticated private pages and transactional rollback. Exercise
+  Sogg’s original recruitment through the actual client session without a
+  combat participant. Missing pose, cleanup and audio owners still refuse
+  explicitly. Rules201 pins the change. See
+  [Source conversations](docs/ORIGINAL_DIALOGUE_AND_PARTY.md#independent-source-conversation-lifecycle-2026-11-17).
+
 - Add independent Source player dialogue interruption and queued facing through
   the real player motion owner. Save active turns in a versioned PC payload
   joined to actual References and common scheduler cells; retain rollback,
