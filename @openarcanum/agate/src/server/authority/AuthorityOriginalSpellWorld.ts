@@ -6500,12 +6500,14 @@ export default class AuthorityOriginalSpellWorld {
             if(w?.activeProjectileMotion||w?.projectileMotions.length||w?.attackPresentation){
               const row=w.activeProjectileMotion,impact=row?.impact,body=peekAuthorityOriginalNativePcAid(owned.aid,this,native),resources=readAuthorityResourceActor(o.resources,o.player,draft)
               check(row&&impact?.applying&&w.projectileMotions.length===1&&w.projectileMotions[0]===row&&!w.attackPresentation&&
-                resources.life==='dead'&&resources.fatiguePoints<1&&
-                originalCurrentAidAnimation(body.word)===7&&claim.killer===impact.context.field30Id,'mixed projectile death requires its actual unconscious victim')
+                resources.life==='dead'&&claim.killer===impact.context.field30Id,'mixed projectile death requires its actual victim')
               readAuthorityOriginalProjectileImpactDamageOwners(this,native,coordinator,impact.context,draft)
               const fall=w.pcActionsAfter.find(action=>action.common.key===body.knockdownCell)
               if(fall)this.#assertPcAction(fall,w.plan.cells())
-              check(body.prone!==null||fall?.kind==='knockdown'&&fall.state.frames.length===1&&fall.state.frames[0]!.goal===62,'projectile death requires the retained FallDown or retired prone owner')
+              const animation=originalCurrentAidAnimation(body.word),goal=fall?.state.frames.at(-1)?.goal
+              check(resources.fatiguePoints<1&&animation===7&&(body.prone!==null||fall?.kind==='knockdown'&&fall.state.frames.length===1&&goal===62)||
+                resources.fatiguePoints>0&&body.prone===null&&fall?.kind==='knockdown'&&fall.state.frames.length===1&&goal===63&&(animation===7||animation===8),
+                'projectile death requires its actual fallen or recovering owner')
             }
             this.leavePcCombatMode(native,draft)},
           secondWithinMinute:()=>{live();const calendar=this.#bloodServices().calendar;check(calendar,'actual PC death Calendar required');return Math.floor((readOriginalCalendarDateTimeAtElapsed(calendar,draft.gameClockMs()).milliseconds>>>0)/1000)%60},
@@ -6629,25 +6631,27 @@ export default class AuthorityOriginalSpellWorld {
     this.assertPcCombatExitBinding(owner,native,token,draft)
     const inv=this.#pcCombatExitInvocation,claim=this.#pcCombatExitAidClaim,{options:o}=this.#scope(),content=this.#pcMotionContent
     check(inv&&inv.token===token&&inv.draft===draft&&inv.work===this.#animationWork&&claim&&claim.owner===owner&&content&&peekAuthorityOriginalCurrentAid(owner,o.player,draft)===claim.beforeWord,'actual transient PC combat exit AID invocation required')
-    const fallen=originalCurrentAidAnimation(claim.afterWord)===7,body=fallen?readAuthorityOriginalPcCombatExitBody(this.#scope().owned.aid,this,native,token,draft):null
+    const animation=originalCurrentAidAnimation(claim.afterWord),fallen=animation===7||animation===8,body=fallen?readAuthorityOriginalPcCombatExitBody(this.#scope().owned.aid,this,native,token,draft):null
     if(fallen)this.#pcCombatExitArt(claim.afterWord,draft)
     return animationFreeze({...claim,actor:o.player,content,knockdownCell:body?.knockdownCell??null})
   }
-  /**4B3F80 preserves FallDown on exit. Only the actual dying body may use
+  /**4B3F80 preserves FallDown/GetUp on exit. Only the actual dying body may use
    * this branch; ordinary combat exit still requires its standing content. */
   #pcCombatExitArt(aid:number,draft:ScriptTransactionDraft) {
     const {options:o,owned}=this.#scope(),content=this.#pcMotionContent!
-    if(originalCurrentAidAnimation(aid)!==7)return readOriginalPcUnarmedStandArt(content,aid)
+    const animation=originalCurrentAidAnimation(aid)
+    if(animation!==7&&animation!==8)return readOriginalPcUnarmedStandArt(content,aid)
     const death=this.#pcDefaultDeath,w=this.#animationWork,pair=this.#sourceAttack!
     check(w?.pcCombatExit,'actual combat-exit body read required')
     const body=readAuthorityOriginalPcCombatExitBody(owned.aid,this,pair.native,w.pcCombatExit.token,draft)
     check(death&&death.draft===draft&&death.native===pair.native&&w?.phase==='preparing'&&w.draft.deref()===draft&&
-      originalCurrentAidAnimation(body.word)===7&&body.knockdownCell&&(aid&1)===0&&readAuthorityResourceActor(o.resources,o.player,draft).life==='dead',
+      originalCurrentAidAnimation(body.word)===animation&&body.knockdownCell&&(aid&1)===0&&readAuthorityResourceActor(o.resources,o.player,draft).life==='dead',
       'fallen combat exit requires its actual default-death body')
     readAuthoritySourcePcDeathClaim(death.coordinator,this,pair.native,death.token,draft)
     const fall=w.pcActionsAfter.find(row=>row.common.key===body.knockdownCell)
     if(fall)this.#assertPcAction(fall,w.plan.cells())
-    check(body.prone!==null||fall?.kind==='knockdown'&&fall.state.frames.length===1&&fall.state.frames[0]!.goal===62,'fallen combat exit lost its actual62 owner')
+    const goal=fall?.state.frames.at(-1)?.goal
+    check(body.prone!==null&&animation===7||fall?.kind==='knockdown'&&fall.state.frames.length===1&&(goal===62&&animation===7||goal===63&&(animation===7||animation===8)),'fallen combat exit lost its actual62/63 owner')
     return readOriginalPcKnockdownArt(content,aid)
   }
   #stagePcCombatExitAid(aid:number,draft:ScriptTransactionDraft):void {
@@ -6703,7 +6707,7 @@ export default class AuthorityOriginalSpellWorld {
     check(content&&data.goalType===31&&data.knownWords[30]!==undefined&&this.#animationWork===w&&w.draft.deref()===draft&&w.phase==='preparing','actual initialized PC death31 registration required')
     check(animationApply(animationReferenceResolve,o.references,[data.self])?.entity===o.player,'actual PC death self required')
     if(animationApply(fidgetDestroyed,o.references,[data.self]))return 0
-    const inv=this.#pcDefaultDeath,pair=this.#sourceAttack!,body=w.pcCombatExit&&originalCurrentAidAnimation(w.pcCombatExit.beforeWord)===7?readAuthorityOriginalPcCombatExitBody(this.#scope().owned.aid,this,pair.native,w.pcCombatExit.token,draft):peekAuthorityOriginalNativePcAid(this.#scope().owned.aid,this,pair.native),previousCell=body.knockdownCell,bodyWord=peekAuthorityOriginalCurrentAid(this.#scope().owned.aid,o.player,draft)
+    const inv=this.#pcDefaultDeath,pair=this.#sourceAttack!,body=w.pcCombatExit&&[7,8].includes(originalCurrentAidAnimation(w.pcCombatExit.beforeWord))?readAuthorityOriginalPcCombatExitBody(this.#scope().owned.aid,this,pair.native,w.pcCombatExit.token,draft):peekAuthorityOriginalNativePcAid(this.#scope().owned.aid,this,pair.native),previousCell=body.knockdownCell,bodyWord=peekAuthorityOriginalCurrentAid(this.#scope().owned.aid,o.player,draft)
     if(w.pcCombatExit)check(w.pcCombatExit.native===pair.native&&w.pcCombatExit.beforeWord===body.word&&w.pcCombatExitPresentation.length===2&&w.pcCombatExitPresentation[1]!.afterWord===bodyWord,'death inheritance requires its complete combat-exit prefix')
     else check(bodyWord===body.word,'death inheritance requires the actual current body')
     let fallOrigin:DeathCell['fallOrigin']
@@ -7207,7 +7211,7 @@ export default class AuthorityOriginalSpellWorld {
       if(transfer.mode==='prone')check(inv?.work===w&&inv.cell===transfer.row&&transfer.row.state.frames.length===0&&transfer.row.state.process?.phase==='post-interrupt'&&transfer.row.data.goalType===62&&this.#pcRetainsProneLife(draft),'actual completed unconscious or vetoed FallDown required')
       else {const wake=this.#pcRecoveryWake;check(wake?.work===w&&wake.draft===draft&&w.pcActionsAfter.includes(transfer.row)&&transfer.row.data.goalType===63&&transfer.previousCell===wake.bodyCell&&(wake.prone||wake.fall&&wake.retired)&&!w.plan.cells().some(row=>row.key===transfer.previousCell),'actual initialized wake GetUp and retired prior owner required');wake.review()}
       const c=transfer.row.common
-      return animationFreeze({operation:transfer.mode,actor:o.player,content,cell:c.key as object,beforeWord:transfer.word,afterWord:transfer.word,expectedWord:transfer.word,origin:animationFreeze({slot:c.slot,generation:c.generation,allocationSerial:c.allocationSerial,lane:'knockdown' as const,subject:o.player.sourcePath}),previousCell:transfer.previousCell})
+      return animationFreeze({operation:transfer.mode,actor:o.player,content,cell:c.key as object,beforeWord:transfer.word,afterWord:transfer.word,expectedWord:transfer.word,origin:animationFreeze({slot:c.slot,generation:c.generation,allocationSerial:c.allocationSerial,lane:'knockdown' as const,subject:o.player.sourcePath}),previousCell:transfer.previousCell,combatExit:null})
     }
     const inv=this.#pcKnockdownInvocation,q=this.#pcKnockdownAidClaim,{options:o,owned}=this.#scope(),content=this.#pcMotionContent
     check(inv?.context&&q&&content&&q.owner===owner&&owned.aid===owner&&inv.token===token&&q.token===token&&inv.draft===draft&&inv.operation,'actual transient PC knockdown word claim required')
@@ -7215,7 +7219,9 @@ export default class AuthorityOriginalSpellWorld {
     const c=inv.context,callback=readOriginalAttackGoalTable(c.frame.goal).rows[c.state.currentState]?.callback
     check(inv.operation==='cleanup'?['pop-cleanup','forward-cleanup','reverse-cleanup'].includes(c.state.process?.phase??'')&&c.frame.goal===63:
       c.state.process?.phase==='callback'&&(inv.operation==='advance'?callback===0x42cc80:callback===0x42e4b0||callback===0x42e590),'actual knockdown callback word phase required')
-    return animationFreeze({operation:inv.operation,actor:o.player,content,cell:inv.cell.common.key as object,beforeWord:q.beforeWord,afterWord:q.afterWord,expectedWord:q.expectedWord,origin:undefined,previousCell:undefined})
+    const combatExit=inv.operation==='cleanup'&&this.#pcDeathCleanup?.before.common.key===inv.cell.common.key?inv.work.pcCombatExit:null
+    if(combatExit){const death=this.#pcDefaultDeath;check(death&&death.draft===draft&&death.native===combatExit.native&&inv.external,'actual default-death GetUp exit cleanup required');readAuthoritySourcePcDeathClaim(death.coordinator,this,death.native,death.token,draft)}
+    return animationFreeze({operation:inv.operation,actor:o.player,content,cell:inv.cell.common.key as object,beforeWord:q.beforeWord,afterWord:q.afterWord,expectedWord:q.expectedWord,origin:undefined,previousCell:undefined,combatExit})
   }
   #transferPcProneWord(w:AnimationWork,row:PcActionCell,draft:ScriptTransactionDraft,mode:'prone'|'handoff',previousCell:object|null=null):void {
     const {options:o,owned}=this.#scope(),word=peekAuthorityOriginalCurrentAid(owned.aid,o.player,draft),token=animationFreeze({})
@@ -10351,15 +10357,29 @@ export default class AuthorityOriginalSpellWorld {
     check(frame&&frame.actor===authority.actor&&o.overlayLights===lights&&frame.references===o.references&&frame.registry===o.manager.entities&&!authority.active,'actual sealed projectile presentation frame required')
     return frame
   }
-  /** Join an inherited body and its genuine optional combat-exit tape to
-   * the projectile's one spatial receipt. Only exit installs invalidate lights. */
+  /** One actual death may inherit FallDown or interrupt GetUp. Join its
+   * verified PC tape to the projectile's one spatial receipt. */
   #projectilePcDeathFacts(w:AnimationWork,draft:ScriptTransactionDraft):Parameters<AuthoritySpatialJournal['prepare']>[0] {
-    if(!w.pcDeathPresentation.length){check(!w.pcCombatExitPresentation.length,'projectile combat exit requires its actual inherited death');return animationFreeze([])}
-    const {options:o,owned}=this.#scope(),pair=this.#sourceAttack,death=w.newDeaths[0],step=w.pcDeathPresentation[0]!,word=readAuthorityOriginalPcDeathAidWork(owned.aid,this,draft),exit=w.pcCombatExit,exitTape=w.pcCombatExitPresentation
-    check(pair&&death&&w.newDeaths.length===1&&death.fallOrigin&&w.pcDeathPresentation.length===1&&step.cell===death.key&&!step.semantic&&
-      step.beforeWord===step.afterWord&&step.afterWord===death.fallOrigin.aid&&word?.cell===death.key&&word.afterWord===step.afterWord&&
-      !w.pcCorpse&&!w.pcCombatCommand&&!w.pcFidgetPresentation.length&&!w.pcStrikePresentation.length&&!w.pcStunPresentation.length&&!w.pcKnockdownPresentation.length,
-      'projectile PC death requires its actual unchanged fallen-body handoff')
+    const handoff=w.pcDeathPresentation[0],cleanup=w.pcKnockdownPresentation[0]
+    if(!handoff&&!cleanup){check(!w.pcCombatExitPresentation.length,'projectile combat exit requires its actual death');return animationFreeze([])}
+    const {options:o,owned}=this.#scope(),pair=this.#sourceAttack,death=w.newDeaths[0],exit=w.pcCombatExit,exitTape=w.pcCombatExitPresentation
+    check(pair&&death&&w.newDeaths.length===1&&!w.pcCorpse&&!w.pcCombatCommand&&!w.pcFidgetPresentation.length&&!w.pcStrikePresentation.length&&!w.pcStunPresentation.length,'projectile PC death requires its exclusive actual PC tape')
+    let word:ReturnType<typeof readAuthorityOriginalPcDeathAidWork>
+    const step=handoff??cleanup!
+    if(handoff){
+      word=readAuthorityOriginalPcDeathAidWork(owned.aid,this,draft)
+      check(death.fallOrigin&&w.pcDeathPresentation.length===1&&!cleanup&&step.cell===death.key&&!handoff.semantic&&step.beforeWord===step.afterWord&&step.afterWord===death.fallOrigin.aid&&word?.cell===death.key,'projectile PC death requires its actual unchanged fallen-body handoff')
+    }else{
+      word=readAuthorityOriginalPcKnockdownAidWork(owned.aid,this,draft)
+      const before=w.pcActionsBefore.find(row=>row.common.key===step.cell)
+      check(exit&&cleanup?.cleanup&&cleanup.semantic&&w.pcKnockdownPresentation.length===1&&!w.pcDeathPresentation.length&&!death.fallOrigin&&death.state.frameAid===0xffffffff&&
+        before?.kind==='knockdown'&&before.state.frames.length===1&&before.state.frames[0]!.goal===63&&word?.cell===before.common.key&&
+        !w.pcActionsAfter.some(row=>row.common.key===before.common.key)&&!w.plan.cells().some(row=>row.key===before.common.key)&&
+        originalCurrentAidAnimation(step.afterWord)===0&&(step.afterWord>>>14&31)===0&&(step.afterWord&1)===0,
+        'projectile GetUp death requires its actual retired63 cleanup')
+      this.#assertPcAction(before,w.beforeCells)
+    }
+    check(word&&word.afterWord===step.afterWord,'projectile PC word lost its actual canonical receipt')
     if(exit){const actual=readAuthorityOriginalPcCombatExitAidWork(owned.aid,this,draft)
       check(exit.native===pair.native&&exitTape.length===2&&exitTape.every(entry=>entry.cell===exit.token&&entry.nativeStepsBefore===0)&&
         exit.beforeWord===word.beforeWord&&exitTape[0]!.beforeWord===word.beforeWord&&exitTape[1]!.afterWord===step.beforeWord&&
@@ -10371,6 +10391,7 @@ export default class AuthorityOriginalSpellWorld {
     check(handle&&animationApply(animationReferenceResolve,o.references,[handle])?.entity===o.player,'actual projectile-death PC Reference required')
     const current=animationApply(attackPresentationGroundRead,services.ground,[handle])
     check(current.facts.currentArtId===word.beforeWord&&peekAuthorityOriginalCurrentAid(owned.aid,o.player)===word.beforeWord,'projectile-death PC Ground/canonical prefix differs')
+    if(cleanup)check(current.facts.screenOffset[0]===0&&current.facts.screenOffset[1]===0,'projectile GetUp cleanup requires its actual centered offset')
     let from=animationFreeze({map:o.map,location:current.pose.location,offset:current.facts.screenOffset,parent:null,facts:current.facts})
     const operations:Parameters<AuthoritySpatialJournal['prepare']>[0][number][]=[]
     for(const entry of [...exitTape,step]){check(from.facts.currentArtId===entry.beforeWord,'ordered projectile-death PC tape differs')
@@ -10401,7 +10422,7 @@ export default class AuthorityOriginalSpellWorld {
         check(!actorPresentation.length&&prepared.steps.every(step=>step.kind==='combat'),'projectile presentation tape lost its semantic invalidation')
         if(pcFacts.length){
           const ground=animationApply(attackSpatialPrepare,scope.services.spatial,[pcFacts]) as PreparedSourceGroundOrder;npcAppend(participants,ground);this.#bindProjectilePcDeathGround(w,draft,ground)
-          if(w.pcCombatExitPresentation.length){check(animationApply(attackPresentationLightPrefix,scope.options.overlayLights,[draft]),'projectile death exit requires its semantic light prefix');npcAppend(participants,animationApply(attackPresentationLightFrame,scope.options.overlayLights,[{references:scope.options.references,registry:scope.options.manager.entities,draft,operations:[]}]))}
+          if(w.pcCombatExitPresentation.length){check(animationApply(attackPresentationLightPrefix,scope.options.overlayLights,[draft]),'projectile death exit requires its semantic light prefix');npcAppend(participants,animationApply(attackPresentationLightFrame,scope.options.overlayLights,[{references:scope.options.references,registry:scope.options.manager.entities,draft,operations:w.pcKnockdownPresentation[0]?.cleanup?[{kind:'offset',actor:scope.options.player,offset:animationFreeze([0,0])}]:[]}]))}
           const pool=animationApply(attackPresentationPoolFinalize,this.#scope().owned.pool,[draft]);if(pool)npcAppend(participants,pool)
           return prepareAuthorityWorldCommit(participants)
         }
@@ -10431,6 +10452,7 @@ export default class AuthorityOriginalSpellWorld {
       }
       const actorInvalidations:AuthorityOriginalProjectilePresentationFrame['actorInvalidations'][number][]=[]
       if(w.pcCombatExitPresentation.length){check(!actorPresentation.length,'projectile death exit cannot absorb another defender pose');for(const _ of w.pcCombatExitPresentation)npcAppend(actorInvalidations,animationFreeze({actor:options.player,mask:0xf7ffffff as const}))}
+      if(w.pcKnockdownPresentation[0]?.cleanup){npcAppend(actorInvalidations,animationFreeze({actor:options.player,mask:0xf7ffffff as const}));npcAppend(actorInvalidations,animationFreeze({actor:options.player,mask:0xf9ffffff as const}));npcAppend(lights,animationFreeze({kind:'offset' as const,actor:options.player,offset:animationFreeze([0,0] as const)}))}
       for(const step of actorPresentation){
         const actor=step.kind==='word'?step.actor:step.movement.actor
         check(actor===options.target&&actor!==scope.actor,'combined projectile frame requires its actual defender pose writer')
@@ -11653,7 +11675,7 @@ export default class AuthorityOriginalSpellWorld {
       else if(w.pcFidgetPresentation.length)attackFrame=this.#preparePcStationaryPresentation(w,draft,'fidget')
       if(w.pcDeathPresentation.length&&!w.projectileMotions.some(row=>row.changed))attackFrame=this.#preparePcStationaryPresentation(w,draft,'death')
       if(w.pcStunPresentation.length)attackFrame=this.#preparePcStationaryPresentation(w,draft,'stun')
-      if(w.pcKnockdownPresentation.length)attackFrame=this.#preparePcStationaryPresentation(w,draft,'knockdown')
+      if(w.pcKnockdownPresentation.length&&!w.projectileMotions.some(row=>row.changed))attackFrame=this.#preparePcStationaryPresentation(w,draft,'knockdown')
       if(w.pcStrikePresentation.length||w.pcCombatCommandPresentation.length||w.pcAttackPresentation.length||w.pcFidgetPresentation.length||w.pcCombatExitPresentation.length||w.pcDeathPresentation.length||(w.pcStunPresentation.length||w.pcKnockdownPresentation.length)){pcAid=preparePcAid(this.#scope().owned.aid,draft);check(pcAid,'Source PC presentation requires its actual canonical word receipt')}
       for(const row of w.npcAttacksAfter){this.#assertNpcAttackCell(row,w.plan.cells());check(!readScriptFinalizingObjectOff(engine,draft,row.common.subject),'defender attack cannot commit an Off Source actor')}
       for(const row of w.pcActionsAfter)this.#assertPcAction(row,w.plan.cells());for(const f of w.deathsAfter)this.#assertPcDeath(f,w.plan.cells());if(w.npcDeathAfter?.goal)this.#assertNpcDeath(w.npcDeathAfter.goal,w.plan.cells());for(const f of w.stunsAfter)this.#assertStun(f,w.plan.cells());for(const f of w.fidgetsAfter)this.#assertFidget(f,w.plan.cells());for(const damage of w.damageAfter)this.#assertDamageCell(damage,w.plan.cells())

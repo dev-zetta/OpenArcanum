@@ -48,7 +48,7 @@ install this state. The complete Server restore joins Resources, native goals,
 CurrentAid, physical pose, Calendar and scheduled recovery through their genuine
 owners. A client cannot request these private writes.
 
-World89, Native25 and rules184 describe this development layout. Native25
+World89, Native25 and rules185 describe this development layout. Native25
 distinguishes an active knockdown allocation from a completed prone origin and
 accepts the separately initialized GetUp63. Restore validates the terminal
 FallDown artwork against the actual content. Protocol48 retains its format.
@@ -104,6 +104,12 @@ FallDown while joining its body handoff and any genuine combat-exit installs
 to the projectile's spatial/light receipt. A Dying veto retains the independent
 body and its original combat mode. See [incoming arrows](ORIGINAL_PC_UNCONSCIOUS_DEATH.md#incoming-arrows)
 for the supported scope and checkpoint/rollback checks.
+
+An arrow can also kill the player during separately initialized GetUp63 when
+combat mode is already enabled and fatigue remains positive after impact.
+Default death runs the real GetUp cleanup before selecting death artwork;
+a Dying veto lets recovery finish as ready Stand without reviving the player.
+Its exit, word/offset cleanup and projectile effects share one transaction.
 
 Lethal scripted HP damage also handles exhaustion's pending62 before its first
 body word. Default death retires that real allocation without installing
@@ -211,7 +217,7 @@ these checks do not establish a universal exhaustion rate or native frame rate.
 ## Remaining work
 
 - Unconscious melee and critical-hit gameplay witnesses, incoming fatal
-  projectiles requiring GetUp artwork changes,
+  projectiles during retained62→63 recovery, noncombat GetUp entry and fatigue recollapse,
   simultaneous NPC death and PC unconsciousness, and Off/death interruption
   combinations need their complete owners and witnesses. The qualified paths
   include nonfatal scripted damage/healing, lethal scripted damage on a

@@ -41,7 +41,7 @@ unconscious player. Dead, low-fatigue state must retain that provenance; raw
 negative-fatigue snapshots and arbitrary numeric callbacks cannot authorize it.
 Nested calls retain their normal script attachment and fresh invocation locals.
 
-World89, Native25, PC-death schema3 and rules184 describe this development
+World89, Native25, PC-death schema3 and rules185 describe this development
 layout. The saved death image includes low-fatigue provenance and, for inherited
 bodies, the old FallDown cell and word. The full restore joins Resources,
 CurrentAid, common allocation history, physical pose and scheduled events. A
@@ -67,7 +67,7 @@ The death codec permits an unbound vetoed GetUp word only as detached metadata.
 The full Native restore must join it to the real63 frame, retained payload, common cell,
 CurrentAid binding and Resource death state. Numeric DTOs grant no live writes.
 World89, Native25, PC-death schema3 and protocol48 retain their formats;
-rules184 rejects preceding development saves.
+rules185 rejects preceding development saves.
 
 The same death handling covers GetUp63 reached by62's in-place replacement
 after negative scripted fatigue damage. That allocation retains initialized62
@@ -134,8 +134,27 @@ fresh-server continuations, pause and dead timer expiry. The cached4B3F80 bytes
 are rechecked against the supplied executable; this does not establish rendered
 Wine parity.
 
-GetUp artwork changes during impact, melee and self-hit death still require
-their separate presentation and credit owners.
+The same real NPC bow can kill the player during a separately initialized
+GetUp63 while combat mode is already enabled. This witness uses original
+healing to restore enough fatigue that the arrow's fatigue damage stays
+positive. Default death exits combat while retaining GetUp, then interrupts
+the actual63 allocation through42B090. Its semantic Stand/frame0 install and
+centered offset reset join both exit installs and the projectile in the same
+spatial/light transaction. Death31 has no fallen origin and selects its own
+death artwork on the next native callbacks.
+
+A Dying12 veto preserves the independent GetUp and combat mode. Recovery can
+finish as ready Stand while the actor remains dead, without corpse flags or
+decay. The saved ready Stand requires the actual combat bit and no remaining
+PC action. Ready death ART and arbitrary frame numbers remain invalid.
+
+`authority-source-pc-projectile-getup-death.test.cts` uses the real player
+combat command, public TS fatigue/healing/HP calls and the native bow release.
+It checks the actual63 frame at impact, rollback and apply faults, default/veto
+checkpoints, fresh-server continuations, pause, body completion and dead timer
+expiry. The qualified GetUp witness is initialized63; projectile witnesses for
+retained62→63, combat entry during noncombat recovery, fatigue recollapse,
+melee and self-hit death remain separate work.
 
 ## Death before FallDown begins
 
@@ -162,7 +181,7 @@ and table bytes are checked against the supplied executable; rendered Wine
 comparison remains separate.
 
 World89, Native25, PC-death schema3 and protocol48 retain their formats;
-rules184 rejects preceding development saves.
+rules185 rejects preceding development saves.
 
 `authority-source-pc-getup-death.test.cts` covers pending/active GetUp with default
 and veto outcomes through owned TS damage and healing. It checks seven observed

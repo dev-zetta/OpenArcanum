@@ -772,3 +772,13 @@ test('native25 joins ready Dying-veto bodies to actual combat mode and their ind
  }finally{f.owner.dispose()}}
  const f=fixture();try{death(f);f.packet.combat={...f.packet.combat,pcCritterFlags:f.packet.combat.pcCritterFlags|0x40000};assert.throws(()=>parse(f.image()))}finally{f.owner.dispose()}
 })
+
+test('native25 joins a completed vetoed GetUp ready Stand to combat mode and rejects a borrowed live action',()=>{
+ const f=fixture();try{
+  const word=0x28002001;f.packet.pcAid.currentAid=word;f.packet.combat={...f.packet.combat,pcCritterFlags:0x40000}
+  f.packet.pcDeath={version:3,profile:'original-source-pc-death-checkpoint-v3',actorId:'pc',playerId:'0',clockMs:0,healthDamage:31,healthDamageAtDeath:31,maxHitPointsAtDeath:30,maxHitPoints:30,healthSequence:2,lowFatigue:false,fallOrigin:null,result:{outcome:'vetoed',second:null,decay:null},currentAid:word,aidRevision:0,aidBound:false,corpseApplied:false,goal:null}
+  const raw=f.image();assert.deepEqual(copy(parse(raw)),raw)
+  const wrong=copy(raw);wrong.combat.pcCritterFlags=0;assert.throws(()=>parse(wrong))
+  knockdown(f,null);assert.throws(()=>parse(f.image()),/vetoed ready Stand/)
+ }finally{f.owner.dispose()}
+})

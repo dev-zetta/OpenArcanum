@@ -14,6 +14,14 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-16
 
+- Handle real NPC arrows during initialized GetUp63 with combat mode enabled
+  and positive remaining fatigue. Join combat exit, original GetUp word/offset
+  cleanup and projectile effects in one transaction; select death ART from
+  Stand. A Dying veto retains recovery and can finish as dead ready Stand.
+  Verify rollback, default/veto checkpoints, fresh continuation and dead timer
+  expiry. World89, Native25, PC-death schema3 and protocol48 retain their formats;
+  rules185 rejects earlier development saves. See
+  [incoming arrows](docs/ORIGINAL_PC_UNCONSCIOUS_DEATH.md#incoming-arrows).
 - Join lethal NPC arrows, the unconscious player's combat exit and its fallen
   body in one authoritative spatial/light transaction. Preserve FallDown while
   clearing default-death combat selectors; a Dying veto retains combat mode and

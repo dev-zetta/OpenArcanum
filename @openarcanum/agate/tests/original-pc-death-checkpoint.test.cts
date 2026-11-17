@@ -232,3 +232,9 @@ test('vetoed FallDown/GetUp death metadata may retain ready weapon1 while defaul
  }
  const ordinary=detached(fixture().image());ordinary.currentAid|=1;assert.throws(()=>api.readOriginalPcDeathCheckpoint(ordinary))
 })
+
+test('completed vetoed GetUp may retain ready Stand metadata but cannot borrow frame or corpse ownership',()=>{
+ const v=detached(fixture().image());v.goal=null;v.result={outcome:'vetoed',second:null,decay:null};v.lowFatigue=false;v.healthDamage=v.healthDamageAtDeath=31;v.currentAid=0x28002001
+ assert.equal(api.readOriginalPcDeathCheckpoint(v).currentAid,v.currentAid)
+ for(const edit of [(x:any)=>x.currentAid|=1<<14,(x:any)=>x.currentAid|=2,(x:any)=>x.aidBound=true,(x:any)=>x.corpseApplied=true]){const bad=detached(v);edit(bad);assert.throws(()=>api.readOriginalPcDeathCheckpoint(bad))}
+})
