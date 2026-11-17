@@ -14,6 +14,16 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-17
 
+- Integrate saved automatic follower loyalty into the authoritative hybrid AI.
+  Use genuine Follow/main-goal state, canonical Sogg resources and shared
+  timer/Social/Party transactions; preserve pause, rollback and stale-view
+  rejection. Store timers in AI7 and update content rules190. Coalesce repeated
+  movement frames into one final object-light placement while retaining the
+  full spatial journal. Verify focused Source recruitment, automatic warning
+  state/departure and actual Follow behavior. Warning speech, complete native
+  orchestration and full-world replay remain open; see
+  [follower scope and diagnostics](docs/ORIGINAL_FOLLOWER_LOYALTY.md#automatic-hybrid-runtime-2026-11-17).
+
 - Implement the native follower noncombat branch with wait/main-goal gates,
   ignored-capacity admission, refused-departure continuation and distinct
   warning/departure callbacks. Add transactional Source admission and voluntary

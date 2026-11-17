@@ -12,7 +12,7 @@ const root = path.resolve(__dirname, '../../..')
 let api: any
 before(async () => {
   const {build} = await import('esbuild')
-  const result = await build({stdin: {contents: `export {createAuthorityServer} from './server/authority/AuthorityServer';`,
+  const result = await build({stdin: {contents: `export {createAuthorityServer} from './server/authority/AuthorityServer'; export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol';`,
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-light-authority.ts'},
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: {'.glsl': 'text'}})
@@ -51,7 +51,7 @@ async function fixture(t: import('node:test').TestContext) {
     return server
   }
   const command = (type: string, fields: object = {}) => {const server = resources.server; return server.command(
-    {data: {joined: true, role: 'owner'}}, {version: 27, id: server.lastCommandId + 1, actorId: '0',
+    {data: {joined: true, role: 'owner'}}, {version: api.AUTHORITY_PROTOCOL_VERSION, id: server.lastCommandId + 1, actorId: '0',
       mapEpoch: server.mapEpoch, type, ...fields})}
   const prepare = (entryLine = 0, lateFault = false) => resources.server.scripts.engine.prepareDraft((draft: any) => {
     draft.invoke({scriptId: metadata.scriptId, attachmentId: metadata.doorId + '#1', entryLine,
@@ -72,7 +72,7 @@ test('actual authority admits the complete raw owner/SEC catalog and publishes o
   assert.equal(nodes(owner(s, f.controlledSourcePath)).length, 5)
   assert.equal(nodes(owner(s, f.npcId)).length, 1)
   assert.equal(state.lists.reduce((sum: number, row: any) => sum + row.nodes.length, 0), 8)
-  assert.equal(snapshot.version, 27); assert.equal(snapshot.objectLights.emitters.length, 7)
+  assert.equal(snapshot.version, api.AUTHORITY_PROTOCOL_VERSION); assert.equal(snapshot.objectLights.emitters.length, 7)
   const resourceKeys = new Set(snapshot.objectLights.resources.map((row: any) => row.key))
   for (const resource of snapshot.objectLights.resources) {
     for (const key of ['sourceHash', 'metaHash', 'stageHash', 'atlasHash']) assert.match(resource[key], /^[a-f0-9]{64}$/)
@@ -164,13 +164,13 @@ test('advertised travel moves the same PC allocation and all five lights between
   assert.equal(s.getSnapshot().objectLights.emitters.length, 6); await f.assertSources()
 })
 
-test('schema43 save/load restores animated lights, aliases, timers and exact poses in the same and a fresh authority', async t => {
+test('schema89 save/load restores animated lights, aliases, timers and exact poses in the same and a fresh authority', async t => {
   let now = 10000; t.mock.method(performance, 'now', () => now)
   const f = await fixture(t), s = await f.start()
   s.advanceSimulation(now); now += 20; s.advanceSimulation(now)
   const moved = f.prepare(); moved.commit(); moved.flushEffects()
   const saved = structuredClone(s.createCheckpoint())
-  assert.equal(saved.version, 71); assert.equal(saved.objectLights.identity, lights(s).identity)
+  assert.equal(saved.version, 89); assert.equal(saved.objectLights.identity, lights(s).identity)
   assert.equal((await f.command('save')).ok, true)
   const reset = f.prepare(2); reset.commit(); reset.flushEffects()
   now += 20; s.advanceSimulation(now)

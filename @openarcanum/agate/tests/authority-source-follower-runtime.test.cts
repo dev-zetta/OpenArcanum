@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Opt-in actual-source runtime replay. Public movement and genuine clock frames
+// establish eligibility; no fabricated Follow/main-goal or live actor placement.
+// Its authored module spawn is84191,90237 inside the inn, near Source Sogg.
+// The private focused world refreshes compiled modules and disables unrelated
+// compatibility heartbeats1330/1338. Their nearby-query memory failure is a
+// separate open issue; this is not full-world/campaign acceptance.
+// The modern Source PC profile avoids claiming multi-NPC Native dialogue/facing,
+// which is currently restricted to the declared Native combat defender.
+const assert:typeof import('node:assert/strict')=require('node:assert/strict')
+const {test}=require('node:test')as typeof import('node:test')
+const fs=require('node:fs')as typeof import('node:fs'),path=require('node:path')as typeof import('node:path')
+const option=(key:string)=>process.env['OPENARCANUM_FOLLOWER_RUNTIME_'+key]
+const {io}=require('socket.io-client')as typeof import('socket.io-client')
+const crypto=require('node:crypto')as typeof import('node:crypto')
+const canonical=(v:any):any=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v
+const sections=(v:any)=>Object.fromEntries(Object.keys(v).filter(k=>k!=='savedAt').sort().map(k=>[k,crypto.createHash('sha256').update(JSON.stringify(canonical(v[k]))).digest('hex')]))
+const job=()=>new Promise<void>(resolve=>setImmediate(resolve))
+test('source follower runtime owns automatic loyalty, timers and checkpoint continuation',{skip:process.env.OPENARCANUM_FOLLOWER_RUNTIME!=='1',timeout:270000},async t=>{
+ const report:any={completed:false,profile:'focused-modern-source-follower-v1',authoredInnSpawn:true,excludedCompatibilityHeartbeats:[1330,1338],nativePcDialogueClaim:false,diagnostics:[]};let frames=0;let server:any,socket:any,pending:any
+ try{
+  let now=performance.now();t.mock.method(performance,'now',()=>now)
+  const error=console.error.bind(console);t.mock.method(console,'error',(...args:any[])=>{report.diagnostics.push(args.map(String).join(' '));error(...args)})
+  const api=require(path.resolve(option('API')!))
+  server=api.createAuthorityServer({dataPath:path.resolve('local-data/worlds/arcanum-source-follower-runtime-2026-11-17-v5'),mapId:'Arcanum1-024-fixed',port:0,tickMs:1000,allowPause:true,soundDirectory:path.resolve('local-data/sound-schemes-v2')})
+  const connection=await server.start();console.log('runtime stage loaded');clearInterval(server.timer);server.timer=null;await server.setPausedAsync({id:1,type:'pause'});await job()
+  const runtime=api.readAuthorityOriginalFollowerAiOwner(server),saved=server.createCheckpoint(),sogg=[...server.world.entityManager.entities.values()].find((e:any)=>e.base.type==='Npc'&&e.base.prototype===17256)as any
+  assert.ok(runtime&&sogg);assert.equal(saved.ai.maps.every((m:any)=>m.state.version===7),true)
+  const image=saved.ai.maps.find((m:any)=>m.state.followerTimers.timers.length>0).state.followerTimers
+  assert.equal(image.timers.length,1);assert.equal(image.timers[0].id,sogg.sourcePath);assert.equal(image.timers[0].callbacks,0)
+  report.initial={clock:server.scripts.clockMs,timers:image.timers,player:[server.player.base.location.x,server.player.base.location.y],sogg:[sogg.base.location.x,sogg.base.location.y]}
+  const restored=server.validateCheckpoint(saved);server.applyCheckpoint(restored);await job()
+  const next=server.createCheckpoint();assert.deepEqual(next.ai,saved.ai);report.restore=true
+  assert.equal(api.readAuthorityResourceActor(server.resources,sogg).profile,'original-npc82-71')
+  for(const change of [(x:any)=>x.policy+=':foreign',(x:any)=>x.identity='0'.repeat(64),(x:any)=>x.timers[0].id='foreign',
+   (x:any)=>x.timers[0].nextGameMs=1,(x:any)=>x.timers[0].lastGameMs=1]){
+   const bad=structuredClone(saved);change(bad.ai.maps.find((m:any)=>m.state.followerTimers.timers.length).state.followerTimers)
+   assert.throws(()=>runtime.prepareRestore(new Map(bad.ai.maps.map((m:any)=>[m.mapId,m.state])),new Map(bad.ai.maps.map((m:any)=>[m.mapId,m.state.clockMs]))),/follower|timer|AI|checkpoint/i)
+   assert.deepEqual(server.createCheckpoint().ai,saved.ai);await job()
+  }
+  report.invalidTimers=5;console.log('runtime stage checkpoint checks')
+  let latest:any,page:any,commandId=1
+  socket=io(connection.url,{auth:{version:api.AUTHORITY_PROTOCOL_VERSION,token:connection.ownerToken},autoConnect:false,reconnection:false,forceNew:true,transports:['websocket'],timeout:5000})
+  socket.on('authority:snapshot',(v:any)=>{latest=v})
+  await new Promise<void>((resolve,reject)=>{socket.once('connect',resolve);socket.once('connect_error',reject);socket.connect()})
+  const joined=await socket.timeout(12000).emitWithAck('authority:join',{version:api.AUTHORITY_PROTOCOL_VERSION});assert.equal(joined.ok,true);latest=joined.snapshot;commandId=joined.nextCommandId??1
+  const command=async(type:string,fields:any={})=>{
+   const result=await socket.timeout(12000).emitWithAck('authority:command',{version:api.AUTHORITY_PROTOCOL_VERSION,id:commandId++,actorId:'0',type,...fields,...(server.travel?{mapEpoch:server.mapEpoch}:{})})
+   assert.equal(result.ok,true,JSON.stringify({type,code:result.code,message:result.message}));await job();return result
+  },pump=async()=>{now=Math.max(now,server.scriptTickAt+(option('MODE')==='follow'?25:250));await server.advanceSimulationAsync(now);await job();server.assertHealthyWorld();assert.equal(server.stopped,false);if(++frames%16===0)console.log('runtime frame',frames,server.scripts.clockMs,Math.round(process.memoryUsage().heapUsed/1048576))},
+   timer=()=>server.createCheckpoint().ai.maps.find((m:any)=>m.state.followerTimers.timers.length).state.followerTimers.timers[0],
+   commit=(tx:any)=>{pending=tx;tx.commit();pending=null;tx.flushEffects();assert.deepEqual(tx.publicationErrors,[])}
+  if(option('INPUT')){
+   const bytes=fs.readFileSync(option('INPUT')!),input=JSON.parse(bytes.toString());server.applyCheckpoint(server.validateCheckpoint(input));await job()
+   assert.deepEqual(sections(server.createCheckpoint()),sections(input));report.freshRestore=true
+   report.inputSha256=crypto.createHash('sha256').update(bytes).digest('hex')
+  }else{
+   await command('resume');console.log('runtime stage approach')
+   report.approaches=[]
+   for(const targetId of [sogg.sourcePath]){
+    const ack=await command('use',{targetId});let frames=0
+    for(;server.movement&&frames<192;frames++)await pump()
+    assert.equal(server.movement===null,true);const last=server.getSnapshot().actors.find((a:any)=>a.id==='0').lastCommand
+    console.log('runtime stage reached '+targetId);assert.equal(last.id,ack.id);assert.equal(last.status,'completed',JSON.stringify(last));report.approaches.push({targetId,frames,pathPoints:ack.path?.length??0,location:[server.player.base.location.x,server.player.base.location.y]})
+   }
+   assert.equal(Math.max(Math.abs(server.player.base.location.x-sogg.base.location.x),Math.abs(server.player.base.location.y-sogg.base.location.y))<=4,true)
+   await command('buy-attribute',{statId:'charisma',expectedRevision:server.revision})
+   page=(await command('talk',{targetId:sogg.sourcePath})).result;assert.equal(page.nodeId,'1')
+   for(const [id,line]of [[2,'27'],[29,'41'],[43,'60'],[61,'73'],[74,null]]){
+    assert.equal(page.options.some((o:any)=>o.id===String(id)),true,JSON.stringify({node:page.nodeId,offered:page.options.map((o:any)=>o.id),wanted:id}))
+    page=(await command('reply',{targetId:sogg.sourcePath,conversationId:page.conversationId,optionId:String(id),expectedRevision:server.revision})).result
+    if(line===null)assert.equal(page.closed,true);else assert.equal(page.nodeId,line)
+   }
+   assert.equal(server.originalSocial.leaderId(sogg.sourcePath),'0');assert.equal(server.activeConversation===null,true)
+   await pump();await command('pause');report.publicRecruitment=true;console.log('runtime stage recruited')
+  }
+  const engine=server.scripts.engine,social=server.originalSocial,
+   diagnostic={dialogueId:1,sourceEntry:'owned/follower-runtime.dlg',sourceProfile:'owned-follower-runtime',sourceSha256:'a'.repeat(64),recordId:1,source:{offset:0,line:1,column:1},fieldIndex:6,fieldOffset:0},
+   changeReaction=(delta:number)=>commit(engine.prepareHostDraft((d:any)=>social.draft(server.player,d).effect(sogg.sourcePath,{kind:'reaction-delta',delta,diagnostic})))
+  assert.equal(social.leaderId(sogg.sourcePath),'0')
+  if(option('MODE')==='follow'){
+   await command('resume')
+   const followerStart={location:[sogg.base.location.x,sogg.base.location.y],offset:server.ai.originalScreenOffset(sogg.sourcePath)}
+   const origin=server.player.base.location,Point=origin.constructor,candidates:number[][]=[[origin.x,origin.y-3]],npc=sogg.base.location
+   for(let r=3;r<=6;r++)for(let dx=-r;dx<=r;dx++)for(let dy=-r;dy<=r;dy++)if(Math.max(Math.abs(dx),Math.abs(dy))===r)candidates.push([origin.x+dx,origin.y+dy])
+   let target:number[]|null=null
+   for(const point of candidates){
+    if(Math.max(Math.abs(point[0]!-npc.x),Math.abs(point[1]!-npc.y))<=4||server.map.isTileBlocked(...point))continue
+    const path=server.map.pathFind.findPath(origin,new Point(point))
+    if(path.length>=2&&path.length<=8){target=point;report.followPathPoints=path.length;break}
+   }
+   assert.ok(target,'bounded reachable ordinary floor target is required')
+   await command('move',{target})
+   for(let i=0;server.movement&&i<320;i++)await pump()
+   assert.equal(server.movement===null,true)
+   const goal=()=>server.ai.snapshot().brains.find((b:any)=>b.id===sogg.sourcePath).originalFollow
+   for(let i=0;i<16&&!goal().active;i++)await pump()
+   assert.equal(goal().active?.kind,'follow');report.acquiredFollow=true;report.frameMs=25
+   const followerPose=()=>({location:[sogg.base.location.x,sogg.base.location.y],offset:server.ai.originalScreenOffset(sogg.sourcePath)})
+   // Acquisition commits after this frame's AI animation lane. Observe a real
+   // following frame rather than requiring movement in the constructor itself.
+   for(let i=0;i<32&&JSON.stringify(followerPose())===JSON.stringify(followerStart);i++)await pump()
+   const followerEnd=followerPose();report.followPose={before:followerStart,after:followerEnd};report.followGoal=goal()
+   assert.equal(JSON.stringify(followerEnd)!==JSON.stringify(followerStart),true,'real follower pose must change')
+   assert.equal(sogg.map.getTile(...followerEnd.location).Npc[sogg.id]===sogg,true,'real follower tile registration is preserved')
+   report.followPose={before:followerStart,after:followerEnd};report.followerMoved=true
+   changeReaction(-30);const callbacks=timer().callbacks
+   for(let i=0;i<16;i++)await pump()
+   assert.equal(social.leaderId(sogg.sourcePath),'0');assert.equal(timer().callbacks>callbacks,true)
+   assert.equal(social.readFlags(sogg.sourcePath).npcFlags&0x10000,0x10000)
+   assert.equal(social.readFlags(sogg.sourcePath).critterFlags2&0x01000000,0x01000000);report.mainGoalDeferred=true
+   await command('pause');const active=server.createCheckpoint(),before=sections(active)
+   server.applyCheckpoint(server.validateCheckpoint(active));await job();assert.deepEqual(sections(server.createCheckpoint()),before)
+   report.activeFollowRestore=true;report.sections=Object.keys(before).length;assert.deepEqual(report.diagnostics,[]);report.completed=true;return
+  }
+  const ready=server.createCheckpoint();report.sections=Object.keys(sections(ready)).length
+  if(option('NEXT')){fs.writeFileSync(option('NEXT')!,JSON.stringify(ready)+'\n',{flag:'wx'});report.outputSha256=crypto.createHash('sha256').update(fs.readFileSync(option('NEXT')!)).digest('hex')}
+  const frozen=sections(ready);await pump();assert.deepEqual(sections(server.createCheckpoint()),frozen);report.pause=true
+  const due=structuredClone(ready.ai),clock=server.scripts.clockMs
+  assert.equal(clock>=250,true)
+  const dueTimer=due.maps.find((m:any)=>m.state.followerTimers.timers.length).state.followerTimers.timers[0]
+  dueTimer.lastGameMs=clock-250;dueTimer.nextGameMs=clock
+  const seed=runtime.prepareRestore(new Map(due.maps.map((m:any)=>[m.mapId,m.state])),new Map(due.maps.map((m:any)=>[m.mapId,m.state.clockMs])))
+  seed.apply();const dueImage=runtime.snapshotForMap(server.ai,server.map)
+  const prepared=runtime.prepareActor(sogg.sourcePath,clock);assert.ok(prepared)
+  pending=prepared.transaction;pending.commit();assert.equal(runtime.snapshotForMap(server.ai,server.map).timers[0].callbacks,dueTimer.callbacks+1)
+  pending.rollback();pending=null;assert.deepEqual(runtime.snapshotForMap(server.ai,server.map),dueImage)
+  seed.rollback();assert.deepEqual(sections(server.createCheckpoint()),frozen);report.timerCommittedUndo=true
+  changeReaction(-10);let flags=social.readFlags(sogg.sourcePath)
+  assert.equal(flags.critterFlags2&0x01000000,0x01000000);assert.equal(flags.npcFlags&0x10000,0x10000)
+  const count=timer().callbacks;await command('resume')
+  for(let i=0;i<4&&(social.readFlags(sogg.sourcePath).npcFlags&0x10000);i++)await pump()
+  flags=social.readFlags(sogg.sourcePath);assert.equal(flags.npcFlags&0x10000,0);assert.equal(flags.critterFlags2&0x07000000,0);assert.equal(social.leaderId(sogg.sourcePath),'0');assert.equal(timer().callbacks>count,true)
+  report.automaticWarning=true;console.log('runtime stage warning')
+  changeReaction(-20);const beforeDeparture=timer().callbacks
+  const departureImage=server.createCheckpoint().ai,departureDue=structuredClone(departureImage),departureClock=server.scripts.clockMs,
+   targetTimer=departureDue.maps.find((m:any)=>m.state.followerTimers.timers.length).state.followerTimers.timers[0]
+  targetTimer.lastGameMs=departureClock-250;targetTimer.nextGameMs=departureClock
+  const departureSeed=runtime.prepareRestore(new Map(departureDue.maps.map((m:any)=>[m.mapId,m.state])),new Map(departureDue.maps.map((m:any)=>[m.mapId,m.state.clockMs])))
+  departureSeed.apply();const departureBefore=sections(server.createCheckpoint()),departure=runtime.prepareActor(sogg.sourcePath,departureClock)
+  assert.ok(departure);pending=departure.transaction;pending.commit();assert.equal(social.leaderId(sogg.sourcePath),null)
+  pending.rollback();pending=null;assert.deepEqual(sections(server.createCheckpoint()),departureBefore);departureSeed.rollback();report.departureCommittedUndo=true
+  const staleRevision=server.revision
+  for(let i=0;i<4&&social.leaderId(sogg.sourcePath)!==null;i++)await pump()
+  assert.equal(social.leaderId(sogg.sourcePath),null);assert.equal(sogg.npc.flags.has('Jilted'),true);assert.equal(timer().callbacks>beforeDeparture,true)
+  const stale=await socket.timeout(12000).emitWithAck('authority:command',{version:api.AUTHORITY_PROTOCOL_VERSION,id:commandId++,actorId:'0',type:'reply',targetId:sogg.sourcePath,conversationId:'expired-before-departure',optionId:'74',expectedRevision:staleRevision,...(server.travel?{mapEpoch:server.mapEpoch}:{})})
+  assert.equal(stale.ok,false);assert.equal(stale.code,'STALE_REVISION');report.staleReplyRejected=true
+  report.automaticDeparture=true;console.log('runtime stage departure')
+  await command('pause');const final=server.createCheckpoint(),finalSections=sections(final)
+  server.applyCheckpoint(server.validateCheckpoint(final));await job();assert.deepEqual(sections(server.createCheckpoint()),finalSections);report.sameRestore=true
+  if(option('FINAL')){fs.writeFileSync(option('FINAL')!,JSON.stringify(server.createCheckpoint())+'\n',{flag:'wx'});report.finalOutputSha256=crypto.createHash('sha256').update(fs.readFileSync(option('FINAL')!)).digest('hex')}
+  assert.equal(latest.version,api.AUTHORITY_PROTOCOL_VERSION)
+  assert.deepEqual(report.diagnostics,[]);report.completed=true
+ }catch(e:any){report.error={message:String(e?.message),stack:String(e?.stack),causes:e?.errors?.map((v:any)=>String(v?.message))};throw e}
+ finally{try{pending?.rollback();socket?.disconnect();if(server){await server.stop();assert.equal(server.world.entityManager.entities.size,0);assert.equal(server.timer,null)}report.teardown=true}finally{if(option('REPORT'))fs.writeFileSync(option('REPORT')!,JSON.stringify(report,null,2)+'\n',{flag:'wx'})}}
+})

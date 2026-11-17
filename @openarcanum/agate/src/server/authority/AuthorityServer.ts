@@ -78,6 +78,7 @@ import type {ScriptedConversationEvent} from '../../shared/ScriptedConversation'
 import OriginalConversationState,{type OriginalHealingServices} from './OriginalConversationState'
 import OriginalCampaignState, { type OriginalCampaignHost } from './OriginalCampaignState'
 import {originalQuestAlignment} from './OriginalQuestAlignment'
+import AuthorityOriginalFollowerAi,{assertAuthorityOriginalFollowerAiWorld} from './AuthorityOriginalFollowerAi'
 import { loadOriginalCampaignContent, originalCampaignBasicSkill, type OriginalCampaignDefinition } from '../dialogue/OriginalCampaignContent'
 import {loadOriginalNewspaperContent} from './OriginalNewspaperContent'
 import {loadOriginalWrittenContent,type OriginalWrittenContent} from './OriginalWrittenContent'
@@ -962,6 +963,7 @@ export class AuthorityServer {
   declare conversations: ConversationInteractions
   originalConversations: OriginalConversations | null = null
   originalSocial: OriginalConversationState | null = null
+  #followerAi:AuthorityOriginalFollowerAi|null=null
   private originalActorMetadata: AuthorityOriginalActorMetadata | null = null
   private originalNearbyActors: AuthorityOriginalNearbyActors | null = null
   originalCampaign: OriginalCampaignState | null = null
@@ -2859,6 +2861,12 @@ export class AuthorityServer {
     }
     const combatRules = parseCombatRules(await loadOptionalRules(this.assetLoader, dataPath, 'rules/Combat.json', 1024 * 1024))
     const ownedResourceRules = this.player.critter?.combatSupported === true ? combatRules : null
+    // Speaking does not enroll an NPC in follower locomotion. Only source
+    // programs with the supported recruitment/wait-return effects need this
+    // policy; other speakers retain their own AI and script attachments.
+    const followerDefinitions = originalContent ? originalContent.definitions.filter(row =>
+      originalContent.programs.get(row.scriptId)!.records.some(line =>
+        line.effects.some(effect => effect.kind === 'join' || effect.kind === 'unwait'))) : []
     const resourceActorDocument = await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalResourceActors.json', 65536)
     const resourceMapId = this.map.id
     if (resourceActorDocument != null && (!originalContent || !this.itemSpellContent || typeof resourceMapId !== 'string')) throw new Error('Original resource actors require the source catalog, map and native Resource host')
@@ -2876,7 +2884,10 @@ export class AuthorityServer {
       // source seed; a matching prototype number alone grants no resources.
       ...(standaloneResources ? {retail: {catalog: standaloneResources.catalog, actorIds: [ACTOR_ID], realtime: true as const}} :
         this.itemSpellContent ? {retail: {catalog: originalContent!.catalog, realtime: true as const,
-        actorIds: [ACTOR_ID, ...originalContent!.catalog.actors.filter(row => row.role === 'source' && row.type === 'Npc' && row.prototype === 17190).map(row => row.sourcePath), ...declaredResourceActors]
+        actorIds: [...new Set([ACTOR_ID, ...originalContent!.catalog.actors.filter(row => row.role === 'source' && row.type === 'Npc' && row.prototype === 17190).map(row => row.sourcePath), ...declaredResourceActors,
+          // Only the reviewed Sogg82/71 follower profile gains life resources.
+          // Recruitment scripts select it; capture authenticates every seed.
+          ...followerDefinitions.filter(row => originalContent!.catalog.actors.some(actor => actor.sourcePath === row.id && actor.prototype === 17256)).map(row => row.id)])]
           .filter(id => !ownedResourceRules?.actors.some(actor => actor.id === id))}} : {}),
       assertDraft: draft => this.scripts.engine.assertDraft(draft),
       assertFinalizingDraft:draft=>assertScriptFinalizingDraft(this.scripts.engine,draft),
@@ -2939,12 +2950,6 @@ export class AuthorityServer {
       ...(originalKeys ? { keys: captureOriginalKeyItems(originalKeys, new Map(authorityEntities(this.map).map(entity => [entity.sourcePath, entity]))) } : {}) })
     const authoredAi = await loadOptionalRules(this.assetLoader, dataPath, 'rules/AiProfiles.json', 1024 * 1024)
     const originalAi = await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalWaypointProfiles.json', 1024 * 1024)
-    // Speaking does not enroll an NPC in follower locomotion. Only source
-    // programs with the supported recruitment/wait-return effects need this
-    // policy; other speakers retain their own AI and script attachments.
-    const followerDefinitions = originalContent ? originalContent.definitions.filter(row =>
-      originalContent.programs.get(row.scriptId)!.records.some(line =>
-        line.effects.some(effect => effect.kind === 'join' || effect.kind === 'unwait'))) : []
     // Every map receives the immutable follower catalogue. A migrated follower
     // keeps its original home, including when initially owned elsewhere.
     const dynamicFollowers = await Promise.all(followerDefinitions.map(async row => {
@@ -3550,8 +3555,22 @@ export class AuthorityServer {
       const initialize = this.scripts.engine.prepareHostDraft(draft => this.originalNewspapers!.initialize(draft))
       initialize.commit(); initialize.flushEffects()
     }
+    if(originalContent&&this.originalSocial&&this.itemSpellContent&&dynamicFollowers.length){
+      this.#followerAi=new AuthorityOriginalFollowerAi({manager:this.world.entityManager as unknown as Manager,map:this.map,maps:this.maps,ais:this.ais,
+        player:this.player,scripts:this.scripts,resources:this.resources,social:this.originalSocial,catalog:originalContent.catalog,
+        followerIds:dynamicFollowers.map(row=>row.objectId),
+        canRun:id=>!this.stopped&&!this.worldFault&&!this.paused&&!this.checkpointBusy&&!this.progression.creationRequired&&this.scripts.canRunAi(id)&&this.activeConversation?.targetId!==id&&this.combat.canAct(id)})
+    }
   }
 
+  readOriginalFollowerAiOwner():AuthorityOriginalFollowerAi|null {
+    const owner=this.#followerAi
+    if(owner){
+      if(!this.originalSocial||this.stopped||this.worldFault)throw Error('Follower runtime is unavailable')
+      assertAuthorityOriginalFollowerAiWorld(owner,this.world.entityManager as unknown as Manager,this.maps,this.ais,this.scripts,this.resources,this.originalSocial,this.player)
+    }
+    return owner
+  }
   /** Defining bridge for the actual captured Source blood owner and services.
    * A copied object or replaced instance field cannot supply this tuple. */
   readBloodAnimationServices(world:AuthorityOriginalSpellWorld):AuthorityOriginalBloodAnimationServices {
@@ -5791,9 +5810,18 @@ export class AuthorityServer {
     const participants: PreparedAuthoritySpatialMoves[] = []
     try {
       if (this.spatialJournal) participants.push(this.spatialJournal.prepareMoves(operations))
-      if (this.objectLights) participants.push(this.objectLights.prepareMoves(operations.map(operation => ({
-        actor: operation.actor, mapId: operation.to.map.id!, location: operation.to.location, offset: operation.to.offset,
-        offsetOnly: operation.from.map === operation.to.map && same([...operation.from.location], [...operation.to.location])}))))
+      if (this.objectLights) {
+        // One AI tick can cross several centers and emit several offset frames.
+        // The journal retains that complete ordered path. Light membership is
+        // installed once per actor, at its final committed pose.
+        const moves=new Map<AuthorityEntity,Parameters<AuthorityObjectLights['prepareMoves']>[0][number]>()
+        for(const operation of operations){
+          const previous=moves.get(operation.actor),offsetOnly=operation.from.map===operation.to.map&&same([...operation.from.location],[...operation.to.location])
+          moves.set(operation.actor,{actor:operation.actor,mapId:operation.to.map.id!,location:operation.to.location,offset:operation.to.offset,
+            offsetOnly:offsetOnly&&(previous?.offsetOnly??true)})
+        }
+        participants.push(this.objectLights.prepareMoves([...moves.values()]))
+      }
       return prepareAuthorityWorldCommit(participants, failure => {this.worldFault = failure})
     } catch (error) {
       for (const participant of participants.reverse()) participant.discard()
@@ -9603,7 +9631,15 @@ export class AuthorityServer {
       catch (error) { console.error('Authoritative original party halted:', errorMessage(error)); void this.stop(); return }
     }
     let aiChanged: boolean
-    try {const nativeAiChanged=this.#advanceNativeCombatAi(scriptClockBefore);aiChanged=this.syncAi()||nativeAiChanged}
+    try {const nativeAiChanged=this.#advanceNativeCombatAi(scriptClockBefore);aiChanged=this.syncAi()||nativeAiChanged
+      if(this.#followerAi){
+        if(!this.originalSocial)throw Error('Follower runtime lost its Social owner')
+        assertAuthorityOriginalFollowerAiWorld(this.#followerAi,this.world.entityManager as unknown as Manager,this.maps,this.ais,this.scripts,this.resources,this.originalSocial,this.player)
+        const followerChanged=this.#followerAi.tick(this.scripts.clockMs)
+        aiChanged=followerChanged||aiChanged
+        if(followerChanged)this.aiActionsChanged=true
+      }
+    }
     catch (error) {console.error('Authoritative AI halted:', authorityFaultReasons(error)); void this.stop(); return}
     const actionsChanged = this.aiActionsChanged
     this.aiActionsChanged = false
@@ -10343,6 +10379,7 @@ export class AuthorityServer {
         this.assetLoader.archiveEntries?.clear()
       }
       this.engine?.events.removeAllListeners()
+      this.#followerAi?.dispose();this.#followerAi=null
       for (const ai of this.ais.values()) ai.dispose()
       this.ownedSpellLights?.dispose(); this.ownedSpellLights = null
       this.#npcHealingBackend?.dispose();this.#npcHealingBackend=null
@@ -10696,3 +10733,5 @@ export function readAuthorityNpcDirectPhysicalExpected(server:AuthorityServer,co
 
 const pcUnconsciousRestoreRequest=AuthorityServer.prototype.nativePcUnconsciousResourceRestore
 export function readAuthorityServerPcUnconsciousResourceRestore(server:AuthorityServer,...args:Parameters<AuthorityServer['nativePcUnconsciousResourceRestore']>):OriginalNativeCombatCheckpoint{return sourceAttackFactoryApply(pcUnconsciousRestoreRequest,server,args)}
+const followerAiOwnerRead=AuthorityServer.prototype.readOriginalFollowerAiOwner
+export function readAuthorityOriginalFollowerAiOwner(server:AuthorityServer):AuthorityOriginalFollowerAi|null {return Reflect.apply(followerAiOwnerRead,server,[])}

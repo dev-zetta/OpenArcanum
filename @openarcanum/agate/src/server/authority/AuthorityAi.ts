@@ -4,6 +4,8 @@ import {createAuthorityRawPlanningData as planningRawCreate,readAuthorityRawPlan
   readAuthorityRawPlanningMap as planningRawMap,assertAuthorityRawPlanningData as planningRawAssert,
   disposeAuthorityRawPlanningData as planningRawDispose,type AuthorityRawPlanningData as PlanningRaw} from './AuthorityRawPlanningData'
 import Location from '../../shared/Location'
+import type AuthorityOriginalFollowerAi from './AuthorityOriginalFollowerAi'
+import type {OriginalFollowerAiTimerImage} from './AuthorityOriginalFollowerAi'
 import type Entity from '../../shared/entity/Entity'
 import Manager from '../../shared/entity/Manager'
 import {types as activityTypes} from 'node:util'
@@ -154,7 +156,15 @@ export interface OriginalFollowerServices {
   nearProbe(actor: AuthorityEntity, leader: AuthorityEntity, direction: Position, location?: Position): OriginalNearTraversal
 }
 export interface DynamicFollowerBinding { readonly objectId: string; readonly leaderId: string | null; readonly state: PartyMemberState }
-export interface AuthorityAiSnapshot { version: 4 | 5 | 6; clockMs: number; brains: Brain[]; dynamicFollowers?: readonly DynamicFollowerBinding[] }
+export interface PreparedOriginalFollowerAiRequest extends Transaction {
+  readonly actor: AuthorityEntity
+  readonly leader: AuthorityEntity
+  readonly mainGoal: boolean
+  readonly changed: boolean
+  publish(): void
+  discard(): void
+}
+export interface AuthorityAiSnapshot { version: 4 | 5 | 6 | 7; clockMs: number; brains: Brain[]; dynamicFollowers?: readonly DynamicFollowerBinding[]; followerTimers?:OriginalFollowerAiTimerImage }
 export interface AuthorityAiWorldSnapshot { version: 2; maps: { mapId: string; state: AuthorityAiSnapshot }[] }
 /** Canonical source identities and public poses only, without party state. */
 export interface ManagedNpcPlacement { readonly id: string; readonly mapId: string; readonly location: Position }
@@ -474,6 +484,7 @@ function planningOffsetsCap(rows:AuthorityAiPlanningOffsets['rows']):AuthorityAi
 }
 
 export default class AuthorityAi {
+  #followerRuntime: AuthorityOriginalFollowerAi | null = null
   #planningMap:AuthorityMap|null=null
   #planningCaps=new Set<object>()
   private agents = new Map<string, Agent>()
@@ -802,7 +813,8 @@ export default class AuthorityAi {
     if (!flags || typeof flags.has !== 'function') invalid('original follower requires source NPC flags')
     return flags.has('AiSpreadOut')
   }
-  private snapshotVersion(): 4 | 5 | 6 {
+  private snapshotVersion(): 4 | 5 | 6 | 7 {
+    if (this.#followerRuntime) return 7
     return [...this.dynamicCatalog.values()].some(row => row.definition.policy === 'original-follow-v1') ? 6 : this.dynamicCatalog.size ? 5 : 4
   }
   private originalNear(agent: Agent, brain: Brain, leader: AuthorityEntity, canRun: (id: string) => boolean): boolean {
@@ -830,7 +842,7 @@ export default class AuthorityAi {
         source.pending = null; brain.nextThinkMs = nowMs
       }
     }
-    if (!source.active && !source.pending && originalFollowerDistance(brain.location, position(leader)) > originalFollowerActivationRange(this.originalSpread(agent))) {
+    if (!this.#followerRuntime && !source.active && !source.pending && originalFollowerDistance(brain.location, position(leader)) > originalFollowerActivationRange(this.originalSpread(agent))) {
       source.active = createOriginalFollowerGoal('follow', leader.id)
       source.active.retryAtMs = nowMs + ORIGINAL_FOLLOW_INITIAL_GAME_MS
       brain.nextThinkMs = nowMs
@@ -853,6 +865,56 @@ export default class AuthorityAi {
       goal.phase = 'approach'; goal.requestedMode = originalFollowerMode(separation, goal.nearRange)
     }
     brain.nextThinkMs = nowMs
+  }
+  /** The world follower runtime owns acquisition cadence. Animation and its
+   * accepted child continue on normal ticks; no source goal is fabricated by
+   * a timer or a snapshot reader. One genuine runtime may bind each service. */
+  bindOriginalFollowerRuntime(owner: AuthorityOriginalFollowerAi): void {
+    const {assertAuthorityOriginalFollowerAiBinding} = require('./AuthorityOriginalFollowerAi') as typeof import('./AuthorityOriginalFollowerAi')
+    if (!this.#planningMap || this.#followerRuntime) invalid('follower runtime is already bound or disposed')
+    assertAuthorityOriginalFollowerAiBinding(owner,this,this.#planningMap)
+    this.#followerRuntime=owner
+  }
+  unbindOriginalFollowerRuntime(owner: AuthorityOriginalFollowerAi): void {
+    if (this.#followerRuntime !== owner) invalid('foreign follower runtime teardown')
+    this.#followerRuntime=null
+  }
+  readOriginalFollowerRuntime(owner: AuthorityOriginalFollowerAi, id: string): Readonly<{actor:AuthorityEntity;state:PartyMemberState;leaderId:string|null;mainGoal:boolean}> {
+    const {assertAuthorityOriginalFollowerAiBinding} = require('./AuthorityOriginalFollowerAi') as typeof import('./AuthorityOriginalFollowerAi')
+    if (!this.#planningMap || this.#followerRuntime !== owner || this.disposed) invalid('foreign or disposed follower runtime')
+    assertAuthorityOriginalFollowerAiBinding(owner,this,this.#planningMap)
+    const agent=this.agents.get(id),binding=this.dynamicBindings.get(id),definition=this.dynamicCatalog.get(id)
+    if (!agent || !binding || !definition || definition.entity !== agent.entity || definition.definition.policy !== 'original-follow-v1' ||
+      agent.profile.id !== 'engine:dynamic-follower' || !this.registeredAgent(agent) || !agent.brain.originalFollow) invalid('current original follower allocation required')
+    return Object.freeze({actor:agent.entity,state:binding.state,leaderId:binding.leaderId,
+      mainGoal:!!(agent.brain.originalFollow.active || agent.brain.originalFollow.pending)})
+  }
+  /** Native4346A0 acquisition only. No Near probe, portal callback, frame or
+   * movement occurs in this ScriptDraft. Its caller queries the real candidate
+   * main goal after this request, and commits it with loyalty/timer effects. */
+  prepareOriginalFollowerRuntimeRequest(owner: AuthorityOriginalFollowerAi, id: string, clockMs: number): PreparedOriginalFollowerAiRequest {
+    const view=this.readOriginalFollowerRuntime(owner,id),agent=this.agents.get(id)!,before=agent.brain,binding=this.dynamicBindings.get(id)!,
+      leader=this.availableLeader(agent),generation=this.revision
+    if (view.state !== 'following' || !leader || !integer(clockMs) || clockMs !== this.clockMs || before.fault !== null ||
+      before.movement || before.pendingDoor || agent.entity.base.flags.hasAny(['Destroyed','Inventory','DontDraw']) ||
+      (agent.entity.scriptOff ?? agent.entity.base.flags.has('Off'))) invalid('follower request requires its available current runtime')
+    let after=before
+    if (!view.mainGoal && originalFollowerDistance(before.location,position(leader)) > originalFollowerActivationRange(this.originalSpread(agent))) {
+      after=clone(before);after.originalFollow!.active=createOriginalFollowerGoal('follow',leader.id)
+      after.originalFollow!.active!.retryAtMs=clockMs+ORIGINAL_FOLLOW_INITIAL_GAME_MS
+      after.nextThinkMs=clockMs;after.selection=null;after.memory=createTreeMemory()
+    }
+    const changed=after!==before,mainGoal=!!(after.originalFollow!.active || after.originalFollow!.pending)
+    let applied=false,closed=false
+    const current=(expected:Brain)=>{
+      this.readOriginalFollowerRuntime(owner,id)
+      if (this.revision!==generation || this.agents.get(id)!==agent || agent.brain!==expected || this.dynamicBindings.get(id)!==binding ||
+        this.clockMs!==clockMs || this.availableLeader(agent)!==leader || !samePosition(position(agent.entity),expected.location)) invalid('superseded follower request')
+    }
+    return Object.freeze({actor:agent.entity,leader,mainGoal,changed,
+      apply:()=>{if(closed||applied)invalid('replayed follower request');current(before);if(changed)agent.brain=after;applied=true},
+      rollback:()=>{if(!applied)return;if(changed){current(after);agent.brain=before}applied=false;closed=true},
+      publish:()=>{closed=true},discard:()=>{closed=true}})
   }
   private initialOriginalState(entity: AuthorityEntity): OriginalFollowerState {
     const visual = entity.visual?.getCurrent(), stage = visual?.stage
@@ -1672,7 +1734,8 @@ export default class AuthorityAi {
     task: clone(agent.brain.memory), scores: clone(agent.evaluations), interruption: agent.interruption, fault: agent.brain.fault,
     lastSeen: clone(agent.brain.lastSeen), visible: agent.brain.visible, nextSenseMs: agent.brain.nextSenseMs, consumedGeneration: agent.brain.consumedGeneration })) }
   snapshot(): AuthorityAiSnapshot { return { version: this.snapshotVersion(), clockMs: this.clockMs, brains: [...this.agents.values()].map(agent => clone(agent.brain)),
-    ...(this.dynamicCatalog.size ? { dynamicFollowers: this.followerRows() } : {}) } }
+    ...(this.dynamicCatalog.size ? { dynamicFollowers: this.followerRows() } : {}),
+    ...(this.#followerRuntime ? {followerTimers:this.#followerRuntime.snapshotForMap(this,this.map)} : {}) } }
   /** A world-wide catalog has one live owner per object, including dismissed or
    * waiting migrants. Authored agents remain local to their original service. */
   private static worldView(services: ReadonlyMap<string, AuthorityAi>): WorldAiView {
@@ -1776,7 +1839,8 @@ export default class AuthorityAi {
     }
     const states = new Map<string, AuthorityAiSnapshot>(), seeds = new Map<string, Agent>(), movementOperations: AuthoritySpatialMove[] = []
     for (const { mapId, service } of view.rows) states.set(mapId, { version: service.snapshotVersion(), clockMs: service.clockMs, brains: [],
-      ...(service.dynamicCatalog.size ? { dynamicFollowers: [] } : {}) })
+      ...(service.dynamicCatalog.size ? { dynamicFollowers: [] } : {}),
+      ...(service.#followerRuntime ? {followerTimers:service.#followerRuntime.snapshotForMap(service,service.map)} : {}) })
     for (const [id, { service, agent }] of view.agents) {
       const move = moves.get(id), target = move ? services.get(move.mapId)! : service
       const binding = view.dynamic.has(id) ? target.followersFromParty(partyCandidate, [id]).get(id)! : undefined
@@ -2059,16 +2123,20 @@ export default class AuthorityAi {
       // all writable service fields together before the first registry change.
       prepareOwnWrites(values)
     }
+    const owners=new Set(view.rows.map(row=>row.service.#followerRuntime).filter((owner):owner is AuthorityOriginalFollowerAi=>owner!==null))
+    if(owners.size>1)invalid('world follower runtime partition differs')
+    const timerRestore=!preserve&&owners.size?[...owners][0]!.prepareRestore(states,clocks):undefined
     let applied = false, finished = false
     return Object.freeze({ byMap, dynamicPlacements, movementOperations: Object.freeze([]),
       apply: () => {
         if (applied || finished) invalid('stale/replayed world AI transaction')
         preflight(false)
         transaction.apply(); applied = true
+        try{timerRestore?.apply()}catch(error){transaction.rollback();applied=false;finished=true;throw error}
       },
       rollback: () => {
         if (!applied) return
-        preflight(true); transaction.rollback()
+        preflight(true); timerRestore?.rollback(); transaction.rollback()
         for (const plan of plans) if (plan.changed) plan.service.revision = plan.revision + 2
         applied = false; finished = true
       },
@@ -2077,7 +2145,7 @@ export default class AuthorityAi {
   private restoreCandidate(value: unknown, clockMs: number, candidateParty: PartySnapshot | undefined,
     agents: ReadonlyMap<string, Agent> = this.agents, dynamicIds: Iterable<string> = this.dynamicBindings.keys(), requireLive = true) {
     const dynamic = this.dynamicCatalog.size > 0
-    if (!exactKeys(value, dynamic ? ['version', 'clockMs', 'brains', 'dynamicFollowers'] : ['version', 'clockMs', 'brains']) ||
+    if (!exactKeys(value, ['version','clockMs','brains',...(dynamic?['dynamicFollowers']:[]),...(this.#followerRuntime?['followerTimers']:[])]) ||
       value.version !== this.snapshotVersion() || value.clockMs !== clockMs || !integer(clockMs) || clockMs < 0 ||
       !Array.isArray(value.brains) || value.brains.length !== agents.size) invalid('checkpoint clock/catalog')
     const bindings = dynamic ? this.followersFromParty(candidateParty!, dynamicIds) : new Map<string, DynamicFollowerBinding>()
@@ -2162,6 +2230,7 @@ export default class AuthorityAi {
     return { candidates, bindings, positions, reservations }
   }
   prepareRestore(value: unknown, clockMs: number, candidateParty?: PartySnapshot, mode: 'local' | 'external' = 'local'): PreparedAiRestore {
+    if(this.#followerRuntime)invalid('follower timers require the complete world restore')
     if (mode !== 'local' && mode !== 'external') invalid('checkpoint placement mode')
     const { candidates, bindings, positions, reservations } = this.restoreCandidate(value, clockMs, candidateParty)
     const placement = mode === 'local' ? this.placement(positions) : { apply() {}, rollback() {} }

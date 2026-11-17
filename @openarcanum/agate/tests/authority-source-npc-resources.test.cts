@@ -50,17 +50,18 @@ function sourceObject(typeId: 15|16, storage: 'prototype'|'mobile', fields: Reco
     prototypeId: storage === 'prototype' ? id('blocked', 0) : id('prototype', prototype), serializedId: storage === 'prototype' ? id('prototype', prototype) : id('guid', NPC), fieldCount: storage === 'prototype' ? null : Object.keys(all).length, sections, fields: all, fieldSpans: {}}
   return api.objects.parseOriginalObject(api.objects.encodeOriginalObject(record), {storage, sourceEntry: record.sourceEntry})
 }
-function catalog(family: 17106|17262|17139|17208|17190|17092, damage = 0, fatigueDamage = family === 17262 ? 4 : family===17139?2:family===17208||family===17092?4:0, pcDamage = 0, pcResistance?:readonly number[],sourceOptions:{pcCriticalHitChart?:number;npcStrength?:number;critterFlags?:number;effects?:readonly number[];causes?:readonly number[];elfText?:string;npcPerception?:number;npcDexterity?:number;npcResistance?:readonly number[]}={}) {
+function catalog(family: 17106|17262|17139|17208|17190|17092|17256, damage = 0, fatigueDamage = family === 17262 ? 4 : family===17139?2:family===17208||family===17092?4:0, pcDamage = 0, pcResistance?:readonly number[],sourceOptions:{pcCriticalHitChart?:number;npcStrength?:number;critterFlags?:number;effects?:readonly number[];causes?:readonly number[];elfText?:string;npcPerception?:number;npcDexterity?:number;npcResistance?:readonly number[]}={}) {
   const pcStats = [8,8,8,8,8,8,8,8,0,0,0,0,0,0,0,0,0,1,0,0,0,5,0,0,0,20,1,0]
   const npcStats = family === 17092 ? [7,7,12,7,7,7,7,7,0,0,0,0,0,0,0,0,0,4,1875,0,0,2,6,0,0,20,1,0] : family === 17190 ? [8,8,8,8,8,8,8,8,0,0,0,0,0,0,0,0,0,12,0,0,0,0,0,0,0,20,1,4] : family === 17106 ? [10,8,9,8,8,8,8,8,0,0,0,0,0,0,0,0,0,3,0,-300,0,0,0,0,0,20,1,0] :
     family===17139?[10,8,8,8,12,14,9,10,0,0,0,0,0,0,0,0,0,24,216300,250,0,0,3,3,0,60,0,2]:family===17208?[11,8,8,8,8,12,8,8,0,0,0,0,0,0,0,0,0,8,25600,120,0,0,0,0,0,31,1,5]:[10,10,8,8,8,8,8,8,0,0,0,0,0,0,0,0,0,3,0,-150,0,0,0,0,0,20,1,7]
+  if(family===17256)npcStats[17]=2
   if(sourceOptions.npcStrength!==undefined)npcStats[0]=sourceOptions.npcStrength
   if(sourceOptions.npcDexterity!==undefined)npcStats[1]=sourceOptions.npcDexterity
   if(sourceOptions.npcPerception!==undefined)npcStats[5]=sourceOptions.npcPerception
   const common = {FLAGS: 16432, CURRENT_AID: family === 17106 ? 0x28103010 : family===17139?0x24802020:family===17208?0x2a103020:0x2b203000, CRITTER_BASIC_SKILL_IDX: integers(Array(12).fill(0)), CRITTER_TECH_SKILL_IDX: integers(Array(4).fill(0))}
   const player = sourceObject(15,'prototype',{...common,CURRENT_AID:0x28002000,HP_DAMAGE:pcDamage,CRITTER_CRIT_HIT_CHART:sourceOptions.pcCriticalHitChart??0,CRITTER_STAT_BASE_IDX:integers(pcStats),CRITTER_EFFECTS_IDX:integers([64]),CRITTER_EFFECT_CAUSE_IDX:integers([0]),...(pcResistance?{RESISTANCE_IDX:integers(pcResistance)}:{})},family)
-  const prototype = sourceObject(16,'prototype',{...common,CRITTER_FLAGS:sourceOptions.critterFlags??0,NPC_AI_DATA:2,NPC_FLAGS:66,HP_ADJ:family===17092?-4:family===17262?4:family===17139?5:family===17208?4:0,
-    CRITTER_STAT_BASE_IDX:integers(npcStats),CRITTER_EFFECTS_IDX:integers(sourceOptions.effects??(family===17190?[82,68]:family===17106?[84,64]:family===17139?[79,330,66]:family===17208?[80,69]:family===17092?[77,64]:[85,71])),CRITTER_EFFECT_CAUSE_IDX:integers(sourceOptions.causes??(family===17139?[2,9,0]:[2,0])),...(sourceOptions.npcResistance?{RESISTANCE_IDX:integers(sourceOptions.npcResistance)}:{})},family)
+  const prototype = sourceObject(16,'prototype',{...common,CRITTER_FLAGS:sourceOptions.critterFlags??(family===17256?0x08000000:0),NPC_AI_DATA:2,NPC_FLAGS:66,HP_ADJ:family===17092?-4:family===17262?4:family===17139?5:family===17208?4:0,
+    CRITTER_STAT_BASE_IDX:integers(npcStats),CRITTER_EFFECTS_IDX:integers(sourceOptions.effects??(family===17190?[82,68]:family===17256?[82,71]:family===17106?[84,64]:family===17139?[79,330,66]:family===17208?[80,69]:family===17092?[77,64]:[85,71])),CRITTER_EFFECT_CAUSE_IDX:integers(sourceOptions.causes??(family===17139?[2,9,0]:[2,0])),...(sourceOptions.npcResistance?{RESISTANCE_IDX:integers(sourceOptions.npcResistance)}:{})},family)
   const mobile = sourceObject(16,'mobile',{LOCATION:{kind:'int64',low:4,high:5},HP_DAMAGE:damage,CRITTER_FATIGUE_DAMAGE:fatigueDamage},family)
   const registry = [{sourcePath:'16086.json',mapId:'Owned',type:'Pc',prototype:16086,role:'controlled-prototype',originalId:player.serializedId},
     {sourcePath:NPC_PATH,mapId:'Owned',type:'Npc',prototype:family,role:'source',originalId:mobile.serializedId}]
@@ -70,7 +71,7 @@ function catalog(family: 17106|17262|17139|17208|17190|17092, damage = 0, fatigu
     effectRules:{sourceEntry:'owned/effect.mes',bytes:Buffer.from('{64}{}\n{77}{st -2, in +4, cn +2}\n{82}{st +1, in -1}\n{68}{wp +2, haggle +2, badreactionadj +10, cn -2, age +70}\n{71}{st +4, resistdamage +10, be -1, in -4, prowling -2}\n{84}{dx +2, in +1, pe +2}\n{85}{st +2, dx +1, cn +2, ch -1, be -2}\n{79}{in +1, pe +2, wp +2, ch +2}\n{330}{st -1, cn +1}\n{80}{st +2, dx +1, cn +2, pe +1, ch -1}\n{69}{dx +2, prowling +2, dodge +1, crithitchance +5, st -3, age +30}\n{66}{'+(sourceOptions.elfText??'wp +1, dx +1, be +1, cn -2, st -1, repair -2, firearms -2, picklock -2, armtrap -2, magicpts +3, age +180')+'}\n')}})
   return api.social.readOriginalSocialCatalog(output.bytes,output.descriptor,registry.map(({originalId,...row}:any)=>row))
 }
-async function fixture(t: import('node:test').TestContext,family:17106|17262|17139|17208|17190|17092, damage=0, options:{pcCriticalHitChart?:number;npcStrength?:number;pcDamage?:number;resting?:boolean;pcResistance?:'zero-default'|readonly number[];npcResistance?:'zero-default'|readonly number[];progression?:boolean;npcDexterity?:number;missingMotionDexterity?:boolean;missingPerception?:boolean;missingPcPerception?:boolean;npcPerception?:number}={}) {
+async function fixture(t: import('node:test').TestContext,family:17106|17262|17139|17208|17190|17092|17256, damage=0, options:{pcCriticalHitChart?:number;npcStrength?:number;pcDamage?:number;resting?:boolean;pcResistance?:'zero-default'|readonly number[];npcResistance?:'zero-default'|readonly number[];progression?:boolean;npcDexterity?:number;missingMotionDexterity?:boolean;missingPerception?:boolean;missingPcPerception?:boolean;npcPerception?:number}={}) {
   // Authored damage is installed in both original PRO bytes and components BEFORE capture.
   const pcDamage=options.pcDamage??0;let restingRequests=0,restingDue=0,restingResult:((draft:any)=>unknown)|undefined
   const raw=family===17092?{strength:7,dexterity:7,constitution:12,beauty:7,intelligence:7,perception:7,willpower:7,charisma:7}:family===17190?{strength:8,dexterity:8,constitution:8,beauty:8,intelligence:8,perception:8,willpower:8,charisma:8}:family===17106?{strength:10,dexterity:8,constitution:9,beauty:8,intelligence:8,perception:8,willpower:8,charisma:8}:
@@ -81,7 +82,7 @@ async function fixture(t: import('node:test').TestContext,family:17106|17262|171
   const docs:any={16086:{Base:{type:'Pc',prototype:16086,location:[3,5],offset:[0,0],flags:['Dynamic'],health:{points:0,adjustment:0,damage:pcDamage}},
     Critter:{inventory:[],inventoryIndex:0,inventorySource:0,flags:[],fatigue:{points:0,adjustment:0,damage:0},stats:{...attributes(),level:1,poisonLevel:0,race:'Human'}},Pc:{background:0,flags:[]},Spell:{flags:[]}},
     [family]:{Base:{type:'Npc',prototype:family,location:[4,5],offset:[0,0],flags:['Dynamic'],health:{points:0,adjustment:family===17092?-4:family===17262?4:family===17139?5:family===17208?4:0,damage}},
-    Critter:{inventory:[],inventoryIndex:0,inventorySource:0,flags:[],fatigue:{points:0,adjustment:0,damage:family===17262?4:family===17139?2:family===17208||family===17092?4:0},stats:{...raw,level:family===17190?12:family===17139?24:family===17208?8:family===17092?4:3,poisonLevel:0,race:family===17190?'Gnome':family===17106||family===17092?'Human':family===17139?'Elf':family===17208?'Halfling':'HalfOgre'}},Npc:{flags:['WaypointsDay','CheckWield']},Spell:{flags:[]}}}
+    Critter:{inventory:[],inventoryIndex:0,inventorySource:0,flags:family===17256?['NoFlee']:[],fatigue:{points:0,adjustment:0,damage:family===17262?4:family===17139?2:family===17208||family===17092?4:0},stats:{...raw,level:family===17256?2:family===17190?12:family===17139?24:family===17208?8:family===17092?4:3,poisonLevel:0,race:family===17190?'Gnome':family===17106||family===17092?'Human':family===17139?'Elf':family===17208?'Halfling':'HalfOgre'}},Npc:{flags:['WaypointsDay','CheckWield']},Spell:{flags:[]}}}
   if(options.missingMotionDexterity)delete docs[family].Critter.stats.dexterity
   if(options.missingPerception)delete docs[family].Critter.stats.perception
   if(options.missingPcPerception)delete docs[16086].Critter.stats.perception
@@ -993,4 +994,20 @@ test('Source effect count survives a genuine Resource checkpoint rejoin',async t
   assert.equal(api.readAuthorityResourceSourceEffectCount(fresh.resources,fresh.player,64,draft),1)
   assert.equal(api.readAuthorityResourceSourceEffectCount(fresh.resources,fresh.player,50,draft),0)
  });tx.commit();tx.flushEffects()
+})
+
+// Independently authored82/71 rows exercise the follower resource profile.
+test('Source Sogg82/71 resources retain NoFlee and tolerate only the three social C2 markers',async t=>{
+ const f=await fixture(t,17256),read=()=>api.readAuthorityResourceActor(f.resources,f.npc)
+ assert.equal(read().profile,'original-npc82-71');assert.equal(read().hitPoints,46);assert.equal(read().maxFatigue,32)
+ const before=f.resources.snapshot()
+ for(const flag of ['CheckReactionBad','CheckAlignGood','CheckAlignBad']){f.npc.critter.flags.add(flag);assert.equal(read().hitPoints,46)}
+ assert.deepEqual(f.resources.snapshot(),before)
+ for(const flag of ['CombatModeActive','Stunned','Paralyzed','Sleeping','Surrendered']){
+  f.npc.critter.flags.add(flag);assert.throws(read,/resource allocation, source input/);f.npc.critter.flags.remove(flag)
+ }
+ f.npc.critter.flags.remove('NoFlee');assert.throws(read,/resource allocation, source input/);f.npc.critter.flags.add('NoFlee')
+ assert.equal(read().hitPoints,46)
+ for(const flag of ['CheckReactionBad','CheckAlignGood','CheckAlignBad'])f.npc.critter.flags.remove(flag)
+ assert.equal(api.captureOriginalResourceSources({map:f.map,player:f.player,catalog:f.source,actorIds:[NPC_PATH]})[0].sourceNpcDamageBonus,undefined)
 })

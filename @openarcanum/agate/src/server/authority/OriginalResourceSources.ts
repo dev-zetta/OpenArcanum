@@ -58,7 +58,7 @@ export interface OriginalResourceSeedEffect {readonly id:number;readonly cause:n
 export interface OriginalResourceSource {
   readonly id: string
   readonly entity: AuthorityEntity
-  readonly profile: 'original-pc64' | 'original-npc82-68' | 'original-npc84-64' | 'original-npc85-71' | 'original-npc79-330-66' | 'original-npc80-69' | 'original-npc77-64'
+  readonly profile: 'original-pc64' | 'original-npc82-68' | 'original-npc82-71' | 'original-npc84-64' | 'original-npc85-71' | 'original-npc79-330-66' | 'original-npc80-69' | 'original-npc77-64'
   readonly identity: string
   readonly initialHealthDamage: number
   readonly initialFatigueDamage: number
@@ -156,10 +156,10 @@ export function captureOriginalResourceSources(options: {readonly map: Authority
     if (matches.length !== 1) fail('source actor is missing or duplicated')
     const entity = matches[0]!, allocation = entity as unknown as Entity
     if (!(allocation instanceof Entity) || allocation.manager !== manager || !sameAuthorityWorld(map, entity.map) || !entity.critter) fail('genuine same-world critter allocation required')
-    const source = originalSocialActor(catalog, entity.sourcePath), controlled = entity === player, lukan = !controlled && source.prototype === 17106, henchman = !controlled && source.prototype === 17262, gaylin = !controlled && source.prototype === 17139, halfling = !controlled && source.prototype === 17208, humanMage = !controlled && source.prototype === 17092
-    if (source.type !== entity.base.type || source.prototype !== entity.base.prototype || (controlled ? source.role !== 'controlled-prototype' || source.prototype !== 16086 || entity.id !== '0' : source.role !== 'source' || ![17190, 17106, 17262, 17139, 17208, 17092].includes(source.prototype))) fail('actor is outside the selected native resource profiles')
+    const source = originalSocialActor(catalog, entity.sourcePath), controlled = entity === player, lukan = !controlled && source.prototype === 17106, henchman = !controlled && source.prototype === 17262, gaylin = !controlled && source.prototype === 17139, halfling = !controlled && source.prototype === 17208, humanMage = !controlled && source.prototype === 17092, sogg = !controlled && source.prototype === 17256
+    if (source.type !== entity.base.type || source.prototype !== entity.base.prototype || (controlled ? source.role !== 'controlled-prototype' || source.prototype !== 16086 || entity.id !== '0' : source.role !== 'source' || ![17190, 17106, 17262, 17139, 17208, 17092, 17256].includes(source.prototype))) fail('actor is outside the selected native resource profiles')
     const ids = originalSocialIntEntries(source, 'CRITTER_EFFECTS_IDX'), causes = originalSocialIntEntries(source, 'CRITTER_EFFECT_CAUSE_IDX')
-    const expected = controlled ? [[64, 0]] : lukan ? [[84, 2], [64, 0]] : henchman ? [[85, 2], [71, 0]] : gaylin ? [[79, 2], [330, 9], [66, 0]] : halfling ? [[80, 2], [69, 0]] : humanMage ? [[77, 2], [64, 0]] : [[82, 2], [68, 0]]
+    const expected = controlled ? [[64, 0]] : lukan ? [[84, 2], [64, 0]] : henchman ? [[85, 2], [71, 0]] : gaylin ? [[79, 2], [330, 9], [66, 0]] : halfling ? [[80, 2], [69, 0]] : humanMage ? [[77, 2], [64, 0]] : sogg ? [[82, 2], [71, 0]] : [[82, 2], [68, 0]]
     if (ids.length !== expected.length || causes.length !== expected.length || expected.some(([effect, cause], index) => ids[index]!.slot !== index || ids[index]!.value !== effect || causes[index]!.slot !== index || causes[index]!.value !== cause)) fail('unreviewed ordered source effects')
     const parsedEffects = new Map<number, ReturnType<typeof parseOriginalEffectRule>>()
     for (const [effect] of expected) {
@@ -169,8 +169,8 @@ export function captureOriginalResourceSources(options: {readonly map: Authority
     }
     const raw = (slot: number): number => {const value = originalSocialIntCell(source, 'CRITTER_STAT_BASE_IDX', slot); if (value.kind !== 'value') fail('resource stat is unavailable'); return value.value}
     const rawStats = statSlots.map(raw), rawHp = ['HP_PTS', 'HP_ADJ', 'HP_DAMAGE'].map(name => originalSocialInt(source, name)), rawFt = ['CRITTER_FATIGUE_PTS', 'CRITTER_FATIGUE_ADJ', 'CRITTER_FATIGUE_DAMAGE'].map(name => originalSocialInt(source, name))
-    if (rawStats[4] !== 0 || rawStats[5] !== (controlled || lukan || humanMage ? 0 : henchman ? 7 : gaylin ? 2 : halfling ? 5 : 4) || controlled && originalSocialInt(source, 'PC_BACKGROUND') !== 0 ||
-        originalSocialInt(source, 'CRITTER_FLAGS') !== 0 || originalSocialInt(source, 'CRITTER_FLAGS2') !== 0 || originalSocialInt(source, 'SPELL_FLAGS') !== 0 || rawHp[2]! < 0 || rawFt[2]! < 0) fail('unreviewed background, poison, flags or damage seed')
+    if (rawStats[4] !== 0 || rawStats[5] !== (controlled || lukan || humanMage ? 0 : henchman || sogg ? 7 : gaylin ? 2 : halfling ? 5 : 4) || controlled && originalSocialInt(source, 'PC_BACKGROUND') !== 0 ||
+        originalSocialInt(source, 'CRITTER_FLAGS') !== (sogg ? 0x08000000 : 0) || originalSocialInt(source, 'CRITTER_FLAGS2') !== 0 || originalSocialInt(source, 'SPELL_FLAGS') !== 0 || rawHp[2]! < 0 || rawFt[2]! < 0) fail('unreviewed background, poison, flags or damage seed')
     const base = entity.base as Entity['base'], critter = entity.critter as Entity['critter'], spell = allocation.spell,
       prototype = manager.prototypes.get(String(base.prototype)), lease = captureAllocation.call(manager, allocation)
     if (!prototype || !spell) fail('canonical resource prototype or source Spell component unavailable')
@@ -189,9 +189,17 @@ export function captureOriginalResourceSources(options: {readonly map: Authority
         assertAuthorityRawPlanningData(recipe);return values
       }finally{disposeAuthorityRawPlanningData(recipe)}
     }
-    const expectedStats: unknown[] = [...rawStats.slice(0, 5), controlled || lukan || humanMage ? 'Human' : henchman ? 'HalfOgre' : gaylin ? 'Elf' : halfling ? 'Halfling' : 'Gnome']
+    const expectedStats: unknown[] = [...rawStats.slice(0, 5), controlled || lukan || humanMage ? 'Human' : henchman || sogg ? 'HalfOgre' : gaylin ? 'Elf' : halfling ? 'Halfling' : 'Gnome']
+    // Sogg's immutable NoFlee seed is physical state. The three native C2
+    // loyalty markers share the converted FlagSet but do not alter resources.
+    // Admit only those social markers; no other physical state can hide here.
+    const validFlags = (initial = false): boolean => {
+      const values = [...flags]
+      return sogg ? values.includes('NoFlee') && values.every(flag => flag === 'NoFlee' ||
+        !initial && ['CheckReactionBad', 'CheckAlignGood', 'CheckAlignBad'].includes(flag)) : values.length === 0
+    }
     const initialStats = statValues(), initialHealth = [health.points, health.adjustment, health.damage], initialFatigue = [fatigue.points, fatigue.adjustment, fatigue.damage]
-    if (!same(initialStats, expectedStats) || !same(initialHealth, rawHp) || !same(initialFatigue, rawFt) || [...flags].length || [...spellFlags].length || controlled && Reflect.get(pc!, 'background') !== 0) fail('current converted resource inputs differ from source catalog')
+    if (!same(initialStats, expectedStats) || !same(initialHealth, rawHp) || !same(initialFatigue, rawFt) || !validFlags(true) || [...spellFlags].length || controlled && Reflect.get(pc!, 'background') !== 0) fail('current converted resource inputs differ from source catalog')
     const validate = () => {
       if (!lease.isCurrent() || !sameAuthorityWorld(map, entity.map) || allocation.sourcePath !== source.sourcePath || entity.base !== base || entity.critter !== critter || allocation.spell !== spell || allocation.pc !== pc ||
           allocation.prototype !== alias || manager.prototypes.get(String(base.prototype)) !== prototype || base.type !== source.type || base.prototype !== source.prototype ||
@@ -201,7 +209,7 @@ export function captureOriginalResourceSources(options: {readonly map: Authority
           documentIdentity.call(manager, allocation) !== sourceIdentity || documentIdentity.call(manager, prototype) !== prototypeIdentity ||
           base.health !== health || critter!.fatigue !== fatigue || critter!.stats !== stats || critter!.flags !== flags || spell.flags !== spellFlags ||
           !same(statValues(), initialStats) || !same([health.points, health.adjustment, health.damage], initialHealth) || !same([fatigue.points, fatigue.adjustment, fatigue.damage], initialFatigue) ||
-          [...flags].length || [...spellFlags].length || controlled && Reflect.get(pc!, 'background') !== 0) fail('resource allocation, source input or canonical prototype was superseded')
+          !validFlags() || [...spellFlags].length || controlled && Reflect.get(pc!, 'background') !== 0) fail('resource allocation, source input or canonical prototype was superseded')
     }
     const effects = ids.map((row, index) => ({cause: causes[index]!.value, changes: parsedEffects.get(row.value)!.stats})), special = ids.map((row, index) => ({cause: causes[index]!.value, changes: parsedEffects.get(row.value)!.special})),
       initialEffects=Object.freeze(ids.map((row,index)=>Object.freeze({id:row.value,cause:causes[index]!.value,rule:parsedEffects.get(row.value)!})))
@@ -595,7 +603,7 @@ export function captureOriginalResourceSources(options: {readonly map: Authority
       validate();return value
     }
     validate()
-    result.push(Object.freeze({id, entity, profile: controlled ? 'original-pc64' : lukan ? 'original-npc84-64' : henchman ? 'original-npc85-71' : gaylin ? 'original-npc79-330-66' : halfling ? 'original-npc80-69' : humanMage ? 'original-npc77-64' : 'original-npc82-68',
+    result.push(Object.freeze({id, entity, profile: controlled ? 'original-pc64' : lukan ? 'original-npc84-64' : henchman ? 'original-npc85-71' : gaylin ? 'original-npc79-330-66' : halfling ? 'original-npc80-69' : humanMage ? 'original-npc77-64' : sogg ? 'original-npc82-71' : 'original-npc82-68',
       identity: createHash('sha256').update(JSON.stringify([source.source, source.prototypeSource, sourceIdentity, prototypeIdentity, ids, causes])).digest('hex'),
       initialHealthDamage: rawHp[2]!, initialFatigueDamage: rawFt[2]!, initialEffects,validate, maximum, sourceAptitudeTerms, sourceCombatSkillTerms, sourceSpecialFold, sourceEffectCount, sourceNpcPerception, sourceNpcConstitution, sourceNpcLevel, pcArmorSource,
       ...(controlled ? {pc64ResistanceSource,pcHealRate,pcCriticalHitChart,pcConstitution,pcPerception,pcDamageBonus} : {sourceNpcResistanceSource,sourceNpcHealRate,sourceNpcArmorSource,sourceNpcStrength,sourceNpcCarryCapacity}), ...(halfling||humanMage?{sourceNpcMotionTerms}:{}), ...(halfling||humanMage||!controlled&&source.prototype===17190?{sourceNpcDamageBonus}:{})}))

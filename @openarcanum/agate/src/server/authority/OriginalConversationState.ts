@@ -250,7 +250,7 @@ const u32 = (value: unknown): value is number => integer(value) && value >= 0 &&
 export interface OriginalSocialPlanningLeader {readonly profile:'original-social-planning-leader-v1';readonly version:1}
 export interface OriginalSocialPlanningLeaderBindings {readonly map:AuthorityMap;readonly player:AuthorityEntity;readonly catalog:OriginalSocialCatalog;readonly engine:ScriptEngine}
 interface SocialPlanningPending {readonly entry:PendingSocial;readonly party:PartyMembershipDraft}
-interface NativeAgendaReads {readonly pending:PendingSocial;readonly interlocutor:(id:string)=>string|null;readonly reaction:(id:string)=>number;readonly met:(leftId:string|null,rightId:string|null)=>boolean;readonly followerLeader:(id:string)=>OriginalFollowerWarning;readonly followerAdmission:(id:string)=>PartyAdmissionCode;readonly followerDeparture:(id:string)=>boolean}
+interface NativeAgendaReads {readonly pending:PendingSocial;readonly interlocutor:(id:string)=>string|null;readonly reaction:(id:string)=>number;readonly met:(leftId:string|null,rightId:string|null)=>boolean;readonly followerLeader:(id:string)=>OriginalFollowerWarning;readonly followerAdmission:(id:string)=>PartyAdmissionCode;readonly followerDeparture:(id:string)=>boolean;readonly followerFlags:(id:string,before:number,after:number)=>void}
 interface SocialPlanningLeaderWork {readonly id:string;readonly combat:boolean;readonly combatFlags?:Readonly<{table:WeakRef<WeakMap<ScriptTransactionDraft,PendingFlags>>;candidate:WeakRef<PendingFlags>|null}>;readonly raw:AuthorityRawPlanningData;readonly engine:WeakRef<ScriptEngine>;readonly draft:WeakRef<ScriptTransactionDraft>;readonly script:ScriptNativePlanningState;readonly party:WeakRef<PartyMembership>;readonly partyProof:PartyPlanningLeader;readonly pending:WeakRef<SocialPlanningPending>|null}
 const socialPlanningWeakGet=WeakMap.prototype.get,socialPlanningWeakSet=WeakMap.prototype.set,socialPlanningWeakDelete=WeakMap.prototype.delete,
  socialPlanningDeref=WeakRef.prototype.deref,socialPlanningFreeze=Object.freeze,socialPlanningPrototype=Object.getPrototypeOf,socialPlanningDescriptor=Object.getOwnPropertyDescriptor,socialPlanningKeys=Reflect.ownKeys,socialPlanningHasOwn=Object.hasOwn,
@@ -1452,6 +1452,12 @@ export default class OriginalConversationState implements OriginalConversationWo
     const reads = equipmentApply(socialFollowerReads, this, [script]) as NativeAgendaReads
     return equipmentApply(reads.followerDeparture, undefined, [id]) as boolean
   }
+  /** Exact native CheckLeader clear, or a fresh no-op after departure's Jilted
+   * update. Membership remains Party-owned; no other NPC flag write is granted. */
+  stageFollowerNoncombatFlags(id:string,before:number,after:number,script:ScriptTransactionDraft):void {
+    const reads=equipmentApply(socialFollowerReads,this,[script])as NativeAgendaReads
+    equipmentApply(reads.followerFlags,undefined,[id,before,after])
+  }
   private followerReads(script: ScriptTransactionDraft): NativeAgendaReads {
     const engine = this.#planningEngine
     if (!engine || this.scriptEngine !== engine || this.options !== this.#planningOptions) unsupported('follower review requires the bound Social engine')
@@ -1826,6 +1832,13 @@ export default class OriginalConversationState implements OriginalConversationWo
       if (failure) unsupported(failure.message)
       return true
     })
+    const followerFlags=protect((id:string,before:number,after:number)=>{
+      if(!this.targets.has(id)||this.entity(id).base.type!=='Npc'||!u32(before)||!u32(after)||this.#readFlags(id,script).npcFlags!==before)unsupported('follower flags require their fresh reviewed NPC word')
+      if(before===after)return
+      followerEntity(id)
+      if(after!==((before&~0x10000)>>>0))unsupported('follower runtime may only clear CheckLeader')
+      flags.find(row=>row.id===id)!.npcFlags=after
+    })
     const followerLeader = protect((id: string): OriginalFollowerWarning => {
       followerEntity(id)
       const currentFlags = this.#readFlags(id, script), row = flags.find(row => row.id === id)!
@@ -1872,7 +1885,7 @@ export default class OriginalConversationState implements OriginalConversationWo
       seal: () => { if (automatic) seal() } }
     // Retain the defining protected closures before the legacy pending object
     // is published through its ambient WeakMap API.
-    equipmentApply(equipmentWeakSet,this.#nativeAgendaReads,[script,equipmentFreeze({pending,interlocutor:nativeInterlocutor,reaction:nativeReaction,met:nativeMet,followerLeader,followerAdmission,followerDeparture})])
+    equipmentApply(equipmentWeakSet,this.#nativeAgendaReads,[script,equipmentFreeze({pending,interlocutor:nativeInterlocutor,reaction:nativeReaction,met:nativeMet,followerLeader,followerAdmission,followerDeparture,followerFlags})])
     this.pendingSocial.set(script,pending);socialPlanningWeakSet.call(this.#planningPending,script,{entry:pending,party})
     return api
   }

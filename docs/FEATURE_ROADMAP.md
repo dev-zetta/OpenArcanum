@@ -7,8 +7,12 @@ flags are visible immediately and are not resurrected after consumption.
 The native follower branch now preserves Follow/main-goal ordering and
 distinguishes warning from voluntary departure; Source admission/departure
 services share pending membership and apply no waiting-timeout penalty.
-Automatic noncombat scheduling, companion departures and warning presentation
-through that scheduler remain open; direct phase replays do not qualify those behaviors.
+A saved authoritative hybrid now acquires real Follow goals and schedules
+nearby healthy followers' loyalty checks and voluntary departure. Actual Source
+Sogg owner-command replays cover automatic state changes, pause, rollback and
+checkpoint continuation in a focused modern Source profile. Warning text/audio,
+full native event10/default AI, multi-NPC Native dialogue and full-world acceptance
+remain open; the follower documentation records the excluded diagnostics.
 
 [Original quest alignment rewards](ORIGINAL_CAMPAIGN.md#quest-alignment-rewards-2026-11-17)
 now bind nonzero source adjustments to canonical campaign state and direct

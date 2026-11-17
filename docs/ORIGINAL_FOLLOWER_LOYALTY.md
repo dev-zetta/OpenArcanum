@@ -1,10 +1,14 @@
 # Original follower loyalty
 
-The native leader-warning check, follower noncombat branch and Source
-admission/departure services are implemented as transaction components.
-Automatic NPC warning/departure scheduling and its text/audio presentation
-remain unfinished. Calling this primitive in a test does not establish a
-playable companion complaint or departure.
+The authoritative hybrid now schedules healthy Source followers' loyalty
+checks automatically. `AuthorityOriginalFollowerAi` owns cold game-clock
+recurrence, genuine Follow requests and transactional warning/departure state.
+The current profile requires an unbound Heartbeat19 and a direct nearby PC
+leader. Full native event10/default-AI orchestration and warning/departure
+text, audio and floating presentation remain unfinished.
+
+This is a bounded hybrid gameplay feature. It does not provide complete
+campaign AI, equipment selection, combat, mind control or far catch-up behavior.
 
 ## Warning primitive
 
@@ -47,11 +51,12 @@ consumed effects. Positive adjustments do not re-arm the marker. Failed
 preparation, late application failures and committed undo restore the flags
 and all associated state.
 
-Rules **189** updates development content identity. World schema89,
-Native25, campaign2 and protocol48 retain their formats. Older content
+Rules **190** updates development content identity. Enrolled AI maps now use
+version7, including their saved follower timers. World schema89, Native25,
+campaign2 and protocol48 retain their formats. Older content
 identities reject; development save migration is not provided.
 
-## Native caller still to integrate
+## Native branch and full agenda limits
 
 `OriginalFollowerNoncombat.runOriginalFollowerNoncombat` now implements the
 follower branch's port order, including the wait and post-Follow main-goal
@@ -61,7 +66,8 @@ flag writes and distinct departure/warning presentation callbacks. It captures
 not make that invocation enter the warning branch. A null float callback
 avoids active/text/RNG reads, and inactive actors suppress presentation after
 the state change. The enclosing owner must supply genuine current ports and
-the common transaction. This component does not install a server tick callback.
+the common transaction. The kernel has no scheduler of its own; the hybrid owner below supplies its
+current runtime ports and common transaction.
 
 `OriginalConversationState.readFollowerAdmission` reads the actual pending
 direct follower with capacity ignored. `stageFollowerDeparture` performs the
@@ -95,9 +101,9 @@ text (`00414290`). The inspected community C reconstruction calls warning text
 in both branches; the original executable calls the two different functions.
 Warning text chooses ranges5200–5299,5300–5399 or5400–5499, after the native
 speaking gate, and generic resolution at `00418780` tries the NPC override
-before gender-specific MES and saved RNG selection. Scheduling, departure
-effects, speaking eligibility, text overrides, audio and presentation need a
-joint implementation and their own witnessed behavior.
+before gender-specific MES and saved RNG selection. The bounded owner now schedules state changes and departure. Full native
+event10 orchestration, speaking eligibility, text overrides, audio and
+presentation still need their own implementation and witnessed behavior.
 
 ## Main-goal and timing verification
 
@@ -117,6 +123,72 @@ Fresh exports also cover event10 processing (`004AD200`), its delay helper
 (`004AD5D0`) and proximity gate (`004AD420`). Hook/default-AI processing,
 near/far behavior and saved recurrence must be connected together. Existing
 hybrid think intervals alone do not reproduce that scheduler.
+
+## Automatic hybrid runtime (2026-11-17)
+
+`AuthorityOriginalFollowerAi` extends the existing `original-follow-v1` policy
+in worlds with the canonical Source Resource host. Legacy worlds without that
+host retain their existing follower policy. The owner binds the actual World,
+AI partition, ScriptEngine, Social state, controlled actor and Resource service;
+no process-global timer state or substitute native NPC context is installed.
+
+- Cold deadlines use the original250..5000 game-ms distance delay directly.
+  They are checked on normal host frames and coalesce an overdue callback once
+  per frame. This does not claim the full native event10 queue or initial jitter.
+- Initial and newly requested Follow goals use real AI state. Active/pending
+  main goals defer admission and marker consumption. The verified Near-wait
+  behavior is retained. Accepted animation children continue on ordinary ticks.
+- Nearby healthy followers with no Heartbeat19 use the native follower branch.
+  Waiting, unrecruited, absent, Off or unavailable actors retain their timers
+  without invented default-AI actions. Unsupported physical/spell states reject.
+- Timer, Follow, reaction/flag and Party changes share one Script transaction.
+  Follow's participant is ordered before Social's membership replacement;
+  read-only Follow undo does not overwrite the Party rollback's AI state.
+  Publication failures halt rather than attempting to undo published effects.
+- Loyalty changes invalidate stale private command views. Presentation is
+  explicitly muted; consuming a warning marker does not yet display a complaint.
+- Timers are saved under the fixed home AI service, independently of the
+  follower's current map. Whole-world restore validates roster, identity,
+  deadlines and counters. Pause preserves deadlines and teardown releases owners.
+
+Sogg17256 gains the reviewed82/cause2 and71/cause0 resource profile. His actual
+HalfOgre seeds and immutable `NoFlee` flag are checked. Only the three Social C2
+markers may accompany that physical seed. Existing native HP/FT formulas supply
+life state; enrollment adds no melee damage writer or Native combat actor role.
+
+Movement can emit several centers/offsets for one actor in one AI update.
+The spatial journal preserves the full ordered path; object lighting now receives
+one final placement per actor. Its `offsetOnly` status is true only if every
+operation for that actor was offset-only. This fixes the duplicate-placement
+failure found by the actual-follow replay.
+
+### Witnessed scope and outstanding acceptance
+
+The opt-in `authority-source-follower-runtime.test.cts` uses actual Source Sogg
+and original dialogue through an authenticated owner connection. It purchases
+Charisma, follows the first-meeting recruitment branch, and then witnesses
+scheduled warning-marker consumption and voluntary departure. Reaction changes
+are explicitly authored test intentions, not a campaign quest walkthrough.
+It checks timer/departure committed undo, pause, malformed timer images, stale
+reply rejection, all54 checkpoint sections and fresh-server continuation.
+A separate actual public floor move witnesses Follow acquisition, deferred
+markers during its real main goal and active-goal checkpoint restore.
+
+The private focused fixture refreshes the2399 compiled scripts from current
+editable TS, selects an authored inn spawn near Sogg, deselects the paired Native
+combat/attack/motion declarations, and disables the unrelated compatibility
+heartbeats1330/1338. Original actors, attachments, Source suppliers and historical
+worlds are preserved. This is the modern Source PC profile; it is not Native PC
+movement/dialogue or full-world acceptance.
+
+Full-world diagnostics remain open: historical compiled scripts still use the
+old loop API; refreshing them exposed a heap-cap failure around Heartbeat1330's
+nearby-query path. Its precise memory cause is not isolated. A long Native PC
+approach exceeded the unchanged300-second replay budget. Native dialogue currently
+requires its declared defender tuple and rejects Sogg. Earlier oversized-step
+and unfinished-movement assertion diagnostics are retained separately from the
+passing bounded follower checks. No heap cap was raised. Wine, visual, audio and
+performance qualification are not established by these headless replays.
 
 ## Evidence and limits (2026-11-17)
 

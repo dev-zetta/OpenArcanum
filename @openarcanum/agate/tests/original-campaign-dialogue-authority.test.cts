@@ -555,3 +555,20 @@ test('follower admission and departure reject foreign and expired drafts and pen
   }
   assert.deepEqual(f.world.snapshot(),before)
 })
+
+test('noncombat flags permit only a fresh CheckLeader clear and roll back with the common draft',()=>{
+ const f=joinedAlignmentFixture(),mark=f.direct(social=>social.effect(f.id,{kind:'reaction-delta',delta:-1,diagnostic:alignmentDiagnostic}));mark.commit();mark.flushEffects()
+ const before=f.world.snapshot()
+ const tx=f.direct((_social,script)=>{
+  const word=f.world.readFlags(f.id,script).npcFlags
+  assert.equal(word&0x10000,0x10000)
+  f.world.stageFollowerNoncombatFlags(f.id,word,word&~0x10000,script)
+  assert.equal(f.world.readFlags(f.id,script).npcFlags&0x10000,0)
+ })
+ tx.commit();assert.equal(f.world.readFlags(f.id).npcFlags&0x10000,0);tx.rollback();assert.deepEqual(f.world.snapshot(),before)
+ for(const [from,to]of [[before.flags.find(row=>row.id===f.id)!.npcFlags^2,0],[before.flags.find(row=>row.id===f.id)!.npcFlags,0]]){
+  assert.throws(()=>f.direct((_social,script)=>f.world.stageFollowerNoncombatFlags(f.id,from!,to!,script)),/fresh reviewed|only clear CheckLeader/)
+  assert.deepEqual(f.world.snapshot(),before)
+ }
+ const other=joinedAlignmentFixture();assert.throws(()=>other.direct((_social,script)=>f.world.stageFollowerNoncombatFlags(f.id,0,0,script)),/draft|engine/i)
+})
