@@ -136,3 +136,49 @@ ignored. This server replay establishes no additional rendered pixel result.
   coverage. Numeric handlers or stack support alone do not qualify those cases.
 - Verify client pixels against Wine and qualify native rendering/performance.
   These server checks establish no new GPU, audio, camera or FPS result.
+
+
+## Standalone combat walking, 2026-11-18
+
+Rules207 enables the public Walk command while the independently controlled
+Source player is in unarmed combat stance. The player uses its actual installed
+Server, Motion, CurrentAid, References, Ground, terrain and Portal services.
+It does not require a declared Native combat NPC. Noncombat standalone movement
+keeps its existing route; the Native combat profile keeps its Walk/Run owners.
+
+The original Walk7 constructor interrupts combat idle in the same transaction
+that allocates movement. Goal53 turns toward the path; goal5 drives the original
+walk artwork and tile crossings. Successful root cleanup retires the movement
+allocation and the original post-interruption tail requests combat idle again.
+The combat bit remains set throughout. Server acknowledgements and completion
+refer to the actual common allocation, rather than a parallel movement record.
+
+Planning observes the genuine enrolled actor artwork registry, including the
+follower's current word, through read-only leases. No fabricated Native peer or
+function-string provider is installed. Finite Source Scenery writer checks,
+collision, Trap queries, jump-map coverage and tile-script services retain their
+existing restrictions. Source resource planning now captures the admitted
+NoFlee and three Social markers; unknown flags and changed captured values still
+invalidate a reservation. The same Source resource validation remains required.
+
+Normal allocating registrations, including original generator births, renew
+movement operand leases against the actual new registry. They preserve the
+same common key, request, path bank, deadline and physical state. This is a
+same-epoch runtime renewal, not an active-movement save codec.
+
+The focused original-data replay exercises public movement, original turning,
+artwork/Ground word agreement, generator registration, pause/resume, arrival,
+combat idle restoration and retained checkpoint restore. Construction commit
+undo and a late transaction fault restore all54 checkpoint sections. Separate
+checks cover independent planning words, foreign/disposed leases and Source
+resource flags. The replay uses an authored inn spawn and excludes compatibility
+heartbeats1330/1338; it is not full campaign or rendered/Wine acceptance.
+
+Standalone combat Run remains explicitly refused until its fatigue/damage
+owner is independent. Active movement checkpoints remain refused; saving after
+arrival is supported. Longer-route performance remains open: the two-tile
+original-data replay reached the fixed285 CPU-second limit, while the bounded
+one-tile lifecycle completes under the unchanged caps. This establishes engine
+behavior, not interactive responsiveness or general combat/door/Trap parity.
+World90, PC-world3, Source combat1 and protocol49 retain their layouts; rules207
+rejects incompatible earlier checkpoints.

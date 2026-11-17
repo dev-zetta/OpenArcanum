@@ -74,6 +74,8 @@ const invalidatePosition=AuthorityObjectLights.prototype.stageOverlayPositionInv
 const commonFreeze=Object.freeze,commonDefine=Object.defineProperty,commonCreate=Object.create
 let nativePlanningBinding:typeof import('./AuthorityOriginalSpellWorld').assertAuthorityOriginalNativeTargetRotationPlanning|undefined
 function nativePlanningRoute():NonNullable<typeof nativePlanningBinding> {return nativePlanningBinding??=(require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).assertAuthorityOriginalNativeTargetRotationPlanning}
+let pcPlanningBinding:typeof import('./AuthorityOriginalSpellWorld').assertAuthorityOriginalPcRotationPlanning|undefined
+function pcPlanningRoute():NonNullable<typeof pcPlanningBinding>{return pcPlanningBinding??=(require('./AuthorityOriginalSpellWorld')as typeof import('./AuthorityOriginalSpellWorld')).assertAuthorityOriginalPcRotationPlanning}
 function commonAppend<T>(a:T[],value:T):void {const d=commonCreate(null);d.value=value;d.enumerable=true;d.configurable=true;d.writable=true;commonDefine(a,String(a.length),d)}
 function commonChanged(rows:readonly CommonCell[],slot:number,row:CommonCell|null):readonly CommonCell[] {const out:CommonCell[]=[];let added=false;for(let i=0;i<rows.length;i++){const old=rows[i]!;if(!added&&row&&old.slot>slot){commonAppend(out,row);added=true}if(old.slot===slot){if(row&&!added){commonAppend(out,row);added=true}}else commonAppend(out,old)}if(row&&!added)commonAppend(out,row);return commonFreeze(out)}
 function fail(detail:string):never {throw Object.assign(new Error('Original actor animation: '+detail),{code:'UNSUPPORTED_ORIGINAL_ACTOR_ANIMATION'})}
@@ -111,6 +113,7 @@ export default class AuthorityOriginalActorAnimation {
   #sharedRegistration:SharedRegistration|null=null
   #common:readonly CommonCell[]=commonFreeze([])
   #nativeWords=new WeakMap<OriginalActorAnimationNativeWordProof,NativeWordProof>()
+  #pcWords=new WeakMap<OriginalActorAnimationNativeWordProof,{world:WeakRef<AuthorityOriginalSpellWorld>;aid:WeakRef<AuthorityOriginalCurrentAid>;draft:WeakRef<ScriptTransactionDraft>;state:WeakRef<State>;actors:readonly WeakRef<AuthorityEntity>[]}>()
   constructor(world:AuthorityOriginalSpellWorld){this.#world=new WeakRef(world)}
   #owners(){check(!this.#disposed,'disposed actor registry');if(this.#blocked)throw this.#blocked;const world=this.#world.deref();check(world,'actor world expired');return readAuthorityOriginalActorAnimationOwners(world,this)}
   #actor(id:string,draft?:ScriptTransactionDraft){const world=this.#world.deref();check(world,'actor world expired');return reviewAuthorityOriginalActorAnimationActor(world,this,id,draft)}
@@ -151,7 +154,23 @@ export default class AuthorityOriginalActorAnimation {
     const word=this.#state.words[0]!,actual=this.#actors.get(word.actorId);check(actual===lease&&actual.actor.deref()===actor&&word.currentAid===p.currentAid,'Native defender word lease changed')
     nativePlanningRoute()(world,this,native,aid,actor);assertManagerSpatialAllocation(this.#owners().manager,actual.stamp,actor as unknown as Entity)
   }
-  releaseNativeWords(proof:OriginalActorAnimationNativeWordProof):void {this.#nativeWords.delete(proof)}
+  /** Passive words for the independent PC's actual enrolled actor roster.
+   * An in-progress actor callback cannot lend its before-image to planning. */
+  capturePcWords(world:AuthorityOriginalSpellWorld,aid:AuthorityOriginalCurrentAid,draft:ScriptTransactionDraft) {
+    const o=this.#owners();apply(assertDraft,o.scripts.engine,[draft])
+    check(this.#world.deref()===world&&!this.#pending&&!this.#restore&&!this.#sharedRegistration,'quiescent independent actor words required')
+    const actors=this.#state.words.map(word=>{const lease=this.#actors.get(word.actorId),actor=lease?.actor.deref();check(lease&&actor,'PC observed actor expired');assertManagerSpatialAllocation(o.manager,lease.stamp,actor as unknown as Entity);return actor})
+    pcPlanningRoute()(world,this,aid,actors)
+    const proof=commonFreeze({})as OriginalActorAnimationNativeWordProof
+    this.#pcWords.set(proof,{world:new WeakRef(world),aid:new WeakRef(aid),draft:new WeakRef(draft),state:new WeakRef(this.#state),actors:commonFreeze(actors.map(actor=>new WeakRef(actor)))})
+    return commonFreeze({proof,rows:commonFreeze(actors.map((actor,i)=>commonFreeze({actor:new WeakRef(actor),currentAid:this.#state.words[i]!.currentAid})))})
+  }
+  assertPcWords(proof:OriginalActorAnimationNativeWordProof,world:AuthorityOriginalSpellWorld,aid:AuthorityOriginalCurrentAid,draft:ScriptTransactionDraft):void {
+    const p=this.#pcWords.get(proof);check(p&&p.world.deref()===world&&p.aid.deref()===aid&&p.draft.deref()===draft&&p.state.deref()===this.#state&&this.#world.deref()===world&&!this.#pending&&!this.#restore&&!this.#sharedRegistration,'PC observed actor words expired or changed')
+    const actors=p.actors.map((ref,i)=>{const actor=ref.deref(),word=this.#state.words[i],lease=word&&this.#actors.get(word.actorId);check(actor&&word&&lease?.actor.deref()===actor,'PC observed actor roster changed');assertManagerSpatialAllocation(this.#owners().manager,lease.stamp,actor as unknown as Entity);return actor})
+    pcPlanningRoute()(world,this,aid,actors)
+  }
+  releaseNativeWords(proof:OriginalActorAnimationNativeWordProof):void {this.#nativeWords.delete(proof);this.#pcWords.delete(proof)}
   #review(w:Work,phase:Work['phase'],sourceDraft?:ScriptTransactionDraft):void {this.#owners();check(sourceDraft===undefined||phase==='preparing'&&sourceDraft===w.draft,'actor review requires its actual preparing draft');check(this.#pending===w&&w.phase===phase&&this.#state===(phase==='applied'?w.after:w.before)&&this.#common===(phase==='applied'?w.commonAfter:w.commonBefore),'actor frame prefix changed');for(const row of w.before.words){const a=this.#actor(row.actorId,sourceDraft);check(a.content.identity===row.contentIdentity,'actor animation content changed')}}
   #work(draft:ScriptTransactionDraft):Work {
     const o=this.#owners();apply(assertDraft,o.scripts.engine,[draft]);check(!this.#restore&&!this.#sharedRegistration,'source generation binding reserves actor work')
@@ -832,3 +851,7 @@ export function acceptsAuthorityOriginalActorKnockdownRead(owner:AuthorityOrigin
 const npcStunStage=AuthorityOriginalActorAnimation.prototype.stageStun,npcStunRead=AuthorityOriginalActorAnimation.prototype.acceptsStunRead
 export function stageAuthorityOriginalActorStun(owner:AuthorityOriginalActorAnimation,...args:Parameters<AuthorityOriginalActorAnimation['stageStun']>):void{apply(npcStunStage,owner,args)}
 export function acceptsAuthorityOriginalActorStunRead(owner:AuthorityOriginalActorAnimation,...args:Parameters<AuthorityOriginalActorAnimation['acceptsStunRead']>):boolean{return apply(npcStunRead,owner,args)}
+
+const pcWordsCapture=AuthorityOriginalActorAnimation.prototype.capturePcWords,pcWordsAssert=AuthorityOriginalActorAnimation.prototype.assertPcWords
+export function captureAuthorityOriginalActorAnimationPcWords(owner:AuthorityOriginalActorAnimation,...args:Parameters<AuthorityOriginalActorAnimation['capturePcWords']>):ReturnType<AuthorityOriginalActorAnimation['capturePcWords']>{return apply(pcWordsCapture,owner,args)}
+export function assertAuthorityOriginalActorAnimationPcWords(owner:AuthorityOriginalActorAnimation,...args:Parameters<AuthorityOriginalActorAnimation['assertPcWords']>):void{apply(pcWordsAssert,owner,args)}

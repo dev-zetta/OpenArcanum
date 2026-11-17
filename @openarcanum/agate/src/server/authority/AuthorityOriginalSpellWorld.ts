@@ -2937,16 +2937,18 @@ export default class AuthorityOriginalSpellWorld {
     check(this.#options===o&&this.#owned===owned&&this.#sourceAttack===pair&&this.#pcMotionContent===content,'PC death content owner changed')
     return animationFreeze({contentIdentity:content.identity,art,motion})
   }
-  /** Controlled PC search identity. The NPC is named only as an observed
-   * artwork peer; its Input/Native execution capabilities are not returned. */
+  /** Controlled PC search identity, backed by its actual installed Server.
+   * An optional Native peer contributes observations, never PC execution. */
   sourcePcPlanningOwners(parent:AuthorityEntity) {
     const {options:o,owned}=this.#scope();check(parent===o.player,'actual Source PC planning actor required')
     const row=this.#sourceAttack,pcMotion=this.#pcMotion,pcInputs=this.#pcMotionInputs
     check(this.#attackRangedEnvironment.multiplayerFlags===0,'PC planning requires actual headless restriction mode')
-    check(row&&pcMotion&&pcInputs&&o.social&&this.#npcRows().length===0,'loaded PC planning owners and captured peer required')
+    check(pcMotion&&pcInputs&&o.social&&this.#npcRows().length===0,'loaded PC planning owners required')
+    if(!row)this.#pcCombatOwners()
+    const server=row?.server??this.#pcCombatServer;check(server,'actual installed PC planning Server required')
     return animationFreeze({manager:o.manager,maps:o.maps,map:o.map,player:o.player,scripts:o.scripts,resources:o.resources,references:o.references,
       ownership:o.ownership,catalog:o.catalog,pcMotion,pcInputs,currentAid:owned.aid,currentAidContent:o.lightContent,editor:o.admission,social:o.social,
-      server:row.server,peerNative:row.native,otherNpcMotions:0 as const,restrictionMode:this.#attackRangedEnvironment.multiplayerFlags})
+      server,peerNative:row?.native??null,otherNpcMotions:0 as const,restrictionMode:this.#attackRangedEnvironment.multiplayerFlags})
   }
   captureSourceAttackPlanningServices(native:AuthorityOriginalAttackNative,capture:AuthorityOriginalAttackPlanningCapture,draft:ScriptTransactionDraft):AuthorityOriginalAttackPlanningServices {
     const row=this.#sourceAttack;check(row&&row.native===native,'actual Native service bridge pair required')
@@ -4103,8 +4105,9 @@ export default class AuthorityOriginalSpellWorld {
   }
   requestPcMove(parent:AuthorityEntity,location:OriginalNativeMoveLocation,value:number,run:boolean,draft:ScriptTransactionDraft):0|1 {
     const {options:o}=this.#scope(),pair=this.#sourceAttack
-    check(parent===o.player&&pair&&typeof run==='boolean','actual declared Source PC movement tuple required')
-    animationApply(attackNativeMetadata,this,[pair.native]);this.sourcePcPlanningOwners(parent)
+    check(parent===o.player&&typeof run==='boolean','actual declared Source PC movement tuple required')
+    if(pair)animationApply(attackNativeMetadata,this,[pair.native]);else check(!run,'Source combat running requires its fatigue owner')
+    this.sourcePcPlanningOwners(parent)
     animationApply(animationAssertDraft,o.scripts.engine,[draft])
     return draft.guard(()=>{
       const w=this.#animationDraft(draft),live=()=>{check(this.#animationWork===w&&w.draft.deref()===draft&&w.phase==='preparing','actual preparing PC move request required');animationApply(animationAssertDraft,o.scripts.engine,[draft])},
@@ -4144,7 +4147,7 @@ export default class AuthorityOriginalSpellWorld {
     const {options:o}=this.#scope();check(parent===o.player,'actual PC movement observer required')
     if(draft)animationApply(animationAssertDraft,o.scripts.engine,[draft])
     const w=this.#animationWork;check(!w||draft&&w.draft.deref()===draft&&w.phase==='preparing','PC movement observation requires its current draft')
-    return animationFreeze((w?w.pcActionsAfter:this.#pcActions).filter(row=>row.kind==='pc-move').map(row=>{this.#assertPcAction(row,w?w.plan.cells():readOriginalAnimationSchedulerCells(this.#animation!));return animationFreeze({cell:row.common,state:row.state,data:row.data,path:(w?w.plan.readScratch(row.common.key):readOriginalAnimationSchedulerView(this.#animation!).physicalScratch[row.common.slot]!).path,executable:false as const})}))
+    return animationFreeze((w?w.pcActionsAfter:this.#pcActions).filter(row=>row.kind==='pc-move').map(row=>{this.#assertPcAction(row,w?w.plan.cells():readOriginalAnimationSchedulerCells(this.#animation!));return animationFreeze({cell:row.common,state:row.state,data:row.data,path:(w?w.plan.readScratch(row.common.key):readOriginalAnimationSchedulerView(this.#animation!).physicalScratch[row.common.slot]!).path,executable:true as const})}))
   }
   #cancelPcMoveCell(w:AnimationWork,before:PcActionCell,draft:ScriptTransactionDraft):void {
     check(before.kind==='pc-move'&&before.state.process===null&&!this.#pcMoveCancellation&&w.pcActionsAfter.includes(before),'actual noncurrent PC movement cleanup required')
@@ -4701,7 +4704,7 @@ export default class AuthorityOriginalSpellWorld {
     const {options:o}=this.#scope();check(parent===o.player,'actual PC attack observer required')
     if(draft)animationApply(animationAssertDraft,o.scripts.engine,[draft])
     const w=this.#animationWork;check(!w||draft&&w.draft.deref()===draft&&w.phase==='preparing','pending PC attack needs its defining draft')
-    return animationFreeze((w?w.pcActionsAfter:this.#pcActions).filter(row=>row.kind==='attack').map(row=>{this.#assertPcAction(row,w?w.plan.cells():readOriginalAnimationSchedulerCells(this.#animation!));return animationFreeze({slot:row.common.slot,generation:row.common.generation,allocationSerial:row.common.allocationSerial,actorId:row.common.subject,state:row.state,data:row.data,notifications:row.notifications,executable:false as const,persisted:row.state.process===null||row.state.process.origin==='event'})}))
+    return animationFreeze((w?w.pcActionsAfter:this.#pcActions).filter(row=>row.kind==='attack').map(row=>{this.#assertPcAction(row,w?w.plan.cells():readOriginalAnimationSchedulerCells(this.#animation!));return animationFreeze({slot:row.common.slot,generation:row.common.generation,allocationSerial:row.common.allocationSerial,actorId:row.common.subject,state:row.state,data:row.data,notifications:row.notifications,executable:true as const,persisted:row.state.process===null||row.state.process.origin==='event'})}))
   }
   pcStrikeDamageClaim(coordinator:AuthorityNativeNpcDamage,context:OriginalCombatContext,prepared:Extract<OriginalDamagePreparation,{status:'prepared'}>,draft:ScriptTransactionDraft) {
     const {options:o}=this.#scope(),claim=this.#pcStrikeDamage,inv=this.#pcStrikeInvocation
@@ -5169,7 +5172,7 @@ export default class AuthorityOriginalSpellWorld {
       releasePosition=()=>{const row=position;if(row?.active){api().disposeAuthorityServerPcPlanningServices(row.server,row.cap);row.active=false}},
       services=()=>{
         review();if(position){positionReview();return position}
-        const server=this.#sourceAttack&&npcCaptureLive(this.#sourceAttack.server);check(server,'actual PC position Server expired')
+        const server=npcCaptureLive(this.sourcePcPlanningOwners(o.player).server);check(server,'actual PC position Server expired')
         const cap=api().captureAuthorityServerPcPlanningServices(server,this,o.player,draft);position={server,cap,active:true}
         try{draft.enlist({rollbackBarrier:true,preflightApply:queryReview,apply:queryReview,preflightRollback:()=>{if(position?.active)queryReview()},rollback:releasePosition,publish:()=>{if(!retained)releasePosition()},discard:releasePosition})}catch(error){releasePosition();throw error}
         return position
@@ -5639,7 +5642,7 @@ export default class AuthorityOriginalSpellWorld {
     if(draft)animationApply(animationAssertDraft,o.scripts.engine,[draft])
     const w=this.#animationWork;check(!w||draft&&w.draft.deref()===draft&&w.phase==='preparing','pending PC item-use observation requires its actual draft')
     const rows=(w?w.pcActionsAfter:this.#pcActions).filter(row=>row.kind==='item-use'),cells=w?w.plan.cells():readOriginalAnimationSchedulerCells(this.#animation!)
-    return animationFreeze(rows.map(row=>{this.#assertPcAction(row,cells);return animationFreeze({slot:row.common.slot,generation:row.common.generation,allocationSerial:row.common.allocationSerial,actorId:row.common.subject,flags:row.state.flags,dueNative:row.state.dueNative,frameIntervalMs:row.state.frameIntervalMs,data:row.data,notifications:row.notifications,state:row.state,path:(w?w.plan.readScratch(row.common.key):readOriginalAnimationSchedulerView(this.#animation!).physicalScratch[row.common.slot]!).path,executable:false as const,persisted:row.state.process===null||row.state.process.origin==='event'})}))
+    return animationFreeze(rows.map(row=>{this.#assertPcAction(row,cells);return animationFreeze({slot:row.common.slot,generation:row.common.generation,allocationSerial:row.common.allocationSerial,actorId:row.common.subject,flags:row.state.flags,dueNative:row.state.dueNative,frameIntervalMs:row.state.frameIntervalMs,data:row.data,notifications:row.notifications,state:row.state,path:(w?w.plan.readScratch(row.common.key):readOriginalAnimationSchedulerView(this.#animation!).physicalScratch[row.common.slot]!).path,executable:true as const,persisted:row.state.process===null||row.state.process.origin==='event'})}))
   }
   sourceAttackNativeUseFate(native:AuthorityOriginalAttackNative,token:AuthorityOriginalAttackCallback,target:AuthorityEntity,choice:2|3,draft:ScriptTransactionDraft) {
     const owners=animationApply(attackNativeOwners,this,[native]) as ReturnType<AuthorityOriginalSpellWorld['sourceAttackNativeOwners']>
@@ -12392,6 +12395,20 @@ export default class AuthorityOriginalSpellWorld {
     const rows=[...this.#actorRotationEnrollments.values()]
     check(rows.length===1&&rows[0]!.kind==='native-impact'&&rows[0]!.actor===actor&&rows[0]!.inputs===pair.inputs,'actual sole defender word role required')
   }
+  /** Read-only independent PC planner join. Every word still belongs to the
+   * real enrolled actor registry; none is supplied by a fabricated Native. */
+  assertPcRotationPlanning(owner:AuthorityOriginalActorAnimation,aid:AuthorityOriginalCurrentAid,actors:readonly AuthorityEntity[]):void {
+    const {owned}=this.#scope();this.#pcCombatOwners()
+    check(!this.#sourceAttack&&this.#actorAnimation===owner&&owned.aid===aid&&this.#npcRows().length===0&&actors.length===this.#actorRotationEnrollments.size,'actual independent PC artwork roster required')
+    for(const actor of actors){const row=this.#actorRotationEnrollments.get(actor.sourcePath);check(row&&row.actor===actor&&row.kind!=='native-impact','PC artwork roster contains a foreign enrollment')}
+  }
+  assertPcLocationSceneryGoalPolicy(server:AuthorityServer):void {
+    const {options:o,owned}=this.#scope();this.#pcCombatOwners()
+    check(!this.#sourceAttack&&this.#pcCombatServer?.deref()===server&&this.#npcRows().length===0&&this.#casting,'actual independent PC Scenery World required')
+    for(const row of this.#actorRotationEnrollments.values())check(row.kind!=='native-impact','PC Scenery writer roster changed')
+    assertAuthoritySourceSceneryEffectTargetsExcluded(owned.pool,o.map,{profile:'selected-source-salve-current-words-v1',maps:o.maps,currentAid:owned.aid,resources:o.resources,scripts:o.scripts,lights:o.overlayLights})
+    castingGoalPolicy(this.#casting,owned.backend)
+  }
   bindActorAnimationSourceServer(server:AuthorityServer):void {
     check(this.#actorAnimation&&!this.#actorAnimationServer&&!this.#preparing&&!this.#restore&&!this.#transitioning,'unbound genuine actor animation owner required')
     const read=(require('./AuthorityServer') as typeof import('./AuthorityServer')).readAuthorityOriginalSpeechFacingOwners,o=read(server)
@@ -13320,6 +13337,36 @@ export default class AuthorityOriginalSpellWorld {
       discard:()=>{if(phase==='closed'||phase==='published'||phase==='undone')return;check(phase!=='applied','undo PC turns before release');releaseFresh();phase='closed'},
     })
   }
+  /** Same live movement, new same-epoch entity registry. This is not a save
+   * codec: preserve cell/path/deadline identity and renew only actual pin leases. */
+  #prepareSourcePcMoveRegistration(generation:AuthorityOriginalSourceRestoreGeneration):PreparedAuthorityOriginalSourceBinding {
+    const {options:o}=this.#scope(),expected=this.#animationOwners(),source=readAuthorityOriginalSourceRestore(generation,expected,'before'),before=this.#pcActions,
+      core=this.#animation,epoch=this.#animationEpoch,revision=this.#animationRevision
+    check(!this.#sourceAttack&&this.#pcCombatServer&&core&&source.mode==='registration'&&before.length>0&&before.every(row=>row.kind==='pc-move'&&row.state.process===null)&&this.#fidgets.length===0,'actual quiescent standalone movement registration required')
+    const cells=readOriginalAnimationSchedulerCells(core),rows=before.flatMap(row=>{this.#assertPcAction(row,cells);return row.pins}).map(pin=>{
+      const actor=pin.actor.deref();check(actor,'retained PC movement operand expired')
+      const member=readAuthorityRuntimeReferenceCandidateSelectedMember(source.allocations,o.references,o.manager,source.registry,actor,'before',source.registration)
+      check(member?.row.active&&member.actor===actor&&member.row.handle.low===pin.handle.low&&member.row.handle.high===pin.handle.high,'PC movement operand differs from actual registration candidate')
+      return {pin,actor,lease:animationApply(projectileAllocationLease,o.manager,[actor])as ReturnType<Manager['captureEntityAllocation']>,
+        before:animationApply(animationWeakGet,this.#actorPlanningRegistrations,[pin.stamp])as {stamp:EntityPlanningAllocationStamp;registry:ReadonlyMap<string,Entity>}|undefined,
+        after:undefined as {stamp:EntityPlanningAllocationStamp;registry:ReadonlyMap<string,Entity>}|undefined}
+    })
+    let phase:'prepared'|'applied'|'undone'|'published'|'closed'='prepared'
+    const prefix=(where:AuthorityOriginalSourceRestorePhase)=>{
+      check(this.#scope().options===o&&!this.#sourceAttack&&this.#pcActions===before&&this.#animation===core&&this.#animationEpoch===epoch&&this.#animationRevision===revision,'PC movement registration prefix changed')
+      const now=readAuthorityOriginalSourceRestore(generation,expected,where);check(now.registry===source.registry&&now.beforeRegistry===source.beforeRegistry,'PC movement registration generation changed')
+      return now
+    },actors=()=>{for(const row of before)this.#assertPcAction(row,cells)},rewind=()=>{for(const row of rows){if(row.before)animationApply(animationWeakSet,this.#actorPlanningRegistrations,[row.pin.stamp,row.before]);else animationApply(animationWeakDelete,this.#actorPlanningRegistrations,[row.pin.stamp]);if(row.after)disposeManagerPlanningAllocation(o.manager,row.after.stamp);row.after=undefined}}
+    return animationFreeze({
+      preflightApply:()=>{check(phase==='prepared','PC move registration apply replay');prefix('before');actors()},
+      apply:()=>{check(phase==='prepared','PC move registration apply replay');const now=prefix('installed');try{for(const row of rows)row.after={registry:now.registry,stamp:captureManagerPlanningAllocationFromLease(o.manager,row.actor as unknown as Entity,now.registry,row.lease)};for(const row of rows)animationApply(animationWeakSet,this.#actorPlanningRegistrations,[row.pin.stamp,row.after!]);actors();phase='applied'}catch(error){rewind();throw error}},
+      preflightRollback:()=>{check(phase==='prepared'||phase==='applied','PC move registration undo replay');if(phase==='applied'){prefix('installed');actors()}},
+      rollback:()=>{check(phase==='prepared'||phase==='applied','PC move registration undo replay');if(phase==='applied'){prefix('installed');actors();rewind()}phase='undone'},
+      rollbackComplete:()=>{check(phase==='undone','PC move outer registry rewind required');prefix('rollback-complete');actors();phase='closed'},
+      publish:()=>{check(phase==='applied','PC move registration publication before apply');prefix('publication');actors();for(const row of rows)disposeManagerPlanningAllocation(o.manager,row.before?.stamp??row.pin.stamp);phase='published'},
+      discard:()=>{if(phase==='closed'||phase==='published'||phase==='undone')return;check(phase==='prepared','undo PC move registry before release');phase='closed'},
+    })
+  }
   #prepareSourcePcCombatBinding(generation:AuthorityOriginalSourceRestoreGeneration,saved:OriginalSourcePcCombatCheckpoint,restoring:boolean):PreparedAuthorityOriginalSourceBinding {
     const {options:o}=this.#scope(),before=this.#fidgets,beforeCombat=this.#sourceCombat,expected=this.#animationOwners(),source=readAuthorityOriginalSourceRestore(generation,expected,'before')
     check(!this.#sourceAttack&&this.#pcMotion&&this.#animation&&(!restoring||this.#animationRestore?.generation===generation),'actual standalone PC combat generation required')
@@ -13816,7 +13863,7 @@ export default class AuthorityOriginalSpellWorld {
     const work:Restore={token,generation:null,animation:null,binding:null,inputs:null,motion:null,npcInputs:null,npcMotion:null,npcRun:reservedRun,actorAnimation:null,words:null,runs:null,casting:null,phase:'prepared',tail:0,started:new Set(),applied:new Set(),last:'words'}
     try{
       check(context&&context.references&&context.registry&&context.registration,'genuine prepared registry context required');const {options:o,owned}=this.#scope();owned.backend.validate()
-      const pcStance=!this.#sourceAttack&&this.#pcCombatServer&&(this.#sourceCombat.pcCritterFlags!==0||this.#fidgets.length>0)?this.#sourcePcCombatCheckpoint():undefined
+      const pcStance=!this.#sourceAttack&&this.#pcCombatServer&&this.#fidgets.length>0?this.#sourcePcCombatCheckpoint():undefined
       work.generation=prepareAuthorityOriginalSourceRegistration({manager:o.manager,map:o.map,player:o.player,target:o.target,resources:o.resources,references:o.references,allocations:context.references.allocations,registry:context.registry,registration:context.registration,scripts:o.scripts})
       if(this.#animation)animationApply(animationWeakSet,this.#animationRegistrations,[work.generation,this.#captureAnimationRegistration(context.draft)])
       for(let i=0;i<runChildren.length;i++)runChildren[i]!.bindGeneration(work.generation,o.target)
@@ -13832,7 +13879,7 @@ export default class AuthorityOriginalSpellWorld {
       if(context.npcCorpse){check(!context.pcCorpse,'one actual corpse registration frame required');work.corpseLifecycle=(require('./AuthorityOriginalNpcCorpse') as typeof import('./AuthorityOriginalNpcCorpse')).readAuthorityNpcCorpseOverlayLifecycle(context.npcCorpse,owned.pool,this,context.draft!)}
       check(this.#preparing===token&&!this.#restore&&this.#options===o&&this.#owned===owned&&this.#npcMotions===root,'source world changed during registry preparation');this.#restore=work
       work.nativeRegistry=this.#prepareNativeRegistration(work)
-       if(!this.#sourceAttack&&(this.#pcActions.length||pcStance))work.pcTurns=this.#prepareSourcePcStationaryBinding(work.generation,this.#sourcePcTurns(),false,pcStance)
+       if(!this.#sourceAttack&&(this.#pcActions.length||pcStance))work.pcTurns=this.#pcActions.some(row=>row.kind==='pc-move')?this.#prepareSourcePcMoveRegistration(work.generation):this.#prepareSourcePcStationaryBinding(work.generation,this.#sourcePcTurns(),false,pcStance)
       return o.pcMotion||rows.length||work.actorAnimation||work.nativeRegistry?this.#receipt(work,['binding','words'],['generation',...(work.nativeRegistry?['nativeRegistry'] as const:[]),...(work.pcTurns?['pcTurns'] as const:[]),...(o.pcMotion?['inputs','motion'] as const:[]),...(rows.length?['npcInputs','npcMotion'] as const:[]),...(work.npcRun?['npcRun'] as const:[]),...(work.actorAnimation?['actorAnimation'] as const:[])]):this.#receipt(work,['generation','binding','words'])
     }catch(error){
       const failures:unknown[]=[error],cleanup:({discard():void}|null|undefined)[]=[work.binding,work.words,work.actorAnimation,work.npcRun,work.npcInputs,work.npcMotion,work.inputs,work.motion,work.pcTurns,work.nativeRegistry,work.animation,work.generation]
@@ -13850,7 +13897,7 @@ export default class AuthorityOriginalSpellWorld {
     prefixWork.work=work
     try{
       check(context&&context.references&&context.registry&&context.registration,'genuine prepared registry context required');const {options:o,owned}=this.#scope();owned.backend.validate()
-      const pcStance=!this.#sourceAttack&&this.#pcCombatServer&&(this.#sourceCombat.pcCritterFlags!==0||this.#fidgets.length>0)?this.#sourcePcCombatCheckpoint():undefined
+      const pcStance=!this.#sourceAttack&&this.#pcCombatServer&&this.#fidgets.length>0?this.#sourcePcCombatCheckpoint():undefined
       work.generation=prepareAuthorityOriginalSourceRegistration({manager:o.manager,map:o.map,player:o.player,target:o.target,resources:o.resources,references:o.references,allocations:context.references.allocations,registry:context.registry,registration:context.registration,scripts:o.scripts},{world:this,prefix})
       if(this.#animation)animationApply(animationWeakSet,this.#animationRegistrations,[work.generation,this.#captureAnimationRegistration(context.draft)])
       for(let i=0;i<runChildren.length;i++)runChildren[i]!.bindGeneration(work.generation,o.target)
@@ -13864,7 +13911,7 @@ export default class AuthorityOriginalSpellWorld {
       work.words=owned.pool.prepareCurrentWordRegistration(work.generation);work.binding=owned.backend.prepareRestoreBinding(work.generation,undefined,this.#projectileRegistration?{world:this,grant:this.#projectileRegistration.cap,draft:this.#projectileRegistration.draft}:undefined)
       check(this.#preparing===token&&!this.#restore&&this.#options===o&&this.#owned===owned&&this.#npcMotions===root,'source world changed during registry preparation');this.#restore=work
       work.nativeRegistry=this.#prepareNativeRegistration(work)
-       if(!this.#sourceAttack&&(this.#pcActions.length||pcStance))work.pcTurns=this.#prepareSourcePcStationaryBinding(work.generation,this.#sourcePcTurns(),false,pcStance)
+       if(!this.#sourceAttack&&(this.#pcActions.length||pcStance))work.pcTurns=this.#pcActions.some(row=>row.kind==='pc-move')?this.#prepareSourcePcMoveRegistration(work.generation):this.#prepareSourcePcStationaryBinding(work.generation,this.#sourcePcTurns(),false,pcStance)
       return o.pcMotion||rows.length||work.actorAnimation||work.nativeRegistry?this.#receipt(work,['binding','words'],['generation',...(work.nativeRegistry?['nativeRegistry'] as const:[]),...(work.pcTurns?['pcTurns'] as const:[]),...(o.pcMotion?['inputs','motion'] as const:[]),...(rows.length?['npcInputs','npcMotion'] as const:[]),...(work.npcRun?['npcRun'] as const:[]),...(work.actorAnimation?['actorAnimation'] as const:[])]):this.#receipt(work,['generation','binding','words'])
     }catch(error){
       const failures:unknown[]=[error],cleanup:({discard():void}|null|undefined)[]=[work.binding,work.words,work.actorAnimation,work.npcRun,work.npcInputs,work.npcMotion,work.inputs,work.motion,work.pcTurns,work.nativeRegistry,work.animation,work.generation]
@@ -14835,3 +14882,7 @@ const sourceConversationHostility=AuthorityOriginalSpellWorld.prototype.readSour
 export function readAuthoritySourceDialogueHostility(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['readSourceDialogueHostility']>):OriginalNpcHostilityReason{return animationApply(sourceConversationHostility,world,args)}
 export function prepareAuthoritySourceDialogueActors(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['prepareSourceDialogueActors']>):void{animationApply(sourceConversationActors,world,args)}
 export function prepareAuthoritySourceDialogueSpeechFacing(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['prepareSourceDialogueSpeechFacing']>):void{animationApply(sourceConversationSpeech,world,args)}
+
+const pcRotationPlanning=AuthorityOriginalSpellWorld.prototype.assertPcRotationPlanning,pcLocationSceneryPolicy=AuthorityOriginalSpellWorld.prototype.assertPcLocationSceneryGoalPolicy
+export function assertAuthorityOriginalPcRotationPlanning(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['assertPcRotationPlanning']>):void{animationApply(pcRotationPlanning,world,args)}
+export function assertAuthorityOriginalPcLocationSceneryGoalPolicy(world:AuthorityOriginalSpellWorld,server:AuthorityServer):void{animationApply(pcLocationSceneryPolicy,world,[server])}

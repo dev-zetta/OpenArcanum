@@ -821,9 +821,14 @@ export interface AuthorityServerPcPlanningOwners {
  readonly ais:readonly Readonly<{mapId:string;owner:WeakRef<AuthorityAi>|null}>[]
  readonly restrictionMode:0
 }
+/** A PC location path has its own installed factory. An optional attack
+ * factory remains a separate role; a location request never fabricates one. */
+interface PcLocationPlanningFactory extends Pick<AttackPlanningFactory,'portalActions'|'soundPresentation'|'queryExclusionMask'|'ownership'|'social'|'sources'|'terrain'|'terrains'|'tileScripts'|'options'|'contentIdentity'|'jumpPoints'|'scenerySuppliers'|'catalog'> {
+ readonly attack:Pick<AuthorityOriginalSourceAttackFactoryOwners,'world'|'manager'|'maps'|'map'|'player'|'scripts'|'resources'|'references'|'ground'|'doors'|'casting'|'pool'>
+}
 interface PcPlanningServices {
  readonly world:WeakRef<AuthorityOriginalSpellWorld>;readonly player:WeakRef<AuthorityEntity>;readonly draft:WeakRef<ScriptTransactionDraft>
- readonly engine:WeakRef<ScriptEngine>;readonly proof:ScriptNativePlanningState;readonly raw:AuthorityRawPlanningData;readonly factory:WeakRef<AttackPlanningFactory>;readonly value:AuthorityServerPcPlanningOwners;sceneryRequired:boolean
+ readonly engine:WeakRef<ScriptEngine>;readonly proof:ScriptNativePlanningState;readonly raw:AuthorityRawPlanningData;readonly factory:WeakRef<PcLocationPlanningFactory>;readonly value:AuthorityServerPcPlanningOwners;sceneryRequired:boolean
  readonly crossings:{readonly actor:AuthorityEntity;readonly mapId:string;readonly location:Position;readonly flags:number;readonly terrainIdentity:string|null;readonly claim:import('./AuthorityOriginalPcMotion').AuthorityOriginalPcActionCrossingClaim;readonly tile:import('./AuthorityTileScripts').AuthorityPcNativeTileUse}[]
  readonly off:readonly (readonly[string,boolean])[]
  readonly centers:{readonly mapId:string;readonly location:Position;readonly rows:ReturnType<AuthoritySourceGroundOrder['queryLoadedRows']>;readonly handles:readonly Readonly<{low:number;high:number}>[];slippery:0|8|null}[]
@@ -1037,6 +1042,7 @@ export class AuthorityServer {
   #npcDeathResourceRestore:Readonly<{runtime:NativeCombatRuntime;raw:unknown;clockMs:number;character:unknown;npcDeath:OriginalNpcDeathCheckpoint;pcDeath:OriginalPcDeathCheckpoint|null}>|null=null
   #sourceAttackFactoryWorld:HeadlessWorld|null=null
   #attackPlanningFactory:AttackPlanningFactory|null=null
+  #pcLocationPlanningFactory:PcLocationPlanningFactory|null=null
   #pcItemSkillFactory:Readonly<{world:AuthorityOriginalSpellWorld;player:AuthorityEntity;locks:AuthoritySourceObjectLocks;content:OriginalObjectLockContent;calendar:OriginalCalendar;queries:AuthorityStaticReferenceQueries|null}>|null=null
   readonly #attackPlanningServices=new WeakMap<AuthorityServerAttackPlanningServices,AttackPlanningServices>()
   readonly #attackPlanningOpen=new Set<AuthorityServerAttackPlanningServices>()
@@ -3565,6 +3571,13 @@ export class AuthorityServer {
       this.#attackPlanningFactory=npcPlanningFreeze({dialogueQueries:this.staticReferenceQueries,portalActions:this.originalPortals,ammunition:this.ammunition,projectiles:this.projectileBirths,soundPresentation:'server-muted-v1',queryExclusionMask:3,attack:this.#sourceAttackFactory,ownership:this.ownership,social:this.originalSocial,sources:this.groundSources,
         terrains:this.itemBirthTerrains,tileScripts:this.tileScripts,jumpPoints:jumpPointContent,terrain:captureOriginalRouteTerrainCatalog(this.itemBirthTerrains),options:this.options,contentIdentity:this.contentIdentity,scenerySuppliers:npcPlanningFreeze(attackScenerySuppliers(this)),catalog:originalContent.catalog})
     }
+    if(this.#attackPlanningFactory)this.#pcLocationPlanningFactory=this.#attackPlanningFactory
+    else if(this.#pcCombatFactory&&originalContent&&this.originalSocial&&this.groundSources&&this.itemBirthTerrains&&this.originalSpellCasting&&this.eyeCandyPool&&this.doors){
+      this.#pcLocationPlanningFactory=npcPlanningFreeze({attack:npcPlanningFreeze({...this.#pcCombatFactory,casting:this.originalSpellCasting,pool:this.eyeCandyPool,doors:this.doors}),
+        portalActions:this.originalPortals,soundPresentation:'server-muted-v1',queryExclusionMask:3,ownership:this.ownership,social:this.originalSocial,sources:this.groundSources,
+        terrains:this.itemBirthTerrains,tileScripts:this.tileScripts,jumpPoints:jumpPointContent,terrain:captureOriginalRouteTerrainCatalog(this.itemBirthTerrains),options:this.options,
+        contentIdentity:this.contentIdentity,scenerySuppliers:npcPlanningFreeze(attackScenerySuppliers(this)),catalog:originalContent.catalog})
+    }
     this.#bindNativeCombatRuntime()
     if(this.itemSpellContent?.definition(189)&&this.#expertiseEffects&&this.#sourceAttackFactory&&this.sourceSpellWorld){
       const backend=ammoNativeApply(ammoNativeBackend,this.sourceSpellWorld,[]) as AuthorityOriginalItemSpellBackend
@@ -5162,12 +5175,12 @@ export class AuthorityServer {
   /** PC identity admission precedes every map/Source/AI supplier. This uses
    * the captured physical Server services; the observed NPC grants no action. */
   capturePcPlanningServices(world:AuthorityOriginalSpellWorld,parent:AuthorityEntity,draft:ScriptTransactionDraft):AuthorityServerPcPlanningServices {
-    const f=this.#attackPlanningFactory
-    npcPlanningCheck(f&&f.attack===this.#sourceAttackFactory&&f.attack.world===world&&f.attack.player===parent,'actual live Server PC planning pair required')
+    const f=this.#pcLocationPlanningFactory
+    npcPlanningCheck(f&&f.attack.world===world&&f.attack.player===parent,'actual live Server PC planning pair required')
     const w=readAuthorityOriginalSourcePcPlanningOwners(world,parent),raw=createAuthorityRawPlanningData()
     let proof:ScriptNativePlanningState|undefined,engine:ScriptEngine|undefined,off:PcPlanningServices['off']=[]
     try{
-      npcPlanningCheck(f&&f.attack===this.#sourceAttackFactory&&f.attack.world===world&&npcPlanningDeref.call(w.server)===this&&npcPlanningPrototype(this)===AuthorityServer.prototype,'actual captured PC physical Server required')
+      npcPlanningCheck(f&&f.attack.world===world&&npcPlanningDeref.call(w.server)===this&&npcPlanningPrototype(this)===AuthorityServer.prototype,'actual captured PC physical Server required')
       const roles=[['sourceSpellWorld',world],['maps',w.maps],['map',w.map],['player',parent],['scripts',w.scripts],['resources',w.resources],['liveReferences',w.references],['sourceGroundOrder',f.attack.ground],['groundSources',f.sources],['ownership',w.ownership],['originalSocial',w.social],['originalSpellAdmission',w.editor],['doors',f.attack.doors],['options',f.options],['contentIdentity',f.contentIdentity]] as const
       for(const [key,value]of roles)npcPlanningCheck(planningOwn(raw,this,key)===value,'PC Server planning role changed: '+key)
       for(const key of ['mapEpoch','scriptEpoch','mapId','stopped','worldFault','world','ais'] as const)planningOwn(raw,this,key)
@@ -5311,7 +5324,7 @@ export class AuthorityServer {
   }
   assertPcPlanningServices(cap:AuthorityServerPcPlanningServices,world:AuthorityOriginalSpellWorld,parent:AuthorityEntity,draft:ScriptTransactionDraft):void {
     const row=cap&&typeof cap==='object'&&!types.isProxy(cap)?npcPlanningWeakGet.call(this.#pcPlanningServices,cap) as PcPlanningServices|undefined:undefined
-    npcPlanningCheck(row&&npcPlanningDeref.call(row.world)===world&&npcPlanningDeref.call(row.player)===parent&&npcPlanningDeref.call(row.draft)===draft&&npcPlanningDeref.call(row.factory)===this.#attackPlanningFactory&&this.#attackPlanningFactory?.attack===this.#sourceAttackFactory,'foreign, disposed or retired PC Server planning capsule')
+    npcPlanningCheck(row&&npcPlanningDeref.call(row.world)===world&&npcPlanningDeref.call(row.player)===parent&&npcPlanningDeref.call(row.draft)===draft&&npcPlanningDeref.call(row.factory)===this.#pcLocationPlanningFactory,'foreign, disposed or retired PC Server planning capsule')
     assertAuthorityRawPlanningData(row.raw)
     const engine=npcPlanningDeref.call(row.engine) as ScriptEngine|undefined
     npcPlanningCheck(engine,'PC planning Engine lifetime expired')
@@ -5319,14 +5332,15 @@ export class AuthorityServer {
     // during commit too; a revoked public draft or a phase DTO is insufficient.
     sourceAttackFactoryApply(row.crossings.length||row.centers.length ? pcServicesEngineTransactionAssert : pcServicesEngineAssert,engine,[row.proof,draft])
     const w=readAuthorityOriginalSourcePcPlanningOwners(world,parent)
-    npcPlanningCheck(this.#attackPlanningFactory.queryExclusionMask===3&&row.value.queryExclusionMask===this.#attackPlanningFactory.queryExclusionMask,'PC normal-game query policy changed')
+    npcPlanningCheck(this.#pcLocationPlanningFactory,'installed PC planning factory retired')
+    npcPlanningCheck(this.#pcLocationPlanningFactory.queryExclusionMask===3&&row.value.queryExclusionMask===this.#pcLocationPlanningFactory.queryExclusionMask,'PC normal-game query policy changed')
     npcPlanningCheck(npcPlanningDeref.call(w.server)===this&&this.sourceSpellWorld===world&&this.player===parent&&npcPlanningDeref.call(row.value.pcMotion)===w.pcMotion&&npcPlanningDeref.call(row.value.currentAid)===w.currentAid&&npcPlanningDeref.call(row.value.editor)===w.editor&&row.value.restrictionMode===w.restrictionMode,'PC planning World roles changed')
     npcPlanningCheck(this.#npcPlanningSourceOffset,'PC Source offset provider retired')
     assertAuthoritySourceGroundPlanningOffsetProvider(row.value.ground,this.#npcPlanningSourceOffset)
     assertAuthoritySourceGroundPlanningCurrentAidProvider(row.value.ground,this.#actorAnimationSourceAid)
-    if(row.sceneryRequired)this.#assertAttackPlanningSceneryPolicy(this.#attackPlanningFactory!,w.peerNative)
-    for(const crossing of row.crossings)this.#assertPcCrossing(this.#attackPlanningFactory,crossing)
-    if(row.centers.length)npcPlanningCheck(row.value.terrain===this.#attackPlanningFactory.terrain&&this.itemBirthTerrains===this.#attackPlanningFactory.terrains,'PC center terrain supplier changed')
+    if(row.sceneryRequired)w.peerNative?this.#assertAttackPlanningSceneryPolicy(this.#attackPlanningFactory!,w.peerNative):this.#assertPcLocationSceneryPolicy(this.#pcLocationPlanningFactory!)
+    for(const crossing of row.crossings)this.#assertPcCrossing(this.#pcLocationPlanningFactory,crossing)
+    if(row.centers.length)npcPlanningCheck(row.value.terrain===this.#pcLocationPlanningFactory.terrain&&this.itemBirthTerrains===this.#pcLocationPlanningFactory.terrains,'PC center terrain supplier changed')
     assertAuthorityRawPlanningData(row.raw)
   }
   assertPcPlanningSceneryGoalPolicy(cap:AuthorityServerPcPlanningServices,world:AuthorityOriginalSpellWorld,parent:AuthorityEntity,draft:ScriptTransactionDraft):void {
@@ -5344,7 +5358,7 @@ export class AuthorityServer {
   capturePcCrossing(cap:AuthorityServerPcPlanningServices,world:AuthorityOriginalSpellWorld,motion:AuthorityOriginalPcMotion,token:import('./AuthorityOriginalSpellWorld').AuthorityOriginalPcActionMotionStep,draft:ScriptTransactionDraft,phase:'check'|'refresh'):void {
     const routes=require('./AuthorityOriginalPcMotion') as typeof import('./AuthorityOriginalPcMotion'),claim=routes.readAuthorityOriginalPcActionCrossingClaim(motion,world,token,draft,phase),b=claim.bindings
     pcPlanningServicesAssert.call(this,cap,world,b.player,draft)
-    const row=npcPlanningWeakGet.call(this.#pcPlanningServices,cap) as PcPlanningServices,f=this.#attackPlanningFactory!
+    const row=npcPlanningWeakGet.call(this.#pcPlanningServices,cap) as PcPlanningServices,f=this.#pcLocationPlanningFactory!
     npcPlanningCheck(npcPlanningDeref.call(row.value.pcMotion)===motion&&b.map===this.map&&b.scripts===this.scripts&&b.manager===this.world.entityManager as unknown,'actual PC crossing Server tuple required')
     if(phase==='refresh'){
       const prior=row.crossings[row.crossings.length-1];npcPlanningCheck(prior&&prior.claim===claim,'actual captured PC crossing required');prior.tile.invoke(motion,world,token);pcPlanningServicesAssert.call(this,cap,world,b.player,draft);return
@@ -5357,8 +5371,8 @@ export class AuthorityServer {
       crossing=npcPlanningFreeze({actor:b.player,mapId:b.map.id!,location,flags:claim.actorFlags,terrainIdentity:terrain?.identity??null,claim,tile})
     try{this.#assertPcCrossing(f,crossing);npcPlanningCheck(row.crossings.length<64,'bounded PC crossing tape required');row.crossings.push(crossing);pcPlanningServicesAssert.call(this,cap,world,b.player,draft)}catch(error){if(!row.crossings.includes(crossing))tile.dispose();throw error}
   }
-  #assertPcCrossing(f:AttackPlanningFactory,crossing:PcPlanningServices['crossings'][number]):void {
-    npcPlanningCheck(this.#attackPlanningFactory===f&&this.tileScripts===f.tileScripts&&f.tileScripts&&this.itemBirthTerrains===f.terrains&&f.jumpPoints,'actual PC position suppliers retired')
+  #assertPcCrossing(f:PcLocationPlanningFactory,crossing:PcPlanningServices['crossings'][number]):void {
+    npcPlanningCheck(this.#pcLocationPlanningFactory===f&&this.tileScripts===f.tileScripts&&f.tileScripts&&this.itemBirthTerrains===f.terrains&&f.jumpPoints,'actual PC position suppliers retired')
     if((crossing.flags&0x4000000)===0){const terrain=f.terrains.terrainAt(crossing.mapId,crossing.location);npcPlanningCheck(terrain.identity===crossing.terrainIdentity&&terrain.wading===((crossing.flags&0x20000)!==0),'PC crossing Wading change requires its canonical transition writer')}
     const jump=f.jumpPoints.lookup(crossing.mapId,crossing.location);npcPlanningCheck(jump.covered,'PC crossing lacks original jump-map coverage');npcPlanningCheck(jump.point===null,'PC jump tile requires its native pending-request owner')
     crossing.tile.assert()
@@ -5368,7 +5382,7 @@ export class AuthorityServer {
   performPcCenter(cap:AuthorityServerPcPlanningServices,world:AuthorityOriginalSpellWorld,motion:AuthorityOriginalPcMotion,token:import('./AuthorityOriginalSpellWorld').AuthorityOriginalPcActionMotionStep,draft:ScriptTransactionDraft,operation:import('./AuthorityOriginalPcMotion').AuthorityOriginalPcCenterOperation):readonly Readonly<{low:number;high:number}>[]|0|8|undefined {
     const routes=require('./AuthorityOriginalPcMotion') as typeof import('./AuthorityOriginalPcMotion'),claim=routes.readAuthorityOriginalPcActionCenterClaim(motion,world,token,draft,operation),b=claim.bindings
     pcPlanningServicesAssert.call(this,cap,world,b.player,draft)
-    const row=npcPlanningWeakGet.call(this.#pcPlanningServices,cap) as PcPlanningServices,f=this.#attackPlanningFactory!
+    const row=npcPlanningWeakGet.call(this.#pcPlanningServices,cap) as PcPlanningServices,f=this.#pcLocationPlanningFactory!
     npcPlanningCheck(npcPlanningDeref.call(row.value.pcMotion)===motion&&b.map===this.map&&b.manager===(this.world.entityManager as unknown)&&b.scripts===this.scripts,'actual PC center Server tuple required')
     const location=npcPlanningFreeze([claim.location.high,claim.location.low]) as Position,mapId=b.map.id!
     let center=row.centers.find(value=>value.mapId===mapId&&value.location[0]===location[0]&&value.location[1]===location[1])
@@ -5519,6 +5533,21 @@ export class AuthorityServer {
     attackPlanningAssert.call(this,token,native,capture,draft,phase)
     const row=npcPlanningWeakGet.call(this.#attackPlanningServices,token) as AttackPlanningServices
     row.sceneryRequired=true;attackPlanningAssert.call(this,token,native,capture,draft,phase)
+  }
+  #assertPcLocationSceneryPolicy(f:PcLocationPlanningFactory):void {
+    npcPlanningCheck(this.#pcLocationPlanningFactory===f&&!this.#sourceAttackFactory&&!this.#nativeCombatRuntime&&this.#pcCombatFactory?.world===f.attack.world&&
+      !this.options.npcMotion&&!this.options.npcRun&&!this.options.npcAgenda&&!this.#npcAgenda&&this.#npcMovementAssets.length===0&&
+      this.actorAnimationAssets.every(row=>row.kind!=='native-impact')&&this.scriptEyeCandy===null&&this.ownedItemSpellBackend===null&&
+      this.originalSpellCasting===f.attack.casting&&this.originalSpellRuns&&this.eyeCandyPool===f.attack.pool,'PC Scenery requires its installed finite Source writer branch')
+    const now=attackScenerySuppliers(this)
+    npcPlanningCheck(now.length===f.scenerySuppliers.length&&now.every((value,i)=>value===f.scenerySuppliers[i]),'PC Scenery writer suppliers changed')
+    if(this.itemBirths){npcPlanningCheck(this.inventoryRecipeContent&&this.itemTransactions,'PC Source item catalog retired')
+      sourceAttackFactoryApply(attackSceneryItemBindings,this.itemBirths,[this.ownership,this.itemTransactions,this.inventoryRecipeContent])
+      npcPlanningCheck(this.inventoryRecipeContent.templates.every(row=>['Weapon','Ammo','Armor','Gold','Food','Scroll','Key','KeyRing','Written','Generic'].includes(row.type)),'PC Source item factory admits another family')}
+    if(this.containerBirths){npcPlanningCheck(this.containerBirthContent&&this.itemTransactions,'PC Source Container catalog retired');sourceAttackFactoryApply(attackSceneryContainerBindings,this.containerBirths,[this.ownership,this.itemTransactions,this.containerBirthContent])}
+    npcPlanningCheck(!this.npcBirths||npcPlanningPrototype(this.npcBirths)===AuthorityNpcBirths.prototype,'PC Source NPC factory replaced')
+    npcPlanningCheck(!this.gold||npcPlanningPrototype(this.gold)===AuthorityGold.prototype,'PC Source Gold factory replaced')
+    ;(require('./AuthorityOriginalSpellWorld')as typeof import('./AuthorityOriginalSpellWorld')).assertAuthorityOriginalPcLocationSceneryGoalPolicy(f.attack.world,this)
   }
   #assertAttackPlanningSceneryPolicy(f:AttackPlanningFactory,native:AuthorityOriginalAttackNative):void {
     npcPlanningCheck(this.#attackPlanningFactory===f&&f.attack===this.#sourceAttackFactory&&this.options.pcMotion?.profile==='selected-source-pc16086-private-walk-v1'&&
@@ -6666,7 +6695,7 @@ export class AuthorityServer {
     }
     if (this.paused && !closeConversation && !checkpoint && !inventory && !journal && !townmap && !character && !companions && !combat) return this.reject(command.id, 'PAUSED', 'The local game is paused')
     if (this.movement && !townmap && !(this.movement.pendingAttack && (combat || cancelAttack))) return this.reject(command.id, 'BUSY', 'The actor is already moving')
-    if(this.#nativeCombatRuntime&&this.sourceSpellWorld&&!move&&!checkpoint&&!inventory&&!journal&&!townmap&&!character&&!companions&&!combat&&readAuthorityOriginalSourcePcMoveStatus(this.sourceSpellWorld,this.player).length)
+    if(this.sourceSpellWorld&&!move&&!checkpoint&&!inventory&&!journal&&!townmap&&!character&&!companions&&!combat&&readAuthorityOriginalSourcePcMoveStatus(this.sourceSpellWorld,this.player).length)
       return this.reject(command.id,'BUSY','The actor is already moving')
     if (!closeConversation && !checkpoint && !inventory && !journal && !townmap && !character && !companions && !combat && !combatAction && this.combat &&
       (!this.combat.canAct(ACTOR_ID) || this.combat.isBusy(ACTOR_ID))) return this.reject(command.id, 'COMBAT_BUSY', 'The actor cannot do that during this combat action')
@@ -6745,7 +6774,7 @@ export class AuthorityServer {
       return this.reject(command.id, 'OUT_OF_BOUNDS', 'Destination is outside the map')
     }
     const origin = this.player.base.location
-    if(this.#nativeCombatRuntime&&this.sourceSpellWorld){
+    if(this.sourceSpellWorld&&(this.#nativeCombatRuntime||this.#pcLocationPlanningFactory&&readAuthorityOriginalPcCombatMode(this.sourceSpellWorld,this.player)?.enabled===true)){
       // The original planner owns collision, including ignoring the moving
       // actor's own occupancy. The legacy grid can mark its current tile blocked.
       return this.beginSourcePcLocationMove(command,target,runRequested)
@@ -6781,11 +6810,12 @@ export class AuthorityServer {
    * contains only the accepted origin; later snapshots project actual poses. */
   private beginSourcePcLocationMove(command:CommandBase,target:Position,runRequested:boolean) {
     const world=this.sourceSpellWorld,origin=position(this.player)
-    if(!world||!this.#nativeCombatRuntime||this.movement)return this.reject(command.id,'MOVEMENT_UNAVAILABLE','Native PC movement owners are unavailable')
+    if(!world||!this.#pcLocationPlanningFactory||this.movement)return this.reject(command.id,'MOVEMENT_UNAVAILABLE','Source PC movement owners are unavailable')
+    if(runRequested&&!this.#nativeCombatRuntime)return this.reject(command.id,'UNSUPPORTED_PC_MOTION_ACTION','Source combat running requires its fatigue owner')
     try {
       this.invalidateConversations()
       this.commitPcWalk((_owner,draft)=>{
-        if(this.sourceSpellWorld!==world||!this.#nativeCombatRuntime)throw Error('Native PC movement world changed')
+        if(this.sourceSpellWorld!==world||!this.#pcLocationPlanningFactory)throw Error('Source PC movement world changed')
         if(requestAuthorityOriginalSourcePcMove(world,this.player,{low:target[1],high:target[0]},-1,runRequested,draft)!==1)
           throw Error('The native PC movement request was refused')
         const rows=readAuthorityOriginalSourcePcMoveStatus(world,this.player,draft)
@@ -10519,7 +10549,7 @@ export class AuthorityServer {
     this.#schematics?.dispose();this.#schematics=null
     this.#expertiseEffects?.dispose();this.#expertiseEffects=null;this.expertiseContent=null;this.#writtenStarts?.dispose();this.#writtenStarts=null
     this.#pendingScriptedDialogues.length=0;this.#dialogueConnections.clear()
-    this.#sourceAttackFactory=null;this.#sourceAttackFactoryWorld=null;this.#attackPlanningFactory=null;this.#pcItemSkillFactory=null
+    this.#sourceAttackFactory=null;this.#sourceAttackFactoryWorld=null;this.#attackPlanningFactory=null;this.#pcLocationPlanningFactory=null;this.#pcItemSkillFactory=null
     const nativeEngine=this.#ammoNativeContext?.owners.engine,nativeRetirement=this.#beginNativeAmmoRetirement(),nativeUnwind=nativeRetirement?.active===true
     if(this.sourceSpellWorld)retireAuthorityOriginalPickupCounter(this.sourceSpellWorld)
     if(!nativeRetirement){

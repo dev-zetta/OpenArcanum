@@ -55,10 +55,10 @@ function assertAuthorityOriginalActorAnimationBindings(...args:Parameters<ActorB
   actorBindingsAssert??=(require('./AuthorityOriginalActorAnimation') as typeof import('./AuthorityOriginalActorAnimation')).assertAuthorityOriginalActorAnimationBindings
   return actorBindingsAssert(...args)
 }
-type ActorNativeWordRoutes=Pick<typeof import('./AuthorityOriginalActorAnimation'),'captureAuthorityOriginalActorAnimationNativeWords'|'assertAuthorityOriginalActorAnimationNativeWords'|'releaseAuthorityOriginalActorAnimationNativeWords'>
+type ActorNativeWordRoutes=Pick<typeof import('./AuthorityOriginalActorAnimation'),'captureAuthorityOriginalActorAnimationNativeWords'|'assertAuthorityOriginalActorAnimationNativeWords'|'releaseAuthorityOriginalActorAnimationNativeWords'|'captureAuthorityOriginalActorAnimationPcWords'|'assertAuthorityOriginalActorAnimationPcWords'>
 let actorNativeWordRoutes:ActorNativeWordRoutes|undefined
 function actorNativeWords():ActorNativeWordRoutes {
-  if(!actorNativeWordRoutes){const m=require('./AuthorityOriginalActorAnimation') as typeof import('./AuthorityOriginalActorAnimation');actorNativeWordRoutes=Object.freeze({captureAuthorityOriginalActorAnimationNativeWords:m.captureAuthorityOriginalActorAnimationNativeWords,assertAuthorityOriginalActorAnimationNativeWords:m.assertAuthorityOriginalActorAnimationNativeWords,releaseAuthorityOriginalActorAnimationNativeWords:m.releaseAuthorityOriginalActorAnimationNativeWords})}
+  if(!actorNativeWordRoutes){const m=require('./AuthorityOriginalActorAnimation') as typeof import('./AuthorityOriginalActorAnimation');actorNativeWordRoutes=Object.freeze({captureAuthorityOriginalActorAnimationPcWords:m.captureAuthorityOriginalActorAnimationPcWords,assertAuthorityOriginalActorAnimationPcWords:m.assertAuthorityOriginalActorAnimationPcWords,captureAuthorityOriginalActorAnimationNativeWords:m.captureAuthorityOriginalActorAnimationNativeWords,assertAuthorityOriginalActorAnimationNativeWords:m.assertAuthorityOriginalActorAnimationNativeWords,releaseAuthorityOriginalActorAnimationNativeWords:m.releaseAuthorityOriginalActorAnimationNativeWords})}
   return actorNativeWordRoutes
 }
 type AttackNativeRoutes=Pick<typeof import('./AuthorityOriginalAttackNative'),'assertAuthorityOriginalPcPlanningPeer'|'readAuthorityOriginalAttackNativeBindings'|'readAuthorityOriginalAttackNativeActorState'|'peekAuthorityOriginalAttackNativeActorState'|'readAuthorityOriginalAttackNativeActivePlanning'|'readAuthorityOriginalAttackNativePlanningActorState'|'assertAuthorityOriginalAttackNativePlanningActorState'>
@@ -193,7 +193,7 @@ export interface AuthorityOriginalCurrentAidAttackPlanningState {
 export interface AuthorityOriginalCurrentAidPcPlanningState {
   readonly profile:'original-current-aid-pc-planning-state-v1'
   readonly rows:AuthorityOriginalCurrentAidPlanningState['rows']
-  readonly selected:AuthorityOriginalCurrentAidAttackPlanningState['selected']
+  readonly selected:AuthorityOriginalCurrentAidAttackPlanningState['selected']|null
   dispose():void
 }
 type PlanningCapture=AuthorityOriginalCurrentAidPlanningState|AuthorityOriginalCurrentAidAttackPlanningState|AuthorityOriginalCurrentAidPcPlanningState
@@ -203,9 +203,14 @@ interface AttackPlanningSupplement {
   readonly selected:AuthorityOriginalCurrentAidAttackPlanningState['selected']
   readonly rotations:readonly Readonly<{owner:WeakRef<AuthorityOriginalActorAnimation>;proof:OriginalActorAnimationNativeWordProof;actor:WeakRef<AuthorityEntity>;currentAid:number}>[]
 }
-interface PcPlanningSupplement extends Omit<AttackPlanningSupplement,'capture'> {
-  readonly world:WeakRef<AuthorityOriginalSpellWorld>;readonly player:WeakRef<AuthorityEntity>
+interface NativePcPlanningSupplement extends Omit<AttackPlanningSupplement,'capture'> {
+  readonly kind:'native';readonly world:WeakRef<AuthorityOriginalSpellWorld>;readonly player:WeakRef<AuthorityEntity>
 }
+interface IndependentPcPlanningSupplement {
+  readonly kind:'independent';readonly world:WeakRef<AuthorityOriginalSpellWorld>;readonly player:WeakRef<AuthorityEntity>
+  readonly rotations:AttackPlanningSupplement['rotations'];readonly selected:null
+}
+type PcPlanningSupplement=NativePcPlanningSupplement|IndependentPcPlanningSupplement
 interface PlanningState {
   readonly owner:WeakRef<AuthorityOriginalCurrentAid>;readonly draft:WeakRef<ScriptTransactionDraft>;readonly engine:WeakRef<ScriptEngine>
   readonly engineProof:ScriptNativePlanningState;readonly raw:PlanningRaw;readonly caps:WeakRef<Set<object>>
@@ -428,8 +433,21 @@ export default class AuthorityOriginalCurrentAid {
    * observed pose/word; it supplies no request, callback, input or search grant.
    * Concurrent mutations of that peer expire the reservation. */
   capturePcPlanningState(world:AuthorityOriginalSpellWorld,parent:AuthorityEntity,draft:ScriptTransactionDraft):AuthorityOriginalCurrentAidPcPlanningState {
-    const o=this.#scope(),w=(require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).readAuthorityOriginalSourcePcPlanningOwners(world,parent),
-      native=w.peerNative,routes=attackNative(),b=routes.readAuthorityOriginalAttackNativeBindings(native),roster=this.#attackNatives,
+    const o=this.#scope(),w=(require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).readAuthorityOriginalSourcePcPlanningOwners(world,parent)
+    if(w.peerNative===null){
+      check(w.currentAid===this&&parent===o.player&&w.currentAidContent===o.content&&this.#attackNatives.size===0&&this.#npcMotions.size===0,'actual independent PC artwork tuple required')
+      for(const key of ['manager','map','player','scripts','resources']as const)check(w[key]===o[key],'PC artwork supplier tuple differs: '+key)
+      const rotations:AttackPlanningSupplement['rotations'][number][]=[],owners=new Set<AuthorityOriginalActorAnimation>()
+      try{
+        npcMotionEach.call(this.#actorAnimations,(owner:AuthorityOriginalActorAnimation)=>owners.add(owner))
+        for(const owner of owners){const words=actorNativeWords().captureAuthorityOriginalActorAnimationPcWords(owner,world,this,draft)
+          for(const word of words.rows)rotations.push(Object.freeze({owner:new WeakRef(owner),proof:words.proof,actor:word.actor,currentAid:word.currentAid}))}
+        check(rotations.length===this.#actorAnimations.size&&rotations.every(row=>npcMotionGet.call(this.#actorAnimations,planningLive(row.actor)!)===planningLive(row.owner)),'independent PC observed word roster differs')
+        const pc:IndependentPcPlanningSupplement={kind:'independent',world:new WeakRef(world),player:new WeakRef(parent),selected:null,rotations:Object.freeze(rotations)}
+        return this.#capturePlanningState(o,draft,null,pc)as AuthorityOriginalCurrentAidPcPlanningState
+      }catch(error){for(const row of rotations){const owner=planningLive(row.owner);if(owner)actorNativeWords().releaseAuthorityOriginalActorAnimationNativeWords(owner,row.proof)}throw error}
+    }
+    const native=w.peerNative,routes=attackNative(),b=routes.readAuthorityOriginalAttackNativeBindings(native),roster=this.#attackNatives,
       binding=npcMotionGet.call(roster,b.actor) as AttackNativeBinding|undefined
     check(w.currentAid===this&&parent===o.player&&w.currentAidContent===o.content&&binding&&binding.owner===native&&binding.world===world&&binding.references===b.references&&roster.size===1&&this.#actorAnimations.size<=1,'actual PC artwork and sole observed Native peer required')
     for(const key of ['manager','map','player','scripts','resources'] as const)check(w[key]===o[key]&&b[key]===o[key],'PC artwork supplier tuple differs: '+key)
@@ -442,7 +460,7 @@ export default class AuthorityOriginalCurrentAid {
         rotations.push(Object.freeze({owner:new WeakRef(owner),proof:words.proof,actor:word.actor,currentAid:word.currentAid}))
         check(words.rows.length===1&&planningLive(word.actor)===actor&&actor!==b.actor,'PC observed defender artwork roster differs')
       })
-      const peer:PcPlanningSupplement={world:new WeakRef(world),player:new WeakRef(parent),owner:new WeakRef(native),binding:new WeakRef(binding),state:new WeakRef(state),selected,rotations:Object.freeze(rotations)}
+      const peer:NativePcPlanningSupplement={kind:'native',world:new WeakRef(world),player:new WeakRef(parent),owner:new WeakRef(native),binding:new WeakRef(binding),state:new WeakRef(state),selected,rotations:Object.freeze(rotations)}
       return this.#capturePlanningState(o,draft,null,peer) as AuthorityOriginalCurrentAidPcPlanningState
     }catch(error){for(const row of rotations){const owner=planningLive(row.owner);if(owner)actorNativeWords().releaseAuthorityOriginalActorAnimationNativeWords(owner,row.proof)}throw error}
   }
@@ -473,7 +491,7 @@ export default class AuthorityOriginalCurrentAid {
         check(Number.isInteger(currentAid)&&currentAid>=0&&currentAid<=0xffffffff,'private planning current word required')
         rows.push(Object.freeze({actor:new WeakRef(binding.actor),offset:null,currentAid}))}
       if(observed)for(const rotation of observed.rotations)check(rows.some(row=>planningLive(row.actor)===planningLive(rotation.actor)&&row.currentAid===rotation.currentAid),'observed defender is absent from the admitted AID rows')
-      if(observed){check(!rows.some(row=>planningLive(row.actor)===planningLive(observed.selected.actor)),'observed Native row already has another artwork provider');rows.push(Object.freeze({actor:observed.selected.actor,offset:null,currentAid:observed.selected.currentAid}))}
+      if(observed?.selected){check(!rows.some(row=>planningLive(row.actor)===planningLive(observed.selected!.actor)),'observed Native row already has another artwork provider');rows.push(Object.freeze({actor:observed.selected.actor,offset:null,currentAid:observed.selected.currentAid}))}
       proof=planningCaptureEngine.call(engine,draft).proof
       const cap:PlanningCapture=pc?Object.freeze({profile:'original-current-aid-pc-planning-state-v1' as const,rows:Object.freeze(rows),selected:pc.selected,dispose(){releasePlanningState(cap)}}):attack?attackPlanningCap(Object.freeze(rows),attack.selected):planningCap(Object.freeze(rows)),values=[this.#options,this.#fields,this.#nodes,this.#bindings,this.#generation,this.#pcState,this.#pcMotionContent,this.#npcMotions,this.#attackNatives,this.#actorAnimations],roots:(WeakRef<object>|null)[]=[]
       for(let i=0;i<values.length;i++)roots[i]=planningWeak(values[i]!)
@@ -528,6 +546,12 @@ export default class AuthorityOriginalCurrentAid {
       for(const row of attack.rotations){const owner=planningLive(row.owner),actor=planningLive(row.actor)
         check(owner&&actor&&npcMotionGet.call(this.#actorAnimations,actor)===owner,'Native defender artwork provider retired')
         actorNativeWords().assertAuthorityOriginalActorAnimationNativeWords(owner,row.proof,binding.world,native,this,draft)}
+    }else if(state.pc?.kind==='independent'){
+      const pc=state.pc,world=planningLive(pc.world),player=planningLive(pc.player)
+      check(world&&player&&this.#attackNatives.size===0&&this.#npcMotions.size===0&&this.#actorAnimations.size===pc.rotations.length,'independent PC artwork roster retired')
+      const w=(require('./AuthorityOriginalSpellWorld')as typeof import('./AuthorityOriginalSpellWorld')).readAuthorityOriginalSourcePcPlanningOwners(world,player)
+      check(w.currentAid===this&&w.peerNative===null,'independent PC artwork owner changed')
+      for(const row of pc.rotations){const owner=planningLive(row.owner),actor=planningLive(row.actor);check(owner&&actor&&npcMotionGet.call(this.#actorAnimations,actor)===owner,'PC observed word provider retired');actorNativeWords().assertAuthorityOriginalActorAnimationPcWords(owner,row.proof,world,this,draft)}
     }else if(state.pc){
       const peer=state.pc,native=planningLive(peer.owner),binding=planningLive(peer.binding),selected=planningLive(peer.state),world=planningLive(peer.world),player=planningLive(peer.player)
       check(native&&binding&&selected&&world&&player&&this.#attackNatives.size===1&&npcMotionGet.call(this.#attackNatives,binding.actor)===binding&&binding.owner===native&&binding.world===world,'PC observed Native peer roster retired')

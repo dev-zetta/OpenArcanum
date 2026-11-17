@@ -12,6 +12,16 @@ converter's unmerged GlobalConverter history is included. Asset-database entries
 document historical work whose retail-derived payloads are excluded from this
 source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
+## 2026-11-18
+
+- Enable standalone Source player combat walking through original Walk7,
+  path-turn53 and movement5. Retire and restore combat idle transactionally,
+  retain stance during motion, observe actual follower artwork, and renew
+  movement references during original generator births. Validate Sogg's
+  admitted NoFlee/Social flags in resource planning. Rules207 identifies the
+  change. Combat Run, active movement saves and longer-route performance remain
+  open. See [combat walking](docs/ORIGINAL_PC_NATIVE_MOVEMENT.md#standalone-combat-walking-2026-11-18).
+
 ## 2026-11-17
 
 - Support the controlled Source PC's unarmed combat stance without a Native

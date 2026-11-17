@@ -209,7 +209,7 @@ export function captureOriginalResourceSources(options: {readonly map: Authority
         // The converter merges C1 and C2 into one FlagSet. The admitted Source
         // profiles permit only NoFlee and these three current Social markers.
         // Read that exact union once, then restore the two native bit words.
-        const bits=readAuthorityRawPlanningMutableFlags(recipe,flags,['NoFlee','CheckReactionBad','CheckAlignGood','CheckAlignBad'])
+        const bits=readAuthorityRawPlanningMutableFlags(recipe,flags,ORIGINAL_RESOURCE_SOURCE_CRITTER_FLAGS)
         if(sogg?(bits&1)===0:bits!==0)fail('current Source actor flags differ from their admitted profile')
         const spellWord=readAuthorityRawPlanningMutableFlags(recipe,spellFlags,[])
         validate();afterValidation();assertAuthorityRawPlanningData(recipe)
@@ -628,3 +628,6 @@ export function captureOriginalResourceSources(options: {readonly map: Authority
   }
   return Object.freeze(result)
 }
+
+/** Exact converted C1/C2 union admitted by the finite Source resource profiles. */
+export const ORIGINAL_RESOURCE_SOURCE_CRITTER_FLAGS=Object.freeze(['NoFlee','CheckReactionBad','CheckAlignGood','CheckAlignBad'])

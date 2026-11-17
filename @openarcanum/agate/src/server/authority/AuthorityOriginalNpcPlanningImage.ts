@@ -625,7 +625,7 @@ function materialize(role:PlanningRole,o:PlanningOptions,draft:ScriptTransaction
     project(pcState.row,true);if(npcState)project(npcState.row,true)
     for(const row of aidState.rows)project(row)
     const nativeAid=aidState.profile==='original-current-aid-attack-planning-state-v1'||aidState.profile==='original-current-aid-pc-planning-state-v1'?aidState:null
-    if(nativeAid)project(nativeAid.selected,true)
+    if(nativeAid?.selected)project(nativeAid.selected,true)
     for(let index=0;index<editor.rows.length;index++){const actorIndex=actorIndices.get(live(editor.rows[index]!.actor));check(actorIndex!==undefined,'Editor supplement has no current Ground allocation');editorIndices.set(actorIndex,index)}
     for(let index=0;index<doors.rows.length;index++){const actorIndex=actorIndices.get(live(doors.rows[index]!.actor));check(actorIndex!==undefined,'Door supplement has no current Ground allocation');doorIndices.set(actorIndex,index)}
     const selected=groundData.rows.filter(row=>row.active&&row.pose?.mapId===o.map.id),indices=new Map<string,number>(),portalIds=new Map<number,string>(),
@@ -659,7 +659,7 @@ function materialize(role:PlanningRole,o:PlanningOptions,draft:ScriptTransaction
         resourceIndex=row.actorIndex===null?undefined:lifeIndices.get(row.actorIndex),resource=resourceIndex===undefined?undefined:life.rows[resourceIndex],
         bootstrap=source?.sceneryBootstrap,empty=bootstrap&&base.sceneryFlags.available&&(bootstrap.flags&0x10)===0&&(base.sceneryFlags.value&0x10)===0&&
           bootstrap.fore.length===7&&bootstrap.back.length===7&&bootstrap.underlay.length===4&&[...bootstrap.fore,...bootstrap.back,...bootstrap.underlay].every(word=>word===0xffffffff)
-      rows.push(Object.freeze({handle:row.handle,type:row.typeId,baseFlags:flags,currentArt,spellFlags:nativeAid&&actor===live(nativeAid.selected.actor)?nativeAid.selected.spellFlags:base.spellFlags.available?base.spellFlags.value:source?.spellFallback??null,
+      rows.push(Object.freeze({handle:row.handle,type:row.typeId,baseFlags:flags,currentArt,spellFlags:nativeAid?.selected&&actor===live(nativeAid.selected.actor)?nativeAid.selected.spellFlags:base.spellFlags.available?base.spellFlags.value:source?.spellFallback??null,
         dead:resource&&resource.status!=='unavailable'?resource.life==='dead':null,
         portal:row.typeId===1&&portalOpen!==null&&base.portalFlags.available&&actor?Object.freeze({flags:currentLockFlags.get(actor)??base.portalFlags.value,open:portalOpen,unlock:bound.has(portalIds.get(index)!)||source?.portalUnlock==='bound'?'bound':source?.portalUnlock??'unavailable'}):null,
         sceneryGoals:empty?'empty':bootstrap?'unsupported':'unavailable'}))

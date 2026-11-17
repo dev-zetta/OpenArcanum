@@ -121,6 +121,51 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
   const engine=server.scripts.engine,social=server.originalSocial,
    diagnostic={dialogueId:1,sourceEntry:'owned/follower-runtime.dlg',sourceProfile:'owned-follower-runtime',sourceSha256:'a'.repeat(64),recordId:1,source:{offset:0,line:1,column:1},fieldIndex:6,fieldOffset:0},
    changeReaction=(delta:number)=>commit(engine.prepareHostDraft((d:any)=>social.draft(server.player,d).effect(sogg.sourcePath,{kind:'reaction-delta',delta,diagnostic})))
+  if(option('MODE')==='combat-walk'){
+   assert.equal(nativePc,true);assert.equal(server.options.nativeCombat,undefined)
+   const world=server.sourceSpellWorld,pc=server.player,origin=[pc.base.location.x,pc.base.location.y],
+    target=[[origin[0]+1,origin[1]],[origin[0]-1,origin[1]],[origin[0],origin[1]-1]].find(p=>!server.map.isTileBlocked(p[0],p[1])),
+    moves=()=>api.readAuthorityOriginalSourcePcMoveStatus(world,pc),idle=()=>world.animationSchedulerView().cells.filter((c:any)=>c.lane==='fidget'&&c.subject===pc.sourcePath),
+    request=(d:any)=>api.requestAuthorityOriginalSourcePcMove(world,pc,{low:target![1],high:target![0]},-1,false,d),
+    stance=()=>api.readAuthorityOriginalPcCombatMode(world,pc)?.enabled
+   assert.ok(target);await command('resume');await command('combat-mode',{enabled:true,expectedRevision:server.revision,scriptEpoch:server.scriptEpoch})
+   for(let i=0;i<2;i++)await pump();await command('pause');assert.equal(stance(),true);assert.equal(idle().length,1)
+   let cap:any,sourceDraft:any
+   commit(engine.prepareHostDraft((d:any)=>{
+    sourceDraft=d;cap=api.captureAuthorityServerPcPlanningServices(server,world,pc,d);const owners=api.readAuthorityServerPcPlanningServices(server,cap,world,pc,d)
+    assert.equal(owners.ground===server.sourceGroundOrder,true)
+    const words=api.captureAuthorityOriginalCurrentAidPcPlanningState(owners.currentAid.deref(),world,pc,d)
+    try{assert.equal(words.selected,null);api.assertAuthorityOriginalCurrentAidPcPlanningState(owners.currentAid.deref(),words,world,pc,d,'pre-motion');assert.throws(()=>api.assertAuthorityOriginalCurrentAidPcPlanningState(owners.currentAid.deref(),{...words},world,pc,d,'pre-motion'),/foreign|expired/)}finally{words.dispose()}
+    api.disposeAuthorityServerPcPlanningServices(server,cap)
+   }))
+   assert.throws(()=>api.assertAuthorityServerPcPlanningServices(server,cap,world,pc,sourceDraft),/foreign|disposed|retired/)
+   assert.equal(api.readAuthorityServerPcPlanningServiceCount(server),0);report.independentPlanningWords=true
+   let reads=0;const foreign=new Proxy({}, {get(){reads++;throw Error('foreign PC planning provider')}})
+   assert.throws(()=>engine.prepareHostDraft((d:any)=>api.captureAuthorityServerPcPlanningServices(server,foreign,pc,d)),/actual live/);assert.equal(reads,0);report.foreignWorldRejectedBeforeSuppliers=true
+   const before=sections(server.createCheckpoint())
+   pending=engine.prepareHostDraft((d:any)=>{assert.equal(request(d),1);assert.equal(api.readAuthorityOriginalSourcePcMoveStatus(world,pc,d).length,1)});pending.commit();assert.equal(stance(),true);pending.rollback();pending=null;await job()
+   assert.deepEqual(sections(server.createCheckpoint()),before);report.moveUndo=Object.keys(before).length
+   pending=engine.prepareHostDraft((d:any)=>{request(d);d.enlist({apply(){throw Error('owned Source combat walk late fault')},rollback(){}})})
+   assert.throws(()=>pending.commit(),/owned Source combat walk late fault/);pending.rollback();pending=null;await job();assert.deepEqual(sections(server.createCheckpoint()),before);report.moveFault=Object.keys(before).length
+   await command('resume');const run=await socket.timeout(12000).emitWithAck('authority:command',{version:api.AUTHORITY_PROTOCOL_VERSION,id:commandId++,actorId:'0',type:'move',target,runRequested:true,mapEpoch:server.mapEpoch});assert.equal(run.ok,false);assert.equal(run.code,'UNSUPPORTED_PC_MOTION_ACTION');await command('pause');assert.deepEqual(sections(server.createCheckpoint()),before);report.runningRefusedWithoutMutation=true
+   await command('resume');const registryBefore=server.world.entityManager.entities,ack=await command('move',{target});assert.equal(ack.status,'accepted');assert.equal(server.movement,null);assert.equal(moves().length,1);assert.equal(idle().length,0)
+   const movementCell=moves()[0].cell.key;report.lanes=[];report.registryRenewed=false
+   for(let i=0;i<160&&moves().length;i++){
+    now=Math.max(now,server.scriptTickAt+25);await server.advanceSimulationAsync(now);await job();server.assertHealthyWorld()
+    assert.equal(api.readAuthorityServerPcPlanningServiceCount(server),0);assert.equal(stance(),true);if(server.world.entityManager.entities!==registryBefore)report.registryRenewed=true
+    if(i===8){await command('pause');const pose=JSON.stringify(world.pcMotion.snapshot()),clock=server.scripts.clockMs;now+=100;await server.advanceSimulationAsync(now);await job();assert.equal(JSON.stringify(world.pcMotion.snapshot()),pose);assert.equal(server.scripts.clockMs,clock);assert.throws(()=>server.createCheckpoint(),/turn|checkpoint/i);server.assertHealthyWorld();await command('resume');report.pausedMovement=true;report.activeSaveRefusedWithoutMutation=true}
+    const status=moves(),motion=world.pcMotion.snapshot(),entry={frame:i,location:[pc.base.location.x,pc.base.location.y],gait:motion.nativeMotion?'walk':motion.locomotion.mode,word:motion.nativeMotion?.word??null,goals:status[0]?.state.frames.map((f:any)=>f.goal)??[]}
+    if(status.length)assert.equal(status[0].cell.key===movementCell,true)
+    if(motion.nativeMotion){assert.equal(motion.nativeMotion.word&1,1);const ground=server.sourceGroundOrder.read(server.liveReferences.handleFor(pc));assert.equal(ground.facts.currentArtId,motion.nativeMotion.word);report.physicalWordMatched=true}
+    if(i%8===0)console.log('combat walk frame',i,JSON.stringify(entry))
+    if(!report.lanes.some((row:any)=>JSON.stringify(row.goals)===JSON.stringify(entry.goals)&&row.gait===entry.gait)){report.lanes.push(entry);console.log('combat walk stage',JSON.stringify(entry))}
+   }
+   assert.equal(report.registryRenewed,true);assert.equal(report.physicalWordMatched,true);assert.equal(moves().length,0);assert.deepEqual([pc.base.location.x,pc.base.location.y],target);assert.equal(idle().length,1);assert.equal(stance(),true)
+   assert.equal(server.getSnapshot().actors.find((a:any)=>a.id==='0').lastCommand.status,'completed')
+   await command('pause');const after=server.createCheckpoint();assert.equal(after.originalNativeCombat,null);assert.equal(after.originalPcMotion.stance.flags,0x40000);server.applyCheckpoint(server.validateCheckpoint(after));await job();assert.deepEqual(sections(server.createCheckpoint()),sections(after));report.arrivalRestore=Object.keys(sections(after)).length
+   if(option('NEXT'))fs.writeFileSync(option('NEXT')!,JSON.stringify(after)+'\n',{flag:'wx'})
+   report.target=target;report.completed=true;return
+  }
   if(option('MODE')==='combat-stance'){
    assert.equal(nativePc,true);assert.equal(server.options.nativeCombat,undefined)
    const world=server.sourceSpellWorld,pc=server.player,before=sections(server.createCheckpoint()),set=(d:any,enabled:boolean)=>api.setAuthorityOriginalPcCombatMode(world,pc,enabled,d),

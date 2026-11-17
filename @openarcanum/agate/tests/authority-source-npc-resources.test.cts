@@ -1074,3 +1074,26 @@ test('Source dialogue state cannot survive pooled allocation reuse or a disposed
  assert.throws(()=>api.readOriginalSourceActorState(f.resources,next),/allocation|superseded/)
  other.resources.clear();assert.throws(()=>api.readOriginalSourceActorState(other.resources,other.npc),/resource owner/)
 })
+
+
+test('Sogg planning life retains NoFlee and current Social flag seeds without granting a flag writer',async t=>{
+ const f=await fixture(t,17256),flags=f.npc.critter.flags,before=f.resources.snapshot()
+ assert.equal(flags.has('NoFlee'),true)
+ for(const social of [false,true]){
+  if(social)for(const name of ['CheckReactionBad','CheckAlignGood','CheckAlignBad'])flags.add(name)
+  let capture:any,draft:any
+  const tx=f.prepare((d:any)=>{draft=d;capture=api.captureAuthorityResourcePlanningLife(f.resources,d,[f.player,f.npc])})
+  assert.deepEqual(capture.rows.map((row:any)=>row.status),['available','available'])
+  assert.equal(api.assertAuthorityResourcePlanningLife(capture.proof,f.resources,draft).phase,'prepared')
+  const held=flags._set;flags._set=new Set(held)
+  try{api.assertAuthorityResourcePlanningLife(capture.proof,f.resources,draft)}finally{flags._set=held}
+  flags._set.add('CheckAlignGood')
+  if(!social)assert.throws(()=>api.assertAuthorityResourcePlanningLife(capture.proof,f.resources,draft),/semantic flag|raw native flag|changed/i)
+  if(!social)flags._set.delete('CheckAlignGood')
+  flags._set.add('UnknownOwnedTestFlag')
+  try{assert.throws(()=>api.assertAuthorityResourcePlanningLife(capture.proof,f.resources,draft),/raw native flag/i)}finally{flags._set.delete('UnknownOwnedTestFlag')}
+  api.assertAuthorityResourcePlanningLife(capture.proof,f.resources,draft)
+  tx.commit();tx.rollback();assert.equal(api.reviewAuthorityResourcePlanningLife(capture.proof,f.resources,draft).phase,'undone')
+  api.discardAuthorityResourcePlanningLife(capture.proof,f.resources);assert.deepEqual(f.resources.snapshot(),before)
+ }
+})

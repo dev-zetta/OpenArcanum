@@ -681,3 +681,15 @@ payload; world schema 90 and rules 206 identify the new behavior and format.
 Equipment beyond the reviewed unarmed profile, independent attack execution,
 in-flight action interruption and broader combat/AI/campaign acceptance remain
 open. See [standalone stance](ORIGINAL_DIALOGUE_AND_PARTY.md#standalone-player-combat-stance-2026-11-17).
+
+
+## Independent player combat walking, 2026-11-18
+
+Rules207 connects standalone unarmed combat stance to the original Walk7,
+path-turn53 and movement5 owners. Construction atomically retires combat idle;
+arrival restores it while preserving stance. Original generator births renew
+live movement references without replacing its allocation or path. A bounded
+original-data lifecycle, transactional rollback and arrival restore are covered.
+Standalone combat running, active movement saves, longer-route responsiveness,
+independent attack execution and rendered/Wine/campaign acceptance remain open.
+See [combat walking](ORIGINAL_PC_NATIVE_MOVEMENT.md#standalone-combat-walking-2026-11-18).

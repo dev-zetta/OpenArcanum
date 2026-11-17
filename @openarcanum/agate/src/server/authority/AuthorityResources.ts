@@ -21,7 +21,7 @@ import type {PreparedScriptParticipant, ScriptTransactionDraft} from '../../shar
 import CharacterProgression from './CharacterProgression'
 import type {ProgressionState} from './CharacterProgression'
 import {prepareOwnWrites} from './InventoryOwnership'
-import {captureOriginalResourceSources, type OriginalResourceSource, type OriginalSourceSpecialFoldReading, type OriginalPc64ResistanceSource, type OriginalSourceNpcResistanceSource, type OriginalSourceNpcMotionTerms, type OriginalSourceConstitutionQuery} from './OriginalResourceSources'
+import {ORIGINAL_RESOURCE_SOURCE_CRITTER_FLAGS,captureOriginalResourceSources, type OriginalResourceSource, type OriginalSourceSpecialFoldReading, type OriginalPc64ResistanceSource, type OriginalSourceNpcResistanceSource, type OriginalSourceNpcMotionTerms, type OriginalSourceConstitutionQuery} from './OriginalResourceSources'
 import type {OriginalSocialCatalog} from '../dialogue/OriginalSocialCatalog'
 import {captureOriginalSourceNpcLifePolicy,captureOriginalSourceNpcLife,captureOriginalSourceNpcPerception,disposeOriginalSourceNpcLifePolicy,type OriginalSourceNpcLifePolicy,type OriginalSourceNpcLifeReading,type OriginalSourceNpcPerceptionReading} from './OriginalSourceNpcLife'
 import {assertAuthoritySourcePcScriptDamageCoordinator,assertAuthoritySourcePcDyingStage,assertAuthoritySourcePcDeathResult,performAuthoritySourcePcFatigueOperation,healAuthoritySourcePcFatigue,type AuthoritySourcePcDeathResult} from './AuthoritySourcePcScriptDamage'
@@ -1428,7 +1428,7 @@ export default class AuthorityResources {
           if (typeof race !== 'string' || !['Human', 'Gnome', 'HalfOgre', 'Elf', 'Halfling'].includes(race)) fail('planning primitive Source race required')
           for (const part of [critter, spell]) {
             const flags = rawField(recipe, part, 'flags')
-            rawField(recipe, flags, Symbol.iterator); rawMutableFlags(recipe, flags, [])
+            rawField(recipe, flags, Symbol.iterator); rawMutableFlags(recipe, flags, part===critter?ORIGINAL_RESOURCE_SOURCE_CRITTER_FLAGS:[])
           }
           if (actor === this.#player as unknown as Entity) rawField(recipe, pc, 'background')
           for (const entity of [actor, prototype]) documents.push({actor: new WeakRef(entity), stamp: captureManagerPlanningSourceDocument(manager, entity)})
