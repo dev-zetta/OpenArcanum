@@ -282,7 +282,7 @@ import {types} from 'node:util'
 import {requestOriginalItemUse} from './OriginalItemUseRequest'
 import {projectOriginalFlags} from '@openarcanum/original-formats/maps/OriginalEntityProjection'
 import AuthorityOriginalPcMotion, {snapshotAuthorityOriginalNativePcMotion,prepareAuthorityOriginalNativePcMotionRestore,readOriginalPcMotionIdleCheckpoint, type OriginalPcMotionIdleCheckpoint, type PreparedAuthorityOriginalPcMotion, type AuthorityOriginalPcMotionOptions,
-  assertAuthorityOriginalPcInventoryPose,assertAuthorityOriginalPcActionConstructorPose,assertAuthorityOriginalPcCombatStandPose,hasAuthorityOriginalPcMotionDraft,hasAuthorityOriginalPcStationaryCleanupDraft,hasAuthorityOriginalPcStationaryTurnDraft,prepareAuthorityOriginalPcMotionWorld as prepareMotion,disposeAuthorityOriginalPcMotion as disposeMotion,
+  assertAuthoritySourceDialoguePcPose,assertAuthorityOriginalPcInventoryPose,assertAuthorityOriginalPcActionConstructorPose,assertAuthorityOriginalPcCombatStandPose,hasAuthorityOriginalPcMotionDraft,hasAuthorityOriginalPcStationaryCleanupDraft,hasAuthorityOriginalPcStationaryTurnDraft,prepareAuthorityOriginalPcMotionWorld as prepareMotion,disposeAuthorityOriginalPcMotion as disposeMotion,
   prepareAuthorityOriginalPcMotionRegistration as prepareMotionRegistration,prepareAuthorityOriginalPcMotionRestore as prepareMotionRestore,
   snapshotAuthorityOriginalPcMotion as snapshotMotion,stageAuthorityOriginalPcActionMoveBegin,stageAuthorityOriginalPcActionMoveUpdate} from './AuthorityOriginalPcMotion'
 import AuthorityEditorSpellAdmissionWorld from './AuthorityEditorSpellAdmissionWorld'
@@ -889,8 +889,8 @@ function nativeBodyImageKey(image:OriginalProjectileBodiesCheckpoint,includeFloo
 }
 function nativeBloodImageKey(image:OriginalBloodBodiesCheckpoint,includeFloor=true):string {return JSON.stringify([image.contentIdentity,image.nextSequence,includeFloor?image.identityFloor:null,image.bodies.map(b=>{const d=b.declaration;return[d.id,d.sequence,d.contentIdentity,d.basicPrototypeId,d.prototypeId,d.mapId,d.location,b.location,b.offset,b.baseFlags,b.currentAid]})])}
 function nativePcMotionImageKey(image:import('./AuthorityOriginalPcMotion').OriginalPcMotionNativeCheckpoint):string {
-  return JSON.stringify([image.profile,image.contentIdentity,image.mapId,image.sourcePath,image.revision,image.location,
-    ...(image.profile==='selected-source-pc16086-native-checkpoint-v1'?[image.screenOffset,image.locomotionDirection,
+  return JSON.stringify([image.profile,image.contentIdentity,image.mapId,image.sourcePath,image.revision,image.location,image.screenOffset,
+    ...(image.profile==='selected-source-pc16086-native-checkpoint-v1'?[image.locomotionDirection,
       [image.cell.slot,image.cell.generation,image.cell.allocationSerial,image.cell.lane,image.cell.subject],image.word,image.frameIntervalMs,image.frameStartGameMs]:[])])
 }
 function nativeActorImageKey(image:OriginalNativeCombatCheckpoint['actorWords']):string {return JSON.stringify([image.currentAid,image.critterFlags,image.critterFlags2,image.spellFlags,image.screenOffset,image.location.low,image.location.high,image.revision])}
@@ -956,7 +956,7 @@ function actorAnimationSavedClock(input:unknown):Readonly<{clockNative:number;pu
   check(clock&&Object.hasOwn(clock,'value')&&Number.isSafeInteger(clock.value)&&clock.value>=0&&remainder&&Object.hasOwn(remainder,'value')&&Number.isInteger(remainder.value)&&remainder.value>=0&&remainder.value<=4,'saved Casting clock scalar cells required')
   return Object.freeze({clockNative:clock.value as number,pumpRemainder:remainder.value as number})
 }
-function pcCheckpoint(input:unknown):OriginalPcMotionWorldCheckpoint {
+export function readOriginalPcMotionWorldCheckpoint(input:unknown):OriginalPcMotionWorldCheckpoint {
   check(input!==null&&typeof input==='object'&&!types.isProxy(input)&&[Object.prototype,null].includes(Object.getPrototypeOf(input)),
     'plain coordinated PC motion checkpoint required')
   const version=Object.getOwnPropertyDescriptor(input,'version');check(version&&Object.hasOwn(version,'value'),'PC checkpoint version DATA required')
@@ -1095,6 +1095,7 @@ export default class AuthorityOriginalSpellWorld {
   // Server import would execute its World prototype routes before this class
   // exists. Retain the defining factory for this World's complete lifetime.
   readonly #sourceDialogueScope=(require('./AuthorityServer') as typeof import('./AuthorityServer')).withAuthoritySourceDialogueNpc
+  #dialogueWalking:{readonly token:object;readonly owner:AuthorityOriginalPcMotion;readonly draft:ScriptTransactionDraft;readonly review:()=>void}|null=null
   readonly #sourceDialogueSpellAbsent=AuthorityOriginalSpellCasting.prototype.assertDialogueSpellAbsent
   #npcDestructionPartySeals=new WeakMap<ScriptTransactionDraft,Map<string,()=>void>>()
   #npcDestructionOwner:WeakRef<AuthorityOriginalNpcDestruction>|null=null
@@ -1982,10 +1983,26 @@ export default class AuthorityOriginalSpellWorld {
     const {options:o}=this.#scope()
     check(player===o.player&&this.#pcMotion&&this.#pcMotionContent&&!this.#restore&&!this.#animationRestore&&!this.#nativeAttackRestore&&!this.#transitioning,'actual Source dialogue player owner required')
     animationApply(animationAssertDraft,o.scripts.engine,[draft])
-    return draft.guard(()=>this.#sourceDialogueScope(server,this,speaker,player,draft,(review)=>{
-      this.#assertPcActionConstructorPose(this.#animationWork??this.#animationDraft(draft),draft)
-      const result=this.#prepareDialoguePlayerInterruption(player,draft);review();return result
-    }))
+    return draft.guard(()=>this.#sourceDialogueScope(server,this,speaker,player,draft,(review,_npc,walking)=>this.#prepareSourcePlayerInterruption(player,draft,review,walking)))
+  }
+  #prepareSourcePlayerInterruption(player:AuthorityEntity,draft:ScriptTransactionDraft,review:()=>void,walking:(token:object)=>void):0|1 {
+    check(!this.#dialogueWalking&&this.#pcMotion,'actual unreserved Source walking interruption required')
+    const invocation={token:Object.freeze({}),owner:this.#pcMotion,draft,review}
+    this.#dialogueWalking=invocation
+    try{review();walking(invocation.token);review()}finally{this.#dialogueWalking=null}
+    assertAuthoritySourceDialoguePcPose(this.#pcMotion,this,draft)
+    const result=this.#prepareDialoguePlayerInterruption(player,draft);review();return result
+  }
+  sourceDialogueWalkingClaim(owner:AuthorityOriginalPcMotion,token:object,draft:ScriptTransactionDraft){
+    const invocation=this.#dialogueWalking,{options:o,owned}=this.#scope()
+    check(invocation&&invocation.owner===owner&&owner===this.#pcMotion&&invocation.token===token&&invocation.draft===draft,'actual transient dialogue walking invocation required')
+    const review=()=>{check(this.#dialogueWalking===invocation&&this.#scope().options===o&&this.#scope().owned===owned&&this.#pcMotion===owner,'dialogue walking invocation expired');invocation.review();animationApply(animationAssertDraft,o.scripts.engine,[draft])}
+    review();return animationFreeze({bindings:animationFreeze({manager:o.manager,map:o.map,player:o.player,scripts:o.scripts,resources:o.resources,references:o.references,currentAid:owned.aid}),review})
+  }
+  sourceDialoguePcMotionOwners(owner:AuthorityOriginalPcMotion){
+    const {options:o,owned}=this.#scope()
+    check(owner===this.#pcMotion&&this.#pcMotionInputs&&this.#pcMotionContent&&!this.#restore&&!this.#animationRestore&&!this.#nativeAttackRestore,'actual loaded Source dialogue motion owners required')
+    return animationFreeze({manager:o.manager,map:o.map,player:o.player,scripts:o.scripts,resources:o.resources,references:o.references,currentAid:owned.aid,pcInputs:this.#pcMotionInputs})
   }
   requestSourceDialoguePlayerTurn(server:AuthorityServer,player:AuthorityEntity,speaker:AuthorityEntity,draft:ScriptTransactionDraft) {
     const {options:o}=this.#scope()
@@ -2072,10 +2089,10 @@ export default class AuthorityOriginalSpellWorld {
     const {options:o}=this.#scope()
     check(player===o.player&&!this.#dialogueActors&&!this.#restore&&!this.#animationRestore&&!this.#nativeAttackRestore&&!this.#transitioning,'actual Source dialogue actor preparation required')
     animationApply(animationAssertDraft,o.scripts.engine,[draft])
-    draft.guard(()=>this.#sourceDialogueScope(server,this,speaker,player,draft,review=>{
+    draft.guard(()=>this.#sourceDialogueScope(server,this,speaker,player,draft,(review,_npc,walking)=>{
       this.#dialogueActors=true
       try{prepareOriginalDialogueActors({guard:body=>draft.guard(body),
-        interruptPlayer:()=>{review();return this.#prepareDialoguePlayerInterruption(player,draft)},
+        interruptPlayer:()=>this.#prepareSourcePlayerInterruption(player,draft,review,walking),
         queuePlayerFacing:()=>{review();this.#requestDialoguePlayerTurn(player,speaker,draft)},
         concealed:role=>{review();const actor=role==='player'?player:speaker,state=readOriginalSourceActorState(o.resources,actor,draft);return readOriginalConcealment({guard:body=>draft.guard(body),intField:(_id,key)=>{review();check(key===0x14f||key===0xda,'actual concealment field required');return key===0x14f?state.type:state.critterFlags}},actor.sourcePath)},
         clearGroupConcealment:role=>{throw Object.assign(Error('Original Source dialogue '+role+' concealment requires its defining actor/follower flag, ART, interruption and idle owners'),{code:'UNSUPPORTED_SOURCE_DIALOGUE_CONCEALMENT'})},
@@ -4935,7 +4952,8 @@ export default class AuthorityOriginalSpellWorld {
       for(const slot of remaining.slots)if((slot.flags&3)===1&&slot.goalDepth>=0)check(decideOriginalActorGoalInterrupt(slot,priority,0,w.plan.view().inFlight?.slot??-1,remaining.headers).action==='keep-header8','GetUp insertion must retain only independently owned secondary goals')}
     else {const remaining=this.#pcGoalSlots(w,draft),priority=readOriginalAttackGoalTable(data.goalType).header[1]!
       for(const slot of remaining.slots)if((slot.flags&3)===1&&slot.goalDepth>=0)check(decideOriginalActorGoalInterrupt(slot,priority,0,w.plan.view().inFlight?.slot??-1,remaining.headers).action==='keep-header8','PC insertion must retain only independently owned secondary goals')
-      this.#assertPcActionConstructorPose(w,draft)}
+      if(data.goalType===53&&!this.#sourceAttack){check(this.#pcMotion,'actual Source player motion owner required');assertAuthoritySourceDialoguePcPose(this.#pcMotion,this,draft)}
+      else this.#assertPcActionConstructorPose(w,draft)}
     if(data.goalType===62){const content=this.#pcMotionContent;check(content,'actual PC knockdown content required');const word=peekAuthorityOriginalCurrentAid(this.#scope().owned.aid,parent,draft);for(const animation of [7,8])readOriginalPcKnockdownArt(content,(originalCurrentAidAnimationChange(word,animation).aid&~0x7c000)>>>0)}
     const kind=data.goalType===4||data.goalType===7?'pc-move':data.goalType===53?'pc-turn':data.goalType===18?'attack':data.goalType===62||data.goalType===63?'knockdown':'item-use',key=w.plan.allocate(kind,parent.sourcePath);if(!key)return null
     const pins:PcActionCell['pins'][number][]=[]
@@ -11000,7 +11018,7 @@ export default class AuthorityOriginalSpellWorld {
       check(source.preparedResources,'actual prepared Source Resource restoration required')
       const restoredDeath=readAuthorityResourcePreparedPcDeath(o.resources,o.player,source.preparedResources)
       const fatigueResource=require('./AuthorityResources') as typeof import('./AuthorityResources'),restoredUnconscious=fatigueResource.hasAuthorityResourceOriginalPcUnconscious(o.resources,o.player,undefined,source.preparedResources)
-      if(restoredUnconscious)check(image.pcAttacks.every(row=>row.cell.lane==='knockdown')&&image.pcMotion.profile==='selected-source-pc16086-idle-checkpoint-v1','unconscious Native restore requires its actual settled physical pose')
+      if(restoredUnconscious)check(image.pcAttacks.every(row=>row.cell.lane==='knockdown')&&image.pcMotion.profile==='selected-source-pc16086-idle-checkpoint-v2','unconscious Native restore requires its actual settled physical pose')
       check(!image.pcAid.prone||restoredUnconscious||restoredDeath?.result.outcome==='vetoed'&&restoredDeath.lowFatigue,'completed prone body requires actual unconscious Resources')
       check(image.pcDeath?restoredDeath&&image.pcDeath.playerId===o.player.id&&restoredDeath.clockMs===image.pcDeath.clockMs&&restoredDeath.healthDamage===image.pcDeath.healthDamage&&restoredDeath.healthSequence===image.pcDeath.healthSequence&&restoredDeath.lowFatigue===image.pcDeath.lowFatigue&&restoredDeath.healthDamageAtDeath===image.pcDeath.healthDamageAtDeath&&restoredDeath.maxHitPointsAtDeath===image.pcDeath.maxHitPointsAtDeath&&restoredDeath.maxHitPoints===image.pcDeath.maxHitPoints&&JSON.stringify(restoredDeath.result)===JSON.stringify(image.pcDeath.result):restoredDeath===null,'native PC death image differs from its actual prepared Resource owner')
       if(image.pcDeath?.result.outcome==='completed')check((image.pcDeath.result.decay===null)===((originalSocialInt(originalSocialActor(o.catalog,o.player.sourcePath),'CRITTER_FLAGS2')&0x40)!==0),'PC corpse decay request differs from original Source flags')
@@ -13206,7 +13224,7 @@ export default class AuthorityOriginalSpellWorld {
     const turns=this.#sourcePcTurns()
     return Object.freeze({version:turns.length?2:1,...(turns.length?{turns}:{}),motion,currentAid})
   }
-  /** JSON state only; the genuine retained owners authenticate centered idle. */
+  /** JSON state only; the genuine retained owners authenticate stopped idle. */
   pcMotionCheckpointSnapshot():OriginalPcMotionWorldCheckpoint|null {return this.#read(owned=>this.#pcCheckpointSnapshot(owned))}
   snapshot():OriginalOverlayCurrentWordSnapshot {
     return this.#read(owned=>{this.#pcCheckpointSnapshot(owned);const rows=this.#npcRows();for(let i=0;i<rows.length;i++){const row=rows[i]!;if(row.run)snapshotAuthorityOriginalNpcQueuedMotion(row.motion);else snapshotNpcMotion.call(row.motion)}return snapshotAuthorityOriginalOverlayWords(owned.pool)})
@@ -13285,7 +13303,7 @@ export default class AuthorityOriginalSpellWorld {
         check(context.pcMotionSnapshot==null&&context.animationSnapshot==null,'native checkpoint owns its PC and common scheduler images')
       }else check(![...this.#actorRotationEnrollments.values()].some(row=>row.kind==='native-impact'),'Native defender restore requires its actual Native generation')
       owned.backend.validate()
-      if(o.pcMotion&&!native){this.#pcCheckpointSnapshot(owned);pc=pcCheckpoint(context.pcMotionSnapshot);check(context.pcLocation&&context.pcLocation.length===2&&context.pcLocation.every(value=>Number.isSafeInteger(value)&&value>=0&&value<=0x7fffffff)&&pc.motion.mapId===o.map.id&&pc.motion.location[0]===context.pcLocation[0]&&pc.motion.location[1]===context.pcLocation[1],'PC checkpoint differs from restored location')}
+      if(o.pcMotion&&!native){this.#pcCheckpointSnapshot(owned);pc=readOriginalPcMotionWorldCheckpoint(context.pcMotionSnapshot);check(context.pcLocation&&context.pcLocation.length===2&&context.pcLocation.every(value=>Number.isSafeInteger(value)&&value>=0&&value<=0x7fffffff)&&pc.motion.mapId===o.map.id&&pc.motion.location[0]===context.pcLocation[0]&&pc.motion.location[1]===context.pcLocation[1],'PC checkpoint differs from restored location')}
       else check(context.pcMotionSnapshot===undefined||context.pcMotionSnapshot===null,'default source world refuses a PC motion checkpoint')
       const saved:{row:NpcMotionOwner;motion:OriginalNpcMotionIdleCheckpoint|OriginalNpcMotionQueuedCheckpoint;location:Position;run:OriginalNpcRunSharedSnapshot|null}[]=[],externalAfter:AuthorityOriginalNpcRunQueue[]=[];let budgetImage:unknown=undefined
       if(this.#npcMovementMode==='cohort'){
@@ -14640,6 +14658,10 @@ const pcDeathHandoffClaim=AuthorityOriginalSpellWorld.prototype.sourcePcDeathHan
 export function readAuthorityOriginalPcDeathHandoffClaim(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['sourcePcDeathHandoffClaim']>):ReturnType<AuthorityOriginalSpellWorld['sourcePcDeathHandoffClaim']>{return animationApply(pcDeathHandoffClaim,world,args)}
 
 const sourcePlayerInterrupt=AuthorityOriginalSpellWorld.prototype.prepareSourceDialoguePlayerInterruption,sourcePlayerTurn=AuthorityOriginalSpellWorld.prototype.requestSourceDialoguePlayerTurn
+const sourceWalkingClaim=AuthorityOriginalSpellWorld.prototype.sourceDialogueWalkingClaim
+const sourceDialogueMotionOwners=AuthorityOriginalSpellWorld.prototype.sourceDialoguePcMotionOwners
+export function readAuthoritySourceDialoguePcMotionOwners(world:AuthorityOriginalSpellWorld,owner:AuthorityOriginalPcMotion):ReturnType<AuthorityOriginalSpellWorld['sourceDialoguePcMotionOwners']>{return animationApply(sourceDialogueMotionOwners,world,[owner])}
+export function readAuthoritySourceDialogueWalkingClaim(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['sourceDialogueWalkingClaim']>):ReturnType<AuthorityOriginalSpellWorld['sourceDialogueWalkingClaim']>{return animationApply(sourceWalkingClaim,world,args)}
 export function prepareAuthoritySourceDialoguePlayerInterruption(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['prepareSourceDialoguePlayerInterruption']>):0|1{return animationApply(sourcePlayerInterrupt,world,args)}
 export function requestAuthoritySourceDialoguePlayerTurn(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['requestSourceDialoguePlayerTurn']>):ReturnType<AuthorityOriginalSpellWorld['requestSourceDialoguePlayerTurn']>{return animationApply(sourcePlayerTurn,world,args)}
 

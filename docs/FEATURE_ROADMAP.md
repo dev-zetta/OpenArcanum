@@ -647,3 +647,15 @@ rollback and checkpoint restoration. This extends the existing hybrid door
 policy; full native Portal scheduling, broader speakers, combat/concealment/
 audio, rendered/Wine and campaign/co-op qualification remain open. See
 [waiting-door behavior](ORIGINAL_FOLLOWERS.md#waiting-door-dialogue-and-recurrence-2026-11-17).
+
+## Dialogue during standalone player movement, 2026-11-17
+
+Rules204 joins Source dialogue to the real standalone Walk/Run cancellation
+owner and persists the retained player offset through idle motion checkpoint2.
+The old route and its deferred interaction retire with the conversation;
+queued facing preserves physical placement. Native idle/combat restrictions
+remain distinct. Actual original-data movement/dialogue checks cover rollback,
+stopped restore and turn execution. Source combat exit, in-flight portal/action
+cleanup, active standalone movement checkpoints, broader actors and rendered/
+Wine/campaign qualification remain open. See
+[player walking interruption](ORIGINAL_DIALOGUE_AND_PARTY.md#player-walking-interruption-2026-11-17).

@@ -1245,7 +1245,7 @@ export default class AuthorityResources {
     this.#originalPcDamageOwner(bound,request.coordinator)
     const npcDeaths=new Map<string,NpcDeathState>(),after=this.#check(raw,clockMs,character,null,npcDeaths,true),facts=this.#reading(this.#row(after,bound.id),character),unconscious=facts.life==='unconscious'
     if(facts.life==='dead'||request.image.pcDeath||request.image.npcDeath)fail('unconsciousness restore cannot borrow death provenance')
-    if(unconscious&&(request.image.pcMotion.profile!=='selected-source-pc16086-idle-checkpoint-v1'||request.image.pcAttacks.some(row=>row.cell.lane!=='knockdown')))fail('unconscious restore requires completed physical interruption')
+    if(unconscious&&(request.image.pcMotion.profile!=='selected-source-pc16086-idle-checkpoint-v2'||request.image.pcAttacks.some(row=>row.cell.lane!=='knockdown')))fail('unconscious restore requires completed physical interruption')
     if(unconscious&&!request.image.pcAid.prone&&!request.image.pcAttacks.some(row=>row.cell.lane==='knockdown'&&row.state.frames.some(frame=>frame.goal===62))&&((request.image.pcAid.currentAid>>>6&31)!==0||request.image.pcAid.knockdown!==null))fail('unconscious restore requires a real62, completed prone origin or the native failed-request standing branch')
     if(read(world,this,this.#player,raw,clockMs,character).image!==request.image)fail('unconscious Resource restore request changed')
     const changes=after.actors.map(row=>Object.freeze({actorId:row.id,kind:'restore' as const,sequence:after.sequence,before:this.readCurrent(row.id),after:this.#reading(row,character)}))

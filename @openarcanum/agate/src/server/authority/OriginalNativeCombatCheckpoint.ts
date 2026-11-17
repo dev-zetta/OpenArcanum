@@ -199,9 +199,11 @@ export function readOriginalNativeCombatCheckpoint(input:unknown):OriginalNative
   else {check(pcAid.stun===null,'standing PC cannot retain stun word provenance');check((pcAid.currentAid&1)!==0||pcFrame===0,'noncombat PC standing frame must be zero');check(pcFrame===0||pcAid.fidget!==null,'native PC frame requires its fidget allocation')}
   if(pcDeath?.result.outcome==='completed')check((s.combat.pcCritterFlags&0x40000)===0,'default PC death must complete its combat exit')
   if(pcDeath?.result.outcome==='vetoed'&&(pcAid.currentAid&1)!==0)check((s.combat.pcCritterFlags&0x40000)!==0&&(pcAid.knockdown!==null&&(pcAnimation===7||pcAnimation===8)||pcAid.knockdown===null&&pcAnimation===0&&pcFrame===0),'vetoed ready body requires actual combat mode and its knockdown or standing pose')
-  fields(pcMotion,['version','profile','contentIdentity','mapId','sourcePath','revision','location',...(activeMotion?['screenOffset','locomotionDirection','cell','word','frameIntervalMs','frameStartGameMs']:[])])
-  check(pcMotion.version===1&&(activeMotion||pcMotion.profile==='selected-source-pc16086-idle-checkpoint-v1')&&pcMotion.sourcePath==='16086.json'&&typeof pcMotion.contentIdentity==='string'&&/^[0-9a-f]{64}$/.test(pcMotion.contentIdentity),'native PC motion identity required')
+  fields(pcMotion,['version','profile','contentIdentity','mapId','sourcePath','revision','location','screenOffset',...(activeMotion?['locomotionDirection','cell','word','frameIntervalMs','frameStartGameMs']:[])])
+  check((activeMotion?pcMotion.version===1:pcMotion.version===2&&pcMotion.profile==='selected-source-pc16086-idle-checkpoint-v2')&&pcMotion.sourcePath==='16086.json'&&typeof pcMotion.contentIdentity==='string'&&/^[0-9a-f]{64}$/.test(pcMotion.contentIdentity),'native PC motion identity required')
   text(pcMotion.mapId);integer(pcMotion.revision);pair(pcMotion.location);check(pcMotion.location.every(n=>n<=0x7fffffff),'native PC location exceeds signed coordinate range')
+  pair(pcMotion.screenOffset,true)
+  if(!activeMotion)check(pcMotion.screenOffset.every(n=>n===0),'Native idle PC requires its centered physical owner')
   if(activeMotion){
     const m=pcMotion as Extract<OriginalPcMotionNativeCheckpoint,{profile:'selected-source-pc16086-native-checkpoint-v1'}>
     pair(m.screenOffset,true);integer(m.locomotionDirection,0,7);u32(m.word);integer(m.frameIntervalMs,1,0xffffffff);integer(m.frameStartGameMs)

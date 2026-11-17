@@ -1,4 +1,4 @@
-import {readAuthoritySourceDialogueHostility,prepareAuthoritySourceDialogueActors,prepareAuthoritySourceDialogueSpeechFacing} from './AuthorityOriginalSpellWorld'
+import {readOriginalPcMotionWorldCheckpoint,readAuthoritySourceDialogueHostility,prepareAuthoritySourceDialogueActors,prepareAuthoritySourceDialogueSpeechFacing} from './AuthorityOriginalSpellWorld'
 import AuthoritySoundSchemes from './AuthoritySoundSchemes'
 import {AUTHORITY_HEARTBEAT_TIMEOUT_MS} from '../../shared/AuthorityTimeouts'
 import {CooperativeFrame,runSynchronousFrame} from './CooperativeFrame'
@@ -341,7 +341,7 @@ export const DEFAULT_MAP = 'Bates Mansion Lev 2'
 const STEP_DURATION_MS = 1000
 // Explicit experimental host policy. One elapsed tick preserves the existing
 // 250ms clamp/time scale; at most eight zero-time drafts repay due frame debt.
-const PC_WALK_POLICY = 'selected-source-pc16086-motion-server-v9:plain-move-walk-run:use-approach-walk:native-encumbrance:route-run-request:ordinary-empty-flags:max128:max9:clock250:current-occupancy:actual-unit-crossing-corners:reserved-segment-and-actual-crossings:center-drift-replan:same-allocation-registry-rebind:generator-births-enabled:no-travel:paused-centered-idle-checkpoints:fresh-phase-reference-light-roster-readback:protected-initial-allocation-structure:complete-light-read-populations:idle-skill-point-purchases:idle-in-range-source-salve-use:no-item-approach'
+const PC_WALK_POLICY = 'selected-source-pc16086-motion-server-v10:plain-move-walk-run:use-approach-walk:native-encumbrance:route-run-request:ordinary-empty-flags:max128:max9:clock250:current-occupancy:actual-unit-crossing-corners:reserved-segment-and-actual-crossings:center-drift-replan:same-allocation-registry-rebind:generator-births-enabled:no-travel:dialogue-route-interruption:paused-stopped-offset-checkpoints:fresh-phase-reference-light-roster-readback:protected-initial-allocation-structure:complete-light-read-populations:idle-skill-point-purchases:idle-in-range-source-salve-use:no-item-approach'
 const NPC_MOTION_SOURCE = 'Arcanum1-024-fixed/Sector/1315/1407/Npc/326EEB5C-FFE5-11D3-8F1D-00E02920220C.json'
 const NPC_MOVEMENT_ROSTER_POLICY = 'source-critter-motion-server-v1:complete-initial-declaration:one-word-owner-per-allocation:shared216-clock-events-budget:aggregate-physical-frame:all-row-checkpoint-restore:native-loose-pickup16-nohooks-lifecycle-v1:pickup-final-standing-native-fps-v1:native61-debit4-v1'
 const NPC_MOTION_POLICY = 'selected-source-npc17106-motion-server-v2:private-adjacent-walk-run:source-palette1:plain-drafts:current-occupancy:common-source-frame:exclusive-from-hybrid-ai:no-script-run-to:no-goal-pump:paused-centered-idle-checkpoints:same-owner-new-source-epoch:independent-physical-placement'
@@ -389,6 +389,7 @@ const PC_WALK_MAX_POINTS = 128, PC_WALK_MAX_FRAMES = 9
 const pcWalkBegin = AuthorityOriginalPcMotion.prototype.stageBeginSegment,
   pcWalkContinue = AuthorityOriginalPcMotion.prototype.stageContinueSegment, pcWalkFrame = AuthorityOriginalPcMotion.prototype.stageFrame,
   pcWalkFinish = AuthorityOriginalPcMotion.prototype.stageFinishSegment, pcWalkInterrupt = AuthorityOriginalPcMotion.prototype.stageInterrupt,
+  pcDialogueWalkInterrupt=AuthorityOriginalPcMotion.prototype.stageDialogueInterruption,
   pcWalkOffset = AuthorityOriginalPcMotion.prototype.sourceOffset, pcWalkPose = AuthorityOriginalPcMotion.prototype.sourcePose,
   pcWorldFinalizer = AuthorityOriginalSpellWorld.prototype.preparePcMotionFinalizedWorld,
   pcWorldCheckpoint = AuthorityOriginalSpellWorld.prototype.pcMotionCheckpointSnapshot,
@@ -3044,13 +3045,12 @@ export class AuthorityServer {
         if(this.options.pcMotion){
           const runtime=this.#nativeCombatRuntime,world=this.sourceSpellWorld
           if(!world||runtime&&runtime.world!==world)throw new Error('Automatic Source dialogue requires its actual player World')
-          if(!runtime&&this.movement)throw new Error('Automatic Source dialogue requires its defining standalone walking cleanup owner')
           const speakers=[...this.world.entityManager.entities.values()].filter(actor=>actor.sourcePath===request.npcId)
           if(speakers.length!==1)throw new Error('Automatic native dialogue speaker is not uniquely registered')
           // Use the existing bounded native quota for world preparation. A
           // nested WillKos SCR/public API still consumes its original quota.
           const native=<T>(current:ScriptTransactionDraft,body:()=>T):T=>sourceDialogueNativeEffect.call(dialogueScope.engine,current,body) as T
-          const speaker=speakers[0]!,sourceOwner=()=>{validate();if(this.sourceSpellWorld!==world||this.#nativeCombatRuntime!==runtime)throw new Error('Automatic Source dialogue World expired');if(!runtime&&this.movement)throw new Error('Automatic Source dialogue requires its defining standalone walking cleanup owner')},admitPlayer=(current:ScriptTransactionDraft)=>native(current,()=>{
+          const speaker=speakers[0]!,sourceOwner=()=>{validate();if(this.sourceSpellWorld!==world||this.#nativeCombatRuntime!==runtime)throw new Error('Automatic Source dialogue World expired')},admitPlayer=(current:ScriptTransactionDraft)=>native(current,()=>{
             sourceOwner()
             const resources=readAuthorityResourceActor(this.resources,dialogueScope.actor,current)
             if(resources.profile!=='original-pc64')throw new Error('Automatic native dialogue requires the canonical Source PC')
@@ -3626,10 +3626,11 @@ export class AuthorityServer {
     assertAuthorityOriginalFollowerAiWorld(owner,o.manager,o.maps,this.ais,o.scripts,o.resources,o.social,o.player)
     return Object.freeze({...o,host:this.#floatingSpeech})
   }
-  /** Read-only Source role factory. It cannot mint a combat defender, page or
-   * pose writer. Follow cleanup is staged through its actual AI owner and
-   * shares the final Party replacement; it never mutates a live brain here. */
-  withSourceDialogueNpc<T>(world:AuthorityOriginalSpellWorld,speaker:AuthorityEntity,listener:AuthorityEntity,draft:ScriptTransactionDraft,body:(review:()=>void,prepareHybridInterruption:()=>void)=>T):T {
+  #dialogueWalkingDrafts=new WeakMap<ScriptTransactionDraft,Movement>()
+  #dialogueWalkingRoutes=new WeakSet<Movement>()
+  /** Scoped Source role factory. Actual AI/Motion owners stage cleanup in the
+   * current transaction; the factory grants no combat defender or page. */
+  withSourceDialogueNpc<T>(world:AuthorityOriginalSpellWorld,speaker:AuthorityEntity,listener:AuthorityEntity,draft:ScriptTransactionDraft,body:(review:()=>void,prepareHybridInterruption:()=>void,preparePlayerWalkingInterruption:(token:object)=>void)=>T):T {
     // Private access authenticates the receiver before any supplied property.
     if(this.#sourceDialogueReading)throw Error('Source dialogue input is nonreentrant')
     this.#sourceDialogueReading=true
@@ -3674,7 +3675,24 @@ export class AuthorityServer {
         }
         review();readAuthorityAiActivity(receipt,ai)
       }
-      const result=draft.guard(()=>{review();const result=body(review,prepareHybridInterruption)
+      const preparePlayerWalkingInterruption=(token:object)=>{
+        review()
+        const movement=this.movement,owner=this.pcMotionOwner,prior=this.#dialogueWalkingDrafts.get(draft)
+        if(prior){if(prior!==movement)throw Error('Source dialogue walking route changed');return}
+        if(!movement)return
+        if(!owner||!movement.native||this.#nativeCombatRuntime||movement.pendingAttack||movement.pendingTravelId)throw Error('Source dialogue requires its defining walking route owner')
+        this.assertPcWalkDraft(draft)
+        Reflect.apply(pcDialogueWalkInterrupt,owner,[world,token,draft])
+        this.stagePcWalkRoute(draft,[[this,'movement',null],[this,'lastCommand',{id:movement.commandId,...(movement.pendingUse?{type:'use',targetId:movement.pendingUse.targetId}:{}),status:'interrupted',code:'DIALOGUE_INTERRUPTED',message:'Conversation interrupted movement'}]])
+        // A committed arrival callback may retire its own host route. This
+        // private, reversible receipt authorizes only that exact cancellation.
+        const routes=this.#dialogueWalkingRoutes
+        if(routes.has(movement))throw Error('Source dialogue walking cancellation was replayed')
+        const release=()=>{this.#dialogueWalkingDrafts.delete(draft)}
+        draft.enlist({apply:()=>{routes.add(movement)},rollback:()=>{routes.delete(movement);release()},publish:release,discard:release})
+        this.#dialogueWalkingDrafts.set(draft,movement);review()
+      }
+      const result=draft.guard(()=>{review();const result=body(review,prepareHybridInterruption,preparePlayerWalkingInterruption)
         if(result&&(typeof result==='object'||typeof result==='function')&&typeof Reflect.get(result as object,'then')==='function'){void Promise.resolve(result).catch(()=>{});throw Error('Source dialogue input body must finish synchronously')}
         review();return result})
       draft.enlist({preflightApply:prefix,apply(){},rollback:dispose,publish:dispose,discard:dispose});enlisted=true;return result
@@ -6351,7 +6369,7 @@ export class AuthorityServer {
       })}, this.options.tickMs)
       if (this.options.pcMotion) console.info(this.#nativeCombatPolicy ?
         'Experimental native combat: declared Source actors, native PC actions and paused action checkpoints' :
-        'Experimental source PC motion: Walk/Run; Walk interaction approaches; generator births enabled; retained AI active; paused centered-idle Save/Load')
+        'Experimental source PC motion: Walk/Run; Walk interaction approaches; generator births enabled; retained AI active; dialogue interruption; paused idle Save/Load')
       const port = (this.httpServer.address() as AddressInfo).port
       return { host: '127.0.0.1', port, url: `http://127.0.0.1:${port}`,
         version: PROTOCOL_VERSION, mapId: this.mapId,
@@ -6844,8 +6862,12 @@ export class AuthorityServer {
       this.assertHealthyWorld()
       this.interruptNativeMovement(movement, 'SCRIPT_FAILED', errorMessage(error)); return
     }
-    if (this.movement !== movement || this.map !== map || this.mapEpoch !== mapEpoch || this.scriptEpoch !== scriptEpoch || !same(position(this.player),to))
+    if (this.map !== map || this.mapEpoch !== mapEpoch || this.scriptEpoch !== scriptEpoch || !same(position(this.player),to))
       throw new Error('Source PC arrival changed the accepted route/map context')
+    if(this.movement!==movement){
+      if(this.movement===null&&this.#dialogueWalkingRoutes.delete(movement))return
+      throw new Error('Source PC arrival changed the accepted route/map context')
+    }
     if (!this.combat.canAct(ACTOR_ID) || (this.player.scriptOff ?? this.player.base.flags.has('Off')))
       throw new Error('Source PC arrival requires a prepared incapacitation/Off cancellation')
   }
@@ -8786,6 +8808,7 @@ export class AuthorityServer {
     if(this.#npcHealingQueue&&candidateMap!==this.map)throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     if (this.options.pcMotion ? candidateMap !== this.map || !nativeSaved&&document.originalPcMotion === null : document.originalPcMotion !== null)
       throw checkpointError('CHECKPOINT_INCOMPATIBLE')
+    const sourcePcSaved=this.options.pcMotion&&!nativeSaved?readOriginalPcMotionWorldCheckpoint(document.originalPcMotion):null
     const npcField=Object.getOwnPropertyDescriptor(document,'originalNpcMotion')
     if (!npcField||!Object.hasOwn(npcField,'value')) throw checkpointError('CHECKPOINT_INVALID')
     const runField=Object.getOwnPropertyDescriptor(document,'originalNpcRun')
@@ -9150,7 +9173,7 @@ export class AuthorityServer {
       // retail input. Derived Ground/light candidates must join the same pose
       // which the actual Motion restore participant installs below.
       const playerOffset:AuthoritySpatialPose['offset']=nativeSaved?.image.pcMotion.profile==='selected-source-pc16086-native-checkpoint-v1'?
-        nativeSaved.image.pcMotion.screenOffset:[this.player.base.offset?.x??0,this.player.base.offset?.y??0]
+        nativeSaved.image.pcMotion.screenOffset:sourcePcSaved?.motion.screenOffset??[this.player.base.offset?.x??0,this.player.base.offset?.y??0]
       placements.set(this.player, {map: candidateMap, location: document.actor.location,
         offset: playerOffset})
       for (const [mapId, prepared] of worldAi.byMap) for (const [id, location] of prepared.positions) {
@@ -10882,7 +10905,7 @@ export function readAuthorityServerPcCombatIntentionServices(server:AuthoritySer
 
 const pcStrikeServices=AuthorityServer.prototype.pcStrikeServices
 const sourceDialogueNpcInputs=AuthorityServer.prototype.withSourceDialogueNpc
-export function withAuthoritySourceDialogueNpc<T>(server:AuthorityServer,world:AuthorityOriginalSpellWorld,speaker:AuthorityEntity,listener:AuthorityEntity,draft:ScriptTransactionDraft,body:(review:()=>void,assertNoHybridMain:()=>void)=>T):T{return sourceAttackFactoryApply(sourceDialogueNpcInputs,server,[world,speaker,listener,draft,body]) as T}
+export function withAuthoritySourceDialogueNpc<T>(server:AuthorityServer,world:AuthorityOriginalSpellWorld,speaker:AuthorityEntity,listener:AuthorityEntity,draft:ScriptTransactionDraft,body:(review:()=>void,prepareNpcInterruption:()=>void,preparePlayerWalkingInterruption:(token:object)=>void)=>T):T{return sourceAttackFactoryApply(sourceDialogueNpcInputs,server,[world,speaker,listener,draft,body]) as T}
 const nativeDialogueVicinityServices=AuthorityServer.prototype.nativeDialogueVicinityServices
 export function readAuthorityNativeDialogueVicinityServices(server:AuthorityServer,...args:Parameters<AuthorityServer['nativeDialogueVicinityServices']>):ReturnType<AuthorityServer['nativeDialogueVicinityServices']>{return sourceAttackFactoryApply(nativeDialogueVicinityServices,server,args)}
 export function readAuthorityServerPcStrikeServices(server:AuthorityServer,...args:Parameters<AuthorityServer['pcStrikeServices']>):ReturnType<AuthorityServer['pcStrikeServices']>{return sourceAttackFactoryApply(pcStrikeServices,server,args)}

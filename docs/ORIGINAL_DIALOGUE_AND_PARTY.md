@@ -793,3 +793,45 @@ original packet31 permission. Normal Follow reaches and traverses the door;
 original Sogg1644 dialogue cancels a restored waiting task and keeps the door
 closed. Waiting and cancelled checkpoints, committed undo and a late fault
 compare all54 saved-state sections. See [follower evidence](ORIGINAL_FOLLOWERS.md#waiting-door-dialogue-and-recurrence-2026-11-17).
+
+## Player walking interruption, 2026-11-17
+
+Source dialogue now joins the actual standalone PC Walk/Run service. A
+synchronous World invocation authenticates the Server route and the retained
+Motion/AID owners. Preparation stops the real moving body at its last accepted
+location and screen offset, restores Stand/frame0, removes the route and marks
+its command interrupted. The original dialogue lifecycle then queues goal53
+through the existing common scheduler. No common movement slot is fabricated
+for the standalone route. Its deferred interaction is retired with the route;
+it cannot execute after the conversation interrupts it.
+
+At an actual committed movement crossing, the arrival caller recognizes only
+the private receipt for cancellation of its exact route. Dialogue from that
+position-callback chain can therefore finish normally without advancing the
+retired route. Other unexpected route or map replacements still fault. The
+receipt participates in undo; a public command-status value grants no permission.
+
+The join participates in the same Script transaction as NPC admission, Party
+effects, dialogue and facing. Undo or a late failure restores the moving
+prefix, route and command. A copied or expired invocation cannot authorize
+cleanup. Source dialogue pose checks are independent of the combat-only
+planning owner. Native combat and unsupported task lanes retain their existing
+defining cleanup policies.
+
+Idle PC motion checkpoint2 records the retained signed screen offset. The
+actual Source restore generation reconstructs it alongside the standing word
+and any queued turn. Ground and Light candidates use that validated offset
+before installation. Centered-only operations still require a center; Native
+idle checkpoints keep their centered restriction. Old motion images are not
+migrated. Rules204 and the updated standalone motion policy pin the change;
+outer schema89, Native25, common AI7 and protocol49 retain their version numbers.
+
+The opt-in `player-walk-dialogue` original-data replay begins a real public
+move, advances actual native frames and opens Sogg1644 during movement. It
+checks cleanup undo/late-failure hashes over14 live owner projections, then
+all54 stopped checkpoint sections, pause and event-driven turn completion.
+An owned position-event hook invokes the genuine Sogg script inside the real
+arrival caller to check cancellation on a crossing. It establishes the host
+continuation, without claiming discovery of a retail tile/dialogue attachment.
+Headless replays do not establish rendered/Wine timing parity, full standalone
+moving checkpoints or complete campaign behavior.

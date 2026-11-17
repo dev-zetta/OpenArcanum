@@ -55,12 +55,12 @@ export interface OriginalPcMotionSnapshot {
   readonly locomotion:OriginalLocomotionState;readonly segmentCompleted:boolean
   readonly nativeMotion?:OriginalPcActionMotionPose
 }
-/** JSON facts only. Direction is owned by the separate standing CurrentAid
- * image; no route, deadline, handle, Resource epoch or capability is serialized. */
+/** JSON facts only, including the last accepted offset after interruption.
+ * Direction belongs to CurrentAid; no route, deadline or capability is saved. */
 export interface OriginalPcMotionIdleCheckpoint {
-  readonly version:1;readonly profile:'selected-source-pc16086-idle-checkpoint-v1'
+  readonly version:2;readonly profile:'selected-source-pc16086-idle-checkpoint-v2'
   readonly contentIdentity:string;readonly mapId:string;readonly sourcePath:'16086.json'
-  readonly revision:number;readonly location:OriginalPoint
+  readonly revision:number;readonly location:OriginalPoint;readonly screenOffset:OriginalPoint
 }
 /** Physical facts for a retained common action. Saved cells are DATA, not
  * keys: World restoration must supply the newly allocated common cell. */
@@ -76,12 +76,12 @@ export type OriginalPcMotionNativeCheckpoint=OriginalPcMotionIdleCheckpoint|Orig
 export function readOriginalPcMotionIdleCheckpoint(input:unknown):OriginalPcMotionIdleCheckpoint {
   check(input!==null&&typeof input==='object'&&!types.isProxy(input)&&[Object.prototype,null].includes(Object.getPrototypeOf(input)),
     'plain idle checkpoint image required')
-  const keys=['version','profile','contentIdentity','mapId','sourcePath','revision','location'] as const
+  const keys=['version','profile','contentIdentity','mapId','sourcePath','revision','location','screenOffset'] as const
   check(Reflect.ownKeys(input).length===keys.length,'exact idle checkpoint fields required')
   const values=new Map<PropertyKey,unknown>()
   for(const key of keys){const row=Object.getOwnPropertyDescriptor(input,key);check(row&&Object.hasOwn(row,'value'),'idle checkpoint DATA required');values.set(key,row.value)}
   const identity=values.get('contentIdentity'),mapId=values.get('mapId'),revision=values.get('revision'),point=values.get('location')
-  check(values.get('version')===1&&values.get('profile')==='selected-source-pc16086-idle-checkpoint-v1'&&values.get('sourcePath')==='16086.json',
+  check(values.get('version')===2&&values.get('profile')==='selected-source-pc16086-idle-checkpoint-v2'&&values.get('sourcePath')==='16086.json',
     'selected idle checkpoint profile required')
   check(typeof identity==='string'&&/^[a-f0-9]{64}$/.test(identity)&&typeof mapId==='string'&&mapId.length>0&&mapId.length<=256&&
     mapId.trim()===mapId&&!/[\x00-\x1f\x7f]/.test(mapId)&&typeof revision==='number'&&Number.isSafeInteger(revision)&&revision>=0,'idle checkpoint identity/revision required')
@@ -89,8 +89,13 @@ export function readOriginalPcMotionIdleCheckpoint(input:unknown):OriginalPcMoti
     Object.getOwnPropertyDescriptor(point,'length')?.value===2,'idle checkpoint location tuple required')
   const x=Object.getOwnPropertyDescriptor(point,'0'),y=Object.getOwnPropertyDescriptor(point,'1')
   check(x&&y&&Object.hasOwn(x,'value')&&Object.hasOwn(y,'value')&&valid([x.value,y.value]),'idle checkpoint location DATA required')
-  return Object.freeze({version:1,profile:'selected-source-pc16086-idle-checkpoint-v1',contentIdentity:identity,mapId,sourcePath:'16086.json',revision,
-    location:Object.freeze([x.value,y.value]) as OriginalPoint})
+  const offset=values.get('screenOffset')
+  check(Array.isArray(offset)&&!types.isProxy(offset)&&Object.getPrototypeOf(offset)===Array.prototype&&Reflect.ownKeys(offset).length===3&&
+    Object.getOwnPropertyDescriptor(offset,'length')?.value===2,'idle checkpoint offset tuple required')
+  const ox=Object.getOwnPropertyDescriptor(offset,'0'),oy=Object.getOwnPropertyDescriptor(offset,'1')
+  check(ox&&oy&&Object.hasOwn(ox,'value')&&Object.hasOwn(oy,'value')&&[ox.value,oy.value].every(value=>Number.isInteger(value)&&value>=-0x80000000&&value<=0x7fffffff),'idle checkpoint signed offset DATA required')
+  return Object.freeze({version:2,profile:'selected-source-pc16086-idle-checkpoint-v2',contentIdentity:identity,mapId,sourcePath:'16086.json',revision,
+    location:Object.freeze([x.value,y.value]) as OriginalPoint,screenOffset:Object.freeze([ox.value,oy.value]) as OriginalPoint})
 }
 /** Obstacle observation only; no actor, draft or native authority is passed. */
 export type OriginalPcMotionReservation = (point:OriginalPoint)=>boolean
@@ -120,6 +125,7 @@ interface Work {
   nativePoses?:{readonly state:State;readonly prefix:AuthorityObjectLightPrefixCursor}[]
   actionCleanup?:Readonly<{world:WeakRef<AuthorityOriginalSpellWorld>;cell:object}>
   stationaryTurn?:Readonly<{world:WeakRef<AuthorityOriginalSpellWorld>}>
+  dialogueCleanup?:Readonly<{world:WeakRef<AuthorityOriginalSpellWorld>}>
   nativeCrossing?:{readonly entry:State;readonly location:OriginalPoint;readonly offset:OriginalPoint;readonly review:()=>void;readonly release:()=>void}
   nativeCenter?:{readonly review:()=>void;readonly release:()=>void}
   fatigue?:Readonly<{proof:AuthorityResourcePlanningLifeProof;draft:WeakRef<ScriptTransactionDraft>;after:AuthorityOriginalPcMotionInputReading}>
@@ -398,11 +404,16 @@ export default class AuthorityOriginalPcMotion {
   #stationaryTurnDraft(world:AuthorityOriginalSpellWorld,draft:ScriptTransactionDraft):boolean {
     const work=this.#drafts.get(draft)
     if(!work||work!==this.#pending||work.phase!=='preparing'||work.stationaryTurn?.world.deref()!==world||
-      work.before!==this.#state||!same(work.before.location,work.after.location)||((work.beforeWord^work.afterWord)&~0x3800)!==0)return false
-    this.#idle(work.before);this.#idle(work.after);return true
+      work.before!==this.#state||!same(work.before.location,work.after.location)||!same(work.before.locomotion.screenOffset,work.after.locomotion.screenOffset)||((work.beforeWord^work.afterWord)&~0x3800)!==0)return false
+    this.#stopped(work.before);this.#stopped(work.after);return true
   }
   #stationaryCleanupDraft(world:AuthorityOriginalSpellWorld,draft:ScriptTransactionDraft):boolean {
     const work=this.#drafts.get(draft)
+    if(work&&work===this.#pending&&work.phase==='preparing'&&work.dialogueCleanup?.world.deref()===world&&work.before===this.#state&&
+      same(work.before.location,work.after.location)&&same(work.before.locomotion.screenOffset,work.after.locomotion.screenOffset)){
+      check(work.before.locomotion.mode==='walk'||work.before.locomotion.mode==='run','dialogue cleanup lost its actual moving prefix')
+      this.#stopped(work.after);return true
+    }
     if(!work||work!==this.#pending||work.phase!=='preparing'||work.actionCleanup?.world.deref()!==world||
       work.before!==this.#state||work.before.locomotion.mode!==null||work.after.nativeMotion!==undefined||!same(work.before.location,work.after.location)||
       work.before.nativeMotion&&work.before.nativeMotion.cell.key!==work.actionCleanup.cell)return false
@@ -542,15 +553,19 @@ export default class AuthorityOriginalPcMotion {
   snapshot():OriginalPcMotionSnapshot {
     const {state}=this.#projection();return Object.freeze({profile:this.profile,...structuredClone(state)})
   }
-  #idle(state:State):void {
+  #stopped(state:State):void {
     const motion=state.locomotion
     check(!state.nativeMotion&&motion.mode===null&&motion.frame===0&&motion.dueGameMs===null&&motion.segmentTarget===null&&!motion.awaitingCenter&&
-      motion.screenOffset[0]===0&&motion.screenOffset[1]===0&&!state.runRequested&&!state.segmentCompleted,'centered idle PC checkpoint required')
+      !state.runRequested&&!state.segmentCompleted,'stopped idle PC checkpoint required')
+  }
+  #idle(state:State):void {
+    this.#stopped(state)
+    check(state.locomotion.screenOffset[0]===0&&state.locomotion.screenOffset[1]===0,'centered idle PC pose required')
   }
   idleCheckpointSnapshot():OriginalPcMotionIdleCheckpoint {
-    const {state}=this.#projection(),o=this.#scope();this.#idle(state)
-    const image=readOriginalPcMotionIdleCheckpoint({version:1,profile:'selected-source-pc16086-idle-checkpoint-v1',contentIdentity:o.content.identity,
-      mapId:o.map.id,sourcePath:'16086.json',revision:state.revision,location:state.location})
+    const {state}=this.#projection(),o=this.#scope();this.#stopped(state)
+    const image=readOriginalPcMotionIdleCheckpoint({version:2,profile:'selected-source-pc16086-idle-checkpoint-v2',contentIdentity:o.content.identity,
+      mapId:o.map.id,sourcePath:'16086.json',revision:state.revision,location:state.location,screenOffset:state.locomotion.screenOffset})
     // The last query is the captured pure current-word fence; never accept a
     // state read before a provider changed the source word or this prefix.
     check(this.#state===state&&peekAuthorityOriginalCurrentAid(o.currentAid,o.player)===word(state.locomotion),'idle checkpoint changed during capture')
@@ -572,8 +587,8 @@ export default class AuthorityOriginalPcMotion {
         sourcePath:'16086.json',revision:state.revision,location:state.location,screenOffset:motion.screenOffset,locomotionDirection:motion.direction,
         cell:Object.freeze({slot:cell.slot,generation:cell.generation,allocationSerial:cell.allocationSerial,lane:cell.lane,subject:cell.subject}),
         word:pose.word,frameIntervalMs:pose.frameIntervalMs,frameStartGameMs:pose.frameStartGameMs})
-    }else{this.#idle(state);image=readOriginalPcMotionIdleCheckpoint({version:1,profile:'selected-source-pc16086-idle-checkpoint-v1',contentIdentity:o.content.identity,
-      mapId:o.map.id,sourcePath:'16086.json',revision:state.revision,location:state.location})
+    }else{this.#idle(state);image=readOriginalPcMotionIdleCheckpoint({version:2,profile:'selected-source-pc16086-idle-checkpoint-v2',contentIdentity:o.content.identity,
+      mapId:o.map.id,sourcePath:'16086.json',revision:state.revision,location:state.location,screenOffset:state.locomotion.screenOffset})
     }
     check(this.#state===state&&peekAuthorityOriginalCurrentAid(o.currentAid,o.player)===reading.currentAid,'native PC motion changed during capture')
     return image
@@ -650,7 +665,7 @@ export default class AuthorityOriginalPcMotion {
       claim=read(world,this,token,draft),o=this.#scope()
     for(const key of ['manager','map','player','scripts','resources','references','currentAid'] as const)check(claim.bindings[key]===o[key],'actual PC turn motion binding required: '+key)
     return this.#stage(draft,work=>{
-      claim.review();this.#idle(work.before)
+      claim.review();this.#stopped(work.before)
       check(work.beforeWord===claim.beforeWord&&(work.beforeWord&0x7c7c0)===0&&claim.afterWord===((work.beforeWord&~0x3800)|(claim.direction<<11))>>>0,'PC turn must preserve its actual standing body/equipment/frame')
       check(writeStand(o.currentAid,claim.direction,draft),'Destroyed PC cannot rotate')
       work.afterWord=peekAuthorityOriginalCurrentAid(o.currentAid,o.player,draft);check(work.afterWord===claim.afterWord,'PC turn canonical word differs')
@@ -1032,6 +1047,9 @@ export default class AuthorityOriginalPcMotion {
    * deadline and old segment are retired atomically with Stand/frame0; neither
    * future clock reads nor a stale route can advance the interrupted phase. */
   stageInterrupt(draft:ScriptTransactionDraft):boolean {
+    return this.#interrupt(draft)
+  }
+  #interrupt(draft:ScriptTransactionDraft):boolean {
     return this.#stage(draft,work=>{
       check(work.before.locomotion.mode==='walk'||work.before.locomotion.mode==='run','interrupt requires conscious active Walk/Run')
       const locomotion=stopOriginalLocomotion(work.before.locomotion)
@@ -1039,6 +1057,26 @@ export default class AuthorityOriginalPcMotion {
       check(writeStand(this.#scope().currentAid,locomotion.direction,draft),'Destroyed source PC cannot interrupt motion')
       this.#review(work,'preparing');return true
     })
+  }
+  /** The genuine Source dialogue invocation joins the host's route retirement.
+   * Only that transient World claim can authorize a pending pose for facing. */
+  stageDialogueInterruption(world:AuthorityOriginalSpellWorld,token:object,draft:ScriptTransactionDraft):boolean {
+    const claim=(require('./AuthorityOriginalSpellWorld')as typeof import('./AuthorityOriginalSpellWorld')).readAuthoritySourceDialogueWalkingClaim(world,this,token,draft),o=this.#scope()
+    for(const key of ['manager','map','player','scripts','resources','references','currentAid']as const)check(claim.bindings[key]===o[key],'actual dialogue walking binding required: '+key)
+    claim.review()
+    const result=this.#interrupt(draft),work=this.#drafts.get(draft)!
+    work.dialogueCleanup=Object.freeze({world:new WeakRef(world)});claim.review();return result
+  }
+  assertDialoguePose(world:AuthorityOriginalSpellWorld,draft:ScriptTransactionDraft):void {
+    const o=this.#scope(),actual=(require('./AuthorityOriginalSpellWorld')as typeof import('./AuthorityOriginalSpellWorld')).readAuthoritySourceDialoguePcMotionOwners(world,this)
+    for(const key of ['manager','map','player','scripts','resources','references','currentAid']as const)check(actual[key]===o[key],'actual Source dialogue motion tuple required: '+key)
+    check(actual.pcInputs===o.inputs,'actual Source dialogue motion inputs required')
+    assertDraft.call(o.scripts.engine,draft)
+    const work=this.#drafts.get(draft)
+    if(work){
+      check(this.#stationaryCleanupDraft(world,draft)||this.#stationaryTurnDraft(world,draft),'dialogue pose requires its actual stationary cleanup or turn')
+      this.#stopped(work.after);check(peekAuthorityOriginalCurrentAid(o.currentAid,o.player,draft)===work.afterWord&&(work.afterWord&0x7c7c0)===0,'actual dialogue Stand/frame0 required')
+    }else{const {state}=this.#projection();this.#stopped(state);check((peekAuthorityOriginalCurrentAid(o.currentAid,o.player,draft)&0x7c7c0)===0,'actual dialogue standing word required')}
   }
   /** Native straight continuation retains frame/deadline/overshoot. A turn
    * is allowed only after the previous segment's actual center callback. */
@@ -1313,7 +1351,7 @@ export default class AuthorityOriginalPcMotion {
     const token=Object.freeze({});this.#restoreReservation=token
     try {
       const o=this.#baseLive(),before=this.#state,registry=this.#registry!,lease=this.#lease!,beforeHandle=this.#handle!
-      if(!nativeWorld||!before.nativeMotion)this.#idle(before)
+      if(!nativeWorld||!before.nativeMotion)this.#stopped(before)
       this.#at(before);const beforeWord=peekAuthorityOriginalCurrentAid(o.currentAid,o.player)
       const native=nativeWorld?(require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).readAuthorityOriginalNativePcMotionRestore(nativeWorld,this,generation,'before'):null
       check(native?image===undefined&&pcAidImage===undefined&&target===native.target&&this.#projectedWord(before,beforeWord):beforeWord===word(before.locomotion),'live idle restore word differs')
@@ -1337,7 +1375,7 @@ export default class AuthorityOriginalPcMotion {
       const active=saved.profile==='selected-source-pc16086-native-checkpoint-v1'?saved:null
       check(!active||native?.motion,'active motion requires its actual World restore allocation')
       const afterHandle=Object.freeze({...selected.row.handle}),after=freeze({revision:saved.revision,location:saved.location,runRequested:false,
-        locomotion:createOriginalLocomotionState(active?active.locomotionDirection:((aid.currentAid>>>11)&7) as OriginalDirection,active?.screenOffset),
+        locomotion:createOriginalLocomotionState(active?active.locomotionDirection:((aid.currentAid>>>11)&7) as OriginalDirection,saved.screenOffset),
         segmentCompleted:false,...(native?.motion?{nativeMotion:native.motion}:{})})
       this.#at(before);check(peekAuthorityOriginalCurrentAid(o.currentAid,o.player)===beforeWord&&
         this.#restoreReservation===token&&!this.#restore&&!this.#pending&&this.#options===o&&this.#state===before&&
@@ -1374,7 +1412,7 @@ export default class AuthorityOriginalPcMotion {
         check(this.#restore===work&&this.#options===work.options&&!this.#pending&&this.#state===(installed?work.after:work.before)&&
           this.#registry===(installed?work.afterRegistry:work.beforeRegistry)&&this.#epoch===(installed?work.afterEpoch:work.beforeEpoch)&&
           this.#handle===(installed?work.afterHandle:work.beforeHandle)&&this.#lease===work.lease,'motion restore private prefix changed')
-        if(!state.nativeMotion)this.#idle(state)
+        if(!state.nativeMotion)this.#stopped(state)
         else if(after){
           check(work.nativeWorld,'native motion restore World required')
           const active=(require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).readAuthorityOriginalNativePcMotionRestore(work.nativeWorld,this,work.generation,phase).motion
@@ -1467,6 +1505,8 @@ function pcAttackPlanningRoutes(){if(!pcAttackRoutes){const n=require('./Authori
 export function assertAuthorityOriginalPcMotionPlanningBeforeEngineUndo(cap:AuthorityOriginalPcMotionPlanningState,owner:AuthorityOriginalPcMotion,draft:ScriptTransactionDraft,native:AuthorityOriginalAttackNative,capture:AuthorityOriginalAttackPlanningCapture,state:AuthorityOriginalAttackNativeActorState):void {Reflect.apply(pcPlanningInner,owner,[cap,draft,native,capture,state])}
 
 const sourceCombatPose=AuthorityOriginalPcMotion.prototype.assertCombatStandPose,sourceMotionHasDraft=AuthorityOriginalPcMotion.prototype.hasDraftOperations
+const sourceDialoguePose=AuthorityOriginalPcMotion.prototype.assertDialoguePose
+export function assertAuthoritySourceDialoguePcPose(owner:AuthorityOriginalPcMotion,world:AuthorityOriginalSpellWorld,draft:ScriptTransactionDraft):void {Reflect.apply(sourceDialoguePose,owner,[world,draft])}
 export function assertAuthorityOriginalPcCombatStandPose(owner:AuthorityOriginalPcMotion):void {sourceCombatPose.call(owner)}
 export function hasAuthorityOriginalPcMotionDraft(owner:AuthorityOriginalPcMotion,draft:ScriptTransactionDraft):boolean {return sourceMotionHasDraft.call(owner,draft)}
 const sourceActionMotionMoveBegin=AuthorityOriginalPcMotion.prototype.stageSourceActionMoveBegin

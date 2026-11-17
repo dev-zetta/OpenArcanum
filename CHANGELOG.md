@@ -14,6 +14,13 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-17
 
+- Let Source scripted dialogue interrupt actual standalone PC Walk/Run and
+  retire its route in the same transaction. Keep the accepted location and
+  screen offset while restoring Stand/frame0 and queuing facing. Idle motion
+  checkpoint2 saves that offset; Source Ground/Light restoration uses it.
+  Native idle placement remains centered. Rules204 identifies the change.
+  See [player interruption](docs/ORIGINAL_DIALOGUE_AND_PARTY.md#player-walking-interruption-2026-11-17).
+
 - Keep recurring Follow callbacks healthy while an NPC waits at a door. Allow
   Source dialogue to cancel that genuine waiting task before opening, with
   transactional undo and checkpoint restoration; preserve an explicit refusal

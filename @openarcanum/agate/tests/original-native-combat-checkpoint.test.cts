@@ -10,11 +10,20 @@ const notify=(self:typeof npc):{currentHandle:typeof npc;knownBytes:Record<numbe
 function fixture(){
   const owner=new api.Scheduler(),packet:any={version:25,profile:'original-native-combat-checkpoint-v25',pcFateFlags:0,pcDeath:null,npcDeath:null,npcKnockdown:null,npcExperience:{version:1,actors:[]},npcReactions:{version:1,actors:[]},sourceActorId:'npc',playerId:'pc',npcImpactMemory:{version:1,actors:[{id:'npc',lastAttackerId:null,hostileIds:[]}]},
     actorWords:{currentAid:0,critterFlags:0,critterFlags2:0,spellFlags:0,screenOffset:[-1,2],location:{low:10,high:20},revision:2},combat:api.createOriginalSourceCombatState(),
-    pcAid:{prone:false,currentAid:0x28002000,revision:0,fidget:null,stun:null,strike:null,knockdown:null},pcMotion:{version:1,profile:'selected-source-pc16086-idle-checkpoint-v1',contentIdentity:'0'.repeat(64),mapId:'owned-map',sourcePath:'16086.json',revision:0,location:[10,20]},damageCatalogIdentity:'owned-damage',projectileDelayMs:null,scheduler:null,references:[{id:'npc',handle:npc},{id:'pc',handle:pc}],attack:{revision:0,activeGoals:0,goal:null},pcAttacks:[],npcAttacks:[],portals:[],fidgets:[],stuns:[],blood:[],bloodBodies:null,projectiles:[],damage:[],projectileBodies:{contentIdentity:'owned-projectile',nextSequence:1,identityFloor:1,bodies:[]}}
+    pcAid:{prone:false,currentAid:0x28002000,revision:0,fidget:null,stun:null,strike:null,knockdown:null},pcMotion:{version:2,profile:'selected-source-pc16086-idle-checkpoint-v2',contentIdentity:'0'.repeat(64),mapId:'owned-map',sourcePath:'16086.json',revision:0,location:[10,20],screenOffset:[0,0]},damageCatalogIdentity:'owned-damage',projectileDelayMs:null,scheduler:null,references:[{id:'npc',handle:npc},{id:'pc',handle:pc}],attack:{revision:0,activeGoals:0,goal:null},pcAttacks:[],npcAttacks:[],portals:[],fidgets:[],stuns:[],blood:[],bloodBodies:null,projectiles:[],damage:[],projectileBodies:{contentIdentity:'owned-projectile',nextSequence:1,identityFloor:1,bodies:[]}}
   const intervals=new Map<number,number>()
   const cell=(lane:string,id:string,interval=0)=>{const p=owner.begin(),key=p.allocate(lane,id),row=p.cell(key);p.schedule(key,5);const tx=p.seal();tx.apply();tx.publish();intervals.set(row.slot,interval);return{slot:row.slot,generation:row.generation,allocationSerial:row.allocationSerial,lane,subject:id}}
   return{owner,packet,cell,retire(row:any){const p=owner.begin(),live=p.cells().find((c:any)=>c.slot===row.slot&&c.generation===row.generation&&c.allocationSerial===row.allocationSerial);assert.ok(live);p.cancelEvents(live.key);p.release(live.key);const tx=p.seal();tx.apply();tx.publish()},image(){packet.scheduler=copy(owner.checkpoint());for(const[slot,ms]of intervals)packet.scheduler.physicalScratch[slot].frameIntervalMs=ms;return copy(packet)}}
 }
+test('idle2 Native images keep centered ownership while Source retained offsets use their own restore owner',()=>{
+ const f=fixture();try{
+  const saved=f.image();assert.deepEqual(copy(parse(saved)),saved)
+  for(const edit of [(v:any)=>{v.pcMotion.screenOffset=[6,-4]},(v:any)=>{v.pcMotion.version=1},
+   (v:any)=>{v.pcMotion.profile='selected-source-pc16086-idle-checkpoint-v1'},(v:any)=>{delete v.pcMotion.screenOffset}]){
+   const wrong=copy(saved);edit(wrong);assert.throws(()=>parse(wrong))
+  }
+ }finally{f.owner.dispose()}
+})
 function npcKnockdown(f:ReturnType<typeof fixture>,getUp=false){
  const self={low:14,high:7},data=api.initializeOriginalActorGoalData(self,62),initial=api.createOriginalAttackGoalRun('defender',api.createOriginalAttackRequestFrame(data),0,0)
  f.packet.references.push({id:'defender',handle:self});f.packet.npcReactions.actors.push({id:'defender',critterFlags:0,combatFocusId:null,fleeingFromId:null})
@@ -138,7 +147,7 @@ function activePcAction(f:ReturnType<typeof fixture>,animation:1|6|13=13){
   notifications:[pc,target,zero,zero,zero].map(currentHandle=>({...notify(pc)[0],currentHandle}))}
  f.packet.references.push({id:'portal',handle:target});f.packet.pcAttacks.push(row)
  f.packet.pcAid.currentAid=(0x28002000|(animation<<6)|(2<<14))>>>0
- f.packet.pcMotion={...f.packet.pcMotion,profile:'selected-source-pc16086-native-checkpoint-v1',screenOffset:[20,-10],
+ f.packet.pcMotion={...f.packet.pcMotion,version:1,profile:'selected-source-pc16086-native-checkpoint-v1',screenOffset:[20,-10],
   locomotionDirection:4,cell,word:f.packet.pcAid.currentAid,frameIntervalMs:55,frameStartGameMs:0}
  return row
 }
@@ -168,7 +177,7 @@ test('native22 joins a retained movement body to its exact location-goal allocat
    state.frames=[frame,{...copy(frame),goal:child,...(child===53?{turnDirection:4}:{})}]
    f.packet.pcAttacks=[{cell,state,targetId:null,initialData:data,notifications:notify(pc),operands:[{id:'pc',handle:pc}]}]
    f.packet.pcAid.currentAid=(0x28002000|((root===4?6:1)<<6)|(2<<14))>>>0
-   f.packet.pcMotion={...f.packet.pcMotion,profile:'selected-source-pc16086-native-checkpoint-v1',screenOffset:[20,-10],locomotionDirection:4,cell,word:f.packet.pcAid.currentAid,frameIntervalMs:55,frameStartGameMs:0}
+   f.packet.pcMotion={...f.packet.pcMotion,version:1,profile:'selected-source-pc16086-native-checkpoint-v1',screenOffset:[20,-10],locomotionDirection:4,cell,word:f.packet.pcAid.currentAid,frameIntervalMs:55,frameStartGameMs:0}
    const raw=f.image();assert.deepEqual(copy(parse(raw)),raw)
    const combat=copy(raw);combat.pcAid.currentAid|=1;combat.pcMotion.word|=1;combat.combat.pcCritterFlags|=0x40000;assert.deepEqual(copy(parse(combat)),combat)
    const noMode=copy(combat);noMode.combat.pcCritterFlags=0;assert.throws(()=>parse(noMode))

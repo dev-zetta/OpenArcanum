@@ -311,10 +311,12 @@ test('enabled runtime captures only genuine idle checkpoints and refuses incompl
   assert.throws(()=>f.world.prepareRegistration({}),/genuine prepared registry context/)
   f.world.backend.validate();assert.deepEqual(motion.snapshot(),before)
   const driver=runtimeFinalizer(f);driver.begin();driver.frame()
-  assert.throws(()=>f.world.snapshot(),/standing PC current AID word|centered idle/)
+  assert.throws(()=>f.world.snapshot(),/standing PC current AID word|stopped idle/)
   commitRuntime(f.prepare((draft:any)=>{motion.stageInterrupt(draft)}))
   assert.equal(motion.snapshot().locomotion.mode,null);assert.deepEqual(motion.sourceOffset(f.player),[0,6])
-  assert.throws(()=>f.world.pcMotionCheckpointSnapshot(),/centered idle/)
+  const stopped=f.world.pcMotionCheckpointSnapshot()
+  assert.equal(stopped.motion.version,2);assert.deepEqual(stopped.motion.screenOffset,[0,6])
+  assert.equal(stopped.currentAid.currentAid,motion.sourceCurrentAid(f.player))
 })
 test('late common fault rolls back retained runtime frame word clock and real Editor occupancy before retry',async t=>{
   const f=await fixture(t,0,true);await f.load();const driver=runtimeFinalizer(f),motion=f.world.pcMotion

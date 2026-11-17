@@ -121,6 +121,111 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
   const engine=server.scripts.engine,social=server.originalSocial,
    diagnostic={dialogueId:1,sourceEntry:'owned/follower-runtime.dlg',sourceProfile:'owned-follower-runtime',sourceSha256:'a'.repeat(64),recordId:1,source:{offset:0,line:1,column:1},fieldIndex:6,fieldOffset:0},
    changeReaction=(delta:number)=>commit(engine.prepareHostDraft((d:any)=>social.draft(server.player,d).effect(sogg.sourcePath,{kind:'reaction-delta',delta,diagnostic})))
+  if(option('MODE')==='player-arrival-dialogue'){
+   assert.equal(nativePc,true);assert.equal(option('STANDING'),'1');assert.equal(server.options.nativeCombat,undefined)
+   const world=server.sourceSpellWorld,pc=server.player,motion=world.pcMotion,
+    turns=()=>world.animationSchedulerView().cells.filter((row:any)=>row.lane==='pc-turn'&&row.subject===pc.sourcePath)
+   let offset:number[]=[],location:number[]=[]
+   if(option('INPUT')){
+    const restored=server.createCheckpoint();offset=[...restored.originalPcMotion.motion.screenOffset];location=[...restored.actor.location];report.restoredArrival=true
+   }else{
+    // An owned event hook invokes the genuine Sogg SCR after the real position
+    // chain, inside nativePcArrival. It manufactures neither a frame nor route
+    // and does not claim a newly discovered retail tile attachment.
+    const original=server.executePositionScripts;let invoked=false
+    t.mock.method(server,'executePositionScripts',function(this:any,actor:any,at:any,mode:any){
+     const result=Reflect.apply(original,this,[actor,at,mode])
+     if(actor===pc&&!invoked){
+      const before=motion.snapshot();assert.equal(before.locomotion.mode,'walk');assert.ok(server.movement?.native)
+      location=[pc.base.location.x,pc.base.location.y];assert.deepEqual(location,at);offset=[...before.locomotion.screenOffset];assert.notDeepEqual(offset,[0,0])
+      commit(engine.prepare({scriptId:'arcanum:1644',attachmentId:sogg.sourcePath+'#9',attachmentPoint:9,entryLine:0,triggererId:pc.id,attacheeId:sogg.sourcePath,playerId:pc.id}))
+      assert.ok(server.originalConversations.active);assert.equal(server.movement,null);invoked=true
+     }
+     return result
+    })
+    const origin=[pc.base.location.x,pc.base.location.y],target=[[origin[0]+2,origin[1]],[origin[0]-2,origin[1]],[origin[0],origin[1]-2]].find(p=>!server.map.isTileBlocked(p[0],p[1]))
+    assert.ok(target);await command('resume');const move=await command('move',{target})
+    assert.equal(move.status,'accepted')
+    for(let i=0;i<128&&!invoked;i++){now=Math.max(now,server.scriptTickAt+25);await server.advanceSimulationAsync(now);await job();server.assertHealthyWorld()}
+    assert.equal(invoked,true);assert.notDeepEqual(location,origin);report.ownedPositionHook=true;report.realArrivalCancellation=true
+    await command('pause');await job();const saved=server.createCheckpoint(),before=sections(saved)
+    if(option('NEXT'))fs.writeFileSync(option('NEXT')!,JSON.stringify(saved)+'\n',{flag:'wx'})
+    server.applyCheckpoint(server.validateCheckpoint(saved));await job();assert.deepEqual(sections(server.createCheckpoint()),before);report.arrivalRestore=Object.keys(before).length
+   }
+   assert.equal(offset.length,2);assert.equal(location.length,2);assert.equal(server.movement,null);assert.deepEqual(motion.snapshot().locomotion.screenOffset,offset)
+   await command('resume');let turnFrames=0
+   for(;turnFrames<32&&turns().length;turnFrames++){now=Math.max(now,server.scriptTickAt+25);await server.advanceSimulationAsync(now);await job();server.assertHealthyWorld();assert.deepEqual(motion.snapshot().locomotion.screenOffset,offset)}
+   assert.equal(turns().length,0);await command('pause');await job();assert.equal(server.movement,null);assert.deepEqual([pc.base.location.x,pc.base.location.y],location)
+   report.acceptedPlayerOffset=offset;report.acceptedPlayerLocation=location;report.playerTurnFrames=turnFrames
+   if(option('FINAL'))fs.writeFileSync(option('FINAL')!,JSON.stringify(server.createCheckpoint())+'\n',{flag:'wx'})
+   report.completed=true;return
+  }
+  if(option('MODE')==='player-walk-dialogue'){
+   assert.equal(nativePc,true);assert.equal(option('STANDING'),'1');assert.equal(server.options.nativeCombat,undefined)
+   const world=server.sourceSpellWorld,pc=server.player,motion=world.pcMotion,
+    portal=option('APPROACH')==='1'?[...server.doors.states.values()].find((row:any)=>row.entity.base.location.x===84196&&row.entity.base.location.y===90234)as any:null,
+    turns=()=>world.animationSchedulerView().cells.filter((row:any)=>row.lane==='pc-turn'&&row.subject===pc.sourcePath),
+    state=()=>motion.snapshot(),word=()=>motion.sourceCurrentAid(pc),
+    observe=()=>sections({motion:state(),word:word(),location:[pc.base.location.x,pc.base.location.y],
+     route:server.movement&&{commandId:server.movement.commandId,path:server.movement.path,index:server.movement.index,runRequested:server.movement.runRequested},
+     lastCommand:server.getSnapshot().actors.find((row:any)=>row.id==='0').lastCommand,
+     ai:server.ai.snapshot(),social:social.snapshot(),resources:server.resources.snapshot(),scripts:engine.snapshot(),
+     references:server.liveReferences.snapshot(),ground:server.sourceGroundOrder.snapshot(),lights:server.objectLights.snapshot(),
+     scheduler:world.animationSchedulerSnapshot(),actors:world.actorAnimationSnapshot()})
+   let accepted:any,offset:number[],location:number[]
+   if(option('INPUT')){
+    accepted=server.createCheckpoint();offset=[...accepted.originalPcMotion.motion.screenOffset];location=[...accepted.actor.location]
+    assert.notDeepEqual(offset,[0,0]);assert.equal(server.movement,null);report.restoredStoppedPlayer=true
+   }else{
+    const origin=[pc.base.location.x,pc.base.location.y],target=[[origin[0]+1,origin[1]],[origin[0]-1,origin[1]],[origin[0],origin[1]-1]].find(p=>!server.map.isTileBlocked(p[0],p[1]))
+    assert.ok(target);await command('resume')
+    if(option('APPROACH')==='1'){assert.ok(portal);assert.equal(portal.open,false)}
+    const move=portal?await command('use',{targetId:portal.id}):await command('move',{target,runRequested:option('GAIT')==='run'});assert.equal(move.status,'accepted')
+    for(let i=0;i<12&&!state().locomotion.screenOffset.some((v:number)=>v!==0);i++){
+     now=Math.max(now,server.scriptTickAt+25);await server.advanceSimulationAsync(now);await job();server.assertHealthyWorld()
+    }
+    await command('pause');await job()
+    const before=state(),route=server.movement
+    assert.equal(before.locomotion.mode,option('GAIT')==='run'?'run':'walk');offset=[...before.locomotion.screenOffset];location=[pc.base.location.x,pc.base.location.y]
+    assert.notDeepEqual(offset,[0,0]);assert.ok(route);assert.equal(route.native,true)
+    if(portal){assert.equal(route.pendingUse.targetId,portal.id);assert.ok(route.nativePendingUse);report.deferredDoorUse=portal.id}
+    if(option('BASELINE')==='1'){
+     const dialogue=engine.prepare({scriptId:'arcanum:1644',attachmentId:sogg.sourcePath+'#9',attachmentPoint:9,entryLine:0,triggererId:pc.id,attacheeId:sogg.sourcePath,playerId:pc.id})
+     commit(dialogue);assert.ok(server.originalConversations.active,'original dialogue must open while the PC is walking');throw Error('Baseline unexpectedly admitted walking dialogue')
+    }
+    const prefix=observe(),interrupt=(d:any)=>api.prepareAuthoritySourceDialoguePlayerInterruption(world,server,pc,sogg,d)
+    assert.throws(()=>engine.prepareHostDraft((d:any)=>api.withAuthoritySourceDialogueNpc(server,world,sogg,pc,d,(_review:any,_npc:any,walking:any)=>walking({}))),/transient dialogue walking invocation/)
+    await job();assert.deepEqual(observe(),prefix);report.forgedWalkingClaimRejected=true
+    const undo=engine.prepareHostDraft((d:any)=>{assert.equal(interrupt(d),1);assert.equal(server.movement===route,true)})
+    pending=undo;undo.commit();assert.equal(server.movement,null);undo.rollback();pending=null;await job();assert.deepEqual(observe(),prefix);report.walkingCommittedUndo=Object.keys(prefix).length
+    const fault=engine.prepareHostDraft((d:any)=>{assert.equal(interrupt(d),1);d.enlist({apply(){throw Error('owned walking dialogue late failure')},rollback(){}})})
+    pending=fault;assert.throws(()=>fault.commit(),/owned walking dialogue late failure/);pending=null;await job();assert.deepEqual(observe(),prefix);report.walkingLateFault=Object.keys(prefix).length
+    const dialogue=engine.prepare({scriptId:'arcanum:1644',attachmentId:sogg.sourcePath+'#9',attachmentPoint:9,entryLine:0,triggererId:pc.id,attacheeId:sogg.sourcePath,playerId:pc.id})
+    commit(dialogue);await job();assert.ok(server.originalConversations.active);assert.equal(server.movement,null)
+    const stopped=state();assert.equal(stopped.locomotion.mode,null);assert.equal(stopped.locomotion.frame,0);assert.equal(stopped.locomotion.dueGameMs,null);assert.equal(stopped.locomotion.segmentTarget,null)
+    assert.deepEqual(stopped.locomotion.screenOffset,offset);assert.deepEqual([pc.base.location.x,pc.base.location.y],location);assert.equal(word()>>>6&31,0);assert.equal(word()>>>14&31,0)
+    const last=server.getSnapshot().actors.find((row:any)=>row.id==='0').lastCommand;assert.equal(last.id,move.id);assert.equal(last.status,'interrupted');assert.equal(last.code,'DIALOGUE_INTERRUPTED')
+    if(portal)assert.equal(portal.open,false)
+    report.realScriptedConversation=true;report.oldRouteRetired=true;report.queuedPlayerTurn=turns().length
+    accepted=server.createCheckpoint();assert.equal(accepted.originalPcMotion.motion.version,2);assert.deepEqual(accepted.originalPcMotion.motion.screenOffset,offset)
+    if(option('NEXT'))fs.writeFileSync(option('NEXT')!,JSON.stringify(accepted)+'\n',{flag:'wx'})
+    const savedSections=sections(accepted);server.applyCheckpoint(server.validateCheckpoint(accepted));await job();assert.deepEqual(sections(server.createCheckpoint()),savedSections);report.stoppedPlayerRestore=Object.keys(savedSections).length
+   }
+   report.acceptedPlayerOffset=offset;report.acceptedPlayerLocation=location
+   const paused=sections(server.createCheckpoint());await server.advanceSimulationAsync(server.scriptTickAt+250);await job();assert.deepEqual(sections(server.createCheckpoint()),paused);report.pausedSections=Object.keys(paused).length
+   await command('resume');let turnFrames=0
+   for(;turnFrames<32&&turns().length;turnFrames++){
+    now=Math.max(now,server.scriptTickAt+25);await server.advanceSimulationAsync(now);await job();server.assertHealthyWorld()
+    assert.deepEqual(state().locomotion.screenOffset,offset);assert.deepEqual([pc.base.location.x,pc.base.location.y],location);assert.equal(server.movement,null)
+   }
+   assert.equal(turns().length,0)
+   for(let i=0;i<4;i++){now=Math.max(now,server.scriptTickAt+25);await server.advanceSimulationAsync(now);await job();server.assertHealthyWorld()}
+   await command('pause');await job();assert.equal(server.movement,null);assert.deepEqual(state().locomotion.screenOffset,offset);assert.deepEqual([pc.base.location.x,pc.base.location.y],location)
+   report.playerTurnFrames=turnFrames;report.noStaleRouteReplay=true
+   if(portal){assert.equal(portal.open,false);report.deferredUseNotReplayed=true}
+   if(option('FINAL'))fs.writeFileSync(option('FINAL')!,JSON.stringify(server.createCheckpoint())+'\n',{flag:'wx'})
+   report.completed=true;return
+  }
   if(option('MODE')==='pc-dialogue'){
    assert.equal(nativePc,true);assert.equal(option('STANDING'),'1');assert.equal(server.options.nativeCombat,undefined)
    const world=server.sourceSpellWorld,pc=server.player,digest=()=>sections(server.createCheckpoint()),

@@ -50,7 +50,7 @@ test('actual Native player dialogue interruption cancels idle and attack through
         requests = () => api.readAuthorityOriginalSourcePcAttackRequest(world, pc),
         playerCells = () => world.sourceAttackExecutionView(owners.native).scheduler.cells.filter((cell: any) => cell.subject === pc.sourcePath),
         hp = () => [pc, target].map(actor => api.readAuthorityResourceActor(server.resources, actor).hitPoints)
-      const before = digest(), initialHp = hp(); assert.equal(Object.keys(before).length, 51)
+      const before = digest(), initialHp = hp(); assert.equal(Object.keys(before).length, 54)
       publish(engine.prepareHostDraft((draft: any) => assert.equal(interrupt(draft), 1))); await job()
       assert.deepEqual(digest(), before); report.idleReadNoMutation = true
       let foreignReads = 0
@@ -63,7 +63,7 @@ test('actual Native player dialogue interruption cancels idle and attack through
         tx.commit(); tx.rollback(); pending.delete(tx); await job(); assert.deepEqual(digest(), prefix)
         const late = engine.prepareHostDraft((draft: any) => {assert.equal(interrupt(draft), 1); draft.enlist({apply() {throw Error('owned dialogue player late failure')}, rollback() {}})})
         pending.add(late); assert.throws(() => late.commit(), /owned dialogue player late failure/); pending.delete(late); await job()
-        assert.deepEqual(digest(), prefix); report[name] = {appliedUndoSections: 50, lateFailureSections: 50}
+        assert.deepEqual(digest(), prefix); report[name] = {appliedUndoSections: Object.keys(prefix).length, lateFailureSections: Object.keys(prefix).length}
       }
       publish(engine.prepareHostDraft((draft: any) => assert.equal(api.setAuthorityOriginalPcCombatMode(world, pc, true, draft), true))); await job()
       assert.equal(playerCells().some((cell: any) => cell.lane === 'fidget'), true)

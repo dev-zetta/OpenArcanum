@@ -119,8 +119,8 @@ function generation(f:any,mode:'restore'|'registration'='restore',character?:any
 
 test('idle Motion checkpoint is exact frozen JSON DATA and parsing never invokes supplied getters',async t=>{
   const f=await fixture(t),saved=f.motion.idleCheckpointSnapshot(),parsed=api.readOriginalPcMotionIdleCheckpoint(JSON.parse(JSON.stringify(saved)))
-  assert.deepEqual(parsed,saved);assert.equal(Object.isFrozen(parsed)&&Object.isFrozen(parsed.location),true)
-  assert.deepEqual(Object.keys(saved),['version','profile','contentIdentity','mapId','sourcePath','revision','location'])
+  assert.deepEqual(parsed,saved);assert.equal(Object.isFrozen(parsed)&&Object.isFrozen(parsed.location)&&Object.isFrozen(parsed.screenOffset),true)
+  assert.deepEqual(Object.keys(saved),['version','profile','contentIdentity','mapId','sourcePath','revision','location','screenOffset'])
   assert.deepEqual(saved.location,origin);assert.equal(saved.contentIdentity,f.content.identity);assert.equal(saved.revision,0)
   let reads=0
   const field={...saved};Object.defineProperty(field,'revision',{enumerable:true,get(){reads++;throw Error('unreached checkpoint getter')}})
@@ -128,7 +128,7 @@ test('idle Motion checkpoint is exact frozen JSON DATA and parsing never invokes
   const foreignPrototype=Object.assign(Object.create({}),saved),sparse=new Array(2),extraTuple=[...saved.location];Reflect.set(extraTuple,'extra',true)
   for(const invalid of [null,{...saved,extra:true},field,{...saved,location:tuple},foreignPrototype,
     new Proxy(saved,{get(){reads++;throw Error('unreached Proxy getter')}}),{...saved,location:sparse},{...saved,location:extraTuple},
-    {...saved,revision:NaN},{...saved,revision:-1},{...saved,location:[Infinity,0]},
+    {...saved,screenOffset:[1.5,0]},{...saved,screenOffset:[0,0x80000000]},{...saved,screenOffset:[-0x80000001,0]},{...saved,screenOffset:tuple},{...saved,version:1},{...saved,revision:NaN},{...saved,revision:-1},{...saved,location:[Infinity,0]},
     {...saved,sourcePath:'foreign.json'},{...saved,profile:'foreign'},{...saved,contentIdentity:'unverified'}]){
     assert.throws(()=>api.readOriginalPcMotionIdleCheckpoint(invalid),(error:any)=>error.code==='UNSUPPORTED_ORIGINAL_PC_MOTION')
   }
@@ -136,16 +136,16 @@ test('idle Motion checkpoint is exact frozen JSON DATA and parsing never invokes
   assert.equal(aid(f),0x28002000,'direction remains a genuine separate CurrentAid image')
 })
 
-test('idle capture refuses a real pending draft active Run and interrupted retained offset without centering it',async t=>{
+test('idle capture refuses active work and preserves the genuine interrupted offset',async t=>{
   const f=await fixture(t),saved=f.motion.idleCheckpointSnapshot(),target=[origin[0]+1,origin[1]+1],
     pending=f.prepare((draft:any)=>{assert.equal(f.motion.stageBeginSegment(target,draft,true),true)})
   assert.throws(()=>f.motion.idleCheckpointSnapshot(),/completed common commit/)
   pending.rollback();assert.deepEqual(f.motion.idleCheckpointSnapshot(),saved)
   f.begin(target,true);assert.equal(f.motion.snapshot().locomotion.mode,'run')
-  assert.throws(()=>f.motion.idleCheckpointSnapshot(),/centered idle/)
+  assert.throws(()=>f.motion.idleCheckpointSnapshot(),/stopped idle/)
   assert.equal(f.frame(0).status,'advanced');const offset=[...f.motion.sourceOffset(f.player)];assert.notDeepEqual(offset,[0,0])
   f.interrupt();assert.equal(f.motion.snapshot().locomotion.mode,null);assert.deepEqual(f.motion.sourceOffset(f.player),offset)
-  const retained=f.motion.snapshot();assert.throws(()=>f.motion.idleCheckpointSnapshot(),/centered idle/)
+  const retained=f.motion.snapshot();assert.deepEqual(f.motion.idleCheckpointSnapshot().screenOffset,offset)
   assert.deepEqual(f.motion.snapshot(),retained);assert.deepEqual(f.motion.sourceOffset(f.player),offset,'checkpoint refusal never snaps accepted geometry')
 })
 
