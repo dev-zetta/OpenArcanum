@@ -323,7 +323,7 @@ test('open locked pose survives save and fresh-host load after putting the attai
   const bytes = await fs.readFile(checkpointPath, 'utf8')
   const saved = JSON.parse(bytes)
   assert.equal(saved.rulesVersion, engine.CHECKPOINT_RULES_VERSION)
-  assert.equal(saved.version, 89)
+  assert.equal(saved.version, 90)
   assert.equal(saved.doors.find(row => row.id === LOCKED_DOOR_ID).open, true)
   assert.equal(saved.ownership.items.find(row => row.id === KEY_ID).parent, KEY_BOX_ID)
   await first.server.stop()

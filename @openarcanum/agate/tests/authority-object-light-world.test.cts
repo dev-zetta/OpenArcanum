@@ -164,13 +164,13 @@ test('advertised travel moves the same PC allocation and all five lights between
   assert.equal(s.getSnapshot().objectLights.emitters.length, 6); await f.assertSources()
 })
 
-test('schema89 save/load restores animated lights, aliases, timers and exact poses in the same and a fresh authority', async t => {
+test('schema90 save/load restores animated lights, aliases, timers and exact poses in the same and a fresh authority', async t => {
   let now = 10000; t.mock.method(performance, 'now', () => now)
   const f = await fixture(t), s = await f.start()
   s.advanceSimulation(now); now += 20; s.advanceSimulation(now)
   const moved = f.prepare(); moved.commit(); moved.flushEffects()
   const saved = structuredClone(s.createCheckpoint())
-  assert.equal(saved.version, 89); assert.equal(saved.objectLights.identity, lights(s).identity)
+  assert.equal(saved.version, 90); assert.equal(saved.objectLights.identity, lights(s).identity)
   assert.equal((await f.command('save')).ok, true)
   const reset = f.prepare(2); reset.commit(); reset.flushEffects()
   now += 20; s.advanceSimulation(now)

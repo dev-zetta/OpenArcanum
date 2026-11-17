@@ -121,6 +121,54 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
   const engine=server.scripts.engine,social=server.originalSocial,
    diagnostic={dialogueId:1,sourceEntry:'owned/follower-runtime.dlg',sourceProfile:'owned-follower-runtime',sourceSha256:'a'.repeat(64),recordId:1,source:{offset:0,line:1,column:1},fieldIndex:6,fieldOffset:0},
    changeReaction=(delta:number)=>commit(engine.prepareHostDraft((d:any)=>social.draft(server.player,d).effect(sogg.sourcePath,{kind:'reaction-delta',delta,diagnostic})))
+  if(option('MODE')==='combat-stance'){
+   assert.equal(nativePc,true);assert.equal(server.options.nativeCombat,undefined)
+   const world=server.sourceSpellWorld,pc=server.player,before=sections(server.createCheckpoint()),set=(d:any,enabled:boolean)=>api.setAuthorityOriginalPcCombatMode(world,pc,enabled,d),
+    stance=()=>{const enabled=api.readAuthorityOriginalPcCombatMode(world,pc)?.enabled,flags=api.readAuthorityOriginalSourceCombatState(world).pcCritterFlags,
+      ground=server.sourceGroundOrder.read(server.liveReferences.handleFor(pc)),word=ground.facts.currentArtId;assert.equal(!!(flags&0x40000),enabled);assert.equal(!!(word&1),enabled);return{enabled,flags,word}}
+   if(!option('INPUT')){
+   assert.equal(stance().enabled,false)
+   pending=engine.prepareHostDraft((d:any)=>assert.equal(set(d,true),true));pending.commit();assert.equal(stance().enabled,true);pending.rollback();pending=null;await job()
+   assert.deepEqual(sections(server.createCheckpoint()),before);report.enterUndo=Object.keys(before).length
+   pending=engine.prepareHostDraft((d:any)=>{set(d,true);d.enlist({apply(){throw Error('owned Source stance late fault')},rollback(){}})})
+   assert.throws(()=>pending.commit(),/owned Source stance late fault/);pending.rollback();pending=null;await job();assert.deepEqual(sections(server.createCheckpoint()),before);report.enterFault=Object.keys(before).length
+   const descriptor=Object.getOwnPropertyDescriptor(server,'spatialJournal')!;let suppliers=0
+   Object.defineProperty(server,'spatialJournal',{configurable:true,get(){suppliers++;throw Error('untrusted spatial getter')}})
+   try{assert.throws(()=>engine.prepareHostDraft((d:any)=>set(d,true)),/DATA|owner|planning/i);assert.equal(suppliers,0)}finally{Object.defineProperty(server,'spatialJournal',descriptor)}
+   await job();assert.deepEqual(sections(server.createCheckpoint()),before);report.accessorRejectedBeforeSupplier=true
+   pending=engine.prepareHostDraft((d:any)=>set(d,true));server.sourceSpellWorld={}
+   try{assert.throws(()=>pending.commit(),/owner changed|factory|World/)}finally{server.sourceSpellWorld=world;pending.rollback();pending=null}
+   await job();assert.deepEqual(sections(server.createCheckpoint()),before);report.staleInstalledWorldRejected=true
+   await command('resume');await command('combat-mode',{enabled:true,expectedRevision:server.revision,scriptEpoch:server.scriptEpoch});assert.equal(stance().enabled,true);report.entered=stance()
+   }else{assert.equal(stance().enabled,true);report.freshActiveStance=true;await command('resume')}
+   assert.equal(world.animationSchedulerView().cells.some((c:any)=>c.lane==='fidget'&&c.subject===pc.sourcePath),true)
+   const restoreStance=async(name:string)=>{
+    await command('pause');const active=server.createCheckpoint();assert.equal(active.originalNativeCombat,null);assert.equal(active.originalPcMotion.version,3);assert.equal(active.originalPcMotion.stance.flags,0x40000)
+    assert.equal(active.originalPcMotion.stance.fidgets.length,1);const image=sections(active),prior=stance()
+    if(name==='advancedIdleRestore'){assert.ok(active.originalPcMotion.stance.aid.fidget);assert.ok(prior.word>>>14&31)}
+    server.applyCheckpoint(server.validateCheckpoint(active));await job();assert.deepEqual(sections(server.createCheckpoint()),image);assert.deepEqual(stance(),prior);report[name]=Object.keys(image).length
+    if(name==='advancedIdleRestore'&&option('NEXT'))fs.writeFileSync(option('NEXT')!,JSON.stringify(active)+'\n',{flag:'wx'})
+    await command('resume')
+   }
+   await restoreStance('initialIdleRestore')
+   for(let i=0;i<12;i++)await pump();report.idle=stance();report.idleFrames=frames
+   await restoreStance('advancedIdleRestore')
+   await command('pause');const exitDigest=sections(server.createCheckpoint()),beforeExit=stance()
+   pending=engine.prepareHostDraft((d:any)=>assert.equal(set(d,false),true));pending.commit();assert.equal(stance().enabled,false);pending.rollback();pending=null;await job();assert.deepEqual(stance(),beforeExit);assert.deepEqual(sections(server.createCheckpoint()),exitDigest);report.exitUndo=Object.keys(exitDigest).length
+   pending=engine.prepareHostDraft((d:any)=>{set(d,false);d.enlist({apply(){throw Error('owned Source exit late fault')},rollback(){}})})
+   assert.throws(()=>pending.commit(),/owned Source exit late fault/);pending.rollback();pending=null;await job();assert.deepEqual(stance(),beforeExit);assert.deepEqual(sections(server.createCheckpoint()),exitDigest);report.exitFault=Object.keys(exitDigest).length
+   await command('resume')
+   await command('combat-mode',{enabled:false,expectedRevision:server.revision,scriptEpoch:server.scriptEpoch});assert.equal(stance().enabled,false);report.exited=stance()
+   assert.equal(world.animationSchedulerView().cells.some((c:any)=>c.lane==='fidget'&&c.subject===pc.sourcePath),false)
+   await command('pause');const stopped=server.createCheckpoint();server.applyCheckpoint(server.validateCheckpoint(stopped));await job();assert.deepEqual(sections(server.createCheckpoint()),sections(stopped));report.stoppedRestore=Object.keys(sections(stopped)).length
+   assert.equal(server.activeConversation===null,true)
+   await command('resume');await command('combat-mode',{enabled:true,expectedRevision:server.revision,scriptEpoch:server.scriptEpoch});for(let i=0;i<2;i++)await pump();await command('pause')
+   const dialoguePrefix=sections(server.createCheckpoint()),dialogue=()=>engine.prepare({scriptId:'arcanum:1644',attachmentId:sogg.sourcePath+'#9',attachmentPoint:9,entryLine:0,triggererId:pc.id,attacheeId:sogg.sourcePath,playerId:pc.id})
+   pending=dialogue();pending.commit();assert.equal(stance().enabled,false);assert.ok(server.originalConversations.active);pending.rollback();pending=null;await job();assert.deepEqual(sections(server.createCheckpoint()),dialoguePrefix);report.dialogueUndo=Object.keys(dialoguePrefix).length
+   commit(dialogue());await job();assert.ok(server.originalConversations.active);assert.equal(stance().enabled,false);assert.equal(world.animationSchedulerView().cells.some((c:any)=>c.lane==='fidget'&&c.subject===pc.sourcePath),false);report.originalScriptDialogueExit=true
+   const talking=server.createCheckpoint();server.applyCheckpoint(server.validateCheckpoint(talking));await job();assert.deepEqual(sections(server.createCheckpoint()),sections(talking));report.dialogueRestore=Object.keys(sections(talking)).length
+   report.completed=true;return
+  }
   if(option('MODE')==='combat-exit-read'){
    assert.equal(nativePc,true);assert.equal(server.options.nativeCombat,undefined)
    const world=server.sourceSpellWorld,pc=server.player,digest=()=>sections(server.createCheckpoint()),
@@ -252,10 +300,10 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
    assert.equal(nativePc,true);assert.equal(option('STANDING'),'1');assert.equal(server.options.nativeCombat,undefined)
    const world=server.sourceSpellWorld,pc=server.player,digest=()=>sections(server.createCheckpoint()),
     turns=()=>world.animationSchedulerView().cells.filter((row:any)=>row.lane==='pc-turn'&&row.subject===pc.sourcePath),
-    word=()=>world.pcMotionCheckpointSnapshot().currentAid.currentAid,
+    word=()=>world.pcMotionCheckpointSnapshot().stance.aid.word,
     interrupt=(d:any)=>api.prepareAuthoritySourceDialoguePlayerInterruption(world,server,pc,sogg,d)
    let active:any
-   if(option('INPUT')){active=server.createCheckpoint();assert.equal(active.originalPcMotion.version,2);assert.equal(active.originalPcMotion.turns.length,1)}
+   if(option('INPUT')){active=server.createCheckpoint();assert.equal(active.originalPcMotion.version,3);assert.equal(active.originalPcMotion.turns.length,1)}
    else{
     const start=digest(),beforeWord=word();let traps=0
     const foreign=new Proxy({}, {get(){traps++;throw Error('foreign PC dialogue input')},getPrototypeOf(){traps++;throw Error('foreign PC dialogue prototype')}})
@@ -270,7 +318,7 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
     const fault=engine.prepareHostDraft((d:any)=>{request(d);d.enlist({apply(){throw Error('owned PC dialogue late fault')},rollback(){}})})
     pending=fault;assert.throws(()=>fault.commit(),/owned PC dialogue late fault/);pending=null;await job();assert.deepEqual(digest(),start);report.playerTurnLateFault=Object.keys(start).length
     commit(engine.prepareHostDraft(request));await job();assert.equal(turns().length,1);assert.equal(word(),beforeWord);report.queuedWithoutPoseWrite=true
-    active=server.createCheckpoint();assert.equal(active.originalNativeCombat,null);assert.equal(active.originalPcMotion.version,2);assert.equal(active.originalPcMotion.turns.length,1)
+    active=server.createCheckpoint();assert.equal(active.originalNativeCombat,null);assert.equal(active.originalPcMotion.version,3);assert.equal(active.originalPcMotion.turns.length,1)
     if(option('OUTPUT'))fs.writeFileSync(option('OUTPUT')!,JSON.stringify(active)+'\n',{flag:'wx'})
     const activeDigest=digest()
     for(const mutate of [
@@ -315,7 +363,7 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
    assert.equal(turns().length,1);const middle=server.createCheckpoint(),middleDigest=digest()
    server.applyCheckpoint(server.validateCheckpoint(middle));await job();assert.deepEqual(digest(),middleDigest);report.midTurnRestore=true
    await command('resume');for(let n=0;turns().length&&n<16;n++)await pump();await command('pause')
-   assert.equal(turns().length,0);assert.equal(word()>>>11&7,desired);assert.equal(world.pcMotionCheckpointSnapshot().version,1);assert.equal(server.originalConversations.active,null)
+   assert.equal(turns().length,0);assert.equal(word()>>>11&7,desired);assert.equal(world.pcMotionCheckpointSnapshot().version,3);assert.equal(server.originalConversations.active,null)
    report.playerTurnCompleted=true;report.finalDirection=desired;report.sections=Object.keys(digest()).length
    if(option('FINAL'))fs.writeFileSync(option('FINAL')!,JSON.stringify(server.createCheckpoint())+'\n',{flag:'wx'})
    report.completed=true;return

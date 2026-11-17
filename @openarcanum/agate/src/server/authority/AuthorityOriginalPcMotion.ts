@@ -563,12 +563,14 @@ export default class AuthorityOriginalPcMotion {
     check(state.locomotion.screenOffset[0]===0&&state.locomotion.screenOffset[1]===0,'centered idle PC pose required')
   }
   idleCheckpointSnapshot():OriginalPcMotionIdleCheckpoint {
-    const {state}=this.#projection(),o=this.#scope();this.#stopped(state)
+    const {state,reading}=this.#projection(),o=this.#scope();this.#stopped(state)
     const image=readOriginalPcMotionIdleCheckpoint({version:2,profile:'selected-source-pc16086-idle-checkpoint-v2',contentIdentity:o.content.identity,
       mapId:o.map.id,sourcePath:'16086.json',revision:state.revision,location:state.location,screenOffset:state.locomotion.screenOffset})
     // The last query is the captured pure current-word fence; never accept a
     // state read before a provider changed the source word or this prefix.
-    check(this.#state===state&&peekAuthorityOriginalCurrentAid(o.currentAid,o.player)===word(state.locomotion),'idle checkpoint changed during capture')
+    // Stationary combat ART belongs to CurrentAid; locomotion owns the stopped
+    // physical pose. Projection has authenticated that independent word.
+    check(this.#state===state&&peekAuthorityOriginalCurrentAid(o.currentAid,o.player)===reading.currentAid,'idle checkpoint changed during capture')
     return image
   }
   nativeCheckpointSnapshot(world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative):OriginalPcMotionNativeCheckpoint {
@@ -1068,10 +1070,17 @@ export default class AuthorityOriginalPcMotion {
     work.dialogueCleanup=Object.freeze({world:new WeakRef(world)});claim.review();return result
   }
   assertDialoguePose(world:AuthorityOriginalSpellWorld,draft:ScriptTransactionDraft):void {
-    const o=this.#scope(),actual=(require('./AuthorityOriginalSpellWorld')as typeof import('./AuthorityOriginalSpellWorld')).readAuthoritySourceDialoguePcMotionOwners(world,this)
+    const o=this.#scope(),actual=(require('./AuthorityOriginalSpellWorld')as typeof import('./AuthorityOriginalSpellWorld')).readAuthoritySourceDialoguePcMotionOwners(world,this,draft)
     for(const key of ['manager','map','player','scripts','resources','references','currentAid']as const)check(actual[key]===o[key],'actual Source dialogue motion tuple required: '+key)
     check(actual.pcInputs===o.inputs,'actual Source dialogue motion inputs required')
     assertDraft.call(o.scripts.engine,draft)
+    if(actual.combatCommand){
+      // The dialogue is consuming its already-staged original combat exit.
+      // Review that command's pending word instead of a committed projection.
+      assertAuthorityOriginalPcCombatCommandPose(this,world,actual.combatCommand,draft)
+      const aid=peekAuthorityOriginalCurrentAid(o.currentAid,o.player,draft)
+      check((aid&0x7c7c1)===0,'dialogue combat exit requires unarmed Stand/frame0');readOriginalPcUnarmedStandArt(o.content,aid);return
+    }
     const work=this.#drafts.get(draft)
     if(work){
       check(this.#stationaryCleanupDraft(world,draft)||this.#stationaryTurnDraft(world,draft),'dialogue pose requires its actual stationary cleanup or turn')
@@ -1200,7 +1209,8 @@ export default class AuthorityOriginalPcMotion {
   assertCombatCommandPose(world:AuthorityOriginalSpellWorld,token:object,draft:ScriptTransactionDraft):void {
     const o=this.#scope(),api=require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')
     api.assertAuthorityOriginalPcCombatCommandBinding(world,o.currentAid,token,draft)
-    check(api.readAuthorityOriginalSourcePcPlanningOwners(world,o.player).pcMotion===this,'actual PC command motion owner required')
+    const owners=api.readAuthorityOriginalPcCombatCommandMotion(world,o.currentAid,token,draft)
+    check(owners.motion===this&&owners.inputs===o.inputs&&owners.actor===o.player,'actual PC command motion owner required')
     check(!this.#pending&&!this.#transitioning&&!this.#registration&&!this.#registrationReservation&&!this.#registrationTransitioning&&!this.#restore&&!this.#restoreReservation&&!this.#restoreTransitioning,'PC command cannot consume an independent motion candidate')
     this.#baseLive();this.#idle(this.#state);this.#at(this.#state)
     const work=(require('./AuthorityOriginalCurrentAid') as typeof import('./AuthorityOriginalCurrentAid')).readAuthorityOriginalPcCombatCommandAidWork(o.currentAid,world,draft)
@@ -1345,7 +1355,7 @@ export default class AuthorityOriginalPcMotion {
     const reading=(require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).readAuthorityOriginalNativePcMotionRestore(world,this,generation,'before')
     return Reflect.apply(sourceMotionRestore,this,[generation,reading.target,undefined,undefined,world])
   }
-  prepareRestoreBinding(generation:AuthorityOriginalSourceRestoreGeneration,target:AuthorityEntity,image:unknown,pcAidImage:unknown,nativeWorld?:AuthorityOriginalSpellWorld):PreparedAuthorityOriginalSourceBinding {
+  prepareRestoreBinding(generation:AuthorityOriginalSourceRestoreGeneration,target:AuthorityEntity,image:unknown,pcAidImage:unknown,nativeWorld?:AuthorityOriginalSpellWorld,stationaryWorld?:AuthorityOriginalSpellWorld):PreparedAuthorityOriginalSourceBinding {
     check(!this.#restore&&!this.#restoreReservation&&!this.#restoreTransitioning&&!this.#pending&&!this.#transitioning&&
       !this.#registration&&!this.#registrationReservation&&!this.#registrationTransitioning,'quiescent motion required for restore')
     const token=Object.freeze({});this.#restoreReservation=token
@@ -1354,8 +1364,10 @@ export default class AuthorityOriginalPcMotion {
       if(!nativeWorld||!before.nativeMotion)this.#stopped(before)
       this.#at(before);const beforeWord=peekAuthorityOriginalCurrentAid(o.currentAid,o.player)
       const native=nativeWorld?(require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).readAuthorityOriginalNativePcMotionRestore(nativeWorld,this,generation,'before'):null
-      check(native?image===undefined&&pcAidImage===undefined&&target===native.target&&this.#projectedWord(before,beforeWord):beforeWord===word(before.locomotion),'live idle restore word differs')
-      const saved=native?native.image:readOriginalPcMotionIdleCheckpoint(image),aid=native?{currentAid:native.word}:readOriginalPcCurrentAidSnapshot(pcAidImage)
+      const stationary=stationaryWorld?(require('./AuthorityOriginalSpellWorld')as typeof import('./AuthorityOriginalSpellWorld')).readAuthorityOriginalSourcePcStationaryRestore(stationaryWorld,this,generation):null
+      check(!stationary||!native&&pcAidImage===undefined&&stationary.motion===image,'standalone PC restore requires its actual World image')
+      check(native?image===undefined&&pcAidImage===undefined&&target===native.target&&this.#projectedWord(before,beforeWord):stationary?this.#projectedWord(before,beforeWord):beforeWord===word(before.locomotion),'live idle restore word differs')
+      const saved=native?native.image:readOriginalPcMotionIdleCheckpoint(image),aid=native?{currentAid:native.word}:stationary?{currentAid:stationary.word}:readOriginalPcCurrentAidSnapshot(pcAidImage)
       check(saved.contentIdentity===o.content.identity&&saved.mapId===o.map.id&&valid(saved.location)&&
         saved.location[0]<o.map.width*64&&saved.location[1]<o.map.height*64,'idle checkpoint content/map/location differs')
       const expected={manager:o.manager,map:o.map,player:o.player,target,resources:o.resources,scripts:o.scripts},

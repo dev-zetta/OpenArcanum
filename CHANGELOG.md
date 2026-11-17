@@ -14,6 +14,14 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-17
 
+- Support the controlled Source PC's unarmed combat stance without a Native
+  NPC participant. Run the original enter/exit transitions, combat idle, ART
+  and physical updates through the actual player/world services. Original
+  scripted dialogue can leave this stance transactionally. Save standalone
+  stance and idle provenance in PC checkpoint version 3; world schema 90 and
+  rules 206 reject incompatible saves. See
+  [standalone stance](docs/ORIGINAL_DIALOGUE_AND_PARTY.md#standalone-player-combat-stance-2026-11-17).
+
 - Expose original4B3D90 combat-exit eligibility through a player-only Source
   read scope and the actual server vicinity services. Preserve native role
   checks, loaded NPC focus/fighting checks, goal19 refusal and transactional

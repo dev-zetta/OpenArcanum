@@ -174,6 +174,8 @@ import {readOriginalNpcAttackLifecycle} from './OriginalNpcAttackLifecycle'
 import {continueOriginalActorAfterInterrupt} from '../combat/OriginalActorPostInterrupt'
 import {stageAuthorityOriginalActorKnockdown,acceptsAuthorityOriginalActorKnockdownRead,readAuthorityOriginalActorOwnedTurn,interruptAuthorityOriginalActorDeathTurn,acceptsAuthorityOriginalActorDeathTurnRead,stageAuthorityOriginalActorDeath,acceptsAuthorityOriginalActorDeathRead,stageAuthorityOriginalActorCombatExit,acceptsAuthorityOriginalActorCombatExitRead,stageAuthorityOriginalActorAttackOffset,readAuthorityOriginalActorPoseOperations,acceptsAuthorityOriginalActorAttackOffsetRead} from './AuthorityOriginalActorAnimation'
 import {bindOriginalSourceActorWordWorld,createOriginalSourceCombatState,type OriginalSourceCombatState,type OriginalSourceCombatWrite,type OriginalSourceActorWords} from './OriginalSourceActorWords'
+import {readOriginalSourcePcCombatCheckpoint,assertOriginalSourcePcCombatScheduler,type OriginalSourcePcCombatCheckpoint,type OriginalSourcePcFidgetCheckpoint} from './OriginalSourcePcCombatCheckpoint'
+import {readAuthorityOriginalSourcePcStationaryAid} from './AuthorityOriginalCurrentAid'
 import type {AuthorityOriginalNpcPlanningReservation} from './AuthorityOriginalNpcPlanningImage'
 import {originalMoveNearObjectPath,originalMoveTarget} from '../combat/OriginalMoveNearPath'
 import {originalAttackAtTargetLocation,originalAttackNearTarget,originalAttackApproachSound,originalAttackUsesRangedWeapon} from '../combat/OriginalAttackApproach'
@@ -469,12 +471,12 @@ function inventorySpeedGrant(grant:AuthorityOriginalInventorySpeedGrant,world:Au
   const read=inventorySpeedGrantRead??=(require('./AuthorityOriginalInventorySpeed') as typeof import('./AuthorityOriginalInventorySpeed')).assertAuthorityOriginalInventorySpeedGrant
   animationApply(read,undefined,[grant,world,actor,draft,staging])
 }
-export interface OriginalPcMotionWorldCheckpoint {
+export type OriginalPcMotionWorldCheckpoint = {
   readonly version:1|2
   readonly turns?:readonly OriginalSourcePcTurnCheckpoint[]
   readonly motion:OriginalPcMotionIdleCheckpoint
   readonly currentAid:OriginalPcCurrentAidSnapshot
-}
+}|{readonly version:3;readonly turns:readonly OriginalSourcePcTurnCheckpoint[];readonly motion:OriginalPcMotionIdleCheckpoint;readonly stance:OriginalSourcePcCombatCheckpoint}
 export interface AuthorityOriginalSpellWorldRestoreContext {
   readonly pcCorpse?:{readonly owner:AuthorityOriginalPcCorpse;readonly restore:PreparedAuthoritySpatialMoves}
   readonly npcCorpse?:{readonly owner:AuthorityOriginalNpcCorpse;readonly restore:PreparedAuthoritySpatialMoves}
@@ -820,6 +822,7 @@ interface AnimationWork {
   pcStrikeServices:ReturnType<typeof import('./AuthorityServer').readAuthorityServerPcStrikeServices>|null
   pcCombatCommand:PcCombatCommand|null
   pcCombatCommandServices:ReturnType<typeof import('./AuthorityServer').readAuthorityServerPcCombatModeServices>|null
+  pcFidgetServices:ReturnType<typeof import('./AuthorityServer').readAuthorityServerPcCombatModeServices>|null
   pcCombatCommandPresentation:readonly Readonly<{beforeWord:number;afterWord:number;cell:object}>[]
   pcCombatExitPresentation:readonly Readonly<{beforeWord:number;afterWord:number;cell:object;cleanup?:boolean;nativeStepsBefore:number}>[]
   pcFidgetPresentation:readonly Readonly<{beforeWord:number;afterWord:number;cell:object;semantic:boolean;cleanup?:boolean;nativeStepsBefore?:number}>[]
@@ -960,6 +963,14 @@ export function readOriginalPcMotionWorldCheckpoint(input:unknown):OriginalPcMot
   check(input!==null&&typeof input==='object'&&!types.isProxy(input)&&[Object.prototype,null].includes(Object.getPrototypeOf(input)),
     'plain coordinated PC motion checkpoint required')
   const version=Object.getOwnPropertyDescriptor(input,'version');check(version&&Object.hasOwn(version,'value'),'PC checkpoint version DATA required')
+  if(version.value===3){
+    const keys=['version','turns','motion','stance']as const,values=new Map<string,unknown>()
+    check(Reflect.ownKeys(input).length===keys.length,'exact stationary PC checkpoint fields required')
+    for(const key of keys){const d=Object.getOwnPropertyDescriptor(input,key);check(d&&Object.hasOwn(d,'value'),'stationary PC checkpoint DATA required');values.set(key,d.value)}
+    const turns=readOriginalSourcePcTurns(values.get('turns')),stance=readOriginalSourcePcCombatCheckpoint(values.get('stance'))
+    check(!turns.length||!stance.fidgets.length&&stance.flags===0,'PC turn and combat idle must retain exclusive owners')
+    return animationFreeze({version:3,turns,stance,motion:readOriginalPcMotionIdleCheckpoint(values.get('motion'))})
+  }
   const keys=version.value===2?['version','motion','currentAid','turns']:['version','motion','currentAid'],values=new Map<string,unknown>()
   check(Reflect.ownKeys(input).length===keys.length,'exact coordinated PC motion checkpoint fields required')
   for(const key of keys){const field=Object.getOwnPropertyDescriptor(input,key);check(field&&Object.hasOwn(field,'value'),'PC motion checkpoint DATA fields required');values.set(key,field.value)}
@@ -1069,6 +1080,10 @@ export default class AuthorityOriginalSpellWorld {
   #pcCombatAidClaim:PcCombatAidClaim|null=null
   #pcMotionContent:OriginalPcMotionContent|null=null
   #pcCombatModeAvailable=false
+  #pcCombatServer:WeakRef<AuthorityServer>|null=null
+  readonly #pcCombatServerRead=(require('./AuthorityServer')as typeof import('./AuthorityServer')).readAuthorityServerPcCombatOwners
+  #pcCombatServerOwners:ReturnType<typeof import('./AuthorityServer').readAuthorityServerPcCombatOwners>|null=null
+  #pcStationaryRestore:{readonly work:Restore;readonly image:Extract<OriginalPcMotionWorldCheckpoint,{version:3}>}|null=null
   #pcTurnInvocation:{token:object;work:AnimationWork;cell:PcActionCell;draft:ScriptTransactionDraft;context:OriginalAttackGoalContext|null;cleanup:boolean;external?:PcAttackCancellation}|null=null
   #pcTurnWord:Readonly<{token:object;beforeWord:number;afterWord:number;direction:OriginalDirection}>|null=null
   #pcTurnCancellation:PcAttackCancellation|null=null
@@ -1871,13 +1886,13 @@ export default class AuthorityOriginalSpellWorld {
       this.#dialogueCombatExitObservation=null
       const combat=this.#sourceCombat,core=this.#animation,revision=this.#animationRevision,reactions=this.#npcReactions,
         trace={profile:null as string|null,followers:[] as readonly string[],nearby:[] as readonly string[],focusReads:[] as Readonly<{id:string;focus:string|null}>[],checks:[] as Readonly<{id:string;operation:string;value:0|1}>[]},
-        leases=new Set<readonly string[]>(),closes:(()=>void)[]=[],
+        leases=new Set<readonly string[]>(),closes:(()=>void)[]=[],reviews:(()=>void)[]=[],
         members=new Map<string,NonNullable<ReturnType<AuthorityRuntimeReferences['allocationRow']>>>(),
         pins=new Map<string,NpcRegistrationCapturePin>(),social=new Map<string,OriginalSocialPlanningLeader>(),
         lives=new Map<string,ReturnType<typeof captureAuthorityResourcePlanningLife>>(),
         live=()=>{const now=this.#scope();check(now.options===o&&now.owned===owned&&this.#sourceAttack===pair&&this.#animation===core&&!this.#restore&&!this.#animationRestore&&!this.#nativeAttackRestore&&!this.#transitioning,'dialogue combat-exit owner changed')},
         same=(id:string)=>{live();check(this.#dialogueCombatExit&&id===player.sourcePath,'actual controlled dialogue combat-exit PC required')},
-        retain=(review:()=>void,close:()=>void)=>{closes.push(close);draft.enlist({preflightApply:review,apply(){},rollback:close,publish:close,discard:close})},
+        retain=(review:()=>void,close:()=>void)=>{closes.push(close);reviews.push(review)},
         canonical=(id:string|null)=>id===player.id?player.sourcePath:id,
         links=(id:string)=>{
           live();const key=id===player.sourcePath?player.id:id
@@ -1933,7 +1948,8 @@ export default class AuthorityOriginalSpellWorld {
           const row=held.rows[0];check(row&&row.status!=='unavailable','dialogue NPC requires its actual Resource life owner')
           return row
         }
-      let completed=false
+      let completed=false,released=false
+      const closeAll=()=>{if(released)return;released=true;const errors:unknown[]=[];for(let i=closes.length-1;i>=0;i--)try{closes[i]!()}catch(error){errors.push(error)}if(errors.length)throw new AggregateError(errors,'Dialogue combat-exit read release failed')}
       try{
         const result=canOriginalDialogueExitCombat({guard:body=>draft.guard(body),
           combatMode:id=>{same(id);return Number((this.sourceActorWords(o.resources,player,draft).critterFlags&0x40000)!==0) as 0|1},
@@ -1994,11 +2010,14 @@ export default class AuthorityOriginalSpellWorld {
           releaseList:list=>{live();check(leases.delete(list),'actual unreleased dialogue query list required')},
         },player.sourcePath)
         check(leases.size===0,'dialogue query list lease leaked')
-        draft.enlist({preflightApply:()=>{live();check(this.#sourceCombat===combat&&this.#npcReactions===reactions&&this.#animationRevision===revision,'dialogue combat-exit read prefix changed')},apply(){},rollback(){}})
+        // A reached vicinity may contain many real actors. Retain every read
+        // fence in one participant, preserving the host's fixed32-participant
+        // ceiling for the complete dialogue/stance/facing transaction.
+        draft.enlist({preflightApply:()=>{live();check(!released&&this.#sourceCombat===combat&&this.#npcReactions===reactions&&this.#animationRevision===revision,'dialogue combat-exit read prefix changed');for(const review of reviews)review()},apply(){},rollback:closeAll,publish:closeAll,discard:closeAll})
         this.#dialogueCombatExitObservation=animationFreeze({result,...trace,focusReads:animationFreeze(trace.focusReads),checks:animationFreeze(trace.checks)})
         completed=true;return result
       }finally{
-        try{if(!completed)for(const close of closes.reverse())close()}
+        try{if(!completed)closeAll()}
         finally{this.#dialogueCombatExit=false}
       }
     })
@@ -2025,10 +2044,13 @@ export default class AuthorityOriginalSpellWorld {
     const review=()=>{check(this.#dialogueWalking===invocation&&this.#scope().options===o&&this.#scope().owned===owned&&this.#pcMotion===owner,'dialogue walking invocation expired');invocation.review();animationApply(animationAssertDraft,o.scripts.engine,[draft])}
     review();return animationFreeze({bindings:animationFreeze({manager:o.manager,map:o.map,player:o.player,scripts:o.scripts,resources:o.resources,references:o.references,currentAid:owned.aid}),review})
   }
-  sourceDialoguePcMotionOwners(owner:AuthorityOriginalPcMotion){
+  sourceDialoguePcMotionOwners(owner:AuthorityOriginalPcMotion,draft?:ScriptTransactionDraft){
     const {options:o,owned}=this.#scope()
     check(owner===this.#pcMotion&&this.#pcMotionInputs&&this.#pcMotionContent&&!this.#restore&&!this.#animationRestore&&!this.#nativeAttackRestore,'actual loaded Source dialogue motion owners required')
-    return animationFreeze({manager:o.manager,map:o.map,player:o.player,scripts:o.scripts,resources:o.resources,references:o.references,currentAid:owned.aid,pcInputs:this.#pcMotionInputs})
+    if(draft)animationApply(animationAssertDraft,o.scripts.engine,[draft])
+    const w=this.#animationWork,command=draft&&w?.draft.deref()===draft&&w.phase==='preparing'?w.pcCombatCommand:null,
+      combatCommand=command&&!command.enabled&&w!.pcCombatCommandPresentation.length===2?command.token:null
+    return animationFreeze({manager:o.manager,map:o.map,player:o.player,scripts:o.scripts,resources:o.resources,references:o.references,currentAid:owned.aid,pcInputs:this.#pcMotionInputs,combatCommand})
   }
   requestSourceDialoguePlayerTurn(server:AuthorityServer,player:AuthorityEntity,speaker:AuthorityEntity,draft:ScriptTransactionDraft) {
     const {options:o}=this.#scope()
@@ -3748,7 +3770,7 @@ export default class AuthorityOriginalSpellWorld {
   }
   pcCombatModeStatus(parent:AuthorityEntity,draft?:ScriptTransactionDraft):Readonly<{enabled:boolean}>|null {
     const {options:o,owned}=this.#scope();check(parent===o.player,'actual controlled PC combat observer required')
-    if(!this.#pcCombatModeAvailable||!this.#pcMotionContent||!this.#pcMotion||!this.#sourceAttack)return null
+    if(!this.#pcCombatModeAvailable||!this.#pcMotionContent||!this.#pcMotion||!this.#pcCombatServer)return null
     assertOriginalPcMotionContentBindings(this.#pcMotionContent,{manager:o.manager,map:o.map,player:parent,currentAid:owned.aid})
     const work=this.#restore
     if(work&&draft===undefined){
@@ -3766,7 +3788,7 @@ export default class AuthorityOriginalSpellWorld {
     check(!this.#pcCombatCommandReservation&&!this.#pcCombatCommandInvocation,'PC combat command is nonreentrant')
     const token=animationFreeze({});this.#pcCombatCommandReservation=token
     try{return draft.guard(()=>{
-      const status=this.pcCombatModeStatus(parent,draft);check(status,'captured native PC combat command is unavailable')
+      const status=this.pcCombatModeStatus(parent,draft);check(status,'captured Source PC combat command is unavailable')
       const inputs=this.sourcePcUnarmedAttackParameters(parent,draft),content=this.#pcMotionContent!
       if(status.enabled===enabled)return false
       if(enabled&&inputs.canAct===0)throw Object.assign(new Error('The character cannot enter combat now'),{code:'ATTACK_UNAVAILABLE'})
@@ -3778,9 +3800,9 @@ export default class AuthorityOriginalSpellWorld {
       if(cells.some(cell=>cell.lane!=='fidget'))throw Object.assign(new Error('Finish the current player action before changing combat mode'),{code:'BUSY'})
       this.#assertPcStationaryPose(draft)
       const self=animationApply(animationReferenceHandle,o.references,[parent]);check(self&&animationApply(animationReferenceResolve,o.references,[self])?.entity===parent,'actual PC command Reference required')
+      const server=this.#pcCombatServer?.deref();check(server&&this.#pcCombatOwners().player===parent,'actual PC command Server expired')
       const command:PcCombatCommand=animationFreeze({token,actor:new WeakRef(parent),content,enabled,beforeWord:inputs.currentAid})
       w.pcCombatCommand=command;this.#pcCombatCommandInvocation=animationFreeze({work:w,draft,command})
-      const server=npcCaptureLive(this.#sourceAttack!.server);check(server,'actual PC command Server expired')
       const live=()=>{check(this.#pcCombatCommandReservation===token&&this.#pcCombatCommandInvocation?.command===command&&this.#animationWork===w&&w.pcCombatCommand===command&&w.phase==='preparing'&&w.draft.deref()===draft,'actual PC command invocation expired');animationApply(animationAssertDraft,o.scripts.engine,[draft])},
         same=(id:string|null)=>{live();check(id===parent.sourcePath,'actual PC combat command operand required')},
         missing=(name:string)=>(..._args:unknown[]):never=>{live();throw Object.assign(new Error('Original PC combat command: '+name+' requires its defining owner'),{code:'UNSUPPORTED_ORIGINAL_PC_COMBAT_COMMAND'})},
@@ -3821,7 +3843,7 @@ export default class AuthorityOriginalSpellWorld {
         }})},notifyCombatEffect:missing('worn combat effect'),reportCombatArtFailure:missing('verified PC combat ART failure')}
       try{w.pcCombatCommandServices=(require('./AuthorityServer') as typeof import('./AuthorityServer')).readAuthorityServerPcCombatModeServices(server,this,parent,draft);(enabled?enterOriginalCombatMode:leaveOriginalCombatMode)(parent.sourcePath,host);live();check(this.pcCombatModeStatus(parent,draft)?.enabled===enabled&&w.pcCombatCommandPresentation.length===2,'complete original PC command required');return true}
       finally{this.#pcCombatCommandInvocation=null;this.#pcCombatCommandAidClaim=null}
-    })}finally{this.#pcCombatCommandReservation=null}
+    })}finally{this.#pcCombatCommandReservation=null;this.#pcCombatCommandInvocation=null;this.#pcCombatCommandAidClaim=null}
   }
   assertPcCombatCommandBinding(owner:AuthorityOriginalCurrentAid,token:object,draft:ScriptTransactionDraft):void {
     const {options:o,owned}=this.#scope(),w=this.#animationWork,command=w?.pcCombatCommand
@@ -3831,6 +3853,33 @@ export default class AuthorityOriginalSpellWorld {
     const {options:o}=this.#scope(),w=this.#animationWork
     check(parent===o.player&&w&&w.draft.deref()===draft&&w.phase==='preparing'&&w.pcCombatCommand?.actor.deref()===parent,'actual PC command physical-service invocation required')
     animationApply(animationAssertDraft,o.scripts.engine,[draft])
+  }
+  /** Actual post-startup PC factory, independent of an observed NPC. */
+  bindPcCombatServer(server:AuthorityServer):void {
+    const {options:o}=this.#scope()
+    check(!this.#pcCombatServer&&!this.#animationWork&&!this.#preparing&&!this.#restore&&!this.#transitioning&&this.#pcMotion&&this.#pcMotionContent,'quiescent unbound PC combat factory required')
+    const actual=this.#pcCombatServerRead(server,this)
+    for(const key of ['manager','maps','map','player','scripts','resources','references','ownership']as const)check(actual[key]===o[key],'PC combat factory differs: '+key)
+    this.#pcCombatServer=new WeakRef(server);this.#pcCombatServerOwners=actual
+    bindOriginalSourceActorWordWorld(this,o.resources)
+  }
+  #pcCombatOwners() {
+    const server=this.#pcCombatServer?.deref(),owners=this.#pcCombatServerOwners
+    check(server&&owners&&this.#pcCombatServerRead(server,this)===owners,'actual installed PC combat factory required')
+    return owners
+  }
+  pcCombatInputOwners() {
+    this.#pcCombatOwners();const {options:o,owned}=this.#scope()
+    return animationFreeze({resources:o.resources,player:o.player,motion:this.#pcMotion,inputs:this.#pcMotionInputs,currentAid:owned.aid})
+  }
+  pcCombatCommandMotion(owner:AuthorityOriginalCurrentAid,token:object,draft:ScriptTransactionDraft) {
+    this.assertPcCombatCommandBinding(owner,token,draft);this.#pcCombatOwners()
+    const {options:o}=this.#scope();return animationFreeze({motion:this.#pcMotion,inputs:this.#pcMotionInputs,actor:o.player})
+  }
+  assertPcFidgetServices(parent:AuthorityEntity,draft:ScriptTransactionDraft):void {
+    const {options:o}=this.#scope(),w=this.#animationWork
+    check(parent===o.player&&w&&w.draft.deref()===draft&&w.phase==='preparing'&&this.#pcFidgetInvocation?.work===w&&w.pcFidgetPresentation.length===1&&!w.pcCombatCommand&&!w.pcCombatExit,'actual PC fidget physical-service invocation required')
+    this.#pcCombatOwners();animationApply(animationAssertDraft,o.scripts.engine,[draft])
   }
   sourcePcCombatCommandAidClaim(owner:AuthorityOriginalCurrentAid,token:object,draft:ScriptTransactionDraft) {
     this.assertPcCombatCommandBinding(owner,token,draft)
@@ -7792,6 +7841,7 @@ export default class AuthorityOriginalSpellWorld {
     check(actual&&actual.cell===f.common.key&&actual.beforeWord===(commandExit?w.pcCombatCommand!.beforeWord:this.#pcCombatExitInvocation?.work===w?w.pcCombatExit!.beforeWord:beforeWord)&&actual.afterWord===aid,'canonical PC fidget word Work differs')
     check(w.pcFidgetPresentation.length===0&&!w.pcAttackPresentation.length&&(!w.attackPresentation||this.#pcCombatExitInvocation?.work===w),'PC fidget reset requires its own frame or exact exit composition')
     w.pcFidgetPresentation=animationFreeze([animationFreeze({beforeWord,afterWord:aid,cell:f.common.key as object,semantic:operation!=='advance',...(operation==='cleanup'?{cleanup:true}:{}),...(this.#pcCombatExitInvocation?.work===w?{nativeStepsBefore:w.attackPresentation?.steps.length??0}:{})})])
+    if(!this.#sourceAttack&&!w.pcCombatCommand)w.pcFidgetServices=(require('./AuthorityServer')as typeof import('./AuthorityServer')).readAuthorityServerPcCombatModeServices(this.#pcCombatServer!.deref()!,this,o.player,draft,'fidget')
   }
   #stepPcFidget(w:AnimationWork,f:FidgetCell,draft:ScriptTransactionDraft,external?:PcFidgetInterruption) {
     this.#pcFidgetContext(w,f,draft,undefined,external)
@@ -7842,7 +7892,8 @@ export default class AuthorityOriginalSpellWorld {
             return -1
           },playVoice:(sound,enabled,id)=>{
             sameId(id);this.#pcFidgetContext(w,f,draft,c,external);const pair=this.#sourceAttack,server=pair&&npcCaptureLive(pair.server)
-            check(pair&&server&&sound===-1&&enabled===1&&pair.readSoundPolicy(server,this,pair.actor)==='server-muted-v1','actual absent/muted Source fidget voice required');return -1
+            const policy=pair?(check(server,'actual Native sound Server required'),pair.readSoundPolicy(server,this,pair.actor)):this.#pcCombatOwners().soundPresentation
+            check(sound===-1&&enabled===1&&policy==='server-muted-v1'&&this.sourceCombatState(draft).nativeLocalPc===null,'actual absent/muted Source fidget voice required');return -1
           },
           assertion:()=>unsupported('update assertion'),debugBreak:()=>unsupported('debug break'),reportNullGoal:()=>unsupported('null goal diagnostic'),
         }
@@ -7980,8 +8031,8 @@ export default class AuthorityOriginalSpellWorld {
     }catch(error){const errors:unknown[]=[error];for(let i=participants.length-1;i>=0;i--)try{participants[i]!.discard()}catch(cause){npcAppend(errors,cause)}if(errors.length>1)throw new AggregateError(errors,'PC strike physical preparation failed');throw error}
   }
   #preparePcCombatCommandPresentation(w:AnimationWork,draft:ScriptTransactionDraft):PreparedAuthoritySpatialMoves {
-    const {options:o,owned}=this.#scope(),command=w.pcCombatCommand,pair=this.#sourceAttack,word=readAuthorityOriginalPcCombatCommandAidWork(owned.aid,this,draft)
-    check(command&&pair&&word&&word.cell===command.token&&w.pcCombatCommandPresentation.length===2&&!w.attackPresentation&&!w.pcAttackPresentation.length&&!w.pcCombatExitPresentation.length&&!w.pcDeathPresentation.length&&!(w.pcStunPresentation.length||w.pcKnockdownPresentation.length),
+    const {options:o,owned}=this.#scope(),command=w.pcCombatCommand,word=readAuthorityOriginalPcCombatCommandAidWork(owned.aid,this,draft)
+    check(command&&word&&word.cell===command.token&&w.pcCombatCommandPresentation.length===2&&!w.attackPresentation&&!w.pcAttackPresentation.length&&!w.pcCombatExitPresentation.length&&!w.pcDeathPresentation.length&&!(w.pcStunPresentation.length||w.pcKnockdownPresentation.length),
       'actual complete separate PC command presentation required')
     check(w.pcFidgetPresentation.every(step=>!command.enabled&&step.cleanup),'only the actual exit idle cleanup may follow PC command installs')
     const services=w.pcCombatCommandServices;check(services,'actual retained PC command physical services required')
@@ -8006,10 +8057,11 @@ export default class AuthorityOriginalSpellWorld {
   #preparePcStationaryPresentation(w:AnimationWork,draft:ScriptTransactionDraft,kind:'fidget'|'stun'|'death'|'combat-exit'|'knockdown'):PreparedAuthoritySpatialMoves {
     const {options:o,owned}=this.#scope(),pair=this.#sourceAttack,exit=kind==='combat-exit',tape=exit?[...w.pcCombatExitPresentation,...w.pcFidgetPresentation]:kind==='death'?w.pcDeathPresentation:kind==='fidget'?w.pcFidgetPresentation:kind==='knockdown'?w.pcKnockdownPresentation:w.pcStunPresentation,
       word=exit?readAuthorityOriginalPcCombatExitAidWork(owned.aid,this,draft):(kind==='death'?readAuthorityOriginalPcDeathAidWork:kind==='fidget'?readAuthorityOriginalPcFidgetAidWork:kind==='knockdown'?readAuthorityOriginalPcKnockdownAidWork:readAuthorityOriginalPcStunAidWork)(owned.aid,this,draft)
-    check(pair&&word&&!w.attackPresentation&&!w.pcAttackPresentation.length,'actual separate PC stationary presentation required')
+    check((pair||kind==='fidget'&&this.#pcCombatServer)&&word&&!w.attackPresentation&&!w.pcAttackPresentation.length,'actual separate PC stationary presentation required')
     if(exit)check(w.pcCombatExit&&word.cell===w.pcCombatExit.token&&w.pcCombatExitPresentation.length===2&&w.pcFidgetPresentation.length<=1&&w.pcFidgetPresentation.every(step=>step.cleanup)&&!(w.pcStunPresentation.length||w.pcKnockdownPresentation.length)&&!w.pcDeathPresentation.length,'actual complete combat exit presentation required')
     else check(tape.length===1&&word.cell===tape[0]!.cell&&!w.pcCombatExitPresentation.length,'actual selected PC callback presentation required')
-    const actual=animationApply(attackNativeOwners,this,[pair.native]) as ReturnType<AuthorityOriginalSpellWorld['sourceAttackNativeOwners']>,handle=animationApply(animationReferenceHandle,o.references,[o.player])
+    const actual=pair?animationApply(attackNativeOwners,this,[pair.native]) as ReturnType<AuthorityOriginalSpellWorld['sourceAttackNativeOwners']>:w.pcFidgetServices,handle=animationApply(animationReferenceHandle,o.references,[o.player])
+    check(actual,'actual retained PC stationary physical services required')
     check(handle&&animationApply(animationReferenceResolve,o.references,[handle])?.entity===o.player,'actual PC stationary presentation Reference required')
     const current=animationApply(attackPresentationGroundRead,actual.ground,[handle]),first=tape[0]!,last=tape[tape.length-1]!
     check(current.facts.currentArtId===first.beforeWord&&word.beforeWord===first.beforeWord&&word.afterWord===last.afterWord&&peekAuthorityOriginalCurrentAid(owned.aid,o.player)===first.beforeWord,'PC stationary Ground/canonical before prefix differs')
@@ -8021,6 +8073,7 @@ export default class AuthorityOriginalSpellWorld {
       const ground=animationApply(attackSpatialPrepare,actual.spatial,[operations]) as PreparedSourceGroundOrder
       npcAppend(participants,ground)
       if(exit&&w.adapters.attack){
+        check(pair,'actual Native combat-exit presentation required')
         check(!this.#requestPlanningGround,'PC exit Ground finalization is nonreentrant')
         const claim={work:w,native:pair.native,draft,ground};this.#requestPlanningGround=claim
         try{bindAuthorityOriginalAttackRequestPlanningGroundRewind(pair.native,this,draft);if(w.newDeaths.length)bindAuthorityOriginalPcDeathPlanningGroundRewind(pair.native,this,draft)}finally{if(this.#requestPlanningGround===claim)this.#requestPlanningGround=null}
@@ -11432,7 +11485,9 @@ export default class AuthorityOriginalSpellWorld {
     check(this.#blood.length===0,'native blood state requires its defining checkpoint serialization')
     check(this.#damageCells.length===0,'active native damage animation checkpoint lifecycle is not implemented')
     assertAuthorityOriginalSourcePcFateCheckpointable(this.#scope().owned.modifiers)
-    check(this.#pcActions.length===0||!this.#sourceAttack&&this.#pcActions.every(row=>row.kind==='pc-turn'&&row.state.process===null),'PC action requires its defining checkpoint owner');check(this.#fidgets.length===0,'active original fidget goals need their versioned checkpoint payload')
+    check(this.#pcActions.length===0||!this.#sourceAttack&&this.#pcActions.every(row=>row.kind==='pc-turn'&&row.state.process===null),'PC action requires its defining checkpoint owner')
+    if(!this.#sourceAttack&&this.#pcCombatServer&&(this.#sourceCombat.pcCritterFlags!==0||this.#fidgets.length>0))this.#sourcePcCombatCheckpoint()
+    else check(this.#fidgets.length===0,'active original fidget goals need their versioned checkpoint payload')
     const row=this.#sourceAttack;if(!row)return
     const s=readAuthorityOriginalAttackPayloadStatus(row.payload);check(!s.active&&!s.pending,'active Source Attack is not yet a versioned checkpoint payload')
     check(readAuthorityOriginalAttackNativeActorState(row.native,row.actor).revision===0,'changed native Source actor words require their versioned checkpoint recipe')
@@ -11509,7 +11564,7 @@ export default class AuthorityOriginalSpellWorld {
     if(old){check(old.draft.deref()===draft&&old.phase==='preparing','another animation draft is outstanding');return old}
     if(npcSize(this.#npcMotions))this.#npcEnrollmentClosed=true
     const plan=beginOriginalAnimationScheduler(this.#animation),work:AnimationWork={bloodBefore:this.#blood,bloodAfter:this.#blood,newBlood:[],bloodStatesBefore:this.#bloodStates,bloodStatesAfter:this.#bloodStates,bloodMotions:[],activeBloodMotion:null,bloodFreed:new Set(),draft:new WeakRef(draft),plan,beforeRevision:this.#animationRevision,
-      portalsBefore:this.#portalRecords,portalsAfter:this.#portalRecords,damageBefore:this.#damageCells,damageAfter:this.#damageCells,newDamage:[],damageFreed:new Set(),projectileFreed:new Set(),projectileMotions:[],activeProjectileMotion:null,projectileStatesBefore:this.#projectileStates,projectileStatesAfter:this.#projectileStates,projectileDelayBefore:this.#projectileDefaultDelay,projectileDelayAfter:this.#projectileDefaultDelay,projectileSubmissions:[],npcAttackSubmissions:[],npcAttacksBefore:this.#npcAttackCells,npcAttacksAfter:this.#npcAttackCells,npcKnockdownBefore:this.#npcKnockdown,npcKnockdownAfter:this.#npcKnockdown,newNpcKnockdowns:[],npcDeathBefore:this.#npcDeath,npcDeathAfter:this.#npcDeath,newNpcDeaths:[],npcCorpse:null,deathsBefore:this.#deaths,deathsAfter:this.#deaths,newDeaths:[],deathBloodOrigin:null,stunsBefore:this.#stuns,stunsAfter:this.#stuns,newStuns:[],fidgetsBefore:this.#fidgets,fidgetsAfter:this.#fidgets,newFidgets:[],pcActionsBefore:this.#pcActions,pcActionsAfter:this.#pcActions,newPcActions:[],newPcActionPins:[],pcActionCaptures:null,portalCaptures:null,portalCaptureCells:[],combatBefore:this.#sourceCombat,combatAfter:this.#sourceCombat,npcMemoryBefore:this.#npcImpactMemory,npcMemoryAfter:this.#npcImpactMemory,npcReactionBefore:this.#npcReactions,npcReactionAfter:this.#npcReactions,npcExperienceBefore:this.#npcExperience,npcExperienceAfter:this.#npcExperience,before:plan.view(),beforeCells:plan.cells(),adapters:{spell:null,turn:null,attack:null,run:new NpcOwnerMap()},dirtyRuns:[],attackStaging:false,pcCorpse:null,pcDeathPresentation:animationFreeze([]),pcStunPresentation:animationFreeze([]),pcKnockdownPresentation:animationFreeze([]),pcStrikePresentation:animationFreeze([]),pcStrikeServices:null,pcCombatCommand:null,pcCombatCommandServices:null,pcCombatCommandPresentation:animationFreeze([]),pcCombatExit:null,pcCombatExitPresentation:animationFreeze([]),pcFidgetPresentation:animationFreeze([]),pcAttackPresentation:animationFreeze([]),attackPresentation:null,attackPhysical:null,externalBefore:this.#npcExternalOrder,externalAfter:this.#npcExternalOrder,accepted:false,phase:'preparing',receipt:null,appliedRevision:null,undoneRevision:null,budgetWork:null,budget:null}
+      portalsBefore:this.#portalRecords,portalsAfter:this.#portalRecords,damageBefore:this.#damageCells,damageAfter:this.#damageCells,newDamage:[],damageFreed:new Set(),projectileFreed:new Set(),projectileMotions:[],activeProjectileMotion:null,projectileStatesBefore:this.#projectileStates,projectileStatesAfter:this.#projectileStates,projectileDelayBefore:this.#projectileDefaultDelay,projectileDelayAfter:this.#projectileDefaultDelay,projectileSubmissions:[],npcAttackSubmissions:[],npcAttacksBefore:this.#npcAttackCells,npcAttacksAfter:this.#npcAttackCells,npcKnockdownBefore:this.#npcKnockdown,npcKnockdownAfter:this.#npcKnockdown,newNpcKnockdowns:[],npcDeathBefore:this.#npcDeath,npcDeathAfter:this.#npcDeath,newNpcDeaths:[],npcCorpse:null,deathsBefore:this.#deaths,deathsAfter:this.#deaths,newDeaths:[],deathBloodOrigin:null,stunsBefore:this.#stuns,stunsAfter:this.#stuns,newStuns:[],fidgetsBefore:this.#fidgets,fidgetsAfter:this.#fidgets,newFidgets:[],pcActionsBefore:this.#pcActions,pcActionsAfter:this.#pcActions,newPcActions:[],newPcActionPins:[],pcActionCaptures:null,portalCaptures:null,portalCaptureCells:[],combatBefore:this.#sourceCombat,combatAfter:this.#sourceCombat,npcMemoryBefore:this.#npcImpactMemory,npcMemoryAfter:this.#npcImpactMemory,npcReactionBefore:this.#npcReactions,npcReactionAfter:this.#npcReactions,npcExperienceBefore:this.#npcExperience,npcExperienceAfter:this.#npcExperience,before:plan.view(),beforeCells:plan.cells(),adapters:{spell:null,turn:null,attack:null,run:new NpcOwnerMap()},dirtyRuns:[],attackStaging:false,pcCorpse:null,pcDeathPresentation:animationFreeze([]),pcStunPresentation:animationFreeze([]),pcKnockdownPresentation:animationFreeze([]),pcStrikePresentation:animationFreeze([]),pcStrikeServices:null,pcCombatCommand:null,pcCombatCommandServices:null,pcFidgetServices:null,pcCombatCommandPresentation:animationFreeze([]),pcCombatExit:null,pcCombatExitPresentation:animationFreeze([]),pcFidgetPresentation:animationFreeze([]),pcAttackPresentation:animationFreeze([]),attackPresentation:null,attackPhysical:null,externalBefore:this.#npcExternalOrder,externalAfter:this.#npcExternalOrder,accepted:false,phase:'preparing',receipt:null,appliedRevision:null,undoneRevision:null,budgetWork:null,budget:null}
     this.#animationWork=work;const weak=new WeakRef(this)
     const abandon=()=>{const self=weak.deref();if(self&&self.#animationWork===work&&work.phase==='preparing'){plan.discard();if(work.budgetWork)budgetDiscard.call(self.#npcPlanningBudget!,work.budgetWork);work.phase='discarded';if(self.#projectileRegistration?.work===work)self.#projectileRegistration=null;work.projectileSubmissions.length=0;self.#releaseNpcAttackSubmissions(work);self.#releaseDamageAllocations(work,false);self.#releaseNewFidgets(work,false);self.#releaseNewBlood(work,false);self.#releasePcStuns(work,false);self.#releaseNpcDeaths(work,false);self.#releaseNpcKnockdowns(work,false);self.#releaseDeaths(work,false);self.#releasePcActions(work,false);work.adapters.spell=null;work.adapters.turn=null;work.adapters.attack=null;work.attackPresentation=null;work.pcDeathPresentation=animationFreeze([]);work.pcStunPresentation=animationFreeze([]);work.pcFidgetPresentation=animationFreeze([]);work.pcAttackPresentation=animationFreeze([]);npcClear(work.adapters.run);self.#animationWork=null}}
     try{draft.enlist({rollbackBarrier:true,apply(){check(work.phase!=='preparing','common animation draft was not finalized')},rollback:abandon,discard:abandon})}
@@ -11903,7 +11958,7 @@ export default class AuthorityOriginalSpellWorld {
       animationApply(attackNativeMetadata,this,[native])
     }else{
       this.#assertAttackCheckpointIdle()
-      check(this.#sourceCombat.pcCritterFlags===0&&this.#sourceCombat.musicActive===0,'Source combat state checkpoint lifecycle is not implemented')
+      check((this.#pcCombatServer||this.#sourceCombat.pcCritterFlags===0)&&this.#sourceCombat.musicActive===0,'Source combat state checkpoint lifecycle is not implemented')
     }
     const {core,cells}=this.#animationCommitted(),snapshot=native||npcSize(this.#npcRuns)?checkpointOriginalAnimationScheduler(core):snapshotOriginalAnimationScheduler(core)
     return animationFreeze({snapshot,cells,subject:(parent:OriginalNotificationReference)=>{this.#animationOwner('spell',casting,grant);return this.#animationSubject(parent)}})
@@ -12072,7 +12127,7 @@ export default class AuthorityOriginalSpellWorld {
     this.#animationOwner('turn',owner,grant)
     return animationFreeze(this.#animationRegistrations.has(generation)?this.#animationRegistrationReading(generation,expected,phase,draft):this.#animationRestoreReading(generation,expected,phase))
   }
-  #prepareAnimationRestore(value:unknown,generation:AuthorityOriginalSourceRestoreGeneration,budgetImage?:unknown,externalAfter:readonly AuthorityOriginalNpcRunQueue[]=animationFreeze([]),pcTurns:readonly OriginalSourcePcTurnCheckpoint[]=animationFreeze([])):PreparedAuthorityOriginalSourceBinding {
+  #prepareAnimationRestore(value:unknown,generation:AuthorityOriginalSourceRestoreGeneration,budgetImage?:unknown,externalAfter:readonly AuthorityOriginalNpcRunQueue[]=animationFreeze([]),pcTurns:readonly OriginalSourcePcTurnCheckpoint[]=animationFreeze([]),pcFidgets:readonly OriginalSourcePcFidgetCheckpoint[]=animationFreeze([])):PreparedAuthorityOriginalSourceBinding {
     const core=this.#animation;check(core&&!this.#animationWork&&!this.#animationRestore,'quiescent common animation restore required')
     const native=this.#nativeAttackRestore,continuation=Boolean(native&&native.generation===generation)||this.#npcMovementMode==='cohort'||npcSize(this.#npcRuns)>0,
       before=continuation?checkpointOriginalAnimationScheduler(core):snapshotOriginalAnimationScheduler(core),beforeCells=readOriginalAnimationSchedulerCells(core),
@@ -12098,7 +12153,7 @@ export default class AuthorityOriginalSpellWorld {
           c.lane==='blood'&&native.bloodOwner===this.#bloodServices().owner&&native.bloodRestore&&native.image.blood.some(row=>row.cell?.slot===c.slot&&row.cell.subject===c.subject&&row.cell.generation===c.generation&&row.cell.allocationSerial===c.allocationSerial)||
           c.lane==='turn'&&this.#actorAnimation&&this.#actorRotationEnrollments.get(c.subject)?.kind==='native-impact'||
           c.lane==='spell'&&this.#casting&&c.subject===this.#options!.player.sourcePath):
-        c.lane==='pc-turn'?this.#pcMotion&&pcTurns.some(row=>row.cell.subject===c.subject&&row.cell.slot===c.slot&&row.cell.generation===c.generation&&row.cell.allocationSerial===c.allocationSerial):c.lane==='spell'?this.#casting:c.lane==='turn'?this.#actorAnimation:c.lane==='run'?this.#runForSubject(c.subject):null,'saved animation lane/subject has no genuine owner')}
+        c.lane==='fidget'?this.#pcMotion&&this.#pcCombatServer&&pcFidgets.some(row=>row.cell.subject===c.subject&&row.cell.slot===c.slot&&row.cell.generation===c.generation&&row.cell.allocationSerial===c.allocationSerial):c.lane==='pc-turn'?this.#pcMotion&&pcTurns.some(row=>row.cell.subject===c.subject&&row.cell.slot===c.slot&&row.cell.generation===c.generation&&row.cell.allocationSerial===c.allocationSerial):c.lane==='spell'?this.#casting:c.lane==='turn'?this.#actorAnimation:c.lane==='run'?this.#runForSubject(c.subject):null,'saved animation lane/subject has no genuine owner')}
       check(this.#nextAnimationEpoch<Number.MAX_SAFE_INTEGER,'animation lifetime exhausted')
       const r:AnimationRestore={generation,receipt,budget,before,beforeCells,after:animationFreeze(v) as OriginalAnimationSchedulerCheckpoint,beforeEpoch:this.#animationEpoch,afterEpoch:this.#nextAnimationEpoch++,externalBefore:this.#npcExternalOrder,externalAfter,phase:'prepared'}
       this.#animationRestore=r;const weak=new WeakRef(this)
@@ -13193,15 +13248,38 @@ export default class AuthorityOriginalSpellWorld {
       const {slot,generation,allocationSerial,lane,subject}=row.common
       return {cell:{slot,generation,allocationSerial,lane,subject},state:row.state,initialData:row.data,notifications:row.notifications}
     }),saved=readOriginalSourcePcTurns(rows)
-    assertOriginalSourcePcTurnsScheduler(saved,readOriginalAnimationSchedulerView(core),o.player.sourcePath);return saved
+    assertOriginalSourcePcTurnsScheduler(saved,readOriginalAnimationSchedulerView(core),o.player.sourcePath,!!this.#pcCombatServer);return saved
+  }
+  #sourcePcCombatCheckpoint():OriginalSourcePcCombatCheckpoint {
+    const {options:o,owned}=this.#scope(),core=this.#animation
+    check(!this.#sourceAttack&&this.#pcCombatServer&&core,'actual standalone PC combat snapshot required')
+    const aid=readAuthorityOriginalSourcePcStationaryAid(owned.aid,this),cells=readOriginalAnimationSchedulerCells(core),view=readOriginalAnimationSchedulerView(core)
+    check(JSON.stringify({...this.#sourceCombat,pcCritterFlags:0})===JSON.stringify(createOriginalSourceCombatState()),'standalone combat snapshot cannot drop other Source state')
+    const fidgets=this.#fidgets.map(f=>{
+      check(f.actor.deref()===o.player,'standalone PC checkpoint cannot adopt another idle actor');this.#assertFidget(f,cells)
+      const {slot,generation,allocationSerial,lane,subject}=f.common
+      return {cell:{slot,generation,allocationSerial,lane,subject},state:f.state,initialData:f.data,notifications:f.notifications,initialDueNative:f.dueNative}
+    }),fidget=aid.fidgetKey?fidgets.find((_,i)=>this.#fidgets[i]!.common.key===aid.fidgetKey)?.cell:null
+    check(!aid.fidgetKey||fidget,'PC idle word has no actual common payload')
+    const saved=readOriginalSourcePcCombatCheckpoint({version:1,flags:this.#sourceCombat.pcCritterFlags,aid:{word:aid.word,revision:aid.revision,fidget:fidget??null},fidgets})
+    assertOriginalSourcePcCombatScheduler(saved,view,o.player.sourcePath);return saved
+  }
+  sourcePcStationaryRestore(owner:AuthorityOriginalCurrentAid|AuthorityOriginalPcMotion,generation:AuthorityOriginalSourceRestoreGeneration) {
+    const r=this.#pcStationaryRestore,{options:o,owned}=this.#scope(),common=this.#animationRestore
+    check(r&&r.work.generation===generation&&this.#preparing===r.work.token&&common?.generation===generation&&(owner===owned.aid||owner===this.#pcMotion)&&!this.#sourceAttack,'actual preparing standalone PC restore required')
+    readAuthorityOriginalSourceRestore(generation,this.#animationOwners(),'before');this.#pcCombatOwners()
+    const s=r.image.stance,fidget=s.aid.fidget?common.receipt.cells.find(c=>c.lane==='fidget'&&c.subject===o.player.sourcePath&&c.slot===s.aid.fidget!.slot&&c.generation===s.aid.fidget!.generation&&c.allocationSerial===s.aid.fidget!.allocationSerial):null
+    check(!s.aid.fidget||fidget,'PC restore word lost its actual common allocation')
+    ;(s.flags?readOriginalPcCombatStandArt:readOriginalPcUnarmedStandArt)(this.#pcMotionContent!,s.aid.word)
+    return animationFreeze({actor:o.player,content:this.#pcMotionContent!,word:s.aid.word,revision:s.aid.revision,fidgetKey:fidget?.key??null,motion:r.image.motion})
   }
   /** Rebuild pins ONLY from the actual outer Source generation. The saved
    * numeric self does not choose or construct a player allocation. */
-  #prepareSourcePcTurnBinding(generation:AuthorityOriginalSourceRestoreGeneration,rows:readonly OriginalSourcePcTurnCheckpoint[],restoring:boolean):PreparedAuthorityOriginalSourceBinding {
+  #prepareSourcePcTurnBinding(generation:AuthorityOriginalSourceRestoreGeneration,rows:readonly OriginalSourcePcTurnCheckpoint[],restoring:boolean,withCombatIdle=false):PreparedAuthorityOriginalSourceBinding {
     const {options:o}=this.#scope(),before=this.#pcActions,expected=this.#animationOwners(),source=readAuthorityOriginalSourceRestore(generation,expected,'before')
     check(!this.#sourceAttack&&this.#pcMotion&&this.#animation&&(!restoring||this.#animationRestore?.generation===generation),'actual standalone PC turn generation required')
     const view=restoring?this.#animationRestore!.receipt.view:readOriginalAnimationSchedulerView(this.#animation),cells=restoring?this.#animationRestore!.receipt.cells:readOriginalAnimationSchedulerCells(this.#animation)
-    assertOriginalSourcePcTurnsScheduler(rows,view,o.player.sourcePath)
+    assertOriginalSourcePcTurnsScheduler(rows,view,o.player.sourcePath,withCombatIdle)
     const beforeCells=restoring?this.#animationRestore!.beforeCells:readOriginalAnimationSchedulerCells(this.#animation)
     for(const row of before)this.#assertPcAction(row,beforeCells)
     const candidates=readAuthorityRuntimeReferenceCandidate(source.allocations,o.references,o.manager,source.registry),member=candidates.find(row=>row.actor===o.player)
@@ -13242,9 +13320,57 @@ export default class AuthorityOriginalSpellWorld {
       discard:()=>{if(phase==='closed'||phase==='published'||phase==='undone')return;check(phase!=='applied','undo PC turns before release');releaseFresh();phase='closed'},
     })
   }
+  #prepareSourcePcCombatBinding(generation:AuthorityOriginalSourceRestoreGeneration,saved:OriginalSourcePcCombatCheckpoint,restoring:boolean):PreparedAuthorityOriginalSourceBinding {
+    const {options:o}=this.#scope(),before=this.#fidgets,beforeCombat=this.#sourceCombat,expected=this.#animationOwners(),source=readAuthorityOriginalSourceRestore(generation,expected,'before')
+    check(!this.#sourceAttack&&this.#pcMotion&&this.#animation&&(!restoring||this.#animationRestore?.generation===generation),'actual standalone PC combat generation required')
+    const view=restoring?this.#animationRestore!.receipt.view:readOriginalAnimationSchedulerView(this.#animation),cells=restoring?this.#animationRestore!.receipt.cells:readOriginalAnimationSchedulerCells(this.#animation),beforeCells=restoring?this.#animationRestore!.beforeCells:cells
+    assertOriginalSourcePcCombatScheduler(saved,view,o.player.sourcePath)
+    for(const row of before){check(row.actor.deref()===o.player,'PC combat cannot rebind another idle actor');this.#assertFidget(row,beforeCells)}
+    const candidates=readAuthorityRuntimeReferenceCandidate(source.allocations,o.references,o.manager,source.registry),member=candidates.find(row=>row.actor===o.player)
+    check(member?.row.active,'actual restored PC Reference candidate required')
+    for(const row of saved.fidgets)check(member.row.handle.low===row.initialData.self.low&&member.row.handle.high===row.initialData.self.high,'saved idle differs from actual PC Reference candidate')
+    const lease=animationApply(projectileAllocationLease,o.manager,[o.player])as ReturnType<Manager['captureEntityAllocation']>,afterCombat=animationFreeze({...beforeCombat,pcCritterFlags:saved.flags})
+    let after:readonly FidgetCell[]|null=null,phase:'prepared'|'applied'|'undone'|'published'|'closed'='prepared'
+    const fresh:EntityPlanningAllocationStamp[]=[],releaseFresh=()=>{for(const stamp of fresh)disposeManagerPlanningAllocation(o.manager,stamp);fresh.length=0},
+      prefix=(where:AuthorityOriginalSourceRestorePhase)=>{
+        check(this.#scope().options===o&&!this.#sourceAttack,'PC combat Source owner changed');this.#pcCombatOwners()
+        readAuthorityOriginalSourceRestore(generation,expected,where)
+        check(this.#fidgets===(phase==='applied'||phase==='published'?after:before)&&this.#sourceCombat===(phase==='applied'||phase==='published'?afterCombat:beforeCombat),'PC combat restore prefix changed')
+      }
+    return animationFreeze({
+      preflightApply:()=>{check(phase==='prepared','PC combat restore apply replay');prefix('before')},
+      apply:()=>{
+        check(phase==='prepared','PC combat restore apply replay');prefix('installed')
+        try{
+          const restored=saved.fidgets.map(f=>{
+            const cell=cells.find(c=>c.lane==='fidget'&&c.subject===o.player.sourcePath&&c.slot===f.cell.slot&&c.generation===f.cell.generation&&c.allocationSerial===f.cell.allocationSerial)
+            check(cell&&animationApply(animationReferenceResolve,o.references,[f.initialData.self])?.entity===o.player,'installed PC idle allocation missing')
+            const notifications:OriginalNotificationWrites[]=[]
+            for(let i=2;i<=10;i+=2)npcAppend(notifications,animationApply(fidgetCapture,o.references,[animationFreeze({low:f.initialData.knownWords[i]!,high:f.initialData.knownWords[i+1]!})]))
+            check(JSON.stringify(notifications)===JSON.stringify(f.notifications),'PC idle notifications differ from actual restored References')
+            const stamp=captureManagerPlanningAllocationFromLease(o.manager,o.player as unknown as Entity,o.manager.entities,lease);npcAppend(fresh,stamp)
+            return animationFreeze({common:cell,data:f.initialData,state:f.state,notifications:f.notifications,actor:new WeakRef(o.player),actorId:o.player.sourcePath,stamp,dueNative:f.initialDueNative})
+          })
+          for(const f of restored)this.#assertFidget(f,cells)
+          after=animationFreeze(restored);this.#fidgets=after;this.#sourceCombat=afterCombat;phase='applied'
+        }catch(error){releaseFresh();throw error}
+      },
+      preflightRollback:()=>{check(phase==='prepared'||phase==='applied','PC combat restore undo replay');if(phase==='applied')prefix('installed')},
+      rollback:()=>{check(phase==='prepared'||phase==='applied','PC combat restore undo replay');if(phase==='applied'){prefix('installed');this.#fidgets=before;this.#sourceCombat=beforeCombat}releaseFresh();phase='undone'},
+      rollbackComplete:()=>{check(phase==='undone','PC combat outer undo required');prefix('rollback-complete');phase='closed'},
+      publish:()=>{check(phase==='applied','PC combat publication before installation');prefix('publication');for(const f of before)this.#disposeActorPlanningAllocation(f);fresh.length=0;phase='published'},
+      discard:()=>{if(phase==='closed'||phase==='published'||phase==='undone')return;check(phase!=='applied','undo PC combat before release');releaseFresh();phase='closed'},
+    })
+  }
+  #prepareSourcePcStationaryBinding(generation:AuthorityOriginalSourceRestoreGeneration,turns:readonly OriginalSourcePcTurnCheckpoint[],restoring:boolean,stance?:OriginalSourcePcCombatCheckpoint):PreparedAuthorityOriginalSourceBinding {
+    const turn=this.#prepareSourcePcTurnBinding(generation,turns,restoring,!!stance)
+    try{return stance?npcBindingGroup([turn,this.#prepareSourcePcCombatBinding(generation,stance,restoring)])!:turn}
+    catch(error){turn.discard();throw error}
+  }
   #pcCheckpointSnapshot(owned:Owned):OriginalPcMotionWorldCheckpoint|null {
     if(!this.#scope().options.pcMotion)return null
     check(this.#pcMotion&&this.#pcMotionInputs&&!this.#loadingPcMotion,'runtime motion content must be fully loaded before checkpoint')
+    if(!this.#sourceAttack&&this.#pcCombatServer)return animationFreeze({version:3,turns:this.#sourcePcTurns(),stance:this.#sourcePcCombatCheckpoint(),motion:snapshotMotion(this.#pcMotion)})
     const currentAid=snapshotPcAid(owned.aid),motion=snapshotMotion(this.#pcMotion)
     check(peekAuthorityOriginalCurrentAid(owned.aid,this.#scope().options.player)===currentAid.currentAid,'PC motion checkpoint word changed during read')
     const turns=this.#sourcePcTurns()
@@ -13380,7 +13506,7 @@ export default class AuthorityOriginalSpellWorld {
         check(context.pcLocation&&context.pcLocation.length===2&&context.pcLocation.every(value=>Number.isSafeInteger(value)&&value>=0&&value<=0x7fffffff)&&motion.mapId===o.map.id&&motion.location[0]===context.pcLocation[0]&&motion.location[1]===context.pcLocation[1],'native PC checkpoint differs from restored location')
         work.nativeActor=prepareAuthorityOriginalAttackNativeRestore(native.native,work.generation,actual.image,native.placement,native.motionContent)
       }
-      else if(this.#animation){work.animation=this.#prepareAnimationRestore(context.animationSnapshot,work.generation,budgetImage,animationFreeze(externalAfter),pc?.turns);if(pc)work.pcTurns=this.#prepareSourcePcTurnBinding(work.generation,pc.turns??[],true)}
+      else if(this.#animation){work.animation=this.#prepareAnimationRestore(context.animationSnapshot,work.generation,budgetImage,animationFreeze(externalAfter),pc?.turns,pc?.version===3?pc.stance.fidgets:undefined);if(pc)work.pcTurns=this.#prepareSourcePcStationaryBinding(work.generation,pc.turns??[],true,pc.version===3?pc.stance:undefined)}
       else check(context.animationSnapshot==null,'unbound world refuses common animation image')
       for(let i=0;i<saved.length;i++){const value=saved[i]!;if(value.row.run){const queue=prepareAuthorityOriginalNpcRunSharedRestore(value.row.run.queue,value.run,work.generation,this.#animationOwners());let reservation:typeof routes[number]|undefined;for(let j=0;j<routes.length;j++)if(routes[j]!.row===value.row)reservation=routes[j];check(reservation?.receipt,'actual Route reservation missing');npcAppend(npcRuns,this.#npcRunRestoreBinding(reservation.receipt,queue));reservation.receipt=null}}
       work.npcRun=npcBindingGroup(npcRuns)
@@ -13388,8 +13514,9 @@ export default class AuthorityOriginalSpellWorld {
       if(this.#actorAnimation)work.actorAnimation=this.#animation?prepareAuthorityOriginalActorAnimationSharedRestore(this.#actorAnimation,context.actorAnimationSnapshot,work.generation,this.#animationOwners()):this.#actorAnimation.prepareRestore(context.actorAnimationSnapshot,work.generation,this.#animationOwners(),goals)
       work.casting=prepareCasting(context.casting,context.castingSnapshot,context.runs,work.generation)
       work.actorAnimation=this.#prepareActorAnimationBinding(work.generation,o.target,context.actorAnimationSnapshot,goals,context.ownershipFlags,'restore',work.actorAnimation??undefined)
+      if(pc?.version===3)this.#pcStationaryRestore={work,image:pc}
       work.words=prepareAuthorityOriginalOverlayWordRestore(owned.pool,image,work.generation,context.restoredEpoch,context.pcCorpse?{...context.pcCorpse,world:this}:undefined,context.npcCorpse?{...context.npcCorpse,world:this}:undefined,context.npcDestruction?{...context.npcDestruction,world:this}:undefined)
-      if(pc){work.motion=prepareMotionRestore(this.#pcMotion!,work.generation,o.target,pc.motion,pc.currentAid);work.inputs=prepareInputRestore(this.#pcMotionInputs!,work.generation,o.target)}
+      if(pc){work.motion=prepareMotionRestore(this.#pcMotion!,work.generation,o.target,pc.motion,pc.version===3?undefined:pc.currentAid,undefined,pc.version===3?this:undefined);work.inputs=prepareInputRestore(this.#pcMotionInputs!,work.generation,o.target)}
       else if(native){work.motion=prepareAuthorityOriginalNativePcMotionRestore(this.#pcMotion!,this,work.generation);work.inputs=prepareInputRestore(this.#pcMotionInputs!,work.generation,o.target)}
       // All logical Queue candidates exist before the shared Input reservations.
       const inputOwners=new Set<AuthorityOriginalNpcMotionInputs>()
@@ -13399,7 +13526,7 @@ export default class AuthorityOriginalSpellWorld {
       }
       work.npcMotion=npcBindingGroup(npcMotions)
       for(let i=0;i<saved.length;i++){const inputs=saved[i]!.row.inputs;if(!inputOwners.has(inputs)){inputOwners.add(inputs);npcAppend(npcInputs,prepareNpcInputRestore.call(inputs,work.generation,o.target,context.ownershipFlags,context.equipmentFlags,context.agendaFlags))}}
-      work.npcInputs=npcBindingGroup(npcInputs);work.binding=owned.backend.prepareRestoreBinding(work.generation,pc?.currentAid,undefined,native?this:undefined)
+      work.npcInputs=npcBindingGroup(npcInputs);work.binding=owned.backend.prepareRestoreBinding(work.generation,pc&&pc.version!==3?pc.currentAid:undefined,undefined,native?this:undefined,undefined,undefined,pc?.version===3?this:undefined)
       check(this.#preparing===token&&!this.#restore&&this.#options===o&&this.#owned===owned&&this.#npcMotions===root,'source world changed during preparation');work.runs=context.runs;this.#restore=work
       return pc||native||saved.length||work.actorAnimation?this.#receipt(work,['binding','words','runs','casting'],['generation',...(work.animation?['animation'] as const:[]),...(pc||native?['inputs','motion'] as const:[]),...(native?['nativeCombat','nativeActor'] as const:[]),...(work.pcTurns?['pcTurns'] as const:[]),...(saved.length?['npcInputs','npcMotion'] as const:[]),...(work.npcRun?['npcRun'] as const:[]),...(work.actorAnimation?['actorAnimation'] as const:[])]):this.#receipt(work,['generation',...(work.animation?['animation'] as const:[]),'binding','words','runs','casting'])
     }catch(error){
@@ -13408,7 +13535,7 @@ export default class AuthorityOriginalSpellWorld {
       for(let i=routes.length-1;i>=0;i--)npcAppend(cleanup,routes[i]!.receipt)
       for(let i=0;i<cleanup.length;i++)try{cleanup[i]?.discard()}catch(failure){failures.push(failure)}
       this.#release(work);if(failures.length>1)throw new AggregateError(failures,'Source movement restore preparation cleanup failed');throw error
-    }finally{if(this.#preparing===token)this.#preparing=null}
+    }finally{if(this.#pcStationaryRestore?.work===work)this.#pcStationaryRestore=null;if(this.#preparing===token)this.#preparing=null}
   }
   #normalPrefix(cap:AuthorityOriginalSourceRegistrationPrefix):NormalRegistrationPrefix {
     const w=this.#normalRegistration;check(w&&w.cap===cap&&this.#options===w.options&&this.#owned===w.owned&&this.#npcMotions===w.root,'normal registration prefix is foreign or expired');return w
@@ -13689,6 +13816,7 @@ export default class AuthorityOriginalSpellWorld {
     const work:Restore={token,generation:null,animation:null,binding:null,inputs:null,motion:null,npcInputs:null,npcMotion:null,npcRun:reservedRun,actorAnimation:null,words:null,runs:null,casting:null,phase:'prepared',tail:0,started:new Set(),applied:new Set(),last:'words'}
     try{
       check(context&&context.references&&context.registry&&context.registration,'genuine prepared registry context required');const {options:o,owned}=this.#scope();owned.backend.validate()
+      const pcStance=!this.#sourceAttack&&this.#pcCombatServer&&(this.#sourceCombat.pcCritterFlags!==0||this.#fidgets.length>0)?this.#sourcePcCombatCheckpoint():undefined
       work.generation=prepareAuthorityOriginalSourceRegistration({manager:o.manager,map:o.map,player:o.player,target:o.target,resources:o.resources,references:o.references,allocations:context.references.allocations,registry:context.registry,registration:context.registration,scripts:o.scripts})
       if(this.#animation)animationApply(animationWeakSet,this.#animationRegistrations,[work.generation,this.#captureAnimationRegistration(context.draft)])
       for(let i=0;i<runChildren.length;i++)runChildren[i]!.bindGeneration(work.generation,o.target)
@@ -13704,7 +13832,7 @@ export default class AuthorityOriginalSpellWorld {
       if(context.npcCorpse){check(!context.pcCorpse,'one actual corpse registration frame required');work.corpseLifecycle=(require('./AuthorityOriginalNpcCorpse') as typeof import('./AuthorityOriginalNpcCorpse')).readAuthorityNpcCorpseOverlayLifecycle(context.npcCorpse,owned.pool,this,context.draft!)}
       check(this.#preparing===token&&!this.#restore&&this.#options===o&&this.#owned===owned&&this.#npcMotions===root,'source world changed during registry preparation');this.#restore=work
       work.nativeRegistry=this.#prepareNativeRegistration(work)
-       if(!this.#sourceAttack&&this.#pcActions.length)work.pcTurns=this.#prepareSourcePcTurnBinding(work.generation,this.#sourcePcTurns(),false)
+       if(!this.#sourceAttack&&(this.#pcActions.length||pcStance))work.pcTurns=this.#prepareSourcePcStationaryBinding(work.generation,this.#sourcePcTurns(),false,pcStance)
       return o.pcMotion||rows.length||work.actorAnimation||work.nativeRegistry?this.#receipt(work,['binding','words'],['generation',...(work.nativeRegistry?['nativeRegistry'] as const:[]),...(work.pcTurns?['pcTurns'] as const:[]),...(o.pcMotion?['inputs','motion'] as const:[]),...(rows.length?['npcInputs','npcMotion'] as const:[]),...(work.npcRun?['npcRun'] as const:[]),...(work.actorAnimation?['actorAnimation'] as const:[])]):this.#receipt(work,['generation','binding','words'])
     }catch(error){
       const failures:unknown[]=[error],cleanup:({discard():void}|null|undefined)[]=[work.binding,work.words,work.actorAnimation,work.npcRun,work.npcInputs,work.npcMotion,work.inputs,work.motion,work.pcTurns,work.nativeRegistry,work.animation,work.generation]
@@ -13722,6 +13850,7 @@ export default class AuthorityOriginalSpellWorld {
     prefixWork.work=work
     try{
       check(context&&context.references&&context.registry&&context.registration,'genuine prepared registry context required');const {options:o,owned}=this.#scope();owned.backend.validate()
+      const pcStance=!this.#sourceAttack&&this.#pcCombatServer&&(this.#sourceCombat.pcCritterFlags!==0||this.#fidgets.length>0)?this.#sourcePcCombatCheckpoint():undefined
       work.generation=prepareAuthorityOriginalSourceRegistration({manager:o.manager,map:o.map,player:o.player,target:o.target,resources:o.resources,references:o.references,allocations:context.references.allocations,registry:context.registry,registration:context.registration,scripts:o.scripts},{world:this,prefix})
       if(this.#animation)animationApply(animationWeakSet,this.#animationRegistrations,[work.generation,this.#captureAnimationRegistration(context.draft)])
       for(let i=0;i<runChildren.length;i++)runChildren[i]!.bindGeneration(work.generation,o.target)
@@ -13735,7 +13864,7 @@ export default class AuthorityOriginalSpellWorld {
       work.words=owned.pool.prepareCurrentWordRegistration(work.generation);work.binding=owned.backend.prepareRestoreBinding(work.generation,undefined,this.#projectileRegistration?{world:this,grant:this.#projectileRegistration.cap,draft:this.#projectileRegistration.draft}:undefined)
       check(this.#preparing===token&&!this.#restore&&this.#options===o&&this.#owned===owned&&this.#npcMotions===root,'source world changed during registry preparation');this.#restore=work
       work.nativeRegistry=this.#prepareNativeRegistration(work)
-       if(!this.#sourceAttack&&this.#pcActions.length)work.pcTurns=this.#prepareSourcePcTurnBinding(work.generation,this.#sourcePcTurns(),false)
+       if(!this.#sourceAttack&&(this.#pcActions.length||pcStance))work.pcTurns=this.#prepareSourcePcStationaryBinding(work.generation,this.#sourcePcTurns(),false,pcStance)
       return o.pcMotion||rows.length||work.actorAnimation||work.nativeRegistry?this.#receipt(work,['binding','words'],['generation',...(work.nativeRegistry?['nativeRegistry'] as const:[]),...(work.pcTurns?['pcTurns'] as const:[]),...(o.pcMotion?['inputs','motion'] as const:[]),...(rows.length?['npcInputs','npcMotion'] as const:[]),...(work.npcRun?['npcRun'] as const:[]),...(work.actorAnimation?['actorAnimation'] as const:[])]):this.#receipt(work,['generation','binding','words'])
     }catch(error){
       const failures:unknown[]=[error],cleanup:({discard():void}|null|undefined)[]=[work.binding,work.words,work.actorAnimation,work.npcRun,work.npcInputs,work.npcMotion,work.inputs,work.motion,work.pcTurns,work.nativeRegistry,work.animation,work.generation]
@@ -13877,7 +14006,7 @@ export default class AuthorityOriginalSpellWorld {
     this.#npcMotions=new NpcOwnerMap();this.#npcRuns=new NpcOwnerMap();this.#npcExternalOrder=animationFreeze([]);this.#npcSnapshotBudget=null;this.#npcEnrollmentClosed=true
     this.#casting=null;this.#npcRouteSourceServer=null;this.#npcRouteSourceProof=null
     if(this.#animation)disposeOriginalAnimationScheduler(this.#animation);if(this.#npcPlanningBudget)budgetDispose.call(this.#npcPlanningBudget);this.#npcPlanningBudget=null
-    this.#animation=null;this.#castingAnimationGrant=null;this.#actorAnimationGrant=null;this.#pcCombatExitRewinds=new WeakMap();this.#pcCombatModeAvailable=false;this.#pcCombatCommandReservation=null;this.#pcCombatCommandInvocation=null;this.#pcCombatCommandAidClaim=null
+    this.#animation=null;this.#castingAnimationGrant=null;this.#actorAnimationGrant=null;this.#pcCombatExitRewinds=new WeakMap();this.#pcCombatModeAvailable=false;this.#pcCombatServer=null;this.#pcCombatServerOwners=null;this.#pcCombatCommandReservation=null;this.#pcCombatCommandInvocation=null;this.#pcCombatCommandAidClaim=null
     if(this.#pcMotion)disposeMotion(this.#pcMotion);this.#pcMotion=null;this.#pcMotionInputs?.dispose();this.#pcMotionInputs=null
     const owned=this.#owned,pcMotionContent=this.#pcMotionContent;this.#owned=null;this.#options=null;this.#pcMotionContent=null;this.#loadingPcMotion=null
     this.#pcMotionReader?.dispose();this.#pcMotionReader=null;pcMotionContent?.dispose();owned?.backend.dispose();owned?.pool.clear();owned?.modifiers.dispose();owned?.aid.dispose()
@@ -14485,6 +14614,14 @@ export function readAuthorityOriginalSourcePcUnarmedAttackParameters(world:Autho
 const pcCombatCommandSet=AuthorityOriginalSpellWorld.prototype.setPcCombatMode,pcCombatModeStatus=AuthorityOriginalSpellWorld.prototype.pcCombatModeStatus,
   pcCombatCommandAidClaim=AuthorityOriginalSpellWorld.prototype.sourcePcCombatCommandAidClaim,pcCombatCommandBinding=AuthorityOriginalSpellWorld.prototype.assertPcCombatCommandBinding,
   pcCombatCommandServices=AuthorityOriginalSpellWorld.prototype.assertPcCombatCommandServices
+const sourcePcStationaryRestore=AuthorityOriginalSpellWorld.prototype.sourcePcStationaryRestore
+export function readAuthorityOriginalSourcePcStationaryRestore(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld["sourcePcStationaryRestore"]>):ReturnType<AuthorityOriginalSpellWorld["sourcePcStationaryRestore"]>{return animationApply(sourcePcStationaryRestore,world,args)}
+const pcCombatServerBind=AuthorityOriginalSpellWorld.prototype.bindPcCombatServer,pcCombatCommandMotion=AuthorityOriginalSpellWorld.prototype.pcCombatCommandMotion,pcFidgetServices=AuthorityOriginalSpellWorld.prototype.assertPcFidgetServices
+const pcCombatInputOwners=AuthorityOriginalSpellWorld.prototype.pcCombatInputOwners
+export function readAuthorityOriginalPcCombatInputOwners(world:AuthorityOriginalSpellWorld):ReturnType<AuthorityOriginalSpellWorld['pcCombatInputOwners']>{return animationApply(pcCombatInputOwners,world,[])}
+export function bindAuthorityOriginalPcCombatServer(world:AuthorityOriginalSpellWorld,server:AuthorityServer):void{animationApply(pcCombatServerBind,world,[server])}
+export function readAuthorityOriginalPcCombatCommandMotion(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['pcCombatCommandMotion']>):ReturnType<AuthorityOriginalSpellWorld['pcCombatCommandMotion']>{return animationApply(pcCombatCommandMotion,world,args)}
+export function assertAuthorityOriginalPcFidgetServices(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['assertPcFidgetServices']>):void{animationApply(pcFidgetServices,world,args)}
 export function setAuthorityOriginalPcCombatMode(world:AuthorityOriginalSpellWorld,parent:AuthorityEntity,enabled:boolean,draft:ScriptTransactionDraft):boolean{return animationApply(pcCombatCommandSet,world,[parent,enabled,draft])}
 export function readAuthorityOriginalPcCombatMode(world:AuthorityOriginalSpellWorld,parent:AuthorityEntity,draft?:ScriptTransactionDraft):ReturnType<AuthorityOriginalSpellWorld['pcCombatModeStatus']>{return animationApply(pcCombatModeStatus,world,[parent,draft])}
 export function readAuthorityOriginalPcCombatCommandAidClaim(world:AuthorityOriginalSpellWorld,owner:AuthorityOriginalCurrentAid,token:object,draft:ScriptTransactionDraft):ReturnType<AuthorityOriginalSpellWorld['sourcePcCombatCommandAidClaim']>{return animationApply(pcCombatCommandAidClaim,world,[owner,token,draft])}
@@ -14689,7 +14826,7 @@ export function readAuthorityOriginalPcDeathHandoffClaim(world:AuthorityOriginal
 const sourcePlayerInterrupt=AuthorityOriginalSpellWorld.prototype.prepareSourceDialoguePlayerInterruption,sourcePlayerTurn=AuthorityOriginalSpellWorld.prototype.requestSourceDialoguePlayerTurn
 const sourceWalkingClaim=AuthorityOriginalSpellWorld.prototype.sourceDialogueWalkingClaim
 const sourceDialogueMotionOwners=AuthorityOriginalSpellWorld.prototype.sourceDialoguePcMotionOwners
-export function readAuthoritySourceDialoguePcMotionOwners(world:AuthorityOriginalSpellWorld,owner:AuthorityOriginalPcMotion):ReturnType<AuthorityOriginalSpellWorld['sourceDialoguePcMotionOwners']>{return animationApply(sourceDialogueMotionOwners,world,[owner])}
+export function readAuthoritySourceDialoguePcMotionOwners(world:AuthorityOriginalSpellWorld,owner:AuthorityOriginalPcMotion,draft?:ScriptTransactionDraft):ReturnType<AuthorityOriginalSpellWorld['sourceDialoguePcMotionOwners']>{return animationApply(sourceDialogueMotionOwners,world,[owner,draft])}
 export function readAuthoritySourceDialogueWalkingClaim(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['sourceDialogueWalkingClaim']>):ReturnType<AuthorityOriginalSpellWorld['sourceDialogueWalkingClaim']>{return animationApply(sourceWalkingClaim,world,args)}
 export function prepareAuthoritySourceDialoguePlayerInterruption(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['prepareSourceDialoguePlayerInterruption']>):0|1{return animationApply(sourcePlayerInterrupt,world,args)}
 export function requestAuthoritySourceDialoguePlayerTurn(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['requestSourceDialoguePlayerTurn']>):ReturnType<AuthorityOriginalSpellWorld['requestSourceDialoguePlayerTurn']>{return animationApply(sourcePlayerTurn,world,args)}

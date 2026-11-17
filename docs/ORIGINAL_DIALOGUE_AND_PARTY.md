@@ -872,3 +872,46 @@ writer. A separate world with no Native combat participant checks the Source
 read, lazy mode-off query behavior, stale-world rejection, all54-section undo/
 failure equality and restore. These are eligibility and lifetime checks, not
 full independent combat, rendered dialogue or campaign acceptance.
+
+## Standalone player combat stance, 2026-11-17
+
+The Source PC's existing original `4B3F50`/`4B3F20` command now uses a player
+factory independent of the selected NPC. The factory captures the actual
+Server, World, player, Manager, maps, resources, inventory, References, Ground
+and spatial journal after startup. Motion checks consume the command's own
+binding. No Native participant or NPC execution permission is manufactured.
+
+The shared `4B3F80` kernel still owns the transition order: change the combat
+bit, transform the actual current ART, validate its frame, perform both ART
+installs and start or stop the original idle goal. The current unarmed profile
+verifies the real inventory has no worn items. It does not supply guesses for
+unsupported equipment, active player actions, local turn UI or music. Headless
+audio has its explicit muted policy; it is separate from client sound schemes.
+The retained Ghidra export's 915 bytes for `4B3F80` match the protected original
+EXE. This is reuse of verified binary evidence, not a new Wine observation.
+
+Idle callbacks acquire physical services while their real draft is active and
+retain checks through commit. ART, Ground, lights, scheduler cells, combat state
+and cleanup commit or roll back together. Ordinary entity registration rebuilds
+the existing idle allocation's pins and notifications; it preserves its numeric
+identity and current-word provenance. Resource projections read the standalone
+World's actual flags, including during the current transaction.
+
+PC checkpoint version 3 saves stopped physical motion, optional player turn,
+stance, ART revision/provenance and the idle's initialized DATA, notifications,
+deadline and state. Loading authenticates the real Source generation, restores
+the common scheduler allocation, and rebuilds pins and current-word provenance
+from that allocation. Unknown flags, foreign/duplicate cells, missing events,
+in-flight callbacks and inconsistent frames are rejected. World schema 90 and
+rules 206 reject incompatible saves; Native combat retains its separate schema.
+
+Original scripted dialogue can use the standalone eligibility reader, leave
+combat and remove idle in the same transaction as its conversation. Explicit
+read leases share one participant while retaining every original check and
+release; the fixed 32-participant host limit is unchanged. Dialogue pose checks
+consume the completed exit command's pending ART through its defining owner.
+Explicit
+stance commands retain script-epoch checks. This completes the reviewed unarmed
+stance and idle lifecycle; independent attack execution, broader equipment,
+in-flight Portal/action cleanup, complete combat/AI/campaign behavior and rendered
+or Wine parity remain separate work.

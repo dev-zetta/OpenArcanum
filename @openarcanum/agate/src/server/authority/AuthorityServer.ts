@@ -886,6 +886,7 @@ export class AuthorityServer {
   private soundOwners=new WeakSet<object>()
   readonly #authenticatedDialogueOwners = new WeakSet<Socket>()
   #sourceDialogueReading=false
+  #pcCombatFactory:Readonly<{soundPresentation:"server-muted-v1";world:AuthorityOriginalSpellWorld;hostWorld:HeadlessWorld;manager:Manager;maps:AuthorityServer['maps'];map:AuthorityMap;player:ActorEntity;scripts:AuthorityScripts;resources:AuthorityResources;references:AuthorityRuntimeReferences;ownership:InventoryOwnership;ground:AuthoritySourceGroundOrder;spatial:AuthoritySpatialJournal}>|null=null
   #sourceDialogueVicinityFactory:Readonly<{world:AuthorityOriginalSpellWorld;hostWorld:HeadlessWorld;manager:Manager;map:AuthorityMap;player:ActorEntity;scripts:AuthorityScripts;resources:AuthorityResources;references:AuthorityRuntimeReferences;ground:AuthoritySourceGroundOrder;queries:AuthorityStaticReferenceQueries}>|null=null
   readonly #dialogueConnections = new Map<Socket, {readonly id:string;sequence:number}>()
   readonly #pendingScriptedDialogues: {socket:Socket;connection:{readonly id:string;sequence:number};owner:OriginalConversations;map:AuthorityMap;world:HeadlessWorld;scripts:AuthorityScripts;actor:AuthorityEntity;scriptEpoch:number;mapEpoch:number;page:OriginalConversationPage}[] = []
@@ -3070,7 +3071,7 @@ export class AuthorityServer {
               }
             }else{
               if(sourceDialogueIndependentCombatExit.call(world,this,dialogueScope.actor,current)===0)return false
-              if((state.critterFlags&0x40000)!==0)throw new Error('Automatic Source dialogue requires its defining combat-mode exit owner')
+              if((state.critterFlags&0x40000)!==0)(require('./AuthorityOriginalSpellWorld')as typeof import('./AuthorityOriginalSpellWorld')).setAuthorityOriginalPcCombatMode(world,dialogueScope.actor,false,current)
             }
             return true
           })
@@ -3528,6 +3529,11 @@ export class AuthorityServer {
       this.#sourceDialogueVicinityFactory=Object.freeze({world:this.sourceSpellWorld,hostWorld:this.world,manager:this.world.entityManager as unknown as Manager,map:this.map,player:this.player,
         scripts:this.scripts,resources:this.resources,references:this.liveReferences,ground:this.sourceGroundOrder,queries:this.staticReferenceQueries})
     }
+    if(this.sourceSpellWorld&&this.options.pcMotion&&this.liveReferences&&this.sourceGroundOrder&&this.spatialJournal){
+      this.#pcCombatFactory=Object.freeze({soundPresentation:"server-muted-v1",world:this.sourceSpellWorld,hostWorld:this.world,manager:this.world.entityManager as unknown as Manager,maps:this.maps,map:this.map,player:this.player,
+        scripts:this.scripts,resources:this.resources,references:this.liveReferences,ownership:this.ownership,ground:this.sourceGroundOrder,spatial:this.spatialJournal})
+      ;(require('./AuthorityOriginalSpellWorld')as typeof import('./AuthorityOriginalSpellWorld')).bindAuthorityOriginalPcCombatServer(this.sourceSpellWorld,this)
+    }
     // The declaration was captured in the initial loader window. Attest only
     // the genuine post-startup runtime identities here; this does not create a
     // Native owner, request an Attack, or borrow speech presentation policy.
@@ -3931,7 +3937,7 @@ export class AuthorityServer {
       this.#nativeTargetGoldBootstrap=false
       if(this.#npcCorpse){const token=Object.freeze({});this.#corpseInteractionConstructing=token
         try{this.#corpseInteractions=new CorpseInteractions(this,token)}finally{this.#corpseInteractionConstructing=null}}
-    }catch(error){this.#corpseInteractions?.clear();this.#corpseInteractions=null;this.#nativeTargetGoldBootstrap=false;this.#sourceDialogueVicinityFactory=null;this.#npcCorpse?.dispose();this.#npcCorpse=null;this.#pcCorpse?.dispose();this.#pcCorpse=null;this.#nativeRunningFatigue?.dispose();this.#nativeRunningFatigue=null;this.#nativeRunningFatigueOwners=null;this.#nativeNpcDamage?.dispose();this.#nativeNpcDamage=null;this.#nativeNpcDamageOwners=null;this.#nativeCombatRuntime=null;if(native)disposeAuthorityOriginalAttackNative(native);inputs.dispose();throw error}
+    }catch(error){this.#corpseInteractions?.clear();this.#corpseInteractions=null;this.#nativeTargetGoldBootstrap=false;this.#sourceDialogueVicinityFactory=null;this.#pcCombatFactory=null;this.#npcCorpse?.dispose();this.#npcCorpse=null;this.#pcCorpse?.dispose();this.#pcCorpse=null;this.#nativeRunningFatigue?.dispose();this.#nativeRunningFatigue=null;this.#nativeRunningFatigueOwners=null;this.#nativeNpcDamage?.dispose();this.#nativeNpcDamage=null;this.#nativeNpcDamageOwners=null;this.#nativeCombatRuntime=null;if(native)disposeAuthorityOriginalAttackNative(native);inputs.dispose();throw error}
   }
   readNativeRunningFatigueOwners(world:AuthorityOriginalSpellWorld,actor:AuthorityEntity,coordinator?:unknown):AuthorityNativeRunningFatigueOwners {
     const runtime=this.#nativeCombatRuntime,o=this.#nativeRunningFatigueOwners
@@ -5221,22 +5227,34 @@ export class AuthorityServer {
   }
   /** Canonical physical services for the PC's own combat command. The NPC
    * planning peer contributes no execution token, item answers or writer. */
-  pcCombatModeServices(world:AuthorityOriginalSpellWorld,parent:AuthorityEntity,draft:ScriptTransactionDraft) {
-    const f=this.#attackPlanningFactory
-    npcPlanningCheck(f&&f.attack===this.#sourceAttackFactory&&f.attack.world===world&&f.attack.player===parent,'actual installed Server PC combat tuple required')
-    ;(require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).assertAuthorityOriginalPcCombatCommandServices(world,parent,draft)
-    const expected=readAuthorityOriginalSourcePcPlanningOwners(world,parent),raw=createAuthorityRawPlanningData()
-    const review=()=>{
-      npcPlanningCheck(this.#attackPlanningFactory===f&&npcPlanningDeref.call(expected.server)===this&&!this.stopped&&!this.worldFault,'PC combat Server lifetime changed')
-      for(const [key,value]of [['sourceSpellWorld',world],['player',parent],['scripts',expected.scripts],['resources',expected.resources],['liveReferences',expected.references],['ownership',expected.ownership],['sourceGroundOrder',f.attack.ground]] as const)
+  pcCombatOwners(world:AuthorityOriginalSpellWorld) {
+    const f=this.#pcCombatFactory
+    npcPlanningCheck(f&&f.world===world&&!this.stopped&&!this.worldFault,'actual installed Server PC combat factory required')
+    const raw=createAuthorityRawPlanningData()
+    try{
+      for(const [key,value]of [['sourceSpellWorld',world],['world',f.hostWorld],['map',f.map],['maps',f.maps],['player',f.player],['scripts',f.scripts],['resources',f.resources],['liveReferences',f.references],['ownership',f.ownership],['sourceGroundOrder',f.ground],['spatialJournal',f.spatial]]as const)
         npcPlanningCheck(planningOwn(raw,this,key)===value,'PC combat installed owner changed: '+key)
+      npcPlanningCheck(planningField(raw,f.hostWorld,'entityManager')===f.manager,'PC combat Manager changed');assertAuthorityRawPlanningData(raw);return f
+    }finally{disposeAuthorityRawPlanningData(raw)}
+  }
+  pcCombatModeServices(world:AuthorityOriginalSpellWorld,parent:AuthorityEntity,draft:ScriptTransactionDraft,kind:'command'|'fidget'='command') {
+    const f=readAuthorityServerPcCombatOwners(this,world)
+    npcPlanningCheck(f.player===parent,'actual installed Server PC combat actor required')
+    const routes=require('./AuthorityOriginalSpellWorld')as typeof import('./AuthorityOriginalSpellWorld')
+    if(kind==='command')routes.assertAuthorityOriginalPcCombatCommandServices(world,parent,draft)
+    else {npcPlanningCheck(kind==='fidget','actual PC physical service kind required');routes.assertAuthorityOriginalPcFidgetServices(world,parent,draft)}
+    const raw=createAuthorityRawPlanningData(),review=()=>{
+      npcPlanningCheck(this.#pcCombatFactory===f&&!this.stopped&&!this.worldFault,'PC combat Server lifetime changed')
+      for(const [key,value]of [['sourceSpellWorld',world],['world',f.hostWorld],['map',f.map],['player',parent],['scripts',f.scripts],['resources',f.resources],['liveReferences',f.references],['ownership',f.ownership],['sourceGroundOrder',f.ground],['spatialJournal',f.spatial]] as const)
+        npcPlanningCheck(planningOwn(raw,this,key)===value,'PC combat installed owner changed: '+key)
+      npcPlanningCheck(planningField(raw,f.hostWorld,'entityManager')===f.manager,'PC combat Manager changed')
       assertAuthorityRawPlanningData(raw)
     }
     let retained=false,released=false
     const release=()=>{if(!released){released=true;disposeAuthorityRawPlanningData(raw)}}
-    try{review();Reflect.apply(healingAssertDraft,expected.scripts.engine,[draft])
+    try{review();Reflect.apply(healingAssertDraft,f.scripts.engine,[draft])
       draft.enlist({rollbackBarrier:true,preflightApply:review,apply:review,preflightRollback:review,rollback:release,publish:release,discard:release});retained=true
-      return npcPlanningFreeze({ground:f.attack.ground,spatial:f.attack.spatial,review})
+      return npcPlanningFreeze({ground:f.ground,spatial:f.spatial,review})
     }finally{if(!retained)release()}
   }
   pcAttackRequestServices(world:AuthorityOriginalSpellWorld,parent:AuthorityEntity,draft:ScriptTransactionDraft) {
@@ -8806,7 +8824,7 @@ export class AuthorityServer {
     if(originalNativeCombat)this.#validateNativeBloodTimers(originalNativeCombat.image,scripts.engine)
     this.sourceObjectLocks?.validateQueue(scripts.engine)
     this.itemDecay?.validateQueue(scripts.engine)
-    return { format: CHECKPOINT_FORMAT, version: 89, originalSchematics:this.#schematics?.snapshot()??null, originalExpertiseEffects:this.#expertiseEffects?.snapshot()??null, originalWrittenStarts:this.#writtenStarts?.snapshot()??null, originalNpcDestruction:this.#npcDestruction?.snapshot()??null, originalPcCorpse:this.#pcCorpse?.snapshot()??null, originalNpcCorpse:this.#npcCorpse?.snapshot()??null, originalObjectLocks, originalNativeCombat, originalNpcHealing, originalNpcAgenda:this.#npcAgenda?snapshotAuthorityOriginalNpcAgendaOwner(this.#npcAgenda):null, rulesVersion: RULES_VERSION, resources, originalItemDecay, originalPcMotion, originalNpcMotion, originalNpcRun, originalNpcMovement, originalActorAnimation, originalAnimationScheduler,
+    return { format: CHECKPOINT_FORMAT, version: 90, originalSchematics:this.#schematics?.snapshot()??null, originalExpertiseEffects:this.#expertiseEffects?.snapshot()??null, originalWrittenStarts:this.#writtenStarts?.snapshot()??null, originalNpcDestruction:this.#npcDestruction?.snapshot()??null, originalPcCorpse:this.#pcCorpse?.snapshot()??null, originalNpcCorpse:this.#npcCorpse?.snapshot()??null, originalObjectLocks, originalNativeCombat, originalNpcHealing, originalNpcAgenda:this.#npcAgenda?snapshotAuthorityOriginalNpcAgendaOwner(this.#npcAgenda):null, rulesVersion: RULES_VERSION, resources, originalItemDecay, originalPcMotion, originalNpcMotion, originalNpcRun, originalNpcMovement, originalActorAnimation, originalAnimationScheduler,
       originalActorMetadata: this.originalActorMetadata?.snapshot() ?? null,
       originalOverlayWords: originalNativeCombat?snapshotAuthorityOriginalOverlayWords(this.#sourceAttackFactory!.pool):this.sourceSpellWorld?.snapshot() ?? null,
       originalSpellRuns: this.originalSpellRuns?.snapshot() ?? null, originalSpellCasting: originalNativeCombat?snapshotAuthorityOriginalNativeCasting(this.#sourceAttackFactory!.casting,this.#nativeCombatRuntime!.world,this.#nativeCombatRuntime!.native):this.originalSpellCasting?.snapshot() ?? null,
@@ -8838,7 +8856,7 @@ export class AuthorityServer {
         typeof document.contentIdentity !== 'string' || !/^[a-f0-9]{64}$/.test(document.contentIdentity)) {
       throw checkpointError('CHECKPOINT_INVALID')
     }
-    if (document.format !== CHECKPOINT_FORMAT || document.version !== 89 ||
+    if (document.format !== CHECKPOINT_FORMAT || document.version !== 90 ||
         document.rulesVersion !== RULES_VERSION || document.contentIdentity !== this.contentIdentity || typeof document.mapId !== 'string' || !this.maps.has(document.mapId)) {
       throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     }
@@ -10562,7 +10580,7 @@ export class AuthorityServer {
       this.#npcPlanningFactory=null;this.#npcPlanningSourceOffset=null;this.#actorAnimationSourceAid=null;this.#npcPlanningAiRows=[]
       this.#retireNativeAmmoRuntime()
       this.sourceObjectLocks?.dispose();this.sourceObjectLocks=null
-      this.#sourceDialogueVicinityFactory=null;this.#npcCorpse?.dispose();this.#npcCorpse=null;this.#pcCorpse?.dispose();this.#pcCorpse=null;this.sourceSpellWorld?.dispose();this.#npcDestruction?.dispose();this.#npcDestruction=null;this.#npcDestructionRoles=null; this.sourceSpellWorld = null; this.#npcRouteSourcePolicy = null
+      this.#sourceDialogueVicinityFactory=null;this.#pcCombatFactory=null;this.#npcCorpse?.dispose();this.#npcCorpse=null;this.#pcCorpse?.dispose();this.#pcCorpse=null;this.sourceSpellWorld?.dispose();this.#npcDestruction?.dispose();this.#npcDestruction=null;this.#npcDestructionRoles=null; this.sourceSpellWorld = null; this.#npcRouteSourcePolicy = null
       this.#nativeCombatRuntime?.inputs.dispose();this.#nativeCombatRuntime=null
       if(this.#npcEquipment)disposeAuthorityOriginalNpcEquipment(this.#npcEquipment);this.#npcEquipment=null
       this.#npcPickupTransfer=null;this.#npcPickupExecuting=null;this.#npcPickupEffects=new WeakMap()
@@ -10924,6 +10942,8 @@ const pcServicesEngineCapture=ScriptEngine.prototype.captureNativePlanningState,
 const pcItemSkillRead=AuthorityServer.prototype.pcItemSkillServices
 export function readAuthorityServerPcItemSkillServices(server:AuthorityServer,...args:Parameters<AuthorityServer['pcItemSkillServices']>):ReturnType<AuthorityServer['pcItemSkillServices']>{return sourceAttackFactoryApply(pcItemSkillRead,server,args)}
 const pcCombatModeServicesRead=AuthorityServer.prototype.pcCombatModeServices
+const pcCombatOwnersRead=AuthorityServer.prototype.pcCombatOwners
+export function readAuthorityServerPcCombatOwners(server:AuthorityServer,world:AuthorityOriginalSpellWorld):ReturnType<AuthorityServer['pcCombatOwners']>{return sourceAttackFactoryApply(pcCombatOwnersRead,server,[world])}
 export function readAuthorityServerPcCombatModeServices(server:AuthorityServer,...args:Parameters<AuthorityServer['pcCombatModeServices']>):ReturnType<AuthorityServer['pcCombatModeServices']>{return sourceAttackFactoryApply(pcCombatModeServicesRead,server,args)}
 
 const bloodAnimationOwnerBindings=AuthorityBloodBirths.prototype.assertBindings,bloodAnimationServicesRead=AuthorityServer.prototype.readBloodAnimationServices

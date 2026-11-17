@@ -669,3 +669,15 @@ Source dialogue uses the decision, while the independent stance writer remains
 the next owner to implement. No Native actor is fabricated. Real-data checks
 cover decision parity, goal19 refusal, scoped services, rollback and a world
 without Native combat. See [eligibility](ORIGINAL_DIALOGUE_AND_PARTY.md#source-player-combat-exit-decision-2026-11-17).
+
+## Standalone player combat stance, 2026-11-17
+
+The controlled Source PC can enter and leave unarmed combat stance without an
+NPC Native participant. A dedicated post-startup player factory supplies the
+real Ground and spatial services; the common scheduler runs combat idle.
+Original scripted dialogue consumes eligibility and the same stance writer.
+PC checkpoint version 3 includes stance, current-word provenance and idle
+payload; world schema 90 and rules 206 identify the new behavior and format.
+Equipment beyond the reviewed unarmed profile, independent attack execution,
+in-flight action interruption and broader combat/AI/campaign acceptance remain
+open. See [standalone stance](ORIGINAL_DIALOGUE_AND_PARTY.md#standalone-player-combat-stance-2026-11-17).

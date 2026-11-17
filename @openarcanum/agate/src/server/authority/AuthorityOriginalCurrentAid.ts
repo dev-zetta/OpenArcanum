@@ -1318,6 +1318,15 @@ export default class AuthorityOriginalCurrentAid {
     this.#reviewPcLights();check(this.#pcState&&!this.#pcState.death&&!this.#pcState.actionMotion&&!this.#pcPending&&!this.#restore&&!this.#restoreReservation,'quiescent enabled PC current AID snapshot required; death/Vault state requires its own serialization')
     return readOriginalPcCurrentAidSnapshot({version:1,profile:'selected-source-pc16086-current-aid-v1',sourcePath:'16086.json',sourceAid:0x28002000,currentAid:this.#pcState.word,revision:this.#pcState.revision})
   }
+  sourcePcStationaryState(world:AuthorityOriginalSpellWorld) {
+    const o=this.#scope(),actual=(require('./AuthorityOriginalSpellWorld')as typeof import('./AuthorityOriginalSpellWorld')).readAuthorityOriginalPcCombatInputOwners(world)
+    check(actual.currentAid===this&&actual.player===o.player,'actual standalone PC stationary word owner required')
+    this.#reviewPcLights();const s=this.#pcState
+    check(s&&!this.#pcPending&&!this.#restore&&!this.#restoreReservation&&!s.death&&!s.stun&&!s.strike&&!s.knockdown&&!s.actionMotion,'quiescent standing PC word required')
+    if(s.fidget)check(s.fidget.world.deref()===world&&s.fidget.actor.deref()===o.player,'PC idle belongs to another World')
+    this.#reviewPcWord(s.word,s.fidget)
+    return Object.freeze({word:s.word,revision:s.revision,fidgetKey:s.fidget?.cell??null})
+  }
   nativePcAidState(world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative) {
     const o=this.#scope();let binding:AttackNativeBinding|undefined
     npcMotionEach.call(this.#attackNatives,(row:AttackNativeBinding)=>{if(row.world===world&&row.owner===native)binding=row})
@@ -1379,7 +1388,7 @@ export default class AuthorityOriginalCurrentAid {
     this.#review();return Object.freeze({actorPercent:100,shrunk:false,wading:false,waterWalking:false})
   }
   /** Explicit selected same-allocation transition; no lazy epoch admission. */
-  prepareRestoreBinding(generation: AuthorityOriginalSourceRestoreGeneration,pcImage?:unknown,native?:{readonly world:AuthorityOriginalSpellWorld;readonly grant:import('./AuthorityOriginalSpellWorld').AuthorityOriginalProjectileRegistration;readonly draft:ScriptTransactionDraft},nativeCombat?:AuthorityOriginalSpellWorld,corpse?:{readonly world:AuthorityOriginalSpellWorld;readonly owner:import('./AuthorityOriginalPcCorpse').default;readonly draft:ScriptTransactionDraft},npcCorpse?:{readonly world:AuthorityOriginalSpellWorld;readonly owner:import('./AuthorityOriginalNpcCorpse').default;readonly draft:ScriptTransactionDraft}): PreparedAuthorityOriginalSourceBinding {
+  prepareRestoreBinding(generation: AuthorityOriginalSourceRestoreGeneration,pcImage?:unknown,native?:{readonly world:AuthorityOriginalSpellWorld;readonly grant:import('./AuthorityOriginalSpellWorld').AuthorityOriginalProjectileRegistration;readonly draft:ScriptTransactionDraft},nativeCombat?:AuthorityOriginalSpellWorld,corpse?:{readonly world:AuthorityOriginalSpellWorld;readonly owner:import('./AuthorityOriginalPcCorpse').default;readonly draft:ScriptTransactionDraft},npcCorpse?:{readonly world:AuthorityOriginalSpellWorld;readonly owner:import('./AuthorityOriginalNpcCorpse').default;readonly draft:ScriptTransactionDraft},stationaryWorld?:AuthorityOriginalSpellWorld): PreparedAuthorityOriginalSourceBinding {
     check(!this.#restore&&!this.#restoreReservation&&!this.#pcPending&&!this.#pcTransitioning&&this.#activeReads===0,'selected quiescent source AID composition required')
     const token=Object.freeze({});this.#restoreReservation=token
     try {
@@ -1398,7 +1407,13 @@ export default class AuthorityOriginalCurrentAid {
       this.#review()
       let afterPc=this.#pcState
       if(reading.mode==='restore'&&this.#pcState){
-        if(nativeCombat){
+        if(stationaryWorld){
+          check(pcImage===undefined&&!nativeCombat&&!native,"standalone PC image requires its actual World reservation")
+          const image=(require("./AuthorityOriginalSpellWorld")as typeof import("./AuthorityOriginalSpellWorld")).readAuthorityOriginalSourcePcStationaryRestore(stationaryWorld,this,generation)
+          check(this.#pcMotionContent===image.content,"standalone PC restore artwork differs")
+          const fidget=image.fidgetKey?Object.freeze({world:new WeakRef(stationaryWorld),actor:new WeakRef(image.actor),cell:image.fidgetKey}):undefined
+          afterPc=Object.freeze({word:image.word,revision:image.revision,...(fidget?{fidget}:{})});this.#reviewPcWord(afterPc.word,afterPc.fidget)
+        }else if(nativeCombat){
           check(pcImage===undefined&&!native,'native PC image comes from the actual World reservation')
           const image=(require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).readAuthorityOriginalNativePcAidRestore(nativeCombat,this,generation,'before')
           check(this.#pcMotionContent===image.content,'native PC restore artwork differs')
@@ -1590,6 +1605,8 @@ const pcCombatExitStage=AuthorityOriginalCurrentAid.prototype.stageSourcePcComba
 export function stageAuthorityOriginalPcCombatExitAid(owner:AuthorityOriginalCurrentAid,...args:Parameters<AuthorityOriginalCurrentAid['stageSourcePcCombatExit']>):boolean{return Reflect.apply(pcCombatExitStage,owner,args)}
 export function readAuthorityOriginalPcCombatExitAidWork(owner:AuthorityOriginalCurrentAid,...args:Parameters<AuthorityOriginalCurrentAid['sourcePcCombatExitWork']>):ReturnType<AuthorityOriginalCurrentAid['sourcePcCombatExitWork']>{return Reflect.apply(pcCombatExitWork,owner,args)}
 
+const sourcePcStationaryState=AuthorityOriginalCurrentAid.prototype.sourcePcStationaryState
+export function readAuthorityOriginalSourcePcStationaryAid(owner:AuthorityOriginalCurrentAid,world:AuthorityOriginalSpellWorld):ReturnType<AuthorityOriginalCurrentAid["sourcePcStationaryState"]>{return Reflect.apply(sourcePcStationaryState,owner,[world])}
 const pcCombatCommandStage=AuthorityOriginalCurrentAid.prototype.stageSourcePcCombatCommand,pcCombatCommandWork=AuthorityOriginalCurrentAid.prototype.sourcePcCombatCommandWork
 export function stageAuthorityOriginalPcCombatCommandAid(owner:AuthorityOriginalCurrentAid,...args:Parameters<AuthorityOriginalCurrentAid['stageSourcePcCombatCommand']>):boolean{return Reflect.apply(pcCombatCommandStage,owner,args)}
 export function readAuthorityOriginalPcCombatCommandAidWork(owner:AuthorityOriginalCurrentAid,...args:Parameters<AuthorityOriginalCurrentAid['sourcePcCombatCommandWork']>):ReturnType<AuthorityOriginalCurrentAid['sourcePcCombatCommandWork']>{return Reflect.apply(pcCombatCommandWork,owner,args)}

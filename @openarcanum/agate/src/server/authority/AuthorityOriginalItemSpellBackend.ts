@@ -337,7 +337,7 @@ export default class AuthorityOriginalItemSpellBackend implements AuthorityOrigi
   /** Owner bindings only. Root joins generation -> bindings -> Pool restore
    * after the common reference/light prefix. Outer rollback-complete tails run
    * Backend -> Pool -> generation, then the caller validates the full Backend. */
-  prepareRestoreBinding(generation:AuthorityOriginalSourceRestoreGeneration,pcImage?:unknown,native?:{readonly world:import('./AuthorityOriginalSpellWorld').default;readonly grant:import('./AuthorityOriginalSpellWorld').AuthorityOriginalProjectileRegistration;readonly draft:import('../../shared/scripting/ScriptApi').ScriptTransactionDraft},nativeCombat?:import('./AuthorityOriginalSpellWorld').default,corpse?:Parameters<typeof prepareAidBinding>[5],npcCorpse?:Parameters<typeof prepareAidBinding>[6]):PreparedAuthorityOriginalSourceBinding {
+  prepareRestoreBinding(generation:AuthorityOriginalSourceRestoreGeneration,pcImage?:unknown,native?:{readonly world:import('./AuthorityOriginalSpellWorld').default;readonly grant:import('./AuthorityOriginalSpellWorld').AuthorityOriginalProjectileRegistration;readonly draft:import('../../shared/scripting/ScriptApi').ScriptTransactionDraft},nativeCombat?:import('./AuthorityOriginalSpellWorld').default,corpse?:Parameters<typeof prepareAidBinding>[5],npcCorpse?:Parameters<typeof prepareAidBinding>[6],stationaryWorld?:import("./AuthorityOriginalSpellWorld").default):PreparedAuthorityOriginalSourceBinding {
     check(!this.#restore&&!this.#restoreReservation&&this.#activeReads===0,'another source backend restore is outstanding')
     const token=Object.freeze({});this.#restoreReservation=token
     let work:SourceBackendRestore|undefined
@@ -345,7 +345,7 @@ export default class AuthorityOriginalItemSpellBackend implements AuthorityOrigi
       this.#validate(token);const o=this.#scope();readAuthorityOriginalSourceRestore(generation,o,'before');this.#validate(token)
       check(this.#restoreReservation===token&&!this.#restore&&this.#activeReads===0,'source backend preparation changed during provider read')
       work={token,generation,phase:'prepared'};this.#restore=work
-      work.aid=prepareAidBinding(o.currentAid,generation,pcImage,native,nativeCombat,corpse,npcCorpse);work.modifiers=prepareModifierBinding.call(o.modifiers,generation,o.target,o.scripts,native,nativeCombat)
+      work.aid=prepareAidBinding(o.currentAid,generation,pcImage,native,nativeCombat,corpse,npcCorpse,stationaryWorld);work.modifiers=prepareModifierBinding.call(o.modifiers,generation,o.target,o.scripts,native,nativeCombat)
       check(this.#restoreReservation===token&&this.#restore===work,'source backend preparation changed during owner preparation')
     }catch(error){try{work?.modifiers?.discard();work?.aid?.discard()}finally{if(this.#restore===work)this.#restore=null};throw error}
     finally{if(this.#restoreReservation===token)this.#restoreReservation=null}

@@ -26,17 +26,18 @@ export function createOriginalSourceCombatState():OriginalSourceCombatState {
 }
 const apply=Reflect.apply,get=WeakMap.prototype.get,set=WeakMap.prototype.set,deref=WeakRef.prototype.deref,
  worlds=new WeakMap<object,WeakRef<AuthorityOriginalSpellWorld>>()
-type Methods={owners:(world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative)=>{resources:AuthorityResources};words:(world:AuthorityOriginalSpellWorld,resources:AuthorityResources,actor:AuthorityEntity,draft?:ScriptTransactionDraft)=>OriginalSourceActorWords}
+type Methods={pcOwners:(world:AuthorityOriginalSpellWorld)=>{resources:AuthorityResources};owners:(world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative)=>{resources:AuthorityResources};words:(world:AuthorityOriginalSpellWorld,resources:AuthorityResources,actor:AuthorityEntity,draft?:ScriptTransactionDraft)=>OriginalSourceActorWords}
 let defining:Methods|undefined
 function methods():Methods {
- if(!defining){const module=require('./AuthorityOriginalSpellWorld')as typeof import('./AuthorityOriginalSpellWorld');defining=Object.freeze({owners:module.readAuthorityOriginalSourceAttackNativeOwners,words:module.readAuthorityOriginalSourceActorWords})}
+ if(!defining){const module=require('./AuthorityOriginalSpellWorld')as typeof import('./AuthorityOriginalSpellWorld');defining=Object.freeze({pcOwners:module.readAuthorityOriginalPcCombatInputOwners,owners:module.readAuthorityOriginalSourceAttackNativeOwners,words:module.readAuthorityOriginalSourceActorWords})}
  return defining
 }
 /** Registry only discovers the actual world owner; no gameplay state lives in
- * this WeakMap. Defining private World/Native/Server metadata authenticates the resource pair
- * before registration. A DTO/prototype copy cannot supply another provider. */
-export function bindOriginalSourceActorWordWorld(world:AuthorityOriginalSpellWorld,resources:AuthorityResources,native:AuthorityOriginalAttackNative):void {
- const m=methods(),o=m.owners(world,native)
+ * this WeakMap. Defining World/Native metadata or the independently bound PC
+ * factory authenticates the Resource pair before registration. A copied DTO
+ * or prototype cannot supply another provider. */
+export function bindOriginalSourceActorWordWorld(world:AuthorityOriginalSpellWorld,resources:AuthorityResources,native?:AuthorityOriginalAttackNative):void {
+ const m=methods(),o=native?m.owners(world,native):m.pcOwners(world)
  if(o.resources!==resources)throw Error('Source actor words belong to another Resource owner')
  const previous=apply(get,worlds,[resources])as WeakRef<AuthorityOriginalSpellWorld>|undefined
  if(previous&&apply(deref,previous,[])!==world)throw Error('Resource owner already belongs to another Source word world')

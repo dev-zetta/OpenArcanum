@@ -31,7 +31,7 @@ test('fidget interval rejects unselected other-lane foreign and retired allocati
  const s=new api.Scheduler(),p=s.begin(),idle=p.allocate('fidget','pc'),other=p.allocate('fidget','other'),run=p.allocate('run','npc')
  assert.throws(()=>p.stageFidgetFrameInterval(idle,100),/selected fidget event/);p.schedule(idle,5);p.advanceClock(5,false);p.beginPump();p.takeDue(p.peekDue().eventId)
  assert.throws(()=>p.stageFidgetFrameInterval(other,100),/selected fidget event/);assert.throws(()=>p.stageFidgetFrameInterval(run,100),/selected fidget event/)
- assert.throws(()=>p.stageScratch(idle,p.readScratch(idle)),/only Run\/Heal\/Attack/)
+ assert.throws(()=>p.stageScratch(idle,p.readScratch(idle)),/actual Run\/Heal\/Attack\/PC-move or selected PC-turn path scratch required/)
  assert.throws(()=>p.stageFidgetFrameInterval(idle,-1),/bounded/);assert.throws(()=>p.stageFidgetFrameInterval(Object.freeze({}),100))
  p.stageFidgetFrameInterval(idle,0);p.finishEvent(idle);p.finishPump();commit(p.seal());assert.throws(()=>p.stageFidgetFrameInterval(idle,100),/sealed or discarded/);s.dispose()
 })
