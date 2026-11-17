@@ -12,6 +12,15 @@ converter's unmerged GlobalConverter history is included. Asset-database entries
 document historical work whose retail-derived payloads are excluded from this
 source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
+## 2026-11-17
+
+- Qualify real NPC lethal arrows during GetUp reached through FallDown's
+  in-place frame replacement. Verify initialized62/current63 identity, default
+  death and Dying veto, seven-owner rollback, 54-section checkpoints, fresh
+  server continuation and dead recovery timer expiry. Existing runtime behavior
+  handles this path; no engine formats or content identity change. Noncombat
+  GetUp entry and fatigue recollapse remain separate work.
+
 ## 2026-11-16
 
 - Handle real NPC arrows during initialized GetUp63 with combat mode enabled

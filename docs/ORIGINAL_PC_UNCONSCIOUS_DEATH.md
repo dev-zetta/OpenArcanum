@@ -152,9 +152,14 @@ PC action. Ready death ART and arbitrary frame numbers remain invalid.
 combat command, public TS fatigue/healing/HP calls and the native bow release.
 It checks the actual63 frame at impact, rollback and apply faults, default/veto
 checkpoints, fresh-server continuations, pause, body completion and dead timer
-expiry. The qualified GetUp witness is initialized63; projectile witnesses for
-retained62→63, combat entry during noncombat recovery, fatigue recollapse,
-melee and self-hit death remain separate work.
+expiry. The `INPLACE` scenario uses negative scripted fatigue damage to recover
+without allocating a new goal, waits for62 to replace its frame with63, and
+checks the unchanged slot/generation/allocation serial. At the real bow impact
+it verifies initialized62 DATA and a running63 frame. Default/veto live and
+fresh-server replays cover the same rollback, checkpoint and timer checks.
+Both qualified paths start in combat and retain positive fatigue after impact;
+combat entry during noncombat recovery, fatigue recollapse, melee and self-hit
+death remain separate work.
 
 ## Death before FallDown begins
 
@@ -217,8 +222,8 @@ separate from accepted runs.
 
 ## Remaining work
 
-Incoming fatal projectiles with mixed Native physical updates, combat-exit
-handoffs, incoming fatal damage during GetUp, melee/critical-hit witnesses, worn triggers,
+Incoming fatal projectiles with other mixed Native physical updates, noncombat
+GetUp entry, fatigue recollapse, melee/critical-hit witnesses, worn triggers,
 matching active source spells, Off transitions and turn-based accounting need
 their complete owners and runtime verification. This increment does not qualify
 campaign-wide death behavior or Wine/GPU/audio/frame-rate parity.

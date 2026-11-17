@@ -105,7 +105,8 @@ to the projectile's spatial/light receipt. A Dying veto retains the independent
 body and its original combat mode. See [incoming arrows](ORIGINAL_PC_UNCONSCIOUS_DEATH.md#incoming-arrows)
 for the supported scope and checkpoint/rollback checks.
 
-An arrow can also kill the player during separately initialized GetUp63 when
+An arrow can also kill the player during separately initialized GetUp63 or
+GetUp63 reached by62's in-place frame replacement when
 combat mode is already enabled and fatigue remains positive after impact.
 Default death runs the real GetUp cleanup before selecting death artwork;
 a Dying veto lets recovery finish as ready Stand without reviving the player.
@@ -217,14 +218,15 @@ these checks do not establish a universal exhaustion rate or native frame rate.
 ## Remaining work
 
 - Unconscious melee and critical-hit gameplay witnesses, incoming fatal
-  projectiles during retained62→63 recovery, noncombat GetUp entry and fatigue recollapse,
+  projectiles during noncombat GetUp entry and fatigue recollapse,
   simultaneous NPC death and PC unconsciousness, and Off/death interruption
   combinations need their complete owners and witnesses. The qualified paths
   include nonfatal scripted damage/healing, lethal scripted damage on a
   noncombat falling/prone player and selected nonfatal/fatal NPC projectiles.
 - Direct negative-damage wake after62 has retired remains gated. Incoming combat
   damage and general action interruptions of in-place62→63 recovery need their
-  separate gameplay witnesses; lethal scripted HP is covered.
+  separate gameplay witnesses beyond the positive-fatigue, already-in-combat
+  lethal-arrow slice; lethal scripted HP is also covered.
 - Matching active source spells, nonempty worn triggers, other equipment/body
   profiles and turn-based accounting remain gated.
 - This slice does not establish general critical-hit unconsciousness, campaign

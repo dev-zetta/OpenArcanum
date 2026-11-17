@@ -31,8 +31,18 @@ test('actual NPC projectile death runs GetUp cleanup and combat exit atomically 
   }else{
    commit(engine.prepareHostDraft((d:any)=>{assert.equal(api.setAuthorityOriginalPcCombatMode(world,player,true,d),true)}));await job()
    await invoke(0);await resume();await advance(50);await pause()
-   await invoke(3);await invoke(1);assert.equal(resource().hitPoints,1);assert.equal(resource().fatiguePoints,30);assert.equal(resource().life,'conscious')
-   await resume();await advance(50);await pause();assert.equal(server.pcMotionOwner.sourcePose().knockdown.animation,'GetUp')
+   if(option('INPLACE')==='1'){
+    const origin=image().pcAttacks.find((r:any)=>r.cell.lane==='knockdown').cell
+    await invoke(4);assert.equal(resource().fatiguePoints,30)
+    await resume()
+    for(let n=0;n<16&&image().pcAttacks.find((r:any)=>r.cell.lane==='knockdown').state.frames[0].goal===62;n++)await advance()
+    await pause()
+    const row=image().pcAttacks.find((r:any)=>r.cell.lane==='knockdown')
+    assert.equal(row.initialData.goalType,62);assert.equal(row.state.frames[0].goal,63)
+    assert.deepEqual([row.cell.slot,row.cell.generation,row.cell.allocationSerial],[origin.slot,origin.generation,origin.allocationSerial]);report.inPlaceReplacement=true
+   }else await invoke(3)
+   await invoke(1);assert.equal(resource().hitPoints,1);assert.equal(resource().fatiguePoints,30);assert.equal(resource().life,'conscious')
+   await resume();await advance(option('INPLACE')==='1'?250:50);await pause();assert.equal(server.pcMotionOwner.sourcePose().knockdown.animation,'GetUp')
    if(veto)await invoke(2)
    report.startedProne=image().pcAid.prone
    commit(engine.prepareDraft((d:any)=>{d.seedOriginalRandom(1);assert.equal(api.requestAuthorityOriginalSourceAttack(world,native,player,0,d),1)}));await job()
@@ -49,7 +59,7 @@ test('actual NPC projectile death runs GetUp cleanup and combat exit atomically 
      // Ordinary flight steps need no repeated full-world checkpoint graph.
      pending.rollback();pending=null;await job()
      const before=audit();report.before={hp:resource().hitPoints,ft:resource().fatiguePoints,aid:image().pcAid.currentAid,pose:server.pcMotionOwner.sourcePose(),combat:image().combat.pcCritterFlags}
-     assert.equal(report.before.combat&0x40000,0x40000);assert.equal(report.before.aid&1,1);assert.equal(report.before.pose.knockdown.animation,'GetUp');const recovering=image().pcAttacks.find((r:any)=>r.cell.lane==='knockdown');assert.equal(recovering.initialData.goalType,63);assert.equal(recovering.state.frames.at(-1).goal,63);report.before.goal=63
+     assert.equal(report.before.combat&0x40000,0x40000);assert.equal(report.before.aid&1,1);assert.equal(report.before.pose.knockdown.animation,'GetUp');const recovering=image().pcAttacks.find((r:any)=>r.cell.lane==='knockdown');assert.equal(recovering.initialData.goalType,option('INPLACE')==='1'?62:63);report.before.initialGoal=recovering.initialData.goalType;assert.equal(recovering.state.frames.at(-1).goal,63);report.before.goal=63
      pending=prepare();report.impact=result;report.proposedHp=proposed.hitPoints;assert.equal(proposed.life,'dead')
      pending.commit();pending.preflightRollback();pending.rollback();pending=null;await job();assert.equal(audit(),before);report.undoOwners=7
      const original=engine.host.prepareFinalizedWorld;let injected=false
