@@ -15,7 +15,7 @@ import type {OriginalSocialCatalog} from '../dialogue/OriginalSocialCatalog'
 import type {AuthorityEntity,AuthorityMap} from './AuthorityTypes'
 import type {OriginalNpcEquipmentContent} from './OriginalNpcEquipmentContent'
 import {assertOriginalNpcRotationArtActor,readOriginalNpcStandingArtClip,type OriginalNpcRotationArtContent} from './OriginalNpcRotationArtContent'
-import {projectOriginalFlags} from '@openarcanum/original-formats/maps/OriginalEntityProjection'
+import {readOriginalSourceActorState} from './OriginalSpellActorState'
 import type AuthorityOriginalSpellWorld from './AuthorityOriginalSpellWorld'
 import type {AuthorityServer} from './AuthorityServer'
 import {stageOriginalSpeechFacing} from './OriginalSpeechFacing'
@@ -157,19 +157,10 @@ export default class AuthorityOriginalFollowerAi {
   check(server&&bound===world,'unbound or foreign follower turn world')
   const factory=readTurnFactory(server,world,this,id,draft),row=this.#actor(id),actor=row.entity,ai=o.ais.get(actor.map.id!)
   check(ai&&factory.actor===actor&&factory.metadata===this.#standingArt.get(id)?.metadata&&factory.content===this.#standingArt.get(id)?.content,'follower turn actor or content changed')
-  const view=apply(readAi,ai,[this,id])as ReturnType<AuthorityAi['readOriginalFollowerRuntime']>,life=resource(o.resources,actor,draft),
+   const view=apply(readAi,ai,[this,id])as ReturnType<AuthorityAi['readOriginalFollowerRuntime']>,state=readOriginalSourceActorState(o.resources,actor,draft),life=state.resources,
    word=apply(aiAid,ai,[id])as number|null,offset=apply(aiOffset,ai,[id])as readonly[number,number]|null
   check(word!==null&&offset&&life.profile==='original-npc82-71','actual follower pose/resources required')
-  const bits=(field:string,flags:{has(name:string):boolean;[Symbol.iterator]():Iterator<string>}|undefined)=>{
-   const names=projectOriginalFlags(field,field==='FLAGS'?0x7fffffff:field==='CRITTER_FLAGS2'?0x07ffffff:-1),
-    allowed=field.startsWith('CRITTER_')?[...projectOriginalFlags('CRITTER_FLAGS',-1),...projectOriginalFlags('CRITTER_FLAGS2',0x07ffffff)]:names
-   if(!flags){check(factory.metadata.actorSource.fields[field]===0,'absent follower flags require the actual zero Source field: '+field);return 0}
-   // The converter stores both native Critter flag words in this one set.
-   // Admit known names from either, but reconstruct only the requested word.
-   check([...flags].every(n=>allowed.includes(n)),'known current follower flags required: '+field)
-   return names.reduce((mask,n,i)=>flags.has(n)?(mask|2**i)>>>0:mask,0)
-  },spellFlags=bits('SPELL_FLAGS',actor.spell?.flags),critterFlags=bits('CRITTER_FLAGS',actor.critter?.flags),critterFlags2=bits('CRITTER_FLAGS2',actor.critter?.flags),
-   baseFlags=bits('FLAGS',actor.base.flags),objectFlags=draft?(draft.objectIsOff(id)?baseFlags|2:baseFlags&~2)>>>0:baseFlags
+   const {spellFlags,critterFlags,critterFlags2,objectFlags}=state
   check(spellFlags===0&&(critterFlags&0x40000)===0,'follower turn spell/combat intent is unsupported')
   const nativeCanAct=originalCritterCanAct(actor,{guard:body=>draft?draft.guard(body):body(),objectFlags:()=>objectFlags,objectType:()=>16,
    critterFlags:()=>critterFlags,spellFlags:()=>spellFlags,currentHp:()=>life.hitPoints,currentFatigue:()=>life.fatiguePoints})

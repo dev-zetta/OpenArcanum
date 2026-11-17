@@ -16,6 +16,7 @@ import type {ProgressionState} from './CharacterProgression'
 import type {ActorEntity, AuthorityEntity, AuthorityMap} from './AuthorityTypes'
 import {authorityEntities, sameAuthorityWorld} from './AuthorityWorldScope'
 import {createAuthorityRawPlanningData, readAuthorityRawPlanningField, readAuthorityRawPlanningOwn, readAuthorityRawPlanningArray, readAuthorityRawPlanningMutableFlags, assertAuthorityRawPlanningData, disposeAuthorityRawPlanningData} from './AuthorityRawPlanningData'
+import type {OriginalSourceActorWords} from './OriginalSourceActorWords'
 
 /** Source terms for one PC64 resistance query, before current worn Armor and
  * the native final fold/clamp. This is not a complete resistance getter. */
@@ -64,6 +65,9 @@ export interface OriginalResourceSource {
   readonly initialFatigueDamage: number
   validate(): void
   readonly initialEffects:readonly OriginalResourceSeedEffect[]
+  /** Current physical words for the admitted Source projection. A separate
+   * Native owner may supersede these words; this grants no flag write role. */
+  sourceActorWords(afterValidation:()=>void):OriginalSourceActorWords
   maximum(character: ProgressionState | null,currentSpecialEffects?:readonly OriginalResourceEffect[]): {readonly maxHealth: number; readonly maxFatigue: number}
   /** Exact initial ST recipe for admitted Source NPCs; no ordinary stat or write role. */
   sourceNpcStrength?(): number
@@ -197,6 +201,20 @@ export function captureOriginalResourceSources(options: {readonly map: Authority
       const values = [...flags]
       return sogg ? values.includes('NoFlee') && values.every(flag => flag === 'NoFlee' ||
         !initial && ['CheckReactionBad', 'CheckAlignGood', 'CheckAlignBad'].includes(flag)) : values.length === 0
+    }
+    const sourceActorWords=(afterValidation:()=>void):OriginalSourceActorWords=>{
+      const recipe=createAuthorityRawPlanningData(),field=(value:unknown,key:PropertyKey)=>readAuthorityRawPlanningField(recipe,value,key)
+      try{
+        if(field(entity,'critter')!==critter||field(entity,'spell')!==spell||field(critter,'flags')!==flags||field(spell,'flags')!==spellFlags)fail('Source actor word component binding changed')
+        // The converter merges C1 and C2 into one FlagSet. The admitted Source
+        // profiles permit only NoFlee and these three current Social markers.
+        // Read that exact union once, then restore the two native bit words.
+        const bits=readAuthorityRawPlanningMutableFlags(recipe,flags,['NoFlee','CheckReactionBad','CheckAlignGood','CheckAlignBad'])
+        if(sogg?(bits&1)===0:bits!==0)fail('current Source actor flags differ from their admitted profile')
+        const spellWord=readAuthorityRawPlanningMutableFlags(recipe,spellFlags,[])
+        validate();afterValidation();assertAuthorityRawPlanningData(recipe)
+        return Object.freeze({critterFlags:(bits&1)?0x08000000:0,critterFlags2:(bits>>>1&7)<<24,spellFlags:spellWord})
+      }finally{disposeAuthorityRawPlanningData(recipe)}
     }
     const initialStats = statValues(), initialHealth = [health.points, health.adjustment, health.damage], initialFatigue = [fatigue.points, fatigue.adjustment, fatigue.damage]
     if (!same(initialStats, expectedStats) || !same(initialHealth, rawHp) || !same(initialFatigue, rawFt) || !validFlags(true) || [...spellFlags].length || controlled && Reflect.get(pc!, 'background') !== 0) fail('current converted resource inputs differ from source catalog')
@@ -605,7 +623,7 @@ export function captureOriginalResourceSources(options: {readonly map: Authority
     validate()
     result.push(Object.freeze({id, entity, profile: controlled ? 'original-pc64' : lukan ? 'original-npc84-64' : henchman ? 'original-npc85-71' : gaylin ? 'original-npc79-330-66' : halfling ? 'original-npc80-69' : humanMage ? 'original-npc77-64' : sogg ? 'original-npc82-71' : 'original-npc82-68',
       identity: createHash('sha256').update(JSON.stringify([source.source, source.prototypeSource, sourceIdentity, prototypeIdentity, ids, causes])).digest('hex'),
-      initialHealthDamage: rawHp[2]!, initialFatigueDamage: rawFt[2]!, initialEffects,validate, maximum, sourceAptitudeTerms, sourceCombatSkillTerms, sourceSpecialFold, sourceEffectCount, sourceNpcPerception, sourceNpcConstitution, sourceNpcLevel, pcArmorSource,
+      initialHealthDamage: rawHp[2]!, initialFatigueDamage: rawFt[2]!, initialEffects,validate, maximum, sourceActorWords, sourceAptitudeTerms, sourceCombatSkillTerms, sourceSpecialFold, sourceEffectCount, sourceNpcPerception, sourceNpcConstitution, sourceNpcLevel, pcArmorSource,
       ...(controlled ? {pc64ResistanceSource,pcHealRate,pcCriticalHitChart,pcConstitution,pcPerception,pcDamageBonus} : {sourceNpcResistanceSource,sourceNpcHealRate,sourceNpcArmorSource,sourceNpcStrength,sourceNpcCarryCapacity}), ...(halfling||humanMage?{sourceNpcMotionTerms}:{}), ...(halfling||humanMage||!controlled&&source.prototype===17190?{sourceNpcDamageBonus}:{})}))
   }
   return Object.freeze(result)

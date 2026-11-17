@@ -18,7 +18,7 @@ import {readTechnicalDegrees,type TechnicalDisciplineId} from '../../shared/char
 import type {CharacterSkillId} from '../../shared/character/CharacterSkills'
 import {assertOriginalCharacterDisciplineBaseline} from './OriginalCharacterSkillProfile'
 import {admitOriginalNpcAi} from './OriginalNpcAiEligibility'
-import {readAuthorityResourceSourcePcDamageBonus,readAuthorityResourceSourcePcCriticalHitChart} from './AuthorityResources'
+import {readAuthorityResourceSourcePcDamageBonus,readAuthorityResourceSourcePcCriticalHitChart,readAuthorityResourcePhysicalActorWords} from './AuthorityResources'
 import {rollOriginalWeaponDamage} from '../combat/OriginalRangedAttack'
 import {readOriginalPcAttackArt,readOriginalPcAttackDelta} from './OriginalPcMotionContent'
 import {stageAuthorityOriginalPcStrike,readAuthorityOriginalPcStrikeAidWork} from './AuthorityOriginalCurrentAid'
@@ -1559,8 +1559,9 @@ export default class AuthorityOriginalSpellWorld {
     const reaction=draft&&this.#animationWork?.draft.deref()===draft&&['preparing','sealed'].includes(this.#animationWork.phase)?this.#animationWork.npcReactionAfter:this.#npcReactions
     const state=reaction.actors.find(row=>row.id===actor.sourcePath)
     if(state)return animationFreeze({critterFlags:state.critterFlags,critterFlags2:0,spellFlags:0})
-    // Other supported Resource actors retain their authenticated neutral seed.
-    return animationFreeze({critterFlags:0,critterFlags2:0,spellFlags:0})
+    // Other admitted actors retain their actual physical Source words, including
+    // Sogg's NoFlee and current Social C2 markers. A neutral default loses them.
+    return readAuthorityResourcePhysicalActorWords(o.resources,actor,draft)
   }
   pcTheftScriptClaim(scripts:AuthorityScripts,draft:ScriptTransactionDraft) {
     const claim=this.#pcTheftHook,{options:o}=this.#scope()

@@ -577,3 +577,43 @@ remain unchanged. Broader Source dialogue still requires genuine independent
 multi-NPC inputs and lifecycle owners. The existing Native input-pair guard
 remains enforced; this work does not restore public Talk in older dialogue-only
 Lukan stages or qualify rendered conversations, voiced audio or Wine parity.
+
+## Shared Source actor inputs, 2026-11-17
+
+`readOriginalSourceActorState` supplies detached dialogue/AI facts for every
+explicitly admitted Source Resource profile: PC16086 and NPC17106, 17262,
+17139, 17208, 17190, 17092 and 17256. It joins the actual canonical HP/fatigue
+reading to current object flags, Script Off, native location and current
+critter/spell words. This does not automatically register additional actors or
+grant spell, combat, movement or dialogue execution permission.
+
+The defining Resource owner now exposes an authenticated physical-word read.
+Its captured PRO/MOB/effect/allocation recipe authenticates the real actor;
+passive DATA checks reject replaced getters before consuming flag storage.
+The converter combines CRITTER_FLAGS and CRITTER_FLAGS2 names in one FlagSet.
+The read restores the original words: Sogg retains NoFlee in C1, while
+CheckReactionBad, CheckAlignGood and CheckAlignBad occupy their separate C2
+bits. The other admitted physical profiles retain their verified zero words.
+Unknown physical changes refuse explicitly. No missing field becomes zero.
+
+A registered Native World remains responsible for its current simulation
+words; an expired binding cannot fall back to physical defaults. Unbound
+reads use the authenticated physical words, including committed Social
+markers. These are physical inputs; a future independent dialogue owner must
+also join its reached pending Social/AI operations to the current transaction.
+The common state reader derives sleeping from the current native Sleeping
+bit rather than declaring every bound actor awake. This adds no sleep writer.
+
+Follower facing now consumes this shared input instead of rebuilding flags in
+its own reader. The current Native dialogue lifecycle also uses the shared
+facts. Its existing actual Native input-pair guard remains in place; ordinary
+multi-NPC Source Talk still needs independent admission, interruption, combat
+exit, hostility, facing and persistence owners. The selected spell-state
+reader retains its existing PC/Gnome execution-profile restriction.
+
+Owned Source fixtures exercise all seven NPC families, C2 marker combinations,
+canonical life, pooled reuse, disposal, method shadows, replaced getters and
+caught-fault RNG rollback. Actual Sogg runtime checks compare these facts with
+the genuine Social ledger before and after warnings and checkpoint restoration.
+Rules198 identifies this change; schema89 and protocol49 remain unchanged.
+These checks do not establish rendered dialogue, voiced audio or Wine parity.

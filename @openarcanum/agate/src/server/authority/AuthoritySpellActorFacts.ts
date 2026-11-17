@@ -25,7 +25,7 @@ export interface AuthoritySpellActorFactsReading {
   readonly critterFlags: number
   readonly critterFlags2: number
   readonly hitPointDamage: number
-  readonly sleeping: false
+  readonly sleeping: boolean
   readonly dead: boolean
   readonly location: Readonly<{low: number; high: number}>
 }

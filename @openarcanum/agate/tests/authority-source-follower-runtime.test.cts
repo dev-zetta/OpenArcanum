@@ -27,6 +27,15 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
   const runtime=api.readAuthorityOriginalFollowerAiOwner(server),sogg=[...server.world.entityManager.entities.values()].find((e:any)=>e.base.type==='Npc'&&e.base.prototype===17256)as any
   let saved:any=server.createCheckpoint()
   assert.ok(runtime&&sogg);assert.equal(saved.ai.maps.every((m:any)=>m.state.version===7),true)
+  const sourceState=()=>{
+   const state=api.readOriginalSourceActorState(server.resources,sogg),words=api.readAuthorityResourcePhysicalActorWords(server.resources,sogg),social=server.originalSocial.readFlags(sogg.sourcePath)
+   assert.equal(state.type,16);assert.equal(state.resources.profile,'original-npc82-71');assert.equal(state.critterFlags,0x08000000)
+   assert.equal(state.critterFlags2,social.critterFlags2);assert.equal(state.spellFlags,0);assert.equal(state.sleeping,false)
+   assert.deepEqual(state.resources,api.readAuthorityResourceActor(server.resources,sogg));assert.deepEqual(state.location,{low:sogg.base.location.y,high:sogg.base.location.x})
+   assert.deepEqual(words,{critterFlags:state.critterFlags,critterFlags2:state.critterFlags2,spellFlags:state.spellFlags})
+   report.sourceStateSamples??=[];report.sourceStateSamples.push({critterFlags:state.critterFlags,critterFlags2:state.critterFlags2,life:state.resources.life})
+  }
+  sourceState()
   const standingArt=()=>{
    const art=runtime.readStandingArt(sogg.sourcePath)
    if(option('STANDING')==='1'){
@@ -47,6 +56,7 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
   let restored:any=server.validateCheckpoint(saved);server.applyCheckpoint(restored);restored=null;await job()
   let next:any=server.createCheckpoint();assert.deepEqual(next.ai,saved.ai);next=null;assert.deepEqual(standingArt(),report.standingArt);report.restore=true
   assert.equal(api.readAuthorityResourceActor(server.resources,sogg).profile,'original-npc82-71')
+  sourceState()
   for(const change of [(x:any)=>x.policy+=':foreign',(x:any)=>x.identity='0'.repeat(64),(x:any)=>x.timers[0].id='foreign',
    (x:any)=>x.timers[0].nextGameMs=1,(x:any)=>x.timers[0].lastGameMs=1]){
    let bad:any=structuredClone(saved);change(bad.ai.maps.find((m:any)=>m.state.followerTimers.timers.length).state.followerTimers)
@@ -364,9 +374,11 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
   if(speech){await command('resume');await moveSpeechListener();report.warningListenerMoved=true}
   changeReaction(-10);let flags=social.readFlags(sogg.sourcePath)
   assert.equal(flags.critterFlags2&0x01000000,0x01000000);assert.equal(flags.npcFlags&0x10000,0x10000)
+   sourceState()
   const count=timer().callbacks;await command('resume')
   for(let i=0;i<4&&(social.readFlags(sogg.sourcePath).npcFlags&0x10000);i++)await pump()
   flags=social.readFlags(sogg.sourcePath);assert.equal(flags.npcFlags&0x10000,0);assert.equal(flags.critterFlags2&0x07000000,0);assert.equal(social.leaderId(sogg.sourcePath),'0');assert.equal(timer().callbacks>count,true)
+   sourceState()
   report.automaticWarning=true;console.log('runtime stage warning')
   }else{assert.ok(option('INPUT'));assert.equal(server.sourceSpellWorld.followerTurnActive(sogg.sourcePath),true);assert.equal(speechEvents.length,0);report.restoredWarningTurn=true;await command('resume')}
   if(speech){
@@ -407,6 +419,7 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
   await command('pause');const final=server.createCheckpoint(),finalSections=sections(final)
   const previousSpeechSession=speech?server.getSnapshot().originalFloatingSpeech.sessionId:null
   server.applyCheckpoint(server.validateCheckpoint(final));await job();assert.deepEqual(sections(server.createCheckpoint()),finalSections);assert.deepEqual(standingArt(),report.standingArt);report.sameRestore=true
+   sourceState()
   if(speech){assert.notEqual(server.getSnapshot().originalFloatingSpeech.sessionId,previousSpeechSession);assert.equal(server.getSnapshot().originalFloatingSpeech.actors.length,0);assert.equal(speechEvents.flatMap(e=>e.lines).length,priorSpeechLines+1);report.freshSpeechSession=true}
   if(option('FINAL')){fs.writeFileSync(option('FINAL')!,JSON.stringify(server.createCheckpoint())+'\n',{flag:'wx'});report.finalOutputSha256=crypto.createHash('sha256').update(fs.readFileSync(option('FINAL')!)).digest('hex')}
   assert.equal(latest.version,api.AUTHORITY_PROTOCOL_VERSION)

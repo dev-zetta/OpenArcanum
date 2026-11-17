@@ -1011,3 +1011,66 @@ test('Source Sogg82/71 resources retain NoFlee and tolerate only the three socia
  for(const flag of ['CheckReactionBad','CheckAlignGood','CheckAlignBad'])f.npc.critter.flags.remove(flag)
  assert.equal(api.captureOriginalResourceSources({map:f.map,player:f.player,catalog:f.source,actorIds:[NPC_PATH]})[0].sourceNpcDamageBonus,undefined)
 })
+
+for(const family of [17106,17262,17139,17208,17190,17092,17256] as const)test('Source dialogue state authenticates current words and canonical life for '+family,async t=>{
+ const f=await fixture(t,family,3),before=f.resources.snapshot(),state=api.readOriginalSourceActorState(f.resources,f.npc),words=api.readAuthorityResourcePhysicalActorWords(f.resources,f.npc)
+ assert.deepEqual(words,{critterFlags:family===17256?0x08000000:0,critterFlags2:0,spellFlags:0})
+ assert.equal(state.type,16);assert.equal(state.hitPointDamage,3);assert.equal(state.sleeping,false);assert.equal(state.dead,false)
+ assert.deepEqual(state.location,{low:f.npc.base.location.y,high:f.npc.base.location.x});assert.equal(state.critterFlags,words.critterFlags)
+ assert.deepEqual(state.resources,api.readAuthorityResourceActor(f.resources,f.npc));assert.ok(Object.isFrozen(state));assert.ok(Object.isFrozen(words))
+ assert.deepEqual(f.resources.snapshot(),before)
+ if(family!==17190)assert.throws(()=>api.readOriginalSpellActorState(f.resources,f.npc),/selected genuine source resource profile/,'read permission does not widen spell execution admission')
+ const pc=api.readOriginalSourceActorState(f.resources,f.player);assert.equal(pc.type,15);assert.equal(pc.resources.profile,'original-pc64');assert.equal(pc.critterFlags,0)
+})
+test('Source dialogue state keeps Sogg NoFlee separate from all current Social C2 marker combinations',async t=>{
+ const f=await fixture(t,17256),before=f.resources.snapshot(),flags=['CheckReactionBad','CheckAlignGood','CheckAlignBad']
+ for(let bits=0;bits<8;bits++){
+  flags.forEach((name,index)=>bits&(1<<index)?f.npc.critter.flags.add(name):f.npc.critter.flags.remove(name))
+  const state=api.readOriginalSourceActorState(f.resources,f.npc);assert.equal(state.critterFlags,0x08000000);assert.equal(state.critterFlags2,bits<<24);assert.equal(state.spellFlags,0)
+ }
+ assert.deepEqual(f.resources.snapshot(),before)
+})
+test('Source physical word input rejects foreign owners allocations and drafts before observing them',async t=>{
+ const f=await fixture(t,17256);let reads=0
+ const foreign=new Proxy({}, {get(){reads++;throw Error('foreign getter')},getPrototypeOf(){reads++;throw Error('foreign prototype')}})
+ assert.throws(()=>api.readAuthorityResourcePhysicalActorWords(foreign,foreign),/genuine resource owner/)
+ assert.throws(()=>api.readAuthorityResourcePhysicalActorWords(f.resources,foreign),/admitted Source resource allocation/)
+ assert.throws(()=>api.readAuthorityResourcePhysicalActorWords(f.resources,f.npc,foreign));assert.equal(reads,0)
+ Object.defineProperty(f.resources,'readPhysicalActorWords',{configurable:true,get(){reads++;throw Error('shadowed dispatcher')}})
+ assert.equal(api.readAuthorityResourcePhysicalActorWords(f.resources,f.npc).critterFlags,0x08000000);assert.equal(reads,0)
+})
+test('Source physical words refuse an injected FlagSet getter before invocation and poison caught draft work',async t=>{
+ const f=await fixture(t,17256),flags=f.npc.critter.flags,descriptor=Object.getOwnPropertyDescriptor(flags,'_set'),before=f.resources.snapshot(),script=f.engine.snapshot()
+ assert.ok(descriptor);let reads=0
+ try{
+  Object.defineProperty(flags,'_set',{configurable:true,get(){reads++;throw Error('injected FlagSet')}})
+  assert.throws(()=>api.readAuthorityResourcePhysicalActorWords(f.resources,f.npc),/DATA/);assert.equal(reads,0)
+ }finally{Object.defineProperty(flags,'_set',descriptor)}
+ assert.throws(()=>f.prepare((draft:any)=>{
+  draft.random(1,100)
+  f.npc.critter.flags.add('Sleeping')
+  try{assert.throws(()=>api.readAuthorityResourcePhysicalActorWords(f.resources,f.npc,draft))}finally{f.npc.critter.flags.remove('Sleeping')}
+ }))
+ assert.deepEqual(f.resources.snapshot(),before);assert.deepEqual(f.engine.snapshot(),script)
+ assert.equal(api.readAuthorityResourcePhysicalActorWords(f.resources,f.npc).critterFlags,0x08000000)
+})
+test('Source dialogue state refuses replaced object flag and location getters before observing them',async t=>{
+ const f=await fixture(t,17256),state=api.readOriginalSourceActorState(f.resources,f.npc)
+ for(const [owner,key]of [[f.npc.base,'flags'],[f.npc.base.location,'x']]as const){
+  const before=Object.getOwnPropertyDescriptor(owner,key);assert.ok(before);let reads=0
+  try{Object.defineProperty(owner,key,{configurable:true,get(){reads++;throw Error('injected Source state')}});assert.throws(()=>api.readOriginalSourceActorState(f.resources,f.npc),/DATA/);assert.equal(reads,0)}
+  finally{Object.defineProperty(owner,key,before)}
+ }
+ assert.deepEqual(api.readOriginalSourceActorState(f.resources,f.npc),state)
+ f.npc.scriptOff=true;assert.equal(api.readOriginalSourceActorState(f.resources,f.npc).objectFlags,state.objectFlags|2)
+ f.npc.scriptOff=false;assert.equal(api.readOriginalSourceActorState(f.resources,f.npc).objectFlags,state.objectFlags&~2)
+})
+test('Source dialogue state cannot survive pooled allocation reuse or a disposed Resource owner',async t=>{
+ const f=await fixture(t,17256),other=await fixture(t,17256)
+ assert.throws(()=>api.readOriginalSourceActorState(f.resources,other.npc),/allocation/)
+ const previous=f.npc,id=previous.id;f.manager.removeEntity(previous)
+ const next=await f.manager.newEntity(id,{Base:{prototype:17256}});next.sourcePath=NPC_PATH;next.map=f.map
+ assert.equal(next===previous,true,'real Entity pool reuse')
+ assert.throws(()=>api.readOriginalSourceActorState(f.resources,next),/allocation|superseded/)
+ other.resources.clear();assert.throws(()=>api.readOriginalSourceActorState(other.resources,other.npc),/resource owner/)
+})

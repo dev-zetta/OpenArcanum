@@ -2,6 +2,7 @@ import type {OriginalPcArmorSource,OriginalNpcArmorSource} from '../combat/Origi
 import type {OriginalSourceCombatSkillTerms, OriginalSourceCombatSkillId} from '../combat/OriginalSourceCombatSkill'
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type {OriginalSourceAptitudeTerms} from '../combat/OriginalSourceAptitude'
+import type {OriginalSourceActorWords} from './OriginalSourceActorWords'
 import {types} from 'node:util'
 import Manager, {captureManagerPlanningSourceDocument, assertManagerPlanningSourceDocument, disposeManagerPlanningSourceDocument, captureManagerPlanningAllocation, assertManagerPlanningAllocation, disposeManagerPlanningAllocation, type EntityPlanningSourceDocumentStamp, type EntityPlanningAllocationStamp} from '../../shared/entity/Manager'
 import Entity from '../../shared/entity/Entity'
@@ -119,6 +120,7 @@ interface OwnedPlan {
 }
 interface DraftPlan {readonly owned: AuthorityOwnedResourceCandidate; readonly draft: WeakRef<ScriptTransactionDraft>; readonly changes: AuthorityVitalsChange[]; prepared?: PreparedAuthorityResources}
 const reviewers = new WeakMap<object, (entity: AuthorityEntity, draft?: ScriptTransactionDraft, prepared?: PreparedAuthorityResources) => AuthorityResourceReading>()
+const sourceActorWordReaders=new WeakMap<object,(entity:AuthorityEntity,draft?:ScriptTransactionDraft)=>OriginalSourceActorWords>()
 const expertiseOwners=new WeakMap<AuthorityResources,{owner:AuthorityOriginalExpertiseEffects;technology:AuthorityOriginalExpertiseEffects['technologyPoints'];services:typeof import('./AuthorityOriginalExpertiseEffects').default.resourceMutationServices}>()
 const expertiseRule=OriginalExpertiseContent.prototype.rule
 // Same complete-list ceiling as OriginalEffectMutation's removal traversal.
@@ -180,6 +182,13 @@ export function readAuthorityResourceActor(service: unknown, entity: AuthorityEn
   const read = service && typeof service === 'object' ? reviewers.get(service) : undefined
   if (!read) return fail('genuine resource owner required')
   return read(entity, draft, prepared)
+}
+/** Physical Source words only, authenticated by the defining Resource binding.
+ * A bound Native World still owns any current simulation-word replacement. */
+export function readAuthorityResourcePhysicalActorWords(service:unknown,entity:AuthorityEntity,draft?:ScriptTransactionDraft):OriginalSourceActorWords {
+  const read=service&&typeof service==='object'?sourceActorWordReaders.get(service):undefined
+  if(!read)return fail('genuine resource owner required')
+  return read(entity,draft)
 }
 
 /** Authenticated source input only. Current worn Armor, magic adjustment,
@@ -435,6 +444,7 @@ export default class AuthorityResources {
     for (const row of rows) Object.defineProperty(this.#binding(row.id).entity, 'combatLife', {value: this.#reading(row).life, writable: true, configurable: true, enumerable: true})
     const owner = new WeakRef(this)
     reviewers.set(this, (entity, draft, prepared) => {const current = owner.deref(); if (!current) return fail('resource owner expired'); return current.#readActor(entity, draft, prepared)})
+    sourceActorWordReaders.set(this,(entity,draft)=>{const current=owner.deref();if(!current)return fail('resource owner expired');return current.#readPhysicalActorWords(entity,draft)})
     pc64ResistanceReaders.set(this, (entity, type, draft) => {const current = owner.deref(); if (!current) return fail('resource owner expired'); return current.#readPc64ResistanceSource(entity, type, draft)})
     const current = () => {const value = owner.deref(); if (!value) return fail('resource owner expired'); return value}
     originalPcDamageAccess.set(this, Object.freeze<OriginalPcDamageAccess>({bind: (coordinator, actor) => current().#bindOriginalPcDamage(coordinator, actor),
@@ -501,6 +511,28 @@ export default class AuthorityResources {
     return this.#reading(this.#row(candidate?.state ?? this.#state, bound.id), candidate ? candidate.character : this.#character())
   }
   assertActor(entity: AuthorityEntity, draft?: ScriptTransactionDraft): void {this.#readActor(entity, draft)}
+  #readPhysicalActorWords(entity:AuthorityEntity,draft?:ScriptTransactionDraft):OriginalSourceActorWords {
+    const read=()=>{
+      this.#live()
+      // Compare allocation identity before observing any supplied actor field.
+      const bound=[...this.#bound.values()].find(row=>row.entity===entity),source=bound?.source,epoch=this.#epoch
+      if(!bound||!source||bound.profile==='owned-combat')fail('physical actor words require an admitted Source resource allocation')
+      const getter=source.sourceActorWords,header=createAuthorityRawPlanningData(),close=()=>{
+        this.#live()
+        if(this.#epoch!==epoch||sourceApply(sourceMapGet,this.#bound,[bound.id])!==bound||bound.entity!==entity||bound.source!==source||source.sourceActorWords!==getter)fail('Source actor word binding changed')
+      }
+      try{
+        for(const key of sourceMotionHeaderKeys)rawOwn(header,entity,key)
+        const critter=rawOwn(header,entity,'critter'),spell=rawOwn(header,entity,'spell')
+        rawField(header,rawField(header,critter,'flags'),'_set');rawField(header,rawField(header,spell,'flags'),'_set')
+        bound.validate();assertAuthorityRawPlanningData(header)
+        const words=sourceApply(getter,source,[()=>{bound.validate();if(draft!==undefined)sync(this.#assertDraft(draft));close()}]) as OriginalSourceActorWords
+        close();assertAuthorityRawPlanningData(header);close()
+        return words
+      }finally{disposeAuthorityRawPlanningData(header)}
+    }
+    return draft===undefined?read():this.#operation(draft,read)
+  }
   /** Detached current native list from this defining owner. Draft and restore
    * reads use the very same private candidate as health/fatigue, never a caller
    * supplied list or a second coordinator's journal. */
@@ -2083,7 +2115,7 @@ export default class AuthorityResources {
       if (bound.previousLife) Object.defineProperty(bound.entity, 'combatLife', bound.previousLife); else delete bound.entity.combatLife
     }
     if(this.#sourceLifePolicy){disposeOriginalSourceNpcLifePolicy(this.#sourceLifePolicy);this.#sourceLifePolicy=undefined}
-    expertiseOwners.delete(this);this.#disposed = true; this.#pending.clear(); this.#bound.clear(); this.#originalPcDamageCoordinator = undefined;this.#pcDying=null;this.#npcDying=new Map();this.#originalNpcFatigueCoordinators.clear(); reviewers.delete(this); pc64ResistanceReaders.delete(this); originalPcDamageAccess.delete(this)
+    expertiseOwners.delete(this);this.#disposed = true; this.#pending.clear(); this.#bound.clear(); this.#originalPcDamageCoordinator = undefined;this.#pcDying=null;this.#npcDying=new Map();this.#originalNpcFatigueCoordinators.clear(); reviewers.delete(this); sourceActorWordReaders.delete(this); pc64ResistanceReaders.delete(this); originalPcDamageAccess.delete(this)
   }
 }
 

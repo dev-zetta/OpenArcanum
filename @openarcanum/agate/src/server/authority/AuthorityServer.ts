@@ -73,7 +73,7 @@ import GroundInteractions from './GroundInteractions'
 import ConversationInteractions from './ConversationInteractions'
 import OriginalConversations, {type OriginalConversationPage} from './OriginalConversations'
 import {originalCritterIsDead,originalCritterIsUnconscious} from '../../shared/scripting/OriginalCritterConditions'
-import {readOriginalSpellActorState} from './OriginalSpellActorState'
+import {readOriginalSpellActorState,readOriginalSourceActorState} from './OriginalSpellActorState'
 import type {ScriptedConversationEvent} from '../../shared/ScriptedConversation'
 import OriginalConversationState,{type OriginalHealingServices} from './OriginalConversationState'
 import OriginalCampaignState, { type OriginalCampaignHost } from './OriginalCampaignState'
@@ -3050,7 +3050,7 @@ export class AuthorityServer {
             const resources=readAuthorityResourceActor(this.resources,dialogueScope.actor,current)
             if(resources.profile!=='original-pc64')throw new Error('Automatic native dialogue requires the canonical Source PC')
             if(originalCritterIsDead(resources.hitPoints))return false
-            const state=readOriginalSpellActorState(this.resources,dialogueScope.actor,current)
+            const state=readOriginalSourceActorState(this.resources,dialogueScope.actor,current)
             if(originalCritterIsUnconscious(dialogueScope.actor,{guard:body=>current.guard(body),objectType:()=>state.type,critterFlags:()=>state.critterFlags,currentFatigue:()=>resources.fatiguePoints}))return false
             if(sourceDialogueAdmission.call(world,this,runtime.native,speaker,dialogueScope.actor,current)!==0)return false
             const combat=readAuthorityOriginalPcCombatMode(world,dialogueScope.actor,current)
@@ -3069,7 +3069,7 @@ export class AuthorityServer {
               // page's text: both real actors must remain alive/conscious and
               // the genuine temporary reaction slot must still name this PC.
               for(const actor of [dialogueScope.actor,speaker]){
-                const resources=readAuthorityResourceActor(this.resources,actor,current),state=readOriginalSpellActorState(this.resources,actor,current)
+                const state=readOriginalSourceActorState(this.resources,actor,current),resources=state.resources
                 if(originalCritterIsDead(resources.hitPoints)||originalCritterIsUnconscious(actor,{guard:body=>current.guard(body),objectType:()=>state.type,critterFlags:()=>state.critterFlags,currentFatigue:()=>resources.fatiguePoints}))return false
               }
               return nativeInterlocutorRead.call(this.originalSocial!,speaker.sourcePath,current)===dialogueScope.actor.id

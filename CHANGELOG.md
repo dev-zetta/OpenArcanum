@@ -14,6 +14,14 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-17
 
+- Add shared actor-state inputs for all admitted Source resource profiles.
+  Preserve actual NoFlee/C2 flag words, canonical life, Script Off and location;
+  authenticate current physical words through the original Resource binding.
+  Use the shared read for follower facing and Native dialogue lifecycle checks
+  while retaining separate execution-profile gates. Rules198 pins the change;
+  independent multi-NPC dialogue remains unfinished. See
+  [Source actor inputs](docs/ORIGINAL_DIALOGUE_AND_PARTY.md#shared-source-actor-inputs-2026-11-17).
+
 - Share the original goal53 request sequence between PC dialogue facing and
   queued NPC turns. Preserve the second main-goal query and return native0
   when PC turn registration fails. Keep facing asynchronous and retain each

@@ -383,7 +383,7 @@ test('native spell actor reads cannot grant an owned encounter the neutral sourc
   const f = await fixture(t, true)
   assert.throws(() => api.readOriginalSpellActorState(f.resources, f.player), /source resource profile/)
   const source = await fixture(t)
-  source.npc.base.flags.add('UnknownNativeBit'); assert.throws(() => api.readOriginalSpellActorState(source.resources, source.npc), /unmapped/)
+  source.npc.base.flags.add('UnknownNativeBit'); assert.throws(() => api.readOriginalSpellActorState(source.resources, source.npc), /unknown.*native flag/)
   source.npc.base.flags.remove('UnknownNativeBit'); source.npc.critter.flags.add('IsConcealed')
   assert.throws(() => api.readOriginalSpellActorState(source.resources, source.npc), /source input|superseded/)
 })
