@@ -408,7 +408,7 @@ export default class OriginalPortalActions {
       portalFlags: entity.portal?.flags, flagValues: entity.portal ? JSON.stringify([...entity.portal.flags]) : null,
       keyId: entity.portal?.keyID, npc: entity.npc, aiData: entity.npc?.aiData, spell: entity.spell,
       spellFlags: entity.spell?.flags, spellValues: entity.spell ? JSON.stringify([...entity.spell.flags]) : null,
-      critter: entity.critter, critterFlags: entity.critter?.flags, critterValues: entity.critter?.flags ? JSON.stringify([...entity.critter.flags].filter(flag => flag !== 'CheckReactionBad')) : null }))
+      critter: entity.critter, critterFlags: entity.critter?.flags, critterValues: entity.critter?.flags ? JSON.stringify([...entity.critter.flags].filter(flag => flag !== 'CheckReactionBad' && flag !== 'CheckAlignGood' && flag !== 'CheckAlignBad')) : null }))
     const check = () => {
       for (const row of rows) {
         const entity = row.entity
@@ -419,7 +419,7 @@ export default class OriginalPortalActions {
           entity.portal?.keyID !== row.keyId || entity.npc !== row.npc || entity.npc?.aiData !== row.aiData || entity.spell !== row.spell ||
           entity.spell?.flags !== row.spellFlags || (entity.spell ? JSON.stringify([...entity.spell.flags]) : null) !== row.spellValues ||
           entity.critter !== row.critter || entity.critter?.flags !== row.critterFlags ||
-          (entity.critter?.flags ? JSON.stringify([...entity.critter.flags].filter(flag => flag !== 'CheckReactionBad')) : null) !== row.critterValues) unsupported('selected action objects changed')
+          (entity.critter?.flags ? JSON.stringify([...entity.critter.flags].filter(flag => flag !== 'CheckReactionBad' && flag !== 'CheckAlignGood' && flag !== 'CheckAlignBad')) : null) !== row.critterValues) unsupported('selected action objects changed')
       }
     }
     this.check(draft, check)

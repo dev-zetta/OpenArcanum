@@ -77,6 +77,7 @@ import {readOriginalSpellActorState} from './OriginalSpellActorState'
 import type {ScriptedConversationEvent} from '../../shared/ScriptedConversation'
 import OriginalConversationState,{type OriginalHealingServices} from './OriginalConversationState'
 import OriginalCampaignState, { type OriginalCampaignHost } from './OriginalCampaignState'
+import {originalQuestAlignment} from './OriginalQuestAlignment'
 import { loadOriginalCampaignContent, originalCampaignBasicSkill, type OriginalCampaignDefinition } from '../dialogue/OriginalCampaignContent'
 import {loadOriginalNewspaperContent} from './OriginalNewspaperContent'
 import {loadOriginalWrittenContent,type OriginalWrittenContent} from './OriginalWrittenContent'
@@ -5882,8 +5883,7 @@ export class AuthorityServer {
       },
       adjustAlignment: (id, before, delta, draft) => {
         character(id, draft)
-        if (delta !== 0 || before !== this.originalCampaign!.player(id, draft).alignment) throw new Error('Original alignment changes require follower reaction flags')
-        return before
+        return this.originalSocial!.adjustCampaignAlignment(id, before, delta, draft)
       },
       effectiveBasicSkill: (id, skill, packed, draft) => {
         if (!this.originalCampaignContent || this.originalCampaignContent.contentIdentity !== this.originalCampaign?.definition.contentIdentity) throw new Error('Original campaign source binding changed')
@@ -8696,8 +8696,9 @@ export class AuthorityServer {
         for (const player of snapshot.players) {
           const baseline = this.originalCampaign.definition.players.find(initial => initial.id === player.id)!
           // Progression owns rank bits; only the controlled PC's apprentice
-          // tier may differ. Alignment and every other packed bit stay Source.
-          if (player.alignment !== baseline.alignment || player.skills.some((packed, index) =>
+          // tier may differ. Controlled alignment is checked below against
+          // the fully validated ordered quest-award history.
+          if (player.id !== this.player.id && player.alignment !== baseline.alignment || player.skills.some((packed, index) =>
             (packed & ~0xff) !== (baseline.skills[index] & ~0xff) ||
             (packed & 0xc0) !== (baseline.skills[index] & 0xc0) &&
               (player.id !== this.player.id || (packed >>> 6 & 3) > 1))) throw new Error('Unreviewed saved original alignment or training')
@@ -8861,6 +8862,17 @@ export class AuthorityServer {
         const player = campaignSnapshot.players.find(row => row.id === this.player.id)!,
           baseline = this.originalCampaign!.definition.players.find(row => row.id === this.player.id)!,
           apprentice = player.skills.some((packed, index) => (packed & 0xc0) !== (baseline.skills[index] & 0xc0) && (packed >>> 6 & 3) === 1)
+        // Native clamps each completion in order; summing rewards or sorting
+        // quest IDs changes results near the bounds. XP awards coerced to
+        // other-completed/botched do not run4C4E60's alignment branch.
+        const completed = new Set(player.quests.filter(quest => quest.state === 4).map(quest => quest.id))
+        let expectedAlignment = baseline.alignment
+        for (const event of character?.history ?? []) if (event.kind === 'original-quest' && completed.has(event.questId)) {
+          const quest = this.originalCampaign!.definition.quests.find(quest => quest.id === event.questId)
+          if (!quest) throw new Error('Missing original alignment quest definition')
+          expectedAlignment = originalQuestAlignment(expectedAlignment, quest.alignmentAdjustment).alignment
+        }
+        if (player.alignment !== expectedAlignment) throw new Error('Saved original alignment disagrees with ordered quest rewards')
         if (apprentice) {
           const content = this.originalCampaignContent
           if (!character || character.creation || !this.originalSocial || !content ||

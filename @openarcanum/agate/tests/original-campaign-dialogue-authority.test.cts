@@ -78,7 +78,7 @@ function socialSource(withUntargetedNpc = false, technology?: TechnologySource) 
   return { id: h.npcPath, guid: h.NPC, untargetedId, untargetedGuid: h.OUTSIDE,
     catalog: runtime.readOriginalSocialCatalog(output.bytes, output.descriptor, registry.map(({ originalId, ...row }) => row)) }
 }
-function fixture(records: readonly Syntax.OriginalDialogueInputRecord[], withCampaign = true, withUntargetedNpc = false, technology?: TechnologySource) {
+function fixture(records: readonly Syntax.OriginalDialogueInputRecord[], withCampaign = true, withUntargetedNpc = false, technology?: TechnologySource, nativeAlignment = false) {
   const source = socialSource(withUntargetedNpc, technology), entities = new Map<string, AuthorityEntity>(), map = { id: 'Owned', width: 1, height: 1, entityManager: { entities }, getTile: () => ({ type: 'Ground' }) } as unknown as AuthorityMap
   const inventory = () => ({ inventory: [], inventoryIndex: 0, inventorySource: 0, flags: new FlagSet() })
   const player = { id: '0', sourcePath: '16086.json', map, base: { type: 'Pc', prototype: 16086, flags: new FlagSet(), location: { x: 2, y: 2 } },
@@ -94,7 +94,7 @@ function fixture(records: readonly Syntax.OriginalDialogueInputRecord[], withCam
   const progression = new Progression(player as any, { version: 2, actorId: '16086.json', profile: 'neutral-human', baseline: { experiencePoints: 0, level: 1, unspentPoints: 5, attributes } }, null, technology?.skillRules ? { format: 'openarcanum-character-skills', version: 1, profile: 'original-skill-points-v1', actorId: '16086.json', baseline: { points: Array(16).fill(0), technologyPoints: 0 } } : null)
   progression.bindQuests(new Map()); progression.bindEncounters({}, () => [])
   const definition: OriginalCampaignDefinition = { contentIdentity: 'a'.repeat(64), statePolicy: 'world-module-shared-v1', difficulty: 1, storyState: 0,
-    players: [{ id: '0', alignment: 0, skills: Array(12).fill(0) }], quests: [{ id: 1000, experience: 2100, alignmentAdjustment: 0 }, { id: 1001, experience: 2500, alignmentAdjustment: 5 }],
+    players: [{ id: '0', alignment: 0, skills: Array(12).fill(0) }], quests: [{ id: 1000, experience: 2100, alignmentAdjustment: 0 }, { id: 1001, experience: 2500, alignmentAdjustment: 5 }, { id: 1002, experience: 100, alignmentAdjustment: -10 }],
     rumorIds: [1000], areas: [{ id: 0, flags: 0 }, { id: 1, flags: 0 }] }
   const campaign = new Campaign(definition), notifications: unknown[] = [], messages: string[] = [], effectiveReads: number[] = []
   if (withCampaign) progression.bindOriginalQuests(Object.fromEntries(definition.quests.map(q => [q.id, q.experience])), () => campaign.rewardedQuestIds('0'))
@@ -105,7 +105,7 @@ function fixture(records: readonly Syntax.OriginalDialogueInputRecord[], withCam
       assert.equal(id, '0'); assert.equal(amount, definition.quests.find(q => q.id === questId)!.experience)
       progression.stageOriginalQuestAwards(script, [questId], completed)
     },
-    adjustAlignment(id, previous, delta) { assert.equal(id, '0'); return Math.max(-1000, Math.min(1000, previous + delta)) },
+    adjustAlignment(id, previous, delta, script) { assert.equal(id, '0'); return nativeAlignment ? world.adjustCampaignAlignment(id, previous, delta, script) : Math.max(-1000, Math.min(1000, previous + delta)) },
     effectiveBasicSkill(id, _skill, packed, script) {
       assert.equal(id, '0'); assert.equal(packed & 0x3f, 0, 'this source fixture invests no skill points')
       effectiveReads.push(progression.stateForDraft(script)!.level); return 0
@@ -125,6 +125,7 @@ function fixture(records: readonly Syntax.OriginalDialogueInputRecord[], withCam
     finalizeDraft: script => { world.finalizeDraft(script); campaign.finalizeDraft(script); progression.finalizeDraft(script) },
     emitPresentation: effect => { assert.ok(effect.type === 'message'); messages.push(effect.text) },
   }, seed: 22, resolver: { contentIdentity: 'owned-campaign-dialogue-authority', resolve: id => id === SCRIPT ? definitionScript : undefined } })
+  if (nativeAlignment) world.bindScriptEngine(engine)
   engine.registerAttachment(`${source.id}#9`, { scriptId: SCRIPT })
   const program = syntax.compileOriginalDialogue({ format: 'openarcanum-original-dialogue', version: 1, id: 123, sourceEntry: 'owned/campaign.dlg', sourceProfile: 'owned-campaign-dialogue', sha256: 'b'.repeat(64), records })
   const text = textApi.createOriginalDialogueTextResolver({ format: 'openarcanum-original-dialogue-text', version: 1, sourceProfile: 'owned-campaign-dialogue', mes: [
@@ -387,4 +388,64 @@ test('a genuine canonical Firearms point purchase changes low bits but never the
     assert.throws(()=>f.engine.prepareDraft(draft=>{f.campaign.train('0',13,1,draft,{effectiveBasicSkill:()=>0,trainingChanged(){assert.fail('technology writer must remain unsupported')}})}),/unknown basic skill/)
   } finally {purchase.rollback()}
   assert.deepEqual(f.progression.state,before);assert.deepEqual(f.campaign.snapshot(),campaign)
+})
+
+const alignmentDiagnostic: Syntax.DialogueDiagnostic = {dialogueId: 1, sourceEntry: 'owned/alignment.dlg', sourceProfile: 'owned-campaign', sourceSha256: 'a'.repeat(64), recordId: 1, source: located(1), fieldIndex: 6, fieldOffset: 0}
+function joinedAlignmentFixture() {
+  const f = fixture([npc(1), pc(2)], true, true, undefined, true)
+  const join = f.direct(social => { social.effect(f.id, {kind: 'join', ignoreCapacity: false, successLine: 2, diagnostic: alignmentDiagnostic}) })
+  join.commit(); join.flushEffects(); assert.equal(f.world.leaderId(f.id), '0')
+  return f
+}
+test('native quest alignment changes only current direct followers and composes both direction flags with reaction effects', () => {
+  const f = joinedAlignmentFixture(), before = f.world.snapshot(), baseline = before.flags.find(row => row.id === f.id)!
+  const reward = f.direct((social, script) => {
+    f.world.advanceScriptQuest('0', 1001, 4, null, script)
+    assert.equal(f.campaign.player('0', script).alignment, 5)
+    assert.equal(f.campaign.player('0').alignment, 0)
+    social.effect(f.id, {kind: 'reaction-delta', delta: -1, diagnostic: alignmentDiagnostic})
+    f.world.advanceScriptQuest('0', 1002, 4, null, script)
+    assert.equal(f.campaign.player('0', script).alignment, -5)
+  })
+  reward.commit(); reward.flushEffects()
+  const flags = f.world.readFlags(f.id)
+  assert.equal(flags.npcFlags, (baseline.npcFlags | 0x10000) >>> 0)
+  assert.equal(flags.critterFlags2, (baseline.critterFlags2 | 0x07000000) >>> 0)
+  assert.equal(f.speaker.critter!.flags.has('CheckAlignGood'), true); assert.equal(f.speaker.critter!.flags.has('CheckAlignBad'), true)
+  assert.deepEqual(f.world.readFlags(f.untargetedId), before.flags.find(row => row.id === f.untargetedId) && {npcFlags: before.flags.find(row => row.id === f.untargetedId)!.npcFlags, critterFlags2: before.flags.find(row => row.id === f.untargetedId)!.critterFlags2})
+  const repeated = f.direct((_social, script) => f.world.advanceScriptQuest('0', 1001, 4, null, script)); repeated.commit(); repeated.flushEffects()
+  assert.equal(f.campaign.player('0').alignment, -5)
+})
+test('native alignment and follower flags roll back with quest XP after committed undo and a late failure', () => {
+  const f = joinedAlignmentFixture(), before = {social: f.world.snapshot(), campaign: f.campaign.snapshot(), progression: structuredClone(f.progression.state), scripts: f.engine.snapshot()}
+  const prepare = (fault = false) => f.direct((_social, script) => {
+    f.world.advanceScriptQuest('0', 1001, 4, null, script)
+    if (fault) script.enlist({apply() {throw Error('owned alignment late failure')}, rollback() {}})
+  })
+  const undo = prepare(); undo.commit(); assert.equal(f.campaign.player('0').alignment, 5); undo.preflightRollback(); undo.rollback()
+  const current = () => ({social: f.world.snapshot(), campaign: f.campaign.snapshot(), progression: f.progression.state, scripts: f.engine.snapshot()})
+  assert.deepEqual(current(), before); assert.equal(f.speaker.critter!.flags.has('CheckAlignGood'), false)
+  const failed = prepare(true); assert.throws(() => failed.commit(), /owned alignment late failure/); assert.deepEqual(current(), before)
+  const success = prepare(); success.commit(); success.flushEffects(); assert.equal(f.campaign.player('0').alignment, 5)
+  const saved = f.world.snapshot(), fresh = fixture([npc(1), pc(2)], true, true, undefined, true)
+  const restored = fresh.world.prepareRestore(saved)
+  for (const p of restored.participants) p.apply()
+  assert.deepEqual(fresh.world.snapshot(), saved); assert.equal(fresh.speaker.critter!.flags.has('CheckAlignGood'), true)
+  for (const p of [...restored.participants].reverse()) p.rollback()
+})
+test('alignment requires the genuine bound PC campaign prefix and rejects a foreign draft without state changes', () => {
+  const f = joinedAlignmentFixture(), foreign = joinedAlignmentFixture(), before = f.world.snapshot()
+  assert.throws(() => foreign.engine.prepareDraft(script => {f.world.adjustCampaignAlignment('0', 0, 5, script)}), /draft|engine/i)
+  assert.throws(() => f.engine.prepareDraft(script => {f.world.adjustCampaignAlignment('another-player', 0, 5, script)}), /bound campaign PC/)
+  assert.throws(() => f.engine.prepareDraft(script => {f.world.adjustCampaignAlignment('0', 1, 5, script)}), /alignment prefix/)
+  assert.deepEqual(f.world.snapshot(), before); assert.equal(f.campaign.player('0').alignment, 0)
+})
+
+test('unchanged native alignment does not create a follower flag transaction or replace physical Sets', () => {
+  const f = joinedAlignmentFixture(), before = f.world.snapshot(), npc = (f.speaker.npc!.flags as unknown as {_set:Set<string>})._set,
+    critter = (f.speaker.critter!.flags as unknown as {_set:Set<string>})._set
+  const noop = f.engine.prepareDraft(script => assert.equal(f.world.adjustCampaignAlignment('0', 0, 0, script), 0))
+  noop.commit(); noop.flushEffects(); assert.deepEqual(f.world.snapshot(), before)
+  assert.equal((f.speaker.npc!.flags as unknown as {_set:Set<string>})._set === npc, true)
+  assert.equal((f.speaker.critter!.flags as unknown as {_set:Set<string>})._set === critter, true)
 })

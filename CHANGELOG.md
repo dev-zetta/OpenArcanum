@@ -14,6 +14,14 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-17
 
+- Apply original quest alignment rewards with signed32 addition, native bounds
+  and direct-follower leader/good/bad recheck flags. Preserve reaction flags
+  and no-op flag allocations, roll back with quest XP, and validate saved
+  alignment against ordered quest-award history. Rules187 updates development
+  content identity; checkpoint and protocol formats stay unchanged. This
+  removes the alignment blocker for98 source quest definitions, not all their
+  campaign dependencies or later NPC AI reactions.
+
 - Preserve the recovering PC's actual GetUp frame and scheduler binding when
   NPC bow attack selection draws a noncombat target into combat. Resolve idle
   queries using that target's63 header, including in-place62→63 recovery.

@@ -363,3 +363,17 @@ test('Portal close retains every far pose guard and rejects a late entrant befor
   assert.equal(f.bounded().open,false);assert.equal(f.portal.portalOpen,false)
   assert.equal(f.bounded().rng,before.rng);assert.equal(f.bounded().timers,before.timers);assert.equal(f.effects.length,5)
 })
+
+test('portal geometry separates social recheck markers from physical critter drift', async t => {
+  for (const marker of ['CheckReactionBad', 'CheckAlignGood', 'CheckAlignBad', 'Stunned']) {
+    const f = await fixture(t, {sourceNpc: true}), before = f.bounded(), action = f.actions.prepare(f.pending(), f.player)
+    ;(f.player.critter!.flags as unknown as Set<string>).add(marker)
+    if (marker === 'Stunned') {
+      assert.throws(() => action.transaction.commit(), /selected action objects changed/)
+    } else {
+      action.transaction.commit(); action.transaction.preflightRollback(); action.transaction.rollback()
+    }
+    assert.deepEqual(f.bounded(), before)
+    assert.equal(f.player.critter!.flags.has(marker), true, 'the action does not own the external social marker')
+  }
+})

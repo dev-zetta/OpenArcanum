@@ -1,5 +1,11 @@
 # Feature and implementation roadmap
 
+[Original quest alignment rewards](ORIGINAL_CAMPAIGN.md#quest-alignment-rewards-2026-11-17)
+now bind nonzero source adjustments to canonical campaign state and direct
+follower recheck flags, with ordered quest-history validation on restore.
+This removes an alignment-write blocker in98 quest definitions; full quest
+paths and the later original NPC response to the flags remain open.
+
 The [original dialogue-state condition](ORIGINAL_ACTOR_SCRIPTING.md#dialogue-state-2026-11-13)
 now uses the real NPC reaction slot or the world owner's application session.
 Owned integration checks cover active/closed/reopened sessions and rollback

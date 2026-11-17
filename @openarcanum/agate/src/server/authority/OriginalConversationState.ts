@@ -1,3 +1,4 @@
+import {originalQuestAlignment} from './OriginalQuestAlignment'
 import type AuthorityOriginalAttackNative from './AuthorityOriginalAttackNative'
 import type AuthorityOriginalSpellWorld from './AuthorityOriginalSpellWorld'
 import type {OriginalNpcEquipmentContent} from './OriginalNpcEquipmentContent'
@@ -161,6 +162,7 @@ interface PendingFlags {
 interface PendingSocial {
   readonly api: OriginalConversationWorldDraft
   currentInterlocutor(id: string): string | null
+  adjustCampaignAlignment(before: number, delta: number): number
   advanceScriptQuest(questId: number, state: number, giverId: string | null): void
   seal(): void
 }
@@ -238,7 +240,8 @@ export function readOriginalSocialCampaignPrimaryStats(owner: OriginalConversati
 const NPC_MEMBERSHIP = 8 | 32 | 1024
 const NPC_CHECK_WIELD = 64
 const NPC_MUTABLE = NPC_MEMBERSHIP | 16 | 65536
-const CRITTER_MUTABLE = 0x01000000
+const CRITTER_MUTABLE = 0x07000000
+const critterBits = [[0x01000000, 'CheckReactionBad'], [0x02000000, 'CheckAlignGood'], [0x04000000, 'CheckAlignBad']] as const
 const npcBits = [[8, 'AiWaitHere'], [16, 'AiSpreadOut'], [32, 'Jilted'], [64, 'CheckWield'], [128, 'CheckWeapon'], [512, 'WaypointsBed'], [1024, 'ForcedFollower'], [2048, 'KillOnSightOverride'], [65536, 'CheckLeader']] as const
 function unsupported(detail: string): never { throw new Error(`Unsupported original social state: ${detail}`) }
 const u32 = (value: unknown): value is number => integer(value) && value >= 0 && value <= 0xffffffff
@@ -653,7 +656,7 @@ export default class OriginalConversationState implements OriginalConversationWo
           row.npcFlags&bit?npcSet.add(name):npcSet.delete(name)
         }
       }
-      row.critterFlags2 & CRITTER_MUTABLE ? critterSet.add('CheckReactionBad') : critterSet.delete('CheckReactionBad')
+      for (const [bit, name] of critterBits) row.critterFlags2 & bit ? critterSet.add(name) : critterSet.delete(name)
       // A read-only Social candidate must not replace every instance's flag
       // allocation. Native planning may retain those exact DATA edges across
       // an unrelated actor's apply/undo. Keep the original Set when both its
@@ -792,7 +795,7 @@ export default class OriginalConversationState implements OriginalConversationWo
     const entity = socialEquipmentEntity.call(this,id), live = this.flags.find(row => row.id === id)
     if (!live || !entity.npc?.flags || !entity.critter?.flags) unsupported('unregistered NPC flags')
     for (const [bit, name] of npcBits) if (entity.npc.flags.has(name) !== !!(live.npcFlags & bit)) unsupported('NPC flag ledger/physical projection changed')
-    if (entity.critter.flags.has('CheckReactionBad') !== !!(live.critterFlags2 & CRITTER_MUTABLE)) unsupported('critter flag ledger/physical projection changed')
+    for (const [bit, name] of critterBits) if (entity.critter.flags.has(name) !== !!(live.critterFlags2 & bit)) unsupported('critter flag ledger/physical projection changed')
     const pending = script && this.pendingFlags.get(script), row = (pending?.flags ?? this.flags).find(row => row.id === id)
     if (!row) unsupported('unregistered NPC flag candidate')
     return Object.freeze({ npcFlags: row.npcFlags, critterFlags2: row.critterFlags2 })
@@ -1319,6 +1322,19 @@ export default class OriginalConversationState implements OriginalConversationWo
       return this.pendingSocial.get(script)?.api ?? this.createDraft(actor, script)
     })
   }
+  /** The campaign owns stat19; this service owns the native direct-follower
+   * flag effects. Both use the same current Script/Party/flag candidate. */
+  adjustCampaignAlignment(playerId: string, before: number, delta: number, script: ScriptTransactionDraft): number {
+    return script.guard(() => {
+      if (!this.scriptEngine || playerId !== this.options.player.id || !this.options.campaign) unsupported('alignment requires the bound campaign PC and engine')
+      this.scriptEngine.assertDraft(script); this.validatePlayer()
+      if (before !== this.options.campaign.player(playerId, script).alignment) unsupported('alignment prefix differs from canonical campaign')
+      const change = originalQuestAlignment(before, delta)
+      if (!change.followerFlags) return change.alignment
+      this.draft(this.options.player, script)
+      return this.pendingSocial.get(script)!.adjustCampaignAlignment(before, delta)
+    })
+  }
   /** SCR16 shares the same pending reaction/party state as a nested DLG.
    * The source invoker supplies its actual attachee; no synthetic dialogue
    * record or live-only reaction lookup is used to perform this operation. */
@@ -1725,6 +1741,20 @@ export default class OriginalConversationState implements OriginalConversationWo
       }finally{try{for(const member of members)if(member.stamp)disposeManagerSpatialAllocation(member.manager as Manager,member.stamp)}finally{disposeAuthorityRawPlanningData(raw)}}
     })
     const pending:PendingSocial={ api,currentInterlocutor:nativeInterlocutor,
+      adjustCampaignAlignment: protect((before: number, delta: number) => {
+        const change = originalQuestAlignment(before, delta)
+        if (change.followerFlags) {
+          //4411C0 visits the direct stored list in order, with no recursive walk.
+          for (const id of party.activeFollowers(pcId)) {
+            if (!this.targets.has(id) || party.leaderId(id) !== pcId) unsupported('alignment follower requires its reviewed direct party owner')
+            this.#readFlags(id, script)
+            const row = flags.find(row => row.id === id)!
+            row.npcFlags = (row.npcFlags | change.followerFlags) >>> 0
+            row.critterFlags2 = (row.critterFlags2 | change.followerCritterFlags2) >>> 0
+          }
+        }
+        return change.alignment
+      }),
       advanceScriptQuest: protect((questId: number, state: number, giverId: string | null) => {
         if (!campaign || !campaignHost) unsupported('original script campaign is unavailable')
         if (giverId !== null) check(giverId)

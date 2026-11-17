@@ -93,9 +93,10 @@ separate from operation support and witnessed gameplay.
 
 The source neutral PC starts with zero invested basic-skill points; an explicit
 source-matching profile now enables idle CP purchases and original dialogue
-skill gates. Nonzero quest alignment changes and their follower flags, Educator
-propagation, death-dependent reward policy and multiplayer XP sharing need
-further implementation. Unsupported branches fault rather than granting a
+skill gates. Quest alignment rewards and their direct-follower flags are implemented below.
+Automatic consumption of those leader/alignment checks by broader original NPC
+AI, Educator propagation, death-dependent reward policy and multiplayer XP
+sharing need further implementation. Unsupported branches fault rather than granting a
 neutral result. The host rejects saves that invent those unsupported changes.
 
 The full Gaylin target is still withheld. [Generated training/healing/story
@@ -133,3 +134,50 @@ The actual-source authority check verifies 1,700 XP for quest 1160, rollback,
 seven invalid checkpoints and same/fresh-host restoration. A separate owned
 diagnostic callback on that original world verifies the current-draft timer
 timestamp. All 343 runtime input hashes and 18,390 fixture files remain unchanged.
+
+## Quest alignment rewards (2026-11-17)
+
+Original quest completion now applies its source-defined alignment adjustment
+through the real server campaign/social transaction. The original catalog has
+98 nonzero adjustments. This removes their alignment-write blocker without
+claiming that every quest's other scripts, conditions and effects are complete.
+
+The `4C4E60` addition uses signed32 wrapping before `4B0980` clamps stat19 to
+−1000…1000. Only an actual change visits `4411C0`'s ordered direct follower list.
+Each reviewed follower retains its current flags and gains NPC `CheckLeader`
+(`0x10000`) plus `CheckAlignGood` (`0x02000000`) or `CheckAlignBad`
+(`0x04000000`) in CRITTER_FLAGS2. Direction bits accumulate, including existing
+`CheckReactionBad`; this does not immediately dismiss the follower. The later
+NPC AI check/response has its own remaining runtime scope. A zero or
+clamped-unchanged result creates no follower flag transaction.
+
+Campaign alignment remains the sole stat19 value for dialogue, party admission
+and native social reads. Quest state, XP, alignment, reaction and follower
+flags commit or roll back together. The social checkpoint admits and projects
+the separate alignment bits. Source portal geometry treats these social
+recheck markers separately from physical critter changes.
+
+World restore derives expected alignment from the validated character's
+ordered original-quest award history, applying only personal state4 completions.
+It does not sum or sort rewards, and XP awarded before coercion to another
+terminal state cannot grant alignment. Inconsistent alignment is rejected
+before installation. Development rules187 changes content identity; World89,
+Native25, campaign2 and protocol48 keep their formats.
+
+Fresh Ghidra exports from a separately cloned project verify the setter,
+stat-decrease gate, direct-list helper and base/minimum getters. PE table reads
+prove the stat19 bounds and its absence from all16 skill-governing entries.
+The max-getter's existing disjoint metadata is retained as a bounded raw window,
+with earlier source-matched C/assembly; no analysis boundary was silently widened.
+Original inputs and project files remain unchanged. Private evidence is under
+`local-data/research/2026-11-17-quest-alignment/`.
+
+The opt-in `authority-source-quest-alignment.test.cts` uses the original Sogg
+allocation, an actual Charisma point purchase, normal party admission and the
+trusted ScriptCampaign facade. Source quest1000 grants800 XP/+50 alignment;
+quest1002 grants800 XP/−400 alignment. A further source reward crosses a
+character level boundary while retaining alignment and follower flags. The
+witness checks complete checkpoint
+undo, a late application fault, repeated-reward refusal, forged alignment
+rejection, same/fresh restoration and continued simulation. It does not run
+those quests' original dialogue/story paths or establish Wine gameplay parity.
