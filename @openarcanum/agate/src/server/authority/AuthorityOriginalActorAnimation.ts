@@ -18,6 +18,7 @@ import type AuthorityOriginalAttackNative from './AuthorityOriginalAttackNative'
 import type AuthorityOriginalCurrentAid from './AuthorityOriginalCurrentAid'
 import {readAuthorityOriginalNpcKnockdownWordClaim,readAuthorityOriginalActorAnimationOwners,reviewAuthorityOriginalActorAnimationActor,readAuthorityOriginalActorAnimationRestoreEnrollment,readAuthorityOriginalActorAnimationExternalSlots,readAuthorityOriginalActorAnimationSchedulerWork,readAuthorityOriginalActorAnimationSchedulerRestore,assertAuthorityOriginalActorAnimationSchedulerBinding,readAuthorityOriginalDefenderFacingClaim,readAuthorityOriginalDefenderSelectionWordClaim,readAuthorityOriginalDefenderAttackBodyWordClaim,readAuthorityOriginalDefenderCombatExitWordClaim,readAuthorityOriginalDefenderDeathWordClaim,readAuthorityOriginalNpcDeathTurnClaim} from './AuthorityOriginalSpellWorld'
 import {assertOriginalActorRotationWord} from './OriginalActorArtContent'
+import {isOriginalNpcCombatArtContent,readOriginalNpcHitArtClip} from './OriginalNpcCombatArtContent'
 import {readAuthorityOriginalSpellCastingAnimationClock} from './AuthorityOriginalSpellCasting'
 import {stepOriginalActorRotation,cleanupOriginalActorRotation} from './OriginalActorRotation'
 import {createOriginalQueuedRunState,validateOriginalQueuedRunState,requestOriginalQueuedTurn,stepOriginalQueuedRun,interruptOriginalQueuedRun,abortOriginalQueuedRun,
@@ -140,6 +141,17 @@ export default class AuthorityOriginalActorAnimation {
     return row.currentAid
   }
   readPose(actor:AuthorityEntity,draft?:ScriptTransactionDraft):Readonly<{currentAid:number;screenOffset:readonly[number,number];direction:OriginalDirection}>|null {const word=this.readWord(actor,draft);if(word===null)return null;const a=this.#actors.get(actor.sourcePath);check(a,'actor pose lease unavailable');const state=draft?this.#drafts.get(draft)?.after??this.#state:this.#state;return freeze({currentAid:word,screenOffset:this.#word(state,actor.sourcePath).screenOffset??a.offset,direction:(word>>>11&7) as OriginalDirection})}
+  readHitStart(actor:AuthorityEntity):number|undefined {
+    return this.#word(this.#state,actor.sourcePath).hitStartedAtMs
+  }
+  stageSourceNpcHit(world:AuthorityOriginalSpellWorld,actor:AuthorityEntity,draft:ScriptTransactionDraft):void {
+    check(this.#world.deref()===world,'NPC hit belongs to another World')
+    const a=this.#actor(actor.sourcePath,draft)
+    check(a.kind==='source-defender'&&a.actor===actor,'actual independent NPC required')
+    if(!isOriginalNpcCombatArtContent(a.content)||!readOriginalNpcHitArtClip(a.content,a.initialCurrentAid))return
+    const w=this.#work(draft),old=this.#word(w.after,actor.sourcePath)
+    w.after=this.#replaceWord(w.after,freeze({...old,hitStartedAtMs:w.clock}))
+  }
   captureNativeWords(world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative,aid:AuthorityOriginalCurrentAid,draft:ScriptTransactionDraft) {
     const o=this.#owners();apply(assertDraft,o.scripts.engine,[draft])
     check(this.#world.deref()===world&&!this.#pending&&!this.#restore&&!this.#sharedRegistration&&this.#state.words.length===1,'quiescent sole Native defender word provider required')
@@ -667,7 +679,9 @@ export default class AuthorityOriginalActorAnimation {
     const ids=new Set<string>(),indices=new Set<number>(),serials=new Set<number>(),activeActors=new Set<string>()
     for(let i=0;i<x.actors.length;i++){const row=readOriginalActorAnimationWord(x.actors[i]);x.actors[i]=row;check(!ids.has(row.actorId),'saved actor identity required');ids.add(row.actorId);const old=this.#word(this.#state,row.actorId),world=this.#world.deref();check(world,'actor world expired during restore decode');const a=readAuthorityOriginalActorAnimationRestoreEnrollment(world,this,row.actorId,generation,expected),lease=this.#actors.get(row.actorId)
       check(lease?.actor.deref()===a.actor,'saved actor lost its actual word lease');assertManagerSpatialAllocation(this.#owners().manager,lease.stamp,a.actor as unknown as Entity)
-      check(row.contentIdentity===old.contentIdentity&&row.contentIdentity===a.content.identity,'saved actor content differs');number(row.currentAid,0xffffffff);number(row.revision);assertOriginalActorRotationWord(a.content,row.currentAid)}
+      check(row.contentIdentity===old.contentIdentity&&row.contentIdentity===a.content.identity,'saved actor content differs');number(row.currentAid,0xffffffff);number(row.revision);assertOriginalActorRotationWord(a.content,row.currentAid)
+      if(row.hitStartedAtMs!==undefined)check(row.hitStartedAtMs<=x.clockNative&&a.kind==='source-defender'&&isOriginalNpcCombatArtContent(a.content)&&readOriginalNpcHitArtClip(a.content,a.initialCurrentAid),'saved hit requires its admitted NPC and ART')
+    }
     for(const slot of x.slots){check(slot&&Reflect.ownKeys(slot).length===5,'saved slot DATA required');number(slot.slot,215);number(slot.generation);check(slot.generation>=1,'saved slot generation required');number(slot.serial);check(slot.slot<x.nextSlot&&slot.serial<x.nextSerial&&!indices.has(slot.slot)&&!serials.has(slot.serial),'saved slot order/generation differs');indices.add(slot.slot);serials.add(slot.serial)
       const q=validateOriginalQueuedRunState(slot.state),p=slot.pump;slot.state=q;check(q&&p&&Reflect.ownKeys(q).length===10&&ids.has(q.actorId)&&typeof q.active==='boolean'&&q.process===null&&Array.isArray(q.frames)&&q.frames.length<2,'saved scheduled53 frame required');number(q.flags,0xffffffff);check(q.currentState===0&&q.frameIntervalMs===0&&q.extraTarget===null,'saved turn scratch outside admitted profile');number(q.dueAnimationMs)
       check(q.flags===(q.active?1:0)&&q.frames.length===(q.active?1:0),'saved quiescent turn flags/frames differ');if(q.active){check(!activeActors.has(q.actorId),'duplicate active header8-zero actor goal');activeActors.add(q.actorId)}

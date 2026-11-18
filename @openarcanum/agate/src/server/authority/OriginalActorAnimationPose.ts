@@ -9,6 +9,7 @@ export interface OriginalActorAnimationWord {
   readonly currentAid:number
   readonly revision:number
   readonly screenOffset?:readonly[number,number]
+  readonly hitStartedAtMs?:number
 }
 function fail():never {throw Object.assign(new Error('Original actor animation: invalid saved pose DATA'),{code:'UNSUPPORTED_ORIGINAL_ACTOR_ANIMATION'})}
 function own(input:unknown,keys:readonly string[]):Record<string,unknown> {
@@ -27,10 +28,15 @@ export function copyOriginalActorScreenOffset(input:unknown):readonly[number,num
 }
 export function readOriginalActorAnimationWord(input:unknown):OriginalActorAnimationWord {
   if(!input||typeof input!=='object'||types.isProxy(input))fail()
-  const offset=Object.getOwnPropertyDescriptor(input,'screenOffset'),row=own(input,['actorId','contentIdentity','currentAid','revision',...(offset?['screenOffset']:[])])
+  const offset=Object.hasOwn(input,'screenOffset'),hit=Object.hasOwn(input,'hitStartedAtMs')
+  const row=own(input,['actorId','contentIdentity','currentAid','revision',...(offset?['screenOffset']:[]),...(hit?['hitStartedAtMs']:[])])
   if(typeof row.actorId!=='string'||!row.actorId||row.actorId.length>2048||typeof row.contentIdentity!=='string'||!row.contentIdentity||row.contentIdentity.length>2048)fail()
   if(typeof row.currentAid!=='number'||!Number.isInteger(row.currentAid)||row.currentAid<0||row.currentAid>0xffffffff||typeof row.revision!=='number'||!Number.isSafeInteger(row.revision)||row.revision<0)fail()
-  return Object.freeze({actorId:row.actorId,contentIdentity:row.contentIdentity,currentAid:row.currentAid,revision:row.revision,...(offset?{screenOffset:copyOriginalActorScreenOffset(row.screenOffset)}:{})})
+  const hitStartedAtMs=row.hitStartedAtMs
+  if(hit&&(typeof hitStartedAtMs!=='number'||!Number.isSafeInteger(hitStartedAtMs)||hitStartedAtMs<0))fail()
+  return Object.freeze({actorId:row.actorId,contentIdentity:row.contentIdentity,currentAid:row.currentAid,revision:row.revision,
+    ...(offset?{screenOffset:copyOriginalActorScreenOffset(row.screenOffset)}:{}),
+    ...(typeof hitStartedAtMs==='number'?{hitStartedAtMs}:{})})
 }
 /** Read-only checkpoint DATA for placement planning. Full restore still requires
  * the genuine World generation, content/actor leases and scheduler join. */

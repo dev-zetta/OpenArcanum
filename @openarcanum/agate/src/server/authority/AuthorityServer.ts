@@ -9455,6 +9455,8 @@ export class AuthorityServer {
         if(words.length!==this.actorAnimationAssets.length)throw new Error('Saved actor pose roster differs')
         for(const asset of this.actorAnimationAssets){const word=words.find(row=>row.actorId===asset.actor.sourcePath)
           if(!word||word.contentIdentity!==asset.content.identity||asset.actor.map!==candidateMap)throw new Error('Saved actor pose lost its declared Source content')
+          if(word.hitStartedAtMs!==undefined&&(asset.kind!=='source-defender'||!this.#sourceNpcBodyDamageIds.has(asset.actor.sourcePath)))
+            throw new Error('Saved independent NPC hit has no admitted impact')
           if(asset.kind==='follower'){
             const candidate=worldAi.byMap.get(candidateMap.id!),pose=candidate?.originalPoses?.get(asset.actor.sourcePath),offset=candidate?.screenOffsets?.get(asset.actor.sourcePath)
             if(!pose||!offset||active.has(asset.actor.sourcePath)&&(pose.mainGoal||pose.currentAid!==word.currentAid))throw Error('Saved follower turn conflicts with its authoritative AI pose')
@@ -10002,6 +10004,7 @@ export class AuthorityServer {
     catch (error) {console.error('Authoritative original object lighting halted:', errorMessage(error)); void this.stop(); return}
     if (this.paused || this.checkpointBusy || this.progression?.creationRequired) {if (lightsChanged || eyeCandyChanged) this.publish(false); return}
     const wasMoving = !!this.movement,scriptClockBefore=this.scripts.clockMs
+    const npcHitClockBefore=this.sourceSpellWorld?.independentNpcHitClock()??0
     const priorItemLifecycle = this.ownership.lifecycleRevision
     let moved: boolean, changed: boolean, calendarAdvanced=false
     try {
@@ -10104,7 +10107,8 @@ export class AuthorityServer {
     catch (error) {console.error('Authoritative item-spell readiness halted:', errorMessage(error)); void this.stop(); return}
     // Animation/private readiness publishes without expiring unrelated
     // inventory/dialogue/travel views on every light tick.
-    if (moved || lightsChanged || eyeCandyChanged || changed || aiChanged || actionsChanged || combatTick?.changed || this.vitalsChanged || this.scriptEffects.length || itemSpellReadinessChanged || this.#pendingScriptedDialogues.length || this.#itemSpellRetirementPending) this.publish(movementFinished || changed || actionsChanged || combatTick?.changed || this.vitalsChanged || this.scriptEffects.length > 0 || this.#pendingScriptedDialogues.length > 0)
+    const npcHitFrameChanged=this.sourceSpellWorld?.independentNpcHitFrameChanged(npcHitClockBefore)
+    if (moved || lightsChanged || eyeCandyChanged || changed || aiChanged || actionsChanged || combatTick?.changed || this.vitalsChanged || this.scriptEffects.length || itemSpellReadinessChanged || this.#pendingScriptedDialogues.length || this.#itemSpellRetirementPending || npcHitFrameChanged) this.publish(movementFinished || changed || actionsChanged || combatTick?.changed || this.vitalsChanged || this.scriptEffects.length > 0 || this.#pendingScriptedDialogues.length > 0)
   }
 
   /** Genuine runtime registrations rebind the selected source owners around

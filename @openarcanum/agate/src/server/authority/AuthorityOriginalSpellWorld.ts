@@ -250,7 +250,7 @@ import {assertAuthorityOriginalNpcMotionInputsCanDispose,readAuthorityOriginalNp
 import {assertOriginalNpcMotionContentBindings,assertOriginalNpcMotionContentSource,assertOriginalNpcMotionRotationWord,type OriginalNpcMotionContent} from './OriginalNpcMotionContent'
 import {assertAuthoritySourceActorNoActiveEffects,assertAuthoritySourceActorPoseEffects,assertAuthoritySourceActorRestorePresentationEffects,assertAuthoritySourceActorPresentationEffects} from './AuthorityEyeCandyPool'
 import {assertOriginalNativeNpcArtActor,assertOriginalActorRotationWord,type OriginalNativeNpcArtContent} from './OriginalActorArtContent'
-import {isOriginalNpcCombatArtContent,readOriginalNpcCombatArtClip,validateOriginalNpcCombatArt} from './OriginalNpcCombatArtContent'
+import {isOriginalNpcCombatArtContent,readOriginalNpcCombatArtClip,readOriginalNpcHitArtClip,validateOriginalNpcCombatArt,type OriginalNpcCombatArtContent} from './OriginalNpcCombatArtContent'
 import type {OriginalNpcEquipmentContent} from './OriginalNpcEquipmentContent'
 import {captureAuthorityAiActivity,readAuthorityAiActivity} from './AuthorityAi'
 import {requestOriginalQueuedTurn,type OriginalQueuedTurnRequestResult,type OriginalRunNativePoint} from './OriginalQueuedRun'
@@ -12966,6 +12966,39 @@ export default class AuthorityOriginalSpellWorld {
     check(this.#actorAnimation,'force-cancellation requires its actual enrolled Actor owner')
     return cancelAuthorityOriginalActorAnimations(this.#actorAnimation,actorId,draft)
   }
+  stageIndependentNpcHit(actor:AuthorityEntity,coordinator:unknown,draft:ScriptTransactionDraft):void {
+    const owner=this.#actorAnimation
+    check(owner&&this.#actorRotationEnrollments.get(actor.sourcePath)?.kind==='source-defender','independent NPC hit requires its body owner')
+    const {options:o}=this.#scope()
+    const {assertAuthoritySourceNpcResourceCoordinator}=require('./AuthoritySourceNpcResources') as typeof import('./AuthoritySourceNpcResources')
+    assertAuthoritySourceNpcResourceCoordinator(coordinator,o.resources,actor,draft)
+    this.cancelActorAnimations(actor.sourcePath,draft)
+    owner.stageSourceNpcHit(this,actor,draft)
+  }
+  #independentNpcHitFrame(content:OriginalNpcCombatArtContent,aid:number,startedAt:number,clock:number) {
+    if(clock<startedAt||clock-startedAt>=32000)return null
+    const clip=readOriginalNpcHitArtClip(content,aid)
+    if(!clip)return null
+    const frame=Math.floor((clock-startedAt)*clip.rawFps/1000)
+    return frame<clip.framesPerRotation?{clip,aid:(clip.requestedAid|(frame<<14))>>>0}:null
+  }
+  independentNpcHitClock():number {
+    return this.#animation?readOriginalAnimationSchedulerClock(this.#animation).clockNative:0
+  }
+  independentNpcHitFrameChanged(before:number):boolean {
+    const after=this.independentNpcHitClock()
+    const owner=this.#actorAnimation
+    if(!owner||before===after)return false
+    for(const row of this.#actorRotationEnrollments.values()){
+      if(row.kind!=='source-defender'||!isOriginalNpcCombatArtContent(row.content))continue
+      const start=owner.readHitStart(row.actor)
+      if(start===undefined)continue
+      const prior=this.#independentNpcHitFrame(row.content,row.initialCurrentAid,start,before)
+      const next=this.#independentNpcHitFrame(row.content,row.initialCurrentAid,start,after)
+      if(prior?.aid!==next?.aid)return true
+    }
+    return false
+  }
   interruptActorAnimation(actorId:string,priority:number,secondary:number,forced:number,draft:ScriptTransactionDraft):number {
     if(this.#actorAnimation)return this.#actorAnimation.interrupt(actorId,priority,secondary,forced,draft)
     const {options:o,owned}=this.#scope();check(priority===3&&secondary===0&&forced===1,'unbound bootstrap supports only speech outer priority3')
@@ -13000,10 +13033,12 @@ export default class AuthorityOriginalSpellWorld {
     check(row.actor===actor&&actor.map===o.map&&o.manager.entities.get(actor.id)===(actor as unknown as Entity),'defender public body lost its actual allocation')
     this.reviewActorAnimationActor(owner,actor.sourcePath,undefined,'presentation')
     const pose=owner.readPose(actor);check(pose,'defender public body lost its canonical current word')
-    const content=row.content,clip=readOriginalNpcCombatArtClip(content,pose.currentAid)
+    const content=row.content,start=row.kind==='source-defender'?owner.readHitStart(actor):undefined
+    const hit=start===undefined?null:this.#independentNpcHitFrame(content,pose.currentAid,start,this.independentNpcHitClock())
+    const clip=hit?.clip??readOriginalNpcCombatArtClip(content,pose.currentAid)
     const body=readOriginalNpcBodyPose({version:1,profile:'source-npc-body-v1',contentIdentity:content.identity,
       sourceAid:content.sourceAid,prototypeId:actor.base.prototype,resourcePath:clip.resourcePath,
-      currentAid:pose.currentAid,screenOffset:pose.screenOffset,frameCount:clip.framesPerRotation,actionFrame:clip.actionFrame,sourceFps:clip.rawFps})
+      currentAid:hit?.aid??pose.currentAid,screenOffset:pose.screenOffset,frameCount:clip.framesPerRotation,actionFrame:clip.actionFrame,sourceFps:clip.rawFps})
     check(this.#actorAnimation===owner&&this.#actorRotationEnrollments.get(actor.sourcePath)===row&&owner.readWord(actor)===pose.currentAid,'defender body changed during publication')
     return body
   }

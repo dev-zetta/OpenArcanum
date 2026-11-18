@@ -75,6 +75,12 @@ export function readOriginalNpcCombatArtClip(content:OriginalNpcCombatArtContent
   const clip=selected(content,aid);check((aid>>>14&31)<clip.framesPerRotation,'requested frame exceeds original combat clip')
   return freeze({requestedAid:aid,...clip})
 }
+// This admitted reaction uses the retail Stun clip as presentation only.
+export function readOriginalNpcHitArtClip(content:OriginalNpcCombatArtContent,standingAid:number):OriginalNpcCombatArtClip|null {
+  const aid=((standingAid&~(roleMask|(31<<14)))|(23<<6))>>>0
+  const clip=current(content).clips.get((aid&~rotationFrameMask)>>>0)
+  return clip?freeze({requestedAid:aid,...clip}):null
+}
 export function assertOriginalNpcCombatArtWord(content:OriginalNpcCombatArtContent,aid:number):void {
   const b=current(content),word=uint(aid)
   // Retain the standing owner's original, narrower proof independently.

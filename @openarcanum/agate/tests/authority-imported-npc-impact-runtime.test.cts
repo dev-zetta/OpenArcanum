@@ -15,7 +15,9 @@ const sections = (saved: Record<string, unknown>) => Object.fromEntries(
 
 test('script impacts wound a loaded NPC and cancel only its own queued turn', {
   skip: option('ENABLED') !== '1', timeout: 270000,
-}, async () => {
+}, async t => {
+  let now=performance.now()
+  t.mock.method(performance,'now',()=>now)
   const api = require(path.resolve(option('API')!))
   const actorId = option('ACTOR')!
   const server = api.createAuthorityServer({
@@ -29,6 +31,11 @@ test('script impacts wound a loaded NPC and cancel only its own queued turn', {
     clearInterval(server.timer)
     server.timer=null
     await server.setPausedAsync({id:1,type:'pause'})
+    const advance=async (elapsed: number)=>{
+      now=Math.max(now,server.scriptTickAt)+elapsed
+      await server.advanceSimulationAsync(now)
+      await job()
+    }
     const world=server.sourceSpellWorld, engine=server.scripts.engine
     const actor=[...server.world.entityManager.entities.values()].find((row: any)=>row.sourcePath===actorId) as any
     assert.ok(actor)
@@ -37,6 +44,10 @@ test('script impacts wound a loaded NPC and cancel only its own queued turn', {
     const turns=()=>world.actorAnimationSnapshot().cells
     const vitals=()=>api.readAuthorityResourceActor(server.resources,actor)
     const sourceHealth=actor.base.health.damage
+    const body=()=>world.readActorAnimationBody(actor)
+    const standing=body()
+    assert.ok(standing)
+    assert.equal((standing.currentAid>>>6)&31,0)
     const invoke=(entryLine: number)=>engine.prepare({scriptId:'owned:imported-npc-impact',entryLine,
       attachmentPoint:1,triggererId:actorId,attacheeId:null,extraId:null,playerId:'0'})
     const commit=(tx: any)=>{tx.commit();tx.flushEffects();assert.deepEqual(tx.publicationErrors,[])}
@@ -88,11 +99,40 @@ test('script impacts wound a loaded NPC and cancel only its own queued turn', {
     assert.equal(turns().length,1)
     assert.equal(JSON.stringify(turns()[0]),otherTurn)
 
+    const hit=body()
+    assert.equal((hit.currentAid>>>6)&31,23)
+    assert.equal((hit.currentAid>>>14)&31,0)
+    assert.ok(hit.frameCount>1)
+    const canonicalAid=()=>world.actorAnimationSnapshot().actors.find((row: any)=>row.actorId===actorId).currentAid
+    const postImpactAid=canonicalAid()
+    assert.equal(postImpactAid>>>6&31,0)
+    assert.equal(hit.currentAid>>>11&7,postImpactAid>>>11&7)
+    await advance(500)
+    assert.deepEqual(body(),hit)
+    await server.setPausedAsync({id:2,type:'resume'})
+    await advance(Math.ceil(1000/hit.sourceFps/8))
+    assert.equal((body().currentAid>>>6)&31,23)
+    assert.ok((body().currentAid>>>14&31)>0)
+    await server.setPausedAsync({id:3,type:'pause'})
+    const midHit=body()
+    assert.equal(midHit.currentAid>>>6&31,23)
     const saved=server.createCheckpoint()
     const timers=saved.scripts.engine.scheduled.filter((call: any)=>call.event?.holderId===actorId).map((call: any)=>call.event.kind)
     assert.ok(timers.includes('original-resting')&&timers.includes('original-fatigue'))
     server.applyCheckpoint(server.validateCheckpoint(saved))
     assert.deepEqual(sections(server.createCheckpoint()),sections(saved))
+    assert.deepEqual(body(),midHit)
+    await server.setPausedAsync({id:4,type:'resume'})
+    let step=0
+    while((body().currentAid>>>6&31)===23&&step++<40){
+      await advance(100)
+    }
+    assert.equal(canonicalAid(),postImpactAid)
+    assert.equal(body().currentAid,postImpactAid)
+    assert.equal(body().resourcePath,standing.resourcePath)
+    server.assertHealthyWorld()
+    report.hit={first:hit.currentAid,restored:midHit.currentAid,standing:body().currentAid,
+      frames:hit.frameCount,fps:hit.sourceFps,clip:hit.resourcePath}
     report.completed=true
     report.vitalsBefore=beforeVitals
     report.vitalsAfter=afterVitals

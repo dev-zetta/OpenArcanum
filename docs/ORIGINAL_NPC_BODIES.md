@@ -64,15 +64,20 @@ and fatigue hits (types 0 and 4) on conscious, independent NPCs without worn
 armor. The current resistance and TakingDamage attachment determine whether
 the hit takes effect. Positive damage updates the NPC's canonical resources,
 schedules its usual recovery and cancels its own queued turn in the same
-transaction. Checkpoints retain the wound, recovery events and the remaining
-scheduler allocations.
+transaction. With a verified unarmed Stun clip in the NPC's combat ART
+catalog, the body also plays that clip once as hit feedback. The current
+facing and offset drive the clip. The NPC keeps its current gameplay status.
+A checkpoint retains the reaction start alongside the wound, recovery events
+and remaining scheduler allocations. Playback uses the shared animation
+clock and resumes at the saved frame.
 
 The local-data replay uses one actual loaded NPC with a separate owned test
 script. It checks health and fatigue hits, preparation and late-apply rollback,
-and the survival of Sogg's simultaneous turn. Lethal impacts,
-unconsciousness, worn armor and elemental channels retain their separate
-owners. This covers interruption of a body turn. Independent weapon
-attacks and dedicated hit animations still need their own support.
+the survival of Sogg's simultaneous turn, and a hit clip that advances
+after pause, survives a checkpoint restore and returns to standing.
+Lethal impacts, unconsciousness, worn armor and elemental channels retain
+their separate owners. Independent weapon attacks still need their own
+release adapter.
 
 The original dispatch path is447220 case85, then502930 and4EDCE0/43EB30.
 The implementation reuses existing canonical presentation/light invalidation.

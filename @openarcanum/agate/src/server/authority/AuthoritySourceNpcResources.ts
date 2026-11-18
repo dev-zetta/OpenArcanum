@@ -35,7 +35,7 @@ const inventoryOwnerView=InventoryOwnership.prototype.inventoryOwnerView, itemVi
 let serverRead:typeof import('./AuthorityServer').readAuthoritySourceNpcResourceOwners|undefined
 let calendarRead:typeof import('./OriginalCalendar').readOriginalCalendarDateTimeAtElapsed|undefined
 let seconds:typeof import('./AuthorityOriginalItemDecay').originalItemDecayGameSeconds|undefined
-let interruptTurn:AuthorityOriginalSpellWorld['cancelActorAnimations']|undefined
+let stageHit:AuthorityOriginalSpellWorld['stageIndependentNpcHit']|undefined
 function read(server:AuthorityServer,world:AuthorityOriginalSpellWorld,actor:AuthorityEntity,owner?:unknown):AuthoritySourceNpcResourceOwners {
  const fn=serverRead??=(require('./AuthorityServer')as typeof import('./AuthorityServer')).readAuthoritySourceNpcResourceOwners
  return fn(server,world,actor,owner)
@@ -120,8 +120,8 @@ export default class AuthoritySourceNpcResources {
     stageAuthorityResourceOriginalNpcFatigueAbsolute(o.resources,this,o.actor,before.fatigueDamage+injury,before.fatigueDamage,draft)
    }
    // The reaction shares the write's transaction and touches only this actor's turn.
-   const cancel=interruptTurn??=(require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).default.prototype.cancelActorAnimations
-   apply(cancel,o.world,[o.path,draft])
+   const hit=stageHit??=(require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).default.prototype.stageIndependentNpcHit
+   apply(hit,o.world,[o.actor,this,draft])
   })
  }
  recoverFatigue(event:Readonly<ScriptFatigueEvent>,draft:ScriptTransactionDraft):void {
