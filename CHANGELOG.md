@@ -14,6 +14,13 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-18
 
+- Added genuine selected-defender observations for PC approach, facing and
+  initial strike artwork, plus PC-owned planning and muted sound services.
+  Generator registry refreshes preserve active standalone attack pins. Stance
+  checkpoint2 retains the original unarmed item-trigger source and rejects a
+  foreign actor handle. Independent damage/reactions and long-route
+  responsiveness remain open. See [player combat](docs/ORIGINAL_PLAYER_COMBAT.md#selected-target-approach-and-strike-initiation-2026-11-18).
+
 - Enroll world-owned Source NPC experience pools from genuine startup metadata,
   expose their current values to defender reads, and restore them atomically
   with the Source generation. World91/rules211 add the standalone ledger;

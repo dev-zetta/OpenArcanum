@@ -13,7 +13,7 @@ export interface OriginalSourcePcFidgetCheckpoint {
 /** Saved numeric state only. Source generation and actual allocation owners
  * rebuild the PC, common cell key, current-word provenance and runtime pins. */
 export interface OriginalSourcePcCombatCheckpoint {
- readonly version:1;readonly flags:number;readonly aid:OriginalSourcePcStationaryAid;readonly fidgets:readonly OriginalSourcePcFidgetCheckpoint[]
+ readonly version:2;readonly flags:number;readonly itemTriggerSource:Readonly<{low:number;high:number}>;readonly aid:OriginalSourcePcStationaryAid;readonly fidgets:readonly OriginalSourcePcFidgetCheckpoint[]
 }
 function check(v:unknown,detail:string):asserts v {if(!v)throw Object.assign(Error('Source PC combat checkpoint: '+detail),{code:'INVALID_SOURCE_PC_COMBAT_CHECKPOINT'})}
 function integer(v:unknown,max=Number.MAX_SAFE_INTEGER):number {check(typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&v<=max,'bounded integer required');return v}
@@ -37,7 +37,8 @@ function cell(c:any):void {
  check(integer(c.generation)>0&&integer(c.allocationSerial)>=0&&c.lane==='fidget'&&typeof c.subject==='string'&&c.subject.length>0,'actual numeric PC fidget allocation required')
 }
 export function readOriginalSourcePcCombatCheckpoint(input:unknown):OriginalSourcePcCombatCheckpoint {
- const s=clone(input);fields(s,['version','flags','aid','fidgets']);check(s.version===1&&(s.flags===0||s.flags===0x40000),'standalone PC stance flags required')
+ const s=clone(input);fields(s,['version','flags','itemTriggerSource','aid','fidgets']);check(s.version===2&&(s.flags===0||s.flags===0x40000),'standalone PC stance flags required')
+ fields(s.itemTriggerSource,['low','high']);integer(s.itemTriggerSource.low,0xffffffff);integer(s.itemTriggerSource.high,0xffffffff)
  fields(s.aid,['word','revision','fidget']);const word=integer(s.aid.word,0xffffffff);integer(s.aid.revision)
  check(((word&~0x7f801)>>>0)===0x28000000&&(word&1)===(s.flags>>>18&1),'standing PC word/stance differs')
  check(Array.isArray(s.fidgets)&&s.fidgets.length<=1,'one controlled PC idle required')
@@ -76,4 +77,13 @@ export function assertOriginalSourcePcCombatScheduler(s:OriginalSourcePcCombatCh
   check(events.length===1&&events[0]!.dueNative===f.state.dueNative,'PC idle must retain its exact due event')
   check(v.physicalScratch[f.cell.slot]?.frameIntervalMs===f.state.frameIntervalMs,'PC idle physical timing differs')
  }
+}
+
+/**4CBD40 leaves the temporary source set when no worn items are notified.
+ * Standalone player attacks may retain NULL or this world's actual PC handle;
+ * parsing numeric data alone must never select another actor on restoration. */
+export function assertOriginalSourcePcCombatTrigger(s:OriginalSourcePcCombatCheckpoint,player:Readonly<{low:number;high:number}>):void {
+ integer(player.low,0xffffffff);integer(player.high,0xffffffff);check(player.low!==0||player.high!==0,'nonnull actual PC trigger handle required')
+ const t=s.itemTriggerSource
+ check(t.low===0&&t.high===0||t.low===player.low&&t.high===player.high,'item-trigger source differs from actual PC Reference')
 }

@@ -1,5 +1,51 @@
 # Original player combat commands
 
+## Selected-target approach and strike initiation (2026-11-18)
+
+PC Attack18/79/61 now observes its selected Source defender through a synchronous
+live reader, rather than assuming the declared Native opponent. Range rays,
+approach LOCATION, facing and high/low strike selection retain the actual target
+Reference and allocation. This also supports genuine resource profiles beyond
+the legacy spell actor reader, including the original human bandit's84/64
+profile. The reader expires before the callback returns and grants no NPC writer
+or damage role. PC voice suppression uses the PC's own installed sound policy.
+
+PC planning now constructs its own physical factory even when an NPC attack
+metadata declaration is loaded. Metadata alone does not create a Native runtime.
+Finite Scenery writer checks remain enforced against the actual installed
+services. Same-epoch generator registration renews an active attack's genuine
+operand leases while preserving its common cell, path, deadline and notifications;
+it does not serialize an unfinished action through the stationary save codec.
+
+Standalone combat checkpoint version2 retains the item-trigger source left by
+original4CBD40 when an unarmed PC has no worn items to notify. The source must be
+NULL or the actual PC Reference in the restored generation; another NPC handle
+is rejected. The original shared source is preserved, rather than cleared to
+make saving possible. Rules212; World91, Native25 and protocol49 remain unchanged.
+Earlier content identities and version1 standalone combat images are incompatible.
+
+The opt-in `authority-source-pc-selected-strike-runtime.test.cts` exercises real
+async frames, original NPC data, generator births, initial strike artwork,
+active duplicate/replacement requests, rollback, cancellation and checkpoint
+restoration. Module fixtures may author only the PC spawn; no live NPC pose,
+health, flags, rolls or saved values are patched to force these outcomes. Authored
+fixture differences and failed diagnostic runs are retained privately. These
+are headless correctness checks, not rendered gameplay or performance acceptance.
+The standalone scenes inherit the focused fixture's empty heartbeat schedule;
+no independent campaign heartbeat or NPC combat-AI coverage is claimed. The
+separate Native regression retains its1330/1338 heartbeat declarations.
+
+Independent selected-target **damage and reactions are still missing**. Reaching
+the release callback without its genuine selected-defender services faults with
+the selected actor/target IDs instead of applying damage to the declared Native
+opponent. The public general-target attack command and active standalone attack
+saves remain unfinished. Concurrent NPC Motion planning, dynamic defender
+enrollment and responsive long approaches remain open. In particular, the
+original Sogg spawn needs an eight-step detour: a bounded diagnostic advanced
+three tiles and survived generator registration, but did not reach a strike.
+That route is not a completed replay; no time or memory limit was raised.
+
+
 ## World-owned Source NPC experience pools (2026-11-18)
 
 Enrolled Source NPCs now have actual per-world experience pools, initialized once

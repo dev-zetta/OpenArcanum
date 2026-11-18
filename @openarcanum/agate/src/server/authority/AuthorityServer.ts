@@ -3579,8 +3579,9 @@ export class AuthorityServer {
       this.#attackPlanningFactory=npcPlanningFreeze({dialogueQueries:this.staticReferenceQueries,portalActions:this.originalPortals,ammunition:this.ammunition,projectiles:this.projectileBirths,soundPresentation:'server-muted-v1',queryExclusionMask:3,attack:this.#sourceAttackFactory,ownership:this.ownership,social:this.originalSocial,sources:this.groundSources,
         terrains:this.itemBirthTerrains,tileScripts:this.tileScripts,jumpPoints:jumpPointContent,terrain:captureOriginalRouteTerrainCatalog(this.itemBirthTerrains),options:this.options,contentIdentity:this.contentIdentity,scenerySuppliers:npcPlanningFreeze(attackScenerySuppliers(this)),catalog:originalContent.catalog})
     }
-    if(this.#attackPlanningFactory)this.#pcLocationPlanningFactory=this.#attackPlanningFactory
-    else if(this.#pcCombatFactory&&originalContent&&this.originalSocial&&this.groundSources&&this.itemBirthTerrains&&this.originalSpellCasting&&this.eyeCandyPool&&this.doors){
+    // PC location planning owns its physical factory even when NPC metadata
+    // is loaded. A Source attack declaration alone is not a Native runtime.
+    if(this.#pcCombatFactory&&originalContent&&this.originalSocial&&this.groundSources&&this.itemBirthTerrains&&this.originalSpellCasting&&this.eyeCandyPool&&this.doors){
       this.#pcLocationPlanningFactory=npcPlanningFreeze({attack:npcPlanningFreeze({...this.#pcCombatFactory,casting:this.originalSpellCasting,pool:this.eyeCandyPool,doors:this.doors}),
         portalActions:this.originalPortals,soundPresentation:'server-muted-v1',queryExclusionMask:3,ownership:this.ownership,social:this.originalSocial,sources:this.groundSources,
         terrains:this.itemBirthTerrains,tileScripts:this.tileScripts,jumpPoints:jumpPointContent,terrain:captureOriginalRouteTerrainCatalog(this.itemBirthTerrains),options:this.options,
@@ -5362,7 +5363,7 @@ export class AuthorityServer {
     const release=()=>{if(!released){released=true;disposeAuthorityRawPlanningData(raw)}}
     try{review();Reflect.apply(healingAssertDraft,f.scripts.engine,[draft])
       draft.enlist({rollbackBarrier:true,preflightApply:review,apply:review,preflightRollback:review,rollback:release,publish:release,discard:release});retained=true
-      return npcPlanningFreeze({ground:f.ground,spatial:f.spatial,terrain,queries,review})
+      return npcPlanningFreeze({ground:f.ground,spatial:f.spatial,terrain,queries,soundPresentation:f.soundPresentation,review})
     }finally{if(!retained)release()}
   }
   assertPcPlanningServices(cap:AuthorityServerPcPlanningServices,world:AuthorityOriginalSpellWorld,parent:AuthorityEntity,draft:ScriptTransactionDraft):void {
@@ -5578,7 +5579,7 @@ export class AuthorityServer {
     row.sceneryRequired=true;attackPlanningAssert.call(this,token,native,capture,draft,phase)
   }
   #assertPcLocationSceneryPolicy(f:PcLocationPlanningFactory):void {
-    npcPlanningCheck(this.#pcLocationPlanningFactory===f&&!this.#sourceAttackFactory&&!this.#nativeCombatRuntime&&this.#pcCombatFactory?.world===f.attack.world&&
+    npcPlanningCheck(this.#pcLocationPlanningFactory===f&&!this.#nativeCombatRuntime&&this.#pcCombatFactory?.world===f.attack.world&&
       !this.options.npcMotion&&!this.options.npcRun&&!this.options.npcAgenda&&!this.#npcAgenda&&this.#npcMovementAssets.length===0&&
       this.actorAnimationAssets.every(row=>row.kind!=='native-impact')&&this.scriptEyeCandy===null&&this.ownedItemSpellBackend===null&&
       this.originalSpellCasting===f.attack.casting&&this.originalSpellRuns&&this.eyeCandyPool===f.attack.pool,'PC Scenery requires its installed finite Source writer branch')

@@ -1,5 +1,11 @@
 # Feature and implementation roadmap
 
+Selected-target PC approach and strike initiation now use genuine independent
+Source defender reads, including active-action registration across generator
+births. Standalone stance checkpoint2 retains the original item-trigger source.
+General damage/reactions, active-action saves and long-route responsiveness remain
+open. See [player combat](ORIGINAL_PLAYER_COMBAT.md#selected-target-approach-and-strike-initiation-2026-11-18).
+
 [World-owned Source NPC experience pools](ORIGINAL_PLAYER_COMBAT.md#world-owned-source-npc-experience-pools-2026-11-18)
 now back current defender field0x11e for the enrolled Source roster, with a genuine
 atomic checkpoint participant. World91/rules211 preserve the ledger independently
