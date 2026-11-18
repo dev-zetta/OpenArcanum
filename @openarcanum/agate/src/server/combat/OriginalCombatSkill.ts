@@ -43,6 +43,19 @@ export interface OriginalCombatSkillHost {
   foldSpecial(actor:string,special:3|5,value:number):number
   roll(minimum:1,maximum:100):number
 }
+type OriginalDodgeHost = Pick<OriginalCombatSkillHost,
+  'guard'|'processingMode'|'chance'|'training'|'objectType'|'intField'|'unconscious'|'foldSpecial'|'roll'>
+
+/** A defensive roll supplies only the defender to the shared skill driver. */
+export function performOriginalDodge(host:OriginalDodgeHost,userId:string):OriginalAttackSkillResult {
+  const unreachable=():never=>fail('Dodge cannot address an attack target, weapon or aim data')
+  return performOriginalCombatSkill({
+    ...host,location:unreachable,effectiveStat:unreachable,skillLevel:unreachable,adjustMagicValue:unreachable,
+    weaponMinimumStrength:unreachable,detectTarget:unreachable,perceiveTarget:unreachable,hitLocationPenalty:unreachable,
+    armorClass:unreachable,tileDistance:unreachable,weaponRange:unreachable,ray:unreachable,light:unreachable,
+    invertedVision:unreachable,currentItemHitPoints:unreachable,maximumItemHitPoints:unreachable,
+  },{userId,skill:1,targetId:null,weaponId:null,targetLocation:undefined,hitLocation:undefined,flags:0,difficulty:0})
+}
 // Original DWORD table5B6F64. These rows cover Bow/Dodge/Melee/Throwing only.
 const SKILL_FLAGS=Object.freeze([0x58f,0xe80,0x58d,0x58f])
 const signed=(n:unknown):number=>{if(typeof n!=='number'||!Number.isInteger(n)||n< -0x80000000||n>0x7fffffff)fail('signed32 required');return n}

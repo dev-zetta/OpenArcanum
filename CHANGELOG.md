@@ -14,6 +14,9 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-18
 
+- Added Dodge rolls to independent melee. A successful dodge at the strike
+  frame prevents both damage channels and the body's hit reaction.
+
 - Enabled melee targeting and body reactions for enrolled original NPCs
   outside the dedicated spell-effect target set.
 

@@ -54,12 +54,16 @@ test('the original dagger can be taken, equipped, restored and unequipped', {
   } finally { await server.stop() }
 })
 
-test('the equipped dagger wounds an enrolled NPC only at the original action frame', {
-  skip: !setting('STRIKE_DATA'), timeout: 270000,
-}, async t => {
+interface ReplayStrike {
+  seed: number
+  damage: readonly [health:number,fatigue:number]
+  rngAtContact?: number
+}
+
+async function replayDaggerStrikes(t:import('node:test').TestContext,data:string,strikes:readonly ReplayStrike[],checkRoster=false) {
   let now = performance.now()
   t.mock.method(performance,'now',()=>now)
-  const {api,server} = await startServer(setting('STRIKE_DATA')!)
+  const {api,server} = await startServer(data)
   try {
     const world = server.sourceSpellWorld, player = server.player
     const actorId = setting('ACTOR')!, itemId = setting('WEAPON')!, containerId = setting('CONTAINER')!
@@ -74,16 +78,19 @@ test('the equipped dagger wounds an enrolled NPC only at the original action fra
     assert.equal(server.changeEquipment(command(1,'equip')).ok,true)
     assert.equal(server.changeEquipment({...command(2,'combat-mode'),enabled:true}).ok,true)
     const vitals = () => api.readAuthorityResourceActor(server.resources,target)
+    const bodyAid = () => world.readActorAnimationBody(target).currentAid as number
     const attackStatus = () => api.readAuthorityOriginalSourcePcAttackRequest(world,player)
-    const before = vitals()
-    const windUp = new Set<number>()
-    let seeded = false
-    let hit: {frame:number,bodyFrame:number,after:ReturnType<typeof vitals>}|undefined
-    for (let attempt=0;attempt<6&&!hit;attempt++) {
-      const request = server.changeCombat(command(3+attempt,'attack'))
+    const engine = server.scripts.engine
+    const results = []
+    for (const [index,strike] of strikes.entries()) {
+      const before = vitals(), beforeAid = bodyAid()
+      const request = server.changeCombat(command(3+index,'attack'))
       assert.equal(request.ok,true,JSON.stringify(request))
       assert.deepEqual(vitals(),before)
-      assert.equal(server.changeEquipment(command(100+attempt,'unequip')).code,'COMBAT_BUSY')
+      assert.equal(server.changeEquipment(command(100+index,'unequip')).code,'COMBAT_BUSY')
+
+      const windUp = new Set<number>()
+      let contact: {frame:number,bodyAid:number,rng:number,after:ReturnType<typeof vitals>}|undefined
       for (let step=0;step<110&&attackStatus().length;step++) {
         now = Math.max(now,server.scriptTickAt)+15
         await server.advanceSimulationAsync(now)
@@ -92,41 +99,64 @@ test('the equipped dagger wounds an enrolled NPC only at the original action fra
         const pose = server.pcMotionOwner.sourcePose().attack
         const after = vitals()
         if (pose?.weapon === 2 && pose.frame < 3) {
-          windUp.add(pose.frame)
           assert.deepEqual(after,before)
-          if (pose.frame === 2 && !seeded) {
-            // Aim for a reproducible ordinary hit using the genuine native RNG.
-            // Seed at the end of wind-up so voice and approach draws are over.
-            const engine = server.scripts.engine
+          if (pose.frame === 2 && !windUp.has(2)) {
+            // Voice and approach rolls have finished before this reproducible draw.
             const transaction = engine.prepareDraft((draft:import('../src/shared/scripting/ScriptApi').ScriptTransactionDraft) =>
-              draft.seedOriginalRandom(130),{scriptId:'engine:independent-dagger-replay',line:0})
+              draft.seedOriginalRandom(strike.seed),{scriptId:'engine:independent-dagger-replay',line:0})
             transaction.commit()
             transaction.flushEffects()
             assert.deepEqual(transaction.publicationErrors,[])
-            seeded = true
           }
+          windUp.add(pose.frame)
         }
-        if (!hit && after.healthSequence !== before.healthSequence) {
-          assert.equal(pose?.weapon,2)
-          assert.equal(pose.frame,3)
-          const bodyAid = world.readActorAnimationBody(target).currentAid
-          assert.equal(bodyAid>>>6&31,23)
-          hit = {frame:pose.frame,bodyFrame:bodyAid>>>14&31,after}
+        if (!contact && pose?.weapon === 2 && pose.frame === 3) {
+          contact = {frame:pose.frame,bodyAid:bodyAid(),rng:engine.snapshot().rng,after}
         }
       }
       assert.equal(attackStatus().length,0)
+      assert.ok(contact,'observed original dagger contact frame')
+      assert.deepEqual([...windUp],[0,1,2])
+      const [health,fatigue] = strike.damage
+      assert.equal(before.hitPoints-contact.after.hitPoints,health)
+      assert.equal(before.fatiguePoints-contact.after.fatiguePoints,fatigue)
+      if (strike.rngAtContact !== undefined) assert.equal(contact.rng,strike.rngAtContact)
+      if (health || fatigue) assert.equal(contact.bodyAid>>>6&31,23)
+      else assert.equal(contact.bodyAid,beforeAid)
+      assert.equal(contact.after.healthSequence,before.healthSequence+Number(health>0))
+      assert.equal(contact.after.fatigueSequence,before.fatigueSequence+Number(fatigue>0))
+      assert.equal(contact.after.life,'conscious')
+      assert.equal(vitals().healthSequence,contact.after.healthSequence)
+      assert.equal(vitals().fatigueSequence,contact.after.fatigueSequence)
+      assert.equal(server.pcMotionOwner.sourcePose().attack,undefined)
+      results.push({seed:strike.seed,before,windUp:[...windUp],contact})
     }
-    assert.ok(hit)
-    assert.deepEqual([...windUp],[0,1,2])
-    assert.equal(hit.after.healthSequence,before.healthSequence+1)
-    assert.equal(hit.after.fatigueSequence,before.fatigueSequence+1)
-    assert.equal(before.hitPoints-hit.after.hitPoints,2)
-    assert.equal(before.fatiguePoints-hit.after.fatiguePoints,1)
-    assert.equal(hit.after.life,'conscious')
-    assert.equal(vitals().healthSequence,hit.after.healthSequence)
-    assert.equal(vitals().fatigueSequence,hit.after.fatigueSequence)
-    assert.equal(server.pcMotionOwner.sourcePose().attack,undefined)
+    if (checkRoster) {
+      await server.setPausedAsync({id:200,type:'pause'})
+      const before = vitals(), aid = bodyAid(), saved = server.createCheckpoint()
+      const words = saved.originalActorAnimation.actors as {actorId:string}[]
+      const effects = (saved.originalOverlayWords.actors as {id:string}[]).map(actor=>actor.id)
+      assert.ok(words.some(actor=>actor.actorId===actorId))
+      assert.ok(words.some(actor=>actor.actorId!==actorId&&effects.includes(actor.actorId)))
+      assert.ok(!effects.includes(actorId),'the second body has no spell-effect target allocation')
+      server.applyCheckpoint(server.validateCheckpoint(saved))
+      assert.deepEqual(vitals(),before)
+      assert.equal(bodyAid(),aid)
+      server.assertHealthyWorld()
+    }
     const report = setting('REPORT')
-    if (report) fs.writeFileSync(report,JSON.stringify({actorId,itemId,before,windUp:[...windUp],hit},null,2)+'\n')
+    if (report) fs.writeFileSync(report,JSON.stringify({actorId,itemId,strikes:results,restored:checkRoster},null,2)+'\n')
   } finally { await server.stop() }
-})
+}
+
+test('the equipped dagger wounds an enrolled NPC only at the original action frame', {
+  skip: !setting('STRIKE_DATA'), timeout: 270000,
+}, async t => replayDaggerStrikes(t,setting('STRIKE_DATA')!,[{seed:92,damage:[2,1]}]))
+
+test('an enrolled NPC can dodge a dagger hit at contact', {
+  skip: !setting('DODGE_DATA'), timeout: 270000,
+}, async t => replayDaggerStrikes(t,setting('DODGE_DATA')!,[
+  // Hit 2, Dodge 3, secondary Dodge 97. Only the three skill draws are consumed.
+  {seed:783,damage:[0,0],rngAtContact:4063515812},
+  {seed:654,damage:[1,1]},
+],true))

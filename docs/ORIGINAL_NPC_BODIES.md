@@ -87,17 +87,19 @@ their separate owners.
 
 The standalone Source combat panel lists the loaded `damageActorIds` as
 opponents. The player's existing attack goal approaches the selected NPC
-and resolves an unarmed or verified dagger strike at the animation action frame. The current
-Melee skill and the opponent's unarmored defense determine whether the hit
-lands. A landed hit rolls normal and fatigue damage through the shared
-weapon damage range helper. Both channels pass through one TakingDamage
-hook and the same transaction as the hit reaction and recovery events.
+and resolves an unarmed or verified dagger strike at the animation action
+frame. The current Melee skill and the opponent's unarmored defense determine
+the initial hit. On success, the defender rolls Dodge using its own original
+skill word, attributes and effects. A successful dodge ends the strike before
+damage rolls, the TakingDamage hook or a hit reaction. A landed hit rolls
+normal and fatigue damage through the shared weapon damage range helper.
+Both channels pass through one TakingDamage hook and the same transaction
+as the hit reaction and recovery events.
 
 The independent release supports conscious non-followers without worn armor.
 Impacts that would require death or unconsciousness leave both damage
-channels unapplied. Other weapons, critical outcomes and Dodge rolls
-require further work. The original paired Native path retains its existing
-combat policy.
+channels unapplied. Other weapons, critical effects, dodge counterattacks and
+dodge feedback require further work.
 
 The opt-in `authority-independent-npc-melee-runtime.test.cts` exercises the
 public attack command, rejects an undeclared target and checks committed
@@ -136,6 +138,9 @@ starts beside the original enrolled NPC and sets a reproducible hit roll at
 the end of wind-up. The replay records health and fatigue unchanged through
 frames 0–2, then health 55 → 53, fatigue 50 → 49, and the initial Stun frame
 at contact. The player retains the attack's facing when standing again.
+The Dodge replay enrolls a second original NPC alongside the spell target.
+It checks a dodge at frame 3, a follow-up hit, and the second NPC's restored
+resources and body pose. Both outcomes use seeded rolls and unchanged NPC data.
 
 The original dispatch path is447220 case85, then502930 and4EDCE0/43EB30.
 The implementation reuses existing canonical presentation/light invalidation.

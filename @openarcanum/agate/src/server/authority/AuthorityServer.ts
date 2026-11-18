@@ -3585,6 +3585,8 @@ export class AuthorityServer {
     if(this.#nativeCombatPolicy&&this.originalLockContent&&this.calendar)
       this.contentIdentity=createHash('sha256').update(this.contentIdentity).update(sourceObjectLocksIdentity(this.originalLockContent,this.calendar)).digest('hex')
     if (pcMotionIdentity !== null) this.contentIdentity = createHash('sha256').update(this.contentIdentity).update(pcMotionIdentity).digest('hex')
+    if(this.#sourceNpcBodyDamageIds.size)this.contentIdentity=createHash('sha256').update(this.contentIdentity)
+      .update('independent-npc-melee-dodge-v1').digest('hex')
     for (const {content} of this.actorAnimationAssets)
       this.contentIdentity = createHash('sha256').update(this.contentIdentity).update('original-actor-animation-v1').update(content.identity).digest('hex')
     if (this.originalActorMetadata) this.contentIdentity = createHash('sha256').update(this.contentIdentity).update(this.originalActorMetadata.contentIdentity).digest('hex')

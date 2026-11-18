@@ -126,7 +126,7 @@ import {originalAttackMoveFrameInterval} from '../combat/OriginalAttackMoveTimin
 import {originalAttackNextTileInterrupt,type OriginalAttackNextTileHost} from '../combat/OriginalAttackNextTile'
 import {originalEffectiveCritterSpeed} from '../../shared/character/OriginalCritterSpeed'
 import {originalSourceNpcDexterity,originalSourceBackstabLevel,originalSourceCombatSkillFacts,originalNpcCombatSkillChance,readOriginalCombatSkillId} from '../combat/OriginalSourceCombatSkill'
-import {performOriginalCombatSkill,type OriginalCombatSkillHost,type OriginalCombatSkillContext} from '../combat/OriginalCombatSkill'
+import {performOriginalCombatSkill,performOriginalDodge,type OriginalCombatSkillHost,type OriginalCombatSkillContext} from '../combat/OriginalCombatSkill'
 import {processOriginalMeleeAttack} from '../combat/OriginalMeleeAttack'
 import {selectOriginalActorAnimation} from '../combat/OriginalActorAnimationSelection'
 import {originalCritterArmorClass,originalNpcArmorClassStat} from '../combat/OriginalArmorClass'
@@ -4891,6 +4891,30 @@ export default class AuthorityOriginalSpellWorld {
     const chance=inputs.melee.chance,hitBonus=weapon?.integers.WEAPON_BONUS_TO_HIT??0
     const strengthPenalty=weapon?5*Math.max(0,weapon.integers.WEAPON_MIN_STRENGTH-inputs.strength):0
     if(draft.random(1,100)+Math.trunc(Math.trunc(defense/2)*chance/100)+strengthPenalty-hitBonus>chance)return 1
+    const defender=this.#pcStrikeInvocation?.targetRead
+    check(defender?.actor()===target,'Independent Dodge requires the selected NPC input owner')
+    const terms=readAuthorityResourceSourceCombatSkillTerms(o.resources,target,1,draft)
+    check(defender.intArrayField(target,0xdd,1)===terms.packed,
+      'Independent Dodge requires the selected NPC skill word')
+    const dodgeFacts=originalSourceCombatSkillFacts(terms,false)
+    const dodge=performOriginalDodge({
+      guard:fn=>draft.guard(fn),processingMode:()=>this.#attackProcessingGate.value,
+      chance:()=>originalNpcCombatSkillChance(dodgeFacts),training:()=>dodgeFacts.training,
+      objectType:()=>source.type,intField:(_id,field)=>defender.intField(target,field),
+      unconscious:()=>originalCritterIsUnconscious(target,{
+        guard:fn=>draft.guard(fn),objectType:()=>source.type,critterFlags:()=>defender.intField(target,0xda),
+        currentFatigue:()=>vitals.fatiguePoints,
+      }),
+      foldSpecial:(_id,special,value)=>readAuthorityResourceSourceSpecialFold(o.resources,target,special,value,draft).value,
+      roll:(min,max)=>draft.random(min,max),
+    },target.sourcePath)
+    if(!dodge.nativeReturn)return 1
+    if(dodge.flags&1){
+      // A critical dodge consumes the counterattack roll even at training 0.
+      // The independent body does not yet own an outgoing counterattack.
+      if(dodge.flags&0x10)draft.random(1,100)
+      return 1
+    }
     const bonus=readAuthorityResourceSourcePcDamageBonus(o.resources,pc,draft)
     const damage=(channel:0|4)=>{
       const unused=():never=>{throw Error('Independent melee reached an unsupported damage branch')}
