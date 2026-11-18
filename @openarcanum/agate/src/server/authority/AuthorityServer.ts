@@ -4960,7 +4960,8 @@ export class AuthorityServer {
     sourceAttackFactoryApply(healingAssertDraft,this.scripts.engine,[draft])
     const metadata=sourceAttackFactoryApply(npcPlanningMapGet,movementMetadata,[target])??
       sourceAttackFactoryApply(npcPlanningMapGet,this.#sourceAttackTargetInitialMetadata,[target])??
-      sourceAttackFactoryApply(npcPlanningMapGet,this.#sourceAttackInitialMetadata,[target])
+      sourceAttackFactoryApply(npcPlanningMapGet,this.#sourceAttackInitialMetadata,[target])??
+      sourceAttackFactoryApply(npcPlanningMapGet,this.#sourceNpcBodyMetadata,[target])
     npcPlanningCheck(metadata&&target!==this.player,'selected Source NPC has no genuine initial metadata')
     const manager=this.world.entityManager as unknown as Manager
     assertOriginalNpcEquipmentContent(metadata as OriginalNpcEquipmentContent,{sources:this.groundSources,manager,map:this.map,actor:target})

@@ -12713,7 +12713,11 @@ export default class AuthorityOriginalSpellWorld {
       check(!activity.managed&&!activity.originalFollowActive&&!activity.movement&&!activity.pendingDoor&&!activity.selection&&!activity.combatTargetId&&!activity.fault,'Source NPC body acquired a competing AI writer')
       assertAuthoritySourceCastingActorGoalsExcluded(this.#casting!,owned.backend,{manager:o.manager,map:o.map,player:o.player,scripts:o.scripts,references:o.references,resources:o.resources},row.actor)
       const policy={profile:'selected-source-salve-current-words-v1' as const,maps:o.maps,currentAid:owned.aid,resources:o.resources,scripts:o.scripts,lights:o.overlayLights}
-      if(purpose==='presentation')assertAuthoritySourceActorPresentationEffects(owned.pool,o.map,policy,row.actor);else assertAuthoritySourceActorPoseEffects(owned.pool,o.map,policy,row.actor)
+      // The current-words pool has a closed target set. Other enrolled bodies
+      // can move independently once the pool proves it cannot target them.
+      if(row.actor!==o.target)assertAuthoritySourceActorEffectTargetsExcluded(owned.pool,o.map,policy,row.actor)
+      else if(purpose==='presentation')assertAuthoritySourceActorPresentationEffects(owned.pool,o.map,policy,row.actor)
+      else assertAuthoritySourceActorPoseEffects(owned.pool,o.map,policy,row.actor)
       const state=readOriginalSourceActorState(o.resources,row.actor,draft),words=this.sourceActorWords(o.resources,row.actor,draft),r=readAuthorityResourceActor(o.resources,row.actor,draft)
       const canTurn=originalCritterCanAct(row.actor,{guard:body=>draft?draft.guard(body):body(),objectFlags:()=>state.objectFlags,objectType:()=>16,critterFlags:()=>words.critterFlags,spellFlags:()=>words.spellFlags,currentHp:()=>r.hitPoints,currentFatigue:()=>r.fatiguePoints})!==0
       return animationFreeze({...row,facts:animationFreeze({type:16,spellFlags:words.spellFlags,critterFlags:words.critterFlags,critterFlags2:words.critterFlags2,combatMode:words.critterFlags>>>18&1,activeActor:true,rotationMode:0,canTurn})})

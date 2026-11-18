@@ -14,6 +14,9 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-18
 
+- Enabled melee targeting and body reactions for enrolled original NPCs
+  outside the dedicated spell-effect target set.
+
 - Enabled nonlethal scripted health and fatigue hits on explicitly enrolled
   imported NPC bodies. A damaging hit cancels the recipient's queued turn in
   the same transaction and retains its recovery events through save/load.

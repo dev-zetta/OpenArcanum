@@ -26,6 +26,11 @@ original ART, palette, all eight atlas directions and converted metadata must
 match. The existing import tools produce these declarations. Preserve existing
 actor entries when adding to a module's artwork roster.
 
+The roster can contain several original NPCs. Each enrolled NPC supplies its
+own combat metadata from the Ground census. An NPC outside the closed
+spell-effect target set can own a body, take damage, and save its hit reaction
+through the independent combat path.
+
 Body words belong to the canonical actor owner. Imported Visual selectors stay
 unchanged as provenance. CurrentAid queries, targeting reads, client snapshots
 and saved poses use the canonical overlay. The server publishes validated body
