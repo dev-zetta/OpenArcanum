@@ -82,7 +82,7 @@ their separate owners.
 
 The standalone Source combat panel lists the loaded `damageActorIds` as
 opponents. The player's existing attack goal approaches the selected NPC
-and resolves an unarmed strike at the animation action frame. The current
+and resolves an unarmed or verified dagger strike at the animation action frame. The current
 Melee skill and the opponent's unarmored defense determine whether the hit
 lands. A landed hit rolls normal and fatigue damage through the shared
 weapon damage range helper. Both channels pass through one TakingDamage
@@ -90,7 +90,7 @@ hook and the same transaction as the hit reaction and recovery events.
 
 The independent release supports conscious non-followers without worn armor.
 Impacts that would require death or unconsciousness leave both damage
-channels unapplied. Equipped weapons, critical outcomes and Dodge rolls
+channels unapplied. Other weapons, critical outcomes and Dodge rolls
 require further work. The original paired Native path retains its existing
 combat policy.
 
@@ -108,13 +108,29 @@ atlas for all rotations and palettes. The normal and low dagger requests
 use the same Attack clip through the original missing-art table. Builds that
 use earlier catalogs retain their existing attack clips.
 
-Fixed map weapons can now supply their effective MOB and PRO damage fields
-from the original Ground census. The reader checks the live allocation and
-inventory record before returning those fields. The local replay verified
-that a loaded dagger has normal damage 1–4 and fatigue damage 1–2 before
-strength and resistance, and that a weapon omitted from its owner's inventory
-is rejected. This is a data read. The standalone Source player still needs
-a weapon equip path and a dagger action-frame release.
+For the standalone Source PC profile, declare a fixed original prototype 6049
+weapon in `rules/Equipment.json` with slot `weapon`, subtype `Dagger`, fixed
+one-handed use, minimum Strength 3, speed factor 10, normal damage 1–4, and
+fatigue damage 1–2. The rules bind the actual source item path. Install the
+imported `rules/OriginalPcDaggerInventory.json` and its inventory artwork to
+verify the original inventory footprint. The original WeaponEyeCandy catalog
+must also confirm that the dagger's effect slots are empty.
+
+Use the inventory's Equip action while carrying the dagger. The equipment
+slot is checkpointed. Combat stance, standing and movement use their current
+assets. Attack and AttackLow both use the verified dagger swing. Its action
+frame is 3, zero-based. The server reads the item's effective MOB/PRO damage
+ranges at release, applies Strength and the target's resistances, and commits
+normal damage, fatigue damage, recovery and the enrolled NPC's hit reaction
+together. Equipment changes wait until the pending strike finishes.
+
+`authority-independent-dagger-runtime.test.cts` exercises equipment and the
+action-frame release with privately imported local data. The equipment fixture
+starts beside a pre-opened copy of the original crate. The strike fixture
+starts beside the original enrolled NPC and sets a reproducible hit roll at
+the end of wind-up. The replay records health and fatigue unchanged through
+frames 0–2, then health 55 → 53, fatigue 50 → 49, and the initial Stun frame
+at contact. The player retains the attack's facing when standing again.
 
 The original dispatch path is447220 case85, then502930 and4EDCE0/43EB30.
 The implementation reuses existing canonical presentation/light invalidation.
@@ -140,10 +156,11 @@ lease; it cannot borrow another actor's reaction. The original-data strike harne
 can restore an untouched initial checkpoint and queue a real pre-impact turn to
 replay this transition.
 
-Rules214 rejects previous content identities. World91, protocol49, Resources2,
-Native25 and the existing ActorAnimation checkpoint layout remain unchanged.
+Rules214 uses world schema 91, Resources2, Native25 and the existing
+ActorAnimation checkpoint layout. Protocol 50 carries the dagger strike's
+weapon selector.
 
-Equipped melee and ranged weapons, physical critical effects, wider NPC
+Other equipped melee and ranged weapons, physical critical effects, wider NPC
 combat/AI and death still need independent per-actor execution owners. They remain the next work; registering an ART catalog or a body word
 does not satisfy those requirements. Dynamic NPC body enrollment, concurrent
 movement/Native integration, rendered Wine comparison and full-world performance

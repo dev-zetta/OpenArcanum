@@ -30,7 +30,12 @@ export function readOriginalSourcePose(value:unknown):OriginalSourcePose|null {
   let knockdown:OriginalSourcePose['knockdown']
   if(hasKnockdown){const k=fields(row.knockdown,['frame','weapon','animation']);if(row.animation!==null||k.weapon!==0||!integer(k.frame,0,31)||k.animation!=='FallDown'&&k.animation!=='GetUp')fail();knockdown=Object.freeze({frame:k.frame,weapon:0,animation:k.animation})}
   let attack:OriginalSourcePose['attack']
-  if(hasAttack){const a=fields(row.attack,['frame','weapon','animation']);if(row.animation!==null||a.weapon!==1||!integer(a.frame,0,31)||!['Stand','Attack','AttackLow'].includes(a.animation as string))fail();attack=Object.freeze({frame:a.frame,weapon:1,animation:a.animation as NonNullable<OriginalSourcePose['attack']>['animation']})}
+  if(hasAttack){
+    const a=fields(row.attack,['frame','weapon','animation'])
+    if(row.animation!==null||!integer(a.frame,0,31)||a.weapon!==1&&a.weapon!==2||
+      a.animation!=='Attack'&&(a.weapon!==1||a.animation!=='Stand'&&a.animation!=='AttackLow'))fail()
+    attack=Object.freeze({frame:a.frame,weapon:a.weapon,animation:a.animation})
+  }
   let stand:OriginalSourcePose['stand']
   if(hasStand){const s=fields(row.stand,['frame','weapon']);if(row.animation!==null||s.weapon!==1||!integer(s.frame,0,31))fail();stand=Object.freeze({frame:s.frame,weapon:1})}
   let stunned:OriginalSourcePose['stunned']

@@ -675,6 +675,21 @@ export default class AuthorityOriginalPcMotion {
       claim.review();work.stationaryTurn=Object.freeze({world:new WeakRef(world)});return 1
     })
   }
+  /** Keep the motion owner's idle direction synchronized when a strike turns
+   * in place. The same animation commit owns the canonical ART word. */
+  stageSourceStrikeFacing(world:AuthorityOriginalSpellWorld,token:object,draft:ScriptTransactionDraft):void {
+    const o=this.#scope(),read=(require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).readAuthorityOriginalPcStrikeAidClaim
+    const claim=read(world,o.currentAid,token,draft)
+    check(claim.actor===o.player&&claim.content===o.content&&claim.operation==='facing'&&
+      ((claim.beforeWord^claim.afterWord)&~0x3800)===0,'actual PC strike facing required')
+    this.#stage(draft,work=>{
+      this.#idle(work.before)
+      check(work.beforeWord===claim.beforeWord,'PC strike facing lost its initial word')
+      const direction=(claim.afterWord>>>11&7) as OriginalDirection
+      work.afterWord=claim.afterWord
+      work.after=freeze({...work.before,revision:work.before.revision+1,locomotion:{...work.before.locomotion,direction}})
+    })
+  }
   itemUseCrossingClaim(world:AuthorityOriginalSpellWorld,token:AuthorityOriginalPcActionMotionStep,draft:ScriptTransactionDraft,phase:'check'|'refresh'):AuthorityOriginalPcActionCrossingClaim {
     const step=this.#actionCrossing
     check(step&&step.world===world&&step.token===token&&step.draft===draft&&step.phase===phase&&this.#transitioning&&this.#pending===step.work&&this.#drafts.get(draft)===step.work,'actual active PC item-use crossing required')

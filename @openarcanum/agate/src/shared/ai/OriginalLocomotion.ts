@@ -35,7 +35,7 @@ export interface OriginalLocomotionState {
 }
 export interface OriginalSourcePose {
   readonly knockdown?:{readonly frame:number;readonly weapon:0;readonly animation:'FallDown'|'GetUp'}
-  readonly attack?:{readonly frame:number;readonly weapon:1;readonly animation:'Stand'|'Attack'|'AttackLow'}
+  readonly attack?:{readonly frame:number;readonly weapon:1|2;readonly animation:'Stand'|'Attack'|'AttackLow'}
   /** Captured stationary combat Stand; never a movement/interpolation grant. */
   readonly stand?:{readonly frame:number;readonly weapon:1}
   readonly stunned?:{readonly frame:number;readonly weapon:1}

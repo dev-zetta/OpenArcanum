@@ -166,7 +166,8 @@ export default class AuthorityOriginalPcMotionInputs {
     // Immutable source28002000 remains the provenance. The genuine Aid owner
     // itself authenticates each live gait/frame against its bound source ART;
     // this body mask alone never admits a caller-supplied current word.
-    check(((currentAid&~0x7ffc1)>>>0)===0x28000000,'same controlled source PC current AID body required')
+    const weaponMask=(currentAid&15)===2?0x7ffc2:0x7ffc1
+    check(((currentAid&~weaponMask)>>>0)===0x28000000,'same controlled source PC current AID body required')
     this.#current()
     const stats=readOriginalSocialCampaignPrimaryStats(o.social,this.#bindingScope(),draft)
     check(readAuthorityResourceActor(o.resources,o.player).profile==='original-pc64','source PC Resource changed')

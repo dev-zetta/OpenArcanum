@@ -107,6 +107,18 @@ test('transport and real client render selected unarmed strike frames without lo
   f.apply(snapshot(3,strike('Stand',0)));await f.settle();assert.equal(f.player.visual.classes.current.animation,'Stand');assert.equal(f.sprite.frame,0)
   assert.deepEqual(f.errors,[]);assert.deepEqual(n.errors,[])
 })
+test('a dagger strike selects its own artwork and keeps the authoritative frame',async t=>{
+  const f=replica(t),n=network(t),strike=(weapon:number)=>({direction:2,screenOffset:[0,0],animation:null,
+    attack:{animation:'Attack',frame:3,weapon}})
+  f.apply(snapshot(1,strike(1)));await f.settle()
+  assert.equal(f.visuals.at(-1)?.weapon,'Default')
+  n.client.receiveSnapshot(snapshot(2,strike(2)));assert.equal(n.client.closed,false)
+  f.apply(n.client.snapshot);await f.settle()
+  assert.equal(f.visuals.at(-1)?.weapon,'Dagger');assert.equal(f.sprite.frame,3)
+  assert.deepEqual(f.ticks,[]);assert.deepEqual(f.errors,[]);assert.deepEqual(n.errors,[])
+  const invalid=strike(2);invalid.attack.animation='Stand'
+  assert.throws(()=>api.readOriginalSourcePose(invalid),/source pose/)
+})
 test('Vault frames cross a tile with exact server offsets and return to Walk without local ticking',async t=>{
   const f=replica(t),n=network(t)
   f.apply(snapshot(1,pose(2,3,[20,10],'walk')));await f.settle()

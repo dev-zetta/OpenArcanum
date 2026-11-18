@@ -4529,7 +4529,7 @@ export default class ClientEngine extends ClientNetwork {
     const visual = this.player.visual.classes.current
     const sourcePose=()=>this.authorityState?.actors.find(actor=>actor.id===this.player.id)?.sourcePose
     const identity = () => JSON.stringify([this.authorityAnimation, this.authorityAppearance ?? null, this.authorityCombatIdentity || '', this.mapGeneration || 0,
-      ...(sourcePose()?[[this.authorityState.scriptEpoch,this.authorityState.mapEpoch??null,!!sourcePose()?.stand,!!sourcePose()?.stunned,sourcePose()?.death?.animation??null,sourcePose()?.attack?.animation??null,sourcePose()?.knockdown?.animation??null]]:[])])
+      ...(sourcePose()?[[this.authorityState.scriptEpoch,this.authorityState.mapEpoch??null,!!sourcePose()?.stand,!!sourcePose()?.stunned,sourcePose()?.death?.animation??null,sourcePose()?.attack?.animation??null,sourcePose()?.attack?.weapon??null,sourcePose()?.knockdown?.animation??null]]:[])])
     if (!visual.sprite.loading && (this.authorityVisualSignature === identity() ||
         this.authorityVisualSignature === undefined && this.authorityAppearance === undefined && !sourcePose() && visual.animation === animation)) return
     this.authorityVisualLoading = true
@@ -4549,7 +4549,7 @@ export default class ClientEngine extends ClientNetwork {
         if(pose)visual.stage=ORIGINAL_ART_DIRECTIONS[pose.direction]
         const ownedCombat = !!this.combatProjection?.actors.some(actor => actor.id === this.player.id)
         const rendered=ownedCombatSpriteVisual(visual,ownedCombat)
-        await visual.sprite.change((pose?.death||pose?.knockdown||pose?.animation?.mode==='vault')?{...snapshotVisual(rendered),weapon:'Unarmed',shield:'None'}:pose?.stand||pose?.stunned||pose?.attack?{...snapshotVisual(rendered),weapon:'Default'}:rendered)
+        await visual.sprite.change((pose?.death||pose?.knockdown||pose?.animation?.mode==='vault')?{...snapshotVisual(rendered),weapon:'Unarmed',shield:'None'}:pose?.stand||pose?.stunned||pose?.attack?{...snapshotVisual(rendered),weapon:pose.attack?.weapon===2?'Dagger':'Default'}:rendered)
         if (this.stopped) return
         this.updateAuthorityPresentation()
         this.authorityVisualSignature = signature

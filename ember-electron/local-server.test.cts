@@ -534,7 +534,7 @@ test('failed execution close without an exit event does not fabricate an exit li
 
 
 test('desktop host refuses earlier protocol readiness before publishing a session', async t => {
-  for (const previousProtocol of [15, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]) {
+  for (const previousProtocol of [15, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 49]) {
     const f = diagnosticHost(t), starting = f.host.start(), rejected = assert.rejects(starting, /invalid readiness information/), child = f.children[0]!
     child.emit('spawn')
     child.emit('message', {type: 'ready', url: 'http://127.0.0.1:12345', protocolVersion: previousProtocol, mapId: 'Bates'})

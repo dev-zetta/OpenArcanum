@@ -574,7 +574,8 @@ export default class AuthorityOriginalCurrentAid {
     if(this.#pcState){this.#reviewPcWord(this.#pcState.word,this.#pcState.fidget,this.#pcState.stun,this.#pcState.death,this.#pcState.strike,this.#pcState.knockdown,this.#pcState.actionMotion);check(Number.isSafeInteger(this.#pcState.revision)&&this.#pcState.revision>=0,'private PC current AID revision changed')}
   }
   #reviewPcWord(word:number,fidget?:PcFidgetBinding,stun?:PcStunBinding,death?:PcDeathBinding,strike?:PcStrikeBinding,knockdown?:PcKnockdownBinding,actionMotion?:PcActionMotionBinding):void {
-    check(Number.isInteger(word)&&word>=0&&word<=0xffffffff&&((word&~0x7ffc1)>>>0)===0x28000000,'private PC current AID body/equipment changed')
+    const dagger=!!strike&&(word&15)===2
+    check(Number.isInteger(word)&&word>=0&&word<=0xffffffff&&((word&~(dagger?0x7ffc2:0x7ffc1))>>>0)===0x28000000,'private PC current AID body/equipment changed')
     const animation=(word>>>6)&31,frame=(word>>>14)&31
     if(animation===13||actionMotion){
       const o=this.#scope(),content=this.#pcMotionContent
@@ -592,7 +593,7 @@ export default class AuthorityOriginalCurrentAid {
     }
     if(strike){
       const o=this.#scope(),content=this.#pcMotionContent
-      check(content&&strike.world.deref()&&strike.actor.deref()===o.player&&!fidget&&!stun&&!death&&(word&1)===1&&(animation===0||animation===20||animation===21),'PC strike requires its actual goal18/19 provenance')
+      check(content&&strike.world.deref()&&strike.actor.deref()===o.player&&!fidget&&!stun&&!death&&((word&15)===1&&(animation===0||animation===20||animation===21)||dagger&&(animation===20||animation===21)),'PC strike requires its actual goal18/19 provenance')
       assertOriginalPcMotionContentBindings(content,{manager:o.manager,map:o.map,player:o.player,currentAid:this})
       if(animation===0)readOriginalPcCombatStandArt(content,word);else readOriginalPcAttackArt(content,word)
       return
@@ -941,7 +942,10 @@ export default class AuthorityOriginalCurrentAid {
     if(!state.strike)return undefined
     this.#reviewPcWord(current,undefined,undefined,undefined,state.strike)
     const animation=current>>>6&31;check(animation===0||animation===20||animation===21,'actual PC strike animation required')
-    return Object.freeze({frame:current>>>14&31,weapon:1 as const,animation:animation===0?'Stand' as const:animation===20?'Attack' as const:'AttackLow' as const})
+    const dagger=(current&15)===2
+    // AttackLow has the same original asset as Attack for the dagger.
+    return Object.freeze({frame:current>>>14&31,weapon:dagger?2 as const:1 as const,
+      animation:animation===0?'Stand' as const:dagger||animation===20?'Attack' as const:'AttackLow' as const})
   }
   /** Native42E9B0/502930/502C40 +43EB30, selected PC Stand.
    * No raw-word input: standing animation0/frame0 and body/equipment come from
