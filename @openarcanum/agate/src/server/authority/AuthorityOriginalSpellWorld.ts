@@ -25,7 +25,7 @@ import {assertOriginalCharacterDisciplineBaseline} from './OriginalCharacterSkil
 import {admitOriginalNpcAi} from './OriginalNpcAiEligibility'
 import {readAuthorityResourceSourcePcDamageBonus,readAuthorityResourceSourcePcCriticalHitChart,readAuthorityResourcePhysicalActorWords} from './AuthorityResources'
 import {rollOriginalWeaponDamage} from '../combat/OriginalRangedAttack'
-import {readOriginalPcAttackArt,readOriginalPcAttackDelta} from './OriginalPcMotionContent'
+import {hasOriginalPcDaggerAttackArt,readOriginalPcAttackArt,readOriginalPcAttackDelta} from './OriginalPcMotionContent'
 import {stageAuthorityOriginalPcStrike,readAuthorityOriginalPcStrikeAidWork} from './AuthorityOriginalCurrentAid'
 import {readAuthorityPcCorpseDeathNotification} from './AuthorityRuntimeReferences'
 import {readAuthorityPcCorpseOperation,type PcCorpseOperation} from './AuthorityOriginalPcCorpse'
@@ -3823,6 +3823,9 @@ export default class AuthorityOriginalSpellWorld {
           contentIdentity:content.identity,high:animationFreeze({aid:highAid,art:high}),low:animationFreeze({aid:lowAid,art:low})})
       }finally{disposeAuthorityRawPlanningData(raw)}
     })
+  }
+  hasSourcePcDaggerArt():boolean {
+    return !this.#sourceAttack&&!!this.#pcMotionContent&&hasOriginalPcDaggerAttackArt(this.#pcMotionContent)
   }
   pcCombatModeStatus(parent:AuthorityEntity,draft?:ScriptTransactionDraft):Readonly<{enabled:boolean}>|null {
     const {options:o,owned}=this.#scope();check(parent===o.player,'actual controlled PC combat observer required')

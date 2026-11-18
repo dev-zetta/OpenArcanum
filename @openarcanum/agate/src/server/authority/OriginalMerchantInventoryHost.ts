@@ -225,6 +225,7 @@ export interface OriginalMerchantInventoryHostOptions {
   readonly ownership: InventoryOwnership
   /** Fixed-Key lifecycle metadata grants no merchant membership or offer. */
   readonly capturedFixedKeys?: CapturedOriginalKeyLifecycle
+  fixedEquipmentFootprint?(entity:ItemEntity):OriginalInventoryFootprint|undefined
   /** Development Source profile opt-in only. The complete private initial
    * Generator/allocation proof, never this flag, authorizes seed membership. */
   readonly initialSeedSource?: true
@@ -1332,7 +1333,7 @@ export default class OriginalMerchantInventoryHost {
     const source = this.commonSource(entity)
     return source ? this.sourceInventoryLocation(source) : null
   }
-  footprint(entity: ItemEntity): OriginalInventoryFootprint { return this.commonSource(entity)?.footprint ?? this.startupTemplate(entity).footprint }
+  footprint(entity: ItemEntity): OriginalInventoryFootprint { return this.options.fixedEquipmentFootprint?.(entity) ?? this.commonSource(entity)?.footprint ?? this.startupTemplate(entity).footprint }
   weight(entity: ItemEntity, universe?: GoldOwnershipUniverse, draft?: ScriptTransactionDraft, savedWeight?: AuthorityAmmoRestoreWeightContext): number {
     if(savedWeight!==undefined)return this.#weightForSavedRestore(entity,universe,draft,savedWeight)
     const source = this.commonSource(entity, universe)

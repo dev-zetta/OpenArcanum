@@ -217,6 +217,10 @@ import Manager, {type InitialSpatialAcquisition} from '../../shared/entity/Manag
 import AuthoritySectorPlacement from './AuthoritySectorPlacement'
 import { loadReviewedWineDestruction } from './ReviewedItemDestruction'
 import AuthorityEquipment from './AuthorityEquipment'
+import {readOriginalFixedWeaponAttack, type OriginalSourceWeaponAttackFacts} from './OriginalSourceWeaponAttack'
+import {loadOriginalPcDaggerInventoryArt} from './OriginalPcDaggerInventoryArt'
+import type {OriginalInventoryFootprint} from '../trade/OriginalInventoryGrid'
+import {originalItemCombatWeapon} from '../combat/OriginalCombatMode'
 import { parseEquipmentRules, isEquipmentSlot, type EquipmentSlot } from '../../shared/equipment/Equipment'
 import AuthorityCombat from './AuthorityCombat'
 import AuthorityResources, {readAuthorityResourceActor,readAuthorityResourceFinalizingActor,isAuthorityResourceEffectRecoveryRequest,isAuthorityResourceHealingRecoveryRequest, type PreparedAuthorityResources} from './AuthorityResources'
@@ -267,7 +271,7 @@ import AuthorityOriginalNpcScriptMovement, {runAuthorityOriginalNpcScriptMovemen
 import AuthorityOriginalNpcEquipment, {checkAuthorityOriginalNpcEquipmentInsertion,reviewAuthorityOriginalNpcEquipmentInsertion,completeAuthorityOriginalNpcEquipmentInsertion,disposeAuthorityOriginalNpcEquipment,prepareAuthorityOriginalNpcEquipmentOwnershipRestore,releaseAuthorityOriginalNpcEquipmentOwnershipRestore,type AuthorityOriginalNpcEquipmentServerContext,type AuthorityOriginalNpcEquipmentOwnershipRestore,stageDirtyAuthorityOriginalNpcEquipment,isAuthorityOriginalNpcEquipmentDraft,assertAuthorityOriginalNpcEquipmentMaintenancePlan} from './AuthorityOriginalNpcEquipment'
 import {captureOriginalNpcEquipmentContent,assertOriginalNpcEquipmentContent,type OriginalNpcEquipmentContent} from './OriginalNpcEquipmentContent'
 import {assertConstructedAssetLoader} from '../../shared/assets/AssetLoader'
-import {loadOriginalWeaponEyeCandyContent,assertOriginalWeaponEyeCandyContent,type OriginalWeaponEyeCandyContent} from './OriginalWeaponEyeCandyContent'
+import {loadOriginalWeaponEyeCandyContent,assertOriginalWeaponEyeCandyContent,readOriginalWeaponEyeCandyEntry,type OriginalWeaponEyeCandyContent} from './OriginalWeaponEyeCandyContent'
 import {loadCapturedOriginalAnimEyeCandyContent,assertOriginalAnimEyeCandyContent,type OriginalAnimEyeCandyContent} from './OriginalAnimEyeCandyContent'
 import {captureOriginalSourceAttackMotionContentReader,loadOriginalSourceAttackMotionContent,bindOriginalSourceAttackMotionContent,assertOriginalSourceAttackMotionContentInitialBindings,type OriginalSourceAttackMotionContent} from './OriginalSourceAttackMotionContent'
 import {loadOriginalPortalArtContent,readOriginalPortalArtInfo,type OriginalPortalArtContent} from './OriginalPortalArtContent'
@@ -1112,6 +1116,7 @@ export class AuthorityServer {
   private actorAnimationInputs: AuthorityOriginalNpcMotionInputs | null = null
   private actorAnimationAssets: {readonly actor: AuthorityEntity; readonly content: import('./OriginalActorArtContent').OriginalActorRotationContent; readonly reader?: OriginalNpcMotionContentReader|import('./OriginalNpcRotationArtContent').OriginalNpcRotationArtReader;readonly kind?:'native-impact'|'follower'|'source-defender'}[] = []
   readonly #sourceNpcBodyMetadata=new Map<AuthorityEntity,OriginalNpcEquipmentContent>()
+  #sourceDaggerEquipment = false
   readonly #sourceNpcBodyDamageIds=new Set<string>()
   #sourceNpcBodyServices:Readonly<{world:AuthorityOriginalSpellWorld;ai:AuthorityAi;casting:NonNullable<AuthorityServer['originalSpellCasting']>;pool:NonNullable<AuthorityServer['eyeCandyPool']>;social:OriginalConversationState;sources:OriginalGroundSources}>|null=null
   private originalMapLighting: OriginalMapLightingContent | null = null
@@ -1889,6 +1894,35 @@ export class AuthorityServer {
         { code: 'UNSUPPORTED_CONTAINER', message: 'Container was not verified for item transfers' }
     }
     const equipmentRules = parseEquipmentRules(await loadOptionalRules(this.assetLoader, dataPath, 'rules/Equipment.json', 1024 * 1024))
+    this.#sourceDaggerEquipment=!!equipmentRules?.items.length&&equipmentRules.items.every(row=>row.weapon?.subtype==='Dagger')&&
+      this.options.pcMotion?.profile==='selected-source-pc16086-private-walk-v1'&&
+      !this.#nativeCombatPolicy&&this.#sourceNpcBodyDamageIds.size>0
+
+    const daggerFootprints=new Map<string,OriginalInventoryFootprint>()
+    let daggerInventoryIdentity=''
+    if(this.#sourceDaggerEquipment){
+      const proof=this.groundSources?.maps.find(row=>row.mapId===this.map.id)?.proof
+      const art=await loadOriginalPcDaggerInventoryArt(
+        await loadOptionalRules(this.assetLoader,dataPath,'rules/OriginalPcDaggerInventory.json',16384),
+        filename=>this.assetLoader.loadFile(filename))
+      daggerInventoryIdentity=art.identity
+      const loader=this.assetLoader
+      assertConstructedAssetLoader(loader)
+      this.#weaponEyeCandyContent=await loadOriginalWeaponEyeCandyContent(capture,loader)
+      // The selected mundane prototype has no gather, fire, hit or secondary effect.
+      for(const component of [0,1,2,3,4]){
+        const effect=readOriginalWeaponEyeCandyEntry(this.#weaponEyeCandyContent,6029,component)
+        if(effect.text)throw Error('Original dagger has a weapon effect that requires its own runtime')
+      }
+      for(const item of equipmentRules!.items){
+        const source=proof?.objects.find(row=>row.census.relativePath===item.id)
+        if(source?.census.type!=='Weapon'||source.census.prototypeId!==6049||source.effectiveFields.ITEM_INV_AID!==art.aid)
+          throw Error('Dagger inventory ART does not cover the declared original item')
+        if([1,2,3,4,5].some(slot=>source.effectiveFields['ITEM_SPELL_'+slot]!==10000))
+          throw Error('Original dagger has an active equipped-item spell')
+        daggerFootprints.set(item.id,art.footprint)
+      }
+    }
     this.ownership = new InventoryOwnership(this.map, this.player, { containerPolicy,
       prepareGroundReferences: plan => {
         if (!this.liveReferences) throw new Error('Ground transfer requires the initialized object-reference registry')
@@ -2070,6 +2104,8 @@ export class AuthorityServer {
         sourceMember: (entity, universe) => this.npcBirths?.sourceMember(entity, universe) ?? null,
         itemSourceMember: (entity, universe) => this.itemBirths?.sourceMember(entity, universe) ?? null,
         itemSourceHistory: (id, universe) => this.itemBirths?.sourceHistory(id, universe) ?? null,
+        ...(daggerFootprints.size?{fixedEquipmentFootprint:(entity:import('./AuthorityTypes').ItemEntity)=>this.ownership.items.get(entity.sourcePath)?.entity===entity?
+          daggerFootprints.get(entity.sourcePath):undefined}:{}),
         pcCarryCapacity: () => this.progression.carryCapacity(), npcCarryCapacity: entity => {
           const stats = Reflect.get(entity.critter!, 'stats') as Record<string, unknown>
           if (!stats || !Object.entries(sourceStats).every(([key, value]) => Reflect.get(stats, key) === value) || entity.spell && [...entity.spell.flags].length ||
@@ -2167,7 +2203,7 @@ export class AuthorityServer {
     }
     // Equipment validates the complete held inventory, including weight and
     // native Gold. Bind those owners before asking it to inspect startup items.
-    this.equipment = new AuthorityEquipment(this.map, this.ownership, this.progression, equipmentRules)
+    this.equipment = new AuthorityEquipment(this.map, this.ownership, this.progression, equipmentRules,this.#sourceDaggerEquipment)
     if (this.itemBirths && this.merchantInventoryHost) {
       if (!this.calendar || !calendarContent || !this.gold) throw new Error('Native source item transfers require their same-world Calendar and Gold services')
       this.itemDecay = new AuthorityOriginalItemDecay({ownership: this.ownership, lifecycle: this.items,
@@ -3538,6 +3574,8 @@ export class AuthorityServer {
     if(this.#sourceAttackTargetIdentity)this.contentIdentity=createHash('sha256').update(this.contentIdentity).update(this.#sourceAttackTargetIdentity).digest('hex')
     if(this.#nativeCombatAiPolicy)this.contentIdentity=createHash('sha256').update(this.contentIdentity).update(JSON.stringify(this.#nativeCombatAiPolicy)).digest('hex')
     if(this.#weaponEyeCandyContent)this.contentIdentity=createHash('sha256').update(this.contentIdentity).update('source-weapon-eye-candy-content-v1').update(this.#weaponEyeCandyContent.identity).digest('hex')
+    if(daggerInventoryIdentity)this.contentIdentity=createHash('sha256').update(this.contentIdentity).update('source-pc-mundane-dagger-v1')
+      .update(daggerInventoryIdentity).update(JSON.stringify(equipmentRules!.items)).digest('hex')
     if(this.ammoBirthContent)this.contentIdentity=createHash('sha256').update(this.contentIdentity).update(this.ammoBirthContent.identity).digest('hex')
     if(this.projectileBirthContent)this.contentIdentity=createHash('sha256').update(this.contentIdentity).update(this.projectileBirthContent.identity).digest('hex')
     if(this.bloodBirthContent)this.contentIdentity=createHash('sha256').update(this.contentIdentity).update(this.bloodBirthContent.identity).update('source-blood-goal0-v2:explicit-scenery:common-clock:frame:decay24:destruction:rollback').digest('hex')
@@ -4788,6 +4826,32 @@ export class AuthorityServer {
       try{owner=new AuthoritySourceNpcResources(this,factory.world,actor);this.#sourceNpcResources.set(actor.sourcePath,owner);sourceAttackFactoryApply(sourceNpcResourceInitialize,owner,[])}
       catch(error){this.#sourceNpcResources.delete(actor.sourcePath);this.#sourceNpcResourceOwners.delete(actor);owner?.dispose();throw error}
     }
+  }
+  #sourceDaggerFacts(id:string,draft?:ScriptTransactionDraft):OriginalSourceWeaponAttackFacts {
+    const view=this.ownership.itemView(id,draft)
+    if(!this.#sourceDaggerEquipment||!this.groundSources||!this.referenceSourceRows||!this.liveReferences||
+      !view||view.destroyed||view.entity.base.type!=='Weapon'||view.parent!==this.player.sourcePath||!view.projectedInventory)
+      throw Object.assign(Error('The player must carry a verified original dagger'),{code:'INCOMPATIBLE_ITEM'})
+    const facts=readOriginalFixedWeaponAttack(this.groundSources,this.referenceSourceRows,this.ownership,this.liveReferences,view.entity)
+    const raw=facts.integers
+    if(originalItemCombatWeapon(raw.ITEM_USE_AID_FRAGMENT)!==2||raw.ITEM_FLAGS!==0||
+      raw.ITEM_MAGIC_TECH_COMPLEXITY!==0||raw.WEAPON_AMMO_TYPE!==10000||raw.WEAPON_RANGE!==1||
+      raw.WEAPON_SPEED_FACTOR<1||raw.WEAPON_SPEED_FACTOR>100||raw.WEAPON_FLAGS!==26||raw.WEAPON_VISUAL_EFFECT_AID!==-1||
+      raw.WEAPON_MAGIC_HIT_ADJ!==0||raw.WEAPON_MAGIC_SPEED_ADJ!==0||raw.WEAPON_MAGIC_RANGE_ADJ!==0||
+      raw.WEAPON_MAGIC_MIN_STRENGTH_ADJ!==0||facts.magicDamageAdjustment.nativeValues.some(value=>value!==0)||
+      facts.damageLower.nativeValues.some((value,i)=>value<0||value>facts.damageUpper.nativeValues[i]!||
+        i!==0&&i!==4&&facts.damageUpper.nativeValues[i]!==0))
+      throw Object.assign(Error('This dagger requires a separate damage, magic or attack mode'),{code:'INCOMPATIBLE_ITEM'})
+    if([7,8,34,35].some(slot=>draft?draft.attachmentBinding(id+'#'+slot):this.scripts.engine.peekBinding(id+'#'+slot)))
+      throw Object.assign(Error('This dagger requires weapon script dispatch'),{code:'INCOMPATIBLE_ITEM'})
+    return facts
+  }
+  sourcePcEquippedDagger(world:AuthorityOriginalSpellWorld,draft:ScriptTransactionDraft):OriginalSourceWeaponAttackFacts|null {
+    if(!this.#sourceDaggerEquipment)return null
+    if(world!==this.sourceSpellWorld)throw Error('Foreign Source player equipment world')
+    this.scripts.engine.assertDraft(draft)
+    const equipment=this.equipment.view()
+    return equipment.supported&&equipment.weapon?this.#sourceDaggerFacts(equipment.weapon.itemId,draft):null
   }
   hasIndependentNpcMelee(target:AuthorityEntity):boolean {
     return this.#sourceNpcBodyDamageIds.has(target.sourcePath)&&this.#sourceNpcResourceOwners.has(target)&&this.#sourceNpcResources.has(target.sourcePath)
@@ -8079,9 +8143,26 @@ export class AuthorityServer {
     if (!this.currentRevision(command.expectedRevision)) return this.reject(command.id, 'STALE_REVISION', 'Refresh your inventory before changing equipment')
     let transaction: Transaction | undefined, result: ItemResult
     try {
+      let dagger:OriginalSourceWeaponAttackFacts|undefined
+      if(this.#sourceDaggerEquipment){
+        const world=this.sourceSpellWorld!
+        if(world.pcAttackRequestStatus(this.player).length)return this.reject(command.id,'COMBAT_BUSY','Finish the current strike before changing equipment')
+        if(command.type==='equip'){
+          dagger=this.#sourceDaggerFacts(command.itemId)
+          if(!world.hasSourcePcDaggerArt())throw Object.assign(Error('The player dagger attack clip is unavailable'),{code:'INCOMPATIBLE_ITEM'})
+        }
+      }
       transaction = command.type === 'equip' ? this.equipment.equip(command.itemId, command.slot) :
         command.type === 'unequip' ? this.equipment.unequip(command.slot) : this.equipment.setCombatMode(command.enabled)
       transaction.apply()
+      if(dagger){
+        const equipment=this.equipment.view(), raw=dagger.integers, lower=dagger.damageLower.nativeValues, upper=dagger.damageUpper.nativeValues
+        const weapon=equipment.supported?equipment.weapon:undefined
+        if(!weapon||weapon.twoHanded||!weapon.fixedHandedness||weapon.speedFactor!==raw.WEAPON_SPEED_FACTOR||
+          weapon.minStrength!==raw.WEAPON_MIN_STRENGTH||weapon.damage[0]!==lower[0]||weapon.damage[1]!==upper[0]||
+          weapon.fatigue[0]!==lower[4]||weapon.fatigue[1]!==upper[4])
+          throw Object.assign(Error('Dagger equipment values differ from the original weapon'),{code:'INCOMPATIBLE_ITEM'})
+      }
       const inventory = this.ownership.actorInventory()
       if (inventory.code !== undefined) throw Object.assign(new Error(inventory.message), { code: inventory.code })
       result = this.privateItemResult({ kind: command.type, inventory })
@@ -8108,7 +8189,9 @@ export class AuthorityServer {
       const inventory=this.ownership.actorInventory()
       if(inventory.code!==undefined)throw Object.assign(new Error(inventory.message),{code:inventory.code})
       const result=this.privateItemResult({kind:command.type,inventory})
-      if(result.inventory.nativeCombatMode?.enabled!==command.enabled)throw Error('Committed PC combat stance cannot be projected')
+      const equipment=result.inventory.equipment
+      const enabled=this.#sourceDaggerEquipment&&equipment?.supported?equipment.combatMode:result.inventory.nativeCombatMode?.enabled
+      if(enabled!==command.enabled)throw Error('Committed PC combat stance cannot be projected')
       published=true;transaction.flushEffects()
       if(transaction.publicationErrors.length)throw Error(transaction.publicationErrors[0]!.message)
       this.assertHealthyWorld();this.invalidateConversations()
@@ -8488,10 +8571,16 @@ export class AuthorityServer {
     const equipment = this.equipment?.view()
     const nativeCombatMode=this.options.pcMotion&&this.sourceSpellWorld?
       (require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).readAuthorityOriginalPcCombatMode(this.sourceSpellWorld,this.player):null
-    const equipmentView = equipment?.supported ? { equipment } : nativeCombatMode?{nativeCombatMode}:{}
+    const equipmentView = equipment?.supported ? {
+      equipment:this.#sourceDaggerEquipment&&nativeCombatMode?{...equipment,combatMode:nativeCombatMode.enabled}:equipment,
+    } : nativeCombatMode?{nativeCombatMode}:{}
     const expertise=this.#expertiseEffects?{expertise:this.#expertiseEffects.projection()}:{}
+    // Ordinary crate contents can include original ammo outside this world's
+    // quantity roster. Such rows cannot be offered through the inventory UI.
+    const containerItems=this.#sourceDaggerEquipment&&result.targetId&&this.containers.states.has(result.targetId)?
+      result.items?.filter(row=>row.type!=='Ammo'||this.ownership.isNativeItem(row.id)):result.items
     return { ...result, ...(result.kind === 'inventory' ? {...equipmentView, ...useTargets,...expertise} : {}),
-      ...(Array.isArray(result.items) ? { items: rows(result.items) } : {}),
+      ...(Array.isArray(containerItems) ? { items: rows(containerItems) } : {}),
       ...(result.ground ? { ground: this.groundDescriptor(result.ground) } : {}),
       ...(result.inventory ? { inventory: { ...result.inventory, items: rows(result.inventory.items), ...equipmentView, ...useTargets,...expertise } } : {}) }
   }

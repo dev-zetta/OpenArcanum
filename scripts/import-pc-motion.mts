@@ -6,6 +6,8 @@ import {createRequire} from 'node:module'
 import {pathToFileURL} from 'node:url'
 import {parseOriginalPrototype, ORIGINAL_OBJECT_LIMITS} from '@openarcanum/original-formats/maps/OriginalObject'
 import {decodeCritterArtId, parseCritterMissingArtMask, CRITTER_ART_DIRECTIONS} from '@openarcanum/original-formats/art/CritterArtId'
+import {resolveOriginalVisualArt} from '@openarcanum/original-formats/art/OriginalVisualArt'
+import {parseOriginalMes} from '@openarcanum/original-formats/mes/OriginalMes'
 import {publishArtFiles} from './import-art.mts'
 
 const require=createRequire(import.meta.url)
@@ -60,6 +62,15 @@ export async function importPcMotion(archive:string,prototypeFile:string,output:
     }
     const missing=await member('art/missing.dat',1024*1024)
     missingRef={...put('source/OriginalPcMotion/missing.dat',missing.bytes),sourceEntry:'art/missing.dat'}
+    if(dagger){
+      // Inventory AID from verified Weapon6049. Its icon provides grid dimensions.
+      const aid=0x60081080, namesEntry='art/item/item_inven.mes'
+      const names=await member(namesEntry,1024*1024)
+      const visual=resolveOriginalVisualArt(aid,{mes:new Map([[namesEntry,parseOriginalMes(names.bytes)]])})
+      const art=await member(visual.sourceEntry,1024*1024)
+      const source=(value:typeof names)=>({...put('source/OriginalPcMotion/'+path.posix.basename(value.entry),value.bytes),sourceEntry:value.entry})
+      put('rules/OriginalPcDaggerInventory.json',json({format:'openarcanum-pc-dagger-inventory-art',version:1,aid,names:source(names),art:source(art)}))
+    }
     const selected=dagger?[...clips,['vault',13,0],['daggerAttack',20,2]] as const:clips
     for(const [key,animation,weapon]of selected){
       const aid=((0x28002000&~((31<<6)|7))|animation<<6|weapon)>>>0,initial=decodeCritterArtId(aid),i=initial.normalization.missingArtIndex,

@@ -40,9 +40,10 @@ export default class AuthorityEquipment {
   readonly supported: boolean
   private get map(): AuthorityMap { return activeAuthorityMap(this.bindingMap) }
   constructor(private readonly bindingMap: AuthorityMap, private readonly ownership: InventoryOwnership,
-    private readonly progression: CharacterProgression, private readonly rules: ParsedEquipmentRules | null) {
+    private readonly progression: CharacterProgression, private readonly rules: ParsedEquipmentRules | null,
+    private readonly sourceDagger = false) {
     this.actor = ownership.actor; this.actorPrototype = this.actor.base.prototype; this.critter = this.actor.critter; this.visual = this.actor.visual
-    const optedIn = this.critter?.equipmentSupported === true
+    const optedIn = this.sourceDagger || this.critter?.equipmentSupported === true
     this.supported = rules !== null && optedIn
     if (!rules && optedIn) throw failure('EQUIPMENT_UNAVAILABLE', 'Authored equipment requires its rules catalog')
     if (!rules || !optedIn) return
@@ -64,7 +65,9 @@ export default class AuthorityEquipment {
         (definition.weapon ? item.type !== 'Weapon' : item.type !== 'Armor')) throw failure('EQUIPMENT_UNAVAILABLE', 'Equipment catalog item is absent, immovable or has an incompatible original type')
       const typed = item.entity as AuthorityEntity & { weapon?: unknown; armor?: unknown }
       this.definitions.set(definition.id, definition)
-      this.bound.set(definition.id, { record: item, entity: item.entity, item: item.entity.item, weapon: typed.weapon, armor: typed.armor, identity: componentIdentity(item.entity) })
+      // The original dagger uses the live MOB/PRO weapon validator when it is
+      // equipped and used. Keep its allocation and component identity here.
+      this.bound.set(definition.id, { record: item, entity: item.entity, item: item.entity.item, weapon: typed.weapon, armor: typed.armor, identity: this.sourceDagger ? '' : componentIdentity(item.entity) })
     }
     this.state = freeze(empty())
     this.validateCurrent()
@@ -83,7 +86,7 @@ export default class AuthorityEquipment {
     }
     if (!this.rules || this.actor.sourcePath !== this.rules.actorId || this.actor.base.type !== 'Pc' || this.actor.base.prototype !== this.actorPrototype ||
       this.actor.critter !== this.critter || this.actor.visual !== this.visual || !sameAuthorityWorld(this.bindingMap, this.actor.map) ||
-      this.map.entityManager.entities.get(this.actor.id) !== this.actor || this.critter?.equipmentSupported !== true) throw failure()
+      this.map.entityManager.entities.get(this.actor.id) !== this.actor || (!this.sourceDagger && this.critter?.equipmentSupported !== true)) throw failure()
     const current = this.visual?.getCurrent() as Record<string, unknown> | undefined | null
     if (!current || current.armor !== this.baseline!.armor || (current.variant ?? 0) !== this.baseline!.variant || current.weapon !== 'Unarmed' || current.shield !== 'None') throw failure()
     for (const [id, bound] of this.bound) {
@@ -91,7 +94,7 @@ export default class AuthorityEquipment {
       if (this.ownership.items.get(id) !== bound.record || bound.record.entity !== bound.entity || bound.entity.item !== bound.item ||
         bound.entity.map !== bound.record.initialMap || !sameAuthorityWorld(this.bindingMap, bound.entity.map) || bound.entity.sourcePath !== id || this.map.entityManager.entities.get(bound.entity.id) !== bound.entity ||
         !bound.record.movable || !this.ownership.equipmentSupported(bound.entity) || typed.weapon !== bound.weapon || typed.armor !== bound.armor ||
-        componentIdentity(bound.entity) !== bound.identity) throw failure('EQUIPMENT_UNAVAILABLE', 'Equipment content changed after binding')
+        (!this.sourceDagger && componentIdentity(bound.entity) !== bound.identity)) throw failure('EQUIPMENT_UNAVAILABLE', 'Equipment content changed after binding')
     }
   }
   private heldIds(): Set<string> {
