@@ -1,5 +1,6 @@
 import {evaluateUtility, selectUtility, AiValidationError, type UtilityEvaluation} from './Utility'
 import {compileBehaviorTree, createTreeMemory, tickBehaviorTree} from './BehaviorTree'
+import type {combatRetreatPosture} from './CombatRetreat'
 
 /** Module-authored hostility. Original faction/KOS discovery is a separate
  * policy; declaring a native actor alone never makes it an enemy. */
@@ -122,9 +123,21 @@ export function executeNativeRetaliation(facts: NativeRetaliationFacts, host: Na
 }
 /** Source focus retains ownership between its decision boundaries. An authored
  * KOS pulse must not rediscover that target or invoke WillKos while waiting. */
-export function chooseNativeCombatAction(facts: NativeCombatDecisionFacts & NativeRetaliationFacts, sourceDue: boolean, moduleDue: boolean): NativeCombatIntent | 'retaliate' {
+export interface NativeCombatRegroupFacts {
+  readonly posture: ReturnType<typeof combatRetreatPosture>
+  readonly postReachable: boolean
+  readonly ownsIdleGoal: boolean
+}
+export function chooseNativeCombatAction(facts: NativeCombatDecisionFacts & NativeRetaliationFacts, sourceDue: boolean, moduleDue: boolean,
+  regroup?: NativeCombatRegroupFacts,
+): NativeCombatIntent | 'retaliate' | 'return-to-post' {
   if (typeof sourceDue !== 'boolean' || typeof moduleDue !== 'boolean') throw new AiValidationError('Native decision cadences require explicit booleans')
   const response = chooseNativeRetaliationIntent(facts)
+  if (regroup?.posture === 'return-to-post' || regroup?.posture === 'hold-post') {
+    if (facts.nativePending || (facts.nativeActive && !regroup.ownsIdleGoal)) return 'continue-native'
+    if (moduleDue && facts.actorAvailable && regroup.posture === 'return-to-post' && regroup.postReachable) return 'return-to-post'
+    return 'wait'
+  }
   if (facts.sourceFightFocus) {
     if (response !== 'retaliate' || sourceDue) return response
     return facts.nativeActive || facts.nativePending ? 'continue-native' : 'wait'

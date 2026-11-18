@@ -4,6 +4,7 @@ import {createAuthorityRawPlanningData as planningRawCreate,readAuthorityRawPlan
   readAuthorityRawPlanningMap as planningRawMap,assertAuthorityRawPlanningData as planningRawAssert,
   disposeAuthorityRawPlanningData as planningRawDispose,type AuthorityRawPlanningData as PlanningRaw} from './AuthorityRawPlanningData'
 import Location from '../../shared/Location'
+import {combatRetreatPosture} from '../../shared/ai/CombatRetreat'
 import type AuthorityOriginalFollowerAi from './AuthorityOriginalFollowerAi'
 import type {OriginalFollowerAiTimerImage} from './AuthorityOriginalFollowerAi'
 import type Entity from '../../shared/entity/Entity'
@@ -1450,7 +1451,6 @@ export default class AuthorityAi {
     const threshold = combat?.retreatAtHealthPercent
     const healthPercent = threshold !== undefined && brain.order.kind === 'patrol' && this.registeredAgent(agent)
       ? this.combat?.healthPercent?.(brain.id) ?? null : null
-    const wounded = threshold !== undefined && healthPercent !== null && healthPercent <= threshold
     const seen = brain.lastSeen
     let mayEngage = true
     if (combat?.retaliateForGameMs !== undefined) {
@@ -1459,11 +1459,13 @@ export default class AuthorityAi {
     }
     let fighting = mayEngage && !!combat && brain.visible && seen?.targetId === combat.targetId && seen.expiresAtMs > now &&
       distance(seen.position, home) <= leash && this.combat?.available(brain.id) === true && this.combat.available(combat.targetId)
-    if (fighting && wounded) {
-      // A wounded defender can stand its ground, but a stale sighting cannot lure it away.
-      const target = distanceHome === 0 && this.perceptionTarget(agent, combat!.targetId)
-      fighting = !!target && distance(brain.location, seen!.position) === 1 && samePosition(position(target), seen!.position)
-    }
+    // A wounded defender can stand its ground, but a stale sighting cannot lure it away.
+    const reachableEnemy = fighting && distanceHome === 0 && distance(brain.location, seen!.position) === 1
+      ? this.perceptionTarget(agent, combat!.targetId) : null
+    const posture = combatRetreatPosture(healthPercent, threshold, distanceHome === 0,
+      !!reachableEnemy && samePosition(position(reachableEnemy), seen!.position))
+    const wounded = posture !== 'advance'
+    fighting &&= !wounded || posture === 'defend-post'
     return { returning: brain.selection?.intentId === 'return-to-post', distanceHome, ready: now >= brain.blockedUntilMs, wounded, fighting,
       order: brain.order.kind, leaderAvailable: leader !== null, distanceLeader: leader ? distance(brain.location, position(leader)) : Number.MAX_SAFE_INTEGER,
       investigation: !!seen && (mayEngage || seen.targetId !== combat?.targetId) && !brain.visible &&

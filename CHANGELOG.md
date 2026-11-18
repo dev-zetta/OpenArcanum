@@ -14,6 +14,10 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-18
 
+- Applied the shared wounded retreat policy to the declared imported Native
+  combat actor. Its original placement supplies the post and its existing
+  scheduler owns the return route and save/load.
+
 - Added optional retaliation windows for authored NPC combat AI. Each NPC
   remembers its own last damaging hostile hit across save and load.
 

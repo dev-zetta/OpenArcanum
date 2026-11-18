@@ -67,6 +67,24 @@ IPC, and rejects combining it with the separate Source NPC agenda/motion owner.
 No renderer request or session descriptor can select or change these policies.
 This remains a developer opt-in rather than a campaign-wide hostility setting.
 
+### Shared wounded retreat
+
+Set `nativeCombatAi.retreatAtHealthPercent` to an integer from 1 to 99 in
+the JSON authority configuration. This applies the same health threshold as
+the Combat workshop to the NPC already loaded and enrolled for Native combat.
+The server uses the actor's current resource maximum and records its initial
+tile as the post. Below or at the threshold, an idle actor away from the post
+can request an ordinary return route. A committed swing or movement finishes
+under its existing owner. If the post is blocked the actor waits. At the post
+it can defend itself against a visible adjacent opponent.
+
+The local compatibility replay used a deliberately wounded checkpoint with a
+real imported NPC. It verified that the actor finishes an outbound move,
+chooses to return, restores the active return from a checkpoint, and reaches
+the exact original post. The NPC's loaded health fields stayed intact.
+This option covers the declared Native actor. An independent body-only NPC
+still needs an attack/movement owner before it can use this combat policy.
+
 ## Decisions and execution
 
 `NativeCombatDecision.ts` exports readable, pure policy helpers through the

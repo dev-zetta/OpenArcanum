@@ -53,6 +53,18 @@ test('a faster module pulse cannot rediscover a recorded Source focus between re
  assert.equal(api.chooseNativeCombatAction({...facts,sourceFightFocus:false,targetVisible:false},true,true),'wait')
  assert.throws(()=>api.chooseNativeCombatAction(facts,1,true),/explicit booleans/)
 })
+test('a wounded Native actor waits for its current action and uses only a reachable post',()=>{
+ const facts={...ready(),sourceFightFocus:true}, returning={posture:'return-to-post',postReachable:true,ownsIdleGoal:false}
+ assert.equal(api.chooseNativeCombatAction(facts,true,true,returning),'return-to-post')
+ assert.equal(api.chooseNativeCombatAction(facts,true,false,returning),'wait')
+ assert.equal(api.chooseNativeCombatAction(facts,true,true,{...returning,postReachable:false}),'wait')
+ assert.equal(api.chooseNativeCombatAction({...facts,actorAvailable:false},true,true,returning),'wait')
+ assert.equal(api.chooseNativeCombatAction({...facts,nativeActive:true},true,true,returning),'continue-native')
+ assert.equal(api.chooseNativeCombatAction({...facts,nativePending:true},true,true,returning),'continue-native')
+ assert.equal(api.chooseNativeCombatAction({...facts,nativeActive:true},true,true,{...returning,ownsIdleGoal:true}),'return-to-post')
+ assert.equal(api.chooseNativeCombatAction(facts,true,true,{...returning,posture:'hold-post'}),'wait')
+ assert.equal(api.chooseNativeCombatAction(facts,true,true,{...returning,posture:'defend-post'}),'retaliate')
+})
 test('Source idle may yield after a retreat while the retreat run retains its movement',()=>{
  const idle={...ready(),sourceFightFocus:true,nativeActive:true,nativeCanYieldToRetaliation:true,nativeCanYieldToAttack:false}
  assert.equal(api.chooseNativeCombatAction(idle,true,false),'retaliate')
@@ -113,6 +125,18 @@ test('native AI policy is detached immutable and disabled unless explicitly decl
  const input=options(),server=api.createAuthorityServer(input);input.nativeCombatAi.sightRangeTiles=1;input.nativeCombatAi.thinkGameMs=5000
  assert.deepEqual(server.options.nativeCombatAi,{profile:'module-hostile-player-v1',sightRangeTiles:20,thinkGameMs:250});assert.equal(Object.isFrozen(server.options.nativeCombatAi),true)
  const ordinary=options();delete(ordinary as any).nativeCombatAi;assert.equal(api.createAuthorityServer(ordinary).options.nativeCombatAi,undefined)
+})
+test('Native retreat configuration accepts a percent and refuses invalid data without invoking accessors',()=>{
+ const base=options()
+ const nativeCombatAi={...base.nativeCombatAi,retreatAtHealthPercent:35}
+ const server=api.createAuthorityServer({...base,nativeCombatAi})
+ nativeCombatAi.retreatAtHealthPercent=60
+ assert.equal(server.options.nativeCombatAi.retreatAtHealthPercent,35)
+ for(const value of [0,100,35.5,'35',NaN,undefined])assert.throws(()=>api.createAuthorityServer({...base,nativeCombatAi:{...base.nativeCombatAi,retreatAtHealthPercent:value}}))
+ let called=0
+ const accessor=Object.defineProperty({...base.nativeCombatAi},'retreatAtHealthPercent',{get(){called++;return 35}})
+ assert.throws(()=>api.createAuthorityServer({...base,nativeCombatAi:accessor}))
+ assert.equal(called,0)
 })
 function scriptFixture(handler:(ctx:any)=>any){
  const off=new Map<string,boolean>(),definition={id:'owned:kos',name:'Owned WillKos',realm:'server',entryPoints:{0:handler}},objects=new Map([['pc',{id:'pc',type:'Pc',mapId:'owned',location:[1,2]}],['npc',{id:'npc',type:'Npc',mapId:'owned',location:[2,2]}]])

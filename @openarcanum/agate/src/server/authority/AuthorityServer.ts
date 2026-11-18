@@ -48,9 +48,10 @@ import AuthorityAi, { captureAuthorityAiActivity, readAuthorityAiActivity, readA
 import {readAuthorityOriginalSourceDialogueOwners} from './AuthorityOriginalSpellWorld'
 import { isAuthorityTileOpaque } from './AuthorityPerception'
 import {hasTileLineOfSight} from '../../shared/ai/LineOfSight'
-import {nativeCombatGoalCanYield,nativeCombatDecisionDue, chooseNativeCombatIntent, executeNativeCombatDecision, chooseNativeCombatAction, chooseNativeRetaliationIntent, executeNativeRetaliation, type NativeCombatDecisionFacts, type NativeRetaliationFacts} from '../../shared/ai/NativeCombatDecision'
+import {combatRetreatPosture} from '../../shared/ai/CombatRetreat'
+import {nativeCombatGoalCanYield,nativeCombatDecisionDue, executeNativeCombatDecision, chooseNativeCombatAction, executeNativeRetaliation, type NativeCombatDecisionFacts, type NativeRetaliationFacts, type NativeCombatRegroupFacts} from '../../shared/ai/NativeCombatDecision'
 import {authorityFaultReasons} from './AuthorityFault'
-import {requestAuthorityOriginalSourcePcMove,readAuthorityOriginalSourcePcMoveStatus,requestAuthorityOriginalSourceAttack, readAuthorityOriginalSourceAttackStatus, readAuthorityOriginalNativeFightFocus, requestAuthorityOriginalNativeRetaliation} from './AuthorityOriginalSpellWorld'
+import {requestAuthorityOriginalSourcePcMove,readAuthorityOriginalSourcePcMoveStatus,requestAuthorityOriginalSourceAttack, readAuthorityOriginalSourceAttackStatus, readAuthorityOriginalNativeFightFocus, requestAuthorityOriginalNativeRetaliation, requestAuthorityOriginalSourceMove} from './AuthorityOriginalSpellWorld'
 import AiDoorActions from './AiDoorActions'
 import OriginalPortalActions from './OriginalPortalActions'
 import { loadOriginalKeyContent, captureOriginalKeyItems } from './OriginalKeyContent'
@@ -415,7 +416,7 @@ const CHECKPOINT_ERRORS = {
 
 export interface AuthorityOptions { soundDirectory?:string; dataPath: string; mapId?: string; port?: number; tickMs?: number; allowPause?: boolean; ownerToken?: string; observerToken?: string; checkpointPath?: string; sessionFile?: string; scriptManifestPath?: string; initialScriptFlags?: Record<string, Record<number, 0 | 1>>; pcMotion?: {readonly profile: 'selected-source-pc16086-private-walk-v1'}; npcMotion?: {readonly profile: 'selected-source-npc17106-private-walk-run-v1'|'source-critter-motion-v1'}; npcRun?: {readonly profile:'selected-source-lukan-native-run-clock2-v1'|'selected-source-lukan-scripted-run-v1'|'source-critter-scripted-movement-v1'}; npcAgenda?:{readonly profile:'source-critter-recurring-agenda-v1'} }
 export interface AuthorityOptions { nativeCombat?:Readonly<{profile:'declared-source-native-combat-v1';actorId:string}> }
-export interface AuthorityOptions { nativeCombatAi?:Readonly<{profile:'module-hostile-player-v1';sightRangeTiles:number;thinkGameMs:number}> }
+export interface AuthorityOptions { nativeCombatAi?:Readonly<{profile:'module-hostile-player-v1';sightRangeTiles:number;thinkGameMs:number;retreatAtHealthPercent?:number}> }
 interface ResolvedOptions extends AuthorityOptions { port: number; tickMs: number; allowPause: boolean }
 interface AuthorityCore { config: { dataPath: string }; Utils: typeof Utils; getDataPath(value?: string): string; getAppPath(value?: string): string }
 type Logger = (...args: unknown[]) => void
@@ -485,7 +486,7 @@ interface CheckpointCandidate {ammunition?:PreparedAuthorityAmmoRestore;npcMotio
 interface CheckpointCandidate {originalSchematics?:PreparedScriptParticipant;writtenStarts?:PreparedOriginalWrittenStarts;expertiseEffects?:PreparedOriginalExpertiseEffects}
 interface CheckpointCandidate {blood?:PreparedBloodBirthRestore;bloodResources?:PreparedBloodBirthRestoreResources;nativePlacement?:PreparedPartyPlacement;projectiles?:PreparedProjectileBirthRestore;projectileResources?:PreparedProjectileBirthRestoreResources}
 interface NativeCombatCheckpoint {readonly image:OriginalNativeCombatCheckpoint;readonly budget:OriginalNpcPlanningBudgetImage}
-interface NativeCombatRuntime {readonly world:AuthorityOriginalSpellWorld;readonly actor:AuthorityEntity;readonly inputs:AuthorityOriginalSourceAttackInputs;readonly native:AuthorityOriginalAttackNative;readonly motion:OriginalSourceAttackMotionContent}
+interface NativeCombatRuntime {readonly world:AuthorityOriginalSpellWorld;readonly actor:AuthorityEntity;readonly inputs:AuthorityOriginalSourceAttackInputs;readonly native:AuthorityOriginalAttackNative;readonly motion:OriginalSourceAttackMotionContent;readonly home:Readonly<Position>}
 interface CheckpointCandidate { npcHealing?:PreparedAuthoritySpatialMoves; originalNpcAgenda?:PreparedAuthorityOriginalNpcAgendaRestore; townmaps?: PreparedScriptParticipant; critterTerrain: PreparedScriptParticipant; sectorScripts?: PreparedScriptParticipant; tileScripts?: PreparedScriptParticipant; groundOrder?: ReturnType<OwnedGroundOrder['prepareRestore']>; campaign?: PreparedScriptParticipant; calendar?: PreparedOriginalCalendar; registration?: ReturnType<Manager['prepareStagedEntities']>; npcBirths?: PreparedNpcBirthWorld; npcResources?: PreparedNpcBirthResources; containerBirths?: PreparedContainerBirthRestore; containerResources?: PreparedContainerBirthRestoreResources; itemBirths?: PreparedItemBirthRestore; itemResources?: PreparedItemBirthRestoreResources; sectors: AuthoritySectorPlacement; social: readonly PreparedScriptParticipant[]; conversations?: PreparedScriptParticipant; map: AuthorityMap; worldAi: PreparedWorldAiRestore; location: Location; doors: Map<string, boolean>; ownership: Transaction; gold?: ReturnType<AuthorityGold['prepareRestore']>; quests: Transaction; progression: Transaction; equipment: Transaction; combat: ReturnType<AuthorityCombat['prepareRestore']>; scripts: PreparedAuthorityRestore }
 interface PartyAiDraft { party: PartySnapshot; orders: readonly OriginalFollowerOrder[]; relocations: readonly ManagedNpcPlacement[]; rotations: readonly PreparedOriginalFollowerRotation[]; interruptions:readonly OriginalFollowerDialogueInterruption[]; interruptedIds:ReadonlySet<string>; socialPrepared:boolean; prepared?: PreparedWorldAiRestore }
 type CheckpointErrorCode = keyof typeof CHECKPOINT_ERRORS
@@ -1276,10 +1277,16 @@ export class AuthorityServer {
     if(nativeAiOption&&!Object.hasOwn(nativeAiOption,'value'))throw new Error('Native AI requires explicit module policy DATA')
     const nativeAiValue=nativeAiOption?.value
     if(nativeAiValue!==undefined){
-      if(!nativeAiValue||typeof nativeAiValue!=='object'||types.isProxy(nativeAiValue)||![Object.prototype,null].includes(Object.getPrototypeOf(nativeAiValue))||Reflect.ownKeys(nativeAiValue).length!==3)throw new Error('Native AI requires explicit module policy DATA')
+      if(!nativeAiValue||typeof nativeAiValue!=='object'||types.isProxy(nativeAiValue)||![Object.prototype,null].includes(Object.getPrototypeOf(nativeAiValue)))throw new Error('Native AI requires explicit module policy DATA')
+      const retreat=Object.getOwnPropertyDescriptor(nativeAiValue,'retreatAtHealthPercent')
+      if(Reflect.ownKeys(nativeAiValue).length!==(retreat?4:3))throw new Error('Native AI requires explicit module policy DATA')
       const profile=Object.getOwnPropertyDescriptor(nativeAiValue,'profile'),sight=Object.getOwnPropertyDescriptor(nativeAiValue,'sightRangeTiles'),think=Object.getOwnPropertyDescriptor(nativeAiValue,'thinkGameMs')
       if(!this.#nativeCombatPolicy||!profile||!sight||!think||![profile,sight,think].every(row=>Object.hasOwn(row,'value'))||profile.value!=='module-hostile-player-v1'||!Number.isSafeInteger(sight.value)||sight.value<1||sight.value>30||!Number.isSafeInteger(think.value)||think.value<100||think.value>5000)throw new Error('Native AI requires a declared Native owner, sight1..30 and think100..5000 game milliseconds')
-      this.#nativeCombatAiPolicy=Object.freeze({profile:'module-hostile-player-v1',sightRangeTiles:sight.value,thinkGameMs:think.value})
+      if (retreat && (!Object.hasOwn(retreat,'value') || !Number.isSafeInteger(retreat.value) || retreat.value < 1 || retreat.value > 99)) {
+        throw new Error('Native AI retreat threshold requires an integer percent from 1 to 99')
+      }
+      this.#nativeCombatAiPolicy=Object.freeze({profile:'module-hostile-player-v1',sightRangeTiles:sight.value,thinkGameMs:think.value,
+        ...(retreat ? {retreatAtHealthPercent:retreat.value} : {})})
     }
     this.options = { port: 0, tickMs: 50, allowPause: true, ...options, dataPath: options.dataPath,
       ...(this.#nativeCombatPolicy?{nativeCombat:this.#nativeCombatPolicy}:{}),
@@ -3982,7 +3989,7 @@ export class AuthorityServer {
     try{
       native=new AuthorityOriginalAttackNative(world,inputs);bindAuthorityOriginalSourceAttack(world,native,this);bindOriginalSourceAttackMotionContent(motion,world,inputs)
       for(const asset of this.actorAnimationAssets)if(asset.kind==='native-impact')Reflect.apply(nativeTargetRotationEnroll,world,[native,asset.content as import('./OriginalActorArtContent').OriginalNativeNpcArtContent])
-      this.#nativeCombatRuntime=Object.freeze({world,actor,inputs,native,motion})
+      this.#nativeCombatRuntime=Object.freeze({world,actor,inputs,native,motion,home:Object.freeze(position(actor))})
       const corpseToken=Object.freeze({});this.#pcCorpseConstructing=corpseToken
       try{this.#pcCorpse=new AuthorityOriginalPcCorpse(this,corpseToken)}finally{this.#pcCorpseConstructing=null}
       if(!this.calendar)throw new Error('Native running fatigue requires its actual Calendar')
@@ -4158,7 +4165,7 @@ export class AuthorityServer {
     })
   }
 
-  #nativeCombatAiFacts(draft?:ScriptTransactionDraft):NativeCombatDecisionFacts&NativeRetaliationFacts {
+  #nativeCombatAiFacts(draft?:ScriptTransactionDraft):NativeCombatDecisionFacts&NativeRetaliationFacts&{regroup:NativeCombatRegroupFacts} {
     const runtime=this.#nativeCombatRuntime,policy=this.#nativeCombatAiPolicy
     if(!runtime||runtime.world!==this.sourceSpellWorld||this.stopped||this.worldFault)throw new Error('Native AI requires its actual startup owner')
     // Authenticate the Native/World tuple before observing actors or services.
@@ -4175,9 +4182,14 @@ export class AuthorityServer {
       origin=draft?draft.stationaryObjectPose(actor.sourcePath).location:position(actor),target=draft?draft.stationaryObjectPose(player.id).location:position(player),
       withinSight=!!policy&&Math.max(Math.abs(origin[0]-target[0]),Math.abs(origin[1]-target[1]))<=policy.sightRangeTiles,
       targetVisible=actorAvailable&&targetAvailable&&withinSight&&hasTileLineOfSight(origin,target,(x,y)=>isAuthorityTileOpaque(actor.map,this.doors,x,y))
+    const atHome=origin[0]===runtime.home[0] && origin[1]===runtime.home[1]
+    const enemyInReach=targetVisible && Math.abs(origin[0]-target[0])+Math.abs(origin[1]-target[1])===1
+    const posture=combatRetreatPosture(100*actorLife.hitPoints/actorLife.maxHitPoints,policy?.retreatAtHealthPercent,atHome,enemyInReach)
+    const regroup=Object.freeze({posture,postReachable:posture==='return-to-post'&&actorAvailable&&!actor.map.isTileBlocked(...runtime.home),
+      ownsIdleGoal:status.rootGoal===2})
     return Object.freeze({clockMs:draft?draft.gameClockMs():this.scripts.clockMs,actorAvailable,targetAvailable,targetVisible,sourceFightFocus:readAuthorityOriginalNativeFightFocus(runtime.world,this,runtime.native,draft),nativeActive:status.active,nativePending:status.pending,
       nativeCanYieldToAttack:nativeCombatGoalCanYield(status.active,status.pending,status.rootGoal),
-      nativeCanYieldToRetaliation:nativeCombatGoalCanYield(status.active,status.pending,status.rootGoal)})
+      nativeCanYieldToRetaliation:nativeCombatGoalCanYield(status.active,status.pending,status.rootGoal),regroup})
   }
   #advanceNativeCombatAi(previousClockMs:number):boolean {
     const policy=this.#nativeCombatAiPolicy
@@ -4185,15 +4197,24 @@ export class AuthorityServer {
     const sourceDue=nativeCombatDecisionDue(previousClockMs,this.scripts.clockMs,250),
       moduleDue=!!policy&&nativeCombatDecisionDue(previousClockMs,this.scripts.clockMs,policy.thinkGameMs)
     if(!sourceDue&&!moduleDue)return false
-    const intent=chooseNativeCombatAction(this.#nativeCombatAiFacts(),sourceDue,moduleDue)
-    if(intent!=='retaliate'&&intent!=='attack')return false
+    const facts=this.#nativeCombatAiFacts()
+    const intent=chooseNativeCombatAction(facts,sourceDue,moduleDue,facts.regroup)
+    if(intent!=='retaliate'&&intent!=='attack'&&intent!=='return-to-post')return false
     const runtime=this.#nativeCombatRuntime!
     // An authored hostile intent still honors the original WillKos22 hook.
     // Scripts and the native request share one authoritative transaction/RNG.
     const transaction=this.scripts.engine.prepareHostDraft(draft=>{
+      const current=()=>{const state=this.#nativeCombatAiFacts(draft);return chooseNativeCombatAction(state,sourceDue,moduleDue,state.regroup)}
+      if(intent==='return-to-post'){
+        if(current()==='return-to-post'){
+          const [x,y]=runtime.home
+          requestAuthorityOriginalSourceMove(runtime.world,runtime.native,{low:y,high:x},0,draft)
+        }
+        return
+      }
       if(intent==='retaliate'){
         executeNativeRetaliation(this.#nativeCombatAiFacts(draft),{
-          stillEligible:()=>chooseNativeRetaliationIntent(this.#nativeCombatAiFacts(draft))==='retaliate',
+          stillEligible:()=>current()==='retaliate',
           requestFightingAction:()=>requestAuthorityOriginalNativeRetaliation(runtime.world,this,runtime.native,draft),
         });return
       }
@@ -4203,7 +4224,7 @@ export class AuthorityServer {
           return !binding||draft.invoke({scriptId:binding.scriptId,attachmentId:id,attachmentPoint:22,
             triggererId:this.player.id,attacheeId:runtime.actor.sourcePath,playerId:this.player.id})
         },
-        stillEligible:()=>chooseNativeCombatIntent(this.#nativeCombatAiFacts(draft))==='attack',
+        stillEligible:()=>current()==='attack',
         requestAttack:()=>requestAuthorityOriginalSourceAttack(runtime.world,runtime.native,this.player,0,draft)===1,
       })
     },{scriptId:'engine:native-combat-ai',line:0})
