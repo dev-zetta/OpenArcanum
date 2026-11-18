@@ -4758,6 +4758,31 @@ export class AuthorityServer {
     npcPlanningCheck(sourceAttackFactoryApply(npcPlanningMapGet,this.#sourceAttackTargetInitialMetadata,[target])===metadata,'Source target declaration changed')
     return metadata
   }
+  /** Read-only selected-defender tuple. Each actor keeps its genuine startup
+   * metadata; no attacker, Native slot or movement capability is borrowed. */
+  sourceDefenderInputBindings(world:AuthorityOriginalSpellWorld,target:AuthorityEntity,draft:ScriptTransactionDraft) {
+    const movementMetadata=this.#npcEquipmentMetadata
+    npcPlanningCheck(this.sourceSpellWorld===world&&!this.stopped&&!this.worldFault&&this.groundSources&&this.ownership&&this.originalSocial&&this.resources&&this.liveReferences,'actual installed Source defender Server required')
+    sourceAttackFactoryApply(healingAssertDraft,this.scripts.engine,[draft])
+    const metadata=sourceAttackFactoryApply(npcPlanningMapGet,movementMetadata,[target])??
+      sourceAttackFactoryApply(npcPlanningMapGet,this.#sourceAttackTargetInitialMetadata,[target])??
+      sourceAttackFactoryApply(npcPlanningMapGet,this.#sourceAttackInitialMetadata,[target])
+    npcPlanningCheck(metadata&&target!==this.player,'selected Source NPC has no genuine initial metadata')
+    const manager=this.world.entityManager as unknown as Manager
+    assertOriginalNpcEquipmentContent(metadata as OriginalNpcEquipmentContent,{sources:this.groundSources,manager,map:this.map,actor:target})
+    const motion=this.#npcMovementAssets.find(row=>row.actor===target)?.motion??(this.npcMotionActor===target?this.npcMotionOwner:null)
+    let motionOffset:readonly[number,number]|null=null
+    if(motion){
+      npcPlanningCheck(npcWorldMotionFor.call(world,target)===motion,'selected defender Motion owner differs')
+      // This API reads committed poses. A pending Motion transaction is an
+      // explicit refusal; its candidate word cannot be paired with old offsets.
+      npcMotionPose.call(motion)
+      motionOffset=npcMotionOffset.call(motion,target)
+      npcPlanningCheck(motionOffset,'selected defender Motion offset unavailable')
+    }
+    return npcPlanningFreeze({sources:this.groundSources,manager,map:this.map,player:this.player,scripts:this.scripts,resources:this.resources,
+      references:this.liveReferences,ownership:this.ownership,social:this.originalSocial,actor:target,metadata:metadata as OriginalNpcEquipmentContent,motion,motionOffset})
+  }
   /** Absence in the genuine startup declaration is optional. A present but
    * invalid/replaced Source record must still fail the strict reader. */
   findSourceAttackTargetMetadata(world:AuthorityOriginalSpellWorld,attacker:AuthorityEntity,target:AuthorityEntity):OriginalNpcEquipmentContent|null {
@@ -9461,9 +9486,17 @@ export class AuthorityServer {
       const playerWorld=native?.world??this.sourceSpellWorld
       if(!playerWorld||!native&&!this.#pcCombatFactory||nativePlayer!==this.player||playerWorld!==this.sourceSpellWorld||nativePlayer.map!==geometry||this.options.pcMotion?.profile!=='selected-source-pc16086-private-walk-v1')
         throw new Error('Original PC checkpoint occupancy requires its actual Source player and World')
-      const owners=readAuthorityOriginalSourcePcPlanningOwners(playerWorld,nativePlayer)
-      if(owners.map!==geometry||owners.player!==nativePlayer||owners.manager!==this.world.entityManager||npcPlanningDeref.call(owners.server)!==this)
-        throw new Error('Native PC checkpoint occupancy lost its defining physical owners')
+      if(native){
+        const owners=readAuthorityOriginalSourcePcPlanningOwners(playerWorld,nativePlayer)
+        if(owners.map!==geometry||owners.player!==nativePlayer||owners.manager!==this.world.entityManager||npcPlanningDeref.call(owners.server)!==this)
+          throw new Error('Native PC checkpoint occupancy lost its defining physical owners')
+      }else{
+        // Placement does not grant a path search. The search-only owner rejects
+        // NPC Motion worlds; the actual PC factory remains valid in those worlds.
+        const owners=readAuthorityServerPcCombatOwners(this,playerWorld),pc=(require('./AuthorityOriginalSpellWorld')as typeof import('./AuthorityOriginalSpellWorld')).readAuthorityOriginalPcCombatInputOwners(playerWorld)
+        if(owners.map!==geometry||owners.player!==nativePlayer||owners.manager!==this.world.entityManager||pc.player!==nativePlayer||pc.resources!==owners.resources||pc.motion!==this.pcMotionOwner)
+          throw new Error('Source PC checkpoint occupancy lost its defining physical owners')
+      }
     }
     if(nativeActor&&(this.#nativeCombatRuntime?.actor!==nativeActor||nativeActor.sourcePath!==exceptId||nativeActor.map!==geometry||
       candidateNpcs.get(exceptId!)?.[0]!==x||candidateNpcs.get(exceptId!)?.[1]!==y))throw new Error('Native checkpoint occupancy requires the actual saved Source mover')
@@ -10871,6 +10904,7 @@ export function readAuthorityOriginalNpcScriptMovementRoot(server:AuthorityServe
 export function resolveAuthorityOriginalNpcScriptMovementOwners(server:AuthorityServer,root:AuthorityOriginalNpcScriptMovementRoot,targetId:string):AuthorityOriginalNpcScriptMovementOwners|null {return npcMovementScriptApply(npcMovementScriptResolve,server,[root,targetId]) as AuthorityOriginalNpcScriptMovementOwners|null}
 
 const sourceAttackInitialMetadataRead=AuthorityServer.prototype.readSourceAttackInitialMetadata
+const sourceDefenderInputBindingsRead=AuthorityServer.prototype.sourceDefenderInputBindings
 const sourceAttackTargetMetadataRead=AuthorityServer.prototype.readSourceAttackTargetMetadata
 const sourceAttackTargetMetadataFind=AuthorityServer.prototype.findSourceAttackTargetMetadata
 const nativeTargetRecoveryBindingsRead=AuthorityServer.prototype.readNativeTargetRecoveryBindings
@@ -11055,3 +11089,5 @@ export function readAuthorityServerPcUnconsciousResourceRestore(server:Authority
 const followerAiOwnerRead=AuthorityServer.prototype.readOriginalFollowerAiOwner
 const followerDialoguePrepare=AuthorityAi.prototype.prepareOriginalFollowerDialogueInterruption
 export function readAuthorityOriginalFollowerAiOwner(server:AuthorityServer):AuthorityOriginalFollowerAi|null {return Reflect.apply(followerAiOwnerRead,server,[])}
+
+export function readAuthorityServerSourceDefenderInputBindings(server:AuthorityServer,world:AuthorityOriginalSpellWorld,target:AuthorityEntity,draft:ScriptTransactionDraft):ReturnType<AuthorityServer['sourceDefenderInputBindings']>{return Reflect.apply(sourceDefenderInputBindingsRead,server,[world,target,draft])}

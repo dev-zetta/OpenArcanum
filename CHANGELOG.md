@@ -14,6 +14,13 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-18
 
+- Add an independent, call-scoped Source defender reader for current resources,
+  flags, artwork, position and canonical worn items. Player strike field reads
+  use it without borrowing an NPC attacker's input runtime. Real-data checks
+  cover Sogg and two other NPCs, scope expiry, fault rollback and Native read
+  parity. Correct PC checkpoint placement ownership in worlds with Source NPC
+  Motion. General independent attack execution and damage remain unfinished.
+
 - Share immutable numeric object-field lookup between format readers and the
   attack input service. Preserve original IDs, storage types, inheritance and
   schema gaps without borrowing NPC gameplay state. This is preparation for

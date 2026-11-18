@@ -1,5 +1,55 @@
 # Original player combat commands
 
+## Independent Source defender reads (2026-11-18)
+
+`withAuthoritySourceDefenderInputs` opens a synchronous read scope for a selected
+Source NPC through the installed World and Server. The NPC must have genuine
+startup metadata from an existing Source attack or movement declaration, plus
+its own admitted Resource allocation. A matching prototype number alone is
+insufficient. The scope authenticates current allocation and runtime-reference
+identity, canonical held order and original item metadata. Its ports expire
+after the callback, including failures, and retain no world after revocation.
+
+The reader supplies current resources, Off/object flags, critter/spell flags,
+NPC flags, position, offsets, worn items and the controlled PC's flags. Source
+Motion owners supply committed offsets and reject reads during a pending Motion
+transaction. Registered
+animation owners supply current artwork. An unregistered NPC can expose only
+its unchanged physical Source art word; this creates no animation binding or
+writer. Numeric Source arrays retain their original IDs and base values; they
+are not a replacement for effective stat/skill services. Experience reads require
+an actual world experience ledger. Missing owners and changed immutable item
+fields fault instead of supplying prototype defaults for mutable state.
+
+Pure field reads in the existing player strike now use this defender service.
+The Native read scope is retained only where physical facing, knockdown, stun
+or interruption callbacks still require its genuine execution claims. General
+independent attack requests, selected-target strike/damage ownership and NPC
+reactions are unfinished. This delivery does not advertise additional attackable
+opponents or claim a responsive gameplay loop.
+
+An opt-in original-data check covers Sogg17256, human17106 and half-ogre17262
+without a Native combat runtime, including actual worn Armor items,
+canonical resources, race and AI packet identity. Invalid field/storage/type
+and slot/index reads, asynchronous consumers and caught errors poison the
+transaction and preserve every checkpoint section. Scope expiry also holds
+after teardown. A separate real Native defender check compares 16 fields,
+race and PC flags against the old input service. Both checks cover same-host
+checkpoint restoration. Original assets stay private and unchanged; the focused
+fixture excludes unrelated compatibility heartbeats1330/1338. These are headless
+correctness checks, not visual, campaign, performance or fresh-host acceptance.
+
+The Source NPC Motion roster also exercises the reader through genuine Motion
+owners. Its paused checkpoint initially exposed an unrelated placement join
+that incorrectly required the search-only PC planning profile. Source PC
+placement now validates the PC's own combat factory and World motion owner;
+NPC collision and foreign-player rejection remain strict. This does not enable
+PC route planning alongside NPC Motion or accept pending Motion pose reads.
+The private Motion fixture uses current version8 PC artwork; its original NPC
+assets are retained. Earlier Walk/Run-only artwork is not qualified by this check.
+
+## Existing declared combat profile
+
 The declared Source Native profile now connects ordinary **Attack** and
 **Cancel attack** controls to the original player scheduler. This is a bounded
 original-data engine slice; broader combat and campaign coverage remain open.

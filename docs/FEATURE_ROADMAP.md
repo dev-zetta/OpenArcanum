@@ -1,5 +1,11 @@
 # Feature and implementation roadmap
 
+[Selected Source defender reads](ORIGINAL_PLAYER_COMBAT.md#independent-source-defender-reads-2026-11-18)
+now use the actual opponent's metadata, Resource and Inventory owners independently
+of a declared NPC attacker. Three real Source NPCs and the existing Native
+defender cover current-state reads, rollback and scope expiry. Independent attack
+requests, strike execution, damage and reaction ownership remain the next work.
+
 [Standalone Source combat running and fatigue](ORIGINAL_PC_EXHAUSTION.md#standalone-source-running-and-fatigue-2026-11-18)
 now execute Run4, the actual five-crossing debit, exhaustion, FallDown and
 GetUp through player-owned services. Script healing, original timer recovery,

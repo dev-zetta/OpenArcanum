@@ -793,6 +793,13 @@ export default class AuthorityOriginalCurrentAid {
       'PC current AID candidate was superseded')
     return actor===o.player&&this.#pcState?work?.after.word??this.#pcState.word:binding.raw
   }
+  /** Optional read of an already registered word owner. Absence grants no
+   * binding or writer and must not be turned into a fabricated current AID. */
+  peekRegisteredCurrentAid(actor:AuthorityEntity,draft?:ScriptTransactionDraft):number|null {
+    this.#scope()
+    if(!npcMotionGet.call(this.#attackNatives,actor)&&!this.#actorAnimations.has(actor)&&!npcMotionGet.call(this.#npcMotions,actor)&&!this.#bindings.some(row=>row.actor===actor))return null
+    return Reflect.apply(currentAidPeek,this,[actor,draft])
+  }
   #reviewPcLights():void {
     const o=this.#scope(),pc=o.pcCurrentAid;check(pc&&this.#pcState,'PC current AID writer is not enabled')
     selectedLights.call(pc.lights,o.content,o.manager,pc.maps,o.player,o.scripts,[o.player])
@@ -1532,6 +1539,10 @@ export function readAuthorityOriginalCurrentAidPresentation(owner:AuthorityOrigi
 }
 
 const currentAidPeek=AuthorityOriginalCurrentAid.prototype.peekCurrentAid
+const registeredCurrentAidPeek=AuthorityOriginalCurrentAid.prototype.peekRegisteredCurrentAid
+export function peekAuthorityOriginalRegisteredCurrentAid(owner:AuthorityOriginalCurrentAid,actor:AuthorityEntity,draft?:ScriptTransactionDraft):number|null {
+  return Reflect.apply(registeredCurrentAidPeek,owner,[actor,draft])
+}
 /** Final pure consistency fence, not a replacement for full actor admission. */
 export function peekAuthorityOriginalCurrentAid(owner:AuthorityOriginalCurrentAid,actor:AuthorityEntity,draft?:ScriptTransactionDraft):number {
   return currentAidPeek.call(owner,actor,draft)

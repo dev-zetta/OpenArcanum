@@ -1,4 +1,5 @@
 import {peekAuthorityOriginalSourcePcFatigueAid} from './AuthorityOriginalCurrentAid'
+import {withAuthoritySourceDefenderInputs,type AuthoritySourceDefenderReadScope} from './AuthoritySourceDefenderInputs'
 import {readOriginalSourcePcTurns,assertOriginalSourcePcTurnsScheduler,type OriginalSourcePcTurnCheckpoint} from './OriginalSourcePcTurnCheckpoint'
 import type {OriginalDirection} from '../../shared/ai/OriginalLocomotion'
 import type AuthorityOriginalFollowerAi from './AuthorityOriginalFollowerAi'
@@ -1305,6 +1306,25 @@ export default class AuthorityOriginalSpellWorld {
   sourceAttackInputOwners():Readonly<Pick<AuthorityOriginalSpellWorldOptions,'manager'|'map'|'player'|'scripts'|'resources'|'references'|'ownership'|'catalog'>> {
     const {options:o}=this.#scope()
     return animationFreeze({manager:o.manager,map:o.map,player:o.player,scripts:o.scripts,resources:o.resources,references:o.references,ownership:o.ownership,catalog:o.catalog})
+  }
+  sourceDefenderInputBindings(server:AuthorityServer,target:AuthorityEntity,draft:ScriptTransactionDraft) {
+    const {options:o,owned}=this.#scope()
+    check(!this.#restore&&!this.#animationRestore&&!this.#nativeAttackRestore&&!this.#transitioning,'Source restore reserves defender reads')
+    animationApply(animationAssertDraft,o.scripts.engine,[draft])
+    const b=(require('./AuthorityServer')as typeof import('./AuthorityServer')).readAuthorityServerSourceDefenderInputBindings(server,this,target,draft)
+    for(const key of ['manager','map','player','scripts','resources','references','ownership','social']as const)check(b[key]===o[key],'Source defender World owner differs: '+key)
+    return animationFreeze({...b,catalog:o.catalog,currentAid:owned.aid})
+  }
+  sourceDefenderExperience(server:AuthorityServer,target:AuthorityEntity,draft:ScriptTransactionDraft):number {
+    animationApply(sourceDefenderBindingsRead,this,[server,target,draft])
+    const work=this.#animationWork,state=work?.draft.deref()===draft&&['preparing','sealed'].includes(work.phase)?work.npcExperienceAfter:this.#npcExperience
+    // Actors without a genuine experience ledger remain unsupported. An
+    // immutable prototype pool is not a substitute for current experience.
+    return readOriginalNpcExperienceActor(state,target.sourcePath).experiencePool
+  }
+  sourceDefenderScreenOffset(server:AuthorityServer,target:AuthorityEntity,draft:ScriptTransactionDraft):readonly[number,number]|null {
+    const b=animationApply(sourceDefenderBindingsRead,this,[server,target,draft])as ReturnType<AuthorityOriginalSpellWorld['sourceDefenderInputBindings']>
+    return b.motionOffset??this.#actorAnimation?.readPose(target,draft)?.screenOffset??null
   }
   /** Genuine identity tuple for independent Source dialogue inputs. Detached
    * metadata grants no Native role, admission verdict or actor writer. */
@@ -4764,11 +4784,16 @@ export default class AuthorityOriginalSpellWorld {
         try{return query(read)}finally{metadataRead=undefined}
       },target)
     }
-    // These are read ports, not a replacement Source actor/target scope.
-    // Each independent read closes before an external action can start.
-    const read:Pick<AuthorityOriginalSourceAttackReadScope,'intField'|'intArrayField'|'location'|'targetWorn'|'controlledPcFlags'>={
-      intField:(who,key)=>withMetadata(r=>r.intField(who,key)),intArrayField:(who,key,index)=>withMetadata(r=>r.intArrayField(who,key,index)),
-      location:who=>withMetadata(r=>r.location(who)),targetWorn:slot=>withMetadata(r=>r.targetWorn(slot)),controlledPcFlags:()=>withMetadata(r=>r.controlledPcFlags()),
+    // Pure defender reads no longer borrow the NPC attacker's input scope.
+    // Physical callbacks above retain their existing genuine Native claims.
+    const defenderServer=pair!.server.deref();check(defenderServer,'actual defender Server retired')
+    const defenderRead=<T>(query:(read:Pick<AuthoritySourceDefenderReadScope,'intField'|'intArrayField'|'location'|'targetWorn'|'controlledPcFlags'>)=>T):T=>{
+      live();if(metadataRead)return query(metadataRead)
+      return withAuthoritySourceDefenderInputs(this,defenderServer,target,draft,query)
+    }
+    const read:Pick<AuthoritySourceDefenderReadScope,'intField'|'intArrayField'|'location'|'targetWorn'|'controlledPcFlags'>={
+      intField:(who,key)=>defenderRead(r=>r.intField(who,key)),intArrayField:(who,key,index)=>defenderRead(r=>r.intArrayField(who,key,index)),
+      location:who=>defenderRead(r=>r.location(who)),targetWorn:slot=>defenderRead(r=>r.targetWorn(slot)),controlledPcFlags:()=>defenderRead(r=>r.controlledPcFlags()),
     }
     {
       const witnessPins=new Map<AuthorityEntity,{pin:NpcRegistrationCapturePin;open:boolean}>(),witnessPin=(who:AuthorityEntity)=>{
@@ -14915,3 +14940,10 @@ export function prepareAuthoritySourceDialogueSpeechFacing(world:AuthorityOrigin
 const pcRotationPlanning=AuthorityOriginalSpellWorld.prototype.assertPcRotationPlanning,pcLocationSceneryPolicy=AuthorityOriginalSpellWorld.prototype.assertPcLocationSceneryGoalPolicy
 export function assertAuthorityOriginalPcRotationPlanning(world:AuthorityOriginalSpellWorld,...args:Parameters<AuthorityOriginalSpellWorld['assertPcRotationPlanning']>):void{animationApply(pcRotationPlanning,world,args)}
 export function assertAuthorityOriginalPcLocationSceneryGoalPolicy(world:AuthorityOriginalSpellWorld,server:AuthorityServer):void{animationApply(pcLocationSceneryPolicy,world,[server])}
+
+const sourceDefenderBindingsRead=AuthorityOriginalSpellWorld.prototype.sourceDefenderInputBindings,
+ sourceDefenderExperienceRead=AuthorityOriginalSpellWorld.prototype.sourceDefenderExperience,
+ sourceDefenderOffsetRead=AuthorityOriginalSpellWorld.prototype.sourceDefenderScreenOffset
+export function readAuthorityOriginalSourceDefenderInputBindings(world:AuthorityOriginalSpellWorld,server:AuthorityServer,target:AuthorityEntity,draft:ScriptTransactionDraft):ReturnType<AuthorityOriginalSpellWorld['sourceDefenderInputBindings']>{return animationApply(sourceDefenderBindingsRead,world,[server,target,draft])}
+export function readAuthorityOriginalSourceDefenderExperience(world:AuthorityOriginalSpellWorld,server:AuthorityServer,target:AuthorityEntity,draft:ScriptTransactionDraft):number{return animationApply(sourceDefenderExperienceRead,world,[server,target,draft])}
+export function readAuthorityOriginalSourceDefenderScreenOffset(world:AuthorityOriginalSpellWorld,server:AuthorityServer,target:AuthorityEntity,draft:ScriptTransactionDraft):readonly[number,number]|null{return animationApply(sourceDefenderOffsetRead,world,[server,target,draft])}
