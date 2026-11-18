@@ -14,6 +14,13 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-18
 
+- Handle duplicate and replacement fresh PC Attack18 requests through actual
+  common root operands and reverse cleanup, retaining the old allocation on
+  duplicate refusal or transaction rollback. Recover4364D0 with Ghidra as a
+  same-tile crowd resolver, preserving native ordering and legacy branches.
+  Rules210; general independent strike/damage/reactions remain in progress.
+  Retain a slow-strike CPU profile; no performance improvement is claimed.
+
 - Move PC attack request and strike/cleanup physical services onto the actual
   PC combat factory. Construct and reverse-clean fresh requests against three
   independent Source NPCs without a Native peer, including a Source NPC Motion

@@ -1,5 +1,12 @@
 # Feature and implementation roadmap
 
+[Duplicate and replacement PC requests](ORIGINAL_PLAYER_COMBAT.md#duplicate-and-replacement-attack-requests-2026-11-18)
+now preserve a queued attack on native duplicate refusal and replace a fresh
+queued target through genuine interruption and reverse cleanup. Ghidra confirms
+that the failure helper resolves same-tile crowding rather than clearing goals.
+The paused Source replay checks replacement rollback; general selected-target
+strike/damage/reactions and active approach replacement remain open.
+
 [Independent PC attack requests and reverse cleanup](ORIGINAL_PLAYER_COMBAT.md#independent-pc-attack-request-and-reverse-cleanup-2026-11-18)
 now use PC-owned services and retain the actual selected NPC Reference. Paused
 original-data checks cover three NPCs without a Native peer, including a Source

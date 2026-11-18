@@ -1,5 +1,40 @@
 # Original player combat commands
 
+## Duplicate and replacement attack requests (2026-11-18)
+
+A second fresh PC Attack18 request now reads the actual existing root operands
+through original44E6F0/44E710. A duplicate returns0 and preserves its common
+allocation, notifications and target. A different target follows the original
+priority3 interruption path, reverse-cleans the earlier request, then captures
+and registers exactly one replacement. Rolling that transaction back restores
+the original request and its allocation.
+
+A fresh Ghidra export resolves an important naming error:4364D0, previously
+called `clearActorGoal` in the host interface, negotiates **same-tile crowding**.
+It does not clear the actor's animation goal. Its587 exported bytes match the
+protected original executable. The independent numeric kernel preserves two
+live dead/header12 eligibility passes, signed-high/unsigned-low handle ordering,
+non-NPC representative preference, reversed temporary-list order, and the
+legacy multiplayer branch that skips the newest non-NPC list entry. The legacy
+port name is retained with its meaning corrected in the interface comment.
+
+The PC adapter queries genuine Ground/References and its current common goals.
+Its supported same-tile list contains the actual PC; reaching another critter
+still requires that critter's state and movement services. No foreign actor
+values or movement are fabricated. The expanded paused original-data replay
+checks duplicates, replacements, replacement rollback and cancellation for three
+Source NPC targets, also with Source NPC Motion owners and no NPC attack
+factory. General selected-target strike/damage/reaction execution and active
+standalone attack saves remain unfinished. Rules210; World90, Native25 and
+protocol49 remain unchanged.
+
+A retained CPU profile also localizes the slow declared Native strike replay:
+127.6 seconds of samples include14.3 seconds of raw-planning assertion self time
+and20.2 seconds inclusively in next-tile interruption. This is one correctness
+replay, including setup, commands and restoration, with profiler overhead. No
+validation was removed and no speedup, rendered FPS or responsiveness acceptance
+is claimed.
+
 ## Independent PC attack request and reverse cleanup (2026-11-18)
 
 The PC now constructs original434B00 Attack18 requests against independently
@@ -30,7 +65,7 @@ with an unfinished standalone attack still rejects explicitly.
 Rules advance to209; World90, Native25 and protocol49 are unchanged. Existing
 Native strike/damage and warm/fresh replay coverage must continue to pass after
 this ownership change. Independent selected-target strike/damage/reaction
-execution, duplicate/replacement requests, equipment, active standalone attack
+execution, active approach replacement, equipment, active standalone attack
 saves and public general-target combat remain open.
 
 ## Command strike replay with active original heartbeats (2026-11-18)

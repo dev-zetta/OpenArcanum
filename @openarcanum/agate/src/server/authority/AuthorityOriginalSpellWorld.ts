@@ -1,3 +1,4 @@
+import {resolveOriginalActorCrowding} from '../combat/OriginalActorCrowding'
 import {peekAuthorityOriginalSourcePcFatigueAid} from './AuthorityOriginalCurrentAid'
 import {withAuthoritySourceDefenderInputs,type AuthoritySourceDefenderReadScope} from './AuthoritySourceDefenderInputs'
 import {readOriginalSourcePcTurns,assertOriginalSourcePcTurnsScheduler,type OriginalSourcePcTurnCheckpoint} from './OriginalSourcePcTurnCheckpoint'
@@ -253,7 +254,7 @@ import type {OriginalNpcEquipmentContent} from './OriginalNpcEquipmentContent'
 import {captureAuthorityAiActivity,readAuthorityAiActivity} from './AuthorityAi'
 import {requestOriginalQueuedTurn,type OriginalQueuedTurnRequestResult,type OriginalRunNativePoint} from './OriginalQueuedRun'
 import {requestOriginalTurn} from './OriginalTurnRequest'
-import {readOriginalActorGoalPriority,findOriginalActorGoalSlot,findOriginalActorCompatibleGoal,findOriginalActorHeader8ZeroGoal,interruptOriginalActorGoalSlots,interruptOriginalActorGoalsOfType,decideOriginalActorGoalInterrupt,type OriginalActorGoalHeader,type OriginalActorGoalSlot} from './OriginalActorGoalSlots'
+import {type OriginalActorGoalHandle,readOriginalActorGoalPriority,findOriginalActorGoalSlot,findOriginalActorCompatibleGoal,findOriginalActorHeader8ZeroGoal,interruptOriginalActorGoalSlots,interruptOriginalActorGoalsOfType,decideOriginalActorGoalInterrupt,type OriginalActorGoalHeader,type OriginalActorGoalSlot} from './OriginalActorGoalSlots'
 import {findOriginalActorDuplicateGoal,findOriginalActorHeader12ZeroGoal} from './OriginalActorGoalRequestQueries'
 import type Entity from '../../shared/entity/Entity'
 import type {OwnershipTerrainFlags} from './InventoryOwnership'
@@ -4218,19 +4219,38 @@ export default class AuthorityOriginalSpellWorld {
       try {
         const services=(require('./AuthorityServer') as typeof import('./AuthorityServer')).readAuthorityServerPcAttackRequestServices(server,this,parent,draft)
         let data:OriginalInitializedActorGoalData|null=null,record:object|null=null,last:PcActionCell|null=null
+        const requestCrowding=(id:string|null)=>{
+          same(id);services.review()
+          const revision=animationApply(impactGroundRevision,services.ground,[]) as number,location=readOriginalSpellActorState(o.resources,parent,draft).location
+          check(location.low===parent.base.location.y&&location.high===parent.base.location.x,'PC crowd Source/physical LOCATION differs')
+          const rows=animationApply(pcAttackRequestGroundRows,services.ground,[{mapId:o.map.id,location:[location.high,location.low]},0x18000,3]) as ReturnType<AuthoritySourceGroundOrder['queryLoadedRows']>,
+            actual=(h:OriginalActorGoalHandle)=>{live();check(animationApply(animationReferenceResolve,o.references,[h])?.entity===parent,'PC crowding requires the selected critter own state/movement services')},
+            header12=()=>{const q=this.#pcGoalSlots(w,draft),metadata=q.headers.map(({goal})=>({goal,header12:goal===31?ORIGINAL_DEATH_RUN_TABLE.header[3]!:goal===45?ORIGINAL_DAMAGE_ANIMATION_GOAL_TABLE.header[3]!:goal===57?ORIGINAL_STUN_RUN_TABLE.header[3]!:readOriginalAttackGoalTable(goal as OriginalAttackGoalId).header[3]!}));return Number(findOriginalActorHeader12ZeroGoal(q.slots,self,metadata)!==null)}
+          resolveOriginalActorCrowding(self,{guard:body=>draft.guard(body),sameTileCritters:()=>rows.map(row=>row.handle),
+            isDead:h=>{actual(h);return Number(originalCritterIsDead(readAuthorityResourceActor(o.resources,parent,draft).hitPoints))},
+            hasHeader12ZeroGoal:h=>{actual(h);return header12()},objectType:h=>{actual(h);return readOriginalSpellActorState(o.resources,parent,draft).type},
+            legacyNetworkFlags:()=>{live();return this.#attackRangedEnvironment.multiplayerFlags},pleaseMove:missing('same-tile crowd movement'),assertionFailed:missing('crowd assertion')})
+          check(animationApply(impactGroundRevision,services.ground,[])===revision,'PC crowd Ground revision changed');services.review();live()
+        }
         const actual=(value:object)=>{live();check(record===value&&data,'actual initialized PC18 request record required');return data},
           field=(id:string|null,key:number)=>{same(id);const source=this.sourceActorWords(o.resources,parent,draft);if(key===0x14)return source.spellFlags;if(key===0xdb)return source.critterFlags2;if(key===0x14f)return readOriginalSpellActorState(o.resources,parent,draft).type;return missing('field '+key)()},
           preparation=prepareOriginalAttackGoalRequest({guard:body=>draft.guard(body),equippedWeapon:(id,slot)=>{same(id);check(slot===1004&&inputs.weaponId===null,'actual unworn PC weapon query required');return null},intField:field,
             attackCost:(id,_target)=>{same(id);return inputs.actionCost},canStart:(id,cost)=>{same(id);check(cost===inputs.actionCost&&o.realtime===true&&!this.#attackActionAccounting.active,'actual realtime PC cost admission required');return inputs.canAct},
             prepareGoal:(id,goal)=>{same(id);check(goal===18&&!data&&!record,'actual one PC18 constructor required');data=this.#preparePcActionGoal(w,parent,18,draft);record=data?animationFreeze({}):null;return record},
             setGoalTarget:(value,id)=>{actual(value);check(id===(target?.sourcePath??null),'actual prepared PC victim required');data=patchOriginalAttackGoalTarget(data!,to)},
-            goalConflicts:(id,value)=>{same(id);const d=actual(value),view=this.#pcActionGoalSlots(undefined,w.plan.cells(),w.damageAfter,w.fidgetsAfter);check(view,'PC duplicate query reached another primary action');const header=readOriginalAttackGoalTable(18).header;return findOriginalActorDuplicateGoal(view.slots,self,d,[header[5]!,header[6]!,header[7]!],missing('unexpected root operands'))?1:0},
+            goalConflicts:(id,value)=>{same(id);const d=actual(value),primary=w.pcActionsAfter.find(row=>row.kind==='attack'),view=this.#pcActionGoalSlots(primary,w.plan.cells(),w.damageAfter,w.fidgetsAfter);check(view,'PC duplicate query reached another primary action');const header=readOriginalAttackGoalTable(18).header
+              return Number(findOriginalActorDuplicateGoal(view.slots,self,d,[header[5]!,header[6]!,header[7]!],(slot,index)=>{
+                live();const row=w.pcActionsAfter.find(row=>row.common.slot===slot.slot);check(row&&row===primary&&row.kind==='attack'&&index>=0&&index<6,'actual retained PC attack root operand required');this.#assertPcAction(row,w.plan.cells())
+                const frame=row.state.frames[0];check(frame,'actual PC attack root frame required')
+                if(index<5)return[frame.self,frame.target,frame.block,frame.scratch,frame.parent][index]??animationFreeze({low:0,high:0})
+                const at=frame.targetTile??{low:row.data.knownWords[12]!,high:row.data.knownWords[13]!};return animationFreeze({...at})
+              })!==null)},
             moveBlocker:id=>{same(id);services.review();const revision=animationApply(impactGroundRevision,services.ground,[]) as number,location=parent.base.location,
                 rows=animationApply(pcAttackRequestGroundRows,services.ground,[{mapId:o.map.id,location:[location.x,location.y]},0x18000,3]) as ReturnType<AuthoritySourceGroundOrder['queryLoadedRows']>
               let living=0
               for(const row of rows){const r=animationApply(animationReferenceResolve,o.references,[row.handle]);check(r?.entity===parent,'PC same-tile blocker requires its defining critter owner');if(!originalCritterIsDead(readAuthorityResourceActor(o.resources,parent,draft).hitPoints))living++}
               check(living<=1&&animationApply(impactGroundRevision,services.ground,[])===revision,'PC blocker needs complete multi-critter negotiation');services.review();live();return animationFreeze({nativeReturn:0,sourceId:parent.sourcePath,blockerId:null})},
-            checkRemove:missing('throwing removal'),remove:missing('throwing removal'),throwGoal:missing('throwing request'),location:missing('throwing target'),pleaseMove:missing('same-tile move negotiation'),clearActorGoal:missing('request failure cleanup'),assertionFailed:missing('request assertion')},parent.sourcePath,target?.sourcePath??null,sound)
+            checkRemove:missing('throwing removal'),remove:missing('throwing removal'),throwGoal:missing('throwing request'),location:missing('throwing target'),pleaseMove:missing('same-tile move negotiation'),clearActorGoal:requestCrowding,assertionFailed:missing('request assertion')},parent.sourcePath,target?.sourcePath??null,sound)
         if(preparation.kind==='completed')return preparation.value
         live();const interrupted=this.#arbitratePcAction(w,parent,3,0,0,draft)
         return completeOriginalAttackGoalRequest({guard:body=>draft.guard(body),intField:field,
@@ -4238,7 +4258,7 @@ export default class AuthorityOriginalSpellWorld {
           addGoal:value=>{const d=actual(value);last=this.#registerPcAction(w,parent,d,draft);return last?1:0},
           alwaysRun:id=>{same(id);check(this.sourceCombatState(draft).nativeLocalPc===null,'actual headless PC request policy required');return this.#pcActionPolicy.alwaysRun?1:0},
           enableLastGoalRunning:()=>{live();check(last&&w.pcActionsAfter.at(-1)===last,'actual last-added PC attack required');const after=animationFreeze({...last,state:readOriginalAttackGoalState({...last.state,flags:(last.state.flags|0x40)>>>0})});w.pcActionsAfter=animationFreeze(w.pcActionsAfter.map(row=>row===last?after:row));last=after},
-          multiplayerFlags:missing('NPC run policy'),fatigueCurrent:missing('NPC run policy'),clearActorGoal:missing('request failure cleanup')},preparation,interrupted)
+          multiplayerFlags:missing('NPC run policy'),fatigueCurrent:missing('NPC run policy'),clearActorGoal:requestCrowding},preparation,interrupted)
       }finally{this.#pcAttackRequestInvocation=null}
     })}finally{this.#pcAttackRequestReservation=null;this.#pcAttackRequestInvocation=null}
   }

@@ -71,7 +71,8 @@ export interface OriginalAttackCallbacksHost {
   canInterrupt(actor:OriginalCombatObjectId,priority:3,arg3:0,arg4:0):number //424070
   setGoalSound(goal:OriginalAttackGoalRecord,sound:number):void //goal+98h
   addGoal(goal:OriginalAttackGoalRecord):number //44D520, writes actual published slot triple
-  clearActorGoal(actor:OriginalCombatObjectId):void //4364D0
+  /** Legacy port name:4364D0 resolves same-tile crowding; it does not clear a goal. */
+  clearActorGoal(actor:OriginalCombatObjectId):void
   multiplayerFlags():number
   fatigueCurrent(actor:OriginalCombatObjectId):number //45D700
   alwaysRun(actor:OriginalCombatObjectId):number //4304C0

@@ -37,6 +37,16 @@ test('PC attack requests and reverse cleanup own selected Source NPCs without a 
    });pending.rollback();pending=null;assert.deepEqual(snapshot(),before);assert.equal(rows().length,0)
    commit(prepare(draft=>{assert.equal(api.requestAuthorityOriginalSourcePcAttack(world,pc,actor,-1,draft),1)}));await job()
    const queued=rows();assert.equal(queued.length,1);assert.equal(queued[0].state.frames[0].target.low,selected.target.low);assert.equal(queued[0].state.frames[0].target.high,selected.target.high)
+   // A duplicate is a native false return, preserving the original payload;
+   // 4364D0 checks same-tile crowding rather than clearing the queued attack.
+   commit(prepare(draft=>{assert.equal(api.requestAuthorityOriginalSourcePcAttack(world,pc,actor,-1,draft),0)}));await job()
+   assert.equal(rows().length,1);assert.equal(rows()[0].slot,queued[0].slot);assert.equal(rows()[0].allocationSerial,queued[0].allocationSerial)
+   const replacement=actors.find(other=>other!==actor)!
+   pending=prepare(draft=>{assert.equal(api.requestAuthorityOriginalSourcePcAttack(world,pc,replacement,-1,draft),1)});pending.rollback();pending=null
+   assert.equal(rows().length,1);assert.equal(rows()[0].allocationSerial,queued[0].allocationSerial)
+   commit(prepare(draft=>{assert.equal(api.requestAuthorityOriginalSourcePcAttack(world,pc,replacement,-1,draft),1)}));await job()
+   const replaced=rows();assert.equal(replaced.length,1);assert.ok(replaced[0].allocationSerial>queued[0].allocationSerial)
+   assert.notDeepEqual(replaced[0].state.frames[0].target,selected.target)
    // An unfinished Source attack must reject checkpoint capture, rather than
    // silently omit the new common payload from a stationary-only save.
    assert.throws(()=>server.createCheckpoint())
@@ -45,7 +55,7 @@ test('PC attack requests and reverse cleanup own selected Source NPCs without a 
    commit(prepare(draft=>{assert.equal(api.cancelAuthorityOriginalSourcePcAttack(world,pc,draft),1)}));await job()
    assert.equal(rows().length,0);assert.deepEqual(world.pcMotion.sourcePose().screenOffset,[0,0])
    assert.deepEqual(api.readAuthorityResourceActor(server.resources,actor),vitals);assert.equal(server.progression.checkpointState().experiencePoints,xp)
-   report.actors.push({id:actor.sourcePath,prototype:actor.base.prototype,target:selected.target,requestRollback:true,cancelRollback:true,cancelled:true,damage:0})
+   report.actors.push({id:actor.sourcePath,prototype:actor.base.prototype,target:selected.target,requestRollback:true,duplicatePreserved:true,replacementRollback:true,replaced:true,cancelRollback:true,cancelled:true,damage:0})
   }
   commit(prepare(draft=>{assert.equal(api.cancelAuthorityOriginalSourcePcAttack(world,pc,draft),0)}));await job()
   const beforeFault=snapshot()
