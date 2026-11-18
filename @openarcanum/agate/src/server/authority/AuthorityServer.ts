@@ -126,6 +126,7 @@ import AuthorityOriginalNpcAi from './AuthorityOriginalNpcAi'
 import AuthoritySourcePcScriptDamage from './AuthoritySourcePcScriptDamage'
 import AuthoritySourceNpcScriptDamage,{assertAuthoritySourceNpcScriptDamageCoordinator,type AuthoritySourceNpcDamageOwners} from './AuthoritySourceNpcScriptDamage'
 import AuthorityNativeNpcDamage,{assertAuthorityNativeNpcDamageCoordinator,healAuthorityNativeNpcHp,type AuthorityNativeNpcDamageOwners} from './AuthorityNativeNpcDamage'
+import AuthoritySourceNpcResources,{assertAuthoritySourceNpcResourceCoordinator,healAuthoritySourceNpcResourceHp,type AuthoritySourceNpcResourceOwners} from './AuthoritySourceNpcResources'
 import AuthorityNativeRunningFatigue,{assertAuthorityNativeActorHealthCoordinator,assertAuthorityNativeRunningFatigueCoordinator,type AuthorityNativeRunningFatigueOwners} from './AuthorityNativeRunningFatigue'
 import AuthorityOriginalNpcAgenda,{advanceAuthorityOriginalNpcAgenda,disposeAuthorityOriginalNpcAgenda,isAuthorityOriginalNpcAgendaDraft,
  prepareAuthorityOriginalNpcAgendaRestore,releaseAuthorityOriginalNpcAgendaRestore,snapshotAuthorityOriginalNpcAgendaOwner,readAuthorityOriginalNpcAgendaOwnerDiagnostics,
@@ -1200,6 +1201,8 @@ export class AuthorityServer {
   declare resources: AuthorityResources
   #sourcePcScriptDamage: AuthoritySourcePcScriptDamage | null = null
   readonly #sourceNpcScriptDamage=new Map<string,AuthoritySourceNpcScriptDamage>()
+  readonly #sourceNpcResources=new Map<string,AuthoritySourceNpcResources>()
+  readonly #sourceNpcResourceOwners=new Map<AuthorityEntity,AuthoritySourceNpcResourceOwners>()
   #nativeRunningFatigue:AuthorityNativeRunningFatigue|null=null
   #nativeRunningFatigueOwners:AuthorityNativeRunningFatigueOwners|null=null
   #nativeNpcDamage:AuthorityNativeNpcDamage|null=null
@@ -2345,6 +2348,7 @@ export class AuthorityServer {
           const npc=id===null?undefined:this.#sourceNpcScriptDamage.get(id)
           if(npc){sourceAttackFactoryApply(sourceNpcHealHp,npc,[id,amount,draft]);return}
           if(this.#nativeNpcDamage&&id===this.#nativeNpcDamageOwners?.actor.sourcePath){healAuthorityNativeNpcHp(this.#nativeNpcDamage,id,amount,draft);return}
+          const source=id===null?undefined:this.#sourceNpcResources.get(id);if(source){healAuthoritySourceNpcResourceHp(source,id,amount,draft);return}
           if (!this.combat) throw new Error('Authoritative resources are not initialized')
           this.combat.healHp(id, amount, draft)
         },
@@ -2355,6 +2359,7 @@ export class AuthorityServer {
         damage: (id, amount, type, draft, invocation) => {
           const npc=id===null?undefined:this.#sourceNpcScriptDamage.get(id)
           if(npc){sourceAttackFactoryApply(sourceNpcDamage,npc,[id,amount,type,draft,invocation]);return}
+          if(id!==null&&this.#sourceNpcResources.has(id))throw Object.assign(Error('Source NPC damage requires its actual damage and reaction owners'),{code:'UNSUPPORTED_SOURCE_NPC_DAMAGE',actorId:id})
           if (!this.#sourcePcScriptDamage) throw new Error('Original Source PC damage requires its initialized source coordinator')
           this.#sourcePcScriptDamage.damage(id, amount, type, draft, invocation)
         },
@@ -2461,6 +2466,7 @@ export class AuthorityServer {
           if(this.#nativeNpcDamage&&event.holderId===this.#nativeNpcDamageOwners?.actor.sourcePath){sourceAttackFactoryApply(nativeNpcFatigueRecover,this.#nativeNpcDamage,[event,draft]);return}
           const npc=this.#sourceNpcScriptDamage.get(event.holderId)
           if(npc){sourceAttackFactoryApply(sourceNpcFatigueRecover,npc,[event,draft]);return}
+          const source=this.#sourceNpcResources.get(event.holderId);if(source){sourceAttackFactoryApply(sourceNpcResourceFatigueRecover,source,[event,draft]);return}
           if(!this.#sourcePcScriptDamage)throw new Error('Original Fatigue requires its initialized Source PC coordinator')
           sourceAttackFactoryApply(sourcePcFatigueRecover,this.#sourcePcScriptDamage,[event,draft]);return
         }
@@ -2470,6 +2476,7 @@ export class AuthorityServer {
           if(this.#nativeNpcDamage&&event.holderId===this.#nativeNpcDamageOwners?.actor.sourcePath){sourceAttackFactoryApply(nativeNpcRestingRecover,this.#nativeNpcDamage,[event,draft]);return}
           const npc=this.#sourceNpcScriptDamage.get(event.holderId)
           if(npc){sourceAttackFactoryApply(sourceNpcRestingRecover,npc,[event,draft]);return}
+          const source=this.#sourceNpcResources.get(event.holderId);if(source){sourceAttackFactoryApply(sourceNpcResourceRestingRecover,source,[event,draft]);return}
           if (!this.calendar || event.holderId !== this.player.id || this.player.id !== '0' || this.player.base.type !== 'Pc' ||
               readAuthorityResourceActor(this.resources,this.player).profile !== 'original-pc64') throw new Error('Original Resting requires the actual Source PC64')
           // Native 0045EA00 consumes a PC event without regeneration, RNG or
@@ -2936,7 +2943,7 @@ export class AuthorityServer {
         else{if(isAuthorityResourceEffectRecoveryRequest(this.resources,actor,draft,'hp')||isAuthorityResourceHealingRecoveryRequest(this.resources,actor,draft,'hp')){ /* genuine resource setter already owns its native queue join */ }
           else if(this.#nativeRunningFatigue&&actor===this.#nativeRunningFatigueOwners?.actor)assertAuthorityNativeActorHealthCoordinator(this.#nativeRunningFatigue,this.resources,actor,draft)
           else if(this.#nativeNpcDamage&&actor===this.#nativeNpcDamageOwners?.actor)assertAuthorityNativeNpcDamageCoordinator(this.#nativeNpcDamage,this.resources,actor,draft)
-          else{const owner=this.#sourceNpcScriptDamage.get(actor.sourcePath);if(!owner)throw new Error('Original NPC Resting requires its actual damage coordinator');assertAuthoritySourceNpcScriptDamageCoordinator(owner,this.resources,actor,draft)}holderId=actor.sourcePath}
+          else{const source=this.#sourceNpcResources.get(actor.sourcePath);if(source)assertAuthoritySourceNpcResourceCoordinator(source,this.resources,actor,draft);else{const owner=this.#sourceNpcScriptDamage.get(actor.sourcePath);if(!owner)throw new Error('Original NPC Resting requires its actual damage coordinator');assertAuthoritySourceNpcScriptDamageCoordinator(owner,this.resources,actor,draft)}}holderId=actor.sourcePath}
         const scheduledAtSeconds = originalItemDecayGameSeconds(this.calendar!.dateTimeAt(draft.gameClockMs()))
         draft.enqueueHostEvent({kind: 'original-resting', nativeType: 7, holderId, scheduledAtSeconds},ORIGINAL_RESTING_DELAY_MS)
       },requestOriginalFatigueRecovery:(actor:AuthorityEntity,draft:ScriptTransactionDraft):void=>{
@@ -2946,7 +2953,7 @@ export class AuthorityServer {
         else{if(isAuthorityResourceEffectRecoveryRequest(this.resources,actor,draft,'fatigue')||isAuthorityResourceHealingRecoveryRequest(this.resources,actor,draft,'fatigue')){ /* genuine resource setter already owns its native queue join */ }
           else if(this.#nativeRunningFatigue&&actor===this.#nativeRunningFatigueOwners?.actor)assertAuthorityNativeRunningFatigueCoordinator(this.#nativeRunningFatigue,this.resources,actor,draft)
           else if(this.#nativeNpcDamage&&actor===this.#nativeNpcDamageOwners?.actor)assertAuthorityNativeNpcDamageCoordinator(this.#nativeNpcDamage,this.resources,actor,draft)
-          else{const owner=this.#sourceNpcScriptDamage.get(actor.sourcePath);if(!owner)throw new Error('Original NPC Fatigue requires its actual coordinator');assertAuthoritySourceNpcScriptDamageCoordinator(owner,this.resources,actor,draft)}holderId=actor.sourcePath}
+          else{const source=this.#sourceNpcResources.get(actor.sourcePath);if(source)assertAuthoritySourceNpcResourceCoordinator(source,this.resources,actor,draft);else{const owner=this.#sourceNpcScriptDamage.get(actor.sourcePath);if(!owner)throw new Error('Original NPC Fatigue requires its actual coordinator');assertAuthoritySourceNpcScriptDamageCoordinator(owner,this.resources,actor,draft)}}holderId=actor.sourcePath}
         const scheduledAtSeconds=originalItemDecayGameSeconds(this.calendar!.dateTimeAt(draft.gameClockMs()))
         draft.enqueueHostEvent({kind:'original-fatigue',nativeType:8,holderId,subtype:0,scheduledAtSeconds},ORIGINAL_FATIGUE_RECOVERY_DELAY_MS)
       }} : {}),
@@ -3588,6 +3595,7 @@ export class AuthorityServer {
         contentIdentity:this.contentIdentity,scenerySuppliers:npcPlanningFreeze(attackScenerySuppliers(this)),catalog:originalContent.catalog})
     }
     this.#bindNativeCombatRuntime()
+    this.#bindSourceNpcResources()
     if(this.itemSpellContent?.definition(189)&&this.#expertiseEffects&&this.#sourceAttackFactory&&this.sourceSpellWorld){
       const backend=ammoNativeApply(ammoNativeBackend,this.sourceSpellWorld,[]) as AuthorityOriginalItemSpellBackend
       bindAuthorityOriginalTimedSpellComponentServer(backend,this)
@@ -4699,6 +4707,29 @@ export class AuthorityServer {
       dialogueTargetId:this.originalConversations?.active?.targetId??this.conversations.active?.targetId??null,
       runtimePolicy:SOURCE_NPC_AGENDA_RUNTIME_POLICY,restoreSnapshot:this.#npcAgendaRestoreSnapshot,restoreClockGameMs:this.#npcAgendaRestoreClock,restoreToken:this.#npcAgendaRestoreToken,restoreTransaction:this.#npcAgendaRestoreTransaction})
   }
+  #bindSourceNpcResources():void {
+    const factory=this.#pcCombatFactory;if(!factory)return
+    if(!this.calendar||!this.originalSocial||!this.groundSources)throw Error('Source NPC resources require actual Calendar,Social and Source owners')
+    for(const {actor,metadata}of factory.experienceSeeds){
+      if(this.#sourceNpcScriptDamage.has(actor.sourcePath)||actor===this.#nativeNpcDamageOwners?.actor||actor===this.#nativeRunningFatigueOwners?.actor)continue
+      const reading=readAuthorityResourceActor(this.resources,actor)
+      if(reading.life!=='conscious'||reading.hitPoints>reading.maxHitPoints||reading.fatiguePoints>reading.maxFatigue)continue
+      const owners:AuthoritySourceNpcResourceOwners=Object.freeze({world:factory.world,actor,metadata,manager:factory.manager,map:factory.map,scripts:factory.scripts,resources:factory.resources,calendar:this.calendar,social:this.originalSocial,sources:this.groundSources})
+      this.#sourceNpcResourceOwners.set(actor,owners)
+      let owner:AuthoritySourceNpcResources|undefined
+      try{owner=new AuthoritySourceNpcResources(this,factory.world,actor);this.#sourceNpcResources.set(actor.sourcePath,owner);sourceAttackFactoryApply(sourceNpcResourceInitialize,owner,[])}
+      catch(error){this.#sourceNpcResources.delete(actor.sourcePath);this.#sourceNpcResourceOwners.delete(actor);owner?.dispose();throw error}
+    }
+  }
+  readSourceNpcResourceOwners(world:AuthorityOriginalSpellWorld,actor:AuthorityEntity,coordinator?:unknown):AuthoritySourceNpcResourceOwners {
+    const o=this.#sourceNpcResourceOwners.get(actor)
+    if(!o||o.world!==world||coordinator!==undefined&&this.#sourceNpcResources.get(actor.sourcePath)!==coordinator)throw Error('Actual Source NPC resource factory required')
+    const f=readAuthorityServerPcCombatOwners(this,world)
+    for(const key of ['manager','map','scripts','resources']as const)if(f[key]!==o[key])throw Error('Source NPC resource factory changed: '+key)
+    const own=(key:string)=>{const d=npcPlanningDescriptor(this,key);if(!d||!npcPlanningHasOwn(d,'value'))throw Error('Source NPC resource service requires DATA');return d.value}
+    if(!f.experienceSeeds.some(row=>row.actor===actor&&row.metadata===o.metadata)||own('calendar')!==o.calendar||own('originalSocial')!==o.social||own('groundSources')!==o.sources)throw Error('Source NPC resource metadata or services changed')
+    return o
+  }
   readSourceNpcScriptDamageOwners(actor:AuthorityEntity,coordinator?:unknown):AuthoritySourceNpcDamageOwners {
     const root=this.#readNpcScriptMovementRoot(),row=this.#npcMovementRuntime.find(row=>row.actor===actor)
     if(!row||!this.#npcAgenda||!this.calendar||this.options.npcAgenda?.profile!=='source-critter-recurring-agenda-v1')throw new Error('NPC damage requires its actual complete Source movement/agenda world')
@@ -4720,6 +4751,7 @@ export class AuthorityServer {
         clock=>originalItemDecayGameSeconds(readOriginalCalendarDateTimeAtElapsed(calendar,clock)),id)}
     if(this.#sourcePcScriptDamage)checkActor(this.player,'0')
     for(const row of this.#npcMovementRuntime){const owner=this.#sourceNpcScriptDamage.get(row.actor.sourcePath);if(!owner)continue;assertAuthoritySourceNpcScriptDamageCoordinator(owner,this.resources,row.actor);checkActor(row.actor,row.actor.sourcePath,true)}
+    for(const [actor]of this.#sourceNpcResourceOwners){const owner=this.#sourceNpcResources.get(actor.sourcePath);if(!owner)throw Error('Source NPC recovery coordinator missing');assertAuthoritySourceNpcResourceCoordinator(owner,this.resources,actor);checkActor(actor,actor.sourcePath,true)}
     if(this.#nativeNpcDamage){const actor=this.#nativeNpcDamageOwners!.actor;assertAuthorityNativeNpcDamageCoordinator(this.#nativeNpcDamage,this.resources,actor);checkActor(actor,actor.sourcePath,true)}
     if(this.#nativeRunningFatigue){const actor=this.#nativeRunningFatigueOwners!.actor;assertAuthorityNativeRunningFatigueCoordinator(this.#nativeRunningFatigue,this.resources,actor);checkActor(actor,actor.sourcePath,true)}
     if(rows.some(row=>!known.has(row.event.holderId)))throw new Error('Native Fatigue event has no genuine Source actor coordinator')
@@ -4737,6 +4769,7 @@ export class AuthorityServer {
       validateOriginalRestingQueue(events,state.healthSequence>0&&state.hitPoints<state.maxHitPoints&&(state.life!=='dead'||events.length!==0),clock=>originalItemDecayGameSeconds(readOriginalCalendarDateTimeAtElapsed(calendar,clock)),actor.sourcePath)
     }
     for(const row of this.#npcMovementRuntime){const actor=row.actor,owner=this.#sourceNpcScriptDamage.get(actor.sourcePath);if(!owner)continue;assertAuthoritySourceNpcScriptDamageCoordinator(owner,this.resources,actor);checkActor(actor)}
+    for(const [actor]of this.#sourceNpcResourceOwners){const owner=this.#sourceNpcResources.get(actor.sourcePath);if(!owner)throw Error('Source NPC recovery coordinator missing');assertAuthoritySourceNpcResourceCoordinator(owner,this.resources,actor);checkActor(actor)}
     if(this.#nativeNpcDamage){const actor=this.#nativeNpcDamageOwners!.actor;assertAuthorityNativeNpcDamageCoordinator(this.#nativeNpcDamage,this.resources,actor);checkActor(actor)}
     if(this.#nativeRunningFatigue){const actor=this.#nativeRunningFatigueOwners!.actor;assertAuthorityNativeRunningFatigueCoordinator(this.#nativeRunningFatigue,this.resources,actor);checkActor(actor)}
     if(rows.some(row=>!known.has(row.event.holderId)))throw new Error('Native Resting event has no actual Source actor coordinator')
@@ -10732,6 +10765,7 @@ export class AuthorityServer {
       this.#npcHealingBackend?.dispose();this.#npcHealingBackend=null
       this.#sourcePcScriptDamage?.dispose(); this.#sourcePcScriptDamage = null
       for(const owner of this.#sourceNpcScriptDamage.values())owner.dispose();this.#sourceNpcScriptDamage.clear()
+      for(const owner of this.#sourceNpcResources.values())owner.dispose();this.#sourceNpcResources.clear();this.#sourceNpcResourceOwners.clear()
       this.combat?.clear(); this.resources?.clear(); this.vitalsChanged = false; this.publishedItemSpellInventoryContext = null; this.publishedItemSpellActionContext = null
       this.ais.clear(); this.aiDoorServices.clear(); this.maps.clear()
       this.originalPortals = null
@@ -11107,3 +11141,6 @@ let sourceExperienceRoutes:Pick<typeof import('./AuthorityOriginalSpellWorld'),'
 function sourceExperienceApi(){return sourceExperienceRoutes??=(require('./AuthorityOriginalSpellWorld')as typeof import('./AuthorityOriginalSpellWorld'))}
 function sourceNpcExperienceSnapshot(world:AuthorityOriginalSpellWorld){return sourceExperienceApi().snapshotAuthorityOriginalSourceNpcExperience(world)}
 function validateSourceNpcExperience(world:AuthorityOriginalSpellWorld,input:unknown){return sourceExperienceApi().validateAuthorityOriginalSourceNpcExperience(world,input)}
+
+const sourceNpcResourceInitialize=AuthoritySourceNpcResources.prototype.initialize,sourceNpcResourceFatigueRecover=AuthoritySourceNpcResources.prototype.recoverFatigue,sourceNpcResourceRestingRecover=AuthoritySourceNpcResources.prototype.recoverResting,sourceNpcResourceOwnersRead=AuthorityServer.prototype.readSourceNpcResourceOwners
+export function readAuthoritySourceNpcResourceOwners(server:AuthorityServer,world:AuthorityOriginalSpellWorld,actor:AuthorityEntity,coordinator?:unknown):AuthoritySourceNpcResourceOwners{return sourceAttackFactoryApply(sourceNpcResourceOwnersRead,server,[world,actor,coordinator])}

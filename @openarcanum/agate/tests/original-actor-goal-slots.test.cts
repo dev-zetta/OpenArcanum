@@ -21,6 +21,19 @@ test('actual recovery63 interrupts a noncurrent running62 at equal native priori
  assert.deepEqual(api.decideOriginalActorGoalInterrupt(row,getUp.header[1],0,7,metadata),{nativeReturn:1,action:'mark-current',flags:0x13})
 })
 
+test('native critical62 cancels a noncurrent turn53 while the separate PC19 event stays selected',()=>{
+ const metadata=[19,53,62].map(goal=>{const h=api.readOriginalAttackGoalTable(goal).header;return header(goal,h[1],h[2],h.slice(5,8))}),turn=slot(7,53,{flags:0x11}),pc=slot(4,19,{actor:other}),rows=[pc,turn],calls:number[]=[]
+ const critical=api.readOriginalAttackGoalTable(62).header
+ assert.equal(critical[1],3);assert.equal(critical[2],0)
+ assert.equal(api.readOriginalAttackGoalTable(53).rows[14].callback,0x42c650)
+ assert.equal(api.interruptOriginalActorGoalSlots(actor,critical[1],critical[2],1,{guard,slots:()=>rows,interrupt:(row:any,p:number)=>{
+  const decision=api.decideOriginalActorGoalInterrupt(row,p,0,pc.slot,metadata)
+  assert.deepEqual(decision,{nativeReturn:1,action:'cancel-and-cleanup',flags:0x13});calls.push(row.slot);return decision.nativeReturn
+ }}),1)
+ assert.deepEqual(calls,[7]);assert.deepEqual(pc,slot(4,19,{actor:other}))
+ assert.equal(api.decideOriginalActorGoalInterrupt(turn,1,0,pc.slot,metadata).nativeReturn,0)
+})
+
 test('44E4D0 matches root or current type in physical order without aliases or intermediate-frame inference',()=>{
  const rows=[slot(8,7,{currentGoal:25}),slot(1,25,{currentGoal:52}),slot(2,7,{currentGoal:53}),slot(3,25,{actor:other})],calls:number[][]=[]
  assert.equal(api.interruptOriginalActorGoalsOfType(actor,25,-1,[],{guard,slots:()=>rows,interrupt:(row:any,p:number)=>{calls.push([row.slot,p]);rows.find(r=>r.slot===row.slot)!.flags|=2;return 1}}),1)

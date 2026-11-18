@@ -14,6 +14,15 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-18
 
+- Added independent Source NPC resource coordination for scripted HP/fatigue
+  healing and native timed recovery without a Native combat peer or NPC
+  movement/agenda owner. Recovery events retain their actual per-actor binding
+  across save/load; original imported injuries do not invent timers. General
+  damage, reactions and party resting remain open. See
+  [NPC resources](docs/ORIGINAL_NPC_RESOURCES.md).
+- Routed critical-hit interruption of a defender's queued goal53 turn through
+  its existing animation cleanup owner, retaining the selected PC release.
+
 - Added genuine selected-defender observations for PC approach, facing and
   initial strike artwork, plus PC-owned planning and muted sound services.
   Generator registry refreshes preserve active standalone attack pins. Stance

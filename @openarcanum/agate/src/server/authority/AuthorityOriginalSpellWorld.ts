@@ -7444,6 +7444,15 @@ export default class AuthorityOriginalSpellWorld {
       const decision=decideOriginalActorGoalInterrupt(actual,p,0,event.slot,current.headers)
       if(decision.nativeReturn===0||decision.action==='keep-header8')return decision.nativeReturn
       check(decision.action==='cancel-and-cleanup','NPC critical interruption needs noncurrent defining cleanup')
+      if(cell.lane==='turn'){
+        const owner=this.#actorAnimation
+        check(owner&&header8===0&&!this.#pcStrikeRecipientFacing&&current.slots.filter(row=>row.rootGoal===53).length===1,'actual sole noncurrent critical turn required')
+        // Keep goal53's own interpreter, word lease and event conservation.
+        // The enclosing PC critical request grants only this recipient read.
+        const claim={owner,actor,draft,work:w,read,validate:live};this.#pcStrikeRecipientFacing=claim
+        try{const result=interruptAuthorityOriginalActorAnimation(owner,actor.sourcePath,p,0,forced,draft);live();check(result===decision.nativeReturn&&!w.plan.cells(actor.sourcePath).some(row=>row.key===cell.key),'critical turn did not retire its actual allocation');return result}
+        finally{this.#pcStrikeRecipientFacing=null}
+      }
       if(cell.lane==='attack'){
         const before=w.npcAttacksAfter.find(row=>row.common.key===cell.key);check(before&&before.state.process===null,'actual quiescent NPC attack required')
         const state=interruptOriginalAttackGoalRun(before.state,w.plan.view().clockNative);check(state.flags===decision.flags,'actual NPC attack interruption flags required')

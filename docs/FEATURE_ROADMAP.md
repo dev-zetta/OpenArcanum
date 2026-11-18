@@ -1,5 +1,9 @@
 # Feature and implementation roadmap
 
+Initial Source NPCs now have independent resource coordination for scripted
+healing and timed recovery. General damage/reactions, wake/death and party
+resting remain open. See [NPC resources](ORIGINAL_NPC_RESOURCES.md).
+
 Selected-target PC approach and strike initiation now use genuine independent
 Source defender reads, including active-action registration across generator
 births. Standalone stance checkpoint2 retains the original item-trigger source.

@@ -26,6 +26,7 @@ import type {OriginalSocialCatalog} from '../dialogue/OriginalSocialCatalog'
 import {captureOriginalSourceNpcLifePolicy,captureOriginalSourceNpcLife,captureOriginalSourceNpcPerception,disposeOriginalSourceNpcLifePolicy,type OriginalSourceNpcLifePolicy,type OriginalSourceNpcLifeReading,type OriginalSourceNpcPerceptionReading} from './OriginalSourceNpcLife'
 import {assertAuthoritySourcePcScriptDamageCoordinator,assertAuthoritySourcePcDyingStage,assertAuthoritySourcePcDeathResult,performAuthoritySourcePcFatigueOperation,healAuthoritySourcePcFatigue,type AuthoritySourcePcDeathResult} from './AuthoritySourcePcScriptDamage'
 import {assertAuthoritySourceNpcScriptDamageCoordinator} from './AuthoritySourceNpcScriptDamage'
+import {isAuthoritySourceNpcResourceCoordinator,assertAuthoritySourceNpcResourceCoordinator} from './AuthoritySourceNpcResources'
 import {assertAuthorityNativeNpcDamageCoordinator,isAuthorityNativeNpcDamageCoordinator,assertAuthorityNativeNpcDyingStage,assertAuthorityNativeNpcDeathResult,type AuthorityNativeNpcDeathResult} from './AuthorityNativeNpcDamage'
 import {assertAuthorityNativeActorHealthCoordinator,assertAuthorityNativeRunningFatigueCoordinator,isAuthorityNativeRunningFatigueCoordinator} from './AuthorityNativeRunningFatigue'
 import {authorityEntities, sameAuthorityWorld} from './AuthorityWorldScope'
@@ -703,6 +704,7 @@ export default class AuthorityResources {
     if(!owner||supplied!==undefined&&owner!==supplied)fail('live original NPC fatigue coordinator required')
     if(isAuthorityNativeRunningFatigueCoordinator(owner))assertAuthorityNativeRunningFatigueCoordinator(owner,this,bound.entity,draft)
     else if(isAuthorityNativeNpcDamageCoordinator(owner))assertAuthorityNativeNpcDamageCoordinator(owner,this,bound.entity,draft)
+    else if(isAuthoritySourceNpcResourceCoordinator(owner))assertAuthoritySourceNpcResourceCoordinator(owner,this,bound.entity,draft)
     else assertAuthoritySourceNpcScriptDamageCoordinator(owner,this,bound.entity,draft)
     return owner
   }
@@ -711,6 +713,7 @@ export default class AuthorityResources {
     if(!coordinator||typeof coordinator!=='object'||this.#pending.size||!this.#requestOriginalFatigueRecovery||!this.#requestOriginalResting||!this.#assertFinalizingDraft||bound.source!.initialHealthDamage<0||originalCurrentResource(bound.maximum(this.#character()).maxHealth,bound.source!.initialHealthDamage)<1||originalCurrentResource(bound.maximum(this.#character()).maxFatigue,bound.source!.initialFatigueDamage)<1)fail('NPC Fatigue requires its idle native queue hosts and conscious Source seed')
     if(isAuthorityNativeRunningFatigueCoordinator(coordinator))assertAuthorityNativeRunningFatigueCoordinator(coordinator,this,actor)
     else if(isAuthorityNativeNpcDamageCoordinator(coordinator))assertAuthorityNativeNpcDamageCoordinator(coordinator,this,actor)
+    else if(isAuthoritySourceNpcResourceCoordinator(coordinator))assertAuthoritySourceNpcResourceCoordinator(coordinator,this,actor)
     else assertAuthoritySourceNpcScriptDamageCoordinator(coordinator,this,actor)
     const previous=this.#originalNpcFatigueCoordinators.get(bound.id)
     if(previous&&previous.deref()!==coordinator)fail('original NPC Fatigue coordinator cannot be replaced')
