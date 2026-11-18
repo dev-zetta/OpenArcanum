@@ -14,6 +14,11 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-18
 
+- Profile standalone combat walking and reject a raw-validation batching
+  experiment that shows no meaningful speedup. Restore the engine unchanged;
+  record the benchmark identity limitation and remaining performance gate in
+  [combat performance](docs/ORIGINAL_COMBAT_PERFORMANCE.md#standalone-combat-walk-raw-batch-experiment-2026-11-18).
+
 - Enable standalone Source player combat walking through original Walk7,
   path-turn53 and movement5. Retire and restore combat idle transactionally,
   retain stance during motion, observe actual follower artwork, and renew

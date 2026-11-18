@@ -827,3 +827,53 @@ node scripts/with-local-tmp.mts prlimit --cpu=285:285 --core=0:0 -- timeout --ki
 For the candidate, use
 `local-tmp/scratch/native-review-cost-root-2026-11-12/current6510.api.cjs`
 and a different fresh stem. Output files are never overwritten.
+
+## Standalone combat-walk raw-batch experiment, 2026-11-18
+
+A fresh profile follows the standalone Source PC through public combat Walk7,
+path-turn53 and movement5 on the original Shrouded Hills map. Genuine generators
+remain active. Thirty-eight production async frames of 25 ms complete the
+one-tile route, pause/resume, generator registry renewal and arrival restoration.
+Setup, checkpoint checks and teardown are outside the movement timing window.
+
+In the 33.682-second sampled window, raw recipe assertions account for about
+10.0 seconds inclusive; descriptor/identity reviews and garbage collection are
+substantial. The experiment batches adjacent callback-free raw recipe checks
+in Ground and runtime references. It shares native descriptor, key and
+prototype observations only until the batch returns or throws, retaining the
+individual comparisons and excluding typed-array observations.
+
+| Unprofiled run | Movement wall time | Movement CPU time | Peak process RSS |
+| --- | ---: | ---: | ---: |
+| Frozen baseline | 85.545 s | 126.871 s | 782520 KiB |
+| Raw-batch candidate | 85.957 s | 125.438 s | 773704 KiB |
+
+This single pair shows no meaningful speedup. The candidate is rejected before
+repeat or holdout qualification; the three engine files are restored byte for
+byte to commit213cf55. Its six new tests, nine existing raw-data test files and
+TS7 engine check pass, but that does not establish a performance benefit. The
+candidate test source is preserved with the private experiment, not installed
+as a test of functionality the engine no longer contains.
+
+Both runs complete the same numeric route, goal transitions and correctness
+checks with zero game diagnostics and clean teardown. The proposed exact
+checkpoint gate is not satisfied: the fresh-world harness generates different
+Reference namespaces and resulting object IDs in each process. Those identities
+are not normalized away, and exact cross-run state equivalence is not claimed.
+A future experiment must start from the same checkpoint or supply the same
+explicit world namespace before timing; it must still retain deterministic
+generator births. A repeat would not rescue this candidate without a clear
+speedup and a valid correctness comparison.
+
+One variant and three timed scenes were used (profile, baseline, candidate)
+within a two-variant/six-scene budget. A sandbox attempt failed at localhost
+socket admission before timing and remains recorded. All jobs retain the
+512 MiB Node heap, 8 MiB semi-space, 8 GiB original-data ceiling, 285-second CPU
+and 300-second wall limits; focused tests retain the 1 GiB data ceiling. No
+original content or limits change. Rules207, world90, PC checkpoint3 and
+protocol49 remain. Longer-route responsiveness and rendered/Wine comparisons
+remain open.
+
+Private evidence is under `local-data/test-results/2026-11-18-pc-walk-perf-*`;
+frozen APIs, rejected source, requests and the search budget are under
+`local-tmp/scratch/pc-walk-perf-root-2026-11-18/`.
