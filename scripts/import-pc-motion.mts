@@ -26,7 +26,7 @@ interface Clip {source:FileRef&{sourceEntry:string};meta:FileRef;stages:({rotati
  * fallbacks come from the supplied archive's missing.dat. Existing/edited
  * output receives a candidate, never an in-place replacement. The runtime
  * independently joins this declaration to its actual PC and verifies pixels. */
-export async function importPcMotion(archive:string,prototypeFile:string,output:string){
+export async function importPcMotion(archive:string,prototypeFile:string,output:string,dagger=false){
   const archivePath=path.resolve(archive),prototypePath=path.resolve(prototypeFile)
   const before=await fs.stat(archivePath),proBefore=await fs.stat(prototypePath)
   if(!before.isFile()||!proBefore.isFile()||proBefore.size>ORIGINAL_OBJECT_LIMITS.maxRecordBytes)throw new Error('Regular archive and bounded native PC prototype required')
@@ -60,19 +60,24 @@ export async function importPcMotion(archive:string,prototypeFile:string,output:
     }
     const missing=await member('art/missing.dat',1024*1024)
     missingRef={...put('source/OriginalPcMotion/missing.dat',missing.bytes),sourceEntry:'art/missing.dat'}
-    for(const [key,animation,weapon]of clips){
+    const selected=dagger?[...clips,['vault',13,0],['daggerAttack',20,2]] as const:clips
+    for(const [key,animation,weapon]of selected){
       const aid=((0x28002000&~((31<<6)|7))|animation<<6|weapon)>>>0,initial=decodeCritterArtId(aid),i=initial.normalization.missingArtIndex,
         resolved=decodeCritterArtId(aid,{missingArtMask:parseCritterMissingArtMask(missing.bytes,Math.floor(i/2),i%2)}),
         source=await member(resolved.sourceEntry,4*1024*1024),built=buildArtAtlases(source.bytes,source.entry,resolved.resourcePath)
       // This profile captures distinct original attack/death art. A fallback
       // to another animation is evidence to review, not an invented clip.
-      if(resolved.resolvedFields.animation!==animation||(weapon===1&&animation!==0&&animation!==23&&resolved.resolvedFields.weapon!==1))throw new Error('PC clip requires review of original fallback: '+key)
-      const gait=key==='walk'||key==='run',prefix=`Gfx/2D/${built.resourcePath}`
-      const expectedResource=`Critter/Human/Male/Underwear/None/${weapon===1?'Default':'Unarmed'}/${initial.visual.animation}`
-      if(built.resourcePath!==expectedResource||built.meta.sourceFlags!==(gait?2:0)||built.meta.stageCount!==8||
+      if(resolved.resolvedFields.animation!==animation||(animation===20||animation===21)&&resolved.resolvedFields.weapon!==weapon)throw new Error('PC clip requires review of original fallback: '+key)
+      const gait=key==='walk'||key==='run',moving=gait||key==='vault',prefix=`Gfx/2D/${built.resourcePath}`
+      const expectedResource=`Critter/Human/Male/Underwear/None/${weapon===2?'Dagger':weapon===1?'Default':'Unarmed'}/${initial.visual.animation}`
+      if(built.resourcePath!==expectedResource||built.meta.sourceFlags!==(moving?2:0)||built.meta.stageCount!==8||
         built.meta.frameCount<1||built.meta.frameCount>32||built.meta.frameRate<1||
         (!gait&&JSON.stringify(built.meta.paletteSlots)!=='[0,1,2,3]')||
         ((animation===20||animation===21)&&(built.meta.triggerFrame<0||built.meta.triggerFrame>=built.meta.frameCount)))throw new Error('Unsupported PC source clip layout: '+key)
+      if(key==='daggerAttack'){
+        const low=decodeCritterArtId(((aid&~(31<<6))|(21<<6))>>>0,{missingArtMask:parseCritterMissingArtMask(missing.bytes,Math.floor(i/2),i%2)})
+        if(low.resourcePath!==resolved.resourcePath||low.sourceEntry!==resolved.sourceEntry)throw new Error('PC dagger AttackLow resolves to a different source clip')
+      }
       const stages:Clip['stages']=[]
       for(const sheet of built.sheets){
         const base=`${prefix}/${sheet.paletteSlot}/${sheet.direction}`,stage=put(base+'/Stage.json',json(sheet.stage)),texture=put(base+'/Sprite.png',sheet.png)
@@ -84,15 +89,15 @@ export async function importPcMotion(archive:string,prototypeFile:string,output:
   }finally{await zip.close()}
   const [after,proAfter]=await Promise.all([fs.stat(archivePath),fs.stat(prototypePath)])
   for(const [a,b]of [[before,after],[proBefore,proAfter]])if(a.ino!==b.ino||a.size!==b.size||a.mtimeMs!==b.mtimeMs)throw new Error('PC import source changed during conversion')
-  const rule={format:'openarcanum-original-pc-motion',version:7,profile:'selected-source-pc16086-walk-run-content-v1',actorId:'16086.json',prototypeSha256:prototype.sourceSha256,missingArt:missingRef!,clips:declarations}
+  const rule={format:'openarcanum-original-pc-motion',version:dagger?9:7,profile:'selected-source-pc16086-walk-run-content-v1',actorId:'16086.json',prototypeSha256:prototype.sourceSha256,missingArt:missingRef!,clips:declarations}
   put('rules/OriginalPcMotion.json',json(rule))
   const inventory=[...files].map(([name,bytes])=>({path:name,bytes:bytes.length,sha256:hash(bytes)})),contentId=hash(json(inventory))
   const manifest={format:'openarcanum-original-pc-motion-import',version:1,contentId,prototypeSha256:prototype.sourceSha256,resolutions,files:inventory}
   put('Import.json',json(manifest))
-  return {...await publishArtFiles(files,output,contentId),clips:clips.length,files:files.size,manifest}
+  return {...await publishArtFiles(files,output,contentId),clips:Object.keys(declarations).length,files:files.size,manifest}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href){
-  if(process.argv.length!==5)throw new Error('Usage: npm run local -- node scripts/import-pc-motion.mts ARCHIVE NATIVE_PC16086_PRO OUTPUT')
-  const {manifest:_,...result}=await importPcMotion(process.argv[2]!,process.argv[3]!,process.argv[4]!)
+  if(process.argv.length!==5&&!(process.argv.length===6&&process.argv[5]==='--dagger'))throw new Error('Usage: npm run local -- node scripts/import-pc-motion.mts ARCHIVE NATIVE_PC16086_PRO OUTPUT [--dagger]')
+  const {manifest:_,...result}=await importPcMotion(process.argv[2]!,process.argv[3]!,process.argv[4]!,process.argv[5]==='--dagger')
   console.log(JSON.stringify(result,null,2))
 }

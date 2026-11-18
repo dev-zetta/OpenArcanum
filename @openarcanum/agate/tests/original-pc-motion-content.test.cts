@@ -564,3 +564,37 @@ test('Vault Walk fallback reads the parsed movement action frame without inventi
  for(const word of [0x28000000,0x28000340,0x38000040,0x2807c040,-1,NaN])assert.throws(()=>api.readOriginalPcMovementArt(content,word),/movement|metadata|frame/)
  assert.throws(()=>api.readOriginalPcMovementArt({...content},0x28000040),/foreign|disposed/);content.dispose();assert.throws(()=>api.readOriginalPcMovementArt(content,0x28000040),/foreign|disposed/)
 })
+
+test('PC dagger v9 admits the original low-strike fallback and validates frame bounds',async t=>{
+  const f=await fixture(t)
+  await addPcVault(f)
+  const raw=pcCombatArt(),entry='art/critter/hmm/hmmuwxcu.ART',resource='Critter/Human/Male/Underwear/None/Dagger/Attack'
+  const built=buildArtAtlases(raw,entry,resource)
+  const missing=Buffer.from(f.files.get(f.document.missingArt.path)!)
+  missing.writeUInt32LE(missing.readUInt32LE(4)|(1<<5),4)
+  missing.writeUInt32LE(missing.readUInt32LE(8)|(1<<5),8)
+  f.document.missingArt.sha256=f.put(f.document.missingArt.path,missing).sha256
+  f.document.version=9
+  f.document.clips.daggerAttack={
+    source:{...f.put('source/OriginalPcMotion/hmmuwxcu.ART',raw),sourceEntry:entry},
+    meta:f.put(`Gfx/2D/${resource}/Meta.json`,JSON.stringify(built.meta)),
+    stages:built.sheets.map(sheet=>{
+      const directory=`Gfx/2D/${resource}/${sheet.paletteSlot}/${sheet.direction}`
+      return {palette:sheet.paletteSlot,rotation:directions.indexOf(sheet.direction),
+        stage:f.put(directory+'/Stage.json',JSON.stringify(sheet.stage)),texture:f.put(directory+'/Sprite.png',sheet.png)}
+    }),
+  }
+  await f.write()
+  const content=await f.load()
+  t.after(()=>content.dispose())
+  assert.equal(api.hasOriginalPcDaggerAttackArt(content),true)
+  for(const animation of [20,21]){
+    const word=(0x28000002|animation<<6|3<<14|7<<11)>>>0
+    const art=api.readOriginalPcAttackArt(content,word)
+    assert.equal(art.animation,animation)
+    assert.equal(art.actionFrame,built.meta.triggerFrame)
+    assert.equal(art.resolvedResourcePath,resource)
+    assert.deepEqual(api.readOriginalPcAttackDelta(content,word),[0,0])
+  }
+  assert.throws(()=>api.readOriginalPcAttackArt(content,0x28014502),/unavailable/)
+})
