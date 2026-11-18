@@ -342,7 +342,7 @@ export const DEFAULT_MAP = 'Bates Mansion Lev 2'
 const STEP_DURATION_MS = 1000
 // Explicit experimental host policy. One elapsed tick preserves the existing
 // 250ms clamp/time scale; at most eight zero-time drafts repay due frame debt.
-const PC_WALK_POLICY = 'selected-source-pc16086-motion-server-v10:plain-move-walk-run:use-approach-walk:native-encumbrance:route-run-request:ordinary-empty-flags:max128:max9:clock250:current-occupancy:actual-unit-crossing-corners:reserved-segment-and-actual-crossings:center-drift-replan:same-allocation-registry-rebind:generator-births-enabled:no-travel:dialogue-route-interruption:paused-stopped-offset-checkpoints:fresh-phase-reference-light-roster-readback:protected-initial-allocation-structure:complete-light-read-populations:idle-skill-point-purchases:idle-in-range-source-salve-use:no-item-approach'
+const PC_WALK_POLICY = 'selected-source-pc16086-motion-server-v11:plain-move-walk-run:use-approach-walk:native-encumbrance:route-run-request:ordinary-empty-flags:max128:max9:clock250:current-occupancy:actual-unit-crossing-corners:reserved-segment-and-actual-crossings:center-drift-replan:same-allocation-registry-rebind:generator-births-enabled:no-travel:dialogue-route-interruption:combat-run-exhaustion-getup:paused-stopped-offset-checkpoints:fresh-phase-reference-light-roster-readback:protected-initial-allocation-structure:complete-light-read-populations:idle-skill-point-purchases:idle-in-range-source-salve-use:no-item-approach'
 const NPC_MOTION_SOURCE = 'Arcanum1-024-fixed/Sector/1315/1407/Npc/326EEB5C-FFE5-11D3-8F1D-00E02920220C.json'
 const NPC_MOVEMENT_ROSTER_POLICY = 'source-critter-motion-server-v1:complete-initial-declaration:one-word-owner-per-allocation:shared216-clock-events-budget:aggregate-physical-frame:all-row-checkpoint-restore:native-loose-pickup16-nohooks-lifecycle-v1:pickup-final-standing-native-fps-v1:native61-debit4-v1'
 const NPC_MOTION_POLICY = 'selected-source-npc17106-motion-server-v2:private-adjacent-walk-run:source-palette1:plain-drafts:current-occupancy:common-source-frame:exclusive-from-hybrid-ai:no-script-run-to:no-goal-pump:paused-centered-idle-checkpoints:same-owner-new-source-epoch:independent-physical-placement'
@@ -2956,6 +2956,8 @@ export class AuthorityServer {
       this.#sourcePcScriptDamage = new AuthoritySourcePcScriptDamage({manager:this.world.entityManager as unknown as Manager,
         map:this.map,actor:this.player,scripts:this.scripts,resources:this.resources,ownership:this.ownership,
         deathRuntime:()=>this.#nativeCombatRuntime?Object.freeze({world:this.#nativeCombatRuntime.world,native:this.#nativeCombatRuntime.native}):null,
+        fatigueRuntime:()=>this.#nativeCombatRuntime?Object.freeze({world:this.#nativeCombatRuntime.world,native:this.#nativeCombatRuntime.native}):
+          this.sourceSpellWorld&&this.pcMotionOwner&&this.#pcCombatFactory&&!this.movement?Object.freeze({world:this.sourceSpellWorld,native:null}):null,
         gameSeconds:draft=>{this.scripts.engine.assertDraft(draft);if(!this.calendar)throw new Error('Source Fatigue Calendar ended');return originalItemDecayGameSeconds(this.calendar.dateTimeAt(draft.gameClockMs()))}})
     if(healingSource){
       if(!this.gold||!this.calendar||readAuthorityResourceActor(this.resources,this.player).profile!=='original-pc64')throw new Error('Original NPC healing requires actual Source PC64 Resources, Gold and Calendar')
@@ -4980,6 +4982,15 @@ export class AuthorityServer {
     sourceAttackFactoryApply(sourcePcDamageBinding,coordinator,[o.resources,o.player])
     return coordinator
   }
+  readSourcePcFatigueCoordinator(world:AuthorityOriginalSpellWorld,player:AuthorityEntity):AuthoritySourcePcScriptDamage {
+    if(this.#nativeCombatRuntime){
+      npcPlanningCheck(this.#nativeCombatRuntime.world===world&&player===this.player,'actual Native player fatigue tuple required')
+      return sourceAttackFactoryApply(sourcePcCombatDamageRead,this,[world,this.#nativeCombatRuntime.actor])
+    }
+    const f=readAuthorityServerPcCombatOwners(this,world),coordinator=this.#sourcePcScriptDamage
+    npcPlanningCheck(f.player===player&&coordinator,'actual standalone PC fatigue coordinator required')
+    sourceAttackFactoryApply(sourcePcDamageBinding,coordinator,[f.resources,player]);return coordinator
+  }
   readSourceAttackSoundPolicy(world:AuthorityOriginalSpellWorld,actor:AuthorityEntity):'server-muted-v1' {
     sourceAttackFactoryApply(sourceAttackFactoryRead,this,[world,actor])
     const factory=this.#attackPlanningFactory
@@ -5250,12 +5261,13 @@ export class AuthorityServer {
       npcPlanningCheck(planningField(raw,f.hostWorld,'entityManager')===f.manager,'PC combat Manager changed');assertAuthorityRawPlanningData(raw);return f
     }finally{disposeAuthorityRawPlanningData(raw)}
   }
-  pcCombatModeServices(world:AuthorityOriginalSpellWorld,parent:AuthorityEntity,draft:ScriptTransactionDraft,kind:'command'|'fidget'='command') {
+  pcCombatModeServices(world:AuthorityOriginalSpellWorld,parent:AuthorityEntity,draft:ScriptTransactionDraft,kind:'command'|'fidget'|'knockdown'='command') {
     const f=readAuthorityServerPcCombatOwners(this,world)
     npcPlanningCheck(f.player===parent,'actual installed Server PC combat actor required')
     const routes=require('./AuthorityOriginalSpellWorld')as typeof import('./AuthorityOriginalSpellWorld')
     if(kind==='command')routes.assertAuthorityOriginalPcCombatCommandServices(world,parent,draft)
-    else {npcPlanningCheck(kind==='fidget','actual PC physical service kind required');routes.assertAuthorityOriginalPcFidgetServices(world,parent,draft)}
+    else if(kind==='fidget')routes.assertAuthorityOriginalPcFidgetServices(world,parent,draft)
+    else {npcPlanningCheck(kind==='knockdown','actual PC physical service kind required');routes.assertAuthorityOriginalPcKnockdownServices(world,parent,draft)}
     const raw=createAuthorityRawPlanningData(),review=()=>{
       npcPlanningCheck(this.#pcCombatFactory===f&&!this.stopped&&!this.worldFault,'PC combat Server lifetime changed')
       for(const [key,value]of [['sourceSpellWorld',world],['world',f.hostWorld],['map',f.map],['player',parent],['scripts',f.scripts],['resources',f.resources],['liveReferences',f.references],['ownership',f.ownership],['sourceGroundOrder',f.ground],['spatialJournal',f.spatial]] as const)
@@ -6811,7 +6823,6 @@ export class AuthorityServer {
   private beginSourcePcLocationMove(command:CommandBase,target:Position,runRequested:boolean) {
     const world=this.sourceSpellWorld,origin=position(this.player)
     if(!world||!this.#pcLocationPlanningFactory||this.movement)return this.reject(command.id,'MOVEMENT_UNAVAILABLE','Source PC movement owners are unavailable')
-    if(runRequested&&!this.#nativeCombatRuntime)return this.reject(command.id,'UNSUPPORTED_PC_MOTION_ACTION','Source combat running requires its fatigue owner')
     try {
       this.invalidateConversations()
       this.commitPcWalk((_owner,draft)=>{
@@ -6887,8 +6898,9 @@ export class AuthorityServer {
   }
   private assertSourceAnimationDraft(draft:ScriptTransactionDraft):void {
     const actor=readAuthorityResourceActor(this.resources,this.player,draft),runtime=this.#nativeCombatRuntime
-    if(actor.profile==='original-pc64'&&actor.life==='unconscious'&&runtime&&runtime.world===this.sourceSpellWorld&&this.pcMotionOwner&&!this.movement&&!pcHasTravel.call(this.scripts.engine,draft,ACTOR_ID)&&!draft.objectIsOff(ACTOR_ID)){
-      (require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).assertAuthorityOriginalPcUnconsciousClock(runtime.world,this.pcMotionOwner,runtime.native,draft);return
+    const fatigueWorld=runtime?.world??(this.#pcCombatFactory?this.sourceSpellWorld:null)
+    if(actor.profile==='original-pc64'&&actor.life==='unconscious'&&fatigueWorld&&fatigueWorld===this.sourceSpellWorld&&this.pcMotionOwner&&!this.movement&&!pcHasTravel.call(this.scripts.engine,draft,ACTOR_ID)&&!draft.objectIsOff(ACTOR_ID)){
+      (require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).assertAuthorityOriginalPcUnconsciousClock(fatigueWorld,this.pcMotionOwner,runtime?.native??null,draft);return
     }
     if(actor.profile==='original-pc64'&&actor.life==='dead'&&runtime&&runtime.world===this.sourceSpellWorld&&this.pcMotionOwner&&!this.movement&&!pcHasTravel.call(this.scripts.engine,draft,ACTOR_ID)&&!draft.objectIsOff(ACTOR_ID)){
       assertAuthorityOriginalPcStationaryDeathClock(this.pcMotionOwner,runtime.world,runtime.native,draft);return
@@ -9239,7 +9251,7 @@ export class AuthorityServer {
       // strict; the actual Native image/Source/placement joins are checked below.
       const nativePlayerOverlapActor=nativeSaved&&nativeRuntime?nativeRuntime.actor.sourcePath:undefined
       if (x < 0 || y < 0 || x >= candidateMap.width * Sector.Width || y >= candidateMap.height * Sector.Height ||
-          this.checkpointLocationBlocked(x, y, doors.candidate, { ...scripts.transaction.candidate.off, ...npcBirths?.off }, candidateNpcs, nativePlayerOverlapActor, combat.lifeById, candidateMap, candidateNpcMaps, npcBirths?.entities as unknown as ReadonlyMap<string, AuthorityEntity>,nativeSaved?{poses:new Map(),flags:new Map(),nativePlayer:this.player}:undefined)) throw checkpointError('CHECKPOINT_INVALID')
+          this.checkpointLocationBlocked(x, y, doors.candidate, { ...scripts.transaction.candidate.off, ...npcBirths?.off }, candidateNpcs, nativePlayerOverlapActor, combat.lifeById, candidateMap, candidateNpcMaps, npcBirths?.entities as unknown as ReadonlyMap<string, AuthorityEntity>,nativeSaved||sourcePcSaved?.version===3?{poses:new Map(),flags:new Map(),nativePlayer:this.player}:undefined)) throw checkpointError('CHECKPOINT_INVALID')
       if(nativeSaved&&nativeRuntime){
         const point=candidateNpcs.get(nativeRuntime.actor.sourcePath)!,poses=new Map<AuthorityEntity,AuthoritySpatialPose>((ownership.objectPoses??[]).map(row=>[row.actor,row.pose])),flags=new Map<AuthorityEntity,AuthorityEntity['base']['flags']>(),registry=registration!.entityRegistry
         if(ownership.terrainFlags)for(const row of readOwnershipTerrainFlags(ownership.terrainFlags,this.world.entityManager as unknown as Manager,registry).rows)flags.set(row.entity as unknown as AuthorityEntity,row.after)
@@ -9446,20 +9458,21 @@ export class AuthorityServer {
     // Authenticate this Server before any optional candidate supplier access.
     const native=this.#nativeCombatRuntime,nativeActor=candidateObjects?.nativeActor,nativePlayer=candidateObjects?.nativePlayer
     if(nativePlayer){
-      if(!native||nativePlayer!==this.player||native.world!==this.sourceSpellWorld||nativePlayer.map!==geometry||this.options.pcMotion?.profile!=='selected-source-pc16086-private-walk-v1')
-        throw new Error('Native PC checkpoint occupancy requires its actual Source player and World')
-      const owners=readAuthorityOriginalSourcePcPlanningOwners(native.world,nativePlayer)
+      const playerWorld=native?.world??this.sourceSpellWorld
+      if(!playerWorld||!native&&!this.#pcCombatFactory||nativePlayer!==this.player||playerWorld!==this.sourceSpellWorld||nativePlayer.map!==geometry||this.options.pcMotion?.profile!=='selected-source-pc16086-private-walk-v1')
+        throw new Error('Original PC checkpoint occupancy requires its actual Source player and World')
+      const owners=readAuthorityOriginalSourcePcPlanningOwners(playerWorld,nativePlayer)
       if(owners.map!==geometry||owners.player!==nativePlayer||owners.manager!==this.world.entityManager||npcPlanningDeref.call(owners.server)!==this)
         throw new Error('Native PC checkpoint occupancy lost its defining physical owners')
     }
     if(nativeActor&&(this.#nativeCombatRuntime?.actor!==nativeActor||nativeActor.sourcePath!==exceptId||nativeActor.map!==geometry||
       candidateNpcs.get(exceptId!)?.[0]!==x||candidateNpcs.get(exceptId!)?.[1]!==y))throw new Error('Native checkpoint occupancy requires the actual saved Source mover')
     const tile = geometry.getTile(x, y)
-    // Native61 can be interrupted between the two LOCATION normalizations
+    // Original5/61 can be interrupted between the LOCATION normalizations
     // of a diagonal step. Its actual42B090 cleanup centers that intermediate
-    // LOCATION, even on a SEC-masked cell. Restoring that saved Native pose
+    // LOCATION, even on a SEC-masked cell. Restoring that saved Source pose
     // does not start a new walk. Preserve loaded-tile and bulk occupancy checks;
-    // ordinary PC/AI checkpoints still require their walkable terrain policy.
+    // PC/AI profiles without the original motion owner keep the grid policy.
     if (!tile?.type || !nativePlayer&&tile.blocked) return true
     // Inspect the candidate without editing live collision state or moving the
     // player temporarily. The current player occupancy is replaced on load.
@@ -10845,6 +10858,8 @@ export function readAuthorityNativeNpcDamageCoordinator(server:AuthorityServer,w
   return sourceAttackFactoryApply(nativeNpcDamageCoordinatorRead,server,[world,actor])
 }
 export function readAuthoritySourcePcCombatDamageCoordinator(server:AuthorityServer,world:AuthorityOriginalSpellWorld,actor:AuthorityEntity):AuthoritySourcePcScriptDamage {return sourceAttackFactoryApply(sourcePcCombatDamageRead,server,[world,actor])}
+const sourcePcFatigueCoordinatorRead=AuthorityServer.prototype.readSourcePcFatigueCoordinator
+export function readAuthoritySourcePcFatigueCoordinator(server:AuthorityServer,world:AuthorityOriginalSpellWorld,player:AuthorityEntity):AuthoritySourcePcScriptDamage{return sourceAttackFactoryApply(sourcePcFatigueCoordinatorRead,server,[world,player])}
 const sourceAttackSoundPolicy=AuthorityServer.prototype.readSourceAttackSoundPolicy
 export function readAuthorityOriginalSourceAttackSoundPolicy(server:AuthorityServer,world:AuthorityOriginalSpellWorld,actor:AuthorityEntity):'server-muted-v1' {return sourceAttackFactoryApply(sourceAttackSoundPolicy,server,[world,actor])}
 

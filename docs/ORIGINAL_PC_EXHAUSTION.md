@@ -5,6 +5,59 @@ original movement cleanup, fall unconscious, remain prone and recover while
 idle. This extends [running fatigue](ORIGINAL_PC_RUNNING_FATIGUE.md). It is a
 bounded server integration using the original map, scripts and player artwork.
 
+
+## Standalone Source running and fatigue, 2026-11-18
+
+The selected Source player now owns combat Run4, its nested turn53 and movement5,
+fatigue debits, exhaustion, FallDown62 and GetUp63 through the actual Server,
+World, Resources, Motion, CurrentAid and physical services. An NPC combat
+participant is no longer required for these operations. The separate Native
+path retains its defining owner and original death handling.
+
+The existing430FC0 kernel advances the normal running counter on LOCATION
+normalization and debits one fatigue point at five crossings. It retains the
+original flag-dependent threshold and resets the counter through the same
+callback. An owned readable script can bring fatigue to1 through `game.damage`;
+public Run then reaches the real debit. Test code changes no live actor fields,
+saved resources, animation counters or game clocks.
+
+The coordinator has a distinct fatigue runtime. Only an active real setter can
+request the ordered spell/worn/knockdown/end-turn tail, and only its real positive
+transition or dispatched type8 recovery can request GetUp. A null Native peer
+grants no writer authority. World/actor/resource identities and the current
+transaction remain mandatory. Generator registrations retain real active
+knockdown/movement allocations while renewing their actual Reference leases.
+
+A running player can stop at an intermediate diagonal LOCATION on a SEC-masked
+cell. Source checkpoint version3 now validates that stationary pose using the
+original PC collision policy, as the Native player already did. The Source
+player/World/physical owners must authenticate; loaded terrain and bulk/critter
+occupancy still apply. Ordinary actors keep their grid policy. This changes
+placement validation, not movement admission.
+
+The opt-in `authority-source-pc-fatigue-runtime.test.cts` covers full54-section
+exhaustion undo and late-failure rollback, actual generator renewal, FallDown,
+retired prone state, pause, explicit healing, original type8 timer recovery,
+GetUp, combat idle and same-host checkpoint restoration. Its public Run mode
+witnesses Run ART, the five-crossing debit, movement cleanup and the complete
+recovery episode. `authority-source-pc-fatigue-restore.test.cts` loads the actual
+run checkpoint into a fresh host, compares all54 sections, continues simulation
+and checks that an occupied NPC tile and a foreign player remain refused.
+
+Private evidence uses `local-data/test-results/2026-11-18-source-pc-fatigue-*`.
+The focused original world has an authored inn spawn and excludes compatibility
+heartbeats1330/1338. Owned fatigue scripts are private fixture additions; original
+retail binaries and scripts remain unchanged. Retained434DE0,45E610,45D5A0 and
+430FC0 exports supply the semantic basis; this is not a fresh Wine comparison.
+Rules208 identifies the behavior and rejects older content identities. World90,
+Native25, Source PC3 and protocol49 retain their schemas.
+
+Standalone active movement/fallen-body saves, HP death/corpse integration,
+nonempty worn/spell effects and turn-based accounting remain open. This
+correctness slice does not qualify general campaign gameplay, responsiveness,
+rendered pixels or audio.
+
+
 ## Original lifecycle
 
 The absolute `45D5A0` setter retains the original notification and type8 timer

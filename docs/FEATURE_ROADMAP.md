@@ -1,5 +1,12 @@
 # Feature and implementation roadmap
 
+[Standalone Source combat running and fatigue](ORIGINAL_PC_EXHAUSTION.md#standalone-source-running-and-fatigue-2026-11-18)
+now execute Run4, the actual five-crossing debit, exhaustion, FallDown and
+GetUp through player-owned services. Script healing, original timer recovery,
+generator renewal and warm/fresh recovered checkpoints are covered in a focused
+original-data world. Active standalone motion/body saves, independent HP death,
+general attacks/equipment and responsive full-world gameplay remain open.
+
 The [original follower leader-warning primitive](ORIGINAL_FOLLOWER_LOYALTY.md)
 now consumes pending reaction/alignment markers in the shared authority
 transaction using native thresholds and bypass order. Negative reaction

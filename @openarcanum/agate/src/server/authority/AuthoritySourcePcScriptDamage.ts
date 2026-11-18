@@ -62,6 +62,8 @@ export interface AuthoritySourcePcScriptDamageOptions {
   readonly ownership: InventoryOwnership
   readonly gameSeconds:(draft:ScriptTransactionDraft)=>number
   readonly deathRuntime?:()=>Readonly<{world:AuthorityOriginalSpellWorld;native:AuthorityOriginalAttackNative}>|null
+  /** Fatigue has its own player lifecycle; a combat recipient is optional. */
+  readonly fatigueRuntime?:()=>Readonly<{world:AuthorityOriginalSpellWorld;native:AuthorityOriginalAttackNative|null}>|null
 }
 export interface AuthoritySourcePcDeathResult {
   readonly outcome:'vetoed'|'completed'
@@ -171,37 +173,40 @@ export default class AuthoritySourcePcScriptDamage {
     const frame:FatigueWrite={token:freeze({}),draft,damage,before,next:0};this.#fatigueWrites.push(frame)
     try{writeFatigue(o.resources,this,o.actor,damage,before,draft)}finally{check(this.#fatigueWrites.pop()===frame,'fatigue write lifetime changed')}
   }
+  #fatigueRuntime(o:AuthoritySourcePcScriptDamageOptions) {
+    return o.fatigueRuntime?o.fatigueRuntime():o.deathRuntime?.()
+  }
   fatigueOperation(resources:AuthorityResources,actor:AuthorityEntity,damage:number,before:number,operation:AuthorityPcFatigueOperation,draft:ScriptTransactionDraft):void {
     apply(ownerAssert,this,[resources,actor,draft]);const frame=this.#fatigueWrites.at(-1),order=['spells','worn','knockdown','end-turn'] as const
     check(frame?.draft===draft&&frame.damage===damage&&frame.before===before&&order[frame.next]===operation,'actual ordered fatigue setter required')
-    const runtime=this.#scope!.deathRuntime?.();check(runtime,'unconscious fatigue requires the actual Native World')
+    const runtime=this.#fatigueRuntime(this.#scope!);check(runtime,'unconscious fatigue requires the actual player World')
     const api=require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')
     api.performAuthorityOriginalPcFatigueOperation(runtime.world,runtime.native,this,frame.token,operation,draft)
     check(this.#fatigueWrites.at(-1)===frame&&order[frame.next]===operation,'fatigue transition changed its invocation');frame.next++
   }
-  fatigueClaim(world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative,token:object,operation:AuthorityPcFatigueOperation,draft:ScriptTransactionDraft) {
-    const o=this.#current(draft,false),frame=this.#fatigueWrites.at(-1),runtime=o.deathRuntime?.(),order=['spells','worn','knockdown','end-turn'] as const
+  fatigueClaim(world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative|null,token:object,operation:AuthorityPcFatigueOperation,draft:ScriptTransactionDraft) {
+    const o=this.#current(draft,false),frame=this.#fatigueWrites.at(-1),runtime=this.#fatigueRuntime(o),order=['spells','worn','knockdown','end-turn'] as const
     apply(ownerAssert,this,[o.resources,o.actor,draft])
     check(frame?.token===token&&frame.draft===draft&&runtime?.world===world&&runtime.native===native&&order[frame.next]===operation,'actual live Native fatigue transition required')
-    const review=()=>{this.#current(draft,false);check(this.#fatigueWrites.at(-1)===frame&&frame.token===token&&order[frame.next]===operation,'fatigue transition expired')}
+    const review=()=>{this.#current(draft,false);const current=this.#fatigueRuntime(o);check(current?.world===world&&current.native===native&&this.#fatigueWrites.at(-1)===frame&&frame.token===token&&order[frame.next]===operation,'fatigue transition expired')}
     return freeze({player:o.actor,manager:o.manager,map:o.map,scripts:o.scripts,resources:o.resources,ownership:o.ownership,damage:frame.damage,review})
   }
-  wakeClaim(world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative,token:object,draft:ScriptTransactionDraft) {
-    const o=this.#current(draft,false),wake=this.#wake,runtime=o.deathRuntime?.()
+  wakeClaim(world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative|null,token:object,draft:ScriptTransactionDraft) {
+    const o=this.#current(draft,false),wake=this.#wake,runtime=this.#fatigueRuntime(o)
     apply(ownerAssert,this,[o.resources,o.actor,draft])
     check(wake?.token===token&&wake.draft===draft&&runtime?.world===world&&runtime.native===native,'actual recovery GetUp invocation required')
-    const review=()=>{check(this.#wake===wake,'recovery GetUp invocation expired');wake.review();this.#current(draft,false);check(damageState(o.resources,o.actor,draft).life==='conscious','recovery GetUp requires positive fatigue')}
+    const review=()=>{const current=this.#fatigueRuntime(o);check(current?.world===world&&current.native===native&&this.#wake===wake,'recovery GetUp invocation expired');wake.review();this.#current(draft,false);check(damageState(o.resources,o.actor,draft).life==='conscious','recovery GetUp requires positive fatigue')}
     review();return freeze({player:o.actor,manager:o.manager,map:o.map,scripts:o.scripts,resources:o.resources,ownership:o.ownership,review})
   }
   #requestGetUp(draft:ScriptTransactionDraft,review:()=>void):void {
-    const o=this.#scope,runtime=o?.deathRuntime?.();check(o&&runtime&&!this.#wake,'actual unreserved wake World required')
+    const o=this.#scope,runtime=o&&this.#fatigueRuntime(o);check(o&&runtime&&!this.#wake,'actual unreserved wake World required')
     review();const wake=freeze({token:freeze({}),draft,review});this.#wake=wake
     try{(require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).requestAuthorityOriginalPcRecoveryGetUp(runtime.world,runtime.native,this,wake.token,draft)}finally{this.#wake=null}
   }
-  healingClaim(world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative,token:object,draft:ScriptTransactionDraft) {
-    const o=this.#current(draft,false),frame=this.#healingFrames.at(-1),runtime=o.deathRuntime?.()
+  healingClaim(world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative|null,token:object,draft:ScriptTransactionDraft) {
+    const o=this.#current(draft,false),frame=this.#healingFrames.at(-1),runtime=this.#fatigueRuntime(o)
     apply(ownerAssert,this,[o.resources,o.actor,draft]);check(frame?.token===token&&frame.draft===draft&&frame.phase==='complete'&&runtime?.world===world&&runtime.native===native,'actual completed fatigue healing required')
-    const review=()=>{check(this.#healingFrames.at(-1)===frame&&frame.phase==='complete','healing invocation expired');this.#current(draft,false);check(damageState(o.resources,o.actor,draft).fatigueDamage===frame.expectedDamage,'healing result changed')}
+    const review=()=>{const current=this.#fatigueRuntime(o);check(current?.world===world&&current.native===native&&this.#healingFrames.at(-1)===frame&&frame.phase==='complete','healing invocation expired');this.#current(draft,false);check(damageState(o.resources,o.actor,draft).fatigueDamage===frame.expectedDamage,'healing result changed')}
     review();return freeze({player:o.actor,manager:o.manager,map:o.map,scripts:o.scripts,resources:o.resources,ownership:o.ownership,review})
   }
   /**4B58C0 flags0 fatigue branch. The Resource service routes its actual PC
@@ -219,7 +224,7 @@ export default class AuthoritySourcePcScriptDamage {
           this.#writeFatigue(plan.damageAfter,before.fatigueDamage,draft);frame.expectedDamage=damageState(resources,actor,draft).fatigueDamage;frame.phase='written'
           if(before.fatiguePoints<1&&damageState(resources,actor,draft).fatiguePoints>0)this.#requestGetUp(draft,()=>{check(this.#healingFrames.at(-1)===frame&&frame.phase==='written'&&damageState(resources,actor,draft).fatigueDamage===frame.expectedDamage,'actual completed healing setter required for wake')})
         }
-        frame.phase='complete';const runtime=o.deathRuntime?.()
+        frame.phase='complete';const runtime=this.#fatigueRuntime(o)
         if(runtime)(require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).assertAuthorityOriginalPcHealingTail(runtime.world,runtime.native,this,frame.token,draft)
         this.#current(draft,false)
       }finally{check(this.#healingFrames.pop()===frame,'healing lifetime changed');this.#activeDepth--;if(this.#activeDepth===0)this.#activeDraft=null}
@@ -544,7 +549,7 @@ export default class AuthoritySourcePcScriptDamage {
   }
   /**430FC0 reaches45D5A0 directly, without damage resistance, TakingDamage or
    * a fabricated NPC recipient. Only the active World cost invocation owns it. */
-  runningFatigue(world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative,token:object,draft:ScriptTransactionDraft):number {
+  runningFatigue(world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative|null,token:object,draft:ScriptTransactionDraft):number {
     const claim=(require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).readAuthorityOriginalPcRunningFatigueClaim(world,native,this,token,draft),o=this.#scope
     check(o&&claim.player===o.actor&&claim.manager===o.manager&&claim.map===o.map&&claim.scripts===o.scripts&&claim.resources===o.resources,'actual player movement fatigue tuple required')
     return draft.guard(()=>{

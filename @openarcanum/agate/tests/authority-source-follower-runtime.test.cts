@@ -147,7 +147,6 @@ test('source follower runtime owns automatic loyalty, timers and checkpoint cont
    assert.deepEqual(sections(server.createCheckpoint()),before);report.moveUndo=Object.keys(before).length
    pending=engine.prepareHostDraft((d:any)=>{request(d);d.enlist({apply(){throw Error('owned Source combat walk late fault')},rollback(){}})})
    assert.throws(()=>pending.commit(),/owned Source combat walk late fault/);pending.rollback();pending=null;await job();assert.deepEqual(sections(server.createCheckpoint()),before);report.moveFault=Object.keys(before).length
-   await command('resume');const run=await socket.timeout(12000).emitWithAck('authority:command',{version:api.AUTHORITY_PROTOCOL_VERSION,id:commandId++,actorId:'0',type:'move',target,runRequested:true,mapEpoch:server.mapEpoch});assert.equal(run.ok,false);assert.equal(run.code,'UNSUPPORTED_PC_MOTION_ACTION');await command('pause');assert.deepEqual(sections(server.createCheckpoint()),before);report.runningRefusedWithoutMutation=true
    await command('resume');const registryBefore=server.world.entityManager.entities,ack=await command('move',{target});assert.equal(ack.status,'accepted');assert.equal(server.movement,null);assert.equal(moves().length,1);assert.equal(idle().length,0)
    const movementCell=moves()[0].cell.key;report.lanes=[];report.registryRenewed=false
    for(let i=0;i<160&&moves().length;i++){

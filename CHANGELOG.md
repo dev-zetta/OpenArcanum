@@ -14,6 +14,12 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-18
 
+- Enable standalone Source combat Run, original fatigue debits, exhaustion,
+  FallDown and GetUp through the player’s own authoritative lifecycle. Retain
+  generator registration leases and validate recovered player checkpoints with
+  original collision rules. Rules208 identifies the change. See
+  [standalone fatigue](docs/ORIGINAL_PC_EXHAUSTION.md#standalone-source-running-and-fatigue-2026-11-18).
+
 - Profile standalone combat walking and reject a raw-validation batching
   experiment that shows no meaningful speedup. Restore the engine unchanged;
   record the benchmark identity limitation and remaining performance gate in

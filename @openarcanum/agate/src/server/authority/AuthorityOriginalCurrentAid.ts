@@ -1351,6 +1351,17 @@ export default class AuthorityOriginalCurrentAid {
     this.#reviewPcWord(s.word,s.fidget)
     return Object.freeze({word:s.word,revision:s.revision,fidgetKey:s.fidget?.cell??null})
   }
+  /** Read the real standalone player's fatigue body; this grants no writer. */
+  sourcePcFatigueAidState(world:AuthorityOriginalSpellWorld) {
+    const o=this.#scope(),actual=(require('./AuthorityOriginalSpellWorld')as typeof import('./AuthorityOriginalSpellWorld')).readAuthorityOriginalPcCombatInputOwners(world)
+    check(actual.currentAid===this&&actual.player===o.player,'actual standalone PC fatigue body required')
+    this.#reviewPcLights();const s=this.#pcState
+    check(s&&!this.#pcPending&&!this.#restore&&!this.#restoreReservation&&!s.death&&!s.stun&&!s.strike&&!s.actionMotion,'quiescent PC fatigue body required')
+    if(s.fidget)check(s.fidget.world.deref()===world&&s.fidget.actor.deref()===o.player,'PC fatigue idle belongs to another World')
+    if(s.knockdown)check(s.knockdown.world.deref()===world&&s.knockdown.actor.deref()===o.player,'PC fatigue body belongs to another World')
+    this.#reviewPcWord(s.word,s.fidget,undefined,undefined,undefined,s.knockdown)
+    return Object.freeze({word:s.word,knockdownCell:s.knockdown?.cell??null,prone:s.knockdown?.prone??null})
+  }
   nativePcAidState(world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative) {
     const o=this.#scope();let binding:AttackNativeBinding|undefined
     npcMotionEach.call(this.#attackNatives,(row:AttackNativeBinding)=>{if(row.world===world&&row.owner===native)binding=row})
@@ -1584,6 +1595,8 @@ export function prepareAuthorityOriginalAidRestore(owner:AuthorityOriginalCurren
 }
 const nativePcAidState=AuthorityOriginalCurrentAid.prototype.nativePcAidState
 export function peekAuthorityOriginalNativePcAid(owner:AuthorityOriginalCurrentAid,world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative):ReturnType<AuthorityOriginalCurrentAid['nativePcAidState']> {return Reflect.apply(nativePcAidState,owner,[world,native])}
+const sourcePcFatigueAidState=AuthorityOriginalCurrentAid.prototype.sourcePcFatigueAidState
+export function peekAuthorityOriginalSourcePcFatigueAid(owner:AuthorityOriginalCurrentAid,world:AuthorityOriginalSpellWorld):ReturnType<AuthorityOriginalCurrentAid['sourcePcFatigueAidState']>{return Reflect.apply(sourcePcFatigueAidState,owner,[world])}
 const nativePcDeathAidState=AuthorityOriginalCurrentAid.prototype.nativePcDeathAidState
 export function peekAuthorityOriginalNativePcDeathAid(owner:AuthorityOriginalCurrentAid,world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative):ReturnType<AuthorityOriginalCurrentAid['nativePcDeathAidState']> {return Reflect.apply(nativePcDeathAidState,owner,[world,native])}
 export function prepareAuthorityOriginalNativePcAidRestore(owner:AuthorityOriginalCurrentAid,world:AuthorityOriginalSpellWorld,generation:AuthorityOriginalSourceRestoreGeneration):PreparedAuthorityOriginalSourceBinding {return Reflect.apply(sourceAidRestorePrepare,owner,[generation,undefined,undefined,world])}

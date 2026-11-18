@@ -34,7 +34,7 @@ test('public native combat Run debits player fatigue through the original counte
   if(input&&process.env.OPENARCANUM_PC_RUNNING_FATIGUE_RETARGET==='1'){await client.resume('0');assert.equal((await client.move('0',b,true)).ok,true);await client.pause('0');await job();report.publicRetargetAfterRestore=true}
   const finish=process.env.OPENARCANUM_PC_RUNNING_FATIGUE_FINISH==='1',finishTarget=pose()
   if(finish){await client.resume('0');assert.equal((await client.move('0',finishTarget,true)).ok,true);await client.pause('0');await job();report.finishTarget=finishTarget}
-  const initial=current();assert.equal(initial.version,87);assert.equal(initial.originalNativeCombat.image.version,23)
+  const initial=current();assert.equal(initial.version,90);assert.equal(initial.originalNativeCombat.image.version,25)
   assert.ok(initial.originalNativeCombat.image.combat.pcCritterFlags&0x40000)
   const originalDispatch=engine.host.dispatchHostEvent
   t.mock.method(engine.host,'dispatchHostEvent',function(this:any,event:any,draft:any){
