@@ -1,5 +1,41 @@
 # Original player combat commands
 
+## Command strike replay with active original heartbeats (2026-11-18)
+
+The new defender reader is now witnessed through a complete declared Native
+player strike. A private module authors its `Map.json` spawn two tiles from the
+original opponent. An owned, strictly checked TS reward grants one Fate point;
+the genuine World Fate command selects choice2. Attack, Cancel, Save and Load
+run through an authenticated owner connection. Simulation uses awaited async
+frames with real event-loop boundaries, without changing live poses, RNG,
+health or saved state to force a result.
+
+The player executes18/79/61, reaches19, advances the original attack artwork,
+applies damage and earns XP, then cancels to a centered pose. One owner-command
+run deals6 HP and3 fatigue damage and earns16 XP. Another witnessed run deals
+9 HP and earns24 XP; the test checks actual effects rather than fixing the
+damage rolls. Owner Save/Load preserves all54 checkpoint sections. A separate
+server process loads that save through the owner command, compares the same
+54 sections and continues a real simulation frame. Both final runs have zero
+diagnostics and release their entities and archives on teardown.
+
+The initial reference fixture held older generated modules: heartbeat1330 used
+`game.actions.loopFor`, without the loop-flow metadata required by the current
+SDK. The original SCR bytes for1330 and1338 match their prior source hashes.
+The current converter generates separate candidate TS/CJS files with lazy
+loop operands and row metadata; both candidates pass TS7 checking. Previous
+TS/CJS files remain intact, and the private manifest selects the candidates.
+The canonical editable project already uses the current loop API. This fixture
+refresh leaves edited TS intact. No heartbeat exclusions are added:1330 remains
+bound and scheduled in the saved result. Candidate1338 is supplied, but its
+execution is not witnessed by this replay.
+
+The owner-command strike takes about126 seconds under the bounded headless
+check, including setup and restoration. This does not establish responsive,
+rendered, multiplayer or campaign gameplay. The next combat work is independent
+selected-target requests, strike/damage/reaction ownership and moving-target
+acceptance; the declared NPC execution peer still owns those physical paths.
+
 ## Independent Source defender reads (2026-11-18)
 
 `withAuthoritySourceDefenderInputs` opens a synchronous read scope for a selected

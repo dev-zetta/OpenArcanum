@@ -1,5 +1,13 @@
 # Feature and implementation roadmap
 
+[The complete declared player strike](ORIGINAL_PLAYER_COMBAT.md#command-strike-replay-with-active-original-heartbeats-2026-11-18)
+now has a post-reader integration witness through approach, animation, damage,
+XP, owner Cancel/Save/Load and fresh-process continuation. No compatibility
+heartbeat exclusions are applied;1330 remains bound and scheduled, and current
+source candidates for1330/1338 are supplied.
+The bounded replay remains slow; independent selected-target execution and
+damage ownership remain unfinished.
+
 [Selected Source defender reads](ORIGINAL_PLAYER_COMBAT.md#independent-source-defender-reads-2026-11-18)
 now use the actual opponent's metadata, Resource and Inventory owners independently
 of a declared NPC attacker. Three real Source NPCs and the existing Native

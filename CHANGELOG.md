@@ -14,6 +14,13 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-18
 
+- Verify the independent defender reader through an authenticated player Attack,
+  original approach/animation, damage and XP, Cancel, Save/Load and fresh-process
+  continuation. Refresh1330/1338 with separate current-API candidates and no
+  heartbeat exclusions; preserve their previous editable sources.
+  This closes a strike integration gate, not general independent combat or
+  real-time performance acceptance.
+
 - Add an independent, call-scoped Source defender reader for current resources,
   flags, artwork, position and canonical worn items. Player strike field reads
   use it without borrowing an NPC attacker's input runtime. Real-data checks
