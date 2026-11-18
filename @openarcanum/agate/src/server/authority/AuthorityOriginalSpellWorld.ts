@@ -481,6 +481,7 @@ export type OriginalPcMotionWorldCheckpoint = {
   readonly currentAid:OriginalPcCurrentAidSnapshot
 }|{readonly version:3;readonly turns:readonly OriginalSourcePcTurnCheckpoint[];readonly motion:OriginalPcMotionIdleCheckpoint;readonly stance:OriginalSourcePcCombatCheckpoint}
 export interface AuthorityOriginalSpellWorldRestoreContext {
+  readonly npcExperienceSnapshot?:unknown
   readonly pcCorpse?:{readonly owner:AuthorityOriginalPcCorpse;readonly restore:PreparedAuthoritySpatialMoves}
   readonly npcCorpse?:{readonly owner:AuthorityOriginalNpcCorpse;readonly restore:PreparedAuthoritySpatialMoves}
   readonly npcDestruction?:{readonly owner:AuthorityOriginalNpcDestruction;readonly restore:PreparedAuthoritySpatialMoves}
@@ -573,9 +574,10 @@ interface Owned {
 }
 type Words = ReturnType<AuthorityEyeCandyPool['prepareCurrentWordRestore']>
 type Casting = ReturnType<AuthorityOriginalSpellCasting['prepareRestore']>
-type Key = 'pcTurns'|'generation'|'animation'|'nativeCombat'|'nativeActor'|'nativeRegistry'|'binding'|'words'|'runs'|'casting'|'inputs'|'motion'|'npcInputs'|'npcMotion'|'npcRun'|'actorAnimation'
+type Key = 'npcExperience'|'pcTurns'|'generation'|'animation'|'nativeCombat'|'nativeActor'|'nativeRegistry'|'binding'|'words'|'runs'|'casting'|'inputs'|'motion'|'npcInputs'|'npcMotion'|'npcRun'|'actorAnimation'
 type Operation = 'preflightApply'|'apply'|'preflightRollback'|'rollback'|'publish'|'discard'
 interface Restore {
+  npcExperience?:PreparedAuthorityOriginalSourceBinding|null
   pcTurns?:PreparedAuthorityOriginalSourceBinding|null
   corpseLifecycle?:Readonly<{actor:AuthorityEntity;destroyed():boolean}>
   nativeCombat?:PreparedAuthorityOriginalSourceBinding|null
@@ -1045,6 +1047,7 @@ export default class AuthorityOriginalSpellWorld {
   #npcReactionsInitial:OriginalNpcReactionState=this.#npcReactions
   #npcExperience:OriginalNpcExperienceState=createOriginalNpcExperienceState()
   #npcExperienceInitial:OriginalNpcExperienceState=this.#npcExperience
+  #npcExperienceEnrolled=false
   #npcAiCombatInvocation:Readonly<{work:AnimationWork;projectile:CommittedProjectile;actor:AuthorityEntity;source:AuthorityEntity;draft:ScriptTransactionDraft;slot:15|16;validate:()=>void}>|null=null
   #npcModeInvocation:{readonly work:AnimationWork;readonly projectile:CommittedProjectile;readonly actor:AuthorityEntity;readonly source:AuthorityEntity;readonly draft:ScriptTransactionDraft;slot:13|14|null}|null=null
   #npcDamageInvocation:{readonly work:AnimationWork;readonly projectile:CommittedProjectile;readonly actor:AuthorityEntity;readonly source:AuthorityEntity;readonly draft:ScriptTransactionDraft;readonly context:OriginalCombatContext}|null=null
@@ -1322,6 +1325,30 @@ export default class AuthorityOriginalSpellWorld {
     // Actors without a genuine experience ledger remain unsupported. An
     // immutable prototype pool is not a substitute for current experience.
     return readOriginalNpcExperienceActor(state,target.sourcePath).experiencePool
+  }
+  snapshotNpcExperience():OriginalNpcExperienceState|null {
+    this.#scope();if(!this.#npcExperienceEnrolled||this.#sourceAttack)return null
+    check(!this.#preparing&&!this.#restore&&!this.#animationWork&&!this.#transitioning,'Source experience snapshot requires a committed World')
+    this.#pcCombatOwners();return this.#npcExperience
+  }
+  validateNpcExperience(input:unknown):OriginalNpcExperienceState|null {
+    this.#scope()
+    if(!this.#npcExperienceEnrolled||this.#sourceAttack){check(input===null||input===undefined,'unexpected Source experience checkpoint');return null}
+    this.#pcCombatOwners();const parsed=readOriginalNpcExperienceState(input),seeds=this.#npcExperienceInitial.actors
+    check(parsed.actors.length===seeds.length&&parsed.actors.every((row,index)=>row.id===seeds[index]!.id),'Source experience checkpoint enrollment differs')
+    return parsed
+  }
+  #prepareNpcExperienceRestore(input:unknown,work:Restore):PreparedAuthorityOriginalSourceBinding|null {
+    const after=animationApply(sourceExperienceValidate,this,[input]) as OriginalNpcExperienceState|null;if(!after)return null
+    const before=this.#npcExperience,owner=new WeakRef(this);let phase:'prepared'|'applied'|'undone'|'published'|'discarded'='prepared'
+    const current=()=>{const world=owner.deref();check(world&&world.#restore===work,'Source experience restore owner expired');return world},
+      beforeApply=()=>{check(phase==='prepared'&&current().#npcExperience===before,'Source experience restore before-state changed')}
+    return animationFreeze({preflightApply:beforeApply,apply:()=>{beforeApply();current().#npcExperience=after;phase='applied'},
+      preflightRollback:()=>{check((phase==='prepared'||phase==='applied')&&current().#npcExperience===(phase==='applied'?after:before),'Source experience restore rollback prefix changed')},
+      rollback:()=>{check((phase==='prepared'||phase==='applied')&&current().#npcExperience===(phase==='applied'?after:before),'Source experience restore rollback prefix changed');current().#npcExperience=before;phase='undone'},
+      rollbackComplete:()=>{check(phase==='undone'&&current().#npcExperience===before,'Source experience restore outer rewind incomplete')},
+      publish:()=>{check(phase==='applied'&&current().#npcExperience===after,'Source experience restore publication prefix changed');phase='published'},
+      discard:()=>{if(phase==='discarded'||phase==='published'||phase==='undone')return;check(phase==='prepared','undo Source experience restore before discarding');phase='discarded'}})
   }
   sourceDefenderScreenOffset(server:AuthorityServer,target:AuthorityEntity,draft:ScriptTransactionDraft):readonly[number,number]|null {
     const b=animationApply(sourceDefenderBindingsRead,this,[server,target,draft])as ReturnType<AuthorityOriginalSpellWorld['sourceDefenderInputBindings']>
@@ -2586,7 +2613,7 @@ export default class AuthorityOriginalSpellWorld {
       assertManagerPlanningAllocation(o.manager,stamp,b.actor as unknown as Entity,registry);this.#sourceAttack=row;this.#attackBinding=true
       this.#portalDoors=r.doors;this.#portalArt=module.readAuthorityOriginalSourcePortalArtContent(server,this,b.actor)
       animationApply(nativePortalBind,r.doors,[this])
-      let poseBound=false
+      let poseBound=false;const experienceBefore=this.#npcExperience,experienceInitialBefore=this.#npcExperienceInitial
       try{animationApply(attackInputPoseRoutes().bind,undefined,[b.inputs,native,this]);poseBound=true;bindAuthorityOriginalCurrentAidAttackNative(owned.aid,native,this,b.actor,o.references);bindOriginalSourceActorWordWorld(this,o.resources,native);bindOriginalSocialNpcImpactWorld(o.social,this);bindOriginalSocialNativeEquipmentWorld(o.social,this)
         const declarations=[module.readAuthorityOriginalSourceAttackInitialMetadata(server,this,b.actor)],target=module.findAuthorityOriginalSourceAttackTargetMetadata(server,this,b.actor,o.target)
         if(target&&o.target!==b.actor)declarations.push(target)
@@ -2601,10 +2628,11 @@ export default class AuthorityOriginalSpellWorld {
         this.#npcImpactMemory=createOriginalNpcImpactMemory(memory);this.#npcImpactMemoryInitial=this.#npcImpactMemory
         this.#npcReactions=createOriginalNpcReactionState(target&&o.target!==b.actor?[{id:o.target.sourcePath,critterFlags:target.actorSource.fields.CRITTER_FLAGS as number,combatFocusId:originalSocialReference(originalSocialActor(o.catalog,o.target.sourcePath),'NPC_COMBAT_FOCUS'),fleeingFromId:originalSocialReference(originalSocialActor(o.catalog,o.target.sourcePath),'CRITTER_FLEEING_FROM')}]:[]);this.#npcReactionsInitial=this.#npcReactions
         bindOriginalSocialNpcWitnessWorld(o.social,this)
-        this.#npcExperience=createOriginalNpcExperienceState(target&&o.target!==b.actor?[{id:o.target.sourcePath,experiencePool:target.actorSource.fields.NPC_EXPERIENCE_POOL as number}]:[]);this.#npcExperienceInitial=this.#npcExperience
+        if(this.#npcExperienceEnrolled){if(target&&o.target!==b.actor)check(readOriginalNpcExperienceActor(this.#npcExperience,o.target.sourcePath).experiencePool===target.actorSource.fields.NPC_EXPERIENCE_POOL,'Native target Source experience enrollment differs')}
+        else{this.#npcExperience=createOriginalNpcExperienceState(target&&o.target!==b.actor?[{id:o.target.sourcePath,experiencePool:target.actorSource.fields.NPC_EXPERIENCE_POOL as number}]:[]);this.#npcExperienceInitial=this.#npcExperience}
         const content=row.readDamageContent(server,this,b.actor)
         if(content){this.#damageContent=content;animationApply(damageOverlayBind,owned.pool,[this,this.#damageOverlayGrant,content])}}
-      catch(error){const errors:unknown[]=[error];if(poseBound)try{animationApply(attackInputPoseRoutes().retire,undefined,[b.inputs,native,this])}catch(fault){npcAppend(errors,fault)}try{disposeAuthorityOriginalAttackPayload(payload)}catch(fault){npcAppend(errors,fault)}this.#sourceAttack=null;this.#npcImpactMemory=createOriginalNpcImpactMemory();this.#npcImpactMemoryInitial=this.#npcImpactMemory;this.#npcReactions=createOriginalNpcReactionState();this.#npcReactionsInitial=this.#npcReactions;this.#npcExperience=createOriginalNpcExperienceState();this.#npcExperienceInitial=this.#npcExperience;if(errors.length>1)throw new AggregateError(errors,'Source Attack pairing cleanup failed');throw error}
+      catch(error){const errors:unknown[]=[error];if(poseBound)try{animationApply(attackInputPoseRoutes().retire,undefined,[b.inputs,native,this])}catch(fault){npcAppend(errors,fault)}try{disposeAuthorityOriginalAttackPayload(payload)}catch(fault){npcAppend(errors,fault)}this.#sourceAttack=null;this.#npcImpactMemory=createOriginalNpcImpactMemory();this.#npcImpactMemoryInitial=this.#npcImpactMemory;this.#npcReactions=createOriginalNpcReactionState();this.#npcReactionsInitial=this.#npcReactions;this.#npcExperience=experienceBefore;this.#npcExperienceInitial=experienceInitialBefore;if(errors.length>1)throw new AggregateError(errors,'Source Attack pairing cleanup failed');throw error}
       finally{this.#attackBinding=false}
     }finally{disposeManagerPlanningAllocation(o.manager,stamp)}
   }
@@ -3884,7 +3912,12 @@ export default class AuthorityOriginalSpellWorld {
     check(!this.#pcCombatServer&&!this.#animationWork&&!this.#preparing&&!this.#restore&&!this.#transitioning&&this.#pcMotion&&this.#pcMotionContent,'quiescent unbound PC combat factory required')
     const actual=this.#pcCombatServerRead(server,this)
     for(const key of ['manager','maps','map','player','scripts','resources','references','ownership']as const)check(actual[key]===o[key],'PC combat factory differs: '+key)
+    const experience=createOriginalNpcExperienceState(actual.experienceSeeds.map(({actor,metadata})=>{
+      check(actor!==o.player&&actor.map===o.map&&metadata.actorSource.typeId===16&&metadata.actorSource.sourcePath===actor.sourcePath,'Source experience actor differs')
+      return{id:actor.sourcePath,experiencePool:metadata.actorSource.fields.NPC_EXPERIENCE_POOL as number}
+    }))
     this.#pcCombatServer=new WeakRef(server);this.#pcCombatServerOwners=actual
+    this.#npcExperience=experience;this.#npcExperienceInitial=experience;this.#npcExperienceEnrolled=true
     bindOriginalSourceActorWordWorld(this,o.resources)
   }
   #pcCombatOwners() {
@@ -13573,6 +13606,7 @@ export default class AuthorityOriginalSpellWorld {
     try {
       const {options:o,owned}=this.#scope();let pc:OriginalPcMotionWorldCheckpoint|undefined
       const native=context.nativeCombat
+      work.npcExperience=this.#prepareNpcExperienceRestore(context.npcExperienceSnapshot,work)
       if(native){
         check(this.#sourceAttack?.native===native.native&&o.pcMotion&&this.#pcMotion&&this.#pcMotionInputs,'native checkpoint requires the actual paired Native and PC owners')
         check(context.pcMotionSnapshot==null&&context.animationSnapshot==null,'native checkpoint owns its PC and common scheduler images')
@@ -13651,9 +13685,9 @@ export default class AuthorityOriginalSpellWorld {
       for(let i=0;i<saved.length;i++){const inputs=saved[i]!.row.inputs;if(!inputOwners.has(inputs)){inputOwners.add(inputs);npcAppend(npcInputs,prepareNpcInputRestore.call(inputs,work.generation,o.target,context.ownershipFlags,context.equipmentFlags,context.agendaFlags))}}
       work.npcInputs=npcBindingGroup(npcInputs);work.binding=owned.backend.prepareRestoreBinding(work.generation,pc&&pc.version!==3?pc.currentAid:undefined,undefined,native?this:undefined,undefined,undefined,pc?.version===3?this:undefined)
       check(this.#preparing===token&&!this.#restore&&this.#options===o&&this.#owned===owned&&this.#npcMotions===root,'source world changed during preparation');work.runs=context.runs;this.#restore=work
-      return pc||native||saved.length||work.actorAnimation?this.#receipt(work,['binding','words','runs','casting'],['generation',...(work.animation?['animation'] as const:[]),...(pc||native?['inputs','motion'] as const:[]),...(native?['nativeCombat','nativeActor'] as const:[]),...(work.pcTurns?['pcTurns'] as const:[]),...(saved.length?['npcInputs','npcMotion'] as const:[]),...(work.npcRun?['npcRun'] as const:[]),...(work.actorAnimation?['actorAnimation'] as const:[])]):this.#receipt(work,['generation',...(work.animation?['animation'] as const:[]),'binding','words','runs','casting'])
+      return pc||native||saved.length||work.actorAnimation?this.#receipt(work,['binding','words','runs','casting'],['generation',...(work.npcExperience?['npcExperience'] as const:[]),...(work.animation?['animation'] as const:[]),...(pc||native?['inputs','motion'] as const:[]),...(native?['nativeCombat','nativeActor'] as const:[]),...(work.pcTurns?['pcTurns'] as const:[]),...(saved.length?['npcInputs','npcMotion'] as const:[]),...(work.npcRun?['npcRun'] as const:[]),...(work.actorAnimation?['actorAnimation'] as const:[])]):this.#receipt(work,['generation',...(work.npcExperience?['npcExperience'] as const:[]),...(work.animation?['animation'] as const:[]),'binding','words','runs','casting'])
     }catch(error){
-      const failures:unknown[]=[error];const cleanup:({discard():void}|null|undefined)[]=[work.binding,work.actorAnimation,work.npcRun,work.npcInputs,work.npcMotion,work.motion,work.inputs,work.words,work.casting,work.pcTurns,work.nativeActor,work.nativeCombat,work.animation,work.generation]
+      const failures:unknown[]=[error];const cleanup:({discard():void}|null|undefined)[]=[work.npcExperience,work.binding,work.actorAnimation,work.npcRun,work.npcInputs,work.npcMotion,work.motion,work.inputs,work.words,work.casting,work.pcTurns,work.nativeActor,work.nativeCombat,work.animation,work.generation]
       if(!work.npcRun)for(let i=npcRuns.length-1;i>=0;i--)npcAppend(cleanup,npcRuns[i]!);if(!work.npcMotion)for(let i=npcMotions.length-1;i>=0;i--)npcAppend(cleanup,npcMotions[i]!);if(!work.npcInputs)for(let i=npcInputs.length-1;i>=0;i--)npcAppend(cleanup,npcInputs[i]!)
       for(let i=routes.length-1;i>=0;i--)npcAppend(cleanup,routes[i]!.receipt)
       for(let i=0;i<cleanup.length;i++)try{cleanup[i]?.discard()}catch(failure){failures.push(failure)}
@@ -14022,7 +14056,7 @@ export default class AuthorityOriginalSpellWorld {
     if(this.#npcAgendaRestore?.work===work)this.#npcAgendaRestore=null
     if(this.#npcEquipmentRestore?.work===work)this.#npcEquipmentRestore=null
     if(this.#animationRestore?.generation===work.generation){this.#animationRestore.budget?.discard();this.#animationRestore=null}
-    work.pcTurns=null;work.generation=null;work.animation=null;work.nativeCombat=null;work.nativeActor=null;work.binding=null;work.inputs=null;work.motion=null;work.npcInputs=null;work.npcMotion=null;work.npcRun=null;work.actorAnimation=null;work.words=null;work.runs=null;work.casting=null
+    work.npcExperience=null;work.pcTurns=null;work.generation=null;work.animation=null;work.nativeCombat=null;work.nativeActor=null;work.binding=null;work.inputs=null;work.motion=null;work.npcInputs=null;work.npcMotion=null;work.npcRun=null;work.actorAnimation=null;work.words=null;work.runs=null;work.casting=null
     if(this.#restore===work)this.#restore=null
   }
   #enter(action:()=>void):void {
@@ -14088,7 +14122,7 @@ export default class AuthorityOriginalSpellWorld {
       if(work.tail===10){if(work.animation){if(work.started.has('animation'))work.animation.rollbackComplete();else work.animation.discard()};work.tail=11}
       if(work.tail===11){if(work.nativeRegistry){if(work.started.has('nativeRegistry'))work.nativeRegistry.rollbackComplete();else work.nativeRegistry.discard()};work.tail=12}
       if(work.tail===12){if(work.pcTurns){if(work.started.has('pcTurns'))work.pcTurns.rollbackComplete();else work.pcTurns.discard()};work.tail=13}
-      if(work.tail===13){work.generation!.rollbackComplete();work.tail=14}
+      if(work.tail===13){if(work.npcExperience){if(work.started.has('npcExperience'))work.npcExperience.rollbackComplete();else work.npcExperience.discard()};work.generation!.rollbackComplete();work.tail=14}
       owned.backend.validate();work.phase='complete'
       work.words!.discard();work.generation!.discard();this.#release(work)
     })
@@ -14104,7 +14138,7 @@ export default class AuthorityOriginalSpellWorld {
   }
   #releasePrepared(work:Restore):void {
     const failures:unknown[]=[]
-    for(const value of [work.casting,work.runs,work.words,work.binding,work.actorAnimation,work.npcRun,work.npcInputs,work.npcMotion,work.inputs,work.motion,work.nativeActor,work.nativeCombat,work.nativeRegistry,work.pcTurns,work.animation,work.generation])try{value?.discard()}catch(error){failures.push(error)}
+    for(const value of [work.npcExperience,work.casting,work.runs,work.words,work.binding,work.actorAnimation,work.npcRun,work.npcInputs,work.npcMotion,work.inputs,work.motion,work.nativeActor,work.nativeCombat,work.nativeRegistry,work.pcTurns,work.animation,work.generation])try{value?.discard()}catch(error){failures.push(error)}
     if(failures.length)throw new AggregateError(failures,'Source spell world release failed')
     work.phase='discarded';this.#release(work)
   }
@@ -14971,3 +15005,7 @@ const sourceDefenderBindingsRead=AuthorityOriginalSpellWorld.prototype.sourceDef
 export function readAuthorityOriginalSourceDefenderInputBindings(world:AuthorityOriginalSpellWorld,server:AuthorityServer,target:AuthorityEntity,draft:ScriptTransactionDraft):ReturnType<AuthorityOriginalSpellWorld['sourceDefenderInputBindings']>{return animationApply(sourceDefenderBindingsRead,world,[server,target,draft])}
 export function readAuthorityOriginalSourceDefenderExperience(world:AuthorityOriginalSpellWorld,server:AuthorityServer,target:AuthorityEntity,draft:ScriptTransactionDraft):number{return animationApply(sourceDefenderExperienceRead,world,[server,target,draft])}
 export function readAuthorityOriginalSourceDefenderScreenOffset(world:AuthorityOriginalSpellWorld,server:AuthorityServer,target:AuthorityEntity,draft:ScriptTransactionDraft):readonly[number,number]|null{return animationApply(sourceDefenderOffsetRead,world,[server,target,draft])}
+
+const sourceExperienceSnapshot=AuthorityOriginalSpellWorld.prototype.snapshotNpcExperience,sourceExperienceValidate=AuthorityOriginalSpellWorld.prototype.validateNpcExperience
+export function snapshotAuthorityOriginalSourceNpcExperience(world:AuthorityOriginalSpellWorld):OriginalNpcExperienceState|null{return animationApply(sourceExperienceSnapshot,world,[])}
+export function validateAuthorityOriginalSourceNpcExperience(world:AuthorityOriginalSpellWorld,input:unknown):OriginalNpcExperienceState|null{return animationApply(sourceExperienceValidate,world,[input])}

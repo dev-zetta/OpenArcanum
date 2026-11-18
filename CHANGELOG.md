@@ -14,6 +14,13 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-18
 
+- Enroll world-owned Source NPC experience pools from genuine startup metadata,
+  expose their current values to defender reads, and restore them atomically
+  with the Source generation. World91/rules211 add the standalone ledger;
+  Native worlds keep their existing single ledger checkpoint. Verify seed
+  values, invalid roster rejection and restore rollback with bounded test memory.
+  General independent damage/XP execution remains in progress.
+
 - Handle duplicate and replacement fresh PC Attack18 requests through actual
   common root operands and reverse cleanup, retaining the old allocation on
   duplicate refusal or transaction rollback. Recover4364D0 with Ghidra as a

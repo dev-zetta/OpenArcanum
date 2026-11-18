@@ -27,7 +27,7 @@ test('actual NPC projectile death preserves the unconscious PC body and every pa
    audit=()=>hash({native:image(),actors:world.actorAnimationSnapshot(),overlays:api.snapshotAuthorityOriginalOverlayWords(server.eyeCandyPool),lights:server.objectLights.snapshot(),scripts:engine.snapshot(),resources:{state:server.resources.snapshot(),unconscious:api.hasAuthorityResourceOriginalPcUnconscious(server.resources,player)},pose:server.pcMotionOwner.sourcePose()}),
    write=(file:string)=>{fs.writeFileSync(file,JSON.stringify(server.createCheckpoint())+'\n',{flag:'wx'});return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')}
   if(option('INPUT')){
-   const file=option('INPUT')!,saved=JSON.parse(fs.readFileSync(file,'utf8'));server.applyCheckpoint(server.validateCheckpoint(saved));await job();assert.deepEqual(sections(server.createCheckpoint()),sections(saved));report.freshRestoreSections=54;report.inputSha256=crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+   const file=option('INPUT')!,saved=JSON.parse(fs.readFileSync(file,'utf8'));server.applyCheckpoint(server.validateCheckpoint(saved));await job();assert.deepEqual(sections(server.createCheckpoint()),sections(saved));report.freshRestoreSections=55;report.inputSha256=crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
   }else{
    await invoke(0);await invoke(1);assert.equal(resource().hitPoints,1);assert.equal(resource().fatiguePoints,-5);assert.equal(resource().life,'unconscious')
    await resume();await advance(50);if(option('PRONE')==='1')for(let n=0;n<14;n++)await advance();await pause()
@@ -63,7 +63,7 @@ test('actual NPC projectile death preserves the unconscious PC body and every pa
   assert.equal(report.death.lowFatigue,true);assert.equal(report.death.result.outcome,veto?'vetoed':'completed');assert.equal(resource().hitPoints,veto?0:-31970)
   if(veto){assert.equal(report.death.goal,null);assert.equal(report.death.fallOrigin,null);assert.equal(timers('original-corpse-decay').length,0);assert.equal(engine.binding('16086.json#12').counters[0],1)}
   else{assert.equal(report.death.aidBound,true);assert.ok(report.death.fallOrigin);assert.equal(report.death.goal.state.frameAid,0xffffffff);assert.equal(image().pcAttacks.length,0);assert.equal(timers('original-corpse-decay').length,1)}
-  {const saved=server.createCheckpoint(),before=sections(saved);assert.equal(Object.keys(before).length,54)
+  {const saved=server.createCheckpoint(),before=sections(saved);assert.equal(Object.keys(before).length,55)
    for(const kind of ['fatigue-provenance','body-provenance','unwritten-fatigue']){
     const bad=structuredClone(saved),d=bad.originalNativeCombat.image
     if(kind==='fatigue-provenance')d.pcDeath.lowFatigue=false
@@ -71,7 +71,7 @@ test('actual NPC projectile death preserves the unconscious PC body and every pa
     if(kind==='unwritten-fatigue')bad.resources.actors.find((r:any)=>r.id==='0').healthSequence=0
     assert.throws(()=>server.applyCheckpoint(server.validateCheckpoint(bad)));assert.deepEqual(sections(server.createCheckpoint()),before);await job()
    }
-   report.invalidLoadsRejected=3;server.applyCheckpoint(server.validateCheckpoint(saved));await job();assert.deepEqual(sections(server.createCheckpoint()),before);report.deathRestoreSections=54;await advance();assert.deepEqual(sections(server.createCheckpoint()),before);report.pauseSections=54
+   report.invalidLoadsRejected=3;server.applyCheckpoint(server.validateCheckpoint(saved));await job();assert.deepEqual(sections(server.createCheckpoint()),before);report.deathRestoreSections=54;await advance();assert.deepEqual(sections(server.createCheckpoint()),before);report.pauseSections=55
   }
   if(option('NEXT'))report.outputSha256=write(option('NEXT')!)
   for(let n=0;n<32&&world.sourceAttackExecutionView(native).scheduler.inFlight!==null;n++){commit(engine.prepareHostDraft((d:any)=>{api.stepAuthorityOriginalAnimationEvent(world,d)}));await job()}

@@ -29,7 +29,7 @@ test('native running exhaustion interrupts the actual movement and recovers thro
   const advance=async()=>{const elapsed=firstFrame?firstElapsed:250;firstFrame=false;await server.advanceSimulationAsync(server.scriptTickAt+elapsed);await job();server.assertHealthyWorld()}
   const input=process.env.OPENARCANUM_PC_EXHAUSTION_INPUT,limit=Number(process.env.OPENARCANUM_PC_EXHAUSTION_FRAMES??12)
   assert.ok(Number.isInteger(limit)&&limit>0&&limit<=24)
-  if(input){mark('before-cold-restore');const saved=JSON.parse(fs.readFileSync(input,'utf8'));server.applyCheckpoint(server.validateCheckpoint(saved));await job();assert.deepEqual(sections(current()),sections(saved));report.freshRestoreSections=54;report.inputSha256=crypto.createHash('sha256').update(fs.readFileSync(input)).digest('hex');mark('cold-restored')}
+  if(input){mark('before-cold-restore');const saved=JSON.parse(fs.readFileSync(input,'utf8'));server.applyCheckpoint(server.validateCheckpoint(saved));await job();assert.deepEqual(sections(current()),sections(saved));report.freshRestoreSections=55;report.inputSha256=crypto.createHash('sha256').update(fs.readFileSync(input)).digest('hex');mark('cold-restored')}
   else{
    const prepared=engine.prepare({scriptId:'owned:exhaustion-setup',entryLine:0,attachmentPoint:1,triggererId:'0',attacheeId:null,extraId:null,playerId:'0'})
    prepared.commit();prepared.flushEffects();assert.deepEqual(prepared.publicationErrors,[]);assert.equal(resource().fatiguePoints,1);report.authoredPrime=true
@@ -152,7 +152,7 @@ test('native running exhaustion interrupts the actual movement and recovers thro
   await client.pause('0');await job();const saved=current(),hashes=sections(saved)
   report.savedProne=saved.originalNativeCombat.image.pcAid.prone
   if(process.env.OPENARCANUM_PC_EXHAUSTION_EXPECT_PRONE==='1'){assert.equal(report.savedProne,true);assert.equal(saved.originalNativeCombat.image.pcAttacks.length,0)}
-  assert.equal(Object.keys(hashes).length,54);await advance();assert.deepEqual(sections(current()),hashes);report.pauseSections=54
+  assert.equal(Object.keys(hashes).length,55);await advance();assert.deepEqual(sections(current()),hashes);report.pauseSections=55
   if(process.env.OPENARCANUM_PC_EXHAUSTION_NEXT){fs.writeFileSync(process.env.OPENARCANUM_PC_EXHAUSTION_NEXT,JSON.stringify(saved)+'\n',{flag:'wx'});report.outputSha256=crypto.createHash('sha256').update(fs.readFileSync(process.env.OPENARCANUM_PC_EXHAUSTION_NEXT)).digest('hex')}
   report.finalFatigue=resource().fatiguePoints;report.endClockMs=engine.snapshot().clockMs;assert.deepEqual(report.diagnostics,[]);report.completed=true
  }catch(e){const describe=(v:any,depth=0):any=>depth>7||!(v instanceof Error)?String(v):{message:v.message,stack:v.stack,cause:v.cause?describe(v.cause,depth+1):null,...(v instanceof AggregateError?{errors:v.errors.slice(0,5).map((e:unknown)=>describe(e,depth+1))}:{})};report.error=describe(e);report.worldFault=describe(server?.worldFault);report.tickFault=describe(server?.scripts?.tickFailure);throw e

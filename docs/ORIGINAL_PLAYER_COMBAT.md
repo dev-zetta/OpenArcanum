@@ -1,5 +1,34 @@
 # Original player combat commands
 
+## World-owned Source NPC experience pools (2026-11-18)
+
+Enrolled Source NPCs now have actual per-world experience pools, initialized once
+from their genuine original metadata. The PC factory captures a deterministic
+roster across movement/equipment and declared Source input/target metadata.
+Defender field0x11e reads the current ledger instead of returning the immutable
+original seed or requiring a Native attacker. Numeric Source identities remain
+stable across restoration; separate Worlds own separate state.
+
+Standalone Source saves include `originalNpcExperience`. A genuine Source restore
+participant installs and rolls back that ledger with the common World generation.
+Missing, reordered, duplicated or foreign actor rows and malformed signed values
+reject before installation. Native worlds retain their existing Native ledger
+checkpoint, now including the enrolled Source roster; there is no second serialized
+copy of the same current state. World checkpoints advance to91 and rules to211;
+Native25 and protocol49 remain unchanged. Earlier saves are incompatible.
+
+Original-data checks cover three Source NPCs, their original seed values and
+current-field reads. Authored save-state pool values exercise loading, fault
+rollback after installation, and fresh-process restoration. These authored values
+are persistence-contract tests, not evidence of earned XP or independent damage.
+Full existing Native strike/XP regression remains required. General independent
+strike, damage/reaction ownership and dynamic NPC enrollment remain open.
+
+The initial restore stress harness exceeded its512 MiB heap by retaining full-world
+checkpoint copies and candidates in one job. It now copies only the small ledger
+section, releases candidates and yields jobs between restores. The corrected
+replay passes with the same cap; failed evidence is retained privately.
+
 ## Duplicate and replacement attack requests (2026-11-18)
 
 A second fresh PC Attack18 request now reads the actual existing root operands

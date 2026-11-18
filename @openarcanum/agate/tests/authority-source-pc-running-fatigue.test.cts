@@ -24,7 +24,7 @@ test('public native combat Run debits player fatigue through the original counte
   assert.ok(Number.isInteger(limit)&&limit>0&&limit<=16,'bounded original-data segment')
   if(input){
    const saved=JSON.parse(fs.readFileSync(input,'utf8'));server.applyCheckpoint(server.validateCheckpoint(saved));await job()
-   const hashes=sections(current());assert.equal(Object.keys(hashes).length,54);assert.deepEqual(hashes,sections(saved));report.freshRestoreSections=54
+   const hashes=sections(current());assert.equal(Object.keys(hashes).length,55);assert.deepEqual(hashes,sections(saved));report.freshRestoreSections=55
    report.inputSha256=crypto.createHash('sha256').update(fs.readFileSync(input)).digest('hex')
   }else{
    await client.resume('0');const combat=await client.combatMode('0',true,server.revision);assert.equal(combat.ok,true)
@@ -34,7 +34,7 @@ test('public native combat Run debits player fatigue through the original counte
   if(input&&process.env.OPENARCANUM_PC_RUNNING_FATIGUE_RETARGET==='1'){await client.resume('0');assert.equal((await client.move('0',b,true)).ok,true);await client.pause('0');await job();report.publicRetargetAfterRestore=true}
   const finish=process.env.OPENARCANUM_PC_RUNNING_FATIGUE_FINISH==='1',finishTarget=pose()
   if(finish){await client.resume('0');assert.equal((await client.move('0',finishTarget,true)).ok,true);await client.pause('0');await job();report.finishTarget=finishTarget}
-  const initial=current();assert.equal(initial.version,90);assert.equal(initial.originalNativeCombat.image.version,25)
+  const initial=current();assert.equal(initial.version,91);assert.equal(initial.originalNativeCombat.image.version,25)
   assert.ok(initial.originalNativeCombat.image.combat.pcCritterFlags&0x40000)
   const originalDispatch=engine.host.dispatchHostEvent
   t.mock.method(engine.host,'dispatchHostEvent',function(this:any,event:any,draft:any){
@@ -110,8 +110,8 @@ test('public native combat Run debits player fatigue through the original counte
   }
   if(finish){assert.equal(report.combatRunCompleted,true);assert.equal((await client.combatMode('0',false,server.revision)).ok,true);report.publicCombatExit=true}
   await client.pause('0');await job()
-  const saved=current(),hashes=sections(saved);assert.equal(Object.keys(hashes).length,54)
-  await advance();assert.deepEqual(sections(current()),hashes);await job();report.pauseSections=54
+  const saved=current(),hashes=sections(saved);assert.equal(Object.keys(hashes).length,55)
+  await advance();assert.deepEqual(sections(current()),hashes);await job();report.pauseSections=55
   const timers=engine.snapshot().scheduled.filter((r:any)=>r.event?.kind==='original-fatigue'&&r.event.holderId==='0')
   if(debits&&resource().fatiguePoints<resource().maxFatigue){assert.equal(timers.length,1);assert.equal(timers[0].event.nativeType,8);assert.equal(timers[0].event.subtype,0);report.originalRecoveryScheduled=true}
   if(process.env.OPENARCANUM_PC_RUNNING_FATIGUE_FX==='1'){assert.equal(server.eyeCandyPool.currentWordLanes().filter((r:any)=>r.actorId==='0'&&r.nativeSpell?.definitionId===1136).length,0);report.combatForwardReverseFxCleaned=true}

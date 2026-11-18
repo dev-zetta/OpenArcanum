@@ -66,7 +66,7 @@ test('public Source PC location '+mode+' retains its native common path and phys
    if(mode!=='interrupt'&&!restored&&moving&&body.animation.frame>0){
     await client.pause('0');await job();const saved=current(),hashes=sections(saved)
     assert.equal(saved.originalNativeCombat.image.pcMotion.profile,'selected-source-pc16086-native-checkpoint-v1')
-    await job();await server.advanceSimulationAsync(server.scriptTickAt+125);assert.deepEqual(sections(current()),hashes);report.pauseSections=54
+    await job();await server.advanceSimulationAsync(server.scriptTickAt+125);assert.deepEqual(sections(current()),hashes);report.pauseSections=55
     await job();server.applyCheckpoint(server.validateCheckpoint(saved));await job();assert.deepEqual(sections(current()),hashes);report.activeRestoreSections=54
     const speed=new api.InventorySpeed({manager:server.world.entityManager,ownership:server.ownership,references:server.liveReferences,engine,world})
     try{

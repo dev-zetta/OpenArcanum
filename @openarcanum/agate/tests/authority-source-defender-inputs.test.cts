@@ -4,7 +4,7 @@ const {before,test}=require('node:test')as typeof import('node:test')
 const path=require('node:path')as typeof import('node:path'),Module=require('node:module')as typeof import('node:module')
 let api:any
 before(async()=>{
- const {build}=await import('esbuild'),built=await build({stdin:{contents:"export {default as Aid,peekAuthorityOriginalRegisteredCurrentAid}from './server/authority/AuthorityOriginalCurrentAid';export * from './server/authority/AuthoritySourceDefenderInputs';export {default as World,readAuthorityOriginalSourceDefenderInputBindings,readAuthorityOriginalSourceDefenderExperience,readAuthorityOriginalSourceDefenderScreenOffset}from './server/authority/AuthorityOriginalSpellWorld';export {AuthorityServer,readAuthorityServerSourceDefenderInputBindings}from './server/authority/AuthorityServer'",resolveDir:path.resolve('@openarcanum/agate/src')},bundle:true,platform:'node',format:'cjs',target:'node24',write:false,external:['electron','workerpool'],loader:{'.glsl':'text'}})
+ const {build}=await import('esbuild'),built=await build({stdin:{contents:"export {default as Aid,peekAuthorityOriginalRegisteredCurrentAid}from './server/authority/AuthorityOriginalCurrentAid';export * from './server/authority/AuthoritySourceDefenderInputs';export {default as World,readAuthorityOriginalSourceDefenderInputBindings,readAuthorityOriginalSourceDefenderExperience,readAuthorityOriginalSourceDefenderScreenOffset,snapshotAuthorityOriginalSourceNpcExperience,validateAuthorityOriginalSourceNpcExperience}from './server/authority/AuthorityOriginalSpellWorld';export {AuthorityServer,readAuthorityServerSourceDefenderInputBindings}from './server/authority/AuthorityServer'",resolveDir:path.resolve('@openarcanum/agate/src')},bundle:true,platform:'node',format:'cjs',target:'node24',write:false,external:['electron','workerpool'],loader:{'.glsl':'text'}})
  const m=new Module(__filename+'.bundle.cjs',module)as InstanceType<typeof Module>&{_compile(s:string,f:string):void};m.filename=__filename;m.paths=module.paths;m._compile(built.outputFiles[0]!.text,m.filename);api=m.exports
 })
 test('defender inputs establish the genuine World before reading supplied Server, actor, draft or consumer',()=>{
@@ -40,4 +40,13 @@ test('optional current artwork reads retain their defining owner method and reje
   for(const owner of [{},Object.create(api.Aid.prototype),trap])assert.throws(()=>api.peekAuthorityOriginalRegisteredCurrentAid(owner,trap,trap))
  }finally{api.Aid.prototype.peekRegisteredCurrentAid=saved}
  assert.equal(reads,0)
+})
+
+test('Source experience snapshots and validation keep genuine World dispatch before supplied DATA',()=>{
+ let calls=0;const trap=new Proxy({},{get(){calls++;throw Error('foreign supplier')}}),world=Object.create(api.World.prototype),methods=['snapshotNpcExperience','validateNpcExperience'],saved=methods.map(k=>api.World.prototype[k])
+ try{for(const k of methods)api.World.prototype[k]=()=>{calls++;return null}
+  assert.throws(()=>api.snapshotAuthorityOriginalSourceNpcExperience(world),TypeError)
+  assert.throws(()=>api.validateAuthorityOriginalSourceNpcExperience(world,trap),TypeError)
+ }finally{methods.forEach((k,i)=>api.World.prototype[k]=saved[i])}
+ assert.equal(calls,0)
 })

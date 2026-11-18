@@ -891,7 +891,7 @@ export class AuthorityServer {
   private soundOwners=new WeakSet<object>()
   readonly #authenticatedDialogueOwners = new WeakSet<Socket>()
   #sourceDialogueReading=false
-  #pcCombatFactory:Readonly<{soundPresentation:"server-muted-v1";world:AuthorityOriginalSpellWorld;hostWorld:HeadlessWorld;manager:Manager;maps:AuthorityServer['maps'];map:AuthorityMap;player:ActorEntity;scripts:AuthorityScripts;resources:AuthorityResources;references:AuthorityRuntimeReferences;ownership:InventoryOwnership;ground:AuthoritySourceGroundOrder;spatial:AuthoritySpatialJournal;terrains:OriginalItemBirthTerrains|null;terrain:ReturnType<typeof captureOriginalRouteTerrainCatalog>|null}>|null=null
+  #pcCombatFactory:Readonly<{soundPresentation:"server-muted-v1";world:AuthorityOriginalSpellWorld;hostWorld:HeadlessWorld;manager:Manager;maps:AuthorityServer['maps'];map:AuthorityMap;player:ActorEntity;scripts:AuthorityScripts;resources:AuthorityResources;references:AuthorityRuntimeReferences;ownership:InventoryOwnership;ground:AuthoritySourceGroundOrder;spatial:AuthoritySpatialJournal;terrains:OriginalItemBirthTerrains|null;terrain:ReturnType<typeof captureOriginalRouteTerrainCatalog>|null;experienceSeeds:readonly Readonly<{actor:AuthorityEntity;metadata:OriginalNpcEquipmentContent}>[]}>|null=null
   #sourceDialogueVicinityFactory:Readonly<{world:AuthorityOriginalSpellWorld;hostWorld:HeadlessWorld;manager:Manager;map:AuthorityMap;player:ActorEntity;scripts:AuthorityScripts;resources:AuthorityResources;references:AuthorityRuntimeReferences;ground:AuthoritySourceGroundOrder;queries:AuthorityStaticReferenceQueries}>|null=null
   readonly #dialogueConnections = new Map<Socket, {readonly id:string;sequence:number}>()
   readonly #pendingScriptedDialogues: {socket:Socket;connection:{readonly id:string;sequence:number};owner:OriginalConversations;map:AuthorityMap;world:HeadlessWorld;scripts:AuthorityScripts;actor:AuthorityEntity;scriptEpoch:number;mapEpoch:number;page:OriginalConversationPage}[] = []
@@ -3538,7 +3538,13 @@ export class AuthorityServer {
         scripts:this.scripts,resources:this.resources,references:this.liveReferences,ground:this.sourceGroundOrder,queries:this.staticReferenceQueries})
     }
     if(this.sourceSpellWorld&&this.options.pcMotion&&this.liveReferences&&this.sourceGroundOrder&&this.spatialJournal){
-      this.#pcCombatFactory=Object.freeze({soundPresentation:"server-muted-v1",world:this.sourceSpellWorld,hostWorld:this.world,manager:this.world.entityManager as unknown as Manager,maps:this.maps,map:this.map,player:this.player,
+      const experienceSeeds=new Map<AuthorityEntity,OriginalNpcEquipmentContent>()
+      for(const source of [this.#npcEquipmentMetadata,this.#sourceAttackInitialMetadata,this.#sourceAttackTargetInitialMetadata])for(const [actor,metadata]of source){
+        const before=experienceSeeds.get(actor);npcPlanningCheck(!before||before.identity===metadata.identity,'Source experience metadata aliases differ')
+        assertOriginalNpcEquipmentContent(metadata,{sources:this.groundSources!,manager:this.world.entityManager as unknown as Manager,map:this.map,actor});if(!before)experienceSeeds.set(actor,metadata)
+      }
+      const experienceRows=Object.freeze([...experienceSeeds].sort((a,b)=>a[0].sourcePath<b[0].sourcePath?-1:a[0].sourcePath>b[0].sourcePath?1:0).map(([actor,metadata])=>Object.freeze({actor,metadata})))
+      this.#pcCombatFactory=Object.freeze({experienceSeeds:experienceRows,soundPresentation:"server-muted-v1",world:this.sourceSpellWorld,hostWorld:this.world,manager:this.world.entityManager as unknown as Manager,maps:this.maps,map:this.map,player:this.player,
         scripts:this.scripts,resources:this.resources,references:this.liveReferences,ownership:this.ownership,ground:this.sourceGroundOrder,spatial:this.spatialJournal,terrains:this.itemBirthTerrains,terrain:this.itemBirthTerrains?captureOriginalRouteTerrainCatalog(this.itemBirthTerrains):null})
       ;(require('./AuthorityOriginalSpellWorld')as typeof import('./AuthorityOriginalSpellWorld')).bindAuthorityOriginalPcCombatServer(this.sourceSpellWorld,this)
     }
@@ -8891,7 +8897,7 @@ export class AuthorityServer {
     if(originalNativeCombat)this.#validateNativeBloodTimers(originalNativeCombat.image,scripts.engine)
     this.sourceObjectLocks?.validateQueue(scripts.engine)
     this.itemDecay?.validateQueue(scripts.engine)
-    return { format: CHECKPOINT_FORMAT, version: 90, originalSchematics:this.#schematics?.snapshot()??null, originalExpertiseEffects:this.#expertiseEffects?.snapshot()??null, originalWrittenStarts:this.#writtenStarts?.snapshot()??null, originalNpcDestruction:this.#npcDestruction?.snapshot()??null, originalPcCorpse:this.#pcCorpse?.snapshot()??null, originalNpcCorpse:this.#npcCorpse?.snapshot()??null, originalObjectLocks, originalNativeCombat, originalNpcHealing, originalNpcAgenda:this.#npcAgenda?snapshotAuthorityOriginalNpcAgendaOwner(this.#npcAgenda):null, rulesVersion: RULES_VERSION, resources, originalItemDecay, originalPcMotion, originalNpcMotion, originalNpcRun, originalNpcMovement, originalActorAnimation, originalAnimationScheduler,
+    return { format: CHECKPOINT_FORMAT, version: 91, originalNpcExperience:this.sourceSpellWorld?sourceNpcExperienceSnapshot(this.sourceSpellWorld):null, originalSchematics:this.#schematics?.snapshot()??null, originalExpertiseEffects:this.#expertiseEffects?.snapshot()??null, originalWrittenStarts:this.#writtenStarts?.snapshot()??null, originalNpcDestruction:this.#npcDestruction?.snapshot()??null, originalPcCorpse:this.#pcCorpse?.snapshot()??null, originalNpcCorpse:this.#npcCorpse?.snapshot()??null, originalObjectLocks, originalNativeCombat, originalNpcHealing, originalNpcAgenda:this.#npcAgenda?snapshotAuthorityOriginalNpcAgendaOwner(this.#npcAgenda):null, rulesVersion: RULES_VERSION, resources, originalItemDecay, originalPcMotion, originalNpcMotion, originalNpcRun, originalNpcMovement, originalActorAnimation, originalAnimationScheduler,
       originalActorMetadata: this.originalActorMetadata?.snapshot() ?? null,
       originalOverlayWords: originalNativeCombat?snapshotAuthorityOriginalOverlayWords(this.#sourceAttackFactory!.pool):this.sourceSpellWorld?.snapshot() ?? null,
       originalSpellRuns: this.originalSpellRuns?.snapshot() ?? null, originalSpellCasting: originalNativeCombat?snapshotAuthorityOriginalNativeCasting(this.#sourceAttackFactory!.casting,this.#nativeCombatRuntime!.world,this.#nativeCombatRuntime!.native):this.originalSpellCasting?.snapshot() ?? null,
@@ -8915,7 +8921,7 @@ export class AuthorityServer {
     this.assertHealthyWorld()
     if(!nativeRuntime)this.pcCheckpointImage(); this.npcCheckpointImage();this.npcMovementCheckpointImage();this.#npcHealingCheckpointImage()
     if (record(document) && document.format === CHECKPOINT_FORMAT && integer(document.version) && document.version >= 1 && document.version < 82) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
-    if (!exactKeys(document, ['format', 'version', 'rulesVersion', 'mapId', 'contentIdentity', 'savedAt', 'actor', 'originalSchematics', 'originalExpertiseEffects', 'originalWrittenStarts', 'originalNpcDestruction', 'originalPcCorpse', 'originalNpcCorpse', 'doors', 'ownership', 'currency', 'ammunition', 'originalStartup', 'originalGenerators', 'originalItems', 'originalContainers', 'groundOrder', 'sourceGroundOrder', 'originalTileScripts', 'originalSectorScripts', 'objectTerrain', 'objectReferences', 'objectLights', 'ownedSpellLights', 'originalOverlayWords', 'originalPcMotion', 'originalNpcMotion', 'originalNpcRun', 'originalNpcMovement', 'originalNpcAgenda', 'originalNpcHealing', 'originalActorAnimation', 'originalAnimationScheduler', 'originalNativeCombat', 'originalActorMetadata', 'townmaps', 'originalCalendar', 'originalCampaign', 'originalItemDecay', 'originalObjectLocks', 'originalSpellRuns', 'originalSpellCasting', 'quests', 'character', 'equipment', 'combat', 'resources', 'scripts', 'ai', 'originalSocial']) ||
+    if (!exactKeys(document, ['format', 'version', 'rulesVersion', 'mapId', 'contentIdentity', 'savedAt', 'actor', 'originalSchematics', 'originalExpertiseEffects', 'originalWrittenStarts', 'originalNpcDestruction', 'originalPcCorpse', 'originalNpcCorpse', 'doors', 'ownership', 'currency', 'ammunition', 'originalStartup', 'originalGenerators', 'originalItems', 'originalContainers', 'groundOrder', 'sourceGroundOrder', 'originalTileScripts', 'originalSectorScripts', 'objectTerrain', 'objectReferences', 'objectLights', 'ownedSpellLights', 'originalOverlayWords', 'originalPcMotion', 'originalNpcMotion', 'originalNpcRun', 'originalNpcMovement', 'originalNpcAgenda', 'originalNpcHealing', 'originalNpcExperience', 'originalActorAnimation', 'originalAnimationScheduler', 'originalNativeCombat', 'originalActorMetadata', 'townmaps', 'originalCalendar', 'originalCampaign', 'originalItemDecay', 'originalObjectLocks', 'originalSpellRuns', 'originalSpellCasting', 'quests', 'character', 'equipment', 'combat', 'resources', 'scripts', 'ai', 'originalSocial']) ||
         typeof document.savedAt !== 'string' || !Number.isFinite(Date.parse(document.savedAt)) ||
         new Date(document.savedAt).toISOString() !== document.savedAt ||
         !exactKeys(document.actor, ['id', 'location']) || document.actor.id !== ACTOR_ID ||
@@ -8923,7 +8929,7 @@ export class AuthorityServer {
         typeof document.contentIdentity !== 'string' || !/^[a-f0-9]{64}$/.test(document.contentIdentity)) {
       throw checkpointError('CHECKPOINT_INVALID')
     }
-    if (document.format !== CHECKPOINT_FORMAT || document.version !== 90 ||
+    if (document.format !== CHECKPOINT_FORMAT || document.version !== 91 ||
         document.rulesVersion !== RULES_VERSION || document.contentIdentity !== this.contentIdentity || typeof document.mapId !== 'string' || !this.maps.has(document.mapId)) {
       throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     }
@@ -8945,6 +8951,10 @@ export class AuthorityServer {
     const nativeField=Object.getOwnPropertyDescriptor(document,'originalNativeCombat')
     if(!nativeField||!Object.hasOwn(nativeField,'value'))throw checkpointError('CHECKPOINT_INVALID')
     if(Boolean(nativeRuntime)!==(nativeField.value!==null))throw checkpointError('CHECKPOINT_INCOMPATIBLE')
+    const experienceField=Object.getOwnPropertyDescriptor(document,'originalNpcExperience')
+    if(!experienceField||!Object.hasOwn(experienceField,'value'))throw checkpointError('CHECKPOINT_INVALID')
+    const experienceImage=this.sourceSpellWorld?validateSourceNpcExperience(this.sourceSpellWorld,experienceField.value):null
+    if(!this.sourceSpellWorld&&experienceField.value!==null)throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     let nativeSaved:NativeCombatCheckpoint|null=null
     if(nativeRuntime){
       nativeSaved=readNativeCombatCheckpoint(nativeField.value)
@@ -9374,7 +9384,7 @@ export class AuthorityServer {
       }
       if (this.sourceSpellWorld) {
         if (!spellRuns || !this.originalSpellCasting) throw new Error('Source spell restore requires its genuine run and casting owners')
-        sourceSpellRestore = this.sourceSpellWorld.prepareRestore(document.originalOverlayWords, {resources, references: pendingReferences!, registry,
+        sourceSpellRestore = this.sourceSpellWorld.prepareRestore(document.originalOverlayWords, {npcExperienceSnapshot:experienceImage,resources, references: pendingReferences!, registry,
           ...(this.#pcCorpse&&corpseRestore?{pcCorpse:{owner:this.#pcCorpse,restore:corpseRestore}}:{}),
           ...(this.#npcCorpse&&npcCorpseRestore?{npcCorpse:{owner:this.#npcCorpse,restore:npcCorpseRestore}}:{}),
           ...(this.#npcDestruction&&npcDestructionRestore?{npcDestruction:{owner:this.#npcDestruction,restore:npcDestructionRestore}}:{}),
@@ -11091,3 +11101,8 @@ const followerDialoguePrepare=AuthorityAi.prototype.prepareOriginalFollowerDialo
 export function readAuthorityOriginalFollowerAiOwner(server:AuthorityServer):AuthorityOriginalFollowerAi|null {return Reflect.apply(followerAiOwnerRead,server,[])}
 
 export function readAuthorityServerSourceDefenderInputBindings(server:AuthorityServer,world:AuthorityOriginalSpellWorld,target:AuthorityEntity,draft:ScriptTransactionDraft):ReturnType<AuthorityServer['sourceDefenderInputBindings']>{return Reflect.apply(sourceDefenderInputBindingsRead,server,[world,target,draft])}
+
+let sourceExperienceRoutes:Pick<typeof import('./AuthorityOriginalSpellWorld'),'snapshotAuthorityOriginalSourceNpcExperience'|'validateAuthorityOriginalSourceNpcExperience'>|undefined
+function sourceExperienceApi(){return sourceExperienceRoutes??=(require('./AuthorityOriginalSpellWorld')as typeof import('./AuthorityOriginalSpellWorld'))}
+function sourceNpcExperienceSnapshot(world:AuthorityOriginalSpellWorld){return sourceExperienceApi().snapshotAuthorityOriginalSourceNpcExperience(world)}
+function validateSourceNpcExperience(world:AuthorityOriginalSpellWorld,input:unknown){return sourceExperienceApi().validateAuthorityOriginalSourceNpcExperience(world,input)}

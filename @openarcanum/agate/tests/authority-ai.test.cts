@@ -334,7 +334,7 @@ test('integrated checkpoints restore mid-step NPCs and reject collisions against
   const f = await integrated(t); f.ticks(2)
   const saved = f.server.createCheckpoint()
   assert.ok('maps' in saved.ai)
-  assert.equal(saved.version, 90); assert.equal(saved.ai.version, 2); assert.equal(saved.scripts.version, 2)
+  assert.equal(saved.version, 91); assert.equal(saved.ai.version, 2); assert.equal(saved.scripts.version, 2)
   assert.equal(saved.rulesVersion, rulesVersion)
   assert.equal(saved.ai.maps[0].state.clockMs, saved.scripts.engine.clockMs); assert.notEqual(saved.ai.maps[0].state.brains[0].movement, null)
   f.ticks(8); assert.notDeepEqual(f.server.ai.snapshot(), saved.ai.maps[0].state)

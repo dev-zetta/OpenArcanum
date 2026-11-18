@@ -29,7 +29,7 @@ test('direct Source fatigue damage recovery lets the actual FallDown replace its
    audit=()=>hashes({native:image(),actors:world.actorAnimationSnapshot(),overlays:api.snapshotAuthorityOriginalOverlayWords(server.eyeCandyPool),lights:server.objectLights.snapshot(),scripts:engine.snapshot(),resources:{state:server.resources.snapshot(),unconscious:api.hasAuthorityResourceOriginalPcUnconscious(server.resources,player)},pose:server.pcMotionOwner.sourcePose()}),
    write=(file:string)=>{fs.writeFileSync(file,JSON.stringify(server.createCheckpoint())+'\n',{flag:'wx'});return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')}
   if(option('INPUT')){
-   const file=option('INPUT')!,saved=JSON.parse(fs.readFileSync(file,'utf8'));server.applyCheckpoint(server.validateCheckpoint(saved));await job();assert.deepEqual(sections(server.createCheckpoint()),sections(saved));report.freshRestoreSections=54;report.inputSha256=crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+   const file=option('INPUT')!,saved=JSON.parse(fs.readFileSync(file,'utf8'));server.applyCheckpoint(server.validateCheckpoint(saved));await job();assert.deepEqual(sections(server.createCheckpoint()),sections(saved));report.freshRestoreSections=55;report.inputSha256=crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
   }else{
    await invoke(0);assert.equal(resource().fatiguePoints,-5)
    if(option('PENDING')!=='1'){await resume();await advance(50);await pause()}
@@ -56,7 +56,7 @@ test('direct Source fatigue damage recovery lets the actual FallDown replace its
   assert.equal(resource().fatiguePoints,1);assert.equal(resource().life,'conscious');assert.equal(api.hasAuthorityResourceOriginalPcUnconscious(server.resources,player),false)
   const origin=structuredClone(row().cell);report.origin=origin;report.initialGoal=row().initialData.goalType;report.initialFrame=row().state.frames[0].goal
   {
-   const saved=server.createCheckpoint(),before=sections(saved);assert.equal(Object.keys(before).length,54)
+   const saved=server.createCheckpoint(),before=sections(saved);assert.equal(Object.keys(before).length,55)
    for(const kind of ['missing-body','foreign-subject','missing-timer']){
     const bad=structuredClone(saved),nativeImage=bad.originalNativeCombat.image
     if(kind==='missing-body'){nativeImage.pcAttacks=[];nativeImage.pcAid.knockdown=null;nativeImage.pcAid.prone=false}
@@ -64,7 +64,7 @@ test('direct Source fatigue damage recovery lets the actual FallDown replace its
     if(kind==='missing-timer')bad.scripts.engine.scheduled=bad.scripts.engine.scheduled.filter((r:any)=>r.event?.kind!=='original-fatigue')
     assert.throws(()=>server.applyCheckpoint(server.validateCheckpoint(bad)));assert.deepEqual(sections(server.createCheckpoint()),before);await job()
    }
-   report.invalidLoadsRejected=3;server.applyCheckpoint(server.validateCheckpoint(saved));await job();assert.deepEqual(sections(server.createCheckpoint()),before);report.warmRestoreSections=54;await advance();assert.deepEqual(sections(server.createCheckpoint()),before);report.pauseSections=54
+   report.invalidLoadsRejected=3;server.applyCheckpoint(server.validateCheckpoint(saved));await job();assert.deepEqual(sections(server.createCheckpoint()),before);report.warmRestoreSections=54;await advance();assert.deepEqual(sections(server.createCheckpoint()),before);report.pauseSections=55
   }
   if(option('NEXT'))report.outputSha256=write(option('NEXT')!)
   let sawGetUp=server.pcMotionOwner.sourcePose().knockdown?.animation==='GetUp',savedUp=false

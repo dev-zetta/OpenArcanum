@@ -1,5 +1,11 @@
 # Feature and implementation roadmap
 
+[World-owned Source NPC experience pools](ORIGINAL_PLAYER_COMBAT.md#world-owned-source-npc-experience-pools-2026-11-18)
+now back current defender field0x11e for the enrolled Source roster, with a genuine
+atomic checkpoint participant. World91/rules211 preserve the ledger independently
+of Native attack ownership. This supplies the mutable pool needed by general
+combat; independent damage and earned-XP execution remain unfinished.
+
 [Duplicate and replacement PC requests](ORIGINAL_PLAYER_COMBAT.md#duplicate-and-replacement-attack-requests-2026-11-18)
 now preserve a queued attack on native duplicate refusal and replace a fresh
 queued target through genuine interruption and reverse cleanup. Ghidra confirms

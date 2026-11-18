@@ -13,7 +13,7 @@ test('fresh Source host restores a player recovered at an original interrupted-r
   server=api.createAuthorityServer({dataPath:path.resolve(option('DATA')!),mapId:'Arcanum1-024-fixed',port:0,tickMs:1000,allowPause:true,soundDirectory:path.resolve('local-data/sound-schemes-v2'),pcMotion:{profile:'selected-source-pc16086-private-walk-v1'}})
   await server.start();clearInterval(server.timer);server.timer=null;await server.setPausedAsync({id:1,type:'pause'});await new Promise<void>(resolve=>setImmediate(resolve))
   assert.equal(saved.originalNativeCombat,null);server.applyCheckpoint(server.validateCheckpoint(saved));await new Promise<void>(resolve=>setImmediate(resolve))
-  assert.deepEqual(sections(server.createCheckpoint()),sections(saved));assert.equal(Object.keys(sections(saved)).length,54);report.restored=54;report.inputSha256=crypto.createHash('sha256').update(bytes).digest('hex')
+  assert.deepEqual(sections(server.createCheckpoint()),sections(saved));assert.equal(Object.keys(sections(saved)).length,55);report.restored=55;report.inputSha256=crypto.createHash('sha256').update(bytes).digest('hex')
   const player=server.player,at=[player.base.location.x,player.base.location.y],geometry={poses:new Map(),flags:new Map(),nativePlayer:player},
    blocked=(point:number[],context=geometry)=>server.checkpointLocationBlocked(point[0],point[1],new Map(),{},new Map(),undefined,{},server.map,new Map(),server.world.entityManager.entities,context)
   assert.equal(blocked(at),false);report.originalPlacement=true

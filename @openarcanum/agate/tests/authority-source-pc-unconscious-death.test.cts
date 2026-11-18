@@ -29,7 +29,7 @@ test('actual Source PC death retains unconscious fatigue and the original fallen
    writeCheckpoint=(file:string)=>{const saved=server.createCheckpoint();fs.writeFileSync(file,JSON.stringify(saved)+'\n',{flag:'wx'});return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')}
   if(option('INPUT')){
    const file=option('INPUT')!,saved=JSON.parse(fs.readFileSync(file,'utf8'))
-   server.applyCheckpoint(server.validateCheckpoint(saved));await job();assert.deepEqual(sections(server.createCheckpoint()),sections(saved));report.freshRestoreSections=54;report.inputSha256=crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+   server.applyCheckpoint(server.validateCheckpoint(saved));await job();assert.deepEqual(sections(server.createCheckpoint()),sections(saved));report.freshRestoreSections=55;report.inputSha256=crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
   }else{
    await invoke(0);assert.equal(resource().fatiguePoints,-5)
    await resume();await advance(50)
@@ -54,7 +54,7 @@ test('actual Source PC death retains unconscious fatigue and the original fallen
   else{assert.equal(report.death.goal.state.frameAid,0xffffffff);assert.equal(report.death.fallOrigin.cell.lane,'knockdown');assert.equal(report.death.fallOrigin.cell.subject,'16086.json');assert.equal(report.death.aidBound,true);assert.equal(timers('original-corpse-decay').length,1)}
   if(!option('INPUT'))assert.equal(timers()[0].dueMs,80000)
   {
-   const saved=server.createCheckpoint(),before=sections(saved);assert.equal(Object.keys(before).length,54)
+   const saved=server.createCheckpoint(),before=sections(saved);assert.equal(Object.keys(before).length,55)
    for(const kind of ['fatigue-provenance','body-provenance','unwritten-fatigue']){
     const invalid=structuredClone(saved),d=invalid.originalNativeCombat.image
     if(kind==='fatigue-provenance')d.pcDeath.lowFatigue=false
@@ -64,7 +64,7 @@ test('actual Source PC death retains unconscious fatigue and the original fallen
    }
    report.invalidLoadsRejected=3
    server.applyCheckpoint(server.validateCheckpoint(saved));await job();assert.deepEqual(sections(server.createCheckpoint()),before);report.deathRestoreSections=54
-   await advance();assert.deepEqual(sections(server.createCheckpoint()),before);report.pauseSections=54
+   await advance();assert.deepEqual(sections(server.createCheckpoint()),before);report.pauseSections=55
   }
   if(option('NEXT'))report.outputSha256=writeCheckpoint(option('NEXT')!)
   await invoke(3);assert.equal(resource().fatiguePoints,-5);assert.equal(resource().life,'dead');assert.equal(resource().hitPoints,veto?-1:-31970);report.deadHealingNoop=true

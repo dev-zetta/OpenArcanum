@@ -29,7 +29,7 @@ test('actual Source PC death uses the current in-place GetUp frame rather than i
    writeCheckpoint=(file:string)=>{const saved=server.createCheckpoint();fs.writeFileSync(file,JSON.stringify(saved)+'\n',{flag:'wx'});return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')}
   if(option('INPUT')){
    const file=option('INPUT')!,saved=JSON.parse(fs.readFileSync(file,'utf8'))
-   server.applyCheckpoint(server.validateCheckpoint(saved));await job();assert.deepEqual(sections(server.createCheckpoint()),sections(saved));report.freshRestoreSections=54;report.inputSha256=crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+   server.applyCheckpoint(server.validateCheckpoint(saved));await job();assert.deepEqual(sections(server.createCheckpoint()),sections(saved));report.freshRestoreSections=55;report.inputSha256=crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
   }else{
    await invoke(0);assert.equal(resource().fatiguePoints,-5)
    await resume();await advance(50);await pause();await invoke(4)
@@ -61,7 +61,7 @@ test('actual Source PC death uses the current in-place GetUp frame rather than i
   else{assert.equal(report.death.goal.state.frameAid,0xffffffff);assert.equal(report.death.fallOrigin,null);assert.equal(report.death.aidBound,false);assert.equal(timers('original-corpse-decay').length,1);assert.equal(image().pcAttacks.length,0);assert.equal(image().pcAid.knockdown,null);assert.equal(image().pcAid.currentAid>>>6&31,0)}
   if(!option('INPUT'))assert.equal(timers()[0].dueMs,80000)
   {
-   const saved=server.createCheckpoint(),before=sections(saved);assert.equal(Object.keys(before).length,54)
+   const saved=server.createCheckpoint(),before=sections(saved);assert.equal(Object.keys(before).length,55)
    for(const kind of ['fatigue-provenance','body-provenance','unwritten-fatigue']){
     const invalid=structuredClone(saved),d=invalid.originalNativeCombat.image
     if(kind==='fatigue-provenance')d.pcDeath.lowFatigue=true
@@ -71,7 +71,7 @@ test('actual Source PC death uses the current in-place GetUp frame rather than i
    }
    report.invalidLoadsRejected=3
    server.applyCheckpoint(server.validateCheckpoint(saved));await job();assert.deepEqual(sections(server.createCheckpoint()),before);report.deathRestoreSections=54
-   await advance();assert.deepEqual(sections(server.createCheckpoint()),before);report.pauseSections=54
+   await advance();assert.deepEqual(sections(server.createCheckpoint()),before);report.pauseSections=55
   }
   if(option('NEXT'))report.outputSha256=writeCheckpoint(option('NEXT')!)
   await invoke(3);assert.equal(resource().fatiguePoints,1);assert.equal(resource().life,'dead');assert.equal(resource().hitPoints,veto?-1:-31970);report.deadHealingNoop=true
