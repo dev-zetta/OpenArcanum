@@ -891,7 +891,7 @@ export class AuthorityServer {
   private soundOwners=new WeakSet<object>()
   readonly #authenticatedDialogueOwners = new WeakSet<Socket>()
   #sourceDialogueReading=false
-  #pcCombatFactory:Readonly<{soundPresentation:"server-muted-v1";world:AuthorityOriginalSpellWorld;hostWorld:HeadlessWorld;manager:Manager;maps:AuthorityServer['maps'];map:AuthorityMap;player:ActorEntity;scripts:AuthorityScripts;resources:AuthorityResources;references:AuthorityRuntimeReferences;ownership:InventoryOwnership;ground:AuthoritySourceGroundOrder;spatial:AuthoritySpatialJournal}>|null=null
+  #pcCombatFactory:Readonly<{soundPresentation:"server-muted-v1";world:AuthorityOriginalSpellWorld;hostWorld:HeadlessWorld;manager:Manager;maps:AuthorityServer['maps'];map:AuthorityMap;player:ActorEntity;scripts:AuthorityScripts;resources:AuthorityResources;references:AuthorityRuntimeReferences;ownership:InventoryOwnership;ground:AuthoritySourceGroundOrder;spatial:AuthoritySpatialJournal;terrains:OriginalItemBirthTerrains|null;terrain:ReturnType<typeof captureOriginalRouteTerrainCatalog>|null}>|null=null
   #sourceDialogueVicinityFactory:Readonly<{world:AuthorityOriginalSpellWorld;hostWorld:HeadlessWorld;manager:Manager;map:AuthorityMap;player:ActorEntity;scripts:AuthorityScripts;resources:AuthorityResources;references:AuthorityRuntimeReferences;ground:AuthoritySourceGroundOrder;queries:AuthorityStaticReferenceQueries}>|null=null
   readonly #dialogueConnections = new Map<Socket, {readonly id:string;sequence:number}>()
   readonly #pendingScriptedDialogues: {socket:Socket;connection:{readonly id:string;sequence:number};owner:OriginalConversations;map:AuthorityMap;world:HeadlessWorld;scripts:AuthorityScripts;actor:AuthorityEntity;scriptEpoch:number;mapEpoch:number;page:OriginalConversationPage}[] = []
@@ -3539,7 +3539,7 @@ export class AuthorityServer {
     }
     if(this.sourceSpellWorld&&this.options.pcMotion&&this.liveReferences&&this.sourceGroundOrder&&this.spatialJournal){
       this.#pcCombatFactory=Object.freeze({soundPresentation:"server-muted-v1",world:this.sourceSpellWorld,hostWorld:this.world,manager:this.world.entityManager as unknown as Manager,maps:this.maps,map:this.map,player:this.player,
-        scripts:this.scripts,resources:this.resources,references:this.liveReferences,ownership:this.ownership,ground:this.sourceGroundOrder,spatial:this.spatialJournal})
+        scripts:this.scripts,resources:this.resources,references:this.liveReferences,ownership:this.ownership,ground:this.sourceGroundOrder,spatial:this.spatialJournal,terrains:this.itemBirthTerrains,terrain:this.itemBirthTerrains?captureOriginalRouteTerrainCatalog(this.itemBirthTerrains):null})
       ;(require('./AuthorityOriginalSpellWorld')as typeof import('./AuthorityOriginalSpellWorld')).bindAuthorityOriginalPcCombatServer(this.sourceSpellWorld,this)
     }
     // The declaration was captured in the initial loader window. Attest only
@@ -5314,23 +5314,23 @@ export class AuthorityServer {
     return this.#pcAttackGroundServices(world,parent,draft,true)
   }
   #pcAttackGroundServices(world:AuthorityOriginalSpellWorld,parent:AuthorityEntity,draft:ScriptTransactionDraft,intention:boolean) {
-    const f=this.#attackPlanningFactory
-    npcPlanningCheck(f&&f.attack===this.#sourceAttackFactory&&f.attack.world===world&&f.attack.player===parent,'actual installed Server PC attack request tuple required')
+    const f=readAuthorityServerPcCombatOwners(this,world)
+    npcPlanningCheck(f.player===parent,'actual installed Server PC attack request tuple required')
     const api=require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')
     if(intention)api.assertAuthorityOriginalPcCombatIntentionServices(world,parent,draft)
     else api.assertAuthorityOriginalPcAttackRequestServices(world,parent,draft)
-    const expected=readAuthorityOriginalSourcePcPlanningOwners(world,parent),raw=createAuthorityRawPlanningData()
+    const raw=createAuthorityRawPlanningData()
     const review=()=>{
-      npcPlanningCheck(this.#attackPlanningFactory===f&&npcPlanningDeref.call(expected.server)===this&&!this.stopped&&!this.worldFault,'PC attack request Server lifetime changed')
-      for(const [key,value]of [['sourceSpellWorld',world],['player',parent],['scripts',expected.scripts],['resources',expected.resources],['liveReferences',expected.references],['ownership',expected.ownership],['sourceGroundOrder',f.attack.ground]] as const)
+      npcPlanningCheck(readAuthorityServerPcCombatOwners(this,world)===f&&!this.stopped&&!this.worldFault,'PC attack request Server lifetime changed')
+      for(const [key,value]of [['sourceSpellWorld',world],['player',parent],['scripts',f.scripts],['resources',f.resources],['liveReferences',f.references],['ownership',f.ownership],['sourceGroundOrder',f.ground]] as const)
         npcPlanningCheck(planningOwn(raw,this,key)===value,'PC attack request installed owner changed: '+key)
       assertAuthorityRawPlanningData(raw)
     }
     let retained=false,released=false
     const release=()=>{if(!released){released=true;disposeAuthorityRawPlanningData(raw)}}
-    try{review();Reflect.apply(healingAssertDraft,expected.scripts.engine,[draft])
+    try{review();Reflect.apply(healingAssertDraft,f.scripts.engine,[draft])
       draft.enlist({rollbackBarrier:true,preflightApply:review,apply:review,preflightRollback:review,rollback:release,publish:release,discard:release});retained=true
-      return npcPlanningFreeze({ground:f.attack.ground,review})
+      return npcPlanningFreeze({ground:f.ground,review})
     }finally{if(!retained)release()}
   }
   pcStrikeServices(world:AuthorityOriginalSpellWorld,parent:AuthorityEntity,draft:ScriptTransactionDraft) {
@@ -5340,23 +5340,23 @@ export class AuthorityServer {
     return this.#pcStrikePhysicalServices(world,parent,draft,true)
   }
   #pcStrikePhysicalServices(world:AuthorityOriginalSpellWorld,parent:AuthorityEntity,draft:ScriptTransactionDraft,cleanup:boolean) {
-    const f=this.#attackPlanningFactory
-    npcPlanningCheck(f&&f.attack===this.#sourceAttackFactory&&f.attack.world===world&&f.attack.player===parent,'actual installed Server PC strike tuple required')
+    const f=readAuthorityServerPcCombatOwners(this,world)
+    npcPlanningCheck(f.player===parent&&f.terrain&&f.terrains,'actual installed Server PC strike tuple required')
     const api=require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')
     if(cleanup)api.assertAuthorityOriginalPcStrikeCleanupServices(world,parent,draft)
     else api.assertAuthorityOriginalPcStrikeServices(world,parent,draft)
-    const expected=readAuthorityOriginalSourcePcPlanningOwners(world,parent),raw=createAuthorityRawPlanningData(),queries=this.staticReferenceQueries
+    const raw=createAuthorityRawPlanningData(),queries=this.staticReferenceQueries,terrain=f.terrain
     const review=()=>{
-      npcPlanningCheck(this.#attackPlanningFactory===f&&npcPlanningDeref.call(expected.server)===this&&!this.stopped&&!this.worldFault,'PC strike Server lifetime changed')
-      for(const [key,value]of [['sourceSpellWorld',world],['player',parent],['scripts',expected.scripts],['resources',expected.resources],['liveReferences',expected.references],['ownership',expected.ownership],['sourceGroundOrder',f.attack.ground],['staticReferenceQueries',queries]] as const)
+      npcPlanningCheck(readAuthorityServerPcCombatOwners(this,world)===f&&!this.stopped&&!this.worldFault,'PC strike Server lifetime changed')
+      for(const [key,value]of [['sourceSpellWorld',world],['player',parent],['scripts',f.scripts],['resources',f.resources],['liveReferences',f.references],['ownership',f.ownership],['sourceGroundOrder',f.ground],['staticReferenceQueries',queries],['itemBirthTerrains',f.terrains]] as const)
         npcPlanningCheck(planningOwn(raw,this,key)===value,'PC strike installed owner changed: '+key)
-      assertAuthorityRawPlanningData(raw)
+      npcPlanningCheck(captureOriginalRouteTerrainCatalog(f.terrains!)===terrain,'PC strike terrain catalog changed');assertAuthorityRawPlanningData(raw)
     }
     let retained=false,released=false
     const release=()=>{if(!released){released=true;disposeAuthorityRawPlanningData(raw)}}
-    try{review();Reflect.apply(healingAssertDraft,expected.scripts.engine,[draft])
+    try{review();Reflect.apply(healingAssertDraft,f.scripts.engine,[draft])
       draft.enlist({rollbackBarrier:true,preflightApply:review,apply:review,preflightRollback:review,rollback:release,publish:release,discard:release});retained=true
-      return npcPlanningFreeze({ground:f.attack.ground,spatial:f.attack.spatial,terrain:f.terrain,queries,review})
+      return npcPlanningFreeze({ground:f.ground,spatial:f.spatial,terrain,queries,review})
     }finally{if(!retained)release()}
   }
   assertPcPlanningServices(cap:AuthorityServerPcPlanningServices,world:AuthorityOriginalSpellWorld,parent:AuthorityEntity,draft:ScriptTransactionDraft):void {

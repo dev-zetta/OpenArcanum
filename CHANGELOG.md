@@ -14,6 +14,13 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-18
 
+- Move PC attack request and strike/cleanup physical services onto the actual
+  PC combat factory. Construct and reverse-clean fresh requests against three
+  independent Source NPCs without a Native peer, including a Source NPC Motion
+  world with no NPC attack declaration. Preserve request/cancel rollback and
+  reject unfinished standalone attack saves. Rules209; general selected-target
+  damage/reactions and public combat selection remain unfinished.
+
 - Verify the independent defender reader through an authenticated player Attack,
   original approach/animation, damage and XP, Cancel, Save/Load and fresh-process
   continuation. Refresh1330/1338 with separate current-API candidates and no

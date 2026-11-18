@@ -9,7 +9,7 @@ let api:any
 before(async()=>{
   const root=path.resolve(__dirname,'../../..'),{build}=await import('esbuild'),built=await build({stdin:{contents:[
     "export {default as World,readAuthorityOriginalNpcStunWordClaim,acceptsAuthorityOriginalNpcStunWordRead,readAuthorityOriginalNpcKnockdownWordClaim,acceptsAuthorityOriginalNpcKnockdownWordRead,readAuthorityOriginalPcCombatIntention,assertAuthorityOriginalPcCombatIntentionServices,applyAuthorityOriginalPcIncomingMeleeKnockdown,readAuthorityPcSelfMeleeDamageOwners,readAuthorityOriginalNativePcFateRestore,readAuthorityOriginalNpcSelfMeleeDamageClaim,cancelAuthorityOriginalSourcePcAttack,assertAuthorityOriginalPcStrikeCleanupServices,readAuthorityNpcPcMeleeDamageOwners,readAuthorityOriginalPcStrikeAidClaim,readAuthorityOriginalPcStrikeDamageClaim,readAuthorityOriginalPcStrikeExperienceClaim,assertAuthorityOriginalPcStrikeServices} from './server/authority/AuthorityOriginalSpellWorld'",
-    "export {AuthorityServer as Server,readAuthorityServerPcCombatIntentionServices,readAuthorityServerPcStrikeServices,readAuthorityServerPcStrikeCleanupServices} from './server/authority/AuthorityServer'",
+    "export {AuthorityServer as Server,readAuthorityServerPcAttackRequestServices,readAuthorityServerPcCombatIntentionServices,readAuthorityServerPcStrikeServices,readAuthorityServerPcStrikeCleanupServices} from './server/authority/AuthorityServer'",
     "export {default as ActorAnimation,stageAuthorityOriginalActorStun,acceptsAuthorityOriginalActorStunRead,stageAuthorityOriginalActorKnockdown,acceptsAuthorityOriginalActorKnockdownRead} from './server/authority/AuthorityOriginalActorAnimation'",
     "export {default as Aid,stageAuthorityOriginalPcStrike,readAuthorityOriginalPcStrikeAidWork,readAuthorityOriginalPcStrikeFrame} from './server/authority/AuthorityOriginalCurrentAid'",
     "export {readAuthorityOriginalPcTurnMotionClaim} from './server/authority/AuthorityOriginalSpellWorld'",
@@ -213,4 +213,12 @@ test('NPC stun word claims and writers reject copied World or ActorAnimation own
   assert.throws(()=>api.acceptsAuthorityOriginalActorStunRead(owner,f.trap,f.trap,f.trap,0,0))
  }
  assert.equal(f.calls(),0)
+})
+
+test('PC request ground services reject borrowed owners and keep defining dispatch across prototype shadows',()=>{
+ const f=fixture(),saved=api.Server.prototype.pcAttackRequestServices;let calls=0
+ try{api.Server.prototype.pcAttackRequestServices=()=>{calls++;return f.trap}
+  assert.throws(()=>api.readAuthorityServerPcAttackRequestServices(f.server,f.trap,f.trap,f.trap),TypeError)
+ }finally{api.Server.prototype.pcAttackRequestServices=saved}
+ assert.equal(calls,0);assert.equal(f.calls(),0)
 })

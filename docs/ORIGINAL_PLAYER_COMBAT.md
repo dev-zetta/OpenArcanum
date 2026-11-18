@@ -1,5 +1,38 @@
 # Original player combat commands
 
+## Independent PC attack request and reverse cleanup (2026-11-18)
+
+The PC now constructs original434B00 Attack18 requests against independently
+selected Source NPCs, and cancels them through original44E4D0 reverse cleanup,
+without a Native combat peer. Request ground services and strike/cleanup
+physical services come from the actual PC combat factory. They no longer borrow
+the NPC attack factory or impose the search-only restriction excluding NPC
+Motion owners. Terrain remains an authenticated catalog from the same Server;
+selected events and external cleanup retain their separate World invocations.
+
+A selected NPC must pass its own genuine Source defender binding before any
+request goal is constructed. Its actual Reference and allocation remain pinned
+in the common payload and five notification captures. This does not grant a
+new damage coordinator or allow an NPC to act as the PC. The external cleanup
+path accepts the retained target; normal strike execution still requires its
+existing selected-target execution owner.
+
+The opt-in original-data test queues then cancels fresh, unarmed requests for
+three real NPCs. It checks request rollback, cancellation rollback, five
+notifications, centered cleanup, unchanged opponent resources and XP, invalid
+or copied target rollback, and all54 checkpoint sections after cleanup/restore.
+A second scene has three genuine Source NPC Motion owners and **no**
+`OriginalSourceAttacks.json` declaration, exercising the path without an NPC
+attack factory. These checks run paused and do not advance attack events or
+prove simultaneous movement, damage or rendered behavior. Capturing a checkpoint
+with an unfinished standalone attack still rejects explicitly.
+
+Rules advance to209; World90, Native25 and protocol49 are unchanged. Existing
+Native strike/damage and warm/fresh replay coverage must continue to pass after
+this ownership change. Independent selected-target strike/damage/reaction
+execution, duplicate/replacement requests, equipment, active standalone attack
+saves and public general-target combat remain open.
+
 ## Command strike replay with active original heartbeats (2026-11-18)
 
 The new defender reader is now witnessed through a complete declared Native

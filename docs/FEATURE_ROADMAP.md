@@ -1,5 +1,12 @@
 # Feature and implementation roadmap
 
+[Independent PC attack requests and reverse cleanup](ORIGINAL_PLAYER_COMBAT.md#independent-pc-attack-request-and-reverse-cleanup-2026-11-18)
+now use PC-owned services and retain the actual selected NPC Reference. Paused
+original-data checks cover three NPCs without a Native peer, including a Source
+Motion roster with no NPC attack declaration, plus request/cancel rollback and
+post-cleanup restore. This is the request lifecycle; selected-target strike,
+damage/reaction execution and public general-target combat are still open.
+
 [The complete declared player strike](ORIGINAL_PLAYER_COMBAT.md#command-strike-replay-with-active-original-heartbeats-2026-11-18)
 now has a post-reader integration witness through approach, animation, damage,
 XP, owner Cancel/Save/Load and fresh-process continuation. No compatibility
@@ -11,8 +18,8 @@ damage ownership remain unfinished.
 [Selected Source defender reads](ORIGINAL_PLAYER_COMBAT.md#independent-source-defender-reads-2026-11-18)
 now use the actual opponent's metadata, Resource and Inventory owners independently
 of a declared NPC attacker. Three real Source NPCs and the existing Native
-defender cover current-state reads, rollback and scope expiry. Independent attack
-requests, strike execution, damage and reaction ownership remain the next work.
+defender cover current-state reads, rollback and scope expiry. Initial independent requests and cleanup are covered; strike execution, damage
+and reaction ownership remain the next work.
 
 [Standalone Source combat running and fatigue](ORIGINAL_PC_EXHAUSTION.md#standalone-source-running-and-fatigue-2026-11-18)
 now execute Run4, the actual five-crossing debit, exhaustion, FallDown and

@@ -4197,12 +4197,16 @@ export default class AuthorityOriginalSpellWorld {
     finally{this.#pcMoveCancellation=null}
   }
   requestPcAttack(parent:AuthorityEntity,target:AuthorityEntity|null,sound:number,draft:ScriptTransactionDraft):number {
-    const {options:o}=this.#scope();check(parent===o.player&&(target===null||target===o.target),'actual Source PC attack request operands required')
+    const {options:o}=this.#scope();check(parent===o.player,'actual Source PC attack request actor required')
     animationApply(animationAssertDraft,o.scripts.engine,[draft])
     check(!this.#pcAttackRequestReservation&&!this.#pcAttackRequestInvocation,'PC attack request is nonreentrant')
     check(Number.isInteger(sound)&&sound>=-0x80000000&&sound<=0x7fffffff,'native signed PC attack sound required')
     const token=animationFreeze({});this.#pcAttackRequestReservation=token
     try{return draft.guard(()=>{
+      this.#pcCombatOwners();const server=this.#pcCombatServer?.deref();check(server,'actual PC request Server expired')
+      // The selected NPC owns its Source identity. It supplies neither an
+      // attacker Input/Native pair nor permission to execute damage.
+      if(target!==null)withAuthoritySourceDefenderInputs(this,server,target,draft,read=>{check(read.actor()===target,'actual selected PC request target required')})
       const inputs=this.sourcePcUnarmedAttackParameters(parent,draft),w=this.#animationDraft(draft)
       check(!w.accepted&&!w.pcCombatCommand&&!w.pcCombatExit&&w.pcActionsAfter===w.pcActionsBefore&&w.adapters.attack===null&&w.adapters.spell===null&&w.adapters.turn===null&&npcSize(w.adapters.run)===0,'separate actual PC request constructor required')
       const self=animationApply(animationReferenceHandle,o.references,[parent]),to=target?animationApply(animationReferenceHandle,o.references,[target]):animationFreeze({low:0,high:0})
@@ -4212,7 +4216,6 @@ export default class AuthorityOriginalSpellWorld {
         same=(id:string|null)=>{live();check(id===parent.sourcePath,'actual PC request actor required')},
         missing=(name:string)=>(..._args:unknown[]):never=>{live();throw Object.assign(new Error('Original PC attack request: '+name+' requires its defining owner'),{code:'UNSUPPORTED_SOURCE_PC_ATTACK_REQUEST',operation:name})}
       try {
-        const server=npcCaptureLive(this.#sourceAttack!.server);check(server,'actual PC request Server expired')
         const services=(require('./AuthorityServer') as typeof import('./AuthorityServer')).readAuthorityServerPcAttackRequestServices(server,this,parent,draft)
         let data:OriginalInitializedActorGoalData|null=null,record:object|null=null,last:PcActionCell|null=null
         const actual=(value:object)=>{live();check(record===value&&data,'actual initialized PC18 request record required');return data},
@@ -4293,7 +4296,8 @@ export default class AuthorityOriginalSpellWorld {
    * for it rather than claiming that suspended execution as an external call. */
   cancelPcAttack(parent:AuthorityEntity,draft:ScriptTransactionDraft):0|1 {
     const {options:o}=this.#scope()
-    check(parent===o.player&&this.#sourceAttack&&this.#pcMotion&&this.#pcMotionContent&&o.realtime===true,'actual Source PC attack cancellation owner required')
+    check(parent===o.player&&this.#pcMotion&&this.#pcMotionContent&&o.realtime===true,'actual Source PC attack cancellation owner required')
+    this.#pcCombatOwners()
     animationApply(animationAssertDraft,o.scripts.engine,[draft])
     check(!this.#pcAttackCancellation&&!this.#pcStrikeInvocation,'PC attack cancellation is nonreentrant')
     return draft.guard(()=>{
@@ -4353,7 +4357,7 @@ export default class AuthorityOriginalSpellWorld {
     this.#assertPcStrikeExecution(o.player,draft)
     const beforeWord=peekAuthorityOriginalCurrentAid(owned.aid,o.player,draft),c=inv.context,
       target=inv.cell.pins.find(pin=>pin.handle.low===c.frame.target.low&&pin.handle.high===c.frame.target.high)?.actor.deref()
-    check(inv.operation==='cleanup'?target===undefined||target===o.target:target&&target===o.target,'actual retained PC strike target required')
+    check(inv.operation==='cleanup'||target&&target===o.target,'actual retained PC strike target required')
     let expectedWord:number
     if(inv.operation==='facing'){check(target,'actual PC facing target required');expectedWord=withOriginalCritterAidRotation(beforeWord,originalSpellRotationBetween(readOriginalSpellActorState(o.resources,o.player,draft).location,readOriginalSpellActorState(o.resources,target,draft).location))}
     else if(inv.operation==='select'){
@@ -4675,8 +4679,8 @@ export default class AuthorityOriginalSpellWorld {
         selectWeapon:id=>equipped(id,1004),weaponRange:missing('non-NULL approach weapon range')})},
     }
     try{
-      live();check(target===null||target===o.target,'PC strike target is not the retained selected actor')
-      const pair=this.#sourceAttack,server=pair&&npcCaptureLive(pair.server);check(server,'actual installed PC strike Server required')
+      live();check(external||target===null||target===o.target,'PC strike execution requires its selected target owner')
+      this.#pcCombatOwners();const server=this.#pcCombatServer?.deref();check(server,'actual installed PC strike Server required')
       const services=require('./AuthorityServer') as typeof import('./AuthorityServer')
       w.pcStrikeServices=external?services.readAuthorityServerPcStrikeCleanupServices(server,this,source,draft):services.readAuthorityServerPcStrikeServices(server,this,source,draft)
       const portalCallbacks=this.#pcActionPortalCallbacks(w,row,draft,validate,()=>pins,approachGeometry),
