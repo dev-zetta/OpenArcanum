@@ -3376,6 +3376,17 @@ export default class AuthorityOriginalSpellWorld {
     check(readAuthorityOriginalAttackNativeActivePlanning(native,draft)===capture&&this.#sourceAttack===pair,'Source sound operation owner changed')
     return policy
   }
+  stageNativePcDodge(native:AuthorityOriginalAttackNative,token:AuthorityOriginalAttackCallback,draft:ScriptTransactionDraft):void {
+    const {options:o}=this.#scope(),pair=this.#sourceAttack
+    check(pair&&pair.native===native,'actual Native attack required for Dodge feedback')
+    assertAuthorityOriginalAttackMutationCallback(token,native,this,draft)
+    const release=readAuthorityOriginalAttackCallback(token,native,this,draft)
+    check(release.port==='release'&&release.actor===pair.actor&&release.target===o.player,
+      'actual Native strike against the controlled PC required')
+    const server=npcCaptureLive(pair.server)
+    check(server,'actual Native Dodge Server required')
+    server.stagePcDodgeAgainstNpc(this,pair.actor,draft)
+  }
   /**4A9650 for a selected Source NPC release against the controlled PC. The
    * Native owner retains the actual context throughout this synchronous call;
    * neither a context image nor the World's public phase can authorize it. */
@@ -9253,7 +9264,7 @@ export default class AuthorityOriginalSpellWorld {
               check(entity(id)===o.player&&actor===o.target,'actual counterattack Dodge pair required')
               const server=npcCaptureLive(pair!.server)
               check(server,'actual counterattack Dodge Server required')
-              server.stagePcCounterattackDodge(this,actor,draft)
+              server.stagePcDodgeAgainstNpc(this,actor,draft)
             },trainingLevel:(id,skill)=>{selected();check(entity(id)===o.player&&skill===1,'actual controlled-PC Dodge training query required');return readAuthorityOriginalSourcePcDodge(this.#scope().owned.modifiers,o.player,draft).training},useFate:(id,kind)=>{check(entity(id)===o.player,'actual counterattack PC Fate recipient required');return performAuthorityOriginalSourcePcFate(this.#scope().owned.modifiers,o.player,kind,'use',draft).nativeReturn},processCriticalMiss:value=>{selected();check(value===packet&&!criticalMissResolved,'actual once-only defender critical miss required');resolveOriginalCriticalMiss(critical,value);criticalMissResolved=true},processMelee:melee,processRanged:unavailable('defender ranged release'),notifyAttackEffects:(value,from,attachee,phase)=>{selected();check(value===packet&&entity(from)===actor&&entity(attachee)===actor&&phase===1,'actual defender release-effects context required');const result=startOriginalAttackWeaponEyeCandy(from,attachee,phase,{guard:body=>draft.guard(body),objectType:id=>field(id,0x14f),equippedWeapon:(id,slot)=>{check(entity(id)===actor&&slot===1004,'actual defender weapon-effects wielder required');return equipped(id,slot)},basicPrototype:unavailable('defender release weapon-effects prototype'),currentAid:id=>field(id,1)>>>0,artRotation:aid=>aid>>>11&7,effect:unavailable('defender release weapon eye candy'),assertion:unavailable('defender release weapon-effects assertion')},value);trace.tail={weaponEffect:result,tauntsPolicy:'pending',hitFx:-1}},processTaunts:value=>{selected();check(value===packet&&trace.tail&&this.#impactPcPolicy.combatTaunts===false,'actual headless release taunt policy required');trace.tail.tauntsPolicy=this.#impactPcPolicy.profile},hitFx:value=>{selected();check(value===packet&&trace.tail,'actual defender hit-effects context required');return trace.tail.hitFx=originalHitEffects({guard:body=>draft.guard(body),objectType:id=>field(id,0x14f),weaponEffect:(context,weapon,to,component)=>{selected();check(context===packet&&to===recipient(context).sourcePath&&component===3&&weapon===null&&read.targetWorn(1004)===null,'actual unarmed defender hit effect required');return 0},
               zeroDamageEffect:(id,context)=>{selected();check(context===packet&&entity(id)===recipient(context),'actual defender status-effect recipient required');if((field(id,0x14)&0x1400400)!==0||(entity(id)===o.player?o.player.base.prototype:read.basicPrototype(entity(id)))===0x6ae9&&context.totalDamage===0)return unavailable('counterattack active damage-status spell')()},
               damageEffect:(id,kind,unused,context)=>{selected();check(context===packet&&entity(id)===recipient(context)&&unused===0,'actual defender damage effect required');originalDamageEffects({guard:body=>draft.guard(body),processingMode:()=>this.#attackProcessingGate.value,intField:field,controlledPc:()=>o.player.sourcePath,violenceFilter:()=>this.#impactPcPolicy.violenceFilter,allocate:request=>this.#allocateDamageEffect(w,request,draft,selected),statusEffects:(id,value)=>{selected();check(value===packet&&entity(id)===recipient(value),'actual defender status tail required');if((field(id,0x14)&0x1400400)!==0)return unavailable('counterattack active damage-status spell')()}},id,kind,context)}},value)}}
@@ -14724,6 +14735,10 @@ export function readAuthorityOriginalAttackPayloadOwners(world:AuthorityOriginal
 export function readAuthorityOriginalSourceAttackNativeOwners(world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative):ReturnType<AuthorityOriginalSpellWorld['sourceAttackNativeOwners']> {return animationApply(attackNativeOwners,world,[native])}
 const nativeSoundPolicy=AuthorityOriginalSpellWorld.prototype.sourceAttackNativeSoundPolicy
 export function readAuthorityOriginalNativeSoundPolicy(world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative,draft:ScriptTransactionDraft):'server-muted-v1' {return animationApply(nativeSoundPolicy,world,[native,draft])}
+const nativePcDodge=AuthorityOriginalSpellWorld.prototype.stageNativePcDodge
+export function stageAuthorityOriginalNativePcDodge(world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative,token:AuthorityOriginalAttackCallback,draft:ScriptTransactionDraft):void {
+  animationApply(nativePcDodge,world,[native,token,draft])
+}
 const projectileImpactDamageOwners=AuthorityOriginalSpellWorld.prototype.sourceProjectileImpactDamageOwners
 export function readAuthorityOriginalProjectileImpactDamageOwners(world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative,coordinator:AuthoritySourcePcScriptDamage,context:OriginalCombatContext,draft:ScriptTransactionDraft):ReturnType<AuthorityOriginalSpellWorld['sourceProjectileImpactDamageOwners']> {return animationApply(projectileImpactDamageOwners,world,[native,coordinator,context,draft])}
 export function readAuthorityOriginalAttackSchedulerWork(world:AuthorityOriginalSpellWorld,payload:AuthorityOriginalAttackPayload,draft:ScriptTransactionDraft):AuthorityOriginalAttackSchedulerWork {return animationApply(attackWorldWork,world,[payload,draft])}

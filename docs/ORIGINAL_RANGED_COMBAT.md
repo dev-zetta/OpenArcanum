@@ -2495,6 +2495,17 @@ receipts live in `local-data/test-results/2026-11-02-native-close386*.json`.
 
 ### Current Source PC Dodge skill integration — 2026-11-02
 
+The primary NPC attack path gained successful Dodge handling on 2026-11-18.
+A successful roll clears the hit and critical bits before the usual Fate and
+release logic. A critical Dodge reads the actual defender's current training
+through the same skill owner used for the Dodge roll. The player receives a
+private status message after the release commits.
+
+The opt-in `authority-primary-npc-dodge-runtime.test.cts` replay uses the
+original archer and bow. The player buys two Dodge ranks, then dodges a seeded
+shot. The test checks the ammunition debit, the missed arrow, unchanged
+health and fatigue, zero feedback on rollback, and one message on commit.
+
 The Source release path now reads the controlled Human/effect64 PC's current
 Dodge rank, effective level and training. It reuses the private PC skill scope
 already owned by `AuthorityOriginalSpellWorld`; the legacy

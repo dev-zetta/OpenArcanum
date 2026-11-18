@@ -49,7 +49,7 @@ import {types} from 'node:util'
 import {originalAttackFleePath} from '../combat/OriginalAttackFleePath'
 import {originalCurrentWeaponHitPoints,originalMaximumWeaponHitPoints} from '../combat/OriginalWeaponCondition'
 import {resolveOriginalCriticalHitEffects,resolveOriginalCriticalMiss,originalConstitutionSavingThrow,type OriginalCriticalEffectsHost} from '../combat/OriginalCriticalEffects'
-import {readAuthorityOriginalNativeSoundPolicy} from './AuthorityOriginalSpellWorld'
+import {readAuthorityOriginalNativeSoundPolicy,stageAuthorityOriginalNativePcDodge} from './AuthorityOriginalSpellWorld'
 import ScriptEngine,{assertScriptFinalizingDraft} from '../../shared/scripting/ScriptEngine'
 import type {ScriptTransactionDraft,PreparedScriptParticipant} from '../../shared/scripting/ScriptApi'
 import type {AuthorityEntity,ItemEntity} from './AuthorityTypes'
@@ -1952,7 +1952,13 @@ export default class AuthorityOriginalAttackNative {
         const claim=freeze({token,draft,context,actor:o.actor,target:selectedTarget,loudness});this.#releaseNotification=claim
         try{notificationReadings.push(notifyAuthorityOriginalNativeAttack(o.world,this,token,draft))}finally{this.#releaseNotification=null}
       },
-      invokeAttackSkill:value=>{samePair(value.userId,value.targetId);return invokeSkill({...value,userId:read.actorId,skill:readOriginalCombatSkillId(value.skill)})},invokeDodge:id=>{entity(id);return invokeSkill({userId:id,targetId:null,weaponId:null,targetLocation:{low:0,high:0},skill:1,hitLocation:undefined,flags:0,difficulty:0})},showDodge:()=>missing('dodge presentation'),trainingLevel:()=>missing('training'),useFate:(id,choice)=>{check(entity(id)===o.player,'actual Source PC Fate user required');const reading=useAuthorityOriginalSourceAttackFate(o.world,this,token,o.player,choice,draft);fateReadings.push(freeze({id,reading}));return reading.nativeReturn},processCriticalMiss:value=>{check(value===context,'actual critical-miss release context required');resolveOriginalCriticalMiss(critical,value);criticalMissResolved=true},processMelee:melee,processRanged:value=>{check(value===context,'actual ranged release context required');processOriginalRangedReleaseWithImpact(ranged,value,()=>missing('ranged impact'))},notifyAttackEffects:(value,source,target,component)=>{
+      invokeAttackSkill:value=>{samePair(value.userId,value.targetId);return invokeSkill({...value,userId:read.actorId,skill:readOriginalCombatSkillId(value.skill)})},invokeDodge:id=>{entity(id);return invokeSkill({userId:id,targetId:null,weaponId:null,targetLocation:{low:0,high:0},skill:1,hitLocation:undefined,flags:0,difficulty:0})},showDodge:id=>{
+        check(context&&id===context.targetId,'actual Native Dodge recipient required')
+        if(entity(id)===o.player)stageAuthorityOriginalNativePcDodge(o.world,this,token,draft)
+      },trainingLevel:(id,skill)=>{
+        check(id!==null&&id===context?.targetId&&skill===1,'actual Native Dodge training recipient required')
+        return recordSkill('training',id,skill)
+      },useFate:(id,choice)=>{check(entity(id)===o.player,'actual Source PC Fate user required');const reading=useAuthorityOriginalSourceAttackFate(o.world,this,token,o.player,choice,draft);fateReadings.push(freeze({id,reading}));return reading.nativeReturn},processCriticalMiss:value=>{check(value===context,'actual critical-miss release context required');resolveOriginalCriticalMiss(critical,value);criticalMissResolved=true},processMelee:melee,processRanged:value=>{check(value===context,'actual ranged release context required');processOriginalRangedReleaseWithImpact(ranged,value,()=>missing('ranged impact'))},notifyAttackEffects:(value,source,target,component)=>{
         check(value===context&&source===read.actorId&&target===read.actorId&&component===1,'actual release context and4377C0 source/target/component required')
         let selected:ItemEntity|null=null,basicPrototype:number|null=null
         return startOriginalAttackWeaponEyeCandy(source,target,component,{

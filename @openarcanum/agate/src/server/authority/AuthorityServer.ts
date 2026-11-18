@@ -4867,9 +4867,11 @@ export class AuthorityServer {
     world.assertPcStrikeDodge(target,draft)
     this.#stageDodgeMessage(world,`${this.sourceCombatTargetLabel(target)} dodged your attack.`,draft)
   }
-  stagePcCounterattackDodge(world:AuthorityOriginalSpellWorld,attacker:AuthorityEntity,draft:ScriptTransactionDraft):void {
-    if(world!==this.sourceSpellWorld||attacker.map!==this.map||!this.#nativeCombatRuntime||!this.#sourceAttackTargetInitialMetadata.has(attacker))
-      throw Error('Dodge feedback requires the native counterattacker in this world')
+  stagePcDodgeAgainstNpc(world:AuthorityOriginalSpellWorld,attacker:AuthorityEntity,draft:ScriptTransactionDraft):void {
+    const runtime=this.#nativeCombatRuntime
+    if(world!==this.sourceSpellWorld||runtime?.world!==world||attacker.map!==this.map||
+      (attacker!==runtime.actor&&!this.#sourceAttackTargetInitialMetadata.has(attacker)))
+      throw Error('Dodge feedback requires the native attacker in this world')
     this.scripts.engine.assertDraft(draft)
     this.#stageDodgeMessage(world,`You dodged an attack from ${this.sourceCombatTargetLabel(attacker)}.`,draft)
   }

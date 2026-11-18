@@ -14,6 +14,9 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-18
 
+- Resolved Dodge in the primary original NPC attack path. A dodged bow shot
+  remains a miss, spends its ammunition, and gives the player private feedback.
+
 - Added private Dodge feedback to the original paired melee encounter, including
   when the player dodges the defender's counterattack.
 
