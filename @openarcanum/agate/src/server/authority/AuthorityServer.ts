@@ -128,7 +128,7 @@ import AuthorityOriginalNpcAi from './AuthorityOriginalNpcAi'
 import AuthoritySourcePcScriptDamage from './AuthoritySourcePcScriptDamage'
 import AuthoritySourceNpcScriptDamage,{assertAuthoritySourceNpcScriptDamageCoordinator,type AuthoritySourceNpcDamageOwners} from './AuthoritySourceNpcScriptDamage'
 import AuthorityNativeNpcDamage,{assertAuthorityNativeNpcDamageCoordinator,healAuthorityNativeNpcHp,type AuthorityNativeNpcDamageOwners} from './AuthorityNativeNpcDamage'
-import AuthoritySourceNpcResources,{assertAuthoritySourceNpcResourceCoordinator,healAuthoritySourceNpcResourceHp,type AuthoritySourceNpcResourceOwners} from './AuthoritySourceNpcResources'
+import AuthoritySourceNpcResources,{assertAuthoritySourceNpcResourceCoordinator,healAuthoritySourceNpcResourceHp,damageAuthoritySourceNpcBody,type AuthoritySourceNpcResourceOwners} from './AuthoritySourceNpcResources'
 import AuthorityNativeRunningFatigue,{assertAuthorityNativeActorHealthCoordinator,assertAuthorityNativeRunningFatigueCoordinator,type AuthorityNativeRunningFatigueOwners} from './AuthorityNativeRunningFatigue'
 import AuthorityOriginalNpcAgenda,{advanceAuthorityOriginalNpcAgenda,disposeAuthorityOriginalNpcAgenda,isAuthorityOriginalNpcAgendaDraft,
  prepareAuthorityOriginalNpcAgendaRestore,releaseAuthorityOriginalNpcAgendaRestore,snapshotAuthorityOriginalNpcAgendaOwner,readAuthorityOriginalNpcAgendaOwnerDiagnostics,
@@ -1112,6 +1112,7 @@ export class AuthorityServer {
   private actorAnimationInputs: AuthorityOriginalNpcMotionInputs | null = null
   private actorAnimationAssets: {readonly actor: AuthorityEntity; readonly content: import('./OriginalActorArtContent').OriginalActorRotationContent; readonly reader?: OriginalNpcMotionContentReader|import('./OriginalNpcRotationArtContent').OriginalNpcRotationArtReader;readonly kind?:'native-impact'|'follower'|'source-defender'}[] = []
   readonly #sourceNpcBodyMetadata=new Map<AuthorityEntity,OriginalNpcEquipmentContent>()
+  readonly #sourceNpcBodyDamageIds=new Set<string>()
   #sourceNpcBodyServices:Readonly<{world:AuthorityOriginalSpellWorld;ai:AuthorityAi;casting:NonNullable<AuthorityServer['originalSpellCasting']>;pool:NonNullable<AuthorityServer['eyeCandyPool']>;social:OriginalConversationState;sources:OriginalGroundSources}>|null=null
   private originalMapLighting: OriginalMapLightingContent | null = null
   private scriptEyeCandy: AuthorityScriptEyeCandy | null = null
@@ -1654,7 +1655,13 @@ export class AuthorityServer {
     }
     if(sourceNpcBodyDocument!==null){
       const d=sourceNpcBodyDocument
-      if(!record(d)||Object.keys(d).sort().join(',')!=='actorIds,format,version'||d.format!=='openarcanum-original-npc-bodies'||d.version!==1||!Array.isArray(d.actorIds)||d.actorIds.length<1||d.actorIds.length>128||new Set(d.actorIds).size!==d.actorIds.length)throw Error('Invalid initial Source NPC body declaration')
+      if(!record(d)||!exactKeys(d,Object.hasOwn(d,'damageActorIds')?['actorIds','damageActorIds','format','version']:['actorIds','format','version'])||d.format!=='openarcanum-original-npc-bodies'||d.version!==1||!Array.isArray(d.actorIds)||d.actorIds.length<1||d.actorIds.length>128||new Set(d.actorIds).size!==d.actorIds.length)throw Error('Invalid initial Source NPC body declaration')
+      if (Object.hasOwn(d,'damageActorIds')) {
+        const damageIds = d.damageActorIds, actorIds = new Set(d.actorIds)
+        if (!Array.isArray(damageIds) || !damageIds.length || damageIds.length>actorIds.size || new Set(damageIds).size!==damageIds.length ||
+          damageIds.some(id=>typeof id!=='string'||!actorIds.has(id))) throw Error('Body damage actors must be a distinct subset of the declared NPC bodies')
+        for (const id of damageIds) this.#sourceNpcBodyDamageIds.add(id)
+      }
       if(this.#nativeCombatPolicy||this.options.npcMotion||this.options.npcRun||this.options.pcMotion?.profile!=='selected-source-pc16086-private-walk-v1'||!this.groundSources)throw Error('Independent NPC bodies require the actual standalone Source PC world')
       for(const id of d.actorIds){
         if(typeof id!=='string'||!id||id.length>1024)throw Error('Actual Source NPC body ID required')
@@ -2389,7 +2396,11 @@ export class AuthorityServer {
         damage: (id, amount, type, draft, invocation) => {
           const npc=id===null?undefined:this.#sourceNpcScriptDamage.get(id)
           if(npc){sourceAttackFactoryApply(sourceNpcDamage,npc,[id,amount,type,draft,invocation]);return}
-          if(id!==null&&this.#sourceNpcResources.has(id))throw Object.assign(Error('Source NPC damage requires its actual damage and reaction owners'),{code:'UNSUPPORTED_SOURCE_NPC_DAMAGE',actorId:id})
+          const body=id===null?undefined:this.#sourceNpcResources.get(id)
+          if(id!==null&&body){
+            if(this.#sourceNpcBodyDamageIds.has(id)){damageAuthoritySourceNpcBody(body,id,amount,type,draft);return}
+            throw Object.assign(Error('Source NPC damage requires its actual damage and reaction owners'),{code:'UNSUPPORTED_SOURCE_NPC_DAMAGE',actorId:id})
+          }
           if (!this.#sourcePcScriptDamage) throw new Error('Original Source PC damage requires its initialized source coordinator')
           this.#sourcePcScriptDamage.damage(id, amount, type, draft, invocation)
         },
@@ -4770,7 +4781,8 @@ export class AuthorityServer {
       if(this.#sourceNpcScriptDamage.has(actor.sourcePath)||actor===this.#nativeNpcDamageOwners?.actor||actor===this.#nativeRunningFatigueOwners?.actor)continue
       const reading=readAuthorityResourceActor(this.resources,actor)
       if(reading.life!=='conscious'||reading.hitPoints>reading.maxHitPoints||reading.fatiguePoints>reading.maxFatigue)continue
-      const owners:AuthoritySourceNpcResourceOwners=Object.freeze({world:factory.world,actor,metadata,manager:factory.manager,map:factory.map,scripts:factory.scripts,resources:factory.resources,calendar:this.calendar,social:this.originalSocial,sources:this.groundSources})
+      const damage=this.#sourceNpcBodyDamageIds.has(actor.sourcePath)?Object.freeze({ownership:this.ownership,playerId:this.player.id}):null
+      const owners:AuthoritySourceNpcResourceOwners=Object.freeze({world:factory.world,actor,metadata,manager:factory.manager,map:factory.map,scripts:factory.scripts,resources:factory.resources,calendar:this.calendar,social:this.originalSocial,sources:this.groundSources,damage})
       this.#sourceNpcResourceOwners.set(actor,owners)
       let owner:AuthoritySourceNpcResources|undefined
       try{owner=new AuthoritySourceNpcResources(this,factory.world,actor);this.#sourceNpcResources.set(actor.sourcePath,owner);sourceAttackFactoryApply(sourceNpcResourceInitialize,owner,[])}
@@ -4784,6 +4796,7 @@ export class AuthorityServer {
     for(const key of ['manager','map','scripts','resources']as const)if(f[key]!==o[key])throw Error('Source NPC resource factory changed: '+key)
     const own=(key:string)=>{const d=npcPlanningDescriptor(this,key);if(!d||!npcPlanningHasOwn(d,'value'))throw Error('Source NPC resource service requires DATA');return d.value}
     if(!f.experienceSeeds.some(row=>row.actor===actor&&row.metadata===o.metadata)||own('calendar')!==o.calendar||own('originalSocial')!==o.social||own('groundSources')!==o.sources)throw Error('Source NPC resource metadata or services changed')
+    if(o.damage&&(own('ownership')!==o.damage.ownership||f.player.id!==o.damage.playerId||!this.#sourceNpcBodyDamageIds.has(actor.sourcePath)||this.#sourceNpcBodyMetadata.get(actor)!==o.metadata))throw Error('Source NPC body damage selection or services changed')
     return o
   }
   readSourceNpcBodyOwners(world:AuthorityOriginalSpellWorld,actor:AuthorityEntity){
@@ -10784,7 +10797,7 @@ export class AuthorityServer {
       this.#npcMovementRuntime=Object.freeze([]);this.#npcMovementFactories=Object.freeze([]);this.#npcMovementAssets=Object.freeze([]);this.#npcMovementDeclared=Object.freeze([])
       this.actorAnimationInputs = null // World owns and disposes the admitted input services.
       for (const {content, reader} of this.actorAnimationAssets) {if(reader){content.dispose();reader.dispose()}}
-      for(const metadata of this.#sourceNpcBodyMetadata.values())metadata.dispose();this.#sourceNpcBodyMetadata.clear();this.#sourceNpcBodyServices=null
+      for(const metadata of this.#sourceNpcBodyMetadata.values())metadata.dispose();this.#sourceNpcBodyMetadata.clear();this.#sourceNpcBodyDamageIds.clear();this.#sourceNpcBodyServices=null
       this.actorAnimationAssets = []
       this.originalMapLighting = null
       this.originalSpellAdmission?.dispose(); this.originalSpellAdmission = null

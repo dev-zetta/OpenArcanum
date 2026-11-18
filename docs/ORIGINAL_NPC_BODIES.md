@@ -4,8 +4,8 @@ Initial NPCs can own canonical body words and rotation independently of a
 Native combat opponent, movement profile or recurring AI agenda. The existing
 ActorAnimation owner retains per-actor allocation leases and uses the common
 animation scheduler. Sogg's follower queue can share that scheduler; its actual
-AI continues to own Sogg's presentation. No body registration grants damage,
-AI, destruction, corpse or combat operations.
+AI continues to own Sogg's presentation. A body registration provides the
+animation owner. Each optional damage enrollment is declared separately.
 
 Opt in through private module content:
 
@@ -55,6 +55,25 @@ those turns on its real common allocation, including active-turn save/load and
 continued execution. The original legacy transport flags remain disabled;
 modern server/client snapshots carry the resulting presentation.
 
+## Independent scripted impacts
+
+Add `"damageActorIds": ["<existing actor ID>"]` to
+`rules/OriginalNpcBodies.json` to enroll a subset of those NPCs for
+`ctx.game.damage(target, amount, type)`. This route admits nonlethal normal
+and fatigue hits (types 0 and 4) on conscious, independent NPCs without worn
+armor. The current resistance and TakingDamage attachment determine whether
+the hit takes effect. Positive damage updates the NPC's canonical resources,
+schedules its usual recovery and cancels its own queued turn in the same
+transaction. Checkpoints retain the wound, recovery events and the remaining
+scheduler allocations.
+
+The local-data replay uses one actual loaded NPC with a separate owned test
+script. It checks health and fatigue hits, preparation and late-apply rollback,
+and the survival of Sogg's simultaneous turn. Lethal impacts,
+unconsciousness, worn armor and elemental channels retain their separate
+owners. This covers interruption of a body turn. Independent weapon
+attacks and dedicated hit animations still need their own support.
+
 The original dispatch path is447220 case85, then502930 and4EDCE0/43EB30.
 The implementation reuses existing canonical presentation/light invalidation.
 Cached Ghidra exports are compared against the protected executable; this is
@@ -82,7 +101,7 @@ replay this transition.
 Rules214 rejects previous content identities. World91, protocol49, Resources2,
 Native25 and the existing ActorAnimation checkpoint layout remain unchanged.
 
-General selected-target damage, TakingDamage consequences, physical critical
+General selected-target weapon damage, physical critical
 effects, NPC combat/AI and death still need independent per-actor execution
 owners. They remain the next work; registering an ART catalog or a body word
 does not satisfy those requirements. Dynamic NPC body enrollment, concurrent

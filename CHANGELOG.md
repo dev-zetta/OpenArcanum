@@ -14,6 +14,10 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-18
 
+- Enabled nonlethal scripted health and fatigue hits on explicitly enrolled
+  imported NPC bodies. A damaging hit cancels the recipient's queued turn in
+  the same transaction and retains its recovery events through save/load.
+
 - Applied the shared wounded retreat policy to the declared imported Native
   combat actor. Its original placement supplies the post and its existing
   scheduler owns the return route and save/load.

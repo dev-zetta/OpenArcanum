@@ -3,7 +3,7 @@ import {types} from 'node:util'
 import ScriptEngine,{assertScriptHostEventDispatch} from '../../shared/scripting/ScriptEngine'
 import Manager,{type EntityAllocationLease} from '../../shared/entity/Manager'
 import OriginalConversationState from './OriginalConversationState'
-import type {ScriptTransactionDraft,ScriptFatigueEvent,ScriptRestingEvent} from '../../shared/scripting/ScriptApi'
+import type {ScriptTransactionDraft,ScriptDamageType,ScriptFatigueEvent,ScriptRestingEvent} from '../../shared/scripting/ScriptApi'
 import type {AuthorityEntity,AuthorityMap} from './AuthorityTypes'
 import type {AuthorityServer} from './AuthorityServer'
 import type AuthorityOriginalSpellWorld from './AuthorityOriginalSpellWorld'
@@ -11,26 +11,31 @@ import type AuthorityScripts from './AuthorityScripts'
 import type AuthorityResources from './AuthorityResources'
 import type OriginalCalendar from './OriginalCalendar'
 import type {OriginalGroundSources} from './OriginalGroundSources'
+import InventoryOwnership from './InventoryOwnership'
+import {readOriginalSourceActorState} from './OriginalSpellActorState'
+import {runOriginalTakingDamageHook} from './OriginalTakingDamage'
 import {assertOriginalNpcEquipmentContent,type OriginalNpcEquipmentContent} from './OriginalNpcEquipmentContent'
 import {bindAuthorityResourceOriginalNpcFatigueCoordinator,readAuthorityResourceActor,readAuthorityResourceOriginalNpcFatigueState,
- readAuthorityResourceSourceNpcHealRate,stageAuthorityResourceOriginalNpcHpAbsolute,stageAuthorityResourceOriginalNpcFatigueAbsolute} from './AuthorityResources'
+ readAuthorityResourceSourceNpcHealRate,readAuthorityResourceSourceNpcResistanceSource,stageAuthorityResourceOriginalNpcHpAbsolute,stageAuthorityResourceOriginalNpcFatigueAbsolute} from './AuthorityResources'
+import {applyOriginalDamageResistance,effectiveOriginalDamageResistance,originalScriptDamageChannels} from '../../shared/character/OriginalCritterDamage'
 import {planOriginalCritterHpHealing} from '../../shared/character/OriginalCritterHpHealing'
 import {originalFatigueRecovery} from '../combat/OriginalFatigue'
 import {originalRestingRecovery} from '../combat/OriginalResting'
 
-/** A real initial Source NPC owns resources without borrowing movement, AI,
- * a Native attacker or animation permission. Damage and wake/death transitions
- * require their separate coordinators and are not granted by this service. */
+/** Initial Source NPC resources, with a separate opt-in for body impact reactions. */
 export interface AuthoritySourceNpcResourceOwners {
  readonly world:AuthorityOriginalSpellWorld;readonly actor:AuthorityEntity;readonly metadata:OriginalNpcEquipmentContent
  readonly manager:Manager;readonly map:AuthorityMap;readonly scripts:AuthorityScripts;readonly resources:AuthorityResources
  readonly calendar:OriginalCalendar;readonly social:OriginalConversationState;readonly sources:OriginalGroundSources
+ readonly damage:Readonly<{ownership:InventoryOwnership;playerId:string}>|null
 }
 type Scope=AuthoritySourceNpcResourceOwners&{readonly server:AuthorityServer;readonly id:string;readonly path:string;readonly lease:EntityAllocationLease}
 const apply=Reflect.apply,owners=new WeakSet<object>(),assertDraft=ScriptEngine.prototype.assertDraft,capture=Manager.prototype.captureEntityAllocation,leader=OriginalConversationState.prototype.leaderId
+const inventoryOwnerView=InventoryOwnership.prototype.inventoryOwnerView, itemView=InventoryOwnership.prototype.itemView
 let serverRead:typeof import('./AuthorityServer').readAuthoritySourceNpcResourceOwners|undefined
 let calendarRead:typeof import('./OriginalCalendar').readOriginalCalendarDateTimeAtElapsed|undefined
 let seconds:typeof import('./AuthorityOriginalItemDecay').originalItemDecayGameSeconds|undefined
+let interruptTurn:AuthorityOriginalSpellWorld['cancelActorAnimations']|undefined
 function read(server:AuthorityServer,world:AuthorityOriginalSpellWorld,actor:AuthorityEntity,owner?:unknown):AuthoritySourceNpcResourceOwners {
  const fn=serverRead??=(require('./AuthorityServer')as typeof import('./AuthorityServer')).readAuthoritySourceNpcResourceOwners
  return fn(server,world,actor,owner)
@@ -48,7 +53,7 @@ export default class AuthoritySourceNpcResources {
  assertBinding(resources:AuthorityResources,actor:AuthorityEntity,draft?:ScriptTransactionDraft):void {
   const o=this.#scope;check(o&&o.resources===resources&&o.actor===actor,'foreign or expired Source NPC resource owner')
   const now=read(o.server,o.world,actor,this)
-  for(const key of ['world','actor','metadata','manager','map','scripts','resources','calendar','social','sources']as const)check(now[key]===o[key],'Source NPC resource tuple changed: '+key)
+  for(const key of ['world','actor','metadata','manager','map','scripts','resources','calendar','social','sources','damage']as const)check(now[key]===o[key],'Source NPC resource tuple changed: '+key)
   check(o.lease.isCurrent()&&actor.id===o.id&&actor.sourcePath===o.path&&actor.map===o.map,'Source NPC resource allocation expired')
   assertOriginalNpcEquipmentContent(o.metadata,{sources:o.sources,manager:o.manager,map:o.map,actor})
   if(draft){apply(assertDraft,o.scripts.engine,[draft]);check(this.#draft===draft&&this.#depth>0,'actual Source NPC resource operation required')}
@@ -75,6 +80,48 @@ export default class AuthoritySourceNpcResources {
    check(before.life==='conscious','NPC healing needs its actual wake/status owner')
    const plan=planOriginalCritterHpHealing({damage:before.healthDamage,healing})
    if(plan.writeRequired)stageAuthorityResourceOriginalNpcHpAbsolute(o.resources,this,o.actor,plan.damageAfter,before.healthDamage,draft)
+  })
+ }
+ damage(id:string,amount:number,type:ScriptDamageType,draft:ScriptTransactionDraft):void {
+  this.#operation(draft,o=>{
+   const damage=o.damage
+   check(damage&&(id===o.path||id===o.id),'actual independent NPC impact enrollment required')
+   check(this.#depth===1,'NPC body impact cannot damage the same actor recursively')
+   check(signed(amount)>=0&&(type===0||type===4),'body impacts support nonnegative normal or fatigue damage')
+   if(amount===0)return
+
+   const allowed=runOriginalTakingDamageHook(o.scripts.engine,draft,()=>{
+    const binding=draft.attachmentBinding(o.path+'#23')??draft.attachmentBinding(o.id+'#23')
+    return !binding||draft.invoke({scriptId:binding.scriptId,attachmentId:binding.id,attachmentPoint:23,
+      triggererId:null,attacheeId:o.path,extraId:null,playerId:damage.playerId})
+   })
+   if(!allowed||draft.objectIsOff(o.path)||(readOriginalSourceActorState(o.resources,o.actor,draft).objectFlags&0x400001)!==0)return
+
+   const inventory=apply(inventoryOwnerView,damage.ownership,[o.path,draft]) as ReturnType<InventoryOwnership['inventoryOwnerView']>
+   check(inventory.entity===o.actor&&inventory.entries.length===inventory.inventoryIndex,'body impact requires the actual complete NPC inventory')
+   for(const {id:itemId} of inventory.entries){
+    const item=apply(itemView,damage.ownership,[itemId,draft]) as ReturnType<InventoryOwnership['itemView']>
+    check(item?.parent===o.path&&!item.destroyed&&item.projectedInventory,'body impact inventory member changed')
+    check(!(item.entity.base.type==='Armor'&&item.invLocation>=1000&&item.invLocation<=1008),'worn armor damage requires its resistance owner')
+   }
+   check(apply(leader,o.social,[o.path,draft])===null,'body impact on a follower requires its party owner')
+   const terms=readAuthorityResourceSourceNpcResistanceSource(o.resources,o.actor,0,draft)
+   const resistance=effectiveOriginalDamageResistance({resistanceType:0,base:terms.base,armor:[],effects:terms.effects})
+   const channels=applyOriginalDamageResistance(originalScriptDamageChannels(amount,type),[resistance,0,0,0,resistance])
+   const injury=channels[type]
+   if(injury<=0)return
+   const before=readAuthorityResourceOriginalNpcFatigueState(o.resources,o.actor,draft)
+   check(o.actor.map===o.map&&before.life==='conscious','body impact requires a conscious loaded actor')
+   if(type===0){
+    check(injury<before.hitPoints,'lethal body impacts require the NPC death owner')
+    stageAuthorityResourceOriginalNpcHpAbsolute(o.resources,this,o.actor,before.healthDamage+injury,before.healthDamage,draft)
+   }else{
+    check(injury<before.fatiguePoints,'body impacts that cause unconsciousness require the NPC wake owner')
+    stageAuthorityResourceOriginalNpcFatigueAbsolute(o.resources,this,o.actor,before.fatigueDamage+injury,before.fatigueDamage,draft)
+   }
+   // The reaction shares the write's transaction and touches only this actor's turn.
+   const cancel=interruptTurn??=(require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).default.prototype.cancelActorAnimations
+   apply(cancel,o.world,[o.path,draft])
   })
  }
  recoverFatigue(event:Readonly<ScriptFatigueEvent>,draft:ScriptTransactionDraft):void {
@@ -104,11 +151,15 @@ export default class AuthoritySourceNpcResources {
  }
  dispose():void {if(!this.#scope)return;check(this.#draft===null,'finish Source NPC resource work before disposal');this.#scope=null;this.#ready=false;owners.delete(this)}
 }
-const binding=AuthoritySourceNpcResources.prototype.assertBinding,healing=AuthoritySourceNpcResources.prototype.healHp
+const binding=AuthoritySourceNpcResources.prototype.assertBinding,healing=AuthoritySourceNpcResources.prototype.healHp,harm=AuthoritySourceNpcResources.prototype.damage
 export function isAuthoritySourceNpcResourceCoordinator(owner:unknown):owner is AuthoritySourceNpcResources {return !!owner&&typeof owner==='object'&&!types.isProxy(owner)&&owners.has(owner)}
 export function assertAuthoritySourceNpcResourceCoordinator(owner:unknown,resources:AuthorityResources,actor:AuthorityEntity,draft?:ScriptTransactionDraft):void {
  check(isAuthoritySourceNpcResourceCoordinator(owner),'genuine live Source NPC resource coordinator required');apply(binding,owner,[resources,actor,draft])
 }
 export function healAuthoritySourceNpcResourceHp(owner:AuthoritySourceNpcResources,id:string|null,amount:number,draft:ScriptTransactionDraft):void {
  check(isAuthoritySourceNpcResourceCoordinator(owner),'genuine live Source NPC resource coordinator required');apply(healing,owner,[id,amount,draft])
+}
+export function damageAuthoritySourceNpcBody(owner:AuthoritySourceNpcResources,id:string,amount:number,type:ScriptDamageType,draft:ScriptTransactionDraft):void {
+ check(isAuthoritySourceNpcResourceCoordinator(owner),'genuine live Source NPC resource coordinator required')
+ apply(harm,owner,[id,amount,type,draft])
 }
