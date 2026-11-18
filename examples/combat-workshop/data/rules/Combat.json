@@ -19,6 +19,7 @@
       "meleeSkill": 8,
       "dodgeSkill": 0,
       "normalResistance": 0,
+      "staggerOnHit": true,
       "armorClass": 0,
       "attributes": {
         "strength": 8,

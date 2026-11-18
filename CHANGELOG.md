@@ -14,6 +14,9 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-18
 
+- Added opt-in hit staggers to authored combat actors. The Combat workshop
+  sparring partner now loses its swing when hit and recovers independently.
+
 - Added independent initial NPC body registration, canonical facing and original
   SCR133 through editable TS. Validated ART, client body projection and saved
   queued turns share the existing scheduler with Sogg's follower queue. Damage,

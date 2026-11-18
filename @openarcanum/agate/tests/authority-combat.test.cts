@@ -28,6 +28,11 @@ function fixture(options: any = {}) {
   const player: any = { id: '0', sourcePath: '16086.json', map, base: { type: 'Pc', prototype: 900001, location: { x: 3, y: 5 }, flags: flags() }, critter: { combatSupported: options.marked !== false } }
   const npc: any = { id: 'npc-runtime-id', sourcePath: npcId, map, base: { type: 'Npc', prototype: 900002, location: { x: 4, y: 5 }, flags: flags() }, critter: { combatSupported: options.marked !== false } }
   map.entityManager.entities.set(player.id, player); map.entityManager.entities.set(npc.id, npc)
+  if (options.secondNpcId) {
+    const second = { id: 'second-npc-runtime-id', sourcePath: options.secondNpcId, map,
+      base: { type: 'Npc', prototype: 900002, location: { x: 3, y: 6 }, flags: flags() }, critter: { combatSupported: true } }
+    map.entityManager.entities.set(second.id, second)
+  }
   const expedition = options.world ? { ...map, id: 'Expedition', width: 2, height: 1 } : null
   if (expedition) map.id = 'Camp'
   const scope = expedition ? api.bindAuthorityWorld(new Map([['Camp', map], ['Expedition', expedition]]), map) : null
@@ -54,7 +59,7 @@ function restore(f: any, mutate: (state: any) => void, clock?: number) {
   mutate(state)
   for (const actor of state.actors) {
     Object.assign(resources.actors.find((row: any) => row.id === actor.id), {healthDamage: actor.healthDamage, fatigueDamage: actor.fatigueDamage, fatigueRecoveryAtMs: actor.fatigueRecoveryAtMs})
-    for (const key of ['healthDamage','fatigueDamage','fatigueRecoveryAtMs','healthSequence','fatigueSequence']) delete actor[key]
+    for (const key of ['healthDamage','fatigueDamage','fatigueRecoveryAtMs','healthSequence','fatigueSequence','effects']) delete actor[key]
   }
   resources.clockMs = clock ?? state.clockMs
   const vitals = f.combat.resources.prepareRestore(resources, resources.clockMs), tx = f.combat.prepareRestore(state, clock ?? state.clockMs, undefined, undefined, undefined, vitals)
@@ -120,6 +125,50 @@ test('cancel and invalid reach consume no combat RNG and rollback restores the p
   f.npc.base.location.x = 10
   const action = publicActor(f.combat, '0').action; f.applyTick(action.impactAtMs)
   assert.equal(f.combat.snapshot().rngState, rng); assert.equal(publicActor(f.combat, npcId).health, 30)
+})
+
+test('an opted-in hit staggers only its victim, rolls back, and resumes from a saved deadline', () => {
+  const otherId = 'owned/second-partner.mob.json'
+  const [player, hostile] = rawRules().actors
+  const options = { secondNpcId: otherId, raw: { actors: [
+    player, {...hostile, staggerOnHit: true}, {...hostile, id: otherId, staggerOnHit: true},
+  ] } }
+  const f = fixture(options)
+  f.strike()
+  const impactAtMs = publicActor(f.combat, '0').action.impactAtMs
+  f.strike(npcId, '0')
+  f.applyTick(1)
+  f.strike(otherId, '0')
+  const before = {combat: f.combat.snapshot(), resources: f.combat.resources.snapshot()}
+  const impact = f.applyTick(impactAtMs)
+  const victim = publicActor(f.combat, npcId)
+  assert.ok(victim.health < 30)
+  assert.equal(victim.pose, 'Hit')
+  assert.equal(victim.action, null)
+  assert.equal(f.combat.canAct(npcId), false)
+  assert.equal(publicActor(f.combat, '0').health, 30, 'same-time interrupted attack never resolves')
+  assert.deepEqual(publicActor(f.combat, otherId).action, stateActor(before.combat, otherId).action)
+
+  impact.transaction.rollback()
+  assert.deepEqual(f.combat.snapshot(), before.combat)
+  assert.deepEqual(f.combat.resources.snapshot(), before.resources)
+  f.applyTick(impactAtMs)
+  const saved = f.combat.snapshot(), savedResources = f.combat.resources.snapshot()
+  const forged = structuredClone(saved)
+  stateActor(forged, npcId).action = publicActor(f.combat, otherId).action
+  stateActor(forged, npcId).action.id = before.combat.actors.find((actor: any) => actor.id === npcId).action.id
+  assert.throws(() => f.combat.prepareRestore(forged, impactAtMs))
+  const g = fixture(options)
+  const vitals = g.combat.resources.prepareRestore(savedResources, impactAtMs)
+  const actions = g.combat.prepareRestore(saved, impactAtMs, undefined, undefined, undefined, vitals)
+  vitals.apply(); actions.apply(); actions.publish(); actions.discard(); vitals.publish(); vitals.discard()
+  assert.equal(g.combat.canAct(npcId), false)
+  const deadline = impactAtMs + 1600
+  g.applyTick(deadline - 1)
+  assert.equal(g.combat.canAct(npcId), false)
+  g.applyTick(deadline)
+  assert.equal(g.combat.canAct(npcId), true)
+  assert.equal(publicActor(g.combat, npcId).pose, 'Stand')
 })
 test('critical failures retarget self and critical outcomes remain active in the owned profile', () => {
   const fail = fixture({ raw: { seed: 999 } }); fail.raw.actors[0].meleeSkill = 0 // immutable imported rules remain unchanged

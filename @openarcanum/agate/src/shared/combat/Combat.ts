@@ -25,6 +25,7 @@ export interface CombatActorRule {
   readonly id: string; readonly label: string; readonly side: 'player' | 'hostile'
   /** Authored raw effective levels, capped by the original key-stat table at runtime. No training/effects. */
   readonly meleeSkill: number; readonly dodgeSkill: number; readonly normalResistance: number
+  readonly staggerOnHit?: boolean
   readonly armorClass?: number; readonly attributes?: Attributes; readonly level?: number; readonly weapon?: EquipmentWeaponDefinition
 }
 export interface CombatAnimationRule { readonly weapon: string; readonly frameCount: number; readonly actionFrame: number }
@@ -47,6 +48,7 @@ export interface CombatActorState {
 export interface CombatState { version: 2; clockMs: number; rngState: number; nextActionId: number; actors: CombatActorState[]; completedEncounterIds: string[] }
 export const COMBAT_GAME_TIME_SCALE = 8
 export const FATIGUE_RECOVERY_INTERVAL_MS = 80000
+export const COMBAT_HIT_REACTION_MS = 1600
 export const COMBAT_WEAPONS = Object.freeze(['Unarmed', 'Sword', 'Axe', 'Mace', 'TwoHandedSword', 'Longsword', 'Dagger', 'Staff'] as const)
 const MAX_SKILL = Object.freeze([3, 3, 3, 3, 3, 7, 7, 7, 11, 11, 11, 15, 15, 15, 19, 19, 19, 20, 20, 20])
 const trunc = (value: number) => Math.trunc(value) || 0
@@ -103,14 +105,16 @@ export function parseCombatRules(raw: unknown): CombatRules | null {
     !int(raw.seed, 0, 0xffffffff) || !Array.isArray(raw.actors) || raw.actors.length < 2 || raw.actors.length > 64 || !Array.isArray(raw.animations) || !raw.animations.length || raw.animations.length > COMBAT_WEAPONS.length || !Array.isArray(raw.encounters) || raw.encounters.length > 64) invalid()
   const ids = new Set<string>(), actors: CombatActorRule[] = []
   for (const actor of raw.actors as unknown[]) {
-    if (!record(actor) || !keys(actor, ['id', 'label', 'side', 'meleeSkill', 'dodgeSkill', 'normalResistance'], ['armorClass', 'attributes', 'level', 'weapon']) || !id(actor.id) || ids.has(actor.id) || !label(actor.label) ||
-      !['player', 'hostile'].includes(actor.side as string) || !int(actor.meleeSkill, 0, 20) || !int(actor.dodgeSkill, 0, 20) || !int(actor.normalResistance, 0, 95)) invalid()
+    if (!record(actor) || !keys(actor, ['id', 'label', 'side', 'meleeSkill', 'dodgeSkill', 'normalResistance'], ['armorClass', 'attributes', 'level', 'weapon', 'staggerOnHit']) || !id(actor.id) || ids.has(actor.id) || !label(actor.label) ||
+      !['player', 'hostile'].includes(actor.side as string) || !int(actor.meleeSkill, 0, 20) || !int(actor.dodgeSkill, 0, 20) || !int(actor.normalResistance, 0, 95) ||
+      (Object.hasOwn(actor, 'staggerOnHit') && typeof actor.staggerOnHit !== 'boolean')) invalid()
     const player = actor.side === 'player'
     if (player ? actor.id !== '0' || ['armorClass', 'attributes', 'level', 'weapon'].some(key => Object.hasOwn(actor, key))
       : actor.id === '0' || !int(actor.armorClass, 0, 95) || !validAttributes(actor.attributes) || !int(actor.level, 1, 50)) invalid()
     const equipment = Object.hasOwn(actor, 'weapon') ? weapon(actor.weapon) : undefined
     ids.add(actor.id)
     actors.push(Object.freeze({ id: actor.id, label: actor.label, side: actor.side as 'player' | 'hostile', meleeSkill: actor.meleeSkill, dodgeSkill: actor.dodgeSkill, normalResistance: actor.normalResistance,
+      ...(typeof actor.staggerOnHit === 'boolean' ? {staggerOnHit: actor.staggerOnHit} : {}),
       ...(!player ? { armorClass: actor.armorClass as number, attributes: Object.freeze(copyAttributes(actor.attributes)), level: actor.level as number } : {}), ...(equipment ? { weapon: equipment } : {}) }))
   }
   if (actors.filter(actor => actor.side === 'player').length !== 1) invalid()

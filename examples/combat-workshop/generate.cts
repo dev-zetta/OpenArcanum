@@ -316,7 +316,7 @@ function buildFiles() {
     actors: [
       { id: '0', label: 'Workshop adventurer', side: 'player', meleeSkill: 12, dodgeSkill: 2, normalResistance: 0 },
       { id: NPC_ID, label: NPC_LABEL, side: 'hostile', meleeSkill: 8, dodgeSkill: 0, normalResistance: 0,
-        armorClass: 0, attributes: { ...ATTRIBUTES }, level: 1 },
+        staggerOnHit: true, armorClass: 0, attributes: { ...ATTRIBUTES }, level: 1 },
     ], animations: ['Unarmed', 'Sword', 'Axe'].map(weapon => ({ weapon, frameCount: 6, actionFrame: 3 })),
     criticalEffects: { profile: 'owned-mundane',
       damage: [{ chance: 10, percent: 200 }, { chance: 30, percent: 100 }, { chance: 60, percent: 50 }],

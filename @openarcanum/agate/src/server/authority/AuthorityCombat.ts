@@ -1,7 +1,7 @@
 import { creationTraits, deriveCreatedStats, type CreationTraits } from '../../shared/character/CharacterCreation'
 import { deriveNeutralStats, type Attributes } from '../../shared/character/NeutralStats'
 import { armorClassDifficulty, criticalHitChance, criticalMissChance, dodgeEffectiveness, meleeDamageRange, meleeEffectiveness, meleeFrameDurationMs,
-  resistedDamage, FATIGUE_RECOVERY_INTERVAL_MS, COMBAT_WEAPONS, type CombatAction, type CombatActorRule, type CombatActorState, type CombatLife,
+  resistedDamage, FATIGUE_RECOVERY_INTERVAL_MS, COMBAT_HIT_REACTION_MS, COMBAT_WEAPONS, type CombatAction, type CombatActorRule, type CombatActorState, type CombatLife,
   type CombatRules, type CombatState, type CombatPublicView, type CombatPublicActor, type CombatPrivateView } from '../../shared/combat/Combat'
 import type { EquipmentWeaponDefinition } from '../../shared/equipment/Equipment'
 import { exactKeys, integer, near, position, record, type ActorEntity, type AuthorityEntity, type AuthorityMap, type OwnWrite, type Position, type Transaction } from './AuthorityTypes'
@@ -226,7 +226,11 @@ export default class AuthorityCombat {
     return this.resources.readCurrent(actor.id, candidate, context?.owned).life
   }
   private active(actor: CombatActorState, at: number, candidate?: ProgressionState | null, context?: ResourceContext): boolean {
-    return this.life(actor, candidate, false, context) === 'conscious' && actor.stunUntilMs <= at && actor.knockdownUntilMs <= at
+    return this.life(actor, candidate, false, context) === 'conscious' && !this.hasActionBlockingReaction(actor, at)
+  }
+  private hasActionBlockingReaction(actor: CombatActorState, at: number): boolean {
+    return actor.stunUntilMs > at || actor.knockdownUntilMs > at ||
+      (actor.hitUntilMs > at && this.binding(actor.id).rule.staggerOnHit === true)
   }
   private present(id: string): boolean {
     const entity = this.binding(id).entity
@@ -506,11 +510,21 @@ export default class AuthorityCombat {
     let damage = resistedDamage(roll(state, normal[0], normal[1]), resistance)
     damage += Math.trunc(damage * bonus / 100)
     const vitals = this.resources.ownedActor(resource, victim.id)
-    vitals.healthDamage = Math.min(100000000, vitals.healthDamage + damage)
+    const beforeHealth = vitals.healthDamage, beforeFatigue = vitals.fatigueDamage
+    vitals.healthDamage = Math.min(100000000, beforeHealth + damage)
     this.fatigueDamage(state, victim, resistedDamage(roll(state, fatigue[0], fatigue[1]), resistance, true), at, resource)
-    victim.hitUntilMs = at + 1600
-    if (this.life(victim, undefined, false, {owned: resource}) !== 'conscious') { victim.action = null; victim.stunUntilMs = 0; victim.knockdownUntilMs = 0; victim.hitUntilMs = 0 }
-    if (this.life(victim, undefined, false, {owned: resource}) === 'dead') vitals.fatigueRecoveryAtMs = null
+
+    const life = this.life(victim, undefined, false, {owned: resource})
+    if (life !== 'conscious') {
+      victim.action = null
+      victim.stunUntilMs = 0
+      victim.knockdownUntilMs = 0
+      victim.hitUntilMs = 0
+      if (life === 'dead') vitals.fatigueRecoveryAtMs = null
+    } else if (!victimRule.staggerOnHit || vitals.healthDamage > beforeHealth || vitals.fatigueDamage > beforeFatigue) {
+      victim.hitUntilMs = at + COMBAT_HIT_REACTION_MS
+      if (victimRule.staggerOnHit) victim.action = null
+    }
   }
   tick(clockMs: number): { changed: boolean; transaction: CombatTransaction } {
     this.validateCurrent()
@@ -583,7 +597,7 @@ export default class AuthorityCombat {
     for (const row of raw.actors) {
       if (!exactKeys(row, ['id', 'stunUntilMs', 'knockdownUntilMs', 'hitUntilMs', 'action']) || typeof row.id !== 'string' || !this.bound.has(row.id) || seen.has(row.id) ||
         !clock(row.stunUntilMs) || !clock(row.knockdownUntilMs) || !clock(row.hitUntilMs) || row.stunUntilMs > clockMs + this.rules!.criticalEffects.stunDurationMs ||
-        row.knockdownUntilMs > clockMs + this.rules!.criticalEffects.knockdownDurationMs || row.hitUntilMs > clockMs + 1600 || [row.stunUntilMs, row.knockdownUntilMs, row.hitUntilMs].some(value => value !== 0 && value <= clockMs)) throw failure()
+        row.knockdownUntilMs > clockMs + this.rules!.criticalEffects.knockdownDurationMs || row.hitUntilMs > clockMs + COMBAT_HIT_REACTION_MS || [row.stunUntilMs, row.knockdownUntilMs, row.hitUntilMs].some(value => value !== 0 && value <= clockMs)) throw failure()
       let action: CombatAction | null = null
       if (row.action !== null) {
         const value = row.action
@@ -606,7 +620,7 @@ export default class AuthorityCombat {
       }
       const actor: CombatActorState = { id: row.id, stunUntilMs: row.stunUntilMs, knockdownUntilMs: row.knockdownUntilMs, hitUntilMs: row.hitUntilMs, action }
       const life = this.life(actor, candidate, false, context)
-      if ((life !== 'conscious' && (action || actor.stunUntilMs || actor.knockdownUntilMs || actor.hitUntilMs)) || (action && (actor.stunUntilMs > clockMs || actor.knockdownUntilMs > clockMs))) throw failure()
+      if ((life !== 'conscious' && (action || actor.stunUntilMs || actor.knockdownUntilMs || actor.hitUntilMs)) || (action && this.hasActionBlockingReaction(actor, clockMs))) throw failure()
       seen.add(row.id); actors.push(actor)
     }
     const completedEncounterIds = [...this.checkpointEncounters(raw)]
