@@ -7,6 +7,8 @@ import Manager,{captureManagerPlanningAllocation,assertManagerPlanningAllocation
 import {readOwnedRegistryProperty,registryMapGet} from '../../shared/entity/OwnedRegistryGeneration'
 import type {OriginalSparseArray} from '@openarcanum/original-formats/maps/OriginalObject'
 import type {ItemEntity} from './AuthorityTypes'
+import {assertOriginalGroundSources,type OriginalGroundSources} from './OriginalGroundSources'
+import {readOriginalRuntimeInitialRows,reviewOriginalRuntimeInitialRow,type OriginalRuntimeInitialRows} from './OriginalRuntimeReferences'
 import InventoryOwnership,{type GoldOwnershipUniverse,type ItemRecord} from './InventoryOwnership'
 import OriginalMerchantInventoryHost,{readOriginalMerchantWeaponAttackRecord,type OriginalMerchantWeaponAttackRecord} from './OriginalMerchantInventoryHost'
 import AuthorityRuntimeReferences,{isAuthorityRuntimeReferenceAllocationTableMetadataCurrent,type AuthorityRuntimeReferenceCandidateRow} from './AuthorityRuntimeReferences'
@@ -187,4 +189,41 @@ export function readOriginalSourceWeaponAttack(host:OriginalMerchantInventoryHos
     if(manager&&registry&&stamp)close(()=>assertManagerPlanningAllocation(manager!,stamp!,entity as unknown as Entity,registry!))
     if(failed)throw fault;return value
   }finally {try{if(manager&&stamp)disposeManagerPlanningAllocation(manager,stamp)}finally{disposeAuthorityRawPlanningData(recipe)}}
+}
+
+/** Fixed map weapons have their own source census. Read effective MOB/PRO
+ * fields even when the item never belonged to merchant stock or a generator.
+ * The current ownership and Reference ledgers still decide if it can be used. */
+export function readOriginalFixedWeaponAttack(sources:OriginalGroundSources,initial:OriginalRuntimeInitialRows,
+  ownership:InventoryOwnership,references:AuthorityRuntimeReferences,entity:ItemEntity):OriginalSourceWeaponAttackFacts {
+  check(object(ownership)&&object(references)&&object(entity),'actual fixed weapon owners and item required')
+  check(apply(referenceOwner,AuthorityRuntimeReferences,[references]),'actual Reference owner required')
+  assertOriginalGroundSources(sources)
+  const manager=ownership.bindingMap.entityManager as unknown as Manager
+  const rows=readOriginalRuntimeInitialRows(initial,manager,sources)
+  const id=entity.sourcePath, mapId=entity.map.id
+  const initialRow=rows.find(row=>row.sourcePath===id&&row.mapId===mapId)
+  check(initialRow?.type==='Weapon','actual retained fixed weapon Source required')
+  const source=sources.maps.find(row=>row.mapId===mapId)?.proof.objects.find(row=>row.census.relativePath===id)
+  check(source?.census.type==='Weapon'&&source.record.sourceSha256===initialRow.sourceSha256&&
+    source.census.prototypeId===initialRow.prototypeId,'fixed Weapon census and Reference provenance differ')
+  const verify=()=>{
+    reviewOriginalRuntimeInitialRow(initial,initialRow.key,entity)
+    const owned=apply(ownershipView,ownership,[id]) as ReturnType<InventoryOwnership['itemView']>
+    const ref=apply(referenceMember,references,[entity]) as AuthorityRuntimeReferenceCandidateRow|null
+    check(owned?.entity===entity&&!owned.destroyed&&ref?.actor===entity&&ref.row.active&&ref.row.type==='Weapon'&&
+      ref.row.prototypeId===initialRow.prototypeId,'actual current fixed weapon Ownership and Reference allocation required')
+    return ref.row
+  }
+  const before=verify()
+  const recipe=createAuthorityRawPlanningData()
+  try {
+    capturePhysicalShape(readAuthorityRawPlanningField(recipe,entity,'weapon'),source.projectedDocument.Weapon,recipe)
+    const parsed=decodeOriginalWeaponAttackFields(source.effectiveFields,recipe)
+    check(verify()===before,'fixed weapon Reference allocation changed')
+    assertAuthorityRawPlanningData(recipe)
+    return freeze({profile:'original-source-weapon-attack-fields-v1',sourceId:id,objectId:id,allocationId:entity.id,
+      prototypeId:initialRow.prototypeId,contentIdentity:sources.identity,sourceSha256:source.record.sourceSha256,
+      prototypeSha256:source.prototype.sourceSha256,...parsed})
+  } finally {disposeAuthorityRawPlanningData(recipe)}
 }

@@ -127,9 +127,11 @@ function check(value: unknown, message: string): asserts value {if (!value) fail
 const handleKey = (handle: OriginalObjectHandle): string => `${handle.low}:${handle.high}`
 const nonzero = (handle: OriginalObjectHandle): boolean => handle.low !== 0 || handle.high !== 0
 function live(cap: OriginalRuntimeReferences): Binding {const binding = captures.get(cap); check(binding, 'disposed initial registry'); return binding}
-export function readOriginalRuntimeInitialRows(value: OriginalRuntimeInitialRows, manager: Manager): readonly OriginalRuntimeInitialRow[] {
+export function readOriginalRuntimeInitialRows(value: OriginalRuntimeInitialRows, manager: Manager, sources?: OriginalGroundSources): readonly OriginalRuntimeInitialRow[] {
   const binding = value && typeof value === 'object' ? initialRowsCaptures.get(value) : undefined
-  check(binding && binding.manager.deref() === manager && captures.get(binding.initial)?.manager === manager, 'unminted, foreign or disposed initial rows')
+  const world = binding && captures.get(binding.initial)
+  check(binding && world && binding.manager.deref() === manager && world.manager === manager, 'unminted, foreign or disposed initial rows')
+  check(sources === undefined || world.sources === sources, 'initial rows belong to a different ground source')
   return value.rows
 }
 /** The SEC read counter is independent of mobile/Find/cache chronology. This

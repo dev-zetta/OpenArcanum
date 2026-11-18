@@ -100,6 +100,22 @@ health, fatigue and hit frame changes. The local fixture changes the PC
 spawn to put the target within walking distance and uses the existing NPC,
 items and artwork.
 
+### Equipped dagger inputs
+
+`scripts/import-pc-motion.mts ... --dagger` imports the dagger swing into a
+version 9 motion catalog. The validator checks the native frame motion and
+atlas for all rotations and palettes. The normal and low dagger requests
+use the same Attack clip through the original missing-art table. Builds that
+use earlier catalogs retain their existing attack clips.
+
+Fixed map weapons can now supply their effective MOB and PRO damage fields
+from the original Ground census. The reader checks the live allocation and
+inventory record before returning those fields. The local replay verified
+that a loaded dagger has normal damage 1–4 and fatigue damage 1–2 before
+strength and resistance, and that a weapon omitted from its owner's inventory
+is rejected. This is a data read. The standalone Source player still needs
+a weapon equip path and a dagger action-frame release.
+
 The original dispatch path is447220 case85, then502930 and4EDCE0/43EB30.
 The implementation reuses existing canonical presentation/light invalidation.
 Cached Ghidra exports are compared against the protected executable; this is
