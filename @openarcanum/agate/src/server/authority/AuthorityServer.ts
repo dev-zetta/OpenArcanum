@@ -1,4 +1,5 @@
 import {readOriginalPcMotionWorldCheckpoint,readAuthoritySourceDialogueHostility,prepareAuthoritySourceDialogueActors,prepareAuthoritySourceDialogueSpeechFacing} from './AuthorityOriginalSpellWorld'
+import {enrollAuthoritySourceNpcBody,setAuthoritySourceNpcScriptRotation} from './AuthorityOriginalSpellWorld'
 import AuthoritySoundSchemes from './AuthoritySoundSchemes'
 import {AUTHORITY_HEARTBEAT_TIMEOUT_MS} from '../../shared/AuthorityTimeouts'
 import {CooperativeFrame,runSynchronousFrame} from './CooperativeFrame'
@@ -1108,7 +1109,9 @@ export class AuthorityServer {
   #npcEquipmentRestoreMovement:ReturnType<typeof readOriginalNpcMovementSnapshot>|null=null
   #npcEquipmentRestoreToken:AuthorityOriginalNpcEquipmentOwnershipRestore|null=null
   private actorAnimationInputs: AuthorityOriginalNpcMotionInputs | null = null
-  private actorAnimationAssets: {readonly actor: AuthorityEntity; readonly content: import('./OriginalActorArtContent').OriginalActorRotationContent; readonly reader?: OriginalNpcMotionContentReader|import('./OriginalNpcRotationArtContent').OriginalNpcRotationArtReader;readonly kind?:'native-impact'|'follower'}[] = []
+  private actorAnimationAssets: {readonly actor: AuthorityEntity; readonly content: import('./OriginalActorArtContent').OriginalActorRotationContent; readonly reader?: OriginalNpcMotionContentReader|import('./OriginalNpcRotationArtContent').OriginalNpcRotationArtReader;readonly kind?:'native-impact'|'follower'|'source-defender'}[] = []
+  readonly #sourceNpcBodyMetadata=new Map<AuthorityEntity,OriginalNpcEquipmentContent>()
+  #sourceNpcBodyServices:Readonly<{world:AuthorityOriginalSpellWorld;ai:AuthorityAi;casting:NonNullable<AuthorityServer['originalSpellCasting']>;pool:NonNullable<AuthorityServer['eyeCandyPool']>;social:OriginalConversationState;sources:OriginalGroundSources}>|null=null
   private originalMapLighting: OriginalMapLightingContent | null = null
   private scriptEyeCandy: AuthorityScriptEyeCandy | null = null
   private spellEyeCandyContent: OriginalSpellEyeCandyContent | null = null
@@ -1594,14 +1597,15 @@ export class AuthorityServer {
       for(const portal of portals){const visual=portal.visual?.getCurrent();if(visual&&visual.rawId!==undefined&&visual.rawId>>>28===3&&visual.resourcePath!==readOriginalPortalArtInfo(this.#portalArtContent,visual.rawId).resourcePath)
         throw Object.assign(new Error('Converted Portal resource path differs from original MES'),{code:'UNSUPPORTED_ORIGINAL_PORTAL_ART'})}
     }
+    const sourceNpcBodyDocument=await loadOptionalRules(this.assetLoader,dataPath,'rules/OriginalNpcBodies.json',1024*1024)
     const sourceAttackCombatArtDocument=await loadOptionalRules(this.assetLoader,dataPath,'rules/OriginalNpcCombatArt.json',2*1024*1024)
     if(hasSourceAttackMotionDocument&&sourceAttackInputDocument===null)throw new Error('Source attack motion assets require their actual initial actor declaration')
-    if(sourceAttackCombatArtDocument!==null&&(!this.#nativeCombatPolicy||sourceAttackInputDocument===null))throw new Error('NPC combat ART requires its actual Native attack/target declaration')
+    if(sourceAttackCombatArtDocument!==null&&sourceNpcBodyDocument===null&&(!this.#nativeCombatPolicy||sourceAttackInputDocument===null))throw new Error('NPC combat ART requires its actual Native attack/target declaration')
     if(sourceAttackInputDocument!==null){
       if(!this.groundSources||!originalContent||!this.itemSpellContent)throw new Error('Source attack inputs require the actual Source/catalog/spell world')
       const d=sourceAttackInputDocument as {format?:unknown;version?:unknown;actorIds?:unknown;targetIds?:unknown;weaponEffects?:unknown;damageEffects?:unknown}
       const targetDeclarations=d?.version===4,damageEffects=d?.version===3||targetDeclarations,weaponEffects=d?.version===2||damageEffects
-      if(sourceAttackCombatArtDocument!==null&&!targetDeclarations)throw new Error('NPC combat ART requires the declared Native target')
+      if(sourceAttackCombatArtDocument!==null&&sourceNpcBodyDocument===null&&!targetDeclarations)throw new Error('NPC combat ART requires the declared Native target')
       if(!d||typeof d!=='object'||Array.isArray(d)||Object.keys(d).length!==(targetDeclarations?6:damageEffects?5:weaponEffects?4:3)||d.format!=='openarcanum-original-source-attacks'||(d.version!==1&&d.version!==2&&d.version!==3&&d.version!==4)||
         !Array.isArray(d.actorIds)||d.actorIds.length<1||d.actorIds.length>32)throw new Error('Invalid Source attack input declaration')
       if(weaponEffects){if(d.weaponEffects!=='rules/OriginalWeaponEyeCandy.json')throw new Error('Invalid Source weapon-effect declaration');const loader=this.assetLoader;assertConstructedAssetLoader(loader);this.#weaponEyeCandyContent=await loadOriginalWeaponEyeCandyContent(capture,loader)}
@@ -1639,6 +1643,21 @@ export class AuthorityServer {
           }
           catch(error){reader.dispose();throw error}
         }
+      }
+    }
+    if(sourceNpcBodyDocument!==null){
+      const d=sourceNpcBodyDocument
+      if(!record(d)||Object.keys(d).sort().join(',')!=='actorIds,format,version'||d.format!=='openarcanum-original-npc-bodies'||d.version!==1||!Array.isArray(d.actorIds)||d.actorIds.length<1||d.actorIds.length>128||new Set(d.actorIds).size!==d.actorIds.length)throw Error('Invalid initial Source NPC body declaration')
+      if(this.#nativeCombatPolicy||this.options.npcMotion||this.options.npcRun||this.options.pcMotion?.profile!=='selected-source-pc16086-private-walk-v1'||!this.groundSources)throw Error('Independent NPC bodies require the actual standalone Source PC world')
+      for(const id of d.actorIds){
+        if(typeof id!=='string'||!id||id.length>1024)throw Error('Actual Source NPC body ID required')
+        const found=authorityEntities(this.map).filter(actor=>actor.sourcePath===id)
+        if(found.length!==1||found[0]!.base.type!=='Npc'||this.actorAnimationAssets.some(row=>row.actor===found[0]))throw Error('Source NPC body is missing or already has a word owner')
+        const actor=found[0]!,metadata=captureOriginalNpcEquipmentContent({sources:this.groundSources,manager:this.world.entityManager as unknown as Manager,map:this.map,actor}),rotation=require('./OriginalNpcRotationArtContent')as typeof import('./OriginalNpcRotationArtContent'),reader=rotation.captureOriginalNpcRotationArtReader(capture,this.assetLoader as unknown as AssetLoader)
+        this.#sourceNpcBodyMetadata.set(actor,metadata)
+        try{const load=sourceAttackCombatArtDocument===null?rotation.loadOriginalNpcRotationArtContent:(require('./OriginalNpcCombatArtContent')as typeof import('./OriginalNpcCombatArtContent')).loadOriginalNpcCombatArtContent
+          const content=await load({reader,sources:this.groundSources,manager:this.world.entityManager as unknown as Manager,map:this.map,actor,metadata});this.actorAnimationAssets.push(Object.freeze({kind:'source-defender',actor,content,reader}))
+        }catch(error){reader.dispose();throw error}
       }
     }
     if (this.options.npcMotion || this.#floatingSpeechConfig?.profile==='source-lukan-literal-bubbles-v1') {
@@ -2272,6 +2291,10 @@ export class AuthorityServer {
         return result
       }},
       ...(this.#npcAgendaBootstrap?{npcAgendaBootstrap:this.#npcAgendaBootstrap}:{}),
+      objectRotation:{set:(id:string,direction:number,draft:ScriptTransactionDraft)=>{
+        if(!this.sourceSpellWorld||this.stopped||this.worldFault)throw Error('Object rotation requires the live Source world')
+        setAuthoritySourceNpcScriptRotation(this.sourceSpellWorld,id,direction,draft)
+      }},
       manifestPath: this.options.scriptManifestPath, bindings: scriptBindings, descriptor: scriptModule,
       initialFlags: this.options.initialScriptFlags,
       ...(this.options.nativeCombat?{portalFrames:{togglePortal:(id:string,draft:ScriptTransactionDraft)=>{
@@ -3546,7 +3569,7 @@ export class AuthorityServer {
     }
     if(this.sourceSpellWorld&&this.options.pcMotion&&this.liveReferences&&this.sourceGroundOrder&&this.spatialJournal){
       const experienceSeeds=new Map<AuthorityEntity,OriginalNpcEquipmentContent>()
-      for(const source of [this.#npcEquipmentMetadata,this.#sourceAttackInitialMetadata,this.#sourceAttackTargetInitialMetadata])for(const [actor,metadata]of source){
+      for(const source of [this.#sourceNpcBodyMetadata,this.#npcEquipmentMetadata,this.#sourceAttackInitialMetadata,this.#sourceAttackTargetInitialMetadata])for(const [actor,metadata]of source){
         const before=experienceSeeds.get(actor);npcPlanningCheck(!before||before.identity===metadata.identity,'Source experience metadata aliases differ')
         assertOriginalNpcEquipmentContent(metadata,{sources:this.groundSources!,manager:this.world.entityManager as unknown as Manager,map:this.map,actor});if(!before)experienceSeeds.set(actor,metadata)
       }
@@ -3570,7 +3593,7 @@ export class AuthorityServer {
     }
     if(this.options.npcRun?.profile==='source-critter-scripted-movement-v1')this.bindNpcMovementClocks()
     else if(this.options.npcRun)this.bindNpcRunClock()
-    if(this.actorAnimationAssets.some(row=>row.kind!=='native-impact'))actorAnimationBindServer.call(this.sourceSpellWorld!,this)
+    if(this.actorAnimationAssets.some(row=>row.kind!=='native-impact'&&row.kind!=='source-defender'))actorAnimationBindServer.call(this.sourceSpellWorld!,this)
     if(this.#floatingSpeechConfig?.profile==='source-lukan-literal-bubbles-v1')this.resetOriginalFloatingSpeech()
     if(this.#npcHealingSource){
       this.contentIdentity=createHash('sha256').update(this.contentIdentity).update('source-npc17102-standalone-heal33-34-v2:sole-common216:near1:realtime:raw-zero-offset:modern-render-seed0:idle-checkpoint62:public-H-dialog9-fee-queue-v1').digest('hex')
@@ -3596,6 +3619,11 @@ export class AuthorityServer {
     }
     this.#bindNativeCombatRuntime()
     this.#bindSourceNpcResources()
+    if(this.#sourceNpcBodyMetadata.size){
+      if(!this.#pcCombatFactory||!this.sourceSpellWorld||!this.ai||!this.originalSpellCasting||!this.eyeCandyPool||!this.originalSocial||!this.groundSources)throw Error('Independent NPC body services are unavailable')
+      this.#sourceNpcBodyServices=Object.freeze({world:this.sourceSpellWorld,ai:this.ai,casting:this.originalSpellCasting,pool:this.eyeCandyPool,social:this.originalSocial,sources:this.groundSources})
+    }
+    for(const asset of this.actorAnimationAssets)if(asset.kind==='source-defender')enrollAuthoritySourceNpcBody(this.sourceSpellWorld!,this,asset.actor,asset.content as import('./OriginalActorArtContent').OriginalNativeNpcArtContent)
     if(this.itemSpellContent?.definition(189)&&this.#expertiseEffects&&this.#sourceAttackFactory&&this.sourceSpellWorld){
       const backend=ammoNativeApply(ammoNativeBackend,this.sourceSpellWorld,[]) as AuthorityOriginalItemSpellBackend
       bindAuthorityOriginalTimedSpellComponentServer(backend,this)
@@ -3643,7 +3671,7 @@ export class AuthorityServer {
         followerIds:dynamicFollowers.map(row=>row.objectId),
         standingArt:this.#followerStandingArt,
         canRun:id=>!this.stopped&&!this.worldFault&&!this.paused&&!this.checkpointBusy&&!this.progression.creationRequired&&this.scripts.canRunAi(id)&&this.activeConversation?.targetId!==id&&this.combat.canAct(id)&&!this.sourceSpellWorld?.followerTurnActive(id)})
-      if(this.options.pcMotion&&!this.#nativeCombatPolicy&&!this.options.npcMotion&&this.actorAnimationAssets.length===0&&this.#followerStandingArt.size&&this.sourceSpellWorld){
+      if(this.options.pcMotion&&!this.#nativeCombatPolicy&&!this.options.npcMotion&&this.actorAnimationAssets.every(row=>row.kind==='source-defender')&&this.#followerStandingArt.size&&this.sourceSpellWorld){
         this.#followerAi.bindTurnWorld(this.sourceSpellWorld,this)
         for(const id of this.#followerStandingArt.keys()){
           const row=this.readFollowerTurnFactory(this.sourceSpellWorld,this.#followerAi,id)
@@ -3882,6 +3910,7 @@ export class AuthorityServer {
   }
   npcDirectPhysicalExpected(corpse:AuthorityOriginalNpcCorpse,actor:AuthorityEntity):boolean {if(corpse!==this.#npcCorpse)throw Error('Actual NPC corpse physical join required');return this.#npcDestruction?readNpcDirectPhysicalExpected(this.#npcDestruction,actor):false}
   #bindNpcDestruction():void {
+    if(this.actorAnimationAssets.every(row=>row.kind==='source-defender'||row.kind==='follower'))return
     if(!this.#speechFacingOwners&&!this.#nativeCombatRuntime||!this.sourceSpellWorld||!this.objectLights||!this.eyeCandyPool||!this.liveReferences||!this.sourceGroundOrder||!this.nativeItemDrops||!this.actorAnimationAssets.length)return
     if(this.#npcDestruction||this.#npcDestructionRoles)throw Error('NPC lifetime is already bound')
     const api=require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld'),actors=api.readAuthorityNpcDestructionRoster(this.sourceSpellWorld,this)
@@ -4729,6 +4758,14 @@ export class AuthorityServer {
     const own=(key:string)=>{const d=npcPlanningDescriptor(this,key);if(!d||!npcPlanningHasOwn(d,'value'))throw Error('Source NPC resource service requires DATA');return d.value}
     if(!f.experienceSeeds.some(row=>row.actor===actor&&row.metadata===o.metadata)||own('calendar')!==o.calendar||own('originalSocial')!==o.social||own('groundSources')!==o.sources)throw Error('Source NPC resource metadata or services changed')
     return o
+  }
+  readSourceNpcBodyOwners(world:AuthorityOriginalSpellWorld,actor:AuthorityEntity){
+    const services=this.#sourceNpcBodyServices,metadata=this.#sourceNpcBodyMetadata.get(actor)
+    if(!services||services.world!==world||!metadata)throw Error('Actual independent Source NPC body factory required')
+    const f=readAuthorityServerPcCombatOwners(this,world),asset=this.actorAnimationAssets.find(row=>row.kind==='source-defender'&&row.actor===actor)
+    if(!asset||!f.experienceSeeds.some(row=>row.actor===actor&&row.metadata===metadata)||this.#nativeCombatRuntime)throw Error('Actual independent Source NPC body metadata required')
+    for(const [key,value]of [['ai',services.ai],['originalSpellCasting',services.casting],['eyeCandyPool',services.pool],['originalSocial',services.social],['groundSources',services.sources]]as const){const d=npcPlanningDescriptor(this,key);if(!d||!npcPlanningHasOwn(d,'value')||d.value!==value)throw Error('Source NPC body service changed: '+key)}
+    return Object.freeze({...f,...services,actor,metadata,content:asset.content as import('./OriginalActorArtContent').OriginalNativeNpcArtContent})
   }
   readSourceNpcScriptDamageOwners(actor:AuthorityEntity,coordinator?:unknown):AuthoritySourceNpcDamageOwners {
     const root=this.#readNpcScriptMovementRoot(),row=this.#npcMovementRuntime.find(row=>row.actor===actor)
@@ -10479,7 +10516,7 @@ export class AuthorityServer {
       const pose=actorAnimationPose.call(this.sourceSpellWorld!,actor),row=npcs.find(value=>value.id===actor.sourcePath)
       if(!pose||!row||actor.map!==this.map)throw new Error('Enrolled source actor lost its current public rotation pose')
       const body=actorAnimationBody.call(this.sourceSpellWorld!,actor)
-      if(body){const lifecycle=actorAnimationLifecycle.call(this.sourceSpellWorld!,actor);if(!lifecycle)throw new Error('Native Source body lost its explicit lifecycle');row.sourcePose=null;row.sourceBody=body;row.sourceLifecycle=lifecycle}
+      if(body){const lifecycle=actorAnimationLifecycle.call(this.sourceSpellWorld!,actor);if(!lifecycle)throw new Error('Source NPC body lost its explicit lifecycle');row.sourcePose=null;row.sourceBody=body;row.sourceLifecycle=lifecycle}
       else {row.sourcePose={screenOffset:pose.screenOffset,direction:pose.direction,animation:null};const lifecycle=actorAnimationLifecycle.call(this.sourceSpellWorld!,actor);if(lifecycle)row.sourceLifecycle=lifecycle}
     }
     const healingSource=this.#npcHealingSource,healingQueue=this.#npcHealingQueue
@@ -10720,6 +10757,7 @@ export class AuthorityServer {
       this.#npcMovementRuntime=Object.freeze([]);this.#npcMovementFactories=Object.freeze([]);this.#npcMovementAssets=Object.freeze([]);this.#npcMovementDeclared=Object.freeze([])
       this.actorAnimationInputs = null // World owns and disposes the admitted input services.
       for (const {content, reader} of this.actorAnimationAssets) {if(reader){content.dispose();reader.dispose()}}
+      for(const metadata of this.#sourceNpcBodyMetadata.values())metadata.dispose();this.#sourceNpcBodyMetadata.clear();this.#sourceNpcBodyServices=null
       this.actorAnimationAssets = []
       this.originalMapLighting = null
       this.originalSpellAdmission?.dispose(); this.originalSpellAdmission = null
@@ -11144,3 +11182,5 @@ function validateSourceNpcExperience(world:AuthorityOriginalSpellWorld,input:unk
 
 const sourceNpcResourceInitialize=AuthoritySourceNpcResources.prototype.initialize,sourceNpcResourceFatigueRecover=AuthoritySourceNpcResources.prototype.recoverFatigue,sourceNpcResourceRestingRecover=AuthoritySourceNpcResources.prototype.recoverResting,sourceNpcResourceOwnersRead=AuthorityServer.prototype.readSourceNpcResourceOwners
 export function readAuthoritySourceNpcResourceOwners(server:AuthorityServer,world:AuthorityOriginalSpellWorld,actor:AuthorityEntity,coordinator?:unknown):AuthoritySourceNpcResourceOwners{return sourceAttackFactoryApply(sourceNpcResourceOwnersRead,server,[world,actor,coordinator])}
+const sourceNpcBodyOwnersRead=AuthorityServer.prototype.readSourceNpcBodyOwners
+export function readAuthoritySourceNpcBodyOwners(server:AuthorityServer,...args:Parameters<AuthorityServer['readSourceNpcBodyOwners']>):ReturnType<AuthorityServer['readSourceNpcBodyOwners']>{return sourceAttackFactoryApply(sourceNpcBodyOwnersRead,server,args)}

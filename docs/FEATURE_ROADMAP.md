@@ -1,5 +1,10 @@
 # Feature and implementation roadmap
 
+Declared initial NPCs can now own canonical body words and original SCR133
+facing independently of Native combat. Queued turns retain their actual shared
+owner and saved state. This is a prerequisite for independent damage/reactions;
+those remain open. See [NPC bodies](ORIGINAL_NPC_BODIES.md).
+
 Initial Source NPCs now have independent resource coordination for scripted
 healing and timed recovery. General damage/reactions, wake/death and party
 resting remain open. See [NPC resources](ORIGINAL_NPC_RESOURCES.md).

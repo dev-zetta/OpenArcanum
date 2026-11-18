@@ -87,6 +87,8 @@ export interface PresentationApi {
   message(text: string, targetId?: string): void
 }
 export interface ServerGameApi {
+  /** SCR133: immediate original facing change; this does not queue goal53. */
+  setRotation(target:ScriptObject|null,direction:number):void
   readonly actions: { readonly [Name in ActionName]: (...args: ScriptOperand[]) => void } & {
     readonly floatLine: (line: ScriptFloatingSpeechOperand, targets: ScriptFloatingSpeechOperand) => void
   }
@@ -583,6 +585,7 @@ export interface ScriptHost {
   /** SCR88 completes the original Portal frame toggle synchronously in this
    * draft. This is not an actor Use request and must not run a Use hook. */
   portalFrames?: {togglePortal(targetId:string,draft:ScriptTransactionDraft):void}
+  objectRotation?: {set(targetId:string,direction:number,draft:ScriptTransactionDraft):void}
   /** Validates actual world sound content in the current transaction. Playback is client presentation. */
   soundSchemes?: {select(music:number,ambient:number,draft:ScriptTransactionDraft):string}
   /** Identity remains registered after destruction; draft reads expose staged

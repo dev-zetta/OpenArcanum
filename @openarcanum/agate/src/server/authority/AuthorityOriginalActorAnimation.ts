@@ -1,6 +1,7 @@
 import {readAuthorityOriginalNpcStunWordClaim} from './AuthorityOriginalSpellWorld'
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {types} from 'node:util'
+import {readAuthoritySourceNpcScriptRotationClaim,readAuthorityOriginalNpcCriticalTurnClaim} from './AuthorityOriginalSpellWorld'
 import ScriptEngine,{assertScriptFinalizingDraft} from '../../shared/scripting/ScriptEngine'
 import type {PreparedScriptParticipant,ScriptTransactionDraft} from '../../shared/scripting/ScriptApi'
 import type {AuthorityEntity} from './AuthorityTypes'
@@ -65,7 +66,7 @@ interface NativeWordProof {
   readonly world:WeakRef<AuthorityOriginalSpellWorld>;readonly native:WeakRef<AuthorityOriginalAttackNative>;readonly aid:WeakRef<AuthorityOriginalCurrentAid>;readonly draft:WeakRef<ScriptTransactionDraft>
   readonly state:WeakRef<State>;readonly actor:WeakRef<AuthorityEntity>;readonly lease:WeakRef<object>;readonly currentAid:number
 }
-interface Work {readonly draft:ScriptTransactionDraft;readonly before:State;after:State;phase:'preparing'|'sealed'|'applied'|'undone'|'published';guardApplied:boolean;receiptStarted:boolean;readonly clock:number;readonly scheduler:AuthorityOriginalActorAnimationSchedulerWork|null;readonly commonBefore:readonly CommonCell[];commonAfter:readonly CommonCell[];lastOperation:string|null;readonly wordInvalidations:string[];readonly offsetWrites:OffsetWrite[];readonly presentationWrites:PresentationWrite[];attackSelectionActor:AuthorityEntity|null;attackBodyActor:AuthorityEntity|null;combatExitActor:AuthorityEntity|null;deathActor:AuthorityEntity|null;deathTurnActor:AuthorityEntity|null;knockdownActor:AuthorityEntity|null;stunActor:AuthorityEntity|null;receipt?:PreparedAuthorityOriginalActorAnimation}
+interface Work {readonly draft:ScriptTransactionDraft;readonly before:State;after:State;phase:'preparing'|'sealed'|'applied'|'undone'|'published';guardApplied:boolean;receiptStarted:boolean;readonly clock:number;readonly scheduler:AuthorityOriginalActorAnimationSchedulerWork|null;readonly commonBefore:readonly CommonCell[];commonAfter:readonly CommonCell[];lastOperation:string|null;readonly wordInvalidations:string[];readonly offsetWrites:OffsetWrite[];readonly presentationWrites:PresentationWrite[];attackSelectionActor:AuthorityEntity|null;attackBodyActor:AuthorityEntity|null;combatExitActor:AuthorityEntity|null;deathActor:AuthorityEntity|null;deathTurnActor:AuthorityEntity|null;criticalTurnRead:Readonly<{actor:AuthorityEntity;before:number}>|null;knockdownActor:AuthorityEntity|null;stunActor:AuthorityEntity|null;receipt?:PreparedAuthorityOriginalActorAnimation}
 interface SharedRegistration {readonly generation:AuthorityOriginalSourceRestoreGeneration;readonly expected:AuthorityOriginalSourceRestoreOwners;readonly draft:ScriptTransactionDraft|undefined;readonly work:Work|null;readonly before:State;readonly afterWords:State['words'];readonly afterSlots:State['slots'];readonly afterNextSlot:number;readonly afterNextSerial:number;readonly commonBefore:readonly CommonCell[];readonly commonAfter:readonly CommonCell[];phase:'prepared'|'applied'|'undone'|'published'}
 interface Restore {readonly before:State;readonly after:State;readonly generation:AuthorityOriginalSourceRestoreGeneration;readonly expected:AuthorityOriginalSourceRestoreOwners;readonly clockNative:number;readonly pumpRemainder:number;phase:'prepared'|'applied'|'undone'|'published';readonly shared?:Readonly<{before:readonly CommonCell[];after:readonly CommonCell[]}>}
 const prepareDraft=ScriptEngine.prototype.prepareDraft,assertDraft=ScriptEngine.prototype.assertDraft,
@@ -179,7 +180,7 @@ export default class AuthorityOriginalActorAnimation {
     // exact Input draft. Finalization/receipt reviews keep their existing
     // committed-view path after the synchronous claim has closed.
     const old=this.#drafts.get(draft);if(old){this.#review(old,'preparing',draft);check(old.scheduler===scheduler,'shared draft adapter changed');return old}check(!this.#pending,'another actor animation draft is outstanding')
-    const w:Work={draft,before:this.#state,after:this.#state,phase:'preparing',guardApplied:false,receiptStarted:false,clock:scheduler?scheduler.clock.clockNative:readAuthorityOriginalSpellCastingAnimationClock(o.casting).clockNative,scheduler,commonBefore:this.#common,commonAfter:this.#common,lastOperation:null,wordInvalidations:[],offsetWrites:[],presentationWrites:[],attackSelectionActor:null,attackBodyActor:null,combatExitActor:null,deathActor:null,deathTurnActor:null,knockdownActor:null,stunActor:null};this.#pending=w;this.#drafts.set(draft,w)
+    const w:Work={draft,before:this.#state,after:this.#state,phase:'preparing',guardApplied:false,receiptStarted:false,clock:scheduler?scheduler.clock.clockNative:readAuthorityOriginalSpellCastingAnimationClock(o.casting).clockNative,scheduler,commonBefore:this.#common,commonAfter:this.#common,lastOperation:null,wordInvalidations:[],offsetWrites:[],presentationWrites:[],attackSelectionActor:null,attackBodyActor:null,combatExitActor:null,deathActor:null,deathTurnActor:null,criticalTurnRead:null,knockdownActor:null,stunActor:null};this.#pending=w;this.#drafts.set(draft,w)
     const owner=new WeakRef(this)
     try{draft.enlist({rollbackBarrier:true,preflightApply(){owner.deref()!.#review(w,'sealed')},apply(){const self=owner.deref();check(self,'actor registry expired');self.#review(w,'sealed');w.guardApplied=true},rollback(){},discard(){const self=owner.deref();if(!self)return;check(w.phase!=='applied'||self.#pending!==w,'actor world undo required before guard release');if(self.#pending===w)self.#pending=null},publish(){}})}catch(e){this.#pending=null;throw e}
     return w
@@ -193,6 +194,14 @@ export default class AuthorityOriginalActorAnimation {
     const w=this.#work(draft),actor=this.#actor(claim.actor.sourcePath,draft)
     check(actor.actor===claim.actor,'defender facing lost its genuine actor allocation')
     this.#write(w,claim.actor.sourcePath,claim.word,true)
+  }
+  stageScriptRotation(world:AuthorityOriginalSpellWorld,grant:object,draft:ScriptTransactionDraft):void {
+    const claim=readAuthoritySourceNpcScriptRotationClaim(world,this,grant,draft)
+    check(this.#world.deref()===world,'NPC script rotation belongs to another World')
+    const w=this.#work(draft),actor=this.#actor(claim.actor.sourcePath,draft)
+    check(actor.actor===claim.actor,'NPC script rotation allocation changed')
+    this.#write(w,claim.actor.sourcePath,claim.word,true)
+    readAuthoritySourceNpcScriptRotationClaim(world,this,grant,draft)
   }
   stageAttackSelection(world:AuthorityOriginalSpellWorld,grant:object,draft:ScriptTransactionDraft):void {
     const claim=readAuthorityOriginalDefenderSelectionWordClaim(world,this,grant,draft)
@@ -421,6 +430,28 @@ export default class AuthorityOriginalActorAnimation {
   acceptsDeathTurnRead(world:AuthorityOriginalSpellWorld,actor:AuthorityEntity,draft:ScriptTransactionDraft,observed:number,current:number):boolean {
     const w=this.#drafts.get(draft)
     return !!(this.#world.deref()===world&&w&&this.#pending===w&&w.phase==='preparing'&&this.#state===w.before&&w.deathTurnActor===actor&&observed===this.#word(w.before,actor.sourcePath).currentAid&&current===this.#word(w.after,actor.sourcePath).currentAid)
+  }
+  /** The real PC critical request identifies one noncurrent goal53 allocation.
+   * Capture its actual consumed word before running its own cleanup. */
+  interruptCriticalTurn(world:AuthorityOriginalSpellWorld,grant:object,draft:ScriptTransactionDraft):number {
+    const claim=readAuthorityOriginalNpcCriticalTurnClaim(world,this,grant,draft)
+    check(this.#world.deref()===world,'actual NPC critical turn World required')
+    return draft.guard(()=>{
+      const w=this.#work(draft),row=this.readOwnedTurn(world,claim.key,draft),slot=w.after.slots.find(s=>s.slot===row.slot),common=this.#commonCell(w,row.slot)
+      check(slot&&common.key===claim.key&&common.subject===claim.actor.sourcePath&&slot.state.process===null&&!w.criticalTurnRead,'actual once-only quiescent critical turn required')
+      check(w.scheduler!.selected()?.key!==claim.key,'critical turn must be a noncurrent allocation')
+      const decision=decideOriginalActorGoalInterrupt(row,claim.priority,0,-1,turnHeaders)
+      check(decision.action==='cancel-and-cleanup'&&decision.nativeReturn===1,'actual priority-based critical turn cancellation required')
+      w.criticalTurnRead=commonFreeze({actor:claim.actor,before:this.#word(w.after,common.subject).currentAid})
+      let current=freeze({...slot,state:interruptOriginalQueuedRun(slot.state,w.clock,this.#interruptHost(w,common.subject))});this.#replaceSlot(w,current)
+      for(let n=0;current.state.process;n++){check(n<128,'NPC critical turn cleanup limit reached');current=this.#advance(w,current,true)}
+      check(!current.state.active&&!w.commonAfter.some(c=>c.key===claim.key),'NPC critical turn must retire its own slot')
+      readAuthorityOriginalNpcCriticalTurnClaim(world,this,grant,draft);return 1
+    })
+  }
+  acceptsCriticalTurnRead(world:AuthorityOriginalSpellWorld,actor:AuthorityEntity,draft:ScriptTransactionDraft,observed:number,current:number):boolean {
+    const w=this.#drafts.get(draft)
+    return !!(this.#world.deref()===world&&w&&this.#pending===w&&w.phase==='preparing'&&this.#state===w.before&&w.criticalTurnRead?.actor===actor&&w.criticalTurnRead.before===observed&&this.#word(w.after,actor.sourcePath).currentAid===current)
   }
   #interruptHost(w:Work,id:string):OriginalQueuedRunHost {
     const missing=():never=>fail('unreached interruption port')
@@ -842,6 +873,11 @@ export function acceptsAuthorityOriginalActorDeathRead(owner:AuthorityOriginalAc
 const ownedTurnRead=AuthorityOriginalActorAnimation.prototype.readOwnedTurn,deathTurnInterrupt=AuthorityOriginalActorAnimation.prototype.interruptDeathTurn,deathTurnRead=AuthorityOriginalActorAnimation.prototype.acceptsDeathTurnRead
 export function readAuthorityOriginalActorOwnedTurn(owner:AuthorityOriginalActorAnimation,...args:Parameters<AuthorityOriginalActorAnimation['readOwnedTurn']>):ReturnType<AuthorityOriginalActorAnimation['readOwnedTurn']>{return apply(ownedTurnRead,owner,args)}
 export function interruptAuthorityOriginalActorDeathTurn(owner:AuthorityOriginalActorAnimation,...args:Parameters<AuthorityOriginalActorAnimation['interruptDeathTurn']>):number{return apply(deathTurnInterrupt,owner,args)}
+const scriptRotation=AuthorityOriginalActorAnimation.prototype.stageScriptRotation
+export function stageAuthorityOriginalActorScriptRotation(owner:AuthorityOriginalActorAnimation,...args:Parameters<AuthorityOriginalActorAnimation['stageScriptRotation']>):void {apply(scriptRotation,owner,args)}
+const criticalTurnInterrupt=AuthorityOriginalActorAnimation.prototype.interruptCriticalTurn,criticalTurnRead=AuthorityOriginalActorAnimation.prototype.acceptsCriticalTurnRead
+export function interruptAuthorityOriginalActorCriticalTurn(owner:AuthorityOriginalActorAnimation,...args:Parameters<AuthorityOriginalActorAnimation['interruptCriticalTurn']>):number{return apply(criticalTurnInterrupt,owner,args)}
+export function acceptsAuthorityOriginalActorCriticalTurnRead(owner:AuthorityOriginalActorAnimation,...args:Parameters<AuthorityOriginalActorAnimation['acceptsCriticalTurnRead']>):boolean{return apply(criticalTurnRead,owner,args)}
 export function acceptsAuthorityOriginalActorDeathTurnRead(owner:AuthorityOriginalActorAnimation,...args:Parameters<AuthorityOriginalActorAnimation['acceptsDeathTurnRead']>):boolean{return apply(deathTurnRead,owner,args)}
 
 const npcKnockdownStage=AuthorityOriginalActorAnimation.prototype.stageKnockdown,npcKnockdownRead=AuthorityOriginalActorAnimation.prototype.acceptsKnockdownRead

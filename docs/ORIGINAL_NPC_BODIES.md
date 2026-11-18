@@ -1,0 +1,90 @@
+# Independent Source NPC bodies and facing
+
+Initial NPCs can own canonical body words and rotation independently of a
+Native combat opponent, movement profile or recurring AI agenda. The existing
+ActorAnimation owner retains per-actor allocation leases and uses the common
+animation scheduler. Sogg's follower queue can share that scheduler; its actual
+AI continues to own Sogg's presentation. No body registration grants damage,
+AI, destruction, corpse or combat operations.
+
+Opt in through private module content:
+
+```json
+{
+  "format": "openarcanum-original-npc-bodies",
+  "version": 1,
+  "actorIds": ["<complete original NPC source path>"]
+}
+```
+
+Store this in `rules/OriginalNpcBodies.json`. It accepts one to128 distinct,
+actual initial NPCs in the selected standalone Source PC world. Native combat
+and NPC movement/run profiles remain separate admissions. Declare every body's
+standing artwork in `rules/OriginalNpcRotation.json`; optionally provide its
+full clips through `rules/OriginalNpcCombatArt.json`. Original MOB/PRO identities,
+original ART, palette, all eight atlas directions and converted metadata must
+match. The existing import tools produce these declarations. Preserve existing
+actor entries when adding to a module's artwork roster.
+
+Body words belong to the canonical actor owner. Imported Visual selectors stay
+unchanged as provenance. CurrentAid queries, targeting reads, client snapshots
+and saved poses use the canonical overlay. The server publishes validated body
+clips and an explicit conscious lifecycle; it does not infer a corpse from an
+animation. Unsupported injury/death transitions retain their missing owners.
+
+## Original SCR133
+
+Editable TypeScript can set facing through the server SDK:
+
+```ts
+ctx.game.setRotation(ctx.attachee, 2)
+```
+
+Existing converted modules also work through
+`ctx.game.actions.setRotation(ctx.attachee, 2)`. No retail TS source is replaced
+to enable the operation. The SDK passes signed32 directions to the actual host;
+the original NPC word operation clamps negative directions to seven and values
+of eight or more to zero. Other word bits are preserved for the admitted
+Critter, Monster and UniqueNpc ART families. Null targets, undeclared actors and
+other ART families remain unsupported. Faults carry operation133 and the
+original script row, and pending changes roll back with the script transaction.
+
+SCR133 writes facing immediately; it creates no goal53 or timer. Queued turns
+continue through their defining goal53 interpreter. The body owner supports
+those turns on its real common allocation, including active-turn save/load and
+continued execution. The original legacy transport flags remain disabled;
+modern server/client snapshots carry the resulting presentation.
+
+The original dispatch path is447220 case85, then502930 and4EDCE0/43EB30.
+The implementation reuses existing canonical presentation/light invalidation.
+Cached Ghidra exports are compared against the protected executable; this is
+separate from a new original-game Wine behavior witness.
+
+## Verification and remaining work
+
+The opt-in `authority-source-npc-bodies-runtime.test.cts` uses an actual wounded
+retail NPC, its validated original combat ART and an independently authored TS
+example. It checks immediate facing, original clamping, client body projection,
+rollback after physical application or a later unsupported damage operation,
+undeclared-target refusal, simultaneous body/follower turns and all55 checkpoint
+sections through warm/fresh restoration.
+The private fixture retains Sogg's original standing declaration and follower
+runtime. No NPC, prototype, sector, wound, pose or RNG field is patched live.
+
+Critical-hit cancellation of an already queued defender turn retains a private,
+transaction-bound proof of the consumed word and its cleaned value. The ordinary
+consumed-read guard remains active. Native knockdown restoration matches the
+exact declared defender and scheduler allocation and retains its real allocation
+lease; it cannot borrow another actor's reaction. The original-data strike harness
+can restore an untouched initial checkpoint and queue a real pre-impact turn to
+replay this transition.
+
+Rules214 rejects previous content identities. World91, protocol49, Resources2,
+Native25 and the existing ActorAnimation checkpoint layout remain unchanged.
+
+General selected-target damage, TakingDamage consequences, physical critical
+effects, NPC combat/AI and death still need independent per-actor execution
+owners. They remain the next work; registering an ART catalog or a body word
+does not satisfy those requirements. Dynamic NPC body enrollment, concurrent
+movement/Native integration, rendered Wine comparison and full-world performance
+acceptance remain open.

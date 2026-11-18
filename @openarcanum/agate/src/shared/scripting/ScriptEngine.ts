@@ -1571,7 +1571,7 @@ export default class ScriptEngine {
         if (!host || typeof host.consume !== 'function') throw new ScriptError('UNSUPPORTED_OPERATION', 'Ammunition consumption is unavailable')
         return ammunitionBoolean(host.consume(weaponId, actorId, count, discardAll, execution.draft!, lifecycleInvocation))
       })
-    const nativeOperation = <T>(operation: 'callScriptEx' | 'addEffect' | 'removeEffect' | 'technicalExpertise' | 'setWrittenStart' | 'writtenUiStartBook' | 'writtenUiStartImage' | 'startWrittenUi' | 'objHasItemNamed' | 'markMapLocation' | 'queueNewspaper' | 'getScrollDistance' | 'getObjectType' | 'getHitPoints' | 'getFatiguePoints' | 'healHp' | 'healFatigue' | 'damage' | 'getStat' | 'distanceBetween' | 'objIsInDialog' | 'getMagictechAdjustmentEx' | 'playScriptEyeCandy' | 'actionRunTo' | 'actionUseItem' | 'toggleOpenClosed', opcode: number | undefined, action: () => T): T => {
+    const nativeOperation = <T>(operation: 'setRotation' | 'callScriptEx' | 'addEffect' | 'removeEffect' | 'technicalExpertise' | 'setWrittenStart' | 'writtenUiStartBook' | 'writtenUiStartImage' | 'startWrittenUi' | 'objHasItemNamed' | 'markMapLocation' | 'queueNewspaper' | 'getScrollDistance' | 'getObjectType' | 'getHitPoints' | 'getFatiguePoints' | 'healHp' | 'healFatigue' | 'damage' | 'getStat' | 'distanceBetween' | 'objIsInDialog' | 'getMagictechAdjustmentEx' | 'playScriptEyeCandy' | 'actionRunTo' | 'actionUseItem' | 'toggleOpenClosed', opcode: number | undefined, action: () => T): T => {
       source.operation = operation; source.opcode = opcode
       return lifecycle(action)
     }
@@ -1911,6 +1911,14 @@ export default class ScriptEngine {
       }),
       hitPoints: target => resourceRead(target, false),
       fatiguePoints: target => resourceRead(target, true),
+      setRotation:(target,direction)=>nativeOperation('setRotation',133,()=>{
+        if(!target)throw new ScriptError('UNSUPPORTED_OPERATION','Original NULL object rotation is unsupported')
+        int32(direction)
+        const service=this.host.objectRotation
+        if(typeof service?.set!=='function')throw new ScriptError('UNSUPPORTED_OPERATION','Original object rotation is unavailable for this world')
+        const result:unknown=synchronousFinalization(service.set(target.id,direction,execution.draft!),'Object rotation')
+        if(result!==undefined)throw new ScriptError('INVALID_EFFECT','Object rotation must return no result')
+      }),
       healHp: (target, amount) => resourceHeal(target, amount, false),
       healFatigue: (target, amount) => resourceHeal(target, amount, true),
       damage,
@@ -2133,6 +2141,7 @@ export default class ScriptEngine {
           const result:unknown=synchronousFinalization(host.useItem(actorId,itemId,targetId,skill,adjustment,execution.draft!),'Queued item use')
           if(result!==undefined)throw new ScriptError('INVALID_EFFECT','Queued item use must return no result')
         })
+        case 'setRotation': return game.setRotation(firstObject(args[0],'setRotation'),number(args[1]))
         case 'toggleOpenClosed': return nativeOperation('toggleOpenClosed',88,()=>{
           //447220:58 resolves FIRST, then reads actual OBJ_F_TYPE. Portal
           //4EEF80/4F08F0 finishes the frame change immediately; it does not

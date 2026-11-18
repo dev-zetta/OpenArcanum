@@ -163,7 +163,7 @@ export default class AuthorityScripts {
   }
   private constructor(map: AuthorityMap, player: AuthorityEntity, resolver: ScriptResolver,
     symbols: ConstructorParameters<typeof ScriptEngine>[0]['symbols'], effects: (effect: ScriptPresentation) => void, initialFlags?: ConstructorParameters<typeof ScriptEngine>[0]['initialFlags'], prepareTeleports?: ScriptHost['prepareTeleports'],
-    dialogueServices: Pick<ScriptHost, 'party' | 'prepareDialogues' | 'dialogueState' | 'stageObjectOff' | 'prepareObjectConsequences' | 'finalizeDraft' | 'prepareFinalizedWorld' | 'items' | 'newspapers' | 'written' | 'containers' | 'itemTransfers' | 'currency' | 'campaign' | 'dispatchHostEvent' | 'discardHostEvent' | 'critterConditions' | 'actorMetadata' | 'queuedMovement' | 'queuedItemUse' | 'portalFrames' | 'select' | 'metBefore' | 'resources' | 'stats' | 'soundSchemes' | 'itemPower' | 'eyeCandy' | 'floatingSpeech' | 'scrollDistance'> & {
+    dialogueServices: Pick<ScriptHost, 'party' | 'prepareDialogues' | 'dialogueState' | 'stageObjectOff' | 'prepareObjectConsequences' | 'finalizeDraft' | 'prepareFinalizedWorld' | 'items' | 'newspapers' | 'written' | 'containers' | 'itemTransfers' | 'currency' | 'campaign' | 'dispatchHostEvent' | 'discardHostEvent' | 'critterConditions' | 'actorMetadata' | 'queuedMovement' | 'queuedItemUse' | 'objectRotation' | 'portalFrames' | 'select' | 'metBefore' | 'resources' | 'stats' | 'soundSchemes' | 'itemPower' | 'eyeCandy' | 'floatingSpeech' | 'scrollDistance'> & {
       randomProfile?: ConstructorParameters<typeof ScriptEngine>[0]['randomProfile']
       itemAttachmentSlot?: ScriptHost['attachmentSlot']; itemObject?: (id: string, draft?: import('../../shared/scripting/ScriptApi').ScriptTransactionDraft) => ScriptObject | null } = {}) {
     for (const entity of map.entityManager.entities.values()) if (entity.sourcePath) this.objects.set(entity.sourcePath, entity)
@@ -326,7 +326,7 @@ export default class AuthorityScripts {
   }
   static async load(options: { map: AuthorityMap; player: AuthorityEntity; dataPath: string; manifestPath?: string;
     npcAgendaBootstrap?:object; initialFlags?: ConstructorParameters<typeof ScriptEngine>[0]['initialFlags']; bindings: unknown; descriptor: unknown; effects(effect: ScriptPresentation): void; prepareTeleports?: ScriptHost['prepareTeleports']; stageObjectOff?: ScriptHost['stageObjectOff']; prepareObjectConsequences?: ScriptHost['prepareObjectConsequences'];
-    party?: ScriptHost['party']; prepareDialogues?: ScriptHost['prepareDialogues']; dialogueState?:ScriptHost['dialogueState']; finalizeDraft?: ScriptHost['finalizeDraft']; prepareFinalizedWorld?: ScriptHost['prepareFinalizedWorld']; portalFrames?:ScriptHost['portalFrames']; queuedItemUse?:ScriptHost['queuedItemUse'];
+    party?: ScriptHost['party']; prepareDialogues?: ScriptHost['prepareDialogues']; dialogueState?:ScriptHost['dialogueState']; finalizeDraft?: ScriptHost['finalizeDraft']; prepareFinalizedWorld?: ScriptHost['prepareFinalizedWorld']; objectRotation?:ScriptHost['objectRotation']; portalFrames?:ScriptHost['portalFrames']; queuedItemUse?:ScriptHost['queuedItemUse'];
     randomProfile?: ConstructorParameters<typeof ScriptEngine>[0]['randomProfile']; dispatchHostEvent?: ScriptHost['dispatchHostEvent']; discardHostEvent?: ScriptHost['discardHostEvent']; critterConditions?: ScriptHost['critterConditions']; actorMetadata?: ScriptHost['actorMetadata']; queuedMovement?: ScriptHost['queuedMovement']; select?: ScriptHost['select']; metBefore?: ScriptHost['metBefore']; floatingSpeech?: ScriptHost['floatingSpeech']; scrollDistance?:ScriptHost['scrollDistance'];
     critterEffects?:ScriptHost['critterEffects']; written?:ScriptHost['written']; newspapers?: ScriptHost['newspapers']; items?: ScriptHost['items']; containers?: ScriptHost['containers']; itemTransfers?: ScriptHost['itemTransfers']; currency?: ScriptHost['currency']; ammunition?: ScriptHost['ammunition']; campaign?: ScriptHost['campaign']; resources?: ScriptHost['resources']; stats?: ScriptHost['stats']; soundSchemes?:ScriptHost['soundSchemes']; itemPower?: ScriptHost['itemPower']; eyeCandy?: ScriptHost['eyeCandy']; itemAttachmentSlot?: ScriptHost['attachmentSlot']; itemObject?: (id: string, draft?: import('../../shared/scripting/ScriptApi').ScriptTransactionDraft) => ScriptObject | null }): Promise<AuthorityScripts> {
     const { map, player, dataPath, bindings, descriptor } = options
@@ -373,6 +373,7 @@ export default class AuthorityScripts {
         ...(options.actorMetadata ? { actorMetadata: options.actorMetadata } : {}),
         ...(options.queuedMovement ? { queuedMovement: options.queuedMovement } : {}),
         ...(options.queuedItemUse ? {queuedItemUse: options.queuedItemUse} : {}),
+        ...(options.objectRotation ? {objectRotation: options.objectRotation} : {}),
         ...(options.portalFrames ? {portalFrames: options.portalFrames} : {}),
         ...(options.select ? { select: options.select } : {}),
         ...(options.metBefore ? { metBefore: options.metBefore } : {}),

@@ -14,6 +14,12 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-18
 
+- Added independent initial NPC body registration, canonical facing and original
+  SCR133 through editable TS. Validated ART, client body projection and saved
+  queued turns share the existing scheduler with Sogg's follower queue. Damage,
+  AI and destruction retain their separate owners. See
+  [NPC bodies](docs/ORIGINAL_NPC_BODIES.md).
+
 - Added independent Source NPC resource coordination for scripted HP/fatigue
   healing and native timed recovery without a Native combat peer or NPC
   movement/agenda owner. Recovery events retain their actual per-actor binding
@@ -21,7 +27,9 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   damage, reactions and party resting remain open. See
   [NPC resources](docs/ORIGINAL_NPC_RESOURCES.md).
 - Routed critical-hit interruption of a defender's queued goal53 turn through
-  its existing animation cleanup owner, retaining the selected PC release.
+  its existing animation cleanup owner, retaining the selected PC release and
+  an exact consumed-word proof. Restoring a resulting NPC knockdown now retains
+  the declared defender and its actual scheduler/allocation ownership.
 
 - Added genuine selected-defender observations for PC approach, facing and
   initial strike artwork, plus PC-owned planning and muted sound services.
