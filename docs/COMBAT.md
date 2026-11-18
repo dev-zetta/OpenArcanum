@@ -68,12 +68,12 @@ a separate, live common-goal invocation and does not borrow the primary NPC's
 Native callback. The Gnome's original ordered82/68 effects now supply its stat9
 damage bonus, including native signed truncation at Strength9.
 
-The current real-data checkpoint chain witnesses an NPC hit reducing player HP30
+An earlier real-data checkpoint chain witnessed an NPC hit reducing player HP30
 to25 and fatigue30 to28, including the original damage-roll, resistance and foreground
 hit-effect path. Applied undo and a later participant failure restore the whole
-release transaction. Successful Dodge presentation, critical outcomes, worn PC
-equipment damage, active status effects and other unsupported effects retain
-explicit faults. This is an ordinary nonfatal slice, not complete combat.
+release transaction. At that milestone, successful Dodge presentation,
+critical outcomes, worn PC equipment damage and active status effects still
+raised explicit faults.
 
 The player now completes the ordinary unarmed strike: native range/repeat
 queries, combat Stand, finish, cleanup, event cancellation and retirement. The
@@ -89,10 +89,30 @@ valid idle checkpoint capture and restoration. Accepted episode replays have
 zero diagnostics and complete teardown.
 
 Facing and selection rollback checks retain their earlier coverage. Low-strike
-content and selection arithmetic are checked separately; the scene witnesses
-the high strike. Dodge presentation, critical outcomes and lethal PC hits also
-fail explicitly and roll back. These headless checks leave native renderer
+content and selection arithmetic are checked separately. The scene witnesses
+the high strike. These headless checks leave native renderer
 cache flags, GPU output and Wine visual parity unverified.
+
+### Dodge in the paired melee encounter
+
+The player's strike and the defender's queued melee counterattack publish
+successful Dodge through the same private status area as independent NPC
+Dodge. The notice is delivered after the committed snapshot. A rolled dodge
+continues through the original resolver's Fate, critical and miss handling.
+Names come from the public pre-introduction description catalog when available.
+
+The original training roll for a critical Dodge can turn the attack into the
+attacker's critical miss. This is separate from the defender's normal attack
+goal, which its AI can request in response to the player's strike.
+
+The local-data replay restores a queued NPC counterattack and uses the public
+character commands to buy one Dexterity increase and two Dodge ranks. A seeded
+ordinary Dodge leaves player health and fatigue at 30 while the attack
+finishes. The owner receives one notice at the committed revision and the
+observer receives none. Restoring the resulting checkpoint leaves the notice
+history empty.
+
+### Player attack commands
 
 The client renders the announced Stand/Attack/AttackLow frame with the correct
 unarmed combat appearance and no local animation extrapolation. This projection

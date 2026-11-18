@@ -14,6 +14,9 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-18
 
+- Added private Dodge feedback to the original paired melee encounter, including
+  when the player dodges the defender's counterattack.
+
 - Added private combat feedback naming the original NPC that dodges a melee
   attack. The message follows the committed strike-frame snapshot.
 

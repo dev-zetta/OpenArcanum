@@ -4861,15 +4861,23 @@ export class AuthorityServer {
   #independentMeleeTargets():AuthorityEntity[] {
     return [...this.#sourceNpcBodyMetadata.keys()].filter(actor=>actor.map===this.map&&this.hasIndependentNpcMelee(actor))
   }
-  stageIndependentNpcDodge(world:AuthorityOriginalSpellWorld,target:AuthorityEntity,draft:ScriptTransactionDraft):void {
-    if(world!==this.sourceSpellWorld||target.map!==this.map||!this.hasIndependentNpcMelee(target))
+  stagePcStrikeDodge(world:AuthorityOriginalSpellWorld,target:AuthorityEntity,draft:ScriptTransactionDraft):void {
+    if(world!==this.sourceSpellWorld||target.map!==this.map||(!this.#nativeCombatRuntime&&!this.hasIndependentNpcMelee(target)))
       throw Error('Dodge feedback requires an enrolled defender in this world')
-    world.assertIndependentNpcMelee(target,draft)
+    world.assertPcStrikeDodge(target,draft)
+    this.#stageDodgeMessage(world,`${this.sourceCombatTargetLabel(target)} dodged your attack.`,draft)
+  }
+  stagePcCounterattackDodge(world:AuthorityOriginalSpellWorld,attacker:AuthorityEntity,draft:ScriptTransactionDraft):void {
+    if(world!==this.sourceSpellWorld||attacker.map!==this.map||!this.#nativeCombatRuntime||!this.#sourceAttackTargetInitialMetadata.has(attacker))
+      throw Error('Dodge feedback requires the native counterattacker in this world')
+    this.scripts.engine.assertDraft(draft)
+    this.#stageDodgeMessage(world,`You dodged an attack from ${this.sourceCombatTargetLabel(attacker)}.`,draft)
+  }
+  #stageDodgeMessage(world:AuthorityOriginalSpellWorld,text:string,draft:ScriptTransactionDraft):void {
     const player=this.player,map=this.map,epoch=this.scriptEpoch
-    const name=this.sourceCombatTargetLabel(target)
     draft.enlist({apply(){},rollback(){},publish:()=>{
       if(!this.stopped&&this.sourceSpellWorld===world&&this.player===player&&this.map===map&&this.scriptEpoch===epoch)
-        this.scriptEffects.push({type:'message',text:`${name} dodged your attack.`,targetId:player.id})
+        this.scriptEffects.push({type:'message',text,targetId:player.id})
     }})
   }
   applyIndependentNpcMelee(world:AuthorityOriginalSpellWorld,source:AuthorityEntity,target:AuthorityEntity,
