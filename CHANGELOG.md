@@ -14,6 +14,9 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-18
 
+- Added a configurable wounded retreat to authored combat AI. The Combat
+  workshop partner falls back to its post and can defend it in melee.
+
 - Added opt-in hit staggers to authored combat actors. The Combat workshop
   sparring partner now loses its swing when hit and recovers independently.
 

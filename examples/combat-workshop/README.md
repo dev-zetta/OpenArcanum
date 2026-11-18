@@ -12,6 +12,8 @@ All twelve player armor/shield/weapon appearances support directional Stand, Wal
 
 The sparring partner has `staggerOnHit` enabled in `Combat.json`. Losing health or fatigue to a melee hit interrupts its current swing and briefly prevents movement and attacks. The stagger is saved per actor and expires after 1,600 game milliseconds. A module can enable this reaction on individual actors.
 
+At 35% health or less, the partner falls back to its starting post. It holds that tile and can defend against a visible opponent in melee reach. Healing above the threshold restores normal pursuit once it has returned. Module authors can set `combat.retreatAtHealthPercent` per NPC in `AiProfiles.json`.
+
 Use the recovery station at **[2,7]** after combat to restore health and fatigue. Its [TypeScript script](scripts/recovery.ts) reads the authoritative deficits and heals them in one transaction, with a private message and saved use count. A full-stat use grants nothing. Checkpoints can preserve recovery or rewind the wounds and use count. This free owned station tests the shared resource APIs; retail potions, resting and natural HP recovery remain unfinished. See [health recovery](../../docs/HEALTH_RECOVERY.md).
 
 Regenerate deterministic readable files and archives with `node scripts/with-local-tmp.mts node examples/combat-workshop/generate.cts`. The generator reuses only the inventory workshop’s owned floor, box and movement art in memory. It does not read retail files or copy its scripts, quests, NPCs or rules.

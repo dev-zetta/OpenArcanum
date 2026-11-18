@@ -121,12 +121,13 @@ interface Profile {
   waypointArrivalRadius?: number; initialWaypointIndex?: number
   companion?: { ownerId: string; label: string; followDistance: number; commandRange: number }
   perception?: PerceptionProfile
-  combat?: { targetId: string }
+  combat?: { targetId: string; retreatAtHealthPercent?: number }
 }
 export interface AiCombatActions {
   available(id: string): boolean
   busy(id: string): boolean
   strike(id: string, targetId: string): boolean
+  healthPercent?(id: string): number | null
 }
 export type CompanionOrderKind = 'patrol' | 'follow' | 'wait'
 export type CompanionOrder = { kind: 'patrol' } | { kind: 'follow' | 'wait'; leaderId: string }
@@ -420,7 +421,7 @@ export function reviewBloodAiRegistry(entityRegistry: ReadonlyMap<string, Entity
   bloodRegistries.set(capability, {owner, restore, manager, maps, registry: entityRegistry, entries, members})
   return capability
 }
-interface Facts { returning: boolean; distanceHome: number; ready: boolean; order: CompanionOrderKind; leaderAvailable: boolean; distanceLeader: number; investigation: boolean; fighting: boolean }
+interface Facts { returning: boolean; distanceHome: number; ready: boolean; order: CompanionOrderKind; leaderAvailable: boolean; distanceLeader: number; investigation: boolean; fighting: boolean; wounded: boolean }
 interface TaskHost { move(): BehaviorStatus; strike(): BehaviorStatus; cancel(): void }
 type Tree = CompiledBehaviorTree<Facts, TaskHost>
 interface Agent { entity: AuthorityEntity; profile: Profile; brain: Brain; trees: ReadonlyMap<string, Tree>; evaluations: UtilityEvaluation<Position>[]; interruption: string | null }
@@ -594,8 +595,17 @@ export default class AuthorityAi {
           !integer(perception.investigateWaitGameMs) || perception.investigateWaitGameMs < 0 || perception.investigateWaitGameMs > 600000 ||
           typeof isOpaque !== 'function') invalid('perception definition or opacity provider')
       }
-      if (Object.hasOwn(raw, 'combat') && (!exactKeys(raw.combat, ['targetId']) || typeof raw.combat.targetId !== 'string' ||
-        !profile.perception?.targetIds.includes(raw.combat.targetId) || !this.combat || !this.combat.available(profile.objectId))) invalid('combat capability or target')
+      if (Object.hasOwn(raw, 'combat')) {
+        const policy = raw.combat
+        const hasRetreat = Object.hasOwn(policy ?? {}, 'retreatAtHealthPercent')
+        if (!exactKeys(policy, hasRetreat ? ['targetId', 'retreatAtHealthPercent'] : ['targetId']) ||
+          typeof policy.targetId !== 'string' || !profile.perception?.targetIds.includes(policy.targetId) ||
+          !this.combat?.available(profile.objectId)) invalid('combat capability or target')
+        if (hasRetreat) {
+          const threshold = profile.combat?.retreatAtHealthPercent
+          if (!integer(threshold) || threshold < 1 || threshold > 99 || typeof this.combat.healthPercent !== 'function') invalid('combat retreat threshold or health provider')
+        }
+      }
       if (!entity || entity.map !== map || entity.base.type !== 'Npc' || !this.profileBound(entity, profile) ||
         entity.base.flags.hasAny(['Inventory', 'Destroyed']) || distance(position(entity), profile.home) > 32) invalid('profile object')
       for (const [index, target] of [profile.home, ...profile.waypoints].entries()) {
@@ -1428,14 +1438,24 @@ export default class AuthorityAi {
       } })
   }
   private facts(agent: Agent, brain: Brain, now: number): Facts {
-    const leader = this.availableLeader(agent)
-    return { returning: brain.selection?.intentId === 'return-to-post', distanceHome: distance(brain.location, agent.profile.home), ready: now >= brain.blockedUntilMs,
+    const {home, leash, combat} = agent.profile
+    const leader = this.availableLeader(agent), distanceHome = distance(brain.location, home)
+    const threshold = combat?.retreatAtHealthPercent
+    const healthPercent = threshold !== undefined && brain.order.kind === 'patrol' && this.registeredAgent(agent)
+      ? this.combat?.healthPercent?.(brain.id) ?? null : null
+    const wounded = threshold !== undefined && healthPercent !== null && healthPercent <= threshold
+    const seen = brain.lastSeen
+    let fighting = !!combat && brain.visible && seen?.targetId === combat.targetId && seen.expiresAtMs > now &&
+      distance(seen.position, home) <= leash && this.combat?.available(brain.id) === true && this.combat.available(combat.targetId)
+    if (fighting && wounded) {
+      // A wounded defender can stand its ground, but a stale sighting cannot lure it away.
+      const target = distanceHome === 0 && this.perceptionTarget(agent, combat!.targetId)
+      fighting = !!target && distance(brain.location, seen!.position) === 1 && samePosition(position(target), seen!.position)
+    }
+    return { returning: brain.selection?.intentId === 'return-to-post', distanceHome, ready: now >= brain.blockedUntilMs, wounded, fighting,
       order: brain.order.kind, leaderAvailable: leader !== null, distanceLeader: leader ? distance(brain.location, position(leader)) : Number.MAX_SAFE_INTEGER,
-      fighting: !!agent.profile.combat && brain.visible && brain.lastSeen?.targetId === agent.profile.combat.targetId &&
-        brain.lastSeen.expiresAtMs > now && distance(brain.lastSeen.position, agent.profile.home) <= agent.profile.leash &&
-        this.combat?.available(brain.id) === true && this.combat.available(agent.profile.combat.targetId),
       investigation: !!brain.lastSeen && !brain.visible && brain.lastSeen.expiresAtMs > now && brain.lastSeen.generation > brain.consumedGeneration &&
-        distance(brain.lastSeen.position, agent.profile.home) <= agent.profile.leash }
+        distance(brain.lastSeen.position, home) <= leash }
   }
   private target(agent: Agent, brain: Brain): Position {
     return brain.selection?.intentId === 'return-to-post' ? agent.profile.home :
@@ -1681,9 +1701,12 @@ export default class AuthorityAi {
             const newKey = brain.lastSeen ? sightingKey(brain.lastSeen) : null
             if (oldKey !== newKey || oldVisible !== brain.visible) brain.nextThinkMs = nowMs
           }
-          if (brain.selection?.intentId === 'investigate' && (!this.facts(agent, brain, nowMs).investigation ||
+          const combatFacts = this.facts(agent, brain, nowMs)
+          if (combatFacts.wounded && (brain.selection?.intentId === 'patrol' || brain.selection?.intentId === 'investigate' ||
+            brain.selection?.intentId === 'fight' && !combatFacts.fighting)) interrupt('combat-regroup')
+          if (brain.selection?.intentId === 'investigate' && (!combatFacts.investigation ||
             !brain.lastSeen || brain.selection.targetKey !== sightingKey(brain.lastSeen))) interrupt('sighting-changed')
-          if (brain.selection?.intentId === 'fight' && !this.facts(agent, brain, nowMs).fighting) interrupt('combat-sighting-lost')
+          if (brain.selection?.intentId === 'fight' && !combatFacts.fighting) interrupt('combat-sighting-lost')
           if (nowMs >= brain.nextThinkMs || brain.selection === null) {
             // Original waypoint reconsideration advances at most once, before
             // choosing a new goal. Do not collapse duplicate/overlapping points
@@ -1700,9 +1723,10 @@ export default class AuthorityAi {
               { intentId: 'fight', targetKey: `enemy:${profile.combat?.targetId ?? 'unavailable'}`, target: brain.lastSeen?.position ?? brain.location,
                 gates: [{ id: 'observed-enemy', reason: 'A visible active enemy within the post is required', allows: f => f.order === 'patrol' && f.ready && f.fighting && f.distanceHome <= profile.leash && !f.returning }], considerations: score(0.92) },
               { intentId: 'return-to-post', targetKey: key(profile.home), target: profile.home,
-                gates: [{ id: 'outside-post', reason: 'Patrol order and an outside post are required', allows: f => f.order === 'patrol' && f.ready && (f.distanceHome > profile.leash || (f.returning && f.distanceHome > 0)) }], considerations: score(0.95) },
+                gates: [{ id: 'return-needed', reason: 'A wounded, returning or out-of-leash guard must have a route back to its post',
+                  allows: f => f.order === 'patrol' && f.ready && (f.distanceHome > profile.leash || (f.distanceHome > 0 && (f.returning || f.wounded))) }], considerations: score(0.95) },
               { intentId: 'patrol', targetKey: key(profile.waypoints[brain.waypointIndex]), target: profile.waypoints[brain.waypointIndex],
-                gates: [{ id: 'within-post', reason: 'Patrol order within post and ready navigation are required', allows: f => f.order === 'patrol' && f.ready && f.distanceHome <= profile.leash && !f.returning }], considerations: score(0.6) },
+                gates: [{ id: 'within-post', reason: 'Patrol order within post and ready navigation are required', allows: f => f.order === 'patrol' && f.ready && f.distanceHome <= profile.leash && !f.returning && !f.wounded }], considerations: score(0.6) },
               { intentId: 'follow', targetKey: `leader:${this.companion(agent)?.ownerId ?? 'unavailable'}`, target: this.availableLeader(agent) ? position(this.availableLeader(agent)!) : brain.location,
                 gates: [{ id: 'leader-spacing', reason: 'A follow order and a distant available leader are required', allows: f => !this.original(agent) && f.order === 'follow' && f.ready && f.leaderAvailable && f.distanceLeader > (this.companion(agent)?.followDistance ?? 1) }], considerations: score(0.9) },
               { intentId: 'original-follow', targetKey: `original-leader:${this.companion(agent)?.ownerId ?? 'unavailable'}`, target: brain.location,
@@ -1710,7 +1734,7 @@ export default class AuthorityAi {
                   !!brain.originalFollow?.active && ['separate', 'approach'].includes(brain.originalFollow.active.phase) }], considerations: score(0.9) },
               { intentId: 'investigate', targetKey: brain.lastSeen ? sightingKey(brain.lastSeen) : 'sighting:unavailable', target: brain.lastSeen?.position ?? brain.location,
                 gates: [{ id: 'remembered-point', reason: 'A lost, unconsumed sighting within the home leash and a patrol order are required',
-                  allows: f => f.order === 'patrol' && f.ready && f.investigation && f.distanceHome <= profile.leash && !f.returning }], considerations: score(0.85) },
+                  allows: f => f.order === 'patrol' && f.ready && f.investigation && f.distanceHome <= profile.leash && !f.returning && !f.wounded }], considerations: score(0.85) },
               { intentId: 'idle', targetKey: 'self', target: brain.location, considerations: score(0.05) },
             ], facts)
             const decision = selectUtility(agent.evaluations, brain.selection, nowMs, { switchMargin: profile.switchMargin, minCommitmentMs: profile.minCommitGameMs })

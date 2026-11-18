@@ -79,7 +79,7 @@ test('paused mid-attack checkpoints reproduce combat and AI state with no duplic
   assert.equal((await f.command('pause')).ok,true)
   const savedClock=f.server.scripts.clockMs;f.tick(3);assert.equal(f.server.scripts.clockMs,savedClock)
   assert.equal((await f.command('save')).ok,true)
-  const document=JSON.parse(await fs.readFile(f.checkpointPath,'utf8'));assert.equal(document.version, 78);assert.ok(document.combat.actors[0].action)
+  const document=JSON.parse(await fs.readFile(f.checkpointPath,'utf8'));assert.equal(document.version, 91);assert.ok(document.combat.actors[0].action)
   for(const mutate of [value=>{value.combat.rngState=-1},value=>{value.resources.actors[0].healthDamage=-1},value=>{value.combat.completedEncounterIds=['combat:forged']},value=>{value.combat.actors[0].action.impactAtMs=-1}]){
     const forged=structuredClone(document);mutate(forged);const before=JSON.stringify(f.server.createCheckpoint())
     assert.throws(()=>f.server.validateCheckpoint(forged),{code:'CHECKPOINT_INVALID'})
@@ -92,6 +92,54 @@ test('paused mid-attack checkpoints reproduce combat and AI state with no duplic
   f.tick(10)
   assert.deepEqual(f.server.combat.snapshot(),resolved);assert.deepEqual(f.server.resources.snapshot(),resolvedResources)
   assert.deepEqual(f.server.ai.snapshot(),ai)
+})
+
+test('a wounded workshop NPC falls back through server ticks and resumes a saved retreat', async t => {
+  const f = await fixture(t, async dataPath => {
+    const file = path.join(dataPath, 'rules/AiProfiles.json')
+    const rules = JSON.parse(await fs.readFile(file, 'utf8'))
+    rules.profiles[0].combat.retreatAtHealthPercent = 99
+    await fs.writeFile(file, JSON.stringify(rules))
+  })
+  await f.move([7, 5])
+  const brain = () => f.server.ai.snapshot().brains.find(row => row.id === NPC_ID)!
+  const partner = () => f.server.combat.publicView()!.actors.find(row => row.id === NPC_ID)!
+  const advance = async () => {
+    await f.server.advanceSimulationAsync(f.server.scriptTickAt + 100)
+    await new Promise<void>(resolve => setImmediate(resolve))
+  }
+  for (let frame = 0; frame < 40 && brain().location[0] !== 8; frame++) await advance()
+  assert.deepEqual(brain().location, [8, 5])
+  for (let frame = 0; frame < 70 && partner().health === partner().maxHealth; frame++) {
+    const status = f.server.combat.privateView()
+    assert.ok(status.supported && status.outcome === 'ongoing')
+    if (!status.busy && status.targets.some(target => target.id === NPC_ID && target.attackable)) {
+      const attack = await f.change('attack', {targetId: NPC_ID})
+      assert.equal(attack.ok, true, attack.message)
+    }
+    await advance()
+  }
+  assert.ok(partner().health < partner().maxHealth)
+  assert.equal(partner().pose, 'Hit')
+  assert.equal(brain().movement, null)
+  for (let frame = 0; frame < 20 && !brain().movement; frame++) await advance()
+  assert.equal(brain().selection?.intentId, 'return-to-post')
+  assert.deepEqual(brain().movement?.to, [9, 5])
+
+  assert.equal((await f.command('pause')).ok, true)
+  assert.equal((await f.command('save')).ok, true)
+  const savedAi = f.server.ai.snapshot()
+  assert.equal((await f.command('resume')).ok, true)
+  for (let frame = 0; frame < 20; frame++) await advance()
+  assert.deepEqual(brain().location, [9, 5])
+  assert.equal(brain().movement, null)
+  assert.equal(partner().action, null)
+  const settledAi = f.server.ai.snapshot()
+  assert.equal((await f.command('load')).ok, true)
+  assert.deepEqual(f.server.ai.snapshot(), savedAi)
+  for (let frame = 0; frame < 20; frame++) await advance()
+  assert.deepEqual(f.server.ai.snapshot(), settledAi)
+  assert.equal((await f.command('save')).ok, true)
 })
 
 test('equipped strikes and hostile utility actions produce authoritative health/fatigue changes while observers receive only projections',async t=>{
@@ -174,10 +222,10 @@ test('canonical resource notifications publish an idle script heal and match the
   assert.deepEqual(delivered.resources,projected.resources)
 })
 
-test('checkpoint74 restores canonical resources on same and fresh hosts and rolls back a late restore fault without notifications', async t => {
+test('checkpoints restore canonical resources on same and fresh hosts and roll back a late restore fault without notifications', async t => {
   const f = await fixture(t); await woundByCombat(f)
   const wounded = f.server.createCheckpoint()
-  assert.equal(wounded.version,78);assert.equal(wounded.combat!.version,2)
+  assert.equal(wounded.version,91);assert.equal(wounded.combat!.version,2)
   assert.equal(wounded.combat!.actors.every(row=>!Object.hasOwn(row,'healthDamage')&&!Object.hasOwn(row,'fatigueDamage')),true)
   const tx = f.server.scripts.engine.prepareDraft(draft=>{f.server.combat.healHp('0',100,draft);f.server.combat.healFatigue('0',100,draft)})
   tx.commit();tx.flushEffects();f.server.advanceSimulation(f.server.scriptTickAt)

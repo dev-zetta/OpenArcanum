@@ -517,6 +517,46 @@ test('combat utility pursues sampled sightings, strikes only after committed pla
   assert.equal(ai.snapshots()[0].movement, null)
 })
 
+test('wounded combat AI interrupts pursuit, restores a pending return, and defends its post in melee', () => {
+  const f = perceptionFixture()
+  const rules = structuredClone(f.rules) as typeof f.rules & {
+    profiles: {combat?: {targetId: string; retreatAtHealthPercent: number}}[]
+  }
+  rules.profiles[0].combat = {targetId: 'pc-a', retreatAtHealthPercent: 35}
+  let healthPercent = 100, strikes = 0
+  const actions = {available: () => true, busy: () => false, strike: () => {strikes++; return true}}
+  assert.throws(() => new Ai(f.map, rules, f.leaders, f.opacity, undefined, new Map(), actions), /health provider/)
+  const ai = new Ai(f.map, rules, f.leaders, f.opacity, undefined, new Map(), {...actions, healthPercent: () => healthPercent})
+  const brain = () => ai.snapshot().brains[0]
+
+  at(ai, 0); at(ai, 80); at(ai, 160)
+  assert.deepEqual(brain().location, [6, 5])
+  assert.deepEqual(brain().movement?.to, [7, 5])
+  healthPercent = 35
+  at(ai, 161)
+  assert.equal(ai.isReserved([7, 5]), false)
+  assert.equal(brain().selection?.intentId, 'return-to-post')
+  assert.deepEqual(brain().movement?.to, [5, 5])
+  const saved = ai.snapshot()
+  at(ai, 241)
+  assert.deepEqual(brain().location, [5, 5])
+  ai.prepareRestore(saved, saved.clockMs).apply()
+  assert.deepEqual(ai.snapshot(), saved)
+  at(ai, 241); at(ai, 321)
+  assert.deepEqual(brain().location, [5, 5])
+  assert.equal(brain().movement, null)
+  assert.equal(strikes, 0)
+
+  f.moveTarget([6, 5]); at(ai, 401)
+  assert.equal(strikes, 1)
+  f.moveTarget([8, 5]); at(ai, 481)
+  assert.equal(brain().movement, null)
+  healthPercent = 36
+  at(ai, 561)
+  assert.equal(brain().selection?.intentId, 'fight')
+  assert.deepEqual(brain().movement?.to, [6, 5])
+})
+
 test('samples retain hidden last-seen coordinates and refresh same-position TTL without changing generation', () => {
   const f = perceptionFixture(); at(f.ai, 0)
   assert.deepEqual(f.brain().lastSeen, { targetId: 'pc-a', position: [8, 5], seenAtMs: 0, expiresAtMs: 2000, generation: 1 })

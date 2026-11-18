@@ -309,7 +309,7 @@ function buildFiles() {
   json('rules/AiProfiles.json', { format: 'openarcanum-ai-profiles', version: 1,
     profiles: [{ id: NPC_PROFILE, objectId: NPC_ID, home: NPC_HOME, waypoints: [NPC_HOME],
       stepGameMs: 4000, waypointWaitGameMs: 8000, thinkGameMs: 1000, leash: 12,
-      switchMargin: 0.15, minCommitGameMs: 2000, combat: { targetId: '0' },
+      switchMargin: 0.15, minCommitGameMs: 2000, combat: { targetId: '0', retreatAtHealthPercent: 35 },
       perception: { targetIds: ['0'], range: 3, senseGameMs: 1000,
         lastSeenGameMs: 96000, investigateWaitGameMs: 16000 } }] })
   json('rules/Combat.json', { format: 'openarcanum-combat', version: 1, actorId: ACTOR_ID, seed: COMBAT_SEED,

@@ -22,7 +22,8 @@
       "switchMargin": 0.15,
       "minCommitGameMs": 2000,
       "combat": {
-        "targetId": "0"
+        "targetId": "0",
+        "retreatAtHealthPercent": 35
       },
       "perception": {
         "targetIds": [

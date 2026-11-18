@@ -116,7 +116,7 @@ test('combat geometry has one hostile and a safe armory with complete ownership 
   assert.deepEqual(readJson(files, 'rules/CharacterSkills.json'), {format: 'openarcanum-character-skills', version: 1,
     actorId: ACTOR_ID, profile: 'original-skill-points-v1', baseline: {points: Array(16).fill(0), technologyPoints: 0}})
   const ai = readJson(files, 'rules/AiProfiles.json').profiles[0]
-  assert.equal(ai.objectId, NPC_ID); assert.deepEqual(ai.combat, { targetId: '0' })
+  assert.equal(ai.objectId, NPC_ID); assert.deepEqual(ai.combat, { targetId: '0', retreatAtHealthPercent: 35 })
   assert.deepEqual(ai.perception.targetIds, ['0']); assert.equal(ai.perception.range, 3)
   assert.ok(Math.max(Math.abs(PLAYER_START[0] - NPC_HOME[0]), Math.abs(PLAYER_START[1] - NPC_HOME[1])) > ai.perception.range)
 })

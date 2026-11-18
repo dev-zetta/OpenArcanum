@@ -3044,6 +3044,11 @@ export class AuthorityServer {
         (x, y) => isAuthorityTileOpaque(map, this.doors, x, y), aiDoors, waypointProfiles.bindings, {
           available: actorId => this.combat.isConscious(actorId),
           busy: actorId => this.combat.isBusy(actorId),
+          healthPercent: actorId => {
+            if (!this.combat.has(actorId)) return null
+            const {hitPoints, maxHitPoints} = this.resources.readCurrent(actorId)
+            return 100 * hitPoints / maxHitPoints
+          },
           strike: (actorId, targetId) => {
             try { const action = this.combat.attack(actorId, targetId); action.apply(); action.publish(); action.discard(); this.aiActionsChanged = true; return true }
             catch (_) { return false }
