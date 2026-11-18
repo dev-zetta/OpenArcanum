@@ -4861,6 +4861,17 @@ export class AuthorityServer {
   #independentMeleeTargets():AuthorityEntity[] {
     return [...this.#sourceNpcBodyMetadata.keys()].filter(actor=>actor.map===this.map&&this.hasIndependentNpcMelee(actor))
   }
+  stageIndependentNpcDodge(world:AuthorityOriginalSpellWorld,target:AuthorityEntity,draft:ScriptTransactionDraft):void {
+    if(world!==this.sourceSpellWorld||target.map!==this.map||!this.hasIndependentNpcMelee(target))
+      throw Error('Dodge feedback requires an enrolled defender in this world')
+    world.assertIndependentNpcMelee(target,draft)
+    const player=this.player,map=this.map,epoch=this.scriptEpoch
+    const name=this.sourceCombatTargetLabel(target)
+    draft.enlist({apply(){},rollback(){},publish:()=>{
+      if(!this.stopped&&this.sourceSpellWorld===world&&this.player===player&&this.map===map&&this.scriptEpoch===epoch)
+        this.scriptEffects.push({type:'message',text:`${name} dodged your attack.`,targetId:player.id})
+    }})
+  }
   applyIndependentNpcMelee(world:AuthorityOriginalSpellWorld,source:AuthorityEntity,target:AuthorityEntity,
     normal:number,fatigue:number,draft:ScriptTransactionDraft):void {
     if(world!==this.sourceSpellWorld||source!==this.player)throw Error('Independent melee requires the controlled player and actual World')
@@ -8096,6 +8107,13 @@ export class AuthorityServer {
     // unrelated clock/script revisions do not expire an explicit choice.
     return null
   }
+  private sourceCombatTargetLabel(target:AuthorityEntity):string {
+    // Combat text uses the public, pre-introduction description. It cannot
+    // reveal a name from dialogue progress or a generic item description.
+    const id=target.critter?.descUnknown
+    const label=integer(id)&&id>=0&&id<=0x7fffffff?this.objectDescriptions?.description(id):undefined
+    return label?.replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,128)||'Opponent'
+  }
   private nativePcCombatView(draft:ScriptTransactionDraft,admitNextAttack=true) {
     const world=this.sourceSpellWorld!,api=require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld'),
       targets=this.#nativeCombatRuntime?[undefined]:this.#independentMeleeTargets(),
@@ -8104,7 +8122,7 @@ export class AuthorityServer {
     return {supported:true as const,backend:'source-native' as const,actorId:ACTOR_ID,actor:{id:ACTOR_ID,...vitals(status.actor)},
       phase:this.movement?'busy' as const:status.phase,busy:!!this.movement||status.phase!=='idle',canCancel:!this.movement&&status.canCancel,
       outcome:status.actor.life==='conscious'?'ongoing' as const:'defeat' as const,
-      targets:statuses.map(status=>({id:status.targetEntity.id,label:(this.itemDisplay?.labelFor(status.targetEntity,'Opponent')??'Opponent').trim().slice(0,128)||'Opponent',
+      targets:statuses.map(status=>({id:status.targetEntity.id,label:this.sourceCombatTargetLabel(status.targetEntity),
         attackable:!this.movement&&status.canAttack,...(status.reason?{reason:status.reason}:this.movement?{reason:'Finish moving before attacking.'}:{}),vitals:vitals(status.target)}))}
   }
   private changeNativePcCombat(command:CombatCommand) {

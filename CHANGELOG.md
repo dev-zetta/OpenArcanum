@@ -14,6 +14,9 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-18
 
+- Added private combat feedback naming the original NPC that dodges a melee
+  attack. The message follows the committed strike-frame snapshot.
+
 - Added Dodge rolls to independent melee. A successful dodge at the strike
   frame prevents both damage channels and the body's hit reaction.
 

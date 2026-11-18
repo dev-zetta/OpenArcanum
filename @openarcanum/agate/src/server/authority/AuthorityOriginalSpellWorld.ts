@@ -4910,6 +4910,7 @@ export default class AuthorityOriginalSpellWorld {
     },target.sourcePath)
     if(!dodge.nativeReturn)return 1
     if(dodge.flags&1){
+      server.stageIndependentNpcDodge(this,target,draft)
       // A critical dodge consumes the counterattack roll even at training 0.
       // The independent body does not yet own an outgoing counterattack.
       if(dodge.flags&0x10)draft.random(1,100)

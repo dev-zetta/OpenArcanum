@@ -91,15 +91,19 @@ and resolves an unarmed or verified dagger strike at the animation action
 frame. The current Melee skill and the opponent's unarmored defense determine
 the initial hit. On success, the defender rolls Dodge using its own original
 skill word, attributes and effects. A successful dodge ends the strike before
-damage rolls, the TakingDamage hook or a hit reaction. A landed hit rolls
+damage rolls, the TakingDamage hook or a hit reaction. The controlling player
+receives a named dodge message in the existing status area after the
+contact-frame snapshot. The combat panel and notification share the NPC's
+pre-introduction description from the optional original description catalog.
+`Opponent` is the fallback for missing text. A landed hit rolls
 normal and fatigue damage through the shared weapon damage range helper.
 Both channels pass through one TakingDamage hook and the same transaction
 as the hit reaction and recovery events.
 
 The independent release supports conscious non-followers without worn armor.
 Impacts that would require death or unconsciousness leave both damage
-channels unapplied. Other weapons, critical effects, dodge counterattacks and
-dodge feedback require further work.
+channels unapplied. Other weapons, critical effects and dodge counterattacks
+require further work.
 
 The opt-in `authority-independent-npc-melee-runtime.test.cts` exercises the
 public attack command, rejects an undeclared target and checks committed
@@ -141,6 +145,8 @@ at contact. The player retains the attack's facing when standing again.
 The Dodge replay enrolls a second original NPC alongside the spell target.
 It checks a dodge at frame 3, a follow-up hit, and the second NPC's restored
 resources and body pose. Both outcomes use seeded rolls and unchanged NPC data.
+The owner connection receives one dodge message at contact. The observer
+receives zero, and a checkpoint restore keeps the message history ephemeral.
 
 The original dispatch path is447220 case85, then502930 and4EDCE0/43EB30.
 The implementation reuses existing canonical presentation/light invalidation.
