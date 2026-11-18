@@ -14,6 +14,11 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-18
 
+- Share immutable numeric object-field lookup between format readers and the
+  attack input service. Preserve original IDs, storage types, inheritance and
+  schema gaps without borrowing NPC gameplay state. This is preparation for
+  independent Source player attacks; their general execution remains unfinished.
+
 - Enable standalone Source combat Run, original fatigue debits, exhaustion,
   FallDown and GetUp through the player’s own authoritative lifecycle. Retain
   generator registration leases and validate recovered player checkpoints with

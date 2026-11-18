@@ -5,7 +5,7 @@ import {projectOriginalFlags} from '@openarcanum/original-formats/maps/OriginalE
 import type AuthorityOriginalCurrentAid from './AuthorityOriginalCurrentAid'
 import type AuthorityOriginalPcMotion from './AuthorityOriginalPcMotion'
 import {readOriginalSpellActorState} from './OriginalSpellActorState'
-import {ORIGINAL_OBJECT_SCHEMAS,type OriginalSparseArray} from '@openarcanum/original-formats/maps/OriginalObject'
+import {originalObjectFieldDefinition,type OriginalSparseArray} from '@openarcanum/original-formats/maps/OriginalObject'
 import type Entity from '../../shared/entity/Entity'
 import Manager,{captureManagerPlanningAllocation,assertManagerPlanningAllocation,disposeManagerPlanningAllocation,type EntityPlanningAllocationStamp} from '../../shared/entity/Manager'
 import ScriptEngine,{type ScriptNativePlanningState} from '../../shared/scripting/ScriptEngine'
@@ -93,7 +93,7 @@ function fixedNative():Readonly<FixedNativeRoutes> {if(!fixedNativeRoutes){const
 interface ActiveReview {readonly draft:ScriptTransactionDraft|undefined;readonly scope:AuthorityOriginalSourceAttackReadScope;readonly raw:AuthorityRawPlanningData;readonly selected:Selected[];data:PlanningData|null;arming:boolean}
 const planningData=new WeakMap<object,PlanningData>(),planningGet=WeakMap.prototype.get,planningSet=WeakMap.prototype.set,planningDelete=WeakMap.prototype.delete,
   NativeSet=Set,planningAdd=Set.prototype.add,planningRemove=Set.prototype.delete,planningEach=Set.prototype.forEach
-const schemas=ORIGINAL_OBJECT_SCHEMAS,NativeError=Error,NativeAggregate=AggregateError,assign=Object.assign,arrayIterator=Array.prototype[Symbol.iterator],apply=Reflect.apply,freeze=Object.freeze,descriptor=Object.getOwnPropertyDescriptor,hasOwn=Object.hasOwn,keys=Reflect.ownKeys,create=Object.create,nativeString=String,
+const NativeError=Error,NativeAggregate=AggregateError,assign=Object.assign,arrayIterator=Array.prototype[Symbol.iterator],apply=Reflect.apply,freeze=Object.freeze,descriptor=Object.getOwnPropertyDescriptor,hasOwn=Object.hasOwn,keys=Reflect.ownKeys,create=Object.create,nativeString=String,
   NativeWeakRef=WeakRef,deref=WeakRef.prototype.deref,isProxy=types.isProxy,isPromise=types.isPromise,isArray=Array.isArray,isInteger=Number.isInteger,same=Object.is,stringLower=String.prototype.toLowerCase,stringSlice=String.prototype.slice,charCode=String.prototype.charCodeAt,ownPrototype=Object.getPrototypeOf,define=Object.defineProperty,
   mapManagerGetter=descriptor(GameMap.prototype,'entityManager')!.get!,resourceRead=readAuthorityResourceActor,resourceMetadata=assertAuthorityResourceSourceMetadata,sourceCarry=readAuthorityResourceSourceNpcCarryCapacity,unmanagedAmmo=readInventoryUnmanagedInitialAmmo,metadataRead=assertOriginalNpcEquipmentContent,actorPhysical=assertOriginalNpcEquipmentAttackActorPhysical,itemMetadata=readOriginalNpcEquipmentItem,
   hostMetadata=OriginalMerchantInventoryHost.prototype.assertSourceWorldMetadata,hostWorld=OriginalMerchantInventoryHost.prototype.assertSourceWorld,
@@ -533,8 +533,9 @@ export default class AuthorityOriginalSourceAttackInputs {
       if(id===0xdb)return targetState().critterFlags2
       if(id===0x118&&!pcTarget){const read=(require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).readAuthorityOriginalSourceNpcImpactFlags;return read(o.world,this,targetActor,draft)|0}
       if(id===0x11e&&!pcTarget){const read=(require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).readAuthorityOriginalSourceNpcExperience;return read(o.world,this,targetActor,draft)}
-      const schema=schemas[pcTarget?15:16];let name:string|undefined
-      for(let i=0;i<schema.sections.length;i++){const section=schema.sections[i]!;for(let j=0;j<section.fields.length;j++){const f=section.fields[j]!;if(f.id===id){check(f.storage==='i','target integer port cannot consume an array/handle/location');name=f.name}}}
+      const definition=originalObjectFieldDefinition(pcTarget?15:16,id)
+      if(definition)check(definition.storage==='i','target integer port cannot consume an array/handle/location')
+      const name=definition?.name
       if(name==='HP_DAMAGE'){const r=resources(targetActor);return(r.maxHitPoints-r.hitPoints)|0}
       if(name==='CRITTER_FATIGUE_DAMAGE'){const r=resources(targetActor);return(r.maxFatigue-r.fatiguePoints)|0}
       if(name==='CRITTER_INVENTORY_NUM'&&!pcTarget){const view=apply(ownerView,a.ownership,[targetActor.sourcePath,draft]) as ReturnType<InventoryOwnership['inventoryOwnerView']>;check(view.entity===targetActor,'actual NPC inventory owner required');return signed(view.inventoryIndex)}
@@ -671,10 +672,10 @@ export default class AuthorityOriginalSourceAttackInputs {
       intField:(entity:AuthorityEntity,id:number)=>{
         live();check(isInteger(id)&&id>=1&&id<=0x14f,'native field ID required');if(entity===targetActor)return targetInt(id);const source=sourceFor(entity)
         if(id===0x14f)return source.typeId
-        let name:string|undefined
-        const schema=schemas[source.typeId];check(schema,'actual native field schema required')
-        for(let i=0;i<schema.sections.length;i++){const section=schema.sections[i]!;for(let j=0;j<section.fields.length;j++){const f=section.fields[j]!;if(f.id===id){check(f.storage==='i','integer port cannot consume a handle/array field');name=f.name}}}
-        check(name!==undefined,'native field is absent from this actual object schema')
+        const definition=originalObjectFieldDefinition(source.typeId,id)
+        check(definition,'native field is absent from this actual object schema')
+        check(definition.storage==='i','integer port cannot consume a handle/array field')
+        const name=definition.name
         if(entity===o.actor&&(id===1||id===3||id===4||id===0xda||id===0xdb||id===0x14)){
           // Source metadata owns the immutable seed. Once paired, the genuine
           // Native owner supplies current words even when this actor is the
@@ -695,7 +696,14 @@ export default class AuthorityOriginalSourceAttackInputs {
         // retain its actual converted DATA cell through Native commit/undo too.
         field(stats,'race');assertAuthorityRawPlanningData(raw);return terms
       },
-      intArrayField:(entity:AuthorityEntity,id:number,index:number)=>{live();check(isInteger(id)&&id>=1&&id<=0x14f,'native array field ID required');check(entity!==a.player,'target arrays require their effective current Source stat owner');const source=sourceFor(entity),schema=schemas[source.typeId];check(schema,'actual native schema required');let name:string|undefined;for(let i=0;i<schema.sections.length;i++){const section=schema.sections[i]!;for(let j=0;j<section.fields.length;j++){const f=section.fields[j]!;if(f.id===id){check(f.storage==='a4','array port requires a native signed32 array');name=f.name}}}check(name!==undefined,'native array field is absent from actual schema');return sparseCell(field(source.fields,name),index,raw)},
+      intArrayField:(entity:AuthorityEntity,id:number,index:number)=>{
+        live();check(isInteger(id)&&id>=1&&id<=0x14f,'native array field ID required')
+        check(entity!==a.player,'target arrays require their effective current Source stat owner')
+        const source=sourceFor(entity),definition=originalObjectFieldDefinition(source.typeId,id)
+        check(definition,'native array field is absent from actual schema')
+        check(definition.storage==='a4','array port requires a native signed32 array')
+        return sparseCell(field(source.fields,definition.name),index,raw)
+      },
       location:(entity:AuthorityEntity)=>{live();if(entity===targetActor)return targetState().location;if(entity===o.actor){sourceFor(entity);return apply(sourceInputPose,this,[o.metadata,o.world,entity,draft]).location}const value=field(fields(entity),'LOCATION');check(object(value)&&field(value,'kind')==='int64','explicit native location required');return freeze({low:word(field(value,'low')),high:word(field(value,'high'))})},
       weapon:(entity:ItemEntity)=>{live();const source=sourceFor(entity);if(source.type!=='Weapon')return null
         const integers=create(null) as Record<OriginalWeaponAttackScalar,number>;for(let i=0;i<weaponScalars.length;i++){const name=weaponScalars[i]!;define(integers,name,{__proto__:null,value:signed(field(source.fields,name)),enumerable:true} as PropertyDescriptor)}

@@ -35,6 +35,27 @@ can become a runtime owner path. Four encode/parse cases and the existing
 57 current-art/projection cases pass together. This correction does not grant
 ownership or change the original source records.
 
+## Shared numeric field lookup (2026-11-18)
+
+`originalObjectFieldDefinition(typeId, fieldId)` resolves immutable serialized
+field definitions from the same schema used by the binary reader. The attack
+input service uses this lookup for its integer and signed-array ports instead
+of scanning sections on every read. Current values still come from the genuine
+Source, Resource, Inventory and animation owners; the index holds no entities,
+worlds or mutable values.
+
+The lookup rejects fields belonging to another object type, section markers,
+invalid numeric identities and computed fields such as `TYPE` (`0x14f`). It
+returns `null` for absent definitions and retains the caller's storage checks;
+it does not substitute a zero value or permit integer reads of handles/arrays.
+The 271 distinct serialized definitions match the supplied `Obj.h` enum by
+numeric ID and name. Tests cover every defined field and gap across all 18
+types, independent combat field identities and immutable results.
+
+This removes duplicated schema dispatch as preparation for independent Source
+defender services. Player attacks still depend on the declared Native NPC's
+execution and damage services; this change does not enable general attacks.
+
 ## Reference documents
 
 | Reference | Coverage |

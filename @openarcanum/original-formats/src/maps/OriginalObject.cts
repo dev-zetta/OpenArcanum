@@ -171,6 +171,28 @@ export const ORIGINAL_OBJECT_SCHEMAS: readonly OriginalObjectSchema[] = Object.f
   Object.freeze({ typeId: originalObjectTypeId('Trap')!, name: 'Trap', sections: Object.freeze([BASE, TRAP]) }),
 ])
 
+// Only immutable schema facts are indexed. Current object values, inherited
+// prototype values and runtime owners must still come from their own services.
+const fieldsByType: readonly Readonly<Record<number, OriginalFieldDefinition>>[] = Object.freeze(
+  ORIGINAL_OBJECT_SCHEMAS.map(schema => {
+    const fields: Record<number, OriginalFieldDefinition> = Object.create(null)
+    for (const section of schema.sections) for (const field of section.fields) {
+      if (Object.hasOwn(fields, field.id)) throw new Error(`Duplicate original field ${field.id} in ${schema.name}`)
+      fields[field.id] = field
+    }
+    return Object.freeze(fields)
+  }),
+)
+
+/** Resolve a serialized numeric field in the selected original object type.
+ * Section sentinels, fields belonging to other types and computed fields
+ * (including TYPE/0x14f) return null. No absent value is synthesized as zero. */
+export function originalObjectFieldDefinition(typeId: number, fieldId: number): OriginalFieldDefinition | null {
+  if (!Number.isInteger(typeId) || typeId < 0 || typeId >= fieldsByType.length ||
+      !Number.isInteger(fieldId) || fieldId < 1 || fieldId >= 0x14f) return null
+  return fieldsByType[typeId]![fieldId] ?? null
+}
+
 /** Shared serialized field codec for complete records and native difference
  * records. Pointer presence, explicit nulls and sparse slots keep the same
  * wire representation in both formats; applying a difference is separate. */
