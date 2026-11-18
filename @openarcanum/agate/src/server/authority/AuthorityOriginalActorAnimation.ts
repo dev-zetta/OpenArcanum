@@ -172,11 +172,14 @@ export default class AuthorityOriginalActorAnimation {
   capturePcWords(world:AuthorityOriginalSpellWorld,aid:AuthorityOriginalCurrentAid,draft:ScriptTransactionDraft) {
     const o=this.#owners();apply(assertDraft,o.scripts.engine,[draft])
     check(this.#world.deref()===world&&!this.#pending&&!this.#restore&&!this.#sharedRegistration,'quiescent independent actor words required')
-    const actors=this.#state.words.map(word=>{const lease=this.#actors.get(word.actorId),actor=lease?.actor.deref();check(lease&&actor,'PC observed actor expired');assertManagerSpatialAllocation(o.manager,lease.stamp,actor as unknown as Entity);return actor})
+    // Followers are published by the AI pose owner. Their queued-turn bank
+    // is a cache and cannot become a second CurrentAid provider for planning.
+    const words=this.#state.words.filter(word=>this.#presentationActor(word.actorId).kind!=='follower')
+    const actors=words.map(word=>{const lease=this.#actors.get(word.actorId),actor=lease?.actor.deref();check(lease&&actor,'PC observed actor expired');assertManagerSpatialAllocation(o.manager,lease.stamp,actor as unknown as Entity);return actor})
     pcPlanningRoute()(world,this,aid,actors)
     const proof=commonFreeze({})as OriginalActorAnimationNativeWordProof
     this.#pcWords.set(proof,{world:new WeakRef(world),aid:new WeakRef(aid),draft:new WeakRef(draft),state:new WeakRef(this.#state),actors:commonFreeze(actors.map(actor=>new WeakRef(actor)))})
-    return commonFreeze({proof,rows:commonFreeze(actors.map((actor,i)=>commonFreeze({actor:new WeakRef(actor),currentAid:this.#state.words[i]!.currentAid})))})
+    return commonFreeze({proof,rows:commonFreeze(actors.map((actor,i)=>commonFreeze({actor:new WeakRef(actor),currentAid:words[i]!.currentAid})))})
   }
   assertPcWords(proof:OriginalActorAnimationNativeWordProof,world:AuthorityOriginalSpellWorld,aid:AuthorityOriginalCurrentAid,draft:ScriptTransactionDraft):void {
     const p=this.#pcWords.get(proof);check(p&&p.world.deref()===world&&p.aid.deref()===aid&&p.draft.deref()===draft&&p.state.deref()===this.#state&&this.#world.deref()===world&&!this.#pending&&!this.#restore&&!this.#sharedRegistration,'PC observed actor words expired or changed')

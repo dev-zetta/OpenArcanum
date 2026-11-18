@@ -4789,6 +4789,19 @@ export class AuthorityServer {
       catch(error){this.#sourceNpcResources.delete(actor.sourcePath);this.#sourceNpcResourceOwners.delete(actor);owner?.dispose();throw error}
     }
   }
+  hasIndependentNpcMelee(target:AuthorityEntity):boolean {
+    return this.#sourceNpcBodyDamageIds.has(target.sourcePath)&&this.#sourceNpcResourceOwners.has(target)&&this.#sourceNpcResources.has(target.sourcePath)
+  }
+  #independentMeleeTargets():AuthorityEntity[] {
+    return [...this.#sourceNpcBodyMetadata.keys()].filter(actor=>actor.map===this.map&&this.hasIndependentNpcMelee(actor))
+  }
+  applyIndependentNpcMelee(world:AuthorityOriginalSpellWorld,source:AuthorityEntity,target:AuthorityEntity,
+    normal:number,fatigue:number,draft:ScriptTransactionDraft):void {
+    if(world!==this.sourceSpellWorld||source!==this.player)throw Error('Independent melee requires the controlled player and actual World')
+    world.assertIndependentNpcMelee(target,draft)
+    const owner=this.#sourceNpcResources.get(target.sourcePath)
+    if(owner&&this.#sourceNpcBodyDamageIds.has(target.sourcePath))owner.applyMelee(source,normal,fatigue,draft)
+  }
   readSourceNpcResourceOwners(world:AuthorityOriginalSpellWorld,actor:AuthorityEntity,coordinator?:unknown):AuthoritySourceNpcResourceOwners {
     const o=this.#sourceNpcResourceOwners.get(actor)
     if(!o||o.world!==world||coordinator!==undefined&&this.#sourceNpcResources.get(actor.sourcePath)!==coordinator)throw Error('Actual Source NPC resource factory required')
@@ -7935,7 +7948,7 @@ export class AuthorityServer {
   /** Private intentions include a bounded approach; public CombatAction remains
    * an actual strike. No movement plan grants original campaign combat support. */
   private privateCombatView() {
-    if(this.#nativeCombatRuntime&&this.sourceSpellWorld){
+    if(this.sourceSpellWorld&&(this.#nativeCombatRuntime||this.#independentMeleeTargets().length)){
       let result:ReturnType<AuthorityServer['nativePcCombatView']>|undefined
       const tx=this.scripts.engine.prepareDraft(draft=>{result=this.nativePcCombatView(draft)},{scriptId:'engine:pc-combat-view',line:0})
       try{return result!}finally{tx.rollback()}
@@ -7955,7 +7968,7 @@ export class AuthorityServer {
   }
 
   changeCombat(command: CombatCommand) {
-    if(this.#nativeCombatRuntime&&this.sourceSpellWorld){const failure=this.nativeCombatLifetimeFailure(command);return failure??this.changeNativePcCombat(command)}
+    if(this.sourceSpellWorld&&(this.#nativeCombatRuntime||this.#independentMeleeTargets().length)){const failure=this.nativeCombatLifetimeFailure(command);return failure??this.changeNativePcCombat(command)}
     if (!this.currentRevision(command.expectedRevision)) return this.reject(command.id, 'STALE_REVISION', 'Refresh combat before issuing another intention')
     if (command.type === 'attack') {
       try {
@@ -8018,12 +8031,14 @@ export class AuthorityServer {
   }
   private nativePcCombatView(draft:ScriptTransactionDraft,admitNextAttack=true) {
     const world=this.sourceSpellWorld!,api=require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld'),
-      status=api.readAuthorityOriginalPcCombatIntention(world,this.player,draft,admitNextAttack),vitals=(row:typeof status.actor)=>({life:row.life,health:row.hitPoints,maxHealth:row.maxHitPoints,fatigue:row.fatiguePoints,maxFatigue:row.maxFatigue})
+      targets=this.#nativeCombatRuntime?[undefined]:this.#independentMeleeTargets(),
+      statuses=targets.map(target=>api.readAuthorityOriginalPcCombatIntention(world,this.player,draft,admitNextAttack,target)),
+      status=statuses[0]!,vitals=(row:typeof status.actor)=>({life:row.life,health:row.hitPoints,maxHealth:row.maxHitPoints,fatigue:row.fatiguePoints,maxFatigue:row.maxFatigue})
     return {supported:true as const,backend:'source-native' as const,actorId:ACTOR_ID,actor:{id:ACTOR_ID,...vitals(status.actor)},
       phase:this.movement?'busy' as const:status.phase,busy:!!this.movement||status.phase!=='idle',canCancel:!this.movement&&status.canCancel,
       outcome:status.actor.life==='conscious'?'ongoing' as const:'defeat' as const,
-      targets:[{id:status.targetEntity.id,label:(this.itemDisplay?.labelFor(status.targetEntity,'Opponent')??'Opponent').trim().slice(0,128)||'Opponent',
-        attackable:!this.movement&&status.canAttack,...(status.reason?{reason:status.reason}:this.movement?{reason:'Finish moving before attacking.'}:{}),vitals:vitals(status.target)}]}
+      targets:statuses.map(status=>({id:status.targetEntity.id,label:(this.itemDisplay?.labelFor(status.targetEntity,'Opponent')??'Opponent').trim().slice(0,128)||'Opponent',
+        attackable:!this.movement&&status.canAttack,...(status.reason?{reason:status.reason}:this.movement?{reason:'Finish moving before attacking.'}:{}),vitals:vitals(status.target)}))}
   }
   private changeNativePcCombat(command:CombatCommand) {
     let tx:PreparedScriptTransaction|undefined,published=false,result:({kind:'combat'}&ReturnType<AuthorityServer['nativePcCombatView']>)|undefined
@@ -8031,7 +8046,10 @@ export class AuthorityServer {
     try{
       const world=this.sourceSpellWorld!,api=require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')
       tx=this.scripts.engine.prepareDraft(draft=>{
-        const status=api.readAuthorityOriginalPcCombatIntention(world,this.player,draft)
+        const targets=this.#nativeCombatRuntime?null:this.#independentMeleeTargets()
+        const selected=targets&&(command.type==='attack'?targets.find(actor=>actor.id===command.targetId):targets[0])
+        if(targets&&!selected){refusal={code:'ATTACK_UNAVAILABLE',message:'Choose an available opponent'};return}
+        const status=api.readAuthorityOriginalPcCombatIntention(world,this.player,draft,true,selected??undefined)
         if(command.type==='attack'){
           if(this.movement||command.targetId!==status.targetEntity.id||!status.canAttack){refusal={code:'ATTACK_UNAVAILABLE',message:status.reason??'Choose an available opponent'};return}
           if(api.requestAuthorityOriginalSourcePcAttack(world,this.player,status.targetEntity,-1,draft)!==1){refusal={code:'ATTACK_UNAVAILABLE',message:'Your attack could not be started'};return}
@@ -11228,3 +11246,8 @@ const sourceNpcResourceInitialize=AuthoritySourceNpcResources.prototype.initiali
 export function readAuthoritySourceNpcResourceOwners(server:AuthorityServer,world:AuthorityOriginalSpellWorld,actor:AuthorityEntity,coordinator?:unknown):AuthoritySourceNpcResourceOwners{return sourceAttackFactoryApply(sourceNpcResourceOwnersRead,server,[world,actor,coordinator])}
 const sourceNpcBodyOwnersRead=AuthorityServer.prototype.readSourceNpcBodyOwners
 export function readAuthoritySourceNpcBodyOwners(server:AuthorityServer,...args:Parameters<AuthorityServer['readSourceNpcBodyOwners']>):ReturnType<AuthorityServer['readSourceNpcBodyOwners']>{return sourceAttackFactoryApply(sourceNpcBodyOwnersRead,server,args)}
+
+const applyIndependentNpcMelee=AuthorityServer.prototype.applyIndependentNpcMelee
+export function applyAuthorityIndependentNpcMelee(server:AuthorityServer,...args:Parameters<AuthorityServer['applyIndependentNpcMelee']>):void {
+  Reflect.apply(applyIndependentNpcMelee,server,args)
+}

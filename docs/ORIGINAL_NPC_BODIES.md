@@ -76,8 +76,29 @@ script. It checks health and fatigue hits, preparation and late-apply rollback,
 the survival of Sogg's simultaneous turn, and a hit clip that advances
 after pause, survives a checkpoint restore and returns to standing.
 Lethal impacts, unconsciousness, worn armor and elemental channels retain
-their separate owners. Independent weapon attacks still need their own
-release adapter.
+their separate owners.
+
+## Player melee attacks
+
+The standalone Source combat panel lists the loaded `damageActorIds` as
+opponents. The player's existing attack goal approaches the selected NPC
+and resolves an unarmed strike at the animation action frame. The current
+Melee skill and the opponent's unarmored defense determine whether the hit
+lands. A landed hit rolls normal and fatigue damage through the shared
+weapon damage range helper. Both channels pass through one TakingDamage
+hook and the same transaction as the hit reaction and recovery events.
+
+The independent release supports conscious non-followers without worn armor.
+Impacts that would require death or unconsciousness leave both damage
+channels unapplied. Equipped weapons, critical outcomes and Dodge rolls
+require further work. The original paired Native path retains its existing
+combat policy.
+
+The opt-in `authority-independent-npc-melee-runtime.test.cts` exercises the
+public attack command, rejects an undeclared target and checks committed
+health, fatigue and hit frame changes. The local fixture changes the PC
+spawn to put the target within walking distance and uses the existing NPC,
+items and artwork.
 
 The original dispatch path is447220 case85, then502930 and4EDCE0/43EB30.
 The implementation reuses existing canonical presentation/light invalidation.
@@ -106,9 +127,8 @@ replay this transition.
 Rules214 rejects previous content identities. World91, protocol49, Resources2,
 Native25 and the existing ActorAnimation checkpoint layout remain unchanged.
 
-General selected-target weapon damage, physical critical
-effects, NPC combat/AI and death still need independent per-actor execution
-owners. They remain the next work; registering an ART catalog or a body word
+Equipped melee and ranged weapons, physical critical effects, wider NPC
+combat/AI and death still need independent per-actor execution owners. They remain the next work; registering an ART catalog or a body word
 does not satisfy those requirements. Dynamic NPC body enrollment, concurrent
 movement/Native integration, rendered Wine comparison and full-world performance
 acceptance remain open.

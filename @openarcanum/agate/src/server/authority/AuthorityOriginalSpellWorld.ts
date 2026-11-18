@@ -4777,9 +4777,11 @@ export default class AuthorityOriginalSpellWorld {
   }
   /** Private command admission never borrows a selected strike callback.
    * The retained original action decides when its target is in strike range. */
-  pcCombatIntentionStatus(parent:AuthorityEntity,draft:ScriptTransactionDraft,admitNextAttack=true) {
+  pcCombatIntentionStatus(parent:AuthorityEntity,draft:ScriptTransactionDraft,admitNextAttack=true,selected?:AuthorityEntity) {
     const {options:o,owned}=this.#scope(),pair=this.#sourceAttack
-    check(parent===o.player&&pair&&this.#animation&&!this.#animationRestore&&!this.#pcCombatIntention&&typeof admitNextAttack==='boolean','actual PC combat intention observer required')
+    const targetEntity=selected??o.target
+    const enrollment=this.#actorRotationEnrollments.get(targetEntity.sourcePath)
+    check(parent===o.player&&(pair?targetEntity===o.target:enrollment?.kind==='source-defender'&&enrollment.actor===targetEntity)&&this.#animation&&!this.#animationRestore&&!this.#pcCombatIntention&&typeof admitNextAttack==='boolean','actual PC combat intention observer required')
     animationApply(animationAssertDraft,o.scripts.engine,[draft])
     const work=this.#animationWork
     check(!work||work.draft.deref()===draft&&work.phase==='preparing','finish Source transaction before combat intention inspection')
@@ -4787,7 +4789,7 @@ export default class AuthorityOriginalSpellWorld {
     this.#pcCombatIntention=inv
     try{return draft.guard(()=>{
       live();const cells=work?work.plan.cells():readOriginalAnimationSchedulerCells(this.#animation!),rows=work?work.pcActionsAfter:this.#pcActions,
-        selfCells=cells.filter(cell=>cell.subject===parent.sourcePath),attacks=rows.filter(row=>row.kind==='attack'),actor=readAuthorityResourceActor(o.resources,parent,draft),target=readAuthorityResourceActor(o.resources,o.target,draft)
+        selfCells=cells.filter(cell=>cell.subject===parent.sourcePath),attacks=rows.filter(row=>row.kind==='attack'),actor=readAuthorityResourceActor(o.resources,parent,draft),target=readAuthorityResourceActor(o.resources,targetEntity,draft)
       for(const row of rows)this.#assertPcAction(row,cells)
       const independent=attacks.length===0&&this.#pcActionGoalSlots(undefined,cells,work?work.damageAfter:this.#damageCells,work?work.fidgetsAfter:this.#fidgets)!==null,
         phase=attacks.length?'attacking' as const:selfCells.some(cell=>cell.lane!=='fidget')&&!independent?'busy' as const:'idle' as const,
@@ -4795,7 +4797,7 @@ export default class AuthorityOriginalSpellWorld {
       let reason:string|undefined
       if(phase!=='idle')reason='Wait until your current action finishes.'
       else if(actor.life!=='conscious')reason='You cannot attack in your current condition.'
-      else if(target.life!=='conscious')reason='This opponent cannot be attacked in its current condition.'
+      else if(target.life!=='conscious'||draft.objectIsOff(targetEntity.sourcePath))reason='This opponent cannot be attacked in its current condition.'
       else if(!admitNextAttack)reason='Refresh combat after this action.'
       else if(!animationApply(pcCombatModeStatus,this,[parent,draft])?.enabled)reason='Ready your fists before attacking.'
       else {
@@ -4805,7 +4807,7 @@ export default class AuthorityOriginalSpellWorld {
         // sequence. An intention queues that action; it does not grant a hit.
 
       }
-      live();return animationFreeze({phase,canCancel:cancellable,canAttack:reason===undefined,...(reason?{reason}:{}),actor,target,targetEntity:o.target})
+      live();return animationFreeze({phase,canCancel:cancellable,canAttack:reason===undefined,...(reason?{reason}:{}),actor,target,targetEntity})
     })}finally{this.#pcCombatIntention=null}
   }
   assertPcCombatIntentionServices(parent:AuthorityEntity,draft:ScriptTransactionDraft):void {
@@ -4835,10 +4837,51 @@ export default class AuthorityOriginalSpellWorld {
     claim.consumed=true
     return animationFreeze({targetId:o.target.sourcePath,credit:claim.credit,amount:claim.amount})
   }
+  #releaseIndependentNpcMelee(target:AuthorityEntity,draft:ScriptTransactionDraft):number {
+    const {options:o}=this.#scope(),pc=o.player,enrollment=this.#actorRotationEnrollments.get(target.sourcePath)
+    const server=enrollment?.kind==='source-defender'&&enrollment.actor===target?enrollment.server.deref():undefined
+    if(!server)throw Object.assign(new Error('Selected NPC does not own independent melee impacts'),{code:'UNSUPPORTED_SOURCE_PC_RELEASE',targetId:target.sourcePath})
+    this.assertIndependentNpcMelee(target,draft)
+    if(!server.hasIndependentNpcMelee(target))return 1
+    const source=readOriginalSpellActorState(o.resources,target,draft),vitals=readAuthorityResourceActor(o.resources,target,draft)
+    if((source.objectFlags&0x400003)!==0||draft.objectIsOff(target.sourcePath)||vitals.life!=='conscious')return 1
+    const inputs=this.sourcePcUnarmedAttackParameters(pc,draft)
+    if(!inputs.canAct)return 1
+
+    // This release backs the independent nonlethal melee policy. It uses the
+    // current skill and unarmored defense with the shared weapon damage ranges.
+    const armor=readAuthorityResourceSourceNpcArmorClass(o.resources,target,draft)
+    const defense=Math.max(0,Math.min(95,foldOriginalResourceEffects(armor.base,10,armor.effects)+originalNpcArmorClassStat(armor)))
+    const chance=inputs.melee.chance
+    if(draft.random(1,100)+Math.trunc(Math.trunc(defense/2)*chance/100)>chance)return 1
+    const bonus=readAuthorityResourceSourcePcDamageBonus(o.resources,pc,draft)
+    const damage=(channel:0|4)=>{
+      const unused=():never=>{throw Error('Independent unarmed melee acquired an equipment or special damage branch')}
+      const range=originalWeaponDamageRange({guard:fn=>draft.guard(fn),intField:unused,intArrayField:unused,
+        damageBonus:()=>bonus,meleeDamagePercent:()=>100,worn:()=>null,hasNaturalAttacks:()=>0,naturalAttackDamage:unused,
+        effectiveItemWeight:unused,adjustedMagicValue:unused},null,pc.sourcePath,channel,2,0)
+      return draft.random(range.minimum,range.maximum)
+    }
+    const route=(require('./AuthorityServer') as typeof import('./AuthorityServer')).applyAuthorityIndependentNpcMelee
+    route(server,this,pc,target,damage(0),damage(4),draft)
+    return 1
+  }
+  assertIndependentNpcMelee(target:AuthorityEntity,draft:ScriptTransactionDraft):void {
+    const {options:o}=this.#scope(),inv=this.#pcStrikeInvocation,c=inv?.context
+    check(!this.#sourceAttack&&inv&&c&&inv.draft===draft&&inv.work===this.#animationWork&&c.frame.goal===19&&c.state.currentState===7,'actual independent PC strike release required')
+    animationApply(animationAssertDraft,o.scripts.engine,[draft])
+    const selected=animationApply(animationReferenceResolve,o.references,[c.frame.target])
+    check(selected?.entity===target&&target.map===o.map&&c.frame.hitLocation!==-1,'independent PC release target changed')
+    readOriginalAttackReleaseScope(c)
+  }
   #releasePcStrike(w:AnimationWork,row:PcActionCell,c:OriginalAttackGoalContext,draft:ScriptTransactionDraft):number {
     const {options:o,owned}=this.#scope(),pair=this.#sourceAttack,inv=this.#pcStrikeInvocation,pc=o.player,target=o.target
     this.#assertPcStrikeExecution(pc,draft)
     const selected=row.pins.find(pin=>pin.handle.low===c.frame.target.low&&pin.handle.high===c.frame.target.high)?.actor.deref()
+    if(!pair&&selected&&this.#actorRotationEnrollments.get(selected.sourcePath)?.kind==='source-defender'){
+      check(inv?.context===c&&inv.cell===row&&inv.work===w,'actual selected independent strike callback required')
+      return this.#releaseIndependentNpcMelee(selected,draft)
+    }
     if(!pair||selected!==target)throw Object.assign(new Error('Original PC release: selected defender damage/reaction services require their defining owners'),
       {code:'UNSUPPORTED_SOURCE_PC_RELEASE',operation:'selected defender damage/reaction services',actorId:pc.sourcePath,targetId:selected?.sourcePath,goal:c.frame.goal,row:c.state.currentState})
     let marked:null|{state:OriginalAttackGoalContext['state'];frame:OriginalAttackGoalContext['frame'];token:object;requesting:boolean;cell:PcActionCell|null}=null
@@ -12579,8 +12622,10 @@ export default class AuthorityOriginalSpellWorld {
    * real enrolled actor registry; none is supplied by a fabricated Native. */
   assertPcRotationPlanning(owner:AuthorityOriginalActorAnimation,aid:AuthorityOriginalCurrentAid,actors:readonly AuthorityEntity[]):void {
     const {owned}=this.#scope();this.#pcCombatOwners()
-    check(!this.#sourceAttack&&this.#actorAnimation===owner&&owned.aid===aid&&this.#npcRows().length===0&&actors.length===this.#actorRotationEnrollments.size,'actual independent PC artwork roster required')
-    for(const actor of actors){const row=this.#actorRotationEnrollments.get(actor.sourcePath);check(row&&row.actor===actor&&row.kind!=='native-impact','PC artwork roster contains a foreign enrollment')}
+    const observed=[...this.#actorRotationEnrollments.values()].filter(row=>row.kind!=='follower')
+    check(!this.#sourceAttack&&this.#actorAnimation===owner&&owned.aid===aid&&this.#npcRows().length===0&&actors.length===observed.length,'actual independent PC artwork roster required')
+    for(const row of observed)check(row.kind!=='native-impact'&&actors.includes(row.actor),'PC artwork roster contains a foreign enrollment')
+
   }
   assertPcLocationSceneryGoalPolicy(server:AuthorityServer):void {
     const {options:o,owned}=this.#scope();this.#pcCombatOwners()
