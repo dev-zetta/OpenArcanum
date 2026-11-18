@@ -78,9 +78,20 @@ const failure = (code = 'COMBAT_UNAVAILABLE', message = 'Combat state could not 
 const emptyTransaction = (): CombatTransaction => ({rollbackBarrier: true, apply() {}, preflightRollback() {}, rollback() {}, publish() {}, discard() {}})
 const uint = (value: unknown, minimum = 0): value is number => integer(value) && value >= minimum && value <= 0xffffffff
 const clock = (value: unknown): value is number => integer(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER - 100000000
-const clone = (state: CombatState): CombatState => ({ ...state, actors: state.actors.map(actor => ({ ...actor, action: actor.action ? { ...actor.action } : null })), completedEncounterIds: [...state.completedEncounterIds] })
+const clone = (state: CombatState): CombatState => ({
+  ...state,
+  actors: state.actors.map(actor => ({
+    ...actor,
+    action: actor.action ? {...actor.action} : null,
+    ...(actor.lastHostileHit ? {lastHostileHit: {...actor.lastHostileHit}} : {}),
+  })),
+  completedEncounterIds: [...state.completedEncounterIds],
+})
 const freeze = (state: CombatState): CombatState => Object.freeze({ ...state, actors: Object.freeze(state.actors.map(actor => Object.freeze({ ...actor,
-  action: actor.action ? Object.freeze({ ...actor.action }) : null }))), completedEncounterIds: Object.freeze([...state.completedEncounterIds]) }) as unknown as CombatState
+  action: actor.action ? Object.freeze({ ...actor.action }) : null,
+  ...(actor.lastHostileHit ? {lastHostileHit: Object.freeze({...actor.lastHostileHit})} : {}),
+}))), completedEncounterIds: Object.freeze([...state.completedEncounterIds]) }) as unknown as CombatState
+const actorStateKeys = ['id', 'stunUntilMs', 'knockdownUntilMs', 'hitUntilMs', 'action'] as const
 /** Session-owned deterministic RNG. Its seed/state/order are checkpointed; this
  * modern stream does not claim byte-for-byte original global RNG compatibility. */
 function roll(state: CombatState, minimum: number, maximum: number): number {
@@ -360,6 +371,11 @@ export default class AuthorityCombat {
   canAct(id: string): boolean {return !this.disposed && (!this.resources.has(id) || this.resources.readCurrent(id).life === 'conscious') && (!this.supported || !this.bound.has(id) || !!this.state && this.present(id) && this.active(this.state.actors.find(actor => actor.id === id)!, this.state.clockMs))}
   alive(id: string): boolean {return !this.disposed && (!this.resources.has(id) || this.resources.readCurrent(id).life !== 'dead')}
   isBusy(id: string): boolean { return !this.disposed && !!this.state?.actors.find(actor => actor.id === id)?.action }
+  lastHostileHitAtMs(victimId: string, attackerId: string): number | null {
+    if (this.disposed) return null
+    const hit = this.state?.actors.find(actor => actor.id === victimId)?.lastHostileHit
+    return hit?.attackerId === attackerId ? hit.atMs : null
+  }
   private attackReason(actorId: string, targetId: string, state = this.state!, requireRange = true, continuingApproach = false): string | null {
     const actor = state.actors.find(value => value.id === actorId), target = state.actors.find(value => value.id === targetId)
     if (!actor || !target || actorId === targetId || this.binding(actorId).rule.side === this.binding(targetId).rule.side) return 'Choose a hostile combat actor.'
@@ -502,6 +518,8 @@ export default class AuthorityCombat {
       // the critical-hit effect pipeline. Owned profiles omit item destruction.
       victim = actor; victimStats = attacker; hit = true; critical = roll(state, 1, 100) <= 50
     }
+    const vitals = this.resources.ownedActor(resource, victim.id)
+    const beforeHealth = vitals.healthDamage, beforeFatigue = vitals.fatigueDamage
     const bonus = critical ? this.criticalEffects(state, actor, victim, attacker, victimStats, at, resource) : 0
     const normal = meleeDamageRange(attacker.weapon?.damage ?? [1, 5], attacker.damageBonus, !attacker.weapon)
     const fatigue = meleeDamageRange(attacker.weapon?.fatigue ?? [1, 5], attacker.damageBonus, !attacker.weapon)
@@ -509,10 +527,10 @@ export default class AuthorityCombat {
     const resistance = Math.min(95, victimRule.normalResistance + (victimStats.traits?.normalResistance ?? 0))
     let damage = resistedDamage(roll(state, normal[0], normal[1]), resistance)
     damage += Math.trunc(damage * bonus / 100)
-    const vitals = this.resources.ownedActor(resource, victim.id)
-    const beforeHealth = vitals.healthDamage, beforeFatigue = vitals.fatigueDamage
     vitals.healthDamage = Math.min(100000000, beforeHealth + damage)
     this.fatigueDamage(state, victim, resistedDamage(roll(state, fatigue[0], fatigue[1]), resistance, true), at, resource)
+    const damaged = vitals.healthDamage > beforeHealth || vitals.fatigueDamage > beforeFatigue
+    if (damaged && victim !== actor) victim.lastHostileHit = {attackerId: actor.id, atMs: at}
 
     const life = this.life(victim, undefined, false, {owned: resource})
     if (life !== 'conscious') {
@@ -521,7 +539,7 @@ export default class AuthorityCombat {
       victim.knockdownUntilMs = 0
       victim.hitUntilMs = 0
       if (life === 'dead') vitals.fatigueRecoveryAtMs = null
-    } else if (!victimRule.staggerOnHit || vitals.healthDamage > beforeHealth || vitals.fatigueDamage > beforeFatigue) {
+    } else if (!victimRule.staggerOnHit || damaged) {
       victim.hitUntilMs = at + COMBAT_HIT_REACTION_MS
       if (victimRule.staggerOnHit) victim.action = null
     }
@@ -595,7 +613,8 @@ export default class AuthorityCombat {
       !integer(raw.nextActionId) || raw.nextActionId < 1 || !Array.isArray(raw.actors) || raw.actors.length !== this.bound.size) throw failure()
     const seen = new Set<string>(), actionIds = new Set<number>(), actors: CombatActorState[] = []
     for (const row of raw.actors) {
-      if (!exactKeys(row, ['id', 'stunUntilMs', 'knockdownUntilMs', 'hitUntilMs', 'action']) || typeof row.id !== 'string' || !this.bound.has(row.id) || seen.has(row.id) ||
+      const hasHit = record(row) && Object.hasOwn(row, 'lastHostileHit')
+      if (!exactKeys(row, hasHit ? [...actorStateKeys, 'lastHostileHit'] : actorStateKeys) || typeof row.id !== 'string' || !this.bound.has(row.id) || seen.has(row.id) ||
         !clock(row.stunUntilMs) || !clock(row.knockdownUntilMs) || !clock(row.hitUntilMs) || row.stunUntilMs > clockMs + this.rules!.criticalEffects.stunDurationMs ||
         row.knockdownUntilMs > clockMs + this.rules!.criticalEffects.knockdownDurationMs || row.hitUntilMs > clockMs + COMBAT_HIT_REACTION_MS || [row.stunUntilMs, row.knockdownUntilMs, row.hitUntilMs].some(value => value !== 0 && value <= clockMs)) throw failure()
       let action: CombatAction | null = null
@@ -619,6 +638,14 @@ export default class AuthorityCombat {
         }
       }
       const actor: CombatActorState = { id: row.id, stunUntilMs: row.stunUntilMs, knockdownUntilMs: row.knockdownUntilMs, hitUntilMs: row.hitUntilMs, action }
+      if (hasHit) {
+        const hit = row.lastHostileHit
+        if (!exactKeys(hit, ['attackerId', 'atMs']) || typeof hit.attackerId !== 'string' || !this.bound.has(hit.attackerId) ||
+          this.binding(hit.attackerId).rule.side === this.binding(actor.id).rule.side || !clock(hit.atMs) || hit.atMs > clockMs) {
+          throw failure('COMBAT_UNAVAILABLE', 'Invalid saved hostile impact')
+        }
+        actor.lastHostileHit = {attackerId: hit.attackerId, atMs: hit.atMs}
+      }
       const life = this.life(actor, candidate, false, context)
       if ((life !== 'conscious' && (action || actor.stunUntilMs || actor.knockdownUntilMs || actor.hitUntilMs)) || (action && this.hasActionBlockingReaction(actor, clockMs))) throw failure()
       seen.add(row.id); actors.push(actor)

@@ -14,6 +14,8 @@ The sparring partner has `staggerOnHit` enabled in `Combat.json`. Losing health 
 
 At 35% health or less, the partner falls back to its starting post. It holds that tile and can defend against a visible opponent in melee reach. Healing above the threshold restores normal pursuit once it has returned. Module authors can set `combat.retreatAtHealthPercent` per NPC in `AiProfiles.json`.
 
+For a sparring partner who waits for the player to land the first damaging hit, add `"retaliateForGameMs": 7200` to its `combat` profile in `AiProfiles.json`. An actual health or fatigue loss from the configured opponent starts or refreshes that NPC's window. The NPC still needs a valid sighting and follows its usual retreat and leash rules. When time runs out, it finishes any swing already underway and stops initiating attacks against that opponent. A pause freezes the remaining time, and save/load preserves it.
+
 Use the recovery station at **[2,7]** after combat to restore health and fatigue. Its [TypeScript script](scripts/recovery.ts) reads the authoritative deficits and heals them in one transaction, with a private message and saved use count. A full-stat use grants nothing. Checkpoints can preserve recovery or rewind the wounds and use count. This free owned station tests the shared resource APIs; retail potions, resting and natural HP recovery remain unfinished. See [health recovery](../../docs/HEALTH_RECOVERY.md).
 
 Regenerate deterministic readable files and archives with `node scripts/with-local-tmp.mts node examples/combat-workshop/generate.cts`. The generator reuses only the inventory workshop’s owned floor, box and movement art in memory. It does not read retail files or copy its scripts, quests, NPCs or rules.

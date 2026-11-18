@@ -3044,6 +3044,7 @@ export class AuthorityServer {
         (x, y) => isAuthorityTileOpaque(map, this.doors, x, y), aiDoors, waypointProfiles.bindings, {
           available: actorId => this.combat.isConscious(actorId),
           busy: actorId => this.combat.isBusy(actorId),
+          lastHostileHitAtMs: (victimId, attackerId) => this.combat.lastHostileHitAtMs(victimId, attackerId),
           healthPercent: actorId => {
             if (!this.combat.has(actorId)) return null
             const {hitPoints, maxHitPoints} = this.resources.readCurrent(actorId)

@@ -14,6 +14,9 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-18
 
+- Added optional retaliation windows for authored NPC combat AI. Each NPC
+  remembers its own last damaging hostile hit across save and load.
+
 - Added a configurable wounded retreat to authored combat AI. The Combat
   workshop partner falls back to its post and can defend it in melee.
 

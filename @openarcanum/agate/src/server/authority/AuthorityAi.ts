@@ -121,13 +121,14 @@ interface Profile {
   waypointArrivalRadius?: number; initialWaypointIndex?: number
   companion?: { ownerId: string; label: string; followDistance: number; commandRange: number }
   perception?: PerceptionProfile
-  combat?: { targetId: string; retreatAtHealthPercent?: number }
+  combat?: { targetId: string; retreatAtHealthPercent?: number; retaliateForGameMs?: number }
 }
 export interface AiCombatActions {
   available(id: string): boolean
   busy(id: string): boolean
   strike(id: string, targetId: string): boolean
   healthPercent?(id: string): number | null
+  lastHostileHitAtMs?(victimId: string, attackerId: string): number | null
 }
 export type CompanionOrderKind = 'patrol' | 'follow' | 'wait'
 export type CompanionOrder = { kind: 'patrol' } | { kind: 'follow' | 'wait'; leaderId: string }
@@ -597,13 +598,19 @@ export default class AuthorityAi {
       }
       if (Object.hasOwn(raw, 'combat')) {
         const policy = raw.combat
-        const hasRetreat = Object.hasOwn(policy ?? {}, 'retreatAtHealthPercent')
-        if (!exactKeys(policy, hasRetreat ? ['targetId', 'retreatAtHealthPercent'] : ['targetId']) ||
+        const options = ['retreatAtHealthPercent', 'retaliateForGameMs'].filter(key => Object.hasOwn(policy ?? {}, key))
+        if (!exactKeys(policy, ['targetId', ...options]) ||
           typeof policy.targetId !== 'string' || !profile.perception?.targetIds.includes(policy.targetId) ||
           !this.combat?.available(profile.objectId)) invalid('combat capability or target')
-        if (hasRetreat) {
+        if (options.includes('retreatAtHealthPercent')) {
           const threshold = profile.combat?.retreatAtHealthPercent
           if (!integer(threshold) || threshold < 1 || threshold > 99 || typeof this.combat.healthPercent !== 'function') invalid('combat retreat threshold or health provider')
+        }
+        if (options.includes('retaliateForGameMs')) {
+          const duration = profile.combat?.retaliateForGameMs
+          if (!integer(duration) || duration < 80 || duration > 600000 || typeof this.combat.lastHostileHitAtMs !== 'function') {
+            invalid('combat retaliation duration or hostile impact provider')
+          }
         }
       }
       if (!entity || entity.map !== map || entity.base.type !== 'Npc' || !this.profileBound(entity, profile) ||
@@ -1445,7 +1452,12 @@ export default class AuthorityAi {
       ? this.combat?.healthPercent?.(brain.id) ?? null : null
     const wounded = threshold !== undefined && healthPercent !== null && healthPercent <= threshold
     const seen = brain.lastSeen
-    let fighting = !!combat && brain.visible && seen?.targetId === combat.targetId && seen.expiresAtMs > now &&
+    let mayEngage = true
+    if (combat?.retaliateForGameMs !== undefined) {
+      const impact = this.combat?.lastHostileHitAtMs?.(brain.id, combat.targetId) ?? null
+      mayEngage = impact !== null && impact <= now && now - impact < combat.retaliateForGameMs
+    }
+    let fighting = mayEngage && !!combat && brain.visible && seen?.targetId === combat.targetId && seen.expiresAtMs > now &&
       distance(seen.position, home) <= leash && this.combat?.available(brain.id) === true && this.combat.available(combat.targetId)
     if (fighting && wounded) {
       // A wounded defender can stand its ground, but a stale sighting cannot lure it away.
@@ -1454,8 +1466,8 @@ export default class AuthorityAi {
     }
     return { returning: brain.selection?.intentId === 'return-to-post', distanceHome, ready: now >= brain.blockedUntilMs, wounded, fighting,
       order: brain.order.kind, leaderAvailable: leader !== null, distanceLeader: leader ? distance(brain.location, position(leader)) : Number.MAX_SAFE_INTEGER,
-      investigation: !!brain.lastSeen && !brain.visible && brain.lastSeen.expiresAtMs > now && brain.lastSeen.generation > brain.consumedGeneration &&
-        distance(brain.lastSeen.position, home) <= leash }
+      investigation: !!seen && (mayEngage || seen.targetId !== combat?.targetId) && !brain.visible &&
+        seen.expiresAtMs > now && seen.generation > brain.consumedGeneration && distance(seen.position, home) <= leash }
   }
   private target(agent: Agent, brain: Brain): Position {
     return brain.selection?.intentId === 'return-to-post' ? agent.profile.home :

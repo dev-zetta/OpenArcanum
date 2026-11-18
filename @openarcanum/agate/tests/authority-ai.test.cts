@@ -557,6 +557,33 @@ test('wounded combat AI interrupts pursuit, restores a pending return, and defen
   assert.deepEqual(brain().movement?.to, [6, 5])
 })
 
+test('retaliation expires before a due pursuit step can commit', () => {
+  const f = perceptionFixture()
+  const rules = structuredClone(f.rules) as typeof f.rules & {
+    profiles: {combat?: {targetId: string; retaliateForGameMs: number}}[]
+  }
+  rules.profiles[0].combat = {targetId: 'pc-a', retaliateForGameMs: 160}
+  const actions = {available: () => true, busy: () => false, strike: () => assert.fail('out of melee reach')}
+  assert.throws(() => new Ai(f.map, rules, f.leaders, f.opacity, undefined, new Map(), actions), /hostile impact provider/)
+  let impact: number | null = null
+  const ai = new Ai(f.map, rules, f.leaders, f.opacity, undefined, new Map(), {
+    ...actions, lastHostileHitAtMs: (victimId, attackerId) => {
+      assert.equal(victimId, 'npc-a')
+      assert.equal(attackerId, 'pc-a')
+      return impact
+    },
+  })
+  at(ai, 0); at(ai, 80)
+  assert.equal(ai.isReserved([6, 5]), false)
+  impact = 80
+  at(ai, 160)
+  assert.equal(ai.snapshot().brains[0].selection?.intentId, 'fight')
+  assert.equal(ai.isReserved([6, 5]), true)
+  at(ai, 240)
+  assert.equal(ai.isReserved([6, 5]), false)
+  assert.deepEqual(ai.snapshot().brains[0].location, [5, 5])
+})
+
 test('samples retain hidden last-seen coordinates and refresh same-position TTL without changing generation', () => {
   const f = perceptionFixture(); at(f.ai, 0)
   assert.deepEqual(f.brain().lastSeen, { targetId: 'pc-a', position: [8, 5], seenAtMs: 0, expiresAtMs: 2000, generation: 1 })

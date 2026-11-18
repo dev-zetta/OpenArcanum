@@ -148,21 +148,37 @@ test('an opted-in hit staggers only its victim, rolls back, and resumes from a s
   assert.equal(f.combat.canAct(npcId), false)
   assert.equal(publicActor(f.combat, '0').health, 30, 'same-time interrupted attack never resolves')
   assert.deepEqual(publicActor(f.combat, otherId).action, stateActor(before.combat, otherId).action)
+  assert.equal(f.combat.lastHostileHitAtMs(npcId, '0'), impactAtMs)
+  assert.equal(f.combat.lastHostileHitAtMs(otherId, '0'), null)
+  assert.equal(f.combat.lastHostileHitAtMs(npcId, otherId), null)
 
   impact.transaction.rollback()
   assert.deepEqual(f.combat.snapshot(), before.combat)
   assert.deepEqual(f.combat.resources.snapshot(), before.resources)
+  assert.equal(f.combat.lastHostileHitAtMs(npcId, '0'), null)
   f.applyTick(impactAtMs)
   const saved = f.combat.snapshot(), savedResources = f.combat.resources.snapshot()
   const forged = structuredClone(saved)
   stateActor(forged, npcId).action = publicActor(f.combat, otherId).action
   stateActor(forged, npcId).action.id = before.combat.actors.find((actor: any) => actor.id === npcId).action.id
   assert.throws(() => f.combat.prepareRestore(forged, impactAtMs))
+  for (const lastHostileHit of [
+    {attackerId: otherId, atMs: impactAtMs},
+    {attackerId: 'unknown', atMs: impactAtMs},
+    {attackerId: '0', atMs: impactAtMs + 1},
+  ]) {
+    const invalid = structuredClone(saved)
+    stateActor(invalid, npcId).lastHostileHit = lastHostileHit
+    assert.throws(() => f.combat.prepareRestore(invalid, impactAtMs), /Invalid saved hostile impact/)
+  }
+  stateActor(f.combat.snapshot(), npcId).lastHostileHit.atMs = 0
+  assert.equal(f.combat.lastHostileHitAtMs(npcId, '0'), impactAtMs)
   const g = fixture(options)
   const vitals = g.combat.resources.prepareRestore(savedResources, impactAtMs)
   const actions = g.combat.prepareRestore(saved, impactAtMs, undefined, undefined, undefined, vitals)
   vitals.apply(); actions.apply(); actions.publish(); actions.discard(); vitals.publish(); vitals.discard()
   assert.equal(g.combat.canAct(npcId), false)
+  assert.equal(g.combat.lastHostileHitAtMs(npcId, '0'), impactAtMs)
   const deadline = impactAtMs + 1600
   g.applyTick(deadline - 1)
   assert.equal(g.combat.canAct(npcId), false)
@@ -176,6 +192,8 @@ test('critical failures retarget self and critical outcomes remain active in the
   // With effectiveness60, the first66 misses and second3 triggers critical failure.
   fail.strike(); fail.applyTick(publicActor(fail.combat, '0').action.impactAtMs)
   assert.ok(publicActor(fail.combat, '0').health < 30); assert.equal(publicActor(fail.combat, npcId).health, 30)
+  assert.equal(fail.combat.lastHostileHitAtMs(npcId, '0'), null)
+  assert.equal(fail.combat.lastHostileHitAtMs('0', '0'), null)
   let witnessed = false
   for (let seed = 1; seed <= 100 && !witnessed; seed++) {
     const f = fixture({ raw: { seed, criticalEffects: { ...rawRules().criticalEffects, damage: [{ chance: 100, percent: 200 }], stunChance: 0, knockdownChance: 0, knockoutChance: 0 } },
@@ -185,6 +203,17 @@ test('critical failures retarget self and critical outcomes remain active in the
     if (lost === 9) { witnessed = true; assert.equal(publicActor(f.combat, npcId).fatigue, 30) }
   }
   assert.equal(witnessed, true, 'At least one deterministic seed must witness a real critical HP multiplier')
+})
+
+test('a hit with zero damage and fatigue does not provoke its target', () => {
+  const f = fixture({weapon: {subtype: 'Sword', minStrength: 0, twoHanded: false, fixedHandedness: true,
+    damage: [0, 0], fatigue: [0, 0], speedFactor: 10}})
+  f.strike()
+  f.applyTick(publicActor(f.combat, '0').action.impactAtMs)
+  assert.equal(publicActor(f.combat, npcId).pose, 'Hit', 'the attack landed')
+  assert.equal(publicActor(f.combat, npcId).health, 30)
+  assert.equal(publicActor(f.combat, npcId).fatigue, 30)
+  assert.equal(f.combat.lastHostileHitAtMs(npcId, '0'), null)
 })
 test('fatigue knockout recovers while idle, death remains distinct and projection never mutates original fields', () => {
   const f = fixture(), baseFlags = [...f.npc.base.flags]

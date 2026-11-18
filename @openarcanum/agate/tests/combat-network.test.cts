@@ -142,6 +142,64 @@ test('a wounded workshop NPC falls back through server ticks and resumes a saved
   assert.equal((await f.command('save')).ok, true)
 })
 
+test('a workshop NPC retaliates only after injury and replays the same retaliation window after load', async t => {
+  const retaliationWindow = 7200
+  const f = await fixture(t, async dataPath => {
+    const file = path.join(dataPath, 'rules/AiProfiles.json')
+    const rules = JSON.parse(await fs.readFile(file, 'utf8'))
+    rules.profiles[0].combat.retaliateForGameMs = retaliationWindow
+    await fs.writeFile(file, JSON.stringify(rules))
+  })
+  const partner = () => f.server.combat.publicView()!.actors.find(row => row.id === NPC_ID)!
+  const advance = async () => {
+    await f.server.advanceSimulationAsync(f.server.scriptTickAt + 100)
+    await new Promise<void>(resolve => setImmediate(resolve))
+  }
+  await f.move([8, 5])
+  for (let frame = 0; frame < 12; frame++) await advance()
+  assert.ok(f.server.ai.snapshot().brains.find(row => row.id === NPC_ID)?.visible)
+  assert.equal(partner().action, null)
+  assert.equal(f.server.combat.snapshot()!.nextActionId, 1)
+
+  for (let frame = 0; frame < 45 && f.server.combat.lastHostileHitAtMs(NPC_ID, '0') === null; frame++) {
+    const status = f.server.combat.privateView()
+    assert.ok(status.supported && status.outcome === 'ongoing')
+    if (!status.busy && status.targets.some(target => target.id === NPC_ID && target.attackable)) {
+      const attack = await f.change('attack', {targetId: NPC_ID})
+      assert.equal(attack.ok, true, attack.message)
+    }
+    await advance()
+  }
+  const impact = f.server.combat.lastHostileHitAtMs(NPC_ID, '0')
+  assert.ok(impact !== null)
+  assert.equal(partner().pose, 'Hit')
+  assert.equal(Object.hasOwn(partner(), 'lastHostileHit'), false)
+  assert.equal((await f.command('pause')).ok, true)
+  assert.equal((await f.command('save')).ok, true)
+  const saved = f.server.combat.snapshot()
+  for (let frame = 0; frame < 3; frame++) await advance()
+  assert.deepEqual(f.server.combat.snapshot(), saved)
+  assert.equal((await f.command('resume')).ok, true)
+
+  const playWindow = async () => {
+    const starts = new Map<number, number>()
+    for (let frame = 0; frame < 25; frame++) {
+      await advance()
+      const action = partner().action
+      if (action) starts.set(action.id, action.startedAtMs)
+    }
+    assert.equal(partner().life, 'conscious')
+    assert.equal(partner().action, null)
+    assert.ok(starts.size > 0)
+    for (const time of starts.values()) assert.ok(time >= impact && time < impact + retaliationWindow)
+    return {starts: [...starts], combat: f.server.combat.snapshot(), ai: f.server.ai.snapshot()}
+  }
+  const original = await playWindow()
+  assert.equal((await f.command('load')).ok, true)
+  assert.deepEqual(f.server.combat.snapshot(), saved)
+  assert.deepEqual(await playWindow(), original)
+})
+
 test('equipped strikes and hostile utility actions produce authoritative health/fatigue changes while observers receive only projections',async t=>{
   const f=await fixture(t)
   const initial=f.server.createCheckpoint()

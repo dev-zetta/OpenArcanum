@@ -44,6 +44,8 @@ export interface CombatRules {
 export interface CombatActorState {
   id: string
   stunUntilMs: number; knockdownUntilMs: number; hitUntilMs: number; action: CombatAction | null
+  /** Last damaging melee impact from an opposing actor. Server checkpoint data. */
+  lastHostileHit?: Readonly<{attackerId: string; atMs: number}>
 }
 export interface CombatState { version: 2; clockMs: number; rngState: number; nextActionId: number; actors: CombatActorState[]; completedEncounterIds: string[] }
 export const COMBAT_GAME_TIME_SCALE = 8
