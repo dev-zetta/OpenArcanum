@@ -412,6 +412,7 @@ const ACTOR_ID = '0'
 const beginEditorAcquisition = Manager.prototype.beginInitialSpatialAcquisition,
   disposeEditorAcquisition = Manager.prototype.disposeInitialSpatialAcquisition
 const CHECKPOINT_FORMAT = 'openarcanum-local-checkpoint'
+export const CHECKPOINT_SCHEMA_VERSION = 91
 const CHECKPOINT_ERRORS = {
   CHECKPOINT_NOT_FOUND: 'No local checkpoint has been saved yet',
   CHECKPOINT_INVALID: 'The local checkpoint is invalid or cannot be safely restored',
@@ -9244,7 +9245,7 @@ export class AuthorityServer {
     if(standaloneDeath)this.#validateNativeBloodTimers({pcDeath:standaloneDeath.death,npcDeath:null,blood:standaloneDeath.blood},scripts.engine)
     this.sourceObjectLocks?.validateQueue(scripts.engine)
     this.itemDecay?.validateQueue(scripts.engine)
-    return { format: CHECKPOINT_FORMAT, version: 91, originalNpcExperience:this.sourceSpellWorld?sourceNpcExperienceSnapshot(this.sourceSpellWorld):null, originalSchematics:this.#schematics?.snapshot()??null, originalExpertiseEffects:this.#expertiseEffects?.snapshot()??null, originalWrittenStarts:this.#writtenStarts?.snapshot()??null, originalNpcDestruction:this.#npcDestruction?.snapshot()??null, originalPcCorpse:this.#pcCorpse?.snapshot()??null, originalNpcCorpse:this.#npcCorpse?.snapshot()??null, originalObjectLocks, originalNativeCombat, originalNpcHealing, originalNpcAgenda:this.#npcAgenda?snapshotAuthorityOriginalNpcAgendaOwner(this.#npcAgenda):null, rulesVersion: RULES_VERSION, resources, originalItemDecay, originalPcMotion, originalNpcMotion, originalNpcRun, originalNpcMovement, originalActorAnimation, originalAnimationScheduler,
+    return { format: CHECKPOINT_FORMAT, version: CHECKPOINT_SCHEMA_VERSION, originalNpcExperience:this.sourceSpellWorld?sourceNpcExperienceSnapshot(this.sourceSpellWorld):null, originalSchematics:this.#schematics?.snapshot()??null, originalExpertiseEffects:this.#expertiseEffects?.snapshot()??null, originalWrittenStarts:this.#writtenStarts?.snapshot()??null, originalNpcDestruction:this.#npcDestruction?.snapshot()??null, originalPcCorpse:this.#pcCorpse?.snapshot()??null, originalNpcCorpse:this.#npcCorpse?.snapshot()??null, originalObjectLocks, originalNativeCombat, originalNpcHealing, originalNpcAgenda:this.#npcAgenda?snapshotAuthorityOriginalNpcAgendaOwner(this.#npcAgenda):null, rulesVersion: RULES_VERSION, resources, originalItemDecay, originalPcMotion, originalNpcMotion, originalNpcRun, originalNpcMovement, originalActorAnimation, originalAnimationScheduler,
       originalActorMetadata: this.originalActorMetadata?.snapshot() ?? null,
       originalOverlayWords: originalNativeCombat?snapshotAuthorityOriginalOverlayWords(this.#sourceAttackFactory!.pool):this.sourceSpellWorld?.snapshot() ?? null,
       originalSpellRuns: this.originalSpellRuns?.snapshot() ?? null, originalSpellCasting: originalNativeCombat?snapshotAuthorityOriginalNativeCasting(this.#sourceAttackFactory!.casting,this.#nativeCombatRuntime!.world,this.#nativeCombatRuntime!.native):this.originalSpellCasting?.snapshot() ?? null,
@@ -9279,7 +9280,7 @@ export class AuthorityServer {
         typeof document.contentIdentity !== 'string' || !/^[a-f0-9]{64}$/.test(document.contentIdentity)) {
       throw checkpointError('CHECKPOINT_INVALID')
     }
-    if (document.format !== CHECKPOINT_FORMAT || document.version !== 91 ||
+    if (document.format !== CHECKPOINT_FORMAT || document.version !== CHECKPOINT_SCHEMA_VERSION ||
         document.rulesVersion !== RULES_VERSION || document.contentIdentity !== this.contentIdentity || typeof document.mapId !== 'string' || !this.maps.has(document.mapId)) {
       throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     }

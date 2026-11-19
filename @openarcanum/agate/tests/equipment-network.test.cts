@@ -9,16 +9,24 @@ const { io } = require('socket.io-client') as typeof import('socket.io-client')
 const { generate, MAP_ID, ARMORY_ID, SWORD_ID, AXE_ID, ARMOR_ID, SHIELD_ID } = require('../../../examples/inventory-workshop/generate.cts')
 const root = path.resolve(__dirname, '../../..')
 let protocol:number,rules:string
+let checkpointSchemaVersion: number
 let make: typeof import('../dist-types/server/authority/AuthorityServer').createAuthorityServer
 before(async () => {
   const { build } = await import('esbuild')
-  const bundle = await build({ stdin: { contents: "export { createAuthorityServer } from './server/authority/AuthorityServer.ts'; export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol'; export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity';",
+  const bundle = await build({ stdin: { contents: `
+    export { CHECKPOINT_SCHEMA_VERSION, createAuthorityServer } from './server/authority/AuthorityServer.ts'
+    export { AUTHORITY_PROTOCOL_VERSION } from './shared/AuthorityProtocol'
+    export { CHECKPOINT_RULES_VERSION } from './server/authority/ContentIdentity'`,
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'equipment-network-tests.ts' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: { '.glsl': 'text' } })
   const compiled = new Module(__filename + '.bundle.cjs', module) as InstanceType<typeof Module> & {_compile(text:string,file:string):void}
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
-  compiled._compile(bundle.outputFiles[0].text, compiled.filename); make = compiled.exports.createAuthorityServer; protocol=compiled.exports.AUTHORITY_PROTOCOL_VERSION; rules=compiled.exports.CHECKPOINT_RULES_VERSION
+  compiled._compile(bundle.outputFiles[0].text, compiled.filename)
+  make = compiled.exports.createAuthorityServer
+  protocol = compiled.exports.AUTHORITY_PROTOCOL_VERSION
+  rules = compiled.exports.CHECKPOINT_RULES_VERSION
+  checkpointSchemaVersion = compiled.exports.CHECKPOINT_SCHEMA_VERSION
 })
 
 async function fixture(t: import('node:test').TestContext) {
@@ -160,7 +168,7 @@ test('equipment checkpoints restore across fresh hosts and reject loadouts contr
   await f.change('combat-mode', { enabled: true })
   assert.equal((await f.command('save')).ok, true)
   const document = JSON.parse(await fs.readFile(context.checkpointPath, 'utf8'))
-  assert.equal(document.version, 78)
+  assert.equal(document.version, checkpointSchemaVersion)
   assert.equal(document.rulesVersion, rules)
   const equipment = f.server.equipment.view(), ownership = f.server.ownership.checkpointStates(), appearance = pose(f.server)
   await f.server.stop()
