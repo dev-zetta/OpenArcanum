@@ -144,13 +144,39 @@ test('the recovered dagger stays equipped and hits after both decay deadlines an
     await command('combat-mode',{enabled:true,expectedRevision:server.revision,scriptEpoch:server.scriptEpoch})
     const combat = (await command('combat')).result
     assert.equal(combat.targets.find((row:{id:string})=>row.id===target.id)?.attackable,true)
-    const attackFields = {targetId:target.id,expectedRevision:server.revision}
-    const stale = await send('attack',{...attackFields,scriptEpoch:retiredEpoch})
+    const combatFields = () => ({expectedRevision:server.revision,scriptEpoch:server.scriptEpoch})
+    const attack = () => command('attack',{...combatFields(),targetId:target.id})
+    const stale = await send('attack',{...combatFields(),targetId:target.id,scriptEpoch:retiredEpoch})
     assert.equal(stale.code,'STALE_SCRIPT_EPOCH',JSON.stringify(stale))
     const vitals = ():import('../src/server/authority/AuthorityResources').AuthorityResourceReading=>api.readAuthorityResourceActor(server.resources,target)
     const before = vitals(), windUp = new Set<number>()
     const attackStatus = () => api.readAuthorityOriginalSourcePcAttackRequest(world,player)
-    await command('attack',{...attackFields,scriptEpoch:server.scriptEpoch})
+    let cancelledFrame:number|undefined
+    if(fresh){
+      await attack()
+      for(let i=0;i<110&&attackStatus().length;i++){
+        await step()
+        const pose = server.pcMotionOwner.sourcePose().attack
+        if(pose?.weapon!==2)continue
+        assert.ok(pose.frame<3,'the cancel command must precede dagger contact')
+        assert.deepEqual(vitals(),before)
+        if(!(await command('combat')).result.canCancel)continue
+        const cancelled = await command('cancel-attack',combatFields())
+        assert.equal(cancelled.result.phase,'idle')
+        cancelledFrame = pose.frame
+        break
+      }
+      assert.notEqual(cancelledFrame,undefined,'the fresh server must expose a cancellable dagger wind-up')
+      // Advance beyond a complete swing to catch a leaked impact callback.
+      for(let i=0;i<8;i++){
+        await step(250)
+        assert.equal(attackStatus().length,0)
+        assert.equal(server.pcMotionOwner.sourcePose().attack,undefined)
+        assert.deepEqual(vitals(),before)
+      }
+      await assertOwned(true)
+    }
+    await attack()
     let contact:ReturnType<typeof vitals>|undefined
     for(let i=0;i<110&&attackStatus().length;i++){
       await step()
@@ -180,7 +206,7 @@ test('the recovered dagger stays equipped and hits after both decay deadlines an
     const output = setting('RECOVERED_EQUIP_OUTPUT'), report = setting('REPORT')
     if(output)fs.copyFileSync(checkpoint,output)
     if(report)fs.writeFileSync(report,JSON.stringify({itemId,fresh,formerDeadline,laterDeadline,
-      clockMs:server.scripts.clockMs,equipped:true,pendingDecay:0,target:target.sourcePath,frame:3,damage,fatigue},null,2)+'\n')
+      clockMs:server.scripts.clockMs,equipped:true,pendingDecay:0,target:target.sourcePath,cancelledFrame,frame:3,damage,fatigue},null,2)+'\n')
   } finally { socket.disconnect();await server.stop() }
 })
 
