@@ -57,6 +57,133 @@ test('the original dagger can be taken, equipped, restored and unequipped', {
   } finally { await server.stop() }
 })
 
+test('the recovered dagger stays equipped and hits after both decay deadlines and reload', {
+  skip: !setting('RECOVERED_EQUIP_INPUT'), timeout: 480000,
+}, async t => {
+  let now = performance.now()
+  t.mock.method(performance,'now',()=>now)
+  const scratchRoot = path.resolve('local-tmp/scratch')
+  fs.mkdirSync(scratchRoot,{recursive:true})
+  const scratch = fs.mkdtempSync(path.join(scratchRoot,'dagger-recovered-equip-'))
+  t.after(()=>fs.rmSync(scratch,{recursive:true,force:true}))
+  const checkpoint = path.join(scratch,'checkpoint.json')
+  fs.copyFileSync(setting('RECOVERED_EQUIP_INPUT')!,checkpoint)
+  const {api,server,session} = await startServer(setting('RECOVERED_EQUIP_DATA')!,checkpoint)
+  const version = api.AUTHORITY_PROTOCOL_VERSION, itemId = setting('WEAPON')!
+  const socket = io(session.url,{auth:{version,token:session.ownerToken},transports:['websocket'],reconnection:false,autoConnect:false})
+  try {
+    let id = 1
+    const join = async () => {
+      socket.connect()
+      const joined = await socket.timeout(20000).emitWithAck('authority:join',{version})
+      assert.equal(joined.role,'owner',joined.message)
+      id = joined.nextCommandId??1
+      return joined.snapshot.scriptEpoch as number
+    }
+    const retiredEpoch = await join()
+    const player = server.player, world = server.sourceSpellWorld
+    const send = (type:string,fields:Record<string,unknown>={}) => socket.timeout(60000).emitWithAck('authority:command',{
+      id:id++,type,actorId:player.id,version,...(server.travel?{mapEpoch:server.mapEpoch}:{}),...fields,
+    })
+    const command = async (type:string,fields:Record<string,unknown>={}) => {
+      const response = await send(type,fields)
+      assert.equal(response.ok,true,response.ok?undefined:JSON.stringify({type,response,checkpointFailure:server.checkpointFailure}))
+      return response
+    }
+    const step = async (elapsed = 15) => {
+      now = Math.max(now,server.scriptTickAt)+elapsed
+      await server.advanceSimulationAsync(now)
+      await new Promise<void>(resolve=>setImmediate(resolve))
+      server.assertHealthyWorld()
+    }
+    const entities:Iterable<import('../src/server/authority/AuthorityTypes').AuthorityEntity> = server.world.entityManager.entities.values()
+    const target = [...entities].find(entity=>entity.sourcePath===setting('ACTOR'))
+    assert.ok(target&&server.hasIndependentNpcMelee(target),'the campaign defender must be independently enrolled')
+    // The two-pile replay drops at world time zero, then redrops one hour later.
+    const formerDeadline = 2*86400000, laterDeadline = formerDeadline+3600000
+    const assertOwned = async (equipped:boolean) => {
+      const item = server.ownership.itemView(itemId)
+      assert.ok(item&&!item.destroyed&&item.projectedInventory)
+      assert.equal(item.entity.base.prototype,6049)
+      assert.equal(item.parent,player.sourcePath)
+      assert.ok(server.scripts.clockMs>laterDeadline)
+      assert.equal(server.scripts.engine.snapshot().scheduled.some((call:import('../src/shared/scripting/ScriptEngine').ScheduledScriptEvent)=>
+        call.event?.kind==='original-item-decay'&&call.event.holderId===itemId),false)
+      const inventory = (await command('inventory')).result
+      assert.equal(inventory.items.filter((row:{id:string})=>row.id===itemId).length,1)
+      assert.equal(inventory.equipment.weapon?.itemId,equipped?itemId:undefined)
+      if(equipped){
+        assert.deepEqual(inventory.equipment.weapon.damage,[1,4])
+        assert.deepEqual(inventory.equipment.weapon.fatigue,[1,2])
+      }
+    }
+    await command('pause')
+    await command('load')
+    await command('resume')
+    const fresh = setting('RECOVERED_EQUIP_FRESH')==='1'
+    if(!fresh){
+      await assertOwned(false)
+      await command('equip',{itemId,slot:'weapon',expectedRevision:server.revision})
+      await assertOwned(true)
+      const destination = [target.base.location.x-1,target.base.location.y]
+      const move = await command('move',{target:destination,runRequested:true})
+      // Only the settled arrival matters here. Let the server finish the
+      // route without publishing every intervening frame to the replay client.
+      socket.disconnect()
+      for(let i=0;i<72&&server.lastCommand?.status==='accepted';i++)await step(250)
+      assert.equal(server.lastCommand?.id,move.id)
+      assert.equal(server.lastCommand.status,'completed',JSON.stringify(server.lastCommand))
+      assert.deepEqual([player.base.location.x,player.base.location.y],destination)
+      await join()
+      await command('pause')
+      await command('save')
+      await command('load')
+      await command('resume')
+    }
+    await assertOwned(true)
+    await command('combat-mode',{enabled:true,expectedRevision:server.revision,scriptEpoch:server.scriptEpoch})
+    const combat = (await command('combat')).result
+    assert.equal(combat.targets.find((row:{id:string})=>row.id===target.id)?.attackable,true)
+    const attackFields = {targetId:target.id,expectedRevision:server.revision}
+    const stale = await send('attack',{...attackFields,scriptEpoch:retiredEpoch})
+    assert.equal(stale.code,'STALE_SCRIPT_EPOCH',JSON.stringify(stale))
+    const vitals = ():import('../src/server/authority/AuthorityResources').AuthorityResourceReading=>api.readAuthorityResourceActor(server.resources,target)
+    const before = vitals(), windUp = new Set<number>()
+    const attackStatus = () => api.readAuthorityOriginalSourcePcAttackRequest(world,player)
+    await command('attack',{...attackFields,scriptEpoch:server.scriptEpoch})
+    let contact:ReturnType<typeof vitals>|undefined
+    for(let i=0;i<110&&attackStatus().length;i++){
+      await step()
+      const pose = server.pcMotionOwner.sourcePose().attack
+      const observed = vitals()
+      if(pose?.weapon===2&&pose.frame<3){
+        assert.deepEqual(observed,before)
+        if(pose.frame===2&&!windUp.has(2)){
+          const tx = server.scripts.engine.prepareDraft((draft:import('../src/shared/scripting/ScriptApi').ScriptTransactionDraft)=>
+            draft.seedOriginalRandom(92),{scriptId:'engine:recovered-dagger-replay',line:0})
+          tx.commit()
+          tx.flushEffects()
+          assert.deepEqual(tx.publicationErrors,[])
+        }
+        windUp.add(pose.frame)
+      }
+      if(!contact&&pose?.weapon===2&&pose.frame===3)contact = observed
+    }
+    assert.equal(attackStatus().length,0)
+    assert.deepEqual([...windUp],[0,1,2])
+    assert.ok(contact,'the native dagger contact frame must run')
+    const damage = before.hitPoints-contact.hitPoints, fatigue = before.fatiguePoints-contact.fatiguePoints
+    assert.deepEqual([damage,fatigue],[2,1])
+    assert.equal(contact.healthSequence,before.healthSequence+1)
+    assert.deepEqual(vitals(),contact)
+    await assertOwned(true)
+    const output = setting('RECOVERED_EQUIP_OUTPUT'), report = setting('REPORT')
+    if(output)fs.copyFileSync(checkpoint,output)
+    if(report)fs.writeFileSync(report,JSON.stringify({itemId,fresh,formerDeadline,laterDeadline,
+      clockMs:server.scripts.clockMs,equipped:true,pendingDecay:0,target:target.sourcePath,frame:3,damage,fatigue},null,2)+'\n')
+  } finally { socket.disconnect();await server.stop() }
+})
+
 for(const [prefix,name] of [
   ['JUNK_PILE_TAKE','the original dagger taken from a junk pile survives its former decay deadline and reload'],
   ['JUNK_PILE_REDROP','the original dagger dropped again survives the old deadline and decays at the new one'],

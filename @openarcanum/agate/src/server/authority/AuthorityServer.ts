@@ -4895,6 +4895,9 @@ export class AuthorityServer {
   #independentMeleeTargets():AuthorityEntity[] {
     return [...this.#sourceNpcBodyMetadata.keys()].filter(actor=>actor.map===this.map&&this.hasIndependentNpcMelee(actor))
   }
+  #usesNativePcCombat():boolean {
+    return Boolean(this.sourceSpellWorld&&(this.#nativeCombatRuntime||this.#independentMeleeTargets().length))
+  }
   stagePcStrikeDodge(world:AuthorityOriginalSpellWorld,target:AuthorityEntity,draft:ScriptTransactionDraft):void {
     if(world!==this.sourceSpellWorld||target.map!==this.map||(!this.#nativeCombatRuntime&&!this.hasIndependentNpcMelee(target)))
       throw Error('Dodge feedback requires an enrolled defender in this world')
@@ -6954,7 +6957,9 @@ export class AuthorityServer {
     const equip = raw.type === 'equip', unequip = raw.type === 'unequip', combatMode = raw.type === 'combat-mode'
     const equipment = equip || unequip || combatMode
     const combat = raw.type === 'combat', attack = raw.type === 'attack', cancelAttack = raw.type === 'cancel-attack', combatAction = attack || cancelAttack
-    const sourceCombatLifetime=!!(this.options.pcMotion&&this.sourceSpellWorld&&(combatMode||combatAction&&this.#nativeCombatRuntime))
+    const sourceCombatAction = combatAction && this.#usesNativePcCombat()
+    const sourceCombatLifetime = sourceCombatAction || Boolean(combatMode && this.options.pcMotion && this.sourceSpellWorld)
+    const sourceEquipment = (equip || unequip) && this.#sourceDaggerEquipment
     const checkpoint = raw.type === 'save' || raw.type === 'load'
     const pause = raw.type === 'pause' || raw.type === 'resume'
     const allowed = ['version', 'id', 'actorId', 'type', ...(this.travel ? ['mapEpoch'] : []), ...(itemUse ? ['itemId', 'targetId', 'expectedRevision', 'scriptEpoch'] : examine ? ['targetId', 'scriptEpoch'] : townmap ? (Object.hasOwn(raw, 'townmapId') ? ['townmapId'] : []) : travel ? ['targetId', 'expectedRevision'] : attack ? ['targetId', 'expectedRevision', ...(sourceCombatLifetime?['scriptEpoch']:[])] : cancelAttack ? ['expectedRevision', ...(sourceCombatLifetime?['scriptEpoch']:[])] : equip ? ['itemId', 'slot', 'expectedRevision'] : unequip ? ['slot', 'expectedRevision'] : combatMode ? ['enabled', 'expectedRevision', ...(sourceCombatLifetime?['scriptEpoch']:[])] : companionOrder ? ['targetId', 'order', 'expectedRevision'] : move ? ['target', ...(Object.hasOwn(raw,'runRequested')?['runRequested']:[])] : drop ? ['itemId', 'expectedRevision', ...(Object.hasOwn(raw, 'quantity') ? ['quantity'] : [])] : pickup ? ['targetId', 'expectedRevision'] : takeAll ? ['targetId', 'expectedRevision'] :
@@ -7003,7 +7008,7 @@ export class AuthorityServer {
     if (this.checkpointBusy) return this.reject(command.id, 'BUSY', 'A checkpoint operation is already in progress')
     try {this.assertHealthyWorld()} catch (error) {return this.reject(command.id, 'WORLD_FAILED', errorMessage(error))}
     if (examine && (command as ExamineCommand).targetId === null) return this.examineObject(command as ExamineCommand)
-    if (this.options.pcMotion && !((itemUse || combatMode || combatAction&&this.#nativeCombatRuntime) && this.sourceSpellWorld) && !move && !use && !inspect && !examine && !talk && !reply && !closeConversation && !closeMerchant &&
+    if (this.options.pcMotion && !((itemUse || combatMode || sourceCombatAction || sourceEquipment) && this.sourceSpellWorld) && !move && !use && !inspect && !examine && !talk && !reply && !closeConversation && !closeMerchant &&
         !buyMerchant && !sellMerchant && !transfer && !groundTransfer && !inventory && !journal && !townmap && !character && !purchase && !companions && !combat && !pause && !checkpoint) {
       if (this.movement) return this.reject(command.id, 'BUSY', 'The actor is already moving')
       return this.reject(command.id, 'UNSUPPORTED_PC_MOTION_ACTION', 'This experimental source movement world supports Walk/Run, Walk interaction approaches, idle object/inventory/dialogue actions and skill advancement, paused idle Save/Load, idle in-range native Salve Use, read-only panes and pause; item approaches and other actions are unavailable')
@@ -8109,7 +8114,7 @@ export class AuthorityServer {
   /** Private intentions include a bounded approach; public CombatAction remains
    * an actual strike. No movement plan grants original campaign combat support. */
   private privateCombatView() {
-    if(this.sourceSpellWorld&&(this.#nativeCombatRuntime||this.#independentMeleeTargets().length)){
+    if(this.#usesNativePcCombat()){
       let result:ReturnType<AuthorityServer['nativePcCombatView']>|undefined
       const tx=this.scripts.engine.prepareDraft(draft=>{result=this.nativePcCombatView(draft)},{scriptId:'engine:pc-combat-view',line:0})
       try{return result!}finally{tx.rollback()}
@@ -8129,7 +8134,7 @@ export class AuthorityServer {
   }
 
   changeCombat(command: CombatCommand) {
-    if(this.sourceSpellWorld&&(this.#nativeCombatRuntime||this.#independentMeleeTargets().length)){const failure=this.nativeCombatLifetimeFailure(command);return failure??this.changeNativePcCombat(command)}
+    if(this.#usesNativePcCombat()){const failure=this.nativeCombatLifetimeFailure(command);return failure??this.changeNativePcCombat(command)}
     if (!this.currentRevision(command.expectedRevision)) return this.reject(command.id, 'STALE_REVISION', 'Refresh combat before issuing another intention')
     if (command.type === 'attack') {
       try {
