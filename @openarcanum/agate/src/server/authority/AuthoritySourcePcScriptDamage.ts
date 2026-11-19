@@ -91,7 +91,7 @@ interface DamageFrame {
   hpWrite:Readonly<{damage:number;before:number}>|null
   lethal:boolean
   veto:Readonly<{damage:number;healthSequence:number}>|null
-  death:Readonly<{world:AuthorityOriginalSpellWorld;native:AuthorityOriginalAttackNative;token:object;killer:string|null;animation:number}>|null
+  death:Readonly<{world:AuthorityOriginalSpellWorld;native:AuthorityOriginalAttackNative|null;token:object;killer:string|null;animation:number;daggerId:string|null}>|null
   deathTailHp:boolean
   result:Readonly<{record:AuthoritySourcePcDeathResult;damage:number;healthSequence:number}>|null
 }
@@ -144,18 +144,18 @@ export default class AuthoritySourcePcScriptDamage {
     apply(ownerAssert,this,[resources,actor,draft]);const frame=this.#damageFrames.at(-1)
     check(frame?.draft===draft&&frame.result?.record===record&&frame.result.damage===damage&&frame.result.healthSequence===healthSequence,'actual completed death kernel result required')
   }
-  deathClaim(world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative,token:object,draft:ScriptTransactionDraft) {
+  deathClaim(world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative|null,token:object,draft:ScriptTransactionDraft) {
     const o=this.#current(draft),frame=this.#damageFrames.at(-1),death=frame?.death
     check(frame?.draft===draft&&death&&death.world===world&&death.native===native&&death.token===token&&frame.lethal&&!frame.result,'actual active Source PC death kernel required')
     const live=()=>{check(this.#damageFrames.at(-1)===frame&&frame.death===death&&this.#activeDraft===draft&&this.#activeDepth>0,'PC death kernel invocation ended');this.#current(draft)}
     return freeze({actor:o.actor,resources:o.resources,killer:death.killer,animation:death.animation,
       trim:()=>{live();check((this.#status(draft)&0x200000)===0,'4D5620 pending effects require their actual trim participant')},
       hook:()=>{live();return this.#dyingHook(draft,death.killer)},flags:()=>{live();return this.#status(draft)},
-      worn:()=>{live();this.#damageWear(draft)},
+      worn:()=>{live();this.#damageWear(draft,death.daggerId)},
       hpTail:()=>{live();check(!frame.deathTailHp,'nonreentrant death HP tail required');frame.deathTailHp=true;try{this.#writeHp(32000,damageState(o.resources,o.actor,draft).healthDamage,draft)}finally{frame.deathTailHp=false}return 32000}})
   }
-  assertDeathWear(resources:AuthorityResources,actor:AuthorityEntity,draft:ScriptTransactionDraft):void {
-    apply(ownerAssert,this,[resources,actor]);this.#damageWear(draft)
+  assertDeathWear(resources:AuthorityResources,actor:AuthorityEntity,draft:ScriptTransactionDraft,daggerId:string|null=null):void {
+    apply(ownerAssert,this,[resources,actor]);this.#damageWear(draft,daggerId)
   }
   #dyingHook(draft:ScriptTransactionDraft,killer:string|null):number {
     const o=this.#current(draft),attached=draft.attachmentBinding(`${o.id}#12`)??draft.attachmentBinding(`${o.sourcePath}#12`)
@@ -230,15 +230,16 @@ export default class AuthoritySourcePcScriptDamage {
       }finally{check(this.#healingFrames.pop()===frame,'healing lifetime changed');this.#activeDepth--;if(this.#activeDepth===0)this.#activeDraft=null}
     })
   }
-  #finishLethal(draft:ScriptTransactionDraft,killer:string|null,effectFlags:number,total:number,hitLocation:number):void {
+  #finishLethal(draft:ScriptTransactionDraft,killer:string|null,effectFlags:number,total:number,hitLocation:number,
+    shield?:Readonly<{world:AuthorityOriginalSpellWorld;daggerId:string|null}>):void {
     const o=this.#current(draft),current=damageState(o.resources,o.actor,draft)
     if(current.life!=='dead')return
     const frame=this.#damageFrames.at(-1)
     check(frame?.draft===draft&&frame.lethal&&!frame.veto,'actual uncompleted lethal damage operation required')
     const animation=selectOriginalDamageDeathAnimation(effectFlags,total,hitLocation),same=(id:string)=>check(id===o.sourcePath,'actual Dying victim required')
-    const runtime=o.deathRuntime?.()
+    const runtime=o.deathRuntime?.()??(shield?{world:shield.world,native:null}:null)
     if(runtime){
-      const token=freeze({});frame.death=freeze({world:runtime.world,native:runtime.native,token,killer,animation})
+      const token=freeze({});frame.death=freeze({world:runtime.world,native:runtime.native,token,killer,animation,daggerId:shield?.daggerId??null})
       const api=require('./AuthorityOriginalSpellWorld')as typeof import('./AuthorityOriginalSpellWorld'),record=api.processAuthorityOriginalPcDeath(runtime.world,runtime.native,this,token,draft),after=damageState(o.resources,o.actor,draft)
       check(after.life==='dead','completed death kernel must retain actual dead HP')
       frame.result=freeze({record,damage:after.healthDamage,healthSequence:after.healthSequence})
@@ -349,10 +350,10 @@ export default class AuthoritySourcePcScriptDamage {
     const o=this.#current(draft)
     check(wearer!==o.actor&&wearer.map===o.map&&wearer.base.type==='Npc'&&i32(amount)&&amount>=3&&amount<=5,
       'actual Electrical Shield impact wearer and damage required')
-    this.#applyScriptDamage(o.id,amount,2,draft,{wearer,daggerId})
+    this.#applyScriptDamage(o.id,amount,2,draft,{world,wearer,daggerId})
   }
   #applyScriptDamage(targetId:string|null,amount:number,type:ScriptDamageType,draft:ScriptTransactionDraft,
-    impact?:Readonly<{wearer:AuthorityEntity;daggerId:string|null}>):void {
+    impact?:Readonly<{world:AuthorityOriginalSpellWorld;wearer:AuthorityEntity;daggerId:string|null}>):void {
     const o=this.#scope;check(o,'damage coordinator ended')
     apply(assertDraft,o.engine,[draft])
     draft.guard(()=>{
@@ -408,7 +409,7 @@ export default class AuthoritySourcePcScriptDamage {
       writeZeroPoison(o.resources,this,o.actor,draft)
       check(wearFingerprint(o.ownership,o.actor,draft)===finalWear,'selected wear changed during the zero Poison setter')
       current=damageState(o.resources,o.actor,draft)
-      this.#finishLethal(draft,impact?.wearer.sourcePath??null,0,total,0)
+      this.#finishLethal(draft,impact?.wearer.sourcePath??null,0,total,0,impact)
       this.#current(draft)
       check(wearFingerprint(o.ownership,o.actor,draft)===finalWear,'selected wear changed during the closing source review')
       } finally {check(this.#damageFrames.pop()===frame,'damage frame lifetime changed');this.#activeDepth--;if(this.#activeDepth===0)this.#activeDraft=null}

@@ -2597,7 +2597,8 @@ export class AuthorityServer {
           this.#validateNativeBloodEvents(scope.image,readScriptFinalizingCorpseDecayEvents(this.scripts.engine,draft),scope.pcCorpse!==null)
           this.#validateNativeNpcDeathEvents(scope.image,readScriptFinalizingCorpseDecayEvents(this.scripts.engine,draft),readScriptFinalizingCombatFocusEvents(this.scripts.engine,draft),scope.npcCorpse!==null)
           if(this.#bloodQueueRestore!==scope)throw new Error('Blood queue restore scope changed')
-        }else if(this.sourceSpellWorld)validateAuthorityOriginalBloodDecayQueue(this.sourceSpellWorld,draft)
+        }else if(this.sourceSpellWorld)validateAuthorityOriginalBloodDecayQueue(this.sourceSpellWorld,draft,
+          this.#fatigueQueueRestorePending&&this.#isStandalonePcDead())
         else if(readScriptFinalizingCorpseDecayEvents(this.scripts.engine,draft).length)throw Error('Type24 requires its actual Source lifecycle owner')
         // Every type26 must join the actual NPC death owner and its exact request.
         if(this.#bloodQueueRestore){ /* Saved queue joins its prepared Resource/Source owners in the same restore. */ }
@@ -3688,6 +3689,10 @@ export class AuthorityServer {
     if(this.#sourceNpcBodyMetadata.size){
       if(!this.#pcCombatFactory||!this.sourceSpellWorld||!this.ai||!this.originalSpellCasting||!this.eyeCandyPool||!this.originalSocial||!this.groundSources)throw Error('Independent NPC body services are unavailable')
       this.#sourceNpcBodyServices=Object.freeze({world:this.sourceSpellWorld,ai:this.ai,casting:this.originalSpellCasting,pool:this.eyeCandyPool,social:this.originalSocial,sources:this.groundSources})
+      if(!this.#nativeCombatRuntime&&this.nativeItemDrops&&this.objectLights&&this.liveReferences&&this.sourceGroundOrder){
+        const token=Object.freeze({});this.#pcCorpseConstructing=token
+        try{this.#pcCorpse=new AuthorityOriginalPcCorpse(this,token)}finally{this.#pcCorpseConstructing=null}
+      }
     }
     for(const asset of this.actorAnimationAssets)if(asset.kind==='source-defender')enrollAuthoritySourceNpcBody(this.sourceSpellWorld!,this,asset.actor,asset.content as import('./OriginalActorArtContent').OriginalNativeNpcArtContent)
     if(this.itemSpellContent?.definition(189)&&this.#expertiseEffects&&this.#sourceAttackFactory&&this.sourceSpellWorld){
@@ -3919,12 +3924,13 @@ export class AuthorityServer {
   }
 
   #pcCorpseServiceValues():AuthorityPcCorpseServices {
-    const runtime=this.#nativeCombatRuntime
-    if(!runtime||this.stopped||this.worldFault)throw Error('Actual active PC corpse runtime required')
+    const runtime=this.#nativeCombatRuntime,world=runtime?.world??this.#pcCombatFactory?.world
+    if(!world||!runtime&&!this.#sourceNpcBodyServices||this.stopped||this.worldFault)throw Error('Actual active PC corpse runtime required')
     const field=(key:string):unknown=>{const d=Object.getOwnPropertyDescriptor(this,key);if(!d||!Object.hasOwn(d,'value'))throw Error('PC corpse services require own DATA');return d.value}
-    if(field('sourceSpellWorld')!==runtime.world||!this.nativeItemDrops||!this.sourceGroundOrder||!this.objectLights||!this.liveReferences)throw Error('Actual complete PC corpse services required')
-    assertAuthorityOriginalSourceAttackNativeMetadata(runtime.world,runtime.native)
-    return Object.freeze({world:runtime.world,native:runtime.native,player:this.player,map:this.map,manager:this.world.entityManager as unknown as Manager,scripts:this.scripts,resources:this.resources,lights:this.objectLights,pool:this.eyeCandyPool!,references:this.liveReferences,ground:this.sourceGroundOrder,drops:this.nativeItemDrops,ownership:this.ownership})
+    if(field('sourceSpellWorld')!==world||!this.nativeItemDrops||!this.sourceGroundOrder||!this.objectLights||!this.liveReferences)throw Error('Actual complete PC corpse services required')
+    if(runtime)assertAuthorityOriginalSourceAttackNativeMetadata(runtime.world,runtime.native)
+    else readAuthorityServerPcCombatOwners(this,world)
+    return Object.freeze({world,native:runtime?.native??null,player:this.player,map:this.map,manager:this.world.entityManager as unknown as Manager,scripts:this.scripts,resources:this.resources,lights:this.objectLights,pool:this.eyeCandyPool!,references:this.liveReferences,ground:this.sourceGroundOrder,drops:this.nativeItemDrops,ownership:this.ownership})
   }
   pcCorpseFactory(token:object):AuthorityPcCorpseServices {
     if(this.#pcCorpseConstructing!==token||this.#pcCorpse)throw Error('Actual PC corpse constructor token required')
@@ -3944,7 +3950,9 @@ export class AuthorityServer {
     return Object.freeze({...pose,death:Object.freeze({...pose.death,destroyed:true as const})})
   }
   pcCorpseOwner(world:AuthorityOriginalSpellWorld):AuthorityOriginalPcCorpse|null {
-    const runtime=this.#nativeCombatRuntime;if(!runtime||runtime.world!==world||this.sourceSpellWorld!==world)throw Error('Actual PC corpse World required');return this.#pcCorpse
+    if(this.sourceSpellWorld!==world)throw Error('Actual PC corpse World required')
+    if(this.#pcCorpse&&this.#pcCorpseServiceValues().world!==world)throw Error('Foreign PC corpse owner')
+    return this.#pcCorpse
   }
   #npcDestructionRoleValues():AuthorityNpcDestructionServices {
     const s=this.#npcDestructionRoles
@@ -3991,7 +3999,7 @@ export class AuthorityServer {
     if(!damage||!this.#nativeNpcDamage||damage.world!==common.world||damage.native!==common.native||damage.resources!==common.resources||damage.actor===this.player||damage.actor===this.#nativeCombatRuntime!.actor||damage.actor.base.type!=='Npc'||this.#sourceAttackTargetInitialMetadata.get(damage.actor)!==damage.metadata)throw Error('Actual declared NPC corpse factory tuple required')
     const items=Object.getOwnPropertyDescriptor(this,'items')
     if(!items||!Object.hasOwn(items,'value')||items.value!==this.items||this.items.ownership!==common.ownership)throw Error('Actual NPC corpse item lifecycle required')
-    return Object.freeze({...common,actor:damage.actor,items:this.items})
+    return Object.freeze({...common,native:damage.native,actor:damage.actor,items:this.items})
   }
   #corpseInteractionValues():CorpseInteractionServices {
     const common=this.#npcCorpseServiceValues()
@@ -7186,8 +7194,8 @@ export class AuthorityServer {
     if(actor.profile==='original-pc64'&&actor.life==='unconscious'&&fatigueWorld&&fatigueWorld===this.sourceSpellWorld&&this.pcMotionOwner&&!this.movement&&!pcHasTravel.call(this.scripts.engine,draft,ACTOR_ID)&&!draft.objectIsOff(ACTOR_ID)){
       (require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).assertAuthorityOriginalPcUnconsciousClock(fatigueWorld,this.pcMotionOwner,runtime?.native??null,draft);return
     }
-    if(actor.profile==='original-pc64'&&actor.life==='dead'&&runtime&&runtime.world===this.sourceSpellWorld&&this.pcMotionOwner&&!this.movement&&!pcHasTravel.call(this.scripts.engine,draft,ACTOR_ID)&&!draft.objectIsOff(ACTOR_ID)){
-      assertAuthorityOriginalPcStationaryDeathClock(this.pcMotionOwner,runtime.world,runtime.native,draft);return
+    if(actor.profile==='original-pc64'&&actor.life==='dead'&&fatigueWorld&&fatigueWorld===this.sourceSpellWorld&&this.pcMotionOwner&&!this.movement&&!pcHasTravel.call(this.scripts.engine,draft,ACTOR_ID)&&!draft.objectIsOff(ACTOR_ID)){
+      assertAuthorityOriginalPcStationaryDeathClock(this.pcMotionOwner,fatigueWorld,runtime?.native??null,draft);return
     }
     this.assertPcWalkDraft(draft)
   }
@@ -9110,10 +9118,17 @@ export class AuthorityServer {
     })
   }
 
-  private pcCheckpointImage() {
+  #isStandalonePcDead():boolean {
+    return !this.#nativeCombatRuntime&&!!this.#pcCombatFactory&&readAuthorityResourceActor(this.resources,this.player).life==='dead'
+  }
+  private pcCheckpointImage(loading=false) {
     if (!this.options.pcMotion) return null
     if (!this.paused || this.movement || !this.sourceSpellWorld)
       throw checkpointError('CHECKPOINT_INVALID', new Error('Source PC checkpoints require paused, centered idle motion'))
+    if(loading&&this.#isStandalonePcDead()){
+      this.sourceSpellWorld.assertStandalonePcDeathRewind()
+      return null
+    }
     return pcWorldCheckpoint.call(this.sourceSpellWorld)
   }
 
@@ -9209,7 +9224,7 @@ export class AuthorityServer {
     const nativeRuntime=this.#nativeCombatRuntime
     if(nativeRuntime)this.#nativeCombatCheckpoint();else{this.projectileBirths?.assertCheckpointable();this.bloodBirths?.assertCheckpointable()}
     this.assertHealthyWorld()
-    if(!nativeRuntime)this.pcCheckpointImage(); this.npcCheckpointImage();this.npcMovementCheckpointImage();this.#npcHealingCheckpointImage()
+    if(!nativeRuntime)this.pcCheckpointImage(true); this.npcCheckpointImage();this.npcMovementCheckpointImage();this.#npcHealingCheckpointImage()
     if (record(document) && document.format === CHECKPOINT_FORMAT && integer(document.version) && document.version >= 1 && document.version < 82) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     if (!exactKeys(document, ['format', 'version', 'rulesVersion', 'mapId', 'contentIdentity', 'savedAt', 'actor', 'originalSchematics', 'originalExpertiseEffects', 'originalWrittenStarts', 'originalNpcDestruction', 'originalPcCorpse', 'originalNpcCorpse', 'doors', 'ownership', 'currency', 'ammunition', 'originalStartup', 'originalGenerators', 'originalItems', 'originalContainers', 'groundOrder', 'sourceGroundOrder', 'originalTileScripts', 'originalSectorScripts', 'objectTerrain', 'objectReferences', 'objectLights', 'ownedSpellLights', 'originalOverlayWords', 'originalPcMotion', 'originalNpcMotion', 'originalNpcRun', 'originalNpcMovement', 'originalNpcAgenda', 'originalNpcHealing', 'originalNpcExperience', 'originalActorAnimation', 'originalAnimationScheduler', 'originalNativeCombat', 'originalActorMetadata', 'townmaps', 'originalCalendar', 'originalCampaign', 'originalItemDecay', 'originalObjectLocks', 'originalSpellRuns', 'originalSpellCasting', 'quests', 'character', 'equipment', 'combat', 'resources', 'scripts', 'ai', 'originalSocial']) ||
         typeof document.savedAt !== 'string' || !Number.isFinite(Date.parse(document.savedAt)) ||
@@ -10042,7 +10057,7 @@ export class AuthorityServer {
     while(this.#cooperativeFrame.busy)await this.#cooperativeFrame.whenIdle()
     if(this.stopped)return this.reject(command.id,'SERVER_STOPPED','The local server has stopped')
     if (this.options.pcMotion || this.options.npcMotion || this.#npcHealingQueue) {
-      try { if(this.#nativeCombatRuntime)this.#nativeCombatCheckpoint();else this.pcCheckpointImage(); this.npcCheckpointImage();this.npcMovementCheckpointImage();this.#npcHealingCheckpointImage() }
+      try { if(this.#nativeCombatRuntime)this.#nativeCombatCheckpoint();else this.pcCheckpointImage(command.type==='load'); this.npcCheckpointImage();this.npcMovementCheckpointImage();this.#npcHealingCheckpointImage() }
       catch { return this.reject(command.id, 'BUSY', 'Pause with the player standing still before saving or loading; pending game operations must finish first') }
     }
     this.assertHealthyWorld()

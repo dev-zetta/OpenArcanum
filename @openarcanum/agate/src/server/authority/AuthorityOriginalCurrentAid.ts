@@ -922,7 +922,7 @@ export default class AuthorityOriginalCurrentAid {
         if(this.#destroyed())return false
         const binding=Object.freeze({world:new WeakRef(world),actor:new WeakRef(o.player),cell:claim.cell}),work=this.#pcWork(draft,null,null,null,null,null,null,null,binding)
         check(work.after.word===claim.beforeWord,'PC strike word prefix changed')
-        this.#reviewPcWord(claim.afterWord,undefined,undefined,undefined,binding)
+        this.#reviewPcWord(claim.afterWord,undefined,undefined,undefined,claim.operation==='cleanup'?undefined:binding)
         work.after=Object.freeze({word:claim.afterWord,revision:work.before.revision+1,...(claim.operation==='cleanup'?{}:{strike:binding})})
         if(claim.operation!=='advance')invalidateWord.call(o.pcCurrentAid!.lights,o.player,draft)
         this.#reviewPcWork(work,'preparing')

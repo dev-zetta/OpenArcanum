@@ -9,9 +9,9 @@ type FeedbackEvent = {type:string;text?:string;targetId?:string;revision:number;
 
 const mapId = 'Arcanum1-024-fixed'
 const setting = (name: string) => process.env['OPENARCANUM_INDEPENDENT_DAGGER_'+name]
-const startServer = async (data: string) => {
+const startServer = async (data: string,checkpointPath?:string) => {
   const api = require(path.resolve(setting('API')!))
-  const server = api.createAuthorityServer({dataPath:path.resolve(data),mapId,port:0,tickMs:1000,allowPause:true,
+  const server = api.createAuthorityServer({dataPath:path.resolve(data),mapId,port:0,tickMs:1000,allowPause:true,checkpointPath,
     soundDirectory:path.resolve('local-data/sound-schemes-v2'),pcMotion:{profile:'selected-source-pc16086-private-walk-v1'}})
   const session = await server.start()
   clearInterval(server.timer)
@@ -358,4 +358,123 @@ test('campaign Electrical Shield armor retaliates once at the independent dagger
     {seed:37,damage:[2,1],retaliation:3,rngAtContact:186096244},
     {seed:37,damage:[2,1],vetoRetaliation:true,rngAtContact:186096244},
   ],{armor:{id:armorId,armorClass:30,magicArmorClass:0,resistance:0,scriptedDamage:12,impactSpell:87}})
+})
+
+for(const veto of [false,true])test(veto?'lethal campaign Electrical Shield honors the standalone Dying veto':
+  'lethal campaign Electrical Shield retires the standalone strike and leaves a corpse', {
+  skip: !setting(veto?'LETHAL_ARMOR_VETO_DATA':'LETHAL_ARMOR_DATA'), timeout: 270000,
+}, async t => {
+  let now=performance.now()
+  t.mock.method(performance,'now',()=>now)
+  const scratch=path.resolve('local-tmp/scratch')
+  fs.mkdirSync(scratch,{recursive:true})
+  const rehearsal=fs.mkdtempSync(path.join(scratch,'lethal-shield-checkpoint-'))
+  t.after(()=>fs.rmSync(rehearsal,{recursive:true,force:true}))
+  const {api,server}=await startServer(setting(veto?'LETHAL_ARMOR_VETO_DATA':'LETHAL_ARMOR_DATA')!,path.join(rehearsal,'checkpoint.json'))
+  try {
+    const {player,sourceSpellWorld:world}=server,engine=server.scripts.engine
+    const actorId=setting('ACTOR')!,itemId=setting('WEAPON')!,containerId=setting('CONTAINER')!
+    const armorId=setting('ARMOR')!
+    const target=[...server.world.entityManager.entities.values()].find((entity:any)=>entity.sourcePath===actorId) as any
+    assert.ok(target)
+    const armor=server.ownership.itemView(armorId)
+    assert.equal(armor?.parent,target.sourcePath)
+    assert.equal(armor.invLocation,1006)
+    assert.equal(armor.entity.base.prototype,8215)
+    const playerVitals=()=>api.readAuthorityResourceActor(server.resources,player)
+    const targetVitals=()=>api.readAuthorityResourceActor(server.resources,target)
+    const strike=()=>api.readAuthorityOriginalSourcePcAttackRequest(world,player)
+    const stance=()=>api.readAuthorityOriginalPcCombatMode(world,player)
+    const setup=engine.prepare({scriptId:'owned:shield-replay-injure-player',entryLine:0,attachmentPoint:1,triggererId:null,attacheeId:null,extraId:null,playerId:player.id})
+    setup.commit()
+    setup.flushEffects()
+    assert.deepEqual(setup.publicationErrors,[])
+    assert.equal(playerVitals().hitPoints,2)
+    const crate=server.containers.states.get(containerId).entity
+    assert.equal(server.ownership.take(crate,itemId).code,undefined)
+    const command=(id:number,type:string)=>({id,type,version:api.AUTHORITY_PROTOCOL_VERSION,slot:'weapon',itemId,targetId:target.id,expectedRevision:server.revision,scriptEpoch:server.scriptEpoch})
+    assert.equal(server.changeEquipment(command(1,'equip')).ok,true)
+    assert.equal(server.changeEquipment({...command(2,'combat-mode'),enabled:true}).ok,true)
+    assert.equal(server.buySkill({...command(51,'buy-skill'),skillId:'melee'}).ok,true)
+    if(veto){
+      const guard=engine.prepareDraft((draft:import('../src/shared/scripting/ScriptApi').ScriptTransactionDraft)=>draft.setSharedFlag('owned',0,1),
+        {scriptId:'engine:lethal-shield-dying-veto-replay',line:0})
+      guard.commit()
+      guard.flushEffects()
+      assert.deepEqual(guard.publicationErrors,[])
+    }
+    const before=targetVitals()
+    await server.setPausedAsync({id:52,type:'pause'})
+    const saved=await server.checkpoint({id:56,type:'save'})
+    assert.equal(saved.ok,true,JSON.stringify(server.checkpointFailure))
+    await server.setPausedAsync({id:53,type:'resume'})
+    assert.equal(server.changeCombat(command(3,'attack')).ok,true)
+    const frames=new Set<number>()
+    let seeded=false
+    const finished=()=>veto?playerVitals().life==='dead'&&strike().length===0:server.pcMotionOwner.sourcePose().death?.corpse
+    for(let step=0;step<165&&!finished();step++){
+      now=Math.max(now,server.scriptTickAt)+25
+      await server.advanceSimulationAsync(now)
+      await new Promise<void>(resolve=>setImmediate(resolve))
+      server.assertHealthyWorld()
+      const pose=server.pcMotionOwner.sourcePose()
+      if(pose.attack?.weapon===2&&pose.attack.frame===2&&!seeded){
+        const seed=engine.prepareDraft((draft:import('../src/shared/scripting/ScriptApi').ScriptTransactionDraft)=>draft.seedOriginalRandom(37),
+          {scriptId:'engine:lethal-shield-replay',line:0})
+        seed.commit()
+        seed.flushEffects()
+        assert.deepEqual(seed.publicationErrors,[])
+        seeded=true
+        assert.equal(playerVitals().hitPoints,2)
+      }
+      if(pose.death)frames.add(pose.death.frame)
+    }
+    assert.ok(seeded)
+    assert.equal(playerVitals().life,'dead')
+    assert.equal(strike().length,0)
+    assert.equal(stance()?.enabled,veto)
+    assert.equal(targetVitals().hitPoints,before.hitPoints-2)
+    assert.equal(targetVitals().fatiguePoints,before.fatiguePoints-1)
+    const death=server.pcMotionOwner.sourcePose().death
+    const decay=engine.snapshot().scheduled.filter((row:import('../src/shared/scripting/ScriptEngine').ScheduledScriptEvent)=>
+      row.event?.kind==='original-corpse-decay'&&row.event.holderId===player.id)
+    if(veto){
+      assert.equal(playerVitals().hitPoints,-1)
+      assert.equal(death,undefined)
+      assert.equal(frames.size,0)
+      assert.equal(decay.length,0)
+    }else{
+      assert.equal(death?.animation,'FallDown')
+      assert.equal(death?.corpse,true)
+      assert.ok(frames.size>1,'original death clip must advance')
+      assert.equal(decay.length,1)
+      assert.equal(decay[0]?.event.nativeType,24)
+    }
+    assert.equal(player.base.flags.has('Flat'),!veto)
+    assert.equal(player.base.flags.has('NoBlock'),!veto)
+    assert.equal(engine.binding('16086.json#12')?.counters[0],1)
+    assert.equal(engine.binding('16086.json#23')?.counters[0],1)
+    const healthAfter=playerVitals().hitPoints,targetAfter=targetVitals()
+    await server.setPausedAsync({id:54,type:'pause'})
+    const loaded=await server.checkpoint({id:57,type:'load'})
+    assert.equal(loaded.ok,true,JSON.stringify(server.checkpointFailure))
+    assert.equal(playerVitals().hitPoints,2)
+    assert.deepEqual(targetVitals(),before)
+    assert.equal(stance()?.enabled,true)
+    assert.equal(player.base.flags.has('Flat'),false)
+    assert.equal(player.base.flags.has('NoBlock'),false)
+    assert.equal(server.pcMotionOwner.sourcePose().death,undefined)
+    assert.equal(engine.binding('16086.json#12')?.counters[0],0)
+    assert.equal(engine.binding('16086.json#23')?.counters[0],0)
+    assert.equal(engine.snapshot().scheduled.some((row:import('../src/shared/scripting/ScriptEngine').ScheduledScriptEvent)=>
+      row.event?.kind==='original-corpse-decay'&&row.event.holderId===player.id),false)
+    await server.setPausedAsync({id:55,type:'resume'})
+    now=Math.max(now,server.scriptTickAt)+25
+    await server.advanceSimulationAsync(now)
+    server.assertHealthyWorld()
+    const report=setting('REPORT')
+    if(report)fs.writeFileSync(report,JSON.stringify({actorId,itemId,armorId,veto,pausedCheckpointRestoredAfterDeath:true,healthAfter,
+      targetHealthDamage:before.hitPoints-targetAfter.hitPoints,targetFatigueDamage:before.fatiguePoints-targetAfter.fatiguePoints,
+      animation:death?.animation??null,frames:[...frames],corpse:!!death?.corpse,decay,activeStrikes:strike().length},null,2)+'\n')
+  } finally { await server.stop() }
 })

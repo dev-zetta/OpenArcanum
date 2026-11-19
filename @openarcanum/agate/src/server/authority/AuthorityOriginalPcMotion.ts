@@ -1233,9 +1233,15 @@ export default class AuthorityOriginalPcMotion {
   }
   /** A dead stationary PC still participates in the common clock. This is a
    * physical/read-only check, deliberately separate from conscious movement. */
-  assertStationaryDeathClock(world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative,draft:ScriptTransactionDraft):void {
-    const o=this.#scope(),api=require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld'),actual=api.readAuthorityOriginalAttackPlanningOwners(world,native)
-    check(actual.pcMotion===this&&actual.currentAid===o.currentAid&&actual.pcInputs===o.inputs,'actual Native stationary death clock pairing required')
+  assertStationaryDeathClock(world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative|null,draft:ScriptTransactionDraft):void {
+    const o=this.#scope(),api=require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')
+    if(native){
+      const actual=api.readAuthorityOriginalAttackPlanningOwners(world,native)
+      check(actual.pcMotion===this&&actual.currentAid===o.currentAid&&actual.pcInputs===o.inputs,'actual Native stationary death clock pairing required')
+    }else{
+      const actual=api.readAuthorityOriginalPcCombatInputOwners(world)
+      check(actual.motion===this&&actual.currentAid===o.currentAid&&actual.inputs===o.inputs,'actual standalone stationary death clock pairing required')
+    }
     assertDraft.call(o.scripts.engine,draft);readAuthorityResourceOriginalPcDeath(o.resources,o.player,draft)
     check(!this.#pending&&!this.#transitioning&&!this.#registration&&!this.#registrationReservation&&!this.#registrationTransitioning&&!this.#restore&&!this.#restoreReservation&&!this.#restoreTransitioning,'stationary death clock cannot consume independent motion work')
     this.#baseLive();this.#idle(this.#state);this.#at(this.#state)
@@ -1395,8 +1401,8 @@ export default class AuthorityOriginalPcMotion {
         beforeUnconscious=!!nativeWorld&&fatigue.hasAuthorityResourceOriginalPcUnconscious(o.resources,o.player),
         afterUnconscious=!!nativeWorld&&fatigue.hasAuthorityResourceOriginalPcUnconscious(o.resources,o.player,undefined,reading.preparedResources)
       if(beforeDead)readAuthorityResourceOriginalPcDeath(o.resources,o.player)
-      check(resources.profile==='original-pc64'&&(afterDead?resources.life==='dead':afterUnconscious?!!nativeWorld&&resources.life==='unconscious':resources.life==='conscious'&&(!this.#runEnabled||resources.fatiguePoints>0))&&(!beforeDead||nativeWorld),
-        'idle restore requires admitted Source Resources and actual Native death provenance')
+      check(resources.profile==='original-pc64'&&(afterDead?resources.life==='dead':afterUnconscious?!!nativeWorld&&resources.life==='unconscious':resources.life==='conscious'&&(!this.#runEnabled||resources.fatiguePoints>0))&&(!beforeDead||nativeWorld||stationary),
+        'idle restore requires admitted Source Resources and actual death provenance')
       const selected=readAuthorityRuntimeReferenceCandidateMember(reading.allocations,o.references,o.manager,reading.registry,o.player,'before')
       check(selected?.actor===o.player&&selected.row.active,'idle restore requires active genuine candidate allocation')
       const active=saved.profile==='selected-source-pc16086-native-checkpoint-v1'?saved:null
@@ -1538,7 +1544,7 @@ export function assertAuthorityOriginalPcCombatStandPose(owner:AuthorityOriginal
 export function hasAuthorityOriginalPcMotionDraft(owner:AuthorityOriginalPcMotion,draft:ScriptTransactionDraft):boolean {return sourceMotionHasDraft.call(owner,draft)}
 const sourceActionMotionMoveBegin=AuthorityOriginalPcMotion.prototype.stageSourceActionMoveBegin
 const stationaryDeathClock=AuthorityOriginalPcMotion.prototype.assertStationaryDeathClock
-export function assertAuthorityOriginalPcStationaryDeathClock(owner:AuthorityOriginalPcMotion,world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative,draft:ScriptTransactionDraft):void {Reflect.apply(stationaryDeathClock,owner,[world,native,draft])}
+export function assertAuthorityOriginalPcStationaryDeathClock(owner:AuthorityOriginalPcMotion,world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative|null,draft:ScriptTransactionDraft):void {Reflect.apply(stationaryDeathClock,owner,[world,native,draft])}
 export function stageAuthorityOriginalPcActionMoveBegin(owner:AuthorityOriginalPcMotion,world:AuthorityOriginalSpellWorld,token:AuthorityOriginalPcActionMotionStep,draft:ScriptTransactionDraft):0|1 {
   return Reflect.apply(sourceActionMotionMoveBegin,owner,[world,token,draft])
 }

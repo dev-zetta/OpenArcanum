@@ -131,8 +131,17 @@ The Electrical Shield replay equips the same archer with the installed armor
 prototype in a private fixture. It checks a miss, a landed dagger strike, the
 player's TakingDamage veto, direct script damage with no attacker, and checkpoint
 restoration of the player and archer. The production branch covers independent
-melee with the controlled player as attacker. Lethal retaliation needs the
-standalone player's complete death handling.
+melee with the controlled player as attacker.
+
+The lethal replay starts the player at 2 HP. The dagger hits on its original
+action frame and the shield kills the player in the same transaction. The archer
+is passed to Dying as the killer. On the default path, the player's strike
+retires, combat mode ends, FallDown plays, and the corpse becomes nonblocking
+and gets a one-day game-time decay event. When Dying vetoes the default action,
+the strike still retires and the player stays at lethal HP with no death
+animation or decay event. Once the outcome settles, loading the paused
+pre-fight checkpoint restores both actors and clears the corpse state and timer.
+Standalone death uses muted audio and omits the decorative blood effect.
 
 The opt-in `authority-independent-npc-melee-runtime.test.cts` exercises the
 public attack command, rejects an undeclared target and checks committed

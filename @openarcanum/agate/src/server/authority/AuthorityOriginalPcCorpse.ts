@@ -29,7 +29,7 @@ import type {AuthorityItemSpatialOperation} from './AuthorityItemSpatialOperatio
 import type {PreparedAuthoritySpatialMoves} from './AuthoritySpatialOperations'
 
 export interface AuthorityPcCorpseServices {
-  readonly world:AuthorityOriginalSpellWorld;readonly native:AuthorityOriginalAttackNative
+  readonly world:AuthorityOriginalSpellWorld;readonly native:AuthorityOriginalAttackNative|null
   readonly player:AuthorityEntity;readonly map:AuthorityMap;readonly manager:Manager
   readonly scripts:AuthorityScripts;readonly resources:AuthorityResources
   readonly lights:AuthorityObjectLights;readonly pool:AuthorityEyeCandyPool;readonly references:AuthorityRuntimeReferences

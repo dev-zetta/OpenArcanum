@@ -14,6 +14,10 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-19
 
+- Completed lethal Electrical Shield retaliation in standalone combat. A
+  lethal hit retires the player's strike and runs the original Dying hook,
+  death animation and corpse handling.
+
 - Enabled Electrical Shield on independently enrolled campaign NPCs. Small
   Mystic Leather Armour strikes back at the melee attacker on a landed hit.
 
