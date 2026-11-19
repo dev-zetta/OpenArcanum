@@ -14,6 +14,10 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-19
 
+- Enabled native decay for the original starting clothing after a corpse drop.
+  Verified dagger decay inside a junk pile and after a singleton redrop, including
+  saving and reloading the destroyed dagger state.
+
 - Fixed cleanup of a standalone player corpse with the original dagger equipped.
   The cleanup clears the weapon slot and drops the dagger through the native
   inventory path. Checkpoints preserve the dropped dagger after corpse and blood decay.

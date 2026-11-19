@@ -151,6 +151,11 @@ verified dagger's equipment slot and places the original item in the world
 through the native drop and junk-pile path. The drop starts the dagger's own
 item decay timer. The equipped replay advances through corpse and blood decay
 and loads the expired state with the dropped dagger in a fresh server.
+Starting clothing can decay in the same pile. If the dagger becomes the last
+item, native pile cleanup drops it on the ground and restarts its item timer.
+The decay replay also fires the dagger's timer ahead of the other contents to
+verify removal from a still-active pile. Saving and loading after the dagger
+decays preserves its removal.
 
 The opt-in `authority-independent-npc-melee-runtime.test.cts` exercises the
 public attack command, rejects an undeclared target and checks committed

@@ -661,3 +661,117 @@ test('a fresh standalone server restores the saved death, blood and pending anim
       destroyed:player.base.flags.has('Destroyed'),pendingBloodDecay:blood().some((pool:{decays:readonly unknown[]})=>pool.decays.length!==0),droppedDagger},null,2)+'\n')
   }finally{await server.stop()}
 })
+
+test('the dropped original dagger decays and remains gone after loading', {
+  skip: !setting('DECAY_CHECKPOINT_INPUT'),timeout:270000,
+}, async t=>{
+  const now=performance.now()
+  t.mock.method(performance,'now',()=>now)
+  const scratchRoot=path.resolve('local-tmp/scratch')
+  fs.mkdirSync(scratchRoot,{recursive:true})
+  const scratch=fs.mkdtempSync(path.join(scratchRoot,'dagger-decay-'))
+  t.after(()=>fs.rmSync(scratch,{recursive:true,force:true}))
+  const checkpoint=path.join(scratch,'checkpoint.json')
+  fs.copyFileSync(setting('DECAY_CHECKPOINT_INPUT')!,checkpoint)
+  const input=JSON.parse(fs.readFileSync(checkpoint,'utf8')),itemId=setting('WEAPON')!
+  const {api,server}=await startServer(setting('DECAY_CHECKPOINT_DATA')!,checkpoint)
+  try{
+    const {player,ownership}=server
+    const item=()=>ownership.itemView(itemId)
+    const events=()=>server.scripts.engine.snapshot().scheduled.filter((call:import('../src/shared/scripting/ScriptEngine').ScheduledScriptEvent)=>
+      call.event?.kind==='original-item-decay'&&call.event.holderId===itemId)
+    const assertGone=()=>{
+      const current=item()
+      assert.ok(current?.destroyed,'the dagger must have a retained destruction record')
+      assert.equal(current.entity.base.flags.has('Destroyed'),true)
+      assert.equal(current.parent,null)
+      assert.equal(current.projectedInventory,false)
+      assert.equal(ownership.groundItems().some((row:{id:string})=>row.id===itemId),false)
+      const owned=[...ownership.owners.values()] as {component:{inventory:readonly {id:string}[]}}[]
+      assert.equal(owned.some(row=>row.component.inventory.some(entry=>entry.id===itemId)),false)
+      const snapshot=server.getSnapshot()
+      assert.equal(snapshot.groundItems.some((row:{id:string})=>row.id===itemId),false)
+      assert.equal(snapshot.nativeItems.objects.some((row:{id:string;state:string})=>row.id===itemId&&row.state==='visible'),false)
+      assert.equal(server.equipment.view().weapon,undefined)
+      assert.equal(events().length,0)
+      assert.equal(api.readAuthorityResourceActor(server.resources,player).life,'dead')
+      server.assertHealthyWorld()
+    }
+    await server.setPausedAsync({id:1,type:'pause'})
+    const load=async (id:number)=>{
+      const result=await server.checkpoint({id,type:'load'})
+      assert.equal(result.ok,true,JSON.stringify(server.checkpointFailure))
+    }
+    await load(2)
+    const before=input.ownership.destroyed.find((row:{id:string})=>row.id===itemId)
+    const deadlines:number[]=[]
+    if(before){
+      assertGone()
+      const restored=server.createCheckpoint().ownership
+      assert.deepEqual(restored.destroyed.find((row:{id:string})=>row.id===itemId),before)
+      assert.deepEqual(restored.nativeOwners,input.ownership.nativeOwners)
+    }else{
+      const dropped=item(),pile=ownership.inventoryOwnerView(dropped?.parent)
+      assert.equal(dropped?.destroyed,false)
+      assert.equal(dropped.entity.base.prototype,6049)
+      assert.equal(pile.entity.base.prototype,3043)
+      assert.ok(pile.entries.some((row:{id:string})=>row.id===itemId))
+      const pileId=pile.entity.sourcePath
+      const remainsInPile=()=>ownership.inventoryOwnerRecord(pileId)?.component.inventory.some((row:{id:string})=>row.id===itemId)??false
+      const daggerFirst=setting('DECAY_FIRST')==='1'
+      if(daggerFirst){
+        const deadline=events()[0]?.dueMs as number
+        // Use the native scheduler to stagger this dagger one millisecond
+        // ahead of its siblings, so its own callback removes it from the pile.
+        const tx=server.scripts.engine.prepareDraft((draft:import('../src/shared/scripting/ScriptApi').ScriptTransactionDraft)=>{
+          const delay=deadline-draft.gameClockMs()-1
+          assert.ok(delay>0)
+          assert.ok(server.itemDecay.schedule(itemId,delay,draft))
+        },{scriptId:'engine:replay-dagger-first-decay',line:0})
+        tx.commit()
+        tx.flushEffects()
+        assert.deepEqual(tx.publicationErrors,[])
+        assert.equal(events()[0]?.dueMs,deadline-1)
+      }
+      const advanceUntil=async (deadline:number)=>{
+        assert.ok(deadline>server.scripts.clockMs)
+        while(server.scripts.clockMs<deadline)await server.passGameTimeAsync(Math.min(86400000,deadline-server.scripts.clockMs))
+      }
+      await server.setPausedAsync({id:3,type:'resume'})
+      // Decay of a sibling can dissolve a two-item pile and redrop its last
+      // item, giving that survivor a new native item deadline.
+      for(let attempt=0;attempt<2&&!item()?.destroyed;attempt++){
+        const timers=events()
+        assert.equal(timers.length,1)
+        assert.equal(timers[0].event.nativeType,25)
+        const deadline=timers[0].dueMs as number
+        deadlines.push(deadline)
+        await advanceUntil(deadline-1)
+        assert.equal(item()?.destroyed,false)
+        if(attempt===0)assert.equal(remainsInPile(),true)
+        await advanceUntil(deadline)
+        assert.equal(remainsInPile(),false)
+        if(!item()?.destroyed){
+          assert.equal(item()?.parent,null)
+          assert.ok(ownership.groundItems().some((row:{id:string})=>row.id===itemId))
+        }
+      }
+      assertGone()
+      if(daggerFirst){
+        assert.equal(deadlines.length,1)
+        const survivors=pile.entries.filter((row:{id:string})=>row.id!==itemId).map((row:{id:string})=>row.id)
+        assert.ok(survivors.length>=2)
+        assert.deepEqual(ownership.inventoryOwnerView(pileId).entries.map((row:{id:string})=>row.id),survivors)
+      }
+      await server.setPausedAsync({id:4,type:'pause'})
+      const saved=await server.checkpoint({id:5,type:'save'})
+      assert.equal(saved.ok,true,JSON.stringify(server.checkpointFailure))
+      const output=setting('DECAY_CHECKPOINT_OUTPUT')
+      if(output)fs.copyFileSync(checkpoint,output)
+      await load(6)
+      assertGone()
+    }
+    const report=setting('REPORT')
+    if(report)fs.writeFileSync(report,JSON.stringify({itemId,deadlines,destroyed:true,fresh:!!before,clockMs:server.scripts.clockMs},null,2)+'\n')
+  }finally{await server.stop()}
+})

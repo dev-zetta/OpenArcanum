@@ -2097,6 +2097,7 @@ export class AuthorityServer {
     }
     this.items = new AuthorityItemLifecycle({ ownership: this.ownership, transactions:this.itemTransactions, maintainRemovedContainer: (id, draft, invocation) =>
       this.maintainRemovedJunkPile(id, draft, invocation), reviewItem: entity => reviewWine?.(entity) === true || this.gold?.reviewGold(entity) === true || this.ammunition?.reviewAmmo(entity) === true || this.#npcHealingBackend?.reviewKnownKit(entity) === true || this.#npcHealingGrid?.reviewedNativeKit(entity) === true || this.potionInventory?.reviewNativeItem(entity) === true ||
+      entity.sourcePath === starterMarker?.clothingId && this.merchantInventoryHost?.reviewNativeItem(entity) === true ||
       // Fixed Key metadata grants insertion, not Destroy2/ground lifecycle.
       daggerSources.get(entity)?.() !== undefined || !!this.itemBirths && (this.itemBirths.reviewItem(entity) ||
         ['Food', 'Generic', 'Written'].includes(entity.base.type) && this.merchantInventoryHost?.reviewNativeItem(entity) === true),
