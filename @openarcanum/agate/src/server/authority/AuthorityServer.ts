@@ -8211,7 +8211,7 @@ export class AuthorityServer {
     return {supported:true as const,backend:'source-native' as const,actorId:ACTOR_ID,actor:{id:ACTOR_ID,...vitals(status.actor)},
       phase:this.movement?'busy' as const:status.phase,busy:!!this.movement||status.phase!=='idle',canCancel:!this.movement&&status.canCancel,
       outcome:status.actor.life==='conscious'?'ongoing' as const:'defeat' as const,
-      targets:statuses.map(status=>({id:status.targetEntity.id,label:this.sourceCombatTargetLabel(status.targetEntity),
+      targets:statuses.map(status=>({id:status.targetEntity.sourcePath,label:this.sourceCombatTargetLabel(status.targetEntity),
         attackable:!this.movement&&status.canAttack,...(status.reason?{reason:status.reason}:this.movement?{reason:'Finish moving before attacking.'}:{}),vitals:vitals(status.target)}))}
   }
   private changeNativePcCombat(command:CombatCommand) {
@@ -8221,11 +8221,14 @@ export class AuthorityServer {
       const world=this.sourceSpellWorld!,api=require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')
       tx=this.scripts.engine.prepareDraft(draft=>{
         const targets=this.#nativeCombatRuntime?null:this.#independentMeleeTargets()
-        const selected=targets&&(command.type==='attack'?targets.find(actor=>actor.id===command.targetId):targets[0])
+        const targetId=command.type==='attack'?command.targetId:null
+        const selected=targets&&(targetId===null?targets[0]:
+          targets.find(actor=>actor.sourcePath===targetId)??targets.find(actor=>actor.id===targetId))
         if(targets&&!selected){refusal={code:'ATTACK_UNAVAILABLE',message:'Choose an available opponent'};return}
         const status=api.readAuthorityOriginalPcCombatIntention(world,this.player,draft,true,selected??undefined)
         if(command.type==='attack'){
-          if(this.movement||command.targetId!==status.targetEntity.id||!status.canAttack){refusal={code:'ATTACK_UNAVAILABLE',message:status.reason??'Choose an available opponent'};return}
+          const target=status.targetEntity
+          if(this.movement||(targetId!==target.sourcePath&&targetId!==target.id)||!status.canAttack){refusal={code:'ATTACK_UNAVAILABLE',message:status.reason??'Choose an available opponent'};return}
           if(api.requestAuthorityOriginalSourcePcAttack(world,this.player,status.targetEntity,-1,draft)!==1){refusal={code:'ATTACK_UNAVAILABLE',message:'Your attack could not be started'};return}
         }else{
           if(this.movement||!status.canCancel){refusal={code:'CANNOT_CANCEL_ATTACK',message:'The current action cannot be cancelled'};return}

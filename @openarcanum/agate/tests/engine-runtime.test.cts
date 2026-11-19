@@ -1577,7 +1577,8 @@ test('replicated Portal animation renders each authoritative intermediate frame 
 })
 
 test('native door clicks submit a stable object id while Tile and Facade clicks remain movement', async () => {
-  const { client, door } = doorReplica()
+  const { client, door, snapshot } = doorReplica({ initialize: false })
+  client.authorityState = snapshot()
   const uses = [], moves = []
   client.useTarget = async id => uses.push(id)
   client.movePlayerTo = async location => moves.push(location)

@@ -41,7 +41,7 @@ test('a player melee release wounds the independently enrolled NPC it targeted',
     assert.deepEqual(tx.publicationErrors,[])
     const view=server.inspectCombat(command(1,'combat'))
     assert.equal(view.result.targets.length,1)
-    assert.equal(view.result.targets[0].id,target.id)
+    assert.equal(view.result.targets[0].id,target.sourcePath)
     assert.equal(view.result.targets[0].attackable,true)
     const foreign=server.changeCombat({...command(2,'attack'),targetId:'foreign-npc'})
     assert.equal(foreign.ok,false)

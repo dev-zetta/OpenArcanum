@@ -4798,6 +4798,24 @@ export default class ClientEngine extends ClientNetwork {
 
   }
 
+  private async clickAuthorityTarget(targetId: string): Promise<void> {
+    let combat = this.combatState
+    if (combat?.supported && combat.backend === 'source-native' && combat.targets.some(target => target.id === targetId) &&
+        (combat.status !== 'ready' || !isCurrentRevision(this.authorityState, combat.revision))) {
+      combat = await this.refreshCombat()
+      if (combat?.status !== 'ready' || !isCurrentRevision(this.authorityState, combat.revision)) return
+    }
+    const view = combat
+    if (view?.supported && view.targets.some(target => target.id === targetId && (view.backend !== 'source-native' || target.attackable))) {
+      await this.attackTarget(targetId)
+      return
+    }
+    const target = this.getInteractionTarget(targetId)
+    if (target?.kind === 'ground') await this.pickupGroundItem(targetId)
+    else if (target?.kind === 'conversation') await this.beginConversation(targetId)
+    else if (target) await this.useTarget(targetId)
+  }
+
   /**
    *
    * @param gameObject
@@ -4806,22 +4824,13 @@ export default class ClientEngine extends ClientNetwork {
     if (!gameObject) return
     if (isRecord(gameObject.data) && gameObject.data.scriptOff === true) return
     if (this.options.standaloneMode === true) {
-      const sourcePath = isRecord(gameObject.data) && typeof gameObject.data.sourcePath === 'string' ? gameObject.data.sourcePath : undefined
-      if (this.authority && sourcePath && this.combatState?.supported && this.combatState.targets.some(target => target.id === sourcePath)) {
-        this.attackTarget(sourcePath).catch(() => {})
-        return
-      }
       if (isRecord(gameObject.data) && ['Tile', 'Facade'].includes(gameObject.data.type as string)) {
         this.movePlayerTo(gameObject.data.location as Location | number[]).catch(error => {
           this.events.emit('Player:MovementRejected', errorMessage(error))
           console.warn(errorMessage(error))
         })
-      } else if (this.authority && isRecord(gameObject.data) && typeof gameObject.data.sourcePath === 'string' &&
-          this.getInteractionTarget(gameObject.data.sourcePath)) {
-        const targetId = gameObject.data.sourcePath
-        if (this.getInteractionTarget(targetId)?.kind === 'ground') this.pickupGroundItem(targetId).catch(() => {})
-        else if (this.getInteractionTarget(targetId)?.kind === 'conversation') this.beginConversation(targetId).catch(() => {})
-        else this.useTarget(targetId).catch(() => {})
+      } else if (this.authority && isRecord(gameObject.data) && typeof gameObject.data.sourcePath === 'string') {
+        this.clickAuthorityTarget(gameObject.data.sourcePath).catch(() => {})
       }
       return
     }

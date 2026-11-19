@@ -48,6 +48,41 @@ test('original combat refresh follows authoritative revisions without an owned c
   session.observe(undefined,client.authorityState);await new Promise(resolve=>setTimeout(resolve,100))
   assert.equal(reads,1);assert.equal(client.combatState.revision,4);assert.equal(client.combatState.backend,'source-native');session.dispose()
 })
+test('original NPC clicks use current attack admission for conversation and combat',async()=>{
+  const {client,session}=fixture()
+  try {
+    client.options={standaloneMode:true}
+    client.authorityState.combat=undefined
+    client.getInteractionTarget=(id:string)=>id===npcId?{kind:'conversation'}:undefined
+    const actions:string[]=[]
+    client.attackTarget=async(id:string)=>{actions.push(`attack ${id}`)}
+    client.beginConversation=async(id:string)=>{actions.push(`talk ${id}`)}
+    const capability = (attackable:boolean) => {
+      const current=nativeView()
+      current.targets[0].attackable=attackable
+      return current
+    }
+    for(const stale of [false,true])for(const attackable of [false,true]){
+      const current=capability(attackable)
+      client.combatState={...(stale?capability(!attackable):current),status:'ready',revision:stale?3:4,message:'Ready'}
+      let reads=0
+      client.authority.combat=async()=>{reads++;return{status:'completed',revision:4,result:current}}
+      client.onObjectClick({data:{type:'Npc',sourcePath:npcId}})
+      await tick()
+      assert.deepEqual(actions.splice(0),[`${attackable?'attack':'talk'} ${npcId}`])
+      assert.equal(reads,Number(stale))
+    }
+    const previousWorld=deferred()
+    client.authorityState.scriptEpoch=1
+    client.combatState={...capability(false),status:'ready',revision:3,message:'Ready'}
+    client.authority.combat=()=>previousWorld.promise
+    client.onObjectClick({data:{type:'Npc',sourcePath:npcId}})
+    client.authorityState.scriptEpoch=2
+    previousWorld.resolve({status:'completed',revision:4,result:capability(true)})
+    await tick()
+    assert.deepEqual(actions,[],'a click cannot cross a checkpoint reload')
+  } finally {session.dispose()}
+})
 test('original busy phases gate other gameplay while cancellation remains an independent capability',()=>{
   const {client,session}=fixture();client.authorityState.combat=undefined;client.combatState={...nativeView(),phase:'attacking',busy:true,canCancel:true,status:'ready',revision:4,message:'Attacking'}
   assert.throws(()=>client.assertAuthorityCommandReady(),{code:'BUSY'});assert.doesNotThrow(()=>client.assertAuthorityCommandReady({allowCombatAction:true}));session.dispose()

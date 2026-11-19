@@ -143,17 +143,18 @@ test('the recovered dagger stays equipped and hits after both decay deadlines an
     await assertOwned(true)
     await command('combat-mode',{enabled:true,expectedRevision:server.revision,scriptEpoch:server.scriptEpoch})
     const combat = (await command('combat')).result
-    assert.equal(combat.targets.find((row:{id:string})=>row.id===target.id)?.attackable,true)
+    assert.equal(combat.targets.find((row:{id:string})=>row.id===target.sourcePath)?.attackable,true)
     const combatFields = () => ({expectedRevision:server.revision,scriptEpoch:server.scriptEpoch})
-    const attack = () => command('attack',{...combatFields(),targetId:target.id})
-    const stale = await send('attack',{...combatFields(),targetId:target.id,scriptEpoch:retiredEpoch})
+    const attack = () => command('attack',{...combatFields(),targetId:target.sourcePath})
+    const stale = await send('attack',{...combatFields(),targetId:target.sourcePath,scriptEpoch:retiredEpoch})
     assert.equal(stale.code,'STALE_SCRIPT_EPOCH',JSON.stringify(stale))
     const vitals = ():import('../src/server/authority/AuthorityResources').AuthorityResourceReading=>api.readAuthorityResourceActor(server.resources,target)
     const before = vitals(), windUp = new Set<number>()
     const attackStatus = () => api.readAuthorityOriginalSourcePcAttackRequest(world,player)
     let cancelledFrame:number|undefined
     if(fresh){
-      await attack()
+      // Existing authority callers can still submit the server runtime ID.
+      await command('attack',{...combatFields(),targetId:target.id})
       for(let i=0;i<110&&attackStatus().length;i++){
         await step()
         const pose = server.pcMotionOwner.sourcePose().attack
@@ -518,7 +519,7 @@ async function replayDaggerStrikes(t:import('node:test').TestContext,data:string
     const observerFeedback: FeedbackEvent[] = []
     let dodgeMessage: string|undefined
     if (checkRoster) {
-      const targetLabel = server.inspectCombat(command(50,'combat')).result.targets.find((row:{id:string})=>row.id===target.id).label
+      const targetLabel = server.inspectCombat(command(50,'combat')).result.targets.find((row:{id:string})=>row.id===target.sourcePath).label
       if (setting('DODGE_LABEL')) assert.equal(targetLabel,setting('DODGE_LABEL'))
       dodgeMessage = `${targetLabel} dodged your attack.`
       const join = async (token:string,role:'owner'|'observer') => {
