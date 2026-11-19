@@ -1,6 +1,6 @@
 import {resolveOriginalActorCrowding} from '../combat/OriginalActorCrowding'
 import {peekAuthorityOriginalSourcePcFatigueAid} from './AuthorityOriginalCurrentAid'
-import {readMundaneSourceDefenderArmor,withAuthoritySourceDefenderInputs,type AuthoritySourceDefenderReadScope} from './AuthoritySourceDefenderInputs'
+import {readSourceDefenderArmor,withAuthoritySourceDefenderInputs,type AuthoritySourceDefenderReadScope} from './AuthoritySourceDefenderInputs'
 import {readOriginalSourcePcTurns,assertOriginalSourcePcTurnsScheduler,type OriginalSourcePcTurnCheckpoint} from './OriginalSourcePcTurnCheckpoint'
 import type {OriginalDirection} from '../../shared/ai/OriginalLocomotion'
 import type AuthorityOriginalFollowerAi from './AuthorityOriginalFollowerAi'
@@ -4897,14 +4897,15 @@ export default class AuthorityOriginalSpellWorld {
 
     const defender=this.#pcStrikeInvocation?.targetRead
     check(defender?.actor()===target,'Independent melee requires the selected NPC input owner')
-    const worn=readMundaneSourceDefenderArmor(defender)
+    const worn=readSourceDefenderArmor(defender)
     if(!worn)return 1
     const armor=readAuthorityResourceSourceNpcArmorClass(o.resources,target,draft)
     const defense=originalCritterArmorClass({
       guard:fn=>draft.guard(fn),baseArmorClass:()=>armor.base,
       worn:slot=>worn.find(item=>item.slot===slot)?.id??null,objectType:()=>7,
       armorAdjustment:id=>worn.find(item=>item.id===id)!.armorClass,
-      armorMagicAdjustment:id=>worn.find(item=>item.id===id)!.magicArmorClass,
+      // The defender reader applied the wearer's aptitude to each armor item.
+      armorMagicAdjustment:id=>worn.find(item=>item.id===id)!.adjustedMagicArmorClass,
       adjustedMagicValue:(_id,value)=>value,
       foldArmorEffects:value=>foldOriginalResourceEffects(value,10,armor.effects),
       effectiveArmorAdjustment:()=>originalNpcArmorClassStat(armor),

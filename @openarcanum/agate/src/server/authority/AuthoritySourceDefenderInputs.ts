@@ -8,7 +8,10 @@ import type {AuthorityServer} from './AuthorityServer'
 import type AuthorityOriginalSpellWorld from './AuthorityOriginalSpellWorld'
 import type {AuthorityEntity,ItemEntity} from './AuthorityTypes'
 import type {OriginalArmorResistanceContribution} from '../../shared/character/OriginalCritterDamage'
-import {readAuthorityResourceActor,type AuthorityResourceReading} from './AuthorityResources'
+import {originalItemAdjustedMagicValue} from '../combat/OriginalArmorClass'
+import {evaluateOriginalSourceAptitude} from '../combat/OriginalSourceAptitude'
+import {readAuthorityResourceActor,readAuthorityResourceSourceAptitudeTerms,type AuthorityResourceReading} from './AuthorityResources'
+import {captureOriginalRouteTerrainCatalog,readOriginalRouteTerrainAptitudeAdjustment} from './OriginalItemBirthTerrain'
 import {readOriginalSourceActorState} from './OriginalSpellActorState'
 import {peekAuthorityOriginalRegisteredCurrentAid} from './AuthorityOriginalCurrentAid'
 import AuthorityRuntimeReferences from './AuthorityRuntimeReferences'
@@ -26,34 +29,40 @@ export interface AuthoritySourceDefenderReadScope {
  location(entity:AuthorityEntity):Readonly<{low:number;high:number}>
  resources():AuthorityResourceReading
  targetWorn(slot:number):ItemEntity|null
+ aptitude():number
  controlledPcFlags():number
 }
 
-interface MundaneDefenderArmor {
+interface SourceDefenderArmor {
  readonly id:string
  readonly slot:number
  readonly armorClass:number
- readonly magicArmorClass:number
+ readonly adjustedMagicArmorClass:number
  readonly resistance:OriginalArmorResistanceContribution
 }
 
-/** Ordinary worn armor can supply its numeric protection without an aptitude
- * query or an on-hit item spell. Use the genuine first item in each slot. */
-export function readMundaneSourceDefenderArmor(read:AuthoritySourceDefenderReadScope):readonly MundaneDefenderArmor[]|null {
- const armor:MundaneDefenderArmor[]=[]
+/** Read numeric protection from the first item in each worn slot. Worn
+ * item-spell dispatch remains the responsibility of the impact owner. */
+export function readSourceDefenderArmor(read:AuthoritySourceDefenderReadScope):readonly SourceDefenderArmor[]|null {
+ const armor:SourceDefenderArmor[]=[]
  for(let slot=1000;slot<=1008;slot++){
   const item=read.targetWorn(slot)
   if(!item||read.intField(item,0x14f)!==7)continue
   const complexity=read.intField(item,0x60),firstSpell=read.intField(item,0x64),secondSpell=read.intField(item,0x65)
-  if(complexity!==0||firstSpell!==10000||secondSpell!==10000)return null
-  armor.push(Object.freeze({id:item.sourcePath,slot,armorClass:read.intField(item,0x98),magicArmorClass:read.intField(item,0x99),
-   resistance:Object.freeze({adjustment:read.intArrayField(item,0x9a,0),magicAdjustment:read.intArrayField(item,0x9b,0)})}))
+  if(firstSpell!==10000||secondSpell!==10000)return null
+  let aptitude:number|undefined
+  const adjustment={complexity:()=>complexity,wearerType:()=>16,aptitude:()=>aptitude??=read.aptitude()}
+  const armorClass=read.intField(item,0x98),magicArmorClass=read.intField(item,0x99)
+  const normalResistance=read.intArrayField(item,0x9a,0),magicResistance=read.intArrayField(item,0x9b,0)
+  armor.push(Object.freeze({id:item.sourcePath,slot,armorClass,
+   adjustedMagicArmorClass:originalItemAdjustedMagicValue(adjustment,magicArmorClass),
+   resistance:Object.freeze({adjustment:normalResistance,magicAdjustment:originalItemAdjustedMagicValue(adjustment,magicResistance)})}))
  }
  return Object.freeze(armor)
 }
 function readPorts(implementation:AuthoritySourceDefenderReadScope|null):Readonly<{scope:AuthoritySourceDefenderReadScope;revoke():void}> {
  const current=()=>{check(implementation,'read scope expired');return implementation}
- const scope:AuthoritySourceDefenderReadScope=Object.freeze({actor:()=>current().actor(),intField:(entity:AuthorityEntity,id:number)=>current().intField(entity,id),intArrayField:(entity:AuthorityEntity,id:number,index:number)=>current().intArrayField(entity,id,index),location:(entity:AuthorityEntity)=>current().location(entity),resources:()=>current().resources(),targetWorn:(slot:number)=>current().targetWorn(slot),controlledPcFlags:()=>current().controlledPcFlags()})
+ const scope:AuthoritySourceDefenderReadScope=Object.freeze({actor:()=>current().actor(),intField:(entity:AuthorityEntity,id:number)=>current().intField(entity,id),intArrayField:(entity:AuthorityEntity,id:number,index:number)=>current().intArrayField(entity,id,index),location:(entity:AuthorityEntity)=>current().location(entity),resources:()=>current().resources(),targetWorn:(slot:number)=>current().targetWorn(slot),aptitude:()=>current().aptitude(),controlledPcFlags:()=>current().controlledPcFlags()})
  return Object.freeze({scope,revoke:()=>{implementation=null}})
 }
 type Routes=Pick<typeof import('./AuthorityOriginalSpellWorld'),'readAuthorityOriginalSourceDefenderInputBindings'|'readAuthorityOriginalSourceDefenderExperience'|'readAuthorityOriginalSourceDefenderScreenOffset'|'readAuthorityOriginalSourceActorWords'>
@@ -102,7 +111,7 @@ export function withAuthoritySourceDefenderInputs<T>(world:AuthorityOriginalSpel
  return draft.guard(()=>{
   const raw=createAuthorityRawPlanningData(),leases:EntityAllocationLease[]=[],referencePins:{entity:AuthorityEntity;handle:NonNullable<ReturnType<AuthorityRuntimeReferences['handleFor']>>}[]=[],field=(o:unknown,k:PropertyKey)=>readAuthorityRawPlanningField(raw,o,k)
   let open=true
-  const bindingKeys=['sources','manager','map','player','scripts','resources','references','ownership','social','actor','metadata','catalog','currentAid','motion']as const
+  const bindingKeys=['sources','manager','map','player','scripts','resources','references','ownership','social','actor','metadata','catalog','currentAid','motion','terrain']as const
   const live=()=>{
    check(open,'read scope expired');assertAuthorityRawPlanningData(raw)
    for(const lease of leases)check(lease.isCurrent(),'selected allocation expired')
@@ -166,6 +175,13 @@ export function withAuthoritySourceDefenderInputs<T>(world:AuthorityOriginalSpel
    intArrayField:(entity,id,index)=>{const record=source(entity),definition=originalObjectFieldDefinition(record.typeId,id);check(definition?.storage==='a4','field is absent or not a signed32 array');return sparse(field(record.fields,definition.name),index,raw)},
    location:entity=>{check(entity===actor,'actual selected defender location required');return state().location},resources:resource,
    targetWorn:slot=>{live();check(Number.isInteger(slot)&&slot>=1000&&slot<=1008,'native worn slot1000..1008 required');const held=provider(()=>readInventoryNativePlanningHeld(b.ownership,raw,actor,draft)),item=held.items.find(row=>row.invLocation===slot)?.entity??null;if(item)source(item);return item},
+   aptitude:()=>provider(()=>{
+    const terrainSource=b.terrain,mapId=b.map.id
+    check(terrainSource&&mapId,'worn armor aptitude requires captured sector terrain')
+    const terrain=captureOriginalRouteTerrainCatalog(terrainSource)
+    const {low,high}=state().location,terms=readAuthorityResourceSourceAptitudeTerms(b.resources,actor,draft)
+    return evaluateOriginalSourceAptitude(terms,()=>readOriginalRouteTerrainAptitudeAdjustment(terrain,mapId,[high,low]))
+   }),
    controlledPcFlags:()=>{live();provider(()=>readAuthorityResourceActor(b.resources,b.player,draft));return readAuthorityRawPlanningFlags(raw,field(field(b.player,'pc'),'flags'),pcFlags)|0}}
   const lease=readPorts(implementation)
   let failed=false,error:unknown,result:T|undefined

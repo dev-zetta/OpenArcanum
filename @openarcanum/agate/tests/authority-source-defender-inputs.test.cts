@@ -20,6 +20,26 @@ test('defender bindings establish the genuine Server before supplied actor or dr
  for(const server of [{},Object.create(api.AuthorityServer.prototype),trap])assert.throws(()=>api.readAuthorityServerSourceDefenderInputBindings(server,trap,trap,trap))
  assert.equal(reads,0)
 })
+
+test('the worn armor reader scales magic armor class and normal resistance with the defender aptitude',()=>{
+ const plain={sourcePath:'mundane-armor',complexity:0}
+ const enchanted={sourcePath:'enchanted-armor',complexity:60}
+ const technological={sourcePath:'technological-armor',complexity:-20}
+ const slots=new Map([[1000,plain],[1006,enchanted],[1007,technological]])
+ let aptitudeReads=0
+ const read={
+  targetWorn:(slot:number)=>slots.get(slot)??null,
+  intField:(item:typeof plain,field:number)=>({0x14f:7,0x60:item.complexity,0x64:10000,0x65:10000,0x98:7,0x99:31})[field],
+  intArrayField:(_item:typeof plain,field:number,channel:number)=>{assert.equal(channel,0);return field===0x9a?5:12},
+  aptitude:()=>{aptitudeReads++;return 0},
+ }
+ assert.deepEqual(api.readSourceDefenderArmor(read),[
+  {id:plain.sourcePath,slot:1000,armorClass:7,adjustedMagicArmorClass:31,resistance:{adjustment:5,magicAdjustment:12}},
+  {id:enchanted.sourcePath,slot:1006,armorClass:7,adjustedMagicArmorClass:15,resistance:{adjustment:5,magicAdjustment:6}},
+  {id:technological.sourcePath,slot:1007,armorClass:7,adjustedMagicArmorClass:16,resistance:{adjustment:5,magicAdjustment:6}},
+ ])
+ assert.equal(aptitudeReads,2)
+})
 test('defender dispatch retains defining methods across prototype shadows',()=>{
  let calls=0;const world=Object.create(api.World.prototype),server=Object.create(api.AuthorityServer.prototype)
  const methods=['sourceDefenderInputBindings','sourceDefenderExperience','sourceDefenderScreenOffset'],saved=methods.map(name=>api.World.prototype[name]),serverRead=api.AuthorityServer.prototype.sourceDefenderInputBindings

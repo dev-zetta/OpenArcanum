@@ -4999,7 +4999,8 @@ export class AuthorityServer {
       npcPlanningCheck(motionOffset,'selected defender Motion offset unavailable')
     }
     return npcPlanningFreeze({sources:this.groundSources,manager,map:this.map,player:this.player,scripts:this.scripts,resources:this.resources,
-      references:this.liveReferences,ownership:this.ownership,social:this.originalSocial,actor:target,metadata:metadata as OriginalNpcEquipmentContent,motion,motionOffset})
+      references:this.liveReferences,ownership:this.ownership,social:this.originalSocial,actor:target,metadata:metadata as OriginalNpcEquipmentContent,motion,motionOffset,
+      terrain:this.itemBirthTerrains})
   }
   /** Absence in the genuine startup declaration is optional. A present but
    * invalid/replaced Source record must still fail the strict reader. */

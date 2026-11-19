@@ -64,8 +64,17 @@ interface ReplayStrike {
   dodge?: true
 }
 
+interface ReplayArmor {
+  id:string
+  armorClass:number
+  magicArmorClass:number
+  resistance:number
+  scriptedDamage:number
+  scaled?:{aptitude:number;armorClass:number}
+}
+
 async function replayDaggerStrikes(t:import('node:test').TestContext,data:string,strikes:readonly ReplayStrike[],
-  {checkRoster=false,armorId}: {checkRoster?:boolean;armorId?:string}={}) {
+  {checkRoster=false,armor}: {checkRoster?:boolean;armor?:ReplayArmor}={}) {
   let now = performance.now()
   t.mock.method(performance,'now',()=>now)
   const {api,server,session} = await startServer(data)
@@ -113,21 +122,35 @@ async function replayDaggerStrikes(t:import('node:test').TestContext,data:string
     const bodyAid = () => world.readActorAnimationBody(target).currentAid as number
     const attackStatus = () => api.readAuthorityOriginalSourcePcAttackRequest(world,player)
     const engine = server.scripts.engine
-    const assertArmor = (id: string) => {
-      const item=server.ownership.itemView(id)
+    const assertArmor = (expected: ReplayArmor) => {
+      const item=server.ownership.itemView(expected.id)
       assert.equal(item?.parent,target.sourcePath)
       assert.equal(item.invLocation,1006)
       assert.equal(item.entity.base.type,'Armor')
-      assert.equal(item.entity.armor.armorClassAdjustment,7)
-      assert.equal(item.entity.armor.resistanceAdjustment.damage,12)
+      assert.equal(item.entity.armor.armorClassAdjustment,expected.armorClass)
+      assert.equal(item.entity.armor.magicArmorClassAdjustment,expected.magicArmorClass)
+      assert.equal(item.entity.armor.resistanceAdjustment.damage,expected.resistance)
     }
-    if(armorId){
-      assertArmor(armorId)
+    if(armor){
+      assertArmor(armor)
       const purchase=server.buySkill({...command(51,'buy-skill'),skillId:'melee'})
       assert.equal(purchase.ok,true)
       const inspect=engine.prepareDraft((draft:import('../src/shared/scripting/ScriptApi').ScriptTransactionDraft)=>
         assert.equal(world.sourcePcUnarmedAttackParameters(player,draft).melee.chance,45),
         {scriptId:'engine:independent-npc-armor-replay',line:0})
+      inspect.rollback()
+    }
+    let protection:ReplayArmor['scaled']
+    if(armor?.scaled){
+      const expected=armor.scaled
+      const inspect=engine.prepareDraft((draft:import('../src/shared/scripting/ScriptApi').ScriptTransactionDraft)=>{
+        api.withAuthoritySourceDefenderInputs(world,server,target,draft,(read:import('../src/server/authority/AuthoritySourceDefenderInputs').AuthoritySourceDefenderReadScope)=>{
+          const worn=api.readSourceDefenderArmor(read).find((item:{id:string})=>item.id===armor.id)
+          assert.ok(worn)
+          protection={aptitude:read.aptitude(),armorClass:worn.adjustedMagicArmorClass}
+          assert.deepEqual(protection,expected)
+        })
+      },{scriptId:'engine:independent-npc-armor-replay',line:0})
       inspect.rollback()
     }
     const results = []
@@ -216,7 +239,7 @@ async function replayDaggerStrikes(t:import('node:test').TestContext,data:string
       assert.deepEqual(observerFeedback,[])
     }
     let mitigation: {armorId:string;before:ReturnType<typeof vitals>;after:ReturnType<typeof vitals>}|undefined
-    if(armorId){
+    if(armor){
       const before=vitals(),prepare=()=>engine.prepare({scriptId:'owned:npc-armor-impact',entryLine:0,
         attachmentPoint:1,triggererId:target.sourcePath,attacheeId:null,extraId:null,playerId:player.id})
       const pending=prepare()
@@ -229,18 +252,18 @@ async function replayDaggerStrikes(t:import('node:test').TestContext,data:string
       applied.flushEffects()
       assert.deepEqual(applied.publicationErrors,[])
       const after=vitals()
-      assert.equal(before.hitPoints-after.hitPoints,11)
-      assert.equal(before.fatiguePoints-after.fatiguePoints,11)
+      assert.equal(before.hitPoints-after.hitPoints,armor.scriptedDamage)
+      assert.equal(before.fatiguePoints-after.fatiguePoints,armor.scriptedDamage)
       assert.equal(bodyAid()>>>6&31,23)
       await server.setPausedAsync({id:201,type:'pause'})
       server.applyCheckpoint(server.validateCheckpoint(server.createCheckpoint()))
       assert.deepEqual(vitals(),after)
-      assertArmor(armorId)
+      assertArmor(armor)
       server.assertHealthyWorld()
-      mitigation={armorId,before,after}
+      mitigation={armorId:armor.id,before,after}
     }
     const report = setting('REPORT')
-    if (report) fs.writeFileSync(report,JSON.stringify({actorId,itemId,strikes:results,restored:checkRoster||!!mitigation,feedback,observerFeedback,mitigation},null,2)+'\n')
+    if (report) fs.writeFileSync(report,JSON.stringify({actorId,itemId,strikes:results,restored:checkRoster||!!mitigation,feedback,observerFeedback,mitigation,protection},null,2)+'\n')
   } finally {
     for (const socket of sockets) socket.close()
     await server.stop()
@@ -268,5 +291,18 @@ test('worn campaign armor affects independent dagger accuracy and both damage ch
     // At Melee 45 the armor class penalty turns 45 into a miss before Dodge.
     {seed:98,damage:[0,0],rngAtContact:1177027673},
     {seed:92,damage:[2,1]},
-  ],{armorId})
+  ],{armor:{id:armorId,armorClass:7,magicArmorClass:0,resistance:12,scriptedDamage:11}})
+})
+
+test('original enchanted armor scales the protection against the independent dagger strike', {
+  skip: !setting('MAGIC_ARMOR_DATA'), timeout: 270000,
+}, async t => {
+  const armorId=setting('ARMOR')
+  assert.ok(armorId,'original worn enchanted armor ID required')
+  await replayDaggerStrikes(t,setting('MAGIC_ARMOR_DATA')!,[
+    // 40 would hit with the ordinary bonus alone. 36 would miss with the
+    // complete unscaled bonus, and hits with the wearer's scaled protection.
+    {seed:1812,damage:[0,0],rngAtContact:4030023523},
+    {seed:37,damage:[2,1]},
+  ],{armor:{id:armorId,armorClass:19,magicArmorClass:31,resistance:5,scriptedDamage:12,scaled:{aptitude:0,armorClass:15}}})
 })

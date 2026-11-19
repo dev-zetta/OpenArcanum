@@ -13,7 +13,7 @@ import type OriginalCalendar from './OriginalCalendar'
 import type {OriginalGroundSources} from './OriginalGroundSources'
 import InventoryOwnership from './InventoryOwnership'
 import {readOriginalSourceActorState} from './OriginalSpellActorState'
-import {readMundaneSourceDefenderArmor,withAuthoritySourceDefenderInputs} from './AuthoritySourceDefenderInputs'
+import {readSourceDefenderArmor,withAuthoritySourceDefenderInputs} from './AuthoritySourceDefenderInputs'
 import {runOriginalTakingDamageHook} from './OriginalTakingDamage'
 import {assertOriginalNpcEquipmentContent,type OriginalNpcEquipmentContent} from './OriginalNpcEquipmentContent'
 import {bindAuthorityResourceOriginalNpcFatigueCoordinator,readAuthorityResourceActor,readAuthorityResourceOriginalNpcFatigueState,
@@ -121,10 +121,10 @@ export default class AuthoritySourceNpcResources {
     if(source)return
     check(false,'body impact on a follower requires its party owner')
    }
-   const armor=hasWornArmor?withAuthoritySourceDefenderInputs(o.world,o.server,o.actor,draft,readMundaneSourceDefenderArmor):[]
+   const armor=hasWornArmor?withAuthoritySourceDefenderInputs(o.world,o.server,o.actor,draft,readSourceDefenderArmor):[]
    if(!armor){
     if(source)return
-    check(false,'enchanted or spell-casting armor needs its original impact owner')
+    check(false,'spell-casting armor needs its original impact owner')
    }
    const terms=readAuthorityResourceSourceNpcResistanceSource(o.resources,o.actor,0,draft)
    const resistance=effectiveOriginalDamageResistance({resistanceType:0,base:terms.base,armor:armor.map(item=>item.resistance),effects:terms.effects})

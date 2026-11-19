@@ -100,14 +100,15 @@ normal and fatigue damage through the shared weapon damage range helper.
 Both channels pass through one TakingDamage hook and the same transaction
 as the hit reaction and recovery events.
 
-The independent release supports conscious non-followers with ordinary worn
-armor. The first item in each original worn slot contributes its source values
-if it is armor. Normal resistance reduces health damage. Three-quarters of
-that resistance applies to fatigue damage, with native integer rounding.
-Armor that depends on magical aptitude or casts on hit still requires its own
-impact handling. Impacts that would cause death or unconsciousness leave both
-damage channels unapplied. Other weapons, critical effects and dodge
-counterattacks require further work.
+The independent release supports conscious non-followers with worn armor.
+The first item in each original worn slot contributes its source values if
+it is armor. The engine adjusts numerical magic and technological bonuses
+using the NPC's current aptitude, including the adjustment in its loaded
+sector. Normal resistance reduces health damage. Three-quarters of that
+resistance applies to fatigue damage, with native integer rounding.
+Armor that casts on hit still requires its own impact handling. Impacts that
+would cause death or unconsciousness leave both damage channels unapplied.
+Other weapons, critical effects and dodge counterattacks require further work.
 
 The armored dagger replay enrolls an original archer with its existing body
 armor. The armor contributes 7 armor class and 12 normal resistance. A
@@ -115,6 +116,11 @@ borderline dagger roll misses before Dodge, and a second roll lands at frame 3.
 An owned script then applies 12 points to each damage channel. The archer loses
 11 health and 11 fatigue after native rounding. The replay checks applied
 rollback, retained armor and checkpoint restoration.
+
+The enchanted armor replay puts another original campaign item on the archer
+in a private fixture. At aptitude 0, the item's +31 magic armor class contributes
++15 alongside its ordinary +19. Two seeded dagger rolls bracket the resulting
+accuracy threshold.
 
 The opt-in `authority-independent-npc-melee-runtime.test.cts` exercises the
 public attack command, rejects an undeclared target and checks committed

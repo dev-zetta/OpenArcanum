@@ -14,6 +14,9 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-19
 
+- Scaled the magic and technological armor bonuses of independent NPCs using
+  the wearer's current aptitude and the original sector adjustment.
+
 - Applied equipped mundane armor to independent campaign NPCs. Armor class
   can turn a melee strike into a miss, and armor resistance applies to landed
   melee and scripted health and fatigue damage.
