@@ -484,6 +484,7 @@ export type OriginalPcMotionWorldCheckpoint = {
 export interface AuthorityOriginalSpellWorldRestoreContext {
   readonly npcExperienceSnapshot?:unknown
   readonly pcCorpse?:{readonly owner:AuthorityOriginalPcCorpse;readonly restore:PreparedAuthoritySpatialMoves}
+  readonly standaloneBloodRestore?:AuthorityBloodBirthRestore
   readonly npcCorpse?:{readonly owner:AuthorityOriginalNpcCorpse;readonly restore:PreparedAuthoritySpatialMoves}
   readonly npcDestruction?:{readonly owner:AuthorityOriginalNpcDestruction;readonly restore:PreparedAuthoritySpatialMoves}
   readonly resources:PreparedAuthorityResources
@@ -7466,7 +7467,7 @@ export default class AuthorityOriginalSpellWorld {
             return operation==='begin'?beginOriginalDeathAnimation(host,f.actorId):updateOriginalDeathAnimation(host,f.actorId)
           }
           if(operation==='effects')return applyOriginalDeathEffects({guard:fn=>draft.guard(fn),...assertions,location:id=>{same(id);return location()},terrainBlocked:terrain,applyBloodEffect:id=>{
-            same(id);field(0xfd);if(!this.#sourceAttack||this.#pcDeathPolicy.forceNormalDeath!==0)return;const words=this.sourceActorWords(o.resources,o.player,draft)
+            same(id);field(0xfd);if(this.#pcDeathPolicy.forceNormalDeath!==0)return;const words=this.sourceActorWords(o.resources,o.player,draft)
             if((words.critterFlags&0x20000004)!==0||(words.critterFlags2&0x400)!==0||(words.spellFlags&0x10000)!==0)return
             check(this.#attackRangedEnvironment.multiplayerFlags===0&&this.#pcDeathPolicy.staticBlood===0,'actual offline animated blood policy required')
             const services=this.#bloodServices(),at=location(),handle=animationApply(animationReferenceHandle,o.references,[o.player]);check(handle,'actual PC blood Reference required')
@@ -10981,8 +10982,11 @@ export default class AuthorityOriginalSpellWorld {
   validateBloodDecayQueue(draft:ScriptTransactionDraft,rewindPcDeath=false):void {
     const o=this.#scope().options,events=readScriptFinalizingCorpseDecayEvents(o.scripts.engine,draft),w=this.#animationWork,rows=w?.draft.deref()===draft?w.bloodAfter:this.#blood
     const npcDeath=w?.draft.deref()===draft?w.npcDeathAfter:this.#npcDeath,npcId=npcDeath?.actorId??null,pc=events.filter(row=>row.event.holderId===o.player.id),record=readAuthorityResourceFinalizingOriginalPcDeath(o.resources,o.player,draft)
-    if(rewindPcDeath)check(!this.#sourceAttack&&this.#pcCombatServer&&record&&pc.length===0,'standalone living checkpoint cannot retain a PC corpse timer')
-    else validateOriginalPcDeathDecayQueue(record,o.player.id,pc,clock=>{const calendar=this.#bloodServices().calendar;check(calendar,'actual PC death Calendar required');const at=readOriginalCalendarDateTimeAtElapsed(calendar,clock);return{seconds:originalItemDecayGameSeconds(at),second:Math.floor((at.milliseconds>>>0)/1000)%60}},this.pcCorpseOwner()?.consumed(draft)??false)
+    if(rewindPcDeath){
+      check(!this.#sourceAttack&&this.#pcCombatServer&&record&&events.length===0,'standalone living checkpoint cannot retain corpse or blood timers')
+      return
+    }
+    validateOriginalPcDeathDecayQueue(record,o.player.id,pc,clock=>{const calendar=this.#bloodServices().calendar;check(calendar,'actual PC death Calendar required');const at=readOriginalCalendarDateTimeAtElapsed(calendar,clock);return{seconds:originalItemDecayGameSeconds(at),second:Math.floor((at.milliseconds>>>0)/1000)%60}},this.pcCorpseOwner()?.consumed(draft)??false)
     if(rows.length||events.some(row=>row.event.holderId!==o.player.id&&row.event.holderId!==npcId)){const services=this.#bloodServices()
     validateOriginalBloodDecayQueue(rows.map(b=>({id:b.initialState.actorId,decays:this.#bloodRuntime(b,w?.draft.deref()===draft?w:undefined).decays})),events.filter(row=>row.event.holderId!==o.player.id&&row.event.holderId!==npcId),clock=>{check(services.calendar,'blood decay requires its actual calendar');return originalItemDecayGameSeconds(readOriginalCalendarDateTimeAtElapsed(services.calendar,clock))})}
   }
@@ -13812,8 +13816,8 @@ export default class AuthorityOriginalSpellWorld {
     const {options:o}=this.#scope(),expected=this.#animationOwners(),source=readAuthorityOriginalSourceRestore(generation,expected,'before'),before=this.#pcActions,deaths=this.#deaths,
       core=this.#animation,epoch=this.#animationEpoch,revision=this.#animationRevision
     check(!this.#sourceAttack&&this.#pcCombatServer&&core&&source.mode==='registration'&&(before.length>0||deaths.length>0)&&before.every(row=>(row.kind==='pc-move'||row.kind==='knockdown'||row.kind==='attack')&&row.state.process===null)&&this.#fidgets.length===0,'actual standalone action registration required')
-    const corpseWork=this.#restore?.corpseLifecycle?this.#bloodRegistrationWork(generation):null,
-      cells=corpseWork?.beforeCells??readOriginalAnimationSchedulerCells(core)
+    const animationWork=this.#restore?.corpseLifecycle||this.#animationWork?.deathBloodOrigin?this.#bloodRegistrationWork(generation):null,
+      cells=animationWork?.beforeCells??readOriginalAnimationSchedulerCells(core)
     const operands=[...before.flatMap(row=>{this.#assertPcAction(row,cells);return row.pins}),...deaths.map(row=>{
       this.#assertPcDeath(row,cells)
       return {actor:row.actor,handle:row.data.self,stamp:row.stamp}
@@ -13828,8 +13832,9 @@ export default class AuthorityOriginalSpellWorld {
     })
     let phase:'prepared'|'applied'|'undone'|'published'|'closed'='prepared'
     const prefix=(where:AuthorityOriginalSourceRestorePhase)=>{
-      check(this.#scope().options===o&&!this.#sourceAttack&&this.#pcActions===before&&this.#deaths===deaths&&this.#animation===core&&this.#animationEpoch===epoch&&
-        (this.#animationRevision===revision||corpseWork&&[corpseWork.appliedRevision,corpseWork.undoneRevision].includes(this.#animationRevision)),'PC action registration prefix changed')
+      const after=animationWork?.phase==='applied'||animationWork?.phase==='published'
+      check(this.#scope().options===o&&!this.#sourceAttack&&this.#pcActions===before&&this.#deaths===(after?animationWork.deathsAfter:deaths)&&this.#animation===core&&this.#animationEpoch===epoch&&
+        (this.#animationRevision===revision||animationWork&&[animationWork.appliedRevision,animationWork.undoneRevision].includes(this.#animationRevision)),'PC action registration prefix changed')
       const now=readAuthorityOriginalSourceRestore(generation,expected,where);check(now.registry===source.registry&&now.beforeRegistry===source.beforeRegistry,'PC action registration generation changed')
       return now
     },actors=()=>{for(const row of before)this.#assertPcAction(row,cells);for(const row of deaths)this.#assertPcDeath(row,cells)},rewind=()=>{for(const row of rows){if(row.before)animationApply(animationWeakSet,this.#actorPlanningRegistrations,[row.pin.stamp,row.before]);else animationApply(animationWeakDelete,this.#actorPlanningRegistrations,[row.pin.stamp]);if(row.after)disposeManagerPlanningAllocation(o.manager,row.after.stamp);row.after=undefined}}
@@ -13904,19 +13909,27 @@ export default class AuthorityOriginalSpellWorld {
     }else check(this.#deaths.length===0,'vetoed death cannot retain a standalone death goal')
     snapshotMotion(this.#pcMotion)
   }
-  #prepareStandalonePcDeathRewind(work:Restore,generation:AuthorityOriginalSourceRestoreGeneration):PreparedAuthorityOriginalSourceBinding {
-    const o=this.#scope().options,before=this.#deaths,after=animationFreeze([] as DeathCell[])
+  #prepareStandalonePcDeathRewind(work:Restore,generation:AuthorityOriginalSourceRestoreGeneration,bloodRestore?:AuthorityBloodBirthRestore):PreparedAuthorityOriginalSourceBinding {
+    const o=this.#scope().options,before=this.#deaths,after=animationFreeze([] as DeathCell[]),
+      beforeBlood=this.#blood,afterBlood=animationFreeze([] as BloodCell[]),beforeStates=this.#bloodStates,afterStates=new NpcOwnerMap<BloodCell,BloodRuntimeState>()
+    if(bloodRestore){
+      const source=readAuthorityOriginalSourceRestore(generation,this.#animationOwners(),'before')
+      check(readAuthorityBloodRestoreImage(this.#bloodServices().owner,bloodRestore,o.manager,source.registry).bodies.length===0,'living checkpoint must remove the retained death blood')
+      const common=this.#animationRestore
+      check(common?.generation===generation,'blood rewind requires the actual scheduler restore')
+      for(const row of beforeBlood)this.#assertBloodCell(row,common.beforeCells)
+    }else check(!beforeBlood.length,'death blood rewind requires its actual body restore')
     const owned=()=>this.#preparing===work.token||this.#restore===work
     const flags=this.#prepareCorpseFlags(generation,o.player,false,owned)
     let applied=false
-    const checkRoster=(roster:readonly DeathCell[])=>check(owned()&&this.#deaths===roster,'standalone death rewind roster changed')
+    const checkRoster=()=>check(owned()&&this.#deaths===(applied?after:before)&&this.#blood===(applied?afterBlood:beforeBlood)&&this.#bloodStates===(applied?afterStates:beforeStates),'standalone death rewind roster changed')
     return animationFreeze({
-      preflightApply:()=>{checkRoster(before);flags.preflightApply()},
-      apply:()=>{checkRoster(before);flags.apply();this.#deaths=after;applied=true},
-      preflightRollback:()=>{checkRoster(applied?after:before);flags.preflightRollback()},
-      rollback:()=>{checkRoster(applied?after:before);flags.rollback();this.#deaths=before;applied=false},
-      rollbackComplete:()=>checkRoster(before),
-      publish:()=>{checkRoster(after);flags.publish?.();for(const row of before)this.#disposeActorPlanningAllocation(row)},
+      preflightApply:()=>{checkRoster();flags.preflightApply()},
+      apply:()=>{checkRoster();flags.apply();this.#deaths=after;this.#blood=afterBlood;this.#bloodStates=afterStates;applied=true},
+      preflightRollback:()=>{checkRoster();flags.preflightRollback()},
+      rollback:()=>{checkRoster();flags.rollback();this.#deaths=before;this.#blood=beforeBlood;this.#bloodStates=beforeStates;applied=false},
+      rollbackComplete:checkRoster,
+      publish:()=>{checkRoster();flags.publish?.();for(const row of before)this.#disposeActorPlanningAllocation(row);for(const row of beforeBlood)disposeManagerSpatialAllocation(o.manager,row.stamp)},
       discard:()=>flags.discard(),
     })
   }
@@ -14070,7 +14083,7 @@ export default class AuthorityOriginalSpellWorld {
         work.animation=this.#prepareAnimationRestore(context.animationSnapshot,work.generation,budgetImage,animationFreeze(externalAfter),pc?.turns,pc?.version===3?pc.stance.fidgets:undefined)
         if(pc){
           work.pcTurns=this.#prepareSourcePcStationaryBinding(work.generation,pc.turns??[],true,pc.version===3?pc.stance:undefined)
-          if(rewindPcDeath)work.pcTurns=npcBindingGroup([work.pcTurns,this.#prepareStandalonePcDeathRewind(work,work.generation)])!
+          if(rewindPcDeath)work.pcTurns=npcBindingGroup([work.pcTurns,this.#prepareStandalonePcDeathRewind(work,work.generation,context.standaloneBloodRestore)])!
         }
       }
       else check(context.animationSnapshot==null,'unbound world refuses common animation image')

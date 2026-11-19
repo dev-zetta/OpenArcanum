@@ -139,9 +139,10 @@ is passed to Dying as the killer. On the default path, the player's strike
 retires, combat mode ends, FallDown plays, and the corpse becomes nonblocking
 and gets a one-day game-time decay event. When Dying vetoes the default action,
 the strike still retires and the player stays at lethal HP with no death
-animation or decay event. Once the outcome settles, loading the paused
-pre-fight checkpoint restores both actors and clears the corpse state and timer.
-Standalone death uses muted audio and omits the decorative blood effect.
+animation or decay event. The default path also animates the original blood
+scenery at the player's location and schedules its separate two-day decay.
+Loading the paused pre-fight checkpoint restores both actors and removes the
+corpse, its blood and both timers. Standalone death uses muted audio.
 
 The opt-in `authority-independent-npc-melee-runtime.test.cts` exercises the
 public attack command, rejects an undeclared target and checks committed

@@ -170,7 +170,7 @@ import type {AuthoritySpatialMove, AuthoritySpatialPose, PreparedAuthoritySpatia
 import type {AuthorityItemSpatialOperation,AuthorityItemSpatialPlan} from './AuthorityItemSpatialOperations'
 import {callbackFreeMetadataOwn as npcGeneratorSourceOwn} from './AuthorityCallbackFreeMetadata'
 import {callAuthorityReferenceSupplier,captureAuthorityRegisteredReferenceUniverse,captureAuthorityRegisteredReferenceUniverseNative,captureAuthorityReferenceInitialWorld, captureAuthorityReferenceUniverse} from './AuthorityReferenceUniverse'
-import AuthorityBloodBirths,{readAuthorityBloodRestoreImage,stageAuthorityBloodBirthRestore,type PreparedBloodBirthRestore,type PreparedBloodBirthRestoreResources,readAuthorityBloodWorldPlan,readAuthorityBloodPublicObjects,peekAuthorityCommittedBloodAid} from './AuthorityBloodBirths'
+import AuthorityBloodBirths,{readAuthorityBloodRestoreImage,stageAuthorityBloodBirthRestore,snapshotAuthorityBloodBodies,type PreparedBloodBirthRestore,type PreparedBloodBirthRestoreResources,readAuthorityBloodWorldPlan,readAuthorityBloodPublicObjects,peekAuthorityCommittedBloodAid} from './AuthorityBloodBirths'
 import {dispatchAuthorityOriginalNpcCombatFocus,validateAuthorityOriginalNpcDeathQueues,bindAuthorityOriginalBloodAnimationServer,dispatchAuthorityOriginalBloodDecay,discardAuthorityOriginalBloodDecay,validateAuthorityOriginalBloodDecayQueue,type AuthorityOriginalBloodAnimationServices} from './AuthorityOriginalSpellWorld'
 import {readOriginalBloodArtFrame,loadOriginalBloodBirthContent,type OriginalBloodBirthContent} from './OriginalBloodBirthContent'
 import {readAuthorityProjectileWorldPlan} from './AuthorityProjectileBirths'
@@ -9161,7 +9161,12 @@ export class AuthorityServer {
     const originalNativeCombat=this.#nativeCombatCheckpoint()
     if(!originalNativeCombat?.image.npcDeath)resourceNpcCheckpoint.call(this.resources)
     if(!originalNativeCombat?.image.pcDeath&&!originalNativeCombat?.image.npcDeath)this.resources.assertCheckpointable()
-    if(!originalNativeCombat){this.projectileBirths?.assertCheckpointable();this.bloodBirths?.assertCheckpointable()}
+    if(!originalNativeCombat){
+      this.projectileBirths?.assertCheckpointable()
+      if(this.bloodBirths&&this.#pcCombatFactory){
+        if(snapshotAuthorityBloodBodies(this.bloodBirths).bodies.length)throw checkpointError('CHECKPOINT_INVALID')
+      }else this.bloodBirths?.assertCheckpointable()
+    }
     this.assertHealthyWorld()
     const originalNpcHealing=this.#npcHealingCheckpointImage(),originalPcMotion = originalNativeCombat?null:this.pcCheckpointImage(), originalNpcMotion=this.npcCheckpointImage(),originalNpcMovement=this.npcMovementCheckpointImage(),
       originalNpcRun=this.options.npcMotion?.profile==='source-critter-motion-v1'?null:this.sourceSpellWorld?npcWorldRunCheckpoint.call(this.sourceSpellWorld):null,
@@ -9222,7 +9227,10 @@ export class AuthorityServer {
   }
   #validateWorldCheckpoint(document: unknown): CheckpointCandidate {
     const nativeRuntime=this.#nativeCombatRuntime
-    if(nativeRuntime)this.#nativeCombatCheckpoint();else{this.projectileBirths?.assertCheckpointable();this.bloodBirths?.assertCheckpointable()}
+    if(nativeRuntime)this.#nativeCombatCheckpoint();else{
+      this.projectileBirths?.assertCheckpointable()
+      if(!this.#pcCombatFactory)this.bloodBirths?.assertCheckpointable()
+    }
     this.assertHealthyWorld()
     if(!nativeRuntime)this.pcCheckpointImage(true); this.npcCheckpointImage();this.npcMovementCheckpointImage();this.#npcHealingCheckpointImage()
     if (record(document) && document.format === CHECKPOINT_FORMAT && integer(document.version) && document.version >= 1 && document.version < 82) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
@@ -9380,6 +9388,10 @@ export class AuthorityServer {
       else if (document.currency !== null) throw new Error('Unexpected currency checkpoint')
       if(nativeSaved){if(!nativeRuntime||!this.projectileBirths)throw new Error('Native body restoration requires its actual startup owner');projectileResources=stageAuthorityProjectileBirthRestore(this.projectileBirths,nativeSaved.image.projectileBodies)}
       if(nativeSaved){if(Boolean(this.bloodBirths)!==(nativeSaved.image.bloodBodies!==null))throw new Error('Blood body catalog presence differs');if(this.bloodBirths)bloodResources=stageAuthorityBloodBirthRestore(this.bloodBirths,nativeSaved.image.bloodBodies)}
+      else if(this.bloodBirths&&this.#isStandalonePcDead()){
+        const live=snapshotAuthorityBloodBodies(this.bloodBirths)
+        if(live.bodies.length)bloodResources=stageAuthorityBloodBirthRestore(this.bloodBirths,{...live,nextSequence:1,bodies:[]})
+      }
       if(this.#npcEquipment){
         if(this.#npcEquipmentRestoreToken||this.#npcEquipmentRestoreSnapshot!==undefined)throw new Error('NPC equipment checkpoint already reserved')
         this.#npcEquipmentRestoreMovement=movementImage??null
@@ -9692,6 +9704,7 @@ export class AuthorityServer {
       if (this.sourceSpellWorld) {
         if (!spellRuns || !this.originalSpellCasting) throw new Error('Source spell restore requires its genuine run and casting owners')
         sourceSpellRestore = this.sourceSpellWorld.prepareRestore(document.originalOverlayWords, {npcExperienceSnapshot:experienceImage,resources, references: pendingReferences!, registry,
+          ...(!nativeSaved&&blood?{standaloneBloodRestore:blood.lineage}:{}),
           ...(this.#pcCorpse&&corpseRestore?{pcCorpse:{owner:this.#pcCorpse,restore:corpseRestore}}:{}),
           ...(this.#npcCorpse&&npcCorpseRestore?{npcCorpse:{owner:this.#npcCorpse,restore:npcCorpseRestore}}:{}),
           ...(this.#npcDestruction&&npcDestructionRestore?{npcDestruction:{owner:this.#npcDestruction,restore:npcDestructionRestore}}:{}),
@@ -9713,10 +9726,11 @@ export class AuthorityServer {
       } else if (!this.sourceSpellWorld && document.originalSpellCasting !== null) throw new Error('Unexpected original spell casting checkpoint')
       let beforeDerived=sourceSpellRestore?.beforeDerived
       if(projectiles||blood){
-        if(!beforeDerived?.length||!nativeSaved)throw new Error('Native body publication requires its actual Source parent')
+        if(!beforeDerived?.length||!nativeSaved&&!this.#isStandalonePcDead())throw new Error('Body publication requires its actual Source parent')
         const bodies=[projectiles,blood].filter((v):v is PreparedProjectileBirthRestore|PreparedBloodBirthRestore=>!!v);let published=false
         const release:PreparedAuthoritySpatialMoves=Object.freeze({preflightApply(){},apply(){},preflightRollback(){if(published)throw new Error('Native bodies already published')},rollback(){},discard(){},publish(){if(published)throw new Error('Native body publication replay');for(const body of bodies){body.physical.publish?.();body.metadata.publish?.()}published=true}})
-        beforeDerived=Object.freeze([beforeDerived[0]!,release,...beforeDerived.slice(1)])
+        beforeDerived=nativeSaved?Object.freeze([beforeDerived[0]!,release,...beforeDerived.slice(1)]):
+          Object.freeze([prepareAuthorityWorldCommit([beforeDerived[0]!,release]),...beforeDerived.slice(1)])
       }
       if(corpseRestore||npcCorpseRestore||npcDestructionRestore){
         const corpses=[...(corpseRestore?[corpseRestore]:[]),...(npcCorpseRestore?[npcCorpseRestore]:[]),...(npcDestructionRestore?[npcDestructionRestore]:[])]

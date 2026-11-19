@@ -409,9 +409,11 @@ for(const veto of [false,true])test(veto?'lethal campaign Electrical Shield hono
     assert.equal(saved.ok,true,JSON.stringify(server.checkpointFailure))
     await server.setPausedAsync({id:53,type:'resume'})
     assert.equal(server.changeCombat(command(3,'attack')).ok,true)
-    const frames=new Set<number>()
+    const frames=new Set<number>(),bloodFrames=new Set<number>()
     let seeded=false
-    const finished=()=>veto?playerVitals().life==='dead'&&strike().length===0:server.pcMotionOwner.sourcePose().death?.corpse
+    const blood=()=>world.bloodAnimationStatus() as readonly {id:string;currentAid:number;state:{active:boolean};decays:readonly {dueMs:number}[]}[]
+    const finished=()=>veto?playerVitals().life==='dead'&&strike().length===0:
+      server.pcMotionOwner.sourcePose().death?.corpse&&blood().some(row=>!row.state.active)
     for(let step=0;step<165&&!finished();step++){
       now=Math.max(now,server.scriptTickAt)+25
       await server.advanceSimulationAsync(now)
@@ -428,6 +430,7 @@ for(const veto of [false,true])test(veto?'lethal campaign Electrical Shield hono
         assert.equal(playerVitals().hitPoints,2)
       }
       if(pose.death)frames.add(pose.death.frame)
+      if(pose.death)for(const row of blood())bloodFrames.add(row.currentAid>>>14&31)
     }
     assert.ok(seeded)
     assert.equal(playerVitals().life,'dead')
@@ -438,17 +441,28 @@ for(const veto of [false,true])test(veto?'lethal campaign Electrical Shield hono
     const death=server.pcMotionOwner.sourcePose().death
     const decay=engine.snapshot().scheduled.filter((row:import('../src/shared/scripting/ScriptEngine').ScheduledScriptEvent)=>
       row.event?.kind==='original-corpse-decay'&&row.event.holderId===player.id)
+    const pools=blood()
     if(veto){
       assert.equal(playerVitals().hitPoints,-1)
       assert.equal(death,undefined)
       assert.equal(frames.size,0)
       assert.equal(decay.length,0)
+      assert.equal(pools.length,0)
     }else{
       assert.equal(death?.animation,'FallDown')
       assert.equal(death?.corpse,true)
       assert.ok(frames.size>1,'original death clip must advance')
       assert.equal(decay.length,1)
       assert.equal(decay[0]?.event.nativeType,24)
+      assert.equal(pools.length,1)
+      const pool=pools[0]!
+      assert.equal(pool.state.active,false)
+      assert.ok(bloodFrames.size>1,'original blood art must animate')
+      assert.equal(pool.decays.length,1)
+      const projection=server.getSnapshot().nativeBlood.objects.find((row:{id:string})=>row.id===pool.id)
+      assert.equal(projection?.prototypeId,4048)
+      assert.equal(projection?.state,'visible')
+      assert.deepEqual(projection?.location,[player.base.location.x,player.base.location.y])
     }
     assert.equal(player.base.flags.has('Flat'),!veto)
     assert.equal(player.base.flags.has('NoBlock'),!veto)
@@ -464,10 +478,12 @@ for(const veto of [false,true])test(veto?'lethal campaign Electrical Shield hono
     assert.equal(player.base.flags.has('Flat'),false)
     assert.equal(player.base.flags.has('NoBlock'),false)
     assert.equal(server.pcMotionOwner.sourcePose().death,undefined)
+    assert.equal(blood().length,0)
+    assert.equal(server.getSnapshot().nativeBlood.objects.some((row:{state:string})=>row.state==='visible'),false)
     assert.equal(engine.binding('16086.json#12')?.counters[0],0)
     assert.equal(engine.binding('16086.json#23')?.counters[0],0)
     assert.equal(engine.snapshot().scheduled.some((row:import('../src/shared/scripting/ScriptEngine').ScheduledScriptEvent)=>
-      row.event?.kind==='original-corpse-decay'&&row.event.holderId===player.id),false)
+      row.event?.kind==='original-corpse-decay'&&(row.event.holderId===player.id||pools.some(pool=>pool.id===row.event?.holderId))),false)
     await server.setPausedAsync({id:55,type:'resume'})
     now=Math.max(now,server.scriptTickAt)+25
     await server.advanceSimulationAsync(now)
@@ -475,6 +491,7 @@ for(const veto of [false,true])test(veto?'lethal campaign Electrical Shield hono
     const report=setting('REPORT')
     if(report)fs.writeFileSync(report,JSON.stringify({actorId,itemId,armorId,veto,pausedCheckpointRestoredAfterDeath:true,healthAfter,
       targetHealthDamage:before.hitPoints-targetAfter.hitPoints,targetFatigueDamage:before.fatiguePoints-targetAfter.fatiguePoints,
-      animation:death?.animation??null,frames:[...frames],corpse:!!death?.corpse,decay,activeStrikes:strike().length},null,2)+'\n')
+      animation:death?.animation??null,frames:[...frames],corpse:!!death?.corpse,decay,
+      blood:pools.map(row=>({id:row.id,decays:row.decays})),bloodFrames:[...bloodFrames],activeStrikes:strike().length},null,2)+'\n')
   } finally { await server.stop() }
 })

@@ -14,6 +14,9 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-19
 
+- Added original animated blood and its decay timer to standalone player
+  deaths. Loading a pre-fight checkpoint removes the blood with the corpse.
+
 - Completed lethal Electrical Shield retaliation in standalone combat. A
   lethal hit retires the player's strike and runs the original Dying hook,
   death animation and corpse handling.
