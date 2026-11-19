@@ -1,6 +1,6 @@
 import {resolveOriginalActorCrowding} from '../combat/OriginalActorCrowding'
 import {peekAuthorityOriginalSourcePcFatigueAid} from './AuthorityOriginalCurrentAid'
-import {withAuthoritySourceDefenderInputs,type AuthoritySourceDefenderReadScope} from './AuthoritySourceDefenderInputs'
+import {readMundaneSourceDefenderArmor,withAuthoritySourceDefenderInputs,type AuthoritySourceDefenderReadScope} from './AuthoritySourceDefenderInputs'
 import {readOriginalSourcePcTurns,assertOriginalSourcePcTurnsScheduler,type OriginalSourcePcTurnCheckpoint} from './OriginalSourcePcTurnCheckpoint'
 import type {OriginalDirection} from '../../shared/ai/OriginalLocomotion'
 import type AuthorityOriginalFollowerAi from './AuthorityOriginalFollowerAi'
@@ -4885,7 +4885,7 @@ export default class AuthorityOriginalSpellWorld {
     if(!server)throw Object.assign(new Error('Selected NPC does not own independent melee impacts'),{code:'UNSUPPORTED_SOURCE_PC_RELEASE',targetId:target.sourcePath})
     this.assertIndependentNpcMelee(target,draft)
     if(!server.hasIndependentNpcMelee(target))return 1
-    const source=readOriginalSpellActorState(o.resources,target,draft),vitals=readAuthorityResourceActor(o.resources,target,draft)
+    const source=readOriginalSourceActorState(o.resources,target,draft),vitals=source.resources
     if((source.objectFlags&0x400003)!==0||draft.objectIsOff(target.sourcePath)||vitals.life!=='conscious')return 1
     const inputs=this.#sourcePcMeleeParameters(pc,draft)
     if(!inputs.canAct)return 1
@@ -4895,15 +4895,23 @@ export default class AuthorityOriginalSpellWorld {
       check((word&15)===2&&(word>>>14&31)===art.actionFrame,'dagger damage requires its actual action frame')
     }
 
-    // This release backs the independent nonlethal melee policy. It uses the
-    // current skill and unarmored defense with the shared weapon damage ranges.
+    const defender=this.#pcStrikeInvocation?.targetRead
+    check(defender?.actor()===target,'Independent melee requires the selected NPC input owner')
+    const worn=readMundaneSourceDefenderArmor(defender)
+    if(!worn)return 1
     const armor=readAuthorityResourceSourceNpcArmorClass(o.resources,target,draft)
-    const defense=Math.max(0,Math.min(95,foldOriginalResourceEffects(armor.base,10,armor.effects)+originalNpcArmorClassStat(armor)))
+    const defense=originalCritterArmorClass({
+      guard:fn=>draft.guard(fn),baseArmorClass:()=>armor.base,
+      worn:slot=>worn.find(item=>item.slot===slot)?.id??null,objectType:()=>7,
+      armorAdjustment:id=>worn.find(item=>item.id===id)!.armorClass,
+      armorMagicAdjustment:id=>worn.find(item=>item.id===id)!.magicArmorClass,
+      adjustedMagicValue:(_id,value)=>value,
+      foldArmorEffects:value=>foldOriginalResourceEffects(value,10,armor.effects),
+      effectiveArmorAdjustment:()=>originalNpcArmorClassStat(armor),
+    })
     const chance=inputs.melee.chance,hitBonus=weapon?.integers.WEAPON_BONUS_TO_HIT??0
     const strengthPenalty=weapon?5*Math.max(0,weapon.integers.WEAPON_MIN_STRENGTH-inputs.strength):0
     if(draft.random(1,100)+Math.trunc(Math.trunc(defense/2)*chance/100)+strengthPenalty-hitBonus>chance)return 1
-    const defender=this.#pcStrikeInvocation?.targetRead
-    check(defender?.actor()===target,'Independent Dodge requires the selected NPC input owner')
     const terms=readAuthorityResourceSourceCombatSkillTerms(o.resources,target,1,draft)
     check(defender.intArrayField(target,0xdd,1)===terms.packed,
       'Independent Dodge requires the selected NPC skill word')

@@ -13,6 +13,7 @@ import type OriginalCalendar from './OriginalCalendar'
 import type {OriginalGroundSources} from './OriginalGroundSources'
 import InventoryOwnership from './InventoryOwnership'
 import {readOriginalSourceActorState} from './OriginalSpellActorState'
+import {readMundaneSourceDefenderArmor,withAuthoritySourceDefenderInputs} from './AuthoritySourceDefenderInputs'
 import {runOriginalTakingDamageHook} from './OriginalTakingDamage'
 import {assertOriginalNpcEquipmentContent,type OriginalNpcEquipmentContent} from './OriginalNpcEquipmentContent'
 import {bindAuthorityResourceOriginalNpcFatigueCoordinator,readAuthorityResourceActor,readAuthorityResourceOriginalNpcFatigueState,
@@ -110,20 +111,23 @@ export default class AuthoritySourceNpcResources {
 
    const inventory=apply(inventoryOwnerView,damage.ownership,[o.path,draft]) as ReturnType<InventoryOwnership['inventoryOwnerView']>
    check(inventory.entity===o.actor&&inventory.entries.length===inventory.inventoryIndex,'body impact requires the actual complete NPC inventory')
+   let hasWornArmor=false
    for(const {id:itemId} of inventory.entries){
     const item=apply(itemView,damage.ownership,[itemId,draft]) as ReturnType<InventoryOwnership['itemView']>
     check(item?.parent===o.path&&!item.destroyed&&item.projectedInventory,'body impact inventory member changed')
-    if(item.entity.base.type==='Armor'&&item.invLocation>=1000&&item.invLocation<=1008){
-     if(source)return
-     check(false,'worn armor damage requires its resistance owner')
-    }
+    if(item.entity.base.type==='Armor'&&item.invLocation>=1000&&item.invLocation<=1008)hasWornArmor=true
    }
    if(apply(leader,o.social,[o.path,draft])!==null){
     if(source)return
     check(false,'body impact on a follower requires its party owner')
    }
+   const armor=hasWornArmor?withAuthoritySourceDefenderInputs(o.world,o.server,o.actor,draft,readMundaneSourceDefenderArmor):[]
+   if(!armor){
+    if(source)return
+    check(false,'enchanted or spell-casting armor needs its original impact owner')
+   }
    const terms=readAuthorityResourceSourceNpcResistanceSource(o.resources,o.actor,0,draft)
-   const resistance=effectiveOriginalDamageResistance({resistanceType:0,base:terms.base,armor:[],effects:terms.effects})
+   const resistance=effectiveOriginalDamageResistance({resistanceType:0,base:terms.base,armor:armor.map(item=>item.resistance),effects:terms.effects})
    const [health,,,,fatigue]=applyOriginalDamageResistance(input,[resistance,0,0,0,resistance])
    if(health<=0&&fatigue<=0)return
    const before=readAuthorityResourceOriginalNpcFatigueState(o.resources,o.actor,draft)

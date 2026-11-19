@@ -7,6 +7,7 @@ import type {ScriptTransactionDraft} from '../../shared/scripting/ScriptApi'
 import type {AuthorityServer} from './AuthorityServer'
 import type AuthorityOriginalSpellWorld from './AuthorityOriginalSpellWorld'
 import type {AuthorityEntity,ItemEntity} from './AuthorityTypes'
+import type {OriginalArmorResistanceContribution} from '../../shared/character/OriginalCritterDamage'
 import {readAuthorityResourceActor,type AuthorityResourceReading} from './AuthorityResources'
 import {readOriginalSourceActorState} from './OriginalSpellActorState'
 import {peekAuthorityOriginalRegisteredCurrentAid} from './AuthorityOriginalCurrentAid'
@@ -26,6 +27,29 @@ export interface AuthoritySourceDefenderReadScope {
  resources():AuthorityResourceReading
  targetWorn(slot:number):ItemEntity|null
  controlledPcFlags():number
+}
+
+interface MundaneDefenderArmor {
+ readonly id:string
+ readonly slot:number
+ readonly armorClass:number
+ readonly magicArmorClass:number
+ readonly resistance:OriginalArmorResistanceContribution
+}
+
+/** Ordinary worn armor can supply its numeric protection without an aptitude
+ * query or an on-hit item spell. Use the genuine first item in each slot. */
+export function readMundaneSourceDefenderArmor(read:AuthoritySourceDefenderReadScope):readonly MundaneDefenderArmor[]|null {
+ const armor:MundaneDefenderArmor[]=[]
+ for(let slot=1000;slot<=1008;slot++){
+  const item=read.targetWorn(slot)
+  if(!item||read.intField(item,0x14f)!==7)continue
+  const complexity=read.intField(item,0x60),firstSpell=read.intField(item,0x64),secondSpell=read.intField(item,0x65)
+  if(complexity!==0||firstSpell!==10000||secondSpell!==10000)return null
+  armor.push(Object.freeze({id:item.sourcePath,slot,armorClass:read.intField(item,0x98),magicArmorClass:read.intField(item,0x99),
+   resistance:Object.freeze({adjustment:read.intArrayField(item,0x9a,0),magicAdjustment:read.intArrayField(item,0x9b,0)})}))
+ }
+ return Object.freeze(armor)
 }
 function readPorts(implementation:AuthoritySourceDefenderReadScope|null):Readonly<{scope:AuthoritySourceDefenderReadScope;revoke():void}> {
  const current=()=>{check(implementation,'read scope expired');return implementation}

@@ -64,7 +64,8 @@ interface ReplayStrike {
   dodge?: true
 }
 
-async function replayDaggerStrikes(t:import('node:test').TestContext,data:string,strikes:readonly ReplayStrike[],checkRoster=false) {
+async function replayDaggerStrikes(t:import('node:test').TestContext,data:string,strikes:readonly ReplayStrike[],
+  {checkRoster=false,armorId}: {checkRoster?:boolean;armorId?:string}={}) {
   let now = performance.now()
   t.mock.method(performance,'now',()=>now)
   const {api,server,session} = await startServer(data)
@@ -112,6 +113,23 @@ async function replayDaggerStrikes(t:import('node:test').TestContext,data:string
     const bodyAid = () => world.readActorAnimationBody(target).currentAid as number
     const attackStatus = () => api.readAuthorityOriginalSourcePcAttackRequest(world,player)
     const engine = server.scripts.engine
+    const assertArmor = (id: string) => {
+      const item=server.ownership.itemView(id)
+      assert.equal(item?.parent,target.sourcePath)
+      assert.equal(item.invLocation,1006)
+      assert.equal(item.entity.base.type,'Armor')
+      assert.equal(item.entity.armor.armorClassAdjustment,7)
+      assert.equal(item.entity.armor.resistanceAdjustment.damage,12)
+    }
+    if(armorId){
+      assertArmor(armorId)
+      const purchase=server.buySkill({...command(51,'buy-skill'),skillId:'melee'})
+      assert.equal(purchase.ok,true)
+      const inspect=engine.prepareDraft((draft:import('../src/shared/scripting/ScriptApi').ScriptTransactionDraft)=>
+        assert.equal(world.sourcePcUnarmedAttackParameters(player,draft).melee.chance,45),
+        {scriptId:'engine:independent-npc-armor-replay',line:0})
+      inspect.rollback()
+    }
     const results = []
     for (const [index,strike] of strikes.entries()) {
       const before = vitals(), beforeAid = bodyAid()
@@ -197,8 +215,32 @@ async function replayDaggerStrikes(t:import('node:test').TestContext,data:string
       assert.equal(feedback.length,1)
       assert.deepEqual(observerFeedback,[])
     }
+    let mitigation: {armorId:string;before:ReturnType<typeof vitals>;after:ReturnType<typeof vitals>}|undefined
+    if(armorId){
+      const before=vitals(),prepare=()=>engine.prepare({scriptId:'owned:npc-armor-impact',entryLine:0,
+        attachmentPoint:1,triggererId:target.sourcePath,attacheeId:null,extraId:null,playerId:player.id})
+      const pending=prepare()
+      pending.commit()
+      pending.preflightRollback()
+      pending.rollback()
+      assert.deepEqual(vitals(),before)
+      const applied=prepare()
+      applied.commit()
+      applied.flushEffects()
+      assert.deepEqual(applied.publicationErrors,[])
+      const after=vitals()
+      assert.equal(before.hitPoints-after.hitPoints,11)
+      assert.equal(before.fatiguePoints-after.fatiguePoints,11)
+      assert.equal(bodyAid()>>>6&31,23)
+      await server.setPausedAsync({id:201,type:'pause'})
+      server.applyCheckpoint(server.validateCheckpoint(server.createCheckpoint()))
+      assert.deepEqual(vitals(),after)
+      assertArmor(armorId)
+      server.assertHealthyWorld()
+      mitigation={armorId,before,after}
+    }
     const report = setting('REPORT')
-    if (report) fs.writeFileSync(report,JSON.stringify({actorId,itemId,strikes:results,restored:checkRoster,feedback,observerFeedback},null,2)+'\n')
+    if (report) fs.writeFileSync(report,JSON.stringify({actorId,itemId,strikes:results,restored:checkRoster||!!mitigation,feedback,observerFeedback,mitigation},null,2)+'\n')
   } finally {
     for (const socket of sockets) socket.close()
     await server.stop()
@@ -215,4 +257,16 @@ test('an enrolled NPC can dodge a dagger hit at contact', {
   // Hit 2, Dodge 3, secondary Dodge 97. Only the three skill draws are consumed.
   {seed:783,damage:[0,0],rngAtContact:4063515812,dodge:true},
   {seed:654,damage:[1,1]},
-],true))
+],{checkRoster:true}))
+
+test('worn campaign armor affects independent dagger accuracy and both damage channels', {
+  skip: !setting('ARMOR_DATA'), timeout: 270000,
+}, async t => {
+  const armorId=setting('ARMOR')
+  assert.ok(armorId,'original worn armor ID required')
+  await replayDaggerStrikes(t,setting('ARMOR_DATA')!,[
+    // At Melee 45 the armor class penalty turns 45 into a miss before Dodge.
+    {seed:98,damage:[0,0],rngAtContact:1177027673},
+    {seed:92,damage:[2,1]},
+  ],{armorId})
+})

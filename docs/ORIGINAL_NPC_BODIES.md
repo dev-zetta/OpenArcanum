@@ -65,9 +65,9 @@ modern server/client snapshots carry the resulting presentation.
 Add `"damageActorIds": ["<existing actor ID>"]` to
 `rules/OriginalNpcBodies.json` to enroll a subset of those NPCs for
 `ctx.game.damage(target, amount, type)`. This route admits nonlethal normal
-and fatigue hits (types 0 and 4) on conscious, independent NPCs without worn
-armor. The current resistance and TakingDamage attachment determine whether
-the hit takes effect. Positive damage updates the NPC's canonical resources,
+and fatigue hits (types 0 and 4) on conscious, independent NPCs. The
+TakingDamage attachment runs before the engine reads current armor and
+resistance. Positive damage updates the NPC's canonical resources,
 schedules its usual recovery and cancels its own queued turn in the same
 transaction. With a verified unarmed Stun clip in the NPC's combat ART
 catalog, the body also plays that clip once as hit feedback. The current
@@ -80,15 +80,15 @@ The local-data replay uses one actual loaded NPC with a separate owned test
 script. It checks health and fatigue hits, preparation and late-apply rollback,
 the survival of Sogg's simultaneous turn, and a hit clip that advances
 after pause, survives a checkpoint restore and returns to standing.
-Lethal impacts, unconsciousness, worn armor and elemental channels retain
-their separate owners.
+Lethal impacts, unconsciousness and elemental channels retain their
+separate owners.
 
 ## Player melee attacks
 
 The standalone Source combat panel lists the loaded `damageActorIds` as
 opponents. The player's existing attack goal approaches the selected NPC
 and resolves an unarmed or verified dagger strike at the animation action
-frame. The current Melee skill and the opponent's unarmored defense determine
+frame. The current Melee skill and the opponent's armor class determine
 the initial hit. On success, the defender rolls Dodge using its own original
 skill word, attributes and effects. A successful dodge ends the strike before
 damage rolls, the TakingDamage hook or a hit reaction. The controlling player
@@ -100,10 +100,21 @@ normal and fatigue damage through the shared weapon damage range helper.
 Both channels pass through one TakingDamage hook and the same transaction
 as the hit reaction and recovery events.
 
-The independent release supports conscious non-followers without worn armor.
-Impacts that would require death or unconsciousness leave both damage
-channels unapplied. Other weapons, critical effects and dodge counterattacks
-require further work.
+The independent release supports conscious non-followers with ordinary worn
+armor. The first item in each original worn slot contributes its source values
+if it is armor. Normal resistance reduces health damage. Three-quarters of
+that resistance applies to fatigue damage, with native integer rounding.
+Armor that depends on magical aptitude or casts on hit still requires its own
+impact handling. Impacts that would cause death or unconsciousness leave both
+damage channels unapplied. Other weapons, critical effects and dodge
+counterattacks require further work.
+
+The armored dagger replay enrolls an original archer with its existing body
+armor. The armor contributes 7 armor class and 12 normal resistance. A
+borderline dagger roll misses before Dodge, and a second roll lands at frame 3.
+An owned script then applies 12 points to each damage channel. The archer loses
+11 health and 11 fatigue after native rounding. The replay checks applied
+rollback, retained armor and checkpoint restoration.
 
 The opt-in `authority-independent-npc-melee-runtime.test.cts` exercises the
 public attack command, rejects an undeclared target and checks committed

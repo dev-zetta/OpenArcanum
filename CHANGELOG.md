@@ -12,6 +12,12 @@ converter's unmerged GlobalConverter history is included. Asset-database entries
 document historical work whose retail-derived payloads are excluded from this
 source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
+## 2026-11-19
+
+- Applied equipped mundane armor to independent campaign NPCs. Armor class
+  can turn a melee strike into a miss, and armor resistance applies to landed
+  melee and scripted health and fatigue damage.
+
 ## 2026-11-18
 
 - Resolved Dodge in the primary original NPC attack path. A dodged bow shot
