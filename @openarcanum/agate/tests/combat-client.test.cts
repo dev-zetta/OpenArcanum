@@ -83,6 +83,55 @@ test('original NPC clicks use current attack admission for conversation and comb
     assert.deepEqual(actions,[],'a click cannot cross a checkpoint reload')
   } finally {session.dispose()}
 })
+test('original combat refreshes on arrival after the movement retry window expires',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const {client,session}=movingFixture()
+  try {
+    client.authorityState.combat=undefined
+    const actor=client.authorityState.actors[0]
+    actor.sourcePose={animation:{mode:'walk'}}
+    client.combatState={...nativeView(),status:'ready',revision:4,message:'Ready'}
+    let reads=0
+    client.authority.combat=async()=>{reads++;return{status:'completed',revision:5,result:nativeView()}}
+    session.invalidateForMovement()
+    for(let i=0;i<201;i++)t.mock.timers.tick(50)
+    assert.equal(reads,0)
+    assert.equal(client.combatState.status,'stale')
+    assert.equal(client.combatState.supported,false)
+
+    actor.sourcePose={animation:null}
+    Object.assign(client.authorityState,{revision:5,mutationRevision:5})
+    session.observe(undefined,client.authorityState)
+    t.mock.timers.tick(50)
+    await new Promise<void>(resolve=>setImmediate(resolve))
+    assert.equal(reads,1)
+    assert.equal(client.combatState.backend,'source-native')
+    assert.equal(client.combatState.targets[0].attackable,true)
+  } finally {session.dispose()}
+})
+test('original NPC clicks recover combat admission before the post-move refresh',async()=>{
+  const {client,session}=movingFixture()
+  try {
+    client.options={standaloneMode:true}
+    client.authorityState.combat=undefined
+    client.authorityState.actors[0].sourcePose={animation:null}
+    client.authorityState.npcs=[{id:npcId}]
+    client.combatState={...nativeView(),status:'ready',revision:4,message:'Ready'}
+    const actions:string[]=[]
+    let reads=0
+    client.getInteractionTarget=(id:string)=>id===npcId?{kind:'conversation'}:undefined
+    client.attackTarget=async(id:string)=>{assert.equal(id,npcId);actions.push('attack')}
+    client.beginConversation=async()=>{actions.push('talk')}
+    client.authority.combat=async()=>{reads++;return{status:'completed',revision:4,result:nativeView()}}
+
+    session.invalidateForMovement()
+    client.onObjectClick({data:{type:'Npc',sourcePath:npcId}})
+    await tick()
+    assert.deepEqual(actions,['attack'])
+    assert.equal(reads,1)
+
+  } finally {session.dispose()}
+})
 test('original busy phases gate other gameplay while cancellation remains an independent capability',()=>{
   const {client,session}=fixture();client.authorityState.combat=undefined;client.combatState={...nativeView(),phase:'attacking',busy:true,canCancel:true,status:'ready',revision:4,message:'Attacking'}
   assert.throws(()=>client.assertAuthorityCommandReady(),{code:'BUSY'});assert.doesNotThrow(()=>client.assertAuthorityCommandReady({allowCombatAction:true}));session.dispose()

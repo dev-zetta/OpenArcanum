@@ -33,6 +33,22 @@ test('a removed and pooled-reused client NPC cannot inherit corpse loot eligibil
  const reused=await f.manager.newEntity(id,{Base:{prototype:17102}});reused.sourcePath=ID;reused.map=f.map
  assert.equal(reused===f.npc,true);assert.equal(f.client.getInteractionTarget(ID),undefined)
 })
+test('clicking an advertised corpse opens private loot despite a cached attack target',async t=>{
+ const {client,npc}=await fixture(t),requests:string[]=[]
+ client.options={standaloneMode:true}
+ client.combatState={kind:'combat',backend:'source-native',status:'ready',revision:4,supported:true,busy:false,
+  targets:[{id:ID,attackable:true}]}
+ client.attackTarget=async()=>{requests.push('attack')}
+ client.authority={nextId:1,
+  async use(_actorId:string,targetId:string){requests.push('use');assert.equal(targetId,ID);return{id:1,status:'completed',path:[[2,1]],result:{kind:'corpse',targetId:ID}}},
+  async inspect(_actorId:string,targetId:string){requests.push('inspect');assert.equal(targetId,ID);return{id:2,status:'completed',revision:4,result:{kind:'corpse',targetId:ID,items:[]}}}}
+ client.onObjectClick({data:npc})
+ await new Promise<void>(resolve=>setImmediate(resolve))
+ assert.deepEqual(requests,['use','inspect'])
+ assert.equal(client.interactionState.kind,'corpse')
+ assert.equal(client.interactionState.canTake,true)
+ assert.equal(client.interactionState.canPut,false)
+})
 test('corpse inspection offers Take without Put and clears when the actual corpse retires',async t=>{
  const f=await fixture(t);f.client.setInteractionState(ID,'completed','Searched',null,[],4)
  assert.equal(f.client.interactionState.canTake,true);assert.equal(f.client.interactionState.canPut,false)

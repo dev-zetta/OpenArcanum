@@ -4799,18 +4799,24 @@ export default class ClientEngine extends ClientNetwork {
   }
 
   private async clickAuthorityTarget(targetId: string): Promise<void> {
+    let target = this.getInteractionTarget(targetId)
     let combat = this.combatState
-    if (combat?.supported && combat.backend === 'source-native' && combat.targets.some(target => target.id === targetId) &&
-        (combat.status !== 'ready' || !isCurrentRevision(this.authorityState, combat.revision))) {
+    const mayNeedNativeAdmission = combat?.supported
+      ? combat.backend === 'source-native' && combat.targets.some(opponent => opponent.id === targetId)
+      : combat?.status !== 'ready' && this.authorityState?.npcs?.some(npc => npc.id === targetId) &&
+        this.authorityState.actors.some(actor => actor.id === this.player?.id && actor.sourcePose)
+    if (target?.kind !== 'corpse' && mayNeedNativeAdmission &&
+        (combat?.status !== 'ready' || !isCurrentRevision(this.authorityState, combat.revision))) {
       combat = await this.refreshCombat()
       if (combat?.status !== 'ready' || !isCurrentRevision(this.authorityState, combat.revision)) return
+      target = this.getInteractionTarget(targetId)
     }
     const view = combat
-    if (view?.supported && view.targets.some(target => target.id === targetId && (view.backend !== 'source-native' || target.attackable))) {
+    if (target?.kind !== 'corpse' && view?.supported &&
+        view.targets.some(opponent => opponent.id === targetId && (view.backend !== 'source-native' || opponent.attackable))) {
       await this.attackTarget(targetId)
       return
     }
-    const target = this.getInteractionTarget(targetId)
     if (target?.kind === 'ground') await this.pickupGroundItem(targetId)
     else if (target?.kind === 'conversation') await this.beginConversation(targetId)
     else if (target) await this.useTarget(targetId)

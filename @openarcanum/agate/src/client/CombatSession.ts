@@ -55,7 +55,12 @@ export default class CombatSession {
       if(!this.pending&&!isCurrentRevision(revision,native.revision))this.scheduleRefresh()
       return
     }
-    if (!snapshot) return
+    if (!snapshot) {
+      const actor = this.client.authorityState.actors.find(row => row.id === this.client.player.id)
+      // Arrival can wake a stale Source view after the movement retry window.
+      if (native?.status === 'stale' && !this.pending && actor?.sourcePose && !isActorMoving(actor)) this.scheduleRefresh()
+      return
+    }
     if (this.publicState && this.publicState.epoch !== snapshot.epoch) this.invalidate()
     this.publicState = snapshot
     const state = this.client.combatState, own = snapshot.actors.find(row => row.id === this.client.player.id),
