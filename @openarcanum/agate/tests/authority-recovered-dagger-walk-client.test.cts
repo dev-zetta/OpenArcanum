@@ -23,10 +23,13 @@ async function loadClient() {
   return compiled.exports
 }
 
-test('the recovered dagger stays drawn during Walk and hits on the first NPC click after arrival',{
-  skip: !setting('ARMED_WALK_INPUT'), timeout: 360000,
+for(const [mode,label,inputSetting] of [
+  ['walk','Walk','ARMED_WALK_INPUT'],
+  ['run','Run','ARMED_RUN_INPUT'],
+] as const)test(`the recovered dagger stays drawn during ${label} and hits on the first NPC click after arrival`,{
+  skip: !setting(inputSetting), timeout: 360000,
 },async t=>{
-  const input = setting('ARMED_WALK_INPUT'), api = setting('API'), data = setting('RECOVERED_EQUIP_DATA')
+  const input = setting(inputSetting), api = setting('API'), data = setting('RECOVERED_EQUIP_DATA')
   const itemId = setting('WEAPON'), targetId = setting('ACTOR')
   assert.ok(input&&api&&data&&itemId&&targetId,'the local save and its matching campaign fixture are required')
   const {ClientEngine,AuthorityClient} = await loadClient()
@@ -83,32 +86,33 @@ test('the recovered dagger stays drawn during Walk and hits on the first NPC cli
     let moveReply:Promise<{status:string}>|undefined
     owner.move = (...args:unknown[]) => moveReply=submitMove(...args)
     const submittedMove = () => moveReply
-    const move = async (destination:readonly [number,number],armed:boolean) => {
-      let complete = false, failure:unknown, sawWalk = false
+    const move = async (destination:readonly [number,number],armed:boolean,gait:'walk'|'run'='walk') => {
+      client.setMovementMode(gait)
+      let complete = false, failure:unknown, sawGait = false
       moveReply=undefined
       const arrival = client.moveAuthoritativePlayer([...destination]).then(()=>{complete=true},(error:unknown)=>{failure=error;complete=true})
       const acknowledgement = submittedMove()
       if(!acknowledgement)await arrival
       if(failure)throw failure
-      assert.ok(acknowledgement,'client did not submit a walk')
+      assert.ok(acknowledgement,'client did not submit movement')
       assert.equal((await acknowledgement).status,'accepted')
-      assert.ok(client.movement,'client did not retain the accepted walk')
+      assert.ok(client.movement,'client did not retain the accepted movement')
       for(let i=0;i<90&&!complete;i++){
-        const frame = await read('step',sawWalk?250:50)
+        const frame = await read('step',sawGait?250:50)
         assert.equal(frame.stance,armed)
         assert.equal(frame.weapon,itemId)
-        if(frame.pose.animation?.mode==='walk')sawWalk=true
+        if(frame.pose.animation?.mode===gait)sawGait=true
       }
       if(failure)throw failure
-      assert.equal(complete,true,'campaign Walk did not settle')
+      assert.equal(complete,true,`campaign ${gait} did not settle`)
       await arrival
-      assert.equal(sawWalk,true,'expected a native Walk pose')
+      assert.equal(sawGait,true,`expected a native ${gait} pose`)
     }
     const origin:[number,number] = loaded.position
     const approach:[number,number] = [origin[0]-1,origin[1]]
     await move(approach,false)
     await owner.combatMode(client.player.id,true,client.authorityState.revision)
-    await move(origin,true)
+    await move(origin,true,mode)
     const arrived = await read()
     assert.deepEqual(arrived.position,origin)
     assert.equal(arrived.stance,true)
@@ -145,7 +149,7 @@ test('the recovered dagger stays drawn during Walk and hits on the first NPC cli
     assert.deepEqual(protocolErrors,[])
     const report=setting('REPORT')
     if(report)fs.writeFileSync(report,JSON.stringify({itemId,targetId,approach,arrival:origin,
-      armedWalk:true,clicks:clicks.length,frame:3,damage,fatigue,authorityCpuMs:frame.cpuMs},null,2)+'\n')
+      ['armed'+label]:true,clicks:clicks.length,frame:3,damage,fatigue,authorityCpuMs:frame.cpuMs},null,2)+'\n')
   } finally {
     client.combatSession?.dispose()
     owner?.close()
