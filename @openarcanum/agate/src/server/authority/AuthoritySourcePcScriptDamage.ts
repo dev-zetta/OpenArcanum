@@ -151,11 +151,11 @@ export default class AuthoritySourcePcScriptDamage {
     return freeze({actor:o.actor,resources:o.resources,killer:death.killer,animation:death.animation,
       trim:()=>{live();check((this.#status(draft)&0x200000)===0,'4D5620 pending effects require their actual trim participant')},
       hook:()=>{live();return this.#dyingHook(draft,death.killer)},flags:()=>{live();return this.#status(draft)},
-      worn:()=>{live();this.#emptyWear(draft)},
+      worn:()=>{live();this.#damageWear(draft)},
       hpTail:()=>{live();check(!frame.deathTailHp,'nonreentrant death HP tail required');frame.deathTailHp=true;try{this.#writeHp(32000,damageState(o.resources,o.actor,draft).healthDamage,draft)}finally{frame.deathTailHp=false}return 32000}})
   }
   assertDeathWear(resources:AuthorityResources,actor:AuthorityEntity,draft:ScriptTransactionDraft):void {
-    apply(ownerAssert,this,[resources,actor]);this.#emptyWear(draft)
+    apply(ownerAssert,this,[resources,actor]);this.#damageWear(draft)
   }
   #dyingHook(draft:ScriptTransactionDraft,killer:string|null):number {
     const o=this.#current(draft),attached=draft.attachmentBinding(`${o.id}#12`)??draft.attachmentBinding(`${o.sourcePath}#12`)
@@ -293,7 +293,7 @@ export default class AuthoritySourcePcScriptDamage {
       return word
     } finally {disposeAuthorityRawPlanningData(recipe)}
   }
-  #emptyWear(draft:ScriptTransactionDraft):string {
+  #damageWear(draft:ScriptTransactionDraft,daggerId:string|null=null):string {
     const o=this.#current(draft)
     apply(ownershipValidate,o.ownership,[])
     const before=wearFingerprint(o.ownership,o.actor,draft),image=parseWear(before) as WearImage,
@@ -321,7 +321,8 @@ export default class AuthoritySourcePcScriptDamage {
         'selected inventory item lost its actual map/manager/registry allocation')
       const lease=apply(captureAllocation,o.manager,[entity]) as EntityAllocationLease
       leases.push(lease);stable();check(lease.isCurrent(),'selected inventory allocation expired');stable()
-      check(item.invLocation<1000||item.invLocation>1008,'actual worn item needs the durability/equipment damage participant')
+      check(item.invLocation<1000||item.invLocation>1008||item.invLocation===1004&&entry.id===daggerId,
+        'actual worn item needs the durability/equipment damage participant')
     }
     for(let index=0;index<leases.length;index++){check(leases[index]!.isCurrent(),'selected inventory allocation expired during later reads');stable()}
     apply(ownershipValidate,o.ownership,[])
@@ -341,6 +342,17 @@ export default class AuthoritySourcePcScriptDamage {
     })
   }
   damage(targetId:string|null,amount:number,type:ScriptDamageType,draft:ScriptTransactionDraft,_invocation:Readonly<ScriptInvocation>):void {
+    this.#applyScriptDamage(targetId,amount,type,draft)
+  }
+  electricalShieldImpact(world:AuthorityOriginalSpellWorld,wearer:AuthorityEntity,daggerId:string|null,amount:number,draft:ScriptTransactionDraft):void {
+    world.assertIndependentNpcMelee(wearer,draft)
+    const o=this.#current(draft)
+    check(wearer!==o.actor&&wearer.map===o.map&&wearer.base.type==='Npc'&&i32(amount)&&amount>=3&&amount<=5,
+      'actual Electrical Shield impact wearer and damage required')
+    this.#applyScriptDamage(o.id,amount,2,draft,{wearer,daggerId})
+  }
+  #applyScriptDamage(targetId:string|null,amount:number,type:ScriptDamageType,draft:ScriptTransactionDraft,
+    impact?:Readonly<{wearer:AuthorityEntity;daggerId:string|null}>):void {
     const o=this.#scope;check(o,'damage coordinator ended')
     apply(assertDraft,o.engine,[draft])
     draft.guard(()=>{
@@ -355,15 +367,15 @@ export default class AuthoritySourcePcScriptDamage {
       this.#current(draft)
       let channels=originalScriptDamageChannels(amount,type)
       this.#status(draft)
-      if(!this.#takingDamageHook(draft))return
+      if(!this.#takingDamageHook(draft,impact?.wearer.sourcePath))return
       // Native post-TakingDamage object-mask400001 is Destroyed|Invulnerable.
       // Off/Inventory are not substituted for this exact guard.
       if((this.#status(draft)&0x400001)!==0)return
       const resistance:number[]=[]
       for(let index=0;index<5;index++) {
-        this.#emptyWear(draft)
+        this.#damageWear(draft,impact?.daggerId)
         const kind=ORIGINAL_DAMAGE_RESISTANCE_ORDER[index]!,source=sourceResistance(o.resources,o.actor,kind,draft)
-        this.#emptyWear(draft)
+        this.#damageWear(draft,impact?.daggerId)
         resistance.push(effectiveOriginalDamageResistance({resistanceType:kind,base:source.base,armor:[],effects:source.effects,
           ...(source.constitution===undefined?{}:{constitution:source.constitution})}))
       }
@@ -380,7 +392,7 @@ export default class AuthoritySourcePcScriptDamage {
         const runtime=o.deathRuntime?.();check(runtime,'direct damage wake requires its original FallDown owner');
         (require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).assertAuthorityOriginalPcDamageWakeBody(runtime.world,runtime.native,this,draft)
       }
-      const finalWear=this.#emptyWear(draft)
+      const finalWear=this.#damageWear(draft,impact?.daggerId)
       current=damageState(o.resources,o.actor,draft)
       check(wearFingerprint(o.ownership,o.actor,draft)===finalWear,'selected wear changed during the current HP read')
       const total=(channels[0]+channels[2]+channels[3])|0,requested=(current.healthDamage+total)|0
@@ -396,7 +408,7 @@ export default class AuthoritySourcePcScriptDamage {
       writeZeroPoison(o.resources,this,o.actor,draft)
       check(wearFingerprint(o.ownership,o.actor,draft)===finalWear,'selected wear changed during the zero Poison setter')
       current=damageState(o.resources,o.actor,draft)
-      this.#finishLethal(draft,null,0,total,0)
+      this.#finishLethal(draft,impact?.wearer.sourcePath??null,0,total,0)
       this.#current(draft)
       check(wearFingerprint(o.ownership,o.actor,draft)===finalWear,'selected wear changed during the closing source review')
       } finally {check(this.#damageFrames.pop()===frame,'damage frame lifetime changed');this.#activeDepth--;if(this.#activeDepth===0)this.#activeDraft=null}
@@ -465,9 +477,9 @@ export default class AuthoritySourcePcScriptDamage {
         if((context.damageFlags&0x1000000)===0&&(weaponFlags&0x80)===0){
           const resistance:number[]=[]
           for(let index=0;index<5;index++){
-            this.#emptyWear(draft)
+            this.#damageWear(draft)
             const kind=ORIGINAL_DAMAGE_RESISTANCE_ORDER[index]!,source=sourceResistance(o.resources,o.actor,kind,draft)
-            this.#emptyWear(draft)
+            this.#damageWear(draft)
             resistance.push(effectiveOriginalDamageResistance({resistanceType:kind,base:source.base,armor:[],effects:source.effects,
               ...(source.constitution===undefined?{}:{constitution:source.constitution})}))
           }
@@ -486,7 +498,7 @@ export default class AuthoritySourcePcScriptDamage {
         check(channels[1]===0,'nonzero Poison requires its native setter/status owner')
         check((current.life==='conscious'||(require('./AuthorityResources') as typeof import('./AuthorityResources')).hasAuthorityResourceOriginalPcUnconscious(o.resources,o.actor,draft))&&current.fatigueRecoveryAtMs===null,'unconscious Fatigue requires its original status/animation owner')
         if(current.life==='unconscious')check(Math.max(0,(current.fatigueDamage+channels[4])|0)>=current.maxFatigue,'direct combat damage wake requires its original conscious-prone owner')
-        const finalWear=this.#emptyWear(draft)
+        const finalWear=this.#damageWear(draft)
         current=damageState(o.resources,o.actor,draft)
         check(wearFingerprint(o.ownership,o.actor,draft)===finalWear,'selected wear changed during impact HP read')
         let total=(channels[0]+channels[2]+channels[3])|0

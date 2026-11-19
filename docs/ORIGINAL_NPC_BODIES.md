@@ -106,8 +106,13 @@ it is armor. The engine adjusts numerical magic and technological bonuses
 using the NPC's current aptitude, including the adjustment in its loaded
 sector. Normal resistance reduces health damage. Three-quarters of that
 resistance applies to fatigue damage, with native integer rounding.
-Armor that casts on hit still requires its own impact handling. Impacts that
-would cause death or unconsciousness leave both damage channels unapplied.
+Small Mystic Leather Armour uses the original Electrical Shield definition
+when a landed melee strike damages the wearer. The wearer casts at the attacker
+for 3–5 electrical damage in the strike transaction. The attacker's
+TakingDamage attachment can veto the shield damage. The original spell uses
+an empty secondary effect row. Unsupported impact spell components still need
+their original execution owners. Impacts that would kill the wearer or cause
+unconsciousness leave both damage channels unapplied.
 Other weapons, critical effects and dodge counterattacks require further work.
 
 The armored dagger replay enrolls an original archer with its existing body
@@ -121,6 +126,13 @@ The enchanted armor replay puts another original campaign item on the archer
 in a private fixture. At aptitude 0, the item's +31 magic armor class contributes
 +15 alongside its ordinary +19. Two seeded dagger rolls bracket the resulting
 accuracy threshold.
+
+The Electrical Shield replay equips the same archer with the installed armor
+prototype in a private fixture. It checks a miss, a landed dagger strike, the
+player's TakingDamage veto, direct script damage with no attacker, and checkpoint
+restoration of the player and archer. The production branch covers independent
+melee with the controlled player as attacker. Lethal retaliation needs the
+standalone player's complete death handling.
 
 The opt-in `authority-independent-npc-melee-runtime.test.cts` exercises the
 public attack command, rejects an undeclared target and checks committed

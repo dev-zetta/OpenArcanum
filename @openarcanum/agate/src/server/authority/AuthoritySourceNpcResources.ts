@@ -90,24 +90,24 @@ export default class AuthoritySourceNpcResources {
    this.#impact(o,originalScriptDamageChannels(amount,type),null,draft)
   })
  }
- applyMelee(source:AuthorityEntity,normal:number,fatigue:number,draft:ScriptTransactionDraft):void {
-  this.#operation(draft,o=>{
+ applyMelee(source:AuthorityEntity,normal:number,fatigue:number,draft:ScriptTransactionDraft):boolean {
+  return this.#operation(draft,o=>{
    check(o.damage&&source.id===o.damage.playerId,'actual controlled PC melee source required')
    check(signed(normal)>=0&&signed(fatigue)>=0,'nonnegative melee damage required')
-   this.#impact(o,[normal,0,0,0,fatigue],source,draft)
+   return this.#impact(o,[normal,0,0,0,fatigue],source,draft)
   })
  }
- #impact(o:Scope,input:OriginalDamageChannels,source:AuthorityEntity|null,draft:ScriptTransactionDraft):void {
+ #impact(o:Scope,input:OriginalDamageChannels,source:AuthorityEntity|null,draft:ScriptTransactionDraft):boolean {
    const damage=o.damage
    check(damage&&this.#depth===1,'NPC body impact cannot damage the same actor recursively')
-   if(input[0]===0&&input[4]===0)return
+   if(input[0]===0&&input[4]===0)return false
 
    const allowed=runOriginalTakingDamageHook(o.scripts.engine,draft,()=>{
     const binding=draft.attachmentBinding(o.path+'#23')??draft.attachmentBinding(o.id+'#23')
     return !binding||draft.invoke({scriptId:binding.scriptId,attachmentId:binding.id,attachmentPoint:23,
       triggererId:source?.id??null,attacheeId:o.path,extraId:null,playerId:damage.playerId})
    })
-   if(!allowed||draft.objectIsOff(o.path)||(readOriginalSourceActorState(o.resources,o.actor,draft).objectFlags&0x400001)!==0)return
+   if(!allowed||draft.objectIsOff(o.path)||(readOriginalSourceActorState(o.resources,o.actor,draft).objectFlags&0x400001)!==0)return false
 
    const inventory=apply(inventoryOwnerView,damage.ownership,[o.path,draft]) as ReturnType<InventoryOwnership['inventoryOwnerView']>
    check(inventory.entity===o.actor&&inventory.entries.length===inventory.inventoryIndex,'body impact requires the actual complete NPC inventory')
@@ -118,22 +118,18 @@ export default class AuthoritySourceNpcResources {
     if(item.entity.base.type==='Armor'&&item.invLocation>=1000&&item.invLocation<=1008)hasWornArmor=true
    }
    if(apply(leader,o.social,[o.path,draft])!==null){
-    if(source)return
+    if(source)return false
     check(false,'body impact on a follower requires its party owner')
    }
    const armor=hasWornArmor?withAuthoritySourceDefenderInputs(o.world,o.server,o.actor,draft,readSourceDefenderArmor):[]
-   if(!armor){
-    if(source)return
-    check(false,'spell-casting armor needs its original impact owner')
-   }
    const terms=readAuthorityResourceSourceNpcResistanceSource(o.resources,o.actor,0,draft)
    const resistance=effectiveOriginalDamageResistance({resistanceType:0,base:terms.base,armor:armor.map(item=>item.resistance),effects:terms.effects})
    const [health,,,,fatigue]=applyOriginalDamageResistance(input,[resistance,0,0,0,resistance])
-   if(health<=0&&fatigue<=0)return
+   if(health<=0&&fatigue<=0)return false
    const before=readAuthorityResourceOriginalNpcFatigueState(o.resources,o.actor,draft)
    check(o.actor.map===o.map&&before.life==='conscious','body impact requires a conscious loaded actor')
    // Leave impacts that require an additional lifecycle owner unapplied.
-   if(source&&(health>=before.hitPoints||fatigue>=before.fatiguePoints))return
+   if(source&&(health>=before.hitPoints||fatigue>=before.fatiguePoints))return false
    check(health<before.hitPoints,'lethal body impacts require the NPC death owner')
    check(fatigue<before.fatiguePoints,'body impacts that cause unconsciousness require the NPC wake owner')
    if(health>0)stageAuthorityResourceOriginalNpcHpAbsolute(o.resources,this,o.actor,before.healthDamage+health,before.healthDamage,draft)
@@ -141,6 +137,7 @@ export default class AuthoritySourceNpcResources {
 
    const hit=stageHit??=(require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).default.prototype.stageIndependentNpcHit
    apply(hit,o.world,[o.actor,this,draft])
+   return true
  }
  recoverFatigue(event:Readonly<ScriptFatigueEvent>,draft:ScriptTransactionDraft):void {
   const o=this.#scope;check(o,'Source NPC resource owner ended');assertScriptHostEventDispatch(o.scripts.engine,draft,event)

@@ -36,7 +36,7 @@ export interface OriginalSpellEyeCandyNativeFacts {
   readonly artNumber:number; readonly requestedPalette:1; readonly nativeScale:4
   readonly translucent:1; readonly nativeFlags:0xab; readonly foreWord:number; readonly backWord:number
 }
-const bindings = new WeakMap<object, {readonly catalog: ScriptEyeCandyCatalog; readonly casting:ReadonlyMap<number,readonly(string|null)[]>; readonly native:ReadonlyMap<number,OriginalSpellEyeCandyNativeFacts>;readonly artMetadata:readonly OriginalEyeCandyArtMetadata[]}>()
+const bindings = new WeakMap<object, {readonly catalog: ScriptEyeCandyCatalog; readonly casting:ReadonlyMap<number,readonly(string|null)[]>; readonly native:ReadonlyMap<number,OriginalSpellEyeCandyNativeFacts>;readonly artMetadata:readonly OriginalEyeCandyArtMetadata[];readonly electricalShieldEmpty:boolean}>()
 function fail(detail: string): never {
   throw Object.assign(new Error(`Spell EyeCandy content: ${detail}`), {code: 'INVALID_SPELL_EYE_CANDY_CONTENT'})
 }
@@ -82,9 +82,11 @@ export async function loadOriginalSpellEyeCandyContent(value: unknown, reader: {
   check(entry && Object.hasOwn(entry, 'value') && typeof entry.value === 'string' &&
     entry.value.toLowerCase() === 'rules/spelleyecandy.mes', 'wrong original rules supplier')
   const casting=new Map<number,readonly(string|null)[]>(),numbers=new Map<number,number>()
+  let electricalShieldEmpty=false
   const resources = await loadOriginalEyeCandyResources({profile: timed?'native-item-spell-eye-candy-150-189-v2':'native-item-spell-eye-candy-v1',
     rules: value.rules, names: value.names, sound: value.sound, art: value.art, parseRules: bytes => {
       const index = parseOriginalSpellEyeCandy(bytes)
+      electricalShieldEmpty=[0,1,3,4].every(component=>index.entries[originalSpellEyeCandyAddress(87,component).id]?.text==='')
       for(const spell of spells)casting.set(spell,Object.freeze([0, 1, 4].map(component => {
         const address = originalSpellEyeCandyAddress(spell, component), entry = index.entries[address.id]
         return entry?.row === address.row ? entry.text : null
@@ -119,8 +121,15 @@ export async function loadOriginalSpellEyeCandyContent(value: unknown, reader: {
     },
     dispose() {bindings.delete(cap)},
   })
-  bindings.set(cap, Object.freeze({catalog: resources.catalog, casting, native,artMetadata:resources.artMetadata}))
+  bindings.set(cap, Object.freeze({catalog: resources.catalog, casting, native,artMetadata:resources.artMetadata,electricalShieldEmpty}))
   return cap
+}
+
+/** The armor's Begin uses the present-empty secondary destination (873).
+ * The populated primary destination (872) is outside this cast. */
+export function assertOriginalElectricalShieldEmptyEyeCandy(value:unknown):void {
+  assertOriginalSpellEyeCandyContent(value)
+  check(bindings.get(value)!.electricalShieldEmpty,'Electrical Shield requires its original empty cast and secondary destination rows')
 }
 
 /** Private WeakMap lookup authenticates this exact live spell-content object;

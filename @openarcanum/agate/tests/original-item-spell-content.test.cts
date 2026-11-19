@@ -29,6 +29,19 @@ test('genuine byte-backed selected definitions retain both complete suppliers an
   assert.equal(Object.isFrozen(content),true);assert.equal(Object.isFrozen(content.sources),true)
   assert.throws(()=>content.definition(-1),/identity/)
 })
+test('the armor impact reader skips use-only spells and reports a reached unsupported impact row',async()=>{
+  const f=fixture()
+  const unsupported=Buffer.from('\r\n{6000}{AoE: Tgt_None}\r\n{6001}{Cost: 0}\r\n{6003}{ItemTriggers: Parent_Hit}\r\n')
+  const bytes=Buffer.concat([f.spells,unsupported])
+  f.files.set(f.document.sources.spellList.path,bytes)
+  f.document.sources.spellList.sha256=hash(bytes)
+  const content=await api.loadOriginalItemSpellContent(f.document,f.reader)
+  assert.equal(api.readOriginalArmorHitSpell(content,150),null)
+  assert.throws(()=>api.readOriginalArmorHitSpell(content,100),/armor impact spell 100 at row 6000/)
+  assert.throws(()=>api.readOriginalArmorHitSpell(content,10000),/identity/)
+  content.dispose()
+  assert.throws(()=>api.readOriginalArmorHitSpell(content,150),/disposed/)
+})
 test('copies and foreign objects do not inherit the private content identity and disposal revokes retained methods',async()=>{
   const f=fixture(),content=await api.loadOriginalItemSpellContent(f.document,f.reader),read=content.definition
   assert.throws(()=>api.assertOriginalItemSpellContent({...content}),/foreign/)

@@ -4898,7 +4898,6 @@ export default class AuthorityOriginalSpellWorld {
     const defender=this.#pcStrikeInvocation?.targetRead
     check(defender?.actor()===target,'Independent melee requires the selected NPC input owner')
     const worn=readSourceDefenderArmor(defender)
-    if(!worn)return 1
     const armor=readAuthorityResourceSourceNpcArmorClass(o.resources,target,draft)
     const defense=originalCritterArmorClass({
       guard:fn=>draft.guard(fn),baseArmorClass:()=>armor.base,
@@ -4949,7 +4948,11 @@ export default class AuthorityOriginalSpellWorld {
       return draft.random(range.minimum,range.maximum)
     }
     const route=(require('./AuthorityServer') as typeof import('./AuthorityServer')).applyAuthorityIndependentNpcMelee
-    route(server,this,pc,target,damage(0),damage(4),draft)
+    if(route(server,this,pc,target,damage(0),damage(4),draft)&&weapon){
+      // The weapon's empty item spell list clears the native trigger source.
+      const work=this.#pcStrikeInvocation!.work
+      work.combatAfter=animationFreeze({...work.combatAfter,itemTriggerSourceLow:0,itemTriggerSourceHigh:0})
+    }
     return 1
   }
   assertIndependentNpcMelee(target:AuthorityEntity,draft:ScriptTransactionDraft):void {

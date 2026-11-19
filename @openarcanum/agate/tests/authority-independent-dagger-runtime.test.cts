@@ -62,6 +62,8 @@ interface ReplayStrike {
   damage: readonly [health:number,fatigue:number]
   rngAtContact?: number
   dodge?: true
+  retaliation?: number
+  vetoRetaliation?: true
 }
 
 interface ReplayArmor {
@@ -70,6 +72,7 @@ interface ReplayArmor {
   magicArmorClass:number
   resistance:number
   scriptedDamage:number
+  impactSpell?:number
   scaled?:{aptitude:number;armorClass:number}
 }
 
@@ -119,9 +122,11 @@ async function replayDaggerStrikes(t:import('node:test').TestContext,data:string
       await join(session.observerToken,'observer')
     }
     const vitals = () => api.readAuthorityResourceActor(server.resources,target)
+    const playerVitals = () => api.readAuthorityResourceActor(server.resources,player)
     const bodyAid = () => world.readActorAnimationBody(target).currentAid as number
     const attackStatus = () => api.readAuthorityOriginalSourcePcAttackRequest(world,player)
     const engine = server.scripts.engine
+    const playerDamageHook = () => engine.binding('16086.json#23')?.counters[0]
     const assertArmor = (expected: ReplayArmor) => {
       const item=server.ownership.itemView(expected.id)
       assert.equal(item?.parent,target.sourcePath)
@@ -141,14 +146,22 @@ async function replayDaggerStrikes(t:import('node:test').TestContext,data:string
       inspect.rollback()
     }
     let protection:ReplayArmor['scaled']
-    if(armor?.scaled){
-      const expected=armor.scaled
+    if(armor?.scaled||armor?.impactSpell){
       const inspect=engine.prepareDraft((draft:import('../src/shared/scripting/ScriptApi').ScriptTransactionDraft)=>{
         api.withAuthoritySourceDefenderInputs(world,server,target,draft,(read:import('../src/server/authority/AuthoritySourceDefenderInputs').AuthoritySourceDefenderReadScope)=>{
-          const worn=api.readSourceDefenderArmor(read).find((item:{id:string})=>item.id===armor.id)
-          assert.ok(worn)
-          protection={aptitude:read.aptitude(),armorClass:worn.adjustedMagicArmorClass}
-          assert.deepEqual(protection,expected)
+          if(armor.scaled){
+            const worn=api.readSourceDefenderArmor(read).find((item:{id:string})=>item.id===armor.id)
+            assert.ok(worn)
+            protection={aptitude:read.aptitude(),armorClass:worn.adjustedMagicArmorClass}
+            assert.deepEqual(protection,armor.scaled)
+          }
+          if(armor.impactSpell){
+            const item=read.targetWorn(1006)
+            assert.equal(item?.sourcePath,armor.id)
+            assert.equal(read.intField(item!,0x64),armor.impactSpell)
+            assert.equal(read.intField(item!,0x65),10000)
+            assert.equal(read.intField(item!,0x69),-1)
+          }
         })
       },{scriptId:'engine:independent-npc-armor-replay',line:0})
       inspect.rollback()
@@ -156,6 +169,16 @@ async function replayDaggerStrikes(t:import('node:test').TestContext,data:string
     const results = []
     for (const [index,strike] of strikes.entries()) {
       const before = vitals(), beforeAid = bodyAid()
+      const playerBefore = armor?.impactSpell ? playerVitals() : undefined
+      const hookCountBefore = armor?.impactSpell ? playerDamageHook() : undefined
+      if(armor?.impactSpell)assert.equal(typeof hookCountBefore,'number','the fixture must install its TakingDamage witness')
+      if(strike.vetoRetaliation){
+        const setup=engine.prepareDraft((draft:import('../src/shared/scripting/ScriptApi').ScriptTransactionDraft)=>
+          draft.setSharedFlag('owned',0,1),{scriptId:'engine:independent-armor-veto-replay',line:0})
+        setup.commit()
+        setup.flushEffects()
+        assert.deepEqual(setup.publicationErrors,[])
+      }
       const messagesBefore = feedback.length
       const request = server.changeCombat(command(3+index,'attack'))
       assert.equal(request.ok,true,JSON.stringify(request))
@@ -163,7 +186,7 @@ async function replayDaggerStrikes(t:import('node:test').TestContext,data:string
       assert.equal(server.changeEquipment(command(100+index,'unequip')).code,'COMBAT_BUSY')
 
       const windUp = new Set<number>()
-      let contact: {frame:number,bodyAid:number,rng:number,after:ReturnType<typeof vitals>}|undefined
+      let contact: {frame:number,bodyAid:number,rng:number,after:ReturnType<typeof vitals>;playerAfter?:ReturnType<typeof playerVitals>}|undefined
       for (let step=0;step<110&&attackStatus().length;step++) {
         now = Math.max(now,server.scriptTickAt)+15
         await server.advanceSimulationAsync(now)
@@ -173,6 +196,7 @@ async function replayDaggerStrikes(t:import('node:test').TestContext,data:string
         const after = vitals()
         if (pose?.weapon === 2 && pose.frame < 3) {
           assert.deepEqual(after,before)
+          if (playerBefore) assert.deepEqual(playerVitals(),playerBefore)
           assert.equal(feedback.length,messagesBefore)
           if (pose.frame === 2 && !windUp.has(2)) {
             // Voice and approach rolls have finished before this reproducible draw.
@@ -185,7 +209,7 @@ async function replayDaggerStrikes(t:import('node:test').TestContext,data:string
           windUp.add(pose.frame)
         }
         if (!contact && pose?.weapon === 2 && pose.frame === 3) {
-          contact = {frame:pose.frame,bodyAid:bodyAid(),rng:engine.snapshot().rng,after}
+          contact = {frame:pose.frame,bodyAid:bodyAid(),rng:engine.snapshot().rng,after,...(playerBefore?{playerAfter:playerVitals()}:{})}
         }
       }
       assert.equal(attackStatus().length,0)
@@ -202,6 +226,16 @@ async function replayDaggerStrikes(t:import('node:test').TestContext,data:string
       assert.equal(contact.after.life,'conscious')
       assert.equal(vitals().healthSequence,contact.after.healthSequence)
       assert.equal(vitals().fatigueSequence,contact.after.fatigueSequence)
+      if(playerBefore){
+        const retaliation=strike.retaliation??0
+        assert.equal(playerBefore.hitPoints-contact.playerAfter.hitPoints,retaliation)
+        assert.equal(playerBefore.fatiguePoints,contact.playerAfter.fatiguePoints)
+        // The original PC damage owner also calls the FT and Poison setters.
+        assert.equal(contact.playerAfter.healthSequence,playerBefore.healthSequence+2*Number(retaliation>0))
+        assert.equal(contact.playerAfter.fatigueSequence,playerBefore.fatigueSequence+Number(retaliation>0))
+        assert.equal(playerVitals().healthSequence,contact.playerAfter.healthSequence)
+        assert.equal(playerDamageHook(),hookCountBefore+Number(retaliation>0||!!strike.vetoRetaliation))
+      }
       assert.equal(server.pcMotionOwner.sourcePose().attack,undefined)
       if (strike.dodge) {
         const deadline = process.hrtime.bigint()+5_000_000_000n
@@ -214,7 +248,8 @@ async function replayDaggerStrikes(t:import('node:test').TestContext,data:string
         assert.equal(published.event.revision,published.revision)
         assert.equal(published.attackFrame,3)
       } else assert.equal(feedback.length,messagesBefore)
-      results.push({seed:strike.seed,before,windUp:[...windUp],contact})
+      results.push({seed:strike.seed,before,playerBefore,windUp:[...windUp],contact,
+        ...(playerBefore?{retaliationVetoed:!!strike.vetoRetaliation,playerDamageHooks:playerDamageHook()}: {})})
     }
     if (checkRoster) {
       await server.setPausedAsync({id:200,type:'pause'})
@@ -242,6 +277,8 @@ async function replayDaggerStrikes(t:import('node:test').TestContext,data:string
     if(armor){
       const before=vitals(),prepare=()=>engine.prepare({scriptId:'owned:npc-armor-impact',entryLine:0,
         attachmentPoint:1,triggererId:target.sourcePath,attacheeId:null,extraId:null,playerId:player.id})
+      const currentPlayer=armor.impactSpell?playerVitals():undefined
+      const currentHooks=armor.impactSpell?playerDamageHook():undefined
       const pending=prepare()
       pending.commit()
       pending.preflightRollback()
@@ -254,10 +291,14 @@ async function replayDaggerStrikes(t:import('node:test').TestContext,data:string
       const after=vitals()
       assert.equal(before.hitPoints-after.hitPoints,armor.scriptedDamage)
       assert.equal(before.fatiguePoints-after.fatiguePoints,armor.scriptedDamage)
+      if(currentPlayer)assert.deepEqual(playerVitals(),currentPlayer)
+      if(currentPlayer)assert.equal(playerDamageHook(),currentHooks)
       assert.equal(bodyAid()>>>6&31,23)
       await server.setPausedAsync({id:201,type:'pause'})
       server.applyCheckpoint(server.validateCheckpoint(server.createCheckpoint()))
       assert.deepEqual(vitals(),after)
+      if(currentPlayer)assert.deepEqual(playerVitals(),currentPlayer)
+      if(currentPlayer)assert.equal(playerDamageHook(),currentHooks)
       assertArmor(armor)
       server.assertHealthyWorld()
       mitigation={armorId:armor.id,before,after}
@@ -305,4 +346,16 @@ test('original enchanted armor scales the protection against the independent dag
     {seed:1812,damage:[0,0],rngAtContact:4030023523},
     {seed:37,damage:[2,1]},
   ],{armor:{id:armorId,armorClass:19,magicArmorClass:31,resistance:5,scriptedDamage:12,scaled:{aptitude:0,armorClass:15}}})
+})
+
+test('campaign Electrical Shield armor retaliates once at the independent dagger strike frame', {
+  skip: !setting('REACTIVE_ARMOR_DATA'), timeout: 270000,
+}, async t => {
+  const armorId=setting('ARMOR')
+  assert.ok(armorId,'original worn Electrical Shield armor ID required')
+  await replayDaggerStrikes(t,setting('REACTIVE_ARMOR_DATA')!,[
+    {seed:1812,damage:[0,0],rngAtContact:4030023523},
+    {seed:37,damage:[2,1],retaliation:3,rngAtContact:186096244},
+    {seed:37,damage:[2,1],vetoRetaliation:true,rngAtContact:186096244},
+  ],{armor:{id:armorId,armorClass:30,magicArmorClass:0,resistance:0,scriptedDamage:12,impactSpell:87}})
 })

@@ -43,13 +43,12 @@ interface SourceDefenderArmor {
 
 /** Read numeric protection from the first item in each worn slot. Worn
  * item-spell dispatch remains the responsibility of the impact owner. */
-export function readSourceDefenderArmor(read:AuthoritySourceDefenderReadScope):readonly SourceDefenderArmor[]|null {
+export function readSourceDefenderArmor(read:AuthoritySourceDefenderReadScope):readonly SourceDefenderArmor[] {
  const armor:SourceDefenderArmor[]=[]
  for(let slot=1000;slot<=1008;slot++){
   const item=read.targetWorn(slot)
   if(!item||read.intField(item,0x14f)!==7)continue
-  const complexity=read.intField(item,0x60),firstSpell=read.intField(item,0x64),secondSpell=read.intField(item,0x65)
-  if(firstSpell!==10000||secondSpell!==10000)return null
+  const complexity=read.intField(item,0x60)
   let aptitude:number|undefined
   const adjustment={complexity:()=>complexity,wearerType:()=>16,aptitude:()=>aptitude??=read.aptitude()}
   const armorClass=read.intField(item,0x98),magicArmorClass=read.intField(item,0x99)

@@ -65,7 +65,9 @@ import {readOriginalResourceActorIds} from './OriginalResourceSources'
 import {loadOriginalSourceResourceContent} from './OriginalSourceResourceContent'
 import AuthorityOriginalNearbyActors from './AuthorityOriginalNearbyActors'
 import {readOriginalScrollDistance} from './OriginalScrollDistance'
-import {readAuthorityResourceSourcePcPerception} from './AuthorityResources'
+import {readAuthorityResourceSourcePcPerception,readAuthorityResourceSourceAptitudeTerms} from './AuthorityResources'
+import {evaluateOriginalSourceAptitude} from '../combat/OriginalSourceAptitude'
+import {withAuthoritySourceDefenderInputs} from './AuthoritySourceDefenderInputs'
 import ScriptEngine,{assertScriptFinalizingDraft,readScriptFinalizingSpellEvents,readScriptFinalizingFatigueEvents,readScriptFinalizingCorpseDecayEvents,readScriptFinalizingCombatFocusEvents,readScriptFinalizingRestingEvents,readScriptFinalizingObjectLockEvents,type ScriptNativePlanningState,type PreparedScriptTransaction} from '../../shared/scripting/ScriptEngine'
 import type { ScriptPresentation, ScriptTransactionDraft, ScriptFloatingSpeechRequest } from '../../shared/scripting/ScriptApi'
 import {readOriginalFloatingSpeechConfig,type OriginalFloatingSpeechConfig,type OriginalFloatingSpeechState,type OriginalFloatingSpeechEnvelope} from '../../shared/render/OriginalFloatingSpeech'
@@ -145,7 +147,7 @@ import OriginalMerchantInventoryHost, {readOriginalItemSpellSource,reviewOrigina
 import { loadOriginalInventoryRecipes, type OriginalInventoryRecipeContent } from './OriginalInventoryRecipeContent'
 import {loadOriginalAmmoBirthContent,type OriginalAmmoBirthContent} from './OriginalAmmoBirthContent'
 import { loadOriginalMerchantBuyContent, type OriginalMerchantBuyContent } from './OriginalMerchantBuyContent'
-import { loadOriginalItemBirthTerrains, captureOriginalRouteTerrainCatalog, assertOriginalRouteTerrainCatalog, readOriginalRouteTerrainSlippery, type OriginalItemBirthTerrains } from './OriginalItemBirthTerrain'
+import { loadOriginalItemBirthTerrains, captureOriginalRouteTerrainCatalog, assertOriginalRouteTerrainCatalog, readOriginalRouteTerrainSlippery, readOriginalRouteTerrainAptitudeAdjustment, type OriginalItemBirthTerrains } from './OriginalItemBirthTerrain'
 import { loadOriginalContainerBirthContent, type OriginalContainerBirthContent } from './OriginalContainerBirthContent'
 import { loadOriginalGroundSources, originalGroundSourceMapIds, type OriginalGroundSources } from './OriginalGroundSources'
 import { captureOriginalGroundReferences, type OriginalGroundReferences } from './OriginalGroundReferences'
@@ -226,7 +228,7 @@ import AuthorityCombat from './AuthorityCombat'
 import AuthorityResources, {readAuthorityResourceActor,readAuthorityResourceFinalizingActor,isAuthorityResourceEffectRecoveryRequest,isAuthorityResourceHealingRecoveryRequest, type PreparedAuthorityResources} from './AuthorityResources'
 import {validateOriginalFatigueQueue,ORIGINAL_FATIGUE_RECOVERY_DELAY_MS} from '../combat/OriginalFatigue'
 import {validateOriginalRestingQueue,ORIGINAL_RESTING_DELAY_MS} from '../combat/OriginalResting'
-import {loadOriginalItemSpellContent, assertOriginalItemSpellContent, type OriginalItemSpellContent} from './OriginalItemSpellContent'
+import {loadOriginalItemSpellContent, assertOriginalItemSpellContent, readOriginalArmorHitSpell, type OriginalItemSpellContent} from './OriginalItemSpellContent'
 import {loadOriginalSpellGoalContent, type OriginalSpellGoalContent} from './OriginalSpellGoalContent'
 import AuthorityOriginalSpellRuns, {validateAuthorityOriginalSpellTimerQueue,type AuthorityOriginalSpellRun,type PreparedAuthorityOriginalSpellRunRestore} from './AuthorityOriginalSpellRuns'
 import AuthorityOriginalSpellCasting,{assertAuthorityOriginalTimedComponentRunOwner,dispatchAuthorityOriginalTimedInterrupt,snapshotAuthorityOriginalNativeCasting,assertAuthorityOriginalCastingSourceGoalPolicy,assertAuthorityOriginalCastingSourceBindingMetadata} from './AuthorityOriginalSpellCasting'
@@ -299,7 +301,7 @@ import type AuthorityOriginalItemSpellBackend from './AuthorityOriginalItemSpell
 import {AUTHORITY_PROTOCOL_VERSION} from '../../shared/AuthorityProtocol'
 import {readAuthorityOriginalAttackPlanningOwners,assertAuthorityOriginalSourceAttackSceneryGoalPolicy,peekAuthorityOriginalSourceAttackPose,hasAuthorityOriginalAttackPresentation,prepareAuthorityOriginalProjectileRegistration,prepareAuthorityOriginalProjectileBindings,type AuthorityOriginalProjectileRegistration} from './AuthorityOriginalSpellWorld'
 import {readOriginalNpcBodyPose,type OriginalNpcBodyPose} from '../../shared/render/OriginalNpcBodyPose'
-import {loadOriginalSpellEyeCandyContent, type OriginalSpellEyeCandyContent} from './OriginalSpellEyeCandyContent'
+import {loadOriginalSpellEyeCandyContent, assertOriginalElectricalShieldEmptyEyeCandy, type OriginalSpellEyeCandyContent} from './OriginalSpellEyeCandyContent'
 import {loadOriginalScriptEyeCandyContent, type OriginalScriptEyeCandyContent} from './OriginalScriptEyeCandyContent'
 import AuthorityOriginalPcCorpse, {type AuthorityPcCorpseServices} from './AuthorityOriginalPcCorpse'
 import {readOriginalPcCorpseCheckpoint,validateOriginalPcCorpseDeath,type OriginalPcCorpseCheckpoint} from './OriginalPcCorpseCheckpoint'
@@ -3586,7 +3588,7 @@ export class AuthorityServer {
       this.contentIdentity=createHash('sha256').update(this.contentIdentity).update(sourceObjectLocksIdentity(this.originalLockContent,this.calendar)).digest('hex')
     if (pcMotionIdentity !== null) this.contentIdentity = createHash('sha256').update(this.contentIdentity).update(pcMotionIdentity).digest('hex')
     if(this.#sourceNpcBodyDamageIds.size)this.contentIdentity=createHash('sha256').update(this.contentIdentity)
-      .update('independent-npc-melee-dodge-v1').digest('hex')
+      .update('independent-npc-melee-dodge-v1').update('independent-npc-electrical-shield-v1').digest('hex')
     for (const {content} of this.actorAnimationAssets)
       this.contentIdentity = createHash('sha256').update(this.contentIdentity).update('original-actor-animation-v1').update(content.identity).digest('hex')
     if (this.originalActorMetadata) this.contentIdentity = createHash('sha256').update(this.contentIdentity).update(this.originalActorMetadata.contentIdentity).digest('hex')
@@ -4883,11 +4885,49 @@ export class AuthorityServer {
     }})
   }
   applyIndependentNpcMelee(world:AuthorityOriginalSpellWorld,source:AuthorityEntity,target:AuthorityEntity,
-    normal:number,fatigue:number,draft:ScriptTransactionDraft):void {
+    normal:number,fatigue:number,draft:ScriptTransactionDraft):boolean {
     if(world!==this.sourceSpellWorld||source!==this.player)throw Error('Independent melee requires the controlled player and actual World')
     world.assertIndependentNpcMelee(target,draft)
     const owner=this.#sourceNpcResources.get(target.sourcePath)
-    if(owner&&this.#sourceNpcBodyDamageIds.has(target.sourcePath))owner.applyMelee(source,normal,fatigue,draft)
+    if(!owner||!this.#sourceNpcBodyDamageIds.has(target.sourcePath)||!owner.applyMelee(source,normal,fatigue,draft))return false
+    this.#applyIndependentArmorHitSpell(world,target,draft)
+    return true
+  }
+  #applyIndependentArmorHitSpell(world:AuthorityOriginalSpellWorld,wearer:AuthorityEntity,draft:ScriptTransactionDraft):void {
+    const content=this.itemSpellContent
+    const spell=withAuthoritySourceDefenderInputs(world,this,wearer,draft,read=>{
+      let shield:ReturnType<typeof readOriginalArmorHitSpell>=null
+      for(let slot=1000;slot<=1008;slot++){
+        const armor=read.targetWorn(slot)
+        if(!armor||read.intField(armor,0x14f)!==7)continue
+        // Original item notifications stop at the first 10000, even in a sparse list.
+        for(let field=0x64;field<=0x68;field++){
+          const id=read.intField(armor,field)
+          if(id===10000)break
+          if(!content)throw Error(`Armor impact spell ${id} requires original item spell content`)
+          const reaction=readOriginalArmorHitSpell(content,id)
+          if(!reaction)continue
+          const complexity=read.intField(armor,0x60)
+          if(read.intField(armor,0x69)!==-1||complexity<=0)throw Error(`Armor impact spell ${id} requires its original magic item and unlimited mana`)
+          // Electrical Shield can fizzle when the wearer's aptitude suppresses the item.
+          if(Math.trunc((read.aptitude()+complexity)/2)>0)shield=reaction
+        }
+      }
+      return shield
+    })
+    if(!spell)return
+    const state=readOriginalSourceActorState(this.resources,this.player,draft)
+    if(state.dead||(state.objectFlags&0x400003)!==0)return
+    assertOriginalElectricalShieldEmptyEyeCandy(this.spellEyeCandyContent)
+    const dagger=this.sourcePcEquippedDagger(world,draft)
+    if(!this.#sourcePcScriptDamage||!this.itemBirthTerrains||!this.map.id)throw Error('Electrical Shield requires the original player damage and terrain owners')
+    const terrain=captureOriginalRouteTerrainCatalog(this.itemBirthTerrains),terms=readAuthorityResourceSourceAptitudeTerms(this.resources,this.player,draft)
+    const aptitude=evaluateOriginalSourceAptitude(terms,()=>readOriginalRouteTerrainAptitudeAdjustment(terrain,this.map.id!,[state.location.high,state.location.low]))
+    // Original initial spell admission draws for a negative target aptitude.
+    // Its signed threshold cannot pass a roll from 1 through 100.
+    if(aptitude<0)draft.random(1,100)
+    sourceAttackFactoryApply(sourcePcElectricalShieldImpact,this.#sourcePcScriptDamage,
+      [world,wearer,dagger?.objectId??null,draft.random(spell.minimum,spell.maximum),draft])
   }
   readSourceNpcResourceOwners(world:AuthorityOriginalSpellWorld,actor:AuthorityEntity,coordinator?:unknown):AuthoritySourceNpcResourceOwners {
     const o=this.#sourceNpcResourceOwners.get(actor)
@@ -11144,6 +11184,7 @@ export function stageAuthorityOriginalTimedSpellComponent(server:AuthorityServer
 export function readAuthorityOriginalSourceAttackFactoryOwners(server:AuthorityServer,world:AuthorityOriginalSpellWorld,actor:AuthorityEntity):AuthorityOriginalSourceAttackFactoryOwners&{readonly ai:AuthorityAi} {return sourceAttackFactoryApply(sourceAttackFactoryRead,server,[world,actor])}
 const sourcePcDamageBinding=AuthoritySourcePcScriptDamage.prototype.assertBinding,sourcePcCombatDamageRead=AuthorityServer.prototype.readSourcePcCombatDamageCoordinator
 const sourcePcFatigueRecover=AuthoritySourcePcScriptDamage.prototype.recoverFatigue
+const sourcePcElectricalShieldImpact=AuthoritySourcePcScriptDamage.prototype.electricalShieldImpact
 const sourceNpcFatigueRecover=AuthoritySourceNpcScriptDamage.prototype.recoverFatigue,sourceNpcDamage=AuthoritySourceNpcScriptDamage.prototype.damage,sourceNpcInitialize=AuthoritySourceNpcScriptDamage.prototype.initialize,
   sourceNpcHealHp=AuthoritySourceNpcScriptDamage.prototype.healHp,sourceNpcRestingRecover=AuthoritySourceNpcScriptDamage.prototype.recoverResting,
   sourceNpcOwners=AuthorityServer.prototype.readSourceNpcScriptDamageOwners
@@ -11369,6 +11410,6 @@ const sourceNpcBodyOwnersRead=AuthorityServer.prototype.readSourceNpcBodyOwners
 export function readAuthoritySourceNpcBodyOwners(server:AuthorityServer,...args:Parameters<AuthorityServer['readSourceNpcBodyOwners']>):ReturnType<AuthorityServer['readSourceNpcBodyOwners']>{return sourceAttackFactoryApply(sourceNpcBodyOwnersRead,server,args)}
 
 const applyIndependentNpcMelee=AuthorityServer.prototype.applyIndependentNpcMelee
-export function applyAuthorityIndependentNpcMelee(server:AuthorityServer,...args:Parameters<AuthorityServer['applyIndependentNpcMelee']>):void {
-  Reflect.apply(applyIndependentNpcMelee,server,args)
+export function applyAuthorityIndependentNpcMelee(server:AuthorityServer,...args:Parameters<AuthorityServer['applyIndependentNpcMelee']>):boolean {
+  return Reflect.apply(applyIndependentNpcMelee,server,args)
 }

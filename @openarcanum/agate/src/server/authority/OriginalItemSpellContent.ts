@@ -3,7 +3,8 @@ import {createHash} from 'node:crypto'
 import {types} from 'node:util'
 import {parseOriginalItemSpell150, type OriginalItemSpell150} from '@openarcanum/original-formats/mes/OriginalItemSpell150'
 import {parseOriginalItemSpell189, type OriginalItemSpell189} from '@openarcanum/original-formats/mes/OriginalItemSpell189'
-import {parseOriginalSpellList} from '@openarcanum/original-formats/mes/OriginalSpellList'
+import {parseOriginalSpellList, type OriginalSpellListDefinition} from '@openarcanum/original-formats/mes/OriginalSpellList'
+import {parseOriginalMes} from '@openarcanum/original-formats/mes/OriginalMes'
 
 export interface OriginalItemSpellSource {
   readonly path: string
@@ -29,6 +30,31 @@ export interface OriginalItemSpellContent {
 }
 const bindings = new WeakMap<object, ReadonlyMap<number,OriginalItemSpellDefinition>>()
 const absentAi = new WeakMap<object, ReadonlySet<number>>()
+const impactRows = new WeakMap<OriginalItemSpellContent, Readonly<{rows:readonly OriginalSpellListDefinition[];hasDamageComponent:boolean}>>()
+const armorHitTriggers = 'Parent_Hit | Target_Attacker | Target_Attacker_Weapon_Melee'
+
+/** The installed Electrical Shield uses the attacker as its single target.
+ * Read its components from the same complete, pinned original spell table. */
+export function readOriginalArmorHitSpell(content: OriginalItemSpellContent, id: number):
+Readonly<{spellId:87;minimum:number;maximum:number;eyeCandyComponent:3}> | null {
+  assertOriginalItemSpellContent(content)
+  if (!Number.isInteger(id) || id < 0 || id >= 223) fail('invalid armor impact spell identity')
+  const {rows,hasDamageComponent} = impactRows.get(content)!
+  const row = rows[id]
+  if (!row || row.missingRequiredRows.length) fail(`missing item spell ${id} during armor impact`)
+  const options = row.header[3]?.text ?? ''
+  const triggers = /(?:^|,)\s*ItemTriggers:\s*([^,]+)/i.exec(options)?.[1]?.split('|').map(token => token.trim().toLowerCase())
+  if (!triggers?.includes('parent_hit')) return null
+  const damage = /^\[Begin\], AoE: Tgt_Obj_No_Self, ItemTriggers: (.+), Type: Damage, DmgType: Dmg_Electrical, Dmg: (\d+)-(\d+)$/.exec(row.components[0]?.text ?? '')
+  if (id !== 87 || !hasDamageComponent || row.header[0]?.text !== 'AoE: Tgt_Parent_Obj, [Begin]AoE: Tgt_Obj_T_Critter' ||
+      row.header[1]?.text !== 'Cost: 0, Info: aggressive' || row.header[2] || row.header[4] ||
+      options !== `No_Stack: 1, ItemTriggers: ${armorHitTriggers}` || row.components.length !== 2 || damage?.[1] !== armorHitTriggers ||
+      row.components[1]?.text !== `[Begin], AoE: Tgt_Obj_No_Self, ItemTriggers: ${armorHitTriggers}, Type: EyeCandy, 3, Add`)
+    fail(`unsupported armor impact spell ${id} at row ${row.baseRow}`)
+  const minimum = Number(damage[2]), maximum = Number(damage[3])
+  if (minimum !== 3 || maximum !== 5) fail(`unsupported Electrical Shield damage at row ${row.components[0]!.id}`)
+  return Object.freeze({spellId:87,minimum,maximum,eyeCandyComponent:3})
+}
 const typedArray = Object.getPrototypeOf(Uint8Array.prototype)
 const byteLength = Object.getOwnPropertyDescriptor(typedArray, 'byteLength')!.get!
 const backingBuffer = Object.getOwnPropertyDescriptor(typedArray, 'buffer')!.get!
@@ -96,7 +122,8 @@ export async function loadOriginalItemSpellContent(value: unknown, reader: {
   const spellBytes = await read(spellList), nameBytes = await read(componentNames)
   const salve=parseOriginalItemSpell150(spellBytes,nameBytes),invigorator=timed?parseOriginalItemSpell189(spellBytes,nameBytes):null,
     definitions=new Map<number,OriginalItemSpellDefinition>([[150,salve],...(invigorator?[[189,invigorator]as const]:[])])
-  const noAi = new Set(parseOriginalSpellList(spellBytes).definitions.filter(row => row.header[4] === null).map(row => row.id))
+  const spellListRows = parseOriginalSpellList(spellBytes).definitions
+  const noAi = new Set(spellListRows.filter(row => row.header[4] === null).map(row => row.id))
   const sources = Object.freeze([spellList, componentNames])
   // Preserve v1 identities exactly. V2 explicitly binds both complete parsed
   // definitions; merely having189 text in a v1 supplier does not enable it.
@@ -111,9 +138,10 @@ export async function loadOriginalItemSpellContent(value: unknown, reader: {
     return current.get(id)??null
   }
   const content:OriginalItemSpellContent=Object.freeze({identity,sources,definition,
-    dispose() {bindings.delete(content); absentAi.delete(content)},
+    dispose() {bindings.delete(content); absentAi.delete(content); impactRows.delete(content)},
   })
   bindings.set(content, definitions)
   absentAi.set(content, noAi)
+  impactRows.set(content, Object.freeze({rows:spellListRows,hasDamageComponent:parseOriginalMes(nameBytes).get(16)==='Damage'}))
   return content
 }

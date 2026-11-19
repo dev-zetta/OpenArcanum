@@ -14,6 +14,9 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-19
 
+- Enabled Electrical Shield on independently enrolled campaign NPCs. Small
+  Mystic Leather Armour strikes back at the melee attacker on a landed hit.
+
 - Scaled the magic and technological armor bonuses of independent NPCs using
   the wearer's current aptitude and the original sector adjustment.
 
