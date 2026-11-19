@@ -61,17 +61,21 @@ for(const [prefix,name] of [
   ['JUNK_PILE_TAKE','the original dagger taken from a junk pile survives its former decay deadline and reload'],
   ['JUNK_PILE_REDROP','the original dagger dropped again survives the old deadline and decays at the new one'],
   ['JUNK_PILE_REDROP_INTO_PILE','the original dagger dropped into an existing junk pile decays at its new deadline'],
+  ['JUNK_PILE_RETAKE','the original dagger taken back from the second junk pile survives both deadlines and reload'],
 ] as const)test(name, {
   skip: !setting(prefix+'_DATA'), timeout: 270000,
 }, async t => {
-  const redrop = prefix!=='JUNK_PILE_TAKE', intoExistingPile = prefix==='JUNK_PILE_REDROP_INTO_PILE'
+  const intoExistingPile = prefix==='JUNK_PILE_REDROP_INTO_PILE', retake = prefix==='JUNK_PILE_RETAKE'
+  const redrop = prefix==='JUNK_PILE_REDROP'||intoExistingPile
   const now = performance.now()
   t.mock.method(performance, 'now', () => now)
   const scratchRoot = path.resolve('local-tmp/scratch')
   fs.mkdirSync(scratchRoot, {recursive:true})
   const scratch = fs.mkdtempSync(path.join(scratchRoot, 'dagger-pile-take-'))
   t.after(() => fs.rmSync(scratch, {recursive:true,force:true}))
-  const checkpoint = path.join(scratch, 'checkpoint.json'), input = setting(prefix+'_INPUT')
+  const checkpoint = path.join(scratch, 'checkpoint.json'), source = setting(prefix+'_INPUT')
+  const heldInput = retake?setting('JUNK_PILE_RETAKE_HELD_INPUT'):undefined, input = heldInput??source
+  if(retake)assert.ok(source,'the second-pile checkpoint is required to establish both deadlines')
   if(input)fs.copyFileSync(input, checkpoint)
   const {api,server,session} = await startServer(setting(prefix+'_DATA')!, checkpoint)
   const version = api.AUTHORITY_PROTOCOL_VERSION, itemId = setting('WEAPON')!
@@ -91,7 +95,8 @@ for(const [prefix,name] of [
     }
     const transfer = (type:'take'|'drop',fields:Record<string,unknown>) => command(type,{expectedRevision:server.revision,...fields})
     const item = () => server.ownership.itemView(itemId)
-    const timers = () => server.scripts.engine.snapshot().scheduled.filter((call:import('../src/shared/scripting/ScriptEngine').ScheduledScriptEvent)=>
+    type ScheduledEvent = import('../src/shared/scripting/ScriptEngine').ScheduledScriptEvent
+    const timers = () => server.scripts.engine.snapshot().scheduled.filter((call:ScheduledEvent)=>
       call.event?.kind==='original-item-decay'&&call.event.holderId===itemId)
     const groundContainsDagger = () => server.getSnapshot().groundItems.some((entry:{id:string})=>entry.id===itemId)
     const assertHeld = async () => {
@@ -175,7 +180,56 @@ for(const [prefix,name] of [
       await command('load')
       const saved = JSON.parse(fs.readFileSync(checkpoint,'utf8'))
       assert.equal(server.scripts.clockMs,saved.scripts.engine.clockMs)
-      if(redrop){
+      if(retake){
+        const dropped = heldInput?JSON.parse(fs.readFileSync(source!,'utf8')):saved
+        const pending = (dropped.scripts.engine.scheduled as ScheduledEvent[]).filter(call=>
+          call.event?.kind==='original-item-decay'&&call.event.holderId===itemId)
+        assert.equal(pending.length,1)
+        assert.equal(pending[0]!.event?.nativeType,25)
+        newDeadline = pending[0]!.dueMs
+        formerDeadline = newDeadline-redropDelay
+        destinationPileId = dropped.ownership.items.find((entry:{id:string})=>entry.id===itemId)?.parent??null
+        assert.ok(destinationPileId)
+        const pileId = destinationPileId
+        const assertDaggerOutsidePile = () => {
+          assert.equal(server.ownership.nativeContainerState(pileId)?.destroyed,false)
+          assert.ok(!server.ownership.inventoryOwnerView(pileId).entries.some((entry:{id:string})=>entry.id===itemId))
+        }
+        if(heldInput){
+          assert.ok(server.scripts.clockMs>newDeadline)
+        }else{
+          assert.ok(server.scripts.clockMs<formerDeadline)
+          assertDropped(newDeadline)
+          await command('resume')
+          const inspected = await command('inspect',{targetId:pileId})
+          const coin = inspected.items.find((entry:{type:string})=>entry.type==='Gold')
+          assert.ok(coin)
+          assert.ok(dropped.scripts.engine.scheduled.some((call:ScheduledEvent)=>
+            call.event?.kind==='original-item-decay'&&call.event.holderId===coin.id&&call.dueMs===formerDeadline))
+          const original = item()?.entity
+          await transfer('take',{targetId:pileId,itemId})
+          assert.equal(item()?.entity===original,true,'taking back retains the same original dagger')
+          await assertHeld()
+          assertDaggerOutsidePile()
+          await command('pause')
+          await command('save')
+          await command('load')
+          await assertHeld()
+          await command('resume')
+          await advanceTo(formerDeadline+1)
+          assert.equal(server.ownership.itemView(coin.id)?.destroyed,true)
+          await assertHeld()
+          await advanceTo(newDeadline+1)
+          await assertHeld()
+          await command('pause')
+          await command('save')
+          await command('load')
+          const output = setting(prefix+'_OUTPUT')
+          if(output)fs.copyFileSync(checkpoint,output)
+        }
+        assertDaggerOutsidePile()
+        await assertHeld()
+      }else if(redrop){
         if(intoExistingPile){
           destinationPileId = item()?.parent??null
           assert.ok(destinationPileId,'the checkpoint must restore the existing pile and its dagger')
@@ -261,7 +315,7 @@ for(const [prefix,name] of [
     }
     const report = setting('REPORT')
     if(report)fs.writeFileSync(report,JSON.stringify({itemId,pileId,destinationPileId,formerDeadline,newDeadline,clockMs:server.scripts.clockMs,
-      held:item()?.parent===server.player.sourcePath,destroyed:item()?.destroyed,pendingDecay:timers().length,fresh:!!input},null,2)+'\n')
+      held:item()?.parent===server.player.sourcePath,destroyed:item()?.destroyed,pendingDecay:timers().length,fresh:retake?!!heldInput:!!input},null,2)+'\n')
   } finally {
     socket.disconnect()
     await server.stop()
