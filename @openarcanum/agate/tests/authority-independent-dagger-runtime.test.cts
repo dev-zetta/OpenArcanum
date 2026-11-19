@@ -57,17 +57,20 @@ test('the original dagger can be taken, equipped, restored and unequipped', {
   } finally { await server.stop() }
 })
 
-for(const redrop of [false,true])test(redrop?'the original dagger dropped again survives the old deadline and decays at the new one':
-  'the original dagger taken from a junk pile survives its former decay deadline and reload', {
-  skip: !setting(redrop?'JUNK_PILE_REDROP_DATA':'JUNK_PILE_TAKE_DATA'), timeout: 270000,
+for(const [prefix,name] of [
+  ['JUNK_PILE_TAKE','the original dagger taken from a junk pile survives its former decay deadline and reload'],
+  ['JUNK_PILE_REDROP','the original dagger dropped again survives the old deadline and decays at the new one'],
+  ['JUNK_PILE_REDROP_INTO_PILE','the original dagger dropped into an existing junk pile decays at its new deadline'],
+] as const)test(name, {
+  skip: !setting(prefix+'_DATA'), timeout: 270000,
 }, async t => {
+  const redrop = prefix!=='JUNK_PILE_TAKE', intoExistingPile = prefix==='JUNK_PILE_REDROP_INTO_PILE'
   const now = performance.now()
   t.mock.method(performance, 'now', () => now)
   const scratchRoot = path.resolve('local-tmp/scratch')
   fs.mkdirSync(scratchRoot, {recursive:true})
   const scratch = fs.mkdtempSync(path.join(scratchRoot, 'dagger-pile-take-'))
   t.after(() => fs.rmSync(scratch, {recursive:true,force:true}))
-  const prefix = redrop?'JUNK_PILE_REDROP':'JUNK_PILE_TAKE'
   const checkpoint = path.join(scratch, 'checkpoint.json'), input = setting(prefix+'_INPUT')
   if(input)fs.copyFileSync(input, checkpoint)
   const {api,server,session} = await startServer(setting(prefix+'_DATA')!, checkpoint)
@@ -114,12 +117,18 @@ for(const redrop of [false,true])test(redrop?'the original dagger dropped again 
       assert.equal(decay[0].event.nativeType,25)
       return decay[0].dueMs
     }
+    let destinationPileId:string|null = null
     const assertDropped = (deadline:number) => {
       const row = item()
       assert.ok(row&&!row.destroyed)
-      assert.equal(row.parent,null)
-      assert.equal(row.projectedInventory,false)
-      assert.ok(groundContainsDagger())
+      assert.equal(row.parent,destinationPileId)
+      assert.equal(row.projectedInventory,!!destinationPileId)
+      assert.equal(groundContainsDagger(),!destinationPileId)
+      if(destinationPileId){
+        const pile = server.ownership.inventoryOwnerView(destinationPileId)
+        assert.equal(pile.entity.base.prototype,3043)
+        assert.equal(pile.entries.filter((entry:{id:string})=>entry.id===itemId).length,1)
+      }
       assert.equal(decayDeadline(),deadline)
     }
     const assertDecayed = () => {
@@ -133,6 +142,16 @@ for(const redrop of [false,true])test(redrop?'the original dagger dropped again 
     const verifyRedropDecay = async (formerDeadline:number,newDeadline:number) => {
       assert.ok(server.scripts.clockMs<formerDeadline&&formerDeadline<newDeadline-1)
       assertDropped(newDeadline)
+      const contents = (id:string):string[] => server.ownership.inventoryOwnerView(id).entries.map((entry:{id:string})=>entry.id)
+      const food = destinationPileId?contents(destinationPileId).filter(id=>server.ownership.itemView(id)?.entity.base.type==='Food'):[]
+      if(destinationPileId)assert.equal(food.length,2)
+      const assertSurvivingPile = () => {
+        if(!destinationPileId)return
+        assert.equal(server.ownership.nativeContainerState(destinationPileId)?.destroyed,false)
+        const remaining = contents(destinationPileId)
+        assert.ok(!remaining.includes(itemId))
+        assert.ok(food.every(id=>remaining.includes(id)))
+      }
       await command('resume')
       await advanceTo(formerDeadline)
       assertDropped(newDeadline)
@@ -140,10 +159,12 @@ for(const redrop of [false,true])test(redrop?'the original dagger dropped again 
       assertDropped(newDeadline)
       await advanceTo(newDeadline)
       assertDecayed()
+      assertSurvivingPile()
       await command('pause')
       await command('save')
       await command('load')
       assertDecayed()
+      assertSurvivingPile()
     }
     // Stagger the first and second drops by one game hour. The original
     // two-day decay duration stays the same and yields distinct deadlines.
@@ -155,6 +176,10 @@ for(const redrop of [false,true])test(redrop?'the original dagger dropped again 
       const saved = JSON.parse(fs.readFileSync(checkpoint,'utf8'))
       assert.equal(server.scripts.clockMs,saved.scripts.engine.clockMs)
       if(redrop){
+        if(intoExistingPile){
+          destinationPileId = item()?.parent??null
+          assert.ok(destinationPileId,'the checkpoint must restore the existing pile and its dagger')
+        }
         newDeadline = decayDeadline()
         formerDeadline = newDeadline-redropDelay
         await verifyRedropDecay(formerDeadline,newDeadline)
@@ -186,12 +211,36 @@ for(const redrop of [false,true])test(redrop?'the original dagger dropped again 
       await command('resume')
       const output = setting(prefix+'_OUTPUT')
       if(redrop){
-        // Pick up the remaining coin so the second drop lands on a clear tile.
+        // Retrieve the coin left when the first pile collapsed.
         await command('pickup',{targetId:droppedGold.gold.droppedId,expectedRevision:server.revision})
+        if(intoExistingPile){
+          // Two original ground Food items keep the pile intact even if its
+          // coin decays at the old deadline. Create both using the normal
+          // Source item-birth transaction, then form the pile with a Drop.
+          const foodIds:string[] = []
+          const {player} = server
+          const location = [player.base.location.x,player.base.location.y]
+          const setup = server.scripts.engine.prepareDraft((draft:import('../src/shared/scripting/ScriptApi').ScriptTransactionDraft)=>{
+            for(let count=0;count<2;count++)foodIds.push(server.itemBirths.create(10057,mapId,location,draft))
+          },{scriptId:'engine:replay-dagger-drop-into-pile',line:0})
+          setup.commit()
+          setup.flushEffects()
+          assert.deepEqual(setup.publicationErrors,[])
+          const held = await command('inventory')
+          const heldGold = held.items.find((entry:{type:string})=>entry.type==='Gold')
+          assert.ok(heldGold?.quantity>1)
+          const dropped = await transfer('drop',{itemId:heldGold.id,quantity:1})
+          destinationPileId = server.ownership.itemView(dropped.gold.droppedId)?.parent??null
+          assert.ok(destinationPileId&&destinationPileId!==pileId)
+          const contents = await command('inspect',{targetId:destinationPileId})
+          assert.equal(contents.items.length,3)
+          assert.ok(foodIds.every(id=>contents.items.some((entry:{id:string})=>entry.id===id)))
+        }
         await advanceTo(server.scripts.clockMs+redropDelay)
         const droppedAt = server.scripts.clockMs
         await transfer('drop',{itemId})
         assert.equal(item()?.entity===original,true)
+        assert.equal(item()?.parent,destinationPileId)
         newDeadline = decayDeadline()
         assert.equal(newDeadline,droppedAt+2*86400000)
         assert.equal(newDeadline,formerDeadline+redropDelay)
@@ -211,7 +260,7 @@ for(const redrop of [false,true])test(redrop?'the original dagger dropped again 
       }
     }
     const report = setting('REPORT')
-    if(report)fs.writeFileSync(report,JSON.stringify({itemId,pileId,formerDeadline,newDeadline,clockMs:server.scripts.clockMs,
+    if(report)fs.writeFileSync(report,JSON.stringify({itemId,pileId,destinationPileId,formerDeadline,newDeadline,clockMs:server.scripts.clockMs,
       held:item()?.parent===server.player.sourcePath,destroyed:item()?.destroyed,pendingDecay:timers().length,fresh:!!input},null,2)+'\n')
   } finally {
     socket.disconnect()
