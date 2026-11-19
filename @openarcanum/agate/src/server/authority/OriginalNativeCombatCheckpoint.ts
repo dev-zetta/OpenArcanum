@@ -41,6 +41,14 @@ export interface OriginalProjectileBodyCheckpoint {
 export interface OriginalProjectileBodiesCheckpoint {
   readonly contentIdentity:string;readonly nextSequence:number;readonly identityFloor:number;readonly bodies:readonly OriginalProjectileBodyCheckpoint[]
 }
+export interface OriginalBloodGoalCheckpoint {
+  readonly cell:OriginalAnimationSavedCell|null
+  readonly state:OriginalBloodGoalState
+  readonly initialState:OriginalBloodGoalState
+  readonly initialData:OriginalInitializedActorGoalData
+  readonly notifications:readonly OriginalNotificationWrites[]
+  readonly decays:readonly OriginalBloodDecayCheckpoint[]
+}
 export interface OriginalNativeCombatCheckpoint {
   readonly version:25;readonly profile:'original-native-combat-checkpoint-v25'
   readonly sourceActorId:string;readonly playerId:string;readonly pcFateFlags:number
@@ -72,7 +80,7 @@ export interface OriginalNativeCombatCheckpoint {
     notifications:readonly OriginalNotificationWrites[];initialDueNative:number}>[]
   readonly damage:readonly Readonly<{cell:OriginalAnimationSavedCell;state:OriginalDamageAnimationGoalState;
     effectId:string;notifications:readonly OriginalNotificationWrites[]}>[]
-  readonly blood:readonly Readonly<{cell:OriginalAnimationSavedCell|null;state:OriginalBloodGoalState;initialState:OriginalBloodGoalState;initialData:OriginalInitializedActorGoalData;notifications:readonly OriginalNotificationWrites[];decays:readonly OriginalBloodDecayCheckpoint[]}>[]
+  readonly blood:readonly OriginalBloodGoalCheckpoint[]
   readonly bloodBodies:OriginalBloodBodiesCheckpoint|null
   readonly projectileBodies:OriginalProjectileBodiesCheckpoint
 }
@@ -150,6 +158,43 @@ function notifications(v:any):void {
   for(const n of v){fields(n,['currentHandle','knownBytes']);handle(n.currentHandle)
     check(n.knownBytes&&typeof n.knownBytes==='object'&&!Array.isArray(n.knownBytes),'sparse notification DATA required')
     for(const k of keys(n.knownBytes)){check(typeof k==='string'&&/^(0|[1-9][0-9]*)$/.test(k)&&Number(k)<36,'notification reserved tail is not written');integer(n.knownBytes[k],0,255)}
+  }
+}
+function validateBloodGoals(rows:unknown,max:number):asserts rows is readonly OriginalBloodGoalCheckpoint[] {
+  array(rows,max)
+  const ids=new Set<string>()
+  for(const b of rows){
+    fields(b,['cell','state','initialState','initialData','notifications','decays'])
+    goal(b.state,'blood');goal(b.initialState,'blood');goalData(b.initialData,0);readOriginalBloodDecays(b.decays)
+    const id=b.state.actorId
+    check(!ids.has(id)&&b.initialState.actorId===id,'blood initial/current identity differs');ids.add(id)
+    check(b.initialState.active&&b.initialState.rootPresent&&b.initialState.flags===1&&b.initialState.currentState===0&&b.initialState.process===null&&b.initialState.dueNative>=5,'blood initial goal0 state differs')
+    for(const d of [b.initialData,b.initialState.data,b.state.data]){
+      check(sameHandle(d.self,b.initialData.self),'blood self operand differs')
+      for(const k of dataKeys)check(d.knownWords[k]===b.initialData.knownWords[k],'blood initialized DATA changed')
+      for(const k of [4,6,8,10])check(d.knownWords[k]===0&&d.knownWords[k+1]===0,'blood extra operands require their defining owners')
+    }
+    if(b.cell!==null){
+      fields(b.cell,['slot','generation','allocationSerial','lane','subject'])
+      integer(b.cell.slot,0,215);integer(b.cell.generation,1);integer(b.cell.allocationSerial)
+      check(b.cell.lane==='blood'&&b.cell.subject===id,'blood cell lane/subject differs')
+    }else check(!b.state.active&&!b.state.rootPresent&&b.state.process===null,'retired blood has an active continuation')
+    notifications(b.notifications)
+    for(let i=0;i<5;i++)check(sameHandle(b.notifications[i]!.currentHandle,{low:b.initialData.knownWords[2+i*2]!,high:b.initialData.knownWords[3+i*2]!}),'blood notification operand differs')
+  }
+}
+export function readOriginalBloodGoalCheckpoints(input:unknown,max:number):readonly OriginalBloodGoalCheckpoint[] {
+  check(Array.isArray(input)&&!isProxy(input)&&input.length<=max,'bounded ordinary blood goal array required')
+  const rows:unknown=clone(input,{nodes:4096,chars:8192})
+  validateBloodGoals(rows,max)
+  return rows
+}
+export function assertOriginalBloodGoalBodies(rows:readonly OriginalBloodGoalCheckpoint[],bodies:OriginalBloodBodiesCheckpoint|null):void {
+  check(rows.length===(bodies?.bodies.length??0),'blood body/payload census differs')
+  for(const body of bodies?.bodies??[]){
+    const row=rows.find(b=>b.state.actorId===body.declaration.id)
+    check(row&&((body.currentAid^row.initialData.knownWords[18]!)&0xfff83fff)===0,'blood ART operand/body differs')
+    if(body.baseFlags.includes('Destroyed'))check(!row.state.active&&!row.state.rootPresent&&row.state.process===null,'destroyed blood retains an active animation')
   }
 }
 function projectileBodies(bodies:OriginalProjectileBodiesCheckpoint):void {
@@ -383,18 +428,12 @@ export function readOriginalNativeCombatCheckpoint(input:unknown):OriginalNative
     }
     for(let i=0;i<5;i++)check(p.notifications[i]!.currentHandle.low===words[2+i*2]&&p.notifications[i]!.currentHandle.high===words[3+i*2],'projectile notification differs from its initialized operand')
   }
-  const bloodIds=new Set<string>();array(s.blood,4096)
+  validateBloodGoals(s.blood,4096)
   for(const b of s.blood){
-    fields(b,['cell','state','initialState','initialData','notifications','decays']);goal(b.state,'blood');goal(b.initialState,'blood');goalData(b.initialData,0);readOriginalBloodDecays(b.decays)
-    const id=b.state.actorId;check(!bloodIds.has(id)&&b.initialState.actorId===id&&id!==s.playerId&&id!==s.sourceActorId,'blood initial/current identity differs');bloodIds.add(id)
-    check(b.initialState.active&&b.initialState.rootPresent&&b.initialState.flags===1&&b.initialState.currentState===0&&b.initialState.process===null&&b.initialState.dueNative>=5,'blood initial goal0 state differs')
-    for(const d of [b.initialData,b.initialState.data,b.state.data]){
-      check(sameHandle(d.self,b.initialData.self),'blood self operand differs');initialized(d,id)
-      for(const k of dataKeys)check(d.knownWords[k]===b.initialData.knownWords[k],'blood initialized DATA changed')
-      for(const k of [4,6,8,10])check(d.knownWords[k]===0&&d.knownWords[k+1]===0,'blood extra operands require their defining owners')
-    }
-    if(b.cell)link(b.cell,b.state,'blood');else check(!b.state.active&&!b.state.rootPresent&&b.state.process===null,'retired blood has an active continuation')
-    notify(b.notifications);for(let i=0;i<5;i++)check(sameHandle(b.notifications[i]!.currentHandle,{low:b.initialData.knownWords[2+i*2]!,high:b.initialData.knownWords[3+i*2]!}),'blood notification operand differs')
+    const id=b.state.actorId;check(id!==s.playerId&&id!==s.sourceActorId,'blood requires its own identity')
+    for(const data of [b.initialData,b.initialState.data,b.state.data])initialized(data,id)
+    if(b.cell)link(b.cell,b.state,'blood')
+    notify(b.notifications)
   }
   const effects=new Set<string>();array(s.damage,216)
   for(const d of s.damage){fields(d,['cell','state','effectId','notifications']);goal(d.state,'damage');text(d.effectId);check(!effects.has(d.effectId)&&(d.state.actorId===s.playerId||d.state.actorId===s.sourceActorId||s.npcReactions.actors.some(actor=>actor.id===d.state.actorId))&&s.damageCatalogIdentity!==null,'damage identity/catalog differs');effects.add(d.effectId);link(d.cell,d.state,'damage');resolve(d.state.data.self,d.state.actorId);notify(d.notifications)}
@@ -435,15 +474,6 @@ export function readOriginalNativeCombatCheckpoint(input:unknown):OriginalNative
     if(recipient===s.sourceActorId)check((b.flagsCombat&8)!==0,'self-recipient projectile requires its critical-miss flag')
   }
   check(bodyIds.size===projectileIds.size,'missing projectile body')
-  if(s.bloodBodies===null)check(bloodIds.size===0,'blood goals require their body image')
-  else {
-    const blood=readOriginalBloodBodiesCheckpoint(s.bloodBodies),seen=new Set<string>()
-    for(const body of blood.bodies){const id=body.declaration.id,b=s.blood.find(b=>b.state.actorId===id)
-      check(b&&bloodIds.has(id)&&!seen.has(id),'blood body/payload census differs');seen.add(id)
-      check(((body.currentAid^b.initialData.knownWords[18]!)&0xfff83fff)===0,'blood ART operand/body differs')
-      if(body.baseFlags.includes('Destroyed'))check(!b.state.active&&!b.state.rootPresent&&b.state.process===null,'destroyed blood retains an active animation')
-    }
-    check(seen.size===bloodIds.size,'missing blood body')
-  }
+  assertOriginalBloodGoalBodies(s.blood,s.bloodBodies===null?null:readOriginalBloodBodiesCheckpoint(s.bloodBodies))
   return s
 }

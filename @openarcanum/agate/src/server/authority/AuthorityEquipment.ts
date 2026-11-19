@@ -4,7 +4,7 @@ import { validAttributes, type Attributes } from '../../shared/character/Neutral
 import { validEffectiveAttributes } from '../../shared/character/CharacterCreation'
 import { sameAuthorityWorld, activeAuthorityMap } from './AuthorityWorldScope'
 import { exactKeys, record, type AuthorityMap, type AuthorityEntity, type ActorEntity, type Transaction } from './AuthorityTypes'
-import InventoryOwnership, { prepareOwnWrites, prepareInventoryOriginalNpcEquipmentRestore, type InventoryItem, type ItemRecord, type GoldOwnershipUniverse, type InventoryOriginalNpcEquipmentRestoreContext } from './InventoryOwnership'
+import InventoryOwnership, { prepareOwnWrites, prepareInventoryOriginalNpcEquipmentRestore, readInventoryOwnershipRestoreWeightSelection, type InventoryItem, type ItemRecord, type GoldOwnershipUniverse, type InventoryOriginalNpcEquipmentRestoreContext, type OwnershipTerrainFlags } from './InventoryOwnership'
 import CharacterProgression, { type ProgressionState } from './CharacterProgression'
 
 const failure = (code = 'EQUIPMENT_UNAVAILABLE', message = 'Equipment state could not be safely verified') => Object.assign(new Error(message), { code })
@@ -201,10 +201,17 @@ export default class AuthorityEquipment {
   clear(): void { this.disposed = true; this.state = null; this.definitions.clear(); this.bound.clear() }
   checkpointState(): EquipmentState | null { this.validateCurrent(); return this.state ? copy(this.state) : null }
   prepareRestore(state: unknown, ownershipDocument: unknown, characterCandidate: ProgressionState | null, goldUniverse?: GoldOwnershipUniverse,
-    equipment?: InventoryOriginalNpcEquipmentRestoreContext): Transaction {
+    equipment?: InventoryOriginalNpcEquipmentRestoreContext, preparedOwnership?: OwnershipTerrainFlags): Transaction {
     this.validateBindings()
     if (!this.supported) { if (state !== null) throw failure(); return { apply() {}, rollback() {} } }
     this.attributes(characterCandidate)
+    if(preparedOwnership&&goldUniverse){
+      // Use the same checked inventory selection as saved Ammo weight.
+      // Replanning ownership here would omit the generated tile handoff.
+      const held=readInventoryOwnershipRestoreWeightSelection(preparedOwnership,this.ownership,ownershipDocument,goldUniverse,equipment)
+      try{return this.transaction(this.checkedState(state,new Set(held.entries.map(row=>row.id))),true)}
+      finally{held.close()}
+    }
     // Ownership's full validator establishes its complete item/owner universe,
     // reachability and reciprocal links without applying pending writes.
     if(equipment===undefined)this.ownership.validateCheckpoint(ownershipDocument, undefined, goldUniverse)

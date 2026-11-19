@@ -54,8 +54,8 @@ export function readOriginalSourcePcTurns(input:unknown):readonly OriginalSource
   return Object.freeze({cell:c,state,initialData,notifications:row.notifications})
  }))
 }
-export function assertOriginalSourcePcTurnsScheduler(rows:readonly OriginalSourcePcTurnCheckpoint[],scheduler:OriginalAnimationSchedulerView,playerId:string,withCombatIdle=false):void {
- const cells=scheduler.cells.filter(c=>c.subject===playerId&&c.lane!=='spell'&&(!withCombatIdle||c.lane!=='fidget'))
+export function assertOriginalSourcePcTurnsScheduler(rows:readonly OriginalSourcePcTurnCheckpoint[],scheduler:OriginalAnimationSchedulerView,playerId:string,withCombatIdle=false,withDeath=false):void {
+ const cells=scheduler.cells.filter(c=>c.subject===playerId&&c.lane!=='spell'&&(!withCombatIdle||c.lane!=='fidget')&&(!withDeath||c.lane!=='death'))
  check(cells.length===rows.length,'PC turn payload/common roster differs')
  for(const row of rows){
   check(row.cell.subject===playerId&&cells.some(c=>equal(c,row.cell)),'PC turn has no matching actual common allocation')

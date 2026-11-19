@@ -143,6 +143,13 @@ animation or decay event. The default path also animates the original blood
 scenery at the player's location and schedules its separate two-day decay.
 Loading the paused pre-fight checkpoint restores both actors and removes the
 corpse, its blood and both timers. Standalone death uses muted audio.
+Saving while paused also captures the dead state, including a pending FallDown
+or blood animation between callbacks. Loading it restores the player's health,
+corpse flags, blood frame and decay deadlines. A saved Dying veto retains
+lethal health and its original standing pose. The unarmed replay advances past
+both decay events and loads the expired state in a fresh server. The equipped
+dagger still needs native corpse inventory drop support before its decay can
+finish.
 
 The opt-in `authority-independent-npc-melee-runtime.test.cts` exercises the
 public attack command, rejects an undeclared target and checks committed

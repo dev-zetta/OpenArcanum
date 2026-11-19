@@ -4,6 +4,7 @@ import {initializeOriginalActorGoalData,type OriginalInitializedActorGoalData} f
 import {readOriginalFidgetGoalState,type OriginalFidgetGoalState} from './OriginalFidgetGoalRun'
 import type {OriginalAnimationSavedCell,OriginalAnimationSchedulerView} from './OriginalAnimationScheduler'
 import type {OriginalNotificationWrites} from './OriginalNotificationReferences'
+import type {OriginalPcDeathCheckpoint} from './OriginalPcDeathCheckpoint'
 
 export interface OriginalSourcePcStationaryAid {readonly word:number;readonly revision:number;readonly fidget:OriginalAnimationSavedCell|null}
 export interface OriginalSourcePcFidgetCheckpoint {
@@ -36,12 +37,17 @@ function cell(c:any):void {
  fields(c,['slot','generation','allocationSerial','lane','subject']);integer(c.slot,215)
  check(integer(c.generation)>0&&integer(c.allocationSerial)>=0&&c.lane==='fidget'&&typeof c.subject==='string'&&c.subject.length>0,'actual numeric PC fidget allocation required')
 }
-export function readOriginalSourcePcCombatCheckpoint(input:unknown):OriginalSourcePcCombatCheckpoint {
+export function readOriginalSourcePcCombatCheckpoint(input:unknown,death?:OriginalPcDeathCheckpoint):OriginalSourcePcCombatCheckpoint {
  const s=clone(input);fields(s,['version','flags','itemTriggerSource','aid','fidgets']);check(s.version===2&&(s.flags===0||s.flags===0x40000),'standalone PC stance flags required')
  fields(s.itemTriggerSource,['low','high']);integer(s.itemTriggerSource.low,0xffffffff);integer(s.itemTriggerSource.high,0xffffffff)
  fields(s.aid,['word','revision','fidget']);const word=integer(s.aid.word,0xffffffff);integer(s.aid.revision)
- check(((word&~0x7f801)>>>0)===0x28000000&&(word&1)===(s.flags>>>18&1),'standing PC word/stance differs')
  check(Array.isArray(s.fidgets)&&s.fidgets.length<=1,'one controlled PC idle required')
+ check((word&1)===(s.flags>>>18&1),'PC word/stance differs')
+ if(death){
+  check(word===death.currentAid&&s.aid.revision===death.aidRevision&&s.aid.fidget===null&&s.fidgets.length===0,'dead PC word must match its defining death image')
+  return s as OriginalSourcePcCombatCheckpoint
+ }
+ check(((word&~0x7f801)>>>0)===0x28000000,'standing PC word differs')
  if(s.aid.fidget!==null){cell(s.aid.fidget);check(s.flags===0x40000,'PC fidget word requires combat stance')}
  check((word>>>14&31)===0||s.aid.fidget!==null,'PC frame requires its idle word provenance')
  for(const f of s.fidgets){

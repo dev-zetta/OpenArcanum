@@ -1396,7 +1396,7 @@ export default class AuthorityOriginalPcMotion {
       check(reading.mode==='restore'&&reading.beforeRegistry===registry&&reading.beforeResourceEpoch===this.#epoch&&
         reading.resourceEpoch!==reading.beforeResourceEpoch,'motion restore requires the genuine NEW Resource epoch')
       const resources=readAuthorityResourceActor(o.resources,o.player,undefined,reading.preparedResources)
-      const afterDead=native?.death!==null&&native?.death!==undefined,beforeDead=readAuthorityResourceActor(o.resources,o.player).life==='dead'
+      const afterDead=!!(native?.death??stationary?.death),beforeDead=readAuthorityResourceActor(o.resources,o.player).life==='dead'
       const fatigue=require('./AuthorityResources') as typeof import('./AuthorityResources'),
         beforeUnconscious=!!nativeWorld&&fatigue.hasAuthorityResourceOriginalPcUnconscious(o.resources,o.player),
         afterUnconscious=!!nativeWorld&&fatigue.hasAuthorityResourceOriginalPcUnconscious(o.resources,o.player,undefined,reading.preparedResources)

@@ -1391,13 +1391,20 @@ export default class AuthorityOriginalCurrentAid {
   }
   /** Observation for the separate death image, excluding fidget/stun state.
    * This does not recreate a death binding from saved DATA. */
-  nativePcDeathAidState(world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative) {
-    const o=this.#scope();let binding:AttackNativeBinding|undefined
-    npcMotionEach.call(this.#attackNatives,(row:AttackNativeBinding)=>{if(row.world===world&&row.owner===native)binding=row})
-    check(binding,'actual private Native/current AID pairing required')
-    attackBinding(world,native,this,binding.actor,binding.references)
+  nativePcDeathAidState(world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative|null) {
+    const o=this.#scope()
+    if(native){
+      let binding:AttackNativeBinding|undefined
+      npcMotionEach.call(this.#attackNatives,(row:AttackNativeBinding)=>{if(row.world===world&&row.owner===native)binding=row})
+      check(binding,'actual private Native/current AID pairing required')
+      attackBinding(world,native,this,binding.actor,binding.references)
+    }else{
+      const actual=(require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).readAuthorityOriginalPcCombatInputOwners(world)
+      check(actual.currentAid===this&&actual.player===o.player&&actual.resources===o.resources,'actual standalone death AID owner required')
+    }
     this.#reviewPcLights();const state=this.#pcState
     check(state&&!this.#pcPending&&!this.#restore&&!this.#restoreReservation&&!state.fidget&&!state.stun,'quiescent PC death word required')
+    check(native||!state.knockdown&&!state.strike&&!state.actionMotion,'standalone death requires a retired strike')
     if(state.death)check(state.death.world.deref()===world&&state.death.actor.deref()===o.player,'PC death belongs to another World')
     this.#reviewPcWord(state.word,undefined,undefined,state.death,state.strike,state.knockdown,state.actionMotion)
     return Object.freeze({word:state.word,revision:state.revision,deathCell:state.death?.cell??null})
@@ -1458,7 +1465,10 @@ export default class AuthorityOriginalCurrentAid {
           const image=(require("./AuthorityOriginalSpellWorld")as typeof import("./AuthorityOriginalSpellWorld")).readAuthorityOriginalSourcePcStationaryRestore(stationaryWorld,this,generation)
           check(this.#pcMotionContent===image.content,"standalone PC restore artwork differs")
           const fidget=image.fidgetKey?Object.freeze({world:new WeakRef(stationaryWorld),actor:new WeakRef(image.actor),cell:image.fidgetKey}):undefined
-          afterPc=Object.freeze({word:image.word,revision:image.revision,...(fidget?{fidget}:{})});this.#reviewPcWord(afterPc.word,afterPc.fidget)
+          const death=image.death?.aidBound?Object.freeze({world:new WeakRef(stationaryWorld),actor:new WeakRef(image.actor),cell:image.deathKey!}):undefined
+          check(!death||image.deathKey,'standalone death word requires its actual restore key')
+          afterPc=Object.freeze({word:image.word,revision:image.revision,...(fidget?{fidget}:{}),...(death?{death}:{})})
+          this.#reviewPcWord(afterPc.word,afterPc.fidget,undefined,afterPc.death)
         }else if(nativeCombat){
           check(pcImage===undefined&&!native,'native PC image comes from the actual World reservation')
           const image=(require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).readAuthorityOriginalNativePcAidRestore(nativeCombat,this,generation,'before')
@@ -1613,7 +1623,7 @@ export function peekAuthorityOriginalNativePcAid(owner:AuthorityOriginalCurrentA
 const sourcePcFatigueAidState=AuthorityOriginalCurrentAid.prototype.sourcePcFatigueAidState
 export function peekAuthorityOriginalSourcePcFatigueAid(owner:AuthorityOriginalCurrentAid,world:AuthorityOriginalSpellWorld):ReturnType<AuthorityOriginalCurrentAid['sourcePcFatigueAidState']>{return Reflect.apply(sourcePcFatigueAidState,owner,[world])}
 const nativePcDeathAidState=AuthorityOriginalCurrentAid.prototype.nativePcDeathAidState
-export function peekAuthorityOriginalNativePcDeathAid(owner:AuthorityOriginalCurrentAid,world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative):ReturnType<AuthorityOriginalCurrentAid['nativePcDeathAidState']> {return Reflect.apply(nativePcDeathAidState,owner,[world,native])}
+export function peekAuthorityOriginalNativePcDeathAid(owner:AuthorityOriginalCurrentAid,world:AuthorityOriginalSpellWorld,native:AuthorityOriginalAttackNative|null):ReturnType<AuthorityOriginalCurrentAid['nativePcDeathAidState']> {return Reflect.apply(nativePcDeathAidState,owner,[world,native])}
 export function prepareAuthorityOriginalNativePcAidRestore(owner:AuthorityOriginalCurrentAid,world:AuthorityOriginalSpellWorld,generation:AuthorityOriginalSourceRestoreGeneration):PreparedAuthorityOriginalSourceBinding {return Reflect.apply(sourceAidRestorePrepare,owner,[generation,undefined,undefined,world])}
 const nativePcAidRestoreState=AuthorityOriginalCurrentAid.prototype.nativePcAidRestoreState
 export function readAuthorityOriginalNativePcAidRestoreState(owner:AuthorityOriginalCurrentAid,world:AuthorityOriginalSpellWorld,generation:AuthorityOriginalSourceRestoreGeneration):ReturnType<AuthorityOriginalCurrentAid['nativePcAidRestoreState']> {return Reflect.apply(nativePcAidRestoreState,owner,[world,generation])}
