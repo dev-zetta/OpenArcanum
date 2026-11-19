@@ -17,6 +17,7 @@ interface Options {
   readonly gold?: AuthorityGold
   assertDraft(draft: ScriptTransactionDraft): void
   executionFlags(): number
+  removeEquippedDagger?(itemId: string, draft: ScriptTransactionDraft): void
   invokeDrop(itemId: string, holderId: string, draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): boolean
 }
 const sourceWorld = OriginalMerchantInventoryHost.prototype.assertSourceWorld
@@ -63,8 +64,8 @@ export default class AuthorityWholeItemDrop {
   /** Native463860 for an admitted original holder and reviewed Source items.
    * Unlike UI Drop5 this is forced removal, in reverse native list order.
    * Gold uses its genuine quantity/ownership service; startup clothing needs
-   * its actual unworn allocation proof. Worn gear, Ammo and generated stock retain their separate
-   * owners; reaching one faults this SAME draft, including earlier removals.
+   * its actual unworn allocation proof. The selected PC dagger clears its
+   * equipment slot in the same draft as native removal and placement.
    * This is a prerequisite for corpse24, not permission to destroy a Critter. */
   spillInventory(holderId: string, mode: number, draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): void {
     this.#spill(holderId, mode, draft, invocation, false)
@@ -91,7 +92,8 @@ export default class AuthorityWholeItemDrop {
         this.#live()
         const view = itemView.call(options.ownership, id, draft)
         check(view && (view.entity.base.type === 'Gold' ? options.gold && reviewGold.call(options.gold, view.entity) :
-          ['Food', 'Generic', 'Written', 'Armor'].includes(view.entity.base.type) && nativeSource.call(options.ownership, id, draft) &&
+          (['Food', 'Generic', 'Written', 'Armor'].includes(view.entity.base.type) || options.ownership.hasNativeDaggerSource(id, draft)) &&
+          nativeSource.call(options.ownership, id, draft) &&
           reviewItem.call(options.merchant, view.entity)), 'inventory spill item has no current genuine ordinary or Gold Source')
         return view
       }
@@ -135,6 +137,10 @@ export default class AuthorityWholeItemDrop {
         forceRemove: id => {
           const before = source(id)
           check(before.parent === holderId && !before.destroyed && !removed.has(id) && !removalSucceeded, 'inventory spill current parent/removal prefix changed')
+          if (owner === options.ownership.actor && options.ownership.hasNativeDaggerSource(id, draft)) {
+            check(options.removeEquippedDagger, 'fixed dagger spill requires its equipment owner')
+            sync(options.removeEquippedDagger(id, draft))
+          }
           const token = forceRemove.call(options.lifecycle, id, holderId, draft, invocation)
           removed.set(id, token);removalSucceeded = !protectedOnly
         },
@@ -158,7 +164,8 @@ export default class AuthorityWholeItemDrop {
     return draft.guard(() => {
       const source = () => {
         const view = options.ownership.itemView(itemId, draft)
-        check(view && ['Food', 'Generic', 'Written', 'Armor'].includes(view.entity.base.type) && nativeSource.call(options.ownership, itemId, draft) &&
+        check(view && (['Food', 'Generic', 'Written', 'Armor'].includes(view.entity.base.type) || options.ownership.hasNativeDaggerSource(itemId, draft)) &&
+          nativeSource.call(options.ownership, itemId, draft) &&
           reviewItem.call(options.merchant, view.entity), 'incoming item has no current genuine ordinary source')
         return view
       }
@@ -175,6 +182,7 @@ export default class AuthorityWholeItemDrop {
         },
         checkRemove: () => {
           const current = source()
+          check(!options.ownership.hasNativeDaggerSource(itemId, draft) || !options.ownership.isEquipped(itemId), 'unequip the dagger before dropping it')
           return originalWholeItemRemoveCheck(current.entity.item.flags.has('NoDrop') ? 0x20 : 0, current.invLocation)
         },
         objectType: id => {check(id === actor.sourcePath && actor.base.type === 'Pc', 'only the captured original PC type is admitted');return 15},

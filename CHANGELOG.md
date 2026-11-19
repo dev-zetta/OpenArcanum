@@ -14,6 +14,10 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 ## 2026-11-19
 
+- Fixed cleanup of a standalone player corpse with the original dagger equipped.
+  The cleanup clears the weapon slot and drops the dagger through the native
+  inventory path. Checkpoints preserve the dropped dagger after corpse and blood decay.
+
 - Added standalone dead-state checkpoints for the original death and blood
   animations, corpse flags, and pending or completed decay.
 

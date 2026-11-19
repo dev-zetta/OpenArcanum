@@ -225,7 +225,7 @@ export interface OriginalMerchantInventoryHostOptions {
   readonly ownership: InventoryOwnership
   /** Fixed-Key lifecycle metadata grants no merchant membership or offer. */
   readonly capturedFixedKeys?: CapturedOriginalKeyLifecycle
-  fixedEquipmentFootprint?(entity:ItemEntity):OriginalInventoryFootprint|undefined
+  fixedDaggerSource?(entity: ItemEntity): OriginalFixedDaggerInventorySource | undefined
   /** Development Source profile opt-in only. The complete private initial
    * Generator/allocation proof, never this flag, authorizes seed membership. */
   readonly initialSeedSource?: true
@@ -264,6 +264,10 @@ export interface NativeInventoryItemSource {
 }
 export interface NativeAmmunitionWeaponSource {readonly ammoType:number;readonly consumption:number}
 export interface NativeItemDecaySource { readonly itemFlags: number }
+export interface OriginalFixedDaggerInventorySource extends NativeInventoryItemSource, NativeItemDecaySource {
+  readonly type: 'Weapon'
+  readonly weight: number
+}
 export interface SourceSaleItemFacts extends OriginalBarterItemFacts {
   readonly basicPrototypeId: number; readonly currentAid: number; readonly hpMaximum: number; readonly hpCurrent: number
 }
@@ -1163,6 +1167,8 @@ export default class OriginalMerchantInventoryHost {
   nativeInventorySource(entity: ItemEntity, universe?:GoldOwnershipUniverse): NativeInventoryItemSource | null {
     const ownership=this.#itemSpellOptions.ownership
     merchantSourceWorld.call(this,ownership)
+    const dagger = this.options.fixedDaggerSource?.(entity)
+    if (dagger) return dagger
     const read=()=>entity.base.type==='Key'?merchantCommonSource.call(this,entity,universe):itemSpellBarterSource.call(this,entity,universe)
     let source:CommonItemSource|null=null,template:ReturnType<OriginalMerchantInventoryHost['startupTemplate']>|null=null,
       value:NativeInventoryItemSource|null=null,failed=false,fault:unknown
@@ -1237,6 +1243,8 @@ export default class OriginalMerchantInventoryHost {
 
   itemDecaySource(entity: ItemEntity): NativeItemDecaySource | null {
     merchantSourceWorld.call(this, this.#itemSpellOptions.ownership)
+    const dagger = this.options.fixedDaggerSource?.(entity)
+    if (dagger) return dagger
     const source = entity.base.type === 'Key' ? merchantCommonSource.call(this, entity) : itemSpellBarterSource.call(this, entity)
     const template = source ? null : entity === this.#startingClothing && merchantNativeReview.call(this, entity) ? merchantStartupTemplate.call(this, entity) : null
     if (!source && !template) return null
@@ -1249,6 +1257,7 @@ export default class OriginalMerchantInventoryHost {
   /** Native lifecycle admission follows exact captured allocations. The copied
    * seven-item equipment partition keeps its separate existing constraints. */
   reviewNativeItem(entity: ItemEntity): boolean {
+    if (this.options.fixedDaggerSource?.(entity)) return true
     if (entity === this.#startingClothing) {
       merchantSourceWorld.call(this, this.#itemSpellOptions.ownership)
       if (!originalStartingInventoryAllocationMember(entity as unknown as Entity, this.#itemSpellOptions.ownership.bindingMap.entityManager as unknown as Manager)) return false
@@ -1333,8 +1342,10 @@ export default class OriginalMerchantInventoryHost {
     const source = this.commonSource(entity)
     return source ? this.sourceInventoryLocation(source) : null
   }
-  footprint(entity: ItemEntity): OriginalInventoryFootprint { return this.options.fixedEquipmentFootprint?.(entity) ?? this.commonSource(entity)?.footprint ?? this.startupTemplate(entity).footprint }
+  footprint(entity: ItemEntity): OriginalInventoryFootprint { return this.options.fixedDaggerSource?.(entity)?.footprint ?? this.commonSource(entity)?.footprint ?? this.startupTemplate(entity).footprint }
   weight(entity: ItemEntity, universe?: GoldOwnershipUniverse, draft?: ScriptTransactionDraft, savedWeight?: AuthorityAmmoRestoreWeightContext): number {
+    const dagger = this.options.fixedDaggerSource?.(entity)
+    if (dagger) return dagger.weight
     if(savedWeight!==undefined)return this.#weightForSavedRestore(entity,universe,draft,savedWeight)
     const source = this.commonSource(entity, universe)
     if (entity.base.type === 'Gold') { this.footprint(entity); return 0 }
@@ -1928,11 +1939,12 @@ export default class OriginalMerchantInventoryHost {
     const incoming = ownership.itemView(itemId, draft)
     check(incoming && !incoming.destroyed && (goldItem ? incoming.entity.base.type === 'Gold' && incoming.entity.base.prototype === 9076 && this.options.gold()?.reviewGold(incoming.entity) :
       this.reviewNativeItem(incoming.entity)), 'incoming item is not a reviewed native source allocation')
-    const source = goldItem ? null : this.commonSource(incoming.entity),
+    const dagger = !goldItem && this.options.fixedDaggerSource?.(incoming.entity),
+      source = goldItem || dagger ? null : this.commonSource(incoming.entity),
       clothing = !goldItem && incoming.entity === this.starterClothing ? this.startupTemplate(incoming.entity) : null
-    check(goldItem || source || clothing, 'incoming item has no common or startup clothing source metadata')
+    check(goldItem || source || clothing || dagger && recipientId === actorId, 'incoming item has no reviewed source for this recipient')
     check(!clothing || !stock, 'starting clothing sale/stock insertion requires its separate merchant policy')
-    const itemType = goldItem ? 'Gold' as const : source?.type ?? 'Armor' as const
+    const itemType = goldItem ? 'Gold' as const : dagger ? dagger.type : source?.type ?? 'Armor' as const
     if (itemType === 'Key') {
       check(recipientId === actorId && !stock && source?.type === 'Key', 'fixed Key insertion requires the controlled PC')
       this.pinFixedKey(draft, incoming.entity, source as OriginalKeyLifecycleItem)
@@ -1968,6 +1980,10 @@ export default class OriginalMerchantInventoryHost {
       },
       readMagicTechComplexity: () => {
         check(!stock, 'native Container insertion does not read aptitude')
+        if (dagger) {
+          check(this.options.fixedDaggerSource?.(incoming.entity) === dagger, 'fixed dagger inventory source changed')
+          return dagger.magicTechComplexity
+        }
         const current = this.commonSource(incoming.entity), value = current?.fields.ITEM_MAGIC_TECH_COMPLEXITY ?? this.startupTemplate(incoming.entity).fields.ITEM_MAGIC_TECH_COMPLEXITY
         check(typeof value === 'number' && Number.isInteger(value) && value >= -0x80000000 && value <= 0x7fffffff, 'source item complexity is unavailable')
         return value

@@ -2365,6 +2365,10 @@ export default class InventoryOwnership {
     const record = (draft ? this.candidates.get(draft)?.records.get(id) : undefined) ?? this.items.get(id)
     return !!record && this.nativeRecord(record)
   }
+  hasNativeDaggerSource(id: string, draft?: ScriptTransactionDraft): boolean {
+    const record = this.fixedItems.get(id)
+    return this.equipmentItems.has(id) && record?.type === 'Weapon' && record.prototypeId === 6049 && this.hasNativeItemSource(id, draft)
+  }
   nativeItemRecord(entity: ItemEntity): ItemRecord {
     if (this.nativeItemRecords.has(entity) || !this.reviewNativeEntity(entity) || !ITEM_TYPES.has(entity.base.type) || entity.base.type === 'Gold' || !entity.sourcePath ||
       entity.item.parent !== null || !sameAuthorityWorld(this.bindingMap, entity.map) || !this.nativeGroundPositionValid(position(entity), entity.map)) throw new Error('Unreviewed dynamic native item')
@@ -4266,11 +4270,15 @@ export default class InventoryOwnership {
       }
     }
     let entries: InventoryEntry[], remaining: InventoryEntry[]
+    const daggers = itemIds.filter(id => this.hasNativeDaggerSource(id))
     try {
       entries = this.nativeInventoryList(destination.sourcePath, destinationComponent.inventory) ?
         this.compactInventoryList(destination.sourcePath, destinationComponent.inventory) : copyEntries(destinationComponent.inventory)
       const selected = new Set(itemIds), survivors = copyEntries(sourceComponent.inventory).filter(entry => !selected.has(entry.id))
-      remaining = this.nativeInventoryList(source.sourcePath, sourceComponent.inventory) ? this.compactInventoryList(source.sourcePath, survivors) : survivors
+      // The fixed crate can contain items without native removal metadata.
+      // Once its dagger is removed, only compact a still-native inventory.
+      const sourceEntries = taking && daggers.length ? survivors : sourceComponent.inventory
+      remaining = this.nativeInventoryList(source.sourcePath, sourceEntries) ? this.compactInventoryList(source.sourcePath, survivors) : survivors
     } catch {
       return error('INVENTORY_UNAVAILABLE', 'Verified inventory list cannot be normalized safely')
     }
@@ -4296,12 +4304,18 @@ export default class InventoryOwnership {
         const weight = this.checkIncomingWeight(itemIds)
         if (weight.code !== undefined) return weight
       }
-      transaction = prepareOwnWrites([
+      const values: OwnWrite[] = [
         [sourceComponent, 'inventory', remaining], [sourceComponent, 'inventoryIndex', remaining.length],
         [destinationComponent, 'inventory', entries], [destinationComponent, 'inventoryIndex', entries.length],
         this.ownerProjectionWrite([[source.sourcePath, remaining], [destination.sourcePath, entries]]),
         ...itemIds.map((id): OwnWrite => [this.items.get(id)!.entity.item, 'parent', destination.sourcePath]),
-      ])
+      ]
+      if (daggers.length) {
+        const parents = new Map(this.nativeItemParents)
+        for (const id of daggers) parents.set(id, destination.sourcePath)
+        values.push([this, 'nativeItemParents', parents])
+      }
+      transaction = prepareOwnWrites(values)
       transaction.apply()
       const contents = validateOwnership(this.map, container, 'UNSUPPORTED_CONTAINER', this.owners.get(container.sourcePath)?.inventorySource ?? 0, this.quarantinedItems)
       const inventory = this.actorInventory()

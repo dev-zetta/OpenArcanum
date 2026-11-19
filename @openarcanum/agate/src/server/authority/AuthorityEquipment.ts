@@ -6,6 +6,7 @@ import { sameAuthorityWorld, activeAuthorityMap } from './AuthorityWorldScope'
 import { exactKeys, record, type AuthorityMap, type AuthorityEntity, type ActorEntity, type Transaction } from './AuthorityTypes'
 import InventoryOwnership, { prepareOwnWrites, prepareInventoryOriginalNpcEquipmentRestore, readInventoryOwnershipRestoreWeightSelection, type InventoryItem, type ItemRecord, type GoldOwnershipUniverse, type InventoryOriginalNpcEquipmentRestoreContext, type OwnershipTerrainFlags } from './InventoryOwnership'
 import CharacterProgression, { type ProgressionState } from './CharacterProgression'
+import type {ScriptTransactionDraft} from '../../shared/scripting/ScriptApi'
 
 const failure = (code = 'EQUIPMENT_UNAVAILABLE', message = 'Equipment state could not be safely verified') => Object.assign(new Error(message), { code })
 const empty = (): EquipmentState => ({ combatMode: false, slots: EQUIPMENT_SLOTS.map(slot => ({ slot, location: EQUIPMENT_LOCATIONS[slot], itemId: null })) })
@@ -93,7 +94,8 @@ export default class AuthorityEquipment {
       const typed = bound.entity as AuthorityEntity & { weapon?: unknown; armor?: unknown }
       if (this.ownership.items.get(id) !== bound.record || bound.record.entity !== bound.entity || bound.entity.item !== bound.item ||
         bound.entity.map !== bound.record.initialMap || !sameAuthorityWorld(this.bindingMap, bound.entity.map) || bound.entity.sourcePath !== id || this.map.entityManager.entities.get(bound.entity.id) !== bound.entity ||
-        !bound.record.movable || !this.ownership.equipmentSupported(bound.entity) || typed.weapon !== bound.weapon || typed.armor !== bound.armor ||
+        !bound.record.movable || !(this.ownership.equipmentSupported(bound.entity) || this.sourceDagger && this.ownership.hasNativeDaggerSource(id)) ||
+        typed.weapon !== bound.weapon || typed.armor !== bound.armor ||
         (!this.sourceDagger && componentIdentity(bound.entity) !== bound.identity)) throw failure('EQUIPMENT_UNAVAILABLE', 'Equipment content changed after binding')
     }
   }
@@ -157,6 +159,16 @@ export default class AuthorityEquipment {
     if (!isEquipmentSlot(slot)) throw failure('INVALID_SLOT', 'Unknown equipment slot')
     const candidate = copy(this.state!); candidate.slots.find(row => row.slot === slot)!.itemId = null
     return this.transaction(candidate)
+  }
+  stageDaggerRemoval(id: string, draft: ScriptTransactionDraft): void {
+    if (!this.containsEquipped(id)) return
+    this.requireSupported()
+    const candidate = copy(this.state!), weapon = candidate.slots.find(row => row.slot === 'weapon')!
+    if (!this.sourceDagger || weapon.itemId !== id || !this.ownership.hasNativeDaggerSource(id, draft)) throw failure()
+    weapon.itemId = null
+    // The ownership participant can apply before or after this slot write.
+    // Validate the remaining equipped items in either order.
+    draft.enlist(this.transaction(candidate, true))
   }
   setCombatMode(combatMode: boolean): Transaction {
     this.requireSupported()

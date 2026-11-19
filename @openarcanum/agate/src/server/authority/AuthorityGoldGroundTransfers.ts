@@ -152,7 +152,7 @@ export default class AuthorityGoldGroundTransfers {
     this.#within(draft, options => {
       const view = itemView.call(options.ownership, itemId, draft)
       check(view && view.destroyed && nativeSource.call(options.ownership, itemId, draft) &&
-        ['Food', 'Generic', 'Written', 'Armor'].includes(view.entity.base.type), 'destroyed ordinary source required')
+        (['Food', 'Generic', 'Written', 'Armor'].includes(view.entity.base.type) || options.ownership.hasNativeDaggerSource(itemId, draft)), 'destroyed ordinary source required')
       const mapId = target.mapId, point = location(target.location), map = this.#map(mapId)
       this.#terrain(mapId, point, map)
       const host = this.#groundHost(mapId, draft, invocation, {itemId})

@@ -143,7 +143,7 @@ import {bindAuthorityScriptsNpcAgenda} from './AuthorityScripts'
 import { loadOriginalGenerators, matchesOriginalGeneratorDocument } from './OriginalGenerators'
 import { loadOriginalInventorySources } from './OriginalInventorySources'
 import { loadOriginalMerchantInventory, type OriginalMerchantInventoryContent } from './OriginalMerchantInventoryContent'
-import OriginalMerchantInventoryHost, {readOriginalItemSpellSource,reviewOriginalInventoryMetadataSupplier,reviewOriginalNpcInventoryItem,readOriginalNpcInventoryItemWeight} from './OriginalMerchantInventoryHost'
+import OriginalMerchantInventoryHost, {readOriginalItemSpellSource,reviewOriginalInventoryMetadataSupplier,reviewOriginalNpcInventoryItem,readOriginalNpcInventoryItemWeight,type OriginalFixedDaggerInventorySource} from './OriginalMerchantInventoryHost'
 import { loadOriginalInventoryRecipes, type OriginalInventoryRecipeContent } from './OriginalInventoryRecipeContent'
 import {loadOriginalAmmoBirthContent,type OriginalAmmoBirthContent} from './OriginalAmmoBirthContent'
 import { loadOriginalMerchantBuyContent, type OriginalMerchantBuyContent } from './OriginalMerchantBuyContent'
@@ -151,7 +151,7 @@ import { loadOriginalItemBirthTerrains, captureOriginalRouteTerrainCatalog, asse
 import { loadOriginalContainerBirthContent, type OriginalContainerBirthContent } from './OriginalContainerBirthContent'
 import { loadOriginalGroundSources, originalGroundSourceMapIds, type OriginalGroundSources } from './OriginalGroundSources'
 import { captureOriginalGroundReferences, type OriginalGroundReferences } from './OriginalGroundReferences'
-import { captureOriginalRuntimeReferences, captureOriginalRuntimeInitialRows, captureOriginalStaticTemporaryIds, type OriginalRuntimeReferences, type OriginalRuntimeInitialRows } from './OriginalRuntimeReferences'
+import { captureOriginalRuntimeReferences, captureOriginalRuntimeInitialRows, captureOriginalStaticTemporaryIds, readOriginalRuntimeInitialRows, reviewOriginalRuntimeInitialRow, type OriginalRuntimeReferences, type OriginalRuntimeInitialRows } from './OriginalRuntimeReferences'
 import {captureOriginalSourceHistory, supportsOriginalSourceHistory, type OriginalSourceHistory} from './OriginalSourceHistory'
 import AuthorityRuntimeReferences, {reviewAuthorityRuntimeReferenceRegistrationCurrentSupplier,prepareAuthorityRuntimeReferenceRegistrationUniverse,withAuthorityRuntimeReferenceRegistrationUniverse,readAuthorityRuntimeReferenceCandidate, type PreparedRuntimeReferences} from './AuthorityRuntimeReferences'
 import AuthoritySourceGroundOrder,{type PreparedSourceGroundOrder} from './AuthoritySourceGroundOrder'
@@ -221,7 +221,6 @@ import { loadReviewedWineDestruction } from './ReviewedItemDestruction'
 import AuthorityEquipment from './AuthorityEquipment'
 import {readOriginalFixedWeaponAttack, type OriginalSourceWeaponAttackFacts} from './OriginalSourceWeaponAttack'
 import {loadOriginalPcDaggerInventoryArt} from './OriginalPcDaggerInventoryArt'
-import type {OriginalInventoryFootprint} from '../trade/OriginalInventoryGrid'
 import {originalItemCombatWeapon} from '../combat/OriginalCombatMode'
 import { parseEquipmentRules, isEquipmentSlot, type EquipmentSlot } from '../../shared/equipment/Equipment'
 import AuthorityCombat from './AuthorityCombat'
@@ -1900,10 +1899,14 @@ export class AuthorityServer {
       this.options.pcMotion?.profile==='selected-source-pc16086-private-walk-v1'&&
       !this.#nativeCombatPolicy&&this.#sourceNpcBodyDamageIds.size>0
 
-    const daggerFootprints=new Map<string,OriginalInventoryFootprint>()
+    const daggerSources = new Map<import('./AuthorityTypes').ItemEntity, () => OriginalFixedDaggerInventorySource>()
     let daggerInventoryIdentity=''
     if(this.#sourceDaggerEquipment){
       const proof=this.groundSources?.maps.find(row=>row.mapId===this.map.id)?.proof
+      const initial = this.referenceSourceRows, manager = this.world.entityManager as unknown as Manager
+      if (!initial || !this.groundSources) throw Error('Dagger inventory requires its original allocation census')
+      const initialRows = readOriginalRuntimeInitialRows(initial, manager, this.groundSources)
+      const entities = new Map(authorityEntities(this.map).map(entity => [entity.sourcePath, entity]))
       const art=await loadOriginalPcDaggerInventoryArt(
         await loadOptionalRules(this.assetLoader,dataPath,'rules/OriginalPcDaggerInventory.json',16384),
         filename=>this.assetLoader.loadFile(filename))
@@ -1922,7 +1925,25 @@ export class AuthorityServer {
           throw Error('Dagger inventory ART does not cover the declared original item')
         if([1,2,3,4,5].some(slot=>source.effectiveFields['ITEM_SPELL_'+slot]!==10000))
           throw Error('Original dagger has an active equipped-item spell')
-        daggerFootprints.set(item.id,art.footprint)
+        const row = initialRows.find(row => row.mapId === this.map.id && row.sourcePath === item.id)
+        const entity = entities.get(item.id), fields = source.effectiveFields, weight = fields.ITEM_WEIGHT
+        if (!row || row.sourceSha256 !== source.record.sourceSha256 || !entity?.item || fields.ITEM_FLAGS !== 0 ||
+            fields.ITEM_MAGIC_TECH_COMPLEXITY !== 0 || fields.ITEM_MAGIC_WEIGHT_ADJ !== 0 ||
+            fields.SCRIPTS_IDX !== null || typeof weight !== 'number' || !Number.isInteger(weight) || weight < 0)
+          throw Error('Dagger inventory requires a fixed mundane weapon without source scripts')
+        const { item: component, spell, base, visual } = entity, flags = component.flags
+        const admitted = Object.freeze({type: 'Weapon' as const, prototypeId: 6049, footprint: art.footprint,
+          magicTechComplexity: 0, itemFlags: 0, weight})
+        const review = () => {
+          reviewOriginalRuntimeInitialRow(initial, row.key, entity)
+          if (entity.item !== component || entity.spell !== spell || entity.base !== base || entity.visual !== visual ||
+              component.flags !== flags || [...flags].length !== 0 || component.weight !== weight ||
+              component.magicWeightAdj !== 0 || component.magicTechComplexity !== 0 || spell && [...spell.flags].length !== 0)
+            throw Error('Fixed dagger inventory source changed')
+          return admitted
+        }
+        review()
+        daggerSources.set(entity as import('./AuthorityTypes').ItemEntity, review)
       }
     }
     this.ownership = new InventoryOwnership(this.map, this.player, { containerPolicy,
@@ -2077,7 +2098,7 @@ export class AuthorityServer {
     this.items = new AuthorityItemLifecycle({ ownership: this.ownership, transactions:this.itemTransactions, maintainRemovedContainer: (id, draft, invocation) =>
       this.maintainRemovedJunkPile(id, draft, invocation), reviewItem: entity => reviewWine?.(entity) === true || this.gold?.reviewGold(entity) === true || this.ammunition?.reviewAmmo(entity) === true || this.#npcHealingBackend?.reviewKnownKit(entity) === true || this.#npcHealingGrid?.reviewedNativeKit(entity) === true || this.potionInventory?.reviewNativeItem(entity) === true ||
       // Fixed Key metadata grants insertion, not Destroy2/ground lifecycle.
-      !!this.itemBirths && (this.itemBirths.reviewItem(entity) ||
+      daggerSources.get(entity)?.() !== undefined || !!this.itemBirths && (this.itemBirths.reviewItem(entity) ||
         ['Food', 'Generic', 'Written'].includes(entity.base.type) && this.merchantInventoryHost?.reviewNativeItem(entity) === true),
       invokeHook: (point, itemId, triggererId, draft, invocation) => {
         const attachmentId = `${itemId}#${point}`, binding = draft.attachmentBinding(attachmentId)
@@ -2106,8 +2127,7 @@ export class AuthorityServer {
         sourceMember: (entity, universe) => this.npcBirths?.sourceMember(entity, universe) ?? null,
         itemSourceMember: (entity, universe) => this.itemBirths?.sourceMember(entity, universe) ?? null,
         itemSourceHistory: (id, universe) => this.itemBirths?.sourceHistory(id, universe) ?? null,
-        ...(daggerFootprints.size?{fixedEquipmentFootprint:(entity:import('./AuthorityTypes').ItemEntity)=>this.ownership.items.get(entity.sourcePath)?.entity===entity?
-          daggerFootprints.get(entity.sourcePath):undefined}:{}),
+        ...(daggerSources.size ? {fixedDaggerSource: (entity: import('./AuthorityTypes').ItemEntity) => daggerSources.get(entity)?.()} : {}),
         pcCarryCapacity: () => this.progression.carryCapacity(), npcCarryCapacity: entity => {
           const stats = Reflect.get(entity.critter!, 'stats') as Record<string, unknown>
           if (!stats || !Object.entries(sourceStats).every(([key, value]) => Reflect.get(stats, key) === value) || entity.spell && [...entity.spell.flags].length ||
@@ -3353,6 +3373,7 @@ export class AuthorityServer {
     if (this.goldGroundTransfers && this.merchantInventoryHost) this.nativeItemDrops = new AuthorityWholeItemDrop({ownership: this.ownership,
       lifecycle: this.items, merchant: this.merchantInventoryHost, groundTransfers: this.goldGroundTransfers,
       ...(this.gold ? {gold: this.gold} : {}),
+      ...(daggerSources.size ? {removeEquippedDagger: (id, draft) => this.equipment.stageDaggerRemoval(id, draft)} : {}),
       executionFlags: () => 0, assertDraft: draft => this.scripts.engine.assertDraft(draft), invokeDrop: (id, holderId, draft, invocation) => {
         const attachmentId = `${id}#5`, binding = draft.attachmentBinding(attachmentId)
         return binding ? draft.invoke({scriptId: binding.scriptId, attachmentId, attachmentPoint: 5, attacheeId: id,
@@ -3578,7 +3599,7 @@ export class AuthorityServer {
     if(this.#sourceAttackTargetIdentity)this.contentIdentity=createHash('sha256').update(this.contentIdentity).update(this.#sourceAttackTargetIdentity).digest('hex')
     if(this.#nativeCombatAiPolicy)this.contentIdentity=createHash('sha256').update(this.contentIdentity).update(JSON.stringify(this.#nativeCombatAiPolicy)).digest('hex')
     if(this.#weaponEyeCandyContent)this.contentIdentity=createHash('sha256').update(this.contentIdentity).update('source-weapon-eye-candy-content-v1').update(this.#weaponEyeCandyContent.identity).digest('hex')
-    if(daggerInventoryIdentity)this.contentIdentity=createHash('sha256').update(this.contentIdentity).update('source-pc-mundane-dagger-v1')
+    if(daggerInventoryIdentity)this.contentIdentity=createHash('sha256').update(this.contentIdentity).update('source-pc-mundane-dagger-v2')
       .update(daggerInventoryIdentity).update(JSON.stringify(equipmentRules!.items)).digest('hex')
     if(this.ammoBirthContent)this.contentIdentity=createHash('sha256').update(this.contentIdentity).update(this.ammoBirthContent.identity).digest('hex')
     if(this.projectileBirthContent)this.contentIdentity=createHash('sha256').update(this.contentIdentity).update(this.projectileBirthContent.identity).digest('hex')
@@ -8689,7 +8710,9 @@ export class AuthorityServer {
     // Starting clothing has an internal lifecycle owner for corpse spill and
     // destruction. That proof does not implement the ordinary public transfer,
     // pickup replica or equipment contract for Armor.
-    return view && !view.destroyed && ['Food', 'Generic', 'Written'].includes(view.entity.base.type) &&
+    const dagger = view && this.ownership.hasNativeDaggerSource(id, draft) &&
+      (view.parent === null || view.parent !== this.ownership.items.get(id)?.initialOwner)
+    return view && !view.destroyed && (['Food', 'Generic', 'Written'].includes(view.entity.base.type) || dagger) &&
       this.ownership.isNativeItem(id, draft) && this.merchantInventoryHost.reviewNativeItem(view.entity) ? view : null
   }
 
@@ -8708,6 +8731,8 @@ export class AuthorityServer {
       const incoming = admitted(itemId)
       if (!incoming) return this.reject(command.id, 'UNSUPPORTED_ITEM', 'This item has no admitted native transfer capability')
       const taking = command.type === 'take' || command.type === 'pickup'
+      if (!taking && this.ownership.hasNativeDaggerSource(itemId) && this.equipment.containsEquipped(itemId))
+        return this.reject(command.id, 'ITEM_EQUIPPED', 'Unequip the dagger before moving it')
       const expectedParent = command.type === 'pickup' ? null : command.type === 'take' ? command.targetId : this.player.sourcePath
       if (incoming.parent !== expectedParent) return this.reject(command.id, 'UNKNOWN_ITEM', 'The item is no longer in the expected inventory')
       if (command.type === 'pickup') {
@@ -8984,7 +9009,9 @@ export class AuthorityServer {
       return this.transferGroundGold(command)
     }
     if (command.type === 'take-all' && inspected.result.items.some(row => this.admittedOrdinaryItem(row.id))) return this.reject(command.id, 'UNSUPPORTED_ITEM', 'Transfer native items individually')
-    if (command.type !== 'take-all' && this.admittedOrdinaryItem(command.itemId)) return this.transferOrdinaryItem(command, true)
+    const returnsDaggerToSource = command.type === 'put' && this.ownership.hasNativeDaggerSource(command.itemId) &&
+      this.ownership.items.get(command.itemId)?.initialOwner === command.targetId
+    if (command.type !== 'take-all' && !returnsDaggerToSource && this.admittedOrdinaryItem(command.itemId)) return this.transferOrdinaryItem(command, true)
     if (command.type === 'take-all' && inspected.result.items.some(row => this.admittedPotion(row.id))) return this.reject(command.id, 'UNSUPPORTED_ITEM', 'Transfer these scripted items individually')
     if (command.type !== 'take-all' && this.admittedPotion(command.itemId)) return this.transferOrdinaryItem(command)
     const transferred = command.type === 'take-all' ? this.ownership.takeAll(state.entity) : this.ownership[command.type](state.entity, command.itemId)

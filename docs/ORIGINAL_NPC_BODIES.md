@@ -146,10 +146,11 @@ corpse, its blood and both timers. Standalone death uses muted audio.
 Saving while paused also captures the dead state, including a pending FallDown
 or blood animation between callbacks. Loading it restores the player's health,
 corpse flags, blood frame and decay deadlines. A saved Dying veto retains
-lethal health and its original standing pose. The unarmed replay advances past
-both decay events and loads the expired state in a fresh server. The equipped
-dagger still needs native corpse inventory drop support before its decay can
-finish.
+lethal health and its original standing pose. Corpse cleanup clears the
+verified dagger's equipment slot and places the original item in the world
+through the native drop and junk-pile path. The drop starts the dagger's own
+item decay timer. The equipped replay advances through corpse and blood decay
+and loads the expired state with the dropped dagger in a fresh server.
 
 The opt-in `authority-independent-npc-melee-runtime.test.cts` exercises the
 public attack command, rejects an undeclared target and checks committed

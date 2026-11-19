@@ -87,14 +87,14 @@ async function replayDaggerStrikes(t:import('node:test').TestContext,data:string
     const actorId = setting('ACTOR')!, itemId = setting('WEAPON')!, containerId = setting('CONTAINER')!
     const target = [...server.world.entityManager.entities.values()].find((entity: any) => entity.sourcePath === actorId) as any
     assert.ok(target)
-    // The combat fixture puts the player next to the original target. Move the
-    // dagger through the ownership ledger during setup, then use player commands.
-    const crate = server.containers.states.get(containerId).entity
-    assert.equal(server.ownership.take(crate,itemId).code,undefined)
     const command = (id:number,type:string) => ({id,type,version:api.AUTHORITY_PROTOCOL_VERSION,
       expectedRevision:server.revision,scriptEpoch:server.scriptEpoch,slot:'weapon',itemId,targetId:target.id})
+    const crate = server.containers.states.get(containerId).entity
+    const taken = server.ownership.take(crate,itemId)
+    assert.equal(taken.code,undefined,JSON.stringify(taken))
     assert.equal(server.changeEquipment(command(1,'equip')).ok,true)
-    assert.equal(server.changeEquipment({...command(2,'combat-mode'),enabled:true}).ok,true)
+    const entered = server.changeEquipment({...command(2,'combat-mode'),enabled:true})
+    assert.equal(entered.ok,true,JSON.stringify(entered))
 
     const feedback: {event:FeedbackEvent;revision:number;attackFrame:number|undefined}[] = []
     const observerFeedback: FeedbackEvent[] = []
@@ -395,10 +395,12 @@ for(const veto of [false,true])test(veto?'lethal campaign Electrical Shield hono
     const command=(id:number,type:string)=>({id,type,version:api.AUTHORITY_PROTOCOL_VERSION,slot:'weapon',itemId,targetId:target.id,expectedRevision:server.revision,scriptEpoch:server.scriptEpoch})
     if(itemId!==null){
       const crate=server.containers.states.get(setting('CONTAINER')!).entity
-      assert.equal(server.ownership.take(crate,itemId).code,undefined)
+      const taken=server.ownership.take(crate,itemId)
+      assert.equal(taken.code,undefined,JSON.stringify(taken))
       assert.equal(server.changeEquipment(command(1,'equip')).ok,true)
     }
-    assert.equal(server.changeEquipment({...command(2,'combat-mode'),enabled:true}).ok,true)
+    const entered=server.changeEquipment({...command(2,'combat-mode'),enabled:true})
+    assert.equal(entered.ok,true,JSON.stringify(entered))
     assert.equal(server.buySkill({...command(51,'buy-skill'),skillId:'melee'}).ok,true)
     if(veto){
       const guard=engine.prepareDraft((draft:import('../src/shared/scripting/ScriptApi').ScriptTransactionDraft)=>draft.setSharedFlag('owned',0,1),
@@ -553,7 +555,7 @@ test('a fresh standalone server restores the saved death, blood and pending anim
   let now=performance.now()
   t.mock.method(performance,'now',()=>now)
   const input=setting('DEAD_CHECKPOINT_INPUT')!
-  const {originalPcMotion:saved,originalAnimationScheduler:scheduler,originalPcCorpse:corpse}=JSON.parse(fs.readFileSync(input,'utf8'))
+  const {originalPcMotion:saved,originalAnimationScheduler:scheduler,originalPcCorpse:corpse,equipment}=JSON.parse(fs.readFileSync(input,'utf8'))
   const {api,server}=await startServer(setting('DEAD_CHECKPOINT_DATA')!,path.resolve(input))
   try{
     assert.equal(saved.version,4)
@@ -602,10 +604,45 @@ test('a fresh standalone server restores the saved death, blood and pending anim
     }
     assert.equal(player.base.flags.has('Destroyed'),corpse?.destroyed??false)
     assert.equal(server.scripts.engine.binding('16086.json#12')?.counters[0],1)
+    const itemId=setting('WEAPON')!,daggerWasEquipped=equipment.slots.some((row:{slot:string;itemId:string|null})=>row.slot==='weapon'&&row.itemId===itemId)
+    const dagger=server.ownership.itemView(itemId)?.entity
+    const assertDroppedDagger=()=>{
+      assert.ok(dagger)
+      const item=server.ownership.itemView(itemId)
+      assert.ok(item?.entity===dagger&&!item.destroyed,'the original dagger allocation survives corpse cleanup')
+      assert.equal(item.entity.base.prototype,6049)
+      assert.equal(server.equipment.view().weapon,undefined)
+      assert.ok(!server.ownership.inventoryOwnerView(player.sourcePath).entries.some((row:{id:string})=>row.id===itemId))
+      const at=[player.base.location.x,player.base.location.y]
+      if(item.parent===null){
+        assert.equal(item.projectedInventory,false)
+        assert.deepEqual(server.sourceGroundOrder.read(server.liveReferences.handleFor(dagger)).loaded,{mapId,location:at})
+      }else{
+        assert.equal(item.projectedInventory,true)
+        const pile=server.ownership.inventoryOwnerView(item.parent)
+        assert.equal(pile.entity.base.prototype,3043)
+        assert.equal(pile.entries.filter((row:{id:string})=>row.id===itemId).length,1)
+        assert.deepEqual(server.sourceGroundOrder.read(server.liveReferences.handleFor(pile.entity)).loaded,{mapId,location:at})
+      }
+      const timed=server.scripts.engine.snapshot().scheduled.filter((call:import('../src/shared/scripting/ScriptEngine').ScheduledScriptEvent)=>
+        call.event?.kind==='original-item-decay'&&call.event.holderId===itemId)
+      assert.equal(timed.length,1)
+      assert.equal(timed[0].event.nativeType,25)
+      return {id:itemId,parent:item.parent,location:at,decayDueMs:timed[0].dueMs}
+    }
+    let droppedDagger:ReturnType<typeof assertDroppedDagger>|undefined
+    if(corpse?.destroyed&&setting('EXPECT_DAGGER_DROP'))droppedDagger=assertDroppedDagger()
     const expiredOutput=setting('EXPIRED_CHECKPOINT_OUTPUT')
     if(expiredOutput){
       assert.ok(!veto&&!faded)
+      if(setting('EXPECT_DAGGER_DROP'))assert.ok(daggerWasEquipped)
+      const corpseDeadline=saved.death.result.decay.dueMs as number
       const deadline=blood()[0].decays[0].dueMs as number
+      assert.ok(server.scripts.clockMs<corpseDeadline&&corpseDeadline<deadline)
+      await server.passGameTimeAsync(corpseDeadline-server.scripts.clockMs)
+      assert.equal(player.base.flags.has('Destroyed'),true)
+      assert.equal(blood()[0].decays.length,1)
+      if(daggerWasEquipped)droppedDagger=assertDroppedDagger()
       while(server.scripts.clockMs<deadline)
         await server.passGameTimeAsync(Math.min(86400000,deadline-server.scripts.clockMs))
       assert.equal(player.base.flags.has('Destroyed'),true)
@@ -616,10 +653,11 @@ test('a fresh standalone server restores the saved death, blood and pending anim
       assert.equal(expired.originalPcCorpse.destroyed,true)
       assert.equal(expired.originalPcMotion.bloodBodies.bodies[0].baseFlags.includes('Destroyed'),true)
       assert.equal(server.getSnapshot().nativeBlood.objects.some((row:{state:string})=>row.state==='visible'),false)
+      if(droppedDagger)assert.deepEqual(assertDroppedDagger(),droppedDagger)
       fs.writeFileSync(expiredOutput,JSON.stringify(expired),{mode:0o600})
     }
     const report=setting('REPORT')
     if(report)fs.writeFileSync(report,JSON.stringify({veto,waiting,dead:true,corpse:!veto,bloodPools:blood().length,
-      destroyed:player.base.flags.has('Destroyed'),pendingBloodDecay:blood().some((pool:{decays:readonly unknown[]})=>pool.decays.length!==0)},null,2)+'\n')
+      destroyed:player.base.flags.has('Destroyed'),pendingBloodDecay:blood().some((pool:{decays:readonly unknown[]})=>pool.decays.length!==0),droppedDagger},null,2)+'\n')
   }finally{await server.stop()}
 })

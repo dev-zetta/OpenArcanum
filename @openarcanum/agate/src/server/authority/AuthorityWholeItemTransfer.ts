@@ -100,7 +100,7 @@ function mutation(value: unknown, detail: string): void {
 }
 
 /** Native Food/Generic/Written, genuine unworn startup clothing and captured
- * held-Key transfers (00461810/00461CA0).
+ * held-Key and fixed dagger transfers (00461810/00461CA0).
  * Private ownership source admission, lifecycle notifications, grid checks,
  * decay and all nested script effects share the caller's single transaction.
  * Gold/Ammo merging, worn equipment and other source families remain separate
@@ -137,7 +137,8 @@ export default class AuthorityWholeItemTransfer {
   private source(itemId: string, draft: ScriptTransactionDraft): OwnershipItemView {
     const view = this.ownership.itemView(itemId, draft)
     if (!view || !this.ownership.isNativeItem(itemId, draft) ||
-      !(['Food', 'Generic', 'Written', 'Armor'].includes(view.entity.base.type) || view.entity.base.type === 'Key' && this.options.finalizeKeyInsertion)) {
+      !(['Food', 'Generic', 'Written', 'Armor'].includes(view.entity.base.type) || view.entity.base.type === 'Key' && this.options.finalizeKeyInsertion ||
+        this.ownership.hasNativeDaggerSource(itemId, draft))) {
       unsupported(`item has no live privately reviewed ordinary source: ${itemId}`)
     }
     return view
@@ -236,6 +237,7 @@ export default class AuthorityWholeItemTransfer {
         invoke: request => this.decision(request.attachmentPoint, request.attacheeId, request.triggererId, request.extraObjectId, draft, invocation),
         checkRemove: id => {
           const view = this.source(id, draft)
+          if (this.ownership.hasNativeDaggerSource(id, draft) && this.ownership.isEquipped(id)) unsupported('unequip the dagger before transferring it')
           return originalWholeItemRemoveCheck(view.entity.item.flags.has('NoDrop') ? 0x20 : 0, view.invLocation)
         },
         checkInsert: (id, recipient) => {

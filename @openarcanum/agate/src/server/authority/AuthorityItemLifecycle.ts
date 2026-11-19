@@ -156,7 +156,7 @@ export default class AuthorityItemLifecycle implements ScriptItemLifecycle {
     if(id!==null&&owner&&api.ownsAuthorityNpcDestruction(owner,id)){api.destroyAuthorityOriginalNpc(owner,id,draft,invocation);return}
     if (id === null || this.ownership.isDestroyed(id, draft)) return
     const view = this.ownership.itemView(id, draft)
-    if (!view) unsupported(id)
+    if (!view || this.ownership.hasNativeDaggerSource(id, draft) && this.ownership.isEquipped(id)) unsupported(id)
     let active = this.active.get(draft)
     if (!active) this.active.set(draft, active = new Set())
     if (active.has(id)) throw Object.assign(new Error(`Reentrant destruction of an unfinished item is unsupported: ${id}`), { code: 'UNSUPPORTED_OPERATION' })
