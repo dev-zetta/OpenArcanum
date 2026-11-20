@@ -18,6 +18,52 @@ clean installation through gameplay and a fresh-session reload. [Feature roadmap
 
 ## Current responsiveness baseline
 
+### Shrouded Hills approach and travel
+
+The alpha's first scripted approach crosses 61 tiles around the town
+buildings. It previously used the ordinary engine's 1,000 ms interval per
+tile. The import now sets 588 ms from the unarmed Walk atlas for this preset.
+The loopback runs below used the same Shrouded Hills and Panarii Temple
+resources, path, landing coordinates and audio transitions. Only the paced
+world includes the new movement rule.
+
+| Unprofiled loopback run | First Use acknowledgement | Town to temple | Temple to town | Authority tick p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline at `349fadb` | 29 ms | 62.75 s | 5.80 s | 561 ms |
+| 588 ms pace, run 1 | 28 ms | 37.62 s | 4.09 s | 652 ms |
+| 588 ms pace, run 2 | 29 ms | 37.64 s | 4.11 s | 642 ms |
+
+The paced Linux Electron smoke reached the temple in 38.71 s. It observed
+588 ms steps in the client and completed the round trip with zero logged errors.
+A separate paced replay used both entrances and restored the temple location
+and sound state from a checkpoint in a fresh authority process.
+
+The unprofiled timings use Node 24.14.1 on the local Linux x86_64 Ryzen 9
+5900XT at a configured 50 ms tick interval. All runs cross 65 tiles over
+the round trip. The separate CPU profile points to the Source Ground and
+runtime allocation reviews during physical placement. The experiment that
+removed an internal reference checkpoint projection left tile-commit cost
+within the observed variance and was withdrawn.
+
+The shorter route time comes from movement pacing. The 50 ms tick gate
+remains open. Busy tile commits consume nearly the entire new step interval,
+and the paced runs spend a larger share of their ticks on those commits.
+Continue profiling the complete Ground preparation and apply path before
+qualifying continuous input responsiveness. [Alpha import](ALPHA_SOURCE_IMPORT.md)
+
+The local replay and frozen bundles are in `local-tmp/scratch/alpha-perf/`.
+Use a new receipt filename when repeating a run.
+
+```sh
+node scripts/with-local-tmp.mts timeout --kill-after=5s 100s \
+  node --max-old-space-size=512 --max-semi-space-size=8 \
+  local-tmp/scratch/alpha-perf/replay.cjs local-tmp/scratch/alpha-perf/walk-pace.cjs \
+  local-tmp/scratch/alpha-world-walk-pace-v1 \
+  local-data/test-results/2026-11-20-alpha-performance/new-run.json
+```
+
+### Native dagger combat
+
 The recovered-dagger replay now records authority frame duration and loopback
 command, movement and strike timing. The first sample used engine revision
 `defda9a`, Node 24.14.1 and an AMD Ryzen 9 5900XT on Linux x86_64. It loaded the
@@ -54,12 +100,13 @@ Milestone 1 has a raw-source stage and region converter for both maps, plus an
 assembler that joins their native objects and geometry, indexed artwork and a
 development player preset. A loopback run used both original temple entrances
 and the return object, and restored the interior checkpoint in a fresh
-authority process. The first approach and Use took about 63 seconds from the
-development spawn. The authority selects verified ambient audio for the town
-and silence for the interior, including after reload. A Linux Electron smoke
-started directly from the assembled world and rendered the temple round trip,
-with both town audio loops restored on return. The performance gate,
-remaining route interactions, and the packaged clean-machine run remain open.
+authority process. The paced build reduced the first approach and Use to
+about 38 seconds from the development spawn. The authority selects verified
+ambient audio for the town and silence for the interior, including after
+reload. A Linux Electron smoke started directly from the assembled world and
+rendered the temple round trip, with both town audio loops restored on return.
+The performance gate, remaining route interactions, and the packaged
+clean-machine run remain open.
 [Alpha source import](ALPHA_SOURCE_IMPORT.md)
 
 The current Electron renderer still runs with Node integration enabled and

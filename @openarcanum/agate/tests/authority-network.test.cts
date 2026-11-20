@@ -193,7 +193,7 @@ async function fixture({ doors = [], containers = [], items = [], npcInventories
   return directory
 }
 
-async function setup(t: import("node:test").TestContext, options: {serverOptions?: object; doors?: object[]; containers?: object[]; items?: object[]; npcInventories?: object[]; ownedEmptyPlayerInventory?: boolean} = {}) {
+async function setup(t: import("node:test").TestContext, options: {serverOptions?: object; doors?: object[]; containers?: object[]; items?: object[]; npcInventories?: object[]; ownedEmptyPlayerInventory?: boolean; stepDurationMs?: number} = {}) {
   const dataPath = await fixture(options)
   const sockets = []
   const server = createAuthorityServer({ dataPath, mapId, tickMs: 20, ...options.serverOptions })
@@ -202,6 +202,12 @@ async function setup(t: import("node:test").TestContext, options: {serverOptions
     await server.stop()
     await fs.rm(dataPath, { recursive: true, force: true })
   })
+  if (options.stepDurationMs !== undefined) {
+    await fs.mkdir(path.join(dataPath, 'rules'), {recursive:true})
+    await fs.writeFile(path.join(dataPath, 'rules', 'Movement.json'), JSON.stringify({
+      format:'openarcanum-movement',version:1,stepDurationMs:options.stepDurationMs
+    }))
+  }
   const connection = await server.start()
   assert.equal(connection.host, '127.0.0.1')
   assert.equal(connection.version, protocolVersion)
@@ -359,6 +365,29 @@ test('real sockets observe autonomous movement and identical revisioned state wi
   assert.ok(ownerComplete.revision > progressing.revision)
   assert.deepEqual(actor(context.server.getSnapshot()).location, [93, 99])
   assert.equal(typeof globalThis.window, 'undefined')
+})
+
+test('declared movement pace drives both walk and door approach at the exact crossing', {timeout:10000}, async t=>{
+  const stepDurationMs = 588
+  const context = await setup(t,{stepDurationMs,serverOptions:{tickMs:1000},doors:[{name:'front',location:[94,99]}]})
+  const owner = await context.connect({version:protocolVersion,token:context.connection.ownerToken})
+  await join(owner)
+  const cross = (origin:number[],destination:number[])=>{
+    const {startedAt} = context.server.movement
+    assert.equal(actor(context.server.getSnapshot()).movement.durationMs,stepDurationMs)
+    context.server.advanceMovement(startedAt+stepDurationMs-1)
+    assert.deepEqual(actor(context.server.getSnapshot()).location,origin)
+    context.server.advanceMovement(startedAt+stepDurationMs)
+    assert.deepEqual(actor(context.server.getSnapshot()).location,destination)
+  }
+  assert.equal((await command(owner,1,[93,99])).status,'accepted')
+  cross(start,[93,99])
+  assert.equal((await command(owner,2,start)).status,'accepted')
+  cross([93,99],start)
+  assert.equal((await use(owner,3,'front')).status,'accepted')
+  assert.equal(context.server.getSnapshot().doors[0].open,false)
+  cross(start,[93,99])
+  assert.equal(context.server.getSnapshot().doors[0].open,true)
 })
 
 test('authority rejects malformed, blocked, void, unreachable and unauthorized movement without mutating actors', { timeout: 10000 }, async t => {

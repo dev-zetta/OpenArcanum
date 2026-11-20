@@ -115,6 +115,13 @@ entrances and the temple return object. The runtime reads the tile attachment
 from SEC. The route uses those scripts and leaves the generic exit list empty.
 Omit `--scripts` to build geometry for inspection.
 
+The assembler writes `rules/Movement.json` for ordinary movement. For the
+current development preset, one tile uses one cycle of the imported unarmed
+Walk atlas. Its 10 frames at 17 fps give 588 ms per tile. The server uses that
+duration for walking and interaction approaches, and the client interpolates
+from the server's snapshots. This is the alpha pacing policy. Native movement
+goals still use their own animation deltas and timing.
+
 With `--audio-source`, the assembler reads the sound settings from all 13
 retained original sectors. It copies the referenced PCM from the same stage
 and enables the start-hour calendar from the original GameInit. The alpha

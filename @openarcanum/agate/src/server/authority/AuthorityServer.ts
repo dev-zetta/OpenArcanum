@@ -347,7 +347,7 @@ import { applyOriginalDialogueMoney } from '../trade/OriginalDialogueMoney'
 
 export const PROTOCOL_VERSION = AUTHORITY_PROTOCOL_VERSION
 export const DEFAULT_MAP = 'Bates Mansion Lev 2'
-const STEP_DURATION_MS = 1000
+const DEFAULT_STEP_DURATION_MS = 1000
 // Explicit experimental host policy. One elapsed tick preserves the existing
 // 250ms clamp/time scale; at most eight zero-time drafts repay due frame debt.
 const PC_WALK_POLICY = 'selected-source-pc16086-motion-server-v11:plain-move-walk-run:use-approach-walk:native-encumbrance:route-run-request:ordinary-empty-flags:max128:max9:clock250:current-occupancy:actual-unit-crossing-corners:reserved-segment-and-actual-crossings:center-drift-replan:same-allocation-registry-rebind:generator-births-enabled:no-travel:dialogue-route-interruption:combat-run-exhaustion-getup:paused-stopped-offset-checkpoints:fresh-phase-reference-light-roster-readback:protected-initial-allocation-structure:complete-light-read-populations:idle-skill-point-purchases:idle-in-range-source-salve-use:no-item-approach'
@@ -916,6 +916,7 @@ export class AuthorityServer {
   }
 
   declare options: ResolvedOptions
+  private stepDurationMs = DEFAULT_STEP_DURATION_MS
   declare mapId: string
   declare ownerToken: string
   declare observerToken: string
@@ -1387,6 +1388,15 @@ export class AuthorityServer {
     }
     this.travelRules = parseTravelRules(await loadOptionalRules(this.assetLoader, dataPath, 'rules/Travel.json', 1024 * 1024))
     if (this.travelRules && this.mapId !== this.travelRules.entryMapId) throw new Error('Travel world must start at its declared entry map')
+    const movementRules = await loadOptionalRules(this.assetLoader, dataPath, 'rules/Movement.json', 16384)
+    if (movementRules !== null) {
+      if (!exactKeys(movementRules, ['format','version','stepDurationMs']) || movementRules.format !== 'openarcanum-movement' ||
+          movementRules.version !== 1 || !integer(movementRules.stepDurationMs) ||
+          movementRules.stepDurationMs < 100 || movementRules.stepDurationMs > 2000) {
+        throw new Error('Movement rules require an integer stepDurationMs between 100 and 2000')
+      }
+      this.stepDurationMs = movementRules.stepDurationMs
+    }
     const groundSourcesDocument = await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalGroundSources.json', 16 * 1024 * 1024)
     const npcHealingModule=readOriginalNpcHealingModule(await loadOptionalRules(this.assetLoader,dataPath,'rules/OriginalNpcHealing.json',16384))
     const descriptionsDocument = await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalObjectDescriptions.json', 1024 * 1024)
@@ -7152,7 +7162,7 @@ export class AuthorityServer {
     if (path.length < 2) return this.reject(command.id, 'NO_PATH', 'No walkable path reaches the destination')
     if (this.options.pcMotion) return this.beginNativeMovement(command, path, target, runRequested)
     this.movement = { commandId: command.id, path, index: 0, elapsedMs: 0,
-      durationMs: STEP_DURATION_MS, startedAt: performance.now(), ...(pendingTravelId ? { pendingTravelId } : {}) }
+      durationMs: this.stepDurationMs, startedAt: performance.now(), ...(pendingTravelId ? { pendingTravelId } : {}) }
     this.invalidateConversations()
     this.lastCommand = { id: command.id, status: 'accepted', ...(pendingTravelId ? { type: 'travel', targetId: pendingTravelId } : {}) }
     this.publish()
@@ -7287,7 +7297,7 @@ export class AuthorityServer {
       this.invalidateConversations()
       const movement: Movement = {native: true, runRequested, commandId: command.id,
         path: Object.freeze(path.map(point => Object.freeze([...point]))) as unknown as Position[], index: 0,
-        elapsedMs: 0, durationMs: STEP_DURATION_MS, startedAt: performance.now(),
+        elapsedMs: 0, durationMs: DEFAULT_STEP_DURATION_MS, startedAt: performance.now(),
         ...(pending ? {pendingUse: pending, pendingUseKind, nativePendingUse} : {})}
       for (const key of Reflect.ownKeys(movement)) if (key !== 'index') Object.defineProperty(movement,key,{writable: false,configurable: false})
       Object.preventExtensions(movement)
@@ -7965,7 +7975,7 @@ export class AuthorityServer {
           result: {kind: 'use-item', itemId: command.itemId, targetId: command.targetId, defaultAction: applied.defaultAction, inventory: applied.inventory}}
       }
       if(this.#npcHealingQueue?.hasGoal())return this.reject(command.id,'BUSY','Wait until healing finishes before approaching another target')
-      this.movement = {commandId: command.id, path, index: 0, elapsedMs: 0, durationMs: STEP_DURATION_MS, startedAt: performance.now(), pendingItemUse: pending}
+      this.movement = {commandId: command.id, path, index: 0, elapsedMs: 0, durationMs: this.stepDurationMs, startedAt: performance.now(), pendingItemUse: pending}
       this.lastCommand = {id: command.id, type: 'use-item', status: 'accepted'}
       this.publish()
       return {ok: true, version: PROTOCOL_VERSION, id: command.id, actorId: ACTOR_ID, status: 'accepted', revision: this.revision,
@@ -8005,7 +8015,7 @@ export class AuthorityServer {
     // Walk and retains the service's own logical arrival/range plan unchanged.
     if (this.options.pcMotion) return this.beginNativeMovement(command, path, path[path.length-1]!, false, pending, kind)
     this.movement = { commandId: command.id, path, index: 0, elapsedMs: 0,
-      durationMs: STEP_DURATION_MS, startedAt: performance.now(), pendingUse: pending, pendingUseKind: kind }
+      durationMs: this.stepDurationMs, startedAt: performance.now(), pendingUse: pending, pendingUseKind: kind }
     this.invalidateConversations()
     this.lastCommand = { ...record, status: 'accepted' }
     this.publish()
@@ -8168,7 +8178,7 @@ export class AuthorityServer {
             manager, playerLease: manager.captureEntityAllocation(this.player as unknown as Entity),
             mapEpoch: this.mapEpoch, scriptEpoch: this.scriptEpoch, combatEpoch: this.combat.publicView()!.epoch,
             targetLease: manager.captureEntityAllocation(target as unknown as Entity), targetPosition: position(target), steps: 0, replans: 0}
-          this.movement = {commandId: command.id, path, index: 0, elapsedMs: 0, durationMs: STEP_DURATION_MS, startedAt: performance.now(), pendingAttack}
+          this.movement = {commandId: command.id, path, index: 0, elapsedMs: 0, durationMs: this.stepDurationMs, startedAt: performance.now(), pendingAttack}
           this.lastCommand = {id: command.id, type: 'attack', targetId: command.targetId, status: 'accepted'}
           let result
           try {result = {kind: 'combat', ...this.privateCombatView()}}
@@ -10579,7 +10589,7 @@ export class AuthorityServer {
     this.assertHealthyWorld()
     if (movement.pendingAttack && this.reviewAttackApproach(movement, now)) {if (publish) this.publish(); return true}
     const elapsed = Math.max(0, now - movement.startedAt)
-    const reached = Math.min(movement.path.length - 1, Math.floor(elapsed / STEP_DURATION_MS))
+    const reached = Math.min(movement.path.length - 1, Math.floor(elapsed / movement.durationMs))
     while (movement.index < reached) {
       const target = new Location(movement.path[movement.index + 1])
       if (this.map.isTileBlocked(target) || this.ai?.isReserved([target.x, target.y])) {
@@ -10663,7 +10673,7 @@ export class AuthorityServer {
           {id: movement.commandId, type: 'use-item', status: 'completed', result: {kind: 'use-item'}}
       } else if (movement.pendingUse) this.completePendingUse(movement)
       else this.lastCommand = { id: movement.commandId, status: 'completed' }
-    } else movement.elapsedMs = elapsed - movement.index * STEP_DURATION_MS
+    } else movement.elapsedMs = elapsed - movement.index * movement.durationMs
     if (publish) this.publish()
     return true
   }

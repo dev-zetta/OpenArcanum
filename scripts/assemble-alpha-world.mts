@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto'
 import {lstat, mkdir, readFile, realpath, rm, writeFile} from 'node:fs/promises'
 import path from 'node:path'
 import {isDeepStrictEqual, parseArgs} from 'node:util'
+import {decodeCritterArtId} from '@openarcanum/original-formats/art/CritterArtId'
 import {originalDatPath} from '@openarcanum/original-formats/maps/OriginalDatDirectory'
 import {readOriginalNativeGroundCensus} from '@openarcanum/original-formats/maps/OriginalNativeGroundCensus'
 import type {ScriptManifest} from '../@openarcanum/agate/src/shared/scripting/NodeScriptLoader'
@@ -121,8 +122,23 @@ async function assemble(townDirectory:string, templeDirectory:string, destinatio
   const audioStage = options['audio-source'] ? openAlphaStage(options['audio-source']) : undefined
   if (town.sourceManifestSha256 !== temple.sourceManifestSha256) throw new Error('Regions were converted from different source manifests')
   if (audioStage && audioStage.manifestSha256 !== town.sourceManifestSha256) throw new Error('Audio must come from the same stage as the regions')
-  await town.readListed('16086.json')
+  const player = JSON.parse((await town.readListed('16086.json')).toString())
   await town.readListed('Prototypes/Pc/16086.json')
+  const currentAid:unknown = player?.Visual?.classes?.current?.rawId
+  if (typeof currentAid !== 'number' || !Number.isSafeInteger(currentAid) || currentAid < 0 ||
+      currentAid > 0xffffffff || currentAid >>> 28 !== 2) {
+    throw new Error('The alpha preset requires an original Critter art identity')
+  }
+  // The ordinary alpha walk crosses one unarmed Walk cycle per tile. The
+  // native motor has its own offset, load and frame-time policy.
+  const walkAid = ((currentAid & ~0x7c0) | (1 << 6)) >>> 0
+  const walk = decodeCritterArtId(walkAid)
+  const {frameRate,frameCount} = JSON.parse((await town.readListed(`Gfx/2D/${walk.resourcePath}/Meta.json`)).toString())
+  if (!Number.isSafeInteger(frameRate) || frameRate<=0 || !Number.isSafeInteger(frameCount) || frameCount<=0) {
+    throw new Error('The alpha Walk atlas is missing its original timing')
+  }
+  const stepDurationMs = Math.round(1000*frameCount/frameRate)
+  if (stepDurationMs<100 || stepDurationMs>2000) throw new Error('The alpha Walk cycle is outside the ordinary movement range')
   const output = path.join(await realpath(path.dirname(destination)),path.basename(destination))
   for (const input of [town,temple,travelScripts,audioStage]) {
     if (!input) continue
@@ -186,6 +202,7 @@ async function assemble(townDirectory:string, templeDirectory:string, destinatio
       maps:[town.groundSources,temple.groundSources]}))
     await write('rules/Travel.json',json({format:'openarcanum-travel',version:1,entryMapId:alphaRegions.town.name,
       maps:Object.values(alphaRegions).map(region=>({id:region.name,mapListId:region.mapListId})),exits:[]}))
+    await write('rules/Movement.json',json({format:'openarcanum-movement',version:1,stepDurationMs}))
     if (audioStage) {
       const sectors = [town,temple].flatMap(region=>region.groundSources.sources.filter(source=>source.sourceEntry.endsWith('.sec')))
       const {writeAlphaSectorSounds} = await import('./alpha-sector-sounds.mts')
