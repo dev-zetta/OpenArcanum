@@ -77,8 +77,8 @@ tables and restores retain the full allocation-matching path.
 
 All three loopback runs recorded the same 65 physical tile commits, every
 path position, and both scripted landings and audio transitions. Tick p95
-fell by 19–22%. The 50 ms tick goal remains open. Ground preparation alone
-still takes about 220 ms per crossing at the median.
+fell by 19–22%. Ground preparation accounted for about 220 ms per crossing
+at the median in these runs.
 
 The comparison uses the same paced world manifest and replay command as above.
 Use `retained-ground.cjs` for the new build and a new receipt filename under
@@ -86,6 +86,33 @@ Use `retained-ground.cjs` for the new build and a new receipt filename under
 an untouched actor's unjournaled offset still rejects apply, then confirms
 retry and rollback restore the exact state. The production engine replay used
 both entrances and restored the temple checkpoint and audio on a fresh server.
+
+### Ground transaction preparation
+
+Ground validation compares live tile and offset coordinates directly. It
+checks Find membership by comparing sector coordinates and reuses the link
+checks from the before-state for unchanged entries when sealing a journal
+without a bound allocation candidate. The before-state scan, apply and undo
+of applied state still review the live population. The focused tests include
+invalid coordinates, changed links, offset providers, births and rollback.
+
+| Unprofiled paced round trip | Preparation median | Tile commit p95 | Authority tick p95 |
+| --- | ---: | ---: | ---: |
+| Baseline at `11f9a0b` | 219 ms | 494 ms | 509 ms |
+| Direct comparison, run 1 | 190 ms | 439 ms | 448 ms |
+| Direct comparison, run 2 | 188 ms | 437 ms | 441 ms |
+
+Both runs preserved the exact route through all 65 crossings, both landing
+positions, and the scripted audio transitions. Median preparation fell by
+13–14%, and the approach took about 37.4 seconds in both runs. The production
+engine replay used both temple entrances and restored temple position and
+audio on a fresh server. The 50 ms tick goal remains open. About 13 of the 14
+seconds sampled in baseline preparation belong to the full validation scans,
+with allocation checks as the largest component.
+
+The benchmark uses the same paced world manifest and loopback command as
+above. Use `scalar-ground-final.cjs` and a fresh receipt filename under
+`local-data/test-results/2026-11-20-alpha-ground-preparation/`.
 
 ### Native dagger combat
 

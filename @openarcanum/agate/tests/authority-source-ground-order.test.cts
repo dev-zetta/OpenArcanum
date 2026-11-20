@@ -211,6 +211,25 @@ test('same-table Ground apply retains leases and still checks untouched allocati
   assert.deepEqual(ledger.snapshot(), before)
 })
 
+test('Ground validation rejects invalid live coordinates and seals only consistent staged links', async t => {
+  const f = await fixture(); t.after(() => f.close())
+  const ledger = f.boot(), before = ledger.snapshot(), actor = f.player, location = actor.base.location, offset = actor.base.offset
+  const x = location.x, offsetX = offset.x
+  try {
+    location.x = x + 0.5
+    assert.throws(() => ledger.validateCurrent(), /signed32 coordinate pair required/)
+    location.x = f.map.width * 64
+    assert.throws(() => ledger.validateCurrent(), /tile outside canonical world/)
+    location.x = x
+    offset.x = NaN
+    assert.throws(() => ledger.validateCurrent(), /signed32 coordinate pair required/)
+  } finally { location.x = x; offset.x = offsetX }
+  const token = {}, handle = f.references.handleFor(actor)
+  ledger.stage(token, {kind: 'pose', handle, pose: tile(f, 132, 258)})
+  assert.throws(() => ledger.prepare(token), /candidate loaded link differs from final pose/)
+  assert.deepEqual(ledger.snapshot(), before)
+})
+
 test('snapshot restoration preserves exact ordered arrays and rejects tampered source universe coverage handles and duplicates', async t => {
   const f = await fixture({}, ['Generic']); t.after(() => f.close()); const ledger = f.boot(), before = ledger.snapshot(), update = journal(f, ledger, f.player, tile(f, 132, 258))
   update.transaction.publish(); const moved = ledger.snapshot(), restore = ledger.prepareRestore(before)

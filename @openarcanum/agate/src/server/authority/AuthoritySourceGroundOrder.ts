@@ -325,6 +325,8 @@ const sectorAt = (tile: SourceGroundTile): SourceGroundSector => Object.freeze({
   sector: Object.freeze([Math.floor(tile.location[0] / 64), Math.floor(tile.location[1] / 64)]) as Point})
 const sameHandle = (a: OriginalObjectHandle, b: OriginalObjectHandle) => a.low === b.low && a.high === b.high
 const samePose = (a: SourceGroundTile, b: SourceGroundTile) => a.mapId === b.mapId && a.location[0] === b.location[0] && a.location[1] === b.location[1]
+const sectorContains = (sector: SourceGroundSector, tile: SourceGroundTile) => sector.mapId === tile.mapId &&
+  sector.sector[0] === Math.floor(tile.location[0] / 64) && sector.sector[1] === Math.floor(tile.location[1] / 64)
 function data(value: unknown, keys: readonly string[]): Record<string, unknown> {
   check(value && typeof value === 'object' && !types.isProxy(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value)), 'plain own data required')
   check(Reflect.ownKeys(value).length === keys.length, 'unexpected data fields')
@@ -338,8 +340,11 @@ function array(value: unknown, limit = LIMIT): readonly unknown[] {
   for (let i = 0; i < value.length; i++) {const field = Object.getOwnPropertyDescriptor(value, String(i)); check(field && Object.hasOwn(field, 'value'), 'own array data required')}
   return value
 }
+function signedCoordinate(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= -0x80000000 && value <= 0x7fffffff
+}
 function point(value: unknown): Point {
-  const values = array(value, 2); check(values.length === 2 && values.every(v => typeof v === 'number' && Number.isInteger(v) && v >= -0x80000000 && v <= 0x7fffffff), 'signed32 coordinate pair required')
+  const values = array(value, 2); check(values.length === 2 && values.every(signedCoordinate), 'signed32 coordinate pair required')
   return Object.freeze([values[0] as number, values[1] as number])
 }
 function handle(value: unknown): OriginalObjectHandle {
@@ -802,6 +807,15 @@ export default class AuthoritySourceGroundOrder {
   /** Geometry/source admission only; this does not enumerate or grant a query. */
   assertCovered(tile: SourceGroundTile): void {this.#live(); this.#covered(this.#tile(tile))}
   #pose(actor: AuthorityEntity): SourceGroundTile {return this.#tile({mapId: actor.map.id, location: [actor.base.location.x, actor.base.location.y]})}
+  #matchesPhysicalPose(actor: AuthorityEntity, entry: Entry): boolean {
+    const mapId = actor.map.id, x = actor.base.location.x, y = actor.base.location.y,
+      map = typeof mapId === 'string' ? this.#scope?.maps.get(mapId) : undefined
+    check(signedCoordinate(x) && signedCoordinate(y), 'signed32 coordinate pair required')
+    check(map && x >= 0 && y >= 0 && x < map.width * 64 && y < map.height * 64, 'tile outside canonical world')
+    const expected = entry.pose
+    check(expected, 'unjournaled physical movement')
+    return mapId === expected.mapId && x === expected.location[0] && y === expected.location[1]
+  }
   #entry(row: AuthorityRuntimeReferenceRow, source: OriginalSourceHistoryObject | null, pose: SourceGroundTile | null, actor: AuthorityEntity | null, candidate?: Candidate): Entry {
     check(actor === null || actor instanceof Entity, 'real execution allocation required')
     const allocated = actor as unknown as Entity | null,
@@ -826,7 +840,7 @@ export default class AuthoritySourceGroundOrder {
     if (entry.actor) {
       check(actor && allocation.actor === actor && (!entry.lease || entry.lease.isCurrent()), 'linked allocation expired')
       if (physical && entry.active) {
-        check(entry.pose && samePose(this.#pose(actor), entry.pose), 'unjournaled physical movement')
+        check(entry.pose && this.#matchesPhysicalPose(actor, entry), 'unjournaled physical movement')
         const current = this.#facts(entry)
         check(entry.screenOffset && current.screenOffset[0] === entry.screenOffset[0] && current.screenOffset[1] === entry.screenOffset[1], 'unjournaled screen offset mutation')
         check((this.#factOrders.get(current) ?? ordering(current)) === entry.ordering, 'unjournaled ordering input mutation')
@@ -846,15 +860,18 @@ export default class AuthoritySourceGroundOrder {
       canonicalAid = this.#scope!.sourceCurrentAid?.(actor)
     check(canonicalAid == null || Number.isSafeInteger(canonicalAid) && canonicalAid >= 0 && canonicalAid <= 0xffffffff, 'canonical current AID must be uint32 or absent')
     check(supplied != null || actor.base.offset, 'current screen offset requires an explicit field or authoritative reader')
-    const screenOffset = point(supplied ?? [actor.base.offset!.x, actor.base.offset!.y]),
-      currentArtId = canonicalAid ?? current?.rawId ?? (entry.source && entry.typeId !== 0 && entry.typeId !== 1 ? entry.source.currentArtId : null),
+    const suppliedPoint = supplied == null ? null : point(supplied),
+      x = suppliedPoint ? suppliedPoint[0] : actor.base.offset!.x, y = suppliedPoint ? suppliedPoint[1] : actor.base.offset!.y
+    if (!suppliedPoint) check(signedCoordinate(x) && signedCoordinate(y), 'signed32 coordinate pair required')
+    const currentArtId = canonicalAid ?? current?.rawId ?? (entry.source && entry.typeId !== 0 && entry.typeId !== 1 ? entry.source.currentArtId : null),
       sceneryFlags = entry.typeId === 3 ? bits(actor.scenery!.flags, SCENERY) : undefined, previous = this.#factDtos.get(entry)
     // Reuse only an immutable DTO after ALL current allocation, flags, offset
     // supplier, visual and point reads above have completed. No live verdict
     // or callback-spanning world/pose validation result is retained.
     if (previous && previous.id === entry.key && Object.is(previous.type, entry.typeId) && Object.is(previous.baseFlags, baseFlags) &&
-        Object.is(previous.screenOffset[0], screenOffset[0]) && Object.is(previous.screenOffset[1], screenOffset[1]) &&
+        Object.is(previous.screenOffset[0], x) && Object.is(previous.screenOffset[1], y) &&
         Object.is(previous.currentArtId, currentArtId) && Object.is(previous.sceneryFlags, sceneryFlags)) return previous
+    const screenOffset = suppliedPoint ?? Object.freeze([x, y] as const)
     const facts = Object.freeze({id: entry.key, type: entry.typeId, baseFlags, screenOffset, currentArtId,
       ...(sceneryFlags === undefined ? {} : {sceneryFlags})}), order = ordering(facts)
     this.#factDtos.set(entry, facts); this.#factOrders.set(facts, order); return facts
@@ -898,12 +915,15 @@ export default class AuthoritySourceGroundOrder {
   #validate(state: State, requireRevision = true): void {
     const scope = this.#live()
     if (requireRevision) check(this.#referenceRevision(scope,state,scope.references.allocationRevision()), 'runtime allocation table changed without a link journal')
-    check(scope.manager.entities.size === [...state.entries.values()].filter(entry => entry.actor !== null).length,
+    const registrySize = scope.manager.entities.size
+    let actors = 0
+    for (const entry of state.entries.values()) if (entry.actor !== null) actors++
+    check(registrySize === actors,
       'execution registry membership changed without acquisition admission')
     for (const entry of state.entries.values()) {
       this.#review(entry, true)
       if (entry.loaded) {this.#covered(entry.loaded); check(entry.active && entry.pose && samePose(entry.loaded, entry.pose), 'loaded membership differs from physical pose')}
-      if (entry.find) check(entry.active && entry.pose && skey(entry.find) === skey(sectorAt(entry.pose)), 'Find membership differs from physical sector')
+      if (entry.find) check(entry.active && entry.pose && sectorContains(entry.find, entry.pose), 'Find membership differs from physical sector')
       if (!entry.active) check(entry.pose === null && entry.screenOffset === null && entry.ordering === null && !entry.loaded && !entry.find, 'inactive history cannot retain links or physical execution state')
     }
   }
@@ -1457,8 +1477,11 @@ export default class AuthoritySourceGroundOrder {
         this.#matchMembers(candidate.after, candidate.members!)
       }
       for (const entry of candidate.after.entries.values()) {
+        // The fresh before-state review already checked these links when there
+        // was no intervening review of a bound allocation candidate.
+        if (!candidate.allocations && candidate.before.entries.get(entry.key) === entry) continue
         if (entry.loaded) {this.#covered(entry.loaded); check(entry.active && entry.pose && samePose(entry.loaded, entry.pose), 'candidate loaded link differs from final pose')}
-        if (entry.find) check(entry.active && entry.pose && skey(entry.find) === skey(sectorAt(entry.pose)), 'candidate Find link differs from final pose')
+        if (entry.find) check(entry.active && entry.pose && sectorContains(entry.find, entry.pose), 'candidate Find link differs from final pose')
         if (!entry.active) check(!entry.loaded && !entry.find && entry.pose === null && entry.screenOffset === null && entry.ordering === null, 'inactive history cannot retain executable state or links')
       }
       candidate.status = 'sealed'; return AuthoritySourceGroundOrder.#facade(this, token)
