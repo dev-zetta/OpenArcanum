@@ -7,18 +7,15 @@ import {parseArgs} from 'node:util'
 import {parseArt} from '@openarcanum/original-formats/art/BinaryArt'
 import {applyOriginalVisualArtPresentation, resolveOriginalVisualArt} from '@openarcanum/original-formats/art/OriginalVisualArt'
 import {originalDatPath} from '@openarcanum/original-formats/maps/OriginalDatDirectory'
+import {projectOriginalEntity} from '@openarcanum/original-formats/maps/OriginalEntityProjection'
 import {parseOriginalTileNames, parseOriginalFacadeNames} from '@openarcanum/original-formats/maps/OriginalGroundArt'
 import {parseOriginalMapList} from '@openarcanum/original-formats/maps/OriginalMap'
 import {parseOriginalPrototype, type OriginalObjectRecord} from '@openarcanum/original-formats/maps/OriginalObject'
 import {parseOriginalMes} from '@openarcanum/original-formats/mes/OriginalMes'
 import {buildArtAtlases, ART_ATLAS_DIRECTIONS} from '../@openarcanum/asset-converter/dist/src/art/ArtAtlas.cjs'
-import {prepareOriginalNativeAggregateRegion, prepareOriginalRegion, type OriginalRegionArtRequest} from '../@openarcanum/asset-converter/dist/src/maps/OriginalRegionWriter.cjs'
-import {alphaSourceProfile as sourceProfile, alphaTownAggregate, alphaTownUnlistedItems} from './alpha-source-profile.mts'
+import {prepareOriginalNativeAggregateRegion, type OriginalRegionArtRequest} from '../@openarcanum/asset-converter/dist/src/maps/OriginalRegionWriter.cjs'
+import {alphaSourceProfile as sourceProfile, alphaGroundSourceKey, alphaRegions, alphaTownUnlistedItems} from './alpha-source-profile.mts'
 
-const regions = {
-  temple: {name:'Shrouded Hills-Panarii Temple Lev 1', bounds:{x:1,y:1,width:1,height:1}, start:[83,98], native:false},
-  town: {name:'Arcanum1-024-fixed', bounds:{x:1313,y:1407,width:3,height:4}, start:[84191,90237], native:true},
-} as const
 const artTables = ['wall/structure','wall/wallname','portal/portal','scenery/scenery','container/container',
   'item/item_ground','item/item_inven','item/item_paper','item/item_schematic','light/light','roof/roofname',
   'monster/monster','unique_npc/unique_npc']
@@ -67,7 +64,7 @@ function atlasRequests(requests:readonly OriginalRegionArtRequest[]) {
   return resources
 }
 
-async function convert(directory:string, out:string, region:typeof regions[keyof typeof regions]) {
+async function convert(directory:string, out:string, region:typeof alphaRegions[keyof typeof alphaRegions]) {
   const stage = openStage(directory)
   const output = path.join(realpathSync(path.dirname(out)),path.basename(out))
   const withinSource = path.relative(stage.root,output)
@@ -88,7 +85,7 @@ async function convert(directory:string, out:string, region:typeof regions[keyof
   }))
   const visualOptions = {mes,missingArt:stage.read('art/missing.dat')}
   const art = new Map<number,ReturnType<typeof resolveOriginalVisualArt>>()
-  const {name:mapName,bounds,start} = region
+  const {name:mapName,bounds,start,aggregate} = region
   const mapPrefix = `maps/${mapName.toLowerCase()}/`
   const mapSource = (key:string) => ({sourceEntry:`Arcanum/maps/${mapName}/${key.slice(mapPrefix.length)}`,bytes:stage.read(key)})
   const sectorSources = []
@@ -108,19 +105,43 @@ async function convert(directory:string, out:string, region:typeof regions[keyof
       art.set(rawId,result)
       return result
     }}
-  const mobileSources = region.native ? [] : names.filter(name=>name.startsWith(mapPrefix)&&name.endsWith('.mob')).map(mapSource)
-  const candidate = region.native ? (()=>{
-    if (stage.references.get(alphaTownAggregate.stagedPath)?.sha256 !== alphaTownAggregate.sha256) {
-      throw new Error(`Restage the original installation with the reviewed town mobile aggregate at ${alphaTownAggregate.sourceEntry}`)
-    }
-    const aggregateSource = {sourceEntry:alphaTownAggregate.sourceEntry, bytes:stage.read(alphaTownAggregate.stagedPath)}
-    return prepareOriginalNativeAggregateRegion({...geometry, aggregateSource, reviewedUnlistedItems:alphaTownUnlistedItems})
-  })() : prepareOriginalRegion({...geometry,mobileSources,expectedMobileEntries:mobileSources.map(row=>row.sourceEntry),includeGroundCensus:true})
+  if (stage.references.get(aggregate.stagedPath)?.sha256 !== aggregate.sha256) {
+    throw new Error(`Restage the original installation with the reviewed native mobile aggregate at ${aggregate.sourceEntry}`)
+  }
+  const aggregateSource = {sourceEntry:aggregate.sourceEntry, bytes:stage.read(aggregate.stagedPath)}
+  const candidate = prepareOriginalNativeAggregateRegion({...geometry, aggregateSource,
+    reviewedUnlistedItems:region === alphaRegions.town ? alphaTownUnlistedItems : []})
   const census = candidate.groundCensus
   if (!census) throw new Error('Expected a source census for the converted region')
-  const decodedMobiles = 'mobileAggregate' in census ? census.mobileAggregate.recordCount : mobileSources.length
+  const map = geometry.registry.maps.find(row=>row.name === mapName)
+  if (map?.registryKey !== region.mapListId) throw new Error(`Original map list ID differs for ${mapName}`)
 
-  const groups = atlasRequests(candidate.artRequests), files:PinnedFile[] = []
+  const requests = [...candidate.artRequests]
+  const playerFiles = new Map<string,Buffer>()
+  if (region === alphaRegions.town) {
+    const pc = prototypes.get(16086)
+    if (!pc || pc.type !== 'Pc') throw new Error('Missing original PC prototype 16086')
+    const {relativePath,document} = projectOriginalEntity(pc,pc,{mapName,prototype:true,
+      resolveArt:rawId=>geometry.resolveArt(rawId).visual})
+    const current = pc.fields.CURRENT_AID
+    if (typeof current !== 'number' || current >>> 28 !== 2) throw new Error('PC prototype 16086 must have original Critter art')
+    // Only replace the five animation bits. Keep the original body and equipment selectors.
+    const animations = [0,1,6].map(animation=>((current & ~0x7c0) | (animation << 6)) >>> 0)
+    for (const rawId of new Set([current,...animations])) {
+      const resolved = geometry.resolveArt(rawId)
+      const source = resolved.provenance.sourceArt as {storedRotations:number}
+      if (source.storedRotations !== 8) throw new Error(`Expected eight PC rotations in ${resolved.sourceEntry}`)
+      requests.push({...resolved,rawId})
+    }
+    const player = structuredClone(document)
+    player.Base.location = [...start]
+    player.Critter = {...player.Critter,inventory:[],inventoryIndex:0,inventorySource:0}
+    playerFiles.set(relativePath,json(document))
+    playerFiles.set('16086.json',json(player))
+    playerFiles.set(`source/alpha/${pc.sourceEntry}`,stage.read(pc.sourceEntry))
+  }
+
+  const groups = atlasRequests(requests), files:PinnedFile[] = []
   await mkdir(output,{mode:0o700})
   async function write(name:string, bytes:Uint8Array) {
     originalDatPath(name)
@@ -131,7 +152,14 @@ async function convert(directory:string, out:string, region:typeof regions[keyof
   }
   try {
     for (const [name,bytes] of candidate.files) await write(name,bytes)
+    for (const [name,bytes] of playerFiles) await write(name,bytes)
     await write('region-source-bindings.json',json(candidate.entities.bindings))
+    for (const ref of [...census.sectors,census.mobileAggregate,...census.prototypes]) {
+      const key = alphaGroundSourceKey(ref.sourceEntry)
+      const bytes = stage.read(key)
+      if (ref.sha256 !== hash(bytes)) throw new Error(`Ground census source changed at ${ref.sourceEntry}`)
+      await write(`source/alpha/${key}`,bytes)
+    }
     const artwork = []
     for (const [resource,requests] of groups) {
       const sourceEntry = requests[0].sourceEntry
@@ -157,8 +185,8 @@ async function convert(directory:string, out:string, region:typeof regions[keyof
       }
       artwork.push({resource,source:atlas.source,sheets:atlas.sheets.length})
     }
-    const manifest = {format:'openarcanum-alpha-region',version:1,sourceProfile,sourceManifestSha256:stage.manifestSha256,
-      mapName, bounds,start,decodedMobiles, geometryFiles:candidate.files.size,
+    const manifest = {format:'openarcanum-alpha-region',version:2,sourceProfile,sourceManifestSha256:stage.manifestSha256,
+      mapName,mapListId:map.registryKey,bounds,start,decodedMobiles:census.mobileAggregate.recordCount,geometryFiles:candidate.files.size,
       sources:[...stage.consumed].sort().map(key=>stage.references.get(key)), artwork,files}
     await writeFile(path.join(output,'conversion-manifest.json'),json(manifest),{flag:'wx',mode:0o600})
     console.info(`Converted ${mapName} into ${files.length} files with ${artwork.length} ART sources in ${output}`)
@@ -173,7 +201,7 @@ try {
   if (!values.source || !values.out || (values.map !== 'temple' && values.map !== 'town')) {
     throw new Error('Usage: npm run convert:alpha-region -- --source <staged source> --out <new directory> --map temple|town')
   }
-  await convert(values.source,path.resolve(values.out),regions[values.map])
+  await convert(values.source,path.resolve(values.out),alphaRegions[values.map])
 } catch(error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exitCode = 1

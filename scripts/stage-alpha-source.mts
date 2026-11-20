@@ -10,7 +10,7 @@ import {createInflate} from 'node:zlib'
 import {parseOriginalDatFooter} from '@openarcanum/original-formats/maps/OriginalDatFooter'
 import {ORIGINAL_DAT_DIRECTORY_MAX_BYTES, originalDatPath, parseOriginalDatDirectory, type OriginalDatMember} from '@openarcanum/original-formats/maps/OriginalDatDirectory'
 import {parseOriginalMapList, parseOriginalMapProperties} from '@openarcanum/original-formats/maps/OriginalMap'
-import {alphaSourceProfile as profile, alphaTownAggregate} from './alpha-source-profile.mts'
+import {alphaSourceProfile as profile, alphaRegions} from './alpha-source-profile.mts'
 
 const executable = ['Arcanum.exe','a07f9ac1bb5aa9df4904a53cbe81ff4cdb217fb1751b9a40b8a9d0232bbf9e99'] as const
 const baseArchives = [
@@ -23,7 +23,8 @@ const moduleArchives = [
   ['modules/Arcanum.dat','534cee358d41868a68f3468da4417b0269335757452a5f0dcc32a98be3b50c99'],
   ['modules/arcanum.patch0','52ee07f97388ea465c83a83a34730699c1d8890fb615e4c5dee90429698e983f'],
 ] as const
-const mapNames = ['arcanum1-024-fixed','shrouded hills-panarii temple lev 1']
+const mapNames = Object.values(alphaRegions).map(region=>region.name.toLowerCase())
+const aggregates = Object.values(alphaRegions).map(region=>region.aggregate)
 const sharedRoots = new Set(['art','dlg','mes','oemes','players','portrait','proto','rules','scr','semes','sound','terrain','worldmap'])
 const maxMemberBytes = 128 * 1024 * 1024
 
@@ -32,7 +33,8 @@ type Supplier = {archive:Archive; member:OriginalDatMember} | {loose:string}
 
 function selected(resource:string):boolean {
   const [root,map,file] = resource.split('/')
-  return resource === alphaTownAggregate.stagedPath || Boolean(map && (sharedRoots.has(root) || root === 'maps' && file && mapNames.includes(map)))
+  return aggregates.some(row=>row.stagedPath === resource) ||
+    Boolean(map && (sharedRoots.has(root) || root === 'maps' && file && mapNames.includes(map)))
 }
 
 async function readSlice(handle:FileHandle, offset:number, length:number):Promise<Buffer> {
@@ -177,10 +179,12 @@ async function stage(game:string, out:string):Promise<void> {
     try {
       const files = []
       for (const resource of [...resources.keys()].sort()) files.push(await writeResource(game,output,resource,resources.get(resource)!))
-      const aggregate = files.find(row=>row.path===alphaTownAggregate.stagedPath)
-      if (aggregate && (aggregate.sha256 !== alphaTownAggregate.sha256 || !('loose' in aggregate.source) ||
-          aggregate.source.loose !== alphaTownAggregate.sourceEntry)) {
-        throw new Error(`Unsupported source for the town's native mobile aggregate at ${alphaTownAggregate.sourceEntry}`)
+      for (const aggregate of aggregates) {
+        const file = files.find(row=>row.path===aggregate.stagedPath)
+        if (file && (file.sha256 !== aggregate.sha256 || !('loose' in file.source) ||
+            file.source.loose !== aggregate.sourceEntry)) {
+          throw new Error(`Unsupported native mobile aggregate at ${aggregate.sourceEntry}`)
+        }
       }
       for (const archive of archives) {
         if (!sameFile(archive.stat, await archive.handle.stat())) throw new Error(`Original archive changed during extraction at ${archive.source}`)

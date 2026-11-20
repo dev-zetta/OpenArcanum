@@ -27,9 +27,9 @@ The stage validates both map registry entries and map properties and checks that
 each map has sector data. Paths are normalized to lowercase. `source-manifest.json`
 records input fingerprints, the winning archive entry or loose source and the
 size and SHA-256 of each output. Keep the output in ignored local storage.
-The native town mobile aggregate is retained when present at
-`modules/Arcanum/maps/qrmvs-420-1zjcnpgN`. Its exact SHA-256 is checked before
-the stage completes. Region conversion for the town needs that file.
+The stage retains the installed native mobile aggregates for both maps when
+present, and checks their exact SHA-256 hashes. Region conversion requires
+the matching aggregate. [Pinned map inputs](../scripts/alpha-source-profile.mts)
 
 An unsupported executable, archive, patch or archive ignore list produces an
 error. The output must be a new directory outside the original installation.
@@ -41,7 +41,7 @@ for the next run.
 
 The initial stage produced **32,991 files**, with every size and SHA-256 checked
 by an independent pass. A second clean stage produced the same manifest bytes.
-The stage including the native town mobile aggregate produced **32,992 files**.
+The stage including both native mobile aggregates produced **32,993 files**.
 The map list identifies
 `Arcanum1-024-fixed` as runtime map 1 and the temple as runtime map 18. All 13
 staged sectors in the development fixture's region decode with the shared reader.
@@ -56,8 +56,8 @@ the control for gameplay comparison.
 
 ## Convert the two alpha regions
 
-Use a new output directory per map. Restage older source directories before
-converting the town so the manifest includes the native aggregate above.
+Use a new output directory per map. Restage older source directories so the
+manifest includes both native aggregates.
 
 ```sh
 npm run convert:alpha-region -- --source local-tmp/scratch/shrouded-hills-source --out local-tmp/scratch/shrouded-hills-town --map town
@@ -65,24 +65,50 @@ npm run convert:alpha-region -- --source local-tmp/scratch/shrouded-hills-source
 ```
 
 The command validates the staged hashes of every consumed file. It emits map,
-sector, object and prototype JSON, a source census, script-binding metadata,
-and indexed PNG atlases with JSON frame metadata. `conversion-manifest.json`
-binds the output files to the staged source manifest.
+sector, object and prototype JSON, a source census with its exact raw
+dependencies, script-binding metadata, and indexed PNG atlases with JSON frame
+metadata. The town supplies a development preset from original PC prototype
+16086 with an empty starting inventory, the route's spawn and the original
+Stand, Walk and Run atlases. `conversion-manifest.json` binds the output files to
+the staged source manifest.
 
 | Region | Sectors | Decoded mobiles | ART resources | Output files |
 | --- | ---: | ---: | ---: | ---: |
-| Shrouded Hills | 12 | 7,417 | 756 | 7,612 |
-| Panarii Temple interior | 1 | 22 | 240 | 1,284 |
+| Shrouded Hills | 12 | 7,417 | 758 | 8,443 |
+| Panarii Temple interior | 1 | 22 | 240 | 1,308 |
 
-Repeated conversions produced byte-identical manifests. An independent check
-verified every output hash and the indexed PNG headers. The two outputs share
-839 byte-identical files plus separate script-binding tables.
-
-The town uses the original native aggregate and the existing native inheritance
-path. Three Food instances retain their type and their Generic prototype 15095.
+Both regions use native aggregates and the existing native inheritance path.
+Three town Food instances retain their type and their Generic prototype 15095.
 One previously reviewed unlisted weapon retains its exact source identity and
 ownership exception. [Native ground source census](ORIGINAL_GROUND_SOURCES.md)
 
-Both outputs are regional conversion candidates. Combining them with the player
-preset, compiled scripts, audio and travel rules, and running the route in a
-clean desktop session remain part of the import gate. [First alpha milestones](FIRST_ALPHA.md)
+## Assemble the alpha world
+
+```sh
+npm run assemble:alpha-world -- --town local-tmp/scratch/shrouded-hills-town --temple local-tmp/scratch/shrouded-hills-temple --out local-tmp/scratch/shrouded-hills-world
+```
+
+The assembler checks that both regions share the same staged source manifest,
+verifies every included file's size and SHA-256, and rejects conflicting
+suppliers for a path. It emits `alpha-world-manifest.json`, merges the recovered
+script attachments, and declares both maps for the authority to load and verify
+their native sources. The town is the entry map. The import declares zero
+travel exits until the original script-driven portal route is configured.
+
+To boot the authority with this world:
+
+```sh
+npm run build:engine
+npm run local -- node @openarcanum/agate/dist/authority.cjs \
+  --data-path local-tmp/scratch/shrouded-hills-world --map-id Arcanum1-024-fixed --port 0
+```
+
+The assembled candidate contained **8,897 files**. In a local loopback replay,
+the authority loaded both maps and the player walked from `[84191, 90237]` to
+`[84191, 90236]`. The schema 91 checkpoint restored the destination after a
+full process restart. Compact JSON kept the checkpoint within the existing
+32 MiB limit.
+
+Compiled scripts, ambient audio, route interactions and the clean desktop run
+remain part of the import gate. Keep the staged and generated files local.
+[First alpha milestones](FIRST_ALPHA.md)
