@@ -3,10 +3,18 @@ const assert:typeof import('node:assert/strict') = require('node:assert/strict')
 const {test} = require('node:test') as typeof import('node:test')
 const {fork} = require('node:child_process') as typeof import('node:child_process')
 const {once,EventEmitter} = require('node:events') as typeof import('node:events')
+const {createHash} = require('node:crypto') as typeof import('node:crypto')
 const fs = require('node:fs') as typeof import('node:fs')
+const {tmpdir} = require('node:os') as typeof import('node:os')
 const path = require('node:path') as typeof import('node:path')
 const Module = require('node:module') as typeof import('node:module')
 const setting = (name:string) => process.env['OPENARCANUM_INDEPENDENT_DAGGER_'+name]
+
+async function checkpointDigest(filename:string):Promise<string> {
+  const hash = createHash('sha256')
+  for await(const chunk of fs.createReadStream(filename))hash.update(chunk)
+  return hash.digest('hex')
+}
 
 async function loadClient() {
   const {build} = await import('esbuild')
@@ -28,17 +36,24 @@ for(const [mode,label,inputSetting,fatigueCase] of [
   ['run','Run','ARMED_RUN_INPUT','none'],
   ['run','Run','ARMED_RUN_FATIGUE_INPUT','spend'],
   ['run','Run','ARMED_RUN_EXHAUSTION_INPUT','exhaust'],
+  ['run','Run','ARMED_RUN_EXHAUSTION_RELOAD_INPUT','exhaust-reload'],
 ] as const){
-const spendsFatigue = fatigueCase!=='none', exhausts = fatigueCase==='exhaust'
-test(`the recovered dagger stays ${exhausts?'equipped through Run exhaustion':'drawn during '+label+(spendsFatigue?' that spends fatigue':'')} and hits on the first NPC click after ${exhausts?'recovery':'arrival'}`,{
+const spendsFatigue = fatigueCase!=='none', reloads = fatigueCase==='exhaust-reload', exhausts = reloads||fatigueCase==='exhaust'
+test(`the recovered dagger stays ${exhausts?'equipped through Run exhaustion':'drawn during '+label+(spendsFatigue?' that spends fatigue':'')} and hits on the first NPC click after ${reloads?'recovery and checkpoint reload':exhausts?'recovery':'arrival'}`,{
   skip: !setting(inputSetting), timeout: spendsFatigue?900000:360000,
 },async t=>{
   const input = setting(inputSetting), api = setting('API'), data = setting('RECOVERED_EQUIP_DATA')
   const itemId = setting('WEAPON'), targetId = setting('ACTOR')
   assert.ok(input&&api&&data&&itemId&&targetId,'the local save and its matching campaign fixture are required')
   const {ClientEngine,AuthorityClient} = await loadClient()
+  const saveDirectory = reloads?fs.mkdtempSync(path.join(tmpdir(),'recovered-dagger-')):undefined
+  const checkpoint = saveDirectory?path.join(saveDirectory,'checkpoint.json'):input
+  if(saveDirectory){
+    t.after(()=>fs.rmSync(saveDirectory,{recursive:true,force:true}))
+    fs.copyFileSync(input,checkpoint,fs.constants.COPYFILE_EXCL)
+  }
   // The desktop authority and client normally have independent heaps.
-  const host = fork(path.join(__dirname,'fixtures/recovered-dagger-authority.cts'),[api,data,input,targetId],{
+  const host = fork(path.join(__dirname,'fixtures/recovered-dagger-authority.cts'),[api,data,checkpoint,targetId],{
     execArgv:['--max-old-space-size=512','--max-semi-space-size=8'],stdio:['ignore','inherit','inherit','ipc'],
   })
   t.after(()=>{if(host.exitCode===null&&host.signalCode===null)host.kill()})
@@ -58,11 +73,15 @@ test(`the recovered dagger stays ${exhausts?'equipped through Run exhaustion':'d
   let owner:InstanceType<typeof AuthorityClient>|undefined
   try {
     const {session} = await receive(), protocolErrors:string[] = []
-    Object.assign(client,{options:{standaloneMode:true},gameEngine:{events:new EventEmitter()},ready:true,stopped:false,player:{id:'0'}})
+    Object.assign(client,{options:{standaloneMode:true},gameEngine:{events:new EventEmitter()},ready:true,stopped:false,
+      player:{id:'0',base:{location:null}},scene:{setCameraLocation(){}}})
     const apply = (frame:import('../src/client/ClientTypes').AuthoritySnapshot) => {
       client.authorityState=frame
       client.combatSession?.observe(frame.combat,frame)
-      const pending = client.movement, command = frame.actors.find(actor=>actor.id===client.player.id)?.lastCommand
+      const actor = frame.actors.find(actor=>actor.id===client.player.id)
+      if(actor)client.player.base.location=actor.location
+      client.reconcileCheckpoint()
+      const pending = client.movement, command = actor?.lastCommand
       if(!pending||!command||command.id!==pending.commandId)return
       // The received snapshot settles movement immediately in the headless client.
       if(command.status==='completed'){
@@ -78,7 +97,8 @@ test(`the recovered dagger stays ${exhausts?'equipped through Run exhaustion':'d
     await owner.start()
     client.activeMapEpoch=client.authorityState.mapEpoch
     await owner.pause(client.player.id)
-    await owner.load(client.player.id)
+    if(reloads)await client.loadCheckpoint()
+    else await owner.load(client.player.id)
     await owner.resume(client.player.id)
     await client.refreshCombat()
     const loaded = await read()
@@ -181,6 +201,40 @@ test(`the recovered dagger stays ${exhausts?'equipped through Run exhaustion':'d
       console.info('Original fatigue recovery completed GetUp with the dagger still equipped')
     }
 
+    let checkpointReplay:Record<string,unknown>|undefined
+    if(reloads){
+      await owner.pause(client.player.id)
+      const savedState = await read()
+      assertArmed(savedState)
+      assert.equal(savedState.playerVitals.life,'conscious')
+      assert.ok(savedState.playerVitals.fatiguePoints>0&&savedState.pose.stand)
+      const beforeSave = await checkpointDigest(checkpoint)
+      const saved = await client.saveCheckpoint()
+      assert.equal(saved.kind,'save')
+      const savedDigest = await checkpointDigest(checkpoint)
+      assert.notEqual(savedDigest,beforeSave)
+      const savedEpoch = client.authorityState.scriptEpoch
+      const restored = await client.loadCheckpoint()
+      assert.equal(restored.kind,'load')
+      assert.equal(restored.savedAt,saved.savedAt)
+      assert.equal(client.authorityState.scriptEpoch,savedEpoch+1)
+      assert.equal(await checkpointDigest(checkpoint),savedDigest)
+      ready=await read()
+      assertArmed(ready)
+      assert.deepEqual(ready.position,savedState.position)
+      assert.deepEqual(ready.playerVitals,savedState.playerVitals)
+      assert.deepEqual(ready.vitals,savedState.vitals)
+      assert.equal(ready.clock,savedState.clock)
+      assert.equal(ready.knockdownActive,false)
+      assert.equal(ready.pose.knockdown,undefined)
+      assert.ok(ready.pose.stand)
+      assert.equal(ready.activeStrikes,0)
+      await owner.resume(client.player.id)
+      checkpointReplay={sha256:savedDigest,savedAt:saved.savedAt,loadedScriptEpoch:savedEpoch+1,
+        restoredPosition:ready.position,restoredFatigue:ready.playerVitals.fatiguePoints}
+      console.info('Checkpoint restored the recovered player with the dagger still equipped')
+    }
+
     const clicks:string[] = []
     const attack = client.attackTarget.bind(client)
     let attackRequest:Promise<{phase:string}>|undefined
@@ -212,6 +266,7 @@ test(`the recovered dagger stays ${exhausts?'equipped through Run exhaustion':'d
     if(report)fs.writeFileSync(report,JSON.stringify({itemId,targetId,approach,arrival:arrived.position,
       ...(departure?{runFatigueBefore:departure.playerVitals.fatiguePoints,runFatigueAfter:arrived.playerVitals.fatiguePoints}:{}),
       ...(recovery?{recovery}:{}),
+      ...(checkpointReplay?{checkpoint:checkpointReplay}:{}),
       ['armed'+label]:true,clicks:clicks.length,frame:3,damage,fatigue,authorityCpuMs:frame.cpuMs},null,2)+'\n')
   } finally {
     client.combatSession?.dispose()

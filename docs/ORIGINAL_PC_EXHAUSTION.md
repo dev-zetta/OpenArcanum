@@ -94,6 +94,11 @@ brings fatigue to zero. The replay advances the original game clock to the
 queued recovery deadline, waits for GetUp to finish and checks the first NPC
 click for a dagger hit on the strike frame.
 
+The checkpoint variant pauses once the player is standing, saves to an isolated
+copy of the checkpoint slot, and reloads through the client. It checks that
+the player's position, recovered fatigue, drawn stance and equipped dagger
+survive the reload, then verifies damage on the first NPC click after resuming.
+
 Recovery can also arrive while FallDown62 is still running. The same original
 constructor uses priority3 against62's priority3. Its noncurrent interruption
 cancels the old event, performs the goal's reverse cleanup and frees the old
