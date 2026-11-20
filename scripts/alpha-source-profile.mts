@@ -22,6 +22,17 @@ export function alphaGroundSourceKey(sourceEntry:string) {
   return originalDatPath(sourceEntry.replace(/^(?:modules\/)?Arcanum\//,''))
 }
 
+export const alphaTravelScripts = [
+  {id:'arcanum:1321', use:{region:'town', count:2}, path:'scr/01321shrouded hills_to_panarii temple lev 1_tel.scr',
+    sha256:'3c2a60c696d538a44d01f66753cebc93111167a83ea9a500a5623f9e1c65b7c8'},
+  {id:'arcanum:1322', use:{region:'temple', count:1}, path:'scr/01322panarii temple lev 1_to_shrouded hills_tel.scr',
+    sha256:'1b9eaa5dce9d04c51d29c0e7cc2017e0381fada8e787e7860cf3cdee3d6a218a'},
+  {id:'arcanum:2605', path:'scr/02605owensknowscall.scr',
+    sha256:'6af22d3451a688f2040e3df5f5d6269a49f8009f169c6c4aca79ad61926b66bd'},
+  {id:'arcanum:2606', path:'scr/02606shroudedhillstempletile.scr',
+    sha256:'50941c3f55495ce326759de28e994a50243244ae5feffd61210d690d531c28c4'},
+] as const
+
 // Installed aggregate item whose parent does not list it. The native graph
 // retains it as an unlisted source record under the reviewed exact hash.
 export const alphaTownUnlistedItems = [{

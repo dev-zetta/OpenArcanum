@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {createHash} from 'node:crypto'
-import {readFileSync, realpathSync, statSync} from 'node:fs'
+import {realpathSync} from 'node:fs'
 import {mkdir, rm, writeFile} from 'node:fs/promises'
 import path from 'node:path'
 import {parseArgs} from 'node:util'
@@ -15,43 +15,13 @@ import {parseOriginalMes} from '@openarcanum/original-formats/mes/OriginalMes'
 import {buildArtAtlases, ART_ATLAS_DIRECTIONS} from '../@openarcanum/asset-converter/dist/src/art/ArtAtlas.cjs'
 import {prepareOriginalNativeAggregateRegion, type OriginalRegionArtRequest} from '../@openarcanum/asset-converter/dist/src/maps/OriginalRegionWriter.cjs'
 import {alphaSourceProfile as sourceProfile, alphaGroundSourceKey, alphaRegions, alphaTownUnlistedItems} from './alpha-source-profile.mts'
+import {openAlphaStage, type PinnedFile} from './alpha-source-stage.mts'
 
 const artTables = ['wall/structure','wall/wallname','portal/portal','scenery/scenery','container/container',
   'item/item_ground','item/item_inven','item/item_paper','item/item_schematic','light/light','roof/roofname',
   'monster/monster','unique_npc/unique_npc']
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 const json = (value: unknown) => Buffer.from(JSON.stringify(value,null,2)+'\n')
-type PinnedFile = {path:string; bytes:number; sha256:string}
-
-function openStage(directory:string) {
-  const root = realpathSync(directory)
-  const filename = path.join(root,'source-manifest.json')
-  const limit = 64*1024*1024
-  if (statSync(filename).size > limit) throw new Error('Alpha source manifest exceeds the supported size')
-  const bytes = readFileSync(filename)
-  const document = JSON.parse(bytes.toString()) as {format:unknown; version:unknown; profile:unknown; files:PinnedFile[]}
-  if (document?.format !== 'openarcanum-alpha-source' || document.version !== 1 || document.profile !== sourceProfile ||
-      !Array.isArray(document.files) || document.files.length > 100000) throw new Error(`Expected a source manifest for ${sourceProfile}`)
-  const references = new Map<string,PinnedFile>(), consumed = new Set<string>()
-  for (const row of document.files) {
-    if (!row || typeof row.path !== 'string' || originalDatPath(row.path) !== row.path || references.has(row.path) ||
-        !Number.isSafeInteger(row.bytes) || row.bytes < 0 || !/^[a-f0-9]{64}$/.test(row.sha256)) {
-      throw new Error('Invalid source manifest file entry')
-    }
-    references.set(row.path,row)
-  }
-  return {root, manifestSha256:hash(bytes), references, consumed, read(resource:string) {
-    const key = originalDatPath(resource), row = references.get(key), filename = path.join(root,key)
-    if (!row || row.bytes > limit) throw new Error(`Missing or oversized staged resource ${key}`)
-    const stat = statSync(filename)
-    if (realpathSync(filename) !== filename || !stat.isFile() || stat.size !== row.bytes) throw new Error(`Staged resource changed at ${key}`)
-    const bytes = readFileSync(filename)
-    if (bytes.length !== row.bytes || hash(bytes) !== row.sha256) throw new Error(`Staged resource hash differs at ${key}`)
-    consumed.add(key)
-    return bytes
-  }}
-}
-
 function atlasRequests(requests:readonly OriginalRegionArtRequest[]) {
   const resources = new Map<string,OriginalRegionArtRequest[]>()
   for (const request of requests) {
@@ -65,7 +35,7 @@ function atlasRequests(requests:readonly OriginalRegionArtRequest[]) {
 }
 
 async function convert(directory:string, out:string, region:typeof alphaRegions[keyof typeof alphaRegions]) {
-  const stage = openStage(directory)
+  const stage = openAlphaStage(directory)
   const output = path.join(realpathSync(path.dirname(out)),path.basename(out))
   const withinSource = path.relative(stage.root,output)
   if (withinSource === '' || (!withinSource.startsWith(`..${path.sep}`) && withinSource !== '..' && !path.isAbsolute(withinSource))) {

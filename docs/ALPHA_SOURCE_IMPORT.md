@@ -82,18 +82,37 @@ Three town Food instances retain their type and their Generic prototype 15095.
 One previously reviewed unlisted weapon retains its exact source identity and
 ownership exception. [Native ground source census](ORIGINAL_GROUND_SOURCES.md)
 
+## Import and build the temple route scripts
+
+```sh
+npm run import:alpha-scripts -- --source local-tmp/scratch/shrouded-hills-source --out local-tmp/scratch/shrouded-hills-scripts
+npm run build:types
+npm run build:engine
+npm run local -- node scripts/build-game-scripts.mts --source local-tmp/scratch/shrouded-hills-scripts/src --output local-tmp/scratch/shrouded-hills-scripts/dist
+```
+
+The import converts SCR1321 and SCR1322 and the temple tile script SCR2606 with
+its delayed dependency SCR2605. The generated TypeScript is editable.
+Re-importing identical source preserves edits. A changed import goes into a
+candidate directory for review. [Scripting](SCRIPTING.md)
+
 ## Assemble the alpha world
 
 ```sh
-npm run assemble:alpha-world -- --town local-tmp/scratch/shrouded-hills-town --temple local-tmp/scratch/shrouded-hills-temple --out local-tmp/scratch/shrouded-hills-world
+npm run assemble:alpha-world -- \
+  --town local-tmp/scratch/shrouded-hills-town --temple local-tmp/scratch/shrouded-hills-temple \
+  --scripts local-tmp/scratch/shrouded-hills-scripts/dist --out local-tmp/scratch/shrouded-hills-world
 ```
 
 The assembler checks that both regions share the same staged source manifest,
 verifies every included file's size and SHA-256, and rejects conflicting
 suppliers for a path. It emits `alpha-world-manifest.json`, merges the recovered
 script attachments, and declares both maps for the authority to load and verify
-their native sources. The town is the entry map. The import declares zero
-travel exits until the original script-driven portal route is configured.
+their native sources. The town is the entry map. With `--scripts`, it installs
+the hash-checked modules and enables the original Use attachments on both
+entrances and the temple return object. The runtime reads the tile attachment
+from SEC. The route uses those scripts and leaves the generic exit list empty.
+Omit `--scripts` to build geometry for inspection.
 
 To boot the authority with this world:
 
@@ -103,12 +122,19 @@ npm run local -- node @openarcanum/agate/dist/authority.cjs \
   --data-path local-tmp/scratch/shrouded-hills-world --map-id Arcanum1-024-fixed --port 0
 ```
 
-The assembled candidate contained **8,897 files**. In a local loopback replay,
+The geometry-only candidate contained **8,897 files**. In a local loopback replay,
 the authority loaded both maps and the player walked from `[84191, 90237]` to
 `[84191, 90236]`. The schema 91 checkpoint restored the destination after a
 full process restart. Compact JSON kept the checkpoint within the existing
 32 MiB limit.
 
-Compiled scripts, ambient audio, route interactions and the clean desktop run
-remain part of the import gate. Keep the staged and generated files local.
+The scripted candidate contained **8,909 files**. A second loopback replay
+used one entrance to reach temple `[83, 98]`, saved, exited and loaded on a
+fresh authority process. It used the original return object to reach town
+`[84178, 90220]`, then reached the temple from the other entrance. The run
+reported no authority errors. The initial approach and Use took about
+63 seconds from the development spawn on the local test machine.
+
+Ambient audio, remaining route interactions and the clean desktop run remain
+part of the import gate. Keep the staged and generated files local.
 [First alpha milestones](FIRST_ALPHA.md)

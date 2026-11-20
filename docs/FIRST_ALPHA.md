@@ -52,10 +52,11 @@ separate smoke test for the packaged application. [Development roadmap](FEATURE_
 
 Milestone 1 has a raw-source stage and region converter for both maps, plus an
 assembler that joins their native objects and geometry, indexed artwork and a
-development player preset. A loopback run loaded both regions, walked one tile
-in town and restored the player's location from a checkpoint in a fresh
-authority process. Compiled scripts, ambient audio, the portal route and a
-clean desktop run remain open. [Alpha source import](ALPHA_SOURCE_IMPORT.md)
+development player preset. A loopback run used both original temple entrances
+and the return object, and restored the interior checkpoint in a fresh
+authority process. The first approach and Use took about 63 seconds from the
+development spawn. Ambient audio, other route interactions and a clean desktop
+run remain open. [Alpha source import](ALPHA_SOURCE_IMPORT.md)
 
 The current Electron renderer still runs with Node integration enabled and
 context isolation and sandboxing disabled. The CI workflow configures build

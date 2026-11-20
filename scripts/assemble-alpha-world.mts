@@ -5,7 +5,8 @@ import path from 'node:path'
 import {isDeepStrictEqual, parseArgs} from 'node:util'
 import {originalDatPath} from '@openarcanum/original-formats/maps/OriginalDatDirectory'
 import {readOriginalNativeGroundCensus} from '@openarcanum/original-formats/maps/OriginalNativeGroundCensus'
-import {alphaSourceProfile as sourceProfile, alphaGroundSourceKey, alphaRegions} from './alpha-source-profile.mts'
+import type {ScriptManifest} from '../@openarcanum/agate/src/shared/scripting/NodeScriptLoader'
+import {alphaSourceProfile as sourceProfile, alphaGroundSourceKey, alphaRegions, alphaTravelScripts} from './alpha-source-profile.mts'
 
 type Region = typeof alphaRegions[keyof typeof alphaRegions]
 type FileRecord = {path:string; bytes:number; sha256:string}
@@ -86,17 +87,44 @@ async function openRegion(directory:string, region:Region) {
     groundSources:{mapId:region.name,census:{path:censusPath,sha256:sha256(censusBytes)},sources} }
 }
 
-async function assemble(townDirectory:string, templeDirectory:string, destination:string) {
+async function openTravelScripts(directory:string) {
+  const root = await realpath(directory)
+  const bytes = await read(root,'manifest.json')
+  const manifest = JSON.parse(bytes.toString()) as ScriptManifest
+  if (manifest?.apiVersion !== 1 || !Array.isArray(manifest.scripts) || manifest.scripts.length !== alphaTravelScripts.length ||
+      !Array.isArray(manifest.files)) throw new Error('Expected the compiled alpha travel script manifest')
+  const files = new Map<string,string>()
+  function include(name:string, hash:string, prefix:string, suffix:string) {
+    if (typeof name !== 'string' || name.includes('\\') || !name.startsWith(prefix) || !name.endsWith(suffix) ||
+        !digest(hash) || files.has(name)) throw new Error('Invalid or duplicated alpha script manifest file')
+    originalDatPath(name)
+    files.set(name,hash)
+  }
+  for (const pin of alphaTravelScripts) {
+    const entry = manifest.scripts.find(row=>row?.id === pin.id)
+    if (!entry || entry.realm !== 'server' || typeof entry.original?.sourceEntry !== 'string' ||
+        entry.original.sourceEntry.toLowerCase() !== pin.path || entry.original.sha256 !== pin.sha256) {
+      throw new Error(`Missing compiled script from the pinned SCR for ${pin.id}`)
+    }
+    include(entry.source,entry.sourceSha256,'source/','.ts')
+    include(entry.compiled,entry.sha256,'modules/','.cjs')
+  }
+  for (const file of manifest.files) include(file.path,file.sha256,'source/','.ts')
+  return {root,files,bytes}
+}
+
+async function assemble(townDirectory:string, templeDirectory:string, destination:string, scriptDirectory?:string) {
   const town = await openRegion(townDirectory,alphaRegions.town)
   const temple = await openRegion(templeDirectory,alphaRegions.temple)
+  const travelScripts = scriptDirectory ? await openTravelScripts(scriptDirectory) : undefined
   if (town.sourceManifestSha256 !== temple.sourceManifestSha256) throw new Error('Regions were converted from different source manifests')
   await town.readListed('16086.json')
   await town.readListed('Prototypes/Pc/16086.json')
   const output = path.join(await realpath(path.dirname(destination)),path.basename(destination))
-  for (const region of [town,temple]) {
-    const relative = path.relative(region.root,output)
+  for (const input of [town,temple,...(travelScripts ? [travelScripts] : [])]) {
+    const relative = path.relative(input.root,output)
     if (relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative))) {
-      throw new Error('Choose an output directory outside both region inputs')
+      throw new Error('Choose an output directory outside the input directories')
     }
   }
   const written = new Map<string,FileRecord>()
@@ -117,7 +145,7 @@ async function assemble(townDirectory:string, templeDirectory:string, destinatio
     written.set(canonical,{path:name,bytes:bytes.length,sha256:hash})
   }
   try {
-    const bindings = new Map<string,unknown>()
+    const bindings = new Map<string,Record<string,unknown>>()
     for (const region of [town,temple]) {
       for (const name of region.files.keys()) {
         if (name !== bindingsName) await write(name,await region.readListed(name))
@@ -129,8 +157,27 @@ async function assemble(townDirectory:string, templeDirectory:string, destinatio
         bindings.set(name,slots)
       }
     }
-    // Keep recovered attachments available for the script import stage.
     await write(bindingsName,json({format:'openarcanum-script-bindings',version:1,objects:Object.fromEntries(bindings)}))
+    if (travelScripts) {
+      const manifestPath = 'scripts/alpha/manifest.json'
+      const runtimeBindings = new Map<string,unknown>()
+      for (const pin of alphaTravelScripts) {
+        if (!('use' in pin)) continue
+        const map = alphaRegions[pin.use.region].name
+        const matching = [...bindings].filter(([name,slots])=>name.startsWith(map+'/') &&
+          object(slots['1']) && slots['1'].scriptId === pin.id)
+        if (matching.length !== pin.use.count) throw new Error(`Expected ${pin.use.count} original Use attachments for ${pin.id}`)
+        for (const [name,slots] of matching) runtimeBindings.set(name,{'1':slots['1']})
+      }
+      for (const [name,hash] of travelScripts.files) {
+        const bytes = await read(travelScripts.root,name)
+        if (sha256(bytes) !== hash) throw new Error(`Alpha script build changed at ${name}`)
+        await write(`scripts/alpha/${name}`,bytes)
+      }
+      await write(manifestPath,travelScripts.bytes)
+      await write('rules/ScriptModule.json',json({format:'openarcanum-script-module',version:1,manifest:manifestPath}))
+      await write('rules/ScriptBindings.json',json({format:'openarcanum-script-bindings',version:1,objects:Object.fromEntries(runtimeBindings)}))
+    }
     await write('rules/OriginalGroundSources.json',json({format:'openarcanum-original-ground-sources',version:2,
       maps:[town.groundSources,temple.groundSources]}))
     await write('rules/Travel.json',json({format:'openarcanum-travel',version:1,entryMapId:alphaRegions.town.name,
@@ -147,11 +194,11 @@ async function assemble(townDirectory:string, templeDirectory:string, destinatio
 }
 
 try {
-  const {values} = parseArgs({options:{town:{type:'string'},temple:{type:'string'},out:{type:'string'}}})
+  const {values} = parseArgs({options:{town:{type:'string'},temple:{type:'string'},out:{type:'string'},scripts:{type:'string'}}})
   if (!values.town || !values.temple || !values.out) {
-    throw new Error('Usage: npm run assemble:alpha-world -- --town <converted town> --temple <converted temple> --out <new directory>')
+    throw new Error('Usage: npm run assemble:alpha-world -- --town <converted town> --temple <converted temple> --out <new directory> [--scripts <compiled alpha scripts>]')
   }
-  await assemble(values.town,values.temple,path.resolve(values.out))
+  await assemble(values.town,values.temple,path.resolve(values.out),values.scripts)
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exitCode = 1
