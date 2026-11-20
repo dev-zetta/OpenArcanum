@@ -103,7 +103,12 @@ test(`the recovered dagger stays ${exhausts?'equipped through Run exhaustion':'d
   let client = createClient(), authority = startAuthority()
   let owner:InstanceType<typeof AuthorityClient>|undefined
   const protocolErrors:string[] = []
-  const read = (action='state',elapsed?:number) => authority.read(action,elapsed)
+  const frameWallMs:number[] = []
+  const read = async (action='state',elapsed?:number) => {
+    const frame = await authority.read(action,elapsed)
+    if(action==='step')frameWallMs.push(frame.stepWallMs)
+    return frame
+  }
   const connect = async () => {
     const {session} = await authority.receive()
     const socket = client.authority = new AuthorityClient(session,{onSnapshot:client.applyAuthoritySnapshot,
@@ -134,16 +139,21 @@ test(`the recovered dagger stays ${exhausts?'equipped through Run exhaustion':'d
     let moveReply:Promise<{status:string}>|undefined
     owner.move = (...args:unknown[]) => moveReply=submitMove(...args)
     const submittedMove = () => moveReply
+    const movementTimings:{gait:string;armed:boolean;ackWallMs:number;settledWallMs:number}[] = []
     const move = async (destination:readonly [number,number],armed:boolean,gait:'walk'|'run'='walk',expectExhaustion=false) => {
       client.setMovementMode(gait)
       let complete = false, failure:unknown, sawGait = false
       moveReply=undefined
-      const arrival = client.moveAuthoritativePlayer([...destination]).then(()=>{complete=true},(error:unknown)=>{failure=error;complete=true})
+      const started = performance.now()
+      let settledWallMs = 0
+      const settle = () => {settledWallMs=performance.now()-started;complete=true}
+      const arrival = client.moveAuthoritativePlayer([...destination]).then(settle,(error:unknown)=>{failure=error;settle()})
       const acknowledgement = submittedMove()
       if(!acknowledgement)await arrival
       if(failure)throw failure
       assert.ok(acknowledgement,'client did not submit movement')
       assert.equal((await acknowledgement).status,'accepted')
+      const ackWallMs = performance.now()-started
       assert.ok(client.movement,'client did not retain the accepted movement')
       for(let i=0;i<90&&!complete;i++){
         const frame = await read('step',sawGait?250:50)
@@ -155,6 +165,7 @@ test(`the recovered dagger stays ${exhausts?'equipped through Run exhaustion':'d
       assert.equal(complete,true,`campaign ${gait} did not settle`)
       await arrival
       assert.equal(sawGait,true,`expected a native ${gait} pose`)
+      movementTimings.push({gait,armed,ackWallMs,settledWallMs})
     }
     const origin:[number,number] = loaded.position
     // The corridor north of the recovered save allows five tile crossings.
@@ -276,12 +287,15 @@ test(`the recovered dagger stays ${exhausts?'equipped through Run exhaustion':'d
     const attack = client.attackTarget.bind(client)
     let attackRequest:Promise<{phase:string}>|undefined
     client.attackTarget = (id:string) => {clicks.push(id);return attackRequest=attack(id)}
+    const clickedAt = performance.now()
     client.onObjectClick({data:{sourcePath:targetId}})
     for(let i=0;i<200&&!attackRequest;i++)await new Promise(resolve=>setTimeout(resolve,5))
     assert.ok(attackRequest,'the first NPC click did not submit an attack')
     assert.equal((await attackRequest).phase,'attacking')
+    const attackAckWallMs = performance.now()-clickedAt
     assert.deepEqual(clicks,[targetId])
     let frame = await read(), contact:typeof frame|undefined, seeded=false
+    let attackContactWallMs = 0
     assert.deepEqual(frame.vitals,ready.vitals)
     for(let i=0;i<110&&frame.activeStrikes;i++){
       frame=await read('step',contact?250:15)
@@ -290,7 +304,7 @@ test(`the recovered dagger stays ${exhausts?'equipped through Run exhaustion':'d
         assert.deepEqual(frame.vitals,ready.vitals)
         if(pose.frame===2&&!seeded){await read('seed');seeded=true}
       }
-      if(!contact&&pose?.weapon===2&&pose.frame===3)contact=frame
+      if(!contact&&pose?.weapon===2&&pose.frame===3){contact=frame;attackContactWallMs=performance.now()-clickedAt}
     }
     assert.equal(frame.activeStrikes,0)
     assert.equal(frame.weapon,itemId)
@@ -304,6 +318,7 @@ test(`the recovered dagger stays ${exhausts?'equipped through Run exhaustion':'d
       ...(departure?{runFatigueBefore:departure.playerVitals.fatiguePoints,runFatigueAfter:arrived.playerVitals.fatiguePoints}:{}),
       ...(recovery?{recovery}:{}),
       ...(checkpointReplay?{checkpoint:checkpointReplay}:{}),
+      timing:{movement:movementTimings,attack:{ackWallMs:attackAckWallMs,contactWallMs:attackContactWallMs},frameWallMs},
       ['armed'+label]:true,clicks:clicks.length,frame:3,damage,fatigue,authorityCpuMs:frame.cpuMs},null,2)+'\n')
   } finally {
     disconnect()

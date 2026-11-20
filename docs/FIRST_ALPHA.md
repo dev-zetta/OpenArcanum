@@ -1,0 +1,67 @@
+# First alpha scope and release milestones
+
+Status on 2026-11-20. The local authority foundation (M1) is established.
+Reproducible original-game import (M0) and the complete roleplaying slice (M2)
+remain open. The engine can already run substantial parts of the original game
+in selected scenes. A releasable alpha still needs one responsive path from a
+clean installation through gameplay and a fresh-session reload. [Feature roadmap](FEATURE_ROADMAP.md)
+
+## Implementation progress
+
+| Area | Verified scope | Work still needed |
+| --- | --- | --- |
+| Desktop, local server and saves | Electron owns a loopback authority process. One player and read-only observers use protocol 50. Supported state uses transactional checkpoints, currently schema 91. Focused tests cover a fresh authority process restoring the exact recovered dagger, combat stance, position and fatigue. | Verify the full desktop lifecycle from a package on a clean machine. Prove that one candidate restores the scenario's quest, party and travel state together. [Development notes](DEVELOPMENT.md) and [exhaustion replay](ORIGINAL_PC_EXHAUSTION.md). |
+| Maps and interactions | Selected original maps render with recovered geometry, collision, roofs and lighting. Reviewed doors, container transfers, item identity and selected map transitions have client or authority tests. | Validate the chosen route's complete movement, terrain, visuals, sound and interactions in the normal desktop client. [Travel](TRAVEL.md) and [inventory recovery](INVENTORY_RECOVERY.md). |
+| Combat, items and AI | Selected original NPCs have independent damage reactions and defender reads. The equipped dagger applies damage at its original strike frame. Focused replays cover armor, Electrical Shield, exhaustion, death, corpse drops, loot and decay. Utility AI and behavior trees drive owned and reviewed NPC and follower behaviors. | Qualify responsive combat on the chosen route and expand weapons, spells, turn-based combat, opponent behavior and data coverage in later slices. [NPC bodies](ORIGINAL_NPC_BODIES.md), [player combat](ORIGINAL_PLAYER_COMBAT.md) and [AI](AI.md). |
+| Story, party and progression | Selected original dialogue, journal and quest effects, Sogg recruitment and follower behavior, purchases and travel have evidence. Character creation and more progression branches run in owned workshops. | Join a preset, quest or follower consequence, encounter and travel in one original-data desktop session. Original character creation and broad dialogue, follower and progression coverage are separate work. [Dialogue and quests](DIALOGUE_QUESTS.md), [follower loyalty](ORIGINAL_FOLLOWER_LOYALTY.md) and [campaign state](ORIGINAL_CAMPAIGN.md). |
+| Assets, scripts and modding | Readers and converters cover selected map, object, art and rule formats. The documented local corpus has 2,399 SCR files converted to editable TS7 and 709 indexed DLGs. ScriptEngine runs a verified subset of original operations. | Pin one game installation and assemble its required extraction, conversion and validation into a clean import. Full dialogue expressions, opcode behavior and external authoring are later work. [Data pipeline](formats/DATA_PIPELINE.md) and [scripting](SCRIPTING.md). |
+
+## Current responsiveness baseline
+
+The recovered-dagger replay now records authority frame duration and loopback
+command, movement and strike timing. The first sample used engine revision
+`defda9a`, Node 24.14.1 and an AMD Ryzen 9 5900XT on Linux x86_64. It loaded the
+existing campaign checkpoint on `Arcanum1-024-fixed`, walked one tile with the
+dagger stowed and one with it drawn, then landed the first click for 2 HP and 1 fatigue
+on strike frame 3. The engine build and test type checks passed.
+
+| Operation | Wall time |
+| --- | ---: |
+| Stowed walk, command acknowledgement / arrival | 1.47 s / 16.07 s |
+| Armed walk, command acknowledgement / arrival | 1.39 s / 95.48 s |
+| First attack, acknowledgement / strike frame | 1.76 s / 18.26 s |
+| 38 authoritative simulation steps, median / p95 / maximum | 1.57 s / 9.43 s / 17.36 s |
+
+The client timings include loopback and test-driver work. The step timings
+measure `advanceSimulationAsync` work with a manually advanced clock and
+exclude the fixture's between-frame garbage collection. This single run
+establishes a performance blocker even on the short route. Use a fresh profile
+to locate the current cost, starting with the reference and ground planning
+reviews identified by earlier profiles. Native renderer cadence and packaged
+performance remain open. [Replay harness](../@openarcanum/agate/tests/authority-recovered-dagger-walk-client.test.cts) and [previous profiles](ORIGINAL_COMBAT_PERFORMANCE.md).
+
+## Proposed first alpha
+
+Target Linux x86_64 single-player play in one bounded Shrouded Hills scenario.
+Use a documented preset so testers can reach a conditioned conversation, a
+recorded story or follower consequence, a pickup and equipment change, one
+reviewed real-time encounter, and one interior transition and return. The normal
+desktop client must save the result and continue after a full exit and restart.
+Users supply the original game data. The owned inventory workshop provides a
+separate smoke test for the packaged application. [Development roadmap](FEATURE_ROADMAP.md#delivery-milestones-and-gates)
+
+The current Electron renderer still runs with Node integration enabled and
+context isolation and sandboxing disabled. The CI workflow configures build
+and smoke checks on Ubuntu. The packaged clean-machine route and renderer
+privilege review are release work. [Electron host](../ember-electron/main.cts) and [CI workflow](../.github/workflows/build.yml).
+
+| Milestone | Exit criteria |
+| --- | --- |
+| **1. Freeze the route and its inputs** | Name the supported original game build and patch, map start, preset and required files. Run a documented import and validation from a clean install with no existing converted files. Preserve a manifest of input and output identities and diagnose missing or unsupported input clearly. Keep the Bates rendering smoke as a regression. |
+| **2. Make the route responsive** | Profile the authority during movement and melee, then optimize the confirmed hot paths while preserving collision, transaction and strike outcomes. On a declared Linux reference machine, record command acknowledgement, active tick duration and renderer frame times in three desktop runs. Start with p95 input acknowledgement at or below 150 ms and p95 authority tick work within the configured interval. Measure rendered cadence separately. |
+| **3. Pass the integrated campaign run** | Play the agreed route from the normal UI without debug actions. Check visuals and audio, dialogue consequence, item and equipment state, encounter results, travel and an exact fresh-process reload. Repeat the route with a headless regression and compare the consequential behavior against the original-game oracle. |
+| **4. Qualify one release candidate** | Freeze a commit and import manifest. Review the Electron renderer privilege boundary and move required privileged work into a narrow preload and main-process interface. Pass the build, focused automated checks and native Desktop run on the same candidate. Install on a clean Linux machine, import local game data, play, exit, restart and uninstall. Ship the supported-scenario notes, package checksums and known limitations with the candidate. |
+
+The remaining campaign, full character creation, turn-based coverage, supported
+mod tooling, Windows and macOS qualification, co-op and persistent hosting
+follow the first alpha scope. Keep those goals on the existing roadmap. [Feature roadmap](FEATURE_ROADMAP.md)

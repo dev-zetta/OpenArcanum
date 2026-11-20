@@ -1435,7 +1435,7 @@ A fresh source checkout can launch the workshop with `npm run start:workshop`; i
 
 See [DEVELOPMENT](docs/DEVELOPMENT.md) for setup, tests, known gameplay gaps and Electron compatibility mode, and [DEPENDENCIES](docs/DEPENDENCIES.md) for the upgrade decisions and remaining upstream advisories. The optional historical YouTube integration reads environment credentials; see `.env.example`.
 
-The next implementation gates are reproducible content/reference scenarios, completing and hardening the local authority milestone, and a complete inventory/dialogue/encounter/save/travel slice. Preserve the Bates rendering regression while adding game rules behind the server boundary.
+The [first alpha plan](docs/FIRST_ALPHA.md) tracks current campaign progress and the gates for a reproducible, responsive single-player release.
 
 ## History and archival links
 

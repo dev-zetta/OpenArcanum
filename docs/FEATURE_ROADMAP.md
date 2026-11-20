@@ -1,5 +1,8 @@
 # Feature and implementation roadmap
 
+See the [first alpha plan](FIRST_ALPHA.md) for the current readiness assessment,
+performance baseline and release milestones.
+
 Declared initial NPCs can now own canonical body words and original SCR133
 facing independently of Native combat. Queued turns retain their actual shared
 owner and saved state. This is a prerequisite for independent damage/reactions;

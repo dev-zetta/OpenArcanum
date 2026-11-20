@@ -53,9 +53,12 @@ async function run() {
       }
       collectReplayHeap()
       let due:number|undefined
+      let stepWallMs:number|undefined
       if(message.action==='step'){
         now = Math.max(now,server.scriptTickAt)+message.elapsed!
+        const started = performance.now()
         await server.advanceSimulationAsync(now)
+        stepWallMs=performance.now()-started
         await new Promise<void>(resolve=>setImmediate(resolve))
       }else if(message.action==='seed'){
         const tx=server.scripts.engine.prepareDraft((draft:import('../../src/shared/scripting/ScriptApi').ScriptTransactionDraft)=>
@@ -77,7 +80,7 @@ async function run() {
         await server.passGameTimeAsync(due-server.scripts.clockMs)
       }
       server.assertHealthyWorld()
-      process.send?.({state:{...state(),recoveryDue:due}})
+      process.send?.({state:{...state(),recoveryDue:due,stepWallMs}})
     }catch(error){process.send?.({error:error instanceof Error?error.message:String(error)})}
   })
   process.send?.({session:{url:session.url,token:session.ownerToken,protocolVersion:api.AUTHORITY_PROTOCOL_VERSION}})
