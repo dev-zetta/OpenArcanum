@@ -23,11 +23,12 @@ async function loadClient() {
   return compiled.exports
 }
 
-for(const [mode,label,inputSetting] of [
-  ['walk','Walk','ARMED_WALK_INPUT'],
-  ['run','Run','ARMED_RUN_INPUT'],
-] as const)test(`the recovered dagger stays drawn during ${label} and hits on the first NPC click after arrival`,{
-  skip: !setting(inputSetting), timeout: 360000,
+for(const [mode,label,inputSetting,spendsFatigue] of [
+  ['walk','Walk','ARMED_WALK_INPUT',false],
+  ['run','Run','ARMED_RUN_INPUT',false],
+  ['run','Run','ARMED_RUN_FATIGUE_INPUT',true],
+] as const)test(`the recovered dagger stays drawn during ${label}${spendsFatigue?' that spends fatigue':''} and hits on the first NPC click after arrival`,{
+  skip: !setting(inputSetting), timeout: spendsFatigue?900000:360000,
 },async t=>{
   const input = setting(inputSetting), api = setting('API'), data = setting('RECOVERED_EQUIP_DATA')
   const itemId = setting('WEAPON'), targetId = setting('ACTOR')
@@ -109,9 +110,12 @@ for(const [mode,label,inputSetting] of [
       assert.equal(sawGait,true,`expected a native ${gait} pose`)
     }
     const origin:[number,number] = loaded.position
-    const approach:[number,number] = [origin[0]-1,origin[1]]
-    await move(approach,false)
+    // The corridor north of the recovered save allows five tile crossings.
+    const approach:[number,number] = spendsFatigue?[origin[0],origin[1]-5]:[origin[0]-1,origin[1]]
+    await move(approach,false,spendsFatigue?'run':'walk')
     await owner.combatMode(client.player.id,true,client.authorityState.revision)
+    const departure = spendsFatigue?await read():undefined
+    if(departure)assert.deepEqual(departure.position,approach)
     await move(origin,true,mode)
     const arrived = await read()
     assert.deepEqual(arrived.position,origin)
@@ -119,6 +123,12 @@ for(const [mode,label,inputSetting] of [
     assert.equal(arrived.weapon,itemId)
     assert.equal(arrived.activeStrikes,0)
     assert.equal(arrived.pose.animation,null)
+    if(departure){
+      assert.equal(arrived.playerVitals.life,'conscious')
+      assert.equal(arrived.playerVitals.fatiguePoints,departure.playerVitals.fatiguePoints-1)
+      assert.equal(arrived.playerVitals.fatigueSequence,departure.playerVitals.fatigueSequence+1)
+      console.info('Armed Run spent one fatigue point before arrival')
+    }
 
     const clicks:string[] = []
     const attack = client.attackTarget.bind(client)
@@ -149,6 +159,7 @@ for(const [mode,label,inputSetting] of [
     assert.deepEqual(protocolErrors,[])
     const report=setting('REPORT')
     if(report)fs.writeFileSync(report,JSON.stringify({itemId,targetId,approach,arrival:origin,
+      ...(departure?{runFatigueBefore:departure.playerVitals.fatiguePoints,runFatigueAfter:arrived.playerVitals.fatiguePoints}:{}),
       ['armed'+label]:true,clicks:clicks.length,frame:3,damage,fatigue,authorityCpuMs:frame.cpuMs},null,2)+'\n')
   } finally {
     client.combatSession?.dispose()

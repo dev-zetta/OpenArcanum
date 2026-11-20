@@ -23,7 +23,8 @@ async function run() {
       stance:api.readAuthorityOriginalPcCombatMode(world,player)?.enabled,
       weapon:server.equipment.view().weapon?.itemId,pose:server.pcMotionOwner.sourcePose(),
       activeStrikes:api.readAuthorityOriginalSourcePcAttackRequest(world,player).length,
-      vitals:api.readAuthorityResourceActor(server.resources,target),cpuMs:Math.round((cpu.user+cpu.system)/1000)}
+      vitals:api.readAuthorityResourceActor(server.resources,target),playerVitals:api.readAuthorityResourceActor(server.resources,player),
+      cpuMs:Math.round((cpu.user+cpu.system)/1000)}
   }
   process.on('message',async (message:{action:string;elapsed?:number})=>{
     try {
