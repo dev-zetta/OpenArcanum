@@ -89,7 +89,9 @@ function retainedReferenceId(fields: Fields, field: RetainedReferenceField): str
   return (value as {id: string}).id
 }
 export function resolveOriginalEntityFields(record: OriginalObjectRecord, prototype: OriginalObjectRecord): Fields {
-  if (prototype.storage !== 'prototype' || record.prototype !== prototype.prototype || record.typeId !== prototype.typeId || record.type !== prototype.type) fail('instance/prototype identity mismatch')
+  if (prototype.storage !== 'prototype' || record.prototype !== prototype.prototype || record.typeId !== prototype.typeId || record.type !== prototype.type) {
+    fail(`instance/prototype identity mismatch in ${record.sourceEntry} at ${record.source.offset} (${record.type} ${record.prototype}, supplied ${prototype.type} ${prototype.prototype} from ${prototype.sourceEntry})`)
+  }
   // Own-key spread preserves present zero/null/empty arrays; never use truthiness.
   return structuredClone({...prototype.fields, ...record.fields})
 }

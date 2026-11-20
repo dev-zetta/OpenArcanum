@@ -10,8 +10,8 @@ import {createInflate} from 'node:zlib'
 import {parseOriginalDatFooter} from '@openarcanum/original-formats/maps/OriginalDatFooter'
 import {ORIGINAL_DAT_DIRECTORY_MAX_BYTES, originalDatPath, parseOriginalDatDirectory, type OriginalDatMember} from '@openarcanum/original-formats/maps/OriginalDatDirectory'
 import {parseOriginalMapList, parseOriginalMapProperties} from '@openarcanum/original-formats/maps/OriginalMap'
+import {alphaSourceProfile as profile, alphaTownAggregate} from './alpha-source-profile.mts'
 
-const profile = 'shrouded-hills-reference-1074-v1'
 const executable = ['Arcanum.exe','a07f9ac1bb5aa9df4904a53cbe81ff4cdb217fb1751b9a40b8a9d0232bbf9e99'] as const
 const baseArchives = [
   ['tig.dat','c9b48eb6396c514eba3805fb4847df67db3c67ef9f13a79ea21bbf7dd329a09b'],
@@ -32,7 +32,7 @@ type Supplier = {archive:Archive; member:OriginalDatMember} | {loose:string}
 
 function selected(resource:string):boolean {
   const [root,map,file] = resource.split('/')
-  return Boolean(map && (sharedRoots.has(root) || root === 'maps' && file && mapNames.includes(map)))
+  return resource === alphaTownAggregate.stagedPath || Boolean(map && (sharedRoots.has(root) || root === 'maps' && file && mapNames.includes(map)))
 }
 
 async function readSlice(handle:FileHandle, offset:number, length:number):Promise<Buffer> {
@@ -177,6 +177,11 @@ async function stage(game:string, out:string):Promise<void> {
     try {
       const files = []
       for (const resource of [...resources.keys()].sort()) files.push(await writeResource(game,output,resource,resources.get(resource)!))
+      const aggregate = files.find(row=>row.path===alphaTownAggregate.stagedPath)
+      if (aggregate && (aggregate.sha256 !== alphaTownAggregate.sha256 || !('loose' in aggregate.source) ||
+          aggregate.source.loose !== alphaTownAggregate.sourceEntry)) {
+        throw new Error(`Unsupported source for the town's native mobile aggregate at ${alphaTownAggregate.sourceEntry}`)
+      }
       for (const archive of archives) {
         if (!sameFile(archive.stat, await archive.handle.stat())) throw new Error(`Original archive changed during extraction at ${archive.source}`)
       }

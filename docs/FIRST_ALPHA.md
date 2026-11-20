@@ -50,9 +50,9 @@ desktop client must save the result and continue after a full exit and restart.
 Users supply the original game data. The owned inventory workshop provides a
 separate smoke test for the packaged application. [Development roadmap](FEATURE_ROADMAP.md#delivery-milestones-and-gates)
 
-Milestone 1 has a reproducible raw-source stage for the two maps. It verifies
-the local reference installation and inventories the extracted inputs. Region
-conversion and launch from that output remain open. [Alpha source import](ALPHA_SOURCE_IMPORT.md)
+Milestone 1 has a repeatable raw-source stage and region converter for the
+two maps. The candidates contain geometry, objects and indexed artwork. The
+combined gameplay configuration and clean desktop launch remain open. [Alpha source import](ALPHA_SOURCE_IMPORT.md)
 
 The current Electron renderer still runs with Node integration enabled and
 context isolation and sandboxing disabled. The CI workflow configures build
