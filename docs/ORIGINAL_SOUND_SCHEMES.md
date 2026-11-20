@@ -92,6 +92,14 @@ Private receipts live under `local-data/test-results/2026-10-30-*sound*`,
 `2026-10-30-native-audio5*`, `2026-10-30-pc-stage208*`,
 `2026-10-30-pc-near209*` and `2026-10-30-native-close211*`.
 
+The first-alpha import derives defaults from the verified SEC setting for
+the controlled player's current sector. This opt-in is a bounded presentation
+policy for sectors with zero sound flags. It uses the original calendar and
+keeps explicit SCR sound requests authoritative within their map epoch.
+A loopback replay covered the town-to-temple silence transition, a fresh
+interior reload, and restoration of the town selection on return.
+[Alpha source import](ALPHA_SOURCE_IMPORT.md)
+
 ## Remaining scope
 
 Transition/anchor songs, combat-music deferral and restore, native mute/lock

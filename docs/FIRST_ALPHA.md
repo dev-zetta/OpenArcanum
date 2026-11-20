@@ -55,8 +55,9 @@ assembler that joins their native objects and geometry, indexed artwork and a
 development player preset. A loopback run used both original temple entrances
 and the return object, and restored the interior checkpoint in a fresh
 authority process. The first approach and Use took about 63 seconds from the
-development spawn. Ambient audio, other route interactions and a clean desktop
-run remain open. [Alpha source import](ALPHA_SOURCE_IMPORT.md)
+development spawn. The authority selects verified ambient audio for the town
+and silence for the interior, including after reload. Other route interactions
+and a clean desktop run remain open. [Alpha source import](ALPHA_SOURCE_IMPORT.md)
 
 The current Electron renderer still runs with Node integration enabled and
 context isolation and sandboxing disabled. The CI workflow configures build

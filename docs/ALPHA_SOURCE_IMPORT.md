@@ -101,7 +101,8 @@ candidate directory for review. [Scripting](SCRIPTING.md)
 ```sh
 npm run assemble:alpha-world -- \
   --town local-tmp/scratch/shrouded-hills-town --temple local-tmp/scratch/shrouded-hills-temple \
-  --scripts local-tmp/scratch/shrouded-hills-scripts/dist --out local-tmp/scratch/shrouded-hills-world
+  --scripts local-tmp/scratch/shrouded-hills-scripts/dist --audio-source local-tmp/scratch/shrouded-hills-source \
+  --out local-tmp/scratch/shrouded-hills-world
 ```
 
 The assembler checks that both regions share the same staged source manifest,
@@ -113,6 +114,12 @@ the hash-checked modules and enables the original Use attachments on both
 entrances and the temple return object. The runtime reads the tile attachment
 from SEC. The route uses those scripts and leaves the generic exit list empty.
 Omit `--scripts` to build geometry for inspection.
+
+With `--audio-source`, the assembler reads the sound settings from all 13
+retained original sectors. It copies the referenced PCM from the same stage
+and enables the start-hour calendar from the original GameInit. The alpha
+uses the occupied sector's settings as presentation defaults. Explicit
+script requests can override those defaults. [Sound scheme scope](ORIGINAL_SOUND_SCHEMES.md)
 
 To boot the authority with this world:
 
@@ -135,6 +142,12 @@ fresh authority process. It used the original return object to reach town
 reported no authority errors. The initial approach and Use took about
 63 seconds from the development spawn on the local test machine.
 
-Ambient audio, remaining route interactions and the clean desktop run remain
-part of the import gate. Keep the staged and generated files local.
+The audio candidate contained **8,931 files**. A loopback replay verified
+the hashes of all 17 served WAVs, town music and village ambience at hour
+15, silence inside the temple, and town playback selection on return.
+Reloading the temple checkpoint selected silence again. Observers received
+no sound selection.
+
+Remaining route interactions and the clean desktop run remain part of the
+import gate. Keep the staged and generated files local.
 [First alpha milestones](FIRST_ALPHA.md)

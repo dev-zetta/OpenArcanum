@@ -177,7 +177,7 @@ import {readAuthorityProjectileWorldPlan} from './AuthorityProjectileBirths'
 import AuthorityProjectileBirths,{stageAuthorityProjectileBirthRestore,type PreparedProjectileBirthRestore,type PreparedProjectileBirthRestoreResources} from './AuthorityProjectileBirths'
 import {loadOriginalProjectileBirthContent,type OriginalProjectileBirthContent} from './OriginalProjectileBirthContent'
 import {loadOriginalProjectileArtContent,type OriginalProjectileArtContent} from './OriginalProjectileArtContent'
-import { captureOriginalTileScriptContent } from './OriginalTileScriptContent'
+import { captureOriginalTileScriptContent, type OriginalTileScriptContent } from './OriginalTileScriptContent'
 import AuthorityTileScripts from './AuthorityTileScripts'
 import AuthoritySectorScripts from './AuthoritySectorScripts'
 import AuthorityFollowerNewSector from './AuthorityFollowerNewSector'
@@ -897,6 +897,7 @@ interface AmmoNativeStartupContext {readonly token:AuthorityAmmoNativeServerCont
 
 export class AuthorityServer {
   private soundSchemes?:AuthoritySoundSchemes
+  private sectorSoundContent?:OriginalTileScriptContent
   private soundOwners=new WeakSet<object>()
   readonly #authenticatedDialogueOwners = new WeakSet<Socket>()
   #sourceDialogueReading=false
@@ -908,7 +909,10 @@ export class AuthorityServer {
   private soundSchemeProjection(audience?:object){
     if(!this.soundSchemes||audience&&!this.soundOwners.has(audience))return undefined
     const row=this.lastSoundScheme,current=row&&row.epoch===this.scriptEpoch&&row.mapId===this.mapId?row.effect:null
-    return {catalogId:this.soundSchemes.identity,music:current?.music??0,ambient:current?.ambient??0,hour:this.calendar?originalDateTimeHour(this.calendar.dateTimeAt(this.scripts.clockMs)):0}
+    const sector=this.sectorSoundContent?.lookupSector(this.mapId,position(this.player))
+    const defaults=sector?.covered?sector.sector.metadata?.sounds:null
+    return {catalogId:this.soundSchemes.identity,music:current?.music??defaults?.musicScheme??0,ambient:current?.ambient??defaults?.ambientScheme??0,
+      hour:this.calendar?originalDateTimeHour(this.calendar.dateTimeAt(this.scripts.clockMs)):0}
   }
 
   declare options: ResolvedOptions
@@ -2911,6 +2915,22 @@ export class AuthorityServer {
       initialize.commit(); initialize.flushEffects()
     }
     const groundScriptContent = this.groundSources ? captureOriginalTileScriptContent(this.groundSources) : null
+    const sectorSounds = await loadOptionalRules(this.assetLoader,dataPath,'rules/OriginalSectorSounds.json',16384)
+    if (sectorSounds !== null) {
+      if (!exactKeys(sectorSounds,['format','version']) || sectorSounds.format !== 'openarcanum-original-sector-sounds' || sectorSounds.version !== 1 ||
+          !groundScriptContent || !this.soundSchemes || !this.calendar || groundScriptContent.maps.length !== this.maps.size ||
+          !groundScriptContent.maps.every(row=>this.maps.has(row.mapId))) {
+        throw new Error('Sector sound defaults require declared same-world sector sources, sound catalog and calendar')
+      }
+      const declaredSchemes = new Set(this.soundSchemes.catalog.schemes.map(scheme=>scheme.id))
+      for (const map of groundScriptContent.maps) for (const sector of map.sectors) {
+        const sounds = sector.metadata?.sounds
+        if (!sounds || sounds.flags !== 0 || !declaredSchemes.has(sounds.musicScheme) || !declaredSchemes.has(sounds.ambientScheme)) {
+          throw new Error(`Unsupported sector sound defaults at ${sector.sourceEntry}`)
+        }
+      }
+      this.sectorSoundContent = groundScriptContent
+    }
     this.tileScripts = groundScriptContent ? new AuthorityTileScripts({content: groundScriptContent,
       sources: this.groundSources!, references: this.groundReferences!, maps: this.maps,
       manager: this.world.entityManager as unknown as Manager, scripts: this.scripts, player: this.player}) : null
@@ -3593,7 +3613,7 @@ export class AuthorityServer {
         inputs = undefined; content = undefined
       } catch (error) {inputs?.dispose(); content?.dispose(); reader.dispose(); throw error}
     }
-    this.contentIdentity = createHash('sha256').update(capture.finish(this.mapId)).update(this.scripts.contentIdentity).update(generatorContent?.identity ?? '').update(calendarContent?.identity ?? '').update(this.originalCampaign?.definition.contentIdentity ?? '').update(newspaperContent?.identity ?? '').update(this.writtenContent?.identity ?? '').update(this.writtenAssets?.identity ?? '').update(this.expertiseContent?.identity ?? '').update(this.inventoryRecipeContent?.identity ?? '').update(this.containerBirthContent?.identity ?? '').update(this.merchantBuyContent?.identity ?? '').update(this.itemBirthTerrains?.identity ?? '').update(this.groundSources?.identity ?? '').update(this.groundReferences?.identity ?? '').update(this.runtimeReferences?.identity ?? '').update(this.tileScripts?.identity ?? '').update(this.sectorScripts?.identity ?? '').update(this.positionTerrain?.identity ?? '').update(this.objectLights?.identity ?? '').update(this.townmaps?.identity ?? '').update(jumpPointContent?.identity ?? '').update(originalKeys?.identity ?? '').update(originalKeyLifecycle?.identity ?? '').digest('hex')
+    this.contentIdentity = createHash('sha256').update(capture.finish(this.mapId)).update(this.scripts.contentIdentity).update(generatorContent?.identity ?? '').update(calendarContent?.identity ?? '').update(this.originalCampaign?.definition.contentIdentity ?? '').update(newspaperContent?.identity ?? '').update(this.writtenContent?.identity ?? '').update(this.writtenAssets?.identity ?? '').update(this.expertiseContent?.identity ?? '').update(this.inventoryRecipeContent?.identity ?? '').update(this.containerBirthContent?.identity ?? '').update(this.merchantBuyContent?.identity ?? '').update(this.itemBirthTerrains?.identity ?? '').update(this.groundSources?.identity ?? '').update(this.groundReferences?.identity ?? '').update(this.runtimeReferences?.identity ?? '').update(this.tileScripts?.identity ?? '').update(this.sectorScripts?.identity ?? '').update(this.positionTerrain?.identity ?? '').update(this.objectLights?.identity ?? '').update(this.townmaps?.identity ?? '').update(jumpPointContent?.identity ?? '').update(originalKeys?.identity ?? '').update(originalKeyLifecycle?.identity ?? '').update(this.sectorSoundContent ? this.soundSchemes!.identity : '').digest('hex')
     this.contentIdentity = createHash('sha256').update(this.contentIdentity).update(this.liveReferences.identity).update(this.sourceGroundOrder?.identity ?? '').update(this.objectDescriptions?.identity ?? '').update(this.selectedDetailText?.identity ?? '').update(this.selectedIcons?.identity ?? '').update(ownedObjectLightSeeds?.identity ?? '').update(this.potionContent?.identity ?? '').update(this.ownedInventoryGeometry?.identity ?? '').update(this.eyeCandyContent?.identity ?? '').update(this.itemDecay?.contentIdentity ?? '').update(this.itemSpellContent?.identity ?? '').update(this.spellGoalContent?.identity ?? '').update(this.spellEyeCandyContent?.identity ?? '').update(itemSpellExecution?.identity ?? '').update(this.itemSpellBackend?.policyIdentity ?? '').update(this.ownedSpellLights?.identity ?? '').update(this.originalMapLighting?.identity ?? '').digest('hex')
     for(const content of this.#sourceAttackMotionContents.values())this.contentIdentity=createHash('sha256').update(this.contentIdentity).update(content.profile==='source17092-attack-motion-art-v1'?'source17092-attack-motion-content-v1':'source17208-attack-motion-content-v1').update(content.identity).digest('hex')
     if(this.#nativeCombatPolicy)this.contentIdentity=createHash('sha256').update(this.contentIdentity).update(this.#nativeCombatPolicy.profile).update(this.#nativeCombatPolicy.actorId).digest('hex')
@@ -11112,7 +11132,7 @@ export class AuthorityServer {
       this.originalNearbyActors?.dispose(); this.originalNearbyActors = null
       this.scripts?.dispose()
       this.scriptEffects = [];this.#itemSpellRetirementPending=false
-      this.soundSchemes?.dispose();this.soundSchemes=undefined;this.lastSoundScheme=undefined
+      this.soundSchemes?.dispose();this.soundSchemes=undefined;this.lastSoundScheme=undefined;this.sectorSoundContent=undefined
       this.doors?.clear()
       this.#corpseInteractions?.clear();this.#corpseInteractions=null
       this.containers?.clear()

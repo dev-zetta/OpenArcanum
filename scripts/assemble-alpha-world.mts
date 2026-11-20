@@ -7,6 +7,7 @@ import {originalDatPath} from '@openarcanum/original-formats/maps/OriginalDatDir
 import {readOriginalNativeGroundCensus} from '@openarcanum/original-formats/maps/OriginalNativeGroundCensus'
 import type {ScriptManifest} from '../@openarcanum/agate/src/shared/scripting/NodeScriptLoader'
 import {alphaSourceProfile as sourceProfile, alphaGroundSourceKey, alphaRegions, alphaTravelScripts} from './alpha-source-profile.mts'
+import {openAlphaStage} from './alpha-source-stage.mts'
 
 type Region = typeof alphaRegions[keyof typeof alphaRegions]
 type FileRecord = {path:string; bytes:number; sha256:string}
@@ -113,15 +114,18 @@ async function openTravelScripts(directory:string) {
   return {root,files,bytes}
 }
 
-async function assemble(townDirectory:string, templeDirectory:string, destination:string, scriptDirectory?:string) {
+async function assemble(townDirectory:string, templeDirectory:string, destination:string, options:{scripts?:string; 'audio-source'?:string}) {
   const town = await openRegion(townDirectory,alphaRegions.town)
   const temple = await openRegion(templeDirectory,alphaRegions.temple)
-  const travelScripts = scriptDirectory ? await openTravelScripts(scriptDirectory) : undefined
+  const travelScripts = options.scripts ? await openTravelScripts(options.scripts) : undefined
+  const audioStage = options['audio-source'] ? openAlphaStage(options['audio-source']) : undefined
   if (town.sourceManifestSha256 !== temple.sourceManifestSha256) throw new Error('Regions were converted from different source manifests')
+  if (audioStage && audioStage.manifestSha256 !== town.sourceManifestSha256) throw new Error('Audio must come from the same stage as the regions')
   await town.readListed('16086.json')
   await town.readListed('Prototypes/Pc/16086.json')
   const output = path.join(await realpath(path.dirname(destination)),path.basename(destination))
-  for (const input of [town,temple,...(travelScripts ? [travelScripts] : [])]) {
+  for (const input of [town,temple,travelScripts,audioStage]) {
+    if (!input) continue
     const relative = path.relative(input.root,output)
     if (relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative))) {
       throw new Error('Choose an output directory outside the input directories')
@@ -182,6 +186,11 @@ async function assemble(townDirectory:string, templeDirectory:string, destinatio
       maps:[town.groundSources,temple.groundSources]}))
     await write('rules/Travel.json',json({format:'openarcanum-travel',version:1,entryMapId:alphaRegions.town.name,
       maps:Object.values(alphaRegions).map(region=>({id:region.name,mapListId:region.mapListId})),exits:[]}))
+    if (audioStage) {
+      const sectors = [town,temple].flatMap(region=>region.groundSources.sources.filter(source=>source.sourceEntry.endsWith('.sec')))
+      const {writeAlphaSectorSounds} = await import('./alpha-sector-sounds.mts')
+      await writeAlphaSectorSounds(audioStage,sectors,write)
+    }
     const files = [...written.keys()].sort().map(name=>written.get(name)!)
     const manifest = {format:'openarcanum-alpha-world',version:1,sourceProfile,sourceManifestSha256:town.sourceManifestSha256,
       regionManifestSha256:{town:town.manifestSha256,temple:temple.manifestSha256},files}
@@ -194,11 +203,11 @@ async function assemble(townDirectory:string, templeDirectory:string, destinatio
 }
 
 try {
-  const {values} = parseArgs({options:{town:{type:'string'},temple:{type:'string'},out:{type:'string'},scripts:{type:'string'}}})
+  const {values} = parseArgs({options:{town:{type:'string'},temple:{type:'string'},out:{type:'string'},scripts:{type:'string'},'audio-source':{type:'string'}}})
   if (!values.town || !values.temple || !values.out) {
-    throw new Error('Usage: npm run assemble:alpha-world -- --town <converted town> --temple <converted temple> --out <new directory> [--scripts <compiled alpha scripts>]')
+    throw new Error('Usage: npm run assemble:alpha-world -- --town <converted town> --temple <converted temple> --out <new directory> [--scripts <compiled alpha scripts>] [--audio-source <staged source>]')
   }
-  await assemble(values.town,values.temple,path.resolve(values.out),values.scripts)
+  await assemble(values.town,values.temple,path.resolve(values.out),values)
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exitCode = 1
