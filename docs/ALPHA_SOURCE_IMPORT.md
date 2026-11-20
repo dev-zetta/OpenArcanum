@@ -159,8 +159,11 @@ OPENARCANUM_DATA_PATH=local-tmp/scratch/shrouded-hills-world npm run start:built
 Choose **Start local map**. The app uses the imported town as its entry map,
 loads the compiled script manifest from the candidate, and uses the built-in
 game panels with the converted regional terrain atlases. A Linux Electron
-smoke reached the town with the player sprite and both audio loops running
-after a keyboard gesture. The test muted physical output.
+smoke used the start button and the client Use commands to render Shrouded
+Hills, enter the temple at `[83, 98]` and return to `[84178, 90220]` with the
+same authority process. Both town audio loops played after a keyboard gesture,
+stopped inside the temple, and resumed on return. The renderer reported no
+errors. The test muted physical output.
 
 Keep the staged and generated files local.
 [First alpha milestones](FIRST_ALPHA.md)

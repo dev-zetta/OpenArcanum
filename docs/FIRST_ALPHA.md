@@ -56,8 +56,11 @@ development player preset. A loopback run used both original temple entrances
 and the return object, and restored the interior checkpoint in a fresh
 authority process. The first approach and Use took about 63 seconds from the
 development spawn. The authority selects verified ambient audio for the town
-and silence for the interior, including after reload. Other route interactions
-and a clean desktop run remain open. [Alpha source import](ALPHA_SOURCE_IMPORT.md)
+and silence for the interior, including after reload. A Linux Electron smoke
+started directly from the assembled world and rendered the temple round trip,
+with both town audio loops restored on return. The performance gate,
+remaining route interactions, and the packaged clean-machine run remain open.
+[Alpha source import](ALPHA_SOURCE_IMPORT.md)
 
 The current Electron renderer still runs with Node integration enabled and
 context isolation and sandboxing disabled. The CI workflow configures build

@@ -9,6 +9,7 @@ before(async () => {
   const { build } = await import('esbuild'), root = path.resolve(__dirname, '../../..')
   const output = await build({ absWorkingDir: root, stdin: { contents: `
     export * from './client/ClientTravelTypes.ts';
+    export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol';
     export {default as AGate} from './AGate.ts';
     export {default as Manager} from './shared/entity/Manager';export {default as Prototype} from './shared/entity/Prototype';
     export {default as ClientEngine} from './client/ClientEngine.ts';
@@ -26,7 +27,7 @@ before(async () => {
 })
 const camp = 'Travel camp', expedition = 'Travel expedition', exit = 'travel:camp-to-expedition'
 const projection = () => ({ mapIds: [camp, expedition], targets: [{ id: exit, label: 'Travel to expedition', location: [11, 5], destinationMapId: expedition }] })
-const snapshot = (revision = 1, mapId = camp, mapEpoch = 1) => ({ version: 27, critterTerrain: critterTerrain('0'), revision, mutationRevision: revision, mapId, mapEpoch,
+const snapshot = (revision = 1, mapId = camp, mapEpoch = 1) => ({ version: engine.AUTHORITY_PROTOCOL_VERSION, critterTerrain: critterTerrain('0'), revision, mutationRevision: revision, mapId, mapEpoch,
   travel: projection(), scriptEpoch: mapEpoch, scriptObjects: [], generatedNpcs: { version: 1, templates: [], objects: [] }, nativeContainers: { version: 1, templates: [], objects: [] }, nativeItems: { version: 1, templates: [], objects: [] }, itemLifecycle: { version: 1, objects: [] }, managedNpcs: { version: 1, objects: [] }, npcs: [], actors: [{ id: '0', location: [2, 5], movement: null, lastCommand: null }] })
 const deferred = () => { let resolve!: (value?: unknown) => void; const promise = new Promise(yes => { resolve = yes }); return { promise, resolve } }
 const tick = () => new Promise(resolve => setTimeout(resolve, 15))
@@ -55,8 +56,9 @@ test('scripted object targets are explicit server capabilities with no client sc
 })
 
 test('map epoch wire validation accepts a real boundary and rejects mismatched or regressing map identities', () => {
+  const version = engine.AUTHORITY_PROTOCOL_VERSION
   for (const mode of ['valid', 'same-epoch', 'old-epoch', 'registry']) {
-    const received = [], errors = [], wire = new engine.AuthorityClient({ protocolVersion: 27 }, { onSnapshot: value => received.push(value), onError: error => errors.push(error) })
+    const received = [], errors = [], wire = new engine.AuthorityClient({ protocolVersion: version }, { onSnapshot: value => received.push(value), onError: error => errors.push(error) })
     wire.receiveSnapshot(snapshot())
     const next = snapshot(2, expedition, 2)
     if (mode === 'same-epoch') next.mapEpoch = 1
@@ -70,17 +72,18 @@ test('map epoch wire validation accepts a real boundary and rejects mismatched o
 })
 
 test('all world commands carry their captured map epoch and stale private acknowledgements cannot cross it', async () => {
-  const sent = [], wire = new engine.AuthorityClient({ protocolVersion: 27 }, { onSnapshot() {}, onError() {} })
+  const version = engine.AUTHORITY_PROTOCOL_VERSION
+  const sent = [], wire = new engine.AuthorityClient({ protocolVersion: version }, { onSnapshot() {}, onError() {} })
   wire.nextId = 10; wire.snapshot = snapshot()
   wire.socket = { connected: true, timeout() { return this }, async emitWithAck(_name, value) {
     sent.push(value)
     if (value.type === 'inventory') wire.snapshot = snapshot(3, expedition, 2)
-    return { ok: true, version: 27, id: value.id, actorId: '0', status: 'completed', revision: 2, mapId: camp, mapEpoch: 1 }
+    return { ok: true, version, id: value.id, actorId: '0', status: 'completed', revision: 2, mapId: camp, mapEpoch: 1 }
   }, removeAllListeners() {}, disconnect() {} }
   await wire.travel('0', exit, 1)
   await assert.rejects(wire.inventory('0'), { code: 'STALE_MAP' })
-  assert.deepEqual(sent, [{ version: 27, id: 10, actorId: '0', type: 'travel', targetId: exit, expectedRevision: 1, mapEpoch: 1 },
-    { version: 27, id: 11, actorId: '0', type: 'inventory', mapEpoch: 1 }])
+  assert.deepEqual(sent, [{ version, id: 10, actorId: '0', type: 'travel', targetId: exit, expectedRevision: 1, mapEpoch: 1 },
+    { version, id: 11, actorId: '0', type: 'inventory', mapEpoch: 1 }])
   wire.close()
 })
 
@@ -145,7 +148,7 @@ test('cross-sector movement transfers registry membership and a rejected event h
 test('Scene retires and reuses map roots while preserving sprites and shared atlas textures', async () => {
   const scene = Object.create(engine.Scene.prototype), stage = new engine.PIXI.Container(), sprite = new engine.PIXI.Sprite()
   scene.client = { player: { visual: { classes: { current: { sprite: { iso: sprite } } } } } }
-  scene.renderer = { stage }; scene.addMapLighting = async () => {}
+  scene.renderer = { stage, clearViewportCulling() {} }; scene.addMapLighting = async () => {}
   const source = Object.assign(Object.create(null), { path: camp, getActiveSectors: () => [] }), destination = Object.assign(Object.create(null), { path: expedition, getActiveSectors: () => [] })
   await scene.addMap(source); source.objectGroup.addChild(sprite)
   const root = source.rootGroup, texture = sprite.texture
@@ -208,7 +211,8 @@ function activationFixture() {
   client.authorityState = snapshot(); client.authority = { nextId: 10 }
   client.applyCurrentAuthoritySnapshot = value => { applied.push(value); client.authorityState = value; client.player.base.location.set(value.actors[0].location) }
   client.refreshInventory = async () => {}; client.getConversationSession = () => ({ async fetchJournal() {} })
-  client.getCompanionSession = () => ({ async fetch() {} }); client.reconcileCheckpoint = () => {}
+  client.getCompanionSession = () => ({ async fetch() {} }); client.getCombatSession = () => ({ async fetch() {} })
+  client.reconcileCheckpoint = () => {}
   client.onRuntimeError = error => { throw error }
   return { client, published, applied, placements, draws, gate, destination }
 }
@@ -286,6 +290,23 @@ test('another teleport during a private refresh supersedes activation without cl
   assert.deepEqual(applied.map(value => value.mapId), [expedition, camp])
   assert.equal(client.map.id, camp); assert.equal(client.activeMapEpoch, 3); assert.equal(client.stopped, false)
   assert.equal(reads, 2); assert.equal(client.travelState.status, 'ready')
+})
+
+test('a superseded private combat read lets the active destination finish loading', async () => {
+  const { client, gate } = activationFixture()
+  let reads = 0
+  client.getCombatSession = () => ({async fetch() {
+    reads++
+    throw Object.assign(new Error('Combat request was superseded'),{code:'COMBAT_SUPERSEDED'})
+  }})
+  client.applyAuthoritySnapshot(snapshot(2, expedition, 2))
+  gate.resolve()
+  await client.mapVisualReady
+  assert.equal(reads, 1)
+  assert.equal(client.map.id, expedition)
+  assert.equal(client.activeMapEpoch, 2)
+  assert.equal(client.stopped, false)
+  assert.equal(client.travelState.status, 'ready')
 })
 
 test('a map boundary rejects an obsolete accepted move instead of leaving its promise and BUSY gate hanging', async () => {

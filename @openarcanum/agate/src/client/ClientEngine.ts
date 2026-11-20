@@ -1602,14 +1602,19 @@ export default class ClientEngine extends ClientNetwork {
         this.scene.sortGroup(map.objectGroup)
         this.scene.setCameraLocation(this.player.base.location)
         if (!this.authorityState.creationRequired) {
-        await this.refreshInventory({ allowMapActivation: true })
-        if (this.stopped || generation !== this.mapGeneration) return
-        if (this.pendingMapSnapshot) continue
-        await this.getConversationSession().fetchJournal()
-        if (this.pendingMapSnapshot) continue
-        await this.getCompanionSession().fetch()
-        if (this.pendingMapSnapshot) continue
-        await this.getCombatSession().fetch()
+          await this.refreshInventory({ allowMapActivation: true })
+          if (this.stopped || generation !== this.mapGeneration) return
+          if (this.pendingMapSnapshot) continue
+          await this.getConversationSession().fetchJournal()
+          if (this.pendingMapSnapshot) continue
+          await this.getCompanionSession().fetch()
+          if (this.pendingMapSnapshot) continue
+          try { await this.getCombatSession().fetch() }
+          catch (error) {
+            // A final approach snapshot can retire this private read while the
+            // destination map settles. CombatSession refreshes the current view.
+            if (!isRecord(error) || error.code !== 'COMBAT_SUPERSEDED') throw error
+          }
         }
         if (this.stopped || generation !== this.mapGeneration) return
         if (requested.positionPresentation) {
