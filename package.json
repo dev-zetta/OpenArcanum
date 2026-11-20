@@ -15,6 +15,7 @@
   },
   "scripts": {
     "local": "node scripts/with-local-tmp.mts",
+    "stage:alpha-source": "node scripts/with-local-tmp.mts npm run build:formats && node scripts/with-local-tmp.mts node scripts/stage-alpha-source.mts",
     "build:engine": "node scripts/with-local-tmp.mts npm run build:formats && node scripts/with-local-tmp.mts node scripts/build-engine.mts",
     "build:ui": "node scripts/with-local-tmp.mts npm run build:config && node scripts/with-local-tmp.mts vite build",
     "build": "node scripts/with-local-tmp.mts npm run typecheck && node scripts/with-local-tmp.mts npm run build:engine && node scripts/with-local-tmp.mts npm run build:ui && node scripts/with-local-tmp.mts npm run build:desktop && node scripts/with-local-tmp.mts npm run build:converter && node scripts/with-local-tmp.mts npm run build:gui && node scripts/with-local-tmp.mts npm run build:scripts",
