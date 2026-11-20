@@ -44,7 +44,9 @@ export default class CheckpointStore {
     let bytes: Buffer
     try {
       if (!document || typeof document !== 'object' || Array.isArray(document)) throw new Error('Invalid document')
-      const text = `${JSON.stringify(document, null, 2)}\n`
+      // Source-world snapshots can approach the file cap. Serialize without
+      // indentation so repeated rows use the available bytes for state.
+      const text = `${JSON.stringify(document)}\n`
       if (Buffer.byteLength(text, 'utf8') > MAX_CHECKPOINT_BYTES) throw new Error('Oversized document')
       bytes = Buffer.from(text, 'utf8')
     } catch (_) { throw failure('CHECKPOINT_INVALID') }

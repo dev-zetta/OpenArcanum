@@ -47,9 +47,11 @@ test('a checkpoint is atomically replaced, privately readable and leaves no temp
 test('modern source-world checkpoints larger than one MiB roundtrip within the explicit 32 MiB bound', async t => {
   const {store, filename} = await slot(t), payload = 'source-reference-row:'.repeat(70000)
   assert.equal(MAX_CHECKPOINT_BYTES, 32 * 1024 * 1024)
-  await store.write({version: 40, payload})
+  const document = {version: 40, payload}
+  await store.write(document)
   const stat = await fs.stat(filename)
   assert.equal(stat.size > 1024 * 1024 && stat.size < MAX_CHECKPOINT_BYTES, true)
+  assert.equal(stat.size, Buffer.byteLength(`${JSON.stringify(document)}\n`))
   const restored = await store.read()
   assert.equal(restored.version, 40); assert.equal(restored.payload.length, payload.length); assert.equal(restored.payload === payload, true)
 })
