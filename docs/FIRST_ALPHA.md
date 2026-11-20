@@ -48,8 +48,7 @@ within the observed variance and was withdrawn.
 The shorter route time comes from movement pacing. The 50 ms tick gate
 remains open. Busy tile commits consume nearly the entire new step interval,
 and the paced runs spend a larger share of their ticks on those commits.
-Continue profiling the complete Ground preparation and apply path before
-qualifying continuous input responsiveness. [Alpha import](ALPHA_SOURCE_IMPORT.md)
+[Alpha import](ALPHA_SOURCE_IMPORT.md)
 
 The local replay and frozen bundles are in `local-tmp/scratch/alpha-perf/`.
 Use a new receipt filename when repeating a run.
@@ -61,6 +60,32 @@ node scripts/with-local-tmp.mts timeout --kill-after=5s 100s \
   local-tmp/scratch/alpha-world-walk-pace-v1 \
   local-data/test-results/2026-11-20-alpha-performance/new-run.json
 ```
+
+### Ground transaction apply
+
+Ground journals with no allocation changes reuse their live leases while the
+same reference table is installed. Apply still checks the complete reference
+population, each physical pose, ordering input, loaded and Find membership,
+and the current reference revision. Bound allocation changes, replacement
+tables and restores retain the full allocation-matching path.
+
+| Unprofiled paced round trip | Tile commit p95 | Authority tick p95 | Town to temple |
+| --- | ---: | ---: | ---: |
+| Baseline at `80ef3ee` | 627 ms | 655 ms | 37.67 s |
+| Retained leases, run 1 | 548 ms | 528 ms | 37.56 s |
+| Retained leases, run 2 | 506 ms | 513 ms | 37.57 s |
+
+All three loopback runs recorded the same 65 physical tile commits, every
+path position, and both scripted landings and audio transitions. Tick p95
+fell by 19–22%. The 50 ms tick goal remains open. Ground preparation alone
+still takes about 220 ms per crossing at the median.
+
+The comparison uses the same paced world manifest and replay command as above.
+Use `retained-ground.cjs` for the new build and a new receipt filename under
+`local-data/test-results/2026-11-20-alpha-ground/`. The test suite checks that
+an untouched actor's unjournaled offset still rejects apply, then confirms
+retry and rollback restore the exact state. The production engine replay used
+both entrances and restored the temple checkpoint and audio on a fresh server.
 
 ### Native dagger combat
 

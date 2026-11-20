@@ -1783,7 +1783,7 @@ export default class AuthorityRuntimeReferences {
   }
   /** Complete fresh membership, lineage and current-cache review, without a
    * detached snapshot projection. No approval is retained between calls. */
-
+  assertCurrentAllocationPopulation(): void {this.#reviewCurrentPopulation()}
 
   #markPlanningRewind(candidate:Candidate,phase:ReferencePlanningRewind['phase']):void {
     const rows=candidate.planningRewinds;if(!rows)return

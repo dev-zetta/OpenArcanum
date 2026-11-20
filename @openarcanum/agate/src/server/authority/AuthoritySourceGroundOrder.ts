@@ -820,7 +820,8 @@ export default class AuthoritySourceGroundOrder {
   #review(entry: Entry, physical: boolean, candidate?: Candidate): AuthorityEntity | null {
     const scope = this.#live(), pending = candidate?.members?.get(entry.key), provisional = pending && sameHandle(pending.row.handle, entry.handle) && pending.row.incarnation === entry.incarnation,
       allocation = provisional ? pending : scope.references.allocationRow(entry.handle), actor = entry.actor?.deref() as AuthorityEntity | undefined
-    check(allocation && allocation.row.key === entry.key && allocation.row.incarnation === entry.incarnation && allocation.row.typeId === entry.typeId &&
+    check(allocation && allocation.row.key === entry.key && sameHandle(allocation.row.handle, entry.handle) &&
+      allocation.row.sourceRowKey === entry.sourceRowKey && allocation.row.incarnation === entry.incarnation && allocation.row.typeId === entry.typeId &&
       allocation.row.prototypeId === entry.prototypeId && (provisional || allocation.row.active === entry.active), 'linked allocation or active epoch changed')
     if (entry.actor) {
       check(actor && allocation.actor === actor && (!entry.lease || entry.lease.isCurrent()), 'linked allocation expired')
@@ -1564,21 +1565,31 @@ export default class AuthoritySourceGroundOrder {
       if (candidate.allocations) assertAuthorityRuntimeReferenceCandidate(candidate.allocations, scope.references, scope.manager, candidate.registry!, 'before')
       return
     }
-    const members = candidate.allocations ? new Map(readAuthorityRuntimeReferenceCandidate(candidate.allocations, scope.references, scope.manager,
-      candidate.registry!, 'installed').map(member => [member.row.key, member])) : this.#installedMembers()
-    this.#matchMembers(candidate.after, members)
-    // Leases for staged allocations can only be captured after the actual
-    // common registration and reference participant are installed. No public
-    // saved row or operation-time fact can manufacture this transition.
-    const entries = new Map<string, Entry>()
-    for (const entry of candidate.after.entries.values()) {
-      const actor = members.get(entry.key)!.actor as unknown as Entity | null
-      entries.set(entry.key, {...entry, lease: actor ? scope.manager.captureEntityAllocation(actor) : null})
+    const retained = candidate.kind === 'journal' && !candidate.allocations &&
+      scope.references.allocationRevision() === candidate.before.revision
+    if (retained) {
+      // A journal without a bound allocation candidate can only change links
+      // and facts. With the same table, validate the installed population in
+      // place and check every existing lease against the physical after-state.
+      scope.references.assertCurrentAllocationPopulation()
+    } else {
+      const members = candidate.allocations ? new Map(readAuthorityRuntimeReferenceCandidate(candidate.allocations, scope.references, scope.manager,
+        candidate.registry!, 'installed').map(member => [member.row.key, member])) : this.#installedMembers()
+      this.#matchMembers(candidate.after, members)
+      // Leases for staged allocations can only be captured after the actual
+      // common registration and reference participant are installed.
+      const entries = new Map<string, Entry>()
+      for (const entry of candidate.after.entries.values()) {
+        const actor = members.get(entry.key)!.actor as unknown as Entity | null
+        entries.set(entry.key, {...entry, lease: actor ? scope.manager.captureEntityAllocation(actor) : null})
+      }
+      candidate.after = {...candidate.after, entries}
     }
-    candidate.after = {...candidate.after, entries}
     this.#validate(candidate.after, false)
     for (const [key, offset] of candidate.offsets) {const facts = this.#facts(candidate.after.entries.get(key)!); check(facts.screenOffset[0] === offset[0] && facts.screenOffset[1] === offset[1], 'candidate screen offset was not installed')}
-    candidate.after.revision = scope.references.allocationRevision(); this.#state = candidate.after; candidate.status = 'applied'; candidate.appliedEpoch = ++this.#epoch;this.#markPlanningRewind(candidate,'applied');this.#markReadJournal(candidate,'applied')
+    const revision = scope.references.allocationRevision()
+    if (retained) check(revision === candidate.before.revision, 'runtime allocation table changed during link apply')
+    candidate.after.revision = revision; this.#state = candidate.after; candidate.status = 'applied'; candidate.appliedEpoch = ++this.#epoch;this.#markPlanningRewind(candidate,'applied');this.#markReadJournal(candidate,'applied')
     for (const other of this.#pending.keys()) if (other !== token) this.discard(other)
   }
   discard(token: object): void {const candidate=this.#pending.get(token);if(candidate){this.#markPlanningRewind(candidate,'discarded');this.#markReadJournal(candidate,'discarded')}if (this.#pending.delete(token)) this.#retired.add(token)}

@@ -192,6 +192,25 @@ test('a prepared move adopts a replacement reference table only for the same exa
   move(f, f.player, update.before); ledger.validateCurrent()
 })
 
+test('same-table Ground apply retains leases and still checks untouched allocations', async t => {
+  const f = await fixture({}, ['Generic']); t.after(() => f.close())
+  const ledger = f.boot(), before = ledger.snapshot(), target = tile(f, 132, 258), actor = f.player,
+    other = f.modern.find((entity: any) => entity.base.type === 'Generic'), update = journal(f, ledger, actor, target, false)
+  const revision = f.references.allocationRevision(), capture = f.manager.captureEntityAllocation.bind(f.manager)
+  let captures = 0
+  f.manager.captureEntityAllocation = (entity: any) => {captures++; return capture(entity)}
+  move(f, actor, target)
+  other.base.offset.set(0, 1)
+  assert.throws(update.transaction.apply, /unjournaled screen offset mutation/)
+  other.base.offset.set(0, 0)
+  update.transaction.apply()
+  assert.equal(captures, 0)
+  assert.equal(f.references.allocationRevision() === revision, true)
+  assert.deepEqual(ledger.read(f.references.handleFor(actor)).pose, target)
+  update.transaction.preflightRollback(); update.transaction.rollback(); move(f, actor, update.before)
+  assert.deepEqual(ledger.snapshot(), before)
+})
+
 test('snapshot restoration preserves exact ordered arrays and rejects tampered source universe coverage handles and duplicates', async t => {
   const f = await fixture({}, ['Generic']); t.after(() => f.close()); const ledger = f.boot(), before = ledger.snapshot(), update = journal(f, ledger, f.player, tile(f, 132, 258))
   update.transaction.publish(); const moved = ledger.snapshot(), restore = ledger.prepareRestore(before)
