@@ -63,9 +63,11 @@ rendered pixels or audio.
 The absolute `45D5A0` setter retains the original notification and type8 timer
 order. On the first unconscious transition it checks active source spells,
 visits worn slots freshly, requests knockdown and reaches the inactive local-turn
-return. The selected unworn player has no matching source-spell cancellation.
-Reached spell cancellation and worn-item effects remain explicit unsupported
-operations; their transactions cannot partially apply.
+return. The supported recovered dagger has native `ITEM_SPELL_1` set to `10000`.
+Its worn callback follows the `4CB830` empty-slot return and clears both
+trigger-source words. The dagger stays equipped and the combat stance stays
+active through FallDown and GetUp. Reached spell cancellation and other worn
+effects still require their own source owners.
 
 The executing running callback marks its own allocation for retirement. Its
 defining cleanup centers the player and removes physical movement. Goal62 owns
@@ -84,6 +86,13 @@ it. The new allocation takes ownership of the existing body before playing
 GetUp. Its ordinary cleanup restores standing and the native idle behavior.
 Fresh Ghidra exports of both recovery functions were checked against the supplied
 executable; existing byte-backed kernels supply the remaining operations.
+
+The recovered-dagger client replay uses the original map and a recovered-item
+checkpoint. It prepares one remaining fatigue point, equips and draws the same
+dagger through the authority protocol, then runs until the native movement debit
+brings fatigue to zero. The replay advances the original game clock to the
+queued recovery deadline, waits for GetUp to finish and checks the first NPC
+click for a dagger hit on the strike frame.
 
 Recovery can also arrive while FallDown62 is still running. The same original
 constructor uses priority3 against62's priority3. Its noncurrent interruption

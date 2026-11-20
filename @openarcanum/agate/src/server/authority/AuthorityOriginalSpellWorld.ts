@@ -4149,10 +4149,19 @@ export default class AuthorityOriginalSpellWorld {
       check(this.#casting,'actual spell-bank owner required')
       AuthorityOriginalSpellCasting.prototype.assertSourceUnconsciousSpellsExcluded.call(this.#casting,owned.backend,{manager:o.manager,map:o.map,player:o.player,scripts:o.scripts,references:o.references,resources:o.resources},o.player,draft)
     }else if(operation==='worn'){
+      // 4CBBF0 visits the current worn items even for exhaustion with no
+      // attacker. The verified dagger's empty first spell takes 4CB830's
+      // early return, clearing the trigger source without casting.
       runOriginalKnockdownWornHooks({guard:body=>draft.guard(body),objectType:id=>{live();check(id===o.player.sourcePath,'actual worn victim required');return 15},worn:(id,slot)=>{
         live();check(id===o.player.sourcePath,'actual fatigue worn victim required');const raw=createAuthorityRawPlanningData()
-        try{const held=readInventoryNativePlanningHeld(o.ownership,raw,o.player,draft);check(!held.items.some(item=>item.invLocation===slot),'unconscious worn item requires its actual trigger writer');assertAuthorityRawPlanningData(raw);return null}finally{disposeAuthorityRawPlanningData(raw)}
-      },itemEffect:()=>{check(false,'unworn fatigue transition cannot issue an item effect')}},null,o.player.sourcePath)
+        try{const item=readInventoryNativePlanningHeld(o.ownership,raw,o.player,draft).items.find(item=>item.invLocation===slot);assertAuthorityRawPlanningData(raw);return item?.id??null}finally{disposeAuthorityRawPlanningData(raw)}
+      },itemEffect:(id,wearer,other,mask)=>{
+        live();check(wearer===o.player.sourcePath&&other===null&&mask===0x8000000,'actual exhaustion item trigger required')
+        const dagger=this.#pcCombatServer?.deref()?.sourcePcEquippedDagger(this,draft)
+        check(dagger?.objectId===id&&dagger.integers.ITEM_SPELL_1===10000,'unconscious worn item requires its actual trigger writer')
+        const w=this.#animationDraft(draft)
+        w.combatAfter=animationFreeze({...this.sourceCombatState(draft),itemTriggerSourceLow:0,itemTriggerSourceHigh:0})
+      }},null,o.player.sourcePath)
     }else if(operation==='end-turn'){
       //4B7C90 returns before changing accounting when there is no local turn.
       check(!this.#impactPcPolicy.localTurnActorEnabled&&this.#sourceCombat.nativeLocalPc===null,'actual inactive local-turn owner required')

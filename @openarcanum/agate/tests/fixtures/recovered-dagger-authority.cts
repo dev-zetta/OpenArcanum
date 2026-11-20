@@ -17,13 +17,19 @@ async function run() {
   const target = [...entities].find(entity=>entity.sourcePath===targetId)
   if(!target||!server.hasIndependentNpcMelee(target))throw new Error('Expected an independently enrolled campaign defender')
   let now = server.scriptTickAt
+  const engine:import('../../src/shared/scripting/ScriptEngine').default = server.scripts.engine
+  const playerVitals = () => api.readAuthorityResourceActor(server.resources,player)
+  const recoveryDue = () => engine.snapshot().scheduled.find(row=>row.event?.kind==='original-fatigue'&&
+    row.event.nativeType===8&&row.event.holderId===player.id&&row.event.subtype===0)?.dueMs
   const state = () => {
     const cpu = process.cpuUsage()
     return {position:[player.base.location.x,player.base.location.y],clock:server.scripts.clockMs,
       stance:api.readAuthorityOriginalPcCombatMode(world,player)?.enabled,
       weapon:server.equipment.view().weapon?.itemId,pose:server.pcMotionOwner.sourcePose(),
+      knockdownActive:world.animationSchedulerView().cells.some((cell:import('../../src/server/authority/OriginalAnimationScheduler').OriginalAnimationCellView)=>
+        cell.subject===player.sourcePath&&cell.lane==='knockdown'),
       activeStrikes:api.readAuthorityOriginalSourcePcAttackRequest(world,player).length,
-      vitals:api.readAuthorityResourceActor(server.resources,target),playerVitals:api.readAuthorityResourceActor(server.resources,player),
+      vitals:api.readAuthorityResourceActor(server.resources,target),playerVitals:playerVitals(),
       cpuMs:Math.round((cpu.user+cpu.system)/1000)}
   }
   process.on('message',async (message:{action:string;elapsed?:number})=>{
@@ -33,6 +39,7 @@ async function run() {
         process.disconnect?.()
         return
       }
+      let due:number|undefined
       if(message.action==='step'){
         now = Math.max(now,server.scriptTickAt)+message.elapsed!
         await server.advanceSimulationAsync(now)
@@ -43,9 +50,21 @@ async function run() {
         tx.commit()
         tx.flushEffects()
         if(tx.publicationErrors.length)throw new Error('Could not publish the deterministic strike seed')
+      }else if(message.action==='near-exhaustion'){
+        const amount = playerVitals().fatiguePoints-1, resources = engine.host.resources
+        if(amount<=0||!resources?.damage)throw new Error('Expected the original fatigue damage host')
+        const invocation = Object.freeze({scriptId:'engine:recovered-dagger-near-exhaustion',playerId:player.id})
+        const tx = engine.prepareHostDraft(draft=>resources.damage!(player.id,amount,4,draft,invocation))
+        tx.commit()
+        tx.flushEffects()
+        if(tx.publicationErrors.length)throw new Error('Could not publish fatigue setup')
+      }else if(message.action==='recover'){
+        due = recoveryDue()
+        if(due===undefined||due<=server.scripts.clockMs)throw new Error('Expected a pending original fatigue timer')
+        await server.passGameTimeAsync(due-server.scripts.clockMs)
       }
       server.assertHealthyWorld()
-      process.send?.({state:state()})
+      process.send?.({state:{...state(),recoveryDue:due}})
     }catch(error){process.send?.({error:error instanceof Error?error.message:String(error)})}
   })
   process.send?.({session:{url:session.url,token:session.ownerToken,protocolVersion:api.AUTHORITY_PROTOCOL_VERSION}})

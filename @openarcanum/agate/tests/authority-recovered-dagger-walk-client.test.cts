@@ -23,11 +23,14 @@ async function loadClient() {
   return compiled.exports
 }
 
-for(const [mode,label,inputSetting,spendsFatigue] of [
-  ['walk','Walk','ARMED_WALK_INPUT',false],
-  ['run','Run','ARMED_RUN_INPUT',false],
-  ['run','Run','ARMED_RUN_FATIGUE_INPUT',true],
-] as const)test(`the recovered dagger stays drawn during ${label}${spendsFatigue?' that spends fatigue':''} and hits on the first NPC click after arrival`,{
+for(const [mode,label,inputSetting,fatigueCase] of [
+  ['walk','Walk','ARMED_WALK_INPUT','none'],
+  ['run','Run','ARMED_RUN_INPUT','none'],
+  ['run','Run','ARMED_RUN_FATIGUE_INPUT','spend'],
+  ['run','Run','ARMED_RUN_EXHAUSTION_INPUT','exhaust'],
+] as const){
+const spendsFatigue = fatigueCase!=='none', exhausts = fatigueCase==='exhaust'
+test(`the recovered dagger stays ${exhausts?'equipped through Run exhaustion':'drawn during '+label+(spendsFatigue?' that spends fatigue':'')} and hits on the first NPC click after ${exhausts?'recovery':'arrival'}`,{
   skip: !setting(inputSetting), timeout: spendsFatigue?900000:360000,
 },async t=>{
   const input = setting(inputSetting), api = setting('API'), data = setting('RECOVERED_EQUIP_DATA')
@@ -67,7 +70,7 @@ for(const [mode,label,inputSetting,spendsFatigue] of [
         pending.resolve({commandId:command.id,path:pending.path})
       }else if(command.status==='interrupted'){
         client.movement=null
-        pending.reject(new Error(command.message??'Campaign movement interrupted'))
+        pending.reject(Object.assign(new Error(command.message??'Campaign movement interrupted'),{code:command.code}))
       }
     }
     client.applyAuthoritySnapshot=apply
@@ -87,7 +90,7 @@ for(const [mode,label,inputSetting,spendsFatigue] of [
     let moveReply:Promise<{status:string}>|undefined
     owner.move = (...args:unknown[]) => moveReply=submitMove(...args)
     const submittedMove = () => moveReply
-    const move = async (destination:readonly [number,number],armed:boolean,gait:'walk'|'run'='walk') => {
+    const move = async (destination:readonly [number,number],armed:boolean,gait:'walk'|'run'='walk',expectExhaustion=false) => {
       client.setMovementMode(gait)
       let complete = false, failure:unknown, sawGait = false
       moveReply=undefined
@@ -104,7 +107,7 @@ for(const [mode,label,inputSetting,spendsFatigue] of [
         assert.equal(frame.weapon,itemId)
         if(frame.pose.animation?.mode===gait)sawGait=true
       }
-      if(failure)throw failure
+      if(failure&&!(expectExhaustion&&failure instanceof Error&&'code' in failure&&failure.code==='MOVEMENT_INTERRUPTED'))throw failure
       assert.equal(complete,true,`campaign ${gait} did not settle`)
       await arrival
       assert.equal(sawGait,true,`expected a native ${gait} pose`)
@@ -113,21 +116,69 @@ for(const [mode,label,inputSetting,spendsFatigue] of [
     // The corridor north of the recovered save allows five tile crossings.
     const approach:[number,number] = spendsFatigue?[origin[0],origin[1]-5]:[origin[0]-1,origin[1]]
     await move(approach,false,spendsFatigue?'run':'walk')
+    if(exhausts){
+      // The damage host prepares one remaining point while unworn. Equip
+      // the same inventory instance before the run, through the client.
+      await owner.unequip(client.player.id,'weapon',client.authorityState.revision)
+      const prepared = await read('near-exhaustion')
+      assert.equal(prepared.playerVitals.life,'conscious')
+      assert.equal(prepared.playerVitals.fatiguePoints,1)
+      await owner.equip(client.player.id,itemId,'weapon',client.authorityState.revision)
+    }
     await owner.combatMode(client.player.id,true,client.authorityState.revision)
     const departure = spendsFatigue?await read():undefined
-    if(departure)assert.deepEqual(departure.position,approach)
-    await move(origin,true,mode)
+    if(departure){
+      assert.deepEqual(departure.position,approach)
+      if(exhausts)assert.equal(departure.playerVitals.fatiguePoints,1)
+    }
+    await move(origin,true,mode,exhausts)
     const arrived = await read()
-    assert.deepEqual(arrived.position,origin)
-    assert.equal(arrived.stance,true)
-    assert.equal(arrived.weapon,itemId)
+    if(!exhausts)assert.deepEqual(arrived.position,origin)
+    const assertArmed = (frame:typeof arrived) => {
+      assert.equal(frame.stance,true)
+      assert.equal(frame.weapon,itemId)
+    }
+    assertArmed(arrived)
     assert.equal(arrived.activeStrikes,0)
     assert.equal(arrived.pose.animation,null)
     if(departure){
-      assert.equal(arrived.playerVitals.life,'conscious')
+      assert.equal(arrived.playerVitals.life,exhausts?'unconscious':'conscious')
       assert.equal(arrived.playerVitals.fatiguePoints,departure.playerVitals.fatiguePoints-1)
       assert.equal(arrived.playerVitals.fatigueSequence,departure.playerVitals.fatigueSequence+1)
-      console.info('Armed Run spent one fatigue point before arrival')
+      console.info(exhausts?'Armed Run spent the final fatigue point':'Armed Run spent one fatigue point before arrival')
+    }
+    let ready = arrived, recovery:Record<string,unknown>|undefined
+    if(exhausts){
+      let prone = arrived
+      for(let i=0;i<80&&prone.knockdownActive;i++){
+        prone=await read('step',50)
+        assertArmed(prone)
+        assert.equal(prone.playerVitals.life,'unconscious')
+      }
+      assert.equal(prone.knockdownActive,false)
+      assert.equal(prone.pose.knockdown?.animation,'FallDown')
+      const wake = await read('recover')
+      assertArmed(wake)
+      assert.ok(wake.recoveryDue>prone.clock)
+      assert.equal(wake.clock,wake.recoveryDue)
+      assert.equal(wake.playerVitals.life,'conscious')
+      assert.ok(wake.playerVitals.fatiguePoints>0)
+      let sawGetUp = wake.pose.knockdown?.animation==='GetUp'
+      ready=wake
+      for(let i=0;i<80&&ready.knockdownActive;i++){
+        ready=await read('step',50)
+        assertArmed(ready)
+        sawGetUp ||= ready.pose.knockdown?.animation==='GetUp'
+      }
+      assert.equal(sawGetUp,true)
+      assert.equal(ready.knockdownActive,false)
+      assert.equal(ready.pose.knockdown,undefined)
+      assert.ok(ready.pose.stand,'expected a native standing pose after GetUp')
+      assert.equal(ready.playerVitals.life,'conscious')
+      assert.equal(ready.activeStrikes,0)
+      recovery={collapsedAt:arrived.position,recoveryDue:wake.recoveryDue,recoveredAt:ready.position,
+        recoveryFatigue:wake.playerVitals.fatiguePoints,fallDown:true,getUp:true}
+      console.info('Original fatigue recovery completed GetUp with the dagger still equipped')
     }
 
     const clicks:string[] = []
@@ -140,12 +191,12 @@ for(const [mode,label,inputSetting,spendsFatigue] of [
     assert.equal((await attackRequest).phase,'attacking')
     assert.deepEqual(clicks,[targetId])
     let frame = await read(), contact:typeof frame|undefined, seeded=false
-    assert.deepEqual(frame.vitals,arrived.vitals)
+    assert.deepEqual(frame.vitals,ready.vitals)
     for(let i=0;i<110&&frame.activeStrikes;i++){
       frame=await read('step',contact?250:15)
       const pose = frame.pose.attack
       if(pose?.weapon===2&&pose.frame<3){
-        assert.deepEqual(frame.vitals,arrived.vitals)
+        assert.deepEqual(frame.vitals,ready.vitals)
         if(pose.frame===2&&!seeded){await read('seed');seeded=true}
       }
       if(!contact&&pose?.weapon===2&&pose.frame===3)contact=frame
@@ -153,13 +204,14 @@ for(const [mode,label,inputSetting,spendsFatigue] of [
     assert.equal(frame.activeStrikes,0)
     assert.equal(frame.weapon,itemId)
     assert.ok(contact,'expected contact from the recovered dagger')
-    const damage=arrived.vitals.hitPoints-contact.vitals.hitPoints, fatigue=arrived.vitals.fatiguePoints-contact.vitals.fatiguePoints
+    const damage=ready.vitals.hitPoints-contact.vitals.hitPoints, fatigue=ready.vitals.fatiguePoints-contact.vitals.fatiguePoints
     assert.deepEqual([damage,fatigue],[2,1])
     assert.deepEqual(frame.vitals,contact.vitals)
     assert.deepEqual(protocolErrors,[])
     const report=setting('REPORT')
-    if(report)fs.writeFileSync(report,JSON.stringify({itemId,targetId,approach,arrival:origin,
+    if(report)fs.writeFileSync(report,JSON.stringify({itemId,targetId,approach,arrival:arrived.position,
       ...(departure?{runFatigueBefore:departure.playerVitals.fatiguePoints,runFatigueAfter:arrived.playerVitals.fatiguePoints}:{}),
+      ...(recovery?{recovery}:{}),
       ['armed'+label]:true,clicks:clicks.length,frame:3,damage,fatigue,authorityCpuMs:frame.cpuMs},null,2)+'\n')
   } finally {
     client.combatSession?.dispose()
@@ -169,5 +221,6 @@ for(const [mode,label,inputSetting,spendsFatigue] of [
   }
   assert.deepEqual(await exited,[0,null])
 })
+}
 
 export type {}
