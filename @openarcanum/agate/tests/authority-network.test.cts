@@ -373,7 +373,9 @@ test('declared movement pace drives both walk and door approach at the exact cro
   const owner = await context.connect({version:protocolVersion,token:context.connection.ownerToken})
   await join(owner)
   const cross = (origin:number[],destination:number[])=>{
-    const {startedAt} = context.server.movement
+    // Give the manual clock an integer origin so the boundary is exact.
+    const startedAt = Math.ceil(context.server.movement.startedAt)
+    context.server.movement.startedAt = startedAt
     assert.equal(actor(context.server.getSnapshot()).movement.durationMs,stepDurationMs)
     context.server.advanceMovement(startedAt+stepDurationMs-1)
     assert.deepEqual(actor(context.server.getSnapshot()).location,origin)
