@@ -37,9 +37,12 @@ for(const [mode,label,inputSetting,fatigueCase] of [
   ['run','Run','ARMED_RUN_FATIGUE_INPUT','spend'],
   ['run','Run','ARMED_RUN_EXHAUSTION_INPUT','exhaust'],
   ['run','Run','ARMED_RUN_EXHAUSTION_RELOAD_INPUT','exhaust-reload'],
+  ['run','Run','ARMED_RUN_EXHAUSTION_FRESH_INPUT','exhaust-fresh'],
 ] as const){
-const spendsFatigue = fatigueCase!=='none', reloads = fatigueCase==='exhaust-reload', exhausts = reloads||fatigueCase==='exhaust'
-test(`the recovered dagger stays ${exhausts?'equipped through Run exhaustion':'drawn during '+label+(spendsFatigue?' that spends fatigue':'')} and hits on the first NPC click after ${reloads?'recovery and checkpoint reload':exhausts?'recovery':'arrival'}`,{
+const fresh = fatigueCase==='exhaust-fresh', reloads = fresh||fatigueCase==='exhaust-reload'
+const spendsFatigue = fatigueCase!=='none', exhausts = reloads||fatigueCase==='exhaust'
+const attackAfter = fresh?'recovery and checkpoint load on a fresh server':reloads?'recovery and checkpoint reload':exhausts?'recovery':'arrival'
+test(`the recovered dagger stays ${exhausts?'equipped through Run exhaustion':'drawn during '+label+(spendsFatigue?' that spends fatigue':'')} and hits on the first NPC click after ${attackAfter}`,{
   skip: !setting(inputSetting), timeout: spendsFatigue?900000:360000,
 },async t=>{
   const input = setting(inputSetting), api = setting('API'), data = setting('RECOVERED_EQUIP_DATA')
@@ -53,29 +56,32 @@ test(`the recovered dagger stays ${exhausts?'equipped through Run exhaustion':'d
     fs.copyFileSync(input,checkpoint,fs.constants.COPYFILE_EXCL)
   }
   // The desktop authority and client normally have independent heaps.
-  const host = fork(path.join(__dirname,'fixtures/recovered-dagger-authority.cts'),[api,data,checkpoint,targetId],{
-    execArgv:['--max-old-space-size=512','--max-semi-space-size=8'],stdio:['ignore','inherit','inherit','ipc'],
-  })
-  t.after(()=>{if(host.exitCode===null&&host.signalCode===null)host.kill()})
-  const exited = once(host,'exit')
-  const receive = async () => {
-    const reply = await Promise.race([once(host,'message').then(([reply])=>reply),
-      exited.then(([code,signal])=>{throw new Error('Campaign authority exited before replying: '+(signal??code))})])
-    assert.equal(reply.error,undefined,reply.error)
-    return reply
+  const startAuthority = () => {
+    const host = fork(path.join(__dirname,'fixtures/recovered-dagger-authority.cts'),[api,data,checkpoint,targetId],{
+      execArgv:['--max-old-space-size=512','--max-semi-space-size=8','--expose-gc'],stdio:['ignore','inherit','inherit','ipc'],
+    })
+    t.after(()=>{if(host.exitCode===null&&host.signalCode===null)host.kill()})
+    const exited = once(host,'exit')
+    const receive = async () => {
+      const reply = await Promise.race([once(host,'message').then(([reply])=>reply),
+        exited.then(([code,signal])=>{throw new Error('Campaign authority exited before replying: '+(signal??code))})])
+      assert.equal(reply.error,undefined,reply.error)
+      return reply
+    }
+    return { pid:host.pid, receive, async read(action:string,elapsed?:number){
+      const reply = receive()
+      host.send({action,elapsed})
+      return (await reply).state
+    }, async stop(){
+      if(host.connected)host.send({action:'stop'})
+      return await exited
+    } }
   }
-  const read = async (action='state',elapsed?:number) => {
-    const reply = receive()
-    host.send({action,elapsed})
-    return (await reply).state
-  }
-  const client = Object.create(ClientEngine.prototype)
-  let owner:InstanceType<typeof AuthorityClient>|undefined
-  try {
-    const {session} = await receive(), protocolErrors:string[] = []
+  const createClient = () => {
+    const client = Object.create(ClientEngine.prototype)
     Object.assign(client,{options:{standaloneMode:true},gameEngine:{events:new EventEmitter()},ready:true,stopped:false,
       player:{id:'0',base:{location:null}},scene:{setCameraLocation(){}}})
-    const apply = (frame:import('../src/client/ClientTypes').AuthoritySnapshot) => {
+    client.applyAuthoritySnapshot = (frame:import('../src/client/ClientTypes').AuthoritySnapshot) => {
       client.authorityState=frame
       client.combatSession?.observe(frame.combat,frame)
       const actor = frame.actors.find(actor=>actor.id===client.player.id)
@@ -92,10 +98,28 @@ test(`the recovered dagger stays ${exhausts?'equipped through Run exhaustion':'d
         pending.reject(Object.assign(new Error(command.message??'Campaign movement interrupted'),{code:command.code}))
       }
     }
-    client.applyAuthoritySnapshot=apply
-    owner = client.authority = new AuthorityClient(session,{onSnapshot:apply,onError:(error:Error)=>protocolErrors.push(error.message)})
-    await owner.start()
+    return client
+  }
+  let client = createClient(), authority = startAuthority()
+  let owner:InstanceType<typeof AuthorityClient>|undefined
+  const protocolErrors:string[] = []
+  const read = (action='state',elapsed?:number) => authority.read(action,elapsed)
+  const connect = async () => {
+    const {session} = await authority.receive()
+    const socket = client.authority = new AuthorityClient(session,{onSnapshot:client.applyAuthoritySnapshot,
+      onError:(error:Error)=>protocolErrors.push(error.message)})
+    owner=socket
+    await socket.start()
     client.activeMapEpoch=client.authorityState.mapEpoch
+  }
+  const disconnect = () => {
+    client.combatSession?.dispose()
+    owner?.close()
+    owner=undefined
+  }
+  let exit:unknown[]
+  try {
+    await connect()
     await owner.pause(client.player.id)
     if(reloads)await client.loadCheckpoint()
     else await owner.load(client.player.id)
@@ -213,11 +237,23 @@ test(`the recovered dagger stays ${exhausts?'equipped through Run exhaustion':'d
       assert.equal(saved.kind,'save')
       const savedDigest = await checkpointDigest(checkpoint)
       assert.notEqual(savedDigest,beforeSave)
-      const savedEpoch = client.authorityState.scriptEpoch
+      const savedByPid = authority.pid
+      if(fresh){
+        disconnect()
+        assert.deepEqual(await authority.stop(),[0,null],'the saving authority must exit before a fresh one starts')
+        client=createClient()
+        authority=startAuthority()
+        assert.ok(savedByPid&&authority.pid&&authority.pid!==savedByPid,'load must use a different authority process')
+        await connect()
+        await owner.pause(client.player.id)
+        const boot = await read()
+        assert.ok(boot.clock<savedState.clock,'fresh authority must begin before the saved campaign time')
+      }
+      const previousEpoch = client.authorityState.scriptEpoch
       const restored = await client.loadCheckpoint()
       assert.equal(restored.kind,'load')
       assert.equal(restored.savedAt,saved.savedAt)
-      assert.equal(client.authorityState.scriptEpoch,savedEpoch+1)
+      assert.equal(client.authorityState.scriptEpoch,previousEpoch+1)
       assert.equal(await checkpointDigest(checkpoint),savedDigest)
       ready=await read()
       assertArmed(ready)
@@ -230,7 +266,8 @@ test(`the recovered dagger stays ${exhausts?'equipped through Run exhaustion':'d
       assert.ok(ready.pose.stand)
       assert.equal(ready.activeStrikes,0)
       await owner.resume(client.player.id)
-      checkpointReplay={sha256:savedDigest,savedAt:saved.savedAt,loadedScriptEpoch:savedEpoch+1,
+      checkpointReplay={sha256:savedDigest,savedAt:saved.savedAt,loadedScriptEpoch:previousEpoch+1,
+        ...(fresh?{savedByPid,loadedByPid:authority.pid}:{}),
         restoredPosition:ready.position,restoredFatigue:ready.playerVitals.fatiguePoints}
       console.info('Checkpoint restored the recovered player with the dagger still equipped')
     }
@@ -269,12 +306,10 @@ test(`the recovered dagger stays ${exhausts?'equipped through Run exhaustion':'d
       ...(checkpointReplay?{checkpoint:checkpointReplay}:{}),
       ['armed'+label]:true,clicks:clicks.length,frame:3,damage,fatigue,authorityCpuMs:frame.cpuMs},null,2)+'\n')
   } finally {
-    client.combatSession?.dispose()
-    owner?.close()
-    if(host.connected)host.send({action:'stop'})
-    await exited
+    disconnect()
+    exit=await authority.stop()
   }
-  assert.deepEqual(await exited,[0,null])
+  assert.deepEqual(exit,[0,null])
 })
 }
 

@@ -17,6 +17,18 @@ async function run() {
   const target = [...entities].find(entity=>entity.sourcePath===targetId)
   if(!target||!server.hasIndependentNpcMelee(target))throw new Error('Expected an independently enrolled campaign defender')
   let now = server.scriptTickAt
+  let collections = 0
+  const mib = 1024*1024
+  const collectReplayHeap = () => {
+    // Each IPC message follows the completed previous frame. Reclaim its
+    // temporary planning data before the next operation under the fixed cap.
+    const before = process.memoryUsage().heapUsed
+    if(before<320*mib||!globalThis.gc)return
+    globalThis.gc()
+    if(++collections===1)console.info('Replay heap collected between frames',{
+      beforeMiB:Math.round(before/mib),afterMiB:Math.round(process.memoryUsage().heapUsed/mib),
+    })
+  }
   const engine:import('../../src/shared/scripting/ScriptEngine').default = server.scripts.engine
   const playerVitals = () => api.readAuthorityResourceActor(server.resources,player)
   const recoveryDue = () => engine.snapshot().scheduled.find(row=>row.event?.kind==='original-fatigue'&&
@@ -39,6 +51,7 @@ async function run() {
         process.disconnect?.()
         return
       }
+      collectReplayHeap()
       let due:number|undefined
       if(message.action==='step'){
         now = Math.max(now,server.scriptTickAt)+message.elapsed!

@@ -98,6 +98,8 @@ The checkpoint variant pauses once the player is standing, saves to an isolated
 copy of the checkpoint slot, and reloads through the client. It checks that
 the player's position, recovered fatigue, drawn stance and equipped dagger
 survive the reload, then verifies damage on the first NPC click after resuming.
+The fresh-server variant also waits for the saving process to exit and opens a
+new client session on a new authority process before loading the same file.
 
 Recovery can also arrive while FallDown62 is still running. The same original
 constructor uses priority3 against62's priority3. Its noncurrent interruption
