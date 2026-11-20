@@ -798,6 +798,24 @@ test('genuine SEC pass TEMP_ID initializes null static current IDs once and pres
   f.history.dispose();assert.throws(()=>f.references.snapshot(),/history|disposed|unminted/)
 })
 
+test('a warmed allocation row still requires live original Source history', async t => {
+  const f = await sourceHistoryFixture(); t.after(() => f.close())
+  const scenery = f.entities.find((entity: any) => entity.base.type === 'Scenery')
+  const handle = f.references.handleFor(scenery)
+  assert.equal(f.references.allocationRow(handle)?.actor === scenery, true)
+  let scope: any, getterCalls = 0
+  f.nativeMap.onRead = receiver => {scope = receiver}
+  try { f.references.currentNativeMap() } finally { f.nativeMap.onRead = null }
+  assert.equal(scope.sourceRows === f.initialRows, true)
+  scope.sourceRows = {get rows() {getterCalls++; return f.initialRows.rows}}
+  try { assert.throws(() => f.references.allocationRow(handle), /foreign or disposed history/) }
+  finally { scope.sourceRows = f.initialRows }
+  assert.equal(getterCalls, 0)
+  assert.equal(f.references.allocationRow(handle)?.actor === scenery, true)
+  f.history.dispose()
+  assert.throws(() => f.references.allocationRow(handle), /disposed history/)
+})
+
 test('static current ID and TEMP_ID restore through a fresh history capability and reject forged source history',async t=>{
   const old=await sourceHistoryFixture(),fresh=await sourceHistoryFixture('6'.repeat(32));t.after(()=>old.close());t.after(()=>fresh.close())
   const entity=old.entities.find((entity:any)=>entity.base.type==='Scenery'),h=old.references.handleFor(entity)

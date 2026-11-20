@@ -114,6 +114,32 @@ The benchmark uses the same paced world manifest and loopback command as
 above. Use `scalar-ground-final.cjs` and a fresh receipt filename under
 `local-data/test-results/2026-11-20-alpha-ground-preparation/`.
 
+### Runtime reference validation
+
+An ordinary liveness check now reviews source history, its initial rows and
+its owning world through the existing cache certificate reader. Explicit
+temporary-ID reads and joined transaction supplier checks keep their own
+validation. Allocation binding checks still run against the current world.
+A regression test checks that a forged initial-row wrapper is rejected before
+its getter runs and that revoking source history invalidates a warmed read.
+
+| Unprofiled paced round trip | Preparation median | Tile commit p95 | Authority tick p95 |
+| --- | ---: | ---: | ---: |
+| Fresh baseline at `12b2bea` | 190 ms | 461 ms | 467 ms |
+| Consolidated source review, run 1 | 177 ms | 427 ms | 424 ms |
+| Consolidated source review, run 2 | 184 ms | 441 ms | 451 ms |
+
+Both runs kept all 65 tile crossings, the same landings and audio transitions.
+Median preparation fell by 3–7%. The production engine replay restored the
+temple checkpoint on a fresh server with its expected position and audio.
+Tick times varied across runs and still exceed the 50 ms target. In the
+baseline profile, allocation reads accounted for about 8.4 of the 11.9
+sampled seconds in movement preparation.
+
+Use `source-history-review-final.cjs` with the same paced world and replay
+command and a fresh receipt under
+`local-data/test-results/2026-11-20-alpha-ground-allocation/`.
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback

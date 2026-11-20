@@ -872,8 +872,23 @@ export default class AuthorityRuntimeReferences {
     const scope = this.#scope; check(scope, 'disposed registry')
     check(scope.manager.gameEngine.options.headless === true && scope.manager.systems.size === 0 && scope.maps.size === scope.mapRows.length &&
       scope.mapRows.every(([id,map])=>(this.#joinedFrame?this.#joinedMapValue(scope.maps,id):scope.maps.get(id))===map && map.id===id && map.entityManager===scope.manager as unknown), 'world map registry was superseded')
-    if (scope.sourceRows){if(this.#joinedFrame&&!this.#registrationInstallBindingsExecuting&&!this.#registrationFixedInstalledBindingExecuting&&!this.#registrationFixedRollbackBindingExecuting&&!this.#registrationFixedBindingExecuting&&!this.#registrationFixedCurrentBindingExecuting&&!this.#registrationFixedCurrentAllocationExecuting&&!this.#registrationFixedSelectedAllocationExecuting&&!this.#registrationFixedCurrentRevisionExecuting)reviewAuthorityReferenceSupplier(this.#joinedFrame.review,()=>readOriginalRuntimeInitialRows(scope.sourceRows!,scope.manager));else readOriginalRuntimeInitialRows(scope.sourceRows,scope.manager)}
-    if(scope.sourceHistory){check(scope.sourceRows&&scope.sourceRows.rows.length>0,'source history requires admitted initial rows');if(this.#joinedFrame){reviewAuthorityReferenceSupplier(this.#joinedFrame.review,()=>readOriginalSourceHistoryTemporaryId(scope.sourceHistory!,scope.sourceRows!,scope.sourceRows!.rows[0]!.key));reviewAuthorityReferenceSupplier(this.#joinedFrame.review,()=>readOriginalSourceHistoryCache(scope.sourceHistory!,scope.sourceRows!,scope.manager))}else{readOriginalSourceHistoryTemporaryId(scope.sourceHistory,scope.sourceRows,scope.sourceRows.rows[0]!.key);readOriginalSourceHistoryCache(scope.sourceHistory,scope.sourceRows,scope.manager)}}
+    if (scope.sourceRows && (!scope.sourceHistory || this.#joinedFrame)) {
+      if(this.#joinedFrame&&!this.#registrationInstallBindingsExecuting&&!this.#registrationFixedInstalledBindingExecuting&&!this.#registrationFixedRollbackBindingExecuting&&!this.#registrationFixedBindingExecuting&&!this.#registrationFixedCurrentBindingExecuting&&!this.#registrationFixedCurrentAllocationExecuting&&!this.#registrationFixedSelectedAllocationExecuting&&!this.#registrationFixedCurrentRevisionExecuting)reviewAuthorityReferenceSupplier(this.#joinedFrame.review,()=>readOriginalRuntimeInitialRows(scope.sourceRows!,scope.manager));else readOriginalRuntimeInitialRows(scope.sourceRows,scope.manager)
+    }
+    if (scope.sourceHistory) {
+      const initialRows = scope.sourceRows
+      check(initialRows, 'source history requires admitted initial rows')
+      if (this.#joinedFrame) {
+        check(initialRows.rows.length > 0, 'source history requires admitted initial rows')
+        reviewAuthorityReferenceSupplier(this.#joinedFrame.review,()=>readOriginalSourceHistoryTemporaryId(scope.sourceHistory!,scope.sourceRows!,scope.sourceRows!.rows[0]!.key))
+        reviewAuthorityReferenceSupplier(this.#joinedFrame.review,()=>readOriginalSourceHistoryCache(scope.sourceHistory!,scope.sourceRows!,scope.manager))
+      } else {
+        // The cache reader already checks the exact History, initial rows,
+        // Manager and source proof. No TEMP_ID is consumed by this guard.
+        readOriginalSourceHistoryCache(scope.sourceHistory, initialRows, scope.manager)
+        check(initialRows.rows.length > 0, 'source history requires admitted initial rows')
+      }
+    }
     return scope
   }
   #members(universe: AuthorityReferenceUniverse, registry: ReadonlyMap<string, Entity>,supplierReview?:AuthorityRuntimeReferenceCaptureSupplierReview): readonly AuthorityReferenceUniverseMember[] {

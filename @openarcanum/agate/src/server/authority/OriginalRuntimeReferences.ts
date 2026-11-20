@@ -172,7 +172,7 @@ export function reviewOriginalRuntimeInitialRow(value: OriginalRuntimeInitialRow
   const binding = value && typeof value === 'object' ? initialRowsCaptures.get(value) : undefined
   const manager = binding?.manager.deref()
   check(binding && manager, 'unminted or expired initial rows')
-  readOriginalRuntimeInitialRows(value, manager)
+  check(captures.get(binding.initial)?.manager === manager, 'unminted, foreign or disposed initial rows')
   const row = binding.rows.get(key)
   check(row, 'unknown initial source row')
   if (entity !== undefined) {
