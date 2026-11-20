@@ -140,6 +140,30 @@ Use `source-history-review-final.cjs` with the same paced world and replay
 command and a fresh receipt under
 `local-data/test-results/2026-11-20-alpha-ground-allocation/`.
 
+### Object pool handle validation
+
+The shared format reader derives the signed slot and generation directly from
+the handle's two DWORDs. It validates the record shape and checks the current
+pool header on each lookup. The format suite compares extraction with an
+independent signed 64-bit implementation across word and generation boundaries.
+[Original object pool](ORIGINAL_OBJECT_POOL.md)
+
+| Unprofiled paced round trip | Preparation median | Tile commit median | Authority tick p95 |
+| --- | ---: | ---: | ---: |
+| Baseline at `ae14c29`, run 1 | 175 ms | 398 ms | 421 ms |
+| DWORD validation, run 1 | 164 ms | 372 ms | 394 ms |
+| Baseline at `ae14c29`, run 2 | 173 ms | 394 ms | 416 ms |
+| DWORD validation, run 2 | 163 ms | 370 ms | 391 ms |
+
+All four runs matched the world manifest and every position on the 65-tile
+round trip. Median tile-commit work fell by 6–7%, and the first approach
+took about 37.3 seconds in both candidate runs. The production engine replay
+used both temple entrances and restored the checkpoint and its audio state
+on a fresh server. Tick p95 remains above the 50 ms target.
+
+Use `pool-dwords.cjs` with the same paced world and replay command and a fresh
+receipt under `local-data/test-results/2026-11-20-alpha-handle-read/`.
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback

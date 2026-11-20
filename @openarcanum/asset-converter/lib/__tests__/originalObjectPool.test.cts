@@ -77,6 +77,24 @@ test('native NULL validity is separate from marker generation and admitted signe
   assert.throws(() => nativeBound.slotOf(handle(0x200000, 1)), /admitted domain/)
 })
 
+test('DWORD decoding matches the signed 64-bit slot and generation layout', () => {
+  const f = pool(0x7ffff8, 32), allocated = Array.from({length: 18}, () => f.allocate()!)
+  const native = BigInt.asIntN, saved = f.snapshot()
+  for (const high of [0, 1, 2, 3, 0x3ffff, 0x40000, 0x7fffffff, 0x80000000, 0xffffffff]) {
+    for (let lowSlot = 0; lowSlot < 8; lowSlot++) {
+      const low = allocated[(high * 8 + lowSlot) % allocated.length]!.low & 0x3ffffff
+      for (const spare of [0, 0x14000000, 0x1c000000]) {
+        const value = {low: (lowSlot * 0x20000000 + low + spare) >>> 0, high}
+        const word = native(64, BigInt(high) << 32n | BigInt(value.low))
+        const slot = Number(word >> 29n), generation = Number((word >> 3n) & 0x7fffffn)
+        assert.equal(f.isValidHandle(value), slot >= 0 && saved.headers[slot] === ((generation << 8) | 0x48))
+        if (slot >= 0 && slot < 32) assert.equal(f.slotOf(value), slot)
+        else assert.throws(() => f.slotOf(value), /admitted domain/)
+      }
+    }
+  }
+})
+
 test('capacity and free stack grow at their independently verified native block sizes', () => {
   const f = pool(1, 9000), values: Handle[] = []
   for (let index = 0; index < 8192; index++) values.push(f.allocate()!)

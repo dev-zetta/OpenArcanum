@@ -76,6 +76,10 @@ Validity `004E5470` accepts the all-zero handle. For a nonzero marked handle it
 checks the used slot range, compares the signed header generation with
 `(handle >> 3) & 0x7FFFFF`, then requires status `H`. Generation zero is possible
 on a requested live handle and must not be rejected merely for being zero.
+The TypeScript reader extracts the signed slot as `(high | 0) * 8 + (low >>> 29)`.
+The signed 35-bit result is exact as a JavaScript number. Generation fits in
+bits 3–25 of the low word, so the reader can compare it directly with the live
+pool header.
 The cache separately rejects an all-zero lookup result. Pool scanners
 `004E53C0`/`004E5420` descend through `H` headers; the first scanner does not start
 when the live counter is zero. Instance wrappers separately exclude prototypes.

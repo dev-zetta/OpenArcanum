@@ -61,15 +61,22 @@ function generation(value: unknown): number {
   if (!integer(value, 1, ORIGINAL_OBJECT_POOL_LIMITS.maxGeneration)) return fail('invalid initial or next generation')
   return value
 }
-function captureHandle(value: unknown): OriginalObjectHandle {
-  const row = data(value, ['low', 'high'])
-  if (!integer(row.low, 0, 0xffffffff) || !integer(row.high, 0, 0xffffffff)) return fail('handle words must be unsigned DWORDs')
-  return Object.freeze({low: row.low, high: row.high})
+function readHandle(value: unknown): OriginalObjectHandle {
+  if (!value || typeof value !== 'object' || types.isProxy(value)) return fail('plain own data required')
+  const prototype = Object.getPrototypeOf(value)
+  if (prototype !== Object.prototype && prototype !== null) return fail('plain own data required')
+  const low = Object.getOwnPropertyDescriptor(value, 'low'), high = Object.getOwnPropertyDescriptor(value, 'high')
+  if (!low || !high || Reflect.ownKeys(value).length !== 2) return fail('unexpected or missing data keys')
+  if (!Object.hasOwn(low, 'value') || !Object.hasOwn(high, 'value')) return fail('accessors are unsupported')
+  if (!integer(low.value, 0, 0xffffffff) || !integer(high.value, 0, 0xffffffff)) return fail('handle words must be unsigned DWORDs')
+  return {low: low.value, high: high.value}
 }
+function captureHandle(value: unknown): OriginalObjectHandle {return Object.freeze(readHandle(value))}
 function isNull(value: OriginalObjectHandle): boolean {return value.low === 0 && value.high === 0}
-function bits(value: OriginalObjectHandle): bigint {return BigInt.asIntN(64, BigInt(value.high) << 32n | BigInt(value.low))}
-function nativeSlot(value: OriginalObjectHandle): bigint {return bits(value) >> 29n}
-function nativeGeneration(value: OriginalObjectHandle): number {return Number(bits(value) >> 3n & 0x7fffffn)}
+// Arithmetic shift of the signed 64-bit handle by 29 leaves a signed 35-bit
+// slot, which a Number can represent exactly. Generation occupies low bits 3–25.
+function nativeSlot(low: number, high: number): number {return (high | 0) * 8 + (low >>> 29)}
+function nativeGeneration(value: OriginalObjectHandle): number {return (value.low >>> 3) & 0x7fffff}
 function makeHandle(slot: number, value: number): OriginalObjectHandle {
   // 004E58C0 uses signed 64-bit multiplication/addition, not JS bitwise shifts.
   const result = BigInt.asUintN(64, BigInt.asIntN(64, (BigInt(slot) * 0x4000000n + BigInt(value | 0)) * 8n + 2n))
@@ -99,16 +106,11 @@ export function createOriginalPoolInitialGeneration(clockSeconds: number): numbe
 
 // Fresh defining-owner consumed-path metadata only. This never calls the
 // inspected validator and does not attest a handle's validity or lifetime.
-const poolMetadataObject=Object,poolMetadataReflect=Reflect,poolMetadataNumber=Number,poolMetadataBigInt=BigInt,poolMetadataGlobal=globalThis,
+const poolMetadataObject=Object,poolMetadataReflect=Reflect,poolMetadataNumber=Number,poolMetadataGlobal=globalThis,
  poolMetadataOwn=Object.hasOwn,poolMetadataDescriptor=Object.getOwnPropertyDescriptor,poolMetadataPrototype=Object.getPrototypeOf,
- poolMetadataKeys=Reflect.ownKeys,poolMetadataApply=Reflect.apply,poolMetadataString=String,poolMetadataIsArray=Array.isArray,
- poolMetadataCreate=Object.create,poolMetadataFreeze=Object.freeze,poolMetadataSafeInteger=Number.isSafeInteger,poolMetadataAsIntN=BigInt.asIntN,
- poolMetadataObjectPrototype=Object.prototype,poolMetadataArrayPrototype=Array.prototype,
- poolMetadataIncludes=Array.prototype.includes,poolMetadataSome=Array.prototype.some,poolMetadataIterator=Symbol.iterator,poolMetadataArrayIterator=Array.prototype[Symbol.iterator],
+ poolMetadataKeys=Reflect.ownKeys,poolMetadataString=String,poolMetadataIsArray=Array.isArray,
+ poolMetadataSafeInteger=Number.isSafeInteger,poolMetadataObjectPrototype=Object.prototype,
  poolMetadataUtil=require('node:util') as typeof import('node:util'),poolMetadataTypes=types,poolMetadataIsProxy=types.isProxy
-const poolMetadataArrayIteratorPrototype=poolMetadataPrototype(poolMetadataApply(poolMetadataArrayIterator,[],[])),
- poolMetadataArrayIteratorParent=poolMetadataPrototype(poolMetadataArrayIteratorPrototype),poolMetadataArrayIteratorGrandparent=poolMetadataPrototype(poolMetadataArrayIteratorParent),
- poolMetadataArrayNext=poolMetadataDescriptor(poolMetadataArrayIteratorPrototype,'next')!.value
 function poolMetadataData(value:unknown,key:PropertyKey):PropertyDescriptor|undefined {
  if(!value||(typeof value!=='object'&&typeof value!=='function')||poolMetadataIsProxy(value))return
  const slot=poolMetadataDescriptor(value,key);return slot&&poolMetadataOwn(slot,'value')?slot:undefined
@@ -127,16 +129,9 @@ function poolMetadataParserCurrent():boolean {
  if(poolMetadataData(poolMetadataGlobal,'Object')?.value!==poolMetadataObject||poolMetadataData(poolMetadataGlobal,'Reflect')?.value!==poolMetadataReflect||poolMetadataData(poolMetadataGlobal,'Number')?.value!==poolMetadataNumber||
   poolMetadataData(poolMetadataUtil,'types')?.value!==poolMetadataTypes||poolMetadataData(poolMetadataTypes,'isProxy')?.value!==poolMetadataIsProxy)return false
  if(Object!==poolMetadataObject||Reflect!==poolMetadataReflect||Number!==poolMetadataNumber||types!==poolMetadataTypes)return false
- const objectSlots=[['prototype',poolMetadataObjectPrototype],['getPrototypeOf',poolMetadataPrototype],['getOwnPropertyDescriptor',poolMetadataDescriptor],['create',poolMetadataCreate],['hasOwn',poolMetadataOwn],['freeze',poolMetadataFreeze]] as const
+ const objectSlots=[['prototype',poolMetadataObjectPrototype],['getPrototypeOf',poolMetadataPrototype],['getOwnPropertyDescriptor',poolMetadataDescriptor],['hasOwn',poolMetadataOwn]] as const
  for(let index=0;index<objectSlots.length;index++){const slot=objectSlots[index]!;if(poolMetadataData(poolMetadataObject,slot[0])?.value!==slot[1])return false}
- if(poolMetadataData(poolMetadataReflect,'ownKeys')?.value!==poolMetadataKeys||poolMetadataData(poolMetadataNumber,'isSafeInteger')?.value!==poolMetadataSafeInteger||poolMetadataPrototype(poolMetadataObjectPrototype)!==null)return false
- if(poolMetadataPrototype(poolMetadataArrayPrototype)!==poolMetadataObjectPrototype||poolMetadataData(poolMetadataArrayPrototype,'includes')?.value!==poolMetadataIncludes||poolMetadataData(poolMetadataArrayPrototype,'some')?.value!==poolMetadataSome||
-  poolMetadataData(poolMetadataArrayPrototype,poolMetadataIterator)?.value!==poolMetadataArrayIterator||poolMetadataData(poolMetadataArrayIteratorPrototype,'next')?.value!==poolMetadataArrayNext||
-  poolMetadataPrototype(poolMetadataArrayIteratorPrototype)!==poolMetadataArrayIteratorParent||poolMetadataPrototype(poolMetadataArrayIteratorParent)!==poolMetadataArrayIteratorGrandparent)return false
- const iteratorReturn=poolMetadataMember(poolMetadataArrayIteratorPrototype,'return');return !!iteratorReturn&&iteratorReturn.value===undefined
-}
-function poolMetadataBigIntCurrent():boolean {
- return poolMetadataData(poolMetadataGlobal,'BigInt')?.value===poolMetadataBigInt&&BigInt===poolMetadataBigInt&&poolMetadataData(poolMetadataBigInt,'asIntN')?.value===poolMetadataAsIntN
+ return poolMetadataData(poolMetadataReflect,'ownKeys')?.value===poolMetadataKeys&&poolMetadataData(poolMetadataNumber,'isSafeInteger')?.value===poolMetadataSafeInteger&&poolMetadataPrototype(poolMetadataObjectPrototype)===null
 }
 let poolMetadataValidHandle:((pool:unknown,method:unknown,input:unknown)=>boolean)|undefined
 
@@ -164,16 +159,16 @@ export class OriginalObjectPool {
   }
   #slot(value: OriginalObjectHandle): number | null {
     if (isNull(value) || (value.low & 7) !== 2) return null
-    const slot = nativeSlot(value)
-    return slot >= 0n && slot < BigInt(this.#maximum) ? Number(slot) : null
+    const slot = nativeSlot(value.low, value.high)
+    return slot >= 0 && slot < this.#maximum ? slot : null
   }
   /** Modern bounded extraction: NULL, unmarked and negative/oversized slots fault. */
   slotOf(input: OriginalObjectHandle): number {
-    const slot = this.#slot(captureHandle(input))
+    const slot = this.#slot(readHandle(input))
     return slot === null ? fail('handle slot outside admitted domain') : slot
   }
   isValidHandle(input: OriginalObjectHandle): boolean {
-    const value = captureHandle(input)
+    const value = readHandle(input)
     if (isNull(value)) return true // Native 004E5470; caches independently reject NULL.
     const slot = this.#slot(value)
     if (slot === null || slot >= this.#headers.length) return false
@@ -278,19 +273,18 @@ export class OriginalObjectPool {
         const keys=poolMetadataKeys(input);if(keys.length!==2||!((keys[0]==='low'&&keys[1]==='high')||(keys[0]==='high'&&keys[1]==='low')))return false
         const low=poolMetadataData(input,'low')?.value,high=poolMetadataData(input,'high')?.value
         if(typeof low!=='number'||!poolMetadataSafeInteger(low)||low<0||low>0xffffffff||typeof high!=='number'||!poolMetadataSafeInteger(high)||high<0||high>0xffffffff)return false
-        // These branches never consume a backing header or BigInt operation.
+        // These branches never consume a backing header.
         if(low===0&&high===0||(low&7)!==2)return true
-        if(!poolMetadataBigIntCurrent())return false
         const maximum=pool.#maximum
         if(typeof maximum!=='number'||!poolMetadataSafeInteger(maximum)||maximum<1||maximum>0x200000)return false
-        const slot=poolMetadataAsIntN(64,poolMetadataBigInt(high)<<32n|poolMetadataBigInt(low))>>29n
-        if(slot<0n||slot>=poolMetadataBigInt(maximum))return true
+        const slot=nativeSlot(low,high)
+        if(slot<0||slot>=maximum)return true
         const headers=pool.#headers
         if(poolMetadataIsProxy(headers)||!poolMetadataIsArray(headers))return false
         const length=poolMetadataData(headers,'length')?.value
         if(typeof length!=='number'||!poolMetadataSafeInteger(length)||length<0||length>0xffffffff)return false
-        const selected=poolMetadataNumber(slot);if(selected>=length)return true
-        const header=poolMetadataData(headers,poolMetadataString(selected))?.value
+        if(slot>=length)return true
+        const header=poolMetadataData(headers,poolMetadataString(slot))?.value
         return typeof header==='number'&&poolMetadataSafeInteger(header)&&header>=0&&header<=0xffffffff
       }catch{return false}
     }
