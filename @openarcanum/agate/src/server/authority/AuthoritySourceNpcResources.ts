@@ -13,7 +13,6 @@ import type OriginalCalendar from './OriginalCalendar'
 import type {OriginalGroundSources} from './OriginalGroundSources'
 import InventoryOwnership from './InventoryOwnership'
 import {readOriginalSourceActorState} from './OriginalSpellActorState'
-import {readSourceDefenderArmor,withAuthoritySourceDefenderInputs} from './AuthoritySourceDefenderInputs'
 import {runOriginalTakingDamageHook} from './OriginalTakingDamage'
 import {assertOriginalNpcEquipmentContent,type OriginalNpcEquipmentContent} from './OriginalNpcEquipmentContent'
 import {bindAuthorityResourceOriginalNpcFatigueCoordinator,readAuthorityResourceActor,readAuthorityResourceOriginalNpcFatigueState,
@@ -121,7 +120,10 @@ export default class AuthoritySourceNpcResources {
     if(source)return false
     check(false,'body impact on a follower requires its party owner')
    }
-   const armor=hasWornArmor?withAuthoritySourceDefenderInputs(o.world,o.server,o.actor,draft,readSourceDefenderArmor):[]
+   // Defender inputs reach inventory through the NPC lifecycle. Resolve them
+   // at the armor read so inventory can load resource owners independently.
+   const defender=hasWornArmor?require('./AuthoritySourceDefenderInputs') as typeof import('./AuthoritySourceDefenderInputs'):null
+   const armor=defender?defender.withAuthoritySourceDefenderInputs(o.world,o.server,o.actor,draft,defender.readSourceDefenderArmor):[]
    const terms=readAuthorityResourceSourceNpcResistanceSource(o.resources,o.actor,0,draft)
    const resistance=effectiveOriginalDamageResistance({resistanceType:0,base:terms.base,armor:armor.map(item=>item.resistance),effects:terms.effects})
    const [health,,,,fatigue]=applyOriginalDamageResistance(input,[resistance,0,0,0,resistance])
