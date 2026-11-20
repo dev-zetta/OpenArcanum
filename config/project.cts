@@ -1,6 +1,7 @@
 'use strict'
 
 const path = require('node:path') as typeof import('node:path')
+const {existsSync} = require('node:fs') as typeof import('node:fs')
 const projectRoot = path.resolve(__dirname, '..')
 const configured = require('../config.json') as import('../ember-electron/desktop-contracts.cjs').ProjectConfig
 
@@ -34,14 +35,16 @@ module.exports = function projectConfig() {
       scriptsPath: path.resolve(projectRoot, configured.scriptsPath)
     })
   }
-  const developmentMap = process.env.OPENARCANUM_DEVELOPMENT_MAP || configured.developmentMap
+  const dataPath = path.resolve(projectRoot, process.env.OPENARCANUM_DATA_PATH || configured.dataPath)
+  const alphaWorld = existsSync(path.join(dataPath,'alpha-world-manifest.json'))
+  const developmentMap = process.env.OPENARCANUM_DEVELOPMENT_MAP || (alphaWorld ? 'Arcanum1-024-fixed' : configured.developmentMap)
   if (developmentMap && (developmentMap.length > 255 || /[/\\\x00-\x1f\x7f]/.test(developmentMap) ||
       developmentMap.trim() !== developmentMap || developmentMap === '.' || developmentMap === '..')) throw new Error('Invalid development map name')
   return Object.assign({}, configured, {
     developmentMap,
-    dataPath: path.resolve(projectRoot, process.env.OPENARCANUM_DATA_PATH || configured.dataPath),
+    dataPath,
     scriptManifestPath: path.resolve(projectRoot, process.env.OPENARCANUM_SCRIPT_MANIFEST ||
-      configured.scriptManifestPath || 'local-data/scripts/arcanum/dist/manifest.json'),
+      (alphaWorld ? path.join(dataPath,'scripts/alpha/manifest.json') : configured.scriptManifestPath || 'local-data/scripts/arcanum/dist/manifest.json')),
     scriptsPath: path.resolve(projectRoot, configured.scriptsPath)
   })
 }

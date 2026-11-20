@@ -467,6 +467,9 @@ export default class Scene {
    * @returns {Promise<void>}
    */
   async loadAssets() {
+    // The regional converter supplies individually addressed ground atlases.
+    // Older map packages preload their aggregate Tile sheet here.
+    if (this.client.options.regionalGroundAtlases === true) return
     //this.setCameraShader('gamma')
     //this.setCameraShader(ShaderTest2)
 

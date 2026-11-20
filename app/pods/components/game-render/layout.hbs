@@ -15,13 +15,17 @@
         <p>Explore the camp and expedition. Walk onto an exit tile or choose an exit below to travel there. Your character, gear, quests and changes to each place persist. Checkpoints restore the whole expedition. All artwork and data are included.</p>
       {{else if this.creationWorkshop}}<p>Create an original race and gender combination, choose a portrait and allocate five Character Points. Continue with that character into the camp and expedition, retaining your identity, equipment, quests and world changes in checkpoints. All artwork and data are included.</p>
     {{else}}<p>An original, bundled test room for movement, containers, keys, ground items and a guide with a small quest. Talk to the guide, accept the request and show the carried pebble. Try the armory to equip items and draw or stow your weapons. Use the Pile builder to make an empty pile; load an earlier checkpoint to rewind its creation. All artwork and data are included.</p>{{/if}}
+    {{else if this.dataStatus.alphaWorld}}
+      <p>Explore the Shrouded Hills alpha and the Panarii Temple interior using your locally imported game files.</p>
     {{else}}
       <p>The engine and game interface are under active development. {{#if this.dataStatus.mapId}}The configured map, {{this.dataStatus.mapId}}, can be tested locally.{{else}}Converted maps can be tested locally.{{/if}} A playable campaign is not yet available.</p>
     {{/if}}
     <p>{{this.dataStatus.message}}</p>
     {{#unless this.dataStatus.ownedModule}}
       <p>Local data directory: <code>{{this.dataStatus.dataPath}}</code></p>
-      <p>Provide your own converted Arcanum data, including GUI scripts, image metadata and compatible ZIP archives. Maps may also use complete loose files. The conversion pipeline is incomplete; copying the original DAT archives here is insufficient.</p>
+      {{#unless this.dataStatus.alphaWorld}}
+        <p>Provide your own converted Arcanum data, including GUI scripts, image metadata and compatible ZIP archives. Maps may also use complete loose files. The conversion pipeline is incomplete; copying the original DAT archives here is insufficient.</p>
+      {{/unless}}
     {{/unless}}
     <button type="button" class="btn btn-secondary" {{on "click" this.refreshDataStatus}}>{{if this.dataStatus.ownedModule "Check workshop files" "Check data again"}}</button>
     {{#if this.dataStatus.ready}}

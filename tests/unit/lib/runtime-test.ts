@@ -75,6 +75,35 @@ module('Unit | local data readiness', function() {
     assert.false(getDataStatus(fixture.configuration, fixture.requireNode).ready, 'currency prototype is required by the manifest')
   })
 
+  test('the alpha starts from loose data and the two declared map regions', function(assert) {
+    const mapId = 'Arcanum1-024-fixed', templeId = 'Shrouded Hills-Panarii Temple Lev 1'
+    const dataPath = '/alpha'
+    const required = ['16086.json','Prototypes/Pc/16086.json','Gfx/2D','rules/Travel.json','rules/OriginalGroundSources.json',
+      'rules/ScriptBindings.json','rules/ScriptModule.json','scripts/alpha/manifest.json']
+    const map = JSON.stringify({width:1,height:1,startLocation:[1,1]})
+    const files = new Map(Object.entries({
+      '/alpha/alpha-world-manifest.json':JSON.stringify({format:'openarcanum-alpha-world',version:1,
+        sourceProfile:'shrouded-hills-reference-1074-v1',files:[{path:'16086.json'}]}),
+      [`/alpha/${mapId}/Map.json`]:map,[`/alpha/${templeId}/Map.json`]:map,
+      [`/alpha/${mapId}/Sector/0/0/Sector.json`]:'{}',[`/alpha/${templeId}/Sector/0/0/Sector.json`]:'{}',
+    }))
+    const requireNode = fixtureRequire(name=>name==='node:path'?{join:(...parts:string[])=>parts.join('/')} : {
+      existsSync:(name:string)=>files.has(name)||required.some(part=>name===`/alpha/${part}`),
+      statSync:(name:string)=>({isFile:()=>files.has(name),size:files.get(name)?.length}),
+      readFileSync:(name:string)=>files.get(name),
+      readdirSync(){throw new Error('A loose alpha must not enumerate legacy archives')},
+    })
+    const status = getDataStatus({dataPath},requireNode)
+    assert.true(status.ready)
+    assert.true(status.alphaWorld)
+    assert.strictEqual(status.mapId,mapId)
+    assert.false(getDataStatus({dataPath,developmentMap:templeId},requireNode).ready)
+    files.delete(`/alpha/${templeId}/Sector/0/0/Sector.json`)
+    const missing = getDataStatus({dataPath},requireNode)
+    assert.false(missing.ready)
+    assert.true(missing.message.includes(`${templeId}/Sector/0/0/Sector.json`))
+  })
+
   test('bundled workshop readiness uses owned manifest assets without retail GUI or game data', function(assert) {
     const fixture = workshopFixture()
     const status = getDataStatus(fixture.configuration, fixture.requireNode)

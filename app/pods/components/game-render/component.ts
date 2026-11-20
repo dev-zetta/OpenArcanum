@@ -582,10 +582,12 @@ class GameRender extends Component {
       const runtime = getAGate()
       if (!runtime) throw new Error('The desktop game runtime is unavailable')
       const ownedModule = this.dataStatus.ownedModule === true
-      const widgets = ownedModule ? [] : await this.store.query('gui-widget', { filter: { type: 'window' } })
+      const alphaWorld = this.dataStatus.alphaWorld === true
+      const authoredGui = !ownedModule && !alphaWorld
+      const widgets = authoredGui ? await this.store.query('gui-widget', { filter: { type: 'window' } }) : []
       const canvas = this.element?.querySelector('canvas')
       if (!canvas) throw new Error('The game canvas is unavailable')
-      if (!ownedModule) await loadGuiStylesheet(runtime.getAppUrl('gui/gui-images.css'))
+      if (authoredGui) await loadGuiStylesheet(runtime.getAppUrl('gui/gui-images.css'))
       if (startupAbort.signal.aborted || this.isDestroying || this.isDestroyed) return
       if (!desktop?.startLocalServer) throw new Error('The desktop local server bridge is unavailable')
       const authoritySession = await desktop.startLocalServer(requestId)
@@ -596,7 +598,9 @@ class GameRender extends Component {
       this.gameEngine = runtime.createEngine()
       this.client = await this.gameEngine.createClient(canvas, {
         standaloneMode: true,
-        ...(ownedModule ? { moduleId: this.potionExpedition ? 'potion-expedition' : this.dataStatus.moduleId === 'perception-workshop' ? 'perception-workshop' : this.dataStatus.moduleId === 'combat-workshop' ? 'combat-workshop' : this.dataStatus.moduleId === 'travel-workshop' ? 'travel-workshop' : this.dataStatus.moduleId === 'creation-workshop' ? 'creation-workshop' : 'inventory-workshop', authoredGui: false } : {}),
+        ...(!authoredGui ? { authoredGui:false as const } : {}),
+        ...(alphaWorld ? { regionalGroundAtlases:true as const } : {}),
+        ...(ownedModule ? { moduleId: this.potionExpedition ? 'potion-expedition' : this.dataStatus.moduleId === 'perception-workshop' ? 'perception-workshop' : this.dataStatus.moduleId === 'combat-workshop' ? 'combat-workshop' : this.dataStatus.moduleId === 'travel-workshop' ? 'travel-workshop' : this.dataStatus.moduleId === 'creation-workshop' ? 'creation-workshop' : 'inventory-workshop' } : {}),
         mapId: this.dataStatus.mapId,
         authoritySession,
         scriptManifestPath: desktop.config.scriptManifestPath,

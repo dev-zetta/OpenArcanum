@@ -2,7 +2,7 @@ import type { SerializeResult } from '../../shared/serialize/Serializable'
 import type Entity from '../../shared/entity/Entity'
 import type Location from '../../shared/Location'
 import type { SyncOptions, LegacyInput, SyncEvent } from '../synchronize/LegacySyncTypes'
-export interface ClientOptions extends Record<string, unknown> { delayInputCount?: number; syncOptions?: SyncOptions; matchmaker?: string; serverURL?: string | null; scheduler?: string; stepPeriod?: number; authoredGui?: boolean; authoritySession?: import('../ClientTypes').AuthoritySession }
+export interface ClientOptions extends Record<string, unknown> { delayInputCount?: number; syncOptions?: SyncOptions; matchmaker?: string; serverURL?: string | null; scheduler?: string; stepPeriod?: number; authoredGui?: boolean; regionalGroundAtlases?: boolean; authoritySession?: import('../ClientTypes').AuthoritySession }
 interface ResolvedOptions extends ClientOptions { stepPeriod: number }
 interface InputMessage { command: string; data: LegacyInput & { action: string; payload: unknown } }
 interface LegacyEngineHooks { ignoreInputs?: boolean; playerId: string; step(state: StepState | number): void }

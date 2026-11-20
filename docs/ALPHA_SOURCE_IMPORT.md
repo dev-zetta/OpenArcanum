@@ -148,6 +148,19 @@ the hashes of all 17 served WAVs, town music and village ambience at hour
 Reloading the temple checkpoint selected silence again. Observers received
 no sound selection.
 
-Remaining route interactions and the clean desktop run remain part of the
-import gate. Keep the staged and generated files local.
+## Start the desktop client
+
+```sh
+npm run build:desktop
+npm run build:ui
+OPENARCANUM_DATA_PATH=local-tmp/scratch/shrouded-hills-world npm run start:built
+```
+
+Choose **Start local map**. The app uses the imported town as its entry map,
+loads the compiled script manifest from the candidate, and uses the built-in
+game panels with the converted regional terrain atlases. A Linux Electron
+smoke reached the town with the player sprite and both audio loops running
+after a keyboard gesture. The test muted physical output.
+
+Keep the staged and generated files local.
 [First alpha milestones](FIRST_ALPHA.md)

@@ -44,6 +44,7 @@ export interface DataStatus {
   mapId?: string
   moduleId?: string
   ownedModule?: boolean
+  alphaWorld?: true
 }
 
 export interface DataFileSystem {
@@ -215,6 +216,7 @@ export interface GameEngine {
     standaloneMode: true
     moduleId?: 'inventory-workshop' | 'perception-workshop' | 'combat-workshop' | 'travel-workshop' | 'creation-workshop' | 'potion-expedition'
     authoredGui?: false
+    regionalGroundAtlases?: true
     mapId?: string
     authoritySession: LocalAuthoritySession
     scriptManifestPath?: string

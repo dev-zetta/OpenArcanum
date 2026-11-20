@@ -41,6 +41,7 @@ export function getDataStatus(configuration: RuntimeConfig = getRuntimeConfig(),
   const path = requireNode('node:path')
   if (moduleId === 'potion-expedition') return getPotionExpeditionStatus(configuration, fs, path)
   if (ownedModule) return getWorkshopStatus(configuration, fs, path)
+  if (fs.existsSync(path.join(dataPath, 'alpha-world-manifest.json'))) return getAlphaWorldStatus(configuration, dataPath, fs, path)
   const scriptsPath = configuration.scriptsPath || path.join(dataPath, 'scripts')
   const mapId = configuration.developmentMap || 'Bates Mansion Lev 2'
   const required = ['gui/gui-images.css', 'gui/gui-images.json', '16086.json']
@@ -62,6 +63,30 @@ export function getDataStatus(configuration: RuntimeConfig = getRuntimeConfig(),
       ? `Converted data is missing: ${missing.join(', ')}.`
       : 'Converted files for the local map checkpoint were found. Their contents and campaign compatibility have not been validated.'
   }
+}
+
+function getAlphaWorldStatus(configuration:RuntimeConfig, dataPath:string, fs:DataFileSystem, path:DataPaths): DataStatus {
+  const mapId = 'Arcanum1-024-fixed', templeId = 'Shrouded Hills-Panarii Temple Lev 1'
+  const invalid:DataStatus = {ready:false,dataPath,mapId,alphaWorld:true,message:'The local Shrouded Hills alpha manifest is invalid.'}
+  try {
+    const file = path.join(dataPath,'alpha-world-manifest.json'), stat = fs.statSync(file)
+    const size = stat.size
+    if (!stat.isFile?.() || typeof size !== 'number' || !Number.isSafeInteger(size) || size<1 || size>16*1024*1024) return invalid
+    const text = fs.readFileSync(file,'utf8')
+    if (text.length > size) return invalid
+    const manifest:unknown = JSON.parse(text)
+    if (!isRecord(manifest) || manifest.format!=='openarcanum-alpha-world' || manifest.version!==1 ||
+        manifest.sourceProfile!=='shrouded-hills-reference-1074-v1' || !Array.isArray(manifest.files) || !manifest.files.length) return invalid
+  } catch { return invalid }
+  if (configuration.developmentMap && configuration.developmentMap!==mapId) {
+    return {...invalid,message:'The Shrouded Hills alpha must start in its declared town map.'}
+  }
+  const required = ['16086.json','Prototypes/Pc/16086.json','Gfx/2D','rules/Travel.json','rules/OriginalGroundSources.json',
+    'rules/ScriptBindings.json','rules/ScriptModule.json','scripts/alpha/manifest.json']
+  const missing = required.filter(name=>!fs.existsSync(path.join(dataPath,name)))
+  missing.push(...missingLooseMapFiles(dataPath,mapId,fs,path),...missingLooseMapFiles(dataPath,templeId,fs,path))
+  return {ready:missing.length===0,dataPath,mapId,alphaWorld:true,message:missing.length
+    ? `The Shrouded Hills alpha is missing ${missing.join(', ')}.` : 'Shrouded Hills alpha data is ready to start.'}
 }
 
 /** AssetLoader supports the same loose map namespace as its ZIP entries.
