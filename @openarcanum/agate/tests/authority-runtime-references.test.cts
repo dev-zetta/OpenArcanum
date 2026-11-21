@@ -798,6 +798,27 @@ test('genuine SEC pass TEMP_ID initializes null static current IDs once and pres
   f.history.dispose();assert.throws(()=>f.references.snapshot(),/history|disposed|unminted/)
 })
 
+test('retained allocation audits follow a lazy current ID and recheck its live pool slot', async t => {
+  const f = await sourceHistoryFixture(); t.after(() => f.close())
+  const actor = f.entities.find((entity: any) => entity.base.type === 'Scenery'), handle = f.references.handleFor(actor)
+  const revision = f.references.allocationRevision()
+  assert.equal(Buffer.from(f.references.objectState(handle).currentObjectId, 'hex').readInt16LE(), 0)
+  f.references.assertCurrentAllocationPopulation()
+  assert.equal(Buffer.from(f.references.currentObjectId(handle)).readInt16LE(), 3)
+  assert.equal(f.references.allocationRevision() === revision, true)
+  f.references.assertCurrentAllocationPopulation()
+  const original = api.OriginalObjectPool.prototype.isValidHandle
+  let calls = 0
+  api.OriginalObjectPool.prototype.isValidHandle = function(value: any) {
+    if (sameHandle(value, handle)) {calls++; return false}
+    return Reflect.apply(original, this, [value])
+  }
+  try { assert.throws(() => f.references.assertCurrentAllocationPopulation(), /active current ID is missing its exact cache mapping/) }
+  finally { api.OriginalObjectPool.prototype.isValidHandle = original }
+  assert.equal(calls, 1)
+  f.references.assertCurrentAllocationPopulation()
+})
+
 test('a warmed allocation row still requires live original Source history', async t => {
   const f = await sourceHistoryFixture(); t.after(() => f.close())
   const scenery = f.entities.find((entity: any) => entity.base.type === 'Scenery')

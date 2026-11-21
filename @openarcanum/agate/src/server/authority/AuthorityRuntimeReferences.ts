@@ -86,7 +86,10 @@ function savedReferenceBytes(input:unknown):Buffer {
   return Buffer.from(Buffer.from(buffer,arrayOffset.call(input) as number,40))
 }
 function cacheKey(raw:string):string {
-  const bytes=Buffer.from(raw,'hex'),tag=bytes.readInt16LE()
+  return cacheKeyFromBytes(Buffer.from(raw,'hex'))
+}
+function cacheKeyFromBytes(bytes:Buffer):string {
+  const tag=bytes.readInt16LE()
   return `${tag}:${tag===1?bytes.subarray(8,12).toString('hex'):tag===2||tag===3?bytes.subarray(8).toString('hex'):''}`
 }
 function modernId(world: string, row: Pick<AuthorityRuntimeReferenceRow,'key'|'originKind'|'originKey'|'incarnation'>): string {
@@ -368,6 +371,7 @@ interface Binding {
   readonly structure: AuthorityFixedAllocationStructure | null
 }
 interface Entry {readonly row: AuthorityRuntimeReferenceRow; readonly binding: Binding | null; current: AuthorityRuntimeCurrentObjectState}
+interface CacheIdentity {readonly raw: string; readonly key: string | null; readonly prototype: boolean}
 interface State {
   readonly pool: OriginalObjectPool; readonly entries: ReadonlyMap<string, Entry>
   readonly handles: ReadonlyMap<string, Entry>; readonly actors:ReadonlyMap<Entity,Entry>; cache: OriginalPermanentIdCache
@@ -678,6 +682,7 @@ export default class AuthorityRuntimeReferences {
   #retired = new WeakSet<object>()
   #poolNext = new WeakMap<OriginalObjectPool,number>()
   #allocationTokens = new WeakMap<State, object>()
+  readonly #cacheIdentities = new WeakMap<AuthorityRuntimeCurrentObjectState, CacheIdentity>()
   #routeNativePrefix:RouteNativePrefixSelection|null=null
   #allocationRowProjections = new WeakMap<Entry, {readonly row: AuthorityRuntimeReferenceRow; readonly current: AuthorityRuntimeCurrentObjectState; readonly value: AuthorityRuntimeReferenceCandidateRow}>()
   #populationReviews = new WeakMap<AuthorityRuntimeReferencePopulationReview,PopulationReview>()
@@ -1526,13 +1531,23 @@ export default class AuthorityRuntimeReferences {
     const source=this.#live().sourceRows!,x=reviewOriginalRuntimeInitialRow(source,a.row.sourceRowKey),y=reviewOriginalRuntimeInitialRow(source,b.row.sourceRowKey)
     return x.kind==='prototype'&&y.kind==='prototype'&&x.prototypeId===y.prototypeId&&x.sourceSha256===y.sourceSha256
   }
-  #assertCacheCoverage(state:State):void {
+  #assertCacheCoverage(state:State, reuseIdentities = false):void {
+    // Identity parsing is pure. Cache targets and pool generations stay live.
+    const identities = reuseIdentities ? this.#cacheIdentities : undefined
     for(const entry of state.entries.values())if(entry.row.active){
-      const id=decodeOriginalObjectId(Buffer.from(entry.current.currentObjectId,'hex'))
-      if(id.kind!=='guid'&&id.kind!=='position'&&id.kind!=='prototype')continue
-      const cached=state.cacheEntries.get(cacheKey(entry.current.currentObjectId)),target=cached&&state.handles.get(handleKey(cached.handle))
-      check(cached&&target&&target.row.active&&state.pool.isValidHandle(cached.handle)&&
-        (handleKey(cached.handle)===handleKey(entry.row.handle)||id.kind==='prototype'&&this.#samePrototype(entry,target)),
+      const current = entry.current, raw = current.currentObjectId
+      let identity = identities?.get(current)
+      if (!identity || identity.raw !== raw) {
+        const bytes = Buffer.from(raw, 'hex'), {kind} = decodeOriginalObjectId(bytes)
+        identity = {raw, key: kind === 'guid' || kind === 'position' || kind === 'prototype' ? cacheKeyFromBytes(bytes) : null,
+          prototype: kind === 'prototype'}
+        identities?.set(current, identity)
+      }
+      if (identity.key === null) continue
+      const cached = state.cacheEntries.get(identity.key)?.handle,
+        target = cached && state.handles.get(handleKey(cached)), expected = entry.row.handle
+      check(cached&&target&&target.row.active&&state.pool.isValidHandle(cached)&&
+        (cached.low===expected.low&&cached.high===expected.high||identity.prototype&&this.#samePrototype(entry,target)),
         'active current ID is missing its exact cache mapping')
     }
   }
@@ -1793,12 +1808,12 @@ export default class AuthorityRuntimeReferences {
     this.#allocationRowProjections.set(entry,{row:entry.row,current:entry.current,value})
     return value
   }
-  #reviewCurrentPopulation(): State {
-    const state=this.#current(); this.#members(state.universe,state.registry);this.#assertCacheCoverage(state); return state
+  #reviewCurrentPopulation(reuseIdentities = false): State {
+    const state=this.#current(); this.#members(state.universe,state.registry);this.#assertCacheCoverage(state,reuseIdentities); return state
   }
   /** Complete fresh membership, lineage and current-cache review, without a
    * detached snapshot projection. No approval is retained between calls. */
-  assertCurrentAllocationPopulation(): void {this.#reviewCurrentPopulation()}
+  assertCurrentAllocationPopulation(): void {this.#reviewCurrentPopulation(!this.#joinedFrame)}
 
   #markPlanningRewind(candidate:Candidate,phase:ReferencePlanningRewind['phase']):void {
     const rows=candidate.planningRewinds;if(!rows)return

@@ -188,6 +188,31 @@ Use `loaded-move-audit-final.cjs` with the same paced world and replay command
 and a fresh receipt under
 `local-data/test-results/2026-11-21-alpha-movement-audit/`.
 
+### Current-ID cache verification during apply
+
+The retained-allocation audit reuses the decoded identity for an exact
+current ObjectID. Each apply still checks the installed roster, current
+cache mapping, active target and live pool slot. The regression warms a
+static object's null ID, initializes its positional ID under the same
+allocation table and verifies that the audit rejects a later invalid slot.
+About 1.7 of 8.4 sampled seconds in baseline movement apply were in the
+current-ID cache coverage check.
+
+| Unprofiled paced round trip | Tile commit median | Authority tick p95 |
+| --- | ---: | ---: |
+| Fresh baseline at `9a63b3f` | 294 ms | 312 ms |
+| Reused ID decoding, run 1 | 273 ms | 289 ms |
+| Reused ID decoding, run 2 | 283 ms | 299 ms |
+
+Both runs matched all 65 crossings, the scripted landing positions and the
+audio transitions. Median tile-commit work fell by 4–7%. The production
+build used both entrances and restored the temple checkpoint and audio on
+a fresh server. The 50 ms tick target remains open.
+
+Use `current-id-cache-audit.cjs` with the same paced world and replay command
+and a fresh receipt under
+`local-data/test-results/2026-11-21-alpha-movement-validation/`.
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback
