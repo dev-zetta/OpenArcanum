@@ -1336,6 +1336,22 @@ test('fresh population recipes repeat ordered registry review and intrinsic tail
 })
 
 
+test('installed allocation handle lookup still parses copied and mutable caller handles', async t => {
+  const f = await fixture(['Pc']); t.after(() => f.close())
+  const handle = f.references.handleFor(f.player), copy = {...handle}
+  const row = f.references.allocationRow(handle)
+  assert.equal(row?.actor === f.player, true)
+  assert.equal(f.references.allocationRow(copy) === row, true)
+  copy.low = (copy.low ^ 8) >>> 0
+  assert.equal(f.references.allocationRow(copy), null)
+  copy.low = handle.low
+  let reads = 0
+  const accessor = Object.freeze({get low() {reads++; return handle.low}, high: handle.high})
+  assert.throws(() => f.references.allocationRow(accessor), /missing own data/)
+  assert.equal(reads, 0)
+  assert.equal(f.references.allocationRow(copy) === row, true)
+})
+
 test('allocationRow projection memo still reviews dynamic names membership and pool validity before reuse',async t=>{
   const f=await fixture(['Pc','Scenery'],'d'.repeat(32),true,true,true);t.after(()=>f.close())
   const actor=f.byType('Scenery'),h=f.references.handleFor(actor),first=f.references.allocationRow(h),before=JSON.stringify(first.row)

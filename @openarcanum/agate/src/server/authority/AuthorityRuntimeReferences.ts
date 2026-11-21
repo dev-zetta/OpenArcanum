@@ -57,6 +57,9 @@ const sint = (v: unknown): v is number => typeof v === 'number' && Number.isInte
 const positive = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0
 const nonzero = (h: OriginalObjectHandle) => h.low !== 0 || h.high !== 0
 const handleKey = (h: OriginalObjectHandle) => `${h.low}:${h.high}`
+const allocationHandleFrozen = Object.isFrozen
+const allocationHandleFreeze = Object.freeze
+const allocationHandleDescriptor = Object.getOwnPropertyDescriptor
 function text(v: unknown): string {check(typeof v === 'string' && v.length > 0 && v.length <= 8192 && !/[\x00-\x1f\x7f]/.test(v), 'bounded identity required'); return v}
 function data(v: unknown, keys: readonly string[]): Record<string, unknown> {
   check(v && typeof v === 'object' && !types.isProxy(v) && [Object.prototype,null].includes(Object.getPrototypeOf(v)), 'plain own data required')
@@ -682,6 +685,7 @@ export default class AuthorityRuntimeReferences {
   #retired = new WeakSet<object>()
   #poolNext = new WeakMap<OriginalObjectPool,number>()
   #allocationTokens = new WeakMap<State, object>()
+  readonly #installedHandleKeys = new WeakMap<OriginalObjectHandle, string>()
   readonly #cacheIdentities = new WeakMap<AuthorityRuntimeCurrentObjectState, CacheIdentity>()
   #routeNativePrefix:RouteNativePrefixSelection|null=null
   #allocationRowProjections = new WeakMap<Entry, {readonly row: AuthorityRuntimeReferenceRow; readonly current: AuthorityRuntimeCurrentObjectState; readonly value: AuthorityRuntimeReferenceCandidateRow}>()
@@ -1501,8 +1505,12 @@ export default class AuthorityRuntimeReferences {
     const state: State={pool,entries,handles,actors,cache,cacheEntries:new Map(),cacheOrdered:null,cacheInsertions:Object.freeze([...cacheInsertions]),registry,universe,snapshot:Object.freeze({format:'openarcanum-authority-runtime-references',version:2,
       profile:PROFILE,codec:CODEC,identity:this.identity,namespace:world,nextIncarnation,pool:poolState})}
     for (const entry of entries.values()) {
-      check(pool.isValidHandle(entry.row.handle) && !handles.has(handleKey(entry.row.handle)), 'row handle missing or duplicated')
-      handles.set(handleKey(entry.row.handle),entry)
+      const handle = entry.row.handle
+      check(pool.isValidHandle(handle), 'row handle missing or duplicated')
+      const key = handleKey(handle)
+      check(!handles.has(key), 'row handle missing or duplicated')
+      handles.set(key,entry)
+      if (!types.isProxy(handle) && allocationHandleFrozen(handle)) this.#installedHandleKeys.set(handle, key)
       if(entry.binding){check(!actors.has(entry.binding.entity),'duplicate execution allocation');actors.set(entry.binding.entity,entry)}
     }
     check(cacheInsertions.length<=LIMIT,'cache insertion journal bound exceeded')
@@ -1797,7 +1805,14 @@ export default class AuthorityRuntimeReferences {
     return selected?this.#reviewFixedCurrentAllocation(input,selected):this.#allocationRowBody(input)
   }
   #allocationRowBody(input:OriginalObjectHandle):AuthorityRuntimeReferenceCandidateRow|null {
-    const state=this.#current(),h=handle(input),entry=state.handles.get(handleKey(h))
+    const state = this.#current()
+    // Only handles from an admitted reference table can reuse their words.
+    // The current table, pool generation and binding are still reviewed below.
+    const installedKey = !this.#joinedFrame && !this.#routeNativePrefix ? this.#installedHandleKeys.get(input) : undefined
+    const installed = installedKey === undefined ? undefined : state.handles.get(installedKey)
+    const useInstalled = installed !== undefined && installed.row.handle === input &&
+      allocationHandleDescriptor(Object, 'freeze')?.value === allocationHandleFreeze
+    const h = useInstalled ? input : handle(input), entry = useInstalled ? installed : state.handles.get(handleKey(h))
     if(!nonzero(h)||!entry||!state.pool.isValidHandle(h))return null
     if(entry.binding)this.#checkBinding(entry.binding,true)
     // Memoize immutable projection only, AFTER every live allocation review.

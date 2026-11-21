@@ -213,6 +213,30 @@ Use `current-id-cache-audit.cjs` with the same paced world and replay command
 and a fresh receipt under
 `local-data/test-results/2026-11-21-alpha-movement-validation/`.
 
+### Installed handle lookup
+
+The reference table records lookup keys for its own immutable handles. An
+ordinary allocation read can use that key when the handle is the exact one
+in the current table. Every read checks the live pool slot and actor binding.
+Copied and caller-owned inputs go through normal parsing. The regression
+mutates a copied handle between reads and checks that an accessor-backed
+handle fails without executing the getter.
+
+| Unprofiled paced round trip | Preparation median | Tile commit median | Authority tick p95 |
+| --- | ---: | ---: | ---: |
+| Fresh baseline at `aa6f258` | 85 ms | 279 ms | 297 ms |
+| Reused installed keys, run 1 | 79 ms | 257 ms | 274 ms |
+| Reused installed keys, run 2 | 79 ms | 264 ms | 281 ms |
+
+Both replays matched all 65 crossings, the landing positions and the audio
+transitions. Median tile-commit work fell by 5–8%. The production replay
+used both temple entrances and restored the checkpoint and audio on a
+fresh server. The 50 ms tick target remains open.
+
+Use `installed-handle-keys.cjs` with the same paced world and replay command
+and a fresh receipt under
+`local-data/test-results/2026-11-21-alpha-allocation-word-read/`.
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback
