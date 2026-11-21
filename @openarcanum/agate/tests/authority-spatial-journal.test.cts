@@ -60,9 +60,21 @@ function attachBirths(f: any, spatial: any, after?: (value: any) => void) {
 }
 
 test('explicit equal-pose movement reinserts behind equal keys and rollback restores exact arrays', async t => {
-  const f = await fixture({}, ['Npc']); t.after(() => f.close()); const {order, spatial} = service(f), before = order.snapshot(),
-    mask = (1 << 15) | (1 << 16), old = order.queryLoaded(tile(f), mask, 0).map(key), actor = f.player,
-    pending = spatial.prepareMoves([move(actor, point(actor))])
+  const f = await fixture({}, ['Npc']); t.after(() => f.close())
+  const neighbor = f.modern.find((actor: any) => actor.base.type === 'Npc')
+  let observe = false, neighborReads = 0
+  const {order, spatial} = service(f, {sourceOffset: (actor: any) => {
+    if (observe && actor === neighbor) neighborReads++
+    return null
+  }})
+  const before = order.snapshot(), mask = (1 << 15) | (1 << 16), old = order.queryLoaded(tile(f), mask, 0).map(key), actor = f.player
+  observe = true
+  const pending = spatial.prepareMoves([move(actor, point(actor))])
+  observe = false
+  assert.equal(neighborReads, 1, 'the splice consumes the destination facts from its before-state audit')
+  neighbor.base.offset.set(0, 1)
+  try { assert.throws(() => pending.preflightApply(), /unjournaled screen offset mutation/) }
+  finally { neighbor.base.offset.set(0, 0) }
   pending.preflightApply(); pending.apply()
   assert.deepEqual(order.queryLoaded(tile(f), mask, 0).map(key), [old[1], old[0]])
   pending.preflightRollback(); pending.rollback(); assert.deepEqual(order.snapshot(), before)

@@ -227,6 +227,7 @@ export default class AuthoritySpatialJournal {
             // LOCATION/offset. Inventory is not a new insertion filter here.
             check(row.loaded, 'loaded move is missing its required existing node')
             loaded(target)
+            if (operations.length === 1 && !candidate) return order.prepareLoadedMove({handle: row.handle, tile: target, facts: next})
             order.stage(token, {kind: 'loaded-move', handle: row.handle, tile: target, screenOffset: move.to.offset, facts: next})
             row.pose = target; row.facts = next
           } else {

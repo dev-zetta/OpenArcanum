@@ -1,6 +1,6 @@
 # First alpha scope and release milestones
 
-Status on 2026-11-20. The local authority foundation (M1) is established.
+Status on 2026-11-21. The local authority foundation (M1) is established.
 Reproducible original-game import (M0) and the complete roleplaying slice (M2)
 remain open. The engine can already run substantial parts of the original game
 in selected scenes. A releasable alpha still needs one responsive path from a
@@ -163,6 +163,30 @@ on a fresh server. Tick p95 remains above the 50 ms target.
 
 Use `pool-dwords.cjs` with the same paced world and replay command and a fresh
 receipt under `local-data/test-results/2026-11-20-alpha-handle-read/`.
+
+### Same-sector movement preparation
+
+A single move within one sector captures the destination bucket's ordering
+data during its full before-state audit. The splice uses those detached facts
+and seals the journal in the same operation. Preflight, apply and rollback of
+applied state still audit the live world. Cross-sector, multi-operation and
+allocation-changing journals use their existing preparation path.
+
+| Unprofiled paced round trip | Preparation median | Tile commit median | Authority tick p95 |
+| --- | ---: | ---: | ---: |
+| Fresh baseline at `97960e4` | 163 ms | 367 ms | 386 ms |
+| Single audit, run 1 | 82 ms | 286 ms | 303 ms |
+| Single audit, run 2 | 84 ms | 293 ms | 309 ms |
+
+Both runs matched all 65 tile crossings and both landing positions. Median
+preparation fell by 48–50%, and authority tick p95 fell by 20–22%. The first
+approach took about 37.2 seconds at the 588 ms walking pace. The production
+replay used both temple entrances and restored temple position and audio on
+a fresh server. The 50 ms tick target remains open.
+
+Use `loaded-move-audit-final.cjs` with the same paced world and replay command
+and a fresh receipt under
+`local-data/test-results/2026-11-21-alpha-movement-audit/`.
 
 ### Native dagger combat
 

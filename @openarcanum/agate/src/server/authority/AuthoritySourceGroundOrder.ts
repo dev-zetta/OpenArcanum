@@ -912,7 +912,7 @@ export default class AuthoritySourceGroundOrder {
       (proof.phase==='undone'&&proof.rollbackEpoch===this.#epoch||proof.phase==='discarded'&&proof.appliedEpoch===-1&&this.#epoch===proof.beforeEpoch),'Route Ground rebase requires its actual completed undo or uninstalled discard')
     return this.#epoch
   }
-  #validate(state: State, requireRevision = true): void {
+  #validate(state: State, requireRevision = true, splice?: Map<string, OriginalGroundOrderObject | null>): void {
     const scope = this.#live()
     if (requireRevision) check(this.#referenceRevision(scope,state,scope.references.allocationRevision()), 'runtime allocation table changed without a link journal')
     const registrySize = scope.manager.entities.size
@@ -925,6 +925,13 @@ export default class AuthoritySourceGroundOrder {
       if (entry.loaded) {this.#covered(entry.loaded); check(entry.active && entry.pose && samePose(entry.loaded, entry.pose), 'loaded membership differs from physical pose')}
       if (entry.find) check(entry.active && entry.pose && sectorContains(entry.find, entry.pose), 'Find membership differs from physical sector')
       if (!entry.active) check(entry.pose === null && entry.screenOffset === null && entry.ordering === null && !entry.loaded && !entry.find, 'inactive history cannot retain links or physical execution state')
+      if (splice?.has(entry.key)) {
+        // The physical review just refreshed the executable DTO. Metadata
+        // rows supply their original ordering data directly.
+        const facts = entry.actor ? this.#factDtos.get(entry) : entry.source && Object.freeze({...entry.source, id: entry.key})
+        check(entry.loaded && facts, 'audited splice requires a loaded row with ordering facts')
+        splice.set(entry.key, facts)
+      }
     }
   }
   #poseGuard(state: State): void {
@@ -1291,9 +1298,15 @@ export default class AuthoritySourceGroundOrder {
     candidate.facts.set(entry.key, facts); candidate.offsets.set(entry.key, facts.screenOffset)
     state.entries.set(entry.key, {...entry, screenOffset: facts.screenOffset, ordering: ordering(facts)})
   }
-  #insert(state: State, key: string, tile: SourceGroundTile, offset?: Point, candidate?: Candidate): void {
+  #insert(state: State, key: string, tile: SourceGroundTile, offset?: Point, candidate?: Candidate,
+    splice?: ReadonlyMap<string, OriginalGroundOrderObject | null>): void {
     this.#covered(tile); const entry = state.entries.get(key)!; check(!entry.loaded, 'duplicate loaded link')
-    const bucket = (state.loaded.get(tkey(tile)) ?? []).map(key => this.#prefixFacts(state.entries.get(key)!, candidate, candidate?.offsets.get(key))), facts = this.#prefixFacts(entry, candidate, offset),
+    const bucket = (state.loaded.get(tkey(tile)) ?? []).map(key => {
+      if (!splice) return this.#prefixFacts(state.entries.get(key)!, candidate, candidate?.offsets.get(key))
+      const facts = splice.get(key)
+      check(facts, 'destination link is absent from the live splice audit')
+      return facts
+    }), facts = this.#prefixFacts(entry, candidate, offset),
       inserted = insertOriginalGroundObject(bucket, facts).map(row => row.id)
     state.loaded.set(tkey(tile), Object.freeze(inserted)); state.entries.set(key, {...entry, pose: tile, loaded: tile,
       screenOffset: facts.screenOffset, ordering: ordering(facts)})
@@ -1314,10 +1327,46 @@ export default class AuthoritySourceGroundOrder {
     check(token && typeof token === 'object' && !types.isProxy(token) && !this.#retired.has(token), 'fresh journal token required')
     let candidate = this.#pending.get(token)
     if (!candidate && create) {
-      this.#validate(this.#state); check(this.#pending.size < 64, 'too many link journals')
-      candidate = {before: this.#state, after: copy(this.#state), epoch: this.#epoch, offsets: new Map(), facts: new Map(), events: 0, kind: 'journal', status: 'open', appliedEpoch: -1}; this.#pending.set(token, candidate)
+      this.#validate(this.#state)
+      candidate = this.#openCandidate(token)
     }
     check(candidate && candidate.status === 'open' && candidate.epoch === this.#epoch && candidate.before === this.#state, 'stale or sealed link journal'); return candidate
+  }
+
+  #openCandidate(token: object): Candidate {
+    check(this.#pending.size < 64, 'too many link journals')
+    const candidate: Candidate = {before: this.#state, after: copy(this.#state), epoch: this.#epoch,
+      offsets: new Map(), facts: new Map(), events: 0, kind: 'journal', status: 'open', appliedEpoch: -1}
+    this.#pending.set(token, candidate)
+    return candidate
+  }
+
+  /** Prepare one same-sector splice using detached ordering data from its
+   * full before-state scan. The ordinary participant still validates each
+   * live phase independently. */
+  prepareLoadedMove(input: {readonly handle: OriginalObjectHandle; readonly tile: SourceGroundTile;
+    readonly facts: OriginalGroundOrderObject}): PreparedSourceGroundOrder {
+    const scope = this.#live(), before = this.#state, epoch = this.#epoch, fields = data(input, ['handle', 'tile', 'facts']),
+      entry = this.#known(before, fields.handle), tile = this.#tile(fields.tile), facts = this.#detachedFacts(entry, fields.facts)
+    check(entry.active && entry.actor && entry.loaded && sectorContains(sectorAt(entry.loaded), tile), 'single loaded move requires the same covered sector')
+    this.#covered(tile)
+    const splice = new Map<string, OriginalGroundOrderObject | null>()
+    for (const key of before.loaded.get(tkey(tile)) ?? []) if (key !== entry.key) splice.set(key, null)
+    this.#validate(before, true, splice)
+    const revision = scope.references.allocationRevision()
+    check(scope === this.#live() && before === this.#state && epoch === this.#epoch && this.#referenceRevision(scope, before, revision),
+      'loaded move audit was superseded')
+    const token = {}, candidate = this.#openCandidate(token)
+    try {
+      candidate.events = 1
+      this.#acceptFacts(candidate.after, entry, facts, candidate)
+      this.#unlink(candidate.after, entry.key, 'loaded')
+      this.#insert(candidate.after, entry.key, tile, undefined, candidate, splice)
+      return this.#sealCandidate(token, candidate)
+    } catch (error) {
+      this.discard(token)
+      throw error
+    }
   }
 
   /** Bind one genuine final allocation universe before translating the ordered
@@ -1471,23 +1520,28 @@ export default class AuthoritySourceGroundOrder {
   prepare(token: object): PreparedSourceGroundOrder {
     try {
       const candidate = this.#candidate(token, true); this.#validate(candidate.before)
-      if (candidate.allocations) {
-        const scope = this.#scope!
-        assertAuthorityRuntimeReferenceCandidate(candidate.allocations, scope.references, scope.manager, candidate.registry!, 'before')
-        this.#matchMembers(candidate.after, candidate.members!)
-      }
-      for (const entry of candidate.after.entries.values()) {
-        // The fresh before-state review already checked these links when there
-        // was no intervening review of a bound allocation candidate.
-        if (!candidate.allocations && candidate.before.entries.get(entry.key) === entry) continue
-        if (entry.loaded) {this.#covered(entry.loaded); check(entry.active && entry.pose && samePose(entry.loaded, entry.pose), 'candidate loaded link differs from final pose')}
-        if (entry.find) check(entry.active && entry.pose && sectorContains(entry.find, entry.pose), 'candidate Find link differs from final pose')
-        if (!entry.active) check(!entry.loaded && !entry.find && entry.pose === null && entry.screenOffset === null && entry.ordering === null, 'inactive history cannot retain executable state or links')
-      }
-      candidate.status = 'sealed'; return AuthoritySourceGroundOrder.#facade(this, token)
+      return this.#sealCandidate(token, candidate)
     } catch (error) {
       this.discard(token); throw error
     }
+  }
+  #sealCandidate(token: object, candidate: Candidate): PreparedSourceGroundOrder {
+    if (candidate.allocations) {
+      const scope = this.#scope!
+      assertAuthorityRuntimeReferenceCandidate(candidate.allocations, scope.references, scope.manager, candidate.registry!, 'before')
+      this.#matchMembers(candidate.after, candidate.members!)
+    }
+    for (const entry of candidate.after.entries.values()) {
+      // The fresh before-state review already checked these links when there
+      // was no intervening review of a bound allocation candidate.
+      if (!candidate.allocations && candidate.before.entries.get(entry.key) === entry) continue
+      if (entry.loaded) {this.#covered(entry.loaded); check(entry.active && entry.pose && samePose(entry.loaded, entry.pose), 'candidate loaded link differs from final pose')}
+      if (entry.find) check(entry.active && entry.pose && sectorContains(entry.find, entry.pose), 'candidate Find link differs from final pose')
+      if (!entry.active) check(!entry.loaded && !entry.find && entry.pose === null && entry.screenOffset === null && entry.ordering === null, 'inactive history cannot retain executable state or links')
+    }
+    check(this.#pending.get(token) === candidate && candidate.before === this.#state && candidate.epoch === this.#epoch, 'prepared link journal was superseded')
+    candidate.status = 'sealed'
+    return AuthoritySourceGroundOrder.#facade(this, token)
   }
   /** Restore direct arrays against exact genuine final allocation lifetimes.
    * A prepared reference restore may additionally retain omitted future rows,
