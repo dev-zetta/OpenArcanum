@@ -9,8 +9,8 @@ complete startup allocation history or grant native ground-query membership.
 
 [`OriginalObjectPool.cts`](../@openarcanum/original-formats/src/maps/OriginalObjectPool.cts)
 is shared with the converter through its matching reexport. Handles are frozen
-`{low, high}` unsigned DWORD pairs; 64-bit arithmetic uses `bigint` internally.
-The pool has no process-global state or native memory pointers.
+`{low, high}` unsigned DWORD pairs. Handle construction uses `bigint`.
+The pool keeps its headers and generation state per instance.
 
 | API | Contract |
 | --- | --- |
@@ -28,6 +28,10 @@ The maximum modern slot limit is the native ceiling, `0x200000` (2,097,152).
 This bound controls retained state; it is separate from backing capacity, which
 grows in native-sized blocks. Options, handles and snapshots require bounded
 plain own data. Proxies, accessors, sparse arrays and unexpected keys reject.
+Pool-created handles frozen by the built-in operation reuse their validated
+shape through a weak identity check. The validity check still reads the
+receiving pool's slot bounds and live header. Other input goes through the
+own-DWORD reader.
 
 ## Primary-backed mechanics
 

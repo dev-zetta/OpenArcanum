@@ -290,6 +290,32 @@ increased from 245 ms to 247–248 ms and tick p95 went from 262 ms to
 263–265 ms. The experiment was withdrawn. Local comparison receipts are
 under `local-data/test-results/2026-11-22-alpha-allocation-roster/`.
 
+### Pool-issued handle validation
+
+The original object pool recognizes the exact records it froze at
+construction and reuses their shape validation. It still checks the
+receiving pool's current slot and generation on every lookup. External
+records and handles passed through an overridden freeze use the full
+own-DWORD reader. Focused tests cover foreign pool bounds, a released slot
+reused with a new generation, malformed records and the freeze receiver.
+[Original object pool](ORIGINAL_OBJECT_POOL.md)
+
+| Unprofiled checkout benchmark | Tile commit median | Authority tick p95 |
+| --- | ---: | ---: |
+| Baseline at `d98b2d9`, run 1 | 252 ms | 268 ms |
+| Baseline at `d98b2d9`, run 2 | 245 ms | 263 ms |
+| Issued handles, trial 1 | 241 ms | 258 ms |
+| Issued handles, trial 2 | 236 ms | 252 ms |
+| Issued handles, final build | 235 ms | 253 ms |
+
+All five runs matched the world manifest, movement recordings, accepted
+paths, both landings and sound transitions. Median tile work fell 4–7%
+in the final build, and the town approach stayed near 37.2 seconds.
+The production authority restored the temple checkpoint on a fresh server
+and used both entrance objects and the return object without logged errors.
+Authority tick p95 still exceeds the 50 ms target. Local receipts are under
+`local-data/test-results/2026-11-22-alpha-validation/`.
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback

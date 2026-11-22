@@ -77,6 +77,36 @@ test('native NULL validity is separate from marker generation and admitted signe
   assert.throws(() => nativeBound.slotOf(handle(0x200000, 1)), /admitted domain/)
 })
 
+test('issued handles retain their shape without carrying pool membership or generation', () => {
+  const issuer = pool(24, 2), first = issuer.allocate()!, second = issuer.allocate()!
+  const foreign = pool(24, 1)
+  assert.equal(foreign.isValidHandle(first), false, 'the other pool has no live slot yet')
+  foreign.allocate()
+  assert.equal(foreign.isValidHandle(first), true, 'the same words identify its live slot')
+  assert.equal(foreign.isValidHandle(second), false, 'the other pool still enforces its own bound')
+  assert.throws(() => issuer.isValidHandle(new Proxy(first, {})), /plain own data/)
+  assert.throws(() => issuer.isValidHandle(Object.freeze({...first, extra: true})), /unexpected or missing data keys/)
+  issuer.release(first)
+  const replacement = issuer.allocate()!
+  assert.equal(issuer.slotOf(replacement), issuer.slotOf(first))
+  assert.equal(issuer.isValidHandle(first), false, 'reusing the slot did not carry the old generation')
+  assert.equal(issuer.isValidHandle(replacement), true)
+})
+
+test('a replaced freeze retains its receiver and cannot certify handle shape', () => {
+  const issuer = pool(), descriptor = Object.getOwnPropertyDescriptor(Object, 'freeze')!
+  let receiver: unknown, issued: Handle
+  Object.defineProperty(Object, 'freeze', {...descriptor, value(this: unknown, value: unknown) {
+    receiver = this
+    return value
+  }})
+  try {issued = issuer.allocate()!}
+  finally {Object.defineProperty(Object, 'freeze', descriptor)}
+  assert.equal(receiver === Object, true)
+  Object.defineProperty(issued, 'low', {get() {throw Error('Handle accessor was read')}})
+  assert.throws(() => issuer.isValidHandle(issued), /accessors are unsupported/)
+})
+
 test('DWORD decoding matches the signed 64-bit slot and generation layout', () => {
   const f = pool(0x7ffff8, 32), allocated = Array.from({length: 18}, () => f.allocate()!)
   const native = BigInt.asIntN, saved = f.snapshot()

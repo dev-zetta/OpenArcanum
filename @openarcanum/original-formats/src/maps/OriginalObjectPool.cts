@@ -36,6 +36,11 @@ export class OriginalObjectPoolError extends Error {
 }
 const fail = (detail: string): never => {throw new OriginalObjectPoolError(detail)}
 const NULL_HANDLE = Object.freeze({low: 0, high: 0})
+const issuedHandles = new WeakSet<OriginalObjectHandle>()
+const issuedHandleHas = WeakSet.prototype.has.bind(issuedHandles)
+const issuedHandleAdd = WeakSet.prototype.add.bind(issuedHandles)
+const freezeIssuedHandle = Object.freeze
+const applyHandleFreeze = Reflect.apply
 const H = 0x48, P = 0x50
 const integer = (value: unknown, minimum: number, maximum: number): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum && value <= maximum
@@ -80,7 +85,12 @@ function nativeGeneration(value: OriginalObjectHandle): number {return (value.lo
 function makeHandle(slot: number, value: number): OriginalObjectHandle {
   // 004E58C0 uses signed 64-bit multiplication/addition, not JS bitwise shifts.
   const result = BigInt.asUintN(64, BigInt.asIntN(64, (BigInt(slot) * 0x4000000n + BigInt(value | 0)) * 8n + 2n))
-  return Object.freeze({low: Number(result & 0xffffffffn), high: Number(result >> 32n)})
+  const words = {low: Number(result & 0xffffffffn), high: Number(result >> 32n)}
+  const owner = Object, freeze: (value: OriginalObjectHandle) => OriginalObjectHandle = owner.freeze
+  if (freeze !== freezeIssuedHandle) return applyHandleFreeze(freeze, owner, [words])
+  const handle = freezeIssuedHandle(words)
+  if (words.low === (words.low >>> 0) && words.high === (words.high >>> 0)) issuedHandleAdd(handle)
+  return handle
 }
 function array(value: unknown, maximum: number, label: string): number[] {
   if (types.isProxy(value) || !Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype) return fail(`${label} must be a plain dense array`)
@@ -168,7 +178,9 @@ export class OriginalObjectPool {
     return slot === null ? fail('handle slot outside admitted domain') : slot
   }
   isValidHandle(input: OriginalObjectHandle): boolean {
-    const value = readHandle(input)
+    // Issued records have two immutable own DWORDs. This bypasses only
+    // parsing. Bounds and the live generation still belong to this pool.
+    const value = issuedHandleHas(input) ? input : readHandle(input)
     if (isNull(value)) return true // Native 004E5470; caches independently reject NULL.
     const slot = this.#slot(value)
     if (slot === null || slot >= this.#headers.length) return false
