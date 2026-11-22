@@ -50,16 +50,36 @@ remains open. Busy tile commits consume nearly the entire new step interval,
 and the paced runs spend a larger share of their ticks on those commits.
 [Alpha import](ALPHA_SOURCE_IMPORT.md)
 
-The local replay and frozen bundles are in `local-tmp/scratch/alpha-perf/`.
-Use a new receipt filename when repeating a run.
+Run the alpha benchmark from the checkout you want to measure. Supply the
+assembled world built with `--scripts` and `--audio-source`, and a fresh
+receipt filename under the existing `local-data/test-results/` directory.
+[Alpha import instructions](ALPHA_SOURCE_IMPORT.md)
 
 ```sh
-node scripts/with-local-tmp.mts timeout --kill-after=5s 100s \
-  node --max-old-space-size=512 --max-semi-space-size=8 \
-  local-tmp/scratch/alpha-perf/replay.cjs local-tmp/scratch/alpha-perf/walk-pace.cjs \
-  local-tmp/scratch/alpha-world-walk-pace-v1 \
-  local-data/test-results/2026-11-20-alpha-performance/new-run.json
+npm run benchmark:alpha -- \
+  --data local-tmp/scratch/shrouded-hills-world \
+  --out local-data/test-results/alpha-route-new.json
 ```
+
+The command builds a disposable authority bundle from that checkout and
+connects a separate loopback client. It checks the starting tile, both Use
+commands, 65 physical tile commits, both map epochs, the landing tiles and
+sound schemes. The receipt records the SHA-256 of the bundle and world
+manifest, accepted path hashes, observed positions, acknowledgement and
+travel times, and nearest-rank p50, p95 and maximum tick and movement
+operation durations. Tick duration measures the awaited simulation and
+excludes overlapping calls, which have a separate count. This replay covers
+the authority and wire behavior. Renderer FPS and desktop save/reload are
+separate release checks.
+
+On 2026-11-22 the checkout benchmark reproduced every recorded position
+and both accepted path hashes from the earlier replay. The first Use
+acknowledged in 29 ms, the town approach took 37.15 s and the return took
+3.55 s. Authority tick p95 was 256 ms against the 50 ms target. The local
+receipt is `local-data/test-results/2026-11-22-alpha-allocation-roster/checkout-benchmark.json`.
+
+The historical measurements below used the corresponding frozen bundles
+and the original replay in `local-tmp/scratch/alpha-perf/`.
 
 ### Ground transaction apply
 
@@ -80,10 +100,10 @@ path position, and both scripted landings and audio transitions. Tick p95
 fell by 19–22%. Ground preparation accounted for about 220 ms per crossing
 at the median in these runs.
 
-The comparison uses the same paced world manifest and replay command as above.
-Use `retained-ground.cjs` for the new build and a new receipt filename under
-`local-data/test-results/2026-11-20-alpha-ground/`. The test suite checks that
-an untouched actor's unjournaled offset still rejects apply, then confirms
+The comparison used `retained-ground.cjs` and the same paced world.
+Local receipts are under `local-data/test-results/2026-11-20-alpha-ground/`.
+The test suite checks that an untouched actor's unjournaled offset still
+rejects apply, then confirms
 retry and rollback restore the exact state. The production engine replay used
 both entrances and restored the temple checkpoint and audio on a fresh server.
 
@@ -110,8 +130,8 @@ audio on a fresh server. The 50 ms tick goal remains open. About 13 of the 14
 seconds sampled in baseline preparation belong to the full validation scans,
 with allocation checks as the largest component.
 
-The benchmark uses the same paced world manifest and loopback command as
-above. Use `scalar-ground-final.cjs` and a fresh receipt filename under
+The comparison used `scalar-ground-final.cjs` and the same paced world.
+Local receipts are under
 `local-data/test-results/2026-11-20-alpha-ground-preparation/`.
 
 ### Runtime reference validation
@@ -136,8 +156,8 @@ Tick times varied across runs and still exceed the 50 ms target. In the
 baseline profile, allocation reads accounted for about 8.4 of the 11.9
 sampled seconds in movement preparation.
 
-Use `source-history-review-final.cjs` with the same paced world and replay
-command and a fresh receipt under
+The comparison used `source-history-review-final.cjs` and the same paced world.
+Local receipts are under
 `local-data/test-results/2026-11-20-alpha-ground-allocation/`.
 
 ### Object pool handle validation
@@ -161,8 +181,8 @@ took about 37.3 seconds in both candidate runs. The production engine replay
 used both temple entrances and restored the checkpoint and its audio state
 on a fresh server. Tick p95 remains above the 50 ms target.
 
-Use `pool-dwords.cjs` with the same paced world and replay command and a fresh
-receipt under `local-data/test-results/2026-11-20-alpha-handle-read/`.
+The comparison used `pool-dwords.cjs` and the same paced world.
+Local receipts are under `local-data/test-results/2026-11-20-alpha-handle-read/`.
 
 ### Same-sector movement preparation
 
@@ -184,8 +204,8 @@ approach took about 37.2 seconds at the 588 ms walking pace. The production
 replay used both temple entrances and restored temple position and audio on
 a fresh server. The 50 ms tick target remains open.
 
-Use `loaded-move-audit-final.cjs` with the same paced world and replay command
-and a fresh receipt under
+The comparison used `loaded-move-audit-final.cjs` and the same paced world.
+Local receipts are under
 `local-data/test-results/2026-11-21-alpha-movement-audit/`.
 
 ### Current-ID cache verification during apply
@@ -209,8 +229,8 @@ audio transitions. Median tile-commit work fell by 4–7%. The production
 build used both entrances and restored the temple checkpoint and audio on
 a fresh server. The 50 ms tick target remains open.
 
-Use `current-id-cache-audit.cjs` with the same paced world and replay command
-and a fresh receipt under
+The comparison used `current-id-cache-audit.cjs` and the same paced world.
+Local receipts are under
 `local-data/test-results/2026-11-21-alpha-movement-validation/`.
 
 ### Installed handle lookup
@@ -233,8 +253,8 @@ transitions. Median tile-commit work fell by 5–8%. The production replay
 used both temple entrances and restored the checkpoint and audio on a
 fresh server. The 50 ms tick target remains open.
 
-Use `installed-handle-keys.cjs` with the same paced world and replay command
-and a fresh receipt under
+The comparison used `installed-handle-keys.cjs` and the same paced world.
+Local receipts are under
 `local-data/test-results/2026-11-21-alpha-allocation-word-read/`.
 
 ### Plain-data pose checks during same-sector moves
@@ -261,8 +281,14 @@ remains open.
 The frozen-region serialization variant was dropped after tile-commit p95
 rose from 287 ms to 297–307 ms in two unprofiled replays.
 
-Use `plain-pose-final.cjs` with the same paced world and replay command and
-a fresh receipt under `local-data/test-results/2026-11-22-alpha-ground-pose/`.
+The comparison used `plain-pose-final.cjs` and the same paced world.
+Local receipts are under `local-data/test-results/2026-11-22-alpha-ground-pose/`.
+
+The apply-time roster experiment kept all 65 crossings, landings and sound
+transitions. In two fresh unprofiled repeats, its median tile commit
+increased from 245 ms to 247–248 ms and tick p95 went from 262 ms to
+263–265 ms. The experiment was withdrawn. Local comparison receipts are
+under `local-data/test-results/2026-11-22-alpha-allocation-roster/`.
 
 ### Native dagger combat
 
