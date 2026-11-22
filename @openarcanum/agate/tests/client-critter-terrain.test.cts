@@ -167,7 +167,7 @@ test('initial NPC state can commit before PC allocation and the deferred actor i
   assert.equal(api.effectiveWading(player), true); assert.equal(player.base.flags.has('Wading'), false)
 })
 test('AuthorityClient binds terrain to the complete frame and ignores stale packets while accepting rewind epochs', () => {
-  const seen: boolean[] = [], errors: Error[] = [], client = new api.AuthorityClient({protocolVersion: 27, url: 'http://127.0.0.1:1', token: 'owned'},
+  const seen: boolean[] = [], errors: Error[] = [], client = new api.AuthorityClient({protocolVersion: api.AUTHORITY_PROTOCOL_VERSION, url: 'http://127.0.0.1:1', token: 'owned'},
     {onSnapshot(value: any) {seen.push(value.critterTerrain.objects[0].wading)}, onError(error: Error) {errors.push(error)}})
   client.receiveSnapshot(frame(1)); client.receiveSnapshot(frame(2, {critterTerrain: terrain(['0', true])}))
   client.receiveSnapshot(frame(1)); client.receiveSnapshot(frame(3, {scriptEpoch: 2, critterTerrain: terrain(['0', false])}))

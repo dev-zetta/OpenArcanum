@@ -66,11 +66,11 @@ connects a separate loopback client. It checks the starting tile, both Use
 commands, 65 physical tile commits, both map epochs, the landing tiles and
 sound schemes. The receipt records the SHA-256 of the bundle and world
 manifest, accepted path hashes, observed positions, acknowledgement and
-travel times, and nearest-rank p50, p95 and maximum tick and movement
-operation durations. Tick duration measures the awaited simulation and
-excludes overlapping calls, which have a separate count. This replay covers
-the authority and wire behavior. Renderer FPS and desktop save/reload are
-separate release checks.
+travel times, and nearest-rank p50, p95 and maximum durations for ticks,
+movement operations and snapshot publication. Tick duration measures the
+awaited simulation and excludes overlapping calls, which have a separate
+count. This replay covers the authority and wire behavior. Renderer FPS and
+desktop save/reload are separate release checks.
 
 On 2026-11-22 the checkout benchmark reproduced every recorded position
 and both accepted path hashes from the earlier replay. The first Use
@@ -315,6 +315,28 @@ The production authority restored the temple checkpoint on a fresh server
 and used both entrance objects and the return object without logged errors.
 Authority tick p95 still exceeds the 50 ms target. Local receipts are under
 `local-data/test-results/2026-11-22-alpha-validation/`.
+
+### Terrain snapshot publication
+
+Public terrain snapshots check every registered object's live identity and
+terrain state. The Manager now performs immediate registration checks
+without minting leases, and the projection sorts only the published critter
+IDs. Checkpoints still serialize all admitted objects in canonical order.
+
+| Unprofiled paced round trip | Publication median | Authority tick median | Authority tick p95 |
+| --- | ---: | ---: | ---: |
+| Baseline at `780de13`, run 1 | 13.09 ms | 13.58 ms | 257 ms |
+| Terrain projection, run 1 | 9.72 ms | 10.17 ms | 253 ms |
+| Baseline at `780de13`, run 2 | 13.15 ms | 13.63 ms | 250 ms |
+| Terrain projection, run 2 | 9.74 ms | 10.18 ms | 228 ms |
+
+Median publication fell by 26%. Both candidate runs matched the baseline
+world, accepted paths, all 65 crossings, both landings and audio.
+The checkout benchmark recorded 9.36 ms median publication and 241 ms tick
+p95. The production authority restored the temple checkpoint in a fresh
+server and used both entrances and the return object without logged errors.
+Authority tick p95 still exceeds the 50 ms target. Local receipts are under
+`local-data/test-results/2026-11-22-alpha-ground-audit/`.
 
 ### Native dagger combat
 

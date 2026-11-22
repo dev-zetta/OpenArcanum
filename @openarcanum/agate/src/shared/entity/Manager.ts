@@ -277,12 +277,24 @@ export default class Manager {
   getEntityById(id: string): Entity | undefined { return this.entities.get(id) }
   getDynamicEntities(): Map<string, Entity> { return this.dynamicEntities }
   getDynamicEntity(id: string): Entity | undefined { return this.dynamicEntities.get(id) }
+  /** Checks current registration for an immediate read without retaining a lease. */
+  assertEntityAllocation(entity: Entity): void {
+    const capture = this.captureEntityAllocation
+    if (capture !== nativeEntityAllocationCapture) {
+      planningNativeApply(capture, this, [entity])
+      return
+    }
+    this.#assertAllocationRegistration(entity, planningNativeApply(planningWeakGet, this.#allocationTokens, [entity]), entity.id)
+  }
+  #assertAllocationRegistration(entity: Entity, token: unknown, id: string): asserts token is object {
+    if (!token || entity.manager !== this || this.entities.get(id) !== entity) throw new Error('Entity allocation is not registered by this manager')
+  }
   /** Captures only an already registered allocation. Weak references keep a
    * retained lease from retaining an otherwise disposed world or pooled graph. */
   captureEntityAllocation(entity: Entity): EntityAllocationLease { return this.#captureEntityAllocation(entity) }
   #captureEntityAllocation(entity: Entity): EntityAllocationLease {
     const token = planningNativeApply(planningWeakGet,this.#allocationTokens,[entity]), id = entity.id
-    if (!token || entity.manager !== this || this.entities.get(id) !== entity) throw new Error('Entity allocation is not registered by this manager')
+    this.#assertAllocationRegistration(entity, token, id)
     const owner = new WeakRef(this), target = new WeakRef(entity)
     const lease=planningAllocationFreeze({ isCurrent(): boolean {
       const manager = owner.deref(), current = target.deref()
@@ -1517,6 +1529,7 @@ const capturePlanningAllocation=Manager.prototype.capturePlanningAllocation,
   disposePlanningAllocation=Manager.prototype.disposePlanningAllocation,
   capturePlanningAllocationFromLease=Manager.prototype.capturePlanningAllocationFromLease,
   assertPlanningAllocationLifetime=Manager.prototype.assertPlanningAllocationLifetime
+const nativeEntityAllocationCapture = Manager.prototype.captureEntityAllocation
 const nativeAllocationLeaseQuery=Manager.prototype.isEntityAllocationLeaseCallbackFree
 /** Inspection only. No inspected getter/method executes and no verdict is retained. */
 function allocationLeaseObject(value:unknown):value is object {return value!==null&&(typeof value==='object'||typeof value==='function')&&!registrationIsProxy(value)}

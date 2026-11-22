@@ -64,8 +64,8 @@ async function runAuthority(bundle: string, data: string) {
   const {createAuthorityServer: createServer} = load(bundle) as {createAuthorityServer: AuthorityFactory}
   const server = createServer({dataPath: data, mapId: town.name, tickMs})
   const ticks: number[] = [], intervals: number[] = []
-  const work: Record<'useTarget' | 'applyPlayerStep' | 'prepareMovementCommit', number[]> = {
-    useTarget: [], applyPlayerStep: [], prepareMovementCommit: [],
+  const work: Record<'useTarget' | 'applyPlayerStep' | 'prepareMovementCommit' | 'publish', number[]> = {
+    useTarget: [], applyPlayerStep: [], prepareMovementCommit: [], publish: [],
   }
   let recording = false, busy = false, overlap = 0
   let previousTick: number | undefined

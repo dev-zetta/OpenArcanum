@@ -80,6 +80,26 @@ test('projection exposes only the exact requested published audience using saved
   assert.throws(() => f.service.projection(['item.json']), /published critter is unavailable/)
   assert.equal(Object.isFrozen(projected.objects[0]), true)
 })
+
+test('projection audits unpublished allocations and still dispatches a custom Manager capture', async t => {
+  const f = await fixture(t), itemId = f.item.id, view = () => f.service.projection(['0'])
+  const registry = f.manager.entities
+  assert.deepEqual(rows(view()), [['0', true]])
+  registry.delete(itemId)
+  registry.set(itemId + '-alias', f.item)
+  try {assert.throws(view, /not registered by this manager/)}
+  finally {registry.delete(itemId + '-alias'); registry.set(itemId, f.item)}
+
+  const capture = f.manager.captureEntityAllocation
+  f.manager.captureEntityAllocation = function (entity: unknown) {
+    assert.equal(this === f.manager, true)
+    if (entity === f.item) throw Error('custom allocation rejection')
+    return Reflect.apply(capture, this, [entity])
+  }
+  try {assert.throws(view, /custom allocation rejection/)}
+  finally {delete f.manager.captureEntityAllocation}
+  assert.deepEqual(rows(view()), [['0', true]])
+})
 test('a claimed blood name or omitted-future wrapper grants no terrain exemption',async t=>{
  const f=await fixture(t),saved=f.service.snapshot(),bad={version:2,objects:saved.objects.filter((row:any)=>row.id!==f.item.sourcePath)}
  const forged={omittedFutureBlood:{owner:{omittedFutureTerrain(){throw Error('forged public method')}}}}

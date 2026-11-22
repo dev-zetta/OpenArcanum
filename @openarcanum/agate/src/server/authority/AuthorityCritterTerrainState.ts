@@ -50,6 +50,7 @@ const check: (value: unknown, detail: string) => asserts value = (value, detail)
   if (!value) throw new Error(`Critter terrain state: ${detail}`)
 }
 const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
+const compareObjectIds = ([a]: [string, AuthorityEntity], [b]: [string, AuthorityEntity]) => compare(a, b)
 function fields(value: unknown, names: readonly string[]): asserts value is Record<string, unknown> {
   check(value && typeof value === 'object' && !types.isProxy(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value)), 'plain data record required')
   check(Reflect.ownKeys(value).length === names.length && names.every(name => {
@@ -105,7 +106,7 @@ export default class AuthorityCritterTerrainState {
       check(raw instanceof Entity, 'real entity allocation required')
       // Released pooled objects may already have no Base component. Validate
       // every published registration before selecting admitted native types.
-      if (!staged.includes(raw)) this.#manager.captureEntityAllocation(raw)
+      if (!staged.includes(raw)) this.#manager.assertEntityAllocation(raw)
       check(NativeEntityTypes.enums.some(type => type.key === raw.base?.type), 'registered object type is outside the native terrain universe')
       const entity = raw as unknown as AuthorityEntity, id = entity === this.#player ? entity.id : entity.sourcePath
       check(raw.manager === this.#manager && key === entity.id && typeof id === 'string' && id.length > 0 && id.length <= 1024 && !found.has(id), 'ambiguous object allocation')
@@ -114,7 +115,7 @@ export default class AuthorityCritterTerrainState {
       found.set(id, entity)
     }
     check(found.get(this.#player.id) === this.#player, 'controlled PC is absent')
-    return new Map([...found].sort(([a], [b]) => compare(a, b)))
+    return found
   }
   snapshot(options: ObjectTerrainSnapshotOptions = {}): ObjectTerrainSnapshot {
     this.#live()
@@ -124,7 +125,7 @@ export default class AuthorityCritterTerrainState {
       omittedFutureProjectiles:options.omittedFutureProjectiles}, this.#manager, this.#manager.entities),
       omitted = new Set(future.map(row => row.id))
     check(omitted.size === future.length && future.every(row => objects.get(row.id) === row.entity as unknown), 'omitted future terrain does not identify unique current objects')
-    const selected = [...objects].filter(([id]) => !omitted.has(id))
+    const selected = [...objects].filter(([id]) => !omitted.has(id)).sort(compareObjectIds)
     check(selected.length <= 65536, 'bounded terrain checkpoint object count required')
     return Object.freeze({version: 2, objects: Object.freeze(selected
       .map(([id, entity]) => Object.freeze({id, wading: effectiveWading(entity)})))})
@@ -159,7 +160,8 @@ export default class AuthorityCritterTerrainState {
     check(futureIds.size === future.length && future.every(row => objects.get(row.id) === row.entity as unknown && !savedIds.has(row.id)), 'omitted future terrain must be absent from saved objects')
     check(snapshot.objects.length + future.length === objects.size && snapshot.objects.every(row => objects.has(row.id)), 'checkpoint object universe differs')
     const desired = new Map([...snapshot.objects, ...future].map(row => [row.id, row.wading]))
-    const identities = [...objects].map(([id, entity]) => {
+    const ordered = [...objects].sort(compareObjectIds)
+    const identities = ordered.map(([id, entity]) => {
       const raw = entity as unknown as Entity, current = originalRegistry.get(entity.id) === raw
       check(current || registration?.entities.includes(raw), 'unowned pending object allocation')
       check(this.#manager.prototypes.has(String(entity.base.prototype)), 'object prototype is unavailable')
@@ -188,7 +190,7 @@ export default class AuthorityCritterTerrainState {
         Reflect.get(row.base, '_prototype') === row.basePrototype && this.#manager.prototypes.get(String(row.prototype)) === row.canonicalPrototype &&
         (!row.lease || row.lease.isCurrent()), 'object source or allocation was superseded')
     }
-    const writes: OwnWrite[] = [...objects].map(([id, entity]) => [entity, 'terrainWading', desired.get(id)!])
+    const writes: OwnWrite[] = ordered.map(([id, entity]) => [entity, 'terrainWading', desired.get(id)!])
     const pending = prepareExactWrites(writes, guard, guard)
     let applied = false, finished = false
     return {

@@ -14,7 +14,8 @@ const PRIVATE_MESSAGE = 'Owned sector private message'
 let api: any
 before(async () => {
   const {build} = await import('esbuild')
-  const built = await build({stdin: {contents: `export {createAuthorityServer} from './server/authority/AuthorityServer';`,
+  const built = await build({stdin: {contents: `export {CHECKPOINT_SCHEMA_VERSION, createAuthorityServer} from './server/authority/AuthorityServer';
+    export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol';`,
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-authority-sector-script-movement.ts'},
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: {'.glsl': 'text'}})
@@ -145,7 +146,7 @@ async function fixture(t: import('node:test').TestContext, options: FixtureOptio
 }
 async function begin(session: Session, target: readonly [number, number]) {
   const s = session.server
-  const ack = await s.command(session.owner, {version: 27, id: s.lastCommandId + 1, actorId: '0', type: 'move', target: [...target],
+  const ack = await s.command(session.owner, {version: api.AUTHORITY_PROTOCOL_VERSION, id: s.lastCommandId + 1, actorId: '0', type: 'move', target: [...target],
     ...(session.travel ? {mapEpoch: s.mapEpoch} : {})})
   assert.equal(ack.ok, true, JSON.stringify(ack)); assert.equal(ack.status, 'accepted')
   assert.equal(s.movement !== null, true, 'accepted command owns a route')
@@ -225,7 +226,7 @@ test('terrain checkpoints preserve an independently saved bit on same and fresh 
   const f = await fixture(t, {terrain: true, exit: true, quiet: true}), session = await f.create(), s = session.server
   const dry = s.createCheckpoint()
   await walk(session, ENTRY); const destination = structuredClone(s.createCheckpoint())
-  assert.equal(destination.version, 71); assert.deepEqual(destination.actor.location, [...START])
+  assert.equal(destination.version, api.CHECKPOINT_SCHEMA_VERSION); assert.deepEqual(destination.actor.location, [...START])
   assert.equal(destination.objectTerrain.objects.find((row: {id: string}) => row.id === '0').wading, false)
   // Independently authored saved state may retain a bit awaiting refresh. The
   // codec must preserve it rather than deriving it from the restored dry pose.
@@ -239,7 +240,7 @@ test('terrain checkpoints preserve an independently saved bit on same and fresh 
     if (change === 'missing') delete bad.objectTerrain
     if (change === 'extra') bad.objectTerrain.objects.push({id: 'unpublished-npc', wading: true})
     if (change === 'boolean') bad.objectTerrain.objects[0].wading = 1
-    if (change === 'version') bad.version = 35
+    if (change === 'version') bad.version = api.CHECKPOINT_SCHEMA_VERSION - 1
     assert.throws(() => s.validateCheckpoint(bad), {code: change === 'version' ? 'CHECKPOINT_INCOMPATIBLE' : 'CHECKPOINT_INVALID'})
     assert.equal(wetState(s), true)
   }
