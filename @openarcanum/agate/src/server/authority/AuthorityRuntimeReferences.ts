@@ -1662,6 +1662,14 @@ export default class AuthorityRuntimeReferences {
   allocationRow(input:OriginalObjectHandle):AuthorityRuntimeReferenceCandidateRow|null {
     return this.#allocationRow(input)
   }
+  static isOrdinaryGroundAllocationReader(owner: AuthorityRuntimeReferences, reader: unknown): boolean {
+    if (!(#scope in owner) || !owner.#scope || reader !== populationAllocationRow ||
+        owner.#joinedFrame || owner.#joinedPreparing || owner.#registrationPreparing || owner.#routeNativePrefix) return false
+    const pool = owner.#state?.pool
+    return !!pool && !(joinedIsProxy(pool) || joinedOwn(pool, 'isValidHandle')) &&
+      joinedProto(pool) === OriginalObjectPool.prototype &&
+      joinedOwn(OriginalObjectPool.prototype, 'isValidHandle')?.value === populationPoolValid
+  }
   /** Same metadata review by the actual retained entity identity. An inactive
    * future allocation remains inspectable without becoming executable. */
   allocationFor(entity:AuthorityEntity):AuthorityRuntimeReferenceCandidateRow|null {

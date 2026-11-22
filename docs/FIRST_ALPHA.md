@@ -1,6 +1,6 @@
 # First alpha scope and release milestones
 
-Status on 2026-11-21. The local authority foundation (M1) is established.
+Status on 2026-11-22. The local authority foundation (M1) is established.
 Reproducible original-game import (M0) and the complete roleplaying slice (M2)
 remain open. The engine can already run substantial parts of the original game
 in selected scenes. A releasable alpha still needs one responsive path from a
@@ -236,6 +236,33 @@ fresh server. The 50 ms tick target remains open.
 Use `installed-handle-keys.cjs` with the same paced world and replay command
 and a fresh receipt under
 `local-data/test-results/2026-11-21-alpha-allocation-word-read/`.
+
+### Plain-data pose checks during same-sector moves
+
+An ordinary same-sector movement audit can use one live allocation read
+for the pose and ordering checks. The path verifies the defining allocation
+and pool readers, a genuine Manager lease and the plain fields consumed by
+the pose check. Callback-backed poses keep their separate allocation check
+before ordering facts are read. Each transaction phase reviews the live
+world. The regression changes a component during a pose getter and verifies
+that preparation rejects it and accepts an honest retry.
+
+| Unprofiled paced round trip | Tile commit median | Tile commit p95 | Authority tick p95 |
+| --- | ---: | ---: | ---: |
+| Fresh baseline at `40d52f1` | 256 ms | 287 ms | 273 ms |
+| One allocation read, run 1 | 244 ms | 281 ms | 259 ms |
+| One allocation read, run 2 | 248 ms | 284 ms | 264 ms |
+
+Both replays matched all 65 crossings, both landings and the audio
+transitions. The production build used both entrances and restored the
+temple checkpoint and audio on a fresh server. The 50 ms tick target
+remains open.
+
+The frozen-region serialization variant was dropped after tile-commit p95
+rose from 287 ms to 297–307 ms in two unprofiled replays.
+
+Use `plain-pose-final.cjs` with the same paced world and replay command and
+a fresh receipt under `local-data/test-results/2026-11-22-alpha-ground-pose/`.
 
 ### Native dagger combat
 

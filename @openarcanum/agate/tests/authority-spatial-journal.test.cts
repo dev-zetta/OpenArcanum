@@ -91,6 +91,30 @@ test('brain-owned offset-only frames apply after the authoritative reader and un
   assert.deepEqual(order.read(f.references.handleFor(f.player)).facts.screenOffset, [0, 0])
 })
 
+test('single-move audits recheck the allocation after a callback-backed pose read', async t => {
+  const f = await fixture({}, ['Npc']); t.after(() => f.close())
+  const {order, spatial} = service(f), before = order.snapshot(), movement = move(f.player, [132, 258])
+  const neighbor = f.modern.find((actor: any) => actor.base.type === 'Npc'),
+    location = neighbor.base.location, x = Object.getOwnPropertyDescriptor(location, 'x')!, visual = neighbor.visual
+  let reads = 0
+  Object.defineProperty(location, 'x', {configurable: x.configurable, enumerable: x.enumerable, get() {
+    reads++
+    neighbor.visual = Object.create(visual)
+    return x.value
+  }})
+  try {
+    assert.throws(() => spatial.prepareMoves([movement]), /allocation or component (identity|binding)/)
+  } finally {
+    Object.defineProperty(location, 'x', x)
+    neighbor.visual = visual
+  }
+  assert.ok(reads > 0)
+  const retry = spatial.prepareMoves([movement])
+  retry.preflightApply()
+  retry.discard()
+  assert.deepEqual(order.snapshot(), before)
+})
+
 test('cross-sector there-and-back retains both Find relocations despite unchanged final pose', async t => {
   const f = await fixture({sectors: 2}, ['Npc']); t.after(() => f.close()); const {order, spatial} = service(f),
     sector = {mapId: f.map.id, sector: [2, 4]}, other = {mapId: f.map.id, sector: [2, 5]}, old = order.queryFind(sector).map(key),

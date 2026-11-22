@@ -16,7 +16,7 @@ import GameMap from '../../shared/map/GameMap'
 import Entity from '../../shared/entity/Entity'
 import {readPrototypeNativeComponentGetTarget} from '../../shared/entity/Prototype'
 import {readOwnedRegistryProperty,registryMapGet} from '../../shared/entity/OwnedRegistryGeneration'
-import Manager, {beginManagerPlanningAllocationCohort,includeManagerPlanningAllocationCohort,sealManagerPlanningAllocationCohort,assertManagerPlanningAllocationCohort,disposeManagerPlanningAllocationCohort,type EntityPlanningAllocationCohort,type EntityAllocationLease} from '../../shared/entity/Manager'
+import Manager, {beginManagerPlanningAllocationCohort,includeManagerPlanningAllocationCohort,sealManagerPlanningAllocationCohort,assertManagerPlanningAllocationCohort,disposeManagerPlanningAllocationCohort,isManagerEntityAllocationLeaseCallbackFree,type EntityPlanningAllocationCohort,type EntityAllocationLease} from '../../shared/entity/Manager'
 import AuthorityStaticReferenceQueries, {assertAuthorityStaticReferenceRouteCapture} from './AuthorityStaticReferenceQueries'
 import type {AuthorityEntity, AuthorityMap} from './AuthorityTypes'
 import AuthorityRuntimeReferences, {reviewAuthorityRuntimeReferenceRoutePrefix,assertBoundAuthorityRuntimeReferenceRoutePrefix,revokeBoundAuthorityRuntimeReferenceRoutePrefix,isAuthorityRuntimeReferenceRoutePrefixEnvironmentCurrent,matchesAuthorityRuntimeReferenceCapturedGroundBeforeRevision,assertAuthorityRuntimeReferenceCandidate, readAuthorityRuntimeReferenceCandidate,
@@ -287,6 +287,7 @@ interface State {
 }
 interface Candidate {
   planningRewinds?:Set<GroundPlanningRewind>
+  singleMove?: true
   readonly before: State; after: State; readonly epoch: number
   readonly offsets: Map<string, Point>
   readonly facts: Map<string, OriginalGroundOrderObject>
@@ -816,6 +817,21 @@ export default class AuthoritySourceGroundOrder {
     check(expected, 'unjournaled physical movement')
     return mapId === expected.mapId && x === expected.location[0] && y === expected.location[1]
   }
+  /** A null result keeps the original pose-provider and allocation sequence. */
+  #plainPhysicalPose(actor: AuthorityEntity, entry: Entry, scope: Scope): boolean | null {
+    const map = routePrefixField(actor, 'map'), base = routePrefixField(actor, 'base'),
+      location = routePrefixField(base, 'location'), mapId = routePrefixField(map, 'id'),
+      x = routePrefixField(location, 'x'), y = routePrefixField(location, 'y'),
+      width = routePrefixField(map, 'width'), height = routePrefixField(map, 'height'),
+      pose = routePrefixField(entry, 'pose'), expected = routePrefixField(pose, 'location'),
+      expectedMap = routePrefixField(pose, 'mapId'), expectedX = routePrefixField(expected, '0'), expectedY = routePrefixField(expected, '1')
+    if (typeof mapId !== 'string' || typeof expectedMap !== 'string' || typeof x !== 'number' || typeof y !== 'number' ||
+        !routePrefixIsInteger(x) || !routePrefixIsInteger(y) || x < 0 || y < 0 || x > 0x7fffffff || y > 0x7fffffff ||
+        typeof expectedX !== 'number' || typeof expectedY !== 'number' || typeof width !== 'number' || typeof height !== 'number' ||
+        routePrefixField(scope.maps, 'get') !== routeMapGet || routeApply(routeMapGet, scope.maps, [mapId]) !== map) return null
+    check(x >= 0 && y >= 0 && x < width * 64 && y < height * 64, 'tile outside canonical world')
+    return mapId === expectedMap && x === expectedX && y === expectedY
+  }
   #entry(row: AuthorityRuntimeReferenceRow, source: OriginalSourceHistoryObject | null, pose: SourceGroundTile | null, actor: AuthorityEntity | null, candidate?: Candidate): Entry {
     check(actor === null || actor instanceof Entity, 'real execution allocation required')
     const allocated = actor as unknown as Entity | null,
@@ -831,17 +847,22 @@ export default class AuthoritySourceGroundOrder {
       'initial current ordering fields differ from source history')
     return {...entry, screenOffset: facts.screenOffset, ordering: ordering(facts)}
   }
-  #review(entry: Entry, physical: boolean, candidate?: Candidate): AuthorityEntity | null {
-    const scope = this.#live(), pending = candidate?.members?.get(entry.key), provisional = pending && sameHandle(pending.row.handle, entry.handle) && pending.row.incarnation === entry.incarnation,
+  #review(entry: Entry, physical: boolean, candidate?: Candidate, plainPose = false): AuthorityEntity | null {
+    const scope = this.#live(),
+      share = plainPose && AuthorityRuntimeReferences.isOrdinaryGroundAllocationReader(scope.references, routePrefixField(scope.references, 'allocationRow')) &&
+        routeOwnData(entry, 'actor') && routeOwnData(entry, 'active') && routeOwnData(entry, 'pose') && routeOwnData(entry, 'lease'),
+      pending = candidate?.members?.get(entry.key), provisional = pending && sameHandle(pending.row.handle, entry.handle) && pending.row.incarnation === entry.incarnation,
       allocation = provisional ? pending : scope.references.allocationRow(entry.handle), actor = entry.actor?.deref() as AuthorityEntity | undefined
     check(allocation && allocation.row.key === entry.key && sameHandle(allocation.row.handle, entry.handle) &&
       allocation.row.sourceRowKey === entry.sourceRowKey && allocation.row.incarnation === entry.incarnation && allocation.row.typeId === entry.typeId &&
       allocation.row.prototypeId === entry.prototypeId && (provisional || allocation.row.active === entry.active), 'linked allocation or active epoch changed')
     if (entry.actor) {
+      const passiveLease = share && actor && entry.lease && isManagerEntityAllocationLeaseCallbackFree(scope.manager, actor as unknown as Entity, entry.lease)
       check(actor && allocation.actor === actor && (!entry.lease || entry.lease.isCurrent()), 'linked allocation expired')
       if (physical && entry.active) {
-        check(entry.pose && this.#matchesPhysicalPose(actor, entry), 'unjournaled physical movement')
-        const current = this.#facts(entry)
+        const passivePose = passiveLease ? this.#plainPhysicalPose(actor, entry, scope) : null
+        check(passivePose ?? (entry.pose && this.#matchesPhysicalPose(actor, entry)), 'unjournaled physical movement')
+        const current = passivePose === null ? this.#facts(entry) : this.#actorFacts(entry, actor)
         check(entry.screenOffset && current.screenOffset[0] === entry.screenOffset[0] && current.screenOffset[1] === entry.screenOffset[1], 'unjournaled screen offset mutation')
         check((this.#factOrders.get(current) ?? ordering(current)) === entry.ordering, 'unjournaled ordering input mutation')
       }
@@ -852,6 +873,9 @@ export default class AuthoritySourceGroundOrder {
   #facts(entry: Entry, offset?: Point, candidate?: Candidate): OriginalGroundOrderObject {
     const actor = this.#review(entry, false, candidate)
     if (!actor) {check(entry.source, 'inactive allocation has no ordering facts'); return Object.freeze({...entry.source, id: entry.key})}
+    return this.#actorFacts(entry, actor, offset)
+  }
+  #actorFacts(entry: Entry, actor: AuthorityEntity, offset?: Point): OriginalGroundOrderObject {
     let baseFlags = bits(actor.base.flags, FLAGS)
     if (typeof actor.scriptOff === 'boolean') baseFlags = (actor.scriptOff ? baseFlags | 2 : baseFlags & ~2) >>> 0
     if (typeof actor.terrainWading === 'boolean') baseFlags = (actor.terrainWading ? baseFlags | 0x20000 : baseFlags & ~0x20000) >>> 0
@@ -912,7 +936,7 @@ export default class AuthoritySourceGroundOrder {
       (proof.phase==='undone'&&proof.rollbackEpoch===this.#epoch||proof.phase==='discarded'&&proof.appliedEpoch===-1&&this.#epoch===proof.beforeEpoch),'Route Ground rebase requires its actual completed undo or uninstalled discard')
     return this.#epoch
   }
-  #validate(state: State, requireRevision = true, splice?: Map<string, OriginalGroundOrderObject | null>): void {
+  #validate(state: State, requireRevision = true, splice?: Map<string, OriginalGroundOrderObject | null>, plainPose = false): void {
     const scope = this.#live()
     if (requireRevision) check(this.#referenceRevision(scope,state,scope.references.allocationRevision()), 'runtime allocation table changed without a link journal')
     const registrySize = scope.manager.entities.size
@@ -921,7 +945,7 @@ export default class AuthoritySourceGroundOrder {
     check(registrySize === actors,
       'execution registry membership changed without acquisition admission')
     for (const entry of state.entries.values()) {
-      this.#review(entry, true)
+      this.#review(entry, true, undefined, plainPose)
       if (entry.loaded) {this.#covered(entry.loaded); check(entry.active && entry.pose && samePose(entry.loaded, entry.pose), 'loaded membership differs from physical pose')}
       if (entry.find) check(entry.active && entry.pose && sectorContains(entry.find, entry.pose), 'Find membership differs from physical sector')
       if (!entry.active) check(entry.pose === null && entry.screenOffset === null && entry.ordering === null && !entry.loaded && !entry.find, 'inactive history cannot retain links or physical execution state')
@@ -1352,12 +1376,13 @@ export default class AuthoritySourceGroundOrder {
     this.#covered(tile)
     const splice = new Map<string, OriginalGroundOrderObject | null>()
     for (const key of before.loaded.get(tkey(tile)) ?? []) if (key !== entry.key) splice.set(key, null)
-    this.#validate(before, true, splice)
+    this.#validate(before, true, splice, true)
     const revision = scope.references.allocationRevision()
     check(scope === this.#live() && before === this.#state && epoch === this.#epoch && this.#referenceRevision(scope, before, revision),
       'loaded move audit was superseded')
     const token = {}, candidate = this.#openCandidate(token)
     try {
+      candidate.singleMove = true
       candidate.events = 1
       this.#acceptFacts(candidate.after, entry, facts, candidate)
       this.#unlink(candidate.after, entry.key, 'loaded')
@@ -1638,7 +1663,7 @@ export default class AuthoritySourceGroundOrder {
     }
     check(candidate.status === 'sealed' && candidate.before === this.#state && candidate.epoch === this.#epoch, 'source ground candidate was superseded')
     if (operation === 'preflight') {
-      this.#validate(candidate.before)
+      this.#validate(candidate.before, true, undefined, candidate.singleMove)
       if (candidate.allocations) assertAuthorityRuntimeReferenceCandidate(candidate.allocations, scope.references, scope.manager, candidate.registry!, 'before')
       return
     }
@@ -1662,7 +1687,7 @@ export default class AuthoritySourceGroundOrder {
       }
       candidate.after = {...candidate.after, entries}
     }
-    this.#validate(candidate.after, false)
+    this.#validate(candidate.after, false, undefined, retained && candidate.singleMove)
     for (const [key, offset] of candidate.offsets) {const facts = this.#facts(candidate.after.entries.get(key)!); check(facts.screenOffset[0] === offset[0] && facts.screenOffset[1] === offset[1], 'candidate screen offset was not installed')}
     const revision = scope.references.allocationRevision()
     if (retained) check(revision === candidate.before.revision, 'runtime allocation table changed during link apply')
