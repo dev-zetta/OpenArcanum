@@ -535,6 +535,33 @@ completed the travel and audio checks without logged errors. Local receipts
 are under
 `local-data/test-results/alpha-live-actor-review/`.
 
+### Player step preparation and preflight
+
+An ordinary same-sector player step now reviews the moving actor and the
+destination bucket during preparation. The complete Ground before-state
+audit runs at the required preflight, after preparation and before physical
+movement. Apply still audits the installed reference population and the
+physical after-state. Cross-sector movement and general spatial journals
+retain their existing validation phases.
+
+| Unprofiled live route | Tick p95 | Same-sector tick p95 | Preparation p95 |
+| --- | ---: | ---: | ---: |
+| Baseline at `f6eac9a`, run 1 | 224.2 ms | 234.2 ms | 67.5 ms |
+| Destination-only preparation, run 1 | 165.8 ms | 171.5 ms | 5.9 ms |
+| Baseline at `f6eac9a`, run 2 | 224.5 ms | 234.2 ms | 67.3 ms |
+| Destination-only preparation, run 2 | 160.9 ms | 170.2 ms | 5.7 ms |
+
+Live tick p95 fell by 58.3–63.6 ms across the paired runs. All 65 movement
+ticks still exceeded 50 ms. The comparison used the original-data route
+with a 512 MiB Node old-space limit and an 8 MiB semi-space limit. Across
+the ten slowest same-sector placements in each profile, sampled actor
+binding time fell from 709 to 494 ms.
+
+All crossings, recorded paths, landings and audio transitions matched. A
+fresh production authority restored the temple checkpoint and completed
+the travel and sound checks without logged errors. Local receipts are under
+`local-data/test-results/alpha-ground-validation/`.
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback

@@ -37,6 +37,7 @@ import {createAuthorityLookupPlanningData,readAuthorityLookupPlanningOwn,readAut
 type Point = readonly [number, number]
 export interface SourceGroundTile {readonly mapId: string; readonly location: Point}
 export interface SourceGroundSector {readonly mapId: string; readonly sector: Point}
+interface LoadedMove {readonly handle: OriginalObjectHandle; readonly tile: SourceGroundTile; readonly facts: OriginalGroundOrderObject}
 export interface SourceGroundInsertion {
   readonly actor: AuthorityEntity
   /** Explicit modern acquisition order, after the certified source baseline.
@@ -288,6 +289,7 @@ interface State {
 interface Candidate {
   planningRewinds?:Set<GroundPlanningRewind>
   singleMove?: true
+  playerStepPreflight?: boolean
   readonly before: State; after: State; readonly epoch: number
   readonly offsets: Map<string, Point>
   readonly facts: Map<string, OriginalGroundOrderObject>
@@ -963,14 +965,15 @@ export default class AuthoritySourceGroundOrder {
       if (entry.loaded) {this.#covered(entry.loaded); check(entry.active && entry.pose && samePose(entry.loaded, entry.pose), 'loaded membership differs from physical pose')}
       if (entry.find) check(entry.active && entry.pose && sectorContains(entry.find, entry.pose), 'Find membership differs from physical sector')
       if (!entry.active) check(entry.pose === null && entry.screenOffset === null && entry.ordering === null && !entry.loaded && !entry.find, 'inactive history cannot retain links or physical execution state')
-      if (splice?.has(entry.key)) {
-        // The physical review just refreshed the executable DTO. Metadata
-        // rows supply their original ordering data directly.
-        const facts = entry.actor ? this.#factDtos.get(entry) : entry.source && Object.freeze({...entry.source, id: entry.key})
-        check(entry.loaded && facts, 'audited splice requires a loaded row with ordering facts')
-        splice.set(entry.key, facts)
-      }
+      if (splice?.has(entry.key)) this.#captureSpliceFacts(entry, splice)
     }
+  }
+  #captureSpliceFacts(entry: Entry, splice: Map<string, OriginalGroundOrderObject | null>): void {
+    // The preceding physical review refreshed the executable DTO. Metadata
+    // rows supply their original ordering data directly.
+    const facts = entry.actor ? this.#factDtos.get(entry) : entry.source && Object.freeze({...entry.source, id: entry.key})
+    check(entry.loaded && facts, 'audited splice requires a loaded row with ordering facts')
+    splice.set(entry.key, facts)
   }
   #poseGuard(state: State): void {
     // A query into the NEW tile must detect an omitted old link too. Reviewing
@@ -1382,21 +1385,38 @@ export default class AuthoritySourceGroundOrder {
   /** Prepare one same-sector splice using detached ordering data from its
    * full before-state scan. The ordinary participant still validates each
    * live phase independently. */
-  prepareLoadedMove(input: {readonly handle: OriginalObjectHandle; readonly tile: SourceGroundTile;
-    readonly facts: OriginalGroundOrderObject}): PreparedSourceGroundOrder {
+  prepareLoadedMove(input: LoadedMove): PreparedSourceGroundOrder {
+    return this.#prepareLoadedMove(input, false)
+  }
+
+  /** Standalone player steps collect the destination order during preparation.
+   * Their full before-state audit runs at the required physical preflight. */
+  prepareLoadedPlayerStep(input: LoadedMove): PreparedSourceGroundOrder {
+    return this.#prepareLoadedMove(input, true)
+  }
+
+  #prepareLoadedMove(input: LoadedMove, auditAtPreflight: boolean): PreparedSourceGroundOrder {
     const scope = this.#live(), before = this.#state, epoch = this.#epoch, fields = data(input, ['handle', 'tile', 'facts']),
       entry = this.#known(before, fields.handle), tile = this.#tile(fields.tile), facts = this.#detachedFacts(entry, fields.facts)
     check(entry.active && entry.actor && entry.loaded && sectorContains(sectorAt(entry.loaded), tile), 'single loaded move requires the same covered sector')
     this.#covered(tile)
     const splice = new Map<string, OriginalGroundOrderObject | null>()
     for (const key of before.loaded.get(tkey(tile)) ?? []) if (key !== entry.key) splice.set(key, null)
-    this.#validate(before, true, splice, true)
+    if (auditAtPreflight) {
+      for (const key of splice.keys()) {
+        const occupant = before.entries.get(key)
+        check(occupant, 'destination link lost its allocation')
+        this.#review(occupant, true, undefined, true)
+        this.#captureSpliceFacts(occupant, splice)
+      }
+    } else this.#validate(before, true, splice, true)
     const revision = scope.references.allocationRevision()
     check(scope === this.#live() && before === this.#state && epoch === this.#epoch && this.#referenceRevision(scope, before, revision),
       'loaded move audit was superseded')
     const token = {}, candidate = this.#openCandidate(token)
     try {
       candidate.singleMove = true
+      if (auditAtPreflight) candidate.playerStepPreflight = false
       candidate.events = 1
       this.#acceptFacts(candidate.after, entry, facts, candidate)
       this.#unlink(candidate.after, entry.key, 'loaded')
@@ -1571,8 +1591,8 @@ export default class AuthoritySourceGroundOrder {
       this.#matchMembers(candidate.after, candidate.members!)
     }
     for (const entry of candidate.after.entries.values()) {
-      // The fresh before-state review already checked these links when there
-      // was no intervening review of a bound allocation candidate.
+      // Unchanged links belong to the complete before-state audit. A player
+      // step requires that audit at preflight before its candidate can apply.
       if (!candidate.allocations && candidate.before.entries.get(entry.key) === entry) continue
       if (entry.loaded) {this.#covered(entry.loaded); check(entry.active && entry.pose && samePose(entry.loaded, entry.pose), 'candidate loaded link differs from final pose')}
       if (entry.find) check(entry.active && entry.pose && sectorContains(entry.find, entry.pose), 'candidate Find link differs from final pose')
@@ -1580,7 +1600,7 @@ export default class AuthoritySourceGroundOrder {
     }
     check(this.#pending.get(token) === candidate && candidate.before === this.#state && candidate.epoch === this.#epoch, 'prepared link journal was superseded')
     candidate.status = 'sealed'
-    return AuthoritySourceGroundOrder.#facade(this, token)
+    return AuthoritySourceGroundOrder.#facade(this, token, candidate.playerStepPreflight === undefined)
   }
   /** Restore direct arrays against exact genuine final allocation lifetimes.
    * A prepared reference restore may additionally retain omitted future rows,
@@ -1655,14 +1675,17 @@ export default class AuthoritySourceGroundOrder {
     candidate.after = state; this.#pending.set(token, candidate)
     return AuthoritySourceGroundOrder.#facade(this, token)
   }
-  static #facade(owner: AuthoritySourceGroundOrder, token: object): PreparedSourceGroundOrder {
+  static #facade(owner: AuthoritySourceGroundOrder, token: object, capturePlanning = true): PreparedSourceGroundOrder {
     const weak = new WeakRef(owner), call = (operation: 'preflight' | 'apply' | 'undo' | 'preflightUndo' | 'publish' | 'discard') => {
       const service = weak.deref(); if (!service && operation === 'discard') return
       check(service, 'expired source ground service'); service.#operation(token, operation)
     }
     const prepared=Object.freeze({preflight: (after = false) => call(after ? 'preflightUndo' : 'preflight'), preflightApply: () => call('preflight'),
       apply: () => call('apply'), preflightRollback: () => call('preflightUndo'), rollback: () => call('undo'), publish: () => call('publish'), discard: () => call('discard')})
-    planningWeakSet.call(planningPreparedGround,prepared,{owner:weak,token});owner.#captureReadJournal(prepared,token);return prepared
+    if (capturePlanning) {
+      planningWeakSet.call(planningPreparedGround,prepared,{owner:weak,token});owner.#captureReadJournal(prepared,token)
+    }
+    return prepared
   }
   #operation(token: object, operation: 'preflight' | 'apply' | 'undo' | 'preflightUndo' | 'publish' | 'discard'): void {
     if (operation === 'discard') {this.discard(token); return}
@@ -1677,10 +1700,17 @@ export default class AuthoritySourceGroundOrder {
     }
     check(candidate.status === 'sealed' && candidate.before === this.#state && candidate.epoch === this.#epoch, 'source ground candidate was superseded')
     if (operation === 'preflight') {
+      const playerStep = candidate.playerStepPreflight !== undefined
+      if (playerStep) candidate.playerStepPreflight = false
       this.#validate(candidate.before, true, undefined, candidate.singleMove)
       if (candidate.allocations) assertAuthorityRuntimeReferenceCandidate(candidate.allocations, scope.references, scope.manager, candidate.registry!, 'before')
+      if (playerStep) {
+        check(this.#pending.get(token) === candidate && candidate.before === this.#state && candidate.epoch === this.#epoch, 'player step preflight was superseded')
+        candidate.playerStepPreflight = true
+      }
       return
     }
+    check(candidate.playerStepPreflight !== false, 'player step requires Ground preflight')
     const retained = candidate.kind === 'journal' && !candidate.allocations &&
       scope.references.allocationRevision() === candidate.before.revision
     if (retained) {

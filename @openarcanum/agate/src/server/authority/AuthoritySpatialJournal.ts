@@ -124,6 +124,10 @@ export default class AuthoritySpatialJournal {
     return this.prepare(operations.map(movement => ({kind: 'move', movement})))
   }
 
+  preparePlayerStep(movement: AuthoritySpatialMove): PreparedSourceGroundOrder {
+    return this.#prepare([{kind: 'move', movement}], undefined, true)
+  }
+
   /** Item producers retain unavailable entries explicitly. An admitted source
    * host must reject those entries instead of silently dropping their effects.
    * Following moves must really be deferred until after the whole item callback
@@ -135,6 +139,10 @@ export default class AuthoritySpatialJournal {
   }
 
   prepare(input: readonly AuthoritySpatialOperation[], candidate?: AuthoritySpatialCandidate): PreparedSourceGroundOrder {
+    return this.#prepare(input, candidate, false)
+  }
+
+  #prepare(input: readonly AuthoritySpatialOperation[], candidate: AuthoritySpatialCandidate | undefined, playerStep: boolean): PreparedSourceGroundOrder {
     const selectedRegistration=selectedOption(candidate)
     if(selectedRegistration){
       const options=selectedData(this,'options'),references=selectedData(options,'references') as AuthorityRuntimeReferences,manager=selectedData(options,'manager') as Manager,
@@ -227,7 +235,10 @@ export default class AuthoritySpatialJournal {
             // LOCATION/offset. Inventory is not a new insertion filter here.
             check(row.loaded, 'loaded move is missing its required existing node')
             loaded(target)
-            if (operations.length === 1 && !candidate) return order.prepareLoadedMove({handle: row.handle, tile: target, facts: next})
+            if (operations.length === 1 && !candidate) {
+              const loadedMove = {handle: row.handle, tile: target, facts: next}
+              return playerStep ? order.prepareLoadedPlayerStep(loadedMove) : order.prepareLoadedMove(loadedMove)
+            }
             order.stage(token, {kind: 'loaded-move', handle: row.handle, tile: target, screenOffset: move.to.offset, facts: next})
             row.pose = target; row.facts = next
           } else {

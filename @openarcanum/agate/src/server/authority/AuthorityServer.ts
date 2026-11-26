@@ -6443,10 +6443,11 @@ export class AuthorityServer {
 
   /** An individual movement frame has no allocation-table rebuild. Its native
    * DD020 position write still shares the ground-list undo barrier. */
-  private prepareMovementCommit(operations: readonly AuthoritySpatialMove[]): PreparedAuthoritySpatialMoves {
+  private prepareMovementCommit(operations: readonly AuthoritySpatialMove[], playerStep = false): PreparedAuthoritySpatialMoves {
     const participants: PreparedAuthoritySpatialMoves[] = []
     try {
-      if (this.spatialJournal) participants.push(this.spatialJournal.prepareMoves(operations))
+      if (this.spatialJournal) participants.push(playerStep && operations.length === 1
+        ? this.spatialJournal.preparePlayerStep(operations[0]!) : this.spatialJournal.prepareMoves(operations))
       if (this.objectLights) {
         // One AI tick can cross several centers and emit several offset frames.
         // The journal retains that complete ordered path. Light membership is
@@ -10508,7 +10509,7 @@ export class AuthorityServer {
       return
     }
     const placement = preparePartyPlacement([{entity: this.player, destination: this.map, position: [target.x, target.y]}]),
-      links = this.prepareMovementCommit(placement.movementOperations.map(movement => ({...movement, reason: 'pc-step'})))
+      links = this.prepareMovementCommit(placement.movementOperations.map(movement => ({...movement, reason: 'pc-step'})), true)
     let started = false, applied = false
     try {
       links.preflightApply(); placement.apply(); started = true; links.apply(); applied = true

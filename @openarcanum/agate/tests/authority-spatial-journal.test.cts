@@ -115,6 +115,58 @@ test('single-move audits recheck the allocation after a callback-backed pose rea
   assert.deepEqual(order.snapshot(), before)
 })
 
+test('a player step reviews unrelated actors at preflight and freshly again at apply', async t => {
+  const f = await fixture({}, ['Npc']); t.after(() => f.close())
+  const player = f.player, neighbor = f.modern.find((actor: any) => actor.base.type === 'Npc')
+  const origin = point(player), destination = [132, 258]
+  let reads = 0
+  const {order, spatial} = service(f, {sourceOffset: (actor: any) => {
+    if (actor === neighbor) reads++
+    return null
+  }})
+  const before = order.snapshot(), handle = f.references.handleFor(player)
+  reads = 0
+  const pending = spatial.preparePlayerStep({...move(player, destination), reason: 'pc-step'})
+  assert.equal(reads, 0, 'preparation does not read the actor outside the destination bucket')
+  assert.throws(() => order.assertPreparedRouteRead(pending, order.queryRevision()), /genuine prepared Ground/)
+  assert.throws(pending.apply, /requires Ground preflight/)
+  pending.preflightApply()
+  assert.equal(reads, 1, 'preflight reviews the untouched actor once')
+
+  neighbor.base.offset.set(0, 1)
+  try {
+    assert.throws(pending.preflightApply, /unjournaled screen offset mutation/)
+    assert.throws(pending.apply, /requires Ground preflight/)
+  } finally {neighbor.base.offset.set(0, 0)}
+
+  pending.preflightApply()
+  player.base.location.set(...destination)
+  neighbor.base.offset.set(0, 1)
+  try {assert.throws(pending.apply, /unjournaled screen offset mutation/)}
+  finally {neighbor.base.offset.set(0, 0)}
+  pending.apply()
+  assert.deepEqual(order.read(handle).pose.location, destination)
+  pending.preflightRollback(); pending.rollback()
+  player.base.location.set(...origin)
+  assert.deepEqual(order.snapshot(), before)
+})
+
+test('a player step still splices behind equal ordering keys from its destination bucket', async t => {
+  const f = await fixture({}, ['Npc']); t.after(() => f.close())
+  const player = f.player, neighbor = f.modern.find((actor: any) => actor.base.type === 'Npc')
+  let reads = 0
+  const {order, spatial} = service(f, {sourceOffset: (actor: any) => {
+    if (actor === neighbor) reads++
+    return null
+  }})
+  const mask = (1 << 15) | (1 << 16), expected = order.queryLoaded(tile(f), mask, 0).map(key)
+  reads = 0
+  const pending = spatial.preparePlayerStep({...move(player, point(player)), reason: 'pc-step'})
+  assert.equal(reads, 1, 'the destination actor supplies its current splice facts')
+  pending.preflightApply(); pending.apply(); pending.publish()
+  assert.deepEqual(order.queryLoaded(tile(f), mask, 0).map(key), [expected[1], expected[0]])
+})
+
 test('cross-sector there-and-back retains both Find relocations despite unchanged final pose', async t => {
   const f = await fixture({sectors: 2}, ['Npc']); t.after(() => f.close()); const {order, spatial} = service(f),
     sector = {mapId: f.map.id, sector: [2, 4]}, other = {mapId: f.map.id, sector: [2, 5]}, old = order.queryFind(sector).map(key),
