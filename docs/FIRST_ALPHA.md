@@ -713,6 +713,60 @@ restored the temple checkpoint and completed the route with no errors on
 stderr. Local receipts are under
 `local-data/test-results/alpha-shared-member-binding/`.
 
+### Desktop performance on the clean import
+
+The desktop benchmark starts the Linux Electron client through the Start
+button and uses the client's ordinary Use commands for the temple round trip.
+It records loopback acknowledgements, elapsed authority tick work while the
+route is active, and renderer `requestAnimationFrame` intervals. It verifies
+all 65 tile placements, the two landings and their sound selections, and
+checks for renderer errors. The Linux reference was an AMD Ryzen 9 5900XT
+with Electron 44.7.0 and a private 1280×900 Xvfb display. The authority used
+512 MiB Node old-space, 8 MiB semi-space and an 8 GiB process data cap.
+Renderer intervals describe this display setup, including loading.
+
+Terrain publication now reads each object's type once per pass. Inventory
+validation also reads the owner type once and skips competing claims when
+the owner's list is empty. It still checks for unlisted items pointing at
+that owner. Both reads stay live on each pass. In separate CPU-profiled
+replays, direct samples in terrain publication fell from 1.82 to 1.61 s
+across the route. Inventory component classification fell from 1.19 to 0.55 s.
+
+| Metric | Baseline at `5720b94` | Updated |
+| --- | ---: | ---: |
+| All authority ticks, p95 | 66.7–69.0 ms | 65.6–66.4 ms |
+| Same-sector ticks without travel, p95 | 72.7–78.5 ms | 72.0–74.3 ms |
+| Active authority ticks, p95 | 240.2–248.1 ms | 236.2–242.3 ms |
+| Tile placements, p95 | 66.1–75.3 ms | 66.4–72.0 ms |
+| Use acknowledgements, p95 | 79.0–80.7 ms | 79.5–83.3 ms |
+| Renderer frame intervals, p95 | 83.4 ms | 83.4 ms |
+
+The ranges cover three unprofiled runs per build, with identical paths,
+landings, sound selections, and desktop/UI bundles. The 61 ordinary movement
+ticks improved modestly. Every active tick exceeded 50 ms. The two sector
+crossings per updated run took 236–255 ms and the two door transition ticks
+took 882–1,163 ms. Those four ticks dominate active p95. Each run issued two
+Use commands and reported no renderer console errors. The engine and tooling
+type checks and 56 focused tests passed, including reciprocal inventory,
+collision and strike-frame checks. A fresh authority restored the temple
+checkpoint and returned to town with the correct sound selection. Local
+receipts are under `local-data/test-results/2026-11-26-alpha-desktop/`.
+
+The fresh import starts PC16086 with movement enabled. The combat query
+reports zero targets and the attack control is unavailable. The import still
+needs the Native PC/opponent melee encounter for desktop strike verification
+and timing.
+
+After building the engine, UI and desktop host, run the benchmark against
+the import's `world/` directory. Use a new receipt name on every run. Add
+`--profile` for a separate authority CPU profile.
+
+```sh
+npm run benchmark:alpha-desktop -- --xvfb \
+  --data local-data/alpha-import/world \
+  --out local-data/test-results/alpha-desktop-recheck.json
+```
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback

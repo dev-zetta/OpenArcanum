@@ -56,6 +56,24 @@ test('fresh combined projection preserves sorted quantities and returns detached
   assert.deepEqual(f.ownership.validatedActorInventory(),expected);assert.equal(JSON.stringify(f.actor.critter.inventory),before)
   assert.equal(f.ownership.validateCurrent(),undefined,'legacy void validation remains void')
 })
+
+test('reciprocal validation checks reverse links for an empty inventory and competing claims for a listed item', async t => {
+  const {map, actor, box, first} = await fixture(t)
+  const validate = () => api.validateOwnership(map, actor)
+  actor.critter.inventory = []
+  actor.critter.inventoryIndex = 0
+  assert.equal(validate().code, 'UNSUPPORTED_CONTAINER', 'an unlisted item still points to the actor')
+  first.item.parent = null
+  assert.deepEqual(validate().items, [])
+
+  first.item.parent = actor.sourcePath
+  actor.critter.inventory = [{id: first.sourcePath, slot: 7}]
+  actor.critter.inventoryIndex = 1
+  assert.equal(validate().items.length, 1)
+  box.container.inventory = [...box.container.inventory, {id: first.sourcePath, slot: 8}]
+  box.container.inventoryIndex = 2
+  assert.equal(validate().code, 'UNSUPPORTED_CONTAINER', 'another owner claims the same listed item')
+})
 test('passive planning uses the genuine live location when an ordinary candidate row has no grid override',async t=>{
   const f=await fixture(t),raw=api.createAuthorityRawPlanningData(),engine=new api.Engine({host:{getObject(){return null},isOff(){return false},prepareObjectWrites(){return{apply(){},rollback(){}}},emitPresentation(){}},resolver:{contentIdentity:'owned-held-locations',resolve(){return undefined}}})
   let held:any

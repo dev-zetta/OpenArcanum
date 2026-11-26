@@ -365,8 +365,11 @@ interface NativeEquipmentProjection {readonly holder:AuthorityEntity;readonly lo
 interface NativeEquipmentRemoval {readonly transactions:AuthorityItemTransactions;readonly draft:ScriptTransactionDraft;readonly item:ItemEntity;readonly holder:AuthorityEntity;readonly location:number;readonly leases:readonly EntityAllocationLease[];readonly source?:SourceEquipmentBinding}
 const equipmentLocation=(value:unknown):value is number=>integer(value)&&(value>=0&&value<120||value>=1000&&value<=1008)
 const wornLocation=(value:number):boolean=>value>=1000&&value<=1008
-const componentOf = (entity: AuthorityEntity): InventoryComponent | null | undefined => entity.base?.type === 'Container' ? entity.container :
-  ['Pc', 'Npc'].includes(entity.base?.type) ? entity.critter : null
+function componentOf(entity: AuthorityEntity): InventoryComponent | null | undefined {
+  const type = entity.base?.type
+  if (type === 'Container') return entity.container
+  return type === 'Pc' || type === 'Npc' ? entity.critter : null
+}
 const entitiesOf = authorityEntities
 const copyEntries = (entries: InventoryEntry[]) => entries.map(entry => ({ id: entry.id, slot: entry.slot }))
 const hasKeyRing = (items: InventoryItem[]) => items.some(item => item.type === 'KeyRing' || item.type === 'Keyring')
@@ -597,9 +600,12 @@ export function validateOwnership(map: AuthorityMap, owner: AuthorityEntity, cod
     }
     ids.add(entry.id); slots.add(entry.slot); items.push(item)
   }
+  const hasListedItems = ids.size > 0
   for (const entity of entities) {
     if (entity.item?.parent === owner.sourcePath && (!entity.sourcePath || !ids.has(entity.sourcePath)) && !unlisted.has(entity)) return invalid()
-    if (entity === owner) continue
+    // An empty inventory has no listed ID for another owner to claim. Still
+    // check reverse parent links so an unlisted item cannot pass admission.
+    if (!hasListedItems || entity === owner) continue
     const other = componentOf(entity)
     if (Array.isArray(other?.inventory) && other.inventory.some(entry => ids.has(entry?.id))) return invalid()
   }

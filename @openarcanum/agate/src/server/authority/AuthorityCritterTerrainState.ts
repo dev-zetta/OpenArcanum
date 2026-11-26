@@ -107,7 +107,8 @@ export default class AuthorityCritterTerrainState {
       // Released pooled objects may already have no Base component. Validate
       // every published registration before selecting admitted native types.
       if (!staged.includes(raw)) this.#manager.assertEntityAllocation(raw)
-      check(NativeEntityTypes.enums.some(type => type.key === raw.base?.type), 'registered object type is outside the native terrain universe')
+      const type = raw.base?.type
+      check(NativeEntityTypes.enums.some(nativeType => nativeType.key === type), 'registered object type is outside the native terrain universe')
       const entity = raw as unknown as AuthorityEntity, id = entity === this.#player ? entity.id : entity.sourcePath
       check(raw.manager === this.#manager && key === entity.id && typeof id === 'string' && id.length > 0 && id.length <= 1024 && !found.has(id), 'ambiguous object allocation')
       check(staged.includes(raw) || sameAuthorityWorld(this.#bindingMap, entity.map) && this.#maps.get(entity.map.id!) === entity.map && entity.map.entityManager === this.#manager as unknown, 'object is outside its canonical world')

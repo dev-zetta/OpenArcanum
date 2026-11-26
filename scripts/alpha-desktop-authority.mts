@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import {Session} from 'node:inspector/promises'
+import {getHeapStatistics} from 'node:v8'
+import {readFileSync} from 'node:fs'
+
+type Tick = {ms: number; sameSector: number; crossing: number; travel: number}
+type Position = {sectorX: number; sectorY: number}
+type MeasuredAuthority = {
+  advanceSimulationAsync(now: number): Promise<void>
+  applyPlayerStep(from: Position, to: Position): void
+  completePendingUse(...args: unknown[]): unknown
+}
+const ticks: Tick[] = []
+const placements: number[] = []
+let recording = false
+let overlap = 0
+let active: Tick | undefined
+let profiler: Session | undefined
+
+export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}) {
+  const prototype = server.prototype as MeasuredAuthority
+  const advance = prototype.advanceSimulationAsync
+  prototype.advanceSimulationAsync = async function(now) {
+    if (!recording || active) {
+      if (recording) overlap++
+      return advance.call(this, now)
+    }
+    const started = performance.now()
+    const tick = active = {ms: 0, sameSector: 0, crossing: 0, travel: 0}
+    try { await advance.call(this, now) }
+    finally {
+      tick.ms = performance.now() - started
+      if (ticks.length < 10_000) ticks.push(tick)
+      active = undefined
+    }
+  }
+
+  const place = prototype.applyPlayerStep
+  prototype.applyPlayerStep = function(from, to) {
+    const start = performance.now()
+    const result = place.call(this, from, to)
+    if (active) {
+      if (from.sectorX === to.sectorX && from.sectorY === to.sectorY) active.sameSector++
+      else active.crossing++
+      placements.push(performance.now() - start)
+    }
+    return result
+  }
+
+  const use = prototype.completePendingUse
+  prototype.completePendingUse = function(...args) {
+    const result = use.apply(this, args)
+    if (active) active.travel++
+    return result
+  }
+
+  process.on('message', (message: unknown) => {
+    if (!message || typeof message !== 'object' || !('type' in message)) return
+    void (async () => {
+      if (message.type === 'alpha-bench-start') {
+        if ('profile' in message && message.profile === true) {
+          profiler = new Session()
+          profiler.connect()
+          await profiler.post('Profiler.enable')
+          await profiler.post('Profiler.setSamplingInterval', {interval: 1000})
+          await profiler.post('Profiler.start')
+        }
+        recording = true
+        process.send?.({type: 'alpha-bench-started'})
+      } else if (message.type === 'alpha-bench-stop') {
+        recording = false
+        const profile = profiler ? (await profiler.post('Profiler.stop')).profile : undefined
+        profiler?.disconnect()
+        const limits = readFileSync('/proc/self/limits', 'utf8')
+        const data = /^Max data size\s+(\d+)\s+(\d+)\s+bytes/m.exec(limits)
+        process.send?.({type: 'alpha-bench-samples', ticks, placements, overlap, profile, runtime: {
+          node: process.version, dataSoftBytes: Number(data?.[1]), dataHardBytes: Number(data?.[2]),
+          argv: process.execArgv, heapLimitBytes: getHeapStatistics().heap_size_limit,
+        }})
+      }
+    })().catch(error => process.send?.({type: 'alpha-bench-error', error: String(error)}))
+  })
+}

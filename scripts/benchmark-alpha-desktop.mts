@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import assert from 'node:assert/strict'
+import {spawn, spawnSync, type ChildProcess} from 'node:child_process'
+import {createHash, randomBytes} from 'node:crypto'
+import {existsSync} from 'node:fs'
+import {copyFile, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises'
+import {createRequire} from 'node:module'
+import {tmpdir} from 'node:os'
+import path from 'node:path'
+import {setTimeout as delay} from 'node:timers/promises'
+import {parseArgs} from 'node:util'
+import {build} from 'esbuild'
+
+const {values} = parseArgs({options: {
+  data: {type: 'string'}, out: {type: 'string'}, profile: {type: 'boolean'}, xvfb: {type: 'boolean'},
+}})
+assert.equal(process.platform, 'linux', 'This benchmark verifies Linux process limits')
+assert.ok(values.data && values.out, 'Use --data <imported world> --out <new receipt.json> [--profile] [--xvfb]')
+const root = path.resolve(import.meta.dirname, '..')
+const output = path.resolve(values.out)
+const profileOutput = output.replace(/\.json$/, '') + '.cpuprofile'
+assert.ok(!existsSync(output) && (!values.profile || !existsSync(profileOutput)), 'Use a new receipt path')
+const work = await mkdtemp(path.join(tmpdir(), 'alpha-desktop-benchmark-'))
+const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
+
+function summarize(samples: number[]) {
+  if (!samples.length) return {count: 0}
+  const sorted = samples.toSorted((a, b) => a - b)
+  const percentile = (p: number) => Number(sorted[Math.ceil(sorted.length * p) - 1]!.toFixed(3))
+  return {count: sorted.length, p50Ms: percentile(0.5), p95Ms: percentile(0.95), maxMs: percentile(1)}
+}
+
+async function startDisplay() {
+  const slot = Array.from({length: 100}, (_, index) => 90 + index).find(number =>
+    !existsSync(`/tmp/.X11-unix/X${number}`) && !existsSync(`/tmp/.X${number}-lock`))
+  assert.ok(slot, 'No private X11 display available')
+  const display = ':' + slot, auth = path.join(work, 'Xauthority')
+  await writeFile(auth, '', {mode: 0o600})
+  const add = spawnSync('xauth', ['-f', auth, 'add', display, '.', randomBytes(16).toString('hex')], {stdio: 'inherit'})
+  assert.equal(add.status, 0, 'Could not prepare private display authorization')
+  const server = spawn(path.join(root, 'scripts/oracle/xvfb.sh'),
+    [display, '-screen', '0', '1280x900x24', '-nolisten', 'tcp', '-auth', auth, '-noreset'], {stdio: 'inherit'})
+  let failed = false
+  server.once('error', () => {failed = true})
+  const env = {...process.env, DISPLAY: display, XAUTHORITY: auth}
+  for (let attempt = 0; attempt < 50 && !failed && server.exitCode === null; attempt++) {
+    if (spawnSync('xdpyinfo', ['-display', display], {env, stdio: 'ignore'}).status === 0) return {server, env}
+    await delay(100)
+  }
+  server.kill()
+  throw new Error('Private Xvfb display was unavailable')
+}
+
+let display: ChildProcess | undefined
+try {
+  const data = path.resolve(values.data)
+  const worldHash = hash(await readFile(path.join(data, 'alpha-world-manifest.json')))
+  const bundle = {absWorkingDir: root, bundle: true, format: 'cjs' as const, platform: 'node' as const, target: 'node24',
+    external: ['electron', 'workerpool'], loader: {'.glsl': 'text' as const}}
+  await Promise.all([
+    build({...bundle, stdin: {resolveDir: root, contents: `
+      import {AuthorityServer} from './@openarcanum/agate/src/server/authority/AuthorityServer';
+      import './@openarcanum/agate/src/server/authority/entry';
+      import {instrumentAlphaDesktopAuthority} from './scripts/alpha-desktop-authority.mts';
+      instrumentAlphaDesktopAuthority(AuthorityServer);
+    `}, outfile: path.join(work, 'authority.cjs')}),
+    build({...bundle, entryPoints: ['scripts/alpha-desktop-client.cts'], outfile: path.join(work, 'desktop.cjs')}),
+  ])
+  let env = {...process.env}
+  if (values.xvfb) {
+    const privateDisplay = await startDisplay()
+    display = privateDisplay.server
+    env = privateDisplay.env
+  }
+  delete env.ELECTRON_RUN_AS_NODE
+  delete env.OPENARCANUM_DEVELOPMENT_MAP
+  delete env.OPENARCANUM_SCRIPT_MANIFEST
+  delete env.OPENARCANUM_MODULE
+  Object.assign(env, {
+    OPENARCANUM_DATA_PATH: data, ALPHA_BENCH_WORK: work, ALPHA_BENCH_PROFILE: values.profile ? '1' : '0',
+    NODE_OPTIONS: '--max-old-space-size=512 --max-semi-space-size=8',
+  })
+  const electron = createRequire(import.meta.url)('electron') as string
+  const args = [...(display ? ['--ozone-platform=x11'] : []), '--js-flags=--max-old-space-size=512 --max-semi-space-size=8',
+    path.join(work, 'desktop.cjs')]
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(electron, args, {cwd: root, env, stdio: 'inherit', signal: AbortSignal.timeout(160_000)})
+    child.once('error', reject)
+    child.once('close', (code, signal) => code === 0 ? resolve() : reject(new Error(`Electron benchmark exited (${signal ?? code})`)))
+  })
+  const samples = JSON.parse(await readFile(path.join(work, 'samples.json'), 'utf8')) as {
+    worldSha256: string; errors: string[]
+    authority: {ticks: {ms: number; sameSector: number; crossing: number; travel: number}[]; placements: number[];
+      overlap: number; runtime: {argv: string[]; dataSoftBytes: number; dataHardBytes: number}}
+    renderer: {frames: number[]; firstFrame: number; lastFrame: number; uses: {ackMs: number; path: number[][]}[]}
+  }
+  const {authority, renderer} = samples
+  assert.equal(samples.worldSha256, worldHash)
+  assert.deepEqual(samples.errors, [])
+  assert.equal(authority.placements.length, 65)
+  assert.equal(authority.ticks.reduce((sum, tick) => sum + tick.sameSector + tick.crossing, 0), 65)
+  assert.equal(authority.ticks.reduce((sum, tick) => sum + tick.travel, 0), 2)
+  assert.equal(authority.overlap, 0, 'Overlapping work makes tick attribution ambiguous')
+  assert.equal(renderer.uses.length, 2)
+  assert.ok(renderer.frames.length > 10 && renderer.lastFrame > 2, 'Renderer did not present the route')
+  assert.ok(authority.runtime.argv.includes('--max-old-space-size=512') && authority.runtime.argv.includes('--max-semi-space-size=8'))
+  assert.equal(authority.runtime.dataSoftBytes, 8589934592)
+  assert.equal(authority.runtime.dataHardBytes, 8589934592)
+  const movement = authority.ticks.filter(tick => tick.sameSector || tick.crossing || tick.travel).map(tick => tick.ms)
+  const sameSector = authority.ticks.filter(tick => tick.sameSector && !tick.crossing && !tick.travel).map(tick => tick.ms)
+  const crossings = authority.ticks.filter(tick => tick.crossing && !tick.travel).map(tick => tick.ms)
+  const travel = authority.ticks.filter(tick => tick.travel).map(tick => tick.ms)
+  const report = {...samples, profile: !!values.profile, display: display ? 'Xvfb 1280x900x24' : 'desktop session',
+    authoritySha256: hash(await readFile(path.join(work, 'authority.cjs'))),
+    desktopSha256: hash(await readFile(path.join(root, 'dist-electron/main.cjs'))),
+    uiSha256: hash(await readFile(path.join(root, 'dist/index.html'))),
+    measurements: {
+      ticks: summarize(authority.ticks.map(tick => tick.ms)), activeTicks: summarize(movement),
+      sameSectorTicks: summarize(sameSector), crossingTicks: summarize(crossings), travelTicks: summarize(travel),
+      activeTicksOver50ms: movement.filter(value => value > 50).length, placements: summarize(authority.placements),
+      acknowledgement: summarize(renderer.uses.map(use => use.ackMs)), rendererFrameIntervals: summarize(renderer.frames),
+    },
+  }
+  await writeFile(output, JSON.stringify(report, null, 2) + '\n', {flag: 'wx', mode: 0o600})
+  if (values.profile) await copyFile(path.join(work, 'authority.cpuprofile'), profileOutput)
+  console.info(report.measurements)
+} finally {
+  display?.kill()
+  await rm(work, {recursive: true, force: true})
+}
