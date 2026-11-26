@@ -7,6 +7,7 @@ import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
+import {setImmediate as nextJob} from 'node:timers/promises'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
 import {build} from 'esbuild'
@@ -44,12 +45,16 @@ type BenchmarkAuthority = {
   start(): Promise<Ready>
   stop(): Promise<void>
   advanceSimulationAsync(now: number): Promise<void>
+  loadWorld(): Promise<void>
+  player: {base: {location: TileLocation}}
+  applyPlayerStep(from: TileLocation, to: TileLocation): void
 }
 type AuthorityFactory = (options: {dataPath: string; mapId: string; tickMs: number}) => BenchmarkAuthority
 type CommandContext = {version: Version; epoch: number; next: number}
 type TickActivity = {sameSectorSteps: number; sectorCrossings: number; completedUses: number}
 type TickSample = TickActivity & {index: number; durationMs: number}
 type SectorLocation = {sectorX: number; sectorY: number}
+type TileLocation = SectorLocation & {x: number; y: number}
 
 function tickGroup(tick: TickActivity) {
   if (tick.completedUses) return 'scriptedTravel'
@@ -68,10 +73,49 @@ function summarize(values: number[]) {
   }
 }
 
-async function runAuthority(bundle: string, data: string) {
+function loadAuthority(bundle: string, data: string): BenchmarkAuthority {
   const load = createRequire(import.meta.url)
   const {createAuthorityServer: createServer} = load(bundle) as {createAuthorityServer: AuthorityFactory}
-  const server = createServer({dataPath: data, mapId: town.name, tickMs})
+  return createServer({dataPath: data, mapId: town.name, tickMs})
+}
+
+async function replayTileCpu(bundle: string, data: string) {
+  const server = loadAuthority(bundle, data)
+  const [x, y] = town.start
+  const endpoints = [town.start, [x, y - 1]] as const
+  const warmupSteps = 10, measuredSteps = 20
+  const samples: {cpuMs: number; wallMs: number}[] = []
+  try {
+    // Load the real authority world without scheduling live frames.
+    await server.loadWorld()
+    const position = () => {
+      const at = server.player.base.location
+      return [at.x, at.y]
+    }
+    assert.deepEqual(position(), endpoints[0])
+    const Location = server.player.base.location.constructor as new (x: number, y: number) => TileLocation
+    const locations = endpoints.map(([x, y]) => new Location(x, y))
+    assert.equal(locations[0].sectorX, locations[1].sectorX)
+    assert.equal(locations[0].sectorY, locations[1].sectorY)
+    for (let index = 0; index < warmupSteps + measuredSteps; index++) {
+      const from = locations[index % 2], to = locations[(index + 1) % 2]
+      assert.deepEqual(position(), [from.x, from.y])
+      // Release WeakRef keep-alives between placement transactions.
+      await nextJob()
+      const began = performance.now(), before = process.cpuUsage()
+      server.applyPlayerStep(from, to)
+      const cpu = process.cpuUsage(before), wallMs = performance.now() - began
+      assert.deepEqual(position(), [to.x, to.y])
+      if (index >= warmupSteps) samples.push({cpuMs: (cpu.user + cpu.system) / 1000, wallMs})
+    }
+    return {map: town.name, endpoints, warmupSteps,
+      cpu: summarize(samples.map(sample => sample.cpuMs)), wall: summarize(samples.map(sample => sample.wallMs)),
+      samples: samples.map(({cpuMs, wallMs}) => ({cpuMs: round(cpuMs), wallMs: round(wallMs)}))}
+  } finally {await server.stop()}
+}
+
+async function runAuthority(bundle: string, data: string) {
+  const server = loadAuthority(bundle, data)
   const ticks: TickSample[] = [], intervals: number[] = []
   const work: Record<'useTarget' | 'applyPlayerStep' | 'prepareMovementCommit' | 'publish' | 'completePendingUse', number[]> = {
     useTarget: [], applyPlayerStep: [], prepareMovementCommit: [], publish: [], completePendingUse: [],
@@ -297,8 +341,8 @@ async function replay(bundle: string, data: string) {
 }
 
 async function main() {
-  const {values} = parseArgs({options: {data: {type: 'string'}, out: {type: 'string'}, help: {type: 'boolean'}}})
-  const usage = 'npm run benchmark:alpha -- --data <assembled-alpha-world> --out <new-receipt.json>'
+  const {values} = parseArgs({options: {data: {type: 'string'}, out: {type: 'string'}, 'tile-cpu': {type: 'boolean'}, help: {type: 'boolean'}}})
+  const usage = 'npm run benchmark:alpha -- --data <assembled-alpha-world> --out <new-receipt.json> [--tile-cpu]'
   if (values.help) { console.info(usage); return }
   assert.ok(values.data && values.out, usage)
   const data = path.resolve(values.data)
@@ -312,8 +356,14 @@ async function main() {
     await build({absWorkingDir: root, entryPoints: ['@openarcanum/agate/src/server/authority/AuthorityServer.ts'],
       outfile: bundle, bundle: true, platform: 'node', format: 'cjs', target: 'node24', loader: {'.glsl': 'text'},
       external: ['electron', 'workerpool']})
-    const report = {format: 'openarcanum-alpha-route-benchmark', version: 1, node: process.version, tickMs,
-      worldSha256: sha256(manifest), authoritySha256: sha256(await readFile(bundle)), ...await replay(bundle, data)}
+    const metadata = {version: 1, node: process.version, worldSha256: sha256(manifest), authoritySha256: sha256(await readFile(bundle))}
+    if (values['tile-cpu']) {
+      const report = {format: 'openarcanum-alpha-tile-benchmark', ...metadata, ...await replayTileCpu(bundle, data)}
+      await writeFile(values.out, JSON.stringify(report, null, 2) + '\n', {flag: 'wx'})
+      console.info(`Measured ${report.cpu.count} same-sector placements. Receipt saved to ${values.out}`)
+      return
+    }
+    const report = {format: 'openarcanum-alpha-route-benchmark', ...metadata, tickMs, ...await replay(bundle, data)}
     await writeFile(values.out, JSON.stringify(report, null, 2) + '\n', {flag: 'wx'})
     console.info(`Verified ${report.routes.reduce((total, route) => total + route.steps, 0)} crossings. Receipt saved to ${values.out}`)
   } finally {

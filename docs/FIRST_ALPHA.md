@@ -364,6 +364,30 @@ completion itself took 938 and 950 ms. All 65 over-budget ticks included a
 tile step. The local receipt is
 `local-data/test-results/2026-11-26-alpha-movement/tick-activity.json`.
 
+### Isolated tile placement
+
+Use the same assembled world and a new receipt filename.
+
+```sh
+npm run benchmark:alpha -- \
+  --data local-tmp/scratch/shrouded-hills-world \
+  --out local-data/test-results/alpha-tile-new.json --tile-cpu
+```
+
+The benchmark loads the authority world and alternates between the spawn
+and its first neighboring tile on the scripted route. It verifies positions
+before and after each real placement, warms up for 10 steps and reports
+process CPU and wall time for the next 20. The normal route benchmark covers
+the live clock, socket publication, sector crossings and scripted arrivals.
+
+The lease experiment tried reusing the immediate stock lease validation
+during a same-sector audit. Median tile time across the live runs overlapped
+at 228–243 ms on the baseline and 233–236 ms with the change. Two isolated
+repeats measured 226–228 ms CPU at baseline and 228–235 ms CPU with the change.
+The experiment was withdrawn. The checkout command measured 233 ms median
+CPU on the restored baseline. Local receipts are under
+`local-data/test-results/alpha-single-lease-review/`.
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback
