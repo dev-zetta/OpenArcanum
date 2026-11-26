@@ -9,6 +9,7 @@ before(async () => {
   const root = path.resolve(__dirname, '../../..'), {build} = await import('esbuild')
   const built = await build({stdin: {contents: `export * from './server/authority/AuthorityReferenceUniverse';
     export {default as Manager,readManagerNativeRegistration,readManagerNativeRegistrationPhase,assertManagerNativeRegistrationEntity,reviewManagerNativeRegistrationPreflight} from './shared/entity/Manager'; export {default as Entity} from './shared/entity/Entity';
+    export {default as Utils} from './shared/misc/Utils';
     export {default as OriginalStartingInventory} from './server/authority/OriginalStartingInventory'; export * from './server/authority/OriginalStartingInventoryEcs';`, resolveDir: path.join(root, '@openarcanum/agate/src'),
     sourcefile: 'owned-reference-universe.ts'}, bundle: true, platform: 'node', format: 'cjs', target: 'node24',
     write: false, external: ['electron', 'workerpool']})
@@ -101,7 +102,7 @@ module.exports = {}
 
 // Opt-in structure tests use genuine modern allocations. The flag alone grants
 // no Original source row, native ObjectID, inventory permission or motion owner.
-async function fixedFixture(fixedInitialStructure = true, includeFood = false) {
+async function fixedFixture(fixedInitialStructure = true, includeFood = false, ownedRegistry = false) {
   const visual = {classes: {current: {type: 'Scenery', rawId: 0x10000000}}, render: {flags: [], scale: 100}}
   const documents: any = {
     16086: {Base: {type: 'Pc', prototype: 16086, flags: [], location: [2, 3], offset: [0, 0]}, Critter: {flags: []}, Visual: structuredClone(visual)},
@@ -126,6 +127,7 @@ async function fixedFixture(fixedInitialStructure = true, includeFood = false) {
   for (const entity of entities) {entity.map = map; entity.sourcePath = `owned/${entity.id}.json`}
   const options = {manager, maps, player, modernInitial: entities.slice(1), contentIdentity: 'f'.repeat(64),
     ...(fixedInitialStructure ? {fixedInitialStructure: true} : {})}
+  if (ownedRegistry) manager.enableAuthorityRegistry()
   const initial = api.captureAuthorityReferenceInitialWorld(options), cap = api.captureAuthorityReferenceUniverse({initial})
   return {manager, maps, map, player, scenery, bare, food, entities, documents, options, initial, cap,
     read() {return api.readAuthorityReferenceUniverse(cap, manager, manager.entities)},
@@ -207,20 +209,52 @@ test('fixed initial aliases seal genuine component prototype links and known abs
 })
 
 test('fixed initial token names and the actual name resolver reject changed signatures with exact restoration', async () => {
-  const f = await fixedFixture(), token = f.scenery.components.find((candidate: any) => candidate.componentName === 'Scenery'),
+  const f = await fixedFixture(true, false, true), token = f.scenery.components.find((candidate: any) => candidate.componentName === 'Scenery'),
     tokenDescriptor = Object.getOwnPropertyDescriptor(token, 'componentName'), EntityClass = f.scenery.constructor,
-    resolverDescriptor = Object.getOwnPropertyDescriptor(EntityClass, 'componentToName')
+    resolverDescriptor = Object.getOwnPropertyDescriptor(EntityClass, 'componentToName'),
+    classDescriptor = Object.getOwnPropertyDescriptor(token, 'name'), member = f.member(f.scenery)
   assert.ok(token); assert.equal(Object.isFrozen(token), false, 'shared constructor classes remain mutable outside this opt-in proof')
+  assert.equal(f.member(f.scenery) === member, true, 'the sealed row reuses its member projection')
+  const freeze = Object.getOwnPropertyDescriptor(Object, 'freeze')!
+  let memberFreezes = 0
+  try {
+    Object.defineProperty(Object, 'freeze', {...freeze, value: function(this: typeof Object, value: any) {
+      if (value?.entity === f.scenery && typeof value.assertCurrent === 'function') memberFreezes++
+      return Reflect.apply(freeze.value, this, [value])
+    }})
+    assert.equal(f.member(f.scenery) !== member, true)
+  } finally {Object.defineProperty(Object, 'freeze', freeze)}
+  assert.equal(memberFreezes, 1)
   try {
     Object.defineProperty(token, 'componentName', {value: 'RenamedScenery', writable: true, configurable: true})
     assert.throws(() => f.read(), /fixed.*structure|component.*signature|component binding changed/i)
   } finally {restoreOwn(token, 'componentName', tokenDescriptor)}
-  f.member(f.scenery).assertCurrent()
+  let nameReads = 0
+  try {
+    Object.defineProperty(token, 'name', {configurable: true, get() {nameReads++; return classDescriptor!.value}})
+    assert.throws(() => member.assertCurrent(), /component token name changed/)
+    assert.throws(() => f.read(), /component token name changed/)
+    assert.equal(nameReads, 0)
+  } finally {restoreOwn(token, 'name', classDescriptor)}
   try {
     Object.defineProperty(EntityClass, 'componentToName', {...resolverDescriptor, value: () => 'base'})
     assert.throws(() => f.read(), /fixed.*structure|component.*signature|component binding changed/i)
   } finally {restoreOwn(EntityClass, 'componentToName', resolverDescriptor)}
-  f.member(f.scenery).assertCurrent()
+  const utils = api.Utils, camelCase = utils.camelCase, ownsCamelCase = Object.getOwnPropertyDescriptor(utils, 'camelCase')
+  try {
+    Object.defineProperty(utils, 'camelCase', {configurable: true, value: camelCase})
+    member.assertCurrent()
+    Object.defineProperty(utils, 'camelCase', {configurable: true, value: () => 'base'})
+    assert.throws(() => member.assertCurrent(), /component-name selector changed/)
+  } finally {restoreOwn(utils, 'camelCase', ownsCamelCase)}
+  const parent = Object.getPrototypeOf(utils), inheritedCamelCase = Object.getOwnPropertyDescriptor(parent, 'camelCase')!
+  try {
+    Object.defineProperty(parent, 'camelCase', {...inheritedCamelCase, value: () => 'base'})
+    assert.throws(() => member.assertCurrent(), /component-name selector changed/)
+  } finally {restoreOwn(parent, 'camelCase', inheritedCamelCase)}
+  member.assertCurrent()
+  f.cap.dispose()
+  assert.throws(() => member.assertCurrent(), /disposed universe/)
 })
 
 test('fixed initial canonical map, prototype and registry changes fail current complete review', async () => {

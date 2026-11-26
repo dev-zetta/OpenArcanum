@@ -185,7 +185,7 @@ interface InitialBinding {
   readonly mapRows: readonly (readonly [string, WeakRef<AuthorityMap>])[]
   readonly player: WeakRef<Entity>
   readonly sourceRows?: OriginalRuntimeInitialRows
-  readonly rows: Map<Entity, {readonly allocation: Allocation; readonly lineage: Lineage}>
+  readonly rows: Map<Entity, {readonly allocation: Allocation; readonly lineage: Lineage; readonly active: true}>
 }
 interface MemberRow {
   readonly allocation: Allocation
@@ -222,6 +222,7 @@ const initials = new WeakMap<AuthorityReferenceInitialWorld, InitialBinding>()
 const universes = new WeakMap<AuthorityReferenceUniverse, UniverseBinding>()
 interface MemberMint {readonly universe:WeakRef<AuthorityReferenceUniverse>;readonly row:WeakRef<MemberRow>;readonly entity:WeakRef<Entity>;readonly key:string;readonly active:boolean;readonly lineage:Lineage;readonly assertCurrent:Function}
 const memberMints=new WeakMap<AuthorityReferenceUniverseMember,MemberMint>()
+const fixedMemberViews = new WeakMap<MemberRow, AuthorityReferenceUniverseMember>()
 interface NativeInitialDataAllocation {
  readonly allocation:Allocation;readonly entity:Entity;readonly manager:Manager;readonly registry:ReadonlyMap<string,Entity>;readonly maps:ReadonlyMap<string,AuthorityMap>
  readonly tokens:readonly (string|Function)[];readonly selectors:readonly string[];readonly names:readonly string[]
@@ -644,7 +645,7 @@ export function captureAuthorityReferenceInitialWorld(options: AuthorityReferenc
       check(modern.has(entity), 'initial allocation has no explicit declaration')
       lineage = Object.freeze({kind: 'initial-modern', key: digest([options.contentIdentity, entity.map.id, entity.sourcePath, allocation.type, allocation.prototypeId])})
     }
-    check(!keys.has(lineage.key), 'duplicate initial lineage'); keys.add(lineage.key); rows.set(entity, {allocation, lineage})
+    check(!keys.has(lineage.key), 'duplicate initial lineage'); keys.add(lineage.key); rows.set(entity, {allocation, lineage, active: true})
   }
   const identity = digest(['authority-reference-initial-v1', options.contentIdentity, sourceRows?.identity ?? null,
     [...rows.values()].map(row => row.lineage).sort((a, b) => a.key.localeCompare(b.key))])
@@ -685,7 +686,9 @@ function classify(binding: UniverseBinding, entity: Entity,review?:AuthorityRefe
       }else if(review)reviewAuthorityReferenceSupplier(review,()=>reviewOriginalRuntimeInitialRow(seed.sourceRows!,first.lineage.sourceRowKey!,entity as unknown as AuthorityEntity))
       else reviewOriginalRuntimeInitialRow(seed.sourceRows!, first.lineage.sourceRowKey, entity as unknown as AuthorityEntity)
     }
-    return {lineage: first.lineage, active: true}
+    // The initial classification is immutable. Original source admission above
+    // is still live even when the classification has the same identity.
+    return first
   }
   if(native)check(false,'native initial member cannot enter dynamic lineage suppliers')
   if(review)return classifyFencedModern(binding,entity,review,nativeGraph)
@@ -824,11 +827,17 @@ function reviewMember(cap: AuthorityReferenceUniverse, key: string, maps?: Reado
   const entity = reviewAllocation(row.allocation, binding.manager, binding.registry,
     maps ?? (review?reviewCaptureMaps(binding):reviewMaps(initial(binding.initial), binding.manager)), review, sealedEntity),
     current = classify(binding, entity,review,nativeGraph)
-  check(current.active === row.active && current.lineage.kind === row.lineage.kind && current.lineage.key === row.lineage.key &&
-    current.lineage.sourceRowKey === row.lineage.sourceRowKey, 'allocation activation or lineage scope changed')
+  check(current.active === row.active && (current.lineage === row.lineage ||
+    current.lineage.kind === row.lineage.kind && current.lineage.key === row.lineage.key &&
+    current.lineage.sourceRowKey === row.lineage.sourceRowKey), 'allocation activation or lineage scope changed')
   return row
 }
-function member(cap: AuthorityReferenceUniverse, row: MemberRow, entity: Entity): AuthorityReferenceUniverseMember {
+function member(cap: AuthorityReferenceUniverse, row: MemberRow, entity: Entity, reuseFixedView = false): AuthorityReferenceUniverseMember {
+  // Reuse only a projection finalized by the native freeze. A custom freeze
+  // still receives its usual receiver and fresh object on every call.
+  const freezeOwner = reuseFixedView ? Object : undefined, freeze = freezeOwner?.freeze
+  const cacheView = freeze === supplierFreeze, previous = cacheView ? fixedMemberViews.get(row) : undefined
+  if (previous?.entity === entity) return previous
   const key = row.key
   const value={key, entity, active: row.active, lineage: row.lineage,
     assertCurrent(review?:AuthorityReferenceUniverseSupplierReview, retainedRegistry?: ReadonlyMap<string, Entity>) {
@@ -837,7 +846,9 @@ function member(cap: AuthorityReferenceUniverse, row: MemberRow, entity: Entity)
   // Record the actual closure association before the unchanged legacy freeze
   // can return. Weak-key metadata is not an additional world lifetime owner.
   supplierApply(initialCaptureWeakSet,memberMints,[value,{universe:new initialCaptureWeakRef(cap),row:new initialCaptureWeakRef(row),entity:new initialCaptureWeakRef(entity),key,active:supplierDescriptor(value,'active')!.value,lineage:supplierDescriptor(value,'lineage')!.value,assertCurrent:supplierDescriptor(value,'assertCurrent')!.value}])
-  return Object.freeze(value)
+  const view = freezeOwner === undefined ? Object.freeze(value) : supplierApply(freeze!, freezeOwner, [value]) as AuthorityReferenceUniverseMember
+  if (cacheView) fixedMemberViews.set(row, view)
+  return view
 }
 /** Only actual installed/published allocations may receive genuine registered
  * leases. Prepare every lease under the same fresh per-row DATA scope before
@@ -1127,7 +1138,7 @@ export function captureAuthorityReferenceUniverse(options: AuthorityReferenceUni
     check(!binding.rows.has(key), 'duplicate allocation lineage')
     reviewAllocation(allocation, manager, registry, maps)
     const sealedEntity = binding.registryStamp && registryMapGet(registry, allocation.id) === entity ? entity : undefined
-    binding.rows.set(key, {allocation, key, ...classified, sealedEntity})
+    binding.rows.set(key, {allocation, key, lineage: classified.lineage, active: classified.active, sealedEntity})
   }
   // Every pinned initial allocation must remain represented. A new object with
   // its old string ID cannot silently replace an original or modern seed.
@@ -1177,7 +1188,7 @@ export function readAuthorityReferenceUniverse(value: AuthorityReferenceUniverse
     // No later row in this read may borrow an approval across that callback.
     if(native&&!native.disabled&&!nativeReadOutputPlumbing(row,result))native.disabled=true
     const entity = row.allocation.entity.deref()!
-    result.push(member(value, row, entity))
+    result.push(member(value, row, entity, !review && !binding.registration && row.sealedEntity === entity && !!row.allocation.structure))
     if(native&&!native.disabled&&!nativeReadLoopPlumbing(binding,result))native.disabled=true
   }
   return Object.freeze(result)

@@ -839,6 +839,44 @@ both temple transitions with the expected sound selection.
 Local receipts and CPU profiles are under
 `local-data/test-results/2026-11-26-alpha-melee-cache/`.
 
+### Component names and reference members during melee
+
+Fixed allocations validate live component and class name descriptors using
+the canonical constructors captured at registration. The normal Lodash
+selector checks the direct inheritance link and data slot. Other layouts
+still go through the general prototype-chain review. Committed fixed rows
+in a sealed registry can reuse their immutable member projection and initial
+lineage classification. Each read still checks the current registry, map,
+allocation lifetime, names and source lineage. Dynamic and supplier-backed
+reads retain their existing review path. A custom freeze function still
+receives a fresh projection.
+
+Electron 44.7.0 used the same Shrouded Hills import, Xvfb with SwiftShader,
+and 512 MiB old-space, 8 MiB semi-space and 8 GiB per-process data limits.
+Each run used benchmark seed 92, recorded attack frames 0–8 and observed the
+first hit reducing the opponent's HP from 55 to 51 and fatigue from 50 to 47.
+
+| Unprofiled melee tick p95 | Run 1 | Run 2 | Run 3 | Median |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline `9d710e1` | 4,665 ms | 3,593 ms | 3,443 ms | 3,593 ms |
+| Updated | 3,207 ms | 3,225 ms | 3,377 ms | 3,225 ms |
+
+The median live p95 fell by 10.2%. Each run recorded 11–12 active ticks, all
+above the 50 ms target.
+
+In separate CPU profiles, sampled component-name validation fell from 929
+to 680 ms and complete member review, including its callees, fell from
+4,117 to 3,671 ms. The profiled tick p95 was 3,555 ms on `9d710e1` and
+3,421 ms with the change. The engine build, test type checks and ten
+focused test cases passed. Local receipts and profiles are under
+`local-data/test-results/2026-11-26-alpha-melee-members/`.
+
+```sh
+npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --xvfb \
+  --data local-data/test-results/2026-11-26-alpha-melee/qualified/melee-world \
+  --out local-data/test-results/alpha-melee-members-recheck.json
+```
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback

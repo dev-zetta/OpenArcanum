@@ -16,7 +16,7 @@ export interface AuthorityFixedAllocationStructure {
   readonly profile: 'authority-fixed-allocation-structure-v1'
   readonly version: 1
 }
-interface NameRow { readonly token: WeakRef<ComponentConstructor>; readonly name: string; readonly className: string }
+interface NameRow { readonly token: ComponentConstructor; readonly name: string; readonly className: string }
 interface Binding {
   readonly manager: WeakRef<Manager>; readonly entity: WeakRef<Entity>; readonly prototype: WeakRef<Prototype>
   readonly id: string; readonly sourcePath: string; readonly prototypeId: number
@@ -41,6 +41,7 @@ const mapGet = Map.prototype.get
 const mapManagerGetter = Object.getOwnPropertyDescriptor(GameMap.prototype, 'entityManager')!.get!
 const componentName = Entity.componentToName
 const camelCase = Utils.camelCase
+const defaultCamelCaseOwner = Object.getPrototypeOf(Utils) as object
 const canonical = new Map<ComponentConstructor, string>(Object.entries(Components).map(([name, token]) => [token, name] as const))
 const fail = (detail: string): never => { throw new Error(`Fixed allocation structure: ${detail}`) }
 function check(value: unknown, detail: string): asserts value { if (!value) fail(detail) }
@@ -116,14 +117,22 @@ function sameDescriptor(left: PropertyDescriptor | undefined, right: PropertyDes
 function scope(value: AuthorityFixedAllocationStructure): Binding {
   const binding = bindings.get(value); check(binding, 'forged or copied proof'); return binding
 }
+function camelCaseCurrent(): boolean {
+  // The inherited Lodash property is an own data slot on Utils's usual parent.
+  // Recheck both slots live, using the general traversal for other layouts.
+  if (!Object.getOwnPropertyDescriptor(Utils, 'camelCase') && Object.getPrototypeOf(Utils) === defaultCamelCaseOwner) {
+    const descriptor = data(defaultCamelCaseOwner, 'camelCase')
+    if (descriptor) return descriptor.value === camelCase
+  }
+  return inheritedData(Utils, 'camelCase') === camelCase
+}
 function namesCurrent(names: readonly NameRow[]): void {
   check(Object.getOwnPropertyDescriptor(Entity, 'componentToName')?.value === componentName &&
-    inheritedData(Utils, 'camelCase') === camelCase, 'component-name selector changed')
-  for (const row of names) {
-    const token = row.token.deref(); check(token && !types.isProxy(token), 'component token expired or became foreign')
+    camelCaseCurrent(), 'component-name selector changed')
+  for (const { token, name: expectedName, className: expectedClassName } of names) {
     const name = Object.getOwnPropertyDescriptor(token, 'componentName'), className = Object.getOwnPropertyDescriptor(token, 'name')
-    check(name && Object.hasOwn(name, 'value') && name.value === row.name &&
-      className && Object.hasOwn(className, 'value') && className.value === row.className, 'component token name changed')
+    check(name && Object.hasOwn(name, 'value') && name.value === expectedName &&
+      className && Object.hasOwn(className, 'value') && className.value === expectedClassName, 'component token name changed')
   }
 }
 
@@ -202,7 +211,8 @@ export function captureFixedAllocationStructure(manager: Manager, entity: Entity
       tokens.add(token)
       const name = canonical.get(token)!, key = name[0]!.toLowerCase() + name.slice(1), className = data(token, 'name')?.value
       check(typeof className === 'string', 'component class name DATA required')
-      nameRows.set(token, { token: new WeakRef(token), name, className })
+      // Canonical constructors already live in the module and have no world ownership.
+      nameRows.set(token, { token, name, className })
       const value = data(allocation, key)?.value
       check(value && typeof value === 'object', 'component pointer DATA required')
       lock(allocation, key, value); component(value, key === 'base')
@@ -332,8 +342,8 @@ function fixedFullNames(names:unknown):boolean {
  const length=fixedFullData(names,'length')?.value
  if(typeof length!=='number'||!fixedFullInteger(length)||length<0||length>256||fixedFullData(Entity,'componentToName')?.value!==componentName||fixedFullLookup(Utils,'camelCase')!==camelCase)return false
  for(let index=0;index<length;index++){
-  const row=fixedFullData(names,''+index)?.value,reference=fixedFullData(row,'token')?.value,
-   token=fixedMetadataRefRead(reference),name=fixedFullData(row,'name')?.value,className=fixedFullData(row,'className')?.value
+  const row=fixedFullData(names,''+index)?.value,token=fixedFullData(row,'token')?.value,
+   name=fixedFullData(row,'name')?.value,className=fixedFullData(row,'className')?.value
   if(!token||typeof token!=='function'||fixedMetadataProxy(token)||typeof name!=='string'||typeof className!=='string'||
    fixedFullData(token,'componentName')?.value!==name||fixedFullData(token,'name')?.value!==className)return false
  }
