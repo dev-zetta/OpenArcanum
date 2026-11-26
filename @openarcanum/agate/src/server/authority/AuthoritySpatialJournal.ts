@@ -10,6 +10,7 @@ import AuthoritySourceGroundOrder, {type SourceGroundRow, type SourceGroundTile,
 import {copyAuthoritySpatialMove, type AuthoritySpatialMove} from './AuthoritySpatialOperations'
 import {copyAuthorityItemSpatialOperation, type AuthorityItemSpatialOperation, type AuthorityItemSpatialPlan} from './AuthorityItemSpatialOperations'
 import type {OriginalGroundOrderObject} from './OriginalGroundObjectOrder'
+import type {PreparedPartyPlacement} from './AuthorityPartyPlacement'
 
 export type AuthoritySpatialOperation = {readonly kind: 'move'; readonly movement: AuthoritySpatialMove} | AuthorityItemSpatialOperation
 export interface AuthoritySpatialCandidate {
@@ -124,8 +125,8 @@ export default class AuthoritySpatialJournal {
     return this.prepare(operations.map(movement => ({kind: 'move', movement})))
   }
 
-  preparePlayerStep(movement: AuthoritySpatialMove): PreparedSourceGroundOrder {
-    return this.#prepare([{kind: 'move', movement}], undefined, true)
+  preparePlayerStep(movement: AuthoritySpatialMove, placement?: PreparedPartyPlacement): PreparedSourceGroundOrder {
+    return this.#prepare([{kind: 'move', movement}], undefined, true, placement)
   }
 
   /** Item producers retain unavailable entries explicitly. An admitted source
@@ -142,7 +143,8 @@ export default class AuthoritySpatialJournal {
     return this.#prepare(input, candidate, false)
   }
 
-  #prepare(input: readonly AuthoritySpatialOperation[], candidate: AuthoritySpatialCandidate | undefined, playerStep: boolean): PreparedSourceGroundOrder {
+  #prepare(input: readonly AuthoritySpatialOperation[], candidate: AuthoritySpatialCandidate | undefined, playerStep: boolean,
+    placement?: PreparedPartyPlacement): PreparedSourceGroundOrder {
     const selectedRegistration=selectedOption(candidate)
     if(selectedRegistration){
       const options=selectedData(this,'options'),references=selectedData(options,'references') as AuthorityRuntimeReferences,manager=selectedData(options,'manager') as Manager,
@@ -237,7 +239,7 @@ export default class AuthoritySpatialJournal {
             loaded(target)
             if (operations.length === 1 && !candidate) {
               const loadedMove = {handle: row.handle, tile: target, facts: next}
-              return playerStep ? order.prepareLoadedPlayerStep(loadedMove) : order.prepareLoadedMove(loadedMove)
+              return playerStep ? order.prepareLoadedPlayerStep(loadedMove, placement) : order.prepareLoadedMove(loadedMove)
             }
             order.stage(token, {kind: 'loaded-move', handle: row.handle, tile: target, screenOffset: move.to.offset, facts: next})
             row.pose = target; row.facts = next

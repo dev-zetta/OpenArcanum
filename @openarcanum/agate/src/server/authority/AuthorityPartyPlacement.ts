@@ -1,22 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Location from '../../shared/Location'
+import {types} from 'node:util'
 import {readOwnedRegistryGenerationMetadata,registryMapGet} from '../../shared/entity/OwnedRegistryGeneration'
+import {readPrototypeNativeDescriptorTarget} from '../../shared/entity/Prototype'
 import { validPosition, type AuthorityEntity, type AuthorityMap, type AuthorityTile, type Position, type Transaction } from './AuthorityTypes'
 import type AuthoritySectorPlacement from './AuthoritySectorPlacement'
 import {copyAuthoritySpatialMove, type AuthoritySpatialMove} from './AuthoritySpatialOperations'
 import {assertAuthorityOriginalNpcMotionPlanningInstallFence,type AuthorityOriginalNpcMotionPlanningInstallFence} from './AuthorityOriginalNpcMotion'
+import {registerAuthorityPartyPlacementPhysical} from './AuthorityPartyPlacementPhysical'
+export {readAuthorityPartyPlacementPhysical} from './AuthorityPartyPlacementPhysical'
 
 export interface PartyPlacementRow { entity: AuthorityEntity; destination: AuthorityMap; position: Position; sourceOffset?: readonly [number, number] }
 export interface PreparedPartyPlacement extends Transaction { readonly movementOperations: readonly AuthoritySpatialMove[]; preflightApply():void; preflightRollback():void }
 export type PartyPlacementDestinationPolicy = 'distinct' | 'validated-overlap'
 export type AuthorityPartyPlacementPhase='prepared'|'applied'|'rolled-back'|'failed'
 export interface AuthorityPartyPlacementPhysicalRow {readonly entity:AuthorityEntity;readonly source:AuthorityMap;readonly destination:AuthorityMap;readonly origin:Position;readonly position:Position}
-const partyPhysical=new WeakMap<PreparedPartyPlacement,()=>Readonly<{phase:AuthorityPartyPlacementPhase;rows:readonly AuthorityPartyPlacementPhysicalRow[]}>>(),partyPhysicalApply=Reflect.apply,partyPhysicalGet=WeakMap.prototype.get,partyPhysicalSet=WeakMap.prototype.set,partyPhysicalDefine=Object.defineProperty,partyPhysicalDescriptor=Object.getOwnPropertyDescriptor,partyPhysicalFreeze=Object.freeze,partyPhysicalHas=Object.hasOwn
-/** Actual prepared primitive metadata only. A cloned receipt/phase DTO cannot
- * authorize a Source projection or redirect these captured physical rows. */
-export function readAuthorityPartyPlacementPhysical(prepared:PreparedPartyPlacement):Readonly<{phase:AuthorityPartyPlacementPhase;rows:readonly AuthorityPartyPlacementPhysicalRow[]}> {
- const read=partyPhysicalApply(partyPhysicalGet,partyPhysical,[prepared]);if(!read)unavailable('Genuine prepared party physical producer required');return read()
-}
+const partyPhysicalDefine=Object.defineProperty,partyPhysicalDescriptor=Object.getOwnPropertyDescriptor,partyPhysicalFreeze=Object.freeze,partyPhysicalHas=Object.hasOwn
+const partyPhysicalExtensible = Object.isExtensible, partyPhysicalDelete = Reflect.deleteProperty, partyPhysicalIsProxy = types.isProxy
 const nativePlanningInstalls=new WeakMap<PreparedPartyPlacement,(fence:AuthorityOriginalNpcMotionPlanningInstallFence)=>void>(),
   nativePlanningGet=WeakMap.prototype.get,nativePlanningSet=WeakMap.prototype.set,nativePlanningDefine=Object.defineProperty
 /** Only the genuine Motion-owned ephemeral fence can close the last native
@@ -59,6 +59,17 @@ function mapEntriesEqual<K, V>(map: Map<K, V>, entries: readonly (readonly [K, V
   return current.length === entries.length && current.every(([key, value], index) => key === entries[index][0] && value === entries[index][1])
 }
 
+function placementWriteTarget(object: object): object | null {
+  if (!partyPhysicalIsProxy(object)) return object
+  const target = readPrototypeNativeDescriptorTarget(object)
+  return target && !partyPhysicalIsProxy(target) ? target : null
+}
+
+function dataDescriptor(descriptor: PropertyDescriptor): PropertyDescriptor {
+  return {__proto__: null, value: descriptor.value, writable: descriptor.writable,
+    enumerable: descriptor.enumerable, configurable: descriptor.configurable} as PropertyDescriptor
+}
+
 /** Place the same registered PC/NPC instances as one atomic world operation.
  * Formation and collision policy belong to the caller, including pending Off
  * changes. This primitive only enforces loaded geometry and exact bookkeeping;
@@ -66,9 +77,9 @@ function mapEntriesEqual<K, V>(map: Map<K, V>, entries: readonly (readonly [K, V
  * The explicit overlap mode is for callers that already validated checkpoint
  * collision against candidate Off/life state; ordinary travel stays distinct. */
 export function preparePartyPlacement(input: readonly PartyPlacementRow[], destinationPolicy: PartyPlacementDestinationPolicy = 'distinct', sharedSectors?: AuthoritySectorPlacement,
-  operationMode: 'live' | 'restore' = 'live'): PreparedPartyPlacement {
+  operationMode: 'live' | 'restore' | 'player-step' = 'live'): PreparedPartyPlacement {
   if (destinationPolicy !== 'distinct' && destinationPolicy !== 'validated-overlap') unavailable('Invalid party destination policy')
-  if (operationMode !== 'live' && operationMode !== 'restore') unavailable('Invalid party operation mode')
+  if (operationMode !== 'live' && operationMode !== 'restore' && operationMode !== 'player-step') unavailable('Invalid party operation mode')
   if (!Array.isArray(input) || !input.length || input.length > MAX_PARTY_PLACEMENT) unavailable('Invalid party placement batch')
   const fields = new Map<object, Map<PropertyKey, Field>>()
   const checks: (() => void)[] = []
@@ -247,6 +258,26 @@ export function preparePartyPlacement(input: readonly PartyPlacementRow[], desti
   }
   for (const sector of sectors.values()) if (sector.changed && !sharedSectors) stage(sector.sector, 'entities', sector.next)
   const allFields = [...fields.values()].flatMap(keys => [...keys.values()]), writes = allFields.filter(field => field.next)
+  const step = rows[0]!, playerStep = operationMode === 'player-step' && destinationPolicy === 'distinct' && !sharedSectors && rows.length === 1 &&
+    step.from.type === 'Pc' && step.source === step.destination && !!step.sourceSector && step.sourceSector === step.targetSector &&
+    Math.max(Math.abs(step.origin[0] - step.point[0]), Math.abs(step.origin[1] - step.point[1])) === 1
+  const rawTargets = playerStep ? writes.map(field => placementWriteTarget(field.object)) : []
+  const rawWrites = rawTargets.length > 0 && rawTargets.every(target => target !== null) ? writes.map((field, index) => ({
+    owner: field.object, object: rawTargets[index]!, key: field.key,
+    previous: field.previous && dataDescriptor(field.previous), next: dataDescriptor(field.next!),
+  })) : null
+  const checkRawWrites = (selected: NonNullable<typeof rawWrites>) => {
+    // Geometry callbacks run in check(false). Recheck the write targets after
+    // they return, before installing any detached DATA descriptors.
+    for (let index = 0; index < selected.length; index++) {
+      const field = selected[index]!, before = field.previous, current = partyPhysicalDescriptor(field.object, field.key)
+      if (placementWriteTarget(field.owner) !== field.object) unavailable('Player step write target changed during placement')
+      if (before) {
+        if (!current || !partyPhysicalHas(current, 'value') || current.value !== before.value || current.writable !== before.writable ||
+          current.enumerable !== before.enumerable || current.configurable !== before.configurable) unavailable('Player step write target changed during placement')
+      } else if (current || !partyPhysicalExtensible(field.object)) unavailable('Player step write target changed during placement')
+    }
+  }
   const check = (after: boolean) => {
     // Preflight every descriptor and registry before the first write. Detached
     // old buckets are checked too: rollback must never restore a mutated cache.
@@ -270,8 +301,11 @@ export function preparePartyPlacement(input: readonly PartyPlacementRow[], desti
   let applied = 0
   const restore = () => {
     for (let index = applied - 1; index >= 0; index--) {
-      const field = writes[index]
-      if (field.previous) Object.defineProperty(field.object, field.key, field.previous)
+      const field = (rawWrites ?? writes)[index]!
+      if (rawWrites) {
+        if (field.previous) nativePlanningDefine(field.object, field.key, field.previous)
+        else if (!partyPhysicalDelete(field.object, field.key)) unavailable('Party placement rollback failed')
+      } else if (field.previous) Object.defineProperty(field.object, field.key, field.previous)
       else if (!Reflect.deleteProperty(field.object, field.key)) unavailable('Party placement rollback failed')
     }
     applied = 0
@@ -281,7 +315,9 @@ export function preparePartyPlacement(input: readonly PartyPlacementRow[], desti
     try {
       check(false)
       if(native)assertAuthorityOriginalNpcMotionPlanningInstallFence(fence!,prepared)
-      for (let index=0;index<writes.length;index++) { const field=writes[index]!;nativePlanningDefine(field.object,field.key,field.next!);applied++ }
+      if (rawWrites) checkRawWrites(rawWrites)
+      const installWrites = rawWrites ?? writes
+      for (let index=0;index<installWrites.length;index++) { const field=installWrites[index]!;nativePlanningDefine(field.object,field.key,field.next!);applied++ }
       state = 'applied'
     } catch (error) { restore(); state = 'failed'; throw error }
   }
@@ -309,7 +345,7 @@ export function preparePartyPlacement(input: readonly PartyPlacementRow[], desti
     partyPhysicalDefine(physicalRows,index,{__proto__:null,value:partyPhysicalFreeze({entity:row.entity,source:row.source,destination:row.destination,origin:row.origin,position:row.point}),enumerable:true} as PropertyDescriptor)
   }
   partyPhysicalFreeze(physicalRows)
-  partyPhysicalApply(partyPhysicalSet,partyPhysical,[prepared,()=>{
+  registerAuthorityPartyPlacementPhysical(prepared,()=>{
     // Selected component DATA is checked without running the placement's full
     // provider preflights. This phase image never blesses an arbitrary live pose.
     for(let index=0;index<rows.length;index++){const row=rows[index]!,point=state==='applied'?row.point:row.origin,
@@ -317,7 +353,7 @@ export function preparePartyPlacement(input: readonly PartyPlacementRow[], desti
       if(!x||!y||!partyPhysicalHas(x,'value')||!partyPhysicalHas(y,'value')||x.value!==point[0]||y.value!==point[1])unavailable('Prepared physical placement DATA differs from its actual phase')
     }
     return partyPhysicalFreeze({phase:state,rows:physicalRows})
-  }])
+  }, rawWrites !== null)
   nativePlanningSet.call(nativePlanningInstalls,prepared,(fence:AuthorityOriginalNpcMotionPlanningInstallFence)=>install(true,fence))
   return prepared
 }

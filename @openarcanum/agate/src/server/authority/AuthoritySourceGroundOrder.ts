@@ -25,6 +25,8 @@ import AuthorityRuntimeReferences, {reviewAuthorityRuntimeReferenceRoutePrefix,a
   assertAuthorityRuntimeReferenceSpatialView,readAuthorityRuntimeReferenceSpatialSnapshot,readAuthorityRuntimeReferenceSpatialMember,type AuthorityRuntimeReferenceSpatialView,
   type AuthorityRuntimeReferenceCandidate, type AuthorityRuntimeReferenceCandidateRow, type AuthorityRuntimeReferenceRow} from './AuthorityRuntimeReferences'
 import {reviewRetainedAuthorityGroundPopulation} from './AuthorityRuntimeReferences'
+import type {PreparedPartyPlacement} from './AuthorityPartyPlacement'
+import {readAuthorityPartyPlacementGroundStep} from './AuthorityPartyPlacementPhysical'
 import {readOriginalSourceHistory, type OriginalSourceHistory, type OriginalSourceHistoryObject} from './OriginalSourceHistory'
 import {readAuthorityEditorSpatialOrder, type AuthorityEditorSpatialOrder} from './AuthorityEditorSpatialOrder'
 import {type OriginalRuntimeInitialRows} from './OriginalRuntimeReferences'
@@ -292,6 +294,7 @@ interface Candidate {
   planningRewinds?:Set<GroundPlanningRewind>
   singleMove?: true
   playerStepPreflight?: boolean
+  playerPlacement?: {readonly placement: PreparedPartyPlacement; readonly mover: Entry}
   readonly before: State; after: State; readonly epoch: number
   readonly offsets: Map<string, Point>
   readonly facts: Map<string, OriginalGroundOrderObject>
@@ -1394,12 +1397,13 @@ export default class AuthoritySourceGroundOrder {
   }
 
   /** Standalone player steps collect the destination order during preparation.
-   * Their full before-state audit runs at the required physical preflight. */
-  prepareLoadedPlayerStep(input: LoadedMove): PreparedSourceGroundOrder {
-    return this.#prepareLoadedMove(input, true)
+   * A matching reversible placement lets preflight review only the mover.
+   * Apply still reviews the entire roster after the physical step. */
+  prepareLoadedPlayerStep(input: LoadedMove, placement?: PreparedPartyPlacement): PreparedSourceGroundOrder {
+    return this.#prepareLoadedMove(input, true, placement)
   }
 
-  #prepareLoadedMove(input: LoadedMove, auditAtPreflight: boolean): PreparedSourceGroundOrder {
+  #prepareLoadedMove(input: LoadedMove, auditAtPreflight: boolean, placement?: PreparedPartyPlacement): PreparedSourceGroundOrder {
     const scope = this.#live(), before = this.#state, epoch = this.#epoch, fields = data(input, ['handle', 'tile', 'facts']),
       entry = this.#known(before, fields.handle), tile = this.#tile(fields.tile), facts = this.#detachedFacts(entry, fields.facts)
     check(entry.active && entry.actor && entry.loaded && sectorContains(sectorAt(entry.loaded), tile), 'single loaded move requires the same covered sector')
@@ -1421,6 +1425,14 @@ export default class AuthoritySourceGroundOrder {
     try {
       candidate.singleMove = true
       if (auditAtPreflight) candidate.playerStepPreflight = false
+      if (placement && readOwnedRegistryProperty(scope.manager, 'entities')) {
+        const physical = readAuthorityPartyPlacementGroundStep(placement), row = physical?.rows[0]
+        if (physical?.phase === 'prepared' && row && row.entity === (entry.actor.deref() as unknown) &&
+            scope.maps.get(tile.mapId) === row.source && row.source === row.destination &&
+            samePose(entry.loaded, {mapId: tile.mapId, location: row.origin}) && samePose(tile, {mapId: tile.mapId, location: row.position})) {
+          candidate.playerPlacement = {placement, mover: entry}
+        }
+      }
       candidate.events = 1
       this.#acceptFacts(candidate.after, entry, facts, candidate)
       this.#unlink(candidate.after, entry.key, 'loaded')
@@ -1696,6 +1708,10 @@ export default class AuthoritySourceGroundOrder {
     const scope = this.#live(), candidate = this.#pending.get(token); check(candidate, 'retired source ground participant')
     if (operation === 'publish') {check(candidate.status === 'applied' && candidate.appliedEpoch === this.#epoch, 'unapplied or superseded publication'); this.#markPlanningRewind(candidate,'published');this.#markReadJournal(candidate,'published');this.discard(token); return}
     if (operation === 'preflightUndo' || operation === 'undo') {
+      // A rejected after-state audit has not installed Ground links. The
+      // enclosing world commit can discard this candidate and undo placement.
+      if (operation === 'preflightUndo' && candidate.playerPlacement && candidate.status === 'sealed' &&
+          this.#state === candidate.before && this.#epoch === candidate.epoch) return
       check(candidate.status === 'applied' ? this.#state === candidate.after && this.#epoch === candidate.appliedEpoch :
         operation === 'undo' && candidate.status === 'sealed' && this.#state === candidate.before && this.#epoch === candidate.epoch, 'source ground rollback was superseded')
       if (operation === 'preflightUndo') {this.#validate(candidate.after); return}
@@ -1706,7 +1722,12 @@ export default class AuthoritySourceGroundOrder {
     if (operation === 'preflight') {
       const playerStep = candidate.playerStepPreflight !== undefined
       if (playerStep) candidate.playerStepPreflight = false
-      this.#validate(candidate.before, true, undefined, candidate.singleMove)
+      if (candidate.playerPlacement) {
+        const {placement, mover} = candidate.playerPlacement
+        check(readAuthorityPartyPlacementGroundStep(placement)?.phase === 'prepared' &&
+          scope.references.allocationRevision() === candidate.before.revision, 'player step lost its prepared placement or allocation table')
+        this.#review(mover, true, undefined, true)
+      } else this.#validate(candidate.before, true, undefined, candidate.singleMove)
       if (candidate.allocations) assertAuthorityRuntimeReferenceCandidate(candidate.allocations, scope.references, scope.manager, candidate.registry!, 'before')
       if (playerStep) {
         check(this.#pending.get(token) === candidate && candidate.before === this.#state && candidate.epoch === this.#epoch, 'player step preflight was superseded')
@@ -1717,6 +1738,8 @@ export default class AuthoritySourceGroundOrder {
     check(candidate.playerStepPreflight !== false, 'player step requires Ground preflight')
     const retained = candidate.kind === 'journal' && !candidate.allocations &&
       scope.references.allocationRevision() === candidate.before.revision
+    if (candidate.playerPlacement) check(retained && readAuthorityPartyPlacementGroundStep(candidate.playerPlacement.placement)?.phase === 'applied',
+      'player step lost its installed placement or allocation table')
     const combined = retained && candidate.playerStepPreflight === true && reviewRetainedAuthorityGroundPopulation(scope.references,
       read => this.#validate(candidate.after, false, undefined, true, read))
     if (retained) {

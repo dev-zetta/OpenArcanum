@@ -10,7 +10,8 @@ const proxyApply = Reflect.apply, proxyWeakMap = WeakMap, proxyGet = WeakMap.pro
 const proxyTargets = new proxyWeakMap<object, object>()
 interface NativeProxyGetMint {readonly target:object;readonly handler:object;readonly get:Function}
 const nativeProxyConstructor=Proxy,nativeProxyGlobal=globalThis,nativeProxyReflect=Reflect,nativeProxyReflectGet=Reflect.get,
- nativeProxyDescriptor=Object.getOwnPropertyDescriptor,nativeProxyOwn=Object.hasOwn,
+ nativeProxyDescriptor=Object.getOwnPropertyDescriptor,nativeProxyOwn=Object.hasOwn,nativeProxyParent=Object.getPrototypeOf,
+ nativeProxyHandlerPrototype=Object.prototype,
  nativeProxyGets=new proxyWeakMap<object,NativeProxyGetMint>()
 /** Consumed get-trap metadata only. The caller must independently prove the
  * complete target/prototype/fallback DATA lookup before executing the proxy.
@@ -30,6 +31,18 @@ export function readPrototypeNativeComponentGetTarget(value:unknown):object|null
   !get||!nativeProxyOwn(get,'value')||get.value!==mint.get)return null
  return mint.target
  }catch{return null}
+}
+
+/** The private handler forwards descriptor operations when its prototype
+ * supplies no traps. Unknown proxies never expose a placement write target. */
+export function readPrototypeNativeDescriptorTarget(value: object): object | null {
+  const mint = proxyApply(proxyGet, nativeProxyGets, [value]) as NativeProxyGetMint | undefined
+  if (!mint || nativeProxyParent(mint.handler) !== nativeProxyHandlerPrototype ||
+      nativeProxyDescriptor(nativeProxyHandlerPrototype, 'getOwnPropertyDescriptor') ||
+      nativeProxyDescriptor(nativeProxyHandlerPrototype, 'defineProperty') ||
+      nativeProxyDescriptor(nativeProxyHandlerPrototype, 'deleteProperty') ||
+      nativeProxyDescriptor(nativeProxyHandlerPrototype, 'isExtensible')) return null
+  return mint.target
 }
 
 interface ProxyNode {

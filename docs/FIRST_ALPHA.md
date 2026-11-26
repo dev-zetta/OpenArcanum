@@ -591,6 +591,44 @@ fresh production authority restored the temple checkpoint and completed
 the travel and audio checks without logged errors. Local receipts are under
 `local-data/test-results/alpha-ground-apply/`.
 
+### Ground preflight and physical player placement
+
+For a same-sector player tile step with an exact, reversible physical
+placement and a sealed registry, Ground verifies the mover at preflight.
+Preparation still reviews the destination ordering. After geometry callbacks
+return, placement rechecks the coordinate and occupancy write targets before
+installing them. Ground then uses the shared after-state audit to review every
+actor binding and lease. If the audit detects a change, the world commit
+discards the uninstalled Ground journal and restores the player's pose and
+occupancy. Cross-sector and unverified placements use the existing preflight.
+
+| Unprofiled live route | Tick p95 | Same-sector tick p95 | Tile commit p95 |
+| --- | ---: | ---: | ---: |
+| Baseline at `8fae2c3`, run 1 | 139.1 ms | 144.3 ms | 138.2 ms |
+| Ground preflight checks only the mover, run 1 | 86.7 ms | 94.6 ms | 93.5 ms |
+| Baseline at `8fae2c3`, run 2 | 146.9 ms | 156.0 ms | 164.5 ms |
+| Ground preflight checks only the mover, run 2 | 84.6 ms | 93.0 ms | 83.1 ms |
+
+Live tick p95 fell by 52.3–62.2 ms in the paired runs. All 65 movement ticks
+in each run exceeded the 50 ms target. The comparison used the same
+original-data world, with a 512 MiB Node old-space limit, an 8 MiB semi-space
+limit and the standard 8 GiB process data cap. Across the ten slowest
+same-sector placements in each CPU profile, sampled time in actor binding
+checks fell from 468 ms to 248 ms.
+
+This command reruns the route from the checkout with a separate receipt.
+
+```sh
+npm run benchmark:alpha -- \
+  --data local-tmp/scratch/alpha-world-walk-pace-v1 \
+  --out local-data/test-results/alpha-ground-placement-window/recheck-live.json
+```
+
+All runs matched the recorded crossings, paths, landings and audio.
+A fresh production authority restored the temple checkpoint and completed
+the return trip with no errors on stderr. Local receipts are under
+`local-data/test-results/alpha-ground-placement-window/`.
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback

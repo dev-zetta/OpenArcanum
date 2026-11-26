@@ -10,6 +10,9 @@ before(async () => {
   const root = path.resolve(__dirname, '../../..'), {build} = await import('esbuild')
   const built = await build({stdin: {contents: `export {default as Ground} from './server/authority/AuthoritySourceGroundOrder';
     export {default as Spatial} from './server/authority/AuthoritySpatialJournal';
+    export {preparePartyPlacement} from './server/authority/AuthorityPartyPlacement';
+    export {readAuthorityPartyPlacementGroundStep} from './server/authority/AuthorityPartyPlacementPhysical';
+    export {prepareAuthorityWorldCommit} from './server/authority/AuthorityWorldCommit';
     export {objectLightOperations} from './server/authority/AuthorityObjectLightOperations';
     export {default as References,prepareAuthorityRuntimeReferenceRegistrationUniverse,withAuthorityRuntimeReferenceRegistrationUniverse} from './server/authority/AuthorityRuntimeReferences';
     export * from './server/authority/AuthorityReferenceUniverse'; export * from './server/authority/AuthorityWorldScope';
@@ -223,6 +226,81 @@ test('a retained player apply refuses actor drift introduced during its Ground a
   pending.apply(); pending.preflightRollback(); pending.rollback()
   player.base.location.set(...origin)
   assert.deepEqual(order.snapshot(), before)
+})
+
+test('the actual player placement defers unrelated binding checks and rolls back when a placement callback changes one', async t => {
+  const f = await fixture({ownedRegistry: true}, ['Npc']); t.after(() => f.close())
+  const player = f.player, neighbor = f.modern.find((actor: any) => actor !== player), visual = neighbor.visual
+  const origin = point(player), destination = [132, 258]
+  const sourceTile = {type: 'floor', Pc: {[player.id]: player}}, targetTile = {type: 'floor'}
+  const sector = {entities: new Map([[player.id, player]])}
+  let changeNeighbor = false, reads = 0
+  f.map.getTile = (x: number, y: number) => {
+    if (changeNeighbor) neighbor.visual = Object.create(visual)
+    if (y === origin[1]) return x === origin[0] ? sourceTile : x === destination[0] ? targetTile : undefined
+  }
+  f.map.getSectorFromLocation = () => sector
+  const {order, spatial} = service(f, {sourceOffset: (actor: any) => {
+    if (actor === neighbor) reads++
+    return null
+  }})
+  const before = order.snapshot(), occupancy = sourceTile.Pc
+  const placement = api.preparePartyPlacement([{entity: player, destination: f.map, position: destination}], 'distinct', undefined, 'player-step')
+  assert.equal(api.readAuthorityPartyPlacementGroundStep(placement)?.phase, 'prepared')
+  assert.equal(api.readAuthorityPartyPlacementGroundStep({...placement}), null)
+  const pending = spatial.preparePlayerStep({...placement.movementOperations[0], reason: 'pc-step'}, placement)
+  const links = api.prepareAuthorityWorldCommit([pending])
+  reads = 0
+  links.preflightApply()
+  assert.equal(reads, 0, 'the preflight does not run a second roster scan')
+  changeNeighbor = true
+  try {placement.apply()}
+  finally {changeNeighbor = false}
+  assert.deepEqual(point(player), destination)
+  try {
+    assert.throws(links.apply, /allocation or component (identity|binding)/)
+    links.rollback(); placement.rollback()
+    assert.equal(neighbor.visual === visual, false)
+  }
+  finally {neighbor.visual = visual}
+  assert.deepEqual(point(player), origin)
+  assert.equal(sourceTile.Pc === occupancy, true)
+  assert.equal(Object.hasOwn(targetTile, 'Pc'), false)
+  assert.deepEqual(order.snapshot(), before)
+})
+
+test('a late geometry callback cannot overwrite a changed physical player step target', async t => {
+  const f = await fixture({ownedRegistry: true}); t.after(() => f.close())
+  const player = f.player, origin = point(player), destination = [132, 258]
+  const sourceTile = {type: 'floor', Pc: {[player.id]: player}}, targetTile = {type: 'floor'}
+  const sector = {entities: new Map([[player.id, player]])}
+  let changeLocation = false
+  f.map.getTile = (x: number) => x === origin[0] ? sourceTile : x === destination[0] ? targetTile : undefined
+  f.map.getSectorFromLocation = () => {
+    if (changeLocation) player.base.location.x = origin[0] - 1
+    return sector
+  }
+  const placement = api.preparePartyPlacement([{entity: player, destination: f.map, position: destination}], 'distinct', undefined, 'player-step')
+  assert.equal(api.readAuthorityPartyPlacementGroundStep(placement)?.phase, 'prepared')
+  const occupancy = sourceTile.Pc
+  changeLocation = true
+  try {assert.throws(placement.apply, /write target changed during placement/)}
+  finally {changeLocation = false; player.base.location.x = origin[0]}
+  assert.equal(sourceTile.Pc === occupancy, true)
+  assert.equal(Object.hasOwn(targetTile, 'Pc'), false)
+})
+
+test('a placement with an unknown write proxy cannot shorten Ground preflight', async t => {
+  const f = await fixture({ownedRegistry: true}); t.after(() => f.close())
+  const player = f.player, origin = point(player), destination = [132, 258]
+  const sourceTile = {type: 'floor', Pc: {[player.id]: player}}, targetTile = new Proxy({type: 'floor'}, {})
+  const sector = {entities: new Map([[player.id, player]])}
+  f.map.getTile = (x: number) => x === origin[0] ? sourceTile : x === destination[0] ? targetTile : undefined
+  f.map.getSectorFromLocation = () => sector
+  const placement = api.preparePartyPlacement([{entity: player, destination: f.map, position: destination}], 'distinct', undefined, 'player-step')
+  assert.equal(api.readAuthorityPartyPlacementGroundStep(placement), null)
+  placement.rollback()
+  assert.deepEqual(point(player), origin)
 })
 
 test('cross-sector there-and-back retains both Find relocations despite unchanged final pose', async t => {
