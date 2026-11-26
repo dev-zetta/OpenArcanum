@@ -849,8 +849,9 @@ export default class AuthoritySourceGroundOrder {
   }
   #review(entry: Entry, physical: boolean, candidate?: Candidate, plainPose = false): AuthorityEntity | null {
     const scope = this.#live(),
-      share = plainPose && AuthorityRuntimeReferences.isOrdinaryGroundAllocationReader(scope.references, routePrefixField(scope.references, 'allocationRow')) &&
-        routeOwnData(entry, 'actor') && routeOwnData(entry, 'active') && routeOwnData(entry, 'pose') && routeOwnData(entry, 'lease'),
+      share = physical && plainPose && routeOwnData(entry, 'actor')?.value &&
+        AuthorityRuntimeReferences.isOrdinaryGroundAllocationReader(scope.references, routePrefixField(scope.references, 'allocationRow')) &&
+        routeOwnData(entry, 'active') && routeOwnData(entry, 'pose') && routeOwnData(entry, 'lease'),
       pending = candidate?.members?.get(entry.key), provisional = pending && sameHandle(pending.row.handle, entry.handle) && pending.row.incarnation === entry.incarnation,
       allocation = provisional ? pending : scope.references.allocationRow(entry.handle), actor = entry.actor?.deref() as AuthorityEntity | undefined
     check(allocation && allocation.row.key === entry.key && sameHandle(allocation.row.handle, entry.handle) &&

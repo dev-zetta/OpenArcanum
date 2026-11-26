@@ -388,6 +388,27 @@ The experiment was withdrawn. The checkout command measured 233 ms median
 CPU on the restored baseline. Local receipts are under
 `local-data/test-results/alpha-single-lease-review/`.
 
+### Executable pose checks
+
+The alpha checkpoint contains 10,415 ground rows, including 7,001
+metadata-only rows. Movement audits now check eligibility for the
+callback-free pose shortcut only on rows with an executable actor. The
+audit still checks allocation identity and ground membership on every row.
+
+| Isolated placement | Median CPU | CPU p95 |
+| --- | ---: | ---: |
+| Baseline at `8e08d4d`, run 1 | 241.7 ms | 248.4 ms |
+| Skip pose eligibility on metadata, run 1 | 236.9 ms | 263.1 ms |
+| Baseline at `8e08d4d`, run 2 | 237.7 ms | 243.3 ms |
+| Skip pose eligibility on metadata, run 2 | 232.7 ms | 234.5 ms |
+
+Median CPU fell by about 5 ms in both comparisons. The p95 results varied.
+The live replay matched all 65 crossings and both landings and audio
+transitions. Its tick p95 was 249 ms against the 50 ms target. The
+production authority restored the temple checkpoint and completed the
+travel checks without logged errors. Local receipts are under
+`local-data/test-results/alpha-placement-audit/`.
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback
