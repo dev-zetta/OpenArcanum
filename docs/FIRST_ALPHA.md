@@ -499,6 +499,42 @@ eligibility earlier produced mixed same-sector results. Combining the
 earlier eligibility check with the registry change yielded 232.2–238.6 ms
 overall. Only the registry change repeated its same-sector p95 improvement.
 
+### Actor component and lease checks
+
+Ordinary actor binding reviews iterate component slots directly. Each
+present slot still checks the component token, object identity and prototype
+alias.
+Custom iteration and component readers still run with their original
+receivers. Native component proxies use the standard property read when
+`Reflect.get` is unchanged.
+
+Lease admission uses the provenance of the Manager's frozen lease and
+native weak references. It checks the current `deref` dispatch, allocation
+token, owner, ID and live registry membership. Sealed registries supply
+their current view directly. Replacement weak references retain their
+original admission path.
+
+| Unprofiled live route | Tick p95 | Same-sector tick p95 | Tile commit p95 |
+| --- | ---: | ---: | ---: |
+| Baseline at `308e17a`, run 1 | 230.2 ms | 239.2 ms | 244.8 ms |
+| Indexed component review, run 1 | 224.4 ms | 235.5 ms | 224.8 ms |
+| Baseline at `308e17a`, run 2 | 228.5 ms | 238.7 ms | 229.5 ms |
+| Indexed component review, run 2 | 218.5 ms | 228.1 ms | 240.4 ms |
+
+Live tick p95 fell by 5.8–10.0 ms across the paired runs. Tile commit p95
+varied, and all 65 movement ticks remained above the 50 ms budget. The
+version with just the lease and proxy changes measured
+228.4–228.5 ms tick p95. Across the ten slowest same-sector placements in
+each profile, sampled lease admission time fell from 87 to 41 ms and
+actor binding review fell from 793 to 709 ms.
+
+The runs used the same original-data world and 512 MiB old-space and 8 MiB
+semi-space limits. All crossings, paths, landings and audio transitions
+matched. A fresh production authority restored the temple checkpoint and
+completed the travel and audio checks without logged errors. Local receipts
+are under
+`local-data/test-results/alpha-live-actor-review/`.
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback

@@ -1352,6 +1352,22 @@ test('installed allocation handle lookup still parses copied and mutable caller 
   assert.equal(f.references.allocationRow(copy) === row, true)
 })
 
+test('ordinary component review calls a replacement every on the exact component list', async t => {
+  const f = await fixture(['Pc']); t.after(() => f.close())
+  const handle = f.references.handleFor(f.player), before = f.references.allocationRow(handle)
+  const components = f.player.components, every = components.every
+  const fault = new Error('component review failed')
+  let calls = 0
+  Object.defineProperty(components, 'every', {configurable: true, value(this: unknown, callback: Function) {
+    assert.equal(this === components, true)
+    if (++calls === 2) throw fault
+    return Reflect.apply(every, this, [callback])
+  }})
+  try {assert.throws(() => f.references.allocationRow(handle), error => error === fault)}
+  finally {Reflect.deleteProperty(components, 'every')}
+  assert.equal(f.references.allocationRow(handle) === before, true)
+})
+
 test('allocationRow projection memo still reviews dynamic names membership and pool validity before reuse',async t=>{
   const f=await fixture(['Pc','Scenery'],'d'.repeat(32),true,true,true);t.after(()=>f.close())
   const actor=f.byType('Scenery'),h=f.references.handleFor(actor),first=f.references.allocationRow(h),before=JSON.stringify(first.row)

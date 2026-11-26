@@ -51,7 +51,7 @@ interface PlanningSourceDocumentStamp {readonly actor:WeakRef<Entity>;readonly r
 export interface EntitySpatialAllocationStamp {readonly profile:'entity-spatial-allocation-stamp-v1';readonly version:1}
 interface SpatialAllocationStamp {readonly actor:WeakRef<Entity>;readonly token:object}
 interface PlanningAllocationStamp {readonly actor:WeakRef<Entity>;readonly registry:WeakRef<ReadonlyMap<string,Entity>>;readonly token:object;readonly id:string}
-interface PlanningAllocationLease {readonly actor:WeakRef<Entity>;readonly token:object;readonly id:string;readonly owner:WeakRef<Manager>;readonly target:WeakRef<Entity>;readonly isCurrent:EntityAllocationLease['isCurrent']}
+interface PlanningAllocationLease {readonly actor:WeakRef<Entity>;readonly token:object;readonly id:string;readonly owner:WeakRef<Manager>;readonly target:WeakRef<Entity>;readonly isCurrent:EntityAllocationLease['isCurrent'];readonly nativeRefs:boolean}
 /** Opt-in observation interval only. The public token grants no placement,
  * entity creation or write access to a Sector's private acquisition log. */
 export interface InitialSpatialAcquisition {readonly profile: 'headless-initial-spatial-acquisition-v1'; readonly version: 1}
@@ -184,6 +184,7 @@ function arrayGuard(array: readonly unknown[]): () => boolean {
 // a caller-replaceable pool method while checking their private provenance.
 const planningNativeApply=Reflect.apply,planningGetDescriptor=Object.getOwnPropertyDescriptor,planningHasOwn=Object.hasOwn,planningAllocationFreeze=Object.freeze,planningAllocationWeakRef=WeakRef,planningAllocationIsFrozen=Object.isFrozen,planningAllocationPrototype=Object.getPrototypeOf
 const planningWeakDeref = WeakRef.prototype.deref,planningWeakGet=WeakMap.prototype.get,planningWeakSet=WeakMap.prototype.set,planningWeakDelete=WeakMap.prototype.delete
+const planningWeakRefPrototype = WeakRef.prototype
 const spatialApply=Reflect.apply,spatialFreeze=Object.freeze,SpatialWeakRef=WeakRef,
   spatialDeref=WeakRef.prototype.deref,spatialWeakGet=WeakMap.prototype.get,spatialWeakSet=WeakMap.prototype.set,spatialWeakDelete=WeakMap.prototype.delete
 const PlanningAllocationWeakMap=WeakMap,planningCohortSetPrototypeOf=Object.setPrototypeOf,
@@ -295,13 +296,14 @@ export default class Manager {
   #captureEntityAllocation(entity: Entity): EntityAllocationLease {
     const token = planningNativeApply(planningWeakGet,this.#allocationTokens,[entity]), id = entity.id
     this.#assertAllocationRegistration(entity, token, id)
-    const owner = new WeakRef(this), target = new WeakRef(entity)
+    const OwnerRef = WeakRef, owner = new OwnerRef(this), TargetRef = WeakRef, target = new TargetRef(entity)
     const lease=planningAllocationFreeze({ isCurrent(): boolean {
       const manager = owner.deref(), current = target.deref()
       return !!manager && !!current && planningNativeApply(planningWeakGet,manager.#allocationTokens,[current]) === token &&
         current.manager === manager && current.id === id && manager.entities.get(id) === current
     } })
-    planningNativeApply(planningWeakSet,this.#planningAllocationLeases,[lease,{actor:new planningAllocationWeakRef(entity),token,id,owner,target,isCurrent:planningGetDescriptor(lease,'isCurrent')!.value}]);return lease
+    planningNativeApply(planningWeakSet,this.#planningAllocationLeases,[lease,{actor:new planningAllocationWeakRef(entity),token,id,owner,target,
+      isCurrent:planningGetDescriptor(lease,'isCurrent')!.value,nativeRefs:OwnerRef===planningAllocationWeakRef&&TargetRef===planningAllocationWeakRef}]);return lease
   }
   /** Fresh consumed-path admission only. The actual original isCurrent must
    * still execute inside its caller's current boundary; this boolean grants no
@@ -312,15 +314,22 @@ export default class Manager {
       const saved=planningNativeApply(planningWeakGet,this.#planningAllocationLeases,[lease]) as PlanningAllocationLease|undefined
       if(!saved||typeof saved.id!=='string'||planningNativeApply(planningWeakDeref,saved.actor,[])!==entity||
           planningNativeApply(planningWeakGet,this.#allocationTokens,[entity])!==saved.token)return false
-      const method=planningGetDescriptor(lease,'isCurrent')
-      if(!method||!planningHasOwn(method,'value')||method.value!==saved.isCurrent||method.writable!==false||method.configurable!==false)return false
-      // These are the ACTUAL weak objects captured by the original closure,
-      // not replacement actor/token metadata or a successful lease verdict.
-      if(allocationLeaseData(saved.owner,'deref')?.value!==planningWeakDeref||allocationLeaseData(saved.target,'deref')?.value!==planningWeakDeref||
+      // The mint owns the frozen lease and the original native referents.
+      // Recheck method resolution: a custom deref could have escaped a ref
+      // and installed an own method even if its prototype has been restored.
+      if(saved.nativeRefs&&planningAllocationPrototype(saved.owner)===planningWeakRefPrototype&&planningAllocationPrototype(saved.target)===planningWeakRefPrototype&&
+          !planningGetDescriptor(saved.owner,'deref')&&!planningGetDescriptor(saved.target,'deref')){
+        const deref=planningGetDescriptor(planningWeakRefPrototype,'deref')
+        if(!deref||!planningHasOwn(deref,'value')||deref.value!==planningWeakDeref)return false
+      }else if(allocationLeaseData(saved.owner,'deref')?.value!==planningWeakDeref||allocationLeaseData(saved.target,'deref')?.value!==planningWeakDeref||
           planningNativeApply(planningWeakDeref,saved.owner,[])!==this||planningNativeApply(planningWeakDeref,saved.target,[])!==entity)return false
-      const owner=planningGetDescriptor(entity,'manager'),id=planningGetDescriptor(entity,'id'),registry=managerRegistryValue(this)
-      if(!owner||!planningHasOwn(owner,'value')||owner.value!==this||!id||!planningHasOwn(id,'value')||id.value!==saved.id||
-          !registry||!allocationLeaseObject(registry)||!readOwnedRegistryGenerationMetadata(registry)&&allocationLeaseData(registry,'get')?.value!==allocationMapGet)return false
+      const owner=planningGetDescriptor(entity,'manager'),id=planningGetDescriptor(entity,'id')
+      if(!owner||!planningHasOwn(owner,'value')||owner.value!==this||!id||!planningHasOwn(id,'value')||id.value!==saved.id)return false
+      // An owned slot and its views have sealed dispatch. Reading the current
+      // view still tests live membership across installs and rollbacks.
+      if(this.#ownedRegistry)return this.entities.get(saved.id)===entity
+      const registry=managerRegistryValue(this)
+      if(!registry||!allocationLeaseObject(registry)||!readOwnedRegistryGenerationMetadata(registry)&&allocationLeaseData(registry,'get')?.value!==allocationMapGet)return false
       // Native receiver brand checks invoke no public Map or WeakRef method.
       registryMapSize(registry)
       return registryMapGet(registry,saved.id)===entity

@@ -45,7 +45,11 @@ interface Settable extends ProxyNode {
 }
 function isObject(value: unknown): value is object { return value !== null && typeof value === 'object' }
 function node(value: unknown): ProxyNode | undefined { return isObject(value) ? value : undefined }
-function property(object: object, key: PropertyKey): unknown { return Reflect.get(object, key) }
+function property(object: object, key: PropertyKey): unknown {
+  const reflect = Reflect, get = reflect.get
+  if (get === nativeProxyReflectGet) return (object as Record<PropertyKey, unknown>)[key]
+  return proxyApply(get, reflect, [object, key])
+}
 function componentClass(name: string) { return Object.prototype.hasOwnProperty.call(Components, name) ? Components[name as keyof typeof Components] : undefined }
 
 export default class Prototype extends Entity {

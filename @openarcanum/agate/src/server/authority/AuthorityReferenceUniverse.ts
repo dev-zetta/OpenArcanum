@@ -557,6 +557,24 @@ function withRegisteredAllocation<T>(entity:Entity,manager:Manager,registry:Read
  }finally{try{if(stamp)disposeManagerSpatialAllocation(manager,stamp)}finally{disposeAuthorityRawPlanningData(raw)}}
 }
 
+function matchesAllocationComponent(row: Allocation, entity: Entity, token: Entity['components'][number], index: number): boolean {
+  return token === row.tokens[index] && Reflect.get(entity, Entity.componentToName(token)) === row.objects[index]!.deref() &&
+    Reflect.get(row.objects[index]!.deref()!, '_prototype') === row.aliases[index]?.deref()
+}
+
+function reviewAllocationComponents(row: Allocation, entity: Entity, components: Entity['components']): boolean {
+  const every = components.every
+  if (every !== allocationReviewEvery || supplierIsProxy(components) || !supplierArray(components)) {
+    return supplierApply(every, components, [(token: Entity['components'][number], index: number) => matchesAllocationComponent(row, entity, token, index)])
+  }
+  // Match native every's fixed iteration limit and live reads, including
+  // holes and changes made by a component accessor during the review.
+  for (let index = 0, length = components.length; index < length; index++) {
+    if (index in components && !matchesAllocationComponent(row, entity, components[index]!, index)) return false
+  }
+  return true
+}
+
 function reviewAllocation(row: Allocation, manager: Manager, registry: ReadonlyMap<string, Entity>, maps: ReadonlyMap<string, AuthorityMap>,review?:AuthorityReferenceUniverseSupplierReview): Entity {
   if(row.nativeRegistration){
    check(review,'allocating registration member requires a fresh supplier scope')
@@ -576,9 +594,7 @@ function reviewAllocation(row: Allocation, manager: Manager, registry: ReadonlyM
   check(entity && base && prototype && components && registry.get(row.id) === entity && entity.manager === manager &&
     entity.id === row.id && entity.sourcePath === row.sourcePath && entity.base === base && base.type === row.type && base.prototype === row.prototypeId &&
     manager.prototypes.get(String(row.prototypeId)) === prototype && entity.components === components &&
-    components.length === row.tokens.length && components.every((token, index) => token === row.tokens[index] &&
-      Reflect.get(entity, Entity.componentToName(token)) === row.objects[index]!.deref() &&
-      Reflect.get(row.objects[index]!.deref()!, '_prototype') === row.aliases[index]?.deref()) &&
+    components.length === row.tokens.length && reviewAllocationComponents(row, entity, components) &&
     entity.map && maps.get(entity.map.id) === entity.map && entity.map.entityManager === manager, 'allocation or component binding changed')
   if (manager.entities.get(row.id) === entity) {
     row.lease ??= review?callAuthorityReferenceSupplier<EntityAllocationLease>(review,manager,'captureEntityAllocation',[entity]):manager.captureEntityAllocation(entity)

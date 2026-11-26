@@ -68,14 +68,22 @@ test('native WeakRef DATA deref paths are admitted freshly and getter or custom 
   const f=await fixture(),actor=f.actors[0]!,lease=f.manager.captureEntityAllocation(actor),query=api.isManagerEntityAllocationLeaseCallbackFree,
     descriptor=nativeDescriptor(WeakRef.prototype,'deref')!,nativeDeref=descriptor.value
   let calls=0,actualCurrent=false
+  let escaped: WeakRef<object> | undefined
   try{
-    nativeDefine(WeakRef.prototype,'deref',{...descriptor,value:function(this:WeakRef<object>){calls++;return nativeApply(nativeDeref,this,[])}})
+    nativeDefine(WeakRef.prototype,'deref',{...descriptor,value:function(this:WeakRef<object>){escaped??=this;calls++;return nativeApply(nativeDeref,this,[])}})
     const custom=query(f.manager,actor,lease);assert.equal(calls,0);assert.equal(custom,false)
     actualCurrent=lease.isCurrent();assert.equal(calls,2,'both actual closure refs still use the ORIGINAL dynamic calls')
     calls=0;nativeDefine(WeakRef.prototype,'deref',{configurable:true,get(){calls++;return nativeDeref}})
     const accessor=query(f.manager,actor,lease);assert.equal(calls,0);assert.equal(accessor,false)
   }finally{nativeDefine(WeakRef.prototype,'deref',descriptor)}
-  assert.equal(actualCurrent,true);assert.equal(query(f.manager,actor,lease),true);assert.equal(lease.isCurrent(),true)
+  assert.equal(actualCurrent,true);assert.ok(escaped)
+  nativeDefine(escaped,'deref',{configurable:true,get(){calls++;return nativeDeref}})
+  try{
+    assert.equal(query(f.manager,actor,lease),false,'a restored prototype does not hide an own deref accessor')
+    assert.equal(calls,0)
+    assert.equal(lease.isCurrent(),true);assert.equal(calls,1)
+  }finally{nativeDelete(escaped,'deref')}
+  assert.equal(query(f.manager,actor,lease),true);assert.equal(lease.isCurrent(),true)
 })
 test('mint-time fake WeakRef objects and native-brand refs with custom own deref stay unavailable after constructor restoration',async()=>{
   const f=await fixture(),actor=f.actors[0]!,query=api.isManagerEntityAllocationLeaseCallbackFree,descriptor=nativeDescriptor(globalThis,'WeakRef')!,NativeWeakRef=WeakRef,nativeDeref=WeakRef.prototype.deref,

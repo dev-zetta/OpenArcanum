@@ -32,6 +32,21 @@ function fixture() {
   const used = () => Object.fromEntries(Object.entries(manager.poolStats()).map(([id, stats]) => [id, stats.used]))
   return { manager, map, updates, created, documents, load, used }
 }
+test('component reads preserve a replacement Reflect.get and its receiver', async () => {
+  const f = fixture(), document = raw('Generic', 1001)
+  await f.load('1001', document)
+  const entity = await f.manager.newEntity('component-reader', document)
+  const descriptor = Object.getOwnPropertyDescriptor(Reflect, 'get')!
+  let calls = 0, actualReceiver: unknown, currentType: unknown
+  Object.defineProperty(Reflect, 'get', {...descriptor, value(this: unknown, target: object, key: PropertyKey) {
+    if (key === 'type') {calls++; actualReceiver = this; return 'Scenery'}
+    return Reflect.apply(descriptor.value, this, [target, key])
+  }})
+  try {currentType = entity.base.type}
+  finally {Object.defineProperty(Reflect, 'get', descriptor)}
+  assert.equal(currentType, 'Scenery'); assert.equal(calls, 1); assert.equal(actualReceiver === Reflect, true)
+  assert.equal(entity.base.type, 'Generic')
+})
 test('loading Gold after disposing a staged NPC graph reuses clean components without old-owner updates', async () => {
   const f = fixture(), source = raw('Npc', 1001), child = raw('Generic', 1002, { flags: ['PrivateOld'], groundTransferSupported: true, previousOwnerData: 'private' })
   const npcPrototype = await f.load('1001', source); await f.load('1002', child)
