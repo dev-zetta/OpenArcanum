@@ -167,6 +167,64 @@ test('a player step still splices behind equal ordering keys from its destinatio
   assert.deepEqual(order.queryLoaded(tile(f), mask, 0).map(key), [expected[1], expected[0]])
 })
 
+test('a retained player apply checks each actor binding once for a sealed roster', async t => {
+  const f = await fixture({ownedRegistry: true}, ['Npc']); t.after(() => f.close())
+  const {order, spatial} = service(f), player = f.player, neighbor = f.modern.find((actor: any) => actor !== player)
+  const handle = f.references.handleFor(player), destination = [132, 258]
+  const pending = spatial.preparePlayerStep({...move(player, destination), reason: 'pc-step'})
+  pending.preflightApply(); player.base.location.set(...destination)
+
+  const prototypes = f.manager.prototypes, get = prototypes.get, prototypeId = String(neighbor.base.prototype)
+  let reads = 0
+  prototypes.get = function(id: string) {
+    if (id === prototypeId) reads++
+    return Reflect.apply(get, this, [id])
+  }
+  f.references.reviewRetainedGroundPopulation = () => {throw new Error('replacement combined reader')}
+  try {pending.apply()}
+  finally {
+    Reflect.deleteProperty(prototypes, 'get')
+    Reflect.deleteProperty(f.references, 'reviewRetainedGroundPopulation')
+  }
+  // The installed Binding and its Universe member each resolve the prototype.
+  assert.equal(reads, 2, 'apply does not run a separate initial member review')
+  pending.publish()
+  assert.deepEqual(order.read(handle).pose.location, destination)
+})
+
+test('a combined Ground population review requires coverage and closes its reader', async t => {
+  const f = await fixture({ownedRegistry: true}, ['Npc']); t.after(() => f.close())
+  const handle = f.references.handleFor(f.player)
+  let escaped: (() => unknown) | undefined
+  assert.throws(() => f.references.reviewRetainedGroundPopulation((read: (value: unknown) => unknown) => {
+    escaped = () => read(handle)
+    read(handle)
+    read(handle)
+  }), /complete actor population/)
+  assert.ok(escaped)
+  assert.throws(escaped, /review is closed/)
+  f.references.assertCurrentAllocationPopulation()
+})
+
+test('a retained player apply refuses actor drift introduced during its Ground audit', async t => {
+  const f = await fixture({ownedRegistry: true}, ['Npc']); t.after(() => f.close())
+  const player = f.player, neighbor = f.modern.find((actor: any) => actor !== player), visual = neighbor.visual
+  let changeNeighbor = false
+  const {order, spatial} = service(f, {sourceOffset: (actor: any) => {
+    if (changeNeighbor && actor === player) neighbor.visual = Object.create(visual)
+    return null
+  }})
+  const origin = point(player), before = order.snapshot(), destination = [132, 258]
+  const pending = spatial.preparePlayerStep({...move(player, destination), reason: 'pc-step'})
+  pending.preflightApply(); player.base.location.set(...destination)
+  changeNeighbor = true
+  try {assert.throws(pending.apply, /allocation or component (identity|binding)/)}
+  finally {changeNeighbor = false; neighbor.visual = visual}
+  pending.apply(); pending.preflightRollback(); pending.rollback()
+  player.base.location.set(...origin)
+  assert.deepEqual(order.snapshot(), before)
+})
+
 test('cross-sector there-and-back retains both Find relocations despite unchanged final pose', async t => {
   const f = await fixture({sectors: 2}, ['Npc']); t.after(() => f.close()); const {order, spatial} = service(f),
     sector = {mapId: f.map.id, sector: [2, 4]}, other = {mapId: f.map.id, sector: [2, 5]}, old = order.queryFind(sector).map(key),

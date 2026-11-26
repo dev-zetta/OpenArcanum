@@ -562,6 +562,35 @@ fresh production authority restored the temple checkpoint and completed
 the travel and sound checks without logged errors. Local receipts are under
 `local-data/test-results/alpha-ground-validation/`.
 
+### Player step apply and reference population
+
+For a same-sector player step that retains its sealed registry, the Ground
+after-state audit supplies the live actor binding checks for the reference
+population review. The combined audit checks the exact Source roster and
+ordered registry, validates current-ID cache coverage, and verifies that
+the Ground scan reviewed every installed actor. The reader expires when
+the audit returns. Ground still checks the physical pose, ordering and
+current lease, including the fresh allocation read for callback-backed poses.
+Other registry and journal paths use the separate reviews.
+
+| Unprofiled live route | Tick p95 | Same-sector tick p95 | Tile commit p95 |
+| --- | ---: | ---: | ---: |
+| Baseline at `2959761`, run 1 | 165.0 ms | 170.8 ms | 159.9 ms |
+| Shared apply review, run 1 | 147.9 ms | 156.3 ms | 145.5 ms |
+| Baseline at `2959761`, run 2 | 165.3 ms | 171.1 ms | 161.0 ms |
+| Shared apply review, run 2 | 149.2 ms | 160.9 ms | 159.9 ms |
+
+Live tick p95 fell by 16.1–17.1 ms with the same original-data world,
+512 MiB Node old-space limit and 8 MiB semi-space limit. All 65 movement
+ticks still exceeded 50 ms. Across the ten slowest same-sector placements
+in each profile, sampled allocation member review time fell from 275 to
+153 ms.
+
+All crossings, recorded paths, landings and audio transitions matched. A
+fresh production authority restored the temple checkpoint and completed
+the travel and audio checks without logged errors. Local receipts are under
+`local-data/test-results/alpha-ground-apply/`.
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback

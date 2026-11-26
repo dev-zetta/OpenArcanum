@@ -29,6 +29,7 @@ import type {AuthorityEntity, AuthorityMap} from './AuthorityTypes'
 import {sameAuthorityWorld} from './AuthorityWorldScope'
 import {readOriginalRuntimeInitialRows, readOriginalStaticTemporaryIds, type OriginalStaticTemporaryIds, isOriginalRuntimeInitialRowsMetadataCallbackFree, isOriginalRuntimeInitialRowMetadataCallbackFree, reviewOriginalRuntimeInitialRow, type OriginalRuntimeInitialRows} from './OriginalRuntimeReferences'
 import {isAuthorityReferenceUniverseInitialMemberCurrentMetadataCallbackFree,isAuthorityReferenceUniverseInitialMemberMetadataCallbackFree,reviewAuthorityReferenceUniverseInitialMemberNative,reviewAuthorityReferenceSupplier,callAuthorityReferenceSupplier,type AuthorityReferenceUniverseSupplierReview,captureAuthorityReferenceUniversePlanningStamp,reobserveAuthorityReferenceUniversePlanningRegistry,assertAuthorityReferenceUniversePlanningStamp,disposeAuthorityReferenceUniversePlanningStamp,type AuthorityReferenceUniversePlanningStamp,assertAuthorityReferenceUniversePopulationTail, readAuthorityReferenceUniverse, readAuthorityReferenceUniverseNative, type AuthorityReferenceUniverse, type AuthorityReferenceUniverseMember} from './AuthorityReferenceUniverse'
+import {hasCommittedGroundReferenceRoster} from './AuthorityReferenceUniverse'
 import {captureOriginalNotificationWrites,type OriginalNotificationWrites,captureOriginalNotificationReference, recaptureOriginalNotificationReference, validateOriginalNotificationReference, type OriginalNotificationReference, type OriginalNotificationValidation} from './OriginalNotificationReferences'
 import {getOriginalCurrentObjectId, originalObjectIdStaticDomain} from './OriginalCurrentObjectId'
 import {isOriginalSourceHistoryTemporaryIdMetadataCallbackFree,readOriginalSourceHistoryTemporaryId, readOriginalSourceHistoryCache, type OriginalSourceHistory} from './OriginalSourceHistory'
@@ -375,6 +376,8 @@ interface Binding {
 }
 interface Entry {readonly row: AuthorityRuntimeReferenceRow; readonly binding: Binding | null; current: AuthorityRuntimeCurrentObjectState}
 interface CacheIdentity {readonly raw: string; readonly key: string | null; readonly prototype: boolean}
+type AllocationRowReader = (handle: OriginalObjectHandle) => AuthorityRuntimeReferenceCandidateRow | null
+interface GroundPopulationReview {readonly state: State; readonly epoch: number; readonly reviewed: Set<Entry>}
 interface CacheEntry {
   readonly rawObjectId: string
   readonly handle: OriginalObjectHandle
@@ -1825,8 +1828,9 @@ export default class AuthorityRuntimeReferences {
     const selected=this.#registrationFixedCurrentAllocation?null:this.#fixedCurrentAllocationSelection(input)
     return selected?this.#reviewFixedCurrentAllocation(input,selected):this.#allocationRowBody(input)
   }
-  #allocationRowBody(input:OriginalObjectHandle):AuthorityRuntimeReferenceCandidateRow|null {
+  #allocationRowBody(input:OriginalObjectHandle, ground?: GroundPopulationReview):AuthorityRuntimeReferenceCandidateRow|null {
     const state = this.#current()
+    if (ground) check(state === ground.state && this.#epoch === ground.epoch, 'Ground allocation population was superseded')
     // Only handles from an admitted reference table can reuse their words.
     // The current table, pool generation and binding are still reviewed below.
     const installedKey = !this.#joinedFrame && !this.#routeNativePrefix ? this.#installedHandleKeys.get(input) : undefined
@@ -1835,7 +1839,13 @@ export default class AuthorityRuntimeReferences {
       allocationHandleDescriptor(Object, 'freeze')?.value === allocationHandleFreeze
     const h = useInstalled ? input : handle(input), entry = useInstalled ? installed : state.handles.get(handleKey(h))
     if(!nonzero(h)||!entry||!state.pool.isValidHandle(h))return null
-    if(entry.binding)this.#checkBinding(entry.binding,true)
+    if (entry.binding) {
+      this.#checkBinding(entry.binding, true)
+      if (ground) {
+        check(state.actors.get(entry.binding.entity) === entry, 'Ground row differs from the installed actor table')
+        ground.reviewed.add(entry)
+      }
+    }
     // Memoize immutable projection only, AFTER every live allocation review.
     // Current-ID writes replace current; universe changes replace Entry.
     const previous=this.#allocationRowProjections.get(entry)
@@ -1850,6 +1860,45 @@ export default class AuthorityRuntimeReferences {
   /** Complete fresh membership, lineage and current-cache review, without a
    * detached snapshot projection. No approval is retained between calls. */
   assertCurrentAllocationPopulation(): void {this.#reviewCurrentPopulation(!this.#joinedFrame)}
+
+  /** The retained player-step Ground scan can supply all live member reviews
+   * for this invocation. Registry and cache checks remain independent. */
+  reviewRetainedGroundPopulation(audit: (read: AllocationRowReader) => void): boolean {
+    const scope = this.#scope, state = this.#state
+    if (!scope || !state || this.#populationBusy || this.#registrationNativeMapContext) return false
+    const {manager, maps, sourceRows} = scope, registry = state.registry
+    try {
+      if (readOwnedRegistryProperty(manager, 'entities') !== registry ||
+          !AuthorityRuntimeReferences.isOrdinaryGroundAllocationReader(this, joinedDataLookup(this, 'allocationRow')) ||
+          joinedDataLookup(this, 'assertCurrentAllocationPopulation') !== populationCurrentAllocationReview ||
+          !hasCommittedGroundReferenceRoster(state.universe, manager, registry, maps, sourceRows)) return false
+    } catch {return false}
+
+    const review: GroundPopulationReview = {state, epoch: this.#epoch, reviewed: new Set()}
+    check(state.actors.size === registry.size, 'Ground allocation population differs from the sealed roster')
+    let read: AllocationRowReader | null = handle => {
+      check(this.allocationRow === populationAllocationRow && !this.#joinedFrame &&
+        !this.#registrationNativeMapContext && !this.#routeNativePrefix, 'Ground allocation reader changed during population review')
+      return this.#allocationRowBody(handle, review)
+    }
+    this.#populationBusy = true
+    try {
+      check(this.#current() === state, 'Ground allocation population was superseded')
+      assertAuthorityReferenceUniversePopulationTail(state.universe, manager, registry)
+      this.#assertCacheCoverage(state, true)
+      audit(handle => {check(read, 'Ground allocation review is closed'); return read(handle)})
+      check(review.reviewed.size === state.actors.size, 'Ground audit did not review the complete actor population')
+      this.#live()
+      assertAuthorityReferenceUniversePopulationTail(state.universe, manager, registry)
+      check(this.#scope === scope && this.#state === state && this.#epoch === review.epoch &&
+        scope.manager === manager && scope.maps === maps && scope.sourceRows === sourceRows &&
+        readOwnedRegistryProperty(manager, 'entities') === registry, 'Ground allocation population was superseded')
+      return true
+    } finally {
+      read = null
+      this.#populationBusy = false
+    }
+  }
 
   #markPlanningRewind(candidate:Candidate,phase:ReferencePlanningRewind['phase']):void {
     const rows=candidate.planningRewinds;if(!rows)return
@@ -3891,6 +3940,7 @@ export function assertBoundLightSeedFactsTail(refs:AuthorityRuntimeReferences,op
 
 const populationHandleFor=AuthorityRuntimeReferences.prototype.handleFor,
   populationAllocationRow=AuthorityRuntimeReferences.prototype.allocationRow,
+  populationCurrentAllocationReview=AuthorityRuntimeReferences.prototype.assertCurrentAllocationPopulation,
   populationPoolValid=OriginalObjectPool.prototype.isValidHandle,
   populationMapGet=Map.prototype.get
 
@@ -3970,6 +4020,10 @@ const registrationCandidateScopeAssert=AuthorityRuntimeReferences.prototype.asse
 export function assertAuthorityRuntimeReferenceRegistrationCandidateScope(owner:AuthorityRuntimeReferences,allocations:AuthorityRuntimeReferenceCandidate,manager:Manager,registry:ReadonlyMap<string,Entity>,registration:StagedEntityRegistration):void{joinedApply(registrationCandidateScopeAssert,owner,[allocations,manager,registry,registration])}
 
 const routePrefixOwner=AuthorityRuntimeReferences.isOrdinaryRoutePrefixOwner,routePrefixReview=AuthorityRuntimeReferences.prototype.reviewRoutePrefixOperation,routePrefixAssert=AuthorityRuntimeReferences.prototype.assertBoundRoutePrefixOperation,routePrefixRevoke=AuthorityRuntimeReferences.prototype.revokeBoundRoutePrefixOperation
+const groundPopulationReview = AuthorityRuntimeReferences.prototype.reviewRetainedGroundPopulation
+export function reviewRetainedAuthorityGroundPopulation(owner: AuthorityRuntimeReferences, audit: (read: AllocationRowReader) => void): boolean {
+  return joinedApply(groundPopulationReview, owner, [audit])
+}
 export function reviewAuthorityRuntimeReferenceRoutePrefix(owner:AuthorityRuntimeReferences,operation:AuthoritySourceGroundRoutePrefixOperation):void {
  // An unknown DATA receiver keeps the exact original public allocation read.
  // The private brand test has no Proxy trap or public method dispatch.

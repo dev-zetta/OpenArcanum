@@ -1188,6 +1188,18 @@ export function assertAuthorityReferenceUniversePopulationTail(value: AuthorityR
   check(populationMapNext.call(iterator).done && scope(value)===binding && initial(binding.initial)===seed && manager.entities===registry,
     'population registry or lifetime changed during review')
 }
+/** Only an installed, sealed roster can join a Ground scan. Draft and
+ * registration owners still require the full population reader. */
+export function hasCommittedGroundReferenceRoster(value: AuthorityReferenceUniverse, manager: Manager,
+  registry: ReadonlyMap<string, Entity>, maps: ReadonlyMap<string, AuthorityMap>, sourceRows: OriginalRuntimeInitialRows | undefined): boolean {
+  const binding = supplierApply(initialCaptureWeakGet, universes, [value]) as UniverseBinding | undefined
+  const seed = binding && supplierApply(initialCaptureWeakGet, initials, [binding.initial]) as InitialBinding | undefined
+  return !!binding && !!seed && supplierApply(initialCaptureDeref, seed.maps, []) === maps && seed.sourceRows === sourceRows &&
+    binding.manager === manager && binding.registry === registry && !!binding.registryStamp &&
+    !binding.registration && !binding.nativeRegistration && !binding.draft && !binding.itemCandidate &&
+    !binding.ownershipUniverse && !binding.goldOwnershipUniverse && !binding.npcOwnershipUniverse &&
+    !binding.projectileRestore && !binding.bloodRestore && supplierApply(initialCaptureSize, binding.rows, []) === registry.size
+}
 const populationMapEntries=Map.prototype.entries, populationMapGet=Map.prototype.get,
   populationMapSize=Object.getOwnPropertyDescriptor(Map.prototype,'size')!.get!,
   populationMapNext=Object.getPrototypeOf(new Map().entries()).next as (this:MapIterator<[string,Entity]>)=>IteratorResult<[string,Entity]>
