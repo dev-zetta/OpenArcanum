@@ -179,7 +179,8 @@ async function fight(contents: WebContents) {
   await contents.executeJavaScript(startFrames)
   await request('start')
   const attacks = []
-  for (let attempt = 0; attempt < 6; attempt++) {
+  const maxAttacks = process.env.ALPHA_BENCH_MELEE_SEED === undefined ? 6 : 1
+  for (let attempt = 0; attempt < maxAttacks; attempt++) {
     const started = performance.now()
     await clickCombatButton(contents, 'attack-target')
     await waitForCombat(contents, row => row.acknowledgements > attempt && row.phase === 'attacking' && row.command === 'attack')
@@ -190,7 +191,7 @@ async function fight(contents: WebContents) {
       return {supported: true, target: initial.target.id, before: before.target.vitals, after: after.target.vitals, attacks}
     }
   }
-  throw new Error('The six authorized attack attempts produced no HP and fatigue damage')
+  throw new Error('The desktop attacks produced no HP and fatigue damage: ' + JSON.stringify(attacks))
 }
 
 app.once('browser-window-created', (_event, window) => {

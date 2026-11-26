@@ -1857,12 +1857,12 @@ export default class AuthorityRuntimeReferences {
     this.#allocationRowProjections.set(entry,{row:entry.row,current:entry.current,value})
     return value
   }
-  #reviewCurrentPopulation(reuseIdentities = false): State {
-    const state=this.#current(); this.#members(state.universe,state.registry);this.#assertCacheCoverage(state,reuseIdentities); return state
+  #reviewCurrentPopulation(): State {
+    const state=this.#current(); this.#members(state.universe,state.registry);this.#assertCacheCoverage(state,!this.#joinedFrame); return state
   }
   /** Complete fresh membership, lineage and current-cache review, without a
    * detached snapshot projection. No approval is retained between calls. */
-  assertCurrentAllocationPopulation(): void {this.#reviewCurrentPopulation(!this.#joinedFrame)}
+  assertCurrentAllocationPopulation(): void {this.#reviewCurrentPopulation()}
 
   /** The retained player-step Ground scan can supply all live member reviews
    * for this invocation. Registry and cache checks remain independent. */
@@ -2134,8 +2134,23 @@ export default class AuthorityRuntimeReferences {
         check(actor&&binding&&h&&entry.row.active&&entry.row.key===expected.key&&entry.row.incarnation===expected.incarnation&&
           h.low===expected.low&&h.high===expected.high&&state.entries.get(expected.key)===entry&&state.handles.get(handleKey(h))===entry&&
           populationPoolValid.call(state.pool,h),'population allocation join changed')
+        const kind = binding.member.lineage.kind
+        const initial = kind === 'initial-source' || kind === 'controlled' || kind === 'initial-modern'
+        if(initial && binding.structure && !this.#joinedFrame) {
+          this.#live()
+          const map = actor.map
+          const mapId = map && !types.isProxy(map) ? allocationHandleDescriptor(map, 'id') : undefined
+          if(mapId && joinedHasOwn(mapId, 'value') && typeof mapId.value === 'string') {
+            // The protected actor's map slot and the map ID are own data.
+            // Validate lifetime once after the canonical map lookup. Other
+            // rows retain the earlier review and the readback after suppliers.
+            check(populationMapGet.call(scope.maps, mapId.value) === map, 'population current map changed')
+            assertFixedAllocationStructureIdentity(binding.structure,scope.manager,actor)
+            continue
+          }
+        }
         this.#checkBinding(binding,false)
-        if(!['initial-source','controlled','initial-modern'].includes(binding.member.lineage.kind)) {
+        if(!initial) {
           // Preserve both genuine lineage/host reviews, including a host which
           // disposes after its first stale-active return. No own shadow grants.
           const found=populationHandleFor.call(this,actor as unknown as AuthorityEntity),allocation=found&&populationAllocationRow.call(this,found)

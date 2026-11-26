@@ -374,6 +374,16 @@ test('protected initial references retain fresh name, map, registry and private 
   actor.map={id:map.id,entityManager:f.manager}
   assert.throws(()=>f.references.assertPopulationReview(recipe),/binding changed|map changed|foreign current map/)
   actor.map=map;f.references.assertPopulationReview(recipe)
+  const validHandle=api.OriginalObjectPool.prototype.isValidHandle
+  let mapReads=0
+  api.OriginalObjectPool.prototype.isValidHandle=function(value:any){
+    if(sameHandle(value,h))actor.map={get id(){mapReads++;return map.id},entityManager:f.manager}
+    return Reflect.apply(validHandle,this,[value])
+  }
+  try{assert.throws(()=>f.references.assertPopulationReview(recipe),/population current map changed/)}
+  finally{api.OriginalObjectPool.prototype.isValidHandle=validHandle;actor.map=map}
+  assert.equal(mapReads,1,'the fallback rereads a map supplied during cache validation')
+  f.references.assertPopulationReview(recipe)
   f.manager.entities.set('alias',actor)
   assert.throws(()=>f.references.assertPopulationReview(recipe),/membership changed/)
   f.manager.entities.delete('alias')
@@ -801,22 +811,28 @@ test('genuine SEC pass TEMP_ID initializes null static current IDs once and pres
 test('retained allocation audits follow a lazy current ID and recheck its live pool slot', async t => {
   const f = await sourceHistoryFixture(); t.after(() => f.close())
   const actor = f.entities.find((entity: any) => entity.base.type === 'Scenery'), handle = f.references.handleFor(actor)
+  const population = f.references.createPopulationReview(populationExpected(f))
   const revision = f.references.allocationRevision()
   assert.equal(Buffer.from(f.references.objectState(handle).currentObjectId, 'hex').readInt16LE(), 0)
   f.references.assertCurrentAllocationPopulation()
   assert.equal(Buffer.from(f.references.currentObjectId(handle)).readInt16LE(), 3)
   assert.equal(f.references.allocationRevision() === revision, true)
   f.references.assertCurrentAllocationPopulation()
+  f.references.assertPopulationReview(population)
   const original = api.OriginalObjectPool.prototype.isValidHandle
   let calls = 0
   api.OriginalObjectPool.prototype.isValidHandle = function(value: any) {
     if (sameHandle(value, handle)) {calls++; return false}
     return Reflect.apply(original, this, [value])
   }
-  try { assert.throws(() => f.references.assertCurrentAllocationPopulation(), /active current ID is missing its exact cache mapping/) }
+  try {
+    assert.throws(() => f.references.assertCurrentAllocationPopulation(), /active current ID is missing its exact cache mapping/)
+    assert.throws(() => f.references.assertPopulationReview(population), /active current ID is missing its exact cache mapping/)
+  }
   finally { api.OriginalObjectPool.prototype.isValidHandle = original }
-  assert.equal(calls, 1)
+  assert.equal(calls, 2)
   f.references.assertCurrentAllocationPopulation()
+  f.references.assertPopulationReview(population)
 })
 
 test('a warmed allocation row still requires live original Source history', async t => {

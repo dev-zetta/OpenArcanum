@@ -798,6 +798,47 @@ The engine build, type checks and nine focused tests passed. The standard world
 retained its previous manifest identity and the desktop temple round trip.
 Local receipts are under `local-data/test-results/2026-11-26-alpha-melee/`.
 
+### Permanent ID and allocation checks during melee
+
+Ordinary RuntimeReferences population reviews reuse the parsed identity of
+each current ObjectID while its raw bytes stay unchanged. Every review still
+checks the current cache target and pool generation. Protected initial
+allocations with an own map ID value need one lifetime check per population
+row. Accessor-backed maps, dynamic lineage and joined capture keep their
+existing checks.
+
+To compare the same strike on the qualified import, seed the benchmark's
+original RNG at wind-up frame 2, before measuring that tick. The seed applies
+only to this benchmark and gives one attack that removes 4 HP and 3 fatigue.
+
+```sh
+npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --xvfb \
+  --data local-data/test-results/2026-11-26-alpha-melee/qualified/melee-world \
+  --out local-data/test-results/alpha-melee-cache-recheck.json
+```
+
+The four unprofiled runs used Electron 44.7.0 with Xvfb and SwiftShader WebGL,
+the same imported world and the same 512 MiB old-space, 8 MiB semi-space and
+8 GiB per-process data limits. Each showed attack frames 0–8 and the same HP
+and fatigue damage on the first click.
+
+| Run | Active melee ticks | Melee tick p95 | Attack acknowledgement | Renderer frame interval p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline `4aa3493`, run 1 | 11 | 3,862 ms | 2,078 ms | 366.6 ms |
+| Baseline `4aa3493`, run 2 | 12 | 3,942 ms | 1,995 ms | 366.7 ms |
+| Updated, run 1 | 12 | 3,410 ms | 1,942 ms | 366.7 ms |
+| Updated, run 2 | 12 | 3,537 ms | 1,857 ms | 366.6 ms |
+
+The average of the two live p95 values dropped by 11%. Every sampled tick
+still exceeded the 50 ms target. In the separate CPU profiles, sampled time
+for cache coverage within population review fell from 1,543 to 503 ms.
+Fixed allocation identity checks in the same review fell from 290 to 258 ms.
+The profiled p95 was 3,540 ms on the baseline and 3,715 ms with the change.
+The separate travel regression placed 65 tiles, crossed sectors and completed
+both temple transitions with the expected sound selection.
+Local receipts and CPU profiles are under
+`local-data/test-results/2026-11-26-alpha-melee-cache/`.
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback

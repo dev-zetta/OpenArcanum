@@ -13,9 +13,13 @@ import {build} from 'esbuild'
 
 const {values} = parseArgs({options: {
   data: {type: 'string'}, out: {type: 'string'}, profile: {type: 'boolean'}, xvfb: {type: 'boolean'}, melee: {type: 'boolean'},
+  'melee-seed': {type: 'string'},
 }})
 assert.equal(process.platform, 'linux', 'This benchmark verifies Linux process limits')
-assert.ok(values.data && values.out, 'Use --data <imported world> --out <new receipt.json> [--melee] [--profile] [--xvfb]')
+assert.ok(values.data && values.out, 'Use --data <imported world> --out <new receipt.json> [--melee [--melee-seed <uint32>]] [--profile] [--xvfb]')
+const meleeSeed = values['melee-seed']
+if (meleeSeed !== undefined) assert.ok(values.melee && /^\d{1,10}$/.test(meleeSeed) && Number(meleeSeed) <= 0xffffffff,
+  'A melee seed requires the melee scenario and an unsigned 32-bit integer')
 const root = path.resolve(import.meta.dirname, '..')
 const output = path.resolve(values.out)
 const profileOutput = output.replace(/\.json$/, '') + '.cpuprofile'
@@ -66,8 +70,18 @@ try {
       import {readAuthorityOriginalSourcePcAttackRequest} from './@openarcanum/agate/src/server/authority/AuthorityOriginalSpellWorld';
       import './@openarcanum/agate/src/server/authority/entry';
       import {instrumentAlphaDesktopAuthority} from './scripts/alpha-desktop-authority.mts';
-      instrumentAlphaDesktopAuthority(AuthorityServer, process.env.ALPHA_BENCH_MELEE === '1' ? server =>
-        !!server.sourceSpellWorld && readAuthorityOriginalSourcePcAttackRequest(server.sourceSpellWorld, server.player).length > 0 : undefined);
+      const readAttack = process.env.ALPHA_BENCH_MELEE === '1' ? server =>
+        !!server.sourceSpellWorld && readAuthorityOriginalSourcePcAttackRequest(server.sourceSpellWorld, server.player).length > 0 : undefined;
+      const seed = process.env.ALPHA_BENCH_MELEE_SEED;
+      instrumentAlphaDesktopAuthority(AuthorityServer, readAttack, seed === undefined ? undefined : server => {
+        // Wait until the real wind-up has consumed its voice and approach rolls.
+        if (server.pcMotionOwner?.sourcePose().attack?.frame !== 2) return false;
+        const tx = server.scripts.engine.prepareDraft(draft => draft.seedOriginalRandom(Number(seed)),
+          {scriptId: 'engine:alpha-desktop-melee-seed', line: 0});
+        tx.commit(); tx.flushEffects();
+        if (tx.publicationErrors.length) throw new Error('Failed to publish benchmark RNG seed');
+        return true;
+      });
     `}, outfile: path.join(work, 'authority.cjs')}),
     build({...bundle, entryPoints: ['scripts/alpha-desktop-client.cts'], outfile: path.join(work, 'desktop.cjs')}),
   ])
@@ -81,6 +95,8 @@ try {
   delete env.OPENARCANUM_DEVELOPMENT_MAP
   delete env.OPENARCANUM_SCRIPT_MANIFEST
   delete env.OPENARCANUM_MODULE
+  delete env.ALPHA_BENCH_MELEE_SEED
+  if (meleeSeed !== undefined) env.ALPHA_BENCH_MELEE_SEED = meleeSeed
   Object.assign(env, {
     OPENARCANUM_DATA_PATH: data, ALPHA_BENCH_WORK: work, ALPHA_BENCH_PROFILE: values.profile ? '1' : '0',
     ALPHA_BENCH_MELEE: values.melee ? '1' : '0',
@@ -98,7 +114,7 @@ try {
   const samples = JSON.parse(await readFile(path.join(work, 'samples.json'), 'utf8')) as {
     worldSha256: string; errors: string[]
     authority: {ticks: {ms: number; sameSector: number; crossing: number; travel: number; melee: boolean}[]; placements: number[];
-      overlap: number; runtime: {argv: string[]; tickIntervalMs: number; dataSoftBytes: number; dataHardBytes: number}}
+      overlap: number; seededAttacks: number; runtime: {argv: string[]; tickIntervalMs: number; dataSoftBytes: number; dataHardBytes: number}}
     origin: {location: number[]}; melee: {target?: string}
     renderer: {frames: number[]; firstFrame: number; lastFrame: number; uses: {ackMs: number; path: number[][]}[]; attackAcknowledgements: number[]}
   }
@@ -122,12 +138,13 @@ try {
   assert.equal(authority.runtime.tickIntervalMs, 50)
   assert.equal(authority.runtime.dataSoftBytes, 8589934592)
   assert.equal(authority.runtime.dataHardBytes, 8589934592)
+  if (meleeSeed !== undefined) assert.equal(authority.seededAttacks, renderer.attackAcknowledgements.length, 'Some benchmark swings missed the RNG fence')
   const movement = authority.ticks.filter(tick => tick.sameSector || tick.crossing || tick.travel).map(tick => tick.ms)
   const sameSector = authority.ticks.filter(tick => tick.sameSector && !tick.crossing && !tick.travel).map(tick => tick.ms)
   const crossings = authority.ticks.filter(tick => tick.crossing && !tick.travel).map(tick => tick.ms)
   const travel = authority.ticks.filter(tick => tick.travel).map(tick => tick.ms)
   const melee = authority.ticks.filter(tick => tick.melee).map(tick => tick.ms)
-  const report = {...samples, profile: !!values.profile,
+  const report = {...samples, profile: !!values.profile, ...(meleeSeed === undefined ? {} : {meleeSeed: Number(meleeSeed)}),
     display: display ? (softwareWebGL.length ? 'Xvfb 1280x900x24 with SwiftShader WebGL' : 'Xvfb 1280x900x24') : 'desktop session',
     authoritySha256: hash(await readFile(path.join(work, 'authority.cjs'))),
     desktopSha256: hash(await readFile(path.join(root, 'dist-electron/main.cjs'))),
