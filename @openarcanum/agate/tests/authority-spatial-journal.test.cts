@@ -228,6 +228,29 @@ test('a retained player apply refuses actor drift introduced during its Ground a
   assert.deepEqual(order.snapshot(), before)
 })
 
+test('a retained player apply honors a custom Ground lease that changes during placement', async t => {
+  const f = await fixture({ownedRegistry: true}, ['Npc']); t.after(() => f.close())
+  const player = f.player, neighbor = f.modern.find((actor: any) => actor !== player)
+  const capture = f.manager.captureEntityAllocation.bind(f.manager)
+  let current = true, reads = 0
+  f.manager.captureEntityAllocation = (actor: any) => {
+    const lease = capture(actor)
+    return actor === neighbor ? {isCurrent() {reads++; return current && lease.isCurrent()}} : lease
+  }
+  const {order, spatial} = service(f), before = order.snapshot()
+  const origin = point(player), destination = [132, 258]
+  const pending = spatial.preparePlayerStep({...move(player, destination), reason: 'pc-step'})
+  pending.preflightApply(); player.base.location.set(...destination)
+  reads = 0; current = false
+  try {
+    assert.throws(pending.apply, /linked allocation expired/)
+    assert.equal(reads, 1)
+  } finally {current = true}
+  pending.apply(); pending.preflightRollback(); pending.rollback()
+  player.base.location.set(...origin)
+  assert.deepEqual(order.snapshot(), before)
+})
+
 test('the actual player placement defers unrelated binding checks and rolls back when a placement callback changes one', async t => {
   const f = await fixture({ownedRegistry: true}, ['Npc']); t.after(() => f.close())
   const player = f.player, neighbor = f.modern.find((actor: any) => actor !== player), visual = neighbor.visual

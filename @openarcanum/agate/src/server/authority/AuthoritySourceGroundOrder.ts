@@ -16,7 +16,7 @@ import GameMap from '../../shared/map/GameMap'
 import Entity from '../../shared/entity/Entity'
 import {readPrototypeNativeComponentGetTarget} from '../../shared/entity/Prototype'
 import {readOwnedRegistryProperty,registryMapGet} from '../../shared/entity/OwnedRegistryGeneration'
-import Manager, {beginManagerPlanningAllocationCohort,includeManagerPlanningAllocationCohort,sealManagerPlanningAllocationCohort,assertManagerPlanningAllocationCohort,disposeManagerPlanningAllocationCohort,isManagerEntityAllocationLeaseCallbackFree,type EntityPlanningAllocationCohort,type EntityAllocationLease} from '../../shared/entity/Manager'
+import Manager, {beginManagerPlanningAllocationCohort,includeManagerPlanningAllocationCohort,sealManagerPlanningAllocationCohort,assertManagerPlanningAllocationCohort,disposeManagerPlanningAllocationCohort,readManagerEntityAllocationLeaseCurrent,type EntityPlanningAllocationCohort,type EntityAllocationLease} from '../../shared/entity/Manager'
 import AuthorityStaticReferenceQueries, {assertAuthorityStaticReferenceRouteCapture} from './AuthorityStaticReferenceQueries'
 import type {AuthorityEntity, AuthorityMap} from './AuthorityTypes'
 import AuthorityRuntimeReferences, {reviewAuthorityRuntimeReferenceRoutePrefix,assertBoundAuthorityRuntimeReferenceRoutePrefix,revokeBoundAuthorityRuntimeReferenceRoutePrefix,isAuthorityRuntimeReferenceRoutePrefixEnvironmentCurrent,matchesAuthorityRuntimeReferenceCapturedGroundBeforeRevision,assertAuthorityRuntimeReferenceCandidate, readAuthorityRuntimeReferenceCandidate,
@@ -879,10 +879,10 @@ export default class AuthoritySourceGroundOrder {
       allocation.row.sourceRowKey === entry.sourceRowKey && allocation.row.incarnation === entry.incarnation && allocation.row.typeId === entry.typeId &&
       allocation.row.prototypeId === entry.prototypeId && (provisional || allocation.row.active === entry.active), 'linked allocation or active epoch changed')
     if (entry.actor) {
-      const passiveLease = share && actor && entry.lease && isManagerEntityAllocationLeaseCallbackFree(scope.manager, actor as unknown as Entity, entry.lease)
-      check(actor && allocation.actor === actor && (!entry.lease || entry.lease.isCurrent()), 'linked allocation expired')
+      const currentLease = share && actor && entry.lease ? readManagerEntityAllocationLeaseCurrent(scope.manager, actor as unknown as Entity, entry.lease) : null
+      check(actor && allocation.actor === actor && (!entry.lease || (currentLease ?? entry.lease.isCurrent())), 'linked allocation expired')
       if (physical && entry.active) {
-        const passivePose = passiveLease ? this.#plainPhysicalPose(actor, entry, scope) : null
+        const passivePose = currentLease === true ? this.#plainPhysicalPose(actor, entry, scope) : null
         check(passivePose ?? (entry.pose && this.#matchesPhysicalPose(actor, entry)), 'unjournaled physical movement')
         const current = passivePose === null ? this.#facts(entry) : this.#actorFacts(entry, actor)
         check(entry.screenOffset && current.screenOffset[0] === entry.screenOffset[0] && current.screenOffset[1] === entry.screenOffset[1], 'unjournaled screen offset mutation')

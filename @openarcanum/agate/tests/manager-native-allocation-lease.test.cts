@@ -116,13 +116,19 @@ test('mint-time Proxy WeakRef refs are rejected without invoking saved traps',as
   const genuine=f.manager.captureEntityAllocation(actor);assert.equal(query(f.manager,actor,genuine),true);assert.equal(genuine.isCurrent(),true)
 })
 test('same pooled Entity and string id never revive old native lease admission',async()=>{
-  const f=await fixture(),actor=f.actors[0]!,lease=f.manager.captureEntityAllocation(actor),query=api.isManagerEntityAllocationLeaseCallbackFree,id=actor.id
+  const f=await fixture(),actor=f.actors[0]!,lease=f.manager.captureEntityAllocation(actor),query=api.isManagerEntityAllocationLeaseCallbackFree,
+    currentLease=api.readManagerEntityAllocationLeaseCurrent,id=actor.id
+  f.manager.enableAuthorityRegistry()
   assert.equal(query(f.manager,actor,lease),true);assert.equal(lease.isCurrent(),true)
+  assert.equal(currentLease(f.manager,actor,lease),true)
+  assert.equal(currentLease(f.manager,actor,{...lease}),null)
   f.manager.removeEntity(actor)
   assert.equal(query(f.manager,actor,lease),false);assert.equal(lease.isCurrent(),false)
   const next=await f.manager.newEntity(id,{Base:{prototype:1001}})
   assert.equal(next===actor,true,'real pool reuse preserves the apparent outer identity')
   assert.equal(next.id,id);assert.equal(query(f.manager,next,lease),false);assert.equal(lease.isCurrent(),false)
+  assert.equal(currentLease(f.manager,next,lease),false)
   const current=f.manager.captureEntityAllocation(next)
   assert.equal(query(f.manager,next,current),true);assert.equal(current.isCurrent(),true)
+  assert.equal(currentLease(f.manager,next,current),true)
 })

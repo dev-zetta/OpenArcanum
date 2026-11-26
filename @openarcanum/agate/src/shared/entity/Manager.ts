@@ -309,31 +309,39 @@ export default class Manager {
    * still execute inside its caller's current boundary; this boolean grants no
    * Source lineage, world lifetime, membership change or execution authority. */
   isEntityAllocationLeaseCallbackFree(entity:Entity,lease:EntityAllocationLease):boolean {
+    return this.#readEntityAllocationLeaseCurrent(entity,lease)===true
+  }
+  /** Check the stock lease and its live allocation in a single read. A null
+   * result leaves custom leases and callback-backed fields to isCurrent(). */
+  readEntityAllocationLeaseCurrent(entity:Entity,lease:EntityAllocationLease):boolean|null {
+    return this.#readEntityAllocationLeaseCurrent(entity,lease)
+  }
+  #readEntityAllocationLeaseCurrent(entity:Entity,lease:EntityAllocationLease):boolean|null {
     try {
-      if(!allocationLeaseObject(this)||!allocationLeaseObject(entity)||!allocationLeaseObject(lease))return false
+      if(!allocationLeaseObject(this)||!allocationLeaseObject(entity)||!allocationLeaseObject(lease))return null
       const saved=planningNativeApply(planningWeakGet,this.#planningAllocationLeases,[lease]) as PlanningAllocationLease|undefined
-      if(!saved||typeof saved.id!=='string'||planningNativeApply(planningWeakDeref,saved.actor,[])!==entity||
-          planningNativeApply(planningWeakGet,this.#allocationTokens,[entity])!==saved.token)return false
+      if(!saved||typeof saved.id!=='string'||planningNativeApply(planningWeakDeref,saved.actor,[])!==entity)return null
       // The mint owns the frozen lease and the original native referents.
       // Recheck method resolution: a custom deref could have escaped a ref
       // and installed an own method even if its prototype has been restored.
       if(saved.nativeRefs&&planningAllocationPrototype(saved.owner)===planningWeakRefPrototype&&planningAllocationPrototype(saved.target)===planningWeakRefPrototype&&
           !planningGetDescriptor(saved.owner,'deref')&&!planningGetDescriptor(saved.target,'deref')){
         const deref=planningGetDescriptor(planningWeakRefPrototype,'deref')
-        if(!deref||!planningHasOwn(deref,'value')||deref.value!==planningWeakDeref)return false
+        if(!deref||!planningHasOwn(deref,'value')||deref.value!==planningWeakDeref)return null
       }else if(allocationLeaseData(saved.owner,'deref')?.value!==planningWeakDeref||allocationLeaseData(saved.target,'deref')?.value!==planningWeakDeref||
-          planningNativeApply(planningWeakDeref,saved.owner,[])!==this||planningNativeApply(planningWeakDeref,saved.target,[])!==entity)return false
+          planningNativeApply(planningWeakDeref,saved.owner,[])!==this||planningNativeApply(planningWeakDeref,saved.target,[])!==entity)return null
       const owner=planningGetDescriptor(entity,'manager'),id=planningGetDescriptor(entity,'id')
-      if(!owner||!planningHasOwn(owner,'value')||owner.value!==this||!id||!planningHasOwn(id,'value')||id.value!==saved.id)return false
+      if(!owner||!planningHasOwn(owner,'value')||!id||!planningHasOwn(id,'value'))return null
+      if(owner.value!==this||id.value!==saved.id||planningNativeApply(planningWeakGet,this.#allocationTokens,[entity])!==saved.token)return false
       // An owned slot and its views have sealed dispatch. Reading the current
       // view still tests live membership across installs and rollbacks.
       if(this.#ownedRegistry)return this.entities.get(saved.id)===entity
       const registry=managerRegistryValue(this)
-      if(!registry||!allocationLeaseObject(registry)||!readOwnedRegistryGenerationMetadata(registry)&&allocationLeaseData(registry,'get')?.value!==allocationMapGet)return false
+      if(!registry||!allocationLeaseObject(registry)||!readOwnedRegistryGenerationMetadata(registry)&&allocationLeaseData(registry,'get')?.value!==allocationMapGet)return null
       // Native receiver brand checks invoke no public Map or WeakRef method.
       registryMapSize(registry)
       return registryMapGet(registry,saved.id)===entity
-    }catch{return false}
+    }catch{return null}
   }
   /** Private allocation-token projection. No lease, Map override, Entity getter
    * or callback is invoked; full lineage/Source reviews remain the caller's. */
@@ -1539,7 +1547,7 @@ const capturePlanningAllocation=Manager.prototype.capturePlanningAllocation,
   capturePlanningAllocationFromLease=Manager.prototype.capturePlanningAllocationFromLease,
   assertPlanningAllocationLifetime=Manager.prototype.assertPlanningAllocationLifetime
 const nativeEntityAllocationCapture = Manager.prototype.captureEntityAllocation
-const nativeAllocationLeaseQuery=Manager.prototype.isEntityAllocationLeaseCallbackFree
+const nativeAllocationLeaseRead=Manager.prototype.readEntityAllocationLeaseCurrent
 /** Inspection only. No inspected getter/method executes and no verdict is retained. */
 function allocationLeaseObject(value:unknown):value is object {return value!==null&&(typeof value==='object'||typeof value==='function')&&!registrationIsProxy(value)}
 function allocationLeaseData(value:unknown,key:PropertyKey):PropertyDescriptor|undefined {
@@ -1551,7 +1559,11 @@ function allocationLeaseData(value:unknown,key:PropertyKey):PropertyDescriptor|u
   }return undefined
 }
 export function isManagerEntityAllocationLeaseCallbackFree(manager:Manager,entity:Entity,lease:EntityAllocationLease):boolean {
-  try{return planningNativeApply(nativeAllocationLeaseQuery,manager,[entity,lease]) as boolean}catch{return false}
+  return readManagerEntityAllocationLeaseCurrent(manager,entity,lease)===true
+}
+
+export function readManagerEntityAllocationLeaseCurrent(manager:Manager,entity:Entity,lease:EntityAllocationLease):boolean|null {
+  try{return planningNativeApply(nativeAllocationLeaseRead,manager,[entity,lease]) as boolean|null}catch{return null}
 }
 
 const nativeFixedEntityCurrent=Manager.prototype.isFixedEntityAllocationCurrent,nativeFixedPrototypeCurrent=Manager.prototype.isFixedPrototypeAllocationCurrent,
