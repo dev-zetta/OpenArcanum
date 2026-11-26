@@ -3,12 +3,14 @@ import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
 import { build } from 'esbuild'
 
 const sha256 = (bytes: import('node:crypto').BinaryLike) => createHash('sha256').update(bytes).digest('hex')
 interface ManifestEntry {id: string; realm: 'server' | 'client'; source: string; compiled: string; sourceSha256: string; sha256: string; original?: {sourceEntry: string; sha256: string}}
 interface Manifest {apiVersion: 1; scripts: ManifestEntry[]; files: {path: string; sha256: string}[]; symbols?: {flags?: Record<string, number>; variables?: Record<string, number>}}
-export interface BuildOptions {source: string; output: string; sdkTypes?: string; sdkRuntime?: string}
+export interface BuildOptions {source: string; output: string; sdkTypes?: string; sdkRuntime?: string; portable?: boolean}
 /** Validation does not own a runtime session. A fresh require parent per entry
  * prevents its children list retaining every module after cache eviction.
  * Leave a caller's pre-existing cache entry alone. Bundled entry exports are
@@ -54,8 +56,9 @@ export async function buildGameScripts(options: BuildOptions): Promise<{manifest
   // Content-addressed module filenames keep a previously valid manifest usable
   // if a later compile/definition validation fails.
   for (const filename of inputs) {
+    // Esbuild's module comments can otherwise embed a random staging path.
     const compiled = await build({entryPoints: [filename], write: false, bundle: true, platform: 'node', target: 'node24',
-      format: 'cjs', sourcemap: false, legalComments: 'none',
+      format: 'cjs', sourcemap: false, legalComments: 'none', minifyWhitespace: options.portable,
       alias: {'@openarcanum/script-api': sdkRuntime, '@openarcanum/agate/script-api': sdkRuntime}})
     const contents = compiled.outputFiles[0]?.contents
     if (!contents) throw new Error(`No compiled script output: ${filename}`)
@@ -105,14 +108,13 @@ export async function buildGameScripts(options: BuildOptions): Promise<{manifest
   await fs.writeFile(temporary, JSON.stringify(manifest, null, 2) + '\n'); await fs.rename(temporary, manifestFile)
   return {manifest: manifestFile, scripts: manifest.scripts.length}
 }
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
-  const options: Record<string, string> = {source: 'local-data/scripts/arcanum/src', output: 'local-data/scripts/arcanum/dist'}
-  const args = process.argv.slice(2)
-  for (let index = 0; index < args.length; index += 2) {
-    const key = args[index]?.replace(/^--/, '')
-    if (!key || !['source', 'output', 'sdk-types', 'sdk-runtime', 'namespace'].includes(key) || !args[index + 1]) throw new Error('Usage: node scripts/build-game-scripts.mts [--source DIRECTORY] [--output DIRECTORY]')
-    options[key] = args[index + 1]
-  }
-  console.log(JSON.stringify(await buildGameScripts({source: options.source, output: options.output,
-    sdkTypes: options['sdk-types'], sdkRuntime: options['sdk-runtime']}), null, 2))
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const {values} = parseArgs({options:{
+    source: {type: 'string', default: 'local-data/scripts/arcanum/src'},
+    output: {type: 'string', default: 'local-data/scripts/arcanum/dist'},
+    'sdk-types': {type: 'string'}, 'sdk-runtime': {type: 'string'}, namespace: {type: 'string'},
+    portable: {type: 'boolean', default: false},
+  }})
+  console.log(JSON.stringify(await buildGameScripts({source: values.source, output: values.output,
+    sdkTypes: values['sdk-types'], sdkRuntime: values['sdk-runtime'], portable: values.portable}), null, 2))
 }

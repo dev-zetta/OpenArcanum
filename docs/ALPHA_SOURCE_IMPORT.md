@@ -6,6 +6,57 @@ supplied installation whose `Version.txt` reports 1.0.7.4. The command verifies
 the specific executable and six archive hashes. Other editions and patch sets
 need their own verified profiles. [Reference installation](ORACLE.md)
 
+## Clean import for the alpha route
+
+Install the checkout's dependencies with `npm ci`. From the project root,
+give the importer your original installation and a new directory under an
+existing parent. Keep the result under ignored local storage.
+
+```sh
+npm run import:alpha-world -- --game ../Arcanum --out local-data/alpha-import
+```
+
+The command stages the fingerprinted installation, converts both alpha
+regions, compiles the four route scripts, and assembles and verifies the
+world with sector audio. It builds the converter and scripting API, and
+stores intermediate files in project-local scratch.
+
+- `world/` is the runtime data directory. Its manifest lists the size and
+  hash of every payload file.
+- `source-manifest.json` records the original inputs and their winning
+  archive members or loose files.
+- `import-receipt.json` records the input, region and world identities, the
+  verified payload count, the dependency lockfile hash, and the Node version.
+  The importer publishes it after verifying the world.
+
+Existing output directories are refused. A handled failure removes the
+new output directory and reports the failing stage. After an interruption,
+use a new directory if the interrupted output has no receipt.
+
+Run the loopback route against the new world to verify scripted travel and
+audio.
+
+```sh
+npm run benchmark:alpha -- \
+  --data local-data/alpha-import/world \
+  --out local-data/test-results/alpha-import-route.json
+```
+
+For the desktop startup command below, use `local-data/alpha-import/world`
+as `OPENARCANUM_DATA_PATH`. The manual stages remain available for inspecting
+conversion output or editing scripts.
+
+On 2026-11-26, two fresh imports from the pinned local installation produced
+byte-identical directories, including the manifests and receipts. Each staged
+32,993 resources and verified 8,932 runtime files. The checks also confirmed
+that an existing output directory was refused and an unsupported executable
+left no candidate behind. The generated world passed all 65 route crossings
+and a temple checkpoint reload in a fresh authority process. The replay
+verified all 17 served audio tracks and reported zero authority errors.
+Local receipts are under `local-data/test-results/2026-11-26-alpha-clean-import/`.
+
+## Stage the original game manually
+
 From the project root, pass the original installation and a new output directory.
 
 ```sh

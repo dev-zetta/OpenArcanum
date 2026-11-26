@@ -1,10 +1,10 @@
 # First alpha scope and release milestones
 
-Status on 2026-11-22. The local authority foundation (M1) is established.
-Reproducible original-game import (M0) and the complete roleplaying slice (M2)
-remain open. The engine can already run substantial parts of the original game
-in selected scenes. A releasable alpha still needs one responsive path from a
-clean installation through gameplay and a fresh-session reload. [Feature roadmap](FEATURE_ROADMAP.md)
+Status on 2026-11-26. The local authority foundation (M1) is established. The
+Shrouded Hills alpha route has a clean import command for its pinned local
+installation. The complete roleplaying slice (M2) and packaged setup still
+need verification. A releasable alpha needs one responsive path from setup
+through gameplay and a fresh-session reload. [Feature roadmap](FEATURE_ROADMAP.md)
 
 ## Implementation progress
 
@@ -14,7 +14,7 @@ clean installation through gameplay and a fresh-session reload. [Feature roadmap
 | Maps and interactions | Selected original maps render with recovered geometry, collision, roofs and lighting. Reviewed doors, container transfers, item identity and selected map transitions have client or authority tests. | Validate the chosen route's complete movement, terrain, visuals, sound and interactions in the normal desktop client. [Travel](TRAVEL.md) and [inventory recovery](INVENTORY_RECOVERY.md). |
 | Combat, items and AI | Selected original NPCs have independent damage reactions and defender reads. The equipped dagger applies damage at its original strike frame. Focused replays cover armor, Electrical Shield, exhaustion, death, corpse drops, loot and decay. Utility AI and behavior trees drive owned and reviewed NPC and follower behaviors. | Qualify responsive combat on the chosen route and expand weapons, spells, turn-based combat, opponent behavior and data coverage in later slices. [NPC bodies](ORIGINAL_NPC_BODIES.md), [player combat](ORIGINAL_PLAYER_COMBAT.md) and [AI](AI.md). |
 | Story, party and progression | Selected original dialogue, journal and quest effects, Sogg recruitment and follower behavior, purchases and travel have evidence. Character creation and more progression branches run in owned workshops. | Join a preset, quest or follower consequence, encounter and travel in one original-data desktop session. Original character creation and broad dialogue, follower and progression coverage are separate work. [Dialogue and quests](DIALOGUE_QUESTS.md), [follower loyalty](ORIGINAL_FOLLOWER_LOYALTY.md) and [campaign state](ORIGINAL_CAMPAIGN.md). |
-| Assets, scripts and modding | Readers and converters cover selected map, object, art and rule formats. The documented local corpus has 2,399 SCR files converted to editable TS7 and 709 indexed DLGs. ScriptEngine runs a verified subset of original operations. | Pin one game installation and assemble its required extraction, conversion and validation into a clean import. Full dialogue expressions, opcode behavior and external authoring are later work. [Data pipeline](formats/DATA_PIPELINE.md) and [scripting](SCRIPTING.md). |
+| Assets, scripts and modding | The clean alpha import assembles and verifies the two regions, route scripts and sector audio from one pinned installation. The documented local corpus has 2,399 SCR files converted to editable TS7 and 709 indexed DLGs. ScriptEngine runs a verified subset of original operations. | Qualify import from the packaged clean-machine setup. Full dialogue expressions, opcode behavior and external authoring are later work. [Alpha source import](ALPHA_SOURCE_IMPORT.md), [data pipeline](formats/DATA_PIPELINE.md) and [scripting](SCRIPTING.md). |
 
 ## Current responsiveness baseline
 
@@ -747,9 +747,12 @@ desktop client must save the result and continue after a full exit and restart.
 Users supply the original game data. The owned inventory workshop provides a
 separate smoke test for the packaged application. [Development roadmap](FEATURE_ROADMAP.md#delivery-milestones-and-gates)
 
-Milestone 1 has a raw-source stage and region converter for both maps, plus an
-assembler that joins their native objects and geometry, indexed artwork and a
-development player preset. A loopback run used both original temple entrances
+Milestone 1 has a clean import command that runs the raw-source stage, region
+converter, scripting build and world assembler. The result records the
+fingerprinted source, region and world identities and includes the development
+player preset. Two clean imports from the supported installation produced
+identical output, and the new world passed the 65-tile route and fresh-authority
+reload. Its live tick p95 was 86.8 ms. A separate replay used both temple entrances
 and the return object, and restored the interior checkpoint in a fresh
 authority process. The paced build reduced the first approach and Use to
 about 38 seconds from the development spawn. The authority selects verified

@@ -148,3 +148,20 @@ test('real compilation preserves raw provenance across TS edits and rejects a ma
   const retained=new api.Loader(second.manifest,{realm:'server'});loaders.push(retained)
   assert.deepEqual(retained.manifest.scripts[0].original,original);assert.equal(retained.resolve(id,'server').id,id)
 })
+
+test('portable compilation is byte-identical from different source directories', async t => {
+  const directory = await fs.mkdtemp(path.join(process.env.TMPDIR!, 'portable-script-build-'))
+  t.after(() => fs.rm(directory, {recursive: true, force: true}))
+  const builds: {manifest: Buffer; compiled: Buffer}[] = []
+  for (const subdirectory of ['first location', 'second/nested/location']) {
+    const root = path.join(directory, subdirectory), source = path.join(root, 'src'), output = path.join(root, 'dist')
+    await fs.mkdir(source, {recursive: true})
+    await fs.writeFile(path.join(source, '30282_owned.ts'), editable(7))
+    const build = await compiler.buildGameScripts({source, output, portable: true})
+    const manifest = await fs.readFile(build.manifest)
+    const entry = (JSON.parse(manifest.toString()) as ScriptManifest).scripts[0]!
+    assert.deepEqual(entry.original, original)
+    builds.push({manifest, compiled: await fs.readFile(path.join(output, entry.compiled))})
+  }
+  assert.deepEqual(builds[0], builds[1])
+})
