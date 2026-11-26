@@ -85,14 +85,19 @@ function currentSlot(owner:WeakRef<object>,key:string|symbol):Slot {
 export function installOwnedRegistryProperty<K,V>(holder:object,key:PropertyKey,initialGeneration:OwnedRegistryGeneration<K,V>):OwnedRegistryPropertyWriter<K,V> {
   required(initialGeneration);const normalized=keyOf(key)
   if(!object(holder)||normalized===undefined||slot(holder,normalized))throw new TypeErrorClass('New ordinary registry owner slot required')
-  const owner=new NativeWeakRef(holder),getter=function(this:object):unknown {
-    if(apply(deref,owner,[])!==this)throw new TypeErrorClass('Foreign owned registry property receiver')
-    return currentSlot(owner,normalized).current
+  const owner=new NativeWeakRef(holder),binding=new NativeWeakMap<object,Slot>()
+  const getter=function(this:object):unknown {
+    // The exact receiver selects the live slot in one weak lookup. An
+    // extracted getter does not keep the registry or its owner alive.
+    const row=apply(weakGet,binding,[this]) as Slot|undefined
+    if(!row)throw new TypeErrorClass('Foreign owned registry property receiver')
+    return row.current
   }
   define(holder,normalized,{__proto__:null,get:getter,set:undefined,enumerable:true,configurable:false} as PropertyDescriptor)
   let rows=apply(weakGet,properties,[holder]) as Map<string|symbol,Slot>|undefined
   if(!rows){rows=new NativeMap();apply(weakSet,properties,[holder,rows])}
-  apply(mapSet,rows,[normalized,{current:initialGeneration,revision:0,getter}])
+  const row:Slot={current:initialGeneration,revision:0,getter}
+  apply(weakSet,binding,[holder,row]);apply(mapSet,rows,[normalized,row])
   return freeze({get:()=>currentSlot(owner,normalized).current as OwnedRegistryGeneration<K,V>,install(next:OwnedRegistryGeneration<K,V>){
     required(next);const row=currentSlot(owner,normalized),holder=apply(deref,owner,[]) as object|undefined
     if(!holder||readOwnedRegistryProperty(holder,normalized)!==row.current)throw new TypeErrorClass('Owned registry property changed before install')

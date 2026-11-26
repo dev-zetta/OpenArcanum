@@ -466,6 +466,39 @@ restored the temple checkpoint and completed the travel and sound checks
 without logged errors. Local receipts and sampled stacks are under
 `local-data/test-results/alpha-live-placement/`.
 
+### Registry reads during allocation review
+
+Allocation checks and actor binding reviews frequently read the sealed
+entity registry. Its getter now resolves the exact receiver to the current
+slot in one weak lookup. The getter and writer observe the same slot across
+installs and rollbacks. Retaining the getter leaves the owner and its actor
+graph collectible.
+
+| Unprofiled live route | Tick p95 | Same-sector tick p95 | Tile commit p95 |
+| --- | ---: | ---: | ---: |
+| Baseline at `d196997`, run 1 | 237.4 ms | 248.0 ms | 245.4 ms |
+| Direct registry lookup, run 1 | 234.0 ms | 243.8 ms | 257.9 ms |
+| Baseline at `d196997`, run 2 | 235.1 ms | 244.6 ms | 248.4 ms |
+| Direct registry lookup, run 2 | 230.9 ms | 240.0 ms | 234.2 ms |
+
+Live tick p95 fell by 3.4–4.2 ms. The tile commit tail varied, and all 65
+movement ticks remained above 50 ms. The live profiles recorded 87 ms in
+the registry getter before the change and 5 ms afterward across the ten
+slowest same-sector placements in each run. Actor binding still took 34%
+of the sampled time in those placements.
+
+The routes matched all crossings, path hashes, landings and sound changes
+with the paced original-data world and the existing 512 MiB old-space and
+8 MiB semi-space limits. A fresh production server restored the temple
+checkpoint and completed the sound checks without logged errors. Local
+receipts are under
+`local-data/test-results/alpha-live-binding/`.
+
+Sharing a component's native weak dereference and checking registration
+eligibility earlier produced mixed same-sector results. Combining the
+earlier eligibility check with the registry change yielded 232.2–238.6 ms
+overall. Only the registry change repeated its same-sector p95 improvement.
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback

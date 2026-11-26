@@ -116,15 +116,19 @@ test('owned property slots seal public writes and restore exact historical membe
  assert.throws(()=>writer.install(new Map()as never),/Genuine/);assert.equal(writer.revision,3);assert.equal(holder.entities===old,true)
 })
 
-test('strong opaque registry captures and writers do not retain otherwise unreachable owners views or values',async()=>{
+test('retained registry captures writers and getters leave unreachable owners views and values collectible',async()=>{
  const make=()=>{
-  const actor={},view=api.createOwnedRegistryGeneration([['actor',actor]]as const),holder={entities:view},writer=api.installOwnedRegistryProperty(holder,'entities',view)
-  return {stamp:api.captureOwnedRegistryGeneration(view)!,metadata:api.readOwnedRegistryGenerationMetadata(view)!,property:api.captureOwnedRegistryProperty(holder,'entities')!,writer,
+  const actor={owner:null as object|null},view=api.createOwnedRegistryGeneration([['actor',actor]]as const),holder={entities:view},writer=api.installOwnedRegistryProperty(holder,'entities',view)
+  actor.owner=holder
+  const getter=Object.getOwnPropertyDescriptor(holder,'entities')!.get!
+  assert.equal(Reflect.apply(getter,holder,[])===view,true)
+  return {stamp:api.captureOwnedRegistryGeneration(view)!,metadata:api.readOwnedRegistryGenerationMetadata(view)!,property:api.captureOwnedRegistryProperty(holder,'entities')!,writer,getter,
    owner:new WeakRef(holder),view:new WeakRef(view),actor:new WeakRef(actor)}
  },retained=make()
  await requireCollected(retained.owner);await requireCollected(retained.view);await requireCollected(retained.actor)
  assert.equal(retained.metadata.stamp===retained.stamp,true);assert.equal(retained.metadata.size,1)
  assert.throws(()=>retained.writer.get(),/expired/)
+ assert.throws(()=>Reflect.apply(retained.getter,{},[]),/Foreign/)
  assert.throws(()=>api.assertOwnedRegistryGeneration(retained.stamp,api.createOwnedRegistryGeneration([])),/stamp differs/)
  assert.throws(()=>api.assertOwnedRegistryProperty(retained.property,{},'entities'),/stamp differs/)
 })
