@@ -409,6 +409,32 @@ production authority restored the temple checkpoint and completed the
 travel checks without logged errors. Local receipts are under
 `local-data/test-results/alpha-placement-audit/`.
 
+### Permanent ID cache keys
+
+Permanent ID cache entries now retain the lookup key when both raw handle
+words are frozen own data. Other handles are read again at lookup time.
+Population audits still resolve the current target and validate its live
+pool slot and exact handle words.
+
+| Isolated placement | Median CPU | CPU p95 |
+| --- | ---: | ---: |
+| Baseline at `df5fada`, run 1 | 235.4 ms | 240.7 ms |
+| Cached keys, run 1 | 233.4 ms | 238.1 ms |
+| Baseline at `df5fada`, run 2 | 236.6 ms | 247.3 ms |
+| Cached keys, run 2 | 234.1 ms | 240.6 ms |
+
+Both comparisons used the isolated benchmark with the paced original-data
+world, a 512 MiB Node old-space limit and an 8 MiB semi-space limit. A packed
+numeric index measured 238.2 ms median CPU and was dropped.
+
+The live round trip matched all 65 crossings, both path hashes, both landings
+and both sound transitions. Tick p95 was 247.1 ms against the 50 ms target.
+Live tile commit median moved from 236.6 to 233.9 ms, and its p95 rose from
+253.8 to 264.2 ms in the single round-trip comparison. A fresh production
+authority restored the temple checkpoint and completed the travel and sound
+checks with zero logged errors.
+Local receipts are under `local-data/test-results/alpha-reference-cache-keys/`.
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback

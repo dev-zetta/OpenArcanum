@@ -375,12 +375,17 @@ interface Binding {
 }
 interface Entry {readonly row: AuthorityRuntimeReferenceRow; readonly binding: Binding | null; current: AuthorityRuntimeCurrentObjectState}
 interface CacheIdentity {readonly raw: string; readonly key: string | null; readonly prototype: boolean}
+interface CacheEntry {
+  readonly rawObjectId: string
+  readonly handle: OriginalObjectHandle
+  readonly immutableHandleKey: string | undefined
+}
 interface State {
   readonly pool: OriginalObjectPool; readonly entries: ReadonlyMap<string, Entry>
   readonly handles: ReadonlyMap<string, Entry>; readonly actors:ReadonlyMap<Entity,Entry>; cache: OriginalPermanentIdCache
   cacheInsertions: readonly AuthorityRuntimeReferenceCacheInsertion[]
-  cacheEntries:Map<string,Readonly<{rawObjectId:string;handle:OriginalObjectHandle}>>
-  cacheOrdered:readonly Readonly<{rawObjectId:string;handle:OriginalObjectHandle}>[]|null
+  cacheEntries:Map<string,CacheEntry>
+  cacheOrdered:readonly CacheEntry[]|null
   readonly registry: ReadonlyMap<string, Entity>; readonly universe: AuthorityReferenceUniverse
   readonly snapshot: Omit<AuthorityRuntimeReferenceSnapshot,'rows'|'cacheInsertions'>
 }
@@ -1552,8 +1557,8 @@ export default class AuthorityRuntimeReferences {
         identities?.set(current, identity)
       }
       if (identity.key === null) continue
-      const cached = state.cacheEntries.get(identity.key)?.handle,
-        target = cached && state.handles.get(handleKey(cached)), expected = entry.row.handle
+      const cacheEntry = state.cacheEntries.get(identity.key), cached = cacheEntry?.handle,
+        target = cacheEntry && state.handles.get(cacheEntry.immutableHandleKey ?? handleKey(cacheEntry.handle)), expected = entry.row.handle
       check(cached&&target&&target.row.active&&state.pool.isValidHandle(cached)&&
         (cached.low===expected.low&&cached.high===expected.high||identity.prototype&&this.#samePrototype(entry,target)),
         'active current ID is missing its exact cache mapping')
@@ -1562,7 +1567,15 @@ export default class AuthorityRuntimeReferences {
   #cacheSet(state:State,rawObjectId:string,h:OriginalObjectHandle):void {
     const fingerprint=cacheKey(rawObjectId),before=state.cacheEntries.get(fingerprint)
     state.cache.set(Buffer.from(rawObjectId,'hex'),h)
-    state.cacheEntries.set(fingerprint,Object.freeze({rawObjectId:before?.rawObjectId??rawObjectId,handle:h}));state.cacheOrdered=null
+    // Only own, frozen words can keep their key across population audits.
+    let immutableHandleKey: string | undefined
+    if (!types.isProxy(h) && allocationHandleFrozen(h)) {
+      const low = allocationHandleDescriptor(h, 'low'), high = allocationHandleDescriptor(h, 'high')
+      if (low && high && joinedHasOwn(low, 'value') && joinedHasOwn(high, 'value') && uint(low.value) && uint(high.value)) {
+        immutableHandleKey = `${low.value}:${high.value}`
+      }
+    }
+    state.cacheEntries.set(fingerprint,Object.freeze({rawObjectId:before?.rawObjectId??rawObjectId,handle:h,immutableHandleKey}));state.cacheOrdered=null
   }
   #installBindings(state: State, strictMaps=false,candidate?:Candidate): State {
     const scope=this.#live(), entries=new Map<string,Entry>()
