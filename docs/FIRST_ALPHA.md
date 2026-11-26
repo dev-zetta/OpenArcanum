@@ -435,6 +435,37 @@ authority restored the temple checkpoint and completed the travel and sound
 checks with zero logged errors.
 Local receipts are under `local-data/test-results/alpha-reference-cache-keys/`.
 
+### Live tile-placement p95
+
+The live CPU profile sampled all 63 same-sector placements, including the
+last step in each travel tick. Ground validation accounted for 81% of the
+sampled time in the ten slowest same-sector placements. Live allocation
+reads accounted for 44%, within that validation total.
+
+Ground now reuses the signature of admitted frozen sector bounds. Each
+audit still checks live map identity, dimensions, region identity and source
+lifetime. Mutable regions and replacement serializers or `toJSON` hooks
+still use live serialization. Across the ten slowest same-sector placements
+in each profile, the repeated Ground scope checks fell from 206 to 61 ms of
+sampled time. Live allocation reads accounted for 48% of the follow-up profile
+in those placements, including 34% in actor binding review.
+
+| Unprofiled live route | Tick p95 | Same-sector tick p95 | Tile commit p95 |
+| --- | ---: | ---: | ---: |
+| Baseline at `0a2258a`, run 1 | 254.3 ms | 265.2 ms | 257.6 ms |
+| Reused signatures, run 1 | 233.0 ms | 242.9 ms | 251.9 ms |
+| Baseline at `0a2258a`, run 2 | 245.8 ms | 255.1 ms | 263.4 ms |
+| Reused signatures, run 2 | 240.1 ms | 248.8 ms | 239.6 ms |
+
+All comparisons used the paced original-data world at the configured
+50 ms interval, with a 512 MiB Node old-space limit and an 8 MiB semi-space
+limit. Live tick p95 fell by 5.7–21.3 ms across the paired runs, with all 65
+movement ticks still above budget. All runs matched the 65 crossings, both
+path hashes, landings and sound transitions. A fresh production authority
+restored the temple checkpoint and completed the travel and sound checks
+without logged errors. Local receipts and sampled stacks are under
+`local-data/test-results/alpha-live-placement/`.
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback

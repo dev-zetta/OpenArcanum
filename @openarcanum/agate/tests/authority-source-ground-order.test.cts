@@ -167,6 +167,40 @@ test('complete source coverage distinguishes an empty loaded tile from an unacqu
   f.map.loadedSectorRegion = region
 })
 
+test('Ground rechecks live region identity and JSON hooks even with frozen sector bounds', async t => {
+  const f = await fixture(); t.after(() => f.close())
+  const region = f.map.loadedSectorRegion, frozen = Object.freeze({...region}), mutable = {...region}
+  f.map.loadedSectorRegion = frozen
+  try {
+    const ground = f.boot()
+    f.map.loadedSectorRegion = Object.freeze({...frozen})
+    assert.throws(() => ground.validateCurrent(), /world geometry/)
+    f.map.loadedSectorRegion = frozen
+
+    const stringify = JSON.stringify
+    JSON.stringify = function(value, replacer, space) {
+      assert.equal(this === JSON, true)
+      return value === frozen ? 'changed' : Reflect.apply(stringify, this, [value, replacer, space])
+    }
+    try {assert.throws(() => ground.validateCurrent(), /world geometry/)}
+    finally {JSON.stringify = stringify}
+
+    Object.defineProperty(Object.prototype, 'toJSON', {configurable: true, value() {
+      return this === frozen ? 'changed' : this
+    }})
+    try {assert.throws(() => ground.validateCurrent(), /world geometry/)}
+    finally {Reflect.deleteProperty(Object.prototype, 'toJSON')}
+    ground.validateCurrent()
+
+    f.map.loadedSectorRegion = mutable
+    const other = f.boot()
+    mutable.width++
+    assert.throws(() => other.validateCurrent(), /world geometry/)
+    mutable.width--
+    other.validateCurrent()
+  } finally {f.map.loadedSectorRegion = region}
+})
+
 test('queries retain opaque allocation-table identity without snapshotting or initializing source current IDs', async t => {
   const f = await fixture(); t.after(() => f.close()); const ledger = f.boot(), original = f.references.snapshot.bind(f.references), token = f.references.allocationRevision()
   assert.equal(Object.isFrozen(token), true); assert.equal(Reflect.ownKeys(token).length, 0)

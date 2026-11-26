@@ -309,7 +309,7 @@ interface Scope {
   readonly manager: Manager; readonly maps: ReadonlyMap<string, AuthorityMap>
   readonly references: AuthorityRuntimeReferences; readonly history?: OriginalSourceHistory; readonly editor?: AuthorityEditorSpatialOrder; readonly initialRows: OriginalRuntimeInitialRows
   readonly mapRows: readonly {readonly id: string; readonly map: AuthorityMap; readonly width: number; readonly height: number;
-    readonly region: AuthorityMap['loadedSectorRegion']; readonly regionSignature: string}[]
+    readonly region: AuthorityMap['loadedSectorRegion']; readonly regionSignature: string; readonly immutableRegion: boolean}[]
   readonly sourceOffset?: (actor: AuthorityEntity) => Point | null
   readonly sourceCurrentAid?: (actor: AuthorityEntity) => number | null
   readonly prototypeKeys: ReadonlySet<string>
@@ -328,6 +328,14 @@ const sameHandle = (a: OriginalObjectHandle, b: OriginalObjectHandle) => a.low =
 const samePose = (a: SourceGroundTile, b: SourceGroundTile) => a.mapId === b.mapId && a.location[0] === b.location[0] && a.location[1] === b.location[1]
 const sectorContains = (sector: SourceGroundSector, tile: SourceGroundTile) => sector.mapId === tile.mapId &&
   sector.sector[0] === Math.floor(tile.location[0] / 64) && sector.sector[1] === Math.floor(tile.location[1] / 64)
+const regionIsFrozen = Object.isFrozen
+function matchesRegionSignature(row: Scope['mapRows'][number]): boolean {
+  const json = JSON, stringify = json.stringify, region = row.region
+  // The live map has already returned this exact region. A frozen rectangle
+  // has no changing JSON fields, but an inherited hook can still appear.
+  if (row.immutableRegion && stringify === routeStringify && (region === null || !('toJSON' in region!))) return true
+  return routeApply(stringify, json, [region]) === row.regionSignature
+}
 function data(value: unknown, keys: readonly string[]): Record<string, unknown> {
   check(value && typeof value === 'object' && !types.isProxy(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value)), 'plain own data required')
   check(Reflect.ownKeys(value).length === keys.length, 'unexpected data fields')
@@ -405,7 +413,12 @@ export default class AuthoritySourceGroundOrder {
     const mapRows = [...options.maps].map(([id, map]) => {
       check(map.id === id && map.entityManager === options.manager as unknown && Number.isSafeInteger(map.width) && map.width > 0 && Number.isSafeInteger(map.height) && map.height > 0,
         'canonical finite map geometry required')
-      return {id, map, width: map.width, height: map.height, region: map.loadedSectorRegion, regionSignature: JSON.stringify(map.loadedSectorRegion)}
+      const width = map.width, height = map.height, region = map.loadedSectorRegion
+      const json = JSON, stringify = json.stringify, serializedRegion = map.loadedSectorRegion
+      const immutableRegion = region === serializedRegion && stringify === routeStringify && (region === null ||
+        typeof region === 'object' && callbackFreeMetadataJson(region) && regionIsFrozen(region) && !('toJSON' in region))
+      const regionSignature = routeApply(stringify, json, [serializedRegion]) as string
+      return {id, map, width, height, region, regionSignature, immutableRegion}
     })
     check(mapRows.every(row => sameAuthorityWorld(mapRows[0]!.map, row.map)), 'maps must share one canonical world')
     check(!!options.history !== !!options.editor, 'exactly one genuine initial link boundary required')
@@ -757,7 +770,7 @@ export default class AuthoritySourceGroundOrder {
     const scope = this.#scope; check(scope, 'disposed source ground order')
     check(scope.maps.size === scope.mapRows.length && scope.manager.gameEngine.options.headless === true && scope.manager.systems.size === 0 &&
       scope.mapRows.every(row => scope.maps.get(row.id) === row.map && row.map.id === row.id && row.map.entityManager === scope.manager as unknown &&
-        row.map.width === row.width && row.map.height === row.height && row.map.loadedSectorRegion === row.region && JSON.stringify(row.region) === row.regionSignature),
+        row.map.width === row.width && row.map.height === row.height && row.map.loadedSectorRegion === row.region && matchesRegionSignature(row)),
     'world geometry or allocation changed')
     if (scope.history) readOriginalSourceHistory(scope.history, scope.initialRows, scope.manager)
     else {check(scope.editor, 'editor initial link boundary unavailable');readAuthorityEditorSpatialOrder(scope.editor, scope.initialRows, scope.manager)}
