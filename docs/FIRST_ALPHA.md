@@ -69,7 +69,11 @@ manifest, accepted path hashes, observed positions, acknowledgement and
 travel times, and nearest-rank p50, p95 and maximum durations for ticks,
 movement operations and snapshot publication. Tick duration measures the
 awaited simulation and excludes overlapping calls, which have a separate
-count. This replay covers the authority and wire behavior. Renderer FPS and
+count. The receipt groups ticks by completed scripted travel, sector
+crossing, movement within a sector, and frames without a tile step. A tick
+with several kinds of work counts once, in that order. Each group has an
+over-budget count, and the five slowest ticks include their activity counts.
+This replay covers the authority and wire behavior. Renderer FPS and
 desktop save/reload are separate release checks.
 
 On 2026-11-22 the checkout benchmark reproduced every recorded position
@@ -280,6 +284,10 @@ remains open.
 
 The frozen-region serialization variant was dropped after tile-commit p95
 rose from 287 ms to 297–307 ms in two unprofiled replays.
+The 2026-11-26 retry stored signatures by immutable region identity and
+continued to check live map bindings and serializers. The 235 ms baseline
+tile median moved to 223 ms and 262 ms with the candidate across two runs.
+The retry was withdrawn after the improvement failed to repeat.
 
 The comparison used `plain-pose-final.cjs` and the same paced world.
 Local receipts are under `local-data/test-results/2026-11-22-alpha-ground-pose/`.
@@ -337,6 +345,24 @@ p95. The production authority restored the temple checkpoint in a fresh
 server and used both entrances and the return object without logged errors.
 Authority tick p95 still exceeds the 50 ms target. Local receipts are under
 `local-data/test-results/2026-11-22-alpha-ground-audit/`.
+
+### Movement tick budget
+
+The 2026-11-26 checkout benchmark reproduced both landings and all 65
+crossings with the same authority bundle as the fresh baseline. It recorded
+510 ticks at 251 ms p95 overall.
+
+| Tick activity | Ticks | Over 50 ms | p50 | Maximum |
+| --- | ---: | ---: | ---: | ---: |
+| No tile step | 445 | 0 | 10 ms | 18 ms |
+| Movement within a sector | 61 | 61 | 247 ms | 296 ms |
+| Sector crossing | 2 | 2 | 313 ms | 326 ms |
+| Scripted travel | 2 | 2 | 1,173 ms | 1,201 ms |
+
+Both scripted travel ticks included a final step within a sector. The Use
+completion itself took 938 and 950 ms. All 65 over-budget ticks included a
+tile step. The local receipt is
+`local-data/test-results/2026-11-26-alpha-movement/tick-activity.json`.
 
 ### Native dagger combat
 

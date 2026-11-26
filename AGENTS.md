@@ -64,6 +64,9 @@
   after 53 passes (`std::bad_alloc`; last sampled VmData 1035600 KiB). The
   preceding successful run already sampled 1036700 KiB. Keep the same limits
   and end each fixture process before starting the next case.
+- Run `authority-spatial-journal.test.cts` one named case per fresh process.
+  Its combined run on 2026-11-26 failed on young-object promotion under the
+  focused limits. All 19 cases passed individually at the same limits.
 - For larger import diagnostics, also constrain the young generation with
   `--max-semi-space-size=8`. On this host, Node's default young-generation
   reservation can exhaust the 1 GiB data limit while RSS and live heap are

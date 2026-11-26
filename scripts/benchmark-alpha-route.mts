@@ -47,6 +47,15 @@ type BenchmarkAuthority = {
 }
 type AuthorityFactory = (options: {dataPath: string; mapId: string; tickMs: number}) => BenchmarkAuthority
 type CommandContext = {version: Version; epoch: number; next: number}
+type TickActivity = {sameSectorSteps: number; sectorCrossings: number; completedUses: number}
+type TickSample = TickActivity & {index: number; durationMs: number}
+type SectorLocation = {sectorX: number; sectorY: number}
+
+function tickGroup(tick: TickActivity) {
+  if (tick.completedUses) return 'scriptedTravel'
+  if (tick.sectorCrossings) return 'sectorCrossing'
+  return tick.sameSectorSteps ? 'sameSectorMove' : 'withoutTileStep'
+}
 
 function summarize(values: number[]) {
   const sorted = [...values].sort((a, b) => a - b)
@@ -63,11 +72,11 @@ async function runAuthority(bundle: string, data: string) {
   const load = createRequire(import.meta.url)
   const {createAuthorityServer: createServer} = load(bundle) as {createAuthorityServer: AuthorityFactory}
   const server = createServer({dataPath: data, mapId: town.name, tickMs})
-  const ticks: number[] = [], intervals: number[] = []
-  const work: Record<'useTarget' | 'applyPlayerStep' | 'prepareMovementCommit' | 'publish', number[]> = {
-    useTarget: [], applyPlayerStep: [], prepareMovementCommit: [], publish: [],
+  const ticks: TickSample[] = [], intervals: number[] = []
+  const work: Record<'useTarget' | 'applyPlayerStep' | 'prepareMovementCommit' | 'publish' | 'completePendingUse', number[]> = {
+    useTarget: [], applyPlayerStep: [], prepareMovementCommit: [], publish: [], completePendingUse: [],
   }
-  let recording = false, busy = false, overlap = 0
+  let recording = false, overlap = 0, activity: TickActivity | undefined
   let previousTick: number | undefined
   // These methods use TypeScript private visibility. The hooks time the real
   // operation in this disposable authority process without changing its inputs.
@@ -79,24 +88,32 @@ async function runAuthority(bundle: string, data: string) {
       if (!recording) return original.apply(this, args)
       const start = performance.now()
       try { return original.apply(this, args) }
-      finally { work[name].push(performance.now() - start) }
+      finally {
+        work[name].push(performance.now() - start)
+        if (activity && name === 'applyPlayerStep') {
+          const [from, to] = args as [SectorLocation, SectorLocation]
+          if (from.sectorX !== to.sectorX || from.sectorY !== to.sectorY) activity.sectorCrossings++
+          else activity.sameSectorSteps++
+        }
+        if (activity && name === 'completePendingUse') activity.completedUses++
+      }
     }
   }
   const advance = server.advanceSimulationAsync
   server.advanceSimulationAsync = async function (now) {
     if (!recording) return advance.call(this, now)
-    if (busy) {
+    if (activity) {
       overlap++
       return advance.call(this, now)
     }
     if (previousTick !== undefined) intervals.push(now - previousTick)
     previousTick = now
     const start = performance.now()
-    busy = true
+    activity = {sameSectorSteps: 0, sectorCrossings: 0, completedUses: 0}
     try { await advance.call(this, now) }
     finally {
-      ticks.push(performance.now() - start)
-      busy = false
+      ticks.push({index: ticks.length + 1, durationMs: performance.now() - start, ...activity})
+      activity = undefined
     }
   }
   const boot = performance.now()
@@ -110,8 +127,23 @@ async function runAuthority(bundle: string, data: string) {
       }
       if (message === 'finish') {
         recording = false
-        assert.equal(work.applyPlayerStep.length, routes.reduce((count, route) => count + route.steps, 0))
-        process.send?.({type: 'measurements', ticks: summarize(ticks), intervals: summarize(intervals), overlap,
+        const crossings = routes.reduce((count, route) => count + route.steps, 0)
+        assert.equal(work.applyPlayerStep.length, crossings)
+        assert.equal(ticks.reduce((count, tick) => count + tick.sameSectorSteps + tick.sectorCrossings, 0), crossings)
+        assert.equal(work.completePendingUse.length, routes.length)
+        assert.equal(ticks.reduce((count, tick) => count + tick.completedUses, 0), routes.length)
+        const groups: Record<ReturnType<typeof tickGroup>, number[]> = {
+          withoutTileStep: [], sameSectorMove: [], sectorCrossing: [], scriptedTravel: [],
+        }
+        for (const tick of ticks) groups[tickGroup(tick)].push(tick.durationMs)
+        const ticksByActivity = Object.fromEntries(Object.entries(groups).map(([group, samples]) => [group, {
+          ...(samples.length ? summarize(samples) : {count: 0}),
+          overBudget: samples.filter(duration => duration > tickMs).length,
+        }]))
+        const slowestTicks = [...ticks].sort((a, b) => b.durationMs - a.durationMs).slice(0, 5)
+          .map(tick => ({...tick, group: tickGroup(tick), durationMs: round(tick.durationMs)}))
+        process.send?.({type: 'measurements', ticks: summarize(ticks.map(tick => tick.durationMs)),
+          ticksByActivity, slowestTicks, intervals: summarize(intervals), overlap,
           work: Object.fromEntries(Object.entries(work).map(([name, values]) => [name, summarize(values)])),
           rssMiB: round(process.memoryUsage().rss / 1048576)})
       }
