@@ -151,8 +151,11 @@ function nativeAmmoConstructionMethods(): NonNullable<typeof ammoConstructionMet
 const kinds = ['Armor', 'Weapon', 'Food', 'Food', 'Scroll', 'Scroll', 'Ammo'] as const
 const prototypes = [8159, 6117, 10079, 10079, 11079, 11106, 7058] as const
 const sha = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
-const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value) &&
-  [Object.prototype, null].includes(Object.getPrototypeOf(value))
+function record(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const prototype = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
 const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
 const point = (value: unknown): value is Position => Array.isArray(value) && value.length === 2 && value.every(number => Number.isSafeInteger(number) && number >= 0)
 function fail(detail: string): never { throw new Error(`Original NPC copy: ${detail}`) }
@@ -400,9 +403,35 @@ function copySameWorld(map:AuthorityMap,candidate:unknown,review:OriginalNpcCopy
  const maps=copyField(review,world,'maps') as ReadonlyMap<string,AuthorityMap>,rows=readOriginalNpcCopyMapRows(maps);for(let i=0;i<rows.length;i++)if(rows[i]![1]===candidate)return true;return false
 }
 
+type SourceFields = WeakMap<object, readonly (readonly [string, unknown])[]>
+interface SourceDocumentReview {
+  readonly names: readonly string[]
+  readonly components: readonly {key: string; value: unknown}[]
+  readonly fields: SourceFields
+}
+/** Compile only the captured, immutable expected document. Runtime components
+ * and serializers are read anew each time this layout is traversed. */
+function prepareSourceDocumentReview(raw: RawEntityDocument): SourceDocumentReview {
+  const fields: SourceFields = new WeakMap()
+  function collect(value: unknown): void {
+    if (Array.isArray(value)) {
+      for (const child of value) collect(child)
+    } else if (record(value) && !fields.has(value)) {
+      const entries = Object.entries(value)
+      fields.set(value, entries)
+      for (const [, child] of entries) collect(child)
+    }
+  }
+  const components = Object.entries(raw).map(([name, value]) => {
+    collect(value)
+    return {key: copyComponentKey(name), value}
+  })
+  return {components, fields, names: Object.keys(raw).sort()}
+}
+
 /** Compare source-facing projected properties without serializing components,
  * their prototype proxies, renderer instances or private runtime services. */
-function matches(actual: unknown, expected: unknown, flagNames=false): boolean {
+function matches(actual: unknown, expected: unknown, flagNames=false, sourceFields?: SourceFields): boolean {
   if (actual && typeof actual === 'object' && typeof Reflect.get(actual, 'toPlainObject') === 'function') {
     actual = Reflect.apply(Reflect.get(actual, 'toPlainObject'), actual, [])
   }
@@ -411,21 +440,29 @@ function matches(actual: unknown, expected: unknown, flagNames=false): boolean {
   if (Array.isArray(expected)) {
     if(!Array.isArray(actual))return false
     if(flagNames){const flags=compareOriginalFlagNames(actual,expected);if(flags!==null)return flags}
-    return actual.length === expected.length && expected.every((value, index) => matches(actual[index], value))
+    return actual.length === expected.length && expected.every((value, index) => matches(actual[index], value, false, sourceFields))
   }
-  if (record(expected)) return !!actual && typeof actual === 'object' && Object.entries(expected).every(([key, value]) => matches(Reflect.get(actual, key), value, key==='flags'))
+  if (expected && typeof expected === 'object') {
+    const entries = sourceFields?.get(expected) ?? (record(expected) ? Object.entries(expected) : undefined)
+    if (entries) return !!actual && typeof actual === 'object' && entries.every(([key, value]) => matches(Reflect.get(actual, key), value, key==='flags', sourceFields))
+  }
   return actual === expected
 }
-function matchesDocument(entity: Entity | AuthorityEntity, raw: RawEntityDocument): boolean {
+function matchesDocument(entity: Entity | AuthorityEntity, raw: RawEntityDocument, review?: SourceDocumentReview): boolean {
   const components = (entity as unknown as Entity).components
-  if (!Array.isArray(components) || !same(components.map(token => token.componentName || token.name).sort(), Object.keys(raw).sort())) return false
+  if (!Array.isArray(components) || !same(components.map(token => token.componentName || token.name).sort(), review?.names ?? Object.keys(raw).sort())) return false
   if (!matchesCapabilities(entity, raw)) return false
+  if (review) return review.components.every(({key, value}) => matches(Reflect.get(entity, key), value, false, review.fields))
   return Object.entries(raw).every(([name, value]) => matches(Reflect.get(entity, name[0]!.toLowerCase() + name.slice(1)), value))
 }
+const sourceCapabilityFields = [
+  ['Critter', 'critter', ['progressionSupported', 'equipmentSupported', 'combatSupported']],
+  ['Npc', 'npc', ['aiProfile', 'conversationSupported', 'conversationId']],
+  ['Item', 'item', ['groundTransferSupported']],
+] as const
 function matchesCapabilities(entity: Entity | AuthorityEntity, raw: RawEntityDocument): boolean {
-  for (const [name, keys] of Object.entries({ Critter: ['progressionSupported', 'equipmentSupported', 'combatSupported'],
-    Npc: ['aiProfile', 'conversationSupported', 'conversationId'], Item: ['groundTransferSupported'] })) {
-    const target = Reflect.get(entity, name[0]!.toLowerCase() + name.slice(1)), expected = raw[name]
+  for (const [name, property, keys] of sourceCapabilityFields) {
+    const target = Reflect.get(entity, property), expected = raw[name]
     if (target && keys.some(key => Reflect.get(target, key) !== undefined && (!record(expected) || !Object.hasOwn(expected, key)))) return false
   }
   return true
@@ -497,18 +534,22 @@ export function stageOriginalNpcCopyEcs(options: OriginalNpcCopyEcsOptions): Sta
     if (failed) throw first
   }
   const sourceCopies = new Map(members.map((member, index) => [member.sourceId, index ? `${copyId}#child:${index - 1}` : copyId]))
-  const sourceGuards = originals.map((entity, index) => ({ entity, id: entity.id, base: entity.base, map: entity.map,
-    prototype: manager.prototypes.get(String(component(members[index]!.raw, 'Base').prototype)),
-    components: Object.keys(members[index]!.raw).map(name => [name, Reflect.get(entity, name[0]!.toLowerCase() + name.slice(1))] as const) }))
+  const sourceGuards = originals.map((entity, index) => {
+    const raw = members[index]!.raw, prototypeKey = String(component(raw, 'Base').prototype)
+    return {entity, id: entity.id, base: entity.base, map: entity.map, prototypeKey,
+      prototype: manager.prototypes.get(prototypeKey),
+      components: Object.keys(raw).map(name => {const key = copyComponentKey(name); return [key, Reflect.get(entity, key)] as const}),
+      document: ammunition ? undefined : prepareSourceDocumentReview(raw)}
+  })
   const checkSourceClosure = () => {
     for (const [index, guard] of sourceGuards.entries()) {
       const member = members[index]!, entity = guard.entity
-      const prototype = manager.prototypes.get(String(component(member.raw, 'Base').prototype))
+      const prototype = manager.prototypes.get(guard.prototypeKey), document = guard.document!
       if (entity.id !== guard.id || manager.entities.get(entity.id) !== entity as unknown || entity.map !== map || entity.map !== guard.map || entity.base !== guard.base ||
         !prototype || prototype !== guard.prototype || prototype.components.some(token => !Object.hasOwn(member.raw, token.componentName || token.name)) ||
-        Object.keys(member.raw).some(name => !coversPrototype(member.raw[name], Reflect.get(Reflect.get(prototype, name[0]!.toLowerCase() + name.slice(1)) || {}, '_originalData'))) ||
-        entity.sourcePath !== member.sourceId || guard.components.some(([name, component]) => Reflect.get(entity, name[0]!.toLowerCase() + name.slice(1)) !== component) ||
-        !matchesDocument(entity, member.raw)) fail('source closure was superseded')
+        document.components.some(({key, value}) => !coversPrototype(value, Reflect.get(Reflect.get(prototype, key) || {}, '_originalData'))) ||
+        entity.sourcePath !== member.sourceId || guard.components.some(([key, component]) => Reflect.get(entity, key) !== component) ||
+        !matchesDocument(entity, member.raw, document)) fail('source closure was superseded')
     }
   }
   const checkSourceClosureWithSuppliers = (review:OriginalNpcCopySupplierReview) => {
@@ -517,7 +558,7 @@ export function stageOriginalNpcCopyEcs(options: OriginalNpcCopyEcsOptions): Sta
       if(copyField(review,entity,'id')!==guard.id||copyCall(review,copyField(review,manager,'entities') as object,'get',[copyField(review,entity,'id')])!==entity||
         copyField(review,entity,'map')!==map||copyField(review,entity,'map')!==guard.map||copyField(review,entity,'base')!==guard.base||!prototype||prototype!==guard.prototype||
         !copyPrototypeCovers(prototype,member.raw,review)||copyField(review,entity,'sourcePath')!==member.sourceId)fail('source closure was superseded')
-      for(let i=0;i<guard.components.length;i++){const row=guard.components[i]!;if(copyField(review,entity,copyComponentKey(row[0]))!==row[1])fail('source closure was superseded')}
+      for(let i=0;i<guard.components.length;i++){const row=guard.components[i]!;if(copyField(review,entity,row[0])!==row[1])fail('source closure was superseded')}
       if(!matchesDocumentWithSuppliers(entity,member.raw,review))fail('source closure was superseded')
     }
   }

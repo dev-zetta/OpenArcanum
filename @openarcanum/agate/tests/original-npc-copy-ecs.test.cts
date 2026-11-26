@@ -173,6 +173,20 @@ test('late source review cannot replace a component while retaining identical pr
   const w = await world(), pools = w.used(), old = w.entities[0].npc
   assert.throws(() => w.prepare({ reviewSource: () => { w.entities[0].npc = Object.create(old); return true } }), /source closure/)
   w.entities[0].npc = old; assert.deepEqual(w.used(), pools); assert.equal(w.manager.entities.size, 8)
+
+  const inventory = w.entities[0].critter.inventory, oldSlot = inventory[0].slot
+  let mutate = false
+  const graph = w.stage({reviewSource: () => {
+    if (mutate) inventory[0].slot = oldSlot + 1
+    return true
+  }})
+  try {
+    graph.assertSource()
+    mutate = true
+    assert.throws(() => graph.assertSource(), /source closure/)
+    mutate = false; inventory[0].slot = oldSlot
+    graph.assertSource()
+  } finally {inventory[0].slot = oldSlot; graph.discard()}
 })
 
 test('missing source geometry after partial allocation releases all components and IDs without notifications', async () => {

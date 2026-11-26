@@ -877,6 +877,42 @@ npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --xvfb \
   --out local-data/test-results/alpha-melee-members-recheck.json
 ```
 
+### Generated NPC source lineage during melee
+
+Ordinary copied-NPC lineage checks reuse the component keys and expected
+record fields from the captured source document. They still read live ECS
+values, serializers, prototype coverage and registry membership before and
+after the source callback. Supplier-fenced reviews retain their own live
+reads, and Ammo-backed projections continue to obtain their current fields
+from the owning services.
+
+The runs used Electron 44.7.0 with Xvfb and SwiftShader, the same Shrouded
+Hills import and the same 512 MiB old-space, 8 MiB semi-space and 8 GiB
+per-process data limits. Seed 92 produced the same first-click hit in each
+run, with attack frames 0–8 and damage of 4 HP and 3 fatigue.
+
+| Unprofiled melee tick p95 | Run 1 | Run 2 | Run 3 | Median |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline `2c298c8` | 3,740 ms | 3,024 ms | 3,568 ms | 3,568 ms |
+| Updated | 2,954 ms | 3,066 ms | 3,026 ms | 3,026 ms |
+
+The median live p95 fell by 15.2%. Each run recorded 11–12 active melee
+ticks, all above the 50 ms target.
+
+Separate CPU profiles sampled 1,495 ms in source closure validation on
+the baseline and 1,130 ms on the updated build. Document comparison within
+that work fell from 1,011 to 751 ms. The baseline profile from the preceding
+benchmark used the same authority bundle as the three live baseline runs.
+The engine build, test type checks and ten focused cases passed, including
+a nested inventory mutation from inside the source callback. The new
+receipts and profile are under `local-data/test-results/2026-11-26-alpha-melee-lineage/`.
+
+```sh
+npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --xvfb \
+  --data local-data/test-results/2026-11-26-alpha-melee/qualified/melee-world \
+  --out local-data/test-results/alpha-melee-lineage-recheck.json
+```
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback
