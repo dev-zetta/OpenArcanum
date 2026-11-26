@@ -670,6 +670,49 @@ production authority restored the temple checkpoint and completed the return
 trip with no errors on stderr. Local receipts are under
 `local-data/test-results/alpha-ground-after-state/`.
 
+### Sealed membership in RuntimeReferences and Universe
+
+During a retained Ground audit, Universe can reuse membership admitted
+against the exact sealed registry also used by RuntimeReferences. The
+member must still resolve to the specific entity captured in that
+generation. If a supplier switches the live registry, the member checks
+membership in the current registry. Prototype and component bindings,
+lineage, and allocation leases still run their live checks.
+
+| Unprofiled live route | Tick p95 | Same-sector tick p95 | Tile commit p95 |
+| --- | ---: | ---: | ---: |
+| Baseline at `1d80cda`, run 1 | 86.9 ms | 91.2 ms | 80.7 ms |
+| Reused sealed membership, run 1 | 87.8 ms | 94.6 ms | 87.0 ms |
+| Baseline at `1d80cda`, run 2 | 87.6 ms | 94.5 ms | 83.9 ms |
+| Reused sealed membership, run 2 | 86.8 ms | 92.8 ms | 81.4 ms |
+
+The change removes two registry lookups per eligible member. Live p95
+was comparable in these runs, and all 65 movement ticks in each run exceeded
+50 ms. The broader experiment that checked for callback-free component and
+lease access measured 90.6–95.5 ms live p95 and was withdrawn. The runs used
+the same original-data world, 512 MiB Node old-space, 8 MiB semi-space and
+the standard 8 GiB process data cap.
+
+Across the same-sector CPU samples, Universe allocation review fell from
+471 ms to 441 ms while the encompassing RuntimeReferences binding review
+rose from 1,452 ms to 1,679 ms. The live repeats are the latency measure.
+
+Use a fresh receipt to repeat the route from the checkout.
+
+```sh
+npm run benchmark:alpha -- \
+  --data local-tmp/scratch/alpha-world-walk-pace-v1 \
+  --out local-data/test-results/alpha-shared-member-binding/recheck-live.json
+```
+
+The engine build, type checks and 24 focused tests passed. The new
+regressions replace a component and install a different sealed registry
+from inside the Universe lookup. Both changes reject the Ground apply.
+The real-data runs matched paths, landings and audio. A fresh authority
+restored the temple checkpoint and completed the route with no errors on
+stderr. Local receipts are under
+`local-data/test-results/alpha-shared-member-binding/`.
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback

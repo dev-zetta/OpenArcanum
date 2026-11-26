@@ -209,6 +209,60 @@ test('a combined Ground population review requires coverage and closes its reade
   f.references.assertCurrentAllocationPopulation()
 })
 
+test('a retained player apply catches a component replacement in the Universe lookup', async t => {
+  const f = await fixture({ownedRegistry: true}, ['Npc']); t.after(() => f.close())
+  const {order, spatial} = service(f), before = order.snapshot()
+  const player = f.player, neighbor = f.modern.find((actor: any) => actor !== player), visual = neighbor.visual
+  const origin = point(player), destination = [132, 258]
+  const pending = spatial.preparePlayerStep({...move(player, destination), reason: 'pc-step'})
+  pending.preflightApply(); player.base.location.set(...destination)
+
+  const prototypes = f.manager.prototypes, get = prototypes.get, prototypeId = String(neighbor.base.prototype)
+  let reads = 0
+  prototypes.get = function(id: string) {
+    if (id === prototypeId && ++reads === 2) neighbor.visual = Object.create(visual)
+    return Reflect.apply(get, this, [id])
+  }
+  try {
+    assert.throws(pending.apply, /allocation or component binding changed/)
+    assert.equal(reads, 2)
+  } finally {
+    Reflect.deleteProperty(prototypes, 'get')
+    neighbor.visual = visual
+  }
+  pending.apply(); pending.preflightRollback(); pending.rollback()
+  player.base.location.set(...origin)
+  assert.deepEqual(order.snapshot(), before)
+})
+
+test('a retained player apply rejects a new registry installed during the Universe lookup', async t => {
+  const f = await fixture({ownedRegistry: true}, ['Npc']); t.after(() => f.close())
+  const {order, spatial} = service(f), before = order.snapshot()
+  const player = f.player, neighbor = f.modern.find((actor: any) => actor !== player)
+  const origin = point(player), destination = [132, 258]
+  const pending = spatial.preparePlayerStep({...move(player, destination), reason: 'pc-step'})
+  pending.preflightApply(); player.base.location.set(...destination)
+
+  const registry = f.manager.entities, registration = f.manager.prepareStagedEntities([])
+  const prototypes = f.manager.prototypes, get = prototypes.get, prototypeId = String(neighbor.base.prototype)
+  let reads = 0
+  prototypes.get = function(id: string) {
+    if (id === prototypeId && ++reads === 2) registration.apply()
+    return Reflect.apply(get, this, [id])
+  }
+  try {
+    assert.throws(pending.apply, /superseded|population universe/)
+    assert.equal(f.manager.entities === registration.entityRegistry, true)
+  } finally {
+    Reflect.deleteProperty(prototypes, 'get')
+    registration.rollback()
+  }
+  assert.equal(f.manager.entities === registry, true)
+  pending.apply(); pending.preflightRollback(); pending.rollback()
+  player.base.location.set(...origin)
+  assert.deepEqual(order.snapshot(), before)
+})
+
 test('a retained player apply refuses actor drift introduced during its Ground audit', async t => {
   const f = await fixture({ownedRegistry: true}, ['Npc']); t.after(() => f.close())
   const player = f.player, neighbor = f.modern.find((actor: any) => actor !== player), visual = neighbor.visual

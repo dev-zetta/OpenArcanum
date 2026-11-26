@@ -36,7 +36,7 @@ export interface AuthorityReferenceUniverseMember {
   readonly entity: Entity
   readonly active: boolean
   readonly lineage: Readonly<{kind: AuthorityReferenceLineageKind; key: string; sourceRowKey?: string}>
-  assertCurrent(review?:AuthorityReferenceUniverseSupplierReview): void
+  assertCurrent(review?:AuthorityReferenceUniverseSupplierReview, retainedRegistry?: ReadonlyMap<string, Entity>): void
 }
 /** Invocation-local observation only. It never grants Source membership or
  * replaces a supplier result, and must not be retained by a capability. */
@@ -187,7 +187,13 @@ interface InitialBinding {
   readonly sourceRows?: OriginalRuntimeInitialRows
   readonly rows: Map<Entity, {readonly allocation: Allocation; readonly lineage: Lineage}>
 }
-interface MemberRow {readonly allocation: Allocation; readonly key: string; readonly active: boolean; readonly lineage: Lineage}
+interface MemberRow {
+  readonly allocation: Allocation
+  readonly key: string
+  readonly active: boolean
+  readonly lineage: Lineage
+  readonly sealedEntity?: Entity
+}
 interface UniverseBinding {
   readonly initial: AuthorityReferenceInitialWorld
   readonly manager: Manager
@@ -575,7 +581,8 @@ function reviewAllocationComponents(row: Allocation, entity: Entity, components:
   return true
 }
 
-function reviewAllocation(row: Allocation, manager: Manager, registry: ReadonlyMap<string, Entity>, maps: ReadonlyMap<string, AuthorityMap>,review?:AuthorityReferenceUniverseSupplierReview): Entity {
+function reviewAllocation(row: Allocation, manager: Manager, registry: ReadonlyMap<string, Entity>, maps: ReadonlyMap<string, AuthorityMap>,
+  review?:AuthorityReferenceUniverseSupplierReview, sealedEntity?: Entity): Entity {
   if(row.nativeRegistration){
    check(review,'allocating registration member requires a fresh supplier scope')
    const entity=supplierApply(initialCaptureDeref,row.entity,[]) as Entity|undefined;check(entity,'registered allocation expired')
@@ -591,12 +598,14 @@ function reviewAllocation(row: Allocation, manager: Manager, registry: ReadonlyM
     return entity
   }
   const entity = row.entity.deref(), base = row.base.deref(), prototype = row.prototype.deref(), components = row.components.deref()
-  check(entity && base && prototype && components && registry.get(row.id) === entity && entity.manager === manager &&
+  const sealedMembership = sealedEntity !== undefined && entity === sealedEntity
+  check(entity && base && prototype && components && (sealedMembership || registry.get(row.id) === entity) && entity.manager === manager &&
     entity.id === row.id && entity.sourcePath === row.sourcePath && entity.base === base && base.type === row.type && base.prototype === row.prototypeId &&
     manager.prototypes.get(String(row.prototypeId)) === prototype && entity.components === components &&
     components.length === row.tokens.length && reviewAllocationComponents(row, entity, components) &&
     entity.map && maps.get(entity.map.id) === entity.map && entity.map.entityManager === manager, 'allocation or component binding changed')
-  if (manager.entities.get(row.id) === entity) {
+  const registered = manager.entities
+  if ((sealedMembership && registered === registry) || registered.get(row.id) === entity) {
     row.lease ??= review?callAuthorityReferenceSupplier<EntityAllocationLease>(review,manager,'captureEntityAllocation',[entity]):manager.captureEntityAllocation(entity)
     check(review?callAuthorityReferenceSupplier<boolean>(review,row.lease,'isCurrent',[]):row.lease.isCurrent(), 'allocation lease expired')
   } else check(!row.lease, 'previously registered allocation left the world')
@@ -789,7 +798,8 @@ function reviewRegistry(binding: UniverseBinding,review?:AuthorityReferenceUnive
     id === binding.registryRows[index]![0] && entity === binding.registryRows[index]![1]), 'candidate registry membership changed')
   return maps
 }
-function reviewMember(cap: AuthorityReferenceUniverse, key: string, maps?: ReadonlyMap<string, AuthorityMap>,review?:AuthorityReferenceUniverseSupplierReview,nativeGraph=false): MemberRow {
+function reviewMember(cap: AuthorityReferenceUniverse, key: string, maps?: ReadonlyMap<string, AuthorityMap>,
+  review?:AuthorityReferenceUniverseSupplierReview,nativeGraph=false, retainedRegistry?: ReadonlyMap<string, Entity>): MemberRow {
   const native=nativeInitialMemberInvocation
   if(native)check(native.universe===cap&&native.key===key&&native.review===review&&(maps===undefined||maps===native.maps),'native initial member call does not match its bound original invocation')
   const binding = scope(cap), row = binding.rows.get(key); check(row, 'unknown reference member')
@@ -806,14 +816,24 @@ function reviewMember(cap: AuthorityReferenceUniverse, key: string, maps?: Reado
     return row
    },nativeGraph)
   }
-  const entity = reviewAllocation(row.allocation, binding.manager, binding.registry, maps ?? (review?reviewCaptureMaps(binding):reviewMaps(initial(binding.initial), binding.manager)),review), current = classify(binding, entity,review,nativeGraph)
+  // Every member was admitted against this exact immutable generation.
+  // Its lookup cannot disagree with the retained RuntimeReferences row.
+  // Manager's live lease still checks allocation lifetime and registration
+  // after component and map suppliers have run.
+  const sealedEntity = retainedRegistry === binding.registry && !binding.registration ? row.sealedEntity : undefined
+  const entity = reviewAllocation(row.allocation, binding.manager, binding.registry,
+    maps ?? (review?reviewCaptureMaps(binding):reviewMaps(initial(binding.initial), binding.manager)), review, sealedEntity),
+    current = classify(binding, entity,review,nativeGraph)
   check(current.active === row.active && current.lineage.kind === row.lineage.kind && current.lineage.key === row.lineage.key &&
     current.lineage.sourceRowKey === row.lineage.sourceRowKey, 'allocation activation or lineage scope changed')
   return row
 }
 function member(cap: AuthorityReferenceUniverse, row: MemberRow, entity: Entity): AuthorityReferenceUniverseMember {
   const key = row.key
-  const value={key, entity, active: row.active, lineage: row.lineage, assertCurrent(review?:AuthorityReferenceUniverseSupplierReview) {reviewMember(cap, key,undefined,review)}}
+  const value={key, entity, active: row.active, lineage: row.lineage,
+    assertCurrent(review?:AuthorityReferenceUniverseSupplierReview, retainedRegistry?: ReadonlyMap<string, Entity>) {
+      reviewMember(cap,key,undefined,review,false,retainedRegistry)
+    }}
   // Record the actual closure association before the unchanged legacy freeze
   // can return. Weak-key metadata is not an additional world lifetime owner.
   supplierApply(initialCaptureWeakSet,memberMints,[value,{universe:new initialCaptureWeakRef(cap),row:new initialCaptureWeakRef(row),entity:new initialCaptureWeakRef(entity),key,active:supplierDescriptor(value,'active')!.value,lineage:supplierDescriptor(value,'lineage')!.value,assertCurrent:supplierDescriptor(value,'assertCurrent')!.value}])
@@ -1106,7 +1126,8 @@ export function captureAuthorityReferenceUniverse(options: AuthorityReferenceUni
       key = digest([classified.lineage.kind, classified.lineage.key])
     check(!binding.rows.has(key), 'duplicate allocation lineage')
     reviewAllocation(allocation, manager, registry, maps)
-    binding.rows.set(key, {allocation, key, ...classified})
+    const sealedEntity = binding.registryStamp && registryMapGet(registry, allocation.id) === entity ? entity : undefined
+    binding.rows.set(key, {allocation, key, ...classified, sealedEntity})
   }
   // Every pinned initial allocation must remain represented. A new object with
   // its old string ID cannot silently replace an original or modern seed.

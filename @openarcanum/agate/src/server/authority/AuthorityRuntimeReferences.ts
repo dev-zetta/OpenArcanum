@@ -1079,15 +1079,17 @@ export default class AuthorityRuntimeReferences {
       id:entity.id,sourcePath:entity.sourcePath,lease:staged?null:this.#joinedFrame?callAuthorityReferenceSupplier<EntityAllocationLease>(this.#joinedFrame.review,scope.manager,'captureEntityAllocation',[entity]):scope.manager.captureEntityAllocation(entity),
       structure:staged?null:getFixedAllocationStructure(scope.manager,entity)}
   }
-  #checkBinding(binding:Binding,review:boolean,supplierReview?:AuthorityRuntimeReferenceCaptureSupplierReview):void {
+  #checkBinding(binding:Binding,review:boolean,supplierReview?:AuthorityRuntimeReferenceCaptureSupplierReview,
+    retainedRegistry?: ReadonlyMap<string, Entity>):void {
     if(review&&this.#registrationInstallBindingsExecuting){joinedCheck(this.#registrationInstallBindingsExecuting.binding===binding,'install bindings row changed');this.#checkBindingBody(binding,true,supplierReview);return}
     if(review&&this.#registrationFixedInstalledBindingExecuting){joinedCheck(this.#registrationFixedInstalledBindingExecuting.binding===binding,'fixed installed binding changed');this.#checkBindingBody(binding,true,supplierReview);return}
     if(this.#registrationFixedSelectedAllocationExecuting){joinedCheck(this.#registrationFixedSelectedAllocationExecuting.binding===binding,'fixed selected binding changed');this.#checkBindingBody(binding,review,supplierReview);return}
     if(review&&this.#registrationFixedCurrentAllocationExecuting){this.#checkBindingBody(binding,true,supplierReview);return}
     if(review&&this.#fixedCurrentBindingEligible(binding))return this.#reviewFixedCurrentBinding(binding)
-    this.#checkBindingBody(binding,review,supplierReview)
+    this.#checkBindingBody(binding,review,supplierReview,retainedRegistry)
   }
-  #checkBindingBody(binding: Binding, review: boolean,supplierReview?:AuthorityRuntimeReferenceCaptureSupplierReview): void {
+  #checkBindingBody(binding: Binding, review: boolean,supplierReview?:AuthorityRuntimeReferenceCaptureSupplierReview,
+    retainedRegistry?: ReadonlyMap<string, Entity>): void {
     supplierReview=this.#joinedFrame?.review??supplierReview
     const scope = this.#live(), e = binding.entity
     if(binding.structure) assertFixedAllocationStructureIdentity(binding.structure,scope.manager,e)
@@ -1111,7 +1113,8 @@ export default class AuthorityRuntimeReferences {
             reviewAuthorityReferenceUniverseInitialMemberNative(member.value as AuthorityReferenceUniverseMember,executing.universe!,scope.manager,executing.registry!,supplierReview)
           }else reviewAuthorityReferenceUniverseInitialMemberNative(member.value as AuthorityReferenceUniverseMember,state.universe,scope.manager,state.registry,supplierReview)
         }else callAuthorityReferenceSupplier<void>(supplierReview,member.value,'assertCurrent',[supplierReview])
-      }else binding.member.assertCurrent()
+      }else if(retainedRegistry) binding.member.assertCurrent(undefined,retainedRegistry)
+      else binding.member.assertCurrent()
       check(epoch===this.#epoch && e.map && (this.#joinedFrame?this.#joinedMapValue(scope.maps,e.map.id!):scope.maps.get(e.map.id!))===e.map, 'reentrant lineage mutation or foreign current map')}
   }
   /** Selected CURRENT binding only. Pool/handle and row-projection operations
@@ -1840,7 +1843,7 @@ export default class AuthorityRuntimeReferences {
     const h = useInstalled ? input : handle(input), entry = useInstalled ? installed : state.handles.get(handleKey(h))
     if(!nonzero(h)||!entry||!state.pool.isValidHandle(h))return null
     if (entry.binding) {
-      this.#checkBinding(entry.binding, true)
+      this.#checkBinding(entry.binding, true, undefined, ground?.state.registry)
       if (ground) {
         check(state.actors.get(entry.binding.entity) === entry, 'Ground row differs from the installed actor table')
         ground.reviewed.add(entry)
