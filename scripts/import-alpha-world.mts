@@ -94,7 +94,7 @@ async function verifyPayload(world: string, files: FileRecord[]): Promise<number
   return bytes
 }
 
-async function importWorld(gamePath: string, outputPath: string): Promise<void> {
+async function importWorld(gamePath: string, outputPath: string, meleeContent?: string): Promise<void> {
   const game = await realpath(gamePath), parent = await realpath(path.dirname(outputPath))
   if (!(await stat(game)).isDirectory()) throw new Error('Choose the original game installation directory')
   const output = path.join(parent, path.basename(outputPath))
@@ -144,9 +144,22 @@ async function importWorld(gamePath: string, outputPath: string): Promise<void> 
       regions: worldManifest.regionManifestSha256,
       world: {manifest: 'world/alpha-world-manifest.json', sha256: hash(worldBytes), files: worldManifest.files.length, bytes: payloadBytes},
     }
+    let meleeWorld: typeof receipt.world | undefined
+    if (meleeContent) {
+      const melee = path.join(output, 'melee-world')
+      await run('Assemble the verified melee profile', ['scripts/assemble-alpha-melee.mts', '--base', world, '--source', source,
+        '--content', meleeContent, '--out', melee])
+      const file = await readFile(path.join(melee, 'alpha-world-manifest.json'))
+      const linked = JSON.parse(file.toString()) as WorldManifest & {baseWorldSha256: string}
+      if (linked.baseWorldSha256 !== receipt.world.sha256 || linked.sourceManifestSha256 !== receipt.source.sha256) {
+        throw new Error('The melee profile differs from the fresh import')
+      }
+      meleeWorld = {manifest: 'melee-world/alpha-world-manifest.json', sha256: hash(file), files: linked.files.length,
+        bytes: await verifyPayload(melee, linked.files)}
+    }
     await writeFile(path.join(output, 'source-manifest.json'), sourceBytes, {flag: 'wx', mode: 0o600})
     const receiptCandidate = path.join(output, '.import-receipt.partial')
-    await writeFile(receiptCandidate, JSON.stringify(receipt, null, 2) + '\n', {flag: 'wx', mode: 0o600})
+    await writeFile(receiptCandidate, JSON.stringify({...receipt, ...(meleeWorld ? {meleeWorld} : {})}, null, 2) + '\n', {flag: 'wx', mode: 0o600})
     await rename(receiptCandidate, path.join(output, 'import-receipt.json'))
     console.info(`Imported ${receipt.world.files} verified files to ${world}`)
   } catch (error) {
@@ -158,9 +171,9 @@ async function importWorld(gamePath: string, outputPath: string): Promise<void> 
 }
 
 try {
-  const {values} = parseArgs({options: {game: {type: 'string'}, out: {type: 'string'}}})
-  if (!values.game || !values.out) throw new Error('Usage: npm run import:alpha-world -- --game <original installation> --out <new import directory>')
-  await importWorld(path.resolve(values.game), path.resolve(values.out))
+  const {values} = parseArgs({options: {game: {type: 'string'}, out: {type: 'string'}, 'melee-content': {type: 'string'}}})
+  if (!values.game || !values.out) throw new Error('Usage: npm run import:alpha-world -- --game <original installation> --out <new import directory> [--melee-content <verified local melee data>]')
+  await importWorld(path.resolve(values.game), path.resolve(values.out), values['melee-content'] && path.resolve(values['melee-content']))
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exitCode = 1

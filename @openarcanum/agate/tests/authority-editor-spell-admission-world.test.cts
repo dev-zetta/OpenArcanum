@@ -122,10 +122,18 @@ test('editor source Backend joins the authenticated mode and real readiness nati
  assert.equal(f.resources.readCurrent(f.npc.sourcePath).hitPoints,58);assert.equal(f.npc.base.health.damage,3);clean(f)
 })
 
-test('native Backend identity remains unchanged and Editor cannot borrow a native-history profile',async t=>{
+test('native Backend identity remains unchanged and aggregate occupancy requires explicit admission',async t=>{
  const f=await createOriginalOverlayCurrentWordWorld(t,api,{deferBackend:false})
- assert.equal(binding(f),'native');assert.equal(f.backend.policyIdentity,'source-pc16086-npc17190-salve20-v1')
- assert.throws(()=>new api.EditorAdmission({manager:f.manager,map:f.map,player:f.player,scripts:f.scripts,references:f.references,resources:f.resources,doors:new api.Doors(f.map),geometry:{mode:'isometric',origin:{x:0n,y:0n},limits:{x:90240n,y:84224n},zoom:1},sources:f.sources}),/editor-MOB/)
+ assert.equal(binding(f),'native');assert.equal(f.backend.policyIdentity,'source-pc16086-self-npc17190-salve20-v2')
+ const options={manager:f.manager,map:f.map,player:f.player,scripts:f.scripts,references:f.references,resources:f.resources,
+  doors:new api.Doors(f.map),geometry:{mode:'isometric',origin:{x:0n,y:0n},limits:{x:90240n,y:84224n},zoom:1},sources:f.sources}
+ assert.throws(()=>new api.EditorAdmission(options),/editor-MOB/)
+ const baseline=api.captureAuthorityEditorSpellSourceBaseline(f.sources,f.manager,'aggregate-occupancy')
+ try {
+  const admitted=new api.EditorAdmission({...options,baseline})
+  try {assert.equal(binding(f,admitted),'editor-occupancy');assert.equal(binding(f),'native')}
+  finally {admitted.dispose()}
+ } finally {baseline.dispose()}
 })
 
 test('sealed dispatch ignores method shadows and refuses fake Proxy subclass foreign and disposed owners',async t=>{

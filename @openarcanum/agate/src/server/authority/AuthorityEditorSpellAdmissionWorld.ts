@@ -147,10 +147,13 @@ const compare=(a:string,b:string)=>a<b?-1:a>b?1:0
 
 /** This is the only initial-world assertion. A later legitimate registration
  * may replace Manager.entities while retaining each admitted allocation. */
-export function captureAuthorityEditorSpellSourceBaseline(sources:OriginalGroundSources,manager:Manager):AuthorityEditorSpellSourceBaseline {
+export function captureAuthorityEditorSpellSourceBaseline(sources:OriginalGroundSources,manager:Manager,profile:'editor-occupancy'|'aggregate-occupancy'='editor-occupancy'):AuthorityEditorSpellSourceBaseline {
   check(manager instanceof Manager&&!types.isProxy(manager),'genuine initial Manager required')
   assertOriginalGroundSources(sources);assertOriginalGroundSourcesInitialManager(sources,manager)
-  check(sources.maps.length>0&&sources.maps.every(row=>row.proof.census.version===1),'explicit editor-MOB source profile required')
+  const supported = profile === 'aggregate-occupancy'
+    ? sources.maps.every(row => row.proof.census.version === 2)
+    : sources.maps.every(row => row.proof.census.version === 1)
+  check(sources.maps.length > 0 && supported, 'explicit editor-MOB or selected alpha aggregate source profile required')
   const byPath=new Map([...manager.entities.values()].map(actor=>[actor.sourcePath,actor])),rows=new Map<string,Source>(),coverage=new Set<string>()
   for(const map of sources.maps) {
     for(const sector of map.proof.census.sectors)coverage.add(JSON.stringify([map.mapId,sector.sector.y,sector.sector.x]))
@@ -175,7 +178,7 @@ function sourceBaseline(value:unknown,sources:OriginalGroundSources,manager:Mana
   return state
 }
 
-/** Explicit MODERN occupancy policy for a byte-verified editor-MOB world.
+/** Explicit current-occupancy policy for byte-verified source maps.
  * It uses current canonical ECS tile membership and sourcePath/key ordering,
  * never a census-derived native loaded-list/Find/cache/TEMP_ID chronology.
  * Native range, geometry and ray/traversal kernels remain unchanged. The

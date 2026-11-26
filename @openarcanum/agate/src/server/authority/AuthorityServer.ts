@@ -1607,9 +1607,9 @@ export class AuthorityServer {
     }
     const itemSpellExecution = loadItemSpellExecution(await loadOptionalRules(this.assetLoader, dataPath, 'rules/ItemSpellExecution.json', 16384))
     if (itemSpellExecution && (!this.itemSpellContent || itemSpellExecution.actorId !== this.player.sourcePath)) throw new Error('Item-spell execution requires its matching controlled actor and source catalogs')
-    if (itemSpellExecution?.kind === 'source' && itemSpellExecution.admission === 'editor-occupancy') {
+    if (itemSpellExecution?.kind === 'source' && itemSpellExecution.admission !== 'native') {
       if (!this.groundSources) throw new Error('Editor source spell execution requires original ground suppliers')
-      this.editorSpellSourceBaseline = captureAuthorityEditorSpellSourceBaseline(this.groundSources, this.world.entityManager as unknown as Manager)
+      this.editorSpellSourceBaseline = captureAuthorityEditorSpellSourceBaseline(this.groundSources, this.world.entityManager as unknown as Manager, itemSpellExecution.admission)
     }
     // Capture only explicitly declared Source attack inputs in the genuine
     // initial loader window. Startup later changes allocations/poses, so a
@@ -3368,7 +3368,9 @@ export class AuthorityServer {
       this.initialSpatialOrder = null
       this.#npcPlanningSourceOffset = actor => this.sourceScreenOffset(actor)
       const sourceBloodBirths=this.bloodBirths
-      this.#actorAnimationSourceAid = this.#floatingSpeechConfig||this.#sourceAttackInitialMetadata.size>0||sourceBloodBirths||dynamicFollowers.some(row=>row.locomotion.standingAid!==undefined) ? actor => {
+      const hasSourcePose = this.options.pcMotion || this.#floatingSpeechConfig || this.#sourceAttackInitialMetadata.size > 0 ||
+        sourceBloodBirths || dynamicFollowers.some(row => row.locomotion.standingAid !== undefined)
+      this.#actorAnimationSourceAid = hasSourcePose ? actor => {
         const ai=this.ais.get(actor.map.id!),aiWord=ai?npcPlanningAiAid.call(ai,actor.sourcePath):null,
           nativeWord=this.sourceSpellWorld ? peekAuthorityOriginalSourceAttackPose(this.sourceSpellWorld,actor)?.currentAid??pcGroundPeekAid.call(this.sourceSpellWorld,actor)??actorAnimationPeekAid.call(this.sourceSpellWorld,actor)??(sourceBloodBirths?peekAuthorityCommittedBloodAid(sourceBloodBirths,actor):null) : null
         if(aiWord!==null&&nativeWord!==null)throw new Error('AI pose projection overlaps a Native current-word owner')
@@ -3500,7 +3502,7 @@ export class AuthorityServer {
         const admission = {manager, map: this.map, player: this.player, scripts: this.scripts, references: this.liveReferences, resources: this.resources}
         const geometry = Object.freeze({mode: 'isometric' as const, origin: Object.freeze({x: 0n, y: 0n}),
           limits: Object.freeze({x: BigInt(this.map.height * Sector.Height), y: BigInt(this.map.width * Sector.Width)}), zoom: 0})
-        if (itemSpellExecution.kind === 'source' && itemSpellExecution.admission === 'editor-occupancy') {
+        if (itemSpellExecution.kind === 'source' && itemSpellExecution.admission !== 'native') {
           if (!this.groundSources || !this.editorSpellSourceBaseline) throw new Error('Editor source spell execution lost its captured initial suppliers')
           this.originalSpellAdmission = new AuthorityEditorSpellAdmissionWorld({...admission, doors: this.doors,
             geometry, sources: this.groundSources, baseline: this.editorSpellSourceBaseline})

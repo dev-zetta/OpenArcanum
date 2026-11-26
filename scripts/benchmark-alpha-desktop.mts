@@ -12,10 +12,10 @@ import {parseArgs} from 'node:util'
 import {build} from 'esbuild'
 
 const {values} = parseArgs({options: {
-  data: {type: 'string'}, out: {type: 'string'}, profile: {type: 'boolean'}, xvfb: {type: 'boolean'},
+  data: {type: 'string'}, out: {type: 'string'}, profile: {type: 'boolean'}, xvfb: {type: 'boolean'}, melee: {type: 'boolean'},
 }})
 assert.equal(process.platform, 'linux', 'This benchmark verifies Linux process limits')
-assert.ok(values.data && values.out, 'Use --data <imported world> --out <new receipt.json> [--profile] [--xvfb]')
+assert.ok(values.data && values.out, 'Use --data <imported world> --out <new receipt.json> [--melee] [--profile] [--xvfb]')
 const root = path.resolve(import.meta.dirname, '..')
 const output = path.resolve(values.out)
 const profileOutput = output.replace(/\.json$/, '') + '.cpuprofile'
@@ -54,15 +54,20 @@ async function startDisplay() {
 let display: ChildProcess | undefined
 try {
   const data = path.resolve(values.data)
-  const worldHash = hash(await readFile(path.join(data, 'alpha-world-manifest.json')))
+  const manifest = await readFile(path.join(data, 'alpha-world-manifest.json'))
+  const worldHash = hash(manifest)
+  const world = JSON.parse(manifest.toString()) as {melee?: {opponent: string; spawn: number[]}}
+  assert.equal(!!world.melee, !!values.melee, 'Choose the world/ or melee-world/ directory for the requested scenario')
   const bundle = {absWorkingDir: root, bundle: true, format: 'cjs' as const, platform: 'node' as const, target: 'node24',
     external: ['electron', 'workerpool'], loader: {'.glsl': 'text' as const}}
   await Promise.all([
     build({...bundle, stdin: {resolveDir: root, contents: `
       import {AuthorityServer} from './@openarcanum/agate/src/server/authority/AuthorityServer';
+      import {readAuthorityOriginalSourcePcAttackRequest} from './@openarcanum/agate/src/server/authority/AuthorityOriginalSpellWorld';
       import './@openarcanum/agate/src/server/authority/entry';
       import {instrumentAlphaDesktopAuthority} from './scripts/alpha-desktop-authority.mts';
-      instrumentAlphaDesktopAuthority(AuthorityServer);
+      instrumentAlphaDesktopAuthority(AuthorityServer, process.env.ALPHA_BENCH_MELEE === '1' ? server =>
+        !!server.sourceSpellWorld && readAuthorityOriginalSourcePcAttackRequest(server.sourceSpellWorld, server.player).length > 0 : undefined);
     `}, outfile: path.join(work, 'authority.cjs')}),
     build({...bundle, entryPoints: ['scripts/alpha-desktop-client.cts'], outfile: path.join(work, 'desktop.cjs')}),
   ])
@@ -78,39 +83,52 @@ try {
   delete env.OPENARCANUM_MODULE
   Object.assign(env, {
     OPENARCANUM_DATA_PATH: data, ALPHA_BENCH_WORK: work, ALPHA_BENCH_PROFILE: values.profile ? '1' : '0',
+    ALPHA_BENCH_MELEE: values.melee ? '1' : '0',
     NODE_OPTIONS: '--max-old-space-size=512 --max-semi-space-size=8',
   })
   const electron = createRequire(import.meta.url)('electron') as string
-  const args = [...(display ? ['--ozone-platform=x11'] : []), '--js-flags=--max-old-space-size=512 --max-semi-space-size=8',
-    path.join(work, 'desktop.cjs')]
+  const softwareWebGL = display && values.melee ? ['--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : []
+  const args = [...(display ? ['--ozone-platform=x11'] : []), ...softwareWebGL, '--js-flags=--max-old-space-size=512 --max-semi-space-size=8',
+    path.join(work, 'desktop.cjs'), ...(values.melee ? ['--source-pc-walk'] : [])]
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(electron, args, {cwd: root, env, stdio: 'inherit', signal: AbortSignal.timeout(160_000)})
+    const child = spawn(electron, args, {cwd: root, env, stdio: 'inherit', signal: AbortSignal.timeout(values.melee ? 360_000 : 160_000)})
     child.once('error', reject)
     child.once('close', (code, signal) => code === 0 ? resolve() : reject(new Error(`Electron benchmark exited (${signal ?? code})`)))
   })
   const samples = JSON.parse(await readFile(path.join(work, 'samples.json'), 'utf8')) as {
     worldSha256: string; errors: string[]
-    authority: {ticks: {ms: number; sameSector: number; crossing: number; travel: number}[]; placements: number[];
-      overlap: number; runtime: {argv: string[]; dataSoftBytes: number; dataHardBytes: number}}
-    renderer: {frames: number[]; firstFrame: number; lastFrame: number; uses: {ackMs: number; path: number[][]}[]}
+    authority: {ticks: {ms: number; sameSector: number; crossing: number; travel: number; melee: boolean}[]; placements: number[];
+      overlap: number; runtime: {argv: string[]; tickIntervalMs: number; dataSoftBytes: number; dataHardBytes: number}}
+    origin: {location: number[]}; melee: {target?: string}
+    renderer: {frames: number[]; firstFrame: number; lastFrame: number; uses: {ackMs: number; path: number[][]}[]; attackAcknowledgements: number[]}
   }
   const {authority, renderer} = samples
   assert.equal(samples.worldSha256, worldHash)
   assert.deepEqual(samples.errors, [])
-  assert.equal(authority.placements.length, 65)
-  assert.equal(authority.ticks.reduce((sum, tick) => sum + tick.sameSector + tick.crossing, 0), 65)
-  assert.equal(authority.ticks.reduce((sum, tick) => sum + tick.travel, 0), 2)
-  assert.equal(authority.overlap, 0, 'Overlapping work makes tick attribution ambiguous')
-  assert.equal(renderer.uses.length, 2)
+  if (values.melee) {
+    assert.deepEqual(samples.origin.location, world.melee?.spawn)
+    assert.equal(samples.melee.target, world.melee?.opponent)
+    assert.ok(authority.ticks.some(tick => tick.melee), 'No authoritative melee ticks were recorded')
+    assert.ok(renderer.attackAcknowledgements.length > 0, 'No attack acknowledgement was recorded')
+  } else {
+    assert.equal(authority.placements.length, 65)
+    assert.equal(authority.ticks.reduce((sum, tick) => sum + tick.sameSector + tick.crossing, 0), 65)
+    assert.equal(authority.ticks.reduce((sum, tick) => sum + tick.travel, 0), 2)
+    assert.equal(authority.overlap, 0, 'Overlapping work makes tick attribution ambiguous')
+    assert.equal(renderer.uses.length, 2)
+  }
   assert.ok(renderer.frames.length > 10 && renderer.lastFrame > 2, 'Renderer did not present the route')
   assert.ok(authority.runtime.argv.includes('--max-old-space-size=512') && authority.runtime.argv.includes('--max-semi-space-size=8'))
+  assert.equal(authority.runtime.tickIntervalMs, 50)
   assert.equal(authority.runtime.dataSoftBytes, 8589934592)
   assert.equal(authority.runtime.dataHardBytes, 8589934592)
   const movement = authority.ticks.filter(tick => tick.sameSector || tick.crossing || tick.travel).map(tick => tick.ms)
   const sameSector = authority.ticks.filter(tick => tick.sameSector && !tick.crossing && !tick.travel).map(tick => tick.ms)
   const crossings = authority.ticks.filter(tick => tick.crossing && !tick.travel).map(tick => tick.ms)
   const travel = authority.ticks.filter(tick => tick.travel).map(tick => tick.ms)
-  const report = {...samples, profile: !!values.profile, display: display ? 'Xvfb 1280x900x24' : 'desktop session',
+  const melee = authority.ticks.filter(tick => tick.melee).map(tick => tick.ms)
+  const report = {...samples, profile: !!values.profile,
+    display: display ? (softwareWebGL.length ? 'Xvfb 1280x900x24 with SwiftShader WebGL' : 'Xvfb 1280x900x24') : 'desktop session',
     authoritySha256: hash(await readFile(path.join(work, 'authority.cjs'))),
     desktopSha256: hash(await readFile(path.join(root, 'dist-electron/main.cjs'))),
     uiSha256: hash(await readFile(path.join(root, 'dist/index.html'))),
@@ -118,6 +136,8 @@ try {
       ticks: summarize(authority.ticks.map(tick => tick.ms)), activeTicks: summarize(movement),
       sameSectorTicks: summarize(sameSector), crossingTicks: summarize(crossings), travelTicks: summarize(travel),
       activeTicksOver50ms: movement.filter(value => value > 50).length, placements: summarize(authority.placements),
+      meleeTicks: summarize(melee), meleeTicksOver50ms: melee.filter(value => value > 50).length,
+      attackAcknowledgement: summarize(renderer.attackAcknowledgements),
       acknowledgement: summarize(renderer.uses.map(use => use.ackMs)), rendererFrameIntervals: summarize(renderer.frames),
     },
   }

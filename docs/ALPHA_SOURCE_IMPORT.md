@@ -55,6 +55,40 @@ and a temple checkpoint reload in a fresh authority process. The replay
 verified all 17 served audio tracks and reported zero authority errors.
 Local receipts are under `local-data/test-results/2026-11-26-alpha-clean-import/`.
 
+## Add the verified Shrouded Hills melee encounter
+
+Pass the existing local independent-melee content directory to build a second
+preset from the same clean install. The donor supplies previously converted
+combat artwork, campaign dependencies and two reviewed script modules. The
+import rebuilds the actor catalog from the fresh mobile aggregates and SECs,
+and binds the fixed opponent, NPC artwork, lighting, terrain and merchant
+inputs to that world. The receipt records the hashes of both verified payloads.
+
+```sh
+npm run import:alpha-world -- --game ../Arcanum \
+  --melee-content local-data/worlds/arcanum-independent-melee-2026-11-18-v1 \
+  --out local-data/alpha-with-melee
+```
+
+Use `world/` for the temple round trip. Use `melee-world/` with the desktop's
+`--source-pc-walk` option for the adjacent unarmed encounter. The preset starts
+beside the original opponent in town. Ready fists and use **Attack selected
+opponent** in the combat panel. Cross-map travel in this native movement mode
+remains open.
+
+```sh
+OPENARCANUM_DATA_PATH=local-data/alpha-with-melee/melee-world \
+  npm run start:built -- --source-pc-walk
+
+npm run benchmark:alpha-desktop -- --melee --xvfb \
+  --data local-data/alpha-with-melee/melee-world \
+  --out local-data/test-results/alpha-melee-desktop.json
+```
+
+Add `--profile` to record the local authority CPU profile. Private display
+mode uses software WebGL for the encounter's map lighting. The benchmark
+uses the ordinary desktop controls and observes unseeded attack outcomes.
+
 ## Stage the original game manually
 
 From the project root, pass the original installation and a new output directory.

@@ -87,10 +87,11 @@ export default class AuthorityOriginalStockRefresh {
     check(isDeepStrictEqual((options.content.stockRaw.Container as Record<string, unknown>).flags, ['Locked']) && art.scale === 100 && art.blitFlags === 0 && art.alpha === 255 && art.color === 0xffffff && art.originalFlags === 0 && !art.flipped &&
       art.width > 0 && art.height > 0 && !(sourceBase.flags as string[]).some(flag => ['Shrunk', 'Wading', 'Destroyed', 'Off', 'Inventory'].includes(flag)), 'stock requires exact unscaled unshrunk dry ART branch')
     const sources = options.socialCatalog.actors.filter(actor => actor.type === 'Npc')
-    check(sources.length === 72 && sources.filter(actor => actor.mapId === mapId).length === 63 && sources.every(actor => actor.role === 'source') &&
+    const alphaAggregate = options.socialCatalog.sourceProfile === 'shrouded-hills-reference-1074-v1'
+    check(sources.length === (alphaAggregate ? 73 : 72) && sources.filter(actor => actor.mapId === mapId).length === (alphaAggregate ? 64 : 63) && sources.every(actor => actor.role === 'source') &&
       sources.filter(actor => originalSocialReference(actor, 'NPC_SUBSTITUTE_INVENTORY') === this.stockId).length === 1 &&
       originalSocialReference(sources.find(actor => actor.sourcePath === options.content.sourceNpcId)!, 'NPC_SUBSTITUTE_INVENTORY') === this.stockId,
-      'complete source NPC census differs from captured72/63/9 closure')
+      'complete source NPC census differs from the declared closure')
     const entities = authorityEntities(options.map)
     this.fixed = Object.freeze(sources.map(source => {
       const rows = entities.filter(entity => entity.sourcePath === source.sourcePath), entity = rows[0]

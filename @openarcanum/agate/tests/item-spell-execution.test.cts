@@ -17,6 +17,7 @@ const target = 'Arcanum1-024-fixed/Sector/1315/1409/Npc/AB557CA0-158F-11D4-8F1D-
 const owned = () => ({format: 'openarcanum-item-spell-execution', version: 1, profile: 'owned-realtime-salve-v1', actorId: 'owned-player.json', spellStorage: 'absent'})
 const source = () => ({format: 'openarcanum-item-spell-execution', version: 1, profile: 'selected-source-realtime-salve-v1', actorId: '16086.json', targetId: target})
 const editorSource = () => ({...source(),profile: 'selected-editor-source-realtime-salve-v1'})
+const aggregateSource = () => ({...source(),profile: 'selected-alpha-aggregate-realtime-salve-v1'})
 test('missing execution remains disabled and generic owned results preserve the exact legacy identity and storage', () => {
   assert.equal(load(null),null); assert.equal(load(undefined),null)
   for (const spellStorage of ['absent','empty-current-component']) {
@@ -61,9 +62,16 @@ test('foreign or broadened source declarations cannot grant execution', () => {
   const missing: any = source(); delete missing.targetId; rows.push(missing)
   for (const raw of rows) assert.throws(() => load(raw),/declaration|profile|fields/)
 })
+test('the alpha aggregate occupancy declaration has a distinct identity and keeps the original selected pair', () => {
+  const raw = aggregateSource(), actual = load(raw)
+  assert.deepEqual(actual, {kind: 'source', admission: 'aggregate-occupancy',
+    identity: createHash('sha256').update(JSON.stringify(raw)).digest('hex'), actorId: '16086.json', targetId: target})
+  assert.notEqual(actual.identity, load(editorSource()).identity)
+  assert.throws(() => load({...raw, targetId: 'other.json'}), /declaration/)
+})
 test('source and owned declarations reject accessors and proxies without invoking traps', () => {
   let calls = 0
-  for (const make of [source,editorSource,owned]) {
+  for (const make of [source,editorSource,aggregateSource,owned]) {
     for (const field of Object.keys(make())) {
       const raw = make()
       Object.defineProperty(raw,field,{get() {calls++; return null},enumerable: true})

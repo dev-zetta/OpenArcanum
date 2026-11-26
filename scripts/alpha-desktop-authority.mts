@@ -3,9 +3,10 @@ import {Session} from 'node:inspector/promises'
 import {getHeapStatistics} from 'node:v8'
 import {readFileSync} from 'node:fs'
 
-type Tick = {ms: number; sameSector: number; crossing: number; travel: number}
+type Tick = {ms: number; sameSector: number; crossing: number; travel: number; melee: boolean}
 type Position = {sectorX: number; sectorY: number}
 type MeasuredAuthority = {
+  options: {tickMs: number}
   advanceSimulationAsync(now: number): Promise<void>
   applyPlayerStep(from: Position, to: Position): void
   completePendingUse(...args: unknown[]): unknown
@@ -16,8 +17,9 @@ let recording = false
 let overlap = 0
 let active: Tick | undefined
 let profiler: Session | undefined
+let tickIntervalMs: number | undefined
 
-export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}) {
+export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}, attackPending?: (authority: unknown) => boolean) {
   const prototype = server.prototype as MeasuredAuthority
   const advance = prototype.advanceSimulationAsync
   prototype.advanceSimulationAsync = async function(now) {
@@ -25,11 +27,13 @@ export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}) {
       if (recording) overlap++
       return advance.call(this, now)
     }
+    tickIntervalMs = this.options.tickMs
+    const tick = active = {ms: 0, sameSector: 0, crossing: 0, travel: 0, melee: attackPending?.(this) ?? false}
     const started = performance.now()
-    const tick = active = {ms: 0, sameSector: 0, crossing: 0, travel: 0}
     try { await advance.call(this, now) }
     finally {
       tick.ms = performance.now() - started
+      tick.melee ||= attackPending?.(this) ?? false
       if (ticks.length < 10_000) ticks.push(tick)
       active = undefined
     }
@@ -74,7 +78,7 @@ export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}) {
         const limits = readFileSync('/proc/self/limits', 'utf8')
         const data = /^Max data size\s+(\d+)\s+(\d+)\s+bytes/m.exec(limits)
         process.send?.({type: 'alpha-bench-samples', ticks, placements, overlap, profile, runtime: {
-          node: process.version, dataSoftBytes: Number(data?.[1]), dataHardBytes: Number(data?.[2]),
+          node: process.version, tickIntervalMs, dataSoftBytes: Number(data?.[1]), dataHardBytes: Number(data?.[2]),
           argv: process.execArgv, heapLimitBytes: getHeapStatistics().heap_size_limit,
         }})
       }

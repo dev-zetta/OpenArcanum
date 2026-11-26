@@ -752,10 +752,9 @@ collision and strike-frame checks. A fresh authority restored the temple
 checkpoint and returned to town with the correct sound selection. Local
 receipts are under `local-data/test-results/2026-11-26-alpha-desktop/`.
 
-The fresh import starts PC16086 with movement enabled. The combat query
-reports zero targets and the attack control is unavailable. The import still
-needs the Native PC/opponent melee encounter for desktop strike verification
-and timing.
+The standard travel preset starts PC16086 with movement enabled. The opt-in
+melee preset starts the same imported world beside the verified opponent and
+enables the existing native unarmed attack path. [Melee import and startup](ALPHA_SOURCE_IMPORT.md#add-the-verified-shrouded-hills-melee-encounter)
 
 After building the engine, UI and desktop host, run the benchmark against
 the import's `world/` directory. Use a new receipt name on every run. Add
@@ -766,6 +765,38 @@ npm run benchmark:alpha-desktop -- --xvfb \
   --data local-data/alpha-import/world \
   --out local-data/test-results/alpha-desktop-recheck.json
 ```
+
+### Native melee on the clean import
+
+The native melee preset uses the installed town and temple sectors, the
+verified NPC17190 opponent, and the source-backed PC16086 movement and
+attack owners. The Ground order reads the current PC animation word during
+stationary stance and strike transitions. The adjacent preset and the
+temple-travel preset use separate desktop launches.
+
+Three Electron runs used the normal Ready fists and Attack controls. Each
+observed attack poses and a hit that reduced the opponent's HP and fatigue.
+The profiled run observed frames 0–8 and reduced HP from 55 to 51 and fatigue
+from 50 to 48. Both unprofiled runs missed once before landing a hit.
+
+| Run | Active melee ticks | Melee tick p95 | Attack acknowledgement p95 | Renderer frame interval p95 |
+| --- | ---: | ---: | ---: | ---: |
+| CPU profile | 11 | 4,853 ms | 2,448 ms | 416.7 ms |
+| Unprofiled 1 | 23 | 3,160 ms | 2,208 ms | 366.7 ms |
+| Unprofiled 2 | 22 | 3,212 ms | 2,255 ms | 366.7 ms |
+
+Every sampled melee tick exceeded 50 ms. The bench measures completed
+authority frames with an active attack before or after the frame. Timer callbacks
+coalesced behind the same frame are counted separately in the receipt.
+The CPU profile shows substantial time in garbage collection, permanent ID
+cache coverage and fixed allocation checks. The runs used 512 MiB old-space,
+8 MiB semi-space and an 8 GiB process data limit. Renderer measurements use
+Xvfb with SwiftShader WebGL.
+
+Two clean imports produced identical receipts and both payload manifests.
+The engine build, type checks and nine focused tests passed. The standard world
+retained its previous manifest identity and the desktop temple round trip.
+Local receipts are under `local-data/test-results/2026-11-26-alpha-melee/`.
 
 ### Native dagger combat
 

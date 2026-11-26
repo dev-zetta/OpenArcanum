@@ -5,7 +5,7 @@ import {loadOwnedItemSpellExecution, type OwnedItemSpellExecution} from './Owned
 
 export type ItemSpellExecution =
   | Readonly<OwnedItemSpellExecution & {kind: 'owned'}>
-  | Readonly<{kind: 'source', admission: 'native' | 'editor-occupancy', identity: string, actorId: '16086.json', targetId: string}>
+  | Readonly<{kind: 'source', admission: 'native' | 'editor-occupancy' | 'aggregate-occupancy', identity: string, actorId: '16086.json', targetId: string}>
 
 // This declaration selects the reviewed source pair. It does not authenticate
 // actors or grant a source owner; the genuine SourceWorld must do that later.
@@ -25,7 +25,10 @@ export function loadItemSpellExecution(raw: unknown): ItemSpellExecution | null 
     const owned = loadOwnedItemSpellExecution(raw)!
     return Object.freeze({kind: 'owned', ...owned})
   }
-  if ((profile.value !== 'selected-source-realtime-salve-v1' && profile.value !== 'selected-editor-source-realtime-salve-v1') ||
+  const admission = profile.value === 'selected-source-realtime-salve-v1' ? 'native' :
+    profile.value === 'selected-editor-source-realtime-salve-v1' ? 'editor-occupancy' :
+    profile.value === 'selected-alpha-aggregate-realtime-salve-v1' ? 'aggregate-occupancy' : null
+  if (admission === null ||
       Reflect.ownKeys(raw).length !== sourceNames.length)
     throw new Error('Unsupported item-spell execution profile')
   const row: Record<string, unknown> = Object.create(null)
@@ -38,6 +41,6 @@ export function loadItemSpellExecution(raw: unknown): ItemSpellExecution | null 
       row.actorId !== '16086.json' || row.targetId !== SOURCE_TARGET) throw new Error('Unsupported selected source item-spell execution declaration')
   const declaration = {format: row.format, version: row.version, profile: row.profile, actorId: row.actorId, targetId: row.targetId}
   return Object.freeze({kind: 'source', identity: createHash('sha256').update(JSON.stringify(declaration)).digest('hex'),
-    admission: row.profile === 'selected-source-realtime-salve-v1' ? 'native' : 'editor-occupancy',
+    admission,
     actorId: '16086.json', targetId: SOURCE_TARGET})
 }
