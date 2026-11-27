@@ -3,9 +3,25 @@ import {Session} from 'node:inspector/promises'
 import {getHeapStatistics} from 'node:v8'
 import {readFileSync} from 'node:fs'
 
+type CampaignState = {
+  scripts: {engine: {shared: {flags: Record<string, number>}; attachments: Record<string, {flags: number}>}}
+  originalSocial: {reaction: unknown} | null
+  equipment: {slots: readonly {slot: string; itemId: string | null}[]} | null
+}
+
+export function readAlphaCampaignCheckpoint(state: CampaignState, actor: string) {
+  return {
+    completedDialogue: state.scripts.engine.shared.flags['arcanum:2132'] ?? 0,
+    dialogueAttachment: state.scripts.engine.attachments[actor + '#9'],
+    reaction: state.originalSocial?.reaction,
+    equipment: state.equipment,
+  }
+}
+
 type Tick = {ms: number; sameSector: number; crossing: number; travel: number; melee: boolean; profileOffsetMs?: number}
 type Position = {sectorX: number; sectorY: number}
 type MeasuredAuthority = {
+  mapId: string
   options: {tickMs: number}
   advanceSimulationAsync(now: number): Promise<void>
   applyPlayerStep(from: Position, to: Position): void
@@ -14,6 +30,9 @@ type MeasuredAuthority = {
   checkpointFailure: readonly string[]
   paused: boolean
   resources: {snapshot(): {clockMs: number; actors: readonly {id: string}[]}}
+  originalSocial: {snapshot(): CampaignState['originalSocial']}
+  scripts: {snapshot(): CampaignState['scripts']}
+  equipment: {checkpointState(): CampaignState['equipment']}
 }
 const ticks: Tick[] = []
 const placements: number[] = []
@@ -25,10 +44,10 @@ let profileStartMs: number | undefined
 let tickIntervalMs: number | undefined
 
 export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}, attackPending?: (authority: unknown) => boolean,
-  seedWindup?: (authority: unknown) => boolean, checkpointActorId?: string) {
+  seedWindup?: (authority: unknown) => boolean, checkpointActorId?: string, campaign?: boolean) {
   const prototype = server.prototype as MeasuredAuthority
   let windupSeeded = false, seededAttacks = 0
-  const checkpointResources: {action: string; clockMs: number; actor: {id: string}}[] = []
+  const checkpointResources: {action: string; clockMs: number; actor: {id: string}; campaign?: ReturnType<typeof readAlphaCampaignCheckpoint>}[] = []
   const advance = prototype.advanceSimulationAsync
   prototype.advanceSimulationAsync = async function(now) {
     if (!recording || active) {
@@ -69,8 +88,9 @@ export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}, at
 
   const use = prototype.completePendingUse
   prototype.completePendingUse = function(...args) {
+    const from = this.mapId
     const result = use.apply(this, args)
-    if (active) active.travel++
+    if (active && this.mapId !== from) active.travel++
     return result
   }
 
@@ -81,7 +101,10 @@ export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}, at
     if (result.ok && checkpointActorId && this.paused) {
       const {clockMs, actors} = this.resources.snapshot()
       const actor = actors.find(row => row.id === checkpointActorId)
-      if (actor) checkpointResources.push({action: command.type, clockMs, actor})
+      if (actor) checkpointResources.push({action: command.type, clockMs, actor, ...(campaign ? {
+        campaign: readAlphaCampaignCheckpoint({scripts: this.scripts.snapshot(), originalSocial: this.originalSocial.snapshot(),
+          equipment: this.equipment.checkpointState()}, checkpointActorId),
+      } : {})})
     }
     return result
   }

@@ -95,6 +95,8 @@ test('native alpha script relocation synchronizes centered motion, rolls back an
   skip: !nativeAlphaWorld, timeout: 180_000,
 }, async t => {
   const dataPath = path.resolve(nativeAlphaWorld!), town = 'Arcanum1-024-fixed', temple = 'Shrouded Hills-Panarii Temple Lev 1'
+  const manifest = JSON.parse(await fs.readFile(path.join(dataPath, 'alpha-world-manifest.json'), 'utf8')) as {melee?: {dagger?: string}}
+  const dagger = manifest.melee?.dagger
   const directory = await fs.mkdtemp(path.join(tmpdir(), 'alpha-native-relocation-'))
   t.after(() => fs.rm(directory, {recursive: true, force: true}))
   const server = api.createAuthorityServer({dataPath, mapId: town, port: 0,
@@ -110,6 +112,12 @@ test('native alpha script relocation synchronizes centered motion, rolls back an
     client = new api.AuthorityClient({url: session.url, token: session.ownerToken, protocolVersion: api.AUTHORITY_PROTOCOL_VERSION},
       {onSnapshot(snapshot: {mapEpoch?: number}) {observedMapEpoch = snapshot.mapEpoch ?? 0}, onError(error: unknown) {errors.push(String(error))}})
     await client.start()
+    const equipped = () => server.equipment.checkpointState()?.slots.find((row: {slot: string}) => row.slot === 'weapon')?.itemId
+    if (dagger) {
+      assert.equal((await client.pickup('0', dagger, server.revision)).ok, true)
+      assert.equal((await client.equip('0', dagger, 'weapon', server.revision)).ok, true)
+      assert.equal(equipped(), dagger)
+    }
     const actor = server.player, motion = server.pcMotionOwner, references = server.liveReferences
     let handle = references.handleFor(actor)
     const origin = position(actor), destination = [origin[0] - 1, origin[1]]
@@ -232,6 +240,8 @@ test('native alpha script relocation synchronizes centered motion, rolls back an
         server.publish()
       }
       commitTrip(1)
+      await server.advanceSimulationAsync(server.scriptTickAt + 50)
+      server.assertHealthyWorld()
       server.paused = true
       try {await server.checkpointStore.write(server.createCheckpoint())} finally {server.paused = false}
       commitTrip(2)
@@ -240,6 +250,7 @@ test('native alpha script relocation synchronizes centered motion, rolls back an
       handle = references.handleFor(actor)
       assert.equal(server.mapId, temple)
       assert.deepEqual(position(actor), landing)
+      if (dagger) assert.equal(equipped(), dagger)
       assert.equal(server.eyeCandyPool.state('spell', temple).actors.length, 1)
       await server.advanceSimulationAsync(server.scriptTickAt + 50)
       server.assertHealthyWorld()

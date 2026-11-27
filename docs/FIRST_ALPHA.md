@@ -1418,10 +1418,33 @@ checkpoint fits the revised 40 MiB file limit.
 The combined replay used private Xvfb with SwiftShader, a 512 MiB old-space
 cap, an 8 MiB semi-space cap and an 8 GiB process data limit. It measured
 2,574 ms p95 over 11 melee ticks and 4,768 ms p95 over three travel
-completion ticks. The 50 ms gate and the combined run with dialogue and
-equipment remain open. Local verification is under
+completion ticks. Local verification is under
 `local-data/test-results/2026-11-27-alpha-native-temple/`.
 [Reproduction command](ALPHA_SOURCE_IMPORT.md#save-and-restart-the-desktop-travel-route)
+
+### Integrated dialogue and equipment
+
+The dagger preset uses the same source manifest. A clean reimport reproduced
+the exact 12,500-file manifest used in the desktop replay. In Electron 44.7.0 the
+player picked up the original ground dagger, equipped it, and approached
+William Radcliffe through the game’s Talk control. The replay followed
+dialogue nodes 1, 13, 17 and 38, then closed with reply 39. The seeded
+dagger attack showed strike frame 3 and dealt 2 HP and 1 fatigue damage.
+
+The player stowed the dagger, clicked into the temple, and saved at
+`[83, 98]`. After returning to town and closing both processes, a fresh
+Electron and authority pair loaded the same file and returned to
+`[84178, 90220]`. The dialogue completion flag, attachment flags, reaction
+state, equipped dagger, and defender’s saved resources matched. Both
+launches verified overlay playback and sound selection on each map and
+recorded no renderer console errors.
+
+The run kept the 512 MiB old-space, 8 MiB semi-space and 8 GiB per-process
+data limits. Overall authority tick p95 was 3,686 ms across 302 samples.
+Melee tick p95 was 2,363 ms over seven samples. The 50 ms performance gate
+and the integrated original-game comparison remain open. Local verification
+is under `local-data/test-results/2026-11-27-alpha-dialogue-equipment/`.
+[Reproduction command](ALPHA_SOURCE_IMPORT.md#run-the-dialogue-dagger-and-temple-route)
 
 ### Remaining release gates
 

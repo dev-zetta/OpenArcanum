@@ -18,6 +18,7 @@ import {readAuthorityResourcePreparedPcDeath} from './AuthorityResources'
 import type {OriginalPcDeathCheckpoint} from './OriginalPcDeathCheckpoint'
 import {validateOriginalPcCorpseDeath} from './OriginalPcCorpseCheckpoint'
 import type {AuthorityEntity,AuthorityMap} from './AuthorityTypes'
+import {activeAuthorityMap} from './AuthorityWorldScope'
 import type {ScriptTransactionDraft,ScriptCorpseDecayEvent} from '../../shared/scripting/ScriptApi'
 import {assertScriptHostEventDispatch,assertScriptFinalizingDraft} from '../../shared/scripting/ScriptEngine'
 import {dispatchOriginalCorpseDecay} from '../combat/OriginalCorpseDecay'
@@ -149,7 +150,7 @@ export default class AuthorityOriginalPcCorpse {
     const actor=s.player,base=actor.base,flags=base.flags as Flags,set=flags._set,prototype=s.manager.prototypes.get(String(base.prototype)),prototypeFlags=prototype?.base.flags as Flags|undefined,
       lease=s.manager.captureEntityAllocation(actor as unknown as Entity),before=Array.from(apply(values,set,[]) as IterableIterator<string>),prototypeBefore=prototypeFlags?JSON.stringify([...prototypeFlags]):''
     check(prototype&&prototypeFlags&&set!==prototypeFlags._set&&!before.includes('Destroyed'),'instance-owned live PC flags required')
-    const handle=s.references.handleFor(actor);check(handle,'actual PC Reference required');const current=s.ground.read(handle),from=Object.freeze({map:s.map,location:current.pose.location,offset:current.facts.screenOffset,parent:null,facts:current.facts}),to=Object.freeze({...from,facts:Object.freeze({...from.facts,baseFlags:(from.facts.baseFlags|1)>>>0})})
+    const handle=s.references.handleFor(actor),map=actor.map;check(handle&&activeAuthorityMap(s.map)===map,'actual active PC Reference required');const current=s.ground.read(handle),from=Object.freeze({map,location:current.pose.location,offset:current.facts.screenOffset,parent:null,facts:current.facts}),to=Object.freeze({...from,facts:Object.freeze({...from.facts,baseFlags:(from.facts.baseFlags|1)>>>0})})
     check(current.facts.type===15,'actual PC Ground row required');w.operations=Object.freeze([Object.freeze({kind:'destroy' as const,actor,from,to})]);w.after=Object.freeze({...w.after,destroyed:true})
     const body=(names:readonly string[])=>names.filter(n=>n!=='HasOverlays'&&n!=='HasUnderlays'),beforeBody=body(before),afterBody=[...beforeBody,'Destroyed']
     const review=()=>{check(lease.isCurrent()&&actor.base===base&&base.flags===flags&&flags._set===set&&s.manager.prototypes.get(String(base.prototype))===prototype&&prototype.base.flags===prototypeFlags&&JSON.stringify([...prototypeFlags])===prototypeBefore,'corpse flag allocation/prototype changed');check(JSON.stringify(body(Array.from(apply(values,set,[]) as IterableIterator<string>)))===JSON.stringify(w.bodyApplied?afterBody:beforeBody),'corpse flag prefix changed')}

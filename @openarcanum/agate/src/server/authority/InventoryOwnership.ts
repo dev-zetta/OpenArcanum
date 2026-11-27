@@ -1139,6 +1139,7 @@ export interface OwnershipOptions { canTakeFrom?: (entity: AuthorityEntity) => b
   inventorySources?: ReadonlyMap<string, number>
   readonly reviewedCarriedArmor?: readonly ReviewedCarriedArmor[]
   readonly reviewedUnlistedItems?: readonly ReviewedUnlistedInventoryItem[]
+  readonly reviewedGroundEquipment?: readonly ItemEntity[]
   /** Exact final-world registration for a direct ground transfer. Preparation
    * observes the source world; application follows every physical write. */
   readonly prepareGroundReferences?: (plan: AuthorityItemSpatialPlan) => PreparedScriptParticipant
@@ -1234,6 +1235,7 @@ export default class InventoryOwnership {
   #npcPickupNativeBinding:NpcPickupNativeBinding|undefined
   #npcPickupNativeReading=false
   readonly #npcPickupInitialRecords=new equipmentWeakMap<ItemEntity,ItemRecord>()
+  readonly #reviewedGroundEquipment: WeakSet<ItemEntity>
   readonly bindingMap: AuthorityMap
   get map(): AuthorityMap { return activeAuthorityMap(this.bindingMap) }
   private get multipleMaps(): boolean { return authorityMaps(this.bindingMap).length > 1 }
@@ -1501,11 +1503,12 @@ export default class InventoryOwnership {
       }
     })
   }
-  constructor(map: AuthorityMap, actor: ActorEntity, { canTakeFrom = () => false, containerPolicy, canAccessContainer, getCarryCapacity, equipmentItems, isEquipped, inventorySources = new Map(), reviewedCarriedArmor = [], reviewedUnlistedItems = [], prepareGroundReferences }: OwnershipOptions = {}) {
+  constructor(map: AuthorityMap, actor: ActorEntity, { canTakeFrom = () => false, containerPolicy, canAccessContainer, getCarryCapacity, equipmentItems, isEquipped, inventorySources = new Map(), reviewedCarriedArmor = [], reviewedUnlistedItems = [], reviewedGroundEquipment = [], prepareGroundReferences }: OwnershipOptions = {}) {
     this.prepareGroundReferences = prepareGroundReferences
     this.bindingMap = map; this.actor = actor
     this.getCarryCapacity = getCarryCapacity
     this.equipmentItems = new Set(equipmentItems)
+    this.#reviewedGroundEquipment = new WeakSet(reviewedGroundEquipment)
     this.isEquipped = isEquipped || (() => false)
     // Structural content eligibility never depends on current possession.
     // Actual commands separately recheck access, including a currently held key.
@@ -1543,8 +1546,8 @@ export default class InventoryOwnership {
       }
     }
     if (sources.size) throw new Error('Reviewed inventory source owner is absent or inconsistent')
-    // Only explicitly authored, supported parentless Generic objects join the
-    // ground universe. Omitted original ownership never means an empty owner.
+    // Parentless items require authored ground support or a reviewed source
+    // equipment allocation. Omitted original ownership does not grant pickup.
     for (const entity of entitiesOf(map)) {
       if (!entity.item || !Object.hasOwn(entity.item, 'parent') || entity.item.parent !== null ||
           entity.base.flags.has('Inventory') || !this.groundSupported(entity)) continue
@@ -3927,12 +3930,13 @@ export default class InventoryOwnership {
 
   groundSupported(entity: AuthorityEntity): entity is ItemEntity {
     const visual = entity.visual?.getCurrent()
+    if (!entity.base?.flags.has('NoBlock') || entity.base.flags.hasAny(['Off', 'Destroyed', 'DontDraw']) ||
+        !entity.base.location || !validPosition(position(entity))) return false
+    if (this.equipmentSupported(entity) && this.#reviewedGroundEquipment.has(entity)) return visual?.type === 'Item'
     return !!(this.genericSupported(entity) && entity.item.groundTransferSupported === true &&
-      entity.base.flags.has('NoBlock') && !entity.base.flags.hasAny(['Off', 'Destroyed', 'DontDraw']) &&
       visual?.type === 'Item' && typeof visual.category === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(visual.category) &&
       visual.subcat === 'Base' && integer(visual.number) && visual.number >= 0 &&
-      visual.display === 'Ground' && visual.stage === 'North' && visual.frame === 0 &&
-      entity.base.location && validPosition(position(entity)))
+      visual.display === 'Ground' && visual.stage === 'North' && visual.frame === 0)
   }
 
   groundPositionValid(location: unknown, ignoreGroundId: string | null = null, map = this.map, avoidActors = true): location is Position {

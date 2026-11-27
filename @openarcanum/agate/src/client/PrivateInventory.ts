@@ -140,7 +140,7 @@ export function privateItems(rows: unknown): PrivateItem[] {
         !isInteger(item.prototypeId) || item.prototypeId < 1 ||
         (item.quantity !== undefined && (!isInteger(item.quantity) || item.quantity < (item.type==='Ammo'?0:1) || (item.type === 'Gold'||item.type==='Ammo') && item.quantity > 0x7fffffff)) ||
         (item.type==='Ammo'&&(ammunition===undefined||!isInteger(item.quantity)||item.quantity<0||item.quantity>0x7fffffff||item.weight!==undefined&&(!isInteger(item.weight)||item.weight<0||item.weight>0x7fffffff))) ||
-        (item.canDrop !== undefined && (item.canDrop !== true || !['Generic', 'Food', 'Gold', 'Written'].includes(item.type as string) || item.type === 'Food' && item.quantity !== undefined ||
+        (item.canDrop !== undefined && (item.canDrop !== true || !['Generic', 'Food', 'Gold', 'Written', 'Weapon'].includes(item.type as string) || item.type === 'Food' && item.quantity !== undefined ||
           item.type === 'Gold' && (item.prototypeId !== 9076 || !isInteger(item.quantity) || item.quantity < 1 || item.quantity > 0x7fffffff || item.weight !== 0 ||
             item.use !== undefined || item.equipSlots !== undefined || item.equippedSlot !== undefined || item.weightProfile !== undefined))) ||
         (item.weight !== undefined && (!isInteger(item.weight) || item.weight < 0)) ||
@@ -160,16 +160,19 @@ export function privateItems(rows: unknown): PrivateItem[] {
       if(use.profile==='original-manual-use-v1'&&(item.type!=='Generic'||item.prototypeId<15208||item.prototypeId>15215||item.quantity!==undefined||item.equipSlots!==undefined||item.equippedSlot!==undefined||item.weightProfile!==undefined))throw invalid()
     } else if (item.use !== undefined) throw invalid()
     let transfer: PrivateItemTransfer | undefined
+    const dagger = item.type === 'Weapon' && item.prototypeId === 6049 && item.use === undefined &&
+      (item.equipSlots === undefined || Array.isArray(item.equipSlots) && item.equipSlots.length === 1 && item.equipSlots[0] === 'weapon')
     if (Object.hasOwn(item, 'transfer')) {
       const field = Object.getOwnPropertyDescriptor(item, 'transfer')!
       if (!Object.hasOwn(field, 'value')) throw invalid()
       transfer = privateItemTransfer(field.value)
-      if (transfer.profile === 'original-item-transfer-v1' ? !['Food', 'Generic', 'Written'].includes(item.type as string) || item.quantity !== undefined ||
-          item.equipSlots !== undefined || item.equippedSlot !== undefined || item.weightProfile !== undefined : transfer.profile === 'original-potion-transfer-v1' ? item.type !== 'Food' || item.quantity !== undefined || item.equipSlots !== undefined || item.equippedSlot !== undefined || item.weightProfile !== undefined :
+      if (transfer.profile === 'original-item-transfer-v1' ? item.quantity !== undefined || item.weightProfile !== undefined ||
+          !dagger && (!['Food', 'Generic', 'Written'].includes(item.type as string) || item.equipSlots !== undefined || item.equippedSlot !== undefined) :
+          transfer.profile === 'original-potion-transfer-v1' ? item.type !== 'Food' || item.quantity !== undefined || item.equipSlots !== undefined || item.equippedSlot !== undefined || item.weightProfile !== undefined :
           item.type !== 'Gold' || item.prototypeId !== 9076 || !isInteger(item.quantity) || item.quantity < 1 || item.quantity > 0x7fffffff ||
           item.weight !== 0 || item.use !== undefined || item.equipSlots !== undefined || item.equippedSlot !== undefined || item.weightProfile !== undefined) throw invalid()
     } else if ('transfer' in item) throw invalid()
-    if (item.type === 'Written' && item.canDrop !== undefined && transfer?.profile !== 'original-item-transfer-v1') throw invalid()
+    if ((item.type === 'Written' || item.type === 'Weapon') && item.canDrop !== undefined && transfer?.profile !== 'original-item-transfer-v1') throw invalid()
     const { id, slot, label, type, prototypeId, quantity, canDrop, weight, weightProfile, equipSlots, equippedSlot } = item
     return { id, slot, label, type, prototypeId, ...(quantity === undefined ? {} : { quantity }), ...(ammunition?{ammunition}:{}),
       ...(canDrop === true ? { canDrop: true } : {}), ...(weight === undefined ? {} : { weight }),

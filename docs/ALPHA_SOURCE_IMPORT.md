@@ -112,8 +112,8 @@ npm run import:alpha-world -- --game ../Arcanum \
 Use `world/` for the temple round trip. Use `melee-world/` with the desktop's
 `--source-pc-walk` option for the adjacent unarmed encounter. The preset starts
 beside the original opponent in town. Ready fists and use **Attack selected
-opponent** in the combat panel. Cross-map travel in this native movement mode
-remains open.
+opponent** in the combat panel. This preset also supports the temple entrance,
+return and checkpoint restart.
 
 ```sh
 OPENARCANUM_DATA_PATH=local-data/alpha-with-melee/melee-world \
@@ -127,6 +127,33 @@ npm run benchmark:alpha-desktop -- --melee --xvfb \
 Add `--profile` to record the local authority CPU profile. Private display
 mode uses software WebGL for the encounter's map lighting. The benchmark
 uses the ordinary desktop controls and observes unseeded attack outcomes.
+
+### Run the dialogue, dagger and temple route
+
+Add `--dagger-content` to the import to use the verified dagger artwork and
+native item services. This development preset starts beside the original
+ground dagger at `[84209, 90231]`. The import uses the installed dagger instance,
+inventory artwork and effect table and retains William Radcliffe's original
+dialogue in the same world.
+
+```sh
+npm run import:alpha-world -- --game ../Arcanum \
+  --melee-content local-data/worlds/arcanum-independent-melee-2026-11-18-v1 \
+  --dagger-content local-data/worlds/arcanum-independent-dagger-playable-2026-11-18-v1 \
+  --out local-data/alpha-campaign
+
+npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --travel-restart --campaign --xvfb \
+  --data local-data/alpha-campaign/melee-world \
+  --out local-data/test-results/alpha-campaign-desktop.json
+```
+
+In the game, select the dagger under **Ground items**, pick it up and equip it.
+Talk to William Radcliffe and complete the conversation about the crash and
+the ring. Draw the dagger, attack William, then stow it before travelling
+to the temple. Pause and save inside. Load the checkpoint from a fresh launch,
+then return to Shrouded Hills. The replay checks the original dialogue flag
+and attachment state, the weapon slot, the encounter damage and the map
+and overlay state across the restart.
 
 ## Stage the original game manually
 

@@ -14,11 +14,11 @@ before(async () => {
   const compiled = new Module(__filename + '.bundle.cjs', module); compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(result.outputFiles[0]!.text, compiled.filename); api = compiled.exports
 })
-function publicDocument(type = 'Food'): any {return {Base: {type, prototype: 10125, flags: ['Dynamic', 'Flat', 'NoBlock'], location: [0, 0], offset: [0, 0], nameIndex: 3200},
+function publicDocument(type = 'Food', prototype = 10125): any {return {Base: {type, prototype, flags: ['Dynamic', 'Flat', 'NoBlock'], location: [0, 0], offset: [0, 0], nameIndex: 3200},
   Visual: {classes: {current: {type: 'Item', artIdentityVersion: 1, rawId: 0x60000003, resourcePath: 'Original/item/owned-native', stage: 'North', frame: 0, iso: {x: 1, y: 2, z: 0}}}, render: {flags: [], alpha: 255, scale: 100}}}}
-function projection(type = 'Food'): any {
-  const document = publicDocument(type), templateHash = createHash('sha256').update(api.nativeItemDocumentText(document)).digest('hex')
-  return {version: 1, templates: [{prototypeId: 10125, type, templateHash, document}], objects: [{id: 'A/potion.json', prototypeId: 10125, templateHash, mapId: 'A', location: [12, 13], offset: [7, -4], wading: false, state: 'ground'}]}
+function projection(type = 'Food', prototypeId = 10125): any {
+  const document = publicDocument(type, prototypeId), templateHash = createHash('sha256').update(api.nativeItemDocumentText(document)).digest('hex')
+  return {version: 1, templates: [{prototypeId, type, templateHash, document}], objects: [{id: 'A/potion.json', prototypeId, templateHash, mapId: 'A', location: [12, 13], offset: [7, -4], wading: false, state: 'ground'}]}
 }
 const target = () => ({id: 'A/potion.json', kind: 'ground', label: 'Healing <potion> & source', type: 'Food', prototypeId: 10125, location: [12, 13], mapId: 'A'})
 async function fixture(t: import('node:test').TestContext) {
@@ -88,7 +88,20 @@ test('explicit Food action rows detach and join the exact public native template
   for (const edit of [row => {row.state = 'hidden'}, row => {row.mapId = 'B'}, row => {row.location[0] = 11}, row => {row.prototypeId++}]) {
     const bad = projection(); edit(bad.objects[0]); assert.throws(() => api.readNativePickupTargets([target()], bad, 'A', 1), /native|projection/)
   }
-  assert.throws(() => api.readNativePickupTargets([target()], projection('Generic'), 'A', 1), /Food/)
+  assert.throws(() => api.readNativePickupTargets([target()], projection('Generic'), 'A', 1), /does not match/)
+})
+test('the fixed dagger requires the matching native ground record and retains its private weapon slot', () => {
+  const input = projection('Weapon', 6049)
+  const dagger = {...target(), type: 'Weapon', prototypeId: 6049, profile: 'original-item-transfer-v1'}
+  assert.deepEqual(api.readNativePickupTargets([dagger], input, 'A', 1), [dagger])
+  const {profile, ...unapproved} = dagger
+  assert.throws(() => api.readNativePickupTargets([unapproved], input, 'A', 1), /unsupported pickup/)
+  assert.throws(() => projection('Weapon', 6050), /source identity/)
+  const held = {id: dagger.id, label: dagger.label, type: dagger.type, prototypeId: dagger.prototypeId, slot: 0,
+    equipSlots: ['weapon'], equippedSlot: 'weapon', canDrop: true, transfer: {profile}}
+  assert.deepEqual(api.privateItems([held]), [held])
+  assert.throws(() => api.privateItems([{...held, prototypeId: 6050}]), /private inventory contents/)
+  assert.throws(() => api.privateItems([{...held, equipSlots: ['shield'], equippedSlot: 'shield'}]), /private inventory contents/)
 })
 test('target codec rejects sparse/accessor/duplicate/private fields and unannounced IDs without observing getters', () => {
   const input = projection(), getter = target(); let reads = 0

@@ -1085,7 +1085,7 @@ export default class ClientEngine extends ClientNetwork {
           if (!tile || !sector || !(sector.entities instanceof Map)) throw new Error('Failed presentation geometry ownership changed')
           tiles.add(tile); indices.add(sector.entities)
         }
-        for (const tile of tiles) for (const type of ['Npc', 'Food', 'Generic', 'Written', 'Gold', 'Ammo', 'Container', 'Scenery']) {
+        for (const tile of tiles) for (const type of ['Npc', 'Food', 'Generic', 'Written', 'Gold', 'Ammo', 'Weapon', 'Container', 'Scenery']) {
           const descriptor = Object.getOwnPropertyDescriptor(tile, type)
           if (descriptor && (!Object.hasOwn(descriptor, 'value') || descriptor.value && typeof descriptor.value !== 'object')) throw new Error('Failed presentation bucket ownership changed')
           if (descriptor?.value) buckets.add(descriptor.value)

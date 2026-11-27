@@ -94,7 +94,7 @@ async function verifyPayload(world: string, files: FileRecord[]): Promise<number
   return bytes
 }
 
-async function importWorld(gamePath: string, outputPath: string, meleeContent?: string): Promise<void> {
+async function importWorld(gamePath: string, outputPath: string, meleeContent?: string, daggerContent?: string): Promise<void> {
   const game = await realpath(gamePath), parent = await realpath(path.dirname(outputPath))
   if (!(await stat(game)).isDirectory()) throw new Error('Choose the original game installation directory')
   const output = path.join(parent, path.basename(outputPath))
@@ -148,7 +148,7 @@ async function importWorld(gamePath: string, outputPath: string, meleeContent?: 
     if (meleeContent) {
       const melee = path.join(output, 'melee-world')
       await run('Assemble the verified melee profile', ['scripts/assemble-alpha-melee.mts', '--base', world, '--source', source,
-        '--content', meleeContent, '--out', melee])
+        '--content', meleeContent, '--out', melee, ...(daggerContent ? ['--dagger-content', daggerContent] : [])])
       const file = await readFile(path.join(melee, 'alpha-world-manifest.json'))
       const linked = JSON.parse(file.toString()) as WorldManifest & {baseWorldSha256: string}
       if (linked.baseWorldSha256 !== receipt.world.sha256 || linked.sourceManifestSha256 !== receipt.source.sha256) {
@@ -171,9 +171,11 @@ async function importWorld(gamePath: string, outputPath: string, meleeContent?: 
 }
 
 try {
-  const {values} = parseArgs({options: {game: {type: 'string'}, out: {type: 'string'}, 'melee-content': {type: 'string'}}})
-  if (!values.game || !values.out) throw new Error('Usage: npm run import:alpha-world -- --game <original installation> --out <new import directory> [--melee-content <verified local melee data>]')
-  await importWorld(path.resolve(values.game), path.resolve(values.out), values['melee-content'] && path.resolve(values['melee-content']))
+  const {values} = parseArgs({options: {game: {type: 'string'}, out: {type: 'string'}, 'melee-content': {type: 'string'}, 'dagger-content': {type: 'string'}}})
+  if (!values.game || !values.out || values['dagger-content'] && !values['melee-content'])
+    throw new Error('Usage: npm run import:alpha-world -- --game <installation> --out <new import directory> [--melee-content <verified local melee data> [--dagger-content <verified local dagger data>]]')
+  await importWorld(path.resolve(values.game), path.resolve(values.out), values['melee-content'] && path.resolve(values['melee-content']),
+    values['dagger-content'] && path.resolve(values['dagger-content']))
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exitCode = 1

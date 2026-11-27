@@ -8,7 +8,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {app, type WebContents} from 'electron'
 
 const {ALPHA_BENCH_WORK: work, ALPHA_BENCH_PROFILE: profile, ALPHA_BENCH_MELEE: meleeMode,
-  ALPHA_BENCH_TRAVEL_RESTART: restartPhase} = process.env
+  ALPHA_BENCH_TRAVEL_RESTART: restartPhase, ALPHA_BENCH_DAGGER: dagger} = process.env
 const nativeRestart = meleeMode === '1' && !!restartPhase
 assert.ok(work)
 const root = process.cwd(), engine = path.join(root, '@openarcanum/agate/dist/authority.cjs')
@@ -51,6 +51,10 @@ interface State {
   interaction?: {targetId?: string; status: string; message?: string}
   commandReady: boolean
   commandBlock?: string
+  equipment: {weapon: string | null; drawn: boolean; owned: boolean; ground: boolean; inventoryStatus?: string; inventoryMessage?: string;
+    groundStatus?: string; groundMessage?: string} | null
+  dialogue?: {status: string; nodeId?: string; speaker?: string; message?: string; options: string[]}
+  pickupReceipt?: unknown
 }
 
 async function state(contents: WebContents): Promise<State> {
@@ -58,6 +62,7 @@ async function state(contents: WebContents): Promise<State> {
     const client = globalThis.AGate?._engine?.client, snapshot = client?.authorityState;
     const start = document.querySelector('[data-action="start-game"]:enabled')?.getBoundingClientRect();
     const canvas = document.querySelector('#render2d');
+    const dagger = ${JSON.stringify(dagger)}, conversation = client?.conversationState;
     const frame = client?.scene?.frameCount ?? 0;
     let commandBlock;
     try {client?.assertAuthorityCommandReady()} catch (error) {commandBlock = error.message}
@@ -74,6 +79,17 @@ async function state(contents: WebContents): Promise<State> {
       lastCommand: snapshot?.actors?.find(actor=>actor.id==='0')?.lastCommand,
       interaction: client?.interactionState,
       commandReady: !!client && commandBlock === undefined, commandBlock,
+      equipment: dagger ? {
+        weapon: document.querySelector('[data-equipment-slot="weapon"]')?.getAttribute('data-equipment-item-id') || null,
+        drawn: document.querySelector('[data-equipment-panel] [data-action="toggle-combat-mode"]')?.getAttribute('aria-pressed') === 'true',
+        owned: !!client?.inventoryState?.items?.some(row => row.id === dagger),
+        ground: !!snapshot?.groundItems?.some(row => row.id === dagger) || !!snapshot?.nativePickupTargets?.some(row => row.id === dagger),
+        inventoryStatus: client?.inventoryState?.status, inventoryMessage: client?.inventoryState?.message,
+        groundStatus: client?.groundState?.status, groundMessage: client?.groundState?.message,
+      } : null,
+      dialogue: dagger && conversation ? {status: conversation.status, nodeId: conversation.nodeId,
+        speaker: conversation.speaker, message: conversation.message, options: conversation.options?.map(row => row.id) ?? []} : undefined,
+      pickupReceipt: dagger && client?.groundState?.status === 'rejected' ? globalThis.__alphaDesktopCapture?.pickupReceipt : undefined,
       targets: snapshot?.scriptTargets?.map(target => target.id) ?? [], checkpoint: client?.checkpointState ?? null};
   })()`)
 }
@@ -132,7 +148,7 @@ const startFrames = `(() => {
   client.authority.use = async function(...args) {
     const start = performance.now();
     const ack = await use.apply(this, args);
-    capture.uses.push({ackMs: performance.now() - start, path: ack.path});
+    capture.uses.push({targetId: args[1], ackMs: performance.now() - start, path: ack.path});
     return ack;
   };
   const attack = client.authority.attack;
@@ -142,6 +158,14 @@ const startFrames = `(() => {
     capture.attackAcknowledgements.push(performance.now() - start);
     return ack;
   };
+  if (${!!dagger}) {
+    const pickup = client.authority.pickup;
+    client.authority.pickup = async function(...args) {
+      const ack = await pickup.apply(this, args);
+      capture.pickupReceipt = ack.result?.inventory?.items?.find(row => row.id === args[1]);
+      return ack;
+    };
+  }
   globalThis.__alphaDesktopCapture = capture;
   requestAnimationFrame(sample);
 })()`
@@ -182,13 +206,14 @@ async function click(contents: WebContents, point: {x: number; y: number}) {
   contents.sendInputEvent({type: 'mouseUp', button: 'left', clickCount: 1, ...point})
 }
 
-async function clickButton(contents: WebContents, action: 'toggle-combat-mode' | 'attack-target' | 'toggle-pause' | 'save-checkpoint' | 'load-checkpoint') {
+async function clickButton(contents: WebContents, action: string, attribute?: {name: 'item-id' | 'option-id'; value: string}) {
+  const selector = `[data-action="${action}"]${attribute ? `[data-${attribute.name}=${JSON.stringify(attribute.value)}]` : ''}`
   let reason = 'unavailable'
   for (const deadline = Date.now() + 30_000; Date.now() < deadline; await delay(100)) {
     const button = await contents.executeJavaScript(`(() => {
       const error = document.querySelector('[role="alert"]')?.textContent;
       if (error) return {error};
-      const button = document.querySelector('[data-action="${action}"]');
+      const button = document.querySelector(${JSON.stringify(selector)});
       if (!button) return {reason: 'absent'};
       if (button.disabled) return {reason: 'disabled'};
       button.scrollIntoView({block:'nearest', inline:'nearest', behavior:'instant'});
@@ -202,7 +227,66 @@ async function clickButton(contents: WebContents, action: 'toggle-combat-mode' |
     }
     reason = button.reason
   }
-  throw new Error(`Desktop button unavailable: ${action} (${reason})`)
+  throw new Error(`Desktop button unavailable: ${selector} (${reason})`)
+}
+
+async function selectOption(contents: WebContents, selector: string, value: string) {
+  await waitFor(contents, state => state.ready && state.commandReady, 30_000)
+  let reason: unknown
+  for (const deadline = Date.now() + 30_000; Date.now() < deadline; await delay(150)) {
+    reason = await contents.executeJavaScript(`(() => {
+      const selected = document.querySelector(${JSON.stringify(selector)}), value = ${JSON.stringify(value)};
+      if (!selected?.options) return {reason: 'absent', targets: globalThis.AGate?._engine?.client?.authorityState?.conversationTargets?.map(row=>row.id)};
+      if (selected.disabled) return {reason: 'disabled'};
+      if (![...selected.options].some(row => row.value === value)) return {reason: 'missing option', options: [...selected.options].map(row=>row.value)};
+      if (selected.value !== value) {
+        selected.value = value;
+        selected.dispatchEvent(new Event('change', {bubbles: true}));
+      }
+      return null;
+    })()`)
+    if (!reason) return
+  }
+  throw new Error(`Desktop choice unavailable: ${selector} ${value} ${JSON.stringify(reason)}`)
+}
+
+function equipped(reading: State, item: string, drawn = false) {
+  return reading.equipment?.weapon === item && reading.equipment.owned && !reading.equipment.ground && reading.equipment.drawn === drawn
+}
+
+async function prepareCampaign(contents: WebContents, item: string, origin: State) {
+  assert.ok(origin.equipment?.ground && !origin.equipment.owned && !origin.equipment.weapon, 'Expected the original dagger on the ground')
+  await selectOption(contents, '#ground-target', item)
+  await clickButton(contents, 'pickup-ground-item')
+  const picked = await waitFor(contents, row => {
+    if (row.equipment?.groundStatus === 'rejected') throw new Error('Dagger pickup rejected: ' + JSON.stringify(row))
+    return !!row.equipment?.owned && !row.equipment.ground && row.commandReady
+  }, 45_000)
+  await clickButton(contents, 'equip-item', {name: 'item-id', value: item})
+  const armed = await waitFor(contents, row => {
+    if (row.equipment?.inventoryStatus === 'rejected') throw new Error('Dagger equip rejected: ' + JSON.stringify(row))
+    return equipped(row, item) && row.commandReady
+  }, 45_000)
+  console.info('Alpha route picked up and equipped the original dagger')
+
+  await selectOption(contents, '#conversation-target', opponent)
+  await clickButton(contents, 'begin-conversation')
+  const dialogue = async (node?: string) => waitFor(contents, row => {
+    if (row.dialogue?.status === 'rejected') throw new Error('Dialogue rejected: ' + JSON.stringify(row))
+    return row.commandReady && (node ? row.dialogue?.status === 'ready' && row.dialogue.nodeId === node : row.dialogue?.status === 'closed')
+  }, node === '1' ? 600_000 : 45_000)
+  const opening = await dialogue('1')
+  assert.equal(opening.dialogue?.speaker, 'William Radcliffe')
+  assert.deepEqual(opening.dialogue?.options, ['2', '3', '4'])
+  assert.ok(equipped(opening, item))
+  const nodes = [opening.dialogue!.nodeId]
+  for (const [reply, node] of [['2', '13'], ['14', '17'], ['18', '38'], ['39', undefined]] as const) {
+    await clickButton(contents, 'reply-conversation', {name: 'option-id', value: reply})
+    nodes.push((await dialogue(node)).dialogue!.nodeId)
+  }
+  console.info('Alpha route completed the original William Radcliffe dialogue')
+  return {item, pickup: picked.location, equipped: armed.equipment, speaker: opening.dialogue?.speaker,
+    conversationAt: opening.location, nodes: nodes.slice(0, -1), closed: true}
 }
 
 async function clickTravelTarget(contents: WebContents, id: string) {
@@ -236,14 +320,16 @@ async function clickTravelTarget(contents: WebContents, id: string) {
   await click(contents, point)
 }
 
-async function fight(contents: WebContents) {
+async function fight(contents: WebContents, recording: boolean) {
   await contents.executeJavaScript('globalThis.AGate._engine.client.refreshCombat()')
   const initial = await waitForCombat(contents, row => row.backend === 'source-native' && !!row.target && row.canReady, 60_000)
   await clickButton(contents, 'toggle-combat-mode')
   const ready = (row: CombatReading) => row.phase === 'idle' && row.status === 'ready' && row.target?.attackable && row.canAttack
   const before = await waitForCombat(contents, ready)
-  await contents.executeJavaScript(startFrames)
-  await request('start')
+  if (!recording) {
+    await contents.executeJavaScript(startFrames)
+    await request('start')
+  }
   const attacks = []
   const maxAttacks = process.env.ALPHA_BENCH_MELEE_SEED === undefined ? 6 : 1
   for (let attempt = 0; attempt < maxAttacks; attempt++) {
@@ -276,7 +362,12 @@ app.once('browser-window-created', (_event, window) => {
       const manifest = readFileSync(path.join(process.env.OPENARCANUM_DATA_PATH!, 'alpha-world-manifest.json'))
       if (meleeMode === '1') assert.deepEqual(origin.location, JSON.parse(manifest.toString()).melee.spawn)
       const measuredFight = meleeMode === '1' && restartPhase !== 'load'
-      const melee = measuredFight ? await fight(contents) : nativeRestart ? undefined : await contents.executeJavaScript(`(async () => {
+      const campaign = dagger && measuredFight ? await (async () => {
+        await contents.executeJavaScript(startFrames)
+        await request('start')
+        return prepareCampaign(contents, dagger, origin)
+      })() : undefined
+      const melee = measuredFight ? await fight(contents, !!campaign) : nativeRestart ? undefined : await contents.executeJavaScript(`(async () => {
         const client = globalThis.AGate._engine.client;
         const combat = await client.refreshCombat();
         return {supported: combat?.supported === true, targets: combat?.targets?.length ?? 0,
@@ -286,6 +377,7 @@ app.once('browser-window-created', (_event, window) => {
         await clickButton(contents, 'toggle-combat-mode')
         await waitForCombat(contents, row => row.phase === 'idle' && !row.canAttack)
       }
+      if (dagger && measuredFight) await waitFor(contents, row => equipped(row, dagger) && row.commandReady, 45_000)
 
       const assertOverlays = (reading: State, map: string) => {
         if (!nativeRestart) return
@@ -336,6 +428,7 @@ app.once('browser-window-created', (_event, window) => {
           return value.ready && value.map === map && value.checkpoint?.action === action && value.checkpoint.status === 'completed'
         }, 60_000)
         assertOverlays(reading, map)
+        if (dagger) assert.ok(equipped(reading, dagger), 'The paused checkpoint did not retain the stowed dagger in its weapon slot')
         if (nativeRestart) {
           await clickButton(contents, 'toggle-pause')
           await waitFor(contents, value => !value.paused, 30_000)
@@ -379,7 +472,8 @@ app.once('browser-window-created', (_event, window) => {
             return combat?.targets?.find(row=>row.id===${JSON.stringify(opponent)})?.vitals;
           })()`) : undefined
           if (nativeRestart) assert.ok(returnedVitals, 'The town encounter vanished after travel')
-          restart = {electronPid: process.pid, authorityPid: authority.pid, saved, resumed, returnedVitals}
+          const returnedEquipment = dagger && (await waitFor(contents, row => equipped(row, dagger), 45_000)).equipment
+          restart = {electronPid: process.pid, authorityPid: authority.pid, saved, resumed, returnedVitals, returnedEquipment}
         }
       }
       const renderer = await contents.executeJavaScript(`(() => {
@@ -390,7 +484,7 @@ app.once('browser-window-created', (_event, window) => {
       const {profile: cpu, ...samples} = await request('stop')
       writeFileSync(path.join(work, 'samples.json'), JSON.stringify({
         worldSha256: hash(manifest), electron: process.versions.electron, origin, routes, melee, renderer, authority: samples, errors,
-        ...(restart ? {restart} : {}),
+        ...(restart ? {restart} : {}), ...(campaign ? {campaign} : {}),
       }) + '\n')
       if (cpu) writeFileSync(path.join(work, 'authority.cpuprofile'), JSON.stringify(cpu))
       assert.equal(errors.length, 0, 'Renderer logged errors')

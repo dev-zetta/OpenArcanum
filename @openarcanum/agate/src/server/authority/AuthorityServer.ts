@@ -200,6 +200,7 @@ import {loadOriginalJumpPointContent,type OriginalJumpPointContent} from './Orig
 import {effectiveWading} from '../../shared/entity/EntityTerrain'
 import { captureOriginalGroundOwnership, mergeOriginalGroundInventorySources, mergeOriginalGroundUnlistedInventory } from './OriginalGroundOwnership'
 import AuthorityNativeItemPublication, { NativeItemAudienceLimitError, nativeItemTemplateDeclaration, type NativeItemTemplateDefinition, type NativeItemPublicationRecord } from './AuthorityNativeItemPublication'
+import {nativeItemEntityTemplateDocument} from '../../shared/entity/NativeItemPresentation'
 import AuthorityNativeContainerPublication, { NativeContainerAudienceLimitError, nativeContainerTemplateDeclaration, type NativeContainerTemplateDefinition, type NativeContainerPublicationRecord } from './AuthorityNativeContainerPublication'
 import AuthorityNativeBloodPublication, { NativeBloodAudienceLimitError, nativeBloodTemplateDeclaration, type NativeBloodTemplateDefinition, type NativeBloodPublicationRecord } from './AuthorityNativeBloodPublication'
 import AuthorityOriginalStockGeneration from './AuthorityOriginalStockGeneration'
@@ -1984,6 +1985,7 @@ export class AuthorityServer {
           review: () => matchesOriginalGeneratorDocument(entity, member.raw) && this.world.entityManager.entities.get(entity.id) === entity }
       }) : [], groundOwnership),
       equipmentItems: equipmentRules?.itemIds, isEquipped: id => this.equipment?.containsEquipped(id) === true,
+      reviewedGroundEquipment: [...daggerSources.keys()].filter(item => item.item.parent === null),
       ...(startup && starterMarker ? { reviewedCarriedArmor: [{ id: starterMarker.clothingId,
         source: starterMarker.clothingPrototypeId === 8069 ? startup.content.clothing : startup.content.fallbackClothing,
         review: entity => entity.sourcePath === starterMarker.clothingId && this.world.entityManager.entities.get(entity.id) === entity &&
@@ -2319,6 +2321,13 @@ export class AuthorityServer {
       if (source.type !== 'Gold' && !this.merchantInventoryHost.reviewNativeItem(this.ownership.items.get(source.sourceId)!.entity)) continue
       const declaration = nativeItemTemplateDeclaration(source.raw)
       this.nativeItemDefinitions.push(declaration); this.nativeFixedTemplateHashes.set(source.sourceId, declaration.templateHash)
+    }
+    for (const [entity, review] of daggerSources) {
+      if (entity.item.parent !== null) continue
+      review()
+      const declaration = nativeItemTemplateDeclaration(nativeItemEntityTemplateDocument(entity as unknown as Entity))
+      if (!this.nativeItemDefinitions.some(value => value.templateHash === declaration.templateHash)) this.nativeItemDefinitions.push(declaration)
+      this.nativeFixedTemplateHashes.set(entity.sourcePath, declaration.templateHash)
     }
     if (this.potionInventory) for (const source of this.potionContent!.items) {
       this.potionInventory.assertCurrent(source.id)
@@ -3983,8 +3992,10 @@ export class AuthorityServer {
     const field=(key:string):unknown=>{const d=Object.getOwnPropertyDescriptor(this,key);if(!d||!Object.hasOwn(d,'value'))throw Error('PC corpse services require own DATA');return d.value}
     if(field('sourceSpellWorld')!==world||!this.nativeItemDrops||!this.sourceGroundOrder||!this.objectLights||!this.liveReferences)throw Error('Actual complete PC corpse services required')
     if(runtime)assertAuthorityOriginalSourceAttackNativeMetadata(runtime.world,runtime.native)
-    else readAuthorityServerPcCombatOwners(this,world)
-    return Object.freeze({world,native:runtime?.native??null,player:this.player,map:this.map,manager:this.world.entityManager as unknown as Manager,scripts:this.scripts,resources:this.resources,lights:this.objectLights,pool:this.eyeCandyPool!,references:this.liveReferences,ground:this.sourceGroundOrder,drops:this.nativeItemDrops,ownership:this.ownership})
+    // Standalone corpse services are world-owned. The PC's physical map can
+    // change through the admitted native temple activation.
+    const map=runtime?this.map:readAuthorityServerPcCombatOwners(this,world).map
+    return Object.freeze({world,native:runtime?.native??null,player:this.player,map,manager:this.world.entityManager as unknown as Manager,scripts:this.scripts,resources:this.resources,lights:this.objectLights,pool:this.eyeCandyPool!,references:this.liveReferences,ground:this.sourceGroundOrder,drops:this.nativeItemDrops,ownership:this.ownership})
   }
   pcCorpseFactory(token:object):AuthorityPcCorpseServices {
     if(this.#pcCorpseConstructing!==token||this.#pcCorpse)throw Error('Actual PC corpse constructor token required')

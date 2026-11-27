@@ -2,7 +2,7 @@
 import type Entity from './Entity'
 /** Public rendering data only. Source Item/Gold/Food fields, attachments,
  * ownership, identification, health and inventory caches never enter this SDK. */
-export type NativeItemType = 'Food' | 'Generic' | 'Written' | 'Gold' | 'Ammo'
+export type NativeItemType = 'Food' | 'Generic' | 'Written' | 'Gold' | 'Ammo' | 'Weapon'
 type Scalar = string | number
 export interface NativeItemTemplateDocument {
   Base: { type: NativeItemType; prototype: number; flags: string[]; location: [number, number]; offset: [number, number];
@@ -12,7 +12,7 @@ export interface NativeItemTemplateDocument {
     light?: { flags?: string[]; color?: Scalar; radius?: number } }
 }
 
-const TYPES = new Set<NativeItemType>(['Food', 'Generic', 'Written', 'Gold', 'Ammo'])
+const TYPES = new Set<NativeItemType>(['Food', 'Generic', 'Written', 'Gold', 'Ammo', 'Weapon'])
 const BASE_REQUIRED = ['type', 'prototype', 'flags', 'location', 'offset'] as const
 const BASE_OPTIONAL = ['nameIndex', 'descIndex', 'material', 'soundEffect', 'category'] as const
 const CURRENT_FIELDS = ['type', 'name', 'category', 'subcat', 'number', 'display', 'stage', 'frame', 'rotation', 'variant',
@@ -71,7 +71,8 @@ function document(source: unknown, strict: boolean): NativeItemTemplateDocument 
   if (!record(source) || !record(source.Base) || !record(source.Visual) ||
     strict && (!keys(source, ['Base', 'Visual']) || !keys(source.Base, BASE_REQUIRED, BASE_OPTIONAL))) invalid('document fields')
   const base = source.Base
-  if (!TYPES.has(base.type as NativeItemType) || !int32(base.prototype) || base.prototype < 1) invalid('source identity')
+  if (!TYPES.has(base.type as NativeItemType) || !int32(base.prototype) || base.prototype < 1 ||
+    base.type === 'Weapon' && base.prototype !== 6049) invalid('source identity')
   const sourceFlags = flags(base.flags)
   if (strict && (sourceFlags.some(flag => MUTABLE_FLAGS.has(flag)) || !sourceFlags.includes('Dynamic') ||
     !Array.isArray(base.location) || base.location.length !== 2 || base.location.some(value => value !== 0) ||

@@ -232,7 +232,8 @@ export function stageNativeItems(input: NativeItemSnapshot, manager: Manager, ma
       }
       for (const [tile, types] of buckets) for (const [type, value] of types) write(tile, type, value)
       for (const [value, entries] of ownSectors) write(value, 'entities', entries)
-      const beforeCollections = writes.map(row => captureProjectionCollection(row.before?.value, ['Food', 'Generic', 'Written', 'Gold', 'Ammo'].includes(String(row.key))))
+      const itemBuckets = ['Food', 'Generic', 'Written', 'Gold', 'Ammo', 'Weapon']
+      const beforeCollections = writes.map(row => captureProjectionCollection(row.before?.value, itemBuckets.includes(String(row.key))))
         .filter((guard): guard is () => boolean => !!guard)
       let afterCollections: (() => boolean)[] = [], committed = false, sealed = false
       const spatialObjects = new Set<object>([...buckets.keys(), ...ownSectors.keys()]), entityWrites = writes.filter(row => !spatialObjects.has(row.object))
@@ -245,7 +246,7 @@ export function stageNativeItems(input: NativeItemSnapshot, manager: Manager, ma
         // Shared candidates now include the subsequent legacy item changes.
         afterCollections = [captureProjectionCollection(registry)!, captureProjectionCollection(allSectors)!, captureProjectionCollection(buckets)!, captureProjectionCollection(changed)!,
           ...[...buckets.values()].map(value => captureProjectionCollection(value)!), ...[...allSectors.values()].map(value => captureProjectionCollection(value)!),
-          ...writes.map(row => captureProjectionCollection(row.after.value, ['Food', 'Generic', 'Written', 'Gold', 'Ammo'].includes(String(row.key))))]
+          ...writes.map(row => captureProjectionCollection(row.after.value, itemBuckets.includes(String(row.key))))]
           .filter((guard): guard is () => boolean => !!guard)
         sealed = true
       }

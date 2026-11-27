@@ -129,7 +129,7 @@ interface ContentBinding extends OriginalPcMotionContentBindings {
   readonly getUpMotions?:readonly (readonly (readonly [number,number])[])[]
   readonly death?:Readonly<Record<OriginalPcDeathAnimation,DeathClip>>
   readonly attack?:Readonly<Record<OriginalPcAttackAnimation,AttackClip>>
-  readonly daggerAttack?:AttackClip
+  readonly daggerAttack:Readonly<Partial<Record<OriginalPcAttackAnimation,AttackClip>>>
   readonly vault?:VaultClip
 }
 const contents = new WeakMap<object,ContentBinding>()
@@ -212,17 +212,16 @@ export function readOriginalPcDeathDelta(content:OriginalPcMotionContent,aid:num
 }
 export function hasOriginalPcDaggerAttackArt(content:OriginalPcMotionContent):boolean {
   const binding=contents.get(content);check(binding,'foreign or disposed content')
-  return binding.daggerAttack!==undefined
+  return binding.daggerAttack[20]!==undefined
 }
-/** Default has separate high and low clips. The admitted dagger supplier
- * resolves both requested animations to one original Attack clip. */
+/** The loaded source table decides whether low strikes share the high clip. */
 function readPcAttackClip(content:OriginalPcMotionContent,aid:number):AttackClip {
   const binding=contents.get(content);check(binding,'foreign or disposed content')
   check(int(aid,0,0xffffffff),'unsigned PC attack AID required')
   const animation=(aid>>>6)&31,weapon=aid&15
   check((animation===20||animation===21)&&(weapon===1||weapon===2)&&
     ((aid&~0x7f800)>>>0)===(0x28000000|weapon|(animation<<6)),'captured PC attack body, weapon and palette required')
-  const clip=weapon===2?binding.daggerAttack:binding.attack?.[animation]
+  const clip=weapon===2?binding.daggerAttack[animation]:binding.attack?.[animation]
   check(clip&&((aid>>>14)&31)<clip.art.framesPerRotation,'PC attack animation or requested frame is unavailable')
   return clip
 }
@@ -294,10 +293,11 @@ export async function loadOriginalPcMotionContent(supplied: OriginalPcMotionCont
   }
   const binding=readerBinding(options.reader), rule=await readCapturedContentJson(binding.capture,binding.loader,'rules/OriginalPcMotion.json');live()
   exact(rule,['format','version','profile','actorId','prototypeSha256','missingArt','clips'])
-  check(rule.format==='openarcanum-original-pc-motion' && (rule.version===1 || rule.version===2 || rule.version===3 || rule.version===4 || rule.version===5 || rule.version===6 || rule.version===7 || rule.version===8 || rule.version===9) && rule.profile===profile && rule.actorId==='16086.json' &&
+  check(rule.format==='openarcanum-original-pc-motion' && int(rule.version,1,10) && rule.profile===profile && rule.actorId==='16086.json' &&
     rule.prototypeSha256===owner.envelope.prototype.sourceSha256,'explicit controlled native PRO motion declaration required')
   const version5Clips=['walk','run','combatStand','stunned','fallDown','decapitation','blownOut','severedLeg','unarmedStand']
-  exact(rule.clips,rule.version===9?[...version5Clips,'attack','attackLow','getUp','vault','daggerAttack']:rule.version===8?[...version5Clips,'attack','attackLow','getUp','vault']:rule.version===7?[...version5Clips,'attack','attackLow','getUp']:rule.version===6?[...version5Clips,'attack','attackLow']:rule.version===5?version5Clips:rule.version===4?['walk','run','combatStand','stunned','fallDown','decapitation','blownOut','severedLeg']:rule.version===3?['walk','run','combatStand','stunned']:rule.version===2?['walk','run','combatStand']:['walk','run'])
+  const version9Clips=[...version5Clips,'attack','attackLow','getUp','vault','daggerAttack']
+  exact(rule.clips,rule.version===10?[...version9Clips,'daggerAttackLow']:rule.version===9?version9Clips:rule.version===8?[...version5Clips,'attack','attackLow','getUp','vault']:rule.version===7?[...version5Clips,'attack','attackLow','getUp']:rule.version===6?[...version5Clips,'attack','attackLow']:rule.version===5?version5Clips:rule.version===4?['walk','run','combatStand','stunned','fallDown','decapitation','blownOut','severedLeg']:rule.version===3?['walk','run','combatStand','stunned']:rule.version===2?['walk','run','combatStand']:['walk','run'])
   const missing=file(rule.missingArt,true) as SourceRef
   check(missing.sourceEntry==='art/missing.dat','original missing.dat required')
   const missingBytes=await bytes(options.reader,missing,1024*1024);live()
@@ -343,7 +343,8 @@ export async function loadOriginalPcMotionContent(supplied: OriginalPcMotionCont
   const standMotions:(readonly (readonly [number,number])[])[]=[]
   let stunned:OriginalPcCombatStandArt|undefined,stunMotions:readonly (readonly (readonly[number,number])[])[]|undefined
   let getUp:OriginalPcCombatStandArt|undefined,getUpMotions:readonly (readonly (readonly[number,number])[])[]|undefined
-  let vault:VaultClip|undefined,daggerAttack:AttackClip|undefined
+  let vault:VaultClip|undefined
+  const daggerAttack:Partial<Record<OriginalPcAttackAnimation,AttackClip>>={}
   const death={} as Record<OriginalPcDeathAnimation,DeathClip>
   const attack={} as Record<OriginalPcAttackAnimation,AttackClip>
   type FrameClip = readonly [string,0|8|13|23|OriginalPcDeathAnimation|OriginalPcAttackAnimation,string,0|1|2]
@@ -353,14 +354,15 @@ export async function loadOriginalPcMotionContent(supplied: OriginalPcMotionCont
   ]
   const version5Stationary:readonly FrameClip[]=[...deathClips,['unarmedStand',0,'Stand',0]]
   const version6Stationary:readonly FrameClip[]=[...version5Stationary,['attack',20,'Attack',1],['attackLow',21,'AttackLow',1]]
-  const frameClips:readonly FrameClip[]=rule.version===9?[...version6Stationary,['getUp',8,'GetUp',0],['vault',13,'Vault',0],['daggerAttack',20,'Attack',2]]:rule.version===8?[...version6Stationary,['getUp',8,'GetUp',0],['vault',13,'Vault',0]]:rule.version===7?[...version6Stationary,['getUp',8,'GetUp',0]]:rule.version===6?version6Stationary:rule.version===5?version5Stationary:rule.version===4?deathClips:rule.version===3?[['combatStand',0,'Stand',1],['stunned',23,'Stunned',1]]:rule.version===2?[['combatStand',0,'Stand',1]]:[]
+  const version9Stationary:readonly FrameClip[]=[...version6Stationary,['getUp',8,'GetUp',0],['vault',13,'Vault',0],['daggerAttack',20,'Attack',2]]
+  const frameClips:readonly FrameClip[]=rule.version===10?[...version9Stationary,['daggerAttackLow',21,'AttackLow',2]]:rule.version===9?version9Stationary:rule.version===8?[...version6Stationary,['getUp',8,'GetUp',0],['vault',13,'Vault',0]]:rule.version===7?[...version6Stationary,['getUp',8,'GetUp',0]]:rule.version===6?version6Stationary:rule.version===5?version5Stationary:rule.version===4?deathClips:rule.version===3?[['combatStand',0,'Stand',1],['stunned',23,'Stunned',1]]:rule.version===2?[['combatStand',0,'Stand',1]]:[]
   for(const [clipKey,animation,animationName,weapon]of frameClips){
     const motions:(readonly (readonly[number,number])[])[]=[]
     const row=rule.clips[clipKey];exact(row,['source','meta','stages'])
     const source=file(row.source,true) as SourceRef,requested=((owner.currentAid&~((31<<6)|7))|weapon|(animation<<6))>>>0,
       resolved=resolveOriginalVisualArt(requested,{mes:new Map(),missingArt:missingBytes}),resource=`Critter/Human/Male/Underwear/None/${weapon===2?'Dagger':weapon===1?'Default':'Unarmed'}/${animationName}`
     check(resolved.resourcePath===resource&&source.sourceEntry.toLowerCase()===resolved.sourceEntry.toLowerCase()&&resolved.visual.animation===animationName,'source resolver PC stationary animation differs')
-    if(weapon===2){
+    if(weapon===2&&rule.version===9){
       const low=resolveOriginalVisualArt(((requested&~(31<<6))|(21<<6))>>>0,{mes:new Map(),missingArt:missingBytes})
       check(low.resourcePath===resource&&low.sourceEntry.toLowerCase()===source.sourceEntry.toLowerCase(),
         'PC dagger AttackLow must resolve to the same captured Attack ART')
@@ -399,7 +401,8 @@ export async function loadOriginalPcMotionContent(supplied: OriginalPcMotionCont
         const strike=Object.freeze({art:Object.freeze({...clip,animation}),motions:Object.freeze(motions)})
         if(weapon===2){
           check(motions.every(rotation=>rotation.every(([x,y])=>x===0&&y===0)),'PC dagger attack must remain in place')
-          daggerAttack=strike
+          daggerAttack[animation]=strike
+          if(rule.version===9)daggerAttack[21]=strike
         }else attack[animation]=strike
       }
       else death[animation]=Object.freeze({art:Object.freeze({...clip,animation}),motions:Object.freeze(motions)})
@@ -408,7 +411,7 @@ export async function loadOriginalPcMotionContent(supplied: OriginalPcMotionCont
   }
   readAuthorityOriginalPcMotionInputs(options.inputs);live()
   const content:OriginalPcMotionContent=Object.freeze({profile,identity:hash(JSON.stringify(evidence)),sourcePath:'16086.json',prototypeId:16086,dispose:disposeContent})
-  contents.set(content,{manager:options.manager,map:options.map,player:options.player,currentAid:options.currentAid,clips:Object.freeze(clips),movementActionFrames:Object.freeze(movementActionFrames),combatMotion,combatStand,unarmedStand,standMotions:Object.freeze(standMotions),stunned,stunMotions,getUp,getUpMotions,vault,death:rule.version>=4?Object.freeze(death):undefined,attack:rule.version>=6?Object.freeze(attack):undefined,daggerAttack})
+  contents.set(content,{manager:options.manager,map:options.map,player:options.player,currentAid:options.currentAid,clips:Object.freeze(clips),movementActionFrames:Object.freeze(movementActionFrames),combatMotion,combatStand,unarmedStand,standMotions:Object.freeze(standMotions),stunned,stunMotions,getUp,getUpMotions,vault,death:rule.version>=4?Object.freeze(death):undefined,attack:rule.version>=6?Object.freeze(attack):undefined,daggerAttack:Object.freeze(daggerAttack)})
   return content
 }
 

@@ -10,16 +10,18 @@ import path from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {parseArgs} from 'node:util'
 import {build} from 'esbuild'
+import {readAlphaCampaignCheckpoint} from './alpha-desktop-authority.mts'
 
 const {values} = parseArgs({options: {
   data: {type: 'string'}, out: {type: 'string'}, profile: {type: 'boolean'}, xvfb: {type: 'boolean'}, melee: {type: 'boolean'},
-  'melee-seed': {type: 'string'}, 'travel-restart': {type: 'boolean'},
+  'melee-seed': {type: 'string'}, 'travel-restart': {type: 'boolean'}, campaign: {type: 'boolean'},
 }})
 assert.equal(process.platform, 'linux', 'This benchmark verifies Linux process limits')
-assert.ok(values.data && values.out, 'Use --data <imported world> --out <new receipt.json> [--melee [--melee-seed <uint32>]] [--profile] [--xvfb] [--travel-restart]')
+assert.ok(values.data && values.out, 'Use --data <imported world> --out <new receipt.json> [--melee [--melee-seed <uint32>]] [--profile] [--xvfb] [--travel-restart [--campaign]]')
 const meleeSeed = values['melee-seed']
 const travelRestart = values['travel-restart']
 const nativeRestart = travelRestart && values.melee
+assert.ok(!values.campaign || nativeRestart, 'The campaign requires --melee --travel-restart')
 if (travelRestart) assert.ok(!values.profile, 'Travel restart uses two separate processes without CPU profiling')
 if (meleeSeed !== undefined) assert.ok(values.melee && /^\d{1,10}$/.test(meleeSeed) && Number(meleeSeed) <= 0xffffffff,
   'A melee seed requires the melee scenario and an unsigned 32-bit integer')
@@ -31,15 +33,18 @@ const work = await mkdtemp(path.join(tmpdir(), 'alpha-desktop-benchmark-'))
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 type CheckpointReading = {map: string; location: number[]; sound: number[]; checkpoint: {savedAt: string}}
 type Vitals = {life: string; health: number; maxHealth: number; fatigue: number; maxFatigue: number}
-type RestartPhase = {electronPid: number; authorityPid: number; saved?: CheckpointReading; resumed?: CheckpointReading; returnedVitals?: Vitals}
-type CheckpointResources = {action: string; clockMs: number; actor: {id: string}}
+type RestartPhase = {electronPid: number; authorityPid: number; saved?: CheckpointReading; resumed?: CheckpointReading; returnedVitals?: Vitals;
+  returnedEquipment?: {weapon: string; owned: boolean; ground: boolean; drawn: boolean}}
+type CheckpointResources = {action: string; clockMs: number; actor: {id: string}; campaign?: ReturnType<typeof readAlphaCampaignCheckpoint>}
 type Samples = {
   worldSha256: string; errors: string[]; electron: string
   authority: {ticks: {ms: number; sameSector: number; crossing: number; travel: number; melee: boolean}[]; placements: number[];
     checkpointResources: CheckpointResources[];
     overlap: number; seededAttacks: number; runtime: {argv: string[]; tickIntervalMs: number; dataSoftBytes: number; dataHardBytes: number}}
   origin: {location: number[]}; melee: {target?: string; after?: Vitals}; routes: unknown[]; restart?: RestartPhase
-  renderer: {frames: number[]; firstFrame: number; lastFrame: number; uses: {ackMs: number; path: number[][]}[]; attackAcknowledgements: number[]}
+  campaign?: {item: string; nodes: string[]; closed: boolean}
+  renderer: {frames: number[]; firstFrame: number; lastFrame: number; uses: {targetId: string; ackMs: number; path: number[][]}[];
+    attackPoses: {weapon: number; frame: number}[]; attackAcknowledgements: number[]}
 }
 
 function summarize(samples: number[]) {
@@ -75,8 +80,9 @@ try {
   const data = path.resolve(values.data)
   const manifest = await readFile(path.join(data, 'alpha-world-manifest.json'))
   const worldHash = hash(manifest)
-  const world = JSON.parse(manifest.toString()) as {melee?: {opponent: string; spawn: number[]}}
+  const world = JSON.parse(manifest.toString()) as {melee?: {opponent: string; spawn: number[]; dagger?: string}}
   assert.equal(!!world.melee, !!values.melee, 'Choose the world/ or melee-world/ directory for the requested scenario')
+  assert.equal(!!world.melee?.dagger, !!values.campaign, 'Choose the dagger-enabled import for --campaign')
   const bundle = {absWorkingDir: root, bundle: true, format: 'cjs' as const, platform: 'node' as const, target: 'node24',
     external: ['electron', 'workerpool'], loader: {'.glsl': 'text' as const}}
   await Promise.all([
@@ -96,7 +102,7 @@ try {
         tx.commit(); tx.flushEffects();
         if (tx.publicationErrors.length) throw new Error('Failed to publish benchmark RNG seed');
         return true;
-      }, ${JSON.stringify(nativeRestart ? world.melee?.opponent : undefined)});
+      }, ${JSON.stringify(nativeRestart ? world.melee?.opponent : undefined)}, ${!!values.campaign});
     `}, outfile: path.join(work, 'authority.cjs')}),
     build({...bundle, entryPoints: ['scripts/alpha-desktop-client.cts'], outfile: path.join(work, 'desktop.cjs')}),
   ])
@@ -112,6 +118,8 @@ try {
   delete env.OPENARCANUM_MODULE
   delete env.ALPHA_BENCH_MELEE_SEED
   delete env.ALPHA_BENCH_TRAVEL_RESTART
+  delete env.ALPHA_BENCH_DAGGER
+  if (world.melee?.dagger) env.ALPHA_BENCH_DAGGER = world.melee.dagger
   if (meleeSeed !== undefined) env.ALPHA_BENCH_MELEE_SEED = meleeSeed
   Object.assign(env, {
     OPENARCANUM_DATA_PATH: data, OPENARCANUM_ALPHA_SAVE_DIR: path.join(work, 'saves'),
@@ -126,7 +134,8 @@ try {
   async function runDesktop(phase?: 'save' | 'load'): Promise<Samples> {
     await new Promise<void>((resolve, reject) => {
       const child = spawn(electron, args, {cwd: root, env: phase ? {...env, ALPHA_BENCH_TRAVEL_RESTART: phase} : env,
-        stdio: 'inherit', signal: AbortSignal.timeout(nativeRestart ? 480_000 : values.melee ? 360_000 : phase ? 240_000 : 160_000)})
+        stdio: 'inherit', signal: AbortSignal.timeout(values.campaign && phase === 'save' ? 1_100_000 :
+          nativeRestart ? 480_000 : values.melee ? 360_000 : phase ? 240_000 : 160_000)})
       child.once('error', reject)
       child.once('close', (code, signal) => code === 0 ? resolve() : reject(new Error(`Electron benchmark exited (${signal ?? code})`)))
     })
@@ -157,8 +166,26 @@ try {
     if (nativeRestart) {
       assert.equal(samples.routes.length, 2, 'Finish both legs before closing the first process')
       assert.equal(next.routes.length, 1, 'Return to town after the fresh-process load')
-      const {resources} = JSON.parse(savedBytes.toString()) as {resources: {clockMs: number; actors: {id: string}[]}}
-      opponentAtCheckpoint = {clockMs: resources.clockMs, actor: resources.actors.find(row => row.id === world.melee?.opponent)}
+      const savedDocument = JSON.parse(savedBytes.toString()) as Parameters<typeof readAlphaCampaignCheckpoint>[0] &
+        {resources: {clockMs: number; actors: {id: string}[]}}
+      const {resources} = savedDocument
+      const campaignState = values.campaign ? readAlphaCampaignCheckpoint(savedDocument, world.melee!.opponent) : undefined
+      if (campaignState) {
+        assert.equal(campaignState.completedDialogue, 1)
+        assert.ok(campaignState.dialogueAttachment && (campaignState.dialogueAttachment.flags & 4) !== 0)
+        assert.equal(campaignState.equipment?.slots.find(slot => slot.slot === 'weapon')?.itemId, world.melee!.dagger)
+        for (const phase of [initial, loaded]) {
+          const equipment = phase.returnedEquipment
+          assert.ok(equipment?.owned && !equipment.ground && !equipment.drawn)
+          assert.equal(equipment.weapon, world.melee!.dagger)
+        }
+        assert.equal(samples.campaign?.item, world.melee!.dagger)
+        assert.deepEqual(samples.campaign?.nodes, ['1', '13', '17', '38'])
+        assert.equal(samples.campaign?.closed, true)
+        assert.ok(samples.renderer.attackPoses.some(pose => pose.weapon === 2 && pose.frame === 3), 'The dagger strike frame was not presented')
+      }
+      opponentAtCheckpoint = {clockMs: resources.clockMs, actor: resources.actors.find(row => row.id === world.melee?.opponent),
+        ...(campaignState ? {campaign: campaignState} : {})}
       assert.ok(opponentAtCheckpoint.actor, 'Checkpoint omitted the town encounter')
       assert.deepEqual(samples.authority.checkpointResources, [{action: 'save', ...opponentAtCheckpoint}])
       assert.deepEqual(next.authority.checkpointResources, [{action: 'load', ...opponentAtCheckpoint}])
@@ -185,7 +212,11 @@ try {
     assert.equal(samples.melee.target, world.melee?.opponent)
     assert.ok(authority.ticks.some(tick => tick.melee), 'No authoritative melee ticks were recorded')
     assert.ok(renderer.attackAcknowledgements.length > 0, 'No attack acknowledgement was recorded')
-    if (nativeRestart) assert.equal(renderer.uses.length, 3, 'Use both temple legs and the fresh-process exit')
+    if (nativeRestart) {
+      const town = 'Arcanum1-024-fixed', temple = 'Shrouded Hills-Panarii Temple Lev 1'
+      const transitions = renderer.uses.filter(row => row.targetId.startsWith(town + '/Sector/1315/1409/Scenery/') || row.targetId.startsWith(temple + '/'))
+      assert.equal(transitions.length, 3, 'Use both temple legs and the fresh-process exit')
+    }
   } else {
     assert.equal(authority.placements.length, 65)
     assert.equal(authority.ticks.reduce((sum, tick) => sum + tick.sameSector + tick.crossing, 0), 65)

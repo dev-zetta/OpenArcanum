@@ -8,6 +8,8 @@ import {originalDatPath} from '@openarcanum/original-formats/maps/OriginalDatDir
 import {parseOriginalObject, parseOriginalPrototype, type OriginalObject} from '@openarcanum/original-formats/maps/OriginalObject'
 import {resolveOriginalEntityFields} from '@openarcanum/original-formats/maps/OriginalEntityProjection'
 import {readOriginalNativeGroundCensus} from '@openarcanum/original-formats/maps/OriginalNativeGroundCensus'
+import {resolveOriginalVisualArt} from '@openarcanum/original-formats/art/OriginalVisualArt'
+import {ART_ATLAS_DIRECTIONS, buildArtAtlases} from '../@openarcanum/asset-converter/dist/src/art/ArtAtlas.cjs'
 import {prepareOriginalSocialCatalog, type OriginalSocialActorInput, type OriginalSocialRegistryEntry} from '../@openarcanum/asset-converter/dist/src/maps/OriginalSocialCatalog.cjs'
 import type {ScriptManifest} from '../@openarcanum/agate/src/shared/scripting/NodeScriptLoader'
 import {alphaGroundSourceKey, alphaRegions, alphaSourceProfile} from './alpha-source-profile.mts'
@@ -16,6 +18,8 @@ import {openAlphaStage} from './alpha-source-stage.mts'
 const town = alphaRegions.town.name
 const opponent = town + '/Sector/1315/1409/Npc/AB557CA0-158F-11D4-8F1D-00E02920220C.json'
 const spawn = [84163, 90219] as const
+const groundDagger = town + '/Sector/1315/1409/Weapon/2D8A5F6F-1C74-41E3-A7EB-14BFBD8A10D1.json'
+const daggerSpawn = [84209, 90231] as const
 const combatScripts = new Set(['arcanum:1329', 'arcanum:2816'])
 const rules = [
   'CharacterSkills', 'ItemSpellExecution', 'OriginalAreas', 'OriginalCalendar', 'OriginalCampaign', 'OriginalConversations',
@@ -44,8 +48,9 @@ async function read(root: string, name: string) {
   return bytes
 }
 
-async function assemble(baseDirectory: string, sourceDirectory: string, contentDirectory: string, output: string) {
+async function assemble(baseDirectory: string, sourceDirectory: string, contentDirectory: string, output: string, daggerDirectory?: string) {
   const base = await realpath(baseDirectory), content = await realpath(contentDirectory), stage = openAlphaStage(sourceDirectory)
+  const daggerContent = daggerDirectory && await realpath(daggerDirectory)
   const manifestBytes = await read(base, 'alpha-world-manifest.json')
   const manifest: WorldManifest = JSON.parse(manifestBytes.toString())
   assert.equal(manifest.format, 'openarcanum-alpha-world')
@@ -55,7 +60,7 @@ async function assemble(baseDirectory: string, sourceDirectory: string, contentD
   assert.ok(Array.isArray(manifest.files) && manifest.files.length <= 20000)
   const files = new Map<string, Pin & {bytes: number}>()
   output = path.join(await realpath(path.dirname(output)), path.basename(output))
-  for (const directory of [base, content, stage.root]) {
+  for (const directory of [base, content, stage.root, ...(daggerContent ? [daggerContent] : [])]) {
     assert.ok(output !== directory && !output.startsWith(directory + path.sep), 'Melee output must be outside the inputs')
   }
   await mkdir(output, {mode: 0o700})
@@ -151,13 +156,14 @@ async function assemble(baseDirectory: string, sourceDirectory: string, contentD
       row.socialModule.sha256 = socialHash
       await save(name, row)
     }
+    const start = daggerContent ? daggerSpawn : spawn
     const player = await data<{Base: {location: number[]}; Critter: {progressionSupported?: boolean}}>('16086.json')
-    player.Base.location = [...spawn]
+    player.Base.location = [...start]
     player.Critter.progressionSupported = true
     await save('16086.json', player)
     const townMapName = town + '/Map.json'
     const townMap = await data<{startLocation: number[]}>(townMapName)
-    await save(townMapName, {...townMap, startLocation: [...spawn]})
+    await save(townMapName, {...townMap, startLocation: [...start]})
     const itemExecutionName = 'rules/ItemSpellExecution.json'
     const execution = await data<{actorId: string; targetId: string; profile: string}>(itemExecutionName)
     assert.equal(execution.actorId, '16086.json')
@@ -199,7 +205,79 @@ async function assemble(baseDirectory: string, sourceDirectory: string, contentD
       await bindArtFallback(doc.actors[0]!.missingArt)
       await save(name, doc)
     }
-    const motionName = 'rules/OriginalPcMotion.json', motion = await data<{missingArt: ArtSource}>(motionName)
+    type MotionClip = {source: ArtSource; meta: Pin; stages: {stage: Pin; texture: Pin; palette?: number; rotation: number}[]}
+    type Motion = {version: number; prototypeSha256: string; missingArt: ArtSource; clips: Record<string, MotionClip>}
+    const motionName = 'rules/OriginalPcMotion.json', motion = await data<Motion>(motionName)
+    if (daggerContent) {
+      const fixed = await data<{Base: {prototype: number; location: number[]; flags: string[]}; Item: {parent: unknown}}>(groundDagger)
+      assert.equal(fixed.Base.prototype, 6049)
+      assert.deepEqual(fixed.Base.location, [84210, 90231])
+      assert.equal(fixed.Item.parent, null)
+      assert.ok(!fixed.Base.flags.includes('Inventory'))
+      const copyPin = async (pin: Pin) => {
+        const bytes = await read(daggerContent, pin.path)
+        assert.equal(hash(bytes), pin.sha256, 'Dagger supplier changed ' + pin.path)
+        if (files.has(originalDatPath(pin.path))) assert.equal(fingerprint(pin.path), pin.sha256)
+        else await write(pin.path, bytes)
+      }
+      const donorMotion = await data<Motion>(motionName, daggerContent)
+      assert.equal(donorMotion.version, 9)
+      assert.equal(donorMotion.prototypeSha256, motion.prototypeSha256)
+      for (const name of ['vault', 'daggerAttack']) {
+        const clip = donorMotion.clips[name]
+        assert.ok(clip)
+        for (const pin of [clip.source, clip.meta, ...clip.stages.flatMap(row => [row.stage, row.texture])]) await copyPin(pin)
+        motion.clips[name] = clip
+      }
+      // The staged installation resolves a distinct low strike even though
+      // the older donor used a missing-ART fallback to the high strike.
+      const missingArt = stage.read(motion.missingArt.sourceEntry)
+      const low = resolveOriginalVisualArt((0x28002000 | 21 << 6 | 2) >>> 0, {mes: new Map(), missingArt})
+      assert.equal(low.visual.weapon, 'Dagger')
+      assert.equal(low.visual.animation, 'AttackLow')
+      const art = stage.read(low.sourceEntry)
+      const atlas = buildArtAtlases(art, low.sourceEntry, low.resourcePath)
+      const prefix = 'Gfx/2D/' + atlas.resourcePath
+      const pin = async (name: string, bytes: Buffer) => ({path: name, sha256: await write(name, bytes)})
+      const stages: MotionClip['stages'] = []
+      for (const sheet of atlas.sheets) {
+        const base = prefix + '/' + sheet.paletteSlot + '/' + sheet.direction
+        stages.push({palette: sheet.paletteSlot, rotation: ART_ATLAS_DIRECTIONS.indexOf(sheet.direction),
+          stage: await pin(base + '/Stage.json', json(sheet.stage)), texture: await pin(base + '/Sprite.png', Buffer.from(sheet.png))})
+      }
+      motion.clips.daggerAttackLow = {
+        source: {...await pin('source/OriginalPcMotion/' + path.posix.basename(low.sourceEntry), art), sourceEntry: low.sourceEntry},
+        meta: await pin(prefix + '/Meta.json', json(atlas.meta)), stages,
+      }
+      motion.version = 10
+      const inventoryName = 'rules/OriginalPcDaggerInventory.json'
+      const inventoryArt = await data<{names: ArtSource; art: ArtSource}>(inventoryName, daggerContent)
+      for (const source of [inventoryArt.names, inventoryArt.art]) {
+        assert.ok(source.sourceEntry.toLowerCase().startsWith('art/item/'))
+        source.sha256 = await write(source.path, stage.read(source.sourceEntry), true)
+      }
+      await write(inventoryName, json(inventoryArt))
+      const effectsName = 'rules/OriginalWeaponEyeCandy.json'
+      const effects = await data<{source: Pin & {bytes: number}}>(effectsName, daggerContent)
+      assert.equal(effects.source.path, 'source/rules/WeaponEyeCandy.mes')
+      const effectBytes = stage.read('rules/weaponeyeCandy.mes')
+      effects.source.bytes = effectBytes.length
+      effects.source.sha256 = await write(effects.source.path, effectBytes, true)
+      await write(effectsName, json(effects))
+      const equipmentName = 'rules/Equipment.json'
+      const equipment = await data<{items: {id: string; weapon: {subtype: string}}[]}>(equipmentName, daggerContent)
+      assert.equal(equipment.items.length, 1)
+      assert.equal(equipment.items[0]!.weapon.subtype, 'Dagger')
+      equipment.items[0]!.id = groundDagger
+      await write(equipmentName, json(equipment))
+      // Native drops return whole items to a source-backed junk pile. The
+      // verified dagger profile shares that ownership and decay service.
+      const containersName = 'rules/OriginalContainerBirths.json'
+      const containers = await data<{prototype: {source: Pin; facts: Pin}; visualSources: {container: Pin; arts: {file: Pin}[]}}>(containersName, daggerContent)
+      for (const pin of [containers.prototype.source, containers.prototype.facts, containers.visualSources.container,
+        ...containers.visualSources.arts.map(art => art.file)]) await copyPin(pin)
+      await write(containersName, json(containers))
+    }
     await bindArtFallback(motion.missingArt)
     await save(motionName, motion)
     function checkOriginalInputs(value: unknown): void {
@@ -256,7 +334,8 @@ async function assemble(baseDirectory: string, sourceDirectory: string, contentD
       if (Object.keys(added).length) bindings.objects[name] = {...bindings.objects[name], ...added}
     }
     await save(bindingsName, bindings)
-    const attackManifest = {...manifest, baseWorldSha256: hash(manifestBytes), melee: {opponent, spawn},
+    const attackManifest = {...manifest, baseWorldSha256: hash(manifestBytes),
+      melee: {opponent, spawn: start, ...(daggerContent ? {dagger: groundDagger} : {})},
       files: [...files.values()].sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)}
     await writeFile(path.join(output, 'alpha-world-manifest.json'), json(attackManifest), {flag: 'wx', mode: 0o600})
     console.info(`Assembled ${files.size} verified alpha melee files in ${output}`)
@@ -266,6 +345,7 @@ async function assemble(baseDirectory: string, sourceDirectory: string, contentD
   }
 }
 
-const {values} = parseArgs({options: {base: {type: 'string'}, source: {type: 'string'}, content: {type: 'string'}, out: {type: 'string'}}})
-assert.ok(values.base && values.source && values.content && values.out, 'Use --base <alpha world> --source <alpha stage> --content <verified melee donor> --out <new world>')
-await assemble(values.base, values.source, values.content, path.resolve(values.out))
+const {values} = parseArgs({options: {base: {type: 'string'}, source: {type: 'string'}, content: {type: 'string'}, out: {type: 'string'},
+  'dagger-content': {type: 'string'}}})
+assert.ok(values.base && values.source && values.content && values.out, 'Use --base <alpha world> --source <alpha stage> --content <verified melee donor> --out <new world> [--dagger-content <verified dagger donor>]')
+await assemble(values.base, values.source, values.content, path.resolve(values.out), values['dagger-content'])

@@ -8,7 +8,7 @@ import {readNativeItemSnapshot, nativeItemObjectId, nativeItemMapId, type Native
 import type {NativeItemRoster} from './ClientNativeItems'
 import type {GroundItem} from './ClientTypes'
 
-export interface NativePickupTarget extends GroundItem {readonly kind: 'ground'; readonly type: 'Food' | 'Gold' | 'Generic' | 'Written'}
+export interface NativePickupTarget extends GroundItem {readonly kind: 'ground'; readonly type: 'Food' | 'Gold' | 'Generic' | 'Written' | 'Weapon'}
 const captureAllocation = Manager.prototype.captureEntityAllocation
 function fail(detail: string): never {throw new Error('Invalid authoritative native pickup target: ' + detail)}
 function data(value: unknown): Record<string, unknown> {
@@ -26,16 +26,17 @@ function dense(value: unknown, maximum: number): readonly unknown[] {
 /** Receipt shape only; this grants no interaction capability or placement. */
 export function readNativePickupReceipt(value: unknown): NativePickupTarget {
   const row = data(value), location = dense(row.location, 2)
-  if (!nativeItemObjectId(row.id) || row.kind !== 'ground' || !['Food', 'Gold', 'Generic', 'Written'].includes(row.type as string) ||
-    Object.hasOwn(row, 'profile') && row.profile !== 'original-item-transfer-v1' || row.profile !== undefined && !['Food', 'Generic', 'Written'].includes(row.type as string) ||
-    (row.type === 'Generic' || row.type === 'Written') && row.profile !== 'original-item-transfer-v1' || row.type === 'Gold' && row.prototypeId !== 9076 || typeof row.label !== 'string' || !row.label || row.label.length > 128 || /[\x00-\x08\x0b-\x1f\x7f]/.test(row.label) ||
+  if (!nativeItemObjectId(row.id) || row.kind !== 'ground' || !['Food', 'Gold', 'Generic', 'Written', 'Weapon'].includes(row.type as string) ||
+    Object.hasOwn(row, 'profile') && row.profile !== 'original-item-transfer-v1' || row.type === 'Gold' && (row.profile !== undefined || row.prototypeId !== 9076) ||
+    ['Generic', 'Written', 'Weapon'].includes(row.type as string) && row.profile !== 'original-item-transfer-v1' ||
+    row.type === 'Weapon' && row.prototypeId !== 6049 || typeof row.label !== 'string' || !row.label || row.label.length > 128 || /[\x00-\x08\x0b-\x1f\x7f]/.test(row.label) ||
     typeof row.prototypeId !== 'number' || !Number.isInteger(row.prototypeId) || row.prototypeId < 1 || row.prototypeId > 0x7fffffff || location.length !== 2 ||
-    !location.every(value => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0x7fffffff) || Object.hasOwn(row, 'mapId') && !nativeItemMapId(row.mapId)) return fail('Food/Gold/Generic/Written receipt fields')
+    !location.every(value => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0x7fffffff) || Object.hasOwn(row, 'mapId') && !nativeItemMapId(row.mapId)) return fail('unsupported pickup receipt fields')
   return Object.freeze({id: row.id, kind: 'ground', type: row.type as NativePickupTarget['type'], label: row.label, prototypeId: row.prototypeId,
     location: Object.freeze([...location]) as unknown as [number, number], ...(row.mapId === undefined ? {} : {mapId: row.mapId as string}), ...(row.profile === undefined ? {} : {profile: row.profile as 'original-item-transfer-v1'})})
 }
 /** Explicit authority-projected action metadata, separate from all renderer
- * rosters. A Food/Gold/Generic/Written type or a native template alone grants no pickup. */
+ * rosters. A native template alone grants no pickup. */
 export function readNativePickupTargets(value: unknown, input: NativeItemSnapshot, mapId: string, mapEpoch?: number): readonly NativePickupTarget[] | undefined {
   if (value === undefined) return undefined
   const snapshot = readNativeItemSnapshot(input), objects = new Map(snapshot.objects.map(row => [row.id, row])), templates = new Map(snapshot.templates.map(row => [row.templateHash, row]))
@@ -44,7 +45,7 @@ export function readNativePickupTargets(value: unknown, input: NativeItemSnapsho
     const target = readNativePickupReceipt(value), object = objects.get(target.id), template = object && templates.get(object.templateHash)
     if (ids.has(target.id) || !object || object.state !== 'ground' || object.mapId !== mapId || target.mapId !== undefined && target.mapId !== mapId || mapEpoch !== undefined && target.mapId !== mapId ||
       object.prototypeId !== target.prototypeId || !template || template.type !== target.type || template.prototypeId !== target.prototypeId ||
-      object.location[0] !== target.location[0] || object.location[1] !== target.location[1]) return fail('does not match the current public ground Food/Gold/Generic/Written projection')
+      object.location[0] !== target.location[0] || object.location[1] !== target.location[1]) return fail('does not match the current public ground item projection')
     ids.add(target.id); return target
   }))
 }
@@ -79,7 +80,7 @@ export default class ClientNativePickupTargets {
           actor.base.offset.x === offset[0] && actor.base.offset.y === offset[1] && nativeItemDocumentText(nativeItemEntityTemplateDocument(actor)) === templateText
         } catch {return false}
       }
-      if (!current()) fail('native allocation is not the declared live ground Food/Gold/Generic/Written')
+      if (!current()) fail('native allocation is not the declared live ground item')
       this.bindings.set(target.id, {target, entity, lease, current})
     }
   }
