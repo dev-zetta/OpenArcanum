@@ -538,6 +538,50 @@ test('native offset operation cannot smuggle LOCATION parent or other fact chang
  assert.throws(()=>spatial.prepareItems({nonce:{},operations:[{kind:'facts',actor,from,to}],unavailable:[]}),/metadata cannot move/);assert.deepEqual(order.snapshot(),before)
 })
 
+test('a detached facts batch reviews unrelated poses once in preparation and again at preflight and apply', async t => {
+  const f = await fixture({ownedRegistry: true}, ['Npc']); t.after(() => f.close())
+  const actor = f.player, neighbor = f.modern.find((entity: any) => entity !== actor)
+  const origin = point(neighbor), startAid = 0x28002000
+  let aid = startAid, neighborReads = 0, driftDuringRead = false
+  const {order, spatial} = service(f, {
+    sourceCurrentAid: (entity: any) => entity === actor ? aid : null,
+    sourceOffset: (entity: any) => {
+      if (entity === neighbor) neighborReads++
+      if (entity === actor && driftDuringRead) neighbor.base.location.x = origin[0] + 1
+      return null
+    },
+  })
+  const before = order.snapshot(), handle = f.references.handleFor(actor), row = order.read(handle)
+  const from = {map: f.map, location: row.pose.location, offset: row.facts.screenOffset, parent: null, facts: row.facts}
+  const first = {...from, facts: {...from.facts, currentArtId: startAid + 1}}
+  const last = {...from, facts: {...from.facts, currentArtId: startAid + 2}}
+  const prepare = () => spatial.prepare([
+    {kind: 'facts', actor, from, to: first},
+    {kind: 'facts', actor, from: first, to: last},
+  ])
+  driftDuringRead = true
+  try {assert.throws(prepare, /unjournaled physical movement/)}
+  finally {driftDuringRead = false; neighbor.base.location.set(...origin)}
+  neighborReads = 0
+  const pending = prepare()
+  try {
+    assert.equal(neighborReads, 1)
+    neighbor.base.location.x++
+    try {assert.throws(pending.preflightApply, /unjournaled physical movement/)}
+    finally {neighbor.base.location.set(...origin)}
+    pending.preflightApply()
+    aid = last.facts.currentArtId
+    neighbor.base.location.x++
+    try {assert.throws(pending.apply, /unjournaled physical movement/)}
+    finally {neighbor.base.location.set(...origin)}
+    pending.apply()
+    assert.equal(order.read(handle).facts.currentArtId, aid)
+    pending.preflightRollback()
+    pending.rollback()
+  } finally {aid = startAid; pending.discard()}
+  assert.deepEqual(order.snapshot(), before)
+})
+
 test('original Flat flag reinserts a loaded critter ahead of standing actors and preserves Find with exact undo',async t=>{
   const f=await fixture({},['Npc']);t.after(()=>f.close());const {order,spatial}=service(f),before=order.snapshot(),mask=(1<<15)|(1<<16),old=order.queryLoaded(tile(f),mask,0),actor=[...f.manager.entities.values()].find((e:any)=>e!==f.player&&e.base.type==='Npc')
   assert.ok(actor);const handle=f.references.handleFor(actor),at=order.read(handle),from={map:f.map,location:at.pose.location,offset:at.facts.screenOffset,parent:null,facts:at.facts},to={...from,facts:{...from.facts,baseFlags:from.facts.baseFlags|4}},find=order.queryFind({mapId:f.map.id,sector:[2,4]}).map(key)

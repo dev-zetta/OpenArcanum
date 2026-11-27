@@ -6,7 +6,7 @@ import Manager, {type StagedEntityRegistration} from '../../shared/entity/Manage
 import type {AuthorityEntity, AuthorityMap} from './AuthorityTypes'
 import AuthorityRuntimeReferences, {readAuthorityRuntimeReferenceCandidate,readAuthorityRuntimeReferenceCandidateSelectedMember,assertAuthorityRuntimeReferenceRegistrationCandidateScope,
   type AuthorityRuntimeReferenceCandidate, type AuthorityRuntimeReferenceCandidateRow} from './AuthorityRuntimeReferences'
-import AuthoritySourceGroundOrder, {type SourceGroundRow, type SourceGroundTile,type PreparedSourceGroundOrder} from './AuthoritySourceGroundOrder'
+import AuthoritySourceGroundOrder, {type SourceGroundFactsWrite, type SourceGroundRow, type SourceGroundTile, type PreparedSourceGroundOrder} from './AuthoritySourceGroundOrder'
 import {copyAuthoritySpatialMove, type AuthoritySpatialMove} from './AuthoritySpatialOperations'
 import {copyAuthorityItemSpatialOperation, type AuthorityItemSpatialOperation, type AuthorityItemSpatialPlan} from './AuthorityItemSpatialOperations'
 import type {OriginalGroundOrderObject} from './OriginalGroundObjectOrder'
@@ -162,6 +162,8 @@ export default class AuthoritySpatialJournal {
       return operation.kind === 'move' ? Object.freeze({kind: 'move' as const, movement: copyAuthoritySpatialMove(operation.movement)}) :
         copyAuthorityItemSpatialOperation(operation)
     }), {manager, maps, references, order} = this.options, token = {}, prefixes = new Map<AuthorityEntity, Prefix>(), admitted = new Set<AuthorityEntity>()
+    const factsBatch: SourceGroundFactsWrite[] | null =
+      !candidate && operations.length > 0 && operations.every(operation => operation.kind === 'facts') ? [] : null
     let members: Map<AuthorityEntity, AuthorityRuntimeReferenceCandidateRow> | undefined
     const tile = (map: AuthorityMap, location: Point): SourceGroundTile => {
       check(map && maps.get(map.id!) === map && map.entityManager === manager as unknown, 'operation map is outside this world')
@@ -171,7 +173,8 @@ export default class AuthoritySpatialJournal {
     }
     const loaded = (value: SourceGroundTile) => {order.assertCovered(value); return value}
     const facts = (row: Prefix, value: OriginalGroundOrderObject) => {
-      order.stage(token, {kind: 'facts', handle: row.handle, facts: value})
+      if (factsBatch) factsBatch.push({handle: row.handle, facts: value})
+      else order.stage(token, {kind: 'facts', handle: row.handle, facts: value})
       row.facts = value
     }
     const location = (row: Prefix, pose: SourceGroundTile) => {
@@ -343,7 +346,7 @@ export default class AuthoritySpatialJournal {
         row.parent = to.parent
       }
       for (const actor of admitted) check(prefixes.get(actor)!.find, 'admitted construction omitted its explicit Find attachment')
-      return order.prepare(token)
+      return factsBatch ? order.prepareFacts(factsBatch) : order.prepare(token)
     } catch (error) {order.discard(token); throw error}
   }
 }

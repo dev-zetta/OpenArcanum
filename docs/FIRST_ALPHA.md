@@ -1224,6 +1224,53 @@ npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --xvfb \
   --out local-data/test-results/alpha-melee-universe-names-recheck.json
 ```
 
+### Preparing facts-only melee animation writes
+
+On the baseline, the two slowest profiled melee ticks took 2,639 ms and
+2,109 ms. Animation boundary commits accounted for 2,352 ms and 1,503 ms
+of sampled time. Light's population review was the largest repeated check,
+and Ground scanned the full world twice while preparing facts-only strike
+updates.
+
+For a facts-only batch, Ground builds the detached candidate from the
+ordered writes, then runs one complete before-state audit. Preflight and
+apply each still check the live roster and physical state. Mixed journals
+retain the staged path. RuntimeReferences keeps the decoded current-ID
+identity on the private allocation row and uses the installed handle when
+the live cache returns that exact immutable handle. It still checks the
+pool slot, and aliases use the live target and Source lineage checks.
+
+| Sampled work within profiled melee ticks | Baseline | Updated |
+| --- | ---: | ---: |
+| Animation boundary commits | 8,436 ms | 7,478 ms |
+| Light population review | 2,033 ms | 2,055 ms |
+| Current-ID cache coverage across all owners | 454 ms | 387 ms |
+| Ground validation during strike preparation | 1,651 ms | 793 ms |
+
+| Unprofiled build | Run 1 p95 | Run 2 p95 | Run 3 p95 | Median p95 |
+| --- | ---: | ---: | ---: | ---: |
+| `1cfca71` | 3,431 ms | 2,651 ms | 2,781 ms | 2,781 ms |
+| Batched Ground and current-ID review | 2,394 ms | 2,669 ms | 2,410 ms | 2,410 ms |
+
+Median live melee p95 fell by 13.3%. Each run sampled 11 melee ticks, all
+above the 50 ms target. The six runs alternated builds using the same
+Shrouded Hills import in Electron 44.7.0 with Xvfb and SwiftShader, 512 MiB
+old-space, 8 MiB semi-space and an 8 GiB per-process data limit. Seed 92
+landed the first click for 4 HP and 3 fatigue and rendered attack frames
+0–8 in every run. The benchmark reported zero gameplay errors.
+
+The new regression injects unrelated actor movement during a callback in
+preparation and again before preflight and apply. It also verifies ordered
+fact updates and rollback. Thirteen focused regressions, the test and tooling
+type checks and the engine build passed. The receipts and CPU profiles are
+under `local-data/test-results/2026-11-27-alpha-melee-slowest/`.
+
+```sh
+npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --xvfb \
+  --data local-data/test-results/2026-11-26-alpha-melee/qualified/melee-world \
+  --out local-data/test-results/alpha-melee-slowest-recheck.json
+```
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback

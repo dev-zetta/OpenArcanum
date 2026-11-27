@@ -42,6 +42,7 @@ type AllocationRowReader = AuthorityRuntimeReferences['allocationRow']
 export interface SourceGroundTile {readonly mapId: string; readonly location: Point}
 export interface SourceGroundSector {readonly mapId: string; readonly sector: Point}
 interface LoadedMove {readonly handle: OriginalObjectHandle; readonly tile: SourceGroundTile; readonly facts: OriginalGroundOrderObject}
+export interface SourceGroundFactsWrite {readonly handle: OriginalObjectHandle; readonly facts: OriginalGroundOrderObject}
 export interface SourceGroundInsertion {
   readonly actor: AuthorityEntity
   /** Explicit modern acquisition order, after the certified source baseline.
@@ -1600,6 +1601,30 @@ export default class AuthoritySourceGroundOrder {
   prepare(token: object): PreparedSourceGroundOrder {
     try {
       const candidate = this.#candidate(token, true); this.#validate(candidate.before)
+      return this.#sealCandidate(token, candidate)
+    } catch (error) {
+      this.discard(token); throw error
+    }
+  }
+  /** Facts-only callers can stage a detached batch without consulting any
+   * physical providers. Review the entire before state once before sealing.
+   * Preflight and the after-state review still read the live population. */
+  prepareFacts(writes: readonly SourceGroundFactsWrite[]): PreparedSourceGroundOrder {
+    this.#live()
+    check(Array.isArray(writes) && !types.isProxy(writes) && writes.length > 0 && writes.length <= LIMIT &&
+      Reflect.ownKeys(writes).length === writes.length + 1, 'bounded dense facts batch required')
+    const token = {}, candidate = this.#openCandidate(token)
+    try {
+      const state = candidate.after
+      for (let index = 0; index < writes.length; index++) {
+        const property = Object.getOwnPropertyDescriptor(writes, String(index))
+        check(property && Object.hasOwn(property, 'value'), 'own facts write required')
+        const write = data(property.value, ['handle', 'facts']), entry = this.#known(state, write.handle)
+        check(entry.actor && entry.active, 'metadata-only or inactive links cannot receive execution writes')
+        this.#acceptFacts(state, entry, this.#detachedFacts(entry, write.facts), candidate)
+      }
+      candidate.factEvents = candidate.events = writes.length
+      this.#validate(candidate.before)
       return this.#sealCandidate(token, candidate)
     } catch (error) {
       this.discard(token); throw error

@@ -376,7 +376,12 @@ interface Binding {
   lease: EntityAllocationLease | null
   readonly structure: AuthorityFixedAllocationStructure | null
 }
-interface Entry {readonly row: AuthorityRuntimeReferenceRow; readonly binding: Binding | null; current: AuthorityRuntimeCurrentObjectState}
+interface Entry {
+  readonly row: AuthorityRuntimeReferenceRow
+  readonly binding: Binding | null
+  current: AuthorityRuntimeCurrentObjectState
+  cacheIdentity?: CacheIdentity
+}
 interface CacheIdentity {readonly raw: string; readonly key: string | null; readonly prototype: boolean}
 type AllocationRowReader = (handle: OriginalObjectHandle) => AuthorityRuntimeReferenceCandidateRow | null
 interface GroundPopulationReview {readonly state: State; readonly epoch: number; readonly reviewed: Set<Entry>}
@@ -696,7 +701,6 @@ export default class AuthorityRuntimeReferences {
   #poolNext = new WeakMap<OriginalObjectPool,number>()
   #allocationTokens = new WeakMap<State, object>()
   readonly #installedHandleKeys = new WeakMap<OriginalObjectHandle, string>()
-  readonly #cacheIdentities = new WeakMap<AuthorityRuntimeCurrentObjectState, CacheIdentity>()
   #routeNativePrefix:RouteNativePrefixSelection|null=null
   #allocationRowProjections = new WeakMap<Entry, {readonly row: AuthorityRuntimeReferenceRow; readonly current: AuthorityRuntimeCurrentObjectState; readonly value: AuthorityRuntimeReferenceCandidateRow}>()
   #populationReviews = new WeakMap<AuthorityRuntimeReferencePopulationReview,PopulationReview>()
@@ -1513,7 +1517,7 @@ export default class AuthorityRuntimeReferences {
     check(entries.size<=LIMIT && positive(nextIncarnation), 'registry bound exceeded')
     const poolState=pool.snapshot()
     check(poolState.headers.every(header=>(header>>>8)<poolState.nextGeneration),'modern reference generation domain exhausted')
-    entries=new Map([...entries].map(([key,entry])=>[key,{...entry}]))
+    entries=new Map([...entries].map(([key,entry])=>[key,{...entry,cacheIdentity:undefined}]))
     const handles=new Map<string,Entry>(), actors=new Map<Entity,Entry>(), cache=new OriginalPermanentIdCache({isValidHandle:h=>this.#valid(state,h,true)})
     const state: State={pool,entries,handles,actors,cache,cacheEntries:new Map(),cacheOrdered:null,cacheInsertions:Object.freeze([...cacheInsertions]),registry,universe,snapshot:Object.freeze({format:'openarcanum-authority-runtime-references',version:2,
       profile:PROFILE,codec:CODEC,identity:this.identity,namespace:world,nextIncarnation,pool:poolState})}
@@ -1553,23 +1557,33 @@ export default class AuthorityRuntimeReferences {
     return x.kind==='prototype'&&y.kind==='prototype'&&x.prototypeId===y.prototypeId&&x.sourceSha256===y.sourceSha256
   }
   #assertCacheCoverage(state:State, reuseIdentities = false):void {
-    // Identity parsing is pure. Cache targets and pool generations stay live.
-    const identities = reuseIdentities ? this.#cacheIdentities : undefined
+    // The handle index is built from these same private rows and is never
+    // edited. An exact issued handle needs no second index lookup. Aliases
+    // and replaced readers still go through the live target lookup.
+    const canUseExactHandle = () => revisionMethodIs(state.handles, 'get', joinedMapGet) &&
+      revisionMethodIs(state.pool, 'isValidHandle', populationPoolValid) &&
+      revisionMethodIs(state.cacheEntries, 'get', joinedMapGet)
+    let direct = reuseIdentities && canUseExactHandle()
     for(const entry of state.entries.values())if(entry.row.active){
-      const current = entry.current, raw = current.currentObjectId
-      let identity = identities?.get(current)
+      const raw = entry.current.currentObjectId
+      let identity = reuseIdentities ? entry.cacheIdentity : undefined
       if (!identity || identity.raw !== raw) {
         const bytes = Buffer.from(raw, 'hex'), {kind} = decodeOriginalObjectId(bytes)
         identity = {raw, key: kind === 'guid' || kind === 'position' || kind === 'prototype' ? cacheKeyFromBytes(bytes) : null,
           prototype: kind === 'prototype'}
-        identities?.set(current, identity)
+        if (reuseIdentities) entry.cacheIdentity = identity
       }
       if (identity.key === null) continue
-      const cacheEntry = state.cacheEntries.get(identity.key), cached = cacheEntry?.handle,
-        target = cacheEntry && state.handles.get(cacheEntry.immutableHandleKey ?? handleKey(cacheEntry.handle)), expected = entry.row.handle
+      const cacheEntry = state.cacheEntries.get(identity.key), cached = cacheEntry?.handle, expected = entry.row.handle
+      if (direct && cacheEntry?.immutableHandleKey !== undefined && cached === expected) {
+        check(state.pool.isValidHandle(cached), 'active current ID is missing its exact cache mapping')
+        continue
+      }
+      const target = cacheEntry && state.handles.get(cacheEntry.immutableHandleKey ?? handleKey(cacheEntry.handle))
       check(cached&&target&&target.row.active&&state.pool.isValidHandle(cached)&&
         (cached.low===expected.low&&cached.high===expected.high||identity.prototype&&this.#samePrototype(entry,target)),
         'active current ID is missing its exact cache mapping')
+      if (direct) direct = canUseExactHandle()
     }
   }
   #cacheSet(state:State,rawObjectId:string,h:OriginalObjectHandle):void {
