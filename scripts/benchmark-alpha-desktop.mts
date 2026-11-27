@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import {spawn, spawnSync, type ChildProcess} from 'node:child_process'
 import {createHash, randomBytes} from 'node:crypto'
-import {existsSync} from 'node:fs'
+import {constants, existsSync} from 'node:fs'
 import {copyFile, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
 import {tmpdir} from 'node:os'
@@ -22,7 +22,6 @@ const meleeSeed = values['melee-seed']
 const travelRestart = values['travel-restart']
 const nativeRestart = travelRestart && values.melee
 assert.ok(!values.campaign || nativeRestart, 'The campaign requires --melee --travel-restart')
-if (travelRestart) assert.ok(!values.profile, 'Travel restart uses two separate processes without CPU profiling')
 if (meleeSeed !== undefined) assert.ok(values.melee && /^\d{1,10}$/.test(meleeSeed) && Number(meleeSeed) <= 0xffffffff,
   'A melee seed requires the melee scenario and an unsigned 32-bit integer')
 const root = path.resolve(import.meta.dirname, '..')
@@ -38,7 +37,8 @@ type RestartPhase = {electronPid: number; authorityPid: number; saved?: Checkpoi
 type CheckpointResources = {action: string; clockMs: number; actor: {id: string}; campaign?: ReturnType<typeof readAlphaCampaignCheckpoint>}
 type Samples = {
   worldSha256: string; errors: string[]; electron: string
-  authority: {ticks: {ms: number; sameSector: number; crossing: number; travel: number; melee: boolean}[]; placements: number[];
+  authority: {ticks: {ms: number; map: string; nativeMovement: boolean; sameSector: number; crossing: number; travel: number; melee: boolean}[]; placements: number[];
+    profileParts: string[];
     checkpointResources: CheckpointResources[];
     overlap: number; seededAttacks: number; runtime: {argv: string[]; tickIntervalMs: number; dataSoftBytes: number; dataHardBytes: number}}
   origin: {location: number[]}; melee: {target?: string; after?: Vitals}; routes: unknown[]; restart?: RestartPhase
@@ -204,6 +204,7 @@ try {
     samples.renderer.uses.push(...next.renderer.uses)
     samples.authority.ticks.push(...next.authority.ticks)
     samples.authority.placements.push(...next.authority.placements)
+    samples.authority.profileParts.push(...next.authority.profileParts)
     samples.authority.overlap += next.authority.overlap
   }
   const {authority, renderer} = samples
@@ -235,13 +236,21 @@ try {
   const crossings = authority.ticks.filter(tick => tick.crossing && !tick.travel).map(tick => tick.ms)
   const travel = authority.ticks.filter(tick => tick.travel).map(tick => tick.ms)
   const melee = authority.ticks.filter(tick => tick.melee).map(tick => tick.ms)
+  const nativeMovement = authority.ticks.filter(tick => tick.nativeMovement).map(tick => tick.ms)
+  const profilePrefix = path.basename(output).replace(/\.json$/, '')
+  const profiles = authority.profileParts.map(part => {
+    assert.match(part, /^(save|load)-\d+\.cpuprofile$/)
+    return {part, filename: `${profilePrefix}.${part}`}
+  })
   const report = {...samples, profile: !!values.profile, ...(restart ? {restart} : {}), ...(meleeSeed === undefined ? {} : {meleeSeed: Number(meleeSeed)}),
+    ...(profiles.length ? {profiles} : {}),
     display: display ? (softwareWebGL.length ? 'Xvfb 1280x900x24 with SwiftShader WebGL' : 'Xvfb 1280x900x24') : 'desktop session',
     authoritySha256: hash(await readFile(path.join(work, 'authority.cjs'))),
     desktopSha256: hash(await readFile(path.join(root, 'dist-electron/main.cjs'))),
     uiSha256: hash(await readFile(path.join(root, 'dist/index.html'))),
     measurements: {
       ticks: summarize(authority.ticks.map(tick => tick.ms)), activeTicks: summarize(movement),
+      nativeMovementTicks: summarize(nativeMovement),
       sameSectorTicks: summarize(sameSector), crossingTicks: summarize(crossings), travelTicks: summarize(travel),
       activeTicksOver50ms: movement.filter(value => value > 50).length, placements: summarize(authority.placements),
       meleeTicks: summarize(melee), meleeTicksOver50ms: melee.filter(value => value > 50).length,
@@ -249,8 +258,10 @@ try {
       acknowledgement: summarize(renderer.uses.map(use => use.ackMs)), rendererFrameIntervals: summarize(renderer.frames),
     },
   }
+  for (const {part, filename} of profiles)
+    await copyFile(path.join(work, part), path.join(path.dirname(output), filename), constants.COPYFILE_EXCL)
+  if (values.profile && !travelRestart) await copyFile(path.join(work, 'authority.cpuprofile'), profileOutput, constants.COPYFILE_EXCL)
   await writeFile(output, JSON.stringify(report, null, 2) + '\n', {flag: 'wx', mode: 0o600})
-  if (values.profile) await copyFile(path.join(work, 'authority.cpuprofile'), profileOutput)
   console.info(report.measurements)
 } finally {
   display?.kill()

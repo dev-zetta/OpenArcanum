@@ -1446,6 +1446,37 @@ and the integrated original-game comparison remain open. Local verification
 is under `local-data/test-results/2026-11-27-alpha-dialogue-equipment/`.
 [Reproduction command](ALPHA_SOURCE_IMPORT.md#run-the-dialogue-dagger-and-temple-route)
 
+### Full-route authority tick profile
+
+With CPU sampling enabled, the 15 slowest ticks took 5,383 to 8,060 ms.
+Native Walk commits accounted for about 77,671 ms of sampled time across
+those ticks, including 30,959 ms in Light population reviews. References
+spent about 3,166 ms in separate allocation population audits. Across the
+three travel completion ticks, native Walk commits accounted for 7,871 ms
+and pending Use accounted for 5,658 ms. The profile covers both desktop
+launches and records every sampled tick's starting map and profile window.
+
+The experiment shared Ground's after-state audit with the reference
+population review for single loaded moves, including native offset-only
+frames. The regression observed fewer live map lookups and verified that the
+shared audit caught an unrelated actor's offset change after preflight.
+
+| Unprofiled full route | Ticks | Overall p95 | Native Walk p95 | Same-sector crossing p95 | Melee p95 | Travel p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original Ground audit | 310 | 3,731 ms | 3,973 ms | 3,723 ms | 2,387 ms | 4,826 ms |
+| Shared Ground audit experiment | 322 | 4,927 ms | 5,694 ms | 4,728 ms | 3,240 ms | 6,180 ms |
+
+Each build had one unprofiled run with the same instrumentation, world
+manifest, Electron 44.7.0 binary, desktop bundle and 512 MiB old-space,
+8 MiB semi-space and 8 GiB per-process data limits. Both passed dagger
+equipment, dialogue, the seeded strike, temple travel and fresh-process
+reload with zero renderer errors. The experiment's higher p95 leaves
+the original Ground path in use. The 50 ms gate remains open.
+
+The profiling receipt, live comparison and experimental patch are under
+`local-data/test-results/2026-11-27-alpha-route-performance/`.
+[Reproduction command](ALPHA_SOURCE_IMPORT.md#run-the-dialogue-dagger-and-temple-route)
+
 ### Remaining release gates
 
 The current Electron renderer still runs with Node integration enabled and

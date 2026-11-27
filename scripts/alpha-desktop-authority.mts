@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {Session} from 'node:inspector/promises'
 import {getHeapStatistics} from 'node:v8'
-import {readFileSync} from 'node:fs'
+import {readFileSync, writeFileSync} from 'node:fs'
+import path from 'node:path'
 
 type CampaignState = {
   scripts: {engine: {shared: {flags: Record<string, number>}; attachments: Record<string, {flags: number}>}}
@@ -18,13 +19,20 @@ export function readAlphaCampaignCheckpoint(state: CampaignState, actor: string)
   }
 }
 
-type Tick = {ms: number; sameSector: number; crossing: number; travel: number; melee: boolean; profileOffsetMs?: number}
+type Tick = {
+  ms: number; map: string; nativeMovement: boolean
+  sameSector: number; crossing: number; travel: number; melee: boolean
+  profileOffsetMs?: number; profilePart?: string
+}
 type Position = {sectorX: number; sectorY: number}
+type Tile = readonly [number, number]
 type MeasuredAuthority = {
   mapId: string
+  movement?: {native?: boolean} | null
   options: {tickMs: number}
   advanceSimulationAsync(now: number): Promise<void>
   applyPlayerStep(from: Position, to: Position): void
+  nativePcArrival(movement: unknown, from: Tile, to: Tile): void
   completePendingUse(...args: unknown[]): unknown
   checkpoint(command: {type: string}): Promise<{ok: boolean; code?: string}>
   checkpointFailure: readonly string[]
@@ -36,12 +44,35 @@ type MeasuredAuthority = {
 }
 const ticks: Tick[] = []
 const placements: number[] = []
+const profileParts: string[] = []
+const phase = process.env.ALPHA_BENCH_TRAVEL_RESTART
+const profileFolder = phase === 'save' || phase === 'load' ? process.env.ALPHA_BENCH_WORK : undefined
 let recording = false
 let overlap = 0
 let active: Tick | undefined
 let profiler: Session | undefined
 let profileStartMs: number | undefined
 let tickIntervalMs: number | undefined
+let stoppingProfile: Promise<void> | undefined
+
+async function startProfilePart() {
+  const beforeStart = performance.now()
+  await profiler!.post('Profiler.start')
+  profileStartMs = (beforeStart + performance.now()) / 2
+}
+
+function stopProfilePart() {
+  if (stoppingProfile) return stoppingProfile
+  stoppingProfile = (async () => {
+    const {profile} = await profiler!.post('Profiler.stop')
+    const filename = `${phase}-${profileParts.length}.cpuprofile`
+    writeFileSync(path.join(profileFolder!, filename), JSON.stringify(profile), {flag: 'wx', mode: 0o600})
+    profileParts.push(filename)
+    profileStartMs = undefined
+    if (recording) await startProfilePart()
+  })().finally(() => {stoppingProfile = undefined})
+  return stoppingProfile
+}
 
 export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}, attackPending?: (authority: unknown) => boolean,
   seedWindup?: (authority: unknown) => boolean, checkpointActorId?: string, campaign?: boolean) {
@@ -58,9 +89,12 @@ export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}, at
     const melee = attackPending?.(this) ?? false
     if (!melee) windupSeeded = false
     else if (!windupSeeded && seedWindup?.(this)) {windupSeeded = true; seededAttacks++}
-    const tick: Tick = active = {ms: 0, sameSector: 0, crossing: 0, travel: 0, melee}
+    const tick: Tick = active = {ms: 0, map: this.mapId, nativeMovement: this.movement?.native === true, sameSector: 0, crossing: 0, travel: 0, melee}
     const started = performance.now()
-    if (profileStartMs !== undefined) tick.profileOffsetMs = started - profileStartMs
+    if (profileStartMs !== undefined) {
+      tick.profileOffsetMs = started - profileStartMs
+      if (profileFolder) tick.profilePart = `${phase}-${profileParts.length}.cpuprofile`
+    }
     try { await advance.call(this, now) }
     finally {
       tick.ms = performance.now() - started
@@ -70,8 +104,22 @@ export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}, at
         if (!pending) windupSeeded = false
       }
       if (ticks.length < 10_000) ticks.push(tick)
-      active = undefined
+      try {
+        // Bound V8 profile size and serialize it in the authority. The desktop
+        // IPC only carries filenames and tick windows for long replays.
+        if (profileFolder && recording && profileStartMs !== undefined && performance.now() - profileStartMs >= 45_000)
+          await stopProfilePart()
+      } finally {active = undefined}
     }
+  }
+
+  const nativeArrival = prototype.nativePcArrival
+  prototype.nativePcArrival = function(movement, from, to) {
+    nativeArrival.call(this, movement, from, to)
+    if (!active) return
+    const sameSector = Math.floor(from[0] / 64) === Math.floor(to[0] / 64) && Math.floor(from[1] / 64) === Math.floor(to[1] / 64)
+    if (sameSector) active.sameSector++
+    else active.crossing++
   }
 
   const place = prototype.applyPlayerStep
@@ -118,19 +166,21 @@ export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}, at
           profiler.connect()
           await profiler.post('Profiler.enable')
           await profiler.post('Profiler.setSamplingInterval', {interval: 1000})
-          const beforeStart = performance.now()
-          await profiler.post('Profiler.start')
-          profileStartMs = (beforeStart + performance.now()) / 2
+          await startProfilePart()
         }
         recording = true
         process.send?.({type: 'alpha-bench-started'})
       } else if (message.type === 'alpha-bench-stop') {
         recording = false
-        const profile = profiler ? (await profiler.post('Profiler.stop')).profile : undefined
+        let profile
+        if (profiler && profileFolder) {
+          await stoppingProfile
+          if (profileStartMs !== undefined) await stopProfilePart()
+        } else if (profiler) profile = (await profiler.post('Profiler.stop')).profile
         profiler?.disconnect()
         const limits = readFileSync('/proc/self/limits', 'utf8')
         const data = /^Max data size\s+(\d+)\s+(\d+)\s+bytes/m.exec(limits)
-        process.send?.({type: 'alpha-bench-samples', ticks, placements, overlap, seededAttacks, profile, checkpointResources, runtime: {
+        process.send?.({type: 'alpha-bench-samples', ticks, placements, overlap, seededAttacks, profile, profileParts, checkpointResources, runtime: {
           node: process.version, tickIntervalMs, dataSoftBytes: Number(data?.[1]), dataHardBytes: Number(data?.[2]),
           argv: process.execArgv, heapLimitBytes: getHeapStatistics().heap_size_limit,
         }})

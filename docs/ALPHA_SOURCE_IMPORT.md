@@ -155,6 +155,12 @@ then return to Shrouded Hills. The replay checks the original dialogue flag
 and attachment state, the weapon slot, the encounter damage and the map
 and overlay state across the restart.
 
+Add `--profile` and choose a separate output JSON to capture authority CPU
+profiles for both launches. The benchmark writes a series of `save` and
+`load` CPU profiles near the receipt. Each timed tick records its profile
+part and start offset in milliseconds. Run the command again without this
+flag for live p95.
+
 ## Stage the original game manually
 
 From the project root, pass the original installation and a new output directory.
