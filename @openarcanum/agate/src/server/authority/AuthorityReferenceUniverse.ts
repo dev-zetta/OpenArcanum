@@ -1220,9 +1220,8 @@ export function assertAuthorityReferenceUniversePopulationTail(value: AuthorityR
   check(populationMapNext.call(iterator).done && scope(value)===binding && initial(binding.initial)===seed && manager.entities===registry,
     'population registry or lifetime changed during review')
 }
-/** Only an installed, sealed roster can join a Ground scan. Draft and
- * registration owners still require the full population reader. */
-export function hasCommittedGroundReferenceRoster(value: AuthorityReferenceUniverse, manager: Manager,
+/** Draft and registration owners still require the full population reader. */
+export function hasCommittedAuthorityReferenceRoster(value: AuthorityReferenceUniverse, manager: Manager,
   registry: ReadonlyMap<string, Entity>, maps: ReadonlyMap<string, AuthorityMap>, sourceRows: OriginalRuntimeInitialRows | undefined): boolean {
   const binding = supplierApply(initialCaptureWeakGet, universes, [value]) as UniverseBinding | undefined
   const seed = binding && supplierApply(initialCaptureWeakGet, initials, [binding.initial]) as InitialBinding | undefined
@@ -1231,6 +1230,37 @@ export function hasCommittedGroundReferenceRoster(value: AuthorityReferenceUnive
     !binding.registration && !binding.nativeRegistration && !binding.draft && !binding.itemCandidate &&
     !binding.ownershipUniverse && !binding.goldOwnershipUniverse && !binding.npcOwnershipUniverse &&
     !binding.projectileRestore && !binding.bloodRestore && supplierApply(initialCaptureSize, binding.rows, []) === registry.size
+}
+
+export interface RetainedAuthorityReferenceMember {
+  readonly entity: WeakRef<Entity>
+  readonly key: string
+  readonly active: boolean
+  readonly kind: Lineage['kind']
+  readonly lineageKey: string
+  readonly sourceRowKey: string | undefined
+}
+
+/** Reuse an admitted roster's ordering and scalar joins for this phase. The
+ * original live allocation and lineage check still runs for every row. */
+export function reviewRetainedAuthorityReferenceRoster(value: AuthorityReferenceUniverse, manager: Manager,
+  registry: ReadonlyMap<string, Entity>, maps: ReadonlyMap<string, AuthorityMap>, sourceRows: OriginalRuntimeInitialRows | undefined,
+  expected: readonly RetainedAuthorityReferenceMember[]): boolean {
+  if (nativeUniverseRead || nativeInitialMemberInvocation || !nativeReadFreezePlumbing() || !nativeReadIteratorPlumbing() ||
+      memberMetadataLookup(supplierArrayPrototype, 'push') !== nativeReadPush ||
+      !hasCommittedAuthorityReferenceRoster(value, manager, registry, maps, sourceRows)) return false
+  const binding = scope(value), currentMaps = reviewRegistry(binding)
+  check(expected.length === registry.size, 'retained roster coverage changed')
+  let index = 0
+  for (const [key] of binding.rows) {
+    const row = reviewMember(value, key, currentMaps, undefined, false, registry), saved = expected[index++],
+      entity = row.allocation.entity.deref(), lineage = row.lineage
+    check(saved && entity && entity === saved.entity.deref() && key === saved.key && row.key === saved.key &&
+      row.active === saved.active && lineage.kind === saved.kind && lineage.key === saved.lineageKey &&
+      lineage.sourceRowKey === saved.sourceRowKey, 'retained roster member changed')
+  }
+  check(index === expected.length, 'retained roster coverage changed')
+  return true
 }
 const populationMapEntries=Map.prototype.entries, populationMapGet=Map.prototype.get,
   populationMapSize=Object.getOwnPropertyDescriptor(Map.prototype,'size')!.get!,

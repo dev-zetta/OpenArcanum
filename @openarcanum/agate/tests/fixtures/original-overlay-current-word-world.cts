@@ -14,6 +14,7 @@ export interface OriginalOverlayCurrentWordWorldOptions {
   pcCurrentAid?: boolean
   /** Published fixed Source population; default legacy behavior is unchanged. */
   completePopulationReviews?: boolean
+  ownedRegistry?: boolean
   /** Real private offset dispatch installed before Ground/Light admission. */
   sourceOffset?: (actor:any)=>readonly [number,number]|null
   /** Populate actual loaded tile/sector occupancy for physical motion tests. */
@@ -162,8 +163,9 @@ async function createOriginalOverlayCurrentWordWorld(t: import('node:test').Test
       sources=await api.loadOriginalGroundSources(groundDescriptor,{world:()=>entries,region:(id:string)=>id===MAP?output.groundCensus.loadedSectorRegion:null,
         async readBytes(name:string){return files.get(name)},async readJson(name:string){const bytes=files.get(name);return bytes&&JSON.parse(bytes.toString())}}),
       baseline=api.captureOriginalGroundReferences(sources,manager,entries.map(row=>row.entity)),initial=api.captureOriginalRuntimeReferences(sources,baseline,manager,entries.map(row=>row.entity)),
-      initialRows=api.captureOriginalRuntimeInitialRows(initial),history=api.captureOriginalSourceHistory(sources,initialRows,manager),
-      initialWorld=api.captureAuthorityReferenceInitialWorld({manager,maps,player,sourceRows:initialRows,modernInitial:[],contentIdentity:'a'.repeat(64),...(options.completePopulationReviews?{fixedInitialStructure:true}:{})}),
+      initialRows=api.captureOriginalRuntimeInitialRows(initial),history=api.captureOriginalSourceHistory(sources,initialRows,manager)
+    if(options.ownedRegistry)manager.enableAuthorityRegistry()
+    const initialWorld=api.captureAuthorityReferenceInitialWorld({manager,maps,player,sourceRows:initialRows,modernInitial:[],contentIdentity:'a'.repeat(64),...(options.completePopulationReviews?{fixedInitialStructure:true}:{})}),
       references=new api.References({manager,maps,universe:api.captureAuthorityReferenceUniverse({initial:initialWorld}),initialRows,sourceHistory:history,namespace:'7'.repeat(32),contentIdentity:'a'.repeat(64),currentMap:()=>({mapId:MAP,nativeMapId:1})}),
       pose={mapId:MAP,location:[84163,90219]},order=new api.Ground({manager,maps,references,history,initialRows,modernInsertions:[{actor:player,loaded:pose,find:{mapId:MAP,sector:[1315,1409]}}],...(options.sourceOffset?{sourceOffset:options.sourceOffset}:{})}),
       scripts=await api.Scripts.load({map,player,dataPath:'.',descriptor:null,bindings:null,effects(){}}),engine=scripts.engine,

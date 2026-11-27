@@ -69,11 +69,11 @@ const point=(f:any)=>[f.player.base.location.x,f.player.base.location.y]
 const aid=(f:any)=>api.peekAuthorityOriginalCurrentAid(f.aid,f.player)
 const native=(direction:number,frame:number,gait=1)=>(0x28000000|(gait<<6)|(direction<<11)|(frame<<14))>>>0
 function commit(tx:any){tx.commit();tx.flushEffects();assert.equal(tx.publicationErrors.length,0,'common publication remains healthy')}
-async function fixture(t:import('node:test').TestContext,completePopulationReviews=false){
+async function fixture(t:import('node:test').TestContext,completePopulationReviews=false,ownedRegistry=false){
  let owner:any=null
  // Keep the east corner free for the genuine first diagonal crossing (v9).
  // This position enters the source record before capture; no runtime teleport.
- const f=await createOriginalPcMotionContentWorld(t,api,{pcCurrentAid:true,motionOccupancy:true,motionNpcLocation:[origin[0]+2,origin[1]],...(completePopulationReviews?{completePopulationReviews:true}:{}),sourceOffset:actor=>owner?api.PcMotion.prototype.sourceOffset.call(owner,actor):null}),content=await f.load()
+ const f=await createOriginalPcMotionContentWorld(t,api,{pcCurrentAid:true,motionOccupancy:true,motionNpcLocation:[origin[0]+2,origin[1]],completePopulationReviews,ownedRegistry,sourceOffset:actor=>owner?api.PcMotion.prototype.sourceOffset.call(owner,actor):null}),content=await f.load()
  t.after(()=>content.dispose());f.capture.finish(f.map.id)
  const motion=new api.PcMotion({manager:f.manager,maps:f.maps,map:f.map,player:f.player,scripts:f.scripts,resources:f.resources,references:f.references,currentAid:f.aid,inputs:f.inputs,content})
  owner=motion;t.after(()=>{owner=null;motion.dispose()})
@@ -276,6 +276,25 @@ test('fresh source roster recipes bypass own shadows and revalidate every common
  }
  assert.equal(f.frame(0).status,'advanced');assert.equal(f.motion.snapshot().locomotion.frame,1)
  assert.equal(f.lights.diagnostics().pendingParticipants,0);assert.equal(f.counts.frames,2)
+})
+
+test('sealed Light roster reviews reject unrelated component-name drift at preflight and apply',async t=>{
+ const f=await fixture(t,true,true),token=f.sogg.components.find((item:unknown)=>typeof item==='function'&&!f.player.components.includes(item)),
+  name=Object.getOwnPropertyDescriptor(token,'componentName')!,
+  target=[origin[0]+1,origin[1]+1]
+ const change=()=>Object.defineProperty(token,'componentName',{...name,value:'ChangedBase'}),
+  restore=()=>Object.defineProperty(token,'componentName',name)
+ const pending=f.prepare((draft:any)=>{assert.equal(f.motion.stageBeginSegment(target,draft),true)})
+ const light=f.lastLight();light.preflightApply()
+ change()
+ try{assert.throws(()=>light.preflightApply(),/component token name changed/)}finally{restore();pending.rollback()}
+ const duringApply=f.prepare((draft:any)=>{
+  draft.enlist({preflightApply(){},apply(){change()},rollback(){restore()},publish(){},discard(){}})
+  assert.equal(f.motion.stageBeginSegment(target,draft),true)
+ })
+ try{assert.throws(()=>duringApply.commit(),/component token name changed/)}finally{restore();duringApply.rollback()}
+ assert.deepEqual(point(f),origin);assert.equal(f.lights.diagnostics().pendingParticipants,0)
+ f.begin(target);assert.equal(f.frame(0).status,'advanced')
 })
 
 test('generic light projection and independent advance retain their complete selected-reader checks',async t=>{

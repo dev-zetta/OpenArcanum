@@ -476,6 +476,27 @@ test('facts-only journals share the after-state roster review and reject drift a
   } finally {delete f.maps.get}
 })
 
+test('a sealed roster review catches an earlier actor ID changed by a later member read', async t => {
+  const f = await fixture({ownedRegistry: true}, ['Generic']); t.after(() => f.close())
+  const refs = f.references, selected = f.player, later = f.modern[1], id = selected.id,
+    prototypes = f.manager.prototypes, get = prototypes.get, laterPrototype = String(later.base.prototype)
+  const roster = [...f.manager.entities.values()].map(actor => {
+    const {row} = refs.allocationRow(refs.handleFor(actor))
+    return {actor, key: row.key, incarnation: row.incarnation}
+  })
+  const review = refs.createPopulationReview(roster)
+  let changes = 0
+  prototypes.get = function(key: string) {
+    if (key === laterPrototype) {changes++; selected.id = 'changed-by-later-member'}
+    return get.call(this, key)
+  }
+  try {
+    assert.throws(() => refs.assertPopulationReview(review), /retained roster membership changed/)
+    assert.equal(changes, 1)
+  } finally {delete prototypes.get; selected.id = id}
+  refs.assertPopulationReview(review)
+})
+
 test('genuine staged births require explicit admission and link events then become leased query rows after finalization', async t => {
   const f = await fixture({births: true}); t.after(() => f.close()); const ledger = f.boot(); let actor: any, captured: any
   f.setReferenceFinalizer((final: any) => {captured = admitBirth(f, ledger, final, actor); return paired(final.reference, captured.ground)})

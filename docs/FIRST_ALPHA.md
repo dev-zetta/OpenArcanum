@@ -1071,6 +1071,46 @@ npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --xvfb \
   --out local-data/test-results/alpha-melee-light-roster-recheck.json
 ```
 
+### Reusing the sealed roster during source-frame light review
+
+Each light phase still reviews the installed Universe, live actor allocations,
+lineage, current-ID cache and allocation handles. For a sealed registry the
+Reference owner can reuse the roster order and scalar keys admitted when it
+created the review recipe. Fresh audits compare each member with that recipe
+without rebuilding its member view or running another duplicate-key scan.
+The second membership and Source checks still follow the complete traversal,
+where they can catch changes made by a later member's supplier. Draft and
+registration rosters use the complete generic reader.
+
+| Unprofiled build | Run 1 p95 | Run 2 p95 | Run 3 p95 | Median p95 |
+| --- | ---: | ---: | ---: | ---: |
+| `85a12d6` | 2,814 ms | 3,238 ms | 2,801 ms | 2,814 ms |
+| Sealed roster review | 2,799 ms | 2,717 ms | 2,679 ms | 2,717 ms |
+
+Median live melee p95 fell by 3.4%. Median live p50 moved from 729 to
+734 ms. Every sampled melee tick exceeded the 50 ms target. All six runs
+used the same Shrouded Hills import in Electron 44.7.0 with Xvfb and
+SwiftShader, 512 MiB old-space, 8 MiB semi-space and an 8 GiB per-process
+data limit. Seed 92 produced the same first-click hit for 4 HP and 3
+fatigue with rendered attack frames 0–8.
+
+In the aligned CPU profiles, sampled Reference population and cache work
+inside the light review fell from 557 to 508 ms in the slowest melee tick.
+The full light population review accounted for 846 ms in the baseline and
+802 ms with the change. Local receipts and the updated CPU profile are under
+`local-data/test-results/2026-11-27-alpha-melee-population/`.
+
+Thirteen focused tests, the test and tooling type checks and the engine
+build passed. The new regressions cover an unrelated NPC's component-name
+change between Light phases and an earlier actor's ID changed during a
+later member's review.
+
+```sh
+npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --xvfb \
+  --data local-data/test-results/2026-11-26-alpha-melee/qualified/melee-world \
+  --out local-data/test-results/alpha-melee-population-recheck.json
+```
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback

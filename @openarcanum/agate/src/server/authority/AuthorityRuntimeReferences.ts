@@ -29,7 +29,7 @@ import type {AuthorityEntity, AuthorityMap} from './AuthorityTypes'
 import {sameAuthorityWorld} from './AuthorityWorldScope'
 import {readOriginalRuntimeInitialRows, readOriginalStaticTemporaryIds, type OriginalStaticTemporaryIds, isOriginalRuntimeInitialRowsMetadataCallbackFree, isOriginalRuntimeInitialRowMetadataCallbackFree, reviewOriginalRuntimeInitialRow, type OriginalRuntimeInitialRows} from './OriginalRuntimeReferences'
 import {isAuthorityReferenceUniverseInitialMemberCurrentMetadataCallbackFree,isAuthorityReferenceUniverseInitialMemberMetadataCallbackFree,reviewAuthorityReferenceUniverseInitialMemberNative,reviewAuthorityReferenceSupplier,callAuthorityReferenceSupplier,type AuthorityReferenceUniverseSupplierReview,captureAuthorityReferenceUniversePlanningStamp,reobserveAuthorityReferenceUniversePlanningRegistry,assertAuthorityReferenceUniversePlanningStamp,disposeAuthorityReferenceUniversePlanningStamp,type AuthorityReferenceUniversePlanningStamp,assertAuthorityReferenceUniversePopulationTail, readAuthorityReferenceUniverse, readAuthorityReferenceUniverseNative, type AuthorityReferenceUniverse, type AuthorityReferenceUniverseMember} from './AuthorityReferenceUniverse'
-import {hasCommittedGroundReferenceRoster} from './AuthorityReferenceUniverse'
+import {hasCommittedAuthorityReferenceRoster, reviewRetainedAuthorityReferenceRoster, type RetainedAuthorityReferenceMember} from './AuthorityReferenceUniverse'
 import {captureOriginalNotificationWrites,type OriginalNotificationWrites,captureOriginalNotificationReference, recaptureOriginalNotificationReference, validateOriginalNotificationReference, type OriginalNotificationReference, type OriginalNotificationValidation} from './OriginalNotificationReferences'
 import {getOriginalCurrentObjectId, originalObjectIdStaticDomain} from './OriginalCurrentObjectId'
 import {isOriginalSourceHistoryTemporaryIdMetadataCallbackFree,readOriginalSourceHistoryTemporaryId, readOriginalSourceHistoryCache, type OriginalSourceHistory} from './OriginalSourceHistory'
@@ -306,6 +306,7 @@ interface PopulationExpected {
 interface PopulationReview {
   readonly state: WeakRef<State>; readonly registry: WeakRef<ReadonlyMap<string,Entity>>
   readonly expected: readonly PopulationExpected[]
+  roster?: readonly RetainedAuthorityReferenceMember[]
 }
 
 /** Callback-free complete roster image. Full lineage/cache/name reviews remain
@@ -1857,8 +1858,31 @@ export default class AuthorityRuntimeReferences {
     this.#allocationRowProjections.set(entry,{row:entry.row,current:entry.current,value})
     return value
   }
-  #reviewCurrentPopulation(): State {
-    const state=this.#current(); this.#members(state.universe,state.registry);this.#assertCacheCoverage(state,!this.#joinedFrame); return state
+  #reviewCurrentPopulation(work?: PopulationReview): State {
+    const state = this.#current(), scope = this.#scope!
+    if (work && !this.#joinedFrame && !this.#registrationNativeMapContext && readOwnedRegistryProperty(scope.manager, 'entities') === state.registry) {
+      if (work.roster && reviewRetainedAuthorityReferenceRoster(state.universe, scope.manager, state.registry,
+        scope.maps, scope.sourceRows, work.roster)) {
+        // A later member's supplier can change an earlier actor's ID or
+        // revoke its Source allocation. Recheck those after the whole traversal.
+        for (let index = 0; index < work.roster.length; index++) {
+          const member = work.roster[index]!, entity = member.entity.deref()
+          check(entity && state.registry.get(entity.id) === entity, 'retained roster membership changed')
+          if (member.sourceRowKey !== undefined) {
+            check(scope.sourceRows, 'retained initial Source rows expired')
+            reviewOriginalRuntimeInitialRow(scope.sourceRows, member.sourceRowKey, entity as unknown as AuthorityEntity)
+          }
+        }
+      } else {
+        const members = this.#members(state.universe, state.registry)
+        if (!work.roster && hasCommittedAuthorityReferenceRoster(state.universe, scope.manager, state.registry, scope.maps, scope.sourceRows)) {
+          work.roster = Object.freeze(members.map(member => Object.freeze({entity: new WeakRef(member.entity), key: member.key,
+            active: member.active, kind: member.lineage.kind, lineageKey: member.lineage.key, sourceRowKey: member.lineage.sourceRowKey})))
+        }
+      }
+    } else this.#members(state.universe, state.registry)
+    this.#assertCacheCoverage(state, !this.#joinedFrame)
+    return state
   }
   /** Complete fresh membership, lineage and current-cache review, without a
    * detached snapshot projection. No approval is retained between calls. */
@@ -1874,7 +1898,7 @@ export default class AuthorityRuntimeReferences {
       if (readOwnedRegistryProperty(manager, 'entities') !== registry ||
           !AuthorityRuntimeReferences.isOrdinaryGroundAllocationReader(this, joinedDataLookup(this, 'allocationRow')) ||
           joinedDataLookup(this, 'assertCurrentAllocationPopulation') !== populationCurrentAllocationReview ||
-          !hasCommittedGroundReferenceRoster(state.universe, manager, registry, maps, sourceRows)) return false
+          !hasCommittedAuthorityReferenceRoster(state.universe, manager, registry, maps, sourceRows)) return false
     } catch {return false}
 
     const review: GroundPopulationReview = {state, epoch: this.#epoch, reviewed: new Set()}
@@ -2125,7 +2149,7 @@ export default class AuthorityRuntimeReferences {
     try {
       const scope=this.#live(),state=work.state.deref(),registry=work.registry.deref(),epoch=this.#epoch
       check(state&&registry&&this.#state===state&&state.registry===registry&&scope.manager.entities===registry,'population review is stale')
-      check(this.#reviewCurrentPopulation()===state&&this.#scope===scope&&this.#epoch===epoch,'population changed during complete review')
+      check(this.#reviewCurrentPopulation(work)===state&&this.#scope===scope&&this.#epoch===epoch,'population changed during complete review')
       let count=0
       for(const entry of state.actors.values())if(entry.binding&&entry.row.active)count++
       check(count===work.expected.length,'complete active executable population changed')
