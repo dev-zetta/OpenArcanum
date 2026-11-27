@@ -1271,6 +1271,53 @@ npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --xvfb \
   --out local-data/test-results/alpha-melee-slowest-recheck.json
 ```
 
+### Light population reviews during melee
+
+The `5415d4c` CPU profile sampled 663 ms in Light population review during
+its 2,837 ms slowest tick. RuntimeReferences accounted for 621 ms of the
+Light work. The profile shows reviews at preparation, in the Script overlay
+and common Light transaction phases, and in the independent advance and
+projection paths. Each phase retains a fresh review.
+
+The indexed-roster experiment reused allocation rows selected when the
+sealed roster was created. It reduced the time sampled directly in the
+Reference assertion from 177 to 133 ms across the profiled melee ticks.
+Total sampled Light time rose from 1,809 to 2,022 ms, with 11 and 12
+melee ticks in the profiles. Live p95 was higher in two of the three
+alternating pairs, so the engine retains the existing roster traversal.
+
+The copied-NPC variant specializes the matching functions when it captures
+the immutable expected Source document. Each review still reads live
+components, nested fields, flags and serializers before and after the
+Source callback. The CPU profiles sampled 151 ms in copied-document
+comparison inside Light reviews on the baseline and 121 ms on the updated
+build. Total sampled Light review time was about 1,809 ms in both profiles.
+
+| Unprofiled build | Run 1 p95 | Run 2 p95 | Run 3 p95 | Run 4 p95 | Median p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `5415d4c` | 2,438 ms | 2,413 ms | 2,558 ms | 2,411 ms | 2,426 ms |
+| Indexed roster experiment | 2,936 ms | 2,484 ms | 2,366 ms | | 2,484 ms |
+| Specialized copied-document matching | 2,292 ms | 2,429 ms | 2,303 ms | | 2,303 ms |
+
+The retained matcher lowered median live melee p95 by 5.1%. Every sampled
+melee tick exceeded 50 ms. All runs used the same Shrouded Hills import in
+Electron 44.7.0 with Xvfb and SwiftShader, 512 MiB old-space, 8 MiB
+semi-space and an 8 GiB per-process data limit. Seed 92 again landed the
+first click for 4 HP and 3 fatigue, with attack frames 0–8 and zero
+reported gameplay errors.
+
+The regression covers an unrelated actor switched to a same-ID map
+alias during the Reference cache review. Focused Source and Light tests,
+test and tooling type checks, and the engine build passed. Local receipts,
+profiles and the rejected roster patch are under
+`local-data/test-results/2026-11-27-alpha-melee-light-phases/`.
+
+```sh
+npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --xvfb \
+  --data local-data/test-results/2026-11-26-alpha-melee/qualified/melee-world \
+  --out local-data/test-results/alpha-melee-light-phases-recheck.json
+```
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback

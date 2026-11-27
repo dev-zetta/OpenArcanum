@@ -319,6 +319,32 @@ test('sealed Light allocations recheck an unrelated prototype before and after R
  assert.equal(f.frame(0).status,'advanced');assert.equal(f.lights.diagnostics().pendingParticipants,0)
 })
 
+test('sealed Light allocation rows still reject an unrelated map alias introduced during the cache review', async t => {
+  const f = await fixture(t, true, true), target = [origin[0] + 1, origin[1] + 1]
+  const tx = f.prepare((draft: any) => {assert.equal(f.motion.stageBeginSegment(target, draft), true)})
+  const light = f.lastLight(), actor = f.sogg, map = actor.map
+  const foreign = Object.create(map)
+  Object.defineProperty(foreign, 'id', {value: map.id})
+  const handle = f.references.handleFor(actor), pool = api.OriginalObjectPool.prototype, valid = pool.isValidHandle
+  let changed = false
+  light.preflightApply()
+  pool.isValidHandle = function(value: any) {
+    const result = Reflect.apply(valid, this, [value])
+    if (!changed && value.low === handle.low && value.high === handle.high) {
+      changed = true
+      actor.map = foreign
+    }
+    return result
+  }
+  try {
+    assert.throws(() => light.preflightApply(), /population current map changed/)
+    assert.equal(changed, true)
+  } finally {pool.isValidHandle = valid; actor.map = map}
+  light.preflightApply()
+  commit(tx)
+  assert.equal(f.lights.diagnostics().pendingParticipants, 0)
+})
+
 test('generic light projection and independent advance retain their complete selected-reader checks',async t=>{
  const f=await fixture(t),names=['handleFor','allocationRow'],descriptors=names.map(name=>Object.getOwnPropertyDescriptor(f.references,name));let selectedShadows=0
  for(const name of names)f.references[name]=function(){selectedShadows++;throw Error('own selected reader must remain generic')}

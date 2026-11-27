@@ -403,65 +403,79 @@ function copySameWorld(map:AuthorityMap,candidate:unknown,review:OriginalNpcCopy
  const maps=copyField(review,world,'maps') as ReadonlyMap<string,AuthorityMap>,rows=readOriginalNpcCopyMapRows(maps);for(let i=0;i<rows.length;i++)if(rows[i]![1]===candidate)return true;return false
 }
 
-type SourceFields = WeakMap<object, readonly (readonly [string, unknown])[]>
+type SourceValueReview = (actual: unknown) => boolean
 interface SourceDocumentReview {
   readonly names: readonly string[]
-  readonly components: readonly {key: string; value: unknown}[]
-  readonly fields: SourceFields
+  readonly components: readonly {key: string; value: unknown; matches: SourceValueReview}[]
 }
-/** Compile only the captured, immutable expected document. Runtime components
- * and serializers are read anew each time this layout is traversed. */
-function prepareSourceDocumentReview(raw: RawEntityDocument): SourceDocumentReview {
-  const fields: SourceFields = new WeakMap()
-  function collect(value: unknown): void {
-    if (Array.isArray(value)) {
-      for (const child of value) collect(child)
-    } else if (record(value) && !fields.has(value)) {
-      const entries = Object.entries(value)
-      fields.set(value, entries)
-      for (const [, child] of entries) collect(child)
+
+function sourcePlainValue(actual: unknown): unknown {
+  if (actual && typeof actual === 'object' && typeof Reflect.get(actual, 'toPlainObject') === 'function') {
+    return Reflect.apply(Reflect.get(actual, 'toPlainObject'), actual, [])
+  }
+  return actual
+}
+
+/** Specialize the immutable expected records. Live properties and serializers
+ * are still read in field order, on both sides of the Source review callback. */
+function prepareSourceValueReview(expected: unknown, flagNames = false): SourceValueReview {
+  if (Array.isArray(expected)) {
+    const elements = expected.map(value => prepareSourceValueReview(value))
+    return actual => {
+      actual = sourcePlainValue(actual)
+      if (elements.length === 2 && record(actual) && Object.keys(actual).length === 2 &&
+          Object.hasOwn(actual, 'x') && Object.hasOwn(actual, 'y')) actual = [actual.x, actual.y]
+      if (!Array.isArray(actual)) return false
+      if (flagNames) {
+        const flags = compareOriginalFlagNames(actual, expected)
+        if (flags !== null) return flags
+      }
+      const values = actual
+      return values.length === elements.length && elements.every((compare, index) => compare(values[index]))
     }
   }
-  const components = Object.entries(raw).map(([name, value]) => {
-    collect(value)
-    return {key: copyComponentKey(name), value}
-  })
-  return {components, fields, names: Object.keys(raw).sort()}
+  if (!record(expected)) return actual => sourcePlainValue(actual) === expected
+  const fields = Object.entries(expected).map(([key, value]) => ({
+    key, value, compare: prepareSourceValueReview(value, key === 'flags'),
+  }))
+  return actual => {
+    actual = sourcePlainValue(actual)
+    if (!actual || typeof actual !== 'object') return false
+    for (let index = 0; index < fields.length; index++) {
+      const {key, value, compare} = fields[index]!, current = Reflect.get(actual, key)
+      if (current === value && (current === null || typeof current !== 'object')) continue
+      if (!compare(current)) return false
+    }
+    return true
+  }
+}
+
+function prepareSourceDocumentReview(raw: RawEntityDocument): SourceDocumentReview {
+  const components = Object.entries(raw).map(([name, value]) => ({
+    key: copyComponentKey(name), value, matches: prepareSourceValueReview(value),
+  }))
+  return {components, names: Object.keys(raw).sort()}
 }
 
 /** Compare source-facing projected properties without serializing components,
  * their prototype proxies, renderer instances or private runtime services. */
-function matches(actual: unknown, expected: unknown, flagNames=false, sourceFields?: SourceFields): boolean {
-  if (actual && typeof actual === 'object' && typeof Reflect.get(actual, 'toPlainObject') === 'function') {
-    actual = Reflect.apply(Reflect.get(actual, 'toPlainObject'), actual, [])
-  }
+function matches(actual: unknown, expected: unknown, flagNames=false): boolean {
+  actual = sourcePlainValue(actual)
   if (Array.isArray(expected) && expected.length === 2 && record(actual) && Object.keys(actual).length === 2 &&
     Object.hasOwn(actual, 'x') && Object.hasOwn(actual, 'y')) actual = [actual.x, actual.y]
   if (Array.isArray(expected)) {
     if(!Array.isArray(actual))return false
     if(flagNames){const flags=compareOriginalFlagNames(actual,expected);if(flags!==null)return flags}
-    return actual.length === expected.length && expected.every((value, index) => matches(actual[index], value, false, sourceFields))
+    return actual.length === expected.length && expected.every((value, index) => matches(actual[index], value))
   }
-  if (expected && typeof expected === 'object') {
-    const entries = sourceFields?.get(expected)
-    if (entries) {
-      if (!actual || typeof actual !== 'object') return false
-      for (let index = 0; index < entries.length; index++) {
-        const entry = entries[index]!, key = entry[0], value = entry[1], current = Reflect.get(actual, key)
-        if (current === value && (current === null || typeof current !== 'object')) continue
-        if (!matches(current, value, key === 'flags', sourceFields)) return false
-      }
-      return true
-    }
-    if (record(expected)) return !!actual && typeof actual === 'object' && Object.entries(expected).every(([key, value]) => matches(Reflect.get(actual, key), value, key === 'flags', sourceFields))
-  }
+  if (record(expected)) return !!actual && typeof actual === 'object' && Object.entries(expected).every(([key, value]) => matches(Reflect.get(actual, key), value, key === 'flags'))
   return actual === expected
 }
 function matchesDocument(entity: Entity | AuthorityEntity, raw: RawEntityDocument, review?: SourceDocumentReview): boolean {
   const components = (entity as unknown as Entity).components
   if (!Array.isArray(components) || !same(components.map(token => token.componentName || token.name).sort(), review?.names ?? Object.keys(raw).sort())) return false
   if (!matchesCapabilities(entity, raw)) return false
-  if (review) return review.components.every(({key, value}) => matches(Reflect.get(entity, key), value, false, review.fields))
+  if (review) return review.components.every(({key, matches}) => matches(Reflect.get(entity, key)))
   return Object.entries(raw).every(([name, value]) => matches(Reflect.get(entity, name[0]!.toLowerCase() + name.slice(1)), value))
 }
 const sourceCapabilityFields = [
