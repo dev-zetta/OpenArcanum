@@ -163,15 +163,23 @@ async function click(contents: WebContents, point: {x: number; y: number}) {
 }
 
 async function clickButton(contents: WebContents, action: 'toggle-combat-mode' | 'attack-target' | 'save-checkpoint' | 'load-checkpoint') {
-  const point = await contents.executeJavaScript(`(() => {
-    const button = document.querySelector('[data-action="${action}"]:enabled');
-    if (!button) return null;
-    button.scrollIntoView({block:'nearest', inline:'nearest', behavior:'instant'});
-    const rect = button.getBoundingClientRect(), x = Math.round(rect.left + rect.width / 2), y = Math.round(rect.top + rect.height / 2);
-    return button.contains(document.elementFromPoint(x, y)) ? {x, y} : null;
-  })()`)
-  assert.ok(point, `Desktop button unavailable: ${action}`)
-  await click(contents, point)
+  let reason = 'unavailable'
+  for (const deadline = Date.now() + 15_000; Date.now() < deadline; await delay(100)) {
+    const button = await contents.executeJavaScript(`(() => {
+      const button = document.querySelector('[data-action="${action}"]');
+      if (!button) return {reason: 'absent'};
+      if (button.disabled) return {reason: 'disabled'};
+      button.scrollIntoView({block:'nearest', inline:'nearest', behavior:'instant'});
+      const rect = button.getBoundingClientRect(), x = Math.round(rect.left + rect.width / 2), y = Math.round(rect.top + rect.height / 2);
+      return button.contains(document.elementFromPoint(x, y)) ? {point: {x, y}} : {reason: 'obscured'};
+    })()`) as {point: {x: number; y: number}} | {reason: string}
+    if ('point' in button) {
+      await click(contents, button.point)
+      return
+    }
+    reason = button.reason
+  }
+  throw new Error(`Desktop button unavailable: ${action} (${reason})`)
 }
 
 async function clickTravelTarget(contents: WebContents, id: string) {
