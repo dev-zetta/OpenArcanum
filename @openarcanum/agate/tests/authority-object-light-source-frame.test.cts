@@ -376,6 +376,38 @@ test('joined overlay apply rechecks after successful preflight and rejects regis
  assert.equal(f.frame(0).status,'advanced');assert.equal(f.lights.diagnostics().pendingParticipants,0)
 })
 
+test('source frame render writes reject an omitted live owner before physical motion', async t => {
+  const f = await fixture(t, true, true), render = f.lights.renderState, player = f.player
+  const target = [origin[0] + 1, origin[1] + 1]
+  const before = projection(f)
+  const selected = render.prepareBindings([{actor: player, key: render.key(player), initialWord: render.read(player)}])
+  selected.preflight()
+  selected.apply()
+  try {
+    assert.equal(render.has(f.sogg), false)
+    assert.throws(() => f.prepare((draft: any) => {f.motion.stageBeginSegment(target, draft)}), /no admitted (?:candidate )?render word/)
+    assert.deepEqual(point(f), origin)
+    assert.equal(f.motion.snapshot().locomotion.mode, null)
+    assert.equal(f.lights.diagnostics().pendingParticipants, 0)
+  } finally {
+    selected.preflightRollback()
+    selected.rollback()
+    selected.discard()
+  }
+  assert.deepEqual(projection(f), before)
+  const has = render.has
+  let neighborReads = 0
+  render.has = function (actor: unknown) {
+    if (actor === f.sogg) neighborReads++
+    return has.call(this, actor)
+  }
+  try {
+    f.begin(target)
+    assert.equal(neighborReads, 0, 'canonical writes validate the roster without a separate render membership pass')
+  } finally {delete render.has}
+  assert.equal(f.frame(0).status, 'advanced')
+})
+
 test('the final preparation review rejects late canonical-preparation registry drift and discards genuine reservations before retry',async t=>{
  const f=await fixture(t),registry=f.manager.entities,render=f.lights.renderState,prepare=render.prepareChanges,
   descriptor=Object.getOwnPropertyDescriptor(render,'prepareChanges'),before=render.read(f.player)

@@ -1506,6 +1506,40 @@ build showed about a 1% difference in each direction, and the 50 ms gate
 remains open. The replay receipt is under
 `local-data/test-results/2026-11-27-alpha-walk-light/`.
 
+### Duplicate roster scans during native Walk
+
+Source-frame Light preparation relies on canonical render writes to
+validate the installed owner roster. This removes the separate render
+membership pass and the temporary owner-to-map lookup used for admission.
+The earlier full-route CPU capture sampled about 3,861 ms in the membership
+pass across 190 native Walk ticks outside map transitions. RuntimeReferences
+also counts active actors when it builds a new allocation table. A Light
+review checks that count and still validates each expected actor against
+the live binding, handle, pool generation, map, and Source lineage.
+
+The new regression omits a genuine render owner, checks rejection before
+physical motion, and verifies that a retry needs no separate render
+membership pass. Seventeen focused tests covered missing owners, late
+registry drift, component and prototype changes, same-ID map aliases,
+incomplete and stale rosters, generated and inactive allocation lifetimes,
+rollback, and publication. The engine and tooling type checks and engine
+build passed.
+
+| Unprofiled full route | Overall tick p95 | Native Walk p95 |
+| --- | ---: | ---: |
+| Updated build, first run | 4,026 ms (313 ticks) | 4,220 ms (193 ticks) |
+| Fresh `cb1b5da` control | 3,682 ms (306 ticks) | 3,812 ms (193 ticks) |
+| Updated build, repeat | 3,675 ms (319 ticks) | 3,803 ms (193 ticks) |
+
+All three runs finished the same dialogue, dagger strike, temple round
+trip and fresh-process reload in Electron 44.7.0 with zero renderer
+errors. They used the same world manifest, desktop and renderer builds,
+512 MiB old-space, 8 MiB semi-space and 8 GiB per-process data limits.
+The repeat came within 1% of the control for both p95 measures. The
+first run was slower, so the comparison gives no clear live p95 gain.
+The 50 ms gate remains open. Receipts are under
+`local-data/test-results/2026-11-27-alpha-walk-light-roster/`.
+
 ### Remaining release gates
 
 The current Electron renderer still runs with Node integration enabled and

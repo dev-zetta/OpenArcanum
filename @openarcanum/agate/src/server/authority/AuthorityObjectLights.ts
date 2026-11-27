@@ -801,12 +801,22 @@ export default class AuthorityObjectLights {
     // below, following canonical callbacks and physical before-pose capture.
     if (!sourceFrame) this.#live()
     if(!resetTimestamp&&this.#illuminationChanged(after)){const value=draft(after);this.#invalidateColors(value,colors);after=this.#finish(value)}
-    const canonical = this.#renderState, writes: AuthorityRenderWrite[] = after.owners.map(row => ({actor: bindings.get(row.sourcePath)!.actor, word: row.state.renderFlags,...(colors.has(bindings.get(row.sourcePath)!.actor)?{color:colors.get(bindings.get(row.sourcePath)!.actor)!}:{})}))
+    const canonical = this.#renderState, writes: AuthorityRenderWrite[] = after.owners.map(row => {
+      const actor = bindings.get(row.sourcePath)!.actor
+      return {actor, word: row.state.renderFlags, ...(colors.has(actor) ? {color: colors.get(actor)!} : {})}
+    })
     writes.push(...additionalWords)
-    const ownerMaps = new Map(after.owners.map(row => [row.sourcePath, row.mapId]))
-    const newBindings = [...bindings.values()].filter(binding => !canonical.has(binding.actor)).map(binding =>
-      ({actor: binding.actor, key: this.#renderIdentity(binding.actor), initialWord: 0, mapId: ownerMaps.get(binding.sourcePath)}))
-    const render = outerRender ?? canonical.prepareChanges({bind: newBindings, writes}, registration)
+    let render: PreparedAuthorityRenderState
+    if (sourceFrame && !outerRender) {
+      // Source frames write the installed roster. Canonical render preparation
+      // already checks each write's live binding and rejects a missing owner.
+      render = canonical.prepareChanges({writes})
+    } else {
+      const ownerMaps = new Map(after.owners.map(row => [row.sourcePath, row.mapId]))
+      const newBindings = [...bindings.values()].filter(binding => !canonical.has(binding.actor)).map(binding =>
+        ({actor: binding.actor, key: this.#renderIdentity(binding.actor), initialWord: 0, mapId: ownerMaps.get(binding.sourcePath)}))
+      render = outerRender ?? canonical.prepareChanges({bind: newBindings, writes}, registration)
+    }
     try {
       if (outerRender) canonical.reviewCandidates(render, writes); else render.preflight()
       const token = {}, before = this.#world

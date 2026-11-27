@@ -392,7 +392,9 @@ interface CacheEntry {
 }
 interface State {
   readonly pool: OriginalObjectPool; readonly entries: ReadonlyMap<string, Entry>
-  readonly handles: ReadonlyMap<string, Entry>; readonly actors:ReadonlyMap<Entity,Entry>; cache: OriginalPermanentIdCache
+  readonly handles: ReadonlyMap<string, Entry>; readonly actors:ReadonlyMap<Entity,Entry>
+  readonly activeActorCount: number
+  cache: OriginalPermanentIdCache
   cacheInsertions: readonly AuthorityRuntimeReferenceCacheInsertion[]
   cacheEntries:Map<string,CacheEntry>
   cacheOrdered:readonly CacheEntry[]|null
@@ -1519,8 +1521,7 @@ export default class AuthorityRuntimeReferences {
     check(poolState.headers.every(header=>(header>>>8)<poolState.nextGeneration),'modern reference generation domain exhausted')
     entries=new Map([...entries].map(([key,entry])=>[key,{...entry,cacheIdentity:undefined}]))
     const handles=new Map<string,Entry>(), actors=new Map<Entity,Entry>(), cache=new OriginalPermanentIdCache({isValidHandle:h=>this.#valid(state,h,true)})
-    const state: State={pool,entries,handles,actors,cache,cacheEntries:new Map(),cacheOrdered:null,cacheInsertions:Object.freeze([...cacheInsertions]),registry,universe,snapshot:Object.freeze({format:'openarcanum-authority-runtime-references',version:2,
-      profile:PROFILE,codec:CODEC,identity:this.identity,namespace:world,nextIncarnation,pool:poolState})}
+    let activeActorCount = 0
     for (const entry of entries.values()) {
       const handle = entry.row.handle
       check(pool.isValidHandle(handle), 'row handle missing or duplicated')
@@ -1528,8 +1529,14 @@ export default class AuthorityRuntimeReferences {
       check(!handles.has(key), 'row handle missing or duplicated')
       handles.set(key,entry)
       if (!types.isProxy(handle) && allocationHandleFrozen(handle)) this.#installedHandleKeys.set(handle, key)
-      if(entry.binding){check(!actors.has(entry.binding.entity),'duplicate execution allocation');actors.set(entry.binding.entity,entry)}
+      if (entry.binding) {
+        check(!actors.has(entry.binding.entity), 'duplicate execution allocation')
+        actors.set(entry.binding.entity, entry)
+        if (entry.row.active) activeActorCount++
+      }
     }
+    const state: State={pool,entries,handles,actors,activeActorCount,cache,cacheEntries:new Map(),cacheOrdered:null,cacheInsertions:Object.freeze([...cacheInsertions]),registry,universe,snapshot:Object.freeze({format:'openarcanum-authority-runtime-references',version:2,
+      profile:PROFILE,codec:CODEC,identity:this.identity,namespace:world,nextIncarnation,pool:poolState})}
     check(cacheInsertions.length<=LIMIT,'cache insertion journal bound exceeded')
     const keys=new Map<string,AuthorityRuntimeReferenceCacheInsertion>(),applied:AuthorityRuntimeReferenceCacheInsertion[]=[]
     for(const insertion of cacheInsertions) {
@@ -2149,7 +2156,7 @@ export default class AuthorityRuntimeReferences {
       actors.add(actor);keys.add(value.key);rows.push(Object.freeze({actor:new WeakRef(actor),key:value.key,incarnation:value.incarnation,
         low:entry.row.handle.low,high:entry.row.handle.high,handleKey:handleKey(entry.row.handle)}))
     }
-    check(rows.length===[...state.actors.values()].filter(entry=>entry.binding&&entry.row.active).length,'complete active executable population required')
+    check(rows.length===state.activeActorCount,'complete active executable population required')
     const work:PopulationReview={state:new WeakRef(state),registry:new WeakRef(state.registry),expected:Object.freeze(rows)}
     this.#assertPopulationReview(work)
     const recipe:AuthorityRuntimeReferencePopulationReview=Object.freeze({profile:'authority-runtime-reference-population-review-v1',version:1})
@@ -2179,9 +2186,10 @@ export default class AuthorityRuntimeReferences {
       const scope=this.#live(),state=work.state.deref(),registry=work.registry.deref(),epoch=this.#epoch
       check(state&&registry&&this.#state===state&&state.registry===registry&&scope.manager.entities===registry,'population review is stale')
       check(this.#reviewCurrentPopulation(work)===state&&this.#scope===scope&&this.#epoch===epoch,'population changed during complete review')
-      let count=0
-      for(const entry of state.actors.values())if(entry.binding&&entry.row.active)count++
-      check(count===work.expected.length,'complete active executable population changed')
+      // Activation changes install a new State. Current-ID writes retain the
+      // actor index and activation bits, so the live per-owner joins below
+      // already cover every active allocation in this exact State.
+      check(state.activeActorCount===work.expected.length,'complete active executable population changed')
       for(const expected of work.expected) {
         const actor=expected.actor.deref(),entry=actor&&state.actors.get(actor),binding=entry?.binding,h=entry?.row.handle
         check(actor&&binding&&h&&entry.row.active&&entry.row.key===expected.key&&entry.row.incarnation===expected.incarnation&&
