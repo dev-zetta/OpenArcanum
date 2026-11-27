@@ -71,6 +71,7 @@ test('restoring the same flag bits in another insertion order preserves initial 
   const flags=component?.flags;if(flags)flags.set([...flags.toPlainObject()].reverse())
  }
  graph.assertSource();graph.assertSource(review);graph.assertInitial();graph.assertInitial(review)
+ assert.equal(api.matchesOriginalSourceEntity(w.entities[0],w.captured.npc.raw),true)
  assert.equal(api.matchesOriginalSourceEntity(w.entities[0],w.input.npc.raw),true)
  assert.equal(api.matchesOriginalSourceEntity(w.entities[0],w.input.npc.raw,review),true)
  assert.equal(w.manager.entities.size,8);assert.equal(w.notifications.length,0);graph.discard()
@@ -83,7 +84,10 @@ test('unordered flags still reject missing, added and renamed bits in genuine so
   for(const next of [before.filter((name:string)=>name!=='CheckWield'),[...before,'OwnedUnreviewedBit'],before.map((name:string)=>name==='CheckWield'?'OwnedRenamedBit':name)]){
    flags.set(next)
    for(const fresh of [undefined,review])assert.throws(()=>graph.assertInitial(fresh),/source closure|copy graph/)
-   if(entity===w.entities[0])for(const fresh of [undefined,review])assert.equal(api.matchesOriginalSourceEntity(entity,w.input.npc.raw,fresh),false)
+   if(entity===w.entities[0]){
+    assert.equal(api.matchesOriginalSourceEntity(entity,w.captured.npc.raw),false)
+    for(const fresh of [undefined,review])assert.equal(api.matchesOriginalSourceEntity(entity,w.input.npc.raw,fresh),false)
+   }
    flags.set(before)
   }
  }
@@ -236,6 +240,29 @@ test('loaded prototype-only fields cannot silently opt a copied NPC into an unre
   prototype.npc._originalData.conversationSupported = true
   const pools = w.used()
   assert.throws(() => w.prepare(), /source closure/); assert.deepEqual(w.used(), pools); assert.equal(w.manager.entities.size, 8)
+})
+
+test('prototype coverage rereads late fields in both source and retained lineage checks', async () => {
+  const w = await world(), data = w.manager.prototypes.get('17139').npc._originalData
+  let mutate = false, reads = 0
+  const graph = w.stage({reviewSource: () => {
+    if (mutate) {
+      data.unreviewedField = true
+      Object.defineProperty(data, 'laterField', {configurable: true, enumerable: true, get() {reads++; return 1}})
+    }
+    return true
+  }})
+  const registry = new Map([...w.manager.entities, ...graph.objects.map((entity: any) => [entity.id, entity])])
+  try {
+    graph.assertSource(); graph.assertLineage(registry)
+    mutate = true
+    assert.throws(() => graph.assertSource(), /source closure/)
+    assert.equal(reads, 1, 'all enumerable values are read before testing coverage')
+    assert.throws(() => graph.assertLineage(registry), /lineage/)
+    assert.equal(reads, 2)
+  } finally {
+    delete data.unreviewedField; delete data.laterField; graph.discard()
+  }
 })
 
 test('direct prototype capability injection is rejected even without serialized prototype metadata', async () => {

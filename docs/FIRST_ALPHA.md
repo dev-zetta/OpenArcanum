@@ -913,6 +913,46 @@ npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --xvfb \
   --out local-data/test-results/alpha-melee-lineage-recheck.json
 ```
 
+### Source document and prototype checks during melee
+
+The ordinary copy and source-admission paths compare equal scalar fields
+directly while preserving their point and Set projection rules. Empty
+ordinary flag lists avoid constructing a temporary Set. Prototype coverage
+snapshots each live record before walking it. Scalar prototype values need
+the expected field to exist, while nested records still require a coverage
+check. The source callback still sits between two live reviews.
+
+The same Shrouded Hills import ran in Electron 44.7.0 under Xvfb with
+SwiftShader and the existing 512 MiB old-space, 8 MiB semi-space and 8 GiB
+per-process data limits. Seed 92 produced the same first-click hit for 4 HP
+and 3 fatigue, with attack frames 0–8, in each run.
+
+| Interleaved unprofiled run | Active ticks | Tick p50 | Tick p95 |
+| --- | ---: | ---: | ---: |
+| Baseline `6fbb0e7`, pair 1 | 11 | 953 ms | 3,436 ms |
+| Updated, pair 1 | 11 | 903 ms | 3,731 ms |
+| Baseline `6fbb0e7`, pair 2 | 11 | 768 ms | 3,289 ms |
+| Updated, pair 2 | 12 | 753 ms | 3,159 ms |
+
+Live p50 fell in both pairs. The live p95 results were mixed, and every
+sampled tick exceeded 50 ms. The two earlier experiments that shared a
+matcher or also shared a captured layout had median live p95 of 3,360 ms
+and 3,905 ms. Their three preceding baseline runs had a median of 3,055 ms.
+
+In the matched CPU profiles, sampled copied-document comparison fell from
+852 to 796 ms, ordinary source comparison from 746 to 619 ms, and prototype
+coverage from 389 to 371 ms. The engine build, test type checks and fourteen
+focused tests passed. One regression injects prototype fields during the
+source callback and verifies that source and retained-lineage reviews catch
+them. Local receipts and profiles are under
+`local-data/test-results/2026-11-27-alpha-melee-documents/`.
+
+```sh
+npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --xvfb \
+  --data local-data/test-results/2026-11-26-alpha-melee/qualified/melee-world \
+  --out local-data/test-results/alpha-melee-documents-recheck.json
+```
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback

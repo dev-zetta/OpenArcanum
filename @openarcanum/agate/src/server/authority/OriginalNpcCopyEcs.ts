@@ -443,8 +443,17 @@ function matches(actual: unknown, expected: unknown, flagNames=false, sourceFiel
     return actual.length === expected.length && expected.every((value, index) => matches(actual[index], value, false, sourceFields))
   }
   if (expected && typeof expected === 'object') {
-    const entries = sourceFields?.get(expected) ?? (record(expected) ? Object.entries(expected) : undefined)
-    if (entries) return !!actual && typeof actual === 'object' && entries.every(([key, value]) => matches(Reflect.get(actual, key), value, key==='flags', sourceFields))
+    const entries = sourceFields?.get(expected)
+    if (entries) {
+      if (!actual || typeof actual !== 'object') return false
+      for (let index = 0; index < entries.length; index++) {
+        const entry = entries[index]!, key = entry[0], value = entry[1], current = Reflect.get(actual, key)
+        if (current === value && (current === null || typeof current !== 'object')) continue
+        if (!matches(current, value, key === 'flags', sourceFields)) return false
+      }
+      return true
+    }
+    if (record(expected)) return !!actual && typeof actual === 'object' && Object.entries(expected).every(([key, value]) => matches(Reflect.get(actual, key), value, key === 'flags', sourceFields))
   }
   return actual === expected
 }
@@ -474,7 +483,16 @@ function coversPrototype(expected: unknown, inherited: unknown): boolean {
   if (Array.isArray(expected) && expected.length === 2 && expected.every(value => typeof value === 'number') &&
     Object.keys(inherited).length === 2 && Object.hasOwn(inherited, 'x') && Object.hasOwn(inherited, 'y')) return true
   if (!record(expected)) return false
-  return Object.entries(inherited).every(([key, value]) => Object.hasOwn(expected, key) && coversPrototype(expected[key], value))
+  // Capture enumerable values before recursion, so all of this record's
+  // getters run in order even if an early field fails coverage.
+  const entries = Object.entries(inherited)
+  for (let index = 0; index < entries.length; index++) {
+    const entry = entries[index]!, key = entry[0], value: unknown = entry[1]
+    if (!Object.hasOwn(expected, key)) return false
+    const field = expected[key]
+    if (value && typeof value === 'object' && !coversPrototype(field, value)) return false
+  }
+  return true
 }
 
 /** Copy only. Native406010 copies the inventory list and parents directly;
