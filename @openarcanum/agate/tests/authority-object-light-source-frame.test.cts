@@ -356,6 +356,33 @@ test('generic light projection and independent advance retain their complete sel
  f.begin([origin[0]+1,origin[1]+1]);assert.equal(f.frame(0).status,'advanced');assert.equal(f.lights.diagnostics().pendingParticipants,0)
 })
 
+test('canonical render apply rechecks fixed owners after preflight', async t => {
+  const f = await fixture(t, true, true), render = f.lights.renderState, actor = f.sogg
+  const map = actor.map, prototypes = f.manager.prototypes, key = String(actor.base.prototype)
+  const prototype = prototypes.get(key), before = render.snapshot()
+  assert.ok(prototype)
+  const pending = render.prepareWrites([{actor: f.player, word: 0x123}])
+  pending.preflightApply()
+
+  const alias = Object.create(map)
+  Object.defineProperty(alias, 'id', {value: map.id})
+  actor.map = alias
+  try {assert.throws(() => pending.apply(), /pending map identity was superseded/)}
+  finally {actor.map = map}
+
+  prototypes.delete(key)
+  try {assert.throws(() => pending.apply(), /foreign or expired allocation/)}
+  finally {prototypes.set(key, prototype)}
+
+  assert.deepEqual(render.snapshot(), before)
+  pending.apply()
+  assert.equal(render.read(f.player), 0x123)
+  pending.preflightRollback()
+  pending.rollback()
+  pending.discard()
+  assert.deepEqual(render.snapshot(), before)
+})
+
 test('joined overlay apply rechecks after successful preflight and rejects registry drift before physical motion begins',async t=>{
  const f=await fixture(t),registry=f.manager.entities;let preflights=0,driftApplied=0,repaired=0,physical=0
  f.beforePhysical(()=>{physical++})

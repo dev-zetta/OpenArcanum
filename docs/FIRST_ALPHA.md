@@ -1540,6 +1540,34 @@ first run was slower, so the comparison gives no clear live p95 gain.
 The 50 ms gate remains open. Receipts are under
 `local-data/test-results/2026-11-27-alpha-walk-light-roster/`.
 
+### Fixed render owners across preflight and apply
+
+The experiment used the installed registry generation for fixed Light
+owners during both preflight and apply. It joined the actor membership
+and allocation lifetime checks after reading the live map. Other
+registries and staged registration used their existing checks.
+
+A regression changes an unrelated owner's map to a same-ID alias after
+preflight, then repeats with its prototype removed. Both apply attempts
+reject the change. Restoring the bindings allows the original candidate
+to apply and undo. All 34 focused Light and render tests, engine and
+tooling type checks, and the engine build passed.
+
+| Unprofiled full route | Overall tick p95 | Native Walk p95 |
+| --- | ---: | ---: |
+| Joined checks, first run | 4,317 ms (295 ticks) | 4,650 ms (193 ticks) |
+| Joined checks, repeat | 4,594 ms (317 ticks) | 4,882 ms (193 ticks) |
+| Fresh `0845f98` control | 3,917 ms (306 ticks) | 4,082 ms (193 ticks) |
+
+All three runs completed the full route and fresh-process reload in
+Electron 44.7.0 with zero renderer errors. The world manifest, desktop
+and renderer builds, 512 MiB old-space, 8 MiB semi-space and 8 GiB
+per-process data limits matched. Both experimental runs had higher
+p95 than the fresh control. The engine retains the existing runtime
+checks and the new regression covers changes between the two phases.
+The 50 ms gate remains open. The receipts and experiment patch are
+under `local-data/test-results/2026-11-27-alpha-walk-light-render-joins/`.
+
 ### Remaining release gates
 
 The current Electron renderer still runs with Node integration enabled and
