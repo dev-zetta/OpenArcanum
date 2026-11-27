@@ -42,6 +42,21 @@ test('genuine protected fixed-current queries admit the exact original methods a
   api.assertFixedAllocationStructureIdentity(f.cap,f.manager,f.entity)
  }finally{restore(f.manager.entities,'get',a);restore(f.manager.prototypes,'get',b)}
 })
+test('fixed entity reviews and leases follow the installed sealed registry generation',async()=>{
+ const {manager,entity,cap,entityMethod,document}=await fixture()
+ manager.enableAuthorityRegistry()
+ const oldView=manager.entities,lease=manager.captureFixedEntityAllocation(entity),checkCurrent=()=>entityMethod.call(manager,entity)
+ assert.equal(checkCurrent(),true);assert.equal(lease.isCurrent(),true)
+ assert.equal(api.isManagerFixedEntityAllocationCurrentCallbackFree(manager,entityMethod,entity),true)
+ manager.clearEntities()
+ const replacement=await manager.newEntity(entity.id,structuredClone(document))
+ assert.equal(oldView.get(entity.id)===entity,true)
+ assert.equal(manager.entities.get(entity.id)===replacement,true)
+ assert.equal(checkCurrent(),false);assert.equal(lease.isCurrent(),false)
+ assert.equal(api.isManagerFixedEntityAllocationCurrentCallbackFree(manager,entityMethod,entity),false)
+ assert.throws(()=>api.assertFixedAllocationStructureIdentity(cap,manager,entity),/foreign or expired allocation/)
+ manager.removeEntity(replacement)
+})
 test('fixed-current eligibility rejects unrelated methods, foreign receivers and Proxy operands without invoking them',async()=>{
  const f=await fixture(),g=await fixture();let calls=0
  const unrelated=()=>{calls++;return true},proxy=<T extends object,>(value:T)=>new Proxy(value,{get(){calls++;throw new Error('Proxy get')},getOwnPropertyDescriptor(){calls++;throw new Error('Proxy descriptor')},getPrototypeOf(){calls++;throw new Error('Proxy prototype')}})

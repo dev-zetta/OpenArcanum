@@ -1036,6 +1036,41 @@ npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --xvfb \
   --out local-data/test-results/alpha-melee-pose-recheck.json
 ```
 
+### Fixed actor membership experiment during the light population review
+
+This variant used the Manager's sealed registry getter in fixed-actor reviews
+and leases. It read the installed registry generation on each call and kept
+the ordinary Map path for unsealed registries. The regression verifies that
+a same-ID replacement makes both the old actor's fixed review and retained
+lease fail, even while the prior generation still holds the old actor.
+
+In an isolated single-actor benchmark, the median lookup fell from 91 to
+68 ns across three fresh processes per build. The Electron profile showed
+132 ms sampled under the old registry descriptor lookup and zero under that
+lookup with the variant. The full light population review accounted for
+846 ms of the slowest tick in the baseline profile and 1,135 ms in the variant.
+
+| Unprofiled build | Run 1 p95 | Run 2 p95 | Run 3 p95 | Median p95 |
+| --- | ---: | ---: | ---: | ---: |
+| `3b0fd52` | 3,090 ms | 2,942 ms | 2,766 ms | 2,942 ms |
+| Sealed getter variant | 3,641 ms | 2,676 ms | 3,249 ms | 3,249 ms |
+
+The engine retains the `3b0fd52` lookup after the variant raised median
+live p95. Every sampled melee tick exceeded 50 ms. Each run used the same
+Shrouded Hills import in Electron 44.7.0 with Xvfb and SwiftShader, 512 MiB
+old-space, 8 MiB semi-space and an 8 GiB per-process data limit. Seed 92
+landed the first click for 4 HP and 3 fatigue on each run, with rendered
+attack frames 0–8.
+
+Receipts, the isolated benchmark timings and the tested patch are under
+`local-data/test-results/2026-11-27-alpha-melee-light-roster/`.
+
+```sh
+npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --xvfb \
+  --data local-data/test-results/2026-11-26-alpha-melee/qualified/melee-world \
+  --out local-data/test-results/alpha-melee-light-roster-recheck.json
+```
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback
