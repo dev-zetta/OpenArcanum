@@ -1477,6 +1477,35 @@ The profiling receipt, live comparison and experimental patch are under
 `local-data/test-results/2026-11-27-alpha-route-performance/`.
 [Reproduction command](ALPHA_SOURCE_IMPORT.md#run-the-dialogue-dagger-and-temple-route)
 
+### Light population lookups during native Walk
+
+Light's last owner pass during apply can use the fixed-allocation checks
+from the same roster and binding table. Each check reads the current
+registry generation, allocation lifetime, prototype and owner map. The
+Reference review uses the prepared handle key after checking both live
+handle words, then validates the live pool slot. Initial Source reviews
+look up the frozen source row and its allocation lease together and still
+review the live lease and provenance fields.
+
+The focused regressions exercised component-name drift, prototype removal,
+a same-ID map alias, registry changes before physical apply, transaction
+rollback, publication failure and restore under the current checkpoint
+schema. The engine and tooling type checks and the engine build passed.
+
+| Unprofiled full route | Overall tick p95 | Native Walk p95 |
+| --- | ---: | ---: |
+| `61548ef` control | 3,731 ms (310 ticks) | 3,973 ms (193 ticks) |
+| Updated Light reviews | 3,768 ms (307 ticks) | 3,932 ms (193 ticks) |
+
+The updated build completed the full dialogue, dagger and temple route
+in Electron 44.7.0 and loaded the checkpoint in fresh Electron and
+authority processes. The rerun used the same world manifest, desktop
+and renderer builds, and 512 MiB old-space, 8 MiB semi-space and 8 GiB
+per-process data limits. It recorded zero renderer errors. One run per
+build showed about a 1% difference in each direction, and the 50 ms gate
+remains open. The replay receipt is under
+`local-data/test-results/2026-11-27-alpha-walk-light/`.
+
 ### Remaining release gates
 
 The current Electron renderer still runs with Node integration enabled and

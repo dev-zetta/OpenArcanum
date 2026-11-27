@@ -25,7 +25,7 @@ before(async()=>{
   const root=path.resolve(__dirname,'../../..'),{build}=await import('esbuild')
   const built=await build({stdin:{contents:`export * from './server/authority/OriginalRuntimeReferences'; export * from './server/authority/OriginalGroundReferences';
     export * from './server/authority/OriginalGroundSources'; export * from './server/authority/OriginalGroundOwnership';
-    export {default as Manager} from './shared/entity/Manager'; export {default as Entity} from './shared/entity/Entity'; export {createAuthorityServer} from './server/authority/AuthorityServer';`,
+    export {default as Manager} from './shared/entity/Manager'; export {default as Entity} from './shared/entity/Entity'; export {createAuthorityServer, CHECKPOINT_SCHEMA_VERSION} from './server/authority/AuthorityServer';`,
     resolveDir:path.join(root,'@openarcanum/agate/src'),sourcefile:'owned-runtime-references.ts'},bundle:true,platform:'node',format:'cjs',target:'node24',write:false,
     external:['electron','workerpool'],loader:{'.glsl':'text'}})
   const compiled=new Module(__filename+'.bundle.cjs',module) as InstanceType<typeof Module>&{_compile(source:string,filename:string):void}
@@ -161,7 +161,7 @@ test('AuthorityServer owns initial runtime registrations through checkpoint rest
   assert.equal(runtime.profile,'scoped-runtime-references-v1');assert.equal(runtime.summary.activeMobiles,4)
   const source=[...first.world.entityManager.entities.values()].find((entity:any)=>entity.sourcePath.endsWith('/'+HELD+'.json')) as any
   assert.equal(runtime.isBound(source),true);assert.equal(runtime.isBound(first.player),false,'development actor is not an original-source allocation')
-  const saved=first.createCheckpoint();assert.equal(saved.version,71);assert.equal(Object.hasOwn(saved,'runtimeReferences'),false)
+  const saved=first.createCheckpoint();assert.equal(saved.version,api.CHECKPOINT_SCHEMA_VERSION);assert.equal(Object.hasOwn(saved,'runtimeReferences'),false)
   first.applyCheckpoint(first.validateCheckpoint(saved));assert.equal(runtime.isBound(source),true);assert.equal(first.contentIdentity,identity)
   assert.equal(JSON.stringify(first.getSnapshot({})).includes('scoped-runtime-references-v1'),false)
   await first.stop();assert.equal(Reflect.get(first,'runtimeReferences'),null);assert.equal(runtime.isBound(source),false)

@@ -115,11 +115,16 @@ interface Binding {
   readonly scopes: Map<string, Scope>
 }
 const captures = new WeakMap<object, Binding>()
+interface InitialRowSelection {
+  readonly row: OriginalRuntimeInitialRow
+  readonly entity: WeakRef<AuthorityEntity>
+  readonly allocation: EntityAllocationLease
+}
 interface InitialRowsBinding {
   readonly initial: OriginalRuntimeReferences
   readonly manager: WeakRef<Manager>
   readonly rows: ReadonlyMap<string, OriginalRuntimeInitialRow>
-  readonly selected: ReadonlyMap<string, {readonly entity: WeakRef<AuthorityEntity>; readonly allocation: EntityAllocationLease}>
+  readonly selected: ReadonlyMap<string, InitialRowSelection>
 }
 const initialRowsCaptures = new WeakMap<object, InitialRowsBinding>()
 const fail = (message: string): never => {throw new Error(`Original runtime references: ${message}`)}
@@ -173,18 +178,21 @@ export function reviewOriginalRuntimeInitialRow(value: OriginalRuntimeInitialRow
   const manager = binding?.manager.deref()
   check(binding && manager, 'unminted or expired initial rows')
   check(captures.get(binding.initial)?.manager === manager, 'unminted, foreign or disposed initial rows')
-  const row = binding.rows.get(key)
-  check(row, 'unknown initial source row')
   if (entity !== undefined) {
     const selected = binding.selected.get(key)
-    check(selected && selected.entity.deref() === entity && selected.allocation.isCurrent() && entity.sourcePath === row.sourcePath &&
+    if (!selected) return fail(binding.rows.has(key) ? 'initial source row does not approve this execution allocation' : 'unknown initial source row')
+    const {row} = selected
+    check(selected.entity.deref() === entity && selected.allocation.isCurrent() && entity.sourcePath === row.sourcePath &&
       entity.base.type === row.type && entity.base.prototype === row.prototypeId && entity.map.entityManager === manager as unknown,
     'initial source row does not approve this execution allocation')
+    return row
   }
+  const row = binding.rows.get(key)
+  check(row, 'unknown initial source row')
   return row
 }
 export function captureOriginalRuntimeInitialRows(initial: OriginalRuntimeReferences): OriginalRuntimeInitialRows {
-  const binding = live(initial), rows: OriginalRuntimeInitialRow[] = [], selected = new Map<string, {entity: WeakRef<AuthorityEntity>; allocation: EntityAllocationLease}>()
+  const binding = live(initial), rows: OriginalRuntimeInitialRow[] = [], selected = new Map<string, InitialRowSelection>()
   for (const scope of binding.scopes.values()) for (const entry of scope.entries.values()) {
     check(valid(scope, entry), 'initial allocation expired before row capture')
     const target = entry.target, row = Object.freeze({key: target.key, mapId: target.mapId, kind: target.kind, type: target.type,
@@ -192,7 +200,7 @@ export function captureOriginalRuntimeInitialRows(initial: OriginalRuntimeRefere
       sourceSha256: target.sourceSha256, source: target.source, allocationIndex: target.baselineTarget?.allocationIndex ?? null,
       sourceEpoch: target.baselineTarget?.epoch ?? null, sourcePath: target.sourcePath})
     rows.push(row)
-    if (entry.entity && entry.allocation) selected.set(row.key, {entity: new WeakRef(entry.entity), allocation: entry.allocation})
+    if (entry.entity && entry.allocation) selected.set(row.key, {row, entity: new WeakRef(entry.entity), allocation: entry.allocation})
   }
   const cap: OriginalRuntimeInitialRows = Object.freeze({profile: 'original-runtime-initial-rows-v1', version: 1,
     identity: createHash('sha256').update('original-runtime-initial-rows-v1').update(initial.identity).update(JSON.stringify(rows)).digest('hex'), rows: Object.freeze(rows)})

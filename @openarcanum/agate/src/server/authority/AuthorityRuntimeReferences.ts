@@ -301,7 +301,7 @@ export interface AuthorityRuntimeReferencePopulationReview {
 }
 interface PopulationExpected {
   readonly actor: WeakRef<Entity>; readonly key: string; readonly incarnation: number
-  readonly low: number; readonly high: number
+  readonly low: number; readonly high: number; readonly handleKey: string
 }
 interface PopulationReview {
   readonly state: WeakRef<State>; readonly registry: WeakRef<ReadonlyMap<string,Entity>>
@@ -2147,7 +2147,7 @@ export default class AuthorityRuntimeReferences {
       const entry=state.actors.get(actor)
       check(entry?.binding&&entry.row.active&&entry.row.key===value.key&&entry.row.incarnation===value.incarnation,'population expectation differs from current allocation')
       actors.add(actor);keys.add(value.key);rows.push(Object.freeze({actor:new WeakRef(actor),key:value.key,incarnation:value.incarnation,
-        low:entry.row.handle.low,high:entry.row.handle.high}))
+        low:entry.row.handle.low,high:entry.row.handle.high,handleKey:handleKey(entry.row.handle)}))
     }
     check(rows.length===[...state.actors.values()].filter(entry=>entry.binding&&entry.row.active).length,'complete active executable population required')
     const work:PopulationReview={state:new WeakRef(state),registry:new WeakRef(state.registry),expected:Object.freeze(rows)}
@@ -2185,7 +2185,7 @@ export default class AuthorityRuntimeReferences {
       for(const expected of work.expected) {
         const actor=expected.actor.deref(),entry=actor&&state.actors.get(actor),binding=entry?.binding,h=entry?.row.handle
         check(actor&&binding&&h&&entry.row.active&&entry.row.key===expected.key&&entry.row.incarnation===expected.incarnation&&
-          h.low===expected.low&&h.high===expected.high&&state.entries.get(expected.key)===entry&&state.handles.get(handleKey(h))===entry&&
+          h.low===expected.low&&h.high===expected.high&&state.entries.get(expected.key)===entry&&state.handles.get(expected.handleKey)===entry&&
           populationPoolValid.call(state.pool,h),'population allocation join changed')
         const kind = binding.member.lineage.kind
         const initial = kind === 'initial-source' || kind === 'controlled' || kind === 'initial-modern'

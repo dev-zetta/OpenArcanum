@@ -885,7 +885,7 @@ export default class AuthorityObjectLights {
         c.registration.preflight(); check(this.#manager.entities === c.registration.entityRegistry, 'birth registration must install before light binding')
         for (const binding of c.bindings.values()) if (!binding.lease) binding.lease = this.#manager.captureEntityAllocation(binding.entity)
       }
-      for (const binding of c.bindings.values()) this.#guard(binding)
+      this.#reviewOwnerBindings(c.bindings, c.sourceFrame?.review)
       check(c.after.owners.every(row => c.bindings.get(row.sourcePath)?.actor.map.id === row.mapId), 'physical owner maps must install before light state')
       check(c.finalPoses.every(row => row.actor.map.id === row.mapId && samePoint(this.#actorPose(row.actor), row.location) &&
         samePoint(this.#actorOffset(row.actor), row.offset)), 'physical owner placement must commit before light placement')
@@ -1885,11 +1885,7 @@ export default class AuthorityObjectLights {
     check(references && registry && bindings && bindings === this.#bindings && this.#populationReferences?.deref() === references &&
       this.#manager.entities === registry && this.#referenceMethods.allocationRevision.call(references) === frame.revision && this.#populationRevision === frame.revision,
       'published source frame population was superseded')
-    const recipe = this.#sourcePopulationReview, fixedChecks = recipe?.review === frame.review ? recipe.fixedChecks : undefined
-    for (const binding of bindings.values()) {
-      const fixedCheck = fixedChecks && lightPopulationApply(lightPopulationWeakGet, fixedChecks, [binding]) as (() => boolean) | undefined
-      this.#guard(binding, fixedCheck)
-    }
+    this.#reviewOwnerBindings(bindings, frame.review)
     // The Reference assertion is the last callback-bearing review. Its own
     // terminal epoch/state/registry fence must not be followed by another
     // public reader which could perform an allocation apply/undo ABA.
@@ -1897,6 +1893,14 @@ export default class AuthorityObjectLights {
     check(this.#scope === scope && this.#world === world && this.#epoch === epoch && this.#bindings === bindings &&
       this.#populationReferences?.deref() === references && scope && (readOwnedRegistryProperty(scope.manager,'entities') ?? Object.getOwnPropertyDescriptor(scope.manager, 'entities')?.value) === registry &&
       this.#populationRevision === frame.revision, 'source frame population changed during review')
+  }
+  #reviewOwnerBindings(bindings: ReadonlyMap<string, OwnerBinding>, review?: AuthorityRuntimeReferencePopulationReview): void {
+    const recipe = this.#sourcePopulationReview
+    const fixedChecks = recipe && recipe.review === review && recipe.bindings.deref() === bindings ? recipe.fixedChecks : undefined
+    for (const binding of bindings.values()) {
+      const fixedCheck = fixedChecks && lightPopulationApply(lightPopulationWeakGet, fixedChecks, [binding]) as (() => boolean) | undefined
+      this.#guard(binding, fixedCheck)
+    }
   }
   #reviewSourceFrame(candidate: LightCandidate, token: object, phase: 'review' | 'installation' | 'publication'): void {
     const frame = candidate.sourceFrame!, work = frame.overlay
