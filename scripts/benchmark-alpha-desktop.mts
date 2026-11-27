@@ -13,11 +13,13 @@ import {build} from 'esbuild'
 
 const {values} = parseArgs({options: {
   data: {type: 'string'}, out: {type: 'string'}, profile: {type: 'boolean'}, xvfb: {type: 'boolean'}, melee: {type: 'boolean'},
-  'melee-seed': {type: 'string'},
+  'melee-seed': {type: 'string'}, 'travel-restart': {type: 'boolean'},
 }})
 assert.equal(process.platform, 'linux', 'This benchmark verifies Linux process limits')
-assert.ok(values.data && values.out, 'Use --data <imported world> --out <new receipt.json> [--melee [--melee-seed <uint32>]] [--profile] [--xvfb]')
+assert.ok(values.data && values.out, 'Use --data <imported world> --out <new receipt.json> [--melee [--melee-seed <uint32>]] [--profile] [--xvfb] [--travel-restart]')
 const meleeSeed = values['melee-seed']
+const travelRestart = values['travel-restart']
+if (travelRestart) assert.ok(!values.melee && !values.profile, 'Travel restart uses the travel world and two separate processes without CPU profiling')
 if (meleeSeed !== undefined) assert.ok(values.melee && /^\d{1,10}$/.test(meleeSeed) && Number(meleeSeed) <= 0xffffffff,
   'A melee seed requires the melee scenario and an unsigned 32-bit integer')
 const root = path.resolve(import.meta.dirname, '..')
@@ -26,6 +28,15 @@ const profileOutput = output.replace(/\.json$/, '') + '.cpuprofile'
 assert.ok(!existsSync(output) && (!values.profile || !existsSync(profileOutput)), 'Use a new receipt path')
 const work = await mkdtemp(path.join(tmpdir(), 'alpha-desktop-benchmark-'))
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
+type CheckpointReading = {map: string; location: number[]; sound: number[]; checkpoint: {savedAt: string}}
+type RestartPhase = {electronPid: number; authorityPid: number; saved?: CheckpointReading; resumed?: CheckpointReading}
+type Samples = {
+  worldSha256: string; errors: string[]; electron: string
+  authority: {ticks: {ms: number; sameSector: number; crossing: number; travel: number; melee: boolean}[]; placements: number[];
+    overlap: number; seededAttacks: number; runtime: {argv: string[]; tickIntervalMs: number; dataSoftBytes: number; dataHardBytes: number}}
+  origin: {location: number[]}; melee: {target?: string}; routes: unknown[]; restart?: RestartPhase
+  renderer: {frames: number[]; firstFrame: number; lastFrame: number; uses: {ackMs: number; path: number[][]}[]; attackAcknowledgements: number[]}
+}
 
 function summarize(samples: number[]) {
   if (!samples.length) return {count: 0}
@@ -96,9 +107,11 @@ try {
   delete env.OPENARCANUM_SCRIPT_MANIFEST
   delete env.OPENARCANUM_MODULE
   delete env.ALPHA_BENCH_MELEE_SEED
+  delete env.ALPHA_BENCH_TRAVEL_RESTART
   if (meleeSeed !== undefined) env.ALPHA_BENCH_MELEE_SEED = meleeSeed
   Object.assign(env, {
-    OPENARCANUM_DATA_PATH: data, ALPHA_BENCH_WORK: work, ALPHA_BENCH_PROFILE: values.profile ? '1' : '0',
+    OPENARCANUM_DATA_PATH: data, OPENARCANUM_ALPHA_SAVE_DIR: path.join(work, 'saves'),
+    ALPHA_BENCH_WORK: work, ALPHA_BENCH_PROFILE: values.profile ? '1' : '0',
     ALPHA_BENCH_MELEE: values.melee ? '1' : '0',
     NODE_OPTIONS: '--max-old-space-size=512 --max-semi-space-size=8',
   })
@@ -106,21 +119,45 @@ try {
   const softwareWebGL = display && values.melee ? ['--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : []
   const args = [...(display ? ['--ozone-platform=x11'] : []), ...softwareWebGL, '--js-flags=--max-old-space-size=512 --max-semi-space-size=8',
     path.join(work, 'desktop.cjs'), ...(values.melee ? ['--source-pc-walk'] : [])]
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn(electron, args, {cwd: root, env, stdio: 'inherit', signal: AbortSignal.timeout(values.melee ? 360_000 : 160_000)})
-    child.once('error', reject)
-    child.once('close', (code, signal) => code === 0 ? resolve() : reject(new Error(`Electron benchmark exited (${signal ?? code})`)))
-  })
-  const samples = JSON.parse(await readFile(path.join(work, 'samples.json'), 'utf8')) as {
-    worldSha256: string; errors: string[]
-    authority: {ticks: {ms: number; sameSector: number; crossing: number; travel: number; melee: boolean}[]; placements: number[];
-      overlap: number; seededAttacks: number; runtime: {argv: string[]; tickIntervalMs: number; dataSoftBytes: number; dataHardBytes: number}}
-    origin: {location: number[]}; melee: {target?: string}
-    renderer: {frames: number[]; firstFrame: number; lastFrame: number; uses: {ackMs: number; path: number[][]}[]; attackAcknowledgements: number[]}
+  async function runDesktop(phase?: 'save' | 'load'): Promise<Samples> {
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(electron, args, {cwd: root, env: phase ? {...env, ALPHA_BENCH_TRAVEL_RESTART: phase} : env,
+        stdio: 'inherit', signal: AbortSignal.timeout(values.melee ? 360_000 : phase ? 240_000 : 160_000)})
+      child.once('error', reject)
+      child.once('close', (code, signal) => code === 0 ? resolve() : reject(new Error(`Electron benchmark exited (${signal ?? code})`)))
+    })
+    const samples: Samples = JSON.parse(await readFile(path.join(work, 'samples.json'), 'utf8'))
+    assert.equal(samples.worldSha256, worldHash)
+    assert.deepEqual(samples.errors, [])
+    return samples
+  }
+  const samples = await runDesktop(travelRestart ? 'save' : undefined)
+  let restart
+  if (travelRestart) {
+    const initial = samples.restart
+    assert.ok(initial?.saved)
+    assert.throws(() => process.kill(initial.authorityPid, 0), {code: 'ESRCH'}, 'The first authority must shut down before restart')
+    const file = path.join(env.OPENARCANUM_ALPHA_SAVE_DIR!, `alpha-${worldHash}.json`)
+    const savedBytes = await readFile(file), checkpointSha256 = hash(savedBytes)
+    const next = await runDesktop('load'), loaded = next.restart
+    assert.ok(loaded?.resumed)
+    assert.notEqual(loaded.electronPid, initial.electronPid)
+    assert.notEqual(loaded.authorityPid, initial.authorityPid)
+    assert.throws(() => process.kill(loaded.authorityPid, 0), {code: 'ESRCH'}, 'The second authority must shut down after returning')
+    const {map, location, sound, checkpoint} = initial.saved
+    assert.deepEqual([loaded.resumed.map, loaded.resumed.location, loaded.resumed.sound, loaded.resumed.checkpoint.savedAt],
+      [map, location, sound, checkpoint.savedAt])
+    assert.equal(hash(await readFile(file)), checkpointSha256, 'Load must not change the saved file')
+    assert.deepEqual(next.authority.runtime, samples.authority.runtime)
+    restart = {initial, loaded, checkpointSha256, checkpointBytes: savedBytes.length}
+    samples.routes.push(...next.routes)
+    samples.renderer.frames.push(...next.renderer.frames)
+    samples.renderer.uses.push(...next.renderer.uses)
+    samples.authority.ticks.push(...next.authority.ticks)
+    samples.authority.placements.push(...next.authority.placements)
+    samples.authority.overlap += next.authority.overlap
   }
   const {authority, renderer} = samples
-  assert.equal(samples.worldSha256, worldHash)
-  assert.deepEqual(samples.errors, [])
   if (values.melee) {
     assert.deepEqual(samples.origin.location, world.melee?.spawn)
     assert.equal(samples.melee.target, world.melee?.opponent)
@@ -144,7 +181,7 @@ try {
   const crossings = authority.ticks.filter(tick => tick.crossing && !tick.travel).map(tick => tick.ms)
   const travel = authority.ticks.filter(tick => tick.travel).map(tick => tick.ms)
   const melee = authority.ticks.filter(tick => tick.melee).map(tick => tick.ms)
-  const report = {...samples, profile: !!values.profile, ...(meleeSeed === undefined ? {} : {meleeSeed: Number(meleeSeed)}),
+  const report = {...samples, profile: !!values.profile, ...(restart ? {restart} : {}), ...(meleeSeed === undefined ? {} : {meleeSeed: Number(meleeSeed)}),
     display: display ? (softwareWebGL.length ? 'Xvfb 1280x900x24 with SwiftShader WebGL' : 'Xvfb 1280x900x24') : 'desktop session',
     authoritySha256: hash(await readFile(path.join(work, 'authority.cjs'))),
     desktopSha256: hash(await readFile(path.join(root, 'dist-electron/main.cjs'))),

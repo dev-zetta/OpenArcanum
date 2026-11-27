@@ -55,6 +55,29 @@ and a temple checkpoint reload in a fresh authority process. The replay
 verified all 17 served audio tracks and reported zero authority errors.
 Local receipts are under `local-data/test-results/2026-11-26-alpha-clean-import/`.
 
+## Save and restart the desktop travel route
+
+The normal desktop launcher enables Save checkpoint and Load checkpoint
+for an imported alpha world. It stores one slot per world manifest at
+`local-data/saves/alpha-<manifest-sha256>.json`. Byte-identical imports
+share the slot. Set `OPENARCANUM_ALPHA_SAVE_DIR` to use a different local
+directory.
+
+Use the travel world to enter the Panarii temple, save there, and quit.
+After launching the same world and starting the local game, select Load
+checkpoint. The renderer should return to the temple with silence. Use
+the temple exit to return to Shrouded Hills.
+
+```sh
+npm run benchmark:alpha-desktop -- --travel-restart --xvfb \
+  --data local-data/alpha-import/world \
+  --out local-data/test-results/alpha-travel-restart.json
+```
+
+The desktop regression sends mouse input to the actual sprites and
+checkpoint controls. It pans the viewport to locate each sprite, verifies
+both process exits, and uses a temporary save directory.
+
 ## Add the verified Shrouded Hills melee encounter
 
 Pass the existing local independent-melee content directory to build a second

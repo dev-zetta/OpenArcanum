@@ -1,6 +1,6 @@
 # First alpha scope and release milestones
 
-Status on 2026-11-26. The local authority foundation (M1) is established. The
+Status on 2026-11-27. The local authority foundation (M1) is established. The
 Shrouded Hills alpha route has a clean import command for its pinned local
 installation. The complete roleplaying slice (M2) and packaged setup still
 need verification. A releasable alpha needs one responsive path from setup
@@ -10,7 +10,7 @@ through gameplay and a fresh-session reload. [Feature roadmap](FEATURE_ROADMAP.m
 
 | Area | Verified scope | Work still needed |
 | --- | --- | --- |
-| Desktop, local server and saves | Electron owns a loopback authority process. One player and read-only observers use protocol 50. Supported state uses transactional checkpoints, currently schema 91. Focused tests cover a fresh authority process restoring the exact recovered dagger, combat stance, position and fatigue. | Verify the full desktop lifecycle from a package on a clean machine. Prove that one candidate restores the scenario's quest, party and travel state together. [Development notes](DEVELOPMENT.md) and [exhaustion replay](ORIGINAL_PC_EXHAUSTION.md). |
+| Desktop, local server and saves | Electron owns a loopback authority process. One player and read-only observers use protocol 50. Supported state uses transactional checkpoints, currently schema 91. A fresh Electron launch restored the temple checkpoint from a clean alpha import. Focused tests cover a fresh authority process restoring the exact recovered dagger, combat stance, position and fatigue. | Verify the full desktop lifecycle from a package on a clean machine. Prove that one candidate restores the scenario's quest, party and travel state together. [Development notes](DEVELOPMENT.md) and [exhaustion replay](ORIGINAL_PC_EXHAUSTION.md). |
 | Maps and interactions | Selected original maps render with recovered geometry, collision, roofs and lighting. Reviewed doors, container transfers, item identity and selected map transitions have client or authority tests. | Validate the chosen route's complete movement, terrain, visuals, sound and interactions in the normal desktop client. [Travel](TRAVEL.md) and [inventory recovery](INVENTORY_RECOVERY.md). |
 | Combat, items and AI | Selected original NPCs have independent damage reactions and defender reads. The equipped dagger applies damage at its original strike frame. Focused replays cover armor, Electrical Shield, exhaustion, death, corpse drops, loot and decay. Utility AI and behavior trees drive owned and reviewed NPC and follower behaviors. | Qualify responsive combat on the chosen route and expand weapons, spells, turn-based combat, opponent behavior and data coverage in later slices. [NPC bodies](ORIGINAL_NPC_BODIES.md), [player combat](ORIGINAL_PLAYER_COMBAT.md) and [AI](AI.md). |
 | Story, party and progression | Selected original dialogue, journal and quest effects, Sogg recruitment and follower behavior, purchases and travel have evidence. Character creation and more progression branches run in owned workshops. | Join a preset, quest or follower consequence, encounter and travel in one original-data desktop session. Original character creation and broad dialogue, follower and progression coverage are separate work. [Dialogue and quests](DIALOGUE_QUESTS.md), [follower loyalty](ORIGINAL_FOLLOWER_LOYALTY.md) and [campaign state](ORIGINAL_CAMPAIGN.md). |
@@ -1367,6 +1367,36 @@ rendered the temple round trip, with both town audio loops restored on return.
 The performance gate, remaining route interactions, and the packaged
 clean-machine run remain open.
 [Alpha source import](ALPHA_SOURCE_IMPORT.md)
+
+### Desktop travel and checkpoint restart
+
+The normal desktop launcher now gives each imported alpha world a saved
+checkpoint slot keyed by the SHA-256 of its world manifest. The travel and
+melee imports get separate slots.
+
+On the clean Shrouded Hills import, native mouse input opened the temple
+through its world sprite. The public Save checkpoint control wrote the
+checkpoint at `[83, 98]`. After Electron and its local authority exited,
+a second launch loaded the same checkpoint through the public control,
+restored the tile and silent temple sound scheme, and accepted a sprite
+click to return to Shrouded Hills at `[84178, 90220]` with sound schemes
+`[4, 30]`. Both authority processes shut down and the saved file hash
+survived Load.
+
+The replay used Electron 44.7.0 with a private Xvfb display, a 512 MiB
+old-space cap, an 8 MiB semi-space cap and an 8 GiB per-process data limit.
+It recorded 65 tile placements and no renderer console errors. Active
+movement and travel tick p95 was 241 ms, and Use acknowledgement p95 was
+145 ms across two clicks. The full responsiveness gate remains open.
+Cross-map travel and the native melee encounter still use separate
+profiles, so their combined run with dialogue and equipment remains
+unverified. The same build also passed ordinary travel and the seeded
+melee replay. The single melee run recorded 3,827 ms p95 across 12 ticks.
+Local receipts are under
+`local-data/test-results/2026-11-27-alpha-desktop-restart/`.
+[Reproduction command](ALPHA_SOURCE_IMPORT.md#save-and-restart-the-desktop-travel-route)
+
+### Remaining release gates
 
 The current Electron renderer still runs with Node integration enabled and
 context isolation and sandboxing disabled. The CI workflow configures build

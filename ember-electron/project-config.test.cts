@@ -1,6 +1,9 @@
 'use strict'
 
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {createHash} = require('node:crypto') as typeof import('node:crypto')
+const {mkdtempSync, mkdirSync, rmSync, writeFileSync} = require('node:fs') as typeof import('node:fs')
+const {tmpdir} = require('node:os') as typeof import('node:os')
 const path = require('node:path') as typeof import('node:path')
 const { test } = require('node:test') as typeof import('node:test')
 const projectConfig = require('../config/project')
@@ -46,6 +49,32 @@ test('inventory workshop selects only its bundled data and never inherits a reta
     assert.equal(config.checkpointPath, path.join(root, 'local-data/saves/inventory-workshop.json'))
     assert.equal(config.authoredGui, false)
   })
+})
+
+test('imported alpha worlds get independent persistent slots keyed by their manifest', () => {
+  const scratch = mkdtempSync(path.join(tmpdir(), 'alpha-project-config-'))
+  const first = path.join(scratch, 'world'), second = path.join(scratch, 'melee'), importedAgain = path.join(scratch, 'repeat')
+  const manifest = '{"format":"openarcanum-alpha-world","version":1}\n'
+  const filename = `alpha-${createHash('sha256').update(manifest).digest('hex')}.json`
+  try {
+    for (const [directory, value] of [[first, manifest], [second, '{"format":"openarcanum-alpha-world","version":1,"melee":{}}\n'], [importedAgain, manifest]]) {
+      mkdirSync(directory)
+      writeFileSync(path.join(directory, 'alpha-world-manifest.json'), value)
+    }
+    const read = (directory: string, saves?: string) => {
+      let config
+      withEnvironment({OPENARCANUM_MODULE: undefined, OPENARCANUM_DATA_PATH: directory,
+        OPENARCANUM_ALPHA_SAVE_DIR: saves, OPENARCANUM_DEVELOPMENT_MAP: undefined}, () => {config = projectConfig()})
+      return config!
+    }
+    const firstConfig = read(first), saves = path.join(scratch, 'private saves')
+    assert.equal(firstConfig.developmentMap, 'Arcanum1-024-fixed')
+    assert.equal(firstConfig.checkpointPath, path.join(root, 'local-data/saves', filename))
+    assert.equal(read(importedAgain).checkpointPath, firstConfig.checkpointPath)
+    assert.notEqual(read(second).checkpointPath, firstConfig.checkpointPath)
+    assert.equal(read(first, saves).checkpointPath, path.join(saves, filename))
+    assert.equal(read(scratch, saves).checkpointPath, configured.checkpointPath)
+  } finally {rmSync(scratch, {recursive: true, force: true})}
 })
 
 test('unknown bundled module names and path-like selections fail explicitly', () => {

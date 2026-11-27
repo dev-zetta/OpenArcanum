@@ -7,7 +7,8 @@ import path from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {app, type WebContents} from 'electron'
 
-const {ALPHA_BENCH_WORK: work, ALPHA_BENCH_PROFILE: profile, ALPHA_BENCH_MELEE: meleeMode} = process.env
+const {ALPHA_BENCH_WORK: work, ALPHA_BENCH_PROFILE: profile, ALPHA_BENCH_MELEE: meleeMode,
+  ALPHA_BENCH_TRAVEL_RESTART: restartPhase} = process.env
 assert.ok(work)
 const root = process.cwd(), engine = path.join(root, '@openarcanum/agate/dist/authority.cjs')
 let authority: ChildProcess | undefined
@@ -36,8 +37,10 @@ interface State {
   map: string
   location: number[]
   epoch: number
+  scriptEpoch: number
   sound: number[] | null
   targets: string[]
+  checkpoint: {action?: string; status?: string; message?: string} | null
 }
 
 async function state(contents: WebContents): Promise<State> {
@@ -49,8 +52,9 @@ async function state(contents: WebContents): Promise<State> {
       error: document.querySelector('[role="alert"]')?.textContent ?? null,
       ready: client?.ready === true && !client.mapLoading && !client.mapActivationPending && !!document.querySelector('canvas'),
       frame, map: snapshot?.mapId, location: snapshot?.actors?.find(actor => actor.id === '0')?.location,
-      epoch: snapshot?.mapEpoch, sound: snapshot?.soundScheme ? [snapshot.soundScheme.music, snapshot.soundScheme.ambient] : null,
-      targets: snapshot?.scriptTargets?.map(target => target.id) ?? []};
+      epoch: snapshot?.mapEpoch, scriptEpoch: snapshot?.scriptEpoch,
+      sound: snapshot?.soundScheme ? [snapshot.soundScheme.music, snapshot.soundScheme.ambient] : null,
+      targets: snapshot?.scriptTargets?.map(target => target.id) ?? [], checkpoint: client?.checkpointState ?? null};
   })()`)
 }
 
@@ -158,7 +162,7 @@ async function click(contents: WebContents, point: {x: number; y: number}) {
   contents.sendInputEvent({type: 'mouseUp', button: 'left', clickCount: 1, ...point})
 }
 
-async function clickCombatButton(contents: WebContents, action: 'toggle-combat-mode' | 'attack-target') {
+async function clickButton(contents: WebContents, action: 'toggle-combat-mode' | 'attack-target' | 'save-checkpoint' | 'load-checkpoint') {
   const point = await contents.executeJavaScript(`(() => {
     const button = document.querySelector('[data-action="${action}"]:enabled');
     if (!button) return null;
@@ -166,14 +170,44 @@ async function clickCombatButton(contents: WebContents, action: 'toggle-combat-m
     const rect = button.getBoundingClientRect(), x = Math.round(rect.left + rect.width / 2), y = Math.round(rect.top + rect.height / 2);
     return button.contains(document.elementFromPoint(x, y)) ? {x, y} : null;
   })()`)
-  assert.ok(point, `Combat button unavailable: ${action}`)
+  assert.ok(point, `Desktop button unavailable: ${action}`)
+  await click(contents, point)
+}
+
+async function clickTravelTarget(contents: WebContents, id: string) {
+  // Pan the viewport for the witness, then send input to the actual sprite.
+  // The test driver never sends an authority Use command in restart mode.
+  const target = `[...client.world.entityManager.entities.values()].find(row => row.sourcePath === ${JSON.stringify(id)})`
+  await contents.executeJavaScript(`(() => {
+    const client = globalThis.AGate._engine.client, entity = ${target};
+    if (!entity) throw new Error('Travel sprite is absent');
+    client.scene.setCameraLocation(entity.base.location);
+  })()`)
+  const point = await contents.executeJavaScript(`(async () => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const client = globalThis.AGate._engine.client, entity = ${target};
+    const sprite = entity?.visual?.classes?.current?.sprite?.iso, canvas = client.scene.pixi.canvas;
+    if (!sprite || !canvas) return null;
+    const bounds = sprite.getBounds(), rect = canvas.getBoundingClientRect(), screen = client.scene.pixi.screen;
+    const stage = client.scene.pixi.stage;
+    const boundary = new client.scene.pixi.renderer.events.rootBoundary.constructor(stage);
+    for (const y of [.5, .35, .65, .2, .8]) for (const x of [.5, .35, .65, .2, .8]) {
+      const px = bounds.x + bounds.width * x, py = bounds.y + bounds.height * y;
+      if (px < 0 || px >= screen.width || py < 0 || py >= screen.height) continue;
+      const point = {x: Math.round(rect.left + px * rect.width / screen.width), y: Math.round(rect.top + py * rect.height / screen.height)};
+      if (document.elementFromPoint(point.x, point.y) !== canvas) continue;
+      for (let node = boundary.hitTest(px, py); node; node = node.parent) if (node === sprite) return point;
+    }
+    return null;
+  })()`)
+  assert.ok(point, `No clickable point for the rendered travel target ${id}`)
   await click(contents, point)
 }
 
 async function fight(contents: WebContents) {
   await contents.executeJavaScript('globalThis.AGate._engine.client.refreshCombat()')
   const initial = await waitForCombat(contents, row => row.backend === 'source-native' && !!row.target && row.canReady, 60_000)
-  await clickCombatButton(contents, 'toggle-combat-mode')
+  await clickButton(contents, 'toggle-combat-mode')
   const ready = (row: CombatReading) => row.phase === 'idle' && row.status === 'ready' && row.target?.attackable && row.canAttack
   const before = await waitForCombat(contents, ready)
   await contents.executeJavaScript(startFrames)
@@ -182,7 +216,7 @@ async function fight(contents: WebContents) {
   const maxAttacks = process.env.ALPHA_BENCH_MELEE_SEED === undefined ? 6 : 1
   for (let attempt = 0; attempt < maxAttacks; attempt++) {
     const started = performance.now()
-    await clickCombatButton(contents, 'attack-target')
+    await clickButton(contents, 'attack-target')
     await waitForCombat(contents, row => row.acknowledgements > attempt && row.phase === 'attacking' && row.command === 'attack')
     const after = await waitForCombat(contents, row => row.acknowledgements > attempt && ready(row), 180_000)
     attacks.push({wallMs: performance.now() - started, targetVitals: after.target.vitals})
@@ -220,23 +254,50 @@ app.once('browser-window-created', (_event, window) => {
         const start = performance.now()
         const [landing] = await Promise.all([
           waitFor(contents, value => value.ready && value.map === map && value.epoch > epoch, 95_000),
-          contents.executeJavaScript(`globalThis.AGate._engine.client.useTarget(${JSON.stringify(id)}).then(() => true)`),
+          restartPhase ? clickTravelTarget(contents, id) :
+            contents.executeJavaScript(`globalThis.AGate._engine.client.useTarget(${JSON.stringify(id)}).then(() => true)`),
         ])
         return {map, location: landing.location, sound: landing.sound, epoch: landing.epoch, elapsedMs: performance.now() - start}
       }
+      const checkpoint = async (action: 'save' | 'load', map: string) => {
+        await clickButton(contents, action === 'save' ? 'save-checkpoint' : 'load-checkpoint')
+        return waitFor(contents, value => {
+          if (value.checkpoint?.status === 'rejected') throw new Error(value.checkpoint.message || `Checkpoint ${action} rejected`)
+          return value.ready && value.map === map && value.checkpoint?.action === action && value.checkpoint.status === 'completed'
+        }, 60_000)
+      }
       const routes = []
+      let restart
       if (meleeMode !== '1') {
         assert.deepEqual(origin.location, [84191, 90237])
         assert.ok(origin.targets.includes(entrance))
+        const resumed = restartPhase === 'load' ? await checkpoint('load', temple) : undefined
+        if (resumed) {
+          assert.ok(resumed.scriptEpoch > origin.scriptEpoch, 'Load must activate a new script session')
+          assert.deepEqual(resumed.location, [83, 98])
+          assert.deepEqual(resumed.sound, [0, 0])
+          assert.ok(resumed.targets.includes(exit))
+        }
         await contents.executeJavaScript(startFrames)
         await request('start')
-        const inside = await follow(entrance, temple, origin.epoch)
-        assert.deepEqual(inside.location, [83, 98])
-        assert.deepEqual(inside.sound, [0, 0])
-        const returned = await follow(exit, town, inside.epoch)
-        assert.deepEqual(returned.location, [84178, 90220])
-        assert.deepEqual(returned.sound, [4, 30])
-        routes.push(inside, returned)
+        const inside = resumed ?? await follow(entrance, temple, origin.epoch)
+        if (!resumed) {
+          assert.deepEqual(inside.location, [83, 98])
+          assert.deepEqual(inside.sound, [0, 0])
+          routes.push(inside)
+        }
+        const saved = restartPhase === 'save' ? await checkpoint('save', temple) : undefined
+        if (saved) assert.deepEqual(saved.location, inside.location)
+        else {
+          const returned = await follow(exit, town, inside.epoch)
+          assert.deepEqual(returned.location, [84178, 90220])
+          assert.deepEqual(returned.sound, [4, 30])
+          routes.push(returned)
+        }
+        if (restartPhase) {
+          assert.ok(authority?.pid)
+          restart = {electronPid: process.pid, authorityPid: authority.pid, saved, resumed}
+        }
       }
       const renderer = await contents.executeJavaScript(`(() => {
         const capture = globalThis.__alphaDesktopCapture, client = globalThis.AGate._engine.client;
@@ -246,6 +307,7 @@ app.once('browser-window-created', (_event, window) => {
       const {profile: cpu, ...samples} = await request('stop')
       writeFileSync(path.join(work, 'samples.json'), JSON.stringify({
         worldSha256: hash(manifest), electron: process.versions.electron, origin, routes, melee, renderer, authority: samples, errors,
+        ...(restart ? {restart} : {}),
       }) + '\n')
       if (cpu) writeFileSync(path.join(work, 'authority.cpuprofile'), JSON.stringify(cpu))
       assert.equal(errors.length, 0, 'Renderer logged errors')
