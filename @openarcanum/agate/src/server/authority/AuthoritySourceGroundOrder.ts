@@ -303,6 +303,7 @@ interface Candidate {
   members?: ReadonlyMap<string, AuthorityRuntimeReferenceCandidateRow>
   memberHandles?: ReadonlyMap<string, AuthorityRuntimeReferenceCandidateRow>
   events: number
+  factEvents?: number
   readonly kind: 'journal' | 'restore'
   status: 'open' | 'sealed' | 'applied'
   appliedEpoch: number
@@ -1490,7 +1491,11 @@ export default class AuthoritySourceGroundOrder {
         else {const inactive = this.#entry(member.row, null, null, member.actor, candidate); state.entries.set(entry.key, inactive); state.handles.set(hkey(inactive.handle), inactive.key)}
         return
       }
-      if (kind === 'facts') {this.#acceptFacts(state, entry, this.#detachedFacts(entry, event.facts), candidate); return}
+      if (kind === 'facts') {
+        this.#acceptFacts(state, entry, this.#detachedFacts(entry, event.facts), candidate)
+        candidate.factEvents = (candidate.factEvents ?? 0) + 1
+        return
+      }
       if (withFacts) this.#acceptFacts(state, entry, this.#detachedFacts(entry, event.facts), candidate)
       if (withTile) {
         const tile = this.#tile(event.tile), offset = event.screenOffset === undefined ? undefined : point(event.screenOffset)
@@ -1740,8 +1745,12 @@ export default class AuthoritySourceGroundOrder {
       scope.references.allocationRevision() === candidate.before.revision
     if (candidate.playerPlacement) check(retained && readAuthorityPartyPlacementGroundStep(candidate.playerPlacement.placement)?.phase === 'applied',
       'player step lost its installed placement or allocation table')
-    const combined = retained && candidate.playerStepPreflight === true && reviewRetainedAuthorityGroundPopulation(scope.references,
-      read => this.#validate(candidate.after, false, undefined, true, read))
+    // A facts-only journal keeps the same actor and link roster. As with a
+    // retained player step, Ground's after-state scan can review the live
+    // allocations while References checks membership and cache coverage.
+    const factsOnly = candidate.factEvents === candidate.events
+    const combined = retained && (candidate.playerStepPreflight === true || factsOnly) && reviewRetainedAuthorityGroundPopulation(scope.references,
+      read => this.#validate(candidate.after, false, undefined, candidate.singleMove, read))
     if (retained) {
       // A journal without a bound allocation candidate can only change links
       // and facts. With the same table, validate the installed population in

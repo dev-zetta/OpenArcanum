@@ -426,6 +426,41 @@ test('detached operation-time facts preserve intermediate insertion history even
   assert.deepEqual(handleStrings(ledger.queryLoadedRows(tile(f), (1 << 14) | (1 << 15), 0).filter((row: any) => row.sourceRowKey === null).map((row: any) => row.handle)), handleStrings([pc, generic]))
 })
 
+test('sealed facts-only journals share the after-state roster review and still reject late physical drift', async t => {
+  const f = await fixture({fixedInitialStructure: true, ownedRegistry: true}); t.after(() => f.close())
+  let aid = 0x28002000, mapReads = 0, fallbackCalls = 0
+  const ledger = f.boot({sourceCurrentAid: (actor: any) => actor === f.player ? aid : null}), pc = f.references.handleFor(f.player),
+    readMap = f.maps.get, original = f.references.assertCurrentAllocationPopulation
+  const prepare = (next: number) => {
+    const token = {}, facts = ledger.read(pc).facts
+    ledger.stage(token, {kind: 'facts', handle: pc, facts: {...facts, currentArtId: next}})
+    const transaction = ledger.prepare(token)
+    transaction.preflightApply()
+    return transaction
+  }
+  const apply = (next: number, fallback: boolean) => {
+    const transaction = prepare(next)
+    if (fallback) f.references.assertCurrentAllocationPopulation = function() {fallbackCalls++; return original.call(this)}
+    aid = next; mapReads = 0
+    try {transaction.apply(); const reads = mapReads; transaction.publish(); return reads}
+    finally {delete f.references.assertCurrentAllocationPopulation; transaction.discard()}
+  }
+  f.maps.get = function(key: string) {mapReads++; return readMap.call(this, key)}
+  try {
+    const combined = apply(aid + 1, false), separate = apply(aid + 1, true)
+    assert.equal(fallbackCalls, 1)
+    assert.ok(combined < separate, `expected fewer live map reads, got ${combined} and ${separate}`)
+    assert.equal(ledger.read(pc).facts.currentArtId, aid)
+    const candidate = prepare(aid), origin = f.player.base.location.x
+    try {
+      f.player.base.location.x++
+      assert.throws(() => candidate.apply(), /unjournaled physical movement/)
+    } finally {f.player.base.location.x = origin; candidate.discard()}
+    apply(aid + 1, false)
+    assert.equal(ledger.read(pc).facts.currentArtId, aid)
+  } finally {delete f.maps.get}
+})
+
 test('genuine staged births require explicit admission and link events then become leased query rows after finalization', async t => {
   const f = await fixture({births: true}); t.after(() => f.close()); const ledger = f.boot(); let actor: any, captured: any
   f.setReferenceFinalizer((final: any) => {captured = admitBirth(f, ledger, final, actor); return paired(final.reference, captured.ground)})

@@ -953,6 +953,49 @@ npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --xvfb \
   --out local-data/test-results/alpha-melee-documents-recheck.json
 ```
 
+### Ground audit during stationary melee
+
+Stationary Ground journals that change only ordering facts can use the
+retained-roster audit when the installed allocation table is sealed. The
+Ground scan reviews actor bindings, physical poses and ordering, while
+RuntimeReferences checks membership and current-ID cache coverage around
+that scan. The fallback keeps its separate reviews for changes to the
+allocation table or when the ordinary Ground reader is unavailable.
+
+Electron 44.7.0 ran the same imported Shrouded Hills encounter under Xvfb
+with SwiftShader. The authority used the same 512 MiB old-space, 8 MiB
+semi-space and 8 GiB per-process data limits. Benchmark seed 92 reproduced
+attack frames 0–8 and a first-click hit for 4 HP and 3 fatigue in each run.
+
+| Unprofiled run | Active melee ticks | Tick p95 |
+| --- | ---: | ---: |
+| Baseline `f7d1915`, run 1 | 11 | 3,045 ms |
+| Baseline `f7d1915`, run 2 | 11 | 3,012 ms |
+| Updated, run 1 | 11 | 2,861 ms |
+| Updated, run 2 | 11 | 2,931 ms |
+| Updated, run 3 | 12 | 2,799 ms |
+
+The median live p95 fell from 3,028 to 2,861 ms. All sampled melee ticks
+still exceeded the 50 ms target.
+
+Profiled desktop receipts record each tick's offset from the profiler
+start. In the baseline, committed animation boundaries accounted for
+2,657 ms of the slowest melee tick's 3,047 ms. The separate Ground reference
+population check accounted for 94 ms of that tick and 523 ms across the run.
+The updated profile sampled the combined audit and recorded no samples in
+the separate pass. Its slowest melee tick was 2,868 ms. The engine build,
+type checks and nine focused tests passed. The new regression checks fewer
+map reads and rejection of a physical change made after preflight. Local
+receipts and profiles are under `local-data/test-results/2026-11-27-alpha-melee-strike/`.
+
+```sh
+npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --xvfb \
+  --data local-data/test-results/2026-11-26-alpha-melee/qualified/melee-world \
+  --out local-data/test-results/alpha-melee-strike-recheck.json
+```
+
+Add `--profile` to capture aligned CPU samples in a separate run.
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback

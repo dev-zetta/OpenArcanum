@@ -1864,7 +1864,7 @@ export default class AuthorityRuntimeReferences {
    * detached snapshot projection. No approval is retained between calls. */
   assertCurrentAllocationPopulation(): void {this.#reviewCurrentPopulation()}
 
-  /** The retained player-step Ground scan can supply all live member reviews
+  /** A retained Ground scan can supply all live member reviews
    * for this invocation. Registry and cache checks remain independent. */
   reviewRetainedGroundPopulation(audit: (read: AllocationRowReader) => void): boolean {
     const scope = this.#scope, state = this.#state

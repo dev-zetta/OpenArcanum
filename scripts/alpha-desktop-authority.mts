@@ -3,7 +3,7 @@ import {Session} from 'node:inspector/promises'
 import {getHeapStatistics} from 'node:v8'
 import {readFileSync} from 'node:fs'
 
-type Tick = {ms: number; sameSector: number; crossing: number; travel: number; melee: boolean}
+type Tick = {ms: number; sameSector: number; crossing: number; travel: number; melee: boolean; profileOffsetMs?: number}
 type Position = {sectorX: number; sectorY: number}
 type MeasuredAuthority = {
   options: {tickMs: number}
@@ -17,6 +17,7 @@ let recording = false
 let overlap = 0
 let active: Tick | undefined
 let profiler: Session | undefined
+let profileStartMs: number | undefined
 let tickIntervalMs: number | undefined
 
 export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}, attackPending?: (authority: unknown) => boolean,
@@ -33,8 +34,9 @@ export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}, at
     const melee = attackPending?.(this) ?? false
     if (!melee) windupSeeded = false
     else if (!windupSeeded && seedWindup?.(this)) {windupSeeded = true; seededAttacks++}
-    const tick = active = {ms: 0, sameSector: 0, crossing: 0, travel: 0, melee}
+    const tick: Tick = active = {ms: 0, sameSector: 0, crossing: 0, travel: 0, melee}
     const started = performance.now()
+    if (profileStartMs !== undefined) tick.profileOffsetMs = started - profileStartMs
     try { await advance.call(this, now) }
     finally {
       tick.ms = performance.now() - started
@@ -76,7 +78,9 @@ export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}, at
           profiler.connect()
           await profiler.post('Profiler.enable')
           await profiler.post('Profiler.setSamplingInterval', {interval: 1000})
+          const beforeStart = performance.now()
           await profiler.post('Profiler.start')
+          profileStartMs = (beforeStart + performance.now()) / 2
         }
         recording = true
         process.send?.({type: 'alpha-bench-started'})
