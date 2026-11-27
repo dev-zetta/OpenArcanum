@@ -21,6 +21,8 @@ import AuthorityObjectLights from './AuthorityObjectLights'
 import AuthorityRuntimeReferences from './AuthorityRuntimeReferences'
 import AuthorityOriginalNpcMotion,{assertAuthorityOriginalNpcMotionBindings} from './AuthorityOriginalNpcMotion'
 import type {PreparedAuthoritySpatialMoves} from './AuthoritySpatialOperations'
+import type {PreparedPartyPlacement} from './AuthorityPartyPlacement'
+import {readAuthorityPartyPlacementPhysical} from './AuthorityPartyPlacementPhysical'
 import AuthorityResources, {readAuthorityResourceActor, readAuthorityResourceRevision} from './AuthorityResources'
 import {assertOriginalObjectLightContent, assertOriginalObjectLightOwnerSource,
   type OriginalObjectLightContent, type OriginalObjectLightOwner} from './OriginalObjectLightContent'
@@ -273,6 +275,8 @@ export default class AuthorityOriginalCurrentAid {
   #pendingReadDrafts = new WeakMap<object,WeakRef<ScriptTransactionDraft>>()
   #drafts = new WeakSet<ScriptTransactionDraft>()
   #pcState:PcAidState|null=null
+  #pcMap: Readonly<{map: AuthorityMap; id: string | undefined}> | null = null
+  #pcPlacementTransitioning = false
   #pcDrafts=new WeakMap<ScriptTransactionDraft,PcAidDraft>()
   #pcPending:PcAidDraft|null=null
   #pcTransitioning=false
@@ -687,13 +691,92 @@ export default class AuthorityOriginalCurrentAid {
     for (const row of fields) check(same(row.descriptor, Object.getOwnPropertyDescriptor(row.object, row.key))&&(!row.ownedRegistry||aidOwnedProperty(row.object,row.key)===row.ownedRegistry), 'captured source visual descriptor changed: '+String(row.key))
     for (const row of nodes) check(Object.getPrototypeOf(row.object) === row.prototype, 'captured source visual prototype changed')
     check(readAuthorityScriptsBindingMap(o.scripts, o.player) === o.map, 'source Script world binding expired')
+    const pcMap = this.#pcMap
+    if (pcMap && pcMap.map !== o.map) this.#reviewPcMap(pcMap)
     for (const binding of this.#bindings) {
       check(binding.lease.isCurrent() && (aidOwnedRegistry(o.manager.entities)?aidOwnedGet(o.manager.entities,binding.actor.id):Map.prototype.get.call(o.manager.entities, binding.actor.id)) === binding.actor &&
-        Map.prototype.get.call(o.manager.prototypes, String(binding.owner.prototypeId)) === binding.prototype && binding.actor.map === o.map,
+        Map.prototype.get.call(o.manager.prototypes, String(binding.owner.prototypeId)) === binding.prototype &&
+        binding.actor.map === (binding.actor === o.player && pcMap ? pcMap.map : o.map),
         'source world/allocation binding expired')
       assertOriginalObjectLightOwnerSource(binding.owner, binding.actor as unknown as Entity, o.manager)
     }
     check(epoch(readAuthorityResourceRevision(o.resources)) === resourceEpoch, 'source resource restore epoch changed')
+  }
+  #reviewPcMap(binding: Readonly<{map: AuthorityMap; id: string | undefined}>): void {
+    const o = this.#scope(), world = o.map.authorityWorld, {map, id} = binding
+    check(o.pcCurrentAid && world && typeof id === 'string' && id === map.id &&
+      map.authorityWorld === world && map.entityManager === o.manager &&
+      Map.prototype.get.call(o.pcCurrentAid.maps, id) === map && Map.prototype.get.call(world.maps, id) === map,
+      'PC placement requires a canonical map in its source world')
+  }
+  /** The geometry retained by this owner. Callers still review their live
+   * actor, registry and word separately. */
+  pcPlacementMap(actor: AuthorityEntity): AuthorityMap {
+    const o = this.#scope()
+    check(actor === o.player, 'current AID map requires its actual controlled PC')
+    return this.#pcMap?.map ?? o.map
+  }
+  /** Keep the source PRO and NPC bindings while the controlled actor moves.
+   * Only a genuine physical placement can replace the PC's captured map edge. */
+  preparePcMapPlacement(placement: PreparedPartyPlacement): PreparedPartyPlacement {
+    const o = this.#scope(), physical = readAuthorityPartyPlacementPhysical(placement)
+    const row = physical.rows.find(value => value.entity === o.player)
+    check(o.pcCurrentAid && row?.source === (this.#pcMap?.map ?? o.map) && physical.phase === 'prepared',
+      'current AID placement requires its actual controlled PC')
+    if (row.destination === row.source) return placement
+
+    const before = this.#pcMap, after = Object.freeze({map: row.destination, id: row.destination.id})
+    const fields = this.#fields, pcState = this.#pcState, generation = this.#generation, nextGeneration = Object.freeze({})
+    const index = fields.findIndex(field => field.object === o.player && field.key === 'map')
+    const mapField = fields[index]
+    check(mapField?.descriptor && Object.hasOwn(mapField.descriptor, 'value') &&
+      mapField.descriptor.writable && mapField.descriptor.value === row.source,
+      'controlled PC requires its captured writable map field')
+    const relocatedFields = fields.slice()
+    relocatedFields[index] = {...mapField, descriptor: {...mapField.descriptor, value: after.map}}
+
+    let installed = false
+    const review = () => {
+      check(this.#options === o && this.#pcState === pcState && pcState && (pcState.word & 0x7c7c0) === 0 &&
+        !this.#pcPending && !this.#pcTransitioning && !this.#activeReads && !this.#restore &&
+        !this.#restoreReservation && !this.#restoreTransitioning &&
+        this.#pcMap === (installed ? after : before) && this.#fields === (installed ? relocatedFields : fields) &&
+        this.#generation === (installed ? nextGeneration : generation), 'quiescent PC standing AID placement required')
+      this.#review()
+      this.#reviewPcMap(after)
+      const live = readAuthorityPartyPlacementPhysical(placement)
+      check(live.phase === (installed ? 'applied' : 'prepared') && live.rows === physical.rows,
+        'current AID placement was superseded')
+    }
+    const transition = (body: () => void) => {
+      check(!this.#pcPlacementTransitioning, 'current AID placement is nonreentrant')
+      this.#pcPlacementTransitioning = true
+      try {body()} finally {this.#pcPlacementTransitioning = false}
+    }
+    review()
+    return Object.freeze({
+      movementOperations: placement.movementOperations,
+      preflightApply: () => transition(() => {review(); placement.preflightApply()}),
+      apply: () => transition(() => {
+        review()
+        placement.apply()
+        this.#pcMap = after
+        this.#fields = relocatedFields
+        this.#generation = nextGeneration
+        installed = true
+      }),
+      preflightRollback: () => transition(() => {if (installed) review(); placement.preflightRollback()}),
+      rollback: () => transition(() => {
+        if (installed) review()
+        placement.rollback()
+        if (installed) {
+          this.#pcMap = before
+          this.#fields = fields
+          this.#generation = generation
+          installed = false
+        }
+      }),
+    })
   }
   /** Defining private tuple/liveness only. No Source/current-word/Resource
    * supplier, saved phase permission or draft/read receipt is produced. */
@@ -1536,7 +1619,7 @@ export default class AuthorityOriginalCurrentAid {
     if(work.phase==='undone')return // retained by the outer rollback-complete tail
     check(work.phase==='prepared','finish AID restore/outer undo before release');release()
   }
-  dispose(): void {check(!this.#restoreTransitioning&&!this.#pcTransitioning,'source AID restore transition is nonreentrant');this.#releasePlanningStates();this.#planningEngine=null;this.#options = null; this.#bindings = []; this.#presentations.clear(); this.#fields = []; this.#nodes = []; this.#drafts = new WeakSet(); this.#restore=null; this.#restoreReservation=null; this.#pendingReads.clear(); this.#retiredRestores=new WeakSet();this.#pcState=null;this.#pcDrafts=new WeakMap();this.#pcPending=null;this.#pcMotionContent=null;this.#actorAnimations.clear();this.#npcMotions=new NpcMotionMap();this.#attackNatives=new NpcMotionMap()}
+  dispose(): void {check(!this.#restoreTransitioning&&!this.#pcTransitioning&&!this.#pcPlacementTransitioning,'source AID transition is nonreentrant');this.#releasePlanningStates();this.#planningEngine=null;this.#options = null; this.#bindings = []; this.#presentations.clear(); this.#fields = []; this.#nodes = []; this.#drafts = new WeakSet(); this.#restore=null; this.#restoreReservation=null; this.#pendingReads.clear(); this.#retiredRestores=new WeakSet();this.#pcState=null;this.#pcMap=null;this.#pcDrafts=new WeakMap();this.#pcPending=null;this.#pcMotionContent=null;this.#actorAnimations.clear();this.#npcMotions=new NpcMotionMap();this.#attackNatives=new NpcMotionMap()}
 }
 // Consumers can retain these constructor-class methods instead of consulting
 // mutable public instance properties at a later transaction phase.
@@ -1603,11 +1686,19 @@ export function readAuthorityOriginalSourcePcCombatAidWork(owner:AuthorityOrigin
 export function acceptsAuthorityOriginalSourcePcCombatAidRead(owner:AuthorityOriginalCurrentAid,...args:Parameters<AuthorityOriginalCurrentAid['acceptsSourcePcCombatRead']>):boolean {return Reflect.apply(sourcePcCombatAccept,owner,args)}
 
 const sourceNpcMotionBind=AuthorityOriginalCurrentAid.prototype.bindNpcMotion,
+  sourcePcAidMap=AuthorityOriginalCurrentAid.prototype.pcPlacementMap,
+  sourcePcAidPlacement=AuthorityOriginalCurrentAid.prototype.preparePcMapPlacement,
   sourcePcAidPrepare=AuthorityOriginalCurrentAid.prototype.preparePcCurrentAidFinalizedWorld,
   sourcePcAidSnapshot=AuthorityOriginalCurrentAid.prototype.pcCurrentAidSnapshot,
   sourceAidRestorePrepare=AuthorityOriginalCurrentAid.prototype.prepareRestoreBinding
 export function bindAuthorityOriginalNpcMotionAid(owner:AuthorityOriginalCurrentAid,...args:Parameters<AuthorityOriginalCurrentAid['bindNpcMotion']>):void {
   Reflect.apply(sourceNpcMotionBind,owner,args)
+}
+export function prepareAuthorityOriginalPcAidPlacement(owner: AuthorityOriginalCurrentAid, placement: PreparedPartyPlacement): PreparedPartyPlacement {
+  return Reflect.apply(sourcePcAidPlacement, owner, [placement])
+}
+export function readAuthorityOriginalPcAidMap(owner: AuthorityOriginalCurrentAid, actor: AuthorityEntity): AuthorityMap {
+  return Reflect.apply(sourcePcAidMap, owner, [actor])
 }
 export function prepareAuthorityOriginalPcAidWorld(owner:AuthorityOriginalCurrentAid,...args:Parameters<AuthorityOriginalCurrentAid['preparePcCurrentAidFinalizedWorld']>):ReturnType<AuthorityOriginalCurrentAid['preparePcCurrentAidFinalizedWorld']> {
   return Reflect.apply(sourcePcAidPrepare,owner,args)

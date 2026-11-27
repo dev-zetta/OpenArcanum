@@ -12,7 +12,7 @@ import {originalEncumbranceLevel} from '../../shared/character/OriginalEncumbran
 import InventoryOwnership from './InventoryOwnership'
 import AuthorityScripts, {readAuthorityScriptsBindingMap} from './AuthorityScripts'
 import AuthorityResources, {readAuthorityResourceActor, readAuthorityResourceRevision} from './AuthorityResources'
-import AuthorityOriginalCurrentAid,{readAuthorityOriginalCurrentAid,peekAuthorityOriginalCurrentAid,assertAuthorityOriginalCurrentAid} from './AuthorityOriginalCurrentAid'
+import AuthorityOriginalCurrentAid,{readAuthorityOriginalCurrentAid,peekAuthorityOriginalCurrentAid,assertAuthorityOriginalCurrentAid,readAuthorityOriginalPcAidMap} from './AuthorityOriginalCurrentAid'
 import CharacterProgression from './CharacterProgression'
 import OriginalCampaignState from './OriginalCampaignState'
 import OriginalConversationState, {readOriginalSocialCampaignPrimaryStats, type OriginalSocialCampaignBindings} from './OriginalConversationState'
@@ -139,14 +139,21 @@ export default class AuthorityOriginalPcMotionInputs {
   #scope():AuthorityOriginalPcMotionInputOptions {check(this.#options,'world owner disposed');return this.#options}
   #bindingScope():OriginalSocialCampaignBindings {check(this.#bindings,'world owner disposed');return this.#bindings}
   #edges():void {
-    this.#scope()
-    for(const field of this.#fields)check(same(field.descriptor,Object.getOwnPropertyDescriptor(field.object,field.key))&&(!field.ownedRegistry||pcInputOwnedProperty(field.object,field.key)===field.ownedRegistry),'captured source DATA edge changed: '+String(field.key))
+    const o=this.#scope()
+    for(const field of this.#fields){
+      const current=Object.getOwnPropertyDescriptor(field.object,field.key), expected=field.descriptor
+      // The player map value can change through the CurrentAid placement
+      // receipt. The descriptor shape and all other captured fields stay exact.
+      const matches=same(expected,current)||field.object===o.player&&field.key==='map'&&expected&&Object.hasOwn(expected,'value')&&
+        same({...expected,value:readAuthorityOriginalPcAidMap(o.currentAid,o.player)},current)
+      check(matches&&(!field.ownedRegistry||pcInputOwnedProperty(field.object,field.key)===field.ownedRegistry),'captured source DATA edge changed: '+String(field.key))
+    }
     for(const node of this.#nodes)check(Object.getPrototypeOf(node.object)===node.prototype,'captured source prototype changed')
   }
   #current():void {
     this.#edges();const o=this.#scope()
     check(this.#lease?.isCurrent()&&(pcInputOwnedRegistry(o.manager.entities)?pcInputOwnedGet(o.manager.entities,'0'):Map.prototype.get.call(o.manager.entities,'0'))===o.player&&(o.player as unknown as Entity).manager===o.manager&&
-      o.player.id==='0'&&o.player.sourcePath==='16086.json'&&o.player.map===o.map&&o.player.base.type==='Pc'&&o.player.base.prototype===16086&&
+      o.player.id==='0'&&o.player.sourcePath==='16086.json'&&(o.player.map===o.map||o.player.map===readAuthorityOriginalPcAidMap(o.currentAid,o.player))&&o.player.base.type==='Pc'&&o.player.base.prototype===16086&&
       o.progression.actor===o.player,'selected controlled PC16086 allocation changed')
     check(this.#flags.length===2&&this.#flags.every(value=>setSize.call(value)===0),'ordinary current Spell/Critter flags must remain empty')
     check(epoch(readAuthorityResourceRevision(o.resources))===this.#epoch,'Resource restore requires fresh motion input composition')

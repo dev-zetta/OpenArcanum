@@ -16,6 +16,10 @@ before(async () => {
   const result = await build({stdin: {contents: `export {createAuthorityServer} from './server/authority/AuthorityServer';
     export {default as AuthorityClient} from './client/network/AuthorityClient';
     export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol';
+    export {preparePartyPlacement} from './server/authority/AuthorityPartyPlacement';
+    export {readAuthorityOriginalSourcePcPlanningOwners} from './server/authority/AuthorityOriginalSpellWorld';
+    export {readAuthorityOriginalCurrentAid} from './server/authority/AuthorityOriginalCurrentAid';
+    export {readAuthorityOriginalPcMotionInputs} from './server/authority/AuthorityOriginalPcMotionInputs';
     export {effectiveWading} from './shared/entity/EntityTerrain';
     export {default as Membership} from './server/authority/PartyMembership';
     export {default as Ai} from './server/authority/AuthorityAi';`,
@@ -103,6 +107,7 @@ test('native alpha script relocation synchronizes centered motion, rolls back an
     await client.start()
     const actor = server.player, motion = server.pcMotionOwner, references = server.liveReferences
     const handle = references.handleFor(actor), origin = position(actor), destination = [origin[0] - 1, origin[1]]
+    const target = 'Arcanum1-024-fixed/Sector/1315/1409/Npc/AB557CA0-158F-11D4-8F1D-00E02920220C.json'
     const engine = server.scripts.engine, resolver = engine.resolver, scriptId = 'owned:alpha-relocation-test'
     const definition = {id: scriptId, name: 'Owned relocation test', realm: 'server', entryPoints: {
       0(ctx: any) {ctx.game.teleport(ctx.playerObject, town, destination); return {kind: 'skip-default'}},
@@ -121,6 +126,47 @@ test('native alpha script relocation synchronizes centered motion, rolls back an
       const before = read()
       assert.throws(() => prepare(1), /idle same-map motion owner/)
       assert.deepEqual(read(), before)
+      // Exercise the real physical and native pose owners at the map boundary.
+      // The route resumes after undo, since activation still has other owners.
+      const templeMap = server.maps.get(temple), townMap = server.map, landing = [83, 98]
+      const {currentAid, pcInputs} = api.readAuthorityOriginalSourcePcPlanningOwners(server.sourceSpellWorld, actor)
+      const npc = [...server.world.entityManager.entities.values()].find(row => (row as {sourcePath: string}).sourcePath === target)
+      assert.ok(npc)
+      const npcWord = api.readAuthorityOriginalCurrentAid(currentAid, npc)
+      const inputs = api.readAuthorityOriginalPcMotionInputs(pcInputs)
+      const descriptor = Object.getOwnPropertyDescriptor(actor, 'map')!
+      const prepareMapPose = (map = templeMap, point = landing) =>
+        motion.prepareCenteredPlacement(api.preparePartyPlacement([{entity: actor, destination: map, position: point}]))
+      const mapPose = prepareMapPose(), superseded = prepareMapPose()
+      Object.defineProperty(actor, 'map', {...descriptor, value: templeMap})
+      try {assert.throws(() => mapPose.apply(), /controlled allocation\/map registry changed/)}
+      finally {Object.defineProperty(actor, 'map', descriptor)}
+      mapPose.preflightApply(); mapPose.apply()
+      try {
+        assert.equal(actor.map, templeMap)
+        assert.deepEqual(position(actor), landing)
+        assert.deepEqual(motion.snapshot().location, landing)
+        assert.equal(motion.snapshot().revision, before.motion.revision + 1)
+        assert.equal(motion.idleCheckpointSnapshot().mapId, temple)
+        assert.equal(motion.sourceCurrentAid(actor), before.word)
+        assert.deepEqual(api.readAuthorityOriginalPcMotionInputs(pcInputs), inputs)
+        assert.equal(npc.map, townMap)
+        assert.equal(api.readAuthorityOriginalCurrentAid(currentAid, npc), npcWord)
+        assert.throws(() => superseded.apply(), /motion prefix was superseded/)
+        const back = prepareMapPose(townMap, origin)
+        back.apply()
+        try {
+          assert.equal(actor.map, townMap)
+          assert.deepEqual(motion.snapshot().location, origin)
+          assert.equal(motion.snapshot().revision, before.motion.revision + 2)
+          assert.equal(motion.sourceCurrentAid(actor), before.word)
+        } finally {back.rollback()}
+        assert.equal(actor.map, templeMap)
+        mapPose.preflightRollback()
+      } finally {mapPose.rollback()}
+      assert.deepEqual(Object.getOwnPropertyDescriptor(actor, 'map'), descriptor)
+      assert.deepEqual(read(), before)
+      await new Promise<void>(resolve => setImmediate(resolve))
       assert.throws(() => prepare(0, true).commit(), /Owned failure after native placement/)
       assert.deepEqual(read(), before)
       await new Promise<void>(resolve => setImmediate(resolve))
@@ -157,7 +203,6 @@ test('native alpha script relocation synchronizes centered motion, rolls back an
       assert.deepEqual(read().physical, origin)
       assert.deepEqual(read().motion.location, origin)
       assert.deepEqual(read().ground, origin)
-      const target = 'Arcanum1-024-fixed/Sector/1315/1409/Npc/AB557CA0-158F-11D4-8F1D-00E02920220C.json'
       const stance = await client.combatMode('0', true, server.revision)
       assert.equal(stance.ok, true, JSON.stringify(stance))
       const strike = await client.attack('0', target, server.revision)

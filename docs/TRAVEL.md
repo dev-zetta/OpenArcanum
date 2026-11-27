@@ -32,13 +32,19 @@ The Shrouded Hills melee profile supports same-map script teleports for the
 idle, centered player. Physical placement, the private motion location and
 Ground reference order commit together. The standing animation word, stable
 reference handle and active map and Script epochs survive the move. Applying a
-script while a player action is queued fails before placement. Cross-map travel
-in this profile still requires handing off the map-bound motion, animation and
-combat services together.
+script while a player action is queued fails before placement.
+
+The placement transaction can now move the idle native PC between the loaded
+town and temple maps while preserving the source animation word and movement
+inputs. The enrolled NPC keeps its town binding. The lower-level replay checks
+the map ID in the private pose snapshot, both directions, rejection of a stale
+placement, and exact rollback. Public travel still needs to activate the map,
+hand off simulation and overlay publication, and restore cross-map checkpoints.
 
 Run the headless replay on the [imported melee world](ALPHA_SOURCE_IMPORT.md#add-the-verified-shrouded-hills-melee-encounter).
 It invokes an owned script against the imported world, exercises rollback, and
-uses the network client to walk after the teleport.
+uses the network client to walk after the same-map teleport. The cross-map
+part exercises the private placement transaction inside the authority.
 
 ```sh
 export OPENARCANUM_ALPHA_NATIVE_WORLD=/absolute/path/to/melee-world

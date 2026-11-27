@@ -20,6 +20,7 @@ import AuthorityResources,{readAuthorityResourceActor,readAuthorityResourceRevis
 import {captureAuthorityResourcePlanningLife,reviewAuthorityResourcePlanningLife,discardAuthorityResourcePlanningLife,type AuthorityResourcePlanningLifeProof} from './AuthorityResources'
 import AuthorityRuntimeReferences,{readAuthorityRuntimeReferenceCandidateMember} from './AuthorityRuntimeReferences'
 import AuthorityOriginalCurrentAid,{readAuthorityOriginalPcStandFrame,readAuthorityOriginalPcStunFrame,readAuthorityOriginalPcDeathFrame,peekAuthorityOriginalCurrentAid,readOriginalPcCurrentAidSnapshot,
+  readAuthorityOriginalPcAidMap,prepareAuthorityOriginalPcAidPlacement,
   bindAuthorityOriginalPcMotionContent as bindContent,stageAuthorityOriginalPcMotionFrame as writeFrame,
   stageAuthorityOriginalPcStandDirection as writeStand,stageAuthorityOriginalPcActionWord as writeItemUseWord} from './AuthorityOriginalCurrentAid'
 import AuthorityOriginalPcMotionInputs,{readAuthorityOriginalPcMotionInputs,type AuthorityOriginalPcMotionInputReading,
@@ -430,10 +431,11 @@ export default class AuthorityOriginalPcMotion {
   }
   #baseLive(expectedRegistry=this.#registry,expectedEpoch=this.#epoch,expectedHandle=this.#handle):AuthorityOriginalPcMotionOptions {
     const o=this.#scope(),registry=expectedRegistry,lease=this.#lease,base=this.#base,offset=this.#offset
+    const map=readAuthorityOriginalPcAidMap(o.currentAid,o.player)
     check(registry&&lease&&base&&offset,'world owner disposed')
     check(lease.isCurrent()&&o.manager.entities===registry&&(pcOwnedRegistryMetadata(registry)?pcOwnedRegistryGet(registry,'0'):Map.prototype.get.call(registry,'0'))===o.player&&
-      o.player.base===base&&o.player.map===o.map&&o.player.id==='0'&&o.player.sourcePath==='16086.json'&&
-      (o.map.entityManager as unknown)===o.manager&&Map.prototype.get.call(o.maps,o.map.id)===o.map,'controlled allocation/map registry changed')
+      o.player.base===base&&o.player.map===map&&o.player.id==='0'&&o.player.sourcePath==='16086.json'&&
+      (map.entityManager as unknown)===o.manager&&Map.prototype.get.call(o.maps,map.id)===map,'controlled allocation/map registry changed')
     for(const row of this.#offsetFields){const now=Object.getOwnPropertyDescriptor(row.object,row.key),old=row.descriptor
       check(old===undefined?now===undefined:now&&now.value===old.value&&now.get===old.get&&now.set===old.set&&now.writable===old.writable&&now.configurable===old.configurable&&now.enumerable===old.enumerable,
         'immutable supplier offset changed')}
@@ -566,7 +568,7 @@ export default class AuthorityOriginalPcMotion {
   idleCheckpointSnapshot():OriginalPcMotionIdleCheckpoint {
     const {state,reading}=this.#projection(),o=this.#scope();this.#stopped(state)
     const image=readOriginalPcMotionIdleCheckpoint({version:2,profile:'selected-source-pc16086-idle-checkpoint-v2',contentIdentity:o.content.identity,
-      mapId:o.map.id,sourcePath:'16086.json',revision:state.revision,location:state.location,screenOffset:state.locomotion.screenOffset})
+      mapId:readAuthorityOriginalPcAidMap(o.currentAid,o.player).id,sourcePath:'16086.json',revision:state.revision,location:state.location,screenOffset:state.locomotion.screenOffset})
     // The last query is the captured pure current-word fence; never accept a
     // state read before a provider changed the source word or this prefix.
     // Stationary combat ART belongs to CurrentAid; locomotion owns the stopped
@@ -591,7 +593,7 @@ export default class AuthorityOriginalPcMotion {
         cell:Object.freeze({slot:cell.slot,generation:cell.generation,allocationSerial:cell.allocationSerial,lane:cell.lane,subject:cell.subject}),
         word:pose.word,frameIntervalMs:pose.frameIntervalMs,frameStartGameMs:pose.frameStartGameMs})
     }else{this.#idle(state);image=readOriginalPcMotionIdleCheckpoint({version:2,profile:'selected-source-pc16086-idle-checkpoint-v2',contentIdentity:o.content.identity,
-      mapId:o.map.id,sourcePath:'16086.json',revision:state.revision,location:state.location,screenOffset:state.locomotion.screenOffset})
+      mapId:readAuthorityOriginalPcAidMap(o.currentAid,o.player).id,sourcePath:'16086.json',revision:state.revision,location:state.location,screenOffset:state.locomotion.screenOffset})
     }
     check(this.#state===state&&peekAuthorityOriginalCurrentAid(o.currentAid,o.player)===reading.currentAid,'native PC motion changed during capture')
     return image
@@ -1217,10 +1219,11 @@ export default class AuthorityOriginalPcMotion {
     const {state:before,reading}=this.#projection(),scope=this.#scope()
     this.#idle(before)
     const physical=readAuthorityPartyPlacementPhysical(placement), row=physical.rows.find(value=>value.entity===scope.player)
-    check(physical.phase==='prepared'&&row?.source===scope.map&&row.destination===scope.map&&
-      same(row.origin,before.location),'centered travel requires the actual same-map PC placement')
+    check(physical.phase==='prepared'&&row?.source===readAuthorityOriginalPcAidMap(scope.currentAid,scope.player)&&
+      same(row.origin,before.location),'centered travel requires the actual PC placement')
+    const boundPlacement=prepareAuthorityOriginalPcAidPlacement(scope.currentAid,placement)
     const {currentAid}=reading
-    const after= same(row.position,before.location) ? before : freeze({...before,
+    const after= row.source===row.destination&&same(row.position,before.location) ? before : freeze({...before,
       revision:before.revision+1,location:row.position})
     check(Number.isSafeInteger(after.revision),'motion revision exhausted')
     let installed=false
@@ -1244,12 +1247,12 @@ export default class AuthorityOriginalPcMotion {
     review(before,'prepared')
     return Object.freeze({
       movementOperations:placement.movementOperations,
-      preflightApply:()=>run(()=>{review(before,'prepared');placement.preflightApply()}),
-      apply:()=>run(()=>{review(before,'prepared');placement.apply();this.#state=after;installed=true}),
-      preflightRollback:()=>run(()=>{if(installed)review(after,'applied');placement.preflightRollback()}),
+      preflightApply:()=>run(()=>{review(before,'prepared');boundPlacement.preflightApply()}),
+      apply:()=>run(()=>{review(before,'prepared');boundPlacement.apply();this.#state=after;installed=true}),
+      preflightRollback:()=>run(()=>{if(installed)review(after,'applied');boundPlacement.preflightRollback()}),
       rollback:()=>run(()=>{
         if(installed)review(after,'applied')
-        placement.rollback()
+        boundPlacement.rollback()
         if(installed){this.#state=before;installed=false}
       }),
     })

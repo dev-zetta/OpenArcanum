@@ -146,6 +146,16 @@ test('late provider descriptor injections are rejected before any replacement Ma
     assert.equal(f.inputs.read().speed,8)
   }
 })
+test('replacing the player map DATA edge with an accessor cannot supply motion inputs',async t=>{
+  const f=await fixture(t),descriptor=Object.getOwnPropertyDescriptor(f.player,'map')!
+  let calls=0
+  Object.defineProperty(f.player,'map',{configurable:true,get(){calls++;return f.map}})
+  try{
+    assert.throws(()=>f.inputs.read(),/DATA edge changed: map/)
+    assert.equal(calls,0)
+  }finally{Object.defineProperty(f.player,'map',descriptor)}
+  assert.equal(f.inputs.read().speed,8)
+})
 test('a genuine provider cannot reenter or dispose the selected input owner while it is reading',async t=>{
   const f=await fixture(t);let armed=false,attempted=false
   f.campaign.bindSkillPoints(f.player.id,()=>{if(armed&&!attempted){attempted=true;assert.throws(()=>f.inputs.read(),/nonreentrant/);assert.throws(()=>f.inputs.dispose(),/nonreentrant/)}return Object.freeze(Array(12).fill(0))})

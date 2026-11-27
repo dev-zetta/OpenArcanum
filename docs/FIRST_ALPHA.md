@@ -1399,11 +1399,15 @@ Local receipts are under
 The imported melee world now supports same-map script relocation for the idle
 native PC. The headless replay verifies the installed pose and Ground order,
 transaction rollback, refusal during walking or a queued attack, and a
-subsequent walk through the network client. The next integration step is a
-transactional handoff of map-bound native services for the town–temple round
-trip. Local verification is under
+subsequent walk through the network client. Local verification is under
 `local-data/test-results/2026-11-27-alpha-native-relocation/`.
 [Same-map relocation replay](TRAVEL.md#same-map-scripts-with-native-pc-movement)
+
+The authority now also verifies a reversible private PC placement into the
+temple and back, with the standing art ID, movement inputs and town NPC
+unchanged. Map activation, overlay publication and cross-map save/load in the
+melee profile remain open. Local verification is under
+`local-data/test-results/2026-11-27-alpha-native-pose-handoff/`.
 
 ### Remaining release gates
 
