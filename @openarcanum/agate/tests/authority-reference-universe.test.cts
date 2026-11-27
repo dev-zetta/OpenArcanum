@@ -302,6 +302,42 @@ test('retained fixed roster checks refuse map, prototype and live registry chang
   assert.equal(f.manager.entities.size, 0)
 })
 
+test('retained component names reject inherited descriptor values and changes during a scan', async () => {
+  const f = await fixedFixture(true, false, true), registry = f.manager.entities,
+    expected = f.read().map((row: any) => ({entity: new WeakRef(row.entity as object), key: row.key, active: row.active,
+      kind: row.lineage.kind, lineageKey: row.lineage.key, sourceRowKey: row.lineage.sourceRowKey})),
+    review = () => api.reviewRetainedAuthorityReferenceRoster(f.cap, f.manager, registry, f.maps, undefined, expected),
+    token = f.scenery.components.find((candidate: any) => candidate.componentName === 'Scenery'),
+    className = Object.getOwnPropertyDescriptor(token, 'name')!, inherited = Object.getOwnPropertyDescriptor(Object.prototype, 'value')
+  assert.equal(review(), true)
+  let getterCalls = 0
+  Object.defineProperty(token, 'name', {configurable: true, get() {getterCalls++; return className.value}})
+  try {
+    assert.throws(review, /component token name changed/)
+    Object.defineProperty(Object.prototype, 'value', {configurable: true, value: className.value})
+    assert.throws(review, /component token name changed/)
+  }
+  finally {restoreOwn(Object.prototype, 'value', inherited); restoreOwn(token, 'name', className)}
+  assert.equal(getterCalls, 0)
+  assert.equal(review(), true)
+
+  const earlier = f.player.components.find((candidate: any) => !f.scenery.components.includes(candidate)),
+    descriptor = Object.getOwnPropertyDescriptor(Object, 'getOwnPropertyDescriptor')!, read = descriptor.value
+  assert.ok(earlier)
+  let changed = false
+  Object.defineProperty(Object, 'getOwnPropertyDescriptor', {...descriptor, value(value: unknown, key: PropertyKey) {
+    if (!changed && value === earlier && key === 'name') {
+      changed = true
+      Object.defineProperty(token, 'name', {...className, value: 'ChangedDuringUniverseReview'})
+    }
+    return Reflect.apply(read, Object, [value, key])
+  }})
+  try {assert.throws(review, /component token name changed/)}
+  finally {restoreOwn(Object, 'getOwnPropertyDescriptor', descriptor); restoreOwn(token, 'name', className)}
+  assert.equal(changed, true)
+  assert.equal(review(), true)
+})
+
 test('fixed initial removal expires the genuine allocation lease without repooling sealed instances or components', async () => {
   const f = await fixedFixture(), old = f.scenery, member = f.member(old), lease = f.manager.captureEntityAllocation(old),
     oldBase = old.base, oldScenery = old.scenery, oldVisual = old.visual, id = old.id, sourcePath = old.sourcePath

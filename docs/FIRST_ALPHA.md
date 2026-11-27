@@ -1187,6 +1187,43 @@ npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --xvfb \
   --out local-data/test-results/alpha-melee-universe-allocation-recheck.json
 ```
 
+### Component-name review experiments
+
+Two variants batched descriptor-kind checks within each actor's review.
+The first rechecked native array iteration each time. The second verified
+the layout of frozen name records at capture and used indexed reads. Both
+still read each constructor's current component name and class name.
+
+| Unprofiled build | Runs | Live melee p95 range | Median p95 |
+| --- | ---: | ---: | ---: |
+| `12c9955` | 6 | 2,577–3,428 ms | 2,800 ms |
+| Per-actor iteration checks | 3 | 2,629–4,741 ms | 3,390 ms |
+| Indexed name records | 5 | 2,745–3,811 ms | 3,194 ms |
+
+Both variants raised median live p95, so the engine uses the `12c9955`
+review. Every sampled melee tick exceeded 50 ms. Electron 44.7.0 used the
+same Shrouded Hills import, Xvfb and SwiftShader, with 512 MiB old-space,
+8 MiB semi-space and an 8 GiB per-process data limit. Each replay landed
+the same first-click hit for 4 HP and 3 fatigue and rendered attack frames
+0–8 with seed 92.
+
+The aligned profiles attributed 200 ms to Universe name checks over the
+baseline replay, 236 ms to per-actor iteration checks and 178 ms to indexed
+name records. An isolated fixed-allocation review in three fresh Node
+processes per build measured median time of 767 ns on the baseline and
+752 ns with indexed name records. The regression covers a changed name
+mid-scan and verifies that a name accessor fails even when an inherited
+property makes its descriptor appear to have a matching value.
+
+Receipts, profiles and the indexed variant patch are under
+`local-data/test-results/2026-11-27-alpha-melee-universe-names/`.
+
+```sh
+npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --xvfb \
+  --data local-data/test-results/2026-11-26-alpha-melee/qualified/melee-world \
+  --out local-data/test-results/alpha-melee-universe-names-recheck.json
+```
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback
