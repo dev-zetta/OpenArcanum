@@ -275,6 +275,33 @@ test('fixed initial canonical map, prototype and registry changes fail current c
   }
 })
 
+test('retained fixed roster checks refuse map, prototype and live registry changes', async () => {
+  const f = await fixedFixture(true, false, true), registry = f.manager.entities,
+    expected = f.read().map((row: any) => ({entity: new WeakRef(row.entity as object), key: row.key, active: row.active,
+      kind: row.lineage.kind, lineageKey: row.lineage.key, sourceRowKey: row.lineage.sourceRowKey})),
+    review = () => api.reviewRetainedAuthorityReferenceRoster(f.cap, f.manager, registry, f.maps, undefined, expected)
+  assert.equal(review(), true)
+  f.scenery.map = {...f.map}
+  try {assert.throws(review, /membership, prototype or map changed/)} finally {f.scenery.map = f.map}
+  const prototype = f.manager.prototypes.get('1000')
+  f.manager.prototypes.delete('1000')
+  try {assert.throws(review, /foreign or expired allocation/)} finally {f.manager.prototypes.set('1000', prototype)}
+  assert.equal(review(), true)
+
+  const token = f.scenery.components.find((candidate: any) => candidate.componentName === 'Scenery'),
+    descriptor = Object.getOwnPropertyDescriptor(Object, 'getOwnPropertyDescriptor')!, read = descriptor.value
+  let changed = false
+  Object.defineProperty(Object, 'getOwnPropertyDescriptor', {...descriptor, value(value: unknown, key: PropertyKey) {
+    if (!changed && value === token && key === 'componentName') {changed = true; f.manager.clearEntities()}
+    return Reflect.apply(read, Object, [value, key])
+  }})
+  try {assert.throws(review, /live registry was superseded/)}
+  finally {Object.defineProperty(Object, 'getOwnPropertyDescriptor', descriptor)}
+  assert.equal(changed, true)
+  assert.equal(registry.get(f.scenery.id) === f.scenery, true)
+  assert.equal(f.manager.entities.size, 0)
+})
+
 test('fixed initial removal expires the genuine allocation lease without repooling sealed instances or components', async () => {
   const f = await fixedFixture(), old = f.scenery, member = f.member(old), lease = f.manager.captureEntityAllocation(old),
     oldBase = old.base, oldScenery = old.scenery, oldVisual = old.visual, id = old.id, sourcePath = old.sourcePath

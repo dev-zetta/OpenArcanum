@@ -259,9 +259,13 @@ export function assertFixedAllocationStructureNames(value: AuthorityFixedAllocat
  * This deliberately grants no map membership or component-name resolution.
  * Readers retain the same mutable checks they performed before protection. */
 export function assertFixedAllocationStructureIdentity(value: AuthorityFixedAllocationStructure, manager: Manager, entity: Entity): void {
-  const binding = scope(value), prototype = binding.prototype.deref()
+  assertFixedAllocationIdentity(scope(value), manager, entity)
+}
+
+function assertFixedAllocationIdentity(binding: Binding, manager: Manager, entity: Entity, registry?: ReadonlyMap<string, Entity>): void {
+  const prototype = binding.prototype.deref()
   check(binding.manager.deref() === manager && binding.entity.deref() === entity && prototype &&
-    allocationCurrent.call(manager,entity) && prototypeCurrent.call(manager,prototype), 'foreign or expired allocation')
+    allocationCurrent.call(manager, entity, registry) && prototypeCurrent.call(manager,prototype), 'foreign or expired allocation')
 }
 
 /** A shared registration lookup applies only to this fixed allocation and
@@ -284,15 +288,16 @@ export function captureFixedAllocationRegistryCheck(value: AuthorityFixedAllocat
  * Dynamic lineage, complete ordered membership and session lifetime remain the
  * surrounding Universe/References transaction's independent responsibilities. */
 export function assertFixedAllocationStructure(value: AuthorityFixedAllocationStructure, manager: Manager, entity: Entity,
-  registry: ReadonlyMap<string, Entity>, maps: ReadonlyMap<string, AuthorityMap>): void {
+  registry: ReadonlyMap<string, Entity>, maps: ReadonlyMap<string, AuthorityMap>, retained = false): void {
   const binding = scope(value)
-  assertFixedAllocationStructureIdentity(value,manager,entity)
+  if (retained) assertFixedAllocationIdentity(binding, manager, entity, registry)
+  else assertFixedAllocationStructureIdentity(value, manager, entity)
   namesCurrent(binding.names)
   const map = entity.map as unknown as AuthorityMap | undefined
   check(map && !types.isProxy(map), 'current map DATA required')
   const mapId = data(map, 'id')?.value, owner = mapManager(map)
   check(typeof mapId === 'string' && owner === manager as unknown && nativeMapGet(maps, mapId) === map &&
-    nativeMapGet(registry, binding.id) === entity,
+    (retained || nativeMapGet(registry, binding.id) === entity),
     'membership, prototype or map changed')
 }
 

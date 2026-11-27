@@ -1150,6 +1150,43 @@ npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --xvfb \
   --out local-data/test-results/alpha-melee-light-allocation-recheck.json
 ```
 
+### Fixed-actor membership in the retained Universe review
+
+The retained Universe scan uses one lookup to check both the live fixed
+allocation and its membership in the exact installed sealed registry. The
+actor and prototype lifetimes, component names, map binding and lineage are
+checked on each review. Ordinary and staged rosters use their existing
+allocation checks.
+
+| Unprofiled build | Run 1 p95 | Run 2 p95 | Run 3 p95 | Median p95 |
+| --- | ---: | ---: | ---: | ---: |
+| `e3d357b` | 2,582 ms | 3,490 ms | 2,707 ms | 2,707 ms |
+| Single registry lookup | 2,659 ms | 2,607 ms | 2,842 ms | 2,659 ms |
+
+The median live melee p95 decreased by 1.7%, with mixed results across
+individual pairs. Median p50 fell from 740 to 714 ms. Every melee tick
+exceeded 50 ms. The same Shrouded Hills import ran in Electron 44.7.0
+with Xvfb and SwiftShader, 512 MiB old-space, 8 MiB semi-space and an 8 GiB
+per-process data limit. Each run reproduced the seed-92 first-click hit
+for 4 HP and 3 fatigue with rendered attack frames 0–8.
+
+The aligned CPU profiles attributed 399 ms to the Universe's fixed
+allocation review over the baseline replay and 360 ms with the change.
+Sampled time in its registry lookups fell from 41 to 23 ms. The separate
+profiled runs measured whole-tick p95 of 2,751 and 3,117 ms, respectively.
+Local receipts and the updated CPU profile are under
+`local-data/test-results/2026-11-27-alpha-melee-universe-allocation/`.
+
+Seventeen focused tests, the test and tooling type checks, and the engine
+build passed. The retained-roster regression covers map and prototype
+drift and a registry replacement partway through the scan.
+
+```sh
+npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --xvfb \
+  --data local-data/test-results/2026-11-26-alpha-melee/qualified/melee-world \
+  --out local-data/test-results/alpha-melee-universe-allocation-recheck.json
+```
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback

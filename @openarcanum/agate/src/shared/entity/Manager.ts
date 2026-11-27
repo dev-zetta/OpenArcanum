@@ -587,10 +587,13 @@ export default class Manager {
   }
   /** Constant selected lifetime only. The separate genuine structure proof
    * owns immutable identity slots; this grants no structure or roster approval. */
-  isFixedEntityAllocationCurrent(entity: Entity): boolean {
+  isFixedEntityAllocationCurrent(entity: Entity, retainedRegistry?: ReadonlyMap<string, Entity>): boolean {
     const fixed = this.#fixedAllocations.get(entity)
     if (!fixed || fixed.retired || planningNativeApply(planningWeakGet,this.#allocationTokens,[entity]) !== fixed.token) return false
     try {
+      // One lookup can establish both live registration and membership in the
+      // caller's exact sealed generation.
+      if (retainedRegistry) return !!this.#ownedRegistry && this.entities === retainedRegistry && registryMapGet(retainedRegistry, fixed.id) === entity
       const registry = managerRegistryValue(this)
       return registryMapGet(registry!,fixed.id) === entity
     } catch { return false }

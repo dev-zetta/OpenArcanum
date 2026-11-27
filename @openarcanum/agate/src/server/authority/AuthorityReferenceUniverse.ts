@@ -583,7 +583,7 @@ function reviewAllocationComponents(row: Allocation, entity: Entity, components:
 }
 
 function reviewAllocation(row: Allocation, manager: Manager, registry: ReadonlyMap<string, Entity>, maps: ReadonlyMap<string, AuthorityMap>,
-  review?:AuthorityReferenceUniverseSupplierReview, sealedEntity?: Entity): Entity {
+  review?:AuthorityReferenceUniverseSupplierReview, sealedEntity?: Entity, retained = false): Entity {
   if(row.nativeRegistration){
    check(review,'allocating registration member requires a fresh supplier scope')
    const entity=supplierApply(initialCaptureDeref,row.entity,[]) as Entity|undefined;check(entity,'registered allocation expired')
@@ -595,7 +595,7 @@ function reviewAllocation(row: Allocation, manager: Manager, registry: ReadonlyM
   if(review)return reviewAllocationWithSuppliers(row,manager,registry,maps,review)
   if (row.structure) {
     const entity = row.entity.deref(); check(entity, 'fixed allocation expired')
-    if(review)reviewAuthorityReferenceSupplier(review,()=>assertFixedAllocationStructure(row.structure!,manager,entity,registry,maps));else assertFixedAllocationStructure(row.structure, manager, entity, registry, maps)
+    assertFixedAllocationStructure(row.structure, manager, entity, registry, maps, retained)
     return entity
   }
   const entity = row.entity.deref(), base = row.base.deref(), prototype = row.prototype.deref(), components = row.components.deref()
@@ -823,9 +823,9 @@ function reviewMember(cap: AuthorityReferenceUniverse, key: string, maps?: Reado
   // Its lookup cannot disagree with the retained RuntimeReferences row.
   // Manager's live lease still checks allocation lifetime and registration
   // after component and map suppliers have run.
-  const sealedEntity = retainedRegistry === binding.registry && !binding.registration ? row.sealedEntity : undefined
+  const retained = retainedRegistry === binding.registry && !binding.registration && !!binding.registryStamp
   const entity = reviewAllocation(row.allocation, binding.manager, binding.registry,
-    maps ?? (review?reviewCaptureMaps(binding):reviewMaps(initial(binding.initial), binding.manager)), review, sealedEntity),
+    maps ?? (review?reviewCaptureMaps(binding):reviewMaps(initial(binding.initial), binding.manager)), review, retained ? row.sealedEntity : undefined, retained),
     current = classify(binding, entity,review,nativeGraph)
   check(current.active === row.active && (current.lineage === row.lineage ||
     current.lineage.kind === row.lineage.kind && current.lineage.key === row.lineage.key &&
