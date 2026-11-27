@@ -426,15 +426,19 @@ test('detached operation-time facts preserve intermediate insertion history even
   assert.deepEqual(handleStrings(ledger.queryLoadedRows(tile(f), (1 << 14) | (1 << 15), 0).filter((row: any) => row.sourceRowKey === null).map((row: any) => row.handle)), handleStrings([pc, generic]))
 })
 
-test('sealed facts-only journals share the after-state roster review and still reject late physical drift', async t => {
-  const f = await fixture({fixedInitialStructure: true, ownedRegistry: true}); t.after(() => f.close())
+test('facts-only journals share the after-state roster review and reject drift at each phase', async t => {
+  const f = await fixture({fixedInitialStructure: true, ownedRegistry: true}, ['Npc']); t.after(() => f.close())
   let aid = 0x28002000, mapReads = 0, fallbackCalls = 0
   const ledger = f.boot({sourceCurrentAid: (actor: any) => actor === f.player ? aid : null}), pc = f.references.handleFor(f.player),
-    readMap = f.maps.get, original = f.references.assertCurrentAllocationPopulation
-  const prepare = (next: number) => {
+    neighbor = f.modern.find((actor: any) => actor.base.type === 'Npc'), readMap = f.maps.get,
+    original = f.references.assertCurrentAllocationPopulation
+  const stage = (next: number) => {
     const token = {}, facts = ledger.read(pc).facts
     ledger.stage(token, {kind: 'facts', handle: pc, facts: {...facts, currentArtId: next}})
-    const transaction = ledger.prepare(token)
+    return token
+  }
+  const prepare = (next: number) => {
+    const transaction = ledger.prepare(stage(next))
     transaction.preflightApply()
     return transaction
   }
@@ -445,17 +449,28 @@ test('sealed facts-only journals share the after-state roster review and still r
     try {transaction.apply(); const reads = mapReads; transaction.publish(); return reads}
     finally {delete f.references.assertCurrentAllocationPopulation; transaction.discard()}
   }
+  const rejectMove = (actor: typeof f.player, audit: () => void) => {
+    const location = actor.base.location, x = location.x
+    location.x++
+    try {assert.throws(audit, /unjournaled physical movement/)}
+    finally {location.x = x}
+  }
+  const unsealed = stage(aid)
+  rejectMove(neighbor, () => ledger.prepare(unsealed))
+  const sealed = ledger.prepare(stage(aid))
+  try {rejectMove(neighbor, sealed.preflightApply)} finally {sealed.discard()}
+  const ready = prepare(aid)
+  try {rejectMove(neighbor, ready.apply)} finally {ready.discard()}
+  apply(aid + 1, false)
+
   f.maps.get = function(key: string) {mapReads++; return readMap.call(this, key)}
   try {
     const combined = apply(aid + 1, false), separate = apply(aid + 1, true)
     assert.equal(fallbackCalls, 1)
     assert.ok(combined < separate, `expected fewer live map reads, got ${combined} and ${separate}`)
     assert.equal(ledger.read(pc).facts.currentArtId, aid)
-    const candidate = prepare(aid), origin = f.player.base.location.x
-    try {
-      f.player.base.location.x++
-      assert.throws(() => candidate.apply(), /unjournaled physical movement/)
-    } finally {f.player.base.location.x = origin; candidate.discard()}
+    const candidate = prepare(aid)
+    try {rejectMove(f.player, candidate.apply)} finally {candidate.discard()}
     apply(aid + 1, false)
     assert.equal(ledger.read(pc).facts.currentArtId, aid)
   } finally {delete f.maps.get}

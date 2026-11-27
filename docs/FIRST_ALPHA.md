@@ -996,6 +996,46 @@ npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --xvfb \
 
 Add `--profile` to capture aligned CPU samples in a separate run.
 
+### Ground pose check experiment during stationary melee
+
+The tested variant reused the actor binding across plain-data pose reads
+at seal, preflight and apply for facts-only Ground journals. The engine
+retains the `90601c6` path because the variant raised live p95. A regression
+now checks that all three phases reject movement by an untouched NPC, and
+that apply still detects player movement when the map reader is wrapped.
+
+Electron 44.7.0 used the same Shrouded Hills import, Xvfb and SwiftShader.
+The memory caps remained 512 MiB old-space, 8 MiB semi-space and 8 GiB
+per-process data. Each run landed the first click for 4 HP and 3 fatigue
+with seed 92 and rendered attack frames 0–8.
+
+| Unprofiled build | Run 1 p95 | Run 2 p95 | Run 3 p95 | Median p95 |
+| --- | ---: | ---: | ---: | ---: |
+| `90601c6` | 2,828 ms | 2,917 ms | 2,743 ms | 2,828 ms |
+| Pose variant | 2,992 ms | 3,027 ms | 2,745 ms | 2,992 ms |
+
+Median live p50 decreased from 723 to 684 ms. All sampled melee ticks
+exceeded 50 ms in both builds.
+
+On the same Shrouded Hills import, the aligned profiles sampled 2,805 ms
+in those three Ground audits on `90601c6` and 2,446 ms with the change.
+The baseline spent 632 ms of that time repeating allocation checks after
+pose reads. The updated profile had no samples in those repeat checks.
+The profiled slowest tick contained 558 ms and 458 ms in the same audits,
+respectively.
+
+The largest remaining cost in the retained profile was the source-frame
+light population review. It accounted for 846 ms of the slowest tick,
+including 776 ms in the Reference population assertion. Local receipts,
+the tested patch and its profile are under
+`local-data/test-results/2026-11-27-alpha-melee-facts/`.
+
+```sh
+npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --xvfb \
+  --data local-data/test-results/2026-11-26-alpha-melee/qualified/melee-world \
+  --out local-data/test-results/alpha-melee-pose-recheck.json
+```
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback
