@@ -20,7 +20,7 @@ import {OriginalPermanentIdCache, compareOriginalObjectIds} from '@openarcanum/o
 import {decodeOriginalObjectId} from '@openarcanum/original-formats/maps/OriginalObject'
 import {projectOriginalFlags} from '@openarcanum/original-formats/maps/OriginalEntityProjection'
 import Entity from '../../shared/entity/Entity'
-import {getFixedAllocationStructure, assertFixedAllocationStructureIdentity, isFixedAllocationStructureIdentityCallbackFree, type AuthorityFixedAllocationStructure} from './AuthorityFixedAllocationStructure'
+import {getFixedAllocationStructure, assertFixedAllocationStructureIdentity, captureFixedAllocationRegistryCheck, isFixedAllocationStructureIdentityCallbackFree, type AuthorityFixedAllocationStructure} from './AuthorityFixedAllocationStructure'
 import Manager, {matchesManagerNativeRegistrationProxyCheck,isManagerEntityAllocationLeaseCallbackFree,reviewManagerNativeRegistrationPreflight,readManagerNativeRegistrationPhase,assertManagerNativeRegistrationEntity,captureManagerPlanningAllocation,captureManagerPlanningAllocationFromLease,assertManagerPlanningAllocation,disposeManagerPlanningAllocation,
   captureManagerPlanningSourceDocument,assertManagerPlanningSourceDocument,disposeManagerPlanningSourceDocument,
   captureManagerSpatialAllocation,assertManagerSpatialAllocation,disposeManagerSpatialAllocation,type EntitySpatialAllocationStamp,
@@ -307,6 +307,7 @@ interface PopulationReview {
   readonly state: WeakRef<State>; readonly registry: WeakRef<ReadonlyMap<string,Entity>>
   readonly expected: readonly PopulationExpected[]
   roster?: readonly RetainedAuthorityReferenceMember[]
+  fixedAllocationChecks?: WeakMap<AuthorityFixedAllocationStructure, () => boolean>
 }
 
 /** Callback-free complete roster image. Full lineage/cache/name reviews remain
@@ -2144,6 +2145,20 @@ export default class AuthorityRuntimeReferences {
     const work=recipe&&typeof recipe==='object'?this.#populationReviews.get(recipe):undefined
     check(work,'unminted or foreign population review');this.#assertPopulationReview(work)
   }
+  capturePopulationFixedAllocationCheck(recipe: AuthorityRuntimeReferencePopulationReview, actor: Entity,
+    structure: AuthorityFixedAllocationStructure): (() => boolean) | null {
+    const work = joinedApply(joinedWeakGet, this.#populationReviews, [recipe]) as PopulationReview | undefined,
+      state = this.#state, scope = this.#scope
+    if (!work || !scope || !state || work.state.deref() !== state || work.registry.deref() !== state.registry) return null
+    const entry = state.actors.get(actor)
+    if (!entry?.row.active || entry.binding?.structure !== structure) return null
+    const review = captureFixedAllocationRegistryCheck(structure, scope.manager, actor, state.registry)
+    if (review) {
+      const checks = work.fixedAllocationChecks ??= new JoinedWeakMap<AuthorityFixedAllocationStructure, () => boolean>()
+      joinedApply(joinedWeakSet, checks, [structure, review])
+    }
+    return review
+  }
   #assertPopulationReview(work:PopulationReview):void {
     check(!this.#populationBusy,'population review is nonreentrant');this.#populationBusy=true
     try {
@@ -2169,7 +2184,9 @@ export default class AuthorityRuntimeReferences {
             // Validate lifetime once after the canonical map lookup. Other
             // rows retain the earlier review and the readback after suppliers.
             check(populationMapGet.call(scope.maps, mapId.value) === map, 'population current map changed')
-            assertFixedAllocationStructureIdentity(binding.structure,scope.manager,actor)
+            const fixedCheck = work.fixedAllocationChecks &&
+              joinedApply(joinedWeakGet, work.fixedAllocationChecks, [binding.structure]) as (() => boolean) | undefined
+            if (!fixedCheck?.()) assertFixedAllocationStructureIdentity(binding.structure,scope.manager,actor)
             continue
           }
         }
@@ -3966,8 +3983,9 @@ export default class AuthorityRuntimeReferences {
 export interface OriginalLightSeedReferenceMethods {
  readonly handleFor:AuthorityRuntimeReferences['handleFor'];readonly allocationRow:AuthorityRuntimeReferences['allocationRow'];readonly allocationRevision:AuthorityRuntimeReferences['allocationRevision'];readonly mapManagerGetter:Function
  readonly createPopulationReview:AuthorityRuntimeReferences['createPopulationReview'];readonly assertPopulationReview:AuthorityRuntimeReferences['assertPopulationReview']
+ readonly capturePopulationFixedAllocationCheck:AuthorityRuntimeReferences['capturePopulationFixedAllocationCheck']
 }
-const originalLightSeedReferenceMethods:OriginalLightSeedReferenceMethods=joinedFreeze({handleFor:AuthorityRuntimeReferences.prototype.handleFor,allocationRow:AuthorityRuntimeReferences.prototype.allocationRow,allocationRevision:AuthorityRuntimeReferences.prototype.allocationRevision,mapManagerGetter:joinedMapManager!,createPopulationReview:AuthorityRuntimeReferences.prototype.createPopulationReview,assertPopulationReview:AuthorityRuntimeReferences.prototype.assertPopulationReview})
+const originalLightSeedReferenceMethods:OriginalLightSeedReferenceMethods=joinedFreeze({handleFor:AuthorityRuntimeReferences.prototype.handleFor,allocationRow:AuthorityRuntimeReferences.prototype.allocationRow,allocationRevision:AuthorityRuntimeReferences.prototype.allocationRevision,mapManagerGetter:joinedMapManager!,createPopulationReview:AuthorityRuntimeReferences.prototype.createPopulationReview,assertPopulationReview:AuthorityRuntimeReferences.prototype.assertPopulationReview,capturePopulationFixedAllocationCheck:AuthorityRuntimeReferences.prototype.capturePopulationFixedAllocationCheck})
 export function readOriginalLightSeedReferenceMethods():OriginalLightSeedReferenceMethods{return originalLightSeedReferenceMethods}
 const lightPopulationRead=AuthorityRuntimeReferences.prototype.readLightSeedPopulation,lightBoundRow=AuthorityRuntimeReferences.prototype.reviewBoundLightSeedPopulationRow,lightAssertRow=AuthorityRuntimeReferences.prototype.assertBoundLightSeedRow,lightSelected=AuthorityRuntimeReferences.prototype.readBoundLightSeedSelectedRow,lightFactsTail=AuthorityRuntimeReferences.prototype.reviewBoundLightSeedFactsTail,lightAssertFactsTail=AuthorityRuntimeReferences.prototype.assertBoundLightSeedFactsTail,lightProtocolLatch=AuthorityRuntimeReferences.prototype.latchBoundLightSeedFault
 function lightSeedProtocolFault(refs:AuthorityRuntimeReferences,operation:AuthorityRuntimeReferenceBoundLightSeedOperation,fault:unknown):never{try{joinedApply(lightProtocolLatch,refs,[operation,fault])}catch{}throw fault}

@@ -455,7 +455,8 @@ export default class AuthorityObjectLights {
   // Reusable expected roster only. Every phase still invokes a fresh complete
   // Reference/Light review; no successful validation result is retained.
   #sourcePopulationReview: {readonly references: WeakRef<AuthorityRuntimeReferences>; readonly bindings: WeakRef<Map<string, OwnerBinding>>;
-    readonly revision: object; readonly review: AuthorityRuntimeReferencePopulationReview} | null = null
+    readonly revision: object; readonly review: AuthorityRuntimeReferencePopulationReview;
+    readonly fixedChecks: WeakMap<OwnerBinding, () => boolean>} | null = null
   constructor(options: AuthorityObjectLightOptions) {
     check(options && !types.isProxy(options) && (options.content === undefined) !== (options.ownedEmpty === undefined), 'one explicit source or owned-empty light profile required')
     this.#referenceMethods=readOriginalLightSeedReferenceMethods()
@@ -649,11 +650,11 @@ export default class AuthorityObjectLights {
       }
     }
   }
-  #guard(binding: OwnerBinding): void {
+  #guard(binding: OwnerBinding, fixedCheck?: () => boolean): void {
     const {actor, entity, base, prototype} = binding
     if (binding.structure) {
       check(actor.map&&this.#maps.get(actor.map.id!)===actor.map&&sameAuthorityWorld(this.#bindingMap,actor.map), 'owner world was superseded')
-      assertFixedAllocationStructureIdentity(binding.structure,this.#manager,entity)
+      if (!fixedCheck?.()) assertFixedAllocationStructureIdentity(binding.structure,this.#manager,entity)
       return
     }
     check(binding.lease?.isCurrent() && entity.manager === this.#manager && actor.id === binding.id && actor.sourcePath === binding.sourcePath &&
@@ -1862,11 +1863,16 @@ export default class AuthorityObjectLights {
       check(binding.reference, 'source frame requires reference-bound light owners')
       return {actor: binding.actor, key: binding.reference.key, incarnation: binding.reference.incarnation}
     })
-    const review = this.#referenceMethods.createPopulationReview.call(references, rows), currentRevision = this.#referenceMethods.allocationRevision.call(references)
+    const review = this.#referenceMethods.createPopulationReview.call(references, rows), fixedChecks = new LightPopulationWeakMap<OwnerBinding, () => boolean>()
+    for (const binding of bindings.values()) if (binding.structure) {
+      const fixedCheck = this.#referenceMethods.capturePopulationFixedAllocationCheck.call(references, review, binding.entity, binding.structure)
+      if (fixedCheck) lightPopulationApply(lightPopulationWeakSet, fixedChecks, [binding, fixedCheck])
+    }
+    const currentRevision = this.#referenceMethods.allocationRevision.call(references)
     check(this.#scope === scope && this.#world === world && this.#epoch === epoch && this.#bindings === bindings &&
       this.#populationReferences?.deref() === references && this.#populationRevision === revision && currentRevision === revision,
       'source frame population changed while creating its review recipe')
-    this.#sourcePopulationReview = {references: new WeakRef(references), bindings: new WeakRef(bindings), revision, review}
+    this.#sourcePopulationReview = {references: new WeakRef(references), bindings: new WeakRef(bindings), revision, review, fixedChecks}
     return review
   }
   /** v4 phase-local scan order: fresh Light allocation guards, one complete
@@ -1879,7 +1885,11 @@ export default class AuthorityObjectLights {
     check(references && registry && bindings && bindings === this.#bindings && this.#populationReferences?.deref() === references &&
       this.#manager.entities === registry && this.#referenceMethods.allocationRevision.call(references) === frame.revision && this.#populationRevision === frame.revision,
       'published source frame population was superseded')
-    for (const binding of bindings.values()) this.#guard(binding)
+    const recipe = this.#sourcePopulationReview, fixedChecks = recipe?.review === frame.review ? recipe.fixedChecks : undefined
+    for (const binding of bindings.values()) {
+      const fixedCheck = fixedChecks && lightPopulationApply(lightPopulationWeakGet, fixedChecks, [binding]) as (() => boolean) | undefined
+      this.#guard(binding, fixedCheck)
+    }
     // The Reference assertion is the last callback-bearing review. Its own
     // terminal epoch/state/registry fence must not be followed by another
     // public reader which could perform an allocation apply/undo ABA.

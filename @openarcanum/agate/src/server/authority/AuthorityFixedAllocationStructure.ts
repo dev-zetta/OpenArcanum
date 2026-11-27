@@ -32,6 +32,7 @@ const assertFixedPrototype = Manager.prototype.assertFixedPrototypeAllocation
 const captureFixedPrototype = Manager.prototype.captureFixedPrototypeAllocation
 const prototypeCurrent = Manager.prototype.isFixedPrototypeAllocationCurrent
 const allocationCurrent = Manager.prototype.isFixedEntityAllocationCurrent
+const captureRegistryCheck = Manager.prototype.captureFixedEntityRegistryCheck
 const fixedMetadataProxy=types.isProxy,fixedMetadataWeakMap=types.isWeakMap,
   fixedMetadataOwn=callbackFreeMetadataOwn,fixedMetadataMapRead=callbackFreeMetadataWeakMap,
   fixedMetadataRefRead=callbackFreeMetadataWeakRef,fixedMetadataCall=callbackFreeMetadataCall,
@@ -261,6 +262,22 @@ export function assertFixedAllocationStructureIdentity(value: AuthorityFixedAllo
   const binding = scope(value), prototype = binding.prototype.deref()
   check(binding.manager.deref() === manager && binding.entity.deref() === entity && prototype &&
     allocationCurrent.call(manager,entity) && prototypeCurrent.call(manager,prototype), 'foreign or expired allocation')
+}
+
+/** A shared registration lookup applies only to this fixed allocation and
+ * immutable registry generation. Prototype lifetime stays independently live. */
+export function captureFixedAllocationRegistryCheck(value: AuthorityFixedAllocationStructure, manager: Manager, entity: Entity,
+  registry: ReadonlyMap<string, Entity>): (() => boolean) | null {
+  const binding = scope(value)
+  if (binding.manager.deref() !== manager || binding.entity.deref() !== entity) return null
+  const registration = captureRegistryCheck.call(manager, entity, registry), prototypeRef = binding.prototype
+  if (!registration) return null
+  return function reviewRegisteredFixedAllocation() {
+    const prototype = prototypeRef.deref(), currentManager = registration()
+    if (!currentManager) return false
+    check(prototype && prototypeCurrent.call(currentManager, prototype), 'foreign or expired allocation')
+    return true
+  }
 }
 
 /** Fresh selected membership/map/prototype/lifetime joins on every call.

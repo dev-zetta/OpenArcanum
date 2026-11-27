@@ -595,6 +595,23 @@ export default class Manager {
       return registryMapGet(registry!,fixed.id) === entity
     } catch { return false }
   }
+  /** The installed owned generation cannot edit its membership. This reader
+   * still checks the live allocation token and retirement on every call. */
+  captureFixedEntityRegistryCheck(entity: Entity, registry: ReadonlyMap<string, Entity>): (() => Manager | null) | null {
+    if (!this.#ownedRegistry || this.entities !== registry) return null
+    const fixed = this.#fixedAllocations.get(entity)
+    if (!fixed || fixed.retired || planningNativeApply(planningWeakGet, this.#allocationTokens, [entity]) !== fixed.token ||
+        registryMapGet(registry, fixed.id) !== entity) return null
+    const owner = new planningAllocationWeakRef(this), target = new planningAllocationWeakRef(entity),
+      generation = new planningAllocationWeakRef(registry), token = fixed.token
+    return function readInstalledFixedEntityRegistry() {
+      const manager = planningNativeApply(planningWeakDeref, owner, []) as Manager | undefined,
+        actor = planningNativeApply(planningWeakDeref, target, []) as Entity | undefined,
+        currentRegistry = planningNativeApply(planningWeakDeref, generation, []) as ReadonlyMap<string, Entity> | undefined
+      return manager && actor && currentRegistry && manager.#fixedAllocations.get(actor)?.retired === false &&
+        planningNativeApply(planningWeakGet, manager.#allocationTokens, [actor]) === token && manager.entities === currentRegistry ? manager : null
+    }
+  }
   /** Fresh path inspection only; the original fixed-current method must still
    * run inside the caller's actual current Ref/World boundary. */
   isFixedEntityAllocationCurrentCallbackFree(method:unknown,entity:Entity):boolean {

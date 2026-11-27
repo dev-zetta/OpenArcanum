@@ -1111,6 +1111,45 @@ npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --xvfb \
   --out local-data/test-results/alpha-melee-population-recheck.json
 ```
 
+### Shared fixed allocation membership in light reviews
+
+When Light and RuntimeReferences have the same fixed allocation, their
+opening and closing checks share the membership verified for the installed
+sealed registry generation. Each use checks the current generation, the
+live allocation token, retirement and the canonical prototype. If the
+generation has changed, the check uses the ordinary allocation reader.
+The intervening Universe, lineage and current-ID cache reviews still run.
+
+| Unprofiled build | Run 1 p95 | Run 2 p95 | Run 3 p95 | Run 4 p95 | Median p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `3706ea6` | 2,693 ms | 3,068 ms | 2,925 ms | 2,583 ms | 2,809 ms |
+| Shared allocation checks | 3,182 ms | 2,544 ms | 2,503 ms | | 2,544 ms |
+
+Median live melee p95 fell by 9.4%, with one updated run above the baseline
+range. Every sampled melee tick exceeded 50 ms. All runs used the same
+Shrouded Hills import in Electron 44.7.0 with Xvfb and SwiftShader, 512 MiB
+old-space, 8 MiB semi-space and an 8 GiB per-process data limit. Seed 92
+reproduced the first-click hit for 4 HP and 3 fatigue with rendered attack
+frames 0–8.
+
+The aligned profiles sampled 802 ms in the light population review of the
+slowest baseline tick and 768 ms with the change. The updated profile had
+no samples in the old fixed-identity reader under Light's opening check,
+which accounted for 41 ms in the baseline's slowest tick. An earlier
+experiment shared the opening check alone and measured a median p95 of
+2,835 ms. Its receipts use the `candidate` prefix and the committed version's
+receipts use `shared` under `local-data/test-results/2026-11-27-alpha-melee-light-allocation/`.
+
+Twelve focused tests, test and tooling type checks, and the engine build
+passed. The regressions cover same-ID replacement and prototype changes both
+between preflights and during the Reference cache audit.
+
+```sh
+npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --xvfb \
+  --data local-data/test-results/2026-11-26-alpha-melee/qualified/melee-world \
+  --out local-data/test-results/alpha-melee-light-allocation-recheck.json
+```
+
 ### Native dagger combat
 
 The recovered-dagger replay now records authority frame duration and loopback

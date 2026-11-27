@@ -52,6 +52,7 @@ before(async () => {
     "export {originalCurrentAidRotation, originalCurrentAidCritterRace} from './shared/entity/OriginalCurrentAid'",
     "export * from '@openarcanum/original-formats/art/OriginalEyeCandyArt'",
     "export * as formats from '@openarcanum/original-formats'",
+    "export {OriginalObjectPool} from '@openarcanum/original-formats/maps/OriginalObjectPool'",
     "export {parseOriginalMapList} from '@openarcanum/original-formats/maps/OriginalMap'",
     "export {originalMobileAggregateBasename} from '@openarcanum/original-formats/maps/OriginalMobileAggregate'",
     "export * as objects from '../../asset-converter/lib/src/maps/OriginalObject.cts'",
@@ -295,6 +296,27 @@ test('sealed Light roster reviews reject unrelated component-name drift at prefl
  try{assert.throws(()=>duringApply.commit(),/component token name changed/)}finally{restore();duringApply.rollback()}
  assert.deepEqual(point(f),origin);assert.equal(f.lights.diagnostics().pendingParticipants,0)
  f.begin(target);assert.equal(f.frame(0).status,'advanced')
+})
+
+test('sealed Light allocations recheck an unrelated prototype before and after Reference cache validation',async t=>{
+ const f=await fixture(t,true,true),id=String(f.sogg.base.prototype),prototypes=f.manager.prototypes,
+  prototype=prototypes.get(id),target=[origin[0]+1,origin[1]+1]
+ assert.ok(prototype);assert.notEqual(id,String(f.player.base.prototype))
+ const pending=f.prepare((draft:any)=>{assert.equal(f.motion.stageBeginSegment(target,draft),true)})
+ const light=f.lastLight();light.preflightApply()
+ prototypes.delete(id)
+ try{assert.throws(()=>light.preflightApply(),/foreign or expired allocation/)}finally{prototypes.set(id,prototype)}
+ const handle=f.references.handleFor(f.sogg),pool=api.OriginalObjectPool.prototype,valid=pool.isValidHandle
+ let changed=false
+ pool.isValidHandle=function(value:any){
+  const result=Reflect.apply(valid,this,[value])
+  if(!changed&&value.low===handle.low&&value.high===handle.high){changed=true;prototypes.delete(id)}
+  return result
+ }
+ try{assert.throws(()=>light.preflightApply(),/foreign or expired allocation/);assert.equal(changed,true)}
+ finally{pool.isValidHandle=valid;prototypes.set(id,prototype)}
+ light.preflightApply();commit(pending)
+ assert.equal(f.frame(0).status,'advanced');assert.equal(f.lights.diagnostics().pendingParticipants,0)
 })
 
 test('generic light projection and independent advance retain their complete selected-reader checks',async t=>{
