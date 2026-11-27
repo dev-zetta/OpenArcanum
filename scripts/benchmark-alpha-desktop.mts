@@ -19,7 +19,8 @@ assert.equal(process.platform, 'linux', 'This benchmark verifies Linux process l
 assert.ok(values.data && values.out, 'Use --data <imported world> --out <new receipt.json> [--melee [--melee-seed <uint32>]] [--profile] [--xvfb] [--travel-restart]')
 const meleeSeed = values['melee-seed']
 const travelRestart = values['travel-restart']
-if (travelRestart) assert.ok(!values.melee && !values.profile, 'Travel restart uses the travel world and two separate processes without CPU profiling')
+const nativeRestart = travelRestart && values.melee
+if (travelRestart) assert.ok(!values.profile, 'Travel restart uses two separate processes without CPU profiling')
 if (meleeSeed !== undefined) assert.ok(values.melee && /^\d{1,10}$/.test(meleeSeed) && Number(meleeSeed) <= 0xffffffff,
   'A melee seed requires the melee scenario and an unsigned 32-bit integer')
 const root = path.resolve(import.meta.dirname, '..')
@@ -29,12 +30,15 @@ assert.ok(!existsSync(output) && (!values.profile || !existsSync(profileOutput))
 const work = await mkdtemp(path.join(tmpdir(), 'alpha-desktop-benchmark-'))
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 type CheckpointReading = {map: string; location: number[]; sound: number[]; checkpoint: {savedAt: string}}
-type RestartPhase = {electronPid: number; authorityPid: number; saved?: CheckpointReading; resumed?: CheckpointReading}
+type Vitals = {life: string; health: number; maxHealth: number; fatigue: number; maxFatigue: number}
+type RestartPhase = {electronPid: number; authorityPid: number; saved?: CheckpointReading; resumed?: CheckpointReading; returnedVitals?: Vitals}
+type CheckpointResources = {action: string; clockMs: number; actor: {id: string}}
 type Samples = {
   worldSha256: string; errors: string[]; electron: string
   authority: {ticks: {ms: number; sameSector: number; crossing: number; travel: number; melee: boolean}[]; placements: number[];
+    checkpointResources: CheckpointResources[];
     overlap: number; seededAttacks: number; runtime: {argv: string[]; tickIntervalMs: number; dataSoftBytes: number; dataHardBytes: number}}
-  origin: {location: number[]}; melee: {target?: string}; routes: unknown[]; restart?: RestartPhase
+  origin: {location: number[]}; melee: {target?: string; after?: Vitals}; routes: unknown[]; restart?: RestartPhase
   renderer: {frames: number[]; firstFrame: number; lastFrame: number; uses: {ackMs: number; path: number[][]}[]; attackAcknowledgements: number[]}
 }
 
@@ -92,7 +96,7 @@ try {
         tx.commit(); tx.flushEffects();
         if (tx.publicationErrors.length) throw new Error('Failed to publish benchmark RNG seed');
         return true;
-      });
+      }, ${JSON.stringify(nativeRestart ? world.melee?.opponent : undefined)});
     `}, outfile: path.join(work, 'authority.cjs')}),
     build({...bundle, entryPoints: ['scripts/alpha-desktop-client.cts'], outfile: path.join(work, 'desktop.cjs')}),
   ])
@@ -122,7 +126,7 @@ try {
   async function runDesktop(phase?: 'save' | 'load'): Promise<Samples> {
     await new Promise<void>((resolve, reject) => {
       const child = spawn(electron, args, {cwd: root, env: phase ? {...env, ALPHA_BENCH_TRAVEL_RESTART: phase} : env,
-        stdio: 'inherit', signal: AbortSignal.timeout(values.melee ? 360_000 : phase ? 240_000 : 160_000)})
+        stdio: 'inherit', signal: AbortSignal.timeout(nativeRestart ? 480_000 : values.melee ? 360_000 : phase ? 240_000 : 160_000)})
       child.once('error', reject)
       child.once('close', (code, signal) => code === 0 ? resolve() : reject(new Error(`Electron benchmark exited (${signal ?? code})`)))
     })
@@ -149,7 +153,25 @@ try {
       [map, location, sound, checkpoint.savedAt])
     assert.equal(hash(await readFile(file)), checkpointSha256, 'Load must not change the saved file')
     assert.deepEqual(next.authority.runtime, samples.authority.runtime)
-    restart = {initial, loaded, checkpointSha256, checkpointBytes: savedBytes.length}
+    let opponentAtCheckpoint
+    if (nativeRestart) {
+      assert.equal(samples.routes.length, 2, 'Finish both legs before closing the first process')
+      assert.equal(next.routes.length, 1, 'Return to town after the fresh-process load')
+      const {resources} = JSON.parse(savedBytes.toString()) as {resources: {clockMs: number; actors: {id: string}[]}}
+      opponentAtCheckpoint = {clockMs: resources.clockMs, actor: resources.actors.find(row => row.id === world.melee?.opponent)}
+      assert.ok(opponentAtCheckpoint.actor, 'Checkpoint omitted the town encounter')
+      assert.deepEqual(samples.authority.checkpointResources, [{action: 'save', ...opponentAtCheckpoint}])
+      assert.deepEqual(next.authority.checkpointResources, [{action: 'load', ...opponentAtCheckpoint}])
+      const hit = samples.melee.after
+      assert.ok(hit)
+      for (const returned of [initial.returnedVitals, loaded.returnedVitals]) {
+        assert.ok(returned)
+        assert.deepEqual([returned.life, returned.health, returned.maxHealth, returned.maxFatigue],
+          [hit.life, hit.health, hit.maxHealth, hit.maxFatigue])
+        assert.ok(returned.fatigue >= hit.fatigue && returned.fatigue <= hit.maxFatigue, 'Unexpected post-hit fatigue recovery')
+      }
+    }
+    restart = {initial, loaded, checkpointSha256, checkpointBytes: savedBytes.length, ...(opponentAtCheckpoint ? {opponentAtCheckpoint} : {})}
     samples.routes.push(...next.routes)
     samples.renderer.frames.push(...next.renderer.frames)
     samples.renderer.uses.push(...next.renderer.uses)
@@ -163,6 +185,7 @@ try {
     assert.equal(samples.melee.target, world.melee?.opponent)
     assert.ok(authority.ticks.some(tick => tick.melee), 'No authoritative melee ticks were recorded')
     assert.ok(renderer.attackAcknowledgements.length > 0, 'No attack acknowledgement was recorded')
+    if (nativeRestart) assert.equal(renderer.uses.length, 3, 'Use both temple legs and the fresh-process exit')
   } else {
     assert.equal(authority.placements.length, 65)
     assert.equal(authority.ticks.reduce((sum, tick) => sum + tick.sameSector + tick.crossing, 0), 65)

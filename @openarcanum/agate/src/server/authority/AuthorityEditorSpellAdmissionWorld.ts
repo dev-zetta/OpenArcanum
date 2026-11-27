@@ -237,12 +237,12 @@ export default class AuthorityEditorSpellAdmissionWorld {
     this.identity=createHash('sha256').update(JSON.stringify([this.profile,o.sources.identity,o.references.identity,o.map.id,'current-ecs-tile/sourcePath/allocation-key-v1'])).digest('hex')
     this.#live();this.#handle(o.player);readAuthorityResourceActor(o.resources,o.player);readOriginalPortalAdmissionState(o.doors,o.player)
   }
-  #live():AuthorityEditorSpellAdmissionWorldOptions {
+  #live(requireActiveMap=true):AuthorityEditorSpellAdmissionWorldOptions {
     const o=this.#options;check(o,'disposed editor admission')
     assertOriginalGroundSources(o.sources)
     for(const edge of this.#tileEdges){const d=Object.getOwnPropertyDescriptor(edge.object,edge.key),e=edge.descriptor
       check(Object.getPrototypeOf(edge.object)===edge.next&&(!e?!d:!!d&&d.value===e.value&&d.get===e.get&&d.set===e.set&&d.writable===e.writable&&d.enumerable===e.enumerable&&d.configurable===e.configurable),'canonical map method descriptor changed')}
-    check(o.map.entityManager===o.manager as unknown&&activeAuthorityMap(o.map)===o.map&&sameAuthorityWorld(o.map,readAuthorityScriptsBindingMap(o.scripts,o.player))&&
+    check(o.map.entityManager===o.manager as unknown&&(!requireActiveMap||activeAuthorityMap(o.map)===o.map)&&sameAuthorityWorld(o.map,readAuthorityScriptsBindingMap(o.scripts,o.player))&&
       o.manager.entities.get(o.player.id)===o.player as unknown,'canonical world/Manager/tile binding changed')
     return o
   }
@@ -392,8 +392,8 @@ export default class AuthorityEditorSpellAdmissionWorld {
         speakerLocation:Object.freeze(host.objectLocation(from)),listenerLocation:Object.freeze(host.objectLocation(to))})
     })
   }
-  assertBindings(manager:Manager,map:AuthorityMap,player:AuthorityEntity,scripts:AuthorityScripts,resources:AuthorityResources):void {
-    const o=this.#live();check(o.manager===manager&&o.map===map&&o.player===player&&o.scripts===scripts&&o.resources===resources,'admission belongs to another editor source world')
+  assertBindings(manager:Manager,map:AuthorityMap,player:AuthorityEntity,scripts:AuthorityScripts,resources:AuthorityResources,scope:'active'|'retained'='active'):void {
+    const o=this.#live(scope!=='retained');check(o.manager===manager&&o.map===map&&o.player===player&&o.scripts===scripts&&o.resources===resources,'admission belongs to another editor source world')
   }
   /** These source facts are for genuine ordered actor-route queries. They do
    * not expose the separately sorted projectile occupancy bucket. */

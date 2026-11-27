@@ -11,13 +11,15 @@ import type AuthorityOriginalSpellWorld from './AuthorityOriginalSpellWorld'
 import type {OriginalEyeCandyArtMetadata} from './OriginalScriptEyeCandyContent'
 import {assertOriginalObjectLightContent, assertOriginalObjectLightOwnerSource,
   type OriginalObjectLightContent, type OriginalObjectLightOwner} from './OriginalObjectLightContent'
-import {authorityMapId, sameAuthorityWorld} from './AuthorityWorldScope'
+import {activeAuthorityMap, authorityMapId, sameAuthorityWorld} from './AuthorityWorldScope'
 import type {AuthorityEntity, AuthorityMap} from './AuthorityTypes'
 import Flags from '../../shared/Flags'
 import AuthorityScripts, {readAuthorityScriptsBindingMap} from './AuthorityScripts'
 import AuthorityResources, {readAuthorityResourceActor, readAuthorityResourceRevision} from './AuthorityResources'
 import AuthorityObjectLights from './AuthorityObjectLights'
-import AuthorityOriginalCurrentAid, {assertAuthorityOriginalCurrentAid, readAuthorityOriginalCurrentAid, readAuthorityOriginalCurrentAidPresentation} from './AuthorityOriginalCurrentAid'
+import AuthorityOriginalCurrentAid, {assertAuthorityOriginalCurrentAid, readAuthorityOriginalCurrentAid, readAuthorityOriginalCurrentAidPresentation, readAuthorityOriginalPcAidMap} from './AuthorityOriginalCurrentAid'
+import type {PreparedPartyPlacement} from './AuthorityPartyPlacement'
+import {readAuthorityPartyPlacementPhysical} from './AuthorityPartyPlacementPhysical'
 import {originalCurrentAidRotation, originalCurrentAidCritterRace} from '../../shared/entity/OriginalCurrentAid'
 import {setOriginalEyeCandyArtRotation, setOriginalEyeCandyArtScale, setOriginalEyeCandyArtFrame, originalEyeCandyArtFrame,decodeOriginalEyeCandyArtId} from '@openarcanum/original-formats/art/OriginalEyeCandyArt'
 import type {PreparedAuthoritySpatialMoves} from './AuthoritySpatialOperations'
@@ -197,12 +199,15 @@ export default class AuthorityEyeCandyPool {
             manager.prototypes.get(String(prototypeId)) !== prototype.deref() || Reflect.get(b, '_prototype') !== basePrototype() ||
             Reflect.get(c, '_prototype') !== critterPrototype() || !sameAuthorityWorld(map, current.map)) fail('actor allocation was retired')
         if (initialOverlayOwner) {
-          const content = owner.#originalEmptyOverlays
+          const content = owner.#originalEmptyOverlays, sourceMap = initialMap.deref()
+          const geometry = runtimeId === '0' && owner.#currentOptions
+            ? readAuthorityOriginalPcAidMap(owner.#currentOptions.currentAid, current) : sourceMap
           if (!content || content !== sourceCatalog?.deref() || content.owner(source) !== initialOverlayOwner || manager.entities !== (owner.#currentRegistry?.() ?? registry()) ||
               manager.prototypes !== prototypeRegistry() ||
-              current.map !== initialMap.deref() || current.map.entityManager !== manager || authorityMapId(current.map) !== mapId ||
+              current.map !== geometry || current.map.entityManager !== manager || !authorityMapId(current.map) ||
               map.authorityWorld !== worldScope() || map.authorityWorld?.maps !== worldMaps() ||
-              !mapId || map.authorityWorld && map.authorityWorld.maps.get(mapId) !== current.map) fail('initial source overlay binding was retired')
+              !mapId || !sourceMap || authorityMapId(sourceMap) !== mapId || map.authorityWorld && (map.authorityWorld.maps.get(mapId) !== sourceMap ||
+                map.authorityWorld.maps.get(current.map.id!) !== current.map)) fail('initial source overlay binding was retired')
           assertOriginalObjectLightContent(content)
           assertOriginalObjectLightOwnerSource(initialOverlayOwner, current, manager)
         }
@@ -630,7 +635,8 @@ export default class AuthorityEyeCandyPool {
    * current frame image, never historical event replay or a new expiry clock. */
   currentWordPresentation(context:AuthorityEyeCandyPublicationContext):OriginalOverlayPresentationState {
     this.#synchronizeEpoch();const options=this.#reviewCurrent(),state=this.#currentWorld!,revision=this.#currentRevision,epoch=this.#epoch,
-      mapId=authorityMapId(this.#live().map),prefix=readAuthorityResourceRevision(options.resources),lanes=this.currentWordLanes()
+      activeMap=activeAuthorityMap(this.#live().map),mapId=authorityMapId(activeMap),prefix=readAuthorityResourceRevision(options.resources),
+      lanes=this.currentWordLanes().filter(lane=>this.#actors.get(lane.actorId)!.validate().map===activeMap)
     if(context.epoch!==epoch||context.mapId!==mapId||!clock(context.revision)||context.mapEpoch!==undefined&&(!clock(context.mapEpoch)||context.mapEpoch<1))fail('source presentation context differs')
     const actors=new Map<string,ReturnType<typeof readAuthorityOriginalCurrentAidPresentation>>()
     for(const lane of lanes)if(!actors.has(lane.actorId))actors.set(lane.actorId,readAuthorityOriginalCurrentAidPresentation(options.currentAid,this.#actors.get(lane.actorId)!.validate()))
@@ -652,7 +658,7 @@ export default class AuthorityEyeCandyPool {
     // last epoch callback too: a same-number provider cannot add Shrunk/Wading.
     for(const id of actors.keys())readAuthorityOriginalCurrentAidPresentation(options.currentAid,this.#actors.get(id)!.validate())
     this.#reviewCurrent();this.#checkCurrentFlags(state)
-    if(actualEpoch!==epoch||this.#epoch!==epoch||this.#currentWorld!==state||this.#currentRevision!==revision||readAuthorityResourceRevision(options.resources)!==prefix)fail('source presentation changed during projection')
+    if(actualEpoch!==epoch||this.#epoch!==epoch||activeAuthorityMap(this.#live().map)!==activeMap||this.#currentWorld!==state||this.#currentRevision!==revision||readAuthorityResourceRevision(options.resources)!==prefix)fail('source presentation changed during projection')
     return result
   }
   /** Private bounded source image. Reads never expire or step a continuation. */
@@ -660,6 +666,37 @@ export default class AuthorityEyeCandyPool {
     this.#synchronizeEpoch();this.#reviewCurrent();this.#checkCurrentFlags(this.#currentWorld!)
     if(this.#currentPending||this.#currentRestore)fail('snapshot requires no outstanding source transaction')
     return this.#currentImage(this.#currentWorld!)
+  }
+  /** Travel retires delivery from the previous public map while retaining the
+   * native words and their game clock on every registered actor. */
+  prepareMapActivation(placement: PreparedPartyPlacement) {
+    this.#synchronizeEpoch()
+    const options = this.#reviewCurrent(), world = this.#live(), physical = readAuthorityPartyPlacementPhysical(placement)
+    const player = this.#actors.get('0')!.validate(), row = physical.rows.find(value=>value.entity===player)
+    if (physical.phase !== 'prepared' || !row || row.source === row.destination) fail('source overlay activation requires cross-map PC placement')
+    const epoch = this.#epoch, nextEpoch = epoch + 1, state = this.#currentWorld!, revision = this.#currentRevision, queue = [...this.#queue]
+    let applied = false
+    const review = (moved: boolean) => {
+      const live = readAuthorityPartyPlacementPhysical(placement), map = moved ? row.destination : row.source
+      if (!clock(nextEpoch) || this.#currentOptions !== options || this.#currentWorld !== state || this.#currentRevision !== revision ||
+          this.#epoch !== (applied ? nextEpoch : epoch) || world.epoch() !== (moved ? nextEpoch : epoch) ||
+          this.#currentPending || this.#currentRestore || this.#reservations.size || activeAuthorityMap(world.map) !== map ||
+          live.rows !== physical.rows || live.phase !== (moved ? 'applied' : 'prepared')) fail('source overlay map activation was superseded')
+      this.#reviewCurrent(); this.#checkCurrentFlags(state)
+    }
+    review(false)
+    return Object.freeze({
+      preflightApply: () => review(false),
+      apply: () => {
+        if (applied) fail('source overlay map activation has already applied')
+        review(true); this.#epoch = nextEpoch; this.#queue.length = 0; applied = true
+      },
+      preflightRollback: () => {if (applied) review(true)},
+      rollback: () => {
+        if (!applied) return
+        review(true); this.#epoch = epoch; this.#queue.splice(0, this.#queue.length, ...queue); applied = false
+      },
+    })
   }
   #currentImage(state:CurrentWorld):OriginalOverlayCurrentWordSnapshot {
     const content=this.#content('spell')as OriginalSpellEyeCandyContent,definition=this.#definition('spell',902)

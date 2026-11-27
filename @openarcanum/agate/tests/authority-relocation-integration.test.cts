@@ -4,6 +4,7 @@
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const {before, afterEach, test} = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
+const {tmpdir} = require('node:os') as typeof import('node:os')
 const path = require('node:path') as typeof import('node:path')
 const crypto = require('node:crypto') as typeof import('node:crypto')
 const Module = require('node:module') as typeof import('node:module') & {_nodeModulePaths(root: string): string[]}
@@ -92,26 +93,32 @@ const scalar = (server: any) => ({mapId: server.mapId, point: position(server.pl
 const nativeAlphaWorld = process.env.OPENARCANUM_ALPHA_NATIVE_WORLD
 test('native alpha script relocation synchronizes centered motion, rolls back and resumes walking', {
   skip: !nativeAlphaWorld, timeout: 180_000,
-}, async () => {
+}, async t => {
   const dataPath = path.resolve(nativeAlphaWorld!), town = 'Arcanum1-024-fixed', temple = 'Shrouded Hills-Panarii Temple Lev 1'
+  const directory = await fs.mkdtemp(path.join(tmpdir(), 'alpha-native-relocation-'))
+  t.after(() => fs.rm(directory, {recursive: true, force: true}))
   const server = api.createAuthorityServer({dataPath, mapId: town, port: 0,
+    checkpointPath: path.join(directory, 'saved.json'),
     scriptManifestPath: path.join(dataPath, 'scripts/alpha/manifest.json'),
     pcMotion: {profile: 'selected-source-pc16086-private-walk-v1'}})
-  let client: any
+  let client: any, failure: unknown
   try {
     const session = await server.start()
     clearInterval(server.timer); server.timer = null
     const errors: string[] = []
+    let observedMapEpoch = 0
     client = new api.AuthorityClient({url: session.url, token: session.ownerToken, protocolVersion: api.AUTHORITY_PROTOCOL_VERSION},
-      {onSnapshot() {}, onError(error: unknown) {errors.push(String(error))}})
+      {onSnapshot(snapshot: {mapEpoch?: number}) {observedMapEpoch = snapshot.mapEpoch ?? 0}, onError(error: unknown) {errors.push(String(error))}})
     await client.start()
     const actor = server.player, motion = server.pcMotionOwner, references = server.liveReferences
-    const handle = references.handleFor(actor), origin = position(actor), destination = [origin[0] - 1, origin[1]]
+    let handle = references.handleFor(actor)
+    const origin = position(actor), destination = [origin[0] - 1, origin[1]]
     const target = 'Arcanum1-024-fixed/Sector/1315/1409/Npc/AB557CA0-158F-11D4-8F1D-00E02920220C.json'
     const engine = server.scripts.engine, resolver = engine.resolver, scriptId = 'owned:alpha-relocation-test'
     const definition = {id: scriptId, name: 'Owned relocation test', realm: 'server', entryPoints: {
       0(ctx: any) {ctx.game.teleport(ctx.playerObject, town, destination); return {kind: 'skip-default'}},
       1(ctx: any) {ctx.game.teleport(ctx.playerObject, temple, [83, 98]); return {kind: 'skip-default'}},
+      2(ctx: any) {ctx.game.teleport(ctx.playerObject, town, origin); return {kind: 'skip-default'}},
     }}
     engine.resolver = {...resolver, resolve(id: string, realm: string) {
       return id === scriptId && realm === 'server' ? definition : resolver.resolve(id, realm)
@@ -124,7 +131,6 @@ test('native alpha script relocation synchronizes centered motion, rolls back an
     })
     try {
       const before = read()
-      assert.throws(() => prepare(1), /idle same-map motion owner/)
       assert.deepEqual(read(), before)
       // Exercise the real physical and native pose owners at the map boundary.
       // The route resumes after undo, since activation still has other owners.
@@ -167,6 +173,21 @@ test('native alpha script relocation synchronizes centered motion, rolls back an
       assert.deepEqual(Object.getOwnPropertyDescriptor(actor, 'map'), descriptor)
       assert.deepEqual(read(), before)
       await new Promise<void>(resolve => setImmediate(resolve))
+      assert.throws(() => prepare(1, true).commit(), /Owned failure after native placement/)
+      assert.deepEqual(read(), before)
+      await new Promise<void>(resolve => setImmediate(resolve))
+      const across = prepare(1)
+      across.commit()
+      try {
+        const current = read()
+        assert.equal(current.map, temple)
+        assert.deepEqual(current.ground, landing)
+        assert.deepEqual(current.epochs, before.epochs.map(epoch => epoch + 1))
+        assert.equal(server.eyeCandyPool.currentWordPresentation({epoch: server.scriptEpoch, mapId: temple, revision: server.revision}).mapId, temple)
+        assert.deepEqual(server.eyeCandyPool.state('spell', temple).actors.map((row: {id: string}) => row.id), ['0'])
+      } finally {across.rollback()}
+      assert.deepEqual(read(), before)
+      await new Promise<void>(resolve => setImmediate(resolve))
       assert.throws(() => prepare(0, true).commit(), /Owned failure after native placement/)
       assert.deepEqual(read(), before)
       await new Promise<void>(resolve => setImmediate(resolve))
@@ -193,7 +214,7 @@ test('native alpha script relocation synchronizes centered motion, rolls back an
       server.publish()
       const moved = await client.move('0', origin, false)
       assert.equal(moved.ok, true)
-      assert.throws(() => prepare(), /idle same-map motion owner/)
+      assert.throws(() => prepare(), /idle motion owner/)
       for (let frame = 0; server.movement && frame < 30; frame++) {
         await server.advanceSimulationAsync(server.scriptTickAt + 250)
         await new Promise<void>(resolve => setImmediate(resolve))
@@ -203,6 +224,32 @@ test('native alpha script relocation synchronizes centered motion, rolls back an
       assert.deepEqual(read().physical, origin)
       assert.deepEqual(read().motion.location, origin)
       assert.deepEqual(read().ground, origin)
+
+      const commitTrip = (entryLine: number) => {
+        const trip = prepare(entryLine)
+        trip.commit(); trip.flushEffects()
+        assert.deepEqual(trip.publicationErrors, [])
+        server.publish()
+      }
+      commitTrip(1)
+      server.paused = true
+      try {await server.checkpointStore.write(server.createCheckpoint())} finally {server.paused = false}
+      commitTrip(2)
+      server.paused = true
+      try {server.applyCheckpoint(server.validateCheckpoint(await server.checkpointStore.read()))} finally {server.paused = false}
+      handle = references.handleFor(actor)
+      assert.equal(server.mapId, temple)
+      assert.deepEqual(position(actor), landing)
+      assert.equal(server.eyeCandyPool.state('spell', temple).actors.length, 1)
+      await server.advanceSimulationAsync(server.scriptTickAt + 50)
+      server.assertHealthyWorld()
+      commitTrip(2)
+      assert.equal(server.mapId, town)
+      assert.deepEqual(position(actor), origin)
+      server.publish()
+      for (let attempt = 0; observedMapEpoch !== server.mapEpoch && attempt < 100; attempt++)
+        await new Promise<void>(resolve => setTimeout(resolve, 20))
+      assert.equal(observedMapEpoch, server.mapEpoch)
       const stance = await client.combatMode('0', true, server.revision)
       assert.equal(stance.ok, true, JSON.stringify(stance))
       const strike = await client.attack('0', target, server.revision)
@@ -212,7 +259,18 @@ test('native alpha script relocation synchronizes centered motion, rolls back an
       assert.deepEqual(read(), queued)
       assert.deepEqual(errors, [])
     } finally {engine.resolver = resolver}
-  } finally {client?.close(); await server.stop()}
+  } catch (error) {
+    failure = error
+    if (error instanceof Error && error.cause) console.error(require('node:util').inspect(error.cause, {depth: 8}))
+    throw error
+  } finally {
+    client?.close()
+    try {await server.stop()}
+    catch (cleanup) {
+      if (failure) throw new AggregateError([failure, cleanup], 'Native relocation and cleanup failed', {cause: failure})
+      throw cleanup
+    }
+  }
 })
 
 test('actual script teleport samples destination Wading and discovers its map in the same commit', async t => {

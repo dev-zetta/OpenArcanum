@@ -34,6 +34,10 @@ export interface OriginalOverlayPresentationState {
   readonly lanes: readonly OriginalOverlayPresentationLane[]
 }
 const target = 'Arcanum1-024-fixed/Sector/1315/1409/Npc/AB557CA0-158F-11D4-8F1D-00E02920220C.json'
+export const ORIGINAL_OVERLAY_TEMPLE_MAP = 'Shrouded Hills-Panarii Temple Lev 1'
+export function isOriginalOverlayPresentationMap(value: unknown): value is string {
+  return value === 'Arcanum1-024-fixed' || value === ORIGINAL_OVERLAY_TEMPLE_MAP
+}
 function fail(detail: string): never {throw new Error('Original overlay presentation: ' + detail)}
 function exact(value: unknown, keys: readonly string[]): asserts value is Record<string, unknown> {
   if (!value || typeof value !== 'object' || types.isProxy(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value)) ||
@@ -54,7 +58,7 @@ export function readOriginalOverlayPresentation(value: unknown): OriginalOverlay
     damage=version===2||timed&&Object.hasOwn(value,'damageCatalog'),explicit=damage||timed
   exact(value, ['version','profile','epoch','mapId',...(hasMapEpoch ? ['mapEpoch'] : []),'catalogIdentity','animationMs','sequence','lanes',...(damage ? ['damageCatalog'] : [])])
   if (timed?value.profile!=='source-timed-overlay-presentation-v3':damage ? value.profile !== 'source-damage-overlay-presentation-v2' : value.version !== 1 || value.profile !== 'selected-source-overlay-presentation-v1') fail('unsupported source profile')
-  if(value.mapId !== 'Arcanum1-024-fixed') fail('unsupported source map')
+  if (!isOriginalOverlayPresentationMap(value.mapId)) fail('unsupported source map')
   const damageCatalog = damage ? readDamageEyeCandyCatalog(value.damageCatalog) : undefined
   integer(value.epoch, 1); if (hasMapEpoch) integer(value.mapEpoch, 1)
   integer(value.animationMs); integer(value.sequence); hash(value.catalogIdentity)
@@ -70,6 +74,7 @@ export function readOriginalOverlayPresentation(value: unknown): OriginalOverlay
   const lanes = rawLanes.map((raw: unknown): OriginalOverlayPresentationLane => {
     exact(raw, ['actorId','actorIncarnation','kind','index','effectId','playSequence','beginAnimationMs','rotation','frame','sourceScale',...(explicit ? ['namespace','definitionId'] : []),...(timed?['playFlags']:[])])
     if(typeof raw.actorId!=='string')fail('source actor identity required')
+    if(value.mapId===ORIGINAL_OVERLAY_TEMPLE_MAP && raw.actorId!=='0')fail('temple overlay actor belongs to another map')
     const nativeActor=damage&&raw.namespace==='damage'&&/^Arcanum1-024-fixed\/Sector\/\d+\/\d+\/Npc\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\.json$/.test(raw.actorId)
     if (raw.actorId !== '0' && raw.actorId !== target && !nativeActor || raw.kind !== 'fore' && raw.kind !== 'back') fail('selected actor/layer required')
     if(explicit){

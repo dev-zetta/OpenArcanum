@@ -9,6 +9,7 @@ import {app, type WebContents} from 'electron'
 
 const {ALPHA_BENCH_WORK: work, ALPHA_BENCH_PROFILE: profile, ALPHA_BENCH_MELEE: meleeMode,
   ALPHA_BENCH_TRAVEL_RESTART: restartPhase} = process.env
+const nativeRestart = meleeMode === '1' && !!restartPhase
 assert.ok(work)
 const root = process.cwd(), engine = path.join(root, '@openarcanum/agate/dist/authority.cjs')
 let authority: ChildProcess | undefined
@@ -40,20 +41,39 @@ interface State {
   scriptEpoch: number
   sound: number[] | null
   targets: string[]
+  paused: boolean
+  overlays: {
+    mapId: string; mapEpoch: number; epoch: number; spellActors: string[]; laneActors: string[]
+    playback: {mapId: string; mapEpoch: number; epoch: number; disposed: boolean; error: string | null} | null
+  } | null
   checkpoint: {action?: string; status?: string; message?: string} | null
+  lastCommand?: {type: string; targetId?: string; status: string; message?: string}
+  interaction?: {targetId?: string; status: string; message?: string}
+  commandReady: boolean
+  commandBlock?: string
 }
 
 async function state(contents: WebContents): Promise<State> {
   return contents.executeJavaScript(`(() => {
     const client = globalThis.AGate?._engine?.client, snapshot = client?.authorityState;
     const start = document.querySelector('[data-action="start-game"]:enabled')?.getBoundingClientRect();
+    const canvas = document.querySelector('#render2d');
     const frame = client?.scene?.frameCount ?? 0;
+    let commandBlock;
+    try {client?.assertAuthorityCommandReady()} catch (error) {commandBlock = error.message}
     return {click: start ? {x: Math.round(start.x + start.width / 2), y: Math.round(start.y + start.height / 2)} : null,
-      error: document.querySelector('[role="alert"]')?.textContent ?? null,
-      ready: client?.ready === true && !client.mapLoading && !client.mapActivationPending && !!document.querySelector('canvas'),
+      error: document.querySelector('[role="alert"]')?.textContent || client?.runtimeError || null,
+      ready: client?.ready === true && !client.mapLoading && !client.mapActivationPending && !!canvas && !canvas.hidden,
       frame, map: snapshot?.mapId, location: snapshot?.actors?.find(actor => actor.id === '0')?.location,
       epoch: snapshot?.mapEpoch, scriptEpoch: snapshot?.scriptEpoch,
       sound: snapshot?.soundScheme ? [snapshot.soundScheme.music, snapshot.soundScheme.ambient] : null,
+      paused: snapshot?.pause?.paused === true,
+      overlays: snapshot?.originalOverlays ? {mapId: snapshot.originalOverlays.mapId, mapEpoch: snapshot.originalOverlays.mapEpoch,
+        epoch: snapshot.originalOverlays.epoch, spellActors: snapshot.spellEyeCandy.actors.map(row=>row.id),
+        laneActors: snapshot.originalOverlays.lanes.map(row=>row.actorId), playback: client.spellEyeCandySnapshot()} : null,
+      lastCommand: snapshot?.actors?.find(actor=>actor.id==='0')?.lastCommand,
+      interaction: client?.interactionState,
+      commandReady: !!client && commandBlock === undefined, commandBlock,
       targets: snapshot?.scriptTargets?.map(target => target.id) ?? [], checkpoint: client?.checkpointState ?? null};
   })()`)
 }
@@ -162,17 +182,20 @@ async function click(contents: WebContents, point: {x: number; y: number}) {
   contents.sendInputEvent({type: 'mouseUp', button: 'left', clickCount: 1, ...point})
 }
 
-async function clickButton(contents: WebContents, action: 'toggle-combat-mode' | 'attack-target' | 'save-checkpoint' | 'load-checkpoint') {
+async function clickButton(contents: WebContents, action: 'toggle-combat-mode' | 'attack-target' | 'toggle-pause' | 'save-checkpoint' | 'load-checkpoint') {
   let reason = 'unavailable'
-  for (const deadline = Date.now() + 15_000; Date.now() < deadline; await delay(100)) {
+  for (const deadline = Date.now() + 30_000; Date.now() < deadline; await delay(100)) {
     const button = await contents.executeJavaScript(`(() => {
+      const error = document.querySelector('[role="alert"]')?.textContent;
+      if (error) return {error};
       const button = document.querySelector('[data-action="${action}"]');
       if (!button) return {reason: 'absent'};
       if (button.disabled) return {reason: 'disabled'};
       button.scrollIntoView({block:'nearest', inline:'nearest', behavior:'instant'});
       const rect = button.getBoundingClientRect(), x = Math.round(rect.left + rect.width / 2), y = Math.round(rect.top + rect.height / 2);
       return button.contains(document.elementFromPoint(x, y)) ? {point: {x, y}} : {reason: 'obscured'};
-    })()`) as {point: {x: number; y: number}} | {reason: string}
+    })()`) as {point: {x: number; y: number}} | {reason: string} | {error: string}
+    if ('error' in button) throw new Error(button.error)
     if ('point' in button) {
       await click(contents, button.point)
       return
@@ -209,6 +232,7 @@ async function clickTravelTarget(contents: WebContents, id: string) {
     return null;
   })()`)
   assert.ok(point, `No clickable point for the rendered travel target ${id}`)
+  await waitFor(contents, value => value.ready && value.commandReady, 30_000)
   await click(contents, point)
 }
 
@@ -248,36 +272,80 @@ app.once('browser-window-created', (_event, window) => {
       assert.ok(menu.click)
       window.focus()
       await click(contents, menu.click)
-      const origin = await waitFor(contents, value => value.ready && value.map === town && value.frame > 2, 60_000)
+      const origin = await waitFor(contents, value => value.ready && value.map === town && value.frame > 2, 90_000)
       const manifest = readFileSync(path.join(process.env.OPENARCANUM_DATA_PATH!, 'alpha-world-manifest.json'))
       if (meleeMode === '1') assert.deepEqual(origin.location, JSON.parse(manifest.toString()).melee.spawn)
-      const melee = meleeMode === '1' ? await fight(contents) : await contents.executeJavaScript(`(async () => {
+      const measuredFight = meleeMode === '1' && restartPhase !== 'load'
+      const melee = measuredFight ? await fight(contents) : nativeRestart ? undefined : await contents.executeJavaScript(`(async () => {
         const client = globalThis.AGate._engine.client;
         const combat = await client.refreshCombat();
         return {supported: combat?.supported === true, targets: combat?.targets?.length ?? 0,
           attackButton: !!document.querySelector('[data-action="attack-target"]:enabled')};
       })()`)
+      if (nativeRestart && measuredFight) {
+        await clickButton(contents, 'toggle-combat-mode')
+        await waitForCombat(contents, row => row.phase === 'idle' && !row.canAttack)
+      }
+
+      const assertOverlays = (reading: State, map: string) => {
+        if (!nativeRestart) return
+        assert.ok(reading.overlays)
+        assert.deepEqual([reading.overlays.mapId, reading.overlays.mapEpoch, reading.overlays.epoch],
+          [map, reading.epoch, reading.scriptEpoch])
+        const {playback} = reading.overlays
+        assert.ok(playback)
+        assert.deepEqual([playback.mapId, playback.mapEpoch, playback.epoch, playback.disposed, playback.error],
+          [map, reading.epoch, reading.scriptEpoch, false, null])
+        assert.ok(reading.overlays.spellActors.includes('0'))
+        if (map === temple) {
+          assert.deepEqual(reading.overlays.spellActors, ['0'])
+          assert.ok(reading.overlays.laneActors.every(id => id === '0'))
+        } else assert.ok(reading.overlays.spellActors.includes(opponent))
+      }
 
       const follow = async (id: string, map: string, epoch: number) => {
         const start = performance.now()
+        if (restartPhase) {
+          await clickTravelTarget(contents, id)
+          await waitFor(contents, value => value.map === map && value.epoch > epoch || value.interaction?.targetId === id, 15_000)
+        }
         const [landing] = await Promise.all([
-          waitFor(contents, value => value.ready && value.map === map && value.epoch > epoch, 95_000),
-          restartPhase ? clickTravelTarget(contents, id) :
+          waitFor(contents, value => {
+            const command = value.lastCommand
+            if (command?.type === 'use' && command.targetId === id && command.status === 'interrupted')
+              throw new Error(command.message || `Use of travel sprite ${id} was interrupted`)
+            const interaction = value.interaction
+            if (interaction?.targetId === id && interaction.status === 'rejected')
+              throw new Error(interaction.message || `Use of travel sprite ${id} was rejected`)
+            return value.ready && value.map === map && value.epoch > epoch
+          }, nativeRestart ? 270_000 : 95_000),
+          restartPhase ? undefined :
             contents.executeJavaScript(`globalThis.AGate._engine.client.useTarget(${JSON.stringify(id)}).then(() => true)`),
         ])
-        return {map, location: landing.location, sound: landing.sound, epoch: landing.epoch, elapsedMs: performance.now() - start}
+        assertOverlays(landing, map)
+        return {map, location: landing.location, sound: landing.sound, epoch: landing.epoch, overlays: landing.overlays, elapsedMs: performance.now() - start}
       }
       const checkpoint = async (action: 'save' | 'load', map: string) => {
+        if (nativeRestart) {
+          await clickButton(contents, 'toggle-pause')
+          await waitFor(contents, value => value.paused, 30_000)
+        }
         await clickButton(contents, action === 'save' ? 'save-checkpoint' : 'load-checkpoint')
-        return waitFor(contents, value => {
-          if (value.checkpoint?.status === 'rejected') throw new Error(value.checkpoint.message || `Checkpoint ${action} rejected`)
+        const reading = await waitFor(contents, value => {
+          if (value.checkpoint?.status === 'rejected') throw new Error(`Checkpoint ${action} rejected: ${value.checkpoint.message || 'No reason given'}`)
           return value.ready && value.map === map && value.checkpoint?.action === action && value.checkpoint.status === 'completed'
         }, 60_000)
+        assertOverlays(reading, map)
+        if (nativeRestart) {
+          await clickButton(contents, 'toggle-pause')
+          await waitFor(contents, value => !value.paused, 30_000)
+        }
+        return reading
       }
       const routes = []
       let restart
-      if (meleeMode !== '1') {
-        assert.deepEqual(origin.location, [84191, 90237])
+      if (meleeMode !== '1' || nativeRestart) {
+        if (!nativeRestart) assert.deepEqual(origin.location, [84191, 90237])
         assert.ok(origin.targets.includes(entrance))
         const resumed = restartPhase === 'load' ? await checkpoint('load', temple) : undefined
         if (resumed) {
@@ -286,8 +354,10 @@ app.once('browser-window-created', (_event, window) => {
           assert.deepEqual(resumed.sound, [0, 0])
           assert.ok(resumed.targets.includes(exit))
         }
-        await contents.executeJavaScript(startFrames)
-        await request('start')
+        if (!measuredFight) {
+          await contents.executeJavaScript(startFrames)
+          await request('start')
+        }
         const inside = resumed ?? await follow(entrance, temple, origin.epoch)
         if (!resumed) {
           assert.deepEqual(inside.location, [83, 98])
@@ -296,7 +366,7 @@ app.once('browser-window-created', (_event, window) => {
         }
         const saved = restartPhase === 'save' ? await checkpoint('save', temple) : undefined
         if (saved) assert.deepEqual(saved.location, inside.location)
-        else {
+        if (!saved || nativeRestart) {
           const returned = await follow(exit, town, inside.epoch)
           assert.deepEqual(returned.location, [84178, 90220])
           assert.deepEqual(returned.sound, [4, 30])
@@ -304,7 +374,12 @@ app.once('browser-window-created', (_event, window) => {
         }
         if (restartPhase) {
           assert.ok(authority?.pid)
-          restart = {electronPid: process.pid, authorityPid: authority.pid, saved, resumed}
+          const returnedVitals = nativeRestart ? await contents.executeJavaScript(`(async () => {
+            const combat = await globalThis.AGate._engine.client.refreshCombat();
+            return combat?.targets?.find(row=>row.id===${JSON.stringify(opponent)})?.vitals;
+          })()`) : undefined
+          if (nativeRestart) assert.ok(returnedVitals, 'The town encounter vanished after travel')
+          restart = {electronPid: process.pid, authorityPid: authority.pid, saved, resumed, returnedVitals}
         }
       }
       const renderer = await contents.executeJavaScript(`(() => {

@@ -429,9 +429,9 @@ export default class AuthorityOriginalPcMotion {
   hasStationaryTurnDraft(world:AuthorityOriginalSpellWorld,draft:ScriptTransactionDraft):boolean {
     this.#scope();return this.#stationaryTurnDraft(world,draft)
   }
-  #baseLive(expectedRegistry=this.#registry,expectedEpoch=this.#epoch,expectedHandle=this.#handle):AuthorityOriginalPcMotionOptions {
+  #baseLive(expectedRegistry=this.#registry,expectedEpoch=this.#epoch,expectedHandle=this.#handle,expectedMap?:AuthorityMap):AuthorityOriginalPcMotionOptions {
     const o=this.#scope(),registry=expectedRegistry,lease=this.#lease,base=this.#base,offset=this.#offset
-    const map=readAuthorityOriginalPcAidMap(o.currentAid,o.player)
+    const map=expectedMap??readAuthorityOriginalPcAidMap(o.currentAid,o.player)
     check(registry&&lease&&base&&offset,'world owner disposed')
     check(lease.isCurrent()&&o.manager.entities===registry&&(pcOwnedRegistryMetadata(registry)?pcOwnedRegistryGet(registry,'0'):Map.prototype.get.call(registry,'0'))===o.player&&
       o.player.base===base&&o.player.map===map&&o.player.id==='0'&&o.player.sourcePath==='16086.json'&&
@@ -503,7 +503,8 @@ export default class AuthorityOriginalPcMotion {
         reading=readAuthorityOriginalSourceRestore(restored.generation,restored.expected,phase),after=restored.phase==='applied'
       check(reading.mode==='restore'&&reading.beforeRegistry===restored.beforeRegistry&&reading.registry===restored.afterRegistry&&
         reading.beforeResourceEpoch===restored.beforeEpoch&&reading.resourceEpoch===restored.afterEpoch,'motion restore offset generation differs')
-      this.#baseLive(after?restored.afterRegistry:restored.beforeRegistry,after?restored.afterEpoch:restored.beforeEpoch,after?restored.afterHandle:restored.beforeHandle)
+      this.#baseLive(after?restored.afterRegistry:restored.beforeRegistry,after?restored.afterEpoch:restored.beforeEpoch,
+        after?restored.afterHandle:restored.beforeHandle,after?reading.pcMap:reading.beforePcMap)
       check(restored.phase===ownerPhase&&this.#restore===restored&&this.#options===restored.options&&this.#state===(after?restored.after:restored.before)&&
         this.#registry===(after?restored.afterRegistry:restored.beforeRegistry)&&this.#epoch===(after?restored.afterEpoch:restored.beforeEpoch)&&this.#lease===restored.lease,
         'motion restore offset changed during review')
@@ -628,7 +629,7 @@ export default class AuthorityOriginalPcMotion {
     check(this.#state.revision<Number.MAX_SAFE_INTEGER,'motion revision exhausted')
     check(!hasTravel.call(o.scripts.engine,draft,o.player.id),'pending travel must cancel through its host before motion')
     const pose=draft.stationaryObjectPose(o.player.id)
-    check(pose.mapId===o.map.id&&same(pose.location,this.#state.location),'motion draft pose differs')
+    check(pose.mapId===o.player.map.id&&same(pose.location,this.#state.location),'motion draft pose differs')
     const beforeWord=peekAuthorityOriginalCurrentAid(o.currentAid,o.player,draft)
     check(projectedWord(this.#state,beforeWord),'motion state and genuine PC word differ; retire active fidget before movement')
     const work:Work={before:this.#state,after:this.#state,reading:null as unknown as AuthorityOriginalPcMotionInputReading,beforeWord,afterWord:beforeWord,
@@ -1119,14 +1120,14 @@ export default class AuthorityOriginalPcMotion {
     })
   }
   #cellAllowed(point:OriginalPoint):boolean {
-    const o=this.#baseLive()
-    check(valid(point)&&point[0]<o.map.width*64&&point[1]<o.map.height*64,'crossing outside canonical map')
-    const region=o.map.loadedSectorRegion
+    const o=this.#baseLive(),map=o.player.map
+    check(valid(point)&&point[0]<map.width*64&&point[1]<map.height*64,'crossing outside canonical map')
+    const region=map.loadedSectorRegion
     check(region&&Math.floor(point[0]/64)>=region.x&&Math.floor(point[0]/64)<region.x+region.width&&Math.floor(point[1]/64)>=region.y&&Math.floor(point[1]/64)<region.y+region.height,'crossing requires genuinely loaded source sector')
-    const tile=o.map.getTile(point[0],point[1]);if(!tile?.type||tile.blocked)return false
+    const tile=map.getTile(point[0],point[1]);if(!tile?.type||tile.blocked)return false
     const registry=o.manager.entities
     for(const actor of (pcOwnedRegistryMetadata(registry)?pcOwnedRegistryValues(registry):Map.prototype.values.call(registry))as IterableIterator<AuthorityEntity>){
-      if(actor===o.player||actor.map!==o.map||actor.base.location.x!==point[0]||actor.base.location.y!==point[1]||!['Wall','Portal','Npc','Pc','Scenery','Container'].includes(actor.base.type))continue
+      if(actor===o.player||actor.map!==map||actor.base.location.x!==point[0]||actor.base.location.y!==point[1]||!['Wall','Portal','Npc','Pc','Scenery','Container'].includes(actor.base.type))continue
       check(actor instanceof Entity&&actor.base.flags instanceof Flags,'current blocker allocation/flags required')
       const flags=actor.base.flags
       if((actor.scriptOff??flagHas.call(flags,'Off'))||flagHas.call(flags,'Destroyed')||flagHas.call(flags,'Inventory')||actor.combatLife==='dead')continue
@@ -1316,11 +1317,11 @@ export default class AuthorityOriginalPcMotion {
     this.#baseLive();const work=this.#drafts.get(draft);if(!work)return false;this.#review(work,'preparing');return true
   }
   #movements(work:Work):readonly AuthoritySpatialMove[] {
-    const o=this.#scope();check(work.phase==='sealed','sealed common motion plan required')
-    if(work.nativePoses){let previous=work.before;return Object.freeze(work.nativePoses.map(note=>{const next=note.state,move=copyAuthoritySpatialMove({actor:o.player,from:{map:o.map,location:previous.location,offset:previous.locomotion.screenOffset},to:{map:o.map,location:next.location,offset:next.locomotion.screenOffset},reason:'original-frame'});previous=next;return move}))}
+    const o=this.#scope(),map=readAuthorityOriginalPcAidMap(o.currentAid,o.player);check(work.phase==='sealed','sealed common motion plan required')
+    if(work.nativePoses){let previous=work.before;return Object.freeze(work.nativePoses.map(note=>{const next=note.state,move=copyAuthoritySpatialMove({actor:o.player,from:{map,location:previous.location,offset:previous.locomotion.screenOffset},to:{map,location:next.location,offset:next.locomotion.screenOffset},reason:'original-frame'});previous=next;return move}))}
     if(same(work.before.location,work.after.location)&&same(work.before.locomotion.screenOffset,work.after.locomotion.screenOffset))return Object.freeze([])
-    return Object.freeze([copyAuthoritySpatialMove({actor:o.player,from:{map:o.map,location:work.before.location,offset:work.before.locomotion.screenOffset},
-      to:{map:o.map,location:work.after.location,offset:work.after.locomotion.screenOffset},reason:work.after.nativeMotion||work.before.nativeMotion||work.after.locomotion.mode?'original-frame':'original-center'})])
+    return Object.freeze([copyAuthoritySpatialMove({actor:o.player,from:{map,location:work.before.location,offset:work.before.locomotion.screenOffset},
+      to:{map,location:work.after.location,offset:work.after.locomotion.screenOffset},reason:work.after.nativeMotion||work.before.nativeMotion||work.after.locomotion.mode?'original-frame':'original-center'})])
   }
   #lightOperations(work:Work):readonly ObjectLightSourceFrameOperation[] {
     if(work.nativePoses)return Object.freeze(this.#movements(work).map((move,index)=>same(move.from.location,move.to.location)?Object.freeze({kind:'offset' as const,actor:move.actor,offset:move.to.offset,prefix:work.nativePoses![index]!.prefix}):Object.freeze({kind:'move' as const,actor:move.actor,mapId:move.to.map.id!,location:move.to.location,offset:move.to.offset,prefix:work.nativePoses![index]!.prefix})))
@@ -1330,7 +1331,7 @@ export default class AuthorityOriginalPcMotion {
   prepareFinalizedWorld(draft:ScriptTransactionDraft):PreparedAuthorityOriginalPcMotion|undefined {
     const work=this.#drafts.get(draft);if(!work)return undefined
     this.#review(work,'preparing');const o=this.#scope()
-    if(!same(work.before.location,work.after.location))work.placement=preparePartyPlacement([{entity:o.player,destination:o.map,position:[...work.after.location]as Position,sourceOffset:work.before.locomotion.screenOffset}])
+    if(!same(work.before.location,work.after.location))work.placement=preparePartyPlacement([{entity:o.player,destination:o.player.map,position:[...work.after.location]as Position,sourceOffset:work.before.locomotion.screenOffset}])
     work.phase='sealed';const owner=new WeakRef(this),step=(operation:ReceiptOperation)=>{const value=owner.deref();check(value,'motion owner expired');value.#world(work,operation)}
     return Object.freeze({rollbackBarrier:true,get movementOperations(){const value=owner.deref();check(value,'motion owner expired');return value.#movements(work)},
       get lightOperations(){const value=owner.deref();check(value,'motion owner expired');return value.#lightOperations(work)},
@@ -1436,10 +1437,11 @@ export default class AuthorityOriginalPcMotion {
       check(!stationary||!native&&pcAidImage===undefined&&stationary.motion===image,'standalone PC restore requires its actual World image')
       check(native?image===undefined&&pcAidImage===undefined&&target===native.target&&this.#projectedWord(before,beforeWord):stationary?this.#projectedWord(before,beforeWord):beforeWord===word(before.locomotion),'live idle restore word differs')
       const saved=native?native.image:readOriginalPcMotionIdleCheckpoint(image),aid=native?{currentAid:native.word}:stationary?{currentAid:stationary.word}:readOriginalPcCurrentAidSnapshot(pcAidImage)
-      check(saved.contentIdentity===o.content.identity&&saved.mapId===o.map.id&&valid(saved.location)&&
-        saved.location[0]<o.map.width*64&&saved.location[1]<o.map.height*64,'idle checkpoint content/map/location differs')
       const expected={manager:o.manager,map:o.map,player:o.player,target,resources:o.resources,scripts:o.scripts},
         reading=readAuthorityOriginalSourceRestore(generation,expected,'before')
+      const geometry=reading.pcMap??o.map
+      check(saved.contentIdentity===o.content.identity&&saved.mapId===geometry.id&&valid(saved.location)&&
+        saved.location[0]<geometry.width*64&&saved.location[1]<geometry.height*64,'idle checkpoint content/map/location differs')
       check(reading.mode==='restore'&&reading.beforeRegistry===registry&&reading.beforeResourceEpoch===this.#epoch&&
         reading.resourceEpoch!==reading.beforeResourceEpoch,'motion restore requires the genuine NEW Resource epoch')
       const resources=readAuthorityResourceActor(o.resources,o.player,undefined,reading.preparedResources)
@@ -1487,7 +1489,7 @@ export default class AuthorityOriginalPcMotion {
         const unconscious=phase==='rollback-complete'?work.beforeUnconscious:work.afterUnconscious
         check(resources.profile==='original-pc64'&&(dead?resources.life==='dead':unconscious?!!work.nativeWorld&&resources.life==='unconscious':resources.life==='conscious'&&(!this.#runEnabled||resources.fatiguePoints>0)),
           'idle restore Resource admission changed')
-        this.#baseLive(registry,epoch,handle)
+        this.#baseLive(registry,epoch,handle,after?r.pcMap:r.beforePcMap)
         const installed=work.phase==='applied'
         check(this.#restore===work&&this.#options===work.options&&!this.#pending&&this.#state===(installed?work.after:work.before)&&
           this.#registry===(installed?work.afterRegistry:work.beforeRegistry)&&this.#epoch===(installed?work.afterEpoch:work.beforeEpoch)&&

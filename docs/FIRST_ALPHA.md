@@ -1388,10 +1388,8 @@ old-space cap, an 8 MiB semi-space cap and an 8 GiB per-process data limit.
 It recorded 65 tile placements and no renderer console errors. Active
 movement and travel tick p95 was 241 ms, and Use acknowledgement p95 was
 145 ms across two clicks. The full responsiveness gate remains open.
-Cross-map travel and the native melee encounter still use separate
-profiles, so their combined run with dialogue and equipment remains
-unverified. The same build also passed ordinary travel and the seeded
-melee replay. The single melee run recorded 3,827 ms p95 across 12 ticks.
+That build also passed the separate seeded melee replay, which recorded
+3,827 ms p95 across 12 melee ticks.
 Local receipts are under
 `local-data/test-results/2026-11-27-alpha-desktop-restart/`.
 [Reproduction command](ALPHA_SOURCE_IMPORT.md#save-and-restart-the-desktop-travel-route)
@@ -1403,11 +1401,27 @@ subsequent walk through the network client. Local verification is under
 `local-data/test-results/2026-11-27-alpha-native-relocation/`.
 [Same-map relocation replay](TRAVEL.md#same-map-scripts-with-native-pc-movement)
 
-The authority now also verifies a reversible private PC placement into the
-temple and back, with the standing art ID, movement inputs and town NPC
-unchanged. Map activation, overlay publication and cross-map save/load in the
-melee profile remain open. Local verification is under
-`local-data/test-results/2026-11-27-alpha-native-pose-handoff/`.
+The imported melee world now commits native movement state, map activation
+and map-scoped overlay publication together when travelling to the Panarii
+temple. The authority replay verifies rollback, a temple checkpoint loaded
+from town, and returning to the town encounter.
+
+An Electron 44.7.0 replay landed one native melee hit, clicked the temple
+entrance, saved at `[83, 98]`, and clicked the exit to return to Shrouded
+Hills. A fresh Electron and authority process loaded the same checkpoint
+through the UI and returned to `[84178, 90220]` again. Both launches bound
+overlay playback to the active map and restored the correct sound
+selection. The defender's saved resource state and checkpoint hash matched
+on reload. The game produced no renderer console errors. The 33,622,113-byte
+checkpoint fits the revised 40 MiB file limit.
+
+The combined replay used private Xvfb with SwiftShader, a 512 MiB old-space
+cap, an 8 MiB semi-space cap and an 8 GiB process data limit. It measured
+2,574 ms p95 over 11 melee ticks and 4,768 ms p95 over three travel
+completion ticks. The 50 ms gate and the combined run with dialogue and
+equipment remain open. Local verification is under
+`local-data/test-results/2026-11-27-alpha-native-temple/`.
+[Reproduction command](ALPHA_SOURCE_IMPORT.md#save-and-restart-the-desktop-travel-route)
 
 ### Remaining release gates
 

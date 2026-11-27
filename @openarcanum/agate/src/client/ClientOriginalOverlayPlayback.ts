@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {readSpellEyeCandyState, type ScriptEyeCandyDefinition, type ScriptEyeCandyLayer} from '../shared/render/ScriptEyeCandy'
-import {readOriginalOverlayPresentation, type OriginalOverlayPresentationLane} from '../shared/render/OriginalOverlayPresentation'
+import {isOriginalOverlayPresentationMap, readOriginalOverlayPresentation, type OriginalOverlayPresentationLane} from '../shared/render/OriginalOverlayPresentation'
 import type {LoadedScriptEyeCandyLayer} from './ClientScriptEyeCandyResources'
 import type {ClientScriptEyeCandyHost, ScriptEyeCandyActorBinding, ScriptEyeCandyDrawable} from './ClientEyeCandyPlayback'
 
@@ -41,7 +41,7 @@ export default class ClientOriginalOverlayPlayback {
   #updating = false
   #failedPlays = new Set<string>()
   constructor(host: ClientScriptEyeCandyHost) {
-    if (!Number.isSafeInteger(host.epoch) || host.epoch < 1 || host.mapId !== 'Arcanum1-024-fixed' ||
+    if (!Number.isSafeInteger(host.epoch) || host.epoch < 1 || !isOriginalOverlayPresentationMap(host.mapId) ||
         host.mapEpoch !== undefined && (!Number.isSafeInteger(host.mapEpoch) || host.mapEpoch < 1) ||
         !['isCurrent','actor','load','create','fault'].every(key => typeof host[key as keyof ClientScriptEyeCandyHost] === 'function')) fail('live selected source context required')
     this.epoch = host.epoch; this.mapId = host.mapId; this.mapEpoch = host.mapEpoch
@@ -222,7 +222,7 @@ export default class ClientOriginalOverlayPlayback {
     try {this.#host?.fault(error)} catch (observer) {this.#failure += '; error observer failed: ' + (observer instanceof Error ? observer.message : 'unknown error')}
   }
   async settled(): Promise<void> {while (this.#jobs.size) await Promise.all([...this.#jobs])}
-  snapshot() {return Object.freeze({epoch:this.epoch,mapId:this.mapId,animationMs:this.#animationMs,sequence:this.#sequence,
+  snapshot() {return Object.freeze({epoch:this.epoch,mapId:this.mapId,mapEpoch:this.mapEpoch,animationMs:this.#animationMs,sequence:this.#sequence,
     disposed:this.#disposed,error:this.#failure,lanes:Object.freeze([...this.#lanes.values()].map(lane => Object.freeze({actorId:lane.data.actorId,
       kind:lane.data.kind,index:lane.data.index,effectId:lane.data.effectId,frame:lane.data.frame,ready:!!lane.drawable})))})}
   dispose(): void {

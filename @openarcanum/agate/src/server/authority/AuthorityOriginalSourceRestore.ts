@@ -21,6 +21,7 @@ export interface AuthorityOriginalSourceRestoreContext {
   readonly references: AuthorityRuntimeReferences; readonly allocations: PreparedRuntimeReferences['allocations']
   readonly registry: ReadonlyMap<string, Entity>; readonly registration?: StagedEntityRegistration
   readonly scripts: AuthorityScripts
+  readonly pcMap?: AuthorityMap
 }
 export type AuthorityOriginalSourceRestoreOwners = Pick<AuthorityOriginalSourceRestoreContext,
   'manager'|'map'|'player'|'target'|'resources'|'scripts'>
@@ -32,6 +33,7 @@ export interface AuthorityOriginalSourceRestoreReading extends Omit<AuthorityOri
   readonly mode: 'restore'|'registration'
   readonly preparedResources?: PreparedAuthorityResources
   readonly beforeRegistry: ReadonlyMap<string, Entity>
+  readonly beforePcMap?: AuthorityMap
   readonly beforeResourceEpoch: string; readonly resourceEpoch: string
 }
 export interface PreparedAuthorityOriginalSourceBinding {
@@ -117,12 +119,18 @@ export default class AuthorityOriginalSourceRestoreGeneration implements Prepare
     for(const key of ['engine','bindingMap','fixedObjects','disposed'] as const)pin(o.scripts,key)
     pin(o.scripts.engine,'disposed')
     for(const actor of [o.player,o.target])for(const key of ['id','manager','map','sourcePath','base'] as const)pin(actor,key)
+    const beforePcMap=o.player.map
+    if(o.pcMap){
+      const world=o.map.authorityWorld
+      check(mode==='restore'&&world&&[beforePcMap,o.pcMap].every(map=>map.authorityWorld===world&&
+        map.entityManager===o.manager&&world.maps.get(map.id!)===map),'PC restore maps must belong to the genuine source world')
+    }
     check((o.map.entityManager as unknown)===o.manager&&o.player.id==='0'&&o.player.sourcePath==='16086.json'&&o.player.base.prototype===16086&&
-      o.target.sourcePath===targetPath&&o.target.base.prototype===17190&&o.player.map===o.map&&o.target.map===o.map,'same selected source actors/map required')
+      o.target.sourcePath===targetPath&&o.target.base.prototype===17190&&(o.pcMap||beforePcMap===o.map)&&o.target.map===o.map,'same selected source actors/map required')
     if(o.registration){o.manager.assertStagedRegistration(o.registration);check(o.registration.entityRegistry===o.registry,'foreign candidate registry')}
     else check(o.registry===beforeRegistry,'changed registry requires genuine registration')
     if(mode==='registration')check(o.registration&&o.registry!==beforeRegistry,'runtime binding requires a genuine changed registry')
-    this.#context=Object.freeze({...o,mode,beforeRegistry,beforeResourceEpoch,resourceEpoch:String(next)})
+    this.#context=Object.freeze({...o,mode,beforeRegistry,...(o.pcMap?{beforePcMap}:{}),beforeResourceEpoch,resourceEpoch:String(next)})
     this.#before=Object.freeze([o.player,o.target].map(actor=>identity(this.#liveMember(actor))))
     this.#after=Object.freeze([o.player,o.target].map(actor=>{
       const row=readAuthorityRuntimeReferenceCandidateMember(o.allocations,o.references,o.manager,o.registry,actor)
@@ -196,11 +204,11 @@ export default class AuthorityOriginalSourceRestoreGeneration implements Prepare
     check(world&&prefix,'normal registration supplier owner expired');return scope.review(world,prefix,body)
   }
   #scope():AuthorityOriginalSourceRestoreReading {check(this.#context&&(this.#registrationScope?registrationApply(registrationWeakHas,owners,[this]):owners.has(this)),'generation retired');return this.#context}
-  #edgeReview(registry:ReadonlyMap<string,Entity>):void {
+  #edgeReview(registry:ReadonlyMap<string,Entity>,pcMap?:AuthorityMap):void {
     if(this.#registrationScope){const o=this.#context;check(o,'generation retired');for(let i=0;i<this.#edges.length;i++){const row=this.#edges[i]!,expected=row.object===o.manager&&row.key==='entities'&&row.descriptor&&row.ownedRegistry===undefined?{...row.descriptor,value:registry}:row.descriptor;check((row.ownedRegistry===undefined||sourceOwnedRegistryProperty(row.object,row.key)===registry)&&registrationSame(expected,registrationOwn(row.object,row.key))&&registrationProto(row.object)===row.prototype,'captured source binding edge changed')}return}
     const o=this.#context;check(o,'generation retired')
     for(const row of this.#edges){const expected=row.object===o.manager&&row.key==='entities'&&row.descriptor&&row.ownedRegistry===undefined?
-      {...row.descriptor,value:registry}:row.descriptor
+      {...row.descriptor,value:registry}:pcMap&&row.object===o.player&&row.key==='map'&&row.descriptor?{...row.descriptor,value:pcMap}:row.descriptor
       check((row.ownedRegistry===undefined||sourceOwnedRegistryProperty(row.object,row.key)===registry)&&same(expected,Object.getOwnPropertyDescriptor(row.object,row.key))&&Object.getPrototypeOf(row.object)===row.prototype,'captured source binding edge changed')}
   }
   #liveMember(actor:AuthorityEntity):AuthorityRuntimeReferenceCandidateRow {
@@ -214,20 +222,22 @@ export default class AuthorityOriginalSourceRestoreGeneration implements Prepare
       resourceEpoch=before?o.beforeResourceEpoch:o.resourceEpoch
     check(phase==='before'?this.#phase==='prepared':phase==='installed'?this.#phase==='installed':phase==='publication'?
       this.#phase==='installed'||this.#phase==='published':this.#phase==='undone'||this.#phase==='complete','generation phase differs')
-    this.#edgeReview(registry);check(epoch(o.resources)===resourceEpoch,'Resource epoch differs from prepared generation')
+    const pcMap=before?o.beforePcMap:o.pcMap
+    this.#edgeReview(registry,pcMap);check(epoch(o.resources)===resourceEpoch,'Resource epoch differs from prepared generation')
     const prefix=readAuthorityResourceRevision(o.resources)
     for(const [index,actor]of [o.player,o.target].entries()){
       if(phase==='before'||phase==='installed'){
         const resource=readAuthorityResourceActor(o.resources,actor,undefined,o.mode==='restore'?o.preparedResources:undefined)
         check(resource.profile===(index===0?'original-pc64':'original-npc82-68'),'selected source Resource profile changed')
       }
-      this.#edgeReview(registry)
+      this.#edgeReview(registry,pcMap)
       const row=phase==='before'||phase==='installed'?readAuthorityRuntimeReferenceCandidateMember(o.allocations,o.references,o.manager,o.registry,actor,phase):this.#liveMember(actor)
       check(row?.actor===actor&&row.row.active&&identity(row)===(phase==='rollback-complete'?this.#before[index]:this.#after[index]),'selected reference generation changed')
     }
-    this.#edgeReview(registry)
-    check(readAuthorityScriptsBindingMap(o.scripts,o.player)===o.map&&o.player.map===o.map&&o.target.map===o.map,'fixed source Script/map binding changed')
-    this.#edgeReview(registry);check(readAuthorityResourceRevision(o.resources)===prefix,'Resource provider changed generation prefix')
+    this.#edgeReview(registry,pcMap)
+    check(readAuthorityScriptsBindingMap(o.scripts,o.player)===o.map&&o.player.map===(pcMap??o.map)&&o.target.map===o.map&&
+      (!pcMap||o.map.authorityWorld?.activeMap===pcMap),'fixed source Script/map binding changed')
+    this.#edgeReview(registry,pcMap);check(readAuthorityResourceRevision(o.resources)===prefix,'Resource provider changed generation prefix')
     check(this.#context===o&&this.#phase===currentPhase,'generation changed during provider review')
     return o
   }

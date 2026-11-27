@@ -10,6 +10,10 @@ type MeasuredAuthority = {
   advanceSimulationAsync(now: number): Promise<void>
   applyPlayerStep(from: Position, to: Position): void
   completePendingUse(...args: unknown[]): unknown
+  checkpoint(command: {type: string}): Promise<{ok: boolean; code?: string}>
+  checkpointFailure: readonly string[]
+  paused: boolean
+  resources: {snapshot(): {clockMs: number; actors: readonly {id: string}[]}}
 }
 const ticks: Tick[] = []
 const placements: number[] = []
@@ -21,9 +25,10 @@ let profileStartMs: number | undefined
 let tickIntervalMs: number | undefined
 
 export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}, attackPending?: (authority: unknown) => boolean,
-  seedWindup?: (authority: unknown) => boolean) {
+  seedWindup?: (authority: unknown) => boolean, checkpointActorId?: string) {
   const prototype = server.prototype as MeasuredAuthority
   let windupSeeded = false, seededAttacks = 0
+  const checkpointResources: {action: string; clockMs: number; actor: {id: string}}[] = []
   const advance = prototype.advanceSimulationAsync
   prototype.advanceSimulationAsync = async function(now) {
     if (!recording || active) {
@@ -69,6 +74,18 @@ export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}, at
     return result
   }
 
+  const checkpoint = prototype.checkpoint
+  prototype.checkpoint = async function(command) {
+    const result = await checkpoint.call(this, command)
+    if (!result.ok) console.error('Desktop checkpoint rejected', command.type, result.code, this.checkpointFailure)
+    if (result.ok && checkpointActorId && this.paused) {
+      const {clockMs, actors} = this.resources.snapshot()
+      const actor = actors.find(row => row.id === checkpointActorId)
+      if (actor) checkpointResources.push({action: command.type, clockMs, actor})
+    }
+    return result
+  }
+
   process.on('message', (message: unknown) => {
     if (!message || typeof message !== 'object' || !('type' in message)) return
     void (async () => {
@@ -90,7 +107,7 @@ export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}, at
         profiler?.disconnect()
         const limits = readFileSync('/proc/self/limits', 'utf8')
         const data = /^Max data size\s+(\d+)\s+(\d+)\s+bytes/m.exec(limits)
-        process.send?.({type: 'alpha-bench-samples', ticks, placements, overlap, seededAttacks, profile, runtime: {
+        process.send?.({type: 'alpha-bench-samples', ticks, placements, overlap, seededAttacks, profile, checkpointResources, runtime: {
           node: process.version, tickIntervalMs, dataSoftBytes: Number(data?.[1]), dataHardBytes: Number(data?.[2]),
           argv: process.execArgv, heapLimitBytes: getHeapStatistics().heap_size_limit,
         }})

@@ -53,7 +53,7 @@ export default class AuthorityOriginalWrittenStarts {
   check(ownership.bindingMap.entityManager instanceof Manager&&scripts.engine instanceof Engine,'actual native Manager and ScriptEngine required')
   this.#scripts=scripts;this.#engine=scripts.engine;this.#ownership=ownership;this.#host=host;this.#manager=ownership.bindingMap.entityManager;this.#live()
  }
- #live(){check(!this.#closed,'owner disposed');sourceWorld.call(this.#host,this.#ownership);check(this.#scripts.engine===this.#engine&&this.#ownership.bindingMap.entityManager===this.#manager&&this.#ownership.actor.map.entityManager===this.#manager,'world owners changed');this.#scripts.assertBindings(this.#ownership.actor.map,this.#ownership.actor)}
+ #live(){check(!this.#closed,'owner disposed');sourceWorld.call(this.#host,this.#ownership);check(this.#scripts.engine===this.#engine&&this.#ownership.bindingMap.entityManager===this.#manager&&this.#ownership.actor.map.entityManager===this.#manager,'world owners changed');this.#scripts.assertBindings(this.#ownership.bindingMap,this.#ownership.actor)}
  #binding(id:string,draft?:ScriptTransactionDraft,context?:{registry:ReadonlyMap<string,Entity>;registration?:StagedEntityRegistration;universe?:GoldOwnershipUniverse}):Binding {
   this.#live();if(draft)assertDraft.call(this.#engine,draft)
   const entity=context?[...context.registry.values()].find(e=>e.sourcePath===id)as unknown as ItemEntity|undefined:this.#ownership.itemView(id,draft)?.entity

@@ -101,7 +101,7 @@ import AuthorityOriginalSchematics from './AuthorityOriginalSchematics'
 import {loadOriginalSchematicContent} from './OriginalSchematicContent'
 import { loadOriginalConversationContent, type OriginalConversationContent } from '../dialogue/OriginalConversationContent'
 import {loadOriginalDialogueServiceContent,readOriginalDialogueServiceBasicSkillName,type OriginalDialogueServiceContent} from '../dialogue/OriginalDialogueServiceContent'
-import { authorityEntities, authorityMapId } from './AuthorityWorldScope'
+import { activeAuthorityMap, authorityEntities, authorityMapId } from './AuthorityWorldScope'
 import type { PreparedScriptParticipant, ScriptCampaign } from '../../shared/scripting/ScriptApi'
 import CharacterProgression from './CharacterProgression'
 import {parseCharacterSkillsRules, readCharacterSkillsState, readCharacterBasicTrainingView, isCharacterSkillId, type CharacterSkillId} from '../../shared/character/CharacterSkills'
@@ -246,6 +246,7 @@ import AuthorityScriptEyeCandy from './AuthorityScriptEyeCandy'
 import type {LightProjection} from '../../shared/render/LightProjection'
 import AuthoritySpellEyeCandy from './AuthoritySpellEyeCandy'
 import AuthorityEyeCandyPool,{snapshotAuthorityOriginalOverlayWords} from './AuthorityEyeCandyPool'
+import {ORIGINAL_OVERLAY_TEMPLE_MAP} from '../../shared/render/OriginalOverlayPresentation'
 import {snapshotAuthorityOriginalNativeCombat,bindAuthorityOriginalSourceAttack,readAuthorityOriginalAttackSearchBudget,assertAuthorityOriginalSourceAttackNativeMetadata} from './AuthorityOriginalSpellWorld'
 import {prepareAuthorityOriginalSourceDialogueActors,readAuthorityOriginalNativeDialogueHostility,prepareAuthorityOriginalNativeDialogueSpeechFacing,
   readAuthorityOriginalPcCombatMode,leaveAuthorityOriginalPcCombatMode} from './AuthorityOriginalSpellWorld'
@@ -5008,8 +5009,10 @@ export class AuthorityServer {
     const services=this.#sourceNpcBodyServices,metadata=this.#sourceNpcBodyMetadata.get(actor)
     if(!services||services.world!==world||!metadata)throw Error('Actual independent Source NPC body factory required')
     const f=readAuthorityServerPcCombatOwners(this,world),asset=this.actorAnimationAssets.find(row=>row.kind==='source-defender'&&row.actor===actor)
-    if(!asset||!f.experienceSeeds.some(row=>row.actor===actor&&row.metadata===metadata)||this.#nativeCombatRuntime)throw Error('Actual independent Source NPC body metadata required')
-    for(const [key,value]of [['ai',services.ai],['originalSpellCasting',services.casting],['eyeCandyPool',services.pool],['originalSocial',services.social],['groundSources',services.sources]]as const){const d=npcPlanningDescriptor(this,key);if(!d||!npcPlanningHasOwn(d,'value')||d.value!==value)throw Error('Source NPC body service changed: '+key)}
+    if(!asset||!f.experienceSeeds.some(row=>row.actor===actor&&row.metadata===metadata)||this.#nativeCombatRuntime||
+      actor.map!==f.map||this.ais.get(f.map.id!)!==services.ai||this.map===f.map&&this.ai!==services.ai)
+      throw Error('Actual independent Source NPC body metadata and map services required')
+    for(const [key,value]of [['originalSpellCasting',services.casting],['eyeCandyPool',services.pool],['originalSocial',services.social],['groundSources',services.sources]]as const){const d=npcPlanningDescriptor(this,key);if(!d||!npcPlanningHasOwn(d,'value')||d.value!==value)throw Error('Source NPC body service changed: '+key)}
     return Object.freeze({...f,...services,actor,metadata,content:asset.content as import('./OriginalActorArtContent').OriginalNativeNpcArtContent})
   }
   readSourceNpcScriptDamageOwners(actor:AuthorityEntity,coordinator?:unknown):AuthoritySourceNpcDamageOwners {
@@ -5603,9 +5606,11 @@ export class AuthorityServer {
   pcCombatOwners(world:AuthorityOriginalSpellWorld) {
     const f=this.#pcCombatFactory
     npcPlanningCheck(f&&f.world===world&&!this.stopped&&!this.worldFault,'actual installed Server PC combat factory required')
+    const map=activeAuthorityMap(f.map)
+    npcPlanningCheck(map===f.map||this.#supportsNativeTempleMap(map),'PC combat installed map changed')
     const raw=createAuthorityRawPlanningData()
     try{
-      for(const [key,value]of [['sourceSpellWorld',world],['world',f.hostWorld],['map',f.map],['maps',f.maps],['player',f.player],['scripts',f.scripts],['resources',f.resources],['liveReferences',f.references],['ownership',f.ownership],['sourceGroundOrder',f.ground],['spatialJournal',f.spatial]]as const)
+      for(const [key,value]of [['sourceSpellWorld',world],['world',f.hostWorld],['map',map],['maps',f.maps],['player',f.player],['scripts',f.scripts],['resources',f.resources],['liveReferences',f.references],['ownership',f.ownership],['sourceGroundOrder',f.ground],['spatialJournal',f.spatial]]as const)
         npcPlanningCheck(planningOwn(raw,this,key)===value,'PC combat installed owner changed: '+key)
       npcPlanningCheck(planningField(raw,f.hostWorld,'entityManager')===f.manager,'PC combat Manager changed');assertAuthorityRawPlanningData(raw);return f
     }finally{disposeAuthorityRawPlanningData(raw)}
@@ -6653,11 +6658,21 @@ export class AuthorityServer {
   private appendSpatialMoves(draft: ScriptTransactionDraft, operations: readonly AuthoritySpatialMove[]): void {
     if (operations.length) this.spatialMoves.set(draft, Object.freeze([...(this.spatialMoves.get(draft) ?? []), ...operations]))
   }
+  #supportsNativeTempleMap(map: AuthorityMap): boolean {
+    const town=this.#pcCombatFactory?.map, id=map.id
+    return !!town&&town.id==='Arcanum1-024-fixed'&&!!this.travel&&!this.#nativeCombatRuntime&&!this.options.npcMotion&&
+      !this.options.npcAgenda&&(map===town||id===ORIGINAL_OVERLAY_TEMPLE_MAP)&&this.maps.get(id!)===map
+  }
+  #nativeAwayFromCombatMap(): boolean {
+    return !!this.#pcCombatFactory && this.map !== this.#pcCombatFactory.map
+  }
   private preparePartyTravel(map: AuthorityMap, point: Position, off: Readonly<Record<string, boolean>>, draft?: ScriptTransactionDraft): PreparedScriptParticipant {
     const motion = this.options.pcMotion ? this.pcMotionOwner : null
+    const from = this.map, changesMap = map !== from
     const reviewMotionTravel = () => {
-      if (!motion || this.pcMotionOwner !== motion || map !== this.map || this.movement || !this.sourceSpellWorld)
-        throw new Error('Controlled source PC travel requires an idle same-map motion owner')
+      if (!motion || this.pcMotionOwner !== motion || this.map !== from || this.movement || !this.sourceSpellWorld ||
+          changesMap && (!this.#supportsNativeTempleMap(from)||!this.#supportsNativeTempleMap(map)))
+        throw new Error('Controlled source PC travel requires an idle motion owner and a supported map')
       if (this.originalSpellCasting?.hasPending()) throw new Error('Finish the queued cast before travelling')
       pcRelocationIdle.call(this.sourceSpellWorld, this.player, motion)
     }
@@ -6691,7 +6706,8 @@ export class AuthorityServer {
     if (draft) this.appendSpatialMoves(draft, placement.movementOperations)
     // A native same-map placement keeps the installed Script/overlay
     // generation. The destination geometry and all actors stay in that world.
-    const activation = motion ? undefined : this.prepareActivation(map)
+    const activation = motion && !changesMap ? undefined : this.prepareActivation(map)
+    const overlays = motion && changesMap ? this.eyeCandyPool!.prepareMapActivation(physicalPlacement) : undefined
     // The current host commits relocation and its destination-derived state
     // together. Native cross-map type32 timing and destination script/display
     // delegates remain separate; checkpoint placement must not discover cells.
@@ -6719,11 +6735,11 @@ export class AuthorityServer {
     }
     let applied = false, finished = false
     let referencesStarted = false
-    return { rollbackBarrier: true, ...(motion ? {preflightApply() {reviewMotionTravel(); placement.preflightApply()}} : {}), apply() {
+    return { rollbackBarrier: true, ...(motion ? {preflightApply() {reviewMotionTravel(); placement.preflightApply(); overlays?.preflightApply()}} : {}), apply() {
       if (applied || finished) throw new Error('Stale or replayed party travel transaction')
       try {
         if (motion) reviewMotionTravel()
-        references?.preflightApply(); placement.apply(); activation?.apply(); positionState.apply(); ai?.apply(); referencesStarted = !!references; references?.apply(); applied = true
+        references?.preflightApply(); placement.apply(); activation?.apply(); overlays?.apply(); positionState.apply(); ai?.apply(); referencesStarted = !!references; references?.apply(); applied = true
       }
       catch (error) {
         finished = true
@@ -6732,19 +6748,20 @@ export class AuthorityServer {
         // A retained destination-state cleanup fault must stop physical undo;
         // moving the actors back would invalidate those participants' guards.
         positionState.preflightRollback?.()
-        ai?.rollback(); positionState.rollback(); activation?.rollback(); placement.rollback(); throw error
+        ai?.rollback(); positionState.rollback(); overlays?.rollback(); activation?.rollback(); placement.rollback(); throw error
       }
     }, preflightRollback() {
       if (referencesStarted) references!.preflightRollback()
       // A failed apply may retain a sticky child-cleanup fault even though the
       // wrapper never reached applied=true. Preserve that barrier on retries.
       positionState.preflightRollback?.()
+      overlays?.preflightRollback()
       if (motion && applied) placement.preflightRollback()
     }, rollback() {
       if (referencesStarted) {references!.preflightRollback(); references!.rollback(); referencesStarted = false}
       positionState.preflightRollback?.()
       if (!applied) { finished = true; return }
-      ai?.rollback(); positionState.rollback(); activation?.rollback(); placement.rollback(); applied = false; finished = true
+      ai?.rollback(); positionState.rollback(); overlays?.rollback(); activation?.rollback(); placement.rollback(); applied = false; finished = true
     }, publish() {
       if (!applied || finished) throw new Error('Party travel is not committed')
       references?.publish(); finished = true
@@ -6796,7 +6813,8 @@ export class AuthorityServer {
 
   private prepareActivation(map: AuthorityMap): Transaction {
     if(this.#npcHealingQueue&&map!==this.map)throw new Error('Standalone healing profile does not support map travel')
-    if (this.options.pcMotion) throw new Error('Controlled source PC Walk does not support map activation')
+    if (this.options.pcMotion && (!this.#supportsNativeTempleMap(this.map)||!this.#supportsNativeTempleMap(map)))
+      throw new Error('Controlled source PC travel does not support this map activation')
     const ai = this.ais.get(map.id!)!, aiDoors = this.aiDoorServices.get(map.id!)!
     if (!ai || !aiDoors || !this.map.authorityWorld) throw new Error('Destination world services are absent')
     return prepareOwnWrites([[this.map.authorityWorld, 'activeMap', map], [this, 'map', map], [this, 'mapId', map.id],
@@ -6805,7 +6823,8 @@ export class AuthorityServer {
       ...this.#npcHealingEpochWrites(this.mapEpoch+1,this.scriptEpoch+1),
       [this, 'scriptSequence', 0], [this, 'scriptEffects', []],
       [this, 'lastCommand', this.movement ? { ...this.lastCommand, id: this.movement.commandId, status: 'interrupted',
-        code: 'MAP_CHANGED', message: 'World travel interrupted the previous approach' } : this.lastCommand], [this, 'movement', null]])
+        code: 'MAP_CHANGED', message: 'World travel interrupted the previous approach' } : this.lastCommand], [this, 'movement', null],
+      [this, 'sourcePcMoveCommand', null]])
   }
 
   async start() {
@@ -7153,7 +7172,7 @@ export class AuthorityServer {
       return this.reject(command.id, 'OUT_OF_BOUNDS', 'Destination is outside the map')
     }
     const origin = this.player.base.location
-    if(this.sourceSpellWorld&&(this.#nativeCombatRuntime||this.#pcLocationPlanningFactory&&readAuthorityOriginalPcCombatMode(this.sourceSpellWorld,this.player)?.enabled===true)){
+    if(this.sourceSpellWorld&&!this.#nativeAwayFromCombatMap()&&(this.#nativeCombatRuntime||this.#pcLocationPlanningFactory&&readAuthorityOriginalPcCombatMode(this.sourceSpellWorld,this.player)?.enabled===true)){
       // The original planner owns collision, including ignoring the moving
       // actor's own occupancy. The legacy grid can mark its current tile blocked.
       return this.beginSourcePcLocationMove(command,target,runRequested)
@@ -7848,7 +7867,7 @@ export class AuthorityServer {
   /** Target capabilities come from the selected backend and live allocation.
    * Source NPCs need no authored Combat actor or public attack permission. */
   private itemSpellTarget(id: string,spellId:150|189=150): AuthorityEntity | null {
-    if (!this.originalSpellCasting) return null
+    if (!this.originalSpellCasting || this.#nativeAwayFromCombatMap()) return null
     if (this.sourceSpellWorld) {
       if (id !== ORIGINAL_SALVE_17190_TARGET && id!==this.player.id) return null
       const target = id===this.player.id?this.player:authorityEntities(this.map).find(actor => actor.sourcePath === id)
@@ -8665,12 +8684,13 @@ export class AuthorityServer {
    * the genuine private item result. Neither resource clocks nor another
    * actor's sequence can cause an owner inventory request. */
   private itemSpellActionContext(): string | null {
+    if (this.#nativeAwayFromCombatMap()) return null
     return this.itemSpellBackend ? JSON.stringify([this.combat.canAct(this.player.id), this.combat.isBusy(this.player.id),
       ...(this.sourceSpellWorld ? [this.itemSpellTarget(ORIGINAL_SALVE_17190_TARGET,150) !== null,this.itemSpellTarget(this.player.id,150)!==null,
         this.itemSpellContent?.definition(189)&&this.spellEyeCandyContent?.definition(189,2)?[this.itemSpellTarget(ORIGINAL_SALVE_17190_TARGET,189)!==null,this.itemSpellTarget(this.player.id,189)!==null]:false] : [])]) : null
   }
   private itemSpellInventoryContext(snapshot: {resources?: ReturnType<AuthorityResources['publicView']>; combat?: ReturnType<AuthorityCombat['publicView']>}): string | null {
-    if (!this.itemSpellBackend) return null
+    if (!this.itemSpellBackend || this.#nativeAwayFromCombatMap()) return null
     if (this.sourceSpellWorld) {
       const rows = snapshot.resources?.actors.filter(actor => actor.id === this.player.id || actor.id === ORIGINAL_SALVE_17190_TARGET)
       if (!rows || rows.length !== 2) throw new Error('Selected source item-spell inventory context is unavailable')
@@ -9360,7 +9380,8 @@ export class AuthorityServer {
       if(candidateMap!==this.map||nativeSaved.image.sourceActorId!==nativeRuntime.actor.sourcePath||nativeSaved.image.playerId!==this.player.sourcePath||nativeSaved.image.pcMotion.mapId!==candidateMap.id||nativeSaved.image.pcMotion.location[0]!==document.actor.location[0]||nativeSaved.image.pcMotion.location[1]!==document.actor.location[1]||document.originalPcMotion!==null||document.originalAnimationScheduler!==null)throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     }
     if(this.#npcHealingQueue&&candidateMap!==this.map)throw checkpointError('CHECKPOINT_INCOMPATIBLE')
-    if (this.options.pcMotion ? candidateMap !== this.map || !nativeSaved&&document.originalPcMotion === null : document.originalPcMotion !== null)
+    const pcMapRestore=this.#supportsNativeTempleMap(this.map)&&this.#supportsNativeTempleMap(candidateMap)
+    if (this.options.pcMotion ? candidateMap !== this.map&&!pcMapRestore || !nativeSaved&&document.originalPcMotion === null : document.originalPcMotion !== null)
       throw checkpointError('CHECKPOINT_INCOMPATIBLE')
     const sourcePcSaved=this.options.pcMotion&&!nativeSaved?readOriginalPcMotionWorldCheckpoint(document.originalPcMotion):null
     const standaloneSaved=sourcePcSaved?.version===4?sourcePcSaved:null,savedPcDeath=nativeSaved?.image.pcDeath??standaloneSaved?.death??null
@@ -9749,7 +9770,8 @@ export class AuthorityServer {
         const words=readOriginalActorAnimationCheckpointWords(document.originalActorAnimation),active=readOriginalActorAnimationCheckpointActiveSubjects(document.originalActorAnimation)
         if(words.length!==this.actorAnimationAssets.length)throw new Error('Saved actor pose roster differs')
         for(const asset of this.actorAnimationAssets){const word=words.find(row=>row.actorId===asset.actor.sourcePath)
-          if(!word||word.contentIdentity!==asset.content.identity||asset.actor.map!==candidateMap)throw new Error('Saved actor pose lost its declared Source content')
+          const poseMap=pcMapRestore&&asset.kind==='source-defender'?this.#pcCombatFactory!.map:candidateMap
+          if(!word||word.contentIdentity!==asset.content.identity||asset.actor.map!==poseMap)throw new Error('Saved actor pose lost its declared Source content')
           if(word.hitStartedAtMs!==undefined&&(asset.kind!=='source-defender'||!this.#sourceNpcBodyDamageIds.has(asset.actor.sourcePath)))
             throw new Error('Saved independent NPC hit has no admitted impact')
           if(asset.kind==='follower'){
@@ -9762,7 +9784,7 @@ export class AuthorityServer {
           // stays under the existing enrollment/restore-generation lease.
           const point=candidateNpcs.get(asset.actor.sourcePath)??Object.freeze([asset.actor.base.location.x,asset.actor.base.location.y]) as Position
           const initial=asset.actor.base.offset
-          placements.set(asset.actor,{map:candidateMap,location:point,offset:word.screenOffset??[initial?.x??0,initial?.y??0]})
+          placements.set(asset.actor,{map:poseMap,location:point,offset:word.screenOffset??[initial?.x??0,initial?.y??0]})
         }
       }
       if(projectiles)for(const body of projectiles.image.bodies){const actor=bySource.get(body.declaration.id);if(!actor)throw new Error('Saved projectile has no canonical candidate');placements.set(actor,{map:candidateMap,location:body.location,offset:body.offset})}
@@ -9798,7 +9820,8 @@ export class AuthorityServer {
           ...(this.#npcCorpse&&npcCorpseRestore?{npcCorpse:{owner:this.#npcCorpse,restore:npcCorpseRestore}}:{}),
           ...(this.#npcDestruction&&npcDestructionRestore?{npcDestruction:{owner:this.#npcDestruction,restore:npcDestructionRestore}}:{}),
           ...(registration ? {registration} : {}), restoredEpoch: this.scriptEpoch + 1, casting: this.originalSpellCasting,
-          ...(this.options.pcMotion ? {...(!nativeSaved?{pcMotionSnapshot: document.originalPcMotion}:{}), pcLocation: document.actor.location} : {}),
+          ...(this.options.pcMotion ? {...(!nativeSaved?{pcMotionSnapshot: document.originalPcMotion}:{}), pcLocation: document.actor.location,
+            ...(pcMapRestore?{pcMap:candidateMap}:{})} : {}),
           ...(nativeSaved&&nativeRuntime&&nativePlacement&&projectiles?{nativeCombat:{native:nativeRuntime.native,image:nativeSaved.image,budget:nativeSaved.budget,placement:nativePlacement,motionContent:nativeRuntime.motion,projectiles:projectiles.lineage,...(blood?{blood:blood.lineage}:{})}}:{}),
           ...(npcImage ? {npcMotionSnapshot: npcImage.motion, npcLocation: npcMotionPlacement!.location} : {}),
           actorAnimationSnapshot: document.originalActorAnimation, animationSnapshot: document.originalAnimationScheduler,
@@ -9904,7 +9927,10 @@ export class AuthorityServer {
     const native=this.#nativeCombatRuntime,nativeActor=candidateObjects?.nativeActor,nativePlayer=candidateObjects?.nativePlayer
     if(nativePlayer){
       const playerWorld=native?.world??this.sourceSpellWorld
-      if(!playerWorld||!native&&!this.#pcCombatFactory||nativePlayer!==this.player||playerWorld!==this.sourceSpellWorld||nativePlayer.map!==geometry||this.options.pcMotion?.profile!=='selected-source-pc16086-private-walk-v1')
+      const templePlacement=!native&&nativePlayer===this.player&&nativePlayer.map===this.map&&
+        this.#supportsNativeTempleMap(this.map)&&this.#supportsNativeTempleMap(geometry)
+      if(!playerWorld||!native&&!this.#pcCombatFactory||nativePlayer!==this.player||playerWorld!==this.sourceSpellWorld||
+          nativePlayer.map!==geometry&&!templePlacement||this.options.pcMotion?.profile!=='selected-source-pc16086-private-walk-v1')
         throw new Error('Original PC checkpoint occupancy requires its actual Source player and World')
       if(native){
         const owners=readAuthorityOriginalSourcePcPlanningOwners(playerWorld,nativePlayer)
@@ -9914,7 +9940,7 @@ export class AuthorityServer {
         // Placement does not grant a path search. The search-only owner rejects
         // NPC Motion worlds; the actual PC factory remains valid in those worlds.
         const owners=readAuthorityServerPcCombatOwners(this,playerWorld),pc=(require('./AuthorityOriginalSpellWorld')as typeof import('./AuthorityOriginalSpellWorld')).readAuthorityOriginalPcCombatInputOwners(playerWorld)
-        if(owners.map!==geometry||owners.player!==nativePlayer||owners.manager!==this.world.entityManager||pc.player!==nativePlayer||pc.resources!==owners.resources||pc.motion!==this.pcMotionOwner)
+        if(owners.map!==geometry&&!templePlacement||owners.player!==nativePlayer||owners.manager!==this.world.entityManager||pc.player!==nativePlayer||pc.resources!==owners.resources||pc.motion!==this.pcMotionOwner)
           throw new Error('Source PC checkpoint occupancy lost its defining physical owners')
       }
     }
@@ -10000,7 +10026,7 @@ export class AuthorityServer {
       // PC and NPC restoration must share sector-map candidates. Independently
       // prepared clones can otherwise overwrite another actor's membership.
       placement = candidate.nativePlacement??preparePartyPlacement(rows, 'validated-overlap', candidate.sectors, 'restore')
-      activation = this.travel && !this.options.pcMotion ? this.prepareActivation(candidate.map) : prepareOwnWrites([
+      activation = this.travel && (!this.options.pcMotion||candidate.map!==this.map) ? this.prepareActivation(candidate.map) : prepareOwnWrites([
         [this, 'scriptEpoch', this.scriptEpoch + 1], ...this.#npcHealingEpochWrites(this.mapEpoch,this.scriptEpoch+1), [this, 'scriptSequence', 0], [this, 'scriptEffects', []], [this, 'movement', null], [this,'sourcePcMoveCommand',null],
       ])
       const writes: OwnWrite[] = []
@@ -10831,7 +10857,7 @@ export class AuthorityServer {
     const npcs: (ReturnType<AuthorityAi['snapshots']>[number]&{sourceBody?:OriginalNpcBodyPose;sourceLifecycle?:import('../../shared/render/OriginalNpcLifecycle').OriginalNpcLifecycle})[] = this.ai?.snapshots() || []
     for (const actor of combat?.actors || []) if (actor.id !== ACTOR_ID && !npcs.some(row => row.id === actor.id)) {
       const entity = [...this.map.entityManager.entities.values()].find(value => value.sourcePath === actor.id)!
-      npcs.push({ id: actor.id, location: [entity.base.location.x, entity.base.location.y], movement: null, sourcePose: null })
+      if (entity.map === this.map) npcs.push({ id: actor.id, location: [entity.base.location.x, entity.base.location.y], movement: null, sourcePose: null })
     }
     const generatedNpcs = this.npcBirths?.projection() ?? { version: 1 as const, templates: [], objects: [] }
     const managedNpcs = { version: 1 as const, objects: AuthorityAi.managedNpcPlacements(this.ais) }
@@ -10853,7 +10879,7 @@ export class AuthorityServer {
       row.sourcePose = npcMotionPose.call(owner)
     }
     for (const {actor,kind} of this.actorAnimationAssets) {
-      if(kind==='follower')continue
+      if(kind==='follower'||this.#nativeAwayFromCombatMap()&&actor.map===this.#pcCombatFactory!.map)continue
       const pose=actorAnimationPose.call(this.sourceSpellWorld!,actor),row=npcs.find(value=>value.id===actor.sourcePath)
       if(!pose||!row||actor.map!==this.map)throw new Error('Enrolled source actor lost its current public rotation pose')
       const body=actorAnimationBody.call(this.sourceSpellWorld!,actor)

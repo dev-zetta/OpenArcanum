@@ -13,7 +13,7 @@ import {assertAuthoritySpellAdmissionBindings, authoritySpellRangeAllows, author
 import AuthoritySpellActorFacts, {readAuthoritySpellActorFacts} from './AuthoritySpellActorFacts'
 import AuthorityOriginalSpellHealContext from './AuthorityOriginalSpellHealContext'
 import AuthorityOriginalSpellHealModifiers, {readAuthorityOriginalRegisteredHealModifiers,readAuthorityOriginalSpellHealModifiers} from './AuthorityOriginalSpellHealModifiers'
-import AuthorityOriginalCurrentAid, {readAuthorityOriginalRegisteredPcWord,readAuthorityOriginalCurrentAid, assertAuthorityOriginalCurrentAid,
+import AuthorityOriginalCurrentAid, {readAuthorityOriginalRegisteredPcWord,readAuthorityOriginalCurrentAid, assertAuthorityOriginalCurrentAid,readAuthorityOriginalPcAidMap,
   prepareAuthorityOriginalAidRestore as prepareAidBinding} from './AuthorityOriginalCurrentAid'
 import AuthorityObjectLights from './AuthorityObjectLights'
 import AuthorityEyeCandyPool, {assertAuthorityEyeCandyPool} from './AuthorityEyeCandyPool'
@@ -131,11 +131,12 @@ export default class AuthorityOriginalItemSpellBackend implements AuthorityOrigi
       assertScripts.call(o.scripts, o.map, o.player)
       check(o.map.entityManager === o.manager as unknown && o.maps.get(o.map.id!) === o.map && o.map.id === 'Arcanum1-024-fixed' &&
         o.player.id === '0' && o.player.sourcePath === '16086.json' && o.player.base.prototype === 16086 &&
-        o.target.sourcePath === ORIGINAL_SALVE_17190_TARGET && o.target.base.prototype === 17190 && o.target.map === o.map && o.player.map === o.map,
+        o.target.sourcePath === ORIGINAL_SALVE_17190_TARGET && o.target.base.prototype === 17190 && o.target.map === o.map && o.player.map === readAuthorityOriginalPcAidMap(o.currentAid,o.player),
         'selected current source world and actor pair required')
       modifierBindings.call(o.modifiers, o.manager, o.map, o.player, o.scripts.engine, o.resources, o.social, o.catalog)
       this.#read(o.player); this.#read(o.target)
-      const admission = assertAuthoritySpellAdmissionBindings(o.admission, o.manager, o.map, o.player, o.scripts, o.resources)
+      const admission = assertAuthoritySpellAdmissionBindings(o.admission, o.manager, o.map, o.player, o.scripts, o.resources,
+        o.player.map===o.map?'active':'retained')
       sourceLights.call(o.overlayLights, o.lightContent, o.manager, o.maps, o.player, o.scripts, [o.player, o.target])
       poolBindings.call(o.overlayPool, o.map, [{id: '0', entity: o.player}, {id: o.target.sourcePath, entity: o.target}])
       poolContent.call(o.overlayPool, 'spell', o.eyeCandyContent)
@@ -153,6 +154,7 @@ export default class AuthorityOriginalItemSpellBackend implements AuthorityOrigi
   #ready(target: AuthorityEntity, draft?: ScriptTransactionDraft, requireInjury = true,restoreToken?:object): void {
     this.#checked(() => {
       const o = this.#scope(); this.#target(target)
+      check(o.player.map===o.map, 'selected Source spell requires its active map')
       const parent = this.#read(o.player, draft), recipient = this.#read(target, draft), life = readAuthorityResourceActor(o.resources, o.player, draft).life
       check(life === 'conscious' && (parent.objectFlags & 0x10001103) === 0 && (parent.critterFlags & 0x1060) === 0, 'current conscious source parent required')
       const aid = () => restoreToken===undefined?readAuthorityOriginalCurrentAid(o.currentAid,o.player,draft):readAuthorityOriginalRegisteredPcWord(o.currentAid,this.#restore!.generation,o.player)

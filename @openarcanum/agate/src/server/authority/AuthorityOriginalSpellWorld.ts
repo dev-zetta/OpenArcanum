@@ -507,6 +507,7 @@ export interface AuthorityOriginalSpellWorldRestoreContext {
   /** Required only by the runtime PC profile; location comes from the strict outer actor image. */
   readonly pcMotionSnapshot?:unknown
   readonly pcLocation?:Position
+  readonly pcMap?:AuthorityMap
   /** Required only after the explicit NPC owner has been bound. */
   readonly npcMotionSnapshot?:unknown
   readonly npcLocation?:Position
@@ -1323,7 +1324,7 @@ export default class AuthorityOriginalSpellWorld {
       // Refuse unsupported scale/terrain before source profile activation.
       readAuthorityOriginalCurrentAidPresentation(aid,o.player);readAuthorityOriginalCurrentAidPresentation(aid,o.target)
       modifiers=new AuthorityOriginalSpellHealModifiers({manager:o.manager,map:o.map,player:o.player,engine:o.scripts.engine,
-        resources:o.resources,progression:o.progression,social:o.social,campaign:o.campaign,content:o.content,catalog:o.catalog})
+        resources:o.resources,progression:o.progression,social:o.social,campaign:o.campaign,content:o.content,catalog:o.catalog,...(o.pcMotion?{currentAid:aid}:{})})
       pool=new AuthorityEyeCandyPool({map:o.map,actors:[{id:'0',entity:o.player},{id:o.target.sourcePath,entity:o.target}],
         spell:o.eyeCandyContent,epoch:o.epoch,assertDraft:draft=>o.scripts.engine.assertDraft(draft),originalEmptyOverlays:o.lightContent,
         originalCurrentWords:{profile:'selected-source-salve-current-words-v1',maps:o.maps,currentAid:aid,resources:o.resources,scripts:o.scripts,lights:o.overlayLights}})
@@ -14147,7 +14148,7 @@ export default class AuthorityOriginalSpellWorld {
         if(rewindPcDeath)this.assertStandalonePcDeathCheckpointable();else this.#pcCheckpointSnapshot(owned)
         pc=readOriginalPcMotionWorldCheckpoint(context.pcMotionSnapshot)
         check(!rewindPcDeath||'stance' in pc,'standalone death requires its coordinated checkpoint profile')
-        check(context.pcLocation&&context.pcLocation.length===2&&context.pcLocation.every(value=>Number.isSafeInteger(value)&&value>=0&&value<=0x7fffffff)&&pc.motion.mapId===o.map.id&&pc.motion.location[0]===context.pcLocation[0]&&pc.motion.location[1]===context.pcLocation[1],'PC checkpoint differs from restored location')
+        check(context.pcLocation&&context.pcLocation.length===2&&context.pcLocation.every(value=>Number.isSafeInteger(value)&&value>=0&&value<=0x7fffffff)&&pc.motion.mapId===(context.pcMap??o.map).id&&pc.motion.location[0]===context.pcLocation[0]&&pc.motion.location[1]===context.pcLocation[1],'PC checkpoint differs from restored location')
       }
       else check(context.pcMotionSnapshot===undefined||context.pcMotionSnapshot===null,'default source world refuses a PC motion checkpoint')
       const saved:{row:NpcMotionOwner;motion:OriginalNpcMotionIdleCheckpoint|OriginalNpcMotionQueuedCheckpoint;location:Position;run:OriginalNpcRunSharedSnapshot|null}[]=[],externalAfter:AuthorityOriginalNpcRunQueue[]=[];let budgetImage:unknown=undefined
@@ -14169,7 +14170,7 @@ export default class AuthorityOriginalSpellWorld {
         }else check(context.npcMotionSnapshot==null&&context.npcRunSnapshot==null,'unbound world refuses NPC movement checkpoint')
       }
       check(this.#npcMotions===root&&(!this.#casting||this.#casting===context.casting),'restore cannot replace movement/Casting owners');pairCasting(context.casting,owned.backend)
-      work.generation=new AuthorityOriginalSourceRestoreGeneration({manager:o.manager,map:o.map,player:o.player,target:o.target,resources:o.resources,preparedResources:context.resources,references:o.references,allocations:context.references.allocations,registry:context.registry,registration:context.registration,scripts:o.scripts})
+      work.generation=new AuthorityOriginalSourceRestoreGeneration({manager:o.manager,map:o.map,player:o.player,target:o.target,resources:o.resources,preparedResources:context.resources,references:o.references,allocations:context.references.allocations,registry:context.registry,registration:context.registration,scripts:o.scripts,...(context.pcMap?{pcMap:context.pcMap}:{})})
       if(context.equipmentFlags){
         const e=context.equipmentFlags
         check(!this.#npcEquipmentRestore&&e.root.world===this&&e.root.manager===o.manager&&e.root.map===o.map&&e.root.player===o.player&&e.root.scripts===o.scripts&&e.root.resources===o.resources&&e.root.ownership===o.ownership&&e.root.references===o.references,'equipment restore has a foreign Source world')

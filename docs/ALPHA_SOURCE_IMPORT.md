@@ -78,6 +78,22 @@ The desktop regression sends mouse input to the actual sprites and
 checkpoint controls. It pans the viewport to locate each sprite, verifies
 both process exits, and uses a temporary save directory.
 
+For the native melee preset, launch the imported melee world with
+`--source-pc-walk`. Enter the temple using its scenery, then pause before
+saving or loading. The town encounter stays in Shrouded Hills. The overlay
+snapshot follows the active map and publishes only actors on that map.
+
+```sh
+npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --travel-restart --xvfb \
+  --data local-data/alpha-import/melee-world \
+  --out local-data/test-results/alpha-native-temple-restart.json
+```
+
+This replay lands a melee hit, saves inside the temple, and returns to town.
+A fresh Electron process loads the same temple checkpoint and exits to town
+again. The replay checks the map and script epochs, overlay membership, the
+defender’s saved vitals, and the checkpoint file hash.
+
 ## Add the verified Shrouded Hills melee encounter
 
 Pass the existing local independent-melee content directory to build a second

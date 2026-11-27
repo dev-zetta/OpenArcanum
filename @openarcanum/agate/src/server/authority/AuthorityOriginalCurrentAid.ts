@@ -107,6 +107,7 @@ interface Binding {readonly actor: AuthorityEntity; readonly owner: OriginalObje
 export interface AuthorityOriginalCurrentAidPresentation {readonly actorPercent:100;readonly shrunk:false;readonly wading:false;readonly waterWalking:false}
 interface PresentationBinding {readonly render:object;readonly nativeScale:number;readonly storage:Set<string>;readonly native?:Readonly<{owner:OriginalObjectLightOwner;lease:ReturnType<Manager['captureEntityAllocation']>;visual:object;base:object;flags:Flags}>}
 interface AidField {readonly object: object; readonly key: PropertyKey; readonly descriptor: PropertyDescriptor | undefined;readonly ownedRegistry:ReadonlyMap<unknown,unknown>|undefined}
+type PcMapBinding = Readonly<{map: AuthorityMap; id: string | undefined}>
 interface AidNode {readonly object: object; readonly prototype: object | null}
 export interface OriginalPcCurrentAidSnapshot {
   readonly version:1;readonly profile:'selected-source-pc16086-current-aid-v1';readonly sourcePath:'16086.json'
@@ -132,6 +133,7 @@ interface AidRestore {
   readonly beforeFields: AidField[]; readonly afterFields: AidField[]; readonly beforeNodes: AidNode[]; readonly afterNodes: AidNode[]
   readonly beforeEpoch: string; readonly afterEpoch: string; readonly beforeGeneration: object; readonly afterGeneration: object
   readonly beforePc:PcAidState|null;readonly afterPc:PcAidState|null
+  readonly beforeMap:PcMapBinding|null;readonly afterMap:PcMapBinding|null
   phase: 'prepared'|'applied'|'undone'
 }
 function fail(detail: string): never {throw Object.assign(new Error(`Original current AID owner: ${detail}`), {code: 'UNSUPPORTED_ORIGINAL_CURRENT_AID'})}
@@ -275,7 +277,7 @@ export default class AuthorityOriginalCurrentAid {
   #pendingReadDrafts = new WeakMap<object,WeakRef<ScriptTransactionDraft>>()
   #drafts = new WeakSet<ScriptTransactionDraft>()
   #pcState:PcAidState|null=null
-  #pcMap: Readonly<{map: AuthorityMap; id: string | undefined}> | null = null
+  #pcMap: PcMapBinding | null = null
   #pcPlacementTransitioning = false
   #pcDrafts=new WeakMap<ScriptTransactionDraft,PcAidDraft>()
   #pcPending:PcAidDraft|null=null
@@ -684,14 +686,13 @@ export default class AuthorityOriginalCurrentAid {
     attackBinding(binding.world,binding.owner,this,binding.actor,binding.references)
     check(Number.isInteger(value.currentAid)&&value.currentAid>=0&&value.currentAid<=0xffffffff,'genuine Native DWORD required');return value
   }
-  #reviewCaptured(fields: readonly AidField[], nodes: readonly AidNode[], resourceEpoch: string): void {
+  #reviewCaptured(fields: readonly AidField[], nodes: readonly AidNode[], resourceEpoch: string, pcMap = this.#pcMap): void {
     const o = this.#scope()
     // Compare the old node's reference-valued edge first; never inspect a new
     // value returned by an altered edge, foreign Proxy or injected accessor.
     for (const row of fields) check(same(row.descriptor, Object.getOwnPropertyDescriptor(row.object, row.key))&&(!row.ownedRegistry||aidOwnedProperty(row.object,row.key)===row.ownedRegistry), 'captured source visual descriptor changed: '+String(row.key))
     for (const row of nodes) check(Object.getPrototypeOf(row.object) === row.prototype, 'captured source visual prototype changed')
     check(readAuthorityScriptsBindingMap(o.scripts, o.player) === o.map, 'source Script world binding expired')
-    const pcMap = this.#pcMap
     if (pcMap && pcMap.map !== o.map) this.#reviewPcMap(pcMap)
     for (const binding of this.#bindings) {
       check(binding.lease.isCurrent() && (aidOwnedRegistry(o.manager.entities)?aidOwnedGet(o.manager.entities,binding.actor.id):Map.prototype.get.call(o.manager.entities, binding.actor.id)) === binding.actor &&
@@ -702,7 +703,7 @@ export default class AuthorityOriginalCurrentAid {
     }
     check(epoch(readAuthorityResourceRevision(o.resources)) === resourceEpoch, 'source resource restore epoch changed')
   }
-  #reviewPcMap(binding: Readonly<{map: AuthorityMap; id: string | undefined}>): void {
+  #reviewPcMap(binding: PcMapBinding): void {
     const o = this.#scope(), world = o.map.authorityWorld, {map, id} = binding
     check(o.pcCurrentAid && world && typeof id === 'string' && id === map.id &&
       map.authorityWorld === world && map.entityManager === o.manager &&
@@ -1568,13 +1569,21 @@ export default class AuthorityOriginalCurrentAid {
       else check(pcImage===undefined,'PC current AID image requires an enabled restore generation')
       check(!nativeCombat||reading.mode==='restore'&&this.#pcState,'native PC restore requires the actual enabled writer')
       check(this.#restoreReservation===token&&!this.#restore&&this.#pendingReads.size===pending.length&&pending.every(read=>this.#pendingReads.has(read))&&this.#activeReads===0&&(!native||reading.mode==='registration'&&reading.resourceEpoch===reading.beforeResourceEpoch),'source AID preparation changed during provider read')
-      const afterFields=this.#fields.filter(row=>row.object!==reading.beforeRegistry).map(row=>row.object===o.manager&&row.key==='entities'?
-        row.ownedRegistry?{...row,ownedRegistry:reading.registry}:{...row,descriptor:{...row.descriptor,value:reading.registry}}:row),afterNodes=this.#nodes.filter(row=>row.object!==reading.beforeRegistry)
+      const map=reading.pcMap, beforeMap=this.#pcMap, afterMap=map?Object.freeze({map,id:map.id}):beforeMap
+      if(map) this.#reviewPcMap(afterMap!)
+      const afterFields=this.#fields.filter(row=>row.object!==reading.beforeRegistry).map(row=>{
+        if(row.object===o.player&&row.key==='map'&&map){
+          check(row.descriptor&&Object.hasOwn(row.descriptor,'value'),'source restore requires the captured player map DATA')
+          return {...row,descriptor:{...row.descriptor,value:map}}
+        }
+        if(row.object!==o.manager||row.key!=='entities')return row
+        return row.ownedRegistry?{...row,ownedRegistry:reading.registry}:{...row,descriptor:{...row.descriptor,value:reading.registry}}
+      }),afterNodes=this.#nodes.filter(row=>row.object!==reading.beforeRegistry)
       check(afterFields.some(row=>row.object===o.manager&&row.key==='entities'&&(row.ownedRegistry===reading.registry||row.descriptor?.value===reading.registry)),'captured registry edge required')
       for(const key of ['get','_prototype'] as const)afterFields.push({object:reading.registry,key,descriptor:Object.getOwnPropertyDescriptor(reading.registry,key),ownedRegistry:undefined})
       afterNodes.push({object:reading.registry,prototype:Object.getPrototypeOf(reading.registry)})
       this.#restore={...(corpse||npcCorpse?{corpseDraft:new WeakRef((corpse??npcCorpse)!.draft)}:{}),...(native?{native}:{}),...(nativeCombat?{nativeCombat:new WeakRef(nativeCombat)}:{}),token,generation,expected,beforeFields:this.#fields,afterFields,beforeNodes:this.#nodes,afterNodes,
-        beforeEpoch:this.#resourceEpoch,afterEpoch:reading.resourceEpoch,beforeGeneration:this.#generation,afterGeneration:reading.mode==='registration'?this.#generation:Object.freeze({}),beforePc:this.#pcState,afterPc,phase:'prepared'}
+        beforeEpoch:this.#resourceEpoch,afterEpoch:reading.resourceEpoch,beforeGeneration:this.#generation,afterGeneration:reading.mode==='registration'?this.#generation:Object.freeze({}),beforePc:this.#pcState,afterPc,beforeMap,afterMap,phase:'prepared'}
     }finally{if(this.#restoreReservation===token)this.#restoreReservation=null}
     const owner=new WeakRef(this),step=(operation: 'preflightApply'|'apply'|'preflightRollback'|'rollback'|'rollbackComplete'|'publish'|'discard')=>{
       const current=owner.deref();check(current,'source AID owner expired');current.#restoreStep(token,operation)
@@ -1601,18 +1610,18 @@ export default class AuthorityOriginalCurrentAid {
         this.#reviewPcWord(work.afterPc.word,work.afterPc.fidget,work.afterPc.stun,work.afterPc.death,work.afterPc.strike,work.afterPc.knockdown,work.afterPc.actionMotion)
       }
       const after=phase==='installed'||phase==='publication'
-      this.#reviewCaptured(after?work.afterFields:work.beforeFields,after?work.afterNodes:work.beforeNodes,after?work.afterEpoch:work.beforeEpoch)
+      this.#reviewCaptured(after?work.afterFields:work.beforeFields,after?work.afterNodes:work.beforeNodes,after?work.afterEpoch:work.beforeEpoch,after?work.afterMap:work.beforeMap)
     }
     const release=()=>{this.#retiredRestores.add(token);this.#restore=null}
     if(operation==='preflightApply'){check(work.phase==='prepared','AID restore no longer prepared');review('before');return}
     if(operation==='apply'){
       check(work.phase==='prepared','AID restore apply is terminal');review('installed')
-      this.#fields=work.afterFields;this.#nodes=work.afterNodes;this.#resourceEpoch=work.afterEpoch;this.#generation=work.afterGeneration;this.#pcState=work.afterPc;work.phase='applied';return
+      this.#fields=work.afterFields;this.#nodes=work.afterNodes;this.#resourceEpoch=work.afterEpoch;this.#generation=work.afterGeneration;this.#pcState=work.afterPc;this.#pcMap=work.afterMap;work.phase='applied';return
     }
     if(operation==='preflightRollback'){check(work.phase==='prepared'||work.phase==='applied','AID restore undo is terminal');if(work.phase==='applied')review('installed',false);return}
     if(operation==='rollback'){
       check(work.phase==='prepared'||work.phase==='applied','AID restore undo is terminal');if(work.phase==='applied')review('installed',false)
-      this.#fields=work.beforeFields;this.#nodes=work.beforeNodes;this.#resourceEpoch=work.beforeEpoch;this.#generation=work.beforeGeneration;this.#pcState=work.beforePc;work.phase='undone';return
+      this.#fields=work.beforeFields;this.#nodes=work.beforeNodes;this.#resourceEpoch=work.beforeEpoch;this.#generation=work.beforeGeneration;this.#pcState=work.beforePc;this.#pcMap=work.beforeMap;work.phase='undone';return
     }
     if(operation==='rollbackComplete'){check(work.phase==='undone','AID outer rollback not pending');review('rollback-complete');release();return}
     if(operation==='publish'){check(work.phase==='applied','unapplied AID restore publication');try{review('publication')}finally{release()};return}

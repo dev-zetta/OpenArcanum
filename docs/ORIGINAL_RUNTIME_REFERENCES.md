@@ -84,7 +84,7 @@ composition covers admitted movement, item effects, NPC generation and
 checkpoint restoration. See the current [source-order verification](ORIGINAL_SOURCE_GROUND_ORDER.md#verification);
 the reference receipt below describes its earlier accepted increment.
 
-The local checkpoint store admits at most 32 MiB. Reads allocate from the
+The local checkpoint store admits at most 40 MiB. Reads allocate from the
 checked file size and reject observed file changes; small worlds do not reserve
 the full maximum buffer.
 

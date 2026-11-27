@@ -33,13 +33,13 @@ function catalog():any {
       stagePath:prefix+'/0/North/Stage.json',stageHash:'3'.repeat(64),texturePath:prefix+'/0/North/Sprite.png',textureHash:'4'.repeat(64)}]}}
   return {version:1,identity:'a'.repeat(64),definitions:[{id:902,identity:'b'.repeat(64),scalePercent:100,blend:'add',fps:15,frameCount:13,layers:[layer('fore'),layer('back')]}]}
 }
-function fixture(t:import('node:test').TestContext,options:{deferred?:boolean;failLayer?:string}={}) {
+function fixture(t:import('node:test').TestContext,options:{deferred?:boolean;failLayer?:string;mapId?:string}={}) {
   let live=true,actorCurrent=true,attached=true,loads=0,releases=0,destroys=0,creates=0
   const callbacks:{actor?:()=>void;create?:()=>void;pose?:()=>void;lease?:()=>void;abort?:(kind:string)=>void;host?:()=>void} = {}
   const faults:unknown[]=[],trace:any[]=[],waiters:{kind:string;resolve:()=>void}[]=[]
   const frames=Array.from({length:13},(_,index)=>({texture:{destroyed:false,source:{destroyed:false},index},width:101,height:75,hotspot:[25,-13]}))
   const actor={allocation:{},isCurrent:()=>{callbacks.lease?.();return actorCurrent},pose:()=>{callbacks.pose?.();return{x:100,y:200,depth:3,scale:1.5,visible:true}}}
-  const controller = new api.Controller({epoch:3,mapId:MAP,mapEpoch:2,isCurrent:()=>{callbacks.host?.();return live},
+  const controller = new api.Controller({epoch:3,mapId:options.mapId??MAP,mapEpoch:2,isCurrent:()=>{callbacks.host?.();return live},
     actor(){callbacks.actor?.();return attached?actor:null},
     async load(_definition:any,layer:any,_rotation:number,signal:AbortSignal){loads++;signal.addEventListener('abort',()=>callbacks.abort?.(layer.kind),{once:true})
       if(options.deferred)await new Promise<void>(resolve=>waiters.push({kind:layer.kind,resolve}))
@@ -69,6 +69,24 @@ test('source lane image is detached, bounded and preserves unequal paired frames
 })
 test('one source play sequence cannot alias another effect identity',()=>{
   assert.throws(()=>api.readOriginalOverlayPresentation(image([lane(),lane('back',{effectId:'f'.repeat(32)})])),/play sequence reused/)
+})
+test('the temple overlay image accepts the player lane and rejects town actor lanes',()=>{
+  const mapId=api.ORIGINAL_OVERLAY_TEMPLE_MAP
+  assert.equal(api.readOriginalOverlayPresentation(image([lane()],{mapId})).lanes[0].actorId,'0')
+  assert.throws(()=>api.readOriginalOverlayPresentation(image([lane('fore',{actorId:NPC,actorIncarnation:npcIncarnation})],{mapId})),/another map/)
+})
+test('temple playback draws the player lane and refuses snapshots from an inactive map or epoch',async t=>{
+  const mapId=api.ORIGINAL_OVERLAY_TEMPLE_MAP,f=fixture(t,{mapId})
+  const laneImage=image([lane()],{mapId})
+  assert.equal(f.synchronize(image([lane()])),false)
+  assert.equal(f.synchronize({...laneImage,mapEpoch:1}),false)
+  assert.equal(f.counts().loads,0)
+  assert.equal(f.synchronize(laneImage),true)
+  await f.controller.settled()
+  const playback=f.controller.snapshot()
+  assert.deepEqual([playback.mapId,playback.mapEpoch,playback.epoch],[mapId,2,3])
+  assert.ok(f.trace.some(row=>row.kind==='fore'&&row.frame===5))
+  assert.equal(f.faults.length,0)
 })
 test('source lane reader rejects accessors and proxies without executing them',()=>{
   let calls=0

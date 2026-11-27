@@ -5,18 +5,18 @@ import { randomUUID } from 'node:crypto'
 
 // Modern world-owned source/reference state is larger than the public ECS
 // selection. This is a bounded local checkpoint, never a wire payload limit.
-export const MAX_CHECKPOINT_BYTES = 32 * 1024 * 1024
+export const MAX_CHECKPOINT_BYTES = 40 * 1024 * 1024
 
 type CheckpointErrorCode = 'CHECKPOINT_NOT_FOUND' | 'CHECKPOINT_INVALID' | 'CHECKPOINT_IO_ERROR'
 const errorCode = (error: unknown): unknown => error && typeof error === 'object' && 'code' in error ? error.code : undefined
 
-function failure(code: CheckpointErrorCode) {
+function failure(code: CheckpointErrorCode, cause?: unknown) {
   const messages = {
     CHECKPOINT_NOT_FOUND: 'No local checkpoint has been saved yet.',
     CHECKPOINT_INVALID: 'The checkpoint file is invalid or too large.',
     CHECKPOINT_IO_ERROR: 'The local checkpoint could not be read or written.'
   }
-  return Object.assign(new Error(messages[code]), { code })
+  return Object.assign(new Error(messages[code], cause === undefined ? undefined : {cause}), { code })
 }
 
 // Storage owns only a configured slot, never a client-supplied path. World and
@@ -47,9 +47,10 @@ export default class CheckpointStore {
       // Source-world snapshots can approach the file cap. Serialize without
       // indentation so repeated rows use the available bytes for state.
       const text = `${JSON.stringify(document)}\n`
-      if (Buffer.byteLength(text, 'utf8') > MAX_CHECKPOINT_BYTES) throw new Error('Oversized document')
+      const size = Buffer.byteLength(text, 'utf8')
+      if (size > MAX_CHECKPOINT_BYTES) throw new Error(`Checkpoint uses ${size} bytes, over the ${MAX_CHECKPOINT_BYTES}-byte limit`)
       bytes = Buffer.from(text, 'utf8')
-    } catch (_) { throw failure('CHECKPOINT_INVALID') }
+    } catch (error) { throw failure('CHECKPOINT_INVALID', error) }
     const directory = path.dirname(this.filename)
     const temporary = path.join(directory, `.${path.basename(this.filename)}.${randomUUID()}.tmp`)
     let handle: FileHandle | null | undefined

@@ -22,9 +22,9 @@ function mode(value:AuthoritySpellAdmissionWorld):AuthoritySpellAdmissionMode {
 /** Captured genuine class methods reach private brands/lifetime checks. A
  * copied facade, shadowed instance method, Self owner, Proxy or subclass
  * cannot inject a host decision or substitute an owned resource policy. */
-export function assertAuthoritySpellAdmissionBindings(value:AuthoritySpellAdmissionWorld,manager:Manager,map:AuthorityMap,player:AuthorityEntity,scripts:AuthorityScripts,resources:AuthorityResources):AuthoritySpellAdmissionMode {
+export function assertAuthoritySpellAdmissionBindings(value:AuthoritySpellAdmissionWorld,manager:Manager,map:AuthorityMap,player:AuthorityEntity,scripts:AuthorityScripts,resources:AuthorityResources,scope:'active'|'retained'='active'):AuthoritySpellAdmissionMode {
   const selected=mode(value)
-  Reflect.apply(selected==='native'?nativeAssert:editorAssert,value,[manager,map,player,scripts,resources]);return selected
+  Reflect.apply(selected==='native'?nativeAssert:editorAssert,value,[manager,map,player,scripts,resources,scope]);return selected
 }
 export function authoritySpellRangeAllows(value:AuthoritySpellAdmissionWorld,input:AuthorityOriginalSpellRangeInput,draft?:ScriptTransactionDraft):boolean {
   return Reflect.apply(mode(value)==='native'?nativeRange:editorRange,value,[input,draft])

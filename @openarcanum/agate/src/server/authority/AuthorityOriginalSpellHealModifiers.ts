@@ -9,6 +9,7 @@ import type {ScriptTransactionDraft} from '../../shared/scripting/ScriptApi'
 import CharacterProgression from './CharacterProgression'
 import {ATTRIBUTE_IDS} from '../../shared/character/NeutralStats'
 import AuthorityResources, {readAuthorityResourceActor, readAuthorityResourceRevision} from './AuthorityResources'
+import {readAuthorityOriginalPcAidMap, type default as AuthorityOriginalCurrentAid} from './AuthorityOriginalCurrentAid'
 import OriginalCampaignState from './OriginalCampaignState'
 import OriginalConversationState, {readOriginalSocialCampaignPrimaryStats, type OriginalSocialCampaignBindings} from './OriginalConversationState'
 import {originalCampaignBasicSkill, type OriginalCampaignDefinition} from '../dialogue/OriginalCampaignContent'
@@ -26,6 +27,7 @@ export interface AuthorityOriginalSpellHealModifiersOptions {
   readonly engine: ScriptEngine; readonly resources: AuthorityResources; readonly progression: CharacterProgression
   readonly social: OriginalConversationState; readonly campaign: OriginalCampaignState
   readonly content: OriginalCampaignDefinition; readonly catalog: OriginalSocialCatalog
+  readonly currentAid?: AuthorityOriginalCurrentAid
 }
 export interface AuthorityOriginalSpellHealModifiersReading {readonly flags: 0}
 export interface AuthorityOriginalPcCombatSkillReading<S extends 1|2> {
@@ -193,12 +195,16 @@ export default class AuthorityOriginalSpellHealModifiers {
     this.#reviewCapturedEdges(this.#bindingEdges)
   }
   #reviewCapturedEdges(edges:readonly BindingEdge[]): void {
-    this.#scope()
+    const o=this.#scope()
     // Reflect only the originally known nodes. A replaced edge or injected
     // accessor rejects before lease.isCurrent or sameAuthorityWorld can call it.
-    for(const row of edges) check((row.ownedRegistry===undefined||healOwnedRegistryProperty(row.object,row.key)===row.ownedRegistry) &&
-      sameEdge(row.descriptor,Object.getOwnPropertyDescriptor(row.object,row.key)) &&
-      Object.getPrototypeOf(row.object)===row.prototype,'source binding dependency changed')
+    for(const row of edges){
+      const descriptor=Object.getOwnPropertyDescriptor(row.object,row.key)
+      const matches=sameEdge(row.descriptor,descriptor)||o.currentAid&&row.object===o.player&&row.key==='map'&&row.descriptor&&
+        sameEdge({...row.descriptor,value:readAuthorityOriginalPcAidMap(o.currentAid,o.player)},descriptor)
+      check((row.ownedRegistry===undefined||healOwnedRegistryProperty(row.object,row.key)===row.ownedRegistry) && matches &&
+        Object.getPrototypeOf(row.object)===row.prototype,'source binding dependency changed')
+    }
   }
   #playerBinding(): void {
     this.#reviewBindingEdges();this.#playerBindingCaptured(this.#bindingEdges)

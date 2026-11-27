@@ -34,17 +34,19 @@ Ground reference order commit together. The standing animation word, stable
 reference handle and active map and Script epochs survive the move. Applying a
 script while a player action is queued fails before placement.
 
-The placement transaction can now move the idle native PC between the loaded
-town and temple maps while preserving the source animation word and movement
-inputs. The enrolled NPC keeps its town binding. The lower-level replay checks
-the map ID in the private pose snapshot, both directions, rejection of a stale
-placement, and exact rollback. Public travel still needs to activate the map,
-hand off simulation and overlay publication, and restore cross-map checkpoints.
+The native melee preset also supports the Shrouded Hills–Panarii temple
+round trip. A cross-map script commits physical placement, the native pose,
+map activation and the overlay publication epoch together. The original NPC
+keeps its town animation and AI binding. Overlay lanes are published for the
+active map, and delivery queued under the old epoch is retired. Loading a
+paused, idle temple checkpoint restores the player inside the temple and
+keeps the town encounter available on return. [Electron replay](ALPHA_SOURCE_IMPORT.md#save-and-restart-the-desktop-travel-route)
 
 Run the headless replay on the [imported melee world](ALPHA_SOURCE_IMPORT.md#add-the-verified-shrouded-hills-melee-encounter).
 It invokes an owned script against the imported world, exercises rollback, and
 uses the network client to walk after the same-map teleport. The cross-map
-part exercises the private placement transaction inside the authority.
+part checks activation and rollback, the player’s temple overlay roster, and
+restoring a temple checkpoint while the authority is in town.
 
 ```sh
 export OPENARCANUM_ALPHA_NATIVE_WORLD=/absolute/path/to/melee-world

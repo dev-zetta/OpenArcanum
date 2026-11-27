@@ -280,8 +280,12 @@ export default class AuthorityOriginalPcMotionInputs {
         const r=readAuthorityOriginalSourceRestore(work.generation,work.expected,phase),after=phase==='installed'||phase==='publication'
         check(r.mode===work.mode&&r.resourceEpoch===work.afterEpoch&&r.beforeResourceEpoch===work.beforeEpoch,'motion input generation changed')
         check(this.#epoch===(work.phase==='applied'?work.afterEpoch:work.beforeEpoch),'motion input private epoch changed')
-        const prefix=readAuthorityResourceRevision(work.options.resources),reviewEdges=()=>{
-          for(const field of after?work.afterFields:work.beforeFields)check(same(field.descriptor,Object.getOwnPropertyDescriptor(field.object,field.key))&&(!field.ownedRegistry||pcInputOwnedProperty(field.object,field.key)===field.ownedRegistry),'captured input registration DATA edge changed')
+        const pcMap=after?r.pcMap:r.beforePcMap, prefix=readAuthorityResourceRevision(work.options.resources),reviewEdges=()=>{
+          for(const field of after?work.afterFields:work.beforeFields){
+            const descriptor=pcMap&&field.object===work.options.player&&field.key==='map'&&field.descriptor
+              ? {...field.descriptor,value:pcMap}:field.descriptor
+            check(same(descriptor,Object.getOwnPropertyDescriptor(field.object,field.key))&&(!field.ownedRegistry||pcInputOwnedProperty(field.object,field.key)===field.ownedRegistry),'captured input registration DATA edge changed')
+          }
           for(const node of after?work.afterNodes:work.beforeNodes)check(Object.getPrototypeOf(node.object)===node.prototype,'captured input registration prototype changed')
         }
         reviewEdges()
