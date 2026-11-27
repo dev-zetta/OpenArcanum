@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Actual headless authority, Manager allocations, party/AI, raw source services,
-// script transactions and checkpoints. All assets and source bytes are owned.
+// script transactions and checkpoints. The opt-in alpha replay uses local imports.
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const {before, afterEach, test} = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
@@ -14,6 +14,8 @@ let api: any
 before(async () => {
   const {build} = await import('esbuild')
   const result = await build({stdin: {contents: `export {createAuthorityServer} from './server/authority/AuthorityServer';
+    export {default as AuthorityClient} from './client/network/AuthorityClient';
+    export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol';
     export {effectiveWading} from './shared/entity/EntityTerrain';
     export {default as Membership} from './server/authority/PartyMembership';
     export {default as Ai} from './server/authority/AuthorityAi';`,
@@ -74,7 +76,7 @@ async function fixture(t: import('node:test').TestContext, missing: 'terrain' | 
       })
     },
     async command(type: string, fields: object = {}) {const server = resources.server; return server.command(owner,
-      {version: 27, id: server.lastCommandId + 1, actorId: '0', mapEpoch: server.mapEpoch, type, ...fields})},
+      {version: api.AUTHORITY_PROTOCOL_VERSION, id: server.lastCommandId + 1, actorId: '0', mapEpoch: server.mapEpoch, type, ...fields})},
     dispose: () => dispose(resources)}
 }
 const position = (entity: any) => [entity.base.location.x, entity.base.location.y]
@@ -82,6 +84,91 @@ const known = (server: any) => server.townmaps.snapshot().players[0].maps
 const scalar = (server: any) => ({mapId: server.mapId, point: position(server.player), epochs: [server.mapEpoch, server.scriptEpoch],
   wet: api.effectiveWading(server.player), ownWading: Object.getOwnPropertyDescriptor(server.player, 'terrainWading'),
   known: known(server), scripts: server.scripts.snapshot(), ai: api.Ai.snapshotWorld(server.ais)})
+
+const nativeAlphaWorld = process.env.OPENARCANUM_ALPHA_NATIVE_WORLD
+test('native alpha script relocation synchronizes centered motion, rolls back and resumes walking', {
+  skip: !nativeAlphaWorld, timeout: 180_000,
+}, async () => {
+  const dataPath = path.resolve(nativeAlphaWorld!), town = 'Arcanum1-024-fixed', temple = 'Shrouded Hills-Panarii Temple Lev 1'
+  const server = api.createAuthorityServer({dataPath, mapId: town, port: 0,
+    scriptManifestPath: path.join(dataPath, 'scripts/alpha/manifest.json'),
+    pcMotion: {profile: 'selected-source-pc16086-private-walk-v1'}})
+  let client: any
+  try {
+    const session = await server.start()
+    clearInterval(server.timer); server.timer = null
+    const errors: string[] = []
+    client = new api.AuthorityClient({url: session.url, token: session.ownerToken, protocolVersion: api.AUTHORITY_PROTOCOL_VERSION},
+      {onSnapshot() {}, onError(error: unknown) {errors.push(String(error))}})
+    await client.start()
+    const actor = server.player, motion = server.pcMotionOwner, references = server.liveReferences
+    const handle = references.handleFor(actor), origin = position(actor), destination = [origin[0] - 1, origin[1]]
+    const engine = server.scripts.engine, resolver = engine.resolver, scriptId = 'owned:alpha-relocation-test'
+    const definition = {id: scriptId, name: 'Owned relocation test', realm: 'server', entryPoints: {
+      0(ctx: any) {ctx.game.teleport(ctx.playerObject, town, destination); return {kind: 'skip-default'}},
+      1(ctx: any) {ctx.game.teleport(ctx.playerObject, temple, [83, 98]); return {kind: 'skip-default'}},
+    }}
+    engine.resolver = {...resolver, resolve(id: string, realm: string) {
+      return id === scriptId && realm === 'server' ? definition : resolver.resolve(id, realm)
+    }}
+    const read = () => ({physical: position(actor), motion: motion.snapshot(), word: motion.sourceCurrentAid(actor),
+      ground: server.sourceGroundOrder.read(handle).pose.location, map: server.mapId, epochs: [server.mapEpoch, server.scriptEpoch]})
+    const prepare = (entryLine = 0, fault = false) => engine.prepareDraft((draft: any) => {
+      draft.invoke({scriptId, entryLine, playerId: '0', triggererId: '0', attacheeId: null, extraId: null})
+      if (fault) draft.enlist({apply() {throw Error('Owned failure after native placement')}, rollback() {}})
+    })
+    try {
+      const before = read()
+      assert.throws(() => prepare(1), /idle same-map motion owner/)
+      assert.deepEqual(read(), before)
+      assert.throws(() => prepare(0, true).commit(), /Owned failure after native placement/)
+      assert.deepEqual(read(), before)
+      await new Promise<void>(resolve => setImmediate(resolve))
+      const reversible = prepare()
+      reversible.commit()
+      assert.deepEqual(read().ground, destination)
+      assert.deepEqual(read().motion.location, destination)
+      reversible.rollback()
+      assert.deepEqual(read(), before)
+      await new Promise<void>(resolve => setImmediate(resolve))
+
+      const commit = prepare()
+      commit.commit(); commit.flushEffects()
+      assert.deepEqual(commit.publicationErrors, [])
+      const after = read()
+      assert.deepEqual(after.physical, destination)
+      assert.deepEqual(after.motion.location, destination)
+      assert.deepEqual(after.ground, destination)
+      assert.deepEqual(after.motion.locomotion.screenOffset, [0, 0])
+      assert.equal(after.motion.revision, before.motion.revision + 1)
+      assert.equal(after.word, before.word)
+      assert.deepEqual(after.epochs, before.epochs)
+      assert.equal(references.resolve(handle).entity === actor, true)
+      server.publish()
+      const moved = await client.move('0', origin, false)
+      assert.equal(moved.ok, true)
+      assert.throws(() => prepare(), /idle same-map motion owner/)
+      for (let frame = 0; server.movement && frame < 30; frame++) {
+        await server.advanceSimulationAsync(server.scriptTickAt + 250)
+        await new Promise<void>(resolve => setImmediate(resolve))
+        server.assertHealthyWorld()
+      }
+      assert.equal(server.movement, null)
+      assert.deepEqual(read().physical, origin)
+      assert.deepEqual(read().motion.location, origin)
+      assert.deepEqual(read().ground, origin)
+      const target = 'Arcanum1-024-fixed/Sector/1315/1409/Npc/AB557CA0-158F-11D4-8F1D-00E02920220C.json'
+      const stance = await client.combatMode('0', true, server.revision)
+      assert.equal(stance.ok, true, JSON.stringify(stance))
+      const strike = await client.attack('0', target, server.revision)
+      assert.equal(strike.ok, true, JSON.stringify(strike))
+      const queued = read()
+      assert.throws(() => prepare(), /finish the active Source PC action/i)
+      assert.deepEqual(read(), queued)
+      assert.deepEqual(errors, [])
+    } finally {engine.resolver = resolver}
+  } finally {client?.close(); await server.stop()}
+})
 
 test('actual script teleport samples destination Wading and discovers its map in the same commit', async t => {
   const f = await fixture(t), s = f.server, actor = s.player, manager = s.world.entityManager
@@ -93,7 +180,7 @@ test('actual script teleport samples destination Wading and discovers its map in
   assert.equal(api.effectiveWading(actor), true); assert.deepEqual([...actor.base.flags].includes('Wading'), false)
   assert.deepEqual(known(s), [{id: 1, cells: [36]}, {id: 2, cells: [44]}])
   assert.equal(s.map.getTile(12,10).Pc['0'] === actor, true)
-  const ack = await f.command('townmap'); assert.equal(ack.ok, true); assert.equal(ack.result.selected.id, 2)
+  const ack = await f.command('townmap'); assert.equal(ack.ok, true, JSON.stringify(ack)); assert.equal(ack.result.selected.id, 2)
   assert.deepEqual(ack.result.selected.cells.map((row: any) => row.index), [44]); assert.equal(ack.result.selected.currentCell, 44)
   assert.deepEqual(f.emitted, [], 'no private notification or presentation is emitted inside commit')
   transaction.flushEffects(); assert.equal(s.scriptEffects.length, 1)

@@ -26,13 +26,35 @@ Original SCR `teleport` uses a numeric MapList key and original coordinates. The
 
 Scenery with a recovered Use attachment is now an interaction target, allowing original stairs to run their script. This slice requires explicit `SkipDefault` for Scenery, since a generic retail Scenery default action has not been implemented. A later unsupported operation discards the staged teleport, Off writes, state changes and messages together.
 
+### Same-map scripts with native PC movement
+
+The Shrouded Hills melee profile supports same-map script teleports for the
+idle, centered player. Physical placement, the private motion location and
+Ground reference order commit together. The standing animation word, stable
+reference handle and active map and Script epochs survive the move. Applying a
+script while a player action is queued fails before placement. Cross-map travel
+in this profile still requires handing off the map-bound motion, animation and
+combat services together.
+
+Run the headless replay on the [imported melee world](ALPHA_SOURCE_IMPORT.md#add-the-verified-shrouded-hills-melee-encounter).
+It invokes an owned script against the imported world, exercises rollback, and
+uses the network client to walk after the teleport.
+
+```sh
+export OPENARCANUM_ALPHA_NATIVE_WORLD=/absolute/path/to/melee-world
+node scripts/with-local-tmp.mts prlimit --data=8589934592:8589934592 -- \
+  node --max-old-space-size=512 --max-semi-space-size=8 \
+  --test --test-isolation=none --test-name-pattern='^native alpha script relocation' \
+  @openarcanum/agate/tests/authority-relocation-integration.test.cts
+```
+
 ## Ownership and persistence
 
 One reciprocal world ownership ledger covers the declared maps. A real item can be carried from one map into a container on another. Supported portable Generic objects can be dropped and picked up on either map; their original source ID, prototype and `invLocation` remain fixed while their current ground map changes. Invisible held objects retain their authored home geometry. Public item projections include only the active floor objects; the requesting owner receives inventory contents privately.
 
 Checkpoints require **schema 45** and rules **v62**, ending in `object-terrain-runtime-references-source-ground-order-light-population-townmap-notes-skill-purchases-script-health-recovery-v63`. The private live object-reference registry restores alongside ownership and lifecycle metadata. `mapId` identifies the saved active map. Door, ownership, quest, equipment, progression, combat, script and opted-in `originalSocial` records cover the whole world. Multi-map ownership rows include `groundMapId` (null when held); ground-capable items also retain their actual map, LOCATION and offsets in private `nativePose`, including while held. Pickup preserves that pose rather than moving the object back to its initial source position. AI state is always `{version: 2, maps: [{mapId, state}]}`, including single-map worlds. Dynamic original followers and ordinary authored AI use separately versioned state. Candidate geometry, NPC positions, reservations, restored Off/life state, party/reaction/flag agreement and actor placement are checked before a synchronous commit. Earlier schemas and rule versions are incompatible. Object references, source ordering and opted-in population lighting share the final-world transaction; earlier verification receipts retain their original scope and version.
 
-Protocol is **13**. Travel-world snapshots add `mapEpoch`, the fixed map registry and active exit/Scenery targets. Every travel-world command includes the current epoch; stale-map intentions consume their command ID and fail with `STALE_MAP`. Travel and checkpoint load rotate map and script epochs, retiring stale private capabilities and presentation events. Newly committed source-jump messages are published under the destination epoch. Every snapshot includes a complete `managedNpcs` roster containing only stable object IDs, current map IDs and poses; party ownership and dialogue remain private.
+Travel-world snapshots add `mapEpoch`, the fixed map registry and active exit/Scenery targets. Every travel-world command includes the current epoch; stale-map intentions consume their command ID and fail with `STALE_MAP`. Map activation and checkpoint load rotate map and script epochs, retiring stale private capabilities and presentation events. Newly committed source-jump messages are published under the destination epoch. Every snapshot includes a complete `managedNpcs` roster containing only stable object IDs, current map IDs and poses; party ownership and dialogue remain private. The current protocol version is defined in [AuthorityProtocol.ts](../@openarcanum/agate/src/shared/AuthorityProtocol.ts).
 
 The client caches declared maps and objects, moves the same actor, retires old render roots/lights/roofs and rebuilds active presentation. Texture/prototype caches and the socket remain shared. Inputs are locked while the destination is being activated. Asynchronous sprite/private-read results are checked against the current generation and epoch.
 

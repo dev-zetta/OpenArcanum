@@ -32,6 +32,7 @@ import {stepOriginalActorRotation,cleanupOriginalActorRotation} from './Original
 import {withOriginalCritterAidRotation} from '../../shared/entity/OriginalCurrentAid'
 import {readOriginalPcCombatStandArt,readOriginalPcUnarmedStandArt} from './OriginalPcMotionContent'
 import {preparePartyPlacement,type PreparedPartyPlacement} from './AuthorityPartyPlacement'
+import {readAuthorityPartyPlacementPhysical} from './AuthorityPartyPlacementPhysical'
 import type {ObjectLightSourceFrameOperation,AuthorityObjectLightPrefixCursor} from './AuthorityObjectLights'
 import {copyAuthoritySpatialMove,type AuthoritySpatialMove,type PreparedAuthoritySpatialMoves} from './AuthoritySpatialOperations'
 import type {AuthorityEntity,AuthorityMap,Position} from './AuthorityTypes'
@@ -1210,6 +1211,49 @@ export default class AuthorityOriginalPcMotion {
     check(this.#state===state&&api.readAuthorityOriginalSourcePcPlanningOwners(world,o.player).pcMotion===this,'native PC inventory pose owner changed')
   }
   assertCombatStandPose():void {const {state}=this.#projection();this.#idle(state)}
+  /** Script travel borrows the genuine party placement for a centered PC.
+   * The same receipt owns both the physical move and the private motion pose. */
+  prepareCenteredPlacement(placement:PreparedPartyPlacement):PreparedPartyPlacement {
+    const {state:before,reading}=this.#projection(),scope=this.#scope()
+    this.#idle(before)
+    const physical=readAuthorityPartyPlacementPhysical(placement), row=physical.rows.find(value=>value.entity===scope.player)
+    check(physical.phase==='prepared'&&row?.source===scope.map&&row.destination===scope.map&&
+      same(row.origin,before.location),'centered travel requires the actual same-map PC placement')
+    const {currentAid}=reading
+    const after= same(row.position,before.location) ? before : freeze({...before,
+      revision:before.revision+1,location:row.position})
+    check(Number.isSafeInteger(after.revision),'motion revision exhausted')
+    let installed=false
+    const review=(state:State,phase:'prepared'|'applied')=>{
+      check(!this.#pending&&!this.#restore&&!this.#restoreReservation&&!this.#restoreTransitioning&&
+        !this.#registration&&!this.#registrationReservation&&!this.#registrationTransitioning&&this.#state===state,
+        'centered travel motion prefix was superseded')
+      this.#at(state)
+      const inputs=this.#inputs()
+      check(inputs.currentAid===currentAid&&currentAid===word(state.locomotion,(currentAid&1)as 0|1),
+        'centered travel requires the current standing PC word')
+      const live=readAuthorityPartyPlacementPhysical(placement)
+      check(live.phase===phase&&live.rows===physical.rows&&this.#state===state,
+        'centered travel physical placement was superseded')
+    }
+    const run=(operation:()=>void)=>{
+      check(!this.#transitioning,'motion placement is nonreentrant')
+      this.#transitioning=true
+      try{operation()}finally{this.#transitioning=false}
+    }
+    review(before,'prepared')
+    return Object.freeze({
+      movementOperations:placement.movementOperations,
+      preflightApply:()=>run(()=>{review(before,'prepared');placement.preflightApply()}),
+      apply:()=>run(()=>{review(before,'prepared');placement.apply();this.#state=after;installed=true}),
+      preflightRollback:()=>run(()=>{if(installed)review(after,'applied');placement.preflightRollback()}),
+      rollback:()=>run(()=>{
+        if(installed)review(after,'applied')
+        placement.rollback()
+        if(installed){this.#state=before;installed=false}
+      }),
+    })
+  }
   assertActionConstructorPose(world:AuthorityOriginalSpellWorld,draft:ScriptTransactionDraft):void {
     const o=this.#scope(),owners=(require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).readAuthorityOriginalSourcePcPlanningOwners(world,o.player)
     check(owners.pcMotion===this&&owners.currentAid===o.currentAid&&owners.pcInputs===o.inputs,'actual PC action constructor owners required')

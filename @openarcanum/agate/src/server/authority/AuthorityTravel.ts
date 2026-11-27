@@ -241,6 +241,7 @@ export default class AuthorityTravel {
     if (this.options.preparePartyTravel) {
       const pending = this.options.preparePartyTravel(map, point, pendingOff, draft)
       return {apply: () => {this.live(); pending.apply()}, rollback: () => {this.live(); pending.rollback()},
+        ...(pending.rollbackBarrier ? {rollbackBarrier: true} : {}),
         ...(pending.preflightApply ? {preflightApply: () => {this.live(); pending.preflightApply!()}} : {}),
         preflightRollback: () => {this.live(); pending.preflightRollback?.()},
         ...(pending.publish ? {publish: () => pending.publish!()} : {}),

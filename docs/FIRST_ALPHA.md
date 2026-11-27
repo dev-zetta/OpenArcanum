@@ -1396,6 +1396,15 @@ Local receipts are under
 `local-data/test-results/2026-11-27-alpha-desktop-restart/`.
 [Reproduction command](ALPHA_SOURCE_IMPORT.md#save-and-restart-the-desktop-travel-route)
 
+The imported melee world now supports same-map script relocation for the idle
+native PC. The headless replay verifies the installed pose and Ground order,
+transaction rollback, refusal during walking or a queued attack, and a
+subsequent walk through the network client. The next integration step is a
+transactional handoff of map-bound native services for the town–temple round
+trip. Local verification is under
+`local-data/test-results/2026-11-27-alpha-native-relocation/`.
+[Same-map relocation replay](TRAVEL.md#same-map-scripts-with-native-pc-movement)
+
 ### Remaining release gates
 
 The current Electron renderer still runs with Node integration enabled and

@@ -404,6 +404,7 @@ const pcWalkBegin = AuthorityOriginalPcMotion.prototype.stageBeginSegment,
   pcWorldFinalizer = AuthorityOriginalSpellWorld.prototype.preparePcMotionFinalizedWorld,
   pcWorldCheckpoint = AuthorityOriginalSpellWorld.prototype.pcMotionCheckpointSnapshot,
   pcWorldOwner = Object.getOwnPropertyDescriptor(AuthorityOriginalSpellWorld.prototype, 'pcMotion')!.get!,
+  pcRelocationIdle = AuthorityOriginalSpellWorld.prototype.assertPcRelocationIdle,
   pcPrepareDraft = ScriptEngine.prototype.prepareDraft, pcHasTravel = ScriptEngine.prototype.hasPendingTravel,
   pcWalkLightFrame = AuthorityObjectLights.prototype.prepareSourceFrame,
   pcItemColorOnly = AuthorityObjectLights.prototype.hasOnlyObjectColorOperations
@@ -2549,10 +2550,6 @@ export class AuthorityServer {
         isJilted: (id: string) => this.originalConversations ? this.originalConversations.isJilted(id) : this.originalSocial!.isJilted(id) },
         prepareDialogues: (requests, draft) => { if (!this.originalConversations || !draft) throw new Error('Original dialogue service is unavailable'); return this.originalConversations.prepareDialogues(requests, draft) } } : {}),
       prepareTeleports: (writes, objects, draft) => {
-        // Refuse before physical placement, including scheduled hooks and
-        // position callbacks after an accepted logical crossing.
-        if (this.options.pcMotion && writes.some(write => write.targetId === ACTOR_ID))
-          throw new Error('Controlled source PC Walk does not support travel or teleport')
         if (!this.travel) throw new Error('Teleport requires a declared travel world')
         const prepared = this.travel.prepareTeleports(writes, objects, draft)
         if (draft) this.referenceMoves.add(draft)
@@ -6657,6 +6654,14 @@ export class AuthorityServer {
     if (operations.length) this.spatialMoves.set(draft, Object.freeze([...(this.spatialMoves.get(draft) ?? []), ...operations]))
   }
   private preparePartyTravel(map: AuthorityMap, point: Position, off: Readonly<Record<string, boolean>>, draft?: ScriptTransactionDraft): PreparedScriptParticipant {
+    const motion = this.options.pcMotion ? this.pcMotionOwner : null
+    const reviewMotionTravel = () => {
+      if (!motion || this.pcMotionOwner !== motion || map !== this.map || this.movement || !this.sourceSpellWorld)
+        throw new Error('Controlled source PC travel requires an idle same-map motion owner')
+      if (this.originalSpellCasting?.hasPending()) throw new Error('Finish the queued cast before travelling')
+      pcRelocationIdle.call(this.sourceSpellWorld, this.player, motion)
+    }
+    if (this.options.pcMotion) reviewMotionTravel()
     // A suppressed request under a reserved native JMP never reaches placement;
     // its unrelated item effects retain their ordinary script transaction.
     if (draft && this.ownership.hasPendingItemLifecycle(draft)) throw new Error('Teleport and item destruction in one script transaction require a reviewed placement policy')
@@ -6681,9 +6686,12 @@ export class AuthorityServer {
         const sourceOffset = this.ais.get(row.entity.map.id!)?.originalScreenOffset(row.entity.sourcePath)
         return sourceOffset ? {...row, sourceOffset} : row
       })
-    const placement = preparePartyPlacement(placements)
+    const physicalPlacement = preparePartyPlacement(placements)
+    const placement = motion ? motion.prepareCenteredPlacement(physicalPlacement) : physicalPlacement
     if (draft) this.appendSpatialMoves(draft, placement.movementOperations)
-    const activation = this.prepareActivation(map)
+    // A native same-map placement keeps the installed Script/overlay
+    // generation. The destination geometry and all actors stay in that world.
+    const activation = motion ? undefined : this.prepareActivation(map)
     // The current host commits relocation and its destination-derived state
     // together. Native cross-map type32 timing and destination script/display
     // delegates remain separate; checkpoint placement must not discover cells.
@@ -6711,9 +6719,12 @@ export class AuthorityServer {
     }
     let applied = false, finished = false
     let referencesStarted = false
-    return { rollbackBarrier: true, apply() {
+    return { rollbackBarrier: true, ...(motion ? {preflightApply() {reviewMotionTravel(); placement.preflightApply()}} : {}), apply() {
       if (applied || finished) throw new Error('Stale or replayed party travel transaction')
-      try { references?.preflightApply(); placement.apply(); activation.apply(); positionState.apply(); ai?.apply(); referencesStarted = !!references; references?.apply(); applied = true }
+      try {
+        if (motion) reviewMotionTravel()
+        references?.preflightApply(); placement.apply(); activation?.apply(); positionState.apply(); ai?.apply(); referencesStarted = !!references; references?.apply(); applied = true
+      }
       catch (error) {
         finished = true
         if (referencesStarted) {references!.preflightRollback(); references!.rollback(); referencesStarted = false}
@@ -6721,18 +6732,19 @@ export class AuthorityServer {
         // A retained destination-state cleanup fault must stop physical undo;
         // moving the actors back would invalidate those participants' guards.
         positionState.preflightRollback?.()
-        ai?.rollback(); positionState.rollback(); activation.rollback(); placement.rollback(); throw error
+        ai?.rollback(); positionState.rollback(); activation?.rollback(); placement.rollback(); throw error
       }
     }, preflightRollback() {
       if (referencesStarted) references!.preflightRollback()
       // A failed apply may retain a sticky child-cleanup fault even though the
       // wrapper never reached applied=true. Preserve that barrier on retries.
       positionState.preflightRollback?.()
+      if (motion && applied) placement.preflightRollback()
     }, rollback() {
       if (referencesStarted) {references!.preflightRollback(); references!.rollback(); referencesStarted = false}
       positionState.preflightRollback?.()
       if (!applied) { finished = true; return }
-      ai?.rollback(); positionState.rollback(); activation.rollback(); placement.rollback(); applied = false; finished = true
+      ai?.rollback(); positionState.rollback(); activation?.rollback(); placement.rollback(); applied = false; finished = true
     }, publish() {
       if (!applied || finished) throw new Error('Party travel is not committed')
       references?.publish(); finished = true
@@ -6784,7 +6796,7 @@ export class AuthorityServer {
 
   private prepareActivation(map: AuthorityMap): Transaction {
     if(this.#npcHealingQueue&&map!==this.map)throw new Error('Standalone healing profile does not support map travel')
-    if (this.options.pcMotion) throw new Error('Controlled source PC Walk does not support map activation or travel')
+    if (this.options.pcMotion) throw new Error('Controlled source PC Walk does not support map activation')
     const ai = this.ais.get(map.id!)!, aiDoors = this.aiDoorServices.get(map.id!)!
     if (!ai || !aiDoors || !this.map.authorityWorld) throw new Error('Destination world services are absent')
     return prepareOwnWrites([[this.map.authorityWorld, 'activeMap', map], [this, 'map', map], [this, 'mapId', map.id],

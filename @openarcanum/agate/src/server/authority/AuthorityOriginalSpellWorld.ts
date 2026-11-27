@@ -4892,6 +4892,12 @@ export default class AuthorityOriginalSpellWorld {
   assertPcCombatIntentionServices(parent:AuthorityEntity,draft:ScriptTransactionDraft):void {
     const inv=this.#pcCombatIntention;check(inv&&inv.actor===parent&&inv.draft===draft,'actual active PC combat intention services required');inv.validate()
   }
+  assertPcRelocationIdle(parent:AuthorityEntity,motion:AuthorityOriginalPcMotion):void {
+    const {options:o}=this.#scope()
+    check(parent===o.player&&motion===this.#pcMotion,'relocation requires its actual PC motion owner')
+    check(!this.#animationWork&&!this.#animationRestore&&!this.#pcActions.length,
+      'finish the active Source PC action before travelling')
+  }
   pcAttackRequestStatus(parent:AuthorityEntity,draft?:ScriptTransactionDraft) {
     const {options:o}=this.#scope();check(parent===o.player,'actual PC attack observer required')
     if(draft)animationApply(animationAssertDraft,o.scripts.engine,[draft])
