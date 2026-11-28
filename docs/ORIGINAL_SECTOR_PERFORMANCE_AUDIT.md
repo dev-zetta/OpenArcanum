@@ -144,3 +144,22 @@ Prioritize work in this order:
 
 The small rectangular-grid correction and focused sector tests pass. It does
 not affect the 3×3 alpha route and was not performance-qualified as a speedup.
+
+## Prototype comparison allocation, 2026-11-28
+
+The profile also attributed about 2.2 seconds of `structuredClone` self time
+to `OriginalInventoryRecipePrototypes.checkPrototype`. That function made two
+deep clones of the same static source component solely to remove different
+top-level native-null fields. It now makes one deep clone and one shallow
+top-level view. Nested data remains read-only in both comparisons, so the
+serialized/current field checks and omission rules are unchanged.
+
+All 18 recipe-prototype and 9 container-prototype tests pass, including source
+drift and native-null cases. A paired unprofiled Electron route and fresh
+reload passed with zero recorded errors, the same world/content and 912
+motion drafts in both builds. Control native Walk p95 was 901 ms and candidate
+p95 was 792 ms; the previous adjacent run was 816 ms. One pair is insufficient
+to attribute that spread to this small clone reduction. Both builds had all
+202 active ticks above 50 ms. Private receipts are in
+`local-data/test-results/2026-11-28-alpha-prototype-clone/`. The change is a
+verified allocation reduction, not a demonstrated solution to the tick gate.

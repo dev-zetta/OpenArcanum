@@ -236,7 +236,10 @@ function checkPrototype(prototype: Prototype, manager: Manager, template: Source
     const shape = document as Record<string, unknown>
     const component = Reflect.get(prototype, name[0]!.toLowerCase() + name.slice(1)), original = Reflect.get(component, '_originalData')
     if (!original || typeof original !== 'object' || !dataProperty(component, '_originalData') || component.entity !== prototype) fail(`prototype ${template.prototypeId} serialized component is unavailable`)
-    const serialized = structuredClone(shape), current = structuredClone(shape)
+    // The two projections only remove different top-level native-null fields.
+    // Clone the source once; neither exactValue nor the projections mutate
+    // nested data, so a shallow second top-level view preserves both checks.
+    const serialized = structuredClone(shape), current = {...serialized}
     if (name === 'Base' && !Object.hasOwn(original, 'location')) {
       if (!permitNativeNullOmissions || template.fields.LOCATION !== null || !isDeepStrictEqual(shape.location, [0, 0])) fail(`prototype ${template.prototypeId} omits a nonnull native location`)
       delete serialized.location; omissions.push('Base.location')
