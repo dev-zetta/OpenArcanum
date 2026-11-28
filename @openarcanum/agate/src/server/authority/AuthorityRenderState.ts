@@ -60,7 +60,7 @@ interface Entry {readonly allocation: Allocation; readonly word: number;readonly
 interface Scope {readonly manager: Manager; readonly maps: ReadonlyMap<string, AuthorityMap>; readonly mapRows: readonly (readonly [string, AuthorityMap])[]}
 interface Candidate {
   readonly before: ReadonlyMap<string, Entry>; readonly after: ReadonlyMap<string, Entry>
-  readonly actors: ReadonlyMap<Entity, Entry>
+  readonly actors: Map<Entity, Entry>
   readonly baselineEpoch: number; readonly registry: ReadonlyMap<string, Entity>; readonly registration?: StagedEntityRegistration
   preflighted: boolean; applied: boolean; appliedEpoch: number
 }
@@ -250,9 +250,11 @@ export default class AuthorityRenderState {
       seen.add(row.actor as unknown as Entity); const before = actors.get(row.actor as unknown as Entity)
       check(before && before.allocation.actor === row.actor, 'actor has no admitted candidate render word')
       this.#review(before.allocation, registry, registration?.entities.includes(before.allocation.entity))
-      entries.set(before.allocation.key, {allocation: before.allocation, word: row.word,color:row.color===undefined?before.color:row.color})
+      const entry = {allocation: before.allocation, word: row.word, color: row.color === undefined ? before.color : row.color}
+      entries.set(before.allocation.key, entry)
+      actors.set(before.allocation.entity, entry)
     }
-    return this.#prepare(entries, registry, registration)
+    return this.#prepare(entries, registry, registration, actors)
   }
   /** Complete explicit candidate bindings; preserved exact keys/allocations
    * retain their current word. New keys require their explicit creation word.
@@ -301,8 +303,9 @@ export default class AuthorityRenderState {
     check(seen.size === entries.size, 'checkpoint omitted a candidate render binding')
     return this.#prepare(entries, registry, registration)
   }
-  #prepare(after: ReadonlyMap<string, Entry>, registry: ReadonlyMap<string, Entity>, registration?: StagedEntityRegistration): PreparedAuthorityRenderState {
-    const token = {}; this.#pending.set(token, {before: this.#entries, after, actors: new Map([...after.values()].map(entry => [entry.allocation.entity, entry])),
+  #prepare(after: ReadonlyMap<string, Entry>, registry: ReadonlyMap<string, Entity>, registration?: StagedEntityRegistration,
+    actors = new Map([...after.values()].map(entry => [entry.allocation.entity, entry]))): PreparedAuthorityRenderState {
+    const token = {}; this.#pending.set(token, {before: this.#entries, after, actors,
       baselineEpoch: this.#epoch, registry, registration, preflighted: false, applied: false, appliedEpoch: -1})
     return AuthorityRenderState.#prepared(new WeakRef(this), token)
   }
@@ -349,12 +352,19 @@ export default class AuthorityRenderState {
       for(const row of this.#projectileRenders.values())if(candidate.registry.get(row.actor.id)===row.actor){
         row.member.assertCurrent();check(candidate.actors.get(row.actor)?.word===row.word,'common render candidate changed the pending projectile word')
       }
+      let colorCount = 0
       for (const entry of candidate.after.values()) {
         this.#review(entry.allocation, candidate.registry, candidate.registration?.entities.includes(entry.allocation.entity))
         entry.allocation.lease ??= scope.manager.captureEntityAllocation(entry.allocation.entity)
         entry.allocation.pendingMap = null
+        if (entry.color !== null) colorCount++
       }
-      this.#install(candidate.after); this.#epoch++; candidate.applied = true; candidate.appliedEpoch = this.#epoch; this.#expire(token); return
+      check(scope.manager.entities === candidate.registry && this.#scope === scope && candidate.before === this.#entries &&
+        candidate.baselineEpoch === this.#epoch && this.#pending.get(token) === candidate, 'prepared state was superseded during apply')
+      // Apply still reviews every owner. The detached candidate index already
+      // holds these same entries, and the live pass supplies the color count.
+      this.#entries = candidate.after; this.#actors = candidate.actors; this.#colorCount = colorCount
+      this.#epoch++; candidate.applied = true; candidate.appliedEpoch = this.#epoch; this.#expire(token); return
     }
     if (!candidate.applied) {check(operation !== 'publish', 'publication requires applied state'); if (operation === 'rollback') {this.#pending.delete(token); this.#retired.add(token)}; return}
     check(candidate.after === this.#entries && candidate.appliedEpoch === this.#epoch && scope.manager.entities === candidate.registry, 'committed state was superseded')

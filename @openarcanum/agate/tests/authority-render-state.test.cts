@@ -53,6 +53,41 @@ test('multiple writes are one reversible participant and canonical map moves do 
   tx.preflightRollback();tx.rollback();f.player.map=f.a
   assert.equal(f.service.read(f.player),0x06000011);assert.equal(f.service.read(f.other),0x81234567);tx.discard()
 })
+test('a later owner review cannot make apply overwrite a newer render word', async t => {
+  const f = await fixture()
+  t.after(() => f.close())
+  const writes = [{actor: f.player, word: 0x41, color: 0x123456}]
+  const candidate = f.service.prepareWrites(writes)
+  f.service.reviewCandidates(candidate, writes)
+  candidate.preflight()
+  const prototypes = f.manager.prototypes, get = prototypes.get
+  let changed = false
+  prototypes.get = function (key: string) {
+    if (key === '15095' && !changed) {
+      changed = true
+      f.service.write(f.player, 0x42)
+    }
+    return get.call(this, key)
+  }
+  try {assert.throws(() => candidate.apply(), /superseded during apply/)}
+  finally {delete prototypes.get}
+  candidate.discard()
+  assert.equal(changed, true)
+  assert.equal(f.service.read(f.player), 0x42)
+  assert.equal(f.service.hasAdmittedObjectColors(), false)
+
+  const retry = f.service.prepareWrites(writes)
+  retry.preflight()
+  retry.apply()
+  assert.equal(f.service.read(f.player), 0x41)
+  assert.equal(f.service.readColor(f.player), 0x123456)
+  assert.equal(f.service.hasAdmittedObjectColors(), true)
+  retry.preflightRollback()
+  retry.rollback()
+  retry.discard()
+  assert.equal(f.service.read(f.player), 0x42)
+  assert.equal(f.service.hasAdmittedObjectColors(), false)
+})
 test('a staged real Manager birth binds only after common registration and rolls back before allocation release',async t=>{
   const f=await fixture();t.after(()=>f.close());const allocation=f.manager.stageEntity('authority:item:1',{Base:{prototype:15095}}),entity=allocation.entity
   entity.sourcePath='authority:item:1';entity.map=f.a

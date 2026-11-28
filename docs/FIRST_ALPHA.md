@@ -1568,6 +1568,34 @@ checks and the new regression covers changes between the two phases.
 The 50 ms gate remains open. The receipts and experiment patch are
 under `local-data/test-results/2026-11-27-alpha-walk-light-render-joins/`.
 
+### Reuse the prepared render owner index
+
+The render participant carries the actor index built for a write batch
+through preflight into apply. Apply counts admitted colors as it reviews
+each live owner, then installs the prepared index. This removes the extra
+passes that rebuilt the actor index and counted colors at installation.
+Preflight and apply each still validate the live roster.
+
+After apply reviews the roster, it checks the current registry and render
+epoch again before installing the candidate. The new regression writes a
+newer canonical word from a later owner's review and verifies that the
+candidate rejects the change without overwriting the word. A fresh
+candidate can install and undo its word and color together. The 36
+focused tests, engine and tooling type checks, and engine build passed.
+
+| Unprofiled full route | Overall tick p95 | Native Walk p95 |
+| --- | ---: | ---: |
+| Previous control | 3,917 ms (306 ticks) | 4,082 ms (193 ticks) |
+| Prepared render index | 3,965 ms (304 ticks) | 4,114 ms (193 ticks) |
+
+The updated build completed dialogue, dagger combat, the temple round
+trip and fresh-process reload in Electron 44.7.0 with zero renderer
+errors. The world manifest, desktop and renderer builds, and 512 MiB
+old-space, 8 MiB semi-space and 8 GiB per-process data limits matched the
+control. Overall and Walk p95 were respectively 1.2% and 0.8% higher
+in this comparison. The 50 ms gate remains open. The replay receipt is at
+`local-data/test-results/2026-11-28-alpha-walk-render-index/live.json`.
+
 ### Remaining release gates
 
 The current Electron renderer still runs with Node integration enabled and
