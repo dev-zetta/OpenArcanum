@@ -67,6 +67,59 @@ overshoot; an actual turn keeps the native reset behavior. Only final completion
 centers and returns to Stand. No clip edits, forced recentering or teleport are
 used.
 
+### Original engine invalidation and spatial indexing audit
+
+The local `Arcanum.exe` has SHA-256
+`a07f9ac1bb5aa9df4904a53cbe81ff4cdb217fb1751b9a40b8a9d0232bbf9e99`.
+Existing private Ghidra exports of that exact executable corroborate the
+recovered C at the addresses below. These are observations about the original
+algorithm, not permissions to skip the authoritative transaction checks here.
+
+| Original operation | Verified shortcut | Relevant identity or flag |
+| --- | --- | --- |
+| `45F820` encumbrance update | Recompute carried weight after an inventory mutation, then return if the encumbrance *tier* has not changed. A tier change updates effect `0x9e` and notifies animation speed. | Critter inventory count/list fields in `Obj.h`; weight walks that critter's inventory, not the loaded map. |
+| `436F30` and `4305D0` animation update | Set `AnimRunInfo.flags` bit `0x80` when speed changes. A movement update recalculates ART frame interval and effective speed only while that bit is set, then clears it. | `0x80` is an animation-slot dirty bit, separate from critter flags. `42EE90` reads effective Speed when invoked. |
+| `4407C0` object lookup | For a loaded location, read `sector->objects.heads[tile_id]` and filter with `OBJ_TM_*` type mask and object flags. Rectangular queries use bounded sectors and tiles. | The type mask narrows query results; `OF_INVENTORY` excludes carried objects in the unloaded-sector fallback. |
+| `4DD320`, `4F7250`, `4DF310` moving light | Update the light's sector list entry (or just its offset), mark the light modified and invalidate the union of its previous and new screen rectangles. | `LF_MODIFIED` is the light's own `0x80` bit; `SectorLightList.modified` tracks sector persistence. Neither is the animation-slot bit. |
+
+The original also checks encumbrance when admitting a Run goal (`anim.c`,
+`13339` in the recovered source), so the dirty animation flag is not a global
+promise that carrying state never needs another read. Other speed writers in
+the recovered engine include stats, effects, items and critter changes.
+
+Our separate native NPC movement continuation already consumes the slot
+`0x80` speed refresh (`OriginalAttackMoveUpdate.ts`); the selected PC Walk
+driver does not yet have equivalent event-driven input invalidation. Its
+current input reader rechecks source stats, Resources, Campaign, Progression,
+Social and current carrying through repeated transaction phases. Light also
+performs complete fresh Reference/owner population reviews, including
+binding and allocation checks, during ordinary offset-only Walk drafts.
+This policy catches uncoordinated actor, registry and component changes but
+has work proportional to the loaded population, unlike the original's
+tile/sector queries and local dirty updates.
+
+Next implementation boundary: make the world/registry, actor binding,
+inventory/carrying, stat/effect, and light-owner mutation paths publish
+monotonic revisions with reversible draft-local changes. A Walk draft can
+reuse its validated population/input facts across phases only if the
+relevant revisions and allocation incarnations still match; pending writes
+must be read from the draft, and restore/rebind must invalidate the cache.
+Keep full audits on composition, import, save/load and unversioned external
+mutation boundaries. An `InventoryOwnership.lifecycleRevision` already exists,
+but does not by itself cover every direct source component or metadata edit.
+Test late mutation, removal/reinsertion with the same ID, restore, and rollback
+before removing any fresh full review. Spatially indexed live Light updates
+can then operate on changed owners and affected tiles/rectangles.
+
+The last Electron route measured 1,403 ms p95 for native Walk, with all 202
+active ticks above 50 ms. Across ten controlled headless ticks, motion input
+reads sampled about 0.76 seconds after the carrying optimization, while
+generator/AI and Light population reviews sampled about 1.9 and 1.8 seconds.
+The dirty speed bit alone therefore cannot account for the remaining gap;
+the repeated whole-population work and multi-draft ticks need separate
+measurement after versioned invalidation is implemented. No runtime or
+performance claim is made from this source audit.
+
 ## Run intent and admission
 
 Protocol 17 adds optional `movementModes:["walk","run"]` to snapshots only for
