@@ -6113,13 +6113,16 @@ export class AuthorityServer {
           throw new Error('Source PC frame cannot supply a non-motion light operation')
         })
       const lights = {references: this.liveReferences, registry, draft, operations: lightOperations}
-      const roster = pc.motion.walkOffset && operations.length === 1 && this.spatialJournal
+      const roster = (pc.motion.walkOffset && operations.length === 1 || operations.length === 0) && this.spatialJournal
         ? captureAuthorityRosterVersion(this.world.entityManager as unknown as Manager) : undefined
-      const offsetLight = roster && this.objectLights.tryPrepareWalkOffsetFrame(lights, roster)
+      const offsetLight = roster && (operations.length === 0
+        ? this.objectLights.tryPrepareWalkWordFrame(lights, roster)
+        : this.objectLights.tryPrepareWalkOffsetFrame(lights, roster))
       if (offsetLight) {
         participants.push(offsetLight)
-        // Preserve physical -> Ground -> Light -> AID, including reverse undo.
-        participants.splice(1, 0, this.spatialJournal!.prepareWalkOffset(operations[0]!, roster!))
+        // A word-only center has no physical write. Offset frames preserve
+        // physical -> Ground -> Light -> AID, including reverse undo.
+        if (operations.length) participants.splice(1, 0, this.spatialJournal!.prepareWalkOffset(operations[0]!, roster!))
       } else {
         if (this.spatialJournal) participants.push(this.spatialJournal.prepareMoves(operations))
         participants.push(pcWalkLightFrame.call(this.objectLights, lights))

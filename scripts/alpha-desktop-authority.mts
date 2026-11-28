@@ -22,7 +22,7 @@ export function readAlphaCampaignCheckpoint(state: CampaignState, actor: string)
 type Tick = {
   ms: number; map: string; nativeMovement: boolean
   sameSector: number; crossing: number; travel: number; melee: boolean
-  nativeMotionDrafts: number; versionedOffsetDrafts: number
+  nativeMotionDrafts: number; versionedOffsetDrafts: number; versionedWordDrafts: number
   startIntervalMs?: number; startDelayMs?: number; missedStartSlots: number
   profileOffsetMs?: number; profilePart?: string
 }
@@ -102,7 +102,7 @@ export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}, at
     const interval = previousTickAt === undefined ? undefined : now - previousTickAt
     previousTickAt = now
     const tick: Tick = active = {ms: 0, map: this.mapId, nativeMovement: this.movement?.native === true, sameSector: 0, crossing: 0, travel: 0, melee,
-      nativeMotionDrafts: 0, versionedOffsetDrafts: 0, missedStartSlots: interval === undefined ? 0 : Math.max(0, Math.floor(interval / tickIntervalMs) - 1),
+      nativeMotionDrafts: 0, versionedOffsetDrafts: 0, versionedWordDrafts: 0, missedStartSlots: interval === undefined ? 0 : Math.max(0, Math.floor(interval / tickIntervalMs) - 1),
       ...(interval === undefined ? {} : {startIntervalMs: interval, startDelayMs: Math.max(0, interval - tickIntervalMs)})}
     const started = performance.now()
     if (profileStartMs !== undefined) {
@@ -134,11 +134,17 @@ export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}, at
     return result
   }
   if (lightOwner) {
-    const lights = lightOwner.prototype as {tryPrepareWalkOffsetFrame(...args: unknown[]): unknown}
+    const lights = lightOwner.prototype as {tryPrepareWalkOffsetFrame(...args: unknown[]): unknown; tryPrepareWalkWordFrame(...args: unknown[]): unknown}
     const prepareOffset = lights.tryPrepareWalkOffsetFrame
     lights.tryPrepareWalkOffsetFrame = function(...args) {
       const result = Reflect.apply(prepareOffset, this, args)
       if (result && active) active.versionedOffsetDrafts++
+      return result
+    }
+    const prepareWord = lights.tryPrepareWalkWordFrame
+    lights.tryPrepareWalkWordFrame = function(...args) {
+      const result = Reflect.apply(prepareWord, this, args)
+      if (result && active) active.versionedWordDrafts++
       return result
     }
   }

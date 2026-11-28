@@ -1987,6 +1987,20 @@ export default class AuthorityObjectLights {
     roster.assertCurrent(this.#manager)
     return this.#prepareSourceFrame(options, undefined, {roster, referenceEpoch, binding, ownerIndex})
   }
+  /** A completed center can change only the controlled render word (for
+   * example Walk to Stand). It retains the same versioned owner/roster proof
+   * as an offset frame, without manufacturing a physical movement. */
+  tryPrepareWalkWordFrame(options: ObjectLightSourceFrameOptions, roster: AuthorityRosterVersion): PreparedObjectLights | undefined {
+    const referenceEpoch = options.references.allocationEpoch
+    const actor = this.#player, overlay = this.#overlayDrafts.get(options.draft), mask = overlay?.operations[0]
+    const binding = this.#bindings.get(actor.sourcePath), ownerIndex = this.#world.owners.findIndex(row => row.sourcePath === actor.sourcePath)
+    if (!this.#completePopulationReviews || options.registry !== roster.registry || options.commutingActor ||
+        !binding?.structure || !binding.reference || ownerIndex < 0 || options.operations.length !== 0 ||
+        overlay?.operations.length !== 1 || mask?.kind !== 'mask-render' || mask.actor !== actor || mask.mask !== 0xf7ffffff ||
+        selectedHasColors.call(this.#renderState)) return undefined
+    roster.assertCurrent(this.#manager)
+    return this.#prepareSourceFrame(options, undefined, {roster, referenceEpoch, binding, ownerIndex})
+  }
   /** Only the actual World/Birth motion tape can join poses with removal.
    * Generic callers retain the mask-only commuting contract. */
   prepareProjectileFrame(world:import('./AuthorityOriginalSpellWorld').default,grant:import('./AuthorityOriginalSpellWorld').AuthorityOriginalProjectileMotion,

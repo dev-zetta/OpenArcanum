@@ -1764,6 +1764,44 @@ build, engine and tooling type checks, and seven focused cases passed.
 
 The live receipt is at `local-data/test-results/2026-11-28-alpha-walk-multiple-drafts/live.json`.
 
+### Versioned word-only Walk continuations
+
+The original engine's animation speed dirty bit and local light invalidation
+motivated a narrower word-only continuation. When a selected PC Walk draft has
+no physical move, one genuine mask-render operation, no admitted object colors,
+and the fixed published roster, Light now prepares just the controlled render
+word. The same versioned registry and allocation guards used by ordinary
+offset-only frames still run at preparation, apply and publication. A changed
+canonical render word rejects the pending receipt, and rollback leaves the
+accepted pose intact. General light operations and physical tile crossings
+retain the full population path.
+
+The full Electron campaign replay used the same imported world hash
+`36ebd2dfe6c899009738993dcca268d74c0c2dd13f10544489744ebba138f5f3`,
+512 MiB old-space, 8 MiB semi-space and 8 GiB data ceiling per process.
+It completed dagger pickup/equipment, William Radcliffe's dialogue, a seeded
+2 HP/1 fatigue strike, the temple round trip and a fresh-process checkpoint
+reload with zero recorded renderer errors. The word-only path handled 70 of
+912 motion drafts; 746 used the existing versioned offset path.
+
+| One unprofiled full Electron route per build | Overall tick p95 | Native Walk p95 | Active ticks above 50 ms |
+| --- | ---: | ---: | ---: |
+| Previous carrying-read build | 1,352 ms (310 ticks) | 1,403 ms (193 ticks) | 202 of 202 |
+| Versioned word-only build | 1,097 ms (321 ticks) | 1,195 ms (193 ticks) | 202 of 202 |
+
+The runs show a useful reduction for this route, but one run per build and
+the different tick distributions do not establish a stable speedup. A separate
+ten-tick, 3,416-actor headless comparison exercised the new path twice in 47
+motion drafts. Both variants had a roughly nine-second outlier, so its p95
+does not qualify the 50 ms target. The full Electron receipt is at
+`local-data/test-results/2026-11-28-alpha-walk-word-only/live-final.json`;
+the headless control and candidate receipts are in the same directory and
+`local-data/test-results/2026-11-28-alpha-walk-multiple-drafts/`.
+
+Versioned mutation boundaries for carrying, stats/effects, all Light owner
+changes and non-offset physical movement remain the next substantial
+performance work. The release responsiveness gate remains open.
+
 ### Remaining release gates
 
 The current Electron renderer still runs with Node integration enabled and

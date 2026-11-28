@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {spawn, spawnSync, type ChildProcess} from 'node:child_process'
 import {createHash, randomBytes} from 'node:crypto'
 import {constants, existsSync} from 'node:fs'
-import {copyFile, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises'
+import {copyFile, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
@@ -32,6 +32,7 @@ const root = path.resolve(import.meta.dirname, '..')
 const output = path.resolve(values.out)
 const profileOutput = output.replace(/\.json$/, '') + '.cpuprofile'
 assert.ok(!existsSync(output) && (!values.profile || !existsSync(profileOutput)), 'Use a new receipt path')
+await mkdir(path.dirname(output), {recursive: true})
 const work = await mkdtemp(path.join(tmpdir(), 'alpha-desktop-benchmark-'))
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 type CheckpointReading = {map: string; location: number[]; sound: number[]; checkpoint: {savedAt: string}}
@@ -42,7 +43,7 @@ type CheckpointResources = {action: string; clockMs: number; actor: {id: string}
 type Samples = {
   worldSha256: string; errors: string[]; electron: string
   authority: {ticks: {ms: number; map: string; nativeMovement: boolean; sameSector: number; crossing: number; travel: number; melee: boolean;
-    nativeMotionDrafts: number; versionedOffsetDrafts: number; startIntervalMs?: number; startDelayMs?: number; missedStartSlots: number}[]; placements: number[];
+    nativeMotionDrafts: number; versionedOffsetDrafts: number; versionedWordDrafts: number; startIntervalMs?: number; startDelayMs?: number; missedStartSlots: number}[]; placements: number[];
     profileParts: string[];
     checkpointResources: CheckpointResources[];
     overlap: number; seededAttacks: number; runtime: {argv: string[]; tickIntervalMs: number; dataSoftBytes: number; dataHardBytes: number}}
@@ -271,6 +272,7 @@ try {
       nativeMovementTicks: summarize(nativeMovement), versionedOffsetTicks: summarize(versionedOffset),
       nativeMotionDrafts: authority.ticks.reduce((sum, tick) => sum + tick.nativeMotionDrafts, 0),
       versionedOffsetDrafts: authority.ticks.reduce((sum, tick) => sum + tick.versionedOffsetDrafts, 0),
+      versionedWordDrafts: authority.ticks.reduce((sum, tick) => sum + tick.versionedWordDrafts, 0),
       tickStartIntervals: summarize(startInterval), tickStartDelays: summarize(startDelay),
       estimatedMissedStartSlots: authority.ticks.reduce((sum, tick) => sum + tick.missedStartSlots, 0),
       sameSectorTicks: summarize(sameSector), crossingTicks: summarize(crossings), travelTicks: summarize(travel),

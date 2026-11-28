@@ -103,12 +103,12 @@ async function fixture(t:import('node:test').TestContext,completePopulationRevie
    if(legacy){const reference=f.references.prepareUniverse(f.manager.entities,f.mint());participants.push(reference,journal.prepare(moves.map((movement:any)=>({kind:'move',movement})),{allocations:reference.allocations,registry:f.manager.entities}));lastLight=f.population(reference,draft,operations)}
    else{
     const lightOptions={references:f.references,registry:f.manager.entities,draft,operations:prefix?operations.map((operation:any)=>({...operation,prefix})):operations,...(commuting?{commutingActor:f.player}:{})}
-    const roster=versioned&&spatial?.walkOffset&&api.captureAuthorityRosterVersion(f.manager)
-    lastLight=roster&&f.lights.tryPrepareWalkOffsetFrame(lightOptions,roster)
+    const roster=versioned&&spatial&&(spatial.walkOffset&&moves.length===1||moves.length===0)&&api.captureAuthorityRosterVersion(f.manager)
+    lastLight=roster&&(moves.length===0?f.lights.tryPrepareWalkWordFrame(lightOptions,roster):f.lights.tryPrepareWalkOffsetFrame(lightOptions,roster))
     if(lastLight){
      const first=participants.length
      participants.push(lastLight)
-     participants.splice(first,0,journal.prepareWalkOffset(moves[0],roster))
+     if(moves.length)participants.splice(first,0,journal.prepareWalkOffset(moves[0],roster))
      versionedFrames++
     }else{
      participants.push(journal.prepare(moves.map((movement:any)=>({kind:'move',movement}))))
@@ -198,6 +198,28 @@ test('versioned Walk offset matches the full frame and preserves a newer render 
  assert.equal(f.versionedFrames(),3)
  assert.equal(render.read(f.npc),word)
  assert.deepEqual(f.motion.sourceOffset(f.player),expected.world.offset)
+})
+
+test('versioned word-only Walk continuation keeps the accepted pose and rejects late render changes',async t=>{
+ const f=await fixture(t,true,true),target=[origin[0]+1,origin[1]+1]
+ f.begin(target);for(let i=0;i<7;i++)f.frame(i?58:0)
+ const next=[target[0]+1,target[1]+1],before=view(f),prepare=()=>f.prepare((draft:any)=>{
+   assert.equal(f.motion.stageContinueSegment(next,draft),true)
+ })
+ f.versioned(true)
+ const stale=prepare(),render=f.lights.renderState,word=(render.read(f.npc)^1)>>>0
+ render.write(f.npc,word)
+ assert.throws(()=>stale.commit(),/canonical render words changed|expired prepared state|prepared state was superseded/)
+ stale.rollback();assert.deepEqual(f.motion.snapshot(),before.motion)
+ assert.equal(render.read(f.npc),word)
+ commit(prepare());assert.equal(f.versionedFrames(),2)
+ const after=view(f)
+ assert.deepEqual(after.offset,before.offset)
+ assert.equal(after.aid,before.aid)
+ assert.equal(after.motion.locomotion.frame,before.motion.locomotion.frame)
+ assert.equal(after.motion.locomotion.dueGameMs,before.motion.locomotion.dueGameMs)
+ assert.equal(f.counts.universes,0);assert.equal(f.counts.seeds,0)
+ assert.equal(f.lights.diagnostics().pendingParticipants,0)
 })
 
 test('source frames refresh independently written words and reject a write during reused image preparation',async t=>{
