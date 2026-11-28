@@ -141,6 +141,32 @@ test('Run request requires its genuine optional carrying capability and omitted 
   assert.equal(f.frame(0).status,'advanced');assert.equal(f.motion.snapshot().locomotion.dueGameMs,464)
 })
 
+test('Walk carrying reads leave no new ownership candidate and recheck live inventory before commit',async t=>{
+  const f=await fixture(t)
+  f.begin([origin[0]+1,origin[1]+1])
+  const before=image(f)
+  const prepared=f.engine.prepareAdvance(0,(draft:any)=>{
+    assert.equal(f.motion.stageFrame(draft).status,'advanced')
+    assert.equal(f.ownership.candidates.has(draft),false)
+  })
+  const change=api.prepareOwnWrites([[f.player.critter,'inventoryIndex',1]])
+  change.apply()
+  try {assert.throws(()=>prepared.commit(),/complete genuine current carrying profile/)}
+  finally {prepared.rollback();change.rollback()}
+  assert.deepEqual(image(f),before)
+  commit(f.engine.prepareAdvance(0,(draft:any)=>{
+    f.ownership.beginItemLifecycle(draft)
+    const owned=f.ownership.candidates.get(draft)
+    assert.ok(owned)
+    let reviews=0
+    const checkBaseline=owned.checkBaseline
+    owned.checkBaseline=()=>{reviews++;checkBaseline()}
+    assert.equal(f.motion.stageFrame(draft).status,'advanced')
+    assert.ok(reviews>0,'the frame reads through an existing ownership candidate')
+  }))
+  assert.equal(f.motion.snapshot().locomotion.frame,1)
+})
+
 test('genuine ordinary Run uses exact bound Run6 frames and50elapsed400game cadence while retaining immutable source and current fatigue',async t=>{
   const f=await fixture(t),reading=api.readAuthorityOriginalPcMotionInputs(f.inputs),ft=api.readAuthorityResourceActor(f.resources,f.player).fatiguePoints
   assert.equal(reading.run.encumbrance,0);assert.equal(reading.run.weight,0);assert.equal(reading.run.capacity,4000);assert.equal(reading.run.life,'conscious')

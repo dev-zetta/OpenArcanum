@@ -1719,6 +1719,51 @@ The renderer reported zero errors.
 
 The receipt is at `local-data/test-results/2026-11-28-alpha-versioned-walk/live.json`.
 
+### Read carrying state without opening an ownership transaction during Walk
+
+A V8 CPU profile on the imported town measured about 2.2 seconds in PC motion
+input reads across ten ticks with four or five motion drafts each. Those reads
+validated the actor's carrying weight at several transaction phases. The
+first read in each draft also cloned and validated the ownership ledger and
+enlisted it, even when the Walk frame made no inventory writes.
+[Node Inspector CPU profiler](https://nodejs.org/download/release/v25.6.0/docs/api/inspector.html#cpu-profiler)
+
+A due ordinary Walk frame now reads the verified live inventory if the
+draft has no ownership candidate and the actor carries no ammunition. The
+existing candidate still supplies staged items, and ammunition keeps its
+draft-aware weight read. The frame still checks changes in carrying weight,
+life, fatigue, and motion inputs before apply and at publication. The
+regression exercises a late invalid inventory count, rollback and retry
+with a real ownership candidate.
+
+In a controlled headless run with 250 ms supplied per tick, both builds
+processed the same 47 motion drafts and six tile arrivals across ten ticks.
+Median tick wall time fell from 1,137 to 641 ms. Median CPU time fell from
+1,218 to 726 ms. Across the two CPU profiles, sampling attributed 2.16 seconds
+to stacks containing PC motion input reads before the change and 0.76 seconds
+after it. Generator and Light population reviews still took about 1.9 and
+1.8 seconds, respectively, across the ten ticks. Profiler and control receipts are in
+`local-data/test-results/2026-11-28-alpha-walk-multiple-drafts/`.
+
+| Authority work in the unprofiled Electron replay | `9f2e7a3` p95 | Read-only carrying p95 |
+| --- | ---: | ---: |
+| Full route | 1,826 ms (318 ticks) | 1,352 ms (310 ticks) |
+| Native Walk | 1,888 ms (193 ticks) | 1,403 ms (193 ticks) |
+| Walk with at least four drafts, excluding travel and melee | 1,837 ms (190 ticks) | 1,384 ms (190 ticks) |
+
+Both runs processed 912 motion drafts and 746 versioned offsets. All 202
+active ticks still exceeded 50 ms. The estimated missed tick starts fell
+from 5,520 to 3,689.
+
+The replay used the same imported world, desktop and UI builds, Electron
+44.7.0, and memory caps (512 MiB old-space, 8 MiB semi-space and 8 GiB data
+per process). It passed equipment, dialogue, the seeded dagger strike, temple
+travel and a fresh-process save reload with zero renderer errors. The engine
+build, engine and tooling type checks, and seven focused cases passed.
+[Reproduction command](ALPHA_SOURCE_IMPORT.md#run-the-dialogue-dagger-and-temple-route)
+
+The live receipt is at `local-data/test-results/2026-11-28-alpha-walk-multiple-drafts/live.json`.
+
 ### Remaining release gates
 
 The current Electron renderer still runs with Node integration enabled and

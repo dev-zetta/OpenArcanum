@@ -158,7 +158,7 @@ export default class AuthorityOriginalPcMotionInputs {
     check(this.#flags.length===2&&this.#flags.every(value=>setSize.call(value)===0),'ordinary current Spell/Critter flags must remain empty')
     check(epoch(readAuthorityResourceRevision(o.resources))===this.#epoch,'Resource restore requires fresh motion input composition')
   }
-  #snapshot(draft?:ScriptTransactionDraft):AuthorityOriginalPcMotionInputReading {
+  #snapshot(draft?:ScriptTransactionDraft,allowCommittedWalkRead=false):AuthorityOriginalPcMotionInputReading {
     this.#current();const o=this.#scope(),prefix=readAuthorityResourceRevision(o.resources)
     assertAuthorityOriginalCurrentAid(o.currentAid,o.resources)
     check(readAuthorityScriptsBindingMap(o.scripts,o.player)===o.map,'controlled Script world differs')
@@ -190,7 +190,7 @@ export default class AuthorityOriginalPcMotionInputs {
       const resources=readAuthorityResourceActor(o.resources,o.player,draft)
       check(resources.profile==='original-pc64'&&Number.isInteger(resources.fatiguePoints)&&resources.fatiguePoints>=-0x80000000&&resources.fatiguePoints<=0x7fffffff,
         'Run requires genuine current source fatigue/life')
-      const inventory=actorInventory.call(o.run.ownership,draft)
+      const inventory=actorInventory.call(o.run.ownership,draft,allowCommittedWalkRead)
       check(inventory.code===undefined&&inventory.ownerId===o.player.sourcePath&&inventory.carrying?.supported,
         'Run requires the complete genuine current carrying profile')
       const {weight,capacity}=inventory.carrying
@@ -225,11 +225,11 @@ export default class AuthorityOriginalPcMotionInputs {
     const o=this.#scope()
     check(o.manager===manager&&o.map===map&&o.player===player&&o.currentAid===currentAid,'motion input owner belongs to another source world or current AID')
   }
-  read(draft?:ScriptTransactionDraft):AuthorityOriginalPcMotionInputReading {
+  read(draft?:ScriptTransactionDraft,allowCommittedWalkRead=false):AuthorityOriginalPcMotionInputReading {
     const o=this.#scope();check(!this.#registration&&!this.#registrationReservation&&!this.#registrationTransitioning,'motion input registration reserves ordinary reads')
     check(!this.#reading,'input read/disposal is nonreentrant');this.#reading=true
     try {
-      if(draft){assertDraft.call(o.scripts.engine,draft);return draft.guard(()=>this.#snapshot(draft))}
+      if(draft){assertDraft.call(o.scripts.engine,draft);return draft.guard(()=>this.#snapshot(draft,allowCommittedWalkRead))}
       return this.#snapshot()
     }finally{this.#reading=false}
   }
@@ -313,9 +313,9 @@ export default class AuthorityOriginalPcMotionInputs {
   }
 }
 const read=AuthorityOriginalPcMotionInputs.prototype.read
-export function readAuthorityOriginalPcMotionInputs(owner:AuthorityOriginalPcMotionInputs,draft?:ScriptTransactionDraft):AuthorityOriginalPcMotionInputReading {
+export function readAuthorityOriginalPcMotionInputs(owner:AuthorityOriginalPcMotionInputs,draft?:ScriptTransactionDraft,allowCommittedWalkRead=false):AuthorityOriginalPcMotionInputReading {
   check(Object.getPrototypeOf(owner)===AuthorityOriginalPcMotionInputs.prototype,'genuine PC motion input owner required')
-  return read.call(owner,draft)
+  return read.call(owner,draft,allowCommittedWalkRead)
 }
 
 const bindings=AuthorityOriginalPcMotionInputs.prototype.assertBindings

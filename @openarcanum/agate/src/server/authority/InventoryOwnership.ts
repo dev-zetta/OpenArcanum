@@ -3692,8 +3692,14 @@ export default class InventoryOwnership {
     })
   }
 
-  actorInventory(draft?: ScriptTransactionDraft): Outcome<ActorInventory> {
+  actorInventory(draft?: ScriptTransactionDraft, allowCommittedWalkRead = false): Outcome<ActorInventory> {
     if (draft) return draft.guard(() => {
+      if (allowCommittedWalkRead && !this.candidates.has(draft)) {
+        const live = this.#committedActorInventory()
+        // This motion read only consumes carrying weight. Ammo can change
+        // weight through its own draft ledger, even without an item move.
+        if (live.code === undefined && !live.items.some(item => item.type === 'Ammo') && !this.candidates.has(draft)) return live
+      }
       if (this.actor.sourcePath !== '16086.json' || !this.owners.has(this.actor.sourcePath)) return error('INVENTORY_UNAVAILABLE', 'The controlled actor has no verified inventory ownership')
       const candidate = this.candidate(draft), owner = this.inventoryOwnerView(this.actor.sourcePath, draft), ids = new Set<string>(), slots = new Set<number>(), capacity = this.carryCapacity(),
         universe: GoldOwnershipUniverse = this.candidateUniverse(candidate)
@@ -3720,6 +3726,10 @@ export default class InventoryOwnership {
       candidate.checkBaseline()
       return { ownerId: this.actor.sourcePath, items, ...(capacity === null ? this.getCarryCapacity ? { carrying: { supported: false as const } } : {} : { carrying: carryingState(this.totalWeight(items), capacity) }) }
     })
+    return this.#committedActorInventory()
+  }
+
+  #committedActorInventory(): Outcome<ActorInventory> {
     if (this.actor.sourcePath !== '16086.json' || !this.owners.has(this.actor.sourcePath)) {
       return error('INVENTORY_UNAVAILABLE', 'The controlled actor has no verified inventory ownership')
     }

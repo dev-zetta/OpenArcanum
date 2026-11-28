@@ -464,8 +464,8 @@ export default class AuthorityOriginalPcMotion {
     const o=this.#scope();return validateOriginalLocomotionProfile({semantics:'reviewed-ordinary-critter-v1',bodyType:reading.bodyType,speed:reading.speed,
       clips:{walk:readOriginalPcMotionClip(o.content,'walk',weapon),run:readOriginalPcMotionClip(o.content,'run',weapon)}})
   }
-  #inputs(draft?:ScriptTransactionDraft,stationaryObservation=false,nativeCleanup=false):AuthorityOriginalPcMotionInputReading {
-    const o=this.#baseLive(),reading=readAuthorityOriginalPcMotionInputs(o.inputs,draft)
+  #inputs(draft?:ScriptTransactionDraft,stationaryObservation=false,nativeCleanup=false,allowCommittedWalkRead=false):AuthorityOriginalPcMotionInputReading {
+    const o=this.#baseLive(),reading=readAuthorityOriginalPcMotionInputs(o.inputs,draft,allowCommittedWalkRead)
     const retainedUnconscious=(stationaryObservation||nativeCleanup)&&(reading.run?.life??readAuthorityResourceActor(o.resources,o.player,draft).life)==='unconscious'&&
       (require('./AuthorityResources') as typeof import('./AuthorityResources')).hasAuthorityResourceOriginalPcUnconscious(o.resources,o.player,draft)
     const retainedDying=stationaryObservation&&(reading.run?.life??readAuthorityResourceActor(o.resources,o.player,draft).life)==='dead'
@@ -639,7 +639,7 @@ export default class AuthorityOriginalPcMotion {
     const death=readAuthorityOriginalPcDeathFrame(o.currentAid,o.player,reading.currentAid)
     return death?Object.freeze({...pose,death}):pose
   }
-  #work(draft:ScriptTransactionDraft,native=false):Work {
+  #work(draft:ScriptTransactionDraft,native=false,allowCommittedWalkRead=false):Work {
     check(!this.#restore&&!this.#restoreReservation&&!this.#restoreTransitioning&&!this.#registration&&!this.#registrationReservation&&!this.#registrationTransitioning,'motion registration reserves frame operations')
     const o=this.#baseLive();assertDraft.call(o.scripts.engine,draft)
     check(!this.#pending&&!this.#drafts.has(draft),'one motion operation per genuine draft required')
@@ -656,7 +656,7 @@ export default class AuthorityOriginalPcMotion {
     // prepare another frame or replace the prefix we are about to consume.
     this.#pending=work;this.#drafts.set(draft,work)
     try {
-      const reading=this.#inputs(draft,false,native);check(reading.currentAid===work.beforeWord,'motion state and genuine PC word differ')
+      const reading=this.#inputs(draft,false,native,allowCommittedWalkRead);check(reading.currentAid===work.beforeWord,'motion state and genuine PC word differ')
       Object.defineProperty(work,'reading',{value:reading,writable:false,enumerable:true,configurable:false})
       const owner=new WeakRef(this),step=(operation:ReceiptOperation)=>{const value=owner.deref();check(value,'motion owner expired');value.#receipt(work,operation)}
       draft.enlist({rollbackBarrier:true,preflightApply:()=>step('preflightApply'),apply:()=>step('apply'),preflightRollback:()=>step('preflightRollback'),
@@ -664,7 +664,9 @@ export default class AuthorityOriginalPcMotion {
       return work
     }catch(error){this.#close(work,'discarded');throw error}
   }
-  #stage<T>(draft:ScriptTransactionDraft,action:(work:Work)=>T,native=false,cleanup?:Readonly<{world:AuthorityOriginalSpellWorld;cell:object}>):T {
+  #stage<T>(draft:ScriptTransactionDraft,action:(work:Work)=>T,options:{native?:true;
+    cleanup?:Readonly<{world:AuthorityOriginalSpellWorld;cell:object}>;allowCommittedWalkRead?:boolean}={}):T {
+    const {native=false,cleanup,allowCommittedWalkRead=false}=options
     check(!this.#transitioning,'motion operation is nonreentrant');this.#transitioning=true
     try{assertDraft.call(this.#scope().scripts.engine,draft);return draft.guard(()=>{
       const prior=this.#drafts.get(draft)
@@ -672,7 +674,7 @@ export default class AuthorityOriginalPcMotion {
         check(this.#pending===prior&&prior.phase==='preparing'&&prior.actionCleanup?.world.deref()===cleanup.world&&prior.actionCleanup.cell===cleanup.cell,'PC reverse cleanup requires its exact World/common motion work')
         this.#review(prior,'preparing');return action(prior)
       }
-      const work=this.#work(draft,native)
+      const work=this.#work(draft,native,allowCommittedWalkRead)
       if(cleanup)work.actionCleanup=Object.freeze({world:new WeakRef(cleanup.world),cell:cleanup.cell})
       return action(work)
     })}finally{this.#transitioning=false}
@@ -765,7 +767,7 @@ export default class AuthorityOriginalPcMotion {
             work.after=freeze({...work.after,revision:work.before.revision+1,locomotion:{...work.after.locomotion,direction:(aid>>>11&7)as OriginalDirection},...(native?{nativeMotion:Object.freeze({...native,word:aid})}:{})})
           },storeGoalAid:aid=>{claim.review();c.frame.animationAid=aid}},o.player.sourcePath,c.frame.turnDirection!).nativeReturn
       claim.review();this.#review(work,'preparing');return result
-    },true,cleanup?{world,cell:claim.common.key}:undefined)
+    },{native:true,cleanup:cleanup?{world,cell:claim.common.key}:undefined})
   }
   stageSourceActionVault(world:AuthorityOriginalSpellWorld,token:AuthorityOriginalPcActionMotionStep,draft:ScriptTransactionDraft):0|1 {
     const claim=(require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')).readAuthorityOriginalPcActionMotionStep(token,world,this,draft),o=this.#scope(),c=claim.context
@@ -865,7 +867,7 @@ export default class AuthorityOriginalPcMotion {
       }
       if(work.after.nativeMotion){const frameIntervalMs=claim.readScratch().frameIntervalMs;check(frameIntervalMs>0,'PC Vault requires its native ART timing');work.after=freeze({...work.after,nativeMotion:Object.freeze({...work.after.nativeMotion,frameIntervalMs})})}
       claim.review();this.#review(work,'preparing');return result
-    },true)
+    },{native:true})
   }
   /**42B090 under the retained action cleanup invocation. The native kernel
    * owns equal-word semantic reset and zero-offset invalidation as well. */
@@ -894,7 +896,7 @@ export default class AuthorityOriginalPcMotion {
           this.#writeItemUseWord(work,world,token,draft,'offset-invalidate',work.afterWord)
         },sendLegacyUpdate:()=>check(false,'legacy PC cleanup requires its packet owner'),assertionFailed:()=>check(false,'native PC cleanup NULL actor')})
       claim.review();this.#review(work,'preparing');return result
-    },true,{world,cell:claim.common.key})
+    },{native:true,cleanup:{world,cell:claim.common.key}})
   }
   /**4305D0 over the actual common61 bank and physical PC owner. Reached
    * position hooks must join their defining transaction before a crossing. */
@@ -999,7 +1001,7 @@ export default class AuthorityOriginalPcMotion {
       check(queries.size===0,'PC movement Trap borrow leaked')
       if(work.after.nativeMotion)work.after=freeze({...work.after,nativeMotion:Object.freeze({...work.after.nativeMotion,frameIntervalMs:claim.readScratch().frameIntervalMs})})
       claim.review();this.#review(work,'preparing');return result
-    },true)
+    },{native:true})
   }
   /**42E9B0 over the actual common61 frame. This owns only the physical PC
    * prefix; the defining World retains the interpreter, path bank and clock. */
@@ -1063,7 +1065,7 @@ export default class AuthorityOriginalPcMotion {
       const result=originalAttackBeginMove(host)
       if(work.after.nativeMotion){const frameIntervalMs=claim.readScratch().frameIntervalMs;check(frameIntervalMs>0,'PC61 movement with unwritten native timing requires its continuation owner');work.after=freeze({...work.after,nativeMotion:Object.freeze({...work.after.nativeMotion,frameIntervalMs})})}
       claim.review();this.#review(work,'preparing');return result
-    },true)
+    },{native:true})
   }
   stageBeginSegment(target:OriginalPoint,draft:ScriptTransactionDraft,runRequested=false):boolean {
     return this.#stage(draft,work=>{
@@ -1207,7 +1209,7 @@ export default class AuthorityOriginalPcMotion {
       check(writeFrame(this.#scope().currentAid,this.#scope().content,result.state.mode,result.state.direction,result.state.frame,draft),'Destroyed source PC cannot advance motion')
       if(result.state.mode==='walk' && result.transitions.length===0 && !same(work.before.locomotion.screenOffset,result.state.screenOffset)) work.walkOffset=true
       this.#review(work,'preparing');return Object.freeze({status:'advanced' as const,crossings:result.transitions.length,segmentCompleted:result.segmentCompleted})
-    })
+    },{allowCommittedWalkRead:state.locomotion.mode==='walk'})
   }
   stageFinishSegment(draft:ScriptTransactionDraft):boolean {
     return this.#stage(draft,work=>{
