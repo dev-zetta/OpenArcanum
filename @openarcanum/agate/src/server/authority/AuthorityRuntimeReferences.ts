@@ -1,3 +1,4 @@
+import {authorityProfile} from '../../shared/profiler/runtime'
 import {readOwnedRegistryGenerationMetadata,readOwnedRegistryProperty,registryMapGet,registryMapSize} from '../../shared/entity/OwnedRegistryGeneration'
 import {readAuthorityObjectLightSeedPopulationOperationMetadata as lightPopulationMetadata,isAuthorityObjectLightSeedPopulationOperationNative as lightPopulationNative,performAuthorityObjectLightSeedPopulationLoop as lightPopulationPerform,performAuthorityObjectLightSeedPopulationCurrentOriginalRow as lightPopulationOriginalRow,type AuthorityObjectLightSeedPopulationOperation,type AuthorityObjectLightSeedPopulationOperationMetadata} from './AuthorityObjectLights'
 import {prepareAuthorityObjectLightSeedNativeRow as seedPrepareRow,readAuthorityObjectLightSeedNativeRowMetadata as seedRowMetadata,performAuthorityObjectLightSeedNativeRow as seedPerformRow,disposeAuthorityObjectLightSeedNativeRow as seedDisposeRow,readAuthorityObjectLightSeedFactsTailMetadata as seedTailMetadata,performAuthorityObjectLightSeedFactsTail as seedPerformTail,isAuthorityObjectLightSeedSelectedResultMetadataCurrent as seedSelectedData,type AuthorityObjectLightSeedNativeRow,type AuthorityObjectLightSeedFactsTail} from './AuthorityObjectLightSeeds'
@@ -2166,8 +2167,11 @@ export default class AuthorityRuntimeReferences {
     this.#populationReviews.set(recipe,work);return recipe
   }
   assertPopulationReview(recipe:AuthorityRuntimeReferencePopulationReview):void {
+    const profileSpan = authorityProfile.begin('references', 'Population review')
+    try {
     const work=recipe&&typeof recipe==='object'?this.#populationReviews.get(recipe):undefined
     check(work,'unminted or foreign population review');this.#assertPopulationReview(work)
+    } finally { authorityProfile.end(profileSpan) }
   }
   capturePopulationFixedAllocationCheck(recipe: AuthorityRuntimeReferencePopulationReview, actor: Entity,
     structure: AuthorityFixedAllocationStructure): (() => boolean) | null {

@@ -251,6 +251,57 @@ function waitForClose(run: ServerRun, timeout: number): Promise<boolean> {
 
 /** Owns the private local server process; credentials travel only over its IPC pipe. */
 export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
+  #profileRun?: {
+    session: string
+    run: ServerRun
+    pauseRequest?: number
+    frozen?: import('@openarcanum/agate/microprofiler').ProfilerContextSnapshot
+  }
+
+  async requestProfile(request: import('@openarcanum/agate/microprofiler').ProfileRequest):
+    Promise<import('@openarcanum/agate/microprofiler').ProfileResponse> {
+    const unavailable = {version: request.version, session: request.session, requestId: request.requestId, status: 'unavailable'} as const
+    const run = this._run, child = run?.child
+    if (!run || run.state !== 'running' || !child?.connected) return unavailable
+    if (request.action === 'clock' && (this.#profileRun?.run !== run || this.#profileRun.session !== request.session))
+      this.#profileRun = {session: request.session, run}
+    const binding = this.#profileRun
+    if (binding?.run !== run || binding.session !== request.session) return unavailable
+    if (request.action === 'snapshot' && request.fromUs === undefined && binding.frozen)
+      return {...unavailable, status: 'ok', paused: true, snapshot: binding.frozen}
+    if (request.action === 'pause') binding.pauseRequest = request.requestId
+    if (request.action === 'clear' || request.action === 'resume' || request.action === 'start' || request.action === 'stop') {
+      binding.pauseRequest = undefined
+      binding.frozen = undefined
+    }
+    return new Promise(resolve => {
+      const deadline = setTimeout(() => request.action === 'pause' ? resolve(unavailable) : finish(), 500)
+      // Retain one late freeze reply briefly so export can recover the exact
+      // frozen capture without retrying pause or appending subsequent events.
+      const expiry = request.action === 'pause' ? setTimeout(() => finish(), 5000) : undefined
+      const finish = (response = unavailable as import('@openarcanum/agate/microprofiler').ProfileResponse) => {
+        clearTimeout(deadline)
+        clearTimeout(expiry)
+        child.off('message', receive)
+        child.off('disconnect', disconnect)
+        resolve(response)
+      }
+      const disconnect = () => finish()
+      const receive = (message: unknown) => {
+        if (!isMessage(message) || message.type !== 'microprofiler-reply') return
+        const reply = message.reply as import('@openarcanum/agate/microprofiler').ProfileResponse | undefined
+        if (!reply || reply.version !== request.version || reply.session !== request.session || reply.requestId !== request.requestId) return
+        if (this._run !== run || run.state !== 'running' || this.#profileRun !== binding) return finish()
+        if (request.action === 'pause' && binding.pauseRequest === request.requestId && reply.paused === true)
+          binding.frozen = reply.snapshot
+        finish(reply)
+      }
+      child.on('message', receive)
+      child.once('disconnect', disconnect)
+      try { child.send({type: 'microprofiler-request', request}, error => { if (error) finish() }) }
+      catch { finish() }
+    })
+  }
   declare readonly entryPath: string
   declare readonly dataPath: string
   declare readonly mapId: string
@@ -485,6 +536,7 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
   }
 
   private _cleanup(run: ServerRun): void {
+    if (this.#profileRun?.run === run) this.#profileRun = undefined
     // Keep ownership and pipe listeners until close. A stopped replica can
     // request host cleanup before the final child stderr chunk is delivered.
     if (!run.closed) return

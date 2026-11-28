@@ -1,5 +1,7 @@
 import type { createRequire } from 'node:module'
 import type { LocalServerState, LocalSessionDescriptor } from './local-server.cjs'
+import type {ProfileRequest, ProfileResponse, ProfilerSnapshot} from '@openarcanum/agate/microprofiler'
+import type {ProfileExportReply} from './microprofiler.cjs'
 
 /** Resolved configuration from config/project.js, shared with the renderer. */
 export interface ProjectConfig {
@@ -48,6 +50,10 @@ export interface DesktopBridge {
   readonly startLocalServer: (requestId: string) => Promise<LocalSessionDescriptor>
   readonly stopLocalServer: (requestId: string) => Promise<LocalServerState>
   readonly getLocalServerState: () => Promise<LocalServerState>
+  readonly profileLocal: (request: ProfileRequest) => ProfileResponse
+  readonly profileRefreshTiming: (ms: number) => void
+  readonly profileRemote: (target: 'host' | 'authority', request: ProfileRequest) => Promise<ProfileResponse>
+  readonly saveProfile: (snapshot: ProfilerSnapshot) => Promise<ProfileExportReply>
   readonly platform: NodeJS.Platform
   readonly versions: Readonly<{ electron: string | undefined; node: string }>
 }

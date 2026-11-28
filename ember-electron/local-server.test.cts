@@ -19,6 +19,18 @@ function fixture(t, mode = 'ready', options = {}) {
     const keepAlive = setInterval(() => {}, 1000)
     if (mode === 'stubborn') process.on('SIGTERM', () => {})
     process.on('message', message => {
+      if (mode === 'profiler' && message.type === 'microprofiler-request') {
+        const {version, session, requestId, action} = message.request
+        const type = 'microprofiler-reply'
+        process.send({type, reply: {version, session: 'stale', requestId, status: 'ok', nowUs: -1}})
+        if (action === 'pause') {
+          setTimeout(() => process.send({type, reply: {version, session, requestId, status: 'ok', paused: true,
+            snapshot: {context: {id: 'authority'}, events: []}}}), 550)
+          return
+        }
+        if (action !== 'snapshot') process.send({type, reply: {version, session, requestId, status: 'ok', nowUs: 30}})
+        return
+      }
       if (message.type === 'stop') {
         if (mode !== 'stubborn') { clearInterval(keepAlive); process.exit(0) }
         return
@@ -82,6 +94,29 @@ function fixture(t, mode = 'ready', options = {}) {
 function assertGone(pid) {
   assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' })
 }
+
+test('profiler controls reject stale replies and bind to the original child generation', async t => {
+  const {host} = fixture(t, 'profiler')
+  const base = {version: 1, session: 'capture-one', requestId: 1} as const
+  assert.equal((await host.requestProfile({...base, action: 'clock'})).status, 'unavailable')
+  await host.start()
+  assert.equal((await host.requestProfile({...base, action: 'clock'})).nowUs, 30)
+  assert.equal((await host.requestProfile({...base, action: 'start', requestId: 2})).status, 'ok')
+  assert.equal((await host.requestProfile({...base, action: 'pause', requestId: 7})).status, 'unavailable')
+  await new Promise(resolve => setTimeout(resolve, 150))
+  const recovered = await host.requestProfile({...base, action: 'snapshot', requestId: 8})
+  assert.equal(recovered.paused, true)
+  assert.equal(recovered.snapshot?.context.id, 'authority')
+  await host.requestProfile({...base, action: 'resume', requestId: 9})
+  const pending = host.requestProfile({...base, action: 'snapshot', requestId: 3})
+  await host.stop()
+  assert.equal((await pending).status, 'unavailable')
+  await host.start()
+  assert.equal((await host.requestProfile({...base, action: 'start', requestId: 4})).status, 'unavailable')
+  const fresh = {...base, session: 'capture-two', requestId: 5}
+  assert.equal((await host.requestProfile({...fresh, action: 'clock'})).nowUs, 30)
+  assert.equal((await host.requestProfile({...fresh, action: 'start', requestId: 6})).status, 'ok')
+})
 
 test('starts one owned child, sends private configuration over IPC and stops it before resolving', async t => {
   let spawned

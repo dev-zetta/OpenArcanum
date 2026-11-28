@@ -1,3 +1,4 @@
+import {rendererProfile} from '../shared/profiler/runtime'
 import ClientSoundSchemes from './ClientSoundSchemes'
 import {readSnapshotMovementModes,type MovementMode,type MovementModeState} from '../shared/MovementModes'
 import {AUTHORITY_PROTOCOL_VERSION} from '../shared/AuthorityProtocol'
@@ -754,6 +755,7 @@ export default class ClientEngine extends ClientNetwork {
   }
 
   onRuntimeError(failure: unknown) {
+    rendererProfile.log('error', 'Client runtime error')
     const error = failure instanceof Error ? failure : new Error(errorMessage(failure))
     if (this.stopped) return
     this.runtimeError = errorMessage(error)
@@ -1573,15 +1575,21 @@ export default class ClientEngine extends ClientNetwork {
         if (!actor || !Array.isArray(actor.location) || actor.location.length !== 2 || !actor.location.every(Number.isSafeInteger)) throw new Error('Invalid map landing actor')
         this.deferMapAttachment = true
         let map: ClientMap
+        const mapLoad = rendererProfile.startElapsed()
         try { map = await this.world.loadMap(requested.mapId, new Location(actor.location)) as ClientMap }
-        finally { this.deferMapAttachment = false }
+        finally {
+          rendererProfile.endElapsed(mapLoad, 'travel', 'Load map')
+          this.deferMapAttachment = false
+        }
         if (this.stopped || generation !== this.mapGeneration) return
         if (this.pendingMapSnapshot.mapEpoch !== requested.mapEpoch || this.pendingMapSnapshot.mapId !== requested.mapId ||
           requested.positionPresentation && this.pendingMapSnapshot.positionPresentation?.positionEpoch !== requested.positionPresentation.positionEpoch) continue
         this.map = map
         this.activeMapEpoch = requested.mapEpoch
         this.world.placeEntity(this.player, map, new Location(actor.location))
-        await this.trackGeneratedWorldLoad(this.scene.addMap(map))
+        const mapActivation = rendererProfile.startElapsed()
+        try { await this.trackGeneratedWorldLoad(this.scene.addMap(map)) }
+        finally { rendererProfile.endElapsed(mapActivation, 'travel', 'Activate map') }
         if (this.stopped || generation !== this.mapGeneration) return
         this.reconcileManagedNpcSprites()
         this.reconcileItemLifecycleSprites()
@@ -4309,6 +4317,8 @@ export default class ClientEngine extends ClientNetwork {
   }
 
   applyAuthoritySnapshot(snapshot: AuthoritySnapshot) {
+    const profileSpan = rendererProfile.begin('snapshot', 'Apply snapshot')
+    try {
     if (this.stopped) return
     const movementModes=readSnapshotMovementModes(snapshot)
     if(this.authorityState&&(this.authorityState.movementModes!==undefined)!==(movementModes!==undefined))throw new Error('Authoritative movement request profile changed')
@@ -4385,6 +4395,7 @@ export default class ClientEngine extends ClientNetwork {
       return
     }
     this.applyCurrentAuthoritySnapshot(snapshot)
+    } finally { rendererProfile.end(profileSpan) }
   }
 
   private applyCurrentAuthoritySnapshot(snapshot: AuthoritySnapshot) {

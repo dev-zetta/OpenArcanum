@@ -165,3 +165,44 @@ vbox { display: flex; flex-direction: column; }
 hbox { display: flex; flex-direction: row; gap: 0.5rem; }
 .app-status { position: absolute; inset: 2rem; overflow: auto; pointer-events: auto; padding: 2rem; background: #231f1b; color: #efefef; max-width: 52rem; height: fit-content; border: 1px solid #a38642; }
 .app-status code { overflow-wrap: anywhere; color: #f1cd31; }
+
+.microprofiler {
+  position: fixed;
+  inset: auto 12px 12px;
+  z-index: 3000;
+  max-height: min(56vh, 480px);
+  overflow: auto;
+  background: #17212a;
+  color: #e4ecf1;
+  border: 1px solid #5e727f;
+  border-radius: 5px;
+  padding: 10px 14px;
+  font: 13px system-ui, sans-serif;
+  box-shadow: 0 4px 18px #0008;
+  text-shadow: none;
+}
+.microprofiler[hidden], .microprofiler [hidden] { display: none; }
+.microprofiler header, .microprofiler-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.microprofiler header { justify-content: space-between; }
+.microprofiler h2 { margin: 0; font: 600 16px system-ui, sans-serif; color: inherit; }
+.microprofiler p { margin: 6px 0; }
+.microprofiler label { display: inline-flex; align-items: center; gap: 4px; }
+.microprofiler :is(button, input, select) {
+  border: 1px solid #658096;
+  border-radius: 3px;
+  background: #223744;
+  color: inherit;
+  font: inherit;
+  padding: 3px 7px;
+}
+.microprofiler :is(button, input, select):focus-visible { outline: 2px solid #8ee3da; outline-offset: 2px; }
+.microprofiler canvas { display: block; }
+.microprofiler-graph { width: 100%; height: 40px; margin-top: 7px; cursor: crosshair; }
+.microprofiler-timeline { width: 100%; height: 165px; cursor: grab; touch-action: none; }
+.microprofiler-list { max-height: 210px; overflow: auto; margin: 8px 0 0; padding-left: 22px; }
+.microprofiler-list li { padding: 3px 0; }

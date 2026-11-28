@@ -7,14 +7,17 @@ import type ClientEngine from '../../ClientEngine'
 import PIXI from '../../libs/PIXI'
 import BaseRenderer from '../BaseRenderer'
 import PixiRenderableComponent from './PixiRenderableComponent'
+import {rendererProfile} from '../../../shared/profiler/runtime'
+import ProfilerGpuTimer from './ProfilerGpuTimer'
 
 /**
  * Pixi Renderer
  */
 export default class PixiRenderer extends BaseRenderer {
   private readonly viewportCulling=new ClientViewportCulling()
+  private readonly profilerGpu = new ProfilerGpuTimer()
   clearViewportCulling():void {this.viewportCulling.clear()}
-  stop():void {this.clearViewportCulling();super.stop()}
+  stop():void {this.profilerGpu.dispose();this.clearViewportCulling();super.stop()}
   declare sprites: Record<string, Sprite>
   declare isReady: boolean
   declare stopped: boolean
@@ -117,14 +120,25 @@ export default class PixiRenderer extends BaseRenderer {
       }
     }
 
-    this.viewport.update(dt)
-    this.viewportCulling.frame(this.clientEngine.map?.rootGroup,this.pixi.screen)
+    const culling = rendererProfile.begin('renderer', 'Viewport and culling')
+    try {
+      this.viewport.update(dt)
+      this.viewportCulling.frame(this.clientEngine.map?.rootGroup,this.pixi.screen)
+    } finally { rendererProfile.end(culling) }
     const scene = this.clientEngine.scene
     if (scene.roofLayer) scene.roofLayer.updateVisibility(this.clientEngine.player?.base.location)
     if (scene.lightLayer) scene.lightLayer.update()
     const floatingMap=this.clientEngine.map
     if(floatingMap?.rootGroup&&typeof this.clientEngine.renderOriginalFloatingSpeech==='function')this.clientEngine.renderOriginalFloatingSpeech(Math.floor(performance.now())>>>0,{world:floatingMap.rootGroup,width:this.pixi.screen.width,height:this.pixi.screen.height,zoomPolicy:'screen-pixel-fixed'})
-    this.renderer.render({ container: this.pixi.stage })
+    const submit = rendererProfile.begin('renderer', 'Pixi draw submission')
+    try {
+      if (submit) this.profilerGpu.begin(this.renderer.gl)
+      else this.profilerGpu.dispose()
+      this.renderer.render({ container: this.pixi.stage })
+    } finally {
+      this.profilerGpu.end()
+      rendererProfile.end(submit)
+    }
   }
 
   /**

@@ -1,3 +1,4 @@
+import {authorityProfile} from '../../shared/profiler/runtime'
 import { creationTraits, deriveCreatedStats, type CreationTraits } from '../../shared/character/CharacterCreation'
 import { deriveNeutralStats, type Attributes } from '../../shared/character/NeutralStats'
 import { armorClassDifficulty, criticalHitChance, criticalMissChance, dodgeEffectiveness, meleeDamageRange, meleeEffectiveness, meleeFrameDurationMs,
@@ -545,6 +546,8 @@ export default class AuthorityCombat {
     }
   }
   tick(clockMs: number): { changed: boolean; transaction: CombatTransaction } {
+    const profileSpan = authorityProfile.begin('combat', 'Melee and recovery')
+    try {
     this.validateCurrent()
     if (!this.supported) return {changed: false, transaction: this.resources.prepareOwnedTransition(this.resources.beginOwnedTransition(clockMs))}
     if (!clock(clockMs) || clockMs < this.state!.clockMs) throw failure('INVALID_COMBAT_CLOCK', 'Combat clock must advance monotonically')
@@ -579,6 +582,7 @@ export default class AuthorityCombat {
     const afterPublic = this.project(candidate, {owned: resource}); afterPublic.clockMs = this.state!.clockMs
     const changed = beforePublic !== JSON.stringify(afterPublic) || rewards.length > 0
     return { changed, transaction: this.transaction(candidate, rewards, false, undefined, resource) }
+    } finally { authorityProfile.end(profileSpan) }
   }
   private publicActor(actor: CombatActorState, state: CombatState, context?: ResourceContext): CombatPublicActor {
     const vitals = this.resources.readCurrent(actor.id, undefined, context?.owned), life = vitals.life

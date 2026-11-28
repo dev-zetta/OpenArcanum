@@ -63,7 +63,9 @@ export interface DesktopRequire {
   (name: string): unknown
 }
 
-export type DesktopBridge = Pick<FullDesktopBridge, 'config' | 'startLocalServer' | 'stopLocalServer'>
+export type MicroProfilerBridge = Pick<FullDesktopBridge, 'profileLocal' | 'profileRemote' | 'saveProfile'> &
+  Partial<Pick<FullDesktopBridge, 'profileRefreshTiming'>>
+export type DesktopBridge = Pick<FullDesktopBridge, 'config' | 'startLocalServer' | 'stopLocalServer'> & Partial<MicroProfilerBridge>
 export type LocalAuthoritySession = Awaited<ReturnType<DesktopBridge['startLocalServer']>>
 
 export interface DisplayTarget { id: string; label?: string; reason?: string }

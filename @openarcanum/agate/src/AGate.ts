@@ -145,3 +145,4 @@ class AGateEngine {
 }
 
 export default AGateEngine
+export { rendererProfile } from './shared/profiler/runtime'

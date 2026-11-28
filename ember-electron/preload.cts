@@ -39,6 +39,14 @@ window.openArcanumDesktop = Object.freeze<DesktopBridge>({
   },
   stopLocalServer: requestId => ipcRenderer.invoke('openarcanum:local-server-stop', requestId) as Promise<LocalServerState>,
   getLocalServerState: () => ipcRenderer.invoke('openarcanum:local-server-state') as Promise<LocalServerState>,
+  profileLocal: request => (requireNode('@openarcanum/agate') as {
+    rendererProfile: Pick<import('@openarcanum/agate/microprofiler').ProfileLane, 'request'>
+  }).rendererProfile.request(request),
+  profileRefreshTiming: ms => (requireNode('@openarcanum/agate') as {
+    rendererProfile: Pick<import('@openarcanum/agate/microprofiler').ProfileLane, 'counter'>
+  }).rendererProfile.counter('profiler.ui', 'Refresh work', ms, 'ms'),
+  profileRemote: (target, request) => ipcRenderer.invoke('openarcanum:microprofiler-control', target, request),
+  saveProfile: snapshot => ipcRenderer.invoke('openarcanum:microprofiler-save', snapshot),
   platform: process.platform,
   versions: Object.freeze({ electron: process.versions.electron, node: process.versions.node })
 })

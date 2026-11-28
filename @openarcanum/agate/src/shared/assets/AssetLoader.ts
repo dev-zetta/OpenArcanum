@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import mime from 'mime-types'
 import StreamZip from 'node-stream-zip'
+import { authorityProfile, rendererProfile } from '../profiler/runtime'
 export interface AssetDescriptor {
   key: string
   type: string
@@ -476,6 +477,8 @@ export default class AssetLoader {
    * @returns {Promise<?string>}
    */
   async loadJsonFile(filePath: string): Promise<unknown> {
+    const profiler = rendererProfile.recording ? rendererProfile : authorityProfile
+    const load = profiler.startElapsed()
     try {
       let data = await this.loadFile(filePath)
       if (!data) {
@@ -484,9 +487,10 @@ export default class AssetLoader {
 
       return JSON.parse((typeof data === 'string' ? data : data.toString('utf8')).replace(/^\uFEFF/, ''))
     } catch (err) {
+      profiler.log('warn', 'Asset JSON load failed')
       lle(filePath, err)
       return null
-    }
+    } finally { profiler.endElapsed(load, 'assets', 'Load JSON asset') }
   }
 
   /**

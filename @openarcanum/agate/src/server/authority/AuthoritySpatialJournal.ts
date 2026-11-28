@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {authorityProfile} from '../../shared/profiler/runtime'
 import {types} from 'node:util'
 import type {OriginalObjectHandle} from '@openarcanum/original-formats/maps/OriginalObjectPool'
 import Entity from '../../shared/entity/Entity'
@@ -127,6 +128,8 @@ export default class AuthoritySpatialJournal {
   }
 
   prepareWalkOffset(input: AuthoritySpatialMove, roster: AuthorityRosterVersion): PreparedSourceGroundOrder {
+    const profileSpan = authorityProfile.begin('ground', 'Walk offset placement')
+    try {
     const {manager, maps, references, order} = this.options
     const {actor, from, to} = copyAuthoritySpatialMove(input)
     roster.assertCurrent(manager)
@@ -140,9 +143,12 @@ export default class AuthoritySpatialJournal {
       'Walk offset differs from current Ground placement')
     return order.prepareLoadedWalkOffset({handle, tile: row.loaded,
       facts: Object.freeze({...row.facts, screenOffset: to.offset})}, roster)
+    } finally { authorityProfile.end(profileSpan) }
   }
 
   prepareWalkTile(input: AuthoritySpatialMove, roster: AuthorityRosterVersion): PreparedSourceGroundOrder {
+    const profileSpan = authorityProfile.begin('ground', 'Walk tile placement')
+    try {
     const {manager, maps, references, order} = this.options
     const {actor, from, to} = copyAuthoritySpatialMove(input)
     roster.assertCurrent(manager)
@@ -159,6 +165,7 @@ export default class AuthoritySpatialJournal {
       'Walk tile differs from current Ground placement')
     return order.prepareLoadedWalkTile({handle, tile: {mapId: from.map.id, location: to.location},
       facts: Object.freeze({...row.facts, screenOffset: to.offset})}, roster)
+    } finally { authorityProfile.end(profileSpan) }
   }
 
   preparePlayerStep(movement: AuthoritySpatialMove, placement?: PreparedPartyPlacement): PreparedSourceGroundOrder {

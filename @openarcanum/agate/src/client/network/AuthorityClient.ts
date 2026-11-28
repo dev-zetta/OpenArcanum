@@ -1,3 +1,4 @@
+import {rendererProfile} from '../../shared/profiler/runtime'
 import {readSoundSchemeSelection} from '../../shared/audio/SoundSchemes'
 import {readSnapshotMovementModes} from '../../shared/MovementModes'
 import {AUTHORITY_PROTOCOL_VERSION} from '../../shared/AuthorityProtocol'
@@ -166,6 +167,8 @@ export default class AuthorityClient {
   }
 
   receiveSnapshot(snapshot: unknown) {
+    const profileSpan = rendererProfile.begin('snapshot', 'Decode and dispatch snapshot')
+    try {
     if (this.closed) return
     try {
       if (!isRecord(snapshot) || snapshot.version !== AUTHORITY_PROTOCOL_VERSION || !isInteger(snapshot.revision) ||
@@ -325,6 +328,7 @@ export default class AuthorityClient {
         if (this.resourceHistory.size > 4096) throw new Error('Too many observed canonical resource actors')
       }
       this.snapshot = { ...snapshot, ...(movementModes ? {movementModes} : {}), actors, managedNpcs, generatedNpcs, critterTerrain, nativeItems, ...(nativePickupTargets === undefined ? {} : {nativePickupTargets}), nativeContainers, ...(snapshot.nativeBlood === undefined ? {} : {nativeBlood}), itemLifecycle, ...(objectLights !== undefined ? {objectLights} : {}), ...(scriptEyeCandy ? {scriptEyeCandy} : {}), ...(spellEyeCandy ? {spellEyeCandy} : {}), ...(originalOverlays ? {originalOverlays} : {}), ...(positionPresentation ? {positionPresentation} : {}), ...(originalFloatingSpeech ? {originalFloatingSpeech} : {}), npcs, scriptTargets, ...(combat ? { combat } : {}), ...(resources ? {resources} : {}), ...(travel ? { travel } : {}) } as unknown as AuthoritySnapshot
+      rendererProfile.flow('end', this.snapshot.scriptEpoch, this.snapshot.revision)
       this.onSnapshot(this.snapshot)
       this.flushScriptedConversations()
       this.flushInventoryInvalidation()
@@ -334,6 +338,7 @@ export default class AuthorityClient {
       this.flushSpellEyeCandy()
       this.flushOriginalFloatingSpeech()
     } catch (error) { this.fail(error instanceof Error ? error : new Error(errorMessage(error))) }
+    } finally { rendererProfile.end(profileSpan) }
   }
 
   private clearOriginalFloatingSpeech(): void {

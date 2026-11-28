@@ -1,3 +1,4 @@
+import {authorityProfile} from '../../shared/profiler/runtime'
 import {readOriginalPcMotionWorldCheckpoint,readAuthoritySourceDialogueHostility,prepareAuthoritySourceDialogueActors,prepareAuthoritySourceDialogueSpeechFacing} from './AuthorityOriginalSpellWorld'
 import {enrollAuthoritySourceNpcBody,setAuthoritySourceNpcScriptRotation} from './AuthorityOriginalSpellWorld'
 import AuthoritySoundSchemes from './AuthoritySoundSchemes'
@@ -6054,6 +6055,8 @@ export class AuthorityServer {
    * hour after successful world effects. Native event13 remaining-phase and
    * load-reschedule chronology are not serialized by this profile. */
   private refreshOriginalMapLighting(): boolean {
+    const profileSpan = authorityProfile.begin('light', 'Map lighting')
+    try {
     if (!this.originalMapLighting) return false
     if (!this.objectLights || !this.calendar || !this.groundSources) throw new Error('Original map lighting lost its world services')
     this.originalMapLighting.assertWorld(this.maps, this.groundSources)
@@ -6067,6 +6070,7 @@ export class AuthorityServer {
     catch (error) {if (applied && !published) {prepared.preflightRollback(); prepared.rollback()}; throw error}
     finally {prepared.discard()}
     return true
+    } finally { authorityProfile.end(profileSpan) }
   }
 
   private get pcMotionOwner(): AuthorityOriginalPcMotion | null {
@@ -6693,6 +6697,8 @@ export class AuthorityServer {
     return !!this.#pcCombatFactory && this.map !== this.#pcCombatFactory.map
   }
   private preparePartyTravel(map: AuthorityMap, point: Position, off: Readonly<Record<string, boolean>>, draft?: ScriptTransactionDraft): PreparedScriptParticipant {
+    const profileSpan = authorityProfile.begin('travel', 'Prepare map transition')
+    try {
     const motion = this.options.pcMotion ? this.pcMotionOwner : null
     const from = this.map, changesMap = map !== from
     const reviewMotionTravel = () => {
@@ -6792,6 +6798,7 @@ export class AuthorityServer {
       if (!applied || finished) throw new Error('Party travel is not committed')
       references?.publish(); finished = true
     }, discard() {references?.discard(); positionState.discard?.()} }
+    } finally { authorityProfile.end(profileSpan) }
   }
   private invalidateConversations(socket?: object) {
     this.conversations?.invalidate(socket)
@@ -7018,6 +7025,8 @@ export class AuthorityServer {
   }
 
   private dispatchCommand(socket: CommandSocket, input: unknown) {
+    const profileSpan = authorityProfile.begin('commands', 'Dispatch command')
+    try {
     const raw = record(input) ? input : {}
     if (this.stopped) return this.reject(raw.id, 'SERVER_STOPPED', 'The local server has stopped')
     if (!socket.data.joined) return this.reject(raw.id, 'NOT_JOINED', 'Join the local session before submitting a command')
@@ -7167,14 +7176,18 @@ export class AuthorityServer {
     if (travel) return this.travelToExit(command as TravelCommand)
     if (use) return this.useTarget(command as TargetCommand)
     return this.beginMove(command, (command as MoveCommand).target)
+    } finally { authorityProfile.end(profileSpan) }
   }
 
   private travelToExit(command: TravelCommand) {
+    const profileSpan = authorityProfile.begin('travel', 'Travel to exit')
+    try {
     if (!this.travel || !this.currentRevision(command.expectedRevision)) return this.reject(command.id,
       this.travel ? 'STALE_REVISION' : 'TRAVEL_UNAVAILABLE', 'Refresh the active map before travelling')
     const exit = this.travel.target(command.targetId)
     if (!exit) return this.reject(command.id, 'UNKNOWN_TARGET', 'This exit is not on the active map')
     return this.beginMove(command, [...exit.location], exit.id)
+    } finally { authorityProfile.end(profileSpan) }
   }
   private activateExit(id: string) {
     const exit = this.travel?.target(id)
@@ -7320,6 +7333,8 @@ export class AuthorityServer {
     this.assertPcWalkDraft(draft)
   }
   private commitPcWalk(prepare: (owner: AuthorityOriginalPcMotion, draft: ScriptTransactionDraft) => void, values: OwnWrite[]): void {
+    const profileSpan = authorityProfile.begin('movement', 'PC Walk draft')
+    try {
     const owner = this.pcMotionOwner
     if (!owner) throw new Error('Source PC Walk owner is unavailable')
     const transaction = pcPrepareDraft.call(this.scripts.engine, draft => draft.guard(() => {
@@ -7330,6 +7345,7 @@ export class AuthorityServer {
     if (transaction.publicationErrors.length) this.pcWalkPublicationFault(transaction.publicationErrors[0]!.message)
     if (this.worldFault) {void this.stop(); throw this.worldFault}
     this.assertHealthyWorld()
+    } finally { authorityProfile.end(profileSpan) }
   }
   private beginNativeMovement(command: CommandBase, path: Position[], target: Position, runRequested: boolean,
     pendingUse?: PendingUse, pendingUseKind?: PendingUseKind) {
@@ -10017,6 +10033,8 @@ export class AuthorityServer {
   applyCheckpoint(candidate: CheckpointCandidate) {try{return this.applyWorldCheckpoint(candidate)}finally{this.releaseNpcAgendaRestore();this.releaseNpcEquipmentRestore()}}
 
   private applyWorldCheckpoint(candidate: CheckpointCandidate) {
+    const profileSpan = authorityProfile.begin('checkpoint', 'Install checkpoint')
+    try {
     this.assertHealthyWorld()
     let placement: Transaction, activation: Transaction, doors: Transaction
     let sectors: ReturnType<AuthoritySectorPlacement['prepare']>
@@ -10206,9 +10224,12 @@ export class AuthorityServer {
       this.worldFault=error instanceof Error?error:new Error(String(error))
       throw checkpointError('CHECKPOINT_INVALID',this.worldFault)
     }
+    } finally { authorityProfile.end(profileSpan) }
   }
 
   async checkpoint(command: PlainCommand) {
+    const elapsed = authorityProfile.startElapsed()
+    try {
     while(this.#cooperativeFrame.busy)await this.#cooperativeFrame.whenIdle()
     if(this.stopped)return this.reject(command.id,'SERVER_STOPPED','The local server has stopped')
     if (this.options.pcMotion || this.options.npcMotion || this.#npcHealingQueue) {
@@ -10264,16 +10285,24 @@ export class AuthorityServer {
       this.publish()
       return this.reject(command.id, code, message)
     }
+    } finally { authorityProfile.endElapsed(elapsed, 'checkpoint', command.type === 'load' ? 'Load checkpoint' : 'Save checkpoint') }
   }
 
   stageNpcEquipment(actorId:string,draft:ScriptTransactionDraft):boolean {
     if(!this.#npcEquipment)throw new Error('Ordinary Source equipment owner is unavailable')
     return stageDirtyAuthorityOriginalNpcEquipment(this.#npcEquipment,actorId,draft)
   }
-  private advanceNpcAgenda():boolean {return this.#npcAgenda?advanceAuthorityOriginalNpcAgenda(this.#npcAgenda):false}
+  private advanceNpcAgenda():boolean {
+    const profileSpan = authorityProfile.begin('ai', 'NPC agenda')
+    try {
+      return this.#npcAgenda?advanceAuthorityOriginalNpcAgenda(this.#npcAgenda):false
+    } finally { authorityProfile.end(profileSpan) }
+  }
   /** Modern dirty-equipment tick. This uses the existing Heartbeat permission
    * and private dialogue state; it is not native event10 timer/campaign AI. */
   private advanceNpcEquipment():boolean {
+    const profileSpan = authorityProfile.begin('ai', 'NPC equipment')
+    try {
     if(!this.#npcEquipment)return false
     // The retained Source input cohort requires live actors. Do not enter its
     // equipment reader while any member is Off or destroyed. This gate does
@@ -10292,17 +10321,55 @@ export class AuthorityServer {
     transaction.commit();transaction.flushEffects()
     if(transaction.publicationErrors.length)throw new Error('Source equipment publication failed')
     return changed
+    } finally { authorityProfile.end(profileSpan) }
   }
   advanceSimulation(now: number) {
     if(this.#cooperativeFrame.busy)return
     return runSynchronousFrame(this.#advanceSimulationSteps(now))
   }
+  #profileTickStart?: number
+  #profileTickSession?: string
   async advanceSimulationAsync(now: number):Promise<void> {
     // Coalesce timer ticks while a frame is draining. A later tick accepts
     // elapsed wall time once; never queue stale clocks behind an active pump.
     if(this.stopped)return
-    if(this.#cooperativeFrame.busy)return this.#cooperativeFrame.whenIdle()
-    await this.#cooperativeFrame.run(this.#advanceSimulationSteps(now,true))
+    if (this.#cooperativeFrame.busy) {
+      authorityProfile.counter('tick', 'Coalesced callback', 1, 'count')
+      return this.#cooperativeFrame.whenIdle()
+    }
+    if (!authorityProfile.recording) {
+      await this.#cooperativeFrame.run(this.#advanceSimulationSteps(now,true))
+      return
+    }
+    const session = authorityProfile.session
+    const frame = authorityProfile.startFrame()
+    const start = performance.now()
+    if (session === this.#profileTickSession && this.#profileTickStart !== undefined) {
+      authorityProfile.counter('tick', 'Start interval', start - this.#profileTickStart, 'ms')
+    }
+    this.#profileTickStart = start
+    this.#profileTickSession = session
+    authorityProfile.counter('tick', 'Tick budget', this.options.tickMs, 'ms')
+    let workMs = 0
+    try {
+      await this.#cooperativeFrame.run(this.#advanceSimulationSteps(now, true), work => {
+        const span = authorityProfile.begin('tick', 'Committed step')
+        const before = performance.now()
+        try { return work() }
+        finally {
+          workMs += performance.now() - before
+          authorityProfile.end(span)
+        }
+      })
+    } finally {
+      if (authorityProfile.session === session && authorityProfile.isCurrentFrame(frame)) {
+        const wallMs = performance.now() - start
+        authorityProfile.counter('tick', 'Tick wall time', wallMs, 'ms')
+        authorityProfile.counter('tick', 'Tick step work', workMs, 'ms')
+        authorityProfile.counter('tick', 'Between-step wait', Math.max(0, wallMs - workMs), 'ms')
+        authorityProfile.endFrame(frame)
+      }
+    }
   }
   /** Host-only discontinuous world/calendar passage, independent of real
    * animation time. Due callbacks retain queue order and re-enqueue relative
@@ -10464,9 +10531,12 @@ export class AuthorityServer {
    * the common reference/light prefix. Keep the normal generator clock, births
    * and retained AI active, including between source PC motion frames. */
   private advanceOriginalGenerators(clockGameMs: number): boolean {
+    const profileSpan = authorityProfile.begin('scripts', 'Generators')
+    try {
     if (!this.npcBirths || !this.generatorContext) return false
     const context = this.generatorContext(clockGameMs)
     return this.npcBirths.tick(context)
+    } finally { authorityProfile.end(profileSpan) }
   }
 
   private syncAi(): boolean {
@@ -10748,6 +10818,8 @@ export class AuthorityServer {
   /** Collect committed source-backed objects, including retained futures.
    * Ownership and quantities stay private; disclosure history is per socket. */
   private nativeItemRecords(): NativeItemPublicationRecord[] {
+    const profileSpan = authorityProfile.begin('publication', 'Native item records')
+    try {
     if (this.stopped) return []
     const records: NativeItemPublicationRecord[] = [], ids = new Set<string>()
     const append = (entity: AuthorityEntity, templateHash: string | undefined, active: boolean) => {
@@ -10781,6 +10853,7 @@ export class AuthorityServer {
       append(entity, this.nativeGoldTemplateHash ?? undefined, member.active)
     }
     return records
+    } finally { authorityProfile.end(profileSpan) }
   }
 
   /** A separate Scenery owner supplies committed blood only. No birth,
@@ -10794,6 +10867,8 @@ export class AuthorityServer {
   /** Containers have a distinct source and audience profile. Neither their
    * contents nor the owner's mutable gameplay fields cross this boundary. */
   private nativeContainerRecords(): NativeContainerPublicationRecord[] {
+    const profileSpan = authorityProfile.begin('publication', 'Native container records')
+    try {
     if (this.stopped) return []
     const records: NativeContainerPublicationRecord[] = []
     for (const entity of this.containerBirths?.retainedBirthObjects() ?? []) {
@@ -10808,6 +10883,7 @@ export class AuthorityServer {
         mapId: member.declaration.mapId, location: state.location, offset: state.offset, wading: state.flags.includes('Wading') })
     }
     return records
+    } finally { authorityProfile.end(profileSpan) }
   }
 
   #publicLightContext(): PublicLightFrameContext {
@@ -10841,6 +10917,8 @@ export class AuthorityServer {
     return this.#snapshotForAudience(audience, serverTime, this.#publicLightFrameReader())
   }
   #snapshotForAudience(audience: object | undefined, serverTime: number, readLights: () => LightProjection | null) {
+    const profileSpan = authorityProfile.begin('publication', 'Build audience snapshot')
+    try {
     if (!this.player || this.stopped) return null
     let publication = audience ? this.nativeItemAudiences.get(audience) : this.nativeItemDiagnosticAudience
     if (!publication) {
@@ -10969,6 +11047,7 @@ export class AuthorityServer {
           progress: movement.index + movement.elapsedMs / movement.durationMs } : null,
         lastCommand: this.lastCommand ? { ...this.lastCommand,
           ...(this.lastCommand.result ? { result: { ...this.lastCommand.result } } : {}) } : null }] }
+    } finally { authorityProfile.end(profileSpan) }
   }
 
   /** Poses have their own ordered snapshots without expiring unrelated private
@@ -10978,6 +11057,8 @@ export class AuthorityServer {
   }
 
   publish(mutated = true) {
+    const profileSpan = authorityProfile.begin('publication', 'Publish snapshots')
+    try {
     if (this.stopped) return
     if(this.#itemSpellRetirementPending){
       this.#itemSpellRetirementPending=false
@@ -11004,7 +11085,10 @@ export class AuthorityServer {
         itemSpellContext = this.itemSpellInventoryContext(snapshot)
         itemSpellContextObserved = true
       }
-      try { socket.emit('authority:snapshot', snapshot); delivered.push(socket) }
+    try {
+      if (snapshot && !delivered.length) authorityProfile.flow('start', this.scriptEpoch, this.revision)
+      socket.emit('authority:snapshot', snapshot); delivered.push(socket)
+    }
       catch { this.retireNativeItemAudience(socket) }
     }
     this.#publishScriptedDialogues(delivered)
@@ -11049,6 +11133,7 @@ export class AuthorityServer {
     for (const {namespace, event} of this.eyeCandyPool?.drain({epoch: this.scriptEpoch, revision: this.revision, mapId: this.mapId,
       ...(this.travel ? {mapEpoch: this.mapEpoch} : {})}) ?? []) if (!this.sourceSpellWorld) for (const socket of delivered) socket.emit(`authority:${namespace}-eye-candy`, event)
     this.vitalsChanged = false
+    } finally { authorityProfile.end(profileSpan) }
   }
 
   stop() {

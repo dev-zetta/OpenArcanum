@@ -4,7 +4,9 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { getHeapStatistics } from 'node:v8'
 import { createHash } from 'node:crypto'
-import { app, BrowserWindow, ipcMain, net, protocol, session, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { readProfileRequest } from '@openarcanum/agate/microprofiler'
+import { HostMicroProfiler, isProfileExport, saveDesktopProfile } from './microprofiler.cjs'
 import { resolveProtocolFile, type ProtocolFileOptions } from './protocol-files.cjs'
 import { LocalServerHost, validateInitialScriptFlags, validateSourceNpcAgendaPolicies, sourceNativeCombatOptions } from './local-server.cjs'
 import { LocalSessionController } from './local-session.cjs'
@@ -206,6 +208,8 @@ const localServer = new LocalServerHost({
 })
 localServer.on('failure', error => recordError('local-server', error))
 const localSessions = new LocalSessionController(localServer)
+const hostMicroProfiler = new HostMicroProfiler()
+let profileExportActive = false
 
 app.setName('OpenArcanum')
 if (automated) {
@@ -217,6 +221,7 @@ protocol.registerSchemesAsPrivileged([
 ])
 
 function recordError(kind: string, error: unknown): void {
+  hostMicroProfiler.fault()
   const entry: ErrorEntry = { kind, message: errorMessage(error) }
   const stack = errorStack(error)
   if (stack) entry.stack = stack
@@ -400,6 +405,7 @@ function createWindow(): void {
     }
   })
   contents.on('render-process-gone', (event, details) => {
+    hostMicroProfiler.stop()
     recordError('renderer-process', details.reason)
     localSessions.invalidate().catch(error => recordError('local-server-cleanup', error))
     if (automated) finishSmoke(null, 'Renderer process exited')
@@ -409,9 +415,11 @@ function createWindow(): void {
     if (automated) finishSmoke(null, 'Renderer became unresponsive')
   })
   contents.on('did-start-navigation', (event, url, isInPlace, isMainFrame) => {
+    if (isMainFrame && !isInPlace) hostMicroProfiler.stop()
     if (isMainFrame && !isInPlace) localSessions.invalidate().catch(error => recordError('local-server-cleanup', error))
   })
   mainWindow.on('closed', () => {
+    hostMicroProfiler.stop()
     mainWindow = null
     localSessions.invalidate().catch(error => recordError('local-server-cleanup', error))
   })
@@ -448,6 +456,25 @@ ipcMain.handle('openarcanum:local-server-stop', async (event, requestId: unknown
 ipcMain.handle('openarcanum:local-server-state', event => {
   authorizeLocalServer(event)
   return localServer.getState()
+})
+
+ipcMain.handle('openarcanum:microprofiler-control', (event, target: unknown, value: unknown) => {
+  authorizeLocalServer(event)
+  const request = readProfileRequest(value)
+  if (!request || target !== 'host' && target !== 'authority') throw Error('Invalid MicroProfiler control')
+  return target === 'host' ? hostMicroProfiler.request(request) : localServer.requestProfile(request)
+})
+
+ipcMain.handle('openarcanum:microprofiler-save', async (event, snapshot: unknown) => {
+  authorizeLocalServer(event)
+  if (!isProfileExport(snapshot) || profileExportActive) return {ok: false, message: 'Invalid or overlapping capture export.'}
+  profileExportActive = true
+  try {
+    const result = await dialog.showOpenDialog(mainWindow!, {title: 'Save MicroProfiler capture', properties: ['openDirectory', 'createDirectory']})
+    if (result.canceled || !result.filePaths[0]) return {ok: false, message: 'Save cancelled.'}
+    authorizeLocalServer(event)
+    return await saveDesktopProfile(path.join(projectRoot, '@openarcanum/agate/dist/microprofiler-export.cjs'), result.filePaths[0], snapshot)
+  } finally { profileExportActive = false }
 })
 
 ipcMain.on('openarcanum:renderer-error', (event, error: unknown) => {

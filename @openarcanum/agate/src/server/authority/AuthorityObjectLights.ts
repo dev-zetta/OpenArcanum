@@ -1,3 +1,4 @@
+import {authorityProfile} from '../../shared/profiler/runtime'
 import type AuthorityProjectileBirths from './AuthorityProjectileBirths'
 import {readOwnedRegistryProperty} from '../../shared/entity/OwnedRegistryGeneration'
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -1433,6 +1434,8 @@ export default class AuthorityObjectLights {
     return result
   }
   projection(mapId: string, context: {epoch: number; revision: number}): LightProjection {
+    const profileSpan = authorityProfile.begin('light', 'Build projection')
+    try {
     this.#live(); check(this.#maps.has(mapId) && safe(context.epoch) && context.epoch >= 1 && safe(context.revision), 'public frame context required')
     const nodes = new Map<string, OriginalObjectLightNode>(), aliases = new Map(this.#world.aliases.map(row => [row.nodeId, row.alias]))
     for (const row of this.#world.owners) for (let index = 0; index < 5; index++) {
@@ -1454,6 +1457,7 @@ export default class AuthorityObjectLights {
     check(emitters.length <= 8192 && resources.size <= 2048, 'public light audience exceeds protocol bounds')
     return Object.freeze({version: 1, epoch: context.epoch, mapId, revision: context.revision,
       resources: Object.freeze([...resources.values()]), emitters: Object.freeze(emitters)})
+    } finally { authorityProfile.end(profileSpan) }
   }
   prepareRefresh(actor: AuthorityEntity): PreparedObjectLights {
     this.#live(); const {index, row} = this.#owner(actor), value = draft(this.#view())
@@ -1925,6 +1929,8 @@ export default class AuthorityObjectLights {
    * genuine Reference population/cache/structural review, then private prefix
    * fences. The reusable weak recipe is only the expected roster. */
   #sourceFramePopulation(frame: Pick<SourceFrame,'references'|'registry'|'bindings'|'revision'|'review'|'walkOffset'>): void {
+    const profileSpan = authorityProfile.begin('light', 'Source population review')
+    try {
     this.#worldLive()
     const references = frame.references.deref(), registry = frame.registry.deref(), bindings = frame.bindings.deref(),
       world = this.#world, epoch = this.#epoch, scope = this.#scope
@@ -1949,6 +1955,7 @@ export default class AuthorityObjectLights {
     check(this.#scope === scope && this.#world === world && this.#epoch === epoch && this.#bindings === bindings &&
       this.#populationReferences?.deref() === references && scope && (readOwnedRegistryProperty(scope.manager,'entities') ?? Object.getOwnPropertyDescriptor(scope.manager, 'entities')?.value) === registry &&
       this.#populationRevision === frame.revision, 'source frame population changed during review')
+    } finally { authorityProfile.end(profileSpan) }
   }
   #reviewOwnerBindings(bindings: ReadonlyMap<string, OwnerBinding>, review?: AuthorityRuntimeReferencePopulationReview): void {
     const recipe = this.#sourcePopulationReview

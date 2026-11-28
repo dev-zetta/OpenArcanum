@@ -46,6 +46,10 @@
     "./script-api": {
       "types": "./dist-types/shared/scripting/ScriptApi.d.ts",
       "default": "./dist/script-api.cjs"
+    },
+    "./microprofiler": {
+      "types": "./dist-types/shared/profiler/index.d.ts",
+      "default": "./dist/microprofiler.cjs"
     }
   }
 }

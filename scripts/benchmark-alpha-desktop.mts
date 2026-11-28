@@ -15,13 +15,15 @@ import {readAlphaCampaignCheckpoint} from './alpha-desktop-authority.mts'
 const {values} = parseArgs({options: {
   data: {type: 'string'}, out: {type: 'string'}, profile: {type: 'boolean'}, xvfb: {type: 'boolean'}, melee: {type: 'boolean'},
   'melee-seed': {type: 'string'}, 'travel-restart': {type: 'boolean'}, campaign: {type: 'boolean'},
-  'walk-store': {type: 'string'},
+  'walk-store': {type: 'string'}, microprofiler: {type: 'boolean'},
 }})
 assert.equal(process.platform, 'linux', 'This benchmark verifies Linux process limits')
 assert.ok(values.data && values.out, 'Use --data <imported world> --out <new receipt.json> [--melee [--melee-seed <uint32>]] [--profile] [--xvfb] [--travel-restart [--campaign]]')
 const meleeSeed = values['melee-seed']
 const travelRestart = values['travel-restart']
 const nativeRestart = travelRestart && values.melee
+assert.ok(!values.microprofiler || values.campaign && !values.profile,
+  '--microprofiler requires the full --campaign route and a separate run from --profile')
 const walkStore = values['walk-store'] ?? 'default'
 assert.ok(walkStore === 'default' || values.melee && (walkStore === 'registry' || walkStore === 'txref'),
   'Use --walk-store registry or txref with --melee')
@@ -49,6 +51,7 @@ type Samples = {
     overlap: number; seededAttacks: number; runtime: {argv: string[]; tickIntervalMs: number; dataSoftBytes: number; dataHardBytes: number}}
   origin: {location: number[]}; melee: {target?: string; after?: Vitals}; routes: unknown[]; restart?: RestartPhase
   campaign?: {item: string; nodes: string[]; closed: boolean}
+  microprofiler?: {name: string; html: string; trace: string; events: number; collectionP95Ms?: number; collectionSamples: number; exportLongTasks: number}[]
   renderer: {frames: number[]; firstFrame: number; lastFrame: number; uses: {targetId: string; ackMs: number; path: number[][]}[];
     attackPoses: {weapon: number; frame: number}[]; attackAcknowledgements: number[]}
 }
@@ -137,6 +140,7 @@ try {
     OPENARCANUM_DATA_PATH: data, OPENARCANUM_ALPHA_SAVE_DIR: path.join(work, 'saves'),
     ALPHA_BENCH_WORK: work, ALPHA_BENCH_PROFILE: values.profile ? '1' : '0',
     ALPHA_BENCH_MELEE: values.melee ? '1' : '0',
+    ALPHA_BENCH_MICROPROFILER: values.microprofiler ? '1' : '0',
     NODE_OPTIONS: '--max-old-space-size=512 --max-semi-space-size=8',
   })
   const electron = createRequire(import.meta.url)('electron') as string
@@ -218,6 +222,7 @@ try {
     samples.authority.placements.push(...next.authority.placements)
     samples.authority.profileParts.push(...next.authority.profileParts)
     samples.authority.overlap += next.authority.overlap
+    samples.microprofiler?.push(...next.microprofiler ?? [])
   }
   const {authority, renderer} = samples
   if (values.melee) {
@@ -285,6 +290,15 @@ try {
   }
   for (const {part, filename} of profiles)
     await copyFile(path.join(work, part), path.join(path.dirname(output), filename), constants.COPYFILE_EXCL)
+  for (const capture of samples.microprofiler ?? []) {
+    for (const kind of ['html', 'trace'] as const) {
+      const source = path.resolve(work, capture[kind])
+      assert.ok(source.startsWith(work + path.sep), 'Capture escaped benchmark scratch')
+      const filename = `${profilePrefix}.${capture.name}.${kind === 'html' ? 'html' : 'trace.json'}`
+      await copyFile(source, path.join(path.dirname(output), filename), constants.COPYFILE_EXCL)
+      capture[kind] = filename
+    }
+  }
   if (values.profile && !travelRestart) await copyFile(path.join(work, 'authority.cpuprofile'), profileOutput, constants.COPYFILE_EXCL)
   await writeFile(output, JSON.stringify(report, null, 2) + '\n', {flag: 'wx', mode: 0o600})
   console.info(report.measurements)

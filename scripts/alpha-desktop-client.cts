@@ -2,13 +2,13 @@
 import assert from 'node:assert/strict'
 import childProcess, {type ChildProcess} from 'node:child_process'
 import {createHash} from 'node:crypto'
-import {readFileSync, writeFileSync} from 'node:fs'
+import {mkdirSync, readdirSync, readFileSync, writeFileSync} from 'node:fs'
 import path from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
-import {app, type WebContents} from 'electron'
+import {app, BrowserWindow, dialog, type WebContents} from 'electron'
 
 const {ALPHA_BENCH_WORK: work, ALPHA_BENCH_PROFILE: profile, ALPHA_BENCH_MELEE: meleeMode,
-  ALPHA_BENCH_TRAVEL_RESTART: restartPhase, ALPHA_BENCH_DAGGER: dagger} = process.env
+  ALPHA_BENCH_TRAVEL_RESTART: restartPhase, ALPHA_BENCH_DAGGER: dagger, ALPHA_BENCH_MICROPROFILER: microprofiler} = process.env
 const nativeRestart = meleeMode === '1' && !!restartPhase
 assert.ok(work)
 const root = process.cwd(), engine = path.join(root, '@openarcanum/agate/dist/authority.cjs')
@@ -29,6 +29,87 @@ const entrance = town + '/Sector/1315/1409/Scenery/static-' + hash(JSON.stringif
 const exit = temple + '/Sector/1/1/Scenery/27848CE5-A764-4660-B979-1A6C6FEC4CC9.json'
 const opponent = town + '/Sector/1315/1409/Npc/AB557CA0-158F-11D4-8F1D-00E02920220C.json'
 const errors: string[] = []
+let profileDirectory: string | undefined
+const profileFiles: {name: string; html: string; trace: string; events: number; collectionP95Ms?: number; collectionSamples: number; exportLongTasks: number}[] = []
+if (microprofiler === '1') {
+  const showOpenDialog = dialog.showOpenDialog
+  dialog.showOpenDialog = ((...args: Parameters<typeof showOpenDialog>) => {
+    const options = args.at(-1) as {title?: string}
+    if (options.title === 'Save MicroProfiler capture' && profileDirectory) return Promise.resolve({canceled: false, filePaths: [profileDirectory]})
+    return Reflect.apply(showOpenDialog, dialog, args)
+  }) as typeof showOpenDialog
+}
+
+async function waitForProfiler(contents: WebContents, expression: string) {
+  for (const deadline = Date.now() + 25_000; Date.now() < deadline; await delay(100)) {
+    if (await contents.executeJavaScript(expression)) return
+  }
+  throw Error('MicroProfiler did not reach the expected state')
+}
+
+async function openProfiler(contents: WebContents) {
+  if (microprofiler !== '1') return
+  await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown',{code:'F6',ctrlKey:true}));`)
+  await waitForProfiler(contents, `!!document.querySelector('[data-microprofiler]:not([hidden])[data-profile-state="live"]')`)
+  await waitForProfiler(contents, `!document.querySelector('[data-profile-status]').textContent.includes('Incomplete: authority')`)
+  // Leave native game clicks unobscured while collecting the route.
+  await contents.executeJavaScript(`document.querySelector('[data-microprofiler]').style.pointerEvents='none'`)
+}
+
+async function saveProfiler(contents: WebContents, label: string, expectedEvent?: string) {
+  if (microprofiler !== '1') return
+  const name = (restartPhase ?? 'desktop') + '-' + label
+  profileDirectory = path.join(work!, 'profile-' + name)
+  mkdirSync(profileDirectory)
+  await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyP',ctrlKey:true}));`)
+  await waitForProfiler(contents, `!!document.querySelector('[data-microprofiler][data-profile-state="frozen"]')`)
+  await contents.executeJavaScript(`(() => {
+    const select=document.querySelector('[data-profile-filter="view"]');
+    select.value='timers'; select.dispatchEvent(new Event('change',{bubbles:true}));
+    if (!document.querySelector('[data-profile-list] li')) throw Error('Timer view is empty');
+    select.value='timeline'; select.dispatchEvent(new Event('change',{bubbles:true}));
+    document.querySelector('[data-profile-action="zoom-in"]').click();
+    document.querySelector('[data-profile-action="reset"]').click();
+    window.__profileExportTasks=[];
+    window.__profileExportObserver=new PerformanceObserver(list=>window.__profileExportTasks.push(...list.getEntries().map(row=>row.duration)));
+    window.__profileExportObserver.observe({type:'longtask'});
+    document.querySelector('[data-profile-action="export"]').click();
+  })()`)
+  await waitForProfiler(contents, `document.querySelector('[data-profile-status]').textContent.includes('Saved HTML and Trace JSON')`)
+  const exportLongTasks = await contents.executeJavaScript(`window.__profileExportObserver.disconnect(); window.__profileExportTasks.filter(ms=>ms >= 50).length`) as number
+  const [folder] = readdirSync(profileDirectory)
+  assert.ok(folder)
+  const html = path.join(profileDirectory, folder, 'capture.html'), trace = path.join(profileDirectory, folder, 'capture.trace.json')
+  assert.match(readFileSync(html, 'utf8'), /OpenArcanum MicroProfiler/)
+  const document = JSON.parse(readFileSync(trace, 'utf8')) as import('@openarcanum/agate/microprofiler').ChromeTraceDocument
+  const context = document.otherData.contexts as {id: string}[]
+  assert.deepEqual(context.map(row => row.id).sort(), ['authority', 'host', 'renderer'])
+  assert.deepEqual(document.otherData.incompleteContexts, [])
+  if (expectedEvent) assert.ok(document.traceEvents.some(event => event.name === expectedEvent), 'Missing MicroProfiler event ' + expectedEvent)
+  const collection = document.traceEvents.flatMap(event => event.name === 'Refresh work' && typeof event.args?.value === 'number' ? [event.args.value] : []).sort((a,b) => a-b)
+  profileFiles.push({name, html: path.relative(work!, html), trace: path.relative(work!, trace), events: document.traceEvents.length,
+    collectionP95Ms: collection[Math.ceil(collection.length * .95) - 1], collectionSamples: collection.length, exportLongTasks})
+  profileDirectory = undefined
+  await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown',{code:'Escape'}));`)
+  await waitForProfiler(contents, `document.querySelector('[data-microprofiler]').hidden`)
+}
+
+async function verifyOfflineProfile() {
+  const capture = profileFiles.at(-1)
+  if (!capture) return
+  const viewer = new BrowserWindow({show: false, webPreferences: {partition: 'microprofiler-offline-verification'}})
+  let networkRequests = 0
+  viewer.webContents.session.webRequest.onBeforeRequest({urls: ['http://*/*', 'https://*/*']}, (_details, callback) => {
+    networkRequests++
+    callback({cancel: true})
+  })
+  try {
+    await viewer.loadFile(path.join(work!, capture.html))
+    assert.ok(await viewer.webContents.executeJavaScript(
+      `document.title.includes('OpenArcanum MicroProfiler') && !!document.querySelector('#timers tr')`))
+    assert.equal(networkRequests, 0)
+  } finally { viewer.destroy() }
+}
 
 interface State {
   click: {x: number; y: number} | null
@@ -276,6 +357,8 @@ async function prepareCampaign(contents: WebContents, item: string, origin: Stat
     return row.commandReady && (node ? row.dialogue?.status === 'ready' && row.dialogue.nodeId === node : row.dialogue?.status === 'closed')
   }, node === '1' ? 600_000 : 45_000)
   const opening = await dialogue('1')
+  await saveProfiler(contents, 'walk', 'PC Walk draft')
+  await openProfiler(contents)
   assert.equal(opening.dialogue?.speaker, 'William Radcliffe')
   assert.deepEqual(opening.dialogue?.options, ['2', '3', '4'])
   assert.ok(equipped(opening, item))
@@ -362,6 +445,14 @@ app.once('browser-window-created', (_event, window) => {
       const manifest = readFileSync(path.join(process.env.OPENARCANUM_DATA_PATH!, 'alpha-world-manifest.json'))
       if (meleeMode === '1') assert.deepEqual(origin.location, JSON.parse(manifest.toString()).melee.spawn)
       const measuredFight = meleeMode === '1' && restartPhase !== 'load'
+      await openProfiler(contents)
+      if (microprofiler === '1' && restartPhase !== 'load') {
+        await contents.executeJavaScript(`document.querySelector('[data-profile-action="timed"][data-seconds="2"]').click()`)
+        await waitForProfiler(contents, `document.querySelector('[data-profile-status]').textContent.includes('Recording 2 seconds')`)
+        await waitForProfiler(contents, `!!document.querySelector('[data-microprofiler][data-profile-state="frozen"]')`)
+        await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyP',ctrlKey:true}));`)
+        await waitForProfiler(contents, `!!document.querySelector('[data-microprofiler][data-profile-state="live"]')`)
+      }
       const campaign = dagger && measuredFight ? await (async () => {
         await contents.executeJavaScript(startFrames)
         await request('start')
@@ -374,6 +465,8 @@ app.once('browser-window-created', (_event, window) => {
           attackButton: !!document.querySelector('[data-action="attack-target"]:enabled')};
       })()`)
       if (nativeRestart && measuredFight) {
+        await saveProfiler(contents, 'melee', 'Melee and recovery')
+        await openProfiler(contents)
         await clickButton(contents, 'toggle-combat-mode')
         await waitForCombat(contents, row => row.phase === 'idle' && !row.canAttack)
       }
@@ -446,6 +539,8 @@ app.once('browser-window-created', (_event, window) => {
           assert.deepEqual(resumed.location, [83, 98])
           assert.deepEqual(resumed.sound, [0, 0])
           assert.ok(resumed.targets.includes(exit))
+          await saveProfiler(contents, 'checkpoint', 'Install checkpoint')
+          await openProfiler(contents)
         }
         if (!measuredFight) {
           await contents.executeJavaScript(startFrames)
@@ -456,6 +551,8 @@ app.once('browser-window-created', (_event, window) => {
           assert.deepEqual(inside.location, [83, 98])
           assert.deepEqual(inside.sound, [0, 0])
           routes.push(inside)
+          await saveProfiler(contents, 'travel', 'Prepare map transition')
+          await openProfiler(contents)
         }
         const saved = restartPhase === 'save' ? await checkpoint('save', temple) : undefined
         if (saved) assert.deepEqual(saved.location, inside.location)
@@ -482,9 +579,11 @@ app.once('browser-window-created', (_event, window) => {
         return {...capture, lastFrame: client.scene.frameCount};
       })()`)
       const {profile: cpu, ...samples} = await request('stop')
+      if (restartPhase === 'load' && microprofiler === '1') await verifyOfflineProfile()
       writeFileSync(path.join(work, 'samples.json'), JSON.stringify({
         worldSha256: hash(manifest), electron: process.versions.electron, origin, routes, melee, renderer, authority: samples, errors,
         ...(restart ? {restart} : {}), ...(campaign ? {campaign} : {}),
+        ...(microprofiler === '1' ? {microprofiler: profileFiles} : {}),
       }) + '\n')
       if (cpu) writeFileSync(path.join(work, 'authority.cpuprofile'), JSON.stringify(cpu))
       assert.equal(errors.length, 0, 'Renderer logged errors')

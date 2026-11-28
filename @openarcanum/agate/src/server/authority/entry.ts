@@ -4,11 +4,42 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { createAuthorityServer, DEFAULT_MAP, PROTOCOL_VERSION } from './AuthorityServer'
+import { authorityProfile, PROFILE_IPC_VERSION, profileNowUs, readProfileRequest } from '../../shared/profiler/runtime'
+import { mergeProfileCapture } from '../../shared/profiler/capture'
+import { writeProfilePair } from '../../shared/profiler/write-report'
 
 let server: AuthorityServer | undefined
 let starting = false
 let shuttingDown = false
 let pendingStop = false
+let startCapture: ReturnType<typeof setTimeout> | undefined
+let endCapture: ReturnType<typeof setTimeout> | undefined
+let finishCapture: ((reason: 'timed' | 'shutdown') => Promise<void>) | undefined
+
+interface HeadlessCapture { directory: string; delayMs: number; durationMs: number }
+function scheduleHeadlessCapture(options: HeadlessCapture) {
+  const session = crypto.randomUUID()
+  const version = PROFILE_IPC_VERSION
+  startCapture = setTimeout(() => {
+    const startUs = profileNowUs()
+    authorityProfile.request({version, session, requestId: 1, action: 'start'})
+    let saved: Promise<void> | undefined
+    finishCapture = reason => saved ??= (async () => {
+      const reply = authorityProfile.request({version, session, requestId: 2, action: 'pause'})
+      const capture = mergeProfileCapture(session, startUs, true, reply.snapshot ? [reply.snapshot] : [], ['authority'], reason)
+      authorityProfile.request({version, session, requestId: 3, action: 'stop'})
+      await writeProfilePair(options.directory, capture)
+    })()
+    endCapture = setTimeout(() => { void finishCapture?.('timed').catch(reportCaptureError) }, options.durationMs)
+    endCapture.unref()
+  }, options.delayMs)
+  startCapture.unref()
+}
+
+function reportCaptureError(error: unknown) {
+  console.error('Authority profiler export failed:', errorMessage(error))
+  process.exitCode = 1
+}
 
 function authorityOptions(value: unknown): AuthorityOptions {
   if (!record(value) || typeof value.dataPath !== 'string') throw new Error('A converted dataPath is required')
@@ -26,14 +57,20 @@ async function stop() {
   pendingStop = true
   if (starting || shuttingDown) return
   shuttingDown = true
-  try { await server?.stop() }
+  try {
+    clearTimeout(startCapture)
+    clearTimeout(endCapture)
+    const dump = finishCapture?.('shutdown').catch(reportCaptureError)
+    await server?.stop()
+    await dump
+  }
   finally {
     if (process.connected) process.disconnect()
-    process.exitCode = 0
+    process.exitCode ??= 0
   }
 }
 
-async function start(input: unknown, child = false) {
+async function start(input: unknown, child = false, capture?: HeadlessCapture) {
   if (starting || server || pendingStop) return
   starting = true
   try {
@@ -42,6 +79,7 @@ async function start(input: unknown, child = false) {
     const ready = await server.start()
     starting = false
     if (pendingStop) { await stop(); return }
+    if (capture) scheduleHeadlessCapture(capture)
     if (child) process.send?.({ type: 'ready', protocolVersion: PROTOCOL_VERSION,
       version: PROTOCOL_VERSION, url: ready.url, port: ready.port, mapId: ready.mapId })
     else {
@@ -69,6 +107,13 @@ if (process.send) {
   process.on('message', message => {
     if (record(message) && message.type === 'start') start(message.config, true)
     else if (record(message) && message.type === 'stop') stop()
+    else if (record(message) && message.type === 'microprofiler-request' && server && !starting && !shuttingDown) {
+      const request = readProfileRequest(message.request)
+      if (request && process.connected) {
+        const reply = authorityProfile.request(request)
+        process.send?.({type: 'microprofiler-reply', reply}, () => {})
+      }
+    }
   })
   process.once('disconnect', stop)
 } else main()
@@ -83,13 +128,19 @@ async function main() {
       'source-pc-walk': {type: 'boolean'},
       'source-native-combat': {type:'string'},
       'source-native-ai': {type:'boolean'},
+      'profile-output': {type:'string'}, 'profile-delay': {type:'string'}, 'profile-duration': {type:'string'},
     } })
     if (values.help) {
-      console.info('Usage: node authority.cjs --data-path PATH [--map-id NAME] [--port 0] [--session-file PRIVATE_PATH] [--checkpoint-path PATH] [--config JSON_PATH] [--source-pc-walk] [--source-native-combat SOURCE_ACTOR_ID] [--source-native-ai]')
+      console.info('Usage: node authority.cjs --data-path PATH [--map-id NAME] [--port 0] [--session-file PRIVATE_PATH] [--checkpoint-path PATH] [--config JSON_PATH] [--source-pc-walk] [--source-native-combat SOURCE_ACTOR_ID] [--source-native-ai] [--profile-output DIRECTORY [--profile-delay SECONDS] [--profile-duration SECONDS]]')
     } else {
       const input: unknown = values.config ? JSON.parse(await fs.readFile(values.config, 'utf8')) : {}
       if (!record(input)) throw new Error('Authority config must be an object')
       const config = input
+      const directory = values['profile-output'], delay = values['profile-delay'], duration = values['profile-duration']
+      const delayMs = Number(delay ?? '0') * 1000, durationMs = Number(duration ?? '10') * 1000
+      if (directory !== undefined && !directory.trim() || directory === undefined && (delay !== undefined || duration !== undefined) ||
+          delay === '' || duration === '' || !Number.isFinite(delayMs) || delayMs < 0 || delayMs > 3_600_000 ||
+          !Number.isFinite(durationMs) || durationMs <= 0 || durationMs > 30_000) throw Error('Invalid timed profiler options')
       await start({ ...config, dataPath: values['data-path'] || config.dataPath,
         ...(values['source-pc-walk'] ? {pcMotion: {profile: 'selected-source-pc16086-private-walk-v1'}} : {}),
         ...(values['source-native-combat']?{nativeCombat:{profile:'declared-source-native-combat-v1',actorId:values['source-native-combat']}}:{}),
@@ -97,7 +148,8 @@ async function main() {
         mapId: values['map-id'] || config.mapId || DEFAULT_MAP,
         port: values.port === undefined ? (config.port || 0) : Number(values.port),
         sessionFile: values['session-file'] || config.sessionFile,
-        checkpointPath: values['checkpoint-path'] || config.checkpointPath })
+        checkpointPath: values['checkpoint-path'] || config.checkpointPath }, false,
+        directory ? {directory, delayMs, durationMs} : undefined)
     }
   } catch (error) {
     console.error(`Authority arguments failed: ${errorMessage(error)}`)

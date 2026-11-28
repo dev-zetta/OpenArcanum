@@ -1,3 +1,4 @@
+import {authorityProfile} from '../../shared/profiler/runtime'
 import type AuthorityOriginalNpcAgenda from './AuthorityOriginalNpcAgenda'
 import type {AuthorityOriginalNpcAgendaExpected} from './AuthorityOriginalNpcAgenda'
 import type {AuthorityOriginalNpcScriptMovementRoot} from './AuthorityOriginalNpcScriptMovement'
@@ -620,7 +621,10 @@ export default class AuthorityScripts {
   }
   tick(elapsedMs: number, player: AuthorityEntity, advanceWorld?: (draft: ScriptTransactionDraft) => void,
     beforeScheduled?: (draft: ScriptTransactionDraft) => void): boolean {
+    const profileSpan = authorityProfile.begin('scripts', 'Script clock draft')
+    try {
     return this.#tickClock(elapsedMs,player,advanceWorld,beforeScheduled)
+    } finally { authorityProfile.end(profileSpan) }
   }
   passGameTime(gameMilliseconds:number,player:AuthorityEntity,advanceWorld?:(draft:ScriptTransactionDraft)=>void,
     beforeScheduled?:(draft:ScriptTransactionDraft)=>void):boolean {

@@ -1,4 +1,5 @@
 import type { Application, Container, WebGLRenderer } from 'pixi.js'
+import {rendererProfile} from '../shared/profiler/runtime'
 import type { AssetDescriptor, AssetTarget } from '../shared/assets/AssetLoader'
 import type Projector from './isometric/Projector'
 import type { Point2Like } from './isometric/GeometryTypes'
@@ -340,7 +341,10 @@ export default class Scene {
       const elapsed = timestamp - this.stats.lastFrameTime
 
       if (elapsed >= timePerFrame) {
+        const frame = rendererProfile.startFrame()
+        const span = rendererProfile.begin('renderer', 'Scene update')
         try {
+          if (frame !== undefined) rendererProfile.counter('renderer', 'Frame interval', timestamp - this.stats.lastUpdateTime!, 'ms')
           this.update(timestamp, timestamp - this.stats.lastUpdateTime!)
           this.stats.lastUpdateTime = timestamp
           this.frameCount++
@@ -349,6 +353,9 @@ export default class Scene {
           this.stop()
           this.client.onRuntimeError(error)
           return
+        } finally {
+          rendererProfile.end(span)
+          rendererProfile.endFrame(frame)
         }
         this.stats.lastFrameTime = timestamp -( elapsed % timePerFrame)
       }

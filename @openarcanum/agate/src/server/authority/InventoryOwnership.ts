@@ -1,3 +1,4 @@
+import {authorityProfile} from '../../shared/profiler/runtime'
 import type {RawEntityDocument} from '../../shared/entity/EntityData'
 import type AuthorityAmmo from './AuthorityAmmo'
 import type {AuthorityAmmoRestoreWeightContext} from './AuthorityAmmo'
@@ -4373,6 +4374,8 @@ export default class InventoryOwnership {
     return this.#validateCurrentAndInventory(includeActor).inventory
   }
   #validateCurrentAndInventory(includeActor: boolean):{inventory:Outcome<ActorInventory>|undefined;census:OwnershipValidationCensus} {
+    const profileSpan = authorityProfile.begin('ownership', 'Ownership validation')
+    try {
     if (this.invalidBaseline) throw new Error('Ownership content is inconsistent')
     const census = ownershipValidationCensus(this.map, this.quarantinedItems.length > 0), unlisted = new Set<AuthorityEntity>()
     for (const profile of this.quarantinedItems) {
@@ -4545,6 +4548,7 @@ export default class InventoryOwnership {
     for (const profile of this.quarantinedItems) this.quarantineCensusReviews.get(profile)!(census, false)
     census.assertCurrent()
     return {inventory:projected,census}
+    } finally { authorityProfile.end(profileSpan) }
   }
 
   checkpointStates() {
