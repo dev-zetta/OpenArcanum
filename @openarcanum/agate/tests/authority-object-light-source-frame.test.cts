@@ -72,9 +72,12 @@ const native=(direction:number,frame:number,gait=1)=>(0x28000000|(gait<<6)|(dire
 function commit(tx:any){tx.commit();tx.flushEffects();assert.equal(tx.publicationErrors.length,0,'common publication remains healthy')}
 async function fixture(t:import('node:test').TestContext,completePopulationReviews=false,ownedRegistry=false){
  let owner:any=null
+ let observeOffset:((actor:any)=>void)|undefined
  // Keep the east corner free for the genuine first diagonal crossing (v9).
  // This position enters the source record before capture; no runtime teleport.
- const f=await createOriginalPcMotionContentWorld(t,api,{pcCurrentAid:true,motionOccupancy:true,motionNpcLocation:[origin[0]+2,origin[1]],completePopulationReviews,ownedRegistry,sourceOffset:actor=>owner?api.PcMotion.prototype.sourceOffset.call(owner,actor):null}),content=await f.load()
+ const f=await createOriginalPcMotionContentWorld(t,api,{pcCurrentAid:true,motionOccupancy:true,motionNpcLocation:[origin[0]+2,origin[1]],completePopulationReviews,ownedRegistry,sourceOffset:actor=>{
+   observeOffset?.(actor);return owner?api.PcMotion.prototype.sourceOffset.call(owner,actor):null
+ }}),content=await f.load()
  t.after(()=>content.dispose());f.capture.finish(f.map.id)
  const motion=new api.PcMotion({manager:f.manager,maps:f.maps,map:f.map,player:f.player,scripts:f.scripts,resources:f.resources,references:f.references,currentAid:f.aid,inputs:f.inputs,content})
  owner=motion;t.after(()=>{owner=null;motion.dispose()})
@@ -108,7 +111,8 @@ async function fixture(t:import('node:test').TestContext,completePopulationRevie
   frame(elapsed=58){let result:any;commit(f.engine.prepareAdvance(elapsed,(draft:any)=>{result=motion.stageFrame(draft)}));return result},
   finish(){commit(f.prepare((draft:any)=>{assert.equal(motion.stageFinishSegment(draft),true)}))},
   continue(target:number[]){commit(f.prepare((draft:any)=>{assert.equal(motion.stageContinueSegment(target,draft),true)}))},
-  prefix(value:any){prefix=value},commuting(value=true){commuting=value},fault(value=true){lateFault=value},join(value:boolean){join=value},legacy(value:boolean){legacy=value},beforeLight(value?:()=>void){beforeLight=value},beforePhysical(value?:()=>void){beforePhysical=value},lastDraft:()=>lastDraft,lastLight:()=>lastLight}
+  prefix(value:any){prefix=value},commuting(value=true){commuting=value},fault(value=true){lateFault=value},join(value:boolean){join=value},legacy(value:boolean){legacy=value},beforeLight(value?:()=>void){beforeLight=value},beforePhysical(value?:()=>void){beforePhysical=value},
+  observeOffset(value?:(actor:any)=>void){observeOffset=value},lastDraft:()=>lastDraft,lastLight:()=>lastLight}
 }
 function projection(f:any){return{lights:JSON.stringify(f.lights.snapshot()),refs:JSON.stringify(f.references.snapshot()),point:point(f),offset:[...f.motion.sourceOffset(f.player)],render:f.lights.renderState.read(f.player)}}
 function view(f:any){const state=f.motion.snapshot(),handle=f.references.handleFor(f.player),ground=f.order.read(handle);return{...projection(f),aid:aid(f),clock:f.engine.clockMs,motion:state,ground:{pose:ground.pose,offset:ground.facts.screenOffset}}}
@@ -140,6 +144,48 @@ test('fixed-roster source offset and overlay-removal order matches the complete 
  f.legacy(true);const old=f.engine.prepareAdvance(0,action);old.commit();assert.deepEqual(projection(f),fast,'same exact ordered native operations and source prefix')
  old.rollback();assert.deepEqual(projection(f),baseline);f.legacy(false);commit(f.engine.prepareAdvance(0,action))
  assert.deepEqual(projection(f),fast);assert.equal(f.lights.diagnostics().pendingParticipants,0)
+})
+
+test('source frames refresh independently written words and reject a write during reused image preparation',async t=>{
+ const f=await fixture(t,true,true),render=f.lights.renderState
+ f.begin([origin[0]+1,origin[1]+1])
+ const prepare=f.lights.prepareSourceFrame
+ let preparing=false,wrote=false
+ f.lights.prepareSourceFrame=function(...args:any[]){
+   preparing=true
+   try{return Reflect.apply(prepare,this,args)}finally{preparing=false}
+ }
+ let mapReads=0
+ const getMap=f.maps.get
+ f.maps.get=function(id:string){if(preparing)mapReads++;return getMap.call(this,id)}
+ const countPreparationReads=()=>{
+   mapReads=0
+   const tx=f.engine.prepareAdvance(0,(draft:any)=>{assert.equal(f.motion.stageFrame(draft).status,'advanced')})
+   tx.rollback()
+   return mapReads
+ }
+ try{
+   const cached=countPreparationReads(), word=render.read(f.npc)
+   render.write(f.npc,(word^1)>>>0);render.write(f.npc,word)
+   const refreshed=countPreparationReads()
+   assert.ok(cached<refreshed,`unchanged image avoids live map reads (${cached} vs ${refreshed})`)
+ }finally{delete f.maps.get}
+ render.write(f.npc,0x123)
+ assert.equal(f.frame(0).status,'advanced')
+ assert.equal(render.read(f.npc),0x123)
+
+ f.observeOffset(actor=>{
+   if(preparing&&actor===f.npc&&!wrote){wrote=true;render.write(f.npc,0x456)}
+ })
+ const before=f.motion.snapshot()
+ try{assert.throws(()=>f.frame(),/canonical render words changed while preparing source frame/)}
+ finally{f.observeOffset();delete f.lights.prepareSourceFrame}
+ assert.equal(wrote,true)
+ assert.equal(render.read(f.npc),0x456)
+ assert.deepEqual(f.motion.snapshot(),before)
+ assert.equal(f.lights.diagnostics().pendingParticipants,0)
+ assert.equal(f.frame().status,'advanced')
+ assert.equal(render.read(f.npc),0x456)
 })
 
 test('fixed-roster source crossing and late failure rewind physical buckets ground word clock render and deadline before retry',async t=>{

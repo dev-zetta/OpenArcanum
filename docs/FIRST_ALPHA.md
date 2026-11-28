@@ -1642,6 +1642,38 @@ for store in registry txref; do
 done
 ```
 
+### Reuse the committed render words during Walk
+
+Light uses the words from its last committed source frame if the canonical
+render revision still matches the exact receipt that installed them. This
+removes a full pass of render-word reads during preparation. An independent
+render write invalidates the snapshot. A write during preparation rejects the
+stale candidate before installation. The existing live allocation, position,
+prefix, and publication reviews still run.
+
+A regression counts fewer map reads when preparing the same frame with a
+current snapshot. It checks that an independent NPC word write survives the
+next step, then writes again while Light reads source offsets. The frame
+rejects the stale image, leaves the newer canonical word intact, and can be
+retried. Fourteen focused tests, the engine and tooling type checks, and the
+engine build passed.
+
+| Unprofiled full route | Overall tick p95 | Native Walk p95 |
+| --- | ---: | ---: |
+| Prior direct-record control | 3,649 ms (308 ticks) | 3,784 ms (193 ticks) |
+| Reuse committed render words | 3,738 ms (313 ticks) | 3,866 ms (193 ticks) |
+
+The changed build completed dagger equipment, dialogue, the seeded strike,
+temple travel, and fresh-process reload with zero renderer errors. It used
+the same world manifest, desktop and renderer builds, Electron 44.7.0,
+512 MiB old-space, 8 MiB semi-space, and 8 GiB per-process data limits.
+The Walk result was 2.2% above the prior control and within the two earlier
+direct-record measurements. The reduced work is observable in the regression.
+The available full-route samples show no live p95 gain, and the 50 ms gate
+remains open. [Reproduction command](ALPHA_SOURCE_IMPORT.md#run-the-dialogue-dagger-and-temple-route)
+
+The receipt is at `local-data/test-results/2026-11-28-alpha-walk-render-image/live.json`.
+
 ### Remaining release gates
 
 The current Electron renderer still runs with Node integration enabled and

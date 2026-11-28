@@ -210,6 +210,13 @@ export default class AuthorityRenderState {
    * Null means no admitted color, never an inferred black/default value. */
   /** Metadata only. Grants no allocation, value or prepared-write authority. */
   readRevision():number {this.#live();return this.#epoch}
+  /** The exact revision installed by this receipt, while it is still current. */
+  static appliedRevision(owner: AuthorityRenderState, prepared: PreparedAuthorityRenderState): number | undefined {
+    const proof = preparedProofs.get(prepared)
+    const candidate = proof?.owner.deref() === owner ? owner.#pending.get(proof.token) : undefined
+    if (candidate?.applied && candidate.after === owner.#entries && candidate.appliedEpoch === owner.#epoch)
+      return candidate.appliedEpoch
+  }
   hasAdmittedObjectColors():boolean {this.#live();return this.#colorCount>0}
   readColor(actor:AuthorityEntity):number|null {return this.#entry(actor).color}
   /** A completed native substage commits immediately. It is not undone merely

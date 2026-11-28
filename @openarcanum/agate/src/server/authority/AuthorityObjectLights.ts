@@ -36,6 +36,9 @@ import AuthorityScripts, {readAuthorityScriptsBindingMap} from './AuthorityScrip
 import AuthorityResources, {readAuthorityResourceActor} from './AuthorityResources'
 import {getFixedAllocationStructure, assertFixedAllocationStructureIdentity, type AuthorityFixedAllocationStructure} from './AuthorityFixedAllocationStructure'
 
+const prepareRenderChanges = AuthorityRenderState.prototype.prepareChanges
+const readAppliedRenderRevision = AuthorityRenderState.appliedRevision
+
 declare const pendingProjectilePresentation:unique symbol
 export interface AuthorityPendingProjectilePresentation {readonly [pendingProjectilePresentation]:true}
 interface PendingProjectilePresentation {
@@ -249,6 +252,7 @@ interface SourceFrame {
   readonly bindings: WeakRef<Map<string, OwnerBinding>>
   readonly review: AuthorityRuntimeReferencePopulationReview
   readonly overlay: OverlayDraft
+  readonly cachedRenderRevision?: number
   transitioning: boolean
   readonly commuting?:NativeMaskPrefix
   readonly projectile?:NativeProjectilePrefix
@@ -262,6 +266,7 @@ interface LightCandidate {
   readonly oldPoses: readonly {actor: AuthorityEntity; map: AuthorityEntity['map']; location: AuthorityEntity['base']['location'];
     offset: AuthorityEntity['base']['offset']; point: Point; displacement: Point; current: boolean}[]
   readonly canonical: AuthorityRenderState; readonly render: PreparedAuthorityRenderState; readonly outerRender: boolean
+  readonly installedAllRenderWords: boolean
   readonly writes: readonly AuthorityRenderWrite[]; readonly resetTimestamp: boolean
   readonly sourceFrame?: SourceFrame
   applied: boolean; appliedEpoch: number; renderStarted: boolean
@@ -440,6 +445,7 @@ export default class AuthorityObjectLights {
   #sourceOffset?: (actor: AuthorityEntity) => Point | null
   #bindings = new Map<string, OwnerBinding>()
   #checkpointMemo=new WeakMap<AuthorityObjectLightSnapshot,AuthorityObjectLightCheckpoint>()
+  #renderImage = new WeakMap<AuthorityObjectLightSnapshot, number>()
   #world: AuthorityObjectLightSnapshot
   #lastTimestamp: number | null = null
   #disposed = false
@@ -807,10 +813,13 @@ export default class AuthorityObjectLights {
     })
     writes.push(...additionalWords)
     let render: PreparedAuthorityRenderState
+    let installedAllRenderWords = false
     if (sourceFrame && !outerRender) {
       // Source frames write the installed roster. Canonical render preparation
       // already checks each write's live binding and rejects a missing owner.
-      render = canonical.prepareChanges({writes})
+      const prepare = canonical.prepareChanges
+      render = Reflect.apply(prepare, canonical, [{writes}])
+      installedAllRenderWords = prepare === prepareRenderChanges && additionalWords.length === 0
     } else {
       const ownerMaps = new Map(after.owners.map(row => [row.sourcePath, row.mapId]))
       const newBindings = [...bindings.values()].filter(binding => !canonical.has(binding.actor)).map(binding =>
@@ -825,10 +834,12 @@ export default class AuthorityObjectLights {
       // Offset delegates and canonical render preparation may run callbacks.
       // Capture them before the source frame's fresh reservation review.
       const sourceOldPoses = sourceFrame ? captureOldPoses() : undefined
+      if (sourceFrame?.cachedRenderRevision !== undefined) check(selectedRenderRevision.call(canonical) === sourceFrame.cachedRenderRevision,
+        'canonical render words changed while preparing source frame')
       if (sourceFrame) {this.#sourceFramePopulation(sourceFrame); check(this.#world === before && this.#epoch === sourceFrame.overlay.epoch && sourceFrame.overlay.phase === 'sealed', 'source frame changed before canonical reservation')}
       this.#pending.set(token, {before, after, beforeBindings: this.#bindings, bindings, baselineEpoch: this.#epoch, last: this.#lastTimestamp, registration,
         finalPoses, oldPoses: sourceOldPoses ?? captureOldPoses(),
-        canonical, render, outerRender: outerRender !== undefined, writes, resetTimestamp, sourceFrame, applied: false, appliedEpoch: -1, renderStarted: false})
+        canonical, render, outerRender: outerRender !== undefined, installedAllRenderWords, writes, resetTimestamp, sourceFrame, applied: false, appliedEpoch: -1, renderStarted: false})
       if (sourceFrame) sourceFrame.overlay.frame = token
       return AuthorityObjectLights.#prepared(new WeakRef(this), token, after !== before, sourceFrame !== undefined)
     } catch (error) {if (!outerRender) render.discard(); throw error}
@@ -902,6 +913,10 @@ export default class AuthorityObjectLights {
       if (c.outerRender) {reviewRender(); check(c.writes.every(row => c.canonical.read(row.actor) === row.word), 'canonical render restore must install before lights')}
       else {c.render.preflight(); c.renderStarted = true; c.render.apply()}
       this.#bindings = c.bindings; this.#world = c.after; this.#epoch++; c.applied = true; c.appliedEpoch = this.#epoch
+      if (c.installedAllRenderWords) {
+        const revision = readAppliedRenderRevision(c.canonical, c.render)
+        if (revision !== undefined) this.#renderImage.set(c.after, revision)
+      }
       if (c.resetTimestamp) this.#lastTimestamp = null
       this.#expire(token); return
     }
@@ -1965,9 +1980,15 @@ export default class AuthorityObjectLights {
       check(!this.#ownedEmptyResources && before.version === 2 && raw.references instanceof AuthorityRuntimeReferences &&
         raw.registry === this.#manager.entities, 'source frame requires the published reference population and actual registry')
       const references = raw.references, revision = this.#populationRevision!, bindings = this.#bindings
+      const canonical = this.#renderState, cachedRenderRevision = this.#renderImage.get(before)
+      const reuseRenderImage = cachedRenderRevision !== undefined && canonical.read === selectedRenderRead &&
+        selectedRenderRevision.call(canonical) === cachedRenderRevision
       const frame: SourceFrame = {references: new WeakRef(references), registry: new WeakRef(raw.registry as ReadonlyMap<string, Entity>),
-        revision, bindings: new WeakRef(bindings), review: this.#sourceFrameReview(references, revision), overlay, transitioning: false,...(commuting?{commuting}:{}),...(projectile?{projectile}:{}),...(ordered?{ordered}:{})}
-      const value = draft(this.#view()),
+        revision, bindings: new WeakRef(bindings), review: this.#sourceFrameReview(references, revision), overlay, transitioning: false,
+        ...(reuseRenderImage ? {cachedRenderRevision} : {}),...(commuting?{commuting}:{}),...(projectile?{projectile}:{}),...(ordered?{ordered}:{})}
+      // This snapshot has all the canonical words from its exact render
+      // receipt. Candidate preparation still validates every live binding.
+      const value = draft(reuseRenderImage ? before : this.#view()),
         finalPoses = new Map<AuthorityEntity, {actor: AuthorityEntity; mapId: string; location: Point; offset: Point}>([...this.#bindings.values()].map(binding => {
           const actor = binding.actor; return [actor,{actor,mapId:actor.map.id!,location:this.#actorPose(actor),offset:this.#actorOffset(actor)}]
         }))
@@ -2003,6 +2024,8 @@ export default class AuthorityObjectLights {
       consumePrefix(overlay.operations.length)
       const after = this.#finish(value), placements = [...finalPoses.values()]
       this.#assertNativeMaskPrefix(frame)
+      if (reuseRenderImage) check(selectedRenderRevision.call(canonical) === cachedRenderRevision,
+        'canonical render words changed while preparing source frame')
       check(this.#world === before && this.#epoch === epoch && overlay.phase === 'sealed' && this.#pendingOverlayDrafts.has(overlay), 'source frame changed during preparation')
       return this.#prepare(after,placements,bindings,undefined,undefined,[],false,frame,colors)
     } catch (error) {
