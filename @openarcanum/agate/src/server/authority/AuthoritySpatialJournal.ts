@@ -11,6 +11,7 @@ import {copyAuthoritySpatialMove, type AuthoritySpatialMove} from './AuthoritySp
 import {copyAuthorityItemSpatialOperation, type AuthorityItemSpatialOperation, type AuthorityItemSpatialPlan} from './AuthorityItemSpatialOperations'
 import type {OriginalGroundOrderObject} from './OriginalGroundObjectOrder'
 import type {PreparedPartyPlacement} from './AuthorityPartyPlacement'
+import type {AuthorityRosterVersion} from './AuthorityRosterVersion'
 
 export type AuthoritySpatialOperation = {readonly kind: 'move'; readonly movement: AuthoritySpatialMove} | AuthorityItemSpatialOperation
 export interface AuthoritySpatialCandidate {
@@ -123,6 +124,22 @@ export default class AuthoritySpatialJournal {
 
   prepareMoves(operations: readonly AuthoritySpatialMove[]): PreparedSourceGroundOrder {
     return this.prepare(operations.map(movement => ({kind: 'move', movement})))
+  }
+
+  prepareWalkOffset(input: AuthoritySpatialMove, roster: AuthorityRosterVersion): PreparedSourceGroundOrder {
+    const {manager, maps, references, order} = this.options
+    const {actor, from, to} = copyAuthoritySpatialMove(input)
+    roster.assertCurrent(manager)
+    check(actor === roster.registry.get('0') && from.map === to.map && equalPoint(from.location, to.location) &&
+      from.map.id && maps.get(from.map.id) === from.map, 'Walk offset requires the controlled actor on one canonical tile')
+    const handle = references.handleFor(actor)
+    check(handle, 'Walk offset requires a live handle')
+    const row = order.read(handle)
+    check(row.loaded && row.pose.mapId === from.map.id && equalPoint(row.pose.location, from.location) &&
+      equalPoint(row.facts.screenOffset, from.offset) && (row.facts.baseFlags & DESTROYED) === 0,
+      'Walk offset differs from current Ground placement')
+    return order.prepareLoadedWalkOffset({handle, tile: row.loaded,
+      facts: Object.freeze({...row.facts, screenOffset: to.offset})}, roster)
   }
 
   preparePlayerStep(movement: AuthoritySpatialMove, placement?: PreparedPartyPlacement): PreparedSourceGroundOrder {

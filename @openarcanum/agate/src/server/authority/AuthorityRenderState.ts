@@ -10,6 +10,7 @@ import Manager, {type EntityAllocationLease, type StagedEntityRegistration} from
 import type {AuthorityEntity, AuthorityMap} from './AuthorityTypes'
 import {sameAuthorityWorld} from './AuthorityWorldScope'
 import {getFixedAllocationStructure, assertFixedAllocationStructureIdentity, type AuthorityFixedAllocationStructure} from './AuthorityFixedAllocationStructure'
+import type {AuthorityRosterVersion} from './AuthorityRosterVersion'
 
 export interface AuthorityRenderBinding {
   readonly actor: AuthorityEntity
@@ -62,6 +63,7 @@ interface Candidate {
   readonly before: ReadonlyMap<string, Entry>; readonly after: ReadonlyMap<string, Entry>
   readonly actors: Map<Entity, Entry>
   readonly baselineEpoch: number; readonly registry: ReadonlyMap<string, Entity>; readonly registration?: StagedEntityRegistration
+  readonly walkOffset?: {readonly entry: Entry; readonly roster: AuthorityRosterVersion}
   preflighted: boolean; applied: boolean; appliedEpoch: number
 }
 const preparedProofs = new WeakMap<PreparedAuthorityRenderState, {readonly owner: WeakRef<AuthorityRenderState>; readonly token: object}>()
@@ -236,6 +238,18 @@ export default class AuthorityRenderState {
   prepareWrites(rows: readonly AuthorityRenderWrite[]): PreparedAuthorityRenderState {
     return this.prepareChanges({writes: rows})
   }
+  /** An existing controlled word changes without changing any binding or color. */
+  prepareWalkOffsetWord(actor: AuthorityEntity, word: number, roster: AuthorityRosterVersion): PreparedAuthorityRenderState {
+    const scope = this.#live(), epoch = this.#epoch, before = this.#entry(actor)
+    roster.assertCurrent(scope.manager)
+    check(this.#epoch === epoch && uint(word) && before.allocation.entity === roster.registry.get('0') &&
+      before.allocation.structure && before.allocation.lease && !before.allocation.pendingMap && this.#colorCount === 0,
+      'Walk offset requires a current controlled word without admitted colors')
+    const entry = {allocation: before.allocation, word, color: before.color}
+    const entries = new Map(this.#entries).set(entry.allocation.key, entry)
+    const actors = new Map(this.#actors).set(entry.allocation.entity, entry)
+    return this.#prepare(entries, roster.registry, undefined, actors, {entry, roster})
+  }
   /** One atomic canonical-word participant for light births plus existing-owner
    * writes. Unrelated bound native families remain installed. */
   prepareChanges(changes: {readonly bind?: readonly AuthorityRenderBinding[]; readonly writes?: readonly AuthorityRenderWrite[]},
@@ -311,9 +325,9 @@ export default class AuthorityRenderState {
     return this.#prepare(entries, registry, registration)
   }
   #prepare(after: ReadonlyMap<string, Entry>, registry: ReadonlyMap<string, Entity>, registration?: StagedEntityRegistration,
-    actors = new Map([...after.values()].map(entry => [entry.allocation.entity, entry]))): PreparedAuthorityRenderState {
+    actors = new Map([...after.values()].map(entry => [entry.allocation.entity, entry])), walkOffset?: Candidate['walkOffset']): PreparedAuthorityRenderState {
     const token = {}; this.#pending.set(token, {before: this.#entries, after, actors,
-      baselineEpoch: this.#epoch, registry, registration, preflighted: false, applied: false, appliedEpoch: -1})
+      baselineEpoch: this.#epoch, registry, registration, walkOffset, preflighted: false, applied: false, appliedEpoch: -1})
     return AuthorityRenderState.#prepared(new WeakRef(this), token)
   }
   static #prepared(owner: WeakRef<AuthorityRenderState>, token: object): PreparedAuthorityRenderState {
@@ -346,11 +360,14 @@ export default class AuthorityRenderState {
       return
     }
     const scope = this.#live(), candidate = this.#pending.get(token); check(candidate, 'expired prepared state')
+    const offset = candidate.walkOffset
+    const afterEntries = offset ? [offset.entry] : candidate.after.values()
     if (operation === 'preflight') {
       check(!candidate.applied && candidate.before === this.#entries && candidate.baselineEpoch === this.#epoch, 'prepared state was superseded')
       candidate.registration?.preflight()
-      for (const entry of candidate.before.values()) this.#review(entry.allocation, scope.manager.entities)
-      for (const entry of candidate.after.values()) this.#review(entry.allocation, candidate.registry, candidate.registration?.entities.includes(entry.allocation.entity))
+      if (!offset) for (const entry of candidate.before.values()) this.#review(entry.allocation, scope.manager.entities)
+      for (const entry of afterEntries) this.#review(entry.allocation, candidate.registry, candidate.registration?.entities.includes(entry.allocation.entity))
+      offset?.roster.assertCurrent(scope.manager)
       candidate.preflighted = true; return
     }
     if (operation === 'apply') {
@@ -359,23 +376,28 @@ export default class AuthorityRenderState {
       for(const row of this.#projectileRenders.values())if(candidate.registry.get(row.actor.id)===row.actor){
         row.member.assertCurrent();check(candidate.actors.get(row.actor)?.word===row.word,'common render candidate changed the pending projectile word')
       }
-      let colorCount = 0
-      for (const entry of candidate.after.values()) {
+      let colorCount = offset ? this.#colorCount : 0
+      for (const entry of afterEntries) {
         this.#review(entry.allocation, candidate.registry, candidate.registration?.entities.includes(entry.allocation.entity))
         entry.allocation.lease ??= scope.manager.captureEntityAllocation(entry.allocation.entity)
         entry.allocation.pendingMap = null
-        if (entry.color !== null) colorCount++
+        if (!offset && entry.color !== null) colorCount++
       }
+      offset?.roster.assertCurrent(scope.manager)
       check(scope.manager.entities === candidate.registry && this.#scope === scope && candidate.before === this.#entries &&
         candidate.baselineEpoch === this.#epoch && this.#pending.get(token) === candidate, 'prepared state was superseded during apply')
-      // Apply still reviews every owner. The detached candidate index already
+      // The detached candidate index already
       // holds these same entries, and the live pass supplies the color count.
       this.#entries = candidate.after; this.#actors = candidate.actors; this.#colorCount = colorCount
       this.#epoch++; candidate.applied = true; candidate.appliedEpoch = this.#epoch; this.#expire(token); return
     }
     if (!candidate.applied) {check(operation !== 'publish', 'publication requires applied state'); if (operation === 'rollback') {this.#pending.delete(token); this.#retired.add(token)}; return}
     check(candidate.after === this.#entries && candidate.appliedEpoch === this.#epoch && scope.manager.entities === candidate.registry, 'committed state was superseded')
-    for (const entry of candidate.after.values()) this.#review(entry.allocation, candidate.registry)
+    for (const entry of afterEntries) this.#review(entry.allocation, candidate.registry)
+    if (offset) {
+      offset.roster.assertCurrent(scope.manager)
+      check(candidate.after === this.#entries && candidate.appliedEpoch === this.#epoch, 'committed Walk word changed during review')
+    }
     if (operation === 'rollback') {this.#install(candidate.before); this.#epoch++; this.#pending.delete(token); this.#retired.add(token); this.#expire()}
     else if (operation === 'publish') {this.#pending.delete(token); this.#retired.add(token)}
   }

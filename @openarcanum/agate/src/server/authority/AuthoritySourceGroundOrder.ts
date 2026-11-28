@@ -26,6 +26,7 @@ import AuthorityRuntimeReferences, {reviewAuthorityRuntimeReferenceRoutePrefix,a
   type AuthorityRuntimeReferenceCandidate, type AuthorityRuntimeReferenceCandidateRow, type AuthorityRuntimeReferenceRow} from './AuthorityRuntimeReferences'
 import {reviewRetainedAuthorityGroundPopulation} from './AuthorityRuntimeReferences'
 import type {PreparedPartyPlacement} from './AuthorityPartyPlacement'
+import type {AuthorityRosterVersion} from './AuthorityRosterVersion'
 import {readAuthorityPartyPlacementGroundStep} from './AuthorityPartyPlacementPhysical'
 import {readOriginalSourceHistory, type OriginalSourceHistory, type OriginalSourceHistoryObject} from './OriginalSourceHistory'
 import {readAuthorityEditorSpatialOrder, type AuthorityEditorSpatialOrder} from './AuthorityEditorSpatialOrder'
@@ -292,6 +293,7 @@ interface State {
   revision: object
 }
 interface Candidate {
+  walkOffset?: {readonly roster: AuthorityRosterVersion; readonly referenceEpoch: number; readonly tileKey: string; preflighted: boolean}
   planningRewinds?:Set<GroundPlanningRewind>
   singleMove?: true
   playerStepPreflight?: boolean
@@ -1405,14 +1407,25 @@ export default class AuthoritySourceGroundOrder {
     return this.#prepareLoadedMove(input, true, placement)
   }
 
-  #prepareLoadedMove(input: LoadedMove, auditAtPreflight: boolean, placement?: PreparedPartyPlacement): PreparedSourceGroundOrder {
-    const scope = this.#live(), before = this.#state, epoch = this.#epoch, fields = data(input, ['handle', 'tile', 'facts']),
+  prepareLoadedWalkOffset(input: LoadedMove, roster: AuthorityRosterVersion): PreparedSourceGroundOrder {
+    return this.#prepareLoadedMove(input, false, undefined, roster)
+  }
+
+  #prepareLoadedMove(input: LoadedMove, auditAtPreflight: boolean, placement?: PreparedPartyPlacement,
+    roster?: AuthorityRosterVersion): PreparedSourceGroundOrder {
+    const scope = this.#live(), before = this.#state, epoch = this.#epoch, referenceEpoch = scope.references.allocationEpoch, fields = data(input, ['handle', 'tile', 'facts']),
       entry = this.#known(before, fields.handle), tile = this.#tile(fields.tile), facts = this.#detachedFacts(entry, fields.facts)
     check(entry.active && entry.actor && entry.loaded && sectorContains(sectorAt(entry.loaded), tile), 'single loaded move requires the same covered sector')
     this.#covered(tile)
+    if (roster) {
+      roster.assertCurrent(scope.manager)
+      check(entry.actor.deref() === roster.registry.get('0') && entry.pose && samePose(entry.pose, tile) && samePose(entry.loaded, tile),
+        'Walk offset requires the controlled owner in its existing tile')
+      this.#review(entry, true, undefined, true)
+    }
     const splice = new Map<string, OriginalGroundOrderObject | null>()
     for (const key of before.loaded.get(tkey(tile)) ?? []) if (key !== entry.key) splice.set(key, null)
-    if (auditAtPreflight) {
+    if (auditAtPreflight || roster) {
       for (const key of splice.keys()) {
         const occupant = before.entries.get(key)
         check(occupant, 'destination link lost its allocation')
@@ -1421,11 +1434,16 @@ export default class AuthoritySourceGroundOrder {
       }
     } else this.#validate(before, true, splice, true)
     const revision = scope.references.allocationRevision()
+    if (roster) {
+      roster.assertCurrent(scope.manager)
+      check(revision === before.revision && scope.references.allocationEpoch === referenceEpoch, 'Walk offset allocation table changed')
+    }
     check(scope === this.#live() && before === this.#state && epoch === this.#epoch && this.#referenceRevision(scope, before, revision),
       'loaded move audit was superseded')
     const token = {}, candidate = this.#openCandidate(token)
     try {
       candidate.singleMove = true
+      if (roster) candidate.walkOffset = {roster, referenceEpoch, tileKey: tkey(tile), preflighted: false}
       if (auditAtPreflight) candidate.playerStepPreflight = false
       if (placement && readOwnedRegistryProperty(scope.manager, 'entities')) {
         const physical = readAuthorityPartyPlacementGroundStep(placement), row = physical?.rows[0]
@@ -1733,9 +1751,49 @@ export default class AuthoritySourceGroundOrder {
     }
     return prepared
   }
+  #reviewWalkOffset(token: object, candidate: Candidate, state?: State): void {
+    const scope = this.#live(), {roster, referenceEpoch, tileKey} = candidate.walkOffset!
+    const applied = candidate.status === 'applied'
+    const assertVersion = () => {
+      check(scope.references.allocationRevision() === candidate.before.revision && scope.references.allocationEpoch === referenceEpoch,
+        'Walk offset allocation table changed')
+      roster.assertCurrent(scope.manager)
+      check(this.#scope === scope && this.#pending.get(token) === candidate && this.#state === (applied ? candidate.after : candidate.before) &&
+        this.#epoch === (applied ? candidate.appliedEpoch : candidate.epoch), 'Walk offset Ground state changed')
+    }
+    assertVersion()
+    if (!state) return
+    for (const key of state.loaded.get(tileKey) ?? []) this.#review(state.entries.get(key)!, true, undefined, true)
+    assertVersion()
+  }
   #operation(token: object, operation: 'preflight' | 'apply' | 'undo' | 'preflightUndo' | 'publish' | 'discard'): void {
     if (operation === 'discard') {this.discard(token); return}
     const scope = this.#live(), candidate = this.#pending.get(token); check(candidate, 'retired source ground participant')
+    if (candidate.walkOffset) {
+      if (operation === 'preflight') {
+        check(candidate.status === 'sealed', 'Walk offset is not prepared')
+        candidate.walkOffset.preflighted = false
+        this.#reviewWalkOffset(token, candidate, candidate.before)
+        candidate.walkOffset.preflighted = true
+      } else if (operation === 'apply') {
+        check(candidate.status === 'sealed' && candidate.walkOffset.preflighted, 'Walk offset requires Ground preflight')
+        this.#reviewWalkOffset(token, candidate, candidate.after)
+        this.#state = candidate.after; candidate.status = 'applied'; candidate.appliedEpoch = ++this.#epoch
+        this.#markReadJournal(candidate, 'applied')
+        for (const other of this.#pending.keys()) if (other !== token) this.discard(other)
+      } else if (operation === 'publish') {
+        check(candidate.status === 'applied', 'Walk offset is not installed')
+        this.#reviewWalkOffset(token, candidate)
+        this.#markReadJournal(candidate, 'published'); this.discard(token)
+      } else if (candidate.status === 'applied') {
+        this.#reviewWalkOffset(token, candidate, candidate.after)
+        if (operation === 'undo') {
+          this.#state = candidate.before; this.#epoch++
+          this.#markReadJournal(candidate, 'undone'); this.discard(token)
+        }
+      } else if (operation === 'undo') this.discard(token)
+      return
+    }
     if (operation === 'publish') {check(candidate.status === 'applied' && candidate.appliedEpoch === this.#epoch, 'unapplied or superseded publication'); this.#markPlanningRewind(candidate,'published');this.#markReadJournal(candidate,'published');this.discard(token); return}
     if (operation === 'preflightUndo' || operation === 'undo') {
       // A rejected after-state audit has not installed Ground links. The

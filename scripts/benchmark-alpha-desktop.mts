@@ -41,7 +41,8 @@ type RestartPhase = {electronPid: number; authorityPid: number; saved?: Checkpoi
 type CheckpointResources = {action: string; clockMs: number; actor: {id: string}; campaign?: ReturnType<typeof readAlphaCampaignCheckpoint>}
 type Samples = {
   worldSha256: string; errors: string[]; electron: string
-  authority: {ticks: {ms: number; map: string; nativeMovement: boolean; sameSector: number; crossing: number; travel: number; melee: boolean}[]; placements: number[];
+  authority: {ticks: {ms: number; map: string; nativeMovement: boolean; sameSector: number; crossing: number; travel: number; melee: boolean;
+    nativeMotionDrafts: number; versionedOffsetDrafts: number; startIntervalMs?: number; startDelayMs?: number; missedStartSlots: number}[]; placements: number[];
     profileParts: string[];
     checkpointResources: CheckpointResources[];
     overlap: number; seededAttacks: number; runtime: {argv: string[]; tickIntervalMs: number; dataSoftBytes: number; dataHardBytes: number}}
@@ -92,6 +93,7 @@ try {
   await Promise.all([
     build({...bundle, stdin: {resolveDir: root, contents: `
       import {AuthorityServer} from './@openarcanum/agate/src/server/authority/AuthorityServer';
+      import AuthorityObjectLights from './@openarcanum/agate/src/server/authority/AuthorityObjectLights';
       import {readAuthorityOriginalSourcePcAttackRequest} from './@openarcanum/agate/src/server/authority/AuthorityOriginalSpellWorld';
       import './@openarcanum/agate/src/server/authority/entry';
       import {instrumentAlphaDesktopAuthority} from './scripts/alpha-desktop-authority.mts';
@@ -111,7 +113,7 @@ try {
         tx.commit(); tx.flushEffects();
         if (tx.publicationErrors.length) throw new Error('Failed to publish benchmark RNG seed');
         return true;
-      }, ${JSON.stringify(nativeRestart ? world.melee?.opponent : undefined)}, ${!!values.campaign});
+      }, ${JSON.stringify(nativeRestart ? world.melee?.opponent : undefined)}, ${!!values.campaign}, AuthorityObjectLights);
     `}, outfile: path.join(work, 'authority.cjs')}),
     build({...bundle, entryPoints: ['scripts/alpha-desktop-client.cts'], outfile: path.join(work, 'desktop.cjs')}),
   ])
@@ -240,12 +242,19 @@ try {
   assert.equal(authority.runtime.dataSoftBytes, 8589934592)
   assert.equal(authority.runtime.dataHardBytes, 8589934592)
   if (meleeSeed !== undefined) assert.equal(authority.seededAttacks, renderer.attackAcknowledgements.length, 'Some benchmark swings missed the RNG fence')
-  const movement = authority.ticks.filter(tick => tick.sameSector || tick.crossing || tick.travel).map(tick => tick.ms)
+  const active = authority.ticks.filter(tick => tick.nativeMovement || tick.nativeMotionDrafts || tick.sameSector || tick.crossing || tick.travel || tick.melee).map(tick => tick.ms)
   const sameSector = authority.ticks.filter(tick => tick.sameSector && !tick.crossing && !tick.travel).map(tick => tick.ms)
   const crossings = authority.ticks.filter(tick => tick.crossing && !tick.travel).map(tick => tick.ms)
   const travel = authority.ticks.filter(tick => tick.travel).map(tick => tick.ms)
   const melee = authority.ticks.filter(tick => tick.melee).map(tick => tick.ms)
   const nativeMovement = authority.ticks.filter(tick => tick.nativeMovement).map(tick => tick.ms)
+  const versionedOffset = authority.ticks.filter(tick => tick.versionedOffsetDrafts && !tick.sameSector && !tick.crossing && !tick.travel).map(tick => tick.ms)
+  const startInterval = authority.ticks.flatMap(tick => tick.startIntervalMs === undefined ? [] : [tick.startIntervalMs])
+  const startDelay = authority.ticks.flatMap(tick => tick.startDelayMs === undefined ? [] : [tick.startDelayMs])
+  if (values.campaign) {
+    assert.ok(versionedOffset.length > 0, 'The campaign must exercise versioned offset-only Walk')
+    assert.ok(authority.ticks.some(tick => tick.sameSector > 0), 'The campaign must also exercise the crossing path')
+  }
   const profilePrefix = path.basename(output).replace(/\.json$/, '')
   const profiles = authority.profileParts.map(part => {
     assert.match(part, /^(save|load)-\d+\.cpuprofile$/)
@@ -258,10 +267,14 @@ try {
     desktopSha256: hash(await readFile(path.join(root, 'dist-electron/main.cjs'))),
     uiSha256: hash(await readFile(path.join(root, 'dist/index.html'))),
     measurements: {
-      ticks: summarize(authority.ticks.map(tick => tick.ms)), activeTicks: summarize(movement),
-      nativeMovementTicks: summarize(nativeMovement),
+      ticks: summarize(authority.ticks.map(tick => tick.ms)), activeTicks: summarize(active),
+      nativeMovementTicks: summarize(nativeMovement), versionedOffsetTicks: summarize(versionedOffset),
+      nativeMotionDrafts: authority.ticks.reduce((sum, tick) => sum + tick.nativeMotionDrafts, 0),
+      versionedOffsetDrafts: authority.ticks.reduce((sum, tick) => sum + tick.versionedOffsetDrafts, 0),
+      tickStartIntervals: summarize(startInterval), tickStartDelays: summarize(startDelay),
+      estimatedMissedStartSlots: authority.ticks.reduce((sum, tick) => sum + tick.missedStartSlots, 0),
       sameSectorTicks: summarize(sameSector), crossingTicks: summarize(crossings), travelTicks: summarize(travel),
-      activeTicksOver50ms: movement.filter(value => value > 50).length, placements: summarize(authority.placements),
+      activeTicksOver50ms: active.filter(value => value > 50).length, placements: summarize(authority.placements),
       meleeTicks: summarize(melee), meleeTicksOver50ms: melee.filter(value => value > 50).length,
       attackAcknowledgement: summarize(renderer.attackAcknowledgements),
       acknowledgement: summarize(renderer.uses.map(use => use.ackMs)), rendererFrameIntervals: summarize(renderer.frames),

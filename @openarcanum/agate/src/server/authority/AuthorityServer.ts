@@ -18,6 +18,7 @@ import {readOriginalBloodBodiesCheckpoint,validateOriginalBloodDecayQueue} from 
 import {restoreOriginalNpcPlanningBudget,captureOriginalNpcPlanningBudget,type OriginalNpcPlanningBudgetImage} from './AuthorityOriginalNpcPlanningBudget'
 import type {AuthorityOriginalAttackPlanningCapture,AuthorityOriginalAttackNativeActorState} from './AuthorityOriginalAttackNative'
 import {readOwnedRegistryGenerationMetadata,readOwnedRegistryProperty,registryMapGet} from '../../shared/entity/OwnedRegistryGeneration'
+import {captureAuthorityRosterVersion} from './AuthorityRosterVersion'
 import {bindAuthorityOriginalNpcRouteSourceServer as bindNpcRouteSourceServer} from './AuthorityOriginalSpellWorld'
 import {readAuthorityOriginalNpcRouteRevisionDiagnostics,type OriginalNpcRouteRevisionCounters} from './AuthorityOriginalNpcRouteWorld'
 const checkpointOwnedRegistryMetadata=readOwnedRegistryGenerationMetadata,checkpointOwnedRegistryGet=registryMapGet,sourceOwnedRegistryProperty=readOwnedRegistryProperty,sourceRegistryIsProxy=types.isProxy
@@ -6111,11 +6112,18 @@ export class AuthorityServer {
             mapId: operation.mapId, location: operation.location, offset: operation.offset,...(prefix?{prefix}:{})})
           throw new Error('Source PC frame cannot supply a non-motion light operation')
         })
-      // The existing movement journal authenticates its live identity-stable
-      // reference handles; it needs no prospective allocation universe.
-      if (this.spatialJournal) participants.push(this.spatialJournal.prepareMoves(operations))
-      participants.push(pcWalkLightFrame.call(this.objectLights, {references: this.liveReferences, registry,
-        draft, operations: lightOperations}))
+      const lights = {references: this.liveReferences, registry, draft, operations: lightOperations}
+      const roster = pc.motion.walkOffset && operations.length === 1 && this.spatialJournal
+        ? captureAuthorityRosterVersion(this.world.entityManager as unknown as Manager) : undefined
+      const offsetLight = roster && this.objectLights.tryPrepareWalkOffsetFrame(lights, roster)
+      if (offsetLight) {
+        participants.push(offsetLight)
+        // Preserve physical -> Ground -> Light -> AID, including reverse undo.
+        participants.splice(1, 0, this.spatialJournal!.prepareWalkOffset(operations[0]!, roster!))
+      } else {
+        if (this.spatialJournal) participants.push(this.spatialJournal.prepareMoves(operations))
+        participants.push(pcWalkLightFrame.call(this.objectLights, lights))
+      }
       participants.push(pc.currentAid)
       const words = this.eyeCandyPool?.prepareFinalizedWorld(draft)
       if (words) participants.push(words)

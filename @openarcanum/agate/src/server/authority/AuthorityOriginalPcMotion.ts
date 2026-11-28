@@ -108,6 +108,7 @@ export interface PreparedAuthorityOriginalPcMotion extends PreparedAuthoritySpat
    * DTOs grant no allocation or permission, and expire with this participant. */
   readonly movementOperations:readonly AuthoritySpatialMove[]
   readonly lightOperations:readonly ObjectLightSourceFrameOperation[]
+  readonly walkOffset: boolean
 }
 import {createAuthorityRawPlanningData as planningRawCreate,readAuthorityRawPlanningOwn as planningRawOwn,
   assertAuthorityRawPlanningData as planningRawAssert,disposeAuthorityRawPlanningData as planningRawDispose,
@@ -126,6 +127,7 @@ interface Work {
   readonly storageRevision?:number
   placement?:PreparedPartyPlacement
   placementApplied?:boolean
+  walkOffset?:true
   reservation?:OriginalPcMotionReservation
   nativePoses?:{readonly state:State;readonly prefix:AuthorityObjectLightPrefixCursor}[]
   actionCleanup?:Readonly<{world:WeakRef<AuthorityOriginalSpellWorld>;cell:object}>
@@ -1203,6 +1205,7 @@ export default class AuthorityOriginalPcMotion {
       work.after=freeze({revision:work.before.revision+1,location:result.location,runRequested:work.before.runRequested,locomotion:result.state,segmentCompleted:result.segmentCompleted});work.afterWord=word(result.state,work.beforeWord&1)
       check(result.state.mode==='walk'||result.state.mode==='run','advanced frame requires genuine active gait')
       check(writeFrame(this.#scope().currentAid,this.#scope().content,result.state.mode,result.state.direction,result.state.frame,draft),'Destroyed source PC cannot advance motion')
+      if(result.state.mode==='walk' && result.transitions.length===0 && !same(work.before.locomotion.screenOffset,result.state.screenOffset)) work.walkOffset=true
       this.#review(work,'preparing');return Object.freeze({status:'advanced' as const,crossings:result.transitions.length,segmentCompleted:result.segmentCompleted})
     })
   }
@@ -1349,7 +1352,7 @@ export default class AuthorityOriginalPcMotion {
     this.#review(work,'preparing');const o=this.#scope()
     if(!same(work.before.location,work.after.location))work.placement=preparePartyPlacement([{entity:o.player,destination:o.player.map,position:[...work.after.location]as Position,sourceOffset:work.before.locomotion.screenOffset}])
     work.phase='sealed';const owner=new WeakRef(this),step=(operation:ReceiptOperation)=>{const value=owner.deref();check(value,'motion owner expired');value.#world(work,operation)}
-    return Object.freeze({rollbackBarrier:true,get movementOperations(){const value=owner.deref();check(value,'motion owner expired');return value.#movements(work)},
+    return Object.freeze({rollbackBarrier:true,walkOffset:work.walkOffset===true,get movementOperations(){const value=owner.deref();check(value,'motion owner expired');return value.#movements(work)},
       get lightOperations(){const value=owner.deref();check(value,'motion owner expired');return value.#lightOperations(work)},
       preflightApply:()=>step('preflightApply'),apply:()=>step('apply'),preflightRollback:()=>step('preflightRollback'),rollback:()=>step('rollback'),publish:()=>step('publish'),discard:()=>step('discard')})
   }

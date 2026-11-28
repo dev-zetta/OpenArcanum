@@ -11,10 +11,11 @@ const path=require('node:path')as typeof import('node:path')
 const Module=require('node:module')as typeof import('node:module')&{_nodeModulePaths(root:string):string[]}
 type TestManager=ManagerType&{enableAuthorityRegistry():void;clearEntities():void;readonly registryRevision:number}
 let api:typeof RegistryApi&{Manager:typeof ManagerType;
+ captureAuthorityRosterVersion:typeof import('../src/server/authority/AuthorityRosterVersion').captureAuthorityRosterVersion;
  GameEngine:new(core:unknown,options:Record<string,unknown>)=>object}
 before(async()=>{
  const root=path.resolve(__dirname,'../../..'),{build,stop}=await import('esbuild'),built=await build({
-  stdin:{contents:"export * from './entity/OwnedRegistryGeneration'; export {default as Manager} from './entity/Manager'; export {default as GameEngine} from './GameEngine'",resolveDir:path.join(root,'@openarcanum/agate/src/shared'),sourcefile:'owned-registry-test-api.ts'},
+  stdin:{contents:"export * from './entity/OwnedRegistryGeneration'; export {default as Manager} from './entity/Manager'; export {default as GameEngine} from './GameEngine'; export {captureAuthorityRosterVersion} from '../server/authority/AuthorityRosterVersion'",resolveDir:path.join(root,'@openarcanum/agate/src/shared'),sourcefile:'owned-registry-test-api.ts'},
   bundle:true,write:false,platform:'node',format:'cjs',target:'node24',external:['electron','workerpool'],loader:{'.glsl':'text'}});stop()
  const compiled=new Module(__filename+'.bundle.cjs',module)as InstanceType<typeof Module>&{_compile(source:string,file:string):void}
  compiled.filename=__filename+'.bundle.cjs';compiled.paths=Module._nodeModulePaths(root);compiled._compile(built.outputFiles[0]!.text,compiled.filename);api=compiled.exports
@@ -137,6 +138,8 @@ test('real sealed Manager registrations retain exact before candidate and child 
  const f=await fixture(),m=f.manager,existing=await m.newEntity('existing',{Base:{prototype:9076}}),native=m.entities
  assert.equal(m.gameEngine===f.engine,true);assert.equal(f.engine instanceof api.GameEngine,true);assert.equal(native instanceof Map,true)
  m.enableAuthorityRegistry();const before=m.entities,stamp=api.captureOwnedRegistryGeneration(before)!,initialRevision=m.registryRevision
+ const roster = api.captureAuthorityRosterVersion(m)!
+ roster.assertCurrent(m)
  assert.equal(before instanceof Map,false);assert.equal(before.get('existing')===existing,true);assert.equal(keys(before),'existing')
  m.enableAuthorityRegistry();assert.equal(m.entities===before,true);assert.equal(m.registryRevision,initialRevision)
  const first=f.stage('runtime/Gold/parent'),parent=m.prepareStagedEntities([first]),candidate=parent.entityRegistry,notifications=f.notifications()
@@ -157,6 +160,8 @@ test('real sealed Manager registrations retain exact before candidate and child 
  m.assertStagedRegistrationLifetime(parent,candidate,'installed');assert.throws(()=>m.assertStagedRegistrationLifetime(nested,childView,'installed'),/lifetime/)
  assert.throws(()=>nested.apply(),/replayed/);child.dispose();parent.preflight();parent.rollback()
  assert.equal(m.entities===before,true);assert.equal(m.registryRevision,initialRevision+4);assert.equal(parentLease.isCurrent(),false)
+ assert.throws(()=>roster.assertCurrent(m),/roster changed/)
+ api.captureAuthorityRosterVersion(m)!.assertCurrent(m)
  assert.equal(m.isEntityAllocationLeaseCallbackFree(first.entity,parentLease),false)
  assert.equal(candidate.get(first.entity.id)===first.entity,true,'detached immutable membership does not revive a registered lease')
  api.assertOwnedRegistryGeneration(stamp,before);assert.throws(()=>m.assertStagedRegistrationLifetime(parent,candidate,'before'),/lifetime/)

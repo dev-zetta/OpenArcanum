@@ -22,6 +22,8 @@ export function readAlphaCampaignCheckpoint(state: CampaignState, actor: string)
 type Tick = {
   ms: number; map: string; nativeMovement: boolean
   sameSector: number; crossing: number; travel: number; melee: boolean
+  nativeMotionDrafts: number; versionedOffsetDrafts: number
+  startIntervalMs?: number; startDelayMs?: number; missedStartSlots: number
   profileOffsetMs?: number; profilePart?: string
 }
 type Position = {sectorX: number; sectorY: number}
@@ -34,6 +36,7 @@ type MeasuredAuthority = {
   applyPlayerStep(from: Position, to: Position): void
   nativePcArrival(movement: unknown, from: Tile, to: Tile): void
   completePendingUse(...args: unknown[]): unknown
+  preparePcMotionWorldCommit(...args: unknown[]): unknown
   checkpoint(command: {type: string}): Promise<{ok: boolean; code?: string}>
   checkpointFailure: readonly string[]
   paused: boolean
@@ -48,12 +51,14 @@ const profileParts: string[] = []
 const phase = process.env.ALPHA_BENCH_TRAVEL_RESTART
 const profileFolder = phase === 'save' || phase === 'load' ? process.env.ALPHA_BENCH_WORK : undefined
 let recording = false
+let unmeasuredTick = false
 let overlap = 0
 let active: Tick | undefined
 let profiler: Session | undefined
 let profileStartMs: number | undefined
 let tickIntervalMs: number | undefined
 let stoppingProfile: Promise<void> | undefined
+let previousTickAt: number | undefined
 
 async function startProfilePart() {
   const beforeStart = performance.now()
@@ -75,21 +80,30 @@ function stopProfilePart() {
 }
 
 export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}, attackPending?: (authority: unknown) => boolean,
-  seedWindup?: (authority: unknown) => boolean, checkpointActorId?: string, campaign?: boolean) {
+  seedWindup?: (authority: unknown) => boolean, checkpointActorId?: string, campaign?: boolean, lightOwner?: {prototype: unknown}) {
   const prototype = server.prototype as MeasuredAuthority
   let windupSeeded = false, seededAttacks = 0
   const checkpointResources: {action: string; clockMs: number; actor: {id: string}; campaign?: ReturnType<typeof readAlphaCampaignCheckpoint>}[] = []
   const advance = prototype.advanceSimulationAsync
   prototype.advanceSimulationAsync = async function(now) {
-    if (!recording || active) {
+    if (active || unmeasuredTick) {
       if (recording) overlap++
       return advance.call(this, now)
+    }
+    if (!recording) {
+      unmeasuredTick = true
+      try { await advance.call(this, now) } finally { unmeasuredTick = false }
+      return
     }
     tickIntervalMs = this.options.tickMs
     const melee = attackPending?.(this) ?? false
     if (!melee) windupSeeded = false
     else if (!windupSeeded && seedWindup?.(this)) {windupSeeded = true; seededAttacks++}
-    const tick: Tick = active = {ms: 0, map: this.mapId, nativeMovement: this.movement?.native === true, sameSector: 0, crossing: 0, travel: 0, melee}
+    const interval = previousTickAt === undefined ? undefined : now - previousTickAt
+    previousTickAt = now
+    const tick: Tick = active = {ms: 0, map: this.mapId, nativeMovement: this.movement?.native === true, sameSector: 0, crossing: 0, travel: 0, melee,
+      nativeMotionDrafts: 0, versionedOffsetDrafts: 0, missedStartSlots: interval === undefined ? 0 : Math.max(0, Math.floor(interval / tickIntervalMs) - 1),
+      ...(interval === undefined ? {} : {startIntervalMs: interval, startDelayMs: Math.max(0, interval - tickIntervalMs)})}
     const started = performance.now()
     if (profileStartMs !== undefined) {
       tick.profileOffsetMs = started - profileStartMs
@@ -110,6 +124,22 @@ export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}, at
         if (profileFolder && recording && profileStartMs !== undefined && performance.now() - profileStartMs >= 45_000)
           await stopProfilePart()
       } finally {active = undefined}
+    }
+  }
+
+  const prepareMotion = prototype.preparePcMotionWorldCommit
+  prototype.preparePcMotionWorldCommit = function(...args) {
+    const result = Reflect.apply(prepareMotion, this, args)
+    if (active) active.nativeMotionDrafts++
+    return result
+  }
+  if (lightOwner) {
+    const lights = lightOwner.prototype as {tryPrepareWalkOffsetFrame(...args: unknown[]): unknown}
+    const prepareOffset = lights.tryPrepareWalkOffsetFrame
+    lights.tryPrepareWalkOffsetFrame = function(...args) {
+      const result = Reflect.apply(prepareOffset, this, args)
+      if (result && active) active.versionedOffsetDrafts++
+      return result
     }
   }
 
@@ -161,6 +191,7 @@ export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}, at
     if (!message || typeof message !== 'object' || !('type' in message)) return
     void (async () => {
       if (message.type === 'alpha-bench-start') {
+        previousTickAt = undefined
         if ('profile' in message && message.profile === true) {
           profiler = new Session()
           profiler.connect()

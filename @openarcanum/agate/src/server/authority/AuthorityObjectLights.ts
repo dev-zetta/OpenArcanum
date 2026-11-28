@@ -35,9 +35,11 @@ import {readAuthorityObjectLightSeed, type AuthorityObjectLightSeed, type Author
 import AuthorityScripts, {readAuthorityScriptsBindingMap} from './AuthorityScripts'
 import AuthorityResources, {readAuthorityResourceActor} from './AuthorityResources'
 import {getFixedAllocationStructure, assertFixedAllocationStructureIdentity, type AuthorityFixedAllocationStructure} from './AuthorityFixedAllocationStructure'
+import type {AuthorityRosterVersion} from './AuthorityRosterVersion'
 
 const prepareRenderChanges = AuthorityRenderState.prototype.prepareChanges
 const readAppliedRenderRevision = AuthorityRenderState.appliedRevision
+const prepareWalkRenderWord = AuthorityRenderState.prototype.prepareWalkOffsetWord
 
 declare const pendingProjectilePresentation:unique symbol
 export interface AuthorityPendingProjectilePresentation {readonly [pendingProjectilePresentation]:true}
@@ -244,13 +246,20 @@ type ProjectileFrameJoin = {
 type NativeProjectilePrefix=ProjectileFrameJoin&{
   readonly operations:OverlayDraft['operations'];readonly rows:readonly OverlayDraft['operations'][number][];published:boolean
 }
+interface WalkOffsetFrame {
+  readonly roster: AuthorityRosterVersion
+  readonly referenceEpoch: number
+  readonly binding: OwnerBinding
+  readonly ownerIndex: number
+}
 const nativeMaskApply=Reflect.apply,nativeMaskGet=WeakMap.prototype.get,nativeMaskHas=Set.prototype.has,nativeMaskOwn=Object.getOwnPropertyDescriptor,nativeMaskData=Object.hasOwn,nativeMaskDefine=Object.defineProperty,nativeMaskFreeze=Object.freeze,nativeMaskString=String
 interface SourceFrame {
   readonly references: WeakRef<AuthorityRuntimeReferences>
   readonly registry: WeakRef<ReadonlyMap<string, Entity>>
   readonly revision: object
   readonly bindings: WeakRef<Map<string, OwnerBinding>>
-  readonly review: AuthorityRuntimeReferencePopulationReview
+  readonly review?: AuthorityRuntimeReferencePopulationReview
+  readonly walkOffset?: WalkOffsetFrame
   readonly overlay: OverlayDraft
   readonly cachedRenderRevision?: number
   transitioning: boolean
@@ -756,15 +765,16 @@ export default class AuthorityObjectLights {
     if (nodes.length) world.lists[index] = Object.freeze({...row, nodes: Object.freeze(nodes)}); else world.lists.splice(index, 1)
     return true
   }
-  #finish(value: MutableWorld): AuthorityObjectLightSnapshot {
+  #finish(value: MutableWorld, changedOwner?: number): AuthorityObjectLightSnapshot {
     check(value.owners.length <= MAX_OWNERS && value.statics.length + value.owners.length * 5 <= MAX_NODES && safe(value.clockMs) &&
       safe(value.nextSequence) && value.nextSequence >= 1 && safe(value.nextAlias) && value.nextAlias >= 1 &&
       safe(value.nextIncarnation) && value.nextIncarnation >= 1, 'bounded host state required')
     if (this.#ownedEmptyResources) check(value.statics.length === 0 && value.timers.length === 0 && value.lists.length === 0 && value.aliases.size === 0 &&
       value.owners.every(owner => owner.state.nodes.every(node => node === null) && owner.state.fields.every((field,index) => field.slot === ORIGINAL_OBJECT_LIGHT_SLOTS[index] &&
         field.aid === 0xffffffff && field.flags === 0 && field.color === 0)), 'owned empty-field policy cannot admit active or foreign light storage')
-    for (const row of value.owners) for (const node of row.state.nodes) if (node) this.#material(node)
-    for (const node of value.statics) this.#material(node)
+    const owners = changedOwner === undefined ? value.owners : [value.owners[changedOwner]!]
+    for (const row of owners) for (const node of row.state.nodes) if (node) this.#material(node)
+    if (changedOwner === undefined) for (const node of value.statics) this.#material(node)
     return Object.freeze({format: 'openarcanum-authority-object-lights', version: value.version, identity: this.#identity, clockMs: value.clockMs,
       nextSequence: value.nextSequence, nextAlias: value.nextAlias, nextIncarnation: value.nextIncarnation,
       aliases: Object.freeze([...value.aliases].map(([nodeId, alias]) => Object.freeze({nodeId, alias}))),
@@ -806,15 +816,20 @@ export default class AuthorityObjectLights {
     // Source-frame preparation reserves only after the final fresh batch
     // below, following canonical callbacks and physical before-pose capture.
     if (!sourceFrame) this.#live()
-    if(!resetTimestamp&&this.#illuminationChanged(after)){const value=draft(after);this.#invalidateColors(value,colors);after=this.#finish(value)}
-    const canonical = this.#renderState, writes: AuthorityRenderWrite[] = after.owners.map(row => {
+    const walk = sourceFrame?.walkOffset
+    if(!walk&&!resetTimestamp&&this.#illuminationChanged(after)){const value=draft(after);this.#invalidateColors(value,colors);after=this.#finish(value)}
+    const ownerRows = walk ? [after.owners[walk.ownerIndex]!] : after.owners
+    const canonical = this.#renderState, writes: AuthorityRenderWrite[] = ownerRows.map(row => {
       const actor = bindings.get(row.sourcePath)!.actor
       return {actor, word: row.state.renderFlags, ...(colors.has(actor) ? {color: colors.get(actor)!} : {})}
     })
     writes.push(...additionalWords)
     let render: PreparedAuthorityRenderState
     let installedAllRenderWords = false
-    if (sourceFrame && !outerRender) {
+    if (walk) {
+      check(sourceFrame?.cachedRenderRevision === selectedRenderRevision.call(canonical), 'canonical render words changed before Walk word preparation')
+      render = prepareWalkRenderWord.call(canonical, walk.binding.actor, writes[0]!.word, walk.roster)
+    } else if (sourceFrame && !outerRender) {
       // Source frames write the installed roster. Canonical render preparation
       // already checks each write's live binding and rejects a missing owner.
       const prepare = canonical.prepareChanges
@@ -906,8 +921,14 @@ export default class AuthorityObjectLights {
         c.registration.preflight(); check(this.#manager.entities === c.registration.entityRegistry, 'birth registration must install before light binding')
         for (const binding of c.bindings.values()) if (!binding.lease) binding.lease = this.#manager.captureEntityAllocation(binding.entity)
       }
-      this.#reviewOwnerBindings(c.bindings, c.sourceFrame?.review)
-      check(c.after.owners.every(row => c.bindings.get(row.sourcePath)?.actor.map.id === row.mapId), 'physical owner maps must install before light state')
+      const walk = c.sourceFrame?.walkOffset
+      if (walk) {
+        this.#guard(walk.binding)
+        check(walk.binding.actor.map.id === c.after.owners[walk.ownerIndex]?.mapId, 'Walk offset owner map changed')
+      } else {
+        this.#reviewOwnerBindings(c.bindings, c.sourceFrame?.review)
+        check(c.after.owners.every(row => c.bindings.get(row.sourcePath)?.actor.map.id === row.mapId), 'physical owner maps must install before light state')
+      }
       check(c.finalPoses.every(row => row.actor.map.id === row.mapId && samePoint(this.#actorPose(row.actor), row.location) &&
         samePoint(this.#actorOffset(row.actor), row.offset)), 'physical owner placement must commit before light placement')
       if (c.outerRender) {reviewRender(); check(c.writes.every(row => c.canonical.read(row.actor) === row.word), 'canonical render restore must install before lights')}
@@ -1903,18 +1924,28 @@ export default class AuthorityObjectLights {
   /** v4 phase-local scan order: fresh Light allocation guards, one complete
    * genuine Reference population/cache/structural review, then private prefix
    * fences. The reusable weak recipe is only the expected roster. */
-  #sourceFramePopulation(frame: Pick<SourceFrame,'references'|'registry'|'bindings'|'revision'|'review'>): void {
+  #sourceFramePopulation(frame: Pick<SourceFrame,'references'|'registry'|'bindings'|'revision'|'review'|'walkOffset'>): void {
     this.#worldLive()
     const references = frame.references.deref(), registry = frame.registry.deref(), bindings = frame.bindings.deref(),
       world = this.#world, epoch = this.#epoch, scope = this.#scope
     check(references && registry && bindings && bindings === this.#bindings && this.#populationReferences?.deref() === references &&
       this.#manager.entities === registry && this.#referenceMethods.allocationRevision.call(references) === frame.revision && this.#populationRevision === frame.revision,
       'published source frame population was superseded')
-    this.#reviewOwnerBindings(bindings, frame.review)
-    // The Reference assertion is the last callback-bearing review. Its own
-    // terminal epoch/state/registry fence must not be followed by another
-    // public reader which could perform an allocation apply/undo ABA.
-    this.#referenceMethods.assertPopulationReview.call(references, frame.review)
+    if (frame.walkOffset) {
+      const {binding, roster, referenceEpoch} = frame.walkOffset
+      this.#guard(binding)
+      const handle = this.#referenceMethods.handleFor.call(references, binding.actor)
+      const allocation = handle && this.#referenceMethods.allocationRow.call(references, handle)
+      check(allocation && allocation.actor === binding.actor && allocation.row.active && allocation.row.key === binding.reference?.key &&
+        allocation.row.incarnation === binding.reference.incarnation && this.#referenceMethods.allocationRevision.call(references) === frame.revision &&
+        references.allocationEpoch === referenceEpoch,
+        'Walk offset allocation changed')
+      roster.assertCurrent(this.#manager)
+    } else {
+      this.#reviewOwnerBindings(bindings, frame.review)
+      // Keep the full Reference review's terminal fence for mixed frames.
+      this.#referenceMethods.assertPopulationReview.call(references, frame.review!)
+    }
     check(this.#scope === scope && this.#world === world && this.#epoch === epoch && this.#bindings === bindings &&
       this.#populationReferences?.deref() === references && scope && (readOwnedRegistryProperty(scope.manager,'entities') ?? Object.getOwnPropertyDescriptor(scope.manager, 'entities')?.value) === registry &&
       this.#populationRevision === frame.revision, 'source frame population changed during review')
@@ -1942,6 +1973,20 @@ export default class AuthorityObjectLights {
   prepareSourceFrame(options: ObjectLightSourceFrameOptions): PreparedObjectLights {
     return this.#prepareSourceFrame(options)
   }
+  /** The selected Walk frame carries one offset and its real AID mask. Color
+   * caches have world-wide dependencies, so those frames use the full path. */
+  tryPrepareWalkOffsetFrame(options: ObjectLightSourceFrameOptions, roster: AuthorityRosterVersion): PreparedObjectLights | undefined {
+    const referenceEpoch = options.references.allocationEpoch
+    const actor = this.#player, operation = options.operations[0], overlay = this.#overlayDrafts.get(options.draft), mask = overlay?.operations[0]
+    const binding = this.#bindings.get(actor.sourcePath), ownerIndex = this.#world.owners.findIndex(row => row.sourcePath === actor.sourcePath)
+    if (!this.#completePopulationReviews || options.registry !== roster.registry || options.commutingActor ||
+        !binding?.structure || !binding.reference || ownerIndex < 0 || options.operations.length !== 1 ||
+        operation?.kind !== 'offset' || operation.actor !== actor || operation.prefix || overlay?.operations.length !== 1 ||
+        mask?.kind !== 'mask-render' || mask.actor !== actor || mask.mask !== 0xf7ffffff ||
+        selectedHasColors.call(this.#renderState)) return undefined
+    roster.assertCurrent(this.#manager)
+    return this.#prepareSourceFrame(options, undefined, {roster, referenceEpoch, binding, ownerIndex})
+  }
   /** Only the actual World/Birth motion tape can join poses with removal.
    * Generic callers retain the mask-only commuting contract. */
   prepareProjectileFrame(world:import('./AuthorityOriginalSpellWorld').default,grant:import('./AuthorityOriginalSpellWorld').AuthorityOriginalProjectileMotion,
@@ -1959,7 +2004,7 @@ export default class AuthorityObjectLights {
       join:ProjectileFrameJoin={kind:'blood',world:new WeakRef(world),births:new WeakRef(births),grant,draft:new WeakRef(transaction),frame}
     return this.#prepareSourceFrame({references:frame.references,registry:frame.registry,draft:transaction,operations:frame.operations},join)
   }
-  #prepareSourceFrame(options: ObjectLightSourceFrameOptions,projectileJoin?:ProjectileFrameJoin): PreparedObjectLights {
+  #prepareSourceFrame(options: ObjectLightSourceFrameOptions,projectileJoin?:ProjectileFrameJoin,walkOffset?:WalkOffsetFrame): PreparedObjectLights {
     check(!this.#disposed,'native Source frame light owner was disposed');check(options&&typeof options==='object'&&!types.isProxy(options),'ordinary Source frame DATA required')
     const commutingOwn=nativeMaskOwn(options,'commutingActor');check(!commutingOwn||nativeMaskData(commutingOwn,'value'),'native commuting actor requires own DATA')
     const raw = data(options, commutingOwn?['references','registry','draft','operations','commutingActor']:['references','registry','draft','operations']), transaction = raw.draft as ScriptTransactionDraft,
@@ -1980,16 +2025,22 @@ export default class AuthorityObjectLights {
       check(!this.#ownedEmptyResources && before.version === 2 && raw.references instanceof AuthorityRuntimeReferences &&
         raw.registry === this.#manager.entities, 'source frame requires the published reference population and actual registry')
       const references = raw.references, revision = this.#populationRevision!, bindings = this.#bindings
-      const canonical = this.#renderState, cachedRenderRevision = this.#renderImage.get(before)
-      const reuseRenderImage = cachedRenderRevision !== undefined && canonical.read === selectedRenderRead &&
+      const canonical = this.#renderState, cachedRenderRevision = walkOffset ? selectedRenderRevision.call(canonical) : this.#renderImage.get(before)
+      const reuseRenderImage = !walkOffset && cachedRenderRevision !== undefined && canonical.read === selectedRenderRead &&
         selectedRenderRevision.call(canonical) === cachedRenderRevision
       const frame: SourceFrame = {references: new WeakRef(references), registry: new WeakRef(raw.registry as ReadonlyMap<string, Entity>),
-        revision, bindings: new WeakRef(bindings), review: this.#sourceFrameReview(references, revision), overlay, transitioning: false,
-        ...(reuseRenderImage ? {cachedRenderRevision} : {}),...(commuting?{commuting}:{}),...(projectile?{projectile}:{}),...(ordered?{ordered}:{})}
+        revision, bindings: new WeakRef(bindings), ...(walkOffset ? {walkOffset} : {review: this.#sourceFrameReview(references, revision)}), overlay, transitioning: false,
+        ...(reuseRenderImage || walkOffset ? {cachedRenderRevision} : {}),...(commuting?{commuting}:{}),...(projectile?{projectile}:{}),...(ordered?{ordered}:{})}
       // This snapshot has all the canonical words from its exact render
       // receipt. Candidate preparation still validates every live binding.
-      const value = draft(reuseRenderImage ? before : this.#view()),
-        finalPoses = new Map<AuthorityEntity, {actor: AuthorityEntity; mapId: string; location: Point; offset: Point}>([...this.#bindings.values()].map(binding => {
+      const value = draft(reuseRenderImage || walkOffset ? before : this.#view())
+      if (walkOffset) {
+        const index = walkOffset.ownerIndex, row = value.owners[index]!
+        const word = selectedRenderRead.call(canonical, walkOffset.binding.actor)
+        if (row.state.renderFlags !== word) value.owners[index] = Object.freeze({...row, state: writeOriginalObjectLightRenderFlags(row.state, word)})
+      }
+      const finalPoses = new Map<AuthorityEntity, {actor: AuthorityEntity; mapId: string; location: Point; offset: Point}>(
+        (walkOffset ? [] : [...this.#bindings.values()]).map(binding => {
           const actor = binding.actor; return [actor,{actor,mapId:actor.map.id!,location:this.#actorPose(actor),offset:this.#actorOffset(actor)}]
         }))
       check(operations.length + overlay.operations.length <= MAX_NODES, 'bounded combined source frame prefix required')
@@ -2022,9 +2073,9 @@ export default class AuthorityObjectLights {
       // instead replay each actual prefix segment before its defining setter;
       // a cached color word must never restore bits cleared by a later offset.
       consumePrefix(overlay.operations.length)
-      const after = this.#finish(value), placements = [...finalPoses.values()]
+      const after = this.#finish(value, walkOffset?.ownerIndex), placements = [...finalPoses.values()]
       this.#assertNativeMaskPrefix(frame)
-      if (reuseRenderImage) check(selectedRenderRevision.call(canonical) === cachedRenderRevision,
+      if (reuseRenderImage || walkOffset) check(selectedRenderRevision.call(canonical) === cachedRenderRevision,
         'canonical render words changed while preparing source frame')
       check(this.#world === before && this.#epoch === epoch && overlay.phase === 'sealed' && this.#pendingOverlayDrafts.has(overlay), 'source frame changed during preparation')
       return this.#prepare(after,placements,bindings,undefined,undefined,[],false,frame,colors)

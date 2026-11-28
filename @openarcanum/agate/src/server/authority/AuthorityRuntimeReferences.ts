@@ -1627,6 +1627,9 @@ export default class AuthorityRuntimeReferences {
     return true
   }
   #current(): State {const scope=this.#live(), state=this.#state; check(state && scope.manager.entities===state.registry, 'current registry was superseded'); return state}
+  /** Changes on allocation installation and undo, even when the table is restored. */
+  get allocationEpoch(): number { return this.#epoch }
+
   /** Opaque allocation-table revision. Current-ID getter writes do not replace
    * the allocation table; callers cannot inspect or mutate private state. */
   allocationRevision(): object {

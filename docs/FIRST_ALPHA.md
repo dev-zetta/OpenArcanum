@@ -1674,6 +1674,51 @@ remains open. [Reproduction command](ALPHA_SOURCE_IMPORT.md#run-the-dialogue-dag
 
 The receipt is at `local-data/test-results/2026-11-28-alpha-walk-render-image/live.json`.
 
+### Versioned offset-only Walk
+
+A due Walk frame that only changes the controlled actor's offset can commit
+against the installed roster and Reference epochs. Ground reviews the actor's
+current tile and its occupants and uses the existing native insertion order.
+Light updates that actor's nodes with their existing placement rules, and
+Render updates the single canonical word. The current AID and overlay receipts
+still commit and undo with the frame. Crossings, mixed effects, and frames with
+admitted object colors take the general path.
+
+The regression compares the versioned and full frames through the same
+Ground, Light, and render state projections. It also checks rollback and
+retry after an independent render write. The sealed-registry test checks
+that restoring the same roster after a registration does not revive the
+old version. The engine build, type checks, and 18 focused cases passed.
+
+The desktop receipt counts active movement and melee even when a tick has no
+tile crossing. It records selected versioned drafts, time between authority
+starts, and estimated skipped start slots. Start intervals are scoped to each
+recorded process. The slot estimate counts whole missed periods between
+observed starts, separately from callbacks that arrive while work is active.
+
+| Authority work in the unprofiled Electron replay | Prior p95 | Versioned Walk p95 |
+| --- | ---: | ---: |
+| Full route | 3,738 ms (313 ticks) | 1,826 ms (318 ticks) |
+| Native movement | 3,866 ms (193 ticks) | 1,888 ms (193 ticks) |
+| Seeded melee | 2,648 ms (7 ticks) | 2,346 ms (7 ticks) |
+
+The replay selected the versioned path for 746 of 912 native motion drafts.
+The 108 ticks with versioned work and no tile arrival or travel had a p95 of
+1,753 ms. This measures whole ticks, which can process several drafts. All
+202 active ticks exceeded 50 ms. The p95 interval between starts was 1,876 ms,
+with 5,520 estimated missed slots and 32 overlapping callback attempts.
+
+The run used the same imported world, Electron 44.7.0, and memory limits
+(512 MiB old-space, 8 MiB semi-space, and 8 GiB data per process). It completed
+dagger pickup and equipment, William Radcliffe's dialogue, a seeded hit that
+took the target from 55 to 53 health, and the temple round trip. Fresh Electron
+and authority processes loaded the temple checkpoint at `[83, 98]`, restored
+the overlays, and returned to town with the saved equipment and damage.
+The renderer reported zero errors.
+[Reproduction command](ALPHA_SOURCE_IMPORT.md#run-the-dialogue-dagger-and-temple-route)
+
+The receipt is at `local-data/test-results/2026-11-28-alpha-versioned-walk/live.json`.
+
 ### Remaining release gates
 
 The current Electron renderer still runs with Node integration enabled and

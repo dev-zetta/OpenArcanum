@@ -13,6 +13,7 @@ before(async () => {
     "export * from './server/authority/OriginalPcMotionContent'",
     "export {default as PcMotion,assertAuthorityOriginalPcMotionBindings} from './server/authority/AuthorityOriginalPcMotion'",
     "export {default as SpatialJournal} from './server/authority/AuthoritySpatialJournal'",
+    "export {captureAuthorityRosterVersion} from './server/authority/AuthorityRosterVersion'",
     "export {readAuthorityOriginalCurrentAid,peekAuthorityOriginalCurrentAid} from './server/authority/AuthorityOriginalCurrentAid'",
     "export {originalLocomotionFrameDurationMs} from './shared/ai/OriginalLocomotion'",
     "export {default as AssetLoader} from './shared/assets/AssetLoader'",
@@ -86,6 +87,7 @@ async function fixture(t:import('node:test').TestContext,completePopulationRevie
  f.references.prepareUniverse=function(...args:any[]){counts.universes++;return Reflect.apply(prepareUniverse,this,args)}
  f.seeds.capture=function(...args:any[]){counts.seeds++;return Reflect.apply(captureSeed,this,args)}
  let lateFault=false,join=true,lastDraft:any,lastLight:any,legacy=false,commuting=false,prefix:any,beforeLight:(()=>void)|undefined,beforePhysical:(()=>void)|undefined
+ let versioned=false,versionedFrames=0
  f.engine.host.prepareFinalizedWorld=(draft:any)=>{
   lastDraft=draft;if(!join)return undefined
   const participants:any[]=[]
@@ -99,8 +101,23 @@ async function fixture(t:import('node:test').TestContext,completePopulationRevie
    }
    beforeLight?.()
    if(legacy){const reference=f.references.prepareUniverse(f.manager.entities,f.mint());participants.push(reference,journal.prepare(moves.map((movement:any)=>({kind:'move',movement})),{allocations:reference.allocations,registry:f.manager.entities}));lastLight=f.population(reference,draft,operations)}
-   else{participants.push(journal.prepare(moves.map((movement:any)=>({kind:'move',movement}))));lastLight=f.lights.prepareSourceFrame({references:f.references,registry:f.manager.entities,draft,operations:prefix?operations.map((operation:any)=>({...operation,prefix})):operations,...(commuting?{commutingActor:f.player}:{})});counts.frames++}
-   participants.push(lastLight)
+   else{
+    const lightOptions={references:f.references,registry:f.manager.entities,draft,operations:prefix?operations.map((operation:any)=>({...operation,prefix})):operations,...(commuting?{commutingActor:f.player}:{})}
+    const roster=versioned&&spatial?.walkOffset&&api.captureAuthorityRosterVersion(f.manager)
+    lastLight=roster&&f.lights.tryPrepareWalkOffsetFrame(lightOptions,roster)
+    if(lastLight){
+     const first=participants.length
+     participants.push(lastLight)
+     participants.splice(first,0,journal.prepareWalkOffset(moves[0],roster))
+     versionedFrames++
+    }else{
+     participants.push(journal.prepare(moves.map((movement:any)=>({kind:'move',movement}))))
+     lastLight=f.lights.prepareSourceFrame(lightOptions)
+     participants.push(lastLight)
+    }
+    counts.frames++
+   }
+   if(legacy)participants.push(lastLight)
    const word=f.aid.preparePcCurrentAidFinalizedWorld(draft),overlays=f.pool.prepareFinalizedWorld(draft)
    if(word)participants.push(word);if(overlays)participants.push(overlays)
    if(lateFault)participants.push({preflightApply(){},apply(){throw Error('late fixed-roster source frame fault')},preflightRollback(){},rollback(){},publish(){},discard(){}})
@@ -112,7 +129,7 @@ async function fixture(t:import('node:test').TestContext,completePopulationRevie
   finish(){commit(f.prepare((draft:any)=>{assert.equal(motion.stageFinishSegment(draft),true)}))},
   continue(target:number[]){commit(f.prepare((draft:any)=>{assert.equal(motion.stageContinueSegment(target,draft),true)}))},
   prefix(value:any){prefix=value},commuting(value=true){commuting=value},fault(value=true){lateFault=value},join(value:boolean){join=value},legacy(value:boolean){legacy=value},beforeLight(value?:()=>void){beforeLight=value},beforePhysical(value?:()=>void){beforePhysical=value},
-  observeOffset(value?:(actor:any)=>void){observeOffset=value},lastDraft:()=>lastDraft,lastLight:()=>lastLight}
+  observeOffset(value?:(actor:any)=>void){observeOffset=value},versioned(value:boolean){versioned=value},versionedFrames:()=>versionedFrames,lastDraft:()=>lastDraft,lastLight:()=>lastLight}
 }
 function projection(f:any){return{lights:JSON.stringify(f.lights.snapshot()),refs:JSON.stringify(f.references.snapshot()),point:point(f),offset:[...f.motion.sourceOffset(f.player)],render:f.lights.renderState.read(f.player)}}
 function view(f:any){const state=f.motion.snapshot(),handle=f.references.handleFor(f.player),ground=f.order.read(handle);return{...projection(f),aid:aid(f),clock:f.engine.clockMs,motion:state,ground:{pose:ground.pose,offset:ground.facts.screenOffset}}}
@@ -144,6 +161,43 @@ test('fixed-roster source offset and overlay-removal order matches the complete 
  f.legacy(true);const old=f.engine.prepareAdvance(0,action);old.commit();assert.deepEqual(projection(f),fast,'same exact ordered native operations and source prefix')
  old.rollback();assert.deepEqual(projection(f),baseline);f.legacy(false);commit(f.engine.prepareAdvance(0,action))
  assert.deepEqual(projection(f),fast);assert.equal(f.lights.diagnostics().pendingParticipants,0)
+})
+
+test('versioned Walk offset matches the full frame and preserves a newer render word on rejection',async t=>{
+ const f=await fixture(t,true,true),render=f.lights.renderState
+ f.begin([origin[0]+1,origin[1]+1])
+ const prepare=()=>f.engine.prepareAdvance(0,(draft:any)=>{
+   const result=f.motion.stageFrame(draft)
+   assert.equal(result.status,'advanced')
+   assert.equal(result.crossings,0)
+ })
+ const snapshot=()=>({world:projection(f),clock:f.engine.clockMs,aid:aid(f),ground:JSON.stringify(f.order.snapshot())})
+ const before=snapshot(),beforeMotion=f.motion.snapshot()
+ f.versioned(true)
+ const fast=prepare();fast.commit()
+ assert.equal(f.versionedFrames(),1)
+ const expected=snapshot()
+ fast.rollback();assert.deepEqual(snapshot(),before)
+
+ f.versioned(false)
+ const full=prepare();full.commit()
+ assert.deepEqual(snapshot(),expected)
+ full.rollback();assert.deepEqual(snapshot(),before)
+
+ f.versioned(true)
+ const word=(render.read(f.npc)^1)>>>0
+ f.beforePhysical(()=>render.write(f.npc,word))
+ const stale=prepare()
+ assert.throws(()=>stale.commit(),/expired prepared state|prepared state was superseded/)
+ stale.rollback();f.beforePhysical()
+ assert.equal(render.read(f.npc),word)
+ assert.deepEqual(f.motion.snapshot(),beforeMotion)
+ assert.equal(JSON.stringify(f.order.snapshot()),before.ground)
+ assert.equal(f.lights.diagnostics().pendingParticipants,0)
+ commit(prepare())
+ assert.equal(f.versionedFrames(),3)
+ assert.equal(render.read(f.npc),word)
+ assert.deepEqual(f.motion.sourceOffset(f.player),expected.world.offset)
 })
 
 test('source frames refresh independently written words and reject a write during reused image preparation',async t=>{
