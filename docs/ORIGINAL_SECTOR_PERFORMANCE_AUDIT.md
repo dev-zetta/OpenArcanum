@@ -142,6 +142,19 @@ Prioritize work in this order:
    CPU and GC samples, and gameplay equality. Consider Workers only for a
    remaining independent CPU task proven large enough to cover transfer cost.
 
+The existing revision coverage is incomplete for step 1. `Manager` has a
+monotonic owned-registry revision, `AuthorityObjectLights` has an epoch, and
+`InventoryOwnership` has a lifecycle revision. But `InventoryOwnership.items`
+is a publicly reachable mutable `Map`, and `CharacterProgression.state` is a
+publicly reachable mutable state object. Their ordinary revision counters
+cannot prove that all direct edits were observed. Before substituting a stamp
+for the current census, close those write paths behind owner methods or
+immutable generations, make apply **and undo** advance the stamp, and test
+direct edits, same-ID remove/reinsert, late callback mutation and restore.
+The previous Effect `TxRef` experiment changed only the motion record and
+did not beat the direct control; adding another state library alone cannot
+replace this writer audit.
+
 The small rectangular-grid correction and focused sector tests pass. It does
 not affect the 3×3 alpha route and was not performance-qualified as a speedup.
 
