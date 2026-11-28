@@ -43,8 +43,8 @@ export class SectorGrid<Value extends GridSector = GridSector> {
   }
 
   create(width: number, height: number): void {
-    this.sectors = new Array(width)
-    for (let i = 0; i < width; i++) this.sectors[i] = new Array(height)
+    this.sectors = new Array(height)
+    for (let y = 0; y < height; y++) this.sectors[y] = new Array(width)
   }
 
   add(sector: Value): void {

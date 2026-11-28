@@ -298,6 +298,13 @@ test('sector grid includes coordinate zero and excludes map dimensions at the ed
   assert.equal(grid.get(0, 0), undefined)
 })
 
+test('sector grid allocates rows by height and columns by width', () => {
+  const grid = new engine.SectorGrid({ width: 2, height: 4, async loadSector() { return null } })
+  grid.create(2, 4)
+  assert.equal(grid.sectors.length, 4)
+  assert.deepEqual(grid.sectors.map(row => row.length), [2, 2, 2, 2])
+})
+
 test('sector loading aligns original SEC grids with converted entity coordinates without mutating cached assets', async () => {
   const paths = []
   const { EventEmitter } = require('node:events') as typeof import('node:events')
