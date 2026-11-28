@@ -9,6 +9,7 @@ import ScriptEngine from '../../shared/scripting/ScriptEngine'
 import type {ScriptTransactionDraft} from '../../shared/scripting/ScriptApi'
 import {ATTRIBUTE_IDS} from '../../shared/character/NeutralStats'
 import {originalEncumbranceLevel} from '../../shared/character/OriginalEncumbrance'
+import {authorityProfile} from '../../shared/profiler/runtime'
 import InventoryOwnership from './InventoryOwnership'
 import AuthorityScripts, {readAuthorityScriptsBindingMap} from './AuthorityScripts'
 import AuthorityResources, {readAuthorityResourceActor, readAuthorityResourceRevision} from './AuthorityResources'
@@ -71,7 +72,7 @@ export default class AuthorityOriginalPcMotionInputs {
   #fields: Field[]=[]
   #nodes: Node[]=[]
   #flags: Set<string>[]=[]
-  #basePrimary: readonly number[]=[]
+  readonly #sourceMapId: string
   #lease: EntityAllocationLease | null
   #epoch: string
   #reading=false
@@ -129,9 +130,18 @@ export default class AuthorityOriginalPcMotionInputs {
     }
     const rawStats=pin(options.player.critter!,'stats')
     check(rawStats&&typeof rawStats==='object','current source primary stat projection required')
-    this.#basePrimary=Object.freeze(ATTRIBUTE_IDS.map(id=>{
+    const basePrimary=ATTRIBUTE_IDS.map(id=>{
       const value=pin(rawStats,id);check(typeof value==='number'&&Number.isInteger(value),'source base primary integer required');return value
-    }))
+    })
+    // The catalog is branded only after it has been deeply frozen. Decode the
+    // source proof once. The live base stats are still pinned as DATA above.
+    const catalog=this.#options.catalog
+    assertOriginalSocialCatalog(catalog)
+    const source=originalSocialActor(catalog,'16086.json'),ordinary=deriveReviewedOriginalOrdinaryStats(catalog,'16086.json')
+    check(source.type==='Pc'&&source.prototype===16086&&ordinary.profile==='source-human-pc64'&&
+      originalSocialInt(source,'CURRENT_AID')>>>0===0x28002000&&basePrimary.every((value,index)=>value===ordinary.stats[index]),
+      'reviewed ordinary PC/effect64 source and base primary projection required')
+    this.#sourceMapId=source.mapId
     this.#lease=allocation.call(options.manager,options.player as unknown as Entity)
     this.#epoch=epoch(readAuthorityResourceRevision(options.resources))
     this.read()
@@ -146,7 +156,8 @@ export default class AuthorityOriginalPcMotionInputs {
       // receipt. The descriptor shape and all other captured fields stay exact.
       const matches=same(expected,current)||field.object===o.player&&field.key==='map'&&expected&&Object.hasOwn(expected,'value')&&
         same({...expected,value:readAuthorityOriginalPcAidMap(o.currentAid,o.player)},current)
-      check(matches&&(!field.ownedRegistry||pcInputOwnedProperty(field.object,field.key)===field.ownedRegistry),'captured source DATA edge changed: '+String(field.key))
+      if(!matches||field.ownedRegistry&&pcInputOwnedProperty(field.object,field.key)!==field.ownedRegistry)
+        fail('captured source DATA edge changed: '+String(field.key))
     }
     for(const node of this.#nodes)check(Object.getPrototypeOf(node.object)===node.prototype,'captured source prototype changed')
   }
@@ -164,10 +175,7 @@ export default class AuthorityOriginalPcMotionInputs {
     check(readAuthorityScriptsBindingMap(o.scripts,o.player)===o.map,'controlled Script world differs')
     check(readAuthorityResourceActor(o.resources,o.player).profile==='original-pc64','genuine selected source PC Resource required')
     this.#current();validateProgression.call(o.progression);this.#current()
-    assertOriginalSocialCatalog(o.catalog)
-    const source=originalSocialActor(o.catalog,'16086.json'),ordinary=deriveReviewedOriginalOrdinaryStats(o.catalog,'16086.json')
-    check(source.mapId===o.map.id&&source.type==='Pc'&&source.prototype===16086&&ordinary.profile==='source-human-pc64'&&
-      originalSocialInt(source,'CURRENT_AID')>>>0===0x28002000&&this.#basePrimary.every((value,index)=>value===ordinary.stats[index]),
+    check(this.#sourceMapId===o.map.id,
       'reviewed ordinary PC/effect64 source and base primary projection required')
     const currentAid=readAuthorityOriginalCurrentAid(o.currentAid,o.player,draft)
     // Immutable source28002000 remains the provenance. The genuine Aid owner
@@ -228,10 +236,11 @@ export default class AuthorityOriginalPcMotionInputs {
   read(draft?:ScriptTransactionDraft,allowCommittedWalkRead=false):AuthorityOriginalPcMotionInputReading {
     const o=this.#scope();check(!this.#registration&&!this.#registrationReservation&&!this.#registrationTransitioning,'motion input registration reserves ordinary reads')
     check(!this.#reading,'input read/disposal is nonreentrant');this.#reading=true
+    const profileSpan=authorityProfile.begin('movement','Read PC motion inputs')
     try {
       if(draft){assertDraft.call(o.scripts.engine,draft);return draft.guard(()=>this.#snapshot(draft,allowCommittedWalkRead))}
       return this.#snapshot()
-    }finally{this.#reading=false}
+    }finally{this.#reading=false;authorityProfile.end(profileSpan)}
   }
   /** Registry edge only. The same controlled allocation, supplier witnesses,
    * Resource epoch and semantic inputs survive; no constructor/provider replay
@@ -309,7 +318,7 @@ export default class AuthorityOriginalPcMotionInputs {
   dispose():void {
     check(!this.#reading,'input read/disposal is nonreentrant')
     check(!this.#registrationReservation&&!this.#registrationTransitioning&&!this.#registration,'finish motion input registration before disposal')
-    this.#options=null;this.#bindings=null;this.#fields=[];this.#nodes=[];this.#flags=[];this.#basePrimary=[];this.#lease=null
+    this.#options=null;this.#bindings=null;this.#fields=[];this.#nodes=[];this.#flags=[];this.#lease=null
   }
 }
 const read=AuthorityOriginalPcMotionInputs.prototype.read

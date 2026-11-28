@@ -267,3 +267,44 @@ can compare completed objects. Either requires an authoritative mutation
 boundary before it can avoid these current validations. Existing
 [Socket.IO delivery guarantees](https://socket.io/docs/v4/delivery-guarantees/)
 address packet delivery; they do not remove snapshot construction work.
+
+## MicroProfiler Walk and ownership census, 2026-11-28
+
+The Walk input owner now decodes the frozen PC source stats once. Each draft
+still checks live stat descriptors, flags, allocation, source map, current
+animation, and Resource and Campaign state at the existing fences. The
+ownership census uses the installed immutable registry generation to prove
+ordered membership. It still checks live map links and all actor and item
+witnesses at both fences. Mutable registries still use the full row review.
+
+The new spans distinguish the motion-input read from the ownership census
+capture and rechecks. In the optimized Walk trace, the slowest authority tick
+took 725 ms, including 549 ms across its Walk drafts and 136 ms in snapshot
+publication. Motion-input reads took 418 ms within those drafts. Across the
+capture, 424 drafts made 2,282 motion-input reads. These measurements are
+inclusive wall time and can include runtime pauses.
+
+| Live Electron measurement | `1c4749e` with matching spans | Optimized |
+| --- | ---: | ---: |
+| Native Walk tick median | 385.2 ms | 363.7 ms |
+| Native Walk tick p95 | 660.3 ms | 692.1 ms |
+| Same-sector Walk tick p95 | 612.2 ms | 598.1 ms |
+| Active tick p95 | 758.0 ms | 722.4 ms |
+| Active ticks above 50 ms | 203 of 203 | 202 of 202 |
+| PC Walk draft p95 | 126.0 ms | 117.4 ms |
+| Motion-input read p95 | 4.1 ms | 4.0 ms |
+| Ownership census capture p95 | 9.3 ms | 9.2 ms |
+| Ownership census recheck p95 | 3.9 ms | 3.2 ms |
+| Ownership validation p95 | 46.8 ms | 36.1 ms |
+
+Both runs used the same UI and desktop build, world hash, melee seed 92,
+512 MiB old-space, 8 MiB semi-space and 8 GiB process data ceiling. Both
+processed 912 native drafts and completed equipment, dialogue, the seeded
+melee hit, the temple round trip and the checkpoint load in fresh Electron
+and authority processes with zero recorded errors. All four captures on each
+build contain three lanes with zero dropped events. The baseline was run
+from a scratch copy of `1c4749e` with the same three additional timing spans.
+Private receipts and traces are in
+`local-data/test-results/2026-11-28-walk-ownership-census/` under
+`baseline-matched` and `live`. The individual validation scopes improved in
+this pair, while the full Walk tick p95 rose and remains above 50 ms.

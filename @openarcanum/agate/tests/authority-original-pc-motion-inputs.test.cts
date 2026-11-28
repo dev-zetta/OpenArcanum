@@ -95,6 +95,18 @@ test('path Strength follows genuine PC primary purchases and rollback independen
   assert.equal(f.player.critter.stats.strength,sourceStrength)
   write.rollback();assert.deepEqual(f.inputs.read(),before)
 })
+test('cached source stats do not admit changes to the live base stats or source map id',async t=>{
+  const f=await fixture(t),before=f.inputs.read(),stats=f.player.critter.stats,map=f.player.map
+  const strength=stats.strength,id=map.id,descriptor=Object.getOwnPropertyDescriptor(stats,'strength')
+  stats.strength=strength+1
+  assert.throws(()=>f.inputs.read(),/captured source DATA edge changed: strength/)
+  if(descriptor)Object.defineProperty(stats,'strength',descriptor)
+  else delete stats.strength
+  map.id='different source map'
+  assert.throws(()=>f.inputs.read(),/captured source visual descriptor changed: id/)
+  map.id=id
+  assert.deepEqual(f.inputs.read(),before)
+})
 test('copied content, foreign genuine owners and a source NPC do not mint controlled-PC motion inputs',async t=>{
   const f=await fixture(t),other=await fixture(t)
   const wrongSocial={name:'Error',message:/^Unsupported original social state: campaign stats belong to another social world or engine$/},

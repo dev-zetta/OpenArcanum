@@ -206,6 +206,28 @@ test('late grid callbacks cannot reorder or move world members into the census',
   assert.throws(() => f.ownership.validateCurrent(), /inputs changed/i)
 })
 
+test('sealed registry census still rejects late map membership, item and generation changes', async () => {
+  const f = await fixture()
+  const foreignMap = { ...f.map, id: 'Outside authority world' }
+  const foreign = await f.add('foreign', { Base: { prototype: 2001 } }, 'foreign', foreignMap)
+  f.manager.enableAuthorityRegistry()
+  const generation = f.manager.entities
+  f.bindGrid()
+  assert.doesNotThrow(() => f.ownership.validateCurrent())
+  f.grid(() => { foreign.map = f.map })
+  assert.throws(() => f.ownership.validateCurrent(), /inputs changed/i)
+  foreign.map = foreignMap
+  f.grid(() => { f.second.item.weight = 2 })
+  assert.throws(() => f.ownership.validateCurrent(), /inputs changed/i)
+  assert.equal(f.manager.entities === generation, true)
+  f.second.item.weight = 1
+  f.grid(() => { f.manager.removeEntity(foreign) })
+  assert.throws(() => f.ownership.validateCurrent(), /inputs changed/i)
+  assert.equal(f.manager.entities === generation, false)
+  f.grid(() => {})
+  assert.doesNotThrow(() => f.ownership.validateCurrent())
+})
+
 test('late callbacks cannot promote a plain world row into an Item backlink', async () => {
   const f = await fixture(), scenery = await f.add('plain-item-promotion', { Base: { prototype: 2001 } })
   f.bindGrid()

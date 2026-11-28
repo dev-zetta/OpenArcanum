@@ -3,7 +3,7 @@ import type {RawEntityDocument} from '../../shared/entity/EntityData'
 import type AuthorityAmmo from './AuthorityAmmo'
 import type {AuthorityAmmoRestoreWeightContext} from './AuthorityAmmo'
 import type {OriginalAmmoPhysicalConstruction} from './OriginalAmmoSource'
-import {readOwnedRegistryGenerationMetadata,readOwnedRegistryProperty,registryMapGet} from '../../shared/entity/OwnedRegistryGeneration'
+import {readOwnedRegistryGenerationMetadata,readOwnedRegistryProperty,registryMapForEach,registryMapGet} from '../../shared/entity/OwnedRegistryGeneration'
 import { failure as error, exactKeys, integer, validPosition, position, samePosition as same, type AuthorityEntity, type ActorEntity, type ItemEntity, type AuthorityMap, type AuthorityTile, type InventoryComponent, type InventoryEntry, type Position, type Outcome, type OwnWrite, type Transaction, type ItemComponent, type VisualComponent } from './AuthorityTypes'
 import {types} from 'node:util'
 import {createAuthorityRawPlanningData,readAuthorityRawPlanningField,readAuthorityRawPlanningOwn,readAuthorityRawPlanningFlags,readAuthorityRawPlanningRecord,readAuthorityRawPlanningArray,readAuthorityRawPlanningMap,pinAuthorityRawPlanningAccessor,assertAuthorityRawPlanningData,disposeAuthorityRawPlanningData,type AuthorityRawPlanningData} from './AuthorityRawPlanningData'
@@ -501,7 +501,11 @@ function reviewOwnershipCensusWitness(witness:OwnershipCensusWitness):void {
  * passed to source callbacks. Recheck the intake after those callbacks so an
  * earlier reciprocal check cannot bless their later mutations. */
 function ownershipValidationCensus(map: AuthorityMap, reviewedUnlisted: boolean): OwnershipValidationCensus {
-  const manager = map.entityManager, registry = manager.entities, registryRows = [...registry], maps = authorityMaps(map),
+  const captureSpan = authorityProfile.begin('ownership', 'Capture ownership census')
+  try {
+  const manager = map.entityManager, registry = manager.entities,
+    ownedRegistry = readOwnedRegistryProperty<string, AuthorityEntity>(manager,'entities'),
+    registryRows = ownedRegistry === registry ? null : [...registry], maps = authorityMaps(map),
     entities = entitiesOf(map), bySource = new Map<string, AuthorityEntity>(),
     components = new Map<AuthorityEntity, InventoryComponent | null | undefined>(),
     claims = new Map<unknown, AuthorityEntity[]>(), parents = new Map<unknown, AuthorityEntity[]>(), reviews: OwnershipCensusWitness[] = []
@@ -540,12 +544,30 @@ function ownershipValidationCensus(map: AuthorityMap, reviewedUnlisted: boolean)
     ownershipCensusDefineProperty(reviews,`${reviews.length}`,{__proto__:null,value:{entity,rich,component,inventory,values,descriptors,rows},writable:true,enumerable:true,configurable:true} as PropertyDescriptor)
   }
   return { entities, bySource, components, claims, parents, assertCurrent() {
-    const currentMaps = authorityMaps(map), currentRows = [...registry], currentEntities = entitiesOf(map)
-    if (map.entityManager !== manager || manager.entities !== registry || currentMaps.length !== maps.length || currentMaps.some((value, index) => value !== maps[index]) ||
-      currentRows.length !== registryRows.length || currentRows.some(([id, entity], index) => id !== registryRows[index]![0] || entity !== registryRows[index]![1]) ||
-      currentEntities.length !== entities.length || currentEntities.some((entity, index) => entity !== entities[index])) changed()
+    const reviewSpan = authorityProfile.begin('ownership', 'Recheck ownership census')
+    try {
+    const currentMaps = authorityMaps(map)
+    if (registryRows) {
+      const currentRows = [...registry], currentEntities = entitiesOf(map)
+      if (map.entityManager !== manager || manager.entities !== registry || currentMaps.length !== maps.length || currentMaps.some((value, index) => value !== maps[index]) ||
+        currentRows.length !== registryRows.length || currentRows.some(([id, entity], index) => id !== registryRows[index]![0] || entity !== registryRows[index]![1]) ||
+        currentEntities.length !== entities.length || currentEntities.some((entity, index) => entity !== entities[index])) changed()
+    } else {
+      // The private generation proves ordered registry membership. Entity map
+      // links are still live, including rows that were outside the census.
+      if (map.entityManager !== manager || readOwnedRegistryProperty(manager,'entities') !== ownedRegistry ||
+        currentMaps.length !== maps.length || currentMaps.some((value, index) => value !== maps[index])) changed()
+      const worldMaps = new Set(currentMaps)
+      let index = 0
+      registryMapForEach(registry, entity => {
+        if (worldMaps.has(entity.map) && entity !== entities[index++]) changed()
+      })
+      if (index !== entities.length || map.entityManager !== manager || readOwnedRegistryProperty(manager,'entities') !== ownedRegistry) changed()
+    }
     for (let index=0;index<reviews.length;index++) reviewOwnershipCensusWitness(reviews[index]!)
+    } finally { authorityProfile.end(reviewSpan) }
   } }
+  } finally { authorityProfile.end(captureSpan) }
 }
 
 /** Boolean counterpart used only by the private bulk pass. Private wire rows
