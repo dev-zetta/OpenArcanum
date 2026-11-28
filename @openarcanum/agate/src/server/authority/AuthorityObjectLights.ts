@@ -1987,6 +1987,25 @@ export default class AuthorityObjectLights {
     roster.assertCurrent(this.#manager)
     return this.#prepareSourceFrame(options, undefined, {roster, referenceEpoch, binding, ownerIndex})
   }
+  /** A tile crossing inside one sector affects only this owner and the two
+   * Ground tile buckets. Cross-sector and color-bearing frames remain full. */
+  tryPrepareWalkTileFrame(options: ObjectLightSourceFrameOptions, roster: AuthorityRosterVersion): PreparedObjectLights | undefined {
+    const referenceEpoch = options.references.allocationEpoch
+    const actor = this.#player, operation = options.operations[0], overlay = this.#overlayDrafts.get(options.draft), mask = overlay?.operations[0]
+    const binding = this.#bindings.get(actor.sourcePath), ownerIndex = this.#world.owners.findIndex(row => row.sourcePath === actor.sourcePath)
+    if (!this.#completePopulationReviews || options.registry !== roster.registry || options.commutingActor ||
+        !binding?.structure || !binding.reference || ownerIndex < 0 || options.operations.length !== 1 ||
+        operation?.kind !== 'move' || operation.actor !== actor || operation.prefix || operation.mapId !== actor.map.id ||
+        overlay?.operations.length !== 1 || mask?.kind !== 'mask-render' || mask.actor !== actor || mask.mask !== 0xf7ffffff ||
+        selectedHasColors.call(this.#renderState)) return undefined
+    const from = this.#actorPose(actor), to = operation.location
+    if (!Array.isArray(to) || to.length !== 2 ||
+        Math.abs(from[0] - to[0]) > 1 || Math.abs(from[1] - to[1]) > 1 ||
+        Math.floor(from[0] / 64) !== Math.floor(to[0] / 64) ||
+        Math.floor(from[1] / 64) !== Math.floor(to[1] / 64) || samePoint(from, to)) return undefined
+    roster.assertCurrent(this.#manager)
+    return this.#prepareSourceFrame(options, undefined, {roster, referenceEpoch, binding, ownerIndex})
+  }
   /** A completed center can change only the controlled render word (for
    * example Walk to Stand). It retains the same versioned owner/roster proof
    * as an offset frame, without manufacturing a physical movement. */

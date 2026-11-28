@@ -103,12 +103,13 @@ async function fixture(t:import('node:test').TestContext,completePopulationRevie
    if(legacy){const reference=f.references.prepareUniverse(f.manager.entities,f.mint());participants.push(reference,journal.prepare(moves.map((movement:any)=>({kind:'move',movement})),{allocations:reference.allocations,registry:f.manager.entities}));lastLight=f.population(reference,draft,operations)}
    else{
     const lightOptions={references:f.references,registry:f.manager.entities,draft,operations:prefix?operations.map((operation:any)=>({...operation,prefix})):operations,...(commuting?{commutingActor:f.player}:{})}
-    const roster=versioned&&spatial&&(spatial.walkOffset&&moves.length===1||moves.length===0)&&api.captureAuthorityRosterVersion(f.manager)
-    lastLight=roster&&(moves.length===0?f.lights.tryPrepareWalkWordFrame(lightOptions,roster):f.lights.tryPrepareWalkOffsetFrame(lightOptions,roster))
+    const roster=versioned&&spatial&&moves.length<=1&&api.captureAuthorityRosterVersion(f.manager)
+    lastLight=roster&&(moves.length===0?f.lights.tryPrepareWalkWordFrame(lightOptions,roster):
+      operations[0]?.kind==='move'?f.lights.tryPrepareWalkTileFrame(lightOptions,roster):f.lights.tryPrepareWalkOffsetFrame(lightOptions,roster))
     if(lastLight){
      const first=participants.length
      participants.push(lastLight)
-     if(moves.length)participants.splice(first,0,journal.prepareWalkOffset(moves[0],roster))
+     if(moves.length)participants.splice(first,0,operations[0]?.kind==='move'?journal.prepareWalkTile(moves[0],roster):journal.prepareWalkOffset(moves[0],roster))
      versionedFrames++
     }else{
      participants.push(journal.prepare(moves.map((movement:any)=>({kind:'move',movement}))))
@@ -272,6 +273,34 @@ test('fixed-roster source crossing and late failure rewind physical buckets grou
  assert.equal(f.map.getTile(...origin).Pc===bucket,true);assert.equal(sector.entities===entities,true);assert.equal(f.references.allocationRevision()===revision,true)
  f.fault(false);assert.equal(f.frame().crossings,1);assert.deepEqual(point(f),[origin[0]+1,origin[1]+1]);assert.equal(f.references.allocationRevision()===revision,true)
  assert.deepEqual(f.order.read(f.references.handleFor(f.player)).pose.location,point(f));assert.deepEqual(f.counts.universes,0);assert.equal(f.counts.seeds,0)
+})
+
+test('versioned same-sector Walk crossing matches the full frame and rewinds its Ground and Light state',async t=>{
+ const f=await fixture(t,true,true);f.begin([origin[0]+1,origin[1]+1]);f.frame(0);f.frame();f.frame()
+ const snapshot=()=>({...projection(f),ground:JSON.stringify(f.order.snapshot()),aid:aid(f),clock:f.engine.clockMs})
+ const before=snapshot(),beforeMotion=f.motion.snapshot(),prepare=()=>f.engine.prepareAdvance(58,(draft:any)=>{
+   assert.equal(f.motion.stageFrame(draft).crossings,1)
+ })
+ f.versioned(true)
+ const fast=prepare();fast.commit();assert.equal(f.versionedFrames(),1)
+ const expected=snapshot()
+ assert.deepEqual(f.order.read(f.references.handleFor(f.player)).pose.location,[origin[0]+1,origin[1]+1])
+ fast.rollback();assert.deepEqual(snapshot(),before)
+
+ f.versioned(false)
+ const full=prepare();full.commit();assert.deepEqual(snapshot(),expected)
+ full.rollback();assert.deepEqual(snapshot(),before)
+
+ f.versioned(true)
+ const stale=prepare(),render=f.lights.renderState,word=(render.read(f.npc)^1)>>>0
+ render.write(f.npc,word)
+ assert.throws(()=>stale.commit(),/canonical render words changed|expired prepared state|prepared state was superseded/)
+ stale.rollback();assert.deepEqual(f.motion.snapshot(),beforeMotion)
+ assert.deepEqual(f.order.read(f.references.handleFor(f.player)).pose.location,origin)
+ commit(prepare());assert.equal(f.versionedFrames(),3)
+ assert.deepEqual(f.order.read(f.references.handleFor(f.player)).pose.location,[origin[0]+1,origin[1]+1])
+ assert.equal(render.read(f.npc),word)
+ assert.equal(f.counts.universes,0);assert.equal(f.counts.seeds,0)
 })
 
 test('straight continuation consumes a real equal-word invalidation without rebuilding its published roster',async t=>{

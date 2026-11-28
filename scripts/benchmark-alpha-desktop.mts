@@ -43,7 +43,7 @@ type CheckpointResources = {action: string; clockMs: number; actor: {id: string}
 type Samples = {
   worldSha256: string; errors: string[]; electron: string
   authority: {ticks: {ms: number; map: string; nativeMovement: boolean; sameSector: number; crossing: number; travel: number; melee: boolean;
-    nativeMotionDrafts: number; versionedOffsetDrafts: number; versionedWordDrafts: number; startIntervalMs?: number; startDelayMs?: number; missedStartSlots: number}[]; placements: number[];
+    nativeMotionDrafts: number; versionedOffsetDrafts: number; versionedWordDrafts: number; versionedTileDrafts: number; startIntervalMs?: number; startDelayMs?: number; missedStartSlots: number}[]; placements: number[];
     profileParts: string[];
     checkpointResources: CheckpointResources[];
     overlap: number; seededAttacks: number; runtime: {argv: string[]; tickIntervalMs: number; dataSoftBytes: number; dataHardBytes: number}}
@@ -273,6 +273,7 @@ try {
       nativeMotionDrafts: authority.ticks.reduce((sum, tick) => sum + tick.nativeMotionDrafts, 0),
       versionedOffsetDrafts: authority.ticks.reduce((sum, tick) => sum + tick.versionedOffsetDrafts, 0),
       versionedWordDrafts: authority.ticks.reduce((sum, tick) => sum + tick.versionedWordDrafts, 0),
+      versionedTileDrafts: authority.ticks.reduce((sum, tick) => sum + tick.versionedTileDrafts, 0),
       tickStartIntervals: summarize(startInterval), tickStartDelays: summarize(startDelay),
       estimatedMissedStartSlots: authority.ticks.reduce((sum, tick) => sum + tick.missedStartSlots, 0),
       sameSectorTicks: summarize(sameSector), crossingTicks: summarize(crossings), travelTicks: summarize(travel),

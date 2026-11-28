@@ -90,11 +90,12 @@ the recovered engine include stats, effects, items and critter changes.
 Our separate native NPC movement continuation already consumes the slot
 `0x80` speed refresh (`OriginalAttackMoveUpdate.ts`); the selected PC Walk
 driver does not yet have equivalent event-driven input invalidation. Its
-current input reader rechecks source stats, Resources, Campaign, Progression,
-Social and current carrying through repeated transaction phases. Light also
-performs complete fresh Reference/owner population reviews, including
-binding and allocation checks, during ordinary offset-only Walk drafts.
-This policy catches uncoordinated actor, registry and component changes but
+input reader rechecks source stats, Resources, Campaign, Progression,
+Social and current carrying through repeated transaction phases. At audit
+time, Light also performed complete fresh Reference/owner population reviews
+during ordinary Walk drafts. Versioned offset, word-only and same-sector
+crossing paths now use localized checks under their stated guards.
+The full-review policy catches uncoordinated actor, registry and component changes but
 has work proportional to the loaded population, unlike the original's
 tile/sector queries and local dirty updates.
 
@@ -117,8 +118,11 @@ reads sampled about 0.76 seconds after the carrying optimization, while
 generator/AI and Light population reviews sampled about 1.9 and 1.8 seconds.
 The dirty speed bit alone therefore cannot account for the remaining gap;
 the repeated whole-population work and multi-draft ticks need separate
-measurement after versioned invalidation is implemented. No runtime or
-performance claim is made from this source audit.
+measurement after versioned invalidation is implemented. The subsequent
+word-only and same-sector Walk paths use the existing roster/allocation
+revisions and localized Light/Ground updates. Their bounded Electron results
+are recorded in [first alpha](FIRST_ALPHA.md#versioned-same-sector-walk-crossings).
+This source audit alone makes no runtime or performance claim.
 
 ## Run intent and admission
 

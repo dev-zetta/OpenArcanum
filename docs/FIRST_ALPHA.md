@@ -1773,8 +1773,7 @@ and the fixed published roster, Light now prepares just the controlled render
 word. The same versioned registry and allocation guards used by ordinary
 offset-only frames still run at preparation, apply and publication. A changed
 canonical render word rejects the pending receipt, and rollback leaves the
-accepted pose intact. General light operations and physical tile crossings
-retain the full population path.
+accepted pose intact. General light operations retain the full population path.
 
 The full Electron campaign replay used the same imported world hash
 `36ebd2dfe6c899009738993dcca268d74c0c2dd13f10544489744ebba138f5f3`,
@@ -1798,9 +1797,39 @@ does not qualify the 50 ms target. The full Electron receipt is at
 the headless control and candidate receipts are in the same directory and
 `local-data/test-results/2026-11-28-alpha-walk-multiple-drafts/`.
 
-Versioned mutation boundaries for carrying, stats/effects, all Light owner
-changes and non-offset physical movement remain the next substantial
-performance work. The release responsiveness gate remains open.
+### Versioned same-sector Walk crossings
+
+The selected PC's genuine one-tile crossing can now use the local Light owner
+and Ground splice when both tiles are in the same loaded sector. Ground reviews
+the source and destination tile buckets at preflight, apply and rollback, and
+rechecks the roster and allocation version at publication. Light owner and
+canonical render revisions also fence the candidate. A cross-sector move,
+object color, mixed overlay or
+unmatched source operation keeps the full path. The focused tests compare the
+selected crossing with the full candidate, rewind both states, reject a late
+destination occupant mutation and reject a late render-word change.
+
+Two full Electron campaign runs on the same imported world hash and 512 MiB / 8
+MiB / 8 GiB process caps completed the dagger pickup/equipment, original
+dialogue, seeded 55→53 HP and 50→49 fatigue strike, temple round trip and
+fresh-process reload. It recorded zero errors. The selected paths handled
+759 offset, 70 word-only and 83 same-sector tile drafts out of 912 motion
+drafts in each run. The previous and new runs each include 82 same-sector ticks
+and 193 native movement ticks.
+
+| Full Electron route | Overall tick p95 | Native Walk p95 | Same-sector p95 | Active ticks above 50 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Word-only build | 1,097 ms | 1,195 ms | 1,219 ms | 202 of 202 |
+| Same-sector build, first run | 790 ms | 790 ms | 689 ms | 202 of 202 |
+| Same-sector build, final adjacent-tile guard | 855 ms | 816 ms | 729 ms | 202 of 202 |
+
+The observed improvement has a single earlier control run and two candidate
+runs; a controlled repeated comparison is still needed for a stable speedup
+claim. The release responsiveness gate remains open. Receipts:
+`local-data/test-results/2026-11-28-alpha-walk-tile-local/live.json` and
+`local-data/test-results/2026-11-28-alpha-walk-tile-local/live-final.json`.
+Versioned mutation boundaries for carrying, stats/effects and all Light owner
+changes remain the next substantial performance work.
 
 ### Remaining release gates
 

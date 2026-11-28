@@ -293,7 +293,7 @@ interface State {
   revision: object
 }
 interface Candidate {
-  walkOffset?: {readonly roster: AuthorityRosterVersion; readonly referenceEpoch: number; readonly tileKey: string; preflighted: boolean}
+  walkOffset?: {readonly roster: AuthorityRosterVersion; readonly referenceEpoch: number; readonly tileKeys: readonly string[]; preflighted: boolean}
   planningRewinds?:Set<GroundPlanningRewind>
   singleMove?: true
   playerStepPreflight?: boolean
@@ -1411,16 +1411,25 @@ export default class AuthoritySourceGroundOrder {
     return this.#prepareLoadedMove(input, false, undefined, roster)
   }
 
+  /** The selected player can cross one tile inside its loaded sector. Review
+   * both affected buckets before/after application; publication checks versions. */
+  prepareLoadedWalkTile(input: LoadedMove, roster: AuthorityRosterVersion): PreparedSourceGroundOrder {
+    return this.#prepareLoadedMove(input, false, undefined, roster, true)
+  }
+
   #prepareLoadedMove(input: LoadedMove, auditAtPreflight: boolean, placement?: PreparedPartyPlacement,
-    roster?: AuthorityRosterVersion): PreparedSourceGroundOrder {
+    roster?: AuthorityRosterVersion, walkTile = false): PreparedSourceGroundOrder {
     const scope = this.#live(), before = this.#state, epoch = this.#epoch, referenceEpoch = scope.references.allocationEpoch, fields = data(input, ['handle', 'tile', 'facts']),
       entry = this.#known(before, fields.handle), tile = this.#tile(fields.tile), facts = this.#detachedFacts(entry, fields.facts)
     check(entry.active && entry.actor && entry.loaded && sectorContains(sectorAt(entry.loaded), tile), 'single loaded move requires the same covered sector')
     this.#covered(tile)
     if (roster) {
       roster.assertCurrent(scope.manager)
-      check(entry.actor.deref() === roster.registry.get('0') && entry.pose && samePose(entry.pose, tile) && samePose(entry.loaded, tile),
-        'Walk offset requires the controlled owner in its existing tile')
+      check(entry.actor.deref() === roster.registry.get('0') && entry.pose && samePose(entry.pose, entry.loaded) &&
+        (walkTile ? !samePose(entry.loaded, tile) &&
+          Math.abs(entry.loaded.location[0] - tile.location[0]) <= 1 &&
+          Math.abs(entry.loaded.location[1] - tile.location[1]) <= 1 : samePose(entry.loaded, tile)),
+        'Walk local move requires the controlled owner on its admitted source tile')
       this.#review(entry, true, undefined, true)
     }
     const splice = new Map<string, OriginalGroundOrderObject | null>()
@@ -1443,7 +1452,8 @@ export default class AuthoritySourceGroundOrder {
     const token = {}, candidate = this.#openCandidate(token)
     try {
       candidate.singleMove = true
-      if (roster) candidate.walkOffset = {roster, referenceEpoch, tileKey: tkey(tile), preflighted: false}
+      if (roster) candidate.walkOffset = {roster, referenceEpoch,
+        tileKeys: walkTile ? [tkey(entry.loaded!), tkey(tile)] : [tkey(tile)], preflighted: false}
       if (auditAtPreflight) candidate.playerStepPreflight = false
       if (placement && readOwnedRegistryProperty(scope.manager, 'entities')) {
         const physical = readAuthorityPartyPlacementGroundStep(placement), row = physical?.rows[0]
@@ -1752,7 +1762,7 @@ export default class AuthoritySourceGroundOrder {
     return prepared
   }
   #reviewWalkOffset(token: object, candidate: Candidate, state?: State): void {
-    const scope = this.#live(), {roster, referenceEpoch, tileKey} = candidate.walkOffset!
+    const scope = this.#live(), {roster, referenceEpoch, tileKeys} = candidate.walkOffset!
     const applied = candidate.status === 'applied'
     const assertVersion = () => {
       check(scope.references.allocationRevision() === candidate.before.revision && scope.references.allocationEpoch === referenceEpoch,
@@ -1763,7 +1773,7 @@ export default class AuthoritySourceGroundOrder {
     }
     assertVersion()
     if (!state) return
-    for (const key of state.loaded.get(tileKey) ?? []) this.#review(state.entries.get(key)!, true, undefined, true)
+    for (const tileKey of tileKeys) for (const key of state.loaded.get(tileKey) ?? []) this.#review(state.entries.get(key)!, true, undefined, true)
     assertVersion()
   }
   #operation(token: object, operation: 'preflight' | 'apply' | 'undo' | 'preflightUndo' | 'publish' | 'discard'): void {

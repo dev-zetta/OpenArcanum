@@ -25,6 +25,7 @@ before(async () => {
     export {default as AuthorityItemTransactions,readAuthorityItemFinalCandidate} from './server/authority/AuthorityItemTransactions';
     export {default as AuthoritySectorPlacement} from './server/authority/AuthoritySectorPlacement';
     export {default as ScriptEngine} from './shared/scripting/ScriptEngine';
+    export {captureAuthorityRosterVersion} from './server/authority/AuthorityRosterVersion';
     export {default as Manager} from './shared/entity/Manager';`, resolveDir: path.join(root, '@openarcanum/agate/src'),
     sourcefile: 'owned-authority-spatial-journal.ts'}, bundle: true, platform: 'node', format: 'cjs', target: 'node24',
     write: false, external: ['electron', 'workerpool'], loader: {'.glsl': 'text'}})
@@ -32,7 +33,7 @@ before(async () => {
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(built.outputFiles[0].text, compiled.filename); api = compiled.exports
 })
-const fixture = (settings: any = {}, types: string[] = []) => fixtures.createAuthoritySourceGroundWorld(api, settings, types)
+const fixture = (settings: any = {}, types: string[] = [], locations: Record<string,[number,number]> = {}) => fixtures.createAuthoritySourceGroundWorld(api, settings, types, locations)
 const point = (actor: any) => [actor.base.location.x, actor.base.location.y]
 const tile = (f: any, location = [131, 258]) => ({mapId: f.map.id, location})
 const key = (handle: any) => `${handle.low}:${handle.high}`
@@ -92,6 +93,26 @@ test('brain-owned offset-only frames apply after the authoritative reader and un
   assert.deepEqual(order.read(f.references.handleFor(f.player)).facts.screenOffset, [5, -3])
   pending.preflightRollback(); pending.rollback(); offset = [0, 0]
   assert.deepEqual(order.read(f.references.handleFor(f.player)).facts.screenOffset, [0, 0])
+})
+
+test('versioned Walk tile crossing rechecks both affected buckets and rewinds their links', async t => {
+  const destination:[number,number] = [132,258]
+  const f = await fixture({ownedRegistry: true}, ['Npc'], {Npc: destination}); t.after(() => f.close())
+  const {order, spatial} = service(f), before = order.snapshot(), player = f.player,
+    npc = f.modern.find((actor:any) => actor !== player), origin = point(player)
+  const roster = api.captureAuthorityRosterVersion(f.manager)
+  assert.ok(roster)
+  const pending = spatial.prepareWalkTile(move(player,destination),roster)
+  pending.preflightApply()
+  player.base.location.set(...destination)
+  npc.base.offset.set(1,0)
+  assert.throws(pending.apply,/unjournaled screen offset mutation/)
+  npc.base.offset.set(0,0)
+  pending.apply()
+  assert.deepEqual(order.read(f.references.handleFor(player)).pose.location,destination)
+  pending.preflightRollback();pending.rollback()
+  player.base.location.set(...origin)
+  assert.deepEqual(order.snapshot(),before)
 })
 
 test('single-move audits recheck the allocation after a callback-backed pose read', async t => {

@@ -6113,16 +6113,20 @@ export class AuthorityServer {
           throw new Error('Source PC frame cannot supply a non-motion light operation')
         })
       const lights = {references: this.liveReferences, registry, draft, operations: lightOperations}
-      const roster = (pc.motion.walkOffset && operations.length === 1 || operations.length === 0) && this.spatialJournal
+      const roster = (operations.length === 1 || operations.length === 0) && this.spatialJournal
         ? captureAuthorityRosterVersion(this.world.entityManager as unknown as Manager) : undefined
-      const offsetLight = roster && (operations.length === 0
+      const localLight = roster && (operations.length === 0
         ? this.objectLights.tryPrepareWalkWordFrame(lights, roster)
-        : this.objectLights.tryPrepareWalkOffsetFrame(lights, roster))
-      if (offsetLight) {
-        participants.push(offsetLight)
-        // A word-only center has no physical write. Offset frames preserve
+        : lightOperations[0]?.kind === 'move'
+          ? this.objectLights.tryPrepareWalkTileFrame(lights, roster)
+          : this.objectLights.tryPrepareWalkOffsetFrame(lights, roster))
+      if (localLight) {
+        participants.push(localLight)
+        // A word-only center has no physical write. Local frames preserve
         // physical -> Ground -> Light -> AID, including reverse undo.
-        if (operations.length) participants.splice(1, 0, this.spatialJournal!.prepareWalkOffset(operations[0]!, roster!))
+        if (operations.length) participants.splice(1, 0, lightOperations[0]?.kind === 'move'
+          ? this.spatialJournal!.prepareWalkTile(operations[0]!, roster!)
+          : this.spatialJournal!.prepareWalkOffset(operations[0]!, roster!))
       } else {
         if (this.spatialJournal) participants.push(this.spatialJournal.prepareMoves(operations))
         participants.push(pcWalkLightFrame.call(this.objectLights, lights))

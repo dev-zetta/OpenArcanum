@@ -142,6 +142,25 @@ export default class AuthoritySpatialJournal {
       facts: Object.freeze({...row.facts, screenOffset: to.offset})}, roster)
   }
 
+  prepareWalkTile(input: AuthoritySpatialMove, roster: AuthorityRosterVersion): PreparedSourceGroundOrder {
+    const {manager, maps, references, order} = this.options
+    const {actor, from, to} = copyAuthoritySpatialMove(input)
+    roster.assertCurrent(manager)
+    check(actor === roster.registry.get('0') && from.map === to.map && !equalPoint(from.location, to.location) &&
+      Math.abs(from.location[0] - to.location[0]) <= 1 && Math.abs(from.location[1] - to.location[1]) <= 1 &&
+      Math.floor(from.location[0] / 64) === Math.floor(to.location[0] / 64) &&
+      Math.floor(from.location[1] / 64) === Math.floor(to.location[1] / 64) &&
+      from.map.id && maps.get(from.map.id) === from.map, 'Walk tile requires one canonical loaded sector')
+    const handle = references.handleFor(actor)
+    check(handle, 'Walk tile requires a live handle')
+    const row = order.read(handle)
+    check(row.loaded && row.pose.mapId === from.map.id && equalPoint(row.pose.location, from.location) &&
+      equalPoint(row.facts.screenOffset, from.offset) && (row.facts.baseFlags & DESTROYED) === 0,
+      'Walk tile differs from current Ground placement')
+    return order.prepareLoadedWalkTile({handle, tile: {mapId: from.map.id, location: to.location},
+      facts: Object.freeze({...row.facts, screenOffset: to.offset})}, roster)
+  }
+
   preparePlayerStep(movement: AuthoritySpatialMove, placement?: PreparedPartyPlacement): PreparedSourceGroundOrder {
     return this.#prepare([{kind: 'move', movement}], undefined, true, placement)
   }
