@@ -308,3 +308,48 @@ Private receipts and traces are in
 `local-data/test-results/2026-11-28-walk-ownership-census/` under
 `baseline-matched` and `live`. The individual validation scopes improved in
 this pair, while the full Walk tick p95 rose and remains above 50 ms.
+
+## Reusing progression views in Walk drafts, 2026-11-28
+
+The preceding Walk capture contains 2,205 motion-input reads inside 424
+Walk draft spans. These reads include admission, preflight, apply and
+publication. Reservation callbacks add a review on either side of the
+callback. The same authority tick can run several of these drafts.
+
+The imported route enables the skill ledger. An initial diagnostic capture
+without skill-view reuse recorded 45,660 progression copies in 54 Walk
+ticks. Each neutral ledger now shares its detached view across reads with
+the same own scalar fields and ledger-created immutable attributes, history,
+and skill points. An active draft still selects its own candidate. A scalar
+or immutable child replacement produces a current view even if the outer
+ledger object is unchanged. Creation, discipline and unproven states use
+the ordinary detached copy. The terminal CurrentAid peek already
+reviews the live artwork and source bindings, so the separate duplicate
+review before that peek was removed. Resource, Social, Campaign, carrying,
+reservation and publication checks still run at their existing boundaries.
+
+The final desktop Walk capture includes 430 draft spans and 2,305
+motion-input reads, with zero progression copies in that window. The
+motion-input span p95 moved from 3.96 ms to 3.80 ms, and the draft span p95
+moved from 117.45 ms to 117.08 ms. These are rolling capture windows, so the
+span counts depend on how many steps fit in each window.
+
+| Live Electron measurement | `eb4d6a5` | Progression view reuse |
+| --- | ---: | ---: |
+| Native Walk tick p95 | 692.1 ms | 676.1 ms |
+| Same-sector Walk tick p95 | 598.1 ms | 578.3 ms |
+| Active tick p95 | 722.4 ms | 751.5 ms |
+| Active ticks above 50 ms | 202 of 202 | 203 of 203 |
+
+Both runs used the same imported world, Electron and UI build, melee seed
+92, 512 MiB old-space, 8 MiB semi-space and 8 GiB per-process data ceiling.
+Both processed 912 native drafts and completed the seeded melee hit, temple
+round trip and checkpoint reload in fresh Electron and authority processes.
+The final route recorded zero application errors. Its four profiler exports
+each contain all three lanes with zero dropped events. This pair records
+one observation per build. The 50 ms target remains open.
+
+The final replay receipt and trace exports are under
+`local-data/test-results/2026-11-28-walk-motion-input-reuse/final-live*`.
+The initial authority-only diagnostic is `direct-active.save-walk.trace.json`
+in the same directory.

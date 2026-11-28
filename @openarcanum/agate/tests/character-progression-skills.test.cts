@@ -104,6 +104,36 @@ test('skills remain an explicit opt-in and do not alter legacy character or sour
   assert.equal(Object.hasOwn(opted.actor.critter, 'stats'), false)
 })
 
+test('neutral skill views share across drafts and refresh on a purchase, rollback or raw replacement', () => {
+  const f = fixture(), engine = f.engine(), old = f.progression.stateForDraft()!
+  const melee = api.CHARACTER_SKILL_IDS.indexOf('melee')
+  assert.ok(old.skills && Object.isFrozen(old.skills.points))
+  for (let count = 0; count < 2; count++) {
+    const prepared = engine.prepareDraft(draft => {
+      assert.equal(f.progression.stateForDraft(draft) === old, true)
+    })
+    prepared.commit()
+    prepared.flushEffects()
+  }
+  const purchase = f.buy('melee'), purchased = f.progression.stateForDraft()!
+  assert.equal(purchased === old, false)
+  assert.equal(purchased.skills!.points[melee], old.skills.points[melee]! + 1)
+  assert.equal(f.progression.stateForDraft() === purchased, true)
+  purchase.rollback()
+  assert.deepEqual(f.progression.stateForDraft(), old)
+
+  const state = f.progression.state!, actual = state.skills!, points = [...actual.points]
+  state.skills = {points, technologyPoints: actual.technologyPoints}
+  try {
+    const read = f.progression.stateForDraft()!
+    points[melee] = 2
+    assert.equal(read.skills!.points[melee], 0)
+    assert.equal(f.progression.stateForDraft()!.skills!.points[melee], 2)
+    assert.throws(() => f.progression.validateCurrent(), {code: 'PROGRESSION_UNAVAILABLE'})
+  } finally { state.skills = actual }
+  assert.deepEqual(f.progression.stateForDraft(), old)
+})
+
 test('all sixteen real ledger purchases debit one CP each and append canonical ordered events', () => {
   const a = fixture({ attributes: allAttributes(20), bank: 16 }), b = fixture({ attributes: allAttributes(20), bank: 16 })
   const state = a.progression.state

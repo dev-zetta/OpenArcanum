@@ -213,14 +213,15 @@ export default class AuthorityOriginalPcMotionInputs {
     // This captured intrinsic is the terminal primary read, with no callback.
     const primary=primaryState.call(o.progression,draft)
     check(primary&&!primary.creation&&ATTRIBUTE_IDS.every((id,index)=>primary.attributes[id]===finalStats[index]),'primary state changed after final Campaign provider')
-    this.#current();assertAuthorityOriginalCurrentAid(o.currentAid,o.resources);this.#current()
+    this.#current()
     const strength=finalStats[0]!,dexterity=finalStats[1]!
     check(Number.isInteger(strength)&&strength>=1&&strength<=20,'ordinary effective Strength outside reviewed bounds')
     check(Number.isInteger(dexterity)&&dexterity>=1&&dexterity<=20,'ordinary effective Dexterity outside reviewed bounds')
     // Native4B0740/4B0EE0, empty458A80 bit26 and no CrippledLegsBoth;
     // effect64 is empty and the reviewed speed clamp is1..100.
     const speed=Math.max(1,Math.min(100,dexterity+(dexterity>=20?5:0)))
-    // Last: no Resource actor or other callback-bearing provider can run after
+    // The peek includes the source AID descriptor and word review. Last: no
+    // Resource actor or other callback-bearing provider can run after
     // the terminal primary and current-word consistency fences. A real nested
     // direction transaction during Campaign.player cannot mint a stale read.
     check(peekAuthorityOriginalCurrentAid(o.currentAid,o.player,draft)===currentAid,'current AID changed after final Campaign provider')

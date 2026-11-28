@@ -1,4 +1,6 @@
+import { types } from 'node:util'
 import { exactKeys, integer, record, type ActorEntity, type OwnWrite } from './AuthorityTypes'
+import { authorityProfile } from '../../shared/profiler/runtime'
 import type { Attributes, AttributeId } from '../../shared/character/NeutralStats'
 import { ATTRIBUTES, ATTRIBUTE_IDS, validAttributes, copyAttributes, deriveNeutralStats } from '../../shared/character/NeutralStats'
 import { creationChoices, creationIdentity, creationMaximums, creationTraits, copyEffectiveAttributes, deriveCreatedStats,
@@ -57,10 +59,58 @@ const copy = (state: ProgressionState): ProgressionState => ({ experiencePoints:
   ...(state.disciplines?{disciplines:readTechnicalDegrees(state.disciplines)}:{}),
   ...(state.skills ? {skills: {points: [...state.skills.points], technologyPoints: state.skills.technologyPoints}} : {}),
   ...(Object.hasOwn(state, 'creation') ? { creation: state.creation ? { ...state.creation, allocation: { ...state.creation.allocation } } : null } : {}) })
-const freezeState = (state: ProgressionState): ProgressionState => ({ ...state, attributes: Object.freeze(copyEffectiveAttributes(state.attributes)),
-  ...(state.skills ? {skills: Object.freeze({points: Object.freeze([...state.skills.points]), technologyPoints: state.skills.technologyPoints})} : {}),
-  ...(Object.hasOwn(state, 'creation') ? { creation: state.creation ? Object.freeze({ ...state.creation, allocation: Object.freeze({ ...state.creation.allocation }) }) : null } : {}),
-  history: Object.freeze(copyHistory(state.history).map(event => Object.freeze(event))) })
+const frozenAttributes = new WeakSet<Attributes>()
+const frozenScalarHistories = new WeakSet<readonly ProgressionEvent[]>()
+const frozenSkills = new WeakSet<CharacterSkillsState>()
+const freezeState = (state: ProgressionState): ProgressionState => {
+  const frozen = { ...state, attributes: Object.freeze(copyEffectiveAttributes(state.attributes)),
+    ...(state.skills ? {skills: Object.freeze({points: Object.freeze([...state.skills.points]), technologyPoints: state.skills.technologyPoints})} : {}),
+    ...(Object.hasOwn(state, 'creation') ? { creation: state.creation ? Object.freeze({ ...state.creation, allocation: Object.freeze({ ...state.creation.allocation }) }) : null } : {}),
+    history: Object.freeze(copyHistory(state.history).map(event => Object.freeze(event))) }
+  frozenAttributes.add(frozen.attributes)
+  if (frozen.skills && integer(frozen.skills.technologyPoints) && frozen.skills.points.every(integer)) frozenSkills.add(frozen.skills)
+  if (frozen.history.every(event => Reflect.ownKeys(event).every(key => {
+    const value = Object.getOwnPropertyDescriptor(event, key)?.value
+    return typeof value === 'string' || typeof value === 'number'
+  }))) {
+    frozenScalarHistories.add(frozen.history)
+  }
+  return frozen
+}
+
+/** The ledger's outer row is writable. Only exact own DATA with immutable
+ * children minted above can share a detached projection across drafts. */
+interface NeutralRead {
+  readonly source: ProgressionState
+  readonly view: ProgressionState
+}
+function neutralReadView(state: ProgressionState, previous: NeutralRead | null): NeutralRead | null {
+  if (types.isProxy(state) || Object.getPrototypeOf(state) !== Object.prototype) return null
+  const hasFate = Object.hasOwn(state, 'fatePoints')
+  const hasSkills = Object.hasOwn(state, 'skills')
+  if (Reflect.ownKeys(state).length !== stateKeys.length + Number(hasFate) + Number(hasSkills)) return null
+  const experiencePoints = Object.getOwnPropertyDescriptor(state, 'experiencePoints')?.value
+  const level = Object.getOwnPropertyDescriptor(state, 'level')?.value
+  const unspentPoints = Object.getOwnPropertyDescriptor(state, 'unspentPoints')?.value
+  const attributes = Object.getOwnPropertyDescriptor(state, 'attributes')?.value as Attributes
+  const history = Object.getOwnPropertyDescriptor(state, 'history')?.value as readonly ProgressionEvent[]
+  const skills = Object.getOwnPropertyDescriptor(state, 'skills')?.value as CharacterSkillsState | undefined
+  const fatePoints = Object.getOwnPropertyDescriptor(state, 'fatePoints')?.value
+  if (!integer(experiencePoints) || !integer(level) || !integer(unspentPoints) ||
+      !frozenAttributes.has(attributes) || !frozenScalarHistories.has(history) ||
+      hasSkills && (!skills || !frozenSkills.has(skills)) || hasFate && !integer(fatePoints)) return null
+  const before = previous?.source
+  if (before && Object.is(before.experiencePoints, experiencePoints) && Object.is(before.level, level) && Object.is(before.unspentPoints, unspentPoints) &&
+      before.attributes === attributes && before.history === history && before.skills === skills && Object.is(before.fatePoints, fatePoints)) return previous
+  const source = { experiencePoints, level, unspentPoints, attributes, history, ...(skills ? {skills} : {}), ...(hasFate ? {fatePoints} : {}) }
+  return {source, view: copyProgressionRead(source)}
+}
+
+function copyProgressionRead(state: ProgressionState): ProgressionState {
+  const span = authorityProfile.begin('character', 'Copy PC progression view')
+  try { return Object.freeze(freezeState(copy(state))) }
+  finally { authorityProfile.end(span) }
+}
 export const MAX_PROGRESSION_EVENTS = 256
 
 interface Counters { experiencePoints: number; level: number; unspentPoints: number }
@@ -113,6 +163,7 @@ export default class CharacterProgression {
   private originalCombatCampaign: OriginalCampaignDefinition | null = null
   private originalFateBaseline: number | null = null
   private originalQuestCandidates = new WeakMap<ScriptTransactionDraft, OriginalQuestCandidate>()
+  #lastNeutralRead: NeutralRead | null = null
   constructor(actor: ActorEntity, document: unknown = null, readonly creationRules: CreationRules | null = null,
     readonly skillRules: CharacterSkillsRules | null = null,readonly disciplineRules:CharacterDisciplinesRules|null=null) {
     this.actor = actor
@@ -188,7 +239,12 @@ export default class CharacterProgression {
    * The caller owns the ScriptDraft lifetime guard. */
   stateForDraft(script?: ScriptTransactionDraft): ProgressionState | null {
     const state = script ? this.originalQuestCandidates.get(script)?.after ?? this.state : this.state
-    return state ? Object.freeze(freezeState(copy(state))) : null
+    if (!state) return null
+    if (this.creationRules || this.disciplineRules) return Object.freeze(freezeState(copy(state)))
+    const next = neutralReadView(state, this.#lastNeutralRead)
+    if (!next) return copyProgressionRead(state)
+    this.#lastNeutralRead = next
+    return next.view
   }
 
   private originalCompleted(value: unknown): readonly number[] {
@@ -614,6 +670,6 @@ export default class CharacterProgression {
     return appearance ? { body: appearance.body, gender: appearance.artGender, artIdentityVersion: 1 as const } : undefined
   }
 
-  clear() { this.state = null; this.rewards = null; this.questStates = null; this.encounterRewards = Object.freeze({}); this.encounterStates = () => []
+  clear() { this.state = null; this.#lastNeutralRead = null; this.rewards = null; this.questStates = null; this.encounterRewards = Object.freeze({}); this.encounterStates = () => []
     this.originalQuestRewards = Object.freeze({}); this.originalQuestStates = () => []; this.originalQuestsBound = false; this.originalExperienceRewards = null; this.originalFateBaseline = null; this.originalQuestCandidates = new WeakMap() }
 }

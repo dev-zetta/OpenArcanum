@@ -107,6 +107,35 @@ test('cached source stats do not admit changes to the live base stats or source 
   map.id=id
   assert.deepEqual(f.inputs.read(),before)
 })
+test('consecutive motion drafts share detached neutral progression until the actual ledger changes',async t=>{
+  const f=await fixture(t),before=f.progression.stateForDraft(),state=f.progression.state
+  assert.equal(Object.isFrozen(before),true)
+  assert.equal(before.attributes===state.attributes,false)
+  for(let count=0;count<2;count++){
+    const tx=f.prepare((draft:any)=>{
+      assert.equal(f.progression.stateForDraft(draft)===before,true)
+      assert.equal(f.inputs.read(draft).dexterity,8)
+    })
+    commit(tx)
+  }
+  const purchase=api.prepareOwnWrites(f.progression.purchaseWrites('dexterity'))
+  purchase.apply()
+  const after=f.progression.stateForDraft()
+  assert.equal(after===before,false)
+  assert.equal(f.progression.stateForDraft()===after,true)
+  assert.equal(f.inputs.read().dexterity,9)
+  purchase.rollback()
+  assert.equal(f.inputs.read().dexterity,8)
+  const previous=state.attributes
+  state.attributes={...previous,dexterity:9}
+  try {
+    assert.equal(f.progression.stateForDraft().attributes.dexterity,9)
+    assert.throws(()=>f.inputs.read(),/progression could not be safely verified/i)
+    state.attributes.dexterity=10
+    assert.equal(f.progression.stateForDraft().attributes.dexterity,10)
+  } finally {state.attributes=previous}
+  assert.equal(f.inputs.read().dexterity,8)
+})
 test('copied content, foreign genuine owners and a source NPC do not mint controlled-PC motion inputs',async t=>{
   const f=await fixture(t),other=await fixture(t)
   const wrongSocial={name:'Error',message:/^Unsupported original social state: campaign stats belong to another social world or engine$/},
