@@ -1,0 +1,146 @@
+# Sector indexing and live Walk performance audit
+
+2026-11-28. This audit compares the local retail executable with the current
+authority and a profiled, complete Electron Shrouded Hills alpha route. It does
+not change the authority validation or claim a speedup. The executable and
+decompiler output remain private under `local-data/`.
+
+## Reproduction and scope
+
+The original `Arcanum.exe` has SHA-256
+`a07f9ac1bb5aa9df4904a53cbe81ff4cdb217fb1751b9a40b8a9d0232bbf9e99`.
+A fresh, read-only Ghidra headless pass over that exact binary completed at
+`004D2CA0`, `004D0540`, `004F20A0`, and `004407C0`; its private receipt is
+`local-data/research/2026-11-28-sector-performance/exports/report.json`.
+`004D7090` was checked against the existing byte-matched private export.
+Addresses below are algorithm evidence, not stable public APIs. The C is
+decompiler output and can obscure types and some branch conditions; the data
+structure and traversal are clear across the linked functions.
+
+The live run used the existing imported Shrouded Hills and temple data,
+seeded melee, dagger pickup/equip, original William Radcliffe dialogue,
+temple travel, and a fresh-process checkpoint reload in Electron under Xvfb.
+It completed with zero recorded errors. The world manifest SHA-256 is
+`36ebd2dfe6c899009738993dcca268d74c0c2dd13f10544489744ebba138f5f3`.
+The private receipt and four V8 CPU profiles are
+`local-data/test-results/2026-11-28-alpha-sector-audit/live-profile.json`
+and `live-profile.*.cpuprofile` in the same directory. Reproduce from the
+repository root with a new output filename:
+
+```sh
+npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --travel-restart --campaign --xvfb --profile --data local-data/test-results/2026-11-27-alpha-dialogue-equipment/melee-world --out local-data/test-results/2026-11-28-alpha-sector-audit/live-profile-repeat.json
+```
+
+The benchmark launches with the established 512 MiB old-space and 8 MiB
+semi-space limits. CPU-profile instrumentation changes timing; compare
+unprofiled before/after runs separately, with the same world and limits.
+
+## What the original engine does
+
+| Retail address | Observed operation | Consequence |
+| --- | --- | --- |
+| `004D2CA0` | Binary search of a loaded-sector index ordered by sector **Y, then X**, returning a hit or insertion position. | Sector lookup does not scan all loaded sectors. |
+| `004D0540` | Try the last-used sector index first, then the binary search. On a miss, load into a bounded cache; eviction selects an unlocked older entry. | A locality shortcut plus bounded cache, not sector-wide resorting per query. |
+| `004D7090` | Compute a 64×64 sector tile slot as `((y & 63) << 6) | (x & 63)`. | Constant-time access to a tile head. |
+| `004F20A0` | Splice an object into that tile's linked list, respecting `UnderAll`, wall/portal and screen-offset rules. | Ordering work is local to the destination tile and retains tie insertion behavior. |
+| `004407C0` | On the loaded-sector path, follow that tile head and filter by object flags and type mask. | Tile queries do not sort the loaded sector. An unloaded-sector fallback has a separate path. |
+
+These findings extend the [earlier original movement source audit](ORIGINAL_PLAYER_MOVEMENT.md#original-engine-invalidation-and-spatial-indexing-audit).
+They support event-driven invalidation and spatially local queries. They do
+not justify skipping transaction checks when independent code can mutate a
+world between preflight, apply and publication.
+
+## How our sector and object indexes compare
+
+`SectorGrid` has a 3×3 active grid and an `lru-cache` keyed by coordinates;
+`GameMap` also retains loaded sectors in a map. The declared source region is
+enumerated Y then X. The route's 12 Shrouded Hills sectors and one temple
+sector fit within the cache's 500-entry limit. A grid hit or map lookup is
+constant-time. The grid's active list is loaded in Y/X order; it is not
+re-sorted on each movement tick. The current `loadedSectors` map retains
+entries even after LRU eviction, so its memory bound needs separate attention
+for larger maps. A rectangular grid allocation had its dimensions reversed;
+it was corrected separately, with a non-square regression test. The live grid
+remains square, so this was not the measured bottleneck.
+
+`AuthoritySourceGroundOrder` stores loaded objects in tile buckets and uses
+`insertOriginalGroundObject` to splice a changed object into one bucket.
+`queryOriginalLoadedGroundObjects` preserves that order. This matches the
+retail per-tile insertion pattern more closely than a sort on every query.
+Its validation paths can still scan broad populations. `GameMap.getEntitiesInRange`
+scans a rectangle and sorts matches by distance, but the current native
+authority route does not call it; its identified consumer is the separate
+generic NPC system. Do not replace retail tile order with that distance sort.
+
+## Where the live CPU time goes
+
+The four V8 profiles contain about 136 seconds of sampled authority CPU time.
+Inclusive samples below overlap along call stacks and must **not** be added.
+They identify the next work, not a precise per-tick cost decomposition.
+
+| Stack or function | Approximate sampled time | Interpretation |
+| --- | ---: | --- |
+| `#snapshotForAudience` | 24.7 s inclusive | Rebuilds native item/container and other public projections at each publish. |
+| `#sourceFramePopulation` | 22.8 s inclusive | About 20.4 s is called from the Light `#live` path, outside the selected narrow Walk frame. |
+| `#assertPopulationReview` | 21.3 s inclusive | Repeated Reference population review, including broad registry work. |
+| `readAuthorityOriginalPcMotionInputs` | 19.5 s inclusive | Repeated motion input/source checks. |
+| `#validateCurrentAndInventory` | 17.4 s inclusive | Builds an ownership census that traverses the map registry. |
+| GC | 18.9 s self | Allocation and cloning are a material second-order cost. |
+| `#assertCacheCoverage` | 4.6 s inclusive | Checks permanent **object-ID** cache coverage; this is not sector caching. |
+| Named `getSectorFromLocation`, `getSector`, `sectorContains` | about 0.03 s each inclusive | Sector lookup is too small to explain the observed gap. |
+| Named Ground tile insert/unlink | under 0.01 s each inclusive | Incremental order maintenance is not the main cost. |
+
+The profile contains no sampled `loadSector` work. Sample counts can miss
+short functions and native internals, so this is not proof that sector work is
+free. It does rule out sector-cache tuning or sorting as a credible primary
+fix for this route.
+
+The instrumented run processed 912 motion drafts (759 offset, 70 word, 83
+tile) across 193 native movement ticks. Its native movement p95 was 752 ms;
+82 same-sector ticks had 707 ms p95; all 202 active ticks exceeded 50 ms.
+The adjacent unprofiled route on the same build in
+[first-alpha evidence](FIRST_ALPHA.md#versioned-same-sector-walk-crossings)
+had 816 ms native Walk p95 and 729 ms same-sector p95. Profiled and
+unprofiled numbers are different measurement conditions, not a before/after
+speedup comparison. The 50 ms p95 target remains open by more than an order
+of magnitude. The benchmark's renderer-frame interval is a separate metric;
+authority tick time is not equivalent to GPU frame time.
+
+## Workers and the next changes
+
+Electron already runs the authoritative server in a child process. The engine
+also initializes a `workerpool` wrapper, but no gameplay call site dispatches
+work to it. Workers can use CPU cores for independent, pure tasks such as
+asset conversion, path search from an immutable map snapshot, or batched AI
+scoring. Moving the current mutable authority transaction and full-population
+reviews into Workers would add serialization and synchronization without
+eliminating those reviews. It could also change commit order, rollback and
+deterministic replay. If a worker prototype is justified, use a small fixed
+pool, versioned immutable inputs, stale-result rejection, and deterministic
+merge on the authority thread; measure transfer cost and p95 on the same route.
+[Node's `worker_threads` documentation](https://nodejs.org/download/release/v24.9.0/docs/api/worker_threads.html)
+recommends a pool for CPU-intensive tasks rather than creating a Worker per
+operation.
+
+Prioritize work in this order:
+
+1. Add monotonic mutation revisions to every registry, allocation, actor
+   binding, inventory/carrying, stat/effect and Light-owner write path.
+   Compare the relevant revisions and incarnations through preflight, apply
+   and publish, including draft-local writes. Retain full audits at import,
+   restore, save/load and any unversioned mutation boundary. Test late writes,
+   remove/reinsert with the same ID, rollback and rebind before dropping scans.
+2. Stop constructing complete native item/container audience records for an
+   offset-only Walk publish. Publish a versioned movement delta while reusing
+   unchanged validated projections. A first audience and content changes must
+   still receive a complete, current snapshot; reject stale client events.
+3. Trace multiple motion drafts within one tick and share only immutable
+   facts across them, with revisions fencing each draft. Preserve event order,
+   interaction deadlines, pause and deterministic replay.
+4. Re-run the unprofiled full route and fresh reload under the same memory
+   limits. Report native Walk p95, same-sector p95, active ticks above 50 ms,
+   CPU and GC samples, and gameplay equality. Consider Workers only for a
+   remaining independent CPU task proven large enough to cover transfer cost.
+
+The small rectangular-grid correction and focused sector tests pass. It does
+not affect the 3×3 alpha route and was not performance-qualified as a speedup.
