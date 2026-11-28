@@ -184,9 +184,9 @@ test('source-bound initialization preserves baseline fields and publishes opaque
 })
 test('clock2 animation uses source new-frame motion, independent poses, capped elapsed and pause rebasing', async t => {
   const f = await world(t), original = f.service.snapshot(), originalBytes = Buffer.from(f.source.files.get('source/owned-light.art')!)
-  assert.equal(f.service.advance(0), false); f.service.advance(10)
+  assert.equal(f.service.advanceServerClock(0), false); f.service.advanceServerClock(10)
   assert.equal(first(f.service.snapshot()).aid, AID); assert.equal(f.service.snapshot().clockMs, 80)
-  f.service.advance(20); assert.equal(first(f.service.snapshot()).aid, AID + 0x1000); assert.deepEqual(first(f.service.snapshot()).offset, [3, -2])
+  f.service.advanceServerClock(20); assert.equal(first(f.service.snapshot()).aid, AID + 0x1000); assert.deepEqual(first(f.service.snapshot()).offset, [3, -2])
   assert.deepEqual([f.entity.base.location.x, f.entity.base.location.y], [7, 13]); assert.deepEqual([f.entity.base.offset.x, f.entity.base.offset.y], [0, 0])
   f.service.advance(40); assert.equal(first(f.service.snapshot()).aid, AID); assert.deepEqual(first(f.service.snapshot()).offset, [4, -3])
   f.service.advance(400, {paused: true}); assert.equal(f.service.snapshot().clockMs, 320)

@@ -188,3 +188,42 @@ same 912 motion drafts; native Walk p95 was 853 ms and all 202 active ticks
 remained above 50 ms. This is another allocation reduction, not evidence of a
 stable p95 improvement. Its receipt is `live-frozen.json` in the same private
 directory.
+
+## Clock-only Light ticks, 2026-11-28
+
+The server now uses a distinct clock2 path when no Light animation event is
+due. That path advances only the immutable clock snapshot. It checks the world,
+render bindings and Reference allocation revision, then expires pending Light
+participants as the ordinary clock pump does. It does not perform a complete
+source population review or sample Light owner poses. A due event falls back
+to the original complete review, and every public Light projection still
+performs its complete review. The independent `advance()` contract is
+unchanged. A focused source-fixture test verifies that
+a late unversioned prototype edit is detected at the next projection. It also
+observes source allocation reviews in the generic path after clock-only work.
+The existing source ART animation test now exercises a clock-only tick
+followed by a due animation event through the server path.
+
+The engine type check and build passed. The same imported Shrouded Hills route
+completed dagger pickup/equipment, William Radcliffe dialogue, a seeded melee
+hit, temple round trip, and fresh Electron/authority-process reload with no
+recorded errors. The world hash remained
+`36ebd2dfe6c899009738993dcca268d74c0c2dd13f10544489744ebba138f5f3`.
+The replay used 512 MiB old-space, 8 MiB semi-space, and the launcher's 8 GiB
+per-process data cap.
+
+| Unprofiled Electron route | Previous build | Initial clock path | Final guarded clock path |
+| --- | ---: | ---: | ---: |
+| Native Walk p95 (193 ticks) | 853 ms | 615 ms | 1,666 ms |
+| Same-sector Walk p95 (82 ticks) | not separately recorded | 600 ms | 1,621 ms |
+| Renderer interval p95 | not separately recorded | 450 ms | 1,317 ms |
+| Active ticks above 50 ms | 202 of 202 | 202 of 202 | 202 of 202 |
+| Native motion drafts | 912 | 912 | 912 |
+
+The two candidate replays both passed but vary widely. The final replay had
+slower renderer intervals as well as authority ticks, so these data do not
+establish a reliable p95 improvement or a regression caused by the guard.
+The change does remove source allocation reviews from no-event clock ticks;
+the 50 ms gate remains open. Private receipts are
+`local-data/test-results/2026-11-28-alpha-light-clock/live.json` and
+`local-data/test-results/2026-11-28-alpha-light-clock/live-final.json`.

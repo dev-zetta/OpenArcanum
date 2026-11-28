@@ -10346,7 +10346,7 @@ export class AuthorityServer {
     try {
       const options = {paused: this.paused || this.checkpointBusy || this.progression?.creationRequired === true}
       const sourceChanged = !this.eyeCandyPool?.usesOriginalOverlayWords || options.paused
-        ? this.objectLights?.advance(now,options) ?? false : false
+        ? this.objectLights?.advanceServerClock(now,options) ?? false : false
       const ownedChanged = this.ownedSpellLights?.advance(now,options) ?? false
       lightsChanged = sourceChanged || ownedChanged
     }
@@ -10399,7 +10399,7 @@ export class AuthorityServer {
     // source-light timers only after that common word/light transaction, while
     // preserving the ordinary profile's pre-movement light clock above.
     if (this.eyeCandyPool?.usesOriginalOverlayWords) try {
-      lightsChanged = (this.objectLights?.advance(now,{paused:false}) ?? false) || lightsChanged
+      lightsChanged = (this.objectLights?.advanceServerClock(now,{paused:false}) ?? false) || lightsChanged
     } catch (error) {console.error('Authoritative original object lighting halted:', errorMessage(error)); void this.stop(); return}
     const movementFinished = wasMoving && !this.movement
     try {

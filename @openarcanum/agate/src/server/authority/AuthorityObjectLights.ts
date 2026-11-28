@@ -2336,6 +2336,32 @@ export default class AuthorityObjectLights {
     }
     return this.#finish(values)
   }
+  /** Server clock pump. A tick with no due event only changes clock2: it does
+   * not run the complete owner population review or resample Light poses.
+   * The next event and every public projection still take that review. */
+  advanceServerClock(timestamp: number, options: {paused?: boolean} = {}): boolean {
+    check(typeof timestamp === 'number' && Number.isFinite(timestamp) && timestamp >= 0 && timestamp <= Number.MAX_SAFE_INTEGER &&
+      (options.paused === undefined || typeof options.paused === 'boolean'), 'bounded timestamp and pause policy required')
+    const now = Math.floor(timestamp), previous = this.#lastTimestamp,
+      world = this.#world, epoch = this.#epoch, bindings = this.#bindings, scope = this.#scope
+    if (previous !== null) check(now >= previous, 'animation timestamp moved backwards')
+    const elapsed = previous === null ? 0 : now - previous
+    const clockMs = world.clockMs + (elapsed > 4 && !options.paused ? Math.min(elapsed, 250) * 8 : 0)
+    check(safe(clockMs), 'animation clock exhausted')
+    if (world.timers[0] && world.timers[0].dueMs <= clockMs) return this.advance(timestamp, options)
+    this.#worldLive()
+    if (this.#completePopulationReviews) check(world.version === 2, 'complete population reviews require published version2 light owners')
+    const references = this.#populationReferences?.deref()
+    if (this.#populationReferences) check(references && this.#referenceMethods.allocationRevision.call(references) === this.#populationRevision,
+      'reference population changed without a light batch')
+    check(this.#world === world && this.#epoch === epoch && this.#bindings === bindings && this.#scope === scope &&
+      this.#lastTimestamp === previous, 'server light clock changed during validation')
+    if (previous === null) {this.#lastTimestamp = now; return false}
+    if (elapsed <= 4) return false
+    this.#world = Object.freeze({...world, clockMs})
+    this.#lastTimestamp = now; this.#epoch++; this.#expire()
+    return false
+  }
   /** A distinct clock2 pump. Equal-due insertion prepends; requeues wait for
    * the end of this dispatch pass, including zero-interval animations. */
   advance(timestamp: number, options: {paused?: boolean} = {}): boolean {

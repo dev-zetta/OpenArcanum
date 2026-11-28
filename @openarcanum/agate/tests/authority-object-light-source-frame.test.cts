@@ -507,6 +507,31 @@ test('generic light projection and independent advance retain their complete sel
  f.begin([origin[0]+1,origin[1]+1]);assert.equal(f.frame(0).status,'advanced');assert.equal(f.lights.diagnostics().pendingParticipants,0)
 })
 
+test('server light clock defers actor review only until the next projection or due event',async t=>{
+ const f=await fixture(t,true,true),before=f.lights.snapshot(),prototypes=f.manager.prototypes,
+  key=String(f.sogg.base.prototype),prototype=prototypes.get(key)
+ assert.ok(prototype)
+ const pool=api.OriginalObjectPool.prototype,valid=pool.isValidHandle
+ let reviews=0
+ pool.isValidHandle=function(...args:any[]){reviews++;return Reflect.apply(valid,this,args)}
+ try {
+  assert.equal(f.lights.advanceServerClock(0),false)
+  assert.equal(f.lights.advanceServerClock(5,{paused:true}),false)
+  const clockReviews=reviews
+  assert.equal(f.lights.advance(5,{paused:true}),false)
+  assert.ok(reviews>clockReviews,'the independent complete review checks source allocations after clock-only work')
+ } finally {pool.isValidHandle=valid}
+ assert.equal(f.lights.snapshot().clockMs,before.clockMs)
+ assert.ok(!before.timers[0] || before.timers[0].dueMs>before.clockMs+40,'the first unpaused server tick has no due light event')
+ prototypes.delete(key)
+ try {
+  assert.equal(f.lights.advanceServerClock(10),false,'clock-only work does not consume actors')
+  assert.throws(()=>f.lights.projection(f.map.id,{epoch:1,revision:0}),/foreign or expired allocation/)
+ } finally {prototypes.set(key,prototype)}
+ f.lights.advanceServerClock(25)
+ assert.equal(f.lights.snapshot().clockMs,before.clockMs+160)
+})
+
 test('canonical render apply rechecks fixed owners after preflight', async t => {
   const f = await fixture(t, true, true), render = f.lights.renderState, actor = f.sogg
   const map = actor.map, prototypes = f.manager.prototypes, key = String(actor.base.prototype)
