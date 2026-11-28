@@ -227,3 +227,43 @@ The change does remove source allocation reviews from no-event clock ticks;
 the 50 ms gate remains open. Private receipts are
 `local-data/test-results/2026-11-28-alpha-light-clock/live.json` and
 `local-data/test-results/2026-11-28-alpha-light-clock/live-final.json`.
+
+## Lean ownership census witnesses, 2026-11-28
+
+The refreshed profile after the Light clock change still sampled about 25 s
+inside public snapshot construction. Item and Container publication each
+reached a complete ownership validation, totaling about 12 s of sampled
+`#validateCurrentAndInventory` time in those two call paths. Those passes
+also detect direct changes to unadmitted world actors, so they remain separate
+until all such changes have tracked revisions.
+
+For ordinary map actors with no Item or inventory component, the late census
+review now compares its captured eight scalar facts directly. It keeps the
+same intake, both late review points, and the rich Item/owner path, while
+avoiding a new eight-element array for every plain actor at each review.
+All 21 ownership-census tests pass, including late type, component, source
+identity, registry, descriptor and observer mutations. Engine type checking
+and the Electron engine build pass.
+
+| Profiled full Electron route | Before | Lean census |
+| --- | ---: | ---: |
+| Native Walk p95 (193 ticks) | 777 ms | 724 ms |
+| `readOwnershipCensusValues` inclusive samples | 2.81 s | 2.22 s |
+| GC self samples | 19.19 s | 18.18 s |
+| Active ticks above 50 ms | 202 of 202 | 202 of 202 |
+
+Both runs used the same Shrouded Hills world hash, 912 motion drafts, local
+game data, 512 MiB old-space, 8 MiB semi-space, and the 8 GiB per-process
+data limit. Both completed equipment, dialogue, melee, temple travel and a
+fresh Electron/authority-process reload with zero recorded errors. The
+profiled receipts are `local-data/test-results/2026-11-28-alpha-after-light-profile/live.json`
+and `local-data/test-results/2026-11-28-alpha-lean-census/live.json`. One
+profiled pair does not establish a stable p95 improvement. The 50 ms gate
+remains open.
+
+For a future public movement delta, [Colyseus Schema](https://docs.colyseus.io/state)
+tracks edits in schema-owned state, while [JSON Patch](https://github.com/Starcounter-Jack/JSON-Patch)
+can compare completed objects. Either requires an authoritative mutation
+boundary before it can avoid these current validations. Existing
+[Socket.IO delivery guarantees](https://socket.io/docs/v4/delivery-guarantees/)
+address packet delivery; they do not remove snapshot construction work.

@@ -469,6 +469,18 @@ function readOwnershipCensusValues(entity:AuthorityEntity,rich:boolean):unknown[
 }
 function reviewOwnershipCensusWitness(witness:OwnershipCensusWitness):void {
   const {entity,rich,component,inventory,values,descriptors,rows}=witness,changed:()=>never=ownershipCensusChanged
+  if (!rich) {
+    // Most map actors cannot own or be owned as inventory. Keep their full
+    // negative witness, but avoid allocating another tuple at each of the two
+    // late reviews in this validation pass.
+    const base=entity.base,item=entity.item,current=componentOf(entity),
+      id=entity.id,sourcePath=entity.sourcePath,map=entity.map,type=base?.type,prototype=base?.prototype
+    if (values.length!==8 || component || descriptors.length!==0 || rows!==null ||
+      !Object.is(id,values[0]) || !Object.is(sourcePath,values[1]) || !Object.is(map,values[2]) ||
+      !Object.is(base,values[3]) || !Object.is(type,values[4]) || !Object.is(prototype,values[5]) ||
+      !Object.is(item,values[6]) || !Object.is(current,values[7])) changed()
+    return
+  }
   const current = readOwnershipCensusValues(entity,rich)
   if (current.length !== values.length || current.some((value, index) => !Object.is(value, values[index])) ||
     component && ['inventory', 'inventoryIndex', 'inventorySource'].some((key, index) => !sameDescriptor(Object.getOwnPropertyDescriptor(component, key), descriptors[index]))) changed()
