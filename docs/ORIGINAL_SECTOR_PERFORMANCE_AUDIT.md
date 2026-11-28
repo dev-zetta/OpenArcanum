@@ -148,11 +148,12 @@ not affect the 3×3 alpha route and was not performance-qualified as a speedup.
 ## Prototype comparison allocation, 2026-11-28
 
 The profile also attributed about 2.2 seconds of `structuredClone` self time
-to `OriginalInventoryRecipePrototypes.checkPrototype`. That function made two
-deep clones of the same static source component solely to remove different
-top-level native-null fields. It now makes one deep clone and one shallow
-top-level view. Nested data remains read-only in both comparisons, so the
-serialized/current field checks and omission rules are unchanged.
+to `OriginalInventoryRecipePrototypes.checkPrototype`. That function initially
+made two deep clones of the same static source component solely to remove
+different top-level native-null fields. The first change reduced that to one
+deep clone and one shallow top-level view. Nested data remained read-only in
+both comparisons, so the serialized/current field checks and omission rules
+were unchanged.
 
 All 18 recipe-prototype and 9 container-prototype tests pass, including source
 drift and native-null cases. A paired unprofiled Electron route and fresh
@@ -163,3 +164,14 @@ to attribute that spread to this small clone reduction. Both builds had all
 202 active ticks above 50 ms. Private receipts are in
 `local-data/test-results/2026-11-28-alpha-prototype-clone/`. The change is a
 verified allocation reduction, not a demonstrated solution to the tick gate.
+
+The captured recipe, Container, Ammo, Projectile and blood catalogs also
+deeply freeze their branded `sourceRaw` values. A follow-up removes the last
+deep clone in this comparison: two shallow top-level views suffice for the
+independent omission rules while every nested runtime value is still compared
+fresh. The same 27 focused tests and engine type check pass. A third full
+Electron run, including fresh-process reload, passed with zero errors and the
+same 912 motion drafts; native Walk p95 was 853 ms and all 202 active ticks
+remained above 50 ms. This is another allocation reduction, not evidence of a
+stable p95 improvement. Its receipt is `live-frozen.json` in the same private
+directory.
