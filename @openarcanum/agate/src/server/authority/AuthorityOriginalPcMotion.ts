@@ -16,6 +16,7 @@ import {advanceOriginalLocomotionFrame,createOriginalLocomotionState,finishOrigi
   startOriginalLocomotion,stopOriginalLocomotion,validateOriginalLocomotionProfile,type OriginalLocomotionProfile,type OriginalLocomotionState,
   type OriginalPoint,type OriginalDirection,type OriginalSourcePose} from '../../shared/ai/OriginalLocomotion'
 import AuthorityScripts,{readAuthorityScriptsBindingMap} from './AuthorityScripts'
+import {createPcMotionBenchmarkStore,type PcMotionStateStore} from './AuthorityPcMotionState'
 import AuthorityResources,{readAuthorityResourceActor,readAuthorityResourceRevision,readAuthorityResourceOriginalPcDeath,assertAuthorityResourceOriginalPcDyingVetoReading} from './AuthorityResources'
 import {captureAuthorityResourcePlanningLife,reviewAuthorityResourcePlanningLife,discardAuthorityResourcePlanningLife,type AuthorityResourcePlanningLifeProof} from './AuthorityResources'
 import AuthorityRuntimeReferences,{readAuthorityRuntimeReferenceCandidateMember} from './AuthorityRuntimeReferences'
@@ -122,7 +123,9 @@ interface State {readonly revision:number;readonly location:OriginalPoint;readon
 interface Work {
   readonly before:State;after:State;readonly reading:AuthorityOriginalPcMotionInputReading;readonly beforeWord:number;afterWord:number
   readonly clock:number;phase:'preparing'|'sealed'|'applied'|'published'|'undone'|'discarded';receiptApplied:boolean
+  readonly storageRevision?:number
   placement?:PreparedPartyPlacement
+  placementApplied?:boolean
   reservation?:OriginalPcMotionReservation
   nativePoses?:{readonly state:State;readonly prefix:AuthorityObjectLightPrefixCursor}[]
   actionCleanup?:Readonly<{world:WeakRef<AuthorityOriginalSpellWorld>;cell:object}>
@@ -274,7 +277,14 @@ export default class AuthorityOriginalPcMotion {
   #planningEngine:ScriptEngine|null=null
   readonly profile='selected-source-pc16086-private-walk-v1' as const
   #options:AuthorityOriginalPcMotionOptions|null
-  #state:State
+  #plainState?:State
+  readonly #stateStore?:PcMotionStateStore<State>
+  get #state():State {return this.#stateStore?.read()??this.#plainState!}
+  set #state(next:State) {this.#installState(next,this.#stateStore?.revision)}
+  #installState(next:State,expectedRevision?:number):void {
+    if(this.#stateStore)this.#stateStore.write(next,expectedRevision!)
+    else this.#plainState=next
+  }
   #registry:ReadonlyMap<string,Entity>|null
   #lease:ReturnType<Manager['captureEntityAllocation']>|null
   #epoch:string
@@ -318,8 +328,10 @@ export default class AuthorityOriginalPcMotion {
     check(((reading.currentAid&~0x3800)>>>0)===0x28000000,'initial genuine standing PC required')
     this.#handle=handleFor.call(options.references,options.player)
     check(this.#handle,'controlled source execution allocation required')
-    this.#state=freeze({revision:0,location:[options.player.base.location.x,options.player.base.location.y],
+    const initial=freeze({revision:0,location:[options.player.base.location.x,options.player.base.location.y],
       locomotion:createOriginalLocomotionState(((reading.currentAid>>>11)&7)as OriginalDirection),runRequested:false,segmentCompleted:false})
+    this.#stateStore=createPcMotionBenchmarkStore(initial)
+    if(!this.#stateStore)this.#plainState=initial
     this.#baseLive();bindContent(options.currentAid,options.content)
     const planningEngine=planningDescriptor(options.scripts,'engine')
     check(planningEngine&&Object.hasOwn(planningEngine,'value')&&planningEngine.value instanceof ScriptEngine&&!types.isProxy(planningEngine.value),'genuine planning Engine DATA identity required')
@@ -475,6 +487,10 @@ export default class AuthorityOriginalPcMotion {
   #at(state:State):void {const o=this.#baseLive();check(o.player.base.location.x===state.location[0]&&o.player.base.location.y===state.location[1],'accepted physical location changed')}
   #reviewPrefix(work:Work,phase:'preparing'|'sealed'|'applied',input=false):void {
     check(this.#pending===work&&work.phase===phase&&this.#state===(phase==='applied'?work.after:work.before),'motion prefix was superseded')
+    if(work.storageRevision!==undefined){
+      const expected=work.storageRevision+(phase==='applied'&&work.before!==work.after?1:0)
+      check(this.#stateStore?.revision===expected,'motion store revision was superseded')
+    }
     const state=phase==='applied'?work.after:work.before
     check((state.locomotion.mode==='run')===state.runRequested,'accepted Run request/gait changed')
     check(!state.runRequested||work.reading.run,'accepted Run lost its genuine input capability')
@@ -633,7 +649,7 @@ export default class AuthorityOriginalPcMotion {
     const beforeWord=peekAuthorityOriginalCurrentAid(o.currentAid,o.player,draft)
     check(projectedWord(this.#state,beforeWord),'motion state and genuine PC word differ; retire active fidget before movement')
     const work:Work={before:this.#state,after:this.#state,reading:null as unknown as AuthorityOriginalPcMotionInputReading,beforeWord,afterWord:beforeWord,
-      clock:draft.gameClockMs(),phase:'preparing',receiptApplied:false}
+      clock:draft.gameClockMs(),phase:'preparing',receiptApplied:false,storageRevision:this.#stateStore?.revision}
     // Reserve before callback-bearing instantaneous inputs. A provider cannot
     // prepare another frame or replace the prefix we are about to consume.
     this.#pending=work;this.#drafts.set(draft,work)
@@ -1353,12 +1369,24 @@ export default class AuthorityOriginalPcMotion {
     try {
       if(operation==='preflightApply'||operation==='apply'){
         this.#review(work,'sealed',true)
-        if(operation==='apply'){check(work.receiptApplied,'motion requires its genuine draft receipt');work.placement?.apply();this.#state=work.after;work.phase='applied'}return
+        if(operation==='apply'){
+          check(work.receiptApplied,'motion requires its genuine draft receipt')
+          if(work.placement){work.placement.apply();work.placementApplied=true}
+          if(work.before!==work.after)this.#installState(work.after,work.storageRevision)
+          work.phase='applied'
+        }
+        return
       }
-      if(operation==='preflightRollback'){if(work.phase==='applied'){this.#review(work,'applied');work.placement?.preflightRollback()}return}
+      if(operation==='preflightRollback'){
+        if(work.phase==='applied')this.#review(work,'applied')
+        if(work.placementApplied)work.placement!.preflightRollback()
+        return
+      }
       if(operation==='rollback'){
         check(work.phase==='sealed'||work.phase==='applied','motion undo is terminal')
-        if(work.phase==='applied'){this.#review(work,'applied');work.placement?.rollback();this.#state=work.before}
+        if(work.phase==='applied')this.#review(work,'applied')
+        if(work.placementApplied)work.placement!.rollback()
+        if(work.phase==='applied'&&work.before!==work.after)this.#state=work.before
         this.#close(work,'undone');return
       }
       if(operation==='publish'){this.#review(work,'applied',true);this.#close(work,'published');return}

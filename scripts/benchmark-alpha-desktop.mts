@@ -15,12 +15,16 @@ import {readAlphaCampaignCheckpoint} from './alpha-desktop-authority.mts'
 const {values} = parseArgs({options: {
   data: {type: 'string'}, out: {type: 'string'}, profile: {type: 'boolean'}, xvfb: {type: 'boolean'}, melee: {type: 'boolean'},
   'melee-seed': {type: 'string'}, 'travel-restart': {type: 'boolean'}, campaign: {type: 'boolean'},
+  'walk-store': {type: 'string'},
 }})
 assert.equal(process.platform, 'linux', 'This benchmark verifies Linux process limits')
 assert.ok(values.data && values.out, 'Use --data <imported world> --out <new receipt.json> [--melee [--melee-seed <uint32>]] [--profile] [--xvfb] [--travel-restart [--campaign]]')
 const meleeSeed = values['melee-seed']
 const travelRestart = values['travel-restart']
 const nativeRestart = travelRestart && values.melee
+const walkStore = values['walk-store'] ?? 'default'
+assert.ok(walkStore === 'default' || values.melee && (walkStore === 'registry' || walkStore === 'txref'),
+  'Use --walk-store registry or txref with --melee')
 assert.ok(!values.campaign || nativeRestart, 'The campaign requires --melee --travel-restart')
 if (meleeSeed !== undefined) assert.ok(values.melee && /^\d{1,10}$/.test(meleeSeed) && Number(meleeSeed) <= 0xffffffff,
   'A melee seed requires the melee scenario and an unsigned 32-bit integer')
@@ -91,6 +95,11 @@ try {
       import {readAuthorityOriginalSourcePcAttackRequest} from './@openarcanum/agate/src/server/authority/AuthorityOriginalSpellWorld';
       import './@openarcanum/agate/src/server/authority/entry';
       import {instrumentAlphaDesktopAuthority} from './scripts/alpha-desktop-authority.mts';
+      ${walkStore === 'default' ? '' : `
+        import {installPcMotionBenchmarkStore} from './@openarcanum/agate/src/server/authority/AuthorityPcMotionState';
+        import {${walkStore === 'registry' ? 'createRegistryWalkState' : 'createTxRefWalkState'} as createWalkState} from './scripts/alpha-walk-state.mts';
+        installPcMotionBenchmarkStore(createWalkState);
+      `}
       const readAttack = process.env.ALPHA_BENCH_MELEE === '1' ? server =>
         !!server.sourceSpellWorld && readAuthorityOriginalSourcePcAttackRequest(server.sourceSpellWorld, server.player).length > 0 : undefined;
       const seed = process.env.ALPHA_BENCH_MELEE_SEED;
@@ -242,7 +251,7 @@ try {
     assert.match(part, /^(save|load)-\d+\.cpuprofile$/)
     return {part, filename: `${profilePrefix}.${part}`}
   })
-  const report = {...samples, profile: !!values.profile, ...(restart ? {restart} : {}), ...(meleeSeed === undefined ? {} : {meleeSeed: Number(meleeSeed)}),
+  const report = {...samples, walkStore, profile: !!values.profile, ...(restart ? {restart} : {}), ...(meleeSeed === undefined ? {} : {meleeSeed: Number(meleeSeed)}),
     ...(profiles.length ? {profiles} : {}),
     display: display ? (softwareWebGL.length ? 'Xvfb 1280x900x24 with SwiftShader WebGL' : 'Xvfb 1280x900x24') : 'desktop session',
     authoritySha256: hash(await readFile(path.join(work, 'authority.cjs'))),

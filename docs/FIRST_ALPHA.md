@@ -1596,6 +1596,52 @@ control. Overall and Walk p95 were respectively 1.2% and 0.8% higher
 in this comparison. The 50 ms gate remains open. The replay receipt is at
 `local-data/test-results/2026-11-28-alpha-walk-render-index/live.json`.
 
+### Compare registry revisions and Effect TxRef for Walk
+
+The benchmark can put the live PC motion record in either an owned registry
+generation or Effect 4.1.7's `TxRef`. Both stores validate the expected revision
+when installing the next record. They advance the store revision on undo as
+well, so restoring an old pose cannot make an old write current again. The
+outer world transaction still owns physical placement and rolls it back if a
+later participant fails. Walk still rechecks the destination, diagonal corners,
+and blockers at commit because the ECS still owns those mutable tiles.
+
+The offset-only frame, late tile and reservation changes, crossing retry,
+and rollback of an installed crossing passed under both stores. Store tests
+also rejected a stale write after the original pose was restored. The two
+stores are selectable only in the benchmark. Normal builds use the direct
+motion record and do not bundle Effect.
+
+| Unprofiled full route | Overall tick p95 | Native Walk p95 |
+| --- | ---: | ---: |
+| Direct record, `6dabda3` control | 3,649 ms (308 ticks) | 3,784 ms (193 ticks) |
+| Owned registry generation | 5,050 ms (305 ticks) | 5,414 ms (193 ticks) |
+| Effect TxRef | 3,860 ms (317 ticks) | 3,999 ms (193 ticks) |
+
+Each variant completed one full run and a fresh-process reload with zero
+renderer errors. The runs matched the world manifest, desktop and renderer
+builds, Electron 44.7.0, seed 92, 512 MiB old-space, 8 MiB semi-space and
+8 GiB per-process data limits. They reached the same dialogue nodes, dealt the
+same dagger damage, loaded at the same temple tile and returned with the same
+equipment and opponent vitals. Receipts are under
+`local-data/test-results/2026-11-28-alpha-walk-txref/`.
+
+TxRef was faster than the registry prototype in these runs. Its Walk p95 fell
+between the two measurements of the unchanged control build, 3,784 ms and
+4,114 ms. There is no demonstrated speedup over the direct record, and the
+50 ms gate remains open. This experiment changes one record's storage. Ground
+and Light still review the loaded population during Walk.
+
+```sh
+mkdir -p local-data/test-results/alpha-walk-stores
+for store in registry txref; do
+  npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --travel-restart --campaign --xvfb \
+    --walk-store "$store" \
+    --data local-data/test-results/2026-11-27-alpha-dialogue-equipment/melee-world \
+    --out "local-data/test-results/alpha-walk-stores/$store.json"
+done
+```
+
 ### Remaining release gates
 
 The current Electron renderer still runs with Node integration enabled and

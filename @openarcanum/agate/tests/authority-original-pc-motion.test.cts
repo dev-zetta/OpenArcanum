@@ -10,7 +10,15 @@ const {createOriginalPcMotionContentWorld}=require('./fixtures/original-pc-motio
 let api:any
 before(async () => {
   const root = path.resolve(__dirname,'../../..'), {build} = await import('esbuild')
+  const walkStore = process.env.OPENARCANUM_TEST_WALK_STORE
+  assert.ok(walkStore === undefined || walkStore === 'registry' || walkStore === 'txref')
+  const store = walkStore === 'registry' ? 'createRegistryWalkState' : 'createTxRefWalkState'
   const built = await build({stdin:{contents:[
+    ...(walkStore ? [
+      "import {installPcMotionBenchmarkStore} from './server/authority/AuthorityPcMotionState'",
+      `import {${store} as createWalkState} from '../../../scripts/alpha-walk-state.mts'`,
+      'installPcMotionBenchmarkStore(createWalkState)',
+    ] : []),
     "export * from './server/authority/OriginalPcMotionContent'",
     "export {default as PcMotion,assertAuthorityOriginalPcMotionBindings,assertAuthorityOriginalPcMotionTargetInputMetadata} from './server/authority/AuthorityOriginalPcMotion'",
     "export {default as SpatialJournal} from './server/authority/AuthoritySpatialJournal'",
@@ -385,6 +393,12 @@ test('unknown reservation results source mutation and late reservation changes c
  reserved=true
  assert.throws(()=>stale.commit(),/current crossing became blocked/);stale.rollback();reserved=false
  assert.deepEqual(views(f),before,'reservation is reobserved at sealed commit')
+ const destination=f.map.getTile(origin[0],origin[1]-1),wasBlocked=destination.blocked
+ const blocked=f.engine.prepareAdvance(58,(draft:any)=>{assert.equal(f.motion.stageFrame(draft,()=>false).crossings,1)})
+ destination.blocked=true
+ try{assert.throws(()=>blocked.commit(),/current crossing became blocked/);blocked.rollback()}
+ finally{destination.blocked=wasBlocked}
+ assert.deepEqual(views(f),before,'a changed destination leaves the prepared frame unapplied')
  f.fault()
  const late=f.engine.prepareAdvance(58,(draft:any)=>{assert.equal(f.motion.stageFrame(draft,()=>false).crossings,1)})
  assert.throws(()=>late.commit(),/late private motion world fault/);late.rollback();f.fault(false)

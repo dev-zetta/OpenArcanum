@@ -122,6 +122,7 @@
     "bootstrap": "5.3.8",
     "cash-dom": "8.1.5",
     "decorator-transforms": "2.4.0",
+    "effect": "4.1.7",
     "electron": "44.7.0",
     "ember-cli": "7.3.0",
     "ember-cli-babel": "8.3.2",
