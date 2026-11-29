@@ -601,19 +601,34 @@ export default class Manager {
   /** The installed owned generation cannot edit its membership. This reader
    * still checks the live allocation token and retirement on every call. */
   captureFixedEntityRegistryCheck(entity: Entity, registry: ReadonlyMap<string, Entity>): (() => Manager | null) | null {
-    if (!this.#ownedRegistry || this.entities !== registry) return null
-    const fixed = this.#fixedAllocations.get(entity)
-    if (!fixed || fixed.retired || planningNativeApply(planningWeakGet, this.#allocationTokens, [entity]) !== fixed.token ||
-        registryMapGet(registry, fixed.id) !== entity) return null
+    const fixed = this.#fixedEntityInRegistry(entity, registry)
+    if (!fixed) return null
     const owner = new planningAllocationWeakRef(this), target = new planningAllocationWeakRef(entity),
       generation = new planningAllocationWeakRef(registry), token = fixed.token
     return function readInstalledFixedEntityRegistry() {
       const manager = planningNativeApply(planningWeakDeref, owner, []) as Manager | undefined,
         actor = planningNativeApply(planningWeakDeref, target, []) as Entity | undefined,
         currentRegistry = planningNativeApply(planningWeakDeref, generation, []) as ReadonlyMap<string, Entity> | undefined
-      return manager && actor && currentRegistry && manager.#fixedAllocations.get(actor)?.retired === false &&
-        planningNativeApply(planningWeakGet, manager.#allocationTokens, [actor]) === token && manager.entities === currentRegistry ? manager : null
+      return manager && actor && currentRegistry && manager.#isFixedRegistryTokenCurrent(actor, currentRegistry, token) ? manager : null
     }
+  }
+  /** The Universe row already owns these referents. This reader shares that
+   * lifetime and checks the same current token without weak dereferences. */
+  captureFixedRosterRegistryCheck(entity: Entity, registry: ReadonlyMap<string, Entity>): (() => boolean) | null {
+    const fixed = this.#fixedEntityInRegistry(entity, registry)
+    if (!fixed) return null
+    const token = fixed.token
+    return () => this.#isFixedRegistryTokenCurrent(entity, registry, token)
+  }
+  #fixedEntityInRegistry(entity: Entity, registry: ReadonlyMap<string, Entity>): FixedEntityAllocation | null {
+    if (!this.#ownedRegistry || this.entities !== registry) return null
+    const fixed = this.#fixedAllocations.get(entity)
+    return fixed && !fixed.retired && planningNativeApply(planningWeakGet, this.#allocationTokens, [entity]) === fixed.token &&
+      registryMapGet(registry, fixed.id) === entity ? fixed : null
+  }
+  #isFixedRegistryTokenCurrent(entity: Entity, registry: ReadonlyMap<string, Entity>, token: object): boolean {
+    return this.#fixedAllocations.get(entity)?.retired === false &&
+      planningNativeApply(planningWeakGet, this.#allocationTokens, [entity]) === token && this.entities === registry
   }
   /** Fresh path inspection only; the original fixed-current method must still
    * run inside the caller's actual current Ref/World boundary. */

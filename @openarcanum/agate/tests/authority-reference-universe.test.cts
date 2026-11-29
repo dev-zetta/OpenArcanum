@@ -338,6 +338,42 @@ test('retained component names reject inherited descriptor values and changes du
   assert.equal(review(), true)
 })
 
+test('retained fixed membership still rejects a retired prototype reinserted under the same ID', async () => {
+  const f = await fixedFixture(true, false, true), registry = f.manager.entities,
+    expected = f.read().map((row: any) => ({entity: new WeakRef(row.entity as object), key: row.key, active: row.active,
+      kind: row.lineage.kind, lineageKey: row.lineage.key, sourceRowKey: row.lineage.sourceRowKey})),
+    review = () => api.reviewRetainedAuthorityReferenceRoster(f.cap, f.manager, registry, f.maps, undefined, expected)
+  try {
+    assert.equal(review(), true)
+    assert.equal(review(), true)
+    const prototype = f.manager.prototypes.get('1000')
+    f.manager.removeAllComponentsFromEntity(prototype)
+    f.manager.prototypes.set('1000', prototype)
+    assert.equal(f.manager.entities === registry && registry.get(f.scenery.id) === f.scenery, true)
+    assert.throws(review, /foreign or expired allocation/)
+  } finally { f.cap.dispose(); f.initial.dispose(); f.manager.clearEntities() }
+})
+
+test('retained membership checks the installed registry after the last prototype read', async () => {
+  const f = await fixedFixture(true, false, true), registry = f.manager.entities,
+    expected = f.read().map((row: any) => ({entity: new WeakRef(row.entity as object), key: row.key, active: row.active,
+      kind: row.lineage.kind, lineageKey: row.lineage.key, sourceRowKey: row.lineage.sourceRowKey})),
+    review = () => api.reviewRetainedAuthorityReferenceRoster(f.cap, f.manager, registry, f.maps, undefined, expected),
+    prototype = f.manager.prototypes.get('1001'), descriptor = Object.getOwnPropertyDescriptor(WeakRef.prototype, 'deref')!
+  assert.equal(review(), true)
+  assert.equal(review(), true)
+  let replaced = false
+  Object.defineProperty(WeakRef.prototype, 'deref', {...descriptor, value(this: WeakRef<object>) {
+    const value = Reflect.apply(descriptor.value, this, [])
+    if (value === prototype && !replaced) {replaced = true; f.manager.clearEntities()}
+    return value
+  }})
+  try {
+    assert.throws(review, /live registry was superseded|foreign or expired allocation/)
+    assert.equal(replaced, true)
+  } finally { restoreOwn(WeakRef.prototype, 'deref', descriptor); f.cap.dispose(); f.initial.dispose() }
+})
+
 test('fixed initial removal expires the genuine allocation lease without repooling sealed instances or components', async () => {
   const f = await fixedFixture(), old = f.scenery, member = f.member(old), lease = f.manager.captureEntityAllocation(old),
     oldBase = old.base, oldScenery = old.scenery, oldVisual = old.visual, id = old.id, sourcePath = old.sourcePath

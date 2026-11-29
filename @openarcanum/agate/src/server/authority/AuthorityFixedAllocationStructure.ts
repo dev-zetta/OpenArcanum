@@ -33,6 +33,7 @@ const captureFixedPrototype = Manager.prototype.captureFixedPrototypeAllocation
 const prototypeCurrent = Manager.prototype.isFixedPrototypeAllocationCurrent
 const allocationCurrent = Manager.prototype.isFixedEntityAllocationCurrent
 const captureRegistryCheck = Manager.prototype.captureFixedEntityRegistryCheck
+const captureRosterRegistryCheck = Manager.prototype.captureFixedRosterRegistryCheck
 const fixedMetadataProxy=types.isProxy,fixedMetadataWeakMap=types.isWeakMap,
   fixedMetadataOwn=callbackFreeMetadataOwn,fixedMetadataMapRead=callbackFreeMetadataWeakMap,
   fixedMetadataRefRead=callbackFreeMetadataWeakRef,fixedMetadataCall=callbackFreeMetadataCall,
@@ -284,6 +285,23 @@ export function captureFixedAllocationRegistryCheck(value: AuthorityFixedAllocat
   }
 }
 
+/** The roster already owns the exact entity and sealed generation. Retain the
+ * membership witness with that row and redo all live structural reads. */
+export function captureFixedAllocationRosterReview(value: AuthorityFixedAllocationStructure, manager: Manager, entity: Entity,
+  registry: ReadonlyMap<string, Entity>): ((entity: Entity, maps: ReadonlyMap<string, AuthorityMap>) => void) | null {
+  const binding = scope(value)
+  if (binding.manager.deref() !== manager || binding.entity.deref() !== entity) return null
+  const registration = captureRosterRegistryCheck.call(manager, entity, registry)
+  if (!registration) return null
+  return (current, maps) => {
+    const prototype = binding.prototype.deref(), registered = registration()
+    if (!registered) check(manager.entities === registry, 'live registry was superseded')
+    check(current === entity && registered && prototype && prototypeCurrent.call(manager, prototype), 'foreign or expired allocation')
+    namesCurrent(binding.names)
+    assertFixedAllocationMap(current, manager, maps)
+  }
+}
+
 /** Fresh selected membership/map/prototype/lifetime joins on every call.
  * Dynamic lineage, complete ordered membership and session lifetime remain the
  * surrounding Universe/References transaction's independent responsibilities. */
@@ -293,12 +311,15 @@ export function assertFixedAllocationStructure(value: AuthorityFixedAllocationSt
   if (retained) assertFixedAllocationIdentity(binding, manager, entity, registry)
   else assertFixedAllocationStructureIdentity(value, manager, entity)
   namesCurrent(binding.names)
+  assertFixedAllocationMap(entity, manager, maps)
+  check(retained || nativeMapGet(registry, binding.id) === entity, 'membership, prototype or map changed')
+}
+
+function assertFixedAllocationMap(entity: Entity, manager: Manager, maps: ReadonlyMap<string, AuthorityMap>): void {
   const map = entity.map as unknown as AuthorityMap | undefined
   check(map && !types.isProxy(map), 'current map DATA required')
   const mapId = data(map, 'id')?.value, owner = mapManager(map)
-  check(typeof mapId === 'string' && owner === manager as unknown && nativeMapGet(maps, mapId) === map &&
-    (retained || nativeMapGet(registry, binding.id) === entity),
-    'membership, prototype or map changed')
+  check(typeof mapId === 'string' && owner === manager as unknown && nativeMapGet(maps, mapId) === map, 'membership, prototype or map changed')
 }
 
 

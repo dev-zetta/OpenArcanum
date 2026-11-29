@@ -477,3 +477,47 @@ with zero drops. All 202 active ticks exceeded 50 ms. The counters verify
 the reduction in work. The timing difference is from one route comparison.
 The receipt and captures are under
 `local-data/test-results/2026-11-29-walk-reference-roster/`.
+
+## Reusing fixed Universe membership during Walk snapshots, 2026-11-29
+
+The previous MicroProfiler capture attributed 19.1 ms p95 to the Universe
+roster within the audience snapshot. A fixed member's roster review
+looked up its ID in the same sealed registry on every pass.
+
+The retained reader now initializes the Manager's fixed membership
+check once per matching fixed member and registry generation. It checks
+the current installed generation and live allocation token on every
+read, then runs the prototype, component-name, map and lineage checks.
+Mutable members and other review paths continue through their ordinary
+checks. The warm-roster tests cover changes during the scan, including a
+registry replacement triggered by the last member's prototype read and
+reinsertion of a retired prototype at the same ID.
+
+An initial run with weak membership readers recorded 20.1 ms p95 for the
+Universe roster. The final reader shares the lifetime of the Universe row
+that owns the same referents and avoids reopening three weak references per
+read. The completed run reused 3,336 memberships in each of 73 audience
+snapshots, avoiding 243,528 repeated registry lookups. The first attempt
+with the final reader recorded 18.9 ms roster p95 before the desktop
+driver timed out waiting for a dialogue reply. The retry used the same
+build and completed the route.
+
+| Live Electron p95 | `42321aa` | Fixed membership reuse |
+| --- | ---: | ---: |
+| Universe roster within the audience snapshot | 19.1 ms | 18.8 ms |
+| RuntimeReferences population review | 41.8 ms | 40.9 ms |
+| Audience snapshot | 134.3 ms | 138.8 ms |
+| Native Walk tick | 682.4 ms | 692.1 ms |
+| Same-sector Walk tick | 617.9 ms | 617.0 ms |
+| All active ticks | 771.4 ms | 745.7 ms |
+
+Both completed runs used the same imported world, UI and desktop build,
+Electron 44.7.0, melee seed 92, 512 MiB old-space, 8 MiB semi-space and
+8 GiB process data limits. Each processed 912 native drafts. The final
+build verified dialogue, dagger equipment, melee, temple travel and the
+checkpoint reload and exit in fresh Electron and authority processes.
+The completed replay recorded zero application errors and collected all
+three lanes without drops. All 203 active ticks exceeded 50 ms. The
+counter verifies the work reduction. The complete-route timings were mixed.
+The completed receipt and captures are under
+`local-data/test-results/2026-11-29-walk-universe-roster/final-retry*`.

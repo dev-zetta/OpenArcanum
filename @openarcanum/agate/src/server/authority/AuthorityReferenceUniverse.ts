@@ -24,8 +24,9 @@ import {readAuthorityItemFinalCandidate, type AuthorityItemFinalCandidate} from 
 import type AuthorityItemTransactions from './AuthorityItemTransactions'
 import type {GoldOwnershipUniverse} from './InventoryOwnership'
 import type {ScriptTransactionDraft} from '../../shared/scripting/ScriptApi'
-import {captureFixedAllocationStructure, getFixedAllocationStructure, assertFixedAllocationStructure, isFixedAllocationStructureCallbackFree,
+import {captureFixedAllocationStructure, getFixedAllocationStructure, assertFixedAllocationStructure, isFixedAllocationStructureCallbackFree, captureFixedAllocationRosterReview,
   type AuthorityFixedAllocationStructure} from './AuthorityFixedAllocationStructure'
+import {authorityProfile} from '../../shared/profiler/runtime'
 
 /** Allocation provenance only. These capabilities grant no inventory, observer,
  * original pool, raw-handle, or native bootstrap authority. */
@@ -194,6 +195,14 @@ interface MemberRow {
   readonly lineage: Lineage
   readonly sealedEntity?: Entity
 }
+interface FixedRosterReview {
+  readonly structure: AuthorityFixedAllocationStructure
+  readonly manager: Manager
+  readonly registry: ReadonlyMap<string, Entity>
+  readonly review: NonNullable<ReturnType<typeof captureFixedAllocationRosterReview>>
+}
+const fixedRosterReviews = new WeakMap<MemberRow, FixedRosterReview>()
+interface RetainedRosterPass { reusedMemberships: number }
 interface UniverseBinding {
   readonly initial: AuthorityReferenceInitialWorld
   readonly manager: Manager
@@ -802,12 +811,25 @@ function reviewRegistry(binding: UniverseBinding,review?:AuthorityReferenceUnive
   return maps
 }
 function reviewMember(cap: AuthorityReferenceUniverse, key: string, maps?: ReadonlyMap<string, AuthorityMap>,
-  review?:AuthorityReferenceUniverseSupplierReview,nativeGraph=false, retainedRegistry?: ReadonlyMap<string, Entity>): MemberRow {
+  review?:AuthorityReferenceUniverseSupplierReview,nativeGraph=false, retainedRegistry?: ReadonlyMap<string, Entity>, rosterPass?: RetainedRosterPass): MemberRow {
   const native=nativeInitialMemberInvocation
   if(native)check(native.universe===cap&&native.key===key&&native.review===review&&(maps===undefined||maps===native.maps),'native initial member call does not match its bound original invocation')
   const binding = scope(cap), row = binding.rows.get(key); check(row, 'unknown reference member')
   if(native)check(native.binding===binding&&native.row===row&&native.allocation===row.allocation&&native.manager===binding.manager&&native.registry===binding.registry,'native initial member allocation does not match its bound original invocation')
-  if (binding.published || !binding.registration) check(binding.manager.entities === binding.registry, 'live registry was superseded')
+  const retained = retainedRegistry === binding.registry && !binding.registration && !!binding.registryStamp
+  const {structure} = row.allocation
+  let rosterReview: FixedRosterReview | undefined
+  if (rosterPass && retained && maps && structure && row.sealedEntity && !row.allocation.nativeRegistration) {
+    rosterReview = supplierApply(initialCaptureWeakGet, fixedRosterReviews, [row]) as FixedRosterReview | undefined
+    if (rosterReview?.structure === structure && rosterReview.manager === binding.manager && rosterReview.registry === binding.registry) {
+      rosterPass.reusedMemberships++
+    } else {
+      const verify = captureFixedAllocationRosterReview(structure, binding.manager, row.sealedEntity, binding.registry)
+      rosterReview = verify ? {structure, manager: binding.manager, registry: binding.registry, review: verify} : undefined
+      if (rosterReview) supplierApply(initialCaptureWeakSet, fixedRosterReviews, [row, rosterReview])
+    }
+  }
+  if (!rosterReview && (binding.published || !binding.registration)) check(binding.manager.entities === binding.registry, 'live registry was superseded')
   if(row.allocation.nativeRegistration){
    check(review,'allocating registration member requires a fresh supplier scope')
    const entity=supplierApply(initialCaptureDeref,row.allocation.entity,[]) as Entity|undefined;check(entity,'registered allocation expired')
@@ -823,10 +845,17 @@ function reviewMember(cap: AuthorityReferenceUniverse, key: string, maps?: Reado
   // Its lookup cannot disagree with the retained RuntimeReferences row.
   // Manager's live lease still checks allocation lifetime and registration
   // after component and map suppliers have run.
-  const retained = retainedRegistry === binding.registry && !binding.registration && !!binding.registryStamp
-  const entity = reviewAllocation(row.allocation, binding.manager, binding.registry,
-    maps ?? (review?reviewCaptureMaps(binding):reviewMaps(initial(binding.initial), binding.manager)), review, retained ? row.sealedEntity : undefined, retained),
-    current = classify(binding, entity,review,nativeGraph)
+  let entity: Entity
+  if (rosterReview) {
+    const selected = row.allocation.entity.deref()
+    check(selected && selected === row.sealedEntity, 'fixed allocation expired')
+    rosterReview.review(selected, maps!)
+    entity = selected
+  } else {
+    entity = reviewAllocation(row.allocation, binding.manager, binding.registry,
+      maps ?? (review?reviewCaptureMaps(binding):reviewMaps(initial(binding.initial), binding.manager)), review, retained ? row.sealedEntity : undefined, retained)
+  }
+  const current = classify(binding, entity,review,nativeGraph)
   check(current.active === row.active && (current.lineage === row.lineage ||
     current.lineage.kind === row.lineage.kind && current.lineage.key === row.lineage.key &&
     current.lineage.sourceRowKey === row.lineage.sourceRowKey), 'allocation activation or lineage scope changed')
@@ -1251,15 +1280,17 @@ export function reviewRetainedAuthorityReferenceRoster(value: AuthorityReference
       !hasCommittedAuthorityReferenceRoster(value, manager, registry, maps, sourceRows)) return false
   const binding = scope(value), currentMaps = reviewRegistry(binding)
   check(expected.length === registry.size, 'retained roster coverage changed')
+  const rosterPass: RetainedRosterPass = {reusedMemberships: 0}
   let index = 0
   for (const [key] of binding.rows) {
-    const row = reviewMember(value, key, currentMaps, undefined, false, registry), saved = expected[index++],
+    const row = reviewMember(value, key, currentMaps, undefined, false, registry, rosterPass), saved = expected[index++],
       entity = row.allocation.entity.deref(), lineage = row.lineage
     check(saved && entity && entity === saved.entity.deref() && key === saved.key && row.key === saved.key &&
       row.active === saved.active && lineage.kind === saved.kind && lineage.key === saved.lineageKey &&
       lineage.sourceRowKey === saved.sourceRowKey, 'retained roster member changed')
   }
   check(index === expected.length, 'retained roster coverage changed')
+  authorityProfile.counter('references', 'Reused fixed Universe memberships', rosterPass.reusedMemberships, 'count')
   return true
 }
 const populationMapEntries=Map.prototype.entries, populationMapGet=Map.prototype.get,
