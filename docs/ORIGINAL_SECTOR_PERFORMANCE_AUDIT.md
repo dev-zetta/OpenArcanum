@@ -657,3 +657,47 @@ included all three lanes without drops. All 203 active ticks exceeded
 
 The final receipt and captures are under
 `local-data/test-results/2026-11-29-walk-late-source/bound-owner*`.
+
+## Walk tick tail and V8 collection, 2026-11-30
+
+The late roster change improved its own span while native Walk p95 rose.
+The slowest captured Walk ticks spent 500–593 ms in motion drafts and
+121–162 ms publishing snapshots. A repeat on `d509a02` with a bounded V8
+GC observer measured 730.1 ms native Walk p95. Matching the observer's
+timestamps to the MicroProfiler's authority clock placed a 197–246 ms
+major collection inside each of the nine slowest captured Walk ticks.
+
+One candidate reused the committed carrying Source index after matching
+the live roster and validating mutable paths. It avoided rebuilding about
+7.8 million map entries in the Walk capture. Major collections still
+accounted for 226.8 ms p95 across captured Walk ticks and full-route
+native Walk p95 rose to 760.9 ms. The candidate was dropped.
+
+The local Electron authority now allows V8 to schedule background GC
+with `--v8-pool-size=1`, including at the 512 MiB old-space setting. The
+paired observer run kept the same 8 MiB semi-space, 8 GiB process data
+limit and V8 heap limit of 562,036,736 bytes. Major GC time per captured
+Walk tick fell from 216.4 ms to 24.7 ms p95. The authority peaked at
+661 MiB resident memory during the save phase and 613 MiB during fresh
+reload. Full-route Walk p95 fell from 730.1 ms to 569.0 ms, while median
+Walk tick time moved from 360.5 ms to 380.1 ms in that pair.
+
+The standard benchmark then replayed the compiled launcher, with the same
+authority bundle hash, desktop entry, UI, imported world, memory limits
+and melee seed as the original `d509a02` run. Both processed 912 motion
+drafts, including 759 offset, 70 word and 83 tile drafts.
+
+| Standard Electron replay | `d509a02` | Background GC with one V8 helper |
+| --- | ---: | ---: |
+| Native Walk tick p95 | 728.180 ms | 483.991 ms |
+| Same-sector Walk tick p95 | 664.810 ms | 456.856 ms |
+| All active ticks p95 | 757.146 ms | 584.350 ms |
+| Active ticks above 50 ms | 203 of 203 | 203 of 203 |
+
+The final run verified dagger pickup and equipment, dialogue, the seeded
+melee strike, temple travel, and checkpoint reload and exit in fresh
+Electron and authority processes. It reported zero application errors
+and four complete three-lane MicroProfiler captures with zero drops.
+The 26 local-server tests and three Source change-detection regressions
+passed. The collector study and standard replay receipts are under
+`local-data/test-results/2026-11-29-walk-p95-tail/`.

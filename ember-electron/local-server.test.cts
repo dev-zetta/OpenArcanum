@@ -141,13 +141,12 @@ test('starts one owned child, sends private configuration over IPC and stops it 
   assert.equal(spawned.options.env.ELECTRON_RUN_AS_NODE, '1')
   assert.equal(spawned.options.env.NODE_OPTIONS, undefined)
   assert.equal(spawned.options.env.NODE_PATH, undefined)
-  assert.equal(spawned.options.execArgv.length, Number(spawned.options.execArgv[0].split('=')[1]) <= 512 ? 4 : 3)
+  assert.equal(spawned.options.execArgv.length, 3)
   assert.match(spawned.options.execArgv[0], /^--max-old-space-size=\d+$/)
   assert.ok(Number(spawned.options.execArgv[0].split('=')[1]) <= 2048)
   assert.match(spawned.options.execArgv[1], /^--max-semi-space-size=\d+$/)
   assert.ok(Number(spawned.options.execArgv[1].split('=')[1]) > 0 && Number(spawned.options.execArgv[1].split('=')[1]) <= 8)
   assert.equal(spawned.options.execArgv[2], '--v8-pool-size=1')
-  assert.deepEqual(spawned.options.execArgv.slice(3), Number(spawned.options.execArgv[0].split('=')[1]) <= 512 ? ['--single-threaded-gc'] : [])
   assert.equal(JSON.stringify(spawned.options).includes(session.token), false)
   assert.deepEqual(await host.start(), session)
   const stopping = host.stop()
@@ -170,7 +169,7 @@ test('real local children retain bounded heaps and local scratch without inherit
     ['--v8-pool-size=16', 2048, ['--v8-pool-size=12'], 8],
     ['--single-threaded-gc --max-old-space-size=1024', 1024, ['--single-threaded-gc'], 8],
     ['--require=/missing-openarcanum-preload.cjs --inspect=127.0.0.1:0 --max-old-space-size=6144', 2048, [], 8],
-    ['--require=/missing-openarcanum-preload.cjs --max-old-space-size=512', 512, [], 8],
+    ['--require=/missing-openarcanum-preload.cjs --single-threaded-gc --max-old-space-size=512', 512, [], 8],
     ['--max_old_space_size 384 --max-old-space-size=1024', 384, [], 8],
     ['"--max-old-space-size=640"', 640, [], 8],
     ['--max-old-space-size=1536', 448, ['--max_old_space_size', '448', '--inspect=127.0.0.1:0', '--require=/missing-openarcanum-preload.cjs'], 8],
@@ -212,7 +211,7 @@ test('real local children retain bounded heaps and local scratch without inherit
     }
     await started
     assert.ok(execution, 'the real child must report its runtime settings')
-    assert.deepEqual(execution.execArgv, [`--max-old-space-size=${expectedHeapMiB}`, `--max-semi-space-size=${expectedSemiMiB}`, '--v8-pool-size=1', ...(expectedHeapMiB <= 512 ? ['--single-threaded-gc'] : [])])
+    assert.deepEqual(execution.execArgv, [`--max-old-space-size=${expectedHeapMiB}`, `--max-semi-space-size=${expectedSemiMiB}`, '--v8-pool-size=1'])
     // V8 reports old + young generations here. Compare with this executable's
     // independently selected ceiling rather than guessing generation overhead.
     const controlEnvironment: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }

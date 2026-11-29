@@ -420,11 +420,9 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
       run.child = this._fork(this.entryPath, [], {
         cwd: path.resolve(__dirname, '..'),
         execPath: process.execPath,
-        // Bound helper concurrency as well as memory; the authority is one
-        // simulation thread and Source validation is sensitive to GC/JIT CPU.
-        // Small diagnostic heaps spend excessive CPU in background GC tasks.
-        // Keep production heaps on their normal collector policy.
-        execArgv: [`--max-old-space-size=${heapLimitMiB}`, `--max-semi-space-size=${semiSpaceLimitMiB}`, '--v8-pool-size=1', ...(heapLimitMiB <= 512 ? ['--single-threaded-gc'] : [])],
+        // Let V8 schedule background collection on the one bounded helper.
+        // Disabling it at small heap sizes caused long pauses during Walk.
+        execArgv: [`--max-old-space-size=${heapLimitMiB}`, `--max-semi-space-size=${semiSpaceLimitMiB}`, '--v8-pool-size=1'],
         env,
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe', 'ipc']
