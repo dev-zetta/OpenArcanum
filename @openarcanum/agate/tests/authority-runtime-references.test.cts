@@ -714,6 +714,35 @@ test('an owned roster rechecks earlier Source maps and mutable IDs after a later
   }
 })
 
+test('fixed active joins recheck the map and prototype after current-ID cache providers',async t=>{
+  const f=await sourceFixture('3'.repeat(32),true,true);t.after(()=>f.close())
+  const actor=f.entries.find(row=>api.getFixedAllocationStructure(f.manager,row.entity))!.entity
+  const recipe=f.references.createPopulationReview(populationExpected(f)), playerHandle=f.references.handleFor(f.player)
+  f.references.assertPopulationReview(recipe)
+  const prototypes=f.manager.prototypes, key=String(actor.base.prototype), prototype=prototypes.get(key), map=actor.map
+  const pool=api.OriginalObjectPool.prototype, original=Object.getOwnPropertyDescriptor(pool,'isValidHandle')!
+  const changes=[
+    {change:()=>{actor.map={...map}}, restore:()=>{actor.map=map}, fault:/population current map changed/},
+    {change:()=>{prototypes.delete(key)}, restore:()=>{prototypes.set(key,prototype)}, fault:/foreign or expired allocation/},
+  ]
+  for(const {change,restore,fault} of changes){
+    let changed=false
+    Object.defineProperty(pool,'isValidHandle',{...original,value(value:unknown){
+      const valid=Reflect.apply(original.value,this,[value])
+      if(valid&&!changed&&sameHandle(value,playerHandle)){changed=true;change()}
+      return valid
+    }})
+    try{
+      assert.throws(()=>f.references.assertPopulationReview(recipe),fault)
+      assert.equal(changed,true)
+    }finally{
+      Object.defineProperty(pool,'isValidHandle',original)
+      restore()
+    }
+    f.references.assertPopulationReview(recipe)
+  }
+})
+
 test('minted compact source rows preserve exact IDs and keep source-only and prototype metadata non-executable',async t=>{
   const f=await sourceFixture();t.after(()=>f.close())
   const rows=api.readOriginalRuntimeInitialRows(f.initialRows,f.manager),outside=rows.find((row:any)=>row.rawObjectId.slice(0,4)==='0200'&&row.sourcePath===null),proto=rows.find((row:any)=>row.kind==='prototype')

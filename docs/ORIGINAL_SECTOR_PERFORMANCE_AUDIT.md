@@ -521,3 +521,46 @@ three lanes without drops. All 203 active ticks exceeded 50 ms. The
 counter verifies the work reduction. The complete-route timings were mixed.
 The completed receipt and captures are under
 `local-data/test-results/2026-11-29-walk-universe-roster/final-retry*`.
+
+## Fixed active allocation joins during Walk snapshots, 2026-11-29
+
+The previous Walk capture spent 13.8 ms p95 on the active join after
+Universe, late roster and current-ID cache validation. The fixed actors
+recompared immutable activation, key, incarnation and handle words, then
+reopened weak registration references for each row.
+
+The ordinary sealed-registry review now remembers the exact frozen row
+and handle DATA and uses one row identity comparison when it sees that
+row again. It still checks the actor and handle indexes and the live pool
+slot. The fixed registration witness shares the lifetime of the State
+that already owns the allocation. The join still reads the live map,
+installed generation, allocation token and prototype. The dynamic path
+still makes both lineage reads, including after an apparently active
+result from a host that expires during the review.
+
+The focused regression makes the preceding cache provider replace a
+fixed actor's map or remove its canonical prototype. The warm active
+review detects both changes and works again after restoring the values.
+
+The Walk capture recorded 3,336 fixed rows per snapshot using the frozen
+facts and State-owned registration witnesses. Across 75 snapshots that
+was 250,200 rows. The active join recorded 13.5 ms p95.
+
+| Live Electron p95 | `2098d42` | Fixed active join reuse |
+| --- | ---: | ---: |
+| Active allocation joins within the audience snapshot | 13.8 ms | 13.5 ms |
+| Audience snapshot | 138.8 ms | 131.8 ms |
+| Native Walk tick (194 ticks) | 692.1 ms | 688.1 ms |
+| Same-sector Walk tick (82 ticks) | 617.0 ms | 627.3 ms |
+| All active ticks (203 ticks) | 745.7 ms | 742.9 ms |
+
+Both runs used the same Shrouded Hills import, UI and desktop build,
+Electron 44.7.0, melee seed 92, 512 MiB old-space, 8 MiB semi-space and
+8 GiB process data limits. Each processed 912 native drafts. The new run
+verified equipment, dialogue, melee, temple travel and the checkpoint
+reload and exit in fresh Electron and authority processes. It recorded
+zero application errors and all four MicroProfiler captures contained all
+three lanes with zero drops. All 203 active ticks exceeded 50 ms. The
+counters verify the reduction in repeated work. The timing comparison
+covers one completed run per build. The receipt and captures are under
+`local-data/test-results/2026-11-29-walk-active-joins/`.

@@ -285,18 +285,33 @@ export function captureFixedAllocationRegistryCheck(value: AuthorityFixedAllocat
   }
 }
 
+/** Keep this check with the State or roster row that already owns the entity
+ * and registry. All mutable allocation and prototype lifetimes stay live. */
+export function captureFixedAllocationOwnedRegistryCheck(value: AuthorityFixedAllocationStructure, manager: Manager, entity: Entity,
+  registry: ReadonlyMap<string, Entity>): (() => boolean) | null {
+  const binding = scope(value)
+  if (binding.manager.deref() !== manager || binding.entity.deref() !== entity) return null
+  const registration = captureRosterRegistryCheck.call(manager, entity, registry), prototypeRef = binding.prototype
+  if (!registration) return null
+  return () => {
+    const prototype = prototypeRef.deref()
+    if (!registration()) return false
+    check(prototype && prototypeCurrent.call(manager, prototype), 'foreign or expired allocation')
+    return true
+  }
+}
+
 /** The roster already owns the exact entity and sealed generation. Retain the
  * membership witness with that row and redo all live structural reads. */
 export function captureFixedAllocationRosterReview(value: AuthorityFixedAllocationStructure, manager: Manager, entity: Entity,
   registry: ReadonlyMap<string, Entity>): ((entity: Entity, maps: ReadonlyMap<string, AuthorityMap>) => void) | null {
-  const binding = scope(value)
-  if (binding.manager.deref() !== manager || binding.entity.deref() !== entity) return null
-  const registration = captureRosterRegistryCheck.call(manager, entity, registry)
+  const registration = captureFixedAllocationOwnedRegistryCheck(value, manager, entity, registry)
   if (!registration) return null
+  const binding = scope(value)
   return (current, maps) => {
-    const prototype = binding.prototype.deref(), registered = registration()
+    const registered = registration()
     if (!registered) check(manager.entities === registry, 'live registry was superseded')
-    check(current === entity && registered && prototype && prototypeCurrent.call(manager, prototype), 'foreign or expired allocation')
+    check(current === entity && registered, 'foreign or expired allocation')
     namesCurrent(binding.names)
     assertFixedAllocationMap(current, manager, maps)
   }

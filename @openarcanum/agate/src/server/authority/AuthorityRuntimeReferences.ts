@@ -21,7 +21,8 @@ import {OriginalPermanentIdCache, compareOriginalObjectIds} from '@openarcanum/o
 import {decodeOriginalObjectId} from '@openarcanum/original-formats/maps/OriginalObject'
 import {projectOriginalFlags} from '@openarcanum/original-formats/maps/OriginalEntityProjection'
 import Entity from '../../shared/entity/Entity'
-import {getFixedAllocationStructure, assertFixedAllocationStructureIdentity, captureFixedAllocationRegistryCheck, isFixedAllocationStructureIdentityCallbackFree, type AuthorityFixedAllocationStructure} from './AuthorityFixedAllocationStructure'
+import {getFixedAllocationStructure, assertFixedAllocationStructureIdentity, captureFixedAllocationRegistryCheck, captureFixedAllocationOwnedRegistryCheck,
+  isFixedAllocationStructureIdentityCallbackFree, type AuthorityFixedAllocationStructure} from './AuthorityFixedAllocationStructure'
 import Manager, {matchesManagerNativeRegistrationProxyCheck,isManagerEntityAllocationLeaseCallbackFree,reviewManagerNativeRegistrationPreflight,readManagerNativeRegistrationPhase,assertManagerNativeRegistrationEntity,captureManagerPlanningAllocation,captureManagerPlanningAllocationFromLease,assertManagerPlanningAllocation,disposeManagerPlanningAllocation,
   captureManagerPlanningSourceDocument,assertManagerPlanningSourceDocument,disposeManagerPlanningSourceDocument,
   captureManagerSpatialAllocation,assertManagerSpatialAllocation,disposeManagerSpatialAllocation,type EntitySpatialAllocationStamp,
@@ -303,13 +304,14 @@ export interface AuthorityRuntimeReferencePopulationReview {
 interface PopulationExpected {
   readonly actor: WeakRef<Entity>; readonly key: string; readonly incarnation: number
   readonly low: number; readonly high: number; readonly handleKey: string
+  readonly immutableRow?: AuthorityRuntimeReferenceRow
 }
 interface PopulationReview {
   readonly state: WeakRef<State>; readonly registry: WeakRef<ReadonlyMap<string,Entity>>
   readonly expected: readonly PopulationExpected[]
   roster?: RetainedPopulationRoster
-  fixedAllocationChecks?: WeakMap<AuthorityFixedAllocationStructure, () => boolean>
 }
+type FixedPopulationChecks = WeakMap<AuthorityFixedAllocationStructure, () => boolean>
 interface RetainedPopulationRoster {
   readonly members: readonly RetainedAuthorityReferenceMember[]
   readonly late: readonly RetainedPopulationCheck[]
@@ -717,6 +719,7 @@ export default class AuthorityRuntimeReferences {
   #routeNativePrefix:RouteNativePrefixSelection|null=null
   #allocationRowProjections = new WeakMap<Entry, {readonly row: AuthorityRuntimeReferenceRow; readonly current: AuthorityRuntimeCurrentObjectState; readonly value: AuthorityRuntimeReferenceCandidateRow}>()
   #populationReviews = new WeakMap<AuthorityRuntimeReferencePopulationReview,PopulationReview>()
+  readonly #populationFixedChecks = new JoinedWeakMap<State, FixedPopulationChecks>()
   #planningRewinds = new WeakMap<object,ReferencePlanningRewind>()
   #planningPopulations = new WeakMap<object,PlanningPopulation>()
   #planningOpen = new Set<AuthorityRuntimeReferencePlanningPopulation>()
@@ -2186,7 +2189,16 @@ export default class AuthorityRuntimeReferences {
     check(!this.#populationBusy,'population review is nonreentrant')
     check(Array.isArray(expected)&&!types.isProxy(expected)&&Object.getPrototypeOf(expected)===Array.prototype&&expected.length<=LIMIT&&
       Reflect.ownKeys(expected).length===expected.length+1,'bounded dense population data required')
-    const state=this.#current(), actors=new Set<Entity>(),keys=new Set<string>(),rows:PopulationExpected[]=[]
+    const state=this.#current(), manager=this.#scope!.manager, actors=new Set<Entity>(),keys=new Set<string>(),rows:PopulationExpected[]=[]
+    let fixedChecks: FixedPopulationChecks | undefined
+    if (!this.#joinedFrame && !this.#registrationNativeMapContext && manager === this.#captureScopeManager &&
+        readOwnedRegistryProperty(manager, 'entities') === state.registry) {
+      fixedChecks = joinedApply(joinedWeakGet, this.#populationFixedChecks, [state]) as FixedPopulationChecks | undefined
+      if (!fixedChecks) {
+        fixedChecks = new JoinedWeakMap()
+        joinedApply(joinedWeakSet, this.#populationFixedChecks, [state, fixedChecks])
+      }
+    }
     for(let index=0;index<expected.length;index++) {
       const descriptor=Object.getOwnPropertyDescriptor(expected,String(index));check(descriptor&&Object.hasOwn(descriptor,'value'),'population own row data required')
       const value=data(descriptor.value,['actor','key','incarnation']),actor=value.actor as Entity
@@ -2194,8 +2206,19 @@ export default class AuthorityRuntimeReferences {
         'invalid or duplicate population expectation')
       const entry=state.actors.get(actor)
       check(entry?.binding&&entry.row.active&&entry.row.key===value.key&&entry.row.incarnation===value.incarnation,'population expectation differs from current allocation')
+      const row = entry.row, handle = row.handle, structure = entry.binding.structure
+      if (fixedChecks && structure && !joinedApply(joinedWeakGet, fixedChecks, [structure])) {
+        const review = captureFixedAllocationOwnedRegistryCheck(structure, manager, actor, state.registry)
+        if (review) joinedApply(joinedWeakSet, fixedChecks, [structure, review])
+      }
+      // Exact frozen DATA keeps these immutable facts across reads. The actor,
+      // both indexes, pool header and physical allocation still need live joins.
+      const immutableRow = fixedChecks && structure && !joinedIsProxy(row) && allocationHandleFrozen(row) &&
+        callbackFreeMetadataOwn(row, 'active') && callbackFreeMetadataOwn(row, 'key') && callbackFreeMetadataOwn(row, 'incarnation') &&
+        callbackFreeMetadataOwn(row, 'handle') && !joinedIsProxy(handle) && allocationHandleFrozen(handle) &&
+        callbackFreeMetadataOwn(handle, 'low') && callbackFreeMetadataOwn(handle, 'high') ? row : undefined
       actors.add(actor);keys.add(value.key);rows.push(Object.freeze({actor:new WeakRef(actor),key:value.key,incarnation:value.incarnation,
-        low:entry.row.handle.low,high:entry.row.handle.high,handleKey:handleKey(entry.row.handle)}))
+        low:handle.low,high:handle.high,handleKey:handleKey(handle),immutableRow}))
     }
     check(rows.length===state.activeActorCount,'complete active executable population required')
     const work:PopulationReview={state:new WeakRef(state),registry:new WeakRef(state.registry),expected:Object.freeze(rows)}
@@ -2217,12 +2240,7 @@ export default class AuthorityRuntimeReferences {
     if (!work || !scope || !state || work.state.deref() !== state || work.registry.deref() !== state.registry) return null
     const entry = state.actors.get(actor)
     if (!entry?.row.active || entry.binding?.structure !== structure) return null
-    const review = captureFixedAllocationRegistryCheck(structure, scope.manager, actor, state.registry)
-    if (review) {
-      const checks = work.fixedAllocationChecks ??= new JoinedWeakMap<AuthorityFixedAllocationStructure, () => boolean>()
-      joinedApply(joinedWeakSet, checks, [structure, review])
-    }
-    return review
+    return captureFixedAllocationRegistryCheck(structure, scope.manager, actor, state.registry)
   }
   #assertPopulationReview(work:PopulationReview):void {
     check(!this.#populationBusy,'population review is nonreentrant');this.#populationBusy=true
@@ -2235,12 +2253,17 @@ export default class AuthorityRuntimeReferences {
       // already cover every active allocation in this exact State.
       check(state.activeActorCount===work.expected.length,'complete active executable population changed')
       const bindingSpan = authorityProfile.begin('references', 'Review active allocation joins')
+      const fixedChecks = this.#joinedFrame || this.#registrationNativeMapContext ? undefined :
+        joinedApply(joinedWeakGet, this.#populationFixedChecks, [state]) as FixedPopulationChecks | undefined
+      let reusedRows = 0, ownedChecks = 0
       try {
         for(const expected of work.expected) {
-          const actor=expected.actor.deref(),entry=actor&&state.actors.get(actor),binding=entry?.binding,h=entry?.row.handle
-          check(actor&&binding&&h&&entry.row.active&&entry.row.key===expected.key&&entry.row.incarnation===expected.incarnation&&
-            h.low===expected.low&&h.high===expected.high&&state.entries.get(expected.key)===entry&&state.handles.get(expected.handleKey)===entry&&
+          const actor=expected.actor.deref(),entry=actor&&state.actors.get(actor),binding=entry?.binding, row=entry?.row,h=row?.handle
+          const sameRow = fixedChecks !== undefined && row !== undefined && row === expected.immutableRow
+          check(actor&&binding&&h&&(sameRow||row.active&&row.key===expected.key&&row.incarnation===expected.incarnation&&
+            h.low===expected.low&&h.high===expected.high)&&state.entries.get(expected.key)===entry&&state.handles.get(expected.handleKey)===entry&&
             populationPoolValid.call(state.pool,h),'population allocation join changed')
+          if (sameRow) reusedRows++
           const kind = binding.member.lineage.kind
           const initial = kind === 'initial-source' || kind === 'controlled' || kind === 'initial-modern'
           if(initial && binding.structure && !this.#joinedFrame) {
@@ -2252,9 +2275,10 @@ export default class AuthorityRuntimeReferences {
               // Validate lifetime once after the canonical map lookup. Other
               // rows retain the earlier review and the readback after suppliers.
               check(populationMapGet.call(scope.maps, mapId.value) === map, 'population current map changed')
-              const fixedCheck = work.fixedAllocationChecks &&
-                joinedApply(joinedWeakGet, work.fixedAllocationChecks, [binding.structure]) as (() => boolean) | undefined
-              if (!fixedCheck?.()) assertFixedAllocationStructureIdentity(binding.structure,scope.manager,actor)
+              const fixedCheck = fixedChecks && binding.entity === actor && scope.manager === this.#captureScopeManager ?
+                joinedApply(joinedWeakGet, fixedChecks, [binding.structure]) as (() => boolean) | undefined : undefined
+              if (fixedCheck?.()) ownedChecks++
+              else assertFixedAllocationStructureIdentity(binding.structure,scope.manager,actor)
               continue
             }
           }
@@ -2273,6 +2297,8 @@ export default class AuthorityRuntimeReferences {
           this.#readbackPopulationBinding(binding,scope)
         }
       } finally { authorityProfile.end(bindingSpan) }
+      authorityProfile.counter('references', 'Reused immutable active row facts', reusedRows, 'count')
+      authorityProfile.counter('references', 'State-owned active allocation checks', ownedChecks, 'count')
       // These lifetime/Map checks follow every lineage/lease callback. They do
       // not repeat all member reviews or reuse an earlier successful result.
       this.#live();assertAuthorityReferenceUniversePopulationTail(state.universe,scope.manager,registry)
