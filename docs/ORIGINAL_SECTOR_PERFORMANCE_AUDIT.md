@@ -389,3 +389,50 @@ captures contain all three lanes with zero dropped events. The receipt and
 captures are under `local-data/test-results/2026-11-29-walk-snapshot-census/`.
 The single pair verifies the reduction in census builds. The 50 ms tick
 target remains open.
+
+## Prepared prototype coverage in the Walk snapshot, 2026-11-29
+
+The preceding MicroProfiler capture had 76 audience snapshots. The largest
+nested stage was the Light projection at 49.5 ms p95. Its live Source
+population review accounted for 2,804 of its 2,938 cumulative milliseconds.
+RuntimeReferences alone accounted for 2,579 ms within that review. Earlier
+CPU samples on the same route showed repeated NPC copy provenance checks
+inside this population review.
+
+NPC copy Source admission now prepares the expected prototype coverage from
+the immutable source document when the graph is staged. Each review still
+reads the live prototype, its current enumerable values and nested fields
+before and after the source callback. The focused regression injects a
+nested field and a late field and checks that Source and retained lineage
+both reject them. It also checks that the enumerable getter still runs in
+the same order.
+
+In a focused eight-object graph fixture, the median Source review took
+73.2–74.1 µs in two control processes and 66.3–67.1 µs in two candidate
+processes. Each warmed 3,000 reviews and measured nine batches of 1,500
+reviews. This measures the changed code path in isolation.
+
+| Live Electron p95 | Previous completed route | Candidate first run | Candidate repeat |
+| --- | ---: | ---: | ---: |
+| Light projection | 49.5 ms | 71.4 ms | 49.9 ms |
+| RuntimeReferences inside the audience snapshot | 42.5 ms | 65.2 ms | 45.0 ms |
+| Audience snapshot | 146.9 ms | 182.2 ms | 142.6 ms |
+| Native Walk tick (193 ticks) | 668.8 ms | 971.3 ms | 688.4 ms |
+| Same-sector Walk tick (82 ticks) | 617.0 ms | 776.6 ms | 626.1 ms |
+| Active tick (202 ticks) | 725.1 ms | 1,064.5 ms | 741.9 ms |
+
+A same-session control rebuilt the exact previous authority bundle. Its
+Walk capture recorded 50.3 ms Light projection p95 and 142.3 ms audience
+snapshot p95. The run timed out entering combat, so it supplied no complete
+route timing or fresh reload receipt.
+
+Both candidate routes used the same imported world, UI and desktop build,
+melee seed 92, 512 MiB old-space, 8 MiB semi-space and 8 GiB process data
+ceiling. Each processed 912 native drafts and verified dagger equipment,
+William Radcliffe dialogue, melee, temple travel, and reload and exit in
+fresh Electron and authority processes with zero application errors. The
+captures had all three lanes with zero dropped events. All 202 active
+ticks in each run exceeded 50 ms. The isolated improvement is repeatable
+in the fixture. The live measurements leave the Walk p95 improvement
+unverified. The replay and isolated measurements are under
+`local-data/test-results/2026-11-29-walk-light-population/`.

@@ -406,7 +406,7 @@ function copySameWorld(map:AuthorityMap,candidate:unknown,review:OriginalNpcCopy
 type SourceValueReview = (actual: unknown) => boolean
 interface SourceDocumentReview {
   readonly names: readonly string[]
-  readonly components: readonly {key: string; value: unknown; matches: SourceValueReview}[]
+  readonly components: readonly {key: string; matches: SourceValueReview; covers: SourceValueReview}[]
 }
 
 function sourcePlainValue(actual: unknown): unknown {
@@ -452,7 +452,7 @@ function prepareSourceValueReview(expected: unknown, flagNames = false): SourceV
 
 function prepareSourceDocumentReview(raw: RawEntityDocument): SourceDocumentReview {
   const components = Object.entries(raw).map(([name, value]) => ({
-    key: copyComponentKey(name), value, matches: prepareSourceValueReview(value),
+    key: copyComponentKey(name), matches: prepareSourceValueReview(value), covers: preparePrototypeCoverage(value),
   }))
   return {components, names: Object.keys(raw).sort()}
 }
@@ -492,6 +492,25 @@ function matchesCapabilities(entity: Entity | AuthorityEntity, raw: RawEntityDoc
 }
 /** A resolved document cannot silently acquire prototype-only capabilities.
  * Runtime methods/transient fields are outside _originalData and stay valid. */
+function preparePrototypeCoverage(expected: unknown): SourceValueReview {
+  const point = Array.isArray(expected) && expected.length === 2 && expected.every(value => typeof value === 'number')
+  const fields: Record<string, SourceValueReview> | null = record(expected) ? Object.create(null) : null
+  if (fields) for (const [key, value] of Object.entries(expected as Record<string, unknown>)) fields[key] = preparePrototypeCoverage(value)
+  return inherited => {
+    if (!record(inherited)) return true
+    if (point) return Object.keys(inherited).length === 2 && Object.hasOwn(inherited, 'x') && Object.hasOwn(inherited, 'y')
+    if (!fields) return false
+    // Read all enumerable values in order before descending. Live prototype
+    // accessors may change another field during enumeration.
+    const entries = Object.entries(inherited)
+    for (let index = 0; index < entries.length; index++) {
+      const entry = entries[index]!, value: unknown = entry[1], covers = fields[entry[0]]
+      if (!covers || (value && typeof value === 'object' && !covers(value))) return false
+    }
+    return true
+  }
+}
+
 function coversPrototype(expected: unknown, inherited: unknown): boolean {
   if (!record(inherited)) return true
   if (Array.isArray(expected) && expected.length === 2 && expected.every(value => typeof value === 'number') &&
@@ -579,7 +598,7 @@ export function stageOriginalNpcCopyEcs(options: OriginalNpcCopyEcsOptions): Sta
       const prototype = manager.prototypes.get(guard.prototypeKey), document = guard.document!
       if (entity.id !== guard.id || manager.entities.get(entity.id) !== entity as unknown || entity.map !== map || entity.map !== guard.map || entity.base !== guard.base ||
         !prototype || prototype !== guard.prototype || prototype.components.some(token => !Object.hasOwn(member.raw, token.componentName || token.name)) ||
-        document.components.some(({key, value}) => !coversPrototype(value, Reflect.get(Reflect.get(prototype, key) || {}, '_originalData'))) ||
+        document.components.some(({key, covers}) => !covers(Reflect.get(Reflect.get(prototype, key) || {}, '_originalData'))) ||
         entity.sourcePath !== member.sourceId || guard.components.some(([key, component]) => Reflect.get(entity, key) !== component) ||
         !matchesDocument(entity, member.raw, document)) fail('source closure was superseded')
     }

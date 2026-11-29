@@ -243,7 +243,7 @@ test('loaded prototype-only fields cannot silently opt a copied NPC into an unre
 })
 
 test('prototype coverage rereads late fields in both source and retained lineage checks', async () => {
-  const w = await world(), data = w.manager.prototypes.get('17139').npc._originalData
+  const w = await world(), prototype = w.manager.prototypes.get('17139'), data = prototype.npc._originalData
   let mutate = false, reads = 0
   const graph = w.stage({reviewSource: () => {
     if (mutate) {
@@ -254,6 +254,13 @@ test('prototype coverage rereads late fields in both source and retained lineage
   }})
   const registry = new Map([...w.manager.entities, ...graph.objects.map((entity: any) => [entity.id, entity])])
   try {
+    graph.assertSource(); graph.assertLineage(registry)
+    const nested = prototype.visual._originalData.classes.current
+    nested.unreviewedField = true
+    try {
+      assert.throws(() => graph.assertSource(), /source closure/)
+      assert.throws(() => graph.assertLineage(registry), /lineage/)
+    } finally { delete nested.unreviewedField }
     graph.assertSource(); graph.assertLineage(registry)
     mutate = true
     assert.throws(() => graph.assertSource(), /source closure/)
