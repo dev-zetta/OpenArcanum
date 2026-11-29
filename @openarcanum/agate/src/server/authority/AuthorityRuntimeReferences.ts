@@ -30,7 +30,8 @@ import Manager, {matchesManagerNativeRegistrationProxyCheck,isManagerEntityAlloc
   type EntityPlanningAllocationStamp,type EntityPlanningSourceDocumentStamp,type EntityAllocationLease,type StagedEntityRegistration} from '../../shared/entity/Manager'
 import type {AuthorityEntity, AuthorityMap} from './AuthorityTypes'
 import {sameAuthorityWorld} from './AuthorityWorldScope'
-import {readOriginalRuntimeInitialRows, readOriginalStaticTemporaryIds, type OriginalStaticTemporaryIds, isOriginalRuntimeInitialRowsMetadataCallbackFree, isOriginalRuntimeInitialRowMetadataCallbackFree, reviewOriginalRuntimeInitialRow, type OriginalRuntimeInitialRows} from './OriginalRuntimeReferences'
+import {bindOriginalRuntimeInitialRowReview, readOriginalRuntimeInitialRows, readOriginalStaticTemporaryIds, type OriginalStaticTemporaryIds, isOriginalRuntimeInitialRowsMetadataCallbackFree,
+  isOriginalRuntimeInitialRowMetadataCallbackFree, reviewOriginalRuntimeInitialRow, type OriginalRuntimeInitialRows} from './OriginalRuntimeReferences'
 import {isAuthorityReferenceUniverseInitialMemberCurrentMetadataCallbackFree,isAuthorityReferenceUniverseInitialMemberMetadataCallbackFree,reviewAuthorityReferenceUniverseInitialMemberNative,reviewAuthorityReferenceSupplier,callAuthorityReferenceSupplier,type AuthorityReferenceUniverseSupplierReview,captureAuthorityReferenceUniversePlanningStamp,reobserveAuthorityReferenceUniversePlanningRegistry,assertAuthorityReferenceUniversePlanningStamp,disposeAuthorityReferenceUniversePlanningStamp,type AuthorityReferenceUniversePlanningStamp,assertAuthorityReferenceUniversePopulationTail, readAuthorityReferenceUniverse, readAuthorityReferenceUniverseNative, type AuthorityReferenceUniverse, type AuthorityReferenceUniverseMember} from './AuthorityReferenceUniverse'
 import {hasCommittedAuthorityReferenceRoster, reviewRetainedAuthorityReferenceRoster, type RetainedAuthorityReferenceMember} from './AuthorityReferenceUniverse'
 import {captureOriginalNotificationWrites,type OriginalNotificationWrites,captureOriginalNotificationReference, recaptureOriginalNotificationReference, validateOriginalNotificationReference, type OriginalNotificationReference, type OriginalNotificationValidation} from './OriginalNotificationReferences'
@@ -1990,6 +1991,9 @@ export default class AuthorityRuntimeReferences {
     if (retained) {
       authorityProfile.counter('references', 'Skipped late registry lookups', retained.fixedIds, 'count')
       authorityProfile.counter('references', 'Skipped late roster rows', retained.members.length - retained.late.length, 'count')
+      const {manager, sourceRows} = scope
+      let reviewSource: ReturnType<typeof bindOriginalRuntimeInitialRowReview> | undefined
+      let reusedSourceOwners = 0
       const tailSpan = authorityProfile.begin('references', 'Review retained roster changes')
       try {
         // Preserve the review order. Later suppliers can change an earlier
@@ -1999,11 +2003,18 @@ export default class AuthorityRuntimeReferences {
           const row = rows[index]!, entity = row.entity.deref()
           check(entity && (!row.checkId || state.registry.get(entity.id) === entity), 'retained roster membership changed')
           if (row.sourceRowKey !== undefined) {
-            check(scope.sourceRows, 'retained initial Source rows expired')
-            reviewOriginalRuntimeInitialRow(scope.sourceRows, row.sourceRowKey, entity as unknown as AuthorityEntity)
+            check(sourceRows, 'retained initial Source rows expired')
+            if (row.checkId) {
+              reviewOriginalRuntimeInitialRow(sourceRows, row.sourceRowKey, entity as unknown as AuthorityEntity)
+            } else {
+              reviewSource ??= bindOriginalRuntimeInitialRowReview(sourceRows, manager)
+              reviewSource(row.sourceRowKey, entity as unknown as AuthorityEntity)
+              reusedSourceOwners++
+            }
           }
         }
       } finally { authorityProfile.end(tailSpan) }
+      authorityProfile.counter('references', 'Reused late Source owner bindings', Math.max(0, reusedSourceOwners - 1), 'count')
     }
     const cacheSpan = work ? authorityProfile.begin('references', 'Review current ID cache') : undefined
     try { this.#assertCacheCoverage(state, !this.#joinedFrame, !!work) }

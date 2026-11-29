@@ -714,6 +714,43 @@ test('an owned roster rechecks earlier Source maps and mutable IDs after a later
   }
 })
 
+test('the bound late Source review rejects original Source disposal during the roster review',async t=>{
+  const f=await sourceFixture('3'.repeat(32),true,true);t.after(()=>f.close())
+  const recipe=f.references.createPopulationReview(populationExpected(f))
+  f.references.assertPopulationReview(recipe)
+  const map=f.map, original=Object.getOwnPropertyDescriptor(f.player,'map')!
+  let disposed=false
+  Object.defineProperty(f.player,'map',{configurable:true,get(){
+    if(!disposed){f.initialRuntime.dispose();disposed=true}
+    return map
+  }})
+  try {
+    assert.throws(()=>f.references.assertPopulationReview(recipe),/disposed initial rows/)
+    assert.equal(disposed,true)
+  } finally {
+    Object.defineProperty(f.player,'map',original)
+  }
+})
+
+test('the bound late Source review rechecks the original lease after a later member retires the actor',async t=>{
+  const f=await sourceFixture('3'.repeat(32),true,true);t.after(()=>f.close())
+  const actor=f.entries.find(row=>api.getFixedAllocationStructure(f.manager,row.entity))!.entity
+  const recipe=f.references.createPopulationReview(populationExpected(f))
+  f.references.assertPopulationReview(recipe)
+  const map=f.map, original=Object.getOwnPropertyDescriptor(f.player,'map')!
+  let retired=false
+  Object.defineProperty(f.player,'map',{configurable:true,get(){
+    if(!retired){f.manager.removeEntity(actor);retired=true}
+    return map
+  }})
+  try {
+    assert.throws(()=>f.references.assertPopulationReview(recipe),/initial source row does not approve/)
+    assert.equal(retired,true)
+  } finally {
+    Object.defineProperty(f.player,'map',original)
+  }
+})
+
 test('fixed active joins recheck the map and prototype after current-ID cache providers',async t=>{
   const f=await sourceFixture('3'.repeat(32),true,true);t.after(()=>f.close())
   const actor=f.entries.find(row=>api.getFixedAllocationStructure(f.manager,row.entity))!.entity

@@ -611,3 +611,49 @@ without drops. All 203 active ticks exceeded 50 ms. The counter verifies
 fewer cache lookups. The cache span p95 was slightly higher in this route
 comparison. The selected receipt and captures are under
 `local-data/test-results/2026-11-29-walk-current-id-cache/dense*`.
+
+## Late Source roster checks during Walk snapshots, 2026-11-29
+
+The previous Walk capture measured 4.264 ms p95 in the late roster pass.
+Fixed allocations already skipped the duplicate registry lookup there.
+The pass resolved the same initial Source owner before checking each
+actor's row. An indexed row cache and individual weak row readers both
+eliminated 3,335 row lookups per snapshot. The span rose to 7.125 ms
+and 6.086 ms p95 respectively, so both variants were dropped.
+
+The retained roster now binds the exact initial Source owner and Manager
+once for the fixed rows in a synchronous pass. Each ordered read still
+resolves the row and checks the live Source lifetime, original allocation
+lease, actor source path, type, prototype and map owner. Mutable actors
+retain their fresh registration and Source owner lookups.
+
+Focused regressions dispose the initial Source or retire an earlier
+actor from a later member's getter. Both changes are rejected after the
+roster has been warmed, alongside the existing late map and mutable ID
+checks.
+
+The Walk capture recorded 3,334 reused owner bindings per snapshot,
+or 260,052 across 78 snapshots. Late roster p95 fell from 4.264 ms to
+3.806 ms. The full RuntimeReferences population review fell from
+40.790 ms to 38.496 ms p95.
+
+| Live Electron p95 | `8bfb232` | Bound Source owner |
+| --- | ---: | ---: |
+| Late roster pass | 4.264 ms | 3.806 ms |
+| RuntimeReferences population review | 40.790 ms | 38.496 ms |
+| Audience snapshot | 132.058 ms | 132.721 ms |
+| Native Walk tick (194 ticks) | 675.351 ms | 728.180 ms |
+| Same-sector Walk tick (82 ticks) | 638.783 ms | 664.810 ms |
+| All active ticks (203 ticks) | 730.693 ms | 757.146 ms |
+
+Both measured runs used the same Shrouded Hills import, UI and desktop
+build, Electron 44.7.0, melee seed 92, 512 MiB old-space, 8 MiB semi-space
+and an 8 GiB per-process data cap. Both processed 912 native drafts. The
+replay verified dialogue, dagger equipment, melee, the temple round trip
+and checkpoint reload and exit in fresh Electron and authority processes.
+The final run recorded zero application errors and all four captures
+included all three lanes without drops. All 203 active ticks exceeded
+50 ms. The timing comparison covers one completed run per build.
+
+The final receipt and captures are under
+`local-data/test-results/2026-11-29-walk-late-source/bound-owner*`.

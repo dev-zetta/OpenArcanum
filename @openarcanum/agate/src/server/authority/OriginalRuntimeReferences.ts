@@ -177,6 +177,10 @@ export function reviewOriginalRuntimeInitialRow(value: OriginalRuntimeInitialRow
   const binding = value && typeof value === 'object' ? initialRowsCaptures.get(value) : undefined
   const manager = binding?.manager.deref()
   check(binding && manager, 'unminted or expired initial rows')
+  return reviewInitialRow(binding, manager, key, entity)
+}
+
+function reviewInitialRow(binding: InitialRowsBinding, manager: Manager, key: string, entity?: AuthorityEntity): OriginalRuntimeInitialRow {
   check(captures.get(binding.initial)?.manager === manager, 'unminted, foreign or disposed initial rows')
   if (entity !== undefined) {
     const selected = binding.selected.get(key)
@@ -191,6 +195,16 @@ export function reviewOriginalRuntimeInitialRow(value: OriginalRuntimeInitialRow
   check(row, 'unknown initial source row')
   return row
 }
+
+/** For one synchronous roster pass with an exact Source and live Manager.
+ * Bind the owner once. Each read still checks the original runtime lifetime,
+ * selects the current row and invokes its original lease. */
+export function bindOriginalRuntimeInitialRowReview(value: OriginalRuntimeInitialRows, manager: Manager) {
+  const binding = initialRowsCaptures.get(value)
+  check(binding && binding.manager.deref() === manager, 'unminted or foreign initial rows')
+  return (key: string, entity: AuthorityEntity): void => {reviewInitialRow(binding, manager, key, entity)}
+}
+
 export function captureOriginalRuntimeInitialRows(initial: OriginalRuntimeReferences): OriginalRuntimeInitialRows {
   const binding = live(initial), rows: OriginalRuntimeInitialRow[] = [], selected = new Map<string, InitialRowSelection>()
   for (const scope of binding.scopes.values()) for (const entry of scope.entries.values()) {
