@@ -1,5 +1,6 @@
 import {authorityProfile} from '../../shared/profiler/runtime'
-import {readOwnedRegistryGenerationMetadata,readOwnedRegistryProperty,registryMapGet,registryMapSize} from '../../shared/entity/OwnedRegistryGeneration'
+import {copyOwnedRegistryGeneration,readOwnedRegistryGenerationMetadata,readOwnedRegistryProperty,registryMapGet,registryMapSize,
+  type OwnedRegistryGenerationToken} from '../../shared/entity/OwnedRegistryGeneration'
 import {readAuthorityObjectLightSeedPopulationOperationMetadata as lightPopulationMetadata,isAuthorityObjectLightSeedPopulationOperationNative as lightPopulationNative,performAuthorityObjectLightSeedPopulationLoop as lightPopulationPerform,performAuthorityObjectLightSeedPopulationCurrentOriginalRow as lightPopulationOriginalRow,type AuthorityObjectLightSeedPopulationOperation,type AuthorityObjectLightSeedPopulationOperationMetadata} from './AuthorityObjectLights'
 import {prepareAuthorityObjectLightSeedNativeRow as seedPrepareRow,readAuthorityObjectLightSeedNativeRowMetadata as seedRowMetadata,performAuthorityObjectLightSeedNativeRow as seedPerformRow,disposeAuthorityObjectLightSeedNativeRow as seedDisposeRow,readAuthorityObjectLightSeedFactsTailMetadata as seedTailMetadata,performAuthorityObjectLightSeedFactsTail as seedPerformTail,isAuthorityObjectLightSeedSelectedResultMetadataCurrent as seedSelectedData,type AuthorityObjectLightSeedNativeRow,type AuthorityObjectLightSeedFactsTail} from './AuthorityObjectLightSeeds'
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -63,6 +64,7 @@ const handleKey = (h: OriginalObjectHandle) => `${h.low}:${h.high}`
 const allocationHandleFrozen = Object.isFrozen
 const allocationHandleFreeze = Object.freeze
 const allocationHandleDescriptor = Object.getOwnPropertyDescriptor
+const cacheMemoArrayFrom = Array.from
 function text(v: unknown): string {check(typeof v === 'string' && v.length > 0 && v.length <= 8192 && !/[\x00-\x1f\x7f]/.test(v), 'bounded identity required'); return v}
 function data(v: unknown, keys: readonly string[]): Record<string, unknown> {
   check(v && typeof v === 'object' && !types.isProxy(v) && [Object.prototype,null].includes(Object.getPrototypeOf(v)), 'plain own data required')
@@ -393,9 +395,19 @@ interface Entry {
   readonly row: AuthorityRuntimeReferenceRow
   readonly binding: Binding | null
   current: AuthorityRuntimeCurrentObjectState
-  cacheIdentity?: CacheIdentity
 }
-interface CacheIdentity {readonly raw: string; readonly key: string | null; readonly prototype: boolean}
+interface CacheIdentity {
+  readonly entry: Entry
+  readonly raw: string
+  readonly key: string | null
+  readonly prototype: boolean
+  exactCache?: OwnedRegistryGenerationToken
+  exactHandle?: OriginalObjectHandle
+}
+interface CacheCoverageMemo {
+  readonly rows: (CacheIdentity | undefined)[]
+  busy: boolean
+}
 type AllocationRowReader = (handle: OriginalObjectHandle) => AuthorityRuntimeReferenceCandidateRow | null
 interface GroundPopulationReview {readonly state: State; readonly epoch: number; readonly reviewed: Set<Entry>}
 interface CacheEntry {
@@ -409,7 +421,7 @@ interface State {
   readonly activeActorCount: number
   cache: OriginalPermanentIdCache
   cacheInsertions: readonly AuthorityRuntimeReferenceCacheInsertion[]
-  cacheEntries:Map<string,CacheEntry>
+  cacheEntries:ReadonlyMap<string,CacheEntry>
   cacheOrdered:readonly CacheEntry[]|null
   readonly registry: ReadonlyMap<string, Entity>; readonly universe: AuthorityReferenceUniverse
   readonly snapshot: Omit<AuthorityRuntimeReferenceSnapshot,'rows'|'cacheInsertions'>
@@ -716,6 +728,7 @@ export default class AuthorityRuntimeReferences {
   #poolNext = new WeakMap<OriginalObjectPool,number>()
   #allocationTokens = new WeakMap<State, object>()
   readonly #installedHandleKeys = new WeakMap<OriginalObjectHandle, string>()
+  readonly #cacheCoverageMemos = new JoinedWeakMap<State, CacheCoverageMemo>()
   #routeNativePrefix:RouteNativePrefixSelection|null=null
   #allocationRowProjections = new WeakMap<Entry, {readonly row: AuthorityRuntimeReferenceRow; readonly current: AuthorityRuntimeCurrentObjectState; readonly value: AuthorityRuntimeReferenceCandidateRow}>()
   #populationReviews = new WeakMap<AuthorityRuntimeReferencePopulationReview,PopulationReview>()
@@ -1533,7 +1546,7 @@ export default class AuthorityRuntimeReferences {
     check(entries.size<=LIMIT && positive(nextIncarnation), 'registry bound exceeded')
     const poolState=pool.snapshot()
     check(poolState.headers.every(header=>(header>>>8)<poolState.nextGeneration),'modern reference generation domain exhausted')
-    entries=new Map([...entries].map(([key,entry])=>[key,{...entry,cacheIdentity:undefined}]))
+    entries=new Map([...entries].map(([key,entry])=>[key,{...entry}]))
     const handles=new Map<string,Entry>(), actors=new Map<Entity,Entry>(), cache=new OriginalPermanentIdCache({isValidHandle:h=>this.#valid(state,h,true)})
     let activeActorCount = 0
     for (const entry of entries.values()) {
@@ -1570,6 +1583,9 @@ export default class AuthorityRuntimeReferences {
     state.cacheInsertions=Object.freeze(applied)
     this.#assertCacheCoverage(state)
     check(poolState.liveCount===entries.size && pool.walk().length===entries.size, 'pool does not exactly cover registry rows')
+    if (!this.#joinedFrame && readOwnedRegistryGenerationMetadata(registry)) {
+      state.cacheEntries = copyOwnedRegistryGeneration(state.cacheEntries)
+    }
     return state
   }
   #samePrototype(a:Entry,b:Entry):boolean {
@@ -1577,27 +1593,62 @@ export default class AuthorityRuntimeReferences {
     const source=this.#live().sourceRows!,x=reviewOriginalRuntimeInitialRow(source,a.row.sourceRowKey),y=reviewOriginalRuntimeInitialRow(source,b.row.sourceRowKey)
     return x.kind==='prototype'&&y.kind==='prototype'&&x.prototypeId===y.prototypeId&&x.sourceSha256===y.sourceSha256
   }
-  #assertCacheCoverage(state:State, reuseIdentities = false):void {
+  #assertCacheCoverage(state:State, reuseIdentities = false, profileReuse = false):void {
+    let memo: CacheCoverageMemo | undefined
+    if (reuseIdentities) {
+      memo = joinedApply(joinedWeakGet, this.#cacheCoverageMemos, [state]) as CacheCoverageMemo | undefined
+      if (!memo) {
+        // Native array construction defines every indexed slot as own DATA.
+        // Occupancy within one State is bounded by its allocation table.
+        const length = joinedApply(joinedMapSize, state.entries, []) as number
+        const rows = joinedApply(cacheMemoArrayFrom, joinedLexical.Array, [{__proto__: null, length}, () => undefined]) as (CacheIdentity | undefined)[]
+        memo = {rows, busy: false}
+        joinedApply(joinedWeakSet, this.#cacheCoverageMemos, [state, memo])
+      }
+      // A cache provider may invoke another review. It gets its own live
+      // traversal and cannot edit the outer review's ordered scratch rows.
+      if (memo.busy) memo = undefined
+      else memo.busy = true
+    }
+    try { this.#reviewCacheCoverage(state, reuseIdentities, memo?.rows, profileReuse) }
+    finally { if (memo) memo.busy = false }
+  }
+  #reviewCacheCoverage(state:State, reuseIdentities: boolean, rows: (CacheIdentity | undefined)[] | undefined, profileReuse: boolean):void {
     // The handle index is built from these same private rows and is never
     // edited. An exact issued handle needs no second index lookup. Aliases
     // and replaced readers still go through the live target lookup.
     const canUseExactHandle = () => revisionMethodIs(state.handles, 'get', joinedMapGet) &&
       revisionMethodIs(state.pool, 'isValidHandle', populationPoolValid) &&
-      revisionMethodIs(state.cacheEntries, 'get', joinedMapGet)
+      (readOwnedRegistryGenerationMetadata(state.cacheEntries) !== null || revisionMethodIs(state.cacheEntries, 'get', joinedMapGet))
     let direct = reuseIdentities && canUseExactHandle()
+    const cacheAtStart = state.cacheEntries, stamp = direct ? readOwnedRegistryGenerationMetadata(cacheAtStart)?.stamp : undefined
+    let index = 0, reused = 0
     for(const entry of state.entries.values())if(entry.row.active){
-      const raw = entry.current.currentObjectId
-      let identity = reuseIdentities ? entry.cacheIdentity : undefined
-      if (!identity || identity.raw !== raw) {
+      const raw = entry.current.currentObjectId, ordinal = index++
+      let identity = rows && ordinal < rows.length ? rows[ordinal] : undefined
+      if (identity?.entry !== entry || identity.raw !== raw) {
         const bytes = Buffer.from(raw, 'hex'), {kind} = decodeOriginalObjectId(bytes)
-        identity = {raw, key: kind === 'guid' || kind === 'position' || kind === 'prototype' ? cacheKeyFromBytes(bytes) : null,
-          prototype: kind === 'prototype'}
-        if (reuseIdentities) entry.cacheIdentity = identity
+        identity = {entry, raw, key: kind === 'guid' || kind === 'position' || kind === 'prototype' ? cacheKeyFromBytes(bytes) : null,
+          prototype: kind === 'prototype', exactCache: undefined, exactHandle: undefined}
+        if (rows && ordinal < rows.length) rows[ordinal] = identity
       }
       if (identity.key === null) continue
-      const cacheEntry = state.cacheEntries.get(identity.key), cached = cacheEntry?.handle, expected = entry.row.handle
+      const expected = entry.row.handle
+      // Only reuse the exact immutable mapping. A live pool slot can still
+      // expire. Current-ID writes and generation replacement are reobserved.
+      if (direct && stamp && identity.exactCache === stamp && identity.exactHandle === expected && state.cacheEntries === cacheAtStart) {
+        check(state.pool.isValidHandle(expected), 'active current ID is missing its exact cache mapping')
+        reused++
+        continue
+      }
+      const liveCache = state.cacheEntries, cacheEntry = liveCache.get(identity.key), cached = cacheEntry?.handle
       if (direct && cacheEntry?.immutableHandleKey !== undefined && cached === expected) {
         check(state.pool.isValidHandle(cached), 'active current ID is missing its exact cache mapping')
+        if (stamp && liveCache === cacheAtStart && !joinedIsProxy(cacheEntry) && allocationHandleFrozen(cacheEntry) &&
+            callbackFreeMetadataOwn(cacheEntry, 'handle')?.value === expected && callbackFreeMetadataOwn(cacheEntry, 'immutableHandleKey')) {
+          identity.exactCache = stamp
+          identity.exactHandle = expected
+        }
         continue
       }
       const target = cacheEntry && state.handles.get(cacheEntry.immutableHandleKey ?? handleKey(cacheEntry.handle))
@@ -1606,6 +1657,8 @@ export default class AuthorityRuntimeReferences {
         'active current ID is missing its exact cache mapping')
       if (direct) direct = canUseExactHandle()
     }
+    if (rows && rows.length > index) rows.length = index
+    if (profileReuse) authorityProfile.counter('references', 'Reused exact current ID mappings', reused, 'count')
   }
   #cacheSet(state:State,rawObjectId:string,h:OriginalObjectHandle):void {
     const fingerprint=cacheKey(rawObjectId),before=state.cacheEntries.get(fingerprint)
@@ -1618,7 +1671,14 @@ export default class AuthorityRuntimeReferences {
         immutableHandleKey = `${low.value}:${high.value}`
       }
     }
-    state.cacheEntries.set(fingerprint,Object.freeze({rawObjectId:before?.rawObjectId??rawObjectId,handle:h,immutableHandleKey}));state.cacheOrdered=null
+    const entry = Object.freeze({rawObjectId:before?.rawObjectId??rawObjectId,handle:h,immutableHandleKey})
+    const cache = state.cacheEntries
+    if (readOwnedRegistryGenerationMetadata(cache)) {
+      state.cacheEntries = copyOwnedRegistryGeneration(cache, [fingerprint, entry])
+    } else {
+      (cache as Map<string, CacheEntry>).set(fingerprint, entry)
+    }
+    state.cacheOrdered=null
   }
   #installBindings(state: State, strictMaps=false,candidate?:Candidate): State {
     const scope=this.#live(), entries=new Map<string,Entry>()
@@ -1946,7 +2006,7 @@ export default class AuthorityRuntimeReferences {
       } finally { authorityProfile.end(tailSpan) }
     }
     const cacheSpan = work ? authorityProfile.begin('references', 'Review current ID cache') : undefined
-    try { this.#assertCacheCoverage(state, !this.#joinedFrame) }
+    try { this.#assertCacheCoverage(state, !this.#joinedFrame, !!work) }
     finally { authorityProfile.end(cacheSpan) }
     return state
   }

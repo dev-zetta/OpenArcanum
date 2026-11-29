@@ -564,3 +564,50 @@ three lanes with zero drops. All 203 active ticks exceeded 50 ms. The
 counters verify the reduction in repeated work. The timing comparison
 covers one completed run per build. The receipt and captures are under
 `local-data/test-results/2026-11-29-walk-active-joins/`.
+
+## Current-ID cache coverage during Walk snapshots, 2026-11-29
+
+The previous Walk capture spent 7.1 ms p95 in current-ID cache validation.
+Each pass decoded new IDs and looked up every active mapped ID, including
+stable IDs whose cache entries still held the exact same handle.
+
+Ordinary owned-registry states now seal the cache index after building
+it. A cache write copies the ordered index and makes a new generation.
+For the exact generation, current ID and handle, a later audit can reuse
+the mapping and check the live pool slot directly. New IDs, replacement
+generations, handles reached through aliases and replaced readers run
+through the ordinary lookup checks. The cache memo is private to the
+Reference owner, so populating it leaves the planning image intact.
+
+The focused tests cover lazy ID application and rollback, lookup after
+each phase, a nested audit and rejection of a genuine released slot after
+a warm audit. They also verify that no-op capture preserves a planning
+image and that replacing one cache entry preserves the order and contents
+of the other entries.
+
+The first sealed-cache build measured 7.8 ms cache p95 with a WeakMap
+lookup per row. A growing indexed memo measured 12.7 ms. The selected
+memo preallocates its slots and checks the actual Entry identity and
+current ID in scan order before using each indexed memo. Its Walk
+capture reused 8,160 exact mappings per snapshot, or 603,840 across 74
+snapshots, and measured 7.6 ms cache p95. A nested review uses its own
+live traversal.
+
+| Live Electron p95 | `32043f1` | Preallocated cache memo |
+| --- | ---: | ---: |
+| Current-ID cache validation | 7.1 ms | 7.6 ms |
+| Audience snapshot | 131.8 ms | 132.1 ms |
+| Native Walk tick (194 ticks) | 688.1 ms | 675.4 ms |
+| Same-sector Walk tick (82 ticks) | 627.3 ms | 638.8 ms |
+| All active ticks (203 ticks) | 742.9 ms | 730.7 ms |
+
+Both runs used the same imported world, UI and desktop build, Electron
+44.7.0, melee seed 92, 512 MiB old-space, 8 MiB semi-space and 8 GiB process
+data limits. The selected build processed the same 912 native drafts and
+verified dagger equipment, dialogue, melee, temple travel and the checkpoint
+reload and exit in fresh Electron and authority processes. It recorded
+zero application errors and all four captures included all three lanes
+without drops. All 203 active ticks exceeded 50 ms. The counter verifies
+fewer cache lookups. The cache span p95 was slightly higher in this route
+comparison. The selected receipt and captures are under
+`local-data/test-results/2026-11-29-walk-current-id-cache/dense*`.

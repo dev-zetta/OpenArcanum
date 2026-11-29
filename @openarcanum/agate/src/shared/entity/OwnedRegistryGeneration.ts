@@ -41,6 +41,17 @@ function forEach<K,V>(this:ReadonlyMap<K,V>,callback:(value:V,key:K,map:Readonly
 export function createOwnedRegistryGeneration<K,V>(input:Iterable<readonly[K,V]>):OwnedRegistryGeneration<K,V> {
   const backing=new NativeMap<unknown,unknown>()
   for(const entry of input){if(!object(entry))throw new TypeErrorClass('Registry entry must be an object');apply(mapSet,backing,[entry[0],entry[1]])}
+  return sealRegistryGeneration<K,V>(backing)
+}
+/** Copy native membership and optionally replace one entry in order without
+ * consulting iteration or write hooks on the original map or view. */
+export function copyOwnedRegistryGeneration<K,V>(input:ReadonlyMap<K,V>, replacement?:readonly[K,V]):OwnedRegistryGeneration<K,V> {
+  const backing=new NativeMap<unknown,unknown>()
+  apply(mapEach,generation(input)?.backing??input,[(value:V,key:K)=>apply(mapSet,backing,[key,value])])
+  if(replacement)apply(mapSet,backing,replacement)
+  return sealRegistryGeneration<K,V>(backing)
+}
+function sealRegistryGeneration<K,V>(backing:Map<unknown,unknown>):OwnedRegistryGeneration<K,V> {
   const view=create(null) as OwnedRegistryGeneration<K,V>,stamp=freeze({profile:'owned-registry-generation-v1' as const,version:1 as const}) as OwnedRegistryGenerationToken,
     metadata=freeze({stamp,size:apply(mapSize,backing,[]) as number})
   for(const [key,value] of [['get',get],['has',has],['keys',keys],['values',values],['entries',entries],['forEach',forEach],[Symbol.iterator,entries]] as const)

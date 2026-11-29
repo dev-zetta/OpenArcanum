@@ -783,14 +783,15 @@ test('a compact initial adapter expires with its source capability and never ble
   assert.throws(()=>f.references.snapshot(),/expired|disposed/)
 })
 
-async function sourceHistoryFixture(worldNamespace='5'.repeat(32),twoMaps=false,admitHistory=true,admitStaticCounters=false){
+async function sourceHistoryFixture(worldNamespace='5'.repeat(32),twoMaps=false,admitHistory=true,admitStaticCounters=false,ownedRegistry=false){
   const source=await historyFixtureSource.createOriginalSourceHistoryFixture(api),pc={Base:{type:'Pc',prototype:900001,location:[131,257],offset:[0,0],flags:[]}}
   source.files.set('ownedPc.json',Buffer.from(JSON.stringify(pc)));await source.manager.loadPrototype('900001','ownedPc.json')
   const player=await source.manager.newEntity('0',{Base:{prototype:900001}});player.sourcePath='ownedPc.json';player.map=source.map
   if(twoMaps)source.maps.set('History annex',{id:'History annex',entityManager:source.manager,world:source.map.world,engine:source.map.engine})
   api.bindAuthorityWorld(source.maps,source.map)
-  const history=api.captureOriginalSourceHistory(source.sources,source.initialRows,source.manager),
-    initial=api.captureAuthorityReferenceInitialWorld({manager:source.manager,maps:source.maps,player,modernInitial:[],contentIdentity:CONTENT,sourceRows:source.initialRows}),
+  const history=api.captureOriginalSourceHistory(source.sources,source.initialRows,source.manager)
+  if(ownedRegistry)source.manager.enableAuthorityRegistry()
+  const initial=api.captureAuthorityReferenceInitialWorld({manager:source.manager,maps:source.maps,player,modernInitial:[],contentIdentity:CONTENT,sourceRows:source.initialRows}),
     nativeMap={map:source.map,calls:0,failAt:0,onRead:null as null|((receiver:unknown)=>void)},
     mint=()=>api.captureAuthorityReferenceUniverse({initial}),references=new api.References({manager:source.manager,maps:source.maps,universe:mint(),initialRows:source.initialRows,
       ...(admitHistory?{sourceHistory:history}:admitStaticCounters?{staticTemporaryIds:api.captureOriginalStaticTemporaryIds(source.initialRows,source.manager)}:{}),contentIdentity:CONTENT,namespace:worldNamespace,currentMap:function(this:unknown){
@@ -888,6 +889,40 @@ test('retained allocation audits follow a lazy current ID and recheck its live p
   assert.equal(calls, 2)
   f.references.assertCurrentAllocationPopulation()
   f.references.assertPopulationReview(population)
+})
+
+test('sealed current-ID coverage reopens the cache after capture apply and rollback and sees a released slot', async t => {
+  const f=await sourceHistoryFixture('5'.repeat(32),false,true,false,true);t.after(()=>f.close())
+  const pc=f.references.handleFor(f.player), actor=f.entities.find((entity:any)=>entity.base.type==='Scenery'),
+    handle=f.references.handleFor(actor), recipe=f.references.createPopulationReview(populationExpected(f))
+  f.references.assertPopulationReview(recipe)
+  const before=captureImageHash(f.references.snapshot())
+  const batch=f.references.prepareCaptures([{handle,previousSaved:Buffer.alloc(40,0x5a)}]),
+    tx=api.prepareAuthorityRuntimeReferenceCapturesCommit(f.references,batch)
+  const position=Buffer.from(batch.references[0].saved.rawObjectId,'hex')
+  assert.equal(position.readInt16LE(),3)
+  tx.preflightApply();tx.apply()
+  f.references.assertPopulationReview(recipe)
+  assert.equal(sameHandle(f.references.lookupCurrent(position,f.map.id)?.handle,handle),true)
+  tx.preflightRollback();tx.rollback();tx.discard()
+  f.references.assertPopulationReview(recipe)
+  assert.equal(captureImageHash(f.references.snapshot()),before)
+  assert.equal(f.references.lookupCurrent(position,f.map.id),null)
+
+  const poolPrototype=api.OriginalObjectPool.prototype, original=Object.getOwnPropertyDescriptor(poolPrototype,'isValidHandle')!
+  let pool: {release(value:unknown):void} | undefined, nested=false
+  Object.defineProperty(poolPrototype,'isValidHandle',{...original,value(value:unknown){
+    if(sameHandle(value,pc)){
+      pool=this
+      if(!nested){nested=true;f.references.assertCurrentAllocationPopulation()}
+    }
+    return Reflect.apply(original.value,this,[value])
+  }})
+  try{f.references.assertPopulationReview(recipe)}finally{Object.defineProperty(poolPrototype,'isValidHandle',original)}
+  assert.equal(nested,true)
+  assert.ok(pool)
+  pool.release(pc)
+  assert.throws(()=>f.references.assertPopulationReview(recipe),/active current ID is missing its exact cache mapping/)
 })
 
 test('a warmed allocation row still requires live original Source history', async t => {

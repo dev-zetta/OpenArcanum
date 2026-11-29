@@ -91,6 +91,18 @@ test('registry adapters and membership stamps distinguish exact generations with
  assert.equal(traps,0);api.assertOwnedRegistryGeneration(stamp,view)
 })
 
+test('native generation copies replace one entry without consulting caller iteration or changing its position',()=>{
+ const input=new Map([['first',1],['second',2]])
+ Object.defineProperty(input,Symbol.iterator,{value(){throw Error('caller iterator')}})
+ Object.defineProperty(input,'forEach',{value(){throw Error('caller forEach')}})
+ const first=api.copyOwnedRegistryGeneration(input),updated=api.copyOwnedRegistryGeneration(first,['first',3]),
+   appended=api.copyOwnedRegistryGeneration(updated,['third',4])
+ assert.deepEqual([...first],[['first',1],['second',2]])
+ assert.deepEqual([...updated],[['first',3],['second',2]])
+ assert.deepEqual([...appended],[['first',3],['second',2],['third',4]])
+ assert.throws(()=>api.assertOwnedRegistryGeneration(api.captureOwnedRegistryGeneration(first)!,updated),/stamp differs/)
+})
+
 test('owned property slots seal public writes and restore exact historical membership with a monotonic revision',()=>{
  const old=api.createOwnedRegistryGeneration<string,object>([['old',{}]]),next=api.createOwnedRegistryGeneration<string,object>([['new',{}]]),holder={entities:old},writer=api.installOwnedRegistryProperty(holder,'entities',old),
   stamp=api.captureOwnedRegistryGeneration(old)!,capture=api.captureOwnedRegistryProperty(holder,'entities')!
