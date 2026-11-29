@@ -666,7 +666,7 @@ test('pooled Entity reuse never rebinds a stale handle, prepared callback, or mo
   f.references.dispose();assert.throws(()=>f.references.snapshot(),/disposed/);assert.throws(()=>pending.preflight(),/disposed/)
 })
 
-async function sourceFixture(worldNamespace='3'.repeat(32),fixedInitialStructure=false){
+async function sourceFixture(worldNamespace='3'.repeat(32),fixedInitialStructure=false,ownedRegistry=false){
   const source=native.createOriginalNativeGroundCensusFixture(),files=new Map<string,Buffer>(),events=new EventEmitter()
   for(const [name,bytes] of source.output.files)files.set(name,Buffer.from(bytes))
   const put=(name:string,value:unknown)=>{const bytes=value instanceof Uint8Array?Buffer.from(value):Buffer.from(JSON.stringify(value));files.set(name,bytes);return {path:name,sha256:hash(bytes)}}
@@ -681,12 +681,38 @@ async function sourceFixture(worldNamespace='3'.repeat(32),fixedInitialStructure
   const baseline=api.captureOriginalGroundReferences(content,manager,entries.map(row=>row.entity)),initialRuntime=api.captureOriginalRuntimeReferences(content,baseline,manager,entries.map(row=>row.entity)),initialRows=api.captureOriginalRuntimeInitialRows(initialRuntime)
   const pc={Base:{type:'Pc',prototype:900001,location:[5,6],offset:[0,0],flags:[]}};files.set('ownedPc.json',Buffer.from(JSON.stringify(pc)));await manager.loadPrototype('900001','ownedPc.json')
   const player=await manager.newEntity('0',{Base:{prototype:900001}});player.sourcePath='ownedPc.json';player.map=map
-  const maps=new Map([[map.id,map]]),initial=api.captureAuthorityReferenceInitialWorld({manager,maps,player,modernInitial:[],contentIdentity:CONTENT,sourceRows:initialRows,...(fixedInitialStructure?{fixedInitialStructure:true,fixedStructureExcludedPrototypes:entries.filter(row=>row.entity.item).map(row=>row.entity.base.prototype)}:{})}),universe=api.captureAuthorityReferenceUniverse({initial})
+  if(ownedRegistry)manager.enableAuthorityRegistry()
+  const excluded=entries.filter(row=>row.entity.item).map(row=>row.entity.base.prototype)
+  // The owned-roster case uses the last member as a mutable supplier.
+  if(ownedRegistry)excluded.push(player.base.prototype)
+  const maps=new Map([[map.id,map]]),initial=api.captureAuthorityReferenceInitialWorld({manager,maps,player,modernInitial:[],contentIdentity:CONTENT,sourceRows:initialRows,...(fixedInitialStructure?{fixedInitialStructure:true,fixedStructureExcludedPrototypes:excluded}:{})}),universe=api.captureAuthorityReferenceUniverse({initial})
   const references=new api.References({manager,maps,universe,initialRows,contentIdentity:CONTENT,namespace:worldNamespace,currentMap:()=>({mapId:map.id,nativeMapId:1})})
   const result = {source,content,manager,map,maps,entries,baseline,initialRuntime,initialRows,initial,references,player,universe,
     close(){references.dispose();initial.dispose();initialRuntime.dispose();baseline.dispose();for(const entity of [...manager.entities.values()])manager.removeEntity(entity);files.clear();entries.length=0;for(const key of Reflect.ownKeys(result))Reflect.deleteProperty(result,key)}}
   return result
 }
+
+test('an owned roster rechecks earlier Source maps and mutable IDs after a later member supplier',async t=>{
+  const f=await sourceFixture('3'.repeat(32),true,true);t.after(()=>f.close())
+  const actor=f.entries.find(row=>api.getFixedAllocationStructure(f.manager,row.entity))!.entity
+  const mutable=f.entries.find(row=>!api.getFixedAllocationStructure(f.manager,row.entity))!.entity
+  const recipe=f.references.createPopulationReview(populationExpected(f))
+  f.references.assertPopulationReview(recipe)
+  assert.equal(api.getFixedAllocationStructure(f.manager,f.player),null)
+  const map=f.map, original=Object.getOwnPropertyDescriptor(f.player,'map')!, id=mutable.id
+  const lateChanges=[
+    {change:()=>{actor.map={...map,entityManager:null}}, restore:()=>{actor.map=map}, fault:/initial source row does not approve/},
+    {change:()=>{mutable.id='changed-by-a-later-member'}, restore:()=>{mutable.id=id}, fault:/retained roster membership changed/},
+  ]
+  for(const {change,restore,fault} of lateChanges){
+    Object.defineProperty(f.player,'map',{configurable:true,get(){change();return map}})
+    try{assert.throws(()=>f.references.assertPopulationReview(recipe),fault)}finally{
+      restore()
+      Object.defineProperty(f.player,'map',original)
+    }
+    f.references.assertPopulationReview(recipe)
+  }
+})
 
 test('minted compact source rows preserve exact IDs and keep source-only and prototype metadata non-executable',async t=>{
   const f=await sourceFixture();t.after(()=>f.close())

@@ -436,3 +436,44 @@ ticks in each run exceeded 50 ms. The isolated improvement is repeatable
 in the fixture. The live measurements leave the Walk p95 improvement
 unverified. The replay and isolated measurements are under
 `local-data/test-results/2026-11-29-walk-light-population/`.
+
+## RuntimeReferences roster checks in Walk snapshots, 2026-11-29
+
+The preceding Walk capture recorded 45.0 ms p95 in the RuntimeReferences
+population review inside audience snapshots. After the full Universe roster
+review, RuntimeReferences was looking up every actor's ID again.
+
+The late pass now keeps an ordered list of actors with mutable IDs or Source
+rows. The Manager's sealed registry generation fixes membership for the
+same allocation, and the fixed allocation proof locks its ID slot. Those
+actors can skip the late ID lookup. Fixed Source actors still run their
+original late lease and map checks. Mutable IDs, the current-ID cache, the
+active allocation joins and the closing universe checks are still read live.
+The focused regression changes an earlier actor's map or mutable ID from a
+later supplier and checks that both changes are rejected.
+
+In the new Walk capture, each of 75 audience snapshots skipped 3,336
+late registry lookups and one late roster row, for 250,200 avoided
+lookups in the capture. The new spans recorded 19.1 ms p95 for the full
+Universe roster, 4.3 ms for late roster checks, 7.3 ms for current-ID
+cache coverage and 14.5 ms for active allocation joins. These percentiles
+describe separate spans within the population review.
+
+| Live Electron p95 | `4384a65` repeat | Compact late review |
+| --- | ---: | ---: |
+| RuntimeReferences inside the audience snapshot | 45.0 ms | 41.8 ms |
+| Audience snapshot | 142.6 ms | 134.3 ms |
+| Native Walk tick (193 ticks) | 688.4 ms | 682.4 ms |
+| Same-sector Walk tick (82 ticks) | 626.1 ms | 617.9 ms |
+| Active tick (202 ticks) | 741.9 ms | 771.4 ms |
+
+Both runs used the same Shrouded Hills import, Electron 44.7.0, UI and
+desktop build, melee seed 92, 512 MiB old-space, 8 MiB semi-space and
+8 GiB process data limits. Each processed 912 native drafts. The new run
+verified dialogue, dagger equipment, melee, temple travel and the checkpoint
+reload and exit in fresh Electron and authority processes. It recorded
+zero application errors, and all four captures contained all three lanes
+with zero drops. All 202 active ticks exceeded 50 ms. The counters verify
+the reduction in work. The timing difference is from one route comparison.
+The receipt and captures are under
+`local-data/test-results/2026-11-29-walk-reference-roster/`.

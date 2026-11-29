@@ -307,8 +307,18 @@ interface PopulationExpected {
 interface PopulationReview {
   readonly state: WeakRef<State>; readonly registry: WeakRef<ReadonlyMap<string,Entity>>
   readonly expected: readonly PopulationExpected[]
-  roster?: readonly RetainedAuthorityReferenceMember[]
+  roster?: RetainedPopulationRoster
   fixedAllocationChecks?: WeakMap<AuthorityFixedAllocationStructure, () => boolean>
+}
+interface RetainedPopulationRoster {
+  readonly members: readonly RetainedAuthorityReferenceMember[]
+  readonly late: readonly RetainedPopulationCheck[]
+  readonly fixedIds: number
+}
+interface RetainedPopulationCheck {
+  readonly entity: WeakRef<Entity>
+  readonly checkId: boolean
+  readonly sourceRowKey: string | undefined
 }
 
 /** Callback-free complete roster image. Full lineage/cache/name reviews remain
@@ -1886,28 +1896,55 @@ export default class AuthorityRuntimeReferences {
   }
   #reviewCurrentPopulation(work?: PopulationReview): State {
     const state = this.#current(), scope = this.#scope!
-    if (work && !this.#joinedFrame && !this.#registrationNativeMapContext && readOwnedRegistryProperty(scope.manager, 'entities') === state.registry) {
-      if (work.roster && reviewRetainedAuthorityReferenceRoster(state.universe, scope.manager, state.registry,
-        scope.maps, scope.sourceRows, work.roster)) {
-        // A later member's supplier can change an earlier actor's ID or
-        // revoke its Source allocation. Recheck those after the whole traversal.
-        for (let index = 0; index < work.roster.length; index++) {
-          const member = work.roster[index]!, entity = member.entity.deref()
-          check(entity && state.registry.get(entity.id) === entity, 'retained roster membership changed')
-          if (member.sourceRowKey !== undefined) {
-            check(scope.sourceRows, 'retained initial Source rows expired')
-            reviewOriginalRuntimeInitialRow(scope.sourceRows, member.sourceRowKey, entity as unknown as AuthorityEntity)
+    const rosterSpan = work ? authorityProfile.begin('references', 'Review Universe roster') : undefined
+    let retained: RetainedPopulationRoster | undefined
+    try {
+      if (work && !this.#joinedFrame && !this.#registrationNativeMapContext && readOwnedRegistryProperty(scope.manager, 'entities') === state.registry) {
+        if (work.roster && reviewRetainedAuthorityReferenceRoster(state.universe, scope.manager, state.registry,
+          scope.maps, scope.sourceRows, work.roster.members)) {
+          retained = work.roster
+        } else {
+          const members = this.#members(state.universe, state.registry)
+          if (!work.roster && hasCommittedAuthorityReferenceRoster(state.universe, scope.manager, state.registry, scope.maps, scope.sourceRows)) {
+            const roster: RetainedAuthorityReferenceMember[] = [], late: RetainedPopulationCheck[] = []
+            let fixedIds = 0
+            for (const member of members) {
+              const entity = new WeakRef(member.entity), {sourceRowKey} = member.lineage
+              roster.push(Object.freeze({entity, key: member.key, active: member.active,
+                kind: member.lineage.kind, lineageKey: member.lineage.key, sourceRowKey}))
+              // The admitted fixed structure locks the ID slot. The owned
+              // registry's exact generation locks its membership. Source lease
+              // and map checks are still live, even for these fixed allocations.
+              const checkId = !state.actors.get(member.entity)?.binding?.structure
+              if (!checkId) fixedIds++
+              if (checkId || sourceRowKey !== undefined) late.push(Object.freeze({entity, checkId, sourceRowKey}))
+            }
+            work.roster = Object.freeze({members: Object.freeze(roster), late: Object.freeze(late), fixedIds})
           }
         }
-      } else {
-        const members = this.#members(state.universe, state.registry)
-        if (!work.roster && hasCommittedAuthorityReferenceRoster(state.universe, scope.manager, state.registry, scope.maps, scope.sourceRows)) {
-          work.roster = Object.freeze(members.map(member => Object.freeze({entity: new WeakRef(member.entity), key: member.key,
-            active: member.active, kind: member.lineage.kind, lineageKey: member.lineage.key, sourceRowKey: member.lineage.sourceRowKey})))
+      } else this.#members(state.universe, state.registry)
+    } finally { authorityProfile.end(rosterSpan) }
+    if (retained) {
+      authorityProfile.counter('references', 'Skipped late registry lookups', retained.fixedIds, 'count')
+      authorityProfile.counter('references', 'Skipped late roster rows', retained.members.length - retained.late.length, 'count')
+      const tailSpan = authorityProfile.begin('references', 'Review retained roster changes')
+      try {
+        // Preserve the review order. Later suppliers can change an earlier
+        // mutable ID, map relationship or Source allocation after its read.
+        const rows = retained.late
+        for (let index = 0; index < rows.length; index++) {
+          const row = rows[index]!, entity = row.entity.deref()
+          check(entity && (!row.checkId || state.registry.get(entity.id) === entity), 'retained roster membership changed')
+          if (row.sourceRowKey !== undefined) {
+            check(scope.sourceRows, 'retained initial Source rows expired')
+            reviewOriginalRuntimeInitialRow(scope.sourceRows, row.sourceRowKey, entity as unknown as AuthorityEntity)
+          }
         }
-      }
-    } else this.#members(state.universe, state.registry)
-    this.#assertCacheCoverage(state, !this.#joinedFrame)
+      } finally { authorityProfile.end(tailSpan) }
+    }
+    const cacheSpan = work ? authorityProfile.begin('references', 'Review current ID cache') : undefined
+    try { this.#assertCacheCoverage(state, !this.#joinedFrame) }
+    finally { authorityProfile.end(cacheSpan) }
     return state
   }
   /** Complete fresh membership, lineage and current-cache review, without a
@@ -2197,42 +2234,45 @@ export default class AuthorityRuntimeReferences {
       // actor index and activation bits, so the live per-owner joins below
       // already cover every active allocation in this exact State.
       check(state.activeActorCount===work.expected.length,'complete active executable population changed')
-      for(const expected of work.expected) {
-        const actor=expected.actor.deref(),entry=actor&&state.actors.get(actor),binding=entry?.binding,h=entry?.row.handle
-        check(actor&&binding&&h&&entry.row.active&&entry.row.key===expected.key&&entry.row.incarnation===expected.incarnation&&
-          h.low===expected.low&&h.high===expected.high&&state.entries.get(expected.key)===entry&&state.handles.get(expected.handleKey)===entry&&
-          populationPoolValid.call(state.pool,h),'population allocation join changed')
-        const kind = binding.member.lineage.kind
-        const initial = kind === 'initial-source' || kind === 'controlled' || kind === 'initial-modern'
-        if(initial && binding.structure && !this.#joinedFrame) {
-          this.#live()
-          const map = actor.map
-          const mapId = map && !types.isProxy(map) ? allocationHandleDescriptor(map, 'id') : undefined
-          if(mapId && joinedHasOwn(mapId, 'value') && typeof mapId.value === 'string') {
-            // The protected actor's map slot and the map ID are own data.
-            // Validate lifetime once after the canonical map lookup. Other
-            // rows retain the earlier review and the readback after suppliers.
-            check(populationMapGet.call(scope.maps, mapId.value) === map, 'population current map changed')
-            const fixedCheck = work.fixedAllocationChecks &&
-              joinedApply(joinedWeakGet, work.fixedAllocationChecks, [binding.structure]) as (() => boolean) | undefined
-            if (!fixedCheck?.()) assertFixedAllocationStructureIdentity(binding.structure,scope.manager,actor)
-            continue
+      const bindingSpan = authorityProfile.begin('references', 'Review active allocation joins')
+      try {
+        for(const expected of work.expected) {
+          const actor=expected.actor.deref(),entry=actor&&state.actors.get(actor),binding=entry?.binding,h=entry?.row.handle
+          check(actor&&binding&&h&&entry.row.active&&entry.row.key===expected.key&&entry.row.incarnation===expected.incarnation&&
+            h.low===expected.low&&h.high===expected.high&&state.entries.get(expected.key)===entry&&state.handles.get(expected.handleKey)===entry&&
+            populationPoolValid.call(state.pool,h),'population allocation join changed')
+          const kind = binding.member.lineage.kind
+          const initial = kind === 'initial-source' || kind === 'controlled' || kind === 'initial-modern'
+          if(initial && binding.structure && !this.#joinedFrame) {
+            this.#live()
+            const map = actor.map
+            const mapId = map && !types.isProxy(map) ? allocationHandleDescriptor(map, 'id') : undefined
+            if(mapId && joinedHasOwn(mapId, 'value') && typeof mapId.value === 'string') {
+              // The protected actor's map slot and the map ID are own data.
+              // Validate lifetime once after the canonical map lookup. Other
+              // rows retain the earlier review and the readback after suppliers.
+              check(populationMapGet.call(scope.maps, mapId.value) === map, 'population current map changed')
+              const fixedCheck = work.fixedAllocationChecks &&
+                joinedApply(joinedWeakGet, work.fixedAllocationChecks, [binding.structure]) as (() => boolean) | undefined
+              if (!fixedCheck?.()) assertFixedAllocationStructureIdentity(binding.structure,scope.manager,actor)
+              continue
+            }
           }
+          this.#checkBinding(binding,false)
+          if(!initial) {
+            // Preserve both genuine lineage/host reviews, including a host which
+            // disposes after its first stale-active return. No own shadow grants.
+            const found=populationHandleFor.call(this,actor as unknown as AuthorityEntity),allocation=found&&populationAllocationRow.call(this,found)
+            check(found&&found.low===h.low&&found.high===h.high&&allocation?.actor===actor as unknown as AuthorityEntity&&
+              allocation.row.key===expected.key&&allocation.row.incarnation===expected.incarnation&&allocation.row.active,'dynamic population allocation expired')
+          }
+          // Immediate semantic readback catches a binding/lineage callback which
+          // changed this allocation after its earlier comparison. It uses only
+          // the fixed identities already captured by Binding, with no graph,
+          // descriptor witness array or cross-call approval.
+          this.#readbackPopulationBinding(binding,scope)
         }
-        this.#checkBinding(binding,false)
-        if(!initial) {
-          // Preserve both genuine lineage/host reviews, including a host which
-          // disposes after its first stale-active return. No own shadow grants.
-          const found=populationHandleFor.call(this,actor as unknown as AuthorityEntity),allocation=found&&populationAllocationRow.call(this,found)
-          check(found&&found.low===h.low&&found.high===h.high&&allocation?.actor===actor as unknown as AuthorityEntity&&
-            allocation.row.key===expected.key&&allocation.row.incarnation===expected.incarnation&&allocation.row.active,'dynamic population allocation expired')
-        }
-        // Immediate semantic readback catches a binding/lineage callback which
-        // changed this allocation after its earlier comparison. It uses only
-        // the fixed identities already captured by Binding, with no graph,
-        // descriptor witness array or cross-call approval.
-        this.#readbackPopulationBinding(binding,scope)
-      }
+      } finally { authorityProfile.end(bindingSpan) }
       // These lifetime/Map checks follow every lineage/lease callback. They do
       // not repeat all member reviews or reuse an earlier successful result.
       this.#live();assertAuthorityReferenceUniversePopulationTail(state.universe,scope.manager,registry)
