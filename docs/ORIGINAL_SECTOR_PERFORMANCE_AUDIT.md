@@ -353,3 +353,39 @@ The final replay receipt and trace exports are under
 `local-data/test-results/2026-11-28-walk-motion-input-reuse/final-live*`.
 The initial authority-only diagnostic is `direct-active.save-walk.trace.json`
 in the same directory.
+
+## One ownership census per audience snapshot, 2026-11-29
+
+The previous Walk trace recorded 156 ownership census builds across 78
+audience snapshots. Native item records and native container records each
+built their own index of the same world during every snapshot.
+
+The two producers now share the raw census within a single synchronous
+audience snapshot. The second producer reviews live roster and inventory
+witnesses before reusing the index, then runs its ordinary ownership and
+source checks. Late provider mutations still fail the closing review. The
+scope expires when the native records are built, so the next snapshot or
+audience starts with a fresh census. Each audience retains its own item and
+container disclosure history.
+
+In the new Walk trace, 76 audience snapshots built 76 censuses. The
+container-record span p95 fell from 35.9 ms to 32.0 ms. The complete audience
+snapshot p95 rose from 138.1 ms to 146.9 ms, while publication p95 moved
+from 163.8 ms to 162.5 ms. These are rolling capture windows.
+
+| Live Electron measurement | `df40ed9` | Shared census |
+| --- | ---: | ---: |
+| Native Walk tick p95 | 676.1 ms | 668.8 ms |
+| Same-sector Walk tick p95 | 578.3 ms | 617.0 ms |
+| Active tick p95 | 751.5 ms | 725.1 ms |
+| Active ticks above 50 ms | 203 of 203 | 202 of 202 |
+
+Both replays used the same world, UI and desktop build, melee seed 92,
+512 MiB old-space, 8 MiB semi-space and 8 GiB process data ceiling. Both
+processed 912 native drafts. The new run completed equipment, dialogue,
+melee, temple travel and the checkpoint reload in fresh Electron and
+authority processes with zero recorded application errors. All four new
+captures contain all three lanes with zero dropped events. The receipt and
+captures are under `local-data/test-results/2026-11-29-walk-snapshot-census/`.
+The single pair verifies the reduction in census builds. The 50 ms tick
+target remains open.

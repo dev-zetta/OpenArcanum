@@ -7,7 +7,7 @@ import type { RawEntityDocument } from '../../shared/entity/EntityData'
 import type { ScriptObject, ScriptTransactionDraft } from '../../shared/scripting/ScriptApi'
 import AuthorityItemTransactions from './AuthorityItemTransactions'
 import type AuthoritySectorPlacement from './AuthoritySectorPlacement'
-import InventoryOwnership, { prepareExactWrites, type GoldOwnershipUniverse, type NativeContainerRecord, type OwnershipTransaction } from './InventoryOwnership'
+import InventoryOwnership, { prepareExactWrites, type GoldOwnershipUniverse, type NativeContainerRecord, type NativePublicationCensus, type OwnershipTransaction } from './InventoryOwnership'
 import { assertOriginalContainerBirthContent, assertOriginalContainerBirthTemplate, originalContainerBirthTemplate,
   type OriginalContainerBirthContent, type OriginalContainerBirthTemplate } from './OriginalContainerBirthContent'
 import { assertOriginalItemBirthTerrain, originalItemBirthBaseFlags, type OriginalItemBirthTerrain } from './OriginalItemBirthTerrain'
@@ -368,9 +368,9 @@ export default class AuthorityContainerBirths {
       allocation.dispose()
     }
   }
-  validateCurrent(): void {
+  validateCurrent(publicationCensus?: NativePublicationCensus): void {
     if (this.closed) fail('service is closed')
-    this.options.ownership.validateCurrent()
+    this.options.ownership.validateCurrent(publicationCensus)
     for (const [id, witness] of this.retained) {
       this.assertWitness(witness)
       const projected = this.options.ownership.nativeContainerSourceProjection(witness.entity)
@@ -393,7 +393,9 @@ export default class AuthorityContainerBirths {
     this.validateCurrent(); return { version: 1, contentIdentity: this.options.catalog.identity, allocator: this.allocator,
       births: [...this.births.values()].map(witness => copyBirth(witness.declaration)).sort((a, b) => a.sequence - b.sequence) }
   }
-  retainedBirthObjects(): readonly ContainerEntity[] { this.validateCurrent(); return Object.freeze([...this.retained.values()].map(witness => witness.entity)) }
+  retainedBirthObjects(publicationCensus?: NativePublicationCensus): readonly ContainerEntity[] {
+    this.validateCurrent(publicationCensus); return Object.freeze([...this.retained.values()].map(witness => witness.entity))
+  }
   omittedFutureTerrain(): OmittedFutureContainerTerrain {this.validateCurrent(); return this.terrainProof()}
   private terrainProof(scope?: Scope): OmittedFutureContainerTerrain {
     const registry = scope?.registry ?? this.options.ownership.bindingMap.entityManager.entities as unknown as ReadonlyMap<string, Entity>

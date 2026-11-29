@@ -12,9 +12,10 @@ let api: any
 before(async () => {
   const { build } = await import('esbuild')
   const built = await build({ absWorkingDir: root, stdin: {
-    contents: `export {AuthorityServer} from './server/authority/AuthorityServer';
+    contents: `export {AuthorityServer, PROTOCOL_VERSION} from './server/authority/AuthorityServer';
       export {default as AuthorityAi} from './server/authority/AuthorityAi';
       export {default as AuthorityCritterTerrainState} from './server/authority/AuthorityCritterTerrainState';
+      export {default as AuthorityResources} from './server/authority/AuthorityResources';
       export {default as Manager} from './shared/entity/Manager';
       export {default as Publication, NativeItemAudienceLimitError, nativeItemTemplateDeclaration} from './server/authority/AuthorityNativeItemPublication';
       export {NATIVE_ITEM_OBJECT_LIMIT} from './shared/entity/NativeItemProjection';`,
@@ -45,6 +46,8 @@ async function fixture(t: import('node:test').TestContext) {
   server.map = map; server.ai = new api.AuthorityAi(map, null); server.ais.set(mapId, server.ai)
   server.maps.set(mapId, map)
   server.critterTerrainState = new api.AuthorityCritterTerrainState({manager, maps: server.maps, player})
+  server.resources = new api.AuthorityResources({map, player, progression: {stateForDraft: () => null}, ownedRules: null,
+    assertDraft() { throw Error('Publication fixture has no resource draft') }, publishVitals() {}})
   t.after(async () => {await server.stop(); for (const entity of [...manager.entities.values()]) manager.removeEntity(entity)})
   const declaration = api.nativeItemTemplateDeclaration({
     Base: { type: 'Food', prototype: 10125, location: [0, 0], offset: [0, 0], flags: ['Flat', 'NoBlock'] },
@@ -111,11 +114,11 @@ test('joins cannot create audience history or rooms before the player is ready o
   server.onConnection(socket)
   const responses: any[] = [], join = handlers.get('authority:join')!
   try {
-    join({ version: 27 }, (response: any) => responses.push(response))
+    join({ version: api.PROTOCOL_VERSION }, (response: any) => responses.push(response))
     assert.equal(responses.length, 1); assert.equal(responses[0].ok, false); assert.equal(responses[0].code, 'SERVER_STOPPED')
     assert.equal(socket.data.joined, false); assert.equal(rooms.length, 0); assert.equal(server.nativeItemAudiences.has(socket), false)
     server.player = player; server.stopped = true
-    join({ version: 27 }, (response: any) => responses.push(response))
+    join({ version: api.PROTOCOL_VERSION }, (response: any) => responses.push(response))
     assert.equal(responses.length, 2); assert.equal(responses[1].ok, false); assert.equal(responses[1].code, 'SERVER_STOPPED')
     assert.equal(socket.data.joined, false); assert.equal(rooms.length, 0); assert.equal(server.nativeItemAudiences.has(socket), false)
   } finally { await server.stop() }
@@ -164,7 +167,7 @@ test('failed snapshot enqueue retires only that audience and later sockets still
     assert.equal(failedAudience.project(records, mapId).objects.length, 0, 'retirement clears the failed cached first disclosure')
     server.onConnection(failed.socket)
     let response: any
-    failed.handlers.get('authority:join')!({ version: 27 }, (value: any) => { response = value })
+    failed.handlers.get('authority:join')!({ version: api.PROTOCOL_VERSION }, (value: any) => { response = value })
     assert.equal(response.ok, true); assert.equal(response.snapshot.nativeItems.objects.length, 0,
       'reusing the retired socket identity cannot disclose the now-held object')
   } finally { await server.stop() }
@@ -199,7 +202,7 @@ test('initial join rejects an over-budget roster before joining rooms or acknowl
   server.onConnection(connection.socket)
   const responses: any[] = [], revision = server.revision
   try {
-    assert.doesNotThrow(() => connection.handlers.get('authority:join')!({ version: 27 }, (value: any) => responses.push(value)))
+    assert.doesNotThrow(() => connection.handlers.get('authority:join')!({ version: api.PROTOCOL_VERSION }, (value: any) => responses.push(value)))
     assert.equal(responses.length, 1); assert.equal(responses[0].ok, false)
     assert.equal(responses[0].code, 'NATIVE_ITEM_AUDIENCE_LIMIT')
     assert.equal(connection.rooms.length, 0); assert.equal(connection.events.length, 0); assert.equal(connection.socket.data.joined, false)
@@ -214,7 +217,7 @@ test('a throwing success join acknowledgement retires and clears its already pro
   server.onConnection(connection.socket)
   let projected: any
   try {
-    assert.doesNotThrow(() => connection.handlers.get('authority:join')!({ version: 27 }, () => {
+    assert.doesNotThrow(() => connection.handlers.get('authority:join')!({ version: api.PROTOCOL_VERSION }, () => {
       projected = server.nativeItemAudiences.get(connection.socket); throw Error('owned join acknowledgement failure')
     }))
     assert.ok(projected); assert.equal(connection.socket.data.joined, false)
@@ -237,7 +240,7 @@ test('shared native projection faults propagate rather than retiring any connect
     assert.equal(first.disconnects.length, 0); assert.equal(later.disconnects.length, 0); assert.equal(later.messages.length, 0)
     const joining = socketFixture(); server.onConnection(joining.socket)
     let acknowledgements = 0
-    assert.throws(() => joining.handlers.get('authority:join')!({ version: 27 }, () => { acknowledgements++ }), /invalid or duplicate retained source record/)
+    assert.throws(() => joining.handlers.get('authority:join')!({ version: api.PROTOCOL_VERSION }, () => { acknowledgements++ }), /invalid or duplicate retained source record/)
     assert.equal(acknowledgements, 0); assert.equal(joining.rooms.length, 0); assert.equal(joining.disconnects.length, 0)
   } finally { await server.stop() }
 })

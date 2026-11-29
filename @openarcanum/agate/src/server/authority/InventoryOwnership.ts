@@ -412,6 +412,15 @@ interface OwnershipValidationCensus {
   assertCurrent(): void
 }
 
+declare const nativePublicationCensusBrand: unique symbol
+export interface NativePublicationCensus { readonly [nativePublicationCensusBrand]: true }
+interface NativePublicationReview {
+  readonly map: AuthorityMap
+  readonly quarantine: readonly ReviewedUnlistedInventoryItem[]
+  census?: OwnershipValidationCensus
+  checking: boolean
+}
+
 interface AmmoGeneratedConstruction {
   readonly owner:AuthorityEntity;readonly ownerRaw:RawEntityDocument;readonly ownerMap:AuthorityMap
   readonly children:readonly Readonly<{entity:ItemEntity;sourceId:string;sourceSlot:number;slot:number;constructionRaw:RawEntityDocument;constructionMap:AuthorityMap}>[]
@@ -1257,6 +1266,7 @@ function initialAmmoCaches(component:InventoryComponent):readonly InitialAmmoFie
   return rows
 }
 export default class InventoryOwnership {
+  readonly #nativePublicationReviews = new WeakMap<NativePublicationCensus, NativePublicationReview>()
   readonly #selectionDiagnostics={captures:0,pureSelections:0,releases:0,effectBoundaries:0}
   #equipmentCurrent=new equipmentMap<ItemEntity,NativeEquipmentProjection>()
   #equipmentDrafts=new equipmentWeakMap<ScriptTransactionDraft,Map<ItemEntity,NativeEquipmentProjection>>()
@@ -4382,7 +4392,28 @@ export default class InventoryOwnership {
     }
   }
 
-  validateCurrent(): void { this.validateCurrentAndInventory(false) }
+  /** Share the raw census only within one synchronous audience snapshot. */
+  withNativePublicationCensus<T>(project: (scope: NativePublicationCensus) => T): T {
+    const scope = Object.freeze({}) as NativePublicationCensus
+    this.#nativePublicationReviews.set(scope, {map: this.map, quarantine: this.quarantinedItems, checking: false})
+    try { return project(scope) }
+    finally { this.#nativePublicationReviews.delete(scope) }
+  }
+
+  validateCurrent(scope?: NativePublicationCensus): void {
+    if (scope === undefined) { this.validateCurrentAndInventory(false); return }
+    const review = this.#nativePublicationReviews.get(scope)
+    if (!review || review.checking || review.map !== this.map || review.quarantine !== this.quarantinedItems) ownershipCensusChanged()
+    review.checking = true
+    try {
+      const {census} = this.#validateCurrentAndInventory(false, review.census)
+      if (review.map !== this.map || review.quarantine !== this.quarantinedItems) ownershipCensusChanged()
+      review.census = census
+    } catch (error) {
+      this.#nativePublicationReviews.delete(scope)
+      throw error
+    } finally { review.checking = false }
+  }
 
   /** A fresh complete ownership pass and detached actor projection share only
    * this synchronous invocation. No census or validation capability escapes. */
@@ -4395,11 +4426,14 @@ export default class InventoryOwnership {
   private validateCurrentAndInventory(includeActor: boolean): Outcome<ActorInventory> | undefined {
     return this.#validateCurrentAndInventory(includeActor).inventory
   }
-  #validateCurrentAndInventory(includeActor: boolean):{inventory:Outcome<ActorInventory>|undefined;census:OwnershipValidationCensus} {
+  #validateCurrentAndInventory(includeActor: boolean, captured?: OwnershipValidationCensus):{inventory:Outcome<ActorInventory>|undefined;census:OwnershipValidationCensus} {
     const profileSpan = authorityProfile.begin('ownership', 'Ownership validation')
     try {
     if (this.invalidBaseline) throw new Error('Ownership content is inconsistent')
-    const census = ownershipValidationCensus(this.map, this.quarantinedItems.length > 0), unlisted = new Set<AuthorityEntity>()
+    // Reuse indexes after reviewing their live inputs. Source callbacks and
+    // all ownership policy and ledger checks still run on every pass.
+    captured?.assertCurrent()
+    const census = captured ?? ownershipValidationCensus(this.map, this.quarantinedItems.length > 0), unlisted = new Set<AuthorityEntity>()
     for (const profile of this.quarantinedItems) {
       const { entity, owner } = profile, review = this.quarantineCensusReviews.get(profile)
       if (!entity.item || !review || unlisted.has(entity) || !ITEM_TYPES.has(entity.base.type) || census.bySource.get(entity.sourcePath) !== entity ||
@@ -4407,7 +4441,7 @@ export default class InventoryOwnership {
         !Object.hasOwn(entity.item, 'parent') || entity.item.parent !== owner.sourcePath || census.claims.get(entity.sourcePath)?.length) throw new Error('Quarantined source inventory changed')
       review(census, true); unlisted.add(entity)
     }
-    census.assertCurrent()
+    if (!captured || this.quarantinedItems.length) census.assertCurrent()
     // Capture only the controlled actor's bounded scalars before provider
     // callbacks. A later callback cannot grow the projection loop; the final
     // census still rejects every observed row/reference/metadata change.

@@ -26,7 +26,7 @@ const checkpointOwnedRegistryMetadata=readOwnedRegistryGenerationMetadata,checkp
 import type { Socket } from 'socket.io'
 import type { AddressInfo } from 'node:net'
 import type { AttributeId } from '../../shared/character/NeutralStats'
-import type { InventoryItem, ItemResult, GroundItem, ActorInventory } from './InventoryOwnership'
+import type { InventoryItem, ItemResult, GroundItem, ActorInventory, NativePublicationCensus } from './InventoryOwnership'
 import { exactKeys, record, integer, validPosition, position, samePosition as same, errorCode, errorMessage, type AuthorityEntity, type ItemEntity, type ActorEntity, type AuthorityMap, type Position, type PendingUse, type OwnWrite, type Transaction, type Outcome, type UseResult } from './AuthorityTypes'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -10817,7 +10817,7 @@ export class AuthorityServer {
 
   /** Collect committed source-backed objects, including retained futures.
    * Ownership and quantities stay private; disclosure history is per socket. */
-  private nativeItemRecords(): NativeItemPublicationRecord[] {
+  private nativeItemRecords(census?: NativePublicationCensus): NativeItemPublicationRecord[] {
     const profileSpan = authorityProfile.begin('publication', 'Native item records')
     try {
     if (this.stopped) return []
@@ -10840,7 +10840,7 @@ export class AuthorityServer {
       }
       append(entity, hash, true)
     }
-    for (const entity of this.itemBirths?.retainedBirthObjects() ?? []) {
+    for (const entity of this.itemBirths?.retainedBirthObjects(census) ?? []) {
       const member = this.itemBirths!.sourceMember(entity)
       if (!member) throw new Error('Native item publication has no retained birth witness')
       member.assertCurrent()
@@ -10866,12 +10866,12 @@ export class AuthorityServer {
 
   /** Containers have a distinct source and audience profile. Neither their
    * contents nor the owner's mutable gameplay fields cross this boundary. */
-  private nativeContainerRecords(): NativeContainerPublicationRecord[] {
+  private nativeContainerRecords(census?: NativePublicationCensus): NativeContainerPublicationRecord[] {
     const profileSpan = authorityProfile.begin('publication', 'Native container records')
     try {
     if (this.stopped) return []
     const records: NativeContainerPublicationRecord[] = []
-    for (const entity of this.containerBirths?.retainedBirthObjects() ?? []) {
+    for (const entity of this.containerBirths?.retainedBirthObjects(census) ?? []) {
       const member = this.containerBirths!.sourceMember(entity)
       if (!member || !this.nativeContainerTemplateHash) throw new Error('Native Container publication has no retained birth witness')
       member.assertCurrent()
@@ -10916,17 +10916,14 @@ export class AuthorityServer {
   getSnapshot(audience?: object, serverTime = Date.now()) {
     return this.#snapshotForAudience(audience, serverTime, this.#publicLightFrameReader())
   }
-  #snapshotForAudience(audience: object | undefined, serverTime: number, readLights: () => LightProjection | null) {
-    const profileSpan = authorityProfile.begin('publication', 'Build audience snapshot')
-    try {
-    if (!this.player || this.stopped) return null
+  #nativeInventoryForAudience(audience: object | undefined, census?: NativePublicationCensus) {
     let publication = audience ? this.nativeItemAudiences.get(audience) : this.nativeItemDiagnosticAudience
     if (!publication) {
       publication = new AuthorityNativeItemPublication(this.nativeItemDefinitions)
       if (audience) this.nativeItemAudiences.set(audience, publication)
       else this.nativeItemDiagnosticAudience = publication
     }
-    const nativeRecords = this.nativeItemRecords(), nativeIds = new Set(nativeRecords.map(row => row.id))
+    const nativeRecords = this.nativeItemRecords(census), nativeIds = new Set(nativeRecords.map(row => row.id))
     const nativeItems = publication.project(nativeRecords, this.mapId)
     const nativePickupTargets = this.potionInventory || this.goldGroundTransfers ? {nativePickupTargets: nativeItems.objects.flatMap<GroundItem>(row => {
       if (row.state !== 'ground' || row.mapId !== this.mapId) return []
@@ -10948,7 +10945,17 @@ export class AuthorityServer {
       if (audience) this.nativeContainerAudiences.set(audience, containerPublication)
       else this.nativeContainerDiagnosticAudience = containerPublication
     }
-    const nativeContainers = containerPublication.project(this.nativeContainerRecords(), this.mapId)
+    const nativeContainers = containerPublication.project(this.nativeContainerRecords(census), this.mapId)
+    return {nativeItems, nativeIds, nativePickupTargets, nativeContainers}
+  }
+
+  #snapshotForAudience(audience: object | undefined, serverTime: number, readLights: () => LightProjection | null) {
+    const profileSpan = authorityProfile.begin('publication', 'Build audience snapshot')
+    try {
+    if (!this.player || this.stopped) return null
+    const {nativeItems, nativeIds, nativePickupTargets, nativeContainers} = this.itemBirths && this.containerBirths
+      ? this.ownership.withNativePublicationCensus(census => this.#nativeInventoryForAudience(audience, census))
+      : this.#nativeInventoryForAudience(audience)
     let bloodPublication = audience ? this.nativeBloodAudiences.get(audience) : this.nativeBloodDiagnosticAudience
     if (!bloodPublication) {
       bloodPublication = new AuthorityNativeBloodPublication(this.nativeBloodDefinitions)

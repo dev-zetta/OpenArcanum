@@ -10,7 +10,7 @@ import type { RawEntityDocument } from '../../shared/entity/EntityData'
 import type { ScriptAttachmentSlot, ScriptObject, ScriptTransactionDraft } from '../../shared/scripting/ScriptApi'
 import type AuthorityItemTransactions from './AuthorityItemTransactions'
 import type AuthoritySectorPlacement from './AuthoritySectorPlacement'
-import InventoryOwnership, { prepareExactWrites, type GoldOwnershipUniverse, type ItemRecord, type OwnershipSnapshot, type OwnershipTransaction } from './InventoryOwnership'
+import InventoryOwnership, { prepareExactWrites, type GoldOwnershipUniverse, type ItemRecord, type NativePublicationCensus, type OwnershipSnapshot, type OwnershipTransaction } from './InventoryOwnership'
 import { assertOriginalInventoryRecipeContent, assertOriginalInventoryRecipeTemplate, originalInventoryRecipeTemplate,
   type OriginalInventoryRecipeContent, type OriginalInventoryRecipeTemplate } from './OriginalInventoryRecipeContent'
 import {assertOriginalAmmoBirthContent,assertOriginalAmmoBirthTemplate,originalAmmoBirthTemplate,
@@ -835,9 +835,9 @@ export default class AuthorityItemBirths {
       allocation.dispose()
     }
   }
-  validateCurrent(): void {
+  validateCurrent(publicationCensus?: NativePublicationCensus): void {
     if (this.closed) fail('service is closed')
-    this.options.ownership.validateCurrent()
+    this.options.ownership.validateCurrent(publicationCensus)
     for (const [id, witness] of this.retained) {
       this.assertWitness(witness)
       if (witness.entity.map.entityManager.entities.get(id) !== witness.entity) fail('retained item registration changed')
@@ -853,8 +853,8 @@ export default class AuthorityItemBirths {
   }
   /** Exact retained allocations, including inactive futures. This private
    * iterable is for an audience-aware presentation publisher, never wire data. */
-  retainedBirthObjects(): readonly ItemEntity[] {
-    this.validateCurrent(); return Object.freeze([...this.retained.values()].map(witness => witness.entity))
+  retainedBirthObjects(publicationCensus?: NativePublicationCensus): readonly ItemEntity[] {
+    this.validateCurrent(publicationCensus); return Object.freeze([...this.retained.values()].map(witness => witness.entity))
   }
   /** Inactive futures have no saved birth declaration. Exclude only this exact
    * partition at save, and reset it to creation bits when an older save rewinds

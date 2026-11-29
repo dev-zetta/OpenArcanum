@@ -9,7 +9,7 @@ const Module = require('node:module') as typeof import('node:module') & { _nodeM
 let api: any
 before(async () => {
   const root = path.resolve(__dirname, '../../..'), { build } = await import('esbuild')
-  const built = await build({ stdin: { contents: "export {default as InventoryOwnership,validateOwnership} from './server/authority/InventoryOwnership'; export {default as Manager} from './shared/entity/Manager';", resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-inventory-census.ts' }, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false, external: ['electron', 'workerpool'] })
+  const built = await build({ stdin: { contents: "export {default as InventoryOwnership,validateOwnership} from './server/authority/InventoryOwnership'; export {default as Manager} from './shared/entity/Manager'; export {authorityProfile,PROFILE_IPC_VERSION} from './shared/profiler/runtime';", resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-inventory-census.ts' }, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false, external: ['electron', 'workerpool'] })
   const compiled = new Module(__filename + '.bundle.cjs', module) as InstanceType<typeof Module> & { _compile(source: string, filename: string): void }
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(built.outputFiles[0].text, compiled.filename); api = compiled.exports
@@ -58,6 +58,54 @@ test('bulk validation preserves real sparse transfers and saved reciprocal owner
   assert.deepEqual(f.ownership.checkpointStates(), initial)
   assert.ok(f.first.base === firstBase); assert.ok(f.second.item === secondItem)
   assert.equal(f.quarantine.item.parent, 'box'); assert.equal(f.ownership.items.has('quarantined'), false)
+})
+
+test('native publication shares one freshly reviewed census and still runs source callbacks on both passes', async () => {
+  const f = await fixture({quarantine: true})
+  f.manager.enableAuthorityRegistry()
+  const capture = {version: api.PROFILE_IPC_VERSION, session: 'test-publication-census'}
+  api.authorityProfile.request({...capture, action: 'start', requestId: 1})
+  try {
+    const before = f.reviews()
+    let expired: unknown
+    f.ownership.withNativePublicationCensus((scope: unknown) => {
+      expired = scope
+      f.ownership.validateCurrent(scope)
+      f.ownership.validateCurrent(scope)
+    })
+    assert.equal(f.reviews() - before, 2)
+    const snapshot = api.authorityProfile.request({...capture, action: 'pause', requestId: 2}).snapshot
+    assert.equal(snapshot.events.filter((event: {name: string}) => event.name === 'Capture ownership census').length, 1)
+    assert.throws(() => f.ownership.validateCurrent(expired), /inputs changed/i)
+    assert.doesNotThrow(() => f.ownership.validateCurrent())
+  } finally { api.authorityProfile.request({...capture, action: 'stop', requestId: 3}) }
+})
+
+test('native publication reuse detects both between-pass and late source drift', async () => {
+  const f = await fixture({quarantine: true})
+  f.manager.enableAuthorityRegistry()
+  f.ownership.withNativePublicationCensus((scope: unknown) => {
+    f.ownership.validateCurrent(scope)
+    const slot = f.actor.critter.inventory[0].slot
+    f.actor.critter.inventory[0].slot = slot + 1
+    try { assert.throws(() => f.ownership.validateCurrent(scope), /inputs changed/i) }
+    finally { f.actor.critter.inventory[0].slot = slot }
+    assert.throws(() => f.ownership.validateCurrent(scope), /inputs changed/i, 'failed scope cannot be retried')
+  })
+  f.ownership.withNativePublicationCensus((scope: unknown) => {
+    f.ownership.validateCurrent(scope)
+    f.review(() => {f.outsider.sourcePath = 'changed after census reuse'})
+    try { assert.throws(() => f.ownership.validateCurrent(scope), /inputs changed/i) }
+    finally { f.outsider.sourcePath = 'outsider'; f.review(() => {}) }
+  })
+  f.ownership.withNativePublicationCensus((scope: unknown) => {
+    f.ownership.validateCurrent(scope)
+    const record = f.ownership.items.get('first')
+    f.ownership.items.delete('first')
+    try { assert.throws(() => f.ownership.validateCurrent(scope), /Item universe changed/i) }
+    finally { f.ownership.items.set('first', record) }
+  })
+  assert.doesNotThrow(() => f.ownership.validateCurrent())
 })
 
 test('one bulk pass reviews each quarantined source once regardless of owner count', async () => {
