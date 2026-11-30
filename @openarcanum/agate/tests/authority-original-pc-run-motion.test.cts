@@ -115,8 +115,8 @@ function image(f:any){const handle=f.references.handleFor(f.player),ground=f.ord
   return{motion:f.motion.snapshot(),word:aid(f),point:point(f),offset:[...f.motion.sourceOffset(f.player)],clock:f.engine.clockMs,
     handle:[handle.low,handle.high],ground:{pose:ground.pose,offset:ground.facts.screenOffset},render:f.lights.renderState.read(f.player),
     hp:resources.hitPoints,ft:resources.fatiguePoints,life:resources.life,refs:JSON.stringify(f.references.snapshot()),lights:JSON.stringify(f.lights.snapshot())}}
-function reachCenter(f:any){
-  for(let n=0;n<24&&!f.motion.snapshot().segmentCompleted;n++)assert.equal(f.frame().status,'advanced')
+function reachCenter(f:any,elapsed=50){
+  for(let n=0;n<24&&!f.motion.snapshot().segmentCompleted;n++)assert.equal(f.frame(elapsed).status,'advanced')
   assert.equal(f.motion.snapshot().segmentCompleted,true,'bounded real source-frame progression reaches its accepted center')
 }
 
@@ -165,6 +165,30 @@ test('Walk carrying reads leave no new ownership candidate and recheck live inve
     assert.ok(reviews>0,'the frame reads through an existing ownership candidate')
   }))
   assert.equal(f.motion.snapshot().locomotion.frame,1)
+})
+
+test('Walk route controls avoid new ownership drafts and refuse stale carrying inputs',async t=>{
+  const f=await fixture(t),first=[origin[0]+1,origin[1]+1],second=[origin[0]+2,origin[1]+2]
+  const prepare=(stage:(draft:any)=>boolean)=>f.prepare((draft:any)=>{
+    assert.equal(stage(draft),true)
+    assert.equal(f.ownership.candidates.has(draft),false)
+  })
+  commit(prepare(draft=>f.motion.stageBeginSegment(first,draft)))
+  reachCenter(f,58)
+
+  const before=image(f)
+  const prepared=prepare(draft=>f.motion.stageContinueSegment(second,draft))
+  const change=api.prepareOwnWrites([[f.player.critter,'inventoryIndex',1]])
+  change.apply()
+  try {assert.throws(()=>prepared.commit(),/complete genuine current carrying profile/)}
+  finally {prepared.rollback();change.rollback()}
+  assert.deepEqual(image(f),before)
+
+  commit(prepare(draft=>f.motion.stageContinueSegment(second,draft)))
+  reachCenter(f,58)
+  commit(prepare(draft=>f.motion.stageFinishSegment(draft)))
+  assert.deepEqual(point(f),second)
+  assert.equal(f.motion.snapshot().locomotion.mode,null)
 })
 
 test('genuine ordinary Run uses exact bound Run6 frames and50elapsed400game cadence while retaining immutable source and current fatigue',async t=>{

@@ -1081,7 +1081,7 @@ export default class AuthorityOriginalPcMotion {
       work.after=freeze({...work.before,revision:work.before.revision+1,locomotion,runRequested:selection.runRequested,segmentCompleted:false});work.afterWord=word(locomotion,work.beforeWord&1)
       check(writeFrame(this.#scope().currentAid,this.#scope().content,selection.gait,direction,0,draft),'Destroyed source PC cannot begin motion')
       this.#review(work,'preparing');return true
-    })
+    },{allowCommittedWalkRead:runRequested===false})
   }
   /** Host route cancellation/blocking interrupts conscious active Walk/Run.
    * Unlike normal finish, stop keeps the last ACCEPTED source offset. The
@@ -1137,7 +1137,7 @@ export default class AuthorityOriginalPcMotion {
       work.after=freeze({...work.before,revision:work.before.revision+1,locomotion,segmentCompleted:false});work.afterWord=word(locomotion,work.beforeWord&1)
       check(writeFrame(this.#scope().currentAid,this.#scope().content,gait,direction,locomotion.frame,draft),'Destroyed source PC cannot continue motion')
       this.#review(work,'preparing');return true
-    })
+    },{allowCommittedWalkRead:this.#state.locomotion.mode==='walk'})
   }
   #cellAllowed(point:OriginalPoint):boolean {
     const o=this.#baseLive(),map=o.player.map
@@ -1218,7 +1218,7 @@ export default class AuthorityOriginalPcMotion {
       work.after=freeze({...work.before,revision:work.before.revision+1,locomotion,runRequested:false,segmentCompleted:false});work.afterWord=word(locomotion,work.beforeWord&1)
       check(writeStand(this.#scope().currentAid,locomotion.direction,draft),'Destroyed source PC cannot finish motion')
       this.#review(work,'preparing');return true
-    })
+    },{allowCommittedWalkRead:this.#state.locomotion.mode==='walk'})
   }
   /** Read-only inventory notification fence. A moving body is admitted only
    * through its actual World/common allocation; independent Walk stays out. */

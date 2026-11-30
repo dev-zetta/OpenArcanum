@@ -746,3 +746,50 @@ the engine typecheck and build passed.
 
 Receipts and captures are under
 `local-data/test-results/2026-11-30-walk-carrying-roster/`.
+
+## Carrying inputs for Walk route controls, 2026-11-30
+
+The MicroProfiler split a rolling Walk window into draft preparation, commit
+and publication. All ten of the slowest drafts included a full inventory
+ownership validation. In the slowest draft, that validation took 60.8 ms of
+one 89.0 ms carrying read.
+
+Native Walk start, continuation and finish now use the same guarded
+committed carrying read as Walk frames. An existing ownership draft or
+carried ammunition requires the full draft path. The motion transaction
+still reads the current carrying and other motion inputs during commit and
+publication. The regression covers all three route controls, rejects a live
+inventory change between preparation and commit, and verifies a clean retry.
+
+| Instrumented rolling Walk window | `36d6965` | Route controls |
+| --- | ---: | ---: |
+| Walk drafts captured | 471 | 567 |
+| Full ownership validations inside those drafts | 35 | 0 |
+| Draft preparation p95 | 71.762 ms | 17.132 ms |
+| Whole draft p95 | 118.637 ms | 42.370 ms |
+
+Snapshot publication still took 160.61 ms p95 across the candidate's 101
+captured ticks with Walk drafts. Each published snapshot performed one
+full ownership validation for item records and another for container records.
+
+| Full Electron route with matching instrumentation | `36d6965` | Route controls |
+| --- | ---: | ---: |
+| Native Walk tick p95 | 483.978 ms | 387.054 ms |
+| Same-sector Walk tick p95 | 478.541 ms | 377.841 ms |
+| All active ticks p95 | 603.472 ms | 591.009 ms |
+| Active ticks above 50 ms | 203 of 203 | 207 of 207 |
+
+Both runs used the same imported world, desktop and UI bundles, melee
+seed 92, Electron 44.7.0, 512 MiB old-space, 8 MiB semi-space, 8 GiB per-process
+data limit and one V8 helper. Each processed 912 native drafts, including
+759 offset, 70 word and 83 tile drafts. Both completed dialogue, dagger
+equipment and combat, temple travel and a fresh-process checkpoint reload
+and exit with zero application errors. Each exported four complete
+three-lane captures with no dropped events.
+
+The first standard candidate run timed out waiting for dagger equipment
+confirmation. The retry completed the temple exit after reload, then failed
+the renderer assertion for observing the dagger strike frame. Both timing
+columns above therefore use the successful instrumented runs. The engine
+typecheck and build and four focused motion tests passed. Receipts and
+captures are under `local-data/test-results/2026-11-30-walk-draft-cost/`.
