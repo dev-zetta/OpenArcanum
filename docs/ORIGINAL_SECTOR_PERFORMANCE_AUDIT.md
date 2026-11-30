@@ -701,3 +701,48 @@ and four complete three-lane MicroProfiler captures with zero drops.
 The 26 local-server tests and three Source change-detection regressions
 passed. The collector study and standard replay receipts are under
 `local-data/test-results/2026-11-29-walk-p95-tail/`.
+
+## Carrying roster and Source-path index during Walk, 2026-11-30
+
+The post-GC Walk capture recorded 2,606 motion-input reads inside 86
+Walk ticks. Carrying reads validate the actual inventory every time,
+including when a motion draft only changes pose. These reads were
+allocating a filtered world roster and rebuilding the Source-path index.
+
+On the sealed-registry path, committed carrying reads compare the ordered
+roster using fresh map membership and materialize a new array when its
+members change. The Source index is reused only for that exact roster
+and after matching each mutable path against its current own data field.
+Unknown path providers use ordinary intake. Each read still reviews item
+metadata, active claims, reverse parent links and weight. The regression
+warms the roster and covers a duplicate Source path supplied by an
+accessor, out-of-world membership, a new reverse parent link, and a
+competing owner's claim.
+
+The first candidate replay recorded 654.6 ms native Walk p95. Several
+independent spans were elevated in that run, including renderer culling
+and the Script clock. The adjacent control rebuilt the exact `7d79415`
+authority bundle and recorded 486.1 ms. The repeated candidate capture
+reused 3,424 Source-index entries in each of 2,364 reads, for 8,094,336
+reused entries. Within its rolling Walk window, motion-input p95 was
+3.735 ms compared with 3.835 ms in the control window.
+
+| Live Electron p95 | `7d79415` control | First candidate | Repeated candidate |
+| --- | ---: | ---: | ---: |
+| Native Walk tick | 486.123 ms | 654.597 ms | 504.563 ms |
+| Same-sector Walk tick | 470.124 ms | 599.422 ms | 493.528 ms |
+| All active ticks | 605.243 ms | 721.264 ms | 556.785 ms |
+| Active ticks above 50 ms | 203 of 203 | 202 of 202 | 203 of 203 |
+
+The captures verify fewer roster and index allocations. Both candidate
+runs recorded higher native Walk p95 than the control. The repeated run's
+all-active p95 was lower. All three runs used the same world, UI, desktop
+entry, seed, Electron 44.7.0, 512 MiB old-space, 8 MiB semi-space, 8 GiB
+process data limit and one V8 helper. Each processed 912 native drafts and
+completed dialogue, dagger combat, temple travel and fresh-process reload
+with zero application errors. Each run exported four complete three-lane
+captures without drops. Thirteen carrying tests, two motion regressions,
+the engine typecheck and build passed.
+
+Receipts and captures are under
+`local-data/test-results/2026-11-30-walk-carrying-roster/`.

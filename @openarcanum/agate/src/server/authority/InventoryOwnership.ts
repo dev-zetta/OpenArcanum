@@ -3,7 +3,7 @@ import type {RawEntityDocument} from '../../shared/entity/EntityData'
 import type AuthorityAmmo from './AuthorityAmmo'
 import type {AuthorityAmmoRestoreWeightContext} from './AuthorityAmmo'
 import type {OriginalAmmoPhysicalConstruction} from './OriginalAmmoSource'
-import {readOwnedRegistryGenerationMetadata,readOwnedRegistryProperty,registryMapForEach,registryMapGet} from '../../shared/entity/OwnedRegistryGeneration'
+import {readOwnedRegistryGenerationMetadata,readOwnedRegistryProperty,registryMapForEach,registryMapGet,registryMapValues} from '../../shared/entity/OwnedRegistryGeneration'
 import { failure as error, exactKeys, integer, validPosition, position, samePosition as same, type AuthorityEntity, type ActorEntity, type ItemEntity, type AuthorityMap, type AuthorityTile, type InventoryComponent, type InventoryEntry, type Position, type Outcome, type OwnWrite, type Transaction, type ItemComponent, type VisualComponent } from './AuthorityTypes'
 import {types} from 'node:util'
 import {createAuthorityRawPlanningData,readAuthorityRawPlanningField,readAuthorityRawPlanningOwn,readAuthorityRawPlanningFlags,readAuthorityRawPlanningRecord,readAuthorityRawPlanningArray,readAuthorityRawPlanningMap,pinAuthorityRawPlanningAccessor,assertAuthorityRawPlanningData,disposeAuthorityRawPlanningData,type AuthorityRawPlanningData} from './AuthorityRawPlanningData'
@@ -601,20 +601,85 @@ function validateCensusOwnership(owner: AuthorityEntity, inventorySource: number
   return !(census.parents.get(owner.sourcePath) ?? []).some(entity => (!entity.sourcePath || !ids.has(entity.sourcePath)) && !unlisted.has(entity))
 }
 
+interface CarryingRoster {
+  readonly entities: readonly AuthorityEntity[]
+  readonly bySource: ReadonlyMap<string, AuthorityEntity>
+  readonly mutablePaths: readonly {entity: AuthorityEntity; sourcePath: string}[]
+}
+interface CarryingRosterSlot {current?: CarryingRoster}
+
+/** A sealed registry fixes iteration order. Filter live map links in that
+ * order and materialize a new roster only when the selected members change. */
+function readCarryingRoster(map: AuthorityMap, previous: readonly AuthorityEntity[] | undefined) {
+  const maps = new Set(authorityMaps(map)), registry = map.entityManager.entities
+  if (!readOwnedRegistryGenerationMetadata(registry)) {
+    return {sealed: false, entities: [...registry.values()].filter(entity => maps.has(entity.map))}
+  }
+  let rows: AuthorityEntity[] | undefined = previous ? undefined : []
+  let index = 0
+  for (const entity of registryMapValues(registry)) {
+    if (!maps.has(entity.map)) continue
+    if (!rows && previous![index] !== entity) rows = previous!.slice(0, index)
+    if (rows) rows.push(entity)
+    index++
+  }
+  return {sealed: true, entities: rows ?? (previous!.length === index ? previous! : previous!.slice(0, index))}
+}
+
+function sourceIndex(entities: readonly AuthorityEntity[], slot?: CarryingRosterSlot): ReadonlyMap<string, AuthorityEntity> | null {
+  const previous = slot?.current
+  if (previous?.entities === entities && previous.mutablePaths.every(({entity, sourcePath}) => {
+    const field = npcPickupDescriptor(entity, 'sourcePath')
+    return field && npcPickupHasOwn(field, 'value') && field.value === sourcePath
+  })) {
+    authorityProfile.counter('ownership', 'Reused carrying roster and index', previous.bySource.size, 'count')
+    return previous.bySource
+  }
+  if (slot) slot.current = undefined
+  const bySource = new Map<string, AuthorityEntity>()
+  const mutablePaths: {entity: AuthorityEntity; sourcePath: string}[] = []
+  let retain = slot !== undefined
+  for (const entity of entities) {
+    if (retain) {
+      const field = npcPickupIsProxy(entity) ? undefined : npcPickupDescriptor(entity, 'sourcePath')
+      if (field && npcPickupHasOwn(field, 'value')) {
+        const path = field.value as AuthorityEntity['sourcePath']
+        if (path) {
+          if (bySource.has(path)) return null
+          bySource.set(path, entity)
+        }
+        if (field.configurable || field.writable) mutablePaths.push({entity, sourcePath: path})
+        continue
+      }
+      // An accessor or inherited path still participates through the ordinary
+      // read and prevents retaining an index across carrying reads.
+      retain = false
+    }
+    if (!entity.sourcePath) continue
+    if (bySource.has(entity.sourcePath)) return null
+    bySource.set(entity.sourcePath, entity)
+  }
+  if (slot && retain) slot.current = {entities, bySource, mutablePaths}
+  return bySource
+}
+
 /** Shared reciprocal validation for container inspection and owned inventories. */
 export function validateOwnership(map: AuthorityMap, owner: AuthorityEntity, code = 'UNSUPPORTED_CONTAINER', inventorySource = 0, reviewedUnlistedItems: readonly ReviewedUnlistedInventoryItem[] = []): Outcome<{ items: InventoryItem[]; signature: string }> {
+  return validateInventoryOwnership(map, owner, code, inventorySource, reviewedUnlistedItems)
+}
+
+function validateInventoryOwnership(map: AuthorityMap, owner: AuthorityEntity, code: string, inventorySource: number,
+  reviewedUnlistedItems: readonly ReviewedUnlistedInventoryItem[], rosterSlot?: CarryingRosterSlot): Outcome<{ items: InventoryItem[]; signature: string }> {
   const invalid = () => error(code, 'Recovered inventory ownership is missing or inconsistent')
   const component = componentOf(owner)
   const inventory = component?.inventory
   if (!owner.sourcePath || !component || !Object.hasOwn(component, 'inventory') ||
       !Array.isArray(inventory) || inventory.length > MAX_ITEMS || component.inventorySource !== inventorySource ||
       !Number.isSafeInteger(component.inventoryIndex) || component.inventoryIndex !== inventory.length) return invalid()
-  const entities = entitiesOf(map), bySource = new Map<string, AuthorityEntity>()
-  for (const entity of entities) {
-    if (!entity.sourcePath) continue
-    if (bySource.has(entity.sourcePath)) return invalid()
-    bySource.set(entity.sourcePath, entity)
-  }
+  const roster = rosterSlot ? readCarryingRoster(map, rosterSlot.current?.entities) : undefined
+  if (roster && !roster.sealed) rosterSlot!.current = undefined
+  const entities = roster?.entities ?? entitiesOf(map), bySource = sourceIndex(entities, roster?.sealed ? rosterSlot : undefined)
+  if (!bySource) return invalid()
   const unlisted = new Set<AuthorityEntity>()
   if (!Array.isArray(reviewedUnlistedItems)) return invalid()
   for (const profile of reviewedUnlistedItems) {
@@ -1267,6 +1332,7 @@ function initialAmmoCaches(component:InventoryComponent):readonly InitialAmmoFie
 }
 export default class InventoryOwnership {
   readonly #nativePublicationReviews = new WeakMap<NativePublicationCensus, NativePublicationReview>()
+  readonly #committedCarryingRoster: CarryingRosterSlot = {}
   readonly #selectionDiagnostics={captures:0,pureSelections:0,releases:0,effectBoundaries:0}
   #equipmentCurrent=new equipmentMap<ItemEntity,NativeEquipmentProjection>()
   #equipmentDrafts=new equipmentWeakMap<ScriptTransactionDraft,Map<ItemEntity,NativeEquipmentProjection>>()
@@ -3778,7 +3844,7 @@ export default class InventoryOwnership {
     if (this.actor.sourcePath !== '16086.json' || !this.owners.has(this.actor.sourcePath)) {
       return error('INVENTORY_UNAVAILABLE', 'The controlled actor has no verified inventory ownership')
     }
-    const validated = validateOwnership(this.map, this.actor, 'INVENTORY_UNAVAILABLE', 0, this.quarantinedItems)
+    const validated = validateInventoryOwnership(this.map, this.actor, 'INVENTORY_UNAVAILABLE', 0, this.quarantinedItems, this.#committedCarryingRoster)
     if (validated.code !== undefined) return validated
     try {
       const capacity = this.carryCapacity()

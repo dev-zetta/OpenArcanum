@@ -11,6 +11,7 @@ let engine: {
   Location: typeof import('../dist-types/shared/Location').default
   calculateEncumbrance: typeof import('../dist-types/shared/character/CarryWeight').calculateEncumbrance
   carryingState: typeof import('../dist-types/shared/character/CarryWeight').carryingState
+  copyOwnedRegistryGeneration: typeof import('../dist-types/shared/entity/OwnedRegistryGeneration').copyOwnedRegistryGeneration
 }
 
 function success<Value extends object>(result: Outcome<Value>): Value {
@@ -23,6 +24,7 @@ before(async () => {
   const result = await build({ absWorkingDir: root,
     stdin: { contents: `export { default as InventoryOwnership } from './server/authority/InventoryOwnership.ts';
       export { default as Location } from './shared/Location.ts';
+      export { copyOwnedRegistryGeneration } from './shared/entity/OwnedRegistryGeneration.ts';
       export { calculateEncumbrance, carryingState } from './shared/character/CarryWeight.ts';`,
       resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'carry-weight-tests.ts' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
@@ -137,6 +139,34 @@ test('a stronger validated capacity enables a formerly rejected whole-item trans
   assert.deepEqual(success(f.ownership.actorInventory()).carrying, engine.carryingState(4001, 4500))
   capacity = 4000
   assert.equal(f.ownership.put(f.box, 'token').code, undefined, 'put can shed a valid over-capacity load')
+})
+
+test('retained carrying roster rechecks map membership, mutable Source paths and reciprocal claims', () => {
+  const f = fixture([{id: 'held', weight: 5, owner: 'actor'}, {id: 'loose', weight: 1, owner: 'ground'}], () => 4000)
+  const held = f.items.get('held')!, loose = f.items.get('loose')!
+  f.map.entityManager.entities = engine.copyOwnedRegistryGeneration(f.map.entityManager.entities)
+  Object.defineProperty(held, 'sourcePath', {writable: false, configurable: false})
+  const expected = success(f.ownership.actorInventory())
+  assert.deepEqual(success(f.ownership.actorInventory()), expected)
+
+  const loosePath = Object.getOwnPropertyDescriptor(loose, 'sourcePath')!
+  Object.defineProperty(loose, 'sourcePath', {configurable: true, get: () => held.sourcePath})
+  assert.equal(f.ownership.actorInventory().code, 'INVENTORY_UNAVAILABLE')
+  Object.defineProperty(loose, 'sourcePath', loosePath)
+  assert.deepEqual(success(f.ownership.actorInventory()), expected)
+
+  held.map = {...f.map}
+  assert.equal(f.ownership.actorInventory().code, 'INVENTORY_UNAVAILABLE')
+  held.map = f.map
+  assert.deepEqual(success(f.ownership.actorInventory()), expected)
+
+  loose.item.parent = f.actor.sourcePath
+  assert.equal(f.ownership.actorInventory().code, 'INVENTORY_UNAVAILABLE')
+  loose.item.parent = null
+  f.box.container.inventory = [{id: held.sourcePath, slot: 0}]
+  assert.equal(f.ownership.actorInventory().code, 'INVENTORY_UNAVAILABLE')
+  f.box.container.inventory = []
+  assert.deepEqual(success(f.ownership.actorInventory()), expected)
 })
 
 test('Take All checks the combined batch and preserves every sparse slot and parent on rejection', () => {
