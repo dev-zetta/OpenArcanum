@@ -104,6 +104,23 @@ test('skills remain an explicit opt-in and do not alter legacy character or sour
   assert.equal(Object.hasOwn(opted.actor.critter, 'stats'), false)
 })
 
+test('neutral reads recheck genuine skill values and live completion providers after repeated validation', () => {
+  const f = fixture(), different = fixture({technologyPoints: 3}), state = f.progression.state!
+  const skills = state.skills
+  f.progression.validateCurrent()
+  f.progression.validateCurrent()
+
+  state.skills = different.progression.state!.skills
+  assert.throws(() => f.progression.validateCurrent(), {code: 'PROGRESSION_UNAVAILABLE'})
+  state.skills = skills
+  for (const [quest, encounters] of [[true, []], [false, ['owned:battle']]] as const) {
+    f.setCompletions(quest, encounters)
+    assert.throws(() => f.progression.validateCurrent(), {code: 'PROGRESSION_UNAVAILABLE'})
+  }
+  f.setCompletions(false, [])
+  assert.deepEqual(f.progression.validateCurrent(), state)
+})
+
 test('neutral skill views share across drafts and refresh on a purchase, rollback or raw replacement', () => {
   const f = fixture(), engine = f.engine(), old = f.progression.stateForDraft()!
   const melee = api.CHARACTER_SKILL_IDS.indexOf('melee')

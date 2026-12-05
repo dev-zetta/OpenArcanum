@@ -23,7 +23,7 @@ const baseline = { experiencePoints: 0, level: 1, unspentPoints: 5, attributes: 
 before(async () => {
   const { build } = await import('esbuild')
   const result = await build({ absWorkingDir: root,
-    stdin: { contents: `export { createAuthorityServer } from './server/authority/AuthorityServer.ts';
+    stdin: { contents: `export { createAuthorityServer, CHECKPOINT_SCHEMA_VERSION } from './server/authority/AuthorityServer.ts';
       export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity.ts';
       export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol.ts';
       export { default as CharacterProgression, LEVEL_EXPERIENCE, MAX_EXPERIENCE, MAX_CHARACTER_POINTS } from './server/authority/CharacterProgression.ts';`,
@@ -266,7 +266,7 @@ test('current checkpoint schema jointly validates XP, level, points and quest co
   const context = await start(), { server, state, begin, carry, reply } = context
   begin(); reply(carry(), 'show')
   const before = state(), document = server.createCheckpoint()
-  assert.equal(document.version, 78)
+  assert.equal(document.version, engine.CHECKPOINT_SCHEMA_VERSION)
   assert.equal(document.rulesVersion, engine.CHECKPOINT_RULES_VERSION)
   assert.deepEqual(document.character, stateOf(advanced))
   for (const mutate of [

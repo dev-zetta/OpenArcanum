@@ -7,7 +7,7 @@ const Module = require('node:module') as typeof import('node:module') & { _nodeM
 let api: any
 before(async () => {
   const root = path.resolve(__dirname, '../../..'), { build } = await import('esbuild')
-  const built = await build({ stdin: { contents: `export {default as InventoryOwnership, validateOwnership} from './server/authority/InventoryOwnership';export {default as Location} from './shared/Location';export {default as Flags} from './shared/Flags';`, resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-generated-ownership.ts' }, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false })
+  const built = await build({ stdin: { contents: `export {default as InventoryOwnership, validateOwnership} from './server/authority/InventoryOwnership';export {default as Location} from './shared/Location';export {default as Flags} from './shared/Flags';export {copyOwnedRegistryGeneration} from './shared/entity/OwnedRegistryGeneration';`, resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-generated-ownership.ts' }, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false })
   const compiled = new Module(__filename + '.bundle.cjs', module) as InstanceType<typeof Module> & { _compile(source: string, file: string): void }
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root); compiled._compile(built.outputFiles[0].text, compiled.filename); api = compiled.exports
 })
@@ -236,6 +236,30 @@ test('quarantine pins source fields, exact instances, parent, Inventory and memb
     assert.throws(() => f.ownership.checkpointStates(), /Quarantined/)
     assert.equal(f.ownership.owners, owners); assert.equal(f.ownership.items, records)
   }
+})
+test('a warmed carrying roster detects a raw quarantine claim installed during Source review', () => {
+  const f = quarantineFixture(), registry = api.copyOwnedRegistryGeneration(f.manager.entities)
+  f.manager.entities = registry
+  const valid = f.ownership.actorInventory()
+  assert.equal(valid.code, undefined)
+  assert.deepEqual(f.ownership.actorInventory(), valid)
+
+  const competitor = {...f.g.owner, id: 'late-claim', sourcePath: 'late-claim',
+    critter: {inventory: [{id: f.orphan.id, slot: 0}], inventoryIndex: 1, inventorySource: 0}}
+  const changed = api.copyOwnedRegistryGeneration(registry, [competitor.id, competitor])
+  const weapon = f.orphan.weapon, bonus = Object.getOwnPropertyDescriptor(weapon, 'bonusToHit')!
+  Object.defineProperty(weapon, 'bonusToHit', {configurable: true, enumerable: true, get() {
+    f.manager.entities = changed
+    return bonus.value
+  }})
+  try {
+    assert.equal(f.ownership.actorInventory().code, 'INVENTORY_UNAVAILABLE')
+    assert.equal(f.manager.entities === changed, true)
+  } finally {
+    Object.defineProperty(weapon, 'bonusToHit', bonus)
+    f.manager.entities = registry
+  }
+  assert.deepEqual(f.ownership.actorInventory(), valid)
 })
 test('a quarantine source change after preparation prevents apply and superseded rollback before ledger writes', () => {
   for (const after of [false, true]) {

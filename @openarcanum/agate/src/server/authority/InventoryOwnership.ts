@@ -3,7 +3,7 @@ import type {RawEntityDocument} from '../../shared/entity/EntityData'
 import type AuthorityAmmo from './AuthorityAmmo'
 import type {AuthorityAmmoRestoreWeightContext} from './AuthorityAmmo'
 import type {OriginalAmmoPhysicalConstruction} from './OriginalAmmoSource'
-import {readOwnedRegistryGenerationMetadata,readOwnedRegistryProperty,registryMapForEach,registryMapGet,registryMapValues} from '../../shared/entity/OwnedRegistryGeneration'
+import {readOwnedRegistryGenerationMetadata,readOwnedRegistryProperty,registryMapForEach,registryMapGet} from '../../shared/entity/OwnedRegistryGeneration'
 import { failure as error, exactKeys, integer, validPosition, position, samePosition as same, type AuthorityEntity, type ActorEntity, type ItemEntity, type AuthorityMap, type AuthorityTile, type InventoryComponent, type InventoryEntry, type Position, type Outcome, type OwnWrite, type Transaction, type ItemComponent, type VisualComponent } from './AuthorityTypes'
 import {types} from 'node:util'
 import {createAuthorityRawPlanningData,readAuthorityRawPlanningField,readAuthorityRawPlanningOwn,readAuthorityRawPlanningFlags,readAuthorityRawPlanningRecord,readAuthorityRawPlanningArray,readAuthorityRawPlanningMap,pinAuthorityRawPlanningAccessor,assertAuthorityRawPlanningData,disposeAuthorityRawPlanningData,type AuthorityRawPlanningData} from './AuthorityRawPlanningData'
@@ -612,24 +612,44 @@ interface CarryingRoster {
   readonly bySource: ReadonlyMap<string, AuthorityEntity>
   readonly mutablePaths: readonly {entity: AuthorityEntity; sourcePath: string}[]
 }
-interface CarryingRosterSlot {current?: CarryingRoster}
+interface CarryingMembership {
+  registry?: ReadonlyMap<string, AuthorityEntity>
+  members?: readonly AuthorityEntity[]
+  selected?: AuthorityEntity[]
+}
+interface CarryingRosterSlot extends CarryingMembership {current?: CarryingRoster}
 
-/** A sealed registry fixes iteration order. Filter live map links in that
- * order and materialize a new roster only when the selected members change. */
-function readCarryingRoster(map: AuthorityMap, previous: readonly AuthorityEntity[] | undefined) {
+/** Within a sealed registry generation, reuse the ordered member array.
+ * Read every live map link before consulting Source paths or owner claims. */
+function readCarryingRoster(map: AuthorityMap, slot: CarryingMembership) {
   const maps = new Set(authorityMaps(map)), registry = map.entityManager.entities
   if (!readOwnedRegistryGenerationMetadata(registry)) {
+    slot.registry = undefined
+    slot.members = undefined
+    slot.selected = undefined
     return {sealed: false, entities: [...registry.values()].filter(entity => maps.has(entity.map))}
   }
+  if (slot.registry !== registry) {
+    const members: AuthorityEntity[] = []
+    registryMapForEach(registry, entity => {
+      npcPickupDefine(members, members.length, {__proto__: null, value: entity, writable: true, enumerable: true, configurable: true} as PropertyDescriptor)
+    })
+    slot.members = members
+    slot.registry = registry
+  }
+  const members = slot.members!, previous = slot.selected
   let rows: AuthorityEntity[] | undefined = previous ? undefined : []
   let index = 0
-  for (const entity of registryMapValues(registry)) {
+  for (let at = 0; at < members.length; at++) {
+    const entity = members[at]!
     if (!maps.has(entity.map)) continue
     if (!rows && previous![index] !== entity) rows = previous!.slice(0, index)
     if (rows) rows.push(entity)
     index++
   }
-  return {sealed: true, entities: rows ?? (previous!.length === index ? previous! : previous!.slice(0, index))}
+  const entities = rows ?? (previous!.length === index ? previous! : previous!.slice(0, index))
+  slot.selected = entities
+  return {sealed: true, entities}
 }
 
 function sourceIndex(entities: readonly AuthorityEntity[], slot?: CarryingRosterSlot): ReadonlyMap<string, AuthorityEntity> | null {
@@ -671,18 +691,19 @@ function sourceIndex(entities: readonly AuthorityEntity[], slot?: CarryingRoster
 
 /** Shared reciprocal validation for container inspection and owned inventories. */
 export function validateOwnership(map: AuthorityMap, owner: AuthorityEntity, code = 'UNSUPPORTED_CONTAINER', inventorySource = 0, reviewedUnlistedItems: readonly ReviewedUnlistedInventoryItem[] = []): Outcome<{ items: InventoryItem[]; signature: string }> {
-  return validateInventoryOwnership(map, owner, code, inventorySource, reviewedUnlistedItems)
+  const validated = validateInventoryOwnership(map, owner, code, inventorySource, reviewedUnlistedItems)
+  return validated.code === undefined ? {items: validated.items, signature: JSON.stringify(validated.items)} : validated
 }
 
 function validateInventoryOwnership(map: AuthorityMap, owner: AuthorityEntity, code: string, inventorySource: number,
-  reviewedUnlistedItems: readonly ReviewedUnlistedInventoryItem[], rosterSlot?: CarryingRosterSlot): Outcome<{ items: InventoryItem[]; signature: string }> {
+  reviewedUnlistedItems: readonly ReviewedUnlistedInventoryItem[], rosterSlot?: CarryingRosterSlot): Outcome<{ items: InventoryItem[] }> {
   const invalid = () => error(code, 'Recovered inventory ownership is missing or inconsistent')
   const component = componentOf(owner)
   const inventory = component?.inventory
   if (!owner.sourcePath || !component || !Object.hasOwn(component, 'inventory') ||
       !Array.isArray(inventory) || inventory.length > MAX_ITEMS || component.inventorySource !== inventorySource ||
       !Number.isSafeInteger(component.inventoryIndex) || component.inventoryIndex !== inventory.length) return invalid()
-  const roster = rosterSlot ? readCarryingRoster(map, rosterSlot.current?.entities) : undefined
+  const roster = rosterSlot ? readCarryingRoster(map, rosterSlot) : undefined
   if (roster && !roster.sealed) rosterSlot!.current = undefined
   const entities = roster?.entities ?? entitiesOf(map), bySource = sourceIndex(entities, roster?.sealed ? rosterSlot : undefined)
   if (!bySource) return invalid()
@@ -725,7 +746,7 @@ function validateInventoryOwnership(map: AuthorityMap, owner: AuthorityEntity, c
     if (Array.isArray(other?.inventory) && other.inventory.some(entry => ids.has(entry?.id))) return invalid()
   }
   items.sort((a, b) => a.slot - b.slot || a.id.localeCompare(b.id))
-  return { items, signature: JSON.stringify(items) }
+  return {items}
 }
 
 // Legacy components are proxies, and assigning an inherited array through
@@ -1342,6 +1363,7 @@ function initialAmmoCaches(component:InventoryComponent):readonly InitialAmmoFie
 export default class InventoryOwnership {
   readonly #nativePublicationReviews = new WeakMap<NativePublicationCensus, NativePublicationReview>()
   readonly #committedCarryingRoster: CarryingRosterSlot = {}
+  readonly #quarantineCarryingRoster: CarryingMembership = {}
   readonly #selectionDiagnostics={captures:0,pureSelections:0,releases:0,effectBoundaries:0}
   #equipmentCurrent=new equipmentMap<ItemEntity,NativeEquipmentProjection>()
   #equipmentDrafts=new equipmentWeakMap<ScriptTransactionDraft,Map<ItemEntity,NativeEquipmentProjection>>()
@@ -1787,7 +1809,8 @@ export default class InventoryOwnership {
           this.itemIdentity(entity) !== identity || weightIdentity(entity) !== weight || !sameDescriptor(Object.getOwnPropertyDescriptor(item, 'parent'), parent) ||
           components.some(row => Reflect.get(entity, row.name) !== row.value || JSON.stringify(retainedSourceValue(row.value, row.shape)) !== row.source) ||
           !sameDescriptor(Object.getOwnPropertyDescriptor(item, 'invLocation'), invLocation) || item.parent !== ownerId ||
-          (census ? census.claims.has(sourcePath) : entitiesOf(this.bindingMap).some(candidate => componentOf(candidate)?.inventory?.some(row => row.id === sourcePath))) ||
+          (census ? census.claims.has(sourcePath) : readCarryingRoster(this.bindingMap, this.#quarantineCarryingRoster).entities.some(candidate =>
+            componentOf(candidate)?.inventory?.some(row => row.id === sourcePath))) ||
           map.getTile !== tileLookup || tileLookup.call(map, ...at) !== tile || Reflect.get(map, 'getSectorFromLocation') !== sectorLookup) throw new Error('Quarantined source inventory changed')
         const bucket = tile?.[base.type], currentEntry = bucket && typeof bucket === 'object' ? Object.getOwnPropertyDescriptor(bucket, id) : undefined
         if (!sameDescriptor(currentEntry, tileEntry) || initialSector && (typeof sectorLookup !== 'function' || Reflect.apply(sectorLookup, map, [location]) !== initialSector ||

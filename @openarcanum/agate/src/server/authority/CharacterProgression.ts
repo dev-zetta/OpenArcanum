@@ -48,7 +48,19 @@ const validCounters = (state: unknown): state is Counters => record(state) && in
 const validBaseline = (state: unknown): state is Baseline => exactKeys(state, baselineKeys) && validCounters(state) && validAttributes(state.attributes)
 const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ?
   Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical((value as Record<string, unknown>)[key])])) : value
-const equalField = (left: unknown, right: unknown) => typeof left === 'object' ? JSON.stringify(canonical(left)) === JSON.stringify(canonical(right)) : left === right
+function equalField(left: unknown, right: unknown): boolean {
+  if (frozenAttributes.has(left as Attributes) && frozenAttributes.has(right as Attributes)) {
+    const before = left as Attributes, after = right as Attributes
+    return ATTRIBUTE_IDS.every(id => before[id] === after[id])
+  }
+  if (frozenSkills.has(left as CharacterSkillsState) && frozenSkills.has(right as CharacterSkillsState)) {
+    const before = left as CharacterSkillsState, after = right as CharacterSkillsState
+    return before.technologyPoints === after.technologyPoints && before.points.length === after.points.length &&
+      before.points.every((points, index) => points === after.points[index])
+  }
+  if (left === right && frozenScalarHistories.has(left as readonly ProgressionEvent[])) return true
+  return typeof left === 'object' ? JSON.stringify(canonical(left)) === JSON.stringify(canonical(right)) : left === right
+}
 const keysOf = (state: ProgressionState): (keyof ProgressionState)[] => [...stateKeys, ...(Object.hasOwn(state, 'creation') ? ['creation' as const] : []),
   ...(Object.hasOwn(state, 'skills') ? ['skills' as const] : []), ...(Object.hasOwn(state,'disciplines')?['disciplines' as const]:[]), ...(Object.hasOwn(state, 'fatePoints') ? ['fatePoints' as const] : [])]
 const same = (left: ProgressionState | Record<string, unknown>, right: ProgressionState) => keysOf(right).every(key => equalField(left[key], right[key]))
@@ -63,13 +75,14 @@ const frozenAttributes = new WeakSet<Attributes>()
 const frozenScalarHistories = new WeakSet<readonly ProgressionEvent[]>()
 const frozenSkills = new WeakSet<CharacterSkillsState>()
 const freezeState = (state: ProgressionState): ProgressionState => {
+  const knownHistory = frozenScalarHistories.has(state.history)
   const frozen = { ...state, attributes: Object.freeze(copyEffectiveAttributes(state.attributes)),
     ...(state.skills ? {skills: Object.freeze({points: Object.freeze([...state.skills.points]), technologyPoints: state.skills.technologyPoints})} : {}),
     ...(Object.hasOwn(state, 'creation') ? { creation: state.creation ? Object.freeze({ ...state.creation, allocation: Object.freeze({ ...state.creation.allocation }) }) : null } : {}),
-    history: Object.freeze(copyHistory(state.history).map(event => Object.freeze(event))) }
+    history: knownHistory ? state.history : Object.freeze(copyHistory(state.history).map(event => Object.freeze(event))) }
   frozenAttributes.add(frozen.attributes)
   if (frozen.skills && integer(frozen.skills.technologyPoints) && frozen.skills.points.every(integer)) frozenSkills.add(frozen.skills)
-  if (frozen.history.every(event => Reflect.ownKeys(event).every(key => {
+  if (!knownHistory && frozen.history.every(event => Reflect.ownKeys(event).every(key => {
     const value = Object.getOwnPropertyDescriptor(event, key)?.value
     return typeof value === 'string' || typeof value === 'number'
   }))) {
@@ -451,6 +464,15 @@ export default class CharacterProgression {
     }
     if (!Array.isArray(history) || history.length > MAX_PROGRESSION_EVENTS) throw failure()
     if (!this.baseline) throw failure()
+    // Providers and completion sets were validated above. With no events or
+    // completions, the neutral ledger is still its defining baseline.
+    if (!this.creationRules && !this.disciplineRules && creation === undefined && frozenScalarHistories.has(history) &&
+        history.length === 0 && !completed.size && !completedEncounters.size && !completedOriginal.size) {
+      const skills = this.skillRules ? initializeCharacterSkills(this.skillRules) : undefined, fatePoints = this.originalFateBaseline
+      const {experiencePoints, level, unspentPoints, attributes} = this.baseline
+      return freezeState({experiencePoints, level, unspentPoints, attributes: copyAttributes(attributes), history,
+        ...(skills ? {skills} : {}), ...(fatePoints === null ? {} : {fatePoints})})
+    }
     const preview = this.creationRules && creation !== null ? previewCreation(this.creationRules, creation) : null
     if (this.creationRules && !preview && (history.length || completed.size || completedEncounters.size || completedOriginal.size)) throw failure()
     if (!this.creationRules && creation !== undefined) throw failure()

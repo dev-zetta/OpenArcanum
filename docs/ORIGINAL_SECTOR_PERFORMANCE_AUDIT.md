@@ -970,3 +970,65 @@ Engine typecheck, build and 66 focused tests passed. The focused cases cover
 shortened layouts, reinsertion, and rejection of a live item-field change
 when publication uses the shallow source overlay. Receipts and captures
 are under `local-data/test-results/2026-12-05-walk-grid-regression/`.
+
+## Carrying review across multiple Walk drafts, 2026-12-05
+
+In the sampled control window, 100 ticks with at least five `PC Walk draft`
+spans contained 567 such spans and 2,995 motion-input reads. Summed carrying
+reads reached 60.213 ms p95 per sampled tick. Sampling one in four carrying
+reads showed that roster and Source-index intake took 0.097 ms p95 per read,
+the final world-claim sweep took 0.445 ms, and capacity and weight took
+0.291 ms. The carrying read also includes quarantine checks and listed-item
+validation outside those three spans.
+
+Committed carrying and quarantine reviews retain ordered member arrays
+for sealed registry generations and reuse filtered arrays while map links
+match. Each review still walks the current map links. Carrying validation
+checks live Source paths, competing claims and reverse parent links. A
+quarantine review reads the current registry again after checking its source
+fields. The carrying read also omits the inventory signature that container
+inspection uses. The regression warms both rosters, then installs another
+registry generation containing a competing quarantine claim from a source
+field getter during review. Carrying validation rejects the claim and accepts
+the original inventory after restoration.
+
+Neutral progression still reads current quest and encounter completion
+providers before deriving the character state. A ledger with no events or
+completed rewards uses its baseline directly. Repeated comparisons of
+ledger-created attributes, skills and immutable history avoid canonical
+JSON serialization. The legacy comparison remains available for externally
+supplied data. The focused tests reject a different ledger's immutable skill
+values and live completions without their expected history entries.
+
+In an isolated neutral-ledger benchmark, one validation plus one carrying
+capacity read went from 37.468 µs to 28.123 µs p95 across 150 batches of 64
+calls per build. The same combined operation made 12 calls to `JSON.stringify`
+in the control and zero in the candidate. This measures the ledger operation
+in isolation. Live authority tick timing includes all other draft work and
+snapshot publication.
+
+| Matched Electron replay | `c2b24ce` | Carrying only | Carrying and progression |
+| --- | ---: | ---: | ---: |
+| Carrying reads summed per sampled tick with five or more Walk spans, p95 | 60.213 ms | 54.495 ms | 52.123 ms |
+| Motion-input reads summed per sampled tick with five or more Walk spans, p95 | 98.026 ms | 87.845 ms | 83.845 ms |
+| Walk drafts summed per sampled tick with five or more Walk spans, p95 | 179.809 ms | 172.726 ms | 169.216 ms |
+| Live ticks with five or more native motion drafts, p95 | 359.122 ms | 389.639 ms | 375.026 ms |
+| Live native Walk tick p95 | 371.626 ms | 389.639 ms | 376.447 ms |
+| Live same-sector Walk tick p95 | 369.245 ms | 395.128 ms | 366.658 ms |
+| All active ticks above the 50 ms target | 205 of 205 | 206 of 206 | 206 of 206 |
+
+The carrying and progression changes reduced work inside the sampled Walk
+drafts. Full-route p95 remained above both the control and the 50 ms target.
+The sampled trace groups by a profiler span. The live group uses native
+motion draft counts recorded by the authority tick timer.
+
+All three runs used the same Shrouded Hills import, UI and desktop bundles,
+melee seed 92, Electron 44.7.0, 512 MiB old-space, 8 MiB semi-space, an 8 GiB
+per-process data limit and one V8 helper. Each processed 912 native motion
+drafts and completed dagger equipment, dialogue, melee, the temple round trip
+and checkpoint reload and exit in fresh Electron and authority processes.
+All three reported zero application errors and four complete three-lane
+MicroProfiler captures with zero drops. The engine typecheck, build and 98
+focused tests passed. The progression checkpoint fixture now uses the
+engine's current schema constant. Receipts and captures are under
+`local-data/test-results/2026-12-05-walk-multiple-drafts/`.
