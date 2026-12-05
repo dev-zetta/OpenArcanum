@@ -1209,6 +1209,9 @@ interface GeneratedUniverseProof {
 }
 export interface DestroyedItemState { id: string; location: Position; mapId?: string }
 export interface NativeItemPose { readonly mapId: string | null; readonly location: Position; readonly offset: Position }
+function copyNativeItemPose({mapId, location, offset}: NativeItemPose): NativeItemPose {
+  return {mapId, location: [...location], offset: [...offset]}
+}
 export interface OwnershipSnapshot { owners: { id: string; inventoryIndex: number; items: InventoryEntry[] }[]; items: { id: string; parent: string | null; groundLocation: Position | null; groundMapId?: string | null; inventoryLocation?: number; identified?: boolean; nativePose?: NativeItemPose }[]; destroyed: DestroyedItemState[]; nativeOwners?: NativeContainerOwnerState[] }
 export interface OwnershipItemView { readonly entity: ItemEntity; readonly parent: string | null; readonly invLocation: number; readonly location: Position; readonly map: AuthorityMap; readonly destroyed: boolean; readonly projectedInventory: boolean }
 export interface OwnershipOwnerView { readonly entity: AuthorityEntity; readonly inventoryIndex: number; readonly entries: readonly InventoryEntry[] }
@@ -3154,7 +3157,7 @@ export default class InventoryOwnership {
     items: [...this.items].sort(([a], [b]) => a.localeCompare(b)).map(([id, state]) => ({ id, parent: state.entity.item.parent,
       ...(state.identification ? { identified: this.identifiedItems.get(id) ?? state.identification.initiallyIdentified } : {}),
       ...(this.originalGoldGrid && state.mutableGold || state.originalItemGrid !== undefined ? { inventoryLocation: state.entity.item.invLocation } : {}),
-      ...(this.hasItemPose(state) ? { nativePose: structuredClone(this.nativeItemPoses.get(id) ?? this.birthNativePose(state)) } : {}),
+      ...(this.hasItemPose(state) ? { nativePose: copyNativeItemPose(this.nativeItemPoses.get(id) ?? this.birthNativePose(state)) } : {}),
       groundLocation: !this.destroyed.has(id) && state.groundCapable && state.entity.ground ? position(state.entity) : null,
       ...(this.multipleMaps ? { groundMapId: !this.destroyed.has(id) && state.groundCapable && state.entity.ground ? authorityMapId(state.entity.map) : null } : {}) })),
     destroyed: [...this.destroyed.values()].sort((a, b) => a.id.localeCompare(b.id)).map(row => ({ ...row, location: [...row.location] })),

@@ -793,3 +793,41 @@ the renderer assertion for observing the dagger strike frame. Both timing
 columns above therefore use the successful instrumented runs. The engine
 typecheck and build and four focused motion tests passed. Receipts and
 captures are under `local-data/test-results/2026-11-30-walk-draft-cost/`.
+
+## Inventory grid validation during Walk publication, 2026-12-05
+
+The Walk control captured two full ownership checks per audience snapshot.
+The Gold and item-grid validators in those checks accounted for 2.83 seconds
+across 100 Walk snapshots. The timing includes building detached ownership
+rows for each validator.
+
+Ownership snapshots copy each native item pose as a map ID and two coordinate
+tuples. Merchant validation now looks for the first generated child directly
+in the current records, avoiding an array of all records for each owner.
+Both grid validators still run in each ownership pass with fresh inputs.
+The focused checks cover detached pose coordinates, mixed inventory restore,
+a real merchant purchase and late ownership changes during publication.
+
+| Matched instrumented Electron replay | `1485bf5` | Reduced allocations |
+| --- | ---: | ---: |
+| Gold and item-grid validation time per captured Walk snapshot, mean | 28.346 ms | 27.571 ms |
+| Gold and item-grid validation time per captured Walk snapshot, p95 | 34.574 ms | 34.806 ms |
+| Audience snapshot p95 | 126.057 ms | 128.796 ms |
+| Native Walk tick p95 | 392.067 ms | 361.472 ms |
+| Same-sector Walk tick p95 | 392.067 ms | 359.923 ms |
+| All active ticks p95 | 547.043 ms | 578.606 ms |
+| Active ticks above 50 ms | 206 of 206 | 207 of 207 |
+
+This pair recorded lower Walk tick p95, nearly equal grid p95 and higher
+all-active p95. Each run processed 912 native motion drafts and completed
+dialogue, dagger equipment and combat, temple travel, and checkpoint reload
+and exit in fresh Electron and authority processes. Both used the same local
+import, UI and desktop bundles, melee seed 92, Electron 44.7.0, 512 MiB
+old-space, 8 MiB semi-space, 8 GiB per-process data limit and one V8 helper.
+Each recorded zero application errors and four complete three-lane captures
+with no drops. Receipts are under
+`local-data/test-results/2026-12-05-walk-ownership-publication/`.
+
+The engine typecheck, build and four focused cases passed. The retained NPC
+AI deadline test failed on both builds with the same snapshot version
+mismatch. The fixture expects version 3 and the service returns version 4.

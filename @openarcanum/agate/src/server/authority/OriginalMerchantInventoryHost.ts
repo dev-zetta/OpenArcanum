@@ -1833,7 +1833,13 @@ export default class OriginalMerchantInventoryHost {
       if (owner.id === this.options.ownership.actor.sourcePath) type = 'Pc'
       else if (owner.id === this.options.content.stockId) type = 'Container'
       else {
-        const child = [...records.values()].find(row => row.generatedOwner === owner.id)
+        let child: ItemRecord | undefined
+        for (const record of records.values()) {
+          if (record.generatedOwner === owner.id) {
+            child = record
+            break
+          }
+        }
         if (!child) continue
         const member = this.options.sourceMember(child.entity)
         check(member?.role === 'item' && member.ownerId === owner.id, 'candidate NPC lacks exact child lineage')

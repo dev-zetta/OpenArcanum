@@ -315,6 +315,10 @@ test('native insertion preserves held pose, offsets and identification through s
   const expectedHeld = { id, parent: 'stock', groundLocation: null, inventoryLocation: 17, identified: true,
     nativePose: { mapId: 'Owned', location: [70, 71], offset: [7, -4] } }
   assert.deepEqual(held.ownership.items.find((row: any) => row.id === id), expectedHeld)
+  const detachedPose = f.save().ownership.items.find((row: any) => row.id === id).nativePose
+  detachedPose.location[0] = 1
+  detachedPose.offset[1] = 1
+  assert.deepEqual(f.save(), held, 'mutating exported pose coordinates does not change the live ledger')
   assert.deepEqual(f.stock.container.inventory, [{ id, slot: 0 }])
   assert.deepEqual([entity.base.location.x, entity.base.location.y, entity.base.offset.x, entity.base.offset.y], [70, 71, 7, -4])
   assert.equal(entity.base.flags.has('Inventory'), true); assert.equal(entity.item.flags.has('Identified'), true)
