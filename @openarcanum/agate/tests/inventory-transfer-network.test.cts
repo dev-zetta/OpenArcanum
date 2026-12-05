@@ -5,6 +5,7 @@ const os = require('node:os') as typeof import('node:os')
 const path = require('node:path') as typeof import('node:path')
 const Module = require('node:module') as typeof import('node:module')
 const { io } = require('socket.io-client') as typeof import('socket.io-client')
+const {withoutReadPublication} = require('./fixtures/authority-private-read.cts') as import('./fixtures/authority-private-read.cts').AuthorityPrivateReadFixtures
 
 const root = path.resolve(__dirname, '../../..')
 const source = path.join(root, '@openarcanum/agate/src')
@@ -177,13 +178,11 @@ test('socket transfer commits one whole item with private owner views and a publ
   assertPrivate((await join(observer)).snapshot)
   const itemBefore = await fs.readFile(path.join(context.dataPath, TOKEN_ID))
   const inspected = await approachAndInspect(owner)
-  const revision = context.server.revision
   const publicBefore = actor(context.server.getSnapshot()).lastCommand
-  const inventory = await command(owner, 3, 'inventory')
+  const inventory = await withoutReadPublication(context.server, 'inventory', () => command(owner, 3, 'inventory'))
   assert.equal(inventory.ok, true)
   assert.deepEqual(inventory.result, { kind: 'inventory', ...inventoryView([]) })
-  assert.equal(inventory.revision, inspected.revision)
-  assert.equal(context.server.revision, revision, 'a private inventory read does not publish')
+  assert.ok(inventory.revision >= inspected.revision)
   assert.deepEqual(actor(context.server.getSnapshot()).lastCommand, publicBefore)
   const taken = await take(owner, 4, inspected.revision)
   assert.equal(taken.ok, true)

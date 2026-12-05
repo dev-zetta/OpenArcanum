@@ -5,6 +5,7 @@ const os = require('node:os') as typeof import('node:os')
 const path = require('node:path') as typeof import('node:path')
 const Module = require('node:module') as typeof import('node:module')
 const { io } = require('socket.io-client') as typeof import('socket.io-client')
+const {withoutReadPublication} = require('./fixtures/authority-private-read.cts') as import('./fixtures/authority-private-read.cts').AuthorityPrivateReadFixtures
 const { MAP_ID, BOX_ID, TOKEN_ID, TOKEN_LABEL, KEY_ID, PRIZE_ID, PRIZE_LABEL,
   GROUND_ITEM_ID, GROUND_ITEM_LABEL, SECOND_GROUND_ITEM_ID, NPC_ID, NPC_LABEL, QUEST_ID, QUEST_TITLE, QUEST_EXPERIENCE_REWARD, PROGRESSION_BASELINE } = require('../../../examples/inventory-workshop/generate.cts')
 
@@ -196,9 +197,8 @@ test('quest XP, derived level and banked points stay private and restore togethe
     assert.equal(QUEST_EXPERIENCE_REWARD, 2100)
     const actorBytes = await fs.readFile(path.join(context.dataPath, OWNER_ID))
     const rulesBytes = await fs.readFile(path.join(context.dataPath, 'rules/Progression.json'))
-    const firstRevision = context.server.revision, firstCommand = actor(context.server.getSnapshot()).lastCommand
-    await character(context, owner, baseline())
-    assert.equal(context.server.revision, firstRevision)
+    const firstCommand = actor(context.server.getSnapshot()).lastCommand
+    await withoutReadPublication(context.server, 'character', () => character(context, owner, baseline()))
     assert.deepEqual(actor(context.server.getSnapshot()).lastCommand, firstCommand)
     await approach(context, owner, NPC_ID)
     const offered = await send(context, owner, 'talk', { targetId: NPC_ID })
