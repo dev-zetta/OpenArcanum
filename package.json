@@ -35,7 +35,7 @@
     "smoke": "node scripts/with-local-tmp.mts node scripts/electron-launch.cts --smoke",
     "smoke:game": "node scripts/with-local-tmp.mts node scripts/electron-launch.cts --smoke-game",
     "smoke:workshop": "node scripts/with-local-tmp.mts node scripts/workshop-launch.cts --smoke-game",
-    "test": "node scripts/with-local-tmp.mts node --test --test-isolation=none ember-electron/*.test.cts @openarcanum/agate/tests/*.test.cts @openarcanum/asset-converter/lib/__tests__/*.test.cts",
+    "test": "node scripts/with-local-tmp.mts node --expose-gc --test --test-isolation=process --test-concurrency=1 ember-electron/*.test.cts @openarcanum/agate/tests/*.test.cts @openarcanum/asset-converter/lib/__tests__/*.test.cts",
     "check": "node scripts/with-local-tmp.mts npm run typecheck && node scripts/with-local-tmp.mts npm test && node scripts/with-local-tmp.mts npm run test:ui && node scripts/with-local-tmp.mts npm run build && node scripts/with-local-tmp.mts npm run smoke && node scripts/with-local-tmp.mts npm run smoke:renderer",
     "smoke:renderer": "node scripts/with-local-tmp.mts node @openarcanum/agate/tests/renderer-smoke.cts",
     "test:ui": "node scripts/with-local-tmp.mts npm run build:engine && node scripts/with-local-tmp.mts npm run build:desktop && node scripts/with-local-tmp.mts npm run build:gui && node scripts/with-local-tmp.mts npm run build:ui -- --mode development && node scripts/with-local-tmp.mts node scripts/electron-launch.cts --ui-test",

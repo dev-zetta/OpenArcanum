@@ -2,7 +2,22 @@ name: Build and smoke test
 on: [push, pull_request]
 jobs:
   build:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Build and desktop smoke
+            shard: ''
+          - name: Unit tests 1/4
+            shard: '1/4'
+          - name: Unit tests 2/4
+            shard: '2/4'
+          - name: Unit tests 3/4
+            shard: '3/4'
+          - name: Unit tests 4/4
+            shard: '4/4'
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.1.0
@@ -33,8 +48,16 @@ jobs:
             sudo apparmor_parser -r /etc/apparmor.d/openarcanum-electron
           fi
       - run: npm run typecheck
+        if: matrix.shard == ''
       - run: npm test
+        if: matrix.shard != ''
+        env:
+          NODE_OPTIONS: --test-shard=${{ matrix.shard }}
       - run: xvfb-run -a npm run test:ui
+        if: matrix.shard == ''
       - run: npm run build
+        if: matrix.shard == ''
       - run: xvfb-run -a npm run smoke
+        if: matrix.shard == ''
       - run: xvfb-run -a npm run smoke:renderer -- --software-rendering
+        if: matrix.shard == ''
