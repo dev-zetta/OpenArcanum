@@ -870,3 +870,43 @@ reload and exit in fresh Electron and authority processes. Both recorded
 zero application errors and four complete three-lane MicroProfiler captures
 with no drops. Receipts and captures are under
 `local-data/test-results/2026-12-05-walk-shared-owner-roster/`.
+
+## Shared Gold and item-grid layouts during Walk publication, 2026-12-05
+
+The Gold and item-grid validators now share an occupancy proof for each
+owner within one audience snapshot. Each read still checks the current
+ownership, ordered entries and source footprints. The grid builder reuses
+the occupied cells for a matching prefix and resumes marking at the first
+changed location or footprint. A new overlap or out-of-bounds footprint
+fails before the next provider is read. The proof expires with the snapshot.
+
+The focused regressions exercise reuse across both publication passes, a
+late footprint change, a shortened layout, worn entries and a provider
+that changes an inherited array setter while the proof is being captured.
+
+| Matched instrumented Electron replay | `a397b79` | Shared layouts |
+| --- | ---: | ---: |
+| Layouts reused per item publication pass | 0 | 2 |
+| Layouts reused per container publication pass | 0 | 4 |
+| Gold and item-grid validation p95 per sampled Walk snapshot | 33.886 ms | 40.891 ms |
+| Audience snapshot p95 | 131.000 ms | 152.317 ms |
+| Native Walk tick p95 | 365.323 ms | 410.232 ms |
+| Same-sector Walk tick p95 | 366.931 ms | 406.177 ms |
+| All active ticks p95 | 561.311 ms | 592.603 ms |
+| Active ticks above 50 ms | 207 of 207 | 204 of 204 |
+
+The final capture reused 564 layouts across 94 Walk snapshots, including
+376 in the container pass. The measured grid and whole-tick p95 values
+were higher in this pair. Walk draft p95 also rose from 40.211 ms to
+46.406 ms outside the changed publication code. An earlier diagnostic
+candidate recorded 483.025 ms Walk p95 and prompted the fresh control run.
+
+The matched runs used the same Shrouded Hills import, UI and desktop
+bundles, melee seed 92, Electron 44.7.0, 512 MiB old-space, 8 MiB semi-space,
+8 GiB per-process data limit and one V8 helper. Both processed 912 native
+motion drafts and completed dialogue, dagger equipment and combat, temple
+travel, and checkpoint reload and exit in fresh Electron and authority
+processes. Both recorded zero application errors and four complete
+three-lane captures without drops. The engine typecheck, build and 62
+focused tests passed. Receipts and captures are under
+`local-data/test-results/2026-12-05-walk-shared-grid-layouts/`.

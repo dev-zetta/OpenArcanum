@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {types} from 'node:util'
 
 export type OriginalInventoryHolder = 'Pc' | 'Npc' | 'Container'
 export type OriginalInventoryItemType = 'Weapon' | 'Ammo' | 'Armor' | 'Gold' | 'Food' | 'Scroll' | 'Key' | 'KeyRing' | 'Written' | 'Generic'
@@ -40,6 +41,7 @@ export interface OriginalInventoryInsertHost {
 
 const MIN = -0x80000000, MAX = 0x7fffffff
 const ITEM_TYPES = new Set<OriginalInventoryItemType>(['Weapon', 'Ammo', 'Armor', 'Gold', 'Food', 'Scroll', 'Key', 'KeyRing', 'Written', 'Generic'])
+const sourceFootprints = new WeakSet<OriginalInventoryFootprint>()
 export class OriginalInventoryGridError extends Error {
   constructor(readonly code: 'INVALID_INVENTORY_GRID_FACTS' | 'UNSUPPORTED_INVENTORY_GRID_ARITHMETIC', detail: string) {
     super(`Original inventory grid: ${detail}`); this.name = 'OriginalInventoryGridError'
@@ -72,7 +74,9 @@ function arithmetic(value: bigint): number {
 export function originalInventoryFootprint(frame: Readonly<{ width: number; height: number }>): OriginalInventoryFootprint {
   if (!frame || !Number.isInteger(frame.width) || frame.width < 1 || frame.width > MAX ||
       !Number.isInteger(frame.height) || frame.height < 1 || frame.height > MAX) invalid('positive source inventory ART dimensions are required')
-  return Object.freeze({ columns: Math.floor((frame.width - 1) / 32) + 1, rows: Math.floor((frame.height - 1) / 32) + 1 })
+  const shape = Object.freeze({ columns: Math.floor((frame.width - 1) / 32) + 1, rows: Math.floor((frame.height - 1) / 32) + 1 })
+  sourceFootprints.add(shape)
+  return shape
 }
 
 export function originalInventorySpecialLocation(location: number): 'equipment' | 'hotkey' | null {
@@ -87,16 +91,95 @@ export function originalInventorySpecialLocation(location: number): 'equipment' 
  * layouts here is explicit modern validation, not a claimed native check. */
 export function buildOriginalInventoryOccupancy(holder: OriginalInventoryHolder,
   entries: readonly OriginalInventoryGridEntry[]): OriginalInventoryOccupancy {
-  const rows = holderRows(holder), cells = Array<number>(rows * 10).fill(0), ids = new Set<string>()
+  return buildOccupancy(holder, entries)
+}
+
+interface LayoutRectangle extends OriginalInventoryFootprint { readonly location: number }
+interface LayoutProof {
+  readonly geometry: readonly (LayoutRectangle | null)[]
+  readonly occupancy: OriginalInventoryOccupancy
+}
+interface LayoutComparison { previous?: LayoutProof; current?: LayoutProof }
+const setPrototype = Object.setPrototypeOf
+const appendLayoutRectangle = Function.prototype.call.bind(Array.prototype.push) as
+  (geometry: (LayoutRectangle | null)[], rectangle: LayoutRectangle | null) => void
+const copyGridCells = Array.from.bind(Array) as (cells: readonly number[], transform: (cell: number) => number) => number[]
+
+export class OriginalInventoryLayoutReview {
+  readonly #layouts = new Map<string, LayoutProof>()
+  #reused = 0
+
+  get reused(): number { return this.#reused }
+
+  validate(ownerId: string, holder: OriginalInventoryHolder, entries: readonly OriginalInventoryGridEntry[]): void {
+    const comparison: LayoutComparison = {previous: this.#layouts.get(ownerId)}
+    buildOccupancy(holder, entries, comparison)
+    if (comparison.current === comparison.previous && comparison.current) this.#reused++
+    if (comparison.current) this.#layouts.set(ownerId, comparison.current)
+    else this.#layouts.delete(ownerId)
+  }
+}
+
+const gridReviews = new WeakMap<object, OriginalInventoryLayoutReview>()
+
+/** Use one publication's private layout review while a detached snapshot is
+ * being validated. Source callbacks and ownership checks still read live. */
+export function withOriginalInventoryLayoutReview<T>(snapshot: object, review: OriginalInventoryLayoutReview | undefined, validate: () => T): T {
+  if (!review) return validate()
+  const previous = gridReviews.get(snapshot)
+  gridReviews.set(snapshot, review)
+  try { return validate() }
+  finally {
+    if (previous) gridReviews.set(snapshot, previous)
+    else gridReviews.delete(snapshot)
+  }
+}
+
+export function validateOriginalInventoryLayout(snapshot: object, ownerId: string, holder: OriginalInventoryHolder,
+  entries: readonly OriginalInventoryGridEntry[]): void {
+  const review = gridReviews.get(snapshot)
+  if (review) review.validate(ownerId, holder, entries)
+  else buildOccupancy(holder, entries)
+}
+
+function buildOccupancy(holder: OriginalInventoryHolder, entries: readonly OriginalInventoryGridEntry[],
+  comparison?: LayoutComparison): OriginalInventoryOccupancy {
+  const rows = holderRows(holder), previous = comparison?.previous?.occupancy.rows === rows ? comparison.previous : undefined
+  let cells = previous ? undefined : Array<number>(rows * 10).fill(0)
+  const ids = new Set<string>()
+  // Source providers may run while facts are being captured. Keep the
+  // retained rectangles out of reach of inherited array setters.
+  let geometry: (LayoutRectangle | null)[] | undefined = comparison && setPrototype([], null)
+  const restorePrefix = (index: number) => copyGridCells(previous!.occupancy.cells, value => value <= index ? value : 0)
   if (!Array.isArray(entries) || entries.length > 1024) invalid('invalid ordered inventory entries')
   for (const [index, entry] of entries.entries()) {
     if (!entry) invalid('missing inventory entry')
     objectId(entry.id)
     if (ids.has(entry.id)) invalid('duplicate inventory identity')
     ids.add(entry.id)
-    if (originalInventorySpecialLocation(entry.inventoryLocation)) continue
+    if (originalInventorySpecialLocation(entry.inventoryLocation)) {
+      if (geometry) appendLayoutRectangle(geometry, null)
+      if (!cells && previous!.geometry[index] !== null) cells = restorePrefix(index)
+      continue
+    }
     if (typeof entry.footprint !== 'function') invalid('inventory entry lacks a reviewed footprint')
     const shape = entry.footprint(); footprint(shape)
+    if (geometry) {
+      const field = !types.isProxy(entry) && Object.getOwnPropertyDescriptor(entry, 'inventoryLocation')
+      const location: unknown = field && Object.hasOwn(field, 'value') ? field.value : undefined
+      const saved = previous?.geometry[index]
+      if (typeof location !== 'number' || !Number.isInteger(location) || !sourceFootprints.has(shape)) geometry = undefined
+      else {
+        if (!cells && saved && saved.location === location && saved.columns === shape.columns && saved.rows === shape.rows) {
+          appendLayoutRectangle(geometry, saved)
+          continue
+        }
+        appendLayoutRectangle(geometry, {location, columns: shape.columns, rows: shape.rows})
+      }
+    }
+    // The verified prefix is still current. Rebuild only from the first
+    // change so invalid geometry rejects before later providers are read.
+    cells ??= restorePrefix(index)
     const x = entry.inventoryLocation % 10, y = Math.floor(entry.inventoryLocation / 10)
     if (entry.inventoryLocation < 0 || x + shape.columns > 10 || y + shape.rows > rows) invalid('existing inventory footprint lies outside the source grid')
     for (let dy = 0; dy < shape.rows; dy++) for (let dx = 0; dx < shape.columns; dx++) {
@@ -105,7 +188,13 @@ export function buildOriginalInventoryOccupancy(holder: OriginalInventoryHolder,
       cells[cell] = index + 1
     }
   }
-  return Object.freeze({ columns: 10, rows, cells: Object.freeze(cells) })
+  if (!cells && geometry && previous!.geometry.length === geometry.length) {
+    comparison!.current = previous
+    return previous!.occupancy
+  }
+  const occupancy = Object.freeze({ columns: 10 as const, rows, cells: Object.freeze(cells ?? restorePrefix(geometry!.length)) })
+  if (comparison && geometry) comparison.current = {geometry, occupancy}
+  return occupancy
 }
 
 function occupancy(value: OriginalInventoryOccupancy): void {

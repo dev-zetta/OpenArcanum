@@ -10,7 +10,7 @@ import AuthorityGold from './AuthorityGold'
 import type {OriginalStartupContent} from './OriginalStartup'
 import OriginalConversationState from './OriginalConversationState'
 import {originalStartingInventoryEcsItemMatches} from './OriginalStartingInventoryEcs'
-import {buildOriginalInventoryOccupancy,checkOriginalInventoryInsertion,type OriginalInventoryInsertHost,type OriginalInventoryInsertResult} from '../trade/OriginalInventoryGrid'
+import {validateOriginalInventoryLayout,checkOriginalInventoryInsertion,type OriginalInventoryInsertHost,type OriginalInventoryInsertResult} from '../trade/OriginalInventoryGrid'
 import {originalEncumbranceLevel} from '../../shared/character/OriginalEncumbrance'
 import OriginalMerchantInventoryHost from './OriginalMerchantInventoryHost'
 import {createAuthorityRawPlanningData,readAuthorityRawPlanningField,assertAuthorityRawPlanningData,disposeAuthorityRawPlanningData,type AuthorityRawPlanningData} from './AuthorityRawPlanningData'
@@ -149,7 +149,7 @@ export function originalNativeNpcGoldGrid(options:OriginalNativeNpcGoldGridOptio
         const record=(owners??ownership.owners).get(actorId),row=snapshot.owners.find(r=>r.id===actorId)
         check(record?.entity===actor&&record.component===actor.critter&&row&&row.inventoryIndex===row.items.length,'exact fixed NPC candidate owner required')
         const seen=new Set<string>()
-        buildOriginalInventoryOccupancy('Npc',row.items.map((entry,index)=>{
+        validateOriginalInventoryLayout(snapshot,actorId,'Npc',row.items.map((entry,index)=>{
           const item=records.get(entry.id),saved=snapshot.items.find(r=>r.id===entry.id)
           check(item&&saved&&saved.parent===actorId&&entry.slot===index&&!seen.has(entry.id)&&!snapshot.destroyed.some(r=>r.id===entry.id),'reciprocal dense saved Gold required');seen.add(entry.id)
           return{id:entry.id,inventoryLocation:saved.inventoryLocation??item.invLocation,footprint:()=>shape(item.entity,raw)}

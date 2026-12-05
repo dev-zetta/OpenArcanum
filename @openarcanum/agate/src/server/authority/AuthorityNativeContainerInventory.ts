@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type {ScriptInvocation, ScriptTransactionDraft} from '../../shared/scripting/ScriptApi'
-import {buildOriginalInventoryOccupancy, findOriginalInventoryLocation, type OriginalInventoryGridEntry,
+import {buildOriginalInventoryOccupancy, validateOriginalInventoryLayout, findOriginalInventoryLocation, type OriginalInventoryGridEntry,
   type OriginalInventoryInsertHost} from '../trade/OriginalInventoryGrid'
 import AuthorityContainerBirths, {assertAuthorityContainerBirths} from './AuthorityContainerBirths'
 import type {OriginalGoldGridHost} from './AuthorityGold'
@@ -152,7 +152,7 @@ export default class AuthorityNativeContainerInventory {
       check(row.inventoryIndex === row.items.length && row.items.every((entry, slot) => entry.slot === slot) &&
         (!state.destroyed || row.items.length === 0), 'candidate Container inventory count or lifecycle differs')
       const seen = new Set<string>()
-      buildOriginalInventoryOccupancy('Container', row.items.map(entry => {
+      validateOriginalInventoryLayout(snapshot, row.id, 'Container', row.items.map(entry => {
         const item = savedItems.get(entry.id), itemRecord = records.get(entry.id)
         check(!seen.has(entry.id) && item && itemRecord && !destroyed.has(entry.id) && item.parent === state.id &&
           itemRecord.entity.sourcePath === entry.id, 'candidate Container ownership is not reciprocal')

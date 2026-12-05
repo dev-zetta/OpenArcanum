@@ -28,7 +28,8 @@ import Manager, {captureManagerSpatialAllocation,assertManagerSpatialAllocation,
 import AuthoritySectorPlacement, { type SectorPlacementTransaction } from './AuthoritySectorPlacement'
 import type { OriginalStartingClothing } from './OriginalStartingInventory'
 import { captureOriginalItemIdentification, originalItemIdentificationFlags, validateOriginalItemIdentification, type OriginalItemIdentificationProfile } from './OriginalItemIdentification'
-import { originalInventorySpecialLocation,originalInventoryItemWeight } from '../trade/OriginalInventoryGrid'
+import { originalInventorySpecialLocation, originalInventoryItemWeight, OriginalInventoryLayoutReview,
+  withOriginalInventoryLayoutReview } from '../trade/OriginalInventoryGrid'
 import AuthorityContainerBirths, { assertAuthorityContainerBirths } from './AuthorityContainerBirths'
 import {assertAuthorityItemLifecycleTransactions,coordinateAuthorityItemLifecycleDraft} from './AuthorityItemTransactions'
 import type AuthorityItemTransactions from './AuthorityItemTransactions'
@@ -417,6 +418,7 @@ export interface NativePublicationCensus { readonly [nativePublicationCensusBran
 interface NativePublicationReview {
   readonly map: AuthorityMap
   readonly quarantine: readonly ReviewedUnlistedInventoryItem[]
+  readonly layouts: OriginalInventoryLayoutReview
   census?: OwnershipValidationCensus
   checking: boolean
 }
@@ -4465,10 +4467,11 @@ export default class InventoryOwnership {
     }
   }
 
-  /** Share the raw census only within one synchronous audience snapshot. */
+  /** Share census inputs and validated layouts within one synchronous audience snapshot. */
   withNativePublicationCensus<T>(project: (scope: NativePublicationCensus) => T): T {
     const scope = Object.freeze({}) as NativePublicationCensus
-    this.#nativePublicationReviews.set(scope, {map: this.map, quarantine: this.quarantinedItems, checking: false})
+    this.#nativePublicationReviews.set(scope, {map: this.map, quarantine: this.quarantinedItems,
+      layouts: new OriginalInventoryLayoutReview(), checking: false})
     try { return project(scope) }
     finally { this.#nativePublicationReviews.delete(scope) }
   }
@@ -4479,7 +4482,7 @@ export default class InventoryOwnership {
     if (!review || review.checking || review.map !== this.map || review.quarantine !== this.quarantinedItems) ownershipCensusChanged()
     review.checking = true
     try {
-      const {census} = this.#validateCurrentAndInventory(false, review.census)
+      const {census} = this.#validateCurrentAndInventory(false, review.census, review.layouts)
       if (review.map !== this.map || review.quarantine !== this.quarantinedItems) ownershipCensusChanged()
       review.census = census
     } catch (error) {
@@ -4499,7 +4502,8 @@ export default class InventoryOwnership {
   private validateCurrentAndInventory(includeActor: boolean): Outcome<ActorInventory> | undefined {
     return this.#validateCurrentAndInventory(includeActor).inventory
   }
-  #validateCurrentAndInventory(includeActor: boolean, captured?: OwnershipValidationCensus):{inventory:Outcome<ActorInventory>|undefined;census:OwnershipValidationCensus} {
+  #validateCurrentAndInventory(includeActor: boolean, captured?: OwnershipValidationCensus,
+    layouts?: OriginalInventoryLayoutReview):{inventory:Outcome<ActorInventory>|undefined;census:OwnershipValidationCensus} {
     const profileSpan = authorityProfile.begin('ownership', 'Ownership validation')
     try {
     if (this.invalidBaseline) throw new Error('Ownership content is inconsistent')
@@ -4641,8 +4645,18 @@ export default class InventoryOwnership {
       }
     }
     if (assigned.size !== this.items.size || [...this.destroyed.keys()].some(id => !this.items.has(id))) throw new Error('Item universe changed')
-    this.validateOriginalGrid?.(this.rawSnapshot(), this.items, this.owners)
-    if (this.validateOriginalItemGrid) this.checkOriginalItemGrid(this.validateOriginalItemGrid, this.rawSnapshot(), this.items)
+    const reusedBefore = layouts?.reused ?? 0
+    const validateGoldGrid = this.validateOriginalGrid
+    if (validateGoldGrid != null) {
+      const snapshot = this.rawSnapshot()
+      withOriginalInventoryLayoutReview(snapshot, layouts, () => Reflect.apply(validateGoldGrid, this, [snapshot, this.items, this.owners]))
+    }
+    const validateItemGrid = this.validateOriginalItemGrid
+    if (validateItemGrid) {
+      const snapshot = this.rawSnapshot()
+      withOriginalInventoryLayoutReview(snapshot, layouts, () => this.checkOriginalItemGrid(validateItemGrid, snapshot, this.items))
+    }
+    if (layouts && layouts.reused > reusedBefore) authorityProfile.counter('ownership', 'Shared inventory layouts', layouts.reused - reusedBefore, 'count')
     let projected: Outcome<ActorInventory> | undefined
     if (includeActor) {
       if (actorRows === null) projected = error('INVENTORY_UNAVAILABLE', 'The controlled actor has no verified inventory ownership')

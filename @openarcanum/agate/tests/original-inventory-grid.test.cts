@@ -39,6 +39,67 @@ const bad = (action: () => unknown) => assert.throws(action, (error: unknown) =>
 const overflow = (action: () => unknown) => assert.throws(action, (error: unknown) => error instanceof rules.OriginalInventoryGridError && error.code === 'UNSUPPORTED_INVENTORY_GRID_ARITHMETIC')
 const unexpected = (): never => { throw new Error('This source branch must not query that capability') }
 
+test('shared layout reads the live providers and rebuilds at the first changed rectangle', () => {
+  const review = new rules.OriginalInventoryLayoutReview(), snapshot = {}
+  const unit = rules.originalInventoryFootprint({width: 32, height: 32})
+  const wide = rules.originalInventoryFootprint({width: 64, height: 32})
+  let firstShape = unit, secondLocation = 1, reads = 0
+  const validate = () => rules.withOriginalInventoryLayoutReview(snapshot, review, () => {
+    rules.validateOriginalInventoryLayout(snapshot, 'owner', 'Pc', [
+      {id: 'first', inventoryLocation: 0, footprint: () => {reads++; return firstShape}},
+      {id: 'second', inventoryLocation: secondLocation, footprint: () => {reads++; return unit}},
+    ])
+  })
+  validate()
+  validate()
+  assert.equal(review.reused, 1)
+  assert.equal(reads, 4)
+  secondLocation = 0
+  assert.throws(validate, /overlap/)
+  secondLocation = 1
+  firstShape = wide
+  assert.throws(validate, /overlap/)
+  secondLocation = 2
+  validate()
+  assert.equal(review.reused, 1)
+  validate()
+  assert.equal(review.reused, 2)
+})
+
+test('layout proofs expire with the detached snapshot and skip worn item footprints', () => {
+  const review = new rules.OriginalInventoryLayoutReview(), snapshot = {}, other = {}
+  const unit = rules.originalInventoryFootprint({width: 32, height: 32})
+  const rows = [{id: 'worn', inventoryLocation: 1004, footprint: unexpected},
+    {id: 'ordinary', inventoryLocation: 9, footprint: () => unit}]
+  rules.withOriginalInventoryLayoutReview(snapshot, review, () => rules.validateOriginalInventoryLayout(snapshot, 'owner', 'Pc', rows))
+  rules.validateOriginalInventoryLayout(snapshot, 'owner', 'Pc', rows)
+  rules.validateOriginalInventoryLayout(other, 'owner', 'Pc', rows)
+  assert.equal(review.reused, 0)
+  rules.withOriginalInventoryLayoutReview(other, review, () => rules.validateOriginalInventoryLayout(other, 'owner', 'Pc', rows))
+  assert.equal(review.reused, 1)
+  rules.withOriginalInventoryLayoutReview(other, review, () => rules.validateOriginalInventoryLayout(other, 'owner', 'Pc', rows.slice(0, 1)))
+  assert.equal(review.reused, 1)
+})
+
+test('a footprint provider cannot replace a captured rectangle through an inherited array setter', () => {
+  const review = new rules.OriginalInventoryLayoutReview(), snapshot = {}
+  const shape = rules.originalInventoryFootprint({width: 32, height: 32})
+  let inheritedWrites = 0
+  try {
+    rules.withOriginalInventoryLayoutReview(snapshot, review, () => rules.validateOriginalInventoryLayout(snapshot, 'owner', 'Pc', [
+      {id: 'first', inventoryLocation: 2, footprint: () => {
+        Object.defineProperty(Array.prototype, '0', {configurable: true, set() { inheritedWrites++ }})
+        return shape
+      }},
+    ]))
+  } finally {
+    Reflect.deleteProperty(Array.prototype, '0')
+  }
+  assert.equal(inheritedWrites, 0)
+  review.validate('owner', 'Pc', [{id: 'first', inventoryLocation: 2, footprint: () => shape}])
+  assert.equal(review.reused, 1)
+})
+
 test('inventory footprint rounds actual positive frame dimensions upward in 32-pixel cells', () => {
   for (const [pixels, cells] of [[1, 1], [31, 1], [32, 1], [33, 2], [64, 2], [65, 3], [94, 3]]) {
     assert.deepEqual(rules.originalInventoryFootprint({ width: pixels, height: pixels }), { columns: cells, rows: cells })

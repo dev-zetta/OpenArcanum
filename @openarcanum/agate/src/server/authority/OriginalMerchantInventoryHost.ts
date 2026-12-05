@@ -14,7 +14,7 @@ import AiState from '../../shared/entity/ai/State'
 import WaypointList from '../../shared/entity/WaypointList'
 import {readPrototypeNativeComponentGetTarget} from '../../shared/entity/Prototype'
 import type { ScriptInvocation, ScriptTransactionDraft } from '../../shared/scripting/ScriptApi'
-import { buildOriginalInventoryOccupancy, originalInventoryFootprint, originalInventoryItemWeight, type OriginalInventoryFootprint, type OriginalInventoryInsertHost, type OriginalInventoryItemType } from '../trade/OriginalInventoryGrid'
+import { validateOriginalInventoryLayout, originalInventoryFootprint, originalInventoryItemWeight, type OriginalInventoryFootprint, type OriginalInventoryInsertHost, type OriginalInventoryItemType } from '../trade/OriginalInventoryGrid'
 import { stageOriginalInventoryArrangement, type OriginalInventoryArrangementPlan } from '../trade/OriginalInventoryArrangement'
 import { originalInventoryRepairArtSelector } from '../trade/OriginalInventoryRepair'
 import type { OriginalBarterItemFacts } from '../trade/OriginalBarterRules'
@@ -1847,7 +1847,7 @@ export default class OriginalMerchantInventoryHost {
         this.checkCopiedEntries(member.graph, owner.items, id => records.get(id)?.entity, id => saved.get(id)?.inventoryLocation ?? records.get(id)?.invLocation, id => saved.get(id)?.parent,
           id => snapshot.destroyed.some(row => row.id === id))
       }
-      buildOriginalInventoryOccupancy(type, owner.items.map(entry => {
+      validateOriginalInventoryLayout(snapshot, owner.id, type, owner.items.map(entry => {
         const record = records.get(entry.id), item = saved.get(entry.id)
         check(record && item && item.parent === owner.id, 'candidate item ownership is not reciprocal')
         return { id: entry.id, inventoryLocation: item.inventoryLocation ?? record.invLocation, footprint: () => this.footprint(record.entity) }

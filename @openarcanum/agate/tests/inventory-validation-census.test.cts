@@ -9,7 +9,10 @@ const Module = require('node:module') as typeof import('node:module') & { _nodeM
 let api: any
 before(async () => {
   const root = path.resolve(__dirname, '../../..'), { build } = await import('esbuild')
-  const built = await build({ stdin: { contents: "export {default as InventoryOwnership,validateOwnership} from './server/authority/InventoryOwnership'; export {default as Manager} from './shared/entity/Manager'; export {authorityProfile,PROFILE_IPC_VERSION} from './shared/profiler/runtime';", resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-inventory-census.ts' }, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false, external: ['electron', 'workerpool'] })
+  const built = await build({ stdin: { contents: `export {default as InventoryOwnership,validateOwnership} from './server/authority/InventoryOwnership';
+    export {default as Manager} from './shared/entity/Manager'; export {authorityProfile,PROFILE_IPC_VERSION} from './shared/profiler/runtime';
+    export {originalInventoryFootprint,validateOriginalInventoryLayout} from './server/trade/OriginalInventoryGrid';`,
+    resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-inventory-census.ts' }, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false, external: ['electron', 'workerpool'] })
   const compiled = new Module(__filename + '.bundle.cjs', module) as InstanceType<typeof Module> & { _compile(source: string, filename: string): void }
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(built.outputFiles[0].text, compiled.filename); api = compiled.exports
@@ -104,6 +107,43 @@ test('native publication reuse detects both between-pass and late source drift',
     f.ownership.items.delete('first')
     try { assert.throws(() => f.ownership.validateCurrent(scope), /Item universe changed/i) }
     finally { f.ownership.items.set('first', record) }
+  })
+  assert.doesNotThrow(() => f.ownership.validateCurrent())
+})
+
+test('Gold and item grid checks share layouts across publication and recheck a late footprint', async () => {
+  const f = await fixture({quarantine: true})
+  f.manager.enableAuthorityRegistry()
+  const unit = api.originalInventoryFootprint({width: 32, height: 32})
+  const wide = api.originalInventoryFootprint({width: 64, height: 32})
+  let shape = unit, footprintReads = 0
+  const validate = (snapshot: object) => api.validateOriginalInventoryLayout(snapshot, '16086.json', 'Pc', [
+    {id: 'first', inventoryLocation: 9, footprint: () => {footprintReads++; return shape}},
+  ])
+  f.ownership.bindGoldProfile(() => false)
+  f.ownership.bindOriginalGoldGrid([], validate)
+  f.ownership.bindOriginalItemGrid(() => null, validate)
+
+  const capture = {version: api.PROFILE_IPC_VERSION, session: 'test-publication-grid-layouts'}
+  api.authorityProfile.request({...capture, action: 'start', requestId: 1})
+  try {
+    footprintReads = 0
+    f.ownership.withNativePublicationCensus((scope: unknown) => {
+      f.ownership.validateCurrent(scope)
+      f.ownership.validateCurrent(scope)
+    })
+    assert.equal(footprintReads, 4)
+    const snapshot = api.authorityProfile.request({...capture, action: 'pause', requestId: 2}).snapshot
+    assert.deepEqual(snapshot.events.filter((event: {name: string}) => event.name === 'Shared inventory layouts')
+      .map((event: {value: number}) => event.value), [1, 2])
+  } finally { api.authorityProfile.request({...capture, action: 'stop', requestId: 3}) }
+
+  f.ownership.withNativePublicationCensus((scope: unknown) => {
+    f.ownership.validateCurrent(scope)
+    shape = wide
+    assert.throws(() => f.ownership.validateCurrent(scope), /outside the source grid/)
+    shape = unit
+    assert.throws(() => f.ownership.validateCurrent(scope), /validation inputs changed/)
   })
   assert.doesNotThrow(() => f.ownership.validateCurrent())
 })
