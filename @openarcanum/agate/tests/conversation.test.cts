@@ -166,10 +166,10 @@ test('conversation commands enforce exact schemas, global replay prevention, rol
   context.finish()
   const page = talk().result
   assert.equal(reply(page, 'accept', { expectedRevision: server.revision - 1 }).code, 'STALE_REVISION')
-  assert.equal(command('pause').ok, true)
+  assert.equal((await command('pause')).ok, true)
   assert.equal(talk().code, 'PAUSED')
   assert.equal(command('journal').ok, true)
-  assert.equal(command('resume').ok, true)
+  assert.equal((await command('resume')).ok, true)
   assert.equal(reply(page, 'accept').code, 'CONVERSATION_EXPIRED')
   const replayId = server.lastCommandId
   assert.equal(command('journal', { id: replayId }).code, 'REPLAYED_COMMAND')
@@ -226,8 +226,8 @@ test('accepted unrelated actions invalidate turns while private inventory and jo
   assert.equal((await command('load')).ok, true)
   assert.equal(reply(page, 'accept').code, 'CONVERSATION_EXPIRED')
   page = talk().result
-  assert.equal(command('pause').ok, true)
-  command('resume')
+  assert.equal((await command('pause')).ok, true)
+  assert.equal((await command('resume')).ok, true)
   assert.equal(reply(page, 'accept').code, 'CONVERSATION_EXPIRED')
   page = talk().result
   assert.equal(command('use', { targetId: 'missing' }).code, 'UNKNOWN_TARGET')

@@ -271,9 +271,10 @@ test('destruction before enqueue normalizes only native triggerer/attachee to nu
 test('an earlier due destruction suppresses only later native-target callbacks in that same draft and later live events continue', () => {
   const callbacks: string[] = []
   const f = fixture([script('life:seed', ctx => {
-    ctx.game.schedule('life:destroy-due', 0)
+    // At an equal deadline the most recently inserted call dispatches first.
+    ctx.game.schedule('life:live-due', 0, 0, { extraId: 'wine', playerId: 'wine' })
     ctx.game.schedule('life:blocked-due', 0, 0, { attacheeId: 'wine' })
-    ctx.game.schedule('life:live-due', 0, 0, { extraId: 'wine', playerId: 'wine' }); return flow.runDefault()
+    ctx.game.schedule('life:destroy-due', 0); return flow.runDefault()
   }), script('life:destroy-due', ctx => { callbacks.push('destroy'); ctx.game.destroy(ctx.extra); return flow.runDefault() }),
     script('life:blocked-due', () => { callbacks.push('must not run'); return flow.runDefault() }),
     script('life:live-due', ctx => { callbacks.push('live'); assert.equal(ctx.game.isDestroyed(ctx.extra), true); ctx.shared.variable(8).value++; return flow.runDefault() })])

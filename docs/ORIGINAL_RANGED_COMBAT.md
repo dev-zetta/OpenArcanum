@@ -3866,6 +3866,9 @@ accepted production input hashes. All four failures are retained explicitly in
 `local-tmp/scratch/damagefx-root-2026-11-03/legacy1279.json`; they do not count as
 passed or skipped checks. Migrating those positive fixtures requires the actual
 Native planning lifecycle. The current image requirement remains in force.
+The default test run reports the four preserved cases as TODOs. A separate
+regression checks that the unauthenticated fixture is refused without changing
+Ground or the world state.
 
 The owned HP-capability publication fixture now runs the real Server
 constructor and genuine empty-AI/terrain services. It observes actual audience

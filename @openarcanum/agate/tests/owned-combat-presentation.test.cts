@@ -120,14 +120,23 @@ test('actual player render queue retires a pending fist request into the latest 
   assert.equal(f.value.animation, 'Stand'); assert.equal(f.value.weapon, 'Unarmed'); assert.deepEqual(f.faults, [])
 })
 
-test('actual NPC render queue scopes owned conversion to matching combat rows and restores source idle selectors', async () => {
+test('actual NPC render queue scopes owned conversion to matching combat rows and restores source idle selectors', async t => {
+  const {EventEmitter} = require('node:events') as typeof import('node:events')
   const id = 'Owned/Sector/0/0/Npc/practice.json', client = Object.create(api.ClientEngine.prototype)
-  const requests: any[] = [], faults: unknown[] = [], value = visual()
+  const events = new EventEmitter(), raw = {Base: {type: 'Npc', prototype: 17102, location: [0, 0], offset: [0, 0], flags: []},
+    Critter: {inventory: [], inventoryIndex: 0, inventorySource: 0}, Npc: {flags: []},
+    Visual: {classes: {current: visual()}, render: {flags: []}}}
+  const manager = new api.Manager({options: {headless: true}, events,
+    assetLoader: {async loadJsonFile() {return structuredClone(raw)}}})
+  await manager.loadPrototype('17102', 'owned-practice-prototype')
+  const entity = await manager.newEntity('practice', {Base: {prototype: 17102}})
+  entity.sourcePath = id; entity.map = {world: {events}, entityManager: manager}
+  t.after(() => {manager.removeEntity(entity); events.removeAllListeners()})
+  const requests: any[] = [], faults: unknown[] = [], value = entity.visual.classes.current
   const sprite = {loading: false, meta: {}, change: async (request: any) => {requests.push(selected(request))}}
   Object.assign(value, {sprite})
-  const entity = {id: 'practice', sourcePath: id, base: {flags: new Set()}, visual: {classes: {current: value}}}
   const poses = new Map([[id, {id, location: [0, 0], movement: null, sourcePose: null}]])
-  Object.assign(client, {stopped: false, npcVisualEpoch: 1, npcDirections: new Map(), npcSpriteLoads: new Map(),
+  Object.assign(client, {world: {entityManager: manager}, stopped: false, npcVisualEpoch: 1, npcDirections: new Map(), npcSpriteLoads: new Map(),
     npcEntities: new Map([[id, entity]]), npcPoses: poses, generatedNpcRoster: new Map(),
     combatProjection: api.readCombatSnapshot({epoch: 1, clockMs: 0, actors: [actor(id, 'Attack')]}),
     reconcileManagedNpcSprites() {}, updateNpcPresentation() {}, trackGeneratedNpcLoad() {}, onRuntimeError(error: unknown) {faults.push(error)}})

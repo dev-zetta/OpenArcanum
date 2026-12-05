@@ -8,7 +8,7 @@ const Module = require('node:module') as typeof import('node:module') & {_nodeMo
 let api: any
 before(async () => {
   const root = path.resolve(__dirname, '../../..'), {build} = await import('esbuild')
-  const result = await build({stdin: {contents: "export * from './server/authority/OriginalObjectLocks';export {default as OwnedObjectLocks} from './server/authority/OwnedObjectLocks';export {default as ScriptEngine} from './shared/scripting/ScriptEngine';export * from './server/authority/OriginalPortalAnimation';", resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-object-lock-tests.ts'}, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false})
+  const result = await build({stdin: {contents: "export * from './server/authority/OriginalObjectLocks';export {default as OwnedObjectLocks} from './server/authority/OwnedObjectLocks';export {default as ScriptEngine,readScriptHostEventDispatch} from './shared/scripting/ScriptEngine';export * from './server/authority/OriginalPortalAnimation';", resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-object-lock-tests.ts'}, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false})
   const compiled = new Module(__filename + '.bundle.cjs', module) as InstanceType<typeof Module> & {_compile(source: string, file: string): void}
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(result.outputFiles[0]!.text, compiled.filename); api = compiled.exports
@@ -101,10 +101,12 @@ function world() {
     Object.freeze({id: 'excluded', type: 'Container', flags: 1, basicPrototype: 0xbcf}),
   ])
   let locks: any, live = true, failArt = false, art = new Map([['door', 0x30000400 | 6 << 14], ['chest', 1], ['excluded', 1]])
-  const pending = new WeakMap<ScriptTransactionDraft, Map<string, number>>(), dispatched: string[] = []
+  const pending = new WeakMap<ScriptTransactionDraft, Map<string, number>>(), dispatched: [string, string][] = []
   const host: any = {getObject: (id: string) => rows.get(id) ?? null, isOff: () => false,
     prepareObjectWrites: () => ({apply() {}, rollback() {}}), emitPresentation() {},
-    dispatchHostEvent(event: Readonly<ScriptObjectLockEvent>, draft: ScriptTransactionDraft) {dispatched.push(event.holderId!); locks.dispatch(event, draft)},
+    dispatchHostEvent(event: Readonly<ScriptObjectLockEvent>, draft: ScriptTransactionDraft) {
+      dispatched.push([api.readScriptHostEventDispatch(engine, draft, event).id, event.holderId!]); locks.dispatch(event, draft)
+    },
   }
   const engine = new api.ScriptEngine({host, resolver: {contentIdentity: 'owned-lock-world', resolve: () => undefined}})
   const artValue = (id: string, draft: ScriptTransactionDraft) => (pending.get(draft) ?? art).get(id)!
@@ -191,10 +193,12 @@ test('repeated unlock/jam cycles retain duplicate timer IDs and deterministic de
   }).commit()
   f.near(3599992)
   const saved = {scripts: f.engine.snapshot(), locks: f.locks.snapshot()}, fresh = world()
+  assert.deepEqual(saved.scripts.scheduled.map(({id,dueMs}: {id:string;dueMs:number}) => [id,dueMs]),
+    [['call:1', 3600000], ['call:2', 3600000], ['call:3', 3600000]])
   fresh.restore(saved.scripts, saved.locks)
   assert.deepEqual(fresh.engine.snapshot(), saved.scripts); assert.deepEqual(fresh.locks.snapshot(), saved.locks)
   fresh.engine.prepareAdvance(1).commit()
-  assert.deepEqual(fresh.dispatched, ['door', 'door', 'chest'])
+  assert.deepEqual(fresh.dispatched, [['call:3', 'chest'], ['call:2', 'door'], ['call:1', 'door']])
   assert.equal(fresh.flags('door'), 0x101); assert.equal(fresh.flags('chest'), 1)
   assert.deepEqual(fresh.engine.snapshot().scheduled, [])
 })

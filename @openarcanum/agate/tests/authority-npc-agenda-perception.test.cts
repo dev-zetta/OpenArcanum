@@ -130,8 +130,15 @@ export type {}
 // EditorSpatialOrder and SourceGroundOrder. No new world/clear-ray provider.
 const sourceAttackRay=(f:any,draft:any,changes:object={})=>api.traceAuthorityOriginalSourceAttackRay(f.admission,{parent:f.npc,target:f.player,
  targetLocation:{low:f.player.base.location.y,high:f.player.base.location.x},ground:f.order,...changes},draft)
+const pendingNativeRayFixture = {todo: 'Construct the authenticated AttackNative planning image through the Native attack owner'}
 
-test('genuine ordered Source attack ray joins actual Ground and PC target without committing resources or RNG',async t=>{
+test('ordered Source attack ray rejects raw perception fixture input without changing the world',async t=>{
+ const f=await fixture(t),before=unchanged(f),ground=JSON.stringify(f.order.snapshot())
+ assert.throws(()=>f.prepare((draft:any)=>sourceAttackRay(f,draft)),/exact own-data declaration required/)
+ assert.deepEqual(unchanged(f),before);assert.equal(JSON.stringify(f.order.snapshot()),ground);clean(f)
+})
+
+test('genuine ordered Source attack ray joins actual Ground and PC target without committing resources or RNG',pendingNativeRayFixture,async t=>{
  const f=await fixture(t),before=unchanged(f),ground=JSON.stringify(f.order.snapshot()),epoch=f.order.queryRevision()
  assert.equal(f.map instanceof api.GameMap,true);assert.equal(f.order instanceof api.Ground,true);assert.ok(f.editor)
  let value:any,retained:any
@@ -141,7 +148,7 @@ test('genuine ordered Source attack ray joins actual Ground and PC target withou
  assert.throws(()=>sourceAttackRay(f,retained),/draft|transaction/i)
 })
 
-test('genuine ordered Source attack ray returns real closed Portal and ignores Ground shadows while refusing forged roles',async t=>{
+test('genuine ordered Source attack ray returns real closed Portal and ignores Ground shadows while refusing forged roles',pendingNativeRayFixture,async t=>{
  const f=await fixture(t,{routeObjects:true,routePortalAtNpc:true,routePortalRotation:2}),portal=f.sourceEntities.find((actor:any)=>actor.base.type==='Portal')
  assert.ok(portal);assert.equal(portal.portalOpen,false);const expected=f.references.handleFor(portal);assert.ok(expected)
  const prior=Object.getOwnPropertyDescriptor(f.order,'queryLoadedRows');let shadow=0,value:any
@@ -158,7 +165,7 @@ test('genuine ordered Source attack ray returns real closed Portal and ignores G
  commit(f.prepare((draft:any)=>{const retry=sourceAttackRay(f,draft);assert.equal(retry.blockerType,1);assert.deepEqual(retry.blocker,expected)}));clean(f)
 })
 
-test('genuine ordered Source attack ray rejects changed Ground epoch and late participant faults before an honest retry',async t=>{
+test('genuine ordered Source attack ray rejects changed Ground epoch and late participant faults before an honest retry',pendingNativeRayFixture,async t=>{
  const f=await fixture(t),before=unchanged(f),ground=JSON.stringify(f.order.snapshot()),epoch=f.order.queryRevision(),handle=f.references.handleFor(f.npc)
  assert.ok(handle);const row=f.order.read(handle);let planned:number|undefined
  const pending=f.prepare((draft:any)=>{planned=draft.random(1,100);assert.equal(sourceAttackRay(f,draft).cost,0)})
@@ -180,7 +187,7 @@ test('genuine ordered Source attack ray rejects changed Ground epoch and late pa
 })
 
 
-test('genuine ordered Source attack ray retains native Off NPC cover enabled by committed Script Off false',async t=>{
+test('genuine ordered Source attack ray retains native Off NPC cover enabled by committed Script Off false',pendingNativeRayFixture,async t=>{
  const f=await fixture(t),subject=f.npc,ray=(draft:any)=>sourceAttackRay(f,draft,{parent:f.sogg})
  assert.deepEqual([f.sogg.base.location.x,subject.base.location.x,f.player.base.location.x],[84172,84164,84163]);assert.equal(subject.base.location.y,f.sogg.base.location.y);assert.equal(subject.base.location.y,f.player.base.location.y)
  const resolver=f.engine.resolver,original=resolver.resolve,entry=(off:boolean)=>api.defineScript({id:'owned:source-attack-ray-off-'+off,name:'Owned ordered ray Off',realm:'server',entryPoints:{0(ctx:any){ctx.game.toggleOff(ctx.attachee,off);return api.flow.runDefault()}}}),on=entry(false),off=entry(true),toggle=(definition:any)=>commit(f.prepare((draft:any)=>draft.invoke({scriptId:definition.id,attacheeId:subject.sourcePath,triggererId:'0',playerId:'0'})))

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Owned source-path/allocation fixture. No retail source or gameplay grant.
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const {before, test} = require('node:test') as typeof import('node:test')
 const {EventEmitter} = require('node:events') as typeof import('node:events')
 const path = require('node:path') as typeof import('node:path')
@@ -18,7 +19,7 @@ before(async () => {
 const npcId = 'Owned/Sector/0/0/Npc/static-owned.json'
 function frame(): any {
   const resourcePath = 'Original/eye_candy/Owned_F', prefix = 'Gfx/2D/' + resourcePath
-  return {version: 27, revision: 1, mutationRevision: 1, scriptEpoch: 1, mapId: 'Owned', mapEpoch: 1,
+  return {version: AUTHORITY_PROTOCOL_VERSION, revision: 1, mutationRevision: 1, scriptEpoch: 1, mapId: 'Owned', mapEpoch: 1,
     actors: [{id: '0', location: [1, 2]}], npcs: [{id: npcId, location: [3, 4], movement: null, sourcePose: null}],
     travel: {mapIds: ['Owned'], targets: []}, critterTerrain: critterTerrain('0', npcId), scriptObjects: [], scriptTargets: [],
     generatedNpcs: {version: 1, templates: [], objects: []}, managedNpcs: {version: 1, objects: []},
@@ -59,11 +60,12 @@ async function fixture(t: import('node:test').TestContext, shared = false) {
   return {client, manager, player, npc, map, root, iso, snapshot, errors}
 }
 test('a static resource NPC is public through its pose without acquiring combat or AI membership', t => {
-  const errors: Error[] = [], client = new api.AuthorityClient({protocolVersion: 27, url: 'http://127.0.0.1', token: 'private'}, {onSnapshot() {}, onError: (error: Error) => errors.push(error)})
+  const session = {protocolVersion: AUTHORITY_PROTOCOL_VERSION, url: 'http://127.0.0.1', token: 'private'}
+  const errors: Error[] = [], client = new api.AuthorityClient(session, {onSnapshot() {}, onError: (error: Error) => errors.push(error)})
   t.after(() => client.close()); client.receiveSnapshot(frame())
-  assert.equal(client.closed, false); assert.equal(errors.length, 0); assert.equal(client.snapshot.npcs[0].id, npcId)
+  assert.equal(client.closed, false, errors[0]?.message); assert.equal(errors.length, 0); assert.equal(client.snapshot.npcs[0].id, npcId)
   assert.equal(client.snapshot.combat, undefined); assert.deepEqual(client.snapshot.managedNpcs.objects, [])
-  const hiddenErrors: Error[] = [], hidden = new api.AuthorityClient({protocolVersion: 27, url: 'http://127.0.0.1', token: 'private'}, {onSnapshot() {}, onError: (error: Error) => hiddenErrors.push(error)})
+  const hiddenErrors: Error[] = [], hidden = new api.AuthorityClient(session, {onSnapshot() {}, onError: (error: Error) => hiddenErrors.push(error)})
   t.after(() => hidden.close()); const missing = frame(); missing.npcs = []; missing.critterTerrain = critterTerrain('0'); hidden.receiveSnapshot(missing)
   assert.equal(hidden.closed, true); assert.equal(hiddenErrors.length, 1); assert.match(hiddenErrors[0].message, /nonpublic|absent from.*public/)
 })

@@ -210,7 +210,7 @@ test('the default capsule has no motion content or new serialized words before t
   const f=await fixture(t),image=f.world.snapshot()
   assert.equal(f.world.pcMotionContentIdentity,null);assert.equal(image.continuations.length,0)
   assert.equal(Object.hasOwn(image,'pcMotion'),false);assert.equal(Object.hasOwn(image,'currentAid'),false)
-  assert.equal(f.world.backend.policyIdentity,'source-pc16086-npc17190-salve20-v1')
+  assert.equal(f.world.backend.policyIdentity,'source-pc16086-self-npc17190-salve20-v2')
   for(const actor of image.actors)assert.deepEqual([...actor.fore,...actor.back,...actor.underlay],Array(18).fill(0xffffffff))
   f.world.backend.validate()
 })

@@ -14,11 +14,11 @@ before(async()=>{
 // Bounded projection ports exercise the real Server reducer and client parser.
 // They grant no native execution, inventory mutation or gameplay acceptance.
 function projection(type:string,prototypeId:number,extra:Record<string,unknown>={}){
-  const server=Object.create(api.AuthorityServer.prototype),row={id:'owned:item',slot:0,label:'Owned '+type,type,prototypeId,weight:40,...extra},
+  const server=new api.AuthorityServer({dataPath:__dirname}),row={id:'owned:item',slot:0,label:'Owned '+type,type,prototypeId,weight:40,...extra},
     entity={base:{type,prototype:prototypeId}},view={entity,destroyed:false,parent:'16086.json'},reviews:string[]=[]
-  Object.assign(server,{options:{},player:{id:'0',sourcePath:'16086.json'},nativeItemTransfers:{},nativeItemDrops:{},itemDecay:{},
+  Object.assign(server,{player:{id:'0',sourcePath:'16086.json'},nativeItemTransfers:{},nativeItemDrops:{},itemDecay:{},
     merchantInventoryHost:{reviewNativeItem(){reviews.push(type);return true}},
-    ownership:{items:new Map([[row.id,{entity}]]),privateItems:(rows:unknown)=>rows,itemView:()=>view,isNativeItem:()=>true,
+    ownership:{items:new Map([[row.id,{entity}]]),privateItems:(rows:unknown)=>rows,itemView:()=>view,isNativeItem:()=>true,hasNativeDaggerSource:()=>false,
       inventoryOwnerRecord:()=>({entity:{base:{type:'Pc'}}}),canDrop:()=>false}})
   return{server,row,reviews,read:()=>server.privateItemResult({kind:'inventory',ownerId:'16086.json',items:[row],carrying:{supported:true,weight:40,capacity:4000,encumbrance:'none'}})}
 }
@@ -39,7 +39,7 @@ test('source ordinary Food, Generic and Written retain their existing private tr
   }
 })
 test('Source combat lifetime admits an older revision only in the same world, and refuses future revisions',()=>{
-  const server=Object.create(api.AuthorityServer.prototype);Object.assign(server,{scriptEpoch:3,revision:8,mutationRevision:8})
+  const server=new api.AuthorityServer({dataPath:__dirname});Object.assign(server,{scriptEpoch:3,revision:8,mutationRevision:8})
   for(const scriptEpoch of [undefined,0,2,4])assert.equal(server.nativeCombatLifetimeFailure({id:1,scriptEpoch,expectedRevision:1}).code,'STALE_SCRIPT_EPOCH')
   assert.equal(server.nativeCombatLifetimeFailure({id:1,scriptEpoch:3,expectedRevision:1}),null)
   for(const expectedRevision of [-1,9,NaN])assert.equal(server.nativeCombatLifetimeFailure({id:1,scriptEpoch:3,expectedRevision}).code,'STALE_REVISION')

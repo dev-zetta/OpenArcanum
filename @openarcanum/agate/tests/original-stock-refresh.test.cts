@@ -472,10 +472,13 @@ test('saved/fresh and rewound due passes share SCR sequence, native RNG, candida
   const saved = f.engine.snapshot(), before = f.snapshot(), reference = f.world(), due = f.engine.prepareAdvance(1)
   assert.deepEqual(f.engine.snapshot(), saved); assert.equal(f.world(), reference); assert.deepEqual(f.published, [])
   due.commit(); const result = f.engine.snapshot(), world = f.snapshot()
-  assert.deepEqual(f.kinds(), ['recipe', 'gold', 'create', 'creationHooks', 'transfer', 'SCR', 'recipe', 'gold', 'create', 'creationHooks', 'transfer', 'equip'])
-  let expected = draw(123, 2, 4); expected = draw(expected.seed, 1, 100); expected = draw(expected.seed, 1, 100)
-  assert.equal(result.shared.variables['stock:7'], expected.value); expected = draw(expected.seed, 2, 4); expected = draw(expected.seed, 1, 100)
-  assert.equal(result.rng, expected.seed); assert.equal(result.clockMs, 8); assert.deepEqual(result.scheduled, []); assert.deepEqual(f.published, [])
+  // Native45B8C0 inserts before equal deadlines, so the NPC runs before SCR and the container.
+  assert.deepEqual(f.kinds(), ['recipe', 'gold', 'create', 'creationHooks', 'transfer', 'equip', 'SCR', 'recipe', 'gold', 'create', 'creationHooks', 'transfer'])
+  const npcGold = draw(123, 2, 4), npcRoll = draw(npcGold.seed, 1, 100), scriptRoll = draw(npcRoll.seed, 1, 100),
+    stockGold = draw(scriptRoll.seed, 2, 4), stockRoll = draw(stockGold.seed, 1, 100)
+  assert.deepEqual(world.gold, {npc: npcGold.value, stock: stockGold.value})
+  assert.equal(result.shared.variables['stock:7'], scriptRoll.value)
+  assert.equal(result.rng, stockRoll.seed); assert.equal(result.clockMs, 8); assert.deepEqual(result.scheduled, []); assert.deepEqual(f.published, [])
   due.rollback(); assert.equal(f.world(), reference); assert.deepEqual(f.snapshot(), before); assert.deepEqual(f.engine.snapshot(), saved)
   const fresh = fixture({ seed: 0, recipe: recipe([[100, 16001]], [2, 4]), world: before }); fresh.engine.prepareRestore(saved).commit()
   fresh.engine.prepareAdvance(1).commit(); assert.deepEqual(fresh.engine.snapshot(), result); assert.deepEqual(fresh.snapshot(), world)

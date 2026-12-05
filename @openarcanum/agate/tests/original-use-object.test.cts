@@ -80,13 +80,19 @@ test('MoveNear8 never fabricates a path when its reached planner is absent',()=>
  assert.throws(()=>far.event(),/planNearObject/);assert.deepEqual(far.queued,[]);assert.equal(far.trace.includes('copy'),false)
 })
 test('blocked Use retires its101-callback budget through reverse cleanup without an event idle tail',()=>{
- const f=fixture(true,false),retirement:string[]=[],cleaned:number[]=[];let budgets=0
+ const f=fixture(true,false),retirement:string[]=[],cleaned:number[][]=[],expectedCleanup:number[][]=[];let budgets=0
+ const recordCleanup=(c:any)=>{
+  assert.equal(c.state.process.origin,'budget');assert.equal(c.state.process.phase,'reverse-cleanup')
+  assert.equal(c.state.process.cleanupIndex,c.depth);assert.equal(c.state.frames[c.depth],c.frame)
+  cleaned.push([c.depth,c.frame.goal]);return 1
+ }
  Object.assign(f.host,{needsGetUp:()=>0,concealed:()=>0,readPathFlags:()=>0,updateMoveTarget:()=>0,sceneryContext:()=>0,classifyBlocker:()=>0,moveBegin:()=>0,debitMotion:()=>1,
-  budgetInterrupt:(c:any)=>{budgets++;assert.equal(c.state.process.origin,'budget');assert.equal(c.state.process.phase,'callback');assert.equal(c.state.process.callbacks,101);retirement.push('stop')},
-  cleanupMotion:(c:any)=>{if(c.state.process.origin==='budget'){assert.equal(c.state.process.phase,'reverse-cleanup');assert.equal(c.state.process.cleanupIndex,c.depth-1);cleaned.push(c.frame.goal)}return 1},
-  cleanupRoot:(c:any)=>{assert.equal(c.state.process.origin,'budget');assert.equal(c.state.process.phase,'reverse-cleanup');assert.equal(c.state.process.cleanupIndex,c.depth-1);cleaned.push(c.frame.goal);return 1},
+  budgetInterrupt:(c:any)=>{budgets++;assert.equal(c.state.process.origin,'budget');assert.equal(c.state.process.phase,'callback');assert.equal(c.state.process.callbacks,101);retirement.push('stop')
+   for(let index=c.state.frames.length-1;index>=0;index--){const goal=c.state.frames[index].goal;if(api.readOriginalAttackGoalTable(goal).rows[14].callback)expectedCleanup.push([index,goal])}},
+  cleanupMotion:(c:any)=>c.state.process.origin==='budget'?recordCleanup(c):1, cleanupRoot:recordCleanup,
   cancelAnimationEvents:()=>{retirement.push('cancel')},freeSlot:()=>{retirement.push('free')},afterInterrupt:()=>assert.fail('budget path returns before the normal event idle tail'),
  })
- f.event(800);assert.equal(budgets,1);assert.deepEqual(retirement,['stop','cancel','free']);assert.equal(cleaned.includes(8),true)
+ f.event(800);assert.equal(budgets,1);assert.deepEqual(retirement,['stop','cancel','free']);assert.deepEqual(cleaned,expectedCleanup)
+ assert.equal(cleaned.some(([,goal])=>goal===8),true)
  assert.equal(f.state.active,false);assert.equal(f.state.flags,0);assert.deepEqual(f.state.frames,[]);assert.equal(f.state.process,null);assert.deepEqual(f.queued,[])
 })

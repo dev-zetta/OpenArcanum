@@ -390,14 +390,14 @@ test('actual Server resume refuses a lighting boundary failure before unpausing 
   s.advanceSimulation(wallNow);wallNow+=20;s.advanceSimulation(wallNow)
   assert.equal(s.stopped,false);assert.equal((await f.command('pause')).ok,true);assert.equal(s.paused,true)
   s.advanceSimulation(s.scriptTickAt+10000);assert.equal(s.stopped,false)
-  const lights=s.objectLights,oldAdvance=Object.getOwnPropertyDescriptor(lights,'advance'),pausedAt=s.pausedAt,
+  const lights=s.objectLights,oldAdvance=Object.getOwnPropertyDescriptor(lights,'advanceServerClock'),pausedAt=s.pausedAt,
     scriptClock=s.scripts.clockMs,ingress=s.scriptTickAt,seen:{timestamp:number;optionPaused:unknown;serverPaused:boolean;scriptClock:number}[]=[]
   // The fixture's inert publication-only transport has no close method. Retire
   // that harness before the negative path invokes the ACTUAL Server.stop.
   // command() still uses its normal owned public intention/ACK implementation.
   s.io=undefined
   try{
-    Object.defineProperty(lights,'advance',{configurable:true,writable:true,value(timestamp:number,options:{paused?:boolean}){
+    Object.defineProperty(lights,'advanceServerClock',{configurable:true,writable:true,value(timestamp:number,options:{paused?:boolean}){
       seen.push({timestamp,optionPaused:options?.paused,serverPaused:s.paused,scriptClock:s.scripts.clockMs})
       throw Error('owned resume boundary light rejection')
     }})
@@ -411,7 +411,7 @@ test('actual Server resume refuses a lighting boundary failure before unpausing 
     assert.equal(seen[0]!.timestamp>=ingress,true);assert.equal(seen[0]!.scriptClock,scriptClock)
     assert.equal(errors.length,1);assert.match(errors[0]!,/Authoritative original object lighting halted:.*owned resume boundary light rejection/)
   }finally{
-    if(oldAdvance)Object.defineProperty(lights,'advance',oldAdvance);else Reflect.deleteProperty(lights,'advance')
+    if(oldAdvance)Object.defineProperty(lights,'advanceServerClock',oldAdvance);else Reflect.deleteProperty(lights,'advanceServerClock')
     await f.stop()
   }
   await f.assertSources()

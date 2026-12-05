@@ -250,12 +250,13 @@ test('late joined NPC frame rollback preserves word clock Light and pose, then r
   const image=world.npcMotionCheckpointSnapshot();assert.deepEqual(image.location,[84168,90220]);assert.equal(image.currentAid,0x28102010)
   let getters=0;assert.throws(()=>api.readOriginalNpcMotionIdleCheckpoint({...image,get currentAid(){getters++;return image.currentAid}}),/DATA/);assert.equal(getters,0)
 })
-test('genuine social publication replaces source flag Sets and the same NPC Inputs owner still admits the next Run frame',async t=>{
+test('read-only social publication retains source flag Sets and the same NPC Inputs owner admits the next Run frame',async t=>{
   const f=await fixture(t),{motion,inputs}=await f.bind(),before=api.readAuthorityOriginalNpcMotionInputs(inputs,f.lukan),
-    npcFlags=f.lukan.npc.flags._set,critterFlags=f.lukan.critter.flags._set
+    socialBefore=f.social.snapshot(),npcFlags=f.lukan.npc.flags._set,critterFlags=f.lukan.critter.flags._set
   commit(f.prepare((draft:any)=>{assert.equal(api.Social.prototype.currentInterlocutor.call(f.social,f.lukan.sourcePath,draft),null)}))
-  assert.equal(f.lukan.npc.flags._set===npcFlags,false,'actual social writer replaces NPC flags even without a semantic delta')
-  assert.equal(f.lukan.critter.flags._set===critterFlags,false,'actual social writer replaces Critter flags even without a semantic delta')
+  assert.deepEqual(f.social.snapshot(),socialBefore)
+  assert.equal(f.lukan.npc.flags._set===npcFlags,true,'unchanged NPC flags retain their backing Set through social publication')
+  assert.equal(f.lukan.critter.flags._set===critterFlags,true,'unchanged Critter flags retain their backing Set through social publication')
   assert.deepEqual(api.readAuthorityOriginalNpcMotionInputs(inputs,f.lukan),before)
   const d=driver(f);d.begin();assert.equal(d.frame().status,'advanced')
   assert.equal(api.readAuthorityOriginalCurrentAid(f.aid,f.lukan),0x28106190);assert.deepEqual(motion.sourceOffset(f.lukan),[0,6])

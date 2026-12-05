@@ -4,6 +4,7 @@ const {before, test} = require('node:test') as typeof import('node:test')
 const {EventEmitter} = require('node:events') as typeof import('node:events')
 const path = require('node:path') as typeof import('node:path')
 const Module = require('node:module') as typeof import('node:module')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const {critterTerrain} = require('./fixtures/client-critter-frame.cts') as import('./fixtures/client-critter-frame.cjs').ClientCritterFrameFixtures
 let api: any
 before(async () => {
@@ -21,7 +22,7 @@ function catalog() {
       stages: [{rotation: 0, palette: 0, stagePath: prefix + '/0/North/Stage.json', stageHash: '3'.repeat(64), texturePath: prefix + '/0/North/Sprite.png', textureHash: '4'.repeat(64)}]}]}]}
 }
 function snapshot(revision = 1, epoch = 1, animationMs = 0): any {
-  return {version: 27, revision, mutationRevision: revision, scriptEpoch: epoch, mapId: 'Owned', mapEpoch: 1, actors: [{id: '0', location: [1, 2]}],
+  return {version: AUTHORITY_PROTOCOL_VERSION, revision, mutationRevision: revision, scriptEpoch: epoch, mapId: 'Owned', mapEpoch: 1, actors: [{id: '0', location: [1, 2]}],
     travel: {mapIds: ['Owned'], targets: []}, critterTerrain: critterTerrain('0'), scriptObjects: [], scriptTargets: [], generatedNpcs: {version: 1, templates: [], objects: []}, nativeContainers: {version: 1, templates: [], objects: []},
     nativeItems: {version: 1, templates: [], objects: []}, itemLifecycle: {version: 1, objects: []}, managedNpcs: {version: 1, objects: []}, npcs: [],
     spellEyeCandy: {version: 1, catalog: catalog(), animationMs, actors: [{id: '0', incarnation: 'lease-1'}]}}
@@ -30,7 +31,7 @@ function event(extras = {}): any {return {version: 1, epoch: 1, mapId: 'Owned', 
   catalogIdentity: 'a'.repeat(64), actorId: '0', actorIncarnation: 'lease-1', rotation: 0, beginAnimationMs: 0, ...extras}}
 function network(t: import('node:test').TestContext) {
   const events: any[] = [], frames: any[] = [], errors: Error[] = []
-  const client = new api.AuthorityClient({protocolVersion: 27, url: 'http://127.0.0.1', token: 'private'}, {onSnapshot: value => frames.push(value), onSpellEyeCandy: value => events.push(value), onError: error => errors.push(error)})
+  const client = new api.AuthorityClient({protocolVersion: AUTHORITY_PROTOCOL_VERSION, url: 'http://127.0.0.1', token: 'private'}, {onSnapshot: value => frames.push(value), onSpellEyeCandy: value => events.push(value), onError: error => errors.push(error)})
   t.after(() => client.close()); client.receiveSnapshot(snapshot())
   return {client, events, frames, errors}
 }
@@ -57,8 +58,8 @@ test('FX supplier changes, same-epoch clock rollback and private item fields clo
     assert.equal(f.client.closed, true); assert.equal(f.errors.length, 1)
   }
 })
-test('marker-absent protocol15 snapshots need no spell FX catalog or channel', t => {
-  const errors: Error[] = [], client = new api.AuthorityClient({protocolVersion: 27, url: 'http://127.0.0.1', token: 'private'}, {onSnapshot() {}, onError: error => errors.push(error)})
+test('snapshots without the marker need no spell FX catalog or channel', t => {
+  const errors: Error[] = [], client = new api.AuthorityClient({protocolVersion: AUTHORITY_PROTOCOL_VERSION, url: 'http://127.0.0.1', token: 'private'}, {onSnapshot() {}, onError: error => errors.push(error)})
   t.after(() => client.close()); const frame = snapshot(); delete frame.spellEyeCandy; client.receiveSnapshot(frame)
   assert.equal(client.closed, false); assert.equal(client.snapshot.spellEyeCandy, undefined); assert.equal(errors.length, 0)
 })

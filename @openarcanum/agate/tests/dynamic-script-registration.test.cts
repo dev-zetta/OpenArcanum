@@ -16,6 +16,13 @@ type Runtime = Omit<import('../dist-types/server/authority/AuthorityScripts').de
   prepareRestore(value: unknown, resolve?: (id: string) => ScriptObject | null, generated?: Universe): PreparedAuthorityRestore
 }
 interface AttachmentRow { id: string; binding: { scriptId: string; flags: number; counters: number[] } }
+interface ScriptWorld {
+  manager: {entities: Map<string, AuthorityEntity>}
+  map: AuthorityMap
+  player: AuthorityEntity
+  fixed: AuthorityEntity
+}
+const generatedItemTypes = ['Armor', 'Weapon', 'Food', 'Food', 'Scroll', 'Scroll', 'Ammo']
 type Engine = import('../dist-types/shared/scripting/ScriptEngine').default & {
   prepareAttachmentUniverse(rows: AttachmentRow[], options?: { restoreSnapshot?: unknown; restoreObject?: (id: string) => ScriptObject | null; inactiveObjectIds?: string[];
     activatedObjectIds?: readonly string[]; activationOff?: Readonly<Record<string, boolean>> }): Transaction
@@ -29,13 +36,14 @@ before(async () => {
   const compiled = new Module(__filename + '.bundle.cjs', module); compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(result.outputFiles[0].text, compiled.filename); api = compiled.exports
 })
-function fixture() {
-  const manager = { entities: new Map<string, AuthorityEntity>() }
-  const map = { id: 'Owned', entityManager: manager } as unknown as AuthorityMap
+function fixture(world?: ScriptWorld) {
+  const manager = world?.manager ?? { entities: new Map<string, AuthorityEntity>() }
+  const map = world?.map ?? { id: 'Owned', entityManager: manager } as unknown as AuthorityMap
   const make = (id: string, type: string, parent?: string) => ({ id, sourcePath: id, map,
     base: { type, prototype: type === 'Npc' ? 17139 : 1, location: { x: 12, y: 18 }, flags: { has: () => false, hasAny: () => false } },
     ...(['Pc', 'Npc'].includes(type) ? { critter: { inventory: [], inventoryIndex: 0 } } : { item: { parent } }) }) as unknown as AuthorityEntity
-  const player = make('0', 'Pc'), fixed = make('fixed-npc', 'Npc'); manager.entities.set(player.id, player); manager.entities.set(fixed.id, fixed)
+  const player = world?.player ?? make('0', 'Pc'), fixed = world?.fixed ?? make('fixed-npc', 'Npc')
+  if (!world) {manager.entities.set(player.id, player); manager.entities.set(fixed.id, fixed)}
   const calls: string[] = [], effects: unknown[] = []
   const definitions: ScriptDefinition[] = [{ id: 'owned:fixed', name: 'Owned fixed timer', realm: 'server', entryPoints: {
     0(ctx) { ctx.shared.variable(5).value = 41; ctx.game.random(1, 100); ctx.game.schedule('owned:fixed', 10, 1); return { kind: 'run-default' } },
@@ -52,8 +60,8 @@ function fixture() {
   runtime.engine.registerAttachment(`${fixed.id}#9`, { scriptId: 'owned:fixed' })
   const engine = runtime.engine as Engine
   const graph = (number = 1): Universe => {
-    const npc = make(`generated-${number}`, 'Npc'), kinds = ['Armor', 'Weapon', 'Food', 'Food', 'Scroll', 'Scroll', 'Ammo']
-    const objects = [npc, ...kinds.map((kind, index) => make(`${npc.id}#child:${index}`, kind, npc.id))]
+    const npc = make(`generated-${number}`, 'Npc')
+    const objects = [npc, ...generatedItemTypes.map((kind, index) => make(`${npc.id}#child:${index}`, kind, npc.id))]
     const entityRegistry = new Map(manager.entities)
     for (const entity of objects) entityRegistry.set(entity.id, entity)
     return { objects, entityRegistry, attachments: objects.map((entity, index) => {
@@ -292,16 +300,26 @@ test('restore rollback rejects a newer Off property before restoring engine or o
   source.runtime.dispose(); f.runtime.dispose()
 })
 test('real ECS allocation publication observes all copied script objects and rollback releases reservations', async () => {
-  const f = fixture(), graph = f.graph(), documents = new Map<string, Record<string, unknown>>()
-  const raws = graph.objects.map((entity, index) => ({ Base: { type: entity.base.type, prototype: index + 100, location: [12, 18], offset: [0, 0], flags: index ? ['Inventory'] : [] },
-    ...(index ? { Item: { parent: graph.objects[0]!.id, invLocation: index - 1 }, [entity.base.type]: {} } : { Critter: { inventory: [], inventoryIndex: 0 }, Npc: { flags: [] } }) }))
+  const documents = new Map<string, Record<string, unknown>>()
+  const rawActor = (type: 'Pc' | 'Npc', prototype: number) => ({
+    Base: { type, prototype, location: [12, 18], offset: [0, 0], flags: [] },
+    Critter: { inventory: [], inventoryIndex: 0 }, [type]: { flags: [] },
+  })
+  const raws = [rawActor('Npc', 100), ...generatedItemTypes.map((type, slot) => ({
+    Base: { type, prototype: slot + 101, location: [12, 18], offset: [0, 0], flags: ['Inventory'] },
+    Item: { parent: 'generated-1', invLocation: slot }, [type]: {},
+  }))]
+  documents.set('1', rawActor('Pc', 1)); documents.set('17139', rawActor('Npc', 17139))
   raws.forEach(raw => documents.set(String(raw.Base.prototype), raw))
   const manager = new api.Manager({ options: { headless: true }, events: new EventEmitter(), assetLoader: {
     async loadJsonFile(key: string) { return structuredClone(documents.get(key)) },
   } } as unknown as ConstructorParameters<typeof api.Manager>[0])
   for (const key of documents.keys()) await manager.loadPrototype(key, key)
-  for (const [id, entity] of f.manager.entities) (manager.entities as typeof manager.entities & Map<string, unknown>).set(id, entity as unknown as import('../dist-types/shared/entity/Entity').default)
-  Reflect.set(f.map, 'entityManager', manager)
+  const map = { id: 'Owned', entityManager: manager } as unknown as AuthorityMap
+  const player = await manager.newEntity('0', { Base: { prototype: 1 } }) as unknown as AuthorityEntity
+  const fixed = await manager.newEntity('fixed-npc', { Base: { prototype: 17139 } }) as unknown as AuthorityEntity
+  for (const actor of [player, fixed]) {actor.sourcePath = actor.id; actor.map = map}
+  const f = fixture({manager: manager as unknown as ScriptWorld['manager'], map, player, fixed}), graph = f.graph()
   const allocations = raws.map((raw, index) => manager.stageEntity(graph.objects[index]!.id, raw))
   for (const allocation of allocations) { allocation.entity.sourcePath = allocation.entity.id; allocation.entity.map = f.map as unknown as typeof allocation.entity.map }
   const ecs = manager.prepareStagedEntities(allocations), value: Universe = { ...graph, objects: allocations.map(row => row.entity as unknown as AuthorityEntity), entityRegistry: ecs.entityRegistry as unknown as Map<string, AuthorityEntity> }

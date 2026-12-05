@@ -395,15 +395,19 @@ test('Source PC64 resistance closes real progression callbacks before returning 
   for(const mode of ['clear-owner','canonical-constitution','snapshot-alias','source-cell','source-flag','retire-actor']as const){
     const f=await fixture(t,17106,0,{pcResistance:'zero-default',progression:true}),read=()=>api.readAuthorityResourcePc64ResistanceSource(f.resources,f.player,3)
     assert.equal(read().constitution,8)
+    // Change the committed ledger so the next read builds a fresh detached
+    // view instead of reusing the one warmed by the baseline assertion.
+    const refresh=mode==='snapshot-alias'?api.prepareOwnWrites(f.progression.purchaseWrites('strength')):null
+    refresh?.apply()
     // Prepare the actual canonical purchase before arming the caller-owned
     // quest Map iterator; applying it in the callback needs no recursive read.
     const purchase=mode==='canonical-constitution'||mode==='snapshot-alias'?api.prepareOwnWrites(f.progression.purchaseWrites('constitution')):null
     const freezeDescriptor=Object.getOwnPropertyDescriptor(Object,'freeze')!,nativeFreeze=Object.freeze;let snapshot:Record<string,number>|undefined
     if(mode==='snapshot-alias')Object.defineProperty(Object,'freeze',{...freezeDescriptor,value:function(value:any){
-      if(value&&Object.getPrototypeOf(value)===Object.prototype){const keys=Object.keys(value),names=Object.keys(attributes())
+      if(value&&Object.getPrototypeOf(value)===Object.prototype){const keys=Object.keys(value),expected={...attributes(),strength:9}
         // Only detached neutral attribute records can remain mutable. The
         // canonical state and already-prepared purchase were frozen earlier.
-        if(keys.length===8&&names.every(key=>Object.hasOwn(value,key)&&value[key]===8))return value
+        if(keys.length===8&&Object.entries(expected).every(([key,amount])=>Object.hasOwn(value,key)&&value[key]===amount))return value
         const field=Object.getOwnPropertyDescriptor(value,'attributes'),image=field&&Object.hasOwn(field,'value')?field.value:undefined
         if(keys.length===5&&['experiencePoints','level','unspentPoints','attributes','history'].every(key=>Object.hasOwn(value,key))&&image&&!Object.isFrozen(image)&&image.constitution===8){snapshot=image;Object.defineProperty(Object,'freeze',freezeDescriptor)}
       }
@@ -424,7 +428,16 @@ test('Source PC64 resistance closes real progression callbacks before returning 
     finally{Object.defineProperty(Object,'freeze',freezeDescriptor);if(previous)Object.defineProperty(f.quests,Symbol.iterator,previous);else Reflect.deleteProperty(f.quests,Symbol.iterator)}
     if(mode==='clear-owner'||mode==='retire-actor')assert.throws(read,/genuine|resource|owner|expired|disposed|source|allocation|superseded/i)
     else{
-      if(mode==='canonical-constitution'||mode==='snapshot-alias'){assert.equal(f.progression.view().attributes.find((row:any)=>row.id==='constitution').value,9);assert.equal(f.player.critter.stats.constitution,8);if(mode==='snapshot-alias'){assert.equal(snapshot!.constitution,9);assert.equal(Object.isFrozen(snapshot),false)}purchase.rollback()}
+      if(mode==='canonical-constitution'||mode==='snapshot-alias'){
+        assert.equal(f.progression.view().attributes.find((row:any)=>row.id==='constitution').value,9)
+        assert.equal(f.player.critter.stats.constitution,8)
+        if(mode==='snapshot-alias'){
+          assert.ok(snapshot,'the adversarial read observed a fresh detached snapshot')
+          assert.equal(snapshot.constitution,9)
+          assert.equal(Object.isFrozen(snapshot),false)
+        }
+        purchase.rollback();refresh?.rollback()
+      }
       else if(mode==='source-cell')f.player.base.resistance.damage=0
       else f.player.critter.flags.remove('CrippledLegsBoth')
       assert.equal(read().constitution,8,'same genuine owner is usable after explicit caller repair')
