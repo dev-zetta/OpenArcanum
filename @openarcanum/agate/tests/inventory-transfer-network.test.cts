@@ -179,10 +179,12 @@ test('socket transfer commits one whole item with private owner views and a publ
   const itemBefore = await fs.readFile(path.join(context.dataPath, TOKEN_ID))
   const inspected = await approachAndInspect(owner)
   const publicBefore = actor(context.server.getSnapshot()).lastCommand
-  const inventory = await withoutReadPublication(context.server, 'inventory', () => command(owner, 3, 'inventory'))
-  assert.equal(inventory.ok, true)
-  assert.deepEqual(inventory.result, { kind: 'inventory', ...inventoryView([]) })
-  assert.ok(inventory.revision >= inspected.revision)
+  await withoutReadPublication(context.server, 'inventory', async () => {
+    const inventory = await command(owner, 3, 'inventory')
+    assert.equal(inventory.ok, true)
+    assert.deepEqual(inventory.result, { kind: 'inventory', ...inventoryView([]) })
+    assert.ok(inventory.revision >= inspected.revision)
+  })
   assert.deepEqual(actor(context.server.getSnapshot()).lastCommand, publicBefore)
   const taken = await take(owner, 4, inspected.revision)
   assert.equal(taken.ok, true)

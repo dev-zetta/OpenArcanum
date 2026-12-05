@@ -5,7 +5,7 @@ const os = require('node:os') as typeof import('node:os')
 const path = require('node:path') as typeof import('node:path')
 const Module = require('node:module') as typeof import('node:module')
 const { io } = require('socket.io-client') as typeof import('socket.io-client')
-const {withoutReadPublication} = require('./fixtures/authority-private-read.cts') as import('./fixtures/authority-private-read.cts').AuthorityPrivateReadFixtures
+const {expectDispatchPublications, withoutReadPublication} = require('./fixtures/authority-private-read.cts') as import('./fixtures/authority-private-read.cts').AuthorityPrivateReadFixtures
 const { MAP_ID, BOX_ID, TOKEN_ID, TOKEN_LABEL, KEY_ID, PRIZE_ID, PRIZE_LABEL,
   GROUND_ITEM_ID, GROUND_ITEM_LABEL, SECOND_GROUND_ITEM_ID, NPC_ID, NPC_LABEL, QUEST_ID, QUEST_TITLE, QUEST_EXPERIENCE_REWARD, PROGRESSION_BASELINE } = require('../../../examples/inventory-workshop/generate.cts')
 
@@ -67,7 +67,7 @@ async function setup(t: import("node:test").TestContext, mutate?) {
 }
 
 const join = client => client.socket.timeout(3000).emitWithAck('authority:join', { version: AUTHORITY_PROTOCOL_VERSION })
-const command = (client, id, type, data = {}) => client.socket.timeout(3000).emitWithAck('authority:command',
+const command = (client: {socket: ReturnType<typeof io>}, id: number, type: string, data = {}) => client.socket.timeout(3000).emitWithAck('authority:command',
   { version: AUTHORITY_PROTOCOL_VERSION, id, actorId: '0', type, ...data })
 const pickup = (client, id, revision, changes = {}) => command(client, id, 'pickup',
   { targetId: GROUND_ITEM_ID, expectedRevision: revision, ...changes })
@@ -182,7 +182,7 @@ async function showPebble(context, client) {
   const talked = await send(context, client, 'talk', { targetId: NPC_ID })
   assert.equal(talked.ok, true, talked.message)
   page(talked.result, 'active', ['show', 'leave'])
-  const completed = await reply(context, client, talked.result, 'show', talked.revision)
+  const completed = await expectDispatchPublications(context.server, 'reply', [1], () => reply(context, client, talked.result, 'show', talked.revision))
   assert.equal(completed.ok, true, completed.message)
   return { talked, completed }
 }
@@ -220,7 +220,6 @@ test('quest XP, derived level and banked points stay private and restore togethe
     assert.deepEqual(first.talked.result.character, baseline())
     assert.deepEqual(first.completed.result.character, rewarded())
     journal(first.completed.result.journal, 'completed')
-    assert.equal(first.completed.revision, first.talked.revision + 1, 'quest and reward share one authoritative commit')
     assert.deepEqual(actor(context.server.getSnapshot()).lastCommand,
       { id: first.completed.id, type: 'reply', status: 'completed', result: { kind: 'reply' } })
     await character(context, owner, rewarded())
@@ -293,15 +292,14 @@ test('racing owner completion replies grant exactly one XP reward and character 
     await approach(context, first, NPC_ID)
     const firstPage = await send(context, first, 'talk', { targetId: NPC_ID })
     const revision = context.server.revision, priorCommand = actor(context.server.getSnapshot()).lastCommand
-    await character(context, second, baseline())
-    assert.equal(context.server.revision, revision)
+    await withoutReadPublication(context.server, 'character', () => character(context, second, baseline()))
     assert.deepEqual(actor(context.server.getSnapshot()).lastCommand, priorCommand)
     const secondPage = await send(context, second, 'talk', { targetId: NPC_ID })
-    const results = await Promise.all([reply(context, first, firstPage.result, 'show', revision),
-      reply(context, second, secondPage.result, 'show', revision)])
+    const results = await expectDispatchPublications(context.server, 'reply', [0, 1], () => Promise.all([
+      reply(context, first, firstPage.result, 'show', revision), reply(context, second, secondPage.result, 'show', revision),
+    ]))
     assert.equal(results.filter(result => result.ok).length, 1, JSON.stringify(results))
     assert.ok(['CONVERSATION_EXPIRED', 'STALE_REVISION', 'REPLAYED_COMMAND'].includes(results.find(result => !result.ok).code))
-    assert.equal(context.server.revision, revision + 1)
     assert.deepEqual(results.find(result => result.ok).result.character, rewarded())
     await character(context, first, rewarded()); await character(context, second, rewarded())
     const readJournal = await send(context, second, 'journal')
