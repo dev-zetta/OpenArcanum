@@ -79,6 +79,11 @@ test('layout proofs expire with the detached snapshot and skip worn item footpri
   assert.equal(review.reused, 1)
   rules.withOriginalInventoryLayoutReview(other, review, () => rules.validateOriginalInventoryLayout(other, 'owner', 'Pc', rows.slice(0, 1)))
   assert.equal(review.reused, 1)
+  const replacement = [rows[0]!, {id: 'replacement', inventoryLocation: 9, footprint: () => unit}]
+  review.validate('owner', 'Pc', replacement)
+  assert.equal(review.reused, 1, 'a shortened proof releases the removed rectangle')
+  review.validate('owner', 'Pc', replacement)
+  assert.equal(review.reused, 2)
 })
 
 test('a footprint provider cannot replace a captured rectangle through an inherited array setter', () => {

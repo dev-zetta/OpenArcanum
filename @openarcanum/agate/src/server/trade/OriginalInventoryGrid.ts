@@ -114,13 +114,20 @@ export class OriginalInventoryLayoutReview {
   validate(ownerId: string, holder: OriginalInventoryHolder, entries: readonly OriginalInventoryGridEntry[]): void {
     const comparison: LayoutComparison = {previous: this.#layouts.get(ownerId)}
     buildOccupancy(holder, entries, comparison)
-    if (comparison.current === comparison.previous && comparison.current) this.#reused++
+    if (comparison.current && comparison.current === comparison.previous) {
+      this.#reused++
+      return
+    }
     if (comparison.current) this.#layouts.set(ownerId, comparison.current)
     else this.#layouts.delete(ownerId)
   }
 }
 
 const gridReviews = new WeakMap<object, OriginalInventoryLayoutReview>()
+
+export function hasOriginalInventoryLayoutReview(snapshot: object): boolean {
+  return gridReviews.has(snapshot)
+}
 
 /** Use one publication's private layout review while a detached snapshot is
  * being validated. Source callbacks and ownership checks still read live. */
@@ -147,33 +154,35 @@ function buildOccupancy(holder: OriginalInventoryHolder, entries: readonly Origi
   const rows = holderRows(holder), previous = comparison?.previous?.occupancy.rows === rows ? comparison.previous : undefined
   let cells = previous ? undefined : Array<number>(rows * 10).fill(0)
   const ids = new Set<string>()
-  // Source providers may run while facts are being captured. Keep the
-  // retained rectangles out of reach of inherited array setters.
-  let geometry: (LayoutRectangle | null)[] | undefined = comparison && setPrototype([], null)
+  let geometry: (LayoutRectangle | null)[] | undefined
+  let capture = comparison !== undefined, length = 0
   const restorePrefix = (index: number) => copyGridCells(previous!.occupancy.cells, value => value <= index ? value : 0)
   if (!Array.isArray(entries) || entries.length > 1024) invalid('invalid ordered inventory entries')
   for (const [index, entry] of entries.entries()) {
+    length = index + 1
     if (!entry) invalid('missing inventory entry')
     objectId(entry.id)
     if (ids.has(entry.id)) invalid('duplicate inventory identity')
     ids.add(entry.id)
     if (originalInventorySpecialLocation(entry.inventoryLocation)) {
-      if (geometry) appendLayoutRectangle(geometry, null)
-      if (!cells && previous!.geometry[index] !== null) cells = restorePrefix(index)
+      if (!cells && previous!.geometry[index] === null) continue
+      cells ??= restorePrefix(index)
+      if (capture) {
+        geometry ??= copyLayoutPrefix(previous, index)
+        appendLayoutRectangle(geometry, null)
+      }
       continue
     }
     if (typeof entry.footprint !== 'function') invalid('inventory entry lacks a reviewed footprint')
     const shape = entry.footprint(); footprint(shape)
-    if (geometry) {
+    if (capture) {
       const field = !types.isProxy(entry) && Object.getOwnPropertyDescriptor(entry, 'inventoryLocation')
       const location: unknown = field && Object.hasOwn(field, 'value') ? field.value : undefined
       const saved = previous?.geometry[index]
-      if (typeof location !== 'number' || !Number.isInteger(location) || !sourceFootprints.has(shape)) geometry = undefined
+      if (typeof location !== 'number' || !Number.isInteger(location) || !sourceFootprints.has(shape)) capture = false
       else {
-        if (!cells && saved && saved.location === location && saved.columns === shape.columns && saved.rows === shape.rows) {
-          appendLayoutRectangle(geometry, saved)
-          continue
-        }
+        if (!cells && saved && saved.location === location && saved.columns === shape.columns && saved.rows === shape.rows) continue
+        geometry ??= copyLayoutPrefix(previous, index)
         appendLayoutRectangle(geometry, {location, columns: shape.columns, rows: shape.rows})
       }
     }
@@ -188,13 +197,23 @@ function buildOccupancy(holder: OriginalInventoryHolder, entries: readonly Origi
       cells[cell] = index + 1
     }
   }
-  if (!cells && geometry && previous!.geometry.length === geometry.length) {
+  if (!cells && previous!.geometry.length === length) {
     comparison!.current = previous
     return previous!.occupancy
   }
-  const occupancy = Object.freeze({ columns: 10 as const, rows, cells: Object.freeze(cells ?? restorePrefix(geometry!.length)) })
-  if (comparison && geometry) comparison.current = {geometry, occupancy}
+  const occupancy = Object.freeze({ columns: 10 as const, rows, cells: Object.freeze(cells ?? restorePrefix(length)) })
+  if (comparison && capture) comparison.current = {geometry: geometry ?? copyLayoutPrefix(previous, length), occupancy}
   return occupancy
+}
+
+/** Record geometry only for a new layout or after an exact prefix diverges.
+ * Source providers cannot intercept writes through inherited array setters. */
+function copyLayoutPrefix(previous: LayoutProof | undefined, length: number): (LayoutRectangle | null)[] {
+  const rectangles: (LayoutRectangle | null)[] = setPrototype([], null)
+  if (previous) {
+    for (let index = 0; index < length; index++) appendLayoutRectangle(rectangles, previous.geometry[index]!)
+  }
+  return rectangles
 }
 
 function occupancy(value: OriginalInventoryOccupancy): void {

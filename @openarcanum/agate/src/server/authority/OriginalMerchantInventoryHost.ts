@@ -14,7 +14,8 @@ import AiState from '../../shared/entity/ai/State'
 import WaypointList from '../../shared/entity/WaypointList'
 import {readPrototypeNativeComponentGetTarget} from '../../shared/entity/Prototype'
 import type { ScriptInvocation, ScriptTransactionDraft } from '../../shared/scripting/ScriptApi'
-import { validateOriginalInventoryLayout, originalInventoryFootprint, originalInventoryItemWeight, type OriginalInventoryFootprint, type OriginalInventoryInsertHost, type OriginalInventoryItemType } from '../trade/OriginalInventoryGrid'
+import { hasOriginalInventoryLayoutReview, validateOriginalInventoryLayout, originalInventoryFootprint, originalInventoryItemWeight,
+  type OriginalInventoryFootprint, type OriginalInventoryInsertHost, type OriginalInventoryItemType } from '../trade/OriginalInventoryGrid'
 import { stageOriginalInventoryArrangement, type OriginalInventoryArrangementPlan } from '../trade/OriginalInventoryArrangement'
 import { originalInventoryRepairArtSelector } from '../trade/OriginalInventoryRepair'
 import type { OriginalBarterItemFacts } from '../trade/OriginalBarterRules'
@@ -396,13 +397,17 @@ function enrollImmutableMerchantSourceDocuments(content:OriginalMerchantInventor
   for(let index=0;index<content.fixedItems.length;index++)enroll(content.fixedItems[index]!.raw)
   for(let index=0;index<content.copiedItems.length;index++)enroll(content.copiedItems[index]!.raw)
 }
+function nativeMerchantCloneSelected(selected: typeof structuredClone): boolean {
+  const descriptor = merchantSourceDescriptor(globalThis, 'structuredClone'), before = merchantSourceCloneDescriptor
+  return !!merchantSourceClone && selected === merchantSourceClone && !!descriptor && !!before && merchantSourceHasOwn(descriptor, 'value') &&
+    descriptor.value === before.value && descriptor.writable === before.writable && descriptor.configurable === before.configurable &&
+    descriptor.enumerable === before.enumerable && merchantSourcePrototype(merchantSourceReaderPrototype) === merchantSourceOrdinaryPrototype &&
+    merchantSourcePrototype(merchantSourceOrdinaryPrototype) === null && !merchantSourceDescriptor(merchantSourceReaderPrototype, 'buffer') &&
+    !merchantSourceDescriptor(merchantSourceOrdinaryPrototype, 'buffer')
+}
 function cloneImmutableSourceDocument(selected:typeof structuredClone,raw:RawEntityDocument):RawEntityDocument {
-  const descriptor=merchantSourceDescriptor(globalThis,'structuredClone'),before=merchantSourceCloneDescriptor,
-    bytes=raw&&typeof raw==='object'?merchantSourceApply(merchantSourceWeakGet,merchantSourceBytes,[raw]) as Uint8Array|undefined:undefined
-  if(!bytes||!merchantSourceClone||selected!==merchantSourceClone||!descriptor||!before||!merchantSourceHasOwn(descriptor,'value')||descriptor.value!==before.value||
-    descriptor.writable!==before.writable||descriptor.configurable!==before.configurable||descriptor.enumerable!==before.enumerable||
-    merchantSourcePrototype(merchantSourceReaderPrototype)!==merchantSourceOrdinaryPrototype||merchantSourcePrototype(merchantSourceOrdinaryPrototype)!==null||
-    merchantSourceDescriptor(merchantSourceReaderPrototype,'buffer')||merchantSourceDescriptor(merchantSourceOrdinaryPrototype,'buffer')){merchantSourceCopyCounts.fallbacks++;return selected(raw)}
+  const bytes=raw&&typeof raw==='object'?merchantSourceApply(merchantSourceWeakGet,merchantSourceBytes,[raw]) as Uint8Array|undefined:undefined
+  if(!bytes||!nativeMerchantCloneSelected(selected)){merchantSourceCopyCounts.fallbacks++;return selected(raw)}
   // The native constructor performs ordinary this.buffer=bytes. Keep that
   // exact inherited assignment callback-free before private bytes are passed.
   const reader=new merchantSourceDeserializer(bytes)
@@ -997,7 +1002,8 @@ export default class OriginalMerchantInventoryHost {
 
   /** Merchant goods retain their separate source admission. Keys cannot gain
    * barter facts by sharing the common grid/weight/identification machinery. */
-  private barterSource(entity: ItemEntity, universe?: GoldOwnershipUniverse,metadataFence?:OriginalInventoryMetadataFence): SourceItem | null {
+  private barterSource(entity: ItemEntity, universe?: GoldOwnershipUniverse, metadataFence?: OriginalInventoryMetadataFence,
+    publicationLayout = false): SourceItem | null {
     // Startup clothing has its own genuine allocation/template proof. A saved
     // NPC/item-birth universe must never be consulted for this Source family.
     if (entity === this.#startingClothing) return null
@@ -1048,7 +1054,15 @@ export default class OriginalMerchantInventoryHost {
     // A pending birth witness validates its exact source flags before record
     // enrollment. It must not borrow an expired pooled allocation's profile.
     if (!bornMember) check(same((metadataFence?inventoryMetadataProvider(metadataFence,()=>this.options.ownership.itemFlagsForIdentity(entity)):this.options.ownership.itemFlagsForIdentity(entity)), source.sourceFlags), 'item identification source differs')
-    const expected = cloneImmutableSourceDocument(structuredClone,source.raw), item = expected.Item as { parent: string | null; invLocation: number; flags: string[] },
+    const raw = source.raw, clone = structuredClone
+    // Publication uses these documents for comparisons. Ordinary recipe and
+    // enrolled fixed sources have immutable nested DATA, so detach only the
+    // components that receive the current ownership overlay.
+    const immutablePublicationItem = publicationLayout && !metadataFence && source.type !== 'Gold' && source.type !== 'Ammo' &&
+      bornMember?.declaration.newspaperArticleId === undefined && nativeMerchantCloneSelected(clone) &&
+      (bornMember ? bornMember.template.sourceRaw === raw : !!fixed && !!merchantSourceApply(merchantSourceWeakGet, merchantSourceBytes, [raw]))
+    const expected: RawEntityDocument = immutablePublicationItem ? {...raw, Base: {...raw.Base!}, Item: {...raw.Item!}} : cloneImmutableSourceDocument(clone, raw),
+      item = expected.Item as { parent: string | null; invLocation: number; flags: string[] },
       base = expected.Base as { flags: string[]; location: [number, number]; offset: [number, number] }
     if (bornMember?.declaration.newspaperArticleId !== undefined) {
       const construction = readOriginalItemBirthSourceMember(bornMember,this.options.ownership,entity)
@@ -1101,8 +1115,8 @@ export default class OriginalMerchantInventoryHost {
     return source
   }
 
-  private commonSource(entity: ItemEntity, universe?: GoldOwnershipUniverse): CommonItemSource | null {
-    if (entity.base.type !== 'Key') return this.barterSource(entity, universe)
+  private commonSource(entity: ItemEntity, universe?: GoldOwnershipUniverse, publicationLayout = false): CommonItemSource | null {
+    if (entity.base.type !== 'Key') return this.barterSource(entity, universe, undefined, publicationLayout)
     const source = this.options.capturedFixedKeys?.source(entity) ?? null
     if (source && (typeof source === 'object' || typeof source === 'function') && typeof Reflect.get(source, 'then') === 'function') {
       void Promise.resolve(source).catch(() => {}); fail('fixed Key metadata must be synchronous')
@@ -1342,7 +1356,9 @@ export default class OriginalMerchantInventoryHost {
     const source = this.commonSource(entity)
     return source ? this.sourceInventoryLocation(source) : null
   }
-  footprint(entity: ItemEntity): OriginalInventoryFootprint { return this.options.fixedDaggerSource?.(entity)?.footprint ?? this.commonSource(entity)?.footprint ?? this.startupTemplate(entity).footprint }
+  footprint(entity: ItemEntity, publicationLayout = false): OriginalInventoryFootprint {
+    return this.options.fixedDaggerSource?.(entity)?.footprint ?? this.commonSource(entity, undefined, publicationLayout)?.footprint ?? this.startupTemplate(entity).footprint
+  }
   weight(entity: ItemEntity, universe?: GoldOwnershipUniverse, draft?: ScriptTransactionDraft, savedWeight?: AuthorityAmmoRestoreWeightContext): number {
     const dagger = this.options.fixedDaggerSource?.(entity)
     if (dagger) return dagger.weight
@@ -1817,6 +1833,7 @@ export default class OriginalMerchantInventoryHost {
 
   validateOwnership(snapshot: Readonly<OwnershipSnapshot>, records: ReadonlyMap<string, ItemRecord>): void {
     check(this.reviewStockContainer(this.stock.entity), 'stock Container is outside the reviewed source allocation')
+    const publicationLayout = hasOriginalInventoryLayoutReview(snapshot)
     const saved = new Map(snapshot.items.map(row => [row.id, row]))
     for (const row of snapshot.items) {
       const record = records.get(row.id)
@@ -1850,7 +1867,7 @@ export default class OriginalMerchantInventoryHost {
       validateOriginalInventoryLayout(snapshot, owner.id, type, owner.items.map(entry => {
         const record = records.get(entry.id), item = saved.get(entry.id)
         check(record && item && item.parent === owner.id, 'candidate item ownership is not reciprocal')
-        return { id: entry.id, inventoryLocation: item.inventoryLocation ?? record.invLocation, footprint: () => this.footprint(record.entity) }
+        return { id: entry.id, inventoryLocation: item.inventoryLocation ?? record.invLocation, footprint: () => this.footprint(record.entity, publicationLayout) }
       }))
     }
     check(snapshot.owners.some(row => row.id === this.options.ownership.actor.sourcePath) &&

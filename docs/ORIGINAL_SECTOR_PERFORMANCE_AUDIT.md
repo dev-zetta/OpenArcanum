@@ -910,3 +910,63 @@ processes. Both recorded zero application errors and four complete
 three-lane captures without drops. The engine typecheck, build and 62
 focused tests passed. Receipts and captures are under
 `local-data/test-results/2026-12-05-walk-shared-grid-layouts/`.
+
+## Walk tail latency after inventory grid sharing, 2026-12-05
+
+In the earlier grid-sharing capture, the slowest sampled Walk tick took
+473.14 ms and spent 28.99 ms in the two grid validators. Movement draft and
+source population times also rose in that replay. A fresh capture on
+`b12429b` put rectangle bookkeeping at 0.266 ms p95 per sampled Walk tick
+and footprint provider reads at 17.051 ms p95. The retained layout itself
+accounted for little of the measured cost.
+
+Repeated layouts now reuse their geometry without building another array.
+When a layout changes, the validator copies the retained prefix and checks
+the remaining rectangles. For footprint checks in reviewed publication,
+fixed items with enrolled immutable source documents and ordinary birth
+recipes with a bound immutable template use detached `Base` and `Item`
+overlays. Live ownership, source lineage, exact component comparisons and
+footprint providers still run. Gold, Ammo, newspaper articles, copied items
+and custom clone providers keep their existing document copy path.
+
+| Matched detailed Electron replay | `b12429b` | Reduced allocations |
+| --- | ---: | ---: |
+| Gold and item-grid validation p95 per sampled Walk tick | 42.046 ms | 34.861 ms |
+| Footprint providers p95 per sampled Walk tick | 17.051 ms | 14.116 ms |
+| Rectangle bookkeeping p95 per sampled Walk tick | 0.266 ms | 0.165 ms |
+| Audience snapshot p95 per sampled Walk tick | 145.029 ms | 137.603 ms |
+| Native Walk tick p95 | 492.599 ms | 402.021 ms |
+| Same-sector Walk tick p95 | 479.923 ms | 414.904 ms |
+| All active ticks p95 | 643.349 ms | 537.512 ms |
+| Active ticks above the 50 ms target | 202 of 202 | 204 of 204 |
+
+Each of the 97 sampled candidate Walk snapshots reused six layouts and
+avoided 108 deep source copies. The whole-tick difference also includes
+changes in draft timing. The fresh control had higher Walk p95 than the
+original grid-sharing replay, so the detailed pair gives a bounded
+comparison under its profiling settings.
+
+| Electron replay with the earlier profiling settings | Before sharing | Shared layouts | Reduced allocations |
+| --- | ---: | ---: | ---: |
+| Gold and item-grid validation p95 per sampled Walk tick | 33.886 ms | 40.891 ms | 32.338 ms |
+| Audience snapshot p95 per sampled Walk tick | 131.000 ms | 152.317 ms | 132.727 ms |
+| Native Walk tick p95 | 365.323 ms | 410.232 ms | 395.257 ms |
+| Same-sector Walk tick p95 | 366.931 ms | 406.177 ms | 412.526 ms |
+| All active ticks p95 | 561.311 ms | 592.603 ms | 537.393 ms |
+| Active ticks above the 50 ms target | 207 of 207 | 204 of 204 | 205 of 205 |
+
+The confirmation recovered the measured grid p95 increase. Full-route Walk
+p95 was 14.975 ms below the earlier shared-layout run and 29.934 ms above
+the pre-sharing result. The 50 ms target remains open.
+
+All three new runs processed 912 native motion drafts on the same local Shrouded
+Hills import, UI and desktop bundles, and melee seed 92. Electron 44.7.0
+used the established 512 MiB old-space, 8 MiB semi-space, 8 GiB per-process
+data limit and one V8 helper. The route completed dialogue, equipping the
+dagger, melee, the temple round trip, and checkpoint reload and exit in
+fresh Electron and authority processes. Each recorded zero application
+errors and four complete three-lane MicroProfiler captures with zero drops.
+Engine typecheck, build and 66 focused tests passed. The focused cases cover
+shortened layouts, reinsertion, and rejection of a live item-field change
+when publication uses the shallow source overlay. Receipts and captures
+are under `local-data/test-results/2026-12-05-walk-grid-regression/`.

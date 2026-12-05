@@ -1061,6 +1061,21 @@ test('later live projection observers see detached mutable expected fields and c
   assert.deepEqual(f.host.footprint(entity),{columns:2,rows:2});assert.equal(JSON.stringify(raw),before)
 })
 
+test('publication footprints avoid a deep copy but still reject changed merchant source fields', async t => {
+  const f = await fixture(t), entity = f.item(1), raw = f.content.fixedItems[1].raw
+  const expected = JSON.stringify(raw), copies = api.readOriginalMerchantSourceCopyDiagnostics()
+  assert.deepEqual(f.host.footprint(entity, true), {columns: 2, rows: 2})
+  assert.deepEqual(api.readOriginalMerchantSourceCopyDiagnostics(), copies)
+
+  const weight = entity.item.weight
+  try {
+    entity.item.weight = weight + 1
+    assert.throws(() => f.host.footprint(entity, true), /component fields differ/)
+  } finally {entity.item.weight = weight}
+  assert.deepEqual(f.host.footprint(entity, true), {columns: 2, rows: 2})
+  assert.equal(JSON.stringify(raw), expected)
+})
+
 
 test('inherited native Deserializer buffer setters cannot observe merchant bytes and repair restores native copies',async t=>{
   const f=await fixture(t),raw=f.content.fixedItems[1].raw,clone=structuredClone,
