@@ -2,9 +2,9 @@
 
 Status on 2026-12-05. The local authority foundation (M1) is established. The
 Shrouded Hills alpha route has a clean import command for its pinned local
-installation. The integrated desktop replay verifies dialogue, recruitment,
-dagger combat and temple travel through a fresh-session reload. Headless and
-original-game checks for the roleplaying slice (M2), packaging and responsiveness
+installation. The integrated desktop and headless replays verify dialogue,
+recruitment, dagger combat and temple travel through a fresh-session reload.
+Wine and Ghidra confirm the selected Sogg behavior. Packaging and responsiveness
 remain release gates. [Feature roadmap](FEATURE_ROADMAP.md)
 
 ## Implementation progress
@@ -14,7 +14,7 @@ remain release gates. [Feature roadmap](FEATURE_ROADMAP.md)
 | Desktop, local server and saves | Electron owns a loopback authority process. One player and read-only observers use protocol 50. Supported state uses transactional checkpoints, currently schema 91. A fresh Electron launch restored the temple checkpoint, Sogg's waiting membership, William's dialogue and encounter state, and the equipped dagger. | Verify the full desktop lifecycle from a package on a clean machine. [Development notes](DEVELOPMENT.md) and [exhaustion replay](ORIGINAL_PC_EXHAUSTION.md). |
 | Maps and interactions | Selected original maps render with recovered geometry, collision, roofs and lighting. Reviewed doors, container transfers, item identity and selected map transitions have client or authority tests. | Validate the chosen route's complete movement, terrain, visuals, sound and interactions in the normal desktop client. [Travel](TRAVEL.md) and [inventory recovery](INVENTORY_RECOVERY.md). |
 | Combat, items and AI | Selected original NPCs have independent damage reactions and defender reads. The equipped dagger applies damage at its original strike frame. Focused replays cover armor, Electrical Shield, exhaustion, death, corpse drops, loot and decay. Utility AI and behavior trees drive owned and reviewed NPC and follower behaviors. | Qualify responsive combat on the chosen route and expand weapons, spells, turn-based combat, opponent behavior and data coverage in later slices. [NPC bodies](ORIGINAL_NPC_BODIES.md), [player combat](ORIGINAL_PLAYER_COMBAT.md) and [AI](AI.md). |
-| Story, party and progression | The integrated original-data session verifies the Charisma purchase and Sogg's recruitment and waiting state alongside the encounter and travel. Character creation and more progression branches run in owned workshops. | Repeat the integrated route headlessly and check its consequential behavior against the original game. Original character creation and broad dialogue, follower and progression coverage are separate work. [Dialogue and quests](DIALOGUE_QUESTS.md), [follower loyalty](ORIGINAL_FOLLOWER_LOYALTY.md) and [campaign state](ORIGINAL_CAMPAIGN.md). |
+| Story, party and progression | Desktop and headless runs verify the Charisma purchase and Sogg's recruitment and waiting state alongside the encounter and travel. Wine and Ghidra confirm the selected recruitment and Wait behavior. Character creation and more progression branches run in owned workshops. | Implement original character creation and expand dialogue, follower and progression coverage beyond this route. [Dialogue and quests](DIALOGUE_QUESTS.md), [follower loyalty](ORIGINAL_FOLLOWER_LOYALTY.md) and [campaign state](ORIGINAL_CAMPAIGN.md). |
 | Assets, scripts and modding | The clean alpha import assembles and verifies the two regions, route scripts and sector audio from one pinned installation. The documented local corpus has 2,399 SCR files converted to editable TS7 and 709 indexed DLGs. ScriptEngine runs a verified subset of original operations. | Qualify import from the packaged clean-machine setup. Full dialogue expressions, opcode behavior and external authoring are later work. [Alpha source import](ALPHA_SOURCE_IMPORT.md), [data pipeline](formats/DATA_PIPELINE.md) and [scripting](SCRIPTING.md). |
 
 ## Current responsiveness baseline
@@ -1357,8 +1357,9 @@ separate smoke test for the packaged application. [Development roadmap](FEATURE_
 
 - [x] Verify the integrated desktop route with Sogg's recruitment and waiting
   state through a temple round trip and a fresh Electron and authority restart.
-- [ ] Repeat the integrated route headlessly and compare recruitment and
-  waiting behavior with the original-game oracle.
+- [x] Repeat the integrated route headlessly through a fresh authority reload.
+- [x] Compare Sogg's recruitment and waiting behavior with the original-game
+  oracle. [Wine and Ghidra verification](ALPHA_SOGG_ORACLE.md)
 - [ ] Qualify the packaged Linux release candidate with a clean install and
   import, gameplay, restart and uninstall.
 - [ ] Resume Walk tail-latency work after the current feature pass. Walk p95
@@ -1389,6 +1390,42 @@ established 512 MiB old-space, 8 MiB semi-space and 8 GiB data caps.
 Local verification receipt `local-data/test-results/2026-12-05-alpha-party/desktop.json`.
 Movement p95 was 424.7 ms on the party-enabled route. The 50 ms performance
 target remains open.
+
+#### Headless run and fresh authority reload
+
+The headless replay used the same world manifest and the desktop's Node
+24.21.0 authority runtime. Separate client and server processes kept the
+512 MiB old-space cap, 8 MiB semi-space cap and 8 GiB data limit. The replay
+used the owner protocol for the pickup, equipment, dialogue, melee and temple
+round trip. William's health fell from 55 to 53 and fatigue from 50 to 49 at
+the dagger strike frame. Fatigue recovered to 50 during the walk, while the
+health damage persisted. The temple checkpoint restored the dialogue and
+encounter results, the dagger slot, and Sogg's exact waiting state, deadline
+and town tile. A second client and authority loaded the same unchanged save
+and returned to Shrouded Hills. [Replay instructions](ALPHA_SOURCE_IMPORT.md#run-the-dialogue-dagger-and-temple-route)
+
+Local verification receipt
+`local-data/test-results/2026-12-05-alpha-party/headless.json`.
+
+#### Original recruitment and waiting behavior
+
+The Wine oracle and the alpha import use the same pinned `Arcanum.exe`.
+Rechecking the existing Ghidra export against that executable verified 12
+functions and 20 instruction witnesses. Ordinary `JO` checks admission before
+adding the follower. `WA` at `0x4AA7A0` removes the NPC from the active party,
+keeps the leader handle and sets `WaitHere` (`0x08`). The original travel
+routine at `0x4D3760` skips waiting followers. Sogg's prototype selects index 2
+in the duration table at `0x5B5088`, which schedules two game hours of waiting
+for an untrained player.
+All six fields of the 22 compared dialogue rows agree between the alpha ZIP
+and the original DAT. Other dialogue rows differ between those versions.
+[Dialogue and party evidence](ORIGINAL_DIALOGUE_AND_PARTY.md#mutable-party-ledger)
+
+Local executable receipt
+`local-data/test-results/2026-12-05-alpha-party/ghidra/executable-proof.json`.
+The travel check is recorded in `ghidra-teleport/executable-proof.json` beside
+it. The cross-run checks are recorded in `comparison.json` in the same results
+directory. [Wine run and native save comparison](ALPHA_SOGG_ORACLE.md)
 
 ### Original temple import and replay
 

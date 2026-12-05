@@ -161,9 +161,21 @@ encounter damage, the Charisma purchase and Sogg's waiting membership and town
 placement. Older verified dagger imports without Sogg's manifest entry run
 the original William and temple replay.
 
+Run the same route headlessly through the owner protocol. The replay runs
+the client separately from the desktop's Node-only authority runtime. It
+advances the simulation in 25 ms steps for turns and strikes and 100 ms steps
+for movement approaches. A fresh client and authority load the same checkpoint
+for the second half of the replay.
+
+```sh
+npm run replay:alpha-campaign -- \
+  --data local-data/alpha-campaign/melee-world \
+  --out local-data/test-results/alpha-campaign-headless.json
+```
+
 Add `--profile` and choose a separate output JSON to capture authority CPU
-profiles for both launches. The benchmark writes a series of `save` and
-`load` CPU profiles near the receipt. Each timed tick records its profile
+profiles for both desktop launches. The desktop benchmark writes a series of
+`save` and `load` CPU profiles near the receipt. Each timed tick records its profile
 part and start offset in milliseconds. Run the command again without this
 flag for live p95.
 
