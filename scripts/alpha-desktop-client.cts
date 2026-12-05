@@ -8,7 +8,8 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {app, BrowserWindow, dialog, type WebContents} from 'electron'
 
 const {ALPHA_BENCH_WORK: work, ALPHA_BENCH_PROFILE: profile, ALPHA_BENCH_MELEE: meleeMode,
-  ALPHA_BENCH_TRAVEL_RESTART: restartPhase, ALPHA_BENCH_DAGGER: dagger, ALPHA_BENCH_MICROPROFILER: microprofiler} = process.env
+  ALPHA_BENCH_TRAVEL_RESTART: restartPhase, ALPHA_BENCH_DAGGER: dagger, ALPHA_BENCH_SOGG: sogg,
+  ALPHA_BENCH_MICROPROFILER: microprofiler} = process.env
 const nativeRestart = meleeMode === '1' && !!restartPhase
 assert.ok(work)
 const root = process.cwd(), engine = path.join(root, '@openarcanum/agate/dist/authority.cjs')
@@ -120,6 +121,8 @@ interface State {
   location: number[]
   epoch: number
   scriptEpoch: number
+  revision: number
+  mutationRevision: number
   sound: number[] | null
   targets: string[]
   paused: boolean
@@ -134,7 +137,12 @@ interface State {
   commandBlock?: string
   equipment: {weapon: string | null; drawn: boolean; owned: boolean; ground: boolean; inventoryStatus?: string; inventoryMessage?: string;
     groundStatus?: string; groundMessage?: string} | null
-  dialogue?: {status: string; nodeId?: string; speaker?: string; message?: string; options: string[]}
+  dialogue?: {status: string; targetId?: string; nodeId?: string; speaker?: string; message?: string; options: string[]}
+  party?: {
+    charisma: number | null; points: number | null; characterStatus: string | null
+    follower: {id: string; ownerId: string; order: string} | null; companionStatus: string | null
+    placement: {mapId: string; location: number[]} | null
+  }
   pickupReceipt?: unknown
 }
 
@@ -143,7 +151,13 @@ async function state(contents: WebContents): Promise<State> {
     const client = globalThis.AGate?._engine?.client, snapshot = client?.authorityState;
     const start = document.querySelector('[data-action="start-game"]:enabled')?.getBoundingClientRect();
     const canvas = document.querySelector('#render2d');
-    const dagger = ${JSON.stringify(dagger)}, conversation = client?.conversationState;
+    const dagger = ${JSON.stringify(dagger)}, sogg = ${JSON.stringify(sogg)}, conversation = client?.conversationState;
+    const follower = sogg && client?.companionState?.companions?.find(row => row.id === sogg);
+    const placement = sogg && snapshot?.managedNpcs?.objects.find(row => row.id === sogg);
+    const numberFrom = selector => {
+      const value = document.querySelector(selector)?.textContent?.trim();
+      return value ? Number(value) : null;
+    };
     const frame = client?.scene?.frameCount ?? 0;
     let commandBlock;
     try {client?.assertAuthorityCommandReady()} catch (error) {commandBlock = error.message}
@@ -151,7 +165,7 @@ async function state(contents: WebContents): Promise<State> {
       error: document.querySelector('[role="alert"]')?.textContent || client?.runtimeError || null,
       ready: client?.ready === true && !client.mapLoading && !client.mapActivationPending && !!canvas && !canvas.hidden,
       frame, map: snapshot?.mapId, location: snapshot?.actors?.find(actor => actor.id === '0')?.location,
-      epoch: snapshot?.mapEpoch, scriptEpoch: snapshot?.scriptEpoch,
+      epoch: snapshot?.mapEpoch, scriptEpoch: snapshot?.scriptEpoch, revision: snapshot?.revision, mutationRevision: snapshot?.mutationRevision,
       sound: snapshot?.soundScheme ? [snapshot.soundScheme.music, snapshot.soundScheme.ambient] : null,
       paused: snapshot?.pause?.paused === true,
       overlays: snapshot?.originalOverlays ? {mapId: snapshot.originalOverlays.mapId, mapEpoch: snapshot.originalOverlays.mapEpoch,
@@ -168,8 +182,16 @@ async function state(contents: WebContents): Promise<State> {
         inventoryStatus: client?.inventoryState?.status, inventoryMessage: client?.inventoryState?.message,
         groundStatus: client?.groundState?.status, groundMessage: client?.groundState?.message,
       } : null,
-      dialogue: dagger && conversation ? {status: conversation.status, nodeId: conversation.nodeId,
+      dialogue: dagger && conversation ? {status: conversation.status, targetId: conversation.targetId, nodeId: conversation.nodeId,
         speaker: conversation.speaker, message: conversation.message, options: conversation.options?.map(row => row.id) ?? []} : undefined,
+      party: sogg ? {
+        charisma: numberFrom('[data-attribute-id="charisma"] [data-attribute-value]'),
+        points: numberFrom('[data-character-points]'),
+        characterStatus: client?.characterState?.status ?? null,
+        follower: follower ? {id: follower.id, ownerId: follower.ownerId, order: follower.order} : null,
+        companionStatus: client?.companionState?.status ?? null,
+        placement: placement ? {mapId: placement.mapId, location: placement.location} : null,
+      } : undefined,
       pickupReceipt: dagger && client?.groundState?.status === 'rejected' ? globalThis.__alphaDesktopCapture?.pickupReceipt : undefined,
       targets: snapshot?.scriptTargets?.map(target => target.id) ?? [], checkpoint: client?.checkpointState ?? null};
   })()`)
@@ -185,10 +207,10 @@ async function waitFor(contents: WebContents, predicate: (value: State) => boole
   throw new Error('Timed out waiting for desktop state ' + JSON.stringify(value))
 }
 
-async function request(type: 'start' | 'stop') {
+async function request(type: 'start' | 'stop' | 'dialogue') {
   const child = authority
   assert.ok(child)
-  const reply = type === 'start' ? 'alpha-bench-started' : 'alpha-bench-samples'
+  const reply = type === 'start' ? 'alpha-bench-started' : type === 'dialogue' ? 'alpha-bench-dialogue-state' : 'alpha-bench-samples'
   return new Promise<Record<string, unknown>>((resolve, reject) => {
     const settle = (error: Error | null, message?: Record<string, unknown>) => {
       child.off('message', onMessage)
@@ -287,7 +309,7 @@ async function click(contents: WebContents, point: {x: number; y: number}) {
   contents.sendInputEvent({type: 'mouseUp', button: 'left', clickCount: 1, ...point})
 }
 
-async function clickButton(contents: WebContents, action: string, attribute?: {name: 'item-id' | 'option-id'; value: string}) {
+async function clickButton(contents: WebContents, action: string, attribute?: {name: 'item-id' | 'option-id' | 'stat-id'; value: string}) {
   const selector = `[data-action="${action}"]${attribute ? `[data-${attribute.name}=${JSON.stringify(attribute.value)}]` : ''}`
   let reason = 'unavailable'
   for (const deadline = Date.now() + 30_000; Date.now() < deadline; await delay(100)) {
@@ -335,6 +357,68 @@ function equipped(reading: State, item: string, drawn = false) {
   return reading.equipment?.weapon === item && reading.equipment.owned && !reading.equipment.ground && reading.equipment.drawn === drawn
 }
 
+function waitForDialogue(contents: WebContents, targetId: string, node?: string, timeout = 45_000) {
+  return waitFor(contents, row => {
+    if (row.dialogue?.status === 'rejected') throw new Error('Dialogue rejected: ' + JSON.stringify(row))
+    return row.commandReady && (node ? row.dialogue?.status === 'ready' && row.dialogue.targetId === targetId && row.dialogue.nodeId === node :
+      row.dialogue?.status === 'closed')
+  }, timeout)
+}
+
+async function recruitSogg(contents: WebContents, id: string) {
+  const talk = async (node: string) => {
+    await selectOption(contents, '#conversation-target', id)
+    await clickButton(contents, 'begin-conversation')
+    const reading = await waitForDialogue(contents, id, node, 240_000)
+    assert.equal(reading.dialogue?.speaker, 'Sogg Mead Mug')
+    return reading
+  }
+  const reply = async (option: string, node?: string) => {
+    try {
+      // Wait for the ordinary Talk facing turns to finish. The private page
+      // can arrive before the renderer has seen those authority revisions.
+      let reading = await request('dialogue')
+      for (const deadline = Date.now() + 20_000; reading.turning === true && Date.now() < deadline;) reading = await request('dialogue')
+      const {revision, turning} = reading
+      assert.equal(turning, false, 'Sogg dialogue facing did not settle')
+      assert.ok(typeof revision === 'number' && Number.isSafeInteger(revision))
+      await waitFor(contents, row => {
+        if (row.dialogue?.status === 'rejected') throw new Error(row.dialogue.message)
+        return row.revision >= revision && row.commandReady && row.dialogue?.status === 'ready' &&
+          row.dialogue.targetId === id && row.dialogue.options.includes(option)
+      }, 20_000)
+      await clickButton(contents, 'reply-conversation', {name: 'option-id', value: option})
+      return await waitForDialogue(contents, id, node)
+    } catch (error) {
+      throw new Error(`Sogg reply ${option} failed`, {cause: error})
+    }
+  }
+
+  await talk('1')
+  for (const [option, node] of [['2', '27'], ['29', '41'], ['43', '60'], ['62', '76'], ['78', undefined]] as const) await reply(option, node)
+  await clickButton(contents, 'refresh-character')
+  const initial = await waitFor(contents, row => row.party?.characterStatus === 'ready' && row.party.charisma === 8 && row.party.points === 5, 45_000)
+  await clickButton(contents, 'increase-attribute', {name: 'stat-id', value: 'charisma'})
+  const purchased = await waitFor(contents, row => row.party?.characterStatus === 'ready' && row.party.charisma === 9 && row.party.points === 4, 45_000)
+  console.info('Alpha party route verified the refusal and the Charisma purchase')
+
+  await talk('1')
+  await reply('3', '41')
+  await reply('44', '73')
+  await reply('74')
+  await clickButton(contents, 'refresh-companions')
+  const joined = await waitFor(contents, row => row.party?.companionStatus === 'ready' && row.party.follower?.order === 'follow', 45_000)
+  assert.deepEqual(joined.party?.follower, {id, ownerId: '0', order: 'follow'})
+
+  await talk('79')
+  await reply('82', '190')
+  await reply('195', '211')
+  await reply('212')
+  console.info('Alpha party route recruited Sogg and asked him to wait in Shrouded Hills')
+  return {id, initialCharisma: initial.party!.charisma, purchasedCharisma: purchased.party!.charisma,
+    points: purchased.party!.points, joined: joined.party!.follower}
+}
+
 async function prepareCampaign(contents: WebContents, item: string, origin: State) {
   assert.ok(origin.equipment?.ground && !origin.equipment.owned && !origin.equipment.weapon, 'Expected the original dagger on the ground')
   await selectOption(contents, '#ground-target', item)
@@ -352,11 +436,7 @@ async function prepareCampaign(contents: WebContents, item: string, origin: Stat
 
   await selectOption(contents, '#conversation-target', opponent)
   await clickButton(contents, 'begin-conversation')
-  const dialogue = async (node?: string) => waitFor(contents, row => {
-    if (row.dialogue?.status === 'rejected') throw new Error('Dialogue rejected: ' + JSON.stringify(row))
-    return row.commandReady && (node ? row.dialogue?.status === 'ready' && row.dialogue.nodeId === node : row.dialogue?.status === 'closed')
-  }, node === '1' ? 600_000 : 45_000)
-  const opening = await dialogue('1')
+  const opening = await waitForDialogue(contents, opponent, '1', 600_000)
   await saveProfiler(contents, 'walk', 'PC Walk draft')
   await openProfiler(contents)
   assert.equal(opening.dialogue?.speaker, 'William Radcliffe')
@@ -365,7 +445,7 @@ async function prepareCampaign(contents: WebContents, item: string, origin: Stat
   const nodes = [opening.dialogue!.nodeId]
   for (const [reply, node] of [['2', '13'], ['14', '17'], ['18', '38'], ['39', undefined]] as const) {
     await clickButton(contents, 'reply-conversation', {name: 'option-id', value: reply})
-    nodes.push((await dialogue(node)).dialogue!.nodeId)
+    nodes.push((await waitForDialogue(contents, opponent, node)).dialogue!.nodeId)
   }
   console.info('Alpha route completed the original William Radcliffe dialogue')
   return {item, pickup: picked.location, equipped: armed.equipment, speaker: opening.dialogue?.speaker,
@@ -471,6 +551,7 @@ app.once('browser-window-created', (_event, window) => {
         await waitForCombat(contents, row => row.phase === 'idle' && !row.canAttack)
       }
       if (dagger && measuredFight) await waitFor(contents, row => equipped(row, dagger) && row.commandReady, 45_000)
+      const party = sogg && measuredFight ? await recruitSogg(contents, sogg) : undefined
 
       const assertOverlays = (reading: State, map: string) => {
         if (!nativeRestart) return
@@ -555,7 +636,14 @@ app.once('browser-window-created', (_event, window) => {
           await openProfiler(contents)
         }
         const saved = restartPhase === 'save' ? await checkpoint('save', temple) : undefined
-        if (saved) assert.deepEqual(saved.location, inside.location)
+        if (saved) {
+          assert.deepEqual(saved.location, inside.location)
+          if (sogg) {
+            const reloaded = await checkpoint('load', temple)
+            assert.deepEqual(reloaded.location, saved.location)
+            console.info('Alpha party route saved and reloaded the temple checkpoint in the same process')
+          }
+        }
         if (!saved || nativeRestart) {
           const returned = await follow(exit, town, inside.epoch)
           assert.deepEqual(returned.location, [84178, 90220])
@@ -570,7 +658,19 @@ app.once('browser-window-created', (_event, window) => {
           })()`) : undefined
           if (nativeRestart) assert.ok(returnedVitals, 'The town encounter vanished after travel')
           const returnedEquipment = dagger && (await waitFor(contents, row => equipped(row, dagger), 45_000)).equipment
-          restart = {electronPid: process.pid, authorityPid: authority.pid, saved, resumed, returnedVitals, returnedEquipment}
+          let returnedParty
+          if (sogg) {
+            await clickButton(contents, 'refresh-character')
+            // The HUD only mounts companion controls while someone follows.
+            // Read the same owner view directly to inspect the waiting case.
+            await contents.executeJavaScript('globalThis.AGate._engine.client.refreshCompanions().then(() => true)')
+            const reading = await waitFor(contents, row => row.party?.characterStatus === 'ready' && row.party.charisma === 9 &&
+              row.party.points === 4 && row.party.companionStatus === 'ready' && !row.party.follower && row.party.placement?.mapId === town, 45_000)
+            const {charisma, points, placement} = reading.party!
+            returnedParty = {charisma, points, placement}
+            console.info('Alpha party route returned to Sogg’s waiting location')
+          }
+          restart = {electronPid: process.pid, authorityPid: authority.pid, saved, resumed, returnedVitals, returnedEquipment, returnedParty}
         }
       }
       const renderer = await contents.executeJavaScript(`(() => {
@@ -582,7 +682,7 @@ app.once('browser-window-created', (_event, window) => {
       if (restartPhase === 'load' && microprofiler === '1') await verifyOfflineProfile()
       writeFileSync(path.join(work, 'samples.json'), JSON.stringify({
         worldSha256: hash(manifest), electron: process.versions.electron, origin, routes, melee, renderer, authority: samples, errors,
-        ...(restart ? {restart} : {}), ...(campaign ? {campaign} : {}),
+        ...(restart ? {restart} : {}), ...(campaign ? {campaign: {...campaign, ...(party ? {party} : {})}} : {}),
         ...(microprofiler === '1' ? {microprofiler: profileFiles} : {}),
       }) + '\n')
       if (cpu) writeFileSync(path.join(work, 'authority.cpuprofile'), JSON.stringify(cpu))

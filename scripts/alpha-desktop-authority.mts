@@ -6,16 +6,26 @@ import path from 'node:path'
 
 type CampaignState = {
   scripts: {engine: {shared: {flags: Record<string, number>}; attachments: Record<string, {flags: number}>}}
-  originalSocial: {reaction: unknown} | null
+  originalSocial: {reaction: unknown; party?: {
+    members: readonly {id: string; leaderId: string | null; state: string; waitDeadlineGameMs: number | null}[]
+    leaders: readonly {id: string; followers: readonly string[]}[]
+  }; flags?: readonly {id: string; npcFlags: number}[]} | null
   equipment: {slots: readonly {slot: string; itemId: string | null}[]} | null
+  character?: {attributes: {charisma: number}; unspentPoints: number; history: readonly {kind: string; statId?: string}[]} | null
 }
 
-export function readAlphaCampaignCheckpoint(state: CampaignState, actor: string) {
+export function readAlphaCampaignCheckpoint(state: CampaignState, actor: string, follower?: string) {
+  const member = follower ? state.originalSocial?.party?.members.find(row => row.id === follower) : undefined
+  const followers = follower ? state.originalSocial?.party?.leaders.find(row => row.id === '0')?.followers : undefined
+  const flags = follower ? state.originalSocial?.flags?.find(row => row.id === follower)?.npcFlags : undefined
   return {
     completedDialogue: state.scripts.engine.shared.flags['arcanum:2132'] ?? 0,
     dialogueAttachment: state.scripts.engine.attachments[actor + '#9'],
     reaction: state.originalSocial?.reaction,
     equipment: state.equipment,
+    ...(follower ? {party: {member, listed: followers?.includes(follower) ?? false, flags,
+      charisma: state.character?.attributes.charisma, points: state.character?.unspentPoints,
+      charismaPurchases: state.character?.history.filter(row => row.kind === 'attribute' && row.statId === 'charisma').length}} : {}),
   }
 }
 
@@ -30,6 +40,7 @@ type Position = {sectorX: number; sectorY: number}
 type Tile = readonly [number, number]
 type MeasuredAuthority = {
   mapId: string
+  revision: number
   movement?: {native?: boolean} | null
   options: {tickMs: number}
   advanceSimulationAsync(now: number): Promise<void>
@@ -44,6 +55,8 @@ type MeasuredAuthority = {
   originalSocial: {snapshot(): CampaignState['originalSocial']}
   scripts: {snapshot(): CampaignState['scripts']}
   equipment: {checkpointState(): CampaignState['equipment']}
+  progression: {checkpointState(): CampaignState['character']}
+  sourceSpellWorld?: {animationSchedulerView(): {cells: readonly {lane: string; subject: string}[]}}
 }
 const ticks: Tick[] = []
 const placements: number[] = []
@@ -82,7 +95,9 @@ function stopProfilePart() {
 export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}, attackPending?: (authority: unknown) => boolean,
   seedWindup?: (authority: unknown) => boolean, checkpointActorId?: string, campaign?: boolean, lightOwner?: {prototype: unknown}) {
   const prototype = server.prototype as MeasuredAuthority
+  const sogg = process.env.ALPHA_BENCH_SOGG
   let windupSeeded = false, seededAttacks = 0
+  let observeDialogue = false
   const checkpointResources: {action: string; clockMs: number; actor: {id: string}; campaign?: ReturnType<typeof readAlphaCampaignCheckpoint>}[] = []
   const advance = prototype.advanceSimulationAsync
   prototype.advanceSimulationAsync = async function(now) {
@@ -119,6 +134,13 @@ export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}, at
       }
       if (ticks.length < 10_000) ticks.push(tick)
       try {
+        if (observeDialogue) {
+          observeDialogue = false
+          const scheduler = this.sourceSpellWorld?.animationSchedulerView()
+          if (!scheduler) process.send?.({type: 'alpha-bench-error', error: 'Sogg dialogue has no native scheduler'})
+          else process.send?.({type: 'alpha-bench-dialogue-state', revision: this.revision,
+            turning: scheduler.cells.some(cell => cell.lane === 'pc-turn' || cell.lane === 'turn' && cell.subject === sogg)})
+        }
         // Bound V8 profile size and serialize it in the authority. The desktop
         // IPC only carries filenames and tick windows for long replays.
         if (profileFolder && recording && profileStartMs !== undefined && performance.now() - profileStartMs >= 45_000)
@@ -193,7 +215,7 @@ export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}, at
       const actor = actors.find(row => row.id === checkpointActorId)
       if (actor) checkpointResources.push({action: command.type, clockMs, actor, ...(campaign ? {
         campaign: readAlphaCampaignCheckpoint({scripts: this.scripts.snapshot(), originalSocial: this.originalSocial.snapshot(),
-          equipment: this.equipment.checkpointState()}, checkpointActorId),
+          equipment: this.equipment.checkpointState(), ...(sogg ? {character: this.progression.checkpointState()} : {})}, checkpointActorId, sogg),
       } : {})})
     }
     return result
@@ -213,6 +235,9 @@ export function instrumentAlphaDesktopAuthority(server: {prototype: unknown}, at
         }
         recording = true
         process.send?.({type: 'alpha-bench-started'})
+      } else if (message.type === 'alpha-bench-dialogue' && recording && sogg) {
+        // Inspect only at the end of the next measured authority tick.
+        observeDialogue = true
       } else if (message.type === 'alpha-bench-stop') {
         recording = false
         let profile

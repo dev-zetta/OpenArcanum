@@ -288,6 +288,7 @@ test('fresh-host checkpoint application restores waiting and dismissed migrants 
   }
   fresh.server.applyCheckpoint({ sectors: new runtime.Sectors(), map: fresh.home.map, worldAi, location: { x: 70, y: 20 }, doors: new Map(),
     ownership: noOp(), quests: noOp(), progression: noOp(), combat: noOp(), equipment: noOp(),
+    resources: { ...noOp(), preflightApply() {}, preflightRollback() {}, publish() {}, discard() {} },
     // This fixture isolates party/placement/AI; the independent terrain state
     // participant has the same controlled boundary as the other unused ledgers.
     critterTerrain: noOp(), social: [social], scripts: { transaction: scriptTransaction }, objectReferences })

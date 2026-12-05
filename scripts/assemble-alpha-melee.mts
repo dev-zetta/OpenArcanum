@@ -11,16 +11,19 @@ import {readOriginalNativeGroundCensus} from '@openarcanum/original-formats/maps
 import {resolveOriginalVisualArt} from '@openarcanum/original-formats/art/OriginalVisualArt'
 import {ART_ATLAS_DIRECTIONS, buildArtAtlases} from '../@openarcanum/asset-converter/dist/src/art/ArtAtlas.cjs'
 import {prepareOriginalSocialCatalog, type OriginalSocialActorInput, type OriginalSocialRegistryEntry} from '../@openarcanum/asset-converter/dist/src/maps/OriginalSocialCatalog.cjs'
+import type {OriginalConversationContentDocument} from '../@openarcanum/agate/dist-types/server/dialogue/OriginalConversationContent'
 import type {ScriptManifest} from '../@openarcanum/agate/src/shared/scripting/NodeScriptLoader'
 import {alphaGroundSourceKey, alphaRegions, alphaSourceProfile} from './alpha-source-profile.mts'
 import {openAlphaStage} from './alpha-source-stage.mts'
 
 const town = alphaRegions.town.name
 const opponent = town + '/Sector/1315/1409/Npc/AB557CA0-158F-11D4-8F1D-00E02920220C.json'
+const sogg = town + '/Sector/1315/1409/Npc/AFD80937-0F1B-4C5D-A3F3-9D39E314F538.json'
 const spawn = [84163, 90219] as const
 const groundDagger = town + '/Sector/1315/1409/Weapon/2D8A5F6F-1C74-41E3-A7EB-14BFBD8A10D1.json'
 const daggerSpawn = [84209, 90231] as const
 const combatScripts = new Set(['arcanum:1329', 'arcanum:2816'])
+const soggAttachments = [['9', 'arcanum:1644'], ['31', 'arcanum:2102']] as const
 const rules = [
   'CharacterSkills', 'ItemSpellExecution', 'OriginalAreas', 'OriginalCalendar', 'OriginalCampaign', 'OriginalConversations',
   'OriginalDialogueText', 'OriginalGenerators', 'OriginalGnomeBowAssets', 'OriginalGnomeDefaultStandAssets', 'OriginalInventoryRecipes',
@@ -142,10 +145,20 @@ async function assemble(baseDirectory: string, sourceDirectory: string, contentD
     await write(social.descriptor.catalog, social.bytes)
     const socialHash = await save('rules/OriginalSocialModule.json', social.descriptor)
     const conversationName = 'rules/OriginalConversations.json'
-    const conversation = await data<{targets: {id: string}[]}>(conversationName)
-    const targets = conversation.targets.filter(row => row.id === opponent)
-    assert.equal(targets.length, 1)
-    await save(conversationName, {...conversation, targets, social: social.descriptor})
+    const conversation = await data<OriginalConversationContentDocument>(conversationName)
+    const soggSource = daggerContent ? actors.find(actor => actor.sourcePath === sogg) : undefined
+    const targets = conversation.targets.filter(row => row.id === opponent || Boolean(daggerContent) && row.id === sogg)
+    assert.equal(targets.filter(row => row.id === opponent).length, 1)
+    if (daggerContent) {
+      const recruits = targets.filter(row => row.id === sogg)
+      assert.equal(recruits.length, 1)
+      assert.equal(recruits[0]!.scriptId, soggAttachments[0][1])
+      assert.ok(soggSource?.record.type === 'Npc' && soggSource.record.prototype === 17256, 'Missing the reviewed Sogg source allocation')
+      for (const [, scriptId] of soggAttachments)
+        assert.equal(conversation.programs.filter(row => row.scriptId === scriptId).length, 1, 'Missing the reviewed Sogg dialogue program ' + scriptId)
+    }
+    await save(conversationName, {...conversation, targets, social: social.descriptor,
+      ...(daggerContent ? {sourceProfile: 'reviewed-alpha-william-sogg-dialogue-v1'} : {})})
     const namesName = 'rules/OriginalNames.json'
     const names = await data<{pcPlayerName: {source: unknown}}>(namesName)
     names.pcPlayerName.source = social.catalog.actors.find(actor => actor.role === 'controlled-prototype')!.source
@@ -198,11 +211,17 @@ async function assemble(baseDirectory: string, sourceDirectory: string, contentD
     }
     for (const name of ['rules/OriginalNpcRotation.json', 'rules/OriginalNpcCombatArt.json']) {
       const doc = await data<{actors: {actorId: string; sourceSha256: string; prototypeSha256: string; missingArt: ArtSource}[]}>(name)
-      doc.actors = doc.actors.filter(row => row.actorId === opponent)
-      assert.equal(doc.actors.length, 1)
-      doc.actors[0]!.sourceSha256 = target.record.sourceSha256
-      doc.actors[0]!.prototypeSha256 = target.prototype.sourceSha256
-      await bindArtFallback(doc.actors[0]!.missingArt)
+      const byId: Map<string, OriginalSocialActorInput> = new Map([[opponent, target]])
+      if (soggSource && name === 'rules/OriginalNpcRotation.json') byId.set(sogg, soggSource)
+      doc.actors = doc.actors.filter(row => byId.has(row.actorId))
+      assert.equal(doc.actors.length, byId.size)
+      assert.equal(new Set(doc.actors.map(row => row.actorId)).size, byId.size)
+      for (const row of doc.actors) {
+        const source = byId.get(row.actorId)!
+        row.sourceSha256 = source.record.sourceSha256
+        row.prototypeSha256 = source.prototype.sourceSha256
+        await bindArtFallback(row.missingArt)
+      }
       await save(name, doc)
     }
     type MotionClip = {source: ArtSource; meta: Pin; stages: {stage: Pin; texture: Pin; palette?: number; rotation: number}[]}
@@ -313,11 +332,13 @@ async function assemble(baseDirectory: string, sourceDirectory: string, contentD
     const scriptDirectory = 'scripts/alpha', scriptManifest = scriptDirectory + '/manifest.json'
     const scripts = await data<ScriptManifest>(scriptManifest)
     const donorScripts = await data<ScriptManifest>('scripts/arcanum/manifest.json', content)
-    const selected = donorScripts.scripts.filter(row => combatScripts.has(row.id))
-    assert.equal(new Set(selected.map(row => row.id)).size, combatScripts.size)
+    const routeScripts = daggerContent ? new Set([...combatScripts, ...soggAttachments.map(([, scriptId]) => scriptId)]) : combatScripts
+    const selected = donorScripts.scripts.filter(row => routeScripts.has(row.id))
+    assert.equal(selected.length, routeScripts.size)
+    assert.equal(new Set(selected.map(row => row.id)).size, routeScripts.size)
     for (const row of selected) {
       assert.ok(row.realm === 'server' && row.original && hash(stage.read(row.original.sourceEntry.toLowerCase())) === row.original.sha256,
-        'Melee script source differs from the original installation ' + row.id)
+        'Alpha route script source differs from the original installation ' + row.id)
       for (const [name, sha256] of [[row.source, row.sourceSha256], [row.compiled, row.sha256]] as const) {
         const bytes = await read(content, 'scripts/arcanum/' + name)
         assert.equal(hash(bytes), sha256, 'Melee script content changed ' + row.id)
@@ -333,9 +354,19 @@ async function assemble(baseDirectory: string, sourceDirectory: string, contentD
       const added = Object.fromEntries(Object.entries(slots).filter(([, slot]) => combatScripts.has(slot.scriptId)))
       if (Object.keys(added).length) bindings.objects[name] = {...bindings.objects[name], ...added}
     }
+    if (daggerContent) {
+      const source = recovered.objects[sogg]
+      assert.ok(source, 'Missing the recovered Sogg attachment table')
+      const attachments = Object.fromEntries(soggAttachments.map(([slot, scriptId]) => {
+        const attachment = source[slot]
+        assert.ok(attachment?.scriptId === scriptId, 'Sogg source attachment differs at slot ' + slot)
+        return [slot, attachment]
+      }))
+      bindings.objects[sogg] = {...bindings.objects[sogg], ...attachments}
+    }
     await save(bindingsName, bindings)
     const attackManifest = {...manifest, baseWorldSha256: hash(manifestBytes),
-      melee: {opponent, spawn: start, ...(daggerContent ? {dagger: groundDagger} : {})},
+      melee: {opponent, spawn: start, ...(daggerContent ? {dagger: groundDagger, sogg} : {})},
       files: [...files.values()].sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)}
     await writeFile(path.join(output, 'alpha-world-manifest.json'), json(attackManifest), {flag: 'wx', mode: 0o600})
     console.info(`Assembled ${files.size} verified alpha melee files in ${output}`)

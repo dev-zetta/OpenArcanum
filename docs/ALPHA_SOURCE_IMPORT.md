@@ -133,8 +133,10 @@ uses the ordinary desktop controls and observes unseeded attack outcomes.
 Add `--dagger-content` to the import to use the verified dagger artwork and
 native item services. This development preset starts beside the original
 ground dagger at `[84209, 90231]`. The import uses the installed dagger instance,
-inventory artwork and effect table and retains William Radcliffe's original
-dialogue in the same world.
+inventory artwork and effect table. It retains the imported dialogue programs
+for William Radcliffe and Sogg Mead Mug from the local melee world. The
+assembler verifies Sogg's original SCR attachments against the staged
+installation and binds his standing artwork to the imported actor.
 
 ```sh
 npm run import:alpha-world -- --game ../Arcanum \
@@ -149,11 +151,15 @@ npm run benchmark:alpha-desktop -- --melee --melee-seed 92 --travel-restart --ca
 
 In the game, select the dagger under **Ground items**, pick it up and equip it.
 Talk to William Radcliffe and complete the conversation about the crash and
-the ring. Draw the dagger, attack William, then stow it before travelling
-to the temple. Pause and save inside. Load the checkpoint from a fresh launch,
-then return to Shrouded Hills. The replay checks the original dialogue flag
-and attachment state, the weapon slot, the encounter damage and the map
-and overlay state across the restart.
+the ring. Draw the dagger, attack William, then stow it. Talk to Sogg and ask
+him to join. After his refusal at Charisma 8, spend one point on Charisma in
+the Character panel and ask again. Once he joins, use his dialogue to ask him
+to wait in town. Travel to the temple, pause and save inside. Load there and
+return to Shrouded Hills. The replay reloads a second time in a fresh launch.
+It checks the original dialogue flag and attachment, the weapon slot, the
+encounter damage, the Charisma purchase and Sogg's waiting membership and town
+placement. Older verified dagger imports without Sogg's manifest entry run
+the original William and temple replay.
 
 Add `--profile` and choose a separate output JSON to capture authority CPU
 profiles for both launches. The benchmark writes a series of `save` and

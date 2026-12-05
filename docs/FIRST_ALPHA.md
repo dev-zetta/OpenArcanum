@@ -1,19 +1,20 @@
 # First alpha scope and release milestones
 
-Status on 2026-11-27. The local authority foundation (M1) is established. The
+Status on 2026-12-05. The local authority foundation (M1) is established. The
 Shrouded Hills alpha route has a clean import command for its pinned local
-installation. The complete roleplaying slice (M2) and packaged setup still
-need verification. A releasable alpha needs one responsive path from setup
-through gameplay and a fresh-session reload. [Feature roadmap](FEATURE_ROADMAP.md)
+installation. The integrated desktop replay verifies dialogue, recruitment,
+dagger combat and temple travel through a fresh-session reload. Headless and
+original-game checks for the roleplaying slice (M2), packaging and responsiveness
+remain release gates. [Feature roadmap](FEATURE_ROADMAP.md)
 
 ## Implementation progress
 
 | Area | Verified scope | Work still needed |
 | --- | --- | --- |
-| Desktop, local server and saves | Electron owns a loopback authority process. One player and read-only observers use protocol 50. Supported state uses transactional checkpoints, currently schema 91. A fresh Electron launch restored the temple checkpoint from a clean alpha import. Focused tests cover a fresh authority process restoring the exact recovered dagger, combat stance, position and fatigue. | Verify the full desktop lifecycle from a package on a clean machine. Prove that one candidate restores the scenario's quest, party and travel state together. [Development notes](DEVELOPMENT.md) and [exhaustion replay](ORIGINAL_PC_EXHAUSTION.md). |
+| Desktop, local server and saves | Electron owns a loopback authority process. One player and read-only observers use protocol 50. Supported state uses transactional checkpoints, currently schema 91. A fresh Electron launch restored the temple checkpoint, Sogg's waiting membership, William's dialogue and encounter state, and the equipped dagger. | Verify the full desktop lifecycle from a package on a clean machine. [Development notes](DEVELOPMENT.md) and [exhaustion replay](ORIGINAL_PC_EXHAUSTION.md). |
 | Maps and interactions | Selected original maps render with recovered geometry, collision, roofs and lighting. Reviewed doors, container transfers, item identity and selected map transitions have client or authority tests. | Validate the chosen route's complete movement, terrain, visuals, sound and interactions in the normal desktop client. [Travel](TRAVEL.md) and [inventory recovery](INVENTORY_RECOVERY.md). |
 | Combat, items and AI | Selected original NPCs have independent damage reactions and defender reads. The equipped dagger applies damage at its original strike frame. Focused replays cover armor, Electrical Shield, exhaustion, death, corpse drops, loot and decay. Utility AI and behavior trees drive owned and reviewed NPC and follower behaviors. | Qualify responsive combat on the chosen route and expand weapons, spells, turn-based combat, opponent behavior and data coverage in later slices. [NPC bodies](ORIGINAL_NPC_BODIES.md), [player combat](ORIGINAL_PLAYER_COMBAT.md) and [AI](AI.md). |
-| Story, party and progression | Selected original dialogue, journal and quest effects, Sogg recruitment and follower behavior, purchases and travel have evidence. Character creation and more progression branches run in owned workshops. | Join a preset, quest or follower consequence, encounter and travel in one original-data desktop session. Original character creation and broad dialogue, follower and progression coverage are separate work. [Dialogue and quests](DIALOGUE_QUESTS.md), [follower loyalty](ORIGINAL_FOLLOWER_LOYALTY.md) and [campaign state](ORIGINAL_CAMPAIGN.md). |
+| Story, party and progression | The integrated original-data session verifies the Charisma purchase and Sogg's recruitment and waiting state alongside the encounter and travel. Character creation and more progression branches run in owned workshops. | Repeat the integrated route headlessly and check its consequential behavior against the original game. Original character creation and broad dialogue, follower and progression coverage are separate work. [Dialogue and quests](DIALOGUE_QUESTS.md), [follower loyalty](ORIGINAL_FOLLOWER_LOYALTY.md) and [campaign state](ORIGINAL_CAMPAIGN.md). |
 | Assets, scripts and modding | The clean alpha import assembles and verifies the two regions, route scripts and sector audio from one pinned installation. The documented local corpus has 2,399 SCR files converted to editable TS7 and 709 indexed DLGs. ScriptEngine runs a verified subset of original operations. | Qualify import from the packaged clean-machine setup. Full dialogue expressions, opcode behavior and external authoring are later work. [Alpha source import](ALPHA_SOURCE_IMPORT.md), [data pipeline](formats/DATA_PIPELINE.md) and [scripting](SCRIPTING.md). |
 
 ## Current responsiveness baseline
@@ -1352,6 +1353,45 @@ desktop client must save the result and continue after a full exit and restart.
 Users supply the original game data. The owned inventory workshop provides a
 separate smoke test for the packaged application. [Development roadmap](FEATURE_ROADMAP.md#delivery-milestones-and-gates)
 
+## Alpha TODO
+
+- [x] Verify the integrated desktop route with Sogg's recruitment and waiting
+  state through a temple round trip and a fresh Electron and authority restart.
+- [ ] Repeat the integrated route headlessly and compare recruitment and
+  waiting behavior with the original-game oracle.
+- [ ] Qualify the packaged Linux release candidate with a clean install and
+  import, gameplay, restart and uninstall.
+- [ ] Resume Walk tail-latency work after the current feature pass. Walk p95
+  was 376.4 ms against 50 ms at `7b75490`. Start with ticks that process several
+  drafts and measure the full desktop route and fresh reload with the existing
+  memory caps. Keep the 50 ms release gate open. [MicroProfiler results](ORIGINAL_SECTOR_PERFORMANCE_AUDIT.md#carrying-review-across-multiple-walk-drafts-2026-12-05)
+
+## Alpha route verification history
+
+### Sogg recruitment and waiting across temple reloads (2026-12-05)
+
+The campaign preset assembled 12,504 files from the pinned local stage and
+verified content inputs. In Electron 44.7.0 the player picked up and equipped
+the dagger, completed William's conversation, reduced his health from 55 to 53
+at the dagger strike frame, and stowed the weapon. Sogg refused at Charisma 8.
+The Character panel spent one point to reach Charisma 9. Sogg then joined and
+agreed to wait in town when asked through dialogue.
+
+The save at temple tile `[83, 98]` was loaded in the original session and in a
+fresh Electron and local authority process. Both returns preserved Sogg at
+`[84191, 90239]` in Shrouded Hills, his waiting deadline and leader, the
+Charisma purchase, the dagger slot, and William's damage and dialogue state.
+The fresh load left the checkpoint bytes intact. The replay verified map
+overlays and audio and reported zero application errors. The authority used the
+established 512 MiB old-space, 8 MiB semi-space and 8 GiB data caps.
+[Import and replay instructions](ALPHA_SOURCE_IMPORT.md#run-the-dialogue-dagger-and-temple-route)
+
+Local verification receipt `local-data/test-results/2026-12-05-alpha-party/desktop.json`.
+Movement p95 was 424.7 ms on the party-enabled route. The 50 ms performance
+target remains open.
+
+### Original temple import and replay
+
 Milestone 1 has a clean import command that runs the raw-source stage, region
 converter, scripting build and world assembler. The result records the
 fingerprinted source, region and world identities and includes the development
@@ -1841,7 +1881,7 @@ privilege review are release work. [Electron host](../ember-electron/main.cts) a
 | Milestone | Exit criteria |
 | --- | --- |
 | **1. Freeze the route and its inputs** | Name the supported original game build and patch, map start, preset and required files. Run a documented import and validation from a clean install with no existing converted files. Preserve a manifest of input and output identities and diagnose missing or unsupported input clearly. Keep the Bates rendering smoke as a regression. |
-| **2. Make the route responsive** | Profile the authority during movement and melee, then optimize the confirmed hot paths while preserving collision, transaction and strike outcomes. On a declared Linux reference machine, record command acknowledgement, active tick duration and renderer frame times in three desktop runs. Start with p95 input acknowledgement at or below 150 ms and p95 authority tick work within the configured interval. Measure rendered cadence separately. |
+| **2. Make the route responsive (paused)** | Profile the authority during movement and melee, then optimize the confirmed hot paths while preserving collision, transaction and strike outcomes. On a declared Linux reference machine, record command acknowledgement, active tick duration and renderer frame times in three desktop runs. Start with p95 input acknowledgement at or below 150 ms and p95 authority tick work within the configured interval. Measure rendered cadence separately. |
 | **3. Pass the integrated campaign run** | Play the agreed route from the normal UI without debug actions. Check visuals and audio, dialogue consequence, item and equipment state, encounter results, travel and an exact fresh-process reload. Repeat the route with a headless regression and compare the consequential behavior against the original-game oracle. |
 | **4. Qualify one release candidate** | Freeze a commit and import manifest. Review the Electron renderer privilege boundary and move required privileged work into a narrow preload and main-process interface. Pass the build, focused automated checks and native Desktop run on the same candidate. Install on a clean Linux machine, import local game data, play, exit, restart and uninstall. Ship the supported-scenario notes, package checksums and known limitations with the candidate. |
 

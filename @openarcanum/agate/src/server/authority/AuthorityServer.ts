@@ -9811,14 +9811,22 @@ export class AuthorityServer {
       if(this.actorAnimationAssets.length){
         const words=readOriginalActorAnimationCheckpointWords(document.originalActorAnimation),active=readOriginalActorAnimationCheckpointActiveSubjects(document.originalActorAnimation)
         if(words.length!==this.actorAnimationAssets.length)throw new Error('Saved actor pose roster differs')
-        for(const asset of this.actorAnimationAssets){const word=words.find(row=>row.actorId===asset.actor.sourcePath)
-          const poseMap=pcMapRestore&&asset.kind==='source-defender'?this.#pcCombatFactory!.map:candidateMap
-          if(!word||word.contentIdentity!==asset.content.identity||asset.actor.map!==poseMap)throw new Error('Saved actor pose lost its declared Source content')
+        for(const asset of this.actorAnimationAssets){const actorId=asset.actor.sourcePath,word=words.find(row=>row.actorId===actorId)
+          const poseMap=asset.kind==='follower'?candidateNpcMaps.get(actorId):pcMapRestore&&asset.kind==='source-defender'?this.#pcCombatFactory!.map:candidateMap
+          if(!word||word.contentIdentity!==asset.content.identity||!poseMap||asset.actor.map!==poseMap)throw new Error('Saved actor pose lost its declared Source content')
           if(word.hitStartedAtMs!==undefined&&(asset.kind!=='source-defender'||!this.#sourceNpcBodyDamageIds.has(asset.actor.sourcePath)))
             throw new Error('Saved independent NPC hit has no admitted impact')
           if(asset.kind==='follower'){
-            const candidate=worldAi.byMap.get(candidateMap.id!),pose=candidate?.originalPoses?.get(asset.actor.sourcePath),offset=candidate?.screenOffsets?.get(asset.actor.sourcePath)
-            if(!pose||!offset||active.has(asset.actor.sourcePath)&&(pose.mainGoal||pose.currentAid!==word.currentAid))throw Error('Saved follower turn conflicts with its authoritative AI pose')
+            const candidate=worldAi.byMap.get(poseMap.id!),pose=candidate?.originalPoses?.get(actorId),offset=candidate?.screenOffsets?.get(actorId),turning=active.has(actorId)
+            if(bySource.get(actorId)!==asset.actor||!pose||!offset||turning&&(pose.mainGoal||pose.currentAid!==word.currentAid))throw Error('Saved follower turn conflicts with its authoritative AI pose')
+            if(poseMap!==candidateMap){
+              // The PC can leave a dormant follower behind. Its retained AI
+              // partition owns the pose, while the original turn owner stays
+              // with the same allocation on its source map.
+              const member=candidateParty?.members.find(row=>row.id===actorId)
+              if(!pcMapRestore||turning||pose.mainGoal||member?.state!=='waiting'&&member?.state!=='unaffiliated')
+                throw new Error('Saved follower across maps requires a dormant actor on its retained map')
+            }
             continue // The validated AI candidate owns this pose, not the queue's idle-word cache.
           }
           // This owner changes words and offsets only. An unmanaged stationary

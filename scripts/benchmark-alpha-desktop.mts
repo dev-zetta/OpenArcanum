@@ -37,10 +37,12 @@ assert.ok(!existsSync(output) && (!values.profile || !existsSync(profileOutput))
 await mkdir(path.dirname(output), {recursive: true})
 const work = await mkdtemp(path.join(tmpdir(), 'alpha-desktop-benchmark-'))
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
-type CheckpointReading = {map: string; location: number[]; sound: number[]; checkpoint: {savedAt: string}}
+type FollowerPlacement = {mapId: string; location: number[]}
+type CheckpointReading = {map: string; location: number[]; sound: number[]; checkpoint: {savedAt: string}; party?: {placement: FollowerPlacement | null}}
 type Vitals = {life: string; health: number; maxHealth: number; fatigue: number; maxFatigue: number}
 type RestartPhase = {electronPid: number; authorityPid: number; saved?: CheckpointReading; resumed?: CheckpointReading; returnedVitals?: Vitals;
-  returnedEquipment?: {weapon: string; owned: boolean; ground: boolean; drawn: boolean}}
+  returnedEquipment?: {weapon: string; owned: boolean; ground: boolean; drawn: boolean};
+  returnedParty?: {charisma: number; points: number; placement: FollowerPlacement}}
 type CheckpointResources = {action: string; clockMs: number; actor: {id: string}; campaign?: ReturnType<typeof readAlphaCampaignCheckpoint>}
 type Samples = {
   worldSha256: string; errors: string[]; electron: string
@@ -50,7 +52,8 @@ type Samples = {
     checkpointResources: CheckpointResources[];
     overlap: number; seededAttacks: number; runtime: {argv: string[]; tickIntervalMs: number; dataSoftBytes: number; dataHardBytes: number}}
   origin: {location: number[]}; melee: {target?: string; after?: Vitals}; routes: unknown[]; restart?: RestartPhase
-  campaign?: {item: string; nodes: string[]; closed: boolean}
+  campaign?: {item: string; nodes: string[]; closed: boolean;
+    party?: {id: string; initialCharisma: number; purchasedCharisma: number; points: number; joined: {id: string; ownerId: string; order: string}}}
   microprofiler?: {name: string; html: string; trace: string; events: number; collectionP95Ms?: number; collectionSamples: number; exportLongTasks: number}[]
   renderer: {frames: number[]; firstFrame: number; lastFrame: number; uses: {targetId: string; ackMs: number; path: number[][]}[];
     attackPoses: {weapon: number; frame: number}[]; attackAcknowledgements: number[]}
@@ -89,7 +92,8 @@ try {
   const data = path.resolve(values.data)
   const manifest = await readFile(path.join(data, 'alpha-world-manifest.json'))
   const worldHash = hash(manifest)
-  const world = JSON.parse(manifest.toString()) as {melee?: {opponent: string; spawn: number[]; dagger?: string}}
+  const world = JSON.parse(manifest.toString()) as {melee?: {opponent: string; spawn: number[]; dagger?: string; sogg?: string}}
+  const sogg = values.campaign ? world.melee?.sogg : undefined
   assert.equal(!!world.melee, !!values.melee, 'Choose the world/ or melee-world/ directory for the requested scenario')
   assert.equal(!!world.melee?.dagger, !!values.campaign, 'Choose the dagger-enabled import for --campaign')
   const bundle = {absWorkingDir: root, bundle: true, format: 'cjs' as const, platform: 'node' as const, target: 'node24',
@@ -134,7 +138,9 @@ try {
   delete env.ALPHA_BENCH_MELEE_SEED
   delete env.ALPHA_BENCH_TRAVEL_RESTART
   delete env.ALPHA_BENCH_DAGGER
+  delete env.ALPHA_BENCH_SOGG
   if (world.melee?.dagger) env.ALPHA_BENCH_DAGGER = world.melee.dagger
+  if (sogg) env.ALPHA_BENCH_SOGG = sogg
   if (meleeSeed !== undefined) env.ALPHA_BENCH_MELEE_SEED = meleeSeed
   Object.assign(env, {
     OPENARCANUM_DATA_PATH: data, OPENARCANUM_ALPHA_SAVE_DIR: path.join(work, 'saves'),
@@ -185,7 +191,7 @@ try {
       const savedDocument = JSON.parse(savedBytes.toString()) as Parameters<typeof readAlphaCampaignCheckpoint>[0] &
         {resources: {clockMs: number; actors: {id: string}[]}}
       const {resources} = savedDocument
-      const campaignState = values.campaign ? readAlphaCampaignCheckpoint(savedDocument, world.melee!.opponent) : undefined
+      const campaignState = values.campaign ? readAlphaCampaignCheckpoint(savedDocument, world.melee!.opponent, sogg) : undefined
       if (campaignState) {
         assert.equal(campaignState.completedDialogue, 1)
         assert.ok(campaignState.dialogueAttachment && (campaignState.dialogueAttachment.flags & 4) !== 0)
@@ -199,11 +205,25 @@ try {
         assert.deepEqual(samples.campaign?.nodes, ['1', '13', '17', '38'])
         assert.equal(samples.campaign?.closed, true)
         assert.ok(samples.renderer.attackPoses.some(pose => pose.weapon === 2 && pose.frame === 3), 'The dagger strike frame was not presented')
+        if (sogg) {
+          assert.deepEqual(samples.campaign?.party, {id: sogg, initialCharisma: 8, purchasedCharisma: 9, points: 4,
+            joined: {id: sogg, ownerId: '0', order: 'follow'}})
+          const party = campaignState.party
+          assert.ok(party?.member && party.flags !== undefined)
+          assert.deepEqual([party.member.id, party.member.leaderId, party.member.state, party.listed, party.flags & 8],
+            [sogg, '0', 'waiting', false, 8])
+          assert.deepEqual([party.charisma, party.points, party.charismaPurchases], [9, 4, 1])
+          assert.ok(initial.saved.party?.placement && initial.returnedParty?.placement)
+          assert.equal(initial.saved.party.placement.mapId, 'Arcanum1-024-fixed')
+          assert.deepEqual(initial.returnedParty.placement, initial.saved.party.placement, 'Sogg must stay on the same waiting tile')
+          assert.deepEqual(loaded.returnedParty, initial.returnedParty, 'Fresh return must preserve Sogg’s town placement and the purchased Charisma')
+        }
       }
       opponentAtCheckpoint = {clockMs: resources.clockMs, actor: resources.actors.find(row => row.id === world.melee?.opponent),
         ...(campaignState ? {campaign: campaignState} : {})}
       assert.ok(opponentAtCheckpoint.actor, 'Checkpoint omitted the town encounter')
-      assert.deepEqual(samples.authority.checkpointResources, [{action: 'save', ...opponentAtCheckpoint}])
+      assert.deepEqual(samples.authority.checkpointResources, [{action: 'save', ...opponentAtCheckpoint},
+        ...(sogg ? [{action: 'load', ...opponentAtCheckpoint}] : [])])
       assert.deepEqual(next.authority.checkpointResources, [{action: 'load', ...opponentAtCheckpoint}])
       const hit = samples.melee.after
       assert.ok(hit)
@@ -244,7 +264,8 @@ try {
   }
   assert.ok(renderer.frames.length > 10 && renderer.lastFrame > 2, 'Renderer did not present the route')
   assert.ok(authority.runtime.argv.includes('--max-old-space-size=512') && authority.runtime.argv.includes('--max-semi-space-size=8'))
-  assert.equal(authority.runtime.tickIntervalMs, 50)
+  // The existing original follower runtime uses a 25 ms cadence.
+  assert.equal(authority.runtime.tickIntervalMs, sogg ? 25 : 50)
   assert.equal(authority.runtime.dataSoftBytes, 8589934592)
   assert.equal(authority.runtime.dataHardBytes, 8589934592)
   if (meleeSeed !== undefined) assert.equal(authority.seededAttacks, renderer.attackAcknowledgements.length, 'Some benchmark swings missed the RNG fence')
