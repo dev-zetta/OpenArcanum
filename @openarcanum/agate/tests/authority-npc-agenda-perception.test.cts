@@ -41,7 +41,6 @@ before(async () => {
     "export * from './server/authority/AuthorityInitialSpatialOrder'",
     "export {default as GameMap} from './shared/map/GameMap'",
     "export {originalSpellRotationBetween} from './server/authority/OriginalSpellGeometry'",
-    "export {defineScript,flow} from './shared/scripting/ScriptApi'",
     "export {default as AdmissionWorld} from './server/authority/AuthorityOriginalSpellAdmissionWorld'",
     "export {default as Doors} from './server/authority/DoorInteractions'",
     "export {default as ObjectLights} from './server/authority/AuthorityObjectLights'",
@@ -130,79 +129,9 @@ export type {}
 // EditorSpatialOrder and SourceGroundOrder. No new world/clear-ray provider.
 const sourceAttackRay=(f:any,draft:any,changes:object={})=>api.traceAuthorityOriginalSourceAttackRay(f.admission,{parent:f.npc,target:f.player,
  targetLocation:{low:f.player.base.location.y,high:f.player.base.location.x},ground:f.order,...changes},draft)
-const pendingNativeRayFixture = {todo: 'Construct the authenticated AttackNative planning image through the Native attack owner'}
 
 test('ordered Source attack ray rejects raw perception fixture input without changing the world',async t=>{
  const f=await fixture(t),before=unchanged(f),ground=JSON.stringify(f.order.snapshot())
  assert.throws(()=>f.prepare((draft:any)=>sourceAttackRay(f,draft)),/exact own-data declaration required/)
  assert.deepEqual(unchanged(f),before);assert.equal(JSON.stringify(f.order.snapshot()),ground);clean(f)
-})
-
-test('genuine ordered Source attack ray joins actual Ground and PC target without committing resources or RNG',pendingNativeRayFixture,async t=>{
- const f=await fixture(t),before=unchanged(f),ground=JSON.stringify(f.order.snapshot()),epoch=f.order.queryRevision()
- assert.equal(f.map instanceof api.GameMap,true);assert.equal(f.order instanceof api.Ground,true);assert.ok(f.editor)
- let value:any,retained:any
- commit(f.prepare((draft:any)=>{retained=draft;value=sourceAttackRay(f,draft)}))
- assert.deepEqual(value,{cost:0,blocker:null,blockerType:null});assert.deepEqual(unchanged(f),before)
- assert.equal(JSON.stringify(f.order.snapshot()),ground);assert.equal(f.order.queryRevision(),epoch);clean(f)
- assert.throws(()=>sourceAttackRay(f,retained),/draft|transaction/i)
-})
-
-test('genuine ordered Source attack ray returns real closed Portal and ignores Ground shadows while refusing forged roles',pendingNativeRayFixture,async t=>{
- const f=await fixture(t,{routeObjects:true,routePortalAtNpc:true,routePortalRotation:2}),portal=f.sourceEntities.find((actor:any)=>actor.base.type==='Portal')
- assert.ok(portal);assert.equal(portal.portalOpen,false);const expected=f.references.handleFor(portal);assert.ok(expected)
- const prior=Object.getOwnPropertyDescriptor(f.order,'queryLoadedRows');let shadow=0,value:any
- try{
-  Object.defineProperty(f.order,'queryLoadedRows',{configurable:true,writable:true,value(){shadow++;return []}})
-  commit(f.prepare((draft:any)=>{value=sourceAttackRay(f,draft)}))
- }finally{if(prior)Object.defineProperty(f.order,'queryLoadedRows',prior);else Reflect.deleteProperty(f.order,'queryLoadedRows')}
- assert.equal(shadow,0,'defining Ground query is captured');assert.equal(value.cost,0);assert.equal(value.blockerType,1);assert.deepEqual(value.blocker,expected);clean(f)
- let touches=0;const proxy=new Proxy(f.order,{get(){touches++;throw Error('forged Ground get')},getPrototypeOf(){touches++;throw Error('forged Ground prototype')}})
- for(const ground of [{},Object.create(Object.getPrototypeOf(f.order)),proxy])assert.throws(()=>f.prepare((draft:any)=>sourceAttackRay(f,draft,{ground})))
- assert.equal(touches,0)
- assert.throws(()=>f.prepare((draft:any)=>sourceAttackRay(f,draft,{targetLocation:{low:f.player.base.location.y+1,high:f.player.base.location.x}})),/captured native target LOCATION/)
- assert.throws(()=>f.prepare((draft:any)=>sourceAttackRay(f,draft,{target:f.npc,targetLocation:{low:f.npc.base.location.y,high:f.npc.base.location.x}})),/selected PC target/)
- commit(f.prepare((draft:any)=>{const retry=sourceAttackRay(f,draft);assert.equal(retry.blockerType,1);assert.deepEqual(retry.blocker,expected)}));clean(f)
-})
-
-test('genuine ordered Source attack ray rejects changed Ground epoch and late participant faults before an honest retry',pendingNativeRayFixture,async t=>{
- const f=await fixture(t),before=unchanged(f),ground=JSON.stringify(f.order.snapshot()),epoch=f.order.queryRevision(),handle=f.references.handleFor(f.npc)
- assert.ok(handle);const row=f.order.read(handle);let planned:number|undefined
- const pending=f.prepare((draft:any)=>{planned=draft.random(1,100);assert.equal(sourceAttackRay(f,draft).cost,0)})
- // A real same-facts Ground journal changes the genuine query prefix without
- // changing any actor, Source field or physical pose. It is not a fake epoch.
- const token={},facts=row.facts;f.order.stage(token,{kind:'facts',handle,facts});const changed=f.order.prepare(token);let applied=false
- try{
-  changed.preflightApply();changed.apply();applied=true;assert.notEqual(f.order.queryRevision(),epoch)
-  assert.throws(()=>pending.commit(),/ground|prefix/i)
- }finally{if(applied){changed.preflightRollback();changed.rollback()}changed.discard()}
- assert.deepEqual(unchanged(f),before);assert.equal(JSON.stringify(f.order.snapshot()),ground);clean(f)
- const marker=Error('ordered Source attack ray actual late participant fault'),fault=f.prepare((draft:any)=>{
-  assert.equal(draft.random(1,100),planned,'rejected read does not consume earlier candidate RNG');assert.equal(sourceAttackRay(f,draft).cost,0)
-  draft.enlist({apply(){throw marker},rollback(){}})
- })
- assert.throws(()=>fault.commit(),(error:unknown)=>includesFault(error,marker));assert.deepEqual(unchanged(f),before);assert.equal(JSON.stringify(f.order.snapshot()),ground);clean(f)
- commit(f.prepare((draft:any)=>{assert.deepEqual(sourceAttackRay(f,draft),{cost:0,blocker:null,blockerType:null})}))
- assert.deepEqual(unchanged(f),before);clean(f)
-})
-
-
-test('genuine ordered Source attack ray retains native Off NPC cover enabled by committed Script Off false',pendingNativeRayFixture,async t=>{
- const f=await fixture(t),subject=f.npc,ray=(draft:any)=>sourceAttackRay(f,draft,{parent:f.sogg})
- assert.deepEqual([f.sogg.base.location.x,subject.base.location.x,f.player.base.location.x],[84172,84164,84163]);assert.equal(subject.base.location.y,f.sogg.base.location.y);assert.equal(subject.base.location.y,f.player.base.location.y)
- const resolver=f.engine.resolver,original=resolver.resolve,entry=(off:boolean)=>api.defineScript({id:'owned:source-attack-ray-off-'+off,name:'Owned ordered ray Off',realm:'server',entryPoints:{0(ctx:any){ctx.game.toggleOff(ctx.attachee,off);return api.flow.runDefault()}}}),on=entry(false),off=entry(true),toggle=(definition:any)=>commit(f.prepare((draft:any)=>draft.invoke({scriptId:definition.id,attacheeId:subject.sourcePath,triggererId:'0',playerId:'0'})))
- resolver.resolve=(id:string)=>id===on.id?on:id===off.id?off:original.call(resolver,id)
- try{
-  commit(f.prepare((draft:any)=>assert.deepEqual(ray(draft),{cost:20,blocker:null,blockerType:null})))
-  toggle(off);assert.equal(subject.scriptOff,true);assert.equal(subject.base.flags.has('Off'),false)
-  commit(f.prepare((draft:any)=>assert.deepEqual(ray(draft),{cost:0,blocker:null,blockerType:null})))
-  subject.base.flags.add('Off');toggle(on)
-  assert.equal(subject.base.flags.has('Off'),true);assert.equal(subject.scriptOff,false,'actual committed NPC script state overrides the native Off flag')
-  const before=unchanged(f)
-  commit(f.prepare((draft:any)=>assert.deepEqual(ray(draft),{cost:20,blocker:null,blockerType:null})))
-  assert.deepEqual(unchanged(f),before);clean(f)
-  assert.throws(()=>f.prepare((draft:any)=>{draft.random(1,100);draft.invoke({scriptId:off.id,attacheeId:subject.sourcePath,triggererId:'0',playerId:'0'});ray(draft)}),/uninstalled|staged Off/i)
-  assert.equal(subject.scriptOff,false);assert.deepEqual(unchanged(f),before)
-  commit(f.prepare((draft:any)=>assert.deepEqual(ray(draft),{cost:20,blocker:null,blockerType:null})));clean(f)
- }finally{resolver.resolve=original;subject.base.flags.remove('Off')}
 })

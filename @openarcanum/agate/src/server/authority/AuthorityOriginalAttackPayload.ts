@@ -750,12 +750,17 @@ export default class AuthorityOriginalAttackPayload {
     check(live(r.owner)===this,'foreign payload planning Work release');apply(weakDelete,planningWorks,[cap])
     const world=live(r.world);if(world)releaseAuthorityOriginalAttackWorldWork(world,r.worldWork)
   }
-  assertPlanningWorkUninstalled(cap:AuthorityOriginalAttackPayloadPlanningWork,native:AuthorityOriginalAttackNative,world:AuthorityOriginalSpellWorld,draft:ScriptTransactionDraft):void {
-    apply(payloadPlanningAssert,this,[cap,native,world,draft,false])
-    const row=apply(weakGet,planningWorks,[cap]) as PlanningWork,w=live(row.work)
-    check(w&&this.#pending===w&&w.phase==='sealed'&&this.#state===w.before,'actual uninstalled Payload prefix required')
+  planningWorkRollbackPhase(cap:AuthorityOriginalAttackPayloadPlanningWork,native:AuthorityOriginalAttackNative,world:AuthorityOriginalSpellWorld,draft:ScriptTransactionDraft):'uninstalled'|'rewound' {
+    const row=cap&&typeof cap==='object'&&!isProxy(cap)?apply(weakGet,planningWorks,[cap]) as PlanningWork|undefined:undefined,w=row&&live(row.work)
+    check(row&&w&&live(row.owner)===this&&live(row.native)===native&&live(row.world)===world&&live(row.draft)===draft,'actual retained Payload planning work required')
+    const phase=w.phase
+    check(phase==='sealed'||phase==='undone'||phase==='discarded','Payload planning Work has no reversible phase')
+    apply(payloadPlanningAssert,this,[cap,native,world,draft,phase!=='sealed'])
+    if(phase!=='sealed')return 'rewound'
+    check(this.#pending===w&&w.phase==='sealed'&&this.#state===w.before,'actual uninstalled Payload prefix required')
     const routes=require('./AuthorityOriginalSpellWorld') as typeof import('./AuthorityOriginalSpellWorld')
     routes.assertAuthorityOriginalAttackWorldWorkUninstalled(world,row.worldWork,this,w.scheduler,draft)
+    return 'uninstalled'
   }
   assertMutationCallback(b:Scope):void {
     this.#assertInvocation(b)
@@ -1022,8 +1027,11 @@ export function queryAuthorityOriginalPayloadPortalPermission(owner:AuthorityOri
 const payloadUseObjectRequest=AuthorityOriginalAttackPayload.prototype.requestUseObject
 export function requestAuthorityOriginalUseObjectPayload(owner:AuthorityOriginalAttackPayload,target:AuthorityEntity,draft:ScriptTransactionDraft):0|1 {return apply(payloadUseObjectRequest,owner,[target,draft]) as 0|1}
 
-const payloadPlanningUninstalled=AuthorityOriginalAttackPayload.prototype.assertPlanningWorkUninstalled
-export function assertAuthorityOriginalAttackPayloadPlanningUninstalled(cap:AuthorityOriginalAttackPayloadPlanningWork,native:AuthorityOriginalAttackNative,world:AuthorityOriginalSpellWorld,draft:ScriptTransactionDraft):void {
+const payloadPlanningRollbackPhase=AuthorityOriginalAttackPayload.prototype.planningWorkRollbackPhase
+export function readAuthorityOriginalAttackPayloadPlanningRollbackPhase(cap:AuthorityOriginalAttackPayloadPlanningWork,native:AuthorityOriginalAttackNative,world:AuthorityOriginalSpellWorld,draft:ScriptTransactionDraft):ReturnType<AuthorityOriginalAttackPayload['planningWorkRollbackPhase']> {
  const row=cap&&typeof cap==='object'&&!isProxy(cap)?apply(weakGet,planningWorks,[cap]) as PlanningWork|undefined:undefined,owner=row&&live(row.owner)
- check(owner,'actual retained Payload planning work required');apply(payloadPlanningUninstalled,owner,[cap,native,world,draft])
+ check(owner,'actual retained Payload planning work required');return apply(payloadPlanningRollbackPhase,owner,[cap,native,world,draft])
+}
+export function assertAuthorityOriginalAttackPayloadPlanningUninstalled(cap:AuthorityOriginalAttackPayloadPlanningWork,native:AuthorityOriginalAttackNative,world:AuthorityOriginalSpellWorld,draft:ScriptTransactionDraft):void {
+ check(readAuthorityOriginalAttackPayloadPlanningRollbackPhase(cap,native,world,draft)==='uninstalled','actual uninstalled Payload prefix required')
 }

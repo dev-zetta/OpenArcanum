@@ -3858,17 +3858,18 @@ A separate case preserves that placement and verifies collision refusal without
 advancing the accepted pose, native frame, or source offset. Engine collision
 rules are unchanged.
 
-The expanded direct-consumer run also observes four pre-existing failures in
-`authority-npc-agenda-perception.test.cts`: its positive ordered-attack-ray
-fixtures omit the authenticated planning image required by the current API.
-Both the fixture and `AuthorityEditorSpellAdmissionWorld.ts` match the previous
-accepted production input hashes. All four failures are retained explicitly in
-`local-tmp/scratch/damagefx-root-2026-11-03/legacy1279.json`; they do not count as
-passed or skipped checks. Migrating those positive fixtures requires the actual
-Native planning lifecycle. The current image requirement remains in force.
-The default test run reports the four preserved cases as TODOs. A separate
-regression checks that the unauthenticated fixture is refused without changing
-Ground or the world state.
+`authority-native-attack-ray.test.cts` runs the four ordered attack-ray cases
+through the Native scheduler in a redistributable authored world. The server
+mints the planning image in the actual attack callback. The cases verify the
+controlled PC target, a closed Portal, stale Ground rejection, late faults and
+the committed Script Off override. The perception suite retains its separate
+check that unauthenticated input leaves Ground and world state intact.
+
+A read-only ray can hold Payload and scheduler receipts without staging an
+actor write. Rollback checks these receipts to identify whether the World
+candidate was still sealed or had already been undone. The regression injects
+faults before and after World installation and verifies that the same ray can
+run again with the original RNG, resources, poses and scheduler state.
 
 The owned HP-capability publication fixture now runs the real Server
 constructor and genuine empty-AI/terrain services. It observes actual audience

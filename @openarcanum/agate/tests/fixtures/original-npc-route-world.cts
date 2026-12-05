@@ -3,11 +3,26 @@
 // so existing shared fixture defaults remain byte-for-byte unchanged. All source alterations are encoded into
 // authored native PRO/MOB bytes BEFORE projection/admission. The NPC MOB owns
 // UniqueNpc CURRENT_AID D0302000; its canonical PRO remains Critter2A002000.
-// No runtime source/AID relabel, owned Combat/AI or restore/Server grant.
+// The Native ray fixture reuses the authored bytes through AuthorityServer.
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const {EventEmitter} = require('node:events') as typeof import('node:events')
 const {buildArtAtlases} = require('../../../asset-converter/dist/src/art/ArtAtlas.cjs') as typeof import('../../../asset-converter/lib/src/art/ArtAtlas.cjs')
 const {createSpellEyeCandyFixture} = require('./original-spell-eye-candy.cts') as import('./original-spell-eye-candy.cts').SpellEyeCandyFixtures
+type FileRef = {path:string;sha256:string}
+type NativeRayModule = {
+  cover?: boolean
+  addRules(files:Map<string,Buffer>, mapId:string, terrain:FileRef):Promise<{
+    merchantRows:readonly {sourceId:string;source:Buffer;mobile:any;prototype:any;raw:unknown;ownerId?:string}[]
+    merchantPrototypes:readonly {source:Buffer;prototype:any;raw:unknown;runtimePath:string}[]
+    merchantEffects:ReadonlyMap<number,string>
+    merchantAiPacket:readonly number[]
+    installStartup(socialModule:FileRef):{
+      prototypes:readonly {source:FileRef&{sourceEntry:string};converted:FileRef}[]
+      owners:readonly {mapId:string;sourcePath:string;kind:'template';source:{kind:'prototype';prototypeId:number};converted:FileRef}[]
+    }
+  }>
+  start(files:Map<string,Buffer>, info:{mapId:string;attackerId:string;targetId:string;pcPrototypeSha256:string}):Promise<any>
+}
 export interface OriginalNpcRouteWorldOptions {
   /** Seal the actual Manager registry before the first Source/Reference capture. */
   ownedRegistry?: boolean
@@ -57,6 +72,7 @@ export interface OriginalNpcRouteWorldOptions {
   sourceBlitScale?: number
   /** Independent test-owned encounter ledger; never source-game Combat/XP proof. */
   encounters?: {readonly rewards:Readonly<Record<string,number>>;readonly completed:()=>readonly string[]}
+  nativeRayModule?: NativeRayModule
 }
 async function createOriginalNpcRouteWorld(t: import('node:test').TestContext, api: any, options: OriginalNpcRouteWorldOptions = {}) {
   const MAP = 'Arcanum1-024-fixed'
@@ -64,6 +80,8 @@ async function createOriginalNpcRouteWorld(t: import('node:test').TestContext, a
   const NPC = 'AB557CA0-158F-11D4-8F1D-00E02920220C', NPC_PATH = `${MAP}/Sector/1315/1409/Npc/${NPC}.json`
   const ARMOR='11111111-2222-4333-8444-555555555551',KEY='11111111-2222-4333-8444-555555555552',ARMOR2='11111111-2222-4333-8444-555555555553'
   const LUKAN='326EEB5C-FFE5-11D3-8F1D-00E02920220C',LUKAN_PATH=`${MAP}/Sector/1315/1409/Npc/${LUKAN}.json`
+  const ATTACKER='11111111-2222-4333-8444-555555555555',ATTACKER_PATH=`${MAP}/Sector/1315/1409/Npc/${ATTACKER}.json`
+  const nativeRay=options.nativeRayModule
   const attributes = () => Object.fromEntries(['strength','dexterity','constitution','beauty','intelligence','perception','willpower','charisma'].map(id => [id, 8]))
   function id(kind: 'prototype'|'blocked'|'guid', value: number | string) {
     const bytes = Buffer.alloc(24); bytes.writeInt16LE(kind === 'prototype' ? 1 : kind === 'blocked' ? -1 : 2)
@@ -94,7 +112,11 @@ async function createOriginalNpcRouteWorld(t: import('node:test').TestContext, a
     const common = {FLAGS: 16432, BLIT_SCALE: sourceBlitScale, CURRENT_AID: 0x28002000, AID: 0x28002000, LIGHT_AID: -1, OVERLAY_FORE: integers(Array(7).fill(0xffffffff)), OVERLAY_BACK: integers(Array(7).fill(0xffffffff)), UNDERLAY: integers(Array(4).fill(0xffffffff)), OVERLAY_LIGHT_AID: integers([0,0xffffffff,0xffffffff,0xffffffff]), OVERLAY_LIGHT_FLAGS: integers([0x24,0,0,0]), OVERLAY_LIGHT_COLOR: integers([0,0,0,0]), CRITTER_BASIC_SKILL_IDX: integers(Array.from({length:12},(_,index)=>index===4?packedBackstab:0)), CRITTER_TECH_SKILL_IDX: integers(Array(4).fill(0))}
     const player = sourceObject(15, 'prototype', {...common, CRITTER_STAT_BASE_IDX: integers(pcStats), CRITTER_EFFECTS_IDX: integers([64]), CRITTER_EFFECT_CAUSE_IDX: integers([0])})
     const prototype = sourceObject(16, 'prototype', {...common, CURRENT_AID: 0x2a002000, AID: 0x2a002000, NPC_AI_DATA: 31, HP_ADJ: 2, CRITTER_STAT_BASE_IDX: integers(npcStats), CRITTER_EFFECTS_IDX: integers([82,68]), CRITTER_EFFECT_CAUSE_IDX: integers([2,0])})
-    const mobile = sourceObject(16, 'mobile', {LOCATION: {kind: 'int64', low: 90219, high: 84164}, CURRENT_AID: 0xd0302000 | 0, HP_DAMAGE: 3,
+    const dialogSlot=Buffer.alloc(12);dialogSlot.writeInt32LE(1644,8)
+    const mobile = sourceObject(16, 'mobile', {LOCATION: {kind: 'int64', low: nativeRay&&!nativeRay.cover?90223:90219, high: 84164}, CURRENT_AID: 0xd0302000 | 0, HP_DAMAGE: 3,
+      ...(nativeRay?{NAME:6400,DESCRIPTION:30272,NPC_SOCIAL_CLASS:7,NPC_REACTION_BASE:50,NPC_WAIT:2,NPC_AI_DATA:0,NPC_FLAGS:0x20002,
+        SCRIPTS_IDX:{kind:'sparse-array',elementSize:12,serializedBitsetId:17,mask:[1<<9],entries:[{slot:9,bytes:dialogSlot.toString('hex'),value:dialogSlot.toString('hex')}]}}:{}),
+      ...(nativeRay?.cover ? {FLAGS: 0x4032} : {}),
       ...(initialNpcUnderlay ? {UNDERLAY: integers([initialNpcUnderlay === 'zero' ? 0 : 23, ...Array(3).fill(0xffffffff)])} : {}),
       ...(initialNpcOverlay ? {OVERLAY_FORE: initialNpcOverlay === 'null' ? null : integers([initialNpcOverlay === 'zero' ? 0 : 23, ...Array(6).fill(0xffffffff)])} : {})})
     const soggStats = [...pcStats]; soggStats[0] = 10; soggStats[1] = 10; soggStats[17] = 2; soggStats[18] = 2100; soggStats[19] = 100; soggStats[21] = 0; soggStats[27] = 7
@@ -124,11 +146,22 @@ async function createOriginalNpcRouteWorld(t: import('node:test').TestContext, a
     const registry = [{sourcePath: '16086.json', mapId: MAP, type: 'Pc', prototype: 16086, role: 'controlled-prototype', originalId: player.serializedId},
       {sourcePath: NPC_PATH, mapId: MAP, type: 'Npc', prototype: 17190, role: 'source', originalId: mobile.serializedId}, {sourcePath: SOGG_PATH, mapId: MAP, type: 'Npc', prototype: 17256, role: 'source', originalId: sogg.serializedId},{sourcePath:LUKAN_PATH,mapId:MAP,type:'Npc',prototype:17106,role:'source',originalId:lukan.serializedId},
       ...[...inventoryMobiles,...routeMobiles].map(record=>({sourcePath:`${MAP}/Sector/1315/1409/${record.type}/${record.serializedId.id}.json`,mapId:MAP,type:record.type,prototype:record.prototype,role:'source',originalId:record.serializedId}))]
-    const output = api.converter.prepareOriginalSocialCatalog({sourceProfile: 'owned-resource-source-v1', registry, actors: [{sourcePath: '16086.json', mapId: MAP, record: player, prototype: player}, {sourcePath: NPC_PATH, mapId: MAP, record: mobile, prototype}, {sourcePath: SOGG_PATH, mapId: MAP, record: sogg, prototype: soggPrototype},{sourcePath:LUKAN_PATH,mapId:MAP,record:lukan,prototype:lukanPrototype}],
-      aiPackets: {sourceEntry: 'owned/ai.mes', bytes: Buffer.from('{2}{0 1000 1000 20 6 15 2001 2001 2 0 0 2001 2001 0 20 1 1}\n{31}{0 1000 1000 20 6 15 2001 2001 2 0 0 2001 2001 0 20 1 1}\n')},
-      effectRules: {sourceEntry: 'owned/effect.mes', bytes: Buffer.from('{64}{}\n{84}{dx +2, in +1, pe +2}\n{71}{st +4, resistdamage +10, be -1, in -4, prowling -2}\n{82}{st +1, in -1}\n{68}{wp +2, haggle +2, badreactionadj +10, cn -2, age +70}\n')}})
+    const socialInput = {sourceProfile: 'owned-resource-source-v1', registry, actors: [{sourcePath: '16086.json', mapId: MAP, record: player, prototype: player}, {sourcePath: NPC_PATH, mapId: MAP, record: mobile, prototype}, {sourcePath: SOGG_PATH, mapId: MAP, record: sogg, prototype: soggPrototype},{sourcePath:LUKAN_PATH,mapId:MAP,record:lukan,prototype:lukanPrototype}],
+      aiPackets: {sourceEntry: 'owned/ai.mes', bytes: Buffer.from('{2}{0 1000 1000 20 6 15 2001 2001 2 0 0 2001 2001 0 20 1 1}\n{31}{0 1000 1000 20 6 15 2001 2001 2 0 0 2001 2001 0 20 1 1}\n'+(nativeRay?`{0}{${Array(17).fill(0).join(' ')}}\n`:''))},
+      effectRules: {sourceEntry: 'owned/effect.mes', bytes: Buffer.from('{64}{}\n{84}{dx +2, in +1, pe +2}\n{71}{st +4, resistdamage +10, be -1, in -4, prowling -2}\n{82}{st +1, in -1}\n{68}{wp +2, haggle +2, badreactionadj +10, cn -2, age +70}\n'+(nativeRay?'{77}{st -2, in +4, cn +2}\n':''))}}
+    const output = api.converter.prepareOriginalSocialCatalog(socialInput)
     const world=registry.map(({originalId,...row}:any)=>row)
-    return {player,prototype,mobile,soggPrototype,sogg,lukanPrototype,lukan,inventoryPrototypes,inventoryMobiles,routePrototypes,routeMobiles,output,world,value:api.social.readOriginalSocialCatalog(output.bytes,output.descriptor,world)}
+    return {player,prototype,mobile,soggPrototype,sogg,lukanPrototype,lukan,inventoryPrototypes,inventoryMobiles,routePrototypes,routeMobiles,output,world,socialInput,
+      makeAttacker(){
+        const aid=0x28501820, proto=sourceObject(16,'prototype',{...common,CURRENT_AID:aid,AID:aid,NPC_FLAGS:66,NPC_AI_DATA:31,DESCRIPTION:401,
+          CRITTER_STAT_BASE_IDX:integers(pcStats),CRITTER_EFFECTS_IDX:integers([77,64]),CRITTER_EFFECT_CAUSE_IDX:integers([2,0])},17092)
+        return {prototype:proto,mobile:sourceObject(16,'mobile',{LOCATION:{kind:'int64',low:90219,high:nativeRay?.cover||routeObjects?84172:84164}},17092,ATTACKER)}
+      },makeStockCensusActors(count:number,firstId:number){
+        return Array.from({length:count},(_,index)=>sourceObject(16,'mobile',{
+          LOCATION:{kind:'int64',low:90204,high:84182+(index%24)},FLAGS:0x4032,
+        },17901,`eeea17e0-0404-4b04-8891-${(firstId+index).toString(16).padStart(12,'0')}`.toUpperCase()))
+      },stockCensusPrototype:()=>sourceObject(16,'prototype',{...common,NPC_AI_DATA:31,DESCRIPTION:0,
+        CRITTER_STAT_BASE_IDX:integers(pcStats)},17901),value:api.social.readOriginalSocialCatalog(output.bytes,output.descriptor,world)}
   }
 
   const hash=(bytes:Uint8Array|string)=>require('node:crypto').createHash('sha256').update(bytes).digest('hex')
@@ -156,17 +189,58 @@ async function createOriginalNpcRouteWorld(t: import('node:test').TestContext, a
     }
     return f
   }
-  async function campaignContent(source:ReturnType<typeof catalog>) {
-    const files=new Map<string,Buffer>(),put=(name:string,value:unknown)=>{const bytes=Buffer.isBuffer(value)?Buffer.from(value):Buffer.from(JSON.stringify(value));files.set(name,bytes);return{path:name,sha256:hash(bytes)}}
+  function write(files:Map<string,Buffer>,name:string,value:unknown):FileRef {
+    const bytes=Buffer.isBuffer(value)?Buffer.from(value):Buffer.from(JSON.stringify(value))
+    files.set(name,bytes)
+    return {path:name,sha256:hash(bytes)}
+  }
+  async function campaignContent(source:Pick<ReturnType<typeof catalog>,'output'|'world'>,files=new Map<string,Buffer>()) {
+    const put=(name:string,value:unknown)=>write(files,name,value)
     const calendarSource=put('source/calendar.mes',Buffer.from('{4}{1885}{5}{15}'))
-    const calendar=await api.loadOriginalCalendar({format:'openarcanum-original-calendar',version:1,profile:'source-arcanum-calendar-v1',sourceEntry:'rules/gameinit.mes',source:calendarSource},{readBytes:async(name:string)=>files.get(name)})
+    const calendarDocument={format:'openarcanum-original-calendar',version:1,profile:'source-arcanum-calendar-v1',sourceEntry:'rules/gameinit.mes',source:calendarSource}
+    put('rules/OriginalCalendar.json',calendarDocument)
+    const calendar=await api.loadOriginalCalendar(calendarDocument,{readBytes:async(name:string)=>files.get(name)})
     files.set('source/catalog.json',Buffer.from(source.output.bytes))
     const socialModule=put('source/social-module.json',{...source.output.descriptor,catalog:'source/catalog.json'}),mes=(entry:string,text:string)=>({sourceEntry:entry,...put('source/'+entry,Buffer.from(text))})
     const words=[1,0,...Array(21).fill(-1)].join(' ')
     const descriptor={format:'openarcanum-original-campaign',version:1,profile:'source-arcanum-neutral-pc-campaign-v1',statePolicy:'world-module-shared-v1',difficulty:1,calendarIdentity:calendar.identity,socialModule,
       sources:{quests:mes('rules/gamequest.mes',`{0001}{${words}}`),questExperience:mes('rules/xp_quest.mes','{1}{0}'),areas:mes('mes/gamearea.mes','{0}{1, 2, 0, 0 /Owned Origin/Owned description.}'),story:mes('mes/storystate.mes','{0}{Owned initial story}'),
         rumors:['m2m','m2f','f2f','f2m','m2m_dumb'].map(name=>mes(`mes/game_rd_npc_${name}.mes`,'{20020}{Owned log entry}'))}}
-    return api.loadOriginalCampaignContent(descriptor,{world:source.world,calendar,difficulty:1,readBytes:async(name:string)=>files.get(name),readJson:async(name:string)=>{const bytes=files.get(name);return bytes&&JSON.parse(bytes.toString('utf8'))}})
+    put('rules/OriginalCampaign.json',descriptor)
+    return {socialModule,content:await api.loadOriginalCampaignContent(descriptor,{world:source.world,calendar,difficulty:1,readBytes:async(name:string)=>files.get(name),readJson:async(name:string)=>{const bytes=files.get(name);return bytes&&JSON.parse(bytes.toString('utf8'))}})}
+  }
+  function writeConversations(files:Map<string,Buffer>,social:any) {
+    const put=(name:string,value:unknown)=>write(files,name,value),profile='owned-native-attack-ray-v1',pc=social.catalog.actors.find((actor:any)=>actor.type==='Pc')
+    const dialogueHash=hash('{1}{Owned greeting}{}{0}{}{}'),nameHash=hash('{30272}{Owned NPC}'),areaHash=hash('Owned area')
+    const programme={scriptId:'arcanum:1644',path:'rules/dialogues/01644.json',sourceProfile:profile,sourceSha256:dialogueHash}
+    const text=put('rules/OriginalDialogueText.json',{format:'openarcanum-original-dialogue-text',version:1,sourceProfile:profile,mes:[]})
+    const names=put('rules/OriginalNames.json',{format:'openarcanum-original-name-catalog',version:1,sourceProfile:profile,
+      sources:[{archive:'owned/input.zip',sourceEntry:'mes/gamedesc.mes',sourceSha256:nameHash,byteLength:18}],
+      rows:[{field:'DESCRIPTION',id:30272,text:'Owned NPC',sourceEntry:'mes/gamedesc.mes',sourceSha256:nameHash}],
+      pcPlayerName:{sourcePath:'16086.json',field:'PC_PLAYER_NAME',value:pc.fields.PC_PLAYER_NAME,source:pc.source,policy:'Use the controlled character name.'},
+      selectionEvidence:{function:'description_get0x4D4210',rule:'Use the selected source description.'}})
+    const areas=put('rules/OriginalAreas.json',{format:'openarcanum-original-areas',version:1,sourceProfile:profile,
+      gamearea:{sourceEntry:'mes/gamearea.mes',sha256:areaHash,entries:[{id:0,location:[84163,90219]}]},
+      maplist:{sourceEntry:'rules/maplist.mes',sha256:areaHash,entries:[{id:5000,areaId:0,startMap:true},{id:5001,areaId:0,startMap:false}]},sectors:[]})
+    put(programme.path,{format:'openarcanum-original-dialogue',version:1,id:1644,sourceEntry:'owned/01644.dlg',sourceProfile:profile,sha256:dialogueHash,
+      records:[{kind:'npc',id:1,iq:0,text:'Owned greeting',femaleText:'',speechIdText:'',target:0,effects:'',source:{offset:0,line:1,column:1}}]})
+    files.set(social.descriptor.catalog,Buffer.from(social.bytes))
+    put('rules/OriginalConversations.json',{format:'openarcanum-original-conversations',version:1,sourceProfile:profile,
+      social:social.descriptor,text:text.path,names:names.path,areas:areas.path,programs:[programme],targets:[{id:NPC_PATH,label:'Owned NPC',scriptId:programme.scriptId}]})
+  }
+  function writeZeroLightArt(files:Map<string,Buffer>) {
+    const put=(name:string,value:unknown)=>write(files,name,value)
+    const frame=132+1024,raw=Buffer.alloc(frame+28+2)
+    raw.writeUInt32LE(1);raw.writeInt32LE(8,4);raw.writeUInt32LE(8,8);raw.writeUInt32LE(1,12);raw.writeInt32LE(1,32)
+    raw.writeUInt32LE(0x005588cc,136)
+    raw.writeUInt32LE(2,frame);raw.writeUInt32LE(1,frame+4);raw.writeUInt32LE(2,frame+8);raw[frame+28]=1
+    const sourceEntry='art/tile/ownbse0a.art',resourcePath='Original/tile/ownbse0a',prefix=`Gfx/2D/${resourcePath}`
+    const built=buildArtAtlases(raw,sourceEntry,resourcePath),sheet=built.sheets[0]!
+    return {lightNames:{...put('source/light.mes',Buffer.from('{0}{Owned}')),sourceEntry:'art/light/light.mes'},records:[],literalZero:{
+      tileNames:{...put('source/light-tilename.mes',Buffer.from('{0}{aaa 3}\n{300}{own 3}')),sourceEntry:'art/tile/tilename.mes'},
+      source:{...put('source/zero-light.art',raw),sourceEntry},resourcePath,meta:put(`${prefix}/Meta.json`,built.meta),
+      stages:[{rotation:0,stage:put(`${prefix}/0/North/Stage.json`,sheet.stage),texture:put(`${prefix}/0/North/Sprite.png`,Buffer.from(sheet.png))}],
+    }}
   }
 
   async function fixture(t: import('node:test').TestContext, options: OriginalNpcRouteWorldOptions = {}) {
@@ -187,21 +261,116 @@ async function createOriginalNpcRouteWorld(t: import('node:test').TestContext, a
       },
       props=Buffer.alloc(24),words=(rows:readonly number[])=>{const bytes=Buffer.alloc(rows.length*4);rows.forEach((v,i)=>bytes.writeUInt32LE(v>>>0,i*4));return bytes}
     if(options.routeObjects){for(const [name,text]of [['art/portal/portal.mes','{0}{owneddoor.ART}\n'],['art/scenery/scenery.mes','{0}{ownedscenery.ART}\n{1}{ownedtrap.ART}\n']] as const){const bytes=Buffer.from(text);mes.set(name,new Map<number,string>(api.formats.parseOriginalMes(bytes)));sceneArtFiles.set('source/route-scene/'+name,bytes)}}
+    if(nativeRay){
+      mes.set('art/item/item_ground.mes',new Map([[0,'owned-ground.ART']]))
+      mes.set('art/item/item_inven.mes',new Map([[0,'owned-inventory.ART']]))
+      mes.set('art/container/container.mes',new Map([[0,'owned-chest.ART']]))
+    }
     missingArt.writeUInt32LE(0x37e1,8)
     props.writeBigInt64LE(90240n,8);props.writeBigInt64LE(84224n,16)
     const tileAid=api.formats.encodeOriginalGroundArtId({type:0,base:0,transition:0,points:15,random:0,outdoor:1,flippableBase:1,flippableTransition:1,palette:0,opaque:0,flip:0}),
       sector={sourceEntry:`owned/maps/${MAP}/${1409n+(1315n<<26n)}.sec`,bytes:(()=>{const script=Buffer.alloc(12);script.writeInt32LE(-1,8);const mask=Buffer.alloc(512);mask.writeUInt32LE(1<<(170&31),(170>>>5)*4);return Buffer.concat([words([0]),words(Array(4096).fill(tileAid)),words([1,0xaa0004]),words([0]),script,Buffer.alloc(24),mask,words([0])])})()},
-      mobiles=[{sourceEntry:`owned/maps/${MAP}/${NPC}.mob`,bytes:api.objects.encodeOriginalObject(source.mobile)},{sourceEntry:`owned/maps/${MAP}/${SOGG}.mob`,bytes:api.objects.encodeOriginalObject(source.sogg)},{sourceEntry:`owned/maps/${MAP}/${LUKAN}.mob`,bytes:api.objects.encodeOriginalObject(source.lukan)},...[...source.inventoryMobiles,...source.routeMobiles].map(record=>({sourceEntry:`owned/maps/${MAP}/${record.serializedId.kind==='guid'?record.serializedId.id:'invalid'}.mob`,bytes:api.objects.encodeOriginalObject(record)}))],
-      output=api.writer.prepareOriginalRegion({sourceProfile:'independently-authored-source-salve',mapName:MAP,
-        registry:api.parseOriginalMapList(`{5000}{${MAP},2,1,Type:START_MAP}`,'owned/rules/MapList.mes'),
-        propertiesSource:{sourceEntry:`owned/maps/${MAP}/map.prp`,bytes:props},sectorSources:[sector],mobileSources:mobiles,expectedMobileEntries:mobiles.map(row=>row.sourceEntry),includeGroundCensus:true,prototypes,
+      encodeMobile=(record:any,mapId=MAP)=>({sourceEntry:`owned/maps/${mapId}/${record.serializedId.id}.mob`,bytes:api.objects.encodeOriginalObject(record)}),
+      mobiles=[source.mobile,...(nativeRay?[]:[source.sogg,source.lukan]),...source.inventoryMobiles,...source.routeMobiles].map(record=>encodeMobile(record))
+    const nativeFiles=new Map<string,Buffer>(),putNative=(name:string,value:unknown)=>write(nativeFiles,name,value)
+    const attacker=nativeRay?source.makeAttacker():null
+    const sectorReference=nativeRay?{sourceEntry:sector.sourceEntry,...putNative('source/ground/route.sec',Buffer.from(sector.bytes))}:null
+    const nativeRules=nativeRay&&sectorReference?await nativeRay.addRules(nativeFiles,MAP,
+      putNative('rules/OriginalItemBirthTerrain.json',{format:'openarcanum-original-item-birth-terrain',version:2,profile:'original-sec-tile-metadata-v1',sectors:[{
+        mapId:MAP,sector:sectorReference,tileNames:{sourceEntry:'art/tile/tilename.mes',...putNative('source/ground/tilename.mes',Buffer.from('{0}{aaa 3}'))},
+      }]})):null
+    const annexMap='Owned attack annex'
+    // Stock refresh authenticates the campaign-sized initial NPC census. These
+    // authored witnesses start Off and sit outside the tested ray locations.
+    const stockNpcCount=nativeRules?.merchantRows.filter(row=>row.mobile.typeId===16).length ?? 0
+    const localCensus=nativeRules?source.makeStockCensusActors(63-2-stockNpcCount,1):[]
+    const annexCensus=nativeRules?source.makeStockCensusActors(9,65):[]
+    const censusPrototype=nativeRules?source.stockCensusPrototype():null
+    if(attacker&&nativeRules){
+      prototypes.delete(17256);prototypes.delete(17106)
+      prototypes.set(17092,attacker.prototype);mobiles.push(encodeMobile(attacker.mobile))
+      for(const row of nativeRules.merchantPrototypes)prototypes.set(row.prototype.prototype,row.prototype)
+      for(const row of nativeRules.merchantRows)mobiles.push(encodeMobile(row.mobile))
+      for(const row of localCensus)mobiles.push(encodeMobile(row))
+      prototypes.set(17901,censusPrototype)
+    }
+    const registryManifest=api.parseOriginalMapList(`{5000}{${MAP},2,1,Type:START_MAP}`+(nativeRay?`\n{5001}{${annexMap},2,2}`:''),'owned/rules/MapList.mes')
+    const region=(mapId:string,sectorSource:typeof sector,mobileSources:typeof mobiles,regionPrototypes:typeof prototypes,reviewedUnlistedItems:unknown[]=[])=>{
+      try{return api.writer.prepareOriginalRegion({sourceProfile:'independently-authored-source-salve',mapName:mapId,registry:registryManifest,
+        propertiesSource:{sourceEntry:`owned/maps/${mapId}/map.prp`,bytes:props},sectorSources:[sectorSource],mobileSources,
+        expectedMobileEntries:mobileSources.map(row=>row.sourceEntry),includeGroundCensus:true,prototypes:regionPrototypes,reviewedUnlistedItems,
         loadedSectorRegion:{x:1315,y:1409,width:1,height:1},startLocation:[84163,90219],
-        tileNames:api.formats.parseOriginalTileNames(options.routeSoundDamping?'{0}{aaa/ip 3}':options.routeDryTerrain?'{0}{aaa 3}':'{0}{aaa/i 3}'),facadeNames:api.formats.parseOriginalFacadeNames('{0}{FixtureFacade}'),resolveArt}),
+        tileNames:api.formats.parseOriginalTileNames(options.routeSoundDamping?'{0}{aaa/ip 3}':options.routeDryTerrain||nativeRay?'{0}{aaa 3}':'{0}{aaa/i 3}'),facadeNames:api.formats.parseOriginalFacadeNames('{0}{FixtureFacade}'),resolveArt})}
+      catch(error){
+        if(!nativeRay)throw error
+        const report=(error as {report?:{failures?:unknown[];selectedOwnershipIssues?:unknown[]}}).report
+        if(!report)throw error
+        throw new Error(`Owned region ${mapId} failed validation: ${JSON.stringify((report.failures??report.selectedOwnershipIssues??[]).slice(0,4))}`,{cause:error})
+      }
+    }
+    const reviewedUnlistedItems=nativeRules?.merchantRows.filter(row=>row.ownerId).map(row=>({
+      itemId:row.mobile.serializedId.id,ownerId:row.ownerId!.split('/').at(-1)!.slice(0,-5),sourceSha256:hash(row.source),
+    }))
+    const output=region(MAP,sector,mobiles,prototypes,reviewedUnlistedItems),
       files=new Map<string,Buffer>([...[...output.files].map(([name,bytes]:any)=>[name,Buffer.from(bytes)] as [string,Buffer]),...sceneArtFiles]),
       put=(name:string,value:unknown)=>{const bytes=value instanceof Uint8Array?Buffer.from(value):Buffer.from(JSON.stringify(value));files.set(name,bytes);return {path:name,sha256:hash(bytes)}},
       pcDoc=api.formats.projectOriginalEntity(source.player,source.player,{mapName:MAP,resolveArt:(raw:number)=>resolveArt(raw).visual,prototype:true}).document
     pcDoc.Critter.progressionSupported=true // explicit neutral-PC ledger policy, no Combat/Skills declaration
-    const pcRef=put('Prototypes/Pc/16086.json',pcDoc),pcInstance={Base:{prototype:16086,location:options.routeSeparatedPc?[84163,90222]:[84163,90219]},Critter:{inventory:[],inventoryIndex:0,inventorySource:0}},controlledRef=put('16086.json',pcInstance)
+    const pcRef=put('Prototypes/Pc/16086.json',pcDoc),pcInstance={Base:{prototype:16086,location:options.routeSeparatedPc?[84163,90222]:[84163,90219]},
+      Critter:{inventory:[],inventoryIndex:0,inventorySource:0,...(nativeRay?{goldId:null}:{})}},controlledRef=put('16086.json',pcInstance)
+    if(nativeRay&&attacker&&nativeRules&&sectorReference){
+      for(const [name,bytes] of nativeFiles)files.set(name,bytes)
+      for(const row of nativeRules.merchantPrototypes)put(row.runtimePath,row.raw)
+      for(const row of nativeRules.merchantRows)put(row.sourceId,row.raw)
+      const censusRows=(records:any[],mapId:string)=>records.map(record=>({mapId,
+        sourcePath:`${mapId}/Sector/1315/1409/Npc/${record.serializedId.id}.json`,record,prototype:censusPrototype}))
+      const sourceRows=[{mapId:MAP,sourcePath:ATTACKER_PATH,record:attacker.mobile,prototype:attacker.prototype},
+        ...nativeRules.merchantRows.map(row=>({mapId:MAP,sourcePath:row.sourceId,record:row.mobile,prototype:row.prototype})),
+        ...censusRows(localCensus,MAP),...censusRows(annexCensus,annexMap)]
+      const registry=source.socialInput.registry.filter(row=>row.sourcePath!==SOGG_PATH&&row.sourcePath!==LUKAN_PATH)
+      registry.push(...sourceRows.map(({sourcePath,mapId,record})=>({sourcePath,mapId,type:record.type,prototype:record.prototype,role:'source',originalId:record.serializedId})))
+      const actors=source.socialInput.actors.slice(0,2).concat(sourceRows.filter(row=>row.record.typeId===16))
+      const social=api.converter.prepareOriginalSocialCatalog({...source.socialInput,registry,actors,
+        aiPackets:{...source.socialInput.aiPackets,bytes:Buffer.concat([source.socialInput.aiPackets.bytes,Buffer.from(`{4}{${nativeRules.merchantAiPacket.join(' ')}}\n`)])},
+        effectRules:{...source.socialInput.effectRules,bytes:Buffer.concat([source.socialInput.effectRules.bytes,
+          Buffer.from([...nativeRules.merchantEffects].map(([id,line])=>`{${id}}{${line}}\n`).join(''))])}})
+      const {socialModule}=await campaignContent({output:social,world:registry.map(({originalId,...row})=>row)},files)
+      const starterLights=nativeRules.installStartup(socialModule)
+      for(const [name,bytes] of nativeFiles)if(!files.has(name))files.set(name,bytes)
+      writeConversations(files,social)
+      const groundPrototypes=[source.prototype,attacker.prototype,censusPrototype,...source.routePrototypes,...nativeRules.merchantPrototypes.map(row=>row.prototype)]
+      const annexSector={sourceEntry:`owned/maps/${annexMap}/${1409n+(1315n<<26n)}.sec`,bytes:sector.bytes}
+      const annexSectorReference={sourceEntry:annexSector.sourceEntry,...put('source/ground/annex.sec',Buffer.from(annexSector.bytes))}
+      const annexMobiles=annexCensus.map(record=>encodeMobile(record,annexMap)),annex=region(annexMap,annexSector,annexMobiles,new Map([[17901,censusPrototype]]))
+      for(const [name,bytes] of annex.files)if(!files.has(name))files.set(name,Buffer.from(bytes))
+      put('rules/ScriptBindings.json',{...output.entities.bindings,objects:{...output.entities.bindings.objects,...annex.entities.bindings.objects}})
+      const groundMap=(mapId:string,census:unknown,sourceDirectory:string,sec:FileRef&{sourceEntry:string},rows:typeof mobiles,protos:any[])=>({mapId,sourceDirectory,
+        census:put(`${mapId}/OriginalGroundCensus.json`,census),sources:[sec,
+          ...rows.map(row=>({sourceEntry:row.sourceEntry,...put(sourceDirectory+'/'+row.sourceEntry.split('/').at(-1),Buffer.from(row.bytes))})),
+          ...protos.map(record=>({sourceEntry:record.sourceEntry,...put(`source/ground/${record.prototype}.pro`,Buffer.from(api.objects.encodeOriginalObject(record)))}))]})
+      put('rules/OriginalGroundSources.json',{format:'openarcanum-original-ground-sources',version:1,maps:[
+        groundMap(MAP,output.groundCensus,'source/editor/mobs',sectorReference,mobiles,groundPrototypes),
+        groundMap(annexMap,annex.groundCensus,'source/annex/mobs',annexSectorReference,annexMobiles,[censusPrototype])]})
+      put('rules/Travel.json',{format:'openarcanum-travel',version:1,entryMapId:MAP,maps:[{id:MAP,mapListId:5000},{id:annexMap,mapListId:5001}],exits:[]})
+      const lighting=(name:string,sourceEntry:string,value:string)=>({sourceEntry,...put(`source/lighting/${name}`,Buffer.from(value))})
+      put('rules/OriginalMapLighting.json',{format:'openarcanum-original-map-lighting',version:1,profile:'native-hourly-map-lighting-v1',
+        registry:lighting('registry.mes','Rules/Lighting Schemes.mes','{0}{<map default>}{1}{Lighting Default}'),
+        schemes:[{id:1,source:lighting('default.mes','Rules/Lighting Default.mes',Array.from({length:24},(_,hour)=>`{${hour}}{${hour===0||hour===23?'255,255,255,74,80,98':''}}`).join('\n'))}],
+        maps:[MAP,annexMap].map((mapId,index)=>({mapId,mapInfo:lighting(`map${index}.txt`,`maps/${mapId}/mapinfo.txt`,'LightScheme:1')}))})
+      const pcSource={sourceEntry:source.player.sourceEntry,...put('source/16086.pro',Buffer.from(api.objects.encodeOriginalObject(source.player)))}
+      put('rules/OriginalObjectLights.json',{format:'openarcanum-original-object-lights',version:1,profile:'native-object-light-fields-v1',
+        sectors:[{mapId:MAP,source:sectorReference},{mapId:annexMap,source:annexSectorReference}],art:writeZeroLightArt(files),
+        prototypes:[{source:pcSource,converted:pcRef},...starterLights.prototypes],
+        owners:[{mapId:MAP,sourcePath:'16086.json',kind:'controlled-prototype',source:{kind:'prototype',prototypeId:16086},converted:controlledRef},...starterLights.owners]})
+      put('rules/Progression.json',{version:2,actorId:'16086.json',profile:'neutral-human',baseline:{experiencePoints:0,level:1,unspentPoints:5,attributes:attributes()}})
+      put('rules/ItemSpellExecution.json',{format:'openarcanum-item-spell-execution',version:1,profile:'selected-editor-source-realtime-salve-v1',actorId:'16086.json',targetId:NPC_PATH})
+      put('rules/OriginalSourceAttacks.json',{format:'openarcanum-original-source-attacks',version:1,actorIds:[ATTACKER_PATH]})
+      put('rules/OriginalResourceActors.json',{format:'openarcanum-original-resource-actors',version:1,actorIds:[ATTACKER_PATH]})
+      const eyeCandy=selectedSpellFixture()
+      for(const [name,bytes] of eyeCandy.files)files.set(name,bytes)
+      put('rules/OriginalSpellEyeCandy.json',eyeCandy.document)
+      return nativeRay.start(files,{mapId:MAP,attackerId:ATTACKER_PATH,targetId:NPC_PATH,pcPrototypeSha256:pcSource.sha256})
+    }
     const events=new EventEmitter(),logger=Object.getOwnPropertyDescriptor(globalThis,'lll'),listing=[...files.keys()],
       assetLoader={async loadJsonFile(name:string){const bytes=files.get(name);return bytes?JSON.parse(bytes.toString()):null},
         async findDirs(prefix:string){return [...new Set(listing.filter(name=>name.startsWith(prefix)&&name.slice(prefix.length).includes('/')).map(name=>name.slice(prefix.length).split('/')[0]))]},
@@ -230,7 +399,7 @@ async function createOriginalNpcRouteWorld(t: import('node:test').TestContext, a
       scripts=await api.Scripts.load({map,player,dataPath:'.',descriptor:null,bindings:null,effects(){},...(options.routeOriginalRandom?{randomProfile:'original-lcg15-v1'}:{})}),engine=scripts.engine,
       progression=new api.Progression(player,{version:2,actorId:'16086.json',profile:'neutral-human',baseline:{experiencePoints:0,level:1,unspentPoints:5,attributes:attributes()}})
     progression.bindQuests(new Map());progression.bindEncounters(options.encounters?.rewards??{},options.encounters?.completed??(()=>[]))
-    const content=await campaignContent(source),campaign=new api.Campaign(content),readCampaignPlayer=api.Campaign.prototype.player
+    const {content}=await campaignContent(source),campaign=new api.Campaign(content),readCampaignPlayer=api.Campaign.prototype.player
     progression.bindOriginalQuests(Object.fromEntries(content.quests.map((row:any)=>[row.id,row.experience])),()=>readCampaignPlayer.call(campaign,player.id).quests.filter((row:any)=>row.rewarded).map((row:any)=>row.id))
     const ownership=new api.Ownership(map,player,options.motionRunCarrying?{getCarryCapacity:()=>progression.carryCapacity()}:{}),published:any[]=[],services:any={dateTime:()=>({days:0,milliseconds:0}),awardQuestExperience(){throw Error('XP unsupported')},adjustAlignment(){throw Error('alignment unsupported')},trainingChanged(){},notify(){throw Error('notify unsupported')}}
     let social:any
@@ -290,6 +459,7 @@ async function createOriginalNpcRouteWorld(t: import('node:test').TestContext, a
     t.after(()=>q.close());return q
   }
   const value = await fixture(t,options)
+  if(nativeRay)return value
   assert.equal(value.npc.visual.classes.current.rawId,0xd0302000,'authored MOB current AID is captured before source owner admission')
   assert.equal(value.npc.visual.classes.current.name,'GnomeVillager')
   assert.equal(value.manager.prototypes.get('17190').visual.classes.current.rawId,0x2a002000,'canonical PRO remains the distinct native Critter AID')

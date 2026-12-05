@@ -10,7 +10,7 @@ import {sourceNpcPortalApproachCount} from './SourceNpcPortalApproach'
 import {queueAuthorityOriginalSourcePortal} from './AuthorityOriginalSpellWorld'
 import {stageAuthorityOriginalNativeRunningFatigue} from './AuthorityOriginalSpellWorld'
 import {readAuthorityNpcRecipientCleanupPolicy,readAuthorityNpcRecipientCleanupMotionContent,resetAuthorityOriginalNativeFleeMode,readAuthorityOriginalNativeFleeResetWordClaim} from './AuthorityOriginalSpellWorld'
-import {isAuthorityOriginalRecipientFleeCleanup} from './AuthorityOriginalAttackPayload'
+import {isAuthorityOriginalRecipientFleeCleanup,readAuthorityOriginalAttackPayloadPlanningRollbackPhase} from './AuthorityOriginalAttackPayload'
 import {readAuthorityResourceOriginalNpcFatigueState} from './AuthorityResources'
 import {requestOriginalNativeMove,prepareOriginalNativeRunTo,completeOriginalNativeRunTo} from './OriginalNativeMoveRequest'
 import {stepOriginalActorRotation,cleanupOriginalActorRotation} from './OriginalActorRotation'
@@ -762,15 +762,17 @@ export default class AuthorityOriginalAttackNative {
       if(name==='discard'||name==='publish'){self.#releasePlanning(key);return}
       const draft=apply(nativeDeref,row.draft,[]) as ScriptTransactionDraft|undefined;check(draft,'Native planning receipt draft expired')
       if(name==='preflightRollback'){self.#planningMetadata(key,draft,false);return}
-      const work=self.#pending,uninstalled=name==='rollback'&&work?.phase==='sealed'&&self.#state===work.before
-      if(uninstalled){
-        // The finalized World participant never installed this candidate.
-        // Authenticate its real receipt and Payload prefix independently;
-        // never describe a merely prepared candidate as completed undo.
-        const o=self.#options;check(o&&apply(nativeDeref,work.options,[])===o&&work.draft===draft,'actual uninstalled Native prefix required')
-        ;(require('./AuthorityOriginalAttackPayload') as typeof import('./AuthorityOriginalAttackPayload')).assertAuthorityOriginalAttackPayloadPlanningUninstalled(row.payload,self,o.world,draft)
+      let phase:'pre-motion'|'outer-undo'='pre-motion'
+      if(name==='rollback'){
+        const o=self.#options;check(o,'Native planning owner retired')
+        // A ray always has Payload and Common Work, even without an actor write.
+        if(readAuthorityOriginalAttackPayloadPlanningRollbackPhase(row.payload,self,o.world,draft)==='rewound')phase='outer-undo'
+        else{
+          const work=self.#pending
+          if(work)check(work.phase==='sealed'&&self.#state===work.before&&apply(nativeDeref,work.options,[])===o&&work.draft===draft,'actual uninstalled Native prefix required')
+        }
       }
-      apply(nativePlanningAssert,self,[key,draft,name==='rollback'&&!uninstalled?'outer-undo':'pre-motion'])
+      apply(nativePlanningAssert,self,[key,draft,phase])
       if(name==='preflightApply')self.#planningPreflights++;else self.#planningRewinds++
     }
     return freeze({rollbackBarrier:true,preflightApply:()=>step('preflightApply'),apply(){},preflightRollback:()=>step('preflightRollback'),rollback:()=>step('rollback'),publish:()=>step('publish'),discard:()=>step('discard')})

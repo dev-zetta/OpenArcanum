@@ -9,7 +9,7 @@ const {EventEmitter}=require('node:events') as typeof import('node:events')
 const {createHash}=require('node:crypto') as typeof import('node:crypto')
 const {crc32}=require('node:zlib') as typeof import('node:zlib')
 const Module=require('node:module') as typeof import('node:module') & {_nodeModulePaths(root:string):string[]}
-const {buildArtAtlases}=require('../../asset-converter/dist/src/art/ArtAtlas.cjs') as typeof import('../../asset-converter/lib/src/art/ArtAtlas.cjs')
+const {installOwnedNpcAttackMotionAssets}=require('./fixtures/original-npc-attack-motion-art.cts') as import('./fixtures/original-npc-attack-motion-art.cts').OwnedNpcAttackMotionArtFixtures
 let api:any
 const fixtureGates:{gate:unknown;prior:unknown;active:boolean}[]=[]
 before(async()=>{
@@ -23,8 +23,6 @@ before(async()=>{
     "export * from './server/authority/OriginalNpcEquipmentContent'",
     "export * from './server/authority/OriginalGroundSources'",
     "export * as formats from '@openarcanum/original-formats'",
-    "export {parseArt} from '@openarcanum/original-formats/art/BinaryArt'",
-    "export {decodeCritterArtId} from '@openarcanum/original-formats/art/CritterArtId'",
     "export {parseOriginalMapList} from '@openarcanum/original-formats/maps/OriginalMap'",
     "export * as objects from '../../asset-converter/lib/src/maps/OriginalObject.cts'",
     "export * as writer from '../../asset-converter/lib/src/maps/OriginalRegionWriter.cts'",
@@ -32,7 +30,7 @@ before(async()=>{
   const compiled=new Module(__filename+'.bundle.cjs',module) as InstanceType<typeof Module>&{_compile(text:string,file:string):void}
   compiled.filename=__filename+'.bundle.cjs';compiled.paths=Module._nodeModulePaths(root);compiled._compile(result.outputFiles[0]!.text,compiled.filename);api=compiled.exports
 })
-const hash=(value:Uint8Array|string)=>createHash('sha256').update(value).digest('hex'),AID=0x2a102020,MAP='Arcanum1-024-fixed',GUID='11111111-2222-4333-8444-555555555555',directions=['North','NorthEast','East','SouthEast','South','SouthWest','West','NorthWest']
+const hash=(value:Uint8Array|string)=>createHash('sha256').update(value).digest('hex'),AID=0x2a102020,MAP='Arcanum1-024-fixed',GUID='11111111-2222-4333-8444-555555555555'
 function sourceObject(storage:'prototype'|'mobile',prototypeId=17208,aid=AID){
   const id=(kind:number,prototype=0)=>{const value=Buffer.alloc(24);value.writeInt16LE(kind);if(kind===1)value.writeUInt32LE(prototype,8);if(kind===2){value.writeUInt32LE(0x11111111,8);value.writeUInt16LE(0x2222,12);value.writeUInt16LE(0x4333,14);Buffer.from('8444555555555555','hex').copy(value,16)}return api.objects.decodeOriginalObjectId(value)},
     schema=api.objects.ORIGINAL_OBJECT_SCHEMAS[16],fields:any={}
@@ -42,16 +40,6 @@ function sourceObject(storage:'prototype'|'mobile',prototypeId=17208,aid=AID){
     prototypeId:storage==='prototype'?id(-1):id(1,prototypeId),serializedId:storage==='prototype'?id(1,prototypeId):id(2),fieldCount:storage==='prototype'?null:Object.keys(fields).length,
     sections:schema.sections.map((section:any)=>{const mask=Array(Math.ceil(section.fields.length/32)).fill(0);section.fields.forEach((field:any,index:number)=>{if(Object.hasOwn(fields,field.name))mask[index>>>5]=(mask[index>>>5]|2**(index&31))>>>0});return{name:section.name,mask,source:{offset:0,length:0}}}),fields,fieldSpans:{}}
   return api.objects.parseOriginalObject(api.objects.encodeOriginalObject(record),{storage,sourceEntry:record.sourceEntry})
-}
-function art(animation:number,variant=0,standFrames=1,combat=false){
-  const count=animation===0?standFrames:3,total=count*8,head=132+4096,raw=Buffer.alloc(head+total*28+total*4)
-  raw.writeUInt32LE(animation===0||combat&&[14,20,21].includes(animation)?0:2,0);raw.writeInt32LE(animation===6?20:animation===1?17:6,4);raw.writeUInt32LE(8,8);raw.writeInt32LE(count-1,28);raw.writeInt32LE(count,32)
-  for(let palette=0;palette<4;palette++){raw.writeUInt32LE(1,12+palette*4);raw.writeUInt32LE((0x112233+palette*0x110000)>>>0,132+palette*1024+17*4)}
-  for(let rotation=0;rotation<8;rotation++)for(let frame=0;frame<count;frame++){
-    const ordinal=rotation*count+frame,at=head+ordinal*28;raw.writeUInt32LE(2,at);raw.writeUInt32LE(2,at+4);raw.writeUInt32LE(4,at+8);raw.writeInt32LE(1,at+12);raw.writeInt32LE(2,at+16)
-    raw.writeInt32LE(animation===0?0:rotation+frame+variant,at+20);raw.writeInt32LE(animation===0?0:-frame,at+24);raw.fill(17,head+total*28+ordinal*4,head+total*28+(ordinal+1)*4)
-  }
-  return raw
 }
 async function fixture(t:import('node:test').TestContext,variant=0,combatStand=false,family:17208|17092=17208,initialAid?:number,melee=false){
   const aid=initialAid??(family===17092?0x28501820:AID)
@@ -70,18 +58,7 @@ async function fixture(t:import('node:test').TestContext,variant=0,combatStand=f
     metadata=api.captureOriginalNpcEquipmentContent({sources,manager,map,actor}),root=path.resolve(__dirname,'../../..'),parent=path.join(root,'local-tmp/tests')
   await fs.mkdir(parent,{recursive:true});const directory=await fs.mkdtemp(path.join(parent,'source-attack-motion-')),prior=Reflect.get(globalThis,'AGate'),gate={getAppPath:(name='')=>path.isAbsolute(name)?name:path.join(directory,name)},gateState={gate,prior,active:true};fixtureGates.push(gateState);Reflect.set(globalThis,'AGate',gate)
   const loader=new api.AssetLoader();manager.gameEngine.assetLoader=loader
-  const assets:any[]=[],roles:any[]=[],builtAssets=new Map<string,any>(),missingRef=put('source/owned/art/missing.dat',missing)
-  const requests:readonly(readonly[string,number,number])[]=family===17092?[['UnarmedStand',0,0],['UnarmedWalk',0,1],['UnarmedRun',0,6],['DefaultStand',1,0],['DefaultThrow',1,14],['DefaultAttack',1,20],['DefaultAttackLow',1,21]]:[['UnarmedStand',0,0],['UnarmedWalk',0,1],['UnarmedRun',0,6],['BowStand',8,0],['BowWalk',8,1],['BowRun',8,6],...(combatStand||melee?[['DefaultStand',1,0] as const]:[]),...(melee?[['DefaultThrow',1,14],['DefaultAttack',1,20],['DefaultAttackLow',1,21],['BowThrow',8,14],['BowAttack',8,20],['BowAttackLow',8,21],['DaggerStand',2,0],['DaggerWalk',2,1],['DaggerRun',2,6],['DaggerThrow',2,14],['DaggerAttack',2,20],['DaggerAttackLow',2,21]] as const:[])]
-  for(const [name,weapon,animation]of requests){
-    const requested=((aid&~(15|(31<<6)))|weapon|(animation<<6))>>>0,resolved=resolveArt(requested),key=resolved.sourceEntry.toLowerCase();let asset=builtAssets.get(key)
-    if(!asset){const raw=art(animation,variant,name==='DefaultStand'?5:1,family===17092||melee),decoded=api.parseArt(raw,resolved.sourceEntry,{trailingData:'preserve'}),built=buildArtAtlases(raw,resolved.sourceEntry,resolved.resourcePath),refs:any[]=[put(`Gfx/2D/${resolved.resourcePath}/Meta.json`,JSON.stringify(built.meta))]
-      for(const sheet of built.sheets){refs.push(put(`Gfx/2D/${resolved.resourcePath}/${sheet.paletteSlot}/${sheet.direction}/Stage.json`,JSON.stringify(sheet.stage)),put(`Gfx/2D/${resolved.resourcePath}/${sheet.paletteSlot}/${sheet.direction}/Sprite.png`,sheet.png))}
-      asset={key,sourceEntry:resolved.sourceEntry,source:put('source/owned/'+resolved.sourceEntry,raw),provenance:{owned:true},header:decoded.header,paletteSlots:[0,1,2,3],storedRotations:8,resourcePath:resolved.resourcePath,atlasReused:false,files:refs};assets.push(asset);builtAssets.set(key,asset)
-    }
-    const presented=api.formats.applyOriginalVisualArtPresentation(resolved,{sourceFlags:asset.header.flags,storedRotations:8,framesPerRotation:asset.header.framesPerRotation,paletteSlots:[0,1,2,3],sourceSha256:asset.source.sha256})
-    roles.push({role:name,requestedRawId:requested,requestedFields:api.decodeCritterArtId(requested).fields,assetKey:key,resolvedVisual:presented.visual,resolution:presented.provenance})
-  }
-  const rule:any={format:'openarcanum-private-original-source-attack-motion-assets',version:family===17092?4:melee?5:combatStand?2:1,status:'ASSETS_ONLY_NO_MOTION_OR_ATTACK_PERMISSION',actor:{path:entry.relativePath,bytes:files.get(entry.relativePath)!.length,sha256:hash(files.get(entry.relativePath)!)},initialCurrentAid:aid,diagnostic:{owned:true},missingArt:missingRef,roles,assets,palettePolicy:'owned four palettes',sourceFlagsPreserved:true},rulePath=family===17092?'rules/OriginalSourceAttackMotion17092Assets.json':'rules/OriginalSourceAttackMotion17208Assets.json',
+  const {rule,rulePath}=installOwnedNpcAttackMotionAssets(files,{actorPath:entry.relativePath,family,initialAid:aid,variant,combatStand,melee,missingArt:missing}),
     write=async()=>{put(rulePath,JSON.stringify(rule));for(const [name,raw]of files){const file=path.join(directory,name);await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,raw)}},tokens:any[]=[]
   await write();const capture=api.captureContentIdentity(loader,{dataPath:directory}),reader=api.captureOriginalSourceAttackMotionContentReader(capture,loader),load=async(overrides:Record<string,unknown>={})=>{const owner=await api.loadOriginalSourceAttackMotionContent({reader,manager,map,actor,sources,metadata,...overrides});tokens.push(owner);return owner}
   let finished=false;const finish=()=>{if(!finished){capture.finish(MAP);finished=true}}
