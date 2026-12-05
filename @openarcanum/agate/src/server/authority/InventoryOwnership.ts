@@ -404,10 +404,10 @@ export const keyMatchesLock = (keyId: unknown, lockId: unknown) => validKeyId(ke
   (keyId === 1 || lockId === 1 || keyId === lockId)
 
 interface OwnershipValidationCensus {
-  readonly entities: readonly AuthorityEntity[]
   readonly bySource: ReadonlyMap<string, AuthorityEntity>
-  readonly components: ReadonlyMap<AuthorityEntity, InventoryComponent | null | undefined>
-  readonly claims: ReadonlyMap<unknown, readonly AuthorityEntity[]>
+  readonly components: ReadonlyMap<AuthorityEntity, InventoryComponent>
+  /** One claimant, or null when more than one owner claims the ID. */
+  readonly claims: ReadonlyMap<unknown, AuthorityEntity | null>
   readonly parents: ReadonlyMap<unknown, readonly AuthorityEntity[]>
   assertCurrent(): void
 }
@@ -516,30 +516,33 @@ function ownershipValidationCensus(map: AuthorityMap, reviewedUnlisted: boolean)
     ownedRegistry = readOwnedRegistryProperty<string, AuthorityEntity>(manager,'entities'),
     registryRows = ownedRegistry === registry ? null : [...registry], maps = authorityMaps(map),
     entities = entitiesOf(map), bySource = new Map<string, AuthorityEntity>(),
-    components = new Map<AuthorityEntity, InventoryComponent | null | undefined>(),
-    claims = new Map<unknown, AuthorityEntity[]>(), parents = new Map<unknown, AuthorityEntity[]>(), reviews: OwnershipCensusWitness[] = []
+    components = new Map<AuthorityEntity, InventoryComponent>(),
+    claims = new Map<unknown, AuthorityEntity | null>(), parents = new Map<unknown, AuthorityEntity[]>(), reviews: OwnershipCensusWitness[] = []
   const changed = ownershipCensusChanged
-  const add = (index: Map<unknown, AuthorityEntity[]>, key: unknown, entity: AuthorityEntity) => {
-    const rows = index.get(key)
-    if (rows) rows.push(entity)
-    else index.set(key, [entity])
-  }
   for (const entity of entities) {
     const component = componentOf(entity), inventory = component?.inventory, inventoryLength = Array.isArray(inventory) ? inventory.length : null
     if (inventoryLength !== null && (!Number.isSafeInteger(inventoryLength) || inventoryLength < 0 || inventoryLength > MAX_ITEMS)) throw new Error('Ownership inventory exceeds the bounded item limit')
     // The old quarantine scan invokes inventory?.some on every raw owner.
     // Non-array non-null values are not valid negative claim evidence.
     if (reviewedUnlisted && inventory != null && !Array.isArray(inventory)) throw new Error('Ownership raw inventory is malformed')
-    components.set(entity, component)
+    if (component) components.set(entity, component)
     if (entity.sourcePath) {
       if (bySource.has(entity.sourcePath)) throw new Error('Ownership source identities are inconsistent')
       bySource.set(entity.sourcePath, entity)
     }
     // All raw owners and all Item parents are negative witnesses, including
     // entities outside the admitted movable item/owner profiles.
-    if (Array.isArray(inventory)) for (let index = 0; index < inventoryLength!; index++) add(claims, inventory[index]?.id, entity)
+    if (Array.isArray(inventory)) for (let index = 0; index < inventoryLength!; index++) {
+      const id = inventory[index]?.id, claimant = claims.get(id)
+      if (claimant === undefined) claims.set(id, entity)
+      else if (claimant !== entity && claimant !== null) claims.set(id, null)
+    }
     if (Array.isArray(inventory) && inventory.length !== inventoryLength) changed()
-    if (entity.item) add(parents, entity.item.parent, entity)
+    if (entity.item) {
+      const parent = entity.item.parent, siblings = parents.get(parent)
+      if (siblings) siblings.push(entity)
+      else parents.set(parent, [entity])
+    }
     const rich = !!entity.item || !!component
     const values = readOwnershipCensusValues(entity,rich), descriptors = component ? ['inventory', 'inventoryIndex', 'inventorySource'].map(key => Object.getOwnPropertyDescriptor(component, key)) : []
     if (Array.isArray(inventory) && inventory.length !== inventoryLength) changed()
@@ -552,7 +555,7 @@ function ownershipValidationCensus(map: AuthorityMap, reviewedUnlisted: boolean)
     if (Array.isArray(inventory) && inventory.length !== inventoryLength) changed()
     ownershipCensusDefineProperty(reviews,`${reviews.length}`,{__proto__:null,value:{entity,rich,component,inventory,values,descriptors,rows},writable:true,enumerable:true,configurable:true} as PropertyDescriptor)
   }
-  return { entities, bySource, components, claims, parents, assertCurrent() {
+  return { bySource, components, claims, parents, assertCurrent() {
     const reviewSpan = authorityProfile.begin('ownership', 'Recheck ownership census')
     try {
     const currentMaps = authorityMaps(map)
@@ -595,10 +598,11 @@ function validateCensusOwnership(owner: AuthorityEntity, inventorySource: number
       !Object.hasOwn(entity.item, 'parent') || entity.item.parent !== owner.sourcePath || !Number.isSafeInteger(entity.base.prototype) || entity.base.prototype < 1) return false
     const quantity = entity.base.type === 'Gold' ? entity.gold?.quantity : entity.base.type === 'Ammo' ? entity.ammo?.quantity : undefined
     if ((entity.base.type === 'Gold' || entity.base.type === 'Ammo') && (!integer(quantity) || quantity < (entity.base.type === 'Ammo' ? 0 : 1) || quantity > 0x7fffffff)) return false
-    if (census.claims.get(entry.id)?.some(candidate => candidate !== owner)) return false
+    const claimant = census.claims.get(entry.id)
+    if (claimant !== undefined && claimant !== owner) return false
     ids.add(entry.id); slots.add(entry.slot)
   }
-  return !(census.parents.get(owner.sourcePath) ?? []).some(entity => (!entity.sourcePath || !ids.has(entity.sourcePath)) && !unlisted.has(entity))
+  return !census.parents.get(owner.sourcePath)?.some(entity => (!entity.sourcePath || !ids.has(entity.sourcePath)) && !unlisted.has(entity))
 }
 
 interface CarryingRoster {
@@ -1781,7 +1785,7 @@ export default class InventoryOwnership {
           this.itemIdentity(entity) !== identity || weightIdentity(entity) !== weight || !sameDescriptor(Object.getOwnPropertyDescriptor(item, 'parent'), parent) ||
           components.some(row => Reflect.get(entity, row.name) !== row.value || JSON.stringify(retainedSourceValue(row.value, row.shape)) !== row.source) ||
           !sameDescriptor(Object.getOwnPropertyDescriptor(item, 'invLocation'), invLocation) || item.parent !== ownerId ||
-          (census ? !!census.claims.get(sourcePath)?.length : entitiesOf(this.bindingMap).some(candidate => componentOf(candidate)?.inventory?.some(row => row.id === sourcePath))) ||
+          (census ? census.claims.has(sourcePath) : entitiesOf(this.bindingMap).some(candidate => componentOf(candidate)?.inventory?.some(row => row.id === sourcePath))) ||
           map.getTile !== tileLookup || tileLookup.call(map, ...at) !== tile || Reflect.get(map, 'getSectorFromLocation') !== sectorLookup) throw new Error('Quarantined source inventory changed')
         const bucket = tile?.[base.type], currentEntry = bucket && typeof bucket === 'object' ? Object.getOwnPropertyDescriptor(bucket, id) : undefined
         if (!sameDescriptor(currentEntry, tileEntry) || initialSector && (typeof sectorLookup !== 'function' || Reflect.apply(sectorLookup, map, [location]) !== initialSector ||
@@ -4507,7 +4511,7 @@ export default class InventoryOwnership {
       const { entity, owner } = profile, review = this.quarantineCensusReviews.get(profile)
       if (!entity.item || !review || unlisted.has(entity) || !ITEM_TYPES.has(entity.base.type) || census.bySource.get(entity.sourcePath) !== entity ||
         census.bySource.get(owner.sourcePath) !== owner || !census.components.get(owner) || !entity.base.flags.has('Inventory') || entity.base.flags.hasAny(['Off', 'Destroyed']) ||
-        !Object.hasOwn(entity.item, 'parent') || entity.item.parent !== owner.sourcePath || census.claims.get(entity.sourcePath)?.length) throw new Error('Quarantined source inventory changed')
+        !Object.hasOwn(entity.item, 'parent') || entity.item.parent !== owner.sourcePath || census.claims.has(entity.sourcePath)) throw new Error('Quarantined source inventory changed')
       review(census, true); unlisted.add(entity)
     }
     if (!captured || this.quarantinedItems.length) census.assertCurrent()
@@ -4555,9 +4559,10 @@ export default class InventoryOwnership {
     }
     const checkWeight = this.carryCapacity() !== null
     const assigned = new Set<string>()
-    for (const entity of census.entities) {
-      const component = census.components.get(entity)
-      if (component && Object.hasOwn(component, 'inventory') && !this.owners.has(entity.sourcePath)) {
+    // Include components without an inventory at intake. A source callback
+    // can add the field before this check, so its presence must be read live.
+    for (const [entity, component] of census.components) {
+      if (Object.hasOwn(component, 'inventory') && !this.owners.has(entity.sourcePath)) {
         if (this.generatedGroups.get(entity.sourcePath)?.owner.entity === entity && !this.activeGenerated.has(entity.sourcePath)) continue
         if (this.retainedContainers.get(entity.sourcePath)?.entity === entity && !this.nativeOwnerStates.has(entity.sourcePath)) continue
         throw new Error('Owner content changed')

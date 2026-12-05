@@ -831,3 +831,42 @@ with no drops. Receipts are under
 The engine typecheck, build and four focused cases passed. The retained NPC
 AI deadline test failed on both builds with the same snapshot version
 mismatch. The fixture expects version 3 and the service returns version 4.
+
+## Shared inventory owner roster during Walk publication, 2026-12-05
+
+Item and container publication now use the shared census to enumerate only
+entities with inventory-capable components. Components without an own
+inventory field still enter that roster so a later callback cannot add an
+unadmitted inventory before validation. The census reduces each item's
+claims to a sole claimant or a conflict, so both passes can use a direct
+lookup. Each pass still reads live inventory fields, checks the census for
+drift and runs the full source-backed policy validators.
+
+The focused regressions cover a capacity callback introducing an inventory
+during the second pass before a grid callback can repair it, and an inherited
+claim from an unadmitted NPC. All 25 census cases and eight publication cases
+passed, along with the engine typecheck and build.
+
+| Matched instrumented Electron replay | `b6acc7d` | Shared owner roster |
+| --- | ---: | ---: |
+| Owner candidates per item or container pass | 3,424 | 106 |
+| Claims check in item publication p95 | 1.416 ms | 1.220 ms |
+| Claims check in container publication p95 | 1.258 ms | 1.091 ms |
+| Audience snapshot p95 | 121.729 ms | 126.300 ms |
+| Native Walk tick p95 | 377.852 ms | 373.787 ms |
+| Same-sector Walk tick p95 | 371.070 ms | 374.818 ms |
+| All active ticks p95 | 583.679 ms | 558.592 ms |
+| Active ticks above 50 ms | 208 of 208 | 209 of 209 |
+
+The roster counts held across 103 control and 105 candidate snapshots with
+Walk drafts. The claims checks were faster in both publication paths. The
+whole-tick timings come from one matched pair and remain above the target.
+
+Both runs used the same Shrouded Hills import, UI and desktop bundles, melee
+seed 92, Electron 44.7.0, 512 MiB old-space, 8 MiB semi-space, 8 GiB per-process
+data limit and one V8 helper. Each processed 912 native motion drafts and
+completed dialogue, dagger equipment and combat, temple travel and checkpoint
+reload and exit in fresh Electron and authority processes. Both recorded
+zero application errors and four complete three-lane MicroProfiler captures
+with no drops. Receipts and captures are under
+`local-data/test-results/2026-12-05-walk-shared-owner-roster/`.

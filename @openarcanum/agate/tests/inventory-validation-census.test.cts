@@ -116,6 +116,30 @@ test('one bulk pass reviews each quarantined source once regardless of owner cou
   assert.equal(f.reviews() - before, 2, 'each later call performs a fresh source review')
 })
 
+test('the shared publication owner roster still rejects an inventory added during the second pass', async () => {
+  const f = await fixture({quarantine: true})
+  f.manager.enableAuthorityRegistry()
+  f.bindGrid()
+  f.ownership.withNativePublicationCensus((scope: unknown) => {
+    f.ownership.validateCurrent(scope)
+    assert.equal(Object.hasOwn(f.outsider.critter, 'inventory'), false)
+    f.capacity(() => {
+      Object.defineProperty(f.outsider.critter, 'inventory', {value: [], configurable: true})
+    })
+    let gridReached = false
+    f.grid(() => {gridReached = true; delete f.outsider.critter.inventory})
+    try {
+      assert.throws(() => f.ownership.validateCurrent(scope), /Owner content changed/)
+      assert.equal(gridReached, false, 'the owner check rejects the change before a later callback can repair it')
+    } finally {
+      delete f.outsider.critter.inventory
+      f.capacity(() => {})
+      f.grid(() => {})
+    }
+  })
+  assert.doesNotThrow(() => f.ownership.validateCurrent())
+})
+
 test('a duplicate source identity anywhere in the world fails a later fresh pass', async () => {
   const f = await fixture(); f.ownership.validateCurrent()
   f.outsider.sourcePath = 'first'
@@ -129,6 +153,13 @@ test('raw unadmitted Pc/Npc inventory claims cannot alias an admitted owner', as
   assert.notEqual(api.validateOwnership(f.map, f.actor).code, undefined)
   assert.throws(() => f.ownership.validateCurrent(), /owner|ownership/i)
   delete f.outsider.critter.inventory; assert.doesNotThrow(() => f.ownership.validateCurrent())
+  const prototype = Reflect.get(f.outsider.critter, '_prototype')
+  Object.defineProperty(prototype, 'inventory', {value: [{id: 'first', slot: 0}], configurable: true})
+  try {
+    assert.equal(Object.hasOwn(f.outsider.critter, 'inventory'), false)
+    assert.throws(() => f.ownership.validateCurrent(), /Ownership content changed/)
+  } finally {delete prototype.inventory}
+  assert.doesNotThrow(() => f.ownership.validateCurrent())
 })
 
 test('oversized sparse raw inventories fail before reading entries, including inherited unadmitted lists', async () => {
