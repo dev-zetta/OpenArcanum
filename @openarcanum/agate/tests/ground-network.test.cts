@@ -239,7 +239,8 @@ test('ground intentions enforce exact envelopes, owner authorization, revision, 
     }
     for (const changes of [{ itemId: '' }, { itemId: null }, { itemId: 'x'.repeat(1025) },
       { expectedRevision: -1 }, { expectedRevision: Number.MAX_SAFE_INTEGER + 1 }, { expectedRevision: '1' },
-      { targetId: GROUND_ITEM_ID }, { location: [4, 7] }, { parent: null }, { quantity: 1 }, { keyId: 7001 }] as const) {
+      { targetId: GROUND_ITEM_ID }, { location: [4, 7] }, { parent: null }, { keyId: 7001 },
+      { quantity: 0 }, { quantity: null }, { quantity: 0.5 }, { quantity: 0x80000000 }] as const) {
       rejection(await drop(owner, 1, first.snapshot.revision, changes), 'INVALID_COMMAND')
     }
     rejection(await pickup(owner, 1, first.snapshot.revision), 'OUT_OF_RANGE', 1)
@@ -270,5 +271,7 @@ test('ground intentions enforce exact envelopes, owner authorization, revision, 
     assert.equal(saved.ok, true, saved.message)
     assert.equal((await pickup(owner, 15, saved.revision)).ok, true)
     rejection(await pickup(owner, 16, context.server.revision, { targetId: 'missing-ground-item' }), 'UNKNOWN_TARGET', 16)
+    rejection(await drop(owner, 17, context.server.revision, { quantity: 1 }), 'UNSUPPORTED_ITEM', 17)
+    assert.deepEqual((await command(owner, 18, 'inventory')).result.items, [pebble(0)])
     for (const snapshot of [...owner.snapshots, ...observer.snapshots, (await join(observer)).snapshot] as const) publicState(snapshot)
   })

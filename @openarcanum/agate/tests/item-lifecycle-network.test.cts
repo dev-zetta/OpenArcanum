@@ -2,6 +2,7 @@
 import type { AuthorityServer } from '../dist-types/server/authority/AuthorityServer'
 import type { ItemEntity, Position } from '../dist-types/server/authority/AuthorityTypes'
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const { AUTHORITY_PROTOCOL_VERSION: version } = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const { before, test } = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const os = require('node:os') as typeof import('node:os')
@@ -14,7 +15,6 @@ const { MAP_ID, RECYCLER_ID, GROUND_ITEM_ID, GROUND_ITEM_LABEL, BOX_ID,
   TOKEN_ID, TOKEN_LABEL, KEY_ID, PRIZE_ID, PRIZE_LABEL } = require('../../../examples/inventory-workshop/generate.cts')
 
 const root = path.resolve(__dirname, '../../..')
-const version = 26
 let rulesVersion: string
 // Socket payloads are deliberately inspected as untrusted wire values rather
 // than borrowing the server's private checkpoint or inventory implementation.

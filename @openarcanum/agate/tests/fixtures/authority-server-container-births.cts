@@ -6,6 +6,7 @@ const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const os = require('node:os') as typeof import('node:os')
 const path = require('node:path') as typeof import('node:path')
 const { createHash } = require('node:crypto') as typeof import('node:crypto')
+const { AUTHORITY_PROTOCOL_VERSION } = require('../../src/shared/AuthorityProtocol.ts') as typeof import('../../src/shared/AuthorityProtocol')
 const { MAP_ID, zip } = require('../../../../examples/inventory-workshop/generate.cts') as { MAP_ID: string; zip(entries: readonly (readonly [string, Buffer])[]): Buffer }
 const { originalContainerBirthSourceFixture } = require('./authority-container-births.cts') as import('./authority-container-births.cts').OwnedAuthorityContainerBirthFixtures
 const { originalItemBirthTerrainFixture } = require('./original-item-birth-terrain.cts') as import('./original-item-birth-terrain.cts').OwnedOriginalItemBirthTerrainFixtures
@@ -59,7 +60,7 @@ module.exports=defineScript({id:${JSON.stringify(CONTAINER_SCRIPT)},name:'Owned 
   await fs.writeFile(manifestPath, JSON.stringify(manifest))
   const owner = { data: { joined: true, role: 'owner' }, emit() {} }, observer = { data: { joined: true, role: 'observer' }, emit() {} }
   const create = () => { const server = api.createAuthorityServer({ dataPath: directory, mapId: MAP_ID, checkpointPath: path.join(directory, 'save.json') }); servers.push(server); return server }
-  const command = (server: any, type: string, socket = owner) => server.command(socket, { version: 27, id: server.lastCommandId + 1, actorId: '0', type })
+  const command = (server: any, type: string, socket = owner) => server.command(socket, { version: AUTHORITY_PROTOCOL_VERSION, id: server.lastCommandId + 1, actorId: '0', type })
   const birth = (server: any, point = 0, additional?: (draft: import('../../dist-types/shared/scripting/ScriptApi').ScriptTransactionDraft) => void) => {
     const invocation = { scriptId: CONTAINER_SCRIPT, entryLine: point, playerId: '0', triggererId: '0' }
     return additional ? server.scripts.engine.prepareDraft((draft: import('../../dist-types/shared/scripting/ScriptApi').ScriptTransactionDraft) => { draft.invoke(invocation); additional(draft) }) :

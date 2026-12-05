@@ -218,9 +218,9 @@ test('ground commands validate strict intentions, revision, range, replay, pause
   assert.equal(server.command({ data: { joined: true, role: 'observer' } }, {
     version: AUTHORITY_PROTOCOL_VERSION, id: 100, actorId: '0', type: 'pickup', targetId: GROUND_ITEM_ID, expectedRevision: server.revision,
   }).code, 'FORBIDDEN')
-  assert.equal(command('pause').ok, true)
+  assert.equal((await command('pause')).ok, true)
   assert.equal(transferGround(context, 'pickup').code, 'PAUSED')
-  assert.equal(command('resume').ok, true)
+  assert.equal((await command('resume')).ok, true)
   const accepted = use(GROUND_ITEM_ID, false)
   assert.equal(accepted.status, 'accepted')
   assert.equal(transferGround(context, 'pickup').code, 'BUSY')
@@ -235,9 +235,9 @@ test('ground commands validate strict intentions, revision, range, replay, pause
   server.checkpointBusy = true
   assert.equal(transferGround(context, 'drop').code, 'BUSY')
   server.checkpointBusy = false
-  assert.equal(command('pause').ok, true)
+  assert.equal((await command('pause')).ok, true)
   assert.equal(transferGround(context, 'drop').code, 'PAUSED')
-  assert.equal(command('resume').ok, true)
+  assert.equal((await command('resume')).ok, true)
   assert.equal(transferGround(context, 'drop', { target: [4, 4] }).code, 'INVALID_COMMAND')
   assert.equal(actorContents(server).length, 1)
 })

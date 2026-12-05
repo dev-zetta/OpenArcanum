@@ -9,18 +9,19 @@ const crypto = require('node:crypto') as typeof import('node:crypto')
 const Module = require('node:module') as typeof import('node:module')
 const { io } = require('socket.io-client') as typeof import('socket.io-client')
 const { generate, MAP_ID, CASHIER_ID, BOX_ID } = require('../../../examples/economy-workshop/generate.cts')
-const root = path.resolve(__dirname, '../../..'), version = 26
+const root = path.resolve(__dirname, '../../..')
 let make: typeof import('../dist-types/server/authority/AuthorityServer').createAuthorityServer
-let checkpointSchemaVersion: number
+let checkpointSchemaVersion: number, version: number
 before(async () => {
   const { build } = await import('esbuild')
-  const output = await build({ stdin: { contents: "export {createAuthorityServer, CHECKPOINT_SCHEMA_VERSION} from './server/authority/AuthorityServer';",
+  const output = await build({ stdin: { contents: "export {createAuthorityServer, CHECKPOINT_SCHEMA_VERSION, PROTOCOL_VERSION} from './server/authority/AuthorityServer';",
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'currency-network-tests.ts' }, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: { '.glsl': 'text' } })
   const compiled = new Module(__filename + '.bundle.cjs', module)
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(output.outputFiles[0]!.text, compiled.filename); make = compiled.exports.createAuthorityServer
   checkpointSchemaVersion = compiled.exports.CHECKPOINT_SCHEMA_VERSION
+  version = compiled.exports.PROTOCOL_VERSION
 })
 type Client = { socket: ReturnType<typeof io>; nextId: number; invalidations: any[]; presentations: any[]; snapshots: any[] }
 async function fixture(t: import('node:test').TestContext, edit?: (dataPath: string) => Promise<void>) {
@@ -112,7 +113,11 @@ test('failed script creation releases reserved ECS IDs and pools so a later atte
     const compiled = source.replace('export default', 'module.exports=')
     await fs.writeFile(path.join(dataPath, 'scripts', row.source), source); await fs.writeFile(path.join(dataPath, 'scripts', row.compiled), compiled)
     row.sourceSha256 = crypto.createHash('sha256').update(source).digest('hex'); row.sha256 = crypto.createHash('sha256').update(compiled).digest('hex'); await fs.writeFile(filename, JSON.stringify(manifest))
-  }), owner = await f.connect(), before = f.server.createCheckpoint()
+  })
+  // Capture the initial zero balance before any owner can receive a change
+  // notification. The assertions below are specific to the aborted scripts.
+  f.server.publish(false)
+  const owner = await f.connect(), before = f.server.createCheckpoint()
   for (let attempt = 0; attempt < 2; attempt++) {
     const result = await command(owner, 'use', { targetId: CASHIER_ID }); assert.equal(result.ok, false)
     assert.match(result.message, /getStoryState/); assert.equal(piles(f.server).length, 0); assert.equal(f.server.gold!.amount('0'), 0)

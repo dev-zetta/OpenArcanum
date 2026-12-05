@@ -793,10 +793,10 @@ test('owned purchases spend the starting and quest-earned points once and restor
   const afterStrength = first.character()
   assert.equal(first.buy('dexterity', previousRevision).ok, false, 'a stale purchase cannot spend again')
   assert.deepEqual(first.character(), afterStrength)
-  assert.equal(first.request('pause').ok, true)
+  assert.equal((await first.request('pause')).ok, true)
   assert.equal(first.buy('dexterity').code, 'PAUSED')
   assert.deepEqual(first.character(), afterStrength)
-  assert.equal(first.request('resume').ok, true)
+  assert.equal((await first.request('resume')).ok, true)
   const initialPurchases = ['strength', 'dexterity', 'constitution', 'beauty', 'intelligence']
   for (const statId of initialPurchases.slice(1)) assert.equal(first.buy(statId).ok, true)
   const spentStarting = first.character()
