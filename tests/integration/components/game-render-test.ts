@@ -21,6 +21,8 @@ module('Integration | Component | game-render', function(hooks) {
   let serverStops: number
   let startedIds: string[]
   let stoppedIds: string[]
+  const convertedDataPath = '/fixture/converted'
+  const authoredScriptsPath = '/fixture/scripts'
   const authoritySession: import('../../../app/types/runtime').LocalAuthoritySession = { url: 'http://127.0.0.1:1234', token: 'fixture', observerToken: 'fixture-observer', protocolVersion: AUTHORITY_PROTOCOL_VERSION, pid: 123, mapId: 'Bates Mansion Lev 2' }
 
   hooks.beforeEach(function() {
@@ -32,7 +34,8 @@ module('Integration | Component | game-render', function(hooks) {
     stoppedIds = []
     globalThis.openArcanumDesktop = {
       config: { ...previousDesktop!.config, moduleId: undefined, moduleManifestPath: undefined,
-        authoredGui: undefined, developmentMap: 'Bates Mansion Lev 2' },
+        authoredGui: undefined, developmentMap: authoritySession.mapId, dataPath: convertedDataPath,
+        scriptsPath: authoredScriptsPath, scriptManifestPath: undefined },
       async startLocalServer(id) { serverStarts++; startedIds.push(id); return authoritySession },
       async stopLocalServer(id) { serverStops++; stoppedIds.push(id); return { state: 'stopped', pid: null, mapId: authoritySession.mapId } }
     }
@@ -64,12 +67,23 @@ module('Integration | Component | game-render', function(hooks) {
   })
 
   function provideData() {
+    const archives = `${convertedDataPath}/archives`
+    const files = new Set([
+      `${convertedDataPath}/gui/gui-images.css`,
+      `${convertedDataPath}/gui/gui-images.json`,
+      `${convertedDataPath}/16086.json`,
+      `${authoredScriptsPath}/client/gui`,
+      archives
+    ])
     globalThis.requireNode = fixtureRequire(name => name === 'node:path'
       ? { join: (...parts: string[]) => parts.join('/') }
       : {
-        existsSync: () => true,
-        statSync: () => ({ isDirectory: () => true }),
-        readdirSync: () => ['Bates Mansion Lev 2.zip', 'Prototypes.zip', 'Gfx.zip', 'Gfx-tiles.zip']
+        existsSync: (file: string) => files.has(file),
+        statSync: (file: string) => ({ isDirectory: () => file === archives }),
+        readdirSync(file: string) {
+          if (file !== archives) throw new Error(`Unexpected fixture directory: ${file}`)
+          return [`${authoritySession.mapId}.zip`, 'Prototypes.zip', 'Gfx.zip', 'Gfx-tiles.zip']
+        }
       })
     const stylesheet: HTMLLinkElement & { ready?: Promise<HTMLLinkElement> } = document.createElement('link')
     stylesheet.href = new URL('/gui-fixture.css', location.href).href
