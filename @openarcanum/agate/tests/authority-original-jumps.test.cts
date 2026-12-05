@@ -488,8 +488,18 @@ test('cancelled or disposed native reservations cannot relocate a real source-bo
 })
 
 test('checkpoint placement on a native source tile runs no callbacks or jump until the PC leaves and re-enters',async t=>{
-  const f=await orderFixture(t),s=f.server,saved=structuredClone(s.createCheckpoint())
-  saved.actor.location=[...ORDER_JUMP]
+  const f=await orderFixture(t),s=f.server
+  // Capture a coherent placement, including the native Ground links. Editing
+  // the top-level actor coordinates would leave those links at the old pose.
+  const place=(location:readonly [number,number])=>{
+    const relocation=s.travel.prepareTeleports([{targetId:s.player.id,mapId:owned.CAMP_MAP,location:[...location],coordinates:'runtime'}],[])
+    relocation.apply();relocation.publish?.()
+  }
+  place(ORDER_JUMP)
+  const saved=structuredClone(s.createCheckpoint())
+  assert.equal(saved.sourceGroundOrder.coverage.length,4,'empty supplied sectors retain coverage')
+  assert.ok(saved.sourceGroundOrder.find.every((bucket:any)=>bucket.keys.length>0),'checkpoint writes occupied Find buckets only')
+  place(ORDER_START)
   s.applyCheckpoint(s.validateCheckpoint(saved))
   assert.equal(s.mapId,owned.CAMP_MAP);assert.deepEqual(position(s.player),[...ORDER_JUMP])
   assert.equal(scriptValue(s,1),0);assert.equal(scriptValue(s,2),0);assert.equal(tileMarkers(s).length,0);assert.equal(sectorMarkers(s).length,0)

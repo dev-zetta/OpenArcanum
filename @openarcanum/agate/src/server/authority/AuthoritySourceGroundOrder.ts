@@ -469,7 +469,10 @@ export default class AuthoritySourceGroundOrder {
         }
       }
       for (const bucket of map.find) {
-        const address = this.#sector({mapId: map.mapId, sector: bucket.sector}), keys = bucket.rows.map(key => {const current = sourceKeys.get(key); check(current, 'unknown source Find row'); return current})
+        const address = this.#sector({mapId: map.mapId, sector: bucket.sector})
+        // The coverage roster records empty supplied sectors independently.
+        if (bucket.rows.length === 0) continue
+        const keys = bucket.rows.map(key => {const current = sourceKeys.get(key); check(current, 'unknown source Find row'); return current})
         check(!state.find.has(skey(address)) && keys.length <= BUCKET, 'duplicate or oversized source Find bucket'); state.find.set(skey(address), Object.freeze(keys))
         for (const key of keys) {const entry = state.entries.get(key)!; check(entry.pose && !entry.find && skey(sectorAt(entry.pose)) === skey(address), 'source Find membership differs'); state.entries.set(key, {...entry, find: address})}
       }
