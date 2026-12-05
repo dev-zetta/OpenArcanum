@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {createHash} from 'node:crypto'
-import {createReadStream} from 'node:fs'
-import {chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile} from 'node:fs/promises'
+import {constants, createReadStream} from 'node:fs'
+import {access, chmod, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
@@ -16,6 +16,7 @@ const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n'
 const importCommands = ['import-alpha-world', 'stage-alpha-source', 'convert-alpha-region', 'import-alpha-scripts',
   'build-game-scripts', 'assemble-alpha-world', 'assemble-alpha-melee']
 const modules = ['workerpool', 'esbuild', '@esbuild/linux-x64', '@typescript/typescript-linux-x64', '@types/node', 'undici-types']
+const usage = 'Build the application first, then run npm run package:linux-alpha -- --out <new directory> --appimagetool <official x86-64 AppImage> --runtime <official type-2 x86-64 runtime>'
 
 async function hash(filename: string) {
   const digest = createHash('sha256')
@@ -37,10 +38,15 @@ async function copy(from: string, to: string) {
     filter: source => !source.endsWith('.map')})
 }
 
-const {values} = parseArgs({options: {out: {type: 'string'}, help: {type: 'boolean'}}})
-if (values.help) console.info('Build the application first, then run npm run package:linux-alpha -- --out <new directory>')
+const {values} = parseArgs({options: {out: {type: 'string'}, appimagetool: {type: 'string'}, runtime: {type: 'string'}, help: {type: 'boolean'}}})
+if (values.help) console.info(usage)
 else {
-  assert.ok(values.out && process.platform === 'linux' && process.arch === 'x64', 'Choose --out on a Linux x86_64 build host')
+  assert.ok(process.platform === 'linux' && process.arch === 'x64', 'Build the AppImage on Linux x86_64')
+  assert.ok(values.out && values.appimagetool && values.runtime, usage)
+  const tool = await realpath(values.appimagetool), appImageRuntime = await realpath(values.runtime)
+  assert.ok((await stat(tool)).isFile() && (await stat(appImageRuntime)).isFile(), 'Provide the AppImage tool and runtime as files')
+  await access(tool, constants.X_OK)
+  const toolHash = await hash(tool), appImageRuntimeHash = await hash(appImageRuntime)
   const project = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')) as {version: string; devDependencies: {electron: string}}
   assert.match(project.version, /^\d+\.\d+\.\d+$/)
   const electron = load('electron') as string
@@ -50,15 +56,20 @@ else {
   await mkdir(output, {mode: 0o700})
   const work = await mkdtemp(path.join(tmpdir(), 'openarcanum-linux-alpha-'))
   try {
-    const payload = path.join(work, 'payload'), runtime = path.join(payload, 'runtime'), app = path.join(runtime, 'resources', 'app')
+    const appDir = path.join(work, 'OpenArcanum.AppDir'), runtime = path.join(appDir, 'runtime'), app = path.join(runtime, 'resources', 'app')
     for (const entry of await readdir(path.dirname(electron))) {
       if (entry !== 'resources') await copy(path.join(path.dirname(electron), entry), path.join(runtime, entry))
     }
     for (const entry of await readdir(path.join(path.dirname(electron), 'resources'))) {
       if (entry !== 'default_app.asar') await copy(path.join(path.dirname(electron), 'resources', entry), path.join(runtime, 'resources', entry))
     }
-    await copy(path.join(root, 'packaging/linux/openarcanum.sh'), path.join(payload, 'openarcanum'))
-    await chmod(path.join(payload, 'openarcanum'), 0o755)
+    await copy(path.join(root, 'packaging/linux/openarcanum.sh'), path.join(appDir, 'openarcanum'))
+    await chmod(path.join(appDir, 'openarcanum'), 0o755)
+    await symlink('openarcanum', path.join(appDir, 'AppRun'))
+    for (const entry of ['openarcanum.desktop', 'openarcanum.png'])
+      await copy(path.join(root, 'packaging/linux', entry), path.join(appDir, entry))
+    await copy(path.join(root, 'packaging/linux/appimage-runtime.LICENSE'), path.join(app, 'LICENSE.AppImageRuntime'))
+    await symlink('openarcanum.png', path.join(appDir, '.DirIcon'))
     for (const entry of ['config.json', 'config/project.js', 'dist', 'dist-electron', 'LICENSE', 'THIRD_PARTY_NOTICES.md',
       '@openarcanum/agate/package.json', '@openarcanum/agate/dist', '@openarcanum/agate/dist-types',
       'examples/inventory-workshop/module.json', 'examples/inventory-workshop/data']) {
@@ -75,14 +86,18 @@ else {
     await build({absWorkingDir: root, entryPoints: Object.fromEntries(importCommands.map(name => [name, `scripts/${name}.mts`])),
       outdir: path.join(app, 'scripts'), outExtension: {'.js': '.mjs'}, bundle: true, platform: 'node', format: 'esm', target: 'node24',
       external: ['esbuild'], banner: {js: "import {createRequire as createPackageRequire} from 'node:module'; const require=createPackageRequire(import.meta.url);"}})
-    const rpm = `openarcanum-alpha-${project.version}-0.1.alpha.x86_64.rpm`
-    await run('rpmbuild', ['-bb', '--define', `_topdir ${work}`, '--define', `_tmppath ${work}`, '--define', `alpha_version ${project.version}`,
-      path.join(root, 'packaging/linux/openarcanum-alpha.spec')], {...process.env, OPENARCANUM_RPM_PAYLOAD: payload})
-    const artifact = path.join(output, rpm)
-    await cp(path.join(work, 'RPMS', 'x86_64', rpm), artifact, {force: false, errorOnExist: true})
-    await writeFile(path.join(output, 'SHA256SUMS'), `${await hash(artifact)}  ${rpm}\n`, {flag: 'wx'})
-    await writeFile(path.join(output, 'build.json'), json({...packageInfo, rpm,
-      hashes: {electron: await hash(electron), main: await hash(path.join(app, 'dist-electron/main.cjs')),
+    const appImage = `OpenArcanum-${project.version}-alpha-x86_64.AppImage`
+    const built = path.join(work, appImage), artifact = path.join(output, appImage)
+    await run(tool, ['--no-appstream', '--runtime-file', appImageRuntime,
+      '--mksquashfs-opt=-processors', '--mksquashfs-opt=2', '--mksquashfs-opt=-mem', '--mksquashfs-opt=256M', appDir, built],
+    {...process.env, APPIMAGE_EXTRACT_AND_RUN: '1', ARCH: 'x86_64', VERSION: project.version})
+    await cp(built, artifact, {force: false, errorOnExist: true})
+    await chmod(artifact, 0o755)
+    const artifactHash = await hash(artifact)
+    await writeFile(path.join(output, 'SHA256SUMS'), `${artifactHash}  ${appImage}\n`, {flag: 'wx'})
+    await writeFile(path.join(output, 'build.json'), json({...packageInfo, appImage,
+      hashes: {appImage: artifactHash, appimagetool: toolHash, appImageRuntime: appImageRuntimeHash,
+        electron: await hash(electron), main: await hash(path.join(app, 'dist-electron/main.cjs')),
         preload: await hash(path.join(app, 'dist-electron/preload.cjs')), ui: await hash(path.join(app, 'dist/index.html')),
         authority: await hash(path.join(app, '@openarcanum/agate/dist/authority.cjs'))}}), {flag: 'wx'})
     console.info(`Built Linux alpha ${artifact}`)

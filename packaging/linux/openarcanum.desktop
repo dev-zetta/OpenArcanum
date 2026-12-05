@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=OpenArcanum
+Comment=Play the OpenArcanum Shrouded Hills alpha
+Exec=openarcanum
+Icon=openarcanum
+Categories=Game;RolePlaying;
+Terminal=false

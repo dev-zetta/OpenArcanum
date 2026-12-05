@@ -4,7 +4,7 @@ import {spawn} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {once} from 'node:events'
 import {createReadStream} from 'node:fs'
-import {mkdir, mkdtemp, readFile, realpath, rm, writeFile} from 'node:fs/promises'
+import {mkdir, mkdtemp, open, readFile, realpath, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
@@ -21,13 +21,14 @@ const entrance = `${town.name}/Sector/1315/1409/Scenery/static-${hash(JSON.strin
 const exit = `${temple.name}/Sector/1/1/Scenery/27848CE5-A764-4660-B979-1A6C6FEC4CC9.json`
 const oldSpace = '--max-old-space-size=512', semiSpace = '--max-semi-space-size=8'
 const allowedData = 8589934592
-const argsHelp = 'Use --launcher <installed openarcanum> --data <party-enabled melee-world> --out <new evidence directory> [--save-dir <new private directory>] [--xvfb]'
+const argsHelp = 'Use --launcher <installed openarcanum> or --appimage <shipped AppImage> with --data <party-enabled melee-world> --out <new evidence directory> [--save-dir <new private directory>] [--xvfb]'
 
 type Preset = {opponent: string; spawn: number[]; dagger: string; sogg: string}
 type Vitals = CombatReading['target']['vitals']
 type Strike = {commandId: number; frame: number; weapon: number; health: number; fatigue: number}
 type Landing = {map: string; location: number[]; sound: number[] | null; epoch: number; scriptEpoch: number}
 type CdpEvent = {id?: number; method?: string; sessionId?: string; result?: unknown; error?: {message: string}; params?: unknown}
+type PackagePayload = {launcher: string; prefix: string; executable: string; authority: string; main: string; preload: string; ui: string}
 
 class CdpConnection {
   #id = 0
@@ -131,6 +132,49 @@ async function fileHash(filename: string) {
   return digest.digest('hex')
 }
 
+async function extractAppImage(artifact: string, work: string) {
+  const file = await open(artifact, 'r')
+  try {
+    assert.ok((await file.stat()).isFile(), 'Choose a Type 2 AppImage file')
+    const header = Buffer.alloc(11)
+    assert.equal((await file.read(header, 0, header.length, 0)).bytesRead, header.length)
+    assert.equal(header.subarray(0, 4).toString('hex'), '7f454c46', 'Expected an ELF AppImage')
+    assert.equal(header.subarray(8).toString('hex'), '414902', 'Expected a Type 2 AppImage')
+  } finally {await file.close()}
+  const sha256 = await fileHash(artifact)
+  const env = {...process.env, PATH: '/usr/bin:/bin'} as NodeJS.ProcessEnv
+  for (const key of ['APPIMAGE_EXTRACT_AND_RUN', 'APPIMAGE', 'APPDIR', 'ARGV0']) delete env[key]
+  const child = spawn(artifact, ['--appimage-extract'], {cwd: work, env, stdio: ['ignore', 'ignore', 'pipe'], timeout: 120_000, killSignal: 'SIGKILL'})
+  let log = ''
+  child.stderr.on('data', (bytes: Buffer) => {log = (log + bytes.toString()).slice(-4000)})
+  const [code, signal] = await once(child, 'close')
+  assert.equal(code, 0, `AppImage extraction failed (${signal ?? code})${log ? '\n' + log : ''}`)
+  assert.equal(await fileHash(artifact), sha256, 'The AppImage changed during extraction')
+  const prefix = await realpath(path.join(work, 'squashfs-root'))
+  assert.ok(within(work, prefix), 'AppImage extraction escaped project scratch')
+  const launcher = path.join(prefix, 'AppRun')
+  assert.equal(await realpath(launcher), path.join(prefix, 'openarcanum'), 'AppRun does not resolve to the extracted launcher')
+  return {launcher, prefix, artifact: {file: artifact, sha256, extraction: 'appimage-extract'}}
+}
+
+async function packagePayload(launcher: string, prefix: string): Promise<PackagePayload> {
+  const app = path.join(prefix, 'runtime/resources/app')
+  const executable = await realpath(path.join(prefix, 'runtime/electron'))
+  const authority = await realpath(path.join(app, '@openarcanum/agate/dist/authority.cjs'))
+  const main = await realpath(path.join(app, 'dist-electron/main.cjs'))
+  const preload = await realpath(path.join(app, 'dist-electron/preload.cjs'))
+  const ui = await realpath(path.join(app, 'dist/index.html'))
+  assert.ok([await realpath(launcher), executable, authority, main, preload, ui].every(file => within(prefix, file)),
+    'A packaged runtime file resolved outside its package')
+  return {launcher, prefix, executable, authority, main, preload, ui}
+}
+
+async function payloadHashes(payload: PackagePayload) {
+  const {launcher, executable, authority, main, preload, ui} = payload
+  return {launcherSha256: await fileHash(launcher), electronSha256: await fileHash(executable), authoritySha256: await fileHash(authority),
+    mainSha256: await fileHash(main), preloadSha256: await fileHash(preload), uiSha256: await fileHash(ui)}
+}
+
 async function processLimits(pid: number) {
   const limits = await readFile(`/proc/${pid}/limits`, 'utf8')
   const data = /^Max data size\s+(\d+)\s+(\d+)\s+bytes\s*$/m.exec(limits)
@@ -138,14 +182,12 @@ async function processLimits(pid: number) {
   return {dataSoftBytes: Number(data![1]), dataHardBytes: Number(data![2])}
 }
 
-async function packageProcesses(pid: number, authorityPid: number, renderer: {pid: number; heapLimitBytes: number}, prefix: string) {
-  const expectedExecutable = await realpath(path.join(prefix, 'runtime/electron'))
-  const entry = await realpath(path.join(prefix, 'runtime/resources/app/@openarcanum/agate/dist/authority.cjs'))
-  assert.ok(within(prefix, expectedExecutable) && within(prefix, entry), 'Packaged executable or authority resolved outside the installation')
+async function packageProcesses(pid: number, authorityPid: number, renderer: {pid: number; heapLimitBytes: number}, payload: PackagePayload) {
+  const entry = payload.authority
   const executable = await realpath(`/proc/${pid}/exe`)
   const authorityExecutable = await realpath(`/proc/${authorityPid}/exe`)
   const command = (await readFile(`/proc/${authorityPid}/cmdline`, 'utf8')).split('\0')
-  assert.equal(executable, expectedExecutable)
+  assert.equal(executable, payload.executable)
   assert.equal(authorityExecutable, executable)
   const authorityFile = command.find(arg => arg.endsWith('/dist/authority.cjs'))
   assert.ok(authorityFile, 'The running authority did not launch its installed script')
@@ -157,7 +199,7 @@ async function packageProcesses(pid: number, authorityPid: number, renderer: {pi
   assert.ok(rendererCommand.includes(`--js-flags=${oldSpace} ${semiSpace}`), 'The installed renderer is missing its V8 flags')
   assert.ok(renderer.heapLimitBytes > 0 && renderer.heapLimitBytes <= 560 * 1024 * 1024,
     `Renderer V8 heap limit was ${renderer.heapLimitBytes} bytes`)
-  return {pid, authorityPid, executable, entry, authoritySha256: await fileHash(entry),
+  return {pid, authorityPid, executable, entry, electronSha256: await fileHash(`/proc/${pid}/exe`), authoritySha256: await fileHash(entry),
     launcherLimits: await processLimits(pid), authorityLimits: await processLimits(authorityPid),
     renderer: {...renderer, limits: await processLimits(renderer.pid)}}
 }
@@ -177,11 +219,11 @@ function checkedLanding(reading: AlphaDesktopState, map: string, position: reado
   return {map, location: reading.location, sound: reading.sound, epoch: reading.epoch, scriptEpoch: reading.scriptEpoch}
 }
 
-async function playPhase(phase: 'save' | 'load', launch: {launcher: string; prefix: string; env: NodeJS.ProcessEnv; output: string;
+async function playPhase(phase: 'save' | 'load', launch: {payload: PackagePayload; env: NodeJS.ProcessEnv; output: string;
   work: string; checkpoint: string; software: string[]}, preset: Preset) {
-  const {launcher, prefix, env, output, work, checkpoint, software} = launch
+  const {payload, env, output, work, checkpoint, software} = launch
   const {opponent, dagger, sogg} = preset
-  const app = spawn(launcher, [...software, '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0',
+  const app = spawn(payload.launcher, [...software, '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0',
     `--user-data-dir=${path.join(work, 'profile')}`],
     {cwd: work, env, stdio: ['ignore', 'pipe', 'pipe']})
   const closed = once(app, 'close')
@@ -227,7 +269,7 @@ async function playPhase(phase: 'save' | 'load', launch: {launcher: string; pref
         state: string; pid: number; versions: {electron: string; node: string}; dataPath: string; renderer: {pid: number; heapLimitBytes: number}}
     assert.ok(app.pid && runtime.state === 'running' && runtime.pid > 0)
     assert.equal(await realpath(runtime.dataPath), env.OPENARCANUM_DATA_PATH)
-    const processes = {...await packageProcesses(app.pid, runtime.pid, runtime.renderer, prefix), versions: runtime.versions}
+    const processes = {...await packageProcesses(app.pid, runtime.pid, runtime.renderer, payload), versions: runtime.versions}
     console.info(`Installed ${phase} session loaded Shrouded Hills with the packaged authority`)
 
     const travel = async (target: string, map: string, fromEpoch: number, landing: readonly number[], sound: readonly number[]) => {
@@ -398,15 +440,17 @@ async function playPhase(phase: 'save' | 'load', launch: {launcher: string; pref
 }
 
 async function main() {
-  const {values} = parseArgs({options: {launcher: {type: 'string'}, data: {type: 'string'}, out: {type: 'string'},
+  const {values} = parseArgs({options: {launcher: {type: 'string'}, appimage: {type: 'string'}, data: {type: 'string'}, out: {type: 'string'},
     'save-dir': {type: 'string'}, xvfb: {type: 'boolean'}, help: {type: 'boolean'}}})
   if (values.help) {console.info(argsHelp); return}
   assert.equal(process.platform, 'linux')
-  assert.ok(values.launcher && (values.data || process.env.OPENARCANUM_DATA_PATH) && values.out, argsHelp)
+  assert.ok(Boolean(values.launcher) !== Boolean(values.appimage) && (values.data || process.env.OPENARCANUM_DATA_PATH) && values.out, argsHelp)
   assert.equal(process.env.OPENARCANUM_LOCAL_TMP_ROOT, path.join(root, 'local-tmp'), 'Use the project-local temporary directory launcher')
+  const scratch = await realpath(tmpdir())
+  assert.equal(scratch, await realpath(path.join(root, 'local-tmp/scratch')), 'Use project-local scratch for package extraction')
   assert.ok([oldSpace, semiSpace].every(value => process.execArgv.includes(value)), 'Use the 512 MiB/8 MiB V8 limits for the driver')
   await processLimits(process.pid)
-  const launcher = await realpath(values.launcher), prefix = path.dirname(launcher)
+  const packagePath = await realpath(values.appimage ?? values.launcher!)
   const data = await realpath(values.data ?? process.env.OPENARCANUM_DATA_PATH!), output = path.resolve(values.out)
   const manifest = await readFile(path.join(data, 'alpha-world-manifest.json')), worldSha256 = hash(manifest)
   const header = JSON.parse(manifest.toString()) as {format: string; sourceProfile: string; melee?: Preset}
@@ -415,9 +459,12 @@ async function main() {
   assert.ok(header.melee?.opponent && header.melee.dagger && header.melee.sogg, 'Choose the party-enabled alpha campaign')
   await mkdir(path.dirname(output), {recursive: true})
   await mkdir(output, {mode: 0o700})
-  const work = await mkdtemp(path.join(tmpdir(), 'openarcanum-installed-witness-'))
+  const work = await mkdtemp(path.join(scratch, 'openarcanum-installed-witness-'))
   let display: Awaited<ReturnType<typeof startAlphaDisplay>> | undefined
   try {
+    const extracted = values.appimage ? await extractAppImage(packagePath, work) : undefined
+    const payload = await packagePayload(extracted?.launcher ?? packagePath, extracted?.prefix ?? path.dirname(packagePath))
+    const hashes = await payloadHashes(payload)
     const saveDirectory = values['save-dir'] ? path.resolve(values['save-dir']) : path.join(work, 'saves')
     if (values['save-dir']) {
       await mkdir(path.dirname(saveDirectory), {recursive: true})
@@ -430,7 +477,7 @@ async function main() {
     for (const key of ['ELECTRON_RUN_AS_NODE', 'OPENARCANUM_DEVELOPMENT_MAP', 'OPENARCANUM_SCRIPT_MANIFEST', 'OPENARCANUM_MODULE']) delete (env as NodeJS.ProcessEnv)[key]
     const software = display ? ['--ozone-platform=x11', '--force-device-scale-factor=1', '--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : []
     const checkpoint = path.join(env.OPENARCANUM_ALPHA_SAVE_DIR, `alpha-${worldSha256}.json`)
-    const launch = {launcher, prefix, env, output, work, checkpoint, software}
+    const launch = {payload, env, output, work, checkpoint, software}
     const saved = await playPhase('save', launch, header.melee)
     assert.ok(saved.saved)
     assert.throws(() => process.kill(saved.processes.authorityPid, 0), {code: 'ESRCH'}, 'The first authority must exit before restart')
@@ -440,16 +487,19 @@ async function main() {
     assert.throws(() => process.kill(loaded.processes.authorityPid, 0), {code: 'ESRCH'}, 'The fresh authority must exit after returning')
     assert.notEqual(saved.processes.pid, loaded.processes.pid)
     assert.notEqual(saved.processes.authorityPid, loaded.processes.authorityPid)
-    assert.equal(saved.processes.authoritySha256, loaded.processes.authoritySha256)
+    for (const phase of [saved, loaded]) {
+      assert.equal(phase.processes.electronSha256, hashes.electronSha256)
+      assert.equal(phase.processes.authoritySha256, hashes.authoritySha256)
+    }
+    assert.deepEqual(await payloadHashes(payload), hashes, 'The package payload changed during the route')
+    if (extracted) assert.equal(await fileHash(packagePath), extracted.artifact.sha256, 'The AppImage changed during the route')
     assert.equal(checkpointSha256, await fileHash(checkpoint), 'Loading changed the checkpoint bytes')
     assert.deepEqual([loaded.resumed.landing.location, loaded.resumed.landing.sound, loaded.resumed.placement, loaded.resumed.savedAt],
       [saved.saved.landing.location, saved.saved.landing.sound, saved.saved.placement, saved.saved.savedAt])
     assert.deepEqual([loaded.returned.charisma, loaded.returned.points, loaded.returned.placement, loaded.returned.vitals],
       [saved.returned.charisma, saved.returned.points, saved.returned.placement, saved.returned.vitals])
-    const app = path.join(prefix, 'runtime/resources/app')
-    const report = {format: 'openarcanum-installed-alpha-desktop', version: 1, launcher, launcherSha256: await fileHash(launcher),
-      electronSha256: await fileHash(saved.processes.executable), mainSha256: await fileHash(path.join(app, 'dist-electron/main.cjs')),
-      uiSha256: await fileHash(path.join(app, 'dist/index.html')), worldSha256, checkpointSha256,
+    const report = {format: 'openarcanum-installed-alpha-desktop', version: 1, launcher: payload.launcher, ...hashes,
+      ...(extracted ? {artifact: extracted.artifact} : {}), worldSha256, checkpointSha256,
       ...(values['save-dir'] ? {checkpoint} : {}), saved, loaded}
     await writeFile(path.join(output, 'receipt.json'), JSON.stringify(report, null, 2) + '\n', {flag: 'wx', mode: 0o600})
     console.info(`Verified the installed Shrouded Hills route. Evidence saved in ${output}`)

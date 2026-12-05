@@ -4,20 +4,20 @@ Status on 2026-12-05. The local authority foundation (M1) is established. The
 Shrouded Hills alpha route has a clean import command for its pinned local
 installation. The integrated desktop and headless replays verify dialogue,
 recruitment, dagger combat and temple travel through a fresh-session reload.
-Wine and Ghidra confirm the selected Sogg behavior. The private Fedora RPM
-passed a clean isolated install through uninstall. The public release still
-needs clean-machine qualification, renderer isolation and responsiveness
-verification. [Linux alpha package](LINUX_ALPHA_PACKAGE.md) · [Feature roadmap](FEATURE_ROADMAP.md)
+Wine and Ghidra confirm the selected Sogg behavior. The Docker-built Linux
+AppImage passed local import, gameplay, fresh reload and removal on Fedora 45.
+The public release still needs clean-machine qualification, renderer isolation
+and responsiveness verification. [Linux alpha package](LINUX_ALPHA_PACKAGE.md) · [Feature roadmap](FEATURE_ROADMAP.md)
 
 ## Implementation progress
 
 | Area | Verified scope | Work still needed |
 | --- | --- | --- |
-| Desktop, local server and saves | Electron owns a loopback authority process. One player and read-only observers use protocol 50. Supported state uses transactional checkpoints, currently schema 91. A fresh launch from the Fedora RPM restored the temple checkpoint, Sogg's waiting membership, William's dialogue and encounter state, and the equipped dagger. | Repeat the desktop lifecycle on a separate clean machine and isolate renderer privileges. [Linux alpha package](LINUX_ALPHA_PACKAGE.md) and [development notes](DEVELOPMENT.md). |
+| Desktop, local server and saves | Electron owns a loopback authority process. One player and read-only observers use protocol 50. Supported state uses transactional checkpoints, currently schema 91. A fresh launch from the Linux AppImage restored the temple checkpoint, Sogg's waiting membership, William's dialogue and encounter state, and the equipped dagger. | Repeat the desktop lifecycle on a separate clean machine and isolate renderer privileges. [Linux alpha package](LINUX_ALPHA_PACKAGE.md) and [development notes](DEVELOPMENT.md). |
 | Maps and interactions | Selected original maps render with recovered geometry, collision, roofs and lighting. Reviewed doors, container transfers, item identity and selected map transitions have client or authority tests. | Validate the chosen route's complete movement, terrain, visuals, sound and interactions in the normal desktop client. [Travel](TRAVEL.md) and [inventory recovery](INVENTORY_RECOVERY.md). |
 | Combat, items and AI | Selected original NPCs have independent damage reactions and defender reads. The equipped dagger applies damage at its original strike frame. Focused replays cover armor, Electrical Shield, exhaustion, death, corpse drops, loot and decay. Utility AI and behavior trees drive owned and reviewed NPC and follower behaviors. | Qualify responsive combat on the chosen route and expand weapons, spells, turn-based combat, opponent behavior and data coverage in later slices. [NPC bodies](ORIGINAL_NPC_BODIES.md), [player combat](ORIGINAL_PLAYER_COMBAT.md) and [AI](AI.md). |
 | Story, party and progression | Desktop and headless runs verify the Charisma purchase and Sogg's recruitment and waiting state alongside the encounter and travel. Wine and Ghidra confirm the selected recruitment and Wait behavior. Character creation and more progression branches run in owned workshops. | Implement original character creation and expand dialogue, follower and progression coverage beyond this route. [Dialogue and quests](DIALOGUE_QUESTS.md), [follower loyalty](ORIGINAL_FOLLOWER_LOYALTY.md) and [campaign state](ORIGINAL_CAMPAIGN.md). |
-| Assets, scripts and modding | The offline RPM importer assembles and verifies both alpha regions, route scripts and sector audio from the pinned installation and the reviewed campaign inputs. The documented local corpus has 2,399 SCR files converted to editable TS7 and 709 indexed DLGs. ScriptEngine runs a verified subset of original operations. | Repeat the package import on a separate clean machine. Full dialogue expressions, opcode behavior and external authoring are later work. [Alpha source import](ALPHA_SOURCE_IMPORT.md), [data pipeline](formats/DATA_PIPELINE.md) and [scripting](SCRIPTING.md). |
+| Assets, scripts and modding | The offline AppImage importer assembles and verifies both alpha regions, route scripts and sector audio from the pinned installation and the reviewed campaign inputs. The documented local corpus has 2,399 SCR files converted to editable TS7 and 709 indexed DLGs. ScriptEngine runs a verified subset of original operations. | Repeat the package import on a separate clean machine. Full dialogue expressions, opcode behavior and external authoring are later work. [Alpha source import](ALPHA_SOURCE_IMPORT.md), [data pipeline](formats/DATA_PIPELINE.md) and [scripting](SCRIPTING.md). |
 
 ## Current responsiveness baseline
 
@@ -1364,7 +1364,9 @@ separate smoke test for the packaged application. [Development roadmap](FEATURE_
   oracle. [Wine and Ghidra verification](ALPHA_SOGG_ORACLE.md)
 - [x] Verify the private Fedora RPM from an empty install prefix and RPM
   database through offline import, gameplay, fresh restart and uninstall.
-  [Linux alpha package](LINUX_ALPHA_PACKAGE.md#verified-on-fedora-45-x86_64)
+- [x] Qualify the Docker-built AppImage on the same local game route through
+  fresh reload and removal. [AppImage setup](LINUX_ALPHA_PACKAGE.md)
+- [ ] Verify the AppImage from the first hosted GitHub Actions run.
 - [ ] Qualify the Linux release candidate on a separate clean machine after
   the renderer privilege boundary is addressed.
 - [ ] Resume Walk tail-latency work after the current feature pass. Walk p95
@@ -1917,7 +1919,7 @@ changes remain the next substantial performance work.
 
 The current Electron renderer still runs with Node integration enabled and
 context isolation and sandboxing disabled. The CI workflow configures build
-and smoke checks on Ubuntu. The private Fedora package lifecycle passed on
+and smoke checks on Ubuntu. The AppImage lifecycle passed on
 the development host. Separate clean-machine qualification and renderer
 privilege review are release work. [Linux alpha package](LINUX_ALPHA_PACKAGE.md) · [Electron host](../ember-electron/main.cts) · [CI workflow](../.github/workflows/build.yml)
 

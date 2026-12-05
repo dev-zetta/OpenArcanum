@@ -19,6 +19,11 @@ copies remain with their source/notices for provenance; the current active
 libraries are resolved through npm and the root lockfile. Dependency directories
 and third-party Git histories are not imported as first-party project history.
 
+The Linux alpha AppImage embeds the unmodified AppImage Type 2 runtime from
+tag `20251108`. The AppImage includes its MIT license and the upstream notices
+for its statically linked libraries in `LICENSE.AppImageRuntime` alongside the
+application. [Runtime source and build instructions](https://github.com/AppImage/type2-runtime/tree/20251108) · [Bundled notice](packaging/linux/appimage-runtime.LICENSE)
+
 The original converter's GPLv3-or-later copyright notice is retained at
 [`@openarcanum/asset-converter/LICENSE`](%40openarcanum/asset-converter/LICENSE).
 Its former MIT package metadata was corrected to match that notice.

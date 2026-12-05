@@ -4,7 +4,7 @@ An independent engine reimplementation of **Arcanum: Of Steamworks and Magick Ob
 
 **Work in progress. Active development resumed on October 11, 2026.** This repository continues the 2018 JavaScript rewrite of the original OpenArcanum / ArcanumAlive project, now migrated to TypeScript 7. It is a source-only publication; no complete playable release or end-to-end campaign compatibility is claimed.
 
-The Shrouded Hills development route can be built from the supported original installation and run from a private Fedora x86_64 package. [First alpha setup](docs/ALPHA_SOURCE_IMPORT.md#clean-import-for-the-alpha-route) · [Linux alpha package](docs/LINUX_ALPHA_PACKAGE.md)
+The Shrouded Hills development route can be built from the supported original installation and run from the Linux x86_64 alpha AppImage. [First alpha setup](docs/ALPHA_SOURCE_IMPORT.md#clean-import-for-the-alpha-route) · [AppImage build and setup](docs/LINUX_ALPHA_PACKAGE.md)
 
 ## Current state
 

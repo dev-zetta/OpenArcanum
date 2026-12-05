@@ -196,12 +196,18 @@ async function importWorld(packageLockSha256: string | null, gamePath: string, o
 }
 
 try {
-  const {values} = parseArgs({options: {game: {type: 'string'}, out: {type: 'string'}, 'melee-content': {type: 'string'}, 'dagger-content': {type: 'string'}}})
+  const {values} = parseArgs({options: {game: {type: 'string'}, out: {type: 'string'}, 'melee-content': {type: 'string'},
+    'dagger-content': {type: 'string'}, help: {type: 'boolean'}}})
   const packageLockSha256 = await installedPackageLockSha256()
-  if (!values.game || !values.out || values['dagger-content'] && !values['melee-content'])
-    throw new Error(`Usage: ${packageLockSha256 === null ? 'npm run import:alpha-world --' : 'openarcanum import'} --game <installation> --out <new import directory> [--melee-content <verified local melee data> [--dagger-content <verified local dagger data>]]`)
-  await importWorld(packageLockSha256, path.resolve(values.game), path.resolve(values.out), values['melee-content'] && path.resolve(values['melee-content']),
-    values['dagger-content'] && path.resolve(values['dagger-content']))
+  const command = packageLockSha256 === null ? 'npm run import:alpha-world --' : 'openarcanum import'
+  const out = packageLockSha256 === null ? '--out <new import directory>' : '[--out <new import directory>]'
+  const usage = `Usage: ${command} --game <installation> ${out} [--melee-content <verified local melee data> [--dagger-content <verified local dagger data>]]`
+  if (values.help) console.info(usage)
+  else {
+    if (!values.game || !values.out || values['dagger-content'] && !values['melee-content']) throw new Error(usage)
+    await importWorld(packageLockSha256, path.resolve(values.game), path.resolve(values.out), values['melee-content'] && path.resolve(values['melee-content']),
+      values['dagger-content'] && path.resolve(values['dagger-content']))
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exitCode = 1

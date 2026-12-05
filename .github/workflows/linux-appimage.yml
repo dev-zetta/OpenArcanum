@@ -1,0 +1,29 @@
+name: Linux alpha AppImage
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  appimage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and verify AppImage in Docker
+        run: bash packaging/linux/build-appimage.sh local-data/linux-alpha
+      - name: Archive the executable and checksums
+        working-directory: local-data/linux-alpha
+        run: tar -cf openarcanum-linux-alpha-x86_64.tar OpenArcanum-*-alpha-x86_64.AppImage SHA256SUMS build.json
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          path: local-data/linux-alpha/openarcanum-linux-alpha-x86_64.tar
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
