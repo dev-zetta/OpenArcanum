@@ -1501,7 +1501,7 @@ test('authority snapshots alone change occupancy; renderer time only moves the s
   const client = Object.create(engine.ClientEngine.prototype)
   client.options = {}
   const positions = [], crossings = []
-  const sprite = { async change() {}, setPosition: (x, y) => positions.push([x, y]), setFrame() {} }
+  const sprite = { iso: { visible: true }, async change() {}, setPosition: (x, y) => positions.push([x, y]), setFrame() {} }
   client.ready = true
   client.stopped = false
   client.gameEngine = { events: new EventEmitter() }
@@ -1555,13 +1555,18 @@ function doorReplica({ initialize = true } = {}) {
   client.world = { entityManager: manager }
   client.player = registerClientCritter(engine, manager, { id: '0', sourcePath: '16086.json', base: { type: 'Pc', location: new engine.Location(2, 2) },
     visual: { classes: { current: { animation: 'Stand', sprite: {
-      async change() {}, setPosition() {}, setFrame() {}, loading: false
+      iso: { visible: true }, async change() {}, setPosition() {}, setFrame() {}, loading: false
     } } } } })
   client.map = { id: 'fixture',
     moveEntity: (_actor, from, to) => crossings.push([[from.x, from.y], [to.x, to.y]]) }
   Object.assign(door, { map: client.map }); client.player.map = client.map
   bindClientCritterWorld(manager, client.world, [client.map])
-  client.authority = {}
+  client.authority = {
+    async combat(actorId: string) {
+      assert.equal(actorId, client.player.id)
+      return { status: 'completed', revision: client.authorityState.revision, result: { kind: 'combat', supported: false } }
+    }
+  }
   const snapshot = ({ revision = 1, mutationRevision = revision, location = [2, 2], open = false, movement = null, lastCommand = null } = {}) => ({
     version: 27, critterTerrain: critterTerrain('0'), scriptEpoch: 1, mapId: 'fixture', revision, mutationRevision, generatedNpcs: { version: 1, templates: [], objects: [] }, nativeContainers: { version: 1, templates: [], objects: [] }, nativeItems: { version: 1, templates: [], objects: [] }, itemLifecycle: { version: 1, objects: [] }, managedNpcs: { version: 1, objects: [] }, npcs: [],
     doors: [{ id: door.sourcePath, kind: 'door', label: 'Door', location: [4, 2],
@@ -2451,19 +2456,14 @@ test('Take All cannot submit from an empty, stale, conflicting or unavailable pr
   }
 })
 
-test('a mixed Take All sends the complete intention and recovers unchanged ownership after server rejection', async () => {
+test('a mixed Take All is refused before transport and preserves private ownership', async () => {
   const { client, targetId, existing } = takeAllReplica()
-  client.interactionState.items[0].type = 'Gold'
-  let writes = 0
-  client.authority.takeAll = async () => {
-    writes++
-    throw Object.assign(new Error('Only supported whole Generic items can be transferred'), { code: 'UNSUPPORTED_ITEM' })
-  }
-  client.authority.inventory = async () => ({ status: 'completed', revision: 1,
-    result: { kind: 'inventory', ownerId: '16086.json', items: [existing] } })
+  Object.assign(client.interactionState.items[0], { type: 'Gold', prototypeId: 9076, quantity: 4, weight: 0 })
+  client.authority.takeAll = () => assert.fail('Unsupported batch reached transport')
+  client.authority.inventory = () => assert.fail('Local refusal did not require a private repair read')
   await assert.rejects(client.takeAllItems(targetId), { code: 'UNSUPPORTED_ITEM' })
-  assert.equal(writes, 1)
   assert.deepEqual(client.inventoryState.items, [existing])
+  assert.equal(client.interactionState.status, 'rejected')
   assert.equal(client.interactionState.inspected, undefined)
 })
 
@@ -2484,10 +2484,7 @@ test('a partial, duplicated, fabricated or reordered batch ACK cannot populate o
     if (scenario === 'changed-metadata') batch.inventory.items[2].prototypeId++
     if (scenario === 'wrong-slot') batch.inventory.items[2].slot = 9
     if (scenario === 'changed-existing') batch.inventory.items[1].label = 'Invented label'
-    if (scenario === 'unsupported-type') {
-      Object.assign(client.interactionState.items[0], { type: 'Gold', quantity: 4 })
-      Object.assign(batch.inventory.items[2], { type: 'Gold', quantity: 4 })
-    }
+    if (scenario === 'unsupported-type') Object.assign(batch.inventory.items[2], { type: 'Armor', prototypeId: 8069 })
     client.authority.takeAll = async () => ({ id: 30, status: 'completed', revision: 2, result: batch })
     client.authority.inventory = async () => ({ status: 'completed', revision: 2,
       result: { kind: 'inventory', ownerId: '16086.json', items: [existing] } })

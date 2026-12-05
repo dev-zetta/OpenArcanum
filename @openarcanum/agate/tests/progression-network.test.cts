@@ -16,12 +16,13 @@ const ground = (location, id = GROUND_ITEM_ID) => ({ id, kind: 'ground', label: 
 const pebble = slot => ({ id: GROUND_ITEM_ID, slot, label: GROUND_ITEM_LABEL, type: 'Generic', prototypeId: 900007, canDrop: true, weight: 1 })
 const token = slot => ({ id: TOKEN_ID, slot, label: TOKEN_LABEL, type: 'Generic', prototypeId: 900003, weight: 1 })
 let createAuthorityServer, AUTHORITY_PROTOCOL_VERSION, CHECKPOINT_RULES_VERSION
+let checkpointSchemaVersion: number
 
 before(async () => {
   const { build } = await import('esbuild')
   const result = await build({
     absWorkingDir: root,
-    stdin: { contents: "export { createAuthorityServer } from './server/authority/AuthorityServer.ts'; export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol'; export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity';",
+    stdin: { contents: "export { createAuthorityServer, CHECKPOINT_SCHEMA_VERSION } from './server/authority/AuthorityServer.ts'; export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol'; export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity';",
       resolveDir: source, sourcefile: 'progression-network-test-entry.js' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: { '.glsl': 'text' },
@@ -31,6 +32,7 @@ before(async () => {
   compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(result.outputFiles[0].text, compiled.filename)
   createAuthorityServer = compiled.exports.createAuthorityServer; AUTHORITY_PROTOCOL_VERSION = compiled.exports.AUTHORITY_PROTOCOL_VERSION; CHECKPOINT_RULES_VERSION = compiled.exports.CHECKPOINT_RULES_VERSION
+  checkpointSchemaVersion = compiled.exports.CHECKPOINT_SCHEMA_VERSION
 })
 
 async function setup(t: import("node:test").TestContext, mutate?) {
@@ -249,7 +251,7 @@ test('quest XP, derived level and banked points stay private and restore togethe
     const savedComplete = await send(context, owner, 'save')
     assert.equal(savedComplete.ok, true, savedComplete.message)
     const document = JSON.parse(await fs.readFile(context.server.checkpointStore.filename, 'utf8'))
-    assert.equal(document.version, 78)
+    assert.equal(document.version, checkpointSchemaVersion)
     assert.equal(document.rulesVersion, CHECKPOINT_RULES_VERSION)
     assert.deepEqual(document.character, { experiencePoints: 2100, level: 2, unspentPoints: 6, attributes: baseAttributes(), history: [{ kind: 'quest', questId: QUEST_ID }] })
     assert.deepEqual(document.quests, [{ id: QUEST_ID, status: 'completed' }])

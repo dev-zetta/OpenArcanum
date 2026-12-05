@@ -22,7 +22,6 @@ before(async () => {
     export * from './server/authority/OriginalInventoryRecipeContent';
     export * from './server/authority/OriginalItemBirthTerrain';
     export {default as Manager} from './shared/entity/Manager';
-    export {default as Prototype} from './shared/entity/Prototype';
     export {default as ScriptEngine} from './shared/scripting/ScriptEngine';`,
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-ai-container-registry.ts' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false, external: ['electron', 'workerpool'] })
@@ -31,19 +30,12 @@ before(async () => {
 })
 
 async function fixture() {
-  let patrol: any
-  // Constructor-input setup only: return the actual InventoryOwnership after
-  // registering an actual authored patrol before it captures the source world.
-  const fixtureApi = { ...api, InventoryOwnership: function(map: any, actor: any, options: any) {
-    const manager = map.entityManager, raw = { Base: { type: 'Npc', prototype: 20000, location: [40, 40], offset: [0, 0], flags: [] },
-      Critter: { inventory: [], inventoryIndex: 0, inventorySource: 0, goldId: null, flags: [] }, Npc: { flags: [], waypoints: [], aiProfile: 'owned:patrol' } }
-    const prototype = new api.Prototype(manager); prototype.loadComponents(structuredClone(raw)); manager.prototypes.set('20000', prototype)
-    const allocation = manager.stageEntity('patrol', raw); patrol = allocation.entity; patrol.sourcePath = 'owned:patrol'; patrol.map = map
-    const registration = manager.prepareStagedEntities([allocation]); registration.apply()
-    ;(map.getTile(40, 40).Npc ||= {}).patrol = patrol; map.getSectorFromLocation(patrol.base.location).entities.set('patrol', patrol); registration.publish()
-    return new api.InventoryOwnership(map, actor, options)
-  } }
-  const f = await authorityContainerBirthFixture(fixtureApi)
+  // The patrol is part of the authored world and needs the loader's document
+  // identity when AI binds it. Restored Container and item allocations still
+  // enter through the staged registration path under test.
+  const patrol = { Base: { type: 'Npc', prototype: 20000, location: [40, 40], offset: [0, 0], flags: [] },
+    Critter: { inventory: [], inventoryIndex: 0, inventorySource: 0, goldId: null, flags: [] }, Npc: { flags: [], waypoints: [], aiProfile: 'owned:patrol' } }
+  const f = await authorityContainerBirthFixture(api, { initialNpc: { id: 'patrol', sourcePath: 'owned:patrol', raw: patrol } })
   const rules = { format: 'openarcanum-ai-profiles', version: 1, profiles: [{ id: 'owned:patrol', objectId: 'owned:patrol', home: [40, 40], waypoints: [[41, 40]],
     stepGameMs: 80, waypointWaitGameMs: 80, thinkGameMs: 80, leash: 4, switchMargin: 0.1, minCommitGameMs: 80 }] }
   const ai = new api.Ai(f.map, rules, new Map([['0', f.actor]])), services = new Map([['Owned', ai]])
@@ -60,7 +52,7 @@ async function fixture() {
         return api.Ai.prepareWorldRestore(services, candidate(), 80, undefined, goldRegistry, npc, item, container)
       } }
   }
-  return { ...f, patrol, ai, services, snapshot, candidate, stage }
+  return { ...f, ai, services, snapshot, candidate, stage }
 }
 async function mixedSaved() {
   const f = await fixture()

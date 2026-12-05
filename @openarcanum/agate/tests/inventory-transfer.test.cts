@@ -1,4 +1,5 @@
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const { before, test } = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const os = require('node:os') as typeof import('node:os')
@@ -17,7 +18,7 @@ before(async () => {
   const { build } = await import('esbuild')
   const result = await build({
     absWorkingDir: root,
-    stdin: { contents: `export { createAuthorityServer } from './server/authority/AuthorityServer.ts';
+    stdin: { contents: `export { createAuthorityServer, CHECKPOINT_SCHEMA_VERSION } from './server/authority/AuthorityServer.ts'; export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity';
       export { default as InventoryOwnership, prepareOwnWrites } from './server/authority/InventoryOwnership.ts';`,
     resolveDir: source, sourcefile: 'inventory-transfer-tests.js' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
@@ -47,7 +48,7 @@ async function fixture(t: import("node:test").TestContext, modify?) {
   await server.loadWorld()
   const owner = { data: { joined: true, role: 'owner' } }
   let nextId = 0
-  const command = (type, extra = {}) => server.command(owner, { version: 27, id: ++nextId, actorId: '0', type, ...extra })
+  const command = (type, extra = {}) => server.command(owner, { version: AUTHORITY_PROTOCOL_VERSION, id: ++nextId, actorId: '0', type, ...extra })
   const finish = () => server.advanceMovement(performance.now() + 120000)
   const approach = () => { const result = command('use', { targetId: BOX_ID }); finish(); return result }
   const take = () => command('take', { targetId: BOX_ID, itemId: TOKEN_ID, expectedRevision: server.revision })
@@ -202,8 +203,8 @@ test('current checkpoint restores ownership, position and doors together and rej
   const saved = await command('save')
   assert.equal(saved.ok, true)
   const transferred = await server.checkpointStore.read()
-  assert.equal(transferred.version, 71)
-  assert.equal(transferred.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-containers-ground-tile-sector-follower-terrain-scripts-townmaps-relocations-jump-points-object-lights-object-terrain-runtime-references-source-ground-order-light-population-townmap-notes-skill-purchases-script-health-recovery-potions-eye-candy-item-decay-canonical-resources-item-spell-goals-live-casting-cancellation-realtime-actions-source-spell-world-source-pc-idle-checkpoints-junk-pile-maintenance-ordinary-item-actions-native-dialogue-rewards-original-script-loops-actor-metadata-native-vicinity-source-npc-idle-checkpoints-scalar-null-selectors-talk-hooks-queued-actor-turns-shared-animation-scheduler-npc-run-checkpoints-npc-movement-registry-source-equipment-source-npc-recurring-agendas-native-npc-pickup-targets-original-apprentice-training-source-pc-resting-standalone-source-resources-source-pc-nonfatal-script-damage-active-native-npc-healing-checkpoints-authoritative-ammunition-defender-attack-payload-portal-frame-data-concurrent-tasks-use-object-move-near-source-npc-portal-approach-script-portal-toggle-item-use-request-source-locks-starting-clothing-native-placement-pc-corpse-expiry-v102')
+  assert.equal(transferred.version, engine.CHECKPOINT_SCHEMA_VERSION)
+  assert.equal(transferred.rulesVersion, engine.CHECKPOINT_RULES_VERSION)
   assert.equal(transferred.ownership.items.find(row => row.id === TOKEN_ID).parent, '16086.json')
   const restoredOriginal = server.validateCheckpoint(original)
   server.applyCheckpoint(restoredOriginal)
@@ -513,7 +514,7 @@ test('Take All uses the strict server intention, publishes once and never replay
   assert.deepEqual(server.lastCommand.result, { kind: 'take-all', targetId: BOX_ID })
   assert.equal(JSON.stringify(server.getSnapshot()).includes(TOKEN_ID), false)
   const replay = server.command({ data: { joined: true, role: 'owner' } },
-    { version: 27, id: batch.id, actorId: '0', type: 'take-all', targetId: BOX_ID, expectedRevision: revision })
+    { version: AUTHORITY_PROTOCOL_VERSION, id: batch.id, actorId: '0', type: 'take-all', targetId: BOX_ID, expectedRevision: revision })
   assert.equal(replay.code, 'REPLAYED_COMMAND')
   assert.equal(command('take-all', { targetId: BOX_ID, expectedRevision: revision }).code, 'STALE_REVISION')
   assert.equal(command('take-all', { targetId: BOX_ID, expectedRevision: server.revision }).code, 'EMPTY_CONTAINER')

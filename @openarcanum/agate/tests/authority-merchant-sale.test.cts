@@ -338,8 +338,8 @@ test('authenticated sale intentions bind revision and direction while both publi
 test('postcommit sale publication failure retires the replacement lease without rolling back goods or accepting a replay', async t => {
   const f = await fixture(t), acquired = f.acquire(), offer = offers(acquired.page, 'sell')[0]!, wire = facade(f, t)
   wire.server.publish(); f.merchants.recordRevision(wire.server.mutationRevision)
-  const snapshot = wire.server.getSnapshot
-  wire.server.getSnapshot = () => { throw Error('owned postcommit sale publication fault') }
+  const projectBlood = wire.server.nativeBloodRecords
+  wire.server.nativeBloodRecords = () => { throw Error('owned postcommit sale publication fault') }
   const result = await wire.command(1, acquired.page, offer)
   assert.equal(result.ok, false); assert.equal(result.code, 'SALE_COMMITTED'); assert.match(result.message, /committed|completed|succeeded/i)
   assert.equal(result.merchantUnchanged === true, false); assert.equal(f.merchants.active === null, true)
@@ -348,7 +348,7 @@ test('postcommit sale publication failure retires the replacement lease without 
   assert.equal(f.gold.amount('0'), 332); assert.equal(f.gold.amount(f.bornId), 1211)
   assert.equal(f.ownership.ownedEntries(f.actor.sourcePath).some((row: any) => row.id === acquired.id), false)
   assert.equal(f.ownership.ownedEntries(f.content.stockId).filter((row: any) => row.id === acquired.id).length, 1)
-  const committed = state(f), pools = f.used(); wire.server.getSnapshot = snapshot
+  const committed = state(f), pools = f.used(); wire.server.nativeBloodRecords = projectBlood
   assert.equal((await wire.command(1, acquired.page, offer)).code, 'REPLAYED_COMMAND')
   assert.equal((await wire.command(2, acquired.page, offer)).code, 'MERCHANT_EXPIRED')
   assert.equal(state(f), committed); f.assertUsed(pools)

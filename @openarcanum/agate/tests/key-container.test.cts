@@ -1,4 +1,5 @@
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const { before, test } = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const os = require('node:os') as typeof import('node:os')
@@ -13,7 +14,7 @@ before(async () => {
   const { build } = await import('esbuild')
   const result = await build({
     absWorkingDir: root,
-    stdin: { contents: `export { createAuthorityServer } from './server/authority/AuthorityServer.ts';
+    stdin: { contents: `export { createAuthorityServer } from './server/authority/AuthorityServer.ts'; export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity';
       export { default as InventoryOwnership, prepareOwnWrites, keyMatchesLock } from './server/authority/InventoryOwnership.ts';`,
     resolveDir: source, sourcefile: 'key-container-tests.js' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
@@ -48,7 +49,7 @@ async function fixture(t: import("node:test").TestContext, modify?) {
     await server.loadWorld()
     const owner = { data: { joined: true, role: 'owner' } }
     let id = 0
-    const command = (type, extra = {}) => server.command(owner, { version: 27, id: ++id, actorId: '0', type, ...extra })
+    const command = (type, extra = {}) => server.command(owner, { version: AUTHORITY_PROTOCOL_VERSION, id: ++id, actorId: '0', type, ...extra })
     const finish = () => server.advanceMovement(performance.now() + 120000)
     const use = (targetId, complete = true) => {
       const ack = command('use', { targetId })
@@ -125,7 +126,7 @@ test('putting the authorizing key inside the locked container loses access immed
   assert.deepEqual(first.server.ownership.checkpointStates(), before)
   assert.equal((await first.command('save')).ok, true)
   const bytes = await fs.readFile(checkpointPath, 'utf8')
-  assert.equal(JSON.parse(bytes).rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-containers-ground-tile-sector-follower-terrain-scripts-townmaps-relocations-jump-points-object-lights-object-terrain-runtime-references-source-ground-order-light-population-townmap-notes-skill-purchases-script-health-recovery-potions-eye-candy-item-decay-canonical-resources-item-spell-goals-live-casting-cancellation-realtime-actions-source-spell-world-source-pc-idle-checkpoints-junk-pile-maintenance-ordinary-item-actions-native-dialogue-rewards-original-script-loops-actor-metadata-native-vicinity-source-npc-idle-checkpoints-scalar-null-selectors-talk-hooks-queued-actor-turns-shared-animation-scheduler-npc-run-checkpoints-npc-movement-registry-source-equipment-source-npc-recurring-agendas-native-npc-pickup-targets-original-apprentice-training-source-pc-resting-standalone-source-resources-source-pc-nonfatal-script-damage-active-native-npc-healing-checkpoints-authoritative-ammunition-defender-attack-payload-portal-frame-data-concurrent-tasks-use-object-move-near-source-npc-portal-approach-script-portal-toggle-item-use-request-source-locks-starting-clothing-native-placement-pc-corpse-expiry-v102')
+  assert.equal(JSON.parse(bytes).rulesVersion, engine.CHECKPOINT_RULES_VERSION)
   await first.server.stop()
   const second = await start()
   assert.equal((await second.command('load')).ok, true)

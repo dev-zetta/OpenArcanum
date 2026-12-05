@@ -112,7 +112,7 @@ test('editor admission retains action and independent lifetime faults when a rea
 
 test('editor source Backend joins the authenticated mode and real readiness native ray and canonical Heal',async t=>{
  const f=await fixture(t,{deferBackend:false}),input={parent:f.player,target:f.npc}
- assert.equal(f.backend.policyIdentity,'source-pc16086-npc17190-salve20-v1:editor-occupancy')
+ assert.equal(f.backend.policyIdentity,'source-pc16086-self-npc17190-salve20-v2:editor-occupancy')
  assert.equal(f.player.critter.combatSupported,undefined);assert.equal(api.readAuthorityResourceActor(f.resources,f.npc).profile,'original-npc82-68')
  const tx=f.prepare((d:any)=>{
   f.backend.assertUseReady(f.npc,d);assert.equal(f.backend.initialRangeAllows(input,2,d),true);assert.equal(f.backend.initialRayAllows(input,d),true)

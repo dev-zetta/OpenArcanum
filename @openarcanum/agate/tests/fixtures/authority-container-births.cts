@@ -32,7 +32,13 @@ function originalContainerBirthSourceFixture(api: any) {
   return { files, source, descriptor, reader, async load() { const result = await api.loadOriginalContainerBirthContent(descriptor, reader); if (!result) throw Error('Expected owned Container content'); return result } }
 }
 
-async function authorityContainerBirthFixture(api: any, options: { terrainMetadata?: number; prototype?: (raw: any) => void } = {}) {
+interface InitialNpc {
+  id: string
+  sourcePath: string
+  raw: { Base: { prototype: number } } & Record<string, unknown>
+}
+
+async function authorityContainerBirthFixture(api: any, options: { terrainMetadata?: number; prototype?: (raw: any) => void; initialNpc?: InitialNpc } = {}) {
   const source = originalContainerBirthSourceFixture(api), catalog = await source.load(), itemSource = originalInventoryRecipesFixture(api), itemCatalog = await itemSource.load()
   const pcRaw = { Base: { type: 'Pc', prototype: 16086, location: [5, 6], offset: [0, 0], flags: [] }, Critter: { inventory: [], inventoryIndex: 0, inventorySource: 0, goldId: null, flags: [] } }
   const stockRaw = { Base: { type: 'Container', prototype: 3401, location: [9, 10], offset: [0, 0], flags: [] }, Container: { inventory: [], inventoryIndex: 0, inventorySource: 0, flags: [], keyId: 0 } }
@@ -40,6 +46,8 @@ async function authorityContainerBirthFixture(api: any, options: { terrainMetada
   const documents = new Map<string, any>(itemCatalog.templates.map((template: any) => [String(template.prototypeId), structuredClone(template.sourceRaw)]))
   const containerRaw = structuredClone(catalog.template.sourceRaw); options.prototype?.(containerRaw)
   documents.set('3043', containerRaw); documents.set('16086', pcRaw); documents.set('3401', stockRaw); documents.set('9076', goldRaw)
+  const npc = options.initialNpc
+  if (npc) documents.set(String(npc.raw.Base.prototype), npc.raw)
   const events = new EventEmitter(), notifications: string[] = [], manager = new api.Manager({ options: { headless: true }, events,
     assetLoader: { async loadJsonFile(id: string) { return structuredClone(documents.get(id)) } } })
   for (const id of documents.keys()) await manager.loadPrototype(id, id)
@@ -51,6 +59,7 @@ async function authorityContainerBirthFixture(api: any, options: { terrainMetada
     ;(tile[entity.base.type] ||= {})[entity.id] = entity; map.getSectorFromLocation(entity.base.location).entities.set(entity.id, entity); return entity }
   const actor = register(await manager.newEntity('0', { Base: { prototype: 16086 }, Critter: { inventory: [], inventoryIndex: 0, inventorySource: 0, goldId: null } }), '16086.json')
   const stock = register(await manager.newEntity('stock', { Base: { prototype: 3401 }, Container: { inventory: [], inventoryIndex: 0, inventorySource: 0 } }), 'stock')
+  if (npc) register(await manager.newEntity(npc.id, structuredClone(npc.raw)), npc.sourcePath)
   const ownership = new api.InventoryOwnership(map, actor, { getCarryCapacity: () => 1000000 }), transactions = new api.AuthorityItemTransactions(ownership, manager)
   if (ownership.invalidBaseline) throw Error('Authored Container fixture has invalid reciprocal source owners')
   const terrain = originalItemBirthTerrainFixture(api, options.terrainMetadata ?? 0)

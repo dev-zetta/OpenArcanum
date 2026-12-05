@@ -2,6 +2,7 @@
 // Independently authored binary suppliers exercise composition and persistence.
 // Actual converted retail SCR execution is checked separately against local data.
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const {before, test} = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const os = require('node:os') as typeof import('node:os')
@@ -61,7 +62,7 @@ async function fixture(t: import('node:test').TestContext) {
     const events: any[] = [], owner = {data: {joined: true, role: 'owner'}, emit(event: string, payload: unknown) {events.push({event, payload})}}
     const observer = {data: {joined: true, role: 'observer'}, emit() {}}
     server.io = {sockets: {sockets: new Map([['owner', owner], ['observer', observer]])}, close(done: () => void) {done()}, to() {return {emit() {}}}}
-    const command = (type: string, fields: object = {}, socket = owner) => server.command(socket, {version: 27, id: server.lastCommandId + 1,
+    const command = (type: string, fields: object = {}, socket = owner) => server.command(socket, {version: AUTHORITY_PROTOCOL_VERSION, id: server.lastCommandId + 1,
       actorId: '0', mapEpoch: server.mapEpoch, type, ...(type === 'use-item' ? {scriptEpoch: server.scriptEpoch} : {}), ...fields})
     const change = (type: string, fields: object = {}) => command(type, {expectedRevision: server.revision, ...fields})
     const finish = () => {if (server.movement) server.advanceMovement(server.movement.startedAt + 120000)}

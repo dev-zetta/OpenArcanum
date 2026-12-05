@@ -2,6 +2,7 @@
 // Real server movement over independently authored SEC tile-script bytes.
 // No native event32/full-position-refresh or retail persistence claim.
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const {before, afterEach, test} = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const path = require('node:path') as typeof import('node:path')
@@ -16,7 +17,7 @@ let api: any
 
 before(async () => {
   const {build} = await import('esbuild')
-  const result = await build({stdin: {contents: `export {createAuthorityServer} from './server/authority/AuthorityServer';`,
+  const result = await build({stdin: {contents: `export {createAuthorityServer, CHECKPOINT_SCHEMA_VERSION} from './server/authority/AuthorityServer';`,
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-authority-tile-script-movement.ts'},
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: {'.glsl': 'text'}})
@@ -130,7 +131,7 @@ async function fixture(t: import('node:test').TestContext, version: 2 | 3 = 2, f
 
 async function walk(session: {server: any; owner: unknown}, target: readonly [number, number]) {
   const {server, owner} = session
-  const accepted = await server.command(owner, {version: 27, id: server.lastCommandId + 1, actorId: '0',
+  const accepted = await server.command(owner, {version: AUTHORITY_PROTOCOL_VERSION, id: server.lastCommandId + 1, actorId: '0',
     type: 'move', target: [...target]})
   assert.equal(accepted.ok, true, JSON.stringify(accepted)); assert.equal(accepted.status, 'accepted')
   assert.equal(server.movement !== null, true, 'accepted walk owns a route')
@@ -177,10 +178,10 @@ for (const version of [2, 3] as const) test(`real source${version} PC walking ex
 test('schema35 real server checkpoints rewind tile markers and globals and restore both in a fresh world', async t => {
   const f = await fixture(t, 3), session = await f.create(), s = session.server
   const empty = s.createCheckpoint()
-  assert.equal(empty.version, 71); assert.equal(empty.originalTileScripts.version, 1); assert.equal(empty.originalTileScripts.modifiedTiles.length, 0)
+  assert.equal(empty.version, api.CHECKPOINT_SCHEMA_VERSION); assert.equal(empty.originalTileScripts.version, 1); assert.equal(empty.originalTileScripts.modifiedTiles.length, 0)
   await walk(session, TILE)
   const dirty = s.createCheckpoint()
-  assert.equal(dirty.version, 71); assert.equal(dirty.originalTileScripts.identity, empty.originalTileScripts.identity)
+  assert.equal(dirty.version, api.CHECKPOINT_SCHEMA_VERSION); assert.equal(dirty.originalTileScripts.identity, empty.originalTileScripts.identity)
   assert.deepEqual(dirty.originalTileScripts.modifiedTiles, [{mapId: MAP, location: [...TILE]}])
   assert.equal(dirty.scripts.engine.shared.variables['arcanum:1'], 1); assert.equal(dirty.scripts.engine.shared.variables['arcanum:2'], 17)
   const savedFile = path.join(f.directory, 'saved-tile-checkpoint.json')
@@ -228,7 +229,7 @@ test('an unsupported reached tile script rolls back effects and RNG while the co
 
 test('a quiet shared-state tile reached midroute publishes a mutation through the real simulation tick', async t => {
   const f = await fixture(t, 2, false, true), session = await f.create(), s = session.server
-  const accepted = await s.command(session.owner, {version: 27, id: s.lastCommandId + 1, actorId: '0', type: 'move', target: [132, 258]})
+  const accepted = await s.command(session.owner, {version: AUTHORITY_PROTOCOL_VERSION, id: s.lastCommandId + 1, actorId: '0', type: 'move', target: [132, 258]})
   assert.equal(accepted.ok, true, JSON.stringify(accepted)); assert.equal(accepted.status, 'accepted')
   assert.deepEqual(accepted.path, [[...START], [...TILE], [132, 258]])
   assert.equal(s.movement !== null, true, 'the two-step command owns a route')

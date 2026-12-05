@@ -18,11 +18,12 @@ before(async()=>{
     "export {default as HealBackend} from './server/authority/AuthorityOriginalNpcHealSkill'",
     "export {default as Scripts} from './server/authority/AuthorityScripts'",
     "export {default as SourceDamage} from './server/authority/AuthoritySourcePcScriptDamage'",
-    "export {default as Calendar,loadOriginalCalendar} from './server/authority/OriginalCalendar'",
+    "export {default as Calendar,loadOriginalCalendar,readOriginalCalendarDateTimeAtElapsed} from './server/authority/OriginalCalendar'",
     "export {originalItemDecayGameSeconds} from './server/authority/AuthorityOriginalItemDecay'",
     "export {originalRandomBetween} from './shared/scripting/OriginalRandom'",
     "export {default as HealingContext} from './server/authority/AuthorityOriginalNpcHealingContext'",
-    "export {default as Resources,readAuthorityResourceActor} from './server/authority/AuthorityResources'",
+    "export {default as Resources,readAuthorityResourceActor,readAuthorityResourceFinalizingActor} from './server/authority/AuthorityResources'",
+    "export {ORIGINAL_FATIGUE_RECOVERY_DELAY_MS,validateOriginalFatigueQueue} from './server/combat/OriginalFatigue'",
     "export * from './server/authority/OriginalNpcHealingInventoryArt'",
     "export * from './server/authority/OriginalNpcHealingGoldGrid'",
     "export * from './server/authority/OriginalStartingInventoryEcs'",
@@ -41,7 +42,7 @@ before(async()=>{
     "export {default as GameWorld} from './shared/GameWorld'",
     "export {default as GameMap} from './shared/map/GameMap'",
     "export {default as GameEvents} from './shared/misc/EventEmitter'",
-    "export {default as ScriptEngine} from './shared/scripting/ScriptEngine'",
+    "export {default as ScriptEngine,assertScriptFinalizingDraft,readScriptFinalizingFatigueEvents} from './shared/scripting/ScriptEngine'",
     "export {default as Ownership} from './server/authority/InventoryOwnership'",
     "export * as objects from '../../asset-converter/lib/src/maps/OriginalObject.cts'",
     "export * as converter from '../../asset-converter/lib/src/maps/OriginalSocialCatalog.cts'",
@@ -183,16 +184,30 @@ async function backendFixture(t:import('node:test').TestContext,settings:Setting
   calendarContent=await api.loadOriginalCalendar({format:'openarcanum-original-calendar',version:1,profile:'source-arcanum-calendar-v1',sourceEntry:'rules/gameinit.mes',
    source:{path:'owned/calendar.mes',sha256:createHash('sha256').update(calendarBytes).digest('hex')}},{readBytes:async()=>calendarBytes}),
   calendar=new api.Calendar(calendarContent)
+ const gameSeconds=(draft:any)=>{f.engine.assertDraft(draft);return api.originalItemDecayGameSeconds(calendar.dateTimeAt(draft.gameClockMs()))}
  let resources:any
+ const assertRecoveryActor=(actor:any,draft:any)=>{
+  f.engine.assertDraft(draft)
+  assert.equal(actor,f.player,'actual controlled Source actor')
+  assert.equal(api.readAuthorityResourceActor(resources,actor,draft).profile,'original-pc64')
+ }
  resources=new api.Resources({map:f.map,player:f.player,progression:f.progression,ownedRules:null,
   retail:{catalog:f.catalog,actorIds:['0'],realtime:true},assertDraft:(draft:any)=>f.engine.assertDraft(draft),
-  requestOriginalResting(actor:any,draft:any){f.engine.assertDraft(draft);assert.equal(actor===f.player,true,'actual controlled Source actor');assert.equal(api.readAuthorityResourceActor(resources,actor,draft).profile,'original-pc64')
-   draft.enqueueHostEvent({kind:'original-resting',nativeType:7,holderId:'0',scheduledAtSeconds:api.originalItemDecayGameSeconds(calendar.dateTimeAt(draft.gameClockMs()))},3600000)},
+  assertFinalizingDraft:(draft:any)=>api.assertScriptFinalizingDraft(f.engine,draft),
+  requestOriginalResting(actor:any,draft:any){assertRecoveryActor(actor,draft)
+   draft.enqueueHostEvent({kind:'original-resting',nativeType:7,holderId:'0',scheduledAtSeconds:gameSeconds(draft)},3600000)},
+  requestOriginalFatigueRecovery(actor:any,draft:any){assertRecoveryActor(actor,draft)
+   draft.enqueueHostEvent({kind:'original-fatigue',nativeType:8,holderId:'0',subtype:0,scheduledAtSeconds:gameSeconds(draft)},api.ORIGINAL_FATIGUE_RECOVERY_DELAY_MS)},
   publishVitals(changes:any){vitals.push(...structuredClone(changes))}})
- const damage=new api.SourceDamage({manager:f.manager,map:f.map,actor:f.player,scripts:f.scripts,resources,ownership:f.ownership}),
+ const damage=new api.SourceDamage({manager:f.manager,map:f.map,actor:f.player,scripts:f.scripts,resources,ownership:f.ownership,gameSeconds}),
   backend=new api.HealBackend({...f.bindings,resources,lifecycle:f.lifecycle,gold:f.gold}),finalize=f.engine.host.finalizeDraft
  f.ownership.bindNativeItemProfile((entity:any)=>backend.reviewKnownKit(entity),(entity:any)=>backend.weight(entity))
- f.engine.host.finalizeDraft=(draft:any)=>{finalize(draft);resources.finalizeDraft(draft)}
+ f.engine.host.finalizeDraft=(draft:any)=>{
+  const rows=api.readScriptFinalizingFatigueEvents(f.engine,draft),state=api.readAuthorityResourceFinalizingActor(resources,f.player,draft)
+  api.validateOriginalFatigueQueue(rows,state.fatiguePoints<state.maxFatigue&&(state.life!=='dead'||rows.length!==0),
+   (clockMs:number)=>api.originalItemDecayGameSeconds(api.readOriginalCalendarDateTimeAtElapsed(calendar,clockMs)))
+  finalize(draft);resources.finalizeDraft(draft)
+ }
  f.addCleanup(()=>{backend.dispose();damage.dispose();resources.clear();calendar.dispose()})
  if(!settings.deferGold){
   publish(f.engine.prepareDraft((draft:any)=>{assert.equal(f.gold.scriptTransfer(f.player.id,f.actor.sourcePath,25,draft,invocation),true)}))

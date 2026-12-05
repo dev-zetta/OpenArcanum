@@ -1,4 +1,5 @@
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const { before, test } = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const os = require('node:os') as typeof import('node:os')
@@ -136,7 +137,7 @@ async function worldFixture(t) {
     await server.loadWorld()
     const owner = { data: { joined: true, role: 'owner' } }
     let id = 0
-    const command = (type, extra = {}) => server.command(owner, { version: 27, id: ++id, actorId: '0', type, ...extra })
+    const command = (type, extra = {}) => server.command(owner, { version: AUTHORITY_PROTOCOL_VERSION, id: ++id, actorId: '0', type, ...extra })
     const approach = () => { command('use', { targetId: BOX_ID }); server.advanceMovement(performance.now() + 10000) }
     const transfer = type => command(type, { targetId: BOX_ID, ...(type === 'take-all' ? {} : { itemId: TOKEN_ID }),
       expectedRevision: server.revision })

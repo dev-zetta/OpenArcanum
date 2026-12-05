@@ -2,6 +2,7 @@
 // Real route methods and real source/ownership/script/decay services. This
 // deliberately does not start HTTP or claim execution of retail SCR30282.
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const {before, test} = require('node:test') as typeof import('node:test')
 const path = require('node:path') as typeof import('node:path')
 const Module = require('node:module') as typeof import('node:module') & {_nodeModulePaths(root: string): string[]}
@@ -76,7 +77,7 @@ async function fixture(options: {vetoGet?: boolean; lateFault?: boolean} = {}) {
   // The fixture's physical controlled actor reaches the first Food's cardinal
   // neighbor. No source item pose is moved to make pickup artificially pass.
   f.player.base.location.x = 11
-  const command = (type: string, fields: object = {}) => ({id: 1, version: 27, actorId: '0', type, expectedRevision: server.mutationRevision, ...fields})
+  const command = (type: string, fields: object = {}) => ({id: 1, version: AUTHORITY_PROTOCOL_VERSION, actorId: '0', type, expectedRevision: server.mutationRevision, ...fields})
   const close = f.close
   return {...f, source, content, id, entity: f.entities.get(id), server, scripts, decay, hooks, command,
     close() {

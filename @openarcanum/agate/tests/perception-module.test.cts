@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const { before, test } = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const os = require('node:os') as typeof import('node:os')
@@ -186,7 +187,7 @@ test('isolated module loads on the real headless authority with door opacity and
   assert.ok(route.length > 0, 'both sides connect around the barrier')
   assert.ok(route.some(tile => tile.x === 6 && [1, 9, 10].includes(tile.y)), 'closed door is bypassed')
   const use = server.command({ data: { joined: true, role: 'owner' } },
-    { version: 27, id: 1, actorId: '0', type: 'use', targetId: DOOR_ID })
+    { version: AUTHORITY_PROTOCOL_VERSION, id: 1, actorId: '0', type: 'use', targetId: DOOR_ID })
   assert.equal(use.ok, true)
   server.advanceMovement(performance.now() + 10000)
   assert.equal(server.getSnapshot().doors[0].open, true)

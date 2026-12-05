@@ -11,6 +11,7 @@ before(async () => {
   const root = path.resolve(__dirname, '../../..'), {build} = await import('esbuild')
   const built = await build({absWorkingDir: root, stdin: {contents: `
     export {default as Adapter} from './server/authority/AuthorityOriginalNpcAi';
+    export {captureOriginalNpcCopySource,stageOriginalNpcCopyEcs} from './server/authority/OriginalNpcCopyEcs';
     export {default as Ai, captureAuthorityAiActivity, readAuthorityAiActivity, readAuthorityAiOriginalFollowMainGoal} from './server/authority/AuthorityAi';
     export {default as Combat} from './server/authority/AuthorityCombat'; export {parseCombatRules} from './shared/combat/Combat';
     export {default as Manager} from './shared/entity/Manager'; export {default as Progression} from './server/authority/CharacterProgression';
@@ -40,18 +41,24 @@ function ownedSource() {
   const stats=[10,8,8,8,12,14,9,10,0,0,0,0,0,0,0,0,0,24,0,250,0,0,3,3,0,60,0,2]
   const fields:any={NAME:6623,FLAGS:0x404032,SPELL_FLAGS:0,CRITTER_FLAGS:0,CRITTER_FLAGS2:0,NPC_FLAGS:0x680042,NPC_AI_DATA:4,NPC_RETAIL_PRICE_MULTIPLIER:90,NPC_REACTION_BASE:50,NPC_SOCIAL_CLASS:4,NPC_FACTION:0,NPC_GENERATOR_DATA:-1200603008,NPC_WAIT:2,
     HP_DAMAGE:0,CRITTER_FATIGUE_DAMAGE:2,CRITTER_INVENTORY_NUM:7,CRITTER_INVENTORY_SOURCE:0,CRITTER_INVENTORY_LIST_IDX:sparse(sourceChildren.map(objectId),24),CRITTER_STAT_BASE_IDX:sparse(stats),CRITTER_EFFECTS_IDX:sparse([79,330,66]),CRITTER_EFFECT_CAUSE_IDX:sparse([2,9,0]),HP_PTS:0,HP_ADJ:5}
-  const children=sourceChildren.map(id=>`ActivityWorld/source/Generic/${id}.json`)
+  const types=['Armor','Weapon','Food','Food','Scroll','Scroll','Ammo'],prototypes=[8159,6117,10079,10079,11079,11106,7058]
+  const children=sourceChildren.map((id,slot)=>`ActivityWorld/source/${types[slot]}/${id}.json`)
   const refs=[{field:'NPC_SUBSTITUTE_INVENTORY',slot:null,target:'ActivityWorld/Box.json'},{field:'NPC_LEADER',slot:null,target:null},{field:'CRITTER_GOLD',slot:null,target:null},{field:'CRITTER_ARROWS',slot:null,target:children[6]},...children.map((target,slot)=>({field:'CRITTER_INVENTORY_LIST_IDX',slot,target}))]
   const raw:any={Base:{type:'Npc',prototype:17139,flags:['Off','SeeThrough','ShootThrough','ProvidesCover','Invulnerable'],location:[8,8],offset:[0,0],health:{points:0,adjustment:5,damage:0}},
-    Critter:{flags:[],inventory:[],inventoryIndex:0,inventorySource:0,fatigue:{points:0,adjustment:0,damage:2},arrowsId:children[6],stats:{poisonLevel:0,alignment:250}},
-    Npc:{flags:['WaypointsDay','CheckWield','Generator','GeneratorRate1','GeneratorRate2'],standpointDay:[8,8],standpointNight:[8,8],waypoints:[],currentWaypoint:null,aiData:4,faction:0,socialClass:4,origin:1},Spell:{flags:[]},Visual:{classes:{current:{rawId:0x24802020}}}}
+    Critter:{flags:[],inventory:children.map((id,slot)=>({id,slot})),inventoryIndex:7,inventorySource:0,goldId:null,fatigue:{points:0,adjustment:0,damage:2},arrowsId:children[6],stats:{poisonLevel:0,alignment:250}},
+    Npc:{flags:['WaypointsDay','CheckWield','Generator','GeneratorRate1','GeneratorRate2'],generatorData:-1200603008,substituteInventoryId:'ActivityWorld/Box.json',standpointDay:[8,8],standpointNight:[8,8],waypoints:[],currentWaypoint:null,aiData:4,faction:0,socialClass:4,origin:1},Spell:{flags:[]},Visual:{render:{flags:[]},classes:{current:{rawId:0x24802020}}}}
+  const members=children.map((childSourceId,slot)=>({sourceId:childSourceId,sourceSha256:String(slot+1).repeat(64),slots:{},raw:{
+    Base:{type:types[slot],prototype:prototypes[slot],location:[40,40],offset:[0,0],flags:['Inventory','Flat','NoBlock']},
+    Item:{parent:sourceId,invLocation:slot===0?1006:slot===1?1004:slot-2,flags:[]},
+    [types[slot]!]:{flags:[],...(slot===6?{type:0,quantity:12}:{})},
+  }}))
   const effects=[[79,'in +1, pe +2, wp +2, ch +2'],[330,'st -1, cn +1'],[66,'wp +1, dx +1, be +1, cn -2, st -1, repair -2, firearms -2, picklock -2, armtrap -2, magicpts +3, age +180']] as const
   const targetFields={...fields,NAME:6402,DESCRIPTION:0,CURRENT_AID:0,NPC_FLAGS:2,NPC_SOCIAL_CLASS:7,NPC_FACTION:48,NPC_GENERATOR_DATA:0,HP_DAMAGE:0,
     CRITTER_BASIC_SKILL_IDX:null,CRITTER_TECH_SKILL_IDX:null,CRITTER_SPELL_TECH_IDX:null,CRITTER_EFFECTS_IDX:null,CRITTER_EFFECT_CAUSE_IDX:null,NPC_REACTION_PC_IDX:null,NPC_REACTION_LEVEL_IDX:null,NPC_REACTION_TIME_IDX:null,NPC_SHIT_LIST_IDX:null}
   const catalog:any={actors:[{sourcePath:sourceId,mapId:'ActivityWorld',type:'Npc',prototype:17139,role:'source',fields,references:refs},
     {sourcePath:targetId,mapId:'ActivityWorld',type:'Npc',prototype:17102,role:'source',fields:targetFields,references:[{field:'NPC_LEADER',slot:null,target:null}]}],
     aiPackets:{rows:[{id:4,values:[50,20,3,20,20,20,20,20,2,0,0,2001,100,15,100,0,1]}]},effectRules:{rows:effects.map(([id,text])=>({id,text,textSha256:createHash('sha256').update(text).digest('hex')}))}}
-  return {raw,fields,catalog}
+  return {raw,fields,catalog,members}
 }
 function controlledPcSource(name=6000) {
   // Reuse the actual source-AID fixture's encoded/parsed PC16086 and real
@@ -79,15 +86,13 @@ async function fixture(t: import('node:test').TestContext, options: {perception?
   if(pcSource)source.catalog.actors.push(pcSource.row)
   // This authored placement is fixed before any actual Manager/owner capture.
   if(options.observerLocation){source.raw.Base.location=[...options.observerLocation];source.raw.Npc.standpointDay=[...options.observerLocation];source.raw.Npc.standpointNight=[...options.observerLocation]}
-  const live=structuredClone(source.raw)
-  live.Base.flags=['SeeThrough','ShootThrough','ProvidesCover','Dynamic'];live.Npc.flags=['WaypointsDay','Generated','GeneratorRate1','GeneratorRate2']
-  const f=await authorityActivityWorld(api,t,{...(pcSource?{pcDocument:pcSource.doc}:{}),...(options.scriptDefinitions?{scriptDefinitions:options.scriptDefinitions}:{}),npcId:targetId,npcPrototype:17102,perception:options.perception,waypoints:options.moving?[[7,5]]:undefined,observer:{sourcePath:observerId,raw:live},
+  const copySource=api.captureOriginalNpcCopySource({profile:'source-gaylin-generator-copy-v1',npc:{sourceId,sourceSha256:'a'.repeat(64),raw:source.raw,slots:{}},children:source.members})
+  const f=await authorityActivityWorld(api,t,{...(pcSource?{pcDocument:pcSource.doc}:{}),...(options.scriptDefinitions?{scriptDefinitions:options.scriptDefinitions}:{}),npcId:targetId,npcPrototype:17102,perception:options.perception,waypoints:options.moving?[[7,5]]:undefined,observer:{sourcePath:observerId,source:copySource},
     ...(options.bystander?{bystander:{sourcePath:'ActivityWorld/owned/Scenery/bystander.json',raw:{Base:{type:'Scenery',prototype:901003,location:[40,40],offset:[0,0],flags:['Dynamic']}}}}:{})})
-  const observer=f.observer, lease=f.manager.captureEntityAllocation(observer), document=f.manager.sourceDocumentIdentity(observer), canonical=f.manager.prototypes.get('17139')
-  const graph:any={npc:observer,objects:[observer],children:[],sourceCopies:new Map([[sourceId,observerId]]),assertSource(){assert.equal(f.manager.sourceDocumentIdentity(observer),document);assert.equal(f.manager.prototypes.get('17139'),canonical)},assertLineage(registry=f.manager.entities){assert.equal(lease.isCurrent(),true);assert.equal(registry.get(observer.id),observer)}}
+  const observer=f.observer,graph=f.observerGraph
   const ais=new Map(options.bindLater?[]:[[f.map.id,f.ai]]), ownedActivity={ais,combat:f.combat}, relations=new Set<string>(), calendar={snapshot:()=>({clockGameMs:0,milliseconds:54000000}),hour:()=>15}
   const readFlags=()=>0x700002, scripts={clockMs:0,engine:f.engine},reaction={value:33}
-  const service=new api.Adapter({content:{profile:'source-gaylin-generator-copy-v1',mapId:f.map.id,birthTileWading:false,definition:{location:[...source.raw.Base.location]},copySource:{npc:{sourceId,raw:source.raw},children:[]},effectiveFields:{[sourceId]:source.fields}},
+  const service=new api.Adapter({content:{profile:'source-gaylin-generator-copy-v1',mapId:f.map.id,birthTileWading:false,definition:{location:[...source.raw.Base.location]},copySource,effectiveFields:{[sourceId]:source.fields}},
     map:f.map,player:f.player,scripts,calendar,sourceCatalog:source.catalog,ownership:f.ownership,...(options.bindLater?{}:{ownedActivity}),
     lifecycle(entity:any){const id=entity===f.player?'0':entity.sourcePath,life=f.resources.has(id)?f.resources.readCurrent(id).life:'conscious';return{dead:life==='dead',unconscious:life==='unconscious',dialogue:false,busy:f.combat.isBusy(id),turnBased:false}},
     hasNavigation(entity:any){if(entity===f.player)return false;const owner=ais.get(entity.map.id);if(!owner)return false;const state=api.readAuthorityAiActivity(api.captureAuthorityAiActivity(owner,entity),owner);return state.managed&&(!!state.movement||state.pendingDoor||state.originalFollowActive)},

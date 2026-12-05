@@ -1,5 +1,6 @@
 const { critterTerrain, bindClientCritterWorld, clientCritterManager, registerClientCritter } = require('./fixtures/client-critter-frame.cts') as import('./fixtures/client-critter-frame.cjs').ClientCritterFrameFixtures
 // SPDX-License-Identifier: GPL-3.0-or-later
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const { before, test } = require('node:test') as typeof import('node:test')
 const { EventEmitter } = require('node:events') as typeof import('node:events')
@@ -24,13 +25,16 @@ const deferred = () => { let resolve!: () => void; const promise = new Promise<v
 function fixture() {
   const events = new EventEmitter(), errors = [], publications = [], stage = new api.PIXI.Container(), manager = clientCritterManager(api, events)
   const makeMap = id => {
-    const tiles = new Map(), sector = { entities: new Map(), getTileFromLocation: p => map.getTile(p.x,p.y),
-      addEntity: api.Sector.prototype.addEntity, addEntityToTile: api.Sector.prototype.addEntityToTile, removeEntityFromTile: api.Sector.prototype.removeEntityFromTile }
-    const map = { id, width: 1, height: 1, objectGroup: new api.PIXI.Container(), rootGroup: new api.PIXI.Container(), sector,
-      getTile: (x,y) => tiles.get(`${x},${y}`), getSectorFromLocation: p => p.x>=0&&p.y>=0&&p.x<64&&p.y<64?sector:undefined,
+    const map = { id, width: 1, height: 1, events, gameEngine: manager.gameEngine, entityManager: manager,
+      objectGroup: new api.PIXI.Container(), rootGroup: new api.PIXI.Container(), sector: undefined,
+      getTile: (x,y) => sector.getTile(x,y), getSector: (x,y) => x===0&&y===0?sector:undefined,
+      getSectorFromLocation: p => map.getSector(p.sectorX,p.sectorY),
       moveEntity: api.GameMap.prototype.moveEntity }
+    const sector = new api.Sector(map)
+    Object.assign(sector, { x: 0, y: 0, id: api.Sector.makeId(0,0), entities: new Map(),
+      tiles: Array.from({length:64},()=> Array.from({length:64},()=>({type:'Tile',outdoor:true}))) })
+    map.sector = sector
     map.rootGroup.addChild(map.objectGroup)
-    for(let x=0;x<64;x++)for(let y=0;y<64;y++)tiles.set(`${x},${y}`,{type:'Tile',outdoor:true})
     return map
   }
   const home = makeMap(HOME), away = makeMap(AWAY), maps = new Map([[HOME,home],[AWAY,away]])
@@ -54,14 +58,18 @@ function fixture() {
   for(const key of ['npcPoses','npcEntities','npcDirections','npcSpriteLoads','scriptSpriteLoads','scriptObjects','combatEntities','combatPoseStarts'])client[key]=new Map()
   client.world={maps,entityManager:manager,async loadMap(id){return maps.get(id)},placeEntity:api.GameWorld.prototype.placeEntity}
   bindClientCritterWorld(manager,client.world,maps.values())
-  client.authority={};client.initializeClientScripts=()=>{};client.guiManager={setEntityVisibility(){}}
+  client.authority={async combat(actorId:string){
+    assert.equal(actorId,player.id)
+    return {status:'completed',revision:client.authorityState.revision,result:{kind:'combat',supported:false}}
+  }}
+  client.initializeClientScripts=()=>{};client.guiManager={setEntityVisibility(){}}
   client.getConversationSession=()=>({observe(){},async fetchJournal(){}});client.getCharacterSession=()=>({observe(){}});client.getCompanionSession=()=>({async fetch(){}})
   client.refreshInventory=async()=>{};client.onRuntimeError=e=>errors.push(e)
   client.scene={roofLayer:{isCovered(){return false},isInteriorVisible(){return true}},sortGroup(){},setCameraLocation(){},
     retireMap(map){map.rootGroup.removeFromParent()},async addMap(map){stage.addChild(map.rootGroup)},
     async addEntity(e,target){target.addChild(e.visual.classes.current.sprite.iso)}}
   stage.addChild(home.rootGroup)
-  const snapshot=(revision=1,objects=lifecycle().objects,mapId=HOME,epoch=1,scriptEpoch=epoch):any=>({version:27,critterTerrain:critterTerrain('0',NPC),revision,mutationRevision:revision,mapId,mapEpoch:epoch,scriptEpoch,
+  const snapshot=(revision=1,objects=lifecycle().objects,mapId=HOME,epoch=1,scriptEpoch=epoch):any=>({version:AUTHORITY_PROTOCOL_VERSION,critterTerrain:critterTerrain('0',NPC),revision,mutationRevision:revision,mapId,mapEpoch:epoch,scriptEpoch,
     travel:{mapIds:[HOME,AWAY],targets:[]},scriptObjects:[],generatedNpcs:{version:1,templates:[],objects:[]},nativeContainers: { version: 1, templates: [], objects: [] }, nativeItems:{version:1,templates:[],objects:[]},itemLifecycle:lifecycle(objects),
     managedNpcs:{version:1,objects:[{id:NPC,mapId,location:[6,2]}]},npcs:[{id:NPC,location:[6,2],movement:null,sourcePose:null}],
     groundItems:objects.filter(x=>!x.destroyed&&x.mapId===mapId).map(x=>({id:x.id,mapId,location:x.location,prototypeId:900007,type:'Generic',kind:'ground',label:'Owned pebble'})),
@@ -137,7 +145,7 @@ test('owner-only invalidation refreshes a privately held item absent from the pu
   const {reads,reply}=privateInventoryReads(f),next=f.snapshot(2);next.actors[0].lastCommand={id:10,type:'use',status:'completed',result:{kind:'script',defaultAction:'skip'}}
   await f.accept(next);assert.equal(f.client.inventoryState.known,true,'Use alone cannot infer which private inventory changed')
   f.client.interactionState={targetId:'box',kind:'container',inspected:true,revision:1,items:[privateInventoryItem()]}
-  f.client.receiveInventoryInvalidated({version:27,epoch:1,revision:2})
+  f.client.receiveInventoryInvalidated({version:AUTHORITY_PROTOCOL_VERSION,epoch:1,revision:2})
   assert.equal(reads.length,1);assert.equal(f.client.inventoryState.known,false);assert.deepEqual(f.client.inventoryState.items,[])
   assert.equal(f.client.interactionState,null);assert.equal(f.client.ownershipRevision,2)
   assert.equal(f.client.itemLifecycleRoster.has(PRIVATE),false);assert.equal(JSON.stringify(next).includes(PRIVATE),false)
@@ -148,35 +156,35 @@ test('owner-only invalidation refreshes a privately held item absent from the pu
 test('private destruction supersedes an old inventory read and consumes its late held-item result',async()=>{
   const f=fixture();await f.accept(f.snapshot());f.client.inventoryState=readyInventory();const {reads,reply}=privateInventoryReads(f)
   const old=f.client.refreshInventory(),rejected=assert.rejects(old,/superseded/)
-  await f.accept(f.snapshot(2));f.client.receiveInventoryInvalidated({version:27,epoch:1,revision:2})
+  await f.accept(f.snapshot(2));f.client.receiveInventoryInvalidated({version:AUTHORITY_PROTOCOL_VERSION,epoch:1,revision:2})
   assert.equal(reads.length,2);const current=f.client.inventoryRequest.promise
   reply(0,1,[privateInventoryItem()]);await rejected
   assert.equal(f.client.inventoryState.status,'pending');assert.equal(f.client.inventoryState.known,false)
   reply(1,2);await current;assert.deepEqual(f.client.inventoryState.items,[])
-  for(const event of [{version:27,epoch:1,revision:2},{version:27,epoch:1,revision:1},{version:27,epoch:2,revision:2},{version:27,epoch:1,revision:3}])f.client.receiveInventoryInvalidated(event)
+  for(const event of [{version:AUTHORITY_PROTOCOL_VERSION,epoch:1,revision:2},{version:AUTHORITY_PROTOCOL_VERSION,epoch:1,revision:1},{version:AUTHORITY_PROTOCOL_VERSION,epoch:2,revision:2},{version:AUTHORITY_PROTOCOL_VERSION,epoch:1,revision:3}])f.client.receiveInventoryInvalidated(event)
   assert.equal(reads.length,2,'duplicate, old, wrong-epoch and uncommitted events cannot trigger reads')
 })
 test('public tombstone and private invalidation share the same current inventory refresh',async()=>{
   const f=fixture();await f.accept(f.snapshot());f.client.inventoryState=readyInventory(FIRST);const {reads,reply}=privateInventoryReads(f)
   await f.accept(f.snapshot(2,[row(FIRST,HOME,[4,2],true),row(SECOND,HOME,[5,2])]))
   const current=f.client.inventoryRequest.promise;assert.equal(reads.length,1);assert.equal(f.client.inventoryRequest.revision,2)
-  f.client.receiveInventoryInvalidated({version:27,epoch:1,revision:2});assert.equal(reads.length,1)
+  f.client.receiveInventoryInvalidated({version:AUTHORITY_PROTOCOL_VERSION,epoch:1,revision:2});assert.equal(reads.length,1)
   reply(0,2);await current;assert.deepEqual(f.client.inventoryState.items,[])
 })
 test('load and map activation defer private inventory rereads to their existing completion flow',async()=>{
   for(const mode of ['mapLoading','mapActivationPending','load']){
     const f=fixture();await f.accept(f.snapshot());f.client.inventoryState=readyInventory();const {reads,reply}=privateInventoryReads(f)
     await f.accept(f.snapshot(2));if(mode==='load')f.client.checkpointRequest={action:'load'};else f.client[mode]=true
-    f.client.receiveInventoryInvalidated({version:27,epoch:1,revision:2})
+    f.client.receiveInventoryInvalidated({version:AUTHORITY_PROTOCOL_VERSION,epoch:1,revision:2})
     assert.equal(reads.length,0);assert.equal(f.client.inventoryState.known,false);assert.equal(f.client.ownershipRevision,2)
     if(mode==='load')f.client.checkpointRequest=null;else f.client[mode]=false
     const refreshed=f.client.refreshInventory();reply(0,2);await refreshed;assert.equal(f.client.inventoryState.revision,2)
-    f.client.stopped=true;f.client.receiveInventoryInvalidated({version:27,epoch:1,revision:2});assert.equal(reads.length,1)
+    f.client.stopped=true;f.client.receiveInventoryInvalidated({version:AUTHORITY_PROTOCOL_VERSION,epoch:1,revision:2});assert.equal(reads.length,1)
   }
 })
 test('private invalidation reuses a sufficiently new read and cannot revive inventory after teardown',async()=>{
   const f=fixture();await f.accept(f.snapshot());await f.accept(f.snapshot(2));f.client.inventoryState=readyInventory();const {reads,reply}=privateInventoryReads(f)
-  const current=f.client.refreshInventory();f.client.receiveInventoryInvalidated({version:27,epoch:1,revision:2})
+  const current=f.client.refreshInventory();f.client.receiveInventoryInvalidated({version:AUTHORITY_PROTOCOL_VERSION,epoch:1,revision:2})
   assert.equal(reads.length,1,'read started after the mutation is already current')
   f.client.stopped=true;const rejected=assert.rejects(current,/Client stopped/);reply(0,2);await rejected
   assert.equal(f.client.inventoryState.known,false);assert.deepEqual(f.client.inventoryState.items,[])
@@ -217,18 +225,29 @@ test('a late first artwork attachment observes latest tombstone and cannot reviv
   f.client.applyAuthoritySnapshot(f.snapshot(2,[row(FIRST,HOME,[4,2],true),row(SECOND,HOME,[5,2])]))
   gate.resolve();await f.client.groundVisualReady;assert.equal(cached.iso.parent === null, true, 'retained allocation identity');assert.equal(cached.iso.visible,false);assert.equal(cached.iso.eventMode,'none');assert.deepEqual(f.errors,[])
 })
-test('Scene rechecks item destruction after loading artwork before attaching anything',async()=>{
-  const f=fixture(),gate=deferred(),target=new api.PIXI.Container(),scene={client:{map:f.home,stopped:false},async onNewEntity(){await gate.promise}}
-  const pending=api.Scene.prototype.addEntity.call(scene,f.first,target);f.first.base.flags.add('Destroyed');gate.resolve();await pending
+test('Scene rechecks item destruction after loading artwork before attaching anything',async t=>{
+  const manager=clientCritterManager(api,new EventEmitter()),gate=deferred(),target=new api.PIXI.Container()
+  const map={id:HOME},world={entityManager:manager}
+  bindClientCritterWorld(manager,world,[map])
+  const raw={Base:{type:'Generic',prototype:900007,flags:[],location:[4,2],offset:[0,0]}}
+  const prototype=new api.Prototype(manager);prototype.id='900007';prototype.loadComponents(raw);manager.prototypes.set(prototype.id,prototype)
+  const allocation=manager.stageEntity('scene-item',raw),registration=manager.prepareStagedEntities([allocation]),entity=allocation.entity
+  registration.apply();registration.publish();entity.map=map
+  entity.visual={classes:{current:{sprite:{whenReady(){assert.fail('Destroyed item reached sprite readiness')}}}}}
+  t.after(()=>manager.removeEntity(entity))
+  let loading=false
+  const scene={client:{map,world,stopped:false},async onNewEntity(){loading=true;await gate.promise}}
+  const pending=api.Scene.prototype.addEntity.call(scene,entity,target)
+  assert.equal(loading,true);entity.base.flags.add('Destroyed');gate.resolve();await pending
   assert.equal(target.children.length,0)
 })
 test('wire copies lifecycle metadata and rejects private fields or stale epochs before presentation',()=>{
-  const f=fixture(),accepted=[],errors=[],wire=new api.AuthorityClient({protocolVersion:27},{onSnapshot:x=>accepted.push(x),onError:x=>errors.push(x)})
+  const f=fixture(),accepted=[],errors=[],wire=new api.AuthorityClient({protocolVersion:AUTHORITY_PROTOCOL_VERSION},{onSnapshot:x=>accepted.push(x),onError:x=>errors.push(x)})
   const data=f.snapshot();wire.receiveSnapshot(data);data.itemLifecycle.objects[0].location[0]=99;assert.deepEqual(wire.snapshot.itemLifecycle.objects[0].location,[4,2])
   const bad=f.snapshot(2);bad.itemLifecycle.objects[0].ownerId='0';wire.receiveSnapshot(bad);assert.equal(errors.length,1);assert.equal(accepted.length,1);wire.close()
 })
 test('single-map script capabilities are validated, copied and targetable without a travel registry',()=>{
-  const f=fixture(),accepted=[],wire=new api.AuthorityClient({protocolVersion:27},{onSnapshot:x=>accepted.push(x),onError:e=>assert.fail(e.message)})
+  const f=fixture(),accepted=[],wire=new api.AuthorityClient({protocolVersion:AUTHORITY_PROTOCOL_VERSION},{onSnapshot:x=>accepted.push(x),onError:e=>assert.fail(e.message)})
   const data=f.snapshot();delete data.travel;delete data.mapEpoch
   data.scriptTargets=[{id:'owned-recycler',kind:'script',label:'Recycle',location:[6,7],usable:true}]
   wire.receiveSnapshot(data);data.scriptTargets[0].location[0]=99

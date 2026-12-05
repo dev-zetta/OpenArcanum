@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const {before, afterEach, test} = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const path = require('node:path') as typeof import('node:path')
@@ -9,7 +10,7 @@ const root = path.resolve(__dirname, '../../..')
 let api: any
 before(async () => {
   const {build} = await import('esbuild')
-  const result = await build({stdin: {contents: `export {createAuthorityServer} from './server/authority/AuthorityServer';`,
+  const result = await build({stdin: {contents: `export {createAuthorityServer, CHECKPOINT_SCHEMA_VERSION} from './server/authority/AuthorityServer'; export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity';`,
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-authority-townmap.ts'},
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false, external: ['electron', 'workerpool'], loader: {'.glsl': 'text'}})
   const compiled = new Module(__filename + '.bundle.cjs', module) as InstanceType<typeof Module> & {_compile(source: string, filename: string): void}
@@ -38,7 +39,7 @@ async function fixture(t: import('node:test').TestContext) {
   const owner = {data: {joined: true, role: 'owner'}}, observer = {data: {joined: true, role: 'observer'}}
   let id = 0
   const create = () => {const server = api.createAuthorityServer({dataPath: directory, mapId: owned.MAP, checkpointPath: path.join(directory, 'save.json')}); servers.push(server); return server}
-  const command = (server: any, type: string, fields: object = {}, socket = owner) => server.command(socket, {version: 27, id: ++id, actorId: '0', type, ...fields})
+  const command = (server: any, type: string, fields: object = {}, socket = owner) => server.command(socket, {version: AUTHORITY_PROTOCOL_VERSION, id: ++id, actorId: '0', type, ...fields})
   return {directory, create, command, owner, observer}
 }
 test('real authority privately reveals startup cell; observers and public snapshots receive no discovery or raster paths', async t => {
@@ -66,7 +67,7 @@ test('private read remains available while paused or moving; physical movement r
 })
 test('actual world checkpoint saves schema39, rewinds discoveries and rejects old/missing/invalid state without changing the world', async t => {
   const f = await fixture(t), server = f.create(); await server.loadWorld()
-  const saved = server.createCheckpoint(); assert.equal(saved.version, 71); assert.match(saved.rulesVersion, /townmaps-relocations-jump-points-object-lights-object-terrain-runtime-references-source-ground-order-light-population-townmap-notes-skill-purchases-script-health-recovery-potions-eye-candy-item-decay-canonical-resources-item-spell-goals-live-casting-cancellation-realtime-actions-source-spell-world-source-pc-idle-checkpoints-junk-pile-maintenance-ordinary-item-actions-native-dialogue-rewards-original-script-loops-actor-metadata-native-vicinity-source-npc-idle-checkpoints-scalar-null-selectors-talk-hooks-queued-actor-turns-shared-animation-scheduler-npc-run-checkpoints-npc-movement-registry-source-equipment-source-npc-recurring-agendas-native-npc-pickup-targets-original-apprentice-training-source-pc-resting-standalone-source-resources-source-pc-nonfatal-script-damage-active-native-npc-healing-checkpoints-authoritative-ammunition-defender-attack-payload-portal-frame-data-concurrent-tasks-use-object-move-near-source-npc-portal-approach-script-portal-toggle-item-use-request-source-locks-starting-clothing-native-placement-pc-corpse-expiry-v102$/)
+  const saved = server.createCheckpoint(); assert.equal(saved.version, api.CHECKPOINT_SCHEMA_VERSION); assert.equal(saved.rulesVersion, api.CHECKPOINT_RULES_VERSION)
   assert.deepEqual(saved.townmaps.players[0].maps[0].cells, [6])
   await f.command(server, 'move', {target: [15,12]}); server.advanceMovement(server.movement.startedAt + 10000, false)
   assert.deepEqual(server.createCheckpoint().townmaps.players[0].maps[0].cells, [6,7])

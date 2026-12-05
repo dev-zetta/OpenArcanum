@@ -108,11 +108,15 @@ test('disabled processor requeues sixty thousand from candidate clock while live
   tx.commit(); assert.equal(f.ownership.isDestroyed(f.id), false); tx.rollback()
   assert.deepEqual(f.engine.snapshot(), saved); assert.deepEqual(f.decay.snapshot(), state)
 })
-test('same-due stock and decay events retain insertion FIFO and independent saved payloads', async t => {
+test('same-due stock and decay events dispatch newest first and retain independent saved payloads', async t => {
   const f = await fixture(); t.after(() => f.close())
   commit(f.engine.prepareDraft((draft: Draft) => {draft.enqueueHostEvent({kind: 'original-stock-refresh', nativeType: 22, holderId: f.container.sourcePath}, 8); f.decay.schedule(f.id, 8, draft)}))
+  assert.deepEqual(events(f.engine).map(({dueMs, event}) => ({dueMs, event})), [
+    {dueMs: 8, event: {kind: 'original-stock-refresh', nativeType: 22, holderId: f.container.sourcePath}},
+    {dueMs: 8, event: {kind: 'original-item-decay', nativeType: 25, holderId: f.id, scheduledAtSeconds: 0}},
+  ])
   commit(f.engine.prepareAdvance(1))
-  assert.deepEqual(f.trace.filter(row => row.event).map(row => row.event), ['original-stock-refresh', 'original-item-decay'])
+  assert.deepEqual(f.trace.filter(row => row.event).map(row => row.event), ['original-item-decay', 'original-stock-refresh'])
   assert.equal(f.ownership.isDestroyed(f.id), true); assert.equal(events(f.engine).length, 0)
 })
 test('a later apply fault restores consumed queue, counter, actual Food and native pose together', async t => {

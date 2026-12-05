@@ -2,6 +2,7 @@
 // Actual authoritative movement over two independently authored raw SECs.
 // This covers the sector Script Use substage, not full native notification32.
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const {before, afterEach, test} = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const path = require('node:path') as typeof import('node:path')
@@ -14,7 +15,7 @@ const PRIVATE_MESSAGE = 'Owned sector private message'
 let api: any
 before(async () => {
   const {build} = await import('esbuild')
-  const built = await build({stdin: {contents: `export {createAuthorityServer} from './server/authority/AuthorityServer';`,
+  const built = await build({stdin: {contents: `export {createAuthorityServer, CHECKPOINT_SCHEMA_VERSION} from './server/authority/AuthorityServer'; export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity';`,
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-authority-sector-script-movement.ts'},
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: {'.glsl': 'text'}})
@@ -166,7 +167,7 @@ async function fixture(t: import('node:test').TestContext, options: FixtureOptio
 }
 async function begin(session: Session, target: readonly [number, number]) {
   const s = session.server
-  const ack = await s.command(session.owner, {version: 27, id: s.lastCommandId + 1, actorId: '0', type: 'move', target: [...target],
+  const ack = await s.command(session.owner, {version: AUTHORITY_PROTOCOL_VERSION, id: s.lastCommandId + 1, actorId: '0', type: 'move', target: [...target],
     ...(session.travel ? {mapEpoch: s.mapEpoch} : {})})
   assert.equal(ack.ok, true, JSON.stringify(ack)); assert.equal(ack.status, 'accepted')
   assert.equal(s.movement !== null, true, 'accepted command owns a route')
@@ -229,11 +230,11 @@ for (const mode of ['replace', 'remove'] as const) test(`a sector script-ID-only
 
 test('schema42 same and fresh server restore rewinds sector headers and globals and rejects old34', async t => {
   const f = await fixture(t, {version: 3}), session = await f.create(), s = session.server, empty = s.createCheckpoint()
-  assert.equal(empty.version, 71); assert.equal(empty.originalSectorScripts.version, 1); assert.equal(empty.originalSectorScripts.modifiedSectors.length, 0)
-  assert.match(empty.rulesVersion, /object-terrain-runtime-references-source-ground-order-light-population-townmap-notes-skill-purchases-script-health-recovery-potions-eye-candy-item-decay-canonical-resources-item-spell-goals-live-casting-cancellation-realtime-actions-source-spell-world-source-pc-idle-checkpoints-junk-pile-maintenance-ordinary-item-actions-native-dialogue-rewards-original-script-loops-actor-metadata-native-vicinity-source-npc-idle-checkpoints-scalar-null-selectors-talk-hooks-queued-actor-turns-shared-animation-scheduler-npc-run-checkpoints-npc-movement-registry-source-equipment-source-npc-recurring-agendas-native-npc-pickup-targets-original-apprentice-training-source-pc-resting-standalone-source-resources-source-pc-nonfatal-script-damage-active-native-npc-healing-checkpoints-authoritative-ammunition-defender-attack-payload-portal-frame-data-concurrent-tasks-use-object-move-near-source-npc-portal-approach-script-portal-toggle-item-use-request-source-locks-starting-clothing-native-placement-pc-corpse-expiry-v102$/)
+  assert.equal(empty.version, api.CHECKPOINT_SCHEMA_VERSION); assert.equal(empty.originalSectorScripts.version, 1); assert.equal(empty.originalSectorScripts.modifiedSectors.length, 0)
+  assert.equal(empty.rulesVersion, api.CHECKPOINT_RULES_VERSION)
   await walk(session, ENTRY)
   const dirty = s.createCheckpoint(), filename = path.join(f.directory, 'saved-sector-checkpoint.json')
-  assert.equal(dirty.version, 71); assert.equal(dirty.originalSectorScripts.identity, empty.originalSectorScripts.identity)
+  assert.equal(dirty.version, api.CHECKPOINT_SCHEMA_VERSION); assert.equal(dirty.originalSectorScripts.identity, empty.originalSectorScripts.identity)
   assert.equal(dirty.originalSectorScripts.modifiedSectors.length, 1); assert.equal(header(s).counters[0], 18)
   await fs.writeFile(filename, JSON.stringify(dirty))
   s.applyCheckpoint(s.validateCheckpoint(JSON.parse(JSON.stringify(empty))))
@@ -367,7 +368,7 @@ test('a sector teleport cancels a real container approach before its stale pendi
     sectorTeleport: secondSectorStart, quiet: true}), session = await f.create(), s = session.server
   const target = f.authored.census.objects.find(row => row.storage === 'mobile' && row.type === 'Container')
   assert.ok(target, 'the owned byte fixture contains the actual first-sector inventory owner')
-  const ack = await s.command(session.owner, {version: 27, id: s.lastCommandId + 1, actorId: '0', mapEpoch: s.mapEpoch,
+  const ack = await s.command(session.owner, {version: AUTHORITY_PROTOCOL_VERSION, id: s.lastCommandId + 1, actorId: '0', mapEpoch: s.mapEpoch,
     type: 'use', targetId: target.relativePath})
   assert.equal(ack.ok, true, JSON.stringify(ack)); assert.equal(ack.status, 'accepted')
   assert.equal(s.movement?.pendingUseKind, 'container'); assert.equal(s.movement?.pendingUse?.targetId, target.relativePath)

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const {before, test} = require('node:test') as typeof import('node:test')
 const {EventEmitter} = require('node:events') as typeof import('node:events')
@@ -181,7 +182,7 @@ test('actual completed snapshot and duplicate same-commit invalidation before Pi
   const f = await fixture(t), ack = deferredValue(); f.pickup(ack.promise)
   const pending = f.client.pickupGroundItem(target().id); await until(() => f.calls.some(row => row.type === 'pickup'))
   applyPickupCompletion(f, 2)
-  for (let i = 0; i < 2; i++) f.client.receiveInventoryInvalidated({version: 27, epoch: 1, revision: 2})
+  for (let i = 0; i < 2; i++) f.client.receiveInventoryInvalidated({version: AUTHORITY_PROTOCOL_VERSION, epoch: 1, revision: 2})
   assert.equal(f.client.inventoryEpoch, 0); assert.equal(f.refreshes, 0); assert.equal(f.client.groundState.status, 'pending')
   ack.resolve(f.pickupReceipt()); await pending
   assert.equal(f.client.groundState.status, 'completed'); assert.equal(f.client.inventoryState.items[0].id, target().id)
@@ -191,9 +192,9 @@ test('persistent lastCommand cannot absorb a later mutation invalidation while a
   const f = await fixture(t), ack = deferredValue(); f.pickup(ack.promise); f.refreshWith([f.item()])
   const pending = f.client.pickupGroundItem(target().id), rejected = assert.rejects(pending, /superseded/)
   await until(() => f.calls.some(row => row.type === 'pickup')); applyPickupCompletion(f, 2)
-  f.client.receiveInventoryInvalidated({version: 27, epoch: 1, revision: 2})
+  f.client.receiveInventoryInvalidated({version: AUTHORITY_PROTOCOL_VERSION, epoch: 1, revision: 2})
   applyPickupCompletion(f, 3)
-  f.client.receiveInventoryInvalidated({version: 27, epoch: 1, revision: 3})
+  f.client.receiveInventoryInvalidated({version: AUTHORITY_PROTOCOL_VERSION, epoch: 1, revision: 3})
   await until(() => f.client.inventoryState.status === 'ready' && f.client.inventoryState.revision === 3)
   ack.resolve(f.pickupReceipt()); await rejected
   assert.equal(f.client.inventoryEpoch, 1); assert.equal(f.refreshes, 1); assert.equal(f.client.groundState.status, 'rejected')
@@ -205,8 +206,8 @@ test('a same-kind completion with the wrong command ID cannot bind the pending P
   // A separately returned private view can already cover the unrelated
   // completion; it does not authorize that command to own this receipt.
   f.client.inventoryState = f.client.readPrivateInventory({ownerId: '16086.json', items: [], carrying: {supported: true, weight: 0, capacity: 100, encumbrance: 'none'}}, 2)
-  applyPickupCompletion(f, 2, 99); f.client.receiveInventoryInvalidated({version: 27, epoch: 1, revision: 2})
-  applyPickupCompletion(f, 3); f.client.receiveInventoryInvalidated({version: 27, epoch: 1, revision: 3})
+  applyPickupCompletion(f, 2, 99); f.client.receiveInventoryInvalidated({version: AUTHORITY_PROTOCOL_VERSION, epoch: 1, revision: 2})
+  applyPickupCompletion(f, 3); f.client.receiveInventoryInvalidated({version: AUTHORITY_PROTOCOL_VERSION, epoch: 1, revision: 3})
   assert.equal(f.client.inventoryEpoch, 0); assert.equal(f.refreshes, 0)
   ack.resolve({...f.pickupReceipt(), revision: 3}); await pending
   assert.equal(f.client.groundState.status, 'completed'); assert.equal(f.client.inventoryState.revision, 3)
@@ -217,10 +218,10 @@ test('visual-await interleavings ignore only the matching commit and terminally 
     const pending = f.client.pickupGroundItem(target().id), outcome = laterMutation ? assert.rejects(pending, /superseded/) : pending
     await until(() => f.calls.some(row => row.type === 'pickup')); applyPickupCompletion(f, 2)
     ack.resolve(f.pickupReceipt()); await until(() => f.client.inventoryState.revision === 2)
-    f.client.receiveInventoryInvalidated({version: 27, epoch: 1, revision: 2})
+    f.client.receiveInventoryInvalidated({version: AUTHORITY_PROTOCOL_VERSION, epoch: 1, revision: 2})
     assert.equal(f.client.inventoryEpoch, 0); assert.equal(f.refreshes, 0)
     if (laterMutation) {
-      applyPickupCompletion(f, 3); f.client.receiveInventoryInvalidated({version: 27, epoch: 1, revision: 3})
+      applyPickupCompletion(f, 3); f.client.receiveInventoryInvalidated({version: AUTHORITY_PROTOCOL_VERSION, epoch: 1, revision: 3})
       await until(() => f.client.inventoryState.status === 'ready' && f.client.inventoryState.revision === 3)
     }
     visual.resolve(); await outcome
@@ -232,7 +233,7 @@ test('lost Pickup ACK after a correlated commit refetches exactly once and never
   const f = await fixture(t), ack = deferredValue(); f.pickup(ack.promise); f.refreshWith([f.item()])
   const pending = f.client.pickupGroundItem(target().id), rejected = assert.rejects(pending, /uncertain ACK/)
   await until(() => f.calls.some(row => row.type === 'pickup')); applyPickupCompletion(f, 2)
-  f.client.receiveInventoryInvalidated({version: 27, epoch: 1, revision: 2}); ack.reject(Error('uncertain ACK')); await rejected
+  f.client.receiveInventoryInvalidated({version: AUTHORITY_PROTOCOL_VERSION, epoch: 1, revision: 2}); ack.reject(Error('uncertain ACK')); await rejected
   assert.equal(f.refreshes, 1); assert.deepEqual(f.calls.map(row => row.type), ['use', 'pickup'])
   assert.equal(f.client.inventoryState.status, 'ready'); assert.equal(f.client.inventoryState.items[0].id, target().id)
   assert.equal(f.client.groundState.status, 'rejected'); assert.equal(f.client.groundRequest, null)

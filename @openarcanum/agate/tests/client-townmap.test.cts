@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Owned private wire/session data; no retail raster or native UI parity claim.
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const {before, test} = require('node:test') as typeof import('node:test')
 const path = require('node:path') as typeof import('node:path')
@@ -34,7 +35,7 @@ function fixture() {
   const session = new api.Session(client)
   const reply = (index: number, result: unknown = view(requests[index]!.id), fields: Record<string, unknown> = {}) => {
     const request = requests[index]!
-    request.resolve({ok: true, version: 27, id: index + 1, actorId: request.actorId, status: 'completed', revision: request.frame.revision,
+    request.resolve({ok: true, version: AUTHORITY_PROTOCOL_VERSION, id: index + 1, actorId: request.actorId, status: 'completed', revision: request.frame.revision,
       mapId: request.frame.mapId, mapEpoch: request.frame.mapEpoch ?? 1, scriptEpoch: request.frame.scriptEpoch, result, ...fields})
   }
   return {client, session, requests, events, reply}
@@ -131,7 +132,7 @@ test('world load character replacement map change and stop each expire an inflig
 })
 test('owner invalidation clears private images while closed and refetches only after the pane opens', async () => {
   const f = fixture(), initial = f.session.refresh(); f.reply(0); await initial
-  f.session.receiveInvalidation({version: 27, actorId: '0', epoch: 2, revision: 6, mapId: 'owned-map', mapEpoch: 1})
+  f.session.receiveInvalidation({version: AUTHORITY_PROTOCOL_VERSION, actorId: '0', epoch: 2, revision: 6, mapId: 'owned-map', mapEpoch: 1})
   assert.equal(f.client.townmapState.view, null); assert.equal(f.requests.length, 1)
   f.client.authorityState.revision = 6
   const opened = f.session.setOpen(true); f.reply(1); await opened
@@ -154,7 +155,7 @@ test('same-world movement and discovery refreshes retain approved cells without 
   assert.equal(f.client.townmapState.view.selected.cells === cells, true, 'approved bitmap rows survive the movement read')
   assert.equal(f.client.townmapState.view.selected.currentCell, undefined)
   f.client.authorityState.revision = 7
-  f.session.receiveInvalidation({version: 27, actorId: '0', epoch: 2, revision: 7, mapId: 'owned-map', mapEpoch: 1})
+  f.session.receiveInvalidation({version: AUTHORITY_PROTOCOL_VERSION, actorId: '0', epoch: 2, revision: 7, mapId: 'owned-map', mapEpoch: 1})
   assert.equal(f.requests.length, 2); assert.equal(f.client.townmapState.view.selected.cells === cells, true)
   f.reply(1); await tick()
   assert.equal(f.requests.length, 3); assert.equal(f.client.townmapState.status, 'pending')
@@ -175,7 +176,7 @@ test('approved notes survive inflight movement and invalidation reads but expire
   f.client.authorityState.revision = 6; f.client.authorityState.actors[0].location = [5, 5]; f.session.observe()
   assert.equal(f.client.townmapState.view.selected.notes === notes, true); assert.equal(f.client.townmapState.view.selected.currentCell, undefined)
   f.client.authorityState.revision = 7
-  f.session.receiveInvalidation({version: 27, actorId: '0', epoch: 2, revision: 7, mapId: 'owned-map', mapEpoch: 1})
+  f.session.receiveInvalidation({version: AUTHORITY_PROTOCOL_VERSION, actorId: '0', epoch: 2, revision: 7, mapId: 'owned-map', mapEpoch: 1})
   assert.equal(f.requests.length, 2); assert.equal(f.client.townmapState.view.selected.notes === notes, true)
   f.reply(1, notedView()); await tick()
   assert.equal(f.requests.length, 3); assert.equal(f.client.townmapState.view.selected.notes === notes, true)
@@ -205,7 +206,7 @@ test('multiple discovery invalidations during an inflight read coalesce into one
   const f = fixture(), pending = f.session.setOpen(true)
   for (const revision of [6, 7, 8]) {
     f.client.authorityState.revision = revision
-    f.session.receiveInvalidation({version: 27, actorId: '0', epoch: 2, revision, mapId: 'owned-map', mapEpoch: 1})
+    f.session.receiveInvalidation({version: AUTHORITY_PROTOCOL_VERSION, actorId: '0', epoch: 2, revision, mapId: 'owned-map', mapEpoch: 1})
   }
   assert.equal(f.requests.length, 1); assert.equal(f.client.townmapState.view, null)
   f.reply(0); await assert.rejects(pending, /stale/)
@@ -238,9 +239,9 @@ test('real ClientEngine read readiness permits movement paused combat but blocks
 })
 test('transport buffers private invalidation until its world frame and never accepts disclosed cells in that event', () => {
   const events: any[] = [], errors: string[] = []
-  const client = new api.AuthorityClient({protocolVersion: 27}, {onSnapshot() {}, onError(error: Error) {errors.push(error.message)}, onTownmap(event: unknown) {events.push(event)}})
+  const client = new api.AuthorityClient({protocolVersion: AUTHORITY_PROTOCOL_VERSION}, {onSnapshot() {}, onError(error: Error) {errors.push(error.message)}, onTownmap(event: unknown) {events.push(event)}})
   client.actorId = '0'; client.snapshot = {scriptEpoch: 2, revision: 5, mapId: 'owned-map', mapEpoch: 1}
-  const event = {version: 27, actorId: '0', epoch: 2, revision: 6, mapId: 'owned-map', mapEpoch: 1}
+  const event = {version: AUTHORITY_PROTOCOL_VERSION, actorId: '0', epoch: 2, revision: 6, mapId: 'owned-map', mapEpoch: 1}
   client.receiveTownmap(event); assert.equal(events.length, 0)
   client.snapshot.revision = 6; Reflect.get(client, 'flushTownmap').call(client)
   assert.equal(events.length, 1); assert.equal(Object.isFrozen(events[0]), true)
@@ -249,11 +250,11 @@ test('transport buffers private invalidation until its world frame and never acc
   assert.equal(client.closed, true); assert.equal(errors.length, 1)
 })
 test('transport retains a newer private epoch until the matching checkpoint frame and drops older epochs', () => {
-  const events: any[] = [], client = new api.AuthorityClient({protocolVersion: 27}, {onSnapshot() {}, onError() {}, onTownmap(event: unknown) {events.push(event)}})
+  const events: any[] = [], client = new api.AuthorityClient({protocolVersion: AUTHORITY_PROTOCOL_VERSION}, {onSnapshot() {}, onError() {}, onTownmap(event: unknown) {events.push(event)}})
   client.actorId = '0'; client.snapshot = {scriptEpoch: 2, revision: 5, mapId: 'owned-map', mapEpoch: 1}
-  client.receiveTownmap({version: 27, actorId: '0', epoch: 3, revision: 8, mapId: 'owned-map', mapEpoch: 1})
+  client.receiveTownmap({version: AUTHORITY_PROTOCOL_VERSION, actorId: '0', epoch: 3, revision: 8, mapId: 'owned-map', mapEpoch: 1})
   assert.equal(events.length, 0); client.snapshot.scriptEpoch = 3; client.snapshot.revision = 8; Reflect.get(client, 'flushTownmap').call(client)
   assert.equal(events.length, 1)
-  client.receiveTownmap({version: 27, actorId: '0', epoch: 2, revision: 9, mapId: 'owned-map', mapEpoch: 1})
+  client.receiveTownmap({version: AUTHORITY_PROTOCOL_VERSION, actorId: '0', epoch: 2, revision: 9, mapId: 'owned-map', mapEpoch: 1})
   assert.equal(events.length, 1); client.close()
 })

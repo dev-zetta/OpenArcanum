@@ -2,6 +2,7 @@
 // Real AuthorityServer.loadWorld over copied owned data. This covers actual
 // SDK/registry/save/publication integration, not TCP, Pixi pixels or retail AI.
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const { before, afterEach, test } = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const path = require('node:path') as typeof import('node:path')
@@ -11,7 +12,7 @@ type Draft = import('../dist-types/shared/scripting/ScriptApi').ScriptTransactio
 let api: any
 before(async () => {
   const root = path.resolve(__dirname, '../../..'), { build } = await import('esbuild')
-  const result = await build({ stdin: { contents: `export {createAuthorityServer} from './server/authority/AuthorityServer';
+  const result = await build({ stdin: { contents: `export {createAuthorityServer, CHECKPOINT_SCHEMA_VERSION} from './server/authority/AuthorityServer';
     export * from './server/authority/OriginalContainerBirthContent';
     export {captureOriginalItemBirthTerrain} from './server/authority/OriginalItemBirthTerrain';
     export * from './shared/entity/NativeContainerProjection';
@@ -40,7 +41,7 @@ test('real server loads absent3043 from branded source and actual SDK module pub
   const f = await authorityServerContainerBirthFixture(api, t), server = f.create(); await server.loadWorld()
   assert.ok(server.containerBirths !== null, 'actual server binds the native Container source service')
   const manager = server.world.entityManager, prototype = manager.prototypes.get('3043'), audience = {}, before = containers(server, audience), registry = manager.entities
-  assert.equal(before.version, 27); assert.equal(prototype.base.health.points, 117); assert.equal(prototype.base.health.adjustment, -8)
+  assert.equal(before.version, AUTHORITY_PROTOCOL_VERSION); assert.equal(prototype.base.health.points, 117); assert.equal(prototype.base.health.adjustment, -8)
   assert.equal(server.inventoryRecipePrototypes.installed.includes(3043), true, 'real shared initializer installs the missing source prototype')
   assert.equal(prototype.base.flags.has('Dynamic'), false); assert.ok(prototype.item === undefined, 'canonical source Container gains no Item prototype component')
   assert.deepEqual(before.nativeContainers.objects, []); assert.equal(before.nativeContainers.templates.length, 1)
@@ -82,7 +83,7 @@ test('real save/load and same-world prebirth rewind retain identity and exact SD
   const f = await authorityServerContainerBirthFixture(api, t), server = f.create(); await server.loadWorld()
   assert.equal((await f.command(server, 'save')).ok, true)
   const before = JSON.parse(await fs.readFile(path.join(f.directory, 'save.json'), 'utf8')), audience = {}
-  assert.equal(before.version, 71); assert.deepEqual(before.originalContainers.births, []); assert.deepEqual(before.ownership.nativeOwners, [])
+  assert.equal(before.version, api.CHECKPOINT_SCHEMA_VERSION); assert.deepEqual(before.originalContainers.births, []); assert.deepEqual(before.ownership.nativeOwners, [])
   f.publish(server, f.birth(server)); const entity = server.world.entityManager.entities.get('authority:container:1'), source = server.containerBirths.sourceMember(entity)
   const visible = containers(server, audience); assert.equal((await f.command(server, 'save')).ok, true)
   const saved = JSON.parse(await fs.readFile(path.join(f.directory, 'save.json'), 'utf8')), after = checkpoint(server), pools = poolUsed(server)
@@ -160,7 +161,7 @@ test('private object-terrain checkpoints persist held item and initial door/cont
   for (const [index, entity] of selected.entries()) entity.terrainWading = sourceRows[index]!.wading
   assert.equal((await f.command(server, 'save')).ok, true)
   const saved = JSON.parse(await fs.readFile(path.join(f.directory, 'save.json'), 'utf8'))
-  assert.equal(saved.version, 71); assert.equal(saved.objectTerrain.version, 2)
+  assert.equal(saved.version, api.CHECKPOINT_SCHEMA_VERSION); assert.equal(saved.objectTerrain.version, 2)
   for (const row of sourceRows) assert.equal(saved.objectTerrain.objects.find((entry: any) => entry.id === row.id)?.wading, row.wading)
   for (const entity of selected) entity.terrainWading = !entity.terrainWading
   assert.equal((await f.command(server, 'load')).ok, true)
@@ -194,7 +195,7 @@ test('born Container terrain survives same/fresh restore, while prebirth rewind 
   entity.terrainWading = !creationWading
   assert.equal((await f.command(server, 'save')).ok, true)
   const saved = JSON.parse(await fs.readFile(path.join(f.directory, 'save.json'), 'utf8'))
-  assert.equal(saved.version, 71); assert.equal(saved.objectTerrain.version, 2)
+  assert.equal(saved.version, api.CHECKPOINT_SCHEMA_VERSION); assert.equal(saved.objectTerrain.version, 2)
   assert.equal(saved.objectTerrain.objects.find((row: any) => row.id === id).wading, !creationWading)
   entity.terrainWading = creationWading
   // The real restore applies terrain before the script restore stage. Inject

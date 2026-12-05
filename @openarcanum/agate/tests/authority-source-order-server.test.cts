@@ -3,6 +3,7 @@
 // The Near case uses the exact Server provider and real Near adapter; this
 // fixture has no conversation profile, so it does not claim original AI hookup.
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const {before, afterEach, test} = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const os = require('node:os') as typeof import('node:os')
@@ -12,7 +13,7 @@ const sourceFixtures = require('./fixtures/original-source-history.cts') as impo
 let api: any
 before(async () => {
   const root = path.resolve(__dirname, '../../..'), {build} = await import('esbuild')
-  const result = await build({stdin: {contents: `export {createAuthorityServer} from './server/authority/AuthorityServer';
+  const result = await build({stdin: {contents: `export {createAuthorityServer, CHECKPOINT_SCHEMA_VERSION} from './server/authority/AuthorityServer'; export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity';
     export * from './server/authority/OriginalFollowerWorld';
     export * from './server/authority/OriginalGroundSources';
     export * from './server/authority/OriginalGroundReferences';
@@ -104,10 +105,10 @@ test('actual Server adopts source arrays, journals ordinary PC movement and rewi
   assert.equal(queries.diagnostics().activeQueries, 0); assert.equal(queries.diagnostics().sectorPins, 0)
   assert.equal(queries.diagnostics().queriesCreated, queries.diagnostics().queriesCleaned)
   const saved = server.createCheckpoint()
-  assert.equal(saved.version, 71); assert.match(saved.rulesVersion, /source-ground-order-light-population-townmap-notes-skill-purchases-script-health-recovery-potions-eye-candy-item-decay-canonical-resources-item-spell-goals-live-casting-cancellation-realtime-actions-source-spell-world-source-pc-idle-checkpoints-junk-pile-maintenance-ordinary-item-actions-native-dialogue-rewards-original-script-loops-actor-metadata-native-vicinity-source-npc-idle-checkpoints-scalar-null-selectors-talk-hooks-queued-actor-turns-shared-animation-scheduler-npc-run-checkpoints-npc-movement-registry-source-equipment-source-npc-recurring-agendas-native-npc-pickup-targets-original-apprentice-training-source-pc-resting-standalone-source-resources-source-pc-nonfatal-script-damage-active-native-npc-healing-checkpoints-authoritative-ammunition-defender-attack-payload-portal-frame-data-concurrent-tasks-use-object-move-near-source-npc-portal-approach-script-portal-toggle-item-use-request-source-locks-starting-clothing-native-placement-pc-corpse-expiry-v102$/)
+  assert.equal(saved.version, api.CHECKPOINT_SCHEMA_VERSION); assert.equal(saved.rulesVersion, api.CHECKPOINT_RULES_VERSION)
   assert.deepEqual(saved.sourceGroundOrder, original)
   const ack = await server.command({data: {joined: true, role: 'owner'}},
-    {version: 27, id: server.lastCommandId + 1, actorId: '0', type: 'move', target: [129, 258]})
+    {version: AUTHORITY_PROTOCOL_VERSION, id: server.lastCommandId + 1, actorId: '0', type: 'move', target: [129, 258]})
   assert.equal(ack.ok, true, JSON.stringify(ack)); assert.equal(ack.status, 'accepted')
   assert.equal(server.movement !== null, true)
   server.advanceMovement(server.movement.startedAt + 120000, false)
@@ -225,7 +226,7 @@ test('a fresh Server restores saved loaded and Find order onto its own genuine a
   const owned = await moduleFixture(t)
   let server = await owned.create()
   const ack = await server.command({data: {joined: true, role: 'owner'}},
-    {version: 27, id: server.lastCommandId + 1, actorId: '0', type: 'move', target: [129, 258]})
+    {version: AUTHORITY_PROTOCOL_VERSION, id: server.lastCommandId + 1, actorId: '0', type: 'move', target: [129, 258]})
   assert.equal(ack.ok, true, JSON.stringify(ack)); assert.equal(ack.status, 'accepted')
   server.advanceMovement(server.movement.startedAt + 120000, false)
   assert.deepEqual(pose(server.player), [129, 258]); assert.equal(server.lastCommand.status, 'completed')

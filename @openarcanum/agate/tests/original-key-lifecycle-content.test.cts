@@ -203,7 +203,11 @@ test('a foreign map facade sharing the Manager cannot replace this authority wor
 function engineFor(f: any) {
   const definition = api.defineScript({ id: 'key:lifecycle', name: 'owned Key source transaction', realm: 'server', entryPoints: { 0(ctx: any) { ctx.shared.variable(7).value = 9; ctx.game.random(1, 10) } } })
   return new api.ScriptEngine({ seed: 19, resolver: { contentIdentity: f.keys.identity, resolve(id: string) { return id === definition.id ? definition : undefined } }, host: {
-    getObject() { return null }, prepareObjectWrites(writes: readonly unknown[]) { assert.equal(writes.length, 0); return { apply() {}, rollback() {} } },
+    getObject(id: string) {
+      const entity = f.entities.get(id)
+      return entity ? {id, type: entity.base.type} : null
+    }, isOff(id: string) { return f.entities.get(id)?.base.flags.has('Off') ?? false },
+    prepareObjectWrites(writes: readonly unknown[]) { assert.equal(writes.length, 0); return { apply() {}, rollback() {} } },
     finalizeDraft(draft: any) { f.ownership.finalizeDraft(draft) } } })
 }
 test('real ownership transfer preserves held native pose and source flags through commit and rewind', async () => {

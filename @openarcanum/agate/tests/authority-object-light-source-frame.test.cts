@@ -348,7 +348,11 @@ test('source frame rechecks complete ordered live membership despite shadow meth
   }
   assert.equal(populationShadowCalls,0,'preparation and the actual receipt bypass the own void assertion that grants no membership review')
   commit(good);assert.equal(f.frame(0).status,'advanced')
-  assert.equal(shadowCalls>beforeReview,true,'real Ground publication consumers receive the delegated complete snapshot rather than a malformed stub')
+  assert.equal(shadowCalls,beforeReview,'Ground and Light publication bypass the own snapshot method')
+  assert.equal(populationShadowCalls,0,'publication bypasses the own population assertion')
+  const ground=f.order.read(f.references.handleFor(f.player))
+  assert.deepEqual(ground.pose.location,origin)
+  assert.deepEqual(ground.facts.screenOffset,[0,6])
  }finally{repair();if(snapshot)Object.defineProperty(f.references,'snapshot',snapshot);else delete f.references.snapshot;if(population)Object.defineProperty(f.references,'assertCurrentPopulation',population);else delete f.references.assertCurrentPopulation}
 })
 

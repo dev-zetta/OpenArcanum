@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Real authority/Manager/travel with independent owned native-layout JMP bytes.
 const assert:typeof import('node:assert/strict')=require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const {before,afterEach,test}=require('node:test') as typeof import('node:test')
 const fs=require('node:fs/promises') as typeof import('node:fs/promises')
 const path=require('node:path') as typeof import('node:path')
 const crypto=require('node:crypto') as typeof import('node:crypto')
 const Module=require('node:module') as typeof import('node:module')&{_nodeModulePaths(root:string):string[]}
 const owned=require('../../../examples/travel-workshop/generate.cts')
+const {parseOriginalPrototype}=require('@openarcanum/original-formats/maps/OriginalObject') as typeof import('@openarcanum/original-formats/maps/OriginalObject')
 const root=path.resolve(__dirname,'../../..')
 let api:any
 before(async()=>{
@@ -64,7 +66,7 @@ async function fixture(t:import('node:test').TestContext,edit?:Edit){
     resources.server.io={sockets:{sockets:new Map()},to(room:string){return {emit(event:string,data:unknown){emitted.push({room,event,data})}}}}
     const owner={data:{joined:true,role:'owner'}}
     const command=(type:string,fields:object={})=>{const server=resources.server;return server.command(owner,
-      {version:27,id:server.lastCommandId+1,actorId:'0',mapEpoch:server.mapEpoch,type,...fields})}
+      {version:AUTHORITY_PROTOCOL_VERSION,id:server.lastCommandId+1,actorId:'0',mapEpoch:server.mapEpoch,type,...fields})}
     const finish=()=>{const server=resources.server;if(server.movement)server.advanceMovement(server.movement.startedAt+120000)}
     const move=async(target:readonly [number,number])=>{const result=await command('move',{target});assert.equal(result.ok,true,JSON.stringify(result));finish();return result}
     const go=async(id:string)=>{const server=resources.server,result=await command('travel',{targetId:id,expectedRevision:server.revision});assert.equal(result.ok,true,JSON.stringify(result));finish();return result}
@@ -177,25 +179,30 @@ test('NPC tile-arrival hooks do not activate PC jump points',async t=>{
   assert.equal(s.map.getTile(...arrival).Npc[npc.id]===npc,true,'NPC remains at the source jump tile')
 })
 
-test('prepared actual source travel rejects superseded PC registration and disposed services before placement',async t=>{
-  const f=await fixture(t,async(directory,document)=>{
-    const rows=campRows();rows[0]!.source=[3,5];await writeRows(directory,document,owned.CAMP_MAP,rows)
-  }),s=f.server,travel=s.travel,actor=s.player,manager=s.world.entityManager,camp=s.map
+const jumpAtPlayerSpawn:Edit=async(directory,document)=>{
+  const rows=campRows();rows[0]!.source=owned.PLAYER_START
+  await writeRows(directory,document,owned.CAMP_MAP,rows)
+}
+
+test('prepared actual source travel rejects superseded PC registration before placement',async t=>{
+  const f=await fixture(t,jumpAtPlayerSpawn),s=f.server,travel=s.travel,actor=s.player,manager=s.world.entityManager,camp=s.map
   const target=travel.target(owned.CAMP_JUMP_ID);assert.equal(!!target,true)
-  const pending=travel.prepareExit(target),other=[...manager.entities.values()].find((entity:any)=>entity!==actor)
-  assert.equal(!!other,true)
-  try{manager.entities.set('0',other);assert.throws(()=>pending.apply(),/allocation|superseded|authority world/)}
-  finally{manager.entities.set('0',actor)}
+  const pending=travel.prepareExit(target),lease=manager.captureEntityAllocation(actor)
+  manager.clearEntities()
+  assert.equal(lease.isCurrent(),false,'the Manager retired the live registration')
+  assert.throws(()=>pending.apply(),/allocation|superseded|authority world/)
   assert.equal(actor.map===camp&&s.map===camp,true);assert.deepEqual(position(actor),owned.PLAYER_START)
+})
+
+test('prepared actual source travel rejects a disposed service before placement',async t=>{
+  const f=await fixture(t,jumpAtPlayerSpawn),s=f.server,travel=s.travel,actor=s.player,camp=s.map
   const disposed=travel.prepareExit(travel.target(owned.CAMP_JUMP_ID));travel.dispose()
   assert.throws(()=>disposed.apply(),/disposed/);assert.throws(()=>travel.projection(),/disposed/)
   assert.equal(actor.map===camp&&s.map===camp,true);assert.deepEqual(position(actor),owned.PLAYER_START)
 })
 
 test('actual-world fallback travel guards prepared apply and rollback without a party-placement host',async t=>{
-  const f=await fixture(t,async(directory,document)=>{
-    const rows=campRows();rows[0]!.source=[3,5];await writeRows(directory,document,owned.CAMP_MAP,rows)
-  }),s=f.server,actor=s.player,manager=s.world.entityManager,camp=s.map
+  const f=await fixture(t,jumpAtPlayerSpawn),s=f.server,actor=s.player,manager=s.world.entityManager,camp=s.map
   const content=Reflect.get(s.travel,'jumpContent');assert.equal(content?.profile,'native-map-jmp-v1')
   const create=()=>new api.AuthorityTravel(s.travel.rules,s.maps,actor,{jumpPoints:content,
     activeMap:()=>s.map,blocked:()=>false,activate:(map:any)=>s.prepareActivation(map),canTravel:()=>true})
@@ -207,12 +214,13 @@ test('actual-world fallback travel guards prepared apply and rollback without a 
   assert.equal(actor.map===camp&&s.map===camp,true,'disposal prevents fallback placement')
   assert.deepEqual(position(actor),owned.PLAYER_START)
   const service=create(),pending=service.prepareExit(service.target(owned.CAMP_JUMP_ID))
-  const other=[...manager.entities.values()].find((entity:any)=>entity!==actor);assert.equal(!!other,true)
+  const lease=manager.captureEntityAllocation(actor)
   try{
-    manager.entities.set('0',other)
+    manager.clearEntities()
+    assert.equal(lease.isCurrent(),false,'the Manager retired the live registration')
     assert.throws(()=>pending.apply(),/allocation|superseded|authority world/)
     assert.throws(()=>pending.rollback(),/allocation|superseded|authority world/)
-  }finally{manager.entities.set('0',actor);service.dispose()}
+  }finally{service.dispose()}
   assert.equal(actor.map===camp&&s.map===camp,true,'superseded registration prevents fallback placement')
   assert.deepEqual(position(actor),owned.PLAYER_START)
   assert.equal(camp.getTile(...owned.PLAYER_START).Pc['0']===actor,true,'source occupancy is retained')
@@ -255,9 +263,8 @@ test('same and fresh checkpoints preserve jump destination state without re-expl
   assert.deepEqual(known(reopened),[{id:1,cells:[36]}])
 })
 
-// A separate source world closes the ordering seam using real SEC suppliers,
-// rather than replacing the tile/sector services with callback spies. Both
-// native aggregates are explicitly empty; only the controlled owned PC exists.
+// The ordering world uses real SEC suppliers and one inert Scenery record per
+// map to give the Reference registry genuine admitted source rows.
 const ORDER_START=[63,5] as const,ORDER_JUMP=[64,5] as const,ORDER_ARRIVAL=[66,8] as const
 const ORDER_MESSAGE='Owned source jump tile committed'
 type CompetingTeleport='none'|'runtime-valid'|'runtime-uncovered'|'original-uncovered'
@@ -315,6 +322,11 @@ async function orderFixture(t:import('node:test').TestContext,options:OrderOptio
     const base=path.join(root,'@openarcanum/asset-converter/dist/src/maps')
     const writer=require(path.join(base,'OriginalRegionWriter.cjs')),maps=require(path.join(base,'OriginalMap.cjs'))
     const ground=require(path.join(base,'OriginalGroundArt.cjs')),aggregate=require(path.join(base,'OriginalMobileAggregate.cjs'))
+    const {encodeSourceHistoryScenery}=require('./fixtures/original-source-history.cts') as import('./fixtures/original-source-history.cts').OwnedOriginalSourceHistoryFixtures
+    const sceneryAid=0x20000000,scenerySource={sourceEntry:'Owned/proto/history-scenery.pro',
+      bytes:encodeSourceHistoryScenery('prototype',{CURRENT_AID:sceneryAid,AID:sceneryAid,SCENERY_FLAGS:1})}
+    const sceneryPrototype=parseOriginalPrototype(scenerySource.bytes,scenerySource.sourceEntry)
+    const sceneryRecord=encodeSourceHistoryScenery('static',{LOCATION:{kind:'int64',low:10,high:10},FLAGS:1<<10})
     const files=new Map<string,Buffer>(),put=(name:string,value:unknown)=>{
       const raw=typeof value==='string'?Buffer.from(value):value instanceof Uint8Array?Buffer.from(value):Buffer.from(JSON.stringify(value))
       files.set(name,raw);return {path:name,sha256:hash(raw)}
@@ -328,6 +340,7 @@ async function orderFixture(t:import('node:test').TestContext,options:OrderOptio
       const originalPrefix=`Owned/maps/${mapId}/`
       const sectors=[0,1].map(runtimeSectorX=>{
         const nodes:number[][]=[]
+        const objects=runtimeSectorX===0?[sceneryRecord]:[]
         if(runtimeSectorX===1){
           nodes.push([0,5,8,0x44332211,mapIndex===0?42:43,0])
           // Distinct source and destination entry coordinates detect both an
@@ -336,19 +349,24 @@ async function orderFixture(t:import('node:test').TestContext,options:OrderOptio
         }
         return {sourceEntry:`${originalPrefix}${(BigInt(runtimeSectorX)<<26n).toString()}.sec`,bytes:Buffer.concat([
           words([0]),words(Array.from({length:4096},()=>tileAid)),words([1,0xaa0002,nodes.length]),
-          ...nodes.map(words),words(runtimeSectorX===1?[8,0x44332211,mapIndex===0?44:45]:[0,0,0]),words([0])])}
+          ...nodes.map(words),words(runtimeSectorX===1?[8,0x44332211,mapIndex===0?44:45]:[0,0,0]),...objects,words([objects.length])])}
       })
       const mobile={sourceEntry:`Owned/maps/${aggregate.originalMobileAggregateBasename(mapId)}`,bytes:Buffer.from('102132435465768798a9bacbdcedfe0f','hex')}
       // Original PRP X/Y become the runtime's two horizontal SECs through
       // the writer and legacy Map.json/GameMap axis boundary together.
       const properties=Buffer.alloc(24);properties.writeBigInt64LE(64n,8);properties.writeBigInt64LE(128n,16)
       const output=writer.prepareOriginalNativeAggregateRegion({sourceProfile:'owned-jump-ordering',mapName:mapId,registry,
-        propertiesSource:{sourceEntry:`${originalPrefix}map.prp`,bytes:properties},sectorSources:sectors,aggregateSource:mobile,prototypes:new Map(),
+        propertiesSource:{sourceEntry:`${originalPrefix}map.prp`,bytes:properties},sectorSources:sectors,aggregateSource:mobile,
+        prototypes:new Map([[sceneryPrototype.prototype,sceneryPrototype]]),
         loadedSectorRegion:{x:0,y:0,width:2,height:1},startLocation:mapIndex===0?ORDER_START:ORDER_ARRIVAL,
         tileNames:ground.parseOriginalTileNames('{0}{aaa/n 0}'),facadeNames:ground.parseOriginalFacadeNames('{0}{OwnedFacade}'),
-        resolveArt:()=>{throw Error('An empty native source must not request object ART')}})
+        resolveArt:(raw:number)=>{
+          assert.equal(raw,sceneryAid)
+          return {sourceEntry:'art/owned/history-scenery.ART',resourcePath:'Original/owned/history-scenery',
+            visual:{type:'Scenery',artIdentityVersion:1,resourcePath:'Original/owned/history-scenery',rawId:raw,stage:'North',frame:0},provenance:{owned:true}}
+        }})
       for(const [name,raw] of output.files)files.set(name,Buffer.from(raw))
-      const sources=[...sectors,mobile].map((source,index)=>({...put(`source/order/${mapIndex}/${index}.bin`,source.bytes),sourceEntry:source.sourceEntry}))
+      const sources=[...sectors,mobile,scenerySource].map((source,index)=>({...put(`source/order/${mapIndex}/${index}.bin`,source.bytes),sourceEntry:source.sourceEntry}))
       sourceMaps.push({mapId,census:put(`${mapId}/OriginalGroundCensus.json`,output.groundCensus),sources})
       const rows:Row[]=mapIndex===0?[{source:ORDER_JUMP,map:options.uncovered?77:2,destination:ORDER_ARRIVAL}]:[]
       jumpMaps.push({mapId,mapListKey:5000+mapIndex,jumps:{...put(`source/order/${mapIndex}/map.jmp`,jumpBytes(rows)),sourceEntry:`${originalPrefix}map.jmp`}})
@@ -376,12 +394,14 @@ async function orderFixture(t:import('node:test').TestContext,options:OrderOptio
     const create=async()=>{
       resources.server=api.createAuthorityServer({dataPath:directory,mapId:owned.CAMP_MAP,checkpointPath:path.join(directory,'saved.json')})
       await resources.server.loadWorld()
+      const admittedMaps=resources.server.referenceSourceRows.rows.filter((row:any)=>row.kind==='static').map((row:any)=>row.mapId)
+      assert.deepEqual(admittedMaps.sort(),[owned.CAMP_MAP,owned.EXPEDITION_MAP].sort(),'both maps admit their owned static source row')
       resources.server.io={sockets:{sockets:new Map()},to(room:string){return {emit(event:string,data:unknown){events.push({room,event,data})}}}}
       return resources.server
     }
     await create()
     const command=(type:string,fields:object={})=>{const server=resources.server;return server.command(owner,
-      {version:27,id:server.lastCommandId+1,actorId:'0',mapEpoch:server.mapEpoch,type,...fields})}
+      {version:AUTHORITY_PROTOCOL_VERSION,id:server.lastCommandId+1,actorId:'0',mapEpoch:server.mapEpoch,type,...fields})}
     const move=async(target:readonly [number,number])=>{
       const accepted=await command('move',{target:[...target]});assert.equal(accepted.ok,true,JSON.stringify(accepted))
       const server=resources.server;if(server.movement)server.advanceMovement(server.movement.startedAt+120000)

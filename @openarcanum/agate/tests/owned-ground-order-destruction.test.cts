@@ -11,11 +11,12 @@ const root = path.resolve(__dirname, '../../..'), source = path.join(root, '@ope
 const OFFSET = [13, -9] as const
 const SCRIPT_ID = 'owned:offset-destruction'
 let make: typeof import('../dist-types/server/authority/AuthorityServer').createAuthorityServer
+let checkpointSchemaVersion: number
 
 before(async () => {
   const { build } = await import('esbuild')
   const result = await build({ absWorkingDir: root,
-    stdin: { contents: "export {createAuthorityServer} from './server/authority/AuthorityServer';", resolveDir: source,
+    stdin: { contents: "export {createAuthorityServer, CHECKPOINT_SCHEMA_VERSION} from './server/authority/AuthorityServer';", resolveDir: source,
       sourcefile: 'owned-ground-order-destruction-tests.ts' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: { '.glsl': 'text' } })
@@ -24,6 +25,7 @@ before(async () => {
   compiled.paths = (Module as unknown as { _nodeModulePaths(directory: string): string[] })._nodeModulePaths(root)
   compiled._compile(result.outputFiles[0].text, compiled.filename)
   make = compiled.exports.createAuthorityServer
+  checkpointSchemaVersion = compiled.exports.CHECKPOINT_SCHEMA_VERSION
 })
 
 const hash = (value: string) => crypto.createHash('sha256').update(value).digest('hex')
@@ -90,7 +92,7 @@ async function use(context: Context, id: string) {
 async function save(context: Context, checkpointPath: string) {
   assert.equal((await context.command('save')).ok, true)
   const text = await fs.readFile(checkpointPath, 'utf8'), checkpoint = JSON.parse(text)
-  assert.equal(checkpoint.version, 71)
+  assert.equal(checkpoint.version, checkpointSchemaVersion)
   assert.ok(checkpoint.groundOrder, 'saved links are persisted separately from ownership')
   return { text, checkpoint }
 }

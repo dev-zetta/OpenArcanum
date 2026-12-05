@@ -13,7 +13,7 @@ const root = path.resolve(__dirname, '../../..'), WET = [9, 10] as const, DRY = 
 let api: any
 before(async () => {
   const {build} = await import('esbuild')
-  const result = await build({stdin: {contents: `export {createAuthorityServer} from './server/authority/AuthorityServer';
+  const result = await build({stdin: {contents: `export {createAuthorityServer, CHECKPOINT_SCHEMA_VERSION} from './server/authority/AuthorityServer';
     export {effectiveWading} from './shared/entity/EntityTerrain';`, resolveDir: path.join(root, '@openarcanum/agate/src'),
     sourcefile: 'owned-authority-npc-terrain-movement.ts'}, bundle: true, platform: 'node', format: 'cjs', target: 'node24',
     write: false, external: ['electron', 'workerpool'], loader: {'.glsl': 'text'}})
@@ -128,7 +128,7 @@ test('a downstream callback fault retains completed NPC wet placement and stops 
 test('actual NPC effective Wading survives same-world and fresh checkpoint restoration without new arrivals', async t => {
   const f = await fixture(t), run = await f.create(), initial = run.server.createCheckpoint()
   run.arrive(WET); const wet = JSON.parse(JSON.stringify(run.server.createCheckpoint())), callbacks = run.seen.length
-  assert.equal(wet.version, 71); assert.equal(wet.objectTerrain.objects.find((row: {id: string}) => row.id === PATROLLER_ID).wading, true)
+  assert.equal(wet.version, api.CHECKPOINT_SCHEMA_VERSION); assert.equal(wet.objectTerrain.objects.find((row: {id: string}) => row.id === PATROLLER_ID).wading, true)
   run.server.applyCheckpoint(run.server.validateCheckpoint(initial))
   assert.deepEqual(npcPosition(run.entity), [8, 10]); assert.equal(savedBit(run.server), false)
   run.server.applyCheckpoint(run.server.validateCheckpoint(wet))

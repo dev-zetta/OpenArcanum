@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Real transport and ClientEngine transition methods with bounded owned wire,
 // cached-map and render delegates. No GPU/native/full-profile acceptance claim.
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const {before, test} = require('node:test') as typeof import('node:test')
 const {EventEmitter} = require('node:events') as typeof import('node:events')
@@ -11,7 +12,7 @@ const WORLD = '0123456789abcdef0123456789abcdef', MAPS = ['Owned home', 'Owned m
 const marker = (index = 0, epoch = 1, mapEpoch = index + 1) => ({version: 2, worldId: WORLD, positionEpoch: epoch, mapId: MAPS[index]!, mapEpoch})
 const row = (sequence: number, stage: string, index = 0, epoch = 1, mapEpoch = index + 1) => ({...marker(index, epoch, mapEpoch), sequence, revision: 500, stage, location: [7, 11]})
 function frame(revision = 1, index = 0, scriptEpoch = 1, enabled = true, positionEpoch = 1, mapEpoch = index + 1): any {
-  return {version: 27, revision, mutationRevision: revision, mapId: MAPS[index], mapEpoch, scriptEpoch,
+  return {version: AUTHORITY_PROTOCOL_VERSION, revision, mutationRevision: revision, mapId: MAPS[index], mapEpoch, scriptEpoch,
     ...(enabled ? {positionPresentation: marker(index, positionEpoch, mapEpoch)} : {}), travel: {mapIds: [...MAPS], targets: []},
     actors: [{id: '0', location: [20 + index, 30 + index]}], scriptObjects: [], scriptTargets: [], npcs: [],
     managedNpcs: {version: 1, objects: []}, generatedNpcs: {version: 1, templates: [], objects: []},
@@ -34,7 +35,8 @@ class Socket extends EventEmitter {
   constructor(initial: any) {super(); this.initial = initial}
   connect() {queueMicrotask(() => {this.connected = true; this.emit('connect')})}
   timeout() {return this}
-  async emitWithAck() {return {ok: true, version: 27, role: 'owner', actorId: '0', nextCommandId: 1, mapId: this.initial.mapId, snapshot: this.initial}}
+  async emitWithAck() {return {ok: true, version: AUTHORITY_PROTOCOL_VERSION, role: 'owner', actorId: '0', nextCommandId: 1,
+    conversationConnectionId: 'a'.repeat(32), mapId: this.initial.mapId, snapshot: this.initial}}
   disconnect() {this.connected = false}
 }
 async function fixture(t: import('node:test').TestContext, enabled = true) {
@@ -66,8 +68,9 @@ async function fixture(t: import('node:test').TestContext, enabled = true) {
   client.getConversationSession = () => ({observe() {}, async fetchJournal() {}})
   client.getCharacterSession = () => ({observe() {}})
   client.getCompanionSession = () => ({async fetch() {}})
+  client.getCombatSession = () => ({observe() {}, async fetch() {}})
   client.refreshInventory = async () => {}
-  const transport = new api.AuthorityClient({url: 'http://owned.invalid', token: 'owned-only', protocolVersion: 27}, {
+  const transport = new api.AuthorityClient({url: 'http://owned.invalid', token: 'owned-only', protocolVersion: AUTHORITY_PROTOCOL_VERSION}, {
     onSnapshot: (value: any) => client.applyAuthoritySnapshot(value), onPosition: (value: any) => client.receivePositionPresentation(value),
     onError: (error: Error) => {errors.push(error)}, socketFactory: () => socket})
   client.authority = transport
@@ -179,7 +182,7 @@ test('private stages and ACKs require completed owner join even after an unsolic
     override async emitWithAck() {await gate.promise; return super.emitWithAck()}
   }
   const socket = new JoiningSocket(frame()), transport = new api.AuthorityClient(
-    {url: 'http://owned.invalid', token: 'owned-only', protocolVersion: 27}, {
+    {url: 'http://owned.invalid', token: 'owned-only', protocolVersion: AUTHORITY_PROTOCOL_VERSION}, {
       onSnapshot() {}, onPosition(value: unknown) {stages.push(value)}, onError(error: Error) {errors.push(error)}, socketFactory: () => socket})
   t.after(() => {gate.resolve(); transport.close()})
   socket.on('authority:position-ack', value => acknowledgements.push(value))

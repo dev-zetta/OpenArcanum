@@ -1,5 +1,6 @@
 const { critterTerrain } = require('./fixtures/client-critter-frame.cts') as import('./fixtures/client-critter-frame.cjs').ClientCritterFrameFixtures
 // SPDX-License-Identifier: GPL-3.0-or-later
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const { before, test } = require('node:test') as typeof import('node:test')
 const { EventEmitter } = require('node:events') as typeof import('node:events')
@@ -204,8 +205,8 @@ test('teardown while the independent creation read is pending ignores its late a
 
 test('creation opt-in cannot disappear or become malformed in a later snapshot before rendering applies it', () => {
   for (const mode of ['missing', 'malformed']) {
-    const errors = [], accepted = [], client = new engine.AuthorityClient({ protocolVersion: 27 }, { onSnapshot: row => accepted.push(row), onError: error => errors.push(error) })
-    const first = { version: 27, critterTerrain: critterTerrain('0'), revision: 1, mutationRevision: 1, mapId: 'Travel camp', scriptEpoch: 1, scriptObjects: [], generatedNpcs: { version: 1, templates: [], objects: [] }, nativeContainers: { version: 1, templates: [], objects: [] }, nativeItems: { version: 1, templates: [], objects: [] }, itemLifecycle: { version: 1, objects: [] }, managedNpcs: { version: 1, objects: [] }, npcs: [], actors: [{ id: '0' }], creationRequired: true }
+    const errors = [], accepted = [], client = new engine.AuthorityClient({ protocolVersion: AUTHORITY_PROTOCOL_VERSION }, { onSnapshot: row => accepted.push(row), onError: error => errors.push(error) })
+    const first = { version: AUTHORITY_PROTOCOL_VERSION, critterTerrain: critterTerrain('0'), revision: 1, mutationRevision: 1, mapId: 'Travel camp', scriptEpoch: 1, scriptObjects: [], generatedNpcs: { version: 1, templates: [], objects: [] }, nativeContainers: { version: 1, templates: [], objects: [] }, nativeItems: { version: 1, templates: [], objects: [] }, itemLifecycle: { version: 1, objects: [] }, managedNpcs: { version: 1, objects: [] }, npcs: [], actors: [{ id: '0' }], creationRequired: true }
     client.receiveSnapshot(first); assert.equal(accepted.length, 1)
     const next: Omit<typeof first, 'creationRequired'> & { creationRequired?: unknown } = { ...first, revision: 2 }; if (mode === 'missing') delete next.creationRequired; else next.creationRequired = 'yes'
     client.receiveSnapshot(next); assert.equal(accepted.length, 1); assert.equal(client.snapshot, accepted[0]); assert.match(errors[0].message, /creation phase/)

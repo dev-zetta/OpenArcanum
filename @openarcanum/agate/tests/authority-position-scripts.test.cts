@@ -175,9 +175,9 @@ test('unconfigured source substages remain explicit optional capabilities and mo
 })
 
 test('actual Server physical movement keeps the arrived pose but abandons the old route after a committed script teleport', () => {
-  const f = fixture(), server = Object.create(api.AuthorityServer.prototype)
-  const moves: string[] = [], route = {commandId: 7, path: [[7, 8], [8, 8], [9, 8]], index: 0, startedAt: 0, elapsedMs: 0}
-  const replacement = {commandId: 8, path: [[40, 41], [40, 42]], index: 0, startedAt: 1000, elapsedMs: 0}
+  const f = fixture(), server = new api.AuthorityServer({dataPath: path.resolve(__dirname, '../../..'), mapId: f.maps[0].id})
+  const moves: string[] = [], route = {commandId: 7, path: [[7, 8], [8, 8], [9, 8]], index: 0, startedAt: 0, elapsedMs: 0, durationMs: 500}
+  const replacement = {commandId: 8, path: [[40, 41], [40, 42]], index: 0, startedAt: 1000, elapsedMs: 0, durationMs: 500}
   Object.assign(f.maps[0], {isTileBlocked: () => false, moveEntity(_actor: any, _from: any, to: any) {moves.push(`${to.x},${to.y}`)}})
   Object.assign(server, {player: f.player, map: f.maps[0], movement: route, stopped: false, paused: false,
     ai: null, travel: null, positionTerrain: null, tileScripts: {prepareUse() {

@@ -2,6 +2,7 @@
 // Public loadWorld over the normal authored combat world. The Gold is real
 // loaded content, not an injected service or an owner/carrying method stub.
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const {before, test} = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const os = require('node:os') as typeof import('node:os')
@@ -66,7 +67,7 @@ test('public world loading binds held Gold before owned equipment validates its 
   // Before the ordering fix this real public entry throws EQUIPMENT_UNAVAILABLE:
   // Equipment calls actorInventory while the loaded Gold has no currency owner.
   await server.loadWorld()
-  const reply = data(server.inspectInventory({version: 27, id: 1, actorId: '0'}))
+  const reply = data(server.inspectInventory({version: AUTHORITY_PROTOCOL_VERSION, id: 1, actorId: '0'}))
   assert.equal(reply.ok, true); assert.equal(reply.status, 'completed')
   const inventory = data(reply.result), equipment = data(inventory.equipment), carrying = data(inventory.carrying)
   assert.equal(inventory.kind, 'inventory'); assert.equal(inventory.ownerId, '16086.json')

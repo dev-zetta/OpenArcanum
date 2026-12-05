@@ -1,5 +1,6 @@
 import type { AuthorityServer } from '../dist-types/server/authority/AuthorityServer'
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const { before, test } = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const path = require('node:path') as typeof import('node:path')
@@ -9,15 +10,17 @@ const { io } = require('socket.io-client') as typeof import('socket.io-client')
 const root = path.resolve(__dirname, '../../..')
 const { MAP_ID, SENTINEL_ID, DOOR_ID } = require('../../../examples/perception-workshop/generate.cts')
 let make: typeof import('../dist-types/server/authority/AuthorityServer').createAuthorityServer
+let checkpointSchemaVersion: number
 before(async () => {
   const { build } = await import('esbuild')
-  const bundle = await build({ stdin: { contents: "export { createAuthorityServer } from './server/authority/AuthorityServer.ts';",
+  const bundle = await build({ stdin: { contents: "export { createAuthorityServer, CHECKPOINT_SCHEMA_VERSION } from './server/authority/AuthorityServer.ts';",
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'perception-network-tests.ts' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: { '.glsl': 'text' } })
   const compiled = new Module(__filename + '.bundle.cjs', module)
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(bundle.outputFiles[0].text, compiled.filename); make = compiled.exports.createAuthorityServer
+  checkpointSchemaVersion = compiled.exports.CHECKPOINT_SCHEMA_VERSION
 })
 async function fixture(t: import('node:test').TestContext) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'arcanum-perception-network-'))
@@ -28,17 +31,17 @@ async function fixture(t: import('node:test').TestContext) {
   const session = await server.start(); clearInterval(server.timer); server.timer = null
   let id = 0
   async function connect(role: 'owner' | 'observer') {
-    const socket = io(session.url, { auth: { version: 27, token: role === 'owner' ? session.ownerToken : session.observerToken },
+    const socket = io(session.url, { auth: { version: AUTHORITY_PROTOCOL_VERSION, token: role === 'owner' ? session.ownerToken : session.observerToken },
       transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true })
     clients.push(socket)
     if (role === 'observer') socket.on('authority:snapshot', value => snapshots.push(value))
     await new Promise<void>((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject); socket.connect() })
-    assert.equal((await socket.timeout(3000).emitWithAck('authority:join', { version: 27 })).ok, true)
+    assert.equal((await socket.timeout(3000).emitWithAck('authority:join', { version: AUTHORITY_PROTOCOL_VERSION })).ok, true)
     return socket
   }
   const owner = await connect('owner'), observer = await connect('observer')
   const command = (type: string, fields: object = {}, socket = owner) => socket.timeout(3000).emitWithAck('authority:command',
-    { version: 27, id: ++id, actorId: '0', type, ...fields })
+    { version: AUTHORITY_PROTOCOL_VERSION, id: ++id, actorId: '0', type, ...fields })
   const tick = (count = 1) => { for (let i = 0; i < count; i++) server.advanceSimulation(server.scriptTickAt + 250) }
   async function action(type: string, fields: object = {}) {
     const result = await command(type, fields); assert.equal(result.ok, true, result.message)
@@ -87,7 +90,7 @@ test('schema11 restores private perception without sensing through live state; p
   await f.action('use', { targetId: DOOR_ID }); f.tick(2)
   const checkpoint = f.server.createCheckpoint()
   assert.ok('maps' in checkpoint.ai)
-  assert.equal(checkpoint.version, 71); assert.equal(checkpoint.ai.version, 2); assert.equal(checkpoint.ai.maps[0].state.version, 4)
+  assert.equal(checkpoint.version, checkpointSchemaVersion); assert.equal(checkpoint.ai.version, 2); assert.equal(checkpoint.ai.maps[0].state.version, 4)
   assert.equal(checkpoint.ai.maps[0].state.clockMs, checkpoint.scripts.engine.clockMs)
   assert.ok(checkpoint.ai.maps[0].state.brains[0].lastSeen); assert.notEqual(checkpoint.ai.maps[0].state.brains[0].movement, null)
   await f.command('pause')

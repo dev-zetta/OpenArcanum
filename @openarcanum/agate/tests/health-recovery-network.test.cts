@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { AuthorityServer } from '../dist-types/server/authority/AuthorityServer'
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const { before, test } = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const os = require('node:os') as typeof import('node:os')
@@ -45,16 +46,16 @@ async function fixture(t: import('node:test').TestContext, lateFault = false) {
   const session = await server.start(); clearInterval(server.timer); server.timer = null
   const ownerMessages: unknown[] = [], observerMessages: unknown[] = [], observerSnapshots: unknown[] = []
   async function connect(observer: boolean) {
-    const client = io(session.url, { auth: { version: 27, token: observer ? session.observerToken : session.ownerToken }, transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true })
+    const client = io(session.url, { auth: { version: AUTHORITY_PROTOCOL_VERSION, token: observer ? session.observerToken : session.ownerToken }, transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true })
     clients.push(client)
     client.on('authority:presentation', message => (observer ? observerMessages : ownerMessages).push(message))
     if (observer) client.on('authority:snapshot', snapshot => observerSnapshots.push(snapshot))
     await new Promise<void>((resolve, reject) => { client.once('connect', resolve); client.once('connect_error', reject); client.connect() })
-    assert.equal((await client.timeout(3000).emitWithAck('authority:join', { version: 27 })).ok, true)
+    assert.equal((await client.timeout(3000).emitWithAck('authority:join', { version: AUTHORITY_PROTOCOL_VERSION })).ok, true)
     return client
   }
   const owner = await connect(false), observer = await connect(true); let id = 0
-  const command = (type: string, fields: object = {}, client = owner) => client.timeout(3000).emitWithAck('authority:command', { version: 27, id: ++id, actorId: '0', type, ...fields })
+  const command = (type: string, fields: object = {}, client = owner) => client.timeout(3000).emitWithAck('authority:command', { version: AUTHORITY_PROTOCOL_VERSION, id: ++id, actorId: '0', type, ...fields })
   const move = async (target: number[]) => {
     const ack = await command('move', { target }); assert.equal(ack.ok, true, ack.message)
     if (ack.status === 'accepted') server.advanceMovement(performance.now() + 120000)

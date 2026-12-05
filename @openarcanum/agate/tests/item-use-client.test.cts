@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const {before,test} = require('node:test') as typeof import('node:test')
 const {EventEmitter} = require('node:events') as typeof import('node:events')
@@ -159,7 +160,7 @@ test('accepted approach stays pending across owner invalidation and refetches on
   const f=await fixture(t);f.setUse(async()=>({id:11,actorId:'0',status:'accepted',revision:4,targetId:'npc',path:[[1,1],[2,1]]}))
   let finished=false;const command=f.client.useInventoryItem('private-potion','npc').then((value:any)=>{finished=true;return value})
   await flush();assert.equal(finished,false);assert.equal(f.reads,0);assert.deepEqual(f.client.authorityLastPath,[[1,1],[2,1]])
-  f.client.authorityState.revision=5;f.client.receiveInventoryInvalidated({version:27,epoch:1,revision:5})
+  f.client.authorityState.revision=5;f.client.receiveInventoryInvalidated({version:AUTHORITY_PROTOCOL_VERSION,epoch:1,revision:5})
   assert.equal(f.client.inventoryEpoch,0);assert.equal(finished,false);assert.equal(f.reads,0)
   f.terminal();const result=await command;assert.equal(result.items.length,0);assert.equal(f.reads,1);assert.equal(f.calls.length,1)
 })
@@ -334,25 +335,25 @@ test('canonical retail resource life gates actual Engine Use without requiring a
 test('owner resource-readiness invalidations fetch approved item-spell targets without predicting or sending Use',async t=>{
   const f=await fixture(t),held=itemSpell([]);f.client.inventoryState=f.client.readPrivateInventory(inventory([held]),4)
   const full=JSON.stringify(f.client.authorityState.combat),approved=itemSpell(['0']);f.setInventory(inventory([approved]))
-  f.client.authorityState.revision=5;f.client.receiveInventoryInvalidated({version:27,epoch:1,revision:5});await flush()
+  f.client.authorityState.revision=5;f.client.receiveInventoryInvalidated({version:AUTHORITY_PROTOCOL_VERSION,epoch:1,revision:5});await flush()
   assert.equal(f.reads,1);assert.deepEqual(f.client.inventoryState.items[0].use.targetIds,['0']);assert.equal(f.calls.length,0);assert.equal(JSON.stringify(f.client.authorityState.combat),full)
-  f.client.receiveInventoryInvalidated({version:27,epoch:1,revision:5});await flush();assert.equal(f.reads,1,'same published context event does not refetch')
-  f.setInventory(inventory([itemSpell([])]));f.client.authorityState.revision=6;f.client.receiveInventoryInvalidated({version:27,epoch:1,revision:6});await flush()
+  f.client.receiveInventoryInvalidated({version:AUTHORITY_PROTOCOL_VERSION,epoch:1,revision:5});await flush();assert.equal(f.reads,1,'same published context event does not refetch')
+  f.setInventory(inventory([itemSpell([])]));f.client.authorityState.revision=6;f.client.receiveInventoryInvalidated({version:AUTHORITY_PROTOCOL_VERSION,epoch:1,revision:6});await flush()
   assert.equal(f.reads,2);assert.deepEqual(f.client.inventoryState.items[0].use.targetIds,[]);assert.equal(f.calls.length,0)
 })
 test('newer owner readiness replaces a pending private read and a late older approved subset cannot revive it',async t=>{
   const f=await fixture(t),first=deferred(),second=deferred();let reads=0
   f.client.authority.inventory=async()=>{reads++;return reads===1?first.promise:second.promise}
   f.client.inventoryState=f.client.readPrivateInventory(inventory([itemSpell([])]),4)
-  f.client.authorityState.revision=5;f.client.receiveInventoryInvalidated({version:27,epoch:1,revision:5});assert.equal(reads,1)
-  f.client.authorityState.revision=6;f.client.receiveInventoryInvalidated({version:27,epoch:1,revision:6});assert.equal(reads,2)
+  f.client.authorityState.revision=5;f.client.receiveInventoryInvalidated({version:AUTHORITY_PROTOCOL_VERSION,epoch:1,revision:5});assert.equal(reads,1)
+  f.client.authorityState.revision=6;f.client.receiveInventoryInvalidated({version:AUTHORITY_PROTOCOL_VERSION,epoch:1,revision:6});assert.equal(reads,2)
   second.resolve({status:'completed',revision:6,result:{kind:'inventory',...inventory([itemSpell([])])}});await flush();assert.deepEqual(f.client.inventoryState.items[0].use.targetIds,[])
   first.resolve({status:'completed',revision:5,result:{kind:'inventory',...inventory([itemSpell(['0'])])}});await flush()
   assert.deepEqual(f.client.inventoryState.items[0].use.targetIds,[]);assert.equal(f.client.inventoryState.revision,6);assert.equal(f.calls.length,0)
 })
 test('foreign, old and future readiness packets never issue a private inventory RPC',async t=>{
   const f=await fixture(t);f.client.inventoryState=f.client.readPrivateInventory(inventory([itemSpell([])]),4)
-  for(const event of [{version:27,epoch:2,revision:4},{version:27,epoch:1,revision:99},{version:27,epoch:0,revision:4}])f.client.receiveInventoryInvalidated(event)
+  for(const event of [{version:AUTHORITY_PROTOCOL_VERSION,epoch:2,revision:4},{version:AUTHORITY_PROTOCOL_VERSION,epoch:1,revision:99},{version:AUTHORITY_PROTOCOL_VERSION,epoch:0,revision:4}])f.client.receiveInventoryInvalidated(event)
   await flush();assert.equal(f.reads,0);assert.deepEqual(f.client.inventoryState.items[0].use.targetIds,[]);assert.equal(f.calls.length,0)
 })
 
@@ -371,10 +372,10 @@ test('a movement-rejected readiness read retries once only after the exact autho
   f.client.inventoryState=f.client.readPrivateInventory(inventory([itemSpell([])]),4)
   f.client.authorityState.actors[0].movement=moving(19)
   f.client.authority.inventory=async()=>{reads++;if(reads===1)throw movementBusy();return {status:'completed',revision:f.client.authorityState.revision,result:{kind:'inventory',...inventory([itemSpell(['0'])])}}}
-  f.client.authorityState.revision=5;f.client.receiveInventoryInvalidated({version:27,epoch:1,revision:5});await flush()
+  f.client.authorityState.revision=5;f.client.receiveInventoryInvalidated({version:AUTHORITY_PROTOCOL_VERSION,epoch:1,revision:5});await flush()
   assert.equal(reads,1);assert.equal(f.client.inventoryState.status,'pending');assert.equal(f.client.inventoryState.known,false);assert.deepEqual(f.client.inventoryState.items,[])
   f.client.resumeInventoryAfterMovement();assert.equal(reads,1,'active movement cannot poll inventory')
-  f.client.authorityState.revision=6;f.client.receiveInventoryInvalidated({version:27,epoch:1,revision:6})
+  f.client.authorityState.revision=6;f.client.receiveInventoryInvalidated({version:AUTHORITY_PROTOCOL_VERSION,epoch:1,revision:6})
   arrival(f,18);assert.equal(reads,1,'an unrelated terminal command cannot consume the ticket')
   arrival(f,19);await flush()
   assert.equal(reads,2);assert.equal(f.client.inventoryState.status,'ready');assert.deepEqual(f.client.inventoryState.items[0].use.targetIds,['0'])
@@ -387,7 +388,7 @@ test('pre-ACK movement tickets ignore old null-movement snapshots and handle arr
     f.client.activeMapEpoch=1;f.client.authority.nextId=41;f.client.authority.move=()=>moveAck.promise
     const move=f.client.moveAuthoritativePlayer([2,1])
     f.client.authority.inventory=async()=>{reads++;if(reads===1)return busyAck.promise;return {status:'completed',revision:f.client.authorityState.revision,result:{kind:'inventory',...inventory([itemSpell(['0'])])}}}
-    f.client.authorityState.revision=5;f.client.receiveInventoryInvalidated({version:27,epoch:1,revision:5})
+    f.client.authorityState.revision=5;f.client.receiveInventoryInvalidated({version:AUTHORITY_PROTOCOL_VERSION,epoch:1,revision:5})
     assert.equal(f.client.authorityMovementRequestId,41);assert.equal(f.client.authorityState.actors[0].movement,undefined)
     if(arriveFirst)arrival(f,41)
     busyAck.reject(movementBusy());await flush()
@@ -408,7 +409,7 @@ test('a rejected pre-ACK movement cancels its unproved inventory ticket regardle
     f.client.activeMapEpoch=1;f.client.authority.nextId=41;f.client.authority.move=()=>moveAck.promise
     const move=f.client.moveAuthoritativePlayer([2,1]),failed=assert.rejects(move,/Move refused/)
     f.client.authority.inventory=async()=>{reads++;return busyAck.promise}
-    f.client.authorityState.revision=5;f.client.receiveInventoryInvalidated({version:27,epoch:1,revision:5})
+    f.client.authorityState.revision=5;f.client.receiveInventoryInvalidated({version:AUTHORITY_PROTOCOL_VERSION,epoch:1,revision:5})
     if(busyFirst){busyAck.reject(movementBusy());await flush();assert.equal(f.client.inventoryState.status,'pending')}
     moveAck.reject(Object.assign(new Error('Move refused'),{code:'BLOCKED'}));await failed
     if(!busyFirst){busyAck.reject(movementBusy());await flush()}
@@ -423,7 +424,7 @@ test('deferred movement inventory reads are revoked by newer reads and foreign w
     const f=await fixture(t);let reads=0
     f.client.authorityState.actors[0].movement=moving(19)
     f.client.authority.inventory=async()=>{reads++;if(reads===1)throw movementBusy();return {status:'completed',revision:f.client.authorityState.revision,result:{kind:'inventory',...inventory([itemSpell([])])}}}
-    f.client.authorityState.revision=5;f.client.receiveInventoryInvalidated({version:27,epoch:1,revision:5});await flush()
+    f.client.authorityState.revision=5;f.client.receiveInventoryInvalidated({version:AUTHORITY_PROTOCOL_VERSION,epoch:1,revision:5});await flush()
     assert.equal(f.client.inventoryState.status,'pending')
     if(kind==='inventory')f.client.invalidateInventory('A newer read owns this view')
     if(kind==='script')f.client.authorityState.scriptEpoch++
@@ -443,7 +444,7 @@ test('a second BUSY result is terminal for the one automatic inventory attempt r
   const f=await fixture(t);let reads=0
   f.client.authorityState.actors[0].movement=moving(19)
   f.client.authority.inventory=async()=>{reads++;throw movementBusy()}
-  f.client.authorityState.revision=5;f.client.receiveInventoryInvalidated({version:27,epoch:1,revision:5});await flush()
+  f.client.authorityState.revision=5;f.client.receiveInventoryInvalidated({version:AUTHORITY_PROTOCOL_VERSION,epoch:1,revision:5});await flush()
   arrival(f,19);await flush();assert.equal(reads,2);assert.equal(f.client.inventoryState.status,'rejected')
   for(let index=0;index<5;index++)f.client.resumeInventoryAfterMovement()
   await flush();assert.equal(reads,2);assert.equal(f.client.inventoryMovementRetry,undefined);assert.equal(f.calls.length,0)
@@ -453,7 +454,7 @@ test('an unrelated BUSY reason during movement does not mint an inventory recove
   const f=await fixture(t);let reads=0
   f.client.authorityState.actors[0].movement=moving(19)
   f.client.authority.inventory=async()=>{reads++;throw Object.assign(new Error('A checkpoint operation is already in progress'),{code:'BUSY'})}
-  f.client.authorityState.revision=5;f.client.receiveInventoryInvalidated({version:27,epoch:1,revision:5});await flush()
+  f.client.authorityState.revision=5;f.client.receiveInventoryInvalidated({version:AUTHORITY_PROTOCOL_VERSION,epoch:1,revision:5});await flush()
   assert.equal(f.client.inventoryState.status,'rejected');assert.equal(f.client.inventoryMovementRetry,undefined)
   arrival(f,19);await flush();assert.equal(reads,1);assert.equal(f.calls.length,0)
 })
@@ -462,7 +463,7 @@ test('same-world Manager replacement revokes a deferred inventory ticket even wh
   const f=await fixture(t);let reads=0
   f.client.authorityState.actors[0].movement=moving(19)
   f.client.authority.inventory=async()=>{reads++;throw movementBusy()}
-  f.client.authorityState.revision=5;f.client.receiveInventoryInvalidated({version:27,epoch:1,revision:5});await flush()
+  f.client.authorityState.revision=5;f.client.receiveInventoryInvalidated({version:AUTHORITY_PROTOCOL_VERSION,epoch:1,revision:5});await flush()
   assert.equal(f.client.inventoryMovementRetry.allocation.isCurrent(),true)
   f.client.world.entityManager=new api.Manager({events:new EventEmitter(),options:{headless:true,standaloneMode:true}})
   assert.equal(f.client.inventoryMovementRetry.allocation.isCurrent(),true,'the old Manager still owns that genuine allocation')

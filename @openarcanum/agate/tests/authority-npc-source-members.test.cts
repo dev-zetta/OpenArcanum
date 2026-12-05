@@ -105,8 +105,9 @@ test('live sourceMember returns exact immutable eight-member lineage, excludes s
   const f = await birth(t), npc = copiedNpc(f), members = [npc, ...npc.critter.inventory.map((entry: any) => f.manager.entities.get(entry.id))]
   for (const [index, entity] of members.entries()) {
     const member = f.service.sourceMember(entity), expected = index ? f.captured.children[index - 1] : f.captured.npc
-    assert.deepEqual(Object.keys(member).sort(), ['active', 'graph', 'ownerId', 'role', 'sourceId'])
+    assert.deepEqual(Object.keys(member).sort(), ['active', 'graph', 'ownerId', 'role', 'sourceId', 'templateHash'])
     assert.ok(Object.isFrozen(member)); assert.equal(member.active, true); assert.equal(member.ownerId, npc.id); assert.equal(member.sourceId, expected.sourceId)
+    assert.equal(member.templateHash, f.content.templateHash)
     assert.equal(member.role, index ? 'item' : 'npc'); sameObject(member.graph.objects[index], entity, `exact source member object ${index}`); assert.equal(member.graph.sourceCopies.get(expected.sourceId), entity.id)
     sameObject(f.service.sourceMember(Object.create(entity)), null, 'matching inherited properties are not an allocated member')
   }

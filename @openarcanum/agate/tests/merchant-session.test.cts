@@ -4,6 +4,7 @@ import type ConversationSession from '../dist-types/client/ConversationSession'
 import type AuthorityClient from '../dist-types/client/network/AuthorityClient'
 import type { MerchantPage } from '../dist-types/shared/trade/Merchant'
 import type { MerchantState, SessionClient, SessionActor } from '../dist-types/client/SessionTypes'
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const { before, test } = require('node:test') as typeof import('node:test')
 const path = require('node:path') as typeof import('node:path')
@@ -265,12 +266,12 @@ test('map, script and actor generation changes revoke the capability and discard
 })
 
 test('merchant transport sends exact target and opaque lease without stock, price, revision or dialogue continuation', async () => {
-  const client = new Client({ protocolVersion: 27 } as any, { onSnapshot() {}, onError() {} }), sent: unknown[] = []
+  const client = new Client({ protocolVersion: AUTHORITY_PROTOCOL_VERSION } as any, { onSnapshot() {}, onError() {} }), sent: unknown[] = []
   client.socket = { connected: true, timeout: () => ({ emitWithAck: async (name: string, intention: Record<string, unknown>) => {
-    sent.push({ name, intention }); return { ok: true, version: 27, id: intention.id, status: 'completed' }
+    sent.push({ name, intention }); return { ok: true, version: AUTHORITY_PROTOCOL_VERSION, id: intention.id, status: 'completed' }
   } }) } as any
   await client.closeMerchant('0', TARGET, TOKEN)
-  assert.deepEqual(sent, [{ name: 'authority:command', intention: { version: 27, id: 1, actorId: '0', type: 'close-merchant', targetId: TARGET, sessionId: TOKEN } }])
+  assert.deepEqual(sent, [{ name: 'authority:command', intention: { version: AUTHORITY_PROTOCOL_VERSION, id: 1, actorId: '0', type: 'close-merchant', targetId: TARGET, sessionId: TOKEN } }])
 })
 
 test('private purchase offers require a wallet, current non-Gold items, unique opaque identities and positive bounded prices', () => {
@@ -380,17 +381,17 @@ test('invalid purchase acknowledgements and a departed generation never install 
 })
 
 test('buy transport contains no price, item ID, quantity or stock and trusts only matching unchanged rejection envelopes', async () => {
-  const sent: Record<string, unknown>[] = [], client = new Client({ protocolVersion: 27 } as any, { onSnapshot() {}, onError() {} })
-  let reply: any = { ok: false, version: 27, id: 1, code: 'MERCHANT_REJECTED', message: 'No room.', revision: 1, merchantUnchanged: true }
+  const sent: Record<string, unknown>[] = [], client = new Client({ protocolVersion: AUTHORITY_PROTOCOL_VERSION } as any, { onSnapshot() {}, onError() {} })
+  let reply: any = { ok: false, version: AUTHORITY_PROTOCOL_VERSION, id: 1, code: 'MERCHANT_REJECTED', message: 'No room.', revision: 1, merchantUnchanged: true }
   client.socket = { connected: true, timeout: () => ({ emitWithAck: async (_name: string, intention: Record<string, unknown>) => { sent.push(intention); return reply } }) } as any
   await assert.rejects(client.buyMerchant('0', TARGET, TOKEN, OFFER, 1), (error: any) => error.merchantUnchanged === true && error.revision === 1)
-  assert.deepEqual(sent[0], { version: 27, id: 1, actorId: '0', type: 'buy-merchant', targetId: TARGET, sessionId: TOKEN, offerId: OFFER, expectedRevision: 1 })
+  assert.deepEqual(sent[0], { version: AUTHORITY_PROTOCOL_VERSION, id: 1, actorId: '0', type: 'buy-merchant', targetId: TARGET, sessionId: TOKEN, offerId: OFFER, expectedRevision: 1 })
   for (const malformed of [{ ...reply, id: 1 }, { ...reply, id: 3, version: 8 }, { ...reply, id: 4, revision: undefined }]) {
     reply = malformed
     await assert.rejects(client.buyMerchant('0', TARGET, TOKEN, OFFER, 1), (error: any) => error.merchantUnchanged !== true)
   }
   client.snapshot = { mapId: 'Owned', mapEpoch: 3 } as any
-  reply = { ok: false, version: 27, id: 5, code: 'MERCHANT_REJECTED', message: 'No room.', revision: 1,
+  reply = { ok: false, version: AUTHORITY_PROTOCOL_VERSION, id: 5, code: 'MERCHANT_REJECTED', message: 'No room.', revision: 1,
     merchantUnchanged: true, mapId: 'Other', mapEpoch: 4 }
   await assert.rejects(client.buyMerchant('0', TARGET, TOKEN, OFFER, 1), (error: any) => error.merchantUnchanged !== true)
   reply = { ...reply, id: 6, mapId: 'Owned', mapEpoch: 3 }
@@ -535,15 +536,15 @@ test('invalid sale ACKs and departed owner generations cannot restore PC rows or
 })
 
 test('sell transport submits only opaque intention and rejects old-protocol, mismatched-map and replayed unchanged markers', async () => {
-  const sent: Record<string, unknown>[] = [], client = new Client({ protocolVersion: 27 } as any, { onSnapshot() {}, onError() {} })
+  const sent: Record<string, unknown>[] = [], client = new Client({ protocolVersion: AUTHORITY_PROTOCOL_VERSION } as any, { onSnapshot() {}, onError() {} })
   client.snapshot = { mapId: 'Owned', mapEpoch: 3 } as any
   let reply: any
   client.socket = { connected: true, timeout: () => ({ emitWithAck: async (_name: string, intention: Record<string, unknown>) => { sent.push(intention); return reply } }) } as any
-  const rejection = () => ({ ok: false, version: 27, id: client.nextId, code: 'MERCHANT_REJECTED', message: 'No room.',
+  const rejection = () => ({ ok: false, version: AUTHORITY_PROTOCOL_VERSION, id: client.nextId, code: 'MERCHANT_REJECTED', message: 'No room.',
     revision: 1, merchantUnchanged: true, mapId: 'Owned', mapEpoch: 3 })
   reply = rejection()
   await assert.rejects(client.sellMerchant('0', TARGET, TOKEN, SALE, 1), (error: any) => error.merchantUnchanged === true)
-  assert.deepEqual(sent[0], { version: 27, id: 1, actorId: '0', type: 'sell-merchant', targetId: TARGET, sessionId: TOKEN,
+  assert.deepEqual(sent[0], { version: AUTHORITY_PROTOCOL_VERSION, id: 1, actorId: '0', type: 'sell-merchant', targetId: TARGET, sessionId: TOKEN,
     offerId: SALE, expectedRevision: 1, mapEpoch: 3 })
   for (const changed of [{ version: 10 }, { id: 1 }, { mapId: 'Other' }, { mapEpoch: 4 }, { revision: undefined }]) {
     reply = { ...rejection(), ...changed }

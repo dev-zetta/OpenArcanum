@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Owned world integration: server dispatcher, private close capability and saves.
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const { before, test } = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const os = require('node:os') as typeof import('node:os')
@@ -9,12 +10,14 @@ const Module = require('node:module') as typeof import('node:module')
 const { generate, MAP_ID, NPC_ID } = require('../../../examples/inventory-workshop/generate.cts')
 const root = path.resolve(__dirname, '../../..')
 let create: typeof import('../dist-types/server/authority/AuthorityServer')['createAuthorityServer']
+let checkpointSchemaVersion: number
 before(async () => {
   const { build } = await import('esbuild')
-  const bundle = await build({ stdin: { contents: "export {createAuthorityServer} from './server/authority/AuthorityServer.ts';", resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'conversation-close-authority.ts' }, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false, external: ['electron', 'workerpool'], loader: { '.glsl': 'text' } })
+  const bundle = await build({ stdin: { contents: "export {createAuthorityServer, CHECKPOINT_SCHEMA_VERSION} from './server/authority/AuthorityServer.ts';", resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'conversation-close-authority.ts' }, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false, external: ['electron', 'workerpool'], loader: { '.glsl': 'text' } })
   const compiled = new Module(__filename + '.bundle.cjs', module) as import('node:module') & { _compile(source: string, filename: string): void }
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = (Module as typeof Module & { _nodeModulePaths(root: string): string[] })._nodeModulePaths(root)
   compiled._compile(bundle.outputFiles[0].text, compiled.filename); create = compiled.exports.createAuthorityServer
+  checkpointSchemaVersion = compiled.exports.CHECKPOINT_SCHEMA_VERSION
 })
 async function fixture(t: import('node:test').TestContext) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'agate-close-authority-')); await generate(directory)
@@ -22,7 +25,7 @@ async function fixture(t: import('node:test').TestContext) {
   t.after(async () => { await server.stop(); await fs.rm(directory, { recursive: true, force: true }) })
   await server.loadWorld()
   const owner = { data: { joined: true, role: 'owner' } }, otherOwner = { data: { joined: true, role: 'owner' } }, observer = { data: { joined: true, role: 'observer' } }
-  const command = (type: string, extra: Record<string, unknown> = {}, socket = owner) => server.command(socket, { version: 27, id: server.lastCommandId + 1, actorId: '0', type, ...extra })
+  const command = (type: string, extra: Record<string, unknown> = {}, socket = owner) => server.command(socket, { version: AUTHORITY_PROTOCOL_VERSION, id: server.lastCommandId + 1, actorId: '0', type, ...extra })
   const approach = await command('use', { targetId: NPC_ID }); assert.equal(approach.ok, true)
   if ('status' in approach && approach.status === 'accepted') server.advanceMovement(performance.now() + 120000)
   const opened = await command('talk', { targetId: NPC_ID }); assert.equal(opened.ok, true)
@@ -64,7 +67,7 @@ test('a close capability is consumed once; command replay and fresh-ID reuse can
 
 test('schema24 requires originalSocial and rejects unexpected social data without mutating an owned world', async t => {
   const f = await fixture(t), saved = f.server.createCheckpoint(), before = checkpointState(f.server)
-  assert.equal(saved.version, 71); assert.equal(saved.originalSocial, null)
+  assert.equal(saved.version, checkpointSchemaVersion); assert.equal(saved.originalSocial, null)
   const missing = { ...saved } as Partial<typeof saved>; delete missing.originalSocial
   for (const candidate of [missing, { ...saved, originalSocial: {} }, { ...saved, originalSocial: { version: 1, party: {}, reaction: {}, flags: [] } }]) {
     assert.throws(() => f.server.validateCheckpoint(candidate), { code: 'CHECKPOINT_INVALID' }); assert.deepEqual(checkpointState(f.server), before)

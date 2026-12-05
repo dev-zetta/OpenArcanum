@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { AuthorityServer } from '../dist-types/server/authority/AuthorityServer'
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const { before, test } = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const os = require('node:os') as typeof import('node:os')
@@ -41,20 +42,20 @@ async function fixture(t: import('node:test').TestContext, sceneryScript?: strin
   t.after(async () => { clients.forEach(client => client.disconnect()); await server.stop(); await fs.rm(directory, { recursive: true, force: true }) })
   const session = await server.start(); clearInterval(server.timer!); server.timer = null
   async function connect(observer = false) {
-    const socket = io(session.url, { auth: { version: 27, token: observer ? session.observerToken : session.ownerToken }, transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true })
+    const socket = io(session.url, { auth: { version: AUTHORITY_PROTOCOL_VERSION, token: observer ? session.observerToken : session.ownerToken }, transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true })
     clients.push(socket)
     if (observer) {
       socket.on('authority:snapshot', snapshot => observed.push(snapshot))
       socket.on('authority:presentation', event => privateEvents.push(event))
     }
     await new Promise<void>((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject); socket.connect() })
-    const joined = await socket.timeout(3000).emitWithAck('authority:join', { version: 27 }); assert.equal(joined.ok, true)
+    const joined = await socket.timeout(3000).emitWithAck('authority:join', { version: AUTHORITY_PROTOCOL_VERSION }); assert.equal(joined.ok, true)
     if (observer) observed.push(joined.snapshot)
     return socket
   }
   const owner = await connect(), observer = await connect(true); let nextId = 0
   const command = (type: string, fields: object = {}, client = owner) => client.timeout(3000).emitWithAck('authority:command', {
-    version: 27, id: ++nextId, actorId: '0', mapEpoch: server.mapEpoch, type, ...fields })
+    version: AUTHORITY_PROTOCOL_VERSION, id: ++nextId, actorId: '0', mapEpoch: server.mapEpoch, type, ...fields })
   const change = (type: string, fields: object = {}, client = owner) => command(type, { expectedRevision: server.revision, ...fields }, client)
   const finish = () => { if (server.movement) server.advanceMovement(server.movement.startedAt + 120000) }
   const use = async (id: string) => { const result = await command('use', { targetId: id }); assert.equal(result.ok, true, result.message); finish() }
@@ -72,7 +73,7 @@ async function fixture(t: import('node:test').TestContext, sceneryScript?: strin
 }
 
 function activePublic(snapshot: ReturnType<AuthorityServer['getSnapshot']>) {
-  assert.equal(snapshot.version, 27)
+  assert.equal(snapshot.version, AUTHORITY_PROTOCOL_VERSION)
   assert.deepEqual(snapshot.generatedNpcs, { version: 1, templates: [], objects: [] })
   const source = JSON.stringify(snapshot)
   for (const secret of ['rngState', 'meleeSkill', 'dodgeSkill', 'criticalEffects', 'completedEncounterIds', 'experiencePoints', 'inventory', 'equipment', 'scheduled']) assert.equal(source.includes(`"${secret}":`), false, secret)

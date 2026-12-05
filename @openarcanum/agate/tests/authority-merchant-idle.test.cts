@@ -154,7 +154,7 @@ test('real retained NPC AI uses its saved birth deadline and recurs through the 
     money = f.gold.amount(f.bornId), registry = f.manager.entities, size = registry.size
   const retained = () => {
     const saved = f.npcBirths.snapshot()
-    assert.equal(saved.version, 3); assert.equal(saved.retained.length, 1)
+    assert.equal(saved.version, 4); assert.equal(saved.retained.length, 1)
     const row = saved.retained.find((value: any) => value.birth.id === f.bornId)
     assert.ok(row?.active && row.ai, 'actual retained birth owns its native AI image')
     assert.equal(row.ai.objectId, f.bornId); assert.equal(row.ai.sourceId, row.birth.sourceId)

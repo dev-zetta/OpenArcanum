@@ -20,7 +20,7 @@ before(async () => {
     export * from './server/authority/OriginalNpcCopyEcs';
     export {createAuthorityRawPlanningData,readAuthorityRawPlanningField,assertAuthorityRawPlanningData,disposeAuthorityRawPlanningData} from './server/authority/AuthorityRawPlanningData';
     export * from './server/authority/SourceMembershipSnapshot';
-    export {createAuthorityServer} from './server/authority/AuthorityServer';
+    export {createAuthorityServer, CHECKPOINT_SCHEMA_VERSION} from './server/authority/AuthorityServer'; export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity';
     export {default as Conversations} from './server/authority/OriginalConversations';
     export * as dialogueSyntax from './server/dialogue/OriginalDialogueSyntax';
     export * as dialogueText from './server/dialogue/OriginalDialogueText';`, resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-authority-npc-births.ts' },
@@ -422,8 +422,8 @@ async function serverFixture(t: import('node:test').TestContext) {
 }
 test('real authority checkpoint path saves before birth, rewinds retained identities, replays and restores into a fresh host', async t => {
   const f = await serverFixture(t), server = await f.create(), before = server.createCheckpoint()
-  assert.equal(before.version, 71); assert.equal(before.originalNpcMovement, null); assert.equal(before.objectTerrain.version, 2)
-  assert.equal(before.rulesVersion.endsWith('item-spell-goals-live-casting-cancellation-realtime-actions-source-spell-world-source-pc-idle-checkpoints-junk-pile-maintenance-ordinary-item-actions-native-dialogue-rewards-original-script-loops-actor-metadata-native-vicinity-source-npc-idle-checkpoints-scalar-null-selectors-talk-hooks-queued-actor-turns-shared-animation-scheduler-npc-run-checkpoints-npc-movement-registry-source-equipment-source-npc-recurring-agendas-native-npc-pickup-targets-original-apprentice-training-source-pc-resting-standalone-source-resources-source-pc-nonfatal-script-damage-active-native-npc-healing-checkpoints-authoritative-ammunition-defender-attack-payload-portal-frame-data-concurrent-tasks-use-object-move-near-source-npc-portal-approach-script-portal-toggle-item-use-request-source-locks-starting-clothing-native-placement-pc-corpse-expiry-v102'), true)
+  assert.equal(before.version, api.CHECKPOINT_SCHEMA_VERSION); assert.equal(before.originalNpcMovement, null); assert.equal(before.objectTerrain.version, 2)
+  assert.equal(before.rulesVersion, api.CHECKPOINT_RULES_VERSION)
   assert.equal(before.originalGenerators.retained.length, 0); assert.equal(f.birth(server), true)
   const id = server.npcBirths.projection().objects[0].id, entity = server.map.entityManager.entities.get(id), childIds = entity.critter.inventory.map((row: any) => row.id)
   assert.equal(childIds.length, 7); assert.equal(new Set(childIds).size, 7)

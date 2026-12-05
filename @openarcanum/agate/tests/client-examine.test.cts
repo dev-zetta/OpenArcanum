@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const {before, test} = require('node:test') as typeof import('node:test')
 const path = require('node:path') as typeof import('node:path')
@@ -25,7 +26,7 @@ function fixture() {
     }}
   client.authority = {examine(_actor: string, targetId: string | null) {return new Promise((resolve, reject) => requests.push({targetId, frame: {...client.authorityState}, resolve, reject}))}}
   const session = new api.Session(client)
-  const reply = (index: number, result = view(requests[index]!.targetId), extra: object = {}) => {const row = requests[index]!; row.resolve({ok: true, version: 27, actorId: '0', id: index + 1, status: 'completed', ...row.frame, result, ...extra})}
+  const reply = (index: number, result = view(requests[index]!.targetId), extra: object = {}) => {const row = requests[index]!; row.resolve({ok: true, version: AUTHORITY_PROTOCOL_VERSION, actorId: '0', id: index + 1, status: 'completed', ...row.frame, result, ...extra})}
   return {client, session, requests, events, reply, targets}
 }
 test('strict private description view preserves empty text and rejects private fields, aliases and accessors', () => {

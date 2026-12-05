@@ -10,6 +10,7 @@ const path=require('node:path') as typeof import('node:path')
 const {createHash}=require('node:crypto') as typeof import('node:crypto')
 const Module=require('node:module') as typeof import('node:module')&{_nodeModulePaths(root:string):string[]}
 const {io}=require('socket.io-client') as typeof import('socket.io-client')
+const {AUTHORITY_PROTOCOL_VERSION:version}=require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const {COMBAT_MAP}=require('../../../examples/combat-workshop/generate.cts') as {COMBAT_MAP:string}
 const {ownedItemSpell150Source,ownedItemSpell150Names}=require('./fixtures/original-item-spell150.cts') as import('./fixtures/original-item-spell150.cts').OwnedItemSpell150Fixtures
 const root=path.resolve(__dirname,'../../..'),hash=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex')
@@ -30,19 +31,19 @@ async function fixture(t:import('node:test').TestContext){
   t.after(async()=>{for(const socket of sockets)socket.disconnect();await server.stop();await fs.rm(directory,{recursive:true,force:true})})
   const json=async(name:string,value:unknown)=>{const file=path.join(directory,name);await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,JSON.stringify(value))}
   const connect=async(connection:any,token:string)=>{
-    const socket=io(connection.url,{auth:{version:27,token},autoConnect:false,reconnection:false,forceNew:true,transports:['websocket'],timeout:2000});sockets.push(socket)
+    const socket=io(connection.url,{auth:{version,token},autoConnect:false,reconnection:false,forceNew:true,transports:['websocket'],timeout:2000});sockets.push(socket)
     await new Promise<void>((resolve,reject)=>{socket.once('connect',resolve);socket.once('connect_error',reject);socket.connect()})
-    const joined=await socket.timeout(2000).emitWithAck('authority:join',{version:27});assert.equal(joined.ok,true)
+    const joined=await socket.timeout(2000).emitWithAck('authority:join',{version});assert.equal(joined.ok,true)
     return {socket,joined}
   }
   return {directory,server,json,connect}
 }
 test('an owned combat world without execution opt-in serves real owner and observer sockets without a spell runner',async t=>{
   const f=await fixture(t),connection=await f.server.start(),owner=await f.connect(connection,connection.ownerToken),observer=await f.connect(connection,connection.observerToken)
-  assert.equal(connection.version,27);assert.equal(owner.joined.role,'owner');assert.equal(observer.joined.role,'observer')
+  assert.equal(connection.version,version);assert.equal(owner.joined.role,'owner');assert.equal(observer.joined.role,'observer')
   assert.equal(f.server.originalSpellCasting===null,true);assert.equal(f.server.ownedItemSpellBackend===null,true)
   assert.equal(owner.joined.snapshot.spellEyeCandy?.catalog??null,null)
-  const command={version:27,id:owner.joined.nextCommandId,actorId:'0',type:'inventory',...(owner.joined.snapshot.travel?{mapEpoch:owner.joined.snapshot.mapEpoch}:{})}
+  const command={version,id:owner.joined.nextCommandId,actorId:'0',type:'inventory',...(owner.joined.snapshot.travel?{mapEpoch:owner.joined.snapshot.mapEpoch}:{})}
   const inventory=await owner.socket.timeout(2000).emitWithAck('authority:command',command)
   assert.equal(inventory.ok,true);assert.equal(inventory.result.kind,'inventory')
   assert.equal(inventory.result.items.some((row:any)=>row.use?.profile==='original-item-spell-use-v1'),false)

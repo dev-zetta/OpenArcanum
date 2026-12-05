@@ -1,6 +1,7 @@
 import type { AuthorityServer } from '../dist-types/server/authority/AuthorityServer'
 import type { Position } from '../dist-types/server/authority/AuthorityTypes'
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const { before, test } = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const os = require('node:os') as typeof import('node:os')
@@ -9,10 +10,10 @@ const Module = require('node:module') as typeof import('node:module')
 const crypto = require('node:crypto') as typeof import('node:crypto')
 const content = require('../../../examples/travel-workshop/generate.cts')
 const root = path.resolve(__dirname, '../../..')
-let api: { createAuthorityServer: typeof import('../dist-types/server/authority/AuthorityServer').createAuthorityServer;
+let api: { CHECKPOINT_SCHEMA_VERSION: number; createAuthorityServer: typeof import('../dist-types/server/authority/AuthorityServer').createAuthorityServer;
   parseTravelRules: typeof import('../dist-types/shared/travel/Travel').parseTravelRules }
 before(async () => {
-  const { build } = await import('esbuild'), result = await build({ stdin: { contents: `export {createAuthorityServer} from './server/authority/AuthorityServer'; export {parseTravelRules} from './shared/travel/Travel';`,
+  const { build } = await import('esbuild'), result = await build({ stdin: { contents: `export {createAuthorityServer, CHECKPOINT_SCHEMA_VERSION} from './server/authority/AuthorityServer'; export {parseTravelRules} from './shared/travel/Travel';`,
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'world-travel-tests.ts' }, bundle: true,
     platform: 'node', format: 'cjs', target: 'node24', write: false, external: ['electron', 'workerpool'], loader: { '.glsl': 'text' } })
   const compiled = new Module(__filename + '.bundle.cjs', module)
@@ -44,7 +45,7 @@ async function fixture(t: import('node:test').TestContext, script?: string, spar
   const owner = { data: { joined: true, role: 'owner' }, emit(event: string, payload: unknown) { events.push({ room: 'socket:owner', event, payload }) } }
   server.io = { sockets: { sockets: new Map([['owned-owner', owner]]) }, close(done) { done() },
     to(room: string) { return { emit(event: string, payload: unknown) { events.push({ room, event, payload }) } } } } as unknown as AuthorityServer['io']
-  const command = (type: string, fields: object = {}) => server.command(owner, { version: 27, id: server.lastCommandId + 1, actorId: '0', mapEpoch: server.mapEpoch, type, ...fields })
+  const command = (type: string, fields: object = {}) => server.command(owner, { version: AUTHORITY_PROTOCOL_VERSION, id: server.lastCommandId + 1, actorId: '0', mapEpoch: server.mapEpoch, type, ...fields })
   const finish = () => { if (server.movement) server.advanceMovement(server.movement.startedAt + 120000) }
   const go = async (id: string) => { const result = await command('travel', { targetId: id, expectedRevision: server.revision }); assert.equal(result.ok, true, JSON.stringify(result)); finish() }
   const use = async (id: string) => { const result = await command('use', { targetId: id }); assert.equal(result.ok, true, JSON.stringify(result)); finish(); assert.equal(server.lastCommand?.status, 'completed') }
@@ -90,7 +91,7 @@ test('exit travel retains exact actor, item, manager and world service instances
   assert.deepEqual(s.getSnapshot()!.doors.map(row => row.id), [content.EXPEDITION_DOOR_ID])
   assert.equal((await f.command('use', { targetId: content.CAMP_DOOR_ID })).ok, false)
   const stale = await f.command('inventory', { mapEpoch: oldEpoch }); assert.equal(stale.ok, false); assert.ok('code' in stale); assert.equal(stale.code, 'STALE_MAP')
-  const replay = await s.command(f.owner, { version: 27, actorId: '0', id: s.lastCommandId, type: 'inventory', mapEpoch: s.mapEpoch }); assert.ok('code' in replay); assert.equal(replay.code, 'REPLAYED_COMMAND')
+  const replay = await s.command(f.owner, { version: AUTHORITY_PROTOCOL_VERSION, actorId: '0', id: s.lastCommandId, type: 'inventory', mapEpoch: s.mapEpoch }); assert.ok('code' in replay); assert.equal(replay.code, 'REPLAYED_COMMAND')
   await f.go(content.RETURN_EXIT_ID); assert.equal(s.map === camp, true, 'return reuses the camp map'); assert.deepEqual(position(s), content.CAMP_RETURN_LOCATION)
   assert.equal(s.player === actor, true, 'return reuses the actor'); assert.equal(s.ownership === ownership, true, 'return reuses ownership'); const gear = s.equipment.view(); assert.ok(gear.supported); assert.equal(gear.weapon?.itemId, content.SWORD_ID)
   assert.equal([...manager.entities.values()].filter(entity => entity.id === '0').length, 1)
@@ -128,7 +129,7 @@ test('script scheduler and inactive-map patrol keep their world state across an 
   assert.equal(guide.scriptOff, true); assert.equal(s.scripts.snapshot().engine.scheduled.length, 1)
   await f.go(content.CAMP_EXIT_ID)
   const saved = s.createCheckpoint(), epoch = s.mapEpoch
-  assert.equal(saved.version, 71); assert.equal(saved.mapId, content.EXPEDITION_MAP)
+  assert.equal(saved.version, api.CHECKPOINT_SCHEMA_VERSION); assert.equal(saved.mapId, content.EXPEDITION_MAP)
   assert.equal(saved.ai.version, 2); assert.ok('maps' in saved.ai); assert.equal(saved.ai.maps.length, 2)
   const initialPatrol = JSON.stringify(s.ais.get(content.CAMP_MAP)!.snapshot()), now = s.scriptTickAt
   for (let tick = 1; tick <= 20; tick++) s.advanceSimulation(now + tick * 250)

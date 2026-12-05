@@ -111,6 +111,7 @@ async function createOriginalSourceHistoryFixture(api: any, settings: Settings =
 }
 export interface OwnedOriginalSourceHistoryFixtures {
   createOriginalSourceHistoryFixture: typeof createOriginalSourceHistoryFixture
+  encodeSourceHistoryScenery: typeof scenery
   MAP: typeof native.MAP
 }
-module.exports = {createOriginalSourceHistoryFixture, MAP: native.MAP}
+module.exports = {createOriginalSourceHistoryFixture, encodeSourceHistoryScenery: scenery, MAP: native.MAP}

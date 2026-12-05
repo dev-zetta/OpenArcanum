@@ -2,6 +2,7 @@
 import type { AuthorityServer } from '../dist-types/server/authority/AuthorityServer'
 import type { CreationBuild } from '../src/shared/character/CharacterCreation'
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const { before, test } = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const os = require('node:os') as typeof import('node:os')
@@ -9,9 +10,9 @@ const path = require('node:path') as typeof import('node:path')
 const Module = require('node:module') as typeof import('node:module')
 const content = require('../../../examples/creation-workshop/generate.cts')
 const root = path.resolve(__dirname, '../../..')
-let api: { createAuthorityServer: typeof import('../dist-types/server/authority/AuthorityServer').createAuthorityServer }
+let api: { CHECKPOINT_SCHEMA_VERSION: number; createAuthorityServer: typeof import('../dist-types/server/authority/AuthorityServer').createAuthorityServer }
 before(async () => {
-  const { build } = await import('esbuild'), result = await build({ stdin: { contents: "export {createAuthorityServer} from './server/authority/AuthorityServer'",
+  const { build } = await import('esbuild'), result = await build({ stdin: { contents: "export {createAuthorityServer, CHECKPOINT_SCHEMA_VERSION} from './server/authority/AuthorityServer'",
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'creation-authority-tests.ts' }, bundle: true,
     platform: 'node', format: 'cjs', target: 'node24', write: false, external: ['electron', 'workerpool'], loader: { '.glsl': 'text' } })
   const compiled = new Module(__filename + '.bundle.cjs', module)
@@ -43,7 +44,7 @@ async function fixture(t: import('node:test').TestContext, questExperience?: num
     server.io = { sockets: { sockets: new Map([['owned-owner', owner], ['owned-observer', observer]]) },
       close(done) { done() }, to(room: string) { return { emit(event: string, payload: unknown) { events.push({ room, event, payload }) } } } } as unknown as AuthorityServer['io']
     const command = (type: string, fields: object = {}, socket: { data: { joined: boolean; role: string } } = owner): any => server.command(socket, {
-      version: 27, id: server.lastCommandId + 1, actorId: '0', mapEpoch: server.mapEpoch, type, ...fields })
+      version: AUTHORITY_PROTOCOL_VERSION, id: server.lastCommandId + 1, actorId: '0', mapEpoch: server.mapEpoch, type, ...fields })
     const finish = () => { if (server.movement) server.advanceMovement(server.movement.startedAt + 120000) }
     const use = (targetId: string) => { const result = command('use', { targetId }); assert.equal(result.ok, true, JSON.stringify(result)); finish(); assert.equal(server.lastCommand?.status, 'completed') }
     const go = (targetId: string) => { const result = command('travel', { targetId, expectedRevision: server.revision }); assert.equal(result.ok, true, JSON.stringify(result)); finish(); assert.equal(server.lastCommand?.status, 'completed') }
@@ -176,7 +177,7 @@ test('quest awards and ordered purchases reach racial caps above20 and replay wi
 test('schema15 checkpoints restore the same accepted identity on a fresh host and roll back a later apply failure', async t => {
   const fixtureState = await fixture(t), f = await fixtureState.start(), s = f.server, actor = s.player
   assert.equal((await f.create(draft(2, 0, { name: 'Mira', allocation: allocation({ willpower: 2, dexterity: 3 }) }))).ok, true)
-  const saved = s.createCheckpoint(), identity = s.progression.creationView(); assert.equal(saved.version, 71)
+  const saved = s.createCheckpoint(), identity = s.progression.creationView(); assert.equal(saved.version, api.CHECKPOINT_SCHEMA_VERSION)
   assert.equal((await f.command('save')).ok, true)
   assert.equal((await f.command('buy-attribute', { statId: 'strength', expectedRevision: s.revision })).ok, false, 'all five starting points were allocated')
   const pending: any = structuredClone(saved); pending.character.creation = null; pending.character.attributes = Object.fromEntries(Object.keys(pending.character.attributes).map(id => [id, 8])); pending.character.unspentPoints = 5

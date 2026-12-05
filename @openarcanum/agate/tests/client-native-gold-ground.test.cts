@@ -112,7 +112,7 @@ test('explicit Gold9076 targets join the exact public template and genuine lease
   assert.equal(f.client.getInteractionTarget(target().id).kind,'ground');assert.equal(f.client.getGroundInteractionTargets()[0].type,'Gold')
   assert.equal(reads,0);assert.equal(f.manager.entities.size,count);assert.deepEqual(f.frame.groundItems,[])
   for(const row of [{...target(),prototypeId:9077},{...target(),quantity:23},{...target(),type:'Generic'}])assert.throws(()=>api.readNativePickupTargets([row],f.input,'A',1),/native pickup target/)
-  assert.throws(()=>api.readNativePickupTargets([target()],projection('Food'),'A',1),/Food\/Gold/)
+  assert.throws(()=>api.readNativePickupTargets([target()],projection('Food'),'A',1),/does not match the current public ground item projection/)
   delete f.frame.nativePickupTargets;f.client.applyNativePickupTargets(f.frame)
   await assert.rejects(f.client.pickupGroundItem(target().id),/does not support/);assert.equal(f.calls.length,0)
 })

@@ -2,6 +2,7 @@
 // Actual authority startup/commands over the normal authored workshop. These
 // owner-panel witnesses do not grant the native selected/type32 host.
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const {before, afterEach, test} = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const path = require('node:path') as typeof import('node:path')
@@ -15,15 +16,17 @@ const workshop = require('../../../examples/inventory-workshop/generate.cts') as
   SELECTED_BOX_ICON: import('../../../examples/inventory-workshop/selected-detail-source.cts').WorkshopSelectedBoxIcon
 }
 let make: any
+let checkpointSchemaVersion: number
 before(async () => {
   const root = path.resolve(__dirname, '../../..'), {build} = await import('esbuild')
-  const built = await build({stdin: {contents: "export {createAuthorityServer} from './server/authority/AuthorityServer';",
+  const built = await build({stdin: {contents: "export {createAuthorityServer, CHECKPOINT_SCHEMA_VERSION} from './server/authority/AuthorityServer';",
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-selected-details-server.ts'},
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: {'.glsl': 'text'}})
   const compiled = new Module(__filename + '.bundle.cjs', module) as InstanceType<typeof Module> & {_compile(source: string, filename: string): void}
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(built.outputFiles[0]!.text, compiled.filename); make = compiled.exports.createAuthorityServer
+  checkpointSchemaVersion = compiled.exports.CHECKPOINT_SCHEMA_VERSION
 })
 afterEach(() => new Promise<void>(resolve => setImmediate(resolve)))
 const sha = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex')
@@ -72,7 +75,7 @@ async function moduleFixture(t: import('node:test').TestContext, options: {calen
         observer = {data: {joined: true, role: 'observer'}, emit(event: string, payload: unknown) {messages.push({room: 'socket:observer', event, payload})}}
       server.io = {sockets: {sockets: new Map([['owner', owner], ['observer', observer]])}, close(done: () => void) {done()},
         to(room: string) {return {emit(event: string, payload: unknown) {messages.push({room, event, payload})}}}}
-      const command = (targetId: string | null, socket: any = owner) => server.command(socket, {version: 27, id: server.lastCommandId + 1,
+      const command = (targetId: string | null, socket: any = owner) => server.command(socket, {version: AUTHORITY_PROTOCOL_VERSION, id: server.lastCommandId + 1,
         actorId: '0', type: 'examine', targetId, scriptEpoch: server.scriptEpoch})
       return {server, messages, owner, observer, command}
     },
@@ -100,7 +103,7 @@ test('scriptless Scenery Examine appends a private source-position note once, pu
   const f = await moduleFixture(t), first = await f.create(), server = first.server
   const inspect = () => server.inspectTownmap({id: server.lastCommandId + 1}).result
   const baseline = structuredClone(server.createCheckpoint()), before = inspect(), revision = server.revision
-  assert.equal(baseline.version, 71); assert.deepEqual(before.selected.notes, [])
+  assert.equal(baseline.version, checkpointSchemaVersion); assert.deepEqual(before.selected.notes, [])
   const cells = before.selected.cells.map((cell: any) => cell.index)
   const reply = await first.command(workshop.TOWNMAP_MARKER_ID), panel = details(reply)
   assert.equal(panel.status, 'ready'); assert.equal(panel.icon.index, 437)

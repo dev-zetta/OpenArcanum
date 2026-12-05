@@ -3,6 +3,7 @@ const { critterTerrain, bindClientCritterWorld, allocateClientCritter } = requir
 // Real pooled ECS and ClientEngine; only browser drawing/ART timing is stood in.
 // All identity assertions stay bounded and never format an ECS graph.
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const { before, test } = require('node:test') as typeof import('node:test')
 const { createHash } = require('node:crypto') as typeof import('node:crypto')
 const { EventEmitter } = require('node:events') as typeof import('node:events')
@@ -46,7 +47,7 @@ async function fixture(options: { legacy?: boolean; staticItem?: boolean; bootst
   const logger = Object.getOwnPropertyDescriptor(globalThis, 'lll')
   Object.defineProperty(globalThis, 'lll', { value: () => {}, configurable: true, writable: true })
   let manager: any
-  try { manager = new api.Manager({ options: { standaloneMode: true }, events, assetLoader: { async loadJsonFile(id: string) { return structuredClone(documents.get(id)) } } }) }
+  try { manager = new api.Manager({ options: { standaloneMode: true }, events, registerClasses() {}, assetLoader: { async loadJsonFile(id: string) { return structuredClone(documents.get(id)) } } }) }
   finally { if (logger) Object.defineProperty(globalThis, 'lll', logger); else Reflect.deleteProperty(globalThis, 'lll') }
   await manager.loadPrototype('17001', 'npc')
   const seed = await manager.newEntity('seed-runtime', structuredClone(npcRaw)); seed.sourcePath = seedId
@@ -101,15 +102,21 @@ async function fixture(options: { legacy?: boolean; staticItem?: boolean; bootst
   source.getTile(2, 5).Pc = { '0': player }; source.getSectorFromLocation(player.base.location).entities.set('0', player)
   // Startup allocations precede observations of live replica publication.
   notices.length = 0; registrations.length = 0
-  const client = Object.create(api.ClientEngine.prototype), hooks: { entity?: (entity: any) => Promise<void>; map?: (map: any) => Promise<void> } = {}
-  client.gameEngine = { events }; client.options = { standaloneMode: true }; client.ready = false; client.stopped = false; client.player = player; client.map = source
-  client.activeMapEpoch = 1; client.mapGeneration = 0; client.npcVisualEpoch = 0; client.nativeItemVisualEpoch = 0; client.scriptEpoch = 1; client.mapLoading = false; client.mapActivationPending = false
-  client.mapVisualReady = Promise.resolve(); client.mapPresentationQueue = []; client.generatedNpcTeardown = Promise.resolve(); client.nativeItemTeardown = Promise.resolve()
-  client.generatedNpcLoads = new Set(); client.nativeItemLoads = new Set(); client.failedWorldProjections = new Set()
-  for (const key of ['npcPoses', 'npcEntities', 'npcDirections', 'npcSpriteLoads', 'scriptSpriteLoads', 'scriptObjects', 'combatEntities', 'combatPoseStarts', 'nativeItemSpriteLoads']) client[key] = new Map()
+  const client = new api.ClientEngine(manager.gameEngine, { standaloneMode: true })
+  const hooks: { entity?: (entity: any) => Promise<void>; map?: (map: any) => Promise<void> } = {}
+  client.stopped = false; client.player = player; client.map = source
+  client.activeMapEpoch = 1; client.scriptEpoch = 1
   client.world = { maps, entityManager: manager, async loadMap(id: string) { return maps.get(id) }, placeEntity: api.GameWorld.prototype.placeEntity }
   bindClientCritterWorld(manager, client.world, maps.values())
-  client.authority = { nextId: 1, close() {} }; client.initializeClientScripts = () => {}; client.guiManager = { setEntityVisibility() {} }
+  client.authority = {
+    nextId: 1,
+    async combat(actorId: string) {
+      assert.equal(actorId, player.id)
+      return { status: 'completed', revision: client.authorityState.revision, result: { kind: 'combat', supported: false } }
+    },
+    close() {}
+  }
+  client.initializeClientScripts = () => {}; client.guiManager = { setEntityVisibility() {} }
   client.getConversationSession = () => ({ observe() {}, async fetchJournal() {} }); client.getCharacterSession = () => ({ observe() {} }); client.getCompanionSession = () => ({ async fetch() {} })
   client.refreshInventory = async () => {}; client.onRuntimeError = (error: unknown) => errors.push(error)
   client.scene = { roofLayer: { isCovered() { return false }, isInteriorVisible() { return true }, trackEntity() {} }, sortGroup() {}, setCameraLocation() {}, stop() {},
@@ -130,7 +137,7 @@ async function fixture(options: { legacy?: boolean; staticItem?: boolean; bootst
   const container = (change: any = {}) => ({ id: containerId, prototypeId: containerTemplate.prototypeId, templateHash: containerTemplate.templateHash, mapId: home, location: [4, 5], offset: [7, -4], wading: false, state: 'visible', ...change })
   const npc = (change: any = {}) => ({ id: npcId, sourceId: seedId, templateHash: npcHash, mapId: home, location: [4, 5], off: false, ...change })
   const snapshot = (revision = 1, rows: any[] = [], change: any = {}): any => {
-    const mapId = change.mapId ?? home, npcRows = change.npcRows ?? [], result = { version: 27, critterTerrain: critterTerrain('0', seedId, ...npcRows.map(row => row.id)), revision, mutationRevision: revision, mapId, mapEpoch: 1, scriptEpoch: 1,
+    const mapId = change.mapId ?? home, npcRows = change.npcRows ?? [], result = { version: AUTHORITY_PROTOCOL_VERSION, critterTerrain: critterTerrain('0', seedId, ...npcRows.map(row => row.id)), revision, mutationRevision: revision, mapId, mapEpoch: 1, scriptEpoch: 1,
       managedNpcs: { version: 1, objects: [{ id: seedId, mapId: home, location: [3, 5] }] }, generatedNpcs: { version: 1, templates: [{ sourceId: seedId, templateHash: npcHash }], objects: npcRows },
       nativeContainers: { version: 1, templates: [containerTemplate], objects: change.containerRows ?? [] }, nativeItems: { version: 1, templates: declarations, objects: rows }, itemLifecycle: { version: 1, objects: options.legacy ? [{ id: legacyId, mapId: home, location: [4, 5], destroyed: false }] : [] },
       actors: [{ id: '0', location: [2, 5], movement: null, lastCommand: null }], pause: { supported: true, paused: false }, scriptObjects: [], scriptTargets: [],
@@ -257,7 +264,7 @@ test('Container postcommit observer failure keeps the published allocation irrev
 
 test('AuthorityClient validates mandatory Container timeline and roster separation before delivering a snapshot', async () => {
   const f = await fixture(), packets: any[] = [], errors: unknown[] = []
-  const makeClient = () => new api.AuthorityClient({ protocolVersion: 27 }, { onSnapshot: (value: any) => packets.push(value), onError: (error: unknown) => errors.push(error) })
+  const makeClient = () => new api.AuthorityClient({ protocolVersion: AUTHORITY_PROTOCOL_VERSION }, { onSnapshot: (value: any) => packets.push(value), onError: (error: unknown) => errors.push(error) })
   const client = makeClient(), first = f.snapshot(2, [], { containerRows: [f.container()] }); client.receiveSnapshot(first)
   assert.equal(packets.length, 1); assert.equal(client.snapshot.nativeContainers.objects[0].state, 'visible')
   const hidden = f.snapshot(3, [], { containerRows: [f.container({ state: 'hidden', location: [99, 99] })] }); client.receiveSnapshot(hidden)

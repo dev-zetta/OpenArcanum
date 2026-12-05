@@ -24,7 +24,7 @@ function snapshot(revision = 1, reading: unknown = resources(), ids = ['0']): an
 }
 function client() {
   const errors: Error[] = [], seen: unknown[] = []
-  const value = new api.Client({protocolVersion: 27, url: 'http://127.0.0.1:1', token: 'owned'}, {onSnapshot: (s: unknown) => seen.push(s), onError: (e: Error) => errors.push(e)})
+  const value = new api.Client({protocolVersion: api.AUTHORITY_PROTOCOL_VERSION, url: 'http://127.0.0.1:1', token: 'owned'}, {onSnapshot: (s: unknown) => seen.push(s), onError: (e: Error) => errors.push(e)})
   return {value, errors, seen}
 }
 test('canonical readings detach signed native HP/FT without authored clamping', () => {

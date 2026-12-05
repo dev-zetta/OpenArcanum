@@ -8,17 +8,21 @@ const { GROUND_ITEM_ID: A, SECOND_GROUND_ITEM_ID: B, DOOR_ID } = require('../../
 const root = path.resolve(__dirname, '../../..'), source = path.join(root, '@openarcanum/agate/src')
 const DESTINATION = [5, 5], ITEMS: string[] = [A, B]
 let createAuthorityServer
+let checkpointSchemaVersion: number
+let checkpointRulesVersion: string
 
 before(async () => {
   const { build } = await import('esbuild')
   const built = await build({ absWorkingDir: root,
-    stdin: { contents: "export { createAuthorityServer } from './server/authority/AuthorityServer.ts';", resolveDir: source, sourcefile: 'owned-ground-order-tests.ts' },
+    stdin: { contents: "export { createAuthorityServer, CHECKPOINT_SCHEMA_VERSION } from './server/authority/AuthorityServer.ts'; export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity';", resolveDir: source, sourcefile: 'owned-ground-order-tests.ts' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: { '.glsl': 'text' } })
   const compiled = new Module(__filename + '.bundle.cjs', module)
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(built.outputFiles[0].text, compiled.filename)
   createAuthorityServer = compiled.exports.createAuthorityServer
+  checkpointSchemaVersion = compiled.exports.CHECKPOINT_SCHEMA_VERSION
+  checkpointRulesVersion = compiled.exports.CHECKPOINT_RULES_VERSION
 })
 
 const fixture = (t: import('node:test').TestContext, modify?: (dataPath: string) => Promise<void>) => ownedGroundOrderFixture(createAuthorityServer, t, modify)
@@ -83,7 +87,7 @@ test('ordinary save/load rewinds exact order and fresh-host restore preserves a 
   await gather(first)
   assert.equal((await first.command('save')).ok, true)
   const oldBytes = await fs.readFile(f.checkpointPath, 'utf8'), old = JSON.parse(oldBytes)
-  assert.equal(old.version, 71); assert.match(old.rulesVersion, /object-terrain-runtime-references-source-ground-order-light-population-townmap-notes-skill-purchases-script-health-recovery-potions-eye-candy-item-decay-canonical-resources-item-spell-goals-live-casting-cancellation-realtime-actions-source-spell-world-source-pc-idle-checkpoints-junk-pile-maintenance-ordinary-item-actions-native-dialogue-rewards-original-script-loops-actor-metadata-native-vicinity-source-npc-idle-checkpoints-scalar-null-selectors-talk-hooks-queued-actor-turns-shared-animation-scheduler-npc-run-checkpoints-npc-movement-registry-source-equipment-source-npc-recurring-agendas-native-npc-pickup-targets-original-apprentice-training-source-pc-resting-standalone-source-resources-source-pc-nonfatal-script-damage-active-native-npc-healing-checkpoints-authoritative-ammunition-defender-attack-payload-portal-frame-data-concurrent-tasks-use-object-move-near-source-npc-portal-approach-script-portal-toggle-item-use-request-source-locks-starting-clothing-native-placement-pc-corpse-expiry-v102$/)
+  assert.equal(old.version, checkpointSchemaVersion); assert.equal(old.rulesVersion, checkpointRulesVersion)
   assert.deepEqual(old.groundOrder, order(first.server))
   await reinsertFirst(first)
   assert.equal((await first.command('load')).ok, true)

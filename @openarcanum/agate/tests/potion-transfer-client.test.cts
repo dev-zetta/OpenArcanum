@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const {before, test} = require('node:test') as typeof import('node:test')
 const {EventEmitter} = require('node:events') as typeof import('node:events')
@@ -345,10 +346,10 @@ test('actual Generic transfer completion owns only its first commit invalidation
     f.use(() => ack.promise)
     const pending = f.client.putItem('box', selected.id), outcome = laterMutation ? assert.rejects(pending, /superseded/) : pending
     applyTransferCompletion(f, 5, 'put')
-    for (let i = 0; i < 2; i++) f.client.receiveInventoryInvalidated({version: 27, epoch: 1, revision: 5})
+    for (let i = 0; i < 2; i++) f.client.receiveInventoryInvalidated({version: AUTHORITY_PROTOCOL_VERSION, epoch: 1, revision: 5})
     assert.equal(f.client.inventoryEpoch, 0); assert.equal(f.refreshes, 0)
     if (laterMutation) {
-      applyTransferCompletion(f, 6, 'put'); f.client.receiveInventoryInvalidated({version: 27, epoch: 1, revision: 6})
+      applyTransferCompletion(f, 6, 'put'); f.client.receiveInventoryInvalidated({version: AUTHORITY_PROTOCOL_VERSION, epoch: 1, revision: 6})
       await until(() => f.client.inventoryState.status === 'ready' && f.client.inventoryState.revision === 6)
     }
     ack.resolve(f.response('put', [gear(0), key()], [potion(0, true)], selected.id)); await outcome

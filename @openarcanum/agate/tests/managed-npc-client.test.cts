@@ -80,7 +80,14 @@ function fixture() {
   for (const field of ['npcPoses', 'npcEntities', 'npcDirections', 'npcSpriteLoads', 'combatEntities', 'combatPoseStarts', 'scriptSpriteLoads', 'scriptObjects']) client[field] = new Map()
   client.world = { maps, entityManager: manager, async loadMap(id) { return maps.get(id) }, placeEntity: engine.GameWorld.prototype.placeEntity }
   bindClientCritterWorld(manager, client.world, maps.values())
-  client.authority = { nextId: 1 }; client.initializeClientScripts = () => {}; client.guiManager = { setEntityVisibility() {} }
+  client.authority = {
+    nextId: 1,
+    async combat(actorId: string) {
+      assert.equal(actorId, player.id)
+      return { status: 'completed', revision: client.authorityState.revision, result: { kind: 'combat', supported: false } }
+    }
+  }
+  client.initializeClientScripts = () => {}; client.guiManager = { setEntityVisibility() {} }
   client.getConversationSession = () => ({ observe() {}, async fetchJournal() {} })
   client.getCharacterSession = () => ({ observe() {} }); client.getCompanionSession = () => ({ async fetch() {} })
   client.refreshInventory = async () => {}; client.onRuntimeError = error => { errors.push(error) }

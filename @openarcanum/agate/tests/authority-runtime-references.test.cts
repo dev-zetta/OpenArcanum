@@ -311,6 +311,7 @@ test('genuine changed Source capture images cannot escape through an inherited i
  const f=await sourceHistoryFixture();t.after(()=>f.close())
  const actor=f.entities.find((value:any)=>value.base.type==='Scenery'),h=f.references.handleFor(actor),before=captureImageHash(f.references.snapshot()),
   batch=f.references.prepareCaptures([{handle:h,previousSaved:Buffer.alloc(40)}]),descriptor=Object.getOwnPropertyDescriptor(Array.prototype,'0'),define=Object.defineProperty,
+  length=Object.getOwnPropertyDescriptor(Array.prototype,'length')!,
   isProxy=(require('node:util').types as typeof import('node:util').types).isProxy
  let installed=false,imageLeaks=0,tx:any
  const review=<T,>(body:()=>T):T=>{
@@ -321,7 +322,11 @@ test('genuine changed Source capture images cannot escape through an inherited i
   return body()
  }
  try{tx=api.prepareAuthorityRuntimeReferenceCapturesCommit(f.references,batch,review)}
- finally{if(descriptor)define(Array.prototype,'0',descriptor);else Reflect.deleteProperty(Array.prototype,'0')}
+ finally{
+  if(descriptor)define(Array.prototype,'0',descriptor);else Reflect.deleteProperty(Array.prototype,'0')
+  // Deleting an array index leaves its length changed.
+  define(Array.prototype,'length',length)
+ }
  assert.equal(installed,true,'a genuine Source supplier review ran');assert.equal(imageLeaks,0,'private Entry/current image rows never pass through a prototype setter')
  assert.ok(tx);tx.preflightApply();tx.apply();assert.equal(f.references.objectState(h).modified,1,'real Source NULL ID initialization created changed current images')
  tx.preflightRollback();tx.rollback();tx.discard();assert.equal(captureImageHash(f.references.snapshot()),before)

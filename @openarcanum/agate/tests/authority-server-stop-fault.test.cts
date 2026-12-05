@@ -3,6 +3,7 @@
 // at the join boundary. No stop/transport callback is replaced. These bounded
 // cases do not identify which await stalled the old private load3 probe.
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const {before,test}=require('node:test') as typeof import('node:test')
 const fs=require('node:fs/promises') as typeof import('node:fs/promises')
 const os=require('node:os') as typeof import('node:os')
@@ -23,9 +24,9 @@ async function fixture(t:import('node:test').TestContext){
  const server=api.createAuthorityServer({dataPath:directory,mapId:'Combat workshop',tickMs:25})
  t.after(async()=>{for(const socket of sockets)socket.disconnect();try{await bounded(server.stop(),1500,'real server teardown remained pending after socket retirement')}finally{await fs.rm(directory,{recursive:true,force:true})}})
  await fs.cp(path.join(root,'examples/combat-workshop/data'),directory,{recursive:true});const connection=await server.start()
- const connect=async(role:'owner'|'observer',join=true)=>{const socket=io(connection.url,{auth:{version:27,token:role==='owner'?connection.ownerToken:connection.observerToken},autoConnect:false,reconnection:false,forceNew:true,transports:['websocket'],timeout:1000});sockets.push(socket)
+ const connect=async(role:'owner'|'observer',join=true)=>{const socket=io(connection.url,{auth:{version:AUTHORITY_PROTOCOL_VERSION,token:role==='owner'?connection.ownerToken:connection.observerToken},autoConnect:false,reconnection:false,forceNew:true,transports:['websocket'],timeout:1000});sockets.push(socket)
   await bounded(new Promise<void>((resolve,reject)=>{socket.once('connect',()=>resolve());socket.once('connect_error',reject);socket.connect()}),1500,'real transport connection exceeded bound')
-  if(join){const ack=await socket.timeout(1000).emitWithAck('authority:join',{version:27});assert.equal(ack.ok,true);assert.equal(ack.role,role);assert.equal(ack.snapshot.version,27)}return socket}
+  if(join){const ack=await socket.timeout(1000).emitWithAck('authority:join',{version:AUTHORITY_PROTOCOL_VERSION});assert.equal(ack.ok,true);assert.equal(ack.role,role);assert.equal(ack.snapshot.version,AUTHORITY_PROTOCOL_VERSION)}return socket}
  return {server,connection,connect,sockets}
 }
 function retired(server:any){assert.equal(server.stopped,true);assert.equal(server.timer,null);assert.equal(server.httpServer.listening,false);assert.equal(server.world.entityManager.entities.size,0);assert.equal(server.world.entityManager.dynamicEntities.size,0)}
@@ -48,7 +49,7 @@ test('real stop at an owner join boundary resolves without waiting for another g
  const f=await fixture(t),owner=await f.connect('owner',false),transport=[...f.server.io.sockets.sockets.values()][0] as any
  assert.ok(transport?.connected);let stopping:Promise<void>|undefined
  transport.once('authority:join',()=>{stopping=f.server.stop()})
- const acknowledgement=owner.timeout(1000).emitWithAck('authority:join',{version:27}).then(value=>value,()=>null)
+ const acknowledgement=owner.timeout(1000).emitWithAck('authority:join',{version:AUTHORITY_PROTOCOL_VERSION}).then(value=>value,()=>null)
  await until(()=>stopping!==undefined,1000,'actual join packet did not reach the real server')
  await bounded(stopping!,1500,'real join-boundary teardown remained pending');await acknowledgement
  retired(f.server);await until(()=>!owner.connected,1000,'real owner socket remained connected after shutdown')

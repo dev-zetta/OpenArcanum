@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Actual ClientEngine transition methods with owned wire views and bounded
 // structural world/render delegates. No renderer or native bootstrap claim.
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const {before, test} = require('node:test') as typeof import('node:test')
 const {EventEmitter} = require('node:events') as typeof import('node:events')
@@ -41,12 +42,16 @@ function fixture() {
   client.player.map = client.map
   client.authority = {
     townmap(actorId: string, id?: number) {const gate = deferred(); requests.push({actorId, id, frame: {...client.authorityState}, ready: client.townmapReadReady(), gate}); return gate.promise},
+    async combat(actorId: string) {
+      assert.equal(actorId, '0')
+      return {status: 'completed', revision: client.authorityState.revision, result: {kind: 'combat', supported: false}}
+    },
     load(actorId: string) {assert.equal(actorId, '0'); commands.push('load'); return load.promise},
     save(actorId: string) {assert.equal(actorId, '0'); commands.push('save'); return save.promise}
   }
   const reply = (index: number, result: unknown = view()) => {
     const row = requests[index]!
-    row.gate.resolve({ok: true, version: 27, id: index + 1, actorId: row.actorId, status: 'completed', revision: row.frame.revision,
+    row.gate.resolve({ok: true, version: AUTHORITY_PROTOCOL_VERSION, id: index + 1, actorId: row.actorId, status: 'completed', revision: row.frame.revision,
       mapId: row.frame.mapId, mapEpoch: row.frame.mapEpoch, scriptEpoch: row.frame.scriptEpoch, result})
   }
   const completion = (action: 'save' | 'load', id: number, epoch = client.authorityState.scriptEpoch) => {

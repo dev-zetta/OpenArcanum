@@ -61,7 +61,8 @@ class GoldSocket extends EventEmitter {
   connect() { queueMicrotask(() => { this.connected = true; this.emit('connect') }) }
   timeout() { return this }
   emitWithAck(event: string, payload: unknown) {
-    if (event === 'authority:join') return Promise.resolve({ ok: true, version: api.PROTOCOL, role: 'owner', actorId: '0', nextCommandId: 1, snapshot: snapshot() })
+    if (event === 'authority:join') return Promise.resolve({ ok: true, version: api.PROTOCOL, role: 'owner', actorId: '0', nextCommandId: 1,
+      conversationConnectionId: 'a'.repeat(32), snapshot: snapshot() })
     return new Promise(resolve => this.requests.push({ payload, resolve }))
   }
   disconnect() { this.connected = false; this.emit('disconnect', 'io client disconnect') }

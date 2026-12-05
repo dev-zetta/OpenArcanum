@@ -11,14 +11,16 @@ const { io } = require('socket.io-client') as typeof import('socket.io-client')
 const { generate, MAP_ID, CASHIER_ID, BOX_ID } = require('../../../examples/economy-workshop/generate.cts')
 const root = path.resolve(__dirname, '../../..'), version = 26
 let make: typeof import('../dist-types/server/authority/AuthorityServer').createAuthorityServer
+let checkpointSchemaVersion: number
 before(async () => {
   const { build } = await import('esbuild')
-  const output = await build({ stdin: { contents: "export {createAuthorityServer} from './server/authority/AuthorityServer';",
+  const output = await build({ stdin: { contents: "export {createAuthorityServer, CHECKPOINT_SCHEMA_VERSION} from './server/authority/AuthorityServer';",
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'currency-network-tests.ts' }, bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: { '.glsl': 'text' } })
   const compiled = new Module(__filename + '.bundle.cjs', module)
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(output.outputFiles[0]!.text, compiled.filename); make = compiled.exports.createAuthorityServer
+  checkpointSchemaVersion = compiled.exports.CHECKPOINT_SCHEMA_VERSION
 })
 type Client = { socket: ReturnType<typeof io>; nextId: number; invalidations: any[]; presentations: any[]; snapshots: any[] }
 async function fixture(t: import('node:test').TestContext, edit?: (dataPath: string) => Promise<void>) {
@@ -64,7 +66,7 @@ async function load(client: Client, dataPath: string, value: unknown) {
 
 test('real cashier creates/transfers/spends Gold, publishes only private quantities and restores same/fresh ECS identities', { timeout: 45000 }, async t => {
   const f = await fixture(t), owner = await f.connect(), observer = await f.connect('observer'), initial = f.server.createCheckpoint()
-  assert.equal(initial.version, 71); assert.equal(initial.currency!.allocator, 1); assert.deepEqual(await goldRows(owner), [])
+  assert.equal(initial.version, checkpointSchemaVersion); assert.equal(initial.currency!.allocator, 1); assert.deepEqual(await goldRows(owner), [])
   assert.equal(initial.originalGenerators, null)
   await use(owner); assert.equal(f.server.gold!.amount('0'), 37)
   const first = piles(f.server)[0]!, components = { base: first.base, item: first.item, gold: first.gold }

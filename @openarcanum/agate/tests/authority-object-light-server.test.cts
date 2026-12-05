@@ -15,7 +15,7 @@ const root = path.resolve(__dirname, '../../..'), SCRIPT = 'owned-light:populati
   GENERIC_GUID = '7C500014-1234-4567-89AB-123456789ABC', POINTS: [number, number][] = [[6, 8], [7, 8]]
 let api: any
 before(async () => {
-  const {build} = await import('esbuild'), built = await build({stdin: {contents: `export {createAuthorityServer} from './server/authority/AuthorityServer';
+  const {build} = await import('esbuild'), built = await build({stdin: {contents: `export {createAuthorityServer, PROTOCOL_VERSION} from './server/authority/AuthorityServer';
     export {loadOriginalContainerBirthContent} from './server/authority/OriginalContainerBirthContent';
     export {captureOriginalItemBirthTerrain} from './server/authority/OriginalItemBirthTerrain';
     export {readLightProjection} from './shared/render/LightProjection';`,
@@ -124,7 +124,7 @@ async function fixture(t: import('node:test').TestContext) {
     },
     async stop() {const server = resources.server; resources.server = null; if (server) {server.io = undefined; await server.stop()}},
     command(type: string, fields: object = {}) {const server = resources.server
-      return server.command({data: {joined: true, role: 'owner'}}, {version: 27, id: server.lastCommandId + 1, actorId: '0', mapEpoch: server.mapEpoch,
+      return server.command({data: {joined: true, role: 'owner'}}, {version: api.PROTOCOL_VERSION, id: server.lastCommandId + 1, actorId: '0', mapEpoch: server.mapEpoch,
         type, ...fields})},
     prepare(entryLine = 0, fail = false) {return resources.server.scripts.engine.prepareDraft((draft: any) => {
       draft.invoke({scriptId: SCRIPT, entryLine, playerId: '0', triggererId: '0'})

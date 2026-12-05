@@ -13,15 +13,19 @@ const GUARDS = ['E505FDB4', 'E505FDB5'].map(prefix => `Bates Mansion Lev 2/Secto
 const available = syncFs.existsSync(path.join(dataPath, 'rules/OriginalWaypointProfiles.json')) &&
   syncFs.existsSync(path.join(dataPath, 'scripts/arcanum/dist/manifest.json'))
 let make: typeof import('../dist-types/server/authority/AuthorityServer').createAuthorityServer
+let checkpointSchemaVersion: number
+let checkpointRulesVersion: string
 before(async () => {
   const { build } = await import('esbuild')
-  const bundle = await build({ stdin: { contents: "export { createAuthorityServer } from './server/authority/AuthorityServer.ts';",
+  const bundle = await build({ stdin: { contents: "export { createAuthorityServer, CHECKPOINT_SCHEMA_VERSION } from './server/authority/AuthorityServer.ts'; export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity';",
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'original-ai-network-tests.ts' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: { '.glsl': 'text' } })
   const compiled = new Module(__filename + '.bundle.cjs', module)
   compiled.filename = __filename + '.bundle.cjs'; compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(bundle.outputFiles[0].text, compiled.filename); make = compiled.exports.createAuthorityServer
+  checkpointSchemaVersion = compiled.exports.CHECKPOINT_SCHEMA_VERSION
+  checkpointRulesVersion = compiled.exports.CHECKPOINT_RULES_VERSION
 })
 async function fixture(t: import('node:test').TestContext, boughtHouse = false) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'arcanum-original-ai-'))
@@ -95,8 +99,8 @@ test('local Bates route progress and fractional movement round-trip while pause 
   assert.equal((await f.command('save', f.observer)).code, 'FORBIDDEN')
   assert.equal((await f.command('save')).ok, true)
   const saved = JSON.parse(await fs.readFile(path.join(f.directory, 'checkpoint.json'), 'utf8'))
-  assert.equal(saved.version, 71); assert.equal(saved.ai.version, 2); assert.equal(saved.ai.maps[0].state.version, 4)
-  assert.equal(saved.rulesVersion, 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-containers-ground-tile-sector-follower-terrain-scripts-townmaps-relocations-jump-points-object-lights-object-terrain-runtime-references-source-ground-order-light-population-townmap-notes-skill-purchases-script-health-recovery-potions-eye-candy-item-decay-canonical-resources-item-spell-goals-live-casting-cancellation-realtime-actions-source-spell-world-source-pc-idle-checkpoints-junk-pile-maintenance-ordinary-item-actions-native-dialogue-rewards-original-script-loops-actor-metadata-native-vicinity-source-npc-idle-checkpoints-scalar-null-selectors-talk-hooks-queued-actor-turns-shared-animation-scheduler-npc-run-checkpoints-npc-movement-registry-source-equipment-source-npc-recurring-agendas-native-npc-pickup-targets-original-apprentice-training-source-pc-resting-standalone-source-resources-source-pc-nonfatal-script-damage-active-native-npc-healing-checkpoints-authoritative-ammunition-defender-attack-payload-portal-frame-data-concurrent-tasks-use-object-move-near-source-npc-portal-approach-script-portal-toggle-item-use-request-source-locks-starting-clothing-native-placement-pc-corpse-expiry-v102')
+  assert.equal(saved.version, checkpointSchemaVersion); assert.equal(saved.ai.version, 2); assert.equal(saved.ai.maps[0].state.version, 4)
+  assert.equal(saved.rulesVersion, checkpointRulesVersion)
   assert.equal(saved.ai.maps[0].state.clockMs, saved.scripts.engine.clockMs)
   f.tick(10); assert.deepEqual(f.server.ai.snapshot(), saved.ai.maps[0].state)
   await f.command('resume')

@@ -1,5 +1,6 @@
 // Real Server fixture shared by owned ordered-ground integration tests.
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const { AUTHORITY_PROTOCOL_VERSION } = require('../../src/shared/AuthorityProtocol.ts') as typeof import('../../src/shared/AuthorityProtocol')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const os = require('node:os') as typeof import('node:os')
 const path = require('node:path') as typeof import('node:path')
@@ -25,20 +26,20 @@ async function ownedGroundOrderFixture(createAuthorityServer: (options: any) => 
     const session = listen ? await server.start() : (await server.loadWorld(), undefined)
     const owner = { data: { joined: true, role: 'owner' } }
     let id = 0
-    const command = (type, fields = {}) => server.command(owner, { version: 27, id: ++id, actorId: '0', type, ...fields })
+    const command = (type, fields = {}) => server.command(owner, { version: AUTHORITY_PROTOCOL_VERSION, id: ++id, actorId: '0', type, ...fields })
     const context = { server, command, finish: () => server.advanceMovement(performance.now() + 120000) }
     async function connect(role: 'owner' | 'observer') {
       assert.ok(session, 'network fixture was started')
-      const socket = io(session.url, { auth: { version: 27, token: role === 'owner' ? session.ownerToken : session.observerToken },
+      const socket = io(session.url, { auth: { version: AUTHORITY_PROTOCOL_VERSION, token: role === 'owner' ? session.ownerToken : session.observerToken },
         transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true, timeout: 2000 })
       sockets.push(socket)
       const snapshots: any[] = []
       socket.on('authority:snapshot', value => snapshots.push(value))
       await new Promise<void>((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject); socket.connect() })
-      const joined = await socket.timeout(3000).emitWithAck('authority:join', { version: 27 })
+      const joined = await socket.timeout(3000).emitWithAck('authority:join', { version: AUTHORITY_PROTOCOL_VERSION })
       assert.equal(joined.ok, true)
       let next = 0
-      const send = (type, fields = {}) => socket.timeout(3000).emitWithAck('authority:command', { version: 27, id: ++next, actorId: '0', type, ...fields })
+      const send = (type, fields = {}) => socket.timeout(3000).emitWithAck('authority:command', { version: AUTHORITY_PROTOCOL_VERSION, id: ++next, actorId: '0', type, ...fields })
       return { socket, snapshots, joined, send }
     }
     return { ...context, connect }

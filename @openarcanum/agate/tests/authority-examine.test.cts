@@ -7,6 +7,7 @@ const path = require('node:path') as typeof import('node:path')
 const os = require('node:os') as typeof import('node:os')
 const crypto = require('node:crypto') as typeof import('node:crypto')
 const Module = require('node:module') as typeof import('node:module')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const {generate, MAP_ID, DOOR_ID, SCRIPTED_DOOR_ID, TOKEN_ID, GROUND_ITEM_ID, NPC_ID} = require('../../../examples/inventory-workshop/generate.cts')
 const root = path.resolve(__dirname, '../../..')
 let make: typeof import('../dist-types/server/authority/AuthorityServer').createAuthorityServer
@@ -28,7 +29,10 @@ async function fixture(t: import('node:test').TestContext, hook = false, catalog
   // suite separately loads the workshop's complete optional detail profile.
   await fs.rm(path.join(dataPath, 'rules/OriginalSelectedDetails.json'), {force: true})
   await fs.rm(path.join(dataPath, 'rules/OriginalSelectedIcons.json'), {force: true})
-  if (!catalog) await fs.rm(path.join(dataPath, 'rules/OriginalObjectDescriptions.json'))
+  if (!catalog) {
+    await fs.rm(path.join(dataPath, 'rules/OriginalObjectDescriptions.json'))
+    await fs.rm(path.join(dataPath, 'rules/OriginalTownmapNoteIcons.json'))
+  }
   if (hook) {
     const source = '// Owned Examine rollback and veto witness\n'
     const compiled = `module.exports={apiVersion:1,id:'owned:examine',name:'Owned Examine',realm:'server',scriptFlags:${scriptFlags},entryPoints:{0(ctx){
@@ -54,7 +58,7 @@ async function fixture(t: import('node:test').TestContext, hook = false, catalog
   const messages: {room: string; event: string; payload: unknown}[] = []
   const owner = {data: {joined: true, role: 'owner'}, emit(event: string, payload: unknown) {messages.push({room: 'socket:owner', event, payload})}}
   server.io = {sockets: {sockets: new Map([['owner', owner]])}, close(callback: () => void) {callback()}, to(room: string) {return {emit(event: string, payload: unknown) {messages.push({room, event, payload})}}}} as unknown as AuthorityServer['io']
-  const command = (targetId: string | null, extra: object = {}, socket = owner) => server.command(socket, {version: 27, id: server.lastCommandId + 1, actorId: '0', type: 'examine', targetId, scriptEpoch: server.scriptEpoch, ...extra})
+  const command = (targetId: string | null, extra: object = {}, socket = owner) => server.command(socket, {version: AUTHORITY_PROTOCOL_VERSION, id: server.lastCommandId + 1, actorId: '0', type: 'examine', targetId, scriptEpoch: server.scriptEpoch, ...extra})
   return {server, directory, dataPath, messages, owner, command}
 }
 

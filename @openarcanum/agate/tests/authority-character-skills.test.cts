@@ -10,7 +10,7 @@ const root = path.resolve(__dirname, '../../..')
 let api: any
 before(async () => {
   const {build} = await import('esbuild')
-  const result = await build({stdin: {contents: `export {createAuthorityServer} from './server/authority/AuthorityServer'; export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol'; export {CHARACTER_SKILL_IDS} from './shared/character/CharacterSkills';`,
+  const result = await build({stdin: {contents: `export {createAuthorityServer, CHECKPOINT_SCHEMA_VERSION} from './server/authority/AuthorityServer'; export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol'; export {CHARACTER_SKILL_IDS} from './shared/character/CharacterSkills';`,
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'authority-character-skills.ts'}, bundle: true, platform: 'node', format: 'cjs',
     target: 'node24', write: false, external: ['electron', 'workerpool'], loader: {'.glsl': 'text'}})
   const compiled = new Module(__filename + '.bundle.cjs', module)
@@ -86,7 +86,7 @@ test('every canonical skill is purchasable and checkpointed without inventing ac
     assert.equal(row(ack.result.character, id).points, 1, id)
     assert.equal(ack.result.character.skills.technologyPoints, index >= 12 ? 1 : 0, id)
     const saved = f.server.createCheckpoint()
-    assert.equal(saved.version, 78); assert.deepEqual(saved.character.history, [{kind: 'skill', skillId: id}])
+    assert.equal(saved.version, api.CHECKPOINT_SCHEMA_VERSION); assert.deepEqual(saved.character.history, [{kind: 'skill', skillId: id}])
     f.restore(initial); f.restore(saved)
     assert.equal(row(f.character(), id).points, 1, id)
   }

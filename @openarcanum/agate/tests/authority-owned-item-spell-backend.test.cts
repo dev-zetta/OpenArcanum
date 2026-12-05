@@ -3,6 +3,7 @@
 // and source-backed902 playback owners. Geometry is deliberately the actual
 // native self-range/ray early-return path, not a full source-world ray witness.
 const assert:typeof import('node:assert/strict')=require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const {before,test}=require('node:test') as typeof import('node:test')
 const {createHash}=require('node:crypto') as typeof import('node:crypto')
 const path=require('node:path') as typeof import('node:path')
@@ -126,17 +127,18 @@ test('actual Server retirement notification discards its changed-state result an
   // Use the exact callback factory installed by the Server constructor. Session
   // collectors exercise actual invalidateConversations without a source-world
   // load or listener; the cast/resource/run/FX owners below remain genuine.
-  const invalidated:string[]=[],server=Object.create(api.AuthorityServer.prototype)
-  Object.assign(server,{conversations:{invalidate(socket:unknown){assert.equal(socket,undefined);invalidated.push('owned')}},
-    originalConversations:{invalidate(socket:unknown){assert.equal(socket,undefined);invalidated.push('source');return true}},
-    merchants:{invalidate(socket:unknown){assert.equal(socket,undefined);invalidated.push('merchant');return false}}})
-  const q=await fixture(t,undefined,server.itemSpellRetirementNotification())
+  const invalidated:string[]=[],server=new api.AuthorityServer({dataPath:path.resolve(__dirname,'../../../examples/combat-workshop/data'),mapId:'Owned'})
+  Object.assign(server,{conversations:{snapshots:()=>[],invalidate(socket:unknown){assert.equal(socket,undefined);invalidated.push('owned')}},
+    originalConversations:{snapshots:()=>[],invalidate(socket:unknown){assert.equal(socket,undefined);invalidated.push('source');return true}},
+    merchants:{invalidate(socket:unknown){assert.equal(socket,undefined);invalidated.push('merchant');return false},invalidateOnMutation(){}}})
+  const q=await fixture(t,undefined,server.itemSpellRetirementNotification()),publication=inventoryPublication(q,server)
   q.start();q.fault();assert.throws(()=>q.pump().commit(),/late owned backend fault/)
   assert.deepEqual(invalidated,[]);assert.equal(q.resources.readCurrent('0').hitPoints,21);assert.equal(q.caster.hasPending(),true)
   q.fault(false);const tx=q.pump();tx.commit()
   assert.equal(q.resources.readCurrent('0').hitPoints,30);assert.deepEqual(invalidated,[],'retirement is deferred until publication')
-  tx.flushEffects();assert.deepEqual(tx.publicationErrors,[]);assert.deepEqual(invalidated,['owned','source','merchant'])
-  tx.flushEffects();assert.deepEqual(invalidated,['owned','source','merchant'],'repeated flush cannot replay the notification')
+  tx.flushEffects();assert.deepEqual(tx.publicationErrors,[]);assert.deepEqual(invalidated,[])
+  publication.publish();assert.deepEqual(invalidated,['owned','source','merchant'])
+  tx.flushEffects();publication.publish();assert.deepEqual(invalidated,['owned','source','merchant'],'repeated flush and publication cannot replay the notification')
   assert.equal(q.caster.hasPending(),false);assert.equal(q.runs.snapshot().pool.activeCount,0)
   const events=q.pool.drain({epoch:1,revision:2,mapId:'Owned'});assert.equal(events.length,1);assert.equal(events[0].event.definitionId,902)
 })
@@ -248,10 +250,10 @@ test('owned empty-clock late world failure rewinds native remainder without heal
 // These publication-boundary cases use genuine Resources/Combat/Backend and
 // genuine private-item annotation. Socket collectors stand in only for transport;
 // the full imported retail-world listener/geometry route is separate evidence.
-function inventoryPublication(q:any){
+function inventoryPublication(q:any,server=new api.AuthorityServer({dataPath:path.resolve(__dirname,'../../../examples/combat-workshop/data'),mapId:'Owned'})){
   // Run the constructor so publication has its genuine private fields.
   // This owned transport fixture never starts a listener or grants Source authority.
-  const server=new api.AuthorityServer({dataPath:path.resolve(__dirname,"../../../examples/combat-workshop/data"),mapId:"Owned"}),events:any[]=[],snapshots:any[]=[],
+  const events:any[]=[],snapshots:any[]=[],
     projection=()=>server.getSnapshot(),
     sockets=new Map(['owner','observer'].map(role=>[role,{data:{joined:true},emit(name:string,value:any){snapshots.push({role,name,value})}}]))
   const ai=new api.Ai(q.f.map,null),terrain=new api.Terrain({manager:q.f.manager,maps:q.f.map.authorityWorld.maps,player:q.f.actor})
@@ -274,7 +276,7 @@ test('real controlled HP transitions refresh private spell targets full→wounde
   q.start();p.publish();assert.equal(p.events.length,2,'consume and readiness share one existing owner invalidation per publish')
   assert.deepEqual(row(second).use.targetIds,['0']);commit(q.pump());p.publish()
   assert.equal(q.resources.readCurrent('0').hitPoints,30);assert.deepEqual(row(second).use.targetIds,[]);assert.equal(p.events.length,3)
-  for(const event of p.events){assert.equal(event.room,'authority:owner');assert.equal(event.name,'authority:inventory-invalidated');assert.deepEqual(Object.keys(event.value).sort(),['epoch','revision','version']);assert.equal(event.value.version,27);assert.equal(event.value.epoch,1)}
+  for(const event of p.events){assert.equal(event.room,'authority:owner');assert.equal(event.name,'authority:inventory-invalidated');assert.deepEqual(Object.keys(event.value).sort(),['epoch','revision','version']);assert.equal(event.value.version,AUTHORITY_PROTOCOL_VERSION);assert.equal(event.value.epoch,1)}
   for(const event of p.snapshots){
     // Both items were born publicly on the ground. Their approved lifecycle
     // rows remain public after pickup, as in item-lifecycle-network.test.cts.

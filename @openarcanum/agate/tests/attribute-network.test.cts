@@ -19,13 +19,13 @@ const inventoryView = (items: Array<{ weight: number } & Record<string, unknown>
   ownerId: '16086.json', items, equipment: { supported: true, combatMode: false, armorClass: 0, slots:
     ['helmet', 'ring1', 'ring2', 'medallion', 'weapon', 'shield', 'torso', 'gauntlets', 'boots'].map((slot, index) => ({ slot, location: 1000 + index, itemId: null })) }, carrying: { supported: true, weight: items.reduce((total, item) => total + item.weight, 0),
     capacity, encumbrance: 'none' } })
-let createAuthorityServer, AUTHORITY_PROTOCOL_VERSION, CHECKPOINT_RULES_VERSION
+let createAuthorityServer, AUTHORITY_PROTOCOL_VERSION, CHECKPOINT_RULES_VERSION, CHECKPOINT_SCHEMA_VERSION
 
 before(async () => {
   const { build } = await import('esbuild')
   const result = await build({
     absWorkingDir: root,
-    stdin: { contents: "export { createAuthorityServer } from './server/authority/AuthorityServer.ts'; export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol'; export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity';",
+    stdin: { contents: "export {createAuthorityServer, CHECKPOINT_SCHEMA_VERSION} from './server/authority/AuthorityServer.ts'; export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol'; export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity';",
       resolveDir: source, sourcefile: 'attribute-network-test-entry.js' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: { '.glsl': 'text' },
@@ -34,7 +34,10 @@ before(async () => {
   compiled.filename = path.join(__dirname, 'attribute-network-test-bundle.cjs')
   compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(result.outputFiles[0].text, compiled.filename)
-  createAuthorityServer = compiled.exports.createAuthorityServer; AUTHORITY_PROTOCOL_VERSION = compiled.exports.AUTHORITY_PROTOCOL_VERSION; CHECKPOINT_RULES_VERSION = compiled.exports.CHECKPOINT_RULES_VERSION
+  createAuthorityServer = compiled.exports.createAuthorityServer
+  AUTHORITY_PROTOCOL_VERSION = compiled.exports.AUTHORITY_PROTOCOL_VERSION
+  CHECKPOINT_RULES_VERSION = compiled.exports.CHECKPOINT_RULES_VERSION
+  CHECKPOINT_SCHEMA_VERSION = compiled.exports.CHECKPOINT_SCHEMA_VERSION
 })
 
 async function setup(t: import("node:test").TestContext, mutate?) {
@@ -268,7 +271,7 @@ test('socket attribute purchases spend one point, preserve eight private attribu
     const saved = await send(context, owner, 'save')
     assert.equal(saved.ok, true, saved.message)
     const document = JSON.parse(await fs.readFile(context.server.checkpointStore.filename, 'utf8'))
-    assert.equal(document.version, 78)
+    assert.equal(document.version, CHECKPOINT_SCHEMA_VERSION)
     assert.equal(document.rulesVersion, CHECKPOINT_RULES_VERSION)
     assert.deepEqual(document.character.history, wanted.map(statId => ({ kind: 'attribute', statId })))
     assert.deepEqual(document.character.attributes, Object.fromEntries(ATTRIBUTE_IDS.map(id => [id, wanted.includes(id) ? 9 : 8])))

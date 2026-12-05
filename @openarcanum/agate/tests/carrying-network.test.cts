@@ -1,6 +1,7 @@
 import type { TestContext } from 'node:test'
 import type { createAuthorityServer as CreateServer } from '../dist-types/server/authority/AuthorityServer'
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const { before, test } = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const os = require('node:os') as typeof import('node:os')
@@ -46,17 +47,17 @@ async function fixture(t: TestContext) {
     let nextId = 1
     async function connect(role: 'owner' | 'observer' = 'owner') {
       const socket = io(session.url, { transports: ['websocket'], reconnection: false, forceNew: true,
-        autoConnect: false, auth: { version: 27, token: role === 'owner' ? session.ownerToken : session.observerToken } })
+        autoConnect: false, auth: { version: AUTHORITY_PROTOCOL_VERSION, token: role === 'owner' ? session.ownerToken : session.observerToken } })
       sockets.push(socket)
       const snapshots: unknown[] = []
       socket.on('authority:snapshot', snapshot => snapshots.push(snapshot))
       await new Promise<void>((resolve, reject) => {
         socket.once('connect', resolve); socket.once('connect_error', reject); socket.connect()
       })
-      const joined = await socket.timeout(3000).emitWithAck('authority:join', { version: 27 })
+      const joined = await socket.timeout(3000).emitWithAck('authority:join', { version: AUTHORITY_PROTOCOL_VERSION })
       assert.equal(joined.ok, true)
       const request = (type: string, fields = {}) => socket.timeout(3000).emitWithAck('authority:command',
-        { version: 27, id: nextId++, actorId: '0', type, ...fields })
+        { version: AUTHORITY_PROTOCOL_VERSION, id: nextId++, actorId: '0', type, ...fields })
       return { socket, snapshots, request }
     }
     const owner = await connect()

@@ -12,6 +12,7 @@ const source = path.join(root, '@openarcanum/agate/src')
 const mapId = 'Synthetic authority map'
 const start = [92, 99]
 let createAuthorityServer
+let checkpointSchemaVersion: number
 let protocolVersion:number
 let rulesVersion:string
 
@@ -20,7 +21,7 @@ before(async () => {
   const result = await build({
     absWorkingDir: root,
     stdin: {
-      contents: "export { createAuthorityServer } from './server/authority/AuthorityServer.ts'; export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol'; export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity';",
+      contents: "export { createAuthorityServer, CHECKPOINT_SCHEMA_VERSION } from './server/authority/AuthorityServer.ts'; export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol'; export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity';",
       resolveDir: source,
       sourcefile: 'authority-network-test-entry.js',
     },
@@ -37,6 +38,7 @@ before(async () => {
   compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(result.outputFiles[0].text, compiled.filename)
   createAuthorityServer = compiled.exports.createAuthorityServer
+  checkpointSchemaVersion = compiled.exports.CHECKPOINT_SCHEMA_VERSION
   protocolVersion=compiled.exports.AUTHORITY_PROTOCOL_VERSION
   rulesVersion=compiled.exports.CHECKPOINT_RULES_VERSION
 })
@@ -713,7 +715,7 @@ test('owner saves and restores actor occupancy and open door collision while obs
   const bytes = await fs.readFile(filename, 'utf8')
   const document = JSON.parse(bytes)
   assert.equal(document.format, 'openarcanum-local-checkpoint')
-  assert.equal(document.version, 81)
+  assert.equal(document.version, checkpointSchemaVersion)
   assert.equal(Object.hasOwn(document, 'originalNativeCombat'), true)
   assert.equal(document.originalNativeCombat, null, 'default worlds retain a mandatory null native combat image')
   assert.equal(Object.hasOwn(document, 'originalOverlayWords'), true)

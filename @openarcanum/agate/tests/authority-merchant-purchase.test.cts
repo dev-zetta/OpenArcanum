@@ -401,8 +401,8 @@ test('server marks insufficient funds unchanged only for the exact current no-ho
 test('a failed public snapshot after purchase reports committed once and retires the unacknowledged replacement lease', async t => {
   const f = await fixture(t), page = f.open(), offer = offers(page)[0]!, item = f.ownership.itemView(offer.itemId).entity, wire = facade(f, t)
   wire.server.publish(); f.merchants.recordRevision(wire.server.mutationRevision)
-  const snapshot = wire.server.getSnapshot
-  wire.server.getSnapshot = () => { throw Error('owned postcommit snapshot failure') }
+  const projectBlood = wire.server.nativeBloodRecords
+  wire.server.nativeBloodRecords = () => { throw Error('owned postcommit snapshot failure') }
   const result = await wire.command(1, page, offer)
   assert.equal(result.ok, false); assert.equal(result.code, 'PURCHASE_COMMITTED')
   assert.match(result.message, /committed|completed|succeeded/i); assert.equal(result.merchantUnchanged === true, false)
@@ -415,7 +415,7 @@ test('a failed public snapshot after purchase reports committed once and retires
   assert.equal(f.ownership.ownedEntries(f.content.stockId).some((row: any) => row.id === offer.itemId), false)
   assert.equal(f.merchants.offerUnchanged(f.socket, f.actor, f.bornId, page.sessionId, offer.offerId), false)
   const committed = state(f), pools = f.used()
-  wire.server.getSnapshot = snapshot
+  wire.server.nativeBloodRecords = projectBlood
   assert.equal((await wire.command(1, page, offer)).code, 'REPLAYED_COMMAND')
   const expired = await wire.command(2, page, offer)
   assert.equal(expired.code, 'MERCHANT_EXPIRED'); assert.equal(expired.merchantUnchanged === true, false)

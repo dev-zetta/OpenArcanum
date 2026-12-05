@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const {AUTHORITY_PROTOCOL_VERSION} = require('../src/shared/AuthorityProtocol.ts') as typeof import('../src/shared/AuthorityProtocol')
 const { before, test } = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const os = require('node:os') as typeof import('node:os'), path = require('node:path') as typeof import('node:path')
@@ -13,7 +14,7 @@ const MAP_ID = 'Owned', PC = '16086.json', POSITION: [number, number] = [11, 17]
 let api: any
 before(async () => {
   const root = path.resolve(__dirname, '../../..'), { build } = await import('esbuild')
-  const output = await build({ stdin: { contents: `export {createAuthorityServer} from './@openarcanum/agate/src/server/authority/AuthorityServer';
+  const output = await build({ stdin: { contents: `export {createAuthorityServer, CHECKPOINT_SCHEMA_VERSION} from './@openarcanum/agate/src/server/authority/AuthorityServer'; export {CHECKPOINT_RULES_VERSION} from './@openarcanum/agate/src/server/authority/ContentIdentity';
     export {default as Manager} from './@openarcanum/agate/src/shared/entity/Manager';
     export {default as AssetLoader} from './@openarcanum/agate/src/shared/assets/AssetLoader';
     export {loadOriginalStartup} from './@openarcanum/agate/src/server/authority/OriginalStartup';
@@ -55,11 +56,11 @@ async function setup(t: import('node:test').TestContext, mutate?: (files: Map<st
   const create = () => { const server = api.createAuthorityServer({ dataPath: directory, mapId: MAP_ID, tickMs: 1000 }); servers.push(server); return server }
   t.after(async () => { for (const socket of sockets) socket.disconnect(); for (const server of servers.reverse()) await server.stop(); await fs.rm(directory, { recursive: true, force: true }) })
   const connect = async (session: any, role: 'owner' | 'observer') => {
-    const socket = io(session.url, { auth: { version: 27, token: role === 'owner' ? session.ownerToken : session.observerToken }, transports: ['websocket'], forceNew: true, reconnection: false, autoConnect: false })
+    const socket = io(session.url, { auth: { version: AUTHORITY_PROTOCOL_VERSION, token: role === 'owner' ? session.ownerToken : session.observerToken }, transports: ['websocket'], forceNew: true, reconnection: false, autoConnect: false })
     sockets.push(socket)
     const snapshots: any[] = []; socket.on('authority:snapshot', snapshot => snapshots.push(snapshot))
     await new Promise<void>((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject); socket.connect() })
-    const joined = await socket.timeout(3000).emitWithAck('authority:join', { version: 27 }); assert.equal(joined.ok, true)
+    const joined = await socket.timeout(3000).emitWithAck('authority:join', { version: AUTHORITY_PROTOCOL_VERSION }); assert.equal(joined.ok, true)
     return { socket, snapshots, joined }
   }
   return { directory, files, create, connect, terrain }
@@ -106,7 +107,7 @@ function assertStarter(server: any) {
 test('real authority startup preloads reviewed prototypes, captures native grid/cache/weight and schema31 once before fixed ownership', async t => {
   const f = await setup(t), server = f.create(); await server.loadWorld()
   const { marker, gold, suit } = assertStarter(server), saved = checkpoint(server), registry = server.world.entityManager.entities
-  assert.equal(saved.version, 71); assert.ok(saved.rulesVersion.endsWith('-calendar-social-campaign-merchant-items-containers-ground-tile-sector-follower-terrain-scripts-townmaps-relocations-jump-points-object-lights-object-terrain-runtime-references-source-ground-order-light-population-townmap-notes-skill-purchases-script-health-recovery-potions-eye-candy-item-decay-canonical-resources-item-spell-goals-live-casting-cancellation-realtime-actions-source-spell-world-source-pc-idle-checkpoints-junk-pile-maintenance-ordinary-item-actions-native-dialogue-rewards-original-script-loops-actor-metadata-native-vicinity-source-npc-idle-checkpoints-scalar-null-selectors-talk-hooks-queued-actor-turns-shared-animation-scheduler-npc-run-checkpoints-npc-movement-registry-source-equipment-source-npc-recurring-agendas-native-npc-pickup-targets-original-apprentice-training-source-pc-resting-standalone-source-resources-source-pc-nonfatal-script-damage-active-native-npc-healing-checkpoints-authoritative-ammunition-defender-attack-payload-portal-frame-data-concurrent-tasks-use-object-move-near-source-npc-portal-approach-script-portal-toggle-item-use-request-source-locks-starting-clothing-native-placement-pc-corpse-expiry-v102')); assert.deepEqual(saved.originalStartup, marker)
+  assert.equal(saved.version, api.CHECKPOINT_SCHEMA_VERSION); assert.equal(saved.rulesVersion, api.CHECKPOINT_RULES_VERSION); assert.deepEqual(saved.originalStartup, marker)
   assert.equal(saved.originalGenerators, null)
   assert.equal(saved.currency.births.length, 0, 'starter Gold belongs to the fixed initial universe')
   await assert.rejects(server.loadWorld(), /twice/)
@@ -229,7 +230,7 @@ test('malformed startup provenance and overlapping candidate Gold grids reject b
 })
 test('source currency insertion reads current authoritative carrying capacity after a legitimate attribute purchase', async t => {
   const f = await setup(t), server = f.create(); await server.loadWorld(); assertStarter(server)
-  const purchased = server.buyAttribute({ version: 27, id: 1, actorId: '0', type: 'buy-attribute', statId: 'strength', expectedRevision: server.revision })
+  const purchased = server.buyAttribute({ version: AUTHORITY_PROTOCOL_VERSION, id: 1, actorId: '0', type: 'buy-attribute', statId: 'strength', expectedRevision: server.revision })
   assert.equal(purchased.ok, true, purchased.message); assert.equal(purchased.result.inventory.carrying.capacity, 4500)
   assertClientInventory(purchased.result.inventory, server.startingInventory.snapshot(), 400, 4500)
   adjust(server, -400)
@@ -255,7 +256,7 @@ test('unsupported live progression and overlapping owned currency opt-ins fail c
 test('owner inventory is private on real sockets and public snapshots expose neither startup marker nor held currency identities', { timeout: 8000 }, async t => {
   const f = await setup(t), server = f.create(), session = await server.start(), { marker } = assertStarter(server)
   const owner = await f.connect(session, 'owner'), observer = await f.connect(session, 'observer')
-  const envelope = { version: 27, id: 1, actorId: '0', type: 'inventory' }
+  const envelope = { version: AUTHORITY_PROTOCOL_VERSION, id: 1, actorId: '0', type: 'inventory' }
   const inventory = await owner.socket.timeout(3000).emitWithAck('authority:command', envelope)
   assert.equal(inventory.ok, true, inventory.message); assert.equal(inventory.result.items.find(row => row.id === marker.goldId).quantity, 400)
   assert.equal(inventory.result.carrying.weight, 40); assert.equal(inventory.result.carrying.capacity, 4000)

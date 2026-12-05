@@ -22,12 +22,13 @@ const inventoryView = (items: Array<{ weight: number } & Record<string, unknown>
 let RULES:string
 let PROTOCOL:number
 let createAuthorityServer
+let checkpointSchemaVersion: number
 
 before(async () => {
   const { build } = await import('esbuild')
   const result = await build({
     absWorkingDir: root,
-    stdin: { contents: "export {CHECKPOINT_RULES_VERSION as RULES} from './server/authority/ContentIdentity';export {AUTHORITY_PROTOCOL_VERSION as PROTOCOL} from './shared/AuthorityProtocol';export { createAuthorityServer } from './server/authority/AuthorityServer.ts';",
+    stdin: { contents: "export {CHECKPOINT_RULES_VERSION as RULES} from './server/authority/ContentIdentity';export {AUTHORITY_PROTOCOL_VERSION as PROTOCOL} from './shared/AuthorityProtocol';export { createAuthorityServer, CHECKPOINT_SCHEMA_VERSION } from './server/authority/AuthorityServer.ts';",
       resolveDir: source, sourcefile: 'inventory-transfer-network-test-entry.js' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false,
     external: ['electron', 'workerpool'], loader: { '.glsl': 'text' },
@@ -37,6 +38,7 @@ before(async () => {
   compiled.paths = Module._nodeModulePaths(root)
   compiled._compile(result.outputFiles[0].text, compiled.filename)
   createAuthorityServer = compiled.exports.createAuthorityServer
+  checkpointSchemaVersion = compiled.exports.CHECKPOINT_SCHEMA_VERSION
   PROTOCOL=compiled.exports.PROTOCOL
   RULES=compiled.exports.RULES
 })
@@ -345,7 +347,7 @@ test('a fresh host restores the transferred identity and reciprocal ownership wi
   assert.equal((await command(owner, 4, 'save')).ok, true)
   const filename = path.join(context.dataPath, 'saves/local-checkpoint.json')
   const document = JSON.parse(await fs.readFile(filename, 'utf8'))
-  assert.equal(document.version, 78)
+  assert.equal(document.version, checkpointSchemaVersion)
   assert.ok(JSON.stringify(document).includes(TOKEN_ID), 'versioned checkpoint persists the unique item')
   assert.ok(JSON.stringify(document).includes(OWNER_ID), 'checkpoint persists its current owner')
   await context.server.stop()
@@ -500,7 +502,7 @@ test('a fresh host restores a saved put with an actor sparse hole and permits fu
     inventory: inventoryView([itemRow(1, DOOR_ID)]) })
   assert.equal((await command(owner, 6, 'save')).ok, true)
   const saved = JSON.parse(await fs.readFile(path.join(context.dataPath, 'saves/local-checkpoint.json'), 'utf8'))
-  assert.equal(saved.version, 78)
+  assert.equal(saved.version, checkpointSchemaVersion)
   assert.deepEqual(saved.ownership.owners.find(value => value.id === OWNER_ID).items, [{ id: DOOR_ID, slot: 1 }])
   assert.deepEqual(saved.ownership.owners.find(value => value.id === BOX_ID).items, [{ id: TOKEN_ID, slot: 0 }])
   await context.server.stop()
@@ -574,7 +576,7 @@ test('take-all commits the server-ordered whole set privately in one revision an
   assert.equal(context.server.ownership.items.get(TOKEN_ID).entity, second)
   assert.equal((await command(owner, 4, 'save')).ok, true)
   const saved = JSON.parse(await fs.readFile(path.join(context.dataPath, 'saves/local-checkpoint.json'), 'utf8'))
-  assert.equal(saved.version, 78)
+  assert.equal(saved.version, checkpointSchemaVersion)
   assert.equal(saved.rulesVersion, RULES)
   assert.deepEqual(saved.ownership.owners.find(value => value.id === OWNER_ID).items,
     [{ id: DOOR_ID, slot: 0 }, { id: TOKEN_ID, slot: 1 }])

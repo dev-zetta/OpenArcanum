@@ -15,20 +15,21 @@ const { MAP_ID, RECYCLER_ID, GROUND_ITEM_ID, GROUND_ITEM_LABEL, BOX_ID,
 
 const root = path.resolve(__dirname, '../../..')
 const version = 26
-const rulesVersion = 'movement-doors-ownership-attributes-weight-scripts-ai-equipment-combat-travel-creation-original-regions-dialogue-party-generators-calendar-social-campaign-merchant-items-containers-ground-tile-sector-follower-terrain-scripts-townmaps-relocations-jump-points-object-lights-object-terrain-runtime-references-source-ground-order-light-population-townmap-notes-skill-purchases-script-health-recovery-potions-eye-candy-item-decay-canonical-resources-item-spell-goals-live-casting-cancellation-realtime-actions-source-spell-world-source-pc-idle-checkpoints-junk-pile-maintenance-ordinary-item-actions-native-dialogue-rewards-original-script-loops-actor-metadata-native-vicinity-source-npc-idle-checkpoints-scalar-null-selectors-talk-hooks-queued-actor-turns-shared-animation-scheduler-npc-run-checkpoints-npc-movement-registry-source-equipment-source-npc-recurring-agendas-native-npc-pickup-targets-original-apprentice-training-source-pc-resting-standalone-source-resources-source-pc-nonfatal-script-damage-active-native-npc-healing-checkpoints-authoritative-ammunition-defender-attack-payload-portal-frame-data-concurrent-tasks-use-object-move-near-source-npc-portal-approach-script-portal-toggle-item-use-request-source-locks-starting-clothing-native-placement-pc-corpse-expiry-v102'
+let rulesVersion: string
 // Socket payloads are deliberately inspected as untrusted wire values rather
 // than borrowing the server's private checkpoint or inventory implementation.
 type Wire = any
 interface Client { socket: ReturnType<typeof io>; snapshots: Wire[]; presentations: Wire[]; invalidations: Wire[];
   events: { kind: 'snapshot' | 'inventory-invalidated'; value: Wire }[]; nextId: number }
 let make: typeof import('../dist-types/server/authority/AuthorityServer').createAuthorityServer
+let checkpointSchemaVersion: number
 let readNativeContainers: typeof import('../dist-types/shared/entity/NativeContainerProjection').readNativeContainerSnapshot
 let containerDocumentText: typeof import('../dist-types/shared/entity/NativeContainerPresentation').nativeContainerDocumentText
 
 before(async () => {
   const { build } = await import('esbuild')
   const result = await build({ absWorkingDir: root,
-    stdin: { contents: "export {createAuthorityServer} from './server/authority/AuthorityServer';\n" +
+    stdin: { contents: "export {createAuthorityServer, CHECKPOINT_SCHEMA_VERSION} from './server/authority/AuthorityServer'; export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity';\n" +
       "export {readNativeContainerSnapshot} from './shared/entity/NativeContainerProjection';\n" +
       "export {nativeContainerDocumentText} from './shared/entity/NativeContainerPresentation';",
       resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'item-lifecycle-network-tests.ts' },
@@ -39,6 +40,8 @@ before(async () => {
   compiled.paths = (Module as unknown as { _nodeModulePaths(directory: string): string[] })._nodeModulePaths(root)
   compiled._compile(result.outputFiles[0].text, compiled.filename)
   make = compiled.exports.createAuthorityServer
+  checkpointSchemaVersion = compiled.exports.CHECKPOINT_SCHEMA_VERSION
+  rulesVersion = compiled.exports.CHECKPOINT_RULES_VERSION
   readNativeContainers = compiled.exports.readNativeContainerSnapshot
   containerDocumentText = compiled.exports.nativeContainerDocumentText
 })
@@ -222,7 +225,7 @@ function preservedObject(server: AuthorityServer, expected: ItemEntity, destroye
 async function save(client: Client, dataPath: string): Promise<Wire> {
   const result = await command(client, 'save'); assert.equal(result.ok, true, result.message)
   const value = JSON.parse(await fs.readFile(path.join(dataPath, 'saves/local-checkpoint.json'), 'utf8'))
-  assert.equal(value.version, 71); assert.equal(value.rulesVersion, rulesVersion)
+  assert.equal(value.version, checkpointSchemaVersion); assert.equal(value.rulesVersion, rulesVersion)
   assert.equal(Object.hasOwn(value.scripts.engine, 'destroyed'), false, 'ownership alone persists tombstones')
   return value
 }

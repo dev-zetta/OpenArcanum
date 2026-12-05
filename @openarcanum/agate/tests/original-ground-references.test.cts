@@ -24,7 +24,7 @@ before(async()=>{
   const root=path.resolve(__dirname,'../../..'),{build}=await import('esbuild')
   const built=await build({stdin:{contents:`export * from './server/authority/OriginalGroundReferences';
     export * from './server/authority/OriginalGroundSources'; export * from './server/authority/OriginalGroundOwnership';
-    export {default as Manager} from './shared/entity/Manager'; export {default as Entity} from './shared/entity/Entity'; export {createAuthorityServer} from './server/authority/AuthorityServer';`,
+    export {default as Manager} from './shared/entity/Manager'; export {default as Entity} from './shared/entity/Entity'; export {createAuthorityServer, CHECKPOINT_SCHEMA_VERSION} from './server/authority/AuthorityServer';`,
     resolveDir:path.join(root,'@openarcanum/agate/src'),sourcefile:'owned-ground-references.ts'},bundle:true,platform:'node',format:'cjs',target:'node24',write:false,
     external:['electron','workerpool'],loader:{'.glsl':'text'}})
   const compiled=new Module(__filename+'.bundle.cjs',module) as InstanceType<typeof Module>&{_compile(source:string,filename:string):void}
@@ -255,7 +255,7 @@ test('real AuthorityServer owns the v3 reference binding across checkpoint resto
   assert.equal(cap.profile,'source-reference-bindings-v1');assert.equal(cap.version,1);assert.equal(cap.summary.sourceAllocations,4);assert.equal(cap.summary.selectedBindings,6)
   for(const entity of first.world.entityManager.entities.values())if(entity.sourcePath!==first.player.sourcePath)cap.assertProjected(entity)
   assert.equal(first.ownership.invalidBaseline,false);assert.equal(first.groundOrder,null)
-  const saved=first.createCheckpoint();assert.equal(saved.version,71);assert.equal(Object.hasOwn(saved,'groundReferences'),false)
+  const saved=first.createCheckpoint();assert.equal(saved.version,api.CHECKPOINT_SCHEMA_VERSION);assert.equal(Object.hasOwn(saved,'groundReferences'),false)
   const identity=first.contentIdentity;first.applyCheckpoint(first.validateCheckpoint(saved));assert.equal(first.contentIdentity,identity)
   assert.equal(JSON.stringify(first.getSnapshot({})).includes('source-reference-bindings-v1'),false)
   const sourcePath=f.byGuid(HELD).sourcePath;await first.stop();assert.equal(Reflect.get(first,'groundReferences'),null);assert.throws(()=>cap.fields(sourcePath),/disposed/)
