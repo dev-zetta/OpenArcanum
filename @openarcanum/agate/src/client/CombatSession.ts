@@ -140,13 +140,24 @@ export default class CombatSession {
   cancel(): Promise<CombatState | null> { return this.command('cancel-attack') }
   private async command(action: 'attack' | 'cancel-attack', targetId?: string): Promise<CombatState | null> {
     this.client.assertAuthorityCommandReady({ allowCombatAction: action === 'cancel-attack', allowCombatApproach: action === 'cancel-attack' })
+    const maySubmit = (view: CombatState | null): view is Extract<CombatState, {supported: true}> => {
+      if (!view?.supported) return false
+      // Source combat authenticates the map and script epoch and rechecks the
+      // selected opponent when the queued intention runs. An intervening tick
+      // must not turn a click on an advertised target into another status read.
+      if (action === 'attack' && view.backend === 'source-native' && isInteger(view.revision) &&
+          view.revision >= 0 && view.revision <= this.client.authorityState.revision) {
+        return view.status === 'ready' || view.status === 'pending' && this.pending?.action === 'read'
+      }
+      return view.status === 'ready' && isCurrentRevision(this.client.authorityState, view.revision)
+    }
     let state = this.client.combatState
-    if (!state?.supported || state.status !== 'ready' || !isCurrentRevision(this.client.authorityState, state.revision)) {
+    if (!maySubmit(state)) {
       await this.refresh()
       this.client.assertAuthorityCommandReady({ allowCombatAction: action === 'cancel-attack', allowCombatApproach: action === 'cancel-attack' })
       state = this.client.combatState
     }
-    if (!state?.supported || state.status !== 'ready' || !isCurrentRevision(this.client.authorityState, state.revision)) throw failure('Combat is unavailable', 'COMBAT_UNAVAILABLE')
+    if (!maySubmit(state)) throw failure('Combat is unavailable', 'COMBAT_UNAVAILABLE')
     if (action === 'attack') {
       const target = state.targets.find(row => row.id === targetId)
       if (!target?.attackable) throw failure(target?.reason || 'Choose an advertised nearby opponent', 'ATTACK_UNAVAILABLE')

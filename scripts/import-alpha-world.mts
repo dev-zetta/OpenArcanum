@@ -39,6 +39,19 @@ interface WorldManifest {
   files: FileRecord[]
 }
 
+async function installedPackageLockSha256(): Promise<string | null> {
+  let bytes: string
+  try { bytes = await readFile(path.join(root, 'alpha-package.json'), 'utf8') }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw error
+  }
+  const marker = JSON.parse(bytes) as {packageLockSha256?: unknown} | null
+  if (typeof marker?.packageLockSha256 !== 'string' || !sha256.test(marker.packageLockSha256))
+    throw new Error('Invalid installed OpenArcanum package identity')
+  return marker.packageLockSha256
+}
+
 async function run(label: string, args: string[]): Promise<void> {
   console.info(label)
   await new Promise<void>((resolve, reject) => {
@@ -94,15 +107,24 @@ async function verifyPayload(world: string, files: FileRecord[]): Promise<number
   return bytes
 }
 
-async function importWorld(gamePath: string, outputPath: string, meleeContent?: string, daggerContent?: string): Promise<void> {
+async function importWorld(packageLockSha256: string | null, gamePath: string, outputPath: string, meleeContent?: string, daggerContent?: string): Promise<void> {
+  const installed = packageLockSha256 !== null
   const game = await realpath(gamePath), parent = await realpath(path.dirname(outputPath))
   if (!(await stat(game)).isDirectory()) throw new Error('Choose the original game installation directory')
   const output = path.join(parent, path.basename(outputPath))
-  const temporary = await realpath(tmpdir()), localScratch = await realpath(path.join(root, 'local-tmp', 'scratch'))
-  if (temporary !== localScratch) throw new Error('Run the import through npm run import:alpha-world to use project-local scratch')
+  const temporary = await realpath(tmpdir())
+  if (installed) {
+    const packageRoot = await realpath(root), scratch = process.env.TMPDIR
+    if (!scratch || !path.isAbsolute(scratch) || temporary !== await realpath(scratch) || within(packageRoot, temporary) || within(packageRoot, output))
+      throw new Error('Run the installed importer through the OpenArcanum launcher with scratch and output outside the application files')
+  } else if (temporary !== await realpath(path.join(root, 'local-tmp', 'scratch'))) {
+    throw new Error('Run the import through npm run import:alpha-world to use project-local scratch')
+  }
   if (within(game, output) || within(game, temporary)) throw new Error('Import output and scratch must be outside the original installation')
   const npm = process.env.npm_execpath
-  if (!npm) throw new Error('Run the import through npm run import:alpha-world')
+  if (!installed && !npm) throw new Error('Run the import through npm run import:alpha-world')
+  const runTool = (label: string, name: string, args: string[]) =>
+    run(label, [path.join(root, 'scripts', `${name}.${installed ? 'mjs' : 'mts'}`), ...args])
 
   await mkdir(output, {mode: 0o700})
   let workspace: string | undefined
@@ -110,15 +132,18 @@ async function importWorld(gamePath: string, outputPath: string, meleeContent?: 
     workspace = await mkdtemp(path.join(temporary, 'alpha-import-'))
     const source = path.join(workspace, 'source'), town = path.join(workspace, 'town'), temple = path.join(workspace, 'temple')
     const editable = path.join(workspace, 'editable'), scripts = path.join(workspace, 'scripts'), world = path.join(output, 'world')
-    await run('Build the import tools', [npm, 'run', 'build:converter'])
-    await run('Stage the supported original installation', ['scripts/stage-alpha-source.mts', '--game', game, '--out', source])
-    await run('Convert the town region', ['scripts/convert-alpha-region.mts', '--source', source, '--map', 'town', '--out', town])
-    await run('Convert the temple region', ['scripts/convert-alpha-region.mts', '--source', source, '--map', 'temple', '--out', temple])
-    await run('Import the route scripts', ['scripts/import-alpha-scripts.mts', '--source', source, '--out', editable])
-    await run('Build scripting API types', [npm, 'run', 'build:types'])
-    await run('Build the engine and scripting API', [npm, 'run', 'build:engine'])
-    await run('Compile the route scripts', ['scripts/build-game-scripts.mts', '--portable', '--source', path.join(editable, 'src'), '--output', scripts])
-    await run('Assemble the world with scripts and audio', ['scripts/assemble-alpha-world.mts', '--town', town, '--temple', temple,
+    if (!installed) await run('Build the import tools', [npm!, 'run', 'build:converter'])
+    await runTool('Stage the supported original installation', 'stage-alpha-source', ['--game', game, '--out', source])
+    await runTool('Convert the town region', 'convert-alpha-region', ['--source', source, '--map', 'town', '--out', town])
+    await runTool('Convert the temple region', 'convert-alpha-region', ['--source', source, '--map', 'temple', '--out', temple])
+    await runTool('Import the route scripts', 'import-alpha-scripts', ['--source', source, '--out', editable])
+    if (!installed) {
+      await run('Build scripting API types', [npm!, 'run', 'build:types'])
+      await run('Build the engine and scripting API', [npm!, 'run', 'build:engine'])
+    }
+    await runTool('Compile the route scripts', 'build-game-scripts', ['--portable', '--source', path.join(editable, 'src'), '--output', scripts,
+      ...(installed ? ['--tsc', path.join(root, 'node_modules', '@typescript', 'typescript-linux-x64', 'lib', 'tsc')] : [])])
+    await runTool('Assemble the world with scripts and audio', 'assemble-alpha-world', ['--town', town, '--temple', temple,
       '--scripts', scripts, '--audio-source', source, '--out', world])
 
     console.info('Verify the assembled world')
@@ -136,7 +161,7 @@ async function importWorld(gamePath: string, outputPath: string, meleeContent?: 
     const payloadBytes = await verifyPayload(world, worldManifest.files)
     const receipt = {
       format: 'openarcanum-alpha-import', version: 1, profile: sourceManifest.profile,
-      node: process.version, packageLockSha256: hash(await readFile(path.join(root, 'package-lock.json'))),
+      node: process.version, packageLockSha256: packageLockSha256 ?? hash(await readFile(path.join(root, 'package-lock.json'))),
       source: {
         manifest: 'source-manifest.json', sha256: worldManifest.sourceManifestSha256,
         files: sourceManifest.files.length, executable: sourceManifest.executable, archives: sourceManifest.archives,
@@ -147,7 +172,7 @@ async function importWorld(gamePath: string, outputPath: string, meleeContent?: 
     let meleeWorld: typeof receipt.world | undefined
     if (meleeContent) {
       const melee = path.join(output, 'melee-world')
-      await run('Assemble the verified melee profile', ['scripts/assemble-alpha-melee.mts', '--base', world, '--source', source,
+      await runTool('Assemble the verified melee profile', 'assemble-alpha-melee', ['--base', world, '--source', source,
         '--content', meleeContent, '--out', melee, ...(daggerContent ? ['--dagger-content', daggerContent] : [])])
       const file = await readFile(path.join(melee, 'alpha-world-manifest.json'))
       const linked = JSON.parse(file.toString()) as WorldManifest & {baseWorldSha256: string}
@@ -172,9 +197,10 @@ async function importWorld(gamePath: string, outputPath: string, meleeContent?: 
 
 try {
   const {values} = parseArgs({options: {game: {type: 'string'}, out: {type: 'string'}, 'melee-content': {type: 'string'}, 'dagger-content': {type: 'string'}}})
+  const packageLockSha256 = await installedPackageLockSha256()
   if (!values.game || !values.out || values['dagger-content'] && !values['melee-content'])
-    throw new Error('Usage: npm run import:alpha-world -- --game <installation> --out <new import directory> [--melee-content <verified local melee data> [--dagger-content <verified local dagger data>]]')
-  await importWorld(path.resolve(values.game), path.resolve(values.out), values['melee-content'] && path.resolve(values['melee-content']),
+    throw new Error(`Usage: ${packageLockSha256 === null ? 'npm run import:alpha-world --' : 'openarcanum import'} --game <installation> --out <new import directory> [--melee-content <verified local melee data> [--dagger-content <verified local dagger data>]]`)
+  await importWorld(packageLockSha256, path.resolve(values.game), path.resolve(values.out), values['melee-content'] && path.resolve(values['melee-content']),
     values['dagger-content'] && path.resolve(values['dagger-content']))
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))

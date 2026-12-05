@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from 'node:assert/strict'
-import {spawn, spawnSync, type ChildProcess} from 'node:child_process'
-import {createHash, randomBytes} from 'node:crypto'
+import {spawn, type ChildProcess} from 'node:child_process'
+import {createHash} from 'node:crypto'
 import {constants, existsSync} from 'node:fs'
 import {copyFile, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
-import {setTimeout as delay} from 'node:timers/promises'
 import {parseArgs} from 'node:util'
 import {build} from 'esbuild'
 import {readAlphaCampaignCheckpoint} from './alpha-desktop-authority.mts'
+import {startAlphaDisplay} from './alpha-desktop-display.mts'
 
 const {values} = parseArgs({options: {
   data: {type: 'string'}, out: {type: 'string'}, profile: {type: 'boolean'}, xvfb: {type: 'boolean'}, melee: {type: 'boolean'},
@@ -66,27 +66,6 @@ function summarize(samples: number[]) {
   return {count: sorted.length, p50Ms: percentile(0.5), p95Ms: percentile(0.95), maxMs: percentile(1)}
 }
 
-async function startDisplay() {
-  const slot = Array.from({length: 100}, (_, index) => 90 + index).find(number =>
-    !existsSync(`/tmp/.X11-unix/X${number}`) && !existsSync(`/tmp/.X${number}-lock`))
-  assert.ok(slot, 'No private X11 display available')
-  const display = ':' + slot, auth = path.join(work, 'Xauthority')
-  await writeFile(auth, '', {mode: 0o600})
-  const add = spawnSync('xauth', ['-f', auth, 'add', display, '.', randomBytes(16).toString('hex')], {stdio: 'inherit'})
-  assert.equal(add.status, 0, 'Could not prepare private display authorization')
-  const server = spawn(path.join(root, 'scripts/oracle/xvfb.sh'),
-    [display, '-screen', '0', '1280x900x24', '-nolisten', 'tcp', '-auth', auth, '-noreset'], {stdio: 'inherit'})
-  let failed = false
-  server.once('error', () => {failed = true})
-  const env = {...process.env, DISPLAY: display, XAUTHORITY: auth}
-  for (let attempt = 0; attempt < 50 && !failed && server.exitCode === null; attempt++) {
-    if (spawnSync('xdpyinfo', ['-display', display], {env, stdio: 'ignore'}).status === 0) return {server, env}
-    await delay(100)
-  }
-  server.kill()
-  throw new Error('Private Xvfb display was unavailable')
-}
-
 let display: ChildProcess | undefined
 try {
   const data = path.resolve(values.data)
@@ -127,7 +106,7 @@ try {
   ])
   let env = {...process.env}
   if (values.xvfb) {
-    const privateDisplay = await startDisplay()
+    const privateDisplay = await startAlphaDisplay(root, work)
     display = privateDisplay.server
     env = privateDisplay.env
   }

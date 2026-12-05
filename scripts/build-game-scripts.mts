@@ -2,15 +2,16 @@ import { createRequire } from 'node:module'
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { createHash } from 'node:crypto'
-import { spawnSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { parseArgs } from 'node:util'
+import { parseArgs, promisify } from 'node:util'
 import { build } from 'esbuild'
 
 const sha256 = (bytes: import('node:crypto').BinaryLike) => createHash('sha256').update(bytes).digest('hex')
+const runCompiler = promisify(execFile)
 interface ManifestEntry {id: string; realm: 'server' | 'client'; source: string; compiled: string; sourceSha256: string; sha256: string; original?: {sourceEntry: string; sha256: string}}
 interface Manifest {apiVersion: 1; scripts: ManifestEntry[]; files: {path: string; sha256: string}[]; symbols?: {flags?: Record<string, number>; variables?: Record<string, number>}}
-export interface BuildOptions {source: string; output: string; sdkTypes?: string; sdkRuntime?: string; portable?: boolean}
+export interface BuildOptions {source: string; output: string; sdkTypes?: string; sdkRuntime?: string; tsc?: string; portable?: boolean}
 /** Validation does not own a runtime session. A fresh require parent per entry
  * prevents its children list retaining every module after cache eviction.
  * Leave a caller's pre-existing cache entry alone. Bundled entry exports are
@@ -34,6 +35,7 @@ async function listSources(directory: string): Promise<string[]> {
 /** Builds only output files. Editable originals are never emitted over, including
  * SharedSymbolCatalog and authored helper modules imported by script entries. */
 export async function buildGameScripts(options: BuildOptions): Promise<{manifest: string; scripts: number}> {
+  const workingDirectory = process.cwd()
   const source = path.resolve(options.source), output = path.resolve(options.output)
   if (source === output || source.startsWith(output + path.sep) || output.startsWith(source + path.sep)) throw new Error('Source and compiled output directories must be separate')
   const sdkTypes = path.resolve(options.sdkTypes || '@openarcanum/agate/dist-types/shared/scripting/ScriptApi.d.ts')
@@ -48,16 +50,21 @@ export async function buildGameScripts(options: BuildOptions): Promise<{manifest
     types: ['node'], typeRoots: [path.resolve('node_modules/@types')],
     paths: {'@openarcanum/script-api': [sdkTypes], '@openarcanum/agate/script-api': [sdkTypes]}}, files: inputs}
   await fs.writeFile(configFile, JSON.stringify(config, null, 2) + '\n')
-  const typecheck = spawnSync(path.resolve('node_modules/.bin/tsc'), ['-p', configFile], {encoding: 'utf8', maxBuffer: 32 * 1024 * 1024})
-  if (typecheck.error) throw typecheck.error
-  if (typecheck.status !== 0) throw new Error(`Editable scripts failed TypeScript7 checking:\n${typecheck.stdout}${typecheck.stderr}`)
+  try {
+    await runCompiler(path.resolve(options.tsc || 'node_modules/.bin/tsc'), ['-p', configFile], {encoding: 'utf8', maxBuffer: 32 * 1024 * 1024})
+  } catch (error) {
+    const failure = error as {code?: unknown; stdout?: string; stderr?: string}
+    if (typeof failure.code === 'number') throw new Error(`Editable scripts failed TypeScript7 checking:\n${failure.stdout}${failure.stderr}`)
+    throw error
+  }
   const manifest: Manifest = {apiVersion: 1, scripts: [], files: []}, ids = new Set<string>()
   // A complete candidate dist is prepared before its manifest becomes visible.
   // Content-addressed module filenames keep a previously valid manifest usable
   // if a later compile/definition validation fails.
   for (const filename of inputs) {
-    // Esbuild's module comments can otherwise embed a random staging path.
-    const compiled = await build({entryPoints: [filename], write: false, bundle: true, platform: 'node', target: 'node24',
+    // Keep the SDK's generated module name relative to this installation, even
+    // if esbuild's shared service was started from a different directory.
+    const compiled = await build({absWorkingDir: workingDirectory, entryPoints: [filename], write: false, bundle: true, platform: 'node', target: 'node24',
       format: 'cjs', sourcemap: false, legalComments: 'none', minifyWhitespace: options.portable,
       alias: {'@openarcanum/script-api': sdkRuntime, '@openarcanum/agate/script-api': sdkRuntime}})
     const contents = compiled.outputFiles[0]?.contents
@@ -112,9 +119,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const {values} = parseArgs({options:{
     source: {type: 'string', default: 'local-data/scripts/arcanum/src'},
     output: {type: 'string', default: 'local-data/scripts/arcanum/dist'},
-    'sdk-types': {type: 'string'}, 'sdk-runtime': {type: 'string'}, namespace: {type: 'string'},
+    'sdk-types': {type: 'string'}, 'sdk-runtime': {type: 'string'}, tsc: {type: 'string'}, namespace: {type: 'string'},
     portable: {type: 'boolean', default: false},
   }})
   console.log(JSON.stringify(await buildGameScripts({source: values.source, output: values.output,
-    sdkTypes: values['sdk-types'], sdkRuntime: values['sdk-runtime'], portable: values.portable}), null, 2))
+    sdkTypes: values['sdk-types'], sdkRuntime: values['sdk-runtime'], tsc: values.tsc, portable: values.portable}), null, 2))
 }

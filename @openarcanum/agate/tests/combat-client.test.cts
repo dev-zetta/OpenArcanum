@@ -48,6 +48,30 @@ test('original combat refresh follows authoritative revisions without an owned c
   session.observe(undefined,client.authorityState);await new Promise(resolve=>setTimeout(resolve,100))
   assert.equal(reads,1);assert.equal(client.combatState.revision,4);assert.equal(client.combatState.backend,'source-native');session.dispose()
 })
+test('a Source attack supersedes an in-flight status read and sends exactly one current intention', async () => {
+  const {client, session} = fixture(), oldRead = deferred()
+  client.authorityState.combat = undefined
+  client.combatState = {...nativeView(), status: 'ready', revision: 3, message: 'Ready'}
+  client.authority.combat = () => oldRead.promise
+  const reading = session.refresh()
+  const retired = assert.rejects(reading, {code: 'COMBAT_SUPERSEDED'})
+  const sent: unknown[][] = []
+  client.authority.attack = async (...args: unknown[]) => {
+    sent.push(args)
+    confirm(client, 5)
+    return {id: 11, status: 'accepted', revision: 5, result: nativeView()}
+  }
+  try {
+    const attack = session.attack(npcId)
+    assert.deepEqual(sent, [['0', npcId, 4]], 'the action must reach the authority while the read is pending')
+    oldRead.resolve({status: 'completed', revision: 3, result: nativeView()})
+    const result = await attack
+    await retired
+    assert.equal(result.revision, 5)
+    assert.strictEqual(client.combatState, result)
+    assert.equal(sent.length, 1)
+  } finally {session.dispose()}
+})
 test('original NPC clicks use current attack admission for conversation and combat',async()=>{
   const {client,session}=fixture()
   try {
