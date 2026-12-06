@@ -1,11 +1,13 @@
 # First alpha scope and release milestones
 
-Status on 2026-12-05. The local authority foundation (M1) is established. The
+Status on 2026-12-06. The local authority foundation (M1) is established. The
 Shrouded Hills alpha route has a clean import command for its pinned local
 installation. The integrated desktop and headless replays verify dialogue,
 recruitment, dagger combat and temple travel through a fresh-session reload.
 Wine and Ghidra confirm the selected Sogg behavior. The Docker-built Linux
 AppImage passed local import, gameplay, fresh reload and removal on Fedora 45.
+The GitHub-built AppImage also passed import, gameplay and fresh reload with
+a clean profile on the same host.
 The public release still needs clean-machine qualification, renderer isolation
 and responsiveness verification. [Linux alpha package](LINUX_ALPHA_PACKAGE.md) · [Feature roadmap](FEATURE_ROADMAP.md)
 
@@ -1366,7 +1368,8 @@ separate smoke test for the packaged application. [Development roadmap](FEATURE_
   database through offline import, gameplay, fresh restart and uninstall.
 - [x] Qualify the Docker-built AppImage on the same local game route through
   fresh reload and removal. [AppImage setup](LINUX_ALPHA_PACKAGE.md)
-- [ ] Verify the AppImage from the first hosted GitHub Actions run.
+- [x] Qualify the GitHub-built AppImage through clean-profile import, the full
+  Shrouded Hills route and a fresh restart. [Hosted run](https://github.com/dev-zetta/OpenArcanum/actions/runs/47579428845) · [Package verification](LINUX_ALPHA_PACKAGE.md#scope)
 - [ ] Qualify the Linux release candidate on a separate clean machine after
   the renderer privilege boundary is addressed.
 - [ ] Resume Walk tail-latency work after the current feature pass. Walk p95

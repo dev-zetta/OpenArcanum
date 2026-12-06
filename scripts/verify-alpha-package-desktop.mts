@@ -4,7 +4,7 @@ import {spawn} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {once} from 'node:events'
 import {createReadStream} from 'node:fs'
-import {mkdir, mkdtemp, open, readFile, realpath, rm, writeFile} from 'node:fs/promises'
+import {lstat, mkdir, mkdtemp, open, readFile, realpath, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
@@ -21,7 +21,7 @@ const entrance = `${town.name}/Sector/1315/1409/Scenery/static-${hash(JSON.strin
 const exit = `${temple.name}/Sector/1/1/Scenery/27848CE5-A764-4660-B979-1A6C6FEC4CC9.json`
 const oldSpace = '--max-old-space-size=512', semiSpace = '--max-semi-space-size=8'
 const allowedData = 8589934592
-const argsHelp = 'Use --launcher <installed openarcanum> or --appimage <shipped AppImage> with --data <party-enabled melee-world> --out <new evidence directory> [--save-dir <new private directory>] [--xvfb]'
+const argsHelp = 'Use --launcher <installed openarcanum> or --appimage <shipped AppImage> with --out <new evidence directory> and either --profile-root <fresh import XDG root> or --data <party-enabled melee-world> [--save-dir <new private directory>]. Use --xvfb for a private display.'
 
 type Preset = {opponent: string; spawn: number[]; dagger: string; sogg: string}
 type Vitals = CombatReading['target']['vitals']
@@ -220,8 +220,8 @@ function checkedLanding(reading: AlphaDesktopState, map: string, position: reado
 }
 
 async function playPhase(phase: 'save' | 'load', launch: {payload: PackagePayload; env: NodeJS.ProcessEnv; output: string;
-  work: string; checkpoint: string; software: string[]}, preset: Preset) {
-  const {payload, env, output, work, checkpoint, software} = launch
+  work: string; data: string; checkpoint: string; software: string[]}, preset: Preset) {
+  const {payload, env, output, work, data, checkpoint, software} = launch
   const {opponent, dagger, sogg} = preset
   const app = spawn(payload.launcher, [...software, '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0',
     `--user-data-dir=${path.join(work, 'profile')}`],
@@ -268,7 +268,7 @@ async function playPhase(phase: 'save' | 'load', launch: {payload: PackagePayloa
       renderer: {pid: requireNode('node:process').pid, heapLimitBytes: requireNode('node:v8').getHeapStatistics().heap_size_limit}}))()`) as {
         state: string; pid: number; versions: {electron: string; node: string}; dataPath: string; renderer: {pid: number; heapLimitBytes: number}}
     assert.ok(app.pid && runtime.state === 'running' && runtime.pid > 0)
-    assert.equal(await realpath(runtime.dataPath), env.OPENARCANUM_DATA_PATH)
+    assert.equal(await realpath(runtime.dataPath), data)
     const processes = {...await packageProcesses(app.pid, runtime.pid, runtime.renderer, payload), versions: runtime.versions}
     console.info(`Installed ${phase} session loaded Shrouded Hills with the packaged authority`)
 
@@ -441,17 +441,20 @@ async function playPhase(phase: 'save' | 'load', launch: {payload: PackagePayloa
 
 async function main() {
   const {values} = parseArgs({options: {launcher: {type: 'string'}, appimage: {type: 'string'}, data: {type: 'string'}, out: {type: 'string'},
-    'save-dir': {type: 'string'}, xvfb: {type: 'boolean'}, help: {type: 'boolean'}}})
+    'profile-root': {type: 'string'}, 'save-dir': {type: 'string'}, xvfb: {type: 'boolean'}, help: {type: 'boolean'}}})
   if (values.help) {console.info(argsHelp); return}
   assert.equal(process.platform, 'linux')
-  assert.ok(Boolean(values.launcher) !== Boolean(values.appimage) && (values.data || process.env.OPENARCANUM_DATA_PATH) && values.out, argsHelp)
+  const profileRoot = values['profile-root'] ? await realpath(values['profile-root']) : undefined
+  const explicitData = values.data ?? process.env.OPENARCANUM_DATA_PATH
+  assert.ok(Boolean(values.launcher) !== Boolean(values.appimage) && (profileRoot || explicitData) && values.out, argsHelp)
+  assert.ok(!profileRoot || (!values.data && !values['save-dir']), 'Use the imported profile defaults or explicit data and save paths')
   assert.equal(process.env.OPENARCANUM_LOCAL_TMP_ROOT, path.join(root, 'local-tmp'), 'Use the project-local temporary directory launcher')
   const scratch = await realpath(tmpdir())
   assert.equal(scratch, await realpath(path.join(root, 'local-tmp/scratch')), 'Use project-local scratch for package extraction')
   assert.ok([oldSpace, semiSpace].every(value => process.execArgv.includes(value)), 'Use the 512 MiB/8 MiB V8 limits for the driver')
   await processLimits(process.pid)
   const packagePath = await realpath(values.appimage ?? values.launcher!)
-  const data = await realpath(values.data ?? process.env.OPENARCANUM_DATA_PATH!), output = path.resolve(values.out)
+  const data = await realpath(profileRoot ? path.join(profileRoot, 'data/openarcanum/shrouded-hills/melee-world') : explicitData!), output = path.resolve(values.out)
   const manifest = await readFile(path.join(data, 'alpha-world-manifest.json')), worldSha256 = hash(manifest)
   const header = JSON.parse(manifest.toString()) as {format: string; sourceProfile: string; melee?: Preset}
   assert.equal(header.format, 'openarcanum-alpha-world')
@@ -465,19 +468,27 @@ async function main() {
     const extracted = values.appimage ? await extractAppImage(packagePath, work) : undefined
     const payload = await packagePayload(extracted?.launcher ?? packagePath, extracted?.prefix ?? path.dirname(packagePath))
     const hashes = await payloadHashes(payload)
-    const saveDirectory = values['save-dir'] ? path.resolve(values['save-dir']) : path.join(work, 'saves')
+    const saveDirectory = profileRoot ? path.join(profileRoot, 'data/openarcanum/saves') :
+      values['save-dir'] ? path.resolve(values['save-dir']) : path.join(work, 'saves')
     if (values['save-dir']) {
       await mkdir(path.dirname(saveDirectory), {recursive: true})
       await mkdir(saveDirectory, {mode: 0o700})
     }
     if (values.xvfb) display = await startAlphaDisplay(root, work)
-    const env = {...(display?.env ?? process.env), PATH: '/usr/bin:/bin', OPENARCANUM_DATA_PATH: data, OPENARCANUM_ALPHA_SAVE_DIR: saveDirectory,
-      XDG_DATA_HOME: path.join(work, 'data'), XDG_CONFIG_HOME: path.join(work, 'config'), XDG_CACHE_HOME: path.join(work, 'cache'),
-      XDG_STATE_HOME: path.join(work, 'state'), NODE_OPTIONS: `${oldSpace} ${semiSpace}`}
-    for (const key of ['ELECTRON_RUN_AS_NODE', 'OPENARCANUM_DEVELOPMENT_MAP', 'OPENARCANUM_SCRIPT_MANIFEST', 'OPENARCANUM_MODULE']) delete (env as NodeJS.ProcessEnv)[key]
+    const xdg = profileRoot ?? work
+    const env: NodeJS.ProcessEnv = {...(display?.env ?? process.env), PATH: '/usr/bin:/bin',
+      XDG_DATA_HOME: path.join(xdg, 'data'), XDG_CONFIG_HOME: path.join(xdg, 'config'), XDG_CACHE_HOME: path.join(xdg, 'cache'),
+      XDG_STATE_HOME: path.join(xdg, 'state'), NODE_OPTIONS: `${oldSpace} ${semiSpace}`}
+    for (const key of ['ELECTRON_RUN_AS_NODE', 'OPENARCANUM_DEVELOPMENT_MAP', 'OPENARCANUM_SCRIPT_MANIFEST', 'OPENARCANUM_MODULE',
+      'OPENARCANUM_DATA_PATH', 'OPENARCANUM_ALPHA_SAVE_DIR']) delete env[key]
+    if (!profileRoot) {
+      env.OPENARCANUM_DATA_PATH = data
+      env.OPENARCANUM_ALPHA_SAVE_DIR = saveDirectory
+    }
     const software = display ? ['--ozone-platform=x11', '--force-device-scale-factor=1', '--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : []
-    const checkpoint = path.join(env.OPENARCANUM_ALPHA_SAVE_DIR, `alpha-${worldSha256}.json`)
-    const launch = {payload, env, output, work, checkpoint, software}
+    const checkpoint = path.join(saveDirectory, `alpha-${worldSha256}.json`)
+    if (profileRoot) await assert.rejects(() => lstat(checkpoint), {code: 'ENOENT'}, 'The imported profile already has a route checkpoint')
+    const launch = {payload, env, output, work, data, checkpoint, software}
     const saved = await playPhase('save', launch, header.melee)
     assert.ok(saved.saved)
     assert.throws(() => process.kill(saved.processes.authorityPid, 0), {code: 'ESRCH'}, 'The first authority must exit before restart')
@@ -500,7 +511,7 @@ async function main() {
       [saved.returned.charisma, saved.returned.points, saved.returned.placement, saved.returned.vitals])
     const report = {format: 'openarcanum-installed-alpha-desktop', version: 1, launcher: payload.launcher, ...hashes,
       ...(extracted ? {artifact: extracted.artifact} : {}), worldSha256, checkpointSha256,
-      ...(values['save-dir'] ? {checkpoint} : {}), saved, loaded}
+      ...(profileRoot ? {profileDefaults: true} : {}), ...(values['save-dir'] ? {checkpoint} : {}), saved, loaded}
     await writeFile(path.join(output, 'receipt.json'), JSON.stringify(report, null, 2) + '\n', {flag: 'wx', mode: 0o600})
     console.info(`Verified the installed Shrouded Hills route. Evidence saved in ${output}`)
   } finally {

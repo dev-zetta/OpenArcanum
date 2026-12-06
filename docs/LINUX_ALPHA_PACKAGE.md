@@ -73,6 +73,13 @@ node scripts/with-local-tmp.mts node --max-old-space-size=512 --max-semi-space-s
   --out local-data/linux-alpha-desktop --xvfb
 ```
 
+To verify the launcher's default paths, import with `XDG_DATA_HOME`,
+`XDG_CACHE_HOME`, `XDG_CONFIG_HOME`, and `XDG_STATE_HOME` set to `data`,
+`cache`, `config`, and `state` directories under a new scratch root. Keep the
+default import destination. Run the verifier with `--profile-root` pointing
+to that root in place of `--data`. The verifier uses the imported profile for
+both launches and checks that the first launch has no existing checkpoint.
+
 ## Scope
 
 The AppImage is an unsigned alpha for the Shrouded Hills route. The Docker
@@ -83,7 +90,15 @@ fresh Electron and authority processes. Removing the test copy preserved the
 checkpoint, 21,436 imported files, and the original inputs. The receipts are
 under `local-data/test-results/2026-12-05-linux-appimage/`.
 
-The workflow passed local validation with `actionlint`, and its tar step
-preserved the executable mode. Hosted workflow execution is still pending.
+On December 6, 2026, the GitHub-built AppImage from `8f4a49b` passed the same
+campaign route on Fedora 45 using a fresh XDG profile and software rendering.
+The packaged importer produced the same 12,504-file campaign. Fresh Electron
+and authority processes loaded the temple checkpoint and returned to town
+with the dagger, the encounter result, the dialogue progress, and Sogg's
+waiting state intact. The launcher's memory caps stayed at 512 MiB old-space,
+8 MiB semi-space, and 8 GiB data per process. Local evidence is under
+`local-data/test-results/2026-12-06-github-appimage-47579428845/`.
+[GitHub build and artifact](https://github.com/dev-zetta/OpenArcanum/actions/runs/47579428845)
+
 Renderer isolation, qualification on a separate clean machine, and the
 authority responsiveness target remain public release gates. [First alpha milestones](FIRST_ALPHA.md#remaining-release-gates)
