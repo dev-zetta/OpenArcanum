@@ -27,6 +27,7 @@
     "ember-electron/local-session.cts",
     "ember-electron/protocol-files.cts",
     "ember-electron/desktop-contracts.cts",
+    "ember-electron/recording-presentation.cts",
     "ember-electron/source-player-combat-smoke.cts"
   ]
 }

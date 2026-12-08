@@ -5,8 +5,9 @@ import {createHash} from 'node:crypto'
 import {types} from 'node:util'
 export interface SchematicSmokeFixture {
  readonly items:readonly {readonly id:string;readonly basicPrototypeId:number;readonly prototypeId:number}[]
- readonly checkpoint:Readonly<{path:string;bytes:number;sha256:string}>
+ readonly checkpoint:Readonly<{path:string;bytes:number;sha256:string;version:number;rulesVersion:string;contentIdentity:string;sections:readonly string[]}>
 }
+export interface SoggSmokeFixture {readonly checkpoint:SchematicSmokeFixture['checkpoint'];readonly playerLocation:readonly [number,number]}
 /** Electron reports an empty mediaTypes list for display capture. Device
  * camera/microphone requests name their device types and must remain denied.
  * Only the host-held smoke lease can arm this additional request permission. */
@@ -48,6 +49,29 @@ export function prepareSchematicSmokeFixture(packetFile:string,options:{dataPath
  }))
  const checkpoint=bytes(reference.path,64*1024*1024)
  if(checkpoint.length!==reference.bytes||createHash('sha256').update(checkpoint).digest('hex')!==reference.sha256)return fail('checkpoint hash changed')
+ // Expectations come from the exact genuine seed, not a stale harness schema.
+ // This does not admit it to the world: ordinary public Load remains mandatory.
+ const identity=JSON.parse(checkpoint.toString('utf8'))
+ if(!identity||typeof identity!=='object'||Array.isArray(identity)||identity.format!=='openarcanum-local-checkpoint'||
+  !Number.isSafeInteger(identity.version)||identity.version<1||typeof identity.rulesVersion!=='string'||identity.rulesVersion.length<1||identity.rulesVersion.length>16384||
+  typeof identity.contentIdentity!=='string'||!/^[a-f0-9]{64}$/.test(identity.contentIdentity)||identity.mapId!==options.mapId)return fail('checkpoint identity metadata required')
+ const sections=Object.freeze(Object.keys(identity).filter(key=>key!=='savedAt').sort())
  fs.writeFileSync(options.checkpointPath,checkpoint,{flag:'wx',mode:0o600})
- return Object.freeze({items,checkpoint:Object.freeze({path:reference.path,bytes:reference.bytes as number,sha256:reference.sha256})})
+ return Object.freeze({items,checkpoint:Object.freeze({path:reference.path,bytes:reference.bytes as number,sha256:reference.sha256,version:identity.version,rulesVersion:identity.rulesVersion,contentIdentity:identity.contentIdentity,sections})})
+}
+/** The current Sogg recording starts by publicly loading an engine-owned
+ * approach checkpoint. The packet grants no ordinary startup/save capability. */
+export function prepareSoggSmokeFixture(packetFile:string,options:{dataPath:string;scriptManifestPath:string;mapId:string;checkpointPath:string}):SoggSmokeFixture{
+ if(!path.isAbsolute(packetFile)||!path.isAbsolute(options.checkpointPath))return fail('absolute private paths required')
+ const packet=data(JSON.parse(bytes(packetFile,65536).toString('utf8')),['format','version','dataPath','scriptManifestPath','mapId','checkpoint'])
+ if(packet.format!=='openarcanum-sogg-smoke'||packet.version!==1||packet.dataPath!==options.dataPath||packet.scriptManifestPath!==options.scriptManifestPath||packet.mapId!==options.mapId||packet.mapId!=='Arcanum1-024-fixed')return fail('exact current Sogg original-data launch required')
+ const reference=data(packet.checkpoint,['path','bytes','sha256'])
+ if(typeof reference.path!=='string'||!path.isAbsolute(reference.path)||!Number.isSafeInteger(reference.bytes)||(reference.bytes as number)<1||(reference.bytes as number)>64*1024*1024||typeof reference.sha256!=='string'||!/^[a-f0-9]{64}$/.test(reference.sha256))return fail('bounded checkpoint reference required')
+ const checkpoint=bytes(reference.path,64*1024*1024)
+ if(checkpoint.length!==reference.bytes||createHash('sha256').update(checkpoint).digest('hex')!==reference.sha256)return fail('checkpoint hash changed')
+ const v=JSON.parse(checkpoint.toString('utf8'))
+ if(!v||typeof v!=='object'||Array.isArray(v)||v.format!=='openarcanum-local-checkpoint'||!Number.isSafeInteger(v.version)||v.version<1||typeof v.rulesVersion!=='string'||v.rulesVersion.length<1||v.rulesVersion.length>16384||typeof v.contentIdentity!=='string'||!/^[a-f0-9]{64}$/.test(v.contentIdentity)||v.mapId!==options.mapId||v.actor?.id!=='0'||!Array.isArray(v.actor.location)||v.actor.location.length!==2||!v.actor.location.every(Number.isSafeInteger))return fail('Sogg checkpoint identity metadata required')
+ const pin=Object.freeze({path:reference.path,bytes:reference.bytes as number,sha256:reference.sha256,version:v.version,rulesVersion:v.rulesVersion,contentIdentity:v.contentIdentity,sections:Object.freeze(Object.keys(v).filter(key=>key!=='savedAt').sort())})
+ fs.writeFileSync(options.checkpointPath,checkpoint,{flag:'wx',mode:0o600})
+ return Object.freeze({checkpoint:pin,playerLocation:Object.freeze([...v.actor.location])as unknown as readonly[number,number]})
 }

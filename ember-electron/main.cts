@@ -10,7 +10,7 @@ import { HostMicroProfiler, isProfileExport, saveDesktopProfile } from './microp
 import { resolveProtocolFile, type ProtocolFileOptions } from './protocol-files.cjs'
 import { LocalServerHost, validateInitialScriptFlags, validateSourceNpcAgendaPolicies, sourceNativeCombatOptions } from './local-server.cjs'
 import { LocalSessionController } from './local-session.cjs'
-import {prepareSchematicSmokeFixture,allowSchematicSmokeMediaRequest,type SchematicSmokeFixture} from './source-schematics-options.cjs'
+import {prepareSchematicSmokeFixture,prepareSoggSmokeFixture,allowSchematicSmokeMediaRequest,type SchematicSmokeFixture,type SoggSmokeFixture} from './source-schematics-options.cjs'
 import { errorMessage, errorStack, type ProjectConfig } from './desktop-contracts.cjs'
 
 interface ErrorEntry { kind: string; message: string; stack?: string }
@@ -22,7 +22,7 @@ interface RendererReport {
 }
 interface SmokeResult extends RendererReport { ok?: boolean; error?: string; cleanupError?: string }
 interface TownmapRequestJournal { rows: {url: string; method: string; status: number | null}[]; overflow: boolean }
-interface SmokeOptions { acquireOwnCapture?:()=>()=>void; schematicFixture?:SchematicSmokeFixture; timeout?: number; testInput?: boolean; moduleId?: string; checkpointPath?: string; checkpointExercise?: boolean; screenshotPath?: string; sourceActorId?: string; observeAtlasTiming?:boolean; containerOnly?: boolean; originalJumpPoints?: boolean; roofAcceptance?: boolean; readTownmapRequests?: () => TownmapRequestJournal }
+interface SmokeOptions { acquireOwnCapture?:()=>()=>void; schematicFixture?:SchematicSmokeFixture; initialSoggFixture?:SoggSmokeFixture; timeout?: number; testInput?: boolean; moduleId?: string; checkpointPath?: string; checkpointExercise?: boolean; screenshotPath?: string; sourceActorId?: string; observeAtlasTiming?:boolean; containerOnly?: boolean; originalJumpPoints?: boolean; roofAcceptance?: boolean; readTownmapRequests?: () => TownmapRequestJournal }
 interface SmokeModule {
   runSourceSchematicsSmoke?: (contents:WebContents,options:SmokeOptions)=>Promise<SmokeResult>
   runSourcePlayerCombatSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
@@ -139,9 +139,10 @@ let smokeSettleTimer: ReturnType<typeof setTimeout> | undefined
 let gameSmokeStarted = false
 let schematicOwnCapture=false
 const schematicCaptureEvents:Record<string,unknown>[]=[]
-function captureEvent(row:Record<string,unknown>):void{if(sourceSchematicsSmoke&&schematicOwnCapture&&schematicCaptureEvents.length<16)schematicCaptureEvents.push(row)}
+const ownRecordingSmoke=sourceSchematicsSmoke||originalSoggSmoke&&process.argv.includes('--show')
+function captureEvent(row:Record<string,unknown>):void{if(ownRecordingSmoke&&schematicOwnCapture&&schematicCaptureEvents.length<16)schematicCaptureEvents.push(row)}
 function acquireSchematicOwnCapture():()=>void{
-  if(!sourceSchematicsSmoke||schematicOwnCapture||smokeFinished)throw new Error('Own-window capture requires the active schematic smoke')
+  if(!ownRecordingSmoke||schematicOwnCapture||smokeFinished)throw new Error('Own-window capture requires an active native recording smoke')
   schematicOwnCapture=true;return()=>{schematicOwnCapture=false}
 }
 let quitting = false
@@ -193,6 +194,12 @@ if(schematicPacket&&!sourceSchematicsSmoke)throw new Error('Schematic checkpoint
 const schematicFixture=sourceSchematicsSmoke?(()=>{
   if(!schematicPacket||!checkpointFixture||!pcMotion||!sourceNativeCombat||sourceNativeCombat.nativeCombatAi||config.moduleId||uiTest||smoke||sourcePcWalkSmoke||sourceNativeCombatSmoke||sourceNpcHealingSmoke||sourceNpcAgenda||!process.argv.includes('--show')||process.argv.includes('--game-lifecycle')||!config.scriptManifestPath)throw new Error('Schematic smoke requires its original-data passive Source PC/native combat profile, a private packet and native input')
   return prepareSchematicSmokeFixture(path.resolve(schematicPacket),{dataPath:config.dataPath,scriptManifestPath:config.scriptManifestPath,mapId:config.developmentMap||'',checkpointPath:path.join(checkpointFixture,'checkpoint.json')})
+})():undefined
+const soggPacket=option('--sogg-smoke-packet')
+if(soggPacket&&(!originalSoggSmoke||!process.argv.includes('--sogg-record-main-map')))throw new Error('Sogg preparation packet is native main-map recording only')
+const initialSoggFixture=soggPacket?(()=>{
+ if(!checkpointFixture||!pcMotion||!sourceNativeCombat||sourceNativeCombat.nativeCombatAi||config.moduleId||uiTest||smoke||sourceSchematicsSmoke||sourcePcWalkSmoke||sourceNativeCombatSmoke||sourceNpcHealingSmoke||sourceNpcAgenda||!process.argv.includes('--show')||process.argv.includes('--game-lifecycle')||!config.scriptManifestPath)throw new Error('Sogg seed requires the actual current passive Native profile and native recording controls')
+ return prepareSoggSmokeFixture(path.resolve(soggPacket),{dataPath:config.dataPath,scriptManifestPath:config.scriptManifestPath,mapId:config.developmentMap||'',checkpointPath:path.join(checkpointFixture,'checkpoint.json')})
 })():undefined
 const localServer = new LocalServerHost({
   entryPath: path.join(projectRoot, '@openarcanum/agate/dist/authority.cjs'),
@@ -295,12 +302,12 @@ async function finishSmoke(renderer: RendererReport | null = null, reason: strin
     compatibility: { nodeIntegration: true, contextIsolation: false, webSecurity: true },
     graphics: {
       switches: Object.fromEntries(['use-gl', 'use-angle', 'enable-unsafe-swiftshader', 'disable-gpu-vsync', 'disable-frame-rate-limit',
-        'disable-backgrounding-occluded-windows', 'disable-renderer-backgrounding', 'disable-background-timer-throttling']
+        'disable-backgrounding-occluded-windows', 'disable-renderer-backgrounding', 'disable-background-timer-throttling', 'force-device-scale-factor', 'ozone-platform']
         .map(name => [name, {present: app.commandLine.hasSwitch(name), value: app.commandLine.getSwitchValue(name)}])),
       featureStatus: app.getGPUFeatureStatus()
     },
     renderer,
-    ...(sourceSchematicsSmoke?{schematicCaptureEvents}:{}),
+    ...(ownRecordingSmoke?{schematicCaptureEvents}:{}),
     ...(sourcePcWalkSmoke ? {sourcePcWalkRuntimeLimits} : {}),
     ...(sourceNpcHealingSmoke ? {sourceNpcHealingRuntimeLimits:sourcePcWalkRuntimeLimits} : {}),
     ...(sourceNativeCombatSmoke ? {nativeCombatRuntimeLimits:sourcePcWalkRuntimeLimits} : {}),
@@ -497,6 +504,8 @@ ipcMain.on('openarcanum:renderer-ready', (event, renderer: RendererReport) => {
     if (process.argv.includes('--show')) mainWindow.focus()
     runGameSmoke(smokeWindow.webContents, { timeout: smokeTimeout - 1000, testInput: process.argv.includes('--show'),
       ...(schematicFixture?{schematicFixture,acquireOwnCapture:acquireSchematicOwnCapture}:{}),
+      ...(originalSoggSmoke&&process.argv.includes('--show')?{acquireOwnCapture:acquireSchematicOwnCapture}:{}),
+      ...(initialSoggFixture?{initialSoggFixture}:{}),
       ...(sourceNativeCombatSmoke ? {sourceActorId: sourceNativeCombat!.nativeCombat.actorId} : {}),
       ...(sourcePlayerCombatSmoke&&process.argv.includes('--smoke-observe-atlas')?{observeAtlasTiming:true}:{}),
       ...(roofOcclusionSmoke ? {roofAcceptance: true} : {}),
@@ -591,13 +600,13 @@ app.whenReady().then(() => {
   })
   session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
     captureEvent({event:'request',permission,isMainFrame:details.isMainFrame,url:details.requestingUrl,mainApplication:isMainApplication(contents,details.requestingUrl),mediaTypes:'mediaTypes'in details?details.mediaTypes:null})
-    callback((permission === 'display-capture'||allowSchematicSmokeMediaRequest(permission,'mediaTypes'in details?details.mediaTypes:undefined,schematicOwnCapture&&sourceSchematicsSmoke)) && details.isMainFrame &&
+    callback((permission === 'display-capture'||allowSchematicSmokeMediaRequest(permission,'mediaTypes'in details?details.mediaTypes:undefined,schematicOwnCapture&&ownRecordingSmoke)) && details.isMainFrame &&
       isMainApplication(contents, details.requestingUrl))
   })
   session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
     const frame = request.frame
     captureEvent({event:'display',userGesture:request.userGesture,video:request.videoRequested,audio:request.audioRequested,frame:!!frame,mainFrame:!!frame&&frame===mainWindow?.webContents.mainFrame,url:frame?.url})
-    if ((!automated||sourceSchematicsSmoke&&schematicOwnCapture) && request.userGesture && request.videoRequested && !request.audioRequested && frame &&
+    if ((!automated||ownRecordingSmoke&&schematicOwnCapture) && request.userGesture && request.videoRequested && !request.audioRequested && frame &&
       mainWindow && !mainWindow.isDestroyed() && frame === mainWindow.webContents.mainFrame &&
       frame === frame.top && frame.url.startsWith(appUrl)) {
       // Record this application's WebContents only, never an arbitrary desktop.

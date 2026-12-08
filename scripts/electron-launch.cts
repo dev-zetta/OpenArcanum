@@ -66,7 +66,10 @@ try {
 const env = { ...process.env }
 // Desktop terminals can inherit this flag from their own Electron host.
 delete env.ELECTRON_RUN_AS_NODE
-const child = spawn(executable, [path.join(projectRoot, 'dist-electron', 'main.cjs'), ...args], {
+// Chromium startup switches must precede the application entry. Keep this
+// presentation-only scale confined to the explicit own-window recording run.
+const captureStartup = gameSmoke && args.includes('--show') && args.includes('--devlog-presentation') ? ['--ozone-platform=x11','--force-device-scale-factor=1'] : []
+const child = spawn(executable, [...captureStartup, path.join(projectRoot, 'dist-electron', 'main.cjs'), ...args], {
   cwd: projectRoot,
   stdio: ['inherit', 'pipe', 'inherit'],
   env
