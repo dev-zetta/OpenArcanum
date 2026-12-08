@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Component, {setComponentTemplate} from '@ember/component'
 import type {ProfilerSnapshot} from '../../../../@openarcanum/agate/src/shared/profiler/types'
+import {getDesktopBridge, rendererProfile} from 'open-arcanum/lib/runtime'
 import {MicroProfilerCapture} from '../../../lib/microprofiler-capture'
 import {MicroProfilerTimeline} from '../../../lib/microprofiler-timeline'
 import template from './layout.hbs'
@@ -27,7 +28,8 @@ class MicroProfiler extends Component {
   didInsertElement() {
     super.didInsertElement()
     const panel = this.element?.querySelector<HTMLElement>('[data-microprofiler]')
-    if (!window.openArcanumDesktop?.profileLocal || !panel) return this
+    const desktop = getDesktopBridge()
+    if ((!desktop?.profileRemote || !desktop?.saveProfile) && !desktop?.profileLocal || !panel) return this
     this.#panel = panel
     const canvas = panel.querySelector<HTMLCanvasElement>('[data-profile-canvas]')!
     const graph = panel.querySelector<HTMLCanvasElement>('[data-profile-graph]')!
@@ -85,8 +87,11 @@ class MicroProfiler extends Component {
 
   #open() {
     if (this.#capture) return
-    const {profileLocal, profileRemote, saveProfile, profileRefreshTiming} = window.openArcanumDesktop ?? {}
-    if (!profileLocal || !profileRemote || !saveProfile) return
+    const desktop = getDesktopBridge()
+    const profileLocal = desktop?.profileLocal ?? (request => rendererProfile.request(request))
+    const profileRefreshTiming = desktop?.profileRefreshTiming ?? (ms => rendererProfile.counter('profiler.ui', 'Refresh work', ms, 'ms'))
+    const {profileRemote, saveProfile} = desktop ?? {}
+    if (!profileRemote || !saveProfile) return
     this.#previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
     this.#panel!.hidden = false
     delete this.#panel!.dataset.profileState

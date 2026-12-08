@@ -3,6 +3,7 @@ import { creationChoices, parseCreationRules, previewCreation, creationIdentity,
 import perceptionManifest from '../../../examples/perception-workshop/module.json'
 import type { RenderingTestContext } from '@ember/test-helpers'
 import { guiStore, installRuntime, fixtureRequire } from '../../helpers/gui-types'
+import { setDesktopBridgeForTesting } from '../../../app/lib/runtime'
 import type { AGateRuntime, DesktopRequire, DesktopBridge, MerchantState, ConversationState } from '../../../app/types/runtime'
 import type { FixtureClient, FixtureItem, FixtureCharacter, FixtureAttribute, TargetAction, ItemAction, ClientAction, ArgsAction } from '../../helpers/game-client'
 import type GuiWidget from '../../../app/pods/components/gui-widget/component'
@@ -16,7 +17,7 @@ module('Integration | Component | game-render', function(hooks) {
   setupRenderingTest(hooks)
   let previousRequireNode: DesktopRequire | undefined
   let previousRuntime: AGateRuntime | undefined
-  let previousDesktop: DesktopBridge | undefined
+  let testDesktop: DesktopBridge
   let serverStarts: number
   let serverStops: number
   let startedIds: string[]
@@ -28,17 +29,18 @@ module('Integration | Component | game-render', function(hooks) {
   hooks.beforeEach(function() {
     previousRequireNode = globalThis.requireNode
     previousRuntime = globalThis.AGate
-    previousDesktop = globalThis.openArcanumDesktop
+    const baseConfig = globalThis.openArcanumDesktop!.config
     serverStarts = serverStops = 0
     startedIds = []
     stoppedIds = []
-    globalThis.openArcanumDesktop = {
-      config: { ...previousDesktop!.config, moduleId: undefined, moduleManifestPath: undefined,
+    testDesktop = {
+      config: { ...baseConfig, moduleId: undefined, moduleManifestPath: undefined,
         authoredGui: undefined, developmentMap: authoritySession.mapId, dataPath: convertedDataPath,
         scriptsPath: authoredScriptsPath, scriptManifestPath: undefined },
       async startLocalServer(id) { serverStarts++; startedIds.push(id); return authoritySession },
       async stopLocalServer(id) { serverStops++; stoppedIds.push(id); return { state: 'stopped', pid: null, mapId: authoritySession.mapId } }
     }
+    setDesktopBridgeForTesting(testDesktop)
     globalThis.requireNode = fixtureRequire(name => {
       if (name === 'node:fs') return { existsSync: () => false }
       if (name === 'node:path') return { join: (...parts: string[]) => parts.join('/') }
@@ -48,7 +50,7 @@ module('Integration | Component | game-render', function(hooks) {
   hooks.afterEach(function() {
     globalThis.requireNode = previousRequireNode
     globalThis.AGate = previousRuntime
-    globalThis.openArcanumDesktop = previousDesktop
+    setDesktopBridgeForTesting(undefined)
     document.querySelector('link[data-arcanum-gui-assets]')?.remove()
   })
 
@@ -135,7 +137,7 @@ module('Integration | Component | game-render', function(hooks) {
   test('destroying during server startup cancels the owned session and never creates a client', async function(this: RenderingTestContext, assert) {
     const stylesheet = provideData()
     let resolveStart!: (value: typeof authoritySession) => void
-    Object.assign(globalThis.openArcanumDesktop!, { startLocalServer: (id: string) => {
+    Object.assign(testDesktop, { startLocalServer: (id: string) => {
       serverStarts++
       startedIds.push(id)
       return new Promise<typeof authoritySession>(resolve => { resolveStart = resolve })
@@ -563,7 +565,7 @@ module('Integration | Component | game-render', function(hooks) {
     const available = new Set(['/owned/module.json', ...files.map(name => `/owned/data/${name}`)])
     const configuration = { moduleId: 'inventory-workshop', developmentMap: mapId, authoredGui: false,
       dataPath: '/owned/data', moduleManifestPath: '/owned/module.json', scriptsPath: '/missing/retail-scripts' }
-    Object.assign(globalThis.openArcanumDesktop!, { config: configuration })
+    Object.assign(testDesktop, { config: configuration })
     globalThis.requireNode = fixtureRequire(name => name === 'node:path' ? { join: (...parts: string[]) => parts.join('/') } : {
       existsSync: (file: string) => available.has(file),
       readFileSync: () => JSON.stringify(manifest)
@@ -619,7 +621,7 @@ module('Integration | Component | game-render', function(hooks) {
   })
 
   test('unknown module configuration cannot start the local server or load authored scripts', async function(this: RenderingTestContext, assert) {
-    Object.assign(globalThis.openArcanumDesktop!, { config: { moduleId: 'unknown-module' } })
+    Object.assign(testDesktop, { config: { moduleId: 'unknown-module' } })
     globalThis.requireNode = fixtureRequire(() => assert.step('unexpected runtime access'))
     await render(hbs`<GameRender />`)
     assert.dom('.app-status').includesText('Unknown bundled module: unknown-module.')
@@ -2848,7 +2850,7 @@ module('Integration | Component | game-render', function(hooks) {
     document.querySelector('link[data-arcanum-gui-assets]')?.remove()
     const config = { moduleId: 'perception-workshop' as const, developmentMap: 'Perception workshop', authoredGui: false,
       dataPath: '/perception/data', moduleManifestPath: '/perception/module.json', scriptsPath: '/unrelated/retail' }
-    Object.assign(globalThis.openArcanumDesktop!, { config })
+    Object.assign(testDesktop, { config })
     const available = new Set(['/perception/module.json', ...perceptionManifest.files.map(name => `/perception/data/${name}`)])
     globalThis.requireNode = fixtureRequire(name => name === 'node:path' ? { join: (...parts: string[]) => parts.join('/') } : {
       existsSync: (file: string) => available.has(file), readFileSync: () => JSON.stringify(perceptionManifest) })

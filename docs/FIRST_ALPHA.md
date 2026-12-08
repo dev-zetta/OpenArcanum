@@ -1370,8 +1370,12 @@ separate smoke test for the packaged application. [Development roadmap](FEATURE_
   fresh reload and removal. [AppImage setup](LINUX_ALPHA_PACKAGE.md)
 - [x] Qualify the GitHub-built AppImage through clean-profile import, the full
   Shrouded Hills route and a fresh restart. [Hosted run](https://github.com/dev-zetta/OpenArcanum/actions/runs/47579428845) · [Package verification](LINUX_ALPHA_PACKAGE.md#scope)
-- [ ] Qualify the Linux release candidate on a separate clean machine after
-  the renderer privilege boundary is addressed.
+- [x] Address the Electron renderer privilege boundary (`nodeIntegration: false`,
+  `contextIsolation: true`, `sandbox: true`, narrow `contextBridge` preload,
+  confined main-process `MainAssetHost`/`ClientScriptHost` IPC, and browser-safe
+  `@openarcanum/agate/dist/browser.mjs` without `requireNode`).
+  [Electron shell](../ember-electron/README.md#renderer-isolation)
+- [ ] Qualify the Linux release candidate on a separate clean machine.
 - [ ] Resume Walk tail-latency work after the current feature pass. Walk p95
   was 376.4 ms against 50 ms at `7b75490`. Start with ticks that process several
   drafts and measure the full desktop route and fresh reload with the existing
@@ -1920,11 +1924,22 @@ changes remain the next substantial performance work.
 
 ### Remaining release gates
 
-The current Electron renderer still runs with Node integration enabled and
-context isolation and sandboxing disabled. The CI workflow configures build
-and smoke checks on Ubuntu. The AppImage lifecycle passed on
-the development host. Separate clean-machine qualification and renderer
-privilege review are release work. [Linux alpha package](LINUX_ALPHA_PACKAGE.md) · [Electron host](../ember-electron/main.cts) · [CI workflow](../.github/workflows/build.yml)
+The Electron renderer now runs with `nodeIntegration: false`,
+`contextIsolation: true`, `sandbox: true`, and `webSecurity: true`, using a
+sandboxed `contextBridge` preload and confined main-process IPC services
+(`MainAssetHost`, `ClientScriptHost`, and main-evaluated `DataStatus`) with no
+`requireNode` bridge in the page. On December 8, 2026, the isolated build
+passed full TypeScript checks, 267 `ember-electron` unit tests, 309 focused
+`@openarcanum/agate` Node tests, Electron startup smoke, all 189 runnable
+Electron QUnit UI tests, `smoke:renderer`, and the full Shrouded Hills campaign
+route + fresh Electron and authority restart under the existing 512 MiB
+old-space, 8 MiB semi-space, and 8 GiB data limits (zero renderer errors;
+movement p95 383.7 ms; receipt at
+`local-data/test-results/2026-12-08-renderer-isolation/desktop.json`).
+
+Separate clean-machine qualification of the updated AppImage and the 50 ms
+authority responsiveness target remain public release gates.
+[Linux alpha package](LINUX_ALPHA_PACKAGE.md) · [Electron host](../ember-electron/main.cts) · [CI workflow](../.github/workflows/build.yml)
 
 | Milestone | Exit criteria |
 | --- | --- |

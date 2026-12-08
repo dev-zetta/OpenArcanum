@@ -265,9 +265,18 @@ async function playPhase(phase: 'save' | 'load', launch: {payload: PackagePayloa
     assert.deepEqual(origin.location, preset.spawn)
     const runtime = await page.executeJavaScript(`(async () => ({...await window.openArcanumDesktop.getLocalServerState(),
       versions: window.openArcanumDesktop.versions, dataPath: window.openArcanumDesktop.config.dataPath,
-      renderer: {pid: requireNode('node:process').pid, heapLimitBytes: requireNode('node:v8').getHeapStatistics().heap_size_limit}}))()`) as {
-        state: string; pid: number; versions: {electron: string; node: string}; dataPath: string; renderer: {pid: number; heapLimitBytes: number}}
+      compatibilityMode: window.openArcanumDesktop.compatibilityMode,
+      hasRequireNode: typeof globalThis.requireNode !== 'undefined',
+      hasNodeProcess: typeof globalThis.process !== 'undefined',
+      renderer: {pid: (await window.openArcanumDesktop.getRendererRuntime()).pid,
+        heapLimitBytes: performance.memory?.jsHeapSizeLimit ?? 0}}))()`) as {
+        state: string; pid: number; versions: {electron: string; node: string}; dataPath: string;
+        compatibilityMode: boolean; hasRequireNode: boolean; hasNodeProcess: boolean;
+        renderer: {pid: number; heapLimitBytes: number}}
     assert.ok(app.pid && runtime.state === 'running' && runtime.pid > 0)
+    assert.equal(runtime.compatibilityMode, false, 'Packaged renderer must run with context isolation and sandboxing enabled')
+    assert.equal(runtime.hasRequireNode, false, 'Packaged renderer must not expose requireNode')
+    assert.equal(runtime.hasNodeProcess, false, 'Packaged renderer must not expose Node process')
     assert.equal(await realpath(runtime.dataPath), data)
     const processes = {...await packageProcesses(app.pid, runtime.pid, runtime.renderer, payload), versions: runtime.versions}
     console.info(`Installed ${phase} session loaded Shrouded Hills with the packaged authority`)

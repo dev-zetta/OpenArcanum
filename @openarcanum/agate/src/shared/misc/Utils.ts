@@ -1,14 +1,10 @@
 import Math from '../../client/isometric/Math'
 
-import process from "node:process"
 import fs from "node:fs"
-import Console from "node:console"
 const find = require("find") as { fileSync(pattern: RegExp, directory: string): string[] }
 
-let myConsole = false
-  ? //typeof process !== `undefined`
-    new Console.Console(process.stdout, process.stderr)
-  : console
+const myConsole = console
+const staticScriptRegistries = new Map<string, ReadonlyArray<readonly [string, unknown]>>()
 
 // https://lodash.com/docs/4.17.4
 
@@ -101,12 +97,21 @@ export default class Utils extends LodashBase {
     return Utils.upperFirst(Utils.camelCase(str))
   }
 
+  static registerStaticScripts(namespace: string, entries: ReadonlyArray<readonly [string, unknown]>) {
+    staticScriptRegistries.set(namespace, entries)
+  }
+
   /**
    *
    * @param path
    * @param callback
    */
   static loadScripts(path: string, callback: (name: string, script: unknown) => unknown) {
+    const staticEntries = staticScriptRegistries.get(path)
+    if (staticEntries) {
+      for (const [name, script] of staticEntries) callback(name, script)
+      return
+    }
     path = AGate.getScriptsPath(path)
 
     let regExp = new RegExp('\\.(?:cjs|js)$', 'i')

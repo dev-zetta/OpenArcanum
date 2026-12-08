@@ -127,7 +127,10 @@ export default class Renderer extends PixiRenderer {
 
   async loadShaders() {
     let dataUrl = AGate.getAppPath(`shader`)
-    if (!this.gameEngine.assetLoader.isFileExists(dataUrl)) return []
+    const exists = typeof this.gameEngine.assetLoader.fileExists === 'function'
+      ? await this.gameEngine.assetLoader.fileExists(dataUrl)
+      : this.gameEngine.assetLoader.isFileExists(dataUrl)
+    if (!exists) return []
     let files = await this.gameEngine.assetLoader.findFiles(
       dataUrl,
       `.fragment.glsl`

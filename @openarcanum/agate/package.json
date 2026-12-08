@@ -50,6 +50,14 @@
     "./microprofiler": {
       "types": "./dist-types/shared/profiler/index.d.ts",
       "default": "./dist/microprofiler.cjs"
+    },
+    "./host-services": {
+      "types": "./dist-types/shared/host/index.d.ts",
+      "default": "./dist/host-services.cjs"
+    },
+    "./browser": {
+      "types": "./dist-types/AGateBrowser.d.ts",
+      "default": "./dist/browser.mjs"
     }
   }
 }

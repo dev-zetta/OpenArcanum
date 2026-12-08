@@ -1,5 +1,6 @@
 import type { RenderingTestContext } from '@ember/test-helpers'
 import { guiStore, installRuntime } from '../../helpers/gui-types'
+import { createBrowserAGate } from '../../../app/lib/runtime'
 import type { AGateRuntime } from '../../../app/types/runtime'
 import type GuiWidget from '../../../app/pods/components/gui-widget/component'
 import type GuiGauge from '../../../app/pods/components/gui-gauge/component'
@@ -55,9 +56,7 @@ module('Integration | canonical self resource gauges', function(hooks) {
       },
       listenUI() {}, emitUI() {}
     }
-    const loaded = globalThis.requireNode!('@openarcanum/agate')
-    const Runtime = 'default' in loaded ? loaded.default : loaded
-    installRuntime({Utils: Object.create(new Runtime({}).Utils), engine: {client}})
+    installRuntime({Utils: Object.create(createBrowserAGate({}).Utils), engine: {client}})
     const store = guiStore(context.owner)
     const root = store.createRecord('gui-widget', {id: 'bottomWin', name: 'bottomWin', type: 'group'})
     // The real authored definition inserts each gauge before its point label.

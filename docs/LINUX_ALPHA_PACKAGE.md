@@ -100,5 +100,8 @@ waiting state intact. The launcher's memory caps stayed at 512 MiB old-space,
 `local-data/test-results/2026-12-06-github-appimage-47579428845/`.
 [GitHub build and artifact](https://github.com/dev-zetta/OpenArcanum/actions/runs/47579428845)
 
-Renderer isolation, qualification on a separate clean machine, and the
-authority responsiveness target remain public release gates. [First alpha milestones](FIRST_ALPHA.md#remaining-release-gates)
+The Electron renderer now runs with `nodeIntegration: false`,
+`contextIsolation: true`, and `sandbox: true` behind a narrow `contextBridge`
+preload and confined main-process IPC services. Qualification on a separate
+clean machine and the authority responsiveness target remain public release
+gates. [First alpha milestones](FIRST_ALPHA.md#remaining-release-gates)

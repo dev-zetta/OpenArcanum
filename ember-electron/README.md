@@ -38,30 +38,39 @@ lookups accept unambiguous case-insensitive matches to accommodate Windows asset
 names and Chromium's URL host normalization. Missing assets return HTTP 404.
 Only extensionless UI history routes fall back to `dist/index.html`.
 
-## Engine compatibility
+## Renderer isolation
 
-`preload.cts` supplies `requireNode` using Node's `createRequire` rooted at this
-repository. Existing calls such as `requireNode('@openarcanum/agate')` therefore
-load the workspace package built by the root build. The preload also exposes
-resolved runtime configuration as `window.openArcanumDesktop.config`.
+The Electron renderer runs with `nodeIntegration: false`,
+`contextIsolation: true`, `sandbox: true`, and `webSecurity: true`. The page
+has no `requireNode` bridge, no direct filesystem access, and no Node globals.
+`@openarcanum/agate/dist/browser.mjs` bundles the client engine for Chromium
+with browser shims for `Buffer`, `node:crypto` (SHA-256), `node:path`, and
+`node:util`, and statically bundles the authored GUI definitions.
 
-The renderer intentionally retains Node integration, disables context isolation
-and Chromium's renderer sandbox, and shares its JavaScript environment with the
-engine. The existing engine requires Node modules synchronously, exports class
-constructors, and accesses the DOM; that API cannot be passed intact through
-Electron's `contextBridge`. Replacing it with isolated IPC services requires a
-separate engine refactor. This shell is suitable for trusted local application
-code and converted data, and is not a hardened renderer for untrusted content.
+`preload.cts` runs inside Chromium's preload sandbox (requiring only
+`electron`) and uses `contextBridge.exposeInMainWorld` to expose a frozen,
+narrow `window.openArcanumDesktop` API backed by main-process IPC handlers
+restricted to the main `serve://app/` frame:
 
-Web security remains enabled. External window creation, webviews, navigation
-outside the application URL, and other permission requests are blocked. These
-limits do not remove Node privileges from the renderer. Recording uses the
-current `getDisplayMedia` API: only the main application frame can request video
-of its own application window, following a user gesture. Microphone and system
-audio are not granted. The smoke check does not start recording. Deprecated
-engine modal helpers require an explicitly configured host provider; see
-[legacy adapters](../docs/LEGACY_ADAPTERS.md). Their presence does not enable the
-old modal workflow in the playable game.
+- Local data-readiness checks (`openarcanum:data-status`) evaluated in the main
+  process against its resolved `ProjectConfig`.
+- Read-only local asset and ZIP-archive access (`openarcanum:asset-*`) confined
+  strictly to `config.dataPath` via `MainAssetHost` (blocking traversal,
+  external paths, symlink escapes, and writes).
+- Client presentation script execution (`openarcanum:client-script-*`) hosted
+  in the main process via `ClientScriptHost` against `config.scriptManifestPath`.
+- Local authority lifecycle (`openarcanum:local-server-*`), MicroProfiler
+  remote control/export (`openarcanum:microprofiler-*`), and read-only renderer
+  PID diagnostics (`openarcanum:renderer-runtime`).
+
+External window creation, webviews, navigation outside the application URL, and
+other permission requests remain blocked. Recording uses the current
+`getDisplayMedia` API: only the main application frame can request video of its
+own application window, following a user gesture. Microphone and system audio
+are not granted. The smoke check does not start recording. Deprecated engine
+modal helpers require an explicitly configured host provider; see
+[legacy adapters](../docs/LEGACY_ADAPTERS.md). Their presence does not enable
+the old modal workflow in the playable game.
 
 ## Renderer smoke check
 
@@ -102,9 +111,9 @@ overlay; it does not establish original dialogue, recruitment or campaign parity
 `npm run test:ui` builds the development UI (including `tests/index.html`) and
 launches `node scripts/electron-launch.cts --ui-test`. This mode loads the real
 QUnit suite at `serve://app/tests/index.html` and waits for completion rather than
-the application readiness marker. The test helper registers the actual QUnit
-instance through `window.openArcanumDesktop.attachQUnit(QUnit)` before starting.
-The preload records assertion failures and reports QUnit's final counts.
+the application readiness marker. The test helper hooks QUnit in the page world
+and reports assertion failures and final counts through
+`window.openArcanumDesktop.reportUiTestsDone(...)`.
 
 Use `--ui-test-timeout=60000` to change the timeout and
 `--ui-test-report=local-tmp/logs/openarcanum-ui-tests.json` to save the JSON report. The

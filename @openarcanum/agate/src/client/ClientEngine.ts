@@ -115,6 +115,17 @@ import Player from '../shared/player/Player'
 import StepState from '../shared/StepState';
 import * as PlayerLogic from './logic/player'
 
+type DesktopClientScriptBridge = {
+  initSession(epoch: number): { ok: true; scriptIds: readonly string[]; state: Record<string, Record<string, unknown>> } | { ok: false; code?: string; message: string }
+  dispatch(epoch: number, event: Record<string, unknown>): { ok: true; effects: readonly ScriptPresentation[]; state: Record<string, Record<string, unknown>> } | { ok: false; message: string }
+  dispose(): void
+}
+
+function getDesktopClientScriptBridge(): DesktopClientScriptBridge | null {
+  const desktop = (globalThis as { openArcanumDesktop?: { clientScripts?: DesktopClientScriptBridge } }).openArcanumDesktop
+  return desktop?.clientScripts && typeof desktop.clientScripts.initSession === 'function' ? desktop.clientScripts : null
+}
+
 const defaultPresentation = defineScript({ apiVersion: 1, id: 'openarcanum:presentation', name: 'Private script messages', realm: 'client',
   entryPoints: { 0(context) {
     if (context.event.type === 'message' && typeof context.event.text === 'string') {
@@ -223,9 +234,10 @@ export default class ClientEngine extends ClientNetwork {
   private soundSchemes?:ClientSoundSchemes
   private unlockSound=()=>{void this.soundSchemes?.unlock()}
 
-  private scriptRuntime?: ClientScriptEngine
+  private scriptRuntime?: Pick<ClientScriptEngine, 'run' | 'snapshot' | 'dispose'>
   private scriptLoader?: NodeScriptLoader
   private scriptPrograms: ClientScriptDefinition[] = []
+  private scriptHostMode = false
   private scriptPacket?: AuthorityPresentation
   declare scriptEpoch?: number
   scriptMessage: ScriptMessageState | null = null
@@ -2916,12 +2928,47 @@ export default class ClientEngine extends ClientNetwork {
     this.scriptLoader = undefined
     this.scriptPacket = undefined
     this.scriptPrograms = []
+    this.scriptHostMode = false
     runtime?.dispose()
     loader?.dispose()
   }
 
   initializeClientScripts(): void {
     this.disposeClientScripts()
+    const epoch = this.scriptEpoch
+    const emitPresentation = (effect: ScriptPresentation) => {
+      const packet = this.scriptPacket
+      if (this.stopped || !packet || epoch !== this.scriptEpoch) return
+      if (effect.type !== 'message') throw Error('Client scripts cannot emit authoritative sound requests')
+      this.scriptMessage = {
+        text: effect.text, epoch: packet.epoch, sequence: packet.sequence,
+        ...(effect.targetId ? { targetId: effect.targetId } : {})
+      }
+      this.events.emit('Player:ScriptMessage', this.scriptMessage)
+    }
+    const hostBridge = getDesktopClientScriptBridge()
+    if (hostBridge) {
+      const sessionEpoch = epoch ?? 0
+      const initialized = hostBridge.initSession(sessionEpoch)
+      if (!initialized.ok) {
+        const failure = new Error(initialized.message) as Error & { code?: string }
+        if (initialized.code) failure.code = initialized.code
+        throw failure
+      }
+      let cachedState = initialized.state
+      this.scriptHostMode = true
+      this.scriptRuntime = {
+        snapshot: () => structuredClone(cachedState) as ReturnType<ClientScriptEngine['snapshot']>,
+        dispose: () => { cachedState = {}; hostBridge.dispose() },
+        run: (_scriptId, _entryLine, event) => {
+          const reply = hostBridge.dispatch(sessionEpoch, event ?? {})
+          if (!reply.ok) throw new Error(reply.message)
+          cachedState = reply.state
+          for (const effect of reply.effects) emitPresentation(effect)
+        }
+      }
+      return
+    }
     const programs: ClientScriptDefinition[] = []
     if (typeof this.options.scriptManifestPath === 'string') {
       try {
@@ -2939,15 +2986,7 @@ export default class ClientEngine extends ClientNetwork {
       }
     }
     this.scriptPrograms = programs.length ? programs : [defaultPresentation]
-    const epoch = this.scriptEpoch
-    this.scriptRuntime = new ClientScriptEngine({ scripts: this.scriptPrograms, emitPresentation: (effect: ScriptPresentation) => {
-      const packet = this.scriptPacket
-      if (this.stopped || !packet || epoch !== this.scriptEpoch) return
-      if(effect.type!=='message')throw Error('Client scripts cannot emit authoritative sound requests')
-      this.scriptMessage = { text: effect.text, epoch: packet.epoch, sequence: packet.sequence,
-        ...(effect.targetId ? { targetId: effect.targetId } : {}) }
-      this.events.emit('Player:ScriptMessage', this.scriptMessage)
-    } })
+    this.scriptRuntime = new ClientScriptEngine({ scripts: this.scriptPrograms, emitPresentation })
   }
 
   receiveScriptPresentation(event: AuthorityPresentation): void {
@@ -2985,7 +3024,8 @@ export default class ClientEngine extends ClientNetwork {
     if (!this.scriptRuntime) this.initializeClientScripts()
     this.scriptPacket = event
     try {
-      for (const program of this.scriptPrograms) this.scriptRuntime!.run(program.id, 0, { ...event })
+      if (this.scriptHostMode) this.scriptRuntime!.run('host', 0, { ...event })
+      else for (const program of this.scriptPrograms) this.scriptRuntime!.run(program.id, 0, { ...event })
     } finally { this.scriptPacket = undefined }
   }
 

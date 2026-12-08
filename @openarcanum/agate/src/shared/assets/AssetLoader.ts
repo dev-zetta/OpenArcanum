@@ -24,6 +24,18 @@ export interface ArchiveDirectory extends Map<string, ArchiveEntry | ArchiveDire
 
 import Utils from '../misc/Utils';
 
+interface DesktopAssetBridge {
+  initialize(): Promise<void>
+  readFile(paths: string | readonly string[]): Promise<Uint8Array | null>
+  exists(path: string): Promise<boolean>
+  listEntries(dir: string): Promise<{ readonly files: readonly string[]; readonly dirs: readonly string[] }>
+}
+
+function getDesktopAssetBridge(): DesktopAssetBridge | null {
+  const desktop = (globalThis as { openArcanumDesktop?: { assets?: DesktopAssetBridge } }).openArcanumDesktop
+  return desktop?.assets && typeof desktop.assets.readFile === 'function' ? desktop.assets : null
+}
+
 const constructedAssetLoaders = new WeakSet<object>()
 /** Constructor identity only; this grants no file/content permission. */
 export function assertConstructedAssetLoader(value: unknown): asserts value is AssetLoader {
@@ -223,6 +235,11 @@ export default class AssetLoader {
    * @returns {Promise<void>}
    */
   async initialize() {
+    const bridge = getDesktopAssetBridge()
+    if (bridge) {
+      await bridge.initialize()
+      return
+    }
     if (this.archiveEntries) return
     let path = AGate.getAppPath(`archives/`)
 
@@ -323,6 +340,15 @@ export default class AssetLoader {
    * @returns {boolean}
    */
   isFileExists(src: string): boolean {
+    if (getDesktopAssetBridge()) {
+      throw new Error('Synchronous isFileExists is unavailable in the isolated renderer; use fileExists()')
+    }
+    return fs.existsSync(src)
+  }
+
+  async fileExists(src: string): Promise<boolean> {
+    const bridge = getDesktopAssetBridge()
+    if (bridge) return bridge.exists(src)
     return fs.existsSync(src)
   }
 
@@ -332,6 +358,13 @@ export default class AssetLoader {
    * @param encoding
    */
   async loadFile(src: string | string[], encoding: BufferEncoding | null = null): Promise<string | Buffer | null> {
+    const bridge = getDesktopAssetBridge()
+    if (bridge) {
+      const raw = await bridge.readFile(src)
+      if (!raw) return null
+      const buffer = Buffer.from(raw)
+      return encoding ? buffer.toString(encoding) : buffer
+    }
     // Does the file exists on disk?
     if (Array.isArray(src)) {
       for (let filePath of src) {
@@ -449,9 +482,13 @@ export default class AssetLoader {
    * @param path
    * @returns {Promise<void>}
    */
-  async loadTextFile(path: string): Promise<string> {
+  async loadTextFile(filePath: string): Promise<string> {
+    if (getDesktopAssetBridge()) {
+      const data = await this.loadFile(filePath, 'utf8')
+      return typeof data === 'string' ? data : data ? data.toString('utf8') : ''
+    }
     return new Promise((resolve) => {
-      fs.readFile(path, `utf8`, (err, data) => {
+      fs.readFile(filePath, `utf8`, (err, data) => {
         resolve(data)
       })
     })
@@ -463,9 +500,12 @@ export default class AssetLoader {
    * @param data
    * @returns {Promise<void>}
    */
-  async saveTextFile(path: string, data: string) {
+  async saveTextFile(filePath: string, data: string) {
+    if (getDesktopAssetBridge()) {
+      throw new Error('AssetLoader write operations are disabled in the isolated renderer')
+    }
     return new Promise((resolve) => {
-      fs.writeFile(path, data, `utf8`, () => {
+      fs.writeFile(filePath, data, `utf8`, () => {
         resolve(undefined)
       })
     })
@@ -500,6 +540,9 @@ export default class AssetLoader {
    * @returns {Promise<*>}
    */
   async saveJsonFile(filePath: string, object: Record<string, unknown>) {
+    if (getDesktopAssetBridge()) {
+      throw new Error('AssetLoader write operations are disabled in the isolated renderer')
+    }
     try {
       await fs.promises.mkdir(path.dirname(filePath), { recursive: true })
       await fs.promises.writeFile(filePath, `${JSON.stringify(object, null, 2)}\n`, 'utf8')
@@ -618,6 +661,15 @@ export default class AssetLoader {
   }
 
   private async listAssetPaths(dir: string, directories: boolean, matches: (name: string) => boolean): Promise<string[]> {
+    const bridge = getDesktopAssetBridge()
+    if (bridge) {
+      const listing = await bridge.listEntries(dir)
+      const entries = directories ? listing.dirs : listing.files
+      return entries.filter(entry => {
+        const name = entry.slice(entry.lastIndexOf('/') + 1)
+        return matches(name)
+      })
+    }
     const diskRoot = path.resolve(AGate.getAppPath(dir)), appRoot = path.resolve(AGate.getAppPath(''))
     const relative = path.relative(appRoot, diskRoot)
     const virtual = path.isAbsolute(dir) ? relative.replaceAll(path.sep, '/') : dir.replaceAll('\\', '/').replace(/\/+$/, '')

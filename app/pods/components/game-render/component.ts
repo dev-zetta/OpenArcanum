@@ -10,7 +10,7 @@ import Component, { setComponentTemplate } from '@ember/component'
 import { service } from '@ember/service'
 import { action, computed } from '@ember/object'
 import { scheduleOnce } from '@ember/runloop'
-import { getAGate, getDataStatus, loadGuiStylesheet } from 'open-arcanum/lib/runtime'
+import { getAGate, getDataStatus, getDesktopBridge, loadGuiStylesheet } from 'open-arcanum/lib/runtime'
 import template from './layout.hbs'
 import type Owner from '@ember/owner'
 import type { DataStatus, GameClient, GameEngine, ClientEvents, DoorTarget, ContainerTarget, ItemRow,
@@ -575,7 +575,7 @@ class GameRender extends Component {
       client?.stop()
     }
     window.addEventListener('beforeunload', this.onBeforeUnload)
-    const desktop = window.openArcanumDesktop
+    const desktop = getDesktopBridge()
     const requestId = crypto.randomUUID()
     this.stopLocalServer = () => desktop?.stopLocalServer?.(requestId)
     try {

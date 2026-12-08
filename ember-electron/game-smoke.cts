@@ -126,64 +126,72 @@ async function runGameSmoke(contents, { timeout = 119000, testInput = false } = 
   }
   let movement
   try {
-    movement = await contents.executeJavaScript(`(async () => {
+    const context = await contents.executeJavaScript(`(() => {
       const client = globalThis.AGate._engine.client;
       const session = client.options.authoritySession;
       if (!session?.observerToken || session.protocolVersion !== 24) {
         throw new Error('The local session did not provide observer access.');
       }
-      const socketModule = window.requireNode('socket.io-client');
-      const observer = socketModule.io(session.url, {
-        auth: { version: 24, token: session.observerToken },
-        transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true, timeout: 5000
-      });
-      const snapshots = [];
-      observer.on('authority:snapshot', snapshot => snapshots.push(snapshot));
-      const completedActor = snapshot => snapshot?.actors?.find(actor => actor.id === client.player.id);
-      function observeCompletion(commandId, revision) {
-        const matches = snapshot => snapshot.version === 24 && snapshot.mapId === client.map.id &&
-          snapshot.revision === revision && completedActor(snapshot)?.lastCommand?.id === commandId &&
-          completedActor(snapshot)?.lastCommand?.status === 'completed';
-        const existing = snapshots.find(matches);
-        if (existing) return Promise.resolve(existing);
-        return new Promise((resolve, reject) => {
-          const timer = setTimeout(() => { cleanup(); reject(new Error('Observer missed the completed movement snapshot.')); }, 5000);
-          function cleanup() { clearTimeout(timer); observer.off('authority:snapshot', receive); }
-          function receive(snapshot) { if (matches(snapshot)) { cleanup(); resolve(snapshot); } }
-          observer.on('authority:snapshot', receive);
-        });
+      return { url: session.url, observerToken: session.observerToken, mapId: client.map.id, playerId: client.player.id };
+    })()`)
+    const socketModule = require('socket.io-client')
+    const observer = socketModule.io(context.url, {
+      auth: { version: 24, token: context.observerToken },
+      transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true, timeout: 5000
+    })
+    const snapshots: Array<Record<string, any>> = []
+    observer.on('authority:snapshot', (snapshot: Record<string, any>) => snapshots.push(snapshot))
+    const completedActor = (snapshot: Record<string, any>) => snapshot?.actors?.find((actor: { id: string }) => actor.id === context.playerId)
+    const observeCompletion = (commandId: string, revision: number) => {
+      const matches = (snapshot: Record<string, any>) => snapshot.version === 24 && snapshot.mapId === context.mapId &&
+        snapshot.revision === revision && completedActor(snapshot)?.lastCommand?.id === commandId &&
+        completedActor(snapshot)?.lastCommand?.status === 'completed'
+      const existing = snapshots.find(matches)
+      if (existing) return Promise.resolve(existing)
+      return new Promise<Record<string, any>>((resolve, reject) => {
+        const timer = setTimeout(() => { cleanup(); reject(new Error('Observer missed the completed movement snapshot.')) }, 5000)
+        function cleanup() { clearTimeout(timer); observer.off('authority:snapshot', receive) }
+        function receive(snapshot: Record<string, any>) { if (matches(snapshot)) { cleanup(); resolve(snapshot) } }
+        observer.on('authority:snapshot', receive)
+      })
+    }
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const connected = () => { observer.off('connect_error', failed); resolve() }
+        const failed = (error: unknown) => { observer.off('connect', connected); reject(error) }
+        observer.once('connect', connected)
+        observer.once('connect_error', failed)
+        observer.connect()
+      })
+      const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 24 })
+      if (!joined.ok || joined.version !== 24 || joined.role !== 'observer' ||
+          joined.mapId !== context.mapId || joined.actorId !== context.playerId ||
+          JSON.stringify(completedActor(joined.snapshot)?.location) !== '[92,99]') {
+        throw new Error('The second socket did not join the same authoritative world as an observer.')
       }
-      try {
-        await new Promise((resolve, reject) => {
-          const connected = () => { observer.off('connect_error', failed); resolve(); };
-          const failed = error => { observer.off('connect', connected); reject(error); };
-          observer.once('connect', connected);
-          observer.once('connect_error', failed);
-          observer.connect();
-        });
-        const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 24 });
-        if (!joined.ok || joined.version !== 24 || joined.role !== 'observer' ||
-            joined.mapId !== client.map.id || joined.actorId !== client.player.id ||
-            JSON.stringify(completedActor(joined.snapshot)?.location) !== '[92,99]') {
-          throw new Error('The second socket did not join the same authoritative world as an observer.');
-        }
-        let accepted, after, observed, paused;
+      const step = await contents.executeJavaScript(`(async () => {
+        const client = globalThis.AGate._engine.client;
+        let accepted, after, paused;
         client.scene.stop();
         const framesBefore = client.scene.frameCount;
         try {
           accepted = await client.movePlayerTo([94, 99]);
           after = client.getDevelopmentState();
-          observed = await observeCompletion(accepted.commandId, after.authority.revision);
           paused = { framesBefore, framesAfter: client.scene.frameCount,
             sceneStoppedAtCompletion: client.scene.stopped };
         } finally {
           if (!client.stopped) await client.scene.start();
         }
-        const observedActor = completedActor(observed);
-        const observerResult = { role: joined.role, protocolVersion: joined.version,
-          joinedRevision: joined.snapshot.revision, completedRevision: observed.revision,
-          serverTime: observed.serverTime, actor: observedActor,
-          progressSnapshots: snapshots.filter(snapshot => completedActor(snapshot)?.movement?.commandId === accepted.commandId).length };
+        return { accepted, after, paused };
+      })()`)
+      const observed = await observeCompletion(step.accepted.commandId, step.after.authority.revision)
+      const observedActor = completedActor(observed)
+      const observerResult = { role: joined.role, protocolVersion: joined.version,
+        joinedRevision: joined.snapshot.revision, completedRevision: observed.revision,
+        serverTime: observed.serverTime, actor: observedActor,
+        progressSnapshots: snapshots.filter(snapshot => completedActor(snapshot)?.movement?.commandId === step.accepted.commandId).length }
+      const tail = await contents.executeJavaScript(`(async () => {
+        const client = globalThis.AGate._engine.client;
         const rejected = [];
         for (const target of [[94, 103], [90, 100], [64, 64]]) {
           try {
@@ -193,14 +201,15 @@ async function runGameSmoke(contents, { timeout = 119000, testInput = false } = 
             rejected.push({ target, rejected: true, message: error.message });
           }
         }
-        return { accepted, after, paused, observer: observerResult, rejected, final: client.getDevelopmentState() };
-      } finally {
-        observer.removeAllListeners();
-        observer.disconnect();
-      }
-    })()`)
+        return { rejected, final: client.getDevelopmentState() };
+      })()`)
+      movement = { ...step, observer: observerResult, ...tail }
+    } finally {
+      observer.removeAllListeners()
+      observer.disconnect()
+    }
   } catch (error) {
-    return { ...(await readState(contents)), initial, error: `Movement check failed: ${error.message}` }
+    return { ...(await readState(contents)), initial, error: `Movement check failed: ${error instanceof Error ? error.message : String(error)}` }
   }
   const path = movement.accepted.path
   if (!Array.isArray(path) || JSON.stringify(path[0]) !== JSON.stringify(initial.player.location) ||

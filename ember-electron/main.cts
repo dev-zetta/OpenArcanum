@@ -4,8 +4,9 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { getHeapStatistics } from 'node:v8'
 import { createHash } from 'node:crypto'
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { readProfileRequest } from '@openarcanum/agate/microprofiler'
+import { ClientScriptHost, evaluateDataStatus, MainAssetHost } from '@openarcanum/agate/host-services'
 import { HostMicroProfiler, isProfileExport, saveDesktopProfile } from './microprofiler.cjs'
 import { resolveProtocolFile, type ProtocolFileOptions } from './protocol-files.cjs'
 import { LocalServerHost, validateInitialScriptFlags, validateSourceNpcAgendaPolicies, sourceNativeCombatOptions } from './local-server.cjs'
@@ -215,6 +216,8 @@ const localServer = new LocalServerHost({
 })
 localServer.on('failure', error => recordError('local-server', error))
 const localSessions = new LocalSessionController(localServer)
+const assetHost = new MainAssetHost(config.dataPath)
+const clientScriptHost = new ClientScriptHost({ scriptManifestPath: config.scriptManifestPath, moduleId: config.moduleId })
 const hostMicroProfiler = new HostMicroProfiler()
 let profileExportActive = false
 
@@ -282,6 +285,8 @@ async function finishSmoke(renderer: RendererReport | null = null, reason: strin
       ]).finally(() => clearTimeout(deadline))
     }
     await localSessions.invalidate({ closed: true })
+    clientScriptHost.dispose()
+    assetHost.dispose()
     if (checkpointFixture) fs.rmSync(checkpointFixture, { recursive: true, force: true })
   } catch (error) { recordError('local-server-cleanup', error) }
   if (uiTest && renderer && (!renderer.qunit || renderer.qunit.total === 0)) reason = 'QUnit completed without any assertions'
@@ -299,7 +304,7 @@ async function finishSmoke(renderer: RendererReport | null = null, reason: strin
     reason,
     versions: { electron: process.versions.electron, node: process.versions.node, chrome: process.versions.chrome },
     application: { url: loadUrl, uiRoot, dataPath: config.dataPath, dataDirectoryExists: fs.existsSync(config.dataPath) },
-    compatibility: { nodeIntegration: true, contextIsolation: false, webSecurity: true },
+    compatibility: { nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true },
     graphics: {
       switches: Object.fromEntries(['use-gl', 'use-angle', 'enable-unsafe-swiftshader', 'disable-gpu-vsync', 'disable-frame-rate-limit',
         'disable-backgrounding-occluded-windows', 'disable-renderer-backgrounding', 'disable-background-timer-throttling', 'force-device-scale-factor', 'ozone-platform']
@@ -380,10 +385,9 @@ function createWindow(): void {
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
-      // See README.md: explicit compatibility mode for the existing Node/DOM engine.
-      nodeIntegration: true,
-      contextIsolation: false,
-      sandbox: false,
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
       webSecurity: true,
       webviewTag: false,
       nodeIntegrationInWorker: false,
@@ -413,6 +417,7 @@ function createWindow(): void {
   })
   contents.on('render-process-gone', (event, details) => {
     hostMicroProfiler.stop()
+    clientScriptHost.dispose()
     recordError('renderer-process', details.reason)
     localSessions.invalidate().catch(error => recordError('local-server-cleanup', error))
     if (automated) finishSmoke(null, 'Renderer process exited')
@@ -423,10 +428,12 @@ function createWindow(): void {
   })
   contents.on('did-start-navigation', (event, url, isInPlace, isMainFrame) => {
     if (isMainFrame && !isInPlace) hostMicroProfiler.stop()
+    if (isMainFrame && !isInPlace) clientScriptHost.dispose()
     if (isMainFrame && !isInPlace) localSessions.invalidate().catch(error => recordError('local-server-cleanup', error))
   })
   mainWindow.on('closed', () => {
     hostMicroProfiler.stop()
+    clientScriptHost.dispose()
     mainWindow = null
     localSessions.invalidate().catch(error => recordError('local-server-cleanup', error))
   })
@@ -444,11 +451,57 @@ function isMainApplication(contents: WebContents | null, url: string | undefined
     typeof url === 'string' && url.startsWith(appUrl))
 }
 
-function authorizeLocalServer(event: IpcMainInvokeEvent): void {
+function authorizeLocalServer(event: IpcMainInvokeEvent | IpcMainEvent): void {
   if (!isMainApplication(event.sender, event.senderFrame?.url) || event.senderFrame !== event.sender.mainFrame) {
     throw new Error('Only the main application can control its local server')
   }
 }
+
+ipcMain.on('openarcanum:desktop-bootstrap', event => {
+  try {
+    authorizeLocalServer(event)
+    event.returnValue = { config, uiTest, smoke: smoke || gameSmoke }
+  } catch {
+    event.returnValue = null
+  }
+})
+ipcMain.on('openarcanum:data-status', event => {
+  authorizeLocalServer(event)
+  event.returnValue = evaluateDataStatus(config, fs, path)
+})
+ipcMain.handle('openarcanum:renderer-runtime', event => {
+  authorizeLocalServer(event)
+  return { pid: mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed() ? mainWindow.webContents.getOSProcessId() : null }
+})
+ipcMain.handle('openarcanum:asset-initialize', event => {
+  authorizeLocalServer(event)
+  return assetHost.initialize()
+})
+ipcMain.handle('openarcanum:asset-read', (event, paths: unknown) => {
+  authorizeLocalServer(event)
+  return assetHost.readFile(paths)
+})
+ipcMain.handle('openarcanum:asset-exists', (event, target: unknown) => {
+  authorizeLocalServer(event)
+  return assetHost.exists(target)
+})
+ipcMain.handle('openarcanum:asset-list-entries', (event, dir: unknown) => {
+  authorizeLocalServer(event)
+  return assetHost.listEntries(dir)
+})
+ipcMain.on('openarcanum:client-script-init', (event, epoch: unknown) => {
+  authorizeLocalServer(event)
+  event.returnValue = clientScriptHost.initSession(epoch)
+})
+ipcMain.on('openarcanum:client-script-run', (event, epoch: unknown, payload: unknown) => {
+  authorizeLocalServer(event)
+  event.returnValue = clientScriptHost.dispatch(epoch, payload)
+})
+ipcMain.on('openarcanum:client-script-dispose', event => {
+  authorizeLocalServer(event)
+  clientScriptHost.dispose()
+  event.returnValue = true
+})
 ipcMain.handle('openarcanum:local-server-start', async (event, requestId: unknown) => {
   authorizeLocalServer(event)
   // A cancelled navigation/start is an expected result. Return it explicitly
@@ -580,7 +633,16 @@ ipcMain.on('openarcanum:renderer-ready', (event, renderer: RendererReport) => {
     return
   }
   // Give errors from initial rendering a short opportunity to surface.
-  smokeSettleTimer = setTimeout(() => finishSmoke(renderer), 400)
+  const readyWindow = mainWindow
+  smokeSettleTimer = setTimeout(async () => {
+    let hasAGate = Boolean(renderer?.hasAGate)
+    try {
+      if (readyWindow && !readyWindow.isDestroyed() && !readyWindow.webContents.isDestroyed()) {
+        hasAGate = Boolean(await readyWindow.webContents.executeJavaScript('Boolean(globalThis.AGate)'))
+      }
+    } catch { /* retain reported flag */ }
+    finishSmoke({ ...renderer, hasAGate })
+  }, 400)
 })
 ipcMain.on('openarcanum:ui-tests-done', (event, renderer: RendererReport) => {
   if (!uiTest || smokeFinished || !mainWindow || event.sender !== mainWindow.webContents) return
@@ -629,6 +691,8 @@ app.on('before-quit', event => {
   if (quitting) return
   quitting = true
   localSessions.invalidate({ closed: true }).then(() => {
+    clientScriptHost.dispose()
+    assetHost.dispose()
     quitReady = true
     app.quit()
   }, error => {

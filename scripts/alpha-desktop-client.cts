@@ -219,6 +219,14 @@ app.once('browser-window-created', (_event, window) => {
       window.focus()
       await click(contents, menu.click)
       const origin = await waitFor(contents, value => value.ready && value.map === town && value.frame > 2, 90_000)
+      const isolation = await contents.executeJavaScript(`({
+        compatibilityMode: window.openArcanumDesktop?.compatibilityMode,
+        hasRequireNode: typeof globalThis.requireNode !== 'undefined',
+        hasNodeProcess: typeof globalThis.process !== 'undefined',
+      })`) as {compatibilityMode: unknown; hasRequireNode: boolean; hasNodeProcess: boolean}
+      assert.equal(isolation.compatibilityMode, false, 'Renderer must run with context isolation and sandboxing enabled')
+      assert.equal(isolation.hasRequireNode, false, 'Renderer must not expose requireNode')
+      assert.equal(isolation.hasNodeProcess, false, 'Renderer must not expose Node process')
       const manifest = readFileSync(path.join(process.env.OPENARCANUM_DATA_PATH!, 'alpha-world-manifest.json'))
       if (meleeMode === '1') assert.deepEqual(origin.location, JSON.parse(manifest.toString()).melee.spawn)
       const measuredFight = meleeMode === '1' && restartPhase !== 'load'
@@ -359,6 +367,7 @@ app.once('browser-window-created', (_event, window) => {
         }
         if (restartPhase) {
           assert.ok(authority?.pid)
+          await waitFor(contents, row => row.commandReady, 45_000)
           const returnedVitals = nativeRestart ? await contents.executeJavaScript(`(async () => {
             const combat = await globalThis.AGate._engine.client.refreshCombat();
             return combat?.targets?.find(row=>row.id===${JSON.stringify(opponent)})?.vitals;
@@ -368,6 +377,7 @@ app.once('browser-window-created', (_event, window) => {
           let returnedParty
           if (sogg) {
             await clickButton(contents, 'refresh-character')
+            await waitFor(contents, row => row.commandReady && row.party?.characterStatus === 'ready', 45_000)
             // The HUD only mounts companion controls while someone follows.
             // Read the same owner view directly to inspect the waiting case.
             await contents.executeJavaScript('globalThis.AGate._engine.client.refreshCompanions().then(() => true)')
@@ -397,6 +407,7 @@ app.once('browser-window-created', (_event, window) => {
       app.quit()
     })().catch(error => {
       console.error(error)
+      if (errors.length) console.error('Renderer console errors:', errors)
       app.exit(1)
     })
   })

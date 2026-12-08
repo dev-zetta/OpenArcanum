@@ -1,5 +1,6 @@
 import type { RenderingTestContext } from '@ember/test-helpers'
 import { guiStore, installRuntime } from '../../helpers/gui-types'
+import { createBrowserAGate } from '../../../app/lib/runtime'
 import type { AGateRuntime } from '../../../app/types/runtime'
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
@@ -14,10 +15,8 @@ module('Integration | authored GUI controls', function(hooks) {
   hooks.beforeEach(function() {
     previousRuntime = globalThis.AGate
     events = []
-    const module = globalThis.requireNode!('@openarcanum/agate')
-    const Runtime = 'default' in module ? module.default : module
     installRuntime({
-      Utils: Object.create(new Runtime({}).Utils),
+      Utils: Object.create(createBrowserAGate({}).Utils),
       engine: { client: {
         guiManager: { addWidget() {} },
         listenUI() {},
