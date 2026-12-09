@@ -1365,6 +1365,7 @@ export class AuthorityServer {
         throw new Error(`Pre-authorized player token for ${playerId} must be distinct from owner and observer tokens`)
       }
     }
+    this.sessions = new MultiplayerSessionRegistry(this.hostPolicy.maxPlayers, this.mapId, [0, 0])
     this.scriptEpoch = 1
     this.scriptSequence = 0
     this.scriptTickAt = performance.now()
@@ -7073,8 +7074,8 @@ export class AuthorityServer {
 
       let guestSession: { player: PlayerSessionRecord; resumed: boolean } | undefined
       if (socket.data.role === 'owner') {
-        this.sessions.syncOwnerPose(this.mapId, [this.player.base.location.x, this.player.base.location.y], this.lastCommandId)
-        this.sessions.bindOwner(socket.id, request.displayName ?? socket.data.displayName)
+        this.sessions?.syncOwnerPose(this.mapId, [this.player.base.location.x, this.player.base.location.y], this.lastCommandId)
+        this.sessions?.bindOwner(socket.id, request.displayName ?? socket.data.displayName)
       } else if (socket.data.role === 'player') {
         const admitted = this.sessions.admitOrResumeGuest({
           socketId: socket.id,
