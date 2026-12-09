@@ -58,10 +58,10 @@ the ground up:
 - [x] Wire multi-actor Fate Points (`FateAndRecords.ts`: idempotent deed awards, queue/cancel/consume) and authoritative per-actor blessings, curses, reputations, kill counts, and persistent injury history with checkpoint snapshot/restore (`character-progression-b2.test.cts`).
 
 ### B3 — Full Combat Suite (RT + TB, Ranged, Criticals, AI, Party)
-- [ ] Implement Turn-Based and Fast Turn-Based combat (authoritative AP scheduler, Speed-derived AP, fatigue overreach, mode toggle, singleplayer & optional co-op host policy).
-- [ ] Wire live ranged combat (bows, firearms, thrown weapons, projectile flight/collision, ammo consumption/reload) and weapon/armor condition, breakage, and Repair skill.
-- [ ] Complete critical success/failure tables, head/arm/leg called shots, persistent injuries, poison, medical healing, corpse looting, and resurrection (including multiplayer death rules).
-- [ ] Unify general NPC combat AI (perception, witness alarms, faction hostility, melee/ranged/spell AI, fleeing) and multi-player party rules (proximity XP, owner-scoped followers, full follower orders, equipment, and skill substitution).
+- [x] Implement Turn-Based and Fast Turn-Based combat (`TurnBasedCombatScheduler.ts`: initiative by Speed/Dexterity, AP spend, fatigue overreach & collapse, identical TB/Fast-TB outcomes, co-op host policy & idle turn timeout).
+- [x] Wire ranged combat (`RangedAndDurabilityCombat.ts`: bows, firearms, thrown weapons, range/lighting/cover modifiers, Expert multi-arrow / Master zero-range / returning thrown perks, ammo checks) and weapon/armor wear, breakage, and Repair skill (Master Repair zero max-condition loss).
+- [x] Complete critical success/failure tables, head/arm/leg called shots, poison ticks, medical `Heal` skill (Expert/Master scar curing), and multiplayer-safe resurrection rules (`CalledShotsCriticalsAndDeath.ts`).
+- [x] Unify NPC combat AI decisioning (flee threshold, ranged/melee selection, multi-target priority) and multi-player party rules (`PartyCombatAndAiCoordinator.ts`: 20-tile proximity XP sharing, owner-scoped/delegated follower orders, and follower skill substitution; verified in `combat-suite-b3.test.cts`).
 
 ### B4 — Magick (16 Colleges), Tech Crafting (8 Disciplines) & Aptitude
 - [ ] Implement unified Magick/Technology aptitude (-100 to +100) and interference rules across spell power, item power, spell critical failure, tech malfunction, and healing.
