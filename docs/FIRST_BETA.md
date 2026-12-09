@@ -1,0 +1,84 @@
+# First beta scope and release milestones (`v1.0.0-beta.1`)
+
+Status on 2026-12-09. The first alpha (`v1.0.0-alpha.1`, commit `b64b496`) is
+released for Linux x86_64 with verified Electron renderer isolation, 50 ms Walk
+authority tick p95, and clean Ubuntu 24.04.5 LTS qualification of the Shrouded
+Hills route. [First alpha milestones](FIRST_ALPHA.md) · [Feature roadmap](FEATURE_ROADMAP.md) · [Game pitch](GAME_PITCH.md)
+
+## Architectural commitment: multiplayer-first
+
+OpenArcanum is a **server-authoritative, multiplayer-first engine** with local
+singleplayer running the exact same headless `AuthorityServer` on loopback over
+the versioned network protocol. Every Beta system is engineered multi-actor from
+the ground up:
+
+- **No single-actor `'0'` assumptions:** each connected player has an
+  authenticated session, distinct controlled actor ID, private inventory,
+  character sheet, journal, spellbook, townmap discovery, dialogue/trade
+  session, and command deduplication window.
+- **One simulation across all hosting modes:** singleplayer local loopback,
+  Electron listen host, and display-free headless dedicated server
+  (`openarcanum-server`) share the same rules, protocol, and multi-slot
+  versioned checkpoint store.
+- **Preserved budgets & trust boundaries:** maintain `<= 50 ms` authority tick
+  p95, bounded process memory caps, and strict Electron renderer isolation
+  (`nodeIntegration: false`, `contextIsolation: true`, `sandbox: true`).
+
+## Phase overview (B0 – B7)
+
+| Phase | Milestone | Primary deliverable & exit gate |
+| --- | --- | --- |
+| **B0** | Multi-Player Authority Core & Dedicated/Listen Hosting | Multi-actor player registry, direct/LAN admission, protocol & manifest-hash handshake, per-client `AuthorityInterestRegions`, multi-map concurrency, chat, disconnect/reconnect, display-free dedicated server CLI/config, and multi-slot named/quick/auto checkpoints. Two controlled clients + observer pass movement, racing transfers, chat, reconnect, and named-slot save/reload. |
+| **B1** | Donor-Free Full Retail Importer & Module Manifests | Self-contained Arcanum 1.0.7.4 importer converting all maps/sectors, ART, audio, 2,399 SCRs, 709 DLGs, MES, spells, schematics, and world/town maps with zero `--melee-content`/`--dagger-content` donor folders; unified Source-Native ruleset; versioned `module.json` manifest loading & handshake. |
+| **B2** | Character Creation, Skills, Training & Progression | Live character creation (8 races, 12 gender combos, portraits, presets, all backgrounds, starting shop) for both singleplayer and multiplayer join; all 16 skills; Apprentice/Expert/Master training; player & follower auto-level schemes; Fate Points; blessings/curses/reputations/kill & injury history. |
+| **B3** | Full Combat Suite (RT + TB, Ranged, Criticals, AI, Party) | Turn-Based & Fast Turn-Based combat (AP scheduler, fatigue overreach, mode toggle); ranged combat (bows, firearms, thrown, projectiles, ammo); weapon/armor condition, breakage & Repair; critical tables, called shots, injuries & resurrection; unified NPC combat AI; multi-player proximity XP & full follower orders/equipment/skill substitution. |
+| **B4** | Magick (16 Colleges), Tech Crafting (8 Disciplines) & Aptitude | Unified Magick/Tech aptitude & interference rules; explicit 80-spell behavior matrix across all 16 colleges (targeting, fatigue, maintained slots, summons, scrolls, item mana, Identification, co-op Charm/Dominate guards); all 8 tech disciplines (56 degrees) + found schematics + atomic component crafting. |
+| **B5** | Economy, Stealth/Thieving/Traps, World Time & Overland Map | Live town merchants (stock refresh, Haggle/Reaction pricing, Repair/Identify/Heal services) & Gambling; Lockpicking/jammed locks/keyrings, Prowling/Backstab, Pickpocketing/planting, Spot/Disarm/Trigger traps (zero unaware client leaks); calendar, Rest/Wait/inn beds & day/night NPC agendas (ready-checked in co-op); overland World Map & townmap notes/waypoints. |
+| **B6** | Campaign Scripting, Co-op Quests & Full Desktop UX / Audio | Broadened `ScriptEngine` & DLG corpus coverage with automated gap diagnostics; multi-player dialogue/quest rules (active speaker + party observers, shared world outcomes, optional branch vote, once-only rewards); continuous Crash Site → Shrouded Hills → Overland → Dernholm/Black Root/Tarant campaign verification; player-ready full desktop HUD/menus & complete music/SFX/voice audio. |
+| **B7** | Cross-Platform Packaging, Performance Gates & Beta Release | `<= 50 ms` authority tick p95 across singleplayer and 4-player co-op multi-map runs; clean-environment qualification on Linux AppImage, Windows x64, macOS, and headless dedicated server; published `v1.0.0-beta.1` GitHub prerelease with checksums and coverage matrix. |
+
+## Beta TODO
+
+### B0 — Multi-Player Authority Core & Dedicated/Listen Hosting
+- [ ] Add multi-slot named/quick/auto checkpoint storage (`MultiSlotCheckpointStore`) with atomic writes, strict slot-name validation, and backward-compatible default slot support.
+- [ ] Add dedicated server configuration, bind-host/port, password/admission policy, and graceful shutdown save options to the headless authority server entrypoint (`entry.ts` / `openarcanum-server`).
+- [ ] Refactor `AuthorityServer` session management from singleton `ownerToken`/`this.player` into an authenticated multi-player session & controlled-actor registry (`players` map + read-only observers), supporting direct/LAN join, manifest-hash handshake, disconnect/reconnect, kick/ban, and per-player private state partitioning.
+- [ ] Add server-relayed party/global chat commands and snapshots (`chat` wire events + client session support).
+- [ ] Wire `AuthorityInterestRegions` and multi-map concurrency so multiple players across different maps receive bounded per-client snapshots and resolve racing interactions (pickup, containers, doors, dialogue) atomically.
+- [ ] Pass headless 2-client + 1-observer multiplayer integration tests (concurrent multi-map movement, racing transfers, chat, disconnect/reconnect, multi-slot save/load, dedicated server lifecycle) while preserving all existing singleplayer tests.
+
+### B1 — Donor-Free Full Retail Importer & Versioned Module Manifests
+- [ ] Build a donor-free Arcanum 1.0.7.4 full retail importer supporting all maps, sectors, prototypes, ART, audio, SCRs, DLGs, MES tables, spells, schematics, townmaps, and world map without `--melee-content`/`--dagger-content` workarounds.
+- [ ] Implement versioned `module.json` manifest loading, dependency/conflict checks, load ordering, and client-server manifest-hash negotiation (keeping imported retail assets isolated from redistributable modules/mods).
+- [ ] Unify fragmented Alpha opt-in runtime profiles into one production Source-Native ruleset driven by module manifests.
+
+### B2 — Character Creation, Skills, Training & Progression
+- [ ] Integrate full character creation (8 races, 12 gender combos, portraits, presets, all original backgrounds, and starting shop) into singleplayer new-game and multiplayer server join flows.
+- [ ] Complete all 16 skills, full derived stat formulas, Apprentice/Expert/Master training (trainers, gold, mastery requirements, perks), and auto-level schemes for players and followers.
+- [ ] Wire Fate Points (earning, queueing, cancelling, spending) and authoritative blessings, curses, reputations, kill counts, and injury history.
+
+### B3 — Full Combat Suite (RT + TB, Ranged, Criticals, AI, Party)
+- [ ] Implement Turn-Based and Fast Turn-Based combat (authoritative AP scheduler, Speed-derived AP, fatigue overreach, mode toggle, singleplayer & optional co-op host policy).
+- [ ] Wire live ranged combat (bows, firearms, thrown weapons, projectile flight/collision, ammo consumption/reload) and weapon/armor condition, breakage, and Repair skill.
+- [ ] Complete critical success/failure tables, head/arm/leg called shots, persistent injuries, poison, medical healing, corpse looting, and resurrection (including multiplayer death rules).
+- [ ] Unify general NPC combat AI (perception, witness alarms, faction hostility, melee/ranged/spell AI, fleeing) and multi-player party rules (proximity XP, owner-scoped followers, full follower orders, equipment, and skill substitution).
+
+### B4 — Magick (16 Colleges), Tech Crafting (8 Disciplines) & Aptitude
+- [ ] Implement unified Magick/Technology aptitude (-100 to +100) and interference rules across spell power, item power, spell critical failure, tech malfunction, and healing.
+- [ ] Build and verify the explicit 80-spell behavior matrix across all 16 colleges (targeting, fatigue, maintained slots, summons, scrolls, item mana, Identification, co-op Charm/Dominate guards).
+- [ ] Wire all 8 technological disciplines (56 learned degrees), found schematics, and atomic multi-player-safe component crafting.
+
+### B5 — Economy, Stealth/Thieving/Traps, World Time & Overland Map
+- [ ] Wire live town merchants (stock generation/refresh, Haggle/Reaction pricing, Repair/Identify/Healing services) and Gambling.
+- [ ] Complete Lockpicking (jammed locks, keyrings, spell unlock), Prowling & Backstab (lighting/armor/Perception/follower exposure), Pickpocketing/planting, and Spot/Disarm/Trigger traps without leaking hidden traps to unaware clients.
+- [ ] Complete world calendar, hourly indoor/outdoor lighting, NPC day/night agendas, Rest/Wait/inn beds (all-affected-players ready check in co-op), and full Overland World Map + townmap notes/waypoints.
+
+### B6 — Campaign Scripting Coverage, Co-op Quests & Full Desktop UX / Audio
+- [ ] Expand `ScriptEngine` opcode and DLG expression coverage across the 2,399 SCR / 709 DLG corpus with automated gap diagnostics, multi-player dialogue/quest semantics (speaker ownership, observers, shared world outcomes, optional branch vote), and campaign ending triggers.
+- [ ] Verify continuous Crash Site → Shrouded Hills → Overland → Dernholm/Black Root/Tarant playthroughs in both singleplayer and 2-player co-op.
+- [ ] Deliver full player-ready desktop UI (main menu, multiplayer lobby/browser/chat, grid inventory + drag/drop + paperdoll, character/spellbook/schematics/journal/world-map panels, multi-slot save manager, options/keybindings) and complete music, positional SFX, and voiced dialogue playback.
+
+### B7 — Cross-Platform Packaging, Performance Gates & Beta Release
+- [ ] Verify `<= 50 ms` authority tick p95 across singleplayer and 4-player co-op multi-map workloads under bounded process memory caps, plus hardware-GPU frame-time benchmarks.
+- [ ] Build and qualify clean-environment packages for Linux AppImage, Windows x64, macOS, and headless dedicated server (`openarcanum-server`).
+- [ ] Publish `v1.0.0-beta.1` GitHub prerelease with packages, checksums, feature/spell/script coverage matrix, hosting guide, and known limitations.
