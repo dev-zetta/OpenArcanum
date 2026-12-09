@@ -50,39 +50,56 @@ const word = (value: unknown): number => {
   if (!Number.isInteger(value) || (value as number) < -0x80000000 || (value as number) > 0x7fffffff) fail('signed32 word required')
   return (value as number) | 0
 }
-function data(value: unknown, keys: readonly string[], optional: readonly string[] = []): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || types.isProxy(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value))) fail('ordinary own-data record required')
+function data(value: unknown, keys: readonly string[], optional?: readonly string[]): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || types.isProxy(value)) fail('ordinary own-data record required')
+  const proto = Object.getPrototypeOf(value)
+  if (proto !== Object.prototype && proto !== null) fail('ordinary own-data record required')
   const names = Reflect.ownKeys(value)
-  if (names.some(key => typeof key !== 'string' || ![...keys, ...optional].includes(key)) || keys.some(key => !Object.hasOwn(value, key))) fail('unexpected or missing record field')
+  const nameCount = names.length
+  if (nameCount < keys.length || nameCount > keys.length + (optional ? optional.length : 0)) fail('unexpected or missing record field')
   const result: Record<string, unknown> = Object.create(null)
-  for (const key of names as string[]) {
+  let requiredSeen = 0
+  for (let i = 0; i < nameCount; i++) {
+    const key = names[i]
+    if (typeof key !== 'string') fail('unexpected or missing record field')
+    const isRequired = keys.includes(key)
+    if (!isRequired && (!optional || !optional.includes(key))) fail('unexpected or missing record field')
+    if (isRequired) requiredSeen++
     const descriptor = Object.getOwnPropertyDescriptor(value, key)
     if (!descriptor || !Object.hasOwn(descriptor, 'value')) fail('accessor fields are unsupported')
     result[key] = descriptor.value
   }
+  if (requiredSeen !== keys.length) fail('unexpected or missing record field')
   return result
 }
 function list(value: unknown, maximum: number): readonly unknown[] {
   if (types.isProxy(value) || !Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype) fail('ordinary dense array required')
   const length = Object.getOwnPropertyDescriptor(value, 'length')?.value
   if (!Number.isInteger(length) || length < 0 || length > maximum || Reflect.ownKeys(value).length !== length + 1) fail('array limit, hole or extra field')
-  const result: unknown[] = []
+  const result = new Array<unknown>(length)
   for (let index = 0; index < length; index++) {
     const descriptor = Object.getOwnPropertyDescriptor(value, String(index))
     if (!descriptor || !Object.hasOwn(descriptor, 'value')) fail('array index must be own data')
-    result.push(descriptor.value)
+    result[index] = descriptor.value
   }
   return result
 }
+const EFFECT_KEYS = ['cause', 'changes'] as const
+const CHANGE_KEYS = ['id', 'operator', 'value'] as const
 function effects(value: unknown): readonly OriginalResourceEffect[] {
-  return list(value, 400).map(input => {
-    const row = data(input, ['cause', 'changes']), cause = word(row.cause)
-    const changes = list(row.changes, 7).map(input => {
-      const change = data(input, ['id', 'operator', 'value'])
-      return {id: word(change.id), operator: word(change.operator), value: word(change.value)}
-    })
-    return {cause, changes}
-  })
+  const rawEffects = list(value, 400)
+  const out = new Array<OriginalResourceEffect>(rawEffects.length)
+  for (let i = 0; i < rawEffects.length; i++) {
+    const row = data(rawEffects[i], EFFECT_KEYS), cause = word(row.cause)
+    const rawChanges = list(row.changes, 7)
+    const changes = new Array<OriginalResourceEffectChange>(rawChanges.length)
+    for (let j = 0; j < rawChanges.length; j++) {
+      const change = data(rawChanges[j], CHANGE_KEYS)
+      changes[j] = {id: word(change.id), operator: word(change.operator), value: word(change.value)}
+    }
+    out[i] = {cause, changes}
+  }
+  return out
 }
 const add = (a: number, b: number): number => (a + b) | 0
 const multiply = (a: number, b: number): number => Math.imul(a, b)
@@ -92,9 +109,12 @@ function divide(value: number, divisor: number): number {
 }
 function fold(value: number, id: number, rows: readonly OriginalResourceEffect[], ignoreInnate: boolean): number {
   let adds = 0, multiplies = 1, divides = 1, lower = -1, upper = -1, percents = 0
-  for (const effect of rows) {
-    if (ignoreInnate && [0, 1, 2, 9].includes(effect.cause)) continue
-    for (const change of effect.changes) {
+  for (let i = 0; i < rows.length; i++) {
+    const effect = rows[i]!, cause = effect.cause
+    if (ignoreInnate && (cause === 0 || cause === 1 || cause === 2 || cause === 9)) continue
+    const changes = effect.changes
+    for (let j = 0; j < changes.length; j++) {
+      const change = changes[j]!
       if (change.id !== id) continue
       switch (change.operator) {
         case 0: adds = add(adds, change.value); break
@@ -116,12 +136,22 @@ function fold(value: number, id: number, rows: readonly OriginalResourceEffect[]
   if (upper !== -1 && upper < value) value = upper
   return value
 }
+const EMPTY_KEYS: readonly string[] = []
+const IGNORE_INNATE_KEYS = ['ignoreInnate'] as const
+const STAT_CONTEXT_KEYS = ['background', 'poisonLevel'] as const
+const HP_KEYS = ['points', 'adjustment', 'level', 'strength', 'willpower', 'specialEffects'] as const
+const FATIGUE_KEYS = ['points', 'adjustment', 'level', 'constitution', 'willpower', 'specialEffects'] as const
 /** 004EA6C0: preserve repeated effects and the -1 bound sentinel. Unknown
  * operator words are no-ops; malformed input and unsafe native faults reject. */
-export function foldOriginalResourceEffects(value: number, id: number, input: readonly OriginalResourceEffect[], options: OriginalResourceEffectOptions = {}): number {
-  const capturedValue = word(value), capturedId = word(id), rows = effects(input), settings = data(options, [], ['ignoreInnate'])
-  if (settings.ignoreInnate !== undefined && typeof settings.ignoreInnate !== 'boolean') fail('explicit boolean innate policy required')
-  return fold(capturedValue, capturedId, rows, settings.ignoreInnate === true)
+export function foldOriginalResourceEffects(value: number, id: number, input: readonly OriginalResourceEffect[], options?: OriginalResourceEffectOptions): number {
+  const capturedValue = word(value), capturedId = word(id), rows = effects(input)
+  let ignoreInnate = false
+  if (options !== undefined) {
+    const settings = data(options, EMPTY_KEYS, IGNORE_INNATE_KEYS)
+    if (settings.ignoreInnate !== undefined && typeof settings.ignoreInnate !== 'boolean') fail('explicit boolean innate policy required')
+    ignoreInnate = settings.ignoreInnate === true
+  }
+  return fold(capturedValue, capturedId, rows, ignoreInnate)
 }
 /** Stat8:4B0740 derives500*effective ST;4B0490 folds effects, then clamps
  * against the original5B5194/5B5204 tables (300..10000). No stat authority. */
@@ -138,9 +168,9 @@ export function originalCarryCapacity(strength:number,input:readonly OriginalRes
  * it does not claim a complete effective-stat getter. */
 export function effectiveOriginalResourceStat(raw: number, statId: OriginalResourceStatId, race: number, input: readonly OriginalResourceEffect[], context: OriginalResourceStatContext): number {
   const value = word(raw), id = word(statId), raceId = word(race), rows = effects(input)
-  const ordinary = data(context, ['background', 'poisonLevel'])
+  const ordinary = data(context, STAT_CONTEXT_KEYS)
   if (ordinary.background !== 0 || ordinary.poisonLevel !== 0) fail('nonzero background or poison requires its native stat delegates')
-  if (![0, 2, 6, 17].includes(id)) fail('stat is outside the resource maximum closure')
+  if (id !== 0 && id !== 2 && id !== 6 && id !== 17) fail('stat is outside the resource maximum closure')
   let maximum = id === 17 ? 51 : 20
   if (id === 0 || id === 2) {
     if (raceId === 1 || raceId === 6) maximum = 21
@@ -157,7 +187,7 @@ export function effectiveOriginalResourceStat(raw: number, statId: OriginalResou
 /** Critter branch only: effective WP + 4 + 2*(effective LV+ST), then
  * 4*HP_PTS + HP_ADJ and the special maxhps fold. No positivity clamp. */
 export function originalMaximumHitPoints(input: OriginalHitPointMaximum): number {
-  const row = data(input, ['points', 'adjustment', 'level', 'strength', 'willpower', 'specialEffects'])
+  const row = data(input, HP_KEYS)
   const points = word(row.points), adjustment = word(row.adjustment), level = word(row.level), strength = word(row.strength), willpower = word(row.willpower), rows = effects(row.specialEffects)
   const derived = add(add(willpower, 4), multiply(add(level, strength), 2))
   return fold(add(add(multiply(points, 4), adjustment), derived), 0, rows, false)
@@ -165,7 +195,7 @@ export function originalMaximumHitPoints(input: OriginalHitPointMaximum): number
 /** Critter branch only: 4*FT_PTS + FT_ADJ + 4 + 2*(effective LV+CN)
  * + effective WP, then the special maxfatigue fold. No positivity clamp. */
 export function originalMaximumFatigue(input: OriginalFatigueMaximum): number {
-  const row = data(input, ['points', 'adjustment', 'level', 'constitution', 'willpower', 'specialEffects'])
+  const row = data(input, FATIGUE_KEYS)
   const points = word(row.points), adjustment = word(row.adjustment), level = word(row.level), constitution = word(row.constitution), willpower = word(row.willpower), rows = effects(row.specialEffects)
   const base = add(add(add(multiply(points, 4), adjustment), 4), multiply(add(level, constitution), 2))
   return fold(add(base, willpower), 1, rows, false)

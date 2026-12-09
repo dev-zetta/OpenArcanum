@@ -128,10 +128,19 @@ function camelCaseCurrent(): boolean {
   }
   return inheritedData(Utils, 'camelCase') === camelCase
 }
+const canonicalNameRows: readonly NameRow[] = Object.freeze([...canonical.entries()].map(([token, name]) => ({
+  token,
+  name,
+  className: (data(token, 'name')?.value as string | undefined) ?? token.name,
+})))
+export function assertAllCanonicalComponentNamesCurrent(): void {
+  namesCurrent(canonicalNameRows)
+}
 function namesCurrent(names: readonly NameRow[]): void {
   check(Object.getOwnPropertyDescriptor(Entity, 'componentToName')?.value === componentName &&
     camelCaseCurrent(), 'component-name selector changed')
-  for (const { token, name: expectedName, className: expectedClassName } of names) {
+  for (let i = 0; i < names.length; i++) {
+    const { token, name: expectedName, className: expectedClassName } = names[i]!
     const name = Object.getOwnPropertyDescriptor(token, 'componentName'), className = Object.getOwnPropertyDescriptor(token, 'name')
     check(name && Object.hasOwn(name, 'value') && name.value === expectedName &&
       className && Object.hasOwn(className, 'value') && className.value === expectedClassName, 'component token name changed')
@@ -301,17 +310,33 @@ export function captureFixedAllocationOwnedRegistryCheck(value: AuthorityFixedAl
   }
 }
 
+export interface FixedRosterReviewBatch {
+  namesChecked: boolean
+  readonly verifiedMaps: Set<AuthorityMap>
+}
 /** The roster already owns the exact entity and sealed generation. Retain the
  * membership witness with that row and redo all live structural reads. */
 export function captureFixedAllocationRosterReview(value: AuthorityFixedAllocationStructure, manager: Manager, entity: Entity,
-  registry: ReadonlyMap<string, Entity>): ((entity: Entity, maps: ReadonlyMap<string, AuthorityMap>) => void) | null {
+  registry: ReadonlyMap<string, Entity>): ((entity: Entity, maps: ReadonlyMap<string, AuthorityMap>, batch?: FixedRosterReviewBatch) => void) | null {
   const registration = captureFixedAllocationOwnedRegistryCheck(value, manager, entity, registry)
   if (!registration) return null
   const binding = scope(value)
-  return (current, maps) => {
+  return (current, maps, batch) => {
     const registered = registration()
     if (!registered) check(manager.entities === registry, 'live registry was superseded')
     check(current === entity && registered, 'foreign or expired allocation')
+    if (batch) {
+      if (!batch.namesChecked) {
+        assertAllCanonicalComponentNamesCurrent()
+        batch.namesChecked = true
+      }
+      const map = current.map as unknown as AuthorityMap | undefined
+      if (!map || !batch.verifiedMaps.has(map)) {
+        assertFixedAllocationMap(current, manager, maps)
+        batch.verifiedMaps.add(map!)
+      }
+      return
+    }
     namesCurrent(binding.names)
     assertFixedAllocationMap(current, manager, maps)
   }

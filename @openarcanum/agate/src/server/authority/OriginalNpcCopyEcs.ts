@@ -473,10 +473,34 @@ function matches(actual: unknown, expected: unknown, flagNames=false): boolean {
 }
 function matchesDocument(entity: Entity | AuthorityEntity, raw: RawEntityDocument, review?: SourceDocumentReview): boolean {
   const components = (entity as unknown as Entity).components
-  if (!Array.isArray(components) || !same(components.map(token => token.componentName || token.name).sort(), review?.names ?? Object.keys(raw).sort())) return false
+  if (!Array.isArray(components)) return false
+  const expectedNames = review?.names
+  const expectedCount = expectedNames ? expectedNames.length : Object.keys(raw).length
+  if (components.length !== expectedCount) return false
+  if (components.length <= 8) {
+    for (let i = 0; i < components.length; i++) {
+      const token = components[i]!, name = token.componentName || token.name
+      if (!Object.hasOwn(raw, name)) return false
+      for (let j = 0; j < i; j++) {
+        const prev = components[j]!
+        if ((prev.componentName || prev.name) === name) return false
+      }
+    }
+  } else if (!same(components.map(token => token.componentName || token.name).sort(), expectedNames ?? Object.keys(raw).sort())) {
+    return false
+  }
   if (!matchesCapabilities(entity, raw)) return false
-  if (review) return review.components.every(({key, matches}) => matches(Reflect.get(entity, key)))
-  return Object.entries(raw).every(([name, value]) => matches(Reflect.get(entity, name[0]!.toLowerCase() + name.slice(1)), value))
+  if (review) {
+    for (let i = 0; i < review.components.length; i++) {
+      const {key, matches: checkValue} = review.components[i]!
+      if (!checkValue(Reflect.get(entity, key))) return false
+    }
+    return true
+  }
+  for (const name of Object.keys(raw)) {
+    if (!matches(Reflect.get(entity, copyComponentKey(name)), raw[name])) return false
+  }
+  return true
 }
 const sourceCapabilityFields = [
   ['Critter', 'critter', ['progressionSupported', 'equipmentSupported', 'combatSupported']],
@@ -484,9 +508,16 @@ const sourceCapabilityFields = [
   ['Item', 'item', ['groundTransferSupported']],
 ] as const
 function matchesCapabilities(entity: Entity | AuthorityEntity, raw: RawEntityDocument): boolean {
-  for (const [name, property, keys] of sourceCapabilityFields) {
+  for (let i = 0; i < sourceCapabilityFields.length; i++) {
+    const [name, property, keys] = sourceCapabilityFields[i]!
     const target = Reflect.get(entity, property), expected = raw[name]
-    if (target && keys.some(key => Reflect.get(target, key) !== undefined && (!record(expected) || !Object.hasOwn(expected, key)))) return false
+    if (target) {
+      const expectedIsRecord = record(expected)
+      for (let j = 0; j < keys.length; j++) {
+        const key = keys[j]!
+        if (Reflect.get(target, key) !== undefined && (!expectedIsRecord || !Object.hasOwn(expected, key))) return false
+      }
+    }
   }
   return true
 }
@@ -593,14 +624,24 @@ export function stageOriginalNpcCopyEcs(options: OriginalNpcCopyEcsOptions): Sta
       document: ammunition ? undefined : prepareSourceDocumentReview(raw)}
   })
   const checkSourceClosure = () => {
-    for (const [index, guard] of sourceGuards.entries()) {
-      const member = members[index]!, entity = guard.entity
+    for (let index = 0; index < sourceGuards.length; index++) {
+      const guard = sourceGuards[index]!, member = members[index]!, entity = guard.entity
       const prototype = manager.prototypes.get(guard.prototypeKey), document = guard.document!
       if (entity.id !== guard.id || manager.entities.get(entity.id) !== entity as unknown || entity.map !== map || entity.map !== guard.map || entity.base !== guard.base ||
-        !prototype || prototype !== guard.prototype || prototype.components.some(token => !Object.hasOwn(member.raw, token.componentName || token.name)) ||
-        document.components.some(({key, covers}) => !covers(Reflect.get(Reflect.get(prototype, key) || {}, '_originalData'))) ||
-        entity.sourcePath !== member.sourceId || guard.components.some(([key, component]) => Reflect.get(entity, key) !== component) ||
-        !matchesDocument(entity, member.raw, document)) fail('source closure was superseded')
+        !prototype || prototype !== guard.prototype || entity.sourcePath !== member.sourceId) fail('source closure was superseded')
+      for (let i = 0; i < prototype.components.length; i++) {
+        const token = prototype.components[i]!
+        if (!Object.hasOwn(member.raw, token.componentName || token.name)) fail('source closure was superseded')
+      }
+      for (let i = 0; i < document.components.length; i++) {
+        const {key, covers} = document.components[i]!
+        if (!covers(Reflect.get(Reflect.get(prototype, key) || {}, '_originalData'))) fail('source closure was superseded')
+      }
+      for (let i = 0; i < guard.components.length; i++) {
+        const [key, component] = guard.components[i]!
+        if (Reflect.get(entity, key) !== component) fail('source closure was superseded')
+      }
+      if (!matchesDocument(entity, member.raw, document)) fail('source closure was superseded')
     }
   }
   const checkSourceClosureWithSuppliers = (review:OriginalNpcCopySupplierReview) => {
@@ -648,10 +689,15 @@ export function stageOriginalNpcCopyEcs(options: OriginalNpcCopyEcsOptions): Sta
       allocations.push(allocation); entity.sourcePath = entity.id; entity.map = map as unknown as Entity['map']
       if (!matchesDocument(entity, raw)) fail('staged copy differs from its source projection')
     }
-    const objects = allocations.map(row => row.entity), identities = objects.map((entity, index) => ({ entity,
-      id: sourceCopies.get(members[index]!.sourceId)!, base: entity.base, type: entity.base.type, prototypeId: entity.base.prototype,
-      prototype: manager.prototypes.get(String(entity.base.prototype)), tokens: [...entity.components],
-      components: Object.keys(documents[index]!).map(name => [name, Reflect.get(entity, name[0]!.toLowerCase() + name.slice(1))] as const) }))
+    const objects = allocations.map(row => row.entity), identities = objects.map((entity, index) => {
+      const doc = documents[index]!, prototypeKey = String(entity.base.prototype)
+      return { entity,
+        id: sourceCopies.get(members[index]!.sourceId)!, base: entity.base, type: entity.base.type, prototypeId: entity.base.prototype, prototypeKey,
+        prototype: manager.prototypes.get(prototypeKey), tokens: [...entity.components],
+        components: Object.keys(doc).map(name => [name, Reflect.get(entity, copyComponentKey(name))] as const),
+        componentKeys: Object.keys(doc).map(name => [copyComponentKey(name), Reflect.get(entity, copyComponentKey(name))] as const),
+        coverage: prepareSourceDocumentReview(doc).components }
+    })
     const initial = () => {
       if (discarded) fail('staged graph was disposed')
       checkSource(true)
@@ -702,15 +748,26 @@ export function stageOriginalNpcCopyEcs(options: OriginalNpcCopyEcsOptions): Sta
         if(registry===undefined)registry=manager.entities
         const ownedRegistry=copyOwnedRegistryMetadata(registry)
         if (discarded || !ownedRegistry&&!(registry instanceof Map)) fail('invalid retained graph registry')
-        for (const [index, guard] of identities.entries()) {
-          const { entity } = guard, raw = documents[index]!, prototype = manager.prototypes.get(String(guard.prototypeId))
+        for (let index = 0; index < identities.length; index++) {
+          const guard = identities[index]!, { entity } = guard, raw = documents[index]!, prototype = manager.prototypes.get(guard.prototypeKey)
           if ((ownedRegistry?copyOwnedRegistryGet(registry,guard.id):registry.get(guard.id)) !== entity || entity.id !== guard.id || entity.sourcePath !== guard.id || entity.base !== guard.base ||
             entity.base.type !== guard.type || entity.base.prototype !== guard.prototypeId || !sameAuthorityWorld(map, entity.map as unknown as AuthorityMap) ||
-            prototype !== guard.prototype || !prototype || !matchesCapabilities(entity, raw) || entity.components.length !== guard.tokens.length ||
-            prototype.components.some(token => !Object.hasOwn(raw, token.componentName || token.name)) ||
-            entity.components.some((token, index) => token !== guard.tokens[index]) ||
-            guard.components.some(([name, component]) => Reflect.get(entity, name[0]!.toLowerCase() + name.slice(1)) !== component) ||
-            Object.keys(raw).some(name => !coversPrototype(raw[name], Reflect.get(Reflect.get(prototype, name[0]!.toLowerCase() + name.slice(1)) || {}, '_originalData')))) fail('retained graph lineage was superseded')
+            prototype !== guard.prototype || !prototype || !matchesCapabilities(entity, raw) || entity.components.length !== guard.tokens.length) fail('retained graph lineage was superseded')
+          for (let i = 0; i < prototype.components.length; i++) {
+            const token = prototype.components[i]!
+            if (!Object.hasOwn(raw, token.componentName || token.name)) fail('retained graph lineage was superseded')
+          }
+          for (let i = 0; i < entity.components.length; i++) {
+            if (entity.components[i] !== guard.tokens[i]) fail('retained graph lineage was superseded')
+          }
+          for (let i = 0; i < guard.componentKeys.length; i++) {
+            const [key, component] = guard.componentKeys[i]!
+            if (Reflect.get(entity, key) !== component) fail('retained graph lineage was superseded')
+          }
+          for (let i = 0; i < guard.coverage.length; i++) {
+            const {key, covers} = guard.coverage[i]!
+            if (!covers(Reflect.get(Reflect.get(prototype, key) || {}, '_originalData'))) fail('retained graph lineage was superseded')
+          }
         }
       },
       discard() {

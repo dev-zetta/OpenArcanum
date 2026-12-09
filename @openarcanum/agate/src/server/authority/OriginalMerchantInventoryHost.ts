@@ -425,19 +425,62 @@ const sourceKey = (key: string): boolean => key !== 'entity' && !key.startsWith(
 /** Source-facing serialized keys include inherited prototype data. A complete
  * byte-backed projection must not gain additional fields through a proxy. */
 function exactSource(actual: unknown, expected: unknown): boolean {
+  if (actual === expected && (actual === null || typeof actual !== 'object')) return true
   if (Array.isArray(expected)) {
-    if (actual && typeof actual === 'object' && Reflect.get(actual, '_set') instanceof Set) return same([...Reflect.get(actual, '_set') as Set<unknown>], expected)
-    if (expected.length === 2 && expected.every(value => typeof value === 'number') && actual && typeof actual === 'object' && 'x' in actual && 'y' in actual) return Reflect.get(actual, 'x') === expected[0] && Reflect.get(actual, 'y') === expected[1] &&
-      Object.keys(actual).filter(sourceKey).every(key => ['x', 'y'].includes(key) || key === 'observers' && Reflect.get(actual, key) === undefined)
-    return Array.isArray(actual) && actual.length === expected.length && expected.every((value, index) => exactSource(actual[index], value))
+    if (actual && typeof actual === 'object') {
+      const set = Reflect.get(actual, '_set')
+      if (set instanceof Set) {
+        if (set.size !== expected.length) return false
+        let idx = 0
+        for (const value of set) if (value !== expected[idx++]) return false
+        return true
+      }
+      if (expected.length === 2 && typeof expected[0] === 'number' && typeof expected[1] === 'number' && 'x' in actual && 'y' in actual) {
+        if (Reflect.get(actual, 'x') !== expected[0] || Reflect.get(actual, 'y') !== expected[1]) return false
+        const keys = Object.keys(actual)
+        for (let i = 0; i < keys.length; i++) {
+          const key = keys[i]!
+          if (!sourceKey(key)) continue
+          if (key !== 'x' && key !== 'y' && !(key === 'observers' && Reflect.get(actual, key) === undefined)) return false
+        }
+        return true
+      }
+    }
+    if (!Array.isArray(actual) || actual.length !== expected.length) return false
+    for (let i = 0; i < expected.length; i++) if (!exactSource(actual[i], expected[i])) return false
+    return true
   }
   if (expected && typeof expected === 'object') {
     if (!actual || typeof actual !== 'object') return false
-    const expectedKeys = Object.keys(expected), inherited = Reflect.get(actual, '_prototype'), data = inherited && typeof inherited === 'object' ? Reflect.get(inherited, '_originalData') : undefined
-    const keys = new Set([...Object.keys(actual), ...(data && typeof data === 'object' ? Object.keys(data) : [])])
-    const extra = [...keys].filter(sourceKey).filter(key => !expectedKeys.includes(key) && Reflect.get(actual, key) !== undefined)
-    if (extra.some(key => key !== 'flags' || !(Reflect.get(Reflect.get(actual, key), '_set') instanceof Set) || Reflect.get(Reflect.get(actual, key), '_set').size !== 0)) return false
-    return expectedKeys.every(key => exactSource(Reflect.get(actual, key), Reflect.get(expected, key)))
+    const actualKeys = Object.keys(actual)
+    for (let i = 0; i < actualKeys.length; i++) {
+      const key = actualKeys[i]!
+      if (!sourceKey(key) || Object.hasOwn(expected, key)) continue
+      const val = Reflect.get(actual, key)
+      if (val === undefined) continue
+      if (key !== 'flags' || !val || typeof val !== 'object') return false
+      const flagSet = Reflect.get(val, '_set')
+      if (!(flagSet instanceof Set) || flagSet.size !== 0) return false
+    }
+    const inherited = Reflect.get(actual, '_prototype')
+    const data = inherited && typeof inherited === 'object' ? Reflect.get(inherited, '_originalData') : undefined
+    if (data && typeof data === 'object') {
+      const dataKeys = Object.keys(data)
+      for (let i = 0; i < dataKeys.length; i++) {
+        const key = dataKeys[i]!
+        if (!sourceKey(key) || Object.hasOwn(expected, key) || Object.hasOwn(actual, key)) continue
+        const val = Reflect.get(actual, key)
+        if (val === undefined) continue
+        if (key !== 'flags' || !val || typeof val !== 'object') return false
+        const flagSet = Reflect.get(val, '_set')
+        if (!(flagSet instanceof Set) || flagSet.size !== 0) return false
+      }
+    }
+    for (const key in expected) {
+      if (!Object.hasOwn(expected, key)) continue
+      if (!exactSource(Reflect.get(actual, key), (expected as Record<string, unknown>)[key])) return false
+    }
+    return true
   }
   return actual === expected
 }
@@ -1270,33 +1313,33 @@ export default class OriginalMerchantInventoryHost {
 
   /** Native lifecycle admission follows exact captured allocations. The copied
    * seven-item equipment partition keeps its separate existing constraints. */
-  reviewNativeItem(entity: ItemEntity): boolean {
+  reviewNativeItem(entity: ItemEntity, publicationLayout = false): boolean {
     if (this.options.fixedDaggerSource?.(entity)) return true
     if (entity === this.#startingClothing) {
       merchantSourceWorld.call(this, this.#itemSpellOptions.ownership)
       if (!originalStartingInventoryAllocationMember(entity as unknown as Entity, this.#itemSpellOptions.ownership.bindingMap.entityManager as unknown as Manager)) return false
       merchantStartupTemplate.call(this, entity);return true
     }
-    if (entity.base?.type === 'Key' && entity.item) return this.commonSource(entity) !== null
+    if (entity.base?.type === 'Key' && entity.item) return this.commonSource(entity, undefined, publicationLayout) !== null
     if (entity.base?.type === 'Ammo' && entity.item) {
       const owner=this.options.ammoOwner?.()??null
       if(!owner)return false
       readAuthorityAmmoOwnerIdentity(owner,this.options.ownership)
       const current=readAuthorityAmmoItemProjection(owner,entity)
       if(!current)return false
-      const source=this.barterSource(entity)
+      const source=this.barterSource(entity, undefined, undefined, publicationLayout)
       return source?.type==='Ammo'&&(source.raw.Ammo as {type:number}).type===current.type
     }
     if (!entity.base || !entity.item || !nativeTypes.has(entity.base.type)) return false
     const fixed = this.fixed.get(entity.sourcePath)
     if (fixed) {
       if (fixed.source.fields.SCRIPTS_IDX !== null || Object.keys(fixed.source.slots).length !== 0) return false
-      return this.barterSource(entity) === fixed.source
+      return this.barterSource(entity, undefined, undefined, publicationLayout) === fixed.source
     }
     const member = this.options.itemSourceMember?.(entity)
     if (!member) return false
     assertCurrent(member)
-    return this.barterSource(entity) !== null
+    return this.barterSource(entity, undefined, undefined, publicationLayout) !== null
   }
 
   /** The native 960-cell stock holder is an exact captured source allocation.

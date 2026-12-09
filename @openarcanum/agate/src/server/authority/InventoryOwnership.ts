@@ -458,50 +458,83 @@ interface OwnershipCensusInventoryRow {
   readonly idDescriptor:PropertyDescriptor|undefined;readonly slotDescriptor:PropertyDescriptor|undefined
 }
 /** Invocation-local intake only; never exposed to Source callbacks or retained. */
-interface OwnershipCensusWitness {
-  readonly entity:AuthorityEntity;readonly rich:boolean;readonly component:InventoryComponent|null|undefined
-  readonly inventory:InventoryEntry[]|undefined;readonly values:readonly unknown[]
-  readonly descriptors:readonly (PropertyDescriptor|undefined)[];readonly rows:readonly OwnershipCensusInventoryRow[]|null
-}
+type OwnershipCensusWitness =
+  | {
+      readonly entity:AuthorityEntity;readonly rich:false
+      readonly id:unknown;readonly sourcePath:unknown;readonly map:unknown;readonly base:unknown
+      readonly type:unknown;readonly prototype:unknown;readonly item:unknown;readonly current:unknown
+    }
+  | {
+      readonly entity:AuthorityEntity;readonly rich:true;readonly component:InventoryComponent|null|undefined
+      readonly inventory:InventoryEntry[]|undefined
+      readonly id:unknown;readonly sourcePath:unknown;readonly map:unknown;readonly base:unknown
+      readonly type:unknown;readonly prototype:unknown;readonly baseFlags:unknown;readonly baseFlagsValues:readonly unknown[]|null
+      readonly location:unknown;readonly locationX:unknown;readonly locationY:unknown
+      readonly offset:unknown;readonly offsetX:unknown;readonly offsetY:unknown;readonly entityProto:unknown
+      readonly item:unknown;readonly itemParent:unknown;readonly itemInvLocation:unknown
+      readonly itemFlags:unknown;readonly itemFlagsValues:readonly unknown[]|null
+      readonly itemWeight:unknown;readonly itemMagicWeightAdj:unknown;readonly itemGroundTransferSupported:unknown
+      readonly ground:unknown;readonly gold:unknown;readonly goldQuantity:unknown
+      readonly ammo:unknown;readonly ammoQuantity:unknown;readonly key:unknown;readonly keyId:unknown
+      readonly current:unknown;readonly hasOwnInventory:unknown;readonly inventorySource:unknown
+      readonly inventoryIndex:unknown;readonly entries:unknown
+      readonly invDescriptor:PropertyDescriptor|undefined;readonly idxDescriptor:PropertyDescriptor|undefined
+      readonly srcDescriptor:PropertyDescriptor|undefined
+      readonly rows:readonly OwnershipCensusInventoryRow[]|null
+    }
 function ownershipCensusChanged():never {throw new Error('Ownership validation inputs changed')}
-function readOwnershipCensusValues(entity:AuthorityEntity,rich:boolean):unknown[] {
-  const base = entity.base, item = entity.item, current = componentOf(entity)
-  // Other world rows contribute identity/classification to the negative
-  // indexes, not item or owner metadata. A newly added Item/owner changes
-  // this tuple and invalidates the pass before its indexes can be reused.
-  if (!rich) return [entity.id, entity.sourcePath, entity.map, base, base?.type, base?.prototype, item, current]
-  const entries = current?.inventory
-  return [entity.id, entity.sourcePath, entity.map, entity.base, base?.type, base?.prototype,
-    base?.flags, base?.flags && JSON.stringify([...base.flags]), base?.location, base?.location?.x, base?.location?.y,
-    base?.offset, base?.offset?.x, base?.offset?.y, Reflect.get(entity, 'prototype'),
-    item, item?.parent, item?.invLocation, item?.flags, item?.flags && JSON.stringify([...item.flags]),
-    item?.weight, item?.magicWeightAdj, item?.groundTransferSupported, entity.ground,
-    entity.gold, entity.gold?.quantity, entity.ammo, entity.ammo?.quantity, entity.key, entity.key?.keyId,
-    current, current && Object.hasOwn(current, 'inventory'), current?.inventorySource, current?.inventoryIndex, entries]
+function captureFlagIterable(flags: unknown): readonly unknown[] | null {
+  if (!flags) return null
+  return [...(flags as Iterable<unknown>)]
+}
+function sameFlagIterable(flags: unknown, expected: readonly unknown[] | null): boolean {
+  if (!flags) return expected === null
+  if (expected === null) return false
+  let index = 0
+  for (const value of flags as Iterable<unknown>) {
+    if (index >= expected.length || !Object.is(value, expected[index])) return false
+    index++
+  }
+  return index === expected.length
 }
 function reviewOwnershipCensusWitness(witness:OwnershipCensusWitness):void {
-  const {entity,rich,component,inventory,values,descriptors,rows}=witness,changed:()=>never=ownershipCensusChanged
-  if (!rich) {
-    // Most map actors cannot own or be owned as inventory. Keep their full
-    // negative witness, but avoid allocating another tuple at each of the two
-    // late reviews in this validation pass.
-    const base=entity.base,item=entity.item,current=componentOf(entity),
-      id=entity.id,sourcePath=entity.sourcePath,map=entity.map,type=base?.type,prototype=base?.prototype
-    if (values.length!==8 || component || descriptors.length!==0 || rows!==null ||
-      !Object.is(id,values[0]) || !Object.is(sourcePath,values[1]) || !Object.is(map,values[2]) ||
-      !Object.is(base,values[3]) || !Object.is(type,values[4]) || !Object.is(prototype,values[5]) ||
-      !Object.is(item,values[6]) || !Object.is(current,values[7])) changed()
+  const {entity}=witness,changed:()=>never=ownershipCensusChanged
+  if (!witness.rich) {
+    const base=entity.base,item=entity.item,current=componentOf(entity)
+    if (!Object.is(entity.id,witness.id) || !Object.is(entity.sourcePath,witness.sourcePath) || !Object.is(entity.map,witness.map) ||
+      !Object.is(base,witness.base) || !Object.is(base?.type,witness.type) || !Object.is(base?.prototype,witness.prototype) ||
+      !Object.is(item,witness.item) || !Object.is(current,witness.current)) changed()
     return
   }
-  const current = readOwnershipCensusValues(entity,rich)
-  if (current.length !== values.length || current.some((value, index) => !Object.is(value, values[index])) ||
-    component && ['inventory', 'inventoryIndex', 'inventorySource'].some((key, index) => !sameDescriptor(Object.getOwnPropertyDescriptor(component, key), descriptors[index]))) changed()
+  const base = entity.base, item = entity.item, current = componentOf(entity), entries = current?.inventory
+  const baseFlags = base?.flags, itemFlags = item?.flags
+  if (!Object.is(entity.id, witness.id) || !Object.is(entity.sourcePath, witness.sourcePath) || !Object.is(entity.map, witness.map) ||
+    !Object.is(base, witness.base) || !Object.is(base?.type, witness.type) || !Object.is(base?.prototype, witness.prototype) ||
+    !Object.is(baseFlags, witness.baseFlags) || !sameFlagIterable(baseFlags, witness.baseFlagsValues) ||
+    !Object.is(base?.location, witness.location) || !Object.is(base?.location?.x, witness.locationX) || !Object.is(base?.location?.y, witness.locationY) ||
+    !Object.is(base?.offset, witness.offset) || !Object.is(base?.offset?.x, witness.offsetX) || !Object.is(base?.offset?.y, witness.offsetY) ||
+    !Object.is(Reflect.get(entity, 'prototype'), witness.entityProto) ||
+    !Object.is(item, witness.item) || !Object.is(item?.parent, witness.itemParent) || !Object.is(item?.invLocation, witness.itemInvLocation) ||
+    !Object.is(itemFlags, witness.itemFlags) || !sameFlagIterable(itemFlags, witness.itemFlagsValues) ||
+    !Object.is(item?.weight, witness.itemWeight) || !Object.is(item?.magicWeightAdj, witness.itemMagicWeightAdj) ||
+    !Object.is(item?.groundTransferSupported, witness.itemGroundTransferSupported) || !Object.is(entity.ground, witness.ground) ||
+    !Object.is(entity.gold, witness.gold) || !Object.is(entity.gold?.quantity, witness.goldQuantity) ||
+    !Object.is(entity.ammo, witness.ammo) || !Object.is(entity.ammo?.quantity, witness.ammoQuantity) ||
+    !Object.is(entity.key, witness.key) || !Object.is(entity.key?.keyId, witness.keyId) ||
+    !Object.is(current, witness.current) || !Object.is(current && Object.hasOwn(current, 'inventory'), witness.hasOwnInventory) ||
+    !Object.is(current?.inventorySource, witness.inventorySource) || !Object.is(current?.inventoryIndex, witness.inventoryIndex) ||
+    !Object.is(entries, witness.entries)) changed()
+  const {component, inventory, rows} = witness
+  if (component && (!sameDescriptor(Object.getOwnPropertyDescriptor(component, 'inventory'), witness.invDescriptor) ||
+    !sameDescriptor(Object.getOwnPropertyDescriptor(component, 'inventoryIndex'), witness.idxDescriptor) ||
+    !sameDescriptor(Object.getOwnPropertyDescriptor(component, 'inventorySource'), witness.srcDescriptor))) changed()
   if (rows) {
     if (!Array.isArray(inventory) || inventory.length !== rows.length) changed()
     for (let index = 0; index < rows.length; index++) {
       const saved = rows[index]!, row = inventory[index], keys = row && typeof row === 'object' ? Reflect.ownKeys(row) : []
-      if (row !== saved.row || row?.id !== saved.id || row?.slot !== saved.slot || keys.length !== saved.keys.length || keys.some((key, at) => key !== saved.keys[at]) ||
-        row && typeof row === 'object' && (!sameDescriptor(Object.getOwnPropertyDescriptor(row, 'id'), saved.idDescriptor) ||
+      if (row !== saved.row || row?.id !== saved.id || row?.slot !== saved.slot || keys.length !== saved.keys.length) changed()
+      for (let at = 0; at < keys.length; at++) if (keys[at] !== saved.keys[at]) changed()
+      if (row && typeof row === 'object' && (!sameDescriptor(Object.getOwnPropertyDescriptor(row, 'id'), saved.idDescriptor) ||
           !sameDescriptor(Object.getOwnPropertyDescriptor(row, 'slot'), saved.slotDescriptor))) changed()
     }
     if (inventory.length !== rows.length) changed()
@@ -519,9 +552,11 @@ function ownershipValidationCensus(map: AuthorityMap, reviewedUnlisted: boolean)
     registryRows = ownedRegistry === registry ? null : [...registry], maps = authorityMaps(map),
     entities = entitiesOf(map), bySource = new Map<string, AuthorityEntity>(),
     components = new Map<AuthorityEntity, InventoryComponent>(),
-    claims = new Map<unknown, AuthorityEntity | null>(), parents = new Map<unknown, AuthorityEntity[]>(), reviews: OwnershipCensusWitness[] = []
+    claims = new Map<unknown, AuthorityEntity | null>(), parents = new Map<unknown, AuthorityEntity[]>(),
+    reviews = Object.setPrototypeOf(new Array<OwnershipCensusWitness>(entities.length), null) as OwnershipCensusWitness[]
   const changed = ownershipCensusChanged
-  for (const entity of entities) {
+  for (let entityIndex = 0; entityIndex < entities.length; entityIndex++) {
+    const entity = entities[entityIndex]!
     const component = componentOf(entity), inventory = component?.inventory, inventoryLength = Array.isArray(inventory) ? inventory.length : null
     if (inventoryLength !== null && (!Number.isSafeInteger(inventoryLength) || inventoryLength < 0 || inventoryLength > MAX_ITEMS)) throw new Error('Ownership inventory exceeds the bounded item limit')
     // The old quarantine scan invokes inventory?.some on every raw owner.
@@ -546,16 +581,43 @@ function ownershipValidationCensus(map: AuthorityMap, reviewedUnlisted: boolean)
       else parents.set(parent, [entity])
     }
     const rich = !!entity.item || !!component
-    const values = readOwnershipCensusValues(entity,rich), descriptors = component ? ['inventory', 'inventoryIndex', 'inventorySource'].map(key => Object.getOwnPropertyDescriptor(component, key)) : []
-    if (Array.isArray(inventory) && inventory.length !== inventoryLength) changed()
-    const rows = Array.isArray(inventory) ? Array.from({ length: inventoryLength! }, (_, index) => {
-      const row = inventory[index]
-      return { row, id: row?.id, slot: row?.slot, keys: row && typeof row === 'object' ? Reflect.ownKeys(row) : [],
-        idDescriptor: row && typeof row === 'object' ? Object.getOwnPropertyDescriptor(row, 'id') : undefined,
-        slotDescriptor: row && typeof row === 'object' ? Object.getOwnPropertyDescriptor(row, 'slot') : undefined }
-    }) : null
-    if (Array.isArray(inventory) && inventory.length !== inventoryLength) changed()
-    ownershipCensusDefineProperty(reviews,`${reviews.length}`,{__proto__:null,value:{entity,rich,component,inventory,values,descriptors,rows},writable:true,enumerable:true,configurable:true} as PropertyDescriptor)
+    if (!rich) {
+      const base = entity.base, item = entity.item, current = componentOf(entity)
+      reviews[entityIndex] = {entity, rich: false, id: entity.id, sourcePath: entity.sourcePath, map: entity.map,
+        base, type: base?.type, prototype: base?.prototype, item, current}
+    } else {
+      const base = entity.base, item = entity.item, current = componentOf(entity), entries = current?.inventory
+      const baseFlags = base?.flags, itemFlags = item?.flags
+      const invDescriptor = component ? Object.getOwnPropertyDescriptor(component, 'inventory') : undefined
+      const idxDescriptor = component ? Object.getOwnPropertyDescriptor(component, 'inventoryIndex') : undefined
+      const srcDescriptor = component ? Object.getOwnPropertyDescriptor(component, 'inventorySource') : undefined
+      if (Array.isArray(inventory) && inventory.length !== inventoryLength) changed()
+      let rows: OwnershipCensusInventoryRow[] | null = null
+      if (Array.isArray(inventory)) {
+        rows = new Array<OwnershipCensusInventoryRow>(inventoryLength!)
+        for (let index = 0; index < inventoryLength!; index++) {
+          const row = inventory[index]
+          rows[index] = { row, id: row?.id, slot: row?.slot, keys: row && typeof row === 'object' ? Reflect.ownKeys(row) : [],
+            idDescriptor: row && typeof row === 'object' ? Object.getOwnPropertyDescriptor(row, 'id') : undefined,
+            slotDescriptor: row && typeof row === 'object' ? Object.getOwnPropertyDescriptor(row, 'slot') : undefined }
+        }
+      }
+      if (Array.isArray(inventory) && inventory.length !== inventoryLength) changed()
+      reviews[entityIndex] = {entity, rich: true, component, inventory,
+        id: entity.id, sourcePath: entity.sourcePath, map: entity.map, base, type: base?.type, prototype: base?.prototype,
+        baseFlags, baseFlagsValues: captureFlagIterable(baseFlags),
+        location: base?.location, locationX: base?.location?.x, locationY: base?.location?.y,
+        offset: base?.offset, offsetX: base?.offset?.x, offsetY: base?.offset?.y,
+        entityProto: Reflect.get(entity, 'prototype'),
+        item, itemParent: item?.parent, itemInvLocation: item?.invLocation,
+        itemFlags, itemFlagsValues: captureFlagIterable(itemFlags),
+        itemWeight: item?.weight, itemMagicWeightAdj: item?.magicWeightAdj, itemGroundTransferSupported: item?.groundTransferSupported,
+        ground: entity.ground, gold: entity.gold, goldQuantity: entity.gold?.quantity,
+        ammo: entity.ammo, ammoQuantity: entity.ammo?.quantity, key: entity.key, keyId: entity.key?.keyId,
+        current, hasOwnInventory: current && Object.hasOwn(current, 'inventory'),
+        inventorySource: current?.inventorySource, inventoryIndex: current?.inventoryIndex, entries,
+        invDescriptor, idxDescriptor, srcDescriptor, rows}
+    }
   }
   return { bySource, components, claims, parents, assertCurrent() {
     const reviewSpan = authorityProfile.begin('ownership', 'Recheck ownership census')
@@ -736,14 +798,17 @@ function validateInventoryOwnership(map: AuthorityMap, owner: AuthorityEntity, c
     }
     ids.add(entry.id); slots.add(entry.slot); items.push(item)
   }
-  const hasListedItems = ids.size > 0
-  for (const entity of entities) {
-    if (entity.item?.parent === owner.sourcePath && (!entity.sourcePath || !ids.has(entity.sourcePath)) && !unlisted.has(entity)) return invalid()
+  const hasListedItems = ids.size > 0, ownerPath = owner.sourcePath
+  for (let i = 0; i < entities.length; i++) {
+    const entity = entities[i]!
+    if (entity.item?.parent === ownerPath && (!entity.sourcePath || !ids.has(entity.sourcePath)) && !unlisted.has(entity)) return invalid()
     // An empty inventory has no listed ID for another owner to claim. Still
     // check reverse parent links so an unlisted item cannot pass admission.
     if (!hasListedItems || entity === owner) continue
-    const other = componentOf(entity)
-    if (Array.isArray(other?.inventory) && other.inventory.some(entry => ids.has(entry?.id))) return invalid()
+    const other = componentOf(entity), otherInv = other?.inventory
+    if (Array.isArray(otherInv)) {
+      for (let j = 0; j < otherInv.length; j++) if (ids.has(otherInv[j]?.id)) return invalid()
+    }
   }
   items.sort((a, b) => a.slot - b.slot || a.id.localeCompare(b.id))
   return {items}

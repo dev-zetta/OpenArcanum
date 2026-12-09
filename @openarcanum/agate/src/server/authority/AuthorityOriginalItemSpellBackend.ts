@@ -151,8 +151,8 @@ export default class AuthorityOriginalItemSpellBackend implements AuthorityOrigi
       spellFlags: actor => read(actor).spellFlags, critterFlags: actor => read(actor).critterFlags, critterFlags2: actor => read(actor).critterFlags2,
       hitPointDamage: actor => read(actor).hitPointDamage, isSleeping: actor => read(actor).sleeping, isDead: actor => read(actor).dead}
   }
-  #ready(target: AuthorityEntity, draft?: ScriptTransactionDraft, requireInjury = true,restoreToken?:object): void {
-    this.#checked(() => {
+  #ready(target: AuthorityEntity, draft?: ScriptTransactionDraft, requireInjury = true,restoreToken?:object): number {
+    return this.#checked(() => {
       const o = this.#scope(); this.#target(target)
       check(o.player.map===o.map, 'selected Source spell requires its active map')
       const parent = this.#read(o.player, draft), recipient = this.#read(target, draft), life = readAuthorityResourceActor(o.resources, o.player, draft).life
@@ -165,6 +165,7 @@ export default class AuthorityOriginalItemSpellBackend implements AuthorityOrigi
       unarmed.call(this.#context!, o.player, draft)
       if(restoreToken===undefined)readAuthorityOriginalSpellHealModifiers(o.modifiers,o.player,target,draft)
       else readAuthorityOriginalRegisteredHealModifiers(o.modifiers,this.#restore!.generation,o.player,target)
+      return recipient.hitPointDamage
     },restoreToken)
   }
   #requiresInjury(spellId:AuthorityOriginalItemSpellId):boolean {
@@ -172,10 +173,39 @@ export default class AuthorityOriginalItemSpellBackend implements AuthorityOrigi
     if(spellId===189)readOriginalSpellEyeCandyNativeFacts(this.#scope().eyeCandyContent,189)
     return spellId===150
   }
+  #evaluateEligibilityBatch(requests: readonly {target: AuthorityEntity; spellId: AuthorityOriginalItemSpellId}[], restoreToken?: object): readonly AuthorityOriginalSpellUseEligibility[] {
+    const byTarget = new Map<AuthorityEntity, {ok: true; damage: number} | {ok: false; reason: string}>()
+    const results: AuthorityOriginalSpellUseEligibility[] = []
+    for (let i = 0; i < requests.length; i++) {
+      const {target, spellId} = requests[i]!
+      let state = byTarget.get(target)
+      if (!state) {
+        try { state = {ok: true, damage: this.#ready(target, undefined, false, restoreToken)} }
+        catch (error) { state = {ok: false, reason: error instanceof Error ? error.message : 'Current source spell use is unavailable'} }
+        byTarget.set(target, state)
+      }
+      if (!state.ok) {
+        results.push(Object.freeze({ready: false, code: 'UNSUPPORTED_ORIGINAL_ITEM_SPELL', reason: state.reason}))
+        continue
+      }
+      try {
+        const requireInjury = this.#requiresInjury(spellId)
+        if (requireInjury) check(state.damage > 0, 'current wounded source target required')
+        results.push(Object.freeze({ready: true}))
+      } catch (error) {
+        results.push(Object.freeze({ready: false, code: 'UNSUPPORTED_ORIGINAL_ITEM_SPELL', reason: error instanceof Error ? error.message : 'Current source spell use is unavailable'}))
+      }
+    }
+    return Object.freeze(results)
+  }
   readUseEligibility(target: AuthorityEntity,spellId:AuthorityOriginalItemSpellId=150): AuthorityOriginalSpellUseEligibility {
     this.#validate()
     try {this.#ready(target,undefined,this.#requiresInjury(spellId)); return Object.freeze({ready: true})}
     catch (error) {return Object.freeze({ready: false, code: 'UNSUPPORTED_ORIGINAL_ITEM_SPELL', reason: error instanceof Error ? error.message : 'Current source spell use is unavailable'})}
+  }
+  readUseEligibilities(requests: readonly {target: AuthorityEntity; spellId: AuthorityOriginalItemSpellId}[]): readonly AuthorityOriginalSpellUseEligibility[] {
+    this.#validate()
+    return this.#evaluateEligibilityBatch(requests)
   }
   /** A private inventory projection may run after genuine same-epoch registry
    * apply, while its caller still owns undo. Full checkpoint/mixed installation
@@ -192,6 +222,17 @@ export default class AuthorityOriginalItemSpellBackend implements AuthorityOrigi
     try{this.#ready(target,undefined,this.#requiresInjury(spellId),work.token);result=Object.freeze({ready:true})}
     catch(error){result=Object.freeze({ready:false,code:'UNSUPPORTED_ORIGINAL_ITEM_SPELL',reason:error instanceof Error?error.message:'Current source spell use is unavailable'})}
     current();this.#validate(work.token);current();return result
+  }
+  readAppliedRegistrationUseEligibilities(generation:AuthorityOriginalSourceRestoreGeneration,requests:readonly {target:AuthorityEntity;spellId:AuthorityOriginalItemSpellId}[]):readonly AuthorityOriginalSpellUseEligibility[]{
+    const work=this.#restore,o=this.#scope()
+    check(work&&work.generation===generation&&work.phase==='applied'&&!this.#restoreTransitioning,'actual applied Source registration required for private projection')
+    const current=()=>{
+      check(this.#restore===work&&work.phase==='applied'&&!this.#restoreTransitioning,'Source registration changed during private projection')
+      check(readAuthorityOriginalSourceRestore(generation,o,'installed').mode==='registration','private projection cannot borrow a checkpoint restore')
+    }
+    current();this.#validate(work.token)
+    const results=this.#evaluateEligibilityBatch(requests,work.token)
+    current();this.#validate(work.token);current();return results
   }
   /** Before real ItemUsed/ConsumeFood. No soon-retired item lease/signature is
    * retained: Ownership owns removal and this guard reviews the final actual
@@ -390,9 +431,13 @@ export default class AuthorityOriginalItemSpellBackend implements AuthorityOrigi
 }
 
 const privateItemEligibility=AuthorityOriginalItemSpellBackend.prototype.readUseEligibility,
- privateRegisteredItemEligibility=AuthorityOriginalItemSpellBackend.prototype.readAppliedRegistrationUseEligibility
+ privateItemEligibilities=AuthorityOriginalItemSpellBackend.prototype.readUseEligibilities,
+ privateRegisteredItemEligibility=AuthorityOriginalItemSpellBackend.prototype.readAppliedRegistrationUseEligibility,
+ privateRegisteredItemEligibilities=AuthorityOriginalItemSpellBackend.prototype.readAppliedRegistrationUseEligibilities
 export function readAuthorityOriginalPrivateItemEligibility(owner:AuthorityOriginalItemSpellBackend,target:AuthorityEntity,spellId:AuthorityOriginalItemSpellId=150):AuthorityOriginalSpellUseEligibility{return Reflect.apply(privateItemEligibility,owner,[target,spellId])}
+export function readAuthorityOriginalPrivateItemEligibilities(owner:AuthorityOriginalItemSpellBackend,requests:readonly {target:AuthorityEntity;spellId:AuthorityOriginalItemSpellId}[]):readonly AuthorityOriginalSpellUseEligibility[]{return Reflect.apply(privateItemEligibilities,owner,[requests])}
 export function readAuthorityOriginalRegisteredItemEligibility(owner:AuthorityOriginalItemSpellBackend,generation:AuthorityOriginalSourceRestoreGeneration,target:AuthorityEntity,spellId:AuthorityOriginalItemSpellId=150):AuthorityOriginalSpellUseEligibility{return Reflect.apply(privateRegisteredItemEligibility,owner,[generation,target,spellId])}
+export function readAuthorityOriginalRegisteredItemEligibilities(owner:AuthorityOriginalItemSpellBackend,generation:AuthorityOriginalSourceRestoreGeneration,requests:readonly {target:AuthorityEntity;spellId:AuthorityOriginalItemSpellId}[]):readonly AuthorityOriginalSpellUseEligibility[]{return Reflect.apply(privateRegisteredItemEligibilities,owner,[generation,requests])}
 
 const sourceRestoreReview=AuthorityOriginalItemSpellBackend.prototype.reviewRestoreBinding
 const timedServerBinding=AuthorityOriginalItemSpellBackend.prototype.bindTimedComponentServer

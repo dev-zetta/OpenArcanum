@@ -2328,7 +2328,10 @@ export default class AuthorityRuntimeReferences {
         joinedApply(joinedWeakGet, this.#populationFixedChecks, [state]) as FixedPopulationChecks | undefined
       let reusedRows = 0, ownedChecks = 0
       try {
-        for(const expected of work.expected) {
+        let liveChecked = false
+        const verifiedMaps = new Set<object>()
+        for(let expectedIndex = 0; expectedIndex < work.expected.length; expectedIndex++) {
+          const expected = work.expected[expectedIndex]!
           const actor=expected.actor.deref(),entry=actor&&state.actors.get(actor),binding=entry?.binding, row=entry?.row,h=row?.handle
           const sameRow = fixedChecks !== undefined && row !== undefined && row === expected.immutableRow
           check(actor&&binding&&h&&(sameRow||row.active&&row.key===expected.key&&row.incarnation===expected.incarnation&&
@@ -2338,14 +2341,22 @@ export default class AuthorityRuntimeReferences {
           const kind = binding.member.lineage.kind
           const initial = kind === 'initial-source' || kind === 'controlled' || kind === 'initial-modern'
           if(initial && binding.structure && !this.#joinedFrame) {
-            this.#live()
+            if (!liveChecked) { this.#live(); liveChecked = true }
             const map = actor.map
+            if (map && verifiedMaps.has(map)) {
+              const fixedCheck = fixedChecks && binding.entity === actor && scope.manager === this.#captureScopeManager ?
+                joinedApply(joinedWeakGet, fixedChecks, [binding.structure]) as (() => boolean) | undefined : undefined
+              if (fixedCheck?.()) ownedChecks++
+              else assertFixedAllocationStructureIdentity(binding.structure,scope.manager,actor)
+              continue
+            }
             const mapId = map && !types.isProxy(map) ? allocationHandleDescriptor(map, 'id') : undefined
             if(mapId && joinedHasOwn(mapId, 'value') && typeof mapId.value === 'string') {
               // The protected actor's map slot and the map ID are own data.
               // Validate lifetime once after the canonical map lookup. Other
               // rows retain the earlier review and the readback after suppliers.
               check(populationMapGet.call(scope.maps, mapId.value) === map, 'population current map changed')
+              verifiedMaps.add(map)
               const fixedCheck = fixedChecks && binding.entity === actor && scope.manager === this.#captureScopeManager ?
                 joinedApply(joinedWeakGet, fixedChecks, [binding.structure]) as (() => boolean) | undefined : undefined
               if (fixedCheck?.()) ownedChecks++
@@ -2353,6 +2364,8 @@ export default class AuthorityRuntimeReferences {
               continue
             }
           }
+          liveChecked = false
+          verifiedMaps.clear()
           this.#checkBinding(binding,false)
           if(!initial) {
             // Preserve both genuine lineage/host reviews, including a host which

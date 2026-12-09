@@ -608,14 +608,29 @@ export default class AuthorityNpcBirths {
     for (const row of rows.values()) {
       const proof = this.sourceGraphs.get(row.graph)
       if (!proof) fail('source graph has no coordinator witness')
-      const member = proof.members.find(member => member.entity === entity as unknown)
+      let member: (typeof proof.members)[number] | undefined
+      for (let i = 0; i < proof.members.length; i++) {
+        if (proof.members[i]!.entity === entity as unknown) { member = proof.members[i]!; break }
+      }
       if (!member) continue
-      const mapping = [...row.graph.sourceCopies]
-      if (row.graph.sourceCopies !== proof.copies || row.graph.objects !== proof.objects || row.graph.children !== proof.children ||
-        row.graph.objects.length !== proof.members.length || row.graph.children.length !== proof.members.length-1 || mapping.length !== proof.mapping.length || mapping.some(([sourceId, id], index) =>
-        sourceId !== proof.mapping[index]![0] || id !== proof.mapping[index]![1]) || row.graph.npc.sourcePath !== proof.ownerId ||
-        row.graph.objects.some((object, index) => object !== proof.members[index]!.entity) || row.graph.npc !== proof.members[0]!.entity ||
-        row.graph.children.some((child, index) => child !== proof.members[index + 1]!.entity)) fail('source member mapping was superseded')
+      const copies = row.graph.sourceCopies
+      if (copies !== proof.copies || row.graph.objects !== proof.objects || row.graph.children !== proof.children ||
+        row.graph.objects.length !== proof.members.length || row.graph.children.length !== proof.members.length - 1 ||
+        copies.size !== proof.mapping.length || row.graph.npc.sourcePath !== proof.ownerId || row.graph.npc !== proof.members[0]!.entity) {
+        fail('source member mapping was superseded')
+      }
+      let mapIndex = 0
+      for (const [sourceId, id] of copies) {
+        const expected = proof.mapping[mapIndex++]!
+        if (sourceId !== expected[0] || id !== expected[1]) fail('source member mapping was superseded')
+      }
+      if (mapIndex !== proof.mapping.length) fail('source member mapping was superseded')
+      for (let i = 0; i < row.graph.objects.length; i++) {
+        if (row.graph.objects[i] !== proof.members[i]!.entity) fail('source member mapping was superseded')
+      }
+      for (let i = 0; i < row.graph.children.length; i++) {
+        if (row.graph.children[i] !== proof.members[i + 1]!.entity) fail('source member mapping was superseded')
+      }
       row.graph.assertSource()
       const liveRegistry = this.options.manager.entities
       if (scope?.state === 'pending') {

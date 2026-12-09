@@ -456,6 +456,8 @@ export default class AuthorityObjectLights {
   #bindings = new Map<string, OwnerBinding>()
   #checkpointMemo=new WeakMap<AuthorityObjectLightSnapshot,AuthorityObjectLightCheckpoint>()
   #renderImage = new WeakMap<AuthorityObjectLightSnapshot, number>()
+  #ownerIndex = new Map<string, number>()
+  #ownerIndexLength = -1
   #world: AuthorityObjectLightSnapshot
   #lastTimestamp: number | null = null
   #disposed = false
@@ -589,7 +591,7 @@ export default class AuthorityObjectLights {
       const binding = this.#bindings.get(actor.sourcePath)
       check(binding?.actor === actor, 'actor has no admitted selected light-owner binding')
       this.#guard(binding)
-      check(this.#world.owners.some(row => row.sourcePath === binding.sourcePath), 'bound selected owner state is unavailable')
+      check(this.#findOwnerIndex(this.#world.owners, binding.sourcePath) >= 0, 'bound selected owner state is unavailable')
       check(binding.reference, 'selected source composition requires a reference-bound light owner')
       const handle = this.#referenceMethods.handleFor.call(references, actor), current = handle ? this.#referenceMethods.allocationRow.call(references, handle) : null
       check(current && current.actor === binding.entity && current.row.active && current.row.key === binding.reference.key &&
@@ -782,10 +784,31 @@ export default class AuthorityObjectLights {
       ambient: value.ambient, owners: Object.freeze(value.owners), statics: Object.freeze(value.statics),
       lists: Object.freeze(value.lists), timers: Object.freeze(value.timers)})
   }
+  #findOwnerIndex(owners: readonly OriginalObjectLightOwnerState[], sourcePath: string): number {
+    if (owners === this.#world.owners) {
+      if (this.#ownerIndexLength !== owners.length) {
+        this.#ownerIndex.clear()
+        for (let i = 0; i < owners.length; i++) this.#ownerIndex.set(owners[i]!.sourcePath, i)
+        this.#ownerIndexLength = owners.length
+      }
+      const index = this.#ownerIndex.get(sourcePath)
+      if (index !== undefined && owners[index]?.sourcePath === sourcePath) return index
+      this.#ownerIndex.clear()
+      for (let i = 0; i < owners.length; i++) this.#ownerIndex.set(owners[i]!.sourcePath, i)
+      this.#ownerIndexLength = owners.length
+      const rebuilt = this.#ownerIndex.get(sourcePath)
+      return rebuilt !== undefined && owners[rebuilt]?.sourcePath === sourcePath ? rebuilt : -1
+    }
+    if (owners.length === this.#world.owners.length) {
+      const hint = this.#ownerIndex.get(sourcePath)
+      if (hint !== undefined && owners[hint]?.sourcePath === sourcePath) return hint
+    }
+    return owners.findIndex(row => row.sourcePath === sourcePath)
+  }
   #owner(actor: AuthorityEntity, world: Pick<AuthorityObjectLightSnapshot, 'owners'> = this.#view()): {binding: OwnerBinding; index: number; row: OriginalObjectLightOwnerState} {
     const binding = this.#bindings.get(actor.sourcePath)
     check(binding?.actor === actor, 'actor has no admitted light-owner binding'); this.#guard(binding)
-    const index = world.owners.findIndex(row => row.sourcePath === binding.sourcePath)
+    const index = this.#findOwnerIndex(world.owners, binding.sourcePath)
     check(index >= 0, 'bound owner state is unavailable'); return {binding, index, row: world.owners[index]!}
   }
   #illuminationChanged(after:AuthorityObjectLightSnapshot):boolean {
@@ -1985,7 +2008,7 @@ export default class AuthorityObjectLights {
   tryPrepareWalkOffsetFrame(options: ObjectLightSourceFrameOptions, roster: AuthorityRosterVersion): PreparedObjectLights | undefined {
     const referenceEpoch = options.references.allocationEpoch
     const actor = this.#player, operation = options.operations[0], overlay = this.#overlayDrafts.get(options.draft), mask = overlay?.operations[0]
-    const binding = this.#bindings.get(actor.sourcePath), ownerIndex = this.#world.owners.findIndex(row => row.sourcePath === actor.sourcePath)
+    const binding = this.#bindings.get(actor.sourcePath), ownerIndex = this.#findOwnerIndex(this.#world.owners, actor.sourcePath)
     if (!this.#completePopulationReviews || options.registry !== roster.registry || options.commutingActor ||
         !binding?.structure || !binding.reference || ownerIndex < 0 || options.operations.length !== 1 ||
         operation?.kind !== 'offset' || operation.actor !== actor || operation.prefix || overlay?.operations.length !== 1 ||
@@ -1999,7 +2022,7 @@ export default class AuthorityObjectLights {
   tryPrepareWalkTileFrame(options: ObjectLightSourceFrameOptions, roster: AuthorityRosterVersion): PreparedObjectLights | undefined {
     const referenceEpoch = options.references.allocationEpoch
     const actor = this.#player, operation = options.operations[0], overlay = this.#overlayDrafts.get(options.draft), mask = overlay?.operations[0]
-    const binding = this.#bindings.get(actor.sourcePath), ownerIndex = this.#world.owners.findIndex(row => row.sourcePath === actor.sourcePath)
+    const binding = this.#bindings.get(actor.sourcePath), ownerIndex = this.#findOwnerIndex(this.#world.owners, actor.sourcePath)
     if (!this.#completePopulationReviews || options.registry !== roster.registry || options.commutingActor ||
         !binding?.structure || !binding.reference || ownerIndex < 0 || options.operations.length !== 1 ||
         operation?.kind !== 'move' || operation.actor !== actor || operation.prefix || operation.mapId !== actor.map.id ||
@@ -2019,7 +2042,7 @@ export default class AuthorityObjectLights {
   tryPrepareWalkWordFrame(options: ObjectLightSourceFrameOptions, roster: AuthorityRosterVersion): PreparedObjectLights | undefined {
     const referenceEpoch = options.references.allocationEpoch
     const actor = this.#player, overlay = this.#overlayDrafts.get(options.draft), mask = overlay?.operations[0]
-    const binding = this.#bindings.get(actor.sourcePath), ownerIndex = this.#world.owners.findIndex(row => row.sourcePath === actor.sourcePath)
+    const binding = this.#bindings.get(actor.sourcePath), ownerIndex = this.#findOwnerIndex(this.#world.owners, actor.sourcePath)
     if (!this.#completePopulationReviews || options.registry !== roster.registry || options.commutingActor ||
         !binding?.structure || !binding.reference || ownerIndex < 0 || options.operations.length !== 0 ||
         overlay?.operations.length !== 1 || mask?.kind !== 'mask-render' || mask.actor !== actor || mask.mask !== 0xf7ffffff ||

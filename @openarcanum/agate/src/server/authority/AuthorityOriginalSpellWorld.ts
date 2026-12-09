@@ -313,7 +313,7 @@ import {selectOriginalDeathArt,beginOriginalDeathAnimation,updateOriginalDeathAn
 import {ORIGINAL_DEATH_RUN_TABLE,createOriginalDeathGoalRun,stepOriginalDeathGoalRun,type OriginalDeathGoalState,type OriginalDeathGoalContext,type OriginalDeathGoalHost} from './OriginalDeathGoalRun'
 import {captureOriginalRouteTerrainCatalog,readOriginalRouteTerrainBlocked,type OriginalRouteTerrainCatalog} from './OriginalItemBirthTerrain'
 import type {OriginalFateChoice} from '../combat/OriginalFate'
-import AuthorityOriginalItemSpellBackend, {readAuthorityOriginalPrivateItemEligibility,readAuthorityOriginalRegisteredItemEligibility,type AuthorityOriginalItemSpellBackendOptions} from './AuthorityOriginalItemSpellBackend'
+import AuthorityOriginalItemSpellBackend, {readAuthorityOriginalPrivateItemEligibility,readAuthorityOriginalPrivateItemEligibilities,readAuthorityOriginalRegisteredItemEligibility,readAuthorityOriginalRegisteredItemEligibilities,type AuthorityOriginalItemSpellBackendOptions} from './AuthorityOriginalItemSpellBackend'
 import type {AuthoritySpellAdmissionWorld} from './AuthoritySpellAdmissionWorld'
 import AuthorityEyeCandyPool, {assertAuthoritySourceSceneryEffectTargetsExcluded,assertAuthoritySourceActorEffectTargetsExcluded,snapshotAuthorityOriginalOverlayWords,prepareAuthorityOriginalOverlayWordRestore,type AuthorityEyeCandyPublicationContext} from './AuthorityEyeCandyPool'
 const damageOverlayBind=AuthorityEyeCandyPool.prototype.bindNativeDamage,damageOverlayFore=AuthorityEyeCandyPool.prototype.nativeDamageForeWords,
@@ -11929,6 +11929,12 @@ export default class AuthorityOriginalSpellWorld {
     if(!work)return readAuthorityOriginalPrivateItemEligibility(owned.backend,target,spellId)
     check(work.phase==='applied'&&work.generation&&work.applied.has(work.last)&&!this.#preparing&&!this.#transitioning,'complete applied Source registry required for private inventory projection')
     return this.#normalOperation(work,()=>readAuthorityOriginalRegisteredItemEligibility(owned.backend,work.generation!,target,spellId))
+  }
+  readPrivateInventoryItemUseEligibilities(requests:readonly {target:AuthorityEntity;spellId:150|189}[]):ReturnType<AuthorityOriginalItemSpellBackend['readUseEligibilities']>{
+    const {owned}=this.#scope(),work=this.#restore
+    if(!work)return readAuthorityOriginalPrivateItemEligibilities(owned.backend,requests)
+    check(work.phase==='applied'&&work.generation&&work.applied.has(work.last)&&!this.#preparing&&!this.#transitioning,'complete applied Source registry required for private inventory projection')
+    return this.#normalOperation(work,()=>readAuthorityOriginalRegisteredItemEligibilities(owned.backend,work.generation!,requests))
   }
   /** Retain the actual Source controller. The world does not take over its
    * disposal; its fixed goal/restore policy becomes part of route admission. */

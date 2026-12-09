@@ -7906,15 +7906,29 @@ export class AuthorityServer {
     }catch(error){if(!published)tx?.rollback();return this.reject(command.id,published?'ITEM_USE_COMMITTED':'ITEM_USE_FAULT',errorMessage(error))}
   }
 
+  #findLiveSourceItemSpellTarget(id: string): AuthorityEntity | null {
+    if (id !== ORIGINAL_SALVE_17190_TARGET && id !== this.player.id) return null
+    let target: AuthorityEntity | undefined
+    if (id === this.player.id) {
+      target = this.player
+    } else {
+      for (const actor of this.map.entityManager.entities.values()) {
+        const entity = actor as unknown as AuthorityEntity
+        if (entity.map === this.map && entity.sourcePath === id) { target = entity; break }
+      }
+    }
+    if (!target || target.map !== this.map || this.map.entityManager.entities.get(target.id) !== target ||
+        target.scriptOff === true || target.base.flags.hasAny(['Off', 'DontDraw', 'Destroyed', 'Inventory'])) return null
+    return target
+  }
+
   /** Target capabilities come from the selected backend and live allocation.
    * Source NPCs need no authored Combat actor or public attack permission. */
   private itemSpellTarget(id: string,spellId:150|189=150): AuthorityEntity | null {
     if (!this.originalSpellCasting || this.#nativeAwayFromCombatMap()) return null
     if (this.sourceSpellWorld) {
-      if (id !== ORIGINAL_SALVE_17190_TARGET && id!==this.player.id) return null
-      const target = id===this.player.id?this.player:authorityEntities(this.map).find(actor => actor.sourcePath === id)
-      if (!target || target.map !== this.map || this.map.entityManager.entities.get(target.id) !== target ||
-          target.scriptOff === true || target.base.flags.hasAny(['Off', 'DontDraw', 'Destroyed', 'Inventory'])) return null
+      const target = this.#findLiveSourceItemSpellTarget(id)
+      if (!target) return null
       return AuthorityOriginalSpellWorld.prototype.readPrivateInventoryItemUseEligibility.call(this.sourceSpellWorld,target,spellId).ready ? target : null
     }
     return id === this.player.id && this.potionTarget(id) && this.ownedItemSpellBackend?.readUseEligibility(this.player).ready ? this.player : null
@@ -8727,24 +8741,42 @@ export class AuthorityServer {
    * actor's sequence can cause an owner inventory request. */
   private itemSpellActionContext(): string | null {
     if (this.#nativeAwayFromCombatMap()) return null
-    return this.itemSpellBackend ? JSON.stringify([this.combat.canAct(this.player.id), this.combat.isBusy(this.player.id),
-      ...(this.sourceSpellWorld ? [this.itemSpellTarget(ORIGINAL_SALVE_17190_TARGET,150) !== null,this.itemSpellTarget(this.player.id,150)!==null,
-        this.itemSpellContent?.definition(189)&&this.spellEyeCandyContent?.definition(189,2)?[this.itemSpellTarget(ORIGINAL_SALVE_17190_TARGET,189)!==null,this.itemSpellTarget(this.player.id,189)!==null]:false] : [])]) : null
+    if (!this.itemSpellBackend) return null
+    const canAct = this.combat.canAct(this.player.id), isBusy = this.combat.isBusy(this.player.id)
+    if (!this.sourceSpellWorld) return JSON.stringify([canAct, isBusy])
+    const has189 = Boolean(this.itemSpellContent?.definition(189) && this.spellEyeCandyContent?.definition(189, 2))
+    if (!this.originalSpellCasting) return JSON.stringify([canAct, isBusy, false, false, has189 ? [false, false] : false])
+    const npcTarget = this.#findLiveSourceItemSpellTarget(ORIGINAL_SALVE_17190_TARGET)
+    const pcTarget = this.#findLiveSourceItemSpellTarget(this.player.id)
+    const requests: {target: AuthorityEntity; spellId: 150 | 189}[] = []
+    let npc150 = -1, pc150 = -1, npc189 = -1, pc189 = -1
+    if (npcTarget) { npc150 = requests.length; requests.push({target: npcTarget, spellId: 150}) }
+    if (pcTarget) { pc150 = requests.length; requests.push({target: pcTarget, spellId: 150}) }
+    if (has189) {
+      if (npcTarget) { npc189 = requests.length; requests.push({target: npcTarget, spellId: 189}) }
+      if (pcTarget) { pc189 = requests.length; requests.push({target: pcTarget, spellId: 189}) }
+    }
+    const results = requests.length
+      ? AuthorityOriginalSpellWorld.prototype.readPrivateInventoryItemUseEligibilities.call(this.sourceSpellWorld, requests)
+      : []
+    const ready = (index: number) => index >= 0 && results[index]!.ready
+    return JSON.stringify([canAct, isBusy, ready(npc150), ready(pc150), has189 ? [ready(npc189), ready(pc189)] : false])
   }
-  private itemSpellInventoryContext(snapshot: {resources?: ReturnType<AuthorityResources['publicView']>; combat?: ReturnType<AuthorityCombat['publicView']>}): string | null {
+  private itemSpellInventoryContext(snapshot: {resources?: ReturnType<AuthorityResources['publicView']>; combat?: ReturnType<AuthorityCombat['publicView']>}, actionContext?: string | null): string | null {
     if (!this.itemSpellBackend || this.#nativeAwayFromCombatMap()) return null
+    const resolvedAction = actionContext !== undefined ? actionContext : this.itemSpellActionContext()
     if (this.sourceSpellWorld) {
       const rows = snapshot.resources?.actors.filter(actor => actor.id === this.player.id || actor.id === ORIGINAL_SALVE_17190_TARGET)
       if (!rows || rows.length !== 2) throw new Error('Selected source item-spell inventory context is unavailable')
       return JSON.stringify([this.scriptEpoch, this.mapId, snapshot.resources!.epoch,
         rows.map(actor => [actor.id, actor.profile, actor.life, actor.hitPoints, actor.maxHitPoints, actor.fatiguePoints, actor.maxFatigue]),
-        this.itemSpellActionContext()])
+        resolvedAction])
     }
     const resources = snapshot.resources, actor = resources?.actors.find(row => row.id === this.player.id),
       combat = snapshot.combat?.actors.find(row => row.id === this.player.id)
     if (!resources || !actor || !combat) throw new Error('Controlled item-spell inventory context is unavailable')
     return JSON.stringify([this.scriptEpoch, this.mapId, resources.epoch, actor.id, actor.profile, actor.life,
-      actor.hitPoints, actor.maxHitPoints, actor.fatiguePoints, actor.maxFatigue, this.itemSpellActionContext()])
+      actor.hitPoints, actor.maxHitPoints, actor.fatiguePoints, actor.maxFatigue, resolvedAction])
   }
 
   privateItemResult<T extends ItemResult>(result: T): T {
@@ -10526,13 +10558,16 @@ export class AuthorityServer {
     this.aiActionsChanged = false
     // A stun can expire underneath ordinary Hit feedback while the public pose
     // stays Hit. Its real eligibility change still needs a private view refresh.
-    let itemSpellReadinessChanged: boolean
-    try {itemSpellReadinessChanged = this.itemSpellActionContext() !== this.publishedItemSpellActionContext}
+    let itemSpellReadinessChanged: boolean, precheckedActionContext: string | null
+    try {
+      precheckedActionContext = this.itemSpellActionContext()
+      itemSpellReadinessChanged = precheckedActionContext !== this.publishedItemSpellActionContext
+    }
     catch (error) {console.error('Authoritative item-spell readiness halted:', errorMessage(error)); void this.stop(); return}
     // Animation/private readiness publishes without expiring unrelated
     // inventory/dialogue/travel views on every light tick.
     const npcHitFrameChanged=this.sourceSpellWorld?.independentNpcHitFrameChanged(npcHitClockBefore)
-    if (moved || lightsChanged || eyeCandyChanged || changed || aiChanged || actionsChanged || combatTick?.changed || this.vitalsChanged || this.scriptEffects.length || itemSpellReadinessChanged || this.#pendingScriptedDialogues.length || this.#itemSpellRetirementPending || npcHitFrameChanged) this.publish(movementFinished || changed || actionsChanged || combatTick?.changed || this.vitalsChanged || this.scriptEffects.length > 0 || this.#pendingScriptedDialogues.length > 0)
+    if (moved || lightsChanged || eyeCandyChanged || changed || aiChanged || actionsChanged || combatTick?.changed || this.vitalsChanged || this.scriptEffects.length || itemSpellReadinessChanged || this.#pendingScriptedDialogues.length || this.#itemSpellRetirementPending || npcHitFrameChanged) this.publish(movementFinished || changed || actionsChanged || combatTick?.changed || this.vitalsChanged || this.scriptEffects.length > 0 || this.#pendingScriptedDialogues.length > 0, precheckedActionContext)
   }
 
   /** Genuine runtime registrations rebind the selected source owners around
@@ -10843,7 +10878,7 @@ export class AuthorityServer {
     }
     for (const [id, hash] of this.nativeFixedTemplateHashes) {
       const entity = this.ownership.items.get(id)?.entity
-      if (!entity || (entity.base.type === 'Gold' ? !this.gold?.reviewGold(entity) : !(this.merchantInventoryHost?.reviewNativeItem(entity) || this.potionInventory?.reviewNativeItem(entity)))) {
+      if (!entity || (entity.base.type === 'Gold' ? !this.gold?.reviewGold(entity) : !(this.merchantInventoryHost?.reviewNativeItem(entity, true) || this.potionInventory?.reviewNativeItem(entity)))) {
         throw new Error('Fixed native item publication source changed')
       }
       append(entity, hash, true)
@@ -11071,14 +11106,16 @@ export class AuthorityServer {
     return integer(revision) && revision >= this.mutationRevision && revision <= this.revision
   }
 
-  publish(mutated = true) {
+  publish(mutated = true, precheckedActionContext?: string | null) {
     const profileSpan = authorityProfile.begin('publication', 'Publish snapshots')
     try {
     if (this.stopped) return
+    let actionContext: string | null | undefined = precheckedActionContext
     if(this.#itemSpellRetirementPending){
       this.#itemSpellRetirementPending=false
       try{this.invalidateConversations()}catch(error){this.#itemSpellRetirementPending=true;throw error}
       mutated=true
+      actionContext = undefined
     }
     this.refreshOriginalMapLighting()
     if (mutated) this.merchants?.invalidateOnMutation()
@@ -11097,7 +11134,8 @@ export class AuthorityServer {
         continue
       }
       if (snapshot && !itemSpellContextObserved) {
-        itemSpellContext = this.itemSpellInventoryContext(snapshot)
+        if (actionContext === undefined) actionContext = this.itemSpellActionContext()
+        itemSpellContext = this.itemSpellInventoryContext(snapshot, actionContext)
         itemSpellContextObserved = true
       }
     try {
@@ -11111,7 +11149,7 @@ export class AuthorityServer {
     if (itemSpellContextObserved) this.publishedItemSpellInventoryContext = itemSpellContext
     // With no audience a later first owner reads the current private view.
     // Retire this status transition now rather than republishing every tick.
-    this.publishedItemSpellActionContext = this.itemSpellActionContext()
+    this.publishedItemSpellActionContext = actionContext !== undefined ? actionContext : this.itemSpellActionContext()
     // A native DLG credit can change an existing pile without changing item
     // ownership. Reuse the private invalidation event; no balance enters the
     // public snapshot, and the client reads the current authoritative view.

@@ -1032,3 +1032,89 @@ MicroProfiler captures with zero drops. The engine typecheck, build and 98
 focused tests passed. The progression checkpoint fixture now uses the
 engine's current schema constant. Receipts and captures are under
 `local-data/test-results/2026-12-05-walk-multiple-drafts/`.
+
+## Publication, population review, and item-spell readiness cuts, 2026-12-09
+
+A headless V8 CPU profile over 25 steady-state Shrouded Hills Walk ticks
+(after initial generator birth) highlighted five unindexed or allocating paths
+across `publish()`, `commitPcWalk()`, and `finalizeDraft()`:
+
+1. **Item-spell readiness (`AuthorityServer`, `AuthorityOriginalItemSpellBackend`,
+   `AuthorityOriginalSpellWorld`):** `itemSpellActionContext()` previously ran
+   up to three times per published tick (12 full `#validate()` + `#ready()`
+   passes, plus linear `authorityEntities(this.map).find(...)` scans). It now
+   batches the live target/spell checks through
+   `readPrivateInventoryItemUseEligibilities()` (one `#validate()` and one
+   per-target `#ready()` per tick), scans the entity map directly without
+   copying all 3,424 entities, and passes the pre-publish live reading into
+   `publish()` unless a deferred retirement invalidates conversations.
+2. **Light owner index (`AuthorityObjectLights`):** Replaced linear
+   `owners.some` / `owners.findIndex` scans in `assertSelectedSourceBindings`,
+   `#owner`, and the versioned Walk frame preparers with a self-verifying O(1)
+   `sourcePath -> index` lookup (`owners[index]?.sourcePath === sourcePath`).
+3. **Recipe prototype pin (`OriginalInventoryRecipePrototypes`):** Extended
+   `pinPrototype` to verify prototype chains, enumerable prototype chains,
+   own-key counts, `manager`/`entity`/component-token metadata descriptors,
+   absent component keys, and `Flags._set` contents/order directly so
+   `assertCurrent()` no longer reruns allocating `checkPrototype` deep
+   comparisons on every `finalizeDraft()`.
+4. **Ownership census, source matching, and critter resources
+   (`InventoryOwnership`, `OriginalSourceEntity`, `OriginalMerchantInventoryHost`,
+   `OriginalCritterResources`):** Replaced `JSON.stringify([...flags])` and
+   35-element tuple allocations in `ownershipValidationCensus` /
+   `reviewOwnershipCensusWitness` with flat witnesses and direct iterable
+   comparisons, avoided `Object.defineProperty` per entity on a null-prototype
+   array, passed `publicationLayout = true` from `nativeItemRecords` to
+   `reviewNativeItem`, and removed per-key array spreads and redundant
+   allocations in `exactSource`, `matchesOriginalSourceEntity`, and
+   `OriginalCritterResources`.
+5. **Fixed-roster population review and NPC copy lineage
+   (`AuthorityFixedAllocationStructure`, `AuthorityReferenceUniverse`,
+   `AuthorityRuntimeReferences`, `OriginalNpcCopyEcs`, `AuthorityNpcBirths`):**
+   Batched canonical component-name and verified-map checks within
+   invocation-local callback-free fixed-roster passes (resetting immediately on
+   any non-initial or non-fixed row and re-checking at loop exit), hoisted
+   repeated `#live()` checks in `#assertPopulationReview`, and precomputed
+   prototype/component keys and coverage tables for `assertLineage`.
+
+On the 25-tick headless Walk V8 profile, total `#advanceSimulationSteps` JS
+dropped from 3,124.0 ms to 2,227.4 ms (-28.7%), `publish` dropped from
+1,649.8 ms to 1,236.3 ms (-25.1%), `#nativeMovementSteps` dropped from
+1,034.4 ms to 720.7 ms (-30.3%), and steady-state idle 25 ms ticks dropped
+from 32.1 ms p50 to ~18–22 ms.
+
+| Full Electron Shrouded Hills campaign (`--melee --melee-seed 92 --travel-restart --campaign --xvfb`) | Baseline (`36e607f`, Dec 8) | Optimized (Dec 9) | Change |
+| --- | ---: | ---: | ---: |
+| All ticks p50 | 210.637 ms | 75.294 ms | -64.3% |
+| All ticks p95 | 363.753 ms | 246.375 ms | -32.3% |
+| Active ticks p50 | 278.473 ms | 181.099 ms | -35.0% |
+| Active ticks p95 | 396.942 ms | 272.406 ms | -31.4% |
+| Native Walk ticks p50 | 277.138 ms | 180.620 ms | -34.8% |
+| Native Walk ticks p95 | 383.690 ms | 259.353 ms | -32.4% |
+| Versioned offset ticks p50 | 268.432 ms | 172.073 ms | -35.9% |
+| Versioned offset ticks p95 | 360.701 ms | 238.411 ms | -33.9% |
+| Same-sector Walk ticks p50 | 285.962 ms | 203.177 ms | -29.0% |
+| Same-sector Walk ticks p95 | 381.658 ms | 270.420 ms | -29.1% |
+| Sector-crossing ticks p95 | 926.133 ms | 738.966 ms | -20.2% |
+| Command acknowledgement p50 / p95 | 217.4 / 269.8 ms | 163.8 / 227.9 ms | -24.7% / -15.5% |
+| Estimated missed start slots | 6,481 | 5,339 | -17.6% |
+| Active ticks above 50 ms target | 489 of 489 | 635 of 635 | Open |
+
+Both runs used the same imported Shrouded Hills campaign world (manifest SHA-256
+`f309af1ef31b8231a63277204e5ec733a8c6ffb20cd2901443a8bb347f512fd4`), melee seed
+92, Electron 44.7.0, 512 MiB old-space, 8 MiB semi-space, 8 GiB per-process
+data limit, and one V8 helper. Each processed 2,205 native motion drafts
+(1,850 offset, 160 word, 189 tile) and completed dagger pickup/equipment,
+William Radcliffe dialogue, melee strike, Sogg Charisma purchase/recruitment/wait,
+temple travel, checkpoint save/reload, and fresh-process restart with zero
+application errors. Full repository typecheck (all 12 TypeScript configs, 2,313
+files), engine build, and 636 focused `@openarcanum/agate` unit tests passed.
+The receipt is at
+`local-data/test-results/2026-12-09-walk-responsiveness/desktop.json`.
+
+The 50 ms authority responsiveness gate remains open. Reaching 50 ms will
+require deeper versioned mutation boundaries across the remaining dominant
+full-population scans: the two `Ownership validation` passes inside
+`withNativePublicationCensus`, `AuthorityObjectLights.projection()` ->
+`assertPopulationReview`, and repeated `Read PC motion inputs` /
+`OriginalInventoryRecipePrototypes.assertCurrent()` work inside `commitPcWalk`.

@@ -260,25 +260,139 @@ function checkPrototype(prototype: Prototype, manager: Manager, template: Source
   return omissions
 }
 interface PinnedProperty { readonly object: object; readonly key: PropertyKey; readonly value: unknown; readonly descriptor: PropertyDescriptor }
+interface PinnedObject { readonly object: object; readonly prototype: object | null; readonly keyCount: number }
+interface PinnedFlagSet { readonly set: Set<unknown>; readonly prototype: object | null; readonly values: readonly unknown[] }
+const COMPONENT_ENTRIES = Object.entries(Components).map(([name, Constructor]) => ({
+  name,
+  key: name[0]!.toLowerCase() + name.slice(1),
+  Constructor,
+}))
 const sameDescriptor = (a: PropertyDescriptor | undefined, b: PropertyDescriptor): boolean => !!a && a.value === b.value && a.writable === b.writable && a.enumerable === b.enumerable && a.configurable === b.configurable && a.get === b.get && a.set === b.set
-function pinPrototype(prototype: Prototype): () => void {
-  const properties: PinnedProperty[] = [], prototypes: { object: object; prototype: object | null }[] = [], seen = new Set<object>()
+function collectPrototypeChain(value: object, chains: Map<object, object | null>): boolean {
+  let current = Object.getPrototypeOf(value) as object | null
+  let depth = 0
+  while (current !== null) {
+    if (++depth > 32) return false
+    if (chains.has(current)) return true
+    for (const _ in current) return false
+    const parent = Object.getPrototypeOf(current) as object | null
+    chains.set(current, parent)
+    current = parent
+  }
+  return true
+}
+function pinPrototype(prototype: Prototype, manager?: Manager, template?: SourceTemplate, sharedChains?: Map<object, object | null>): { guard: () => void; complete: boolean } {
+  const properties: PinnedProperty[] = [], objects: PinnedObject[] = [], flagSets: PinnedFlagSet[] = [], seen = new Set<object>()
+  const chains = sharedChains ?? new Map<object, object | null>()
+  let complete = Boolean(manager && template)
+  const recordObject = (value: object): void => {
+    const proto = Object.getPrototypeOf(value) as object | null
+    objects.push({ object: value, prototype: proto, keyCount: Reflect.ownKeys(value).length })
+    if (complete && !collectPrototypeChain(value, chains)) complete = false
+  }
   const pin = (value: unknown): void => {
     if (!value || typeof value !== 'object' || seen.has(value)) return
-    seen.add(value); prototypes.push({ object: value, prototype: Object.getPrototypeOf(value) })
+    seen.add(value); recordObject(value)
     for (const key of Reflect.ownKeys(value)) {
       if (key === 'entity' || key === '_parent' || key === '_prototype') continue
       const descriptor = Object.getOwnPropertyDescriptor(value, key)!
       if (!Object.hasOwn(descriptor, 'value')) fail('source closure has an accessor')
       properties.push({ object: value, key, value: descriptor.value, descriptor })
-      if (key !== '_set') pin(descriptor.value)
+      if (key === '_set') {
+        if (descriptor.value instanceof Set) {
+          flagSets.push({ set: descriptor.value, prototype: Object.getPrototypeOf(descriptor.value) as object | null, values: [...descriptor.value] })
+        } else complete = false
+      } else {
+        pin(descriptor.value)
+      }
     }
   }
-  const tokens = prototype.components, components = tokens.map(token => Reflect.get(prototype, (token.componentName || token.name)[0]!.toLowerCase() + (token.componentName || token.name).slice(1)))
+  const tokens = prototype.components
+  const tokenMeta = tokens.map(token => {
+    const name = token.componentName || token.name
+    return {
+      token,
+      name,
+      key: name[0]!.toLowerCase() + name.slice(1),
+      componentNameDesc: Object.getOwnPropertyDescriptor(token, 'componentName'),
+      nameDesc: Object.getOwnPropertyDescriptor(token, 'name'),
+      prototypeDesc: Object.getOwnPropertyDescriptor(token, 'prototype'),
+    }
+  })
+  const components = tokenMeta.map(meta => Reflect.get(prototype, meta.key))
+  const componentDescriptors = tokenMeta.map(meta => Object.getOwnPropertyDescriptor(prototype, meta.key))
+  const managerDescriptor = manager ? Object.getOwnPropertyDescriptor(prototype, 'manager') : undefined
+  const componentsPropDescriptor = Object.getOwnPropertyDescriptor(prototype, 'components')
+  const prototypeProto = Object.getPrototypeOf(prototype) as object | null
+  if (complete) {
+    if (!managerDescriptor || !Object.hasOwn(managerDescriptor, 'value') || managerDescriptor.value !== manager ||
+      !componentsPropDescriptor || !Object.hasOwn(componentsPropDescriptor, 'value') || componentsPropDescriptor.value !== tokens ||
+      !collectPrototypeChain(prototype, chains)) {
+      complete = false
+    }
+    for (let i = 0; i < components.length; i++) {
+      const comp = components[i] as object | undefined
+      const desc = componentDescriptors[i]
+      if (!comp || typeof comp !== 'object' || !desc || !Object.hasOwn(desc, 'value')) { complete = false; break }
+      const entityDesc = Object.getOwnPropertyDescriptor(comp, 'entity')
+      if (!entityDesc || !Object.hasOwn(entityDesc, 'value') || entityDesc.value !== prototype) { complete = false; break }
+      properties.push({ object: comp, key: 'entity', value: prototype, descriptor: entityDesc })
+    }
+  }
+  const rawNames = template ? new Set(Object.keys(template.sourceRaw)) : null
+  const absentKeys = rawNames ? COMPONENT_ENTRIES.filter(entry => !rawNames.has(entry.name)).map(entry => entry.key) : []
   pin(tokens); for (const component of components) pin(component)
-  return () => {
-    if (prototype.components !== tokens || tokens.some((token, index) => Reflect.get(prototype, (token.componentName || token.name)[0]!.toLowerCase() + (token.componentName || token.name).slice(1)) !== components[index]) ||
-      prototypes.some(row => Object.getPrototypeOf(row.object) !== row.prototype) || properties.some(row => !sameDescriptor(Object.getOwnPropertyDescriptor(row.object, row.key), row.descriptor) || Reflect.get(row.object, row.key) !== row.value)) fail('initialized source closure identity was superseded')
+  return {
+    complete,
+    guard: () => {
+      if (complete) {
+        if (!(prototype instanceof Prototype) || Object.getPrototypeOf(prototype) !== prototypeProto ||
+          !sameDescriptor(Object.getOwnPropertyDescriptor(prototype, 'manager'), managerDescriptor!) ||
+          !sameDescriptor(Object.getOwnPropertyDescriptor(prototype, 'components'), componentsPropDescriptor!)) {
+          fail('initialized source closure identity was superseded')
+        }
+        for (let i = 0; i < absentKeys.length; i++) {
+          if (Reflect.get(prototype, absentKeys[i]!) !== undefined) fail(`prototype ${template!.prototypeId} has an extra component`)
+        }
+      } else if (prototype.components !== tokens) {
+        fail('initialized source closure identity was superseded')
+      }
+      for (let i = 0; i < tokenMeta.length; i++) {
+        const meta = tokenMeta[i]!
+        if ((meta.componentNameDesc ? !sameDescriptor(Object.getOwnPropertyDescriptor(meta.token, 'componentName'), meta.componentNameDesc) : Object.getOwnPropertyDescriptor(meta.token, 'componentName') !== undefined) ||
+          (meta.nameDesc ? !sameDescriptor(Object.getOwnPropertyDescriptor(meta.token, 'name'), meta.nameDesc) : Object.getOwnPropertyDescriptor(meta.token, 'name') !== undefined) ||
+          (meta.prototypeDesc ? !sameDescriptor(Object.getOwnPropertyDescriptor(meta.token, 'prototype'), meta.prototypeDesc) : Object.getOwnPropertyDescriptor(meta.token, 'prototype') !== undefined)) {
+          fail('initialized source closure identity was superseded')
+        }
+        if (complete) {
+          if (!sameDescriptor(Object.getOwnPropertyDescriptor(prototype, meta.key), componentDescriptors[i]!)) fail('initialized source closure identity was superseded')
+        } else if (Reflect.get(prototype, meta.key) !== components[i]) {
+          fail('initialized source closure identity was superseded')
+        }
+      }
+      for (let i = 0; i < objects.length; i++) {
+        const row = objects[i]!
+        if (Object.getPrototypeOf(row.object) !== row.prototype || (complete && Reflect.ownKeys(row.object).length !== row.keyCount)) {
+          fail('initialized source closure identity was superseded')
+        }
+      }
+      for (let i = 0; i < properties.length; i++) {
+        const row = properties[i]!
+        if (!sameDescriptor(Object.getOwnPropertyDescriptor(row.object, row.key), row.descriptor)) {
+          fail('initialized source closure identity was superseded')
+        }
+      }
+      for (let i = 0; i < flagSets.length; i++) {
+        const row = flagSets[i]!
+        if (!(row.set instanceof Set) || Object.getPrototypeOf(row.set) !== row.prototype || row.set.size !== row.values.length) {
+          fail('initialized source closure identity was superseded')
+        }
+        let idx = 0
+        for (const value of row.set) {
+          if (value !== row.values[idx++]) fail('initialized source closure identity was superseded')
+        }
+      }
+    },
   }
 }
 
@@ -338,7 +452,7 @@ export function initializeOriginalBirthPrototypes(manager: Manager, catalogs: Or
       try {const identity=prototypeSourceApply(prototypeSourceDocument,manager,[current]) as string|null
         if(identity!==null)prototypeSourceApply(prototypeSourceMapSet,previousDocuments,[template.prototypeId,identity])} catch { /* No initial loader lineage to preserve. */ }
     }
-    guards.push(pinPrototype(current!))
+    guards.push(pinPrototype(current!).guard)
   }
   const baseline = () => {
     if (manager.prototypes !== previous || !sameDescriptor(Object.getOwnPropertyDescriptor(manager, 'prototypes'), descriptor) || previous.size !== rows.length ||
@@ -367,11 +481,12 @@ export function initializeOriginalBirthPrototypes(manager: Manager, catalogs: Or
     }
   }
   baseline()
-  const registry = replace.size ? next : previous, captures = templates.map(template => {
-    const prototype = registry.get(String(template.prototypeId))!
+  const registry = replace.size ? next : previous, sharedChains = new Map<object, object | null>(), captures = templates.map(template => {
+    const key = String(template.prototypeId), prototype = registry.get(key)!
     checkPrototype(prototype, manager, template, false)
-    return { template, prototype, guard: pinPrototype(prototype) }
-  })
+    const pinned = pinPrototype(prototype, manager, template, sharedChains)
+    return { key, template, prototype, guard: pinned.guard, complete: pinned.complete }
+  }), chainEntries = [...sharedChains]
   if (replace.size) Object.defineProperty(manager, 'prototypes', { ...descriptor, value: registry })
   // Close EVERY actual construction before publishing ANY role. These loops
   // dispatch no provider, getter or ambient Array iterator between validation
@@ -390,10 +505,17 @@ export function initializeOriginalBirthPrototypes(manager: Manager, catalogs: Or
     ...(blood ? {bloodContentIdentity:blood.identity} : {}),
     installed: Object.freeze(installed), normalized: Object.freeze(normalized), assertCurrent: () => {
     if (manager.prototypes !== registry) fail('initialized prototype registry was replaced')
-    for (const { template, prototype, guard } of captures) {
+    for (let i = 0; i < chainEntries.length; i++) {
+      const [proto, parent] = chainEntries[i]!
+      if (Object.getPrototypeOf(proto) !== parent) fail('initialized source closure identity was superseded')
+      for (const _ in proto) fail('initialized source closure identity was superseded')
+    }
+    for (let i = 0; i < captures.length; i++) {
+      const { key, template, prototype, guard, complete } = captures[i]!
       assertTemplate(template)
-      if (registry.get(String(template.prototypeId)) !== prototype) fail('initialized native prototype was replaced')
-      guard(); checkPrototype(prototype, manager, template, false)
+      if (registry.get(key) !== prototype) fail('initialized native prototype was replaced')
+      guard()
+      if (!complete) checkPrototype(prototype, manager, template, false)
     }
   } })
 }

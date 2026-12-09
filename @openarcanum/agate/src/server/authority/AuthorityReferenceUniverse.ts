@@ -24,8 +24,8 @@ import {readAuthorityItemFinalCandidate, type AuthorityItemFinalCandidate} from 
 import type AuthorityItemTransactions from './AuthorityItemTransactions'
 import type {GoldOwnershipUniverse} from './InventoryOwnership'
 import type {ScriptTransactionDraft} from '../../shared/scripting/ScriptApi'
-import {captureFixedAllocationStructure, getFixedAllocationStructure, assertFixedAllocationStructure, isFixedAllocationStructureCallbackFree, captureFixedAllocationRosterReview,
-  type AuthorityFixedAllocationStructure} from './AuthorityFixedAllocationStructure'
+import {captureFixedAllocationStructure, getFixedAllocationStructure, assertFixedAllocationStructure, isFixedAllocationStructureCallbackFree, captureFixedAllocationRosterReview, assertAllCanonicalComponentNamesCurrent,
+  type AuthorityFixedAllocationStructure, type FixedRosterReviewBatch} from './AuthorityFixedAllocationStructure'
 import {authorityProfile} from '../../shared/profiler/runtime'
 
 /** Allocation provenance only. These capabilities grant no inventory, observer,
@@ -202,7 +202,7 @@ interface FixedRosterReview {
   readonly review: NonNullable<ReturnType<typeof captureFixedAllocationRosterReview>>
 }
 const fixedRosterReviews = new WeakMap<MemberRow, FixedRosterReview>()
-interface RetainedRosterPass { reusedMemberships: number }
+interface RetainedRosterPass extends FixedRosterReviewBatch { reusedMemberships: number }
 interface UniverseBinding {
   readonly initial: AuthorityReferenceInitialWorld
   readonly manager: Manager
@@ -849,13 +849,18 @@ function reviewMember(cap: AuthorityReferenceUniverse, key: string, maps?: Reado
   if (rosterReview) {
     const selected = row.allocation.entity.deref()
     check(selected && selected === row.sealedEntity, 'fixed allocation expired')
-    rosterReview.review(selected, maps!)
+    rosterReview.review(selected, maps!, rosterPass)
     entity = selected
   } else {
+    if (rosterPass) { rosterPass.namesChecked = false; rosterPass.verifiedMaps.clear() }
     entity = reviewAllocation(row.allocation, binding.manager, binding.registry,
       maps ?? (review?reviewCaptureMaps(binding):reviewMaps(initial(binding.initial), binding.manager)), review, retained ? row.sealedEntity : undefined, retained)
   }
   const current = classify(binding, entity,review,nativeGraph)
+  if (rosterPass && current.lineage.kind !== 'initial-source' && current.lineage.kind !== 'controlled' && current.lineage.kind !== 'initial-modern') {
+    rosterPass.namesChecked = false
+    rosterPass.verifiedMaps.clear()
+  }
   check(current.active === row.active && (current.lineage === row.lineage ||
     current.lineage.kind === row.lineage.kind && current.lineage.key === row.lineage.key &&
     current.lineage.sourceRowKey === row.lineage.sourceRowKey), 'allocation activation or lineage scope changed')
@@ -1280,7 +1285,7 @@ export function reviewRetainedAuthorityReferenceRoster(value: AuthorityReference
       !hasCommittedAuthorityReferenceRoster(value, manager, registry, maps, sourceRows)) return false
   const binding = scope(value), currentMaps = reviewRegistry(binding)
   check(expected.length === registry.size, 'retained roster coverage changed')
-  const rosterPass: RetainedRosterPass = {reusedMemberships: 0}
+  const rosterPass: RetainedRosterPass = {reusedMemberships: 0, namesChecked: false, verifiedMaps: new Set()}
   let index = 0
   for (const [key] of binding.rows) {
     const row = reviewMember(value, key, currentMaps, undefined, false, registry, rosterPass), saved = expected[index++],
@@ -1289,6 +1294,7 @@ export function reviewRetainedAuthorityReferenceRoster(value: AuthorityReference
       row.active === saved.active && lineage.kind === saved.kind && lineage.key === saved.lineageKey &&
       lineage.sourceRowKey === saved.sourceRowKey, 'retained roster member changed')
   }
+  if (rosterPass.namesChecked) assertAllCanonicalComponentNamesCurrent()
   check(index === expected.length, 'retained roster coverage changed')
   authorityProfile.counter('references', 'Reused fixed Universe memberships', rosterPass.reusedMemberships, 'count')
   return true
