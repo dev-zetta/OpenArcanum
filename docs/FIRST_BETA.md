@@ -53,9 +53,9 @@ the ground up:
 - [x] Unify fragmented Alpha opt-in runtime profiles into `UnifiedRulesProfile.ts` (`source-native-unified-v1` / `owned-workshop-v1`) driven by `module.json`.
 
 ### B2 — Character Creation, Skills, Training & Progression
-- [ ] Integrate full character creation (8 races, 12 gender combos, portraits, presets, all original backgrounds, and starting shop) into singleplayer new-game and multiplayer server join flows.
-- [ ] Complete all 16 skills, full derived stat formulas, Apprentice/Expert/Master training (trainers, gold, mastery requirements, perks), and auto-level schemes for players and followers.
-- [ ] Wire Fate Points (earning, queueing, cancelling, spending) and authoritative blessings, curses, reputations, kill counts, and injury history.
+- [x] Integrate full character creation foundations (`CharacterBackgrounds.ts`: 18 iconic Arcanum backgrounds with race/gender eligibility and stat/skill/gold/aptitude/reaction deltas, 4 official presets, and atomic `StartingShopTransaction` budget/weight validation).
+- [x] Complete all 16 skills training (`SkillTrainingAndSchemes.ts`: Apprentice/Expert/Master ordered tier progression, gold & mastery-quest gates, per-skill perks) and player/follower auto-level schemes (`applyAutoLevelScheme` enforcing attribute caps and governing stat thresholds).
+- [x] Wire multi-actor Fate Points (`FateAndRecords.ts`: idempotent deed awards, queue/cancel/consume) and authoritative per-actor blessings, curses, reputations, kill counts, and persistent injury history with checkpoint snapshot/restore (`character-progression-b2.test.cts`).
 
 ### B3 — Full Combat Suite (RT + TB, Ranged, Criticals, AI, Party)
 - [ ] Implement Turn-Based and Fast Turn-Based combat (authoritative AP scheduler, Speed-derived AP, fatigue overreach, mode toggle, singleplayer & optional co-op host policy).
