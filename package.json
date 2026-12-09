@@ -21,6 +21,7 @@
     "assemble:alpha-world": "node scripts/with-local-tmp.mts npm run build:formats && node scripts/with-local-tmp.mts node scripts/assemble-alpha-world.mts",
     "import:alpha-world": "node scripts/with-local-tmp.mts node scripts/import-alpha-world.mts",
     "import:retail": "node scripts/with-local-tmp.mts node scripts/import-retail-world.mts",
+    "audit:retail-scripts": "node scripts/with-local-tmp.mts node scripts/audit-retail-script-corpus.mts",
     "benchmark:alpha": "node scripts/with-local-tmp.mts node --max-old-space-size=512 --max-semi-space-size=8 scripts/benchmark-alpha-route.mts",
     "benchmark:alpha-desktop": "node scripts/with-local-tmp.mts node --max-old-space-size=512 --max-semi-space-size=8 scripts/benchmark-alpha-desktop.mts",
     "replay:alpha-campaign": "node scripts/with-local-tmp.mts node --max-old-space-size=512 --max-semi-space-size=8 scripts/replay-alpha-campaign.mts",
