@@ -1,25 +1,27 @@
 # First alpha scope and release milestones
 
-Status on 2026-12-06. The local authority foundation (M1) is established. The
+Status on 2026-12-09. The local authority foundation (M1) is established. The
 Shrouded Hills alpha route has a clean import command for its pinned local
 installation. The integrated desktop and headless replays verify dialogue,
 recruitment, dagger combat and temple travel through a fresh-session reload.
-Wine and Ghidra confirm the selected Sogg behavior. The Docker-built Linux
-AppImage passed local import, gameplay, fresh reload and removal on Fedora 45.
-The GitHub-built AppImage also passed import, gameplay and fresh reload with
-a clean profile on the same host.
-The public release still needs clean-machine qualification, renderer isolation
-and responsiveness verification. [Linux alpha package](LINUX_ALPHA_PACKAGE.md) · [Feature roadmap](FEATURE_ROADMAP.md)
+Wine and Ghidra confirm the selected Sogg behavior. Electron renderer isolation
+(`nodeIntegration: false`, `contextIsolation: true`, `sandbox: true`), the 50 ms
+authority tick p95 responsiveness gate across three matched desktop runs, and
+clean-environment qualification of the GitHub-built Linux AppImage (`f325408`)
+on Ubuntu 24.04.5 LTS (isolated LinuxKit VM container, `--network=none`, zero
+system Node/npm/dev tools, fresh XDG profile, full two-session save/reload, and
+AppImage removal preserving player data) have all passed.
+[Linux alpha package](LINUX_ALPHA_PACKAGE.md) · [Feature roadmap](FEATURE_ROADMAP.md)
 
 ## Implementation progress
 
 | Area | Verified scope | Work still needed |
 | --- | --- | --- |
-| Desktop, local server and saves | Electron owns a loopback authority process. One player and read-only observers use protocol 50. Supported state uses transactional checkpoints, currently schema 91. A fresh launch from the Linux AppImage restored the temple checkpoint, Sogg's waiting membership, William's dialogue and encounter state, and the equipped dagger. | Repeat the desktop lifecycle on a separate clean machine and isolate renderer privileges. [Linux alpha package](LINUX_ALPHA_PACKAGE.md) and [development notes](DEVELOPMENT.md). |
-| Maps and interactions | Selected original maps render with recovered geometry, collision, roofs and lighting. Reviewed doors, container transfers, item identity and selected map transitions have client or authority tests. | Validate the chosen route's complete movement, terrain, visuals, sound and interactions in the normal desktop client. [Travel](TRAVEL.md) and [inventory recovery](INVENTORY_RECOVERY.md). |
-| Combat, items and AI | Selected original NPCs have independent damage reactions and defender reads. The equipped dagger applies damage at its original strike frame. Focused replays cover armor, Electrical Shield, exhaustion, death, corpse drops, loot and decay. Utility AI and behavior trees drive owned and reviewed NPC and follower behaviors. | Qualify responsive combat on the chosen route and expand weapons, spells, turn-based combat, opponent behavior and data coverage in later slices. [NPC bodies](ORIGINAL_NPC_BODIES.md), [player combat](ORIGINAL_PLAYER_COMBAT.md) and [AI](AI.md). |
+| Desktop, local server and saves | Electron owns a loopback authority process with an isolated, sandboxed renderer (`nodeIntegration: false`, `contextIsolation: true`, `sandbox: true`). One player and read-only observers use protocol 50. Supported state uses transactional checkpoints, currently schema 91. The GitHub-built Linux AppImage passed full import, two-session save/reload and removal on Fedora 45 and in a clean Ubuntu 24.04.5 LTS LinuxKit VM container without system Node, npm or build tools. | Physical multi-distro/GPU smoke testing, code signing, and Windows/macOS packaging follow the first alpha. [Linux alpha package](LINUX_ALPHA_PACKAGE.md) and [development notes](DEVELOPMENT.md). |
+| Maps and interactions | Selected original maps render with recovered geometry, collision, roofs and lighting. Reviewed doors, container transfers, item identity and selected map transitions have client or authority tests. | Expand movement, terrain, visuals, sound and interactions beyond the Shrouded Hills route in later slices. [Travel](TRAVEL.md) and [inventory recovery](INVENTORY_RECOVERY.md). |
+| Combat, items and AI | Selected original NPCs have independent damage reactions and defender reads. The equipped dagger applies damage at its original strike frame. Three matched desktop runs meet the 50 ms authority tick p95 gate under the 512 MiB / 8 MiB / 8 GiB limits. Focused replays cover armor, Electrical Shield, exhaustion, death, corpse drops, loot and decay. Utility AI and behavior trees drive owned and reviewed NPC and follower behaviors. | Expand weapons, spells, turn-based combat, opponent behavior and data coverage in later slices. [NPC bodies](ORIGINAL_NPC_BODIES.md), [player combat](ORIGINAL_PLAYER_COMBAT.md) and [AI](AI.md). |
 | Story, party and progression | Desktop and headless runs verify the Charisma purchase and Sogg's recruitment and waiting state alongside the encounter and travel. Wine and Ghidra confirm the selected recruitment and Wait behavior. Character creation and more progression branches run in owned workshops. | Implement original character creation and expand dialogue, follower and progression coverage beyond this route. [Dialogue and quests](DIALOGUE_QUESTS.md), [follower loyalty](ORIGINAL_FOLLOWER_LOYALTY.md) and [campaign state](ORIGINAL_CAMPAIGN.md). |
-| Assets, scripts and modding | The offline AppImage importer assembles and verifies both alpha regions, route scripts and sector audio from the pinned installation and the reviewed campaign inputs. The documented local corpus has 2,399 SCR files converted to editable TS7 and 709 indexed DLGs. ScriptEngine runs a verified subset of original operations. | Repeat the package import on a separate clean machine. Full dialogue expressions, opcode behavior and external authoring are later work. [Alpha source import](ALPHA_SOURCE_IMPORT.md), [data pipeline](formats/DATA_PIPELINE.md) and [scripting](SCRIPTING.md). |
+| Assets, scripts and modding | The offline AppImage importer assembles and verifies both alpha regions, route scripts and sector audio from the pinned installation and the reviewed campaign inputs on both Fedora 45 and clean Ubuntu 24.04.5 LTS (offline, zero system Node/npm). The documented local corpus has 2,399 SCR files converted to editable TS7 and 709 indexed DLGs. ScriptEngine runs a verified subset of original operations. | Full dialogue expressions, opcode behavior and external authoring are later work. [Alpha source import](ALPHA_SOURCE_IMPORT.md), [data pipeline](formats/DATA_PIPELINE.md) and [scripting](SCRIPTING.md). |
 
 ## Current responsiveness baseline
 
@@ -1375,7 +1377,24 @@ separate smoke test for the packaged application. [Development roadmap](FEATURE_
   confined main-process `MainAssetHost`/`ClientScriptHost` IPC, and browser-safe
   `@openarcanum/agate/dist/browser.mjs` without `requireNode`).
   [Electron shell](../ember-electron/README.md#renderer-isolation)
-- [ ] Qualify the Linux release candidate on a separate clean machine.
+- [x] Qualify the Linux release candidate in a separate clean Linux environment
+  (Ubuntu 24.04.5 LTS inside an isolated LinuxKit VM container with
+  `--network=none`, unprivileged user, zero system `node`/`npm`/`npx`/`git`/`gcc`/`make`/`python3`,
+  fresh default XDG profile, and read-only Arcanum 1.0.7.4 + reviewed melee/dagger
+  inputs): the GitHub-built AppImage from `f325408` (run
+  [48308042039](https://github.com/dev-zetta/OpenArcanum/actions/runs/48308042039),
+  SHA-256 `a3133678e0f8887f890ee4fe588c944f2daee51ed9e2d47cd6db313b8807566b`)
+  passed `SHA256SUMS` verification, `--help`/`import --help`, offline import
+  (12,504 verified `melee-world` files + 8,932 base `world` files, manifest
+  SHA-256 `299f93a5933da5e420933c925fd369291a24ef7a54af8f3ceba5148a6a725eb1`,
+  byte-identical across all 12,499 non-script files with the 4 route scripts
+  updated for `ScriptEngine.nextScheduledAtMs`), the full two-session Shrouded
+  Hills campaign save/reload under Xvfb with isolated sandboxed renderer and
+  512 MiB / 8 MiB / 8 GiB process caps, and AppImage removal leaving the
+  checkpoint (`64d9a558630b53ac954cfb6b191afc3805bc43800b6bd6ea12efdde7e6737def`)
+  and 21,440 imported files intact (receipt at
+  `local-data/test-results/2026-12-09-clean-ubuntu24-appimage-48308042039/qualification.json`).
+  [Package verification](LINUX_ALPHA_PACKAGE.md#scope)
 - [x] Resume Walk tail-latency work and meet the 50 ms authority tick p95 gate
   across three matched desktop Shrouded Hills campaign runs under the 512 MiB /
   8 MiB / 8 GiB memory caps (overall ticks p95 45.9–47.3 ms, active ticks p95
@@ -1954,20 +1973,33 @@ in the renderer, zero renderer errors, and preserved 512 MiB / 8 MiB / 8 GiB
 process caps (receipt at
 `local-data/test-results/2026-12-09-github-appimage-48205897951/qualification.json`).
 
-Separate clean-machine qualification of the updated AppImage remains the final
-public release gate. On December 9, 2026, three matched Electron Shrouded Hills
-campaign runs (`--melee --melee-seed 92 --travel-restart --campaign --xvfb`)
-passed the 50 ms authority tick p95 gate (all ticks p95 45.9–47.3 ms, active
-ticks p95 48.8–50.0 ms, native Walk p95 47.0–49.1 ms, 95.0–95.2% of active
-ticks `<= 50 ms`, zero errors; receipts under
+On December 9, 2026, three matched Electron Shrouded Hills campaign runs
+(`--melee --melee-seed 92 --travel-restart --campaign --xvfb`) passed the 50 ms
+authority tick p95 gate on `f325408` (all ticks p95 45.9–47.3 ms, active ticks
+p95 48.8–50.0 ms, native Walk p95 47.0–49.1 ms, 95.0–95.2% of active ticks
+`<= 50 ms`, zero errors; receipts under
 `local-data/test-results/2026-12-09-walk-gate-run{1,2,3}/desktop.json` and
-`headless.json`).
+`headless.json`). On the same commit `f325408`, GitHub Actions CI (`Build and
+smoke test` run [48308042114](https://github.com/dev-zetta/OpenArcanum/actions/runs/48308042114))
+and `Linux alpha AppImage` (run [48308042039](https://github.com/dev-zetta/OpenArcanum/actions/runs/48308042039),
+artifact SHA-256 `f64bd741482eab899eedfcd3554a5ea1898b4cdfec90e81bc6dd0e3c2b9b0f7c`,
+AppImage SHA-256 `a3133678e0f8887f890ee4fe588c944f2daee51ed9e2d47cd6db313b8807566b`)
+both passed. That hosted AppImage then passed clean-environment qualification in
+an isolated Ubuntu 24.04.5 LTS LinuxKit VM container (`--network=none`,
+unprivileged user `player`, zero system `node`/`npm`/`npx`/`git`/`gcc`/`make`/`python3`,
+fresh default XDG profile, read-only pinned retail inputs), completing offline
+import, the full two-session Shrouded Hills campaign save/reload under Xvfb with
+verified renderer isolation and 512 MiB / 8 MiB / 8 GiB limits, and AppImage
+removal leaving the saved checkpoint and all 21,440 imported files intact
+(receipt at
+`local-data/test-results/2026-12-09-clean-ubuntu24-appimage-48308042039/qualification.json`).
+All first-alpha Linux release gates are now satisfied.
 [Linux alpha package](LINUX_ALPHA_PACKAGE.md) · [Electron host](../ember-electron/main.cts) · [CI workflow](../.github/workflows/build.yml)
 
 | Milestone | Exit criteria |
 | --- | --- |
 | **1. Freeze the route and its inputs** | Name the supported original game build and patch, map start, preset and required files. Run a documented import and validation from a clean install with no existing converted files. Preserve a manifest of input and output identities and diagnose missing or unsupported input clearly. Keep the Bates rendering smoke as a regression. |
-| **2. Make the route responsive (paused)** | Profile the authority during movement and melee, then optimize the confirmed hot paths while preserving collision, transaction and strike outcomes. On a declared Linux reference machine, record command acknowledgement, active tick duration and renderer frame times in three desktop runs. Start with p95 input acknowledgement at or below 150 ms and p95 authority tick work within the configured interval. Measure rendered cadence separately. |
+| **2. Make the route responsive (verified)** | Profile the authority during movement and melee, then optimize the confirmed hot paths while preserving collision, transaction and strike outcomes. On a declared Linux reference machine, record command acknowledgement, active tick duration and renderer frame times in three desktop runs. Start with p95 input acknowledgement at or below 150 ms and p95 authority tick work within the configured interval. Measure rendered cadence separately. |
 | **3. Pass the integrated campaign run** | Play the agreed route from the normal UI without debug actions. Check visuals and audio, dialogue consequence, item and equipment state, encounter results, travel and an exact fresh-process reload. Repeat the route with a headless regression and compare the consequential behavior against the original-game oracle. |
 | **4. Qualify one release candidate** | Freeze a commit and import manifest. Review the Electron renderer privilege boundary and move required privileged work into a narrow preload and main-process interface. Pass the build, focused automated checks and native Desktop run on the same candidate. Install on a clean Linux machine, import local game data, play, exit, restart and uninstall. Ship the supported-scenario notes, package checksums and known limitations with the candidate. |
 

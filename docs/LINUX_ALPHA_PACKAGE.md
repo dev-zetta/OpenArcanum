@@ -113,6 +113,23 @@ evidence is under
 `local-data/test-results/2026-12-09-github-appimage-48205897951/`.
 [GitHub build and artifact](https://github.com/dev-zetta/OpenArcanum/actions/runs/48205897951) · [CI workflow run](https://github.com/dev-zetta/OpenArcanum/actions/runs/48205898053)
 
-Qualification on a separate clean machine and the authority responsiveness
-target remain public release gates.
-[First alpha milestones](FIRST_ALPHA.md#remaining-release-gates)
+On December 9, 2026, the GitHub-built AppImage from `f325408` (SHA-256
+`a3133678e0f8887f890ee4fe588c944f2daee51ed9e2d47cd6db313b8807566b`, archive
+digest `sha256:f64bd741482eab899eedfcd3554a5ea1898b4cdfec90e81bc6dd0e3c2b9b0f7c`),
+which includes the 50 ms Walk authority p95 optimizations, passed full
+clean-environment qualification in an isolated Ubuntu 24.04.5 LTS LinuxKit VM
+container (`--network=none`, unprivileged user `player`, zero system `node`,
+`npm`, `npx`, `git`, `gcc`, `make`, or `python3`, fresh default XDG profile,
+and read-only pinned Arcanum 1.0.7.4 + melee/dagger inputs). It verified
+`SHA256SUMS`, `--help`/`import --help` via `APPIMAGE_EXTRACT_AND_RUN=1`,
+offline import of 12,504 verified `melee-world` files and 8,932 base `world`
+files (`melee-world` manifest SHA-256
+`299f93a5933da5e420933c925fd369291a24ef7a54af8f3ceba5148a6a725eb1`), the full
+two-session Shrouded Hills campaign save/reload under Xvfb with verified
+renderer isolation (`compatibilityMode: false`, no `requireNode` or Node
+`process`), zero renderer errors, and preserved 512 MiB / 8 MiB / 8 GiB process
+caps. Removing the AppImage copy preserved the saved checkpoint
+(`64d9a558630b53ac954cfb6b191afc3805bc43800b6bd6ea12efdde7e6737def`), all 21,440
+imported files, and the read-only original inputs. Local evidence is under
+`local-data/test-results/2026-12-09-clean-ubuntu24-appimage-48308042039/`.
+[GitHub build and artifact](https://github.com/dev-zetta/OpenArcanum/actions/runs/48308042039) · [CI workflow run](https://github.com/dev-zetta/OpenArcanum/actions/runs/48308042114) · [First alpha milestones](FIRST_ALPHA.md#alpha-todo)
