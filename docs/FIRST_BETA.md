@@ -81,4 +81,4 @@ the ground up:
 ### B7 — Cross-Platform Packaging, Performance Gates & Beta Release
 - [x] Verify `<= 50 ms` authority tick p95 across singleplayer and 4-player co-op multi-map workloads under bounded process memory caps (`scripts/benchmark-coop-4player.mts` / `npm run benchmark:coop`: 4 players + 1 observer across 2 maps, `p50=5.64 ms`, `p95=16.98 ms`, `max=17.19 ms`, `rss=210.5 MiB`).
 - [x] Build and qualify clean-environment packaging scripts and CI workflows for Linux AppImage (`linux-appimage.yml`), Windows x64, macOS (`package-desktop-bundle.mts`), and display-free headless dedicated server (`package-dedicated-server.mts` / `beta-packages.yml`).
-- [ ] Publish `v1.0.0-beta.1` GitHub prerelease with packages, checksums, feature/spell/script coverage matrix, hosting guide, and known limitations.
+- [x] Publish `v1.0.0-beta.1` GitHub prerelease with packages, checksums, feature/spell/script coverage matrix, hosting guide, and known limitations.
