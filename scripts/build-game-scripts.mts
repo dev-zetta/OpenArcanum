@@ -51,7 +51,11 @@ export async function buildGameScripts(options: BuildOptions): Promise<{manifest
     paths: {'@openarcanum/script-api': [sdkTypes], '@openarcanum/agate/script-api': [sdkTypes]}}, files: inputs}
   await fs.writeFile(configFile, JSON.stringify(config, null, 2) + '\n')
   try {
-    await runCompiler(path.resolve(options.tsc || 'node_modules/.bin/tsc'), ['-p', configFile], {encoding: 'utf8', maxBuffer: 32 * 1024 * 1024})
+    if (options.tsc) {
+      await runCompiler(path.resolve(options.tsc), ['-p', configFile], {encoding: 'utf8', maxBuffer: 32 * 1024 * 1024})
+    } else {
+      await runCompiler(process.execPath, [path.resolve('node_modules/typescript/bin/tsc'), '-p', configFile], {encoding: 'utf8', maxBuffer: 32 * 1024 * 1024})
+    }
   } catch (error) {
     const failure = error as {code?: unknown; stdout?: string; stderr?: string}
     if (typeof failure.code === 'number') throw new Error(`Editable scripts failed TypeScript7 checking:\n${failure.stdout}${failure.stderr}`)
