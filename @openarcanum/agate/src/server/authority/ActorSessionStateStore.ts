@@ -1,0 +1,319 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import type { BetaActorSnapshot } from '../../shared/AuthorityProtocol'
+import type { TrainingTierName } from '../../shared/character/SkillTrainingAndSchemes'
+
+export interface ActorInventoryItemRecord {
+  id: string
+  name: string
+  category: string
+  quantity: number
+  condition: number
+  maxCondition: number
+  weight: number
+  baseValue: number
+  identified: boolean
+}
+
+export interface ActorMaintainedSpellRecord {
+  spellId: string
+  targetId: string | null
+  fatiguePerTick: number
+}
+
+export interface ActorSkillStateRecord {
+  ranks: number
+  training: TrainingTierName
+}
+
+export interface ActorSessionRecord {
+  actorId: string
+  name: string
+  race: string
+  gender: string
+  portraitId: string
+  backgroundId: string | null
+  presetId: string | null
+  startingShopCompleted: boolean
+  level: number
+  experiencePoints: number
+  unspentPoints: number
+  gold: number
+  hitPoints: number
+  maxHitPoints: number
+  fatiguePoints: number
+  maxFatigue: number
+  alive: boolean
+  unconscious: boolean
+  aptitude: number
+  attributes: Record<string, number>
+  skills: Record<string, ActorSkillStateRecord>
+  autoLevelSchemeId: string | null
+  fatePoints: number
+  queuedFateAction: string | null
+  awardedFateDeeds: string[]
+  blessings: string[]
+  curses: string[]
+  reputations: string[]
+  kills: number
+  healedInjuries: string[]
+  knownSpells: string[]
+  maintainedSpells: ActorMaintainedSpellRecord[]
+  identifiedItems: string[]
+  disciplines: Record<string, number>
+  knownSchematics: string[]
+  prowling: boolean
+  spottedTrapIds: string[]
+  discoveredLocations: string[]
+  rumors: string[]
+  inventory: ActorInventoryItemRecord[]
+}
+
+export interface ActorSessionStoreCheckpoint {
+  readonly format: 'openarcanum-actor-session-store'
+  readonly version: 1
+  readonly actors: readonly ActorSessionRecord[]
+}
+
+const DEFAULT_ATTRIBUTES: Readonly<Record<string, number>> = Object.freeze({
+  strength: 8,
+  constitution: 8,
+  dexterity: 8,
+  beauty: 8,
+  intelligence: 8,
+  willpower: 8,
+  perception: 8,
+  charisma: 8,
+})
+
+const ALL_SKILL_IDS = [
+  'bow', 'dodge', 'melee', 'throwing',
+  'backstab', 'pickpocket', 'prowling', 'spot_trap',
+  'gambling', 'haggle', 'heal', 'persuasion',
+  'repair', 'firearms', 'pick_locks', 'disarm_traps',
+] as const
+
+const ALL_DISCIPLINE_IDS = [
+  'herbology', 'chemistry', 'electric', 'explosives',
+  'gun_smithy', 'mechanical', 'smithy', 'therapeutics',
+] as const
+
+function cloneItem(item: ActorInventoryItemRecord): ActorInventoryItemRecord {
+  return { ...item }
+}
+
+function cloneActor(record: ActorSessionRecord): ActorSessionRecord {
+  const skills: Record<string, ActorSkillStateRecord> = {}
+  for (const [k, v] of Object.entries(record.skills)) skills[k] = { ranks: v.ranks, training: v.training }
+  return {
+    ...record,
+    attributes: { ...record.attributes },
+    skills,
+    awardedFateDeeds: [...record.awardedFateDeeds],
+    blessings: [...record.blessings],
+    curses: [...record.curses],
+    reputations: [...record.reputations],
+    healedInjuries: [...record.healedInjuries],
+    knownSpells: [...record.knownSpells],
+    maintainedSpells: record.maintainedSpells.map(s => ({ ...s })),
+    identifiedItems: [...record.identifiedItems],
+    disciplines: { ...record.disciplines },
+    knownSchematics: [...record.knownSchematics],
+    spottedTrapIds: [...record.spottedTrapIds],
+    discoveredLocations: [...record.discoveredLocations],
+    rumors: [...record.rumors],
+    inventory: record.inventory.map(cloneItem),
+  }
+}
+
+export function createDefaultActorSessionRecord(actorId: string, name?: string): ActorSessionRecord {
+  const skills: Record<string, ActorSkillStateRecord> = {}
+  for (const id of ALL_SKILL_IDS) skills[id] = { ranks: 0, training: 'none' }
+  const disciplines: Record<string, number> = {}
+  for (const id of ALL_DISCIPLINE_IDS) disciplines[id] = 0
+  return {
+    actorId,
+    name: name && name.trim().length > 0 ? name.trim().slice(0, 40) : actorId === '0' ? 'Living One' : `Traveler ${actorId}`,
+    race: 'human',
+    gender: 'male',
+    portraitId: 'HUM_M_01',
+    backgroundId: null,
+    presetId: null,
+    startingShopCompleted: false,
+    level: 1,
+    experiencePoints: 0,
+    unspentPoints: 5,
+    gold: 400,
+    hitPoints: 40,
+    maxHitPoints: 40,
+    fatiguePoints: 40,
+    maxFatigue: 40,
+    alive: true,
+    unconscious: false,
+    aptitude: 0,
+    attributes: { ...DEFAULT_ATTRIBUTES },
+    skills,
+    autoLevelSchemeId: null,
+    fatePoints: 0,
+    queuedFateAction: null,
+    awardedFateDeeds: [],
+    blessings: [],
+    curses: [],
+    reputations: [],
+    kills: 0,
+    healedInjuries: [],
+    knownSpells: [],
+    maintainedSpells: [],
+    identifiedItems: [],
+    disciplines,
+    knownSchematics: [],
+    prowling: false,
+    spottedTrapIds: [],
+    discoveredLocations: ['crash_site', 'shrouded_hills'],
+    rumors: [],
+    inventory: [
+      {
+        id: `starter-dagger-${actorId}`,
+        name: 'Rusty Dagger',
+        category: 'weapon',
+        quantity: 1,
+        condition: 100,
+        maxCondition: 100,
+        weight: 10,
+        baseValue: 35,
+        identified: true,
+      },
+      {
+        id: `starter-salve-${actorId}`,
+        name: 'Healing Salve',
+        category: 'consumable',
+        quantity: 2,
+        condition: 100,
+        maxCondition: 100,
+        weight: 5,
+        baseValue: 25,
+        identified: true,
+      },
+    ],
+  }
+}
+
+export class ActorSessionStateStore {
+  readonly #actors = new Map<string, ActorSessionRecord>()
+
+  ensureActor(actorId: string, name?: string): ActorSessionRecord {
+    let existing = this.#actors.get(actorId)
+    if (!existing) {
+      existing = createDefaultActorSessionRecord(actorId, name)
+      this.#actors.set(actorId, existing)
+    } else if (name && name.trim().length > 0 && (existing.name === 'Living One' || existing.name.startsWith('Traveler '))) {
+      existing.name = name.trim().slice(0, 40)
+    }
+    return existing
+  }
+
+  get(actorId: string): ActorSessionRecord | undefined {
+    return this.#actors.get(actorId)
+  }
+
+  has(actorId: string): boolean {
+    return this.#actors.has(actorId)
+  }
+
+  list(): readonly ActorSessionRecord[] {
+    return [...this.#actors.values()]
+  }
+
+  delete(actorId: string): boolean {
+    return this.#actors.delete(actorId)
+  }
+
+  clear(): void {
+    this.#actors.clear()
+  }
+
+  snapshotFor(actorId: string): BetaActorSnapshot {
+    const record = cloneActor(this.ensureActor(actorId))
+    return Object.freeze({
+      actorId: record.actorId,
+      name: record.name,
+      race: record.race,
+      gender: record.gender,
+      portraitId: record.portraitId,
+      backgroundId: record.backgroundId,
+      presetId: record.presetId,
+      startingShopCompleted: record.startingShopCompleted,
+      level: record.level,
+      experiencePoints: record.experiencePoints,
+      unspentPoints: record.unspentPoints,
+      gold: record.gold,
+      hitPoints: record.hitPoints,
+      maxHitPoints: record.maxHitPoints,
+      fatiguePoints: record.fatiguePoints,
+      maxFatigue: record.maxFatigue,
+      alive: record.alive,
+      unconscious: record.unconscious,
+      aptitude: record.aptitude,
+      attributes: Object.freeze(record.attributes),
+      skills: Object.freeze(record.skills),
+      autoLevelSchemeId: record.autoLevelSchemeId,
+      fatePoints: record.fatePoints,
+      queuedFateAction: record.queuedFateAction,
+      blessings: Object.freeze(record.blessings),
+      curses: Object.freeze(record.curses),
+      reputations: Object.freeze(record.reputations),
+      kills: record.kills,
+      healedInjuries: Object.freeze(record.healedInjuries),
+      knownSpells: Object.freeze(record.knownSpells),
+      maintainedSpells: Object.freeze(record.maintainedSpells),
+      identifiedItems: Object.freeze(record.identifiedItems),
+      disciplines: Object.freeze(record.disciplines),
+      knownSchematics: Object.freeze(record.knownSchematics),
+      prowling: record.prowling,
+      spottedTrapIds: Object.freeze(record.spottedTrapIds),
+      discoveredLocations: Object.freeze(record.discoveredLocations),
+      rumors: Object.freeze(record.rumors),
+      inventory: Object.freeze(record.inventory),
+    })
+  }
+
+  toCheckpoint(): ActorSessionStoreCheckpoint {
+    const actors = [...this.#actors.values()]
+      .sort((a, b) => a.actorId.localeCompare(b.actorId))
+      .map(cloneActor)
+    return {
+      format: 'openarcanum-actor-session-store',
+      version: 1,
+      actors,
+    }
+  }
+
+  /**
+   * Restores from checkpoint payload. Gracefully accepts undefined/null for
+   * backward-compatible migration of pre-v51 Alpha / Beta.1 checkpoints.
+   */
+  fromCheckpoint(input: unknown): void {
+    this.#actors.clear()
+    if (!input || typeof input !== 'object') return
+    const raw = input as Partial<ActorSessionStoreCheckpoint>
+    if (raw.format !== 'openarcanum-actor-session-store' || raw.version !== 1 || !Array.isArray(raw.actors)) {
+      throw new Error('Invalid actor session store checkpoint')
+    }
+    for (const entry of raw.actors) {
+      if (!entry || typeof entry !== 'object' || typeof entry.actorId !== 'string' || !entry.actorId) {
+        throw new Error('Invalid actor record in checkpoint')
+      }
+      const base = createDefaultActorSessionRecord(entry.actorId, typeof entry.name === 'string' ? entry.name : undefined)
+      const merged: ActorSessionRecord = {
+        ...base,
+        ...cloneActor({
+          ...base,
+          ...entry,
+          attributes: { ...base.attributes, ...(entry.attributes ?? {}) },
+          skills: { ...base.skills, ...(entry.skills ?? {}) },
+          disciplines: { ...base.disciplines, ...(entry.disciplines ?? {}) },
+        }),
+      }
+      this.#actors.set(merged.actorId, merged)
+    }
+  }
+}

@@ -15,7 +15,7 @@ export type AuthorityRequest = {type: 'start' | 'stop' | 'seed'} | {type: 'tick'
   {type: 'facing'; actor: string} | {type: 'wait'; actor: string} | {type: 'checkpoint'; opponent: string; sogg: string}
 export type AuthorityRuntime = {pid: number; node: string; argv: string[]; tickMs: number; dataLimitBytes: number}
 export type AuthorityReply = {revision?: number; turning?: boolean; waitDurationMs?: number | null; error?: string;
-  runtime?: AuthorityRuntime; connection?: {url: string; token: string; protocolVersion: 50};
+  runtime?: AuthorityRuntime; connection?: {url: string; token: string; protocolVersion: 51};
   records?: ReturnType<typeof readAlphaCampaignCheckpoint>}
 
 type ServerModule = typeof import('../@openarcanum/agate/dist-types/server/authority/AuthorityServer')

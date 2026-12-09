@@ -334,6 +334,7 @@ import CheckpointStore from './CheckpointStore'
 import MultiSlotCheckpointStore, { AUTOSAVE_SLOT, DEFAULT_CHECKPOINT_SLOT, isValidCheckpointSlot, normalizeCheckpointSlot } from './MultiSlotCheckpointStore'
 import { createDedicatedHostPolicy, type DedicatedHostPolicy, type DedicatedHostPolicyInput } from './DedicatedHostPolicy'
 import MultiplayerSessionRegistry, { validateChatText, type ChatChannel, type PlayerSessionRecord } from './MultiplayerSessionRegistry'
+import { ActorSessionStateStore, type ActorSessionStoreCheckpoint } from './ActorSessionStateStore'
 import { parseModuleManifest, resolveModuleLoadOrder, type ModuleManifest } from '../../shared/modules/ModuleManifest'
 import { resolveUnifiedRulesProfile, type UnifiedRulesProfile } from './UnifiedRulesProfile'
 import { parseTravelRules, type TravelRules } from '../../shared/travel/Travel'
@@ -503,7 +504,7 @@ interface OriginalNpcMotionWorldCheckpoint {readonly version:1;readonly actor:Re
 interface CheckpointCandidate {ammunition?:PreparedAuthorityAmmoRestore;npcMotionPlacements?:readonly Readonly<{actor:AuthorityEntity;map:AuthorityMap;location:Position;offset:Position}>[];npcMotionPlacement?:Readonly<{actor:AuthorityEntity;map:AuthorityMap;location:Position;offset:Position}>;objectReferences: PreparedAuthoritySpatialMoves; resources: PreparedAuthorityResources; itemDecay?: PreparedScriptParticipant; sourceObjectLocks?: PreparedScriptParticipant;
   sourceSpellRestore?: ReturnType<AuthorityOriginalSpellWorld['prepareRestore']>; originalActorMetadata?: PreparedOriginalActorMetadata}
 interface CheckpointCandidate {originalSchematics?:PreparedScriptParticipant;writtenStarts?:PreparedOriginalWrittenStarts;expertiseEffects?:PreparedOriginalExpertiseEffects}
-interface CheckpointCandidate {blood?:PreparedBloodBirthRestore;bloodResources?:PreparedBloodBirthRestoreResources;nativePlacement?:PreparedPartyPlacement;projectiles?:PreparedProjectileBirthRestore;projectileResources?:PreparedProjectileBirthRestoreResources;multiplayerGuests?:readonly {readonly playerId:string;readonly actorId:string;readonly displayName:string;readonly mapId:string;readonly location:readonly [number,number];readonly resumeToken:string}[]}
+interface CheckpointCandidate {blood?:PreparedBloodBirthRestore;bloodResources?:PreparedBloodBirthRestoreResources;nativePlacement?:PreparedPartyPlacement;projectiles?:PreparedProjectileBirthRestore;projectileResources?:PreparedProjectileBirthRestoreResources;multiplayerGuests?:readonly {readonly playerId:string;readonly actorId:string;readonly displayName:string;readonly mapId:string;readonly location:readonly [number,number];readonly resumeToken:string}[];actorStatesCheckpoint?:ActorSessionStoreCheckpoint}
 interface NativeCombatCheckpoint {readonly image:OriginalNativeCombatCheckpoint;readonly budget:OriginalNpcPlanningBudgetImage}
 interface NativeCombatRuntime {readonly world:AuthorityOriginalSpellWorld;readonly actor:AuthorityEntity;readonly inputs:AuthorityOriginalSourceAttackInputs;readonly native:AuthorityOriginalAttackNative;readonly motion:OriginalSourceAttackMotionContent;readonly home:Readonly<Position>}
 interface CheckpointCandidate { npcHealing?:PreparedAuthoritySpatialMoves; originalNpcAgenda?:PreparedAuthorityOriginalNpcAgendaRestore; townmaps?: PreparedScriptParticipant; critterTerrain: PreparedScriptParticipant; sectorScripts?: PreparedScriptParticipant; tileScripts?: PreparedScriptParticipant; groundOrder?: ReturnType<OwnedGroundOrder['prepareRestore']>; campaign?: PreparedScriptParticipant; calendar?: PreparedOriginalCalendar; registration?: ReturnType<Manager['prepareStagedEntities']>; npcBirths?: PreparedNpcBirthWorld; npcResources?: PreparedNpcBirthResources; containerBirths?: PreparedContainerBirthRestore; containerResources?: PreparedContainerBirthRestoreResources; itemBirths?: PreparedItemBirthRestore; itemResources?: PreparedItemBirthRestoreResources; sectors: AuthoritySectorPlacement; social: readonly PreparedScriptParticipant[]; conversations?: PreparedScriptParticipant; map: AuthorityMap; worldAi: PreparedWorldAiRestore; location: Location; doors: Map<string, boolean>; ownership: Transaction; gold?: ReturnType<AuthorityGold['prepareRestore']>; quests: Transaction; progression: Transaction; equipment: Transaction; combat: ReturnType<AuthorityCombat['prepareRestore']>; scripts: PreparedAuthorityRestore }
@@ -957,6 +958,7 @@ export class AuthorityServer {
   declare hostPolicy: DedicatedHostPolicy
   declare saveSlots: MultiSlotCheckpointStore
   declare sessions: MultiplayerSessionRegistry
+  declare actorStates: ActorSessionStateStore
   moduleManifest: ModuleManifest | null = null
   moduleManifestHash: string | null = null
   unifiedRules: UnifiedRulesProfile = resolveUnifiedRulesProfile(null)
@@ -1371,6 +1373,8 @@ export class AuthorityServer {
       }
     }
     this.sessions = new MultiplayerSessionRegistry(this.hostPolicy.maxPlayers, this.mapId, [0, 0])
+    this.actorStates = new ActorSessionStateStore()
+    this.actorStates.ensureActor(ACTOR_ID)
     this.scriptEpoch = 1
     this.scriptSequence = 0
     this.scriptTickAt = performance.now()
@@ -1577,6 +1581,8 @@ export class AuthorityServer {
     this.assertWorldLoading()
     if (this.player.id !== ACTOR_ID || !this.player.base) throw new Error('Authoritative actor failed to load')
     this.sessions = new MultiplayerSessionRegistry(this.hostPolicy.maxPlayers, this.mapId, [this.player.base.location.x, this.player.base.location.y])
+    this.actorStates = new ActorSessionStateStore()
+    this.actorStates.ensureActor(ACTOR_ID)
     this.world.entityManager.enableAuthorityRegistry()
     const sourceWorld = authorityEntities(this.map).map(entity => ({ sourcePath: entity.sourcePath, mapId: entity.map.id!, type: entity.base.type,
       prototype: entity.base.prototype, role: entity === this.player ? 'controlled-prototype' as const : 'source' as const }))
@@ -7094,6 +7100,7 @@ export class AuthorityServer {
       if (socket.data.role === 'owner') {
         this.sessions?.syncOwnerPose(this.mapId, [this.player.base.location.x, this.player.base.location.y], this.lastCommandId)
         this.sessions?.bindOwner(socket.id, request.displayName ?? socket.data.displayName)
+        this.actorStates?.ensureActor(ACTOR_ID, request.displayName ?? socket.data.displayName)
       } else if (socket.data.role === 'player') {
         const admitted = this.sessions.admitOrResumeGuest({
           socketId: socket.id,
@@ -7109,6 +7116,7 @@ export class AuthorityServer {
         }
         socket.data.playerId = admitted.player.playerId
         socket.data.actorId = admitted.player.actorId
+        this.actorStates?.ensureActor(admitted.player.actorId, admitted.player.displayName)
         guestSession = { player: admitted.player, resumed: admitted.resumed }
       }
 
@@ -7237,13 +7245,14 @@ export class AuthorityServer {
     const checkpoint = raw.type === 'save' || raw.type === 'load'
     const listSaves = raw.type === 'list-saves'
     const deleteSave = raw.type === 'delete-save'
+    const betaState = raw.type === 'beta-state'
     const chat = raw.type === 'chat'
     const moderation = raw.type === 'kick-player' || raw.type === 'ban-player'
     const pause = raw.type === 'pause' || raw.type === 'resume'
     const allowed = ['version', 'id', 'actorId', 'type', ...(this.travel ? ['mapEpoch'] : []), ...(checkpoint && Object.hasOwn(raw, 'slot') ? ['slot'] : deleteSave ? ['slot'] : chat ? ['channel', 'text'] : moderation ? ['playerId'] : itemUse ? ['itemId', 'targetId', 'expectedRevision', 'scriptEpoch'] : examine ? ['targetId', 'scriptEpoch'] : townmap ? (Object.hasOwn(raw, 'townmapId') ? ['townmapId'] : []) : travel ? ['targetId', 'expectedRevision'] : attack ? ['targetId', 'expectedRevision', ...(sourceCombatLifetime?['scriptEpoch']:[])] : cancelAttack ? ['expectedRevision', ...(sourceCombatLifetime?['scriptEpoch']:[])] : equip ? ['itemId', 'slot', 'expectedRevision'] : unequip ? ['slot', 'expectedRevision'] : combatMode ? ['enabled', 'expectedRevision', ...(sourceCombatLifetime?['scriptEpoch']:[])] : companionOrder ? ['targetId', 'order', 'expectedRevision'] : move ? ['target', ...(Object.hasOwn(raw,'runRequested')?['runRequested']:[])] : drop ? ['itemId', 'expectedRevision', ...(Object.hasOwn(raw, 'quantity') ? ['quantity'] : [])] : pickup ? ['targetId', 'expectedRevision'] : takeAll ? ['targetId', 'expectedRevision'] :
       transfer ? ['targetId', 'itemId', 'expectedRevision'] :
       buyMerchant || sellMerchant ? ['targetId', 'sessionId', 'offerId', 'expectedRevision'] : closeMerchant ? ['targetId', 'sessionId'] : closeConversation ? ['targetId', 'conversationId'] : reply ? ['targetId', 'conversationId', 'optionId', 'expectedRevision'] : craft ? ['schematicId','expectedRevision','scriptEpoch'] : purchase ? [raw.type === 'buy-skill' ? 'skillId' :raw.type==='learn-discipline'?'disciplineId': 'statId', 'expectedRevision'] : createCharacter ? ['build', 'expectedRevision'] : previewCharacter ? ['build'] : use || inspect || talk ? ['targetId'] : [])]
-    if ((!creationIntention && !travel && !move && !use && !itemUse && !inspect && !examine && !transfer && !groundTransfer && !inventory && !checkpoint && !listSaves && !deleteSave && !chat && !moderation && !pause && !talk && !reply && !closeConversation && !closeMerchant && !buyMerchant && !sellMerchant && !journal && !townmap && !character && !purchase && !companions && !companionOrder && !equipment && !combat && !combatAction) || !integer(raw.id) || raw.id < 1 ||
+    if ((!creationIntention && !travel && !move && !use && !itemUse && !inspect && !examine && !transfer && !groundTransfer && !inventory && !checkpoint && !listSaves && !deleteSave && !betaState && !chat && !moderation && !pause && !talk && !reply && !closeConversation && !closeMerchant && !buyMerchant && !sellMerchant && !journal && !townmap && !character && !purchase && !companions && !companionOrder && !equipment && !combat && !combatAction) || !integer(raw.id) || raw.id < 1 ||
         ((checkpoint && Object.hasOwn(raw, 'slot') || deleteSave) && !isValidCheckpointSlot(raw.slot)) ||
         (chat && ((raw.channel !== 'party' && raw.channel !== 'global') || validateChatText(raw.text) === null)) ||
         (moderation && (typeof raw.playerId !== 'string' || !raw.playerId || raw.playerId.length > 64)) ||
@@ -7293,6 +7302,10 @@ export class AuthorityServer {
     if (moderation) return this.#handleModeration(command as ModerationCommand)
     if (listSaves) return this.#listSaves(command as PlainCommand)
     if (deleteSave) return this.#deleteSave(command as DeleteSaveCommand)
+    if (betaState) {
+      return { ok: true, version: PROTOCOL_VERSION, id: command.id, actorId: ACTOR_ID, status: 'completed',
+        result: { kind: 'beta-state', actor: this.actorStates.snapshotFor(ACTOR_ID) }, revision: this.revision }
+    }
     if (this.options.pcMotion && !((itemUse || combatMode || sourceCombatAction || sourceEquipment) && this.sourceSpellWorld) && !move && !use && !inspect && !examine && !talk && !reply && !closeConversation && !closeMerchant &&
         !buyMerchant && !sellMerchant && !transfer && !groundTransfer && !inventory && !journal && !townmap && !character && !purchase && !companions && !combat && !pause && !checkpoint) {
       if (this.movement) return this.reject(command.id, 'BUSY', 'The actor is already moving')
@@ -9592,6 +9605,7 @@ export class AuthorityServer {
       mapId: this.mapId, contentIdentity: this.contentIdentity, savedAt: new Date().toISOString(),
       actor: { id: ACTOR_ID, location: [this.player.base.location.x, this.player.base.location.y] },
       ...(this.hostPolicy.maxPlayers > 1 && this.sessions?.checkpoint().length ? { multiplayer: { guests: this.sessions.checkpoint() } } : {}),
+      ...(this.hostPolicy.maxPlayers > 1 && this.actorStates.list().length > 1 ? { actorStates: this.actorStates.toCheckpoint() } : {}),
       doors: this.doors.checkpointStates(), ownership, currency, ammunition, originalStartup, originalGenerators, originalItems, originalContainers, groundOrder, originalTileScripts, originalSectorScripts, objectTerrain: critterTerrain, objectLights: this.objectLights?.snapshot() ?? null, townmaps: this.townmaps?.snapshot() ?? null, originalCalendar: this.calendar?.snapshot() ?? null, originalCampaign: this.originalCampaign?.snapshot() ?? null, quests, character, equipment, combat, originalSocial: this.originalSocial?.snapshot() ?? null, scripts, ai: AuthorityAi.snapshotWorld(this.ais) }
   }
 
@@ -9611,7 +9625,7 @@ export class AuthorityServer {
     this.assertHealthyWorld()
     if(!nativeRuntime)this.pcCheckpointImage(true); this.npcCheckpointImage();this.npcMovementCheckpointImage();this.#npcHealingCheckpointImage()
     if (record(document) && document.format === CHECKPOINT_FORMAT && integer(document.version) && document.version >= 1 && document.version < 82) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
-    const checkpointKeys = ['format', 'version', 'rulesVersion', 'mapId', 'contentIdentity', 'savedAt', 'actor', 'originalSchematics', 'originalExpertiseEffects', 'originalWrittenStarts', 'originalNpcDestruction', 'originalPcCorpse', 'originalNpcCorpse', 'doors', 'ownership', 'currency', 'ammunition', 'originalStartup', 'originalGenerators', 'originalItems', 'originalContainers', 'groundOrder', 'sourceGroundOrder', 'originalTileScripts', 'originalSectorScripts', 'objectTerrain', 'objectReferences', 'objectLights', 'ownedSpellLights', 'originalOverlayWords', 'originalPcMotion', 'originalNpcMotion', 'originalNpcRun', 'originalNpcMovement', 'originalNpcAgenda', 'originalNpcHealing', 'originalNpcExperience', 'originalActorAnimation', 'originalAnimationScheduler', 'originalNativeCombat', 'originalActorMetadata', 'townmaps', 'originalCalendar', 'originalCampaign', 'originalItemDecay', 'originalObjectLocks', 'originalSpellRuns', 'originalSpellCasting', 'quests', 'character', 'equipment', 'combat', 'resources', 'scripts', 'ai', 'originalSocial', ...(record(document) && Object.hasOwn(document, 'multiplayer') ? ['multiplayer'] : [])]
+    const checkpointKeys = ['format', 'version', 'rulesVersion', 'mapId', 'contentIdentity', 'savedAt', 'actor', 'originalSchematics', 'originalExpertiseEffects', 'originalWrittenStarts', 'originalNpcDestruction', 'originalPcCorpse', 'originalNpcCorpse', 'doors', 'ownership', 'currency', 'ammunition', 'originalStartup', 'originalGenerators', 'originalItems', 'originalContainers', 'groundOrder', 'sourceGroundOrder', 'originalTileScripts', 'originalSectorScripts', 'objectTerrain', 'objectReferences', 'objectLights', 'ownedSpellLights', 'originalOverlayWords', 'originalPcMotion', 'originalNpcMotion', 'originalNpcRun', 'originalNpcMovement', 'originalNpcAgenda', 'originalNpcHealing', 'originalNpcExperience', 'originalActorAnimation', 'originalAnimationScheduler', 'originalNativeCombat', 'originalActorMetadata', 'townmaps', 'originalCalendar', 'originalCampaign', 'originalItemDecay', 'originalObjectLocks', 'originalSpellRuns', 'originalSpellCasting', 'quests', 'character', 'equipment', 'combat', 'resources', 'scripts', 'ai', 'originalSocial', ...(record(document) && Object.hasOwn(document, 'multiplayer') ? ['multiplayer'] : []), ...(record(document) && Object.hasOwn(document, 'actorStates') ? ['actorStates'] : [])]
     if (!exactKeys(document, checkpointKeys) ||
         typeof document.savedAt !== 'string' || !Number.isFinite(Date.parse(document.savedAt)) ||
         new Date(document.savedAt).toISOString() !== document.savedAt ||
@@ -9621,6 +9635,12 @@ export class AuthorityServer {
       throw checkpointError('CHECKPOINT_INVALID')
     }
     let multiplayerGuests: CheckpointCandidate['multiplayerGuests']
+    let actorStatesCheckpoint: CheckpointCandidate['actorStatesCheckpoint']
+    if (record(document) && Object.hasOwn(document, 'actorStates')) {
+      const probe = new ActorSessionStateStore()
+      try { probe.fromCheckpoint(document.actorStates) } catch { throw checkpointError('CHECKPOINT_INVALID') }
+      actorStatesCheckpoint = probe.toCheckpoint()
+    }
     if (Object.hasOwn(document, 'multiplayer')) {
       const mp = document.multiplayer
       if (!record(mp) || !exactKeys(mp, ['guests']) || !Array.isArray(mp.guests) || mp.guests.length > 16) {
@@ -10172,7 +10192,7 @@ export class AuthorityServer {
       }else npcHealing=this.#prepareNpcHealingRestore(document.originalNpcHealing,registration)
     }
     catch (error) { originalSchematics?.discard?.();expertiseEffects?.discard();writtenStarts?.discard();npcDestructionRestore?.discard();npcCorpseRestore?.discard();corpseRestore?.discard(); ammunition?.discard(); if(this.ammunition&&registration)this.ammunition.discardPreparingWorld(registration); npcHealing?.discard(); originalActorMetadata?.discard(); objectReferences?.discard(); sourceSpellRestore?.discard(); spellCasting?.discard?.(); spellRuns?.discard(); ownedSpellLights?.discard?.(); resources?.discard(); pendingReferenceLinks?.discard(); pendingReferences?.discard(); critterTerrain?.discard?.(); groundOrder?.discard(); conversations?.discard?.(); itemDecay?.discard?.(); sourceObjectLocks?.discard?.(); scripts?.transaction.rollback(); gold?.discard(); goldResources?.discard(); itemResources?.discard(); containerResources?.discard(); npcResources?.discard(); projectileResources?.discard();bloodResources?.discard(); calendar?.discard(); originalNpcAgenda?.discard(); this.releaseNpcAgendaRestore(); this.releaseNpcEquipmentRestore(); throw checkpointError('CHECKPOINT_INVALID', error) }
-    return { ...(multiplayerGuests ? { multiplayerGuests } : {}), ...(originalSchematics?{originalSchematics}:{}),...(expertiseEffects?{expertiseEffects}:{}),...(writtenStarts?{writtenStarts}:{}),...(nativePlacement?{nativePlacement}:{}),...(projectiles?{projectiles,projectileResources}:{}),...(blood?{blood,bloodResources}:{}),...(ammunition?{ammunition}:{}), ...(npcHealing?{npcHealing}:{}), ...(originalNpcAgenda?{originalNpcAgenda}:{}), ...(npcMotionPlacements.length?{npcMotionPlacements:Object.freeze(npcMotionPlacements)}:{}), ...(npcMotionPlacement ? {npcMotionPlacement} : {}), ...(originalActorMetadata ? {originalActorMetadata} : {}), objectReferences: objectReferences!, resources: resources!, sectors, social, ...(sourceSpellRestore ? {sourceSpellRestore} : {}), ...(itemDecay ? {itemDecay} : {}), ...(sourceObjectLocks ? {sourceObjectLocks} : {}), ...(townmaps ? {townmaps} : {}), critterTerrain: critterTerrain!, ...(sectorScripts ? { sectorScripts } : {}), ...(tileScripts ? { tileScripts } : {}), ...(groundOrder ? { groundOrder } : {}), ...(conversations ? { conversations } : {}), ...(campaign ? { campaign } : {}), ...(calendar ? { calendar } : {}), ...(registration ? { registration } : {}), ...(npcBirths ? { npcBirths, npcResources } : {}), ...(containerBirths ? { containerBirths, containerResources } : {}), ...(itemBirths ? { itemBirths, itemResources } : {}), map: candidateMap, worldAi: worldAi!, location: new Location(document.actor.location), doors: doors.candidate, ownership, ...(gold ? { gold } : {}), quests, progression, equipment: equipment!, combat: combat!, scripts: scripts! }
+    return { ...(multiplayerGuests ? { multiplayerGuests } : {}), ...(actorStatesCheckpoint ? { actorStatesCheckpoint } : {}), ...(originalSchematics?{originalSchematics}:{}),...(expertiseEffects?{expertiseEffects}:{}),...(writtenStarts?{writtenStarts}:{}),...(nativePlacement?{nativePlacement}:{}),...(projectiles?{projectiles,projectileResources}:{}),...(blood?{blood,bloodResources}:{}),...(ammunition?{ammunition}:{}), ...(npcHealing?{npcHealing}:{}), ...(originalNpcAgenda?{originalNpcAgenda}:{}), ...(npcMotionPlacements.length?{npcMotionPlacements:Object.freeze(npcMotionPlacements)}:{}), ...(npcMotionPlacement ? {npcMotionPlacement} : {}), ...(originalActorMetadata ? {originalActorMetadata} : {}), objectReferences: objectReferences!, resources: resources!, sectors, social, ...(sourceSpellRestore ? {sourceSpellRestore} : {}), ...(itemDecay ? {itemDecay} : {}), ...(sourceObjectLocks ? {sourceObjectLocks} : {}), ...(townmaps ? {townmaps} : {}), critterTerrain: critterTerrain!, ...(sectorScripts ? { sectorScripts } : {}), ...(tileScripts ? { tileScripts } : {}), ...(groundOrder ? { groundOrder } : {}), ...(conversations ? { conversations } : {}), ...(campaign ? { campaign } : {}), ...(calendar ? { calendar } : {}), ...(registration ? { registration } : {}), ...(npcBirths ? { npcBirths, npcResources } : {}), ...(containerBirths ? { containerBirths, containerResources } : {}), ...(itemBirths ? { itemBirths, itemResources } : {}), map: candidateMap, worldAi: worldAi!, location: new Location(document.actor.location), doors: doors.candidate, ownership, ...(gold ? { gold } : {}), quests, progression, equipment: equipment!, combat: combat!, scripts: scripts! }
   }
 
   private prepareNativeCheckpointPlacement(map:AuthorityMap,playerPoint:Position,worldAi:PreparedWorldAiRestore,actor:AuthorityEntity,point:Position,sectors:AuthoritySectorPlacement):PreparedPartyPlacement {
@@ -10484,6 +10504,12 @@ export class AuthorityServer {
     if (candidate.multiplayerGuests && this.sessions) {
       this.sessions.restoreGuests(candidate.multiplayerGuests)
     }
+    if (candidate.actorStatesCheckpoint) {
+      this.actorStates.fromCheckpoint(candidate.actorStatesCheckpoint)
+    } else {
+      this.actorStates.clear()
+      this.actorStates.ensureActor(ACTOR_ID)
+    }
     this.#guestClaimedItems.clear()
     // A failed restore never reaches this point. Old-epoch lines and speaker
     // bindings are retired only after the complete successful world restore.
@@ -10503,9 +10529,11 @@ export class AuthorityServer {
     const move = raw.type === 'move'
     const travel = raw.type === 'travel'
     const pickup = raw.type === 'pickup'
+    const betaState = raw.type === 'beta-state'
+    const listSaves = raw.type === 'list-saves'
     const allowed = ['version', 'id', 'actorId', 'type', ...(this.travel ? ['mapEpoch'] : []),
       ...(chat ? ['channel', 'text'] : move ? ['target'] : (travel || pickup) ? ['targetId', 'expectedRevision'] : [])]
-    if ((!chat && !move && !travel && !pickup) || !integer(raw.id) || raw.id < 1 ||
+    if ((!chat && !move && !travel && !pickup && !betaState && !listSaves) || !integer(raw.id) || raw.id < 1 ||
         (chat && ((raw.channel !== 'party' && raw.channel !== 'global') || validateChatText(raw.text) === null)) ||
         (move && (!Array.isArray(raw.target) || raw.target.length !== 2 || !raw.target.every(Number.isSafeInteger))) ||
         ((travel || pickup) && (typeof raw.targetId !== 'string' || !raw.targetId || raw.targetId.length > 1024 || !integer(raw.expectedRevision) || raw.expectedRevision < 0)) ||
@@ -10518,6 +10546,16 @@ export class AuthorityServer {
     if (this.checkpointBusy) return this.reject(id, 'BUSY', 'A checkpoint operation is already in progress')
     try { this.assertHealthyWorld() } catch (error) { return this.reject(id, 'WORLD_FAILED', errorMessage(error)) }
     if (chat) return this.#handleChat(guest, raw as unknown as ChatCommand)
+    if (listSaves) {
+      return this.saveSlots.listSlots().then(slots => ({
+        ok: true, version: PROTOCOL_VERSION, id, actorId: guest.actorId, status: 'completed',
+        result: { kind: 'list-saves', slots }, revision: this.revision,
+      }))
+    }
+    if (betaState) {
+      return { ok: true, version: PROTOCOL_VERSION, id, actorId: guest.actorId, status: 'completed',
+        result: { kind: 'beta-state', actor: this.actorStates.snapshotFor(guest.actorId) }, revision: this.revision }
+    }
     if (this.paused) return this.reject(id, 'PAUSED', 'The server is paused')
     if (move) {
       const target = raw.target as Position
