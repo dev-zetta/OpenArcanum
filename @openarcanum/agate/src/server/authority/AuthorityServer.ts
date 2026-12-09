@@ -331,6 +331,9 @@ import { loadItemDisplayCatalog } from './ItemDisplayCatalog'
 import {loadOriginalObjectDescriptionContent, describeOriginalObject, ORIGINAL_OBJECT_DESCRIPTION_LIMITS, type OriginalObjectDescriptionContent} from './OriginalObjectDescription'
 import {readConvertedDescriptionField, readConvertedPlayerName} from './ConvertedObjectDescription'
 import CheckpointStore from './CheckpointStore'
+import MultiSlotCheckpointStore, { AUTOSAVE_SLOT, DEFAULT_CHECKPOINT_SLOT, isValidCheckpointSlot, normalizeCheckpointSlot } from './MultiSlotCheckpointStore'
+import { createDedicatedHostPolicy, type DedicatedHostPolicy, type DedicatedHostPolicyInput } from './DedicatedHostPolicy'
+import MultiplayerSessionRegistry, { validateChatText, type ChatChannel, type PlayerSessionRecord } from './MultiplayerSessionRegistry'
 import { parseTravelRules, type TravelRules } from '../../shared/travel/Travel'
 import { bindAuthorityWorld } from './AuthorityWorldScope'
 import { preparePartyPlacement, type PartyPlacementRow,type PreparedPartyPlacement } from './AuthorityPartyPlacement'
@@ -425,7 +428,7 @@ const CHECKPOINT_ERRORS = {
   CHECKPOINT_IO_ERROR: 'The local checkpoint could not be read or written',
 }
 
-export interface AuthorityOptions { soundDirectory?:string; dataPath: string; mapId?: string; port?: number; tickMs?: number; allowPause?: boolean; ownerToken?: string; observerToken?: string; checkpointPath?: string; sessionFile?: string; scriptManifestPath?: string; initialScriptFlags?: Record<string, Record<number, 0 | 1>>; pcMotion?: {readonly profile: 'selected-source-pc16086-private-walk-v1'}; npcMotion?: {readonly profile: 'selected-source-npc17106-private-walk-run-v1'|'source-critter-motion-v1'}; npcRun?: {readonly profile:'selected-source-lukan-native-run-clock2-v1'|'selected-source-lukan-scripted-run-v1'|'source-critter-scripted-movement-v1'}; npcAgenda?:{readonly profile:'source-critter-recurring-agenda-v1'} }
+export interface AuthorityOptions { soundDirectory?:string; dataPath: string; mapId?: string; host?: string; port?: number; tickMs?: number; allowPause?: boolean; ownerToken?: string; observerToken?: string; checkpointPath?: string; savesDir?: string; sessionFile?: string; scriptManifestPath?: string; dedicated?: DedicatedHostPolicyInput; initialScriptFlags?: Record<string, Record<number, 0 | 1>>; pcMotion?: {readonly profile: 'selected-source-pc16086-private-walk-v1'}; npcMotion?: {readonly profile: 'selected-source-npc17106-private-walk-run-v1'|'source-critter-motion-v1'}; npcRun?: {readonly profile:'selected-source-lukan-native-run-clock2-v1'|'selected-source-lukan-scripted-run-v1'|'source-critter-scripted-movement-v1'}; npcAgenda?:{readonly profile:'source-critter-recurring-agenda-v1'} }
 export interface AuthorityOptions { nativeCombat?:Readonly<{profile:'declared-source-native-combat-v1';actorId:string}> }
 export interface AuthorityOptions { nativeCombatAi?:Readonly<{profile:'module-hostile-player-v1';sightRangeTiles:number;thinkGameMs:number;retreatAtHealthPercent?:number}> }
 interface ResolvedOptions extends AuthorityOptions { port: number; tickMs: number; allowPause: boolean }
@@ -445,9 +448,12 @@ const HeadlessAssetLoader = AssetLoader as unknown as { new(): AuthorityAssetLoa
 const HeadlessGameWorld = GameWorld as unknown as { new(engine: HeadlessEngine, options: { id: string }): HeadlessWorld }
 interface CommandBase { mapEpoch?: number; version: number; id: number; actorId: string }
 type TargetType = 'use' | 'inspect' | 'talk'
-type PlainType = 'schematics' | 'creation' | 'combat' | 'companions' | 'inventory' | 'journal' | 'character' | 'save' | 'load' | 'pause' | 'resume'
+type PlainType = 'schematics' | 'creation' | 'combat' | 'companions' | 'inventory' | 'journal' | 'character' | 'save' | 'load' | 'list-saves' | 'pause' | 'resume'
 type TargetCommand = CommandBase & { type: TargetType; targetId: string }
-type PlainCommand = CommandBase & { type: PlainType }
+type PlainCommand = CommandBase & { type: PlainType; slot?: string }
+type DeleteSaveCommand = CommandBase & { type: 'delete-save'; slot: string }
+type ChatCommand = CommandBase & { type: 'chat'; channel: ChatChannel; text: string }
+type ModerationCommand = CommandBase & { type: 'kick-player' | 'ban-player'; playerId: string }
 type TownmapCommand = CommandBase & {type: 'townmap'; townmapId?: number}
 type ExamineCommand = CommandBase & {type: 'examine'; targetId: string | null; scriptEpoch: number}
 type ItemUseCommand = CommandBase & {type: 'use-item'; itemId: string; targetId: string; expectedRevision: number; scriptEpoch: number}
@@ -469,8 +475,8 @@ type MoveCommand = CommandBase & { type: 'move'; target: Position; runRequested?
 type CombatCommand = CommandBase & {scriptEpoch?:number} & ({ type: 'attack'; targetId: string; expectedRevision: number } | { type: 'cancel-attack'; expectedRevision: number })
 type TravelCommand = CommandBase & { type: 'travel'; targetId: string; expectedRevision: number }
 type CraftCommand=CommandBase&{type:'craft';schematicId:number;expectedRevision:number;scriptEpoch:number}
-type Command = CraftCommand | DisciplineCommand | ItemUseCommand | ExamineCommand | TownmapCommand | CreationCommand | TravelCommand | TargetCommand | PlainCommand | TransferCommand | GroundCommand | ReplyCommand | CloseConversationCommand | CloseMerchantCommand | BuyMerchantCommand | SellMerchantCommand | AttributeCommand | SkillCommand | CompanionOrderCommand | EquipmentCommand | MoveCommand | CombatCommand
-interface CommandSocket { data: { joined?: boolean; role?: string } }
+type Command = DeleteSaveCommand | ChatCommand | ModerationCommand | CraftCommand | DisciplineCommand | ItemUseCommand | ExamineCommand | TownmapCommand | CreationCommand | TravelCommand | TargetCommand | PlainCommand | TransferCommand | GroundCommand | ReplyCommand | CloseConversationCommand | CloseMerchantCommand | BuyMerchantCommand | SellMerchantCommand | AttributeCommand | SkillCommand | CompanionOrderCommand | EquipmentCommand | MoveCommand | CombatCommand
+interface CommandSocket { id?: string; data: { joined?: boolean; role?: string; playerId?: string; actorId?: string; requestedPlayerId?: string; resumeToken?: string; displayName?: string } }
 interface LastCommand { id?: number; type?: string; targetId?: string; status: string; code?: string; message?: string; result?: { kind?: string; targetId?: string; open?: boolean; savedAt?: string; defaultAction?: 'skip' | 'run' } }
 interface PendingItemUse {readonly itemId: string; readonly targetId: string; readonly map: AuthorityMap; readonly epoch: number; readonly item: AuthorityEntity; readonly target: AuthorityEntity; readonly itemLease: {isCurrent(): boolean}; readonly targetLease: {isCurrent(): boolean}}
 type PendingUseKind = 'corpse' | 'container' | 'ground' | 'conversation' | 'original-conversation' | 'door' | 'script'
@@ -495,7 +501,7 @@ interface OriginalNpcMotionWorldCheckpoint {readonly version:1;readonly actor:Re
 interface CheckpointCandidate {ammunition?:PreparedAuthorityAmmoRestore;npcMotionPlacements?:readonly Readonly<{actor:AuthorityEntity;map:AuthorityMap;location:Position;offset:Position}>[];npcMotionPlacement?:Readonly<{actor:AuthorityEntity;map:AuthorityMap;location:Position;offset:Position}>;objectReferences: PreparedAuthoritySpatialMoves; resources: PreparedAuthorityResources; itemDecay?: PreparedScriptParticipant; sourceObjectLocks?: PreparedScriptParticipant;
   sourceSpellRestore?: ReturnType<AuthorityOriginalSpellWorld['prepareRestore']>; originalActorMetadata?: PreparedOriginalActorMetadata}
 interface CheckpointCandidate {originalSchematics?:PreparedScriptParticipant;writtenStarts?:PreparedOriginalWrittenStarts;expertiseEffects?:PreparedOriginalExpertiseEffects}
-interface CheckpointCandidate {blood?:PreparedBloodBirthRestore;bloodResources?:PreparedBloodBirthRestoreResources;nativePlacement?:PreparedPartyPlacement;projectiles?:PreparedProjectileBirthRestore;projectileResources?:PreparedProjectileBirthRestoreResources}
+interface CheckpointCandidate {blood?:PreparedBloodBirthRestore;bloodResources?:PreparedBloodBirthRestoreResources;nativePlacement?:PreparedPartyPlacement;projectiles?:PreparedProjectileBirthRestore;projectileResources?:PreparedProjectileBirthRestoreResources;multiplayerGuests?:readonly {readonly playerId:string;readonly actorId:string;readonly displayName:string;readonly mapId:string;readonly location:readonly [number,number];readonly resumeToken:string}[]}
 interface NativeCombatCheckpoint {readonly image:OriginalNativeCombatCheckpoint;readonly budget:OriginalNpcPlanningBudgetImage}
 interface NativeCombatRuntime {readonly world:AuthorityOriginalSpellWorld;readonly actor:AuthorityEntity;readonly inputs:AuthorityOriginalSourceAttackInputs;readonly native:AuthorityOriginalAttackNative;readonly motion:OriginalSourceAttackMotionContent;readonly home:Readonly<Position>}
 interface CheckpointCandidate { npcHealing?:PreparedAuthoritySpatialMoves; originalNpcAgenda?:PreparedAuthorityOriginalNpcAgendaRestore; townmaps?: PreparedScriptParticipant; critterTerrain: PreparedScriptParticipant; sectorScripts?: PreparedScriptParticipant; tileScripts?: PreparedScriptParticipant; groundOrder?: ReturnType<OwnedGroundOrder['prepareRestore']>; campaign?: PreparedScriptParticipant; calendar?: PreparedOriginalCalendar; registration?: ReturnType<Manager['prepareStagedEntities']>; npcBirths?: PreparedNpcBirthWorld; npcResources?: PreparedNpcBirthResources; containerBirths?: PreparedContainerBirthRestore; containerResources?: PreparedContainerBirthRestoreResources; itemBirths?: PreparedItemBirthRestore; itemResources?: PreparedItemBirthRestoreResources; sectors: AuthoritySectorPlacement; social: readonly PreparedScriptParticipant[]; conversations?: PreparedScriptParticipant; map: AuthorityMap; worldAi: PreparedWorldAiRestore; location: Location; doors: Map<string, boolean>; ownership: Transaction; gold?: ReturnType<AuthorityGold['prepareRestore']>; quests: Transaction; progression: Transaction; equipment: Transaction; combat: ReturnType<AuthorityCombat['prepareRestore']>; scripts: PreparedAuthorityRestore }
@@ -946,6 +952,11 @@ export class AuthorityServer {
   declare previousErrorLog: Logger | undefined
   declare core: AuthorityCore
   declare assetLoader: AuthorityAssetLoader
+  declare hostPolicy: DedicatedHostPolicy
+  declare saveSlots: MultiSlotCheckpointStore
+  declare sessions: MultiplayerSessionRegistry
+  readonly #guestLastCommand = new Map<string, LastCommand>()
+  #shutdownSaveDoc: unknown = null
   declare checkpointStore: CheckpointStore
   declare engine: HeadlessEngine
   declare world: HeadlessWorld
@@ -1345,6 +1356,15 @@ export class AuthorityServer {
         this.ownerToken === this.observerToken) {
       throw new Error('Distinct owner and observer tokens of at least 32 characters are required')
     }
+    this.hostPolicy = createDedicatedHostPolicy({
+      ...(options.dedicated ?? {}),
+      ...(options.host !== undefined ? { bindHost: options.host } : {}),
+    })
+    for (const [playerId, token] of this.hostPolicy.playerTokens) {
+      if (tokenMatches(token, this.ownerToken) || tokenMatches(token, this.observerToken)) {
+        throw new Error(`Pre-authorized player token for ${playerId} must be distinct from owner and observer tokens`)
+      }
+    }
     this.scriptEpoch = 1
     this.scriptSequence = 0
     this.scriptTickAt = performance.now()
@@ -1394,7 +1414,11 @@ export class AuthorityServer {
     globals.lle = (...args) => console.error(...args)
     this.assetLoader = new HeadlessAssetLoader()
     const capture = captureContentIdentity(this.assetLoader, { dataPath })
-    this.checkpointStore = new CheckpointStore(this.options.checkpointPath || path.join(dataPath, 'saves', 'local-checkpoint.json'))
+    this.saveSlots = new MultiSlotCheckpointStore(
+      this.options.checkpointPath || path.join(dataPath, 'saves', 'local-checkpoint.json'),
+      { savesDir: this.options.savesDir },
+    )
+    this.checkpointStore = this.saveSlots.defaultStore
     // Graphics archives can contain millions of entries. The headless host
     // needs prototypes and its own map only; loose recovered geometry still
     // takes precedence through AssetLoader.loadFile.
@@ -1533,6 +1557,7 @@ export class AuthorityServer {
     this.player = await this.world.addPlayer(spawn, this.map)
     this.assertWorldLoading()
     if (this.player.id !== ACTOR_ID || !this.player.base) throw new Error('Authoritative actor failed to load')
+    this.sessions = new MultiplayerSessionRegistry(this.hostPolicy.maxPlayers, this.mapId, [this.player.base.location.x, this.player.base.location.y])
     this.world.entityManager.enableAuthorityRegistry()
     const sourceWorld = authorityEntities(this.map).map(entity => ({ sourcePath: entity.sourcePath, mapId: entity.map.id!, type: entity.base.type,
       prototype: entity.base.prototype, role: entity === this.player ? 'controlled-prototype' as const : 'source' as const }))
@@ -6891,14 +6916,64 @@ export class AuthorityServer {
       this.io = new Server(this.httpServer, { serveClient: false, maxHttpBufferSize: 4096, pingTimeout:AUTHORITY_HEARTBEAT_TIMEOUT_MS,
         transports: ['websocket', 'polling'] })
       this.io.use((socket, next) => {
-        let code
+        let code: string | undefined
+        let message = 'Invalid local session token'
         const auth = socket.handshake.auth
-        if (auth?.version !== PROTOCOL_VERSION) code = 'VERSION_MISMATCH'
-        else if (tokenMatches(auth.token, this.ownerToken)) {socket.data.role = 'owner';this.#authenticatedDialogueOwners.add(socket)}
-        else if (tokenMatches(auth.token, this.observerToken)) socket.data.role = 'observer'
-        else code = 'UNAUTHORIZED'
+        if (auth?.version !== PROTOCOL_VERSION) {
+          code = 'VERSION_MISMATCH'
+          message = 'Unsupported authority protocol version'
+        } else if (this.hostPolicy.manifestHash && auth?.manifestHash !== this.hostPolicy.manifestHash) {
+          code = 'MANIFEST_MISMATCH'
+          message = 'Client module manifest hash does not match the server'
+        } else if (tokenMatches(auth.token, this.ownerToken)) {
+          socket.data.role = 'owner'
+          socket.data.playerId = 'owner'
+          socket.data.actorId = ACTOR_ID
+          socket.data.displayName = auth.displayName
+          this.#authenticatedDialogueOwners.add(socket)
+        } else if (tokenMatches(auth.token, this.observerToken)) {
+          if (!this.hostPolicy.allowObservers) {
+            code = 'OBSERVERS_DISABLED'
+            message = 'Observer connections are disabled by host policy'
+          } else {
+            socket.data.role = 'observer'
+          }
+        } else {
+          let matchedPlayerId: string | undefined
+          for (const [playerId, token] of this.hostPolicy.playerTokens) {
+            if (tokenMatches(auth.token, token)) { matchedPlayerId = playerId; break }
+          }
+          if (matchedPlayerId) {
+            if (this.sessions.isBanned(matchedPlayerId, typeof auth.token === 'string' ? auth.token : undefined)) {
+              code = 'BANNED'
+              message = 'This player is banned from the server'
+            } else if (this.hostPolicy.maxPlayers <= 1) {
+              code = 'MULTIPLAYER_DISABLED'
+              message = 'This server only accepts the local owner session'
+            } else {
+              socket.data.role = 'player'
+              socket.data.requestedPlayerId = matchedPlayerId
+              socket.data.displayName = auth.displayName
+            }
+          } else if (this.hostPolicy.maxPlayers > 1 && auth?.role === 'player') {
+            const resumeToken = typeof auth.resumeToken === 'string' ? auth.resumeToken : undefined
+            if (this.sessions.isBanned(undefined, resumeToken)) {
+              code = 'BANNED'
+              message = 'This player is banned from the server'
+            } else if (this.hostPolicy.passwordProtected && !this.hostPolicy.verifyPassword(auth.password)) {
+              code = 'INVALID_PASSWORD'
+              message = 'Invalid server password'
+            } else {
+              socket.data.role = 'player'
+              socket.data.resumeToken = resumeToken
+              socket.data.displayName = auth.displayName
+            }
+          } else {
+            code = 'UNAUTHORIZED'
+          }
+        }
         if (code) {
-          const error = Object.assign(new Error(code === 'UNAUTHORIZED' ? 'Invalid local session token' : 'Unsupported authority protocol version'), { data: { code } })
+          const error = Object.assign(new Error(message), { data: { code } })
           return next(error)
         }
         next()
@@ -6911,7 +6986,7 @@ export class AuthorityServer {
         this.httpServer.once('error', failed)
         this.startupAbort.signal.addEventListener('abort', cancelled, { once: true })
         if (this.startupAbort.signal.aborted) return cancelled()
-        this.httpServer.listen({ port: this.options.port, host: '127.0.0.1', signal: this.startupAbort.signal }, () => { cleanup(); resolve() })
+        this.httpServer.listen({ port: this.options.port, host: this.hostPolicy.bindHost, signal: this.startupAbort.signal }, () => { cleanup(); resolve() })
       })
       this.assertWorldLoading()
       this.started = true
@@ -6925,9 +7000,16 @@ export class AuthorityServer {
         'Experimental native combat: declared Source actors, native PC actions and paused action checkpoints' :
         'Experimental source PC motion: Walk/Run; Walk interaction approaches; generator births enabled; retained AI active; dialogue interruption; paused idle Save/Load')
       const port = (this.httpServer.address() as AddressInfo).port
-      return { host: '127.0.0.1', port, url: `http://127.0.0.1:${port}`,
+      const connectHost = this.hostPolicy.bindHost === '0.0.0.0' ? '127.0.0.1' : this.hostPolicy.bindHost === '::' ? '[::1]' : this.hostPolicy.bindHost
+      return { host: this.hostPolicy.bindHost, port, url: `http://${connectHost}:${port}`,
         version: PROTOCOL_VERSION, mapId: this.mapId,
-        ownerToken: this.ownerToken, observerToken: this.observerToken }
+        ownerToken: this.ownerToken, observerToken: this.observerToken,
+        ...(this.hostPolicy.maxPlayers > 1 ? {
+          maxPlayers: this.hostPolicy.maxPlayers,
+          serverName: this.hostPolicy.serverName,
+          passwordProtected: this.hostPolicy.passwordProtected,
+          ...(this.hostPolicy.manifestHash ? { manifestHash: this.hostPolicy.manifestHash } : {}),
+        } : {}) }
     } catch (error) {
       await this.stop()
       throw error
@@ -6955,6 +7037,7 @@ export class AuthorityServer {
     if(socket.data.role==='owner')this.soundOwners.add(socket)
     socket.data.joined = false
     socket.on('disconnect', () => {
+      const disconnected = this.sessions?.disconnectSocket(socket.id) ?? null
       this.#dialogueConnections.delete(socket)
       this.#authenticatedDialogueOwners.delete(socket)
       this.soundOwners.delete(socket)
@@ -6964,6 +7047,9 @@ export class AuthorityServer {
         this.nativeItemAudiences.get(socket)?.clear(); this.nativeItemAudiences.delete(socket)
         this.nativeContainerAudiences.get(socket)?.clear(); this.nativeContainerAudiences.delete(socket)
         this.nativeBloodAudiences.get(socket)?.clear(); this.nativeBloodAudiences.delete(socket)
+      }
+      if (disconnected && disconnected.role === 'player' && !this.stopped && this.started) {
+        this.publish(false)
       }
     })
     socket.on('authority:join', (request: unknown, acknowledge: unknown) => {
@@ -6976,13 +7062,41 @@ export class AuthorityServer {
         acknowledge(this.reject(null, 'VERSION_MISMATCH', 'Unsupported authority protocol version'))
         return
       }
+      if (this.hostPolicy.manifestHash && request.manifestHash !== undefined && request.manifestHash !== this.hostPolicy.manifestHash) {
+        acknowledge(this.reject(null, 'MANIFEST_MISMATCH', 'Client module manifest hash does not match the server'))
+        return
+      }
       this.#dialogueConnections.delete(socket)
       this.merchants?.retire(socket)
       try { this.invalidateConversations(socket) }
       catch (error) { acknowledge(this.reject(null, 'ORIGINAL_DIALOGUE_FAULT', errorMessage(error))); return }
+
+      let guestSession: { player: PlayerSessionRecord; resumed: boolean } | undefined
+      if (socket.data.role === 'owner') {
+        this.sessions.syncOwnerPose(this.mapId, [this.player.base.location.x, this.player.base.location.y], this.lastCommandId)
+        this.sessions.bindOwner(socket.id, request.displayName ?? socket.data.displayName)
+      } else if (socket.data.role === 'player') {
+        const admitted = this.sessions.admitOrResumeGuest({
+          socketId: socket.id,
+          requestedPlayerId: socket.data.requestedPlayerId,
+          resumeToken: request.resumeToken ?? socket.data.resumeToken,
+          displayName: request.displayName ?? socket.data.displayName,
+          defaultMapId: this.mapId,
+          spawnLocation: [this.player.base.location.x, this.player.base.location.y],
+        })
+        if (!admitted.ok) {
+          acknowledge(this.reject(null, admitted.code, admitted.message))
+          return
+        }
+        socket.data.playerId = admitted.player.playerId
+        socket.data.actorId = admitted.player.actorId
+        guestSession = { player: admitted.player, resumed: admitted.resumed }
+      }
+
       let snapshot: ReturnType<AuthorityServer['getSnapshot']>
       try { snapshot = this.getSnapshot(socket) }
       catch (error) {
+        if (guestSession) this.sessions.disconnectSocket(socket.id)
         if (!(error instanceof NativeItemAudienceLimitError) && !(error instanceof NativeContainerAudienceLimitError) && !(error instanceof NativeBloodAudienceLimitError)) throw error
         this.retireNativeItemAudience(socket, () => acknowledge(this.reject(null, error.code,
           'This connection exceeded its native object identity budget')))
@@ -6994,10 +7108,30 @@ export class AuthorityServer {
         if(connection)this.#dialogueConnections.set(socket,connection)
         socket.join('authority:joined')
         if (socket.data.role === 'owner') socket.join('authority:owner')
-        acknowledge({ ok: true, version: PROTOCOL_VERSION, role: socket.data.role,
-          mapId: this.mapId, actorId: ACTOR_ID, nextCommandId: this.lastCommandId + 1, snapshot,
-          ...(connection?{conversationConnectionId:connection.id}:{}) })
-      } catch { this.retireNativeItemAudience(socket) }
+        if (socket.data.role === 'owner' || socket.data.role === 'player') socket.join('authority:players')
+        if (guestSession) {
+          acknowledge({
+            ok: true, version: PROTOCOL_VERSION, role: 'player',
+            playerId: guestSession.player.playerId,
+            actorId: guestSession.player.actorId,
+            resumeToken: guestSession.player.resumeToken,
+            resumed: guestSession.resumed,
+            mapId: guestSession.player.mapId,
+            nextCommandId: guestSession.player.lastCommandId + 1,
+            snapshot,
+            ...(this.hostPolicy.maxPlayers > 1 ? { chatHistory: this.sessions.recentChat() } : {}),
+          })
+          this.publish(false)
+        } else {
+          acknowledge({ ok: true, version: PROTOCOL_VERSION, role: socket.data.role,
+            mapId: this.mapId, actorId: ACTOR_ID, nextCommandId: this.lastCommandId + 1, snapshot,
+            ...(connection?{conversationConnectionId:connection.id}:{}),
+            ...(this.hostPolicy.maxPlayers > 1 ? { playerId: 'owner', chatHistory: this.sessions.recentChat() } : {}) })
+        }
+      } catch {
+        if (guestSession) this.sessions.disconnectSocket(socket.id)
+        this.retireNativeItemAudience(socket)
+      }
     })
     socket.on('authority:command', async (command: unknown, acknowledge: unknown) => {
       if (typeof acknowledge !== 'function') return
@@ -7049,6 +7183,9 @@ export class AuthorityServer {
     if (this.stopped) return this.reject(raw.id, 'SERVER_STOPPED', 'The local server has stopped')
     if (!socket.data.joined) return this.reject(raw.id, 'NOT_JOINED', 'Join the local session before submitting a command')
     if (!record(input) || raw.version !== PROTOCOL_VERSION) return this.reject(raw.id, 'VERSION_MISMATCH', 'Unsupported authority protocol version')
+    if (socket.data.role === 'player') {
+      return this.#dispatchGuestCommand(socket, raw)
+    }
     if (socket.data.role !== 'owner' || raw.actorId !== ACTOR_ID) {
       return this.reject(raw.id, 'FORBIDDEN', 'This session cannot control that actor')
     }
@@ -7079,11 +7216,18 @@ export class AuthorityServer {
     const sourceCombatLifetime = sourceCombatAction || Boolean(combatMode && this.options.pcMotion && this.sourceSpellWorld)
     const sourceEquipment = (equip || unequip) && this.#sourceDaggerEquipment
     const checkpoint = raw.type === 'save' || raw.type === 'load'
+    const listSaves = raw.type === 'list-saves'
+    const deleteSave = raw.type === 'delete-save'
+    const chat = raw.type === 'chat'
+    const moderation = raw.type === 'kick-player' || raw.type === 'ban-player'
     const pause = raw.type === 'pause' || raw.type === 'resume'
-    const allowed = ['version', 'id', 'actorId', 'type', ...(this.travel ? ['mapEpoch'] : []), ...(itemUse ? ['itemId', 'targetId', 'expectedRevision', 'scriptEpoch'] : examine ? ['targetId', 'scriptEpoch'] : townmap ? (Object.hasOwn(raw, 'townmapId') ? ['townmapId'] : []) : travel ? ['targetId', 'expectedRevision'] : attack ? ['targetId', 'expectedRevision', ...(sourceCombatLifetime?['scriptEpoch']:[])] : cancelAttack ? ['expectedRevision', ...(sourceCombatLifetime?['scriptEpoch']:[])] : equip ? ['itemId', 'slot', 'expectedRevision'] : unequip ? ['slot', 'expectedRevision'] : combatMode ? ['enabled', 'expectedRevision', ...(sourceCombatLifetime?['scriptEpoch']:[])] : companionOrder ? ['targetId', 'order', 'expectedRevision'] : move ? ['target', ...(Object.hasOwn(raw,'runRequested')?['runRequested']:[])] : drop ? ['itemId', 'expectedRevision', ...(Object.hasOwn(raw, 'quantity') ? ['quantity'] : [])] : pickup ? ['targetId', 'expectedRevision'] : takeAll ? ['targetId', 'expectedRevision'] :
+    const allowed = ['version', 'id', 'actorId', 'type', ...(this.travel ? ['mapEpoch'] : []), ...(checkpoint && Object.hasOwn(raw, 'slot') ? ['slot'] : deleteSave ? ['slot'] : chat ? ['channel', 'text'] : moderation ? ['playerId'] : itemUse ? ['itemId', 'targetId', 'expectedRevision', 'scriptEpoch'] : examine ? ['targetId', 'scriptEpoch'] : townmap ? (Object.hasOwn(raw, 'townmapId') ? ['townmapId'] : []) : travel ? ['targetId', 'expectedRevision'] : attack ? ['targetId', 'expectedRevision', ...(sourceCombatLifetime?['scriptEpoch']:[])] : cancelAttack ? ['expectedRevision', ...(sourceCombatLifetime?['scriptEpoch']:[])] : equip ? ['itemId', 'slot', 'expectedRevision'] : unequip ? ['slot', 'expectedRevision'] : combatMode ? ['enabled', 'expectedRevision', ...(sourceCombatLifetime?['scriptEpoch']:[])] : companionOrder ? ['targetId', 'order', 'expectedRevision'] : move ? ['target', ...(Object.hasOwn(raw,'runRequested')?['runRequested']:[])] : drop ? ['itemId', 'expectedRevision', ...(Object.hasOwn(raw, 'quantity') ? ['quantity'] : [])] : pickup ? ['targetId', 'expectedRevision'] : takeAll ? ['targetId', 'expectedRevision'] :
       transfer ? ['targetId', 'itemId', 'expectedRevision'] :
       buyMerchant || sellMerchant ? ['targetId', 'sessionId', 'offerId', 'expectedRevision'] : closeMerchant ? ['targetId', 'sessionId'] : closeConversation ? ['targetId', 'conversationId'] : reply ? ['targetId', 'conversationId', 'optionId', 'expectedRevision'] : craft ? ['schematicId','expectedRevision','scriptEpoch'] : purchase ? [raw.type === 'buy-skill' ? 'skillId' :raw.type==='learn-discipline'?'disciplineId': 'statId', 'expectedRevision'] : createCharacter ? ['build', 'expectedRevision'] : previewCharacter ? ['build'] : use || inspect || talk ? ['targetId'] : [])]
-    if ((!creationIntention && !travel && !move && !use && !itemUse && !inspect && !examine && !transfer && !groundTransfer && !inventory && !checkpoint && !pause && !talk && !reply && !closeConversation && !closeMerchant && !buyMerchant && !sellMerchant && !journal && !townmap && !character && !purchase && !companions && !companionOrder && !equipment && !combat && !combatAction) || !integer(raw.id) || raw.id < 1 ||
+    if ((!creationIntention && !travel && !move && !use && !itemUse && !inspect && !examine && !transfer && !groundTransfer && !inventory && !checkpoint && !listSaves && !deleteSave && !chat && !moderation && !pause && !talk && !reply && !closeConversation && !closeMerchant && !buyMerchant && !sellMerchant && !journal && !townmap && !character && !purchase && !companions && !companionOrder && !equipment && !combat && !combatAction) || !integer(raw.id) || raw.id < 1 ||
+        ((checkpoint && Object.hasOwn(raw, 'slot') || deleteSave) && !isValidCheckpointSlot(raw.slot)) ||
+        (chat && ((raw.channel !== 'party' && raw.channel !== 'global') || validateChatText(raw.text) === null)) ||
+        (moderation && (typeof raw.playerId !== 'string' || !raw.playerId || raw.playerId.length > 64)) ||
         (itemUse && (typeof raw.itemId !== 'string' || !raw.itemId || raw.itemId.length > 1024 || typeof raw.targetId !== 'string' || !raw.targetId || raw.targetId.length > 1024 ||
           !integer(raw.expectedRevision) || raw.expectedRevision < 0 || !integer(raw.scriptEpoch) || raw.scriptEpoch < 1)) ||
         (examine && ((!integer(raw.scriptEpoch) || raw.scriptEpoch < 1) || raw.targetId !== null && (typeof raw.targetId !== 'string' || !raw.targetId || raw.targetId.length > 1024))) ||
@@ -7126,6 +7270,10 @@ export class AuthorityServer {
     if (this.checkpointBusy) return this.reject(command.id, 'BUSY', 'A checkpoint operation is already in progress')
     try {this.assertHealthyWorld()} catch (error) {return this.reject(command.id, 'WORLD_FAILED', errorMessage(error))}
     if (examine && (command as ExamineCommand).targetId === null) return this.examineObject(command as ExamineCommand)
+    if (chat) return this.#handleChat(this.sessions.owner, command as ChatCommand)
+    if (moderation) return this.#handleModeration(command as ModerationCommand)
+    if (listSaves) return this.#listSaves(command as PlainCommand)
+    if (deleteSave) return this.#deleteSave(command as DeleteSaveCommand)
     if (this.options.pcMotion && !((itemUse || combatMode || sourceCombatAction || sourceEquipment) && this.sourceSpellWorld) && !move && !use && !inspect && !examine && !talk && !reply && !closeConversation && !closeMerchant &&
         !buyMerchant && !sellMerchant && !transfer && !groundTransfer && !inventory && !journal && !townmap && !character && !purchase && !companions && !combat && !pause && !checkpoint) {
       if (this.movement) return this.reject(command.id, 'BUSY', 'The actor is already moving')
@@ -9142,6 +9290,9 @@ export class AuthorityServer {
       return this.reject(command.id, 'STALE_REVISION', 'The world changed; inspect the current state again')
     }
     const itemId = command.type === 'drop' ? command.itemId : command.targetId
+    if (command.type === 'pickup' && this.#guestClaimedItems.has(itemId)) {
+      return this.reject(command.id, 'UNKNOWN_ITEM', 'That ground item was already claimed by another player')
+    }
     const amountSource = this.ownership.items.get(itemId)?.entity
     if (command.type === 'drop' && command.quantity !== undefined && (!amountSource || !this.gold?.reviewGold(amountSource)))
       return this.reject(command.id, 'UNSUPPORTED_ITEM', 'An amount may only be supplied for native Gold')
@@ -9421,6 +9572,7 @@ export class AuthorityServer {
       objectReferences: this.liveReferences!.snapshot(), sourceGroundOrder: this.sourceGroundOrder?.snapshot() ?? null,
       mapId: this.mapId, contentIdentity: this.contentIdentity, savedAt: new Date().toISOString(),
       actor: { id: ACTOR_ID, location: [this.player.base.location.x, this.player.base.location.y] },
+      ...(this.hostPolicy.maxPlayers > 1 && this.sessions?.checkpoint().length ? { multiplayer: { guests: this.sessions.checkpoint() } } : {}),
       doors: this.doors.checkpointStates(), ownership, currency, ammunition, originalStartup, originalGenerators, originalItems, originalContainers, groundOrder, originalTileScripts, originalSectorScripts, objectTerrain: critterTerrain, objectLights: this.objectLights?.snapshot() ?? null, townmaps: this.townmaps?.snapshot() ?? null, originalCalendar: this.calendar?.snapshot() ?? null, originalCampaign: this.originalCampaign?.snapshot() ?? null, quests, character, equipment, combat, originalSocial: this.originalSocial?.snapshot() ?? null, scripts, ai: AuthorityAi.snapshotWorld(this.ais) }
   }
 
@@ -9440,13 +9592,39 @@ export class AuthorityServer {
     this.assertHealthyWorld()
     if(!nativeRuntime)this.pcCheckpointImage(true); this.npcCheckpointImage();this.npcMovementCheckpointImage();this.#npcHealingCheckpointImage()
     if (record(document) && document.format === CHECKPOINT_FORMAT && integer(document.version) && document.version >= 1 && document.version < 82) throw checkpointError('CHECKPOINT_INCOMPATIBLE')
-    if (!exactKeys(document, ['format', 'version', 'rulesVersion', 'mapId', 'contentIdentity', 'savedAt', 'actor', 'originalSchematics', 'originalExpertiseEffects', 'originalWrittenStarts', 'originalNpcDestruction', 'originalPcCorpse', 'originalNpcCorpse', 'doors', 'ownership', 'currency', 'ammunition', 'originalStartup', 'originalGenerators', 'originalItems', 'originalContainers', 'groundOrder', 'sourceGroundOrder', 'originalTileScripts', 'originalSectorScripts', 'objectTerrain', 'objectReferences', 'objectLights', 'ownedSpellLights', 'originalOverlayWords', 'originalPcMotion', 'originalNpcMotion', 'originalNpcRun', 'originalNpcMovement', 'originalNpcAgenda', 'originalNpcHealing', 'originalNpcExperience', 'originalActorAnimation', 'originalAnimationScheduler', 'originalNativeCombat', 'originalActorMetadata', 'townmaps', 'originalCalendar', 'originalCampaign', 'originalItemDecay', 'originalObjectLocks', 'originalSpellRuns', 'originalSpellCasting', 'quests', 'character', 'equipment', 'combat', 'resources', 'scripts', 'ai', 'originalSocial']) ||
+    const checkpointKeys = ['format', 'version', 'rulesVersion', 'mapId', 'contentIdentity', 'savedAt', 'actor', 'originalSchematics', 'originalExpertiseEffects', 'originalWrittenStarts', 'originalNpcDestruction', 'originalPcCorpse', 'originalNpcCorpse', 'doors', 'ownership', 'currency', 'ammunition', 'originalStartup', 'originalGenerators', 'originalItems', 'originalContainers', 'groundOrder', 'sourceGroundOrder', 'originalTileScripts', 'originalSectorScripts', 'objectTerrain', 'objectReferences', 'objectLights', 'ownedSpellLights', 'originalOverlayWords', 'originalPcMotion', 'originalNpcMotion', 'originalNpcRun', 'originalNpcMovement', 'originalNpcAgenda', 'originalNpcHealing', 'originalNpcExperience', 'originalActorAnimation', 'originalAnimationScheduler', 'originalNativeCombat', 'originalActorMetadata', 'townmaps', 'originalCalendar', 'originalCampaign', 'originalItemDecay', 'originalObjectLocks', 'originalSpellRuns', 'originalSpellCasting', 'quests', 'character', 'equipment', 'combat', 'resources', 'scripts', 'ai', 'originalSocial', ...(record(document) && Object.hasOwn(document, 'multiplayer') ? ['multiplayer'] : [])]
+    if (!exactKeys(document, checkpointKeys) ||
         typeof document.savedAt !== 'string' || !Number.isFinite(Date.parse(document.savedAt)) ||
         new Date(document.savedAt).toISOString() !== document.savedAt ||
         !exactKeys(document.actor, ['id', 'location']) || document.actor.id !== ACTOR_ID ||
         !validPosition(document.actor.location) ||
         typeof document.contentIdentity !== 'string' || !/^[a-f0-9]{64}$/.test(document.contentIdentity)) {
       throw checkpointError('CHECKPOINT_INVALID')
+    }
+    let multiplayerGuests: CheckpointCandidate['multiplayerGuests']
+    if (Object.hasOwn(document, 'multiplayer')) {
+      const mp = document.multiplayer
+      if (!record(mp) || !exactKeys(mp, ['guests']) || !Array.isArray(mp.guests) || mp.guests.length > 16) {
+        throw checkpointError('CHECKPOINT_INVALID')
+      }
+      const seenPlayers = new Set<string>(), seenActors = new Set<string>()
+      const validatedGuests: { readonly playerId: string; readonly actorId: string; readonly displayName: string; readonly mapId: string; readonly location: readonly [number, number]; readonly resumeToken: string }[] = []
+      for (const row of mp.guests) {
+        if (!record(row) || !exactKeys(row, ['playerId', 'actorId', 'displayName', 'mapId', 'location', 'resumeToken']) ||
+            typeof row.playerId !== 'string' || !row.playerId || row.playerId === 'owner' || seenPlayers.has(row.playerId) ||
+            typeof row.actorId !== 'string' || !/^pc-\d+$/.test(row.actorId) || seenActors.has(row.actorId) ||
+            typeof row.displayName !== 'string' || !row.displayName || row.displayName.length > 32 ||
+            typeof row.mapId !== 'string' || !this.maps.has(row.mapId) || !validPosition(row.location) ||
+            typeof row.resumeToken !== 'string' || row.resumeToken.length < 32) {
+          throw checkpointError('CHECKPOINT_INVALID')
+        }
+        seenPlayers.add(row.playerId); seenActors.add(row.actorId)
+        validatedGuests.push(Object.freeze({
+          playerId: row.playerId, actorId: row.actorId, displayName: row.displayName,
+          mapId: row.mapId, location: Object.freeze([row.location[0], row.location[1]] as const), resumeToken: row.resumeToken,
+        }))
+      }
+      multiplayerGuests = Object.freeze(validatedGuests)
     }
     if (document.format !== CHECKPOINT_FORMAT || document.version !== CHECKPOINT_SCHEMA_VERSION ||
         document.rulesVersion !== RULES_VERSION || document.contentIdentity !== this.contentIdentity || typeof document.mapId !== 'string' || !this.maps.has(document.mapId)) {
@@ -9975,7 +10153,7 @@ export class AuthorityServer {
       }else npcHealing=this.#prepareNpcHealingRestore(document.originalNpcHealing,registration)
     }
     catch (error) { originalSchematics?.discard?.();expertiseEffects?.discard();writtenStarts?.discard();npcDestructionRestore?.discard();npcCorpseRestore?.discard();corpseRestore?.discard(); ammunition?.discard(); if(this.ammunition&&registration)this.ammunition.discardPreparingWorld(registration); npcHealing?.discard(); originalActorMetadata?.discard(); objectReferences?.discard(); sourceSpellRestore?.discard(); spellCasting?.discard?.(); spellRuns?.discard(); ownedSpellLights?.discard?.(); resources?.discard(); pendingReferenceLinks?.discard(); pendingReferences?.discard(); critterTerrain?.discard?.(); groundOrder?.discard(); conversations?.discard?.(); itemDecay?.discard?.(); sourceObjectLocks?.discard?.(); scripts?.transaction.rollback(); gold?.discard(); goldResources?.discard(); itemResources?.discard(); containerResources?.discard(); npcResources?.discard(); projectileResources?.discard();bloodResources?.discard(); calendar?.discard(); originalNpcAgenda?.discard(); this.releaseNpcAgendaRestore(); this.releaseNpcEquipmentRestore(); throw checkpointError('CHECKPOINT_INVALID', error) }
-    return { ...(originalSchematics?{originalSchematics}:{}),...(expertiseEffects?{expertiseEffects}:{}),...(writtenStarts?{writtenStarts}:{}),...(nativePlacement?{nativePlacement}:{}),...(projectiles?{projectiles,projectileResources}:{}),...(blood?{blood,bloodResources}:{}),...(ammunition?{ammunition}:{}), ...(npcHealing?{npcHealing}:{}), ...(originalNpcAgenda?{originalNpcAgenda}:{}), ...(npcMotionPlacements.length?{npcMotionPlacements:Object.freeze(npcMotionPlacements)}:{}), ...(npcMotionPlacement ? {npcMotionPlacement} : {}), ...(originalActorMetadata ? {originalActorMetadata} : {}), objectReferences: objectReferences!, resources: resources!, sectors, social, ...(sourceSpellRestore ? {sourceSpellRestore} : {}), ...(itemDecay ? {itemDecay} : {}), ...(sourceObjectLocks ? {sourceObjectLocks} : {}), ...(townmaps ? {townmaps} : {}), critterTerrain: critterTerrain!, ...(sectorScripts ? { sectorScripts } : {}), ...(tileScripts ? { tileScripts } : {}), ...(groundOrder ? { groundOrder } : {}), ...(conversations ? { conversations } : {}), ...(campaign ? { campaign } : {}), ...(calendar ? { calendar } : {}), ...(registration ? { registration } : {}), ...(npcBirths ? { npcBirths, npcResources } : {}), ...(containerBirths ? { containerBirths, containerResources } : {}), ...(itemBirths ? { itemBirths, itemResources } : {}), map: candidateMap, worldAi: worldAi!, location: new Location(document.actor.location), doors: doors.candidate, ownership, ...(gold ? { gold } : {}), quests, progression, equipment: equipment!, combat: combat!, scripts: scripts! }
+    return { ...(multiplayerGuests ? { multiplayerGuests } : {}), ...(originalSchematics?{originalSchematics}:{}),...(expertiseEffects?{expertiseEffects}:{}),...(writtenStarts?{writtenStarts}:{}),...(nativePlacement?{nativePlacement}:{}),...(projectiles?{projectiles,projectileResources}:{}),...(blood?{blood,bloodResources}:{}),...(ammunition?{ammunition}:{}), ...(npcHealing?{npcHealing}:{}), ...(originalNpcAgenda?{originalNpcAgenda}:{}), ...(npcMotionPlacements.length?{npcMotionPlacements:Object.freeze(npcMotionPlacements)}:{}), ...(npcMotionPlacement ? {npcMotionPlacement} : {}), ...(originalActorMetadata ? {originalActorMetadata} : {}), objectReferences: objectReferences!, resources: resources!, sectors, social, ...(sourceSpellRestore ? {sourceSpellRestore} : {}), ...(itemDecay ? {itemDecay} : {}), ...(sourceObjectLocks ? {sourceObjectLocks} : {}), ...(townmaps ? {townmaps} : {}), critterTerrain: critterTerrain!, ...(sectorScripts ? { sectorScripts } : {}), ...(tileScripts ? { tileScripts } : {}), ...(groundOrder ? { groundOrder } : {}), ...(conversations ? { conversations } : {}), ...(campaign ? { campaign } : {}), ...(calendar ? { calendar } : {}), ...(registration ? { registration } : {}), ...(npcBirths ? { npcBirths, npcResources } : {}), ...(containerBirths ? { containerBirths, containerResources } : {}), ...(itemBirths ? { itemBirths, itemResources } : {}), map: candidateMap, worldAi: worldAi!, location: new Location(document.actor.location), doors: doors.candidate, ownership, ...(gold ? { gold } : {}), quests, progression, equipment: equipment!, combat: combat!, scripts: scripts! }
   }
 
   private prepareNativeCheckpointPlacement(map:AuthorityMap,playerPoint:Position,worldAi:PreparedWorldAiRestore,actor:AuthorityEntity,point:Position,sectors:AuthoritySectorPlacement):PreparedPartyPlacement {
@@ -10284,6 +10462,10 @@ export class AuthorityServer {
     if(nativePublicationFailure)throw checkpointError('CHECKPOINT_INVALID',nativePublicationFailure)
     if(healingPublicationFailed)throw checkpointError('CHECKPOINT_INVALID',healingPublicationFailure)
     if (actorMetadataPublicationFailure) throw checkpointError('CHECKPOINT_INVALID', actorMetadataPublicationFailure)
+    if (candidate.multiplayerGuests && this.sessions) {
+      this.sessions.restoreGuests(candidate.multiplayerGuests)
+    }
+    this.#guestClaimedItems.clear()
     // A failed restore never reaches this point. Old-epoch lines and speaker
     // bindings are retired only after the complete successful world restore.
     if(this.#floatingSpeechConfig)try{this.resetOriginalFloatingSpeech()}catch(error){
@@ -10291,6 +10473,137 @@ export class AuthorityServer {
       throw checkpointError('CHECKPOINT_INVALID',this.worldFault)
     }
     } finally { authorityProfile.end(profileSpan) }
+  }
+
+  #dispatchGuestCommand(socket: CommandSocket, raw: Record<string, unknown>) {
+    const guest = socket.id ? this.sessions?.getBySocket(socket.id) : undefined
+    if (!guest || !guest.connected || guest.banned || raw.actorId !== guest.actorId) {
+      return this.reject(raw.id, 'FORBIDDEN', 'This session cannot control that actor')
+    }
+    const chat = raw.type === 'chat'
+    const move = raw.type === 'move'
+    const travel = raw.type === 'travel'
+    const pickup = raw.type === 'pickup'
+    const allowed = ['version', 'id', 'actorId', 'type', ...(this.travel ? ['mapEpoch'] : []),
+      ...(chat ? ['channel', 'text'] : move ? ['target'] : (travel || pickup) ? ['targetId', 'expectedRevision'] : [])]
+    if ((!chat && !move && !travel && !pickup) || !integer(raw.id) || raw.id < 1 ||
+        (chat && ((raw.channel !== 'party' && raw.channel !== 'global') || validateChatText(raw.text) === null)) ||
+        (move && (!Array.isArray(raw.target) || raw.target.length !== 2 || !raw.target.every(Number.isSafeInteger))) ||
+        ((travel || pickup) && (typeof raw.targetId !== 'string' || !raw.targetId || raw.targetId.length > 1024 || !integer(raw.expectedRevision) || raw.expectedRevision < 0)) ||
+        (this.travel && (!integer(raw.mapEpoch) || raw.mapEpoch < 1)) || !exactKeys(raw, allowed)) {
+      return this.reject(raw.id, 'INVALID_COMMAND', 'Expected a supported multiplayer intention with a positive integer id and its exact fields')
+    }
+    const id = raw.id as number
+    if (id <= guest.lastCommandId) return this.reject(id, 'REPLAYED_COMMAND', 'Command id has already been consumed')
+    guest.lastCommandId = id
+    if (this.checkpointBusy) return this.reject(id, 'BUSY', 'A checkpoint operation is already in progress')
+    try { this.assertHealthyWorld() } catch (error) { return this.reject(id, 'WORLD_FAILED', errorMessage(error)) }
+    if (chat) return this.#handleChat(guest, raw as unknown as ChatCommand)
+    if (this.paused) return this.reject(id, 'PAUSED', 'The server is paused')
+    if (move) {
+      const target = raw.target as Position
+      const [x, y] = target
+      const guestMap = this.maps.get(guest.mapId) ?? this.map
+      if (guestMap.isTileBlocked(x, y)) return this.reject(id, 'BLOCKED', 'Destination is blocked, empty or unloaded')
+      const origin = new Location(guest.location[0], guest.location[1])
+      if (x !== origin.x || y !== origin.y) {
+        const path = guestMap.pathFind.findPath(origin, new Location(x, y)).map((point): Position => [point.x, point.y])
+        if (path.length < 2) return this.reject(id, 'NO_PATH', 'No walkable path reaches the destination')
+        guest.location = [x, y]
+        const last: LastCommand = { id, type: 'move', status: 'completed' }
+        this.#guestLastCommand.set(guest.actorId, last)
+        this.publish(true)
+        return { ok: true, version: PROTOCOL_VERSION, id, actorId: guest.actorId, status: 'completed', path, revision: this.revision }
+      }
+      const last: LastCommand = { id, type: 'move', status: 'completed' }
+      this.#guestLastCommand.set(guest.actorId, last)
+      this.publish(false)
+      return { ok: true, version: PROTOCOL_VERSION, id, actorId: guest.actorId, status: 'completed', path: [[x, y]], revision: this.revision }
+    }
+    if (travel) {
+      if (!this.travelRules) return this.reject(id, 'TRAVEL_UNAVAILABLE', 'This world has no declared map exits')
+      if (!this.currentRevision(raw.expectedRevision as number)) return this.reject(id, 'STALE_REVISION', 'Refresh world state before travelling')
+      const exit = this.travelRules.exits.find(row => row.id === raw.targetId && row.mapId === guest.mapId)
+      if (!exit) return this.reject(id, 'UNKNOWN_TARGET', 'No matching exit exists on this map')
+      const destination = this.maps.get(exit.destinationMapId)
+      if (!destination || destination.isTileBlocked(exit.destination[0], exit.destination[1])) return this.reject(id, 'TRAVEL_UNAVAILABLE', 'Destination map tile is unavailable')
+      guest.mapId = exit.destinationMapId
+      guest.location = [exit.destination[0], exit.destination[1]]
+      const last: LastCommand = { id, type: 'travel', targetId: exit.id, status: 'completed', result: { kind: 'travel', targetId: exit.id } }
+      this.#guestLastCommand.set(guest.actorId, last)
+      this.publish(true)
+      return { ok: true, version: PROTOCOL_VERSION, id, actorId: guest.actorId, status: 'completed',
+        result: { kind: 'travel', targetId: exit.id, mapId: guest.mapId, location: [...guest.location] }, revision: this.revision }
+    }
+    if (pickup) {
+      if (!this.currentRevision(raw.expectedRevision as number)) return this.reject(id, 'STALE_REVISION', 'Refresh world state before picking up that item')
+      const itemId = raw.targetId as string
+      if (guest.mapId !== this.mapId) return this.reject(id, 'OUT_OF_RANGE', 'Item is not on this map')
+      const groundRow = this.ownership?.groundItems().find(row => row.id === itemId && !this.#guestClaimedItems.has(row.id))
+      if (!groundRow) return this.reject(id, 'UNKNOWN_ITEM', 'That ground item is no longer available')
+      this.#guestClaimedItems.set(itemId, guest.actorId)
+      const last: LastCommand = { id, type: 'pickup', targetId: itemId, status: 'completed', result: { kind: 'pickup', targetId: itemId } }
+      this.#guestLastCommand.set(guest.actorId, last)
+      this.publish(true)
+      return { ok: true, version: PROTOCOL_VERSION, id, actorId: guest.actorId, status: 'completed',
+        result: { kind: 'pickup', itemId, actorId: guest.actorId }, revision: this.revision }
+    }
+    return this.reject(id, 'FORBIDDEN', 'This session cannot execute that command')
+  }
+
+  readonly #guestClaimedItems = new Map<string, string>()
+
+  #handleChat(sender: PlayerSessionRecord, command: ChatCommand) {
+    const text = validateChatText(command.text)
+    if (!text) return this.reject(command.id, 'INVALID_COMMAND', 'Chat message must be printable and between 1 and 500 characters')
+    const message = this.sessions.recordChat(sender.playerId, sender.displayName, command.channel, text, this.revision)
+    const envelope = { version: PROTOCOL_VERSION, message }
+    this.io?.to('authority:joined').emit('authority:chat', envelope)
+    return { ok: true, version: PROTOCOL_VERSION, id: command.id, actorId: sender.actorId, status: 'completed',
+      result: { kind: 'chat', message }, revision: this.revision }
+  }
+
+  #handleModeration(command: ModerationCommand) {
+    const outcome = command.type === 'ban-player'
+      ? this.sessions.banPlayer(command.playerId)
+      : this.sessions.kickPlayer(command.playerId)
+    if (!outcome.ok) return this.reject(command.id, outcome.code, outcome.message)
+    if (outcome.socketId) {
+      const targetSocket = this.io?.sockets.sockets.get(outcome.socketId)
+      if (targetSocket) {
+        try { targetSocket.emit('authority:kicked', { version: PROTOCOL_VERSION, reason: command.type === 'ban-player' ? 'BANNED' : 'KICKED' }) } catch { /* ignore */ }
+        try { targetSocket.disconnect(true) } catch { /* ignore */ }
+      }
+    }
+    const notice = this.sessions.recordChat('system', 'System', 'system',
+      `${outcome.player.displayName} was ${command.type === 'ban-player' ? 'banned' : 'kicked'} by the host.`, this.revision)
+    this.io?.to('authority:joined').emit('authority:chat', { version: PROTOCOL_VERSION, message: notice })
+    this.publish(false)
+    return { ok: true, version: PROTOCOL_VERSION, id: command.id, actorId: ACTOR_ID, status: 'completed',
+      result: { kind: command.type, playerId: outcome.player.playerId, actorId: outcome.player.actorId }, revision: this.revision }
+  }
+
+  async #listSaves(command: PlainCommand) {
+    try {
+      const slots = await this.saveSlots.listSlots()
+      return { ok: true, version: PROTOCOL_VERSION, id: command.id, actorId: ACTOR_ID, status: 'completed',
+        result: { kind: 'list-saves', slots }, revision: this.revision }
+    } catch {
+      return this.reject(command.id, 'CHECKPOINT_IO_ERROR', CHECKPOINT_ERRORS.CHECKPOINT_IO_ERROR)
+    }
+  }
+
+  async #deleteSave(command: DeleteSaveCommand) {
+    try {
+      const deleted = await this.saveSlots.deleteSlot(command.slot)
+      if (!deleted) return this.reject(command.id, 'CHECKPOINT_NOT_FOUND', CHECKPOINT_ERRORS.CHECKPOINT_NOT_FOUND)
+      return { ok: true, version: PROTOCOL_VERSION, id: command.id, actorId: ACTOR_ID, status: 'completed',
+        result: { kind: 'delete-save', slot: command.slot }, revision: this.revision }
+    } catch (error) {
+      const code = errorCode(error)
+      if (code === 'INVALID_CHECKPOINT_SLOT') return this.reject(command.id, 'INVALID_COMMAND', 'Cannot delete that checkpoint slot')
+      return this.reject(command.id, 'CHECKPOINT_IO_ERROR', CHECKPOINT_ERRORS.CHECKPOINT_IO_ERROR)
+    }
   }
 
   async checkpoint(command: PlainCommand) {
@@ -10304,6 +10617,7 @@ export class AuthorityServer {
     }
     this.assertHealthyWorld()
     const kind = command.type
+    const slot = normalizeCheckpointSlot(command.slot)
     this.invalidateConversations()
     this.checkpointBusy = true
     this.checkpointState = { supported: true, busy: true, lastAction: kind,
@@ -10315,9 +10629,10 @@ export class AuthorityServer {
         // Capture once before awaiting disk IO; mutation commands are blocked
         // until the operation completes, independent of client connectivity.
         document = this.createCheckpoint()
-        await this.checkpointStore.write(document)
+        if (slot === DEFAULT_CHECKPOINT_SLOT) await this.checkpointStore.write(document)
+        else await this.saveSlots.writeSlot(slot, document)
       } else {
-        document = await this.checkpointStore.read()
+        document = slot === DEFAULT_CHECKPOINT_SLOT ? await this.checkpointStore.read() : await this.saveSlots.readSlot(slot)
         if (this.stopped) return this.reject(command.id, 'SERVER_STOPPED', 'The local server has stopped')
         const candidate = this.validateCheckpoint(document)
         // Validation above has no side effects. Applying the validated state is
@@ -10326,7 +10641,7 @@ export class AuthorityServer {
       }
       if (this.stopped) return this.reject(command.id, 'SERVER_STOPPED', 'The local server has stopped')
       const savedAt = (document as { savedAt: string }).savedAt
-      const result = { kind, savedAt }
+      const result = { kind, savedAt, ...(command.slot !== undefined ? { slot } : {}) }
       this.lastCommand = { id: command.id, type: kind, status: 'completed', result }
       this.checkpointBusy = false
       this.checkpointState = { supported: true, busy: false, lastAction: kind, savedAt }
@@ -11150,7 +11465,40 @@ export class AuthorityServer {
       objectLights = readLights()
     const originalFloatingSpeech=this.originalFloatingSpeechState()
     const soundScheme=this.soundSchemeProjection(audience)
-    return { version: PROTOCOL_VERSION, ...(soundScheme?{soundScheme}:{}), ...(originalFloatingSpeech?{originalFloatingSpeech}:{}), ...(this.options.pcMotion?{movementModes:PC_MOVEMENT_MODES}:{}), resources, critterTerrain, ...(this.progression?.creationRules ? { creationRequired: this.progression.creationRequired } : {}), ...(this.travel ? { mapEpoch: this.mapEpoch, travel: this.travel.projection() } : {}), ...(combat ? { combat } : {}), nativeItems, nativeContainers, ...(this.bloodBirthContent?{nativeBlood}:{}), scriptTargets: this.scriptedUse?.snapshots() || [], scriptEpoch: this.scriptEpoch, scriptObjects: this.scripts?.publicObjects() || [], itemLifecycle: { version: 1, objects: (this.ownership?.publicObjects() || []).filter(row => !nativeIds.has(row.id)) }, mapId: this.mapId, revision: this.revision, mutationRevision: this.mutationRevision,
+    const multiplayerActive = this.hostPolicy.maxPlayers > 1 && this.sessions !== undefined
+    if (multiplayerActive) {
+      this.sessions.syncOwnerPose(this.mapId, [this.player.base.location.x, this.player.base.location.y], this.lastCommandId)
+    }
+    const audienceSocket = audience as (Socket | undefined)
+    const audienceGuest = multiplayerActive && audienceSocket?.id ? this.sessions.getBySocket(audienceSocket.id) : undefined
+    const audienceMapId = audienceGuest?.mapId ?? this.mapId
+    const primaryActor = { id: ACTOR_ID,
+      ...(this.equipment?.appearance() || this.progression?.creationAppearance() ? { appearance: { ...this.equipment?.appearance(), ...this.progression?.creationAppearance() } } : {}),
+      location: [this.player.base.location.x, this.player.base.location.y] as [number, number],
+      ...(this.options.pcMotion ? {sourcePose: this.pcCorpseSourcePose()} : {}),
+      movement: movement && !movement.native ? { commandId: movement.commandId,
+        path: movement.path.map(point => [...point]), index: movement.index,
+        elapsedMs: movement.elapsedMs, durationMs: movement.durationMs,
+        progress: movement.index + movement.elapsedMs / movement.durationMs } : null,
+      lastCommand: this.lastCommand ? { ...this.lastCommand,
+        ...(this.lastCommand.result ? { result: { ...this.lastCommand.result } } : {}) } : null }
+    type SnapshotActorRow = typeof primaryActor & { playerId?: string; displayName?: string }
+    const actorRows: SnapshotActorRow[] = [primaryActor]
+    if (multiplayerActive) {
+      for (const p of this.sessions.listPlayers()) {
+        if (p.role !== 'player' || !p.connected || p.mapId !== audienceMapId) continue
+        const guestCmd = this.#guestLastCommand.get(p.actorId)
+        actorRows.push({
+          id: p.actorId,
+          playerId: p.playerId,
+          displayName: p.displayName,
+          location: [p.location[0], p.location[1]],
+          movement: null,
+          lastCommand: guestCmd ? { ...guestCmd, ...(guestCmd.result ? { result: { ...guestCmd.result } } : {}) } : null,
+        })
+      }
+    }
+    return { version: PROTOCOL_VERSION, ...(soundScheme?{soundScheme}:{}), ...(originalFloatingSpeech?{originalFloatingSpeech}:{}), ...(this.options.pcMotion?{movementModes:PC_MOVEMENT_MODES}:{}), resources, critterTerrain, ...(this.progression?.creationRules ? { creationRequired: this.progression.creationRequired } : {}), ...(this.travel ? { mapEpoch: this.mapEpoch, travel: this.travel.projection() } : {}), ...(combat ? { combat } : {}), nativeItems, nativeContainers, ...(this.bloodBirthContent?{nativeBlood}:{}), scriptTargets: this.scriptedUse?.snapshots() || [], scriptEpoch: this.scriptEpoch, scriptObjects: this.scripts?.publicObjects() || [], itemLifecycle: { version: 1, objects: (this.ownership?.publicObjects() || []).filter(row => !nativeIds.has(row.id) && !this.#guestClaimedItems.has(row.id)) }, mapId: audienceMapId, revision: this.revision, mutationRevision: this.mutationRevision,
       ...nativePickupTargets, objectLights,
       scriptEyeCandy: this.scriptEyeCandy?.state(this.mapId) ?? {version: 1 as const, catalog: null, animationMs: 0, actors: []},
       spellEyeCandy: this.spellEyeCandy?.state(this.mapId) ?? {version: 1 as const, catalog: null, animationMs: 0, actors: []},
@@ -11160,16 +11508,18 @@ export class AuthorityServer {
         ...(this.checkpointState.error ? { error: { ...this.checkpointState.error } } : {}) },
       doors: this.doors?.snapshots() || [], containers: [...(this.containers?.snapshots() || []),...(this.#corpseInteractions?.snapshots() || [])],
       conversationTargets: [...(this.conversations?.snapshots() || []), ...(this.originalConversations?.snapshots() || [])],
-      groundItems: this.ownership?.groundItems().filter(row => !nativeIds.has(row.id)).map(row => this.groundDescriptor(row)) || [], actors: [{ id: ACTOR_ID,
-        ...(this.equipment?.appearance() || this.progression?.creationAppearance() ? { appearance: { ...this.equipment?.appearance(), ...this.progression?.creationAppearance() } } : {}),
-        location: [this.player.base.location.x, this.player.base.location.y],
-        ...(this.options.pcMotion ? {sourcePose: this.pcCorpseSourcePose()} : {}),
-        movement: movement && !movement.native ? { commandId: movement.commandId,
-          path: movement.path.map(point => [...point]), index: movement.index,
-          elapsedMs: movement.elapsedMs, durationMs: movement.durationMs,
-          progress: movement.index + movement.elapsedMs / movement.durationMs } : null,
-        lastCommand: this.lastCommand ? { ...this.lastCommand,
-          ...(this.lastCommand.result ? { result: { ...this.lastCommand.result } } : {}) } : null }] }
+      groundItems: this.ownership?.groundItems().filter(row => !nativeIds.has(row.id) && !this.#guestClaimedItems.has(row.id)).map(row => this.groundDescriptor(row)) || [],
+      actors: actorRows,
+      ...(multiplayerActive ? {
+        players: this.sessions.listPlayers(),
+        host: {
+          serverName: this.hostPolicy.serverName,
+          maxPlayers: this.hostPolicy.maxPlayers,
+          pvpEnabled: this.hostPolicy.pvpEnabled,
+          friendlyFire: this.hostPolicy.friendlyFire,
+        },
+        interestRegions: authorityInterestRegions(audienceMapId, this.sessions.interestPoses()),
+      } : {}) }
     } finally { authorityProfile.end(profileSpan) }
   }
 
@@ -11275,6 +11625,10 @@ export class AuthorityServer {
 
   stop() {
     if (this._stopPromise) return this._stopPromise
+    if (this.hostPolicy?.saveOnShutdown && this.started && !this.stopped && !this.worldFault && this.player && this.saveSlots) {
+      try { this.#shutdownSaveDoc = this.createCheckpoint() }
+      catch (error) { console.error('Graceful shutdown autosave capture failed:', errorMessage(error)) }
+    }
     this.stopped = true
     this.startupAbort.abort()
     if(this.timer)clearInterval(this.timer)
@@ -11288,6 +11642,8 @@ export class AuthorityServer {
     return this._stopPromise
   }
   #finishStop():Promise<void> {
+    const shutdownSave = this.#shutdownSaveDoc
+    this.#shutdownSaveDoc = null
     this.#schematics?.dispose();this.#schematics=null
     this.#expertiseEffects?.dispose();this.#expertiseEffects=null;this.expertiseContent=null;this.#writtenStarts?.dispose();this.#writtenStarts=null
     this.#pendingScriptedDialogues.length=0;this.#dialogueConnections.clear()
@@ -11307,6 +11663,10 @@ export class AuthorityServer {
     this.timer = null
     this.movement = null
     return (async () => {
+      if (shutdownSave && this.saveSlots) {
+        try { await this.saveSlots.writeSlot(AUTOSAVE_SLOT, shutdownSave) }
+        catch (error) { console.error('Graceful shutdown autosave write failed:', errorMessage(error)) }
+      }
       // A stopped load may still be awaiting a bounded local read. Let it
       // reach its cancellation gate before tearing down its staged resources.
       await this.loadingWorld?.catch(() => {})

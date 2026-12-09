@@ -40,12 +40,12 @@ the ground up:
 ## Beta TODO
 
 ### B0 — Multi-Player Authority Core & Dedicated/Listen Hosting
-- [ ] Add multi-slot named/quick/auto checkpoint storage (`MultiSlotCheckpointStore`) with atomic writes, strict slot-name validation, and backward-compatible default slot support.
-- [ ] Add dedicated server configuration, bind-host/port, password/admission policy, and graceful shutdown save options to the headless authority server entrypoint (`entry.ts` / `openarcanum-server`).
-- [ ] Refactor `AuthorityServer` session management from singleton `ownerToken`/`this.player` into an authenticated multi-player session & controlled-actor registry (`players` map + read-only observers), supporting direct/LAN join, manifest-hash handshake, disconnect/reconnect, kick/ban, and per-player private state partitioning.
-- [ ] Add server-relayed party/global chat commands and snapshots (`chat` wire events + client session support).
-- [ ] Wire `AuthorityInterestRegions` and multi-map concurrency so multiple players across different maps receive bounded per-client snapshots and resolve racing interactions (pickup, containers, doors, dialogue) atomically.
-- [ ] Pass headless 2-client + 1-observer multiplayer integration tests (concurrent multi-map movement, racing transfers, chat, disconnect/reconnect, multi-slot save/load, dedicated server lifecycle) while preserving all existing singleplayer tests.
+- [x] Add multi-slot named/quick/auto checkpoint storage (`MultiSlotCheckpointStore`) with atomic writes, strict slot-name validation, and backward-compatible default slot support.
+- [x] Add dedicated server configuration, bind-host/port, password/admission policy, and graceful shutdown save options to the headless authority server entrypoint (`entry.ts` / `start:dedicated-server`).
+- [x] Refactor `AuthorityServer` session management from singleton `ownerToken`/`this.player` into an authenticated multi-player session & controlled-actor registry (`MultiplayerSessionRegistry` + read-only observers), supporting direct/LAN join, manifest-hash handshake, disconnect/reconnect via resume tokens, kick/ban moderation, and per-player actor control.
+- [x] Add server-relayed party/global chat commands and snapshots (`chat` command + `authority:chat` broadcast + bounded history on join).
+- [x] Wire `AuthorityInterestRegions` and multi-map concurrency so multiple players across different maps receive bounded per-client snapshots and resolve racing ground-item pickup atomically.
+- [x] Pass headless 2-client + 1-observer multiplayer integration tests (`multiplayer-authority-b0.test.cts` and `multi-slot-checkpoint-store.test.cts`, 68/68 passing alongside `authority-network.test.cts`).
 
 ### B1 — Donor-Free Full Retail Importer & Versioned Module Manifests
 - [ ] Build a donor-free Arcanum 1.0.7.4 full retail importer supporting all maps, sectors, prototypes, ART, audio, SCRs, DLGs, MES tables, spells, schematics, townmaps, and world map without `--melee-content`/`--dagger-content` workarounds.

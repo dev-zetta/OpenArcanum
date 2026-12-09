@@ -43,7 +43,7 @@ function reportCaptureError(error: unknown) {
 
 function authorityOptions(value: unknown): AuthorityOptions {
   if (!record(value) || typeof value.dataPath !== 'string') throw new Error('A converted dataPath is required')
-  for (const key of ['mapId', 'ownerToken', 'observerToken', 'checkpointPath', 'sessionFile', 'scriptManifestPath']) {
+  for (const key of ['mapId', 'host', 'ownerToken', 'observerToken', 'checkpointPath', 'savesDir', 'sessionFile', 'scriptManifestPath']) {
     if (value[key] !== undefined && typeof value[key] !== 'string') throw new Error(`${key} must be a string`)
   }
   for (const key of ['port', 'tickMs']) {
@@ -122,26 +122,54 @@ async function main() {
   try {
     const { values } = parseArgs({ options: {
       'data-path': { type: 'string' }, 'map-id': { type: 'string' },
-      port: { type: 'string' }, config: { type: 'string' },
+      host: { type: 'string' }, port: { type: 'string' }, config: { type: 'string' },
       'session-file': { type: 'string' }, help: { type: 'boolean' },
-      'checkpoint-path': { type: 'string' },
+      'checkpoint-path': { type: 'string' }, 'saves-dir': { type: 'string' },
+      'max-players': { type: 'string' }, 'server-name': { type: 'string' },
+      'password-file': { type: 'string' }, 'manifest-hash': { type: 'string' },
+      'save-on-shutdown': { type: 'boolean' }, 'no-pause': { type: 'boolean' },
+      'no-observers': { type: 'boolean' }, pvp: { type: 'boolean' }, 'friendly-fire': { type: 'boolean' },
       'source-pc-walk': {type: 'boolean'},
       'source-native-combat': {type:'string'},
       'source-native-ai': {type:'boolean'},
       'profile-output': {type:'string'}, 'profile-delay': {type:'string'}, 'profile-duration': {type:'string'},
     } })
     if (values.help) {
-      console.info('Usage: node authority.cjs --data-path PATH [--map-id NAME] [--port 0] [--session-file PRIVATE_PATH] [--checkpoint-path PATH] [--config JSON_PATH] [--source-pc-walk] [--source-native-combat SOURCE_ACTOR_ID] [--source-native-ai] [--profile-output DIRECTORY [--profile-delay SECONDS] [--profile-duration SECONDS]]')
+      console.info('Usage: node authority.cjs --data-path PATH [--map-id NAME] [--host 127.0.0.1] [--port 0] [--max-players 1..16] [--server-name NAME] [--password-file PATH] [--manifest-hash SHA256] [--saves-dir DIR] [--save-on-shutdown] [--no-pause] [--no-observers] [--pvp] [--friendly-fire] [--session-file PRIVATE_PATH] [--checkpoint-path PATH] [--config JSON_PATH] [--source-pc-walk] [--source-native-combat SOURCE_ACTOR_ID] [--source-native-ai] [--profile-output DIRECTORY [--profile-delay SECONDS] [--profile-duration SECONDS]]')
     } else {
       const input: unknown = values.config ? JSON.parse(await fs.readFile(values.config, 'utf8')) : {}
       if (!record(input)) throw new Error('Authority config must be an object')
       const config = input
+      const existingDedicated = record(config.dedicated) ? config.dedicated : {}
+      let password: string | undefined = typeof existingDedicated.password === 'string' ? existingDedicated.password : undefined
+      if (values['password-file']) {
+        password = (await fs.readFile(values['password-file'], 'utf8')).replace(/\r?\n$/, '')
+      } else if (process.env.OPENARCANUM_SERVER_PASSWORD) {
+        password = process.env.OPENARCANUM_SERVER_PASSWORD
+      }
+      const maxPlayers = values['max-players'] !== undefined ? Number(values['max-players']) : existingDedicated.maxPlayers
+      const dedicated = {
+        ...existingDedicated,
+        ...(values.host !== undefined ? { bindHost: values.host } : {}),
+        ...(maxPlayers !== undefined ? { maxPlayers } : {}),
+        ...(values['server-name'] !== undefined ? { serverName: values['server-name'] } : {}),
+        ...(password !== undefined ? { password } : {}),
+        ...(values['manifest-hash'] !== undefined ? { manifestHash: values['manifest-hash'] } : {}),
+        ...(values['save-on-shutdown'] ? { saveOnShutdown: true } : {}),
+        ...(values['no-observers'] ? { allowObservers: false } : {}),
+        ...(values.pvp ? { pvpEnabled: true } : {}),
+        ...(values['friendly-fire'] ? { friendlyFire: true } : {}),
+      }
       const directory = values['profile-output'], delay = values['profile-delay'], duration = values['profile-duration']
       const delayMs = Number(delay ?? '0') * 1000, durationMs = Number(duration ?? '10') * 1000
       if (directory !== undefined && !directory.trim() || directory === undefined && (delay !== undefined || duration !== undefined) ||
           delay === '' || duration === '' || !Number.isFinite(delayMs) || delayMs < 0 || delayMs > 3_600_000 ||
           !Number.isFinite(durationMs) || durationMs <= 0 || durationMs > 30_000) throw Error('Invalid timed profiler options')
       await start({ ...config, dataPath: values['data-path'] || config.dataPath,
+        ...(values.host !== undefined ? { host: values.host } : {}),
+        ...(values['saves-dir'] !== undefined ? { savesDir: values['saves-dir'] } : {}),
+        ...(values['no-pause'] ? { allowPause: false } : {}),
+        ...(Object.keys(dedicated).length ? { dedicated } : {}),
         ...(values['source-pc-walk'] ? {pcMotion: {profile: 'selected-source-pc16086-private-walk-v1'}} : {}),
         ...(values['source-native-combat']?{nativeCombat:{profile:'declared-source-native-combat-v1',actorId:values['source-native-combat']}}:{}),
         ...(values['source-native-ai']?{nativeCombatAi:{profile:'module-hostile-player-v1',sightRangeTiles:20,thinkGameMs:250}}:{}),

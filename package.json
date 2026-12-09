@@ -30,6 +30,7 @@
     "build": "node scripts/with-local-tmp.mts npm run typecheck && node scripts/with-local-tmp.mts npm run build:engine && node scripts/with-local-tmp.mts npm run build:ui && node scripts/with-local-tmp.mts npm run build:desktop && node scripts/with-local-tmp.mts npm run build:converter && node scripts/with-local-tmp.mts npm run build:gui && node scripts/with-local-tmp.mts npm run build:scripts",
     "start": "node scripts/with-local-tmp.mts npm run build && node scripts/with-local-tmp.mts node scripts/electron-launch.cts",
     "start:built": "node scripts/with-local-tmp.mts node scripts/electron-launch.cts",
+    "start:dedicated-server": "node scripts/with-local-tmp.mts node @openarcanum/agate/dist/authority.cjs",
     "start:workshop": "node scripts/with-local-tmp.mts npm run build && node scripts/with-local-tmp.mts node scripts/workshop-launch.cts",
     "start:economy": "node scripts/with-local-tmp.mts npm run build && node scripts/with-local-tmp.mts node scripts/economy-launch.cts",
     "smoke": "node scripts/with-local-tmp.mts node scripts/electron-launch.cts --smoke",
