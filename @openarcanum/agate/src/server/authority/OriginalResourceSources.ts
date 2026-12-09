@@ -186,6 +186,13 @@ export function captureOriginalResourceSources(options: {readonly map: Authority
     if (!sourceIdentity || !prototypeIdentity || !health || !fatigue || !stats || !flags || !spellFlags || controlled && !pc) fail('complete loader resource input binding required')
     // Validate the loader's known nested DATA before any semantic stat read.
     // A replaced accessor must not execute during the outer resource fence.
+    const statValues = () => {
+      const recipe=createAuthorityRawPlanningData()
+      try{
+        const values=statKeys.map(key=>readAuthorityRawPlanningField(recipe,stats,key))
+        assertAuthorityRawPlanningData(recipe);return values
+      }finally{disposeAuthorityRawPlanningData(recipe)}
+    }
     const statProof = createAuthorityRawPlanningData()
     const initialStats = statKeys.map(key => readAuthorityRawPlanningField(statProof, stats, key))
     assertAuthorityRawPlanningData(statProof)
@@ -239,7 +246,10 @@ export function captureOriginalResourceSources(options: {readonly map: Authority
           !validFlags() || !emptySpellFlags() || controlled && Reflect.get(pc!, 'background') !== 0) fail('resource allocation, source input or canonical prototype was superseded')
       for (let i = 0; i < tokens.length; i++) if (components[i] !== tokens[i]) fail('resource allocation, source input or canonical prototype was superseded')
       for (let i = 0; i < prototypeTokens.length; i++) if (prototypeComponents[i] !== prototypeTokens[i]) fail('resource allocation, source input or canonical prototype was superseded')
-      assertAuthorityRawPlanningData(statProof)
+      try { assertAuthorityRawPlanningData(statProof) }
+      catch {
+        if (!same(statValues(), initialStats)) fail('resource allocation, source input or canonical prototype was superseded')
+      }
     }
     const effects = ids.map((row, index) => ({cause: causes[index]!.value, changes: parsedEffects.get(row.value)!.stats})), special = ids.map((row, index) => ({cause: causes[index]!.value, changes: parsedEffects.get(row.value)!.special})),
       initialEffects=Object.freeze(ids.map((row,index)=>Object.freeze({id:row.value,cause:causes[index]!.value,rule:parsedEffects.get(row.value)!})))
