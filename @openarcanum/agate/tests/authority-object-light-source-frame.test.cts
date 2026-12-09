@@ -922,8 +922,15 @@ test('tryProjectionForVersionedWalk reuses a full population-reviewed projection
  assert.ok(f.versionedFrames() > 0)
  assert.ok(f.lights.tryProjectionForVersionedWalk(f.map.id, {epoch: 1, revision: 4}, roster, f.references),
   'versioned Walk offset frames advance the Walk-only projection epoch')
+ const due = f.lights.snapshot().timers[0]
+ if (due) {
+  const stepMs = Math.ceil((due.dueMs - f.lights.snapshot().clockMs) / 8) + 1
+  assert.equal(f.lights.advanceServerClock(10 + stepMs), true, 'due static/owner light timer steps under verified Walk boundary')
+  const afterTimer = f.lights.tryProjectionForVersionedWalk(f.map.id, {epoch: 1, revision: 5}, roster, f.references)
+  assert.ok(afterTimer, 'versioned timer step preserves Walk-only projection boundary while rebuilding updated emitters')
+ }
  const nonWalk = f.lights.prepareRefresh(f.sogg)
  nonWalk.preflight(); nonWalk.apply(); nonWalk.publish(); nonWalk.discard()
- assert.equal(f.lights.tryProjectionForVersionedWalk(f.map.id, {epoch: 1, revision: 5}, roster, f.references), null,
+ assert.equal(f.lights.tryProjectionForVersionedWalk(f.map.id, {epoch: 1, revision: 6}, roster, f.references), null,
   'any non-Walk light apply invalidates the versioned Walk projection boundary')
 })

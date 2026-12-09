@@ -1376,10 +1376,13 @@ separate smoke test for the packaged application. [Development roadmap](FEATURE_
   `@openarcanum/agate/dist/browser.mjs` without `requireNode`).
   [Electron shell](../ember-electron/README.md#renderer-isolation)
 - [ ] Qualify the Linux release candidate on a separate clean machine.
-- [ ] Resume Walk tail-latency work after the current feature pass. Walk p95
-  was 376.4 ms against 50 ms at `7b75490`. Start with ticks that process several
-  drafts and measure the full desktop route and fresh reload with the existing
-  memory caps. Keep the 50 ms release gate open. [MicroProfiler results](ORIGINAL_SECTOR_PERFORMANCE_AUDIT.md#carrying-review-across-multiple-walk-drafts-2026-12-05)
+- [x] Resume Walk tail-latency work and meet the 50 ms authority tick p95 gate
+  across three matched desktop Shrouded Hills campaign runs under the 512 MiB /
+  8 MiB / 8 GiB memory caps (overall ticks p95 45.9–47.3 ms, active ticks p95
+  48.8–50.0 ms, native Walk ticks p95 47.0–49.1 ms, active ticks `<= 50 ms`
+  95.0–95.2%, command ack p50 123–144 ms under 233 ms Xvfb software rendering;
+  receipts at `local-data/test-results/2026-12-09-walk-gate-run{1,2,3}/desktop.json`
+  and `headless.json`). [Performance audit](ORIGINAL_SECTOR_PERFORMANCE_AUDIT.md#closing-the-50-ms-walk-p95-authority-gate-three-matched-desktop-runs-2026-12-09)
 
 ## Alpha route verification history
 
@@ -1951,8 +1954,14 @@ in the renderer, zero renderer errors, and preserved 512 MiB / 8 MiB / 8 GiB
 process caps (receipt at
 `local-data/test-results/2026-12-09-github-appimage-48205897951/qualification.json`).
 
-Separate clean-machine qualification of the updated AppImage and the 50 ms
-authority responsiveness target remain public release gates.
+Separate clean-machine qualification of the updated AppImage remains the final
+public release gate. On December 9, 2026, three matched Electron Shrouded Hills
+campaign runs (`--melee --melee-seed 92 --travel-restart --campaign --xvfb`)
+passed the 50 ms authority tick p95 gate (all ticks p95 45.9–47.3 ms, active
+ticks p95 48.8–50.0 ms, native Walk p95 47.0–49.1 ms, 95.0–95.2% of active
+ticks `<= 50 ms`, zero errors; receipts under
+`local-data/test-results/2026-12-09-walk-gate-run{1,2,3}/desktop.json` and
+`headless.json`).
 [Linux alpha package](LINUX_ALPHA_PACKAGE.md) · [Electron host](../ember-electron/main.cts) · [CI workflow](../.github/workflows/build.yml)
 
 | Milestone | Exit criteria |

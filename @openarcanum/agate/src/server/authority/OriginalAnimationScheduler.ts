@@ -112,7 +112,8 @@ function lane(value:unknown):OriginalAnimationLane {check(value==='spell'||value
 function subject(value:unknown):string {check(typeof value==='string'&&value.length>0&&value.length<=4096,'bounded nonempty subject required');return value}
 /** No replaceable Array push/iterator receives private cells, event records or
  * baseline arrays. A null-prototype DATA descriptor avoids inherited setters. */
-function append<T>(a:T[],value:T):void {const d=create(null);d.value=value;d.enumerable=true;d.configurable=true;d.writable=true;define(a,String(a.length),d)}
+const appendDescriptor: PropertyDescriptor = Object.assign(create(null), {value: undefined, enumerable: true, configurable: true, writable: true})
+function append<T>(a:T[],value:T):void {appendDescriptor.value=value;define(a,a.length,appendDescriptor);appendDescriptor.value=undefined}
 function copied<T>(a:readonly T[]):T[] {const result:T[]=[];for(let i=0;i<a.length;i++)append(result,a[i]!);return result}
 function inserted<T>(a:readonly T[],index:number,value:T):readonly T[] {const result:T[]=[];for(let i=0;i<index;i++)append(result,a[i]!);append(result,value);for(let i=index;i<a.length;i++)append(result,a[i]!);return freeze(result)}
 function without<T>(a:readonly T[],index:number):readonly T[] {const result:T[]=[];for(let i=0;i<a.length;i++)if(i!==index)append(result,a[i]!);return freeze(result)}

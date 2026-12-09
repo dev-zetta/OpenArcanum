@@ -69,6 +69,54 @@ function npcFlags(entity: AuthorityEntity): number {
   check((result & ~0x2c0) === 0x700002, 'npc-flags', 'copied immutable flags differ'); return result >>> 0
 }
 const distance = (a: AuthorityEntity, b: AuthorityEntity): number => Math.max(Math.abs(at(a)[0] - at(b)[0]), Math.abs(at(a)[1] - at(b)[1]))
+const npcHasKeys = ['leaderId', 'leader', 'combatFocusId', 'combatFocus', 'hostility', 'shitList'] as const
+const critterStatKeys = ['strength', 'dexterity', 'constitution', 'beauty', 'intelligence', 'perception', 'willpower', 'charisma', 'alignment', 'poisonLevel'] as const
+interface PhysicalFingerprint {
+  readonly id: unknown; readonly sourcePath: unknown; readonly mapId: unknown
+  readonly locX: number; readonly locY: number; readonly prototype: unknown; readonly type: unknown
+  readonly baseFlags: readonly string[] | null
+  readonly hasOffset: boolean; readonly offX: number; readonly offY: number
+  readonly hasHealth: boolean; readonly hpPts: number; readonly hpAdj: number; readonly hpDmg: number
+  readonly visualRawId: unknown; readonly combatLife: unknown
+  readonly stateKeys: readonly string[] | null; readonly pathLen: number; readonly actionsSize: number; readonly timestampsSize: number
+  readonly nameVal: unknown
+  readonly spellFlags: readonly string[] | null
+  readonly hasItem: boolean; readonly itemParent: unknown; readonly itemInvLocation: unknown; readonly itemFlags: readonly string[] | null
+  readonly ammoQuantity: unknown
+  readonly hasCritter: boolean; readonly critterFlags: readonly string[] | null
+  readonly hasFatigue: boolean; readonly ftPts: number; readonly ftAdj: number; readonly ftDmg: number
+  readonly critterIds: readonly [unknown, unknown, unknown, unknown, unknown] | null
+  readonly critterStats: readonly unknown[] | null
+  readonly hasNpc: boolean; readonly includeNpcFlags: boolean; readonly npcFlags: readonly string[] | null
+  readonly npcHasMask: number; readonly aiData: unknown; readonly faction: unknown; readonly socialClass: unknown; readonly origin: unknown
+  readonly hasDay: boolean; readonly dayX: number; readonly dayY: number
+  readonly hasNight: boolean; readonly nightX: number; readonly nightY: number
+  readonly waypointsJson: string | undefined; readonly currentWaypoint: unknown
+}
+function captureFlags(value: { flags?: Iterable<string> } | undefined): readonly string[] | null {
+  const f = value?.flags
+  if (!f) return null
+  const set = (f as { _set?: Set<string> })._set
+  if (set && set.size === 0) return null
+  const out: string[] = []
+  for (const flag of f) out.push(flag)
+  return out.length ? out : null
+}
+function matchesFlags(value: { flags?: Iterable<string> } | undefined, expected: readonly string[] | null): boolean {
+  const f = value?.flags
+  if (!f) return expected === null
+  if (expected === null) {
+    const set = (f as { _set?: Set<string> })._set
+    if (set && set.size === 0) return true
+    for (const _ of f) return false
+    return true
+  }
+  let i = 0
+  for (const flag of f) {
+    if (i >= expected.length || expected[i++] !== flag) return false
+  }
+  return i === expected.length
+}
 const stateOf = (entity: AuthorityEntity) => {
   const raw = entity as unknown as { state?: object; critter?: { movementPath?: { waypoints: unknown[] }; aiState?: { actions: Map<unknown, unknown>; timestamps: Map<unknown, unknown> } } }
   return { state: Object.keys(raw.state ?? {}), path: raw.critter?.movementPath?.waypoints?.length ?? 0,
@@ -218,12 +266,36 @@ export default class AuthorityOriginalNpcAi {
   }
   host(graph: StagedOriginalNpcCopy, draft: ScriptTransactionDraft): OriginalNpcAiHost {
     const entity = this.lineage(graph); this.pristine(graph)
-    const component = { base: entity.base, npc: entity.npc, critter: entity.critter, visual: entity.visual, spell: entity.spell }, physical = this.physical(entity)
-    const witnesses = new Map<AuthorityEntity, string>(), targetInputs = new Map<AuthorityEntity,string>(), permissions: (() => boolean)[] = [],ammoReviews:(()=>boolean)[]=[], activityReviews: (() => void)[] = [], finalAiReviews: (() => void)[] = []
-    const registry = this.options.map.entityManager.entities, registryEntries = [...registry], relevant = () => [...registry.values()].filter(target =>
-      target.map === this.options.map && (target.critter || target.item || target.base.type === 'Scenery' || target.base.type === 'Container'))
-    const census = () => relevant().map(target => [target, this.physical(target, target !== entity)])
-    const baseline = census(), playerPhysical = this.physical(this.options.player, true), activeMap = activeAuthorityMap(this.options.map), calendar = this.options.calendar.snapshot(), scriptClock = this.options.scripts.clockMs
+    const component = { base: entity.base, npc: entity.npc, critter: entity.critter, visual: entity.visual, spell: entity.spell }, physical = this.capturePhysical(entity)
+    const witnesses = new Map<AuthorityEntity, PhysicalFingerprint>(), targetInputs = new Map<AuthorityEntity,string>(), permissions: (() => boolean)[] = [],ammoReviews:(()=>boolean)[]=[], activityReviews: (() => void)[] = [], finalAiReviews: (() => void)[] = []
+    const registry = this.options.map.entityManager.entities, initialRegistrySize = registry.size
+    const map = this.options.map
+    let worldCensusCaptured = false
+    let registryKeys: string[] = [], registryValues: AuthorityEntity[] = []
+    let baselineTargets: AuthorityEntity[] = [], baselinePhysical: PhysicalFingerprint[] = []
+    const ensureWorldCensus = () => {
+      if (worldCensusCaptured) return
+      worldCensusCaptured = true
+      registryKeys = []; registryValues = []; baselineTargets = []; baselinePhysical = []
+      for (const [id, target] of registry) {
+        registryKeys.push(id); registryValues.push(target as unknown as AuthorityEntity)
+        if (target.map === map && (target.critter || target.item || target.base.type === 'Scenery' || target.base.type === 'Container')) {
+          baselineTargets.push(target as unknown as AuthorityEntity)
+          baselinePhysical.push(this.capturePhysical(target as unknown as AuthorityEntity, (target as unknown as AuthorityEntity) !== entity))
+        }
+      }
+    }
+    const relevant = () => {
+      ensureWorldCensus()
+      const out: AuthorityEntity[] = []
+      for (const target of registry.values()) {
+        if (target.map === map && (target.critter || target.item || target.base.type === 'Scenery' || target.base.type === 'Container')) {
+          out.push(target as unknown as AuthorityEntity)
+        }
+      }
+      return out
+    }
+    const playerPhysical = this.capturePhysical(this.options.player, true), activeMap = activeAuthorityMap(this.options.map), calendar = this.options.calendar.snapshot(), scriptClock = this.options.scripts.clockMs
     const inputs = () => JSON.stringify([this.options.lifecycle(entity), this.options.hasNavigation(entity), this.options.hasFollowers(entity), this.options.critterFlags2(entity)])
     let runtimeInputs = inputs(), expectedOff: readonly [AuthorityEntity, boolean][] | null = null, queriedPcReaction: number | null = null
     const heartbeatId = `${entity.sourcePath}#19`, scriptEngine = this.options.scripts.engine
@@ -264,7 +336,7 @@ export default class AuthorityOriginalNpcAi {
     }
     const seal = () => { expectedOff = relevant().filter(target => target === this.options.player || distance(entity, target) <= 10).map(target => [target, draft.objectIsOff(target === this.options.player ? target.id : target.sourcePath)] as const) }
     const facts = (target: AuthorityEntity) => JSON.stringify([this.options.lifecycle(target),this.options.hasNavigation(target),this.options.hasFollowers(target),target.npc ? this.options.critterFlags2(target) : null])
-    const witness = (target: AuthorityEntity) => { if (!witnesses.has(target)) witnesses.set(target, this.physical(target, true)); if(target.critter && !targetInputs.has(target)) targetInputs.set(target,facts(target)) }
+    const witness = (target: AuthorityEntity) => { if (!witnesses.has(target)) witnesses.set(target, this.capturePhysical(target, true)); if(target.critter && !targetInputs.has(target)) targetInputs.set(target,facts(target)) }
     witness(this.options.player)
     const noNavigation = () => { const state = stateOf(entity), npc = entity.npc as unknown as { waypoints: { count: number }; currentWaypoint: unknown; aiData: number }; check(npc.aiData === 4 && npc.waypoints.count === 0 && npc.currentWaypoint === null && !flags(entity.spell).length && !this.options.hasNavigation(entity) && !state.state.length && !state.path && !state.actions && !state.timestamps, 'animation-goals', 'native interrupt/goal queue is not empty') }
     const hook = (point: number, targetId: string | null) => {
@@ -294,16 +366,31 @@ export default class AuthorityOriginalNpcAi {
         if (ownedProtection) this.unprotectedPc(graph)
         if (provedHeartbeatUnbound) check(!this.options.scripts.engine.binding(heartbeatId)?.scriptId,
           'heartbeat-unbound', 'proved absent Heartbeat19 binding changed')
-        check(this.options.map.entityManager.entities === registry && registry.size === registryEntries.length && [...registry].every(([id, target], index) => registryEntries[index]![0] === id && registryEntries[index]![1] === target), 'current-world', 'entity registry/order changed')
-        const currentCensus = census(); check(currentCensus.length === baseline.length && currentCensus.every(([target, signature], index) => target === baseline[index]![0] && signature === baseline[index]![1]), 'current-world', 'negative/positive query census changed')
-        check(this.physical(this.options.player, true) === playerPhysical && activeAuthorityMap(this.options.map) === activeMap && same(this.options.calendar.snapshot(), calendar) && this.options.scripts.clockMs === scriptClock && inputs() === runtimeInputs, 'current-context', 'PC/map/calendar/lifecycle/navigation/follower/flags2 inputs changed')
+        if (worldCensusCaptured) {
+          check(this.options.map.entityManager.entities === registry && registry.size === registryKeys.length, 'current-world', 'entity registry/order changed')
+          let rIdx = 0, bIdx = 0
+          for (const [id, rawTarget] of registry) {
+            const target = rawTarget as unknown as AuthorityEntity
+            check(registryKeys[rIdx] === id && registryValues[rIdx] === target, 'current-world', 'entity registry/order changed')
+            rIdx++
+            if (target.map === map && (target.critter || target.item || target.base.type === 'Scenery' || target.base.type === 'Container')) {
+              check(bIdx < baselineTargets.length && baselineTargets[bIdx] === target &&
+                this.matchesPhysical(target, target !== entity, baselinePhysical[bIdx]!), 'current-world', 'negative/positive query census changed')
+              bIdx++
+            }
+          }
+          check(bIdx === baselineTargets.length, 'current-world', 'negative/positive query census changed')
+        } else {
+          check(this.options.map.entityManager.entities === registry && registry.size === initialRegistrySize, 'current-world', 'entity registry/order changed')
+        }
+        check(this.matchesPhysical(this.options.player, true, playerPhysical) && activeAuthorityMap(this.options.map) === activeMap && same(this.options.calendar.snapshot(), calendar) && this.options.scripts.clockMs === scriptClock && inputs() === runtimeInputs, 'current-context', 'PC/map/calendar/lifecycle/navigation/follower/flags2 inputs changed')
         if (queriedPcReaction !== null) check(this.options.pcReaction(graph) === queriedPcReaction, 'current-context', 'queried PC derived reaction changed')
         if (expectedOff) for (const [target, off] of expectedOff) check((target.scriptOff ?? target.base.flags.has('Off')) === off, 'current-world', 'queried staged Off state changed')
         check(entity.base === component.base && entity.npc === component.npc && entity.critter === component.critter && entity.visual === component.visual && entity.spell === component.spell &&
-          this.physical(entity) === physical, 'current-source', 'NPC physical/component state changed')
+          this.matchesPhysical(entity, false, physical), 'current-source', 'NPC physical/component state changed')
         for (const [target,before] of targetInputs) check(facts(target)===before, 'current-world', 'queried target lifecycle/navigation/party/flags2 inputs changed')
         for (const permission of permissions) check(permission(), 'check-wield', 'selected source item permission fields changed')
-        for (const [target, before] of witnesses) check(this.options.map.entityManager.entities.get(target.id) === target && this.physical(target, true) === before, 'current-world', 'queried world object changed')
+        for (const [target, before] of witnesses) check(this.options.map.entityManager.entities.get(target.id) === target && this.matchesPhysical(target, true, before), 'current-world', 'queried world object changed')
         // A later target/provider review may invalidate an earlier AI receipt.
         // Recheck every captured owner/brain after all callback-bearing work.
         for (const review of finalAiReviews) review()
@@ -316,7 +403,7 @@ export default class AuthorityOriginalNpcAi {
         for(const close of ammoReviews)close()
       },
       assertFarIdle: noNavigation,
-      heartbeat: () => hook(19, entity.sourcePath),
+      heartbeat: () => { ensureWorldCensus(); return hook(19, entity.sourcePath) },
       heartbeatUnbound: () => {
         // A pending removal of a live hook cannot prove purity: that earlier
         // hook may already have enlisted Gold/social/item effects. Read the
@@ -408,13 +495,15 @@ export default class AuthorityOriginalNpcAi {
           else if (!(Math.abs(this.profile.stats[19]! - alignment) < 2001)) failed = 'alignment-threshold'
           else if ((reachedSpellFlags = flags(target.spell)).length) failed = 'spell-flags-present'
           if (failed) {
-            const captured = JSON.parse(witnesses.get(target)!), origin = JSON.parse(physical)[3], point = captured[3],
-              detail = {targetId: String(captured[0]).slice(0, 128), sourcePath: String(captured[1]).slice(0, 512), type: captured[5],
-                distance: Math.max(Math.abs(origin[0] - point[0]), Math.abs(origin[1] - point[1])),
+            const captured = witnesses.get(target)!,
+              detail = {targetId: String(captured.id).slice(0, 128), sourcePath: String(captured.sourcePath).slice(0, 512), type: captured.type,
+                distance: Math.max(Math.abs(physical.locX - captured.locX), Math.abs(physical.locY - captured.locY)),
                 hostLifecycle: {dead: targetLife.dead, unconscious: targetLife.unconscious, dialogue: targetLife.dialogue, busy: targetLife.busy, turnBased: targetLife.turnBased},
-                capturedCombatLife: captured[16], canonicalHpFt: 'not-captured', rawHealthSeed: captured[8], rawFatigueSeed: captured[10],
+                capturedCombatLife: captured.combatLife, canonicalHpFt: 'not-captured',
+                rawHealthSeed: captured.hasHealth ? [captured.hpPts, captured.hpAdj, captured.hpDmg] : null,
+                rawFatigueSeed: captured.hasFatigue ? [captured.ftPts, captured.ftAdj, captured.ftDmg] : null,
                 alignment: typeof alignment === 'number' && Number.isFinite(alignment) ? alignment : typeof alignment, observerAlignment: this.profile.stats[19],
-                spellFlags: (reachedSpellFlags ?? captured[11]).slice(0, 8).map((flag: string) => flag.slice(0, 64)),
+                spellFlags: (reachedSpellFlags ?? captured.spellFlags ?? []).slice(0, 8).map((flag: string) => flag.slice(0, 64)),
                 spellFlagsSource: reachedSpellFlags ? 'condition' : 'physical-witness'}
             unsupported('peaceful-targets', `target life/effects/alignment needs native processing; failed=${failed}; ${JSON.stringify(detail).slice(0, 1800)}`)
           }
@@ -445,16 +534,19 @@ export default class AuthorityOriginalNpcAi {
         }
       },
       assertStandpoint: () => {
+        ensureWorldCensus()
         const hour = this.options.calendar.hour(), npc = entity.npc as unknown as { standpointDay: { x: number; y: number }; standpointNight: { x: number; y: number } }, standpoint = hour >= 6 && hour < 18 ? npc.standpointDay : npc.standpointNight
         check(same(at(entity), [standpoint.x, standpoint.y]), 'standpoint', 'standpoint movement requires native path goal')
       },
       assertNoBed: () => {
+        ensureWorldCensus()
         const scenery = authorityEntities(this.options.map).filter(target => target.map === entity.map && target.base.type === 'Scenery' && same(at(target), at(entity)) && available(target))
         check(!scenery.length, 'standpoint-bed', 'same-tile scenery ART bed subtype needs reviewed native lookup')
       },
-      assertNoAutoAnimates: () => check(this.options.critterFlags2(entity) === 0, 'auto-animates', 'native CRITTER_FLAGS2 AutoAnimates branch is not reviewed'),
-      assertNoOverlap: () => check(!authorityEntities(this.options.map).some(target => target !== entity && target.map === entity.map && target.critter && same(at(target), at(entity)) && available(target)), 'tile-overlap', 'native PleaseMove goal would be needed'),
+      assertNoAutoAnimates: () => { ensureWorldCensus(); check(this.options.critterFlags2(entity) === 0, 'auto-animates', 'native CRITTER_FLAGS2 AutoAnimates branch is not reviewed') },
+      assertNoOverlap: () => { ensureWorldCensus(); check(!authorityEntities(this.options.map).some(target => target !== entity && target.map === entity.map && target.critter && same(at(target), at(entity)) && available(target)), 'tile-overlap', 'native PleaseMove goal would be needed') },
       assertNoPickup: () => {
+        ensureWorldCensus()
         noNavigation()
         const radius = Math.max(1, Math.min(10, this.profile.stats[5]! - 5)), nearby = authorityEntities(this.options.map).filter(target => target !== entity && target.map === entity.map && distance(entity, target) <= radius && available(target))
         check(!nearby.some(target => target.item || target.base.type === 'Container' && target.base.prototype === 3043), 'pickup-scan', 'native ground-item/basic3023 fallback may create Pickup goal')
@@ -484,13 +576,106 @@ export default class AuthorityOriginalNpcAi {
     } catch(error) {try{closeAmmo?.()}catch(closeError){throw new AggregateError([error,closeError],'Original NPC AI Source and Ammo close failed',{cause:error})};throw error}
     closeAmmo?.()
   }
-  private physical(entity: AuthorityEntity, includeNpcFlags = false): string {
+  private capturePhysical(entity: AuthorityEntity, includeNpcFlags = false): PhysicalFingerprint {
+    const base = entity.base, loc = base.location, offset = base.offset, health = base.health
+    const raw = entity as unknown as { state?: object; critter?: { movementPath?: { waypoints: unknown[] }; aiState?: { actions: Map<unknown, unknown>; timestamps: Map<unknown, unknown> }; stats?: Record<string, number>; fatigue?: { points: number; adjustment: number; damage: number } } }
+    const rawState = raw.state
+    const stateKeys = rawState ? Object.keys(rawState) : null
+    const name = Reflect.get(base, 'nameIndex')
+    const nameVal = typeof name === 'number' && Number.isFinite(name) ? name : typeof name
+    const critter = raw.critter
+    const fatigue = critter?.fatigue
     const npc = entity.npc as unknown as { standpointDay?: { x: number; y: number }; standpointNight?: { x: number; y: number }; waypoints?: { toPlainObject(): unknown }; currentWaypoint?: unknown; aiData?: number; faction?: unknown; socialClass?: unknown; origin?: unknown } | undefined
-    const critter = entity.critter as unknown as { stats?: Record<string, number>; fatigue?: { points: number; adjustment: number; damage: number } } | undefined
-    return JSON.stringify([entity.id, entity.sourcePath, entity.map.id, at(entity), entity.base.prototype, entity.base.type, flags(entity.base),
-      entity.base.offset ? [entity.base.offset.x, entity.base.offset.y] : null, entity.base.health ? [entity.base.health.points, entity.base.health.adjustment, entity.base.health.damage] : null,
-      flags(entity.critter), critter?.fatigue ? [critter.fatigue.points, critter.fatigue.adjustment, critter.fatigue.damage] : null, flags(entity.spell), entity.visual?.getCurrent()?.rawId,
-      includeNpcFlags ? flags(entity.npc) : null, npc ? [['leaderId','leader','combatFocusId','combatFocus','hostility','shitList'].map(key => Reflect.has(entity.npc!,key)),npc.aiData,npc.faction,npc.socialClass,npc.origin, npc.standpointDay ? [npc.standpointDay.x,npc.standpointDay.y] : null, npc.standpointNight ? [npc.standpointNight.x,npc.standpointNight.y] : null, npc.waypoints?.toPlainObject(), npc.currentWaypoint] : null, entity.critter ? [entity.critter.goldId,entity.critter.arrowsId,entity.critter.bulletsId,entity.critter.powerCellsId,entity.critter.fuelId] : null, entity.combatLife, stateOf(entity), critter?.stats ? ['strength','dexterity','constitution','beauty','intelligence','perception','willpower','charisma','alignment','poisonLevel'].map(key => critter.stats![key]) : null,
-      entity.item ? [entity.item.parent, entity.item.invLocation, flags(entity.item)] : null, entity.ammo?.quantity, (() => {const name = Reflect.get(entity.base, 'nameIndex'); return typeof name === 'number' && Number.isFinite(name) ? name : typeof name})()])
+    let npcHasMask = 0
+    if (npc) for (let i = 0; i < npcHasKeys.length; i++) if (Reflect.has(entity.npc!, npcHasKeys[i]!)) npcHasMask |= (1 << i)
+    return {
+      id: entity.id, sourcePath: entity.sourcePath, mapId: entity.map.id,
+      locX: loc.x, locY: loc.y, prototype: base.prototype, type: base.type,
+      baseFlags: captureFlags(base),
+      hasOffset: !!offset, offX: offset ? offset.x : 0, offY: offset ? offset.y : 0,
+      hasHealth: !!health, hpPts: health ? health.points : 0, hpAdj: health ? health.adjustment : 0, hpDmg: health ? health.damage : 0,
+      visualRawId: entity.visual?.getCurrent()?.rawId,
+      combatLife: entity.combatLife,
+      stateKeys: stateKeys && stateKeys.length ? stateKeys : null,
+      pathLen: critter?.movementPath?.waypoints?.length ?? 0,
+      actionsSize: critter?.aiState?.actions?.size ?? 0,
+      timestampsSize: critter?.aiState?.timestamps?.size ?? 0,
+      nameVal,
+      spellFlags: entity.spell ? captureFlags(entity.spell) : null,
+      hasItem: !!entity.item, itemParent: entity.item?.parent, itemInvLocation: entity.item?.invLocation, itemFlags: entity.item ? captureFlags(entity.item) : null,
+      ammoQuantity: entity.ammo?.quantity,
+      hasCritter: !!entity.critter,
+      critterFlags: entity.critter ? captureFlags(entity.critter) : null,
+      hasFatigue: !!fatigue, ftPts: fatigue ? fatigue.points : 0, ftAdj: fatigue ? fatigue.adjustment : 0, ftDmg: fatigue ? fatigue.damage : 0,
+      critterIds: entity.critter ? [entity.critter.goldId, entity.critter.arrowsId, entity.critter.bulletsId, entity.critter.powerCellsId, entity.critter.fuelId] : null,
+      critterStats: critter?.stats ? critterStatKeys.map(key => critter.stats![key]) : null,
+      hasNpc: !!npc, includeNpcFlags,
+      npcFlags: npc && includeNpcFlags ? captureFlags(entity.npc) : null,
+      npcHasMask, aiData: npc?.aiData, faction: npc?.faction, socialClass: npc?.socialClass, origin: npc?.origin,
+      hasDay: !!npc?.standpointDay, dayX: npc?.standpointDay ? npc.standpointDay.x : 0, dayY: npc?.standpointDay ? npc.standpointDay.y : 0,
+      hasNight: !!npc?.standpointNight, nightX: npc?.standpointNight ? npc.standpointNight.x : 0, nightY: npc?.standpointNight ? npc.standpointNight.y : 0,
+      waypointsJson: npc?.waypoints ? JSON.stringify(npc.waypoints.toPlainObject()) : undefined,
+      currentWaypoint: npc?.currentWaypoint,
+    }
+  }
+  private matchesPhysical(entity: AuthorityEntity, includeNpcFlags: boolean, expected: PhysicalFingerprint): boolean {
+    const base = entity.base, loc = base.location
+    if (entity.id !== expected.id || entity.sourcePath !== expected.sourcePath || entity.map.id !== expected.mapId ||
+        loc.x !== expected.locX || loc.y !== expected.locY || base.prototype !== expected.prototype || base.type !== expected.type ||
+        !matchesFlags(base, expected.baseFlags)) return false
+    const offset = base.offset
+    if (!!offset !== expected.hasOffset || (offset && (offset.x !== expected.offX || offset.y !== expected.offY))) return false
+    const health = base.health
+    if (!!health !== expected.hasHealth || (health && (health.points !== expected.hpPts || health.adjustment !== expected.hpAdj || health.damage !== expected.hpDmg))) return false
+    if (entity.visual?.getCurrent()?.rawId !== expected.visualRawId || entity.combatLife !== expected.combatLife) return false
+    const name = Reflect.get(base, 'nameIndex')
+    if ((typeof name === 'number' && Number.isFinite(name) ? name : typeof name) !== expected.nameVal) return false
+    const raw = entity as unknown as { state?: object; critter?: { movementPath?: { waypoints: unknown[] }; aiState?: { actions: Map<unknown, unknown>; timestamps: Map<unknown, unknown> }; stats?: Record<string, number>; fatigue?: { points: number; adjustment: number; damage: number } } }
+    const rawState = raw.state
+    if (expected.stateKeys === null) {
+      if (rawState && Object.keys(rawState).length !== 0) return false
+    } else {
+      if (!rawState) return false
+      const keys = Object.keys(rawState)
+      if (keys.length !== expected.stateKeys.length) return false
+      for (let i = 0; i < keys.length; i++) if (keys[i] !== expected.stateKeys[i]) return false
+    }
+    const critter = raw.critter
+    if ((critter?.movementPath?.waypoints?.length ?? 0) !== expected.pathLen ||
+        (critter?.aiState?.actions?.size ?? 0) !== expected.actionsSize ||
+        (critter?.aiState?.timestamps?.size ?? 0) !== expected.timestampsSize) return false
+    if (!matchesFlags(entity.spell, expected.spellFlags)) return false
+    if (!!entity.item !== expected.hasItem) return false
+    if (entity.item && (entity.item.parent !== expected.itemParent || entity.item.invLocation !== expected.itemInvLocation || !matchesFlags(entity.item, expected.itemFlags))) return false
+    if (entity.ammo?.quantity !== expected.ammoQuantity) return false
+    if (!!entity.critter !== expected.hasCritter) return false
+    if (entity.critter) {
+      if (!matchesFlags(entity.critter, expected.critterFlags)) return false
+      const fatigue = critter?.fatigue
+      if (!!fatigue !== expected.hasFatigue || (fatigue && (fatigue.points !== expected.ftPts || fatigue.adjustment !== expected.ftAdj || fatigue.damage !== expected.ftDmg))) return false
+      const ids = expected.critterIds!
+      if (entity.critter.goldId !== ids[0] || entity.critter.arrowsId !== ids[1] || entity.critter.bulletsId !== ids[2] ||
+          entity.critter.powerCellsId !== ids[3] || entity.critter.fuelId !== ids[4]) return false
+      const stats = critter?.stats
+      if (!!stats !== (expected.critterStats !== null)) return false
+      if (stats) {
+        const expStats = expected.critterStats!
+        for (let i = 0; i < critterStatKeys.length; i++) if (stats[critterStatKeys[i]!] !== expStats[i]) return false
+      }
+    }
+    const npc = entity.npc as unknown as { standpointDay?: { x: number; y: number }; standpointNight?: { x: number; y: number }; waypoints?: { toPlainObject(): unknown }; currentWaypoint?: unknown; aiData?: number; faction?: unknown; socialClass?: unknown; origin?: unknown } | undefined
+    if (!!npc !== expected.hasNpc) return false
+    if (npc) {
+      if (includeNpcFlags && !matchesFlags(entity.npc, expected.npcFlags)) return false
+      let npcHasMask = 0
+      for (let i = 0; i < npcHasKeys.length; i++) if (Reflect.has(entity.npc!, npcHasKeys[i]!)) npcHasMask |= (1 << i)
+      if (npcHasMask !== expected.npcHasMask || npc.aiData !== expected.aiData || npc.faction !== expected.faction ||
+          npc.socialClass !== expected.socialClass || npc.origin !== expected.origin || npc.currentWaypoint !== expected.currentWaypoint) return false
+      if (!!npc.standpointDay !== expected.hasDay || (npc.standpointDay && (npc.standpointDay.x !== expected.dayX || npc.standpointDay.y !== expected.dayY))) return false
+      if (!!npc.standpointNight !== expected.hasNight || (npc.standpointNight && (npc.standpointNight.x !== expected.nightX || npc.standpointNight.y !== expected.nightY))) return false
+      const wp = npc.waypoints ? JSON.stringify(npc.waypoints.toPlainObject()) : undefined
+      if (wp !== expected.waypointsJson) return false
+    }
+    return true
   }
 }

@@ -2437,45 +2437,9 @@ export default class AuthorityObjectLights {
     }
     return this.#finish(values)
   }
-  /** Server clock pump. A tick with no due event only changes clock2: it does
-   * not run the complete owner population review or resample Light poses.
-   * The next event and every public projection still take that review. */
-  advanceServerClock(timestamp: number, options: {paused?: boolean} = {}): boolean {
-    check(typeof timestamp === 'number' && Number.isFinite(timestamp) && timestamp >= 0 && timestamp <= Number.MAX_SAFE_INTEGER &&
-      (options.paused === undefined || typeof options.paused === 'boolean'), 'bounded timestamp and pause policy required')
-    const now = Math.floor(timestamp), previous = this.#lastTimestamp,
-      world = this.#world, epoch = this.#epoch, bindings = this.#bindings, scope = this.#scope
-    if (previous !== null) check(now >= previous, 'animation timestamp moved backwards')
-    const elapsed = previous === null ? 0 : now - previous
-    const clockMs = world.clockMs + (elapsed > 4 && !options.paused ? Math.min(elapsed, 250) * 8 : 0)
-    check(safe(clockMs), 'animation clock exhausted')
-    if (world.timers[0] && world.timers[0].dueMs <= clockMs) return this.advance(timestamp, options)
-    this.#worldLive()
-    if (this.#completePopulationReviews) check(world.version === 2, 'complete population reviews require published version2 light owners')
-    const references = this.#populationReferences?.deref()
-    if (this.#populationReferences) check(references && this.#referenceMethods.allocationRevision.call(references) === this.#populationRevision,
-      'reference population changed without a light batch')
-    check(this.#world === world && this.#epoch === epoch && this.#bindings === bindings && this.#scope === scope &&
-      this.#lastTimestamp === previous, 'server light clock changed during validation')
-    if (previous === null) {this.#lastTimestamp = now; return false}
-    if (elapsed <= 4) return false
-    this.#world = Object.freeze({...world, clockMs})
-    this.#lastTimestamp = now; this.#epoch++; this.#expire()
-    if (epoch === this.#walkOnlyProjectionEpoch) this.#walkOnlyProjectionEpoch = this.#epoch
-    return false
-  }
-  /** A distinct clock2 pump. Equal-due insertion prepends; requeues wait for
-   * the end of this dispatch pass, including zero-interval animations. */
-  advance(timestamp: number, options: {paused?: boolean} = {}): boolean {
-    this.#live(); check(typeof timestamp === 'number' && Number.isFinite(timestamp) && timestamp >= 0 && timestamp <= Number.MAX_SAFE_INTEGER &&
-      (options.paused === undefined || typeof options.paused === 'boolean'), 'bounded timestamp and pause policy required')
-    const now = Math.floor(timestamp), previous = this.#lastTimestamp
-    if (previous === null) {this.#lastTimestamp = now; return false}
-    check(now >= previous, 'animation timestamp moved backwards')
-    const elapsed = now - previous; if (elapsed <= 4) return false
-    const value = draft(this.#view()), pending: OriginalObjectLightTimer[] = []
-    if (!options.paused) value.clockMs += Math.min(elapsed, 250) * 8
-    check(safe(value.clockMs), 'animation clock exhausted')
+  #stepDueTimers(world: AuthorityObjectLightSnapshot, clockMs: number): {value: MutableWorld; changed: boolean} {
+    const value = draft(world), pending: OriginalObjectLightTimer[] = []
+    value.clockMs = clockMs
     let handled = 0
     while (value.timers[0] && value.timers[0]!.dueMs <= value.clockMs && handled++ < 501) {
       const timer = value.timers.shift()!
@@ -2501,7 +2465,71 @@ export default class AuthorityObjectLights {
       if (found) pending.push(Object.freeze({...timer, dueMs: value.clockMs + timer.intervalMs, sequence: value.nextSequence++}))
     }
     for (const timer of pending) this.#enqueue(value, timer)
-    const changed = handled > 0
+    return {value, changed: handled > 0}
+  }
+  /** Server clock pump. A tick with no due event only changes clock2: it does
+   * not run the complete owner population review or resample Light poses.
+   * The next event and every public projection still take that review. */
+  advanceServerClock(timestamp: number, options: {paused?: boolean} = {}): boolean {
+    check(typeof timestamp === 'number' && Number.isFinite(timestamp) && timestamp >= 0 && timestamp <= Number.MAX_SAFE_INTEGER &&
+      (options.paused === undefined || typeof options.paused === 'boolean'), 'bounded timestamp and pause policy required')
+    const now = Math.floor(timestamp), previous = this.#lastTimestamp,
+      world = this.#world, epoch = this.#epoch, bindings = this.#bindings, scope = this.#scope
+    if (previous !== null) check(now >= previous, 'animation timestamp moved backwards')
+    const elapsed = previous === null ? 0 : now - previous
+    const clockMs = world.clockMs + (elapsed > 4 && !options.paused ? Math.min(elapsed, 250) * 8 : 0)
+    check(safe(clockMs), 'animation clock exhausted')
+    const hasDueTimer = !!(world.timers[0] && world.timers[0].dueMs <= clockMs)
+    if (hasDueTimer) {
+      const verified = this.#verifiedFullProjection, references = this.#populationReferences?.deref(), revision = this.#populationRevision
+      const canStepVersioned = previous !== null && elapsed > 4 && !!verified && this.#completePopulationReviews &&
+        world.version === 2 && this.#walkOnlyProjectionEpoch === epoch && !selectedHasColors.call(this.#renderState) &&
+        !!references && verified.references.deref() === references && !!revision && verified.populationRevision === revision &&
+        this.#referenceMethods.allocationRevision.call(references) === revision && references.allocationEpoch === verified.allocationEpoch &&
+        this.#manager.registryRevision === verified.managerRevision && verified.registry.deref() === this.#manager.entities
+      if (!canStepVersioned) return this.advance(timestamp, options)
+      this.#worldLive()
+      check(this.#world === world && this.#epoch === epoch && this.#bindings === bindings && this.#scope === scope &&
+        this.#lastTimestamp === previous, 'server light clock changed during validation')
+      const {value, changed} = this.#stepDueTimers(world, clockMs)
+      const next = this.#finish(value)
+      let ownerRenderChanged = false
+      for (let i = 0; i < next.owners.length; i++) {
+        if (next.owners[i]!.state.renderFlags !== world.owners[i]!.state.renderFlags) {ownerRenderChanged = true; break}
+      }
+      if (ownerRenderChanged) return this.advance(timestamp, options)
+      this.#world = next; this.#lastTimestamp = now; this.#epoch++; this.#expire()
+      this.#walkOnlyProjectionEpoch = this.#epoch
+      verified.resources = null; verified.emitters = null
+      return changed
+    }
+    this.#worldLive()
+    if (this.#completePopulationReviews) check(world.version === 2, 'complete population reviews require published version2 light owners')
+    const references = this.#populationReferences?.deref()
+    if (this.#populationReferences) check(references && this.#referenceMethods.allocationRevision.call(references) === this.#populationRevision,
+      'reference population changed without a light batch')
+    check(this.#world === world && this.#epoch === epoch && this.#bindings === bindings && this.#scope === scope &&
+      this.#lastTimestamp === previous, 'server light clock changed during validation')
+    if (previous === null) {this.#lastTimestamp = now; return false}
+    if (elapsed <= 4) return false
+    this.#world = Object.freeze({...world, clockMs})
+    this.#lastTimestamp = now; this.#epoch++; this.#expire()
+    if (epoch === this.#walkOnlyProjectionEpoch) this.#walkOnlyProjectionEpoch = this.#epoch
+    return false
+  }
+  /** A distinct clock2 pump. Equal-due insertion prepends; requeues wait for
+   * the end of this dispatch pass, including zero-interval animations. */
+  advance(timestamp: number, options: {paused?: boolean} = {}): boolean {
+    this.#live(); check(typeof timestamp === 'number' && Number.isFinite(timestamp) && timestamp >= 0 && timestamp <= Number.MAX_SAFE_INTEGER &&
+      (options.paused === undefined || typeof options.paused === 'boolean'), 'bounded timestamp and pause policy required')
+    const now = Math.floor(timestamp), previous = this.#lastTimestamp
+    if (previous === null) {this.#lastTimestamp = now; return false}
+    check(now >= previous, 'animation timestamp moved backwards')
+    const elapsed = now - previous; if (elapsed <= 4) return false
+    const view = this.#view()
+    const clockMs = view.clockMs + (!options.paused ? Math.min(elapsed, 250) * 8 : 0)
+    check(safe(clockMs), 'animation clock exhausted')
+    const {value, changed} = this.#stepDueTimers(view, clockMs)
     let next=this.#finish(value)
     if(this.#illuminationChanged(next)){
       this.#invalidateColors(value,new Map());next=this.#finish(value)

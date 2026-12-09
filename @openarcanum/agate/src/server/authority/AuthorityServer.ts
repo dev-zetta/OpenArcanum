@@ -1236,6 +1236,7 @@ export class AuthorityServer {
   private vitalsChanged = false
   #itemSpellRetirementPending = false
   #inPcWalkDraft = false
+  #inEmptyClockTick = false
   #nativePublicationSeal: {
     readonly roster: AuthorityRosterVersion
     readonly managerRevision: number
@@ -2678,7 +2679,7 @@ export class AuthorityServer {
           this.#validateFatigueEvents(fatigueEvents,actor=>readAuthorityResourceFinalizingActor(this.resources,actor,draft))
           this.#validateRestingEvents(readScriptFinalizingRestingEvents(this.scripts.engine,draft),actor=>readAuthorityResourceFinalizingActor(this.resources,actor,draft))
         }
-        if (!this.#inPcWalkDraft) this.inventoryRecipePrototypes?.assertCurrent()
+        if (!this.#inPcWalkDraft && !this.#inEmptyClockTick) this.inventoryRecipePrototypes?.assertCurrent()
         this.itemTransactions?.finalizeDraft(draft); this.ownership.finalizeDraft(draft); this.originalSocial?.finalizeDraft(draft); this.originalCampaign?.finalizeDraft(draft); this.originalNewspapers?.validateFinalizingQueue(draft); this.progression.finalizeDraft(draft); this.combat?.finalizeDraft(draft); this.magicTech?.finalizeDraft(draft); this.finalizePartyDraft(draft)
         this.ownedSpellLights?.finalizeDraft(draft)
         this.originalActorMetadata?.finalizeDraft(draft)
@@ -7401,7 +7402,7 @@ export class AuthorityServer {
       this.commitPcWalk((owner, draft) => {pcWalkBegin.call(owner, movement.path[1]!, draft, movement.runRequested)},
         [[this, 'movement', movement], [this, 'lastCommand', {id: command.id, ...(pending ? {type: 'use', targetId: pending.targetId} : {}), status: 'accepted'}]])
     } catch (error) {return this.reject(command.id, 'MOVEMENT_UNAVAILABLE', errorMessage(error))}
-    this.publish()
+    this.publish(true, undefined, true)
     return {ok: true, version: PROTOCOL_VERSION, id: command.id, actorId: ACTOR_ID,
       status: 'accepted', ...(pendingUse ? {targetId: pendingUse.targetId} : {}), path: path.map(point => [...point]), revision: this.revision}
   }
@@ -7571,7 +7572,11 @@ export class AuthorityServer {
       if (this.options.pcMotion) this.assertSourceAnimationDraft(draft)
       stageAuthorityOriginalAnimationClock(world, Math.min(250, Math.round(clockElapsed)), false, draft)
     }
-    changed = (this.#gameTimePassage===null?this.scripts.tick(clockElapsed,this.player,advanceWorld,beforeScheduled):this.scripts.passGameTime(this.#gameTimePassage,this.player,advanceWorld,beforeScheduled))||changed
+    const emptyClock = this.#gameTimePassage === null && !this.scripts.hasDueClockWork(clockElapsed)
+    this.#inEmptyClockTick = emptyClock
+    try {
+      changed = (this.#gameTimePassage===null?this.scripts.tick(clockElapsed,this.player,advanceWorld,beforeScheduled):this.scripts.passGameTime(this.#gameTimePassage,this.player,advanceWorld,beforeScheduled))||changed
+    } finally { this.#inEmptyClockTick = false }
     if (this.scripts.fault) throw new Error('Source common animation clock stopped: ' + this.scripts.fault.message)
     this.assertHealthyWorld()
     const dispatched = yield* iterateAuthorityOriginalAnimationScheduler(world)
@@ -11174,7 +11179,7 @@ export class AuthorityServer {
     return integer(revision) && revision >= this.mutationRevision && revision <= this.revision
   }
 
-  publish(mutated = true, precheckedActionContext?: string | null) {
+  publish(mutated = true, precheckedActionContext?: string | null, preserveVersionedPublication = false) {
     const profileSpan = authorityProfile.begin('publication', 'Publish snapshots')
     try {
     if (this.stopped) return
@@ -11184,12 +11189,20 @@ export class AuthorityServer {
       try{this.invalidateConversations()}catch(error){this.#itemSpellRetirementPending=true;throw error}
       mutated=true
       actionContext = undefined
+      preserveVersionedPublication = false
     }
     this.refreshOriginalMapLighting()
     if (mutated) this.merchants?.invalidateOnMutation()
     this.revision++
-    if (mutated) { this.mutationRevision = this.revision; this.#nativePublicationSeal = null }
-    const versionedWalkRoster = !mutated && this.liveReferences
+    if (mutated) {
+      this.mutationRevision = this.revision
+      if (preserveVersionedPublication && this.#nativePublicationSeal) {
+        this.#nativePublicationSeal = {...this.#nativePublicationSeal, mutationRevision: this.mutationRevision}
+      } else {
+        this.#nativePublicationSeal = null
+      }
+    }
+    const versionedWalkRoster = (!mutated || preserveVersionedPublication) && this.liveReferences
       ? captureAuthorityRosterVersion(this.world.entityManager as unknown as Manager)
       : undefined
     const serverTime = Date.now(), readLights = this.#publicLightFrameReader(versionedWalkRoster)

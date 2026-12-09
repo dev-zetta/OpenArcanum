@@ -413,6 +413,14 @@ export function captureOriginalResourceSources(options: {readonly map: Authority
       }finally{if(stamp)disposeManagerSpatialAllocation(manager,stamp);disposeAuthorityRawPlanningData(recipe)}
     }
     let lastMaximum: {w0: number; w1: number; w2: number; w3: number; specialRef: readonly OriginalResourceEffect[]; result: Readonly<{maxHealth: number; maxFatigue: number}>} | null = null
+    const sameSpecialEffects = (a: readonly OriginalResourceEffect[], b: readonly OriginalResourceEffect[]): boolean => {
+      if (a === b) return true
+      if (a.length !== b.length) return false
+      for (let i = 0; i < a.length; i++) {
+        if (a[i]!.cause !== b[i]!.cause || a[i]!.changes !== b[i]!.changes) return false
+      }
+      return true
+    }
     const maximum = (character: ProgressionState | null,currentSpecialEffects?:readonly OriginalResourceEffect[]) => {
       validate()
       if (controlled && character?.creation) fail('canonical neutral source progression required')
@@ -425,7 +433,7 @@ export function captureOriginalResourceSources(options: {readonly map: Authority
       if (!i32(w0) || !i32(w1) || !i32(w2) || !i32(w3)) fail('canonical resource stats are not signed32')
       const specialRef = currentSpecialEffects ?? special
       const canMemo = currentSpecialEffects === undefined || Object.isFrozen(currentSpecialEffects)
-      if (canMemo && lastMaximum && lastMaximum.w0 === w0 && lastMaximum.w1 === w1 && lastMaximum.w2 === w2 && lastMaximum.w3 === w3 && lastMaximum.specialRef === specialRef) {
+      if (canMemo && lastMaximum && lastMaximum.w0 === w0 && lastMaximum.w1 === w1 && lastMaximum.w2 === w2 && lastMaximum.w3 === w3 && sameSpecialEffects(lastMaximum.specialRef, specialRef)) {
         return lastMaximum.result
       }
       const e0 = effectiveOriginalResourceStat(w0, 0, rawStats[5]!, effects, {background: 0, poisonLevel: 0})

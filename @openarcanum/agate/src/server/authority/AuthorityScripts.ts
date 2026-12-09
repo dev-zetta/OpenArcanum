@@ -619,6 +619,15 @@ export default class AuthorityScripts {
     }
     return invocations.length ? this.engine.prepareSequence(invocations) : null
   }
+  hasDueClockWork(elapsedMs: number): boolean {
+    const gameMs = Math.round(Math.min(250, Math.max(0, elapsedMs)) * 8)
+    const next = this.engine.nextScheduledAtMs
+    if (next !== null && this.engine.clockMs + gameMs >= next) return true
+    for (let i = 0; i < this.heartbeats.length; i++) {
+      if (this.heartbeats[i]!.remainingMs <= gameMs) return true
+    }
+    return false
+  }
   tick(elapsedMs: number, player: AuthorityEntity, advanceWorld?: (draft: ScriptTransactionDraft) => void,
     beforeScheduled?: (draft: ScriptTransactionDraft) => void): boolean {
     const profileSpan = authorityProfile.begin('scripts', 'Script clock draft')

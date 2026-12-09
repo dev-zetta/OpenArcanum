@@ -622,6 +622,13 @@ export default class ScriptEngine {
     planningWeakSet.call(nativePlanningEngines, this, this.activeDrafts)
   }
   get clockMs(): number { return this.state.clockMs }
+  get nextScheduledAtMs(): number | null {
+    const scheduled = this.state.scheduled
+    if (!scheduled.length) return null
+    let min = scheduled[0]!.dueMs
+    for (let i = 1; i < scheduled.length; i++) if (scheduled[i]!.dueMs < min) min = scheduled[i]!.dueMs
+    return min
+  }
   get failure(): Readonly<{code: string; message: string}> | null {
     return this.rollbackFault ? Object.freeze({code: this.rollbackFault.code, message: this.rollbackFault.message}) : null
   }

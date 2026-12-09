@@ -94,6 +94,7 @@ export default class OriginalCampaignState {
   private generation = 0
   private pending = new WeakMap<ScriptTransactionDraft, Pending>()
   private readonly pointReaders = new Map<string, (draft?: ScriptTransactionDraft) => readonly number[]>()
+  private readonly frozenPlayers = new WeakMap<OriginalCampaignPlayer, {counts: readonly number[] | null; result: OriginalCampaignPlayer}>()
   private readingPoints = false
   private disposed = false
   constructor(definition: OriginalCampaignDefinition) {
@@ -162,6 +163,15 @@ export default class OriginalCampaignState {
   player(id: string, draft?: ScriptTransactionDraft): OriginalCampaignPlayer {
     const player = this.rawPlayer(id, draft), read = this.pointReaders.get(id)
     const counts = read ? this.readPoints(read, draft) : null
+    if (Object.isFrozen(player)) {
+      const cached = this.frozenPlayers.get(player)
+      if (cached && (cached.counts === null ? counts === null : counts !== null && cached.counts.length === counts.length && cached.counts.every((v, i) => v === counts[i]))) {
+        return cached.result
+      }
+      const result = frozen(structuredClone(counts ? {...player, skills: player.skills.map((packed, index) => ((packed & ~0x3f) | counts[index]!) >>> 0)} : player))
+      this.frozenPlayers.set(player, {counts: counts ? [...counts] : null, result})
+      return result
+    }
     return frozen(structuredClone(counts ? {...player, skills: player.skills.map((packed, index) => ((packed & ~0x3f) | counts[index]!) >>> 0)} : player))
   }
   questStates(playerId: string, draft?: ScriptTransactionDraft): Readonly<Record<number, number>> {

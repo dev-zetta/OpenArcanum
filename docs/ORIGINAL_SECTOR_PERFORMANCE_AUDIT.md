@@ -1217,3 +1217,73 @@ crossings at 593 ms, and melee ticks at 671 ms) is the next targeted step:
 remaining headless CPU hotspots are `inventoryRecipePrototypes.assertCurrent()`
 on empty clock ticks (`scripts.tick`), `AuthorityOriginalCurrentAid.#reviewCaptured`,
 `AuthorityOriginalNpcAi.physical`, and `readAuthorityOriginalPcMotionInputs`.
+
+## Closing the 50 ms Walk p95 authority gate (three matched desktop runs), 2026-12-09
+
+Profiling the remaining 329 active ticks above 50 ms in `cf5867a` identified
+two periodic tail spikes and three steady-state overheads:
+
+1. **Versioned timer step in `AuthorityObjectLights.advanceServerClock()`:**
+   Animated static light timers previously fell back to `advance()`, triggering
+   two full 3,424-entity `assertPopulationReview()` passes (~48 ms) on every
+   timer tick. Under a live verified Walk-only projection boundary with no
+   active object color caches and unchanged owner render flags,
+   `advanceServerClock()` now steps due timers via shared `#stepDueTimers()`,
+   advances `#walkOnlyProjectionEpoch`, and clears only the cached emitter
+   payload so `tryProjectionForVersionedWalk()` rebuilds updated emitters
+   without full population rescans. Direct `advance()` calls remain unchanged.
+2. **Zero-`JSON.stringify` NPC AI physical census and lazy far-idle boundary (`AuthorityOriginalNpcAi`):**
+   Every 500 ms (every 20th tick), generated NPC AI previously scanned and
+   `JSON.stringify`-encoded ~2,500 map entities twice per tick (~65–80 ms),
+   even on far-idle scheduling-only ticks (`nearestDistance > 30`) that never
+   query nearby entities. Replaced `physical()` with a flat `PhysicalFingerprint`
+   and in-place `matchesPhysical()` comparator, and deferred the full map
+   world census until any near-player query method (`heartbeat`, `readRuntime`,
+   `assertStandpoint`, `assertNoBed`, `assertNoOverlap`, `assertNoPickup`,
+   `assertNoAutoAnimates`) runs while keeping live entity/player/registry size
+   checks on far-idle ticks.
+3. **Campaign `player()` WeakMap cache, scheduler `append()`, empty clock ticks, and Walk-start publication preservation (`OriginalCampaignState`, `OriginalAnimationScheduler`, `ScriptEngine`, `AuthorityScripts`, `OriginalResourceSources`, `AuthorityServer`):**
+   - Cached deeply frozen `OriginalCampaignState.player()` results per frozen
+     player record and skill-point vector while still executing `rawPlayer()`
+     and `readPoints()` live.
+   - Reused a single null-prototype descriptor with numeric index in
+     `OriginalAnimationScheduler.append()`.
+   - Added `ScriptEngine.nextScheduledAtMs` / `AuthorityScripts.hasDueClockWork()`
+     so guaranteed-empty clock-only `scripts.tick()` drafts skip
+     `inventoryRecipePrototypes.assertCurrent()`.
+   - Added structural `sameSpecialEffects()` matching in
+     `OriginalResourceSources.maximum()` so cloned draft rows hit the pure
+     arithmetic memo after live `validate()`.
+   - Allowed `beginNativeMovement()` to preserve verified Walk publication
+     seals across its `mutationRevision` bump (still verifying every live
+     roster/ownership/reference invariant).
+
+On the 25-tick headless Shrouded Hills Walk V8 CPU profile, `#advanceSimulationSteps`
+JS dropped to **543.1 ms** (-82.6% vs baseline `3,124.0 ms`), idle 25 ms ticks
+hit **7.62 / 8.80 ms** (p50/p95), and Walk ticks hit **10.73 / 46.51 ms**.
+
+| Full Electron Shrouded Hills campaign (`--melee --melee-seed 92 --travel-restart --campaign --xvfb`) | Baseline (`36e607f`, Dec 8) | Run 1 | Run 2 | Run 3 |
+| --- | ---: | ---: | ---: | ---: |
+| All ticks p50 / p95 | `210.64 / 363.75 ms` | **`10.21 / 46.31 ms`** | **`10.02 / 45.94 ms`** | **`10.19 / 47.29 ms`** |
+| Active ticks p50 / p95 | `278.47 / 396.94 ms` | **`24.38 / 49.25 ms`** | **`23.64 / 48.84 ms`** | **`24.68 / 49.97 ms`** |
+| Native Walk ticks p50 / p95 | `277.14 / 383.69 ms` | **`24.37 / 48.10 ms`** | **`23.58 / 46.99 ms`** | **`24.65 / 49.06 ms`** |
+| Versioned offset ticks p50 / p95 | `268.43 / 360.70 ms` | **`29.30 / 49.30 ms`** | **`28.59 / 47.11 ms`** | **`29.28 / 52.87 ms`** |
+| Same-sector Walk ticks p50 / p95 | `285.96 / 381.66 ms` | **`44.82 / 81.29 ms`** | **`43.87 / 91.06 ms`** | **`45.25 / 83.44 ms`** |
+| Tick start interval p50 (delay p50 / p95) | — | **`25.51 ms (+0.51 / +28.20 ms)`** | **`25.47 ms (+0.47 / +29.18 ms)`** | **`25.53 ms (+0.53 / +29.56 ms)`** |
+| Active ticks `<= 50 ms` | `0%` (`489/489` over) | **`95.2%`** (`186/3,857` over) | **`95.2%`** (`186/3,898` over) | **`95.0%`** (`190/3,838` over) |
+| Command ack p50 / p95 (Xvfb SW renderer) | `217.4 / 269.8 ms` | `123.1 / 201.8 ms` | `131.0 / 221.8 ms` | `144.0 / 212.7 ms` |
+| Renderer frame interval p50 / p95 (Xvfb SW) | — | `233.4 / 450.0 ms` | `233.4 / 450.0 ms` | `233.4 / 450.0 ms` |
+
+All three runs used the same imported Shrouded Hills campaign world (manifest
+SHA-256 `f309af1ef31b8231a63277204e5ec733a8c6ffb20cd2901443a8bb347f512fd4`),
+melee seed 92, Electron 44.7.0, 512 MiB old-space, 8 MiB semi-space, 8 GiB
+per-process data limit, and Xvfb software rendering with zero renderer or
+application errors across save and fresh-process reload. Receipts:
+`local-data/test-results/2026-12-09-walk-gate-run{1,2,3}/desktop.json` and
+headless two-session campaign replay
+`local-data/test-results/2026-12-09-walk-gate-run1/headless.json`. Note that
+under Xvfb software rendering, `renderer.uses.ackMs` is sampled on the renderer
+main thread alongside 233 ms software-rendered frames (p50 command ack is
+123–144 ms, while isolated client-frame collisions push p95 to 202–222 ms).
+All three runs pass the 50 ms authority tick p95 gate across overall ticks
+(45.9–47.3 ms), active ticks (48.8–50.0 ms), and native Walk ticks (47.0–49.1 ms).
