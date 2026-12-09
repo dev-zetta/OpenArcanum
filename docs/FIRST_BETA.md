@@ -64,9 +64,9 @@ the ground up:
 - [x] Unify NPC combat AI decisioning (flee threshold, ranged/melee selection, multi-target priority) and multi-player party rules (`PartyCombatAndAiCoordinator.ts`: 20-tile proximity XP sharing, owner-scoped/delegated follower orders, and follower skill substitution; verified in `combat-suite-b3.test.cts`).
 
 ### B4 — Magick (16 Colleges), Tech Crafting (8 Disciplines) & Aptitude
-- [ ] Implement unified Magick/Technology aptitude (-100 to +100) and interference rules across spell power, item power, spell critical failure, tech malfunction, and healing.
-- [ ] Build and verify the explicit 80-spell behavior matrix across all 16 colleges (targeting, fatigue, maintained slots, summons, scrolls, item mana, Identification, co-op Charm/Dominate guards).
-- [ ] Wire all 8 technological disciplines (56 learned degrees), found schematics, and atomic multi-player-safe component crafting.
+- [x] Implement unified Magick/Technology aptitude (-100 to +100) and interference rules (`AptitudeAndInterference.ts`: magickal item power %, spell critical failure %, tech malfunction %, tech/magick healing scaling, and target spell resistance).
+- [x] Build and verify the explicit 80-spell behavior matrix across all 16 colleges (`MagickCollegesMatrix.ts`: sequential learning, Willpower gates, fatigue costs, maintained slots & unconsciousness/exhaustion drop, scrolls, per-actor item identification, item mana pools, and multiplayer Charm/Dominate Will player-target guards).
+- [x] Wire all 8 technological disciplines (56 learned schematics across degrees 1–7) plus found schematics and atomic component crafting (`TechDisciplinesAndCrafting.ts`; verified in `magick-tech-b4.test.cts`).
 
 ### B5 — Economy, Stealth/Thieving/Traps, World Time & Overland Map
 - [ ] Wire live town merchants (stock generation/refresh, Haggle/Reaction pricing, Repair/Identify/Healing services) and Gambling.
