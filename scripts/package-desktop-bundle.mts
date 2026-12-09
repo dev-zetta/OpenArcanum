@@ -124,7 +124,7 @@ try {
   await writeFile(path.join(outDir, 'build.json'), json({
     format: 'openarcanum-desktop-beta',
     version: 1,
-    releaseVersion: `${project.version}-beta.1`,
+    releaseVersion: `${project.version}-beta.2`,
     platform: process.platform,
     arch: process.arch,
     electron: project.devDependencies.electron,

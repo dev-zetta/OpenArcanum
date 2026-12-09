@@ -72,7 +72,7 @@ try {
   await writeFile(path.join(stage, 'server-build.json'), json({
     format: 'openarcanum-dedicated-server',
     version: 1,
-    releaseVersion: `${project.version}-beta.1`,
+    releaseVersion: `${project.version}-beta.2`,
     platform: process.platform,
     arch: process.arch,
     nodeVersion: process.version,
@@ -88,7 +88,7 @@ try {
   await writeFile(path.join(outDir, 'server-build.json'), json({
     format: 'openarcanum-dedicated-server',
     version: 1,
-    releaseVersion: `${project.version}-beta.1`,
+    releaseVersion: `${project.version}-beta.2`,
     archive: archiveName,
     platform: process.platform,
     arch: process.arch,
